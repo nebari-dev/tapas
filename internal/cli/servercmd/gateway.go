@@ -247,7 +247,7 @@ func (o *gatewayOptions) run(ctx context.Context, common *commonFlags, platform 
 	var memoriesAPI *memories.API
 	if svc := wiring.Memory(platform.Memory, on.memoryKey); svc != nil {
 		mem, cache = svc, agentproxy.NewRecallCache()
-		memoriesAPI = &memories.API{Memories: svc, Cache: cache}
+		memoriesAPI = &memories.API{Memories: svc, Cache: cache, Suggest: wiring.MemorySuggester(aiSvc, agentModelOf(aiLive))}
 		go memory.WaitReady(ctx, svc, platform.Memory.URL)
 	}
 	probeFrames(ctx, platform)

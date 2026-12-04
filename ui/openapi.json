@@ -5257,6 +5257,21 @@
         ],
         "type": "object"
       },
+      "SaveInputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "text": {
+            "description": "The memory, stored as written",
+            "maxLength": 1000,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "text"
+        ],
+        "type": "object"
+      },
       "SavedFile": {
         "additionalProperties": false,
         "properties": {
@@ -6117,6 +6132,20 @@
         ],
         "type": "object"
       },
+      "SuggestInputBody1": {
+        "additionalProperties": false,
+        "properties": {
+          "text": {
+            "description": "The message you typed in the chat",
+            "maxLength": 100000,
+            "type": "string"
+          }
+        },
+        "required": [
+          "text"
+        ],
+        "type": "object"
+      },
       "SuggestOutputBody": {
         "additionalProperties": false,
         "properties": {
@@ -6133,6 +6162,19 @@
         },
         "required": [
           "suggestions"
+        ],
+        "type": "object"
+      },
+      "SuggestOutputBody1": {
+        "additionalProperties": false,
+        "properties": {
+          "memory": {
+            "description": "What is worth remembering from the message, as one short sentence; empty when there is nothing",
+            "type": "string"
+          }
+        },
+        "required": [
+          "memory"
         ],
         "type": "object"
       },
@@ -10221,6 +10263,98 @@
         ]
       }
     },
+    "/api/ai/memory/suggest": {
+      "post": {
+        "description": "Asks the admin's agent model, within your daily AI allowance, and stores nothing. The answer is empty for a question or a one-off request, for a message that starts with \"remember:\" (the chat stores those itself), for something you already have, while there is no agent model, and when the model fails. 404 when memory is off on this platform.",
+        "operationId": "suggestMemory",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SuggestInputBody1"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SuggestOutputBody1"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "502": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Bad Gateway"
+          }
+        },
+        "summary": "Ask whether a chat message holds something worth remembering",
+        "tags": [
+          "memories"
+        ]
+      }
+    },
     "/api/ai/status": {
       "get": {
         "operationId": "getAiStatus",
@@ -14209,6 +14343,107 @@
           }
         },
         "summary": "What Tapas remembers about you, newest first",
+        "tags": [
+          "memories"
+        ]
+      },
+      "post": {
+        "description": "Only you, signed in in the browser, can save a memory. No API token can, not even a coding agent's own, so this answers 403 to any token. 422 when the text holds a Social Security number.",
+        "operationId": "saveMemory",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SaveInputBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/MemoryView"
+                  },
+                  "type": [
+                    "array",
+                    "null"
+                  ]
+                }
+              }
+            },
+            "description": "Created"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "502": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Bad Gateway"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Save a memory as written (browser session only)",
         "tags": [
           "memories"
         ]

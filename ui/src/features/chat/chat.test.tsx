@@ -190,6 +190,23 @@ describe('The chat at /chat', () => {
     await waitFor(() => expect(document.activeElement).toBe(box))
   })
 
+  it('suggests a memory under a typed message once pi has replied, and none under a "remember:" message', async () => {
+    const calls = api(
+      { enabled: true, template: 'chat', app: { name: 'pi-chat', phase: 'Running' } },
+      {
+        'GET /api/memories': { body: [] },
+        'POST /api/ai/memory/suggest': { body: { memory: 'Is the sales lead for the EMEA region.' } },
+      },
+    )
+    answerMessages(() => 'Here you go.')
+    renderApp('/chat')
+    await userEvent.type(await composer(), "I'm the sales lead for the EMEA region. Chart sales by month{Enter}")
+    expect(await (await log()).findByText('Here you go.')).toBeTruthy()
+    expect(await screen.findByText('Remember this in future chats?')).toBeTruthy()
+    expect((screen.getByRole('textbox', { name: 'Memory' }) as HTMLTextAreaElement).value).toBe('Is the sales lead for the EMEA region.')
+    expect(calls.calls.filter((c) => c.path === '/api/ai/memory/suggest').map((c) => c.body)).toEqual([{ text: "I'm the sales lead for the EMEA region. Chart sales by month" }])
+  })
+
   it('has no memory chip when memory is off, or when pi runs on the person\'s own key', async () => {
     const off = { 'GET /api/memories': { status: 404, body: { title: 'Memory is off on this platform.', status: 404 } } }
     api({ enabled: true, template: 'chat', app: { name: 'pi-chat', phase: 'Running' } }, off, { ...agent, model: 'claude-sonnet-5' })

@@ -2042,6 +2042,13 @@ export type RunView = {
     trigger: 'schedule' | 'manual';
 };
 
+export type SaveInputBody = {
+    /**
+     * The memory, stored as written
+     */
+    text: string;
+};
+
 export type SavedFile = {
     etag: string;
     modified: string;
@@ -2363,11 +2370,25 @@ export type SuggestInputBody = {
     text: string;
 };
 
+export type SuggestInputBody1 = {
+    /**
+     * The message you typed in the chat
+     */
+    text: string;
+};
+
 export type SuggestOutputBody = {
     /**
      * At most one: the whole description, starting with exactly the text sent; empty when there is none
      */
     suggestions: Array<string> | null;
+};
+
+export type SuggestOutputBody1 = {
+    /**
+     * What is worth remembering from the message, as one short sentence; empty when there is nothing
+     */
+    memory: string;
 };
 
 export type Template = {
@@ -4597,6 +4618,51 @@ export type AiFeedbackResponses = {
 
 export type AiFeedbackResponse = AiFeedbackResponses[keyof AiFeedbackResponses];
 
+export type SuggestMemoryData = {
+    body: SuggestInputBody1;
+    path?: never;
+    query?: never;
+    url: '/api/ai/memory/suggest';
+};
+
+export type SuggestMemoryErrors = {
+    /**
+     * Unauthorized
+     */
+    401: ErrorModel;
+    /**
+     * Forbidden
+     */
+    403: ErrorModel;
+    /**
+     * Not Found
+     */
+    404: ErrorModel;
+    /**
+     * Unprocessable Entity
+     */
+    422: ErrorModel;
+    /**
+     * Internal Server Error
+     */
+    500: ErrorModel;
+    /**
+     * Bad Gateway
+     */
+    502: ErrorModel;
+};
+
+export type SuggestMemoryError = SuggestMemoryErrors[keyof SuggestMemoryErrors];
+
+export type SuggestMemoryResponses = {
+    /**
+     * OK
+     */
+    200: SuggestOutputBody1;
+};
+
+export type SuggestMemoryResponse = SuggestMemoryResponses[keyof SuggestMemoryResponses];
+
 export type GetAiStatusData = {
     body?: never;
     path?: never;
@@ -6680,6 +6746,51 @@ export type ListMemoriesResponses = {
 };
 
 export type ListMemoriesResponse = ListMemoriesResponses[keyof ListMemoriesResponses];
+
+export type SaveMemoryData = {
+    body: SaveInputBody;
+    path?: never;
+    query?: never;
+    url: '/api/memories';
+};
+
+export type SaveMemoryErrors = {
+    /**
+     * Unauthorized
+     */
+    401: ErrorModel;
+    /**
+     * Forbidden
+     */
+    403: ErrorModel;
+    /**
+     * Not Found
+     */
+    404: ErrorModel;
+    /**
+     * Unprocessable Entity
+     */
+    422: ErrorModel;
+    /**
+     * Internal Server Error
+     */
+    500: ErrorModel;
+    /**
+     * Bad Gateway
+     */
+    502: ErrorModel;
+};
+
+export type SaveMemoryError = SaveMemoryErrors[keyof SaveMemoryErrors];
+
+export type SaveMemoryResponses = {
+    /**
+     * Created
+     */
+    201: Array<MemoryView> | null;
+};
+
+export type SaveMemoryResponse = SaveMemoryResponses[keyof SaveMemoryResponses];
 
 export type DeleteMemoryData = {
     body?: never;

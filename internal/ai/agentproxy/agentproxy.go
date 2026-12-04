@@ -97,7 +97,6 @@ const defaultRecallTimeout = 2 * time.Second
 // Memory is what the proxy needs from the memory store.
 type Memory interface {
 	Search(ctx context.Context, owner, agent, query string, limit int) ([]memory.Memory, error)
-	Add(ctx context.Context, owner, agent string, msgs []memory.Message) ([]memory.Memory, error)
 	Remember(ctx context.Context, owner, text string) ([]memory.Memory, error)
 }
 
@@ -163,7 +162,7 @@ func (p *Proxy) chat(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	body, model, stream := rewrite(body, up)
-	// text, typed and skipLearning are for learning from the exchange; recall
+	// text, typed and skipLearning are for storing a "remember:" message; recall
 	// below changes body only when it adds the note.
 	text, typed, skipLearning := "", false, false
 	if p.Memory != nil {
@@ -171,7 +170,7 @@ func (p *Proxy) chat(w http.ResponseWriter, r *http.Request) {
 		if json.Unmarshal(body["messages"], &msgs) == nil && msgs != nil {
 			text, typed = lastUserText(msgs)
 			skipLearning = housekeeping(msgs, text)
-			if skipLearning && typed && !summarization(msgs) {
+			if _, explicit := memory.ExplicitRemember(text); skipLearning && typed && explicit && !summarization(msgs) {
 				slog.Info("memory.learn_skipped", "user", person, "reason", "too_long")
 			}
 			if text != "" && !skipLearning {
@@ -183,11 +182,8 @@ func (p *Proxy) chat(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
-	// ans collects the answer text only when the exchange may be learned.
-	var ans *answer
-	if p.Memory != nil && typed && !skipLearning && text != "" {
-		ans = &answer{}
-	}
+	// learn is whether a "remember:" message is stored once it is answered.
+	learn := p.Memory != nil && typed && !skipLearning && text != ""
 	out, _ := json.Marshal(body)
 
 	req, err := http.NewRequestWithContext(r.Context(), http.MethodPost, up.base()+"/chat/completions", bytes.NewReader(out))
@@ -217,13 +213,12 @@ func (p *Proxy) chat(w http.ResponseWriter, r *http.Request) {
 	var in, outTok int
 	var werr error
 	if strings.HasPrefix(resp.Header.Get("Content-Type"), "text/event-stream") {
-		in, outTok, _, werr = copyEvents(w, resp.Body, ans)
+		in, outTok, _, werr = copyEvents(w, resp.Body)
 	} else {
 		b, rerr := io.ReadAll(io.LimitReader(resp.Body, maxAnswerBytes))
 		_, werr = w.Write(b)
 		werr = cmp.Or(rerr, werr)
 		in, outTok, _ = usageOf(b)
-		ans.addMessage(b)
 	}
 	result := "ok"
 	if resp.StatusCode >= 400 {
@@ -232,9 +227,9 @@ func (p *Proxy) chat(w http.ResponseWriter, r *http.Request) {
 	audit(person, model, in, outTok, result)
 	// werr covers a failed read or write; the context covers an agent that went
 	// away while every write still succeeded. Either way the agent did not get
-	// the whole answer, so the exchange is not learned.
-	if ans != nil && resp.StatusCode/100 == 2 && werr == nil && r.Context().Err() == nil {
-		p.startLearning(r.Context(), person, text, ans.String())
+	// the whole answer, so nothing is stored.
+	if learn && resp.StatusCode/100 == 2 && werr == nil && r.Context().Err() == nil {
+		p.startLearning(r.Context(), person, text)
 	}
 }
 
@@ -322,11 +317,10 @@ func (p *Proxy) client(up Upstream) *http.Client {
 }
 
 // copyEvents passes a server-sent event stream through line by line,
-// flushing each event, and reads the usage the last events report. When ans
-// is not nil it collects the answer text the events carry. err is the first
+// flushing each event, and reads the usage the last events report. err is the first
 // error writing to w, after which copying stops, or else the error that ended
 // reading r early.
-func copyEvents(w http.ResponseWriter, r io.Reader, ans *answer) (in, out int, found bool, err error) {
+func copyEvents(w http.ResponseWriter, r io.Reader) (in, out int, found bool, err error) {
 	f, _ := w.(http.Flusher)
 	sc := bufio.NewScanner(r)
 	sc.Buffer(make([]byte, 64<<10), 16<<20)
@@ -337,7 +331,6 @@ func copyEvents(w http.ResponseWriter, r io.Reader, ans *answer) (in, out int, f
 			if i, o, ok := usageOf(data); ok {
 				in, out, found = i, o, true
 			}
-			ans.addDelta(data)
 		}
 		if _, err := w.Write(append(line, '\n')); err != nil {
 			return in, out, found, err

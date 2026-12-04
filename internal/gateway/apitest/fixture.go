@@ -217,6 +217,9 @@ type Options struct {
 	// off.
 	Memories      memories.Store
 	MemoriesCache memories.Forgetter
+	// MemoriesSuggest proposes the chat's memory suggestions; unset,
+	// there are none.
+	MemoriesSuggest memories.Suggester
 	// Agent is the admin's agent model and template.
 	Agent apps.AgentConfig
 	// Usage reads a home's usage and groups tells a person's groups; nil
@@ -443,7 +446,7 @@ func New(t *testing.T, o Options, objs ...any) *Fixture {
 	}
 	var memoriesAPI *memories.API
 	if o.Memories != nil || o.MemoriesCache != nil {
-		memoriesAPI = &memories.API{Memories: o.Memories, Cache: o.MemoriesCache}
+		memoriesAPI = &memories.API{Memories: o.Memories, Cache: o.MemoriesCache, Suggest: o.MemoriesSuggest}
 	}
 	srv := gateway.NewServer(gateway.Config{
 		Memories:   memoriesAPI,

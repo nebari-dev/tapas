@@ -280,6 +280,8 @@ const (
 	MsgMemoryNotFound    MessageCode = "MemoryNotFound"
 
 	MsgMemoryDeleteSessionOnly MessageCode = "MemoryDeleteSessionOnly"
+	MsgMemorySaveSessionOnly   MessageCode = "MemorySaveSessionOnly"
+	MsgMemorySaveRefused       MessageCode = "MemorySaveRefused"
 
 	// Secrets.
 	MsgSecretNotFound         MessageCode = "SecretNotFound"
@@ -666,6 +668,8 @@ var messages = map[MessageCode]string{
 	MsgMemoryNotFound:    "No memory with that id.",
 
 	MsgMemoryDeleteSessionOnly: "Only you, signed in in the browser, can delete a memory. No API token can, not even an agent's own.",
+	MsgMemorySaveSessionOnly:   "Only you, signed in in the browser, can save a memory. No API token can, not even an agent's own.",
+	MsgMemorySaveRefused:       "This can't be saved to memory because it holds a Social Security number.",
 
 	MsgSecretNotFound:         "No secret with that name.",
 	MsgSecretNameInvalid:      "Use a name of up to 100 letters, digits and underscores that does not start with a digit, such as OPENAI_API_KEY.",
