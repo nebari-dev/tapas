@@ -60,6 +60,8 @@ Values fall in two groups:
 
 Each value is a flag of `javo server`, `javo gateway` and `javo controller` (`--log-format`, `--log-level`); the collector is the standard `OTEL_EXPORTER_OTLP_ENDPOINT` environment variable, and the other `OTEL_EXPORTER_OTLP_*` variables (headers, protocol details, a separate `_TRACES_` or `_METRICS_` endpoint), `OTEL_SERVICE_NAME`, `OTEL_RESOURCE_ATTRIBUTES` and `OTEL_SDK_DISABLED` work as the OpenTelemetry specification says. `javo local` writes text.
 
+With a collector set, a coding agent's model call through the gateway is a client span of the agent's request, and the call to the AI provider carries that span's W3C trace context (`traceparent`, and `tracestate` when the agent sent one), continuing the agent's trace when it sent one, so a provider or gateway that traces (such as the Nebari LLM serving pack's AI Gateway) joins the same trace. With no collector set, a valid `traceparent` and its `tracestate` from the agent go to the provider as they came, and without one no trace context is sent. Nothing else the agent sent goes to the provider: never its token or cookies, and never `baggage`.
+
 ## Request limits
 
 `config.api.limits` bounds what requests may hold in the gateway, so one person or a slow client cannot use up its connections or memory. The defaults suit most installs.

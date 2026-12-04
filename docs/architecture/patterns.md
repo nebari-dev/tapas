@@ -104,6 +104,16 @@ The agent token janitor, `agenttoken.Broker.RunJanitor(ctx, first, every)`, take
 
 **Confirmed:** 2026-11-30 (spec: docs/superpowers/specs/2026-11-30-frames-integration-design.md)
 
+### The agent model proxy sends the provider a fixed, listed set of headers and never the caller's token or cookies; the only trace headers added are the W3C trace context (`traceparent`, `tracestate`), never `baggage`
+`internal/ai/agentproxy/agentproxy.go:198-203`, `internal/ai/aisettings/aisettings.go:390-397`
+
+**Confirmed:** 2026-12-04 (nebari-dev/llm-serving-pack#315; traces: nebari-dev/llm-serving-pack#148)
+
+### Telemetry is configured only by the standard `OTEL_*` variables and is off when no endpoint is set; incoming W3C trace context is read by `telemetry.Handler` whether or not anything is exported
+`internal/telemetry/telemetry.go:60-66`, `:75-78`
+
+**Confirmed:** 2026-12-04 (nebari-dev/llm-serving-pack#315; traces: nebari-dev/llm-serving-pack#148)
+
 ### A coding agent's credentials live in the helper sidecar; the agent gets only local helper addresses; the helper drops incoming credentials, adds its own, forwards to fixed destinations, and logs method and path only
 `internal/agenthelper/agenthelper.go:1-11` (the package doc, which names the three routes), `:89-133` (`Handler` and `routeOf`: `/api/` and `/frames` to the gateway with the app token, `/model` to the model's base URL with the model key), `internal/controller/workspace/agenthelper.go:33-86` (`addAgentHelper`, which also sets `JAVO_FRAMES_URL` on the agent when `Inputs.Frames`)
 

@@ -28,6 +28,8 @@ import (
 	"unicode/utf8"
 
 	"github.com/tink-crypto/tink-go/v2/tink"
+	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
+	"go.opentelemetry.io/otel/propagation"
 
 	"github.com/nebari-dev/javo/internal/ai"
 	"github.com/nebari-dev/javo/internal/ai/agentproxy"
@@ -382,13 +384,16 @@ func guardedTransport() *http.Transport { return httpx.Guard{}.Transport() }
 // agentClient waits at most the longer of timeout and five minutes for a
 // provider's first answer byte; a streamed answer then takes as long as it
 // takes, until the agent hangs up. guard keeps it off blocked addresses.
+// Each call is a client span that sends the provider the W3C trace context
+// (traceparent, tracestate) and nothing else of the trace: never baggage,
+// which may name the caller.
 func agentClient(timeout time.Duration, guard bool) *http.Client {
 	t := http.DefaultTransport.(*http.Transport).Clone()
 	if guard {
 		t = guardedTransport()
 	}
 	t.ResponseHeaderTimeout = max(timeout, 5*time.Minute)
-	return &http.Client{Transport: t}
+	return &http.Client{Transport: otelhttp.NewTransport(t, otelhttp.WithPropagators(propagation.TraceContext{}))}
 }
 
 func lastRunes(s string, n int) string {

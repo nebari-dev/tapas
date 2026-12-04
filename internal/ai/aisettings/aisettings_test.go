@@ -4,11 +4,24 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"io"
+	"maps"
+	"net/http"
+	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
+	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
+	"go.opentelemetry.io/otel/propagation"
+	sdktrace "go.opentelemetry.io/otel/sdk/trace"
+	"go.opentelemetry.io/otel/sdk/trace/tracetest"
+	"go.opentelemetry.io/otel/trace"
+	"go.opentelemetry.io/otel/trace/noop"
+
+	"github.com/nebari-dev/javo/internal/ai/agentproxy"
 	"github.com/nebari-dev/javo/internal/ai/aisettings"
 	"github.com/nebari-dev/javo/internal/ai/aitest"
 	"github.com/nebari-dev/javo/internal/ai/provider"
@@ -334,4 +347,199 @@ func TestConcurrentCallsAndSaves(t *testing.T) {
 		}()
 	}
 	wg.Wait()
+}
+
+// A model call carries the agent's W3C trace context (traceparent,
+// tracestate) as a client span of the agent's request, and nothing else the
+// agent sent: never its token, cookies, baggage or other headers. Streaming
+// is unchanged.
+//
+// The server side is otelhttp.NewHandler with the same propagators as
+// telemetry.Handler (TraceContext and Baggage) and the subtest's own tracer
+// provider, not telemetry.Handler itself: that uses the global provider, and
+// the first otel.SetTracerProvider permanently sets the default global's
+// delegate, so restoring it would not undo a subtest's provider. The model
+// call's transport takes the provider from the server span in the request
+// context.
+func TestAgentCallCarriesOnlyTraceContext(t *testing.T) {
+	const (
+		traceID   = "4bf92f3577b34da6a3ce929d0eaf4736"
+		spanID    = "00f067aa0ba902b7"
+		zeroTrace = "00000000000000000000000000000000"
+		stream    = "data: {\"choices\":[{\"delta\":{\"content\":\"hi\"}}]}\n\ndata: [DONE]\n\n"
+		plainBody = `{"choices":[{"message":{"content":"hi"}}]}`
+	)
+	// What the provider must get as trace context.
+	const (
+		none      = iota // no traceparent, no tracestate
+		continued        // the agent's trace, a new span id, its tracestate
+		same             // the agent's traceparent and tracestate unchanged
+		fresh            // a new trace of the gateway's own, no tracestate
+	)
+	sampled := map[string]string{"traceparent": "00-" + traceID + "-" + spanID + "-01", "tracestate": "vendor=x"}
+	malformed := map[string]string{"traceparent": "ff-zzz"}
+	cases := []struct {
+		name     string
+		incoming map[string]string
+		stream   bool
+		recorder bool
+		want     int
+	}{
+		{name: "sampled trace", incoming: sampled, recorder: true, want: continued},
+		{name: "streamed", incoming: sampled, stream: true, recorder: true, want: continued},
+		{name: "no incoming trace, no tracer", want: none},
+		{name: "malformed incoming traceparent", incoming: malformed, want: none},
+		{name: "telemetry off, valid incoming trace", incoming: sampled, want: same},
+		{name: "telemetry on, malformed incoming traceparent", incoming: malformed, recorder: true, want: fresh},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			rec := tracetest.NewSpanRecorder()
+			var tp trace.TracerProvider = noop.NewTracerProvider()
+			if tc.recorder {
+				sdk := sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(rec))
+				t.Cleanup(func() { _ = sdk.Shutdown(context.Background()) })
+				tp = sdk
+			}
+
+			var (
+				mu   sync.Mutex
+				seen []http.Header
+			)
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				mu.Lock()
+				seen = append(seen, r.Header.Clone())
+				mu.Unlock()
+				if tc.stream {
+					w.Header().Set("Content-Type", "text/event-stream")
+					_, _ = io.WriteString(w, stream)
+					return
+				}
+				w.Header().Set("Content-Type", "application/json")
+				_, _ = io.WriteString(w, plainBody)
+			}))
+			t.Cleanup(srv.Close)
+
+			c := helm()
+			c.BaseURL = srv.URL
+			live, _, _ := newLive(t, c)
+			p := &agentproxy.Proxy{
+				Upstream:        live.Upstream,
+				Caller:          func(context.Context) (string, bool) { return "p", true },
+				MaxRequestBytes: 1 << 20,
+			}
+			mux := http.NewServeMux()
+			p.Register(mux)
+			h := otelhttp.NewHandler(mux, "javo",
+				otelhttp.WithTracerProvider(tp),
+				otelhttp.WithPropagators(propagation.NewCompositeTextMapPropagator(propagation.TraceContext{}, propagation.Baggage{})))
+
+			body := `{"model":"helm/model","messages":[{"role":"user","content":"hi"}]}`
+			if tc.stream {
+				body = `{"model":"helm/model","stream":true,"messages":[{"role":"user","content":"hi"}]}`
+			}
+			req := httptest.NewRequest(http.MethodPost, agentproxy.Route+"/chat/completions", strings.NewReader(body))
+			req.Header.Set("Content-Type", "application/json")
+			req.Header.Set("Authorization", "Bearer agent-token")
+			req.Header.Set("Cookie", "s=1")
+			req.Header.Set("baggage", "user=alice")
+			req.Header.Set("X-Custom", "1")
+			for k, v := range tc.incoming {
+				req.Header.Set(k, v)
+			}
+			w := httptest.NewRecorder()
+			h.ServeHTTP(w, req)
+
+			if w.Code != http.StatusOK {
+				t.Fatalf("status %d: %s", w.Code, w.Body.String())
+			}
+			want := plainBody
+			if tc.stream {
+				want = stream
+			}
+			if got := w.Body.String(); got != want {
+				t.Fatalf("answer %q, want %q", got, want)
+			}
+			mu.Lock()
+			defer mu.Unlock()
+			if len(seen) != 1 {
+				t.Fatalf("provider saw %d requests", len(seen))
+			}
+			got := seen[0]
+
+			names := map[string]bool{}
+			for k := range got {
+				switch k := strings.ToLower(k); k {
+				case "user-agent", "accept-encoding", "content-length":
+				default:
+					names[k] = true
+				}
+			}
+			wantNames := map[string]bool{"content-type": true, "authorization": true}
+			if tc.stream {
+				wantNames["accept"] = true
+			}
+			if tc.want != none {
+				wantNames["traceparent"] = true
+			}
+			if tc.want == continued || tc.want == same {
+				wantNames["tracestate"] = true
+			}
+			if !maps.Equal(names, wantNames) {
+				t.Fatalf("provider headers %v, want %v", slices.Sorted(maps.Keys(names)), slices.Sorted(maps.Keys(wantNames)))
+			}
+			if a := got.Get("Authorization"); a != "Bearer "+configKey {
+				t.Fatalf("authorization %q, want the upstream key", a)
+			}
+			if tc.want == none {
+				if tparent := got.Get("traceparent"); tparent != "" {
+					t.Fatalf("traceparent %q sent without a trace", tparent)
+				}
+				return
+			}
+			if tc.want == continued || tc.want == same {
+				if ts := got.Get("tracestate"); ts != "vendor=x" {
+					t.Fatalf("tracestate %q", ts)
+				}
+			}
+			if tc.want == same {
+				if tparent := got.Get("traceparent"); tparent != sampled["traceparent"] {
+					t.Fatalf("traceparent %q, want the agent's %q unchanged", tparent, sampled["traceparent"])
+				}
+				return
+			}
+			parts := strings.Split(got.Get("traceparent"), "-")
+			if len(parts) != 4 {
+				t.Fatalf("traceparent %q", got.Get("traceparent"))
+			}
+			var server, client []sdktrace.ReadOnlySpan
+			for _, s := range rec.Ended() {
+				switch s.SpanKind() {
+				case trace.SpanKindServer:
+					server = append(server, s)
+				case trace.SpanKindClient:
+					client = append(client, s)
+				}
+			}
+			if len(server) != 1 || len(client) != 1 {
+				t.Fatalf("%d server and %d client spans recorded, want one each", len(server), len(client))
+			}
+			if client[0].Parent().SpanID() != server[0].SpanContext().SpanID() {
+				t.Fatalf("client span's parent %s is not the server span %s", client[0].Parent().SpanID(), server[0].SpanContext().SpanID())
+			}
+			if client[0].SpanContext().SpanID().String() != parts[2] {
+				t.Fatalf("traceparent span %s is not the client span %s", parts[2], client[0].SpanContext().SpanID())
+			}
+			switch tc.want {
+			case continued:
+				if parts[1] != traceID || parts[2] == spanID {
+					t.Fatalf("traceparent %q: want trace %s, a new span", got.Get("traceparent"), traceID)
+				}
+			case fresh:
+				if parts[1] == zeroTrace || parts[1] != server[0].SpanContext().TraceID().String() {
+					t.Fatalf("traceparent %q: want the server span's trace %s", got.Get("traceparent"), server[0].SpanContext().TraceID())
+				}
+			}
+		})
+	}
 }
