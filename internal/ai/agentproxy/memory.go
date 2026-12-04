@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"log/slog"
-	"regexp"
 	"runtime/debug"
 	"strings"
 	"sync"
@@ -29,8 +28,6 @@ const (
 	maxNoteMemories   = 5
 	maxMemoryRunes    = 500
 	maxNoteRunes      = 2500
-	// maxAnswerRunes is the most answer text learned along with a typed turn.
-	maxAnswerRunes = 4000
 	// maxRememberRunes is the longest "remember:" sentence that is stored.
 	maxRememberRunes = 1000
 	// learnSlots is how many learn calls may run at once.
@@ -38,12 +35,6 @@ const (
 )
 
 const noteHeader = "What this person has told you in earlier conversations (from Tapas memory). Use it when it is relevant; do not mention this note."
-
-// rememberRE matches a message that asks for something to be stored as
-// written: one that starts with "remember:" or "please remember that". A bare
-// "remember that ..." is not enough, because people open ordinary questions
-// with it ("Remember that bug we fixed yesterday? It's back").
-var rememberRE = regexp.MustCompile(`(?is)^\s*(?:remember:|please\s+remember\s+that)\s+(.+)$`)
 
 // messageText returns a chat message's role and its text: a string content as
 // is, or the text of each text part joined with newlines (other parts, such as
@@ -101,17 +92,6 @@ func summarization(msgs []json.RawMessage) bool {
 		return role == "system" && strings.HasPrefix(text, piSummarizationPrompt)
 	}
 	return false
-}
-
-// explicitRemember returns what follows "remember:" or "please remember that"
-// at the start of the text. It is false when nothing follows.
-func explicitRemember(text string) (string, bool) {
-	m := rememberRE.FindStringSubmatch(text)
-	if m == nil {
-		return "", false
-	}
-	got := strings.TrimSpace(m[1])
-	return got, got != ""
 }
 
 // withNote returns a copy of msgs with the memory note added to the first
@@ -281,75 +261,17 @@ func (c *RecallCache) dropFromOrder(match func(recallKey) bool) {
 	c.order = kept
 }
 
-// answer collects the text of a model answer, up to maxAnswerRunes runes. A nil
-// *answer collects nothing.
-type answer struct {
-	b     strings.Builder
-	runes int
-}
-
-// add appends s, cut to the runes still allowed.
-func (a *answer) add(s string) {
-	if a == nil || s == "" || a.runes >= maxAnswerRunes {
+// startLearning stores what a typed "remember:" message asks for in the
+// background, on a context that outlives the request. Nothing else is stored
+// on its own: the chat suggests a memory and the person saves it
+// (internal/gateway/memories). An overlong sentence is skipped, and so is the
+// turn when learnSlots stores are already running.
+func (p *Proxy) startLearning(ctx context.Context, person, text string) {
+	capture, ok := memory.ExplicitRemember(text)
+	if !ok {
 		return
 	}
-	if n := utf8.RuneCountInString(s); a.runes+n > maxAnswerRunes {
-		s = string([]rune(s)[:maxAnswerRunes-a.runes])
-	}
-	a.b.WriteString(s)
-	a.runes += utf8.RuneCountInString(s)
-}
-
-// addDelta appends the choices[0].delta.content string of one streamed event.
-// A null content, a tool-call-only delta or data that is not such an event
-// adds nothing.
-func (a *answer) addDelta(data []byte) {
-	if a == nil || a.runes >= maxAnswerRunes {
-		return
-	}
-	var v struct {
-		Choices []struct {
-			Delta struct {
-				Content string `json:"content"`
-			} `json:"delta"`
-		} `json:"choices"`
-	}
-	if json.Unmarshal(data, &v) == nil && len(v.Choices) > 0 {
-		a.add(v.Choices[0].Delta.Content)
-	}
-}
-
-// addMessage appends the choices[0].message.content string of an answer that
-// was not streamed.
-func (a *answer) addMessage(body []byte) {
-	if a == nil {
-		return
-	}
-	var v struct {
-		Choices []struct {
-			Message struct {
-				Content string `json:"content"`
-			} `json:"message"`
-		} `json:"choices"`
-	}
-	if json.Unmarshal(body, &v) == nil && len(v.Choices) > 0 {
-		a.add(v.Choices[0].Message.Content)
-	}
-}
-
-func (a *answer) String() string {
-	if a == nil {
-		return ""
-	}
-	return a.b.String()
-}
-
-// startLearning learns from a typed turn in the background, on a context that
-// outlives the request. An overlong "remember:" sentence is skipped, and
-// so is the turn when learnSlots learn calls are already running.
-func (p *Proxy) startLearning(ctx context.Context, person, text, ans string) {
-	capture, explicit := explicitRemember(text)
-	if explicit && utf8.RuneCountInString(capture) > maxRememberRunes {
+	if utf8.RuneCountInString(capture) > maxRememberRunes {
 		slog.Info("memory.learn_skipped", "user", person, "reason", "too_long")
 		return
 	}
@@ -374,24 +296,14 @@ func (p *Proxy) startLearning(ctx context.Context, person, text, ans string) {
 				slog.Error("memory.learn_panicked", "user", person, "stack", string(debug.Stack()))
 			}
 		}()
-		p.learn(ctx, person, text, capture, explicit, ans)
+		p.learn(ctx, person, capture)
 	}()
 }
 
-// learn stores the "remember:" capture when explicit, else the typed text
-// with the answer, and logs the outcome without any of the text.
-func (p *Proxy) learn(ctx context.Context, person, text, capture string, explicit bool, ans string) {
-	var got []memory.Memory
-	var err error
-	if explicit {
-		got, err = p.Memory.Remember(ctx, person, capture)
-	} else {
-		msgs := []memory.Message{{Role: "user", Text: text}}
-		if ans != "" {
-			msgs = append(msgs, memory.Message{Role: "assistant", Text: ans})
-		}
-		got, err = p.Memory.Add(ctx, person, "", msgs)
-	}
+// learn stores the "remember:" capture as written and logs the outcome
+// without any of the text.
+func (p *Proxy) learn(ctx context.Context, person, capture string) {
+	got, err := p.Memory.Remember(ctx, person, capture)
 	switch {
 	case errors.Is(err, memory.ErrWriteRefused):
 		slog.Info("memory.write_refused", "user", person, "reason", "ssn")

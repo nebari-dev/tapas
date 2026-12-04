@@ -781,9 +781,13 @@ p.sub.con-setup{margin:0 0 16px}
 .chat-log .is-user p{margin:0}
 /* Under a finished reply: small text actions. */
 .reply-actions{display:flex;align-items:center;gap:2px;padding-top:4px;margin-left:-8px}
-/* Under a message that asked pi to remember something: whether it was saved */
+/* Under a message that asked pi to remember something, or whose suggestion was saved: whether it was saved */
 .msg-note{display:flex;align-items:center;gap:6px;align-self:flex-end;margin:0;font-size:var(--fs-xs);color:var(--text-3)}
 .msg-note.model-note{align-self:flex-start}
+/* Under a message worth remembering: the suggested memory, to edit, save or dismiss */
+.memory-suggestion{align-self:flex-end;display:grid;gap:8px;width:min(100%,420px);margin:0;padding:12px;border:1px solid var(--border);border-radius:var(--radius-md);background:var(--surface)}
+.memory-suggestion-title{display:flex;align-items:center;gap:6px;margin:0;font-size:var(--fs-xs);font-weight:500;color:var(--text-body)}
+.memory-suggestion-actions{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:8px}
 .reply-action{padding:4px 8px;border:0;border-radius:var(--radius-sm);background:none;color:var(--text-body);font:inherit;font-size:var(--fs-2xs);font-weight:500;line-height:18px;cursor:pointer}
 .reply-action:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 .chat-start{padding:16px;display:grid;gap:12px}

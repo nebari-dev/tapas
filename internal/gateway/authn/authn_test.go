@@ -593,6 +593,19 @@ func TestKeepOfflineTokenKeepsItForTheSubjectsPerson(t *testing.T) {
 	}
 }
 
+func TestIsMemorySaveIsAPostToTheList(t *testing.T) {
+	for _, p := range []string{"/api/memories", "/api/memories/", "api/memories", "/api/x/../memories"} {
+		if !authn.IsMemorySave("POST", p) {
+			t.Errorf("POST %q is not a memory save", p)
+		}
+	}
+	for _, tc := range []struct{ method, path string }{{"GET", "/api/memories"}, {"POST", "/api/memories/a-1"}, {"POST", "/api/memory"}} {
+		if authn.IsMemorySave(tc.method, tc.path) {
+			t.Errorf("%s %q is a memory save", tc.method, tc.path)
+		}
+	}
+}
+
 func TestIsMemoryDeleteCleansThePath(t *testing.T) {
 	for _, p := range []string{"/api/memories/a-1", "/api/memories//a-1", "/api/memories/x/../a-1", "api/memories/a-1/", "/api/memories/{id}"} {
 		if !authn.IsMemoryDelete(p) {

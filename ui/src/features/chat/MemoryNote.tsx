@@ -14,7 +14,7 @@ export const MEMORY_POLL_MS = 3000
 /** How long after the reply a save is awaited before it counts as not saved. */
 export const MEMORY_WAIT_MS = 30_000
 
-// The gateway's own trigger (internal/ai/agentproxy/memory.go, rememberRE): a
+// The gateway's own trigger (internal/memory/remember.go, rememberRE): a
 // message that starts with "remember:" or "please remember that".
 const REMEMBER_RE = /^\s*(?:remember:|please\s+remember\s+that)\s+(.+)$/is
 

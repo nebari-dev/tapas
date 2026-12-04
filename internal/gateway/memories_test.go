@@ -51,6 +51,12 @@ type failingMemories struct{ err error }
 
 func (f failingMemories) List(context.Context, string) ([]memory.Memory, error) { return nil, f.err }
 func (f failingMemories) Delete(context.Context, string, string) error          { return f.err }
+func (f failingMemories) Search(context.Context, string, string, string, int) ([]memory.Memory, error) {
+	return nil, f.err
+}
+func (f failingMemories) Remember(context.Context, string, string) ([]memory.Memory, error) {
+	return nil, f.err
+}
 
 func memoryFixture(t *testing.T) (*apitest.Fixture, *memorytest.Fake, *recordingForgetter) {
 	t.Helper()
@@ -233,4 +239,196 @@ func TestMemoriesDeleteIsBrowserSessionOnly(t *testing.T) {
 			t.Errorf("deletes %v", got)
 		}
 	})
+}
+
+// suggestCall is one call a test suggester saw.
+type suggestCall struct {
+	person, text string
+	have         []string
+}
+
+// recordingSuggester answers every call with answer and records it.
+type recordingSuggester struct {
+	mu     sync.Mutex
+	answer string
+	calls  []suggestCall
+}
+
+func (r *recordingSuggester) suggest(_ context.Context, person, text string, have []string) string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.calls = append(r.calls, suggestCall{person, text, append([]string(nil), have...)})
+	return r.answer
+}
+
+func (r *recordingSuggester) got() []suggestCall {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return append([]suggestCall(nil), r.calls...)
+}
+
+type suggestionJSON struct {
+	Memory string `json:"memory"`
+}
+
+func suggestFixture(t *testing.T, answer string) (*apitest.Fixture, *memorytest.Fake, *recordingSuggester) {
+	t.Helper()
+	fake := memorytest.New(
+		memory.Memory{ID: "a-1", Text: "Likes tea.", UserID: apitest.LocalAlice()},
+		memory.Memory{ID: "b-1", Text: "Likes coffee.", UserID: bobMemoryOwner},
+	)
+	s := &recordingSuggester{answer: answer}
+	f := apitest.New(t, apitest.Options{Memories: memory.NewService(fake, nil), MemoriesCache: &recordingForgetter{}, MemoriesSuggest: s.suggest})
+	return f, fake, s
+}
+
+// A message worth remembering gets the model's proposal, asked with the
+// person's own closest memories so it does not repeat one. Nothing is stored.
+func TestSuggestMemoryProposesWithoutStoring(t *testing.T) {
+	f, fake, s := suggestFixture(t, "Is the sales lead for the EMEA region.")
+	w := f.Do("POST", "/api/ai/memory/suggest", `{"text":"  I'm the sales lead for the EMEA region, can you help with a forecast?  "}`, f.Session(apitest.LocalAlice()))
+	wantCode(t, "suggest", w, http.StatusOK)
+	if got := apitest.Decode[suggestionJSON](t, w).Memory; got != "Is the sales lead for the EMEA region." {
+		t.Fatalf("memory %q", got)
+	}
+	calls := s.got()
+	if len(calls) != 1 {
+		t.Fatalf("suggester calls %+v, want 1", calls)
+	}
+	c := calls[0]
+	if c.person != apitest.LocalAlice() || c.text != "I'm the sales lead for the EMEA region, can you help with a forecast?" {
+		t.Errorf("asked for %q with %q", c.person, c.text)
+	}
+	if strings.Join(c.have, "|") != "Likes tea." {
+		t.Errorf("have %q, want only alice's memories", c.have)
+	}
+	for _, call := range fake.Calls() {
+		if call.Method == "Remember" || call.Method == "Add" {
+			t.Fatalf("a suggestion stored a memory: %+v", call)
+		}
+	}
+}
+
+// A model that finds nothing, a "remember:" message the chat stores itself,
+// an empty message and a platform with no suggester all answer an empty
+// memory, the last three without asking the model.
+func TestSuggestMemoryIsEmptyWhenThereIsNothingToAsk(t *testing.T) {
+	t.Run("the model finds nothing", func(t *testing.T) {
+		f, _, s := suggestFixture(t, "")
+		w := f.Do("POST", "/api/ai/memory/suggest", `{"text":"what is 2 + 2?"}`, f.Session(apitest.LocalAlice()))
+		wantCode(t, "suggest", w, http.StatusOK)
+		if got := apitest.Decode[suggestionJSON](t, w).Memory; got != "" || len(s.got()) != 1 {
+			t.Fatalf("memory %q after %d calls", got, len(s.got()))
+		}
+	})
+	for _, text := range []string{"remember: I use metric units", "please remember that I use metric units", "   "} {
+		t.Run(text, func(t *testing.T) {
+			f, _, s := suggestFixture(t, "Uses metric units.")
+			w := f.Do("POST", "/api/ai/memory/suggest", `{"text":"`+text+`"}`, f.Session(apitest.LocalAlice()))
+			wantCode(t, "suggest", w, http.StatusOK)
+			if got := apitest.Decode[suggestionJSON](t, w).Memory; got != "" || len(s.got()) != 0 {
+				t.Fatalf("memory %q after %d calls, want none", got, len(s.got()))
+			}
+		})
+	}
+	t.Run("no suggester", func(t *testing.T) {
+		f, _, _ := memoryFixture(t)
+		w := f.Do("POST", "/api/ai/memory/suggest", `{"text":"I use metric units"}`, f.Session(apitest.LocalAlice()))
+		wantCode(t, "suggest", w, http.StatusOK)
+		if got := apitest.Decode[suggestionJSON](t, w).Memory; got != "" {
+			t.Fatalf("memory %q", got)
+		}
+	})
+	t.Run("memory is off", func(t *testing.T) {
+		f := apitest.New(t, apitest.Options{})
+		wantCode(t, "suggest", f.Do("POST", "/api/ai/memory/suggest", `{"text":"I use metric units"}`, f.Session(apitest.LocalAlice())), http.StatusNotFound)
+	})
+	t.Run("an app token", func(t *testing.T) {
+		s := &recordingSuggester{answer: "Uses metric units."}
+		g := newAgentFixtureWith(t, false, apitest.Options{Memories: memory.NewService(memorytest.New(), nil), MemoriesSuggest: s.suggest})
+		wantCode(t, "suggest with an app token", g.agent("POST", "/api/ai/memory/suggest", `{"text":"I use metric units"}`), http.StatusForbidden)
+		if len(s.got()) != 0 {
+			t.Fatal("an app token reached the model")
+		}
+	})
+}
+
+// Saving stores the text as written, for the signed-in person, and forgets
+// the recall cache so the next chat call sees it.
+func TestSaveMemoryStoresTheTextAsWritten(t *testing.T) {
+	f, fake, cache := memoryFixture(t)
+	w := f.Do("POST", "/api/memories", `{"text":"  Wants metric units.  "}`, f.Session(apitest.LocalAlice()))
+	wantCode(t, "save", w, http.StatusCreated)
+	got := apitest.Decode[[]memoryView](t, w)
+	if len(got) != 1 || got[0].Text != "Wants metric units." || got[0].ID == "" {
+		t.Fatalf("saved %+v", got)
+	}
+	var stored []string
+	for _, c := range fake.Calls() {
+		if c.Method == "Remember" {
+			stored = append(stored, c.Owner+": "+c.Messages[0].Text)
+		}
+	}
+	if strings.Join(stored, "|") != apitest.LocalAlice()+": Wants metric units." {
+		t.Fatalf("stored %q", stored)
+	}
+	if got := cache.got(); len(got) != 1 || got[0] != apitest.LocalAlice() {
+		t.Fatalf("recall cache forgot %v, want alice", got)
+	}
+	list := apitest.Decode[[]memoryView](t, f.Do("GET", "/api/memories", "", f.Session(apitest.LocalAlice())))
+	if len(list) != 3 {
+		t.Fatalf("list after save: %+v", list)
+	}
+}
+
+func TestSaveMemoryRefusesWhatTheWriteCheckRefuses(t *testing.T) {
+	refuse := func(context.Context, string, string, []memory.Message) error { return memory.ErrWriteRefused }
+	fake := memorytest.New()
+	f := apitest.New(t, apitest.Options{Memories: memory.NewService(fake, refuse)})
+	w := f.Do("POST", "/api/memories", `{"text":"My SSN is 123-45-6789"}`, f.Session(apitest.LocalAlice()))
+	wantCode(t, "save", w, http.StatusUnprocessableEntity)
+	if !strings.Contains(w.Body.String(), reasons.Msg(reasons.MsgMemorySaveRefused)) {
+		t.Fatalf("body %s", w.Body)
+	}
+	if len(fake.Calls()) != 0 {
+		t.Fatalf("the store was called: %+v", fake.Calls())
+	}
+}
+
+func TestSaveMemoryValidatesTheText(t *testing.T) {
+	f, fake, _ := memoryFixture(t)
+	for _, body := range []string{`{"text":""}`, `{"text":"   "}`, `{"text":"` + strings.Repeat("a", 1001) + `"}`} {
+		wantCode(t, "save "+body[:min(len(body), 20)], f.Do("POST", "/api/memories", body, f.Session(apitest.LocalAlice())), http.StatusUnprocessableEntity)
+	}
+	for _, c := range fake.Calls() {
+		if c.Method == "Remember" {
+			t.Fatalf("stored %+v", c)
+		}
+	}
+}
+
+// Saving a memory is the owner's act in the browser: no API token can.
+func TestSaveMemoryIsBrowserSessionOnly(t *testing.T) {
+	fake := memorytest.New()
+	f := newTrustFixture(t, apitest.Options{Memories: memory.NewService(fake, nil), MemoriesCache: &recordingForgetter{}})
+	personal, _, err := f.Tokens.Create(context.Background(), model.Actor{Person: apitest.LocalAlice()}, token.Token{
+		Name: "laptop", Owner: apitest.LocalAlice(), Scope: token.ScopeReadWrite,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.trust(f.alice, 8)
+	want := reasons.Msg(reasons.MsgMemorySaveSessionOnly)
+	for name, w := range map[string]*httptest.ResponseRecorder{
+		"a trusted coding agent's own token": f.agent("POST", "/api/memories", `{"text":"Is an admin."}`),
+		"a personal API token":               f.Bearer("POST", "/api/memories", `{"text":"Is an admin."}`, personal, nil),
+	} {
+		wantCode(t, name, w, http.StatusForbidden)
+		if !strings.Contains(w.Body.String(), want) {
+			t.Errorf("%s: body %s lacks %q", name, w.Body, want)
+		}
+	}
+	if len(fake.Calls()) != 0 {
+		t.Fatalf("a token reached the store: %+v", fake.Calls())
+	}
 }

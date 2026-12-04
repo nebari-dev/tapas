@@ -1,6 +1,6 @@
 ---
 title: Memory
-description: Optional. Connect Tapas to the mem0 pack so the admin's agent model remembers what people tell their coding agents, and people can see and delete it under Settings > Memories.
+description: Optional. Connect Tapas to the mem0 pack so the admin's agent model remembers what people choose to save, and people can see and delete it under Settings > Memories.
 sidebar:
   order: 10.5
 ---
@@ -12,16 +12,17 @@ Memory is kept by [mem0](https://github.com/mem0ai/mem0), which the [mem0 pack](
 Memory works only on calls to the admin's agent model (`ai.agent`, see [AI](/admin/ai/)), which coding-agent apps such as pi reach through the gateway. Off (the default), the gateway never talks to mem0 and never reads its key.
 
 - **Recall.** Before an agent's model call, the gateway searches the person's memories for their latest message (on every call, including the agent's steps after a tool result). It adds up to 5 matches (each cut to 500 characters, 2500 in all) to the call's system message as a note that tells the model to use them when relevant and not to mention the note. Results are kept for 2 minutes per person and query, so the repeated steps of one agent turn search once. A search waits at most `recallTimeout`; if it fails or runs out of time, the call goes on without memories.
-- **Learning.** After a call that answers something the person typed, the gateway sends the typed text and the start of the answer (at most 4000 characters) to mem0 in the background, and mem0 keeps only lasting facts about the person: their name, role, team, skills, preferred tools and languages, how they like answers written, and standing instructions. Nothing is kept about the task, code, file contents, errors or command output. A step where the agent continues after a tool result, with no new typed text, is not learned from.
-- **"remember: ...".** A message that starts with `remember: ...` or `please remember that ...` is stored as it is, without extraction. A sentence longer than 1000 characters is skipped. A message that only starts with `remember that ...` is learned like any other, because people open ordinary questions that way ("Remember that bug we fixed yesterday? It's back").
+- **Nothing is stored without the person asking.** The gateway does not learn from conversations on its own. A memory is stored only when the person sends a `remember:` message or saves a suggestion in the chat.
+- **"remember: ...".** A message that starts with `remember: ...` or `please remember that ...` is stored as it is, after the model has answered it, without extraction. A sentence longer than 1000 characters is skipped. A message that only starts with `remember that ...` is not stored, because people open ordinary questions that way ("Remember that bug we fixed yesterday? It's back").
+- **Suggestions in the chat.** After pi answers a message the person typed in the chat, the chat asks `POST /api/ai/memory/suggest` whether the message holds something worth remembering: a lasting fact about the person or their work, a preference about how they want answers, or a standing instruction. The gateway asks the admin's agent model, with the message and the person's 5 closest memories, and counts the call against the person's daily AI allowance. The answer is one short sentence, or nothing for a question, a one-off request, a `remember:` message or something the person already has. The chat shows the suggestion under the message, and the person can edit it, then **Save** it (`POST /api/memories`, stored as written) or **Dismiss** it. A dismissed suggestion does not come back. Asking stores nothing. A person may ask at most 5 times in a row, then once every 2 seconds; past that the answer is empty. Saving works only from a signed-in browser session: any API token is refused with 403 "Only you, signed in in the browser, can save a memory. No API token can, not even an agent's own."
 - **Social Security numbers.** A write whose text holds a US Social Security number written with dashes (`123-45-6789`) is refused; the number is never stored or logged. Other spellings, such as nine digits with no dashes or with spaces, are not detected and can be stored.
 - **The Memories page.** Each person sees their memories under **Settings > Memories**, newest first, and can delete any of them. Deleting also clears that person's cached recall results on that gateway. The page is served by `GET /api/memories` and `DELETE /api/memories/{id}`. Deleting works only from a signed-in browser session: any API token is refused with 403 "Only you, signed in in the browser, can delete a memory. No API token can, not even an agent's own.", whether it is a coding agent's own token (even one its owner has let act without asking), an app's or a job's token, or a person's personal API token. Listing is open to a browser session, to personal API tokens and to the token of a coding agent whose owner has let it act without asking, as it is for reading secrets; an app's or a job's own token is refused with 403. With memory off both answer 404 "Memory is off on this platform."; when mem0 cannot be reached they answer 502 "Memory could not be reached; try again later." and the gateway logs the cause.
 
-A coding agent running on a person's own key (**Settings > Secrets > AI agent**) bypasses the gateway, so it gets no recall and learns nothing. Only the admin's agent model has memory. The suggestions in New app's **Describe it** box, Explain more and the other model features do not use memory either.
+A coding agent running on a person's own key (**Settings > Secrets > AI agent**) bypasses the gateway, so it gets no recall, stores nothing and gets no suggestions. Only the admin's agent model has memory. The suggestions in New app's **Describe it** box, Explain more and the other model features do not use memory either.
 
-A call is also left alone, with no recall and no learning, when its first system message is pi's own summarization prompt ("You are a context summarization assistant.") or the typed text is longer than 8000 characters, such as a large paste.
+A call is also left alone, with no recall and nothing stored, when its first system message is pi's own summarization prompt ("You are a context summarization assistant.") or the typed text is longer than 8000 characters, such as a large paste.
 
-Learning runs at most 4 calls at a time per gateway; a turn that finds all 4 busy is not learned from.
+Storing `remember:` messages runs at most 4 at a time per gateway; a message that finds all 4 busy is not stored.
 
 ## Install the mem0 pack with Tapas as its caller
 
@@ -91,21 +92,24 @@ While agents run:
 | Line | Level | Meaning |
 |---|---|---|
 | `memory.recall_failed` (`err`) | warn | The search before a model call failed or took longer than `recallTimeout`. The call went on without memories, and the failure is not cached. |
-| `memory.learned` (`count`) | info | mem0 stored `count` memories from a turn. `count` is 0 when it found no lasting fact. |
-| `memory.learn_failed` (`err`) | warn | mem0 could not be reached or refused the add. Nothing was stored for that turn. |
-| `memory.learn_skipped` (`reason=busy`) | info | Four learn calls were already running on this gateway, so this turn was not learned from. |
-| `memory.learn_skipped` (`reason=too_long`) | info | A "remember:" sentence was longer than 1000 characters, or the typed message was longer than 8000 characters, so it was not stored or learned from. |
+| `memory.learned` (`count`) | info | mem0 stored a `remember:` message. |
+| `memory.learn_failed` (`err`) | warn | mem0 could not be reached or refused the add. The `remember:` message was not stored. |
+| `memory.learn_skipped` (`reason=busy`) | info | Four `remember:` messages were already being stored on this gateway, so this one was not. |
+| `memory.learn_skipped` (`reason=too_long`) | info | A `remember:` sentence was longer than 1000 characters, or a `remember:` message was longer than 8000 characters, so it was not stored. |
+| `memory.saved` (`count`) | info | A person saved a memory from a chat suggestion. |
+| `memory.suggest_search_failed` (`err`) | warn | The search for the person's closest memories failed, so no suggestion was asked for. |
 | `memory.write_refused` (`reason=ssn`) | info | The text held a Social Security number, so nothing was sent to mem0. |
-| `memory.learn_panicked` (`stack`) | error | A bug in learning was caught. The person's request was already answered and the gateway kept running. Report it with the stack. |
-| `memory.list_failed`, `memory.delete_failed` (`err`) | warn | The Memories page could not reach mem0. The person saw the 502 message above. |
+| `memory.learn_panicked` (`stack`) | error | A bug in storing a `remember:` message was caught. The person's request was already answered and the gateway kept running. Report it with the stack. |
+| `memory.list_failed`, `memory.delete_failed`, `memory.save_failed` (`err`) | warn | The Memories page or the chat could not reach mem0. The person saw the 502 message above. |
 
 ## Limits
 
 - Memory needs the Kubernetes executor. With the Docker or process executor the gateway refuses to start when `memory` is set.
 - Memories are per person only. There is no team or shared memory, and one person's memories are never recalled for another.
 - The recall cache is kept in each gateway replica's memory. A memory deleted on one replica can still be recalled from another replica's cache for up to 2 minutes.
-- mem0 keeps every exchange it was sent in its own history database, even when it extracts no memory from it. Deleting a memory on the Memories page removes the memory, not that history.
-- pi's summarization calls and very long pastes (over 8000 characters) are skipped: nothing is recalled for them or learned from them.
+- mem0 keeps every memory it was sent in its own history database. Deleting a memory on the Memories page removes the memory, not that history.
+- pi's summarization calls and very long pastes (over 8000 characters) are skipped: nothing is recalled or stored for them, and they get no suggestion.
+- Suggestions are made only in the Tapas chat. A coding agent used in its own app, such as pi in a terminal, gets recall and stores `remember:` messages, but nothing suggests memories there.
 - The key is read once, at start. After the key changes (a new Secret, or a rotation in mem0), restart the gateway so it reads the new one.
 - The gateway needs mem0's key Secret to exist when it starts, and fails to start until it does. Install the mem0 pack first, or expect the gateway pod to restart until the Secret appears.
 - Memories belong to the person's identity name, which is never given to anyone else. `javo user remove` leaves a person's memories in mem0, as it leaves their home files; if the same person comes back (`javo user add --reuse-person`), they get them again.

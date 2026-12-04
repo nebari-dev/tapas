@@ -55,6 +55,7 @@ import (
 	"github.com/nebari-dev/javo/internal/gateway/admin"
 	"github.com/nebari-dev/javo/internal/gateway/agenttoken"
 	gwconnectors "github.com/nebari-dev/javo/internal/gateway/connectors"
+	"github.com/nebari-dev/javo/internal/gateway/memories"
 	"github.com/nebari-dev/javo/internal/gateway/nebi"
 	"github.com/nebari-dev/javo/internal/identity"
 	"github.com/nebari-dev/javo/internal/jobs/engine"
@@ -258,6 +259,19 @@ func Memory(c config.MemoryCfg, key string) *memory.Service {
 		memory.WithAddClient(&http.Client{Timeout: c.AddTimeout.Duration}),
 		memory.WithInstructions(extractionInstructions))
 	return memory.NewService(client, ssnCheck)
+}
+
+// MemorySuggester is how the chat's memory suggestions are made: svc asks the
+// admin's agent model in force, read per call. Nil while AI is off or there is
+// no model reader; a call while there is no agent model suggests nothing, as
+// on a person's own key, where the gateway never sees the chat.
+func MemorySuggester(svc *ai.Service, model func(context.Context) string) memories.Suggester {
+	if svc == nil || model == nil {
+		return nil
+	}
+	return func(ctx context.Context, person, text string, have []string) string {
+		return svc.SuggestMemory(ctx, person, model(ctx), text, have)
+	}
 }
 
 // FramesOn is whether the Frames integration is on: off, the gateway never

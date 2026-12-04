@@ -534,6 +534,7 @@ var sessionOnlyRoutes = []struct {
 	{anyMethod(IsAgentAccess), reasons.MsgAgentAccessSessionOnly},
 	{IsConnectorChange, reasons.MsgConnectorChangeSessionOnly},
 	{anyMethod(IsMemoryDelete), reasons.MsgMemoryDeleteSessionOnly},
+	{IsMemorySave, reasons.MsgMemorySaveSessionOnly},
 }
 
 // anyMethod is the route matcher of match, which matches by path alone.
@@ -1004,6 +1005,14 @@ func IsFoldersChange(p string) bool { return isAppRoute(p, "folders") }
 func IsMemoryDelete(p string) bool {
 	id, ok := strings.CutPrefix(path.Clean("/"+p), "/api/memories/")
 	return ok && id != "" && !strings.Contains(id, "/")
+}
+
+// IsMemorySave is true for the route that saves a memory, POST /api/memories,
+// which only a signed-in person in the browser may use: no token, not even a
+// coding agent's own, can put words in what is remembered about its owner.
+// The path is cleaned first, as IsMemoryDelete does.
+func IsMemorySave(method, p string) bool {
+	return method == http.MethodPost && path.Clean("/"+p) == "/api/memories"
 }
 
 // isAppRoute is true for the route /api/workspaces/<name>/<verb>, with the
