@@ -100,20 +100,25 @@ func errorResult(text string) *sdk.CallToolResult {
 // person's Frames token, through a new client, and returns Frames' result
 // unchanged. Every failure is an isError result.
 func (c Config) forward(ctx context.Context, req *sdk.CallToolRequest) (*sdk.CallToolResult, error) {
+	tool := req.Params.Name
 	token, err := c.Tokens.Token(ctx)
 	if err != nil {
 		var r *frames.Refusal
 		if errors.As(err, &r) {
 			return errorResult(r.Message), nil
 		}
+		// Never log the token-source error: it may carry the token itself.
+		slog.Warn("frames.token_failed", "url", c.URL, "tool", tool)
 		return errorResult(reasons.Msg(reasons.MsgFramesUnavailable)), nil
 	}
 	endpoint, err := url.JoinPath(c.URL, "mcp")
 	if err != nil {
+		slog.Warn("frames.call_failed", "url", c.URL, "tool", tool, "cause", err)
 		return errorResult(reasons.Msg(reasons.MsgFramesUnavailable)), nil
 	}
 	target, err := url.Parse(endpoint)
 	if err != nil {
+		slog.Warn("frames.call_failed", "url", c.URL, "tool", tool, "cause", err)
 		return errorResult(reasons.Msg(reasons.MsgFramesUnavailable)), nil
 	}
 
@@ -137,6 +142,7 @@ func (c Config) forward(ctx context.Context, req *sdk.CallToolRequest) (*sdk.Cal
 	session, err := sdk.NewClient(&sdk.Implementation{Name: "frames-forwarder", Version: c.Version}, nil).Connect(leg,
 		&sdk.StreamableClientTransport{Endpoint: endpoint, HTTPClient: hc, MaxRetries: -1, DisableStandaloneSSE: true}, nil)
 	if err != nil {
+		c.logFailure(call, tool, err)
 		return c.failed(call), nil
 	}
 	// Closed after the result is returned, off the request path, so a Frames
@@ -149,9 +155,22 @@ func (c Config) forward(ctx context.Context, req *sdk.CallToolRequest) (*sdk.Cal
 	}
 	res, err := session.CallTool(leg, params)
 	if err != nil {
+		c.logFailure(call, tool, err)
 		return c.failed(call), nil
 	}
 	return res, nil
+}
+
+// logFailure leaves one WARN for a failed Frames call. A 401 keeps its own
+// message; the token and Frames' answer body are never logged.
+func (c Config) logFailure(call *frameCall, tool string, err error) {
+	if refused, _ := call.refusal(); refused {
+		return // failed logs frames.token_refused with the cause.
+	}
+	if call.tooLarge.Load() {
+		return // The operator's Frames answered, just too much.
+	}
+	slog.Warn("frames.call_failed", "url", c.URL, "tool", tool, "cause", err)
 }
 
 // failed turns a failed Frames call into the agent's tool error. A 401 is
