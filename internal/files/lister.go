@@ -456,9 +456,12 @@ func decodeListing(r io.Reader, limit int64) (Listing, error) {
 	lr := &io.LimitedReader{R: r, N: limit}
 	out := Listing{Entries: []Entry{}}
 	err := decodeList(json.NewDecoder(lr), &out)
-	if lr.N <= 0 && (errors.Is(err, io.ErrUnexpectedEOF) || errors.Is(err, io.EOF)) {
-		out.Truncated = true
-		return out, nil
+	if lr.N <= 0 && err != nil {
+		var syntaxErr *json.SyntaxError
+		if !errors.As(err, &syntaxErr) || strings.HasSuffix(syntaxErr.Error(), "unexpected end of JSON input") {
+			out.Truncated = true
+			return out, nil
+		}
 	}
 	return out, err
 }

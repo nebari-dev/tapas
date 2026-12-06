@@ -57,3 +57,14 @@ func TestDecodeListingByteCap(t *testing.T) {
 		}
 	})
 }
+
+func TestDecodeListingByteCapSyntaxError(t *testing.T) {
+	e1 := `{"Name":"a","IsDir":false,"Size":1}`
+	body := `{"list":[` + e1 + `]}`
+	// Go 1.27 reports truncated input at a cap as *json.SyntaxError with
+	// "unexpected end of JSON input"; it must still count as truncated.
+	got, err := decodeListing(strings.NewReader(body), int64(len(`{"list":[`+e1)))
+	if err != nil || !got.Truncated || len(got.Entries) != 1 {
+		t.Fatalf("got %d entries, truncated %v, err %v", len(got.Entries), got.Truncated, err)
+	}
+}
