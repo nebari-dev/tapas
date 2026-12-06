@@ -244,115 +244,9 @@ func TestConfigFromEnv(t *testing.T) {
 	}
 }
 
-// gotReq is what a Frames test gateway got: the request line, the Host it
-// was sent to and every credential header.
-type gotReq struct {
-	method, path, query, host, auth, proxyAuth, cookie, body string
-	calls                                                    int
-}
-
-func framesGateway(t *testing.T, got *gotReq) *url.URL {
-	t.Helper()
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		b, _ := io.ReadAll(r.Body)
-		*got = gotReq{r.Method, r.URL.Path, r.URL.RawQuery, r.Host, r.Header.Get("Authorization"), r.Header.Get("Proxy-Authorization"),
-			r.Header.Get("Cookie"), string(b), got.calls + 1}
-		_, _ = io.WriteString(w, `{"ok":true}`)
-	}))
-	t.Cleanup(srv.Close)
-	u, _ := url.Parse(srv.URL)
-	return u
-}
-
-// A request for exactly /frames reaches the gateway's Frames endpoint on the
-// gateway's own host, with the app token instead of any credential the
-// client sent; the API URL's own path is not kept, as for /api/.
-func TestFramesGoesToTheGatewaysFramesEndpoint(t *testing.T) {
-	for _, tc := range []struct {
-		name    string
-		method  string
-		apiPath string
-		host    string
-		hdr     map[string]string
-		query   string
-	}{
-		{name: "post, no credentials", method: "POST"},
-		{name: "get, the SSE stream", method: "GET"},
-		{name: "delete", method: "DELETE"},
-		{name: "client credentials dropped", method: "POST", hdr: map[string]string{
-			"Authorization": "Bearer stolen", "Proxy-Authorization": "Basic eDp5", "Cookie": "s=1"}},
-		{name: "API URL with a path", method: "POST", apiPath: "/somewhere"},
-		{name: "the agent's loopback Host is not sent on", method: "POST", host: "127.0.0.1:7690"},
-		{name: "the query is passed on", method: "GET", query: "a=1&b=x%20y"},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			var got gotReq
-			gw := framesGateway(t, &got)
-			api := *gw
-			api.Path = tc.apiPath
-			h := Handler(Config{API: &api, Token: "app-token", Log: quiet()})
-			req := httptest.NewRequest(tc.method, "http://helper"+FramesPath+withQuery(tc.query), strings.NewReader(`{"a":1}`))
-			if tc.host != "" {
-				req.Host = tc.host
-			}
-			for k, v := range tc.hdr {
-				req.Header.Set(k, v)
-			}
-			rec := httptest.NewRecorder()
-			h.ServeHTTP(rec, req)
-			if rec.Code != 200 {
-				t.Fatalf("status %d: %s", rec.Code, rec.Body)
-			}
-			want := gotReq{method: tc.method, path: "/frames/mcp", query: tc.query, host: gw.Host, auth: "Bearer app-token", body: `{"a":1}`, calls: 1}
-			if got != want {
-				t.Fatalf("gateway got %+v, want %+v", got, want)
-			}
-		})
-	}
-}
-
-func withQuery(q string) string {
-	if q == "" {
-		return ""
-	}
-	return "?" + q
-}
-
-// Only /frames itself is the Frames route: no other path under or beside
-// it, no path that climbs out of it, and nothing without a token.
-func TestFramesOtherPathsAreRefused(t *testing.T) {
-	for _, tc := range []struct {
-		target string
-		token  string
-	}{
-		{"/frames/x", "app-token"},
-		{"/frames/mcp", "app-token"},
-		{"/frames/", "app-token"},
-		{"/framesx", "app-token"},
-		{"/frames/../api/me", "app-token"},
-		{"/frames/%2e%2e/api/me", "app-token"},
-		{"/frames/..", "app-token"},
-		{"/x/../frames", "app-token"},
-		{"/frames", ""},
-	} {
-		t.Run(tc.target+" token="+tc.token, func(t *testing.T) {
-			var got gotReq
-			h := Handler(Config{API: framesGateway(t, &got), Token: tc.token, Log: quiet()})
-			for _, m := range []string{"GET", "POST"} {
-				if rec := do(t, h, m, tc.target, nil); rec.Code != http.StatusNotFound {
-					t.Errorf("%s %s: status %d, want 404", m, tc.target, rec.Code)
-				}
-			}
-			if got.calls != 0 {
-				t.Fatalf("gateway got %+v", got)
-			}
-		})
-	}
-}
-
 // The gateway may answer an MCP call with an event stream: each event
 // reaches the agent as it comes, not when the stream ends.
-func TestFramesStreamsEvents(t *testing.T) {
+func TestMCPStreamsEvents(t *testing.T) {
 	release := make(chan struct{})
 	gw := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/event-stream")
@@ -375,7 +269,7 @@ func TestFramesStreamsEvents(t *testing.T) {
 	t.Cleanup(cancel)
 	lines := make(chan string, 1)
 	go func() {
-		req, _ := http.NewRequestWithContext(ctx, "POST", helper.URL+FramesPath, strings.NewReader(`{}`))
+		req, _ := http.NewRequestWithContext(ctx, "POST", helper.URL+MCPPath, strings.NewReader(`{}`))
 		res, err := http.DefaultClient.Do(req)
 		if err != nil {
 			lines <- "error: " + err.Error()
@@ -396,33 +290,15 @@ func TestFramesStreamsEvents(t *testing.T) {
 	}
 }
 
-// A Frames call is logged by method and path, never with a credential or a
-// body.
-func TestFramesLogHoldsNoSecret(t *testing.T) {
-	for _, tc := range []struct {
-		name, target string
-		allowed      bool
-	}{
-		{"the route", FramesPath, true},
-		{"a refused path", "/frames/x", false},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			var got gotReq
-			var buf bytes.Buffer
-			h := Handler(Config{API: framesGateway(t, &got), Token: "app-token-text", Log: slog.New(slog.NewTextHandler(&buf, nil))})
-			do(t, h, "POST", tc.target, map[string]string{"Authorization": "Bearer client-secret", "Cookie": "s=cookie-secret"})
-			out := buf.String()
-			if !strings.Contains(out, "method=POST") || !strings.Contains(out, "path="+tc.target) {
-				t.Fatalf("log %q", out)
-			}
-			if want := "allowed=" + map[bool]string{true: "true", false: "false"}[tc.allowed]; !strings.Contains(out, want) {
-				t.Fatalf("log %q, want %s", out, want)
-			}
-			for _, s := range []string{"app-token-text", "client-secret", "cookie-secret", `"a":1`} {
-				if strings.Contains(out, s) {
-					t.Fatalf("log holds %q: %q", s, out)
-				}
-			}
-		})
+// The helper no longer serves a Frames route: Frames is one of the
+// connectors on MCPPath. Every path under /frames is refused.
+func TestThereIsNoFramesRoute(t *testing.T) {
+	h := Handler(Config{API: &url.URL{Scheme: "http", Host: "gateway.invalid"}, Token: "app-token", Log: quiet()})
+	for _, p := range []string{"/frames", "/frames/mcp", "/frames/"} {
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, httptest.NewRequest("POST", "http://helper"+p, strings.NewReader(`{}`)))
+		if w.Code != http.StatusNotFound {
+			t.Errorf("%s: %d, want 404", p, w.Code)
+		}
 	}
 }

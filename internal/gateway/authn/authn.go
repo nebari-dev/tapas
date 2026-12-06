@@ -282,82 +282,6 @@ func (a *Authenticator) RequireUser(next http.Handler) http.Handler {
 	})
 }
 
-// RequireAgentToken wraps a mount outside /api/ that takes API tokens, such
-// as a coding agent's route to the agent token broker (Q66). It reads the
-// Authorization: Bearer header only, never a cookie, and checks the token
-// as RequireUser does under /api/: Tokens.Authenticate (known, not
-// expired) and liveToken (its app or job still wants it, its owner's last
-// sign-in is within GroupsMaxAge). No bearer token, or one that is not
-// valid or not live, is 401 invalid_token with the reason and the handler
-// is not called; an error from the store or from Agents is a 500.
-//
-// The handler gets the context values RequireUser sets for a bearer token:
-// the person (User), the token's record (APIToken), whether it is an app's
-// or a job's, and its app's AgentCaps (Agents, narrowed by capsOf), so the
-// authn accessors and AgentRequest answer as they do under /api/. The
-// token's last use is recorded. The scope's method rule and
-// sessionOnlyRoutes are left out: they are about /api/ paths, and what a
-// scope may do on the mount is its handler's decision (Q67).
-//
-// A live token that is not a coding agent's is passed on with zero caps,
-// not refused (Q71): AgentRequest is the one place that refuses it, so a
-// handler behind this must not take its caller for an agent without it.
-func (a *Authenticator) RequireAgentToken(next http.Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		refuse := func(code reasons.MessageCode) {
-			w.Header().Set("WWW-Authenticate", `Bearer error="invalid_token"`)
-			problem.Write(w, http.StatusUnauthorized, reasons.Msg(code))
-		}
-		fail := func(what string, err error) {
-			slog.Error(what, "err", err)
-			problem.Write(w, http.StatusInternalServerError, reasons.Msg(reasons.MsgServerError))
-		}
-		bearer, ok := BearerToken(r)
-		if !ok {
-			refuse(reasons.MsgTokenInvalid)
-			return
-		}
-		ctx := context.WithValue(r.Context(), tokenKey{}, "")
-		ctx = context.WithValue(ctx, clientKey{}, ratelimit.ClientIP(r, a.Trusted))
-		ctx = context.WithValue(ctx, peerKey{}, r.RemoteAddr)
-		ctx = context.WithValue(ctx, sharedPeerKey{}, ratelimit.SharedPeer(r, a.Trusted))
-		ctx = context.WithValue(ctx, originKey{}, requestOrigin(r, a.Trusted))
-		ctx = context.WithValue(ctx, writeKey{}, r.Method != http.MethodGet && r.Method != http.MethodHead)
-		tok, err := a.Tokens.Authenticate(ctx, bearer)
-		switch {
-		case errors.Is(err, token.ErrInvalid):
-			refuse(reasons.MsgTokenInvalid)
-			return
-		case err != nil:
-			fail("token lookup", err)
-			return
-		}
-		p, why, err := a.liveToken(ctx, tok)
-		switch {
-		case err != nil:
-			fail("token check", err)
-			return
-		case why != "":
-			refuse(why)
-			return
-		}
-		p.MemberOnly = p.MemberOnly || !a.elevated(tok, p.jobTemplate, r.URL.Path)
-		a.Tokens.Touch(ctx, tok)
-		ctx = context.WithValue(ctx, apiTokenKey{}, tok.ID)
-		ctx = context.WithValue(ctx, tokenRecordKey{}, tok)
-		ctx = context.WithValue(ctx, appTokenKey{}, tok.Workload())
-		if tok.App != nil && a.Agents != nil {
-			caps, err := a.Agents(ctx, *tok.App)
-			if err != nil {
-				fail("agent token check", err)
-				return
-			}
-			ctx = context.WithValue(ctx, agentKey{}, capsOf(caps, tok))
-		}
-		next.ServeHTTP(w, r.WithContext(context.WithValue(ctx, userKey{}, p.Principal)))
-	})
-}
-
 // BearerToken returns the RFC 6750 bearer token of r, if it carries one. The
 // scheme name is case-insensitive (RFC 9110 section 11.1).
 func BearerToken(r *http.Request) (string, bool) {
@@ -607,14 +531,6 @@ func AgentCapsOf(ctx context.Context) AgentCaps {
 func ViaAgentModelToken(ctx context.Context) bool {
 	caps, _ := ctx.Value(agentKey{}).(AgentCaps)
 	return caps.Model && viaAppToken(ctx)
-}
-
-// ViaFramesToken reports whether the request came with the token of a
-// coding agent that may use the gateway's Frames endpoint
-// (Authenticator.Agents).
-func ViaFramesToken(ctx context.Context) bool {
-	caps, _ := ctx.Value(agentKey{}).(AgentCaps)
-	return caps.Frames && viaAppToken(ctx)
 }
 
 // Writes reports whether the request is not a read (GET or HEAD).

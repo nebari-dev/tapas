@@ -850,7 +850,11 @@ func TestAgentTokensOffNeedsNothingElse(t *testing.T) {
 
 // framesAgentTokens is an agentTokens section whose frames service is the
 // one Frames takes: a read-capable token with the frames audience.
-const framesAgentTokens = "agentTokens:\n  enabled: true\n  services:\n    - {name: frames, audience: frames-mcp, scope: 'openid email frames-audience', minTokenScope: read}\n"
+const framesAgentTokens = framesConnectors + "agentTokens:\n  enabled: true\n  services:\n    - {name: frames, audience: frames-mcp, scope: 'openid email frames-audience', minTokenScope: read}\n"
+
+// framesConnectors turns on MCP and connectors, which Frames needs: agents
+// reach Frames as the built-in connector frames.
+const framesConnectors = "mcp:\n  enabled: true\nconnectors:\n  enabled: true\n  policy:\n    rulesDir: /etc/javo-policy\n"
 
 // framesOn is a frames section that is on with only what is required.
 const framesOn = "frames:\n  enabled: true\n  url: http://nebari-frames.frames.svc:8080\n"
@@ -874,7 +878,7 @@ func TestLoadReadsFramesAndKeepsExplicitValues(t *testing.T) {
 		timeout             time.Duration
 	}{
 		{"defaults", oidcWithSecret + framesAgentTokens + framesOn, "frames", 10 * time.Second},
-		{"explicit", oidcWithSecret + "agentTokens:\n  enabled: true\n  services:\n    - {name: org-frames, audience: f, minTokenScope: read}\n" +
+		{"explicit", oidcWithSecret + framesConnectors + "agentTokens:\n  enabled: true\n  services:\n    - {name: org-frames, audience: f, minTokenScope: read}\n" +
 			framesOn + "  timeout: 3s\n  service: org-frames\n", "org-frames", 3 * time.Second},
 	}
 	for _, tc := range cases {
@@ -907,7 +911,8 @@ func TestLoadRejectsBadFramesConfig(t *testing.T) {
 		{"url with secret in query", oidcWithSecret + framesAgentTokens + frames("http://frames/?token=hunter2"), "frames.url"},
 		{"url with fragment", oidcWithSecret + framesAgentTokens + frames("http://frames:8080/#frag"), "frames.url"},
 		{"negative timeout", oidcWithSecret + framesAgentTokens + framesOn + "  timeout: -1s\n", "frames.timeout"},
-		{"agentTokens off", oidcWithSecret + framesOn, "agentTokens.enabled"},
+		{"agentTokens off", oidcWithSecret + framesConnectors + framesOn, "agentTokens.enabled"},
+		{"connectors off", oidcWithSecret + "agentTokens:\n  enabled: true\n  services:\n    - {name: frames, audience: a, minTokenScope: read}\n" + framesOn, "connectors.enabled"},
 		{"agentTokens enabled without the service", oidcWithSecret + "agentTokens:\n  enabled: true\n  services:\n    - {name: other, audience: a, minTokenScope: read}\n" + framesOn, "frames.service"},
 		{"named service missing", oidcWithSecret + framesAgentTokens + framesOn + "  service: nope\n", "frames.service"},
 		{"minTokenScope left out", oidcWithSecret + svc("") + framesOn, "agentTokens.services[].minTokenScope"},

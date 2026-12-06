@@ -857,10 +857,11 @@ config:
   #       # The lowest scope of the agent's Tapas token this service is minted
   #       # for: read, propose or read-write (the default).
   #       minTokenScope: read
-  # Frames: lets coding agents read the organization's Frames, through the
-  # gateway, as the person. Off by default. Needs agentTokens (above) with an
-  # entry for frames whose minTokenScope is read, and Keycloak set up as the
-  # admin docs say (site/src/content/docs/admin/frames.md). Running agent apps
+  # Frames: lets coding agents read the organization's Frames, and propose
+  # changes the person approves, as the built-in connector frames on Tapas's
+  # MCP endpoint. Off by default. Needs mcp and connectors on, agentTokens
+  # (above) with an entry for frames whose minTokenScope is read, and
+  # Keycloak set up as the admin docs say (site/src/content/docs/admin/frames.md). Running agent apps
   # pick it up at their next start.
   # frames:
   #   enabled: true

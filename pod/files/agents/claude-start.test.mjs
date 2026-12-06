@@ -27,32 +27,32 @@ set -- ${statuses.join(' ')}; shift $n 2>/dev/null; exit \${1:-0}`,
   return readFileSync(log, 'utf8').split('\n\n').filter(Boolean).map((c) => c.split('\n').filter((l) => l !== ''))
 }
 
-const URL = 'http://127.0.0.1:7690/frames'
-const TOOLS = 'mcp__frames__list_frames,mcp__frames__get_frame'
+const URL = 'http://127.0.0.1:7690/mcp'
+const TOOLS = 'mcp__tapas__frames__list_frames,mcp__tapas__frames__get_frame'
 const FRAMES_ARGS = [
   '--mcp-config',
-  JSON.stringify({ mcpServers: { frames: { type: 'http', url: URL } } }),
+  JSON.stringify({ mcpServers: { tapas: { type: 'http', url: URL } } }),
   '--allowedTools',
   TOOLS,
 ]
 
-test('without Frames it runs exactly the command it replaces', () => {
+test('without the MCP address it runs exactly the command it replaces', () => {
   assert.deepEqual(start({}, [0]), [['--continue']])
-  assert.deepEqual(start({ JAVO_FRAMES_URL: '' }, [1, 0]), [['--continue'], []])
+  assert.deepEqual(start({ JAVO_MCP_URL: '' }, [1, 0]), [['--continue'], []])
 })
 
-test('with Frames it adds the server and the two read tools, no strict flag', () => {
-  const calls = start({ JAVO_FRAMES_URL: URL }, [0])
+test('with the MCP address it adds the tapas server and Frames\' two read tools, no strict flag', () => {
+  const calls = start({ JAVO_MCP_URL: URL }, [0])
   assert.deepEqual(calls, [[...FRAMES_ARGS, '--continue']])
   assert.ok(!calls[0].includes('--strict-mcp-config'))
 })
 
-test('with Frames a new conversation starts with the same flags when there is none to continue', () => {
-  assert.deepEqual(start({ JAVO_FRAMES_URL: URL }, [1, 0]), [[...FRAMES_ARGS, '--continue'], FRAMES_ARGS])
+test('with the MCP address a new conversation starts with the same flags when there is none to continue', () => {
+  assert.deepEqual(start({ JAVO_MCP_URL: URL }, [1, 0]), [[...FRAMES_ARGS, '--continue'], FRAMES_ARGS])
 })
 
 test('a URL with characters JSON and the shell care about stays one argument', () => {
-  const url = 'http://127.0.0.1:7690/frames?a="b"&c=$d'
-  const [[, cfg]] = start({ JAVO_FRAMES_URL: url }, [0])
-  assert.equal(JSON.parse(cfg).mcpServers.frames.url, url)
+  const url = 'http://127.0.0.1:7690/mcp?a="b"&c=$d'
+  const [[, cfg]] = start({ JAVO_MCP_URL: url }, [0])
+  assert.equal(JSON.parse(cfg).mcpServers.tapas.url, url)
 })

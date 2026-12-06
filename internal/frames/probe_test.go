@@ -104,30 +104,3 @@ func TestProbeClosedPortIsUnreachable(t *testing.T) {
 		t.Errorf("log %q lacks frames.unreachable with err", out)
 	}
 }
-
-func TestRefusalCarriesItsMessage(t *testing.T) {
-	var err error = &frames.Refusal{Message: "no"}
-	if err.Error() != "no" {
-		t.Errorf("Error() = %q, want the message", err.Error())
-	}
-}
-
-func TestToolsAndRefusedAreDisjoint(t *testing.T) {
-	tests := []struct {
-		name      string
-		got, want []string
-	}{
-		{"tools", frames.Tools, []string{"list_frames", "get_frame"}},
-		{"refused", frames.Refused, []string{"create_frame", "update_frame"}},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			if strings.Join(tt.got, ",") != strings.Join(tt.want, ",") {
-				t.Errorf("got %v, want %v", tt.got, tt.want)
-			}
-		})
-	}
-	if frames.Route != "/frames/mcp" {
-		t.Errorf("Route = %q", frames.Route)
-	}
-}

@@ -17,7 +17,7 @@ Nothing uses the switch until Frames is in a Tapas release. Turn it on before th
 2. When an agent asks for a service, the gateway refreshes the stored offline token and asks Keycloak to **exchange** the result for a token whose audience is that service. The service token lives as long as the realm's access token lifespan (5 minutes by default) and the offline token never leaves the gateway.
 3. The gateway only does this for an agent that is allowed to act for its owner, in a private app: a browser session, a personal API token and a job's token are refused.
 
-The service token carries the person's groups, admin groups included, exactly as Keycloak gives them. Tapas's own rule is that an app's token acts as a member; a service that grants by group gives an agent its owner's powers there. Review each service you list against that. Frames is read-only for agents today.
+The service token carries the person's groups, admin groups included, exactly as Keycloak gives them. Tapas's own rule is that an app's token acts as a member; a service that grants by group gives an agent its owner's powers there. Review each service you list against that. Agents read Frames directly, and a change to a Frame is sent only after the person approves it (see [Changing Frames](/admin/frames/#changing-frames)).
 
 ## Turn it on
 

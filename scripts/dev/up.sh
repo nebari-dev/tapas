@@ -17,6 +17,12 @@
 # JAVO_KEYCLOAK=1 deploys the dev Keycloak (the OIDC, sharing and custom
 # amount tests need it). kind always has it; on compose it stays once deployed.
 #
+# JAVO_FRAMES=1 also builds Nebari Frames from NEBARI_FRAMES_DIR (default
+# ../nebari-frames), runs it (deploy/dev/frames.yaml) and turns on MCP,
+# connectors, agent tokens and Frames (deploy/dev/frames-values.yaml) with
+# the example rule deploy/policy/examples/frames.rego. It needs Keycloak, so
+# it deploys it too. Only on compose.
+#
 # JAVO_DB picks the database: sqlite (default; one pod runs the gateway and
 # the controller) or postgres (deploy/dev/postgres.yaml in namespace javo-postgres,
 # two gateway and two controller replicas). Switching an existing install
@@ -186,7 +192,7 @@ compose_up() {
   restart=()
   image_args=(-f .dev/images.yaml)
   keycloak=0
-  if [ "${JAVO_KEYCLOAK:-}" = 1 ] || kc get namespace javo-keycloak >/dev/null 2>&1; then keycloak=1; fi
+  if [ "${JAVO_KEYCLOAK:-}" = 1 ] || [ "${JAVO_FRAMES:-}" = 1 ] || kc get namespace javo-keycloak >/dev/null 2>&1; then keycloak=1; fi
 }
 
 case "$provider" in
@@ -255,9 +261,24 @@ if [ "$db" = postgres ]; then
   db_args+=(--set database.postgres.dsnSecret=javo-db --set gateway.replicas=2 --set controller.replicas=2)
 fi
 
+frames_args=()
+if [ "${JAVO_FRAMES:-}" = 1 ]; then
+  [ "$provider" = compose ] || { echo "JAVO_FRAMES=1 needs JAVO_CLUSTER=compose" >&2; exit 1; }
+  frames_dir="${NEBARI_FRAMES_DIR:-$root/../nebari-frames}"
+  [ -f "$frames_dir/Dockerfile" ] || { echo "no nebari-frames checkout at $frames_dir; set NEBARI_FRAMES_DIR" >&2; exit 1; }
+  step "Nebari Frames from $frames_dir"
+  frames_image="localhost:5001/nebari-frames:dev"
+  docker build -q -t "$frames_image" "$frames_dir"
+  docker push -q "$frames_image"
+  sed -e "s#FRAMES_IMAGE#$frames_image#" -e "s#JAVO_KEYCLOAK_PORT#$JAVO_KEYCLOAK_PORT#g" deploy/dev/frames.yaml | kc apply -f -
+  kc -n javo-frames rollout restart deploy/nebari-frames
+  kc -n javo-frames rollout status deploy/nebari-frames --timeout=180s
+  frames_args=(-f deploy/dev/frames-values.yaml --set-file 'connectorPolicy.rules.frames\.rego=deploy/policy/examples/frames.rego')
+fi
+
 step "helm upgrade --install"
 scripts/install/install-chart.sh deploy/helm/javo "$ns" ${restart[@]+"${restart[@]}"} -f deploy/dev/values.yaml "${image_args[@]}" \
-  "${url_args[@]}" "${db_args[@]}" --force-conflicts --wait --timeout 3m
+  "${url_args[@]}" "${db_args[@]}" ${frames_args[@]+"${frames_args[@]}"} --force-conflicts --wait --timeout 3m
 
 step "wait for gateway"
 scripts/install/wait-healthz.sh "http://localhost:$JAVO_HTTP_PORT/healthz" "$ns"

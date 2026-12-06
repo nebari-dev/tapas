@@ -119,7 +119,6 @@ jobs:
       - *trim-start
       - run: go vet ./...
       - run: go vet -tags mem0 ./internal/memory/
-      - run: go vet -tags frames ./internal/frames/framesmcp/
       - *trim-finish
       - *save
 

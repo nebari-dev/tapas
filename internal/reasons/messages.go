@@ -167,20 +167,15 @@ const (
 	MsgTokenExpiryTooLong      MessageCode = "TokenExpiryTooLong" // arg: the most days allowed
 	MsgTokenAdminNotAllowed    MessageCode = "TokenAdminNotAllowed"
 	MsgSignInBusy              MessageCode = "SignInBusy"
-	// Agent-facing texts of the Frames tools (internal/frames/framesmcp).
-	MsgFramesWritesNeedApproval MessageCode = "FramesWritesNeedApproval"
-	MsgFramesSignInAgain        MessageCode = "FramesSignInAgain"
-	MsgFramesUnavailable        MessageCode = "FramesUnavailable"
-	MsgFramesNotForThisApp      MessageCode = "FramesNotForThisApp"
-	MsgFramesOff                MessageCode = "FramesOff"
-	MsgFramesAnswerTooLarge     MessageCode = "FramesAnswerTooLarge"
-	MsgModeWordsPerUser         MessageCode = "ModeWordsPerUser" // where files are, inside a sentence
-	MsgModeWordsShared          MessageCode = "ModeWordsShared"
-	MsgHomeLabelPerUser         MessageCode = "HomeLabelPerUser" // the sidebar line
-	MsgHomeLabelShared          MessageCode = "HomeLabelShared"
-	MsgPlaceInvalid             MessageCode = "PlaceInvalid"
-	MsgNotFound                 MessageCode = "NotFound"
-	MsgHomesPerNode             MessageCode = "HomesPerNode" // args: count, CSI driver
+	// Agent-facing text of the built-in Frames connector (internal/gateway/frames_connector.go).
+	MsgFramesSignInAgain MessageCode = "FramesSignInAgain"
+	MsgModeWordsPerUser  MessageCode = "ModeWordsPerUser" // where files are, inside a sentence
+	MsgModeWordsShared   MessageCode = "ModeWordsShared"
+	MsgHomeLabelPerUser  MessageCode = "HomeLabelPerUser" // the sidebar line
+	MsgHomeLabelShared   MessageCode = "HomeLabelShared"
+	MsgPlaceInvalid      MessageCode = "PlaceInvalid"
+	MsgNotFound          MessageCode = "NotFound"
+	MsgHomesPerNode      MessageCode = "HomesPerNode" // args: count, CSI driver
 	// The first line of the admin storage page: where files are.
 	MsgStorageSummaryOneMachine MessageCode = "StorageSummaryOneMachine"
 	MsgStorageSummaryPerUser    MessageCode = "StorageSummaryPerUser"
@@ -550,30 +545,25 @@ var messages = map[MessageCode]string{
 	MsgPortInvalid:             "Use a port from 1 to 65535.",
 	MsgPortNotTaken:            "This template sets its own port. Leave the port empty.",
 
-	MsgTokenInvalid:             "This API token is not valid. It may have been revoked or have expired.",
-	MsgTokenReadOnly:            "This API token can only read. Use a token that can read and write to make changes.",
-	MsgTokenSignInAgain:         "Your API tokens are paused because you have not signed in for a long time. Sign in again to use them.",
-	MsgTokenCannotManageTokens:  "API tokens cannot create, list or revoke tokens. Use Settings in the browser.",
-	MsgTokenNotFound:            "No token with that id.",
-	MsgTokenNameInvalid:         "Give the token a name of up to 64 characters.",
-	MsgTokenScopeInvalid:        "Pick read, propose, read and write, or admin.",
-	MsgTokenAdminNotAllowed:     "Only an admin can make an admin token.",
-	MsgSignInBusy:               "Too many sign-ins are being checked right now. Try again in a moment.",
-	MsgFramesWritesNeedApproval: "Creating or changing a Frame needs a person's approval, which is not available yet. Do not retry. Tell the person you could not save it, and give them the text to save themselves.",
-	MsgFramesSignInAgain:        "Frames needs the person to sign in to Tapas again. Ask them to sign in, then retry.",
-	MsgFramesUnavailable:        "Frames could not be reached or did not answer. Try again in a moment. If it keeps failing, carry on without Frames and say so.",
-	MsgFramesNotForThisApp:      "This app cannot use Frames. Frames is only for apps whose owner has given them agent access. Carry on without Frames.",
-	MsgFramesOff:                "Frames is not turned on here. Carry on without Frames.",
-	MsgFramesAnswerTooLarge:     "This answer from Frames is too large for a tool result. Ask for a single Frame by name, or ask for less.",
-	MsgTokenExpiryInvalid:       "Pick an expiry of 1 day or more.",
-	MsgTokenExpiryTooLong:       "Tokens here expire within %d days. Pick a shorter expiry.",
-	MsgModeWordsPerUser:         "a private disk",
-	MsgModeWordsShared:          "shared storage",
-	MsgHomeLabelPerUser:         "Files on one machine",
-	MsgHomeLabelShared:          "Files on shared storage",
-	MsgPlaceInvalid:             "Pick your home folder or one of your group folders.",
-	MsgNotFound:                 "Not found.",
-	MsgHomesPerNode:             "Up to %d user homes per node (CSINode allocatable count for %s).",
+	MsgTokenInvalid:            "This API token is not valid. It may have been revoked or have expired.",
+	MsgTokenReadOnly:           "This API token can only read. Use a token that can read and write to make changes.",
+	MsgTokenSignInAgain:        "Your API tokens are paused because you have not signed in for a long time. Sign in again to use them.",
+	MsgTokenCannotManageTokens: "API tokens cannot create, list or revoke tokens. Use Settings in the browser.",
+	MsgTokenNotFound:           "No token with that id.",
+	MsgTokenNameInvalid:        "Give the token a name of up to 64 characters.",
+	MsgTokenScopeInvalid:       "Pick read, propose, read and write, or admin.",
+	MsgTokenAdminNotAllowed:    "Only an admin can make an admin token.",
+	MsgSignInBusy:              "Too many sign-ins are being checked right now. Try again in a moment.",
+	MsgFramesSignInAgain:       "Frames needs the person to sign in to Tapas again. Ask them to sign in, then retry.",
+	MsgTokenExpiryInvalid:      "Pick an expiry of 1 day or more.",
+	MsgTokenExpiryTooLong:      "Tokens here expire within %d days. Pick a shorter expiry.",
+	MsgModeWordsPerUser:        "a private disk",
+	MsgModeWordsShared:         "shared storage",
+	MsgHomeLabelPerUser:        "Files on one machine",
+	MsgHomeLabelShared:         "Files on shared storage",
+	MsgPlaceInvalid:            "Pick your home folder or one of your group folders.",
+	MsgNotFound:                "Not found.",
+	MsgHomesPerNode:            "Up to %d user homes per node (CSINode allocatable count for %s).",
 
 	MsgStorageSummaryOneMachine: "Files are stored on this machine's disk.",
 	MsgStorageSummaryPerUser:    "Each person's files are on the disk of one machine, so their apps run there.",

@@ -60,8 +60,7 @@ func APITokenSecretName(objectName string) string {
 
 // addAPIToken gives the main unit the owner's API token from the app's
 // bundle as JAVO_TOKEN, the UI's public URL as JAVO_URL and the API guide:
-// the one with the Frames part when in.Frames, the same value that sets
-// JAVO_FRAMES_URL (addAgentHelper), so the two never disagree. With access
+// the one with the Frames part when in.Frames. With access
 // None it does nothing. The token is never in the Spec and
 // never a file.
 func addAPIToken(s *workload.Spec, t *model.Template, in Inputs, at places) {

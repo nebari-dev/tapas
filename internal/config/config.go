@@ -1229,6 +1229,9 @@ func (p Platform) Validate() error {
 			bad("frames.url", "must be Frames' address only, without a query or fragment (the value is not shown: it may hold a token)")
 		}
 		positive("frames.timeout", f.Timeout)
+		if !p.Connectors.Enabled {
+			bad("connectors.enabled", "required with frames.enabled: agents reach Frames as the built-in connector frames on Tapas's MCP endpoint")
+		}
 		if !p.AgentTokens.Enabled {
 			bad("agentTokens.enabled", "required with frames.enabled: Frames is called with a token the broker mints")
 		} else {

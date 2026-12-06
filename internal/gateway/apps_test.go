@@ -32,7 +32,6 @@ import (
 	"github.com/nebari-dev/javo/internal/ext/exposure"
 	"github.com/nebari-dev/javo/internal/features/exposurepath"
 	"github.com/nebari-dev/javo/internal/features/exposuresubdomain"
-	"github.com/nebari-dev/javo/internal/frames"
 	"github.com/nebari-dev/javo/internal/gateway"
 	"github.com/nebari-dev/javo/internal/gateway/apitest"
 	"github.com/nebari-dev/javo/internal/gateway/authn"
@@ -473,36 +472,6 @@ func TestTheInternalHostServesTheAPI(t *testing.T) {
 	}
 	if w := f.serve(f.srv, "GET", "http://"+uiHost+salesURL[len("https://"+appsHost):]); w.Code != 404 {
 		t.Fatalf("an app path on the ui host: %d", w.Code)
-	}
-}
-
-// The internal host also serves the Frames endpoint (Q38): the agent
-// helper calls JAVO_API_URL + frames.Route, so that path there is the
-// gateway's, never the app proxy's. Every other path there still goes to
-// the app proxy, which answers without the gateway's own headers.
-func TestTheInternalHostServesTheFramesEndpoint(t *testing.T) {
-	t.Parallel()
-	f := newApps(t, pathURLs, model.AccessRestricted, salesApp(nil))
-	const internal = "http://javo-gateway.javo-system.svc"
-	for _, tc := range []struct {
-		method, path string
-		gateway      bool
-	}{
-		{method: "POST", path: frames.Route, gateway: true},
-		{method: "GET", path: frames.Route, gateway: true},
-		{method: "POST", path: frames.Route + "/x"},
-		{method: "POST", path: "/frames"},
-		{method: "GET", path: "/healthz/x"},
-	} {
-		before := len(f.seen)
-		w := f.serve(f.srv, tc.method, internal+tc.path)
-		got := w.Header().Get("X-Frame-Options") == "SAMEORIGIN"
-		if got != tc.gateway {
-			t.Errorf("%s %s on the internal host: the gateway answered %v, want %v (%d %s)", tc.method, tc.path, got, tc.gateway, w.Code, w.Body)
-		}
-		if tc.gateway && len(f.seen) != before {
-			t.Errorf("%s %s on the internal host reached an app", tc.method, tc.path)
-		}
 	}
 }
 

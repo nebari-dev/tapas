@@ -110,8 +110,7 @@ func TestIdleStopMessages(t *testing.T) {
 
 func TestFramesMessagesHaveText(t *testing.T) {
 	tests := []MessageCode{
-		MsgFramesWritesNeedApproval, MsgFramesSignInAgain, MsgFramesUnavailable,
-		MsgFramesNotForThisApp, MsgFramesOff, MsgFramesAnswerTooLarge,
+		MsgFramesSignInAgain,
 	}
 	for _, code := range tests {
 		t.Run(string(code), func(t *testing.T) {

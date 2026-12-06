@@ -55,6 +55,10 @@ type Connector struct {
 	ToolModes                      map[string]ToolMode
 	Tools                          []Tool
 	Rev                            string
+	// NotConnected is what an agent is told when the caller has no usable
+	// connection, for a built-in connector nobody connects in Settings
+	// (Frames); "" points to the connected-accounts page.
+	NotConnected string
 	// SignInBinding names what a sign-in's tokens belong to (address,
 	// endpoints, pinned server, client id; store.Connector.SignInBinding):
 	// a sign-in finishes only while it is the one it started with.

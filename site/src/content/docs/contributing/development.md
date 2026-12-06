@@ -38,6 +38,17 @@ to start the first time (RStudio, Pluto). Values: `deploy/dev/values.yaml`. Pass
 `.dev/` (mode 0600): `alice.keycloak.password`, `bob.keycloak.password`,
 `keycloak-admin.password`.
 
+`JAVO_FRAMES=1 make up` also runs [Nebari Frames](/admin/frames/), built from
+a `nebari-frames` clone next to this checkout (or `NEBARI_FRAMES_DIR`), and
+turns on MCP, connectors, agent tokens and Frames with the example approval
+rule (`deploy/dev/frames.yaml`, `deploy/dev/frames-values.yaml`). It deploys
+the dev Keycloak too, and works on the compose cluster only. Frames starts
+with its dev data in org `dev-org`, and everyone who signs in through Keycloak
+may publish there. Sign in to Tapas with Keycloak, not as the local alice:
+agent tokens come only from a Keycloak sign-in. Then start a pi or Claude Code
+app and ask it to list or change Frames. Frames is built from whatever the
+clone has checked out, and its own web UI cannot be signed in to.
+
 End-to-end tests run in parallel: most sign in as a local account of their
 own, `E2E_PARALLEL` (default 8) at a time; the ones that restart the server,
 change an account other tests sign in with or measure timings run alone first. A single test:

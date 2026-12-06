@@ -3,6 +3,7 @@ package authn
 import (
 	"context"
 	"errors"
+	"github.com/nebari-dev/javo/internal/auth/token"
 	"net/http"
 	"path"
 	"strings"
@@ -21,16 +22,15 @@ import (
 // ErrNoAgent is AgentRequest's answer for a request that did not come with
 // the token of a coding agent's app (Q38, Q45): a browser session, a
 // personal API token, a job's token, a shared app's token or a non-agent
-// app's token, or a request behind neither RequireUser nor
-// RequireAgentToken.
+// app's token, or a request RequireUser did not authenticate.
 var ErrNoAgent = errors.New("the request did not come with a coding agent's app token")
 
 // AgentRequest is the one constructor of agenttoken.Request: a coding
 // agent asking the broker for a token for service. Person is the person the
 // request was authenticated as and Agent the app whose token it came with;
 // TokenScope is that token's scope (Q67). It reads only the request context
-// RequireUser (under /api/) or RequireAgentToken (any other mount) filled,
-// so the caller sets none of them.
+// RequireUser filled under /api/, so the caller sets none of them.
+// AgentRequestFromToken builds the same request outside /api/.
 //
 // It builds a request only when the request came with an app's token whose
 // AgentCaps, read again on every request by Authenticator.Agents and
@@ -40,18 +40,61 @@ var ErrNoAgent = errors.New("the request did not come with a coding agent's app 
 // zero Request.
 func AgentRequest(ctx context.Context, service string) (agenttoken.Request, error) {
 	tok, ok := APIToken(ctx)
-	if !ok || tok.App == nil {
+	if !ok {
 		return agenttoken.Request{}, ErrNoAgent
 	}
 	caps, _ := ctx.Value(agentKey{}).(AgentCaps)
-	if !caps.Deploy && !caps.Model && !caps.Trusted && !caps.Frames {
+	return agentRequest(User(ctx).ID, tok, caps, service)
+}
+
+// AgentRequestFromToken is AgentRequest for a request that came with text,
+// an agent's bearer token, outside the API's middleware: Tapas's MCP
+// endpoint. The token is checked again (LiveCaller), so the person and the
+// app are always the token's own and nothing else can name them.
+func (a *Authenticator) AgentRequestFromToken(ctx context.Context, text, service string) (agenttoken.Request, error) {
+	tok, p, caps, err := a.LiveCaller(ctx, text)
+	if err != nil {
+		return agenttoken.Request{}, ErrNoAgent
+	}
+	return agentRequest(p.ID, tok, caps, service)
+}
+
+// agentRequest is the request of person's coding agent with tok and caps,
+// or ErrNoAgent when tok is not an agent app's.
+func agentRequest(person string, tok token.Token, caps AgentCaps, service string) (agenttoken.Request, error) {
+	if tok.App == nil || !caps.Deploy && !caps.Model && !caps.Trusted && !caps.Frames {
 		return agenttoken.Request{}, ErrNoAgent
 	}
 	return agenttoken.Request{
-		Person:     User(ctx).ID,
+		Person:     person,
 		Agent:      agenttoken.Agent{Kind: agenttoken.AgentApp, ID: tok.App.Namespace + "/" + tok.App.Name},
 		Service:    service,
 		TokenScope: tok.Scope,
+	}, nil
+}
+
+// ErrNoSession is a request that did not come from a person's browser
+// session.
+var ErrNoSession = errors.New("the request did not come from a browser session")
+
+// ApprovalRequest is the request for a service token of the person whose
+// browser session ctx comes from, as they apply a change they approved
+// there (a connector plan, such as a Frames change). It is read-write: the
+// person approved the exact call themselves. A request that came with a
+// token, an app's or a personal one, is ErrNoSession.
+func ApprovalRequest(ctx context.Context, service string) (agenttoken.Request, error) {
+	if _, ok := APIToken(ctx); ok {
+		return agenttoken.Request{}, ErrNoSession
+	}
+	person := User(ctx).ID
+	if person == "" {
+		return agenttoken.Request{}, ErrNoSession
+	}
+	return agenttoken.Request{
+		Person:     person,
+		Agent:      agenttoken.Agent{Kind: agenttoken.AgentApproval},
+		Service:    service,
+		TokenScope: token.ScopeReadWrite,
 	}, nil
 }
 

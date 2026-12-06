@@ -28,4 +28,4 @@ type connectorBroker = *struct{}
 
 func newConnectorBroker(Config) connectorBroker { return nil }
 
-func connectorActions(connectorBroker, config.Roles) []actions.Action { return nil }
+func connectorActions(connectorBroker, config.Roles, serviceTokens) []actions.Action { return nil }

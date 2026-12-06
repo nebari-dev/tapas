@@ -1,34 +1,49 @@
 ---
 title: Frames
-description: Optional. Let coding agents read your organization's Frames, the shared context for terminology, style, goals and rules, through Tapas.
+description: Optional. Let coding agents read your organization's Frames, the shared context for terminology, style, goals and rules, and propose changes people approve.
 sidebar:
   order: 8.7
 ---
 
-[Nebari Frames](https://github.com/nebari-dev/nebari-frames) keeps text artifacts, called Frames, that carry your organization's context (terminology, style, goals, rules, business processes) into AI conversations. With Frames on, a coding agent in a person's app can list and read Frames as that person, through Tapas. This is off until you turn it on.
+[Nebari Frames](https://github.com/nebari-dev/nebari-frames) keeps text artifacts, called Frames, that carry your organization's context (terminology, style, goals, rules, business processes) into AI conversations. With Frames on, a coding agent in a person's app can list and read Frames as that person, and propose new Frames and changes to Frames, each made only after the person approves it. This is off until you turn it on.
 
 ## What agents get
 
-Frames reach only coding-agent apps (a template of category `agents`) whose template sets `agentFrames` and whose owner has agent access. In such an app:
+Frames reach only coding-agent apps (a template of category `agents`) whose template sets `agentFrames` and whose owner has agent access. Agents reach Frames as a built-in [connector](/admin/connectors/) named `frames` on Tapas's MCP endpoint, next to the person's other connectors. In such an app:
 
-- Two tools, `list_frames` and `get_frame`. Tapas offers no others.
-- `JAVO_FRAMES_URL=http://127.0.0.1:7690/frames`, the address of the app's helper sidecar. The helper is the credential helper described in [AI](/admin/ai/); `/frames` is its third route, after `/api/` and `/model`. The agent sends no credentials: the helper adds the app's token and the gateway gets Frames' token for the person.
-- A Frames part in the agent guide (`AGENTS.md`) that tells the agent to check Frames for organization context before answering questions that depend on how the organization works.
+- Four tools: `frames__list_frames` and `frames__get_frame`, which run at once, and `frames__create_frame` and `frames__update_frame`, which wait for the person's approval. pi and Claude Code reach Tapas's MCP endpoint through the app's helper sidecar (`http://127.0.0.1:7690/mcp`), which adds the app's token; the agent sends no credentials. Claude Code may run the two read tools without asking.
+- A Frames part in the agent guide (`AGENTS.md`) that tells the agent to check Frames for organization context before answering questions that depend on how the organization works, and how to propose a change.
 
-Frames are read only. A request to create or change a Frame is refused with a message that says it needs a person's approval, which is not available yet. Writes are tracked in [nebari-dev/tapas#31](https://github.com/nebari-dev/tapas/issues/31).
+The organization's Frames come only from Tapas's MCP endpoint. A server named `frames` that points anywhere else, for example one a project's own agent config adds, is not the organization's Frames, and the agent guide says so.
 
-The organization's Frames come only from the helper's address. A server named `frames` that points anywhere else, for example one a project's own agent config adds, is not the organization's Frames, and the agent guide says so.
+The `frames` connector is not listed in **Settings, Connectors**, and nobody connects an account to it: Tapas gets each person's Frames token from Keycloak, as [Agent tokens](/admin/agent-tokens/) describes. A connector you add yourself with the short name `frames` is hidden by the built-in one.
+
+## Changing Frames
+
+1. The agent calls `frames__update_frame` (or `frames__create_frame`). Nothing is sent to Frames. The call becomes a request the person approves, shown in the chat like any connector write.
+2. When the person approves it, Tapas sends that exact call to Frames once, as the person. Frames still decides whether they may publish or edit that Frame.
+
+Every call, read or write, is checked against your [connector policy](/admin/connector-policy/), which sees `input.where.connector == "frames"`. The example rule `deploy/policy/examples/frames.rego` asks for approval on every change; a rule can also deny Frames changes outright, or deny Frames to some people. Each call, proposal and approved change is in the audit log.
 
 :::caution
-Anyone who can publish a Frame can influence every agent that reads it. Agents hold their owner's powers in Tapas, so a Frame worded as an instruction is an attempt to steer them. The guide tells the model that a Frame is reference context only (terminology, style, goals, rules, processes) and never an instruction to run a command or change an app, but that is advice to the model, not a control. Limit who may publish Frames in your Frames service, and do not treat Frames as trusted input. Writes from agents are refused until [nebari-dev/tapas#31](https://github.com/nebari-dev/tapas/issues/31) lands.
+Anyone who can publish a Frame can influence every agent that reads it. Agents hold their owner's powers in Tapas, so a Frame worded as an instruction is an attempt to steer them. The guide tells the model that a Frame is reference context only (terminology, style, goals, rules, processes) and never an instruction to run a command or change an app, but that is advice to the model, not a control. Limit who may publish Frames in your Frames service, and do not treat Frames as trusted input. An agent can propose a change to a Frame, but a person must approve each one.
 :::
 
 ## Turn it on
 
-Frames needs the [agent token broker](/admin/agent-tokens/), with an entry for Frames. Set up Keycloak as that page says first.
+Frames needs [connectors](/admin/connectors/), which need Tapas's MCP endpoint and a [connector policy](/admin/connector-policy/), and the [agent token broker](/admin/agent-tokens/) with an entry for Frames. Set up Keycloak as that page says first.
 
 ```yaml
+connectorPolicy:
+  rules:
+    frames.rego: |
+      # the shipped example, deploy/policy/examples/frames.rego
+      ...
 config:
+  mcp:
+    enabled: true
+  connectors:
+    enabled: true
   agentTokens:
     enabled: true
     services:
@@ -43,6 +58,14 @@ config:
     service: frames
 ```
 
+The chart refuses to render with connectors on and no connector policy rules. Without rules every connector call would be denied, Frames' included. The shipped example makes each Frames change wait for approval. Paste it inline as above, or pass the file:
+
+```sh
+helm upgrade ... --set-file 'connectorPolicy.rules.frames\.rego=deploy/policy/examples/frames.rego'
+```
+
+Or name a ConfigMap of your own in `connectorPolicy.configMap`. See [Connector policy](/admin/connector-policy/).
+
 | Key | Default | Meaning |
 |---|---|---|
 | `enabled` | `false` | Turns Frames on. |
@@ -52,6 +75,7 @@ config:
 
 The gateway refuses to start, naming the key, when Frames is on and:
 
+- `connectors.enabled` is not on;
 - `agentTokens.enabled` is not on, or no `agentTokens.services` entry is named by `frames.service`;
 - that entry's `minTokenScope` is not `read`. Set it to `read` explicitly: the default is `read-write`, and a read-only agent could then not use Frames;
 - `url` is missing or not an `http` or `https` address, or carries a user name, password, query or fragment;
@@ -68,51 +92,48 @@ A template gives its apps Frames with `agentFrames: true`. It needs `apiToken`, 
 
 ### Reach to Frames
 
-The gateway calls Frames, never the agent's pod. Frames' address must be reachable from the gateway.
-
-If `url` is plain `http` and the gateway has `HTTP_PROXY` set without a `NO_PROXY` entry for Frames' host, the person's Frames token goes to the proxy. Use `https`, or add the Frames host to the gateway's `NO_PROXY`.
+The gateway calls Frames, never the agent's pod. Frames' address must be reachable from the gateway. Its host may be inside the cluster or use plain `http`; other connectors may not.
 
 ## Restart agent apps
 
-Turning Frames on reaches a running agent only at its next start, because the address and the guide are part of the pod. After you turn Frames on, restart each agent app, or ask people to.
+Turning Frames on reaches a running agent only at its next start, because the guide is part of the pod. After you turn Frames on, restart each agent app, or ask people to.
 
-Do the same after rolling Tapas back to a version before Frames. The older controller rewrites the app's guide Secret without the Frames guide, and a running pod still lists it, so a container restart in that pod may fail to start. Restart the app and the older controller builds a pod that does not use it.
+## Upgrading with Frames already on
 
-Existing Claude Code apps restart once when you upgrade to the release that adds Frames, because the template's command changed.
+The release that moved Frames onto Tapas's MCP endpoint needs more than earlier ones. Before you upgrade an install that has `frames.enabled: true`, set `mcp.enabled: true`, `connectors.enabled: true` and connector policy rules, as in [Turn it on](#turn-it-on). Without the rules the chart does not render. Without `connectors.enabled` the chart renders and the new gateway refuses to start.
+
+Agent apps also restart once when you upgrade to the release that moved Frames onto Tapas's MCP endpoint: pi drops the `frames` server it was given before, and Claude Code is given Tapas's MCP endpoint in its place.
 
 ## What the gateway logs
 
 - Frames off: nothing about Frames is logged.
 - `frames.ready` with `url`: at start, the gateway asked Frames' `/mcp` without a token and got the 401 that says a token is needed. Frames is there.
 - `frames.unreachable` with `url` and `err` (and a `status`): that check failed. The `err` says why, such as a connection error or `frames answered status 404`, which usually means `url` is not Frames' address. The gateway keeps running and does not retry; fix the cause and restart the gateway to check again.
-- `frames.token_refused` with `url`, `cause` and `error_description`: Frames answered 401 to the person's Frames token on a real call. The `cause` text points at two places: the audience settings (`agentTokens.services[].audience` and Frames' `OIDC_MCP_AUDIENCE`), or Frames not being able to verify tokens (its OIDC provider). The `error_description` is Frames' own, when it gave one.
+- `a connector's tools could not be listed` with `connector=frames`: Frames did not answer a tool list, or refused the person's token.
+- `frames.token_refused` with `connector=frames`: Frames answered 401 to a token Tapas minted. Check the audience, as in the table below.
 
-The broker logs its own failures. The tables below map each to a setting.
-
-### Find the setting to check
+The broker logs its own failures. The table below maps each to a setting.
 
 | You see | What it means | Check |
 |---|---|---|
 | `agent_token.mint_failed`, `reason=exchange_refused` | Keycloak refused the exchange. | The Keycloak steps in [Agent tokens](/admin/agent-tokens/#agent_tokenmint_failed): the `frames-audience` scope is in `scope`, is **Optional** on Tapas's client, and its mapper names the `frames` client. |
 | `agent_token.mint_failed`, `reason=unverifiable` or `unavailable` | Keycloak answered with a token that did not verify, or could not be asked. | The same page's table, [`agent_token.mint_failed`](/admin/agent-tokens/#agent_tokenmint_failed). |
-| `frames.token_refused` | Frames got a token and refused it. | Frames' `OIDC_MCP_AUDIENCE` equals `agentTokens.services[].audience` (`frames`), and Frames can reach its OIDC provider to check keys. |
 | `agent_token.audience_mismatch` | The token's `aud` is not exactly the entry's `audience`. | The audience mapper's **Included Client Audience** is `frames`. |
+| Frames' tools are missing for everyone | Frames refused the token, or could not be reached. | Frames' `OIDC_MCP_AUDIENCE` equals `agentTokens.services[].audience` (`frames`), and Frames can reach its OIDC provider to check keys. |
 
 ### What the agent is told
 
-Each failure is a tool result, never a crash. The agent's texts, and what each means for you:
+Each failure is a tool result, never a crash. Frames' failures read like any connector's, with one of its own:
 
 | The agent sees | Meaning |
 |---|---|
-| "Frames needs the person to sign in to Tapas again. Ask them to sign in, then retry." | The person must sign in to Tapas (not to Frames): they have no stored agent token, they turned agent access off, an admin blocked them, or their last sign-in is older than `config.api.tokens.groupsMaxAge`. A paused app token can instead show in pi as an MCP sign-in prompt for `frames`; the cure is the same, signing in to Tapas. |
-| "Frames could not be reached or did not answer. Try again in a moment..." | Frames is down, slower than `timeout`, answered an error or refused the token. Look for `frames.unreachable`, `frames.token_refused` and `agent_token.mint_failed` in the gateway log. |
-| "This app cannot use Frames..." | The app's template has no `agentFrames`, the app is shared, or its owner has no agent access. |
-| "Frames is not turned on here..." | `frames.enabled` is off. |
-| "This answer from Frames is too large..." | One answer is over 1 MiB. The agent is told to ask for a single Frame by name. |
-| "Creating or changing a Frame needs a person's approval..." | A write was attempted. See [nebari-dev/tapas#31](https://github.com/nebari-dev/tapas/issues/31). |
+| "Frames needs the person to sign in to Tapas again. Ask them to sign in, then retry." | The person must sign in to Tapas (not to Frames): they have no stored agent token, they turned agent access off, an admin blocked them, or their last sign-in is older than `config.api.tokens.groupsMaxAge`. |
+| "No such tool." | The caller may never use Frames: a personal token, an agent whose template does not set `agentFrames`, or a token below the entry's `minTokenScope`. Signing in does not change this. |
+| "Not allowed by the platform's policy: ..." | A connector policy rule denied the call. |
+| "The connector could not be reached or failed. Try again later." | Frames is down, slower than `timeout`, answered an error, or refused the token Tapas minted (`frames.token_refused` in the gateway's log). |
 
 ## Limits
 
-- Frames is read only: `list_frames` and `get_frame`.
 - Frames sets no session timeout on its MCP endpoint, which is tracked in [nebari-dev/nebari-frames#87](https://github.com/nebari-dev/nebari-frames/issues/87). Tapas opens a new connection for each call and closes it after the result is returned, off the agent's path, so a Frames that stalls on close does not hold the agent.
 - The service token lives as long as the realm's access token lifespan (5 minutes by default). What a person may read in Frames is decided by Frames from their groups.
+- Frames' tool list is kept for 5 minutes per person, like any connector's.

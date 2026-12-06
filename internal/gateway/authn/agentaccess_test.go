@@ -2,30 +2,23 @@ package authn_test
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"net/http"
 	"net/http/httptest"
 	"reflect"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/danielgtaylor/huma/v2"
 
 	"github.com/nebari-dev/javo/internal/auth/token"
-	"github.com/nebari-dev/javo/internal/authz"
-	"github.com/nebari-dev/javo/internal/config"
-	ctrljobs "github.com/nebari-dev/javo/internal/controller/jobs"
 	"github.com/nebari-dev/javo/internal/ext/authprovider"
 	"github.com/nebari-dev/javo/internal/gateway/agenttoken"
 	"github.com/nebari-dev/javo/internal/gateway/apitest"
-	"github.com/nebari-dev/javo/internal/gateway/apps"
 	"github.com/nebari-dev/javo/internal/gateway/authn"
 	"github.com/nebari-dev/javo/internal/gateway/gatewaytest"
-	"github.com/nebari-dev/javo/internal/gateway/jobs"
 	"github.com/nebari-dev/javo/internal/identity"
 	"github.com/nebari-dev/javo/internal/model"
 	"github.com/nebari-dev/javo/internal/reasons"
@@ -57,22 +50,11 @@ type agentRequestJSON struct {
 //     longer ago than api.tokens.groupsMaxAge;
 //
 // and alice's job nightly, whose template gives its runs a token.
-//
-// It also mounts outside /api/ (RequireAgentToken):
-//   - outsidePath: the caller handler behind RequireAgentToken;
-//   - barePath: the caller handler behind no middleware;
-//   - failingPath: the caller handler behind RequireAgentToken of an
-//     Authenticator whose Agents always fails;
-//   - anyScopePath: the same of an Authenticator whose Apps wants an app
-//     token of any scope.
-//
-// calls counts the requests that reached the caller handler.
 type agentRequestFixture struct {
 	*apitest.Fixture
 	alice *http.Cookie
 	apps  map[string]*model.App
 	job   model.Job
-	calls *atomic.Int64
 }
 
 func newAgentRequestFixture(t *testing.T) agentRequestFixture {
@@ -125,29 +107,6 @@ func newAgentRequestFixture(t *testing.T) agentRequestFixture {
 			}
 			return out, nil
 		})
-	huma.Register(f.Srv.API, huma.Operation{OperationID: "testCaller", Method: http.MethodGet, Path: callerAPIPath},
-		func(ctx context.Context, _ *struct{}) (*struct{ Body callerJSON }, error) {
-			return &struct{ Body callerJSON }{Body: callerOf(ctx)}, nil
-		})
-	calls := &atomic.Int64{}
-	caller := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		calls.Add(1)
-		w.Header().Set("Content-Type", "application/json")
-		if err := json.NewEncoder(w).Encode(callerOf(r.Context())); err != nil {
-			t.Error(err)
-		}
-	})
-	auth := outsideAuthenticator(f)
-	f.Srv.Handle(outsidePath, auth.RequireAgentToken(caller))
-	f.Srv.Handle(barePath, caller)
-	failing := outsideAuthenticator(f)
-	failing.Agents = func(context.Context, token.App) (authn.AgentCaps, error) {
-		return authn.AgentCaps{}, errors.New("the apps table is gone")
-	}
-	f.Srv.Handle(failingPath, failing.RequireAgentToken(caller))
-	anyScope := outsideAuthenticator(f)
-	anyScope.Apps = func(context.Context, token.App, token.Scope) (bool, error) { return true, nil }
-	f.Srv.Handle(anyScopePath, anyScope.RequireAgentToken(caller))
 	alice := f.LoginAlice()
 	for _, a := range apps {
 		*a = *f.GetWorkspace(a.Owner, a.Name)
@@ -159,7 +118,7 @@ func newAgentRequestFixture(t *testing.T) agentRequestFixture {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return agentRequestFixture{Fixture: f, alice: alice, apps: apps, job: job, calls: calls}
+	return agentRequestFixture{Fixture: f, alice: alice, apps: apps, job: job}
 }
 
 // ask calls the test route with the bearer token text (none when "") and the
@@ -280,7 +239,7 @@ func TestAgentRequestStopsOnceTheAppIsShared(t *testing.T) {
 	}
 }
 
-// Behind neither RequireUser nor RequireAgentToken there is no caller:
+// Without RequireUser there is no caller:
 // every call is ErrNoAgent (Q66).
 func TestAgentRequestWithoutTheMiddlewareIsNoAgent(t *testing.T) {
 	t.Parallel()
@@ -290,376 +249,19 @@ func TestAgentRequestWithoutTheMiddlewareIsNoAgent(t *testing.T) {
 	}
 }
 
+// Without a browser session there is no one to apply an approval for:
+// ApprovalRequest builds nothing.
+func TestApprovalRequestWithoutASessionIsNoSession(t *testing.T) {
+	t.Parallel()
+	req, err := authn.ApprovalRequest(context.Background(), "frames")
+	if !errors.Is(err, authn.ErrNoSession) || req != (agenttoken.Request{}) {
+		t.Fatalf("got %+v, %v; want ErrNoSession and nothing built", req, err)
+	}
+}
+
 // fixtureGroupsMaxAge is api.tokens.groupsMaxAge in the agent request
-// fixture, for the gateway and for outsideAuthenticator alike.
+// fixture.
 const fixtureGroupsMaxAge = 30 * 24 * time.Hour
-
-// Paths of the agent request fixture: callerAPIPath is under /api/ (behind
-// the gateway's own RequireUser); the others are mounts of their own.
-const (
-	callerAPIPath = "/api/test/caller"
-	outsidePath   = "/test/agent-request"
-	barePath      = "/test/no-middleware"
-	failingPath   = "/test/agents-fail"
-	anyScopePath  = "/test/any-scope"
-)
-
-// callerJSON is what a handler sees of its caller through the authn
-// accessors, and what AgentRequest builds there.
-type callerJSON struct {
-	Request                                                    agentRequestJSON
-	User                                                       authz.Principal
-	TokenID                                                    string
-	Trusted, ViaAgentToken, ViaAgentModelToken, ViaFramesToken bool
-}
-
-func callerOf(ctx context.Context) callerJSON {
-	out := callerJSON{
-		User: authn.User(ctx), Trusted: authn.Trusted(ctx),
-		ViaAgentToken: authn.ViaAgentToken(ctx), ViaAgentModelToken: authn.ViaAgentModelToken(ctx),
-		ViaFramesToken: authn.ViaFramesToken(ctx),
-	}
-	if tok, ok := authn.APIToken(ctx); ok {
-		out.TokenID = tok.ID
-	}
-	req, err := authn.AgentRequest(ctx, "frames")
-	out.Request = agentRequestJSON{Person: req.Person, Kind: req.Agent.Kind, ID: req.Agent.ID, Service: req.Service, TokenScope: string(req.TokenScope)}
-	if err != nil {
-		out.Request.NoAgent, out.Request.Err = errors.Is(err, authn.ErrNoAgent), err.Error()
-	}
-	return out
-}
-
-// outsideAuthenticator is an Authenticator over f's people, token store and
-// database, with the token checks gateway.NewServer gives its own
-// (internal/gateway/server.go:280-285): the app and job checks, the agent
-// caps of apps.AgentTokens with trust allowed, and the fixture's roles and
-// groupsMaxAge. TestRequireAgentTokenAnswersAsRequireUser shows it agrees
-// with the gateway's on every token kind.
-func outsideAuthenticator(f *apitest.Fixture) *authn.Authenticator {
-	var roles config.Roles
-	roles.PlatformAdmin.Groups = []string{"javo-admins"}
-	return &authn.Authenticator{
-		People: f.People, Roles: roles, Sessions: f.Store, Tokens: f.Tokens, GroupsMaxAge: fixtureGroupsMaxAge,
-		Apps: apps.AppTokenWanted(f.Db), Jobs: jobs.JobTokenWanted(f.Db),
-		Agents: apps.AgentTokens(f.Db, ctrljobs.PeopleAccess{People: f.People, Roles: roles}, apps.TrustPolicy{Config: true, DB: f.Db}, time.Now),
-	}
-}
-
-// send makes a request to path with method, the bearer token text (no
-// Authorization header when "") and the cookie c (none when nil).
-func (f agentRequestFixture) send(method, path, text string, c *http.Cookie) *httptest.ResponseRecorder {
-	f.T.Helper()
-	if text != "" {
-		return f.Bearer(method, path, "", text, c)
-	}
-	return f.Do(method, path, "", c)
-}
-
-// caller is what the caller handler at path saw, which must have answered 200.
-func (f agentRequestFixture) caller(method, path, text string, c *http.Cookie) callerJSON {
-	f.T.Helper()
-	rec := f.send(method, path, text, c)
-	if rec.Code != http.StatusOK {
-		f.T.Fatalf("%s %s: %d %s", method, path, rec.Code, rec.Body)
-	}
-	if text != "" && strings.Contains(rec.Body.String(), text) {
-		f.T.Fatal("the answer carries the token")
-	}
-	return apitest.Decode[callerJSON](f.T, rec)
-}
-
-// Outside /api/, RequireAgentToken gives a handler the same picture of the
-// caller as RequireUser gives under /api/ for one bearer token (Q66): the
-// person, the token's record and the agent caps, so AgentRequest answers
-// row for row as it does under /api/, and User, APIToken, Trusted,
-// ViaAgentToken and ViaAgentModelToken answer the same. A live token that
-// is not a coding agent's reaches the handler with zero caps and is not
-// refused (Q71). Without the middleware, every row is ErrNoAgent.
-func TestRequireAgentTokenAnswersAsRequireUser(t *testing.T) {
-	t.Parallel()
-	f := newAgentRequestFixture(t)
-	alice, bob := apitest.LocalAlice(), apitest.PersonID("bob")
-	built := func(person, app string, scope token.Scope) agentRequestJSON {
-		return agentRequestJSON{Person: person, Kind: agenttoken.AgentApp, ID: agentID(f.apps[app]), Service: "frames", TokenScope: string(scope)}
-	}
-	for _, tc := range []struct {
-		name   string
-		bearer func() string
-		cookie *http.Cookie
-		owner  string
-		want   agentRequestJSON // zero: ErrNoAgent
-	}{
-		{name: "a coding agent's app token", bearer: func() string { return f.AppToken(f.apps["coder"], token.ScopeReadWrite) },
-			owner: alice, want: built(alice, "coder", token.ScopeReadWrite)},
-		{name: "an agent with agentDeploy only", bearer: func() string { return f.AppToken(f.apps["deployer"], token.ScopeReadWrite) },
-			owner: alice, want: built(alice, "deployer", token.ScopeReadWrite)},
-		{name: "an agent with agentModel only", bearer: func() string { return f.AppToken(f.apps["modeller"], token.ScopeReadWrite) },
-			owner: alice, want: built(alice, "modeller", token.ScopeReadWrite)},
-		{name: "an agent its owner trusts and nothing else", bearer: func() string { return f.AppToken(f.apps["trustee"], token.ScopeReadWrite) },
-			owner: alice, want: built(alice, "trustee", token.ScopeReadWrite)},
-		{name: "an agent with agentFrames only", bearer: func() string { return f.AppToken(f.apps["framer"], token.ScopeReadWrite) },
-			owner: alice, want: built(alice, "framer", token.ScopeReadWrite)},
-		{name: "the token's scope rides along", bearer: func() string { return f.AppToken(f.apps["reader"], token.ScopeRead) },
-			owner: alice, want: built(alice, "reader", token.ScopeRead)},
-		{name: "bob's agent with alice's cookie is bob's", bearer: func() string { return f.AppToken(f.apps["bobcoder"], token.ScopeReadWrite) }, cookie: f.alice,
-			owner: bob, want: built(bob, "bobcoder", token.ScopeReadWrite)},
-		{name: "a personal API token", bearer: func() string { return f.personal(alice, token.ScopeReadWrite) }, owner: alice},
-		{name: "a personal admin token", bearer: func() string { return f.personal(alice, token.ScopeAdmin) }, owner: alice},
-		{name: "a shared app's token", bearer: func() string { return f.AppToken(f.apps["shared"], token.ScopeReadWrite) }, owner: alice},
-		{name: "a non-agent app's token", bearer: func() string { return f.AppToken(f.apps["plain"], token.ScopeReadWrite) }, owner: alice},
-		{name: "a job's token", bearer: func() string { return f.jobToken() }, owner: alice},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			text := tc.bearer()
-			live, err := f.Tokens.Authenticate(context.Background(), text)
-			if err != nil {
-				t.Fatal(err)
-			}
-			outside := f.caller(http.MethodGet, outsidePath, text, tc.cookie)
-			if under := f.caller(http.MethodGet, callerAPIPath, text, tc.cookie); !reflect.DeepEqual(outside, under) {
-				t.Fatalf("outside /api/:\n%+v\nunder /api/:\n%+v", outside, under)
-			}
-			if outside.User.ID != tc.owner || outside.TokenID != live.ID {
-				t.Fatalf("user %q, token %q; want %q, %q", outside.User.ID, outside.TokenID, tc.owner, live.ID)
-			}
-			if tc.want == (agentRequestJSON{}) {
-				r := outside.Request
-				if !r.NoAgent || r.Person != "" || r.Kind != "" || r.ID != "" || r.Service != "" || r.TokenScope != "" {
-					t.Fatalf("got %+v, want ErrNoAgent and nothing built", r)
-				}
-				if outside.Trusted || outside.ViaAgentToken || outside.ViaAgentModelToken || outside.ViaFramesToken {
-					t.Fatalf("got %+v, want zero caps", outside)
-				}
-			} else if outside.Request != tc.want {
-				t.Fatalf("got %+v, want %+v", outside.Request, tc.want)
-			}
-			bare := f.caller(http.MethodGet, barePath, text, tc.cookie)
-			if !bare.Request.NoAgent || bare.User.ID != "" || bare.TokenID != "" {
-				t.Fatalf("without the middleware: %+v, want ErrNoAgent and no caller", bare)
-			}
-		})
-	}
-}
-
-// RequireAgentToken answers 401 invalid_token, with the reason, for a
-// request with no bearer token or one that is not live, and does not call
-// the handler; it never reads a cookie.
-func TestRequireAgentTokenRefusesWhatIsNotALiveToken(t *testing.T) {
-	t.Parallel()
-	f := newAgentRequestFixture(t)
-	alice := apitest.LocalAlice()
-	past := time.Now().Add(-time.Hour)
-	for _, tc := range []struct {
-		name   string
-		bearer func() string // nil: no Authorization header
-		header string        // an Authorization header sent as it is, in place of bearer
-		cookie *http.Cookie
-		want   reasons.MessageCode
-	}{
-		{name: "no bearer token", want: reasons.MsgTokenInvalid},
-		{name: "a browser session's cookie alone", cookie: f.alice, want: reasons.MsgTokenInvalid},
-		{name: "another scheme", header: "Basic YWxpY2U6YWxpY2UtcGFzc3dvcmQ=", want: reasons.MsgTokenInvalid},
-		{name: "an empty bearer token with alice's cookie", header: "Bearer ", cookie: f.alice, want: reasons.MsgTokenInvalid},
-		{name: "an unknown token", bearer: func() string { return "not-a-token" }, want: reasons.MsgTokenInvalid},
-		{name: "a revoked token", bearer: func() string {
-			text := f.personal(alice, token.ScopeReadWrite)
-			tok, err := f.Tokens.Authenticate(context.Background(), text)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if _, err := f.Tokens.Revoke(context.Background(), model.Actor{Person: alice}, alice, tok.ID); err != nil {
-				t.Fatal(err)
-			}
-			return text
-		}, want: reasons.MsgTokenInvalid},
-		{name: "an expired token", bearer: func() string {
-			text, _, err := f.Tokens.Create(context.Background(), model.Actor{Person: alice}, token.Token{Name: "old", Owner: alice, Scope: token.ScopeReadWrite, ExpiresAt: &past})
-			if err != nil {
-				t.Fatal(err)
-			}
-			return text
-		}, want: reasons.MsgTokenInvalid},
-		{name: "a token its app no longer wants", bearer: func() string { return f.AppToken(f.apps["coder"], token.ScopeRead) }, want: reasons.MsgTokenInvalid},
-		{name: "a token paused by groupsMaxAge", bearer: func() string { return f.AppToken(f.apps["carolcoder"], token.ScopeReadWrite) }, want: reasons.MsgTokenSignInAgain},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			r := httptest.NewRequest(http.MethodGet, outsidePath, nil)
-			var text string
-			switch {
-			case tc.header != "":
-				r.Header.Set("Authorization", tc.header)
-			case tc.bearer != nil:
-				text = tc.bearer()
-				r.Header.Set("Authorization", "Bearer "+text)
-			}
-			if tc.cookie != nil {
-				r.AddCookie(tc.cookie)
-			}
-			before := f.calls.Load()
-			rec := httptest.NewRecorder()
-			f.Srv.ServeHTTP(rec, r)
-			if rec.Code != http.StatusUnauthorized {
-				t.Fatalf("got %d %s, want 401", rec.Code, rec.Body)
-			}
-			if got := rec.Header().Get("WWW-Authenticate"); got != `Bearer error="invalid_token"` {
-				t.Fatalf("WWW-Authenticate %q", got)
-			}
-			if p := apitest.Decode[apitest.Problem](t, rec); p.Title != reasons.Msg(tc.want) {
-				t.Fatalf("title %q, want %q", p.Title, reasons.Msg(tc.want))
-			}
-			if f.calls.Load() != before {
-				t.Fatal("the handler was called")
-			}
-			if text != "" && strings.Contains(rec.Body.String(), text) {
-				t.Fatal("the answer carries the token")
-			}
-		})
-	}
-}
-
-// A read token reaches the handler whatever the method (Q67): what a scope
-// may do on a consumer's route is the consumer's decision.
-func TestRequireAgentTokenLeavesTheMethodToTheHandler(t *testing.T) {
-	t.Parallel()
-	f := newAgentRequestFixture(t)
-	text := f.AppToken(f.apps["reader"], token.ScopeRead)
-	for _, method := range []string{http.MethodGet, http.MethodPost, http.MethodPut, http.MethodDelete} {
-		t.Run(method, func(t *testing.T) {
-			got := f.caller(method, outsidePath, text, nil)
-			want := agentRequestJSON{Person: apitest.LocalAlice(), Kind: agenttoken.AgentApp, ID: agentID(f.apps["reader"]), Service: "frames", TokenScope: string(token.ScopeRead)}
-			if got.Request != want {
-				t.Fatalf("got %+v, want %+v", got.Request, want)
-			}
-		})
-	}
-}
-
-// RequireAgentToken records the token's last use, as /api/ does.
-func TestRequireAgentTokenRecordsLastUse(t *testing.T) {
-	t.Parallel()
-	f := newAgentRequestFixture(t)
-	text := f.AppToken(f.apps["coder"], token.ScopeReadWrite)
-	tok, err := f.Tokens.Authenticate(context.Background(), text)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if tok.LastUsedAt != nil {
-		t.Fatalf("used before the request: %v", tok.LastUsedAt)
-	}
-	f.caller(http.MethodGet, outsidePath, text, nil)
-	if tok, err = f.Tokens.Get(context.Background(), tok.ID); err != nil {
-		t.Fatal(err)
-	}
-	if tok.LastUsedAt == nil {
-		t.Fatal("the request's use was not recorded")
-	}
-}
-
-// An error reading the agent caps is a 500, the handler is not called, and
-// neither the answer nor the log carries the token. Not parallel: it
-// captures the process's log.
-func TestRequireAgentTokenFailsClosedWhenTheCapsCannotBeRead(t *testing.T) {
-	f := newAgentRequestFixture(t)
-	logs := apitest.CaptureLogs(t)
-	text := f.AppToken(f.apps["coder"], token.ScopeReadWrite)
-	before := f.calls.Load()
-	rec := f.send(http.MethodGet, failingPath, text, nil)
-	if rec.Code != http.StatusInternalServerError {
-		t.Fatalf("got %d %s, want 500", rec.Code, rec.Body)
-	}
-	if f.calls.Load() != before {
-		t.Fatal("the handler was called")
-	}
-	if strings.Contains(rec.Body.String(), text) || strings.Contains(logs.String(), text) {
-		t.Fatal("the answer or the log carries the token")
-	}
-	if !strings.Contains(logs.String(), "the apps table is gone") {
-		t.Fatalf("the failure was not logged: %s", logs)
-	}
-}
-
-// The caps are those of the token as it is held (capsOf): trust never
-// raises a token's scope, so a trusted agent's token that is not read-write
-// is not Trusted. The gateway's Apps check refuses such a token before
-// that, so this mount wants app tokens of any scope.
-func TestRequireAgentTokenNarrowsTheCapsToTheTokensScope(t *testing.T) {
-	t.Parallel()
-	f := newAgentRequestFixture(t)
-	for _, tc := range []struct {
-		scope   token.Scope
-		trusted bool
-	}{
-		{scope: token.ScopeReadWrite, trusted: true},
-		{scope: token.ScopeRead, trusted: false},
-		{scope: token.ScopeAdmin, trusted: false},
-	} {
-		t.Run(string(tc.scope), func(t *testing.T) {
-			got := f.caller(http.MethodGet, anyScopePath, f.AppToken(f.apps["trustee"], tc.scope), nil)
-			if got.Trusted != tc.trusted || got.Request.NoAgent == tc.trusted {
-				t.Fatalf("got %+v, want Trusted %v", got, tc.trusted)
-			}
-		})
-	}
-}
-
-// The Frames cap is not narrowed by the token's scope (capsOf): Frames'
-// agentTokens entry sets minTokenScope read, and list_frames and get_frame
-// need read and work for every scope (Frames spec, Tool to scope map). So
-// an agentFrames-only agent's token of any scope is ViaFramesToken and gets
-// a Request carrying that scope, and is nothing else. This mount wants app
-// tokens of any scope.
-func TestRequireAgentTokenKeepsFramesForEveryScope(t *testing.T) {
-	t.Parallel()
-	f := newAgentRequestFixture(t)
-	for _, scope := range []token.Scope{token.ScopeRead, token.ScopePropose, token.ScopeReadWrite, token.ScopeAdmin} {
-		t.Run(string(scope), func(t *testing.T) {
-			got := f.caller(http.MethodGet, anyScopePath, f.AppToken(f.apps["framer"], scope), nil)
-			want := agentRequestJSON{Person: apitest.LocalAlice(), Kind: agenttoken.AgentApp, ID: agentID(f.apps["framer"]), Service: "frames", TokenScope: string(scope)}
-			if !got.ViaFramesToken || got.Request != want {
-				t.Fatalf("got %+v, want ViaFramesToken and %+v", got, want)
-			}
-			if got.Trusted || got.ViaAgentToken || got.ViaAgentModelToken {
-				t.Fatalf("got %+v, want no cap but Frames", got)
-			}
-		})
-	}
-}
-
-// ViaFramesToken is true only for a request that came with the token of an
-// app whose caps carry Frames: not for an agent without agentFrames, a
-// browser session, a personal token, a job's token or a shared app's.
-func TestViaFramesTokenOnlyForAnAgentFramesAppToken(t *testing.T) {
-	t.Parallel()
-	f := newAgentRequestFixture(t)
-	alice := apitest.LocalAlice()
-	for _, tc := range []struct {
-		name   string
-		bearer func() string // nil: the browser session
-		want   bool
-	}{
-		{name: "an agent with agentFrames only", bearer: func() string { return f.AppToken(f.apps["framer"], token.ScopeReadWrite) }, want: true},
-		{name: "an agent with agentDeploy and agentModel", bearer: func() string { return f.AppToken(f.apps["coder"], token.ScopeReadWrite) }},
-		{name: "an agent its owner trusts and nothing else", bearer: func() string { return f.AppToken(f.apps["trustee"], token.ScopeReadWrite) }},
-		{name: "a browser session"},
-		{name: "a personal API token", bearer: func() string { return f.personal(alice, token.ScopeReadWrite) }},
-		{name: "a job's token", bearer: func() string { return f.jobToken() }},
-		{name: "a non-agent app's token", bearer: func() string { return f.AppToken(f.apps["plain"], token.ScopeReadWrite) }},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			var text string
-			var cookie *http.Cookie
-			if tc.bearer != nil {
-				text = tc.bearer()
-			} else {
-				cookie = f.alice
-			}
-			if got := f.caller(http.MethodGet, callerAPIPath, text, cookie); got.ViaFramesToken != tc.want {
-				t.Fatalf("ViaFramesToken %v, want %v", got.ViaFramesToken, tc.want)
-			}
-		})
-	}
-}
 
 // accessMinter is the identity provider as the broker sees it in the
 // agent-access tests: RevokeOffline answers revokeErr and records each

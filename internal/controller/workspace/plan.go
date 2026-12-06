@@ -51,10 +51,14 @@ type Inputs struct {
 	GitHolder, GitGen string
 	// Secrets are the secrets the app is given.
 	Secrets secretenv.Set
-	// Frames is whether the agent gets JAVO_FRAMES_URL and the guide with the
-	// Frames part. The reconciler sets it once, and only where the helper
-	// will set the variable (see Reconciler.Frames).
+	// Frames is whether the agent gets the guide with the Frames part. The
+	// reconciler sets it once, and only where the helper holds the API
+	// token, so the agent reaches Frames on Tapas's MCP endpoint (see
+	// Reconciler.Frames).
 	Frames bool
+	// MCP is whether the platform serves its MCP endpoint (Reconciler.MCP):
+	// an agent whose helper holds the API token then gets JAVO_MCP_URL.
+	MCP bool
 	// Agent is where a coding agent gets its model.
 	Agent agentModel
 	// Maker is the coding agent app that made App or last changed what it
@@ -136,7 +140,7 @@ func Plan(in Inputs) (workload.Spec, error) {
 		// A coding agent's template has the step above instead.
 		hideSSH(&s, at.home)
 	}
-	addAgentHelper(&s, t, in.Images.Runner, in.Frames)
+	addAgentHelper(&s, t, in.Images.Runner, in.MCP)
 	return s, nil
 }
 

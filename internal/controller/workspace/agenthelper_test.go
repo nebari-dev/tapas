@@ -37,7 +37,7 @@ func credentialPod(t *testing.T, name, mode string) *corev1.Pod {
 	}
 	addAppSecrets(&s, set)
 	addAgent(&s, app, tpl, m, true)
-	addAgentHelper(&s, tpl, testImages.Runner, false)
+	addAgentHelper(&s, tpl, testImages.Runner, true)
 	return podOf(s)
 }
 
@@ -145,7 +145,7 @@ func TestNoHelperWithoutCredentialsOrOutsideAgents(t *testing.T) {
 	herdr := shippedTemplate(t, "herdr")
 	s := agentSpec(t, "herdr")
 	addAPIToken(&s, herdr, Inputs{APIAccess: model.APIAccessNone, APIURL: "https://javo.example.com"}, containerPlaces)
-	addAgentHelper(&s, herdr, testImages.Runner, false)
+	addAgentHelper(&s, herdr, testImages.Runner, true)
 	pod := podOf(s)
 	if _, h := initContainer(pod, AgentHelperContainer); h != nil {
 		t.Fatal("herdr got a helper")
@@ -153,7 +153,7 @@ func TestNoHelperWithoutCredentialsOrOutsideAgents(t *testing.T) {
 	tpl := shippedTemplate(t, "jupyterlab")
 	s = workload.Spec{Main: workload.Unit{Name: workload.MainUnit}}
 	addAPIToken(&s, tpl, Inputs{APIAccess: model.APIAccessReadWrite, APIURL: "https://javo.example.com"}, containerPlaces)
-	addAgentHelper(&s, tpl, testImages.Runner, false)
+	addAgentHelper(&s, tpl, testImages.Runner, true)
 	pod = podOf(s)
 	if _, h := initContainer(pod, AgentHelperContainer); h != nil || envNamed(&pod.Spec.Containers[0], envToken) == nil {
 		t.Fatalf("a JupyterLab app changed: %+v", pod.Spec)

@@ -1,0 +1,18 @@
+# Added by JAVO_FRAMES=1 scripts/dev/up.sh: Frames as the built-in connector
+# frames on Tapas's MCP endpoint (deploy/dev/frames.yaml), with the example
+# rule that asks for approval on every Frames change.
+config:
+  mcp:
+    enabled: true
+  connectors:
+    enabled: true
+  agentTokens:
+    enabled: true
+    services:
+      - name: frames
+        audience: frames
+        scope: openid email frames-audience
+        minTokenScope: read
+  frames:
+    enabled: true
+    url: http://nebari-frames.javo-frames.svc:8080

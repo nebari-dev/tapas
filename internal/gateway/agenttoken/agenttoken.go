@@ -60,6 +60,11 @@ const revokeSendFor = 15 * time.Second
 // "namespace/name". The only kind until agentic jobs exist (Q45).
 const AgentApp = "app"
 
+// AgentApproval is the kind of a request made as a person applies, in their
+// browser session, a change an agent proposed and they approved. It has no
+// ID: the proposing agent was checked when the change was planned.
+const AgentApproval = "approval"
+
 // Agent is the coding agent a request came from. It is logged and
 // otherwise ignored.
 type Agent struct{ Kind, ID string }

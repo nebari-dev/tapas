@@ -155,6 +155,8 @@ Tapas compiles rules in strict mode (an unused variable or import is an error), 
 
 `deploy/policy/examples/` in the Tapas repository has example rules (Greenhouse for recruiting only, approval for email sends, approval for Frames changes) with their tests, a good start for your own.
 
+With [Frames](/admin/frames/#changing-frames) on, every Frames call reaches the rules as a call to the built-in connector `frames` (`input.where.connector == "frames"`): reads with `list_frames` and `get_frame`, changes with `create_frame` and `update_frame`. It is not listed in **Settings, Connectors**, but rules see it like any other connector.
+
 ## Loading the rules
 
 Tapas reads the `.rego` files at the top of `connectors.policy.rulesDir`, an absolute directory; subdirectories, files starting with a dot and `_test.rego` files are skipped. With the Helm chart, give the rules in one of two ways (exactly one, or the chart refuses to render):

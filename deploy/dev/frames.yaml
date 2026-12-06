@@ -1,0 +1,63 @@
+# Nebari Frames for the dev cluster (JAVO_FRAMES=1 scripts/dev/up.sh), built
+# from a local nebari-frames checkout. It checks tokens against the dev
+# Keycloak with the audience frames, as the agent token broker mints them.
+# Every person signed in through Keycloak is a publisher in org dev-org, which
+# starts with Frames' dev fixture.
+#
+# Tokens carry the issuer http://keycloak.localhost:<JAVO_KEYCLOAK_PORT>,
+# the address browsers use. Inside the pod that host is the loopback address,
+# where a socat sidecar forwards the port to the Keycloak Service.
+# up.sh replaces FRAMES_IMAGE and JAVO_KEYCLOAK_PORT.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: javo-frames
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: nebari-frames
+  namespace: javo-frames
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app: nebari-frames}
+  template:
+    metadata:
+      labels: {app: nebari-frames}
+    spec:
+      hostAliases:
+        - ip: 127.0.0.1
+          hostnames: [keycloak.localhost]
+      containers:
+        - name: frames
+          image: FRAMES_IMAGE
+          imagePullPolicy: Always
+          ports: [{containerPort: 8080}]
+          env:
+            - {name: PORT, value: "8080"}
+            - {name: DB_PATH, value: /data/frames.db}
+            - {name: OIDC_ISSUER_URL, value: "http://keycloak.localhost:JAVO_KEYCLOAK_PORT/auth/realms/javo"}
+            - {name: OIDC_CLIENT_ID, value: frames}
+            - {name: OIDC_MCP_AUDIENCE, value: frames}
+            - {name: FRAMES_PUBLIC_URL, value: "http://nebari-frames.javo-frames.svc:8080"}
+            - {name: SEED_ORG_SLUG, value: dev-org}
+            - {name: SEED_ORG_DISPLAY_NAME, value: Dev Org}
+            - {name: SEED_DEV_FIXTURE, value: "true"}
+            - {name: FRAMES_DEFAULT_ROLE, value: publisher}
+          volumeMounts: [{name: data, mountPath: /data}]
+        - name: keycloak-forward
+          image: alpine/socat:1.8.0.3
+          args: ["TCP-LISTEN:JAVO_KEYCLOAK_PORT,bind=127.0.0.1,fork,reuseaddr", "TCP:keycloak.javo-keycloak.svc.cluster.local:8080"]
+      volumes:
+        - name: data
+          emptyDir: {}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: nebari-frames
+  namespace: javo-frames
+spec:
+  selector: {app: nebari-frames}
+  ports: [{port: 8080, targetPort: 8080}]

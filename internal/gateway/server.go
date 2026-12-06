@@ -40,7 +40,6 @@ import (
 	"github.com/nebari-dev/javo/internal/ext/exposure"
 	"github.com/nebari-dev/javo/internal/ext/placement"
 	"github.com/nebari-dev/javo/internal/files"
-	"github.com/nebari-dev/javo/internal/frames"
 	"github.com/nebari-dev/javo/internal/gateway/admin"
 	"github.com/nebari-dev/javo/internal/gateway/agenttoken"
 	"github.com/nebari-dev/javo/internal/gateway/apps"
@@ -373,7 +372,7 @@ func NewServer(cfg Config) *Server {
 		Plans: cfg.Plans, AI: cfg.AI, AIFeatures: cfg.AIFeatures, AIIncludeOwners: cfg.AIIncludeOwners,
 		People: cfg.People, Sharing: cfg.Sharing, StaleAfter: cfg.StaleAfter,
 		Streams: logStreams, ThumbnailDecodes: limits.ThumbnailDecodes, Agent: cfg.Agent,
-		ExtraActions: connectorActions(cb, cfg.Roles),
+		ExtraActions: connectorActions(cb, cfg.Roles, agentTokensOf(cfg)),
 	})
 	ws.Register(api)
 	(&secrets.API{DB: cfg.Store, Roles: cfg.Roles}).Register(api)
@@ -440,11 +439,6 @@ func NewServer(cfg Config) *Server {
 	}))
 	if cfg.MCP.Enabled {
 		mountMCP(mux, api.OpenAPI(), ws.DescribeActions(), a, cfg, cb)
-	}
-	if cfg.Frames.Enabled {
-		// cfg.AgentTokens is nil only in a config Validate refuses; a nil
-		// broker answers ErrOff, which the agent reads as Frames being off.
-		mountFrames(mux, a, cfg.AgentTokens, cfg.Frames)
 	}
 	if !cfg.DeviceLoginOff {
 		mux.Handle("GET "+llmsRoute, noSniff(a.WithOrigin(llmsHandler(cfg.MCP.PublicURL))))
@@ -564,8 +558,8 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 // forApps is true for a request that arrived on the apps' host. The UI and
 // its API never answer there, so an app cannot be handed the UI's origin. On
-// the internal host, /api/ and the Frames endpoint (frames.Route, which the
-// agent helper calls) are the gateway's (Q38). The other exception is the
+// the internal host, /api/ and /mcp (which the agent helper calls) are the
+// gateway's (Q38). The other exception is the
 // health check: a probe sends the pod's address as Host,
 // which is neither host, so /healthz and /readyz are the gateway's unless they name an app.
 func (s *Server) forApps(r *http.Request) bool {
@@ -573,7 +567,7 @@ func (s *Server) forApps(r *http.Request) bool {
 		return false
 	}
 	_, isApp := s.exp.Match(r)
-	if s.internalHost != "" && (strings.HasPrefix(r.URL.Path, "/api/") || r.URL.Path == "/mcp" || r.URL.Path == frames.Route) {
+	if s.internalHost != "" && (strings.HasPrefix(r.URL.Path, "/api/") || r.URL.Path == "/mcp") {
 		if h, _, err := net.SplitHostPort(r.Host); (err == nil && strings.EqualFold(h, s.internalHost)) || strings.EqualFold(r.Host, s.internalHost) {
 			return false
 		}
@@ -712,4 +706,26 @@ func (b *deadlineBody) Read(p []byte) (int, error) {
 		b.once.Do(b.done)
 	}
 	return n, err
+}
+
+// serviceTokens is what the gateway needs of the agent token broker
+// (*agenttoken.Broker): a person's token for one of its services.
+type serviceTokens interface {
+	Token(ctx context.Context, r agenttoken.Request) (agenttoken.Issued, error)
+}
+
+// framesOn reports whether agents reach Frames, through the connector broker
+// as the built-in Frames connector: Frames, the MCP endpoint, connectors and
+// agent tokens are all on. Config loading refuses Frames without the others.
+func framesOn(cfg Config) bool {
+	return cfg.Frames.Enabled && cfg.MCP.Enabled && cfg.Connectors != nil && cfg.AgentTokens != nil
+}
+
+// agentTokensOf is cfg's agent token broker as an interface: nil, not a
+// typed nil, while agent tokens are off.
+func agentTokensOf(cfg Config) serviceTokens {
+	if cfg.AgentTokens == nil {
+		return nil
+	}
+	return cfg.AgentTokens
 }
