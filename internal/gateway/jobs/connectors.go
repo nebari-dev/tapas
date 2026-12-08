@@ -55,6 +55,10 @@ func (s *API) setConnectors(ctx context.Context, in *jobConnectorsInput) (*jobOu
 func grantAsker(ctx context.Context, roles config.Roles, job *model.Job, proposing bool) error {
 	u := authn.User(ctx)
 	rs := authz.RolesOf(u, roles)
+	if !proposing && authn.ViaAppToken(ctx) {
+		// A Trusted coding agent too: the grant outlives any trust.
+		return errAgentProposes()
+	}
 	var err error
 	if proposing {
 		err = envvars.MayChange(ctx, u, rs, authz.Object{Job: job}, job.Owner)
@@ -65,6 +69,12 @@ func grantAsker(ctx context.Context, roles config.Roles, job *model.Job, proposi
 		return problem.New(http.StatusForbidden, reasons.Msg(reasons.MsgJobGrantOwnerOnly))
 	}
 	return nil
+}
+
+// errAgentProposes refuses an app's token a grant it would set itself: a
+// coding agent proposes it (grant-job-connectors) for the owner to approve.
+func errAgentProposes() error {
+	return problem.New(http.StatusForbidden, reasons.Msg(reasons.MsgJobGrantAgentProposes))
 }
 
 // setGrant checks want as the grant of job for the person in ctx and
@@ -155,7 +165,10 @@ func (a grantAction) Plan(ctx context.Context, p actions.Proposal) (actions.Plan
 	pl.Changes = append(pl.Changes, grantChanges(job.Spec.Connectors, grant)...)
 	pl.Proposal = p
 	pl.Params = maps.Clone(p.Params)
+	// The job's id too: a job deleted and made again under its name starts
+	// its versions over.
 	pl.Params["version"] = strconv.FormatInt(job.Version, 10)
+	pl.Params["job"] = job.ID
 	pl.Owner, pl.TargetName = job.Owner, name
 	return pl, nil
 }
@@ -166,7 +179,7 @@ func (a grantAction) Apply(ctx context.Context, p actions.Proposal) error {
 	if err != nil {
 		return err
 	}
-	if p.Params["version"] != strconv.FormatInt(job.Version, 10) {
+	if p.Params["job"] != job.ID || p.Params["version"] != strconv.FormatInt(job.Version, 10) {
 		return problem.New(http.StatusConflict, reasons.Msg(reasons.MsgJobChangedSinceAsked))
 	}
 	_, err = a.s.setGrant(ctx, job, grant)

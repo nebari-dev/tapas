@@ -533,6 +533,9 @@ func (s *API) createFor(ctx context.Context, u authz.Principal, b *jobBody) (*jo
 		return nil, err
 	}
 	job.Spec.Env = plain
+	if len(b.Connectors) > 0 && authn.ViaAppToken(ctx) {
+		return nil, errAgentProposes()
+	}
 	if job.Spec.Connectors, err = s.Connectors.CheckGrant(ctx, u, grantOf(b.Connectors)); err != nil {
 		return nil, err
 	}

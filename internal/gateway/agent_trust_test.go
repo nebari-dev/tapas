@@ -9,6 +9,8 @@ import (
 	"time"
 
 	"github.com/nebari-dev/javo/internal/auth/token"
+	"github.com/nebari-dev/javo/internal/connectors"
+	"github.com/nebari-dev/javo/internal/connectors/registry"
 	"github.com/nebari-dev/javo/internal/gateway/apitest"
 	"github.com/nebari-dev/javo/internal/gateway/apps"
 	"github.com/nebari-dev/javo/internal/model"
@@ -253,4 +255,24 @@ func TestNoAppTokenReachesTheHomeThroughTheFilesAPI(t *testing.T) {
 		t.Fatal(err)
 	}
 	wantCode(t, "list the home with a personal token", f.Bearer("GET", "/api/files", "", personal, nil), http.StatusOK)
+}
+
+// Trust lets an agent act without asking, but never grant a job connector
+// tools: the grant outlives the trust, so its owner always approves it.
+func TestATrustedAgentStillProposesAJobsGrant(t *testing.T) {
+	f := newTrustFixture(t, apitest.Options{Connectors: true})
+	if _, err := f.Connectors.Create(context.Background(), model.Actor{Person: "admin"}, registry.Input{
+		Slug: "fake", Name: "Fake", URL: "https://mcp.example.org/fake", Enabled: true, AllowedGroups: []string{"*"},
+		ToolModes: map[string]connectors.ToolMode{"search": connectors.ToolRead},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	f.trust(f.alice, 8)
+	grant := `[{"connector":"fake","tools":["search"]}]`
+	wantTitle(t, "set", f.agent("PUT", "/api/jobs/plainjob/connectors", `{"connectors":`+grant+`}`), http.StatusForbidden, reasons.Msg(reasons.MsgJobGrantAgentProposes))
+	wantCode(t, "create", f.agent("POST", "/api/jobs", `{"displayName":"x","template":"lab","engine":"command","command":"true","connectors":`+grant+`}`), http.StatusForbidden)
+	j, err := f.Db.Jobs().GetByOwnerName(context.Background(), apitest.LocalAlice(), "plainjob")
+	if err != nil || len(j.Spec.Connectors) != 0 {
+		t.Fatalf("stored %+v %v", j.Spec.Connectors, err)
+	}
 }

@@ -197,7 +197,7 @@ func TestAnAgentProposesAGrantTheOwnerApproves(t *testing.T) {
 	wantTitle(t, "agent update", f.agent("PUT", "/api/jobs/plainjob", `{"displayName":"plainjob","template":"lab","engine":"command","command":"python other.py"}`),
 		http.StatusForbidden, reasons.Msg(reasons.MsgAgentNeedsPerson))
 	wantTitle(t, "agent create", f.agent("POST", "/api/jobs", `{"displayName":"x","template":"lab","engine":"command","command":"true","connectors":[{"connector":"fake","tools":["search"]}]}`),
-		http.StatusForbidden, reasons.Msg(reasons.MsgAgentNeedsPerson))
+		http.StatusForbidden, reasons.Msg(reasons.MsgJobGrantAgentProposes))
 	f.proposeGrant(t, "plainjob", `[]`)
 }
 
@@ -279,4 +279,26 @@ func TestNoGrantWhileConnectorsAreOff(t *testing.T) {
 	f := newAgentFixture(t, true)
 	wantTitle(t, "grant", f.Do("PUT", "/api/jobs/plainjob/connectors", searchGrant, f.alice), http.StatusConflict, reasons.Msg(reasons.MsgConnectorsOff))
 	wantCode(t, "empty grant", f.Do("PUT", "/api/jobs/plainjob/connectors", `{"connectors":[]}`, f.alice), http.StatusOK)
+}
+
+// A job deleted and made again under the same name is not the job a grant
+// was asked for, though its version starts over: approving the old plan is
+// refused.
+func TestAGrantPlanIsRefusedForAJobMadeAgain(t *testing.T) {
+	t.Parallel()
+	f := newGrantFixture(t)
+	p := f.proposeGrant(t, "plainjob", `[{"connector":"fake","tools":["search"]}]`)
+	old := f.stored(t, "plainjob")
+	wantCode(t, "delete", f.agent("DELETE", "/api/jobs/plainjob", ""), http.StatusNoContent)
+	if err := f.Db.Jobs().Purge(context.Background(), model.Actor{System: model.SystemController}, old.ID); err != nil {
+		t.Fatal(err)
+	}
+	wantCode(t, "make again", f.agent("POST", "/api/jobs", `{"displayName":"plainjob","template":"lab","engine":"command","command":"python other.py"}`), http.StatusCreated)
+	if again := f.stored(t, "plainjob"); again.Version != old.Version {
+		t.Fatalf("versions %d and %d: the test needs them equal", old.Version, again.Version)
+	}
+	wantTitle(t, "approve", f.Do("POST", "/api/plans/"+p.ID+"/approve", "", f.alice), http.StatusConflict, reasons.Msg(reasons.MsgJobChangedSinceAsked))
+	if got := f.stored(t, "plainjob").Spec.Connectors; len(got) != 0 {
+		t.Fatalf("stored %+v", got)
+	}
 }

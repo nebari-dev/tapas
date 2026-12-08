@@ -14,12 +14,12 @@ G1. **The grant is part of the job's spec**: `spec.connectors: [{connector: "git
 
 G2. **Who sets it.** There are three ways, and all of them run the same checks:
 - `connectors` in the create body. This is read only when the job is made, like `env`.
-- `PUT /api/jobs/{name}/connectors`, by the job's owner only. A personal token or the browser may call it. An app's or job's own token may not, and neither may a coding agent's.
+- `PUT /api/jobs/{name}/connectors`, by the job's owner only. A personal token or the browser may call it. An app's or job's own token may not, and neither may a coding agent's, even one its owner trusts (a grant outlives the trust).
 - The catalog action `grant-job-connectors`. A coding agent proposes it, and the owner approves it in the browser.
 
 `PUT /api/jobs/{name}` keeps the grant the job has. A grant counts as a credential the job holds (`envvars.holdsCredentials`). Once a job holds one, a coding agent can no longer change the job's code, size, env or grant itself. It must ask the person, as it must for a job that holds a secret today.
 
-G3. **The plan pins the job.** When the plan is made, `grant-job-connectors` stores the job's `version` in the plan's parameters. Applying it is refused when the job changed since (`JobChangedSinceAsked`). The plan's summary shows what the job runs (command or file, template, schedule) next to the tools. So the approval covers what the owner saw. Changing the grant after that needs a new approval or the owner's own request (G2).
+G3. **The plan pins the job.** When the plan is made, `grant-job-connectors` stores the job's id and `version` in the plan's parameters (the id too, since a job deleted and made again under its name starts its versions over). Applying it is refused when the job changed since (`JobChangedSinceAsked`). The plan's summary shows what the job runs (command or file, template, schedule) next to the tools. So the approval covers what the owner saw: the job's command or file path, template and schedule. It does not pin the contents of the file in the home folder, which the owner's own apps (a coding agent included) can still change, as for any job; the changed code is still held to the granted read tools. Changing the grant after that needs a new approval or the owner's own request (G2).
 
 G4. **A token for connector calls only.** `token.ScopeConnectors` (`"connectors"`) allows no API route, not even GET. The controller makes one per job with a non-empty grant (`<job>.job-connectors` bundle) and revokes it when the grant is emptied or the job is deleted. A job token of this scope is wanted (`JobTokenWanted`) only while the job's grant is non-empty, and that is checked on every request.
 
