@@ -291,6 +291,15 @@ type JobRun struct {
 	Slot            dbtime.NullTime
 }
 
+type JobRunToolCall struct {
+	RunID     string
+	Connector string
+	Tool      string
+	Outcome   string
+	Calls     int64
+	LastAt    dbtime.Time
+}
+
 type JobSecret struct {
 	JobID    string
 	Env      string
