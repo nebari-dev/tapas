@@ -433,3 +433,30 @@ func TestAJobsConnectorsTokenLivesWithItsGrant(t *testing.T) {
 		t.Fatalf("the connectors token after its grant was emptied: %d", got)
 	}
 }
+
+// A job's connectors token is wanted too while its job has an agent block,
+// with no grant: its runs ask the platform model with it.
+func TestAJobsConnectorsTokenLivesWithItsAgentBlock(t *testing.T) {
+	t.Parallel()
+	tpl := apitest.JobTemplateObj()
+	tpl.Spec.Jobs.Engines = append(tpl.Spec.Jobs.Engines, "agent")
+	job := apitest.JobObj(apitest.LocalAlice(), "weekly")
+	job.Spec.Engine, job.Spec.Source = "agent", model.JobSource{}
+	job.Spec.Agent = &model.JobAgent{Prompt: "Summarise my week"}
+	f := newMCPFixture(t)
+	gatewaytest.Seed(t, f.Db, []any{tpl, job})
+	ctx := context.Background()
+	j, err := f.Db.Jobs().GetByOwnerName(ctx, apitest.LocalAlice(), "weekly")
+	if err != nil {
+		t.Fatal(err)
+	}
+	tok, _, err := f.Tokens.Create(ctx, model.Actor{System: model.SystemController}, token.Token{
+		Name: "job weekly connectors", Owner: j.Owner, Scope: token.ScopeConnectors, Job: j.ID,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := f.mcpStatus(t, tok); got != http.StatusOK {
+		t.Fatalf("the connectors token of a job with an agent block: %d", got)
+	}
+}

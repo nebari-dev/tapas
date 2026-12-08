@@ -15,6 +15,7 @@ import (
 	"github.com/nebari-dev/javo/internal/controller/secretenv"
 	"github.com/nebari-dev/javo/internal/controller/workspace"
 	"github.com/nebari-dev/javo/internal/executor"
+	"github.com/nebari-dev/javo/internal/jobs/agentrun"
 	"github.com/nebari-dev/javo/internal/jobs/engines/agent"
 	"github.com/nebari-dev/javo/internal/jobs/runner"
 	"github.com/nebari-dev/javo/internal/jobs/runspec"
@@ -76,10 +77,13 @@ type Inputs struct {
 	// zero value gives none.
 	API API
 	// Connectors is where the run's agent helper reaches the gateway and
-	// the bundle holding the token of a job with a connector grant
-	// (token.ScopeConnectors), which only the helper reads; the zero value
-	// for a job with none.
+	// the bundle holding the token of a job with a connector grant or an
+	// agent block (token.ScopeConnectors), which only the helper reads; the
+	// zero value for a job with neither.
 	Connectors API
+	// AgentModel is the admin's model for coding agents, the one a run of
+	// a job with an agent block asks; empty when there is none.
+	AgentModel string
 	// Environment is the files of the picked environment each run installs
 	// with PixiImage (internal/pixienv); nil runs the template's own
 	// environment, if it has one.
@@ -305,12 +309,21 @@ func planRun(in Inputs, name, run, secretName string) (workload.Spec, error) {
 	if err := pixienv.AddWith(&s, in.PixiImage, in.RunnerImage, src, in.Envs); err != nil {
 		return workload.Spec{}, err
 	}
-	if len(d.Spec.Connectors) > 0 {
+	if d.Spec.CallsAsOwner() {
 		// Last of the steps, so it is up just before the job starts.
 		if in.Connectors.Secret == "" {
-			return workload.Spec{}, errors.New("the job has a connector grant and no connectors token")
+			return workload.Spec{}, errors.New("the job calls the gateway as its owner and has no connectors token")
 		}
-		workspace.AddJobRunHelper(&s, in.RunnerImage, in.Connectors.URL, in.Connectors.Internal, workload.SecretRef{Bundle: in.Connectors.Secret, Key: APITokenKey})
+		workspace.AddJobRunHelper(&s, in.RunnerImage, workspace.JobRunHelper{
+			APIURL: in.Connectors.URL, InternalURL: in.Connectors.Internal,
+			Token: workload.SecretRef{Bundle: in.Connectors.Secret, Key: APITokenKey},
+			MCP:   len(d.Spec.Connectors) > 0, Model: d.Spec.Agent != nil,
+		})
+		if d.Spec.Agent != nil {
+			// Empty without an admin's model: the run fails
+			// AgentModelUnavailable.
+			s.Main.SetEnv(workload.Env{Name: agentrun.EnvModel, Value: in.AgentModel})
+		}
 	}
 	if err := madeRun(in, nil).Confine(&s); err != nil {
 		return workload.Spec{}, err
@@ -319,15 +332,15 @@ func planRun(in Inputs, name, run, secretName string) (workload.Spec, error) {
 }
 
 // connectorsOnHost is why a run of job cannot be a process of a machine:
-// its connector grant. There the helper (workspace.AddJobRunHelper) would
-// listen on the machine's own loopback and run as the job's own user, so
-// its token and address would be open to the job's code and to every other
-// run. Nil for a job with no grant.
+// its connector grant or agent block. There the helper
+// (workspace.AddJobRunHelper) would listen on the machine's own loopback
+// and run as the job's own user, so its token and address would be open to
+// the job's code and to every other run. Nil for a job with neither.
 func connectorsOnHost(job *model.Job) error {
-	if len(job.Spec.Connectors) == 0 {
+	if !job.Spec.CallsAsOwner() {
 		return nil
 	}
-	return &executor.UnsupportedError{Why: "the job calls connector tools, through a helper that keeps their token from the job's code, and only a container keeps it apart"}
+	return &executor.UnsupportedError{Why: "the job calls connector tools or the platform model, through a helper that keeps their token from the job's code, and only a container keeps it apart"}
 }
 
 // madeRun is what holds the runs of in's job to the limits of the coding

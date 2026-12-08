@@ -1,9 +1,12 @@
 package workspace
 
 import (
+	"cmp"
 	"slices"
+	"strings"
 
 	"github.com/nebari-dev/javo/internal/agenthelper"
+	"github.com/nebari-dev/javo/internal/ai/agentproxy"
 	"github.com/nebari-dev/javo/internal/model"
 	"github.com/nebari-dev/javo/internal/podspec"
 	"github.com/nebari-dev/javo/internal/workload"
@@ -34,6 +37,9 @@ const (
 	// EnvJobMCPURL is the helper's address of Tapas's MCP endpoint in a run
 	// of a job with a connector grant (AddJobRunHelper).
 	EnvJobMCPURL = "TAPAS_MCP_URL"
+	// EnvJobModelURL is the helper's address of the platform model in a run
+	// of a job with an agent block (AddJobRunHelper).
+	EnvJobModelURL = "TAPAS_MODEL_URL"
 )
 
 // addAgentHelper keeps a coding agent's credentials (a template of
@@ -83,21 +89,43 @@ func addAgentHelper(s *workload.Spec, t *model.Template, runner podspec.Image, m
 	app.Mounts = append(app.Mounts, workload.Mount{Volume: agentHelperVolume, Path: agentHelperDir, ReadOnly: true})
 }
 
-// AddJobRunHelper gives a run of a job with a connector grant the helper in
-// job mode: a step that stays, holding the job's connectors token (token,
-// read from its bundle and never part of the Spec) and naming the run
-// (agenthelper.JobRunEnv, the run's id) with each call it forwards to the
-// gateway (apiURL, and internalURL inside the cluster) on its MCP endpoint
-// alone. The run's main unit gets EnvJobMCPURL, the helper's address of
-// that endpoint, and neither the token nor the helper's socket.
-func AddJobRunHelper(s *workload.Spec, runner podspec.Image, apiURL, internalURL string, token workload.SecretRef) {
-	addHelperStep(s, runner, []workload.Env{
-		{Name: envURL, Value: apiURL},
-		{Name: envInternalURL, Value: internalURL},
-		{Name: envToken, From: &token},
+// JobRunHelper is what the helper of a job's run holds and serves.
+type JobRunHelper struct {
+	// APIURL is the gateway, and InternalURL its address inside the
+	// cluster (empty where there is none).
+	APIURL, InternalURL string
+	// Token is the job's connectors token, read from its bundle.
+	Token workload.SecretRef
+	// MCP serves the gateway's MCP endpoint, for a job with a connector
+	// grant; Model the gateway's model endpoint, for a job with an agent
+	// block.
+	MCP, Model bool
+}
+
+// AddJobRunHelper gives a run of a job that calls the gateway as its owner
+// the helper in job mode: a step that stays, holding the job's connectors
+// token (h.Token, read from its bundle and never part of the Spec) and
+// naming the run (agenthelper.JobRunEnv, the run's id) with each call it
+// forwards to the gateway on its MCP endpoint (h.MCP) and its model
+// endpoint (h.Model) alone. The run's main unit gets EnvJobMCPURL and
+// EnvJobModelURL, the helper's addresses of those it serves, and neither
+// the token nor the helper's socket.
+func AddJobRunHelper(s *workload.Spec, runner podspec.Image, h JobRunHelper) {
+	env := []workload.Env{
+		{Name: envURL, Value: h.APIURL},
+		{Name: envInternalURL, Value: h.InternalURL},
+		{Name: envToken, From: &h.Token},
 		{Name: agenthelper.JobRunEnv, RunID: true},
-	})
-	s.Main.SetEnv(workload.Env{Name: EnvJobMCPURL, Value: agentHelperMCPURL})
+	}
+	if h.Model {
+		base := strings.TrimRight(cmp.Or(h.InternalURL, h.APIURL), "/") + agentproxy.Route
+		env = append(env, workload.Env{Name: envAgentBaseURL, Value: base})
+		s.Main.SetEnv(workload.Env{Name: EnvJobModelURL, Value: agentHelperModelURL})
+	}
+	if h.MCP {
+		s.Main.SetEnv(workload.Env{Name: EnvJobMCPURL, Value: agentHelperMCPURL})
+	}
+	addHelperStep(s, runner, env)
 }
 
 // addHelperStep adds the helper to s as a step that stays, running the

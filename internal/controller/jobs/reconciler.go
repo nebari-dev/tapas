@@ -94,6 +94,10 @@ type Reconciler struct {
 	// MaxTimeout is limits.jobMaxTimeout: no run takes longer. Zero is no
 	// platform limit.
 	MaxTimeout time.Duration
+	// AgentModel is the admin's model for coding agents in force, read for
+	// each look at a job with an agent block (as for apps,
+	// workspace.Reconciler.AgentModel); nil or "" gives its runs none.
+	AgentModel func(ctx context.Context) (string, error)
 
 	// readable is, per job with a schedule, the fingerprint of the secrets
 	// its runs get that were last opened without trouble, so they are not
@@ -166,6 +170,8 @@ type verdict struct {
 	api API
 	// connectors is the job's connectors token (Inputs.Connectors).
 	connectors API
+	// agentModel is the admin's model a run of an agent job asks.
+	agentModel string
 	// env is the files of the job's environment; nil when it names none.
 	env *model.EnvironmentFiles
 	// maker is the coding agent that made the job (Inputs.Maker).
@@ -334,6 +340,11 @@ func (r *Reconciler) assess(ctx context.Context, job *model.Job, now time.Time) 
 	if v.connectors, err = r.syncConnectorToken(ctx, job); err != nil {
 		return verdict{}, err
 	}
+	if job.Spec.Agent != nil && r.AgentModel != nil {
+		if v.agentModel, err = r.AgentModel(ctx); err != nil {
+			return verdict{}, err
+		}
+	}
 	if s := job.Spec.Schedule; s != nil {
 		p, err := schedule.Next(s.Cron, s.TimeZone, now, 3)
 		if err != nil {
@@ -380,7 +391,7 @@ func atRunCap(l store.Limits, active, running int64) bool {
 
 // inputs is what renders the job's runs under verdict v.
 func (r *Reconciler) inputs(job *model.Job, v verdict) Inputs {
-	return Inputs{Job: job, Template: v.tpl, RunnerImage: r.RunnerImage, Layout: v.layout, Secrets: v.secrets, Size: v.size, API: v.api, Connectors: v.connectors,
+	return Inputs{Job: job, Template: v.tpl, RunnerImage: r.RunnerImage, Layout: v.layout, Secrets: v.secrets, Size: v.size, API: v.api, Connectors: v.connectors, AgentModel: v.agentModel,
 		Environment: v.env, PixiImage: r.PixiImage, Envs: r.Envs, MaxTimeout: r.MaxTimeout, Maker: v.maker, LockAgents: r.LockAgents}
 }
 
@@ -1106,16 +1117,17 @@ func (r *Reconciler) syncToken(ctx context.Context, job *model.Job, tpl *model.T
 	return API{URL: r.APIURL, Internal: r.APIInternalURL, Secret: name}, nil
 }
 
-// syncConnectorToken gives a job with a connector grant its owner's token
-// of scope connectors, kept in a bundle of the job apart from its API token;
-// a job whose grant is empty has it revoked and gets the zero API.
+// syncConnectorToken gives a job with a connector grant or an agent block
+// (model.JobSpec.CallsAsOwner) its owner's token of scope connectors, kept
+// in a bundle of the job apart from its API token; a job with neither has
+// it revoked and gets the zero API.
 func (r *Reconciler) syncConnectorToken(ctx context.Context, job *model.Job) (API, error) {
 	name := connectorsSecretName(job)
-	if len(job.Spec.Connectors) == 0 {
+	if !job.Spec.CallsAsOwner() {
 		return API{}, r.dropToken(ctx, job, name)
 	}
 	if r.Tokens == nil {
-		return API{}, errors.New("the job has a connector grant, but the controller has no token store")
+		return API{}, errors.New("the job has a connector grant or an agent block, but the controller has no token store")
 	}
 	if err := r.keepToken(ctx, job, jobToken{bundle: name, name: "job " + job.Name + " connectors", scope: token.ScopeConnectors}); err != nil {
 		return API{}, fmt.Errorf("the job's connectors token: %w", err)

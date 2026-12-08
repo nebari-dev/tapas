@@ -676,6 +676,8 @@ func agentInputs(mutate func(*model.Job)) Inputs {
 		}
 	})
 	in.Template.Spec.Jobs.Engines = []string{"agent"}
+	// An agent job always has its connectors token (syncConnectorToken).
+	in.Connectors = API{URL: "https://tapas.example.com", Internal: "http://tapas-gateway.tapas-system.svc:80", Secret: "nightly.job-connectors"}
 	return in
 }
 

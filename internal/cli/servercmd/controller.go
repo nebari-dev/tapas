@@ -179,6 +179,7 @@ func (o *controllerOptions) jobReconciler(common *commonFlags, platform config.P
 		Tokens: &token.DBStore{Tokens: db.Tokens()}, APIURL: publicURL(platform.URLs, common.publicHost),
 		MaxTimeout: platform.Limits.JobMaxTimeout.Duration,
 		LockAgents: wiring.LockAgents(platform),
+		AgentModel: aisettings.AgentModelOf(db, platform.AI),
 	}
 }
 
