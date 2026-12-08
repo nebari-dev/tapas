@@ -1034,3 +1034,6 @@ button.home-tile:disabled{cursor:progress}
 .rg-constant{color:var(--code-token-constant)}
 .rg-function{color:var(--code-token-function)}
 .rg-keyword{color:var(--code-token-keyword)}
+.agent-prompt{margin:0 0 8px;white-space:pre-wrap;overflow-wrap:anywhere;font:inherit;font-size:var(--fs-xs)}
+.agent-skills{list-style:none;margin:0;padding:0}
+.usage-meter{display:block;width:100%;max-width:160px;height:6px;margin-top:4px}

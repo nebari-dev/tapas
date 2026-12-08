@@ -10,12 +10,14 @@ import {
   previewSchedule,
   resumeJob,
   runJob,
+  setJobAgent,
   setJobConnectors,
   setJobEnv,
   setJobSize,
   updateJob,
   type ConnectorGrant,
   type EnvVar,
+  type JobAgentBody,
   type JobBody,
   type RunView,
 } from '../../api'
@@ -143,6 +145,15 @@ export function useSetJobConnectors(name: string) {
   const qc = useQueryClient()
   return useMutation({
     mutationFn: async (connectors: ConnectorGrant[]) => (await setJobConnectors({ path: { name }, body: { connectors }, throwOnError: true })).data,
+    onSuccess: (job) => qc.setQueryData(keys.job(name), job),
+  })
+}
+
+/** Set what the coding agent of the job called `name` is asked, from its next run on; the block replaces the one before. */
+export function useSetJobAgent(name: string) {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: async (agent: JobAgentBody) => (await setJobAgent({ path: { name }, body: { agent }, throwOnError: true })).data,
     onSuccess: (job) => qc.setQueryData(keys.job(name), job),
   })
 }

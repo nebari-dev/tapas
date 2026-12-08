@@ -22,6 +22,7 @@ import { cronText, duration, engineKind, outcomeLabel, outcomeStatus, when } fro
 import { NextRun } from './JobsList'
 import { isRunning, useEngines, useJob, useJobActions, useRunJob, useSetJobEnv, useSetJobSize } from './queries'
 import { ConnectorWarnings, JobConnectors, ReconnectLink, RunConnectorCalls } from './JobConnectors'
+import { JobAgent, RunModelUsage } from './JobAgent'
 import { RunLog } from './RunLog'
 import type { SizeChoice } from '../../lib/sizes'
 
@@ -32,6 +33,15 @@ const NOTEBOOK_ENGINES = ['papermill', 'marimo']
 const SIZE_FIXES = new Set(['JobSizeUnknown', 'RunOutOfMemory'])
 // A run failed because its owner's account at a connector was not connected: its fix is to reconnect.
 const NOT_CONNECTED = 'ConnectorNotConnected'
+// An agent run's final answer, listed first among its outputs.
+const SUMMARY = 'summary.md'
+
+/** A run's outputs to list, each with its link text: an agent job's summary first, as Summary. */
+function outputLinks(job: JobDetailData, run: RunView): [string, string][] {
+  const outputs = run.outputs ?? []
+  const isSummary = (o: string) => !!job.agent && basename(o) === SUMMARY
+  return [...outputs.filter(isSummary), ...outputs.filter((o) => !isSummary(o))].map((o) => [o, isSummary(o) ? 'Summary' : basename(o)])
+}
 
 /** What the job page is told when it is opened right after saving. */
 export interface JobPageState {
@@ -55,13 +65,14 @@ function RunRow({ job, run, logOpen, onLog }: { job: JobDetailData; run: RunView
           <Pill status={outcomeStatus(run.outcome)} label={outcomeLabel(run.outcome)} />
           {run.title && run.outcome !== 'Succeeded' && <span className="block muted small">{run.title}</span>}
           {run.reason === NOT_CONNECTED && <ReconnectLink className="block small" />}
+          <RunModelUsage run={run} />
           <RunConnectorCalls job={job} run={run} />
         </td>
         <td className="col-file">{duration(run)}</td>
         <td className="col-type">
-          {(run.outputs ?? []).map((o) => (
+          {outputLinks(job, run).map(([o, text]) => (
             <a key={o} className="block small" href={openFileUrl(o)} target="_blank" rel="noopener">
-              {basename(o)}
+              {text}
             </a>
           ))}
         </td>
@@ -117,7 +128,7 @@ function Details({ job, size }: { job: JobDetailData; size: SizePick }) {
               <CodeBlock text={job.command} label="Copy command" linkPaths />
             </dd>
           </>
-        ) : (
+        ) : job.agent ? null : (
           <>
             <dt className="wide">
               <PartIcon part="code" />
@@ -390,6 +401,7 @@ export function JobDetail() {
           </div>
           <div className="stack">
             <Details job={job} size={{ picked: pickedSize, setPicked: setPickedSize, reveal: revealSize }} />
+            <JobAgent job={job} />
             <JobConnectors job={job} />
           </div>
         </div>
