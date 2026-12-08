@@ -14,6 +14,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/nebari-dev/javo/internal/connectors"
 )
 
 // seen is what an upstream test server got.
@@ -300,5 +302,52 @@ func TestThereIsNoFramesRoute(t *testing.T) {
 		if w.Code != http.StatusNotFound {
 			t.Errorf("%s: %d, want 404", p, w.Code)
 		}
+	}
+}
+
+// A job run's helper serves only MCPPath, and names the run with every call
+// in connectors.JobRunHeader, over whatever run the caller named.
+func TestAJobRunsHelperServesOnlyMCPForItsRun(t *testing.T) {
+	var got seen
+	var run string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		got, run = seen{method: r.Method, path: r.URL.Path, auth: r.Header.Get("Authorization")}, r.Header.Get(connectors.JobRunHeader)
+	}))
+	t.Cleanup(srv.Close)
+	api, _ := url.Parse(srv.URL)
+	model, _ := url.Parse(srv.URL + "/v1")
+	h := Handler(Config{API: api, Token: "connectors-token", Model: model, ModelKey: "model-key", JobRun: "nightly-ab12", Log: quiet()})
+	rec := do(t, h, "POST", MCPPath, map[string]string{connectors.JobRunHeader: "someone-elses-run", "Authorization": "Bearer stolen"})
+	if rec.Code != 200 || got.path != MCPPath || got.auth != "Bearer connectors-token" || run != "nightly-ab12" {
+		t.Fatalf("status %d, upstream %+v with run %q", rec.Code, got, run)
+	}
+	for _, p := range []string{"/api/me", "/api/plans", ModelPrefix + "/chat/completions"} {
+		got = seen{}
+		if rec := do(t, h, "POST", p, nil); rec.Code != http.StatusNotFound || got.path != "" {
+			t.Errorf("%s: status %d, upstream got %+v", p, rec.Code, got)
+		}
+	}
+}
+
+// An app's helper names no run: a caller's header does not pass.
+func TestAnAppsHelperNamesNoRun(t *testing.T) {
+	var run string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		run = r.Header.Get(connectors.JobRunHeader)
+	}))
+	t.Cleanup(srv.Close)
+	api, _ := url.Parse(srv.URL)
+	h := Handler(Config{API: api, Token: "app-token", Log: quiet()})
+	if rec := do(t, h, "POST", MCPPath, map[string]string{connectors.JobRunHeader: "nightly-ab12"}); rec.Code != 200 || run != "" {
+		t.Fatalf("status %d, run %q", rec.Code, run)
+	}
+}
+
+// A job run's helper reads its run from TAPAS_JOB_RUN.
+func TestConfigFromEnvReadsTheJobRun(t *testing.T) {
+	env := map[string]string{"JAVO_API_URL": "http://gateway.tapas:8080", "JAVO_TOKEN": "tok", "TAPAS_JOB_RUN": "nightly-ab12"}
+	c, err := ConfigFromEnv(func(k string) string { return env[k] })
+	if err != nil || c.JobRun != "nightly-ab12" {
+		t.Fatalf("%+v, %v", c, err)
 	}
 }
