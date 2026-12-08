@@ -212,9 +212,10 @@ func tryInput(admin string, t PolicyTry) policy.Input {
 }
 
 // jobInput makes in a call of job's run, as the broker checks one: a read,
-// with the job, the run and the grant, and no agent.
+// with the job, the run and the grant, made by a job.
 func jobInput(in *policy.Input, job PolicyTryJob) {
 	in.Phase, in.Where.Mode = policy.PhaseRead, "read"
+	in.Agent = policy.Agent{Kind: policy.AgentJob, Token: "try"}
 	trigger := cmp.Or(job.Trigger, "schedule")
 	in.Job = &policy.Job{ID: "try", Name: job.Name}
 	in.Run = &policy.Run{ID: "try", Trigger: trigger}

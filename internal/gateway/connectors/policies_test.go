@@ -182,6 +182,14 @@ func TestAdminTracesACallThroughARule(t *testing.T) {
 
 const jobsRule = `package tapas.rules.jobs
 
+# METADATA
+# title: Jobs are told apart from people
+# description: A rule sees a job's call as a job's.
+deny contains rego.metadata.rule() if {
+	input.job.name == "impostor"
+	input.agent.kind != "job"
+}
+
 granted contains t if {
 	some c in input.grant.connectors
 	c.connector == input.where.connector
@@ -222,8 +230,9 @@ func TestAdminTriesAJobsCall(t *testing.T) {
 		name, body, effect, rule string
 	}{
 		{"a scheduled run", `{"connector":"github","tool":"search_issues","job":{"name":"nightly-sync"}}`, "allow", ""},
-		{"a run started by hand", `{"connector":"github","tool":"search_issues","job":{"name":"nightly-sync","trigger":"manual"}}`, "deny", "jobs.rego:12"},
-		{"a tool outside the grant", `{"connector":"github","tool":"get_me","job":{"name":"nightly-sync","grant":[{"connector":"github","tools":["search_issues"]}]}}`, "deny", "jobs.rego:20"},
+		{"a job's call is a job's", `{"connector":"github","tool":"search_issues","job":{"name":"impostor"}}`, "allow", ""},
+		{"a run started by hand", `{"connector":"github","tool":"search_issues","job":{"name":"nightly-sync","trigger":"manual"}}`, "deny", "jobs.rego:20"},
+		{"a tool outside the grant", `{"connector":"github","tool":"get_me","job":{"name":"nightly-sync","grant":[{"connector":"github","tools":["search_issues"]}]}}`, "deny", "jobs.rego:28"},
 		{"a tool in the grant", `{"connector":"github","tool":"get_me","job":{"name":"nightly-sync","grant":[{"connector":"github","tools":["get_me","search_issues"]}]}}`, "allow", ""},
 		// Nobody can approve a job's call when it runs: held is denied.
 		{"a held call", `{"connector":"gmail","tool":"send_email","job":{"name":"digest"}}`, "deny", "email.rego:8"},
