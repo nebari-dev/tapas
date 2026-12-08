@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -20,6 +21,7 @@ import (
 	"github.com/nebari-dev/javo/internal/authz"
 	"github.com/nebari-dev/javo/internal/connectors"
 	"github.com/nebari-dev/javo/internal/mcp"
+	"github.com/nebari-dev/javo/internal/reasons"
 )
 
 // fakeBroker offers one tool and answers every connector call itself,
@@ -60,11 +62,17 @@ func serve(t *testing.T, b mcp.Broker) *sdk.ClientSession {
 
 func serveWith(t *testing.T, b mcp.Broker, api http.Handler, publicURL string) *sdk.ClientSession {
 	t.Helper()
+	return serveAs(t, b, api, publicURL, connectors.Caller{
+		Principal: authz.Principal{ID: "alice"}, Token: token.Token{ID: "t-1", Owner: "alice"},
+	})
+}
+
+// serveAs serves /mcp to caller, whatever its bearer token.
+func serveAs(t *testing.T, b mcp.Broker, api http.Handler, publicURL string, caller connectors.Caller) *sdk.ClientSession {
+	t.Helper()
 	verify := func(_ context.Context, raw string, _ *http.Request) (*auth.TokenInfo, error) {
 		info := &auth.TokenInfo{UserID: "alice", Scopes: []string{mcp.ScopeRead}}
-		mcp.SetCaller(info, connectors.Caller{
-			Principal: authz.Principal{ID: "alice"}, Token: token.Token{ID: "t-1", Owner: "alice"},
-		})
+		mcp.SetCaller(info, caller)
 		return info, nil
 	}
 	h := mcp.NewHandler(mcp.Config{
@@ -282,5 +290,39 @@ func TestOnlyAClientThatAskedToWaitIsNotified(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// A scheduled job's run sees none of Tapas's own tools and cannot call
+// them, with connectors on or off: only its granted connector tools,
+// which the broker lists.
+func TestAJobCallerHasNoneOfTapassOwnTools(t *testing.T) {
+	t.Parallel()
+	job := connectors.Caller{
+		Principal: authz.Principal{ID: "alice"},
+		Token:     token.Token{ID: "t-job", Owner: "alice", Job: "j-1", Scope: token.ScopeConnectors},
+	}
+	for _, b := range []mcp.Broker{&fakeBroker{}, nil} {
+		var hits atomic.Int32
+		api := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { hits.Add(1); w.WriteHeader(http.StatusTeapot) })
+		cs := serveAs(t, b, api, "", job)
+		list, err := cs.ListTools(context.Background(), nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var names []string
+		for _, tl := range list.Tools {
+			names = append(names, tl.Name)
+		}
+		if b != nil && (len(names) != 1 || names[0] != "fake__echo") || b == nil && len(names) != 0 {
+			t.Fatalf("broker %v: tools %v", b != nil, names)
+		}
+		res, err := cs.CallTool(context.Background(), &sdk.CallToolParams{Name: "stop_workspace", Arguments: map[string]any{"target": "x"}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !res.IsError || res.Content[0].(*sdk.TextContent).Text != reasons.Msg(reasons.MsgConnectorToolNotFound) || hits.Load() != 0 {
+			t.Fatalf("broker %v: own tool answered %+v, api hit %d times", b != nil, res, hits.Load())
+		}
 	}
 }

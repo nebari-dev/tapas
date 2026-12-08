@@ -99,6 +99,7 @@ func NewHandler(cfg Config) http.Handler {
 	if cfg.Broker != nil {
 		server.AddReceivingMiddleware(brokerMiddleware(cfg))
 	}
+	server.AddReceivingMiddleware(noOwnToolsForJobs)
 	h := sdk.NewStreamableHTTPHandler(func(*http.Request) *sdk.Server { return server }, &sdk.StreamableHTTPOptions{SessionTimeout: SessionIdle})
 	authed := auth.RequireBearerToken(cfg.Verify, &auth.RequireBearerTokenOptions{
 		ResourceMetadataURL: strings.TrimRight(cfg.PublicURL, "/") + MetadataRoute,
