@@ -2,11 +2,16 @@ package model
 
 import (
 	"errors"
+	"fmt"
+	"path"
 	"regexp"
+	"slices"
+	"strings"
 	"time"
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
+	"github.com/nebari-dev/javo/internal/homepath"
 	"github.com/nebari-dev/javo/internal/jobs/schedule"
 )
 
@@ -178,6 +183,36 @@ func (a *JobAgent) TokenCap() int64 {
 	return DefaultAgentMaxTokens
 }
 
+// JobEngineAgent is the engine of a job whose run is its agent block.
+const JobEngineAgent = "agent"
+
+// validate checks the agent block: a prompt that is not blank, a folder and
+// skills inside the home folder, and the bounds below.
+func (a *JobAgent) validate(v *validator, field string) {
+	if strings.TrimSpace(a.Prompt) == "" {
+		v.add(field+".prompt", "prompt is required")
+	}
+	v.maxLen(field+".prompt", a.Prompt, MaxAgentPromptChars)
+	if a.Folder != "" && !inHome(a.Folder) {
+		v.add(field+".folder", "folder must be a path inside the home folder")
+	}
+	v.maxItems(field+".skills", len(a.Skills), MaxAgentSkills)
+	for i, sk := range a.Skills {
+		if !inHome(sk) {
+			v.add(indexed(field+".skills", i), "skill must be a path inside the home folder")
+		}
+	}
+	if a.MaxTokens < 0 || a.MaxTokens > MaxAgentMaxTokens {
+		v.add(field+".maxTokens", fmt.Sprintf("maxTokens must be between 0 and %d", MaxAgentMaxTokens))
+	}
+}
+
+// inHome reports whether p is a path relative to the home folder that stays
+// inside it: not empty, not absolute, no ".." part and no control character.
+func inHome(p string) bool {
+	return p != "" && !path.IsAbs(p) && !slices.Contains(strings.Split(p, "/"), "..") && homepath.Check(p) == nil
+}
+
 // The bounds of a job's agent run.
 const (
 	DefaultAgentMaxTokens  = 200_000
@@ -339,8 +374,16 @@ func (s *JobSpec) Validate() error {
 	if s.Kernel != "" && s.Engine != "papermill" {
 		v.add("spec.kernel", "kernel is only for engine papermill")
 	}
-	if !s.RunsCommand() && s.Source.Path == "" {
-		v.add("spec.source.path", "source.path is required for every engine but command")
+	if !s.RunsCommand() && s.Engine != JobEngineAgent && s.Source.Path == "" {
+		v.add("spec.source.path", "source.path is required for every engine but command and agent")
+	}
+	switch {
+	case s.Engine == JobEngineAgent && s.Agent == nil:
+		v.add("spec.agent", "agent is required for engine agent")
+	case s.Engine != JobEngineAgent && s.Agent != nil:
+		v.add("spec.agent", "agent is only for engine agent")
+	case s.Agent != nil:
+		s.Agent.validate(&v, "spec.agent")
 	}
 	v.maxLen("spec.source.path", s.Source.Path, 4096)
 	validateParameters(&v, "spec.parameters", s.Parameters)

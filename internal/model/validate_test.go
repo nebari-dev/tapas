@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 
@@ -1140,5 +1141,39 @@ func TestPrintableText(t *testing.T) {
 		if got := model.PrintableText(in); got != want {
 			t.Errorf("PrintableText(%+q) = %+q, want %+q", in, got, want)
 		}
+	}
+}
+
+// An agent job runs no file: it has an agent block instead, and only it may.
+// The prompt, paths, skills and token cap are bounded.
+func TestAgentJobHasAnAgentBlock(t *testing.T) {
+	agentJob := func(edit func(*model.JobAgent)) *model.Job {
+		return newJob(func(j *model.Job) {
+			j.Spec.Engine, j.Spec.Source = "agent", model.JobSource{}
+			j.Spec.Agent = &model.JobAgent{Prompt: "Summarise my week", Folder: "notes", Skills: []string{"skills/a.md"}, MaxTokens: 1000}
+			if edit != nil {
+				edit(j.Spec.Agent)
+			}
+		})
+	}
+	valid(t, agentJob(nil).Validate())
+	valid(t, agentJob(func(a *model.JobAgent) { a.Folder, a.Skills, a.MaxTokens = "", nil, 0 }).Validate())
+	wantInvalid(t, newJob(func(j *model.Job) { j.Spec.Engine, j.Spec.Source = "agent", model.JobSource{} }).Validate(),
+		"spec.agent", "agent is required for engine agent")
+	wantInvalid(t, newJob(func(j *model.Job) { j.Spec.Agent = &model.JobAgent{Prompt: "x"} }).Validate(),
+		"spec.agent", "only for engine agent")
+	wantInvalid(t, agentJob(func(a *model.JobAgent) { a.Prompt = " " }).Validate(), "spec.agent.prompt")
+	wantInvalid(t, agentJob(func(a *model.JobAgent) { a.Prompt = strings.Repeat("é", model.MaxAgentPromptChars+1) }).Validate(), "spec.agent.prompt")
+	valid(t, agentJob(func(a *model.JobAgent) { a.Prompt = strings.Repeat("é", model.MaxAgentPromptChars) }).Validate())
+	for _, p := range []string{"/etc", "../up", "notes/../../up", "a\nb"} {
+		wantInvalid(t, agentJob(func(a *model.JobAgent) { a.Folder = p }).Validate(), "spec.agent.folder")
+		wantInvalid(t, agentJob(func(a *model.JobAgent) { a.Skills = []string{"skills/a.md", p} }).Validate(), "spec.agent.skills[1]")
+	}
+	wantInvalid(t, agentJob(func(a *model.JobAgent) { a.Skills = []string{""} }).Validate(), "spec.agent.skills[0]")
+	wantInvalid(t, agentJob(func(a *model.JobAgent) {
+		a.Skills = slices.Repeat([]string{"s.md"}, model.MaxAgentSkills+1)
+	}).Validate(), "spec.agent.skills")
+	for _, n := range []int64{-1, model.MaxAgentMaxTokens + 1} {
+		wantInvalid(t, agentJob(func(a *model.JobAgent) { a.MaxTokens = n }).Validate(), "spec.agent.maxTokens")
 	}
 }
