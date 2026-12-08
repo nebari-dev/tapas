@@ -296,6 +296,66 @@ in the home) with an engine such as `papermill`. Change a job with
 and its plain environment with `PUT /api/jobs/NAME/env`. Tapas can notify
 about failed runs where the admin set that up; it does not send email.
 
+## Scheduled jobs that use connectors
+
+A job can call the owner's connector tools (GitHub, Google Calendar, ...)
+with no token, secret or folder grant in its code: the owner grants the job
+the tools it may call, once, and each run calls exactly those, as the owner.
+Only tools the admin set to `read` can be granted (`javo-api /api/connectors`
+lists each connector's `tools` with their `mode`, and whether the owner is
+`connected`).
+
+1. Write the script. Each run of a job with a grant has `TAPAS_MCP_URL`, an
+   MCP endpoint in the run's own pod that adds the credentials. Call a tool
+   as `<connector>__<tool>`, for example in Python with the standard library:
+
+   ```python
+   import json, os, urllib.request
+
+   URL = os.environ["TAPAS_MCP_URL"]
+
+   def rpc(body, session=None):
+       req = urllib.request.Request(URL, json.dumps(body).encode(), {
+           "Content-Type": "application/json",
+           "Accept": "application/json, text/event-stream",
+           **({"Mcp-Session-Id": session} if session else {})})
+       with urllib.request.urlopen(req, timeout=120) as r:
+           sid, text = r.headers.get("Mcp-Session-Id", session), r.read().decode()
+       if "id" not in body:
+           return None, sid
+       data = [l[5:].strip() for l in text.splitlines() if l.startswith("data:")]
+       return json.loads(data[-1] if data else text), sid
+
+   _, sid = rpc({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {
+       "protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "job", "version": "1"}}})
+   rpc({"jsonrpc": "2.0", "method": "notifications/initialized"}, sid)
+   res, _ = rpc({"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {
+       "name": "github__search_issues", "arguments": {"query": "is:open review-requested:@me"}}}, sid)
+   if res["result"].get("isError"):
+       raise SystemExit(res["result"]["content"][0]["text"])  # fail the run
+   ```
+
+2. Make the job as usual (`POST /api/jobs`, above), without a grant, and
+   check the script with one run.
+3. Propose the grant; the owner approves it once:
+
+   ```sh
+   javo-api POST /api/plans '{"source":"mcp:agent","proposal":{"action":"grant-job-connectors","target":"NAME","params":{"connectors":"[{\"connector\":\"github\",\"tools\":[\"search_issues\"]}]"}}}'
+   ```
+
+   Print the answer's `approveURL` and ask them to open it. The plan shows
+   what the job runs and the tools; if you change the job before they
+   approve, the plan is refused and you propose again. Once the job holds a
+   grant you can no longer change it yourself: propose plans, or ask.
+
+A call of a tool that is not granted, or from outside a run of the job, is
+answered as an unknown tool. The organisation's connector policy still
+checks every call. When the owner's connection lapses (they disconnected, or
+the vendor wants them to sign in again), the run fails with
+`ConnectorNotConnected` and the owner is told where to reconnect; the job
+page shows each granted connector and whether it is connected, and each run
+lists the tools it called.
+
 ## Secrets an app needs
 
 An app you deploy can get one of the owner's secrets (an API key, a database
