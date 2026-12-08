@@ -163,6 +163,8 @@ type verdict struct {
 	size sizes.Size
 	// api is the owner's API token of a job whose template gives one.
 	api API
+	// connectors is the job's connectors token (Inputs.Connectors).
+	connectors API
 	// env is the files of the job's environment; nil when it names none.
 	env *model.EnvironmentFiles
 	// maker is the coding agent that made the job (Inputs.Maker).
@@ -293,10 +295,14 @@ func (r *Reconciler) assess(ctx context.Context, job *model.Job, now time.Time) 
 	var onHost *workspace.RunOnHost
 	if r.Host != nil {
 		// As processes of this machine: its pixi installs environments,
-		// and a template that needs an image cannot run.
+		// and a template that needs an image cannot run, nor a job with a
+		// connector grant.
 		host := r.Host(jobRef(job))
 		var no *executor.UnsupportedError
 		on, err := workspace.PlanRunOnHost(&host, v.layout, &tpl, job.Spec.Environment != nil)
+		if err == nil {
+			err = connectorsOnHost(job)
+		}
 		if onHost = &on; errors.As(err, &no) {
 			log.FromContext(ctx).Info("job blocked: its runs cannot be processes of this machine", "job", job.Name, "why", no.Error())
 			return verdict{phase: model.JobPhaseBlocked, code: reasons.TemplateInvalid}, nil
@@ -322,6 +328,9 @@ func (r *Reconciler) assess(ctx context.Context, job *model.Job, now time.Time) 
 		return verdict{phase: model.JobPhaseBlocked, code: reasons.AgentLockUnavailable}, nil
 	}
 	if v.api, err = r.syncToken(ctx, job, &tpl); err != nil {
+		return verdict{}, err
+	}
+	if v.connectors, err = r.syncConnectorToken(ctx, job); err != nil {
 		return verdict{}, err
 	}
 	if s := job.Spec.Schedule; s != nil {
@@ -370,7 +379,7 @@ func atRunCap(l store.Limits, active, running int64) bool {
 
 // inputs is what renders the job's runs under verdict v.
 func (r *Reconciler) inputs(job *model.Job, v verdict) Inputs {
-	return Inputs{Job: job, Template: v.tpl, RunnerImage: r.RunnerImage, Layout: v.layout, Secrets: v.secrets, Size: v.size, API: v.api,
+	return Inputs{Job: job, Template: v.tpl, RunnerImage: r.RunnerImage, Layout: v.layout, Secrets: v.secrets, Size: v.size, API: v.api, Connectors: v.connectors,
 		Environment: v.env, PixiImage: r.PixiImage, Envs: r.Envs, MaxTimeout: r.MaxTimeout, Maker: v.maker, LockAgents: r.LockAgents}
 }
 
@@ -821,8 +830,10 @@ func (r *Reconciler) finalize(ctx context.Context, job *model.Job) (time.Duratio
 	if held {
 		return finalizeRetry, nil
 	}
-	if err := r.dropToken(ctx, job); err != nil {
-		return 0, err
+	for _, name := range []string{apiSecretName(job), connectorsSecretName(job)} {
+		if err := r.dropToken(ctx, job, name); err != nil {
+			return 0, err
+		}
 	}
 	if err := r.tidy(ctx, job, jobRef(job)); err != nil {
 		return 0, err
@@ -1031,21 +1042,59 @@ func (r *Reconciler) jobsOfPerson(ctx context.Context, id string) ([]string, err
 // RunSecretName).
 func apiSecretName(job *model.Job) string { return jobName(job) + ".job-api" }
 
+// connectorsSecretName is the bundle holding the token job's runs call
+// their granted connector tools with (token.ScopeConnectors).
+func connectorsSecretName(job *model.Job) string { return jobName(job) + ".job-connectors" }
+
+// jobToken is a token a job holds in a bundle of its own (key APITokenKey):
+// its record's name and scope.
+type jobToken struct {
+	bundle, name string
+	scope        token.Scope
+}
+
 // syncToken gives a job whose template gives an API token (as for apps,
 // model.DefaultAPIAccess) its owner's token, made once and kept in a bundle
 // of the job; a job whose template gives none has its token revoked.
 func (r *Reconciler) syncToken(ctx context.Context, job *model.Job, tpl *model.Template) (API, error) {
 	scope := token.ScopeFor(model.DefaultAPIAccess(tpl))
 	if scope == "" {
-		return API{}, r.dropToken(ctx, job)
+		return API{}, r.dropToken(ctx, job, apiSecretName(job))
 	}
 	if r.Tokens == nil {
 		return API{}, errors.New("the template gives jobs an API token, but the controller has no token store")
 	}
-	name, ref := apiSecretName(job), jobRef(job)
-	have, err := r.Secrets.Get(ctx, ref, name)
+	name := apiSecretName(job)
+	if err := r.keepToken(ctx, job, jobToken{bundle: name, name: "job " + job.Name, scope: scope}); err != nil {
+		return API{}, fmt.Errorf("the job's API token: %w", err)
+	}
+	return API{URL: r.APIURL, Internal: r.APIInternalURL, Secret: name}, nil
+}
+
+// syncConnectorToken gives a job with a connector grant its owner's token
+// of scope connectors, kept in a bundle of the job apart from its API token;
+// a job whose grant is empty has it revoked and gets the zero API.
+func (r *Reconciler) syncConnectorToken(ctx context.Context, job *model.Job) (API, error) {
+	name := connectorsSecretName(job)
+	if len(job.Spec.Connectors) == 0 {
+		return API{}, r.dropToken(ctx, job, name)
+	}
+	if r.Tokens == nil {
+		return API{}, errors.New("the job has a connector grant, but the controller has no token store")
+	}
+	if err := r.keepToken(ctx, job, jobToken{bundle: name, name: "job " + job.Name + " connectors", scope: token.ScopeConnectors}); err != nil {
+		return API{}, fmt.Errorf("the job's connectors token: %w", err)
+	}
+	return API{URL: r.APIURL, Internal: r.APIInternalURL, Secret: name}, nil
+}
+
+// keepToken makes t once and keeps it in its bundle: a bundle that already
+// holds a token of the job of that scope is left as it is.
+func (r *Reconciler) keepToken(ctx context.Context, job *model.Job, t jobToken) error {
+	ref := jobRef(job)
+	have, err := r.Secrets.Get(ctx, ref, t.bundle)
 	if err != nil {
-		return API{}, err
+		return err
 	}
 	// A bundle can name a token whose record is gone (`javo user remove`),
 	// one made before tokens recorded their job, which is not kept from
@@ -1059,37 +1108,37 @@ func (r *Reconciler) syncToken(ctx context.Context, job *model.Job, tpl *model.T
 		switch tok, err := r.Tokens.Get(ctx, old); {
 		case errors.Is(err, token.ErrNotFound):
 		case err != nil:
-			return API{}, err
+			return err
 		case tok.Owner != job.Owner || tok.App != nil || (tok.Job != job.ID && tok.Job != ""):
 			// Not the job's: never adopted, and not the job's to revoke.
 			old = ""
-		case tok.Job == job.ID && have.Meta[model.AnnotationTokenScope] == string(scope) && len(have.Data[APITokenKey]) > 0:
-			return API{URL: r.APIURL, Internal: r.APIInternalURL, Secret: name}, nil
+		case tok.Job == job.ID && have.Meta[model.AnnotationTokenScope] == string(t.scope) && len(have.Data[APITokenKey]) > 0:
+			return nil
 		}
 	}
-	text, tok, err := r.Tokens.Create(ctx, system, token.Token{Name: "job " + job.Name, Owner: job.Owner, Scope: scope, Job: job.ID})
+	text, tok, err := r.Tokens.Create(ctx, system, token.Token{Name: t.name, Owner: job.Owner, Scope: t.scope, Job: job.ID})
 	if err != nil {
-		return API{}, fmt.Errorf("make the job's API token: %w", err)
+		return fmt.Errorf("make it: %w", err)
 	}
 	if old != "" {
 		if _, err := r.Tokens.Revoke(ctx, system, job.Owner, old); err != nil && !errors.Is(err, token.ErrNotFound) {
-			return API{}, err
+			return err
 		}
 	}
-	err = r.Secrets.Put(ctx, ref, name, executor.Bundle{
+	err = r.Secrets.Put(ctx, ref, t.bundle, executor.Bundle{
 		Data: map[string][]byte{APITokenKey: []byte(text)},
-		Meta: map[string]string{model.AnnotationTokenID: tok.ID, model.AnnotationTokenScope: string(scope)},
+		Meta: map[string]string{model.AnnotationTokenID: tok.ID, model.AnnotationTokenScope: string(t.scope)},
 	})
 	if err != nil {
-		return API{}, fmt.Errorf("store the job's API token: %w", err)
+		return fmt.Errorf("store it: %w", err)
 	}
-	return API{URL: r.APIURL, Internal: r.APIInternalURL, Secret: name}, nil
+	return nil
 }
 
-// dropToken revokes a job's API token and deletes its bundle, if it has
-// one. A bundle that is not the job's is left alone.
-func (r *Reconciler) dropToken(ctx context.Context, job *model.Job) error {
-	name, ref := apiSecretName(job), jobRef(job)
+// dropToken revokes the token a job keeps in its bundle name and deletes
+// the bundle, if it has one. A bundle that is not the job's is left alone.
+func (r *Reconciler) dropToken(ctx context.Context, job *model.Job, name string) error {
+	ref := jobRef(job)
 	have, err := r.Secrets.Get(ctx, ref, name)
 	if errors.Is(err, executor.ErrForeign) || (err == nil && have == nil) {
 		return nil

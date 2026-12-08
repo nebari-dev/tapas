@@ -8,6 +8,10 @@
 // owner's connectors and the organization's Frames) and the model's base URL
 // (under ModelPrefix), nothing else, so it is no open proxy. It logs each request's
 // method and path, never a header or a body.
+//
+// A run of a job with a connector grant has the helper too, in job mode
+// (Config.JobRun): it holds the job's connectors token, serves MCPPath
+// alone, and names its run in connectors.JobRunHeader on every call.
 package agenthelper
 
 import (
@@ -22,6 +26,8 @@ import (
 	"os"
 	"strings"
 	"time"
+
+	"github.com/nebari-dev/javo/internal/connectors"
 )
 
 // ModelPrefix is where the helper serves the model: a request for
@@ -42,15 +48,23 @@ type Config struct {
 	// route), called with ModelKey.
 	Model    *url.URL
 	ModelKey string
-	Log      *slog.Logger
+	// JobRun is the handle of the job run the helper serves, in job mode:
+	// set, the helper serves MCPPath alone and sends JobRun in
+	// connectors.JobRunHeader with every call, over any the caller sent.
+	JobRun string
+	Log    *slog.Logger
 }
+
+// JobRunEnv is the variable a job run's helper reads its run handle from.
+const JobRunEnv = "TAPAS_JOB_RUN"
 
 // ConfigFromEnv reads the helper's container variables: the gateway at
 // JAVO_API_URL (its address inside the cluster) or else JAVO_URL, the token
 // JAVO_TOKEN, and the model at JAVO_AGENT_BASE_URL (none when empty) with
-// the key JAVO_AGENT_KEY. Its Log is slog's default.
+// the key JAVO_AGENT_KEY, and in job mode the run at JobRunEnv. Its Log is
+// slog's default.
 func ConfigFromEnv(getenv func(string) string) (Config, error) {
-	c := Config{Token: getenv("JAVO_TOKEN"), ModelKey: getenv("JAVO_AGENT_KEY"), Log: slog.Default()}
+	c := Config{Token: getenv("JAVO_TOKEN"), ModelKey: getenv("JAVO_AGENT_KEY"), JobRun: getenv(JobRunEnv), Log: slog.Default()}
 	api := getenv("JAVO_API_URL")
 	if api == "" {
 		api = getenv("JAVO_URL")
@@ -81,9 +95,12 @@ type route struct {
 	target *url.URL
 	key    string
 	path   string
+	// run is the job run named in connectors.JobRunHeader; "" sends none.
+	run string
 }
 
-// Handler serves the helper's three routes and refuses everything else.
+// Handler serves the helper's three routes (MCPPath alone in job mode) and
+// refuses everything else.
 func Handler(c Config) http.Handler {
 	rp := &httputil.ReverseProxy{
 		Rewrite: func(pr *httputil.ProxyRequest) {
@@ -94,6 +111,10 @@ func Handler(c Config) http.Handler {
 				pr.Out.Header.Del(h)
 			}
 			pr.Out.Header.Set("Authorization", "Bearer "+rt.key)
+			pr.Out.Header.Del(connectors.JobRunHeader)
+			if rt.run != "" {
+				pr.Out.Header.Set(connectors.JobRunHeader, rt.run)
+			}
 		},
 		ErrorHandler: func(w http.ResponseWriter, r *http.Request, err error) {
 			c.Log.Warn("upstream failed", "method", r.Method, "path", r.URL.Path, "error", err)
@@ -119,6 +140,10 @@ func (c Config) routeOf(p string) (route, bool) {
 		}
 	}
 	switch {
+	case c.JobRun != "":
+		if c.Token != "" && p == MCPPath {
+			return route{target: origin(c.API), key: c.Token, path: p, run: c.JobRun}, true
+		}
 	case c.Token != "" && (strings.HasPrefix(p, apiPrefix) || p == MCPPath):
 		return route{target: origin(c.API), key: c.Token, path: p}, true
 	case c.Model != nil && (p == ModelPrefix || strings.HasPrefix(p, ModelPrefix+"/")):

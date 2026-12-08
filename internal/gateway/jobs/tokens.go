@@ -11,7 +11,9 @@ import (
 
 // JobTokenWanted is the token.JobCheck over db: a job's token is wanted while
 // the job exists, is not deleted, and its template still gives its runs a
-// token of that scope (model.DefaultAPIAccess).
+// token of that scope (model.DefaultAPIAccess). A token of scope connectors,
+// the one its runs call their granted connector tools with, is wanted while
+// the job's connector grant is not empty instead.
 func JobTokenWanted(db *store.Store) token.JobCheck {
 	return func(ctx context.Context, id string, scope token.Scope) (string, bool, error) {
 		job, err := db.Jobs().Get(ctx, id)
@@ -22,6 +24,8 @@ func JobTokenWanted(db *store.Store) token.JobCheck {
 			return "", false, err
 		case !job.DeletedAt.IsZero():
 			return job.Spec.Template, false, nil
+		case scope == token.ScopeConnectors:
+			return job.Spec.Template, len(job.Spec.Connectors) > 0, nil
 		}
 		tpl, err := db.Templates().Get(ctx, job.Spec.Template)
 		switch {

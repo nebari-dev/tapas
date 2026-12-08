@@ -375,3 +375,61 @@ func TestMCPGivesAnAppTokenNoHomeFiles(t *testing.T) {
 		t.Fatalf("list_files with an app token: error %v, %q", res.IsError, text)
 	}
 }
+
+// mcpStatus is the status of an MCP initialize request with the bearer tok.
+func (f *mcpFixture) mcpStatus(t *testing.T, tok string) int {
+	t.Helper()
+	body := `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"job","version":"1"}}}`
+	r, _ := http.NewRequest("POST", f.url+"/mcp", strings.NewReader(body))
+	r.Header.Set("Content-Type", "application/json")
+	r.Header.Set("Accept", "application/json, text/event-stream")
+	r.Header.Set("Authorization", "Bearer "+tok)
+	resp, err := http.DefaultClient.Do(r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	return resp.StatusCode
+}
+
+// A job's connectors token works only while its job has a connector grant,
+// checked on every request: emptying the grant ends it at once, without
+// waiting for the controller to revoke it.
+func TestAJobsConnectorsTokenLivesWithItsGrant(t *testing.T) {
+	t.Parallel()
+	job := apitest.JobObj(apitest.LocalAlice(), "nightly")
+	job.Spec.Connectors = []model.JobConnectorGrant{{Connector: "github", Tools: []string{"search_issues"}}}
+	plain := apitest.JobObj(apitest.LocalAlice(), "plain")
+	f := newMCPFixture(t)
+	gatewaytest.Seed(t, f.Db, []any{apitest.JobTemplateObj(), job, plain})
+	ctx := context.Background()
+	mint := func(name string) (string, model.Job) {
+		j, err := f.Db.Jobs().GetByOwnerName(ctx, apitest.LocalAlice(), name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		text, _, err := f.Tokens.Create(ctx, model.Actor{System: model.SystemController}, token.Token{
+			Name: "job " + name + " connectors", Owner: j.Owner, Scope: token.ScopeConnectors, Job: j.ID,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return text, j
+	}
+	if tok, _ := mint("plain"); f.mcpStatus(t, tok) != http.StatusUnauthorized {
+		t.Fatal("the connectors token of a job without a grant works")
+	}
+	tok, j := mint("nightly")
+	if got := f.mcpStatus(t, tok); got != http.StatusOK {
+		t.Fatalf("the connectors token of a job with a grant: %d", got)
+	}
+	if _, err := f.Db.Jobs().UpdateSpec(ctx, gatewaytest.Actor, j.ID, j.Version, func(j *model.Job) error {
+		j.Spec.Connectors = nil
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if got := f.mcpStatus(t, tok); got != http.StatusUnauthorized {
+		t.Fatalf("the connectors token after its grant was emptied: %d", got)
+	}
+}
