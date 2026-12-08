@@ -125,6 +125,7 @@ const PAGES = [
   { path: '/jobs' },
   { path: '/jobs/weekly-report', name: 'job with its run log open', act: [click('button', 'Log')] },
   { path: '/jobs/weekly-report', name: 'job with a saved run log open', act: [`document.querySelectorAll('button.log-toggle')[1]?.click()`] },
+  { path: '/jobs/weekly-report', name: 'job with its connectors open', act: [click('button', 'Change connectors')] },
   { path: '/jobs/print-the-time' },
   { path: '/jobs/new' },
   { path: '/jobs/new', name: 'new job on a schedule', act: [onSchedule] },
