@@ -219,7 +219,8 @@ const (
 	MsgActionGrantJobInfo       MessageCode = "ActionGrantJobInfo"       // what the action does, for an agent
 	MsgJobOnDemand              MessageCode = "JobOnDemand"
 	// A job's agent block: what its headless coding agent run is asked.
-	MsgJobAgentInvalid       MessageCode = "JobAgentInvalid" // arg: what is wrong
+	MsgJobAgentInvalid       MessageCode = "JobAgentInvalid"       // arg: what is wrong
+	MsgJobAgentEngineMissing MessageCode = "JobAgentEngineMissing" // arg: the job's template
 	MsgJobAgentParamInvalid  MessageCode = "JobAgentParamInvalid"
 	MsgJobAgentOwnerOnly     MessageCode = "JobAgentOwnerOnly"
 	MsgJobAgentAgentProposes MessageCode = "JobAgentAgentProposes"
@@ -636,6 +637,7 @@ var messages = map[MessageCode]string{
 	MsgActionGrantJobInfo:       "Let one of the person's jobs call connector tools as them when it runs, only tools the admin set to read; an empty list takes the grant away. The list replaces the job's grant",
 	MsgJobOnDemand:              "on demand only",
 	MsgJobAgentInvalid:          "The agent's settings are not valid: %s.",
+	MsgJobAgentEngineMissing:    "The template %s does not run coding agents, so this job cannot become an agent job. Make it on a template that does, such as jobs-agent.",
 	MsgJobAgentParamInvalid:     "Give agent as a JSON object {\"prompt\", \"folder\", \"skills\", \"maxTokens\"}, and connectors, when given, as a JSON list of {\"connector\", \"tools\"}.",
 	MsgJobAgentOwnerOnly:        "Only the job's owner can set what its coding agent is asked, in the browser or with a personal token.",
 	MsgJobAgentAgentProposes:    "A coding agent cannot set a job's agent itself. Propose it for the person to approve: POST /api/plans with action set-job-agent, target the job's name, params.agent a JSON object {\"prompt\", \"folder\", \"skills\", \"maxTokens\"} and, optionally, params.connectors a JSON list of {\"connector\", \"tools\"}.",

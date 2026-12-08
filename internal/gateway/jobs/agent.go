@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -111,7 +112,21 @@ func (s *API) agentChange(ctx context.Context, job *model.Job, params map[string
 	}
 	summary := reasons.Msg(reasons.MsgActionSetJobAgent, cmp.Or(job.Spec.DisplayName, job.Name), job.Spec.Template, scheduleWords(job.Spec.Schedule),
 		agent.Prompt, folderWords(agent), skillWords(agent), cmp.Or(agent.MaxTokens, model.DefaultAgentMaxTokens), tools)
-	return heldChange{apply: func(sp *model.JobSpec) { sp.Agent, sp.Connectors = agent, grant }, summary: summary, changes: changes}, nil
+	apply := func(sp *model.JobSpec) { sp.Agent, sp.Connectors = agent, grant }
+	if job.Spec.Engine != model.JobEngineAgent {
+		// A job the coding agent made itself becomes an agent job: its
+		// template must run agents, and what it ran before goes.
+		tpl, err := s.DB.Templates().Get(ctx, job.Spec.Template)
+		if err != nil || tpl.Spec.Jobs == nil || !slices.Contains(tpl.Spec.Jobs.Engines, model.JobEngineAgent) {
+			return heldChange{}, problem.New(http.StatusUnprocessableEntity, reasons.Msg(reasons.MsgJobAgentEngineMissing, job.Spec.Template))
+		}
+		changes = append([]actions.Change{{Field: "engine", From: job.Spec.Engine, To: model.JobEngineAgent}}, changes...)
+		apply = func(sp *model.JobSpec) {
+			sp.Engine, sp.Command, sp.Source, sp.Kernel = model.JobEngineAgent, nil, model.JobSource{}, ""
+			sp.Agent, sp.Connectors = agent, grant
+		}
+	}
+	return heldChange{apply: apply, summary: summary, changes: changes}, nil
 }
 
 func folderWords(a *model.JobAgent) string {

@@ -250,3 +250,29 @@ func TestAnAgentJobsBlockIsChecked(t *testing.T) {
 		}
 	}
 }
+
+// The flow a coding agent follows: it makes a plain job on a template that
+// runs agents (no credential, so no approval), then proposes the agent
+// block and the tools in one plan. Approving it, once, makes the job an
+// agent job: its engine becomes agent, the plan says so, and the command
+// it had is gone.
+func TestAnAgentTurnsItsJobIntoAnAgentJobWithOneApproval(t *testing.T) {
+	t.Parallel()
+	f := newAgentJobFixture(t)
+	wantCode(t, "agent creates", f.agent("POST", "/api/jobs", `{"displayName":"Weekly","template":"agents","engine":"command","command":"true","schedule":{"cron":"0 8 * * 1","timeZone":"UTC"}}`), http.StatusCreated)
+	p := f.proposeAgent(t, "weekly", map[string]string{"agent": weeklyAgent, "connectors": `[{"connector":"fake","tools":["search"]}]`})
+	if i := slices.IndexFunc(p.Planned.Changes, func(c actions.Change) bool { return c.Field == "engine" }); i < 0 ||
+		p.Planned.Changes[i].From != "command" || p.Planned.Changes[i].To != model.JobEngineAgent {
+		t.Fatalf("changes %+v", p.Planned.Changes)
+	}
+	if got := f.decide(t, p.ID, http.StatusOK); got.State != plans.Applied {
+		t.Fatalf("approved %+v", got)
+	}
+	got := f.stored(t, "weekly").Spec
+	if got.Engine != model.JobEngineAgent || len(got.Command) != 0 || got.Agent == nil || got.Agent.Folder != "notes" ||
+		len(got.Connectors) != 1 || got.Schedule == nil || got.Schedule.Cron != "0 8 * * 1" {
+		t.Fatalf("stored %+v", got)
+	}
+	// The agent can no longer change it: it holds credentials now.
+	wantCode(t, "agent changes it", f.agent("PUT", "/api/jobs/weekly", `{"displayName":"Weekly","template":"agents","engine":"command","command":"true"}`), http.StatusForbidden)
+}
