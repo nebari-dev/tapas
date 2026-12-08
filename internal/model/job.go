@@ -146,7 +146,37 @@ type JobSpec struct {
 	// Only the owner sets them, or approves a plan that does; changing what
 	// the job runs keeps them.
 	Connectors []JobConnectorGrant `json:"connectors,omitempty"`
+
+	// Agent is the headless coding agent run of a job of engine "agent":
+	// what it is asked, where, with which skills, and its token cap. It is
+	// held like a connector grant: only the owner sets it, or approves a
+	// plan that does, and it gives the job's runs the platform model.
+	Agent *JobAgent `json:"agent,omitempty"`
 }
+
+// JobAgent is a job's headless agent run.
+// +kubebuilder:object:generate=true
+type JobAgent struct {
+	// Prompt is what the agent is asked on every run.
+	Prompt string `json:"prompt"`
+	// Folder is where it works, relative to the home folder; empty is the
+	// home folder.
+	Folder string `json:"folder,omitempty"`
+	// Skills are skill files the agent is given, relative to the home folder.
+	Skills []string `json:"skills,omitempty"`
+	// MaxTokens caps the tokens, input and output, one run may use; zero is
+	// DefaultAgentMaxTokens.
+	MaxTokens int64 `json:"maxTokens,omitempty"`
+}
+
+// The bounds of a job's agent run.
+const (
+	DefaultAgentMaxTokens  = 200_000
+	MaxAgentMaxTokens      = 2_000_000
+	MaxAgentPromptChars    = 8000
+	MaxAgentSkills         = 16
+	DefaultAgentRunTimeout = 30 * time.Minute
+)
 
 // JobConnectorGrant is one connector of a job's grant, by its slug, and the
 // tools of it the job's runs may call, each one the admin set to read.
