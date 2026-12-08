@@ -19,6 +19,7 @@ import (
 	"strings"
 
 	"github.com/nebari-dev/javo/internal/ai/modelerr"
+	"github.com/nebari-dev/javo/internal/jobs/engine"
 	"github.com/nebari-dev/javo/internal/jobs/runner"
 )
 
@@ -153,7 +154,7 @@ func Run(ctx context.Context, c Config) int {
 				return fail(ExitModelUnavailable, "The platform model is not available: %s", strings.TrimSpace(l))
 			}
 		}
-		msg := lastLine(stderr.b)
+		msg := engine.LastLine(stderr.b)
 		if msg == "" {
 			msg = waitErr.Error()
 		}
@@ -292,11 +293,6 @@ func follow(r io.Reader, log io.Writer) (*message, error) {
 }
 
 func oneLine(s string) string { return strings.Join(strings.Fields(s), " ") }
-
-func lastLine(b []byte) string {
-	lines := strings.Split(strings.TrimSpace(string(b)), "\n")
-	return strings.TrimSpace(lines[len(lines)-1])
-}
 
 // tail keeps the last 8 KiB written to it.
 type tail struct{ b []byte }
