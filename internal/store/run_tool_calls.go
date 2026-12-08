@@ -20,6 +20,10 @@ type RunToolCall struct {
 	LastAt                   time.Time
 }
 
+// CallNotConnected is the outcome of a call made while the job's owner had
+// no usable connection to the connector: the controller fails the run.
+const CallNotConnected = "not_connected"
+
 // CountToolCall counts one call of connector's tool by run that ended with
 // outcome, at at. A run that does not exist is an error. It is neither
 // audited nor announced: the call's own audit row is.

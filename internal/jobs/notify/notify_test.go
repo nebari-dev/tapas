@@ -221,6 +221,23 @@ func TestFailedRunSendsOneWebhookWithNameAndCatalogTitle(t *testing.T) {
 	}
 }
 
+// A run failed because its owner's connected account lapsed is sent like
+// any failure, with its catalog title.
+func TestARunFailedForALapsedConnectionIsSent(t *testing.T) {
+	db := storetest.New(t)
+	hook := newWebhook(t, http.StatusOK)
+	j := jobOf(t, db, "nightly", nil)
+	run := finish(t, db, j, "n-1", model.RunOutcomeFailed, string(reasons.ConnectorNotConnected))
+	start(t, db, configMap(hook.srv.URL))
+
+	body := hook.wait(t)
+	r, ok := reasons.Lookup(reasons.ConnectorNotConnected)
+	if !ok || !contains(body, r.Title) || !contains(body, run.ID) {
+		t.Fatalf("body %q lacks %q or the run", body, r.Title)
+	}
+	waitNotified(t, db, run.ID)
+}
+
 func TestNextFailedRunSendsAgain(t *testing.T) {
 	db := storetest.New(t)
 	hook := newWebhook(t, http.StatusOK)

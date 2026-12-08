@@ -21,7 +21,7 @@ const (
 	outcomeDeniedToken   = "denied_token"
 	outcomeDeniedAuthz   = "denied_authz"
 	outcomeDeniedPolicy  = "denied_policy"
-	outcomeNotConnected  = "not_connected"
+	outcomeNotConnected  = store.CallNotConnected
 	outcomeUpstreamError = "upstream_error"
 	outcomeTimeout       = "timeout"
 	// outcomeConnectorChanged: an approved call whose connector moved or was
