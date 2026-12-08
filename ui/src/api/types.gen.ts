@@ -1809,6 +1809,10 @@ export type PolicyTry = {
      */
     groups?: Array<string> | null;
     /**
+     * Check the call as a scheduled job's run would make it: a read nobody can approve, with the job, its run and its grant in the input
+     */
+    job?: PolicyTryJob;
+    /**
      * The tool's mode; default write
      */
     mode?: 'read' | 'write';
@@ -1824,6 +1828,26 @@ export type PolicyTry = {
      * The tool's name, without the connector's prefix
      */
     tool: string;
+};
+
+export type PolicyTryGrantedTool = {
+    connector: string;
+    tools: Array<string> | null;
+};
+
+export type PolicyTryJob = {
+    /**
+     * The tools the job's owner granted it; default the tried tool alone
+     */
+    grant?: Array<PolicyTryGrantedTool> | null;
+    /**
+     * The job's short name
+     */
+    name: string;
+    /**
+     * What started the run; default schedule
+     */
+    trigger?: 'schedule' | 'manual';
 };
 
 export type PollDeviceLoginRequest = {

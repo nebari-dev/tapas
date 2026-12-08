@@ -179,3 +179,81 @@ func TestAdminTracesACallThroughARule(t *testing.T) {
 		t.Errorf("an unknown rule: %d %s", w.Code, w.Body)
 	}
 }
+
+const jobsRule = `package tapas.rules.jobs
+
+granted contains t if {
+	some c in input.grant.connectors
+	c.connector == input.where.connector
+	some t in c.tools
+}
+
+# METADATA
+# title: Jobs call connectors on their schedule only
+# description: A job's connector calls are allowed only in its scheduled runs.
+deny contains rego.metadata.rule() if {
+	input.job.name != ""
+	input.run.trigger != "schedule"
+}
+
+# METADATA
+# title: Jobs call only granted tools
+# description: A job calls only the tools its owner granted it.
+deny contains rego.metadata.rule() if {
+	input.job.name != ""
+	not input.where.tool in granted
+}
+`
+
+// An admin tries a rule against a scheduled job's call: the input has the
+// job, its run and its grant, and the call is a read that nobody can
+// approve, as the broker checks a job's call.
+func TestAdminTriesAJobsCall(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	for name, src := range map[string]string{"jobs.rego": jobsRule, "email.rego": emailRule} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(src), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	f := apitest.New(t, apitest.Options{Connectors: true, ConnectorRules: dir, PublicURL: "https://tapas.example.org"})
+	admin := f.Session(apitest.AdminID, "javo-admins")
+	for _, tc := range []struct {
+		name, body, effect, rule string
+	}{
+		{"a scheduled run", `{"connector":"github","tool":"search_issues","job":{"name":"nightly-sync"}}`, "allow", ""},
+		{"a run started by hand", `{"connector":"github","tool":"search_issues","job":{"name":"nightly-sync","trigger":"manual"}}`, "deny", "jobs.rego:12"},
+		{"a tool outside the grant", `{"connector":"github","tool":"get_me","job":{"name":"nightly-sync","grant":[{"connector":"github","tools":["search_issues"]}]}}`, "deny", "jobs.rego:20"},
+		{"a tool in the grant", `{"connector":"github","tool":"get_me","job":{"name":"nightly-sync","grant":[{"connector":"github","tools":["get_me","search_issues"]}]}}`, "allow", ""},
+		// Nobody can approve a job's call when it runs: held is denied.
+		{"a held call", `{"connector":"gmail","tool":"send_email","job":{"name":"digest"}}`, "deny", "email.rego:8"},
+	} {
+		w := f.Do("POST", "/api/admin/connector-policies/evaluate", tc.body, admin)
+		if w.Code != http.StatusOK {
+			t.Fatalf("%s: %d %s", tc.name, w.Code, w.Body)
+		}
+		d := apitest.Decode[policyDecision](t, w)
+		if d.Effect != tc.effect {
+			t.Errorf("%s: %+v", tc.name, d)
+		}
+		switch {
+		case tc.rule == "" && len(d.Rules) != 0:
+			t.Errorf("%s: rules %+v", tc.name, d.Rules)
+		case tc.rule != "" && (len(d.Rules) != 1 || d.Rules[0].ID != tc.rule || d.Reason == ""):
+			t.Errorf("%s: %+v", tc.name, d)
+		}
+		if tc.name == "a held call" && !strings.Contains(d.Reason, reasons.Msg(reasons.MsgConnectorJobNeedsApproval)) {
+			t.Errorf("%s: reason %q", tc.name, d.Reason)
+		}
+	}
+	for _, body := range []string{
+		`{"connector":"github","tool":"x","approved":true,"job":{"name":"j"}}`,
+		`{"connector":"github","tool":"x","mode":"write","job":{"name":"j"}}`,
+		`{"connector":"github","tool":"x","job":{"name":""}}`,
+		`{"connector":"github","tool":"x","job":{"name":"j","trigger":"cron"}}`,
+	} {
+		if w := f.Do("POST", "/api/admin/connector-policies/evaluate", body, admin); w.Code != http.StatusUnprocessableEntity {
+			t.Errorf("%s: %d %s", body, w.Code, w.Body)
+		}
+	}
+}

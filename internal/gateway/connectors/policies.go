@@ -1,15 +1,18 @@
 package connectors
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
 	"net/http"
+	"slices"
 
 	"github.com/danielgtaylor/huma/v2"
 
 	"github.com/nebari-dev/javo/internal/connectors/policy"
 	"github.com/nebari-dev/javo/internal/gateway/authn"
+	"github.com/nebari-dev/javo/internal/reasons"
 )
 
 // PolicyCondition is one check of a rule.
@@ -68,6 +71,20 @@ type PolicyTry struct {
 	Approved  bool            `json:"approved,omitempty" doc:"Check the call as a plan a person approved, about to run"`
 	Arguments json.RawMessage `json:"arguments,omitempty" doc:"The call's arguments, a JSON object"`
 	Rule      string          `json:"rule,omitempty" maxLength:"300" doc:"A rule's id: the answer also says how each of its checks went"`
+	Job       *PolicyTryJob   `json:"job,omitempty" doc:"Check the call as a scheduled job's run would make it: a read nobody can approve, with the job, its run and its grant in the input"`
+}
+
+// PolicyTryJob is the job whose run makes a tried call.
+type PolicyTryJob struct {
+	Name    string                 `json:"name" minLength:"1" maxLength:"63" doc:"The job's short name"`
+	Trigger string                 `json:"trigger,omitempty" enum:"schedule,manual" doc:"What started the run; default schedule"`
+	Grant   []PolicyTryGrantedTool `json:"grant,omitempty" maxItems:"8" doc:"The tools the job's owner granted it; default the tried tool alone"`
+}
+
+// PolicyTryGrantedTool is one connector of a tried job's grant.
+type PolicyTryGrantedTool struct {
+	Connector string   `json:"connector" minLength:"1" maxLength:"31"`
+	Tools     []string `json:"tools" maxItems:"32"`
 }
 
 // PolicyTrace is how one rule's checks went for a tried call.
@@ -124,6 +141,9 @@ func (a *API) registerPolicies(api huma.API) {
 		if a.Registry == nil {
 			return nil, off()
 		}
+		if j := in.Body.Job; j != nil && (in.Body.Approved || in.Body.Mode == "write") {
+			return nil, huma.Error422UnprocessableEntity("a job's call is a read nobody approves", &huma.ErrorDetail{Location: "body.job", Message: "a job's call is always a read, never approved"})
+		}
 		if len(in.Body.Arguments) > 0 {
 			var obj map[string]any
 			if json.Unmarshal(in.Body.Arguments, &obj) != nil || obj == nil {
@@ -132,6 +152,9 @@ func (a *API) registerPolicies(api huma.API) {
 		}
 		call := tryInput(authn.User(ctx).ID, in.Body)
 		d := policy.Evaluate(ctx, a.Policy, call)
+		if call.Job != nil && d.Effect == policy.RequireApproval {
+			d.Effect, d.Reason = policy.Deny, reasons.Msg(reasons.MsgConnectorJobNeedsApproval)
+		}
 		out := PolicyDecision{Effect: string(d.Effect), Reason: d.Reason, Revision: d.Revision, Rules: []PolicyRuleRef{}}
 		for i, title := range d.Rules {
 			ref := PolicyRuleRef{Title: title}
@@ -178,12 +201,30 @@ func tryInput(admin string, t PolicyTry) policy.Input {
 		in.Who.Person = admin
 	}
 	switch {
+	case t.Job != nil:
+		jobInput(&in, *t.Job)
 	case t.Approved:
 		in.Phase, in.Approval = policy.PhaseApply, &policy.Approval{Plan: "try", By: in.Who.Person}
 	case mode == "read":
 		in.Phase = policy.PhaseRead
 	}
 	return in
+}
+
+// jobInput makes in a call of job's run, as the broker checks one: a read,
+// with the job, the run and the grant, and no agent.
+func jobInput(in *policy.Input, job PolicyTryJob) {
+	in.Phase, in.Where.Mode = policy.PhaseRead, "read"
+	trigger := cmp.Or(job.Trigger, "schedule")
+	in.Job = &policy.Job{ID: "try", Name: job.Name}
+	in.Run = &policy.Run{ID: "try", Trigger: trigger}
+	in.Grant = &policy.Grant{Connectors: []policy.GrantedConnector{}}
+	for _, g := range job.Grant {
+		in.Grant.Connectors = append(in.Grant.Connectors, policy.GrantedConnector{Connector: g.Connector, Tools: slices.Clone(g.Tools)})
+	}
+	if job.Grant == nil {
+		in.Grant.Connectors = []policy.GrantedConnector{{Connector: in.Where.Connector, Tools: []string{in.Where.Tool}}}
+	}
 }
 
 func policySetOf(rs policy.RuleSet) PolicySet {

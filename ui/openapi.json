@@ -4692,6 +4692,10 @@
               "null"
             ]
           },
+          "job": {
+            "$ref": "#/components/schemas/PolicyTryJob",
+            "description": "Check the call as a scheduled job's run would make it: a read nobody can approve, with the job, its run and its grant in the input"
+          },
           "mode": {
             "description": "The tool's mode; default write",
             "enum": [
@@ -4720,6 +4724,65 @@
         "required": [
           "connector",
           "tool"
+        ],
+        "type": "object"
+      },
+      "PolicyTryGrantedTool": {
+        "additionalProperties": false,
+        "properties": {
+          "connector": {
+            "maxLength": 31,
+            "minLength": 1,
+            "type": "string"
+          },
+          "tools": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 32,
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "connector",
+          "tools"
+        ],
+        "type": "object"
+      },
+      "PolicyTryJob": {
+        "additionalProperties": false,
+        "properties": {
+          "grant": {
+            "description": "The tools the job's owner granted it; default the tried tool alone",
+            "items": {
+              "$ref": "#/components/schemas/PolicyTryGrantedTool"
+            },
+            "maxItems": 8,
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "name": {
+            "description": "The job's short name",
+            "maxLength": 63,
+            "minLength": 1,
+            "type": "string"
+          },
+          "trigger": {
+            "description": "What started the run; default schedule",
+            "enum": [
+              "schedule",
+              "manual"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
         ],
         "type": "object"
       },
