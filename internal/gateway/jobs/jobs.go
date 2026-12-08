@@ -253,6 +253,14 @@ func (s *API) Register(api huma.API) {
 		Errors: []int{http.StatusForbidden, http.StatusNotFound, http.StatusConflict, http.StatusUnprocessableEntity},
 	}), s.setConnectors)
 	huma.Register(api, tagged(huma.Operation{
+		OperationID: "setJobAgent", Method: http.MethodPut, Path: "/api/jobs/{name}/agent",
+		Summary: "Set what a job of engine agent asks its coding agent on every run (from the next run on)",
+		Description: "Only the job's owner, in the browser or with a personal token; never an app's or job's own token. " +
+			"The run uses the platform model, within the token cap. " +
+			"A coding agent proposes the change instead, as the plan action " + actions.SetJobAgent + ".",
+		Errors: []int{http.StatusForbidden, http.StatusNotFound, http.StatusConflict, http.StatusUnprocessableEntity},
+	}), s.setAgent)
+	huma.Register(api, tagged(huma.Operation{
 		OperationID: "setJobSize", Method: http.MethodPut, Path: "/api/jobs/{name}/size",
 		Summary:     "Change the size or custom amount a job's runs get (from the next run on)",
 		Description: "A run already going keeps the size it started with.",
@@ -540,8 +548,8 @@ func (s *API) createFor(ctx context.Context, u authz.Principal, b *jobBody) (*jo
 		return nil, err
 	}
 	job.Spec.Env = plain
-	if len(b.Connectors) > 0 && authn.ViaAppToken(ctx) {
-		return nil, errAgentProposes()
+	if err := heldOnCreate(ctx, b); err != nil {
+		return nil, err
 	}
 	if job.Spec.Connectors, err = s.Connectors.CheckGrant(ctx, u, grantOf(b.Connectors)); err != nil {
 		return nil, err
@@ -626,9 +634,13 @@ func (s *API) update(ctx context.Context, in *updateJobInput) (*jobOutput, error
 	}
 	saved, err := s.DB.Jobs().UpdateSpec(ctx, authn.Actor(ctx), job.ID, job.Version, func(j *model.Job) error {
 		// The owner stays: an admin changing someone's job does not take it
-		// over. History, env, the environment and the grant are not part of
-		// the form.
+		// over. History, env, the environment, the grant and the agent block
+		// are not part of the form; the block stays while the job runs the
+		// agent.
 		spec.History, spec.Env, spec.Environment, spec.Connectors = j.Spec.History, j.Spec.Env, j.Spec.Environment, j.Spec.Connectors
+		if spec.Engine == model.JobEngineAgent {
+			spec.Agent = j.Spec.Agent
+		}
 		j.Spec = spec
 		return nil
 	})
@@ -642,7 +654,7 @@ func (s *API) update(ctx context.Context, in *updateJobInput) (*jobOutput, error
 // most in name, schedule, notifications and run policy.
 func runsTheSame(cur, next model.JobSpec) bool {
 	next.DisplayName, next.Schedule, next.Notify, next.Run = cur.DisplayName, cur.Schedule, cur.Notify, cur.Run
-	next.History, next.Env, next.Environment, next.Connectors = cur.History, cur.Env, cur.Environment, cur.Connectors
+	next.History, next.Env, next.Environment, next.Connectors, next.Agent = cur.History, cur.Env, cur.Environment, cur.Connectors, cur.Agent
 	return equality.Semantic.DeepEqual(cur, next)
 }
 

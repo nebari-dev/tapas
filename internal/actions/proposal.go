@@ -26,6 +26,12 @@ const (
 	// stores the job's version in param "version": applying it is refused
 	// once the job changed since.
 	GrantJobConnectors = "grant-job-connectors"
+	// SetJobAgent sets what a job of engine agent asks its coding agent
+	// (target the job's short name, param "agent", a JSON object {prompt,
+	// folder, skills, maxTokens}) and, with param "connectors", its grant
+	// as GrantJobConnectors does, both together. Planning pins the job's
+	// version in param "version" as GrantJobConnectors does.
+	SetJobAgent = "set-job-agent"
 )
 
 // Proposal names one catalog action, the object it targets (an app's short

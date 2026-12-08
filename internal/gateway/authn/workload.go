@@ -87,4 +87,5 @@ func WorkloadTokensReadOnly(api huma.API) func(huma.Context, func(huma.Context))
 // propose as a plan, with the refusal that tells it how.
 var agentProposes = map[string]reasons.MessageCode{
 	"setJobConnectors": reasons.MsgJobGrantAgentProposes,
+	"setJobAgent":      reasons.MsgJobAgentAgentProposes,
 }

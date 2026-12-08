@@ -228,6 +228,7 @@ const (
 	MsgJobAgentHomeFolder    MessageCode = "JobAgentHomeFolder"
 	MsgJobAgentNoSkills      MessageCode = "JobAgentNoSkills"
 	MsgJobAgentNoTools       MessageCode = "JobAgentNoTools"
+	MsgJobAgentPlatformModel MessageCode = "JobAgentPlatformModel"
 
 	// AI features: their states, shown in place of an answer.
 	MsgAIOff            MessageCode = "AIOff"
@@ -638,11 +639,12 @@ var messages = map[MessageCode]string{
 	MsgJobAgentParamInvalid:     "Give agent as a JSON object {\"prompt\", \"folder\", \"skills\", \"maxTokens\"}, and connectors, when given, as a JSON list of {\"connector\", \"tools\"}.",
 	MsgJobAgentOwnerOnly:        "Only the job's owner can set what its coding agent is asked, in the browser or with a personal token.",
 	MsgJobAgentAgentProposes:    "A coding agent cannot set a job's agent itself. Propose it for the person to approve: POST /api/plans with action set-job-agent, target the job's name, params.agent a JSON object {\"prompt\", \"folder\", \"skills\", \"maxTokens\"} and, optionally, params.connectors a JSON list of {\"connector\", \"tools\"}.",
-	MsgActionSetJobAgent:        "Let the job %s (on %s, %s) run a coding agent on the platform model, asked: %q. It works in %s with skills %s, uses at most %d tokens a run, and calls these connector tools as you: %s",
+	MsgActionSetJobAgent:        "Let the job %s (on %s, %s) run a coding agent on the platform model, asked: %q. It works in %s with skills %s, uses at most %d tokens a run, and calls these connector tools as you: %s. Each run reads the folder and skill files as they are in your home folder when it starts, so a later change to them is covered too",
 	MsgActionSetJobAgentInfo:    "Set what one of the person's jobs of engine agent asks its coding agent on every run (prompt, folder, skills, token cap) and, optionally, the connector tools it may call (read tools only). The run uses the platform model",
 	MsgJobAgentHomeFolder:       "the home folder",
 	MsgJobAgentNoSkills:         "none",
 	MsgJobAgentNoTools:          "none",
+	MsgJobAgentPlatformModel:    "the platform model",
 	MsgActionAttachSecret:       "Give %s your secret %s as %s (it restarts)",
 	MsgActionAttachSecretInfo:   "Give one of your apps one of your secrets as an environment variable, by the secret's name; nobody sees the value",
 	MsgActionDetachSecret:       "Stop giving your secret %s as %s to %s (it restarts)",

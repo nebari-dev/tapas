@@ -290,8 +290,9 @@ func appGetsToken(app *model.App, tpl *model.Template) bool {
 func holdsCredentials(ctx context.Context, db *store.Store, target authz.Object) (bool, error) {
 	switch {
 	case target.Job != nil:
-		// Its grant lets its runs call connector tools as its owner.
-		if len(target.Job.Spec.Connectors) > 0 {
+		// Its grant or agent block lets its runs call connector tools or
+		// the platform model as its owner.
+		if target.Job.Spec.CallsAsOwner() {
 			return true, nil
 		}
 		// Its template may give its runs an API token, as for apps.
