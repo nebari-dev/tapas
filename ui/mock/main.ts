@@ -670,6 +670,56 @@ let weeklyGrant: { connector: string; tools: string[] }[] = [
   { connector: 'github', tools: ['list_issues'] },
   { connector: 'slack', tools: ['list_channels', 'search'] },
 ]
+// An agent job: its coding agent reads the open tickets each morning. The last run hit its token cap.
+const digestRun = (id: string, day: number, modelUsage: { requests: number; tokensIn: number; tokensOut: number; maxTokens: number }, over: object = {}) => ({
+  id,
+  trigger: 'schedule',
+  outcome: 'Succeeded',
+  scheduledTime: `2026-10-${day}T07:00:00Z`,
+  startTime: `2026-10-${day}T07:00:00Z`,
+  finishTime: `2026-10-${day}T07:04:00Z`,
+  outputPath: `jobs/ticket-digest/${id}`,
+  outputs: [`jobs/ticket-digest/${id}/summary.md`, `jobs/ticket-digest/${id}/transcript.jsonl`],
+  modelUsage,
+  ...over,
+})
+const digest = {
+  ...weeklyDetail,
+  name: 'ticket-digest',
+  displayName: 'Ticket digest',
+  engine: 'agent',
+  source: '',
+  kernel: undefined,
+  parameters: [],
+  schedule: { cron: '0 7 * * 1-5', timeZone: 'UTC', concurrency: 'Forbid', paused: false },
+  problem: undefined,
+  agent: {
+    prompt: 'Read the tickets opened since yesterday.\nGroup them by product area and flag anything that blocks a release.\nWrite a short digest for the team.',
+    folder: 'digests',
+    skills: ['skills/triage.md'],
+    maxTokens: 0,
+  },
+  runs: [
+    digestRun('digest-3', 28, { requests: 41, tokensIn: 188_400, tokensOut: 11_600, maxTokens: 200_000 }, {
+      outcome: 'Failed',
+      reason: 'AgentTokenCapReached',
+      title: 'The agent used up its tokens',
+      outputs: ['jobs/ticket-digest/digest-3/transcript.jsonl'],
+    }),
+    digestRun('digest-2', 27, { requests: 12, tokensIn: 40_120, tokensOut: 8_090, maxTokens: 200_000 }),
+    digestRun('digest-1', 26, { requests: 0, tokensIn: 0, tokensOut: 0, maxTokens: 200_000 }, {
+      outcome: 'Failed',
+      reason: 'AgentModelUnavailable',
+      title: 'No model for the agent',
+      outputs: [],
+    }),
+  ],
+}
+const digestNow = () => ({ ...digest, lastRun: digest.runs[0], runs: digest.runs.map((r) => ({ ...r, modelUsage: { ...r.modelUsage, maxTokens: digest.agent.maxTokens || 200_000 } })) })
+const digestView = () => {
+  const d = digestNow()
+  return { ...weeklyView, name: d.name, displayName: d.displayName, engine: d.engine, source: '', schedule: d.schedule, lastRun: d.lastRun, problem: undefined, recent: ['Failed', 'Succeeded', 'Failed'] }
+}
 const hex = (n: number) => Array.from(crypto.getRandomValues(new Uint8Array(n)), (b) => b.toString(16).padStart(2, '0')).join('')
 // Connector policy (Settings, Policies): the example rules of deploy/policy/examples as the gateway describes them, with
 // one more check on Greenhouse that has no words, to show a check only its Rego says.
@@ -1701,7 +1751,7 @@ window.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
   if (key === 'GET /api/engines') return reply(200, { items: engines })
   if (key === 'POST /api/jobs') return reply(201, printTimeDetail)
   // ?jobs=none: no workflows, for Home's empty "Today".
-  if (key === 'GET /api/jobs') return reply(200, { items: aiParams.get('jobs') === 'none' ? [] : [weeklyView, printTimeDetail, ...todayJobs()] })
+  if (key === 'GET /api/jobs') return reply(200, { items: aiParams.get('jobs') === 'none' ? [] : [weeklyView, printTimeDetail, digestView(), ...todayJobs()] })
   const weeklyNow = () => ({
     ...weekly,
     connectors: weeklyGrant.map((g) => {
@@ -1723,6 +1773,11 @@ window.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
     const body = await req.json()
     Object.assign(weekly, { size: body.size ?? '', resources: body.resources })
     return reply(200, weeklyNow())
+  }
+  if (key === 'GET /api/jobs/ticket-digest') return reply(200, digestNow())
+  if (key === 'PUT /api/jobs/ticket-digest/agent') {
+    digest.agent = (await req.json()).agent
+    return reply(200, digestNow())
   }
   if (key === 'GET /api/jobs/print-the-time') return reply(200, printTimeDetail)
   if (key === 'POST /api/jobs/print-the-time/run') return reply(201, { ...weeklyDetail.runs[1], id: 'run-1', outcome: 'Running' })
