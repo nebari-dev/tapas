@@ -9,34 +9,53 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/nebari-dev/javo/internal/ai/agentproxy"
 	"github.com/nebari-dev/javo/internal/ai/modelerr"
 )
 
-// fakeUsage keeps each run's model use as the store would.
+// fakeUsage keeps each run's model use as the store would: tokens counted
+// and tokens held for requests still going.
 type fakeUsage struct {
-	mu                      sync.Mutex
-	requests, tokIn, tokOut map[string]int64
+	lock                              sync.Mutex
+	requests, tokIn, tokOut, reserved map[string]int64
 }
 
 func newFakeUsage() *fakeUsage {
-	return &fakeUsage{requests: map[string]int64{}, tokIn: map[string]int64{}, tokOut: map[string]int64{}}
+	return &fakeUsage{requests: map[string]int64{}, tokIn: map[string]int64{}, tokOut: map[string]int64{}, reserved: map[string]int64{}}
 }
 
 func (f *fakeUsage) Used(_ context.Context, run string) (int64, error) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	return f.tokIn[run] + f.tokOut[run], nil
+	f.lock.Lock()
+	defer f.lock.Unlock()
+	return f.tokIn[run] + f.tokOut[run] + f.reserved[run], nil
 }
 
-func (f *fakeUsage) Add(_ context.Context, run string, in, out int64) error {
-	f.mu.Lock()
-	defer f.mu.Unlock()
+func (f *fakeUsage) Reserve(_ context.Context, run string, amount, max int64) (bool, error) {
+	f.lock.Lock()
+	defer f.lock.Unlock()
+	if f.tokIn[run]+f.tokOut[run]+f.reserved[run]+amount > max {
+		return false, nil
+	}
+	f.reserved[run] += amount
+	return true, nil
+}
+
+func (f *fakeUsage) Settle(_ context.Context, run string, amount, in, out int64) error {
+	f.lock.Lock()
+	defer f.lock.Unlock()
+	f.reserved[run] -= amount
 	f.requests[run]++
 	f.tokIn[run] += in
 	f.tokOut[run] += out
 	return nil
+}
+
+func (f *fakeUsage) total(run string) (requests, tokens, reserved int64) {
+	f.lock.Lock()
+	defer f.lock.Unlock()
+	return f.requests[run], f.tokIn[run] + f.tokOut[run], f.reserved[run]
 }
 
 // runProxy is the proxy as a job's run calls it: run r1, capped at maxTokens.
@@ -72,7 +91,8 @@ func errorCode(t *testing.T, body string) string {
 }
 
 // A run's tokens, input and output, are summed from a plain and a streamed
-// answer; a request whose answer reports no usage still counts.
+// answer; a request whose answer reports no usage is charged all it held:
+// its estimated input and the most output it could ask for.
 func TestAJobRunsUsageIsSummed(t *testing.T) {
 	u := newUpstream(t)
 	usage := newFakeUsage()
@@ -91,8 +111,8 @@ func TestAJobRunsUsageIsSummed(t *testing.T) {
 	if w := post(runProxy(bare.URL, usage, 200000, nil, true), `{"messages":[]}`); w.Code != http.StatusOK {
 		t.Fatalf("no usage: %d %s", w.Code, w.Body)
 	}
-	if usage.requests["r1"] != 3 || usage.tokIn["r1"] != 220 || usage.tokOut["r1"] != 50 {
-		t.Fatalf("usage = %d requests, %d in, %d out; want 3, 220, 50", usage.requests["r1"], usage.tokIn["r1"], usage.tokOut["r1"])
+	if usage.requests["r1"] != 3 || usage.tokIn["r1"] != 220+1 || usage.tokOut["r1"] != 50+agentproxy.DefaultMaxOutput || usage.reserved["r1"] != 0 {
+		t.Fatalf("usage = %d requests, %d in, %d out, %d held; want 3, 221, %d, 0", usage.requests["r1"], usage.tokIn["r1"], usage.tokOut["r1"], usage.reserved["r1"], 50+agentproxy.DefaultMaxOutput)
 	}
 }
 
@@ -106,13 +126,13 @@ func TestAJobRunIsHeldToItsTokenCap(t *testing.T) {
 	if w := post(h, `{"messages":[],"max_tokens":500}`); w.Code != http.StatusOK {
 		t.Fatalf("below the cap: %d %s", w.Code, w.Body)
 	}
-	if got := u.body["max_tokens"]; got != float64(10) {
-		t.Fatalf("max_tokens = %v, want the 10 left", got)
+	if got := u.body["max_tokens"]; got != float64(9) {
+		t.Fatalf("max_tokens = %v, want the 10 left less the input's 1", got)
 	}
 	usage.tokIn["r1"], usage.tokOut["r1"] = 990, 5
 	post(h, `{"messages":[],"max_completion_tokens":"700"}`)
-	if got := u.body["max_completion_tokens"]; got != float64(5) {
-		t.Fatalf("max_completion_tokens = %v, want the 5 left", got)
+	if got := u.body["max_completion_tokens"]; got != float64(4) {
+		t.Fatalf("max_completion_tokens = %v, want the 5 left less the input's 1", got)
 	}
 	calls := u.calls
 	usage.tokOut["r1"] = 10
@@ -149,5 +169,88 @@ func TestAJobRunGetsNoMemory(t *testing.T) {
 	}
 	if len(fake.seen()) != 0 || fake.others != 0 {
 		t.Fatalf("memory used: %d searches, %d others", len(fake.seen()), fake.others)
+	}
+}
+
+// A streamed answer the caller cuts off before the provider reports its
+// usage still costs the run: it is charged what was held for it, never
+// nothing, so dropping streams cannot run past the cap.
+func TestAStreamCutShortIsChargedWhatWasHeld(t *testing.T) {
+	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		f := w.(http.Flusher)
+		for range 50 {
+			if _, err := io.WriteString(w, "data: {\"choices\":[{\"delta\":{\"content\":\"word \"}}]}\n\n"); err != nil {
+				return
+			}
+			f.Flush()
+			time.Sleep(10 * time.Millisecond)
+		}
+		_, _ = io.WriteString(w, "data: {\"choices\":[],\"usage\":{\"prompt_tokens\":100000,\"completion_tokens\":5000}}\n\ndata: [DONE]\n\n")
+	}))
+	t.Cleanup(up.Close)
+	usage := newFakeUsage()
+	s := httptest.NewServer(runProxy(up.URL, usage, 200000, nil, true))
+	t.Cleanup(s.Close)
+	resp, err := http.Post(s.URL+agentproxy.Route+"/chat/completions", "application/json",
+		strings.NewReader(`{"stream":true,"max_tokens":1000,"messages":[{"role":"user","content":"hi"}]}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	line := make([]byte, 64)
+	_, _ = resp.Body.Read(line)
+	resp.Body.Close()
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		requests, tokens, reserved := usage.total("r1")
+		if requests == 1 {
+			if tokens < 1000 || reserved != 0 {
+				t.Fatalf("charged %d tokens with %d still held; want at least the 1000 asked for", tokens, reserved)
+			}
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the cut request was never counted")
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+}
+
+// Requests sent at once share the run's cap: what each may use is held
+// before it is sent, so they cannot all pass a check made before any of
+// them was counted.
+func TestRequestsAtOnceCannotPassTheCapTogether(t *testing.T) {
+	u := newUpstream(t)
+	usage := newFakeUsage()
+	h := runProxy(u.URL+"/v1", usage, 1000, nil, true)
+	var wg sync.WaitGroup
+	var mu sync.Mutex
+	codes := map[int]int{}
+	for range 20 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			w := post(h, `{"messages":[{"role":"user","content":"hi"}]}`)
+			mu.Lock()
+			codes[w.Code]++
+			mu.Unlock()
+		}()
+	}
+	wg.Wait()
+	if codes[http.StatusOK] != 1 || codes[modelerr.TokenCapStatus] != 19 {
+		t.Fatalf("answers %v, want one sent and the rest refused at the cap", codes)
+	}
+}
+
+// A request whose input alone is more than the run has left is refused
+// before it is sent.
+func TestAnInputLargerThanWhatIsLeftIsRefused(t *testing.T) {
+	u := newUpstream(t)
+	usage := newFakeUsage()
+	h := runProxy(u.URL+"/v1", usage, 1000, nil, true)
+	big := strings.Repeat("x", 6000)
+	w := post(h, `{"messages":[{"role":"user","content":"`+big+`"}]}`)
+	if w.Code != modelerr.TokenCapStatus || u.calls != 0 {
+		t.Fatalf("a large input: %d %s, %d calls", w.Code, w.Body, u.calls)
 	}
 }

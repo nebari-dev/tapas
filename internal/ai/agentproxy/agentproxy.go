@@ -111,13 +111,19 @@ type Run struct {
 	MaxTokens int64
 }
 
-// Usage keeps each job run's model use.
+// Usage keeps each job run's model use. A request holds what it may use
+// before it is sent (Reserve) and is counted when it ends (Settle), so
+// requests sent at once share the cap.
 type Usage interface {
-	// Used is the run's input and output tokens so far.
+	// Used is the run's input and output tokens so far, with those held for
+	// requests still going.
 	Used(ctx context.Context, runID string) (int64, error)
-	// Add counts one request of the run, with the tokens the provider
-	// reported for it (zero when it reported none).
-	Add(ctx context.Context, runID string, in, out int64) error
+	// Reserve holds amount tokens for one request when used and held tokens
+	// stay at most max with it; false, holding nothing, when they would not.
+	Reserve(ctx context.Context, runID string, amount, max int64) (bool, error)
+	// Settle ends a request that held amount: it counts the request with
+	// in and out tokens and lets the hold go.
+	Settle(ctx context.Context, runID string, amount, in, out int64) error
 }
 
 // defaultRecallTimeout is used when Proxy.RecallTimeout is not set.
@@ -179,33 +185,72 @@ func writeBody(w http.ResponseWriter, status int, body []byte) {
 	_, _ = w.Write(body)
 }
 
-// maxOutput is the most output c's request may ask for: what is left of
-// its run's cap, at most DefaultMaxOutput; false after answering r, with
-// modelerr's token cap body when the run has used its cap.
-func (p *Proxy) maxOutput(w http.ResponseWriter, r *http.Request, c Caller) (int, bool) {
+// hold is what a job run's request holds of its cap while it goes.
+type hold struct {
+	// in is the input estimated from the request, and amount what is held:
+	// in plus the most output the request may ask for.
+	in, amount int64
+}
+
+// inputEstimate is the input tokens a request's body may hold, rounded up
+// and counted high: a token is at least three bytes of the JSON of its
+// messages and tools, so code and other scripts are not undercounted.
+func inputEstimate(body map[string]json.RawMessage) int64 {
+	return int64(len(body["messages"])+len(body["tools"])+2) / 3
+}
+
+// reserve is the most output c's request may ask for, and what it holds of
+// its run's cap: the estimated input and that output, held before the
+// request is sent. Without a run it is DefaultMaxOutput and nothing is
+// held. false after answering r, with modelerr's token cap body when the
+// run has not that much left.
+func (p *Proxy) reserve(w http.ResponseWriter, r *http.Request, c Caller, body map[string]json.RawMessage) (int, *hold, bool) {
 	if c.Run == nil {
-		return DefaultMaxOutput, true
+		return DefaultMaxOutput, nil, true
+	}
+	capped := func() (int, *hold, bool) {
+		writeBody(w, modelerr.TokenCapStatus, modelerr.TokenCapBody(fmt.Sprintf("This run has used its cap of %d model tokens.", c.Run.MaxTokens)))
+		return 0, nil, false
+	}
+	failed := func(err error) (int, *hold, bool) {
+		slog.Error("hold a job run's model tokens", "run", c.Run.ID, "err", err)
+		fail(w, http.StatusInternalServerError, "server_error", "The run's model usage could not be read.")
+		return 0, nil, false
 	}
 	used, err := p.Usage.Used(r.Context(), c.Run.ID)
 	if err != nil {
-		slog.Error("read a job run's model usage", "run", c.Run.ID, "err", err)
-		fail(w, http.StatusInternalServerError, "server_error", "The run's model usage could not be read.")
-		return 0, false
+		return failed(err)
 	}
-	left := c.Run.MaxTokens - used
+	in := inputEstimate(body)
+	left := c.Run.MaxTokens - used - in
 	if left <= 0 {
-		writeBody(w, modelerr.TokenCapStatus, modelerr.TokenCapBody(fmt.Sprintf("This run has used its cap of %d model tokens.", c.Run.MaxTokens)))
-		return 0, false
+		return capped()
 	}
-	return int(min(left, DefaultMaxOutput)), true
+	out := min(left, DefaultMaxOutput)
+	h := &hold{in: in, amount: in + out}
+	switch ok, err := p.Usage.Reserve(r.Context(), c.Run.ID, h.amount, c.Run.MaxTokens); {
+	case err != nil:
+		return failed(err)
+	case !ok:
+		// Another request of the run took what was left first.
+		return capped()
+	}
+	return int(out), h, true
 }
 
-// count adds a run's request to its usage, even after the caller went away.
-func (p *Proxy) count(ctx context.Context, c Caller, in, out int) {
-	if c.Run == nil {
+// settle counts a run's request, even after the caller went away: with the
+// tokens the provider reported, or, when it reported none for an answer it
+// gave (the caller cut a stream short, or the provider leaves usage out),
+// with all that was held, so no answer goes uncounted.
+func (p *Proxy) settle(ctx context.Context, c Caller, h *hold, in, out int, reported bool) {
+	if c.Run == nil || h == nil {
 		return
 	}
-	if err := p.Usage.Add(context.WithoutCancel(ctx), c.Run.ID, int64(in), int64(out)); err != nil {
+	charge := [2]int64{int64(in), int64(out)}
+	if !reported {
+		charge = [2]int64{h.in, h.amount - h.in}
+	}
+	if err := p.Usage.Settle(context.WithoutCancel(ctx), c.Run.ID, h.amount, charge[0], charge[1]); err != nil {
 		slog.Error("count a job run's model usage", "run", c.Run.ID, "err", err)
 	}
 }
@@ -252,7 +297,7 @@ func (p *Proxy) chat(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusBadRequest, "invalid_request_error", "The request is not a JSON object.")
 		return
 	}
-	limit, ok := p.maxOutput(w, r, c)
+	limit, held, ok := p.reserve(w, r, c, body)
 	if !ok {
 		return
 	}
@@ -303,7 +348,8 @@ func (p *Proxy) chat(w http.ResponseWriter, r *http.Request) {
 		// The error names the URL, never the key or the body.
 		slog.Warn("agent model call failed", "user", person, "err", err)
 		audit(c, model, 0, 0, "unavailable")
-		p.count(r.Context(), c, 0, 0)
+		// The provider was not reached: nothing was used.
+		p.settle(r.Context(), c, held, 0, 0, true)
 		fail(w, http.StatusBadGateway, "server_error", "The AI provider could not be reached.")
 		return
 	}
@@ -313,14 +359,15 @@ func (p *Proxy) chat(w http.ResponseWriter, r *http.Request) {
 	}
 	w.WriteHeader(resp.StatusCode)
 	var in, outTok int
+	var reported bool
 	var werr error
 	if strings.HasPrefix(resp.Header.Get("Content-Type"), "text/event-stream") {
-		in, outTok, _, werr = copyEvents(w, resp.Body, ans)
+		in, outTok, reported, werr = copyEvents(w, resp.Body, ans)
 	} else {
 		b, rerr := io.ReadAll(io.LimitReader(resp.Body, maxAnswerBytes))
 		_, werr = w.Write(b)
 		werr = cmp.Or(rerr, werr)
-		in, outTok, _ = usageOf(b)
+		in, outTok, reported = usageOf(b)
 		ans.addMessage(b)
 	}
 	result := "ok"
@@ -328,7 +375,9 @@ func (p *Proxy) chat(w http.ResponseWriter, r *http.Request) {
 		result = fmt.Sprintf("status %d", resp.StatusCode)
 	}
 	audit(c, model, in, outTok, result)
-	p.count(r.Context(), c, in, outTok)
+	// A refusal with no usage used nothing; an answer with none is charged
+	// what it held.
+	p.settle(r.Context(), c, held, in, outTok, reported || resp.StatusCode/100 != 2)
 	// werr covers a failed read or write; the context covers an agent that went
 	// away while every write still succeeded. Either way the agent did not get
 	// the whole answer, so the exchange is not learned.

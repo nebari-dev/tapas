@@ -61,9 +61,13 @@ type runModelUsage struct {
 
 func (u runModelUsage) Used(ctx context.Context, runID string) (int64, error) {
 	got, err := u.db.Jobs().RunModelUsage(ctx, runID)
-	return got.Tokens(), err
+	return got.Tokens() + got.Reserved, err
 }
 
-func (u runModelUsage) Add(ctx context.Context, runID string, in, out int64) error {
-	return u.db.Jobs().AddModelUsage(ctx, runID, in, out, u.now())
+func (u runModelUsage) Reserve(ctx context.Context, runID string, amount, max int64) (bool, error) {
+	return u.db.Jobs().ReserveModelTokens(ctx, runID, amount, max, u.now())
+}
+
+func (u runModelUsage) Settle(ctx context.Context, runID string, amount, in, out int64) error {
+	return u.db.Jobs().SettleModelUsage(ctx, runID, amount, in, out, u.now())
 }

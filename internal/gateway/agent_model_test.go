@@ -265,8 +265,8 @@ func TestAJobsAgentRunReachesTheModelEndpoint(t *testing.T) {
 
 	wantCode(t, "the run's token and header", f.Bearer("POST", path, body, runTok, nil, connectors.JobRunHeader, "weekly-1"), http.StatusOK)
 	mu.Lock()
-	if calls != 1 || last["max_tokens"] != float64(1000) {
-		t.Fatalf("upstream: %d calls, max_tokens %v; want 1 call, the run's 1000", calls, last["max_tokens"])
+	if calls != 1 || last["max_tokens"] != float64(999) {
+		t.Fatalf("upstream: %d calls, max_tokens %v; want 1 call, the run's 1000 less the input's 1", calls, last["max_tokens"])
 	}
 	mu.Unlock()
 	if got, err := f.Db.Jobs().RunModelUsage(ctx, run.ID); err != nil || got != (store.RunModelUsage{Requests: 1, TokensIn: 100, TokensOut: 20}) {
@@ -286,7 +286,7 @@ func TestAJobsAgentRunReachesTheModelEndpoint(t *testing.T) {
 	}
 
 	// The run has used its cap: refused with the token cap error.
-	if err := f.Db.Jobs().AddModelUsage(ctx, run.ID, 800, 80, time.Now()); err != nil {
+	if err := f.Db.Jobs().SettleModelUsage(ctx, run.ID, 0, 800, 80, time.Now()); err != nil {
 		t.Fatal(err)
 	}
 	w := f.Bearer("POST", path, body, runTok, nil, connectors.JobRunHeader, "weekly-1")

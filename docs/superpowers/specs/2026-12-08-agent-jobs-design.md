@@ -42,7 +42,8 @@ Once the job holds the block, a coding agent can no longer change the job; it mu
 
 **Cost and limits.**
 - *Token cap per run.* The gateway counts each run's tokens, input and output, in `job_run_model_usage`.
-- Before forwarding a request, it refuses one from a run that has reached `maxTokens`. It also lowers the request's `max_tokens` to what is left.
+- Before forwarding a request, it estimates the request's input (one token per three bytes of its messages and tools), lowers the request's `max_tokens` to what is left after that, and holds the estimate plus that output of the cap in one conditional update. A request that does not fit is refused. Requests sent at once therefore share the cap.
+- When the request ends it is charged what the provider reported. An answer without usage (a stream the caller cut short, or a provider that leaves usage out) is charged everything it held, never nothing.
 - The default cap is 200,000 tokens; the most is 2,000,000.
 - A refused request is an OpenAI-shaped error, so pi stops and the run fails with reason `AgentTokenCapReached`.
 - *Time cap.* This is the run's timeout. For an agent job without one it defaults to 30 minutes.

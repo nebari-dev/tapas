@@ -296,6 +296,7 @@ type JobRunModelUsage struct {
 	Requests  int64
 	TokensIn  int64
 	TokensOut int64
+	Reserved  int64
 	UpdatedAt dbtime.Time
 }
 

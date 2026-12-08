@@ -11,37 +11,25 @@ import (
 	"github.com/nebari-dev/javo/internal/store/dbtime"
 )
 
-const addRunModelUsage = `-- name: AddRunModelUsage :exec
-INSERT INTO job_run_model_usage (run_id, requests, tokens_in, tokens_out, updated_at)
-VALUES ($1, 1, $2, $3, $4)
-ON CONFLICT (run_id)
-DO UPDATE SET requests = job_run_model_usage.requests + 1,
-    tokens_in = job_run_model_usage.tokens_in + excluded.tokens_in,
-    tokens_out = job_run_model_usage.tokens_out + excluded.tokens_out,
-    updated_at = excluded.updated_at
+const ensureRunModelUsage = `-- name: EnsureRunModelUsage :exec
+INSERT INTO job_run_model_usage (run_id, requests, tokens_in, tokens_out, reserved, updated_at)
+VALUES ($1, 0, 0, 0, 0, $2)
+ON CONFLICT (run_id) DO NOTHING
 `
 
-type AddRunModelUsageParams struct {
+type EnsureRunModelUsageParams struct {
 	RunID     string
-	TokensIn  int64
-	TokensOut int64
 	UpdatedAt dbtime.Time
 }
 
-// A request of a run's agent to the platform model: the first adds the row,
-// the next ones add to it.
-func (q *Queries) AddRunModelUsage(ctx context.Context, arg AddRunModelUsageParams) error {
-	_, err := q.db.ExecContext(ctx, addRunModelUsage,
-		arg.RunID,
-		arg.TokensIn,
-		arg.TokensOut,
-		arg.UpdatedAt,
-	)
+// A run's first model request makes its row, holding nothing yet.
+func (q *Queries) EnsureRunModelUsage(ctx context.Context, arg EnsureRunModelUsageParams) error {
+	_, err := q.db.ExecContext(ctx, ensureRunModelUsage, arg.RunID, arg.UpdatedAt)
 	return err
 }
 
 const getRunModelUsage = `-- name: GetRunModelUsage :one
-SELECT run_id, requests, tokens_in, tokens_out, updated_at FROM job_run_model_usage WHERE run_id = $1
+SELECT run_id, requests, tokens_in, tokens_out, reserved, updated_at FROM job_run_model_usage WHERE run_id = $1
 `
 
 func (q *Queries) GetRunModelUsage(ctx context.Context, runID string) (JobRunModelUsage, error) {
@@ -52,13 +40,14 @@ func (q *Queries) GetRunModelUsage(ctx context.Context, runID string) (JobRunMod
 		&i.Requests,
 		&i.TokensIn,
 		&i.TokensOut,
+		&i.Reserved,
 		&i.UpdatedAt,
 	)
 	return i, err
 }
 
 const listJobRunModelUsage = `-- name: ListJobRunModelUsage :many
-SELECT u.run_id, u.requests, u.tokens_in, u.tokens_out, u.updated_at FROM job_run_model_usage u JOIN job_runs r ON r.id = u.run_id
+SELECT u.run_id, u.requests, u.tokens_in, u.tokens_out, u.reserved, u.updated_at FROM job_run_model_usage u JOIN job_runs r ON r.id = u.run_id
 WHERE r.job_id = $1 ORDER BY u.run_id
 `
 
@@ -76,6 +65,7 @@ func (q *Queries) ListJobRunModelUsage(ctx context.Context, jobID string) ([]Job
 			&i.Requests,
 			&i.TokensIn,
 			&i.TokensOut,
+			&i.Reserved,
 			&i.UpdatedAt,
 		); err != nil {
 			return nil, err
@@ -89,4 +79,57 @@ func (q *Queries) ListJobRunModelUsage(ctx context.Context, jobID string) ([]Job
 		return nil, err
 	}
 	return items, nil
+}
+
+const reserveRunModelTokens = `-- name: ReserveRunModelTokens :execrows
+UPDATE job_run_model_usage SET reserved = reserved + $1
+WHERE run_id = $2 AND tokens_in + tokens_out + reserved + $1 <= $3
+`
+
+type ReserveRunModelTokensParams struct {
+	Amount    int64
+	RunID     string
+	MaxTokens int64
+}
+
+// A request holds amount tokens of the run's cap, only while used and
+// held tokens stay at most the cap with it.
+func (q *Queries) ReserveRunModelTokens(ctx context.Context, arg ReserveRunModelTokensParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, reserveRunModelTokens, arg.Amount, arg.RunID, arg.MaxTokens)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const settleRunModelUsage = `-- name: SettleRunModelUsage :execrows
+UPDATE job_run_model_usage SET requests = requests + 1,
+    tokens_in = tokens_in + $1,
+    tokens_out = tokens_out + $2,
+    reserved = reserved - $3,
+    updated_at = $4
+WHERE run_id = $5
+`
+
+type SettleRunModelUsageParams struct {
+	TokensIn  int64
+	TokensOut int64
+	Amount    int64
+	UpdatedAt dbtime.Time
+	RunID     string
+}
+
+// A request ends: it is counted with the tokens it used, and its hold goes.
+func (q *Queries) SettleRunModelUsage(ctx context.Context, arg SettleRunModelUsageParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, settleRunModelUsage,
+		arg.TokensIn,
+		arg.TokensOut,
+		arg.Amount,
+		arg.UpdatedAt,
+		arg.RunID,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
 }

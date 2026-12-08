@@ -317,7 +317,7 @@ func TestJobDetailRunsShowTheirModelUsage(t *testing.T) {
 	runs := f.RunsOf(apitest.AliceID, "weekly")
 	used := runs[0].ID
 	for _, u := range [][2]int64{{100, 20}, {120, 30}} {
-		if err := f.Db.Jobs().AddModelUsage(context.Background(), used, u[0], u[1], time.Now()); err != nil {
+		if err := f.Db.Jobs().SettleModelUsage(context.Background(), used, 0, u[0], u[1], time.Now()); err != nil {
 			t.Fatal(err)
 		}
 	}
