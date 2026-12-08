@@ -335,6 +335,22 @@ func TestScopeAllows(t *testing.T) {
 	if token.Scope("root").Allows("GET", "/api/me") {
 		t.Error("an unknown scope allows GET")
 	}
+	// A job's token for its granted connector tools reaches no API route.
+	for _, m := range []string{"GET", "HEAD", "POST", "PUT", "DELETE"} {
+		for _, p := range []string{"/api/me", "/api/plans", "/api/workspaces"} {
+			if token.ScopeConnectors.Allows(m, p) {
+				t.Errorf("connectors allows %s %s", m, p)
+			}
+		}
+	}
+	if !token.ScopeConnectors.Valid() || token.ScopeConnectors.ForPeople() || !token.ScopeRead.ForPeople() {
+		t.Error("connectors is a scope only the platform makes")
+	}
+	for _, min := range []token.Scope{token.ScopeRead, token.ScopeConnectors} {
+		if token.ScopeConnectors.AtLeast(min) {
+			t.Errorf("connectors is at least %s", min)
+		}
+	}
 }
 
 func TestScopeAtLeast(t *testing.T) {

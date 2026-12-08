@@ -1829,7 +1829,8 @@
               "read",
               "propose",
               "read-write",
-              "admin"
+              "admin",
+              "connectors"
             ],
             "type": "string"
           },
@@ -6503,7 +6504,8 @@
               "read",
               "propose",
               "read-write",
-              "admin"
+              "admin",
+              "connectors"
             ],
             "type": "string"
           }

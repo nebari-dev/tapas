@@ -53,6 +53,11 @@ const (
 	// admin can make one, in the browser, and only with an expiry of at most
 	// AdminMaxLifetime.
 	ScopeAdmin Scope = "admin"
+	// ScopeConnectors is the token of a job whose owner granted it
+	// connector tools (model.JobSpec.Connectors): it reaches no API route,
+	// only those tools on the MCP endpoint. Only the controller makes one;
+	// no person can (ForPeople).
+	ScopeConnectors Scope = "connectors"
 )
 
 // AdminMaxLifetime is the longest an admin token may live.
@@ -75,6 +80,11 @@ func ScopeFor(access string) Scope {
 
 // Valid reports whether s is a known scope.
 func (s Scope) Valid() bool {
+	return s.ForPeople() || s == ScopeConnectors
+}
+
+// ForPeople reports whether a person may make a token of scope s.
+func (s Scope) ForPeople() bool {
 	return s == ScopeRead || s == ScopePropose || s == ScopeReadWrite || s == ScopeAdmin
 }
 
@@ -82,7 +92,7 @@ func (s Scope) Valid() bool {
 // method to the URL path p.
 func (s Scope) Allows(method, p string) bool {
 	if method == http.MethodGet || method == http.MethodHead {
-		return s.Valid()
+		return s.ForPeople()
 	}
 	switch s {
 	case ScopeReadWrite, ScopeAdmin:

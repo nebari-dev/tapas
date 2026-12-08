@@ -30,7 +30,7 @@ const tokensRoute = "/api/tokens"
 type TokenView struct {
 	ID         string     `json:"id"`
 	Name       string     `json:"name"`
-	Scope      string     `json:"scope" enum:"read,propose,read-write,admin"`
+	Scope      string     `json:"scope" enum:"read,propose,read-write,admin,connectors"`
 	Prefix     string     `json:"prefix" doc:"The start of the token, enough to recognise it"`
 	CreatedAt  time.Time  `json:"createdAt"`
 	ExpiresAt  *time.Time `json:"expiresAt,omitempty" doc:"Absent when the token never expires"`
@@ -166,7 +166,7 @@ func (t *TokensAPI) Register(api huma.API) {
 			return nil, problem.FieldError("name", reasons.MsgTokenNameInvalid)
 		}
 		scope := token.Scope(in.Body.Scope)
-		if !scope.Valid() {
+		if !scope.ForPeople() {
 			return nil, problem.FieldError("scope", reasons.MsgTokenScopeInvalid)
 		}
 		if p := User(ctx); scope.Elevated() && !authz.Elevated(authz.RolesOf(p, t.Roles)) {

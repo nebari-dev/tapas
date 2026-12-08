@@ -281,6 +281,8 @@ func TestCreateTokenChecksItsFields(t *testing.T) {
 		{`{"name":"","scope":"read","expiresInDays":30}`, "name", reasons.MsgTokenNameInvalid},
 		{`{"name":"` + strings.Repeat("x", 65) + `","scope":"read","expiresInDays":30}`, "name", reasons.MsgTokenNameInvalid},
 		{`{"name":"ci","scope":"root","expiresInDays":30}`, "scope", reasons.MsgTokenScopeInvalid},
+		// Only the controller makes a token for a job's connector calls.
+		{`{"name":"ci","scope":"connectors","expiresInDays":30}`, "scope", reasons.MsgTokenScopeInvalid},
 		{`{"name":"ci","scope":"read","expiresInDays":0}`, "expiresInDays", reasons.MsgTokenExpiryInvalid},
 		{`{"name":"ci","scope":"read","expiresInDays":91}`, "expiresInDays", reasons.MsgTokenExpiryTooLong},
 		{`{"name":"ci","scope":"read"}`, "expiresInDays", reasons.MsgTokenExpiryTooLong},
