@@ -523,6 +523,11 @@ a.btn{text-decoration:none}
 .env-rows .env-name{flex:none;max-width:60%;font-size:var(--fs-xs);font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .env-rows .env-value,.env-tag{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:var(--fs-xs);color:var(--text-2)}
 .env-rows .env-value{flex:1 1 0;text-align:right}
+.run-calls{list-style:none;margin:4px 0 0;padding:0}
+.grant-change{margin-top:12px}
+.grant-tools{display:flex;flex-wrap:wrap;gap:6px 16px;margin:0;padding:0;border:0;min-width:0}
+.grant-tools legend{padding:0;margin-bottom:6px;font-weight:500}
+.grant-tools label{display:inline-flex;align-items:center;gap:6px}
 .env-tag{flex:0 1 auto}
 .env-tag{display:inline-flex;align-items:center;gap:5px;padding:2px 8px;border-radius:var(--radius-full);background:var(--surface-2);box-shadow:inset 0 0 0 1px var(--border);font-size:var(--fs-2xs)}
 .env-tag svg{flex:none}

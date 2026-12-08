@@ -21,6 +21,7 @@ import { problemText } from '../../lib/http'
 import { cronText, duration, engineKind, outcomeLabel, outcomeStatus, when } from './format'
 import { NextRun } from './JobsList'
 import { isRunning, useEngines, useJob, useJobActions, useRunJob, useSetJobEnv, useSetJobSize } from './queries'
+import { ConnectorWarnings, JobConnectors, ReconnectLink, RunConnectorCalls } from './JobConnectors'
 import { RunLog } from './RunLog'
 import type { SizeChoice } from '../../lib/sizes'
 
@@ -29,6 +30,8 @@ const basename = (p: string) => p.split('/').pop() ?? p
 const NOTEBOOK_ENGINES = ['papermill', 'marimo']
 // Problems whose fix is another size: their card offers Change size.
 const SIZE_FIXES = new Set(['JobSizeUnknown', 'RunOutOfMemory'])
+// A run failed because its owner's account at a connector was not connected: its fix is to reconnect.
+const NOT_CONNECTED = 'ConnectorNotConnected'
 
 /** What the job page is told when it is opened right after saving. */
 export interface JobPageState {
@@ -51,6 +54,8 @@ function RunRow({ job, run, logOpen, onLog }: { job: JobDetailData; run: RunView
         <td>
           <Pill status={outcomeStatus(run.outcome)} label={outcomeLabel(run.outcome)} />
           {run.title && run.outcome !== 'Succeeded' && <span className="block muted small">{run.title}</span>}
+          {run.reason === NOT_CONNECTED && <ReconnectLink className="block small" />}
+          <RunConnectorCalls job={job} run={run} />
         </td>
         <td className="col-file">{duration(run)}</td>
         <td className="col-type">
@@ -287,6 +292,7 @@ export function JobDetail() {
             }
           />
         )}
+        <ConnectorWarnings job={job} />
         {job.problem && (
           <FailureCard
             title={job.problem.title}
@@ -299,6 +305,11 @@ export function JobDetail() {
             todo={
               <>
                 {job.problem.todo}
+                {job.problem.reason === NOT_CONNECTED && (
+                  <div className="row wrap fail-actions">
+                    <ReconnectLink className="btn sm" />
+                  </div>
+                )}
                 {SIZE_FIXES.has(job.problem.reason) && (
                   <div className="row wrap fail-actions">
                     <Button
@@ -377,7 +388,10 @@ export function JobDetail() {
               </tbody>
             </table>
           </div>
-          <Details job={job} size={{ picked: pickedSize, setPicked: setPickedSize, reveal: revealSize }} />
+          <div className="stack">
+            <Details job={job} size={{ picked: pickedSize, setPicked: setPickedSize, reveal: revealSize }} />
+            <JobConnectors job={job} />
+          </div>
         </div>
       </div>
     </>

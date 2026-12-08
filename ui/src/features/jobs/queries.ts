@@ -10,9 +10,11 @@ import {
   previewSchedule,
   resumeJob,
   runJob,
+  setJobConnectors,
   setJobEnv,
   setJobSize,
   updateJob,
+  type ConnectorGrant,
   type EnvVar,
   type JobBody,
   type RunView,
@@ -133,6 +135,15 @@ export function useSetJobEnv(name: string) {
       qc.setQueryData(keys.job(name), job)
       void qc.invalidateQueries({ queryKey: SECRETS_KEY, exact: true })
     },
+  })
+}
+
+/** Set the connector tools the runs of the job called `name` may call, from its next run on; the list replaces the one before. */
+export function useSetJobConnectors(name: string) {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: async (connectors: ConnectorGrant[]) => (await setJobConnectors({ path: { name }, body: { connectors }, throwOnError: true })).data,
+    onSuccess: (job) => qc.setQueryData(keys.job(name), job),
   })
 }
 
