@@ -368,21 +368,25 @@ const (
 	MsgConnectorCallChanged         MessageCode = "ConnectorCallChanged"
 	MsgConnectorForAgents           MessageCode = "ConnectorForAgents"
 	MsgConnectorDeniedByPolicy      MessageCode = "ConnectorDeniedByPolicy" // arg: the policy's reason, a sentence without its full stop
-	MsgConnectorNotForAppTokens     MessageCode = "ConnectorNotForAppTokens"
-	MsgConnectorSessionOnly         MessageCode = "ConnectorSessionOnly"
-	MsgConnectorChangeSessionOnly   MessageCode = "ConnectorChangeSessionOnly"
-	MsgConnectorChanged             MessageCode = "ConnectorChanged"
-	MsgConnectorSlugInvalid         MessageCode = "ConnectorSlugInvalid"
-	MsgConnectorNameInvalid         MessageCode = "ConnectorNameInvalid"
-	MsgConnectorScopesInvalid       MessageCode = "ConnectorScopesInvalid"
-	MsgConnectorGroupsInvalid       MessageCode = "ConnectorGroupsInvalid"
-	MsgConnectorToolModesInvalid    MessageCode = "ConnectorToolModesInvalid"
-	MsgConnectorEndpointsPaired     MessageCode = "ConnectorEndpointsPaired"
-	MsgConnectorCatalogUnknown      MessageCode = "ConnectorCatalogUnknown"
-	MsgConnectorArgumentsInvalid    MessageCode = "ConnectorArgumentsInvalid"
-	MsgConnectorNoAnswer            MessageCode = "ConnectorNoAnswer"
-	MsgConnectorCallFailed          MessageCode = "ConnectorCallFailed"
-	MsgConnectorSaid                MessageCode = "ConnectorSaid"
+	// MsgConnectorJobNeedsApproval is the policy's reason for denying a
+	// scheduled job's call a rule wants approved: nobody is there to
+	// approve it when the job runs.
+	MsgConnectorJobNeedsApproval  MessageCode = "ConnectorJobNeedsApproval"
+	MsgConnectorNotForAppTokens   MessageCode = "ConnectorNotForAppTokens"
+	MsgConnectorSessionOnly       MessageCode = "ConnectorSessionOnly"
+	MsgConnectorChangeSessionOnly MessageCode = "ConnectorChangeSessionOnly"
+	MsgConnectorChanged           MessageCode = "ConnectorChanged"
+	MsgConnectorSlugInvalid       MessageCode = "ConnectorSlugInvalid"
+	MsgConnectorNameInvalid       MessageCode = "ConnectorNameInvalid"
+	MsgConnectorScopesInvalid     MessageCode = "ConnectorScopesInvalid"
+	MsgConnectorGroupsInvalid     MessageCode = "ConnectorGroupsInvalid"
+	MsgConnectorToolModesInvalid  MessageCode = "ConnectorToolModesInvalid"
+	MsgConnectorEndpointsPaired   MessageCode = "ConnectorEndpointsPaired"
+	MsgConnectorCatalogUnknown    MessageCode = "ConnectorCatalogUnknown"
+	MsgConnectorArgumentsInvalid  MessageCode = "ConnectorArgumentsInvalid"
+	MsgConnectorNoAnswer          MessageCode = "ConnectorNoAnswer"
+	MsgConnectorCallFailed        MessageCode = "ConnectorCallFailed"
+	MsgConnectorSaid              MessageCode = "ConnectorSaid"
 	// What an agent reads when a calendar listing that a Workspace policy
 	// refused was asked again in parts (broker, narrow.go), or could not be.
 	MsgConnectorEventsWithheld   MessageCode = "ConnectorEventsWithheld" // arg: the windows left out, "start to end; ..."
@@ -751,6 +755,7 @@ var messages = map[MessageCode]string{
 	MsgConnectorCallChanged:         "The connector was changed after this was asked, so the call was not made. Ask again.",
 	MsgConnectorForAgents:           "Connector tools are called by agents, through Tapas's MCP endpoint, not from the browser.",
 	MsgConnectorDeniedByPolicy:      "Not allowed by the platform's policy: %s.",
+	MsgConnectorJobNeedsApproval:    "a rule wants this call approved, and a scheduled job's call cannot wait for an approval",
 	MsgConnectorNotForAppTokens:     "An app's or job's own API token cannot use connectors, unless the app is your own coding agent. Use a personal token from Settings.",
 	MsgConnectorSessionOnly:         "Only a person signed in in the browser can connect or disconnect an account. No API token can.",
 	MsgConnectorChangeSessionOnly:   "Only a person signed in in the browser can add, change or remove a connector. No API token can.",
