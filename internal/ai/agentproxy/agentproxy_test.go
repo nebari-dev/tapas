@@ -66,7 +66,7 @@ func proxyFor(u *upstream, caller bool) http.Handler {
 	p := &agentproxy.Proxy{
 		Upstream:        func(context.Context) (agentproxy.Upstream, bool) { return up, true },
 		MaxRequestBytes: 4096,
-		Caller:          func(context.Context) (string, bool) { return "alice", caller },
+		Caller:          func(*http.Request) (agentproxy.Caller, bool) { return agentproxy.Caller{Person: "alice"}, caller },
 	}
 	mux := http.NewServeMux()
 	p.Register(mux)
@@ -278,7 +278,7 @@ func TestEachRequestUsesTheUpstreamInForce(t *testing.T) {
 			return cur, on
 		},
 		MaxRequestBytes: 4096,
-		Caller:          func(context.Context) (string, bool) { return "alice", true },
+		Caller:          func(*http.Request) (agentproxy.Caller, bool) { return agentproxy.Caller{Person: "alice"}, true },
 	}
 	mux := http.NewServeMux()
 	p.Register(mux)

@@ -54,9 +54,10 @@ const (
 	// AdminMaxLifetime.
 	ScopeAdmin Scope = "admin"
 	// ScopeConnectors is the token of a job whose owner granted it
-	// connector tools (model.JobSpec.Connectors): it reaches no API route,
-	// only those tools on the MCP endpoint. Only the controller makes one;
-	// no person can (ForPeople).
+	// connector tools (model.JobSpec.Connectors) or an agent run
+	// (model.JobSpec.Agent): it reaches no API route but ModelRoute, and
+	// those tools on the MCP endpoint. Only the controller makes one; no
+	// person can (ForPeople).
 	ScopeConnectors Scope = "connectors"
 )
 
@@ -65,6 +66,10 @@ const AdminMaxLifetime = 30 * 24 * time.Hour
 
 // PlansRoute is the one route a propose token may write to.
 const PlansRoute = "/api/plans"
+
+// ModelRoute is the one route a connectors token may write to: the agent
+// model's chat completions (agentproxy.Route), which an agent job's run asks.
+const ModelRoute = "/api/ai/openai/v1/chat/completions"
 
 // ScopeFor is the scope of the token an app with API access (model.APIAccess*)
 // gets; "" for None or an unknown value.
@@ -99,6 +104,8 @@ func (s Scope) Allows(method, p string) bool {
 		return true
 	case ScopePropose:
 		return method == http.MethodPost && path.Clean("/"+p) == PlansRoute
+	case ScopeConnectors:
+		return method == http.MethodPost && path.Clean("/"+p) == ModelRoute
 	}
 	return false
 }

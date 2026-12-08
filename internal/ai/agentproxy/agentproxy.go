@@ -25,6 +25,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/nebari-dev/javo/internal/ai/modelerr"
 	"github.com/nebari-dev/javo/internal/memory"
 )
 
@@ -72,7 +73,10 @@ type Proxy struct {
 	MaxRequestBytes int64
 	// Caller is who the request comes from, and whether they may use the
 	// endpoint at all.
-	Caller func(ctx context.Context) (person string, ok bool)
+	Caller func(r *http.Request) (Caller, bool)
+	// Usage keeps the model use of job runs; a job caller is refused while
+	// it is nil.
+	Usage Usage
 	// Client sends the requests; nil is http.DefaultClient.
 	Client *http.Client
 	// Memory is the person's memory store; nil turns memory off, and requests
@@ -89,6 +93,31 @@ type Proxy struct {
 	learnSlots     chan struct{}
 	// learning counts running learn goroutines, so tests can wait for them.
 	learning sync.WaitGroup
+}
+
+// Caller is who a request comes from.
+type Caller struct {
+	// Person is who the request is made as: the token's owner.
+	Person string
+	// Run is set for a scheduled job's agent run: its request is held to
+	// the run's token cap, counted in Usage, and gets no memory.
+	Run *Run
+}
+
+// Run is a job's run calling the model.
+type Run struct {
+	ID string
+	// MaxTokens caps the run's input and output tokens together.
+	MaxTokens int64
+}
+
+// Usage keeps each job run's model use.
+type Usage interface {
+	// Used is the run's input and output tokens so far.
+	Used(ctx context.Context, runID string) (int64, error)
+	// Add counts one request of the run, with the tokens the provider
+	// reported for it (zero when it reported none).
+	Add(ctx context.Context, runID string, in, out int64) error
 }
 
 // defaultRecallTimeout is used when Proxy.RecallTimeout is not set.
@@ -118,14 +147,76 @@ const notAllowed = "Only a coding-agent app's own token may use this model endpo
 
 const noModel = "The platform has no model for coding agents now; ask your admin."
 
-func (p *Proxy) models(w http.ResponseWriter, r *http.Request) {
-	if _, ok := p.Caller(r.Context()); !ok {
+// caller is who r comes from, when they may use the endpoint; false after
+// answering r.
+func (p *Proxy) caller(w http.ResponseWriter, r *http.Request) (Caller, bool) {
+	c, ok := p.Caller(r)
+	if !ok || (c.Run != nil && p.Usage == nil) {
 		fail(w, http.StatusForbidden, "permission_denied", notAllowed)
+		return Caller{}, false
+	}
+	return c, true
+}
+
+// upstream is the admin's provider; false after answering r, a job's run
+// with modelerr's body so it fails with the right reason.
+func (p *Proxy) upstream(w http.ResponseWriter, r *http.Request, c Caller) (Upstream, bool) {
+	up, ok := p.Upstream(r.Context())
+	switch {
+	case ok:
+		return up, true
+	case c.Run != nil:
+		writeBody(w, modelerr.UnavailableStatus, modelerr.UnavailableBody(noModel))
+	default:
+		fail(w, http.StatusServiceUnavailable, "server_error", noModel)
+	}
+	return Upstream{}, false
+}
+
+func writeBody(w http.ResponseWriter, status int, body []byte) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	_, _ = w.Write(body)
+}
+
+// maxOutput is the most output c's request may ask for: what is left of
+// its run's cap, at most DefaultMaxOutput; false after answering r, with
+// modelerr's token cap body when the run has used its cap.
+func (p *Proxy) maxOutput(w http.ResponseWriter, r *http.Request, c Caller) (int, bool) {
+	if c.Run == nil {
+		return DefaultMaxOutput, true
+	}
+	used, err := p.Usage.Used(r.Context(), c.Run.ID)
+	if err != nil {
+		slog.Error("read a job run's model usage", "run", c.Run.ID, "err", err)
+		fail(w, http.StatusInternalServerError, "server_error", "The run's model usage could not be read.")
+		return 0, false
+	}
+	left := c.Run.MaxTokens - used
+	if left <= 0 {
+		writeBody(w, modelerr.TokenCapStatus, modelerr.TokenCapBody(fmt.Sprintf("This run has used its cap of %d model tokens.", c.Run.MaxTokens)))
+		return 0, false
+	}
+	return int(min(left, DefaultMaxOutput)), true
+}
+
+// count adds a run's request to its usage, even after the caller went away.
+func (p *Proxy) count(ctx context.Context, c Caller, in, out int) {
+	if c.Run == nil {
 		return
 	}
-	up, ok := p.Upstream(r.Context())
+	if err := p.Usage.Add(context.WithoutCancel(ctx), c.Run.ID, int64(in), int64(out)); err != nil {
+		slog.Error("count a job run's model usage", "run", c.Run.ID, "err", err)
+	}
+}
+
+func (p *Proxy) models(w http.ResponseWriter, r *http.Request) {
+	c, ok := p.caller(w, r)
 	if !ok {
-		fail(w, http.StatusServiceUnavailable, "server_error", noModel)
+		return
+	}
+	up, ok := p.upstream(w, r, c)
+	if !ok {
 		return
 	}
 	data := []map[string]any{}
@@ -137,14 +228,13 @@ func (p *Proxy) models(w http.ResponseWriter, r *http.Request) {
 }
 
 func (p *Proxy) chat(w http.ResponseWriter, r *http.Request) {
-	person, ok := p.Caller(r.Context())
+	c, ok := p.caller(w, r)
 	if !ok {
-		fail(w, http.StatusForbidden, "permission_denied", notAllowed)
 		return
 	}
-	up, ok := p.Upstream(r.Context())
+	person := c.Person
+	up, ok := p.upstream(w, r, c)
 	if !ok {
-		fail(w, http.StatusServiceUnavailable, "server_error", noModel)
 		return
 	}
 	raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, p.MaxRequestBytes))
@@ -162,11 +252,18 @@ func (p *Proxy) chat(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusBadRequest, "invalid_request_error", "The request is not a JSON object.")
 		return
 	}
-	body, model, stream := rewrite(body, up)
+	limit, ok := p.maxOutput(w, r, c)
+	if !ok {
+		return
+	}
+	body, model, stream := rewrite(body, up, limit)
 	// text, typed and skipLearning are for learning from the exchange; recall
 	// below changes body only when it adds the note.
 	text, typed, skipLearning := "", false, false
-	if p.Memory != nil {
+	// A job's run has no person at the keyboard: nothing is recalled or
+	// learned for it.
+	memoryOn := p.Memory != nil && c.Run == nil
+	if memoryOn {
 		var msgs []json.RawMessage
 		if json.Unmarshal(body["messages"], &msgs) == nil && msgs != nil {
 			text, typed = lastUserText(msgs)
@@ -185,7 +282,7 @@ func (p *Proxy) chat(w http.ResponseWriter, r *http.Request) {
 	}
 	// ans collects the answer text only when the exchange may be learned.
 	var ans *answer
-	if p.Memory != nil && typed && !skipLearning && text != "" {
+	if memoryOn && typed && !skipLearning && text != "" {
 		ans = &answer{}
 	}
 	out, _ := json.Marshal(body)
@@ -205,7 +302,8 @@ func (p *Proxy) chat(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		// The error names the URL, never the key or the body.
 		slog.Warn("agent model call failed", "user", person, "err", err)
-		audit(person, model, 0, 0, "unavailable")
+		audit(c, model, 0, 0, "unavailable")
+		p.count(r.Context(), c, 0, 0)
 		fail(w, http.StatusBadGateway, "server_error", "The AI provider could not be reached.")
 		return
 	}
@@ -229,7 +327,8 @@ func (p *Proxy) chat(w http.ResponseWriter, r *http.Request) {
 	if resp.StatusCode >= 400 {
 		result = fmt.Sprintf("status %d", resp.StatusCode)
 	}
-	audit(person, model, in, outTok, result)
+	audit(c, model, in, outTok, result)
+	p.count(r.Context(), c, in, outTok)
 	// werr covers a failed read or write; the context covers an agent that went
 	// away while every write still succeeded. Either way the agent did not get
 	// the whole answer, so the exchange is not learned.
@@ -254,9 +353,9 @@ var tokenFields = []string{"max_tokens", "max_completion_tokens"}
 
 // rewrite builds the provider's request from in: only the forwarded
 // fields, the admin's model unless in names one up allows, an output limit of
-// at most DefaultMaxOutput (DefaultMaxOutput when in asks for none), and a
-// streamed answer asked to report its usage (for the audit line).
-func rewrite(in map[string]json.RawMessage, up Upstream) (out map[string]json.RawMessage, model string, stream bool) {
+// at most maxOut (maxOut when in asks for none), and a streamed answer asked
+// to report its usage (for the audit line and a run's usage).
+func rewrite(in map[string]json.RawMessage, up Upstream, maxOut int) (out map[string]json.RawMessage, model string, stream bool) {
 	out = map[string]json.RawMessage{}
 	for _, f := range forwarded {
 		if v, ok := in[f]; ok {
@@ -268,14 +367,14 @@ func rewrite(in map[string]json.RawMessage, up Upstream) (out map[string]json.Ra
 		model = up.Model
 		out["model"], _ = json.Marshal(model)
 	}
-	limit := DefaultMaxOutput
+	limit := maxOut
 	named := []string{}
 	for _, f := range tokenFields {
 		if _, ok := out[f]; !ok {
 			continue
 		}
 		named = append(named, f)
-		if n, ok := tokenLimit(out[f]); ok && n < limit {
+		if n, ok := tokenLimit(out[f], maxOut); ok && n < limit {
 			limit = n
 		}
 	}
@@ -293,9 +392,9 @@ func rewrite(in map[string]json.RawMessage, up Upstream) (out map[string]json.Ra
 }
 
 // tokenLimit reads an output limit written as a JSON number in any form
-// (500, 5e2, 500.0) or as a string holding one, rounded down; ok is false
-// for anything else, or for a limit below one.
-func tokenLimit(raw json.RawMessage) (n int, ok bool) {
+// (500, 5e2, 500.0) or as a string holding one, rounded down and at most
+// maxOut; ok is false for anything else, or for a limit below one.
+func tokenLimit(raw json.RawMessage, maxOut int) (n int, ok bool) {
 	text := strings.TrimSpace(string(raw))
 	var s string
 	if json.Unmarshal(raw, &s) == nil {
@@ -305,8 +404,8 @@ func tokenLimit(raw json.RawMessage) (n int, ok bool) {
 	if err != nil || math.IsNaN(f) || f < 1 {
 		return 0, false
 	}
-	if f >= DefaultMaxOutput {
-		return DefaultMaxOutput, true
+	if f >= float64(maxOut) {
+		return maxOut, true
 	}
 	return int(f), true
 }
@@ -366,10 +465,14 @@ func usageOf(b []byte) (in, out int, found bool) {
 	return v.Usage.Prompt, v.Usage.Completion, true
 }
 
-// audit writes one line per call: who, the model, the tokens and the
-// outcome. Never the prompt or the answer.
-func audit(person, model string, in, out int, result string) {
-	slog.Info("ai.call", "user", person, "feature", "agent", "model", model, "tokens_in", in, "tokens_out", out, "outcome", result)
+// audit writes one line per call: who, the job run when it is one, the
+// model, the tokens and the outcome. Never the prompt or the answer.
+func audit(c Caller, model string, in, out int, result string) {
+	attrs := []any{"user", c.Person, "feature", "agent", "model", model, "tokens_in", in, "tokens_out", out, "outcome", result}
+	if c.Run != nil {
+		attrs = append(attrs, "run", c.Run.ID)
+	}
+	slog.Info("ai.call", attrs...)
 }
 
 // sameFirst reports whether both slices start with the same message, which

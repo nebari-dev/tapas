@@ -169,6 +169,15 @@ type JobAgent struct {
 	MaxTokens int64 `json:"maxTokens,omitempty"`
 }
 
+// TokenCap is the tokens, input and output, one run may use: MaxTokens, or
+// DefaultAgentMaxTokens when it is zero.
+func (a *JobAgent) TokenCap() int64 {
+	if a.MaxTokens > 0 {
+		return a.MaxTokens
+	}
+	return DefaultAgentMaxTokens
+}
+
 // The bounds of a job's agent run.
 const (
 	DefaultAgentMaxTokens  = 200_000

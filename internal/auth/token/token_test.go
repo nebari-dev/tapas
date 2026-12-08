@@ -335,13 +335,18 @@ func TestScopeAllows(t *testing.T) {
 	if token.Scope("root").Allows("GET", "/api/me") {
 		t.Error("an unknown scope allows GET")
 	}
-	// A job's token for its granted connector tools reaches no API route.
+	// A job's token for its granted connector tools reaches no API route
+	// but the agent model's chat completions (where the gateway checks it
+	// is an agent job's run going now).
 	for _, m := range []string{"GET", "HEAD", "POST", "PUT", "DELETE"} {
-		for _, p := range []string{"/api/me", "/api/plans", "/api/workspaces"} {
+		for _, p := range []string{"/api/me", "/api/plans", "/api/workspaces", "/api/ai/openai/v1/models", "/api/ai/openai/v1/chat/completions/../../../../workspaces"} {
 			if token.ScopeConnectors.Allows(m, p) {
 				t.Errorf("connectors allows %s %s", m, p)
 			}
 		}
+	}
+	if !token.ScopeConnectors.Allows("POST", "/api/ai/openai/v1/chat/completions") || token.ScopeConnectors.Allows("GET", "/api/ai/openai/v1/chat/completions") {
+		t.Error("connectors: want only POST of the agent model's chat completions")
 	}
 	if !token.ScopeConnectors.Valid() || token.ScopeConnectors.ForPeople() || !token.ScopeRead.ForPeople() {
 		t.Error("connectors is a scope only the platform makes")

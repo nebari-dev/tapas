@@ -427,7 +427,7 @@ func NewServer(cfg Config) *Server {
 		})
 	}
 	if p := cfg.AgentModel; p != nil {
-		p.Caller = func(ctx context.Context) (string, bool) { return authn.User(ctx).ID, authn.ViaAgentModelToken(ctx) }
+		p.Caller, p.Usage = agentModelCaller(cfg.Store), runModelUsage{db: cfg.Store, now: now}
 		p.Register(apiMux)
 	}
 	mux.Handle("/api/", noSniff(authn.SameOrigin(a.RequireUser(catalogFallback(apiMux)))))

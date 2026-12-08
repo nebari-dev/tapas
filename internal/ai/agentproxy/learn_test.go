@@ -115,7 +115,7 @@ func learnProxy(s *httptest.Server, mem agentproxy.Memory) (*agentproxy.Proxy, h
 	p := &agentproxy.Proxy{
 		Upstream:        func(context.Context) (agentproxy.Upstream, bool) { return up, true },
 		MaxRequestBytes: 1 << 20,
-		Caller:          func(context.Context) (string, bool) { return "alice", true },
+		Caller:          func(*http.Request) (agentproxy.Caller, bool) { return agentproxy.Caller{Person: "alice"}, true },
 		Memory:          mem,
 		RecallTimeout:   time.Second,
 	}

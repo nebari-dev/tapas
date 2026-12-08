@@ -2,6 +2,7 @@ package gateway_test
 
 import (
 	"context"
+	"encoding/json"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -11,12 +12,15 @@ import (
 	"time"
 
 	"github.com/nebari-dev/javo/internal/ai/agentproxy"
+	"github.com/nebari-dev/javo/internal/ai/modelerr"
 	"github.com/nebari-dev/javo/internal/auth/token"
 	"github.com/nebari-dev/javo/internal/config"
+	"github.com/nebari-dev/javo/internal/connectors"
 	"github.com/nebari-dev/javo/internal/gateway/apitest"
 	"github.com/nebari-dev/javo/internal/gateway/gatewaytest"
 	"github.com/nebari-dev/javo/internal/memory"
 	"github.com/nebari-dev/javo/internal/model"
+	"github.com/nebari-dev/javo/internal/store"
 )
 
 // Only the own token of an app whose template has agentModel reaches the
@@ -186,5 +190,112 @@ func TestAgentModelCallsCarryTheOwnersMemories(t *testing.T) {
 		if len(got) != i+1 || got[i] != tc.owner {
 			t.Fatalf("%s: memory searched for %v, want %q last", tc.name, got, tc.owner)
 		}
+	}
+}
+
+// A scheduled job's agent run reaches the model endpoint with its job's
+// connectors token and the header naming its run going now, and is held to
+// the run's token cap; any other job token, header or job is refused before
+// anything is sent.
+func TestAJobsAgentRunReachesTheModelEndpoint(t *testing.T) {
+	var mu sync.Mutex
+	var calls int
+	var last map[string]any
+	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		calls++
+		_ = json.NewDecoder(r.Body).Decode(&last)
+		mu.Unlock()
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, `{"choices":[],"usage":{"prompt_tokens":100,"completion_tokens":20}}`)
+	}))
+	t.Cleanup(up.Close)
+	p := &agentproxy.Proxy{Upstream: apitest.FixedUpstream(agentproxy.Upstream{BaseURL: up.URL, APIKey: "sk-admin", Model: "m"}),
+		MaxRequestBytes: 1 << 20}
+	tpl := apitest.JobTemplateObj()
+	tpl.Spec.Jobs.Engines = append(tpl.Spec.Jobs.Engines, "agent")
+	tpl.Spec.APIToken, tpl.Spec.MaxAPIAccess = true, model.APIAccessRead
+	f := apitest.New(t, apitest.Options{AgentModel: p, Engines: apitest.TestEngines()}, tpl)
+	f.LoginAlice()
+	ctx := context.Background()
+	grant := []model.JobConnectorGrant{{Connector: "github", Tools: []string{"search_issues"}}}
+	newJob := func(name, engine string, agent *model.JobAgent) model.Job {
+		in := &model.Job{
+			Namespace: gatewaytest.Namespace, Name: name, Owner: apitest.LocalAlice(),
+			Spec: model.JobSpec{DisplayName: name, Template: "lab", Engine: engine, Source: model.JobSource{Path: "notes.md"}, Connectors: grant, Agent: agent},
+		}
+		in.ApplyDefaults()
+		job, err := f.Db.Jobs().Create(ctx, model.Actor{Person: apitest.LocalAlice()}, in)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return job
+	}
+	newRun := func(job model.Job, handle string, ended bool) model.Run {
+		r := model.Run{JobID: job.ID, Handle: handle, Trigger: "schedule", Outcome: model.RunOutcomeRunning, StartTime: time.Now()}
+		if ended {
+			r.Outcome, r.FinishTime = model.RunOutcomeSucceeded, time.Now()
+		}
+		run, err := f.Db.Jobs().RecordRun(ctx, r)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return run
+	}
+	tokenOf := func(job model.Job, scope token.Scope) string {
+		text, _, err := f.Tokens.Create(ctx, model.Actor{System: model.SystemController}, token.Token{
+			Name: "job " + job.Name, Owner: apitest.LocalAlice(), Scope: scope, Job: job.ID,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return text
+	}
+	weekly := newJob("weekly", "agent", &model.JobAgent{Prompt: "summarize my week", MaxTokens: 1000})
+	run := newRun(weekly, "weekly-1", false)
+	newRun(weekly, "weekly-0", true)
+	noAgent := newJob("nightly", "papermill", nil)
+	newRun(noAgent, "nightly-1", false)
+	notAgentEngine := newJob("hourly", "papermill", &model.JobAgent{Prompt: "summarize my week"})
+	newRun(notAgentEngine, "hourly-1", false)
+	path := agentproxy.Route + "/chat/completions"
+	body := `{"model":"m","messages":[],"max_tokens":5000}`
+	runTok := tokenOf(weekly, token.ScopeConnectors)
+
+	wantCode(t, "the run's token and header", f.Bearer("POST", path, body, runTok, nil, connectors.JobRunHeader, "weekly-1"), http.StatusOK)
+	mu.Lock()
+	if calls != 1 || last["max_tokens"] != float64(1000) {
+		t.Fatalf("upstream: %d calls, max_tokens %v; want 1 call, the run's 1000", calls, last["max_tokens"])
+	}
+	mu.Unlock()
+	if got, err := f.Db.Jobs().RunModelUsage(ctx, run.ID); err != nil || got != (store.RunModelUsage{Requests: 1, TokensIn: 100, TokensOut: 20}) {
+		t.Fatalf("run's usage = %+v, %v", got, err)
+	}
+
+	for what, w := range map[string]*httptest.ResponseRecorder{
+		"no run header":            f.Bearer("POST", path, body, runTok, nil),
+		"another run's header":     f.Bearer("POST", path, body, runTok, nil, connectors.JobRunHeader, "weekly-9"),
+		"an ended run":             f.Bearer("POST", path, body, runTok, nil, connectors.JobRunHeader, "weekly-0"),
+		"a job without an agent":   f.Bearer("POST", path, body, tokenOf(noAgent, token.ScopeConnectors), nil, connectors.JobRunHeader, "nightly-1"),
+		"a job of another engine":  f.Bearer("POST", path, body, tokenOf(notAgentEngine, token.ScopeConnectors), nil, connectors.JobRunHeader, "hourly-1"),
+		"the job's template token": f.Bearer("POST", path, body, tokenOf(weekly, token.ScopeRead), nil, connectors.JobRunHeader, "weekly-1"),
+	} {
+		if w.Code != http.StatusForbidden && w.Code != http.StatusUnauthorized {
+			t.Errorf("%s: %d %s", what, w.Code, w.Body)
+		}
+	}
+
+	// The run has used its cap: refused with the token cap error.
+	if err := f.Db.Jobs().AddModelUsage(ctx, run.ID, 800, 80, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	w := f.Bearer("POST", path, body, runTok, nil, connectors.JobRunHeader, "weekly-1")
+	if w.Code != modelerr.TokenCapStatus || !strings.Contains(w.Body.String(), modelerr.TokenCapCode) {
+		t.Fatalf("at the cap: %d %s", w.Code, w.Body)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if calls != 1 {
+		t.Fatalf("the provider was called %d times, want once", calls)
 	}
 }
