@@ -14,11 +14,14 @@ import (
 	"github.com/nebari-dev/javo/internal/reasons"
 )
 
+// ID is the engine's id, a job's spec.engine.
+const ID = "agent"
+
 type Engine struct{}
 
 func New() Engine { return Engine{} }
 
-func (Engine) ID() string           { return "agent" }
+func (Engine) ID() string           { return ID }
 func (Engine) DisplayName() string  { return "Coding agent (pi)" }
 func (Engine) Extensions() []string { return nil }
 func (Engine) Binaries() []string   { return []string{"node", "pi"} }

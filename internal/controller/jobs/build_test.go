@@ -666,3 +666,55 @@ func TestARunOfAJobWithAGrantIsNotPlannedOnAHost(t *testing.T) {
 		t.Fatalf("the same job without a grant: %v", err)
 	}
 }
+
+func agentInputs(mutate func(*model.Job)) Inputs {
+	in := testInputs(func(d *model.Job) {
+		d.Spec.Engine, d.Spec.Kernel, d.Spec.Source = "agent", "", model.JobSource{}
+		d.Spec.Agent = &model.JobAgent{Prompt: "Summarise my week.", Folder: "work", Skills: []string{"skills/triage"}, MaxTokens: 1000}
+		if mutate != nil {
+			mutate(d)
+		}
+	})
+	in.Template.Spec.Jobs.Engines = []string{"agent"}
+	return in
+}
+
+// A run of engine agent carries the job's prompt, folder and skills to the
+// runner; the token cap stays with the gateway.
+func TestAnAgentRunCarriesItsAgentBlock(t *testing.T) {
+	t.Parallel()
+	jt, err := buildScheduledJob(agentInputs(nil))
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := runSpec(t, jt.Spec.Template.Spec.Containers[0]).Agent
+	if got == nil || got.Prompt != "Summarise my week." || got.Folder != "work" || !slices.Equal(got.Skills, []string{"skills/triage"}) {
+		t.Errorf("Agent = %+v", got)
+	}
+}
+
+// An agent run without a time limit of its own stops at
+// model.DefaultAgentRunTimeout, still under the template's and platform's.
+func TestAnAgentRunWithoutATimeLimitGetsTheAgentDefault(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name     string
+		job      *metav1.Duration
+		platform time.Duration
+		want     int64
+	}{
+		{"no limit set", nil, 0, int64(model.DefaultAgentRunTimeout.Seconds())},
+		{"its own limit", &metav1.Duration{Duration: 2 * time.Hour}, 0, 7200},
+		{"a shorter platform limit", nil, 10 * time.Minute, 600},
+	} {
+		in := agentInputs(func(d *model.Job) { d.Spec.Run.Timeout = tc.job })
+		in.MaxTimeout = tc.platform
+		jt, err := buildScheduledJob(in)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := jt.Spec.ActiveDeadlineSeconds; got == nil || *got != tc.want {
+			t.Errorf("%s: activeDeadlineSeconds = %v, want %d", tc.name, got, tc.want)
+		}
+	}
+}

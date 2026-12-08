@@ -15,7 +15,9 @@ import (
 	"github.com/nebari-dev/javo/internal/controller/secretenv"
 	"github.com/nebari-dev/javo/internal/controller/workspace"
 	"github.com/nebari-dev/javo/internal/executor"
+	"github.com/nebari-dev/javo/internal/jobs/engines/agent"
 	"github.com/nebari-dev/javo/internal/jobs/runner"
+	"github.com/nebari-dev/javo/internal/jobs/runspec"
 	"github.com/nebari-dev/javo/internal/model"
 	"github.com/nebari-dev/javo/internal/naming"
 	"github.com/nebari-dev/javo/internal/pixienv"
@@ -199,6 +201,8 @@ func timeout(in Inputs) time.Duration {
 	t := time.Duration(0)
 	if r := in.Job.Spec.Run.Timeout; r != nil {
 		t = r.Duration
+	} else if in.Job.Spec.Engine == agent.ID {
+		t = model.DefaultAgentRunTimeout
 	}
 	if m := in.Template.Spec.Jobs.MaxTimeout; m != nil && (t == 0 || m.Duration < t) {
 		t = m.Duration
@@ -353,6 +357,9 @@ func plan(in Inputs, name string, override map[string]string, secretName string)
 	}
 	if c := d.Spec.Run.CellTimeout; c != nil {
 		spec.CellTimeout = c.Duration
+	}
+	if a := d.Spec.Agent; a != nil {
+		spec.Agent = &runspec.Agent{Prompt: a.Prompt, Folder: a.Folder, Skills: a.Skills}
 	}
 	raw, err := json.Marshal(spec)
 	if err != nil {
