@@ -65,6 +65,12 @@ func (c Caller) MayUseConnectors() bool {
 	return c.Token.ID != "" && (!c.Token.Workload() || c.Token.App != nil && c.Token.Job == "" && c.AgentApp)
 }
 
+// JobRunHeader names, on a scheduled job's connector call, the run making
+// it: the run's handle (its pod's run label). The agent helper in the
+// run's pod sets it; the gateway accepts only a run of the token's own job
+// that is going now.
+const JobRunHeader = "Tapas-Job-Run"
+
 // TokenSource gives the bearer a connector's calls carry for subject, the
 // person whose own connection it is. An error wrapping ErrNotConnected
 // means there is no usable connection (always for subject "").
