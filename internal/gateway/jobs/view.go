@@ -15,6 +15,7 @@ import (
 	"github.com/nebari-dev/javo/internal/gateway/templates"
 	"github.com/nebari-dev/javo/internal/model"
 	"github.com/nebari-dev/javo/internal/reasons"
+	"github.com/nebari-dev/javo/internal/store"
 )
 
 // maxStrip is how many outcomes the run strip of a job shows.
@@ -67,6 +68,27 @@ type RunView struct {
 	OutputPath    string            `json:"outputPath,omitempty" doc:"The run folder, relative to the home folder"`
 	Outputs       []string          `json:"outputs" doc:"Result files relative to the home folder, HTML first"`
 	Parameters    map[string]string `json:"parameters,omitempty" doc:"The inputs this run was started with"`
+	// ConnectorCalls are the run's connector tool calls, in a job's
+	// detail only.
+	ConnectorCalls []ConnectorCallView `json:"connectorCalls,omitempty" doc:"The run's calls of its job's granted connector tools, by tool and outcome; in a job's detail only, absent when it made none"`
+}
+
+// ConnectorCallView is how many of a run's calls of one connector tool
+// ended one way.
+type ConnectorCallView struct {
+	Connector string `json:"connector"`
+	Tool      string `json:"tool"`
+	Outcome   string `json:"outcome" doc:"How the calls ended: ok, not_connected, denied_policy, tool_error and the other outcomes of the connector.call audit row"`
+	Calls     int64  `json:"calls"`
+}
+
+// withConnectorCalls adds each run's counted calls (by run id) to runs.
+func withConnectorCalls(runs []RunView, calls map[string][]store.RunToolCall) {
+	for i := range runs {
+		for _, c := range calls[runs[i].ID] {
+			runs[i].ConnectorCalls = append(runs[i].ConnectorCalls, ConnectorCallView{Connector: c.Connector, Tool: c.Tool, Outcome: c.Outcome, Calls: c.Calls})
+		}
+	}
 }
 
 // JobView is a job as listed.

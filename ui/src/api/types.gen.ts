@@ -601,6 +601,16 @@ export type CompleteOutputBody = {
     connector: MyConnector;
 };
 
+export type ConnectorCallView = {
+    calls: number;
+    connector: string;
+    /**
+     * How the calls ended: ok, not_connected, denied_policy, tool_error and the other outcomes of the connector.call audit row
+     */
+    outcome: string;
+    tool: string;
+};
+
 export type ConnectorInput = {
     /**
      * Groups whose members may use it; * is everyone; empty is nobody
@@ -2014,6 +2024,10 @@ export type RunRequestOutputBody = {
 };
 
 export type RunView = {
+    /**
+     * The run's calls of its job's granted connector tools, by tool and outcome; in a job's detail only, absent when it made none
+     */
+    connectorCalls?: Array<ConnectorCallView> | null;
     finishTime?: string;
     id: string;
     /**
