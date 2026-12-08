@@ -650,7 +650,26 @@ const secrets: { name: string; note: string; createdAt: string; updatedAt: strin
         { name: 'GH_DOCS_TOKEN', note: 'Read-only token for example-org', createdAt: at(-86400 * 9), updatedAt: at(-86400 * 9), apps: [{ name: 'private-docs', displayName: 'Private docs' }], jobs: [] },
       ]
 // The weekly report's runs get the warehouse password; changing its secrets changes this copy.
-const weekly = { ...weeklyDetail, env: [{ name: 'PGPASSWORD', secret: 'WAREHOUSE_PASSWORD' }, { name: 'REGION', value: 'emea' }] }
+// Its runs call Slack and GitHub: the last one's GitHub calls found the sign-in expired.
+const weekly = {
+  ...weeklyDetail,
+  env: [{ name: 'PGPASSWORD', secret: 'WAREHOUSE_PASSWORD' }, { name: 'REGION', value: 'emea' }],
+  runs: [
+    {
+      ...weeklyDetail.runs[0],
+      connectorCalls: [
+        { connector: 'slack', tool: 'search', outcome: 'ok', calls: 3 },
+        { connector: 'github', tool: 'list_issues', outcome: 'not_connected', calls: 1 },
+      ],
+    },
+    { ...weeklyDetail.runs[1], connectorCalls: [{ connector: 'slack', tool: 'search', outcome: 'ok', calls: 2 }] },
+  ],
+}
+// The connector tools its runs may call; GET answers each with the owner's connection, as the gateway does.
+let weeklyGrant: { connector: string; tools: string[] }[] = [
+  { connector: 'github', tools: ['list_issues'] },
+  { connector: 'slack', tools: ['list_channels', 'search'] },
+]
 const hex = (n: number) => Array.from(crypto.getRandomValues(new Uint8Array(n)), (b) => b.toString(16).padStart(2, '0')).join('')
 // Connector policy (Settings, Policies): the example rules of deploy/policy/examples as the gateway describes them, with
 // one more check on Greenhouse that has no words, to show a check only its Rego says.
@@ -1683,15 +1702,27 @@ window.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
   if (key === 'POST /api/jobs') return reply(201, printTimeDetail)
   // ?jobs=none: no workflows, for Home's empty "Today".
   if (key === 'GET /api/jobs') return reply(200, { items: aiParams.get('jobs') === 'none' ? [] : [weeklyView, printTimeDetail, ...todayJobs()] })
-  if (key === 'GET /api/jobs/weekly-report') return reply(200, weekly)
+  const weeklyNow = () => ({
+    ...weekly,
+    connectors: weeklyGrant.map((g) => {
+      const c = connectors.find((x) => x.slug === g.connector)
+      const conn = c && c.enabled ? mockConnections[c.id] : undefined
+      return { ...g, name: c?.name ?? g.connector, status: conn ? conn.status : 'not_connected' }
+    }),
+  })
+  if (key === 'GET /api/jobs/weekly-report') return reply(200, weeklyNow())
+  if (key === 'PUT /api/jobs/weekly-report/connectors') {
+    weeklyGrant = (await req.json()).connectors
+    return reply(200, weeklyNow())
+  }
   if (key === 'PUT /api/jobs/weekly-report/env') {
     weekly.env = (await req.json()).env
-    return reply(200, weekly)
+    return reply(200, weeklyNow())
   }
   if (key === 'PUT /api/jobs/weekly-report/size') {
     const body = await req.json()
     Object.assign(weekly, { size: body.size ?? '', resources: body.resources })
-    return reply(200, weekly)
+    return reply(200, weeklyNow())
   }
   if (key === 'GET /api/jobs/print-the-time') return reply(200, printTimeDetail)
   if (key === 'POST /api/jobs/print-the-time/run') return reply(201, { ...weeklyDetail.runs[1], id: 'run-1', outcome: 'Running' })
