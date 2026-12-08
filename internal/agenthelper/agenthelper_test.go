@@ -305,8 +305,9 @@ func TestThereIsNoFramesRoute(t *testing.T) {
 	}
 }
 
-// A job run's helper serves only MCPPath, and names the run with every call
-// in connectors.JobRunHeader, over whatever run the caller named.
+// A job run's helper without a model serves only MCPPath, and names the run
+// with every call in connectors.JobRunHeader, over whatever run the caller
+// named.
 func TestAJobRunsHelperServesOnlyMCPForItsRun(t *testing.T) {
 	var got seen
 	var run string
@@ -315,8 +316,7 @@ func TestAJobRunsHelperServesOnlyMCPForItsRun(t *testing.T) {
 	}))
 	t.Cleanup(srv.Close)
 	api, _ := url.Parse(srv.URL)
-	model, _ := url.Parse(srv.URL + "/v1")
-	h := Handler(Config{API: api, Token: "connectors-token", Model: model, ModelKey: "model-key", JobRun: "nightly-ab12", Log: quiet()})
+	h := Handler(Config{API: api, Token: "connectors-token", JobRun: "nightly-ab12", Log: quiet()})
 	rec := do(t, h, "POST", MCPPath, map[string]string{connectors.JobRunHeader: "someone-elses-run", "Authorization": "Bearer stolen"})
 	if rec.Code != 200 || got.path != MCPPath || got.auth != "Bearer connectors-token" || run != "nightly-ab12" {
 		t.Fatalf("status %d, upstream %+v with run %q", rec.Code, got, run)
@@ -326,6 +326,29 @@ func TestAJobRunsHelperServesOnlyMCPForItsRun(t *testing.T) {
 		if rec := do(t, h, "POST", p, nil); rec.Code != http.StatusNotFound || got.path != "" {
 			t.Errorf("%s: status %d, upstream got %+v", p, rec.Code, got)
 		}
+	}
+}
+
+// A job run's helper given the gateway's model endpoint (a job with an agent
+// block) serves it under ModelPrefix too, with the job's connectors token
+// and the run's header, never a model key; the API stays closed.
+func TestAJobRunsHelperServesTheGatewaysModelForItsRun(t *testing.T) {
+	var got seen
+	var run string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		got, run = seen{method: r.Method, path: r.URL.Path, auth: r.Header.Get("Authorization")}, r.Header.Get(connectors.JobRunHeader)
+	}))
+	t.Cleanup(srv.Close)
+	api, _ := url.Parse(srv.URL)
+	model, _ := url.Parse(srv.URL + "/api/ai/openai/v1")
+	h := Handler(Config{API: api, Token: "connectors-token", Model: model, ModelKey: "model-key", JobRun: "nightly-ab12", Log: quiet()})
+	rec := do(t, h, "POST", ModelPrefix+"/chat/completions", map[string]string{connectors.JobRunHeader: "someone-elses-run", "Authorization": "Bearer stolen"})
+	if rec.Code != 200 || got.path != "/api/ai/openai/v1/chat/completions" || got.auth != "Bearer connectors-token" || run != "nightly-ab12" {
+		t.Fatalf("status %d, upstream %+v with run %q", rec.Code, got, run)
+	}
+	got = seen{}
+	if rec := do(t, h, "GET", "/api/me", nil); rec.Code != http.StatusNotFound || got.path != "" {
+		t.Fatalf("/api/me: status %d, upstream got %+v", rec.Code, got)
 	}
 }
 

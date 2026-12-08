@@ -9,9 +9,11 @@
 // (under ModelPrefix), nothing else, so it is no open proxy. It logs each request's
 // method and path, never a header or a body.
 //
-// A run of a job with a connector grant has the helper too, in job mode
-// (Config.JobRun): it holds the job's connectors token, serves MCPPath
-// alone, and names its run in connectors.JobRunHeader on every call.
+// A run of a job with a connector grant or an agent block has the helper
+// too, in job mode (Config.JobRun): it holds the job's connectors token,
+// serves MCPPath and, given the gateway's model endpoint (Config.Model),
+// ModelPrefix with that same token, nothing else, and names its run in
+// connectors.JobRunHeader on every call.
 package agenthelper
 
 import (
@@ -49,8 +51,9 @@ type Config struct {
 	Model    *url.URL
 	ModelKey string
 	// JobRun is the handle of the job run the helper serves, in job mode:
-	// set, the helper serves MCPPath alone and sends JobRun in
-	// connectors.JobRunHeader with every call, over any the caller sent.
+	// set, the helper serves MCPPath and, when Model is set, ModelPrefix,
+	// both with Token, and sends JobRun in connectors.JobRunHeader with
+	// every call, over any the caller sent.
 	JobRun string
 	Log    *slog.Logger
 }
@@ -141,16 +144,24 @@ func (c Config) routeOf(p string) (route, bool) {
 	}
 	switch {
 	case c.JobRun != "":
-		if c.Token != "" && p == MCPPath {
+		switch {
+		case c.Token == "":
+		case p == MCPPath:
 			return route{target: origin(c.API), key: c.Token, path: p, run: c.JobRun}, true
+		case c.Model != nil && isModel(p):
+			// The gateway's model endpoint, with the job's own token.
+			return route{target: c.Model, key: c.Token, path: strings.TrimPrefix(p, ModelPrefix), run: c.JobRun}, true
 		}
 	case c.Token != "" && (strings.HasPrefix(p, apiPrefix) || p == MCPPath):
 		return route{target: origin(c.API), key: c.Token, path: p}, true
-	case c.Model != nil && (p == ModelPrefix || strings.HasPrefix(p, ModelPrefix+"/")):
+	case c.Model != nil && isModel(p):
 		return route{target: c.Model, key: c.ModelKey, path: strings.TrimPrefix(p, ModelPrefix)}, true
 	}
 	return route{}, false
 }
+
+// isModel reports whether p is under ModelPrefix.
+func isModel(p string) bool { return p == ModelPrefix || strings.HasPrefix(p, ModelPrefix+"/") }
 
 // origin is u without its path: API paths are the gateway's own.
 func origin(u *url.URL) *url.URL {
