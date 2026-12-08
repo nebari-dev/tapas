@@ -649,7 +649,7 @@ func TestEnginesComeFromTheRegistry(t *testing.T) {
 			t.Errorf("engine %+v", e)
 		}
 	}
-	if strings.Join(ids, ",") != "bash,command,marimo,papermill" {
+	if strings.Join(ids, ",") != "agent,bash,command,marimo,papermill" {
 		t.Errorf("ids %v", ids)
 	}
 	b, _ := json.Marshal(got.Items)

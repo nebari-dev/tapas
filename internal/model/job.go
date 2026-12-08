@@ -350,6 +350,12 @@ func (j *Job) ValidateUpdate(old *Job) error {
 	return v.merge(j.Validate())
 }
 
+// CallsAsOwner says whether the job's runs act as its owner through the
+// gateway: they call connector tools of its grant, or the platform model
+// for its agent block. Such a job holds a credential, gets the connectors
+// token and runs with the agent helper.
+func (s *JobSpec) CallsAsOwner() bool { return len(s.Connectors) > 0 || s.Agent != nil }
+
 // RunsCommand says whether the job runs typed text (engine command or bash)
 // instead of a file.
 func (s *JobSpec) RunsCommand() bool { return s.Engine == "command" || s.Engine == "bash" }

@@ -104,6 +104,8 @@ type jobBody struct {
 	Environment *environments.EnvironmentPick `json:"environment,omitempty" doc:"Run in this pixi environment from GET /api/environments, on create; its newest version is copied in now"`
 	// Connectors are read only when the job is made, like Env.
 	Connectors []ConnectorGrant `json:"connectors,omitempty" maxItems:"8" doc:"Connector tools each run may call as you, on create; each a tool your admin set to read. Change them later with PUT /api/jobs/{name}/connectors"`
+	// Agent is read only when the job is made, like Connectors.
+	Agent *JobAgentBody `json:"agent,omitempty" doc:"What a job of engine agent asks the coding agent on every run, on create; required for engine agent and taken by no other. Change it later with PUT /api/jobs/{name}/agent"`
 }
 
 // ConnectorGrant is one connector of a job's grant and the tools of it the
@@ -544,7 +546,8 @@ func (s *API) createFor(ctx context.Context, u authz.Principal, b *jobBody) (*jo
 	if job.Spec.Connectors, err = s.Connectors.CheckGrant(ctx, u, grantOf(b.Connectors)); err != nil {
 		return nil, err
 	}
-	if err := envvars.AgentCreate(ctx, nil, job, tpl, len(bindings) > 0 || len(job.Spec.Connectors) > 0); err != nil {
+	job.Spec.Agent = agentOf(b.Agent)
+	if err := envvars.AgentCreate(ctx, nil, job, tpl, len(bindings) > 0 || job.Spec.CallsAsOwner()); err != nil {
 		return nil, err
 	}
 	env, files, err := s.Environments.Pick(ctx, b.Environment)
@@ -692,7 +695,7 @@ func (s *API) formSpec(b *jobBody, tpl *model.Template) (model.JobSpec, []proble
 	}
 
 	file, ok := templates.CleanFile(b.Source)
-	if !ok || file == "" && !isCommand {
+	if !ok || file == "" && !isCommand && b.Engine != model.JobEngineAgent {
 		bad("source", reasons.MsgFileInvalid)
 	}
 	spec.Source.Path = file
@@ -843,6 +846,8 @@ func (s *API) saveError(err error, b *jobBody) error {
 				zone = b.Schedule.TimeZone
 			}
 			add(problem.Field{Name: "schedule.timeZone", Msg: reasons.Msg(reasons.MsgTimeZoneInvalid, zone)})
+		case loc == "spec.agent" || strings.HasPrefix(loc, "spec.agent."):
+			add(problem.Field{Name: strings.TrimPrefix(loc, "spec."), Msg: reasons.Msg(reasons.MsgJobAgentInvalid, oneLine(c.Message))})
 		case strings.HasPrefix(loc, "spec.parameters["):
 			if _, err := fmt.Sscanf(loc, "spec.parameters[%d]", &i); err == nil && i >= 0 && i < len(b.Parameters) {
 				add(problem.Field{Name: fmt.Sprintf("parameters[%d]", i), Msg: reasons.Msg(reasons.MsgParamInvalid, b.Parameters[i].Name, b.Parameters[i].Type)})

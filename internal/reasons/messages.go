@@ -218,6 +218,16 @@ const (
 	MsgActionClearJobConnectors MessageCode = "ActionClearJobConnectors" // args: job display name, what it runs, template, schedule
 	MsgActionGrantJobInfo       MessageCode = "ActionGrantJobInfo"       // what the action does, for an agent
 	MsgJobOnDemand              MessageCode = "JobOnDemand"
+	// A job's agent block: what its headless coding agent run is asked.
+	MsgJobAgentInvalid       MessageCode = "JobAgentInvalid" // arg: what is wrong
+	MsgJobAgentParamInvalid  MessageCode = "JobAgentParamInvalid"
+	MsgJobAgentOwnerOnly     MessageCode = "JobAgentOwnerOnly"
+	MsgJobAgentAgentProposes MessageCode = "JobAgentAgentProposes"
+	MsgActionSetJobAgent     MessageCode = "ActionSetJobAgent"     // args: job display name, template, schedule, prompt, folder, skills, token cap, tools
+	MsgActionSetJobAgentInfo MessageCode = "ActionSetJobAgentInfo" // what the action does, for an agent
+	MsgJobAgentHomeFolder    MessageCode = "JobAgentHomeFolder"
+	MsgJobAgentNoSkills      MessageCode = "JobAgentNoSkills"
+	MsgJobAgentNoTools       MessageCode = "JobAgentNoTools"
 
 	// AI features: their states, shown in place of an answer.
 	MsgAIOff            MessageCode = "AIOff"
@@ -619,11 +629,20 @@ var messages = map[MessageCode]string{
 	MsgJobGrantToolNotRead:      "%s is not a read tool of %s. A job may call only tools your admin set to read: nobody is there to approve a change when it runs.",
 	MsgJobGrantOwnerOnly:        "Only the job's owner can choose the connector tools it may call, in the browser or with a personal token.",
 	MsgJobGrantAgentProposes:    "A coding agent cannot grant a job connector tools itself. Propose it for the person to approve: POST /api/plans with action grant-job-connectors, target the job's name and params.connectors a JSON list of {\"connector\", \"tools\"}.",
-	MsgJobChangedSinceAsked:     "The job changed after this was asked, so its connector tools were not changed. Ask again, so its owner approves what the job runs now.",
+	MsgJobChangedSinceAsked:     "The job changed after this was asked, so nothing was changed. Ask again, so its owner approves what the job runs now.",
 	MsgActionGrantJobConnectors: "Let the job %s (it runs %s on %s, %s) call these connector tools as you: %s. Each run calls them from that file or command as it is in your home folder when the run starts, so a later change to it is covered too",
 	MsgActionClearJobConnectors: "Stop the job %s (it runs %s on %s, %s) from calling any connector tools",
 	MsgActionGrantJobInfo:       "Let one of the person's jobs call connector tools as them when it runs, only tools the admin set to read; an empty list takes the grant away. The list replaces the job's grant",
 	MsgJobOnDemand:              "on demand only",
+	MsgJobAgentInvalid:          "The agent's settings are not valid: %s.",
+	MsgJobAgentParamInvalid:     "Give agent as a JSON object {\"prompt\", \"folder\", \"skills\", \"maxTokens\"}, and connectors, when given, as a JSON list of {\"connector\", \"tools\"}.",
+	MsgJobAgentOwnerOnly:        "Only the job's owner can set what its coding agent is asked, in the browser or with a personal token.",
+	MsgJobAgentAgentProposes:    "A coding agent cannot set a job's agent itself. Propose it for the person to approve: POST /api/plans with action set-job-agent, target the job's name, params.agent a JSON object {\"prompt\", \"folder\", \"skills\", \"maxTokens\"} and, optionally, params.connectors a JSON list of {\"connector\", \"tools\"}.",
+	MsgActionSetJobAgent:        "Let the job %s (on %s, %s) run a coding agent on the platform model, asked: %q. It works in %s with skills %s, uses at most %d tokens a run, and calls these connector tools as you: %s",
+	MsgActionSetJobAgentInfo:    "Set what one of the person's jobs of engine agent asks its coding agent on every run (prompt, folder, skills, token cap) and, optionally, the connector tools it may call (read tools only). The run uses the platform model",
+	MsgJobAgentHomeFolder:       "the home folder",
+	MsgJobAgentNoSkills:         "none",
+	MsgJobAgentNoTools:          "none",
 	MsgActionAttachSecret:       "Give %s your secret %s as %s (it restarts)",
 	MsgActionAttachSecretInfo:   "Give one of your apps one of your secrets as an environment variable, by the secret's name; nobody sees the value",
 	MsgActionDetachSecret:       "Stop giving your secret %s as %s to %s (it restarts)",

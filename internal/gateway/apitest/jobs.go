@@ -12,6 +12,7 @@ import (
 	"github.com/nebari-dev/javo/internal/core/registry"
 	"github.com/nebari-dev/javo/internal/gateway/gatewaytest"
 	"github.com/nebari-dev/javo/internal/jobs/engine"
+	"github.com/nebari-dev/javo/internal/jobs/engines/agent"
 	"github.com/nebari-dev/javo/internal/jobs/engines/bash"
 	"github.com/nebari-dev/javo/internal/jobs/engines/command"
 	"github.com/nebari-dev/javo/internal/jobs/engines/marimo"
@@ -25,6 +26,7 @@ func TestEngines() *engine.Registry {
 	r.Register(marimo.New())
 	r.Register(command.New())
 	r.Register(bash.New())
+	r.Register(agent.New())
 	return r
 }
 

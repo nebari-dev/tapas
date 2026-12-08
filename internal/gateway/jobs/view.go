@@ -176,6 +176,9 @@ type JobDetail struct {
 	// Connectors are the job's grant: the connector tools its runs may call
 	// as its owner, with the owner's connection to each.
 	Connectors []gwconnectors.GrantedConnector `json:"connectors"`
+	// Agent is what a job of engine agent asks the coding agent; absent for
+	// every other job.
+	Agent *JobAgentBody `json:"agent,omitempty"`
 }
 
 // failedOutcomes are the run outcomes that put a job in "needs your attention".
@@ -302,7 +305,7 @@ func jobDetail(j *model.Job, runs []model.Run) JobDetail {
 		JobView: jobView(j, runs), Kernel: j.Spec.Kernel, Parameters: []templates.JobParam{},
 		Run:    JobRunBody{Retries: j.Spec.Run.Retries},
 		Notify: JobNotifyBody{OnFailure: new(ptr.Deref(j.Spec.Notify.OnFailure, true)), OnSuccess: j.Spec.Notify.OnSuccess},
-		Runs:   []RunView{}, Env: []envvars.EnvVar{},
+		Runs:   []RunView{}, Env: []envvars.EnvVar{}, Agent: agentView(j.Spec.Agent),
 	}
 	if t := j.Spec.Run.Timeout; t != nil {
 		out.Run.Timeout = t.Duration.String()
