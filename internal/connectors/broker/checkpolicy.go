@@ -84,14 +84,17 @@ func (c *call) policyInput() (policy.Input, bool) {
 		in.Approval = &policy.Approval{Plan: c.plan, By: c.caller.Principal.ID}
 	}
 	if c.job != nil {
-		jobInput(&in, c.job)
+		jobInput(&in, c.job, c.caller.Token.ID)
 	}
 	return in, true
 }
 
 // agentOf is what made a call for caller.
 func agentOf(caller connectors.Caller) policy.Agent {
-	a := policy.Agent{Name: caller.Agent, Token: caller.Token.ID}
+	a := policy.Agent{Kind: policy.AgentPerson, Name: caller.Agent, Token: caller.Token.ID}
+	if caller.AgentApp {
+		a.Kind = policy.AgentCoding
+	}
 	if app := caller.Token.App; app != nil {
 		a.App = app.Name
 	}

@@ -150,7 +150,7 @@ deny contains rego.metadata.rule() if {
 	input.phase == "propose"
 	input.who.person == "alice"
 	input.who.groups == ["recruiting"]
-	input.agent == {"name": "helper", "app": "helper-1", "token": "t-1"}
+	input.agent == {"kind": "agent", "name": "helper", "app": "helper-1", "token": "t-1"}
 	input.where == {"connector": "slack", "tool": "post", "mode": "write"}
 	input.what.arguments.big == 12345678901234567890
 	input.what.arguments.text == "hi"
@@ -161,7 +161,7 @@ deny contains rego.metadata.rule() if {
 	in := policy.Input{
 		Checkpoint: policy.CheckpointToolCall, Phase: policy.PhasePropose,
 		Who:   policy.Who{Person: "alice", Groups: []string{"recruiting"}},
-		Agent: policy.Agent{Name: "helper", App: "helper-1", Token: "t-1"},
+		Agent: policy.Agent{Kind: policy.AgentCoding, Name: "helper", App: "helper-1", Token: "t-1"},
 		Where: policy.Where{Connector: "slack", Tool: "post", Mode: "write"},
 		What:  policy.What{Arguments: json.RawMessage(`{"big":12345678901234567890,"text":"hi"}`)},
 	}

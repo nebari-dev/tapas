@@ -398,7 +398,7 @@ What each promoted component contract promises today, in the code as it is now. 
 
 ### Connector policy input: `job`, `run` and `grant` for a scheduled job's call
 **Owner:** `internal/connectors/policy` (`Input.Job`, `Input.Run`, `Input.Grant`), `internal/connectors/policy/opa` (`inputSchema`) · **Consumers:** rule authors (`site/src/content/docs/admin/connector-policy.md`, "What the rules see") (verified: `rg -n 'input\.(job|run|grant)' deploy site internal`)
-**Promises:** for a call a scheduled job's run makes with its granted tools, the input has `job` (`id`, `name`), `run` (`id`, `trigger`: `schedule` or `manual`) and `grant` (`connectors`: a list of `{connector, tools}`), and `agent` is empty. For any other call the three are absent. A rule that reads them loads under the strict input schema. A job's call is always in phase `read`; `require_approval` denies it.
+**Promises:** for a call a scheduled job's run makes with its granted tools, the input has `job` (`id`, `name`), `run` (`id`, `trigger`: `schedule` or `manual`) and `grant` (`connectors`: a list of `{connector, tools}`), and `agent` is `{"kind": "job", "token": <the job's token id>}`. For any other call the three are absent, and `agent.kind` is `person` (a personal token) or `agent` (a coding agent app's token); a plan being applied keeps the kind recorded when it was proposed (empty for one proposed before kinds were recorded). A rule that reads them loads under the strict input schema. A job's call is always in phase `read`; `require_approval` denies it.
 **Errors:** none.
 **Since:** 2026-12-08 (nebari-dev/tapas#132)
 

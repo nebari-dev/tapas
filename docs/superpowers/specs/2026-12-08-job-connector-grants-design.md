@@ -38,7 +38,7 @@ G7. **Policy input.** These fields are set only for a job's call; otherwise they
 - `input.run`: `{id, trigger}` (`schedule` or `manual`)
 - `input.grant`: `{connectors: [{connector, tools}]}`
 
-`input.agent` is empty for a job's call. The strict OPA input schema names the new fields.
+`input.agent` is `{kind: "job", token: <the job token id>}` for a job's call, and `agent.kind` is `person` or `agent` for any other, so a rule can never mistake a job for the person. The strict OPA input schema names the new fields.
 
 G8. **Runs record their calls.** The table `job_run_tool_calls(run_id, connector, tool, outcome, calls, last_at)` gets one row per (run, connector, tool, outcome), counted up on each call in the same step that writes the audit row. The audit row's detail gains `job` and `run`. `GET /api/jobs/{name}` shows each run's calls (`connectorCalls`).
 

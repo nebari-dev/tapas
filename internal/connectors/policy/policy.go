@@ -48,7 +48,7 @@ type Input struct {
 	Approval *Approval `json:"approval,omitempty"`
 	// Job, Run and Grant are set only for a scheduled job's call: the job,
 	// the run making the call, and the tools its owner granted the job.
-	// Agent is then empty.
+	// Agent.Kind is then AgentJob.
 	Job   *Job   `json:"job,omitempty"`
 	Run   *Run   `json:"run,omitempty"`
 	Grant *Grant `json:"grant,omitempty"`
@@ -87,12 +87,26 @@ type Who struct {
 // Agent is what made the call: the coding agent app's short and object
 // names (empty for a personal token) and the token. What the MCP client
 // calls itself is left out: the client chooses it, so no rule may rest on
-// it. A scheduled job's call has no agent: it is told by Input.Job.
+// it. Kind says what made the call, so a rule tells a person's own token
+// from their coding agent and from a scheduled job (Input.Job).
 type Agent struct {
-	Name  string `json:"name"`
-	App   string `json:"app"`
-	Token string `json:"token"`
+	Kind  AgentKind `json:"kind"`
+	Name  string    `json:"name"`
+	App   string    `json:"app"`
+	Token string    `json:"token"`
 }
+
+// AgentKind is what made a call.
+type AgentKind string
+
+const (
+	// AgentPerson is the person's own personal token.
+	AgentPerson AgentKind = "person"
+	// AgentCoding is the token of the person's coding agent app.
+	AgentCoding AgentKind = "agent"
+	// AgentJob is a scheduled job's run, with its granted tools.
+	AgentJob AgentKind = "job"
+)
 
 // Where is the connector, its tool, and the tool's mode ("read" or "write")
 // as the admin set it.

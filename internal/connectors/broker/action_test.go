@@ -182,7 +182,7 @@ func TestApplyingTellsThePolicyWhoProposedAndThatItIsApproved(t *testing.T) {
 		t.Fatalf("asked %d times: %+v", len(r.seen), r.seen)
 	}
 	planned, applied := r.seen[0], r.seen[1]
-	wantAgent := policy.Agent{Name: "helper", App: "helper-1", Token: "t-1"}
+	wantAgent := policy.Agent{Kind: policy.AgentCoding, Name: "helper", App: "helper-1", Token: "t-1"}
 	if planned.Phase != policy.PhasePropose || planned.Agent != wantAgent || planned.Approval != nil {
 		t.Fatalf("planning saw %+v", planned)
 	}

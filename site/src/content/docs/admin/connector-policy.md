@@ -38,6 +38,7 @@ Each check gives the rules one input document, the same shape at every phase. Wh
     "groups": ["recruiting"]
   },
   "agent": {
+    "kind": "agent",
     "name": "helper",
     "app": "helper-1",
     "token": "t-1"
@@ -63,6 +64,7 @@ Each check gives the rules one input document, the same shape at every phase. Wh
 | `checkpoint` | Always `tool_call` for now. |
 | `phase` | `read`, `propose` or `apply` (see above). |
 | `who.person`, `who.groups` | The person the agent acts for, and their groups. |
+| `agent.kind` | What made the call: `person` (the person's own personal token), `agent` (their coding agent app) or `job` (a scheduled job's run, see `job` below). Rules written before jobs could call connectors may read an empty `agent.name` as "the person": a job's call has an empty name too, so check `agent.kind` instead. |
 | `agent.name` | The short name of the coding agent app that made the call; empty for a personal token. Its owner chooses it, so a rule that names a kind of agent by it can be sidestepped by renaming the app. |
 | `agent.app` | The name of the app the token belongs to; empty for a personal token. Chosen by its owner too. |
 | `agent.token` | The id of the token that made the call. |
@@ -71,7 +73,7 @@ Each check gives the rules one input document, the same shape at every phase. Wh
 | `what.arguments` | The tool's arguments, a JSON object. |
 | `findings` | What detectors spotted in the arguments. No detector exists yet, so it is always empty; rules may already match on it. |
 | `approval` | Only at `apply`: the approved plan and who approved it. Absent in the other phases. |
-| `job.id`, `job.name` | Only for a scheduled job's call: the job's id and short name. Absent otherwise. `agent` is then empty. |
+| `job.id`, `job.name` | Only for a scheduled job's call: the job's id and short name. Absent otherwise. `agent.kind` is then `job` and `agent.token` the job's token. |
 | `run.id`, `run.trigger` | Only for a job's call: the run making it, and `schedule` or `manual` for what started it. |
 | `grant.connectors` | Only for a job's call: the tools the job's owner granted it, as `[{"connector": "github", "tools": ["search_issues"]}]`. |
 

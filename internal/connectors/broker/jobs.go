@@ -111,9 +111,9 @@ func (b *Broker) identifyJob(ctx context.Context, c *call) *sdk.CallToolResult {
 }
 
 // jobInput adds j to the policy's input of its call (G7): the job, its run
-// and its grant, and no agent.
-func jobInput(in *policy.Input, j *JobCall) {
-	in.Agent = policy.Agent{}
+// and its grant, made by a job with its token.
+func jobInput(in *policy.Input, j *JobCall, tok string) {
+	in.Agent = policy.Agent{Kind: policy.AgentJob, Token: tok}
 	in.Job = &policy.Job{ID: j.JobID, Name: j.JobName}
 	in.Run = &policy.Run{ID: j.RunID, Trigger: j.Trigger}
 	grant := &policy.Grant{Connectors: []policy.GrantedConnector{}}

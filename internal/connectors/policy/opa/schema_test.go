@@ -13,7 +13,7 @@ import (
 var full = policy.Input{
 	Checkpoint: policy.CheckpointToolCall, Phase: policy.PhaseApply,
 	Who:      policy.Who{Person: "alice", Groups: []string{"recruiting"}},
-	Agent:    policy.Agent{Name: "helper", App: "helper-1", Token: "t-1"},
+	Agent:    policy.Agent{Kind: policy.AgentCoding, Name: "helper", App: "helper-1", Token: "t-1"},
 	Where:    policy.Where{Connector: "slack", Tool: "post", Mode: "write"},
 	What:     policy.What{Arguments: json.RawMessage(`{"text":"hi"}`)},
 	Findings: []policy.Finding{{Detector: "ssn", Path: "what.arguments.text"}},

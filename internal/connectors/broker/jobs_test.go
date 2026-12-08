@@ -159,7 +159,8 @@ func TestAJobsTemplateTokenIsStillRefused(t *testing.T) {
 	}
 }
 
-// The policy is told the job, its run and its grant, and no agent. A rule
+// The policy is told the job, its run and its grant, and that a job, not a
+// person or their agent, makes the call. A rule
 // that wants the call approved denies it: nobody is there to approve.
 func TestAJobsCallIsAskedOfThePolicyAndNeverBecomesAPlan(t *testing.T) {
 	t.Parallel()
@@ -170,7 +171,7 @@ func TestAJobsCallIsAskedOfThePolicyAndNeverBecomesAPlan(t *testing.T) {
 	if in.Job == nil || *in.Job != (policy.Job{ID: f.job.ID, Name: "nightly"}) ||
 		in.Run == nil || *in.Run != (policy.Run{ID: f.run.ID, Trigger: "schedule"}) ||
 		in.Grant == nil || len(in.Grant.Connectors) != 1 || !slices.Equal(in.Grant.Connectors[0].Tools, []string{"echo"}) ||
-		in.Agent != (policy.Agent{}) || in.Phase != policy.PhaseRead {
+		in.Agent != (policy.Agent{Kind: policy.AgentJob, Token: f.caller("nightly-1").Token.ID}) || in.Phase != policy.PhaseRead {
 		t.Fatalf("input %+v", in)
 	}
 

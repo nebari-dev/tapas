@@ -395,7 +395,7 @@ func TestPolicyIsAskedBeforeARead(t *testing.T) {
 	want := policy.Input{
 		Checkpoint: policy.CheckpointToolCall, Phase: policy.PhaseRead,
 		Who:   policy.Who{Person: "alice", Groups: []string{"sales"}},
-		Agent: policy.Agent{Token: "t-1"}, // not the client's own name for itself: it chooses it
+		Agent: policy.Agent{Kind: policy.AgentPerson, Token: "t-1"}, // not the client's own name for itself: it chooses it
 		Where: policy.Where{Connector: "fake", Tool: "echo", Mode: "read"},
 		What:  policy.What{Arguments: json.RawMessage(`{"text":"hello"}`)},
 	}
