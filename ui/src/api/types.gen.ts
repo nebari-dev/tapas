@@ -1469,6 +1469,25 @@ export type MemoryView = {
     updatedAt: string;
 };
 
+export type ModelUsageView = {
+    /**
+     * The job's cap on a run's input and output tokens together, as it is now
+     */
+    maxTokens: number;
+    /**
+     * Model requests the gateway forwarded for the run
+     */
+    requests: number;
+    /**
+     * Input tokens the provider reported
+     */
+    tokensIn: number;
+    /**
+     * Output tokens the provider reported
+     */
+    tokensOut: number;
+};
+
 export type MyConnector = {
     /**
      * The catalogue entry it was made from, for its vendor's logo; empty for a custom one
@@ -2076,6 +2095,10 @@ export type RunView = {
      * Plain text from the run; never markup
      */
     message?: string;
+    /**
+     * The run's use of the platform model against its token cap; in the detail of a job with an agent only
+     */
+    modelUsage?: ModelUsageView;
     outcome: string;
     /**
      * The run folder, relative to the home folder

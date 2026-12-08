@@ -409,8 +409,13 @@ func (s *API) detail(ctx context.Context, job *model.Job) (*jobOutput, error) {
 	if err != nil {
 		return nil, problem.Internal("list runs' connector calls", err)
 	}
+	usage, err := s.DB.Jobs().JobModelUsage(ctx, job.ID)
+	if err != nil {
+		return nil, problem.Internal("list runs' model usage", err)
+	}
 	out := &jobOutput{Body: jobDetail(job, runs)}
 	withConnectorCalls(out.Body.Runs, calls)
+	withModelUsage(out.Body.Runs, job, usage)
 	out.Body.Env = envvars.View(ctx, job.Owner, job.Spec.Env, bound)
 	out.Body.Environment = environments.ViewOf(job.Spec.Environment)
 	out.Body.Size, out.Body.Resources = s.Shown(job.Size, job.Resources)

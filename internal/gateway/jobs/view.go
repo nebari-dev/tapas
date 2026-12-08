@@ -72,6 +72,29 @@ type RunView struct {
 	// ConnectorCalls are the run's connector tool calls, in a job's
 	// detail only.
 	ConnectorCalls []ConnectorCallView `json:"connectorCalls,omitempty" doc:"The run's calls of its job's granted connector tools, by tool and outcome; in a job's detail only, absent when it made none"`
+	// ModelUsage is the run's use of the platform model, in the detail of
+	// an agent job only.
+	ModelUsage *ModelUsageView `json:"modelUsage,omitempty" doc:"The run's use of the platform model against its token cap; in the detail of a job with an agent only"`
+}
+
+// ModelUsageView is a run's use of the platform model.
+type ModelUsageView struct {
+	Requests  int64 `json:"requests" doc:"Model requests the gateway forwarded for the run"`
+	TokensIn  int64 `json:"tokensIn" doc:"Input tokens the provider reported"`
+	TokensOut int64 `json:"tokensOut" doc:"Output tokens the provider reported"`
+	MaxTokens int64 `json:"maxTokens" doc:"The job's cap on a run's input and output tokens together, as it is now"`
+}
+
+// withModelUsage adds to each of runs of job, when it has an agent, its
+// model use (by run id) and the job's cap.
+func withModelUsage(runs []RunView, job *model.Job, usage map[string]store.RunModelUsage) {
+	if job.Spec.Agent == nil {
+		return
+	}
+	for i := range runs {
+		u := usage[runs[i].ID]
+		runs[i].ModelUsage = &ModelUsageView{Requests: u.Requests, TokensIn: u.TokensIn, TokensOut: u.TokensOut, MaxTokens: job.Spec.Agent.TokenCap()}
+	}
 }
 
 // ConnectorCallView is how many of a run's calls of one connector tool

@@ -3914,6 +3914,38 @@
         ],
         "type": "object"
       },
+      "ModelUsageView": {
+        "additionalProperties": false,
+        "properties": {
+          "maxTokens": {
+            "description": "The job's cap on a run's input and output tokens together, as it is now",
+            "format": "int64",
+            "type": "integer"
+          },
+          "requests": {
+            "description": "Model requests the gateway forwarded for the run",
+            "format": "int64",
+            "type": "integer"
+          },
+          "tokensIn": {
+            "description": "Input tokens the provider reported",
+            "format": "int64",
+            "type": "integer"
+          },
+          "tokensOut": {
+            "description": "Output tokens the provider reported",
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "requests",
+          "tokensIn",
+          "tokensOut",
+          "maxTokens"
+        ],
+        "type": "object"
+      },
       "MyConnector": {
         "additionalProperties": false,
         "properties": {
@@ -5345,6 +5377,10 @@
           "message": {
             "description": "Plain text from the run; never markup",
             "type": "string"
+          },
+          "modelUsage": {
+            "$ref": "#/components/schemas/ModelUsageView",
+            "description": "The run's use of the platform model against its token cap; in the detail of a job with an agent only"
           },
           "outcome": {
             "type": "string"

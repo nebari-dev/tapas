@@ -302,6 +302,48 @@ func TestJobDetailRunsShowTheirConnectorCalls(t *testing.T) {
 	}
 }
 
+// Each run of an agent job shows its model use against the job's cap, a
+// run that asked nothing too; a job without an agent shows none.
+func TestJobDetailRunsShowTheirModelUsage(t *testing.T) {
+	t.Parallel()
+	weekly := apitest.JobObj(apitest.AliceID, "weekly")
+	weekly.Spec.Agent = &model.JobAgent{Prompt: "summarize my week", MaxTokens: 50000}
+	def := gatewaytest.WithRuns{Job: weekly, Runs: []model.Run{
+		{Handle: "weekly-1", Trigger: "schedule", Outcome: "Succeeded"}, {Handle: "weekly-2", Trigger: "schedule", Outcome: "Succeeded"}}}
+	plain := gatewaytest.WithRuns{Job: apitest.JobObj(apitest.AliceID, "nightly-sales"), Runs: []model.Run{
+		{Handle: "nightly-sales-1", Trigger: "schedule", Outcome: "Succeeded"}}}
+	f := apitest.JobFixture(t, apitest.Options{}, def, plain)
+	runs := f.RunsOf(apitest.AliceID, "weekly")
+	used := runs[0].ID
+	for _, u := range [][2]int64{{100, 20}, {120, 30}} {
+		if err := f.Db.Jobs().AddModelUsage(context.Background(), used, u[0], u[1], time.Now()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	type usage struct{ Requests, TokensIn, TokensOut, MaxTokens int64 }
+	type detail struct {
+		Runs []struct {
+			ID         string
+			ModelUsage *usage
+		}
+	}
+	got := apitest.Decode[detail](t, f.Do("GET", "/api/jobs/weekly", "", f.Session(apitest.AliceID)))
+	want := map[string]usage{used: {2, 220, 50, 50000}, runs[1].ID: {0, 0, 0, 50000}}
+	if len(got.Runs) != 2 {
+		t.Fatalf("runs %+v", got.Runs)
+	}
+	for _, r := range got.Runs {
+		if r.ModelUsage == nil || *r.ModelUsage != want[r.ID] {
+			t.Errorf("run %s model usage %+v, want %+v", r.ID, r.ModelUsage, want[r.ID])
+		}
+	}
+	for _, r := range apitest.Decode[detail](t, f.Do("GET", "/api/jobs/nightly-sales", "", f.Session(apitest.AliceID))).Runs {
+		if r.ModelUsage != nil {
+			t.Errorf("a job without an agent: run %s model usage %+v", r.ID, r.ModelUsage)
+		}
+	}
+}
+
 func TestPauseSetsThePausedFlag(t *testing.T) {
 	t.Parallel()
 	def := apitest.JobObj(apitest.AliceID, "nightly-sales")
