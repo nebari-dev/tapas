@@ -163,8 +163,8 @@ type verdict struct {
 	size sizes.Size
 	// api is the owner's API token of a job whose template gives one.
 	api API
-	// connectors is the bundle of the job's connectors token (Inputs).
-	connectors string
+	// connectors is the job's connectors token (Inputs.Connectors).
+	connectors API
 	// env is the files of the job's environment; nil when it names none.
 	env *model.EnvironmentFiles
 	// maker is the coding agent that made the job (Inputs.Maker).
@@ -295,10 +295,14 @@ func (r *Reconciler) assess(ctx context.Context, job *model.Job, now time.Time) 
 	var onHost *workspace.RunOnHost
 	if r.Host != nil {
 		// As processes of this machine: its pixi installs environments,
-		// and a template that needs an image cannot run.
+		// and a template that needs an image cannot run, nor a job with a
+		// connector grant.
 		host := r.Host(jobRef(job))
 		var no *executor.UnsupportedError
 		on, err := workspace.PlanRunOnHost(&host, v.layout, &tpl, job.Spec.Environment != nil)
+		if err == nil {
+			err = connectorsOnHost(job)
+		}
 		if onHost = &on; errors.As(err, &no) {
 			log.FromContext(ctx).Info("job blocked: its runs cannot be processes of this machine", "job", job.Name, "why", no.Error())
 			return verdict{phase: model.JobPhaseBlocked, code: reasons.TemplateInvalid}, nil
@@ -1068,21 +1072,20 @@ func (r *Reconciler) syncToken(ctx context.Context, job *model.Job, tpl *model.T
 }
 
 // syncConnectorToken gives a job with a connector grant its owner's token
-// of scope connectors, kept in a bundle of the job apart from its API token,
-// and returns that bundle's name; a job whose grant is empty has it revoked
-// and gets "".
-func (r *Reconciler) syncConnectorToken(ctx context.Context, job *model.Job) (string, error) {
+// of scope connectors, kept in a bundle of the job apart from its API token;
+// a job whose grant is empty has it revoked and gets the zero API.
+func (r *Reconciler) syncConnectorToken(ctx context.Context, job *model.Job) (API, error) {
 	name := connectorsSecretName(job)
 	if len(job.Spec.Connectors) == 0 {
-		return "", r.dropToken(ctx, job, name)
+		return API{}, r.dropToken(ctx, job, name)
 	}
 	if r.Tokens == nil {
-		return "", errors.New("the job has a connector grant, but the controller has no token store")
+		return API{}, errors.New("the job has a connector grant, but the controller has no token store")
 	}
 	if err := r.keepToken(ctx, job, jobToken{bundle: name, name: "job " + job.Name + " connectors", scope: token.ScopeConnectors}); err != nil {
-		return "", fmt.Errorf("the job's connectors token: %w", err)
+		return API{}, fmt.Errorf("the job's connectors token: %w", err)
 	}
-	return name, nil
+	return API{URL: r.APIURL, Internal: r.APIInternalURL, Secret: name}, nil
 }
 
 // keepToken makes t once and keeps it in its bundle: a bundle that already

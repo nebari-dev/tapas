@@ -1,6 +1,7 @@
 package jobs
 
 import (
+	"slices"
 	"testing"
 
 	corev1 "k8s.io/api/core/v1"
@@ -70,6 +71,14 @@ func TestAJobWithAGrantGetsAConnectorsToken(t *testing.T) {
 	api := h.k8sSecret(apiSecretName(&d))
 	if api == nil || string(api.Data[APITokenKey]) == string(sec.Data[APITokenKey]) {
 		t.Fatalf("the API token is not its own: %+v", api)
+	}
+	// A run's helper, and nothing else of it, reads it from that bundle.
+	_, k := h.requestRun(d, nil)
+	pod := k.Spec.Template.Spec
+	for _, c := range slices.Concat(pod.InitContainers, pod.Containers) {
+		if reads := readsBundle(c, pod.Volumes, sec.Name); reads != (c.Name == "agent-helper") {
+			t.Fatalf("container %s reads the connectors bundle: %v", c.Name, reads)
+		}
 	}
 	// A repeat reconcile keeps it.
 	if _, err := h.rec.Reconcile(bg, d.ID); err != nil {

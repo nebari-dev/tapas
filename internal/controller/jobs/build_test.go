@@ -15,6 +15,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/utils/ptr"
 
+	"github.com/nebari-dev/javo/internal/executor"
 	"github.com/nebari-dev/javo/internal/executor/kube"
 	"github.com/nebari-dev/javo/internal/jobs/runner"
 	"github.com/nebari-dev/javo/internal/model"
@@ -22,6 +23,7 @@ import (
 	"github.com/nebari-dev/javo/internal/podspec"
 	"github.com/nebari-dev/javo/internal/sizes"
 	"github.com/nebari-dev/javo/internal/storage/podstorage"
+	"github.com/nebari-dev/javo/internal/workload"
 )
 
 func testInputs(mutate func(*model.Job)) Inputs {
@@ -549,4 +551,118 @@ func BuildManualJob(in Inputs, runID string, override map[string]string) (*batch
 		return nil, err
 	}
 	return kube.RenderRun(run, podspec.Isolation{}), nil
+}
+
+// grantInputs is testInputs of a job with a connector grant, whose template
+// also gives an API token.
+func grantInputs() Inputs {
+	in := testInputs(func(j *model.Job) {
+		j.Spec.Connectors = []model.JobConnectorGrant{{Connector: "github", Tools: []string{"search_issues"}}}
+	})
+	in.API = API{URL: "https://tapas.example.com", Internal: "http://tapas-gateway.tapas-system.svc:80", Secret: "nightly.job-api"}
+	in.Connectors = API{URL: in.API.URL, Internal: in.API.Internal, Secret: "nightly.job-connectors"}
+	return in
+}
+
+// readsBundle reports whether c has a value of the bundle in its env or
+// mounts one of volumes made of it.
+func readsBundle(c corev1.Container, volumes []corev1.Volume, bundle string) bool {
+	for _, e := range c.Env {
+		if e.ValueFrom != nil && e.ValueFrom.SecretKeyRef != nil && e.ValueFrom.SecretKeyRef.Name == bundle {
+			return true
+		}
+	}
+	for _, m := range c.VolumeMounts {
+		i := slices.IndexFunc(volumes, func(v corev1.Volume) bool { return v.Name == m.Name })
+		if i >= 0 && volumes[i].Secret != nil && volumes[i].Secret.SecretName == bundle {
+			return true
+		}
+	}
+	return false
+}
+
+func envOf(c corev1.Container, name string) *corev1.EnvVar {
+	if i := slices.IndexFunc(c.Env, func(e corev1.EnvVar) bool { return e.Name == name }); i >= 0 {
+		return &c.Env[i]
+	}
+	return nil
+}
+
+// A run of a job with a connector grant gets the agent helper as a sidecar
+// that holds the job's connectors token and names the run; the job's own
+// container gets the helper's MCP address and never the token.
+func TestARunOfAJobWithAGrantCallsConnectorsThroughTheHelper(t *testing.T) {
+	t.Parallel()
+	in := grantInputs()
+	job, err := BuildManualJob(in, "run-1", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pod := job.Spec.Template.Spec
+	main := pod.Containers[0]
+	if u := envOf(main, "TAPAS_MCP_URL"); u == nil || u.Value != "http://127.0.0.1:7690/mcp" {
+		t.Fatalf("TAPAS_MCP_URL = %+v", u)
+	}
+	for _, c := range slices.Concat(pod.InitContainers, pod.Containers) {
+		if c.Name != "agent-helper" && readsBundle(c, pod.Volumes, "nightly.job-connectors") {
+			t.Fatalf("container %s reads the connectors token", c.Name)
+		}
+	}
+	// The template's API token is the job's as before.
+	if tok := envOf(main, "JAVO_TOKEN"); tok == nil || tok.ValueFrom.SecretKeyRef.Name != "nightly.job-api" {
+		t.Fatalf("JAVO_TOKEN = %+v", tok)
+	}
+	i := slices.IndexFunc(pod.InitContainers, func(c corev1.Container) bool { return c.Name == "agent-helper" })
+	if i < 0 {
+		t.Fatalf("no helper in %+v", pod.InitContainers)
+	}
+	helper := pod.InitContainers[i]
+	if helper.RestartPolicy == nil || *helper.RestartPolicy != corev1.ContainerRestartPolicyAlways || helper.Image != "example.com/javo:9" || helper.StartupProbe == nil {
+		t.Fatalf("helper is no ready native sidecar: %+v", helper)
+	}
+	if tok := envOf(helper, "JAVO_TOKEN"); tok == nil || tok.Value != "" || tok.ValueFrom.SecretKeyRef.Name != "nightly.job-connectors" {
+		t.Fatalf("helper JAVO_TOKEN = %+v", tok)
+	}
+	if run := envOf(helper, "TAPAS_JOB_RUN"); run == nil || run.ValueFrom == nil || run.ValueFrom.FieldRef == nil || !strings.Contains(run.ValueFrom.FieldRef.FieldPath, kube.LabelJobName) {
+		t.Fatalf("helper TAPAS_JOB_RUN = %+v", run)
+	}
+	if u := envOf(helper, "JAVO_API_URL"); u == nil || u.Value != in.Connectors.Internal {
+		t.Fatalf("helper JAVO_API_URL = %+v", u)
+	}
+	if !slices.Contains(helper.Command, "--listen") || !slices.Contains(helper.Command, "127.0.0.1:7690") {
+		t.Fatalf("helper command %q", helper.Command)
+	}
+}
+
+// A job without a grant has no helper and no MCP address.
+func TestARunOfAJobWithoutAGrantHasNoHelper(t *testing.T) {
+	t.Parallel()
+	job, err := BuildManualJob(testInputs(nil), "run-1", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pod := job.Spec.Template.Spec
+	if envOf(pod.Containers[0], "TAPAS_MCP_URL") != nil || slices.ContainsFunc(pod.InitContainers, func(c corev1.Container) bool { return c.Name == "agent-helper" }) {
+		t.Fatalf("a job without a grant got the helper: %+v", pod)
+	}
+}
+
+// On a machine that runs jobs as plain processes the helper's address is
+// the machine's own and its token readable by the job's own processes, so a
+// run of a job with a grant is not planned there.
+func TestARunOfAJobWithAGrantIsNotPlannedOnAHost(t *testing.T) {
+	t.Parallel()
+	in := grantInputs()
+	in.Template.Spec.Image = ""
+	in.Layout = podstorage.Local("/home/alice", "/var/tapas/tmp", "/var/tapas/scratch", workload.User{})
+	in.Host = &workload.Host{Volumes: "/var/tapas/volumes", Files: "/var/tapas/files", Platform: "linux-64"}
+	_, err := PlanRun(in, "run-1", nil, testSlot)
+	var no *executor.UnsupportedError
+	if !errors.As(err, &no) || !strings.Contains(err.Error(), "connector") {
+		t.Fatalf("PlanRun = %v, want it unsupported for the grant", err)
+	}
+	in.Job.Spec.Connectors, in.Connectors = nil, API{}
+	if _, err := PlanRun(in, "run-1", nil, testSlot); err != nil {
+		t.Fatalf("the same job without a grant: %v", err)
+	}
 }

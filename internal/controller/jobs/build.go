@@ -14,6 +14,7 @@ import (
 
 	"github.com/nebari-dev/javo/internal/controller/secretenv"
 	"github.com/nebari-dev/javo/internal/controller/workspace"
+	"github.com/nebari-dev/javo/internal/executor"
 	"github.com/nebari-dev/javo/internal/jobs/runner"
 	"github.com/nebari-dev/javo/internal/model"
 	"github.com/nebari-dev/javo/internal/naming"
@@ -72,10 +73,11 @@ type Inputs struct {
 	// API is the owner's API token for a job whose template gives one; the
 	// zero value gives none.
 	API API
-	// Connectors is the bundle holding the token of a job with a connector
-	// grant (token.ScopeConnectors), which only the run's agent helper
-	// reads; "" for a job with none.
-	Connectors string
+	// Connectors is where the run's agent helper reaches the gateway and
+	// the bundle holding the token of a job with a connector grant
+	// (token.ScopeConnectors), which only the helper reads; the zero value
+	// for a job with none.
+	Connectors API
 	// Environment is the files of the picked environment each run installs
 	// with PixiImage (internal/pixienv); nil runs the template's own
 	// environment, if it has one.
@@ -280,6 +282,9 @@ func planRun(in Inputs, name, run, secretName string) (workload.Spec, error) {
 	}
 	src := pixienv.Source{Files: in.Environment, Default: t.Spec.Environment}
 	if host != nil {
+		if err := connectorsOnHost(d); err != nil {
+			return workload.Spec{}, err
+		}
 		// A host has the platform's files in a folder of its own.
 		if err := pixienv.AddAt(&s, "", in.RunnerImage, src, host.Environment()); err != nil {
 			return workload.Spec{}, err
@@ -296,10 +301,29 @@ func planRun(in Inputs, name, run, secretName string) (workload.Spec, error) {
 	if err := pixienv.AddWith(&s, in.PixiImage, in.RunnerImage, src, in.Envs); err != nil {
 		return workload.Spec{}, err
 	}
+	if len(d.Spec.Connectors) > 0 {
+		// Last of the steps, so it is up just before the job starts.
+		if in.Connectors.Secret == "" {
+			return workload.Spec{}, errors.New("the job has a connector grant and no connectors token")
+		}
+		workspace.AddJobRunHelper(&s, in.RunnerImage, in.Connectors.URL, in.Connectors.Internal, workload.SecretRef{Bundle: in.Connectors.Secret, Key: APITokenKey})
+	}
 	if err := madeRun(in, nil).Confine(&s); err != nil {
 		return workload.Spec{}, err
 	}
 	return s, nil
+}
+
+// connectorsOnHost is why a run of job cannot be a process of a machine:
+// its connector grant. There the helper (workspace.AddJobRunHelper) would
+// listen on the machine's own loopback and run as the job's own user, so
+// its token and address would be open to the job's code and to every other
+// run. Nil for a job with no grant.
+func connectorsOnHost(job *model.Job) error {
+	if len(job.Spec.Connectors) == 0 {
+		return nil
+	}
+	return &executor.UnsupportedError{Why: "the job calls connector tools, through a helper that keeps their token from the job's code, and only a container keeps it apart"}
 }
 
 // madeRun is what holds the runs of in's job to the limits of the coding

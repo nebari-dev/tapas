@@ -30,6 +30,10 @@ const (
 	envMCPURL = "JAVO_MCP_URL"
 	// agentHelperMCPURL holds no credential: the helper adds the token.
 	agentHelperMCPURL = "http://" + agentHelperAddr + agenthelper.MCPPath
+
+	// EnvJobMCPURL is the helper's address of Tapas's MCP endpoint in a run
+	// of a job with a connector grant (AddJobRunHelper).
+	EnvJobMCPURL = "TAPAS_MCP_URL"
 )
 
 // addAgentHelper keeps a coding agent's credentials (a template of
@@ -75,16 +79,39 @@ func addAgentHelper(s *workload.Spec, t *model.Template, runner podspec.Image, m
 		app.SetEnv(workload.Env{Name: envMCPURL, Value: agentHelperMCPURL})
 	}
 
+	addHelperStep(s, runner, append(copied, moved...))
+	app.Mounts = append(app.Mounts, workload.Mount{Volume: agentHelperVolume, Path: agentHelperDir, ReadOnly: true})
+}
+
+// AddJobRunHelper gives a run of a job with a connector grant the helper in
+// job mode: a step that stays, holding the job's connectors token (token,
+// read from its bundle and never part of the Spec) and naming the run
+// (agenthelper.JobRunEnv, the run's id) with each call it forwards to the
+// gateway (apiURL, and internalURL inside the cluster) on its MCP endpoint
+// alone. The run's main unit gets EnvJobMCPURL, the helper's address of
+// that endpoint, and neither the token nor the helper's socket.
+func AddJobRunHelper(s *workload.Spec, runner podspec.Image, apiURL, internalURL string, token workload.SecretRef) {
+	addHelperStep(s, runner, []workload.Env{
+		{Name: envURL, Value: apiURL},
+		{Name: envInternalURL, Value: internalURL},
+		{Name: envToken, From: &token},
+		{Name: agenthelper.JobRunEnv, RunID: true},
+	})
+	s.Main.SetEnv(workload.Env{Name: EnvJobMCPURL, Value: agentHelperMCPURL})
+}
+
+// addHelperStep adds the helper to s as a step that stays, running the
+// platform's image with env, serving on its socket and agentHelperAddr.
+func addHelperStep(s *workload.Spec, runner podspec.Image, env []workload.Env) {
 	s.Pull(runner.PullSecrets)
 	s.Volumes = append(s.Volumes, workload.Volume{Name: agentHelperVolume})
 	javo := "/" + model.ProductName
 	s.Steps = append(s.Steps, workload.Unit{
 		Name: AgentHelperContainer, Image: runner.Ref, ReadOnlyRoot: true, Stays: true,
 		Command: []string{javo, "agent-helper", "--socket", agentHelperSocket, "--listen", agentHelperAddr},
-		Env:     append(copied, moved...),
+		Env:     env,
 		Mounts:  []workload.Mount{{Volume: agentHelperVolume, Path: agentHelperDir}},
-		// The agent starts once the helper answers, so its first call works.
+		// Main starts once the helper answers, so its first call works.
 		Ready: &workload.Check{Exec: []string{javo, "agent-helper", "--check", "--socket", agentHelperSocket}, Tries: 30},
 	})
-	app.Mounts = append(app.Mounts, workload.Mount{Volume: agentHelperVolume, Path: agentHelperDir, ReadOnly: true})
 }

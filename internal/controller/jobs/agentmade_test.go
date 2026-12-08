@@ -137,3 +137,25 @@ func TestTheReconcilerRunsAnAgentsJobOnlyInsideTheAgentsLock(t *testing.T) {
 		t.Fatalf("the run's command = %q, want it to start with %q", c, want)
 	}
 }
+
+// A run of a job a coding agent made, locked in that agent's lock, still
+// reaches its connector tools: the helper runs outside the lock, which
+// confines the job's own command alone, and the job keeps its MCP address.
+func TestALockedRunKeepsItsConnectorsHelper(t *testing.T) {
+	t.Parallel()
+	in := madeInputs()
+	in.LockAgents = true
+	in.Job.Spec.Connectors = []model.JobConnectorGrant{{Connector: "github", Tools: []string{"search_issues"}}}
+	in.Connectors = API{URL: "https://tapas.example.com", Secret: "nightly.job-connectors"}
+	main, all, volumes := runContainers(t, in)
+	if !slices.ContainsFunc(main.Command, func(w string) bool { return strings.HasSuffix(w, "agent-lock.sh") }) {
+		t.Fatalf("the run is not locked: %q", main.Command)
+	}
+	if u := envOf(main, "TAPAS_MCP_URL"); u == nil || u.Value != "http://127.0.0.1:7690/mcp" || readsBundle(main, volumes, "nightly.job-connectors") {
+		t.Fatalf("main env %+v", main.Env)
+	}
+	i := slices.IndexFunc(all, func(c corev1.Container) bool { return c.Name == "agent-helper" })
+	if i < 0 || slices.ContainsFunc(all[i].Command, func(w string) bool { return strings.HasSuffix(w, "agent-lock.sh") }) {
+		t.Fatalf("helper missing or locked in: %+v", all)
+	}
+}
