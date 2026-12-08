@@ -146,6 +146,12 @@ const (
 	// ConnectorNotConnected: the run called a connector tool its job was
 	// granted, and the owner had no usable connection to that connector.
 	ConnectorNotConnected Code = "ConnectorNotConnected"
+	// AgentTokenCapReached: a job's headless agent run used up its token
+	// cap (agent.maxTokens) and the gateway refused its next model call.
+	AgentTokenCapReached Code = "AgentTokenCapReached"
+	// AgentModelUnavailable: a job's headless agent run had no platform
+	// model to ask (none configured, or the gateway answered unavailable).
+	AgentModelUnavailable Code = "AgentModelUnavailable"
 	Succeeded             Code = "Succeeded"
 	Running               Code = "Running"
 )
@@ -697,6 +703,16 @@ var catalog = []Reason{
 		Todo:  "Correct the parameter named in the message, then run it again.",
 		Blame: "Your parameter values.",
 		Who:   "You.", Blamed: PartyUser},
+	{Code: AgentTokenCapReached, Title: "The agent used up its tokens",
+		What:  "The agent reached the token cap this job allows for one run, so the platform model refused its next request and the agent stopped. Its transcript up to that point is saved with the run.",
+		Todo:  "Read the transcript, then make the prompt narrower or ask the job's owner to raise the token cap, and run it again.",
+		Blame: "Your job's prompt needed more tokens than its cap.",
+		Who:   "You.", Blamed: PartyUser},
+	{Code: AgentModelUnavailable, Title: "No model for the agent",
+		What:  "The agent could not reach the platform model: none is set up for coding agents now, or it did not answer.",
+		Todo:  "Run it again later. If it keeps happening, ask your platform admin to set up the model for coding agents.",
+		Blame: "The platform: its model for coding agents is not available.",
+		Who:   "Platform admins.", Blamed: PartyPlatform},
 	{Code: RunLimitReached, Title: "Too many runs going",
 		What:  "This job, or all your jobs together, already have as many runs going as the platform allows, so no more start until one ends. Scheduled runs due meanwhile are skipped.",
 		Todo:  "Wait for a run to finish, or cancel one. Your platform admin sets the limit.",

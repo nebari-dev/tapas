@@ -19,6 +19,7 @@ func emittedByJobs() []Code {
 		RunCancelled, RunInterrupted, ParametersInvalid, RunLimitReached, ConnectorNotConnected,
 		JobsNotAllowed, OwnerLostAccess, SchedulePaused, ScheduleInvalid, NotificationFailed, JobSizeUnknown, EnvironmentUnavailable,
 		TemplateMissing, NetworkPolicyNotEnforced, CommandFailed,
+		AgentTokenCapReached, AgentModelUnavailable,
 	}
 	for _, c := range jobstatus.EmittedReasons() {
 		// Pod codes shown on a stuck run are the workspace catalog's, and
