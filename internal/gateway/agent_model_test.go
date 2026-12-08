@@ -265,8 +265,9 @@ func TestAJobsAgentRunReachesTheModelEndpoint(t *testing.T) {
 
 	wantCode(t, "the run's token and header", f.Bearer("POST", path, body, runTok, nil, connectors.JobRunHeader, "weekly-1"), http.StatusOK)
 	mu.Lock()
-	if calls != 1 || last["max_tokens"] != float64(999) {
-		t.Fatalf("upstream: %d calls, max_tokens %v; want 1 call, the run's 1000 less the input's 1", calls, last["max_tokens"])
+	// The input is estimated from every field: (3+2 + 2+2 + 4+2) / 3 = 5.
+	if calls != 1 || last["max_tokens"] != float64(995) {
+		t.Fatalf("upstream: %d calls, max_tokens %v; want 1 call, the run's 1000 less the input's 5", calls, last["max_tokens"])
 	}
 	mu.Unlock()
 	if got, err := f.Db.Jobs().RunModelUsage(ctx, run.ID); err != nil || got != (store.RunModelUsage{Requests: 1, TokensIn: 100, TokensOut: 20}) {

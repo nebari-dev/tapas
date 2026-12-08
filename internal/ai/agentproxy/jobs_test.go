@@ -126,13 +126,14 @@ func TestAJobRunIsHeldToItsTokenCap(t *testing.T) {
 	if w := post(h, `{"messages":[],"max_tokens":500}`); w.Code != http.StatusOK {
 		t.Fatalf("below the cap: %d %s", w.Code, w.Body)
 	}
-	if got := u.body["max_tokens"]; got != float64(9) {
-		t.Fatalf("max_tokens = %v, want the 10 left less the input's 1", got)
+	// The input is estimated from every field: (2+2 + 3+2) / 3 = 3 tokens.
+	if got := u.body["max_tokens"]; got != float64(7) {
+		t.Fatalf("max_tokens = %v, want the 10 left less the input's 3", got)
 	}
 	usage.tokIn["r1"], usage.tokOut["r1"] = 990, 5
 	post(h, `{"messages":[],"max_completion_tokens":"700"}`)
-	if got := u.body["max_completion_tokens"]; got != float64(4) {
-		t.Fatalf("max_completion_tokens = %v, want the 5 left less the input's 1", got)
+	if got := u.body["max_completion_tokens"]; got != float64(2) {
+		t.Fatalf("max_completion_tokens = %v, want the 5 left less the input's 3", got)
 	}
 	calls := u.calls
 	usage.tokOut["r1"] = 10
@@ -252,5 +253,100 @@ func TestAnInputLargerThanWhatIsLeftIsRefused(t *testing.T) {
 	w := post(h, `{"messages":[{"role":"user","content":"`+big+`"}]}`)
 	if w.Code != modelerr.TokenCapStatus || u.calls != 0 {
 		t.Fatalf("a large input: %d %s, %d calls", w.Code, w.Body, u.calls)
+	}
+}
+
+// cutAt posts body to h's server and hangs up after wait, before or while
+// the answer comes; it returns once the run's request was counted.
+func cutAt(t *testing.T, h http.Handler, usage *fakeUsage, body string, wait time.Duration) (tokens int64) {
+	t.Helper()
+	s := httptest.NewServer(h)
+	t.Cleanup(s.Close)
+	ctx, cancel := context.WithTimeout(context.Background(), wait)
+	defer cancel()
+	req, _ := http.NewRequestWithContext(ctx, http.MethodPost, s.URL+agentproxy.Route+"/chat/completions", strings.NewReader(body))
+	if resp, err := http.DefaultClient.Do(req); err == nil {
+		line := make([]byte, 64)
+		_, _ = resp.Body.Read(line)
+		<-ctx.Done()
+		resp.Body.Close()
+	}
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		requests, tokens, reserved := usage.total("r1")
+		if requests == 1 && reserved == 0 {
+			return tokens
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("the request was never settled: %d requests, %d held", requests, reserved)
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+}
+
+// A caller that hangs up before the answer comes has still asked the
+// provider: the request is charged all it held, not nothing.
+func TestHangingUpBeforeTheAnswerIsChargedWhatWasHeld(t *testing.T) {
+	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		time.Sleep(300 * time.Millisecond)
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, `{"choices":[],"usage":{"prompt_tokens":900,"completion_tokens":100}}`)
+	}))
+	t.Cleanup(up.Close)
+	usage := newFakeUsage()
+	if got := cutAt(t, runProxy(up.URL, usage, 200000, nil, true), usage, `{"max_tokens":1000,"messages":[{"role":"user","content":"hi"}]}`, 100*time.Millisecond); got < 1000 {
+		t.Fatalf("charged %d tokens, want at least the 1000 it could ask for", got)
+	}
+}
+
+// A stream cut after an early chunk that reported only the input is charged
+// all it held: the output it was writing was never reported.
+func TestAStreamCutAfterAnEarlyUsageIsChargedWhatWasHeld(t *testing.T) {
+	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		f := w.(http.Flusher)
+		_, _ = io.WriteString(w, "data: {\"choices\":[],\"usage\":{\"prompt_tokens\":10,\"completion_tokens\":0}}\n\n")
+		f.Flush()
+		for range 50 {
+			if _, err := io.WriteString(w, "data: {\"choices\":[{\"delta\":{\"content\":\"word \"}}]}\n\n"); err != nil {
+				return
+			}
+			f.Flush()
+			time.Sleep(10 * time.Millisecond)
+		}
+	}))
+	t.Cleanup(up.Close)
+	usage := newFakeUsage()
+	if got := cutAt(t, runProxy(up.URL, usage, 200000, nil, true), usage, `{"stream":true,"max_tokens":1000,"messages":[{"role":"user","content":"hi"}]}`, 100*time.Millisecond); got < 1000 {
+		t.Fatalf("charged %d tokens, want at least the 1000 it could ask for", got)
+	}
+}
+
+// Everything the request sends is input: a large response schema, and each
+// image, which costs far more than the bytes naming it.
+func TestTheInputEstimateCountsTheWholeRequest(t *testing.T) {
+	u := newUpstream(t)
+	h := runProxy(u.URL+"/v1", newFakeUsage(), 3000, nil, true)
+	schema := `{"type":"json_schema","json_schema":{"name":"s","schema":{"description":"` + strings.Repeat("x", 9000) + `"}}}`
+	if w := post(h, `{"messages":[{"role":"user","content":"hi"}],"response_format":`+schema+`}`); w.Code != modelerr.TokenCapStatus {
+		t.Fatalf("a large schema: %d %s", w.Code, w.Body)
+	}
+	img := `{"type":"image_url","image_url":{"url":"https://example.org/a.png"}}`
+	if w := post(h, `{"messages":[{"role":"user","content":[`+img+`,`+img+`]}]}`); w.Code != modelerr.TokenCapStatus {
+		t.Fatalf("two images: %d %s", w.Code, w.Body)
+	}
+	if u.calls != 0 {
+		t.Fatalf("%d requests were sent", u.calls)
+	}
+}
+
+// A request that cannot be made lets its hold go.
+func TestARequestThatCannotBeMadeLetsItsHoldGo(t *testing.T) {
+	usage := newFakeUsage()
+	if w := post(runProxy("http://bad host", usage, 200000, nil, true), `{"messages":[]}`); w.Code < 500 {
+		t.Fatalf("a bad provider address: %d %s", w.Code, w.Body)
+	}
+	if _, _, reserved := usage.total("r1"); reserved != 0 {
+		t.Fatalf("%d tokens still held", reserved)
 	}
 }

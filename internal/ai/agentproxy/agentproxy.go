@@ -192,11 +192,22 @@ type hold struct {
 	in, amount int64
 }
 
-// inputEstimate is the input tokens a request's body may hold, rounded up
-// and counted high: a token is at least three bytes of the JSON of its
-// messages and tools, so code and other scripts are not undercounted.
+// imageTokens is what each mention of "image_url" in a request counts as
+// input: an image costs the provider far more than the bytes naming it, and
+// a part names it twice (its type and its field).
+const imageTokens = 1000
+
+// inputEstimate is the input tokens a request's body may hold, counted
+// high: a token for every three bytes of every field it sends (messages,
+// tools, a response schema, stop words), and imageTokens for every mention
+// of an image.
 func inputEstimate(body map[string]json.RawMessage) int64 {
-	return int64(len(body["messages"])+len(body["tools"])+2) / 3
+	n, images := 0, 0
+	for _, v := range body {
+		n += len(v) + 2
+		images += bytes.Count(v, []byte(`"image_url"`))
+	}
+	return int64(n)/3 + int64(images)*imageTokens
 }
 
 // reserve is the most output c's request may ask for, and what it holds of
@@ -238,19 +249,34 @@ func (p *Proxy) reserve(w http.ResponseWriter, r *http.Request, c Caller, body m
 	return int(out), h, true
 }
 
-// settle counts a run's request, even after the caller went away: with the
-// tokens the provider reported, or, when it reported none for an answer it
-// gave (the caller cut a stream short, or the provider leaves usage out),
-// with all that was held, so no answer goes uncounted.
-func (p *Proxy) settle(ctx context.Context, c Caller, h *hold, in, out int, reported bool) {
+// spent is what a run's request used, as known when it ends: the tokens the
+// provider reported, whether it reported any, and whether the exchange
+// went to its end (the whole answer reached the caller) or was never sent.
+type spent struct {
+	in, out            int
+	reported, complete bool
+	// unsent: the provider was never asked, so nothing was used.
+	unsent bool
+}
+
+// settle counts a run's request, even after the caller went away, and lets
+// its hold go: with nothing when it was never sent; with the tokens the
+// provider reported when the exchange went to its end; else (the caller
+// hung up, a stream was cut, or no usage came) with the larger of what was
+// reported and all that was held, so no answer goes uncounted.
+func (p *Proxy) settle(ctx context.Context, c Caller, h *hold, s *spent) {
 	if c.Run == nil || h == nil {
 		return
 	}
-	charge := [2]int64{int64(in), int64(out)}
-	if !reported {
-		charge = [2]int64{h.in, h.amount - h.in}
+	in, out := int64(s.in), int64(s.out)
+	switch {
+	case s.unsent:
+		in, out = 0, 0
+	case s.complete && s.reported:
+	default:
+		in, out = max(in, h.in), max(out, h.amount-h.in)
 	}
-	if err := p.Usage.Settle(context.WithoutCancel(ctx), c.Run.ID, h.amount, charge[0], charge[1]); err != nil {
+	if err := p.Usage.Settle(context.WithoutCancel(ctx), c.Run.ID, h.amount, in, out); err != nil {
 		slog.Error("count a job run's model usage", "run", c.Run.ID, "err", err)
 	}
 }
@@ -301,6 +327,10 @@ func (p *Proxy) chat(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	// The request is unsent until it goes to the provider; whatever path
+	// ends it, its hold is settled.
+	sp := &spent{unsent: true}
+	defer func() { p.settle(r.Context(), c, held, sp) }()
 	body, model, stream := rewrite(body, up, limit)
 	// text, typed and skipLearning are for learning from the exchange; recall
 	// below changes body only when it adds the note.
@@ -348,12 +378,14 @@ func (p *Proxy) chat(w http.ResponseWriter, r *http.Request) {
 		// The error names the URL, never the key or the body.
 		slog.Warn("agent model call failed", "user", person, "err", err)
 		audit(c, model, 0, 0, "unavailable")
-		// The provider was not reached: nothing was used.
-		p.settle(r.Context(), c, held, 0, 0, true)
+		// Not reached while the caller still waited: nothing was used. A
+		// caller that hung up may have left it asked, so it is charged.
+		sp.unsent = r.Context().Err() == nil
 		fail(w, http.StatusBadGateway, "server_error", "The AI provider could not be reached.")
 		return
 	}
 	defer resp.Body.Close()
+	sp.unsent = false
 	if ct := resp.Header.Get("Content-Type"); ct != "" {
 		w.Header().Set("Content-Type", ct)
 	}
@@ -375,9 +407,9 @@ func (p *Proxy) chat(w http.ResponseWriter, r *http.Request) {
 		result = fmt.Sprintf("status %d", resp.StatusCode)
 	}
 	audit(c, model, in, outTok, result)
-	// A refusal with no usage used nothing; an answer with none is charged
-	// what it held.
-	p.settle(r.Context(), c, held, in, outTok, reported || resp.StatusCode/100 != 2)
+	// A refusal the provider made used nothing it did not report.
+	*sp = spent{in: in, out: outTok, reported: reported || resp.StatusCode/100 != 2,
+		complete: werr == nil && r.Context().Err() == nil}
 	// werr covers a failed read or write; the context covers an agent that went
 	// away while every write still succeeded. Either way the agent did not get
 	// the whole answer, so the exchange is not learned.
