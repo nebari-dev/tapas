@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/netip"
 	"path"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -361,6 +362,8 @@ func NewServer(cfg Config) *Server {
 	logStreams := streams.New(limits.StreamsPerPerson)
 	run := workspace.Platform{Exposure: cfg.Exposure, PublicHost: cfg.PublicHost, PixiImage: cfg.PixiImage, LockAgents: cfg.LockAgents}
 	cb := newConnectorBroker(cfg)
+	conns := connectorsAPI(cfg)
+	jobsAPI := &jobs.API{DB: cfg.Store, Namespaces: nss, Rules: sz, Runs: cfg.Runs, Homes: cfg.Homes, Engines: cfg.Engines, Environments: envs, Streams: logStreams, Connectors: conns}
 	ws := apps.New(apps.Config{
 		Run:   run,
 		Store: cfg.Store, Cluster: cfg.Cluster, Namespaces: nss, Homes: cfg.Homes, Sizing: sz, Exposure: cfg.Exposure,
@@ -372,7 +375,7 @@ func NewServer(cfg Config) *Server {
 		Plans: cfg.Plans, AI: cfg.AI, AIFeatures: cfg.AIFeatures, AIIncludeOwners: cfg.AIIncludeOwners,
 		People: cfg.People, Sharing: cfg.Sharing, StaleAfter: cfg.StaleAfter,
 		Streams: logStreams, ThumbnailDecodes: limits.ThumbnailDecodes, Agent: cfg.Agent,
-		ExtraActions: connectorActions(cb, cfg.Roles, agentTokensOf(cfg)),
+		ExtraActions: slices.Concat(connectorActions(cb, cfg.Roles, agentTokensOf(cfg)), jobsAPI.Actions()),
 	})
 	ws.Register(api)
 	(&secrets.API{DB: cfg.Store, Roles: cfg.Roles}).Register(api)
@@ -383,7 +386,7 @@ func NewServer(cfg Config) *Server {
 	}
 	(&admin.API{Workspaces: ws, DB: cfg.Store, People: cfg.People, Roles: cfg.Roles, Now: now, Backups: cfg.Backups, Cluster: cfg.Cluster, Logs: cfg.Executor, AI: cfg.AISettings, Trust: trust}).Register(api)
 	(&templates.API{DB: cfg.Store, Roles: cfg.Roles, Run: run, Idle: cfg.IdleStop}).Register(api)
-	mountConnectors(api, cfg)
+	conns.Register(api)
 	chatAddr := cfg.AppAddr
 	if chatAddr == nil && cfg.Executor != nil {
 		chatAddr = cfg.Executor.Addr
@@ -409,7 +412,7 @@ func NewServer(cfg Config) *Server {
 			Limiter: ratelimit.NewBuckets(), Now: now,
 		}).Register(api)
 	}
-	(&jobs.API{DB: cfg.Store, Namespaces: nss, Rules: sz, Runs: cfg.Runs, Homes: cfg.Homes, Engines: cfg.Engines, Environments: envs, Streams: logStreams}).Register(api)
+	jobsAPI.Register(api)
 
 	if cfg.CodeHosts != nil {
 		mux.Handle("POST "+hooks.Route, &hooks.Receiver{

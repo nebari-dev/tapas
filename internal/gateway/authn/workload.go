@@ -75,6 +75,16 @@ func WorkloadTokensReadOnly(api huma.API) func(huma.Context, func(huma.Context))
 			next(hctx)
 			return
 		}
+		if code, ok := agentProposes[hctx.Operation().OperationID]; ok && ViaAgentToken(hctx.Context()) {
+			refuse(hctx, code)
+			return
+		}
 		refuse(hctx, reasons.MsgWorkloadTokenReadOnly)
 	}
+}
+
+// agentProposes are operations a coding agent's token may not call but may
+// propose as a plan, with the refusal that tells it how.
+var agentProposes = map[string]reasons.MessageCode{
+	"setJobConnectors": reasons.MsgJobGrantAgentProposes,
 }

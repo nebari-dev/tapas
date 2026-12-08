@@ -20,6 +20,12 @@ const (
 	// (target "<slug>__<tool>", param "arguments", the call's JSON object).
 	// It is hidden: only the connectors' broker proposes it.
 	ConnectorCall = "connector-call"
+	// GrantJobConnectors sets the connector tools a job's runs may call
+	// (target the job's short name, param "connectors", a JSON list of
+	// {connector, tools}; an empty list takes the grant away). Planning
+	// stores the job's version in param "version": applying it is refused
+	// once the job changed since.
+	GrantJobConnectors = "grant-job-connectors"
 )
 
 // Proposal names one catalog action, the object it targets (an app's short
