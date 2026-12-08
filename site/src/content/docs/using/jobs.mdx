@@ -72,6 +72,23 @@ A coding agent cannot grant tools itself. It proposes the grant as a plan (actio
 
 The job page lists each granted connector with your connection to it: `active`, `needs_reauth` or `not_connected`. Connect again at **Settings > Connections** when it is not active.
 
+## Agent jobs
+
+A job of engine `agent` (on a template that offers it, such as **jobs-agent**) runs a coding agent once per run, with no file: it asks the platform model a prompt you saved, in a folder of your home, with the skill files you named, and may call the connector tools you granted the job. Set it with `agent` when you create the job, or later with `PUT /api/jobs/{name}/agent`:
+
+```json
+{"agent": {"prompt": "Read my GitHub reviews and list my focus areas for the week", "folder": "notes", "skills": ["skills/focus.md"], "maxTokens": 200000}}
+```
+
+- `prompt`: up to 8000 characters.
+- `folder`: relative to your home folder; empty is the home folder.
+- `skills`: up to 16 skill files, relative to your home folder.
+- `maxTokens`: what one run may use, input and output; 0 is the default, 200,000, and the most is 2,000,000.
+
+The run uses the model your admin set for coding agents; without one it fails with `AgentModelUnavailable`. Its outputs are `transcript.jsonl` and `summary.md`.
+
+Like a grant, only you set the agent block. A coding agent proposes it as a plan (action `set-job-agent`), with the connector tools in the same plan, and you approve both at once. The plan shows the prompt, folder, skills, token cap, the use of the platform model and the tools. The approval covers the prompt and the paths, not what the files say: each run reads them as they are when it starts.
+
 ## Failure notices
 
 When your admin has set up notifications, a failed run sends a notice to the recipients the admin configured and to the job owner's verified email. The job page shows what the job notifies on. The notice carries at most the first 500 characters of the failure message, with mentions and links made inactive. A job that keeps failing sends at most one notice every 5 minutes.

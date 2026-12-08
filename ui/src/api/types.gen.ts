@@ -1236,7 +1236,37 @@ export type Item = {
     value: string;
 };
 
+export type JobAgentBody = {
+    /**
+     * Where it works, relative to the home folder; empty is the home folder
+     */
+    folder?: string;
+    /**
+     * The tokens, input and output, one run may use; 0 is the default, 200000
+     */
+    maxTokens?: number;
+    /**
+     * What the agent is asked on every run
+     */
+    prompt: string;
+    /**
+     * Skill files it is given, each relative to the home folder
+     */
+    skills?: Array<string> | null;
+};
+
+export type JobAgentInputBody = {
+    /**
+     * What the job's coding agent is asked on every run; replaces the block before
+     */
+    agent: JobAgentBody;
+};
+
 export type JobBody = {
+    /**
+     * What a job of engine agent asks the coding agent on every run, on create; required for engine agent and taken by no other. Change it later with PUT /api/jobs/{name}/agent
+     */
+    agent?: JobAgentBody;
     /**
      * Command line, for engine command only: split into words like a shell but run without one, with {{.Home}} filled in; it runs in the home folder and gets each parameter as environment variable JAVO_PARAM_<NAME>
      */
@@ -1290,6 +1320,7 @@ export type JobConnectorsInputBody = {
 };
 
 export type JobDetail = {
+    agent?: JobAgentBody;
     /**
      * A coding agent made it or last changed what it runs: it gets no private SSH key and, where agents start locked in, opens only what that agent can. It stays so until its owner, in the browser, changes what it runs
      */
@@ -2821,6 +2852,10 @@ export type EnvVarWritable = {
 
 export type JobBodyWritable = {
     /**
+     * What a job of engine agent asks the coding agent on every run, on create; required for engine agent and taken by no other. Change it later with PUT /api/jobs/{name}/agent
+     */
+    agent?: JobAgentBody;
+    /**
      * Command line, for engine command only: split into words like a shell but run without one, with {{.Home}} filled in; it runs in the home folder and gets each parameter as environment variable JAVO_PARAM_<NAME>
      */
     command?: string;
@@ -2866,6 +2901,7 @@ export type JobBodyWritable = {
 };
 
 export type JobDetailWritable = {
+    agent?: JobAgentBody;
     /**
      * A coding agent made it or last changed what it runs: it gets no private SSH key and, where agents start locked in, opens only what that agent can. It stays so until its owner, in the browser, changes what it runs
      */
@@ -6348,6 +6384,58 @@ export type UpdateJobResponses = {
 };
 
 export type UpdateJobResponse = UpdateJobResponses[keyof UpdateJobResponses];
+
+export type SetJobAgentData = {
+    body: JobAgentInputBody;
+    path: {
+        name: string;
+    };
+    query?: {
+        /**
+         * Identity name of the job's owner; default the caller
+         */
+        owner?: string;
+    };
+    url: '/api/jobs/{name}/agent';
+};
+
+export type SetJobAgentErrors = {
+    /**
+     * Unauthorized
+     */
+    401: ErrorModel;
+    /**
+     * Forbidden
+     */
+    403: ErrorModel;
+    /**
+     * Not Found
+     */
+    404: ErrorModel;
+    /**
+     * Conflict
+     */
+    409: ErrorModel;
+    /**
+     * Unprocessable Entity
+     */
+    422: ErrorModel;
+    /**
+     * Internal Server Error
+     */
+    500: ErrorModel;
+};
+
+export type SetJobAgentError = SetJobAgentErrors[keyof SetJobAgentErrors];
+
+export type SetJobAgentResponses = {
+    /**
+     * OK
+     */
+    200: JobDetail;
+};
+
+export type SetJobAgentResponse = SetJobAgentResponses[keyof SetJobAgentResponses];
 
 export type SetJobConnectorsData = {
     body: JobConnectorsInputBody;

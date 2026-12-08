@@ -3243,9 +3243,64 @@
         ],
         "type": "object"
       },
+      "JobAgentBody": {
+        "additionalProperties": false,
+        "properties": {
+          "folder": {
+            "description": "Where it works, relative to the home folder; empty is the home folder",
+            "maxLength": 4096,
+            "type": "string"
+          },
+          "maxTokens": {
+            "description": "The tokens, input and output, one run may use; 0 is the default, 200000",
+            "format": "int64",
+            "maximum": 2000000,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "prompt": {
+            "description": "What the agent is asked on every run",
+            "maxLength": 8000,
+            "minLength": 1,
+            "type": "string"
+          },
+          "skills": {
+            "description": "Skill files it is given, each relative to the home folder",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 16,
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "prompt"
+        ],
+        "type": "object"
+      },
+      "JobAgentInputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "agent": {
+            "$ref": "#/components/schemas/JobAgentBody",
+            "description": "What the job's coding agent is asked on every run; replaces the block before"
+          }
+        },
+        "required": [
+          "agent"
+        ],
+        "type": "object"
+      },
       "JobBody": {
         "additionalProperties": false,
         "properties": {
+          "agent": {
+            "$ref": "#/components/schemas/JobAgentBody",
+            "description": "What a job of engine agent asks the coding agent on every run, on create; required for engine agent and taken by no other. Change it later with PUT /api/jobs/{name}/agent"
+          },
           "command": {
             "description": "Command line, for engine command only: split into words like a shell but run without one, with {{.Home}} filled in; it runs in the home folder and gets each parameter as environment variable JAVO_PARAM_\u003cNAME\u003e",
             "maxLength": 4096,
@@ -3365,6 +3420,9 @@
       "JobDetail": {
         "additionalProperties": false,
         "properties": {
+          "agent": {
+            "$ref": "#/components/schemas/JobAgentBody"
+          },
           "agentMade": {
             "description": "A coding agent made it or last changed what it runs: it gets no private SSH key and, where agents start locked in, opens only what that agent can. It stays so until its owner, in the browser, changes what it runs",
             "type": "boolean"
@@ -13538,6 +13596,120 @@
           }
         },
         "summary": "Change a job",
+        "tags": [
+          "jobs"
+        ]
+      }
+    },
+    "/api/jobs/{name}/agent": {
+      "put": {
+        "description": "Only the job's owner, in the browser or with a personal token; never an app's or job's own token. The run uses the platform model, within the token cap. A coding agent proposes the change instead, as the plan action set-job-agent.",
+        "operationId": "setJobAgent",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "maxLength": 63,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Identity name of the job's owner; default the caller",
+            "explode": false,
+            "in": "query",
+            "name": "owner",
+            "schema": {
+              "description": "Identity name of the job's owner; default the caller",
+              "maxLength": 253,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/JobAgentInputBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobDetail"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Set what a job of engine agent asks its coding agent on every run (from the next run on)",
         "tags": [
           "jobs"
         ]
