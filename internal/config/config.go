@@ -165,7 +165,7 @@ func (c AgentTokensCfg) validate(oidc *OIDC, bad func(key, format string, a ...a
 		if s.Audience == "" {
 			bad(key+"audience", "required: the identity provider's client id for the service")
 		}
-		if m := token.Scope(s.MinTokenScope); !m.Valid() || m == token.ScopeAdmin {
+		if m := token.Scope(s.MinTokenScope); !m.Personal() || m == token.ScopeAdmin {
 			bad(key+"minTokenScope", "must be read, propose or read-write (admin tokens are made only by a person in the browser)")
 		}
 	}

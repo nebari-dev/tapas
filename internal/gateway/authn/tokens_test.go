@@ -488,3 +488,32 @@ func TestTokenLosesTheGroupsARevalidationDrops(t *testing.T) {
 		t.Fatalf("admin route with the token: %d", w.Code)
 	}
 }
+
+// No person can pick the connectors scope: only the jobs controller mints it.
+func TestPersonalTokenCreateRefusesConnectorsScope(t *testing.T) {
+	t.Parallel()
+	f := apitest.New(t, apitest.Options{MaxLifetime: 90 * 24 * time.Hour})
+	for _, tc := range []struct {
+		name  string
+		login func() *http.Cookie
+	}{
+		{"member", func() *http.Cookie { return f.LoginAlice() }},
+		{"admin", func() *http.Cookie { return apitest.AdminSession(f) }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c := tc.login()
+			body := `{"name":"ci","scope":"connectors","expiresInDays":30}`
+			w := f.Do("POST", "/api/tokens", body, c)
+			if w.Code != http.StatusUnprocessableEntity {
+				t.Fatalf("%s: %d %s", body, w.Code, w.Body)
+			}
+			msg, ok := apitest.Decode[apitest.Problem](t, w).FieldMessage("body.scope")
+			if !ok || !strings.HasPrefix(msg, strings.SplitN(reasons.Msg(reasons.MsgTokenScopeInvalid), "%", 2)[0]) {
+				t.Fatalf("errors %s", w.Body)
+			}
+			if list := apitest.Decode[[]apitest.TokenJSON](t, f.Do("GET", "/api/tokens", "", c)); len(list) != 0 {
+				t.Fatalf("tokens %+v", list)
+			}
+		})
+	}
+}

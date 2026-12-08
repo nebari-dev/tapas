@@ -3,6 +3,7 @@ package token_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -358,5 +359,97 @@ func TestScopeAtLeast(t *testing.T) {
 		if unknown.AtLeast(unknown) {
 			t.Errorf("unknown %q is at least itself", unknown)
 		}
+	}
+}
+
+// A connectors token, which only the jobs controller mints, is made and read
+// back by the real store on every path that loads a token (Q42).
+func TestConnectorsScopeIsStoredAndLoaded(t *testing.T) {
+	e := newEnv(t, time.Unix(1_800_000_000, 0))
+	text, created := e.create(t, token.Token{Name: "job", Owner: e.alice, Scope: token.ScopeConnectors})
+	if created.Scope != token.ScopeConnectors {
+		t.Fatalf("created %+v", created)
+	}
+	for _, tc := range []struct {
+		name string
+		load func() (token.Token, error)
+	}{
+		{"Authenticate", func() (token.Token, error) { return e.st.Authenticate(ctx, text) }},
+		{"Get", func() (token.Token, error) { return e.st.Get(ctx, created.ID) }},
+		{"List", func() (token.Token, error) {
+			list, err := e.st.List(ctx, e.alice)
+			if err != nil || len(list) != 1 {
+				return token.Token{}, fmt.Errorf("list %+v: %v", list, err)
+			}
+			return list[0], nil
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got, err := tc.load()
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got.ID != created.ID || got.Scope != token.ScopeConnectors {
+				t.Fatalf("got %+v", got)
+			}
+		})
+	}
+}
+
+// A connectors token may not use /api/ at all, reads included: its first
+// branch in Allows comes before the rule that lets any valid scope read (Q42).
+func TestConnectorsScopeAllowsNothingUnderAPI(t *testing.T) {
+	for _, m := range []string{"GET", "HEAD", "POST", "PUT", "DELETE"} {
+		for _, p := range []string{"/api/jobs", "/api/apps", "/api/plans", "/api/tokens"} {
+			t.Run(m+" "+p, func(t *testing.T) {
+				if token.ScopeConnectors.Allows(m, p) {
+					t.Errorf("connectors allows %s %s", m, p)
+				}
+			})
+		}
+	}
+}
+
+// Personal is true for the four scopes a person may pick and false for the
+// one only the jobs controller mints.
+func TestPersonalScopes(t *testing.T) {
+	for _, tc := range []struct {
+		scope token.Scope
+		want  bool
+	}{
+		{token.ScopeRead, true},
+		{token.ScopePropose, true},
+		{token.ScopeReadWrite, true},
+		{token.ScopeAdmin, true},
+		{token.ScopeConnectors, false},
+		{"", false},
+		{"root", false},
+	} {
+		t.Run(string(tc.scope), func(t *testing.T) {
+			if got := tc.scope.Personal(); got != tc.want {
+				t.Errorf("%q.Personal() = %v, want %v", tc.scope, got, tc.want)
+			}
+			if !tc.scope.Personal() && tc.scope.Elevated() {
+				t.Errorf("%q is elevated", tc.scope)
+			}
+		})
+	}
+	if !token.ScopeConnectors.Valid() {
+		t.Error("connectors is not valid, so the store cannot make or read it")
+	}
+}
+
+// A connectors token is not in the order read, propose, read-write, admin:
+// it is never at least any scope, and no scope is at least it.
+func TestConnectorsScopeIsNeverAtLeast(t *testing.T) {
+	for _, s := range []token.Scope{token.ScopeRead, token.ScopePropose, token.ScopeReadWrite, token.ScopeAdmin, token.ScopeConnectors} {
+		t.Run(string(s), func(t *testing.T) {
+			if token.ScopeConnectors.AtLeast(s) {
+				t.Errorf("connectors.AtLeast(%q) = true", s)
+			}
+			if s.AtLeast(token.ScopeConnectors) {
+				t.Errorf("%q.AtLeast(connectors) = true", s)
+			}
+		})
 	}
 }

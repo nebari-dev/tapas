@@ -53,6 +53,10 @@ const (
 	// admin can make one, in the browser, and only with an expiry of at most
 	// AdminMaxLifetime.
 	ScopeAdmin Scope = "admin"
+	// ScopeConnectors is the token a job with an approved call list gets,
+	// which only the jobs controller mints. It may not use /api/ at all, and
+	// no person may pick it (Personal is false).
+	ScopeConnectors Scope = "connectors"
 )
 
 // AdminMaxLifetime is the longest an admin token may live.
@@ -73,14 +77,24 @@ func ScopeFor(access string) Scope {
 	return ""
 }
 
-// Valid reports whether s is a known scope.
+// Valid reports whether s is a known scope, so the store may make and read
+// it. A person may pick only a Personal one.
 func (s Scope) Valid() bool {
+	return s.Personal() || s == ScopeConnectors
+}
+
+// Personal reports whether s is one of the scopes a person may pick: read,
+// propose, read-write and admin. ScopeConnectors is not.
+func (s Scope) Personal() bool {
 	return s == ScopeRead || s == ScopePropose || s == ScopeReadWrite || s == ScopeAdmin
 }
 
 // Allows reports whether a token of this scope may make a request with
 // method to the URL path p.
 func (s Scope) Allows(method, p string) bool {
+	if s == ScopeConnectors {
+		return false
+	}
 	if method == http.MethodGet || method == http.MethodHead {
 		return s.Valid()
 	}
@@ -98,7 +112,8 @@ func (s Scope) Allows(method, p string) bool {
 func (s Scope) Elevated() bool { return s == ScopeAdmin }
 
 // AtLeast reports whether s is the same as min or above it, in the order
-// read, propose, read-write, admin. It is false when either is unknown.
+// read, propose, read-write, admin. It is false when either is unknown or
+// ScopeConnectors, which is not in that order.
 func (s Scope) AtLeast(min Scope) bool {
 	order := []Scope{ScopeRead, ScopePropose, ScopeReadWrite, ScopeAdmin}
 	i, j := slices.Index(order, s), slices.Index(order, min)
