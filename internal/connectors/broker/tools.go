@@ -25,6 +25,9 @@ const proposeNote = " Proposes the change only: it waits for you to approve it i
 // has the client's timeouts). A connector that fails to list is left out
 // and logged.
 func (b *Broker) Tools(ctx context.Context, caller connectors.Caller) []*sdk.Tool {
+	if caller.JobCaller() {
+		return b.jobTools(ctx, caller)
+	}
 	if !caller.MayUseConnectors() {
 		return nil
 	}

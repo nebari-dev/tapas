@@ -265,6 +265,43 @@ func TestJobDetailRunsCarryTheirParameters(t *testing.T) {
 	}
 }
 
+// Each run in a job's detail shows its connector calls, by tool and
+// outcome; a run that made none shows none.
+func TestJobDetailRunsShowTheirConnectorCalls(t *testing.T) {
+	t.Parallel()
+	def := gatewaytest.WithRuns{Job: apitest.JobObj(apitest.AliceID, "nightly-sales"), Runs: []model.Run{
+		{Handle: "nightly-sales-1", Trigger: "schedule", Outcome: "Failed"}, {Handle: "nightly-sales-2", Trigger: "schedule", Outcome: "Succeeded"}}}
+	f := apitest.JobFixture(t, apitest.Options{}, def)
+	runs := f.RunsOf(apitest.AliceID, "nightly-sales")
+	called := runs[0].ID
+	for _, outcome := range []string{"ok", "ok", "not_connected"} {
+		if err := f.Db.Jobs().CountToolCall(context.Background(), called, "github", "search_issues", outcome, time.Now()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	type call struct {
+		Connector, Tool, Outcome string
+		Calls                    int64
+	}
+	got := apitest.Decode[struct {
+		Runs []struct {
+			ID             string
+			ConnectorCalls []call
+		}
+	}](t, f.Do("GET", "/api/jobs/nightly-sales", "", f.Session(apitest.AliceID)))
+	want := map[string][]call{called: {
+		{"github", "search_issues", "not_connected", 1}, {"github", "search_issues", "ok", 2},
+	}, runs[1].ID: {}}
+	if len(got.Runs) != 2 {
+		t.Fatalf("runs %+v", got.Runs)
+	}
+	for _, r := range got.Runs {
+		if !slices.Equal(r.ConnectorCalls, want[r.ID]) {
+			t.Errorf("run %s calls %+v, want %+v", r.ID, r.ConnectorCalls, want[r.ID])
+		}
+	}
+}
+
 func TestPauseSetsThePausedFlag(t *testing.T) {
 	t.Parallel()
 	def := apitest.JobObj(apitest.AliceID, "nightly-sales")

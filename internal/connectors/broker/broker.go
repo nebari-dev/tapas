@@ -56,6 +56,9 @@ type Config struct {
 	// HoldPoll is how often a held call reads its plan again and HoldPing
 	// how often it tells the caller it still waits; zero is the default.
 	HoldPoll, HoldPing time.Duration
+	// Jobs finds a scheduled job's calls and counts them for their run.
+	// nil: no job's call passes.
+	Jobs Jobs
 }
 
 // Broker lists and calls connectors' tools for a caller.
@@ -108,6 +111,9 @@ type call struct {
 	// upstreamCalls is how many calls a narrowed call made to the
 	// connector (narrow.go); zero when it was not narrowed.
 	upstreamCalls int
+	// job is the job and run a scheduled job's call is made for, once it
+	// passed identify; nil for any other call.
+	job *JobCall
 }
 
 // approvedConnector pins a plan to a connector by id and address.

@@ -16,7 +16,9 @@ import (
 // the read phase, and require_approval makes it a write; an agent's write
 // is asked when it is planned. A plan may be made when the policy allows
 // it or asks for approval; an approved plan is applied only when the
-// policy allows it then, told of the approval. A deny ends the call with
+// policy allows it then, told of the approval. A scheduled job's call is
+// told by its job, run and grant, and require_approval denies it: nobody
+// is there to approve. A deny ends the call with
 // the policy's reason.
 func (b *Broker) checkPolicy(ctx context.Context, c *call) *sdk.CallToolResult {
 	if c.phase == phaseCall && c.mode != connectors.ToolRead {
@@ -32,6 +34,9 @@ func (b *Broker) checkPolicy(ctx context.Context, c *call) *sdk.CallToolResult {
 	switch {
 	case d.Effect == policy.Allow:
 		return nil
+	case d.Effect == policy.RequireApproval && c.job != nil:
+		// Nobody is there to approve a job's call: it never becomes a plan.
+		d.Reason = reasons.Msg(reasons.MsgConnectorJobNeedsApproval)
 	case d.Effect == policy.RequireApproval && c.phase == phaseCall:
 		c.mode = connectors.ToolWrite
 		return nil
@@ -77,6 +82,9 @@ func (c *call) policyInput() (policy.Input, bool) {
 			return policy.Input{}, false
 		}
 		in.Approval = &policy.Approval{Plan: c.plan, By: c.caller.Principal.ID}
+	}
+	if c.job != nil {
+		jobInput(&in, c.job)
 	}
 	return in, true
 }

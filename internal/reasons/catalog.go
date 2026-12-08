@@ -143,8 +143,11 @@ const (
 	// RunLimitReached: the job or its owner has as many runs going as the
 	// platform allows (limits.activeRunsPerJob, limits.activeRunsPerPerson).
 	RunLimitReached Code = "RunLimitReached"
-	Succeeded       Code = "Succeeded"
-	Running         Code = "Running"
+	// ConnectorNotConnected: the run called a connector tool its job was
+	// granted, and the owner had no usable connection to that connector.
+	ConnectorNotConnected Code = "ConnectorNotConnected"
+	Succeeded             Code = "Succeeded"
+	Running               Code = "Running"
 )
 
 // Job definition state codes.
@@ -699,6 +702,11 @@ var catalog = []Reason{
 		Todo:  "Wait for a run to finish, or cancel one. Your platform admin sets the limit.",
 		Blame: "The platform's limit on runs going at once.",
 		Who:   "You, or your platform admin.", Blamed: PartyPlatform},
+	{Code: ConnectorNotConnected, Title: "Connected account needed",
+		What:  "The run called a tool of a connector its job may use, and your account at that service was not connected, so the call failed and the job did not do its work. This counts even when the job's code went on and finished.",
+		Todo:  "Reconnect the account named in the message at Settings, Connections (<your Tapas address>/settings/connections), then run the job again.",
+		Blame: "Your connected account: it was disconnected or its sign-in expired.",
+		Who:   "You.", Blamed: PartyUser},
 	{Code: Succeeded, Title: "Succeeded",
 		What:  "The run finished and its outputs were saved.",
 		Todo:  "Open the outputs.",

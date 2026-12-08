@@ -3,6 +3,7 @@ package mcp
 import (
 	"context"
 	"encoding/json"
+	"slices"
 	"strings"
 
 	"github.com/modelcontextprotocol/go-sdk/auth"
@@ -87,6 +88,31 @@ func notifier(call *sdk.CallToolRequest) func(context.Context, string) error {
 	return func(ctx context.Context, message string) error {
 		n++
 		return call.Session.NotifyProgress(ctx, &sdk.ProgressNotificationParams{ProgressToken: token, Progress: n, Message: message})
+	}
+}
+
+// noOwnToolsForJobs keeps Tapas's own tools from a scheduled job's run (a
+// job caller): tools/list leaves them out, and a call of one answers as an
+// unknown tool before it reaches the API. Such a caller has only the
+// connector tools its job was granted, which the broker lists and calls.
+func noOwnToolsForJobs(next sdk.MethodHandler) sdk.MethodHandler {
+	return func(ctx context.Context, method string, req sdk.Request) (sdk.Result, error) {
+		if c, ok := callerOf(req); !ok || !c.JobCaller() {
+			return next(ctx, method, req)
+		}
+		switch method {
+		case "tools/list":
+			res, err := next(ctx, method, req)
+			if list, ok := res.(*sdk.ListToolsResult); ok && err == nil {
+				list.Tools = slices.DeleteFunc(list.Tools, func(t *sdk.Tool) bool { return !strings.Contains(t.Name, connectors.ToolSeparator) })
+			}
+			return res, err
+		case "tools/call":
+			if call, ok := req.(*sdk.CallToolRequest); !ok || call.Params == nil || !strings.Contains(call.Params.Name, connectors.ToolSeparator) {
+				return errorResult(reasons.Msg(reasons.MsgConnectorToolNotFound)), nil
+			}
+		}
+		return next(ctx, method, req)
 	}
 }
 

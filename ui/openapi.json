@@ -1624,6 +1624,32 @@
         ],
         "type": "object"
       },
+      "ConnectorCallView": {
+        "additionalProperties": false,
+        "properties": {
+          "calls": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "connector": {
+            "type": "string"
+          },
+          "outcome": {
+            "description": "How the calls ended: ok, not_connected, denied_policy, tool_error and the other outcomes of the connector.call audit row",
+            "type": "string"
+          },
+          "tool": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "connector",
+          "tool",
+          "outcome",
+          "calls"
+        ],
+        "type": "object"
+      },
       "ConnectorGrant": {
         "additionalProperties": false,
         "properties": {
@@ -5299,6 +5325,16 @@
       "RunView": {
         "additionalProperties": false,
         "properties": {
+          "connectorCalls": {
+            "description": "The run's calls of its job's granted connector tools, by tool and outcome; in a job's detail only, absent when it made none",
+            "items": {
+              "$ref": "#/components/schemas/ConnectorCallView"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
           "finishTime": {
             "format": "date-time",
             "type": "string"

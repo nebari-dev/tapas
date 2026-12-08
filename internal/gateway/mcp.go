@@ -33,7 +33,7 @@ type liveCaller func(context.Context, string) (token.Token, authz.Principal, aut
 // propose changes; the API call each tool makes checks the owner and scope
 // again. Who the token belongs to is recorded for the connectors' broker.
 func tokenVerifier(live liveCaller, roles config.Roles, mint func(ctx context.Context, raw, service string) (string, error)) auth.TokenVerifier {
-	return func(ctx context.Context, raw string, _ *http.Request) (*auth.TokenInfo, error) {
+	return func(ctx context.Context, raw string, req *http.Request) (*auth.TokenInfo, error) {
 		tok, p, caps, err := live(ctx, raw)
 		if errors.Is(err, token.ErrInvalid) {
 			return nil, fmt.Errorf("%w: %v", auth.ErrInvalidToken, err)
@@ -49,6 +49,11 @@ func tokenVerifier(live liveCaller, roles config.Roles, mint func(ctx context.Co
 			info.Expiration = *tok.ExpiresAt
 		}
 		c := connectorCaller(p, roles, tok, caps)
+		if c.JobCaller() && req != nil {
+			// The run the job's call is made by, as its pod's helper names
+			// it; the broker believes only a run of this job going now.
+			c.JobRun = req.Header.Get(connectors.JobRunHeader)
+		}
 		if mint != nil {
 			c.ServiceToken = func(ctx context.Context, service string) (string, error) { return mint(ctx, raw, service) }
 		}
@@ -133,7 +138,7 @@ func newConnectorBroker(cfg Config) connectorBroker {
 	}
 	return broker.New(broker.Config{
 		Connectors: conns, Forwarder: fwd, Tokens: tokens, Audit: cfg.Store.Audit(), Policy: cfg.ConnectorPolicy,
-		PublicURL: cfg.MCP.PublicURL, Now: cfg.Now, Plans: cfg.Plans,
+		PublicURL: cfg.MCP.PublicURL, Now: cfg.Now, Plans: cfg.Plans, Jobs: broker.StoreJobs{DB: cfg.Store},
 	})
 }
 

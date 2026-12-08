@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -733,6 +734,11 @@ func (r *Reconciler) recordRuns(ctx context.Context, job *model.Job, seen []seen
 		}
 		run := jobstatus.DeriveRun(s.st)
 		run.ID, run.JobID = old.ID, job.ID
+		if known {
+			if err := r.failIfNotConnected(ctx, &run); err != nil {
+				return nil, err
+			}
+		}
 		if !known || !sameRun(old, run) {
 			if _, err := r.Store.Jobs().RecordRun(ctx, run); err != nil {
 				return nil, err
@@ -773,6 +779,35 @@ func (r *Reconciler) recordRuns(ctx context.Context, job *model.Job, seen []seen
 		return nil, err
 	}
 	return release, nil
+}
+
+// failIfNotConnected records a finished run that called a connector its
+// owner had no usable connection to as Failed (ConnectorNotConnected),
+// naming the connectors and where to reconnect: the job did not do its
+// work, even when its code went on and exited 0. A run cancelled, timed
+// out or lost keeps that outcome.
+func (r *Reconciler) failIfNotConnected(ctx context.Context, run *model.Run) error {
+	switch run.Outcome {
+	case "", model.RunOutcomeRunning, model.RunOutcomeCancelled, model.RunOutcomeTimedOut, model.RunOutcomeLost:
+		return nil
+	}
+	calls, err := r.Store.Jobs().RunToolCalls(ctx, run.ID)
+	if err != nil {
+		return err
+	}
+	var lapsed []string
+	for _, c := range calls {
+		if c.Outcome == store.CallNotConnected && !slices.Contains(lapsed, c.Connector) {
+			lapsed = append(lapsed, c.Connector)
+		}
+	}
+	if len(lapsed) == 0 {
+		return nil
+	}
+	run.Outcome, run.Reason = model.RunOutcomeFailed, string(reasons.ConnectorNotConnected)
+	run.Message = fmt.Sprintf("Not connected to %s: reconnect at %s/settings/connections.",
+		strings.Join(lapsed, ", "), strings.TrimRight(r.APIURL, "/"))
+	return nil
 }
 
 // sameRun reports whether recording next would store nothing new.

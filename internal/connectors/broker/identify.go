@@ -13,11 +13,15 @@ import (
 // splits the tool's name. A name longer than any Tapas offers is unknown,
 // so the audit row never holds an overlong name an agent made up. An
 // approved plan is applied by its owner in the browser, so it has no token
-// to check: the one that proposed it was checked then.
-func (b *Broker) identify(_ context.Context, c *call) *sdk.CallToolResult {
+// to check: the one that proposed it was checked then. A scheduled job's
+// call passes only for its job's granted tools (identifyJob).
+func (b *Broker) identify(ctx context.Context, c *call) *sdk.CallToolResult {
 	slug, tool, ok := connectors.SplitTool(c.name)
 	if ok && len(c.name) <= connectors.MaxToolName {
 		c.conn.Slug, c.tool = slug, tool
+	}
+	if c.phase == phaseCall && c.caller.JobCaller() {
+		return b.identifyJob(ctx, c)
 	}
 	if c.phase != phaseApply && !c.caller.MayUseConnectors() {
 		msg := reasons.MsgConnectorNotForAppTokens
