@@ -64,6 +64,14 @@ HTML files of your home open in the file viewer, in a sandboxed frame: their own
 
 A job's size and environment variables can be changed on the job page after it is created. Secrets reach the run by reference, never in its spec: a scheduled run gets the values current at its start, so a changed secret applies from the next run; a run already going keeps what it started with.
 
+## Connector tools
+
+A job can call connector tools as you, such as searching your GitHub issues every night, once you grant it those tools. Only you grant them: when you create the job (`connectors` in `POST /api/jobs`), or later with `PUT /api/jobs/{name}/connectors`, in the browser or with a personal token. Each tool must be one your admin set to read, of a connector you may use; a job never gets a tool that changes things, since nobody is there to approve it when the job runs. The list replaces the one before, and an empty list takes the grant away. Changing what the job runs keeps the grant.
+
+A coding agent cannot grant tools itself. It proposes the grant as a plan (action `grant-job-connectors`), and you approve it in the browser. The plan shows what the job runs (its command or file, template and schedule) next to the tools, and is refused if the job changed after the agent asked. Once a job holds a grant, a coding agent can no longer change it, as for a job that holds a secret.
+
+The job page lists each granted connector with your connection to it: `active`, `needs_reauth` or `not_connected`. Connect again at **Settings > Connections** when it is not active.
+
 ## Failure notices
 
 When your admin has set up notifications, a failed run sends a notice to the recipients the admin configured and to the job owner's verified email. The job page shows what the job notifies on. The notice carries at most the first 500 characters of the failure message, with mentions and links made inactive. A job that keeps failing sends at most one notice every 5 minutes.
