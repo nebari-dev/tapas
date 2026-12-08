@@ -1,0 +1,37 @@
+apiVersion: javo.nebari.dev/v1alpha1
+kind: WorkspaceTemplate
+metadata:
+  name: jobs-agent
+spec:
+  # Job-only: runs a coding agent (pi) once per run, headless, with the job's
+  # prompt in the job's folder (engine agent: the runner's agent-run). The
+  # agent asks the platform's model through the job's helper sidecar, never
+  # with a key of its own, and may call only the connector tools the job's
+  # grant names. It writes transcript.jsonl and summary.md in the run folder.
+  # It is marked jobOnly, so it is not offered as an app; the fields below
+  # that only an app needs (kind, port, command) are placeholders the schema
+  # requires.
+  jobOnly: true
+  displayName: Coding agent jobs
+  description: A coding agent on a schedule
+  category: jobs
+  kind: pi
+  # Runs the platform's pixi image (environments.pixiImage) in the pixi
+  # environment pod/files/envs/agents (conda-forge, every package pinned by
+  # pixi.lock), the pi template's: it has node and pi. It is installed into
+  # the owner's home on the first start and reused after (internal/pixienv).
+  # The pod files (pi-setup.mjs) come with the environment. Set
+  # workspaceTemplates.<name>.image to use a mirror.
+  environment: agents
+  port: 8080
+  command: ["true"]
+  appLogin: Disabled
+  # What a run gets when no size is picked: pi itself and the tools it runs
+  # (git, a script), not builds. Not measured yet; the pi template's request
+  # and a smaller limit than its app's 2Gi.
+  defaultResources: {cpu: 500m, memory: 1Gi}
+  resources:
+    requests: {cpu: 250m, memory: 512Mi}
+    limits: {memory: 2Gi}
+  jobs:
+    engines: [agent]

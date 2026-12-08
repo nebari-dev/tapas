@@ -398,7 +398,7 @@ const (
 	ActivityJupyter = "Jupyter"
 )
 
-var jobEngines = []string{"papermill", "marimo", "quarto", "command", "bash"}
+var jobEngines = []string{"papermill", "marimo", "quarto", "command", "bash", "agent"}
 
 // forbiddenProxyHeaders may not be set through a template: they carry the
 // caller's credentials or identity.

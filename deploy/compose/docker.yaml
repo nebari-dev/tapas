@@ -76,6 +76,7 @@ services:
       - ../helm/javo/files/templates/gradio.yaml:/etc/javo-templates/gradio.yaml:ro
       - ../helm/javo/files/templates/harf.yaml:/etc/javo-templates/harf.yaml:ro
       - ../helm/javo/files/templates/herdr.yaml:/etc/javo-templates/herdr.yaml:ro
+      - ../helm/javo/files/templates/jobs-agent.yaml:/etc/javo-templates/jobs-agent.yaml:ro
       - ../helm/javo/files/templates/jobs-command.yaml:/etc/javo-templates/jobs-command.yaml:ro
       - ../helm/javo/files/templates/jobs-julia.yaml:/etc/javo-templates/jobs-julia.yaml:ro
       - ../helm/javo/files/templates/jobs-python.yaml:/etc/javo-templates/jobs-python.yaml:ro

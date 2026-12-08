@@ -368,6 +368,7 @@ workspaceTemplates:
   harf: {enabled: true, image: ""}
   terminal: {enabled: true, image: ""}
   jobs-command: {enabled: true, image: ""}
+  jobs-agent: {enabled: true, image: ""}
   jobs-python: {enabled: true, image: ""}
   jobs-r: {enabled: true, image: ""}
   jobs-julia: {enabled: true, image: ""}
