@@ -402,9 +402,10 @@ type JobConnectors struct {
 	Plan       string             `json:"plan"`       // stored id of the approved plan
 	ApprovedBy string             `json:"approvedBy"` // identity name
 	ApprovedAt time.Time          `json:"approvedAt"`
-	// ProposedBy is the coding agent app that proposed the plan (its object
-	// name, the MadeBy mark) and ProposedByName its short name; "" when a
-	// person proposed it.
+	// ProposedBy is the short name of the coding agent app that proposed
+	// the plan: the MadeBy mark, the same value as actor.Agent and the
+	// rules' agent.name. ProposedByName is that app's Name, the rules'
+	// agent.app. Both are "" when a person proposed it.
 	ProposedBy     string `json:"proposedBy,omitempty"`
 	ProposedByName string `json:"proposedByName,omitempty"`
 	OwnerEmail     string `json:"ownerEmail,omitempty"` // the owner's verified email at approval

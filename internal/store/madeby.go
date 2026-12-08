@@ -63,3 +63,18 @@ func jobMadeBy(actor model.Actor, next, old *model.Job) {
 	}
 	next.MadeBy = madeBy(actor, next.Owner, was, changed)
 }
+
+// jobGrantMadeBy is jobMadeBy for a write that stores the grant of an
+// approved job-connectors plan (Jobs.Grant, and CreateWith with
+// JobExtras.Connectors); next.Connectors is that grant. Approving is the
+// owner's own write in the browser, which would take the mark off and lift
+// the proposing agent's limits from the job it proposed, so the plan's
+// proposing agent (ProposedBy), when there is one, is the mark whoever
+// approved. A plan a person proposed follows jobMadeBy.
+func jobGrantMadeBy(actor model.Actor, next, old *model.Job) {
+	if c := next.Connectors; c != nil && c.ProposedBy != "" {
+		next.MadeBy = c.ProposedBy
+		return
+	}
+	jobMadeBy(actor, next, old)
+}

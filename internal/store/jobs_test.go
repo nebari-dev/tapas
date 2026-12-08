@@ -1,7 +1,9 @@
 package store_test
 
 import (
+	"encoding/json"
 	"errors"
+	"reflect"
 	"slices"
 	"testing"
 	"time"
@@ -555,3 +557,476 @@ func TestUpgradeKeepsRunsReadable(t *testing.T) {
 		t.Fatalf("skipped = %+v, %v", skipped, err)
 	}
 }
+
+// grantOf is a valid grant for j as it is now, proposed by proposedBy.
+func grantOf(j *model.Job, proposedBy string) model.JobConnectors {
+	return model.JobConnectors{
+		Calls: []model.JobConnectorCall{
+			{Tool: "github__search_issues", ConnectorID: "c1", ConnectorURL: "https://mcp.example/github", Mode: "read"},
+			{Tool: "slack__send_message", ConnectorID: "c2", ConnectorURL: "https://mcp.example/slack", Mode: "write"},
+		},
+		Rules:      []model.JobRuleUse{{Template: "recipient-is-owner", Params: json.RawMessage(`{"tool":"slack__send_message"}`)}},
+		Described:  []model.JobRule{{Title: "Messages go to you", Description: "Only to the owner.", Template: "recipient-is-owner"}},
+		Examples:   []model.JobRuleExample{{Title: "to you", Tool: "slack__send_message", Arguments: json.RawMessage(`{"to":"alice"}`), Expect: "allowed"}},
+		Plan:       "plan-1",
+		ApprovedBy: "alice",
+		ApprovedAt: t0,
+		ProposedBy: proposedBy, ProposedByName: proposedBy,
+		OwnerEmail: "alice@example.com",
+		RunsDigest: j.RunsDigest(),
+	}
+}
+
+// createGranted stores a new job of alice with a grant, as the browser does
+// when the owner approves a plan that makes one.
+func createGranted(t *testing.T, s *store.Store, name string) (model.Job, model.JobConnectors) {
+	t.Helper()
+	in := newJob("alice", name)
+	c := grantOf(in, "")
+	j, err := s.Jobs().CreateWith(ctx, alice, in, store.JobExtras{Connectors: &c})
+	if err != nil {
+		t.Fatalf("create %s with connectors: %v", name, err)
+	}
+	return j, c
+}
+
+func TestUpdateSpecKeepsConnectors(t *testing.T) {
+	t.Parallel()
+	other := grantOf(newJob("alice", "x"), "")
+	other.Plan = "plan-other"
+	tests := []struct {
+		name    string
+		granted bool
+		fn      func(*model.Job)
+	}{
+		{"a callback that sets connectors on a job with none stores none", false, func(j *model.Job) { j.Connectors = &other }},
+		{"a callback that clears the stored connectors keeps them", true, func(j *model.Job) { j.Connectors = nil }},
+		{"a callback that replaces the stored connectors keeps them", true, func(j *model.Job) { j.Connectors = &other }},
+		{"a callback that changes the stored connectors in place keeps them", true, func(j *model.Job) {
+			j.Connectors.Calls[0].Tool = "github__delete_repo"
+			j.Connectors.Plan = "plan-other"
+		}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			s := storetest.New(t)
+			var j model.Job
+			var want *model.JobConnectors
+			if tt.granted {
+				var c model.JobConnectors
+				j, c = createGranted(t, s, "nightly")
+				want = &c
+			} else {
+				j = createJob(t, s, "alice", "nightly")
+			}
+			got, err := s.Jobs().UpdateSpec(ctx, alice, j.ID, j.Version, func(job *model.Job) error {
+				job.Spec.DisplayName = "Nightly"
+				tt.fn(job)
+				return nil
+			})
+			if err != nil || got.Spec.DisplayName != "Nightly" || got.Version != j.Version+1 {
+				t.Fatalf("UpdateSpec = %+v, %v", got, err)
+			}
+			if !reflect.DeepEqual(got.Connectors, want) {
+				t.Fatalf("returned connectors = %+v, want %+v", got.Connectors, want)
+			}
+			stored, err := s.Jobs().Get(ctx, j.ID)
+			if err != nil || !reflect.DeepEqual(stored.Connectors, want) {
+				t.Fatalf("stored connectors = %+v, %v, want %+v", stored.Connectors, err, want)
+			}
+		})
+	}
+}
+
+func TestGrantWritesSpecAndConnectorsTogether(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name string
+		fn   func(*model.Job) error
+		// display is the display name the job has after the grant.
+		display string
+	}{
+		{"a grant with a spec change writes both", func(j *model.Job) error { j.Spec.DisplayName = "Nightly"; return nil }, "Nightly"},
+		{"a grant with no callback writes the connectors alone", nil, ""},
+		{"a callback that sets other connectors does not win over the grant", func(j *model.Job) error {
+			j.Connectors = &model.JobConnectors{Plan: "not-this"}
+			return nil
+		}, ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			s := storetest.New(t)
+			j := createJob(t, s, "alice", "nightly")
+			c := grantOf(&j, "")
+			before := auditCount(t, s)
+			got, err := s.Jobs().Grant(ctx, alice, j.ID, j.Version, c, tt.fn)
+			if err != nil || got.Version != j.Version+1 || got.Spec.DisplayName != tt.display {
+				t.Fatalf("Grant = %+v, %v", got, err)
+			}
+			stored, err := s.Jobs().Get(ctx, j.ID)
+			if err != nil || !reflect.DeepEqual(stored.Connectors, &c) || stored.Spec.DisplayName != tt.display {
+				t.Fatalf("stored = %+v (connectors %+v), %v", stored, stored.Connectors, err)
+			}
+			if auditCount(t, s) != before+1 {
+				t.Fatalf("audit rows: %d new, want 1", auditCount(t, s)-before)
+			}
+			events, _ := s.Audit().List(ctx, 1)
+			var detail struct {
+				Connectors struct {
+					Plan  string   `json:"plan"`
+					Calls []string `json:"calls"`
+				} `json:"connectors"`
+			}
+			if len(events) != 1 {
+				t.Fatalf("audit = %+v, want one row", events)
+			}
+			if events[0].Action != "job.update" || events[0].ObjectID != j.ID ||
+				json.Unmarshal(events[0].Detail, &detail) != nil || detail.Connectors.Plan != "plan-1" ||
+				!reflect.DeepEqual(detail.Connectors.Calls, []string{"github__search_issues", "slack__send_message"}) {
+				t.Fatalf("audit = %+v (detail %s)", events, events[0].Detail)
+			}
+		})
+	}
+}
+
+func TestGrantRefusesAStaleVersion(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name string
+		fn   func(*model.Job) error
+	}{
+		{name: "a grant with a spec change at a stale version is a conflict and writes nothing", fn: func(job *model.Job) error {
+			job.Spec.DisplayName = "Stale"
+			return nil
+		}},
+		{name: "a grant with no spec change at a stale version is a conflict and writes nothing"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			s := storetest.New(t)
+			j := createJob(t, s, "alice", "nightly")
+			moved, err := s.Jobs().UpdateSpec(ctx, alice, j.ID, j.Version, func(job *model.Job) error {
+				job.Spec.DisplayName = "Moved"
+				return nil
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			before := auditCount(t, s)
+			_, err = s.Jobs().Grant(ctx, alice, j.ID, j.Version, grantOf(&j, ""), tt.fn)
+			if !errors.Is(err, store.ErrConflict) {
+				t.Fatalf("Grant at a stale version = %v, want ErrConflict", err)
+			}
+			stored, err := s.Jobs().Get(ctx, j.ID)
+			if err != nil || stored.Connectors != nil || stored.Spec.DisplayName != "Moved" || stored.Version != moved.Version {
+				t.Fatalf("stored = %+v, %v", stored, err)
+			}
+			if auditCount(t, s) != before {
+				t.Fatal("a refused grant left an audit row")
+			}
+		})
+	}
+}
+
+func TestGrantRefusesInvalidConnectors(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name  string
+		spoil func(*model.JobConnectors)
+	}{
+		{"no calls", func(c *model.JobConnectors) { c.Calls = nil; c.Rules, c.Described = nil, nil }},
+		{"a tool listed twice", func(c *model.JobConnectors) { c.Calls = append(c.Calls, c.Calls[0]) }},
+		{"a write call no rule names", func(c *model.JobConnectors) { c.Rules, c.Described = nil, nil }},
+		{"an approval without its approver", func(c *model.JobConnectors) { c.ApprovedBy = "" }},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			s := storetest.New(t)
+			j := createJob(t, s, "alice", "nightly")
+			c := grantOf(&j, "")
+			tt.spoil(&c)
+			before := auditCount(t, s)
+			_, err := s.Jobs().Grant(ctx, alice, j.ID, j.Version, c, nil)
+			var verr *model.ValidationError
+			if !errors.As(err, &verr) {
+				t.Fatalf("Grant = %v, want a validation error", err)
+			}
+			stored, err := s.Jobs().Get(ctx, j.ID)
+			if err != nil || stored.Connectors != nil || stored.Version != j.Version || auditCount(t, s) != before {
+				t.Fatalf("stored = %+v, %v; a refused grant wrote something", stored, err)
+			}
+			if _, err := s.Jobs().CreateWith(ctx, alice, newJob("alice", "other"), store.JobExtras{Connectors: &c}); !errors.As(err, &verr) {
+				t.Fatalf("CreateWith = %v, want a validation error", err)
+			}
+			if _, err := s.Jobs().GetByOwnerName(ctx, "alice", "other"); !errors.Is(err, store.ErrNotFound) {
+				t.Fatalf("a refused create left a job: %v", err)
+			}
+		})
+	}
+}
+
+func TestDropConnectors(t *testing.T) {
+	t.Parallel()
+	// setup makes the job and returns it with the version the drop names.
+	type setup func(t *testing.T, s *store.Store) (model.Job, int64)
+	granted := func(t *testing.T, s *store.Store) (model.Job, int64) {
+		j, _ := createGranted(t, s, "nightly")
+		return j, j.Version
+	}
+	tests := []struct {
+		name    string
+		setup   setup
+		wantErr error
+		// After the call: whether the job still has its grant, how far its
+		// version moved, and whether a job.connectors.remove row was written.
+		wantGrant bool
+		moved     int64
+		audited   bool
+	}{
+		{name: "a job with a grant loses it at a new version, audited", setup: granted, moved: 1, audited: true},
+		{name: "dropping again writes nothing and answers the same", setup: func(t *testing.T, s *store.Store) (model.Job, int64) {
+			j, _ := createGranted(t, s, "nightly")
+			dropped, err := s.Jobs().DropConnectors(ctx, alice, j.ID, j.Version)
+			if err != nil {
+				t.Fatal(err)
+			}
+			return dropped, dropped.Version
+		}},
+		{name: "a job with no grant is returned as it is", setup: func(t *testing.T, s *store.Store) (model.Job, int64) {
+			j := createJob(t, s, "alice", "nightly")
+			return j, j.Version
+		}},
+		{name: "a stale version is a conflict and keeps the grant", setup: func(t *testing.T, s *store.Store) (model.Job, int64) {
+			j, _ := createGranted(t, s, "nightly")
+			moved, err := s.Jobs().UpdateSpec(ctx, alice, j.ID, j.Version, func(job *model.Job) error { job.Spec.DisplayName = "W"; return nil })
+			if err != nil {
+				t.Fatal(err)
+			}
+			return moved, j.Version
+		}, wantErr: store.ErrConflict, wantGrant: true},
+		{name: "a deleted job is not found and keeps its grant", setup: func(t *testing.T, s *store.Store) (model.Job, int64) {
+			j, _ := createGranted(t, s, "nightly")
+			if err := s.Jobs().MarkDeleted(ctx, alice, j.ID); err != nil {
+				t.Fatal(err)
+			}
+			deleted, err := s.Jobs().Get(ctx, j.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			return deleted, deleted.Version
+		}, wantErr: store.ErrNotFound, wantGrant: true},
+		{name: "a missing job is not found", setup: func(*testing.T, *store.Store) (model.Job, int64) {
+			return model.Job{ID: "nope"}, 1
+		}, wantErr: store.ErrNotFound},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			s := storetest.New(t)
+			j, version := tt.setup(t, s)
+			before := auditCount(t, s)
+			got, err := s.Jobs().DropConnectors(ctx, alice, j.ID, version)
+			if !errors.Is(err, tt.wantErr) {
+				t.Fatalf("DropConnectors = %v, want %v", err, tt.wantErr)
+			}
+			if tt.wantErr == nil && (got.Connectors != nil || got.Version != j.Version+tt.moved) {
+				t.Fatalf("DropConnectors = %+v", got)
+			}
+			if j.Version != 0 {
+				stored, err := s.Jobs().Get(ctx, j.ID)
+				if err != nil || (stored.Connectors != nil) != tt.wantGrant || stored.Version != j.Version+tt.moved ||
+					!reflect.DeepEqual(stored.Spec, j.Spec) {
+					t.Fatalf("stored = %+v (connectors %v), %v", stored, stored.Connectors != nil, err)
+				}
+			}
+			n := auditCount(t, s) - before
+			if !tt.audited {
+				if n != 0 {
+					t.Fatalf("%d audit rows, want none", n)
+				}
+				return
+			}
+			events, err := s.Audit().List(ctx, 1)
+			if err != nil || n != 1 || len(events) != 1 {
+				t.Fatalf("%d audit rows (%+v, %v), want one", n, events, err)
+			}
+			if events[0].Action != "job.connectors.remove" || events[0].ObjectID != j.ID {
+				t.Fatalf("audit = %+v", events[0])
+			}
+		})
+	}
+}
+
+// Grant, like any spec write, refuses a job that is gone or marked deleted,
+// and writes nothing.
+func TestGrantRefusesAMissingOrDeletedJob(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name    string
+		deleted bool
+	}{
+		{name: "a missing job is not found"},
+		{name: "a deleted job is not found and gets no grant", deleted: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			s := storetest.New(t)
+			j := model.Job{ID: "nope", Version: 1}
+			if tt.deleted {
+				made := createJob(t, s, "alice", "nightly")
+				if err := s.Jobs().MarkDeleted(ctx, alice, made.ID); err != nil {
+					t.Fatal(err)
+				}
+				var err error
+				if j, err = s.Jobs().Get(ctx, made.ID); err != nil {
+					t.Fatal(err)
+				}
+			}
+			before := auditCount(t, s)
+			if _, err := s.Jobs().Grant(ctx, alice, j.ID, j.Version, grantOf(&j, ""), nil); !errors.Is(err, store.ErrNotFound) {
+				t.Fatalf("Grant = %v, want ErrNotFound", err)
+			}
+			if auditCount(t, s) != before {
+				t.Fatal("a refused grant left an audit row")
+			}
+			if tt.deleted {
+				if stored, err := s.Jobs().Get(ctx, j.ID); err != nil || stored.Connectors != nil || stored.Version != j.Version {
+					t.Fatalf("stored = %+v, %v", stored, err)
+				}
+			}
+		})
+	}
+}
+
+// SetEnv is the other spec write with a callback; it keeps the stored grant
+// as UpdateSpec does.
+func TestSetEnvKeepsConnectors(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name  string
+		plain []model.EnvVar
+	}{
+		{name: "new variables keep the grant", plain: []model.EnvVar{{Name: "MODE", Value: "fast"}}},
+		{name: "no variables keep the grant", plain: nil},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			s := storetest.New(t)
+			j, c := createGranted(t, s, "nightly")
+			got, err := s.Jobs().SetEnv(ctx, alice, j.ID, j.Version, tt.plain, nil)
+			if err != nil || got.Version != j.Version+1 || !reflect.DeepEqual(got.Spec.Env, tt.plain) {
+				t.Fatalf("SetEnv = %+v, %v", got, err)
+			}
+			stored, err := s.Jobs().Get(ctx, j.ID)
+			if err != nil || !reflect.DeepEqual(stored.Connectors, &c) {
+				t.Fatalf("stored connectors = %+v, %v, want %+v", stored.Connectors, err, &c)
+			}
+		})
+	}
+}
+
+func TestCreateWithConnectors(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name   string
+		in     *model.JobConnectors // on the job handed in
+		extras bool
+	}{
+		{"connectors in the extras are stored", nil, true},
+		{"connectors on the job handed in are not stored", ptrTo(grantOf(newJob("alice", "x"), "")), false},
+		{"the extras win over connectors on the job handed in", &model.JobConnectors{Plan: "not-this"}, true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			s := storetest.New(t)
+			in := newJob("alice", "nightly")
+			in.Connectors = tt.in
+			var extras store.JobExtras
+			var want *model.JobConnectors
+			if tt.extras {
+				c := grantOf(in, "")
+				extras.Connectors, want = &c, &c
+			}
+			created, err := s.Jobs().CreateWith(ctx, alice, in, extras)
+			if err != nil || !reflect.DeepEqual(created.Connectors, want) {
+				t.Fatalf("CreateWith = %+v (connectors %+v), %v", created, created.Connectors, err)
+			}
+			stored, err := s.Jobs().Get(ctx, created.ID)
+			if err != nil || !reflect.DeepEqual(stored.Connectors, want) {
+				t.Fatalf("stored connectors = %+v, %v, want %+v", stored.Connectors, err, want)
+			}
+		})
+	}
+}
+
+// The store sets a grant's RunsDigest from the job as it is stored, after
+// the spec change it is written with; what the caller put there is
+// ignored. A slice stored empty reads back nil, and the digest is the same.
+func TestGrantSetsTheRunsDigest(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name   string
+		create bool                   // CreateWith with the grant, else Grant on a job made before
+		job    func(*model.Job)       // on the job handed to CreateWith
+		fn     func(*model.Job) error // Grant's spec change
+		digest string                 // what the caller puts in the grant
+	}{
+		{name: "Grant overwrites a wrong digest from the caller", digest: "wrong"},
+		{name: "Grant fills an empty digest from the caller", digest: ""},
+		{name: "Grant digests the job after its spec change", digest: "wrong", fn: func(j *model.Job) error {
+			j.Spec.Source.Path = "other.ipynb"
+			return nil
+		}},
+		{name: "Grant with an empty env digests the job as read back", digest: "wrong", fn: func(j *model.Job) error {
+			j.Spec.Env, j.Spec.Parameters = []model.EnvVar{}, []model.JobParameter{}
+			return nil
+		}},
+		{name: "CreateWith overwrites a wrong digest from the caller", create: true, digest: "wrong"},
+		{name: "CreateWith with an empty env digests the job as read back", create: true, digest: "wrong", job: func(j *model.Job) {
+			j.Spec.Env, j.Spec.Parameters = []model.EnvVar{}, []model.JobParameter{}
+		}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			s := storetest.New(t)
+			var got model.Job
+			var err error
+			if tt.create {
+				in := newJob("alice", "nightly")
+				if tt.job != nil {
+					tt.job(in)
+				}
+				c := grantOf(in, "")
+				c.RunsDigest = tt.digest
+				got, err = s.Jobs().CreateWith(ctx, alice, in, store.JobExtras{Connectors: &c})
+			} else {
+				j := createJob(t, s, "alice", "nightly")
+				c := grantOf(&j, "")
+				c.RunsDigest = tt.digest
+				got, err = s.Jobs().Grant(ctx, alice, j.ID, j.Version, c, tt.fn)
+			}
+			if err != nil || got.Connectors == nil {
+				t.Fatalf("write = %+v, %v", got, err)
+			}
+			stored, err := s.Jobs().Get(ctx, got.ID)
+			if err != nil || stored.Connectors == nil {
+				t.Fatalf("Get = %+v, %v", stored, err)
+			}
+			want := stored.RunsDigest()
+			if stored.Connectors.RunsDigest != want || got.Connectors.RunsDigest != want {
+				t.Fatalf("stored digest %q, returned %q; want the read-back job's %q",
+					stored.Connectors.RunsDigest, got.Connectors.RunsDigest, want)
+			}
+		})
+	}
+}
+
+func ptrTo[T any](v T) *T { return &v }
