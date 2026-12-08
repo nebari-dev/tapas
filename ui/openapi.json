@@ -1624,6 +1624,32 @@
         ],
         "type": "object"
       },
+      "ConnectorGrant": {
+        "additionalProperties": false,
+        "properties": {
+          "connector": {
+            "description": "The connector's short name, as GET /api/connectors lists it",
+            "maxLength": 31,
+            "type": "string"
+          },
+          "tools": {
+            "description": "Tool names without the connector's prefix, each one your admin set to read",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 32,
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "connector",
+          "tools"
+        ],
+        "type": "object"
+      },
       "ConnectorInput": {
         "additionalProperties": false,
         "properties": {
@@ -2955,6 +2981,45 @@
         ],
         "type": "object"
       },
+      "GrantedConnector": {
+        "additionalProperties": false,
+        "properties": {
+          "connector": {
+            "description": "The connector's short name",
+            "type": "string"
+          },
+          "name": {
+            "description": "Its display name; the short name once the connector is gone",
+            "type": "string"
+          },
+          "status": {
+            "description": "The job owner's connection to it: needs_reauth and not_connected fail the runs that call it; connect at /settings/connections",
+            "enum": [
+              "active",
+              "needs_reauth",
+              "not_connected"
+            ],
+            "type": "string"
+          },
+          "tools": {
+            "description": "The tools the job's runs may call, sorted",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "connector",
+          "name",
+          "tools",
+          "status"
+        ],
+        "type": "object"
+      },
       "Group": {
         "additionalProperties": false,
         "properties": {
@@ -3160,6 +3225,17 @@
             "maxLength": 4096,
             "type": "string"
           },
+          "connectors": {
+            "description": "Connector tools each run may call as you, on create; each a tool your admin set to read. Change them later with PUT /api/jobs/{name}/connectors",
+            "items": {
+              "$ref": "#/components/schemas/ConnectorGrant"
+            },
+            "maxItems": 8,
+            "type": [
+              "array",
+              "null"
+            ]
+          },
           "displayName": {
             "maxLength": 100,
             "minLength": 1,
@@ -3240,6 +3316,26 @@
         ],
         "type": "object"
       },
+      "JobConnectorsInputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "connectors": {
+            "description": "Every connector the job's runs may call, with its tools; the list replaces the one before",
+            "items": {
+              "$ref": "#/components/schemas/ConnectorGrant"
+            },
+            "maxItems": 8,
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "connectors"
+        ],
+        "type": "object"
+      },
       "JobDetail": {
         "additionalProperties": false,
         "properties": {
@@ -3250,6 +3346,15 @@
           "command": {
             "description": "The command line of a command job",
             "type": "string"
+          },
+          "connectors": {
+            "items": {
+              "$ref": "#/components/schemas/GrantedConnector"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
           },
           "displayName": {
             "type": "string"
@@ -3358,6 +3463,7 @@
           "runs",
           "env",
           "size",
+          "connectors",
           "name",
           "displayName",
           "engine",
@@ -13360,6 +13466,120 @@
           }
         },
         "summary": "Change a job",
+        "tags": [
+          "jobs"
+        ]
+      }
+    },
+    "/api/jobs/{name}/connectors": {
+      "put": {
+        "description": "Only the job's owner, in the browser or with a personal token; never an app's or job's own token. Each tool must be one the admin set to read. The list replaces the one before; an empty list takes the grant away. A coding agent proposes the change instead, as the plan action grant-job-connectors.",
+        "operationId": "setJobConnectors",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "maxLength": 63,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Identity name of the job's owner; default the caller",
+            "explode": false,
+            "in": "query",
+            "name": "owner",
+            "schema": {
+              "description": "Identity name of the job's owner; default the caller",
+              "maxLength": 253,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/JobConnectorsInputBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobDetail"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Set the connector tools a job's runs may call as you (from the next run on)",
         "tags": [
           "jobs"
         ]

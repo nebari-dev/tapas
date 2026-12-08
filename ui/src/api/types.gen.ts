@@ -601,6 +601,17 @@ export type CompleteOutputBody = {
     connector: MyConnector;
 };
 
+export type ConnectorGrant = {
+    /**
+     * The connector's short name, as GET /api/connectors lists it
+     */
+    connector: string;
+    /**
+     * Tool names without the connector's prefix, each one your admin set to read
+     */
+    tools: Array<string> | null;
+};
+
 export type ConnectorInput = {
     /**
      * Groups whose members may use it; * is everyone; empty is nobody
@@ -1121,6 +1132,25 @@ export type FoldersView = {
     project: string;
 };
 
+export type GrantedConnector = {
+    /**
+     * The connector's short name
+     */
+    connector: string;
+    /**
+     * Its display name; the short name once the connector is gone
+     */
+    name: string;
+    /**
+     * The job owner's connection to it: needs_reauth and not_connected fail the runs that call it; connect at /settings/connections
+     */
+    status: 'active' | 'needs_reauth' | 'not_connected';
+    /**
+     * The tools the job's runs may call, sorted
+     */
+    tools: Array<string> | null;
+};
+
 export type Group = {
     label: string;
     value: string;
@@ -1201,6 +1231,10 @@ export type JobBody = {
      * Command line, for engine command only: split into words like a shell but run without one, with {{.Home}} filled in; it runs in the home folder and gets each parameter as environment variable JAVO_PARAM_<NAME>
      */
     command?: string;
+    /**
+     * Connector tools each run may call as you, on create; each a tool your admin set to read. Change them later with PUT /api/jobs/{name}/connectors
+     */
+    connectors?: Array<ConnectorGrant> | null;
     displayName: string;
     engine: string;
     /**
@@ -1238,6 +1272,13 @@ export type JobBody = {
     template: string;
 };
 
+export type JobConnectorsInputBody = {
+    /**
+     * Every connector the job's runs may call, with its tools; the list replaces the one before
+     */
+    connectors: Array<ConnectorGrant> | null;
+};
+
 export type JobDetail = {
     /**
      * A coding agent made it or last changed what it runs: it gets no private SSH key and, where agents start locked in, opens only what that agent can. It stays so until its owner, in the browser, changes what it runs
@@ -1247,6 +1288,7 @@ export type JobDetail = {
      * The command line of a command job
      */
     command?: string;
+    connectors: Array<GrantedConnector> | null;
     displayName: string;
     engine: string;
     env: Array<EnvVar> | null;
@@ -2745,6 +2787,10 @@ export type JobBodyWritable = {
      * Command line, for engine command only: split into words like a shell but run without one, with {{.Home}} filled in; it runs in the home folder and gets each parameter as environment variable JAVO_PARAM_<NAME>
      */
     command?: string;
+    /**
+     * Connector tools each run may call as you, on create; each a tool your admin set to read. Change them later with PUT /api/jobs/{name}/connectors
+     */
+    connectors?: Array<ConnectorGrant> | null;
     displayName: string;
     engine: string;
     /**
@@ -2791,6 +2837,7 @@ export type JobDetailWritable = {
      * The command line of a command job
      */
     command?: string;
+    connectors: Array<GrantedConnector> | null;
     displayName: string;
     engine: string;
     env: Array<EnvVarWritable> | null;
@@ -6264,6 +6311,58 @@ export type UpdateJobResponses = {
 };
 
 export type UpdateJobResponse = UpdateJobResponses[keyof UpdateJobResponses];
+
+export type SetJobConnectorsData = {
+    body: JobConnectorsInputBody;
+    path: {
+        name: string;
+    };
+    query?: {
+        /**
+         * Identity name of the job's owner; default the caller
+         */
+        owner?: string;
+    };
+    url: '/api/jobs/{name}/connectors';
+};
+
+export type SetJobConnectorsErrors = {
+    /**
+     * Unauthorized
+     */
+    401: ErrorModel;
+    /**
+     * Forbidden
+     */
+    403: ErrorModel;
+    /**
+     * Not Found
+     */
+    404: ErrorModel;
+    /**
+     * Conflict
+     */
+    409: ErrorModel;
+    /**
+     * Unprocessable Entity
+     */
+    422: ErrorModel;
+    /**
+     * Internal Server Error
+     */
+    500: ErrorModel;
+};
+
+export type SetJobConnectorsError = SetJobConnectorsErrors[keyof SetJobConnectorsErrors];
+
+export type SetJobConnectorsResponses = {
+    /**
+     * OK
+     */
+    200: JobDetail;
+};
+
+export type SetJobConnectorsResponse = SetJobConnectorsResponses[keyof SetJobConnectorsResponses];
 
 export type SetJobEnvData = {
     body: EnvBodyWritable;
