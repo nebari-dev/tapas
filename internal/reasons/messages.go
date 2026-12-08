@@ -205,6 +205,19 @@ const (
 	MsgAgentOwnAppSecret      MessageCode = "AgentOwnAppSecret"
 	MsgEnvNoSecret            MessageCode = "EnvNoSecret" // args: app display name, variable name
 	MsgPlansListPersonOnly    MessageCode = "PlansListPersonOnly"
+	// A job's connector grant: the connector tools its runs may call.
+	MsgJobGrantTooMany          MessageCode = "JobGrantTooMany"
+	MsgJobGrantInvalid          MessageCode = "JobGrantInvalid"
+	MsgJobGrantRepeated         MessageCode = "JobGrantRepeated"    // arg: the connector's slug
+	MsgJobGrantNoTools          MessageCode = "JobGrantNoTools"     // arg: the connector's slug
+	MsgJobGrantToolNotRead      MessageCode = "JobGrantToolNotRead" // args: the tool, the connector's slug
+	MsgJobGrantOwnerOnly        MessageCode = "JobGrantOwnerOnly"
+	MsgJobGrantAgentProposes    MessageCode = "JobGrantAgentProposes"
+	MsgJobChangedSinceAsked     MessageCode = "JobChangedSinceAsked"
+	MsgActionGrantJobConnectors MessageCode = "ActionGrantJobConnectors" // args: job display name, what it runs, template, schedule, the tools
+	MsgActionClearJobConnectors MessageCode = "ActionClearJobConnectors" // args: job display name, what it runs, template, schedule
+	MsgActionGrantJobInfo       MessageCode = "ActionGrantJobInfo"       // what the action does, for an agent
+	MsgJobOnDemand              MessageCode = "JobOnDemand"
 
 	// AI features: their states, shown in place of an answer.
 	MsgAIOff            MessageCode = "AIOff"
@@ -595,13 +608,25 @@ var messages = map[MessageCode]string{
 	MsgPlanStateFailed:  "tried and failed",
 	MsgPlanSessionOnly:  "Changes can only be approved in the browser, signed in. API tokens and agents cannot approve them.",
 
-	MsgActionAttachSecret:     "Give %s your secret %s as %s (it restarts)",
-	MsgActionAttachSecretInfo: "Give one of your apps one of your secrets as an environment variable, by the secret's name; nobody sees the value",
-	MsgActionDetachSecret:     "Stop giving your secret %s as %s to %s (it restarts)",
-	MsgActionDetachSecretInfo: "Take one of your secrets off one of your apps, by the variable name the app gets it as",
-	MsgAgentOwnAppSecret:      "A coding agent cannot ask for a secret for its own app: it would see the value. Ask for it for the app it deploys.",
-	MsgEnvNoSecret:            "%s gets no secret as %s.",
-	MsgPlansListPersonOnly:    "An app's or job's own token cannot list the changes waiting for approval. Print the approve link the proposal returned.",
+	MsgJobGrantTooMany:          "Grant at most 8 connectors, each with at most 32 tools.",
+	MsgJobGrantInvalid:          "Give connectors as a JSON list of {\"connector\": its short name, \"tools\": [tool names]}.",
+	MsgJobGrantRepeated:         "%s is listed twice. List each connector once, with all its tools.",
+	MsgJobGrantNoTools:          "Name at least one tool of %s, or leave the connector out.",
+	MsgJobGrantToolNotRead:      "%s is not a read tool of %s. A job may call only tools your admin set to read: nobody is there to approve a change when it runs.",
+	MsgJobGrantOwnerOnly:        "Only the job's owner can choose the connector tools it may call, in the browser or with a personal token.",
+	MsgJobGrantAgentProposes:    "A coding agent cannot grant a job connector tools itself. Propose it for the person to approve: POST /api/plans with action grant-job-connectors, target the job's name and params.connectors a JSON list of {\"connector\", \"tools\"}.",
+	MsgJobChangedSinceAsked:     "The job changed after this was asked, so its connector tools were not changed. Ask again, so its owner approves what the job runs now.",
+	MsgActionGrantJobConnectors: "Let the job %s (it runs %s on %s, %s) call these connector tools as you: %s",
+	MsgActionClearJobConnectors: "Stop the job %s (it runs %s on %s, %s) from calling any connector tools",
+	MsgActionGrantJobInfo:       "Let one of the person's jobs call connector tools as them when it runs, only tools the admin set to read; an empty list takes the grant away. The list replaces the job's grant",
+	MsgJobOnDemand:              "on demand only",
+	MsgActionAttachSecret:       "Give %s your secret %s as %s (it restarts)",
+	MsgActionAttachSecretInfo:   "Give one of your apps one of your secrets as an environment variable, by the secret's name; nobody sees the value",
+	MsgActionDetachSecret:       "Stop giving your secret %s as %s to %s (it restarts)",
+	MsgActionDetachSecretInfo:   "Take one of your secrets off one of your apps, by the variable name the app gets it as",
+	MsgAgentOwnAppSecret:        "A coding agent cannot ask for a secret for its own app: it would see the value. Ask for it for the app it deploys.",
+	MsgEnvNoSecret:              "%s gets no secret as %s.",
+	MsgPlansListPersonOnly:      "An app's or job's own token cannot list the changes waiting for approval. Print the approve link the proposal returned.",
 
 	MsgAIOff:               "AI features are off on this installation.",
 	MsgAISelfTestFailed:    "The model did not pass its check. A platform admin can see why.",

@@ -9,6 +9,7 @@ import (
 	"k8s.io/utils/ptr"
 
 	"github.com/nebari-dev/javo/internal/cmdline"
+	gwconnectors "github.com/nebari-dev/javo/internal/gateway/connectors"
 	"github.com/nebari-dev/javo/internal/gateway/environments"
 	"github.com/nebari-dev/javo/internal/gateway/envvars"
 	"github.com/nebari-dev/javo/internal/gateway/sizing"
@@ -127,6 +128,9 @@ type JobDetail struct {
 	Environment *environments.EnvironmentView `json:"environment,omitempty"`
 	// ResumeNotice is set while the schedule is paused and resuming would start a missed run.
 	ResumeNotice string `json:"resumeNotice,omitempty" doc:"What resuming a paused schedule will do, when it starts a missed run"`
+	// Connectors are the job's grant: the connector tools its runs may call
+	// as its owner, with the owner's connection to each.
+	Connectors []gwconnectors.GrantedConnector `json:"connectors"`
 }
 
 // failedOutcomes are the run outcomes that put a job in "needs your attention".

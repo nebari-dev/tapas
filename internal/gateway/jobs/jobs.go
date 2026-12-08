@@ -19,12 +19,14 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/utils/ptr"
 
+	"github.com/nebari-dev/javo/internal/actions"
 	"github.com/nebari-dev/javo/internal/authz"
 	"github.com/nebari-dev/javo/internal/cmdline"
 	"github.com/nebari-dev/javo/internal/controller/jobs"
 	"github.com/nebari-dev/javo/internal/executor"
 	"github.com/nebari-dev/javo/internal/files"
 	"github.com/nebari-dev/javo/internal/gateway/authn"
+	gwconnectors "github.com/nebari-dev/javo/internal/gateway/connectors"
 	"github.com/nebari-dev/javo/internal/gateway/environments"
 	"github.com/nebari-dev/javo/internal/gateway/envvars"
 	"github.com/nebari-dev/javo/internal/gateway/namespaces"
@@ -67,6 +69,9 @@ type API struct {
 	Environments *environments.API
 	// Streams caps each person's followed logs, shared with the app API.
 	Streams *streams.Limit
+	// Connectors checks and shows the connector tools a job's runs may call
+	// (its grant).
+	Connectors *gwconnectors.API
 }
 
 // Engine is a way of running a file, from the registry.
@@ -97,6 +102,24 @@ type jobBody struct {
 	Resources *sizing.Amount `json:"resources,omitempty" doc:"A custom amount each run gets instead of a size, for people the admin allows (GET /api/sizes custom), on create"`
 	// Environment is read only when the job is made, like Env.
 	Environment *environments.EnvironmentPick `json:"environment,omitempty" doc:"Run in this pixi environment from GET /api/environments, on create; its newest version is copied in now"`
+	// Connectors are read only when the job is made, like Env.
+	Connectors []ConnectorGrant `json:"connectors,omitempty" maxItems:"8" doc:"Connector tools each run may call as you, on create; each a tool your admin set to read. Change them later with PUT /api/jobs/{name}/connectors"`
+}
+
+// ConnectorGrant is one connector of a job's grant and the tools of it the
+// job's runs may call.
+type ConnectorGrant struct {
+	Connector string   `json:"connector" maxLength:"31" doc:"The connector's short name, as GET /api/connectors lists it"`
+	Tools     []string `json:"tools" maxItems:"32" doc:"Tool names without the connector's prefix, each one your admin set to read"`
+}
+
+// grantOf is the grant a body asks for, as the model holds it.
+func grantOf(in []ConnectorGrant) []model.JobConnectorGrant {
+	out := make([]model.JobConnectorGrant, 0, len(in))
+	for _, g := range in {
+		out = append(out, model.JobConnectorGrant{Connector: g.Connector, Tools: g.Tools})
+	}
+	return out
 }
 
 type jobInput struct {
@@ -220,6 +243,14 @@ func (s *API) Register(api huma.API) {
 		Errors: []int{http.StatusForbidden, http.StatusNotFound, http.StatusConflict, http.StatusUnprocessableEntity},
 	}), s.setEnv)
 	huma.Register(api, tagged(huma.Operation{
+		OperationID: "setJobConnectors", Method: http.MethodPut, Path: "/api/jobs/{name}/connectors",
+		Summary: "Set the connector tools a job's runs may call as you (from the next run on)",
+		Description: "Only the job's owner, in the browser or with a personal token; never an app's or job's own token. " +
+			"Each tool must be one the admin set to read. The list replaces the one before; an empty list takes the grant away. " +
+			"A coding agent proposes the change instead, as the plan action " + actions.GrantJobConnectors + ".",
+		Errors: []int{http.StatusForbidden, http.StatusNotFound, http.StatusConflict, http.StatusUnprocessableEntity},
+	}), s.setConnectors)
+	huma.Register(api, tagged(huma.Operation{
 		OperationID: "setJobSize", Method: http.MethodPut, Path: "/api/jobs/{name}/size",
 		Summary:     "Change the size or custom amount a job's runs get (from the next run on)",
 		Description: "A run already going keeps the size it started with.",
@@ -297,6 +328,21 @@ func errJobChanged() error {
 // another owner, which only a platform admin may) if authz lets the caller
 // manage it. Missing, being deleted and not-allowed answer the same 404.
 func (s *API) authorized(ctx context.Context, owner, name string) (*model.Job, error) {
+	job, err := s.managed(ctx, owner, name)
+	if err != nil {
+		return nil, err
+	}
+	// A coding agent's change only on a job it may manage.
+	if err := envvars.AgentTarget(ctx, s.DB, authz.Object{Job: job}); err != nil {
+		return nil, err
+	}
+	return job, nil
+}
+
+// managed is the job the request names if authz lets the caller manage it,
+// as authorized, whoever asks: a proposal is not a change, so a coding
+// agent may propose one on any job of its owner.
+func (s *API) managed(ctx context.Context, owner, name string) (*model.Job, error) {
 	p := authn.User(ctx)
 	if owner == "" {
 		owner = p.ID
@@ -312,10 +358,6 @@ func (s *API) authorized(ctx context.Context, owner, name string) (*model.Job, e
 	}
 	if dec := authz.Decide(p, authz.RolesOf(p, s.Roles), authz.ActManageJob, authz.Object{Job: &job}); !dec.Allowed {
 		return nil, errJobNotFound()
-	}
-	// A coding agent's change only on a job it may manage.
-	if err := envvars.AgentTarget(ctx, s.DB, authz.Object{Job: &job}); err != nil {
-		return nil, err
 	}
 	return &job, nil
 }
@@ -367,6 +409,9 @@ func (s *API) detail(ctx context.Context, job *model.Job) (*jobOutput, error) {
 	out.Body.Env = envvars.View(ctx, job.Owner, job.Spec.Env, bound)
 	out.Body.Environment = environments.ViewOf(job.Spec.Environment)
 	out.Body.Size, out.Body.Resources = s.Shown(job.Size, job.Resources)
+	if out.Body.Connectors, err = s.Connectors.GrantView(ctx, job.Owner, job.Spec.Connectors); err != nil {
+		return nil, err
+	}
 	return out, nil
 }
 
@@ -483,7 +528,10 @@ func (s *API) createFor(ctx context.Context, u authz.Principal, b *jobBody) (*jo
 		return nil, err
 	}
 	job.Spec.Env = plain
-	if err := envvars.AgentCreate(ctx, nil, job, tpl, len(bindings) > 0); err != nil {
+	if job.Spec.Connectors, err = s.Connectors.CheckGrant(ctx, u, grantOf(b.Connectors)); err != nil {
+		return nil, err
+	}
+	if err := envvars.AgentCreate(ctx, nil, job, tpl, len(bindings) > 0 || len(job.Spec.Connectors) > 0); err != nil {
 		return nil, err
 	}
 	env, files, err := s.Environments.Pick(ctx, b.Environment)
@@ -562,8 +610,9 @@ func (s *API) update(ctx context.Context, in *updateJobInput) (*jobOutput, error
 	}
 	saved, err := s.DB.Jobs().UpdateSpec(ctx, authn.Actor(ctx), job.ID, job.Version, func(j *model.Job) error {
 		// The owner stays: an admin changing someone's job does not take it
-		// over. History, env and the environment are not part of the form.
-		spec.History, spec.Env, spec.Environment = j.Spec.History, j.Spec.Env, j.Spec.Environment
+		// over. History, env, the environment and the grant are not part of
+		// the form.
+		spec.History, spec.Env, spec.Environment, spec.Connectors = j.Spec.History, j.Spec.Env, j.Spec.Environment, j.Spec.Connectors
 		j.Spec = spec
 		return nil
 	})
@@ -577,7 +626,7 @@ func (s *API) update(ctx context.Context, in *updateJobInput) (*jobOutput, error
 // most in name, schedule, notifications and run policy.
 func runsTheSame(cur, next model.JobSpec) bool {
 	next.DisplayName, next.Schedule, next.Notify, next.Run = cur.DisplayName, cur.Schedule, cur.Notify, cur.Run
-	next.History, next.Env, next.Environment = cur.History, cur.Env, cur.Environment
+	next.History, next.Env, next.Environment, next.Connectors = cur.History, cur.Env, cur.Environment, cur.Connectors
 	return equality.Semantic.DeepEqual(cur, next)
 }
 

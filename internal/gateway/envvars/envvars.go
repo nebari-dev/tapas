@@ -258,8 +258,8 @@ func AgentTarget(ctx context.Context, db *store.Store, target authz.Object) erro
 // credentials: an app whose API access (its own or tpl's default) is not
 // None, or that gets the owner's Nebi token or a model key, a job whose
 // template gives its runs an API token, or either with secrets, a
-// repository token or webhook, or pull request previews (extras). Every
-// other caller passes.
+// repository token or webhook, pull request previews, or a job's connector
+// grant (extras). Every other caller passes.
 func AgentCreate(ctx context.Context, app *model.App, job *model.Job, tpl *model.Template, extras bool) error {
 	if !authn.ViaAgentToken(ctx) {
 		return nil
@@ -286,10 +286,14 @@ func appGetsToken(app *model.App, tpl *model.Template) bool {
 // holdsCredentials is whether target's app or job is bound to any of its
 // owner's secrets, or runs with a token that acts as its owner: an app with
 // API access, its owner's Nebi token or a model key, a job whose template
-// gives an API token.
+// gives an API token or that holds a connector grant.
 func holdsCredentials(ctx context.Context, db *store.Store, target authz.Object) (bool, error) {
 	switch {
 	case target.Job != nil:
+		// Its grant lets its runs call connector tools as its owner.
+		if len(target.Job.Spec.Connectors) > 0 {
+			return true, nil
+		}
 		// Its template may give its runs an API token, as for apps.
 		switch tpl, err := db.Templates().Get(ctx, target.Job.Spec.Template); {
 		case err == nil && model.DefaultAPIAccess(&tpl) != model.APIAccessNone:
