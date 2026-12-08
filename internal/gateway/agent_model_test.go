@@ -222,7 +222,10 @@ func TestAJobsAgentRunReachesTheModelEndpoint(t *testing.T) {
 	newJob := func(name, engine string, agent *model.JobAgent) model.Job {
 		in := &model.Job{
 			Namespace: gatewaytest.Namespace, Name: name, Owner: apitest.LocalAlice(),
-			Spec: model.JobSpec{DisplayName: name, Template: "lab", Engine: engine, Source: model.JobSource{Path: "notes.md"}, Connectors: grant, Agent: agent},
+			Spec: model.JobSpec{DisplayName: name, Template: "lab", Engine: engine, Connectors: grant, Agent: agent},
+		}
+		if agent == nil {
+			in.Spec.Source.Path = "notes.md"
 		}
 		in.ApplyDefaults()
 		job, err := f.Db.Jobs().Create(ctx, model.Actor{Person: apitest.LocalAlice()}, in)
@@ -256,8 +259,6 @@ func TestAJobsAgentRunReachesTheModelEndpoint(t *testing.T) {
 	newRun(weekly, "weekly-0", true)
 	noAgent := newJob("nightly", "papermill", nil)
 	newRun(noAgent, "nightly-1", false)
-	notAgentEngine := newJob("hourly", "papermill", &model.JobAgent{Prompt: "summarize my week"})
-	newRun(notAgentEngine, "hourly-1", false)
 	path := agentproxy.Route + "/chat/completions"
 	body := `{"model":"m","messages":[],"max_tokens":5000}`
 	runTok := tokenOf(weekly, token.ScopeConnectors)
@@ -277,7 +278,6 @@ func TestAJobsAgentRunReachesTheModelEndpoint(t *testing.T) {
 		"another run's header":     f.Bearer("POST", path, body, runTok, nil, connectors.JobRunHeader, "weekly-9"),
 		"an ended run":             f.Bearer("POST", path, body, runTok, nil, connectors.JobRunHeader, "weekly-0"),
 		"a job without an agent":   f.Bearer("POST", path, body, tokenOf(noAgent, token.ScopeConnectors), nil, connectors.JobRunHeader, "nightly-1"),
-		"a job of another engine":  f.Bearer("POST", path, body, tokenOf(notAgentEngine, token.ScopeConnectors), nil, connectors.JobRunHeader, "hourly-1"),
 		"the job's template token": f.Bearer("POST", path, body, tokenOf(weekly, token.ScopeRead), nil, connectors.JobRunHeader, "weekly-1"),
 	} {
 		if w.Code != http.StatusForbidden && w.Code != http.StatusUnauthorized {

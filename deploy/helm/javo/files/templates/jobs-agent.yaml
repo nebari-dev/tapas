@@ -13,7 +13,7 @@ spec:
   # requires.
   jobOnly: true
   displayName: Coding agent jobs
-  description: A coding agent on a schedule
+  description: Scheduled agent runs
   category: jobs
   kind: pi
   # Runs the platform's pixi image (environments.pixiImage) in the pixi
@@ -34,4 +34,15 @@ spec:
     requests: {cpu: 250m, memory: 512Mi}
     limits: {memory: 2Gi}
   jobs:
-    engines: [agent]
+    # agent is the template's point; command too, so its sample (which needs
+    # no model and no approval) runs, and a plain script can use the same
+    # environment.
+    engines: [agent, command]
+    # Offered on the Jobs page as "Try a sample job": a bash script of the pod
+    # files (pod/files/samples/jobs) that prints the time, the host, the
+    # user, the folder and its greeting parameter.
+    sample:
+      title: Print the time
+      command: bash /opt/javo/samples/jobs/print-time.sh
+      parameters:
+        - {name: greeting, type: string, default: Hello from tapas}

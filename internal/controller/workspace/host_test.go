@@ -82,6 +82,7 @@ var asProcesses = map[string]string{
 	"container":    "the image each app names",
 	"static-site":  "builds",
 	"backup":       "only runs jobs",
+	"jobs-agent":   "only runs jobs",
 	"jobs-command": "only runs jobs",
 	"jobs-julia":   "only runs jobs",
 	"jobs-python":  "only runs jobs",

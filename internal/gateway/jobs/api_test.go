@@ -307,6 +307,7 @@ func TestJobDetailRunsShowTheirConnectorCalls(t *testing.T) {
 func TestJobDetailRunsShowTheirModelUsage(t *testing.T) {
 	t.Parallel()
 	weekly := apitest.JobObj(apitest.AliceID, "weekly")
+	weekly.Spec.Engine, weekly.Spec.Kernel, weekly.Spec.Source = model.JobEngineAgent, "", model.JobSource{}
 	weekly.Spec.Agent = &model.JobAgent{Prompt: "summarize my week", MaxTokens: 50000}
 	def := gatewaytest.WithRuns{Job: weekly, Runs: []model.Run{
 		{Handle: "weekly-1", Trigger: "schedule", Outcome: "Succeeded"}, {Handle: "weekly-2", Trigger: "schedule", Outcome: "Succeeded"}}}

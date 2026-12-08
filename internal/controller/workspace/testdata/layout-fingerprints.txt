@@ -11,6 +11,7 @@ fastapi=3aaec9515e876cbb
 gradio=4744f4490eccb63f
 harf=46e3abaf2bcbe3cb
 herdr=41973509e36a4206
+jobs-agent=d62fc274925bfdba
 jobs-command=f1c27c5179ee91c8
 jobs-julia=26d342571ae87df2
 jobs-python=6b1c626b153415b1
