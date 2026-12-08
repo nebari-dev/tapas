@@ -77,6 +77,28 @@ func (j *Jobs) RunByHandle(ctx context.Context, jobID, handle string) (model.Run
 	return runOf(row)
 }
 
+// LiveRun is the job jobID and its run the executor knows as handle, while
+// the job exists, is not deleted, and that run is recorded Running with no
+// finish time; ErrNotFound otherwise. It is how a call from a job's run (to
+// the connector broker or the model endpoint) is believed.
+func (j *Jobs) LiveRun(ctx context.Context, jobID, handle string) (model.Job, model.Run, error) {
+	job, err := j.Get(ctx, jobID)
+	switch {
+	case err != nil:
+		return model.Job{}, model.Run{}, err
+	case !job.DeletedAt.IsZero():
+		return model.Job{}, model.Run{}, ErrNotFound
+	}
+	run, err := j.RunByHandle(ctx, jobID, handle)
+	switch {
+	case err != nil:
+		return model.Job{}, model.Run{}, err
+	case run.Outcome != model.RunOutcomeRunning || !run.FinishTime.IsZero():
+		return model.Job{}, model.Run{}, ErrNotFound
+	}
+	return job, run, nil
+}
+
 func runToolCallOf(r sqlcgen.JobRunToolCall) RunToolCall {
 	return RunToolCall{Connector: r.Connector, Tool: r.Tool, Outcome: r.Outcome, Calls: r.Calls, LastAt: r.LastAt.Time()}
 }

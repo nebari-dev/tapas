@@ -68,3 +68,35 @@ func TestRunToolCallsAreCountedPerOutcome(t *testing.T) {
 		t.Fatalf("calls after the job went = %+v, %v", got, err)
 	}
 }
+
+// LiveRun finds a job's run only while the job exists and the run is going.
+func TestLiveRunIsAGoingRunOfALiveJob(t *testing.T) {
+	t.Parallel()
+	s := storetest.New(t)
+	job := createJob(t, s, "alice", "weekly")
+	run, err := s.Jobs().RecordRun(ctx, model.Run{JobID: job.ID, Handle: "weekly-1", Trigger: "schedule", Outcome: model.RunOutcomeRunning, StartTime: t0})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Jobs().RecordRun(ctx, model.Run{JobID: job.ID, Handle: "weekly-0", Trigger: "schedule", Outcome: model.RunOutcomeSucceeded, StartTime: t0, FinishTime: t0.Add(time.Minute)}); err != nil {
+		t.Fatal(err)
+	}
+	gotJob, gotRun, err := s.Jobs().LiveRun(ctx, job.ID, "weekly-1")
+	if err != nil || gotJob.ID != job.ID || gotRun.ID != run.ID {
+		t.Fatalf("LiveRun = %+v, %+v, %v", gotJob, gotRun, err)
+	}
+	for what, handle := range map[string]string{"an ended run": "weekly-0", "no run": "weekly-9", "no handle": ""} {
+		if _, _, err := s.Jobs().LiveRun(ctx, job.ID, handle); !errors.Is(err, store.ErrNotFound) {
+			t.Errorf("%s: %v", what, err)
+		}
+	}
+	if _, _, err := s.Jobs().LiveRun(ctx, "no-such-job", "weekly-1"); !errors.Is(err, store.ErrNotFound) {
+		t.Errorf("no job: %v", err)
+	}
+	if err := s.Jobs().MarkDeleted(ctx, alice, job.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := s.Jobs().LiveRun(ctx, job.ID, "weekly-1"); !errors.Is(err, store.ErrNotFound) {
+		t.Errorf("a deleted job: %v", err)
+	}
+}

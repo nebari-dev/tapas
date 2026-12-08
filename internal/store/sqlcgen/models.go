@@ -291,6 +291,14 @@ type JobRun struct {
 	Slot            dbtime.NullTime
 }
 
+type JobRunModelUsage struct {
+	RunID     string
+	Requests  int64
+	TokensIn  int64
+	TokensOut int64
+	UpdatedAt dbtime.Time
+}
+
 type JobRunToolCall struct {
 	RunID     string
 	Connector string

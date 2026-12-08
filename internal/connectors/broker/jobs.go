@@ -49,23 +49,12 @@ var ErrNoJobCall = errors.New("broker: no run of the job is going")
 type StoreJobs struct{ DB *store.Store }
 
 func (s StoreJobs) JobCall(ctx context.Context, jobID, runHandle string) (JobCall, error) {
-	job, err := s.DB.Jobs().Get(ctx, jobID)
+	job, run, err := s.DB.Jobs().LiveRun(ctx, jobID, runHandle)
 	switch {
 	case errors.Is(err, store.ErrNotFound):
 		return JobCall{}, ErrNoJobCall
 	case err != nil:
 		return JobCall{}, err
-	case !job.DeletedAt.IsZero():
-		return JobCall{}, ErrNoJobCall
-	}
-	run, err := s.DB.Jobs().RunByHandle(ctx, jobID, runHandle)
-	switch {
-	case errors.Is(err, store.ErrNotFound):
-		return JobCall{}, ErrNoJobCall
-	case err != nil:
-		return JobCall{}, err
-	case run.Outcome != model.RunOutcomeRunning || !run.FinishTime.IsZero():
-		return JobCall{}, ErrNoJobCall
 	}
 	return JobCall{
 		JobID: job.ID, JobName: job.Name, Owner: job.Owner, Grant: job.Spec.Connectors,
