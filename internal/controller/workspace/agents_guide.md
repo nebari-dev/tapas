@@ -356,6 +356,41 @@ the vendor wants them to sign in again), the run fails with
 page shows each granted connector and whether it is connected, and each run
 lists the tools it called.
 
+## Scheduled agent runs
+
+For work that needs judgement on every run ("every Monday, read my GitHub
+and write my focus areas"), a job can run a coding agent headless instead
+of a script: a job of engine `agent` asks the platform model a saved prompt
+in a saved folder, with saved skill files, and may call only the connector
+tools its grant names. Its runs never hold a model key or a token.
+
+1. Put what the agent needs in a folder of the home (notes, a skill file
+   such as `skills/focus.md`).
+2. Make a plain job on a template that runs agents (`jobs-agent`), with the
+   schedule; it holds nothing yet, so you may make it yourself:
+
+   ```sh
+   javo-api POST /api/jobs '{"displayName":"Weekly focus","template":"jobs-agent","engine":"command","command":"true","schedule":{"cron":"0 8 * * 1","timeZone":"Europe/London"}}'
+   ```
+
+3. Propose the agent and its tools in one plan; the owner approves it once:
+
+   ```sh
+   javo-api POST /api/plans '{"source":"mcp:agent","proposal":{"action":"set-job-agent","target":"NAME","params":{"agent":"{\"prompt\":\"Read my open reviews and write my focus areas for the week to focus.md\",\"folder\":\"notes\",\"skills\":[\"skills/focus.md\"],\"maxTokens\":200000}","connectors":"[{\"connector\":\"github\",\"tools\":[\"search_issues\"]}]"}}}'
+   ```
+
+   Print the `approveURL`. Approving makes the job an agent job. After that
+   you can no longer change it yourself: propose `set-job-agent` again.
+
+Each run stops at its token cap (`maxTokens`, input and output; 0 is
+200,000) or its timeout (30 minutes unless the job sets one), and fails
+with `AgentTokenCapReached` or `AgentModelUnavailable` when the cap is
+reached or the platform has no model. The run folder keeps the agent's
+`summary.md` (its last answer) and `transcript.jsonl`; the job page shows
+each run's model use and connector calls. The approval pins the prompt and
+the paths, not the files: what is in the folder and the skill files when a
+run starts is what it uses.
+
 ## Secrets an app needs
 
 An app you deploy can get one of the owner's secrets (an API key, a database
