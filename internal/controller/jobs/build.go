@@ -72,6 +72,10 @@ type Inputs struct {
 	// API is the owner's API token for a job whose template gives one; the
 	// zero value gives none.
 	API API
+	// Connectors is the bundle holding the token of a job with a connector
+	// grant (token.ScopeConnectors), which only the run's agent helper
+	// reads; "" for a job with none.
+	Connectors string
 	// Environment is the files of the picked environment each run installs
 	// with PixiImage (internal/pixienv); nil runs the template's own
 	// environment, if it has one.
