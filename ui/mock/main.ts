@@ -751,16 +751,18 @@ function traceRule(r: (typeof policyRules)[number], b: { connector: string; tool
   })
   return { rule: r.id, held, checks }
 }
-function tryPolicy(b: { connector: string; tool: string; groups?: string[]; approved?: boolean; rule?: string }) {
+function tryPolicy(b: { connector: string; tool: string; groups?: string[]; approved?: boolean; rule?: string; job?: { name: string } }) {
   const traces = policyRules.map((r) => traceRule(r, b))
   const hit = policyRules.filter((_, i) => traces[i].held)
   const deny = hit.filter((r) => r.effect === 'deny')
   const rules = deny.length ? deny : hit
   const trace = b.rule ? traces.find((t) => t.rule === b.rule) : undefined
   if (!rules.length) return { effect: 'allow', rules: [], revision: policySet.revision, ...(trace ? { trace } : {}) }
+  // Nobody can approve a scheduled job's call: a held one is denied.
+  const held = b.job && rules[0].effect === 'require_approval'
   return {
-    effect: rules[0].effect,
-    reason: rules.map((r) => r.description).join('; '),
+    effect: held ? 'deny' : rules[0].effect,
+    reason: held ? "a rule wants this call approved, and a scheduled job's call cannot wait for an approval" : rules.map((r) => r.description).join('; '),
     rules: rules.map((r) => ({ id: r.id, title: r.title })),
     revision: policySet.revision,
     ...(trace ? { trace } : {}),

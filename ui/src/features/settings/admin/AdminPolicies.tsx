@@ -192,6 +192,20 @@ const MODES = [
 
 type Mode = (typeof MODES)[number]['value']
 
+const TRIGGERS = [
+  { value: 'schedule', label: 'Its schedule' },
+  { value: 'manual', label: 'By hand' },
+] as const
+
+type Trigger = (typeof TRIGGERS)[number]['value']
+
+/** The non-empty words of a list separated by commas. */
+const words = (list: string) =>
+  list
+    .split(',')
+    .map((w) => w.trim())
+    .filter(Boolean)
+
 /**
  * Try a call against the loaded rules: how each check of this rule went,
  * which the flow above traces, and what the rules decide overall. Nothing
@@ -201,12 +215,17 @@ function TryCall({ rule, rules, onResult, result }: { rule: PolicyRule; rules: P
   const admin = useIsAdmin()
   const connectors = useConnectors(admin).data ?? []
   const tryIt = useTryConnectorPolicy()
-  const ids = { connector: useId(), connectors: useId(), tool: useId(), tools: useId(), mode: useId(), groups: useId() }
+  const ids = { connector: useId(), connectors: useId(), tool: useId(), tools: useId(), mode: useId(), groups: useId(), job: useId(), trigger: useId(), grant: useId() }
   const [connector, setConnector] = useState(rule.connectors?.[0] ?? '')
   const [tool, setTool] = useState(rule.tools?.[0] ?? '')
   const [mode, setMode] = useState<Mode>('write')
   const [groups, setGroups] = useState('')
   const [approved, setApproved] = useState(false)
+  // A scheduled job's call: a read nobody approves, with the job's grant.
+  const [asJob, setAsJob] = useState(false)
+  const [job, setJob] = useState('')
+  const [trigger, setTrigger] = useState<Trigger>('schedule')
+  const [grant, setGrant] = useState('')
   const known = connectors.find((c) => c.slug === connector)
   // Tools the connector listed, and those the rules name for it.
   const tools = [...new Set([...(known?.tools ?? []).map((t) => t.name), ...rules.filter((r) => r.connectors?.includes(connector)).flatMap((r) => r.tools ?? [])])].sort()
@@ -220,11 +239,17 @@ function TryCall({ rule, rules, onResult, result }: { rule: PolicyRule; rules: P
   const submit = (e: FormEvent) => {
     e.preventDefault()
     if (!connector.trim() || !tool.trim()) return
-    const list = groups
-      .split(',')
-      .map((g) => g.trim())
-      .filter(Boolean)
-    tryIt.mutate({ connector: connector.trim(), tool: tool.trim(), mode, groups: list, approved, rule: rule.id }, { onSuccess: onResult })
+    if (asJob && !job.trim()) return
+    const call = { connector: connector.trim(), tool: tool.trim(), groups: words(groups), rule: rule.id }
+    if (!asJob) {
+      tryIt.mutate({ ...call, mode, approved }, { onSuccess: onResult })
+      return
+    }
+    const tools = words(grant)
+    tryIt.mutate(
+      { ...call, mode: 'read', approved: false, job: { name: job.trim(), trigger, ...(tools.length > 0 && { grant: [{ connector: call.connector, tools }] }) } },
+      { onSuccess: onResult },
+    )
   }
 
   return (
@@ -273,12 +298,14 @@ function TryCall({ rule, rules, onResult, result }: { rule: PolicyRule; rules: P
               ))}
             </datalist>
           </div>
-          <div className="field" role="group" aria-labelledby={ids.mode}>
-            <span id={ids.mode} className="field-label">
-              Mode
-            </span>
-            <Segmented label="Tool mode" value={mode} options={[...MODES]} onChange={setMode} />
-          </div>
+          {!asJob && (
+            <div className="field" role="group" aria-labelledby={ids.mode}>
+              <span id={ids.mode} className="field-label">
+                Mode
+              </span>
+              <Segmented label="Tool mode" value={mode} options={[...MODES]} onChange={setMode} />
+            </div>
+          )}
           <div className="field">
             <label htmlFor={ids.groups}>Groups</label>
             <input
@@ -297,10 +324,44 @@ function TryCall({ rule, rules, onResult, result }: { rule: PolicyRule; rules: P
           </div>
         </div>
         <div className="field">
-          <Switch label="Already approved: check it as a plan a person approved, about to run" checked={approved} onChange={setApproved} />
+          <Switch label="As a scheduled job: a read that nobody can approve while the job runs" checked={asJob} onChange={setAsJob} />
         </div>
+        {asJob ? (
+          <div className="policy-try">
+            <div className="field">
+              <label htmlFor={ids.job}>Job</label>
+              <input id={ids.job} className="input mono" value={job} placeholder="nightly-sync" autoComplete="off" spellCheck={false} onChange={(e) => setJob(e.target.value)} />
+            </div>
+            <div className="field" role="group" aria-labelledby={ids.trigger}>
+              <span id={ids.trigger} className="field-label">
+                Started by
+              </span>
+              <Segmented label="What started the run" value={trigger} options={[...TRIGGERS]} onChange={setTrigger} />
+            </div>
+            <div className="field">
+              <label htmlFor={ids.grant}>Granted tools</label>
+              <input
+                id={ids.grant}
+                className="input mono"
+                value={grant}
+                placeholder={tool || 'search_issues'}
+                autoComplete="off"
+                spellCheck={false}
+                aria-describedby={`${ids.grant}-hint`}
+                onChange={(e) => setGrant(e.target.value)}
+              />
+              <span className="hint" id={`${ids.grant}-hint`}>
+                The tools of this connector the job's owner granted it, separated by commas. Empty: the tool above alone.
+              </span>
+            </div>
+          </div>
+        ) : (
+          <div className="field">
+            <Switch label="Already approved: check it as a plan a person approved, about to run" checked={approved} onChange={setApproved} />
+          </div>
+        )}
         <div className="row tok-form-act">
-          <Button type="submit" variant="primary" disabled={!connector.trim() || !tool.trim() || tryIt.isPending}>
+          <Button type="submit" variant="primary" disabled={!connector.trim() || !tool.trim() || (asJob && !job.trim()) || tryIt.isPending}>
             Trace the call
           </Button>
         </div>

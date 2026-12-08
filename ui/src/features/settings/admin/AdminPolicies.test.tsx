@@ -178,6 +178,36 @@ describe('Policies settings', () => {
     expect(screen.getByRole('status', { name: 'What the rules decide' }).textContent).toContain('This rule applies to the call.')
   })
 
+  it('tries the call as a scheduled job would make it', async () => {
+    vi.stubGlobal('matchMedia', (q: string) => ({ matches: q.includes('reduce'), media: q, addEventListener() {}, removeEventListener() {} }))
+    const api = mockApi({
+      'GET /api/me': { body: adminMe },
+      'GET /api/admin/connector-policies': { body: set() },
+      'GET /api/admin/connectors': { body: { items: [] } },
+      'POST /api/admin/connector-policies/evaluate': { body: { effect: 'allow', rules: [], trace: { rule: 'greenhouse.rego:6', held: false, checks: ['failed'] } } },
+    })
+    renderApp('/settings/policies/greenhouse.rego%3A6')
+    await userEvent.type(await screen.findByLabelText('Tool'), 'list_candidates')
+    await userEvent.click(screen.getByRole('switch', { name: /As a scheduled job/ }))
+    // A job's call is a read nobody approves.
+    expect(screen.queryByRole('switch', { name: /Already approved/ })).toBeNull()
+    await userEvent.type(screen.getByLabelText('Job'), 'nightly-sync')
+    await userEvent.click(screen.getByRole('radio', { name: 'By hand' }))
+    await userEvent.type(screen.getByLabelText('Granted tools'), 'list_candidates, get_candidate')
+    await userEvent.click(screen.getByRole('button', { name: 'Trace the call' }))
+    await waitFor(() =>
+      expect(api.calls.find((c) => c.method === 'POST')?.body).toEqual({
+        connector: 'greenhouse',
+        tool: 'list_candidates',
+        mode: 'read',
+        groups: [],
+        approved: false,
+        rule: 'greenhouse.rego:6',
+        job: { name: 'nightly-sync', trigger: 'manual', grant: [{ connector: 'greenhouse', tools: ['list_candidates', 'get_candidate'] }] },
+      }),
+    )
+  })
+
   it('leaves trying a call to the rule pages', async () => {
     mockApi({ 'GET /api/me': { body: adminMe }, 'GET /api/admin/connector-policies': { body: set() }, 'GET /api/admin/connectors': { body: { items: [] } } })
     renderApp('/settings/policies')
