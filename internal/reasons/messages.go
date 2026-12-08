@@ -620,7 +620,7 @@ var messages = map[MessageCode]string{
 	MsgJobGrantOwnerOnly:        "Only the job's owner can choose the connector tools it may call, in the browser or with a personal token.",
 	MsgJobGrantAgentProposes:    "A coding agent cannot grant a job connector tools itself. Propose it for the person to approve: POST /api/plans with action grant-job-connectors, target the job's name and params.connectors a JSON list of {\"connector\", \"tools\"}.",
 	MsgJobChangedSinceAsked:     "The job changed after this was asked, so its connector tools were not changed. Ask again, so its owner approves what the job runs now.",
-	MsgActionGrantJobConnectors: "Let the job %s (it runs %s on %s, %s) call these connector tools as you: %s",
+	MsgActionGrantJobConnectors: "Let the job %s (it runs %s on %s, %s) call these connector tools as you: %s. Each run calls them from that file or command as it is in your home folder when the run starts, so a later change to it is covered too",
 	MsgActionClearJobConnectors: "Stop the job %s (it runs %s on %s, %s) from calling any connector tools",
 	MsgActionGrantJobInfo:       "Let one of the person's jobs call connector tools as them when it runs, only tools the admin set to read; an empty list takes the grant away. The list replaces the job's grant",
 	MsgJobOnDemand:              "on demand only",
