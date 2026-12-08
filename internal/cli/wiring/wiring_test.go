@@ -101,7 +101,7 @@ func TestEngineRegistryHoldsTheVerifiedEngines(t *testing.T) {
 	for _, e := range r.All() {
 		ids = append(ids, e.ID())
 	}
-	if want := []string{"bash", "command", "marimo", "papermill", "quarto"}; !slices.Equal(ids, want) {
+	if want := []string{"agent", "bash", "command", "marimo", "papermill", "quarto"}; !slices.Equal(ids, want) {
 		t.Errorf("engines = %v, want %v", ids, want)
 	}
 	byExt := func(ext string) []string {

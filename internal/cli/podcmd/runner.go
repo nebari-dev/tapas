@@ -15,6 +15,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/nebari-dev/javo/internal/cli/exitcode"
+	"github.com/nebari-dev/javo/internal/jobs/agentrun"
 	"github.com/nebari-dev/javo/internal/jobs/engine"
 	"github.com/nebari-dev/javo/internal/jobs/runner"
 	"github.com/nebari-dev/javo/internal/pixienv"
@@ -87,7 +88,32 @@ func NewRunner(engines *engine.Registry) *cobra.Command {
 	install.Flags().StringVar(&to, "to", "", "destination path")
 	install.Flags().StringVar(&pixiConfig, "pixi-config", "", "folder to write pixi's config.toml to, from $"+pixienv.PixiConfigEnv+" (base64); none when it is unset")
 	_ = install.MarkFlagRequired("to")
-	cmd.AddCommand(install)
+	cmd.AddCommand(install, newAgentRun())
+	return cmd
+}
+
+// newAgentRun is the step of a job of engine agent (internal/jobs/engines/agent):
+// one headless pi run with the prompt after --.
+func newAgentRun() *cobra.Command {
+	var c agentrun.Config
+	cmd := &cobra.Command{
+		Use:           "agent-run --run-dir DIR --home DIR [--folder F] [--skill S]... -- PROMPT",
+		Short:         "Run pi once, headless, for a job's run (the agent engine's step)",
+		Args:          cobra.ExactArgs(1),
+		SilenceErrors: true,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			c.Prompt, c.Env, c.Log = args[0], os.Environ(), cmd.ErrOrStderr()
+			if code := agentrun.Run(cmd.Context(), c); code != agentrun.ExitOK {
+				return exitcode.Error{Code: code}
+			}
+			return nil
+		},
+	}
+	cmd.Flags().StringVar(&c.RunDir, "run-dir", "", "the run folder, for the transcript and the summary")
+	cmd.Flags().StringVar(&c.Home, "home", podspec.HomeDir, "the user's home directory")
+	cmd.Flags().StringVar(&c.Folder, "folder", "", "where pi works, relative to the home directory")
+	cmd.Flags().StringArrayVar(&c.Skills, "skill", nil, "a skill pi loads, relative to the home directory (repeatable)")
+	_ = cmd.MarkFlagRequired("run-dir")
 	return cmd
 }
 

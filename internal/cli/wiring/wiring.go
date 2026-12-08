@@ -58,6 +58,7 @@ import (
 	"github.com/nebari-dev/javo/internal/gateway/nebi"
 	"github.com/nebari-dev/javo/internal/identity"
 	"github.com/nebari-dev/javo/internal/jobs/engine"
+	"github.com/nebari-dev/javo/internal/jobs/engines/agent"
 	"github.com/nebari-dev/javo/internal/jobs/engines/bash"
 	"github.com/nebari-dev/javo/internal/jobs/engines/command"
 	"github.com/nebari-dev/javo/internal/jobs/engines/marimo"
@@ -309,6 +310,7 @@ func Engines() *engine.Registry {
 	r.Register(quarto.New())
 	r.Register(command.New())
 	r.Register(bash.New())
+	r.Register(agent.New())
 	return r
 }
 

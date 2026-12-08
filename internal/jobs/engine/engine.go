@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/nebari-dev/javo/internal/core/registry"
+	"github.com/nebari-dev/javo/internal/jobs/runspec"
 )
 
 // Run is everything an engine needs to describe one run.
@@ -21,6 +22,7 @@ type Run struct {
 	ParamsFile  string            // YAML written by the runner
 	Params      map[string]string // typed values as strings, for engines that take argv
 	CellTimeout time.Duration
+	Agent       *runspec.Agent // agent engine only
 }
 
 // Result is the outcome of one step. Reason is a catalog code from

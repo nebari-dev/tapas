@@ -19,11 +19,15 @@ import (
 	"sigs.k8s.io/yaml"
 
 	"github.com/nebari-dev/javo/internal/core/registry"
+	"github.com/nebari-dev/javo/internal/jobs/agentrun"
 	"github.com/nebari-dev/javo/internal/jobs/engine"
+	"github.com/nebari-dev/javo/internal/jobs/engines/agent"
 	"github.com/nebari-dev/javo/internal/jobs/engines/command"
 	"github.com/nebari-dev/javo/internal/jobs/engines/papermill"
 	"github.com/nebari-dev/javo/internal/jobs/runner"
+	"github.com/nebari-dev/javo/internal/jobs/runspec"
 	jobstatus "github.com/nebari-dev/javo/internal/jobs/status"
+	"github.com/nebari-dev/javo/internal/reasons"
 	"github.com/nebari-dev/javo/internal/workload"
 )
 
@@ -594,5 +598,34 @@ func TestCopyFileCreatesWithGivenMode(t *testing.T) {
 	info, _ := os.Stat(dst)
 	if string(b) != "hi" || info.Mode().Perm() != 0o755 {
 		t.Errorf("content %q mode %v", b, info.Mode().Perm())
+	}
+}
+
+// A run of engine agent hands its agent block to the step and reports the
+// step's transcript and its token cap as the run's.
+func TestAgentRunGetsItsPromptAndReportsItsTranscriptAndTokenCap(t *testing.T) {
+	h := newHarness(t)
+	cfg := h.cfg(t, "r")
+	cfg.Registry.Register(agent.New())
+	var argv []string
+	cfg.Exec = func(_ context.Context, a []string, _ string, _ []string, out io.Writer) (int, error) {
+		argv = a
+		runDir := filepath.Join(h.home, "jobs", "d", "r")
+		if err := os.WriteFile(filepath.Join(runDir, agentrun.TranscriptFile), []byte("{}\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		io.WriteString(out, "The agent reached its token cap\n")
+		return agentrun.ExitTokenCap, nil
+	}
+	runner.Run(t.Context(), cfg, runner.Spec{Definition: "d", Engine: "agent", Agent: &runspec.Agent{Prompt: "Summarise my week."}})
+	if len(argv) == 0 || argv[len(argv)-1] != "Summarise my week." {
+		t.Fatalf("step argv = %q", argv)
+	}
+	m, _ := h.termination(t)
+	if m.Reason != string(reasons.AgentTokenCapReached) || m.Message != "The agent reached its token cap" {
+		t.Errorf("termination = %+v", m)
+	}
+	if !slices.Equal(m.Outputs, []string{agentrun.TranscriptFile}) {
+		t.Errorf("outputs = %q", m.Outputs)
 	}
 }

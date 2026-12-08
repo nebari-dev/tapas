@@ -18,4 +18,14 @@ type Spec struct {
 	Params      []Param
 	CellTimeout time.Duration
 	KeepRuns    int
+	// Agent is the headless agent run of engine agent, nil for the others.
+	Agent *Agent `json:",omitempty"`
+}
+
+// Agent is what the agent engine's run is asked, where, and with which
+// skills (model.JobAgent without its token cap, which the gateway keeps).
+type Agent struct {
+	Prompt string
+	Folder string   // relative to home; empty is home
+	Skills []string // relative to home
 }

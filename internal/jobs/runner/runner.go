@@ -189,7 +189,7 @@ func Run(ctx context.Context, cfg Config, s Spec) int {
 	}
 
 	run := engine.Run{
-		RunDir: runDir, Home: cfg.Home, Kernel: s.Kernel, Command: s.Command, CellTimeout: s.CellTimeout,
+		RunDir: runDir, Home: cfg.Home, Kernel: s.Kernel, Command: s.Command, CellTimeout: s.CellTimeout, Agent: s.Agent,
 		ParamsFile: filepath.Join(runDir, "params.yaml"), Params: map[string]string{},
 	}
 	for _, p := range s.Params {
