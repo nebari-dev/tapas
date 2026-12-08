@@ -179,3 +179,35 @@ Keys live in `internal/model/labels.go`, and the comment on each says which comp
 ### Errors wrap with `fmt.Errorf("what: %w", err)`
 Errors a person sees come from the reasons catalog (`internal/reasons/catalog.go`), not from a wrapped Go error.
 **Confirmed:** 2026-12-02 (nebari-dev/tapas#25)
+
+### The broker is a pipeline of steps, one method per file; the first step that answers ends the call, and every call ends with an outcome for one audit row
+`internal/connectors/broker/broker.go:1-7`, `:146-166`, `internal/connectors/broker/record.go:17-32`
+**Confirmed:** 2026-12-04 (spec: docs/superpowers/specs/2026-12-04-job-connector-calls-design.md)
+
+### A catalog action that is not an app's is built by the gateway from a component, joined through `apps.Config.ExtraActions`, and its refusals become API problems in the gateway; a `local` build returns none
+`internal/gateway/mcp.go:114-190`, `internal/gateway/mcp_local.go:31`, `internal/gateway/apps/workspaces.go:999-1015`
+**Confirmed:** 2026-12-04 (spec: docs/superpowers/specs/2026-12-04-job-connector-calls-design.md)
+
+### A value only the store may set rides in the stored job JSON beside the spec a person writes (`MadeBy`); the rule for the mark is in `internal/store/madeby.go` and nowhere else
+`internal/store/jobs.go:65-69`, `internal/store/madeby.go:9-36`, `internal/model/job.go:173-176`
+**Confirmed:** 2026-12-04 (spec: docs/superpowers/specs/2026-12-04-job-connector-calls-design.md)
+
+### A run's outcome is derived by pure functions in `internal/jobs/status` from what the executor saw; the controller alone writes run rows and job status, the gateway never does
+`internal/jobs/status/run.go:1-2`, `:59-94`, `internal/model/job.go:145-146`, `internal/controller/jobs/reconciler.go:725-731`
+**Confirmed:** 2026-12-04 (spec: docs/superpowers/specs/2026-12-04-job-connector-calls-design.md)
+
+### Org rules are `deny` and `require_approval` partial sets with METADATA title and description, compiled strict against a closed input schema, with the built-ins that reach outside the gateway removed; anything that is not a well-formed answer denies
+`internal/connectors/policy/opa/opa.go:7-22`, `:270-308`, `internal/connectors/policy/policy.go:109-132`
+**Confirmed:** 2026-12-04 (spec: docs/superpowers/specs/2026-12-04-job-connector-calls-design.md)
+
+### A job's token is made by the controller, kept in a bundle of the job, and is live only while a `token.JobCheck` says the job still wants a token of that scope
+`internal/controller/jobs/reconciler.go:1034-1090`, `internal/gateway/jobs/tokens.go:12-35`, `internal/gateway/authn/authn.go:392-404`
+**Confirmed:** 2026-12-04 (spec: docs/superpowers/specs/2026-12-04-job-connector-calls-design.md)
+
+### Who may call connector tools (D15): a personal token or a private coding agent app's token; any other app's or job's token is refused
+`internal/connectors/caller.go:60-66` (lines as of the rebase onto main 00de5b8b), `docs/superpowers/plans/2026-11-26-connectors.md:86`
+**Confirmed:** 2026-12-04 (spec: docs/superpowers/specs/2026-12-04-job-connector-calls-design.md)
+
+### A person's username, email and display name are for display only and never used in an authorization decision
+`internal/model/person.go:22-23`
+**Confirmed:** 2026-12-04 (spec: docs/superpowers/specs/2026-12-04-job-connector-calls-design.md)
