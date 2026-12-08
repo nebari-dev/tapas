@@ -28,6 +28,11 @@ type Caller struct {
 	Frames bool
 	// Client is what the MCP client calls itself; display only.
 	Client string
+	// JobRun is the run a scheduled job's call says it is made by: the
+	// JobRunHeader of the request, as sent. It is read only for a job
+	// caller (JobCaller), and only a run of the token's own job that is
+	// going now is believed.
+	JobRun string
 	// ServiceToken gives the caller's person's token for one of the agent
 	// token broker's services (agentTokens.services), built from the
 	// request the caller was authenticated by: the agent's own token, or
@@ -63,6 +68,14 @@ func (e *ProposalRefused) Error() string { return e.Text }
 // job's code, could make it act.
 func (c Caller) MayUseConnectors() bool {
 	return c.Token.ID != "" && (!c.Token.Workload() || c.Token.App != nil && c.Token.Job == "" && c.AgentApp)
+}
+
+// JobCaller reports whether c is a scheduled job's run calling the
+// connector tools its owner granted the job: the job's own token of scope
+// connectors. MayUseConnectors still refuses it (D15); the broker lets it
+// call only its job's granted read tools, while a run of the job is going.
+func (c Caller) JobCaller() bool {
+	return c.Token.ID != "" && c.Token.Job != "" && c.Token.App == nil && c.Token.Scope == token.ScopeConnectors
 }
 
 // JobRunHeader names, on a scheduled job's connector call, the run making

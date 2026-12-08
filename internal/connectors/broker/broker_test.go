@@ -54,6 +54,8 @@ type options struct {
 	now       func() time.Time
 	// planTTL is how long a plan waits for approval; zero is the default.
 	planTTL time.Duration
+	// jobs finds jobs' calls in db; nil is the store's.
+	jobs func(db *store.Store) broker.Jobs
 }
 
 func newFixture(t *testing.T, o options) *fixture {
@@ -84,8 +86,13 @@ func newFixture(t *testing.T, o options) *fixture {
 	if o.policy == nil {
 		o.policy = allowAll{}
 	}
+	var jobs broker.Jobs = broker.StoreJobs{DB: db}
+	if o.jobs != nil {
+		jobs = o.jobs(db)
+	}
 	ps := &plans.Service{DB: db, TTL: o.planTTL}
 	b := broker.New(broker.Config{
+		Jobs:       jobs,
 		Connectors: reg, Forwarder: o.forwarder, Tokens: o.tokens, Policy: o.policy, Audit: o.audit,
 		PublicURL: "https://tapas.example.org", Now: o.now,
 		Plans: ps, HoldPoll: 5 * time.Millisecond, HoldPing: 20 * time.Millisecond,

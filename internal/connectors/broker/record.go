@@ -57,18 +57,37 @@ type callDetail struct {
 	PolicyRevision string   `json:"policyRevision,omitempty"`
 	// UpstreamCalls is how many calls a narrowed call made to the
 	// connector; absent when it was not narrowed.
-	UpstreamCalls int   `json:"upstreamCalls,omitempty"`
-	Ms            int64 `json:"ms"`
+	UpstreamCalls int `json:"upstreamCalls,omitempty"`
+	// Job is the id of the job a scheduled job's call is made for, and Run
+	// the id of its run making it, once found; absent for any other call.
+	Job string `json:"job,omitempty"`
+	Run string `json:"run,omitempty"`
+	Ms  int64  `json:"ms"`
 }
 
-// record writes the call's audit row once its outcome is known and returns
-// the answer to give. When the row cannot be written, res is withheld and
-// the call answers an error (D19).
+// record writes the call's audit row once its outcome is known, and counts
+// a job's call for its run (G8), and returns the answer to give. When
+// either cannot be written, res is withheld and the call answers an error
+// (D19).
 func (b *Broker) record(ctx context.Context, c *call, res *sdk.CallToolResult) *sdk.CallToolResult {
-	if b.appendRow(ctx, c) != nil {
+	if b.appendRow(ctx, c) != nil || b.countJobCall(ctx, c) != nil {
 		return errorResult(c, c.outcome, serverError)
 	}
 	return res
+}
+
+// countJobCall counts c for its job's run; nothing for any other call.
+func (b *Broker) countJobCall(ctx context.Context, c *call) error {
+	if c.job == nil {
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), auditTimeout)
+	defer cancel()
+	if err := b.c.Jobs.CountCall(ctx, c.job.RunID, c.conn.Slug, c.tool, c.outcome, b.c.Now()); err != nil {
+		slog.Error("count a job's connector call", "connector", c.conn.Slug, "run", c.job.RunID, "outcome", c.outcome, "err", err)
+		return err
+	}
+	return nil
 }
 
 // appendRow writes c's audit row; a failure is logged and returned.
@@ -98,6 +117,12 @@ func auditRow(c *call, now time.Time) store.AuditEvent {
 	}
 	if app := c.caller.Token.App; app != nil {
 		d.Agent = app.Name
+	}
+	if c.caller.JobCaller() {
+		d.Job = c.caller.Token.Job
+	}
+	if c.job != nil {
+		d.Run = c.job.RunID
 	}
 	detail, _ := json.Marshal(d) // plain strings and a number: cannot fail
 	return store.AuditEvent{

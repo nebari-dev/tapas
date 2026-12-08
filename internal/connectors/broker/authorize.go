@@ -29,6 +29,11 @@ func (b *Broker) authorize(ctx context.Context, c *call) *sdk.CallToolResult {
 	if !allowed(c.caller, conn) {
 		return noSuchTool(c, outcomeDeniedAuthz)
 	}
+	// A job only reads: a granted tool the admin no longer has as a read
+	// is not there for it (G6).
+	if c.job != nil && connectors.ModeOf(conn.ToolModes, c.tool) != connectors.ToolRead {
+		return noSuchTool(c, outcomeDeniedAuthz)
+	}
 	if c.phase == phaseApply && (conn.ID != c.approved.ID || conn.URL != c.approved.URL) {
 		return errorResult(c, outcomeConnectorChanged, reasons.Msg(reasons.MsgConnectorCallChanged))
 	}
