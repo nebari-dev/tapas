@@ -71,6 +71,23 @@ Each check gives the rules one input document, the same shape at every phase. Wh
 | `what.arguments` | The tool's arguments, a JSON object. |
 | `findings` | What detectors spotted in the arguments. No detector exists yet, so it is always empty; rules may already match on it. |
 | `approval` | Only at `apply`: the approved plan and who approved it. Absent in the other phases. |
+| `job.id`, `job.name` | Only for a scheduled job's call: the job's id and short name. Absent otherwise. `agent` is then empty. |
+| `run.id`, `run.trigger` | Only for a job's call: the run making it, and `schedule` or `manual` for what started it. |
+| `grant.connectors` | Only for a job's call: the tools the job's owner granted it, as `[{"connector": "github", "tools": ["search_issues"]}]`. |
+
+A job's call is always a `read`: a job may be granted only tools the admin marked `read`, and nobody is there to approve a call when it runs. So a rule whose effect is `require_approval` denies a job's call. For example, this rule keeps jobs to their schedule:
+
+```rego
+package tapas.rules.jobs
+
+# METADATA
+# title: Jobs call connectors on their schedule only
+# description: A job's connector calls are allowed only in its scheduled runs.
+deny contains rego.metadata.rule() if {
+	input.job.name != ""
+	input.run.trigger != "schedule"
+}
+```
 
 At `apply` the person approves in the browser, but `agent` is still the agent that proposed the plan, as recorded when it was proposed.
 

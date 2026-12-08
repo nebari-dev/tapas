@@ -46,6 +46,36 @@ type Input struct {
 	Findings []Finding `json:"findings"`
 	// Approval is the approved plan being applied: set in PhaseApply only.
 	Approval *Approval `json:"approval,omitempty"`
+	// Job, Run and Grant are set only for a scheduled job's call: the job,
+	// the run making the call, and the tools its owner granted the job.
+	// Agent is then empty.
+	Job   *Job   `json:"job,omitempty"`
+	Run   *Run   `json:"run,omitempty"`
+	Grant *Grant `json:"grant,omitempty"`
+}
+
+// Job is the job whose run makes a call: its row id and short name.
+type Job struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+}
+
+// Run is the run making a job's call, and what started it: "schedule" or
+// "manual".
+type Run struct {
+	ID      string `json:"id"`
+	Trigger string `json:"trigger"`
+}
+
+// Grant is the connector tools a job's owner granted it.
+type Grant struct {
+	Connectors []GrantedConnector `json:"connectors"`
+}
+
+// GrantedConnector is one connector of a grant and its granted tools.
+type GrantedConnector struct {
+	Connector string   `json:"connector"`
+	Tools     []string `json:"tools"`
 }
 
 // Who is the person an agent acts for, and their groups.
@@ -57,8 +87,7 @@ type Who struct {
 // Agent is what made the call: the coding agent app's short and object
 // names (empty for a personal token) and the token. What the MCP client
 // calls itself is left out: the client chooses it, so no rule may rest on
-// it. A job's token never reaches the policy (connectors refuse it), so
-// there is no field for one.
+// it. A scheduled job's call has no agent: it is told by Input.Job.
 type Agent struct {
 	Name  string `json:"name"`
 	App   string `json:"app"`

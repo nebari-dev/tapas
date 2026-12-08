@@ -305,7 +305,14 @@ const inputSchema = `{
     "findings": {"type": "array", "items": {"type": "object", "additionalProperties": false, "properties": {
       "detector": {"type": "string"}, "path": {"type": "string"}}}},
     "approval": {"type": "object", "additionalProperties": false, "properties": {
-      "plan": {"type": "string"}, "by": {"type": "string"}}}
+      "plan": {"type": "string"}, "by": {"type": "string"}}},
+    "job": {"type": "object", "additionalProperties": false, "properties": {
+      "id": {"type": "string"}, "name": {"type": "string"}}},
+    "run": {"type": "object", "additionalProperties": false, "properties": {
+      "id": {"type": "string"}, "trigger": {"type": "string"}}},
+    "grant": {"type": "object", "additionalProperties": false, "properties": {
+      "connectors": {"type": "array", "items": {"type": "object", "additionalProperties": false, "properties": {
+        "connector": {"type": "string"}, "tools": {"type": "array", "items": {"type": "string"}}}}}}}
   }
 }`
 

@@ -395,3 +395,9 @@ What each promoted component contract promises today, in the code as it is now. 
 **Promises:** `javo-api METHOD /api/PATH @FILE` sends the bytes of a `.png`, `.jpg` or `.jpeg` file as the body with the matching `Content-Type`, with a token or through the helper's socket; a JSON body works as before. `resvg` is on the agent's `PATH`, with no fonts promised: the guide's pictures hold no text. A coding agent's token (`agentDeploy`) may call `PUT /api/workspaces/{name}/thumbnail` on its owner's apps that hold no secret, API token or Nebi token, and the picture does not mark the app as made by an agent. It may not call `DELETE` on that route. The guide's section tells the agent to act only when the app view carries `thumbnail` (thumbnails are on) with no `url`.
 **Errors:** `javo-api` exits 2 before sending when the file has another extension or cannot be read. The route answers 403 to an app token without `agentDeploy` and for an app that holds a secret, and 404 while thumbnails are off.
 **Since:** 2026-12-08
+
+### Connector policy input: `job`, `run` and `grant` for a scheduled job's call
+**Owner:** `internal/connectors/policy` (`Input.Job`, `Input.Run`, `Input.Grant`), `internal/connectors/policy/opa` (`inputSchema`) · **Consumers:** rule authors (`site/src/content/docs/admin/connector-policy.md`, "What the rules see") (verified: `rg -n 'input\.(job|run|grant)' deploy site internal`)
+**Promises:** for a call a scheduled job's run makes with its granted tools, the input has `job` (`id`, `name`), `run` (`id`, `trigger`: `schedule` or `manual`) and `grant` (`connectors`: a list of `{connector, tools}`), and `agent` is empty. For any other call the three are absent. A rule that reads them loads under the strict input schema. A job's call is always in phase `read`; `require_approval` denies it.
+**Errors:** none.
+**Since:** 2026-12-08 (nebari-dev/tapas#132)

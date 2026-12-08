@@ -527,3 +527,36 @@ require_approval contains rego.metadata.rule() if input.where.connector == "gree
 	close(stop)
 	wg.Wait()
 }
+
+// jobsOnSchedule denies a job's connector calls outside its scheduled runs.
+const jobsOnSchedule = `package tapas.rules.jobs
+
+# METADATA
+# title: Jobs call connectors on their schedule only
+# description: A job's connector calls are allowed only in its scheduled runs.
+deny contains rego.metadata.rule() if {
+	input.job.name != ""
+	input.run.trigger != "schedule"
+}
+`
+
+// A rule can tell a scheduled job's call from an agent's: it reads the
+// job, its run and its grant, and a call with no job is not matched.
+func TestARuleTreatsAJobsCallDifferently(t *testing.T) {
+	t.Parallel()
+	e := loaded(t, map[string]string{"jobs.rego": jobsOnSchedule})
+	in := input("alice", nil, "github", "search_issues")
+	if d := check(t, e, in); d.Effect != policy.Allow {
+		t.Fatalf("an agent's call: %+v", d)
+	}
+	in.Job = &policy.Job{ID: "j-1", Name: "nightly-sync"}
+	in.Grant = &policy.Grant{Connectors: []policy.GrantedConnector{{Connector: "github", Tools: []string{"search_issues"}}}}
+	in.Run = &policy.Run{ID: "r-1", Trigger: "schedule"}
+	if d := check(t, e, in); d.Effect != policy.Allow {
+		t.Fatalf("a scheduled run: %+v", d)
+	}
+	in.Run.Trigger = "manual"
+	if d := check(t, e, in); d.Effect != policy.Deny || d.Rules[0] != "Jobs call connectors on their schedule only" {
+		t.Fatalf("a manual run: %+v", d)
+	}
+}

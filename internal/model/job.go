@@ -140,6 +140,20 @@ type JobSpec struct {
 
 	History JobHistory `json:"history,omitempty"`
 	Notify  JobNotify  `json:"notify,omitempty"`
+
+	// Connectors are the connector tools the owner granted the job's runs:
+	// each run may call exactly these, as the owner, through the gateway.
+	// Only the owner sets them, or approves a plan that does; changing what
+	// the job runs keeps them.
+	Connectors []JobConnectorGrant `json:"connectors,omitempty"`
+}
+
+// JobConnectorGrant is one connector of a job's grant, by its slug, and the
+// tools of it the job's runs may call, each one the admin set to read.
+// +kubebuilder:object:generate=true
+type JobConnectorGrant struct {
+	Connector string   `json:"connector"`
+	Tools     []string `json:"tools"`
 }
 
 // JobStatus is the observed state of a job. The controller writes it; the

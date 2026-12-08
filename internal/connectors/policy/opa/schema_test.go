@@ -18,6 +18,9 @@ var full = policy.Input{
 	What:     policy.What{Arguments: json.RawMessage(`{"text":"hi"}`)},
 	Findings: []policy.Finding{{Detector: "ssn", Path: "what.arguments.text"}},
 	Approval: &policy.Approval{Plan: "p-1", By: "alice"},
+	Job:      &policy.Job{ID: "j-1", Name: "nightly-sync"},
+	Run:      &policy.Run{ID: "r-1", Trigger: "schedule"},
+	Grant:    &policy.Grant{Connectors: []policy.GrantedConnector{{Connector: "github", Tools: []string{"search_issues"}}}},
 }
 
 // inputSchema, which rules are checked against, has exactly the fields of
