@@ -96,6 +96,8 @@ sql:
             go_type: {import: github.com/nebari-dev/javo/internal/store/dbtime, type: Time}
           - column: "connector_oauth_states.expires_at"
             go_type: {import: github.com/nebari-dev/javo/internal/store/dbtime, type: Time}
+          - column: "job_run_refusals.at"
+            go_type: {import: github.com/nebari-dev/javo/internal/store/dbtime, type: Time}
   - engine: postgresql
     schema: dialect/schema.sql
     queries: dialect/queries.sql

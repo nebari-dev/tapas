@@ -52,7 +52,18 @@ var jobKind = rowKind[model.Job]{
 	deleteRow: func(ctx context.Context, q *sqlcgen.Queries, id string, at time.Time) (int64, error) {
 		return q.MarkJobDeleted(ctx, sqlcgen.MarkJobDeletedParams{DeletedAt: nullTime(at), ID: id})
 	},
-	purgeRow: func(ctx context.Context, q *sqlcgen.Queries, id string) (int64, error) { return q.PurgeJob(ctx, id) },
+	purgeRow: func(ctx context.Context, q *sqlcgen.Queries, id string) (int64, error) {
+		n, err := q.PurgeJob(ctx, id)
+		if err != nil || n == 0 {
+			return n, err
+		}
+		// The job's runs went with it (ON DELETE CASCADE); their connector
+		// refusals and call counts have no foreign key, so they go here.
+		if err := q.DeleteRunRefusalsByJob(ctx, id); err != nil {
+			return 0, err
+		}
+		return n, q.DeleteRunCallsByJob(ctx, id)
+	},
 	writeStatus: func(ctx context.Context, q *sqlcgen.Queries, id string, observed int64, status string, at time.Time) (int64, error) {
 		return q.SetJobStatus(ctx, sqlcgen.SetJobStatusParams{Status: status, ObservedVersion: observed, StatusAt: nullTime(at), ID: id})
 	},
@@ -332,7 +343,8 @@ func (j *Jobs) MarkDeleted(ctx context.Context, actor model.Actor, id string) er
 	return jobKind.markDeleted(ctx, j.s, actor, id, nil)
 }
 
-// Purge removes a job marked deleted, with its runs.
+// Purge removes a job marked deleted, with its runs and their connector
+// refusals and call counts.
 func (j *Jobs) Purge(ctx context.Context, actor model.Actor, id string) error {
 	return jobKind.purge(ctx, j.s, actor, id)
 }
@@ -600,7 +612,7 @@ func (j *Jobs) Runs(ctx context.Context, jobID string) ([]model.Run, error) {
 // (insert order breaks ties), not by when its row was written. Runs still
 // going, runs whose handle is named in live (the executor still has them,
 // and the controller would record them again as new runs) and other jobs'
-// runs are kept.
+// runs are kept. A pruned run's connector refusals and call counts go with it.
 // Deleting run history is audited; a prune that deletes nothing is not.
 func (j *Jobs) PruneRuns(ctx context.Context, actor model.Actor, jobID string, keep int, live []string) (int64, error) {
 	if keep < 0 {
@@ -634,6 +646,14 @@ func (j *Jobs) PruneRuns(ctx context.Context, actor model.Actor, jobID string, k
 			deleted, err := q.DeleteRun(ctx, r.ID)
 			if err != nil {
 				return effect{}, err
+			}
+			if deleted > 0 {
+				if err := q.DeleteRunRefusalsByRun(ctx, r.ID); err != nil {
+					return effect{}, err
+				}
+				if err := q.DeleteRunCallsByRun(ctx, r.ID); err != nil {
+					return effect{}, err
+				}
 			}
 			n += deleted
 		}

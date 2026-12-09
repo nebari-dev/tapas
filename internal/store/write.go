@@ -45,7 +45,9 @@ type auditRow struct {
 // (OfflineTokens.Lease and Release), adding a token a mint rotated
 // after a revoke (OfflineTokens.AddRevoking) and deletion of a waiting row
 // once Keycloak answered for a revoke already audited when it was marked
-// (OfflineTokens.DeleteRevoking). Sign-in and sign-out (ui session create and
+// (OfflineTokens.DeleteRevoking), a run's refused connector calls
+// (Jobs.RefuseRun; the call's connector.call row is the record) and its
+// forwarded call counts (Jobs.AddRunCall). Sign-in and sign-out (ui session create and
 // delete), sign-out everywhere (Sessions.DeleteFor), gid allocation
 // (Groups.Ensure), token creation and revocation and run history deletion (Jobs.PruneRuns) are audited.
 // Some audit rows stand for no store write and are appended with Audit.Append:
