@@ -186,6 +186,33 @@ func TestDynamicRegistration(t *testing.T) {
 	}
 }
 
+// A server that registers every client as public (no secret, auth method
+// none, whatever was asked; Greenhouse does) still signs people in and
+// refreshes: the client id goes in the body, with PKCE.
+func TestDynamicRegistrationOfAPublicClient(t *testing.T) {
+	t.Parallel()
+	f := setup(t, connectorstest.AuthServerOptions{PublicClients: true}, func(in *registry.Input) { in.ClientID, in.ClientSecret = "", "" })
+	_, back := f.signIn(t, "alice")
+	g, err := f.complete("alice", completionOf(back))
+	if err != nil {
+		t.Fatal(err)
+	}
+	conn, err := f.reg.Get(ctx, f.conn.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if conn.OAuth.Registration != connectors.RegistrationDynamic || conn.OAuth.SecretStored {
+		t.Fatalf("connector OAuth = %+v, want a dynamic client with no secret", conn.OAuth)
+	}
+	tok, err := f.svc.Refresh(ctx, conn, g.Tokens.Refresh)
+	if err != nil {
+		t.Fatalf("Refresh: %v", err)
+	}
+	if !f.as.Valid(tok.Access, f.mcp.URL) {
+		t.Fatal("the refreshed access token is not one the vendor issued")
+	}
+}
+
 func TestNoClientAndNoRegistrationNeedsAClient(t *testing.T) {
 	t.Parallel()
 	f := setup(t, connectorstest.AuthServerOptions{NoRegistration: true}, func(in *registry.Input) { in.ClientID, in.ClientSecret = "", "" })

@@ -66,6 +66,9 @@ type AuthServerOptions struct {
 	NoIssParameter bool
 	// NoRotation keeps the refresh token on a refresh (none is returned).
 	NoRotation bool
+	// PublicClients registers every client as public: no secret and
+	// token_endpoint_auth_method none, whatever the request asked.
+	PublicClients bool
 }
 
 // grant is what a code or a refresh token stands for.
@@ -188,7 +191,8 @@ func (a *AuthServer) Authorize(authorizeURL string) (url.Values, error) {
 }
 
 // client is the client a token request authenticated as, by basic auth or
-// form fields; false when it did not.
+// form fields (a public client by its id in the form only); false when it
+// did not.
 func (a *AuthServer) client(r *http.Request) (string, bool) {
 	id, secret, basic := r.BasicAuth()
 	if basic {
@@ -198,6 +202,11 @@ func (a *AuthServer) client(r *http.Request) (string, bool) {
 		id, secret = r.PostForm.Get("client_id"), r.PostForm.Get("client_secret")
 	}
 	want, ok := a.clients[id]
+	if ok && want == "" {
+		// A public client authenticates with method none: its id in the
+		// body and no secret (RFC 7591 section 2).
+		return id, !basic && !r.PostForm.Has("client_secret")
+	}
 	return id, ok && want == secret
 }
 
@@ -277,9 +286,14 @@ func (a *AuthServer) register(w http.ResponseWriter, r *http.Request) {
 	a.registers++
 	a.seq++
 	id, secret := "dyn-"+strconv.Itoa(a.seq), "dyn-secret-"+strconv.Itoa(a.seq)
-	a.clients[id] = secret
 	meta["client_id"], meta["client_secret"] = id, secret
 	meta["token_endpoint_auth_method"] = "client_secret_basic"
+	if a.opts.PublicClients {
+		secret = ""
+		delete(meta, "client_secret")
+		meta["token_endpoint_auth_method"] = "none"
+	}
+	a.clients[id] = secret
 	writeJSON(w, http.StatusCreated, meta)
 }
 

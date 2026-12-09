@@ -1,6 +1,6 @@
 ---
 title: Connectors
-description: Optional. Let people's agents use Slack, GitHub, Notion, HubSpot, Google and other MCP servers through Tapas, with their own accounts, without ever seeing a token.
+description: Optional. Let people's agents use Slack, GitHub, Notion, HubSpot, Google, Greenhouse and other MCP servers through Tapas, with their own accounts, without ever seeing a token.
 sidebar:
   order: 10.6
 ---
@@ -26,11 +26,11 @@ Connectors need the gateway's sessions key to survive restarts (`--sessions-key-
 
 ## Add a connector
 
-**Settings, Connectors** lists the built-in catalogue (Slack, GitHub, Notion, HubSpot, Gmail, Google Calendar, Google Drive) and the connectors you added. For each:
+**Settings, Connectors** lists the built-in catalogue (Slack, GitHub, Notion, HubSpot, Gmail, Google Calendar, Google Drive, Greenhouse) and the connectors you added. For each:
 
 1. Click **Set up**. The form is filled in from the catalogue; for an MCP server of your own, use **Add a custom MCP server**.
 2. At the vendor, create an OAuth app and give it the **redirect address** the form shows. Each connector has its own address, `https://<tapas host>/settings/connections/callback/<short name>`; the vendor must have it exactly.
-3. Paste the OAuth client id and secret. The secret is never shown again; leave the field empty to keep it. Some servers (such as Notion's) register a client themselves: leave both empty.
+3. Paste the OAuth client id and secret. The secret is never shown again; leave the field empty to keep it. Some servers (such as Notion's and Greenhouse's) register a client themselves: leave both empty. Greenhouse still needs a Greenhouse Site Admin to allow the redirect address first; the form says how.
 4. Choose the **allowed groups**. `*` means every member; an empty list means nobody. Being a platform admin does not let you use a connector.
 5. Mark each tool **read**, **write** or **off**. Reads run once the [connector policy](/admin/connector-policy/) allows them (its rules can also deny a read or hold it for approval); writes (and any tool not marked) become a request the person approves in the browser; off tools are not offered. **Refresh tools** reads the server's current list, signed in with your own account, so connect yours first.
 
