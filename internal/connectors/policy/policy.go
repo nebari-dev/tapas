@@ -161,3 +161,94 @@ func Evaluate(ctx context.Context, c Checker, in Input) Decision {
 	}
 	return d
 }
+
+// JobRuleUse is one use of a built-in job rule template: its id and its
+// parameters, a JSON object. Every template's params.tool is the full call
+// name of the tool it guards, <slug>__<tool>.
+type JobRuleUse struct {
+	Template string
+	Params   json.RawMessage
+}
+
+// JobTemplate is one built-in job rule: its parameters and the tools whose
+// arguments it knows. Covers is empty for a template that reads none.
+type JobTemplate struct {
+	ID     string
+	Params []TemplateParam
+	Covers []TemplateTool
+}
+
+// TemplateParam is one parameter of a template, and what it is for.
+type TemplateParam struct{ Name, Doc string }
+
+// TemplateTool is a tool a template covers, and every argument it knows for
+// it: a call with another argument is denied.
+type TemplateTool struct {
+	Catalog, Tool string   // the connector's catalogue id and the tool's name
+	Arguments     []string // every argument the template knows for the tool
+}
+
+// JobChecker decides a job's calls by the job's own rules, uses of the
+// built-in templates.
+type JobChecker interface {
+	// Describe checks uses (templates known, parameters valid, each tool
+	// covered and its listed arguments known) and words every rule; an
+	// error says why the rules are refused. tools is each used tool with
+	// its listed input schema.
+	Describe(ctx context.Context, uses []JobRuleUse, tools []UsedTool) ([]Rule, error)
+	// Derive is the examples Tapas makes for uses, for a job whose owner's
+	// verified email is ownerEmail.
+	Derive(ctx context.Context, uses []JobRuleUse, ownerEmail string) ([]Example, error)
+	// CheckJob decides in by uses alone.
+	CheckJob(ctx context.Context, uses []JobRuleUse, in Input) (Decision, error)
+}
+
+// UsedTool is a tool on a job's call list as its connector lists it.
+type UsedTool struct {
+	Catalog string // the connector's catalogue id
+	Tool    string // the full call name, <slug>__<tool>
+	Mode    string
+	Schema  json.RawMessage // the tool's input schema as the connector lists it
+}
+
+// Example is a call Tapas made up to show what a rule does: a call of Tool
+// with Arguments, as the run's Calls-th call of it, from a job whose owner
+// is the one Derive was given. Denied is what the rules should decide.
+type Example struct {
+	Title, Tool string
+	Arguments   json.RawMessage
+	Denied      bool
+	Calls       int // the input.run.calls it is evaluated with
+}
+
+// EvaluateJob asks c about in by uses and fails closed: a nil checker with
+// any use, an error, or any effect but allow or deny denies, with a reason.
+// With no uses the job's rules decide nothing, so the call is allowed. A
+// job rule never asks for approval: nobody is there to give it.
+func EvaluateJob(ctx context.Context, c JobChecker, uses []JobRuleUse, in Input) Decision {
+	if len(uses) == 0 {
+		return Decision{Effect: Allow}
+	}
+	if c == nil {
+		return Decision{Effect: Deny, Reason: "No job rule checker is configured."}
+	}
+	d, err := c.CheckJob(ctx, uses, in)
+	switch {
+	case err != nil:
+		slog.Error("job rule check failed; the call is denied", "connector", in.Where.Connector, "tool", in.Where.Tool,
+			"job", jobID(in), "err", err)
+		return Decision{Effect: Deny, Reason: "The job's rules could not be checked."}
+	case d.Effect == Deny && d.Reason == "":
+		d.Reason = "Denied by the job's rules."
+	case d.Effect != Allow && d.Effect != Deny:
+		return Decision{Effect: Deny, Reason: "The job's rules gave no valid answer."}
+	}
+	return d
+}
+
+func jobID(in Input) string {
+	if in.Job == nil {
+		return ""
+	}
+	return in.Job.ID
+}

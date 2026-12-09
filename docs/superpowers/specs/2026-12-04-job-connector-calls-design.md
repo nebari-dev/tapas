@@ -171,6 +171,8 @@ Component boundaries, the exact shape of the job field and plan action, where th
 | Q74 | Slice 1 C1: shipped `deploy/policy/examples/email.rego` send set names tools that do not exist and misses reply and forward | Task 8 fixes the set to the live sending tools (send_message, reply, forward) and the grant variant checks to, cc and bcc of those and of create_draft and update_draft (user, 2026-12-08) |
 | Q75 | Follow-up to Task 6: a grant set the mark to the plan's proposing agent on every grant, so agent B's connectors-only plan on agent A's job moved A's code under B's limits | A grant moves MadeBy to the proposing agent only when it changes what the job runs; a connectors-only grant keeps the stored mark (Owner decision, 2026-12-09) |
 | Q76 | Task 8: the shipped `frames.rego` grant variant would let any job with an approved Frames call change organisation-wide Frames on every run with no per-change approval | The active rule stays strict, so a job's Frames change is held for approval and refused; the grant variant ships commented out for an admin to enable, so re-applying the example relaxes nothing (user, 2026-12-09) |
+| Q77 | Task 9: `Derive(ctx, uses)` never had the owner's email, so `recipient-is-owner`'s allowed example could not name the owner, and an example held only arguments, so `max-calls-per-run`'s denied example (it needs `run.calls = n`) evaluated as allowed | `Derive` takes the owner's verified email; `policy.Example`, `model.JobRuleExample` and `actions.JobPlanExample` gain `Calls`, the `input.run.calls` the example is evaluated with, so the page shows exactly what is evaluated (user, 2026-12-09) |
+| Q78 | Slice 7 review: `repo-in-orgs` did not check `sub_issue_write`'s `sub_issue_id` (a global issue id naming no repository) or a `base` of the form `owner:branch` | Check both (user, 2026-12-09). `sub_issue_id` cannot be resolved to a repository inside the rule, so `repo-in-orgs` denies `sub_issue_write` with `method` `add` (it attaches an issue the rule cannot see); `remove` and `reprioritize` act only on the children of a parent in an allowed repository and stay allowed. A `base` on `create_pull_request` or `update_pull_request` containing `:` is read as `owner:branch` and its owner must be in `orgs`, as `head` is |
 
 ## Review Decisions
 
@@ -437,6 +439,7 @@ type JobRuleExample struct {
 	Title     string          `json:"title"`
 	Tool      string          `json:"tool"`
 	Arguments json.RawMessage `json:"arguments"`
+	Calls     int             `json:"calls,omitempty"`   // input.run.calls the example is evaluated with (Q77)
 	Expect    string          `json:"expect"`            // "allowed" or "denied"
 }
 
@@ -564,6 +567,7 @@ type JobPlanRule struct{ Template, Title, Description string }
 type JobPlanExample struct {
 	Title, Tool string
 	Arguments   json.RawMessage
+	Calls       int
 	Expect      string
 }
 // Planned gains: Job *JobPlan `json:"job,omitempty"`
@@ -601,7 +605,7 @@ type JobChecker interface {
 	// listed input schema, by tool.
 	Describe(ctx context.Context, uses []JobRuleUse, tools []UsedTool) ([]Rule, error)
 	// Derive is the examples Tapas makes for uses.
-	Derive(ctx context.Context, uses []JobRuleUse) ([]Example, error)
+	Derive(ctx context.Context, uses []JobRuleUse, ownerEmail string) ([]Example, error)
 	// CheckJob decides in by uses alone.
 	CheckJob(ctx context.Context, uses []JobRuleUse, in Input) (Decision, error)
 }
@@ -613,6 +617,7 @@ type UsedTool struct {
 type Example struct {
 	Title, Tool string
 	Arguments   json.RawMessage
+	Calls       int // input.run.calls it is evaluated with (Q77)
 	Denied      bool
 }
 func EvaluateJob(ctx context.Context, c JobChecker, uses []JobRuleUse, in Input) Decision
@@ -623,7 +628,7 @@ type JobConfig struct {
 }
 func NewJobRules(c JobConfig) (*JobRules, error) // compiles the embedded templates once
 func (r *JobRules) Describe(ctx context.Context, uses []policy.JobRuleUse, tools []policy.UsedTool) ([]policy.Rule, error)
-func (r *JobRules) Derive(ctx context.Context, uses []policy.JobRuleUse) ([]policy.Example, error)
+func (r *JobRules) Derive(ctx context.Context, uses []policy.JobRuleUse, ownerEmail string) ([]policy.Example, error)
 func (r *JobRules) CheckJob(ctx context.Context, uses []policy.JobRuleUse, in policy.Input) (policy.Decision, error)
 
 // internal/connectors/broker
