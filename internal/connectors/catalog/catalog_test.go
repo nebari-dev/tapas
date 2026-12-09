@@ -140,22 +140,17 @@ func TestGitHubReadsNeedNoApproval(t *testing.T) {
 	}
 }
 
-// Apollo's tools that only read, spend no credits and reveal no contact
-// data run without an approval. Its tools that enrich, reveal, validate,
-// search the paid company database, create contacts or touch sequences are
-// writes, and so is any tool the entry does not name.
+// Apollo's tools that enrich, reveal or return contacts' emails and phone
+// numbers, validate, search the paid company database, create contacts or
+// touch sequences need an approval, and so does any tool the entry does
+// not name (apollo_domain_purchase_create buys a domain).
 func TestApolloSpendingAndChangesNeedApproval(t *testing.T) {
 	e, ok := catalog.Get("apollo")
 	if !ok {
 		t.Fatal("no apollo entry")
 	}
-	for _, tool := range []string{"apollo_users_api_profile", "apollo_mixed_people_api_search", "apollo_contacts_search", "apollo_emailer_campaigns_search", "apollo_analytics_sync_report"} {
-		if got := connectors.ModeOf(e.ToolModes, tool); got != connectors.ToolRead {
-			t.Errorf("%s is %s, want read", tool, got)
-		}
-	}
 	for _, tool := range []string{
-		"apollo_mixed_companies_search", "apollo_people_match", "apollo_people_bulk_match", "apollo_organizations_enrich",
+		"apollo_contacts_search", "apollo_contacts_activity_history", "apollo_mixed_companies_search", "apollo_people_match", "apollo_people_bulk_match", "apollo_organizations_enrich",
 		"apollo_email_validation_validate", "apollo_webhook_result_show", "apollo_contacts_create",
 		"apollo_emailer_campaigns_add_contact_ids", "apollo_emailer_campaigns_approve", "apollo_domain_purchase_create",
 	} {

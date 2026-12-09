@@ -176,7 +176,7 @@
       "url": "https://mcp.apollo.io/mcp",
       "scopes": [
         "mcp_scope", "read_user_profile", "mixed_people_api_search", "organizations_search", "contacts_search",
-        "contact_read", "contact_stages_list", "account_stages_list", "emailer_campaigns_search", "emailer_campaign_read",
+        "emailer_campaigns_activity_feed", "contact_stages_list", "account_stages_list", "emailer_campaigns_search", "emailer_campaign_read",
         "email_accounts_list", "report_sync", "webhook_result_read", "mixed_companies_search", "people_match",
         "people_bulk_match", "organizations_enrich", "organizations_bulk_enrich", "contact_write", "contacts_bulk_create",
         "emailer_campaigns_add_contact_ids", "emailer_campaigns_remove_or_stop_contact_ids", "emailer_campaigns_approve"
@@ -185,8 +185,8 @@
         "apollo_users_api_profile": "read",
         "apollo_mixed_people_api_search": "read",
         "apollo_organizations_lookup": "read",
-        "apollo_contacts_search": "read",
-        "apollo_contacts_activity_history": "read",
+        "apollo_contacts_search": "write",
+        "apollo_contacts_activity_history": "write",
         "apollo_contact_stages_index": "read",
         "apollo_account_stages_index": "read",
         "apollo_emailer_campaigns_search": "read",
@@ -208,7 +208,7 @@
         "apollo_emailer_campaigns_approve": "write"
       },
       "oauthEndpoints": "discovered",
-      "setup": "Nothing to create at Apollo: Tapas registers its own OAuth client with Apollo's MCP server. Leave the client id and secret empty. Each person signs in with their own Apollo account and acts with its permissions. Enrichment, email and phone validation and company search spend the workspace's Apollo credits, so those tools need approval. The scopes listed cover the tools named here; Apollo's server metadata lists more for its other tools. Do not use an Apollo API key: Apollo's MCP server needs a master key, which acts as the workspace's longest-standing admin.",
+      "setup": "Nothing to create at Apollo: Tapas registers its own OAuth client with Apollo's MCP server. Leave the client id and secret empty. Each person signs in with their own Apollo account and acts with its permissions. Enrichment, email and phone validation and company search spend the workspace's Apollo credits, so those tools need approval, as do contact search and activity history, which return saved contacts' emails and phone numbers. Tool names come from Apollo's plugin repository (github.com/apolloio/apollo-mcp-plugin). The scopes listed are the ones Apollo's API reference gives for those tools; Apollo's validation endpoint has no OAuth scope, so the validation tools may not appear. Do not use an Apollo API key: Apollo's MCP server needs a master key, which acts as the workspace's longest-standing admin.",
       "docs": "https://docs.apollo.io/docs/apollo-mcp"
     }
   ]
