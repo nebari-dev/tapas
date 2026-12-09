@@ -333,6 +333,39 @@ func TestTheTerminalProgramListensOnLoopbackOnAHost(t *testing.T) {
 	}
 }
 
+// ttyd checks a websocket's Origin (--check-origin) only on a host, where
+// it listens on loopback and every page open in the person's browser can
+// reach its port past the gateway. In a container only the gateway reaches
+// it, and the gateway refuses a websocket from another origin first;
+// ttyd 1.7.7's own check there refuses same-origin websockets on an apps
+// host of 32 characters or more (its Origin parsing copies a string onto
+// itself), so a container's ttyd is not told to check.
+func TestTheTerminalProgramChecksTheOriginOnlyOnAHost(t *testing.T) {
+	t.Parallel()
+	for _, name := range []string{"terminal", "claude-code", "herdr", "pi"} {
+		in := hostInputs(t, name)
+		onHost, err := Plan(in)
+		if err != nil {
+			t.Fatal(err)
+		}
+		in.Host, in.Port, in.Layout = nil, 0, testLayout(FixedUID)
+		inContainer, err := Plan(in)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for s, want := range map[*workload.Spec]bool{&onHost: true, &inContainer: false} {
+			argv := slices.Concat(s.Main.Command, s.Main.Args)
+			i := slices.Index(argv, "ttyd")
+			if i < 0 {
+				t.Fatalf("%s runs %q, want ttyd", name, argv)
+			}
+			if got := slices.Contains(argv[i:], "--check-origin"); got != want {
+				t.Errorf("%s runs %q: --check-origin %v, want %v", name, argv, got, want)
+			}
+		}
+	}
+}
+
 // The chat bridge listens on every address in a container and on loopback
 // alone on a host, as the terminal programs do.
 func TestTheChatBridgeListensOnLoopbackOnAHost(t *testing.T) {

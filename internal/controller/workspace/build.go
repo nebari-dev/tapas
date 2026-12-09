@@ -45,6 +45,13 @@ type templateData struct {
 	// Host is the public host (and port, if any) browsers reach the gateway
 	// at, for apps that check the websocket Origin. Empty when not configured.
 	Host string
+	// Loopback is true when the app runs as a process of the person's own
+	// machine and listens on its loopback, where every page open in their
+	// browser can reach its port past the gateway: an app that can check a
+	// websocket's Origin itself (ttyd --check-origin) is told to there. In a
+	// container only the gateway reaches the app, and it refuses a websocket
+	// from another origin first.
+	Loopback bool
 }
 
 // templateFuncs are the functions template strings may call: dir and base
@@ -133,7 +140,7 @@ func commandWords(tplName, line string, data any, at places) ([]string, error) {
 // checkData fills every placeholder, so only unknown names and broken
 // syntax fail a check.
 var checkData = templateData{
-	BaseURL: "/u/check/", Port: 8080, File: homeDir + "/file", Home: homeDir, Source: SourceDir + "/" + cloneLink, Sample: homeDir + "/sample", Host: "example.com",
+	BaseURL: "/u/check/", Port: 8080, File: homeDir + "/file", Home: homeDir, Source: SourceDir + "/" + cloneLink, Sample: homeDir + "/sample", Host: "example.com", Loopback: true,
 }
 
 // CheckCommand reports whether line can run as a typed command: a
