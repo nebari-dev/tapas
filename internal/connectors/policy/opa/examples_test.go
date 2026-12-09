@@ -66,6 +66,10 @@ func TestTheExamplesDecideCalls(t *testing.T) {
 		i.Phase, i.Approval = policy.PhaseApply, &policy.Approval{Plan: "p-1", By: by}
 		return i
 	}
+	frames := func(i policy.Input) policy.Input {
+		i.Where.Connector = "frames"
+		return i
+	}
 	for _, tc := range []struct {
 		name string
 		in   policy.Input
@@ -73,8 +77,16 @@ func TestTheExamplesDecideCalls(t *testing.T) {
 	}{
 		{"greenhouse for sales", in([]string{"sales"}, "greenhouse", "list_candidates"), policy.Deny},
 		{"greenhouse for recruiting", in([]string{"recruiting"}, "greenhouse", "list_candidates"), policy.Allow},
-		{"an email send", in(nil, "gmail", "send_email"), policy.RequireApproval},
-		{"an approved email send", approved(in(nil, "gmail", "send_email"), "alice@example.com"), policy.Allow},
+		{"an email send", in(nil, "gmail", "send_message"), policy.RequireApproval},
+		{"a reply", in(nil, "gmail", "reply"), policy.RequireApproval},
+		{"a forward", in(nil, "gmail", "forward"), policy.RequireApproval},
+		{"an approved email send", approved(in(nil, "gmail", "send_message"), "alice@example.com"), policy.Allow},
+		{"an agent's draft", in(nil, "gmail", "create_draft"), policy.Allow},
+		{"a job's send to its owner", jobCall("send_message", `{"to":["alice@example.com"]}`), policy.Allow},
+		{"a job's send to someone else", jobCall("send_message", `{"to":["bob@example.com"]}`), policy.Deny},
+		{"a job's draft to someone else", jobCall("create_draft", `{"to":["alice@example.com"],"bcc":["bob@example.com"]}`), policy.Deny},
+		{"a job's Frames create is held", frames(jobCall("create_frame", `{}`)), policy.RequireApproval},
+		{"a job's Frames update is held", frames(jobCall("update_frame", `{}`)), policy.RequireApproval},
 		{"a Frames update", in(nil, "frames", "update_frame"), policy.RequireApproval},
 		{"a Frames create approved by its owner", approved(in(nil, "frames", "create_frame"), "alice@example.com"), policy.Allow},
 		{"a Frames read", in(nil, "frames", "get_frame"), policy.Allow},

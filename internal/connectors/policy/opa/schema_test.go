@@ -12,12 +12,15 @@ import (
 // full is a policy.Input with every field set, nested ones too.
 var full = policy.Input{
 	Checkpoint: policy.CheckpointToolCall, Phase: policy.PhaseApply,
-	Who:      policy.Who{Person: "alice", Groups: []string{"recruiting"}},
+	Who:      policy.Who{Person: "alice", Email: "alice@example.com", Groups: []string{"recruiting"}},
 	Agent:    policy.Agent{Name: "helper", App: "helper-1", Token: "t-1"},
 	Where:    policy.Where{Connector: "slack", Tool: "post", Mode: "write"},
 	What:     policy.What{Arguments: json.RawMessage(`{"text":"hi"}`)},
 	Findings: []policy.Finding{{Detector: "ssn", Path: "what.arguments.text"}},
 	Approval: &policy.Approval{Plan: "p-1", By: "alice"},
+	Grant:    &policy.Grant{Plan: "p-1", By: "alice"},
+	Job:      &policy.Job{Name: "digest", ID: "j-1"},
+	Run:      &policy.Run{ID: "r-1", Trigger: "schedule", Calls: 1},
 }
 
 // inputSchema, which rules are checked against, has exactly the fields of

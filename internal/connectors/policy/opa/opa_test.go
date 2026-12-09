@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -170,6 +171,115 @@ deny contains rego.metadata.rule() if {
 	}
 }
 
+// jobCall is a job's write of tool with args as the broker asks the rules
+// about it: phase apply, no approval, the grant with the owner's email as
+// it copied it, the job and the run, and the agent that proposed the plan.
+func jobCall(tool, args string) policy.Input {
+	return policy.Input{
+		Checkpoint: policy.CheckpointToolCall, Phase: policy.PhaseApply,
+		Who:   policy.Who{Person: "alice", Email: "alice@example.com", Groups: []string{}},
+		Agent: policy.Agent{Name: "helper", App: "helper-1", Token: "t-job"},
+		Where: policy.Where{Connector: "gmail", Tool: tool, Mode: "write"},
+		What:  policy.What{Arguments: json.RawMessage(args)},
+		Grant: &policy.Grant{Plan: "p-1", By: "alice"},
+		Job:   &policy.Job{Name: "digest", ID: "j-1"},
+		Run:   &policy.Run{ID: "r-1", Trigger: "schedule", Calls: 2},
+	}
+}
+
+// Rules see a job's call whole: the grant, the job, the run and the grant's
+// copy of the owner's email. Reading input.grant.plan and the rest compiles
+// strict.
+func TestRulesSeeAJobsCall(t *testing.T) {
+	t.Parallel()
+	e := loaded(t, map[string]string{"jobs.rego": `package tapas.rules.jobs
+
+# METADATA
+# title: Exact
+# description: Everything matched.
+deny contains rego.metadata.rule() if {
+	input.phase == "apply"
+	input.who.person == "alice"
+	input.who.email == "alice@example.com"
+	input.grant.plan == "p-1"
+	input.grant.by == "alice"
+	input.job == {"name": "digest", "id": "j-1"}
+	input.run == {"id": "r-1", "trigger": "schedule", "calls": 2}
+	not input.approval
+}
+`})
+	for _, tc := range []struct {
+		name string
+		in   policy.Input
+		want policy.Effect
+	}{
+		{"a job's call matches on every job field", jobCall("send_message", `{}`), policy.Deny},
+		{"a person's call has none of them", input("alice", nil, "gmail", "send_message"), policy.Allow},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if d := check(t, e, tc.in); d.Effect != tc.want {
+				t.Fatalf("decision %+v, want %s", d, tc.want)
+			}
+		})
+	}
+}
+
+// A job's call carries no approval, so a rule of the shipped shape (not
+// input.approval) asks for approval on a job's write: an upgrade relaxes
+// nothing (Q41).
+func TestAnApprovalRuleAsksForApprovalOnAJobsWrite(t *testing.T) {
+	t.Parallel()
+	e := loaded(t, map[string]string{"email.rego": emailApproval})
+	person := input("alice", nil, "gmail", "send_email")
+	person.Phase, person.Approval = policy.PhaseApply, &policy.Approval{Plan: "p-1", By: "alice"}
+	for _, tc := range []struct {
+		name  string
+		in    policy.Input
+		want  policy.Effect
+		rules []string
+	}{
+		{"a job's write is held for approval", jobCall("send_email", `{"to":["alice@example.com"]}`), policy.RequireApproval, []string{"Email sends need approval"}},
+		{"a person's approved write goes ahead", person, policy.Allow, nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if d := check(t, e, tc.in); d.Effect != tc.want || !slices.Equal(d.Rules, tc.rules) {
+				t.Fatalf("decision %+v, want %s by %v", d, tc.want, tc.rules)
+			}
+		})
+	}
+}
+
+// A rule on input.job and one keyed on phase apply tell a job's call from
+// an agent's (Journey 9, Q61).
+func TestRulesTellAJobsCallFromAnAgents(t *testing.T) {
+	t.Parallel()
+	agent := input("alice", nil, "gmail", "send_message")
+	agent.Agent = policy.Agent{Name: "helper", App: "helper-1", Token: "t-1"}
+	jobRead := jobCall("search_threads", `{}`)
+	jobRead.Phase, jobRead.Where.Mode = policy.PhaseRead, "read"
+	onTheJob := `input.job.name == "digest"`
+	onApply := `input.phase == "apply"; input.agent.name == "helper"`
+	for _, tc := range []struct {
+		name, body string
+		in         policy.Input
+		want       policy.Effect
+	}{
+		{"a rule on the job denies the job", onTheJob, jobCall("send_message", `{}`), policy.Deny},
+		{"a rule on the job allows an agent", onTheJob, agent, policy.Allow},
+		{"a rule on any job allows an agent", "input.job", agent, policy.Allow},
+		{"a rule on the grant allows an agent", "input.grant", agent, policy.Allow},
+		{"a phase rule fires for a job's write by its proposer", onApply, jobCall("send_message", `{}`), policy.Deny},
+		{"a phase rule spares a job's read", onApply, jobRead, policy.Allow},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			e := loaded(t, map[string]string{"x.rego": "package tapas.rules.x\n\n# METADATA\n# title: T\n# description: D.\ndeny contains rego.metadata.rule() if { " + tc.body + " }\n"})
+			if d := check(t, e, tc.in); d.Effect != tc.want {
+				t.Fatalf("decision %+v, want %s", d, tc.want)
+			}
+		})
+	}
+}
+
 // Rules under tapas.admin count as well, and a shared library is usable.
 func TestAdminRulesAndALibraryCount(t *testing.T) {
 	t.Parallel()
@@ -247,6 +357,8 @@ func TestRulesThatCannotBeLoaded(t *testing.T) {
 		"json schema from a file":    valid + "x := json.verify_schema({\"$ref\": \"file:///etc/passwd\"})\n",
 		"a misspelt input field":     "package tapas.rules.x\n\n" + meta + "deny contains rego.metadata.rule() if input.where.conector == \"slack\"\n",
 		"a field not in the input":   "package tapas.rules.x\n\n" + meta + "deny contains rego.metadata.rule() if input.agent.client == \"x\"\n",
+		"a misspelt grant field":     "package tapas.rules.x\n\n" + meta + "deny contains rego.metadata.rule() if input.grant.plans == \"p-1\"\n",
+		"a field not in the run":     "package tapas.rules.x\n\n" + meta + "deny contains rego.metadata.rule() if input.run.attempt == \"1\"\n",
 		"no deny or approval rule":   "package tapas.rules.x\n\nsend := {\"send_email\"}\n",
 		"deny under a computed name": "package tapas.rules.x\n\n" + meta + "deny contains rego.metadata.rule() if false\n\n" + meta + "y[k] contains rego.metadata.rule() if { k := \"deny\"; input.where.connector == \"slack\" }\n",
 		"http.send":                  valid + "x := http.send({\"method\": \"get\", \"url\": \"https://example.com\"})\n",

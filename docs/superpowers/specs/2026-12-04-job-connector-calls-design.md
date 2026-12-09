@@ -170,6 +170,7 @@ Component boundaries, the exact shape of the job field and plan action, where th
 | Q73 | Slice 1 C1: which other GitHub properties repo-in-orgs checks | repo-in-orgs also covers the 3 tools whose `repo` is optional (owner always checked, repo when given); checks `parent_owner` and `parent_repo` when present; a `head` of the form `owner:branch` must name an owner in `orgs`; `reviewers` are people and teams, not repositories, and are not checked (user, 2026-12-08) |
 | Q74 | Slice 1 C1: shipped `deploy/policy/examples/email.rego` send set names tools that do not exist and misses reply and forward | Task 8 fixes the set to the live sending tools (send_message, reply, forward) and the grant variant checks to, cc and bcc of those and of create_draft and update_draft (user, 2026-12-08) |
 | Q75 | Follow-up to Task 6: a grant set the mark to the plan's proposing agent on every grant, so agent B's connectors-only plan on agent A's job moved A's code under B's limits | A grant moves MadeBy to the proposing agent only when it changes what the job runs; a connectors-only grant keeps the stored mark (Owner decision, 2026-12-09) |
+| Q76 | Task 8: the shipped `frames.rego` grant variant would let any job with an approved Frames call change organisation-wide Frames on every run with no per-change approval | The active rule stays strict, so a job's Frames change is held for approval and refused; the grant variant ships commented out for an admin to enable, so re-applying the example relaxes nothing (user, 2026-12-09) |
 
 ## Review Decisions
 

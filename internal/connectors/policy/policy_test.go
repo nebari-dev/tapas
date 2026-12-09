@@ -2,6 +2,7 @@ package policy_test
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"strings"
 	"testing"
@@ -56,5 +57,38 @@ func TestEvaluateDoesNotLeakTheError(t *testing.T) {
 	d := policy.Evaluate(context.Background(), fixed{err: errors.New("token xoxb-123")}, policy.Input{})
 	if d.Reason == "" || strings.Contains(d.Reason, "xoxb") {
 		t.Fatalf("reason %q", d.Reason)
+	}
+}
+
+// An interactive call's input marshals byte for byte as it did before a
+// job's call had grant, job, run and who.email: those keys never appear
+// for it. The goldens were taken from policy.Input before they were added.
+func TestInteractiveInputIsUnchanged(t *testing.T) {
+	who := policy.Who{Person: "alice", Groups: []string{"recruiting"}}
+	agent := policy.Agent{Name: "helper", App: "helper-1", Token: "t-1"}
+	where := policy.Where{Connector: "gmail", Tool: "send_message", Mode: "write"}
+	what := policy.What{Arguments: json.RawMessage(`{"to":["bob@example.com"]}`)}
+	for _, tc := range []struct {
+		name   string
+		in     policy.Input
+		golden string
+	}{
+		{"a read", policy.Input{Checkpoint: policy.CheckpointToolCall, Phase: policy.PhaseRead, Who: who, Agent: agent,
+			Where: policy.Where{Connector: "gmail", Tool: "search_threads", Mode: "read"}, What: policy.What{Arguments: json.RawMessage(`{}`)}}, `{"checkpoint":"tool_call","phase":"read","who":{"person":"alice","groups":["recruiting"]},"agent":{"name":"helper","app":"helper-1","token":"t-1"},"where":{"connector":"gmail","tool":"search_threads","mode":"read"},"what":{"arguments":{}},"findings":null}`},
+		{"a proposed write", policy.Input{Checkpoint: policy.CheckpointToolCall, Phase: policy.PhasePropose, Who: who, Agent: agent, Where: where, What: what}, `{"checkpoint":"tool_call","phase":"propose","who":{"person":"alice","groups":["recruiting"]},"agent":{"name":"helper","app":"helper-1","token":"t-1"},"where":{"connector":"gmail","tool":"send_message","mode":"write"},"what":{"arguments":{"to":["bob@example.com"]}},"findings":null}`},
+		{"an approved write", policy.Input{Checkpoint: policy.CheckpointToolCall, Phase: policy.PhaseApply, Who: who, Agent: agent, Where: where, What: what,
+			Approval: &policy.Approval{Plan: "p-1", By: "alice"}}, `{"checkpoint":"tool_call","phase":"apply","who":{"person":"alice","groups":["recruiting"]},"agent":{"name":"helper","app":"helper-1","token":"t-1"},"where":{"connector":"gmail","tool":"send_message","mode":"write"},"what":{"arguments":{"to":["bob@example.com"]}},"findings":null,"approval":{"plan":"p-1","by":"alice"}}`},
+		{"a personal token with no groups", policy.Input{Checkpoint: policy.CheckpointToolCall, Phase: policy.PhaseRead, Who: policy.Who{Person: "bob"},
+			Agent: policy.Agent{Token: "t-2"}, Where: policy.Where{Connector: "slack", Tool: "post", Mode: "read"}}, `{"checkpoint":"tool_call","phase":"read","who":{"person":"bob","groups":null},"agent":{"name":"","app":"","token":"t-2"},"where":{"connector":"slack","tool":"post","mode":"read"},"what":{"arguments":null},"findings":null}`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			raw, err := json.Marshal(tc.in)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if string(raw) != tc.golden {
+				t.Fatalf("input\n %s\nwant\n %s", raw, tc.golden)
+			}
+		})
 	}
 }

@@ -18,12 +18,15 @@ OPA is enforcement; Frames are context and never carry a rule that must hold.
 | An agent calls a **read** tool | `read` | Checked before the call is forwarded to the vendor. |
 | An agent calls a **write** tool | `propose` | Checked when the write is made into a plan the person approves in the browser. |
 | The person approves the plan | `apply` | Checked again, with `input.approval` set, before the write is forwarded. |
+| A [job](/using/jobs/) calls a tool its owner approved for it | `read` for a read tool, `apply` for a write tool | Checked before the call is forwarded, with `input.grant`, `input.job` and `input.run` set and no `input.approval`. Nobody approves the single call: the owner approved the job's list of calls once. |
+
+For a job, a tool's mode keeps its meaning: a read tool is checked as a read, and a write tool as a write about to be forwarded (`apply`), so a rule keyed on a phase fires for a job's call as it does for a person's. What tells a job's call apart is `input.grant` and `input.job`, not the phase.
 
 Each check has one of three outcomes:
 
 - **allow**: the call goes ahead.
 - **deny**: the call stops, and the agent is told why, with the description of every rule that denied it: "Not allowed by the platform's policy: ...". A deny wins over everything else.
-- **require_approval**: the call is held for its owner's approval in the browser. A read is turned into a plan, like a write. A write becomes a plan anyway. At `apply` the plan has already been approved, so a rule that still asks for approval denies the call: write such rules so they stop asking once the plan is approved (see below).
+- **require_approval**: the call is held for its owner's approval in the browser. A read is turned into a plan, like a write. A write becomes a plan anyway. At `apply` the plan has already been approved, so a rule that still asks for approval denies the call: write such rules so they stop asking once the plan is approved (see below). A job's call has nobody there to approve it, so a rule that asks for approval refuses a job's call at any phase (see [A job's calls](#a-jobs-calls)).
 
 ## What the rules see
 
@@ -44,11 +47,11 @@ Each check gives the rules one input document, the same shape at every phase. Wh
   },
   "where": {
     "connector": "gmail",
-    "tool": "send_email",
+    "tool": "send_message",
     "mode": "write"
   },
   "what": {
-    "arguments": {"to": "bob@example.com", "subject": "Interview on Friday"}
+    "arguments": {"to": ["bob@example.com"], "subject": "Interview on Friday"}
   },
   "findings": [],
   "approval": {
@@ -73,6 +76,36 @@ Each check gives the rules one input document, the same shape at every phase. Wh
 | `approval` | Only at `apply`: the approved plan and who approved it. Absent in the other phases. |
 
 At `apply` the person approves in the browser, but `agent` is still the agent that proposed the plan, as recorded when it was proposed.
+
+A job's call has four more fields, and never `approval`. A person's call has none of them, so its input is exactly as above:
+
+```json
+{
+  "checkpoint": "tool_call",
+  "phase": "apply",
+  "who": {
+    "person": "u-7f3a",
+    "email": "alice@example.com",
+    "groups": ["recruiting"]
+  },
+  "agent": {"name": "helper", "app": "helper-1", "token": "t-9"},
+  "where": {"connector": "gmail", "tool": "send_message", "mode": "write"},
+  "what": {"arguments": {"to": ["alice@example.com"], "subject": "Nightly digest"}},
+  "findings": [],
+  "grant": {"plan": "p-7", "by": "u-7f3a"},
+  "job": {"name": "nightly-digest", "id": "j-3"},
+  "run": {"id": "r-41", "trigger": "schedule", "calls": 0}
+}
+```
+
+| Field | What it is |
+|---|---|
+| `who.email` | Only for a job's call: the owner's verified email as it was when they approved the job's calls, not their current one. If it changes, the approval no longer holds. `who.person` is still the owner's principal id. A person's call has no `who.email`. |
+| `grant` | Only for a job's call: the approved plan the call runs under (`plan`) and who approved it (`by`, the job's owner). |
+| `job` | Only for a job's call: the job's `name` and `id`. |
+| `run` | Only for a job's call: the run's `id`, what started it (`trigger`: `schedule` or `manual`), and `calls`, how many calls of this tool the run has had forwarded so far, over all its attempts. |
+
+For a job's call `agent` is the coding agent that proposed the job's calls, as recorded then (both names empty when the owner proposed them with a personal token), and `agent.token` is the job's own connector token.
 
 ## Writing rules
 
@@ -106,7 +139,7 @@ A `require_approval` rule fires at every phase it matches, including `apply`, wh
 ```text
 package tapas.rules.email
 
-send := {"send_email", "send_message", "send_draft"}
+send := {"send_message", "reply", "forward"}
 
 # METADATA
 # title: Email sends need approval
@@ -119,6 +152,46 @@ require_approval contains rego.metadata.rule() if {
 ```
 
 Tapas applies a plan only for the person it was proposed for, after they approve it in the browser, so `input.approval.by` is always `input.who.person`.
+
+### A job's calls
+
+A job's call carries `input.grant` and never `input.approval`, so a rule of the shape above (`not input.approval`) asks for approval on a job's write, and a job's call that asks for approval is refused: nobody is there to approve it. Rules written before jobs could make calls therefore relax nothing. To let a job make such a call under its owner's one approval, add a condition on `input.grant` to the rule.
+
+The shipped `email.rego` does it for mail: it stops asking for approval when the call is a job's, and a second rule lets a job's mail through only when every recipient is the job's owner and the call names every recipient itself:
+
+```text
+package tapas.rules.email
+
+send := {"send_message", "reply", "forward"}
+
+addressed := {"send_message", "reply", "forward", "create_draft", "update_draft"}
+
+# METADATA
+# title: Email sends need approval
+# description: An email leaves the company in the person's name, so they approve each send in the browser first.
+require_approval contains rego.metadata.rule() if {
+	input.where.connector == "gmail"
+	input.where.tool in send
+	not input.approval
+	not input.grant
+}
+
+# METADATA
+# title: A job's mail goes only to its owner
+# description: A job sends mail with nobody there to approve it, so it may address mail only to its owner, must name every recipient in the call, and may pass only the arguments the tool is known to take.
+deny contains rego.metadata.rule() if {
+	input.where.connector == "gmail"
+	input.where.tool in addressed
+	input.grant
+	not to_owner_only
+}
+```
+
+`to_owner_only` (in the file) holds when `input.who.email` is set, every argument of the call is one the tool takes (the file lists each tool's arguments, as the Gmail connector gives them), each of `to`, `cc` and `bcc` is absent or a list whose every address is the owner's (a recipient field that is not a list is refused), and none of these holds: `send_message` with a `draftId` (it sends the draft to the draft's recipients), `reply` or `forward` with an empty or absent `to`, `reply` with an empty or absent `cc`, or `reply` with `replyAll` set to anything but `false` (`replyAll` must be absent or `false`). In those cases the mail would go to recipients the call does not name, such as the thread's. A job's recipients must be bare addresses, compared with the owner's without regard to case: `Alice@Example.com` matches `alice@example.com`, but `Alice <alice@example.com>` is refused. An argument the tool does not take, such as `replyTo`, `To` or `draft_id`, is refused, so a recipient cannot slip past the rule under a name it does not read. It also covers `create_draft` and `update_draft`, whose recipients a later send would use. A person's calls are not affected by either change.
+
+The shipped `frames.rego` keeps its rule strict: it has no condition on `input.grant`, so it asks for approval on a job's change to a Frame, and the job's call is refused. No job changes Frames. The file carries, commented out, the variant that adds `not input.grant`: with it, a job's `create_frame` or `update_frame` goes ahead under its owner's one approval of the job's calls, for any Frame, with any content, on every run, without anyone seeing each change. Enable it only if that is what you want.
+
+A rule can also single out jobs: `input.job` (any job) or `input.job.name == "nightly-digest"` (one job) holds only for a job's call, and `input.run.calls >= 20` limits how often a run may call a tool.
 
 ### How a rule shows in Settings
 
@@ -140,7 +213,7 @@ require_approval contains rego.metadata.rule() if {
 }
 ```
 
-**Try a call**, on a rule's page under its flow, asks the loaded rules about a call (a connector, a tool, its mode, the person's groups, and whether it is approved). The flow traces the call through the rule: each check that held lights up, the first that did not takes its "no" branch, and the checks after it fade. Below it are what all the loaded rules decide for the call and the rules that decided it, since another rule can block a call this one would hold. Nothing is sent to the connector and nothing is recorded. The page also says when no rules have loaded, or when a newer version of the files did not load and the older rules still apply, with the error.
+**Try a call**, on a rule's page under its flow, asks the loaded rules about a person's call (a connector, a tool, its mode, the person's groups, and whether it is approved). It cannot try a job's call: the tried call has no `grant`, `job`, `run` or `who.email`, so a rule that needs them does not fire there. Cover such rules with `opa test`, as the shipped `email_test.rego` does. The flow traces the call through the rule: each check that held lights up, the first that did not takes its "no" branch, and the checks after it fade. Below it are what all the loaded rules decide for the call and the rules that decided it, since another rule can block a call this one would hold. Nothing is sent to the connector and nothing is recorded. The page also says when no rules have loaded, or when a newer version of the files did not load and the older rules still apply, with the error.
 
 ## Testing rules
 
@@ -153,7 +226,7 @@ opa test -v path/to/rules/
 
 Tapas compiles rules in strict mode (an unused variable or import is an error), so run `opa check --strict` as well: `opa test` alone passes rules Tapas refuses. Tapas also checks every `input.` path a rule reads against the input document above, and refuses a rule that reads a field the input does not have, such as a misspelt `input.where.conector`. The check covers only paths a rule reads from `input` itself; it does not follow `input` passed as an argument to a function, so a helper in `tapas.lib` that reads `w.conector` from `input.where` loads, and its rule never matches. Cover helpers with `opa test`.
 
-`deploy/policy/examples/` in the Tapas repository has example rules (Greenhouse for recruiting only, approval for email sends, approval for Frames changes) with their tests, a good start for your own.
+`deploy/policy/examples/` in the Tapas repository has example rules (Greenhouse for recruiting only, approval for email sends with a job's mail to its owner only, approval for Frames changes with a job's changes refused) with their tests, a good start for your own.
 
 With [Frames](/admin/frames/#changing-frames) on, every Frames call reaches the rules as a call to the built-in connector `frames` (`input.where.connector == "frames"`): reads with `list_frames` and `get_frame`, changes with `create_frame` and `update_frame`. It is not listed in **Settings, Connectors**, but rules see it like any other connector.
 
@@ -198,7 +271,7 @@ Every one of these denies the call:
 - The policy check fails for any reason. The gateway logs why, with the connector, the tool and the rules' revision (never the arguments).
 - Evaluating the rules fails, or takes more than 2 seconds.
 - A `deny` or `require_approval` element has no title or description, or the rules give an answer of any other shape.
-- `require_approval` at `apply` (see above).
+- `require_approval` at `apply` (see above), and `require_approval` on a job's call at any phase.
 - The record of which agent proposed a plan is missing or cannot be read when it is applied (a plan proposed before an upgrade that added it, for example).
 
 Rules are refused when they load (and the last good ones stay) when:
