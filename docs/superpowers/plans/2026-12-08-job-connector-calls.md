@@ -62,7 +62,7 @@ Copied verbatim from the spec.
 | 4 | The grant on the job row | tapas | #180 | Slice 3 | 6 |
 | 5 | Refusal and call-count tables | tapas | #184 | Slice 4 | none (rationale: storage the broker and controller use in later slices) |
 | 6 | Org rules see jobs | tapas | #185 | Slice 5 | 5, 9 |
-| 7 | Built-in job rule templates | tapas | tapas#7 | Slice 6 | 3, 7 |
+| 7 | Built-in job rule templates | tapas | #191 | Slice 6 | 3, 7 |
 | 8 | Connector call tracing | tapas | tapas#8 | Slice 7 | 10 |
 | 9 | The broker enforces a job's grant | tapas | tapas#9 | Slice 8 | 3, 4, 5, 9, 10 |
 | 10 | The gateway admits a job's connector token | tapas | tapas#10 | Slice 9 | 4, 6 |
