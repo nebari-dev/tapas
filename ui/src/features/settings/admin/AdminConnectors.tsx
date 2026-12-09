@@ -261,7 +261,21 @@ function redirectOf(existing: AdminConnector | undefined, prefix: string | undef
   return SLUG.test(slug) ? { uri: prefix + slug } : { uri: '', needsSlug: true }
 }
 
-const FORM_FIELDS = new Set(['name', 'slug', 'url', 'oauth.clientId', 'oauth.clientSecret', 'scopes', 'allowedGroups'])
+/**
+ * Whether saving d over c needs the client secret pasted again: the server
+ * sends a stored secret only to the client and address it was saved for
+ * (registry.Update), so a new client id, a new address or trusting a moved
+ * sign-in server needs it. An empty client id drops the secret instead, and
+ * so does a move of a client Tapas registered itself: it registers one
+ * again where sign-ins go now.
+ */
+function needsSecret(c: AdminConnector | undefined, d: Draft): boolean {
+  const id = d.clientId.trim()
+  if (!c?.oauth.secretStored || !id) return false
+  if (id !== c.oauth.clientId) return true
+  const moved = d.url.trim() !== c.url || (!!c.oauth.serverMoved && d.enabled)
+  return moved && c.oauth.registration !== 'dynamic'
+}
 
 function ConnectorForm({
   start,
@@ -303,7 +317,10 @@ function ConnectorForm({
   }
   const set = <K extends keyof Draft>(k: K, v: Draft[K]) => setD((x) => ({ ...x, [k]: v }))
   const errs = save.isError && !(existing && isConflict(save.error)) ? fieldErrors(save.error) : { fields: {} as Record<string, string>, other: [] as string[] }
-  const other = [...errs.other, ...Object.entries(errs.fields).filter(([f]) => !FORM_FIELDS.has(f)).map(([, m]) => m)]
+  // A refused save is said at the top too: a message under a field further
+  // down is easy to miss, and the form stays open with nothing saved.
+  const refused = [...errs.other, ...Object.values(errs.fields)]
+  const secretNeeded = needsSecret(cur, d)
   const title = existing ? existing.name : entry ? `Add ${entry.name}` : 'Add a custom connector'
 
   const submit = (e: FormEvent) => {
@@ -335,9 +352,11 @@ function ConnectorForm({
             )}
           </p>
         )}
-        {other.length > 0 && (
+        {refused.length > 0 && (
           <div className="field">
-            <Banner tone="err" title={other.join(' ')} />
+            <Banner tone="err" title="Not saved">
+              {refused.join(' ')}
+            </Banner>
           </div>
         )}
         <div className="field">
@@ -407,12 +426,17 @@ function ConnectorForm({
             value={secret}
             maxLength={4096}
             autoComplete="off"
+            required={secretNeeded}
             onChange={(e) => setSecret(e.target.value)}
           />
           <span className="hint">
-            {cur?.oauth.secretStored
-              ? 'A secret is stored, encrypted. Leave this empty to keep it, or paste a new one to replace it.'
-              : 'Stored encrypted and never shown again.'}
+            {secretNeeded
+              ? 'Paste the client secret again: it is required when the client id, the address or the sign-in server changes. A stored secret is only sent where it was saved for.'
+              : cur?.oauth.secretStored && !d.clientId.trim()
+                ? 'With no client id, the stored secret is removed when you save.'
+                : cur?.oauth.secretStored
+                  ? 'A secret is stored, encrypted. Leave this empty to keep it, or paste a new one to replace it.'
+                  : 'Stored encrypted and never shown again.'}
           </span>
           {err('oauth.clientSecret')}
         </div>
