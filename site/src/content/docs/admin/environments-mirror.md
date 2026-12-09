@@ -25,7 +25,7 @@ networkPolicy:
     allowNamespaces: [oci-mirror]        # the mirror's namespace
 ```
 
-- `url` is the mirror's conda-forge address and starts with `oci://` or `https://`. Empty means no mirror. The controller refuses to start on any other scheme or on an address with no host.
+- `url` is the mirror's conda-forge address and starts with `oci://` or `https://`. Empty means no mirror. The controller refuses to start on any other scheme, on an address with no host, and on an address with a user name, password, query string (`?`) or fragment (`#`). The address is not a secret: every app can read it in pixi's config, so it must hold no token. A token in the path (such as conda's `/t/<token>/`) cannot be detected, so keep it out yourself.
 - `trustBundle` names the ConfigMap and key that hold the CA certificates that vouch for the mirror. Both default as shown, and only when `url` is set; setting `trustBundle` without `url` is refused. The bundle replaces the pod's default CA list (pixi and OpenSSL programs take `SSL_CERT_FILE` as the whole set of trusted roots), so it must also hold the public CAs. Nebari's `nebari-trust-bundle` does, and if you use Nebari's trust-manager it already puts that bundle in every namespace.
 - The mirror's namespace must be in `networkPolicy.egress.allowNamespaces`, or pods cannot reach it.
 - The mirror's own network policy admits only the namespaces listed by name in the mirror chart's `callers` value. List every namespace Tapas runs apps and jobs in. With `config.namespaces.mode` set to `per-user` or `per-team`, that means each namespace Tapas creates. Until a namespace is listed, its pods fall back to conda-forge after connection timeouts.
@@ -65,7 +65,7 @@ A fallback to conda-forge is not an error, so it is easy to miss. Two checks tel
 
    Requests for blobs under `/v2/channel-mirrors/conda-forge/` mean the mirror was used. The address can be the node's when your cluster's network rewrites source addresses, so finding no match is not proof on its own. The warning in check 1 is the main signal.
 
-To see what a pod was told, read `TAPAS_PIXI_MIRROR` in its environment. It holds the configured mirror URL, and is not set when no mirror is configured, so it separates "no mirror" from "a mirror that is configured but not used":
+To see what a pod was told, read `TAPAS_PIXI_MIRROR` in the environment of its install step, `env-install` (the app container does not carry it). It holds the configured mirror URL, and is not set when no mirror is configured, so it separates "no mirror" from "a mirror that is configured but not used":
 
 ```sh
 kubectl -n <namespace> get pod <pod> -o yaml | grep -A1 TAPAS_PIXI_MIRROR

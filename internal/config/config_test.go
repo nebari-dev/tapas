@@ -1072,6 +1072,22 @@ func TestEnvironmentsMirror(t *testing.T) {
 			wantErr: []string{"environments.mirror.url"}, absent: []string{"bob"},
 		},
 		{
+			name: "a url with a query string is refused without repeating it", yaml: localAuth + mirror + "    url: https://m.example.com/conda-forge?token=s3cret\n",
+			wantErr: []string{"environments.mirror.url"}, absent: []string{"s3cret"},
+		},
+		{
+			name: "a url with an empty query string is refused", yaml: localAuth + mirror + "    url: https://m.example.com/conda-forge?\n",
+			wantErr: []string{"environments.mirror.url"},
+		},
+		{
+			name: "a url with a fragment is refused without repeating it", yaml: localAuth + mirror + "    url: oci://m.ns.svc/conda-forge#s3cret\n",
+			wantErr: []string{"environments.mirror.url"}, absent: []string{"s3cret"},
+		},
+		{
+			name: "a url with an empty fragment is refused", yaml: localAuth + mirror + "    url: \"oci://m.ns.svc/conda-forge#\"\n",
+			wantErr: []string{"environments.mirror.url"},
+		},
+		{
 			name: "a url with a space is not repeated", yaml: localAuth + mirror + "    url: \"oci://m.ns.svc/zzz b\"\n",
 			wantErr: []string{"environments.mirror.url"}, absent: []string{"zzz"},
 		},

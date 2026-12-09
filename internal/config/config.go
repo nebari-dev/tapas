@@ -1391,9 +1391,12 @@ func (u URLs) URLScheme() string {
 }
 
 // validMirrorURL is an error unless raw is an oci or https url with a host,
-// no user name or password, and no whitespace, quotes or control characters
-// (it ends up in the environment and in pixi's TOML config). The message
-// never repeats the address: it may hold a password.
+// no user name or password, no query string or fragment, and no
+// whitespace, quotes or control characters (it ends up in the install
+// step's environment and in pixi's TOML config, which apps can read, so it
+// must hold no secret; a token in the path cannot be told apart and is the
+// admin's to keep out). The message never repeats the address: it may hold
+// a password.
 func validMirrorURL(raw string) error {
 	for _, r := range raw {
 		if unicode.IsSpace(r) || unicode.IsControl(r) || strings.ContainsRune("\"'`", r) {
@@ -1412,6 +1415,9 @@ func validMirrorURL(raw string) error {
 	}
 	if u.User != nil {
 		return errors.New("must not have a user name or password")
+	}
+	if u.RawQuery != "" || u.ForceQuery || strings.ContainsRune(raw, '#') {
+		return errors.New("must not have a query string (?) or fragment (#): apps can read the address, so it must hold no secret")
 	}
 	return nil
 }

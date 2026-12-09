@@ -705,8 +705,9 @@ func volumeNamed(spec *workload.Spec, name string) *workload.Volume {
 
 // With a mirror, the tools step writes pixi's config into the pod's
 // activation volume, the install step and the app see it as pixi's system
-// config, the trust bundle is mounted read-only in both, and both say which
-// mirror is configured; in the home and on the node alike.
+// config and the trust bundle is mounted read-only in both; only the
+// install step says which mirror is configured; in the home and on the
+// node alike.
 func TestAMirrorReachesTheInstallAndTheApp(t *testing.T) {
 	limit := resource.MustParse("8Gi")
 	mirror := Mirror{URL: testMirror, ConfigMap: "nebari-trust-bundle", Key: "ca-certificates.crt"}
@@ -746,9 +747,14 @@ func TestAMirrorReachesTheInstallAndTheApp(t *testing.T) {
 				if !containsMount(u.Mounts, trust) {
 					t.Errorf("%s mounts %+v, want %+v", u.Name, u.Mounts, trust)
 				}
-				if got, _ := envOf(u, "TAPAS_PIXI_MIRROR"); got != testMirror {
-					t.Errorf("%s TAPAS_PIXI_MIRROR = %q, want %q", u.Name, got, testMirror)
-				}
+			}
+			if got, _ := envOf(step, "TAPAS_PIXI_MIRROR"); got != testMirror {
+				t.Errorf("install step TAPAS_PIXI_MIRROR = %q, want %q", got, testMirror)
+			}
+			// The person's own code runs in the app: it is not handed the
+			// address in its environment.
+			if got, set := envOf(&spec.Main, "TAPAS_PIXI_MIRROR"); set {
+				t.Errorf("app TAPAS_PIXI_MIRROR = %q, want it unset", got)
 			}
 			if got, _ := envOf(step, "TAPAS_TRUST_FILE"); got != TrustDir+"/ca-certificates.crt" {
 				t.Errorf("TAPAS_TRUST_FILE = %q, want %s/ca-certificates.crt", got, TrustDir)

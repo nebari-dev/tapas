@@ -235,8 +235,8 @@ type Options struct {
 	EnvsLimit *resource.Quantity
 	// Mirror is the package mirror pixi uses. With a URL, the tools step
 	// writes PixiConfig into Dir for the install step and the app to see,
-	// read-only, at PixiConfDir, both carry the URL (without a trailing
-	// slash) in TAPAS_PIXI_MIRROR, and with a
+	// read-only, at PixiConfDir, the install step alone carries the URL
+	// (without a trailing slash) in TAPAS_PIXI_MIRROR, and with a
 	// ConfigMap its Key is mounted at TrustDir in both.
 	Mirror Mirror
 }
@@ -391,9 +391,8 @@ func addAt(s *workload.Spec, image string, toolsImage podspec.Image, src Source,
 	if conf := PixiConfig(o.Mirror); conf != "" {
 		tools.Args = append(tools.Args, "--pixi-config", path.Join(at.Dir, pixiConfFolder))
 		tools.Env = []workload.Env{{Name: PixiConfigEnv, Value: base64.StdEncoding.EncodeToString([]byte(conf))}}
-		mirror := workload.Env{Name: "TAPAS_PIXI_MIRROR", Value: o.Mirror.url()}
-		env = append(env, mirror)
-		app.Env = append(app.Env, mirror)
+		// The install step only: the person's own code runs in the app.
+		env = append(env, workload.Env{Name: "TAPAS_PIXI_MIRROR", Value: o.Mirror.url()})
 		// Only the tools step writes the config.
 		pixiConf := workload.Mount{Volume: Volume, Path: PixiConfDir, SubPath: pixiConfFolder, ReadOnly: true}
 		mounts = append(mounts, pixiConf)
