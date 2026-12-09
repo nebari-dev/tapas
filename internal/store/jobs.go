@@ -96,7 +96,7 @@ type JobExtras struct {
 // in.Connectors, with RunsDigest set by the store from the job as stored
 // (after its defaults), whatever the caller put there; a grant that then
 // fails its Validate refuses the job, and one with a proposing agent sets
-// the job's MadeBy (jobGrantMadeBy).
+// the new job's MadeBy to that agent (jobGrantMadeBy).
 func (j *Jobs) CreateWith(ctx context.Context, actor model.Actor, in *model.Job, extras JobExtras) (model.Job, error) {
 	if err := checkEnvironment(in.Spec.Environment, extras.Environment); err != nil {
 		return model.Job{}, err
@@ -247,8 +247,8 @@ func cloneConnectors(c *model.JobConnectors) (*model.JobConnectors, error) {
 // together or not at all. The store sets c.RunsDigest from the job as it
 // is stored, after fn and the job's defaults, whatever the caller put
 // there; a grant that then fails its Validate writes nothing. What fn
-// does to Connectors is replaced by c. The plan's proposing agent
-// (c.ProposedBy), when there is one, is the job's MadeBy (jobGrantMadeBy).
+// does to Connectors is replaced by c. The proposing agent (c.ProposedBy),
+// if any, is MadeBy when fn changes what runs, else it stays (jobGrantMadeBy).
 // The audit row is the jobs API's job.update, with the plan and the calls'
 // tools as its connectors detail.
 func (j *Jobs) Grant(ctx context.Context, actor model.Actor, id string, version int64, c model.JobConnectors, fn func(*model.Job) error) (model.Job, error) {

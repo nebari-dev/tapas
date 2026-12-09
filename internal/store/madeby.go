@@ -52,28 +52,42 @@ func appMadeBy(actor model.Actor, next, old *model.App) {
 // jobMadeBy sets next.MadeBy. What a job's runs execute is everything of
 // its spec but its name, schedule, run limits, history and notifications.
 func jobMadeBy(actor model.Actor, next, old *model.Job) {
+	was, changed := jobRunsChanged(next, old)
+	next.MadeBy = madeBy(actor, next.Owner, was, changed)
+}
+
+// jobRunsChanged is the mark next starts from (old's, or next's own for a
+// new job) and whether next changes what the job runs, as jobMadeBy judges
+// it. A new job counts as changed.
+func jobRunsChanged(next, old *model.Job) (was string, changed bool) {
 	runs := func(j *model.Job) model.JobSpec {
 		s := j.Spec
 		s.DisplayName, s.Schedule, s.Run, s.History, s.Notify = "", nil, model.JobRunPolicy{}, model.JobHistory{}, model.JobNotify{}
 		return s
 	}
-	was, changed := next.MadeBy, true
-	if old != nil {
-		was, changed = old.MadeBy, !reflect.DeepEqual(runs(next), runs(old))
+	if old == nil {
+		return next.MadeBy, true
 	}
-	next.MadeBy = madeBy(actor, next.Owner, was, changed)
+	return old.MadeBy, !reflect.DeepEqual(runs(next), runs(old))
 }
 
 // jobGrantMadeBy is jobMadeBy for a write that stores the grant of an
 // approved job-connectors plan (Jobs.Grant, and CreateWith with
 // JobExtras.Connectors); next.Connectors is that grant. Approving is the
 // owner's own write in the browser, which would take the mark off and lift
-// the proposing agent's limits from the job it proposed, so the plan's
-// proposing agent (ProposedBy), when there is one, is the mark whoever
-// approved. A plan a person proposed follows jobMadeBy.
+// the proposing agent's limits from the job it proposed, so a plan with a
+// proposing agent (ProposedBy) sets the mark to that agent when the write
+// changes what the job runs or creates it, and otherwise keeps the stored
+// mark whoever approved: a connectors-only grant neither moves the mark to
+// its proposer nor takes it off (Q75). A plan a person proposed follows
+// jobMadeBy.
 func jobGrantMadeBy(actor model.Actor, next, old *model.Job) {
 	if c := next.Connectors; c != nil && c.ProposedBy != "" {
-		next.MadeBy = c.ProposedBy
+		was, changed := jobRunsChanged(next, old)
+		next.MadeBy = was
+		if changed {
+			next.MadeBy = c.ProposedBy
+		}
 		return
 	}
 	jobMadeBy(actor, next, old)

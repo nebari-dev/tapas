@@ -189,7 +189,7 @@ Errors a person sees come from the reasons catalog (`internal/reasons/catalog.go
 **Confirmed:** 2026-12-04 (spec: docs/superpowers/specs/2026-12-04-job-connector-calls-design.md)
 
 ### A value only the store may set rides in the stored job JSON beside the spec a person writes (`MadeBy`, `Connectors`); the rule for the mark is in `internal/store/madeby.go` and nowhere else
-`internal/store/jobs.go:60-74`, `internal/store/madeby.go:9-36`, `:67-80`, `internal/model/job.go:179-182`, `:190-192`
+`internal/store/jobs.go:60-74`, `internal/store/madeby.go:9-36`, `:52-94`, `internal/model/job.go:179-182`, `:190-192`
 **Confirmed:** 2026-12-04 (spec: docs/superpowers/specs/2026-12-04-job-connector-calls-design.md)
 
 ### A run's outcome is derived by pure functions in `internal/jobs/status` from what the executor saw; the controller alone writes run rows and job status, the gateway never does
