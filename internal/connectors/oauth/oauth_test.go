@@ -211,6 +211,12 @@ func TestDynamicRegistrationOfAPublicClient(t *testing.T) {
 	if !f.as.Valid(tok.Access, f.mcp.URL) {
 		t.Fatal("the refreshed access token is not one the vendor issued")
 	}
+	if err := f.svc.Revoke(ctx, conn, tok.Refresh, "refresh_token"); err != nil {
+		t.Fatalf("Revoke: %v", err)
+	}
+	if r := f.as.Revocations(); len(r) != 1 || r[0].Token != tok.Refresh {
+		t.Fatalf("revocations %+v", r)
+	}
 }
 
 func TestNoClientAndNoRegistrationNeedsAClient(t *testing.T) {

@@ -308,6 +308,11 @@ func (a *AuthServer) revoke(w http.ResponseWriter, r *http.Request) {
 	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
+	// The client authenticates as at the token endpoint (RFC 7009 section 2.1).
+	if _, ok := a.client(r); !ok {
+		oauthError(w, http.StatusUnauthorized, "invalid_client")
+		return
+	}
 	a.revoked = append(a.revoked, Revocation{Token: r.PostForm.Get("token"), Hint: r.PostForm.Get("token_type_hint")})
 	if a.failRev {
 		http.Error(w, "unavailable", http.StatusServiceUnavailable)
