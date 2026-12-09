@@ -15,7 +15,7 @@ func TestTheShippedCatalogueIsValid(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []string{"slack", "github", "notion", "hubspot", "google-gmail", "google-calendar", "google-drive", "greenhouse"}
+	want := []string{"slack", "github", "notion", "hubspot", "google-gmail", "google-calendar", "google-drive", "greenhouse", "apollo"}
 	for _, id := range want {
 		e, ok := catalog.Get(id)
 		if !ok {
@@ -134,6 +134,31 @@ func TestGitHubReadsNeedNoApproval(t *testing.T) {
 		}
 	}
 	for _, tool := range []string{"create_issue", "merge_pull_request", "push_files", "delete_file"} {
+		if got := connectors.ModeOf(e.ToolModes, tool); got != connectors.ToolWrite {
+			t.Errorf("%s is %s, want write", tool, got)
+		}
+	}
+}
+
+// Apollo's tools that only read, spend no credits and reveal no contact
+// data run without an approval. Its tools that enrich, reveal, validate,
+// search the paid company database, create contacts or touch sequences are
+// writes, and so is any tool the entry does not name.
+func TestApolloSpendingAndChangesNeedApproval(t *testing.T) {
+	e, ok := catalog.Get("apollo")
+	if !ok {
+		t.Fatal("no apollo entry")
+	}
+	for _, tool := range []string{"apollo_users_api_profile", "apollo_mixed_people_api_search", "apollo_contacts_search", "apollo_emailer_campaigns_search", "apollo_analytics_sync_report"} {
+		if got := connectors.ModeOf(e.ToolModes, tool); got != connectors.ToolRead {
+			t.Errorf("%s is %s, want read", tool, got)
+		}
+	}
+	for _, tool := range []string{
+		"apollo_mixed_companies_search", "apollo_people_match", "apollo_people_bulk_match", "apollo_organizations_enrich",
+		"apollo_email_validation_validate", "apollo_webhook_result_show", "apollo_contacts_create",
+		"apollo_emailer_campaigns_add_contact_ids", "apollo_emailer_campaigns_approve", "apollo_domain_purchase_create",
+	} {
 		if got := connectors.ModeOf(e.ToolModes, tool); got != connectors.ToolWrite {
 			t.Errorf("%s is %s, want write", tool, got)
 		}
