@@ -62,6 +62,7 @@ install) [ "$2" = --frozen ] || exit 9
   echo "$PWD" >> "$MACHINE/calls"
   echo "${RUST_LOG:-}" >> "$MACHINE/calls.log"
   echo "${SSL_CERT_FILE:-}" >> "$MACHINE/calls.ssl"
+  echo "${RATTLER_AUTH_FILE:-}" >> "$MACHINE/calls.auth"
   [ ! -e fail ] || exit 3
   mkdir -p .pixi/envs/default/bin
   for b in $(sed -n 's/^# bin //p' pixi.toml); do printf '#!/bin/sh\n' > ".pixi/envs/default/bin/$b"; chmod +x ".pixi/envs/default/bin/$b"; done ;;
@@ -826,6 +827,75 @@ func TestNothingToInstallGetsNoMirror(t *testing.T) {
 		if strings.HasPrefix(e.Name, "TAPAS_") {
 			t.Errorf("app env %s=%s", e.Name, e.Value)
 		}
+	}
+}
+
+// The mirror's credentials (a Secret holding pixi's auth file) are mounted
+// in the install step alone: the tools step and the app, where the
+// person's own code runs, neither mount the Secret nor learn its path.
+func TestTheMirrorsCredentialsReachOnlyTheInstall(t *testing.T) {
+	o := Options{Mirror: Mirror{URL: testMirror, ConfigMap: "nebari-trust-bundle", Key: "ca-certificates.crt", AuthSecret: "mirror-auth"}}
+	spec := mirrorPod(t, Source{Default: "streamlit"}, o)
+	v := volumeNamed(spec, MirrorAuthVolume)
+	if v == nil || v.Secret == nil || v.Secret.Bundle != "mirror-auth" || !reflect.DeepEqual(v.Secret.Keys, []string{MirrorAuthKey}) || v.Secret.Optional {
+		t.Fatalf("volume %s: %+v, want the Secret mirror-auth with key %s, required", MirrorAuthVolume, v, MirrorAuthKey)
+	}
+	step := installStep(t, spec)
+	if !containsMount(step.Mounts, workload.Mount{Volume: MirrorAuthVolume, Path: MirrorAuthDir, ReadOnly: true}) {
+		t.Errorf("install step mounts %+v, want %s at %s read-only", step.Mounts, MirrorAuthVolume, MirrorAuthDir)
+	}
+	if got, _ := envOf(step, MirrorAuthEnv); got != MirrorAuthDir+"/"+MirrorAuthKey {
+		t.Errorf("install step %s = %q, want %s/%s", MirrorAuthEnv, got, MirrorAuthDir, MirrorAuthKey)
+	}
+	for _, u := range []*workload.Unit{stepNamed(t, spec, ToolsContainer), &spec.Main} {
+		for _, mt := range u.Mounts {
+			if mt.Volume == MirrorAuthVolume || mt.Path == MirrorAuthDir {
+				t.Errorf("%s mounts %+v", u.Name, mt)
+			}
+		}
+		for _, e := range u.Env {
+			if e.Name == MirrorAuthEnv || e.Name == "RATTLER_AUTH_FILE" || strings.Contains(e.Value, MirrorAuthDir) {
+				t.Errorf("%s env %s=%s", u.Name, e.Name, e.Value)
+			}
+		}
+	}
+	none := mirrorPod(t, Source{Default: "streamlit"}, Options{Mirror: Mirror{URL: testMirror}})
+	if v := volumeNamed(none, MirrorAuthVolume); v != nil {
+		t.Errorf("no auth Secret, volume %+v", v)
+	}
+	if got, set := envOf(installStep(t, none), MirrorAuthEnv); set {
+		t.Errorf("no auth Secret, %s = %q", MirrorAuthEnv, got)
+	}
+}
+
+// pixi install is pointed at the mirror's auth file (RATTLER_AUTH_FILE,
+// which pixi reads before its other credential stores) only when one is
+// configured, and the activation the app sources never names it.
+func TestPixiInstallReadsTheMirrorsAuthFile(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		secret string
+	}{
+		{"with an auth Secret", "mirror-auth"},
+		{"without", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			m := newMachine(t)
+			o := Options{Mirror: Mirror{URL: testMirror, AuthSecret: tc.secret}}
+			if out, err := m.stepWith(Source{Default: "streamlit"}, o); err != nil {
+				t.Fatalf("install step: %v\n%s", err, out)
+			}
+			want := ""
+			if tc.secret != "" {
+				want = MirrorAuthDir + "/" + MirrorAuthKey
+			}
+			if got := strings.TrimSpace(m.read(m.calls + ".auth")); got != want {
+				t.Errorf("pixi install ran with RATTLER_AUTH_FILE %q, want %q", got, want)
+			}
+			if act := m.read(filepath.Join(m.envDir, ActivateFile)); strings.Contains(act, "RATTLER_AUTH_FILE") || strings.Contains(act, MirrorAuthDir) {
+				t.Errorf("activation names the auth file:\n%s", act)
+			}
+		})
 	}
 }
 

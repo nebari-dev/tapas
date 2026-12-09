@@ -834,13 +834,18 @@ config:
     # the ConfigMap key with the CAs that vouch for the mirror (defaults
     # shown). It replaces the pod's default CA list, so it must also hold the
     # public CAs (Nebari's nebari-trust-bundle does). A pod starts without it
-    # when the ConfigMap is missing. All of it is refused with executor docker
-    # or process.
+    # when the ConfigMap is missing. Apps can read the url, so it must hold
+    # no secret: a user name, password, query string or fragment is refused.
+    # authSecret names a Secret in the release namespace with the mirror's
+    # credentials as pixi's auth file under the key auth.json; the controller
+    # copies it into each namespace and only the install step mounts it. All
+    # of it is refused with executor docker or process.
     # mirror:
     #   url: oci://mirror-nebari-oci-mirror.oci-mirror.svc/channel-mirrors/conda-forge
     #   trustBundle:
     #     configMap: nebari-trust-bundle
     #     key: ca-certificates.crt
+    #   authSecret: mirror-auth
   # Agent tokens: lets a coding agent's app ask for a token of its owner for
   # another service (such as Frames), exchanged at the identity provider.
   # Off by default. Needs auth.oidc, and Keycloak set up as the admin docs

@@ -3,6 +3,7 @@ package servercmd
 import (
 	"context"
 	"os"
+	"slices"
 	"time"
 
 	"github.com/spf13/cobra"
@@ -191,8 +192,20 @@ func environmentOptions(e config.EnvironmentsCfg) pixienv.Options {
 		o.EnvsLimit = &limit
 	}
 	m := e.Mirror
-	o.Mirror = pixienv.Mirror{URL: m.URL, ConfigMap: m.TrustBundle.ConfigMap, Key: m.TrustBundle.Key}
+	o.Mirror = pixienv.Mirror{URL: m.URL, ConfigMap: m.TrustBundle.ConfigMap, Key: m.TrustBundle.Key, AuthSecret: m.AuthSecret}
 	return o
+}
+
+// copiedSecrets are the Secrets of the release namespace the controller
+// copies into every namespace it runs pods in, since a pod can mount only
+// a Secret of its own namespace: the image's pull secrets and the package
+// mirror's auth Secret, each once.
+func copiedSecrets(pull []string, m config.EnvironmentMirror) []string {
+	names := slices.Clone(pull)
+	if m.URL != "" && m.AuthSecret != "" && !slices.Contains(names, m.AuthSecret) {
+		names = append(names, m.AuthSecret)
+	}
+	return names
 }
 
 // fingerprintEvery is how often the controller looks for secret values with

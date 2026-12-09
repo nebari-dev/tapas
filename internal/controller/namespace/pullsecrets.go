@@ -16,7 +16,8 @@ import (
 	"github.com/nebari-dev/javo/internal/model"
 )
 
-// PullSecrets are the Secrets the platform's image is pulled with. A pod can
+// PullSecrets are the Secrets the platform's image is pulled with, and the
+// package mirror's auth Secret when one is set. A pod can
 // only name a Secret of its own namespace, so each one is copied from
 // Namespace (the release namespace, where the controller may get only these
 // names) into every namespace kept, and refreshed from it on every pass.
@@ -34,7 +35,7 @@ func (r *Reconciler) ensurePullSecrets(ctx context.Context, ns string) error {
 	for _, name := range r.PullSecrets.Names {
 		var src corev1.Secret
 		if err := r.reader().Get(ctx, client.ObjectKey{Namespace: r.PullSecrets.Namespace, Name: name}, &src); err != nil {
-			return fmt.Errorf("pull secret %s/%s: %w", r.PullSecrets.Namespace, name, err)
+			return fmt.Errorf("secret to copy %s/%s: %w", r.PullSecrets.Namespace, name, err)
 		}
 		got := &corev1.Secret{}
 		err := r.reader().Get(ctx, client.ObjectKey{Namespace: ns, Name: name}, got)
