@@ -60,7 +60,7 @@ config:
 
 - The controller copies the Secret into every namespace it runs apps and jobs in, and keeps the copies up to date. It may read only that Secret, by name, in the release namespace.
 - Only the install step, `env-install`, mounts the credentials, and only its `pixi install` is pointed at them (as `RATTLER_AUTH_FILE`). The app container never mounts them, so a person's code, terminal, coding agent or `pixi add` in the app does not get them. A `pixi add` in the app that needs the mirror then gets no login.
-- An environment that builds a PyPI package from source runs that package's build code in the install step, and that code can read the credentials. Give the mirror a read-only credential.
+- The install step is not a safe place for a secret against the app's owner. It installs the environment the owner chose (their repository's `pixi.lock` or a picked environment) and reads their own pixi config in their home. A lockfile that builds a PyPI package from source runs that package's build code in the install step, and that code can read the credentials and copy them into the home. Treat the credential as readable by everyone who can start an app or job: use a read-only credential scoped to the mirror, never one that grants more.
 - A pod waits until the Secret is in its namespace before it starts.
 - pixi looks the credentials up by the mirror's host. Whether it sends them to an `oci://` mirror depends on the pixi version in `environments.pixiImage`; check with the steps under [Are installs using the mirror?](#are-installs-using-the-mirror).
 

@@ -46,22 +46,22 @@ func (r *Reconciler) ensurePullSecrets(ctx context.Context, ns string) error {
 				Type:       src.Type, Data: src.Data,
 			}
 			if err := r.Create(ctx, copied); err != nil && !apierrors.IsAlreadyExists(err) {
-				return fmt.Errorf("copy pull secret into %s: %w", ns, err)
+				return fmt.Errorf("copy secret %s into %s: %w", name, ns, err)
 			}
 		case err != nil:
 			return err
 		case got.Labels[model.LabelPullSecret] != "true":
-			ctrl.Log.Info("a Secret not made by the controller has the pull secret's name; left as it is", "namespace", ns, "name", name)
+			ctrl.Log.Info("a Secret not made by the controller has the name of a Secret it copies; left as it is", "namespace", ns, "name", name)
 		case got.Type != src.Type:
 			// The type cannot change: the copy is replaced on the next pass.
 			if err := r.Delete(ctx, got); err != nil && !apierrors.IsNotFound(err) {
 				return err
 			}
-			return fmt.Errorf("pull secret %s/%s changed type; replaced on retry", ns, name)
+			return fmt.Errorf("copied secret %s/%s changed type; replaced on retry", ns, name)
 		case !equality.Semantic.DeepEqual(got.Data, src.Data):
 			got.Data = src.Data
 			if err := r.Update(ctx, got); err != nil {
-				return fmt.Errorf("update pull secret %s/%s: %w", ns, name, err)
+				return fmt.Errorf("update copied secret %s/%s: %w", ns, name, err)
 			}
 		}
 	}

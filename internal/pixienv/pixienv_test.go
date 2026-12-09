@@ -66,7 +66,8 @@ install) [ "$2" = --frozen ] || exit 9
   [ ! -e fail ] || exit 3
   mkdir -p .pixi/envs/default/bin
   for b in $(sed -n 's/^# bin //p' pixi.toml); do printf '#!/bin/sh\n' > ".pixi/envs/default/bin/$b"; chmod +x ".pixi/envs/default/bin/$b"; done ;;
-shell-hook) echo "export PATH=\"$PWD/.pixi/envs/default/bin:/usr/bin\""; echo "export CONDA_PREFIX=$PWD/.pixi/envs/default"
+shell-hook) echo "${RATTLER_AUTH_FILE:-}" >> "$MACHINE/calls.hookauth"
+  echo "export PATH=\"$PWD/.pixi/envs/default/bin:/usr/bin\""; echo "export CONDA_PREFIX=$PWD/.pixi/envs/default"
   # conda-forge's openssl activation points SSL_CERT_FILE at its own bundle.
   ! grep -q '^# openssl' pixi.toml || echo "export SSL_CERT_FILE=$PWD/.pixi/envs/default/ssl/cacert.pem" ;;
 *) exit 8 ;;
@@ -870,7 +871,8 @@ func TestTheMirrorsCredentialsReachOnlyTheInstall(t *testing.T) {
 
 // pixi install is pointed at the mirror's auth file (RATTLER_AUTH_FILE,
 // which pixi reads before its other credential stores) only when one is
-// configured, and the activation the app sources never names it.
+// configured; pixi shell-hook, the post-install step and the activation the
+// app sources never get it.
 func TestPixiInstallReadsTheMirrorsAuthFile(t *testing.T) {
 	for _, tc := range []struct {
 		name   string
@@ -881,6 +883,9 @@ func TestPixiInstallReadsTheMirrorsAuthFile(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			m := newMachine(t)
+			// A bundled environment's post-install step records whether
+			// it was handed the auth file.
+			m.write(filepath.Join(m.files, "envs", "streamlit", "javo-post-install.sh"), "echo \"${RATTLER_AUTH_FILE:-}\" > \"$MACHINE/post.auth\"\n", 0o755)
 			o := Options{Mirror: Mirror{URL: testMirror, AuthSecret: tc.secret}}
 			if out, err := m.stepWith(Source{Default: "streamlit"}, o); err != nil {
 				t.Fatalf("install step: %v\n%s", err, out)
@@ -891,6 +896,12 @@ func TestPixiInstallReadsTheMirrorsAuthFile(t *testing.T) {
 			}
 			if got := strings.TrimSpace(m.read(m.calls + ".auth")); got != want {
 				t.Errorf("pixi install ran with RATTLER_AUTH_FILE %q, want %q", got, want)
+			}
+			if got := strings.TrimSpace(m.read(m.calls + ".hookauth")); got != "" {
+				t.Errorf("pixi shell-hook ran with RATTLER_AUTH_FILE %q, want none", got)
+			}
+			if got := strings.TrimSpace(m.read(filepath.Join(m.root, "post.auth"))); got != "" {
+				t.Errorf("the post-install step ran with RATTLER_AUTH_FILE %q, want none", got)
 			}
 			if act := m.read(filepath.Join(m.envDir, ActivateFile)); strings.Contains(act, "RATTLER_AUTH_FILE") || strings.Contains(act, MirrorAuthDir) {
 				t.Errorf("activation names the auth file:\n%s", act)
