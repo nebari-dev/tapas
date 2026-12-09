@@ -289,7 +289,7 @@ func (q *Queries) MarkConnectorAuthServerMoved(ctx context.Context, arg MarkConn
 
 const markConnectorClientRejected = `-- name: MarkConnectorClientRejected :execrows
 UPDATE connectors SET oauth_client_status = 'rejected', rev = $1, updated_at = $2
-WHERE id = $3 AND rev = $4 AND oauth_client_id <> '' AND oauth_client_status <> 'rejected'
+WHERE id = $3 AND rev = $4 AND oauth_client_id <> '' AND oauth_registration = 'static' AND oauth_client_status <> 'rejected'
 `
 
 type MarkConnectorClientRejectedParams struct {
@@ -299,8 +299,9 @@ type MarkConnectorClientRejectedParams struct {
 	Rev_2     string
 }
 
-// Marks the client a sign-in was refused with, guarded by the rev the
-// sign-in read it at: a client saved since is not marked.
+// Marks the pasted client a sign-in was refused with, guarded by the rev
+// the sign-in read it at: a client saved since is not marked, nor one Tapas
+// registered itself.
 func (q *Queries) MarkConnectorClientRejected(ctx context.Context, arg MarkConnectorClientRejectedParams) (int64, error) {
 	result, err := q.db.ExecContext(ctx, markConnectorClientRejected,
 		arg.Rev,

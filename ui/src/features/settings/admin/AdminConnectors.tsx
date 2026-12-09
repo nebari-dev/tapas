@@ -279,7 +279,7 @@ function needsSecret(c: AdminConnector | undefined, d: Draft): boolean {
 
 /** Said after a save whose client id and secret the vendor could not be asked about. */
 const UNVERIFIED =
-  'Saved. The vendor could not be asked whether the client id and secret belong together (its token endpoint is found at the first sign-in, or it did not answer). The first sign-in will tell.'
+  'Saved. The vendor could not be asked whether the client id and secret belong together (its token endpoint is found at the first sign-in, it did not answer, or it gave another answer). The first sign-in will tell.'
 
 function ConnectorForm({
   start,
@@ -322,7 +322,9 @@ function ConnectorForm({
   }
   // The server asks the vendor about a client id or secret saved now (or one
   // sent to a new address); what it said of an unchanged one is not news.
-  const clientSaved = !!d.clientId.trim() && (!cur || !!secret || d.clientId.trim() !== cur.oauth.clientId || d.url.trim() !== cur.url)
+  const clientSaved =
+    !!d.clientId.trim() &&
+    (!cur || !!secret || d.clientId.trim() !== cur.oauth.clientId || d.url.trim() !== cur.url || (!!cur.oauth.serverMoved && d.enabled))
   const saved = (c: AdminConnector) => done(clientSaved && c.oauth.clientStatus === 'unverified' ? UNVERIFIED : undefined)
   const set = <K extends keyof Draft>(k: K, v: Draft[K]) => setD((x) => ({ ...x, [k]: v }))
   const errs = save.isError && !(existing && isConflict(save.error)) ? fieldErrors(save.error) : { fields: {} as Record<string, string>, other: [] as string[] }
@@ -527,7 +529,7 @@ function connectionsOf(c: AdminConnector): { text: string; tone: 'ok' | 'warn' |
     return { text: 'Its server now sends sign-ins to another server: nobody can connect until you check and save it', tone: 'warn' }
   }
   if (c.oauth.clientStatus === 'rejected') {
-    return { text: 'OAuth client rejected by the vendor: nobody can connect until you save the right client id and secret', tone: 'warn' }
+    return { text: 'OAuth client rejected by the vendor at a sign-in: check the client id and secret and save them again', tone: 'warn' }
   }
   const n = c.connections
   return { text: n === 0 ? 'Nobody connected yet' : n === 1 ? '1 person connected' : `${n} people connected`, tone: n > 0 ? 'ok' : 'off' }

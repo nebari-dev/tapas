@@ -336,7 +336,7 @@ func TestASignInThatIsNotKeptRevokesItsTokens(t *testing.T) {
 				}
 				rev := apitest.Decode[adminConnector](t, f.Do("GET", "/api/admin/connectors/"+id, "", f.admin)).Rev
 				put := fmt.Sprintf(`{"slug":"fake","name":"Fake","url":%q,"enabled":true,"rev":%q,
-				"oauth":{%s},"allowedGroups":[%q],"toolModes":{"echo":"read"}}`,
+					"oauth":{%s},"allowedGroups":[%q],"toolModes":{"echo":"read"}}`,
 					f.mcp.URL, rev, tc.oauth, tc.groups)
 				if w := f.Do("PUT", "/api/admin/connectors/"+id, put, f.admin); w.Code != http.StatusOK {
 					t.Errorf("update during the exchange: %d %s", w.Code, w.Body)

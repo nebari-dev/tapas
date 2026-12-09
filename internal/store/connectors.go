@@ -252,7 +252,8 @@ func (x *Connectors) AuthServerMoved(ctx context.Context, actor model.Actor, id,
 
 // ClientRejected records that the vendor refused the client id and secret
 // of the connector with id at a sign-in, when its rev is still rev (the
-// client the sign-in used) and it has a client; nothing is done otherwise
+// client the sign-in used) and it has a pasted (static) client; nothing is
+// done otherwise
 // or when it is already recorded. It is audited.
 func (x *Connectors) ClientRejected(ctx context.Context, actor model.Actor, id, rev string) error {
 	return x.s.mutate(ctx, actor, func(q *sqlcgen.Queries) (effect, error) {

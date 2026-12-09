@@ -444,6 +444,28 @@ func TestRegisteredStoresADynamicClient(t *testing.T) {
 	}
 }
 
+// A client Tapas registered itself is never marked rejected: the admin has
+// no client id and secret to paste for it.
+func TestARegisteredClientIsNotMarkedRejected(t *testing.T) {
+	t.Parallel()
+	r, _ := newRegistry(t)
+	in := fakeInput()
+	in.ClientID, in.ClientSecret = "", ""
+	c, err := r.Create(ctx, alice, in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c, err = r.Registered(ctx, alice, c, "dyn-1", secret); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.ClientRejected(ctx, alice, c); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := r.Get(ctx, c.ID); got.OAuth.ClientStatus != "" || got.Rev != c.Rev {
+		t.Fatalf("a registered client was marked: %q", got.OAuth.ClientStatus)
+	}
+}
+
 // A client Tapas registered belongs to the server it registered at: moving
 // the connector drops it (and its secret) instead of asking the admin for
 // a secret they never had, so the next sign-in registers a new one.

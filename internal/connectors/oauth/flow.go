@@ -261,8 +261,9 @@ func (s *Service) Complete(ctx context.Context, person, slug, state, code, iss s
 	return vault.Grant{Connector: c, Tokens: t, Revoke: s.revokerWith(c, e, secret)}, nil
 }
 
-// exchangeFailed logs a refused code exchange of a sign-in to c by its OAuth
-// error code (never the code or a secret) and, when the vendor refused the
+// exchangeFailed logs a failed code exchange of a sign-in to c by its OAuth
+// error code, server_unreachable when there was no answer (never the code
+// or a secret) and, when the vendor refused the
 // client itself (invalid_client), records that on c for admins. It
 // returns err.
 func (s *Service) exchangeFailed(ctx context.Context, c connectors.Connector, err error) error {
@@ -270,7 +271,7 @@ func (s *Service) exchangeFailed(ctx context.Context, c connectors.Connector, er
 	if !errors.As(err, &oe) {
 		return err
 	}
-	slog.Warn("connectors.sign_in_refused", "connector", c.ID, "slug", c.Slug, "code", oe.Code)
+	slog.Warn("connectors.sign_in_failed", "connector", c.ID, "slug", c.Slug, "code", oe.Code)
 	if oe.Code == codeInvalidClient {
 		if merr := s.c.Clients.ClientRejected(ctx, model.Actor{System: model.SystemGateway}, c); merr != nil {
 			slog.Error("connectors.mark_client_rejected", "connector", c.ID, "err", merr)

@@ -327,7 +327,8 @@ func (r *Registry) Registered(ctx context.Context, actor model.Actor, c connecto
 
 // ClientRejected records that c's vendor refused its client id and secret
 // at a sign-in, when c.Rev is still its revision (a client saved since is
-// not marked). The mark stays until an admin saves another client id or
+// not marked) and an admin pasted the client (one Tapas registered itself
+// is not marked: there is nothing to paste for it). The mark stays until an admin saves another client id or
 // secret.
 func (r *Registry) ClientRejected(ctx context.Context, actor model.Actor, c connectors.Connector) error {
 	return r.c.DB.Connectors().ClientRejected(ctx, actor, c.ID, c.Rev)

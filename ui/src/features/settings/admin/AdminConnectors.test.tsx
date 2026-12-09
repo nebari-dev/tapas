@@ -399,6 +399,21 @@ describe('Connectors (admin)', () => {
     expect((await screen.findByRole('status', { name: /could not be asked/ })).textContent).toContain('Saved')
   })
 
+  it('says a public client saved on after its sign-in server moved could not be checked', async () => {
+    const moved = { ...chat, oauth: { ...chat.oauth, secretStored: false, issuer: 'https://idp.example.org', serverMoved: true } }
+    api({
+      'GET /api/admin/connectors': { body: { items: [moved, wiki] } },
+      'PUT /api/admin/connectors/c-1': (c: Call) => ({
+        body: { ...moved, ...(c.body as object), rev: 'r-2', oauth: { ...chat.oauth, secretStored: false, clientStatus: 'unverified' } },
+      }),
+    })
+    renderApp('/settings/connectors')
+    await userEvent.click(await screen.findByRole('button', { name: 'Edit Team chat' }))
+    const form = await screen.findByRole('form', { name: 'Team chat' })
+    await userEvent.click(within(form).getByRole('button', { name: 'Save' }))
+    expect(await screen.findByRole('status', { name: /could not be asked/ })).toBeTruthy()
+  })
+
   it('shows a refused save at the top of the form as well as under the field', async () => {
     const msg = 'The address, the OAuth endpoints, the client or the server\'s authorization server changed, so paste the client secret again.'
     api({

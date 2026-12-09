@@ -35,11 +35,12 @@ WHERE id = $5 AND rev = $6 AND oauth_issuer = '';
 UPDATE connectors SET oauth_server_moved = TRUE, rev = $1, updated_at = $2
 WHERE id = $3 AND oauth_issuer = $4 AND NOT oauth_server_moved;
 
--- Marks the client a sign-in was refused with, guarded by the rev the
--- sign-in read it at: a client saved since is not marked.
+-- Marks the pasted client a sign-in was refused with, guarded by the rev
+-- the sign-in read it at: a client saved since is not marked, nor one Tapas
+-- registered itself.
 -- name: MarkConnectorClientRejected :execrows
 UPDATE connectors SET oauth_client_status = 'rejected', rev = $1, updated_at = $2
-WHERE id = $3 AND rev = $4 AND oauth_client_id <> '' AND oauth_client_status <> 'rejected';
+WHERE id = $3 AND rev = $4 AND oauth_client_id <> '' AND oauth_registration = 'static' AND oauth_client_status <> 'rejected';
 
 -- name: SetConnectorTools :execrows
 UPDATE connectors SET tools = $1, rev = $2, updated_at = $3 WHERE id = $4;
