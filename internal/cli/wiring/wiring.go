@@ -356,9 +356,10 @@ func Connectors(ctx context.Context, c config.ConnectorsCfg, db *store.Store, se
 	clients := connreg.New(connreg.Config{DB: db, Seal: seal, InternalHosts: c.InternalHosts})
 	var p ConnectorParts
 	var oauth vault.OAuth
-	p.SignIn, oauth = signIn(c, db, seal, clients, publicURL)
+	var check connreg.ClientChecker
+	p.SignIn, oauth, check = signIn(c, db, seal, clients, publicURL)
 	p.Vault = vault.New(vault.Config{DB: db, Seal: seal, OAuth: oauth})
-	p.Registry = connreg.New(connreg.Config{DB: db, Seal: seal, InternalHosts: c.InternalHosts, Connections: p.Vault})
+	p.Registry = connreg.New(connreg.Config{DB: db, Seal: seal, InternalHosts: c.InternalHosts, Connections: p.Vault, Check: check})
 	p.Policy = connectorPolicy(ctx, c.Policy)
 	jp, err := jobPolicy()
 	if err != nil {

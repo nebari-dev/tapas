@@ -4,8 +4,10 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/nebari-dev/javo/internal/connectors/connectorstest"
@@ -322,13 +324,19 @@ func TestASignInThatIsNotKeptRevokesItsTokens(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			f := newOAuthFixture(t)
+			f.as.AddClient("client-2", "secret-2")
 			id := f.create(t)
 			alice := f.Session(apitest.AliceID, "sales")
 			body := f.start(t, "/api/connectors/"+id+"/connect", alice)
+			// The change's own client check is an exchange too: change once.
+			var changed atomic.Bool
 			f.as.OnExchange(func() {
+				if !changed.CompareAndSwap(false, true) {
+					return
+				}
 				rev := apitest.Decode[adminConnector](t, f.Do("GET", "/api/admin/connectors/"+id, "", f.admin)).Rev
 				put := fmt.Sprintf(`{"slug":"fake","name":"Fake","url":%q,"enabled":true,"rev":%q,
-					"oauth":{%s},"allowedGroups":[%q],"toolModes":{"echo":"read"}}`,
+				"oauth":{%s},"allowedGroups":[%q],"toolModes":{"echo":"read"}}`,
 					f.mcp.URL, rev, tc.oauth, tc.groups)
 				if w := f.Do("PUT", "/api/admin/connectors/"+id, put, f.admin); w.Code != http.StatusOK {
 					t.Errorf("update during the exchange: %d %s", w.Code, w.Body)
@@ -396,5 +404,67 @@ func TestMemberRoutesAnswerConnectorsOffWhenOff(t *testing.T) {
 		if w.Code != http.StatusConflict || apitest.Decode[problemJSON](t, w).Title != reasons.Msg(reasons.MsgConnectorsOff) {
 			t.Errorf("%s %s while off: %d %s", r.method, r.path, w.Code, w.Body)
 		}
+	}
+}
+
+// createWith adds the connector at the fake with secret, its token
+// endpoint static when static, and returns the answer.
+func (f *oauthFixture) createWith(t *testing.T, slug, secret string, static bool) *httptest.ResponseRecorder {
+	t.Helper()
+	endpoints := ""
+	if static {
+		endpoints = fmt.Sprintf(`,"authorizeUrl":%q,"tokenUrl":%q`, f.as.URL+"/authorize", f.as.URL+"/token")
+	}
+	body := fmt.Sprintf(`{"slug":%q,"name":"Fake","url":%q,"enabled":true,
+		"oauth":{"clientId":%q,"clientSecret":%q%s},"allowedGroups":["sales"]}`,
+		slug, f.mcp.URL, connectorstest.ClientID, secret, endpoints)
+	return f.Do("POST", "/api/admin/connectors", body, f.admin)
+}
+
+// An admin's client id and secret are checked at the vendor's token
+// endpoint before they are saved: a pair it rejects is refused, a pair it
+// takes is saved verified, and one it cannot be asked about yet (a token
+// endpoint discovered at the first sign-in) is saved unverified.
+func TestAClientIDAndSecretAreCheckedAtTheVendorWhenSaved(t *testing.T) {
+	t.Parallel()
+	f := newOAuthFixture(t)
+	w := f.createWith(t, "fake", "secret-wrong", true)
+	if w.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("a wrong secret: %d %s", w.Code, w.Body)
+	}
+	p := apitest.Decode[problemJSON](t, w)
+	if len(p.Errors) != 1 || p.Errors[0].Location != "body.oauth.clientSecret" || p.Errors[0].Message != reasons.Msg(reasons.MsgConnectorClientRejected) {
+		t.Fatalf("a wrong secret: %+v", p)
+	}
+	if strings.Contains(w.Body.String(), "secret-wrong") {
+		t.Fatal("the answer holds the secret")
+	}
+	w = f.createWith(t, "fake", connectorstest.ClientSecret, true)
+	if w.Code != http.StatusCreated || apitest.Decode[adminConnector](t, w).OAuth.ClientStatus != "verified" {
+		t.Fatalf("the right secret: %d %s", w.Code, w.Body)
+	}
+	w = f.createWith(t, "other", "secret-wrong", false)
+	if w.Code != http.StatusCreated || apitest.Decode[adminConnector](t, w).OAuth.ClientStatus != "unverified" {
+		t.Fatalf("a discovered endpoint: %d %s", w.Code, w.Body)
+	}
+}
+
+// A sign-in the vendor refuses with invalid_client marks the connector's
+// client rejected on the admin view.
+func TestASignInRefusedForTheClientShowsOnTheAdminView(t *testing.T) {
+	t.Parallel()
+	f := newOAuthFixture(t)
+	w := f.createWith(t, "fake", "secret-wrong", false)
+	if w.Code != http.StatusCreated {
+		t.Fatalf("create: %d %s", w.Code, w.Body)
+	}
+	id := apitest.Decode[adminConnector](t, w).ID
+	alice := f.Session(apitest.AliceID, "sales")
+	body := f.start(t, "/api/connectors/"+id+"/connect", alice)
+	if w := f.Do("POST", "/api/connectors/oauth/complete", body, alice); w.Code != http.StatusBadGateway {
+		t.Fatalf("complete: %d %s", w.Code, w.Body)
+	}
+	if v := apitest.Decode[adminView](t, f.Do("GET", "/api/admin/connectors/"+id, "", f.admin)); v.OAuth.ClientStatus != "rejected" {
+		t.Fatalf("admin view %+v", v.OAuth)
 	}
 }

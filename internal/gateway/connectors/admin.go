@@ -77,6 +77,7 @@ type AdminOAuth struct {
 	RevokeURL    string `json:"revokeUrl,omitempty"`
 	Issuer       string `json:"issuer,omitempty" doc:"The authorization server sign-ins, refreshes and revocations go to, pinned at the first sign-in (discovered endpoints only)"`
 	ServerMoved  bool   `json:"serverMoved,omitempty" doc:"The MCP server now names another authorization server: nobody can connect until an admin saves the connector again (with the client secret), which disconnects everyone"`
+	ClientStatus string `json:"clientStatus,omitempty" enum:"verified,unverified,rejected," doc:"What the vendor's token endpoint last said of the client id and secret: verified when saved; unverified: it could not be asked when saved (no token endpoint known before the first sign-in, unreachable, or another answer); rejected: a sign-in was refused with invalid_client. Saving another client id or secret replaces it; empty: nothing was asked"`
 }
 
 // ToolView is one tool the connector's MCP server listed.
@@ -199,7 +200,7 @@ func (a *API) Register(api huma.API) {
 	authn.RegisterAdmin(api, a.Roles, huma.Operation{
 		OperationID: "adminCreateConnector", Method: http.MethodPost, Path: base,
 		Summary:       "Add a connector (platform admins, browser session only)",
-		Description:   "With catalogId, what the body leaves out is taken from that catalogue entry. The client secret is stored encrypted and never returned. Each change is on the audit log with the names of the fields, never their values.",
+		Description:   "With catalogId, what the body leaves out is taken from that catalogue entry. A client id (with its secret) is checked at the vendor's token endpoint first: one it rejects (invalid_client) is refused with 422 on oauth.clientSecret (oauth.clientId without a secret); when it cannot be asked the connector is saved with oauth.clientStatus unverified. The client secret is stored encrypted and never returned. Each change is on the audit log with the names of the fields, never their values.",
 		DefaultStatus: http.StatusCreated, Errors: []int{http.StatusConflict, http.StatusUnprocessableEntity},
 		Security: authn.SessionOnly,
 	}, func(ctx context.Context, in *createInput) (*createOutput, error) {
@@ -241,7 +242,7 @@ func (a *API) Register(api huma.API) {
 	authn.RegisterAdmin(api, a.Roles, huma.Operation{
 		OperationID: "adminUpdateConnector", Method: http.MethodPut, Path: base + "/{id}",
 		Summary:     "Change a connector (platform admins, browser session only)",
-		Description: "rev must be the connector's current rev (409 otherwise). A new address (any change), new OAuth endpoints, a new client id, or saving a connector whose authorization server moved (oauth.serverMoved) with enabled true need the client secret again when one is stored, and disconnect everyone who connected; the next sign-in pins the authorization server again.",
+		Description: "rev must be the connector's current rev (409 otherwise). A new address (any change), new OAuth endpoints, a new client id, or saving a connector whose authorization server moved (oauth.serverMoved) with enabled true need the client secret again when one is stored, and disconnect everyone who connected; the next sign-in pins the authorization server again. A new client id or secret, or a client sent to a new token endpoint, is checked as on create.",
 		Errors:      []int{http.StatusNotFound, http.StatusConflict, http.StatusUnprocessableEntity},
 		Security:    authn.SessionOnly,
 	}, func(ctx context.Context, in *updateInput) (*connectorOutput, error) {
@@ -340,6 +341,7 @@ func (a *API) view(c connectors.Connector) AdminConnector {
 		OAuth: AdminOAuth{
 			ClientID: c.OAuth.ClientID, SecretStored: c.OAuth.SecretStored, Registration: c.OAuth.Registration,
 			AuthorizeURL: c.OAuth.AuthorizeURL, TokenURL: c.OAuth.TokenURL, RevokeURL: c.OAuth.RevokeURL,
+			ClientStatus: c.OAuth.ClientStatus,
 		},
 		Scopes: nonNil(c.Scopes), AllowedGroups: nonNil(c.AllowedGroups), ToolModes: modes(c.ToolModes),
 		Tools: make([]ToolView, 0, len(c.Tools)), RedirectURI: connectors.RedirectURI(a.PublicURL, c.Slug), UpdatedAt: c.UpdatedAt,

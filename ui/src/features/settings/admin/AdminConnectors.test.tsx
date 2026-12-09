@@ -365,6 +365,40 @@ describe('Connectors (admin)', () => {
     expect(within(form).queryByText(/Paste the client secret again/)).toBeNull()
   })
 
+  it('says when the vendor rejected the OAuth client at a sign-in', async () => {
+    const rejected = { ...chat, oauth: { ...chat.oauth, clientStatus: 'rejected' } }
+    api({ 'GET /api/admin/connectors': { body: { items: [rejected, wiki] } } })
+    renderApp('/settings/connectors')
+    const list = await screen.findByRole('table', { name: 'Connectors' })
+    expect(within(list).getAllByRole('row')[1].textContent).toContain('OAuth client rejected by the vendor')
+    await userEvent.click(screen.getByRole('button', { name: 'Edit Team chat' }))
+    const form = await screen.findByRole('form', { name: 'Team chat' })
+    expect(within(form).getByText(/The vendor rejected this client id and secret at a sign-in/)).toBeTruthy()
+  })
+
+  it('says a client saved now could not be checked at the vendor, and not after a save that kept the client', async () => {
+    const m = api({
+      'PUT /api/admin/connectors/c-1': (c: Call) => ({
+        body: { ...chat, ...(c.body as object), rev: 'r-2', oauth: { ...chat.oauth, clientStatus: 'unverified' } },
+      }),
+    })
+    renderApp('/settings/connectors')
+    await userEvent.click(await screen.findByRole('button', { name: 'Edit Team chat' }))
+    let form = await screen.findByRole('form', { name: 'Team chat' })
+    await userEvent.type(within(form).getByLabelText('Name'), ' 2')
+    await userEvent.click(within(form).getByRole('button', { name: 'Save' }))
+    await vi.waitFor(() => expect(m.count('PUT', '/api/admin/connectors/c-1')).toBe(1))
+    await vi.waitFor(() => expect(screen.queryByRole('form', { name: 'Team chat' })).toBeNull())
+    expect(screen.queryByText(/could not be asked/)).toBeNull()
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Edit Team chat' }))
+    form = await screen.findByRole('form', { name: 'Team chat' })
+    await userEvent.type(within(form).getByLabelText('OAuth client secret'), 'secret-2')
+    await userEvent.click(within(form).getByRole('button', { name: 'Save' }))
+    await vi.waitFor(() => expect(m.count('PUT', '/api/admin/connectors/c-1')).toBe(2))
+    expect((await screen.findByRole('status', { name: /could not be asked/ })).textContent).toContain('Saved')
+  })
+
   it('shows a refused save at the top of the form as well as under the field', async () => {
     const msg = 'The address, the OAuth endpoints, the client or the server\'s authorization server changed, so paste the client secret again.'
     api({

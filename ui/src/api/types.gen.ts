@@ -132,6 +132,10 @@ export type AdminOAuth = {
     authorizeUrl?: string;
     clientId: string;
     /**
+     * What the vendor's token endpoint last said of the client id and secret: verified when saved; unverified: it could not be asked when saved (no token endpoint known before the first sign-in, unreachable, or another answer); rejected: a sign-in was refused with invalid_client. Saving another client id or secret replaces it; empty: nothing was asked
+     */
+    clientStatus?: 'verified' | 'unverified' | 'rejected' | '';
+    /**
      * The authorization server sign-ins, refreshes and revocations go to, pinned at the first sign-in (discovered endpoints only)
      */
     issuer?: string;

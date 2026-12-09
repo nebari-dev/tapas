@@ -35,6 +35,17 @@ type Config struct {
 	// Connections revokes everyone's tokens to a connector (the token vault);
 	// nil when nobody can connect.
 	Connections Connections
+	// Check asks the vendor whether a client id and secret an admin saves
+	// belong together (the sign-in); nil in a build that reaches no vendor,
+	// when nothing is asked.
+	Check ClientChecker
+}
+
+// ClientChecker asks a connector's token endpoint about its OAuth client.
+type ClientChecker interface {
+	// CheckClient is what the vendor says of c's client id with secret:
+	// connectors.ClientVerified, ClientUnverified or ClientRejected.
+	CheckClient(ctx context.Context, c connectors.Connector, secret string) string
 }
 
 // Connections revokes everyone's tokens to a connector at the vendor, for a
@@ -106,6 +117,11 @@ func (r *Registry) Create(ctx context.Context, actor model.Actor, in Input) (con
 	row.OAuthAuthorizeParams = params
 	if in.ClientID != "" {
 		row.OAuthRegistration = connectors.RegistrationStatic
+		status, err := r.checkClient(ctx, row, in.ClientSecret)
+		if err != nil {
+			return connectors.Connector{}, err
+		}
+		row.OAuthClientStatus = status
 	}
 	created, err := r.c.DB.Connectors().Create(ctx, actor, row, func(id string) ([]byte, error) {
 		if in.ClientSecret == "" {
@@ -220,6 +236,18 @@ func (r *Registry) Update(ctx context.Context, actor model.Actor, id string, in 
 	case newClient:
 		row.OAuthRegistration = connectors.RegistrationStatic
 	}
+	// A client id or secret saved now is asked about again, as is one sent
+	// to another token endpoint; what was known of the old one goes.
+	switch {
+	case in.ClientID == "":
+		row.OAuthClientStatus = ""
+	case newClient || secretChanged || moved:
+		status, err := r.checkClient(ctx, row, in.ClientSecret)
+		if err != nil {
+			return connectors.Connector{}, err
+		}
+		row.OAuthClientStatus = status
+	}
 	// A stored token must never be sent to a host other than the one it
 	// was issued for, nor used under another client. They are revoked where
 	// they were issued, with the client they were issued to: after the
@@ -288,12 +316,38 @@ func (r *Registry) Registered(ctx context.Context, actor model.Actor, c connecto
 	}
 	row := prev
 	row.OAuthClientID, row.OAuthRegistration, row.OAuthClientSecretSealed = clientID, connectors.RegistrationDynamic, nil
+	row.OAuthClientStatus = ""
 	if secret != "" {
 		if row.OAuthClientSecretSealed, err = r.c.Seal.Encrypt([]byte(secret), secretAD(c.ID)); err != nil {
 			return connectors.Connector{}, fmt.Errorf("seal the client secret: %w", err)
 		}
 	}
 	return view(r.c.DB.Connectors().Update(ctx, actor, row, changedFields(prev, row, secret != "")))
+}
+
+// ClientRejected records that c's vendor refused its client id and secret
+// at a sign-in, when c.Rev is still its revision (a client saved since is
+// not marked). The mark stays until an admin saves another client id or
+// secret.
+func (r *Registry) ClientRejected(ctx context.Context, actor model.Actor, c connectors.Connector) error {
+	return r.c.DB.Connectors().ClientRejected(ctx, actor, c.ID, c.Rev)
+}
+
+// checkClient is what the vendor says of row's client with secret; a
+// client it rejects is a field error and is not saved.
+func (r *Registry) checkClient(ctx context.Context, row store.Connector, secret string) (string, error) {
+	if r.c.Check == nil {
+		return "", nil
+	}
+	status := r.c.Check.CheckClient(ctx, viewOf(row), secret)
+	if status != connectors.ClientRejected {
+		return status, nil
+	}
+	field := "oauth.clientId"
+	if secret != "" {
+		field = "oauth.clientSecret"
+	}
+	return "", &connectors.FieldError{Field: field, Code: reasons.MsgConnectorClientRejected}
 }
 
 // Pin pins the authorization server s on c, which has none, when c.Rev is
@@ -364,6 +418,7 @@ func changedFields(prev, next store.Connector, secretChanged bool) []string {
 	add("oauth.tokenUrl", prev.OAuthTokenURL != next.OAuthTokenURL)
 	add("oauth.revokeUrl", prev.OAuthRevokeURL != next.OAuthRevokeURL)
 	add("oauth.issuer", prev.OAuthIssuer != next.OAuthIssuer)
+	add("oauth.clientStatus", prev.OAuthClientStatus != next.OAuthClientStatus)
 	add("scopes", !slices.Equal(prev.Scopes, next.Scopes))
 	add("allowedGroups", !slices.Equal(prev.AllowedGroups, next.AllowedGroups))
 	add("toolModes", !maps.Equal(prev.ToolModes, next.ToolModes))
@@ -400,7 +455,7 @@ func viewOf(row store.Connector) connectors.Connector {
 		OAuth: connectors.OAuth{
 			Registration: row.OAuthRegistration, ClientID: row.OAuthClientID, SecretStored: row.OAuthClientSecretSealed != nil,
 			AuthorizeURL: row.OAuthAuthorizeURL, TokenURL: row.OAuthTokenURL, RevokeURL: row.OAuthRevokeURL,
-			AuthorizeParams: row.OAuthAuthorizeParams,
+			AuthorizeParams: row.OAuthAuthorizeParams, ClientStatus: row.OAuthClientStatus,
 		},
 		Scopes: row.Scopes, AllowedGroups: row.AllowedGroups, ToolModes: make(map[string]connectors.ToolMode, len(row.ToolModes)),
 		Tools: make([]connectors.Tool, 0, len(row.Tools)), Rev: row.Rev, SignInBinding: row.SignInBinding(),

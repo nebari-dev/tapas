@@ -21,7 +21,8 @@ import (
 // last snapshot of the upstream tool list. OAuthIssuer and OAuthServer are
 // the authorization server pinned at the first discovery ("" and zero
 // before), OAuthServerMoved whether a later discovery named another
-// issuer. OAuthAuthorizeParams are extra parameters its sign-ins send to
+// issuer. OAuthClientStatus is what the vendor last said of the client id
+// and secret (connectors.ClientVerified and the others; "" for nothing). OAuthAuthorizeParams are extra parameters its sign-ins send to
 // the authorize endpoint, set when it is made and never changed. Rev is new
 // on every write.
 type Connector struct {
@@ -34,6 +35,7 @@ type Connector struct {
 	OAuthIssuer                      string
 	OAuthServer                      ConnectorAuthServer
 	OAuthServerMoved                 bool
+	OAuthClientStatus                string
 	OAuthAuthorizeParams             map[string]string
 	Scopes, AllowedGroups            []string
 	ToolModes                        map[string]string
@@ -117,6 +119,7 @@ func (x *Connectors) Create(ctx context.Context, actor model.Actor, c Connector,
 			OauthAuthorizeUrl: c.OAuthAuthorizeURL, OauthTokenUrl: c.OAuthTokenURL, OauthRevokeUrl: c.OAuthRevokeURL,
 			Scopes: cols.scopes, AllowedGroups: cols.groups, ToolModes: cols.modes, Tools: cols.tools,
 			Rev: c.Rev, CreatedAt: dbtime.From(t), UpdatedAt: dbtime.From(t), OauthAuthorizeParams: cols.params,
+			OauthClientStatus: c.OAuthClientStatus,
 		})
 		if err != nil {
 			return effect{}, err
@@ -181,7 +184,7 @@ func (x *Connectors) update(ctx context.Context, actor model.Actor, c Connector,
 			OauthAuthorizeUrl: c.OAuthAuthorizeURL, OauthTokenUrl: c.OAuthTokenURL, OauthRevokeUrl: c.OAuthRevokeURL,
 			Scopes: cols.scopes, AllowedGroups: cols.groups, ToolModes: cols.modes,
 			OauthIssuer: c.OAuthIssuer, OauthServer: cols.server, OauthServerMoved: c.OAuthServerMoved,
-			Rev: newID(), UpdatedAt: dbtime.From(now()), ID: c.ID, Rev_2: c.Rev,
+			OauthClientStatus: c.OAuthClientStatus, Rev: newID(), UpdatedAt: dbtime.From(now()), ID: c.ID, Rev_2: c.Rev,
 		})
 		if err != nil {
 			return effect{}, err
@@ -244,6 +247,23 @@ func (x *Connectors) AuthServerMoved(ctx context.Context, actor model.Actor, id,
 		}
 		c, err := readConnector(q.GetConnector(ctx, id))
 		return effect{audit: connectorAudit("connector.update", c, []string{"oauth.serverMoved"})}, err
+	})
+}
+
+// ClientRejected records that the vendor refused the client id and secret
+// of the connector with id at a sign-in, when its rev is still rev (the
+// client the sign-in used) and it has a client; nothing is done otherwise
+// or when it is already recorded. It is audited.
+func (x *Connectors) ClientRejected(ctx context.Context, actor model.Actor, id, rev string) error {
+	return x.s.mutate(ctx, actor, func(q *sqlcgen.Queries) (effect, error) {
+		n, err := q.MarkConnectorClientRejected(ctx, sqlcgen.MarkConnectorClientRejectedParams{
+			Rev: newID(), UpdatedAt: dbtime.From(now()), ID: id, Rev_2: rev,
+		})
+		if err != nil || n == 0 {
+			return effect{}, err
+		}
+		c, err := readConnector(q.GetConnector(ctx, id))
+		return effect{audit: connectorAudit("connector.update", c, []string{"oauth.clientStatus"})}, err
 	})
 }
 
@@ -337,7 +357,7 @@ func readConnector(r sqlcgen.Connector, err error) (Connector, error) {
 		ID: r.ID, Slug: r.Slug, Name: r.Name, CatalogID: r.CatalogID, URL: r.Url, Enabled: r.Enabled,
 		OAuthRegistration: r.OauthRegistration, OAuthClientID: r.OauthClientID, OAuthClientSecretSealed: r.OauthClientSecretSealed,
 		OAuthAuthorizeURL: r.OauthAuthorizeUrl, OAuthTokenURL: r.OauthTokenUrl, OAuthRevokeURL: r.OauthRevokeUrl,
-		OAuthIssuer: r.OauthIssuer, OAuthServerMoved: r.OauthServerMoved,
+		OAuthIssuer: r.OauthIssuer, OAuthServerMoved: r.OauthServerMoved, OAuthClientStatus: r.OauthClientStatus,
 		Rev: r.Rev, CreatedAt: r.CreatedAt.Time(), UpdatedAt: r.UpdatedAt.Time(),
 		Scopes: []string{}, AllowedGroups: []string{}, ToolModes: map[string]string{}, Tools: []ConnectorTool{},
 		OAuthAuthorizeParams: map[string]string{},

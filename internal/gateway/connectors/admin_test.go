@@ -2,6 +2,7 @@ package connectors_test
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"strings"
 	"testing"
@@ -16,8 +17,8 @@ type adminConnector struct {
 	ID, Rev, CatalogID, Slug, Name, URL string
 	Enabled                             bool
 	OAuth                               struct {
-		ClientID, Registration, AuthorizeURL, TokenURL string
-		SecretStored                                   bool
+		ClientID, Registration, AuthorizeURL, TokenURL, ClientStatus string
+		SecretStored                                                 bool
 	}
 	Scopes, AllowedGroups []string
 	ToolModes             map[string]string
@@ -29,10 +30,19 @@ type problemJSON struct {
 	Errors []struct{ Location, Message string }
 }
 
+// fixture reaches no vendor: a client check saving a connector answers
+// that it could not be done, rather than asking a real vendor.
 func fixture(t *testing.T, on bool) *apitest.Fixture {
 	t.Helper()
-	return apitest.New(t, apitest.Options{Connectors: on, PublicURL: "https://tapas.example.org"})
+	offline := &http.Client{Transport: roundTripper(func(*http.Request) (*http.Response, error) {
+		return nil, errors.New("offline")
+	})}
+	return apitest.New(t, apitest.Options{Connectors: on, PublicURL: "https://tapas.example.org", ConnectorHTTP: offline})
 }
+
+type roundTripper func(*http.Request) (*http.Response, error)
+
+func (f roundTripper) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
 
 const fakeBody = `{"slug":"fake","name":"Fake","url":"https://mcp.example.org/mcp","enabled":true,
 	"oauth":{"clientId":"client-1","clientSecret":"` + secret + `"},"scopes":["read"],"allowedGroups":["sales"],

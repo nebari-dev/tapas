@@ -14,6 +14,6 @@ import (
 
 // signIn is none: a binary built with the tag local reaches no vendor (and
 // refuses connectors.enabled before it gets here).
-func signIn(config.ConnectorsCfg, *store.Store, tink.AEAD, *connreg.Registry, string) (gwconnectors.SignIn, vault.OAuth) {
-	return nil, nil
+func signIn(config.ConnectorsCfg, *store.Store, tink.AEAD, *connreg.Registry, string) (gwconnectors.SignIn, vault.OAuth, connreg.ClientChecker) {
+	return nil, nil, nil
 }

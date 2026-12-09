@@ -277,6 +277,10 @@ function needsSecret(c: AdminConnector | undefined, d: Draft): boolean {
   return moved && c.oauth.registration !== 'dynamic'
 }
 
+/** Said after a save whose client id and secret the vendor could not be asked about. */
+const UNVERIFIED =
+  'Saved. The vendor could not be asked whether the client id and secret belong together (its token endpoint is found at the first sign-in, or it did not answer). The first sign-in will tell.'
+
 function ConnectorForm({
   start,
   existing,
@@ -290,7 +294,8 @@ function ConnectorForm({
   entry?: CatalogEntry | null
   /** Each connector's redirect address is this followed by its slug. */
   redirectPrefix?: string
-  onDone: () => void
+  /** The form is done; note is what a save has to say, such as that the client could not be checked. */
+  onDone: (note?: string) => void
   /** A save at rev found the connector changed: the page says so, and makes the form again from the fresh copy. */
   onConflict: (msg: string, rev?: string) => void
 }) {
@@ -310,11 +315,15 @@ function ConnectorForm({
   const [opened] = useState(existing)
   const cur = fresh ?? opened
   const reload = useReloadConnectors()
-  const done = () => {
+  const done = (note?: string) => {
     // The list still has the rev from before the refresh.
     if (fresh) reload()
-    onDone()
+    onDone(note)
   }
+  // The server asks the vendor about a client id or secret saved now (or one
+  // sent to a new address); what it said of an unchanged one is not news.
+  const clientSaved = !!d.clientId.trim() && (!cur || !!secret || d.clientId.trim() !== cur.oauth.clientId || d.url.trim() !== cur.url)
+  const saved = (c: AdminConnector) => done(clientSaved && c.oauth.clientStatus === 'unverified' ? UNVERIFIED : undefined)
   const set = <K extends keyof Draft>(k: K, v: Draft[K]) => setD((x) => ({ ...x, [k]: v }))
   const errs = save.isError && !(existing && isConflict(save.error)) ? fieldErrors(save.error) : { fields: {} as Record<string, string>, other: [] as string[] }
   // A refused save is said at the top too: a message under a field further
@@ -328,9 +337,9 @@ function ConnectorForm({
     if (cur)
       update.mutate(
         { id: cur.id, body: inputOf(d, secret, cur.rev) },
-        { onSuccess: done, onError: (err) => isConflict(err) && onConflict(problemText(err), cur.rev) },
+        { onSuccess: saved, onError: (err) => isConflict(err) && onConflict(problemText(err), cur.rev) },
       )
-    else create.mutate(inputOf(d, secret), { onSuccess: onDone })
+    else create.mutate(inputOf(d, secret), { onSuccess: saved })
   }
 
   const err = (f: string) => errs.fields[f] && <span className="hint err">{errs.fields[f]}</span>
@@ -415,6 +424,12 @@ function ConnectorForm({
           <label htmlFor={ids.id}>OAuth client id</label>
           <input id={ids.id} className="input mono" value={d.clientId} maxLength={512} autoComplete="off" spellCheck={false} onChange={(e) => set('clientId', e.target.value)} />
           <span className="hint">From the OAuth app you made at the vendor. Leave empty when the vendor lets Tapas register itself.</span>
+          {cur?.oauth.clientStatus === 'rejected' && (
+            <span className="hint con-status warn">
+              The vendor rejected this client id and secret at a sign-in (invalid_client). Paste both again from the same OAuth client at the
+              vendor.
+            </span>
+          )}
           {err('oauth.clientId')}
         </div>
         <div className="field">
@@ -480,7 +495,7 @@ function ConnectorForm({
               Remove connector
             </Button>
           )}
-          <Button variant="ghost" onClick={done}>
+          <Button variant="ghost" onClick={() => done()}>
             Cancel
           </Button>
           <Button type="submit" variant="primary" disabled={save.isPending}>
@@ -497,7 +512,7 @@ function ConnectorForm({
           danger
           busy={remove.isPending}
           error={remove.isError ? remove.error : undefined}
-          onConfirm={() => remove.mutate(existing.id, { onSuccess: done })}
+          onConfirm={() => remove.mutate(existing.id, { onSuccess: () => done() })}
           onCancel={() => setAsking(false)}
         />
       )}
@@ -510,6 +525,9 @@ function ConnectorForm({
 function connectionsOf(c: AdminConnector): { text: string; tone: 'ok' | 'warn' | 'off' } {
   if (c.oauth.serverMoved) {
     return { text: 'Its server now sends sign-ins to another server: nobody can connect until you check and save it', tone: 'warn' }
+  }
+  if (c.oauth.clientStatus === 'rejected') {
+    return { text: 'OAuth client rejected by the vendor: nobody can connect until you save the right client id and secret', tone: 'warn' }
   }
   const n = c.connections
   return { text: n === 0 ? 'Nobody connected yet' : n === 1 ? '1 person connected' : `${n} people connected`, tone: n > 0 ? 'ok' : 'off' }
@@ -590,9 +608,12 @@ export function AdminConnectors() {
   const [formGen, setFormGen] = useState(0)
   // A save that failed outside the form: a change someone else made first, or a switch in the list.
   const [notice, setNotice] = useState('')
+  // What the last save had to say.
+  const [note, setNote] = useState('')
   const setOpen = (o: Open) => {
     setOpenState(o)
     setNotice('')
+    setNote('')
   }
   if (!admin) return null
   if (q.isError) return <Banner tone="err" title={problemText(q.error)} />
@@ -604,7 +625,10 @@ export function AdminConnectors() {
     setConflictedRev(undefined)
     setFormGen((g) => g + 1)
   }
-  const close = () => setOpen(null)
+  const close = (said?: string) => {
+    setOpen(null)
+    setNote(said ?? '')
+  }
   const rows = listRows(list, cat.data?.items ?? [])
   return (
     <section className="section" aria-label="Connectors">
@@ -617,6 +641,11 @@ export function AdminConnectors() {
       {notice && (
         <div className="section-sm">
           <Banner tone="err" title={notice} />
+        </div>
+      )}
+      {note && (
+        <div className="section-sm">
+          <Banner tone="info" title={note} />
         </div>
       )}
       {cat.isError && (
