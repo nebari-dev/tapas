@@ -54,8 +54,10 @@ type Grant struct {
 
 // OAuth reaches a connector's authorization server.
 type OAuth interface {
-	// Refresh trades refresh for new tokens. A refusal for good is a
-	// *connectors.OAuthError with code invalid_grant.
+	// Refresh trades refresh for new tokens. Every refusal or failure of
+	// the vendor is a *connectors.OAuthError: invalid_grant refuses the
+	// person's grant, invalid_client or unauthorized_client the client it
+	// was made with; any other code may pass.
 	Refresh(ctx context.Context, c connectors.Connector, refresh string) (Tokens, error)
 	// RevokerFor reads now what revoking c's tokens needs (its revocation
 	// endpoint and OAuth client), so they can be revoked with the client

@@ -181,13 +181,7 @@ func (a *API) registerMember(api huma.API) {
 		} else if err != nil {
 			return nil, problem.Internal("store a connection", err)
 		}
-		conn, ok, err := a.connection(ctx, g.Connector.ID, u.ID)
-		if err != nil {
-			return nil, problem.Internal("read a connection", err)
-		}
-		out := &completeOutput{}
-		out.Body.Connector = a.myView(g.Connector, conn, ok)
-		return out, nil
+		return a.mine(ctx, g.Connector, u.ID)
 	})
 
 	huma.Register(api, huma.Operation{
@@ -220,13 +214,7 @@ func (a *API) registerMember(api huma.API) {
 		if c, err = a.Registry.Get(ctx, in.ID); err != nil {
 			return nil, notFound(err)
 		}
-		conn, ok, err := a.connection(ctx, c.ID, u.ID)
-		if err != nil {
-			return nil, problem.Internal("read a connection", err)
-		}
-		out := &completeOutput{}
-		out.Body.Connector = a.myView(c, conn, ok)
-		return out, nil
+		return a.mine(ctx, c, u.ID)
 	})
 
 	huma.Register(api, huma.Operation{
@@ -329,15 +317,17 @@ func (a *API) mayUse(p authz.Principal, c connectors.Connector) bool {
 
 func (a *API) connectURL() string { return strings.TrimRight(a.PublicURL, "/") + ConnectionsPath }
 
-// connection is the person subject's connection to the connector with id,
-// and whether there is one.
-func (a *API) connection(ctx context.Context, id, subject string) (vault.Connection, bool, error) {
+// mine answers c as the person subject sees it, with their connection to
+// it as stored now.
+func (a *API) mine(ctx context.Context, c connectors.Connector, subject string) (*completeOutput, error) {
 	all, err := a.Vault.ForSubject(ctx, subject)
 	if err != nil {
-		return vault.Connection{}, false, err
+		return nil, problem.Internal("read a connection", err)
 	}
-	c, ok := find(all, id)
-	return c, ok, nil
+	conn, ok := find(all, c.ID)
+	out := &completeOutput{}
+	out.Body.Connector = a.myView(c, conn, ok)
+	return out, nil
 }
 
 func find(all []vault.Connection, connectorID string) (vault.Connection, bool) {
