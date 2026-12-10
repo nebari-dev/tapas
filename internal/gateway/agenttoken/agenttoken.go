@@ -69,12 +69,12 @@ const AgentApproval = "approval"
 // session; it has no ID.
 const AgentSession = "session"
 
-// AgentToken is the kind of a request made for a person's own API token; it
-// has no ID.
+// AgentToken is the kind of a request made for a person's own API token; its
+// ID is the token's id.
 const AgentToken = "token"
 
-// AgentJob is the kind of a request made for a job; its ID is the job's
-// "namespace/name".
+// AgentJob is the kind of a request made for a job; its ID is the job's row
+// id.
 const AgentJob = "job"
 
 // Agent is the coding agent a request came from. It is logged and

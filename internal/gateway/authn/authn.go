@@ -104,6 +104,10 @@ type (
 	// agentKey holds the AgentCaps of that token's app
 	// (Authenticator.Agents).
 	agentKey struct{}
+	// jobModelKey holds the agent of the job a job token is bound to, set
+	// only when Authenticator.JobModels says the job's template sets
+	// agentModel.
+	jobModelKey struct{}
 	// writeKey is set (true) on a request that is not a read (GET, HEAD).
 	writeKey struct{}
 )
@@ -134,6 +138,11 @@ type Authenticator struct {
 	// agent (its template's agentDeploy and agentModel, while the app is
 	// private); nil: nothing.
 	Agents func(ctx context.Context, a token.App) (AgentCaps, error)
+	// JobModels says whether the job with row id job may call a model as its
+	// owner (ok: its template sets agentModel) and the template's agent. It
+	// is read on every request with a job's token, like Agents. nil admits no
+	// job: wiring sets it only in person mode (ai.identity person).
+	JobModels func(ctx context.Context, job string) (agent string, ok bool, err error)
 	// OfflineTokens keeps the offline tokens providers collect at sign-in
 	// for agent tokens; nil: none are collected.
 	OfflineTokens OfflineKeeper
@@ -256,6 +265,17 @@ func (a *Authenticator) RequireUser(next http.Handler) http.Handler {
 					return
 				}
 				ctx = context.WithValue(ctx, agentKey{}, capsOf(caps, tok))
+			}
+			if tok.Job != "" && a.JobModels != nil {
+				agent, ok, err := a.JobModels(ctx, tok.Job)
+				if err != nil {
+					slog.Error("job model check", "err", err)
+					problem.Write(w, http.StatusInternalServerError, reasons.Msg(reasons.MsgServerError))
+					return
+				}
+				if ok {
+					ctx = context.WithValue(ctx, jobModelKey{}, agent)
+				}
 			}
 			next.ServeHTTP(w, r.WithContext(context.WithValue(ctx, userKey{}, p)))
 			return
@@ -537,6 +557,14 @@ func AgentCapsOf(ctx context.Context) AgentCaps {
 func ViaAgentModelToken(ctx context.Context) bool {
 	caps, _ := ctx.Value(agentKey{}).(AgentCaps)
 	return caps.Model && viaAppToken(ctx)
+}
+
+// ViaModelJobToken reports whether the request came with the token of a job
+// whose template sets agentModel, as Authenticator.JobModels said on this
+// request; always false while JobModels is nil (shared mode).
+func ViaModelJobToken(ctx context.Context) bool {
+	_, ok := ctx.Value(jobModelKey{}).(string)
+	return ok && viaAppToken(ctx)
 }
 
 // Writes reports whether the request is not a read (GET or HEAD).

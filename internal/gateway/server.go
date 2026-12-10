@@ -119,6 +119,10 @@ type Config struct {
 	// AgentTokens is the agent token broker; nil while agentTokens.enabled
 	// is off, and then no sign-in collects an offline token.
 	AgentTokens *agenttoken.Broker
+	// JobModels is authn.Authenticator.JobModels: whether a job may call a
+	// model as its owner, and its template's agent. nil (shared mode) admits
+	// no job.
+	JobModels func(ctx context.Context, job string) (agent string, ok bool, err error)
 	// Frames is the frames section, defaults applied.
 	Frames config.FramesCfg
 	// Activity records the use of apps for "Stop when idle": the chat
@@ -331,6 +335,7 @@ func NewServer(cfg Config) *Server {
 		Secure: cfg.URLs.SecureCookies(cfg.SecureCookies), Limiter: ratelimit.NewLogin(now), Trusted: cfg.TrustedProxies,
 		Clock: cfg.Now, Revalidator: cfg.Revalidator, Tokens: cfg.Tokens, GroupsMaxAge: cfg.API.Tokens.GroupsMaxAge.Duration,
 		Apps: apps.AppTokenWanted(cfg.Store), Jobs: jobs.JobTokenWanted(cfg.Store), Agents: apps.AgentTokens(cfg.Store, ctrljobs.PeopleAccess{People: cfg.People, Roles: cfg.Roles}, trust, now),
+		JobModels: cfg.JobModels,
 	}
 	// A nil broker stays a nil interface: a typed nil would make every
 	// sign-in read the person and log agent_token.collect_failed.
