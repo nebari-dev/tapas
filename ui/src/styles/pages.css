@@ -669,8 +669,8 @@ p.sub.con-setup{margin:0 0 16px}
 /* No conversation: the mark, "How can I help?", the composer and suggestions in the middle of the screen. */
 .chat-empty{justify-content:center;gap:38px;padding:16px}
 .chat-intro{display:grid;gap:0}
-/* The Hub greeting: the display serif's 72pt Italic at 64px, in muted text, right under the mark. */
-.chat-hello{margin:0 auto;max-width:100%;text-align:center;font-family:var(--font-display);font-style:italic;font-weight:400;font-size:var(--fs-hero);line-height:96px;letter-spacing:-.02em;color:var(--text-2)}
+/* The Hub greeting: the display face (Display/L, Inter Tight Medium at 64px), in muted text, right under the mark. */
+.chat-hello{margin:0 auto;max-width:100%;text-align:center;font-family:var(--font-display);font-style:normal;font-weight:500;font-size:var(--fs-hero);line-height:96px;letter-spacing:-.02em;color:var(--text-2)}
 @media (max-width:600px){.chat-hello{font-size:var(--fs-display);line-height:48px}}
 /* The animated Hub mark, 100px in a 130px box, or the install's own logo, above the greeting. */
 .chat-mark{display:flex;justify-content:center;align-items:center;height:130px}
@@ -896,9 +896,9 @@ p.sub.con-setup{margin:0 0 16px}
 .hero[data-time="afternoon"]{--hero-bg:var(--hero-afternoon)}
 .hero[data-time="evening"]{--hero-bg:var(--hero-evening);--display-text:var(--hero-night-text);--text-body:var(--hero-night-body);--accent-text:var(--hero-night-accent);border-color:transparent}
 .hero-text{position:relative;z-index:1;display:flex;flex-direction:column;gap:14px;width:min(672px,100% - 300px);min-width:0;padding:32px 0 32px 40px}
-.hero-date{font-size:var(--fs-3xs);line-height:16px;font-weight:600;letter-spacing:.22px;text-transform:uppercase;color:var(--accent-text)}
-.hero-title{margin:0;display:flex;align-items:baseline;flex-wrap:wrap;gap:0 14px;font-family:var(--font-display);font-style:normal;font-weight:400;font-size:var(--fs-greeting);line-height:74px;letter-spacing:-2.4px;color:var(--display-text)}
-.hero-name{font-style:italic;color:var(--accent-text)}
+.hero-date{font-size:var(--fs-3xs);line-height:16px;font-weight:600;letter-spacing:.66px;text-transform:uppercase;color:var(--accent-text)}
+.hero-title{margin:0;display:flex;align-items:baseline;flex-wrap:wrap;gap:0 14px;font-family:var(--font-display);font-style:normal;font-weight:500;font-size:var(--fs-hero);line-height:72px;letter-spacing:-1.28px;color:var(--display-text)}
+.hero-name{color:var(--accent-text)}
 .hero-summary{margin:0;min-height:22px;font-size:var(--fs-sm);line-height:22px;color:var(--text-body)}
 /* The drawing is 588 by 312; its right 423 show, and its left edge fades into the card. */
 .hero-art{position:absolute;inset:0 0 0 auto;width:423px;overflow:hidden;pointer-events:none}
@@ -909,8 +909,8 @@ p.sub.con-setup{margin:0 0 16px}
 .home-sec{display:flex;flex-direction:column;gap:14px;padding-top:14px;border-top:1px solid var(--border-subtle)}
 .today-head{display:flex;align-items:flex-start;justify-content:space-between;gap:16px;flex-wrap:wrap}
 .today-title{display:flex;align-items:center;gap:16px}
-.today-h{margin:0;font-family:var(--font-display);font-style:normal;font-weight:500;font-size:var(--fs-2xl);line-height:36px;color:var(--text)}
-.today-date{font-family:var(--font-meta);font-size:var(--fs-3xs);line-height:15px;text-transform:uppercase;color:var(--text-2)}
+.today-h{margin:0;font-weight:500;font-size:var(--fs-section);line-height:32px;color:var(--text)}
+.today-date{font-size:var(--fs-3xs);line-height:16px;font-weight:600;letter-spacing:.66px;text-transform:uppercase;color:var(--text-2)}
 .today-week{list-style:none;margin:0;padding:8px;display:flex;gap:4px}
 .today-week li{position:relative;width:44px;height:50px;padding:6px 0;display:flex;flex-direction:column;align-items:center;gap:2px;border-radius:var(--radius-lg)}
 .today-week-day{font-size:var(--fs-3xs);line-height:16px;color:var(--text-2)}
@@ -948,8 +948,8 @@ p.sub.con-setup{margin:0 0 16px}
 .update-note{font-size:var(--fs-heading);line-height:24px;color:var(--text-3)}
 .update-kind{padding-top:4px;font-size:var(--fs-3xs);line-height:16px;text-transform:uppercase;color:var(--text-2)}
 .home-sec-head{display:flex;align-items:center;justify-content:space-between;gap:16px}
-.home-sec-h{margin:0;font-family:var(--font-display);font-style:normal;font-weight:500;font-size:var(--fs-section);line-height:36px;color:var(--text)}
-.home-all{font-family:var(--font-meta);font-size:var(--fs-3xs);line-height:15px;color:var(--accent-text);text-decoration:none}
+.home-sec-h{margin:0;font-weight:600;font-size:var(--fs-sm);line-height:20px;color:var(--text)}
+.home-all{font-size:var(--fs-3xs);line-height:16px;color:var(--accent-text);text-decoration:none}
 .home-all:hover{text-decoration:underline}
 .home-recent-grid{list-style:none;margin:0;padding:12px 0 0;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:24px 40px}
 .home-recent-grid[aria-busy="true"]{min-height:180px}
