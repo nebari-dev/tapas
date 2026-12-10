@@ -323,6 +323,14 @@ func TestAJobsRefusedCallIsRecordedAgainstItsRun(t *testing.T) {
 		{name: "a lapsed connection", edit: func(_ *jobs, c *broker.Config) { c.Tokens = refusingTokens },
 			outcome: "denied_not_connected", reason: reasons.ConnectorNotConnected,
 			message: reasons.Msg(reasons.MsgJobCallNotConnected, "fake__echo", "Fake", "https://tapas.example.org/settings/connections")},
+		{name: "a connection made with client settings that changed", edit: func(_ *jobs, c *broker.Config) { c.Tokens = failingTokens{connectors.ErrClientChanged} },
+			outcome: "denied_not_connected", reason: reasons.ConnectorNotConnected,
+			message: reasons.Msg(reasons.MsgJobCallSettingsChanged, "fake__echo", "Fake", "https://tapas.example.org/settings/connections")},
+		{name: "a connector whose client the vendor rejects", edit: func(_ *jobs, c *broker.Config) { c.Tokens = failingTokens{connectors.ErrConnectorClient} },
+			outcome: "denied_not_connected", reason: reasons.ConnectorNotConnected,
+			message: reasons.Msg(reasons.MsgJobCallClientRejected, "fake__echo", "Fake")},
+		{name: "a vendor that does not answer the refresh is not a refusal", edit: func(_ *jobs, c *broker.Config) { c.Tokens = failingTokens{connectors.ErrUnavailable} },
+			outcome: "upstream_error", allowed: true},
 		{name: "a connection the connector refuses when listing", edit: func(_ *jobs, c *broker.Config) {
 			c.Forwarder = unauthorizedList{realClient()}
 		}, outcome: "denied_not_connected", reason: reasons.ConnectorNotConnected,
