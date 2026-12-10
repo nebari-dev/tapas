@@ -737,6 +737,16 @@ func (r *Reconciler) recordRuns(ctx context.Context, job *model.Job, seen []seen
 		}
 		run := jobstatus.DeriveRun(s.st)
 		run.ID, run.JobID = old.ID, job.ID
+		// Connector calls Tapas refused in the run's last attempt decide a
+		// finished run's outcome (Q13, Q51). A read that fails returns, so
+		// the run is not recorded as it ended on its own this pass.
+		if final(run.Outcome) && run.ID != "" && s.st.Run.Attempt != "" {
+			refused, err := r.Store.Jobs().RunRefusals(ctx, run.ID, s.st.Run.Attempt)
+			if err != nil {
+				return nil, err
+			}
+			run = jobstatus.WithRefusals(run, refused)
+		}
 		if !known || !sameRun(old, run) {
 			if _, err := r.Store.Jobs().RecordRun(ctx, run); err != nil {
 				return nil, err

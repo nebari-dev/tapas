@@ -195,7 +195,8 @@ Two today: `connectorActions` (connector-call, `refusalsAsProblems`) and `jobAct
 **Confirmed:** 2026-12-04 (spec: docs/superpowers/specs/2026-12-04-job-connector-calls-design.md)
 
 ### A run's outcome is derived by pure functions in `internal/jobs/status` from what the executor saw; the controller alone writes run rows and job status, the gateway never does
-`internal/jobs/status/run.go:1-2`, `:59-94`, `internal/model/job.go:145-146`, `internal/controller/jobs/reconciler.go:725-731`
+`internal/jobs/status/run.go:1-2`, `:59-95`, `internal/model/job.go:145-146`, `internal/controller/jobs/reconciler.go:738-753`
+A job's refused connector calls are a second pure overlay, `status.WithRefusals` (`internal/jobs/status/run.go:97-127`), applied after `DeriveRun` to a finished run with the refusal rows of its last attempt (`workload.RunState.Attempt`), which the controller reads from the store; the gateway and the broker only write refusal rows, never the run.
 **Confirmed:** 2026-12-04 (spec: docs/superpowers/specs/2026-12-04-job-connector-calls-design.md)
 
 ### Org rules are `deny` and `require_approval` partial sets with METADATA title and description, compiled strict against a closed input schema, with the built-ins that reach outside the gateway removed; anything that is not a well-formed answer denies

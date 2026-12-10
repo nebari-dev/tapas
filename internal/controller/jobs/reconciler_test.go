@@ -1557,3 +1557,95 @@ func connectorsJob(t *testing.T) (*harness, *token.DBStore, model.Job, *corev1.S
 	})
 	return h, tokens, d, sec
 }
+
+// succeedJob stands in for the Job controller as failJob does, for a run
+// whose app container exited 0: one pod, then the Job Complete.
+func (h *harness) succeedJob(j *batchv1.Job) {
+	h.t.Helper()
+	podLabels := map[string]string{kube.LabelJobName: j.Name}
+	maps.Copy(podLabels, j.Spec.Template.Labels)
+	pod := &corev1.Pod{
+		ObjectMeta: metav1.ObjectMeta{Name: j.Name + "-pod", Namespace: h.ns, Labels: podLabels},
+		Spec:       corev1.PodSpec{Containers: []corev1.Container{{Name: podspec.ContainerName, Image: "example.com/lab:1"}}},
+	}
+	if err := k8s.Create(bg, pod); err != nil {
+		h.t.Fatal(err)
+	}
+	pod.Status.ContainerStatuses = []corev1.ContainerStatus{{Name: podspec.ContainerName, State: corev1.ContainerState{
+		Terminated: &corev1.ContainerStateTerminated{ExitCode: 0, Reason: "Completed"}}}}
+	if err := k8s.Status().Update(bg, pod); err != nil {
+		h.t.Fatal(err)
+	}
+	start := metav1.NewTime(fixedNow.Add(-2 * time.Minute))
+	end := metav1.NewTime(fixedNow.Add(-time.Minute))
+	err := retry.RetryOnConflict(retry.DefaultRetry, func() error {
+		got := &batchv1.Job{}
+		if err := k8s.Get(bg, client.ObjectKeyFromObject(j), got); err != nil {
+			return err
+		}
+		got.Status.StartTime, got.Status.CompletionTime = &start, &end
+		got.Status.Succeeded = 1
+		got.Status.Conditions = []batchv1.JobCondition{
+			{Type: batchv1.JobSuccessCriteriaMet, Status: corev1.ConditionTrue, LastTransitionTime: end},
+			{Type: batchv1.JobComplete, Status: corev1.ConditionTrue, LastTransitionTime: end},
+		}
+		return k8s.Status().Update(bg, got)
+	})
+	if err != nil {
+		h.t.Fatal(err)
+	}
+}
+
+// A run's last attempt's refused connector calls decide its outcome when it
+// ends: it is Failed with the first refusal's reason whatever its exit code.
+// A refusal of an earlier attempt of the same run does not count (Q51).
+func TestARefusedCallInTheLastAttemptFailsTheRecordedRun(t *testing.T) {
+	t.Parallel()
+	const refusedMessage = "The call to gmail.send was not made: it is not on the job's list."
+	tests := []struct {
+		name string
+		// earlier names the refusal's attempt as one before the run's last pod.
+		earlier     bool
+		succeeds    bool
+		wantOutcome string
+		wantReason  reasons.Code
+		wantMessage string
+	}{
+		{"exit 0 with a refusal fails", false, true, model.RunOutcomeFailed, reasons.ConnectorCallRefused, refusedMessage},
+		{"exit 1 with a refusal fails with the refusal's reason", false, false, model.RunOutcomeFailed, reasons.ConnectorCallRefused, refusedMessage},
+		{"an earlier attempt's refusal leaves a success", true, true, model.RunOutcomeSucceeded, reasons.Succeeded, ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			h := newHarness(t)
+			h.template(nil)
+			d := h.definition("nightly", nil)
+			h.waitPhase(d, model.JobPhaseReady)
+			req, k := h.requestRun(d, nil)
+			attempt := k.Name + "-pod" // the pod succeedJob and failJob make
+			if tt.earlier {
+				attempt = k.Name + "-earlier"
+			}
+			if err := h.db.Jobs().RefuseRun(bg, model.RunRefusal{
+				JobID: d.ID, RunID: req.ID, Attempt: attempt, At: fixedNow.Add(-90 * time.Second),
+				Reason: string(reasons.ConnectorCallRefused), Tool: "gmail.send", Message: refusedMessage,
+			}); err != nil {
+				t.Fatal(err)
+			}
+			if tt.succeeds {
+				h.succeedJob(k)
+			} else {
+				h.failJob(k, cellErrorMessage)
+			}
+
+			run := h.waitFinalRun(d, k.Name)
+			if run.ID != req.ID || run.Outcome != tt.wantOutcome || run.Reason != string(tt.wantReason) {
+				t.Fatalf("run = %+v, want %s %s", run, tt.wantOutcome, tt.wantReason)
+			}
+			if tt.wantMessage != "" && run.Message != tt.wantMessage {
+				t.Fatalf("message = %q, want %q", run.Message, tt.wantMessage)
+			}
+		})
+	}
+}
