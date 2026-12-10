@@ -87,12 +87,24 @@ describe('The chat at /chat', () => {
     const hello = await screen.findByRole('heading', { level: 1, name: 'How can I help?' })
     // The animated Hub mark sits above the heading.
     expect(hello.closest('.chat-intro')?.querySelectorAll('.chat-mark .hub-mark canvas')).toHaveLength(1)
-    expect(hello.closest('.chat-intro')?.querySelector('.chat-mark .hub-mark')?.getAttribute('data-state')).toBe('idle')
+    expect(hello.closest('.chat-intro')?.querySelector('.chat-mark .hub-mark')?.getAttribute('data-state')).toBe('done')
     expect((await composer()).getAttribute('placeholder')).toBe('Ask or build anything')
     expect(within(screen.getByRole('list', { name: 'Suggestions' })).getAllByRole('button')).toHaveLength(SUGGESTIONS.length)
     expect(screen.queryByRole('button', { name: /^Build with/ })).toBeNull()
     expect(screen.getByRole('link', { name: 'New chat' })).toBeTruthy()
     expect(calls.calls.filter((c) => c.method !== 'GET')).toEqual([])
+  })
+
+  it('opens the mark while the composer holds text, and closes it when the text is cleared', async () => {
+    api({ enabled: true, template: 'chat', app: { name: 'pi-chat', phase: 'Running' } })
+    renderApp('/chat')
+    const mark = () => document.querySelector('.chat-mark .hub-mark')?.getAttribute('data-state')
+    const box = await composer()
+    expect(mark()).toBe('done')
+    await userEvent.type(box, 'C')
+    expect(mark()).toBe('idle')
+    await userEvent.clear(box)
+    expect(mark()).toBe('done')
   })
 
   it('fills the composer with a suggestion without sending it, and keeps the suggestions while typing', async () => {
