@@ -91,7 +91,7 @@ Copied verbatim from the spec.
 | 25 | Tapas: model list in chat, agent status and pods | tapas | tapas#25 | Slice 24 | 1 |
 | 26 | Tapas: agent access covers all AI in person mode | tapas | tapas#26 | Slice 24 | 3d |
 | 27 | Tapas: limit status and admin limits pass-through | tapas | tapas#27 | Slice 24 | 7, 8 |
-| 28 | Tapas UI: over-limit notice, admin limits, AI settings | tapas | tapas#28 | Slice 26, Slice 27 | 7, 8 |
+| 28 | Tapas UI: over-limit notice, admin limits, AI settings | tapas | tapas#28 | Slice 25, Slice 26, Slice 27 | 7, 8 |
 | 29 | Tapas docs | tapas | tapas#29 | Slice 28 | none (rationale: admin docs for the new mode) |
 | 30 | Tapas against the pack on kind-dev | tapas | tapas#30 | Slice 18, Slice 29 | 1, 2, 3, 4, 6, 7, 8, 10, 11 |
 | 31 | Powershift: pack release, access log, Keycloak, trusted clients | powershift | powershift#31 | Slice 3, Slice 18 | 2 |
@@ -299,8 +299,8 @@ Merge order: pack PRs merge in slice order once Slice 18's journeys pass and a p
 **Repos / branches:** pack: `model-cost/06-meters` (base: `model-cost/05-collector-tags`)
 **PRs:** pack#6 "Meters: group by surface, agent, instance and subject"
 **Depends on:** Slice 5
-**Contracts touched:** P5 Meters `llm_tokens` and `llm_requests` `groupBy` gain `surface`, `agent`, `instance`, `subject`
-**Docs updated:** pack `docs/architecture/contracts.md` (P5), `docs/src/content/docs/usage.mdx` (dimensions; usage before the change has empty tags)
+**Contracts touched:** P5 Meters `llm_tokens` and `llm_requests` `groupBy` gain `surface`, `agent`, `instance`, `subject`, P15 gains OpenMeter `GET` and `PUT /api/v1/meters/{slug}` with consumer `openmeter-setup`'s meters step
+**Docs updated:** pack `docs/architecture/contracts.md` (P5, P15), `docs/src/content/docs/usage.mdx` (dimensions; usage before the change has empty tags)
 **Advances journeys:** 3
 **Validation:**
 | Step | Command / action | Expected |
@@ -321,7 +321,7 @@ Merge order: pack PRs merge in slice order once Slice 18's journeys pass and a p
 
 Why (Slice 1 C3, user decision 2026-12-10): OpenMeter v1.0.0-beta.234 creates meters only from config and its API refuses to start when a stored meter differs (`group by mismatch`); adding keys through the API is allowed.
 
-- [ ] **Step 1: Failing test:** if `openmeter-setup` or the render check asserts the meter `groupBy`, extend it with `surface`, `agent`, `instance`, `subject` (each from `$.surface` and so on); run it. Expected: FAIL.
+- [ ] **Step 1: Failing test:** add to `scripts/check-chart-render.sh` an assertion that both meters' `groupBy` hold `surface`, `agent`, `instance`, `subject` (from `$.surface` and so on); run it. Expected: FAIL.
 - [ ] **Step 2:** Add the dimensions. Re-run. Expected: PASS.
 - [ ] **Step 3:** Failing `openmeter-setup` tests for the meters step (cases in Test above); implement the step and the pre-upgrade hook Job; re-run. Expected: PASS.
 - [ ] **Step 4:** Run the kind-dev and upgrade validation rows (Slice 1's C3 recipe).
@@ -424,7 +424,7 @@ Why (Slice 1 C3, user decision 2026-12-10): OpenMeter v1.0.0-beta.234 creates me
 **Rating:** complex
 
 **Files:**
-- Modify: `shared/oidc/validator.go` (`TrustedClient`, `Config.Trusted`, a way for the caller to know the token was accepted as a trusted client's), `key-manager/internal/api/middleware.go`, `key-manager/cmd/main.go` (`LLM_TRUSTED_CLIENTS`), `charts/nebari-llm-serving/templates/key-manager-deployment.yaml`
+- Modify: `shared/oidc/validator.go` (`TrustedClient`, `Config.Trusted`, a way for the caller to know the token was accepted as a trusted client's), `key-manager/internal/api/middleware.go`, `key-manager/cmd/main.go` (`LLM_TRUSTED_CLIENTS`), `charts/nebari-llm-serving/templates/key-manager-deployment.yaml` (renders `{{ .Values.auth.trustedClients | default list | toJson }}`), `charts/nebari-llm-serving/values.yaml` (`auth.trustedClients: []` with the same comment as Task 6; whichever of Slices 5 and 9 merges second keeps one copy)
 - Test: `shared/oidc/validator_test.go`, `key-manager/internal/api/middleware_test.go`
 
 **Interfaces:**
@@ -457,7 +457,8 @@ Why (Slice 1 C3, user decision 2026-12-10): OpenMeter v1.0.0-beta.234 creates me
 
 **Files:**
 - Create: `key-manager/internal/identity/record.go`, `key-manager/internal/identity/record_test.go`
-- Modify: `key-manager/internal/api/middleware.go` (hand every accepted token's `sub`, groups and `preferred_username` to the recorder), `key-manager/cmd/main.go`, `charts/nebari-llm-serving/templates/key-manager-role.yaml` (only if the identities ConfigMap needs a rule the role lacks)
+- Modify: `key-manager/internal/api/middleware.go` (hand every accepted token's `sub`, groups and `preferred_username` to the recorder), `key-manager/cmd/main.go`, `charts/nebari-llm-serving/templates/key-manager-role.yaml` (only if the identities ConfigMap needs a rule the role lacks), `charts/nebari-llm-serving/templates/key-manager-deployment.yaml` (env naming the identities ConfigMap, `<fullname>-identities`)
+- Test: `key-manager/internal/api/middleware_test.go`
 
 **Interfaces:**
 - Produces: `identity.Seen`, `identity.Recorder` (`Record`, `Lookup`, `ByUsername`) exactly as the spec; `identity.NewConfigMapRecorder(c client.Client, namespace, name string, now func() time.Time) *ConfigMapRecorder`.
@@ -529,7 +530,7 @@ Why (Slice 1 C3, user decision 2026-12-10): OpenMeter v1.0.0-beta.234 creates me
 - Consumes: `limits.Store` (Task 14), `spend.Costs`, `spend.Total` (Task 9), `identity.Recorder` (Task 12).
 - Produces: `limits.NewHandler(...)` and `RegisterRoutes` exactly as the spec; the P8 paragraph's routes, bodies, statuses and 404 when off.
 
-- [ ] **Step 1: Failing tests:** the spec's test row "Limits API and bearer check" (routes, admin group check, bodies, optional `name`, 404 when off, group and subject from body or query and 400 without them); journey 5's cases through `GET /api/limits/me` (override, group, default, two groups, none); a group of `/org/team-a` in a `DELETE` query; a person row's `username` from the record, else the stored `name`; `limit` given as a JSON number is 400 (Review Focus 1); a trusted client's token reaches these routes and still needs the admin group for admin routes.
+- [ ] **Step 1: Failing tests:** the spec's test row "Limits API and bearer check" (routes, admin group check, bodies, optional `name`, 404 when off, group and subject from body or query and 400 without them); journey 5's cases through `GET /api/limits/me` (override, group, default, two groups, none); a group of `/org/team-a` in a `DELETE` query; a person row's `username` from the record, else the stored `name`; `limit` given as a JSON number is 400 (Review Focus 1); a trusted client's token reaches these routes and still needs the admin group for admin routes; with no `OTEL_EXPORTER_OTLP_ENDPOINT`, with an unreachable one, and with `OTEL_SDK_DISABLED=true`, the key manager's telemetry setup returns and `GET /api/limits/me` answers; an in-memory exporter sees one span per limits request.
 - [ ] **Step 2:** Run. Expected: FAIL.
 - [ ] **Step 3:** Implement in the `Handler on narrow interfaces` pattern with plain-text `http.Error`.
 - [ ] **Step 4:** Re-run with `-race`. Expected: PASS.
@@ -584,6 +585,7 @@ Why (Slice 1 C3, user decision 2026-12-10): OpenMeter v1.0.0-beta.234 creates me
 
 **Files:**
 - Create: `limit-checker/go.mod` (module `github.com/nebari-dev/llm-serving-pack/limit-checker`, `replace` for `shared` as `key-manager/go.mod` does), `limit-checker/internal/spendcache/cache.go`, `cache_test.go`
+- Modify: `.github/workflows/test.yaml` and `lint.yaml` (the module's tidy, vet and test steps)
 
 **Interfaces:**
 - Consumes: `spend.Costs`, `spend.All`, `limits.Period` (Tasks 8, 9).
@@ -603,9 +605,9 @@ Why (Slice 1 C3, user decision 2026-12-10): OpenMeter v1.0.0-beta.234 creates me
 
 **Interfaces:**
 - Consumes: `spendcache.Cache` as `check.Spend` (Task 17), `limits.Set.Effective`, `limits.Over` (Task 8).
-- Produces: `check.Caller`, `check.Decision`, `check.Limits`, `check.Owners`, `check.Spend`, `check.Checker` and `Decide` exactly as the spec; `Owners.Owner` answers groups only when recorded within 7 days (`check.GroupsMaxAge = 7 * 24 * time.Hour`).
+- Produces: `check.Caller`, `check.Decision`, `check.Limits`, `check.Owners`, `check.Spend`, `check.Checker` and `Decide` exactly as the spec; `check.GroupsMaxAge = 7 * 24 * time.Hour`, applied by `sources.Owners`; `Decide` uses the groups `Owners.Owner` answers.
 
-- [ ] **Step 1: Failing tests** with fakes: the spec's test rows "Checker to OpenMeter" (Decide makes no OpenMeter call; person over at the last refresh stays refused during an outage; under passes), and "Checker to the key manager" (owner mapped; current groups within 7 days used; older or none falls to person entry then default; never mint-time groups; a 404 owner limits the key as its own subject; an owner lookup error fails open with reason `owner_lookup`); a limits read error fails open with reason `limits`; before the first refresh, fail open with reason `spend_not_loaded`; an over-limit person refused regardless of model (Q31).
+- [ ] **Step 1: Failing tests** with fakes: the spec's test rows "Checker to OpenMeter" (Decide makes no OpenMeter call; person over at the last refresh stays refused during an outage; under passes), and "Checker to the key manager" (owner mapped; groups answered by `Owners` are used; nil groups fall to the person entry then the default; never mint-time groups; a 404 owner limits the key as its own subject; an owner lookup error fails open with reason `owner_lookup`); a limits read error fails open with reason `limits`; before the first refresh, fail open with reason `spend_not_loaded`; an over-limit person refused regardless of model (Q31).
 - [ ] **Step 2:** Run. Expected: FAIL.
 - [ ] **Step 3:** Implement.
 - [ ] **Step 4:** Re-run with `-race`. Expected: PASS.
@@ -637,7 +639,7 @@ Why (Slice 1 C3, user decision 2026-12-10): OpenMeter v1.0.0-beta.234 creates me
 **Interfaces:**
 - Produces: `sources.NewLimits(c client.WithWatch, namespace, name string) *Limits` (a `check.Limits` that watches the one ConfigMap and serves the last good `Set`); `sources.Owners{BaseURL string; HTTP *http.Client; TTL time.Duration; Now func() time.Time}` (a `check.Owners` over P13, caching answers for `TTL`, with a request timeout shorter than `messageTimeout`).
 
-- [ ] **Step 1: Failing tests:** limits: missing object is an empty `Set`; an update is seen without a restart; a malformed `limits.json` keeps the last good `Set` and answers an error once; owners (`httptest`): mapped subject and groups with `groupsRecordedAt` passed through; 404 is `found: false`; timeout and 5xx are errors; a cached answer is reused within `TTL`.
+- [ ] **Step 1: Failing tests:** limits: missing object is an empty `Set`; an update is seen without a restart; a malformed `limits.json` keeps the last good `Set` and answers an error once; owners (`httptest`): mapped subject; groups answered only when `groupsRecordedAt` is within `check.GroupsMaxAge` of `Now()` at the time of the call (6 days: groups; 8 days, `groupsRecorded: false` or absent: nil), also for an answer served from the cache; 404 is `found: false`; timeout and 5xx are errors; a cached answer is reused within `TTL`.
 - [ ] **Step 2:** Run. Expected: FAIL.
 - [ ] **Step 3:** Implement.
 - [ ] **Step 4:** Re-run with `-race`. Expected: PASS.
@@ -648,7 +650,7 @@ Why (Slice 1 C3, user decision 2026-12-10): OpenMeter v1.0.0-beta.234 creates me
 
 **Files:**
 - Create: `limit-checker/internal/extproc/server.go`, `server_test.go`, `limit-checker/internal/extproc/metrics.go`, `limit-checker/cmd/main.go`, `limit-checker/Dockerfile` (like `key-manager/Dockerfile`)
-- Modify: `.github/workflows/build-images.yaml` (job `limit-checker`, context `.`, dockerfile `limit-checker/Dockerfile`), `.github/workflows/test.yaml` and `lint.yaml` (the module's tidy, vet and test steps)
+- Modify: `.github/workflows/build-images.yaml` (job `limit-checker`, context `.`, dockerfile `limit-checker/Dockerfile`)
 
 **Interfaces:**
 - Consumes: `check.Checker` (Task 18), sources (Task 19), `spendcache.Cache` (Task 17).
@@ -656,7 +658,7 @@ Why (Slice 1 C3, user decision 2026-12-10): OpenMeter v1.0.0-beta.234 creates me
 
 - [ ] **Step 1: Failing tests** with an in-process gRPC client: the spec's test row "Envoy to the checker" (headers only; the 429 with `x-llm-limit: exceeded`, body `{"error":{"type":"spend_limit_exceeded",...}}`, no `Retry-After`; token and API-key identity); counters `llm.limit.checks`, `llm.limit.refusals`, `llm.limit.fail_open{reason}` and gauge `llm.limit.spend_age` read from an in-memory reader; one span per check; with no `OTEL_EXPORTER_OTLP_ENDPOINT`, and with an unreachable one, `main`'s setup returns and checks still answer.
 - [ ] **Step 2:** Run. Expected: FAIL.
-- [ ] **Step 3:** Implement against the `go-control-plane` and OpenTelemetry versions recorded in Slice 1 C5; `main` reads env (`LLM_LIMITS_*`, the ConfigMap name, the key-owners URL, `LLM_SPEND_REFRESH`, `LLM_OWNER_TTL`), starts `go cache.Run(ctx)`, serves gRPC and a health port. Telemetry setup honours `OTEL_SDK_DISABLED=true` itself and shuts down under a 5s context (C5).
+- [ ] **Step 3:** Implement against the `go-control-plane` and OpenTelemetry versions recorded in Slice 1 C5; at debug level, log the request header names of each check (names only, never values); `main` reads env (`LLM_LIMITS_*`, the ConfigMap name, the key-owners URL, `LLM_SPEND_REFRESH`, `LLM_OWNER_TTL`), starts `go cache.Run(ctx)`, serves gRPC and a health port. Telemetry setup honours `OTEL_SDK_DISABLED=true` itself and shuts down under a 5s context (C5).
 - [ ] **Step 4:** Re-run with `-race`; build the image. Expected: PASS, builds.
 - [ ] **Step 5: Commit** `feat(limit-checker): ext_proc server, telemetry and image`.
 
@@ -676,9 +678,10 @@ Why (Slice 1 C3, user decision 2026-12-10): OpenMeter v1.0.0-beta.234 creates me
 | lint | `helm lint charts/nebari-llm-serving/` | ok |
 | render | `bash scripts/check-chart-render.sh` and `make chart-check-examples` | ok; default render unchanged (`make chart-diff-render` shows only new files gated off) |
 | guard | `helm template charts/nebari-llm-serving --set limits.enabled=true --set usage.enabled=false` | fails naming `limits.enabled` |
+| guard (OpenMeter) | `helm template charts/nebari-llm-serving --set limits.enabled=true --set openmeter.enabled=false` | fails naming `limits.enabled` |
 | kind-dev | `make -C dev integration-up` with limits on; scale the checker to 0; one model call | 200 |
 | filter order | with limits on, one over-limit call on a model route; `kubectl logs` the AI Gateway ext_proc and the checker | the checker refuses with 429; the order seen matches the pack doc ("after Envoy AI Gateway's own processor") |
-| hung checker | the checker made to sleep past `messageTimeout` (a test-only env or a stub image); one model call | 200 in about `messageTimeout` |
+| hung checker | the Slice 1 C4 stub image changed to sleep past `messageTimeout`, put behind the policy in place of the checker; one model call | 200 in about `messageTimeout` |
 | headers seen | the checker's debug log of request header names on one call | `x-auth-subject`, `x-auth-groups`, `x-llm-client-id` present |
 
 ### Task 21: Checker templates, policy, RBAC, network policies, guard and notes
@@ -874,7 +877,7 @@ Why (Slice 1 C3, user decision 2026-12-10): OpenMeter v1.0.0-beta.234 creates me
 
 **Interfaces:**
 - Consumes: `AgentCaps` (Task 28), `agenttoken.AgentSession`, `AgentToken`, `AgentJob` (Task 27).
-- Produces: `authn.ErrNoModelCaller`, `authn.ModelTags{Surface, Agent, Instance string}`, `authn.ModelRequest(ctx, service) (agenttoken.Request, ModelTags, error)`, `authn.SignInModelRequest(person, service string) agenttoken.Request`, `Authenticator.JobModels func(ctx, job string) (agent string, ok bool, err error)`, `authn.ViaModelJobToken(ctx) bool`, `authn.PersonMode` flag on `Authenticator` (job tokens are admitted only when it is set).
+- Produces: `authn.ErrNoModelCaller`, `authn.ModelTags{Surface, Agent, Instance string}`, `authn.ModelRequest(ctx, service) (agenttoken.Request, ModelTags, error)`, `authn.SignInModelRequest(person, service string) agenttoken.Request`, `Authenticator.JobModels func(ctx, job string) (agent string, ok bool, err error)`, `authn.ViaModelJobToken(ctx) bool`; job tokens are admitted only when `JobModels` is set, which wiring does only in person mode.
 
 - [ ] **Step 1: Failing tests:** the spec's T2 table, one row per caller (session, personal token, app token with `Model`, app token with `Chat`, job token with `agentModel` in person mode) plus every `ErrNoModelCaller` case (app without `Model`, shared app, job without `agentModel`, job token in shared mode, no person); scope per row; a job token of scope `read` never reaches `ModelRequest` on a `POST` (existing scope rule); a pod-sent `x-llm-usage-*` header changes no tag; Review Focus 5 (an over-long or bad-character value leaves that tag empty); `SignInModelRequest` is kind `session`, scope `read-write`; `TestOnlyAuthnBuildsARequest` still passes.
 - [ ] **Step 2:** Run. Expected: FAIL.
@@ -970,11 +973,11 @@ Why (Slice 1 C3, user decision 2026-12-10): OpenMeter v1.0.0-beta.234 creates me
 
 **Files:**
 - Create: `internal/ai/packapi/packapi.go`, `packapi_test.go` (following `internal/memory`'s HTTP client), `internal/gateway/personmodels/personmodels.go`, `personmodels_test.go`
-- Modify: `internal/telemetry` only for the refresh-failure counter if it fits `telemetry.Calls`; else a counter beside `ModelCalls` in Slice 23
+- Create: `internal/telemetry/modellist.go` (a nil-safe refresh-failure counter following `calls.go`; its name recorded in T17's entry)
 
 **Interfaces:**
 - Consumes: `store.PersonModels` (Task 32), `agenttoken.Request`, `agenttoken.Issued`, `agenttoken.Status`.
-- Produces: `packapi.Client{BaseURL; HTTP}`, `(*Client).Models(ctx, bearer) ([]string, error)` (flattens each entry's `Models`, falling back to `ModelName`, de-duplicated in order); `personmodels.Lister`, `Tokens`, `Source`, `Refresh`, `For`, `Default` exactly as the spec.
+- Produces: `packapi.Client{BaseURL; HTTP}`, `(*Client).Models(ctx, bearer) ([]string, error)` (flattens each entry's `Models`, falling back to `ModelName`, de-duplicated in order); `personmodels.Lister`, `Tokens`, `Source`, `Refresh`, `For`, `Default` exactly as the spec; `Source` gains an optional counter field (nil records nothing); `personmodels.Visible(list, hidden []string) []string`, used by `Source.For`.
 
 - [ ] **Step 1: Failing tests:** packapi (`httptest`): passthrough `Models` flattened; a 401/403/5xx is an error without the body or bearer. personmodels: the spec's test row "Person model list" (`For` never calls the key manager; a missing or old row starts one background refresh, not one per call; a failed refresh keeps the stored list, logs `ai.model_list_refresh_failed` and counts it; hidden ids never listed and never the default; `Default` rule: platform default when listed, else first, with no list the platform default alone).
 - [ ] **Step 2:** Run. Expected: FAIL.
@@ -1022,9 +1025,9 @@ Why (Slice 1 C3, user decision 2026-12-10): OpenMeter v1.0.0-beta.234 creates me
 
 **Interfaces:**
 - Consumes: `authn.ModelRequest` (Task 29), `personmodels.Source`, `Tokens`, `Default` (Task 33), `provider.Credential` (Task 30).
-- Produces: `modelCredentials` and its `For(ctx, feature)` (an `ai.Credentials`) and `ForAgent(ctx)` (for `Proxy.Credentials`) exactly as the spec; errors `errAIAccessOff` and `errAIAccessBlocked` wrapping the broker's `ErrSignInAgain`, and `agenttoken.ErrUnavailable` passed through.
+- Produces: `modelCredentials` and its `For(ctx, feature)` (an `ai.Credentials`) and `ForAgent(ctx)` (for `Proxy.Credentials`) exactly as the spec; errors `errAIAccessOff` and `errAIAccessBlocked` wrapping the broker's `ErrSignInAgain`, and `agenttoken.ErrUnavailable` passed through; and a method `Models(ctx, person string) ([]string, error)` for `Proxy.Models`: builds the request with `authn.ModelRequest`, answers `Source.For`'s list, or the one platform default when none is stored.
 
-- [ ] **Step 1: Failing tests** with a real broker over the fake OpenID provider (the spec's test row "Tapas to Keycloak"): each caller kind gets the person's token and tags; self-revoked and aged-out persons both give `MsgAIAccessOff`, a blocked person `MsgAIAccessBlocked` (from `Broker.Status`); after a new sign-in both work; `Credential.Model` is `personmodels.Default`; `Credential.Bearer` appears in no log line (capture `slog`).
+- [ ] **Step 1: Failing tests** with a real broker over the fake OpenID provider (the spec's test row "Tapas to Keycloak"): each caller kind gets the person's token and tags; self-revoked and aged-out persons both give `MsgAIAccessOff`, a blocked person `MsgAIAccessBlocked` (from `Broker.Status`); after a new sign-in both work; `Credential.Model` is `personmodels.Default`; `Credential.Bearer` appears in no log line (capture `slog`); `Models` answers the stored list, and the one platform default when `Source.For` finds no row.
 - [ ] **Step 2:** Run. Expected: FAIL.
 - [ ] **Step 3:** Implement.
 - [ ] **Step 4:** Re-run with `-race`. Expected: PASS.
@@ -1038,7 +1041,7 @@ Why (Slice 1 C3, user decision 2026-12-10): OpenMeter v1.0.0-beta.234 creates me
 - Test: `internal/ai/agentproxy/agentproxy_test.go`, a new person-mode header test beside `TestAgentCallCarriesOnlyTraceContext` in `internal/ai/aisettings/aisettings_test.go`
 
 **Interfaces:**
-- Consumes: `modelCredentials.ForAgent` and `personmodels.Source.For` as funcs (Task 35, 33), `telemetry.ModelCalls` (Task 34).
+- Consumes: `modelCredentials.ForAgent` and `modelCredentials.Models` (Task 35), `telemetry.ModelCalls` (Task 34).
 - Produces: the `Proxy` fields in the spec's `agentproxy` block; the T7 person-mode header set; T10's person-mode statuses.
 
 - [ ] **Step 1: Failing tests:** the spec's test row "Proxy to the pack endpoint" (exact person-mode header set; 403 `permission_denied` for an unlisted model; 429 and `x-llm-limit` relayed with outcome `spend_limit`; shared mode byte-identical); 401 `MsgAIAccessOff` and 403 `MsgAIAccessBlocked` with no upstream call (journey 3d); 503 for `ErrUnavailable`; `GET .../models` answers the person's list; a job token of a job with `agentModel` is admitted in person mode and tagged `job` (journey 4), refused in shared mode; Review Focus 3 and 4.
@@ -1072,7 +1075,7 @@ Why (Slice 1 C3, user decision 2026-12-10): OpenMeter v1.0.0-beta.234 creates me
 - Modify: `internal/ai/aisettings/aisettings.go` (no key on the upstream in person mode; `Save` refuses provider, base URL or key changes with a `FieldError`), `internal/gateway/admin/ai.go` (view `identity`)
 - Test: `internal/ai/aisettings/aisettings_test.go`, `internal/gateway/admin/ai_test.go`
 
-- [ ] **Step 1: Failing tests:** person mode: `Upstream` carries no key; a `PUT` changing provider, base URL or key is 422 naming the field; changing the model saves; `GET` answers `identity: "person"`; shared mode answers `identity: "shared"` and behaves as today; a person's own stored key is never used in person mode (`internal/gateway/apps/agent.go`).
+- [ ] **Step 1: Failing tests:** person mode: `Upstream` carries no key; a `PUT` changing provider, base URL or key is 422 naming the field; changing the model saves; `GET` answers `identity: "person"`; shared mode answers `identity: "shared"` and behaves as today.
 - [ ] **Step 2:** Run. Expected: FAIL.
 - [ ] **Step 3:** Implement; regenerate the OpenAPI spec and client.
 - [ ] **Step 4:** Re-run. Expected: PASS.
@@ -1082,7 +1085,7 @@ Why (Slice 1 C3, user decision 2026-12-10): OpenMeter v1.0.0-beta.234 creates me
 **Rating:** complex
 
 **Files:**
-- Modify: `internal/cli/wiring/wiring.go` (`PersonModels`, `packapi.Client`, `modelCredentials`, `ai.NoBudget`, proxy fields, `Authenticator.JobModels` from the job's template, `Authenticator.PersonMode`), `internal/cli/servercmd/gateway.go`, `controller.go`, `internal/gateway/server.go` (`Config.PersonModels`, `Config.PackAPI`; hand the seams to apps, admin, chat)
+- Modify: `internal/cli/wiring/wiring.go` (`PersonModels`, `packapi.Client`, `modelCredentials`, `ai.NoBudget`, proxy fields, `Authenticator.JobModels` from the job's template), `internal/cli/servercmd/gateway.go`, `controller.go`, `internal/gateway/server.go` (`Config.PersonModels`, `Config.PackAPI`; hand the seams to apps, admin, chat)
 - Test: `internal/cli/wiring/wiring_test.go`, `internal/gateway/apitest/fixture.go` (a person-mode fixture option), one gateway test per mode
 
 - [ ] **Step 1: Failing tests:** shared config: every new component is nil and `DBBudget` is used; person config: all are built, `NoBudget` is used, the start self-test is skipped (Q20), and a fixture request through the proxy reaches an `httptest` pack with the person's bearer (journey 3c through `explain`).
@@ -1115,7 +1118,7 @@ Why (Slice 1 C3, user decision 2026-12-10): OpenMeter v1.0.0-beta.234 creates me
 - Modify: `internal/gateway/apps/agent.go` (`model`, `models` from `personmodels.Source.For` and `Default` in person mode; `AgentConfig.Models` per person), `internal/gateway/chat/chat.go` (`Models` seam takes the caller's list)
 - Test: `internal/gateway/apps/agent_test.go`, `internal/gateway/chat/chat_test.go`
 
-- [ ] **Step 1: Failing tests:** person mode: `GET /api/ai/agent` answers the caller's list without hidden ids and `mode: platform`; two people get different lists; with no row, the platform default alone; chat with a model not in the caller's list is 422 `ChatModelNotAllowed`; shared mode unchanged.
+- [ ] **Step 1: Failing tests:** person mode: `GET /api/ai/agent` answers the caller's list without hidden ids and `mode: platform`; two people get different lists; with no row, the platform default alone; chat with a model not in the caller's list is 422 `ChatModelNotAllowed`; person mode: a person's own stored key is never used (`apps/agent.go`); shared mode unchanged.
 - [ ] **Step 2:** Run. Expected: FAIL.
 - [ ] **Step 3:** Implement.
 - [ ] **Step 4:** Re-run. Expected: PASS.
@@ -1130,7 +1133,7 @@ Why (Slice 1 C3, user decision 2026-12-10): OpenMeter v1.0.0-beta.234 creates me
 
 - [ ] **Step 1: Failing tests:** the spec's T11-T13 paragraph for the controller: with a row, `JAVO_AGENT_MODEL` is the owner's default and `JAVO_AGENT_MODELS` their list without hidden ids; with no row, mode `platform`, the platform default and no `JAVO_AGENT_MODELS`, never `login`; shared mode env unchanged (golden).
 - [ ] **Step 2:** Run. Expected: FAIL.
-- [ ] **Step 3:** Implement.
+- [ ] **Step 3:** Implement; the controller's `PersonModels` func (built in wiring) reads `store.PersonModels.Get` and filters with `personmodels.Visible`.
 - [ ] **Step 4:** Re-run. Expected: PASS.
 - [ ] **Step 5: Commit** `feat(workspace): agent pods get the owner's models`.
 
@@ -1227,9 +1230,9 @@ Why (Slice 1 C3, user decision 2026-12-10): OpenMeter v1.0.0-beta.234 creates me
 
 ## Slice 28: Tapas UI: over-limit notice, admin limits, AI settings
 **Goal:** A person over their limit sees what they spent, their limit and when it resets in chat; an admin manages limits in Tapas within their pack rights; Settings > AI shows person mode.
-**Repos / branches:** tapas: `model-cost/28-ui` (base: `model-cost/27-limits`, with Slice 26 merged in)
+**Repos / branches:** tapas: `model-cost/28-ui` (base: `model-cost/27-limits`, with Slices 25 and 26 merged in)
 **PRs:** tapas#28 "UI: over-limit notice and admin limits"
-**Depends on:** Slice 26, Slice 27
+**Depends on:** Slice 25, Slice 26, Slice 27
 **Contracts touched:** none
 **Docs updated:** none
 **Advances journeys:** 7, 8
@@ -1440,3 +1443,5 @@ Why (Slice 1 C3, user decision 2026-12-10): OpenMeter v1.0.0-beta.234 creates me
 | 1 | 2 | Stub on the versions C5 pins | Stub on `go-control-plane/envoy v1.40.0`, grpc v1.85.1; C5's v1.39.0 / v1.82.0 compile-probed only | `go mod tidy` picked newer; the ext_proc protos are identical | n/a (check only) |
 | 1 | 1 | C1 by hand with a test user, asking first | Throwaway Keycloak user created and deleted on powershift | Method chosen by the user | yes, 2026-12-10 |
 | 6 | 7 | Add the four dimensions to the meter config (routine) | Also a pre-upgrade hook that updates stored meters through OpenMeter's API first (complex) | Spike C3: an upgrade with changed `groupBy` crash-loops OpenMeter's API | yes, 2026-12-10 |
+| 22 | 33 | `Source` fields as the spec | `Source` gains an optional refresh-failure counter field (nil records nothing), beside `internal/telemetry/modellist.go` | The spec names a counter but no field or producer | n/a (internal, controller ruling) |
+| 10 | 12 | `NewConfigMapRecorder(client, namespace, name)` | Also takes `now func() time.Time` | The once-a-day write test needs a clock | n/a (internal, controller ruling) |

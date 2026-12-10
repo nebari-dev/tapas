@@ -619,7 +619,7 @@ llm-serving-pack (nebari-dev/llm-serving-pack)
 ~ operator/internal/controller/reconcilers/auth.go            claimToHeaders gains azp to X-Auth-Client and aud to X-Auth-Audience
 ~ operator/internal/controller/reconcilers/listener_headers.go  CallerIdentityHeaders gains x-auth-client and x-auth-audience (a test asserts both are stripped)
 ~ charts/nebari-llm-serving/templates/NOTES.txt   unpriced-model and catchAll warnings with limits on (Q64)
-~ examples/usage-access-log.yaml                 four fields
+~ examples/usage-access-log.yaml                 five fields (`auth_client`, `auth_audience`, `usage_surface`, `usage_agent`, `usage_instance`)
 ~ charts/nebari-llm-serving/files/usage-collector.yaml (+ its Benthos test)
 ~ charts/nebari-llm-serving/charts/nebari-openmeter/templates/config.yaml   meter groupBy
 + charts/nebari-llm-serving/templates/limit-checker-{deployment,service,pdb,serviceaccount,role,rolebinding}.yaml
