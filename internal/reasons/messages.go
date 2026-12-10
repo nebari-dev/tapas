@@ -410,6 +410,38 @@ const (
 	MsgJobCallNotConnected            MessageCode = "JobCallNotConnected" // args: the tool, the connector's name, where to connect it
 	MsgJobCallSignInNeeded            MessageCode = "JobCallSignInNeeded"
 	MsgJobCallToolUnavailable         MessageCode = "JobCallToolUnavailable"
+	// Why the job-connectors plan action refused a proposal (broker,
+	// jobaction.go), and what its plan does.
+	MsgJobPlanUnsupported         MessageCode = "JobPlanUnsupported"
+	MsgJobPlanTokenRefused        MessageCode = "JobPlanTokenRefused"
+	MsgJobPlanOwnerOnly           MessageCode = "JobPlanOwnerOnly"
+	MsgJobPlanBodyInvalid         MessageCode = "JobPlanBodyInvalid"
+	MsgJobPlanNoCalls             MessageCode = "JobPlanNoCalls"
+	MsgJobPlanTooManyCalls        MessageCode = "JobPlanTooManyCalls"        // arg: the most calls a job may list
+	MsgJobPlanTooManyRules        MessageCode = "JobPlanTooManyRules"        // arg: the most rules a job may have
+	MsgJobPlanCallTwice           MessageCode = "JobPlanCallTwice"           // arg: the tool
+	MsgJobPlanFramesTool          MessageCode = "JobPlanFramesTool"          // arg: the tool
+	MsgJobPlanCallRefused         MessageCode = "JobPlanCallRefused"         // args: the tool, why, a sentence with its full stop
+	MsgJobPlanRulesRefused        MessageCode = "JobPlanRulesRefused"        // arg: why, without a full stop
+	MsgJobPlanExampleDenied       MessageCode = "JobPlanExampleDenied"       // args: the example's title, its tool, the policy's reason without a full stop
+	MsgJobPlanExampleHeld         MessageCode = "JobPlanExampleHeld"         // args: the example's title, its tool, the policy's reason without a full stop
+	MsgJobPlanExampleHeldNoReason MessageCode = "JobPlanExampleHeldNoReason" // args: the example's title, its tool
+	// The same three for a scheduled job's run on demand, the one the
+	// policy refuses.
+	MsgJobPlanExampleDeniedOnDemand       MessageCode = "JobPlanExampleDeniedOnDemand"       // args: the example's title, its tool, the policy's reason without a full stop
+	MsgJobPlanExampleHeldOnDemand         MessageCode = "JobPlanExampleHeldOnDemand"         // args: the example's title, its tool, the policy's reason without a full stop
+	MsgJobPlanExampleHeldOnDemandNoReason MessageCode = "JobPlanExampleHeldOnDemandNoReason" // args: the example's title, its tool
+	MsgActionJobCreate                    MessageCode = "ActionJobCreate"                    // arg: the job's name
+	MsgActionJobChange                    MessageCode = "ActionJobChange"                    // arg: the job's name
+	// A plan that creates a job names it by the short name its display
+	// name gives.
+	MsgJobPlanTargetName MessageCode = "JobPlanTargetName" // args: the plan's target, the short name the display name gives
+	// MsgJobPlanAgentAPIToken: a coding agent that is not trusted proposed
+	// a job whose template gives its runs an API token (Q48).
+	MsgJobPlanAgentAPIToken MessageCode = "JobPlanAgentAPIToken" // arg: the template
+	// MsgJobPlanTooOften: one person proposed more job-connectors plans
+	// than the rate limit lets through (Q43, Q56).
+	MsgJobPlanTooOften MessageCode = "JobPlanTooOften"
 
 	// Environments picked from an environment manager (internal/ext/envsource).
 	MsgEnvironmentsOff        MessageCode = "EnvironmentsOff"
@@ -804,6 +836,29 @@ var messages = map[MessageCode]string{
 	MsgJobCallNotConnected:            "The call to %s was not made: the owner has not connected %s, or it needs connecting again. Connect it at %s.",
 	MsgJobCallSignInNeeded:            "The call to %s was not made: the job's owner has not signed in to Tapas for too long. Sign in, then run the job again.",
 	MsgJobCallToolUnavailable:         "The call to %s was not made: its connector no longer offers it to the job's owner, or an admin turned the tool off.",
+
+	MsgJobPlanUnsupported:                 "Jobs that call connectors need jobs to run on Kubernetes, and this platform runs them another way.",
+	MsgJobPlanTokenRefused:                "Only a person's own token, or their coding agent's, can propose a job that calls connectors. An app's or a job's own token cannot.",
+	MsgJobPlanOwnerOnly:                   "Only the job's owner can propose connector calls for it.",
+	MsgJobPlanBodyInvalid:                 "Give param job as one JSON object with exactly the fields job (the jobs form), calls (a list of connector__tool names) and rules (a list of objects with template and params), each named once. Tapas makes the examples itself, so send none.",
+	MsgJobPlanNoCalls:                     "List at least one connector call. A job that calls no connector is made on the jobs page or through the jobs API.",
+	MsgJobPlanTooManyCalls:                "A job may list at most %d connector calls.",
+	MsgJobPlanTooManyRules:                "A job may have at most %d job rules.",
+	MsgJobPlanCallTwice:                   "%s is on the call list more than once. List each tool once.",
+	MsgJobPlanFramesTool:                  "%s is a Frames tool. Jobs cannot read or change Frames, so leave it off the call list.",
+	MsgJobPlanCallRefused:                 "%s cannot go on the job's call list: %s",
+	MsgJobPlanRulesRefused:                "The job's rules cannot be approved: %s.",
+	MsgJobPlanExampleDenied:               "The example %q on %s, which the job's rules allow, would be refused when the job runs: the platform's policy does not allow it: %s. Change the calls or the rules, or ask an admin about the policy.",
+	MsgJobPlanExampleHeld:                 "The example %q on %s, which the job's rules allow, would be refused when the job runs: the platform's policy asks a person to approve it (%s), and nobody is there to approve a job's call. Ask an admin to let a job make this call under its one approval.",
+	MsgJobPlanExampleHeldNoReason:         "The example %q on %s, which the job's rules allow, would be refused when the job runs: the platform's policy asks a person to approve it, and nobody is there to approve a job's call. Ask an admin to let a job make this call under its one approval.",
+	MsgJobPlanExampleDeniedOnDemand:       "The example %q on %s, which the job's rules allow, would be refused when the job is run on demand: the platform's policy does not allow it: %s. Change the calls or the rules, or ask an admin about the policy.",
+	MsgJobPlanExampleHeldOnDemand:         "The example %q on %s, which the job's rules allow, would be refused when the job is run on demand: the platform's policy asks a person to approve it (%s), and nobody is there to approve a job's call. Ask an admin to let a job make this call under its one approval.",
+	MsgJobPlanExampleHeldOnDemandNoReason: "The example %q on %s, which the job's rules allow, would be refused when the job is run on demand: the platform's policy asks a person to approve it, and nobody is there to approve a job's call. Ask an admin to let a job make this call under its one approval.",
+	MsgActionJobCreate:                    "Create job %s with the connector calls it may make",
+	MsgActionJobChange:                    "Change job %s and the connector calls it may make",
+	MsgJobPlanTargetName:                  "The plan's target %q is not the name %q this display name gives the new job. Use that name as the target, or another display name.",
+	MsgJobPlanAgentAPIToken:               "A coding agent cannot propose a job on template %q: its runs get an API token that acts as you. Make the job yourself, in the browser or with your own token, or use a template whose runs get none.",
+	MsgJobPlanTooOften:                    "Too many jobs that call connectors were proposed in a short time. Wait a few seconds, then try again.",
 
 	MsgEnvironmentsOff:        "Environments are not set up on this platform.",
 	MsgEnvironmentUnknown:     "That environment was not found: it is not yours or shared with you, or it has no version yet.",

@@ -238,6 +238,10 @@ const (
 	// RefusedRejected is a call refused as it stands: bad arguments, or the
 	// connector's tool answering that it failed.
 	RefusedRejected
+	// RefusedUnsupported is a change this platform cannot make as it is
+	// set up: connectors are off, or a job's calls need jobs to run on
+	// Kubernetes.
+	RefusedUnsupported
 )
 
 // maxSaid caps what the owner is shown of a connector's answer.

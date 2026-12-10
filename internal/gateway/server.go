@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/netip"
 	"path"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -376,6 +377,7 @@ func NewServer(cfg Config) *Server {
 	logStreams := streams.New(limits.StreamsPerPerson)
 	run := workspace.Platform{Exposure: cfg.Exposure, PublicHost: cfg.PublicHost, PixiImage: cfg.PixiImage, LockAgents: cfg.LockAgents}
 	cb := newConnectorBroker(cfg)
+	jobsAPI := &jobs.API{DB: cfg.Store, Namespaces: nss, Rules: sz, Runs: cfg.Runs, Homes: cfg.Homes, Engines: cfg.Engines, Environments: envs, Streams: logStreams}
 	ws := apps.New(apps.Config{
 		Run:   run,
 		Store: cfg.Store, Cluster: cfg.Cluster, Namespaces: nss, Homes: cfg.Homes, Sizing: sz, Exposure: cfg.Exposure,
@@ -387,7 +389,8 @@ func NewServer(cfg Config) *Server {
 		Plans: cfg.Plans, AI: cfg.AI, AIFeatures: cfg.AIFeatures, AIIncludeOwners: cfg.AIIncludeOwners,
 		People: cfg.People, Sharing: cfg.Sharing, StaleAfter: cfg.StaleAfter,
 		Streams: logStreams, ThumbnailDecodes: limits.ThumbnailDecodes, Agent: cfg.Agent,
-		ExtraActions: connectorActions(cb, cfg.Roles, agentTokensOf(cfg)),
+		ExtraActions: slices.Concat(connectorActions(cb, cfg.Roles, agentTokensOf(cfg)),
+			jobActions(cb, cfg.Roles, jobsAPI, runsOnKubernetes(cfg.Runs), ratelimit.NewBuckets())),
 	})
 	ws.Register(api)
 	(&secrets.API{DB: cfg.Store, Roles: cfg.Roles}).Register(api)
@@ -424,7 +427,7 @@ func NewServer(cfg Config) *Server {
 			Limiter: ratelimit.NewBuckets(), Now: now,
 		}).Register(api)
 	}
-	(&jobs.API{DB: cfg.Store, Namespaces: nss, Rules: sz, Runs: cfg.Runs, Homes: cfg.Homes, Engines: cfg.Engines, Environments: envs, Streams: logStreams}).Register(api)
+	jobsAPI.Register(api)
 
 	if cfg.CodeHosts != nil {
 		mux.Handle("POST "+hooks.Route, &hooks.Receiver{

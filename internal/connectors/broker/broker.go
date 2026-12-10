@@ -149,6 +149,10 @@ type call struct {
 	// job's: nil for every other call, and for a job's call refused before
 	// (it is not recorded against a run).
 	job *jobCall
+	// policyFailed is true when checkPolicy's deny came from org rules that
+	// could not answer (none configured, an error, an answer of no known
+	// effect), not from a rule's decision.
+	policyFailed bool
 }
 
 // approvedConnector pins a plan to a connector by id and address.

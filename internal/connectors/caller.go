@@ -22,6 +22,9 @@ type Caller struct {
 	Agent string
 	// AgentApp is true when the token's app is a coding agent.
 	AgentApp bool
+	// Trusted is true when that agent's owner lets it act as their own
+	// read-write token would, without asking (authn.Trusted).
+	Trusted bool
 	// Frames is true when the token's app may read Frames (its template
 	// sets agentFrames); only such an agent reaches the built-in Frames
 	// connector.

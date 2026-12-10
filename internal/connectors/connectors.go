@@ -46,6 +46,12 @@ const (
 	RegistrationDynamic = "dynamic"
 )
 
+// FramesConnectorID is the id of the built-in Frames connector, which no
+// admin stores: the store makes every stored connector's id, and never this
+// one. A plan records it, and applying the plan checks it again, so it must
+// never change.
+const FramesConnectorID = "builtin-frames"
+
 // Connector is one connector as an admin configured it. It never holds the
 // OAuth client secret: OAuth.SecretStored says whether one is stored.
 type Connector struct {

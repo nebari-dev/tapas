@@ -4,6 +4,7 @@ package jobs
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -21,6 +22,7 @@ import (
 
 	"github.com/nebari-dev/javo/internal/authz"
 	"github.com/nebari-dev/javo/internal/cmdline"
+	"github.com/nebari-dev/javo/internal/connectors"
 	"github.com/nebari-dev/javo/internal/controller/jobs"
 	"github.com/nebari-dev/javo/internal/executor"
 	"github.com/nebari-dev/javo/internal/files"
@@ -448,6 +450,28 @@ type jobNameTaken struct{ *problem.Details }
 // createFor creates u's job from b; every create goes through it. A name
 // already in use is reported as jobNameTaken.
 func (s *API) createFor(ctx context.Context, u authz.Principal, b *jobBody) (*jobOutput, error) {
+	n, err := s.checkCreate(ctx, u, b)
+	if err != nil {
+		return nil, err
+	}
+	created, err := s.DB.Jobs().CreateWith(ctx, authn.Actor(ctx), n.job, store.JobExtras{Secrets: n.bindings, Environment: n.files})
+	if err := s.createError(err, b); err != nil {
+		return nil, err
+	}
+	return s.detail(ctx, &created)
+}
+
+// newJob is a job createFor would store, with what it stores beside it.
+type newJob struct {
+	job      *model.Job
+	tpl      *model.Template
+	bindings []model.SecretBinding
+	files    *model.EnvironmentFiles
+}
+
+// checkCreate is every check createFor makes of u creating a job from b,
+// and the job it would create; it writes nothing.
+func (s *API) checkCreate(ctx context.Context, u authz.Principal, b *jobBody) (*newJob, error) {
 	if d := authz.Decide(u, authz.RolesOf(u, s.Roles), authz.ActCreateJob, authz.Object{}); !d.Allowed {
 		return nil, problem.New(http.StatusForbidden, reasons.Msg(d.Code))
 	}
@@ -496,18 +520,23 @@ func (s *API) createFor(ctx context.Context, u authz.Principal, b *jobBody) (*jo
 	} else if !errors.Is(err, store.ErrNotFound) {
 		return nil, problem.Internal("check job name", err)
 	}
-	created, err := s.DB.Jobs().CreateWith(ctx, authn.Actor(ctx), job, store.JobExtras{Secrets: bindings, Environment: files})
+	return &newJob{job: job, tpl: tpl, bindings: bindings, files: files}, nil
+}
+
+// createError is the answer to a create of the job b that the store
+// refused (nil when it did not).
+func (s *API) createError(err error, b *jobBody) error {
 	var missing *store.SecretMissingError
 	switch {
+	case err == nil:
+		return nil
 	case errors.Is(err, store.ErrExists):
-		return nil, jobNameTaken{problem.Fields(problem.Field{Name: "displayName", Msg: reasons.Msg(reasons.MsgNameTaken)})}
+		return jobNameTaken{problem.Fields(problem.Field{Name: "displayName", Msg: reasons.Msg(reasons.MsgNameTaken)})}
 	case errors.As(err, &missing):
 		// Deleted since envvars.Check read it.
-		return nil, problem.FieldError("env", reasons.MsgSecretUnknown, missing.Name)
-	case err != nil:
-		return nil, s.saveError(err, b)
+		return problem.FieldError("env", reasons.MsgSecretUnknown, missing.Name)
 	}
-	return s.detail(ctx, &created)
+	return s.saveError(err, b)
 }
 
 // startSample makes the template's sample command job, run on demand. Its
@@ -541,36 +570,258 @@ func (s *API) startSample(ctx context.Context, in *templates.SampleInput) (*jobO
 }
 
 func (s *API) update(ctx context.Context, in *updateJobInput) (*jobOutput, error) {
-	job, err := s.authorized(ctx, in.Owner, in.Name)
+	job, spec, _, err := s.checkUpdate(ctx, in.Owner, in.Name, &in.Body)
 	if err != nil {
 		return nil, err
 	}
-	u := authn.User(ctx)
-	spec, tpl, err := s.fill(ctx, u, &in.Body)
-	if err != nil {
-		return nil, err
-	}
-	// A coding agent may not move a job onto a template that gives its runs
-	// an API token.
-	if err := envvars.AgentCreate(ctx, nil, job, tpl, false); err != nil {
-		return nil, err
-	}
-	if !runsTheSame(job.Spec, spec) {
-		if err := envvars.MayChangeCode(ctx, u, authz.RolesOf(u, s.Roles), authz.Object{Job: job}); err != nil {
-			return nil, err
-		}
-	}
-	saved, err := s.DB.Jobs().UpdateSpec(ctx, authn.Actor(ctx), job.ID, job.Version, func(j *model.Job) error {
-		// The owner stays: an admin changing someone's job does not take it
-		// over. History, env and the environment are not part of the form.
-		spec.History, spec.Env, spec.Environment = j.Spec.History, j.Spec.Env, j.Spec.Environment
-		j.Spec = spec
-		return nil
-	})
+	saved, err := s.DB.Jobs().UpdateSpec(ctx, authn.Actor(ctx), job.ID, job.Version, withSpec(spec))
 	if err != nil {
 		return nil, s.saveError(err, &in.Body)
 	}
 	return s.detail(ctx, &saved)
+}
+
+// checkUpdate is every check update makes of changing owner's job name to
+// b: the job as it is, the spec it would get and its template. It writes
+// nothing.
+func (s *API) checkUpdate(ctx context.Context, owner, name string, b *jobBody) (*model.Job, model.JobSpec, *model.Template, error) {
+	job, err := s.authorized(ctx, owner, name)
+	if err != nil {
+		return nil, model.JobSpec{}, nil, err
+	}
+	u := authn.User(ctx)
+	spec, tpl, err := s.fill(ctx, u, b)
+	if err != nil {
+		return nil, model.JobSpec{}, nil, err
+	}
+	// A coding agent may not move a job onto a template that gives its runs
+	// an API token.
+	if err := envvars.AgentCreate(ctx, nil, job, tpl, false); err != nil {
+		return nil, model.JobSpec{}, nil, err
+	}
+	if !runsTheSame(job.Spec, spec) {
+		if err := envvars.MayChangeCode(ctx, u, authz.RolesOf(u, s.Roles), authz.Object{Job: job}); err != nil {
+			return nil, model.JobSpec{}, nil, err
+		}
+	}
+	return job, spec, tpl, nil
+}
+
+// withSpec gives a job the spec of the form, as update writes it. The
+// owner stays: an admin changing someone's job does not take it over.
+// History, env and the environment are not part of the form.
+func withSpec(spec model.JobSpec) func(*model.Job) error {
+	return func(j *model.Job) error {
+		spec.History, spec.Env, spec.Environment = j.Spec.History, j.Spec.Env, j.Spec.Environment
+		j.Spec = spec
+		return nil
+	}
+}
+
+// PlanJob checks body, the jobs form, for a job-connectors plan of the
+// person in ctx on their job target, as the jobs routes would check it,
+// and writes nothing (broker.JobWriter). Target is changed when the person
+// has a job of that name (update's checks); otherwise a job is created
+// (createFor's checks, which refuse a coding agent's job that would hold
+// credentials: envvars.AgentCreate, Q48), and the name its display name
+// gives must be target. The job is then checked as the store would check
+// it, so a bad schedule is refused now and not when it is approved. Every
+// refusal is the jobs routes' own problem.
+func (s *API) PlanJob(ctx context.Context, target string, body json.RawMessage) (connectors.JobPlanned, error) {
+	d, err := s.draftJob(ctx, target, body)
+	if err != nil {
+		return connectors.JobPlanned{}, err
+	}
+	return d.planned, nil
+}
+
+// ApplyJob writes the job of an approved job-connectors plan and its grant
+// c in one transaction (broker.JobWriter): every check of PlanJob again, as
+// the person approving, then a new job made with c (CreateWith), or the
+// change written with c (Jobs.Grant), only while the job is still the one
+// pin names: the same job (none, for a new one) at the same version, with
+// the same digest and secrets and its runs getting an API token or not as
+// planned. Otherwise 409 MsgJobChanged and nothing is written (Q50).
+func (s *API) ApplyJob(ctx context.Context, target string, body json.RawMessage, pin connectors.JobPin, c model.JobConnectors) error {
+	return s.applyJob(ctx, target, body, pin, c, nil)
+}
+
+// applyJob is ApplyJob, running between, when set, after its checks and
+// before it writes: a test's way into that moment.
+func (s *API) applyJob(ctx context.Context, target string, body json.RawMessage, pin connectors.JobPin, c model.JobConnectors, between func()) error {
+	d, err := s.draftJob(ctx, target, body)
+	if err != nil {
+		return err
+	}
+	if !d.planned.Pin().Equal(pin) {
+		return errJobChanged()
+	}
+	if between != nil {
+		between()
+	}
+	if n := d.create; n != nil {
+		_, err := s.DB.Jobs().CreateWith(ctx, authn.Actor(ctx), n.job, store.JobExtras{Secrets: n.bindings, Environment: n.files, Connectors: &c})
+		if errors.Is(err, store.ErrExists) {
+			// Made since the checks: by another plan, perhaps.
+			return errJobChanged()
+		}
+		return s.createError(err, &d.form)
+	}
+	if _, err := s.DB.Jobs().Grant(ctx, authn.Actor(ctx), d.current.ID, pin.Version, c, withSpec(d.spec)); err != nil {
+		return s.saveError(err, &d.form)
+	}
+	return nil
+}
+
+// jobDraft is the job a job-connectors plan would write: a new one
+// (create) or a change of current to spec; planned is what the plan shows
+// of it.
+type jobDraft struct {
+	form    jobBody
+	create  *newJob
+	current *model.Job
+	spec    model.JobSpec
+	planned connectors.JobPlanned
+}
+
+// draftJob checks body for target as PlanJob says, writing nothing.
+func (s *API) draftJob(ctx context.Context, target string, body json.RawMessage) (*jobDraft, error) {
+	form, err := readJobForm(body)
+	if err != nil {
+		return nil, err
+	}
+	d := &jobDraft{form: form}
+	u := authn.User(ctx)
+	var next model.Job
+	var tpl *model.Template
+	switch _, err := s.DB.Jobs().GetByOwnerName(ctx, u.ID, target); {
+	case errors.Is(err, store.ErrNotFound):
+		if d.create, err = s.checkCreate(ctx, u, &d.form); err != nil {
+			return nil, err
+		}
+		if name := d.create.job.Name; name != target {
+			return nil, problem.FieldError("displayName", reasons.MsgJobPlanTargetName, target, name)
+		}
+		next, tpl = *d.create.job, d.create.tpl
+		next.ApplyDefaults()
+		err = next.Validate()
+		if err != nil {
+			return nil, s.saveError(err, &d.form)
+		}
+	case err != nil:
+		return nil, problem.Internal("read job", err)
+	default:
+		if d.current, d.spec, tpl, err = s.checkUpdate(ctx, "", target, &d.form); err != nil {
+			return nil, err
+		}
+		next = *d.current
+		_ = withSpec(d.spec)(&next)
+		next.ApplyDefaults()
+		if err := next.ValidateUpdate(d.current); err != nil {
+			return nil, s.saveError(err, &d.form)
+		}
+	}
+	secrets, err := s.boundSecrets(ctx, d)
+	if err != nil {
+		return nil, err
+	}
+	email, err := s.ownerEmail(ctx, u.ID)
+	if err != nil {
+		return nil, err
+	}
+	d.planned = connectors.JobPlanned{
+		Creates: d.create != nil, Name: next.Name, Template: tpl.Name, Schedule: scheduleText(next.Spec.Schedule),
+		Command: commandText(&next.Spec, &d.form), Secrets: secrets, RunsDigest: next.RunsDigest(),
+		APIToken: model.DefaultAPIAccess(tpl) != model.APIAccessNone, OwnerEmail: email,
+	}
+	if d.current != nil {
+		d.planned.Version, d.planned.ID = d.current.Version, d.current.ID
+	}
+	return d, nil
+}
+
+// ownerEmail is the email of the person owner as their row has it, as
+// GrantVoid reads it: "" for none.
+func (s *API) ownerEmail(ctx context.Context, owner string) (string, error) {
+	p, err := s.DB.People(store.IDRange{}).ByName(ctx, owner)
+	switch {
+	case errors.Is(err, store.ErrNotFound):
+		return "", nil
+	case err != nil:
+		return "", problem.Internal("read owner", err)
+	}
+	return p.Email, nil
+}
+
+// boundSecrets is the names of the secrets d's job binds: the new job's
+// bindings, or the ones the job has (a change keeps them).
+func (s *API) boundSecrets(ctx context.Context, d *jobDraft) ([]string, error) {
+	bound := []model.SecretBinding(nil)
+	if d.create != nil {
+		bound = d.create.bindings
+	} else {
+		var err error
+		if bound, err = s.DB.Secrets().JobBindings(ctx, d.current.ID); err != nil {
+			return nil, problem.Internal("list job secrets", err)
+		}
+	}
+	var names []string
+	for _, b := range bound {
+		if !slices.Contains(names, b.Secret) {
+			names = append(names, b.Secret)
+		}
+	}
+	return names, nil
+}
+
+// scheduleText is a schedule as the approval page shows it: its cron
+// expression and time zone; "" for a job run on demand.
+func scheduleText(sc *model.JobSchedule) string {
+	if sc == nil {
+		return ""
+	}
+	return sc.Cron + " " + sc.TimeZone
+}
+
+// commandText is what a job runs, as the approval page shows it: the
+// command line or script as the form gave it, or the file it runs.
+func commandText(spec *model.JobSpec, form *jobBody) string {
+	if spec.RunsCommand() {
+		return strings.TrimSpace(form.Command)
+	}
+	return spec.Source.Path
+}
+
+// readJobForm reads body as the jobs routes read their form: a JSON object
+// checked against jobBody's schema (no other field, every limit), so a
+// plan's job is refused as the form would be.
+func readJobForm(body json.RawMessage) (jobBody, error) {
+	var data any
+	if err := json.Unmarshal(body, &data); err != nil {
+		return jobBody{}, problem.Fields(problem.Field{Name: "job", Msg: reasons.Msg(reasons.MsgInvalidRequest)})
+	}
+	reg := huma.NewMapRegistry("#/components/schemas/", huma.DefaultSchemaNamer)
+	schema := reg.Schema(reflect.TypeFor[jobBody](), true, "")
+	pb := huma.NewPathBuffer([]byte{}, 0)
+	pb.Push("body")
+	res := &huma.ValidateResult{}
+	huma.Validate(reg, schema, pb, huma.ModeWriteToServer, data, res)
+	if len(res.Errors) > 0 {
+		details := make([]*huma.ErrorDetail, 0, len(res.Errors))
+		for _, e := range res.Errors {
+			var d *huma.ErrorDetail
+			if !errors.As(e, &d) {
+				d = &huma.ErrorDetail{Message: e.Error()}
+			}
+			details = append(details, d)
+		}
+		return jobBody{}, problem.Fields(problem.Validation(details)...)
+	}
+	var form jobBody
+	if err := json.Unmarshal(body, &form); err != nil {
+		return jobBody{}, problem.Fields(problem.Field{Name: "job", Msg: reasons.Msg(reasons.MsgInvalidRequest)})
+	}
+	return form, nil
 }
 
 // runsTheSame is whether next runs the same code as cur: they differ at
