@@ -1131,3 +1131,80 @@ func TestMinTokenScopeRefusesConnectors(t *testing.T) {
 		})
 	}
 }
+
+const personBase = oidcWithSecret
+const personTokens = "agentTokens:\n  enabled: true\n  services:\n    - {name: llm, audience: llm-gateway}\n"
+
+func personAI(identity, provider, baseURL, service, kmURL string) string {
+	s := "ai:\n  identity: " + identity + "\n  provider: " + provider + "\n"
+	if baseURL != "" {
+		s += "  baseURL: " + baseURL + "\n"
+	}
+	s += "  person:\n    service: " + service + "\n    keyManagerURL: " + kmURL + "\n"
+	return s
+}
+
+func TestLoadRejectsBadPersonModeConfig(t *testing.T) {
+	ok := personAI("person", "openai", "http://pack:8080/v1", "llm", "http://km:8080")
+	tests := []struct {
+		name string
+		yaml string
+		key  string
+	}{
+		{"unknown identity", personBase + personTokens + personAI("team", "openai", "http://pack/v1", "llm", "http://km"), "ai.identity"},
+		{"provider not openai", personBase + personTokens + personAI("person", "anthropic", "http://pack/v1", "llm", "http://km"), "ai.provider"},
+		{"no baseURL", personBase + personTokens + personAI("person", "openai", "", "llm", "http://km"), "ai.baseURL"},
+		{"agentTokens off", personBase + ok, "agentTokens.enabled"},
+		{"service not named", personBase + personTokens + personAI("person", "openai", "http://pack/v1", "nope", "http://km"), "ai.person.service"},
+		{"no service", personBase + personTokens + personAI("person", "openai", "http://pack/v1", `""`, "http://km"), "ai.person.service"},
+		{"no keyManagerURL", personBase + personTokens + personAI("person", "openai", "http://pack/v1", "llm", `""`), "ai.person.keyManagerURL"},
+		{"no scheme", personBase + personTokens + personAI("person", "openai", "http://pack/v1", "llm", "km:8080"), "ai.person.keyManagerURL"},
+		{"ftp", personBase + personTokens + personAI("person", "openai", "http://pack/v1", "llm", "ftp://km"), "ai.person.keyManagerURL"},
+		{"no host", personBase + personTokens + personAI("person", "openai", "http://pack/v1", "llm", "http://"), "ai.person.keyManagerURL"},
+		{"user", personBase + personTokens + personAI("person", "openai", "http://pack/v1", "llm", "http://u:hunter2@km"), "ai.person.keyManagerURL"},
+		{"query", personBase + personTokens + personAI("person", "openai", "http://pack/v1", "llm", "http://km/?t=hunter2"), "ai.person.keyManagerURL"},
+		{"fragment", personBase + personTokens + personAI("person", "openai", "http://pack/v1", "llm", "http://km/#hunter2"), "ai.person.keyManagerURL"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := load(t, tc.yaml)
+			if err == nil || !strings.Contains(err.Error(), tc.key) {
+				t.Fatalf("err = %v, want it to name %q", err, tc.key)
+			}
+			if strings.Contains(err.Error(), "hunter2") {
+				t.Fatalf("err = %v, must not echo a secret from the config", err)
+			}
+		})
+	}
+}
+
+func TestLoadAIIdentity(t *testing.T) {
+	tests := []struct {
+		name       string
+		yaml       string
+		wantPerson bool
+	}{
+		{"unset is shared (journey 10)", personBase, false},
+		{"empty is shared", personBase + "ai:\n  identity: \"\"\n", false},
+		{"shared", personBase + "ai:\n  identity: shared\n", false},
+		{"valid person", personBase + personTokens + personAI("person", "openai", "http://pack:8080/v1", "llm", "https://km.example.org/api"), true},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			p, err := load(t, tc.yaml)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := p.AI.PersonMode(); got != tc.wantPerson {
+				t.Fatalf("PersonMode() = %v, want %v", got, tc.wantPerson)
+			}
+		})
+	}
+	p, err := load(t, personBase+personTokens+personAI("person", "openai", "http://pack:8080/v1", "llm", "http://km")+"    hiddenModels: [text-embedding-3-small]\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p.AI.Person.Service != "llm" || p.AI.Person.KeyManagerURL != "http://km" || len(p.AI.Person.HiddenModels) != 1 {
+		t.Fatalf("person = %+v", p.AI.Person)
+	}
+}
