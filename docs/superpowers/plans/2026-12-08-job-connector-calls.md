@@ -67,7 +67,7 @@ Copied verbatim from the spec.
 | 9 | The broker enforces a job's grant | tapas | #200 | Slice 8 | 3, 4, 5, 9, 10 |
 | 10 | The gateway admits a job's connector token | tapas | #201 | Slice 9 | 4, 6 |
 | 11 | Plan action `job-connectors` | tapas | #221 | Slice 10 | 1, 6, 7 |
-| 12 | Job page data and removing the call list | tapas | tapas#12 | Slice 11 | 1, 6 |
+| 12 | Job page data and removing the call list | tapas | #222 | Slice 11 | 1, 6 |
 | 13 | The run's pod gets the helper | tapas | tapas#13 | Slice 12 | 2, 11 |
 | 14 | Refusals decide the run's outcome | tapas | tapas#14 | Slice 13 | 4, 8 |
 | 15 | End-to-end on kind | tapas | tapas#15 | Slice 14 | 2, 3, 4, 5, 6, 8, 10, 11 |
@@ -650,6 +650,10 @@ Merge order: tapas#1 -> tapas#2 -> ... -> tapas#18 (one stack; nothing merges be
 | journey 11 | `go test -count=1 -run TestJobWithoutConnectorsPodIsUnchanged ./internal/controller/jobs/` | ok |
 | existing | `JAVO_CLUSTER=kind make up && KUBECONFIG=.dev/kubeconfig JAVO_E2E_TARGET=kind go test -tags e2e -count=1 -run '^(TestSampleJob|TestCustomCommandJob)$' ./test/e2e/` | ok (Journey 11's second half) |
 
+**Evidence (2026-12-10, on 06bcb785 plus staged Tasks 20-23):** unit: `go test -count=1 ./internal/agenthelper/... ./internal/cli/podcmd/... ./internal/controller/... ./internal/executor/... ./internal/workload/...` (envtest 1.37.0) ok. journey 11: `TestJobWithoutConnectorsPodIsUnchanged` ok; its golden specs (plain, `apiToken`, scheduled) were written from the code before Task 23 and rebuilt independently by the reviewer from that code, byte-identical (sha256 recorded in the ledger). existing (kind e2e, a separate cluster `javo-e2e` on ports 8950/8951 with Helm v4.3.1, as `scripts/dev/up.sh` needs it): `TestCustomCommandJob` ok; `TestSampleJob` fails, not from this slice: it takes the first template with a sample and wants `jobs-python`, but `jobs-command` has had a sample since 20b20814 (files untouched by this branch). Task 20 review (opus): clean; a raw-HTTP probe found no way for a client's `Tapas-Run` or `Tapas-Run-Attempt` to reach the gateway (case, repeats, trailers, `Connection`, WebSocket, underscores). Task 21: the golden agent app specs pass on the original and the refactored code. Task 22 review (opus): clean; `lastPod` and `Attempt` share one ordering. Task 23 review (opus): clean; the main container cannot reach the token (no shared PID namespace, no service account token, no secret volume); minors fixed, including dropping the token on any executor that is not Kubernetes.
+
+**Checkpoint review:** (fable-reviewer, 2026-12-10) C1 major: removing the call list mid-run deleted the Secret a retry pod's helper needs; owner decided Q86 (revoke now, delete the bundle once no run is active), fixed with tests. C2: the kind e2e row had not run when the review began; it ran afterwards (evidence above). C3 minor: a job's main container lacked `JAVO_MCP_URL`, which an agent app's gets; ruled to add it on pods with a call list (Goal 7). Seven undeclared deviations recorded. Holds up: the Journey 11 goldens (rebuilt from the base independently), helper headers on both sides from shared constants, attempt naming, token isolation, the token lifecycle, host runs, agent-made jobs still reach `127.0.0.1:7690`, and the OpenAPI enum.
+
 ### Task 20: Helper run headers and the `--run` flag
 **Rating:** complex
 
@@ -935,3 +939,12 @@ Merge order: tapas#1 -> tapas#2 -> ... -> tapas#18 (one stack; nothing merges be
 | 12 | 19 | Spec 376: DELETE answers 204 | Also 409 `MsgJobChanged` when the version moved between read and write | `DropConnectors(..., version)` refuses a stale write; nothing removed, the owner retries | n/a (spec updated) |
 | 12 | 19 | No message codes named for the DELETE's refusals | `MsgJobConnectorsSessionOnly`, `MsgJobConnectorsOwnerOnly` | Existing owner-only messages speak of secrets or proposing | n/a (additive) |
 | 12 | 19 | Tests in `jobs_test.go` | `connectors_test.go` and `connectors_conflict_test.go` (package `jobs_test`) | `jobs_test.go` is the internal package and cannot import `apitest` | n/a |
+| 13 | 23 | Contracts touched: only `RunState.Attempt`; `TAPAS_POD_NAME` from the downward API | `workload.Env.Attempt bool`, rendered by the kube executor as `fieldRef: metadata.name` | The workload spec had no way to give a unit its pod's name | n/a (additive) |
+| 13 | 23 | A host-executor run never gets the helper | `Reconciler.OnKubernetes` (zero value keeps no token), set in the cluster wiring; the token is dropped on every executor that is not Kubernetes | `internal/controller/jobs` is in `local` builds and cannot import the kube package; Docker restores must not keep a live token (Task 23 review M1) | n/a (stricter) |
+| 13 | 23 | Modify `syncConnectorToken` | `syncToken`/`dropToken` bodies moved into shared `keepToken`/`dropBundle`, used by both tokens | One mint, keep and revoke path; the API token's behaviour and tests unchanged | n/a |
+| 13 | 23 | Spec: the bundle is deleted on the next pass | Revoked at once; the bundle is deleted once no run is active | A retry pod of a running run needs the Secret (checkpoint C1) | yes (2026-12-10, Q86) |
+| 13 | 23 | Spec: the main container gets the helper at `127.0.0.1:7690` | Also `JAVO_MCP_URL`, as an agent app's main container has | A script from an agent app runs unchanged as a job (Goal 7, checkpoint C3) | n/a (additive) |
+| 13 | 20 | Nothing said about a missing pod name | `--run` with no `TAPAS_POD_NAME` fails at startup | A helper that can only send an empty attempt is refused on every call | n/a (stricter) |
+| 13 | 20 | Drop incoming headers of those names | Also names spelled with `_` for `-` | Defence if a proxy ever rewrites `_` to `-` | n/a (stricter) |
+| 13 | 20 | Files: `agenthelper.go`, `podcmd/agent_helper.go` | `agenthelper.PodNameEnv`; `internal/gateway/mcp.go` reads the helper's header constants | One definition for both sides | n/a |
+| 13 | 23 | Docs entry titled "Agent helper: sends the run's row id and attempt on `/mcp`, drops incoming ones" | Titled "Agent helper: routes, and the run's row id and attempt on `/mcp`" | The old `/frames` entry was gone; the new one also lists the routes (Q25) | n/a |

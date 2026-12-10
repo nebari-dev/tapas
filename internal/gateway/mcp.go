@@ -15,6 +15,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/auth"
 
 	"github.com/nebari-dev/javo/internal/actions"
+	"github.com/nebari-dev/javo/internal/agenthelper"
 	"github.com/nebari-dev/javo/internal/auth/token"
 	"github.com/nebari-dev/javo/internal/authz"
 	"github.com/nebari-dev/javo/internal/config"
@@ -37,14 +38,13 @@ import (
 // liveCaller is authn.Authenticator.LiveCaller.
 type liveCaller func(context.Context, string) (token.Token, authz.Principal, authn.AgentCaps, error)
 
-// The headers a job's helper sends with each call on /mcp (spec: job
-// connector calls): the run's row id and the attempt, the run's pod name.
-// A value longer than its bound is taken as missing. The run's row id is a
-// UUID (36 characters, store.newID), so 64 leaves room; a pod's name is a
-// DNS subdomain of at most 253 characters.
+// The bounds of the headers a job's helper sends with each call on /mcp
+// (agenthelper.RunHeader, agenthelper.AttemptHeader): the run's row id and
+// the attempt, the run's pod name. A value longer than its bound is taken
+// as missing. The run's row id is a UUID (36 characters, store.newID), so
+// 64 leaves room; a pod's name is a DNS subdomain of at most 253
+// characters.
 const (
-	runHeader        = "Tapas-Run"
-	attemptHeader    = "Tapas-Run-Attempt"
 	maxRunHeader     = 64
 	maxAttemptHeader = 253
 )
@@ -102,7 +102,7 @@ func headerOf(r *http.Request) http.Header {
 // runOf is the run's row id and the attempt a job's helper sent in h; each
 // is "" when missing or longer than its bound.
 func runOf(h http.Header) (run, attempt string) {
-	run, attempt = h.Get(runHeader), h.Get(attemptHeader)
+	run, attempt = h.Get(agenthelper.RunHeader), h.Get(agenthelper.AttemptHeader)
 	if len(run) > maxRunHeader {
 		run = ""
 	}
