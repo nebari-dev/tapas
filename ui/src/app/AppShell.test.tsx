@@ -253,6 +253,13 @@ describe('AppShell', () => {
     expect(within(side).getByTitle('Powershift | Intelligence Hub')).toBeTruthy()
   })
 
+  it('returns Home from the product name at the top of the sidebar', async () => {
+    setup('/apps')
+    expect(screen.getByText('Apps placeholder')).toBeTruthy()
+    await userEvent.click(within(screen.getByRole('complementary')).getByRole('link', { name: 'Powershift' }))
+    expect(screen.getByText('Home placeholder')).toBeTruthy()
+  })
+
   it('opens the navigation from the menu button on small screens and closes it after a choice', async () => {
     setup('/')
     const menu = screen.getByRole('button', { name: 'Open menu' })

@@ -463,7 +463,7 @@ tolerations: []
 # refuses to start on a file that is not one of those image types. An SVG is
 # served with a Content-Security-Policy that stops it from running script.
 branding:
-  name: "" # product name in the sidebar, sign-in page and tab title; default "Powershift | Intelligence Hub"
+  name: "" # product name in the sidebar, sign-in page and tab title; default "Powershift | Intelligence Hub", shown as "Powershift" in the sidebar and tab
   accent: "" # "#rrggbb" or "#rgb", the accent of both themes; default the built-in blue
   logo:
     # Top left of the sidebar and on the sign-in page, drawn 30px high.

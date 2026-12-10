@@ -34,7 +34,7 @@ describe('brand', () => {
     document.head.innerHTML = '<link rel="icon" href="/favicon.svg">'
     applyBrand({ name: 'Acme Lab', accent: '#0a7d55' })
     applyBrand(DEFAULT_BRAND)
-    expect(document.title).toBe('Powershift | Intelligence Hub')
+    expect(document.title).toBe('Powershift')
     expect(icons()).toEqual(['/favicon.svg'])
     expect(document.documentElement.style.getPropertyValue('--accent')).toBe('')
   })

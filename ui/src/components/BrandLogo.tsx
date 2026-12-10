@@ -1,3 +1,4 @@
+import { Link } from 'react-router'
 import { brand, shortName } from '../lib/brand'
 import { HubMark, type MarkState } from './HubMark'
 import { RingMark } from './RingMark'
@@ -21,11 +22,12 @@ export function BrandLogo({ mark }: { mark?: MarkState }) {
 /**
  * The sidebar's header: the ring and the short name ("Powershift"), or the
  * install's own logo, which carries its name, with the name for screen readers.
+ * It is a link back to Home.
  */
 export function SideBrand() {
   const { name, logoLight, logoDark } = brand()
   return (
-    <div className="side-brand" title={name}>
+    <Link to="/" className="side-brand" title={name}>
       {logoLight ? (
         <>
           <img className={`side-brand-logo${logoDark ? ' brand-logo-light' : ''}`} src={logoLight} alt="" />
@@ -38,7 +40,7 @@ export function SideBrand() {
           <span className="side-brand-name">{shortName(name)}</span>
         </>
       )}
-    </div>
+    </Link>
   )
 }
 
