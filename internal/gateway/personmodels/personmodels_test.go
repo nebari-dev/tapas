@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"slices"
@@ -489,5 +490,98 @@ func TestMaxAgeOverridesTheRefreshAge(t *testing.T) {
 	src.Wait()
 	if l.callsFor("alice") != 1 {
 		t.Error("a row older than MaxAge did not start a refresh")
+	}
+}
+
+// clock is a Source.Now that a test moves.
+type clock struct {
+	mu sync.Mutex
+	t  time.Time
+}
+
+func (c *clock) Now() time.Time      { c.mu.Lock(); defer c.mu.Unlock(); return c.t }
+func (c *clock) Add(d time.Duration) { c.mu.Lock(); c.t = c.t.Add(d); c.mu.Unlock() }
+
+func TestAFailedRefreshIsNotRetriedWithinTheGap(t *testing.T) {
+	tests := []struct {
+		name      string
+		tokensErr error
+		listErr   error
+		wantLevel string // the level of the one log line
+		wantCount int64
+	}{
+		{"the key manager fails", nil, errors.New("packapi: GET /api/models answered 503"), "WARN", 1},
+		{"the person must sign in again", fmt.Errorf("minting: %w", agenttoken.ErrSignInAgain), nil, "DEBUG", 0},
+		{"the person is blocked", agenttoken.ErrBlocked, nil, "DEBUG", 0},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			logs := captureLogs(t)
+			reader := installMeter(t)
+			l := &fakeLister{answer: []string{"m"}, err: tc.listErr}
+			tk := &fakeTokens{err: tc.tokensErr}
+			src, _ := newSource(t, l, tk)
+			clk := &clock{t: now}
+			src.Now = clk.Now
+			src.Failures = telemetry.NewModelListRefreshes()
+			req := request(t, "alice")
+
+			for range 3 {
+				if _, found, err := src.For(context.Background(), req); err != nil || found {
+					t.Fatalf("For() = found %v, err %v; want not found", found, err)
+				}
+				src.Wait()
+				clk.Add(10 * time.Second)
+			}
+			if n := len(tk.got); n != 1 {
+				t.Errorf("%d refreshes within the gap, want 1", n)
+			}
+			lines := logs.lines("ai.model_list_refresh_failed")
+			if len(lines) != 1 || !strings.Contains(lines[0], "level="+tc.wantLevel) {
+				t.Errorf("logged %q, want one line at %s", lines, tc.wantLevel)
+			}
+			if n := failures(t, reader); n != tc.wantCount {
+				t.Errorf("counted %d failures, want %d", n, tc.wantCount)
+			}
+
+			clk.Add(personmodels.RetryGap) // the gap is over
+			if _, _, err := src.For(context.Background(), req); err != nil {
+				t.Fatal(err)
+			}
+			src.Wait()
+			if n := len(tk.got); n != 2 {
+				t.Errorf("%d refreshes after the gap, want 2", n)
+			}
+		})
+	}
+}
+
+func TestASuccessfulRefreshEndsTheGap(t *testing.T) {
+	l := &fakeLister{answer: []string{"m"}, err: errors.New("answered 503")}
+	tk := &fakeTokens{}
+	src, rows := newSource(t, l, tk)
+	clk := &clock{t: now}
+	src.Now = clk.Now
+	req := request(t, "alice")
+
+	if _, _, err := src.For(context.Background(), req); err != nil {
+		t.Fatal(err)
+	}
+	src.Wait()
+	l.err = nil
+	clk.Add(time.Second)
+	if _, err := src.Refresh(context.Background(), req); err != nil { // as after a sign-in
+		t.Fatalf("Refresh() error = %v", err)
+	}
+	if err := rows.Delete(context.Background(), "alice"); err != nil {
+		t.Fatal(err)
+	}
+	clk.Add(time.Second)
+	if _, _, err := src.For(context.Background(), req); err != nil {
+		t.Fatal(err)
+	}
+	src.Wait()
+	if n := len(tk.got); n != 3 {
+		t.Errorf("%d token requests, want 3: a success ends the gap", n)
 	}
 }

@@ -50,10 +50,16 @@ func (c *Client) Models(ctx context.Context, bearer string) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
+	// The decode error's cause is left out on purpose: it can quote bytes of
+	// the answer.
 	var answer struct {
-		Models []entry `json:"models"`
+		Models json.RawMessage `json:"models"` // nil when the key is missing, "null" when null
 	}
-	if err := json.Unmarshal(raw, &answer); err != nil {
+	if err := json.Unmarshal(raw, &answer); err != nil || answer.Models == nil {
+		return nil, fmt.Errorf("packapi: GET %s: answer is not a model list", modelsPath)
+	}
+	var entries []entry // null leaves it empty: a person with no models
+	if err := json.Unmarshal(answer.Models, &entries); err != nil {
 		return nil, fmt.Errorf("packapi: GET %s: answer is not a model list", modelsPath)
 	}
 	out := []string{}
@@ -64,7 +70,7 @@ func (c *Client) Models(ctx context.Context, bearer string) ([]string, error) {
 			out = append(out, id)
 		}
 	}
-	for _, e := range answer.Models {
+	for _, e := range entries {
 		switch {
 		case len(e.Models) > 0:
 			for _, id := range e.Models {
@@ -82,6 +88,8 @@ func (c *Client) Models(ctx context.Context, bearer string) ([]string, error) {
 func (c *Client) get(ctx context.Context, bearer, path string) ([]byte, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, strings.TrimSuffix(c.BaseURL, "/")+path, nil)
 	if err != nil {
+		// The cause is left out on purpose: it repeats the address, which may
+		// carry userinfo.
 		return nil, fmt.Errorf("packapi: GET %s: bad key manager address", path)
 	}
 	req.Header.Set("Authorization", "Bearer "+bearer)
@@ -115,8 +123,9 @@ func (c *Client) client() *http.Client {
 	return &hc
 }
 
-// unwrapTransport drops the *url.Error wrapper, which repeats the URL, and
-// keeps the cause (a timeout, a refused connection) for errors.Is.
+// unwrapTransport drops the *url.Error wrapper on purpose: it repeats the
+// URL, which may carry userinfo. It keeps the cause (a timeout, a refused
+// connection) for errors.Is.
 func unwrapTransport(err error) error {
 	var ue *url.Error
 	if errors.As(err, &ue) {

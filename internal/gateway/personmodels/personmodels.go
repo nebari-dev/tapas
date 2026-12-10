@@ -23,6 +23,12 @@ import (
 // (user, 2026-12-10).
 const RefreshAge = time.Hour
 
+// RetryGap is how long after a failed refresh for a person For starts no
+// other one for them, so a person with no usable token, or a key manager
+// outage, costs at most one call, one log line and one count per gap rather
+// than one per request. A successful Refresh ends the gap.
+const RetryGap = time.Minute
+
 // refreshTimeout bounds one background refresh, so a key manager that never
 // answers cannot hold a person's refresh in flight for good.
 const refreshTimeout = 30 * time.Second
@@ -56,17 +62,34 @@ type Source struct {
 	Failures *telemetry.ModelListRefreshes
 
 	mu      sync.Mutex
-	running map[string]bool // people with a background refresh in flight
+	running map[string]bool      // people with a background refresh in flight
+	failed  map[string]time.Time // when each person's last refresh failed
 	bg      sync.WaitGroup
 }
 
 // Refresh asks the key manager and stores the answer; callers run it in the
 // background. It returns the list it stored, hidden ids included. A failure
-// keeps the stored row, is logged as ai.model_list_refresh_failed and is
-// counted.
+// keeps the stored row, starts the person's RetryGap, and is logged as
+// ai.model_list_refresh_failed and counted. A person who must sign in again
+// or is blocked is a normal state, not a failure: it is logged at Debug and
+// not counted, and still starts the gap.
 func (s *Source) Refresh(ctx context.Context, r agenttoken.Request) ([]string, error) {
 	list, err := s.refresh(ctx, r)
+	s.mu.Lock()
 	if err != nil {
+		if s.failed == nil {
+			s.failed = map[string]time.Time{}
+		}
+		s.failed[r.Person] = s.now()
+	} else {
+		delete(s.failed, r.Person)
+	}
+	s.mu.Unlock()
+	switch {
+	case errors.Is(err, agenttoken.ErrSignInAgain), errors.Is(err, agenttoken.ErrBlocked):
+		slog.Debug("ai.model_list_refresh_failed", "user", r.Person, "err", err)
+		return nil, err
+	case err != nil:
 		slog.Warn("ai.model_list_refresh_failed", "user", r.Person, "err", err)
 		s.Failures.Failed(ctx)
 		return nil, err
@@ -108,10 +131,12 @@ func (s *Source) For(ctx context.Context, r agenttoken.Request) (models []string
 }
 
 // start runs Refresh for r in the background, on a context detached from the
-// request, unless one is already in flight for the person.
+// request, unless one is already in flight for the person or their last one
+// failed less than RetryGap ago.
 func (s *Source) start(ctx context.Context, r agenttoken.Request) {
 	s.mu.Lock()
-	if s.running[r.Person] {
+	at, failed := s.failed[r.Person]
+	if s.running[r.Person] || failed && s.now().Sub(at) < RetryGap {
 		s.mu.Unlock()
 		return
 	}
