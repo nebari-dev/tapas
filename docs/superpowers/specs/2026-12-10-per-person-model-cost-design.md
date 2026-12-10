@@ -1,7 +1,7 @@
 # Per-person model cost: attribution, agent breakdown and spend limits
 
 **Date:** 2026-12-10
-**Epic:** to be opened in nebari-dev/tapas once this spec is approved
+**Epic:** nebari-dev/tapas#202
 **Model routing:** on
 **Repos:** nebari-dev/tapas (primary, holds this spec), nebari-dev/llm-serving-pack, openteams-ai/powershift.openteams.app
 **Related:** nebari-dev/tapas#133 (model access for jobs and headless agent runs), nebari-dev/tapas#132 (job connector calls)
