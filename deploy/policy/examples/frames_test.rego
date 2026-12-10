@@ -30,3 +30,30 @@ test_reads_pass if {
 	read := object.union(update, {"where": {"connector": "frames", "tool": "get_frame", "mode": "read"}})
 	count(frames.require_approval) == 0 with input as read
 }
+
+# job(tool) is a job's call of a Frames tool under its grant, as the broker
+# asks it: phase apply, no approval, the grant, the job and the run.
+job(tool) := object.union(update, {
+	"phase": "apply",
+	"who": {"person": "alice@example.com", "email": "alice@example.com", "groups": []},
+	"where": {"connector": "frames", "tool": tool, "mode": "write"},
+	"grant": {"plan": "p-1", "by": "alice@example.com"},
+	"job": {"name": "digest", "id": "j-1"},
+	"run": {"id": "r-1", "trigger": "schedule", "calls": 0},
+})
+
+test_a_jobs_change_is_held_for_approval if {
+	every tool in ["create_frame", "update_frame"] {
+		count(frames.require_approval) == 1 with input as job(tool)
+	}
+}
+
+test_a_jobs_read_passes if {
+	read := object.union(job("get_frame"), {"phase": "read", "where": {"connector": "frames", "tool": "get_frame", "mode": "read"}})
+	count(frames.require_approval) == 0 with input as read
+}
+
+test_a_change_with_neither_approval_nor_grant_needs_approval if {
+	call := object.union(update, {"phase": "apply", "job": {"name": "digest", "id": "j-1"}})
+	count(frames.require_approval) == 1 with input as call
+}

@@ -197,7 +197,7 @@ Errors a person sees come from the reasons catalog (`internal/reasons/catalog.go
 **Confirmed:** 2026-12-04 (spec: docs/superpowers/specs/2026-12-04-job-connector-calls-design.md)
 
 ### Org rules are `deny` and `require_approval` partial sets with METADATA title and description, compiled strict against a closed input schema, with the built-ins that reach outside the gateway removed; anything that is not a well-formed answer denies
-`internal/connectors/policy/opa/opa.go:7-22`, `:270-308`, `internal/connectors/policy/policy.go:109-132`
+`internal/connectors/policy/opa/opa.go:7-22`, `:270-316`, `internal/connectors/policy/policy.go:145-163`
 **Confirmed:** 2026-12-04 (spec: docs/superpowers/specs/2026-12-04-job-connector-calls-design.md)
 
 ### A job's token is made by the controller, kept in a bundle of the job, and is live only while a `token.JobCheck` says the job still wants a token of that scope
@@ -209,5 +209,5 @@ Errors a person sees come from the reasons catalog (`internal/reasons/catalog.go
 **Confirmed:** 2026-12-04 (spec: docs/superpowers/specs/2026-12-04-job-connector-calls-design.md)
 
 ### A person's username, email and display name are for display only and never used in an authorization decision
-`internal/model/person.go:22-23`
+`internal/model/person.go:22-23`. The one exception is the grant's copy of the owner's verified email, taken when a job's calls are approved: org rules see it as `input.who.email` on a job's call only (`internal/connectors/policy/policy.go:58-65`, Q47); an interactive call's input has no `who.email`.
 **Confirmed:** 2026-12-04 (spec: docs/superpowers/specs/2026-12-04-job-connector-calls-design.md)

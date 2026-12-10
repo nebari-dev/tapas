@@ -179,3 +179,53 @@ func TestAdminTracesACallThroughARule(t *testing.T) {
 		t.Errorf("an unknown rule: %d %s", w.Code, w.Body)
 	}
 }
+
+// A tried call is an interactive caller's: it has no grant, job, run or
+// who.email, so a rule on them does not fire there, and the answer's shape
+// is what it was (Q67 keeps trying a job's call for later).
+func TestATriedCallIsNeverAJobs(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	rule := `package tapas.rules.jobs
+
+# METADATA
+# title: No jobs
+# description: Jobs may not use connectors.
+deny contains rego.metadata.rule() if input.job
+
+# METADATA
+# title: No grants
+# description: Nothing runs under a grant.
+deny contains rego.metadata.rule() if input.grant.plan != ""
+
+# METADATA
+# title: No runs
+# description: Nothing runs in a run.
+deny contains rego.metadata.rule() if input.run.calls >= 0
+
+# METADATA
+# title: No owner's email
+# description: No call carries the owner's email.
+deny contains rego.metadata.rule() if input.who.email != ""
+`
+	if err := os.WriteFile(filepath.Join(dir, "jobs.rego"), []byte(rule), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	f := apitest.New(t, apitest.Options{Connectors: true, ConnectorRules: dir, PublicURL: "https://tapas.example.org"})
+	admin := f.Session(apitest.AdminID, "javo-admins")
+	for _, tc := range []struct{ name, body string }{
+		{"a proposed write is not a job's", `{"connector":"gmail","tool":"send_message","arguments":{"to":["bob@example.com"]}}`},
+		{"an approved write is not a job's", `{"connector":"gmail","tool":"send_message","approved":true}`},
+		{"a read for another person is not a job's", `{"connector":"gmail","tool":"search_threads","mode":"read","person":"ana@example.com","groups":["sales"]}`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			w := f.Do("POST", "/api/admin/connector-policies/evaluate", tc.body, admin)
+			if w.Code != http.StatusOK {
+				t.Fatalf("%s: %d %s", tc.body, w.Code, w.Body)
+			}
+			if d := apitest.Decode[policyDecision](t, w); d.Effect != "allow" || d.Reason != "" || len(d.Rules) != 0 || d.Revision == "" {
+				t.Errorf("%s: %+v", tc.body, d)
+			}
+		})
+	}
+}

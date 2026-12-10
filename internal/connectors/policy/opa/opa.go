@@ -295,7 +295,7 @@ const inputSchema = `{
     "checkpoint": {"type": "string"},
     "phase": {"type": "string"},
     "who": {"type": "object", "additionalProperties": false, "properties": {
-      "person": {"type": "string"}, "groups": {"type": "array", "items": {"type": "string"}}}},
+      "person": {"type": "string"}, "email": {"type": "string"}, "groups": {"type": "array", "items": {"type": "string"}}}},
     "agent": {"type": "object", "additionalProperties": false, "properties": {
       "name": {"type": "string"}, "app": {"type": "string"}, "token": {"type": "string"}}},
     "where": {"type": "object", "additionalProperties": false, "properties": {
@@ -305,7 +305,13 @@ const inputSchema = `{
     "findings": {"type": "array", "items": {"type": "object", "additionalProperties": false, "properties": {
       "detector": {"type": "string"}, "path": {"type": "string"}}}},
     "approval": {"type": "object", "additionalProperties": false, "properties": {
-      "plan": {"type": "string"}, "by": {"type": "string"}}}
+      "plan": {"type": "string"}, "by": {"type": "string"}}},
+    "grant": {"type": "object", "additionalProperties": false, "properties": {
+      "plan": {"type": "string"}, "by": {"type": "string"}}},
+    "job": {"type": "object", "additionalProperties": false, "properties": {
+      "name": {"type": "string"}, "id": {"type": "string"}}},
+    "run": {"type": "object", "additionalProperties": false, "properties": {
+      "id": {"type": "string"}, "trigger": {"type": "string"}, "calls": {"type": "integer"}}}
   }
 }`
 

@@ -45,20 +45,30 @@ type Input struct {
 	// it is always empty; rules may already match on it.
 	Findings []Finding `json:"findings"`
 	// Approval is the approved plan being applied: set in PhaseApply only.
+	// A job's call never has it.
 	Approval *Approval `json:"approval,omitempty"`
+	// Grant, Job and Run are set only for a job's call, and mark it as one:
+	// the approved plan it runs under, the job and the run. An interactive
+	// call has none of them, so its input is what it was before they came.
+	Grant *Grant `json:"grant,omitempty"`
+	Job   *Job   `json:"job,omitempty"`
+	Run   *Run   `json:"run,omitempty"`
 }
 
-// Who is the person an agent acts for, and their groups.
+// Who is the person an agent acts for, and their groups. Email is set only
+// for a job's call: the owner's verified email as the grant copied it when
+// it was approved, never the person's current one.
 type Who struct {
 	Person string   `json:"person"`
+	Email  string   `json:"email,omitempty"`
 	Groups []string `json:"groups"`
 }
 
 // Agent is what made the call: the coding agent app's short and object
 // names (empty for a personal token) and the token. What the MCP client
 // calls itself is left out: the client chooses it, so no rule may rest on
-// it. A job's token never reaches the policy (connectors refuse it), so
-// there is no field for one.
+// it. For a job's call, Name and App are the agent that proposed the plan,
+// as recorded then, and Token is the job's connector token.
 type Agent struct {
 	Name  string `json:"name"`
 	App   string `json:"app"`
@@ -89,6 +99,27 @@ type Finding struct {
 type Approval struct {
 	Plan string `json:"plan"`
 	By   string `json:"by"`
+}
+
+// Grant is the approved plan a job's call runs under, and who approved it.
+type Grant struct {
+	Plan string `json:"plan"`
+	By   string `json:"by"`
+}
+
+// Job is the job making a call: its name and its row id.
+type Job struct {
+	Name string `json:"name"`
+	ID   string `json:"id"`
+}
+
+// Run is the run of a job making a call: its row id, what started it
+// ("schedule" or "manual"), and how many calls of this tool the run has had
+// forwarded so far, over all its attempts.
+type Run struct {
+	ID      string `json:"id"`
+	Trigger string `json:"trigger"`
+	Calls   int    `json:"calls"`
 }
 
 // Decision is a checker's answer. Reason is shown to the person on a deny.
