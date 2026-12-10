@@ -51,6 +51,10 @@ type Service struct {
 	// and whether some cannot be looked for yet. nil: none can, so log lines
 	// are withheld (see KnownFor).
 	SecretsOf func(ctx context.Context, owner string) (find func(text string) []redact.Span, unchecked bool, err error)
+	// Credentials, set in person mode, gives each call the person's token,
+	// tag headers and model; nil in shared mode, where every call goes with
+	// the configured key.
+	Credentials Credentials
 
 	once  sync.Once
 	cache *lru.Cache
@@ -156,9 +160,23 @@ func (s *Service) run(ctx context.Context, c call) outcome {
 		s.audit(c, Backend{}, "unavailable", provider.Usage{}, Dropped{})
 		return outcome{message: reasons.Msg(reasons.MsgAIUnavailable)}
 	}
+	var cred provider.Credential
+	if s.Credentials != nil {
+		cred, err = s.Credentials.For(ctx, c.feature)
+		if msg, result := credentialRefusal(err); msg != "" {
+			s.audit(c, b, result, provider.Usage{}, Dropped{})
+			return outcome{message: reasons.Msg(msg)}
+		}
+		// The person's model replaces the one the call would use when it
+		// names none or one not in their list, and is logged as the
+		// backend's.
+		b.Model = personModel(c, b, cred)
+		c.model = ""
+	}
 	req := provider.Request{
 		Model: modelOf(c, b), System: c.system, Untrusted: c.bundle.Text, Task: c.task,
 		Schema: schemaJSON, SchemaName: c.feature, MaxOutputTokens: s.maxOut(c),
+		Bearer: cred.Bearer, Headers: cred.Headers,
 	}
 	// The most one attempt can cost: a token per byte sent (a token is at
 	// least one byte), the provider's own framing, and the whole output.
@@ -183,7 +201,11 @@ func (s *Service) run(ctx context.Context, c call) outcome {
 		spent.InputTokens += resp.Usage.InputTokens
 		spent.OutputTokens += resp.Usage.OutputTokens
 		var rl *provider.RateLimitedError
+		var sl *provider.SpendLimitError
 		switch {
+		case errors.As(err, &sl):
+			s.audit(c, b, "spend_limit", spent, Dropped{})
+			return outcome{message: reasons.Msg(reasons.MsgAISpendLimit)}
 		case errors.As(err, &rl):
 			secs := int(math.Ceil(rl.RetryAfter.Seconds()))
 			s.audit(c, b, "busy", spent, Dropped{})
@@ -206,6 +228,33 @@ func (s *Service) run(ctx context.Context, c call) outcome {
 	}
 	s.audit(c, b, "invalid", spent, Dropped{})
 	return outcome{message: reasons.Msg(reasons.MsgAIInvalidAnswer)}
+}
+
+// credentialRefusal is the message and audit outcome for a credential
+// source's error; "" when there is none. The error is never logged: it
+// comes from the person's sign-in.
+func credentialRefusal(err error) (reasons.MessageCode, string) {
+	switch {
+	case err == nil:
+		return "", ""
+	case errors.Is(err, provider.ErrAccessBlocked):
+		return reasons.MsgAIAccessBlocked, "access_blocked"
+	case errors.Is(err, provider.ErrAccessOff):
+		return reasons.MsgAIAccessOff, "access_off"
+	}
+	return reasons.MsgAIUnavailable, "unavailable"
+}
+
+// personModel is the model a call sends in person mode: the one it names
+// when that is in the person's list, else the person's default model.
+func personModel(c call, b Backend, cred provider.Credential) string {
+	if c.model != "" && slices.Contains(cred.Models, c.model) {
+		return c.model
+	}
+	if cred.Model != "" {
+		return cred.Model
+	}
+	return modelOf(c, b)
 }
 
 // audit writes one line per call: who, which feature, what it cost and
@@ -263,6 +312,11 @@ func (s *Service) SelfTestResult(ctx context.Context) (provider.SelfTestResult, 
 // backend, and remembers the result. While one runs, a second call returns
 // at once with an empty result.
 func (s *Service) SelfTest(ctx context.Context) provider.SelfTestResult {
+	if s.Credentials != nil {
+		// Person mode: every call goes with a person's token, so there is
+		// no configured key to test and nobody to call as.
+		return provider.SelfTestResult{}
+	}
 	b, err := s.Backend(ctx)
 	if err != nil {
 		return provider.SelfTestResult{Err: err.Error()}
