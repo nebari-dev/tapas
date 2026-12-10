@@ -36,7 +36,7 @@ Copied verbatim from the spec.
 - `ui/openapi.json` and `ui/src/api/` are regenerated (`make openapi`, `cd ui && pnpm gen:api`) in the slice that changes an HTTP operation.
 - Names, exactly: token scope `connectors`; plan action id `job-connectors`; headers `Tapas-Run`, `Tapas-Run-Attempt`; helper flag `--run`; helper address `127.0.0.1:7690`, path `/mcp`; token bundle `<job>.job-connectors`; route `DELETE /api/jobs/{name}/connectors`; audit action `job.connectors.remove`; void reasons `job-changed`, `tool-mode-changed`, `owner-email-changed`; run reasons `ConnectorCallRefused`, `ConnectorNotConnected`, `OwnerSignInNeeded`; templates `recipient-is-owner` (`tool`), `repo-in-orgs` (`tool`, `orgs`), `max-calls-per-run` (`tool`, `n`); Rego package root for templates `tapas.job`.
 - Telemetry names: span `connector.call`; counter `tapas.connector.refusals`; attributes `tapas.job.name`, `tapas.job.id`, `tapas.run.id`, `tapas.connector`, `tapas.tool`, `tapas.tool.mode`, `tapas.outcome`, `tapas.policy.effect`, `error.type`. Never arguments, results, tokens or connector text.
-- Migration `internal/store/migrations/00030_job_run_connectors.sql`, both tables, schema exactly as the spec's SQL block.
+- Migration `internal/store/migrations/00031_job_run_connectors.sql`, both tables, schema exactly as the spec's SQL block.
 - Limits: 16 calls and 16 template uses per job; job rule evaluation timeout 2 s; at most 20 refusal rows per run and attempt; proposal rate limit per person: burst 5, one more every 10 s, answered 429 with `Retry-After`.
 - A job without `Connectors` gets the pod, token and behaviour it gets today, byte for byte (Journey 11).
 - Words a person reads come from `internal/reasons`; every Go test is table-driven with behaviour-named test functions; errors wrap with `%w`.
@@ -59,7 +59,7 @@ Copied verbatim from the spec.
 | 1 | Checks against live connectors and kind | tapas | #176 | - | none (rationale: check-only; confirms tool names, the native sidecar's effect on run outcome and a connector e2e path before code depends on them) |
 | 2 | Architecture registries for this change | tapas | #178 | Slice 1 | none (rationale: docs of promoted patterns and contracts as they are today) |
 | 3 | The `connectors` token scope | tapas | #179 | Slice 2 | none (rationale: a scope nothing mints yet; locks the security boundary first) |
-| 4 | The grant on the job row | tapas | tapas#4 | Slice 3 | 6 |
+| 4 | The grant on the job row | tapas | #180 | Slice 3 | 6 |
 | 5 | Refusal and call-count tables | tapas | tapas#5 | Slice 4 | none (rationale: storage the broker and controller use in later slices) |
 | 6 | Org rules see jobs | tapas | tapas#6 | Slice 5 | 5, 9 |
 | 7 | Built-in job rule templates | tapas | tapas#7 | Slice 6 | 3, 7 |
@@ -264,11 +264,15 @@ Merge order: tapas#1 -> tapas#2 -> ... -> tapas#18 (one stack; nothing merges be
 | postgres | `make test-postgres` | ok, including the concurrent `AddRunCall` test |
 | sqlc | `make generate-sql && git diff --exit-code internal/store` | no diff after generation |
 
-### Task 7: Migration 00030 and both tables' store methods
+**Evidence (2026-12-09, on 09f4455b):** unit: `go test -count=1 -race ./internal/store/...` ok for `store`, `dbtime`, `storetest` with `-skip TestScheduledBackupsRunAndPrune`; that test alone fails ("1 backups on disk after three runs with keep=2"), as it does on a clean checkout. postgres: `make test-postgres` exit 0, including `TestAddRunCallOneOfTwoConcurrentWins`. sqlc: `make generate-sql` then `git diff --exit-code internal/store` exit 0 (this machine has no `shasum`; run with a `sha256sum` shim, pinned checksum still checked). local: `make test-local` exit 0. Task 7 review (opus): migration equals the spec SQL plus a goose Down; spec compliant; 0 Critical, 0 Important, 6 Minor deferred in the ledger.
+
+**Checkpoint review:** (fable-reviewer, 2026-12-09) no blocking findings. C1 minor: a refusal or count written after its run was pruned or purged is never deleted (no foreign key, as the spec's SQL has it): accepted as a bounded limit and written in the contract entry; Task 15 refuses an unknown run before any write. C2 minor: refusal order follows the writing replica's clock and the cap keeps the first 20 to arrive: accepted and written in the contract (it changes which reason a failed run shows, never whether it fails). C3 minor: two concurrency tests and one `switch tc.name` were not table-driven: fixed. C4 minor: `personLockSQL`'s comment named only person locks: now names both users. Compare-and-set and the 20-row cap verified under concurrency on both engines.
+
+### Task 7: Migration 00031 and both tables' store methods
 **Rating:** complex
 
 **Files:**
-- Create: `internal/store/migrations/00030_job_run_connectors.sql`, `internal/store/queries/job_run_refusals.sql`, `internal/store/queries/job_run_calls.sql`, `internal/store/run_refusals.go`, `internal/store/run_calls.go`
+- Create: `internal/store/migrations/00031_job_run_connectors.sql`, `internal/store/queries/job_run_refusals.sql`, `internal/store/queries/job_run_calls.sql`, `internal/store/run_refusals.go`, `internal/store/run_calls.go`
 - Modify: `internal/store/jobs.go` (`PruneRuns`, `Purge` delete both tables' rows for the runs they remove), `internal/store/write.go` (add `RefuseRun` and `AddRunCall` to the list of writes that are not audited)
 - Test: `internal/store/run_refusals_test.go`, `internal/store/run_calls_test.go`
 
@@ -870,3 +874,6 @@ Merge order: tapas#1 -> tapas#2 -> ... -> tapas#18 (one stack; nothing merges be
 | 4 | 5 | Spec invariant "every `write` call has a template use" says nothing of how a use names its tool | `Validate` refuses a rule use without a string `params.tool`, and matches it to a call by the full `<slug>__<tool>` name | The only name the grant carries; short names collide across connectors | n/a (controller ruling, no contract change) |
 | 4 | 5 | Review Focus 2: "an `env` map ... canonical JSON (map keys sorted)" | `Env` is `[]EnvVar`; the digest hashes a copy sorted by `Name`, so env order alone does not void a grant | Saving the job form reorders env by name; an unchanged save must not void | n/a (controller ruling, no contract change) |
 | 4 | 6 | Spec (as first written): a grant always sets the mark to the plan's proposing agent | Q75: the mark moves to the proposing agent only when the grant changes what the job runs (or creates it); a connectors-only grant keeps the stored mark; rows 32 and 35 of `TestMadeByKeptThroughGrant` re-pinned to Q75 | Otherwise approving agent B's connectors-only plan would run agent A's code under B's limits | yes (2026-12-09) |
+| 5 | 7 | Migration `00030_job_run_connectors.sql` | `00031_job_run_connectors.sql`; spec and plan updated | `00030_plans_no_expiry.sql` reached main (PR #154) before the spec; open branches also claim `00031` (`feat/133-agent-jobs`), so the number is reset to main's next free one when the stack is rebased before merge | n/a (numbering only, SQL unchanged) |
+| 5 | 7 | Step 3: "Cap at 20 by counting in the same transaction" | Count and insert in one transaction plus a `pg_advisory_xact_lock` per run and attempt on Postgres (SQLite's immediate transactions already serialize) | A bare count under READ COMMITTED lets two writers pass 20 (observed 24 to 29 rows without the lock) | n/a (makes the plan's rule hold; no contract change) |
+| 5 | 7 | Interfaces: `RunRefusals` "ordered by `at`" | `ORDER BY at, id` | Deterministic order for equal `at` | n/a |

@@ -449,7 +449,7 @@ type RunRefusal struct {
 }
 ```
 
-Invariants: `Connectors` non-nil has at least one call; `Tool` values are unique; every `write` call has a template use; `Described` has one entry per template use; `Plan`, `ApprovedBy`, `ApprovedAt` and `RunsDigest` are set together; `OwnerEmail` is the owner's verified email at approval, empty when they have none. Persistence: `Connectors` rides in the job row's JSON beside the spec, as `MadeBy` does (`store.jobSpec`), so there is no migration for it. The two tables are one migration (`00030`):
+Invariants: `Connectors` non-nil has at least one call; `Tool` values are unique; every `write` call has a template use; `Described` has one entry per template use; `Plan`, `ApprovedBy`, `ApprovedAt` and `RunsDigest` are set together; `OwnerEmail` is the owner's verified email at approval, empty when they have none. Persistence: `Connectors` rides in the job row's JSON beside the spec, as `MadeBy` does (`store.jobSpec`), so there is no migration for it. The two tables are one migration (`00031`):
 
 ```sql
 CREATE TABLE job_run_refusals (
@@ -706,7 +706,7 @@ internal/
   workload/state.go                      ~ RunState.Attempt
   executor/kube/run.go                   ~ fills Attempt from the newest pod
   store/
-    migrations/00030_job_run_connectors.sql + (goose migration, both tables)
+    migrations/00031_job_run_connectors.sql + (goose migration, both tables)
     queries/job_run_refusals.sql, job_run_calls.sql + (sqlc, both engines)
     run_refusals.go, run_calls.go         + (one Go file per table)
     jobs.go                               ~ jobSpec carries Connectors; Grant; DropConnectors; PruneRuns and Purge take both tables' rows

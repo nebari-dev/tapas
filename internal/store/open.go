@@ -71,9 +71,11 @@ type Store struct {
 	// backup is chosen once in Open for the engine (backup.go).
 	backup backuper
 
-	// personLockSQL takes a person's write lock inside a transaction, given
-	// the key (lockPerson); "" for SQLite, whose write transactions already
-	// hold the database's write lock from their first statement.
+	// personLockSQL is a generic transaction advisory lock statement, given
+	// a key; "" for SQLite, whose write transactions already hold the
+	// database's write lock from their first statement. It has two users:
+	// person locks (lockPerson) and the job-run refusal cap
+	// (internal/store/run_refusals.go).
 	personLockSQL string
 
 	// nowMillisSQL is the database's clock as Unix milliseconds, an SQL
