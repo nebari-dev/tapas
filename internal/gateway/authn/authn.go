@@ -156,8 +156,14 @@ var _ OfflineKeeper = (*agenttoken.Broker)(nil)
 // workload token may: Deploy, the AgentDeployWrites; Model, call the
 // gateway's model endpoint; Trusted, act as its owner's read-write token
 // would, without asking (model.App.TrustedUntil), while it has that scope;
-// Frames, use the gateway's Frames endpoint (the template's agentFrames).
-type AgentCaps struct{ Deploy, Model, Trusted, Frames bool }
+// Frames, use the gateway's Frames endpoint (the template's agentFrames);
+// Agent, the template's agent, and Chat, the template's kind is chat, both
+// set only together with Model, so caps that were zero stay zero.
+type AgentCaps struct {
+	Deploy, Model, Trusted, Frames bool
+	Agent                          string
+	Chat                           bool
+}
 
 // capsOf is the caps of tok's app as tok holds them: trust never raises a
 // token's scope, so only a read-write token is Trusted. Frames is kept for
