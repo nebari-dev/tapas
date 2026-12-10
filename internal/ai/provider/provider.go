@@ -33,7 +33,8 @@ type Request struct {
 	// Bearer replaces the configured key for this call when set. It is a
 	// person's credential: never log it or put it in an error.
 	Bearer string
-	// Headers are added to this call (the usage tag headers).
+	// Headers are added to this call (the usage tag headers). They carry no
+	// credential: an Authorization entry is never sent.
 	Headers map[string]string
 }
 

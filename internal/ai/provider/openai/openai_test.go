@@ -17,6 +17,8 @@ import (
 	"testing"
 	"time"
 
+	sdk "github.com/openai/openai-go/v3"
+
 	"github.com/nebari-dev/javo/internal/ai/provider"
 )
 
@@ -227,6 +229,10 @@ func TestPerCallBearerAndHeaders(t *testing.T) {
 		{name: "bearer only", bearer: personBearer, wantAuth: "Bearer " + personBearer},
 		{name: "headers only", headers: tags, wantAuth: "Bearer k"},
 		{name: "neither", wantAuth: "Bearer k"},
+		{name: "an Authorization header never replaces the bearer", bearer: personBearer,
+			headers: map[string]string{"authorization": "Bearer other", "x-llm-usage-agent": "explain"}, wantAuth: "Bearer " + personBearer},
+		{name: "an Authorization header never replaces the configured key",
+			headers: map[string]string{"AUTHORIZATION": "Bearer other"}, wantAuth: "Bearer k"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			s, _, headers := capture(t, http.StatusOK, nil, chatOK)
@@ -240,6 +246,9 @@ func TestPerCallBearerAndHeaders(t *testing.T) {
 				t.Errorf("Authorization %q, want %q", got, tc.wantAuth)
 			}
 			for k, v := range tc.headers {
+				if strings.EqualFold(k, "Authorization") {
+					continue
+				}
 				if got := h.Values(k); len(got) != 1 || got[0] != v {
 					t.Errorf("%s %q, want %q", k, got, v)
 				}
@@ -314,6 +323,10 @@ func TestTooManyRequests(t *testing.T) {
 			}
 			if strings.Contains(err.Error(), personBearer) || strings.Contains(fmt.Sprintf("%+v", err), personBearer) {
 				t.Errorf("error carries the bearer: %v", err)
+			}
+			// The SDK error keeps the request and its Authorization header.
+			if errors.As(err, new(*sdk.Error)) {
+				t.Errorf("error keeps the SDK error, and with it the request: %v", err)
 			}
 		})
 	}

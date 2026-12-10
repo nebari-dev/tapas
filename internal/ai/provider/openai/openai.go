@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"strings"
 	"sync/atomic"
 	"time"
 
@@ -109,10 +110,14 @@ func (a *adapter) call(ctx context.Context, req provider.Request, schema map[str
 
 // callOptions are the request's own headers and, when set, its bearer in
 // place of the configured key. None in shared mode, so the request is as
-// before.
+// before. A header named Authorization is skipped: only Bearer or the
+// configured key authenticates a call.
 func callOptions(req provider.Request) []option.RequestOption {
 	var opts []option.RequestOption
 	for k, v := range req.Headers {
+		if strings.EqualFold(k, "Authorization") {
+			continue
+		}
 		opts = append(opts, option.WithHeader(k, v))
 	}
 	if req.Bearer != "" {
@@ -138,5 +143,7 @@ func classify(err error) error {
 	case apiErr.StatusCode >= 500:
 		return fmt.Errorf("%w: status %d", provider.ErrUnavailable, apiErr.StatusCode)
 	}
-	return fmt.Errorf("openai: status %d: %w", apiErr.StatusCode, err)
+	// The SDK error keeps the request, whose Authorization header may hold a
+	// person's bearer, so it is not kept in the chain.
+	return fmt.Errorf("openai: status %d", apiErr.StatusCode)
 }
