@@ -216,6 +216,13 @@ Merge order: pack PRs merge in slice order once Slice 18's journeys pass and a p
 | models | a chat message in Tapas and `curl` with an API key to `llm.<domain>` | both 200 |
 | usage | the usage console shows the two calls | present, attributed as before |
 
+**Evidence (2026-12-10, after powershift#56 merged at 3d460da):**
+| Step | Result |
+|---|---|
+| sync | `Synced Healthy`; Argo revisions `70a851db` (pack chart) and `3d460daa` (powershift); all pack pods run `sha-aebc0db` (frontend, key-manager, operator, usage-console, openmeter-setup jobs) |
+| models | Tapas chat message answered (19:30 UTC); API-key `curl` to `llm.powershift.openteams.app/v1/chat/completions` with `moonshotai/kimi-k3`: `200` (19:33 UTC) |
+| usage | OpenMeter `llm_requests` grouped by user, access_path, response_code, model: 19:30 and 19:33 rows `api_key 200 moonshotai/kimi-k3` under the user; the mem0 service account's `jwt` calls also attributed as before |
+
 ### Task 4: Pin the current pack release on powershift
 **Rating:** complex
 
