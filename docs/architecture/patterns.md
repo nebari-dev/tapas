@@ -198,6 +198,7 @@ Errors a person sees come from the reasons catalog (`internal/reasons/catalog.go
 
 ### Org rules are `deny` and `require_approval` partial sets with METADATA title and description, compiled strict against a closed input schema, with the built-ins that reach outside the gateway removed; anything that is not a well-formed answer denies
 `internal/connectors/policy/opa/opa.go:7-22`, `:270-316`, `internal/connectors/policy/policy.go:145-163`
+Job rule templates follow it in their own compiler: `deny` partial sets only (no `require_approval`), the same input schema, strict mode and removed built-ins, read only `input` and `data.params`, and `policy.EvaluateJob` fails closed the same way (`internal/connectors/policy/opa/jobrules.go:81-197`, `internal/connectors/policy/policy.go:224-247`).
 **Confirmed:** 2026-12-04 (spec: docs/superpowers/specs/2026-12-04-job-connector-calls-design.md)
 
 ### A job's token is made by the controller, kept in a bundle of the job, and is live only while a `token.JobCheck` says the job still wants a token of that scope

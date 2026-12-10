@@ -13,3 +13,18 @@ func SetDescribeRuleHook(cleanup func(func()), hook func(title string)) {
 	}
 	cleanup(func() { describeRuleHook = old })
 }
+
+// NewJobRulesFrom is NewJobRules over files (name to Rego) in place of the
+// embedded templates.
+func NewJobRulesFrom(c JobConfig, files map[string]string) (*JobRules, error) {
+	return newJobRules(c, files)
+}
+
+// JobTemplateSources is the embedded templates, test files left out.
+func JobTemplateSources(t interface{ Fatal(...any) }) map[string]string {
+	files, err := embeddedTemplates()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return files
+}

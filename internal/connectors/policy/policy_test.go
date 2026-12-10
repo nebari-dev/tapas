@@ -92,3 +92,68 @@ func TestInteractiveInputIsUnchanged(t *testing.T) {
 		})
 	}
 }
+
+// fixedJob is a JobChecker that answers CheckJob with d and err.
+type fixedJob struct {
+	d   policy.Decision
+	err error
+}
+
+func (f fixedJob) Describe(context.Context, []policy.JobRuleUse, []policy.UsedTool) ([]policy.Rule, error) {
+	return nil, nil
+}
+
+func (f fixedJob) Derive(context.Context, []policy.JobRuleUse, string) ([]policy.Example, error) {
+	return nil, nil
+}
+
+func (f fixedJob) CheckJob(context.Context, []policy.JobRuleUse, policy.Input) (policy.Decision, error) {
+	return f.d, f.err
+}
+
+// EvaluateJob fails closed like Evaluate, and a job rule never asks for
+// approval: nobody is there to give it.
+func TestEvaluateJobFailsClosed(t *testing.T) {
+	uses := []policy.JobRuleUse{{Template: "max-calls-per-run", Params: json.RawMessage(`{"tool":"gmail__send_message","n":1}`)}}
+	for _, tc := range []struct {
+		name   string
+		c      policy.JobChecker
+		uses   []policy.JobRuleUse
+		effect policy.Effect
+		reason string // empty: any non-empty reason; "-": not checked
+	}{
+		{"allow passes", fixedJob{d: policy.Decision{Effect: policy.Allow}}, uses, policy.Allow, "-"},
+		{"deny keeps its reason", fixedJob{d: policy.Decision{Effect: policy.Deny, Reason: "too many calls"}}, uses, policy.Deny, "too many calls"},
+		{"deny without a reason gets one", fixedJob{d: policy.Decision{Effect: policy.Deny}}, uses, policy.Deny, ""},
+		{"an error denies", fixedJob{d: policy.Decision{Effect: policy.Allow}, err: errors.New("timed out")}, uses, policy.Deny, ""},
+		{"require_approval denies", fixedJob{d: policy.Decision{Effect: policy.RequireApproval, Reason: "ask"}}, uses, policy.Deny, ""},
+		{"an unknown effect denies", fixedJob{d: policy.Decision{Effect: "maybe"}}, uses, policy.Deny, ""},
+		{"an empty effect denies", fixedJob{}, uses, policy.Deny, ""},
+		{"a nil checker with a use denies", nil, uses, policy.Deny, ""},
+		{"a nil checker with no use allows", nil, nil, policy.Allow, "-"},
+		{"no use allows without asking", fixedJob{err: errors.New("not asked")}, nil, policy.Allow, "-"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			d := policy.EvaluateJob(context.Background(), tc.c, tc.uses, policy.Input{Where: policy.Where{Connector: "gmail", Tool: "send_message"}})
+			if d.Effect != tc.effect {
+				t.Fatalf("effect %q, want %q", d.Effect, tc.effect)
+			}
+			switch {
+			case tc.reason == "-":
+			case tc.reason == "" && d.Reason == "":
+				t.Fatal("denied without a reason")
+			case tc.reason != "" && d.Reason != tc.reason:
+				t.Fatalf("reason %q, want %q", d.Reason, tc.reason)
+			}
+		})
+	}
+}
+
+// An error's text never reaches the reason of a job's refused call.
+func TestEvaluateJobDoesNotLeakTheError(t *testing.T) {
+	uses := []policy.JobRuleUse{{Template: "max-calls-per-run", Params: json.RawMessage(`{}`)}}
+	d := policy.EvaluateJob(context.Background(), fixedJob{err: errors.New("token xoxb-123")}, uses, policy.Input{})
+	if d.Reason == "" || strings.Contains(d.Reason, "xoxb") {
+		t.Fatalf("reason %q", d.Reason)
+	}
+}

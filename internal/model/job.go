@@ -233,7 +233,8 @@ type JobRuleExample struct {
 	Title     string          `json:"title"`
 	Tool      string          `json:"tool"`
 	Arguments json.RawMessage `json:"arguments"`
-	Expect    string          `json:"expect"` // "allowed" or "denied"
+	Expect    string          `json:"expect"`          // "allowed" or "denied"
+	Calls     int             `json:"calls,omitempty"` // the input.run.calls it is evaluated with (Q77)
 }
 
 // RunRefusal is one connector call Tapas refused for a run.

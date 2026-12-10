@@ -688,3 +688,37 @@ spec:
   selector: {app: fakeconnector}
   ports: [{name: http, port: 80, targetPort: http}]
 ```
+
+## C5: do three templates cover the guardrails jobs need? (Design Risks, Task 9)
+
+Asked by the Design Risks row "Three templates cover the guardrails agents
+actually need": write the job rules for the spec's two Intent examples and
+three more real requests with the three templates only (Q62), and count how
+many end with `max-calls-per-run` as the only rule on a `write` tool (Q70
+lets such a tool through with a cap alone). Done 2026-12-09 on paper against
+`policy.JobTemplates()` (`internal/connectors/policy/jobtemplates.go`); no
+call was made. Modes are the catalogue's defaults
+(`internal/connectors/catalog/catalog.json`: any tool not listed there is
+`write`), and, where it differs, powershift's admin settings from C1. Tool
+names outside C1's GitHub and Gmail tables (Slack, Google Calendar) are
+assumed, not checked against a live server; they matter only in that no
+template covers them.
+
+| # | Request | Calls (mode) | Template uses | Cap is the only rule on a write tool? |
+|---|---|---|---|---|
+| 1 | Intent: "every night at 3am, refresh my checklist with my GitHub reviews" (assumed: the checklist is an issue in `nebari-dev/tapas`; reviews from a search for `review-requested:@me`) | `github__search_pull_requests` (read in the catalogue; **write** on powershift, C1), `github__issue_write` (write) | `issue_write`: `repo-in-orgs` `orgs: ["nebari-dev"]`, `max-calls-per-run` `n: 1`. `search_pull_requests`: no argument-checking template (search tools are excluded, C1), so on powershift `max-calls-per-run` `n: 5` alone | catalogue modes: no; powershift modes: **yes** (`search_pull_requests`) |
+| 2 | Intent: "every Monday at 8am, email me my focus areas for the week" (focus areas from my open issues) | `github__list_issues` (read), `gmail__send_message` (write) | `send_message`: `recipient-is-owner`, `max-calls-per-run` `n: 1` | no |
+| 3 | "Every weekday at 9, post yesterday's merged pull requests of nebari-dev/tapas to the team's Slack channel" | `github__list_pull_requests` (read in the catalogue; write on powershift), `slack__<post message>` (write: Slack lists no modes) | `list_pull_requests` on powershift: `repo-in-orgs` `orgs: ["nebari-dev"]`. Slack: no template covers it, so `max-calls-per-run` `n: 1` alone | **yes** (the Slack post) |
+| 4 | "Every night, add the day's merged pull requests to CHANGELOG.md in openteams-ai/docs and open a pull request" | `github__list_pull_requests`, `github__create_branch`, `github__create_or_update_file`, `github__create_pull_request` (all write except the list in the catalogue) | `repo-in-orgs` `orgs: ["openteams-ai"]` on each write, plus `max-calls-per-run` `n: 1` on `create_pull_request` | no |
+| 5 | "Every morning at 7, label the newsletters in my inbox 'Read later'" | `gmail__search_threads` (read), `gmail__label_thread` (write) | `label_thread`: `recipient-is-owner` does not cover it (it sends nothing), so `max-calls-per-run` `n: 50` alone | **yes** (`label_thread`) |
+
+Outcome: with powershift's modes, **3 of the 5** requests (1, 3 and 5) end
+with `max-calls-per-run` as the only rule on a write tool; with the
+catalogue's default modes, **2 of the 5** (3 and 5), because request 1's
+search tool is then `read`. In each case the tool is one no argument-checking template
+covers: a connector Tapas has no template for (Slack), a Gmail tool that
+sends nothing (`label_thread`), or a GitHub search tool. Their arguments are
+not checked: the cap is the only guardrail, and the approval page must say
+so plainly (Design Risks row). The two Intent examples are covered with an
+argument check on every write tool except, on powershift, the review search
+of the first, which only reads but is set to `write` there.
