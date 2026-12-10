@@ -1,10 +1,12 @@
 import type { DynamicToolUIPart, ReasoningUIPart, TextUIPart } from 'ai'
+import { Brain } from 'lucide-react'
 import { type ReactNode, useEffect, useRef, useState } from 'react'
 import { type LinkSafetyConfig, Streamdown } from 'streamdown'
 import { Step, StepContent, StepHeader, StepLive, StepLiveSlot } from '@/components/ai-elements/step'
 import { Work, WorkContent, WorkHeader } from '@/components/ai-elements/work'
-import { type GroupKind, STATE_SAID, WAITING, WORKING, groupKind, thinkingTitle, thinkingTopic, workSummary } from './steps'
-import { type Live, StepGroup, ToolStep, useToolLive, waits } from './ToolCall'
+import type { MarkState } from '@/components/HubMark'
+import { type GroupKind, STATE_SAID, WAITING, WORKING, groupKind, thinkingTitle, thinkingTopic, workSummary, workedFor } from './steps'
+import { type Live, StepGroup, StepIcon, ToolStep, useToolLive, waits } from './ToolCall'
 
 /** A part of a reply that is work behind it: pi's reasoning, or a tool call. */
 export type StepPart = ReasoningUIPart | DynamicToolUIPart
@@ -26,7 +28,7 @@ function runs(p: WorkPart, streaming: boolean): boolean {
 function ThinkingStep({ part, links }: { part: ReasoningUIPart; links: LinkSafetyConfig }) {
   return (
     <Step>
-      <StepHeader title={thinkingTitle(false)} said={STATE_SAID.done} />
+      <StepHeader icon={<StepIcon icon={Brain} />} title={thinkingTitle(false)} said={STATE_SAID.done} />
       <StepContent>
         <div className="work-step-thought">
           <Streamdown linkSafety={links}>{part.text}</Streamdown>
@@ -142,7 +144,9 @@ function Now({ step, over }: { step: { part: WorkPart; key: string } | undefined
  * so nothing flashes by. What pi says to the person between steps is in the
  * block too, where pi said it, so the block reads in the order things
  * happened. Once the reply is done the block closes to its header, which
- * says what was done; a reply loaded from history is the same, closed.
+ * says how long pi worked when the reply was written on screen ("Worked
+ * for 1m 25s"), and what was done for a reply loaded from history, which
+ * carries no times; either is closed.
  * Approval cards and policy notices are not in here (ToolNotice): a change
  * held for approval ends the block, the reply shows its card under it, and
  * what pi does once the person decided is the reply's next block. While pi
@@ -153,6 +157,7 @@ export function WorkSteps({
   parts,
   streaming,
   answering = false,
+  mark,
   links,
   say,
 }: {
@@ -161,6 +166,8 @@ export function WorkSteps({
   streaming: boolean
   /** Pi writes the reply's text now: the work is over, though the reply still streams. */
   answering?: boolean
+  /** The agent's ring beside the header: this block is the reply's current line. */
+  mark?: MarkState
   links: LinkSafetyConfig
   /** Draws what pi said between steps, as the reply draws its text. */
   say?: (text: string) => ReactNode
@@ -172,9 +179,20 @@ export function WorkSteps({
   // Pi waits for the person: the block's last step is a call held open for their decision.
   const end = parts.at(-1)
   const waiting = streaming && running.length === 0 && end?.type === 'dynamic-tool' && waits(end)
+  // How long pi worked in this block, when it was written while on screen.
+  const began = useRef<number>(undefined)
+  const took = useRef<number>(undefined)
+  if (streaming) {
+    began.current ??= Date.now()
+    took.current = undefined
+  } else if (began.current !== undefined) {
+    took.current = Date.now() - began.current
+    began.current = undefined
+  }
+  const summary = took.current !== undefined ? workedFor(took.current) : workSummary(parts.filter(isStep).map((p) => (p.type === 'reasoning' ? undefined : p.toolName)))
   return (
-    <Work open={picked ?? streaming} onOpenChange={setPicked}>
-      <WorkHeader working={streaming} workingText={waiting ? WAITING : WORKING} summary={workSummary(parts.filter(isStep).map((p) => (p.type === 'reasoning' ? undefined : p.toolName)))} />
+    <Work open={picked ?? streaming} onOpenChange={setPicked} data-working={streaming || undefined}>
+      <WorkHeader working={streaming} workingText={waiting ? WAITING : WORKING} summary={summary} mark={mark} />
       <WorkContent>
         {rowsOf(done).map((row) => {
           const said = 'kind' in row || row.part.type !== 'text' ? undefined : row.part.text

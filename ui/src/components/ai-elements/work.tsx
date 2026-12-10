@@ -6,17 +6,18 @@ import {
   CollapsibleTrigger,
 } from "@/components/ui/collapsible";
 import { cn } from "@/lib/utils";
-import { HubMark } from "@/components/HubMark";
+import { HubMark, type MarkState } from "@/components/HubMark";
 import { ChevronRightIcon } from "lucide-react";
 import type { ComponentProps } from "react";
 import { PANEL_MOTION } from "./motion";
 import { Shimmer } from "./shimmer";
 
 /**
- * The work behind a reply, as the Intelligence Hub draws it: one header
- * over all of the reply's steps. While the reply is written the header says
- * so and the steps show under it; once done it is one quiet line that says
- * what was done, and a click shows the steps again.
+ * The work behind a reply, as the Intelligence Hub draws it ("Worked for"):
+ * one header over all of the reply's steps. While the reply is written the
+ * header says so and the steps show under it; once done it is one quiet
+ * line that says what was done, and a click shows the steps again, with a
+ * rule under them before the answer.
  */
 export type WorkProps = ComponentProps<typeof Collapsible>;
 
@@ -31,13 +32,19 @@ export type WorkHeaderProps = {
   workingText: string;
   /** What the steps did, once the reply is done. */
   summary: string;
+  /**
+   * The agent's ring, in the gutter beside the header, when this line is
+   * the reply's current one: pi works, or the reply ended with no answer
+   * under its steps. Left out, the ring is beside the answer.
+   */
+  mark?: MarkState;
   className?: string;
 };
 
-export const WorkHeader = ({ working, workingText, summary, className }: WorkHeaderProps) => (
+export const WorkHeader = ({ working, workingText, summary, mark, className }: WorkHeaderProps) => (
   <CollapsibleTrigger className={cn("work-head", className)}>
-    {/* The Hub mark spins while pi works, then closes its ring when the reply is done. */}
-    <HubMark className="hub-mark work-mark" state={working ? "thinking" : "done"} />
+    {/* The ring spins while pi works, then closes when the reply is done. */}
+    {mark && <HubMark className="hub-mark reply-mark" state={mark} />}
     {working ? (
       <Shimmer as="span" duration={1}>
         {workingText}

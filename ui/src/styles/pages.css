@@ -767,30 +767,41 @@ p.sub.con-setup{margin:0 0 16px}
 .chat-suggestion .tone-green{color:var(--tone-green)}
 .chat-suggestion .tone-navy{color:var(--tone-navy)}
 /* The work behind a reply: one header ("Working…", then what was done) over its steps. Closed, it is one quiet line. */
-.work{margin-bottom:12px}
-.work-head{display:inline-flex;align-items:center;gap:8px;max-width:100%;padding:0;border:0;background:none;color:var(--text-2);font:inherit;font-size:var(--fs-xs);font-weight:500;line-height:20px;text-align:left;cursor:pointer;border-radius:var(--radius-sm)}
+/* A reply keeps a gutter for the agent's ring, which sits beside the reply's current line; everything else is in the text column. */
+/* The gutter is padding of each part of the reply, not of the reply: the message's content clips what leaves it. */
+.chat-log .is-assistant{--reply-gutter:40px}
+.chat-log .is-assistant>*{padding-left:var(--reply-gutter)}
+.reply-line,.work{position:relative;min-width:0}
+.reply-mark{position:absolute;top:0;left:calc(-1 * var(--reply-gutter));width:24px;height:24px}
+.reply-text{font-size:var(--fs-md);line-height:24px}
+@media (max-width:600px){.chat-log .is-assistant{--reply-gutter:32px}.reply-mark{top:2px;width:20px;height:20px}}
+.work-head{display:inline-flex;align-items:center;gap:6px;max-width:100%;min-height:24px;padding:0;border:0;background:none;color:var(--text-2);font:inherit;font-size:var(--fs-heading);font-weight:400;line-height:20px;text-align:left;cursor:pointer;border-radius:var(--radius-sm)}
 .work-head:hover{color:var(--text)}
 .work-head:focus-visible,.work-step-head:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
-.work-mark{width:16px;height:16px;flex:none}
 .work-chevron,.work-step-chevron{width:14px;height:14px;flex:none;color:var(--text-3);transition:transform var(--duration-base) var(--ease-standard)}
+.work-step-chevron{width:13px;height:13px}
 .work-head[data-panel-open] .work-chevron,.work-step-head[data-panel-open] .work-step-chevron{transform:rotate(90deg)}
 @media (prefers-reduced-motion:reduce){.work-chevron,.work-step-chevron{transition:none}}
-/* The steps hang off a rule under the mark. */
-.work-steps{display:grid;grid-template-columns:minmax(0,1fr);gap:6px;margin:8px 0 4px 7px;padding-left:16px;border-left:1px solid var(--border)}
+/* The steps and what pi said between them, in the order they happened, then a rule before the answer. */
+.work-steps{display:grid;grid-template-columns:minmax(0,1fr);gap:16px;padding-top:16px}
+.work:not([data-working]) .work-steps::after{content:"";height:1px;background:var(--border-subtle)}
 /* A step: one line that says what pi did; a click opens its detail. */
 .work-step{min-width:0}
-.work-step-head{display:inline-flex;align-items:center;gap:8px;max-width:100%;min-height:24px;padding:2px 0;border:0;background:none;color:var(--text-2);font:inherit;font-size:var(--fs-xs);line-height:20px;text-align:left;cursor:pointer;border-radius:var(--radius-sm)}
+.work-step-head{display:inline-flex;align-items:center;gap:10px;max-width:100%;min-height:22px;padding:0;border:0;background:none;color:var(--text-2);font:inherit;font-size:var(--fs-sm);font-weight:500;line-height:20px;text-align:left;cursor:pointer;border-radius:var(--radius-sm)}
 .work-step-head:hover,.work-step-head[data-running]{color:var(--text)}
+/* The tile before a step's title: an icon, or the logo of the service called. */
+.work-step-icon{display:grid;place-items:center;width:22px;height:22px;flex:none;border-radius:var(--radius-sm)}
 .work-step-title{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .work-step-mode,.work-step-state{flex:none;font-size:var(--fs-2xs);line-height:18px;color:var(--text-3)}
 .work-step-state.error{color:var(--err)}
 .work-step-state.warn{color:var(--warn)}
-.work-step-body{color:var(--text);overflow-wrap:anywhere}
+/* A step's detail hangs off a rule under its icon. */
+.work-step-body{margin-top:12px;padding:4px 0 4px 24px;border-left:2px solid var(--border);color:var(--text);overflow-wrap:anywhere}
 .work-step-body pre,.work-step-body pre code{white-space:pre-wrap;overflow-wrap:anywhere}
 .work-step-part{display:grid;grid-template-columns:minmax(0,1fr);gap:6px;padding:6px 0}
 .work-step-label{margin:0;font-size:var(--fs-3xs);font-weight:500;line-height:16px;color:var(--text-2)}
 .work-step-error{color:var(--err)}
-.work-step-thought{padding:4px 0 6px;color:var(--text-2);font-size:var(--fs-xs);line-height:20px}
+.work-step-thought{color:var(--text-2);font-size:var(--fs-xs);line-height:20px}
 /* The live box: the step running now, in place of its line. What pi is doing on the left, what it writes on the right as it comes in. It keeps its height; the writing follows its newest line and fades at the edge. */
 .work-live{height:120px;margin:2px 0;border-radius:var(--radius-xl);background:var(--accent-soft);overflow:hidden}
 /* The words of the step shown. The box stays while a new step's words fade in. */
@@ -806,7 +817,7 @@ p.sub.con-setup{margin:0 0 16px}
 /* A step's line arriving while pi works: it opens and fades in, so the box under it moves down instead of jumping. */
 .work-row{min-width:0}
 /* What pi said between steps, in the block where pi said it, as the reply's text reads. */
-.work-said{min-width:0;padding:6px 0}
+.work-said{min-width:0}
 .work-said-in{animation:work-fade var(--duration-base) var(--ease-standard)}
 /* The answer of a reply just written: it was in the block while pi worked, and steps out as the block closes. */
 .work-answer{animation:work-answer var(--duration-base) var(--ease-standard)}
@@ -832,8 +843,8 @@ p.sub.con-setup{margin:0 0 16px}
 .file-viewer-code{border:0;border-top:1px solid var(--border);border-radius:0}
 .work-step-body .file-viewer-code pre{max-height:400px;padding:12px;font-size:var(--fs-2xs);line-height:20px;white-space:pre;overflow-wrap:normal}
 .work-step-body .file-viewer-code pre code{white-space:pre;overflow-wrap:normal}
-/* Several steps of one kind in a row, opened: their cards or lines, hung off a rule of their own. */
-.work-group{display:grid;grid-template-columns:minmax(0,1fr);gap:8px;margin:6px 0 4px 3px;padding-left:16px;border-left:1px solid var(--border)}
+/* Several steps of one kind in a row, opened: their cards or lines, in the step's detail. */
+.work-group{display:grid;grid-template-columns:minmax(0,1fr);gap:8px}
 .work-group-file{display:grid;grid-template-columns:minmax(0,1fr);gap:4px}
 .file-viewer-code pre:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
 /* The user's message: its paragraph sits in the bubble's padding, with no margin of its own. */

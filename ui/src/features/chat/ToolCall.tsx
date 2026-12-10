@@ -1,4 +1,5 @@
 import type { DynamicToolUIPart } from 'ai'
+import { FilePen, FileText, type LucideIcon, Search, SquareTerminal, Wrench } from 'lucide-react'
 import { type ReactNode, useState } from 'react'
 import { Link } from 'react-router'
 import type { Plan } from '../../api'
@@ -13,6 +14,21 @@ import { ApprovalCard } from '../approvals/ApprovalCard'
 import { useToast } from '../approvals/parts'
 import { languageOf } from '../files/fileKind'
 import { type GroupKind, STATE_SAID, STATE_SHOWN, type StepFile, type StepState, failedShown, fileMeta, groupTitle, stepCaption, stepFile, stepTitle } from './steps'
+
+/** The icon of each of pi's own tools, before its step's title. */
+const TOOL_ICONS: Record<string, LucideIcon> = { read: FileText, write: FilePen, edit: FilePen, bash: SquareTerminal, grep: Search, find: Search, ls: Search }
+
+/** The icon of a group of steps of one kind. */
+const GROUP_ICONS: Record<GroupKind, LucideIcon> = { read: FileText, write: FilePen, edit: FilePen, run: SquareTerminal, look: Search }
+
+/** The tile before a step's title: an icon, or the logo of the service called. */
+export function StepIcon({ icon: Icon, children }: { icon?: LucideIcon; children?: ReactNode }) {
+  return (
+    <span className="work-step-icon" aria-hidden="true">
+      {Icon ? <Icon size={17} /> : children}
+    </span>
+  )
+}
 
 /** The start of the name pi gives a tool of Tapas's MCP endpoint (pi-setup.mjs names the server tapas). */
 const TAPAS = 'mcp__tapas__'
@@ -194,7 +210,7 @@ export function ToolStep({ part }: { part: DynamicToolUIPart }) {
         said={STATE_SAID[state]}
         shown={STATE_SHOWN[state]}
         tone={state === 'failed' ? 'error' : state === 'stopped' || state === 'declined' ? 'quiet' : 'warn'}
-        icon={conn ? <ConnectorLogo catalogId={conn.catalogId} inline /> : undefined}
+        icon={conn ? <StepIcon><ConnectorLogo catalogId={conn.catalogId} inline /></StepIcon> : <StepIcon icon={TOOL_ICONS[part.toolName] ?? Wrench} />}
         extra={reads && <span className="work-step-mode">{reads}</span>}
       />
       <StepContent>
@@ -237,7 +253,7 @@ export function StepGroup({ kind, parts }: { kind: GroupKind; parts: DynamicTool
   let opened = false
   return (
     <Step open={picked ?? false} onOpenChange={setPicked}>
-      <StepHeader title={groupTitle(kind, parts.length, false)} said={[STATE_SAID.done, failed].filter(Boolean).join(', ')} shown={failed} tone="error" />
+      <StepHeader icon={<StepIcon icon={GROUP_ICONS[kind]} />} title={groupTitle(kind, parts.length, false)} said={[STATE_SAID.done, failed].filter(Boolean).join(', ')} shown={failed} tone="error" />
       <StepContent>
         <div className="work-group">
           {parts.map((p) => {

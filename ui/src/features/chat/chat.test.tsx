@@ -635,7 +635,10 @@ describe('The chat at /chat', () => {
     go.close()
     // Done: the text after the last step is the answer, under the block.
     await waitFor(() => expect(screen.getByText('Made app.py.').closest('.work-steps')).toBeNull())
-    const done = await screen.findByRole('button', { name: 'Thought and wrote a file' })
+    const done = await screen.findByRole('button', { name: /^Worked for \d+s$/ })
+    // The ring is beside the answer, closed.
+    expect(screen.getByText('Made app.py.').closest('.reply-line')?.querySelector('.reply-mark')?.getAttribute('data-state')).toBe('done')
+    expect(done.querySelector('.reply-mark')).toBeNull()
     await waitFor(() => expect(done.getAttribute('aria-expanded')).toBe('false'))
     expect(document.querySelector('.work-live')).toBeNull()
   })
@@ -695,8 +698,8 @@ describe('The chat at /chat', () => {
       { type: 'start-step' },
       { type: 'tool-input-available', toolCallId: 'c2', toolName: 'bash', input: { command: 'ls' }, dynamic: true },
     )
-    // What pi does next is a new block, under the card; the first one closes to what was done.
-    const first = await screen.findByRole('button', { name: 'Used a tool' })
+    // What pi does next is a new block, under the card; the first one closes to how long it took.
+    const first = await screen.findByRole('button', { name: /^Worked for \d+s$/ })
     await waitFor(() => expect(first.getAttribute('aria-expanded')).toBe('false'))
     const next = await screen.findByRole('button', { name: 'Working…' })
     expect(first.compareDocumentPosition(card) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
