@@ -56,7 +56,7 @@ Copied verbatim from the spec.
 ## Slice Map
 | # | Slice | Repos | PRs | Depends on | Journeys |
 |---|---|---|---|---|---|
-| 1 | Checks against live connectors and kind | tapas | tapas#1 | - | none (rationale: check-only; confirms tool names, the native sidecar's effect on run outcome and a connector e2e path before code depends on them) |
+| 1 | Checks against live connectors and kind | tapas | #176 | - | none (rationale: check-only; confirms tool names, the native sidecar's effect on run outcome and a connector e2e path before code depends on them) |
 | 2 | Architecture registries for this change | tapas | tapas#2 | Slice 1 | none (rationale: docs of promoted patterns and contracts as they are today) |
 | 3 | The `connectors` token scope | tapas | tapas#3 | Slice 2 | none (rationale: a scope nothing mints yet; locks the security boundary first) |
 | 4 | The grant on the job row | tapas | tapas#4 | Slice 3 | 6 |
@@ -140,6 +140,8 @@ Merge order: tapas#1 -> tapas#2 -> ... -> tapas#18 (one stack; nothing merges be
 |---|---|---|
 | entries | `grep -c '^### ' docs/architecture/patterns.md docs/architecture/contracts.md` | patterns 35 + 8 = 43; contracts grows by 8 |
 | lint | `python3 -I ~/.claude/skills/program-design-slices/lint-slices.py docs/superpowers/plans/2026-12-08-job-connector-calls.md --spec docs/superpowers/specs/2026-12-04-job-connector-calls-design.md` | exit 0 |
+
+**Evidence (2026-12-08, staged on 63693074):** entries: patterns 45, contracts 80. The base after the rebase onto main had patterns 37 (not 35) and contracts 72, so each file gains 8, as planned. Lint: exit 0. Task 3 review: one fix round, which re-verified all 16 citations against the rebased code (for example, `Caller` now lists `Frames`, `ServiceToken` and `Notify`); re-review ADDRESSED. No secrets or emails in the added lines; 0 em dashes. No checkpoint review, because the slice has no complex task.
 
 ### Task 3: Write the promoted entries
 **Rating:** routine
