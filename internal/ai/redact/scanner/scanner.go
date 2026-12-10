@@ -26,10 +26,16 @@ type Scanner struct {
 	d  *detect.Detector
 }
 
-// New loads gitleaks' default rules. Call it once at start-up: the
-// rules are parsed through viper's global instance.
+// loading serializes rule loading: gitleaks parses its rules through
+// viper's global instance, which has no lock of its own.
+var loading sync.Mutex
+
+// New loads gitleaks' default rules. Call it once at start-up; it is safe to
+// call from several goroutines.
 func New() (*Scanner, error) {
+	loading.Lock()
 	d, err := detect.NewDetectorDefaultConfig()
+	loading.Unlock()
 	if err != nil {
 		return nil, err
 	}
