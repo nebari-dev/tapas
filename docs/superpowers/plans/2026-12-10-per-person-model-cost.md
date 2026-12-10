@@ -44,8 +44,8 @@ Copied verbatim from the spec.
 - Model ids are matched exactly (no case folding, no aliasing).
 - No credential (Keycloak token, API key, offline token) is ever logged, stored, put in an error, or pasted into a plan, PR or issue; decoded claims only.
 - Tapas: migration `internal/store/migrations/00032_person_models.sql` (the next free number on main today; take the next free one if main has moved); `person_models` writes go in the unaudited list in `internal/store/write.go`; words a person reads come from `internal/reasons`; Go tests are table-driven; errors wrap with `%w`; `make openapi` and `cd ui && pnpm gen:api` run in any slice that changes an HTTP operation; `make test-local` passes after every Tapas slice; no new Go or npm dependency in Tapas.
-- Pack: new dependencies only in `limit-checker/` and `key-manager/` (Envoy `go-control-plane` ext_proc v3 types, `google.golang.org/grpc`, OpenTelemetry Go SDK and OTLP exporters), at versions recorded in Slice 1's C5 and checked against those versions' source before use; `go mod tidy -diff` clean in every module touched; a new image is added to `.github/workflows/build-images.yaml` in the slice that adds its Dockerfile.
-- OpenTelemetry: configured only by `OTEL_*` variables; no endpoint, or an unreachable one, never blocks or fails anything.
+- Pack: new dependencies only in `limit-checker/` and `key-manager/` (Envoy `go-control-plane` ext_proc v3 types, `google.golang.org/grpc`, OpenTelemetry Go SDK and OTLP exporters), at versions recorded in Slice 1's C5 and checked against those versions' source before use (C5: `github.com/envoyproxy/go-control-plane/envoy v1.39.0`, `google.golang.org/grpc` v1.82.0 or later, `google.golang.org/protobuf` v1.36.11 or later, OpenTelemetry Go v1.43.0; `limit-checker/go.mod` declares `go 1.25.0`); `go mod tidy -diff` clean in every module touched; a new image is added to `.github/workflows/build-images.yaml` in the slice that adds its Dockerfile.
+- OpenTelemetry: configured only by `OTEL_*` variables; no endpoint, or an unreachable one, never blocks or fails anything. The Go SDK ignores `OTEL_SDK_DISABLED` (C5), so each new service checks it itself, and shutdown runs under a bounded context.
 - Branches: tapas `model-cost/NN-<name>` (the first Tapas slice bases on `spec/per-person-model-cost` unless it has merged); pack `model-cost/NN-<name>` from `main`; powershift `model-cost/NN-<name>` from `main`. Within a repo, a slice whose `Depends on` names an unmerged slice in the same repo stacks on its branch; independent streams branch separately and run in parallel worktrees.
 - The tapas job-connector stack (#132, Slices 9-18) is still landing on `main` and touches `internal/gateway/authn`, `internal/gateway/mcp.go` and `internal/gateway/server.go`: rebase this work onto `main` as those PRs merge, and keep `mcp.go:63`'s zero-value comparison of `AgentCaps` deciding as before (T5).
 - Powershift: reading is free; every change to the repo or the cluster needs the user's go-ahead first (another session deploys there). Tapas changes run on powershift from the branch before anything merges to `main`.
@@ -154,6 +154,12 @@ Merge order: pack PRs merge in slice order once Slice 18's journeys pass and a p
 - [ ] **Step 3: C5.** Read, at the pinned tags, and record file:line links: Envoy Gateway v1.9.1 `api/v1alpha1/envoyextensionpolicy_types.go` and `ext_proc_types.go` (target selectors by label, `processingMode` with request headers only, `failOpen`, `messageTimeout`); the `go-control-plane` release whose ext_proc v3 protos match Envoy 1.39 (`envoy/service/ext_proc/v3`: `ProcessingRequest`, `ImmediateResponse`, `HeaderMutation`); the OpenTelemetry Go SDK and OTLP exporter versions to use in the pack (match the operator's indirect `go.opentelemetry.io/otel` line unless a newer one is needed, and say why).
 - [ ] **Step 4: Gate.** If C3 loses history or cannot group by the new dimension, or C4 shows a killed processor holding requests, stop and bring it to the user (B5).
 - [ ] **Step 5: Commit** `docs: check meter history, processor latency and the policy API`.
+
+**Validation evidence (2026-12-10):**
+| Step | Result |
+|---|---|
+| record | checks file has C1 (1 `Outcome:`), C2 (1), C3 (1), C4 (1), C5 (3, one per sub-check); `grep -nE 'eyJ[A-Za-z0-9_-]{10,}'` on it finds nothing (exit 1) |
+| gate | C1 pass, C2 pass (caveats feed Slice 8), C4 pass; C3 pass for history and fail for the upgrade path: user chose a pre-upgrade meter update hook (Slice 6, Deviations row 1); C5 pass with corrections folded into Global Constraints and Slices 14-15 |
 
 **Checkpoint (controller, after the last task; implementers ignore):** run validation, paste evidence, open PR(s), STOP for go-ahead.
 
@@ -291,18 +297,23 @@ Merge order: pack PRs merge in slice order once Slice 18's journeys pass and a p
 | render | `bash scripts/check-chart-render.sh` | ok |
 | tests | `cd openmeter-setup && go test ./...` and `cd usage-console/server && go test ./...` | ok |
 | kind-dev | after `make -C dev integration-up`, one tagged call then a cost query grouped by `subject` | one row for the caller's `sub` with a non-zero cost |
+| upgrade | on kind-dev installed from `origin/main` with usage recorded, `helm upgrade` to this branch | the meter hook Job succeeds, the OpenMeter API pod becomes Ready with no `group by mismatch`, and a query of the pre-upgrade window returns the same totals (Slice 1 C3) |
 
-### Task 7: Add the four dimensions to both meters
-**Rating:** routine
+### Task 7: Add the four dimensions to both meters, with a pre-upgrade meter update
+**Rating:** complex
 
 **Files:**
 - Modify: `charts/nebari-llm-serving/charts/nebari-openmeter/templates/config.yaml`; any copy P5's `Verified by` lists (`openmeter-setup`, `dev/manifests/usage-openmeter-values.yaml`)
-- Test: the chart render check; the `openmeter-setup` bootstrap test if it asserts meter shape
+- Create: in `openmeter-setup`, a `meters` step that, for each meter in the config, reads the stored meter and `PUT /api/v1/meters/{slug}` with the config's `groupBy` when the stored `groupBy` is a strict subset of it; any other difference (a removed or changed key, another aggregation, event type or value property) fails with a message naming the meter and the difference. A chart template runs it as a Job with `helm.sh/hook: pre-upgrade` (Argo CD maps it to PreSync), using the existing openmeter-setup image and network access; on install it is a no-op.
+- Test: the chart render check; `openmeter-setup` table-driven tests against a fake OpenMeter (stored equals config: no PUT; stored subset: one PUT with the full config `groupBy`; stored has a key the config lacks: error; meter absent: no PUT, OpenMeter creates it from config)
+
+Why (Slice 1 C3, user decision 2026-12-10): OpenMeter v1.0.0-beta.234 creates meters only from config and its API refuses to start when a stored meter differs (`group by mismatch`); adding keys through the API is allowed.
 
 - [ ] **Step 1: Failing test:** if `openmeter-setup` or the render check asserts the meter `groupBy`, extend it with `surface`, `agent`, `instance`, `subject` (each from `$.surface` and so on); run it. Expected: FAIL.
 - [ ] **Step 2:** Add the dimensions. Re-run. Expected: PASS.
-- [ ] **Step 3:** Run the kind-dev validation row (Slice 1's C3 recipe).
-- [ ] **Step 4: Commit** `feat(openmeter): group meters by surface, agent, instance and subject`.
+- [ ] **Step 3:** Failing `openmeter-setup` tests for the meters step (cases in Test above); implement the step and the pre-upgrade hook Job; re-run. Expected: PASS.
+- [ ] **Step 4:** Run the kind-dev and upgrade validation rows (Slice 1's C3 recipe).
+- [ ] **Step 5: Commit** `feat(openmeter): group meters by surface, agent, instance and subject`.
 
 **Checkpoint (controller, after the last task; implementers ignore):** run validation, paste evidence, open PR(s), STOP for go-ahead.
 
@@ -633,7 +644,7 @@ Merge order: pack PRs merge in slice order once Slice 18's journeys pass and a p
 
 - [ ] **Step 1: Failing tests** with an in-process gRPC client: the spec's test row "Envoy to the checker" (headers only; the 429 with `x-llm-limit: exceeded`, body `{"error":{"type":"spend_limit_exceeded",...}}`, no `Retry-After`; token and API-key identity); counters `llm.limit.checks`, `llm.limit.refusals`, `llm.limit.fail_open{reason}` and gauge `llm.limit.spend_age` read from an in-memory reader; one span per check; with no `OTEL_EXPORTER_OTLP_ENDPOINT`, and with an unreachable one, `main`'s setup returns and checks still answer.
 - [ ] **Step 2:** Run. Expected: FAIL.
-- [ ] **Step 3:** Implement against the `go-control-plane` and OpenTelemetry versions recorded in Slice 1 C5; `main` reads env (`LLM_LIMITS_*`, the ConfigMap name, the key-owners URL, `LLM_SPEND_REFRESH`, `LLM_OWNER_TTL`), starts `go cache.Run(ctx)`, serves gRPC and a health port.
+- [ ] **Step 3:** Implement against the `go-control-plane` and OpenTelemetry versions recorded in Slice 1 C5; `main` reads env (`LLM_LIMITS_*`, the ConfigMap name, the key-owners URL, `LLM_SPEND_REFRESH`, `LLM_OWNER_TTL`), starts `go cache.Run(ctx)`, serves gRPC and a health port. Telemetry setup honours `OTEL_SDK_DISABLED=true` itself and shuts down under a 5s context (C5).
 - [ ] **Step 4:** Re-run with `-race`; build the image. Expected: PASS, builds.
 - [ ] **Step 5: Commit** `feat(limit-checker): ext_proc server, telemetry and image`.
 
@@ -654,6 +665,7 @@ Merge order: pack PRs merge in slice order once Slice 18's journeys pass and a p
 | render | `bash scripts/check-chart-render.sh` and `make chart-check-examples` | ok; default render unchanged (`make chart-diff-render` shows only new files gated off) |
 | guard | `helm template charts/nebari-llm-serving --set limits.enabled=true --set usage.enabled=false` | fails naming `limits.enabled` |
 | kind-dev | `make -C dev integration-up` with limits on; scale the checker to 0; one model call | 200 |
+| filter order | with limits on, one over-limit call on a model route; `kubectl logs` the AI Gateway ext_proc and the checker | the checker refuses with 429 whether or not AI Gateway's processor ran first; record the order seen (C5 open note) |
 
 ### Task 21: Checker templates, policy, RBAC, network policies, guard and notes
 **Rating:** complex
@@ -662,7 +674,7 @@ Merge order: pack PRs merge in slice order once Slice 18's journeys pass and a p
 - Create: `charts/nebari-llm-serving/templates/limit-checker-deployment.yaml`, `-service.yaml`, `-pdb.yaml`, `-serviceaccount.yaml`, `-role.yaml`, `-rolebinding.yaml`, `-extensionpolicy.yaml`
 - Modify: `charts/nebari-llm-serving/values.yaml` (`limits.*`: image, replicas 2, `messageTimeout`, refresh interval, owner TTL, resources), `templates/key-manager-networkpolicy.yaml` (admit the checker), `templates/openmeter-networkpolicy.yaml` or the label, `templates/NOTES.txt` (Q64), the chart's validation helper (Q53); `dev/` profile so `integration-up` can turn limits on
 
-- [ ] **Step 1:** Write render assertions in `scripts/check-chart-render.sh`'s existing style: with limits on, the policy selects routes by the C1 label, processes request headers only, sets `failOpen: true` and `messageTimeout`; the Role names only the limits ConfigMap (`get`, `list`, `watch`); the PDB `minAvailable: 1`; the guard and NOTES warnings. Run. Expected: FAIL.
+- [ ] **Step 1:** Write render assertions in `scripts/check-chart-render.sh`'s existing style: with limits on, the policy selects `HTTPRoute`s by `matchLabels` `app.kubernetes.io/managed-by: nebari-llm-operator` (C5), sets `processingMode.request: {}` explicitly (Envoy Gateway sends nothing when `processingMode` is absent, C5) and no response or body phase, sets `failOpen: true` and `messageTimeout`; when model routes live outside the policy's namespace, `targetSelectors[].namespaces.from` and a ReferenceGrant per route namespace (C5); the Role names only the limits ConfigMap (`get`, `list`, `watch`); the PDB `minAvailable: 1`; the guard and NOTES warnings. Run. Expected: FAIL.
 - [ ] **Step 2:** Implement using the C5 field names.
 - [ ] **Step 3:** Re-run; run the kind-dev row. Expected: PASS, 200.
 - [ ] **Step 4: Commit** `feat(chart): limit checker behind limits.enabled`.
@@ -1409,3 +1421,4 @@ Merge order: pack PRs merge in slice order once Slice 18's journeys pass and a p
 ## Deviations
 | Slice | Task | Spec or plan said | What was built | Reason | User approved |
 |---|---|---|---|---|---|
+| 6 | 7 | Add the four dimensions to the meter config (routine) | Also a pre-upgrade hook that updates stored meters through OpenMeter's API first (complex) | Spike C3: an upgrade with changed `groupBy` crash-loops OpenMeter's API | yes, 2026-12-10 |
