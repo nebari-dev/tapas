@@ -186,16 +186,13 @@ func (a *API) registerMember(api huma.API) {
 
 	huma.Register(api, huma.Operation{
 		OperationID: "checkConnection", Method: http.MethodPost, Path: "/api/connectors/{id}/check",
-		Summary:     "Check your connection to a connector with its vendor now (browser session only)",
+		Summary:     "Check your connection to a connector with its vendor now",
 		Description: "Tries a token refresh at the vendor now and answers the connection's state as it left it. Once per connection every 30 seconds (429 otherwise).",
-		Tags:        tag, Security: authn.SessionOnly,
-		Errors: []int{http.StatusUnauthorized, http.StatusForbidden, http.StatusNotFound, http.StatusConflict, http.StatusTooManyRequests},
+		Tags:        tag,
+		Errors:      []int{http.StatusUnauthorized, http.StatusForbidden, http.StatusNotFound, http.StatusConflict, http.StatusTooManyRequests},
 	}, func(ctx context.Context, in *idInput) (*completeOutput, error) {
 		if !a.on() {
 			return nil, off()
-		}
-		if err := authn.NoTokens(ctx); err != nil {
-			return nil, err
 		}
 		u := authn.User(ctx)
 		c, err := a.Registry.Get(ctx, in.ID)

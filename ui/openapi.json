@@ -12179,12 +12179,7 @@
             "description": "Internal Server Error"
           }
         },
-        "security": [
-          {
-            "session": []
-          }
-        ],
-        "summary": "Check your connection to a connector with its vendor now (browser session only)",
+        "summary": "Check your connection to a connector with its vendor now",
         "tags": [
           "connectors"
         ]
