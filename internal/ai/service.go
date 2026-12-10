@@ -119,6 +119,9 @@ type call struct {
 	// model and maxOut, when set, replace the service's model and output cap.
 	model  string
 	maxOut int
+	// cred, when set, is the person's credential the feature already asked
+	// for; run asks Credentials itself otherwise.
+	cred *provider.Credential
 }
 
 func (s *Service) maxOut(c call) int {
@@ -165,10 +168,10 @@ func (s *Service) run(ctx context.Context, c call) outcome {
 	}
 	var cred provider.Credential
 	if s.Credentials != nil {
-		cred, err = s.Credentials.For(ctx, c.feature)
-		if msg, result := credentialRefusal(err); msg != "" {
-			s.audit(c, b, result, provider.Usage{}, Dropped{})
-			return outcome{message: reasons.Msg(msg)}
+		if c.cred != nil {
+			cred = *c.cred
+		} else if cred, err = s.credential(ctx, c, b); err != nil {
+			return outcome{message: err.Error()}
 		}
 		// The person's model replaces the one the call would use when it
 		// names none or one not in their list, and is logged as the
@@ -233,13 +236,34 @@ func (s *Service) run(ctx context.Context, c call) outcome {
 	return outcome{message: reasons.Msg(reasons.MsgAIInvalidAnswer)}
 }
 
+// refusal is a person-mode call answered before it is sent; its text is
+// the message the person reads.
+type refusal string
+
+func (r refusal) Error() string { return string(r) }
+
+// credential asks Credentials for the person's credential for c. A refusal
+// (access off or blocked, a source that failed, or a credential with no
+// bearer, which must never go out with the configured key) is audited
+// against b and returned as a refusal error.
+func (s *Service) credential(ctx context.Context, c call, b Backend) (provider.Credential, error) {
+	cred, err := s.Credentials.For(ctx, c.feature)
+	if msg, result := credentialRefusal(err, cred); msg != "" {
+		s.audit(c, b, result, provider.Usage{}, Dropped{})
+		return provider.Credential{}, refusal(reasons.Msg(msg))
+	}
+	return cred, nil
+}
+
 // credentialRefusal is the message and audit outcome for a credential
-// source's error; "" when there is none. The error is never logged: it
+// source's answer; "" when the call may go. The error is never logged: it
 // comes from the person's sign-in.
-func credentialRefusal(err error) (reasons.MessageCode, string) {
+func credentialRefusal(err error, cred provider.Credential) (reasons.MessageCode, string) {
 	switch {
-	case err == nil:
+	case err == nil && cred.Bearer != "":
 		return "", ""
+	case err == nil:
+		return reasons.MsgAIUnavailable, "unavailable"
 	case errors.Is(err, provider.ErrAccessBlocked):
 		return reasons.MsgAIAccessBlocked, "access_blocked"
 	case errors.Is(err, provider.ErrAccessOff):

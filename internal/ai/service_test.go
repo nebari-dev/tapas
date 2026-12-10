@@ -342,3 +342,107 @@ func TestOkAuditNamesTheModelSent(t *testing.T) {
 		})
 	}
 }
+
+// switchCredentials answers the person's credential until err is set.
+type switchCredentials struct {
+	fakeCredentials
+}
+
+func (f *switchCredentials) fail(err error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.err = err
+}
+
+// A person whose access went off after an explanation was cached gets the
+// refusal, not the cached answer (journey 3d); shared mode serves the cache.
+func TestExplainCacheIsBehindThePersonsAccess(t *testing.T) {
+	const valid = `{"summary":"The app crashed.","cause":"See the log.","confidence":"medium","fix":"Restart it.","evidence":["condition/Started"],"actions":[]}`
+	for _, tc := range []struct {
+		name    string
+		person  bool
+		second  error
+		wantMsg string
+	}{
+		{name: "access off on the second ask", person: true, second: fmt.Errorf("broker: %w", provider.ErrAccessOff), wantMsg: reasons.Msg(reasons.MsgAIAccessOff)},
+		{name: "blocked on the second ask", person: true, second: fmt.Errorf("broker: %w", provider.ErrAccessBlocked), wantMsg: reasons.Msg(reasons.MsgAIAccessBlocked)},
+		{name: "person still allowed", person: true},
+		{name: "shared mode"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx := context.Background()
+			p := aitest.New(aitest.Reply{JSON: valid})
+			creds := &switchCredentials{fakeCredentials{model: "bob-model", models: []string{"bob-model"}}}
+			s := personService(p, nil)
+			if tc.person {
+				s.Credentials = creds
+			}
+			if r, _ := s.Explain(ctx, "bob-b", crash(), salesScope, Known{}, false); r.Explanation == nil {
+				t.Fatalf("first explain: %s", r.Message)
+			}
+			if tc.second != nil {
+				creds.fail(tc.second)
+			}
+			r, _ := s.Explain(ctx, "bob-b", crash(), salesScope, Known{}, false)
+			if tc.wantMsg != "" && (r.Message != tc.wantMsg || r.Explanation != nil) {
+				t.Errorf("second explain %+v, want %q", r, tc.wantMsg)
+			}
+			if tc.wantMsg == "" && r.Explanation == nil {
+				t.Errorf("second explain not served from the cache: %s", r.Message)
+			}
+			if p.Calls() != 1 {
+				t.Errorf("%d provider calls, want 1", p.Calls())
+			}
+		})
+	}
+}
+
+// A person-mode credential with no bearer never goes out with the
+// configured key: no request reaches the provider.
+func TestPersonModeWithoutABearerSendsNothing(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		run     func(s *Service) string
+		wantMsg string
+	}{
+		{name: "draft", run: func(s *Service) string {
+			return s.Draft(context.Background(), "bob-b", "a sales app", tpls).Message
+		}, wantMsg: reasons.Msg(reasons.MsgAIUnavailable)},
+		{name: "explain", run: func(s *Service) string {
+			r, _ := s.Explain(context.Background(), "bob-b", crash(), salesScope, Known{}, false)
+			return r.Message
+		}, wantMsg: reasons.Msg(reasons.MsgAIUnavailable)},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var mu sync.Mutex
+			arrived := 0
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				mu.Lock()
+				arrived++
+				mu.Unlock()
+				w.WriteHeader(http.StatusInternalServerError)
+			}))
+			defer srv.Close()
+			p, err := openai.New(provider.Config{Provider: provider.OpenAI, BaseURL: srv.URL + "/v1", APIKey: "configured-key", Timeout: 5 * time.Second})
+			if err != nil {
+				t.Fatal(err)
+			}
+			s := personService(p, emptyBearer{})
+			if got := tc.run(s); got != tc.wantMsg {
+				t.Errorf("message %q, want %q", got, tc.wantMsg)
+			}
+			mu.Lock()
+			defer mu.Unlock()
+			if arrived != 0 {
+				t.Errorf("%d requests reached the provider", arrived)
+			}
+		})
+	}
+}
+
+// emptyBearer answers a credential with no bearer and no error.
+type emptyBearer struct{}
+
+func (emptyBearer) For(context.Context, string) (provider.Credential, error) {
+	return provider.Credential{Model: "bob-model", Models: []string{"bob-model"}}, nil
+}
