@@ -4,9 +4,13 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -155,5 +159,162 @@ func TestRequestsGoThroughTheConfigsClient(t *testing.T) {
 	}
 	if _, err := p.Generate(context.Background(), request()); err != nil || tr.n.Load() != 1 {
 		t.Fatalf("err %v, requests through the client %d", err, tr.n.Load())
+	}
+}
+
+// platformHeaders vary with the Go version, the OS and the SDK release, not
+// with what Tapas sends; the golden file masks their values.
+var platformHeaders = map[string]bool{
+	"User-Agent": true, "X-Stainless-Arch": true, "X-Stainless-Os": true, "X-Stainless-Package-Version": true,
+	"X-Stainless-Runtime": true, "X-Stainless-Runtime-Version": true,
+}
+
+// wire is one request as it reached the server: its headers, sorted, then
+// its body.
+func wire(r *http.Request, body []byte) string {
+	var lines []string
+	for k, vs := range r.Header {
+		for _, v := range vs {
+			if platformHeaders[k] {
+				v = "<platform>"
+			}
+			lines = append(lines, k+": "+v)
+		}
+	}
+	slices.Sort(lines)
+	return strings.Join(lines, "\n") + "\n\n" + string(body) + "\n"
+}
+
+// capture serves status, the response headers and body to every request and
+// keeps each request as wire text and as headers.
+func capture(t *testing.T, status int, header http.Header, body string) (*httptest.Server, *[]string, *[]http.Header) {
+	t.Helper()
+	var mu sync.Mutex
+	var wires []string
+	var headers []http.Header
+	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		raw, _ := io.ReadAll(r.Body)
+		mu.Lock()
+		wires = append(wires, wire(r, raw))
+		headers = append(headers, r.Header.Clone())
+		mu.Unlock()
+		for k, vs := range header {
+			for _, v := range vs {
+				w.Header().Add(k, v)
+			}
+		}
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(status)
+		io.WriteString(w, body)
+	}))
+	t.Cleanup(s.Close)
+	return s, &wires, &headers
+}
+
+const personBearer = "person-bearer-c2VjcmV0"
+
+// A call with Bearer sends it in place of the configured key, and Headers
+// are added to it.
+func TestPerCallBearerAndHeaders(t *testing.T) {
+	tags := map[string]string{"x-llm-usage-surface": "platform", "x-llm-usage-agent": "explain"}
+	for _, tc := range []struct {
+		name     string
+		bearer   string
+		headers  map[string]string
+		wantAuth string
+	}{
+		{name: "bearer and headers", bearer: personBearer, headers: tags, wantAuth: "Bearer " + personBearer},
+		{name: "bearer only", bearer: personBearer, wantAuth: "Bearer " + personBearer},
+		{name: "headers only", headers: tags, wantAuth: "Bearer k"},
+		{name: "neither", wantAuth: "Bearer k"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s, _, headers := capture(t, http.StatusOK, nil, chatOK)
+			req := request()
+			req.Bearer, req.Headers = tc.bearer, tc.headers
+			if _, err := newProvider(t, s.URL+"/v1").Generate(context.Background(), req); err != nil {
+				t.Fatal(err)
+			}
+			h := (*headers)[0]
+			if got := h.Values("Authorization"); len(got) != 1 || got[0] != tc.wantAuth {
+				t.Errorf("Authorization %q, want %q", got, tc.wantAuth)
+			}
+			for k, v := range tc.headers {
+				if got := h.Values(k); len(got) != 1 || got[0] != v {
+					t.Errorf("%s %q, want %q", k, got, v)
+				}
+			}
+			if tc.headers == nil {
+				for k := range h {
+					if strings.HasPrefix(strings.ToLower(k), "x-llm-") {
+						t.Errorf("unexpected header %s", k)
+					}
+				}
+			}
+		})
+	}
+}
+
+// With no Bearer and no Headers the request is the one Tapas sent before
+// either existed (testdata/shared_request.golden, recorded from that code).
+func TestSharedModeRequestIsUnchanged(t *testing.T) {
+	want, err := os.ReadFile(filepath.Join("testdata", "shared_request.golden"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, wires, _ := capture(t, http.StatusOK, nil, chatOK)
+	if _, err := newProvider(t, s.URL+"/v1").Generate(context.Background(), request()); err != nil {
+		t.Fatal(err)
+	}
+	if got := (*wires)[0]; got != string(want) {
+		t.Errorf("request differs from the golden file\ngot:\n%s\nwant:\n%s", got, want)
+	}
+}
+
+// A 429 the spend-limit checker sent (x-llm-limit: exceeded) is a
+// SpendLimitError; any other 429 is a RateLimitedError, as before. No error
+// carries the person's bearer.
+func TestTooManyRequests(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		status    int
+		header    http.Header
+		body      string
+		wantSpend bool
+		wantRate  time.Duration
+	}{
+		{name: "spend limit", status: http.StatusTooManyRequests, header: http.Header{"X-Llm-Limit": {"exceeded"}},
+			body: `{"error":{"message":"spend limit reached","type":"spend_limit_exceeded"}}`, wantSpend: true},
+		{name: "spend limit lower-case header", status: http.StatusTooManyRequests, header: http.Header{"x-llm-limit": {"exceeded"}},
+			body: `{"error":{"message":"spend limit reached","type":"spend_limit_exceeded"}}`, wantSpend: true},
+		{name: "provider rate limit", status: http.StatusTooManyRequests, header: http.Header{"Retry-After": {"20"}},
+			body: `{"error":{"message":"slow down","type":"rate_limit"}}`, wantRate: 20 * time.Second},
+		{name: "other x-llm-limit value", status: http.StatusTooManyRequests, header: http.Header{"X-Llm-Limit": {"ok"}},
+			body: `{"error":{"message":"slow down","type":"rate_limit"}}`, wantRate: time.Minute},
+		{name: "server error echoing the bearer", status: http.StatusInternalServerError,
+			body: `{"error":{"message":"bad key Bearer ` + personBearer + `","type":"server_error"}}`},
+		{name: "forbidden echoing the bearer", status: http.StatusForbidden,
+			body: `{"error":{"message":"bad key Bearer ` + personBearer + `","type":"invalid_request_error"}}`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s, _, _ := capture(t, tc.status, tc.header, tc.body)
+			req := request()
+			req.Bearer = personBearer
+			_, err := newProvider(t, s.URL+"/v1").Generate(context.Background(), req)
+			if err == nil {
+				t.Fatal("no error")
+			}
+			var spend *provider.SpendLimitError
+			if got := errors.As(err, &spend); got != tc.wantSpend {
+				t.Errorf("SpendLimitError %v, want %v: %v", got, tc.wantSpend, err)
+			}
+			var rl *provider.RateLimitedError
+			if got := errors.As(err, &rl); got != (tc.wantRate != 0) || (got && rl.RetryAfter != tc.wantRate) {
+				t.Errorf("RateLimitedError %v (%v), want retry after %s", got, err, tc.wantRate)
+			}
+			if strings.Contains(err.Error(), personBearer) || strings.Contains(fmt.Sprintf("%+v", err), personBearer) {
+				t.Errorf("error carries the bearer: %v", err)
+			}
+		})
 	}
 }

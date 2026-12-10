@@ -87,7 +87,7 @@ func (a *adapter) call(ctx context.Context, req provider.Request, schema map[str
 			JSONSchema: shared.ResponseFormatJSONSchemaJSONSchemaParam{Name: req.SchemaName, Schema: schema, Strict: sdk.Bool(true)},
 		}}
 	}
-	c, err := a.client.Chat.Completions.New(ctx, p)
+	c, err := a.client.Chat.Completions.New(ctx, p, callOptions(req)...)
 	if err != nil {
 		return provider.Response{}, err
 	}
@@ -107,6 +107,20 @@ func (a *adapter) call(ctx context.Context, req provider.Request, schema map[str
 	return out, nil
 }
 
+// callOptions are the request's own headers and, when set, its bearer in
+// place of the configured key. None in shared mode, so the request is as
+// before.
+func callOptions(req provider.Request) []option.RequestOption {
+	var opts []option.RequestOption
+	for k, v := range req.Headers {
+		opts = append(opts, option.WithHeader(k, v))
+	}
+	if req.Bearer != "" {
+		opts = append(opts, option.WithAPIKey(req.Bearer))
+	}
+	return opts
+}
+
 // classify maps SDK errors to the provider errors; nil stays nil.
 func classify(err error) error {
 	if err == nil || errors.Is(err, provider.ErrNoAnswer) {
@@ -117,6 +131,8 @@ func classify(err error) error {
 		return fmt.Errorf("%w: %v", provider.ErrUnavailable, err)
 	}
 	switch {
+	case apiErr.StatusCode == http.StatusTooManyRequests && apiErr.Response != nil && apiErr.Response.Header.Get("x-llm-limit") == "exceeded":
+		return &provider.SpendLimitError{}
 	case apiErr.StatusCode == http.StatusTooManyRequests:
 		return &provider.RateLimitedError{RetryAfter: provider.RetryAfter(apiErr.Response)}
 	case apiErr.StatusCode >= 500:
