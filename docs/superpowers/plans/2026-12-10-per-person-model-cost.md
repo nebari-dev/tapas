@@ -186,9 +186,18 @@ Merge order: pack PRs merge in slice order once Slice 18's journeys pass and a p
 **Files:**
 - Modify: tapas `docs/architecture/contracts.md`; pack `docs/architecture/contracts.md`, `docs/architecture/patterns.md`
 
-- [ ] **Step 1:** For each promoted contract, write an entry in the producer repo's `contracts.md` in that file's existing entry format, describing the contract as it is today (not as this work changes it), with the spec row's Consumers and its `Verified by` command re-run now; a consumer list that no longer reproduces is fixed and noted in the PR.
-- [ ] **Step 2:** Write the six promoted pack patterns to `patterns.md` in its existing format, each with its source file:line from the spec's Existing patterns table and "Confirmed: 2026-12-10 (spec: nebari-dev/tapas docs/superpowers/specs/2026-12-10-per-person-model-cost-design.md)".
-- [ ] **Step 3: Commit** in each repo: `docs: document contracts and patterns for per-person model cost`.
+- [x] **Step 1:** For each promoted contract, write an entry in the producer repo's `contracts.md` in that file's existing entry format, describing the contract as it is today (not as this work changes it), with the spec row's Consumers and its `Verified by` command re-run now; a consumer list that no longer reproduces is fixed and noted in the PR.
+- [x] **Step 2:** Write the six promoted pack patterns to `patterns.md` in its existing format, each with its source file:line from the spec's Existing patterns table and "Confirmed: 2026-12-10 (spec: nebari-dev/tapas docs/superpowers/specs/2026-12-10-per-person-model-cost-design.md)".
+- [x] **Step 3: Commit** in each repo: `docs: document contracts and patterns for per-person model cost`.
+
+**Validation evidence (2026-12-10):**
+| Step | Result |
+|---|---|
+| tapas docs | `grep -c '^### '` 86 before, 90 after (T8, T9, T10, T16), each with Owner, Consumers (verified-by re-run), Promises, `Planned change` |
+| pack docs | P4 (`:393`), P5 (`:398`), P13 (`:404`), P15 (`:410`), P18 entries present; six patterns added |
+| em dashes | 0 in tapas `contracts.md`, pack `contracts.md` and `patterns.md` |
+
+**Checkpoint review (opus, task and slice):** spec compliance pass, Block: no, no Important findings. Four minor fixes made in pack 93d594ed (two pattern line ranges, P15 consumers and verified-by, the `Planned change` intro sentence, P18 `limit` wording). The spec's Existing patterns rows carry the same two line-range slips; left in the spec.
 
 **Checkpoint (controller, after the last task; implementers ignore):** run validation, paste evidence, open PR(s), STOP for go-ahead.
 
