@@ -783,7 +783,11 @@ p.sub.con-setup{margin:0 0 16px}
 .work-head[data-panel-open] .work-chevron,.work-step-head[data-panel-open] .work-step-chevron{transform:rotate(90deg)}
 @media (prefers-reduced-motion:reduce){.work-chevron,.work-step-chevron{transition:none}}
 /* The steps and what pi said between them, in the order they happened, then a rule before the answer. */
-.work-steps{display:grid;grid-template-columns:minmax(0,1fr);gap:16px;padding-top:16px}
+.work-steps{display:grid;grid-template-columns:minmax(0,1fr);gap:16px}
+/* The steps' panel clips what leaves it, so it reaches over the gutter: the ring beside what pi said in it shows. */
+.work-content{margin-left:calc(-1 * var(--reply-gutter));padding-left:var(--reply-gutter)}
+/* Under the header; while pi works there is none, and the steps start the block. */
+.work-head~* .work-steps{padding-top:16px}
 .work:not([data-working]) .work-steps::after{content:"";height:1px;background:var(--border-subtle)}
 /* A step: one line that says what pi did; a click opens its detail. */
 .work-step{min-width:0}
@@ -817,7 +821,7 @@ p.sub.con-setup{margin:0 0 16px}
 /* A step's line arriving while pi works: it opens and fades in, so the box under it moves down instead of jumping. */
 .work-row{min-width:0}
 /* What pi said between steps, in the block where pi said it, as the reply's text reads. */
-.work-said{min-width:0}
+.work-said{position:relative;min-width:0}
 .work-said-in{animation:work-fade var(--duration-base) var(--ease-standard)}
 /* The answer of a reply just written: it was in the block while pi worked, and steps out as the block closes. */
 .work-answer{animation:work-answer var(--duration-base) var(--ease-standard)}

@@ -630,6 +630,10 @@ describe('The chat at /chat', () => {
     )
     // Text is drawn in the block while pi works, where it is written: a step may still follow it.
     await waitFor(() => expect(screen.getByText('Made app.py.').closest('.work-steps')).toBeTruthy())
+    // Once pi has said something the block has no header: the ring is beside what pi said, open.
+    expect(screen.queryByRole('button', { name: 'Working…' })).toBeNull()
+    expect(screen.getByText('Made app.py.').closest('.work-said')?.querySelector('.reply-mark')?.getAttribute('data-state')).toBe('thinking')
+    expect(document.querySelectorAll('.reply-mark')).toHaveLength(1)
     send({ type: 'text-end', id: 't1' }, { type: 'finish-step' }, { type: 'finish', finishReason: 'stop' })
     go.enqueue(enc.encode('data: [DONE]\n\n'))
     go.close()

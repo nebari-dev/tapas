@@ -4,7 +4,7 @@ import { type ReactNode, useEffect, useRef, useState } from 'react'
 import { type LinkSafetyConfig, Streamdown } from 'streamdown'
 import { Step, StepContent, StepHeader, StepLive, StepLiveSlot } from '@/components/ai-elements/step'
 import { Work, WorkContent, WorkHeader } from '@/components/ai-elements/work'
-import type { MarkState } from '@/components/HubMark'
+import { HubMark, type MarkState } from '@/components/HubMark'
 import { type GroupKind, STATE_SAID, WAITING, WORKING, groupKind, thinkingTitle, thinkingTopic, workSummary, workedFor } from './steps'
 import { type Live, StepGroup, StepIcon, ToolStep, useToolLive, waits } from './ToolCall'
 
@@ -136,14 +136,17 @@ function Now({ step, over }: { step: { part: WorkPart; key: string } | undefined
 }
 
 /**
- * All of a reply's reasoning and tool calls in one block, under one header.
+ * All of a reply's reasoning and tool calls in one block. While the reply
+ * is written the block has no header once pi has said something: the
+ * agent's ring is beside the last thing pi said, and the steps are under
+ * it. Until pi says something the header says pi works ("Working…").
  * While the reply is written the block is open: each finished step is one
  * line, and under them one live box shows the step that runs now, with what
  * pi writes. Steps of one kind in a row are one line ("Wrote 3 files"). A
  * new line eases in, and the box turns from one step to the next in place,
  * so nothing flashes by. What pi says to the person between steps is in the
  * block too, where pi said it, so the block reads in the order things
- * happened. Once the reply is done the block closes to its header, which
+ * happened. Once the reply is done the block gets its header and closes to it, which
  * says how long pi worked when the reply was written on screen ("Worked
  * for 1m 25s"), and what was done for a reply loaded from history, which
  * carries no times; either is closed.
@@ -158,6 +161,7 @@ export function WorkSteps({
   streaming,
   answering = false,
   mark,
+  said: spoke = false,
   links,
   say,
 }: {
@@ -166,8 +170,10 @@ export function WorkSteps({
   streaming: boolean
   /** Pi writes the reply's text now: the work is over, though the reply still streams. */
   answering?: boolean
-  /** The agent's ring beside the header: this block is the reply's current line. */
+  /** The agent's ring is in this block: beside the last thing pi said in it, else beside its header. */
   mark?: MarkState
+  /** Pi has said something in this stretch of the reply, in the block or over it: while pi works the block has no header. */
+  said?: boolean
   links: LinkSafetyConfig
   /** Draws what pi said between steps, as the reply draws its text. */
   say?: (text: string) => ReactNode
@@ -190,16 +196,21 @@ export function WorkSteps({
     began.current = undefined
   }
   const summary = took.current !== undefined ? workedFor(took.current) : workSummary(parts.filter(isStep).map((p) => (p.type === 'reasoning' ? undefined : p.toolName)))
+  const headless = streaming && spoke
+  const rows = rowsOf(done)
+  // The last thing pi said in the block has the ring while pi works.
+  const lastSaid = headless && mark ? [...rows].reverse().find((row) => !('kind' in row) && row.part.type === 'text')?.key : undefined
   return (
     <Work open={picked ?? streaming} onOpenChange={setPicked} data-working={streaming || undefined}>
-      <WorkHeader working={streaming} workingText={waiting ? WAITING : WORKING} summary={summary} mark={mark} />
+      {!headless && <WorkHeader working={streaming} workingText={waiting ? WAITING : WORKING} summary={summary} mark={mark} />}
       <WorkContent>
-        {rowsOf(done).map((row) => {
+        {rows.map((row) => {
           const said = 'kind' in row || row.part.type !== 'text' ? undefined : row.part.text
           // What pi said fades in where it is written and stays there.
           if (said !== undefined)
             return (
               <div key={row.key} className={streaming ? 'work-said work-said-in' : 'work-said'}>
+                {row.key === lastSaid && mark && <HubMark className="hub-mark reply-mark" state={mark} />}
                 {say ? say(said) : said}
               </div>
             )
