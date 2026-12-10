@@ -53,6 +53,8 @@ type MyConnector struct {
 	Connected   bool       `json:"connected" doc:"You connected your account"`
 	Status      string     `json:"status,omitempty" enum:"active,needs_reauth" doc:"needs_reauth: the vendor no longer accepts it; connect again"`
 	ConnectedAt *time.Time `json:"connectedAt,omitempty"`
+	State       string     `json:"state" enum:"not_connected,connected,needs_reconnect,settings_changed,connector_broken,unavailable" doc:"What the vendor last answered. connected: the last use or refresh worked. needs_reconnect: the vendor refused your grant; connect again. settings_changed: the connection was made with client settings the vendor no longer takes; connect again. connector_broken: the vendor refuses the connector's own client, so only an admin can fix it (also when you are not connected). unavailable: the vendor did not answer the last refresh; it may pass"`
+	StateSince  *time.Time `json:"stateSince,omitempty" doc:"When the state began: when you connected, or when the problem was last seen"`
 	ConnectURL  string     `json:"connectUrl" doc:"The page to connect it at"`
 	Tools       []MyTool   `json:"tools" doc:"Its tools, from the last snapshot an admin took"`
 }
@@ -189,6 +191,45 @@ func (a *API) registerMember(api huma.API) {
 	})
 
 	huma.Register(api, huma.Operation{
+		OperationID: "checkConnection", Method: http.MethodPost, Path: "/api/connectors/{id}/check",
+		Summary:     "Check your connection to a connector with its vendor now (browser session only)",
+		Description: "Tries a token refresh at the vendor now and answers the connection's state as it left it. Once per connection every 30 seconds (429 otherwise).",
+		Tags:        tag, Security: authn.SessionOnly,
+		Errors: []int{http.StatusUnauthorized, http.StatusForbidden, http.StatusNotFound, http.StatusConflict, http.StatusTooManyRequests},
+	}, func(ctx context.Context, in *idInput) (*completeOutput, error) {
+		if !a.on() {
+			return nil, off()
+		}
+		if err := authn.NoTokens(ctx); err != nil {
+			return nil, err
+		}
+		u := authn.User(ctx)
+		c, err := a.Registry.Get(ctx, in.ID)
+		if err != nil || !a.mayUse(u, c) {
+			return nil, notFound(err)
+		}
+		switch err := a.Vault.Check(ctx, c, u.ID); {
+		case errors.Is(err, connectors.ErrNotConnected):
+			return nil, problem.New(http.StatusNotFound, reasons.Msg(reasons.MsgConnectorNotConnected, c.Name, a.connectURL()))
+		case errors.Is(err, vault.ErrCheckTooSoon):
+			return nil, problem.New(http.StatusTooManyRequests, reasons.Msg(reasons.MsgConnectorCheckTooSoon))
+		case err != nil:
+			return nil, problem.Internal("check a connection", err)
+		}
+		// The check may have marked or cleared the connector's client.
+		if c, err = a.Registry.Get(ctx, in.ID); err != nil {
+			return nil, notFound(err)
+		}
+		conn, ok, err := a.connection(ctx, c.ID, u.ID)
+		if err != nil {
+			return nil, problem.Internal("read a connection", err)
+		}
+		out := &completeOutput{}
+		out.Body.Connector = a.myView(c, conn, ok)
+		return out, nil
+	})
+
+	huma.Register(api, huma.Operation{
 		OperationID: "disconnectConnector", Method: http.MethodDelete, Path: "/api/connectors/{id}/connection",
 		Summary:     "Disconnect your account from a connector (browser session only)",
 		Description: "Revokes the tokens at the vendor when it allows it, and deletes them whatever it answered.",
@@ -317,6 +358,11 @@ func (a *API) myView(c connectors.Connector, conn vault.Connection, connected bo
 		at := conn.ConnectedAt
 		v.Status, v.ConnectedAt = conn.Status, &at
 	}
+	var since time.Time
+	v.State, since = stateOf(c, conn, connected)
+	if !since.IsZero() {
+		v.StateSince = &since
+	}
 	for _, t := range c.Tools {
 		mode := connectors.ModeOf(c.ToolModes, t.Name)
 		name, ok := connectors.JoinTool(c.Slug, t.Name)
@@ -326,6 +372,26 @@ func (a *API) myView(c connectors.Connector, conn vault.Connection, connected bo
 		v.Tools = append(v.Tools, MyTool{Name: name, Mode: string(mode)})
 	}
 	return v
+}
+
+// stateOf is what the person's row says of their connection to c (conn,
+// when connected), from the vendor's last answer, and since when (zero
+// when not known). A client the vendor refuses is c's, so it shows on
+// every row.
+func stateOf(c connectors.Connector, conn vault.Connection, connected bool) (string, time.Time) {
+	switch {
+	case !c.ClientRejectedAt.IsZero():
+		return "connector_broken", c.ClientRejectedAt
+	case !connected:
+		return "not_connected", time.Time{}
+	case conn.Status == store.ConnectionNeedsReauth && conn.Problem == store.ProblemClientRejected:
+		return "settings_changed", conn.ProblemAt
+	case conn.Status == store.ConnectionNeedsReauth:
+		return "needs_reconnect", conn.ProblemAt
+	case conn.Problem == store.ProblemUnavailable:
+		return "unavailable", conn.ProblemAt
+	}
+	return "connected", conn.ConnectedAt
 }
 
 // notFound is the answer for a connector the caller may not see or use,
@@ -347,6 +413,8 @@ func signInFailed(err error) error {
 		return problem.New(http.StatusConflict, reasons.Msg(reasons.MsgConnectorNeedsOAuthClient))
 	case errors.Is(err, connectors.ErrServerMoved):
 		return problem.New(http.StatusConflict, reasons.Msg(reasons.MsgConnectorServerMoved))
+	case connectors.IsClientRejected(err):
+		return problem.New(http.StatusBadGateway, reasons.Msg(reasons.MsgConnectorClientRejected, "The service"))
 	case errors.As(err, &oe):
 		return problem.New(http.StatusBadGateway, reasons.Msg(reasons.MsgConnectorSignInFailed, oe.Code))
 	case errors.Is(err, store.ErrNotFound):

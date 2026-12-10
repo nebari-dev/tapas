@@ -84,7 +84,13 @@ const (
 	RevokeTimeout = 5 * time.Second
 	// auditTimeout bounds one audit row written after a revoke.
 	auditTimeout = 5 * time.Second
+	// CheckEvery is how often a person may ask for a connection to be
+	// checked, across replicas.
+	CheckEvery = 30 * time.Second
 )
+
+// ErrCheckTooSoon is a check asked for within CheckEvery of the last one.
+var ErrCheckTooSoon = errors.New("vault: the connection was checked a moment ago")
 
 // Config wires a Vault. DB and Seal are required.
 type Config struct {
@@ -192,6 +198,47 @@ func (v *Vault) Invalidate(ctx context.Context, c connectors.Connector, subject,
 		return err
 	}
 	_, err = v.refresh(ctx, c, row, bearer)
+	return err
+}
+
+// Check tries subject's connection to c with the vendor now, whatever state
+// it is in, and records how it went (as a refresh does), so its state is
+// the vendor's latest answer. At most one check per connection per
+// CheckEvery (ErrCheckTooSoon). Without a connection for c's address it is
+// ErrNotConnected. A connection without a refresh token whose access token
+// has not expired is left as it is: there is nothing to try it with. A
+// refusal or failure of the vendor is recorded, not returned.
+func (v *Vault) Check(ctx context.Context, c connectors.Connector, subject string) error {
+	conns := v.c.DB.ConnectorConnections()
+	row, err := conns.Get(ctx, c.ID, subject)
+	switch {
+	case errors.Is(err, store.ErrNotFound):
+		return connectors.ErrNotConnected
+	case err != nil:
+		return err
+	case row.Resource != c.URL:
+		return connectors.ErrNotConnected
+	}
+	now := v.c.Now()
+	won, err := conns.ClaimCheck(ctx, row.ID, now, now.Add(-CheckEvery))
+	if err != nil {
+		return err
+	}
+	if !won {
+		return ErrCheckTooSoon
+	}
+	if row.RefreshSealed == nil && v.fresh(row) {
+		return nil
+	}
+	won, err = conns.ClaimRefresh(ctx, row.ID, row.Rev, now, now.Add(ClaimFor))
+	if err != nil || !won {
+		// Another replica is refreshing it now, and records how it went.
+		return err
+	}
+	_, err = v.renew(ctx, c, row)
+	if errors.Is(err, connectors.ErrNotConnected) || errors.Is(err, connectors.ErrUnavailable) || errors.Is(err, store.ErrConflict) {
+		return nil
+	}
 	return err
 }
 

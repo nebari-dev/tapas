@@ -102,7 +102,10 @@ type AdminConnector struct {
 	Tools         []ToolView        `json:"tools" doc:"The last snapshot of the server's tool list"`
 	RedirectURI   string            `json:"redirectUri,omitempty" doc:"This connector's own OAuth redirect address: paste it at the vendor"`
 	Connections   int               `json:"connections" doc:"How many accounts are connected"`
-	UpdatedAt     time.Time         `json:"updatedAt"`
+	// ClientRejectedAt is set while the vendor refuses the connector's own
+	// OAuth client.
+	ClientRejectedAt *time.Time `json:"clientRejectedAt,omitempty" doc:"Since when the vendor rejects this connector's client ID or secret (a sign-in, or every connection, refused with invalid_client or unauthorized_client): nobody can use or connect it until both are entered again. Cleared by saving a new client ID or secret, or by the next sign-in or refresh that works"`
+	UpdatedAt        time.Time  `json:"updatedAt"`
 }
 
 // CatalogEntry is one entry of the built-in catalogue.
@@ -346,6 +349,9 @@ func (a *API) view(c connectors.Connector) AdminConnector {
 	}
 	if p := c.OAuth.Server; p != nil {
 		v.OAuth.Issuer, v.OAuth.ServerMoved = p.Issuer, p.Moved
+	}
+	if at := c.ClientRejectedAt; !at.IsZero() {
+		v.ClientRejectedAt = &at
 	}
 	for _, t := range c.Tools {
 		v.Tools = append(v.Tools, ToolView{Name: t.Name, Description: t.Description, ReadOnlyHint: t.ReadOnlyHint})

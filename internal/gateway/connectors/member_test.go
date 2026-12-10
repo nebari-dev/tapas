@@ -17,14 +17,16 @@ import (
 
 type myConnector struct {
 	ID, Slug, Name, Status, ConnectURL, ConnectedAt, CatalogID string
+	State, StateSince                                          string
 	Connected                                                  bool
 	Tools                                                      []struct{ Name, Mode string }
 }
 
 type adminView struct {
 	adminConnector
-	Connections int
-	Tools       []struct{ Name string }
+	Connections      int
+	ClientRejectedAt string
+	Tools            []struct{ Name string }
 }
 
 // oauthFixture is a gateway with connectors on, reaching a fake connector
