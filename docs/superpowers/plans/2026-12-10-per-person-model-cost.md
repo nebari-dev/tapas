@@ -229,7 +229,7 @@ Merge order: pack PRs merge in slice order once Slice 18's journeys pass and a p
 **Checkpoint (controller, after the last task; implementers ignore):** run validation, paste evidence, open PR(s), STOP for go-ahead.
 
 ## Slice 4: Caller identity headers carry client and audience
-**Goal:** On the internal endpoint, every authenticated request carries the verified token's `azp` in `x-auth-client` and its `aud` in `x-auth-audience`, and a caller can never set either.
+**Goal:** On the internal endpoint with usage metering on (as for `x-auth-subject`), every authenticated request carries the verified token's `azp` in `x-auth-client` and its `aud` in `x-auth-audience`, and a caller can never set either.
 **Repos / branches:** pack: `model-cost/04-client-headers` (base: `main`)
 **PRs:** pack#4 "Copy the token's azp and aud into trusted caller headers"
 **Depends on:** Slice 2
@@ -1336,6 +1336,7 @@ Why (Slice 1 C3, user decision 2026-12-10): OpenMeter v1.0.0-beta.234 creates me
 |---|---|---|
 | sync | Argo CD status of `nebari-llm-serving` | `Synced Healthy` |
 | log | one model call; the collector's input shows `auth_client`, `auth_audience` and the three `usage_*` fields | present |
+| key manager pin | powershift pack values `keyManager.keycloak.pinClientAudience` | `true` (F1 holds only with the pin; Slice 9 checkpoint C3) |
 | meters | Argo CD PreSync hook Job for the meter update; OpenMeter API pod; a usage query of the window before the sync | Job `Succeeded`; API Ready, no `group by mismatch`; totals unchanged |
 | token | Slice 1's C1 recipe with the model audience and its client scope (C1: without the scope Keycloak refuses with `Requested audience not available`) | `aud` the model audience, `azp` `javo-javo` |
 | key manager | broker-style token: `GET /api/models` and `GET /api/keys` | 200, then 403 |
@@ -1446,3 +1447,5 @@ Why (Slice 1 C3, user decision 2026-12-10): OpenMeter v1.0.0-beta.234 creates me
 | 22 | 33 | `Source` fields as the spec | `Source` gains an optional refresh-failure counter field (nil records nothing), beside `internal/telemetry/modellist.go` | The spec names a counter but no field or producer | n/a (internal, controller ruling) |
 | 10 | 12 | `NewConfigMapRecorder(client, namespace, name)` | Also takes `now func() time.Time` | The once-a-day write test needs a clock | n/a (internal, controller ruling) |
 | 21, 23 | 30, 31, 35 | access-off errors unexported in `internal/gateway`; messages in Task 35 | exported `provider.ErrAccessOff`/`ErrAccessBlocked`; messages and `ai.Service` tests in Task 31 | `internal/ai` cannot import gateway errors (pre-flight 2) | yes, 2026-12-10 |
+| 4 | 5 | P2: every authenticated request carries `x-auth-client` and `x-auth-audience` | Set only with usage metering on, like `x-auth-subject`; caller copies are stripped only then | Setting them without the strip would let a forged value through; both consumers need metering | yes, 2026-12-10 |
+| 9 | 11 | P8 paragraph named only the groups and people `DELETE`s; P8 row, Q13 and T15 list `DELETE /api/limits/default` | Trusted routes include `DELETE /api/limits/default`; spec P8 paragraph corrected | Fable checkpoint C1 (Block: yes); the rows win, three to one | n/a (controller ruling, spec self-contradiction) |
