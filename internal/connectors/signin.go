@@ -2,6 +2,7 @@ package connectors
 
 import (
 	"errors"
+	"fmt"
 	"strings"
 )
 
@@ -18,6 +19,15 @@ var (
 	// authorization server than the one it was pinned to: an admin must save
 	// it again before anyone connects.
 	ErrServerMoved = errors.New("connectors: the MCP server names another authorization server; an admin must save the connector again")
+)
+
+// Why a connection cannot be used now, beyond there being none. Each wraps
+// ErrNotConnected, so callers that only tell connected from not still do.
+var (
+	// ErrClientChanged is a connection the vendor refuses because it was
+	// made with an OAuth client it no longer accepts (invalid_client or
+	// unauthorized_client on a refresh): the person must connect again.
+	ErrClientChanged = fmt.Errorf("%w: the connection was made with OAuth client settings the service no longer accepts", ErrNotConnected)
 )
 
 // OAuthError is a refusal from a connector's authorization server, or a
@@ -59,4 +69,12 @@ func NewOAuthError(code string) *OAuthError {
 func IsInvalidGrant(err error) bool {
 	var oe *OAuthError
 	return errors.As(err, &oe) && oe.Code == "invalid_grant"
+}
+
+// IsClientRejected reports whether err is the server refusing the OAuth
+// client itself (invalid_client or unauthorized_client): its id or secret,
+// or what it may do, rather than the person's grant.
+func IsClientRejected(err error) bool {
+	var oe *OAuthError
+	return errors.As(err, &oe) && (oe.Code == "invalid_client" || oe.Code == "unauthorized_client")
 }

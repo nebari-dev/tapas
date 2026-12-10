@@ -38,5 +38,13 @@ WHERE id = $3 AND oauth_issuer = $4 AND NOT oauth_server_moved;
 -- name: SetConnectorTools :execrows
 UPDATE connectors SET tools = $1, rev = $2, updated_at = $3 WHERE id = $4;
 
+-- Not guarded by rev and leaves it, so an admin's edit in progress still
+-- saves: the vendor's answer is not a change to the connector.
+-- name: MarkConnectorClientRejected :execrows
+UPDATE connectors SET client_rejected_at = $1 WHERE id = $2 AND client_rejected_at IS NULL;
+
+-- name: ClearConnectorClientRejected :execrows
+UPDATE connectors SET client_rejected_at = NULL WHERE id = $1 AND client_rejected_at IS NOT NULL;
+
 -- name: DeleteConnector :execrows
 DELETE FROM connectors WHERE id = $1;

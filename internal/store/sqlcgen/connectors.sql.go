@@ -11,6 +11,18 @@ import (
 	"github.com/nebari-dev/javo/internal/store/dbtime"
 )
 
+const clearConnectorClientRejected = `-- name: ClearConnectorClientRejected :execrows
+UPDATE connectors SET client_rejected_at = NULL WHERE id = $1 AND client_rejected_at IS NOT NULL
+`
+
+func (q *Queries) ClearConnectorClientRejected(ctx context.Context, id string) (int64, error) {
+	result, err := q.db.ExecContext(ctx, clearConnectorClientRejected, id)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const deleteConnector = `-- name: DeleteConnector :execrows
 DELETE FROM connectors WHERE id = $1
 `
@@ -24,7 +36,7 @@ func (q *Queries) DeleteConnector(ctx context.Context, id string) (int64, error)
 }
 
 const getConnector = `-- name: GetConnector :one
-SELECT id, slug, name, catalog_id, url, enabled, oauth_registration, oauth_client_id, oauth_client_secret_sealed, oauth_authorize_url, oauth_token_url, oauth_revoke_url, scopes, allowed_groups, tool_modes, tools, rev, created_at, updated_at, oauth_issuer, oauth_server, oauth_server_moved, oauth_authorize_params FROM connectors WHERE id = $1
+SELECT id, slug, name, catalog_id, url, enabled, oauth_registration, oauth_client_id, oauth_client_secret_sealed, oauth_authorize_url, oauth_token_url, oauth_revoke_url, scopes, allowed_groups, tool_modes, tools, rev, created_at, updated_at, oauth_issuer, oauth_server, oauth_server_moved, oauth_authorize_params, client_rejected_at FROM connectors WHERE id = $1
 `
 
 func (q *Queries) GetConnector(ctx context.Context, id string) (Connector, error) {
@@ -54,12 +66,13 @@ func (q *Queries) GetConnector(ctx context.Context, id string) (Connector, error
 		&i.OauthServer,
 		&i.OauthServerMoved,
 		&i.OauthAuthorizeParams,
+		&i.ClientRejectedAt,
 	)
 	return i, err
 }
 
 const getConnectorBySlug = `-- name: GetConnectorBySlug :one
-SELECT id, slug, name, catalog_id, url, enabled, oauth_registration, oauth_client_id, oauth_client_secret_sealed, oauth_authorize_url, oauth_token_url, oauth_revoke_url, scopes, allowed_groups, tool_modes, tools, rev, created_at, updated_at, oauth_issuer, oauth_server, oauth_server_moved, oauth_authorize_params FROM connectors WHERE slug = $1
+SELECT id, slug, name, catalog_id, url, enabled, oauth_registration, oauth_client_id, oauth_client_secret_sealed, oauth_authorize_url, oauth_token_url, oauth_revoke_url, scopes, allowed_groups, tool_modes, tools, rev, created_at, updated_at, oauth_issuer, oauth_server, oauth_server_moved, oauth_authorize_params, client_rejected_at FROM connectors WHERE slug = $1
 `
 
 func (q *Queries) GetConnectorBySlug(ctx context.Context, slug string) (Connector, error) {
@@ -89,6 +102,7 @@ func (q *Queries) GetConnectorBySlug(ctx context.Context, slug string) (Connecto
 		&i.OauthServer,
 		&i.OauthServerMoved,
 		&i.OauthAuthorizeParams,
+		&i.ClientRejectedAt,
 	)
 	return i, err
 }
@@ -155,7 +169,7 @@ func (q *Queries) InsertConnector(ctx context.Context, arg InsertConnectorParams
 }
 
 const listConnectors = `-- name: ListConnectors :many
-SELECT id, slug, name, catalog_id, url, enabled, oauth_registration, oauth_client_id, oauth_client_secret_sealed, oauth_authorize_url, oauth_token_url, oauth_revoke_url, scopes, allowed_groups, tool_modes, tools, rev, created_at, updated_at, oauth_issuer, oauth_server, oauth_server_moved, oauth_authorize_params FROM connectors ORDER BY slug
+SELECT id, slug, name, catalog_id, url, enabled, oauth_registration, oauth_client_id, oauth_client_secret_sealed, oauth_authorize_url, oauth_token_url, oauth_revoke_url, scopes, allowed_groups, tool_modes, tools, rev, created_at, updated_at, oauth_issuer, oauth_server, oauth_server_moved, oauth_authorize_params, client_rejected_at FROM connectors ORDER BY slug
 `
 
 func (q *Queries) ListConnectors(ctx context.Context) ([]Connector, error) {
@@ -191,6 +205,7 @@ func (q *Queries) ListConnectors(ctx context.Context) ([]Connector, error) {
 			&i.OauthServer,
 			&i.OauthServerMoved,
 			&i.OauthAuthorizeParams,
+			&i.ClientRejectedAt,
 		); err != nil {
 			return nil, err
 		}
@@ -206,7 +221,7 @@ func (q *Queries) ListConnectors(ctx context.Context) ([]Connector, error) {
 }
 
 const listEnabledConnectors = `-- name: ListEnabledConnectors :many
-SELECT id, slug, name, catalog_id, url, enabled, oauth_registration, oauth_client_id, oauth_client_secret_sealed, oauth_authorize_url, oauth_token_url, oauth_revoke_url, scopes, allowed_groups, tool_modes, tools, rev, created_at, updated_at, oauth_issuer, oauth_server, oauth_server_moved, oauth_authorize_params FROM connectors WHERE enabled ORDER BY slug
+SELECT id, slug, name, catalog_id, url, enabled, oauth_registration, oauth_client_id, oauth_client_secret_sealed, oauth_authorize_url, oauth_token_url, oauth_revoke_url, scopes, allowed_groups, tool_modes, tools, rev, created_at, updated_at, oauth_issuer, oauth_server, oauth_server_moved, oauth_authorize_params, client_rejected_at FROM connectors WHERE enabled ORDER BY slug
 `
 
 func (q *Queries) ListEnabledConnectors(ctx context.Context) ([]Connector, error) {
@@ -242,6 +257,7 @@ func (q *Queries) ListEnabledConnectors(ctx context.Context) ([]Connector, error
 			&i.OauthServer,
 			&i.OauthServerMoved,
 			&i.OauthAuthorizeParams,
+			&i.ClientRejectedAt,
 		); err != nil {
 			return nil, err
 		}
@@ -275,6 +291,25 @@ func (q *Queries) MarkConnectorAuthServerMoved(ctx context.Context, arg MarkConn
 		arg.ID,
 		arg.OauthIssuer,
 	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const markConnectorClientRejected = `-- name: MarkConnectorClientRejected :execrows
+UPDATE connectors SET client_rejected_at = $1 WHERE id = $2 AND client_rejected_at IS NULL
+`
+
+type MarkConnectorClientRejectedParams struct {
+	ClientRejectedAt dbtime.NullTime
+	ID               string
+}
+
+// Not guarded by rev and leaves it, so an admin's edit in progress still
+// saves: the vendor's answer is not a change to the connector.
+func (q *Queries) MarkConnectorClientRejected(ctx context.Context, arg MarkConnectorClientRejectedParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, markConnectorClientRejected, arg.ClientRejectedAt, arg.ID)
 	if err != nil {
 		return 0, err
 	}

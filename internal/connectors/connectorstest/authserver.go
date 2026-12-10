@@ -361,6 +361,15 @@ func (a *AuthServer) RefuseRefresh(on bool) {
 	a.refuse = on
 }
 
+// SetClientSecret makes it accept only secret for ClientID from now on:
+// what a vendor does when an admin rotates or deletes the client's secret
+// there. Requests with the old secret answer invalid_client.
+func (a *AuthServer) SetClientSecret(secret string) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.clients[ClientID] = secret
+}
+
 // FailRevocation makes the revocation endpoint answer 503 while on.
 func (a *AuthServer) FailRevocation(on bool) {
 	a.mu.Lock()
