@@ -57,7 +57,7 @@ Copied verbatim from the spec.
 | # | Slice | Repos | PRs | Depends on | Journeys |
 |---|---|---|---|---|---|
 | 1 | Checks against live connectors and kind | tapas | #176 | - | none (rationale: check-only; confirms tool names, the native sidecar's effect on run outcome and a connector e2e path before code depends on them) |
-| 2 | Architecture registries for this change | tapas | tapas#2 | Slice 1 | none (rationale: docs of promoted patterns and contracts as they are today) |
+| 2 | Architecture registries for this change | tapas | #178 | Slice 1 | none (rationale: docs of promoted patterns and contracts as they are today) |
 | 3 | The `connectors` token scope | tapas | tapas#3 | Slice 2 | none (rationale: a scope nothing mints yet; locks the security boundary first) |
 | 4 | The grant on the job row | tapas | tapas#4 | Slice 3 | 6 |
 | 5 | Refusal and call-count tables | tapas | tapas#5 | Slice 4 | none (rationale: storage the broker and controller use in later slices) |
@@ -172,6 +172,10 @@ Merge order: tapas#1 -> tapas#2 -> ... -> tapas#18 (one stack; nothing merges be
 |---|---|---|
 | unit | `go test -count=1 ./internal/auth/token/... ./internal/config/... ./internal/gateway/authn/...` | ok |
 | local | `make test-local` | ok |
+
+**Evidence (2026-12-08, on 54e7d153):** unit: `ok` for `internal/auth/token`, `internal/config`, `internal/gateway/authn`. local: `make test-local` ok (`cli/wiring`, `gateway`, `store`, `test/localbuild`). Step 4 grep: no `.Valid()` caller left that would take `connectors` from a person. Task 4 review (opus): spec compliant; 0 Critical, 0 Important, 5 Minor deferred in the ledger (the refusal message wording for a `connectors` token and an end-to-end middleware test go to Task 15; a `connectors` token without a job is refused by Task 11's `TestMayUseConnectors` row).
+
+**Checkpoint review:** (fable-reviewer, 2026-12-08) no blocking findings. C1 minor: a `connectors` token with no job now loads, and `LiveCaller` does not call `Allows`, so on `/mcp` it would pass `MayUseConnectors` as a personal token; nothing mints one (all four mint sites checked), and Task 11 already has the row that refuses it. C2 minor: `GET /api/tokens` lists a person's job tokens, so once Slice 13 mints a `connectors` token the `TokenView.scope` enum (`authn/tokens.go:33`) is wrong: ruled into Task 23 (add `connectors` to the enum, regenerate). C3 minor: the `/api/` refusal reads "can only read": Task 15 now names the message and a `RequireUser` test with a real token. Undeclared deviations: none of substance (the brief cited `config.go:170`; the line is 168).
 
 ### Task 4: `ScopeConnectors`, `Personal()` and the `Allows` branch
 **Rating:** complex
@@ -487,7 +491,7 @@ Merge order: tapas#1 -> tapas#2 -> ... -> tapas#18 (one stack; nothing merges be
 - Consumes: Task 14's `Grants`; Task 9's `opa.NewJobRules`; Task 10's `telemetry.NewCalls`.
 - Produces: `authn.ErrSignInAgain`; `gateway.Config.JobPolicy policy.JobChecker`, `gateway.Config.CallTrace broker.CallTracer` (nil in `local` builds and when connectors are off).
 
-- [ ] **Step 1: Failing tests** (the spec's test row "`/mcp` token check"): a `connectors` token works on `/mcp` and gets 403 on `/api/jobs` GET; a request without `Tapas-Run` is refused and writes no refusal row; a run id of another job is refused; with a fake clock past `groupsMaxAge` the call answers 401 and one `OwnerSignInNeeded` row is written for the named run; `tools/list` with a job token lists only its listed tools and no Tapas tool; calling a Tapas tool answers 403; the existing `LiveCaller` caller still answers 401 for every other invalid token.
+- [ ] **Step 1: Failing tests** (the spec's test row "`/mcp` token check"): a `connectors` token works on `/mcp` and gets 403 on `/api/jobs` GET; a request without `Tapas-Run` is refused and writes no refusal row; a run id of another job is refused; with a fake clock past `groupsMaxAge` the call answers 401 and one `OwnerSignInNeeded` row is written for the named run; `tools/list` with a job token lists only its listed tools and no Tapas tool; calling a Tapas tool answers 403; the existing `LiveCaller` caller still answers 401 for every other invalid token; through `RequireUser` with a real stored `connectors` token, `GET /api/jobs` answers 403 with a message from `internal/reasons` that fits a job's connector token, not `MsgTokenReadOnly` (Slice 3 checkpoint C3).
 - [ ] **Step 2:** Run. Expected: FAIL.
 - [ ] **Step 3:** Implement and wire. Fix the stale contracts and patterns entries for the internal host (Q25).
 - [ ] **Step 4:** Re-run the Validation rows. Expected: PASS.
@@ -670,7 +674,7 @@ Merge order: tapas#1 -> tapas#2 -> ... -> tapas#18 (one stack; nothing merges be
 - Consumes: Tasks 20-22, `token.ScopeConnectors` (Task 4).
 - Produces: the run pod contract from the spec's paragraph "A run's pod".
 
-- [ ] **Step 1: Failing tests** (the spec's test row "Run pod"): `TestJobWithoutConnectorsPodIsUnchanged` compares against golden specs written from `main` before this change for a plain job, a job with `apiToken`, and a scheduled job (Journey 11); a job with `Connectors` has an `agent-helper` init container with `restartPolicy: Always`, args include `--run <run id>`, env holds the token from the bundle, and the main container has no connector token in env or mounts; `syncConnectorToken` mints once, keeps the token across reconciles, and revokes and deletes the bundle after `DropConnectors`; a host-executor run never gets the helper.
+- [ ] **Step 1: Failing tests** (the spec's test row "Run pod"): `TestJobWithoutConnectorsPodIsUnchanged` compares against golden specs written from `main` before this change for a plain job, a job with `apiToken`, and a scheduled job (Journey 11); a job with `Connectors` has an `agent-helper` init container with `restartPolicy: Always`, args include `--run <run id>`, env holds the token from the bundle, and the main container has no connector token in env or mounts; `syncConnectorToken` mints once, keeps the token across reconciles, and revokes and deletes the bundle after `DropConnectors`; a host-executor run never gets the helper; `GET /api/tokens` lists the job's token with scope `connectors`, and the `TokenView.scope` enum (`internal/gateway/authn/tokens.go:33`) includes `connectors`, with `ui/openapi.json` and `ui/src/api/` regenerated (Slice 3 checkpoint C2).
 - [ ] **Step 2:** Run. Expected: FAIL.
 - [ ] **Step 3:** Implement.
 - [ ] **Step 4:** Run the Validation rows, the kind e2e row included. Expected: PASS.
@@ -857,3 +861,4 @@ Merge order: tapas#1 -> tapas#2 -> ... -> tapas#18 (one stack; nothing merges be
 | 1 | 2 | C3 by hand-editing one run's pod spec | Four hand-written Jobs on kind, their status fed to `ObserveRun`/`DeriveRun` in a deleted scratch test | Same question answered without a reconciler run; retries not exercised (noted in C3) | n/a (within the brief's scratch test) |
 | all | Checkpoint | STOP for go-ahead after each slice | Commit, push and open the stacked PR when task reviews and the Fable checkpoint review approve, then continue | Owner's direction | yes (2026-12-08) |
 | 16 | 27 | Slice 16 run in this stack | Handed to Johnny; branch from Slice 12 once its PR is open | Owner's direction: back end and docs here | yes (2026-12-08) |
+| 3 | 4 | Spec line 261: "A mount behind `RequireAgentToken` skips the scope's method rule" | Left out of the contract entry | `RequireAgentToken` was removed on 2026-12-05 (patterns.md:58); `/mcp` uses `LiveCaller`, which does not call `Allows`, and Task 15 covers that path | n/a (stale spec text, no behaviour change) |

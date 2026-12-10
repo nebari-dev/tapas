@@ -1114,3 +1114,20 @@ func TestEnvironmentsMirror(t *testing.T) {
 		})
 	}
 }
+
+// No config may name the connectors scope as a service's minimum: a person's
+// token is never connectors, and only the jobs controller mints one.
+func TestMinTokenScopeRefusesConnectors(t *testing.T) {
+	on := "agentTokens:\n  enabled: true\n  services:\n"
+	for _, tc := range []struct{ name, yaml string }{
+		{"enabled", oidcWithSecret + on + "    - {name: frames, audience: a, minTokenScope: connectors}\n"},
+		{"off", "auth:\n  local:\n    enabled: true\nagentTokens:\n  services:\n    - {name: frames, audience: a, minTokenScope: connectors}\n"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := load(t, tc.yaml)
+			if err == nil || !strings.Contains(err.Error(), "agentTokens.services[0].minTokenScope") {
+				t.Fatalf("err = %v, want it to name agentTokens.services[0].minTokenScope", err)
+			}
+		})
+	}
+}

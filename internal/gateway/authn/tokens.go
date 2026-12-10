@@ -166,7 +166,7 @@ func (t *TokensAPI) Register(api huma.API) {
 			return nil, problem.FieldError("name", reasons.MsgTokenNameInvalid)
 		}
 		scope := token.Scope(in.Body.Scope)
-		if !scope.Valid() {
+		if !scope.Personal() {
 			return nil, problem.FieldError("scope", reasons.MsgTokenScopeInvalid)
 		}
 		if p := User(ctx); scope.Elevated() && !authz.Elevated(authz.RolesOf(p, t.Roles)) {
