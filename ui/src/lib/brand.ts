@@ -9,7 +9,7 @@ export type Brand = BrandingView
 export const DEFAULT_BRAND: Brand = { name: 'Powershift | Intelligence Hub' }
 
 /**
- * The name where there is room for one word, such as the sidebar's header:
+ * The name where there is room for one word, such as the sidebar's header and the tab title:
  * the part before " | ", so "Powershift | Intelligence Hub" shows as "Powershift".
  */
 export function shortName(name: string): string {
@@ -38,7 +38,8 @@ const ACCENT_TOKENS = ['--accent', '--accent-soft', '--accent-text']
 /** Uses b for the title, favicon and accent tokens, and for every later brand() call. */
 export function applyBrand(b: Brand): void {
   current = b
-  document.title = b.name
+  // The tab has room for one word, as the sidebar's header does.
+  document.title = shortName(b.name)
   const root = document.documentElement.style
   if (b.accent) {
     // One colour for both themes; the soft and text shades mix it with the theme's own surface and text.
