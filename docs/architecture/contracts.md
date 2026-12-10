@@ -485,7 +485,7 @@ What each promoted component contract promises today, in the code as it is now. 
 ### `provider.Request`
 **Owner:** `internal/ai/provider` · **Consumers:** `ai.Service.run` builds the one literal (`internal/ai/service.go:159`); the adapters `openai` and `anthropic` read it in `Generate` (verified: `grep -rn 'provider\.Request{' --include='*.go' --exclude='*_test.go' internal`, which finds only `internal/ai/service.go:159`; the two adapters take it as a parameter and are found with `grep -rn 'provider\.Request' --include='*.go' --exclude='*_test.go' internal`)
 **Promises:** `Request` is one structured-output turn: `Model`, `System`, `Untrusted`, `Task`, `Schema`, `SchemaName` and `MaxOutputTokens`. It carries no per-request credential or headers: the adapter's key and address come from `provider.Config` when the provider is built. The package's errors are `ErrUnavailable`, `ErrNoAnswer` and `*RateLimitedError`; there is no spend-limit error, and a provider's 429 is a `RateLimitedError` that `ai.Service.run` turns into `reasons.MsgAIBusy`.
-**Planned change:** `Request` gains `Bearer` and `Headers`, and a new `provider.SpendLimitError` is added; see the spec's Program Design, T9.
+**Planned change:** `Request` gains `Bearer` and `Headers`, and a new `provider.SpendLimitError` is added; new sentinels `provider.ErrAccessOff` and `provider.ErrAccessBlocked` that a credential source wraps; see the spec's Program Design, T9.
 **Since:** 2026-12-10 (spec: docs/superpowers/specs/2026-12-10-per-person-model-cost-design.md)
 
 ### Model proxy route `POST /api/ai/openai/v1/chat/completions`, `GET /api/ai/openai/v1/models`
