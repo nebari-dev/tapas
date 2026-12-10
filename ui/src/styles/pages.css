@@ -649,6 +649,7 @@ p.sub.con-setup{margin:0 0 16px}
 .con-status{font-size:var(--fs-sm);color:var(--text-2)}
 .con-status.ok{color:var(--ok)}
 .con-status.warn{color:var(--warn)}
+.con-status.err{color:var(--err)}
 @media (max-width:600px){
   .con-row{grid-template-columns:auto minmax(0,1fr);padding:12px 14px}
   .con-row > .logo{align-self:start}
