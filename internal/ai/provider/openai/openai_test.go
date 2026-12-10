@@ -304,6 +304,10 @@ func TestTooManyRequests(t *testing.T) {
 			body: `{"error":{"message":"bad key Bearer ` + personBearer + `","type":"server_error"}}`},
 		{name: "forbidden echoing the bearer", status: http.StatusForbidden,
 			body: `{"error":{"message":"bad key Bearer ` + personBearer + `","type":"invalid_request_error"}}`},
+		{name: "unauthorized echoing the bearer", status: http.StatusUnauthorized,
+			body: `{"error":{"message":"bad key Bearer ` + personBearer + `","type":"invalid_request_error"}}`},
+		{name: "not found", status: http.StatusNotFound,
+			body: `{"error":{"message":"no such model","type":"invalid_request_error"}}`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			s, _, _ := capture(t, tc.status, tc.header, tc.body)
