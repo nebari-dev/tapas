@@ -49,6 +49,7 @@ type AuthServer struct {
 	lifetime  time.Duration
 	refuse    bool
 	failRev   bool
+	failTok   bool
 	// onExchange runs before a code is exchanged, outside the lock.
 	onExchange func()
 }
@@ -217,6 +218,10 @@ func (a *AuthServer) token(w http.ResponseWriter, r *http.Request) {
 	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
+	if a.failTok {
+		http.Error(w, "unavailable", http.StatusServiceUnavailable)
+		return
+	}
 	client, ok := a.client(r)
 	if !ok {
 		oauthError(w, http.StatusUnauthorized, "invalid_client")
@@ -368,6 +373,13 @@ func (a *AuthServer) SetClientSecret(secret string) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	a.clients[ClientID] = secret
+}
+
+// FailToken makes the token endpoint answer 503 while on.
+func (a *AuthServer) FailToken(on bool) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.failTok = on
 }
 
 // FailRevocation makes the revocation endpoint answer 503 while on.

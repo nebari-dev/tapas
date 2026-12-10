@@ -294,6 +294,10 @@ func (v *Vault) renew(ctx context.Context, c connectors.Connector, row store.Con
 	case connectors.IsClientRejected(err):
 		return "", v.needsReauth(ctx, c, row, store.ProblemClientRejected)
 	}
+	var oe *connectors.OAuthError
+	if errors.As(err, &oe) {
+		return "", v.unavailable(ctx, row, err)
+	}
 	if err != nil {
 		return "", v.release(ctx, row, err)
 	}
@@ -322,6 +326,16 @@ func (v *Vault) release(ctx context.Context, row store.ConnectorConnection, err 
 		slog.Error("release a connector token's refresh claim", "err", rerr)
 	}
 	return err
+}
+
+// unavailable records on row that the vendor failed its refresh in a way
+// that may pass (err), releases the claim, and answers ErrUnavailable.
+func (v *Vault) unavailable(ctx context.Context, row store.ConnectorConnection, err error) error {
+	serr := v.c.DB.ConnectorConnections().SetProblem(ctx, row.ID, store.ConnectionActive, store.ProblemUnavailable, v.c.Now())
+	if serr != nil && !errors.Is(serr, store.ErrNotFound) {
+		slog.Error("record a connector refresh that failed", "err", serr)
+	}
+	return fmt.Errorf("%w: %w", connectors.ErrUnavailable, err)
 }
 
 // needsReauth marks row as needing connecting again, audits why (a code,

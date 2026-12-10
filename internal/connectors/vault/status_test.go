@@ -116,3 +116,27 @@ func TestARefreshRefusedForTheClientNeedsConnectingAgain(t *testing.T) {
 		t.Fatalf("Token on the next use = %v, want ErrClientChanged", err)
 	}
 }
+
+// A refresh the vendor does not answer leaves the connection connected but
+// says when it last failed; the next refresh that works clears that.
+func TestARefreshTheVendorDoesNotAnswerIsNotWorkingForNow(t *testing.T) {
+	t.Parallel()
+	f := newVendor(t)
+	f.connect(t, "alice")
+	f.as.FailToken(true)
+	_, err := f.v.Token(ctx, f.get(t), "alice")
+	if !errors.Is(err, connectors.ErrUnavailable) || errors.Is(err, connectors.ErrNotConnected) {
+		t.Fatalf("Token while the vendor answers 503 = %v, want ErrUnavailable", err)
+	}
+	got := f.connection(t, "alice")
+	if got.Status != store.ConnectionActive || got.Problem != store.ProblemUnavailable || !got.ProblemAt.Equal(f.now.Truncate(time.Millisecond)) {
+		t.Fatalf("connection while the vendor fails = %+v", got)
+	}
+	f.as.FailToken(false)
+	if _, err := f.v.Token(ctx, f.get(t), "alice"); err != nil {
+		t.Fatalf("Token once the vendor answers = %v", err)
+	}
+	if got := f.connection(t, "alice"); got.Problem != "" || !got.ProblemAt.IsZero() {
+		t.Fatalf("connection after a refresh that worked = %+v", got)
+	}
+}

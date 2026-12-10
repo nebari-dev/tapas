@@ -30,6 +30,12 @@ var (
 	ErrClientChanged = fmt.Errorf("%w: the connection was made with OAuth client settings the service no longer accepts", ErrNotConnected)
 )
 
+// ErrUnavailable is a connection that may work again on its own: the
+// vendor did not answer its refresh, or answered a server error or another
+// refusal that is not about the grant or the client. It does not wrap
+// ErrNotConnected.
+var ErrUnavailable = errors.New("connectors: the service's authorization server did not accept the refresh for now")
+
 // OAuthError is a refusal from a connector's authorization server, or a
 // failure reaching it, by an OAuth error code only (such as invalid_grant).
 // Nothing else the server sent is kept, so it is safe to show and log.
