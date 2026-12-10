@@ -103,6 +103,9 @@ type outcome struct {
 	usage      provider.Usage
 	// backend is the one that answered, for the feature's audit line.
 	backend Backend
+	// sent is the model the call asked for, for an audit line of a call
+	// that names its model (in person mode it can differ from the named one).
+	sent string
 }
 
 // call is one model request of a feature.
@@ -224,7 +227,7 @@ func (s *Service) run(ctx context.Context, c call) outcome {
 		if json.Unmarshal(resp.JSON, &v) != nil || resolved.Validate(v) != nil {
 			continue
 		}
-		return outcome{raw: resp.JSON, model: resp.Model, usage: spent, backend: b}
+		return outcome{raw: resp.JSON, model: resp.Model, usage: spent, backend: b, sent: req.Model}
 	}
 	s.audit(c, b, "invalid", spent, Dropped{})
 	return outcome{message: reasons.Msg(reasons.MsgAIInvalidAnswer)}

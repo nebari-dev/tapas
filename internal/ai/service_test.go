@@ -1,11 +1,13 @@
 package ai
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -282,6 +284,61 @@ func TestNoBudgetNeverRefuses(t *testing.T) {
 				t.Fatalf("release %v, err %v", release != nil, err)
 			}
 			release(tokens * 2)
+		})
+	}
+}
+
+// auditLines captures the ai.call lines fn writes.
+func auditLines(t *testing.T, fn func()) []map[string]any {
+	t.Helper()
+	var buf bytes.Buffer
+	prev := slog.Default()
+	slog.SetDefault(slog.New(slog.NewJSONHandler(&buf, nil)))
+	defer slog.SetDefault(prev)
+	fn()
+	var out []map[string]any
+	for _, l := range bytes.Split(bytes.TrimSpace(buf.Bytes()), []byte("\n")) {
+		var m map[string]any
+		if json.Unmarshal(l, &m) == nil && m["msg"] == "ai.call" {
+			out = append(out, m)
+		}
+	}
+	return out
+}
+
+// The ok audit line of title and suggest names the model the call sent: in
+// person mode the person's model when the named one is not in their list,
+// in shared mode the named one as before.
+func TestOkAuditNamesTheModelSent(t *testing.T) {
+	ctx := context.Background()
+	for _, tc := range []struct {
+		name      string
+		creds     Credentials
+		reply     string
+		run       func(s *Service)
+		wantModel string
+	}{
+		{name: "title, person mode, agent model not listed", creds: &fakeCredentials{model: "bob-model", models: []string{"bob-model"}},
+			reply: `{"title":"Sales explorer"}`, run: func(s *Service) { s.Title(ctx, "bob-b", "agent-model", "a sales app") }, wantModel: "bob-model"},
+		{name: "suggest, person mode, agent model not listed", creds: &fakeCredentials{model: "bob-model", models: []string{"bob-model"}},
+			reply: `{"suggestions":["` + suggestText + ` and costs"]}`, run: func(s *Service) { s.Suggest(ctx, "bob-b", "agent-model", suggestText, tpls, nil) }, wantModel: "bob-model"},
+		{name: "title, shared mode", reply: `{"title":"Sales explorer"}`,
+			run: func(s *Service) { s.Title(ctx, "bob-b", "agent-model", "a sales app") }, wantModel: "agent-model"},
+		{name: "suggest, shared mode", reply: `{"suggestions":["` + suggestText + ` and costs"]}`,
+			run: func(s *Service) { s.Suggest(ctx, "bob-b", "agent-model", suggestText, tpls, nil) }, wantModel: "agent-model"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			p := aitest.New(aitest.Reply{JSON: tc.reply})
+			lines := auditLines(t, func() { tc.run(personService(p, tc.creds)) })
+			if len(lines) != 1 || lines[0]["outcome"] != "ok" {
+				t.Fatalf("audit lines %v", lines)
+			}
+			if p.Requests[0].Model != tc.wantModel {
+				t.Errorf("sent %q, want %q", p.Requests[0].Model, tc.wantModel)
+			}
+			if lines[0]["model"] != tc.wantModel {
+				t.Errorf("audit model %v, want %q", lines[0]["model"], tc.wantModel)
+			}
 		})
 	}
 }
