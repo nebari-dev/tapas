@@ -34,7 +34,7 @@ describe('brand', () => {
     document.head.innerHTML = '<link rel="icon" href="/favicon.svg">'
     applyBrand({ name: 'Acme Lab', accent: '#0a7d55' })
     applyBrand(DEFAULT_BRAND)
-    expect(document.title).toBe('Powershift')
+    expect(document.title).toBe('PowerShift')
     expect(icons()).toEqual(['/favicon.svg'])
     expect(document.documentElement.style.getPropertyValue('--accent')).toBe('')
   })
@@ -42,7 +42,7 @@ describe('brand', () => {
 
 describe('shortName', () => {
   it('keeps the part before " | ", or the whole name', () => {
-    expect(shortName('Powershift | Intelligence Hub')).toBe('Powershift')
+    expect(shortName('PowerShift | Intelligence Hub')).toBe('PowerShift')
     expect(shortName('Acme Data')).toBe('Acme Data')
   })
 })

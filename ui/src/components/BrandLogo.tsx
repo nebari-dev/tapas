@@ -20,7 +20,7 @@ export function BrandLogo({ mark }: { mark?: MarkState }) {
 }
 
 /**
- * The sidebar's header: the ring and the short name ("Powershift"), or the
+ * The sidebar's header: the ring and the short name ("PowerShift"), or the
  * install's own logo, which carries its name, with the name for screen readers.
  * It is a link back to Home.
  */

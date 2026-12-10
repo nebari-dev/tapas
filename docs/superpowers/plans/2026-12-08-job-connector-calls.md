@@ -73,7 +73,7 @@ Copied verbatim from the spec.
 | 15 | End-to-end on kind | tapas | tapas#15 | Slice 14 | 2, 3, 4, 5, 6, 8, 10, 11 |
 | 16 | Approval page and job page UI (handed to Johnny; not run in this stack) | tapas | tapas#16 | Slice 15 | 1 |
 | 17 | Agents guide and user docs | tapas | tapas#17 | Slice 16 | 12 |
-| 18 | Powershift rollout and narrated journeys | tapas | tapas#18 | Slice 17 | 1, 2, 8, 10, 12 |
+| 18 | PowerShift rollout and narrated journeys | tapas | tapas#18 | Slice 17 | 1, 2, 8, 10, 12 |
 
 Merge order: tapas#1 -> tapas#2 -> ... -> tapas#18 (one stack; nothing merges before Slice 18's evidence is in).
 
@@ -848,7 +848,7 @@ Merge order: tapas#1 -> tapas#2 -> ... -> tapas#18 (one stack; nothing merges be
 
 **Checkpoint (controller, after the last task; implementers ignore):** run validation, paste evidence, open PR(s), STOP for go-ahead.
 
-## Slice 18: Powershift rollout and narrated journeys
+## Slice 18: PowerShift rollout and narrated journeys
 **Goal:** The stack's top branch runs on powershift and the narrated journeys have evidence before anything merges to `main`.
 **Repos / branches:** tapas: `slice/job-connectors-18-rollout` (base: `slice/job-connectors-17-guide`)
 **PRs:** tapas#18 "Evidence for job connector calls on powershift"

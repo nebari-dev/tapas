@@ -452,7 +452,7 @@ tolerations: []
 
 # White-label look of the UI, shown to everyone, signed in or not (the sign-in
 # page too). Display only: Kubernetes object names, labels, cookies and env
-# vars stay javo. Empty keeps the built-in name (Powershift | Intelligence Hub) and the Tapas mark, favicon and accent.
+# vars stay javo. Empty keeps the built-in name (PowerShift | Intelligence Hub) and the Tapas mark, favicon and accent.
 # Each image takes ONE of:
 #   url: an https address the browser loads the image from (the UI's
 #        Content-Security-Policy then allows images from that host);
@@ -463,7 +463,7 @@ tolerations: []
 # refuses to start on a file that is not one of those image types. An SVG is
 # served with a Content-Security-Policy that stops it from running script.
 branding:
-  name: "" # product name in the sidebar, sign-in page and tab title; default "Powershift | Intelligence Hub", shown as "Powershift" in the sidebar and tab
+  name: "" # product name in the sidebar, sign-in page and tab title; default "PowerShift | Intelligence Hub", shown as "PowerShift" in the sidebar and tab
   accent: "" # "#rrggbb" or "#rgb", the accent of both themes; default the built-in blue
   logo:
     # Top left of the sidebar and on the sign-in page, drawn 30px high.
