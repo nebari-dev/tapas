@@ -211,10 +211,25 @@ func (v *Vault) usable(ctx context.Context, c connectors.Connector, subject stri
 		return row, connectors.ErrNotConnected
 	case row.Status == store.ConnectionActive:
 		return row, nil
-	case row.Problem == store.ProblemClientRejected:
-		return row, connectors.ErrClientChanged
 	}
-	return row, connectors.ErrNotConnected
+	return row, v.whyNotUsable(ctx, c, row)
+}
+
+// whyNotUsable is why row, which needs connecting again, cannot be used:
+// ErrConnectorClient while the vendor refuses c's client (connecting again
+// would not help), ErrClientChanged when it was refused for its client,
+// and ErrNotConnected otherwise.
+func (v *Vault) whyNotUsable(ctx context.Context, c connectors.Connector, row store.ConnectorConnection) error {
+	now, err := v.c.DB.Connectors().Get(ctx, c.ID)
+	switch {
+	case err != nil && !errors.Is(err, store.ErrNotFound):
+		return err
+	case err == nil && !now.ClientRejectedAt.IsZero():
+		return connectors.ErrConnectorClient
+	case row.Problem == store.ProblemClientRejected:
+		return connectors.ErrClientChanged
+	}
+	return connectors.ErrNotConnected
 }
 
 func (v *Vault) fresh(row store.ConnectorConnection) bool {
@@ -316,6 +331,10 @@ func (v *Vault) renew(ctx context.Context, c connectors.Connector, row store.Con
 		// meanwhile; that newer connection stays.
 		return "", err
 	}
+	// The vendor took the connector's client again.
+	if err := v.c.DB.Connectors().ClientAccepted(ctx, c.ID); err != nil {
+		slog.Error("clear a connector's refused client", "connector", c.Slug, "err", err)
+	}
 	return t.Access, nil
 }
 
@@ -354,9 +373,30 @@ func (v *Vault) needsReauth(ctx context.Context, c connectors.Connector, row sto
 		return err
 	}
 	if reason == store.ProblemClientRejected {
-		return connectors.ErrClientChanged
+		row.Problem = reason
+		return v.clientRejected(ctx, c, row)
 	}
 	return fmt.Errorf("%w: %s", connectors.ErrNotConnected, reason)
+}
+
+// clientRejected follows row being refused for its client: when every
+// connection to c (two or more) now is, the vendor refuses c's client
+// itself, which is recorded on c. It answers what whyNotUsable does.
+func (v *Vault) clientRejected(ctx context.Context, c connectors.Connector, row store.ConnectorConnection) error {
+	all, err := v.c.DB.ConnectorConnections().ForConnector(ctx, c.ID)
+	if err != nil {
+		return err
+	}
+	every := len(all) >= 2
+	for _, r := range all {
+		every = every && r.Problem == store.ProblemClientRejected
+	}
+	if every {
+		if err := v.c.DB.Connectors().ClientRejected(ctx, c.ID, v.c.Now()); err != nil {
+			return err
+		}
+	}
+	return v.whyNotUsable(ctx, c, row)
 }
 
 // Delete disconnects subject from c: it revokes the refresh token, then the

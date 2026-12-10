@@ -58,21 +58,47 @@ func newVendor(t *testing.T) *vendor {
 // refreshes it.
 func (f *vendor) connect(t *testing.T, person string) {
 	t.Helper()
+	if err := f.tryConnect(t, person); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// tryConnect is connect that answers how the sign-in went.
+func (f *vendor) tryConnect(t *testing.T, person string) error {
+	t.Helper()
 	f.as.SetLifetime(30 * time.Second)
 	u, err := f.svc.Start(ctx, model.Actor{Person: person}, f.get(t), person)
 	if err != nil {
-		t.Fatal(err)
+		return err
 	}
 	back, err := f.as.Authorize(u)
 	if err != nil {
-		t.Fatal(err)
+		return err
 	}
 	g, err := f.svc.Complete(ctx, person, "fake", back.Get("state"), back.Get("code"), back.Get("iss"))
 	if err != nil {
-		t.Fatal(err)
+		return err
 	}
-	if err := f.v.Put(ctx, model.Actor{Person: person}, g.Connector, person, g.Tokens); err != nil {
-		t.Fatal(err)
+	return f.v.Put(ctx, model.Actor{Person: person}, g.Connector, person, g.Tokens)
+}
+
+// rejected is when the connector's client was marked refused, zero for
+// not.
+func (f *vendor) rejected(t *testing.T) time.Time {
+	t.Helper()
+	return f.get(t).ClientRejectedAt
+}
+
+// refuseClient makes the vendor refuse the connector's client, and marks
+// the connector so through a sign-in whose exchange it refuses.
+func (f *vendor) refuseClient(t *testing.T) {
+	t.Helper()
+	f.as.SetClientSecret("secret-2")
+	if err := f.tryConnect(t, "carol"); !connectors.IsClientRejected(err) {
+		t.Fatalf("a sign-in with a refused client = %v", err)
+	}
+	if f.rejected(t).IsZero() {
+		t.Fatal("the refused client was not recorded on the connector")
 	}
 }
 
@@ -138,5 +164,76 @@ func TestARefreshTheVendorDoesNotAnswerIsNotWorkingForNow(t *testing.T) {
 	}
 	if got := f.connection(t, "alice"); got.Problem != "" || !got.ProblemAt.IsZero() {
 		t.Fatalf("connection after a refresh that worked = %+v", got)
+	}
+}
+
+// When every connection to a connector is refused for the client, the
+// client itself is what the vendor refuses: the connector is marked, and
+// every connection answers that an admin must fix it.
+func TestEveryConnectionRefusedForTheClientMarksTheConnector(t *testing.T) {
+	t.Parallel()
+	f := newVendor(t)
+	f.connect(t, "alice")
+	f.connect(t, "bob")
+	f.as.SetClientSecret("secret-2")
+	if _, err := f.v.Token(ctx, f.get(t), "alice"); !errors.Is(err, connectors.ErrClientChanged) {
+		t.Fatalf("Token for alice = %v, want ErrClientChanged", err)
+	}
+	if !f.rejected(t).IsZero() {
+		t.Fatal("one connection refused marked the connector")
+	}
+	if _, err := f.v.Token(ctx, f.get(t), "bob"); !errors.Is(err, connectors.ErrConnectorClient) || !errors.Is(err, connectors.ErrNotConnected) {
+		t.Fatalf("Token for bob = %v, want ErrConnectorClient", err)
+	}
+	if got := f.rejected(t); !got.Equal(f.now.Truncate(time.Millisecond)) {
+		t.Fatalf("ClientRejectedAt = %v, want %v", got, f.now)
+	}
+	if _, err := f.v.Token(ctx, f.get(t), "alice"); !errors.Is(err, connectors.ErrConnectorClient) {
+		t.Fatalf("Token for alice once the connector is marked = %v, want ErrConnectorClient", err)
+	}
+}
+
+// An admin saving the client again clears the mark: the settings changed.
+func TestSavingTheClientAgainClearsTheMark(t *testing.T) {
+	t.Parallel()
+	f := newVendor(t)
+	f.refuseClient(t)
+	c := f.get(t)
+	if _, err := f.reg.Update(ctx, alice, c.ID, registry.Input{
+		Name: c.Name, URL: c.URL, Enabled: true, AllowedGroups: c.AllowedGroups,
+		ClientID: connectorstest.ClientID, ClientSecret: "secret-2", Rev: c.Rev,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if !f.rejected(t).IsZero() {
+		t.Fatal("saving a new client secret left the mark")
+	}
+}
+
+// A refresh that works shows the client is taken again (fixed at the
+// vendor): the mark is cleared.
+func TestARefreshThatWorksClearsTheMark(t *testing.T) {
+	t.Parallel()
+	f := newVendor(t)
+	f.connect(t, "alice")
+	f.refuseClient(t)
+	f.as.SetClientSecret(connectorstest.ClientSecret)
+	if _, err := f.v.Token(ctx, f.get(t), "alice"); err != nil {
+		t.Fatal(err)
+	}
+	if !f.rejected(t).IsZero() {
+		t.Fatal("a refresh that worked left the mark")
+	}
+}
+
+// So does a sign-in that works.
+func TestASignInThatWorksClearsTheMark(t *testing.T) {
+	t.Parallel()
+	f := newVendor(t)
+	f.refuseClient(t)
+	f.as.SetClientSecret(connectorstest.ClientSecret)
+	f.connect(t, "alice")
+	if !f.rejected(t).IsZero() {
+		t.Fatal("a sign-in that worked left the mark")
 	}
 }

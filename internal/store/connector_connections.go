@@ -98,7 +98,8 @@ var ErrNoSubject = errors.New("store: a connector connection needs the person wh
 // obtained under: its address, endpoints or client changed) ErrConflict,
 // checked in the same transaction under the connector's row lock, so a
 // concurrent Move either waits for it and removes the connection, or comes
-// first and makes it fail. It is audited.
+// first and makes it fail. It clears the connector's ClientRejectedAt: the
+// vendor took its client. It is audited.
 func (x *ConnectorConnections) Put(ctx context.Context, actor model.Actor, c ConnectorConnection, binding string, seal sealTokensFunc) (ConnectorConnection, error) {
 	if c.Subject == "" {
 		return ConnectorConnection{}, ErrNoSubject
@@ -130,6 +131,10 @@ func (x *ConnectorConnections) Put(ctx context.Context, actor model.Actor, c Con
 			AccessSealed: c.AccessSealed, RefreshSealed: c.RefreshSealed, Scopes: scopes, Status: c.Status,
 			ExpiresAt: nullTime(c.ExpiresAt), Rev: c.Rev, CreatedAt: t, UpdatedAt: t,
 		}); err != nil {
+			return effect{}, err
+		}
+		// A sign-in that worked shows the vendor takes the client again.
+		if _, err := q.ClearConnectorClientRejected(ctx, c.ConnectorID); err != nil {
 			return effect{}, err
 		}
 		out, err = readConnection(q.GetConnectorConnection(ctx, sqlcgen.GetConnectorConnectionParams{ConnectorID: c.ConnectorID, Subject: c.Subject}))

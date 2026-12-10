@@ -28,6 +28,10 @@ var (
 	// made with an OAuth client it no longer accepts (invalid_client or
 	// unauthorized_client on a refresh): the person must connect again.
 	ErrClientChanged = fmt.Errorf("%w: the connection was made with OAuth client settings the service no longer accepts", ErrNotConnected)
+	// ErrConnectorClient is a connection that cannot work because the
+	// vendor refuses the connector's own OAuth client
+	// (Connector.ClientRejectedAt): an admin must fix the connector.
+	ErrConnectorClient = fmt.Errorf("%w: the service refuses the connector's OAuth client; an admin must re-enter its client id and secret", ErrNotConnected)
 )
 
 // ErrUnavailable is a connection that may work again on its own: the
