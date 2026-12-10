@@ -140,7 +140,7 @@ The agent token janitor, `agenttoken.Broker.RunJanitor(ctx, first, every)`, take
 **Confirmed:** 2026-11-30 (spec: docs/superpowers/specs/2026-11-30-frames-integration-design.md)
 
 ### The gateway's internal host (`JAVO_API_URL`, where pods call it) serves `/api/` and `/mcp` only; every other path there goes to the app proxy when apps have their own host
-`internal/gateway/server.go:191-195`, `:507-529`
+`internal/gateway/server.go:298` (`Server.internalHost`), `:580-589` (`Server.forApps`). Pods reach `/mcp` there through the agent helper's `/mcp` route: a coding agent with its app's token, and a job's run with its job's `connectors` token (spec: docs/superpowers/specs/2026-12-04-job-connector-calls-design.md, Q25).
 
 **Confirmed:** 2026-11-30 (spec: docs/superpowers/specs/2026-11-30-frames-integration-design.md)
 
@@ -203,7 +203,8 @@ Job rule templates follow it in their own compiler: `deny` partial sets only (no
 **Confirmed:** 2026-12-04 (spec: docs/superpowers/specs/2026-12-04-job-connector-calls-design.md)
 
 ### A job's token is made by the controller, kept in a bundle of the job, and is live only while a `token.JobCheck` says the job still wants a token of that scope
-`internal/controller/jobs/reconciler.go:1034-1090`, `internal/gateway/jobs/tokens.go:12-35`, `internal/gateway/authn/authn.go:392-404`
+`internal/controller/jobs/reconciler.go:1034-1090`, `internal/gateway/jobs/tokens.go:12-40`, `internal/gateway/authn/authn.go:407-419`
+Scope `connectors` (a job's connector token) is wanted while the job exists, is not deleted and has an approved call list, whatever its template gives, and also while that list's grant is void, so a call gets the refusal that says why and not a bare 401 (`internal/gateway/jobs/tokens.go:28`). It gets 403 (`MsgTokenConnectorsOnly`) on every `/api/` route that needs a caller and works only on `/mcp`, for its own job, while connectors are on (`internal/gateway/mcp.go`, `connectorCaller`).
 **Confirmed:** 2026-12-04 (spec: docs/superpowers/specs/2026-12-04-job-connector-calls-design.md)
 
 ### Who may call connector tools (D15): a personal token, a private coding agent app's token, or a job's `connectors` token; any other app's or job's token is refused

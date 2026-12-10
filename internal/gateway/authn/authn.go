@@ -321,6 +321,11 @@ func (a *Authenticator) tokenPrincipal(ctx context.Context, w http.ResponseWrite
 		return authz.Principal{}, token.Token{}, false
 	}
 	if !tok.Scope.Allows(r.Method, r.URL.Path) {
+		// A job's connectors token is allowed nothing under /api/: it is
+		// for its job's connector calls on /mcp alone.
+		if tok.Scope == token.ScopeConnectors {
+			return refuse(http.StatusForbidden, "insufficient_scope", reasons.MsgTokenConnectorsOnly)
+		}
 		return refuse(http.StatusForbidden, "insufficient_scope", reasons.MsgTokenReadOnly)
 	}
 	p, why, err := a.liveToken(ctx, tok)
@@ -335,11 +340,19 @@ func (a *Authenticator) tokenPrincipal(ctx context.Context, w http.ResponseWrite
 	return p.Principal, tok, true
 }
 
+// ErrSignInAgain is a token paused because its owner has not signed in
+// within api.tokens.groupsMaxAge. LiveCaller wraps it together with
+// token.ErrInvalid.
+var ErrSignInAgain = errors.New("authn: the token's owner must sign in again")
+
 // LiveCaller returns the record of an API token that works now, by the same
 // checks as a request with it (its app or job still wants it, its owner's
 // groups are recent enough), with its owner and what its app may do as a
-// coding agent; token.ErrInvalid when it does not work. The owner gets no
-// admin role: nothing it is used for (the MCP endpoint) is admin work.
+// coding agent; token.ErrInvalid when it does not work. A token paused by
+// its owner's sign-in age is the one refusal that also wraps
+// ErrSignInAgain and comes with the token's record, so a job's run can be
+// told why its calls stopped. The owner gets no admin role: nothing it is
+// used for (the MCP endpoint) is admin work.
 func (a *Authenticator) LiveCaller(ctx context.Context, text string) (token.Token, authz.Principal, AgentCaps, error) {
 	tok, err := a.Tokens.Authenticate(ctx, text)
 	if err != nil {
@@ -349,6 +362,8 @@ func (a *Authenticator) LiveCaller(ctx context.Context, text string) (token.Toke
 	switch {
 	case err != nil:
 		return token.Token{}, authz.Principal{}, AgentCaps{}, err
+	case why == reasons.MsgTokenSignInAgain:
+		return tok, authz.Principal{}, AgentCaps{}, fmt.Errorf("%w: %w", token.ErrInvalid, ErrSignInAgain)
 	case why != "":
 		return token.Token{}, authz.Principal{}, AgentCaps{}, token.ErrInvalid
 	}

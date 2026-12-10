@@ -159,6 +159,7 @@ const (
 	MsgTokenInvalid            MessageCode = "TokenInvalid"
 	MsgTokenReadOnly           MessageCode = "TokenReadOnly"
 	MsgTokenSignInAgain        MessageCode = "TokenSignInAgain"
+	MsgTokenConnectorsOnly     MessageCode = "TokenConnectorsOnly"
 	MsgTokenCannotManageTokens MessageCode = "TokenCannotManageTokens"
 	MsgTokenNotFound           MessageCode = "TokenNotFound"
 	MsgTokenNameInvalid        MessageCode = "TokenNameInvalid"
@@ -574,6 +575,7 @@ var messages = map[MessageCode]string{
 	MsgTokenInvalid:            "This API token is not valid. It may have been revoked or have expired.",
 	MsgTokenReadOnly:           "This API token can only read. Use a token that can read and write to make changes.",
 	MsgTokenSignInAgain:        "Your API tokens are paused because you have not signed in for a long time. Sign in again to use them.",
+	MsgTokenConnectorsOnly:     "This token is a job's connector token. It can only make the connector calls approved for its job, through the MCP endpoint, and cannot use the API.",
 	MsgTokenCannotManageTokens: "API tokens cannot create, list or revoke tokens. Use Settings in the browser.",
 	MsgTokenNotFound:           "No token with that id.",
 	MsgTokenNameInvalid:        "Give the token a name of up to 64 characters.",
@@ -790,7 +792,7 @@ var messages = map[MessageCode]string{
 
 	MsgJobCallNotListed:               "The call to %s was not made: it is not on the list of calls approved for this job.",
 	MsgJobCallGrantJobChanged:         "The call to %s was not made: what the job runs or its schedule changed after its calls were approved. Approve a new plan for the job to make its calls again.",
-	MsgJobCallGrantToolModeChanged:    "The call to %s was not made: an admin changed the mode of a tool on this job's list, or removed its connector, after its calls were approved. Approve a new plan for the job to make its calls again.",
+	MsgJobCallGrantToolModeChanged:    "The call to %s was not made: an admin changed the mode of a tool on this job's list, or removed or moved its connector, after its calls were approved. Approve a new plan for the job to make its calls again.",
 	MsgJobCallGrantOwnerEmailChanged:  "The call to %s was not made: the owner's email address changed after the job's calls were approved. Approve a new plan for the job to make its calls again.",
 	MsgJobCallDeniedByJobRule:         "The call to %s was not made: the job's own rules do not allow it: %s.",
 	MsgJobCallDeniedByOrgRule:         "The call to %s was not made: the platform's policy does not allow it: %s.",

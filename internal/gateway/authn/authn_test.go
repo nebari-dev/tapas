@@ -15,6 +15,7 @@ import (
 
 	"github.com/nebari-dev/javo/internal/auth/local"
 	"github.com/nebari-dev/javo/internal/auth/session"
+	"github.com/nebari-dev/javo/internal/auth/token"
 	"github.com/nebari-dev/javo/internal/config"
 	"github.com/nebari-dev/javo/internal/core/registry"
 	"github.com/nebari-dev/javo/internal/ext/authprovider"
@@ -22,6 +23,7 @@ import (
 	"github.com/nebari-dev/javo/internal/gateway/apitest"
 	"github.com/nebari-dev/javo/internal/gateway/authn"
 	"github.com/nebari-dev/javo/internal/identity"
+	"github.com/nebari-dev/javo/internal/model"
 	"github.com/nebari-dev/javo/internal/reasons"
 	"github.com/nebari-dev/javo/internal/store"
 	"github.com/nebari-dev/javo/internal/store/storetest"
@@ -603,5 +605,85 @@ func TestIsMemoryDeleteCleansThePath(t *testing.T) {
 		if authn.IsMemoryDelete(p) {
 			t.Errorf("%q is a memory delete", p)
 		}
+	}
+}
+
+// liveCallerHost is a real Authenticator over a real store whose clock is
+// later than now by ahead, with bob signed in now, bob's job "nightly", and
+// a read token of bob's and the connectors token of the job. The job is
+// wanted while jobWanted.
+func liveCallerHost(t *testing.T, ahead time.Duration, jobWanted bool) (a *authn.Authenticator, personal, jobToken token.Token, personalText, jobText string) {
+	t.Helper()
+	ctx := context.Background()
+	db := storetest.New(t)
+	people := db.People(store.IDRange{First: 100000, Last: 199999})
+	bob, err := people.Ensure(ctx, store.Claims{Issuer: "https://idp.example", Subject: "u-bob", Username: "bob", Email: "bob@example.com"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	job, err := db.Jobs().Create(ctx, model.Actor{Person: bob.Name}, &model.Job{
+		Namespace: "javo-apps", Name: "nightly", Owner: bob.Name,
+		Spec: model.JobSpec{Template: "lab", Engine: "command", Command: []string{"true"}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	tokens := &token.DBStore{Tokens: db.Tokens()}
+	controller := model.Actor{System: model.SystemController}
+	if personalText, personal, err = tokens.Create(ctx, controller, token.Token{Name: "mine", Owner: bob.Name, Scope: token.ScopeRead}); err != nil {
+		t.Fatal(err)
+	}
+	if jobText, jobToken, err = tokens.Create(ctx, controller, token.Token{Name: "nightly", Owner: bob.Name, Scope: token.ScopeConnectors, Job: job.ID}); err != nil {
+		t.Fatal(err)
+	}
+	a = &authn.Authenticator{
+		People: people, Tokens: tokens, GroupsMaxAge: 30 * 24 * time.Hour,
+		Clock: func() time.Time { return time.Now().Add(ahead) },
+		Jobs:  func(context.Context, string, token.Scope) (string, bool, error) { return "lab", jobWanted, nil },
+	}
+	return a, personal, jobToken, personalText, jobText
+}
+
+// LiveCaller tells a token paused by its owner's sign-in age from every
+// other refusal: that one error is both token.ErrInvalid, so /mcp still
+// answers 401, and ErrSignInAgain, and it comes with the token's record, so
+// a job's run can be told why. Every other refusal is token.ErrInvalid
+// alone, with no record.
+func TestLiveCallerTellsATokenPausedBySignInAgeFromOtherRefusals(t *testing.T) {
+	t.Parallel()
+	const month = 31 * 24 * time.Hour
+	for _, tc := range []struct {
+		name      string
+		ahead     time.Duration
+		jobWanted bool
+		// use picks the token text to try, and the record a paused one
+		// comes back with.
+		use         func(personal, job token.Token, personalText, jobText string) (string, token.Token)
+		wantInvalid bool
+		wantSignIn  bool
+	}{
+		{"a live token", 0, true, func(p, _ token.Token, pt, _ string) (string, token.Token) { return pt, p }, false, false},
+		{"a personal token paused by sign-in age", month, true, func(p, _ token.Token, pt, _ string) (string, token.Token) { return pt, p }, true, true},
+		{"a job's connectors token paused by sign-in age", month, true, func(_, j token.Token, _, jt string) (string, token.Token) { return jt, j }, true, true},
+		{"a token no store has", 0, true, func(token.Token, token.Token, string, string) (string, token.Token) {
+			return "javo_notarealtoken", token.Token{}
+		}, true, false},
+		{"a job token its job no longer wants", 0, false, func(_, _ token.Token, _, jt string) (string, token.Token) { return jt, token.Token{} }, true, false},
+		{"a job token its job no longer wants, also paused", month, false, func(_, _ token.Token, _, jt string) (string, token.Token) {
+			return jt, token.Token{}
+		}, true, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			a, personal, job, pt, jt := liveCallerHost(t, tc.ahead, tc.jobWanted)
+			text, want := tc.use(personal, job, pt, jt)
+			got, _, _, err := a.LiveCaller(context.Background(), text)
+			if errors.Is(err, token.ErrInvalid) != tc.wantInvalid || errors.Is(err, authn.ErrSignInAgain) != tc.wantSignIn {
+				t.Fatalf("err = %v, want invalid %v, sign in again %v", err, tc.wantInvalid, tc.wantSignIn)
+			}
+			if tc.wantInvalid && got.ID != want.ID {
+				t.Errorf("record = %+v, want %+v", got, want)
+			}
+		})
 	}
 }
