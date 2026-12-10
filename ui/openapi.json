@@ -3239,6 +3239,88 @@
         ],
         "type": "object"
       },
+      "JobCallView": {
+        "additionalProperties": false,
+        "properties": {
+          "mode": {
+            "description": "The tool's mode when the calls were approved",
+            "type": "string"
+          },
+          "tool": {
+            "description": "\u003cconnector\u003e__\u003ctool\u003e",
+            "type": "string"
+          }
+        },
+        "required": [
+          "tool",
+          "mode"
+        ],
+        "type": "object"
+      },
+      "JobConnectorsView": {
+        "additionalProperties": false,
+        "properties": {
+          "approvedAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "approvedBy": {
+            "description": "Identity name of the person who approved the calls",
+            "type": "string"
+          },
+          "calls": {
+            "items": {
+              "$ref": "#/components/schemas/JobCallView"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "examples": {
+            "description": "Calls Tapas made up to show what the rules decide",
+            "items": {
+              "$ref": "#/components/schemas/JobExampleView"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "rules": {
+            "description": "The job's own rules, in Tapas's words",
+            "items": {
+              "$ref": "#/components/schemas/JobRuleView"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "valid": {
+            "description": "False once the approval no longer holds: the job makes no connector calls until a new plan is approved",
+            "type": "boolean"
+          },
+          "voidReason": {
+            "description": "Why the approval no longer holds; absent while it does",
+            "enum": [
+              "job-changed",
+              "tool-mode-changed",
+              "owner-email-changed"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "calls",
+          "rules",
+          "examples",
+          "approvedBy",
+          "approvedAt",
+          "valid"
+        ],
+        "type": "object"
+      },
       "JobDetail": {
         "additionalProperties": false,
         "properties": {
@@ -3249,6 +3331,10 @@
           "command": {
             "description": "The command line of a command job",
             "type": "string"
+          },
+          "connectors": {
+            "$ref": "#/components/schemas/JobConnectorsView",
+            "description": "The connector calls an approved plan lets the job make, and whether that approval still holds; absent for a job that makes none"
           },
           "displayName": {
             "type": "string"
@@ -3365,6 +3451,37 @@
           "nextRuns",
           "phase",
           "recent"
+        ],
+        "type": "object"
+      },
+      "JobExampleView": {
+        "additionalProperties": false,
+        "properties": {
+          "arguments": {},
+          "calls": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "expect": {
+            "enum": [
+              "allowed",
+              "denied"
+            ],
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "tool": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "title",
+          "tool",
+          "arguments",
+          "calls",
+          "expect"
         ],
         "type": "object"
       },
@@ -3559,6 +3676,22 @@
         },
         "required": [
           "template",
+          "title",
+          "description"
+        ],
+        "type": "object"
+      },
+      "JobRuleView": {
+        "additionalProperties": false,
+        "properties": {
+          "description": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          }
+        },
+        "required": [
           "title",
           "description"
         ],
@@ -13504,6 +13637,108 @@
           }
         },
         "summary": "Change a job",
+        "tags": [
+          "jobs"
+        ]
+      }
+    },
+    "/api/jobs/{name}/connectors": {
+      "delete": {
+        "description": "Only the job's owner, signed in in the browser, with no plan: taking access away needs no approval. No API token can, not even a coding agent's own, so this answers 403 to any token; a platform admin gets 403 too. Answers 204 whether or not the job had any. From the next run on the job makes no connector calls; a run already going has its calls refused.",
+        "operationId": "removeJobConnectors",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "maxLength": 63,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Identity name of the app's owner; default the caller",
+            "explode": false,
+            "in": "query",
+            "name": "owner",
+            "schema": {
+              "description": "Identity name of the app's owner; default the caller",
+              "maxLength": 253,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Remove a job's connector calls (browser session only)",
         "tags": [
           "jobs"
         ]

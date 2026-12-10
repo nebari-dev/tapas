@@ -250,3 +250,19 @@ func TestJobPlanMessagesTakeTheirArguments(t *testing.T) {
 		})
 	}
 }
+
+// Each refusal of removing a job's call list is in the catalog, with words
+// of its own.
+func TestJobConnectorsRemovalMessagesAreInTheCatalog(t *testing.T) {
+	seen := map[string]MessageCode{}
+	for _, code := range []MessageCode{MsgJobConnectorsSessionOnly, MsgJobConnectorsOwnerOnly} {
+		got := Msg(code)
+		if got == Msg(MsgInvalidRequest) || strings.Contains(got, "%") {
+			t.Errorf("%s: %q is not its own text", code, got)
+		}
+		if other, ok := seen[got]; ok {
+			t.Errorf("%s has the same text as %s: %q", code, other, got)
+		}
+		seen[got] = code
+	}
+}
