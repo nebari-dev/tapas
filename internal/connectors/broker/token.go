@@ -19,7 +19,7 @@ func (b *Broker) token(ctx context.Context, c *call) *sdk.CallToolResult {
 	case errors.Is(err, connectors.ErrNotForCaller):
 		return noSuchTool(c, outcomeDeniedAuthz)
 	case errors.Is(err, connectors.ErrNotConnected):
-		return errorResult(c, outcomeNotConnected, b.notConnected(c.conn))
+		return b.notConnected(c)
 	case err != nil:
 		return errorResult(c, outcomeUpstreamError, serverError)
 	}
@@ -54,12 +54,20 @@ func (b *Broker) bearer(ctx context.Context, caller connectors.Caller, conn conn
 	return bearer, err
 }
 
-// notConnected tells the caller where to connect conn.
-func (b *Broker) notConnected(conn connectors.Connector) string {
-	if conn.NotConnected != "" {
-		return conn.NotConnected
+// notConnected ends c as not connected and tells its caller where to
+// connect the connector. A job's call is refused (a denied_ outcome, so it
+// is audited, counted and recorded as a refusal of its run) and its answer
+// names the tool, as the run's refusal is read by the owner; a person's
+// call keeps not_connected.
+func (b *Broker) notConnected(c *call) *sdk.CallToolResult {
+	where := strings.TrimRight(b.c.PublicURL, "/") + connectionsPath
+	switch {
+	case c.job != nil:
+		return errorResult(c, outcomeDeniedNotConnected, reasons.Msg(reasons.MsgJobCallNotConnected, c.name, c.conn.Name, where))
+	case c.conn.NotConnected != "":
+		return errorResult(c, outcomeNotConnected, c.conn.NotConnected)
 	}
-	return reasons.Msg(reasons.MsgConnectorNotConnected, conn.Name, strings.TrimRight(b.c.PublicURL, "/")+connectionsPath)
+	return errorResult(c, outcomeNotConnected, reasons.Msg(reasons.MsgConnectorNotConnected, c.conn.Name, where))
 }
 
 // connectionsPath is the page of the UI people connect accounts at.

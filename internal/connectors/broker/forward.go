@@ -49,7 +49,7 @@ func (b *Broker) forward(ctx context.Context, c *call) *sdk.CallToolResult {
 		res, err = b.c.Forwarder.CallTool(ctx, client.Target{URL: c.conn.URL, Approved: c.phase == phaseApply}, bearer, c.tool, c.args)
 		return err
 	})
-	if err != nil && c.phase == phaseApply {
+	if err != nil && (c.phase == phaseApply || c.job != nil && c.job.listed.Mode == string(connectors.ToolWrite)) {
 		return b.mayHaveActed(c, err)
 	}
 	if err != nil {
@@ -66,10 +66,11 @@ func (b *Broker) forward(ctx context.Context, c *call) *sdk.CallToolResult {
 }
 
 // failed ends c with what err from the connector means: not connected
-// (with where to connect) when it refused the token, else its class.
+// (with where to connect; a refusal for a job's call) when it refused the
+// token, else its class.
 func (b *Broker) failed(c *call, err error) *sdk.CallToolResult {
 	if errors.Is(err, client.ErrUnauthorized) {
-		return errorResult(c, outcomeNotConnected, b.notConnected(c.conn))
+		return b.notConnected(c)
 	}
 	return errorResult(c, outcomeOf(err), upstreamText(err))
 }
@@ -77,7 +78,8 @@ func (b *Broker) failed(c *call, err error) *sdk.CallToolResult {
 // mayHaveActed is the end of an approved call the connector received but
 // whose answer took too long or was too large: it may have made the
 // change, and a second approval could make it twice, so the person is told
-// to check first. Other errors are answered by failed.
+// to check first. A job's listed write is answered the same way: its
+// script may otherwise retry it. Other errors are answered by failed.
 func (b *Broker) mayHaveActed(c *call, err error) *sdk.CallToolResult {
 	check := ", so the change may have been made. Check " + c.conn.Name + " before you ask for it again."
 	switch {

@@ -120,3 +120,80 @@ func TestNetworkPolicyNotEnforcedWho(t *testing.T) {
 		t.Errorf("Who = %q", r.Who)
 	}
 }
+
+// A run of a job whose connector call Tapas refused fails with one of these
+// reasons, and the owner's failure notice is their copy: the link to
+// reconnect is only in the todo (Q26).
+func TestJobConnectorReasonsHaveCopy(t *testing.T) {
+	tests := []struct {
+		code     Code
+		todoHas  string
+		blamedBy Party
+	}{
+		{code: ConnectorCallRefused, blamedBy: PartyUser},
+		{code: ConnectorNotConnected, todoHas: "/settings/connections", blamedBy: PartyUser},
+		{code: OwnerSignInNeeded, todoHas: "sign in", blamedBy: PartyUser},
+	}
+	for _, tt := range tests {
+		t.Run(string(tt.code), func(t *testing.T) {
+			r, ok := Lookup(tt.code)
+			if !ok {
+				t.Fatalf("%s missing from catalog", tt.code)
+			}
+			if r.Title == "" || r.What == "" || r.Todo == "" || r.Blame == "" || r.Who == "" {
+				t.Errorf("empty copy: %+v", r)
+			}
+			if r.Blamed != tt.blamedBy {
+				t.Errorf("Blamed = %s, want %s", r.Blamed, tt.blamedBy)
+			}
+			if !strings.Contains(r.Todo, tt.todoHas) {
+				t.Errorf("Todo %q lacks %q", r.Todo, tt.todoHas)
+			}
+		})
+	}
+}
+
+// Each cause of a refused job call has a message that names the tool, and
+// those that carry a rule's reason or a connector show it too.
+func TestJobCallRefusalMessagesNameTheirArguments(t *testing.T) {
+	tests := []struct {
+		code MessageCode
+		args []any
+	}{
+		{MsgJobCallNotListed, []any{"gmail__send_message"}},
+		{MsgJobCallGrantJobChanged, []any{"gmail__send_message"}},
+		{MsgJobCallGrantToolModeChanged, []any{"gmail__send_message"}},
+		{MsgJobCallGrantOwnerEmailChanged, []any{"gmail__send_message"}},
+		{MsgJobCallDeniedByJobRule, []any{"gmail__send_message", "mail goes only to the owner"}},
+		{MsgJobCallDeniedByOrgRule, []any{"gmail__send_message", "no mail on weekends"}},
+		{MsgJobCallNeedsApproval, []any{"gmail__send_message", "mail outside the company needs approval"}},
+		{MsgJobCallDeniedByJobRuleNoReason, []any{"gmail__send_message"}},
+		{MsgJobCallDeniedByOrgRuleNoReason, []any{"gmail__send_message"}},
+		{MsgJobCallNeedsApprovalNoReason, []any{"gmail__send_message"}},
+		{MsgJobCallToolUnavailable, []any{"gmail__send_message"}},
+		{MsgJobCallConnectorChanged, []any{"gmail__send_message"}},
+		{MsgJobCallNotConnected, []any{"gmail__send_message", "Gmail", "https://tapas.example.org/settings/connections"}},
+		{MsgJobCallSignInNeeded, []any{"gmail__send_message"}},
+	}
+	seen := map[string]MessageCode{}
+	for _, tt := range tests {
+		t.Run(string(tt.code), func(t *testing.T) {
+			got := Msg(tt.code, tt.args...)
+			if got == Msg(MsgInvalidRequest) {
+				t.Fatalf("%s is not in the catalog", tt.code)
+			}
+			if strings.Contains(got, "%!") {
+				t.Errorf("text %q does not take %d arguments", got, len(tt.args))
+			}
+			for _, a := range tt.args {
+				if !strings.Contains(got, a.(string)) {
+					t.Errorf("text %q lacks argument %q", got, a)
+				}
+			}
+			if other, ok := seen[got]; ok {
+				t.Errorf("same text as %s: %q", other, got)
+			}
+			seen[got] = tt.code
+		})
+	}
+}
