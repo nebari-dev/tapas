@@ -20,7 +20,9 @@ type Person struct {
 	// the first entry never changes.
 	Subjects []Subject
 	// Username, Email and DisplayName are for display only and never used in
-	// an authorization decision.
+	// an authorization decision, with one exception: a job's connector grant
+	// keeps a copy of Email from its approval (JobConnectors.OwnerEmail), its
+	// rules read that copy, and a change of Email voids the grant.
 	Username    string
 	Email       string
 	DisplayName string

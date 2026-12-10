@@ -64,9 +64,14 @@ type jobSpec struct {
 	model.JobSpec
 	// MadeBy: see model.Job.
 	MadeBy string `json:"madeBy,omitempty"`
+	// Connectors: see model.Job. Only Grant, CreateWith and DropConnectors
+	// change it; every other spec write keeps the stored value.
+	Connectors *model.JobConnectors `json:"connectors,omitempty"`
 }
 
-func jobSpecOf(j *model.Job) jobSpec { return jobSpec{JobSpec: j.Spec, MadeBy: j.MadeBy} }
+func jobSpecOf(j *model.Job) jobSpec {
+	return jobSpec{JobSpec: j.Spec, MadeBy: j.MadeBy, Connectors: j.Connectors}
+}
 
 func paused(s model.JobSpec) bool { return s.Schedule != nil && s.Schedule.Paused }
 
@@ -76,16 +81,22 @@ func (j *Jobs) Create(ctx context.Context, actor model.Actor, in *model.Job) (mo
 }
 
 // JobExtras is what CreateWith stores with a new job: the person's secrets
-// its runs get, by variable name, and the files of the environment it names
-// (nil when it names none).
+// its runs get, by variable name, the files of the environment it names
+// (nil when it names none), and the grant of an approved job-connectors
+// plan (nil for a job that makes no connector calls).
 type JobExtras struct {
 	Secrets     []model.SecretBinding
 	Environment *model.EnvironmentFiles
+	Connectors  *model.JobConnectors
 }
 
 // CreateWith is Create plus extras, in the same transaction: a binding that
 // names no secret of the owner (*SecretMissingError) refuses the job and
-// leaves nothing behind.
+// leaves nothing behind. The job's Connectors are extras.Connectors, never
+// in.Connectors, with RunsDigest set by the store from the job as stored
+// (after its defaults), whatever the caller put there; a grant that then
+// fails its Validate refuses the job, and one with a proposing agent sets
+// the new job's MadeBy to that agent (jobGrantMadeBy).
 func (j *Jobs) CreateWith(ctx context.Context, actor model.Actor, in *model.Job, extras JobExtras) (model.Job, error) {
 	if err := checkEnvironment(in.Spec.Environment, extras.Environment); err != nil {
 		return model.Job{}, err
@@ -95,7 +106,18 @@ func (j *Jobs) CreateWith(ctx context.Context, actor model.Actor, in *model.Job,
 	if err := job.Validate(); err != nil {
 		return model.Job{}, err
 	}
-	jobKind.madeBy(actor, &job, nil)
+	job.Connectors = nil
+	if c := extras.Connectors; c != nil {
+		kept := *c
+		kept.RunsDigest = job.RunsDigest()
+		if err := kept.Validate(); err != nil {
+			return model.Job{}, err
+		}
+		job.Connectors = &kept
+		jobGrantMadeBy(actor, &job, nil)
+	} else {
+		jobKind.madeBy(actor, &job, nil)
+	}
 	spec, err := marshal(jobSpecOf(&job), "{}")
 	if err != nil {
 		return model.Job{}, err
@@ -187,8 +209,121 @@ func (j *Jobs) ListAll(ctx context.Context) ([]model.Job, error) {
 }
 
 // UpdateSpec changes a job's spec with the same rules as Apps.UpdateSpec.
+// It keeps the stored Connectors whatever fn does to the field: fn gets a
+// copy of them, and the value read from the store is put back after it.
 func (j *Jobs) UpdateSpec(ctx context.Context, actor model.Actor, id string, version int64, fn func(*model.Job) error) (model.Job, error) {
-	return jobKind.update(ctx, j.s, actor, id, version, fn)
+	return jobKind.update(ctx, j.s, actor, id, version, func(job *model.Job) error {
+		stored := job.Connectors
+		copied, err := cloneConnectors(stored)
+		if err != nil {
+			return err
+		}
+		job.Connectors = copied
+		err = fn(job)
+		job.Connectors = stored
+		return err
+	})
+}
+
+// cloneConnectors is a copy of c that shares nothing with it.
+func cloneConnectors(c *model.JobConnectors) (*model.JobConnectors, error) {
+	if c == nil {
+		return nil, nil
+	}
+	text, err := marshal(c, "{}")
+	if err != nil {
+		return nil, fmt.Errorf("store: copy job connectors: %w", err)
+	}
+	var out model.JobConnectors
+	if err := unmarshal(text, &out); err != nil {
+		return nil, fmt.Errorf("store: copy job connectors: %w", err)
+	}
+	return &out, nil
+}
+
+// Grant stores the grant of an approved job-connectors plan on the job and
+// applies fn (nil for none) to its spec, in one transaction, if the job is
+// still at version (else ErrConflict): the spec and the grant are written
+// together or not at all. The store sets c.RunsDigest from the job as it
+// is stored, after fn and the job's defaults, whatever the caller put
+// there; a grant that then fails its Validate writes nothing. What fn
+// does to Connectors is replaced by c. The proposing agent (c.ProposedBy),
+// if any, is MadeBy when fn changes what runs, else it stays (jobGrantMadeBy).
+// The audit row is the jobs API's job.update, with the plan and the calls'
+// tools as its connectors detail.
+func (j *Jobs) Grant(ctx context.Context, actor model.Actor, id string, version int64, c model.JobConnectors, fn func(*model.Job) error) (model.Job, error) {
+	k := jobKind
+	k.prepare = func(job *model.Job) {
+		jobKind.prepare(job)
+		job.Connectors.RunsDigest = job.RunsDigest()
+	}
+	k.validate = func(next, old *model.Job) error {
+		if err := jobKind.validate(next, old); err != nil {
+			return err
+		}
+		return next.Connectors.Validate()
+	}
+	k.madeBy = jobGrantMadeBy
+	return k.updateWith(ctx, j.s, actor, "job.update", id, version, func(job *model.Job) error {
+		if fn != nil {
+			if err := fn(job); err != nil {
+				return err
+			}
+		}
+		granted := c
+		job.Connectors = &granted
+		return nil
+	}, func(_ *sqlcgen.Queries, job *model.Job) (any, error) {
+		return map[string]any{"connectors": connectorsAudit(job.Connectors)}, nil
+	})
+}
+
+// connectorsAudit is the audit detail of a grant: its plan and the tools it
+// lists, nothing of its rules' parameters or the owner's email.
+func connectorsAudit(c *model.JobConnectors) map[string]any {
+	tools := make([]string, 0, len(c.Calls))
+	for _, call := range c.Calls {
+		tools = append(tools, call.Tool)
+	}
+	return map[string]any{"plan": c.Plan, "calls": tools}
+}
+
+// DropConnectors removes the job's grant if the job is still at version
+// (else ErrConflict), raising the version; the audit row is
+// job.connectors.remove. A job with no grant is returned as it is, with
+// nothing written and no audit row, so removing twice is the same as once.
+// A job marked deleted is ErrNotFound.
+func (j *Jobs) DropConnectors(ctx context.Context, actor model.Actor, id string, version int64) (model.Job, error) {
+	var out model.Job
+	err := j.s.mutate(ctx, actor, func(q *sqlcgen.Queries) (effect, error) {
+		old, err := readJob(ctx, q, id)
+		switch {
+		case err != nil:
+			return effect{}, err
+		case !old.DeletedAt.IsZero():
+			return effect{}, ErrNotFound
+		case old.Version != version:
+			return effect{}, ErrConflict
+		case old.Connectors == nil:
+			out = old
+			return effect{}, nil
+		}
+		next := old
+		next.Connectors = nil
+		jobKind.madeBy(actor, &next, &old)
+		n, err := jobKind.writeSpec(ctx, q, id, version, &next)
+		if err != nil {
+			return effect{}, err
+		}
+		if n == 0 {
+			return effect{}, ErrConflict
+		}
+		if out, err = readJob(ctx, q, id); err != nil {
+			return effect{}, err
+		}
+		return jobKind.effect("job.connectors.remove", out), nil
+	})
+	return out, err
 }
 
 // MarkDeleted records that the owner deleted the job; the controller removes
@@ -583,7 +718,7 @@ func jobOf(r sqlcgen.Job) (model.Job, error) {
 	if err := unmarshal(r.Spec, &spec); err != nil {
 		return model.Job{}, err
 	}
-	job.Spec, job.MadeBy = spec.JobSpec, spec.MadeBy
+	job.Spec, job.MadeBy, job.Connectors = spec.JobSpec, spec.MadeBy, spec.Connectors
 	if err := unmarshal(r.Status, &job.Status); err != nil {
 		return model.Job{}, err
 	}

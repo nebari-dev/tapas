@@ -1,8 +1,14 @@
 package model
 
 import (
+	"cmp"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
 	"errors"
+	"fmt"
 	"regexp"
+	"slices"
 	"time"
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -181,6 +187,62 @@ type Job struct {
 	// its objects and the row is then purged.
 	DeletedAt time.Time
 	Status    JobStatus
+	// Connectors is the job's approved connector calls and job rules; nil for
+	// a job that makes none. Only the store sets it, from an approved plan.
+	Connectors *JobConnectors
+}
+
+type JobConnectors struct {
+	Calls      []JobConnectorCall `json:"calls"`
+	Rules      []JobRuleUse       `json:"rules,omitempty"`     // built-in templates with parameters
+	Described  []JobRule          `json:"described,omitempty"` // each use's title and description, as Tapas worded them at approval
+	Examples   []JobRuleExample   `json:"examples,omitempty"`
+	Plan       string             `json:"plan"`       // stored id of the approved plan
+	ApprovedBy string             `json:"approvedBy"` // identity name
+	ApprovedAt time.Time          `json:"approvedAt"`
+	// ProposedBy is the short name of the coding agent app that proposed
+	// the plan: the MadeBy mark, the same value as actor.Agent and the
+	// rules' agent.name. ProposedByName is that app's Name, the rules'
+	// agent.app. Both are "" when a person proposed it.
+	ProposedBy     string `json:"proposedBy,omitempty"`
+	ProposedByName string `json:"proposedByName,omitempty"`
+	OwnerEmail     string `json:"ownerEmail,omitempty"` // the owner's verified email at approval
+	RunsDigest     string `json:"runsDigest"`           // Job.RunsDigest() when approved
+}
+
+type JobConnectorCall struct {
+	Tool         string `json:"tool"`         // <slug>__<tool>
+	ConnectorID  string `json:"connectorId"`  // pinned at approval
+	ConnectorURL string `json:"connectorUrl"` // pinned at approval
+	Mode         string `json:"mode"`         // the admin's mode at approval; a later change voids the grant
+}
+
+type JobRuleUse struct {
+	Template string          `json:"template"`
+	Params   json.RawMessage `json:"params"`
+}
+
+// JobRule is one template use as people are shown it, in Tapas's words.
+type JobRule struct {
+	Title       string `json:"title"`
+	Description string `json:"description"`
+	Template    string `json:"template"`
+}
+
+type JobRuleExample struct {
+	Title     string          `json:"title"`
+	Tool      string          `json:"tool"`
+	Arguments json.RawMessage `json:"arguments"`
+	Expect    string          `json:"expect"` // "allowed" or "denied"
+}
+
+// RunRefusal is one connector call Tapas refused for a run.
+type RunRefusal struct {
+	JobID, RunID, Attempt string
+	At                    time.Time
+	Reason                string // a reasons.Code
+	Tool                  string
+	Message               string
 }
 
 // Run is the record of one run, kept after its Kubernetes Job is gone.
@@ -355,4 +417,123 @@ func validateParameters(v *validator, field string, params []JobParameter) {
 			v.add(f+".default", "default must be true or false")
 		}
 	}
+}
+
+// Limits of one job's grant.
+const (
+	MaxJobCalls    = 16
+	MaxJobRuleUses = 16
+)
+
+// Validate checks the rules every stored grant satisfies: at least one call
+// and at most MaxJobCalls, each tool once and each with mode "read" or
+// "write"; at most MaxJobRuleUses rule uses, each naming a call of the
+// grant, the one it guards, in params.tool (the full <slug>__<tool>
+// name); every write call named by a use; one description per use; and the
+// plan, approver, approval time and digest set together. Whether a template
+// may guard a tool is the policy package's to say, not this one's.
+func (c *JobConnectors) Validate() error {
+	var v validator
+	if len(c.Calls) == 0 {
+		v.add("connectors.calls", "at least one call is required")
+	}
+	v.maxItems("connectors.calls", len(c.Calls), MaxJobCalls)
+	v.maxItems("connectors.rules", len(c.Rules), MaxJobRuleUses)
+	listed := map[string]bool{}
+	for _, call := range c.Calls {
+		listed[call.Tool] = true
+	}
+	guarded := map[string]bool{}
+	for i, r := range c.Rules {
+		f := indexed("connectors.rules", i) + ".params"
+		var p struct {
+			Tool *string `json:"tool"`
+		}
+		if err := json.Unmarshal(r.Params, &p); err != nil || p.Tool == nil {
+			v.add(f, "params must be an object with a string tool")
+			continue
+		}
+		if !listed[*p.Tool] {
+			v.add(f, fmt.Sprintf("tool %q names no call of the grant", *p.Tool))
+		}
+		guarded[*p.Tool] = true
+	}
+	seen := map[string]bool{}
+	for i, call := range c.Calls {
+		// The literals, not connectors.ToolRead and ToolWrite: see below.
+		v.oneOf(indexed("connectors.calls", i)+".mode", call.Mode, false, "read", "write")
+		f := indexed("connectors.calls", i) + ".tool"
+		if seen[call.Tool] {
+			v.add(f, fmt.Sprintf("tool %q is listed more than once", call.Tool))
+		}
+		seen[call.Tool] = true
+		// The literal, not connectors.ToolWrite: internal/connectors imports
+		// this package, so this package cannot import it.
+		if call.Mode == "write" && !guarded[call.Tool] {
+			v.add(f, fmt.Sprintf("write tool %q needs a rule use naming it", call.Tool))
+		}
+	}
+	if len(c.Described) != len(c.Rules) {
+		v.add("connectors.described", "described must have one entry per rule use")
+	}
+	set := []bool{c.Plan != "", c.ApprovedBy != "", !c.ApprovedAt.IsZero(), c.RunsDigest != ""}
+	if slices.Contains(set, true) && slices.Contains(set, false) {
+		v.add("connectors.plan", "plan, approvedBy, approvedAt and runsDigest are set together")
+	}
+	return v.err()
+}
+
+// runsDigest is what a job's grant covers: its engine, command, source
+// path, template, kernel, parameters, environment, env, and its schedule's
+// cron expression and time zone. Pausing, the overlap rule and the starting
+// deadline are not in it; with no schedule, Cron and TimeZone are "".
+type runsDigest struct {
+	Engine      string         `json:"engine"`
+	Command     []string       `json:"command"`
+	SourcePath  string         `json:"sourcePath"`
+	Template    string         `json:"template"`
+	Kernel      string         `json:"kernel"`
+	Parameters  []JobParameter `json:"parameters"`
+	Environment *Environment   `json:"environment"`
+	Env         []EnvVar       `json:"env"`
+	Cron        string         `json:"cron"`
+	TimeZone    string         `json:"timeZone"`
+}
+
+// RunsDigest is the hex SHA-256 of what the job's runs execute, as a grant
+// covers it (runsDigest). Env is hashed sorted by name, since saving the
+// job form may store the same variables in another order. An empty slice
+// is hashed as a nil one: the stored JSON leaves both out, so they read
+// back the same.
+func (j *Job) RunsDigest() string {
+	s := &j.Spec
+	d := runsDigest{
+		Engine:      s.Engine,
+		Command:     noneIfEmpty(s.Command),
+		SourcePath:  s.Source.Path,
+		Template:    s.Template,
+		Kernel:      s.Kernel,
+		Parameters:  noneIfEmpty(s.Parameters),
+		Environment: s.Environment,
+		Env:         noneIfEmpty(slices.Clone(s.Env)),
+	}
+	slices.SortStableFunc(d.Env, func(a, b EnvVar) int { return cmp.Compare(a.Name, b.Name) })
+	if sc := s.Schedule; sc != nil {
+		d.Cron, d.TimeZone = sc.Cron, sc.TimeZone
+	}
+	b, err := json.Marshal(d)
+	if err != nil {
+		// Strings, slices of plain structs and a pointer to one always marshal.
+		panic(fmt.Errorf("marshal runs digest: %w", err))
+	}
+	sum := sha256.Sum256(b)
+	return hex.EncodeToString(sum[:])
+}
+
+// noneIfEmpty is s, or nil when s has nothing in it.
+func noneIfEmpty[T any](s []T) []T {
+	if len(s) == 0 {
+		return nil
+	}
+	return s
 }
