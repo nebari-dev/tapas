@@ -6,7 +6,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/http"
+	"time"
 
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/modelcontextprotocol/go-sdk/auth"
@@ -20,26 +22,54 @@ import (
 	"github.com/nebari-dev/javo/internal/connectors/client"
 	"github.com/nebari-dev/javo/internal/gateway/apps"
 	"github.com/nebari-dev/javo/internal/gateway/authn"
+	"github.com/nebari-dev/javo/internal/gateway/jobs"
 	"github.com/nebari-dev/javo/internal/gateway/problem"
 	"github.com/nebari-dev/javo/internal/mcp"
+	"github.com/nebari-dev/javo/internal/model"
 	"github.com/nebari-dev/javo/internal/reasons"
+	"github.com/nebari-dev/javo/internal/store"
 )
 
 // liveCaller is authn.Authenticator.LiveCaller.
 type liveCaller func(context.Context, string) (token.Token, authz.Principal, authn.AgentCaps, error)
 
+// The headers a job's helper sends with each call on /mcp (spec: job
+// connector calls): the run's row id and the attempt, the run's pod name.
+// A value longer than its bound is taken as missing. The run's row id is a
+// UUID (36 characters, store.newID), so 64 leaves room; a pod's name is a
+// DNS subdomain of at most 253 characters.
+const (
+	runHeader        = "Tapas-Run"
+	attemptHeader    = "Tapas-Run-Attempt"
+	maxRunHeader     = 64
+	maxAttemptHeader = 253
+)
+
 // tokenVerifier checks an MCP bearer token as the API does (live reports
 // whether it works now). Its scope becomes the MCP scopes: write when it may
 // propose changes; the API call each tool makes checks the owner and scope
-// again. Who the token belongs to is recorded for the connectors' broker.
-func tokenVerifier(live liveCaller, roles config.Roles, mint func(ctx context.Context, raw, service string) (string, error)) auth.TokenVerifier {
-	return func(ctx context.Context, raw string, _ *http.Request) (*auth.TokenInfo, error) {
+// again. Who the token belongs to is recorded for the connectors' broker,
+// with, for a job's connectors token, the run its helper named. A job's
+// connectors token paused by its owner's sign-in age is answered 401 like
+// any paused token, and OwnerSignInNeeded is recorded in refusals against
+// the run it named, once that is found to be a run of the job; now is the
+// time recorded. With connectors off (connectorsOn false) no broker keeps a
+// connectors token to its job's list, so it is refused like an invalid
+// token before any MCP method runs, and never sees Tapas's own tools.
+func tokenVerifier(live liveCaller, roles config.Roles, mint func(ctx context.Context, raw, service string) (string, error), refusals broker.Jobs, now func() time.Time, connectorsOn bool) auth.TokenVerifier {
+	return func(ctx context.Context, raw string, req *http.Request) (*auth.TokenInfo, error) {
 		tok, p, caps, err := live(ctx, raw)
+		if errors.Is(err, authn.ErrSignInAgain) {
+			refuseSignIn(ctx, refusals, now, tok, headerOf(req))
+		}
 		if errors.Is(err, token.ErrInvalid) {
 			return nil, fmt.Errorf("%w: %v", auth.ErrInvalidToken, err)
 		}
 		if err != nil {
 			return nil, err
+		}
+		if tok.Scope == token.ScopeConnectors && !connectorsOn {
+			return nil, fmt.Errorf("%w: %s", auth.ErrInvalidToken, reasons.Msg(reasons.MsgConnectorsOff))
 		}
 		info := &auth.TokenInfo{UserID: tok.Owner, Scopes: []string{mcp.ScopeRead}}
 		if tok.Scope.Allows(http.MethodPost, token.PlansRoute) {
@@ -48,7 +78,7 @@ func tokenVerifier(live liveCaller, roles config.Roles, mint func(ctx context.Co
 		if tok.ExpiresAt != nil {
 			info.Expiration = *tok.ExpiresAt
 		}
-		c := connectorCaller(p, roles, tok, caps)
+		c := connectorCaller(p, roles, tok, caps, headerOf(req))
 		if mint != nil {
 			c.ServiceToken = func(ctx context.Context, service string) (string, error) { return mint(ctx, raw, service) }
 		}
@@ -57,12 +87,75 @@ func tokenVerifier(live liveCaller, roles config.Roles, mint func(ctx context.Co
 	}
 }
 
+// headerOf is r's header; nil for no request.
+func headerOf(r *http.Request) http.Header {
+	if r == nil {
+		return nil
+	}
+	return r.Header
+}
+
+// runOf is the run's row id and the attempt a job's helper sent in h; each
+// is "" when missing or longer than its bound.
+func runOf(h http.Header) (run, attempt string) {
+	run, attempt = h.Get(runHeader), h.Get(attemptHeader)
+	if len(run) > maxRunHeader {
+		run = ""
+	}
+	if len(attempt) > maxAttemptHeader {
+		attempt = ""
+	}
+	return run, attempt
+}
+
+// refuseSignIn records OwnerSignInNeeded against the run tok, a job's
+// connectors token paused by its owner's sign-in age, named in h. Only a
+// run of tok's job is recorded: a call that names no run, or a run that is
+// not the job's, writes nothing (the store keeps a refusal of any run id it
+// is given). A row that cannot be written is logged; the call is refused
+// either way. Any other token is not a job's run and writes nothing.
+func refuseSignIn(ctx context.Context, refusals broker.Jobs, now func() time.Time, tok token.Token, h http.Header) {
+	if refusals == nil || tok.Scope != token.ScopeConnectors || tok.Job == "" {
+		return
+	}
+	run, attempt := runOf(h)
+	if run == "" || attempt == "" {
+		return
+	}
+	g, err := refusals.Grant(ctx, tok.Job, run)
+	switch {
+	case errors.Is(err, store.ErrNotFound):
+		return
+	case err != nil:
+		slog.Error("read a paused job token's run", "job", tok.Job, "run", run, "err", err)
+		return
+	case g.Job.ID != tok.Job || g.Run.ID != run:
+		return
+	}
+	if now == nil {
+		now = time.Now
+	}
+	r := model.RunRefusal{
+		JobID: tok.Job, RunID: run, Attempt: attempt, At: now(),
+		Reason: string(reasons.OwnerSignInNeeded), Message: reasons.Msg(reasons.MsgTokenSignInAgain),
+	}
+	if err := refusals.Refuse(ctx, r); err != nil {
+		slog.Error("record a paused job token's refusal", "job", r.JobID, "run", r.RunID, "err", err)
+	}
+}
+
 // connectorCaller is who calls a connector: p with tok, whose app may act
-// as a coding agent with caps.
-func connectorCaller(p authz.Principal, roles config.Roles, tok token.Token, caps authn.AgentCaps) connectors.Caller {
+// as a coding agent with caps. For a job's connectors token it is the job
+// the token was made for (never one a header names), with the run and
+// attempt its helper sent in h (nil: none, which the broker refuses).
+func connectorCaller(p authz.Principal, roles config.Roles, tok token.Token, caps authn.AgentCaps, h http.Header) connectors.Caller {
 	c := connectors.Caller{Principal: p, Roles: authz.RolesOf(p, roles), Token: tok, AgentApp: caps != (authn.AgentCaps{}), Frames: caps.Frames}
 	if c.AgentApp {
 		c.Agent = tok.App.Short
+	}
+	if tok.Scope == token.ScopeConnectors && tok.Job != "" {
+		run, attempt := runOf(h)
+		c.Job = &connectors.JobCaller{ID: tok.Job, Run: run, Attempt: attempt}
 	}
 	return c
 }
@@ -75,7 +168,7 @@ func connectorCaller(p authz.Principal, roles config.Roles, tok token.Token, cap
 func requestCaller(roles config.Roles, tokens serviceTokens) func(context.Context) connectors.Caller {
 	return func(ctx context.Context) connectors.Caller {
 		tok, _ := authn.APIToken(ctx)
-		c := connectorCaller(authn.User(ctx), roles, tok, authn.AgentCapsOf(ctx))
+		c := connectorCaller(authn.User(ctx), roles, tok, authn.AgentCapsOf(ctx), nil)
 		if tokens != nil {
 			reqCtx := ctx
 			c.ServiceToken = func(ctx context.Context, service string) (string, error) {
@@ -134,6 +227,7 @@ func newConnectorBroker(cfg Config) connectorBroker {
 	return broker.New(broker.Config{
 		Connectors: conns, Forwarder: fwd, Tokens: tokens, Audit: cfg.Store.Audit(), Policy: cfg.ConnectorPolicy,
 		PublicURL: cfg.MCP.PublicURL, Now: cfg.Now, Plans: cfg.Plans,
+		Jobs: jobs.JobGrants(cfg.Store), JobPolicy: cfg.JobPolicy, Trace: cfg.CallTrace,
 	})
 }
 
@@ -201,7 +295,8 @@ func mountMCP(mux *http.ServeMux, doc *huma.OpenAPI, acts []actions.Info, a *aut
 	}
 	mux.Handle(mcp.Route, mcp.NewHandler(mcp.Config{
 		API: mux, Doc: doc, Actions: acts, Broker: b,
-		Verify: tokenVerifier(a.LiveCaller, cfg.Roles, mcpMint(a, cfg)), PublicURL: cfg.MCP.PublicURL, Version: "v1alpha1",
+		Verify:    tokenVerifier(a.LiveCaller, cfg.Roles, mcpMint(a, cfg), jobs.JobGrants(cfg.Store), cfg.Now, cb != nil),
+		PublicURL: cfg.MCP.PublicURL, Version: "v1alpha1",
 	}))
 	mux.Handle("GET "+mcp.MetadataRoute, mcp.MetadataHandler(cfg.MCP.PublicURL))
 }

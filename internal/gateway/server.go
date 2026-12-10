@@ -70,8 +70,16 @@ import (
 	"github.com/nebari-dev/javo/internal/sizes"
 	"github.com/nebari-dev/javo/internal/storage/podstorage"
 	"github.com/nebari-dev/javo/internal/store"
+	"github.com/nebari-dev/javo/internal/telemetry"
 	"github.com/nebari-dev/javo/internal/workload"
 )
+
+// CallTracer is broker.CallTracer, declared here because the broker is left
+// out of a binary built with the tag local: it starts the span of a
+// connector call (telemetry.Calls does).
+type CallTracer interface {
+	Start(ctx context.Context, a telemetry.CallAttrs) (context.Context, func(telemetry.CallEnd))
+}
 
 // Config wires the gateway's dependencies.
 type Config struct {
@@ -237,6 +245,13 @@ type Config struct {
 	// ConnectorPolicy is the rules every connector call is checked against;
 	// nil denies every connector call.
 	ConnectorPolicy policy.Checker
+	// JobPolicy decides a job's connector calls by the job's own rules; nil
+	// (a binary built with the tag local, or connectors off) denies every
+	// job call that has rules.
+	JobPolicy policy.JobChecker
+	// CallTrace starts a span per connector call; nil (a binary built with
+	// the tag local, or connectors off) traces nothing.
+	CallTrace CallTracer
 	// ConnectorVault is the connected accounts (the same vault as
 	// ConnectorTokens in production); nil while connectors are off.
 	ConnectorVault *vault.Vault
