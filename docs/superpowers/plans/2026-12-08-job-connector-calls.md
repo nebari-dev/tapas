@@ -63,7 +63,7 @@ Copied verbatim from the spec.
 | 5 | Refusal and call-count tables | tapas | #184 | Slice 4 | none (rationale: storage the broker and controller use in later slices) |
 | 6 | Org rules see jobs | tapas | #185 | Slice 5 | 5, 9 |
 | 7 | Built-in job rule templates | tapas | #191 | Slice 6 | 3, 7 |
-| 8 | Connector call tracing | tapas | tapas#8 | Slice 7 | 10 |
+| 8 | Connector call tracing | tapas | #192 | Slice 7 | 10 |
 | 9 | The broker enforces a job's grant | tapas | tapas#9 | Slice 8 | 3, 4, 5, 9, 10 |
 | 10 | The gateway admits a job's connector token | tapas | tapas#10 | Slice 9 | 4, 6 |
 | 11 | Plan action `job-connectors` | tapas | tapas#11 | Slice 10 | 1, 6, 7 |
@@ -377,6 +377,8 @@ Merge order: tapas#1 -> tapas#2 -> ... -> tapas#18 (one stack; nothing merges be
 |---|---|---|
 | unit | `go test -count=1 ./internal/telemetry/...` | ok |
 
+**Evidence (2026-12-09, on 1a1e207d plus staged Task 10; recorded on the Slice 9 branch):** unit: `go test -count=1 -race ./internal/telemetry/...` ok. local: `make test-local` exit 0. Task 10 review (sonnet): spec compliant; one Important fixed in round 1 (a non-`ok` outcome left the span status Unset: it is now Error with the outcome as description) and the span kind set to client (it wraps an outbound call); re-review ADDRESSED. `go mod tidy` moved `go.opentelemetry.io/otel/metric` from indirect to direct; no module or version changed. No Fable checkpoint: the slice's one task is routine.
+
 ### Task 10: `telemetry.Calls`
 **Rating:** routine
 
@@ -409,6 +411,10 @@ Merge order: tapas#1 -> tapas#2 -> ... -> tapas#18 (one stack; nothing merges be
 | unit | `go test -count=1 -race ./internal/connectors/... ./internal/mcp/... ./internal/reasons/...` | ok |
 | local | `make test-local` | ok |
 
+**Evidence (2026-12-10, on b819e6e5 plus staged Tasks 11 to 13):** unit: `go test -count=1 -race` ok for every package under `connectors`, `mcp`, `reasons` and `telemetry`. local: `make test-local` exit 0. all: `go vet ./...` clean; `internal/gateway` and `internal/cli` tests ok (the only outside user of `broker.Config` is `gateway/mcp.go`). Task 11 review (opus): spec compliant, 0 Critical, 0 Important; `MayUseConnectors` is stricter than the spec's wording (a `connectors` token must match `Caller.Job.ID` and have no App), which also closes Slice 4's checkpoint C1; a row now pins the no-App rule. Task 12 review (opus): spec compliant; one Important fixed in round 1 (a fixed cap of 8 lost adds failed parallel calls of one tool: 40 parallel calls now all go through, and a limit of 10 lets exactly 10 through); `propose` fails closed for a job; a job's write that times out keeps the "may have been made" warning; re-review ADDRESSED. Ruling: a connector's confirmation form stays declined for a job's write (fails closed; Slice 15 will show if it blocks a send). Task 13: owner decisions Q79 (the span's end func takes `telemetry.CallEnd` with the verified job, run and mode) and Q80 (the refusal counter counts only `denied_*` outcomes); a job's lapsed connection ends `denied_not_connected` and a changed connector `denied_grant`. Task 13 review (opus): spec compliant, 0 Critical, 0 Important; the interactive golden tests were checked against the pre-task code; its five minors fixed in round 2. Invalid arguments (`tool_error`) write no refusal row, per spec. The evidence first said refusals before `grant` write none per spec: the spec exempts only a missing `Tapas-Run` header and a run that is not the job's; the checkpoint found the gap and Q81 closed it.
+
+**Checkpoint review:** (fable-reviewer, 2026-12-10) C1 major, blocking: `grant` ran after `authorize`, so a job's call refused there (a deleted or disabled connector, an owner who lost access, an unlisted tool on a slug that is no connector) wrote no refusal row and did not fail the run. Owner decision Q81: `grant` is split into `grantRun` (run, void, list; right after `identify`) and `grantPin` (pinned connector, mode; after `authorize`); four refusal-table rows pin it. C2 minor: `tools/list` hid Tapas's own tools only when `Caller.Job` was set: now also for any `connectors` token. C3 minor: a call is counted before `forward` opens the connection, so a call that never reaches the connector still uses one of the run's calls: accepted (the spec's order), noted for the user docs on #174. Six undeclared deviations recorded below, all stricter or additive. Re-review (opus) ADDRESSED, with no path from a job's call to `forward` that skips a check; two stale comments fixed. A tool name that cannot be split, or is too long, is still refused in `identify` before the run is confirmed and writes no row, as the spec has it.
+
 ### Task 11: `JobCaller`, `JobGrant`, `JobPlanned` and the reasons
 **Rating:** complex
 
@@ -436,7 +442,7 @@ Merge order: tapas#1 -> tapas#2 -> ... -> tapas#18 (one stack; nothing merges be
 
 **Interfaces:**
 - Consumes: `connectors.JobGrant` (Task 11).
-- Produces: `broker.Jobs` and `broker.CallTracer` interfaces and `Config` fields exactly as the spec's `internal/connectors/broker` block. For a job's call the steps are `identify, authorize, grant, token, resolve, count(read), checkPolicy, count(add), forward`; the phase is `read` for a call stored with mode `read` and `apply` for mode `write`. `grant` refuses: nil `Jobs`; `Grant` error; run not of the job; `Void != ""` (message per void reason); tool not on the list; connector id or URL differs from the pinned one. `count` (add) retries read-evaluate-add when `AddRunCall` returns false.
+- Produces: `broker.Jobs` and `broker.CallTracer` interfaces and `Config` fields exactly as the spec's `internal/connectors/broker` block. For a job's call the steps are `identify, grant (run, void, list), authorize, grant (pin, mode), token, resolve, count(read), checkPolicy, count(add), forward` (Q81; first written `identify, authorize, grant, ...`); the phase is `read` for a call stored with mode `read` and `apply` for mode `write`. `grant` refuses: nil `Jobs`; `Grant` error; run not of the job; `Void != ""` (message per void reason); tool not on the list; connector id or URL differs from the pinned one. `count` (add) retries read-evaluate-add when `AddRunCall` returns false.
 
 - [ ] **Step 1: Failing tests** with a fake `broker.Jobs` and the fake forwarder (the spec's test rows "Broker and the job's grant" and the count half of "Broker and the connector"): a listed read and a listed write are forwarded once with no plan (Journeys 2, 3); unlisted tool refused naming the tool (Journey 4); each void reason refused; changed connector refused; `tools/list` for a job caller has only its listed tools and none when void; `max-calls-per-run` style: with a fake whose count is at `n`, the call is refused; a lost `AddRunCall` race re-reads and re-evaluates; a refused call adds nothing (Q63); a connector failure after forwarding still counted.
 - [ ] **Step 2:** Run. Expected: FAIL.
@@ -893,3 +899,11 @@ Merge order: tapas#1 -> tapas#2 -> ... -> tapas#18 (one stack; nothing merges be
 | 7 | 9 | `recipient-is-owner`: take the part inside `<...>` when present | A display name may hold only ASCII letters, digits, space and `. ' _ -`; anything else denies | Header injection, a second address and group syntax passed as display names (review I1) | n/a (stricter) |
 | 7 | 9 | Spec silent on the same template used twice on one tool | `Describe` refuses it | Two `repo-in-orgs` uses on one tool made each use's allowed example deny | n/a (stricter) |
 | 7 | 9 | Q73: `repo-in-orgs` checks the listed repository fields | Also denies `sub_issue_write` `method: add` and checks an `owner:branch` `base` (Q78) | Owner asked for both to be checked; `sub_issue_id` cannot be resolved, so it fails closed | yes (2026-12-09, Q78) |
+| 9 | 13 | Spec: `CallTracer.Start` returns `func(outcome, effect string)`; Task 10: the counter counts `deny`, `require_approval` or a refused outcome | End func takes `telemetry.CallEnd` with the verified job, run and mode (Q79); the counter counts `denied_*` outcomes only (Q80); `telemetry.Calls` (Slice 8) changes on the Slice 9 branch | Spans lacked job and mode and carried an unverified run id; a person's proposal counted as a refusal | yes (2026-12-09, Q79, Q80) |
+| 9 | 12 | Spec: a request without `Tapas-Run`, or naming another job's run, is refused | Also refuses an empty attempt (`denied_token`, run not found) | Fails closed; a helper that cannot read its pod name fails every call | n/a (stricter) |
+| 9 | 12, 13 | Spec names no outcomes for a job's refusal | New outcomes `denied_grant` (void, unlisted, changed connector) and `denied_not_connected` for a job's call | Every refusal of a job's call starts `denied_`, so audit, refusal row and counter agree (Q80) | n/a (additive) |
+| 9 | 11 | Spec: `MayUseConnectors` "also admits such a caller" | Requires scope `connectors`, no App and `Token.Job == Caller.Job.ID` | Fails closed; closes Slice 4 checkpoint C1 | n/a (stricter) |
+| 9 | 12 | Task 12 file list | Also changes `forward.go` (a job's write that times out keeps the may-have-acted warning) and `token.go` (`notConnected` takes the call) | Review fixes | n/a |
+| 9 | 11, 13 | Message codes for the spec's listed refusal causes | Adds `MsgJobCallToolUnavailable` (tool off, not offered, or not for the owner) | Review M3: a refusal row names the tool | n/a (additive) |
+| 9 | 13 | "Any deny refuses" (no order) | When both rule sets deny, the org rule's reason is the message; both are in the audit row | Journey 5 | n/a |
+| 9 | 12 | Spec call stack: `identify, authorize, grant, ...` | `grant` split around `authorize` (Q81) | Refusals in `authorize` did not fail the run | yes (2026-12-10, Q81) |

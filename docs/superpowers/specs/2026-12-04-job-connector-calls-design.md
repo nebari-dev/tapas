@@ -173,6 +173,9 @@ Component boundaries, the exact shape of the job field and plan action, where th
 | Q76 | Task 8: the shipped `frames.rego` grant variant would let any job with an approved Frames call change organisation-wide Frames on every run with no per-change approval | The active rule stays strict, so a job's Frames change is held for approval and refused; the grant variant ships commented out for an admin to enable, so re-applying the example relaxes nothing (user, 2026-12-09) |
 | Q77 | Task 9: `Derive(ctx, uses)` never had the owner's email, so `recipient-is-owner`'s allowed example could not name the owner, and an example held only arguments, so `max-calls-per-run`'s denied example (it needs `run.calls = n`) evaluated as allowed | `Derive` takes the owner's verified email; `policy.Example`, `model.JobRuleExample` and `actions.JobPlanExample` gain `Calls`, the `input.run.calls` the example is evaluated with, so the page shows exactly what is evaluated (user, 2026-12-09) |
 | Q78 | Slice 7 review: `repo-in-orgs` did not check `sub_issue_write`'s `sub_issue_id` (a global issue id naming no repository) or a `base` of the form `owner:branch` | Check both (user, 2026-12-09). `sub_issue_id` cannot be resolved to a repository inside the rule, so `repo-in-orgs` denies `sub_issue_write` with `method` `add` (it attaches an issue the rule cannot see); `remove` and `reprioritize` act only on the children of a parent in an allowed repository and stay allowed. A `base` on `create_pull_request` or `update_pull_request` containing `:` is read as `owner:branch` and its owner must be in `orgs`, as `head` is |
+| Q79 | Slice 9 Task 13: the span starts before `grant` confirms the job and the tool's mode, and `CallTracer` took attributes only at start, so spans lacked the job name and mode and carried the run id the helper claimed | The end func takes `telemetry.CallEnd{Outcome, Effect, JobName, JobID, RunID, Mode}`; the broker sets the verified job and run and the stored mode when the call ends, so the span covers the whole call and never carries an unverified run id (user, 2026-12-09) |
+| Q80 | Slice 9 Task 13: `tapas.connector.refusals` counted effect `require_approval`, which for a person means the call became a plan, so every proposal counted as a refusal | The counter counts exactly the outcomes starting `denied_`; every refusal of a job's call has a `denied_` outcome (a lapsed connection included); a person's proposal is not counted (user, 2026-12-09) |
+| Q81 | Slice 9 checkpoint: `grant` ran after `authorize`, so a job's call refused there (a deleted or disabled connector, an owner who lost access, an unlisted tool on a connector that does not exist) wrote no refusal row and did not fail the run | `grant` is split: the run, the void check and the list check run right after `identify`; the pinned connector and mode checks stay after `authorize`, which needs the connector. Every refusal of a confirmed job call is then recorded against its run (user, 2026-12-10) |
 
 ## Review Decisions
 
@@ -639,8 +642,9 @@ type Jobs interface {
 	Refuse(ctx context.Context, r model.RunRefusal) error
 }
 type CallTracer interface {
-	Start(ctx context.Context, a telemetry.CallAttrs) (context.Context, func(outcome, effect string))
+	Start(ctx context.Context, a telemetry.CallAttrs) (context.Context, func(telemetry.CallEnd))
 }
+// telemetry.CallEnd{Outcome, Effect, JobName, JobID, RunID, Mode}: what is only known, or only verified, once the call ends (Q79)
 // Config gains: Jobs Jobs; JobPolicy policy.JobChecker; Trace CallTracer (nil traces nothing)
 func (b *Broker) grant(ctx context.Context, c *call) *sdk.CallToolResult
 func (b *Broker) count(ctx context.Context, c *call) *sdk.CallToolResult
@@ -693,10 +697,11 @@ func (r *Reconciler) syncConnectorToken(ctx context.Context, job *model.Job) (AP
 func WithRefusals(run model.Run, lastAttempt []model.RunRefusal) model.Run
 
 // internal/telemetry
-type CallAttrs struct{ JobName, JobID, RunID, Connector, Tool, Mode string }
+type CallAttrs struct{ Connector, Tool string }
+type CallEnd struct{ Outcome, Effect, JobName, JobID, RunID, Mode string } // Q79
 type Calls struct{ /* tracer, counter */ }
 func NewCalls() *Calls
-func (c *Calls) Start(ctx context.Context, a CallAttrs) (context.Context, func(outcome, effect string))
+func (c *Calls) Start(ctx context.Context, a CallAttrs) (context.Context, func(CallEnd))
 ```
 
 `JobPlanned` and `JobGrant` live in `internal/connectors`, which is in every build, so `gateway/jobs` never imports `connectors/broker` (left out of `local` builds); `Grants` is in a `!local` file and satisfies `broker.Jobs` structurally (Q40). `GrantVoid` is in a file of every build. It compares `Job.RunsDigest()` with the stored digest, each listed call's `Mode` with `connectors.ModeOf` of its connector's current tool modes, and the owner's current email with `OwnerEmail`, all read from the store. `Grants.Grant` and `JobDetail` both call it. The proposal rate limit is taken in the gateway's wrapper around the action (the one that turns refusals into problems), so `broker` does not import `gateway/ratelimit`. The template catalog (`policy.JobTemplates`) is plain data in `internal/connectors/policy`; the templates' Rego is embedded in `policy/opa` and compiled once when the gateway starts, so no Rego is compiled per job or per request.
@@ -809,10 +814,12 @@ Production: the job's script calls a tool
           paused by sign-in age → Jobs.Refuse(OwnerSignInNeeded) → 401
       → brokerMiddleware → Broker.Call
         → CallTracer.Start
-        → identify → authorize
-        → grant → Jobs.Grant (store: job row, run by id)
+        → identify
+        → grant, first half (Q81) → Jobs.Grant (store: job row, run by id)
             → GrantVoid (job digest; each listed tool's admin mode; the owner's email)
-            void, not on the list, connector changed → refused
+            void, not on the list → refused, recorded against the run
+        → authorize (a deleted or disabled connector, or one the owner may no longer use → refused, recorded against the run)
+        → grant, second half: connector changed (pinned id or URL), tool's mode changed → refused, recorded against the run
         → token (vault) → resolve (connector tools/list)
         → count → Jobs.RunCalls (store) → input.run.calls
         → checkPolicy → EvaluateJob (template uses) and policy.Evaluate (org rules: read or apply, input.grant)

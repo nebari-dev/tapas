@@ -123,10 +123,12 @@ func TestValidateNamesTheFirstBadField(t *testing.T) {
 	}
 }
 
-// Only a personal token or a coding agent's app token may reach
-// connectors: a plain app's or a job's token is refused (D15).
-func TestOnlyPersonalAndAgentTokensMayUseConnectors(t *testing.T) {
+// Only a personal token, a coding agent's app token, or a job's connectors
+// token with its job caller may reach connectors: a plain app's token or a
+// job's ordinary API token is refused (D15, narrowed).
+func TestMayUseConnectors(t *testing.T) {
 	app := &token.App{Namespace: "ns", Name: "helper-1", Short: "helper"}
+	jobCaller := &connectors.JobCaller{ID: "j-1", Run: "r-1", Attempt: "pod-1"}
 	for name, c := range map[string]struct {
 		caller connectors.Caller
 		want   bool
@@ -136,6 +138,24 @@ func TestOnlyPersonalAndAgentTokensMayUseConnectors(t *testing.T) {
 		"plain app":       {connectors.Caller{Token: token.Token{ID: "t-1", Owner: "alice", App: app}}, false},
 		"job":             {connectors.Caller{Token: token.Token{ID: "t-1", Owner: "alice", Job: "j-1"}, AgentApp: true}, false},
 		"no token at all": {connectors.Caller{}, false},
+		"job's connectors token with its job caller": {connectors.Caller{
+			Token: token.Token{ID: "t-1", Owner: "alice", Job: "j-1", Scope: token.ScopeConnectors}, Job: jobCaller}, true},
+		"job's ordinary API token with a job caller": {connectors.Caller{
+			Token: token.Token{ID: "t-1", Owner: "alice", Job: "j-1", Scope: token.ScopeRead}, Job: jobCaller}, false},
+		"job's connectors token without a job caller": {connectors.Caller{
+			Token: token.Token{ID: "t-1", Owner: "alice", Job: "j-1", Scope: token.ScopeConnectors}}, false},
+		"connectors token of no job": {connectors.Caller{
+			Token: token.Token{ID: "t-1", Owner: "alice", Scope: token.ScopeConnectors}}, false},
+		"connectors token of no job with a job caller": {connectors.Caller{
+			Token: token.Token{ID: "t-1", Owner: "alice", Scope: token.ScopeConnectors}, Job: jobCaller}, false},
+		"job caller of another job": {connectors.Caller{
+			Token: token.Token{ID: "t-1", Owner: "alice", Job: "j-2", Scope: token.ScopeConnectors}, Job: jobCaller}, false},
+		"personal token with a job caller": {connectors.Caller{
+			Token: token.Token{ID: "t-1", Owner: "alice", Scope: token.ScopeReadWrite}, Job: jobCaller}, false},
+		"job's connectors token with its job caller and an app": {connectors.Caller{
+			Token: token.Token{ID: "t-1", Owner: "alice", App: app, Job: "j-1", Scope: token.ScopeConnectors}, Job: jobCaller}, false},
+		"connectors token of an app": {connectors.Caller{
+			Token: token.Token{ID: "t-1", Owner: "alice", App: app, Scope: token.ScopeConnectors}, AgentApp: true}, false},
 	} {
 		if got := c.caller.MayUseConnectors(); got != c.want {
 			t.Errorf("%s: %v", name, got)

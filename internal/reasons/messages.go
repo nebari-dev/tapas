@@ -392,6 +392,23 @@ const (
 	MsgConnectorCallDeclined  MessageCode = "ConnectorCallDeclined"
 	MsgConnectorCallApproved  MessageCode = "ConnectorCallApproved"
 	MsgConnectorCallWithdrawn MessageCode = "ConnectorCallWithdrawn"
+	// Why the broker refused a job's connector call, kept as the run's
+	// refusal (job_run_refusals). Each takes the tool first.
+	MsgJobCallNotListed              MessageCode = "JobCallNotListed"
+	MsgJobCallGrantJobChanged        MessageCode = "JobCallGrantJobChanged"
+	MsgJobCallGrantToolModeChanged   MessageCode = "JobCallGrantToolModeChanged"
+	MsgJobCallGrantOwnerEmailChanged MessageCode = "JobCallGrantOwnerEmailChanged"
+	MsgJobCallDeniedByJobRule        MessageCode = "JobCallDeniedByJobRule" // args: the tool, the rules' descriptions, without a full stop
+	MsgJobCallDeniedByOrgRule        MessageCode = "JobCallDeniedByOrgRule" // args: the tool, the policy's reason, without a full stop
+	MsgJobCallNeedsApproval          MessageCode = "JobCallNeedsApproval"   // args: the tool, the policy's reason, without a full stop
+	// The same three for a rule that gave no reason; each takes the tool.
+	MsgJobCallDeniedByJobRuleNoReason MessageCode = "JobCallDeniedByJobRuleNoReason"
+	MsgJobCallDeniedByOrgRuleNoReason MessageCode = "JobCallDeniedByOrgRuleNoReason"
+	MsgJobCallNeedsApprovalNoReason   MessageCode = "JobCallNeedsApprovalNoReason"
+	MsgJobCallConnectorChanged        MessageCode = "JobCallConnectorChanged"
+	MsgJobCallNotConnected            MessageCode = "JobCallNotConnected" // args: the tool, the connector's name, where to connect it
+	MsgJobCallSignInNeeded            MessageCode = "JobCallSignInNeeded"
+	MsgJobCallToolUnavailable         MessageCode = "JobCallToolUnavailable"
 
 	// Environments picked from an environment manager (internal/ext/envsource).
 	MsgEnvironmentsOff        MessageCode = "EnvironmentsOff"
@@ -770,6 +787,21 @@ var messages = map[MessageCode]string{
 	MsgConnectorCallDeclined:        "The person declined this change, so it was not made. Do not try to make it another way.",
 	MsgConnectorCallApproved:        "The person approved this change and it was made. Its result is not available here.",
 	MsgConnectorCallWithdrawn:       "The agent stopped waiting before this change was decided, so it was not made.",
+
+	MsgJobCallNotListed:               "The call to %s was not made: it is not on the list of calls approved for this job.",
+	MsgJobCallGrantJobChanged:         "The call to %s was not made: what the job runs or its schedule changed after its calls were approved. Approve a new plan for the job to make its calls again.",
+	MsgJobCallGrantToolModeChanged:    "The call to %s was not made: an admin changed the mode of a tool on this job's list, or removed its connector, after its calls were approved. Approve a new plan for the job to make its calls again.",
+	MsgJobCallGrantOwnerEmailChanged:  "The call to %s was not made: the owner's email address changed after the job's calls were approved. Approve a new plan for the job to make its calls again.",
+	MsgJobCallDeniedByJobRule:         "The call to %s was not made: the job's own rules do not allow it: %s.",
+	MsgJobCallDeniedByOrgRule:         "The call to %s was not made: the platform's policy does not allow it: %s.",
+	MsgJobCallNeedsApproval:           "The call to %s was not made: the platform's policy asks a person to approve it (%s), and nobody is there to approve a job's call.",
+	MsgJobCallDeniedByJobRuleNoReason: "The call to %s was not made: the job's own rules do not allow it.",
+	MsgJobCallDeniedByOrgRuleNoReason: "The call to %s was not made: the platform's policy does not allow it.",
+	MsgJobCallNeedsApprovalNoReason:   "The call to %s was not made: the platform's policy asks a person to approve it, and nobody is there to approve a job's call.",
+	MsgJobCallConnectorChanged:        "The call to %s was not made: its connector was changed after the job's calls were approved. Approve a new plan for the job to make its calls again.",
+	MsgJobCallNotConnected:            "The call to %s was not made: the owner has not connected %s, or it needs connecting again. Connect it at %s.",
+	MsgJobCallSignInNeeded:            "The call to %s was not made: the job's owner has not signed in to Tapas for too long. Sign in, then run the job again.",
+	MsgJobCallToolUnavailable:         "The call to %s was not made: its connector no longer offers it to the job's owner, or an admin turned the tool off.",
 
 	MsgEnvironmentsOff:        "Environments are not set up on this platform.",
 	MsgEnvironmentUnknown:     "That environment was not found: it is not yours or shared with you, or it has no version yet.",

@@ -181,7 +181,8 @@ Errors a person sees come from the reasons catalog (`internal/reasons/catalog.go
 **Confirmed:** 2026-12-02 (nebari-dev/tapas#25)
 
 ### The broker is a pipeline of steps, one method per file; the first step that answers ends the call, and every call ends with an outcome for one audit row
-`internal/connectors/broker/broker.go:1-7`, `:146-166`, `internal/connectors/broker/record.go:17-32`
+`internal/connectors/broker/broker.go:1-7`, `:171-215`, `internal/connectors/broker/record.go:17-32`
+A job's call runs `identify, grantRun, authorize, grantPin, token, resolve, count, checkPolicy, count, forward` (`broker.go:194-202`; `grant.go`, `count.go`): `grantRun` confirms the run and checks the void grant and the list before `authorize`, so every later refusal, `authorize`'s included, is of a confirmed run, and `grantPin` checks the pinned connector and mode after it (Q81). It is never proposed, and `record` also writes its refusal row against the run (`record.go:99-136`). `Call` wraps the steps in one span through `Config.Trace` (`startSpan` and `spanEnd`, `broker.go:226-250`).
 **Confirmed:** 2026-12-04 (spec: docs/superpowers/specs/2026-12-04-job-connector-calls-design.md)
 
 ### A catalog action that is not an app's is built by the gateway from a component, joined through `apps.Config.ExtraActions`, and its refusals become API problems in the gateway; a `local` build returns none
@@ -205,8 +206,9 @@ Job rule templates follow it in their own compiler: `deny` partial sets only (no
 `internal/controller/jobs/reconciler.go:1034-1090`, `internal/gateway/jobs/tokens.go:12-35`, `internal/gateway/authn/authn.go:392-404`
 **Confirmed:** 2026-12-04 (spec: docs/superpowers/specs/2026-12-04-job-connector-calls-design.md)
 
-### Who may call connector tools (D15): a personal token or a private coding agent app's token; any other app's or job's token is refused
-`internal/connectors/caller.go:60-66` (lines as of the rebase onto main 00de5b8b), `docs/superpowers/plans/2026-11-26-connectors.md:86`
+### Who may call connector tools (D15): a personal token, a private coding agent app's token, or a job's `connectors` token; any other app's or job's token is refused
+`internal/connectors/caller.go:74-83`, `docs/superpowers/plans/2026-11-26-connectors.md:86`
+A job's `connectors` token is admitted only with `Caller.Job` naming the token's own job, and admission is not permission: the broker's `grantRun` and `grantPin` steps allow only the calls on the job's approved list, on the approved connector (`internal/connectors/broker/grant.go:47`, `:72`), and its `tools/list` is those tools alone, as is that of any `connectors` token, with or without `Caller.Job` (`internal/mcp/broker.go:108`).
 **Confirmed:** 2026-12-04 (spec: docs/superpowers/specs/2026-12-04-job-connector-calls-design.md)
 
 ### A person's username, email and display name are for display only and never used in an authorization decision
