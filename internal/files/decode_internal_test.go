@@ -56,4 +56,20 @@ func TestDecodeListingByteCap(t *testing.T) {
 			t.Fatal("want error for malformed JSON inside the cap")
 		}
 	})
+	// Hitting the cap does not excuse a wrong shape: only running out of
+	// input is a cut, so a bad field type must still be reported.
+	t.Run("wrong field type at cap is an error", func(t *testing.T) {
+		bad := `{"list":[{"Name":"a","IsDir":"yes","Size":1},{"Name":"b","IsDir":true,"Size":2}]}`
+		cut := len(`{"list":[{"Name":"a","IsDir":"yes","Size":1},{"Name":"b"`)
+		if _, err := decodeListing(strings.NewReader(bad), int64(cut)); err == nil {
+			t.Fatal("want error for a wrong field type inside the cap")
+		}
+	})
+	t.Run("list is not an array at cap is an error", func(t *testing.T) {
+		bad := `{"list":{"Name":"a"}}`
+		cut := len(`{"list":{"Name":"a"`)
+		if _, err := decodeListing(strings.NewReader(bad), int64(cut)); err == nil {
+			t.Fatal("want error for a non-array list inside the cap")
+		}
+	})
 }
