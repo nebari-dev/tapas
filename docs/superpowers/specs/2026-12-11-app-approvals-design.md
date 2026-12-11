@@ -76,6 +76,8 @@ States: `pending` → `approved` (last step approved), `declined` (any step turn
 
 `approval_approvers`: (request id, step, kind `person`|`group`, name). It is the index the inbox reads: the requests whose current step names this person, or one of these groups.
 
+`approval_deciders`: (request id, person) for each decision, so the inbox query leaves out what a person decided before it applies its limits.
+
 Every state change is one compare-and-set on (id, state `pending`, current step), so two people deciding the same step at once give one decision and one 409.
 
 ## Who may do what
@@ -85,7 +87,7 @@ Every state change is one compare-and-set on (id, state `pending`, current step)
 - **Read:** the creating app (namespace, object name and owner match its token), and people named on any step. Anyone else gets 404, the same as a missing id.
 - **Cancel:** only the creating app.
 - **One step per person:** a person who decided one step of a request cannot decide another, even when a later step names them or their group (Bob in finance cannot approve as manager and as finance).
-- **Cap:** at most 200 pending requests per app and 1000 across all of one owner's apps (checked in the insert's transaction, under the owner's lock row); more answers 429. An inbox lists at most 200.
+- **Cap:** at most 200 pending requests per app and 1000 across all of one owner's apps (checked in the insert's transaction, under the owner's lock row); more answers 429. An inbox lists at most 200, at most 20 of them from one owner's apps, counted after leaving out what the person asked for or decided, so no owner can crowd out the others.
 - **One host:** with `sharing.allowOneHost` and apps on the UI's host, another person's app would run its script on the UI's origin, where it could post a decision with the approver's session cookie. The config refuses `appApprovals.enabled` in that setup; it needs an apps host or subdomains. Text with bidirectional control characters is refused, so a title cannot read other than it shows.
 - **Whose app:** a request records its app's owner and owner's name; the card shows "Dave's app" so an app cannot pass for another by its display name. A read or cancel needs the app's namespace, object name and owner to match, since an object name is unique only while its app exists.
 

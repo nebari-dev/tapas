@@ -38,7 +38,7 @@ function useRequestUpdates(): AttentionEntry[] {
     key: `request:${r.id}`,
     to: `/approvals/requests/${encodeURIComponent(r.id)}`,
     name: r.title,
-    note: `Asked through ${appName(r)}`,
+    note: `Asked through ${appName(r)}, ${r.app.ownerName || r.app.owner}'s app`,
     failed: false,
     action: 'Review',
   }))

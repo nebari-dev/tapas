@@ -61,12 +61,15 @@ type ApprovalAudit struct {
 
 // ApprovalMove is where a request goes from its pending step: its new
 // state, step and steps, at At (its decision time once it leaves pending,
-// and when the callback it owes the app is due).
+// and when the callback it owes the app is due). DecidedBy is the person
+// whose decision moved it, empty for a cancel or expiry; their inbox leaves
+// the request out from then on.
 type ApprovalMove struct {
-	State string
-	Step  int
-	Steps json.RawMessage
-	At    time.Time
+	State     string
+	Step      int
+	Steps     json.RawMessage
+	At        time.Time
+	DecidedBy string
 }
 
 // Approvals is the approval_requests table and its approvers.
@@ -164,11 +167,20 @@ func approvalsOf(rows []sqlcgen.ApprovalRequest) []ApprovalRequest {
 	return out
 }
 
-// Waiting returns up to limit pending requests whose current step names
-// the approver (kind, name), oldest first. Expiry is not checked here.
-func (a *Approvals) Waiting(ctx context.Context, kind, name string, limit int) ([]ApprovalRequest, error) {
+// ApprovalInbox is whose inbox Waiting reads, and how much of it: up to
+// Limit requests, at most PerOwner of them from one app owner's apps.
+type ApprovalInbox struct {
+	Person          string
+	Limit, PerOwner int
+}
+
+// Waiting returns the pending requests whose current step names the
+// approver (kind, name), oldest first, leaving out those in.Person asked
+// for or decided a step of, within in's limits. Expiry is not checked here.
+func (a *Approvals) Waiting(ctx context.Context, kind, name string, in ApprovalInbox) ([]ApprovalRequest, error) {
 	rows, err := a.s.q.ListWaitingApprovalRequests(ctx, sqlcgen.ListWaitingApprovalRequestsParams{
-		State: ApprovalPending, Kind: kind, Name: name, Limit: int32(limit),
+		State: ApprovalPending, Kind: kind, Name: name, Requester: in.Person, Person: in.Person,
+		Column6: int64(in.PerOwner), Column7: int64(in.Limit),
 	})
 	if err != nil {
 		return nil, err
@@ -205,6 +217,11 @@ func (a *Approvals) Move(ctx context.Context, actor model.Actor, id string, from
 		}
 		if n == 0 {
 			return effect{}, ErrConflict
+		}
+		if m.DecidedBy != "" {
+			if err := q.InsertApprovalDecider(ctx, sqlcgen.InsertApprovalDeciderParams{RequestID: id, Person: m.DecidedBy}); err != nil {
+				return effect{}, err
+			}
 		}
 		return effect{audit: approvalAuditRow(approvalOf(cur), au)}, nil
 	})
@@ -278,6 +295,9 @@ func (a *Approvals) CallbackSent(ctx context.Context, id string, next time.Time)
 func (a *Approvals) Sweep(ctx context.Context, before time.Time) (int64, error) {
 	var n int64
 	err := a.s.inTx(ctx, func(q *sqlcgen.Queries) error {
+		if err := q.DeleteApprovalDecidersEndedBefore(ctx, nullTime(before)); err != nil {
+			return err
+		}
 		if err := q.DeleteApprovalApproversEndedBefore(ctx, nullTime(before)); err != nil {
 			return err
 		}

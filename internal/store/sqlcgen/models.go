@@ -143,6 +143,11 @@ type ApprovalApprover struct {
 	Name      string
 }
 
+type ApprovalDecider struct {
+	RequestID string
+	Person    string
+}
+
 type ApprovalRequest struct {
 	ID               string
 	AppNamespace     string
@@ -150,7 +155,6 @@ type ApprovalRequest struct {
 	AppShort         string
 	AppOwner         string
 	AppDisplay       string
-	AppOwnerName     string
 	Requester        string
 	RequesterName    string
 	Title            string
@@ -165,6 +169,7 @@ type ApprovalRequest struct {
 	DecidedAt        dbtime.NullTime
 	CallbackDue      dbtime.NullTime
 	CallbackAttempts int64
+	AppOwnerName     string
 }
 
 type AuditEvent struct {

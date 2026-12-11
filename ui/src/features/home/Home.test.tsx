@@ -252,7 +252,7 @@ describe('Home', () => {
     const links = within(updates).getAllByRole('link')
     expect(links.map((a) => a.getAttribute('href'))).toEqual(['/approvals/p1', '/approvals/requests/r1', '/apps/broken'])
     const item = request.closest('li') as HTMLElement
-    expect(within(item).getByText('Asked through Purchases')).toBeTruthy()
+    expect(within(item).getByText("Asked through Purchases, Dave's app")).toBeTruthy()
     expect(within(item).getByText('Approval')).toBeTruthy()
   })
 

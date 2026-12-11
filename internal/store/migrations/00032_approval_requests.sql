@@ -11,7 +11,6 @@ CREATE TABLE approval_requests (
     app_short         TEXT NOT NULL,
     app_owner         TEXT NOT NULL,
     app_display       TEXT NOT NULL,
-    app_owner_name    TEXT NOT NULL,
     requester         TEXT NOT NULL,
     requester_name    TEXT NOT NULL,
     title             TEXT NOT NULL,
@@ -28,7 +27,6 @@ CREATE TABLE approval_requests (
     callback_attempts BIGINT NOT NULL DEFAULT 0
 );
 CREATE INDEX approval_requests_app ON approval_requests (app_namespace, app_name, state);
-CREATE INDEX approval_requests_owner ON approval_requests (app_owner, state);
 CREATE INDEX approval_requests_expiry ON approval_requests (state, expires_at);
 CREATE INDEX approval_requests_decided_at ON approval_requests (decided_at);
 CREATE INDEX approval_requests_callback_due ON approval_requests (callback_due);
@@ -51,5 +49,4 @@ DROP INDEX approval_requests_callback_due;
 DROP INDEX approval_requests_decided_at;
 DROP INDEX approval_requests_expiry;
 DROP INDEX approval_requests_app;
-DROP INDEX approval_requests_owner;
 DROP TABLE approval_requests;

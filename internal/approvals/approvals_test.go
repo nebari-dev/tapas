@@ -301,3 +301,35 @@ func TestPendingRequestsAreCappedPerOwnerAndInboxesAreBounded(t *testing.T) {
 		t.Fatalf("bob's inbox %+v", w)
 	}
 }
+
+// Another owner's apps cannot crowd real requests out of an inbox: requests
+// the person asked for or decided do not take its places, and one owner's
+// requests take at most WaitingPerOwner of them.
+func TestOneOwnersAppsCannotCrowdAnInbox(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	erins := approvals.App{Namespace: "javo-apps", Name: "spam-erin", Short: "spam", Owner: "erin"}
+	finance := approvals.NewApprovalRequest{Title: "Junk", Steps: []approvals.NewApprovalStep{{Approvers: []approvals.Approver{{Group: "finance"}}}}}
+	asCarol := finance
+	asCarol.RequestedBy = "carol"
+	for range 3 {
+		if _, err := f.svc.Create(ctx, model.Actor{Person: "erin"}, erins, asCarol); err != nil {
+			t.Fatal(err)
+		}
+		f.now = f.now.Add(time.Second)
+	}
+	for range approvals.WaitingPerOwner + 5 {
+		if _, err := f.svc.Create(ctx, model.Actor{Person: "erin"}, erins, finance); err != nil {
+			t.Fatal(err)
+		}
+		f.now = f.now.Add(time.Second)
+	}
+	in := laptop()
+	in.Steps = []approvals.NewApprovalStep{{Approvers: []approvals.Approver{{Group: "finance"}}}}
+	real := f.create(t, in)
+	f.svc.MaxWaiting = approvals.WaitingPerOwner + 1
+	w, err := f.svc.Waiting(ctx, carol)
+	if err != nil || len(w) != approvals.WaitingPerOwner+1 || w[len(w)-1].ID != real.ID {
+		t.Fatalf("carol's inbox has %d, last %+v, err %v", len(w), w[len(w)-1].ID, err)
+	}
+}

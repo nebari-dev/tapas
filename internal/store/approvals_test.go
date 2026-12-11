@@ -37,6 +37,10 @@ func createPurchase(t *testing.T, s *store.Store, id string, edit ...func(*store
 	return r
 }
 
+func inbox(person string) store.ApprovalInbox {
+	return store.ApprovalInbox{Person: person, Limit: 10, PerOwner: 10}
+}
+
 func ids(rs []store.ApprovalRequest) []string {
 	out := []string{}
 	for _, r := range rs {
@@ -68,10 +72,10 @@ func TestWaitingListsOnlyTheCurrentStepsApprovers(t *testing.T) {
 	t.Parallel()
 	s := storetest.New(t)
 	createPurchase(t, s, "r1")
-	if got, _ := s.Approvals().Waiting(ctx, "person", "bob", 10); len(got) != 1 || got[0].ID != "r1" {
+	if got, _ := s.Approvals().Waiting(ctx, "person", "bob", inbox("bob")); len(got) != 1 || got[0].ID != "r1" {
 		t.Fatalf("bob waits for %v", ids(got))
 	}
-	if got, _ := s.Approvals().Waiting(ctx, "group", "finance", 10); len(got) != 0 {
+	if got, _ := s.Approvals().Waiting(ctx, "group", "finance", inbox("carol")); len(got) != 0 {
 		t.Fatalf("finance waits before bob decided: %v", ids(got))
 	}
 	if _, err := s.Approvals().Move(ctx, model.Actor{Person: "bob"}, "r1", 0,
@@ -79,10 +83,10 @@ func TestWaitingListsOnlyTheCurrentStepsApprovers(t *testing.T) {
 		store.ApprovalAudit{Action: "approval.approve"}); err != nil {
 		t.Fatal(err)
 	}
-	if got, _ := s.Approvals().Waiting(ctx, "person", "bob", 10); len(got) != 0 {
+	if got, _ := s.Approvals().Waiting(ctx, "person", "bob", inbox("bob")); len(got) != 0 {
 		t.Fatalf("bob still waits: %v", ids(got))
 	}
-	if got, _ := s.Approvals().Waiting(ctx, "group", "finance", 10); len(got) != 1 {
+	if got, _ := s.Approvals().Waiting(ctx, "group", "finance", inbox("carol")); len(got) != 1 {
 		t.Fatalf("finance waits for %v", ids(got))
 	}
 	got, _ := s.Approvals().Get(ctx, "r1")
@@ -229,7 +233,7 @@ func TestSweepDeletesEndedRequestsOnly(t *testing.T) {
 	if _, err := s.Approvals().Get(ctx, "ended"); !errors.Is(err, store.ErrNotFound) {
 		t.Fatalf("ended request kept: %v", err)
 	}
-	if got, _ := s.Approvals().Waiting(ctx, "person", "bob", 10); len(got) != 1 || got[0].ID != "pending" {
+	if got, _ := s.Approvals().Waiting(ctx, "person", "bob", inbox("bob")); len(got) != 1 || got[0].ID != "pending" {
 		t.Fatalf("pending request after sweep: %v", ids(got))
 	}
 }

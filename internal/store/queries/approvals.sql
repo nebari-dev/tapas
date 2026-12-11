@@ -16,12 +16,27 @@ SELECT COUNT(*) FROM approval_requests WHERE app_owner = $1 AND state = $2;
 -- name: GetApprovalRequest :one
 SELECT * FROM approval_requests WHERE id = $1;
 
--- The pending requests whose current step names this approver, oldest first.
+-- The pending requests whose current step names this approver, oldest
+-- first, leaving out those person asked for or decided a step of, and at
+-- most per_owner of the requests of one app owner, so no owner's apps can
+-- crowd the others out.
 -- name: ListWaitingApprovalRequests :many
-SELECT r.* FROM approval_requests r
-JOIN approval_approvers a ON a.request_id = r.id AND a.step = r.step
-WHERE r.state = $1 AND a.kind = $2 AND a.name = $3
-ORDER BY r.created_at, r.id LIMIT $4;
+WITH waiting AS (
+    SELECT r.id, ROW_NUMBER() OVER (PARTITION BY r.app_owner ORDER BY r.created_at, r.id) AS place
+    FROM approval_requests r
+    JOIN approval_approvers a ON a.request_id = r.id AND a.step = r.step
+    WHERE r.state = $1 AND a.kind = $2 AND a.name = $3 AND r.requester <> $4
+        AND NOT EXISTS (SELECT 1 FROM approval_deciders d WHERE d.request_id = r.id AND d.person = $5)
+)
+SELECT approval_requests.* FROM approval_requests
+JOIN waiting ON waiting.id = approval_requests.id
+WHERE waiting.place <= CAST($6 AS BIGINT)
+ORDER BY approval_requests.created_at, approval_requests.id
+LIMIT CAST($7 AS BIGINT);
+
+-- name: InsertApprovalDecider :exec
+INSERT INTO approval_deciders (request_id, person) VALUES ($1, $2)
+ON CONFLICT DO NOTHING;
 
 -- Moves a pending request on from step from_step; no row means another
 -- decision moved it first.
@@ -53,6 +68,10 @@ WHERE id = $2 AND callback_due = $3;
 -- Clears a callback that was sent, unless a newer change made it due again.
 -- name: ClearApprovalCallback :exec
 UPDATE approval_requests SET callback_due = NULL WHERE id = $1 AND callback_due = $2;
+
+-- name: DeleteApprovalDecidersEndedBefore :exec
+DELETE FROM approval_deciders WHERE request_id IN (
+    SELECT id FROM approval_requests WHERE decided_at < $1);
 
 -- name: DeleteApprovalApproversEndedBefore :exec
 DELETE FROM approval_approvers WHERE request_id IN (

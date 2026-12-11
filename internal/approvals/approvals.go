@@ -57,8 +57,11 @@ const (
 	// DefaultMaxPendingPerOwner caps the pending requests of all the apps of
 	// one owner together.
 	DefaultMaxPendingPerOwner = 1000
-	// DefaultMaxWaiting is the most requests an inbox lists, the oldest.
+	// DefaultMaxWaiting is the most requests an inbox lists, the oldest,
+	// and WaitingPerOwner the most of them from one app owner's apps, so no
+	// owner can crowd the others out.
 	DefaultMaxWaiting = 200
+	WaitingPerOwner   = 20
 	// KeepEnded is how long a request is kept after it ends, so its app can
 	// still read the outcome.
 	KeepEnded = 30 * 24 * time.Hour
@@ -426,12 +429,13 @@ func names(st ApprovalStep, who authz.Principal) bool {
 // not expired, the current step names them, and they are not the requester.
 func (s *Service) Waiting(ctx context.Context, who authz.Principal) ([]ApprovalRequest, error) {
 	limit := orDefault(s.MaxWaiting, DefaultMaxWaiting)
-	rows, err := s.DB.Approvals().Waiting(ctx, "person", who.ID, limit)
+	inbox := store.ApprovalInbox{Person: who.ID, Limit: limit, PerOwner: WaitingPerOwner}
+	rows, err := s.DB.Approvals().Waiting(ctx, "person", who.ID, inbox)
 	if err != nil {
 		return nil, err
 	}
 	for _, g := range who.Groups {
-		more, err := s.DB.Approvals().Waiting(ctx, "group", g, limit)
+		more, err := s.DB.Approvals().Waiting(ctx, "group", g, inbox)
 		if err != nil {
 			return nil, err
 		}
@@ -498,7 +502,7 @@ func (s *Service) Decide(ctx context.Context, who authz.Principal, id string, ap
 	}
 	steps := slices.Clone(r.Steps)
 	steps[r.Step].Decision = d
-	m := store.ApprovalMove{State: Pending, Step: r.Step + 1, At: at}
+	m := store.ApprovalMove{State: Pending, Step: r.Step + 1, At: at, DecidedBy: who.ID}
 	switch {
 	case !approve:
 		m.State, m.Step = Declined, r.Step
