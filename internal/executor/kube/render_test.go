@@ -120,3 +120,23 @@ func TestAWorkloadWithNoFingerprintRecordsNone(t *testing.T) {
 		t.Errorf("annotations = %v", a)
 	}
 }
+
+// A variable the executor fills in is read from the pod: the run's id from
+// its Job's label, the attempt from the pod's own name.
+func TestVariablesTheExecutorFillsInComeFromThePod(t *testing.T) {
+	for _, c := range []struct {
+		name string
+		env  workload.Env
+		path string
+	}{
+		{"the run's id", workload.Env{Name: "JAVO_RUN_ID", RunID: true}, "metadata.labels['" + LabelJobName + "']"},
+		{"the attempt", workload.Env{Name: "TAPAS_POD_NAME", Attempt: true}, "metadata.name"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			got := env(c.env)
+			if got.Name != c.env.Name || got.Value != "" || got.ValueFrom == nil || got.ValueFrom.FieldRef == nil || got.ValueFrom.FieldRef.FieldPath != c.path {
+				t.Fatalf("env = %+v", got)
+			}
+		})
+	}
+}

@@ -2,7 +2,12 @@ package workspace
 
 import (
 	"context"
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 
 	corev1 "k8s.io/api/core/v1"
@@ -182,4 +187,59 @@ func TestReconcilerMovesAgentCredentialsToTheHelper(t *testing.T) {
 	if helper == nil || envNamed(helper, envToken) == nil || envNamed(helper, envAgentKey) == nil {
 		t.Fatalf("helper %+v", helper)
 	}
+}
+
+// The agent app's pod, helper included, is what it was before the helper
+// unit had a builder of its own: units and their order, volumes, mounts, env,
+// args, security context and resources. The expected pods are in testdata.
+func TestAgentAppHelperUnchanged(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		name string
+		pod  func(t *testing.T) *corev1.Pod
+	}{
+		{"pi-platform-model", func(t *testing.T) *corev1.Pod { return credentialPod(t, "pi", model.AgentModePlatform) }},
+		{"pi-own-key", func(t *testing.T) *corev1.Pod { return credentialPod(t, "pi", model.AgentModeOwn) }},
+		{"pi-frames", func(t *testing.T) *corev1.Pod { return framesPod(t, "pi", true) }},
+		{"pi-no-frames", func(t *testing.T) *corev1.Pod { return framesPod(t, "pi", false) }},
+		{"claude-code-frames", func(t *testing.T) *corev1.Pod { return framesPod(t, "claude-code", true) }},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			got, err := json.MarshalIndent(c.pod(t).Spec, "", "  ")
+			if err != nil {
+				t.Fatal(err)
+			}
+			path := filepath.Join("testdata", "agent_helper_"+c.name+".json")
+			want, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if string(got)+"\n" != string(want) {
+				t.Errorf("pod spec changed (-want +got):\n%s", lineDiff(string(want), string(got)+"\n"))
+			}
+		})
+	}
+}
+
+// lineDiff is the lines of want and got that differ, with two lines of
+// context around each, from the first difference on; "-" is want, "+" got.
+func lineDiff(want, got string) string {
+	w, g := strings.Split(want, "\n"), strings.Split(got, "\n")
+	i := 0
+	for i < len(w) && i < len(g) && w[i] == g[i] {
+		i++
+	}
+	var b strings.Builder
+	fmt.Fprintf(&b, "first difference at line %d\n", i+1)
+	for _, l := range w[max(i-2, 0):i] {
+		fmt.Fprintf(&b, "  %s\n", l)
+	}
+	for _, l := range w[i:min(i+5, len(w))] {
+		fmt.Fprintf(&b, "- %s\n", l)
+	}
+	for _, l := range g[i:min(i+5, len(g))] {
+		fmt.Fprintf(&b, "+ %s\n", l)
+	}
+	return b.String()
 }

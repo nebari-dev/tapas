@@ -140,7 +140,7 @@ The agent token janitor, `agenttoken.Broker.RunJanitor(ctx, first, every)`, take
 **Confirmed:** 2026-11-30 (spec: docs/superpowers/specs/2026-11-30-frames-integration-design.md)
 
 ### The gateway's internal host (`JAVO_API_URL`, where pods call it) serves `/api/` and `/mcp` only; every other path there goes to the app proxy when apps have their own host
-`internal/gateway/server.go:191-195`, `:507-529`
+`internal/gateway/server.go:298` (`Server.internalHost`), `:580-589` (`Server.forApps`). Pods reach `/mcp` there through the agent helper's `/mcp` route: a coding agent with its app's token, and a job's run with its job's `connectors` token (spec: docs/superpowers/specs/2026-12-04-job-connector-calls-design.md, Q25).
 
 **Confirmed:** 2026-11-30 (spec: docs/superpowers/specs/2026-11-30-frames-integration-design.md)
 
@@ -181,11 +181,13 @@ Errors a person sees come from the reasons catalog (`internal/reasons/catalog.go
 **Confirmed:** 2026-12-02 (nebari-dev/tapas#25)
 
 ### The broker is a pipeline of steps, one method per file; the first step that answers ends the call, and every call ends with an outcome for one audit row
-`internal/connectors/broker/broker.go:1-7`, `:146-166`, `internal/connectors/broker/record.go:17-32`
+`internal/connectors/broker/broker.go:1-7`, `:171-215`, `internal/connectors/broker/record.go:17-32`
+A job's call runs `identify, grantRun, authorize, grantPin, token, resolve, count, checkPolicy, count, forward` (`broker.go:194-202`; `grant.go`, `count.go`): `grantRun` confirms the run and checks the void grant and the list before `authorize`, so every later refusal, `authorize`'s included, is of a confirmed run, and `grantPin` checks the pinned connector and mode after it (Q81). It is never proposed, and `record` also writes its refusal row against the run (`record.go:99-136`). `Call` wraps the steps in one span through `Config.Trace` (`startSpan` and `spanEnd`, `broker.go:226-250`).
 **Confirmed:** 2026-12-04 (spec: docs/superpowers/specs/2026-12-04-job-connector-calls-design.md)
 
 ### A catalog action that is not an app's is built by the gateway from a component, joined through `apps.Config.ExtraActions`, and its refusals become API problems in the gateway; a `local` build returns none
-`internal/gateway/mcp.go:114-190`, `internal/gateway/mcp_local.go:31`, `internal/gateway/apps/workspaces.go:999-1015`
+`internal/gateway/mcp.go:238-335`, `internal/gateway/mcp_local.go:34-44`, `internal/gateway/server.go:392-393`, `internal/gateway/apps/workspaces.go:999-1015`
+Two today: `connectorActions` (connector-call, `refusalsAsProblems`) and `jobActions` (job-connectors, `jobRefusals`), whose wrapper also takes a per-person `ratelimit.Buckets` before the action plans, so the component never imports `gateway/ratelimit` (Q43, Q56). The wrappers share `problemOf` and `refusedStatus`; each embeds its action, so `PlanAudit` passes through.
 **Confirmed:** 2026-12-04 (spec: docs/superpowers/specs/2026-12-04-job-connector-calls-design.md)
 
 ### A value only the store may set rides in the stored job JSON beside the spec a person writes (`MadeBy`, `Connectors`); the rule for the mark is in `internal/store/madeby.go` and nowhere else
@@ -193,7 +195,8 @@ Errors a person sees come from the reasons catalog (`internal/reasons/catalog.go
 **Confirmed:** 2026-12-04 (spec: docs/superpowers/specs/2026-12-04-job-connector-calls-design.md)
 
 ### A run's outcome is derived by pure functions in `internal/jobs/status` from what the executor saw; the controller alone writes run rows and job status, the gateway never does
-`internal/jobs/status/run.go:1-2`, `:59-94`, `internal/model/job.go:145-146`, `internal/controller/jobs/reconciler.go:725-731`
+`internal/jobs/status/run.go:1-2`, `:59-95`, `internal/model/job.go:145-146`, `internal/controller/jobs/reconciler.go:738-753`
+A job's refused connector calls are a second pure overlay, `status.WithRefusals` (`internal/jobs/status/run.go:97-127`), applied after `DeriveRun` to a finished run with the refusal rows of its last attempt (`workload.RunState.Attempt`), which the controller reads from the store; the gateway and the broker only write refusal rows, never the run.
 **Confirmed:** 2026-12-04 (spec: docs/superpowers/specs/2026-12-04-job-connector-calls-design.md)
 
 ### Org rules are `deny` and `require_approval` partial sets with METADATA title and description, compiled strict against a closed input schema, with the built-ins that reach outside the gateway removed; anything that is not a well-formed answer denies
@@ -202,11 +205,13 @@ Job rule templates follow it in their own compiler: `deny` partial sets only (no
 **Confirmed:** 2026-12-04 (spec: docs/superpowers/specs/2026-12-04-job-connector-calls-design.md)
 
 ### A job's token is made by the controller, kept in a bundle of the job, and is live only while a `token.JobCheck` says the job still wants a token of that scope
-`internal/controller/jobs/reconciler.go:1034-1090`, `internal/gateway/jobs/tokens.go:12-35`, `internal/gateway/authn/authn.go:392-404`
+`internal/controller/jobs/reconciler.go:1034-1090`, `internal/gateway/jobs/tokens.go:12-40`, `internal/gateway/authn/authn.go:407-419`
+Scope `connectors` (a job's connector token) is wanted while the job exists, is not deleted and has an approved call list, whatever its template gives, and also while that list's grant is void, so a call gets the refusal that says why and not a bare 401 (`internal/gateway/jobs/tokens.go:28`). It gets 403 (`MsgTokenConnectorsOnly`) on every `/api/` route that needs a caller and works only on `/mcp`, for its own job, while connectors are on (`internal/gateway/mcp.go`, `connectorCaller`).
 **Confirmed:** 2026-12-04 (spec: docs/superpowers/specs/2026-12-04-job-connector-calls-design.md)
 
-### Who may call connector tools (D15): a personal token or a private coding agent app's token; any other app's or job's token is refused
-`internal/connectors/caller.go:60-66` (lines as of the rebase onto main 00de5b8b), `docs/superpowers/plans/2026-11-26-connectors.md:86`
+### Who may call connector tools (D15): a personal token, a private coding agent app's token, or a job's `connectors` token; any other app's or job's token is refused
+`internal/connectors/caller.go:74-83`, `docs/superpowers/plans/2026-11-26-connectors.md:86`
+A job's `connectors` token is admitted only with `Caller.Job` naming the token's own job, and admission is not permission: the broker's `grantRun` and `grantPin` steps allow only the calls on the job's approved list, on the approved connector (`internal/connectors/broker/grant.go:47`, `:72`), and its `tools/list` is those tools alone, as is that of any `connectors` token, with or without `Caller.Job` (`internal/mcp/broker.go:108`).
 **Confirmed:** 2026-12-04 (spec: docs/superpowers/specs/2026-12-04-job-connector-calls-design.md)
 
 ### A person's username, email and display name are for display only and never used in an authorization decision

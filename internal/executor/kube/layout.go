@@ -127,6 +127,9 @@ func env(e workload.Env) corev1.EnvVar {
 		// A run is named after its Job, which its pods carry as a label.
 		return corev1.EnvVar{Name: e.Name, ValueFrom: &corev1.EnvVarSource{FieldRef: &corev1.ObjectFieldSelector{
 			FieldPath: "metadata.labels['" + LabelJobName + "']"}}}
+	case e.Attempt:
+		// Each attempt of a run is a pod of its own.
+		return corev1.EnvVar{Name: e.Name, ValueFrom: &corev1.EnvVarSource{FieldRef: &corev1.ObjectFieldSelector{FieldPath: "metadata.name"}}}
 	case e.From == nil:
 		return corev1.EnvVar{Name: e.Name, Value: e.Value}
 	}

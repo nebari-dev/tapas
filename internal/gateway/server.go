@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/netip"
 	"path"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -70,8 +71,16 @@ import (
 	"github.com/nebari-dev/javo/internal/sizes"
 	"github.com/nebari-dev/javo/internal/storage/podstorage"
 	"github.com/nebari-dev/javo/internal/store"
+	"github.com/nebari-dev/javo/internal/telemetry"
 	"github.com/nebari-dev/javo/internal/workload"
 )
+
+// CallTracer is broker.CallTracer, declared here because the broker is left
+// out of a binary built with the tag local: it starts the span of a
+// connector call (telemetry.Calls does).
+type CallTracer interface {
+	Start(ctx context.Context, a telemetry.CallAttrs) (context.Context, func(telemetry.CallEnd))
+}
 
 // Config wires the gateway's dependencies.
 type Config struct {
@@ -237,6 +246,13 @@ type Config struct {
 	// ConnectorPolicy is the rules every connector call is checked against;
 	// nil denies every connector call.
 	ConnectorPolicy policy.Checker
+	// JobPolicy decides a job's connector calls by the job's own rules; nil
+	// (a binary built with the tag local, or connectors off) denies every
+	// job call that has rules.
+	JobPolicy policy.JobChecker
+	// CallTrace starts a span per connector call; nil (a binary built with
+	// the tag local, or connectors off) traces nothing.
+	CallTrace CallTracer
 	// ConnectorVault is the connected accounts (the same vault as
 	// ConnectorTokens in production); nil while connectors are off.
 	ConnectorVault *vault.Vault
@@ -361,6 +377,7 @@ func NewServer(cfg Config) *Server {
 	logStreams := streams.New(limits.StreamsPerPerson)
 	run := workspace.Platform{Exposure: cfg.Exposure, PublicHost: cfg.PublicHost, PixiImage: cfg.PixiImage, LockAgents: cfg.LockAgents}
 	cb := newConnectorBroker(cfg)
+	jobsAPI := &jobs.API{DB: cfg.Store, Namespaces: nss, Rules: sz, Runs: cfg.Runs, Homes: cfg.Homes, Engines: cfg.Engines, Environments: envs, Streams: logStreams}
 	ws := apps.New(apps.Config{
 		Run:   run,
 		Store: cfg.Store, Cluster: cfg.Cluster, Namespaces: nss, Homes: cfg.Homes, Sizing: sz, Exposure: cfg.Exposure,
@@ -372,7 +389,8 @@ func NewServer(cfg Config) *Server {
 		Plans: cfg.Plans, AI: cfg.AI, AIFeatures: cfg.AIFeatures, AIIncludeOwners: cfg.AIIncludeOwners,
 		People: cfg.People, Sharing: cfg.Sharing, StaleAfter: cfg.StaleAfter,
 		Streams: logStreams, ThumbnailDecodes: limits.ThumbnailDecodes, Agent: cfg.Agent,
-		ExtraActions: connectorActions(cb, cfg.Roles, agentTokensOf(cfg)),
+		ExtraActions: slices.Concat(connectorActions(cb, cfg.Roles, agentTokensOf(cfg)),
+			jobActions(cb, cfg.Roles, jobsAPI, runsOnKubernetes(cfg.Runs), ratelimit.NewBuckets())),
 	})
 	ws.Register(api)
 	(&secrets.API{DB: cfg.Store, Roles: cfg.Roles}).Register(api)
@@ -409,7 +427,7 @@ func NewServer(cfg Config) *Server {
 			Limiter: ratelimit.NewBuckets(), Now: now,
 		}).Register(api)
 	}
-	(&jobs.API{DB: cfg.Store, Namespaces: nss, Rules: sz, Runs: cfg.Runs, Homes: cfg.Homes, Engines: cfg.Engines, Environments: envs, Streams: logStreams}).Register(api)
+	jobsAPI.Register(api)
 
 	if cfg.CodeHosts != nil {
 		mux.Handle("POST "+hooks.Route, &hooks.Receiver{

@@ -87,12 +87,24 @@ describe('The chat at /chat', () => {
     const hello = await screen.findByRole('heading', { level: 1, name: 'How can I help?' })
     // The animated Hub mark sits above the heading.
     expect(hello.closest('.chat-intro')?.querySelectorAll('.chat-mark .hub-mark canvas')).toHaveLength(1)
-    expect(hello.closest('.chat-intro')?.querySelector('.chat-mark .hub-mark')?.getAttribute('data-state')).toBe('idle')
+    expect(hello.closest('.chat-intro')?.querySelector('.chat-mark .hub-mark')?.getAttribute('data-state')).toBe('done')
     expect((await composer()).getAttribute('placeholder')).toBe('Ask or build anything')
     expect(within(screen.getByRole('list', { name: 'Suggestions' })).getAllByRole('button')).toHaveLength(SUGGESTIONS.length)
     expect(screen.queryByRole('button', { name: /^Build with/ })).toBeNull()
     expect(screen.getByRole('link', { name: 'New chat' })).toBeTruthy()
     expect(calls.calls.filter((c) => c.method !== 'GET')).toEqual([])
+  })
+
+  it('opens the mark while the composer holds text, and closes it when the text is cleared', async () => {
+    api({ enabled: true, template: 'chat', app: { name: 'pi-chat', phase: 'Running' } })
+    renderApp('/chat')
+    const mark = () => document.querySelector('.chat-mark .hub-mark')?.getAttribute('data-state')
+    const box = await composer()
+    expect(mark()).toBe('done')
+    await userEvent.type(box, 'C')
+    expect(mark()).toBe('idle')
+    await userEvent.clear(box)
+    expect(mark()).toBe('done')
   })
 
   it('fills the composer with a suggestion without sending it, and keeps the suggestions while typing', async () => {
@@ -618,12 +630,19 @@ describe('The chat at /chat', () => {
     )
     // Text is drawn in the block while pi works, where it is written: a step may still follow it.
     await waitFor(() => expect(screen.getByText('Made app.py.').closest('.work-steps')).toBeTruthy())
+    // Once pi has said something the block has no header: the ring is beside what pi said, open.
+    expect(screen.queryByRole('button', { name: 'Working…' })).toBeNull()
+    expect(screen.getByText('Made app.py.').closest('.work-said')?.querySelector('.reply-mark')?.getAttribute('data-state')).toBe('thinking')
+    expect(document.querySelectorAll('.reply-mark')).toHaveLength(1)
     send({ type: 'text-end', id: 't1' }, { type: 'finish-step' }, { type: 'finish', finishReason: 'stop' })
     go.enqueue(enc.encode('data: [DONE]\n\n'))
     go.close()
     // Done: the text after the last step is the answer, under the block.
     await waitFor(() => expect(screen.getByText('Made app.py.').closest('.work-steps')).toBeNull())
-    const done = await screen.findByRole('button', { name: 'Thought and wrote a file' })
+    const done = await screen.findByRole('button', { name: /^Worked for \d+s$/ })
+    // The ring is beside the answer, closed.
+    expect(screen.getByText('Made app.py.').closest('.reply-line')?.querySelector('.reply-mark')?.getAttribute('data-state')).toBe('done')
+    expect(done.querySelector('.reply-mark')).toBeNull()
     await waitFor(() => expect(done.getAttribute('aria-expanded')).toBe('false'))
     expect(document.querySelector('.work-live')).toBeNull()
   })
@@ -683,8 +702,8 @@ describe('The chat at /chat', () => {
       { type: 'start-step' },
       { type: 'tool-input-available', toolCallId: 'c2', toolName: 'bash', input: { command: 'ls' }, dynamic: true },
     )
-    // What pi does next is a new block, under the card; the first one closes to what was done.
-    const first = await screen.findByRole('button', { name: 'Used a tool' })
+    // What pi does next is a new block, under the card; the first one closes to how long it took.
+    const first = await screen.findByRole('button', { name: /^Worked for \d+s$/ })
     await waitFor(() => expect(first.getAttribute('aria-expanded')).toBe('false'))
     const next = await screen.findByRole('button', { name: 'Working…' })
     expect(first.compareDocumentPosition(card) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()

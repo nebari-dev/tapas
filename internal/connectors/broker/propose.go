@@ -21,8 +21,15 @@ import (
 // through the plans route with the caller's own credentials (the
 // connector-call action checks it there again). Nothing is forwarded: the
 // agent gets the plan's id and the page to approve it at, or, when it asked
-// to wait, the call is held until the plan is decided (hold.go).
+// to wait, the call is held until the plan is decided (hold.go). A job's
+// call is never proposed: its listed write runs under the job's one
+// approved plan (grant.go), and no step list of a job's call has propose,
+// so one that reaches it is refused rather than let on to forward.
 func (b *Broker) propose(ctx context.Context, c *call) *sdk.CallToolResult {
+	if c.caller.Job != nil {
+		slog.Error("a job's connector call reached propose", "connector", c.conn.Slug)
+		return errorResult(c, outcomeUpstreamError, serverError)
+	}
 	if c.mode == connectors.ToolRead {
 		return nil
 	}
