@@ -1,0 +1,193 @@
+import { Ban, CircleCheck, TriangleAlert } from 'lucide-react'
+import type { JobPlan } from '../../api'
+import { visibleText } from '../../lib/visibleText'
+import { cronText } from '../jobs/format'
+
+/** One call a job may make: the full tool name, its mode, and the connector's name when the server gave it. */
+export interface GrantCall {
+  tool: string
+  mode: string
+  connectorName?: string
+}
+
+/** One of the job's rules, in Tapas's words; template is known on a plan only. */
+export interface GrantRule {
+  title: string
+  description: string
+  template?: string
+}
+
+/** A call Tapas made up to show what the rules decide. */
+export interface GrantExample {
+  title: string
+  tool: string
+  arguments: unknown
+  expect: string
+}
+
+// The one rule template that caps how often a tool is called and checks nothing of what the call sends.
+const CAP = 'max-calls-per-run'
+
+const MODES: Record<string, string> = { read: 'Reads', write: 'Writes' }
+
+/** "fake__post" as its parts; a name without the separator is all tool. */
+function split(full: string): { connector: string; tool: string } {
+  const i = full.indexOf('__')
+  return i < 0 ? { connector: '', tool: full } : { connector: full.slice(0, i), tool: full.slice(i + 2) }
+}
+
+// Every rule names its tool in its words; a longer tool name that starts the same is another tool.
+const names = (r: GrantRule, tool: string) => new RegExp(`(^|[^\\w])${tool.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\w])`).test(`${r.title} ${r.description}`)
+
+/**
+ * The write calls no rule checks the arguments of: only a call cap covers
+ * them, so the job may send anything to the tool. Known only where the rules
+ * carry their template (a plan).
+ */
+export function uncheckedWrites(calls: GrantCall[], rules: GrantRule[]): Set<string> {
+  if (rules.some((r) => !r.template)) return new Set()
+  const checking = rules.filter((r) => r.template !== CAP)
+  return new Set(calls.filter((c) => c.mode === 'write' && !checking.some((r) => names(r, c.tool))).map((c) => c.tool))
+}
+
+/** "0 6 * * * UTC" in words; the server's own text when it is not five cron fields and a time zone. */
+function scheduleText(schedule: string): string {
+  const parts = schedule.trim().split(/\s+/)
+  if (parts.length !== 6) return schedule
+  return `${cronText(parts.slice(0, 5).join(' '))} (${parts[5]})`
+}
+
+/** Arguments worth showing: an example with none sends nothing to read. */
+function argumentsText(a: unknown): string {
+  if (a === null || a === undefined || (typeof a === 'object' && Object.keys(a).length === 0)) return ''
+  return visibleText(JSON.stringify(a, null, 1).replace(/\n\s*/g, ' '))
+}
+
+function Examples({ title, tone, items }: { title: string; tone: 'ok' | 'err'; items: GrantExample[] }) {
+  if (items.length === 0) return null
+  const Icon = tone === 'ok' ? CircleCheck : Ban
+  return (
+    <div className={`jc-cases ${tone}`}>
+      <h4>
+        <Icon size={14} aria-hidden="true" />
+        {title}
+      </h4>
+      <ul aria-label={`${title} examples`}>
+        {items.map((e, i) => {
+          const args = argumentsText(e.arguments)
+          return (
+            <li key={`${e.title}-${i}`}>
+              {e.title}
+              {args && <code>{args}</code>}
+            </li>
+          )
+        })}
+      </ul>
+    </div>
+  )
+}
+
+/**
+ * What a job may do with connectors, read-only: each call, each rule in
+ * Tapas's words, and the examples Tapas derived from the rules as allowed
+ * and denied cases. The approval card and the job page both show it.
+ */
+export function ConnectorGrant({ calls, rules, examples }: { calls: GrantCall[]; rules: GrantRule[]; examples: GrantExample[] }) {
+  const unchecked = uncheckedWrites(calls, rules)
+  const allowed = examples.filter((e) => e.expect === 'allowed')
+  const denied = examples.filter((e) => e.expect !== 'allowed')
+  return (
+    <>
+      <section className="jc-part">
+        <h3>Calls it may make</h3>
+        <ul className="jc-calls" aria-label="Calls it may make">
+          {calls.map((c) => {
+            const t = split(c.tool)
+            return (
+              <li key={c.tool}>
+                <span className="jc-call">
+                  <code>{visibleText(t.tool)}</code>
+                  <span className="muted">in {c.connectorName || t.connector}</span>
+                  <span className={`jc-mode ${c.mode}`}>{MODES[c.mode] ?? c.mode}</span>
+                </span>
+                {unchecked.has(c.tool) && (
+                  <span className="jc-warn">
+                    <TriangleAlert size={14} aria-hidden="true" />
+                    Its arguments are not checked. The job may send anything to this tool, up to the call limit.
+                  </span>
+                )}
+              </li>
+            )
+          })}
+        </ul>
+      </section>
+      <section className="jc-part">
+        <h3>Rules Tapas enforces</h3>
+        {rules.length === 0 ? (
+          <p className="muted">No rules. The job only reads.</p>
+        ) : (
+          <ul className="jc-rules" aria-label="Rules Tapas enforces">
+            {rules.map((r) => (
+              <li key={r.title}>
+                <b>{r.title}</b>
+                <span>{r.description}</span>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+      {examples.length > 0 && (
+        <section className="jc-part">
+          <h3>Examples</h3>
+          <p className="muted">Calls Tapas made up to show what the rules decide.</p>
+          <div className="jc-examples">
+            <Examples title="Allowed" tone="ok" items={allowed} />
+            <Examples title="Denied" tone="err" items={denied} />
+          </div>
+        </section>
+      )}
+    </>
+  )
+}
+
+/**
+ * A job-connectors plan on its approval card: the schedule, the command, the
+ * secrets, each call and rule with examples, and that the script file's
+ * contents are not part of the approval. All words are Tapas's own.
+ */
+export function JobConnectorsPlan({ job }: { job: JobPlan }) {
+  const secrets = job.secrets ?? []
+  return (
+    <div className="jc">
+      <dl className="values" role="group" aria-label="The job">
+        <div>
+          <dt>Schedule</dt>
+          <dd>{job.schedule ? scheduleText(job.schedule) : 'Run on demand'}</dd>
+        </div>
+        <div>
+          <dt>Command</dt>
+          <dd>
+            <code>{visibleText(job.command)}</code>
+          </dd>
+        </div>
+        <div>
+          <dt>Secrets</dt>
+          <dd>
+            {secrets.length === 0
+              ? 'None'
+              : secrets.map((s, i) => (
+                  <span key={s}>
+                    {i > 0 && ', '}
+                    <code>{s}</code>
+                  </span>
+                ))}
+          </dd>
+        </div>
+      </dl>
+      <ConnectorGrant calls={job.calls ?? []} rules={job.rules ?? []} examples={job.examples ?? []} />
+      <p className="jc-note">
+        This approval covers the command, not the contents of the files it runs. If a script changes later, the job keeps these calls.
+      </p>
+    </div>
+  )
+}

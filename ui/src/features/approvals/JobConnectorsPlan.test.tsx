@@ -1,0 +1,140 @@
+import { screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { mockApi, renderApp } from '../../test/api'
+import { JOB_PLANS_OFF, jobConnectorsPlan, me, plan } from '../../test/fixtures'
+import { uncheckedWrites } from './JobConnectorsPlan'
+
+afterEach(() => vi.unstubAllGlobals())
+
+const ID = jobConnectorsPlan.id
+const QUESTION = 'Create the job nightly-sync and let it call Fake?'
+
+function open(over: Record<string, unknown> = {}, routes: Record<string, unknown> = {}) {
+  const planned = { ...jobConnectorsPlan.planned, job: { ...jobConnectorsPlan.planned.job, ...over } }
+  const api = mockApi({ 'GET /api/me': { body: me }, [`GET /api/plans/${ID}`]: { body: { ...jobConnectorsPlan, planned } }, ...routes } as Parameters<typeof mockApi>[0])
+  renderApp(`/approvals/${ID}`)
+  return api
+}
+
+const items = (card: HTMLElement, name: string) => within(within(card).getByRole('list', { name })).getAllByRole('listitem')
+
+describe('A job-connectors plan on its approval page', () => {
+  it('shows the schedule, the command, the secrets and that the job runs as you', async () => {
+    open({ secrets: ['WAREHOUSE_PASSWORD', 'SLACK_TOKEN'] })
+    const card = await screen.findByRole('article', { name: QUESTION })
+    const job = within(card).getByRole('group', { name: 'The job' })
+    expect(within(job).getByText(/At 06:00( AM)? \(UTC\)/)).toBeTruthy()
+    expect(within(job).getByText('python sync.py')).toBeTruthy()
+    expect(within(job).getByText('WAREHOUSE_PASSWORD')).toBeTruthy()
+    expect(within(job).getByText('SLACK_TOKEN')).toBeTruthy()
+    expect(within(within(card).getByRole('list', { name: 'What happens' })).getByText('Runs as you')).toBeTruthy()
+    expect(within(card).getByRole('button', { name: 'Create job' })).toBeTruthy()
+  })
+
+  it('says a job with no secrets has none, and one with no schedule runs on demand', async () => {
+    open({ schedule: undefined })
+    const job = within(await screen.findByRole('article', { name: QUESTION })).getByRole('group', { name: 'The job' })
+    expect(within(job).getByText('None')).toBeTruthy()
+    expect(within(job).getByText('Run on demand')).toBeTruthy()
+  })
+
+  it('lists each call with its connector and mode, and each rule in the words of Tapas', async () => {
+    open()
+    const card = await screen.findByRole('article', { name: QUESTION })
+    const calls = items(card, 'Calls it may make')
+    expect(calls).toHaveLength(2)
+    expect(calls[0].textContent).toContain('echo')
+    expect(calls[0].textContent).toContain('in Fake')
+    expect(calls[0].textContent).toContain('Reads')
+    expect(calls[1].textContent).toContain('post')
+    expect(calls[1].textContent).toContain('in Fake')
+    expect(calls[1].textContent).toContain('Writes')
+    const rules = items(card, 'Rules Tapas enforces')
+    expect(rules).toHaveLength(1)
+    expect(rules[0].textContent).toContain('At most 3 calls of fake__post per run')
+    expect(rules[0].textContent).toContain("Each run of the job may call fake__post at most 3 times, over all its attempts; later calls are refused. The call's arguments are not checked.")
+  })
+
+  it('warns that a write call covered only by a call limit has unchecked arguments', async () => {
+    open()
+    const calls = items(await screen.findByRole('article', { name: QUESTION }), 'Calls it may make')
+    expect(calls[0].textContent).not.toContain('not checked')
+    expect(calls[1].textContent).toContain('Its arguments are not checked. The job may send anything to this tool, up to the call limit.')
+  })
+
+  it('shows the examples as allowed and denied cases', async () => {
+    open()
+    const card = await screen.findByRole('article', { name: QUESTION })
+    expect(items(card, 'Allowed examples').map((li) => li.textContent)).toEqual(['Call 3 of fake__post in one run'])
+    expect(items(card, 'Denied examples').map((li) => li.textContent)).toEqual(['Call 4 of fake__post in one run'])
+  })
+
+  it('says the contents of the script file are not covered', async () => {
+    open()
+    const card = await screen.findByRole('article', { name: QUESTION })
+    expect(within(card).getByText('This approval covers the command, not the contents of the files it runs. If a script changes later, the job keeps these calls.')).toBeTruthy()
+  })
+
+  it('shows no Rego and nothing of the internal parameters, folded or not', async () => {
+    open()
+    const card = await screen.findByRole('article', { name: QUESTION })
+    await userEvent.click(within(card).getByRole('button', { name: 'Details' }))
+    const text = card.textContent ?? ''
+    expect(text).not.toContain('package ')
+    expect(text).not.toMatch(/deny/i)
+    // The agent token's id, the pins and the digest stay inside params.
+    expect(text).not.toContain('vninxkthhbqt6ql4')
+    expect(text).not.toContain('connectorUrl')
+    expect(text).not.toContain('runsDigest')
+  })
+
+  it('asks to allow calls for a job that exists, linked to its page', async () => {
+    open({ creates: false })
+    const card = await screen.findByRole('article', { name: 'Let the job nightly-sync call Fake?' })
+    expect(within(card).getByRole('link', { name: 'nightly-sync' }).getAttribute('href')).toBe('/jobs/nightly-sync')
+    expect(within(card).getByRole('button', { name: 'Allow calls' })).toBeTruthy()
+  })
+
+  it('approves with one click and says the job may make the calls', async () => {
+    const api = open({}, { [`POST /api/plans/${ID}/approve`]: { body: plan({ ...jobConnectorsPlan, state: 'applied' }) } })
+    const card = await screen.findByRole('article', { name: QUESTION })
+    await userEvent.click(within(card).getByRole('button', { name: 'Create job' }))
+    expect(await within(card).findByText(/Created\. The job/)).toBeTruthy()
+    expect(within(card).getByRole('link', { name: 'nightly-sync' }).getAttribute('href')).toBe('/jobs/nightly-sync')
+    expect(api.count('POST', `/api/plans/${ID}/approve`)).toBe(1)
+  })
+
+  it("shows the server's words when job plans are off on the install", async () => {
+    open({}, { [`POST /api/plans/${ID}/approve`]: { status: 409, body: { title: JOB_PLANS_OFF, status: 409 } } })
+    const card = await screen.findByRole('article', { name: QUESTION })
+    await userEvent.click(within(card).getByRole('button', { name: 'Create job' }))
+    const alert = await within(card).findByRole('alert')
+    await waitFor(() => expect(alert.textContent).toBe(`Couldn't create nightly-sync: ${JOB_PLANS_OFF} Nothing changed.`))
+  })
+})
+
+describe('uncheckedWrites', () => {
+  const cap = (tool: string) => ({ template: 'max-calls-per-run', title: `At most 3 calls of ${tool} per run`, description: `Each run of the job may call ${tool} at most 3 times.` })
+  const orgs = (tool: string) => ({ template: 'repo-in-orgs', title: `${tool} only in acme`, description: `Every repository and owner ${tool} names must be in acme.` })
+  const write = (tool: string) => ({ tool, mode: 'write' })
+
+  it('names a write call that only a call limit covers', () => {
+    expect([...uncheckedWrites([write('github__create_issue')], [cap('github__create_issue')])]).toEqual(['github__create_issue'])
+  })
+
+  it('leaves out a write call another rule checks, and every read call', () => {
+    const calls = [write('github__create_issue'), { tool: 'github__search_issues', mode: 'read' }]
+    expect(uncheckedWrites(calls, [cap('github__create_issue'), orgs('github__create_issue')]).size).toBe(0)
+  })
+
+  it('does not take a rule on a longer tool name for one on the shorter', () => {
+    const calls = [write('github__create_issue'), write('github__create_issue_comment')]
+    const rules = [cap('github__create_issue'), orgs('github__create_issue_comment')]
+    expect([...uncheckedWrites(calls, rules)]).toEqual(['github__create_issue'])
+  })
+
+  it('claims nothing where the rules do not say their template', () => {
+    expect(uncheckedWrites([write('gmail__send_message')], [{ title: 'Mail only to the owner', description: 'gmail__send_message sends only to the owner' }]).size).toBe(0)
+  })
+})

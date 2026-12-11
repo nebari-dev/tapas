@@ -22,7 +22,11 @@ import {
   me as member,
   NOTICES,
   storageView,
+  grantJobDetail,
+  JOB_PLANS_OFF,
+  jobConnectorsPlan,
   printTimeDetail,
+  voidGrantJobDetail,
   REASONS,
   AI_TEXT,
   aiOff,
@@ -992,7 +996,14 @@ const pendingPlans = [
     planned: { action: 'delete', target: 'research-lab', targetName: 'Research lab', destructive: true,
       summary: 'Delete Research lab. Its home folder is kept.', changes: [{ field: 'app', from: 'Research lab', to: 'deleted' }] },
   }),
+  // Pi asks to create a job with the connector calls it may make. ?jobplans=off: the install has such plans off, so approving it is refused.
+  { ...jobConnectorsPlan, createdAt: minutesAgo(1) },
 ]
+// Jobs with approved connector calls: one whose approval holds, and one changed since, whose calls are refused. Removing the access drops it.
+const grantJobs: Record<string, Record<string, unknown>> = {
+  nightly: { ...grantJobDetail, displayName: 'Nightly mail' },
+  'nightly-changed': { ...voidGrantJobDetail, name: 'nightly-changed', displayName: 'Nightly issue search' },
+}
 const decidedPlans = new Set<string>()
 
 // The change pi asked for in the saved conversation: a Notion page, held for the person to approve in the chat.
@@ -1263,6 +1274,7 @@ window.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
   if (key === 'GET /api/plans/chat1') return reply(200, chatPlan())
   if (key === 'GET /api/plans/p1') return reply(200, plan({ source: 'mcp:claude-code', planned: { action: 'stop', target: 'plots', summary: 'Stop Plot explorer', destructive: false, changes: [{ field: 'state', from: 'Running', to: 'Stopped' }] } }))
   const decided = url.pathname.match(/^\/api\/plans\/([^/]+)\/(approve|reject)$/)
+  if (decided && decided[1] === jobConnectorsPlan.id && decided[2] === 'approve' && params.get('jobplans') === 'off') return reply(409, { title: JOB_PLANS_OFF, status: 409 })
   if (decided) {
     decidedPlans.add(decided[1])
     return reply(200, plan({ id: decided[1], state: decided[2] === 'approve' ? 'applied' : 'rejected' }))
@@ -1686,7 +1698,15 @@ window.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
   if (key === 'GET /api/engines') return reply(200, { items: engines })
   if (key === 'POST /api/jobs') return reply(201, printTimeDetail)
   // ?jobs=none: no workflows, for Home's empty "Today".
-  if (key === 'GET /api/jobs') return reply(200, { items: aiParams.get('jobs') === 'none' ? [] : [weeklyView, printTimeDetail, ...todayJobs()] })
+  if (key === 'GET /api/jobs') return reply(200, { items: aiParams.get('jobs') === 'none' ? [] : [weeklyView, printTimeDetail, ...Object.values(grantJobs), ...todayJobs()] })
+  const grantJob = url.pathname.match(/^\/api\/jobs\/([^/]+)(\/connectors)?$/)
+  if (grantJob && grantJobs[grantJob[1]]) {
+    if (req.method === 'GET' && !grantJob[2]) return reply(200, grantJobs[grantJob[1]])
+    if (req.method === 'DELETE' && grantJob[2]) {
+      grantJobs[grantJob[1]] = { ...grantJobs[grantJob[1]], connectors: undefined }
+      return reply(204, null)
+    }
+  }
   if (key === 'GET /api/jobs/weekly-report') return reply(200, weekly)
   if (key === 'PUT /api/jobs/weekly-report/env') {
     weekly.env = (await req.json()).env
