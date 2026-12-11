@@ -8,6 +8,7 @@ import {
   listJobs,
   pauseJob,
   previewSchedule,
+  removeJobConnectors,
   resumeJob,
   runJob,
   setJobEnv,
@@ -142,6 +143,17 @@ export function useSetJobSize(name: string) {
   return useMutation({
     mutationFn: async (choice: SizeChoice) => (await setJobSize({ path: { name }, body: choice, throwOnError: true })).data,
     onSuccess: (job) => qc.setQueryData(keys.job(name), job),
+  })
+}
+
+/** Take away the connector calls of the job called `name`; no plan is needed to remove access. */
+export function useRemoveJobConnectors(name: string) {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: async () => {
+      await removeJobConnectors({ path: { name }, throwOnError: true })
+    },
+    onSuccess: () => qc.invalidateQueries({ queryKey: keys.jobs }),
   })
 }
 

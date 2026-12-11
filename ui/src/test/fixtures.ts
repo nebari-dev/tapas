@@ -644,3 +644,122 @@ export function plan(over: Record<string, unknown> = {}) {
     ...over,
   }
 }
+
+/**
+ * A job-connectors plan as GET /api/plans/{id} answers it: pi asks to create
+ * the job nightly-sync with one read call and one write call that only
+ * max-calls-per-run covers, so its arguments are not checked. planned.params
+ * is internal and never shown.
+ */
+export const jobConnectorsPlan = {
+  id: 'Ob1LcmXEdMAcGMOwJ6YwvQ',
+  source: 'mcp:agent',
+  requestedBy: { app: 'pi', appName: 'pi', appKind: 'claude-code' },
+  state: 'pending',
+  planned: {
+    action: 'job-connectors',
+    target: 'nightly-sync',
+    owner: 'alice-e8cedb8d',
+    params: {
+      agent: '{"name":"pi","app":"alice-e8cedb8d-pi","token":"vninxkthhbqt6ql4"}',
+      agentTrusted: 'false',
+      job: '{"calls":["fake__echo","fake__post"],"job":{"displayName":"Nightly sync","template":"lab","engine":"command","command":"python sync.py","schedule":{"cron":"0 6 * * *","timeZone":"UTC"},"env":[]},"rules":[{"template":"max-calls-per-run","params":{"tool":"fake__post","n":3}}]}',
+      jobPin: '{"id":"","version":0,"runsDigest":"dd2bca75c97295cfae3f79e75ebde4692f67e8e5d72709c28534280bc8f361b5","secrets":null,"apiToken":false}',
+      pins: '[{"tool":"fake__echo","connectorId":"01a26478-3ffe-75ad-a6af-1842e244113e","connectorUrl":"http://127.0.0.1:37545/mcp","mode":"read"},{"tool":"fake__post","connectorId":"01a26478-3ffe-75ad-a6af-1842e244113e","connectorUrl":"http://127.0.0.1:37545/mcp","mode":"write"}]',
+    },
+    targetName: 'nightly-sync',
+    summary: 'Create job nightly-sync with the connector calls it may make',
+    changes: [],
+    destructive: false,
+    job: {
+      creates: true,
+      runsAs: 'alice-e8cedb8d',
+      template: 'lab',
+      schedule: '0 6 * * * UTC',
+      command: 'python sync.py',
+      calls: [
+        { connector: 'fake', connectorName: 'Fake', tool: 'fake__echo', mode: 'read' },
+        { connector: 'fake', connectorName: 'Fake', tool: 'fake__post', mode: 'write' },
+      ],
+      rules: [
+        {
+          template: 'max-calls-per-run',
+          title: 'At most 3 calls of fake__post per run',
+          description: "Each run of the job may call fake__post at most 3 times, over all its attempts; later calls are refused. The call's arguments are not checked.",
+        },
+      ],
+      examples: [
+        { title: 'Call 3 of fake__post in one run', tool: 'fake__post', arguments: {}, calls: 2, expect: 'allowed' },
+        { title: 'Call 4 of fake__post in one run', tool: 'fake__post', arguments: {}, calls: 3, expect: 'denied' },
+      ],
+    },
+  },
+  createdAt: '2026-12-11T09:38:52.043Z',
+}
+
+/** What the gateway says when job plans are off on the install (connectors.jobs.enabled), as a 409's title. */
+export const JOB_PLANS_OFF =
+  'Plans for jobs that call connectors are not turned on on this install (connectors.jobs.enabled in the platform config). Jobs whose calls were already approved keep running.'
+
+/** What the gateway says, with 403, when someone other than the owner in the browser runs a connector job with other parameter values. */
+export const RUN_VALUES_OWNER_ONLY =
+  "Only the job's owner, signed in in the browser, can run a job that calls connectors with other parameter values. No API token can, not even an agent's own. Run it with its saved values, or ask the owner."
+
+/** A job whose connector grant holds, as GET /api/jobs/{name} answers it: mail only to the owner, with derived examples. */
+export const grantJobDetail = {
+  name: 'nightly',
+  displayName: 'nightly',
+  engine: 'command',
+  source: '',
+  command: 'python report.py',
+  template: 'lab',
+  nextRuns: [],
+  phase: 'Pending',
+  recent: [],
+  parameters: [],
+  run: {},
+  notify: { onFailure: true },
+  runs: [],
+  env: [],
+  size: '',
+  connectors: {
+    calls: [{ tool: 'gmail__send_message', mode: 'write' }],
+    rules: [{ title: 'Mail only to the owner', description: "gmail__send_message sends only to the job's owner" }],
+    examples: [
+      { title: "Mail to the job's owner", tool: 'gmail__send_message', arguments: { body: 'An example message.', subject: 'An example', to: ['alice@example.com'] }, calls: 0, expect: 'allowed' },
+      { title: 'Mail with someone else in to', tool: 'gmail__send_message', arguments: { body: 'An example message.', subject: 'An example', to: ['someone.else@example.com'] }, calls: 0, expect: 'denied' },
+      {
+        title: 'Mail with someone else in cc',
+        tool: 'gmail__send_message',
+        arguments: { body: 'An example message.', cc: ['someone.else@example.com'], subject: 'An example', to: ['alice@example.com'] },
+        calls: 0,
+        expect: 'denied',
+      },
+      {
+        title: 'Mail with someone else in bcc',
+        tool: 'gmail__send_message',
+        arguments: { bcc: ['someone.else@example.com'], body: 'An example message.', subject: 'An example', to: ['alice@example.com'] },
+        calls: 0,
+        expect: 'denied',
+      },
+    ],
+    approvedBy: 'alice-6ec77f7d',
+    approvedAt: '2026-12-01T12:00:00Z',
+    valid: true,
+  },
+}
+
+/** The same job after its command changed: the grant is void, and every call is refused. */
+export const voidGrantJobDetail = {
+  ...grantJobDetail,
+  command: 'python other.py',
+  connectors: {
+    calls: [{ tool: 'github__search_issues', mode: 'read' }],
+    rules: [{ title: 'At most 5 calls a run', description: 'github__search_issues is called at most 5 times in one run' }],
+    examples: [{ title: 'The sixth call', tool: 'github__search_issues', arguments: { q: 'is:open' }, calls: 5, expect: 'denied' }],
+    approvedBy: 'alice-6ec77f7d',
+    approvedAt: '2026-12-01T12:00:00Z',
+    valid: false,
+    voidReason: 'job-changed',
+  },
+}
