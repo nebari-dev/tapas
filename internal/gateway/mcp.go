@@ -266,11 +266,28 @@ var jobPlanLimit = ratelimit.Spec{Every: 10 * time.Second, Burst: 5}
 
 // jobActions are the catalog actions for jobs that call connectors:
 // job-connectors, which b plans and applies through jobs. With connectors
-// off (b nil) it is still offered and refuses every proposal, saying so.
-// supported is false when jobs do not run on Kubernetes. limit holds each
-// person to jobPlanLimit.
-func jobActions(b connectorBroker, roles config.Roles, jobs broker.JobWriter, supported bool, limit *ratelimit.Buckets) []actions.Action {
-	return []actions.Action{jobRefusals{JobAction: b.JobAction(requestCaller(roles, nil), jobs, supported), limit: limit}}
+// off (b nil), or job plans off (enabled false, connectors.jobs.enabled,
+// Q88), it is still in the catalog, hidden as always, and refuses every
+// proposal and approval, saying so. supported is false when jobs do not
+// run on Kubernetes. limit holds each person to jobPlanLimit, spent only
+// by a proposal from a caller who may propose (JobActionOptions.Throttle).
+func jobActions(b connectorBroker, roles config.Roles, jobs broker.JobWriter, supported, enabled bool, limit *ratelimit.Buckets) []actions.Action {
+	o := broker.JobActionOptions{Supported: supported, Enabled: enabled, Throttle: jobPlanThrottle(limit)}
+	return []actions.Action{jobRefusals{b.JobAction(requestCaller(roles, nil), jobs, o)}}
+}
+
+// jobPlanThrottle takes one of jobPlanLimit from the bucket of the person
+// in ctx, whichever of their tokens proposes; when it is empty it answers
+// 429 with Retry-After.
+func jobPlanThrottle(limit *ratelimit.Buckets) func(context.Context) error {
+	return func(ctx context.Context) error {
+		key := "job-plan:" + authn.User(ctx).ID
+		if wait, ok := limit.Take(ratelimit.Bucket{Key: key, Spec: jobPlanLimit}); !ok {
+			return problem.New(http.StatusTooManyRequests, reasons.Msg(reasons.MsgJobPlanTooOften)).
+				WithHeader("Retry-After", strconv.Itoa(int(wait.Seconds())+1))
+		}
+		return nil
+	}
 }
 
 // runsOnKubernetes reports whether runs is the executor that runs jobs'
@@ -280,22 +297,16 @@ func runsOnKubernetes(runs executor.Executor) bool {
 	return ok
 }
 
-// jobRefusals is the job action with its proposals limited per person and
-// the broker's refusals answered as API problems, as refusalsAsProblems
-// does for connector calls. Its audit naming passes through.
+// jobRefusals is the job action with the broker's refusals answered as API
+// problems, as refusalsAsProblems does for connector calls. Its audit
+// naming passes through.
 type jobRefusals struct {
 	*broker.JobAction
-	limit *ratelimit.Buckets
 }
 
 var _ apps.PlanAuditor = jobRefusals{}
 
 func (a jobRefusals) Plan(ctx context.Context, p actions.Proposal) (actions.Planned, error) {
-	key := "job-plan:" + authn.User(ctx).ID
-	if wait, ok := a.limit.Take(ratelimit.Bucket{Key: key, Spec: jobPlanLimit}); !ok {
-		return actions.Planned{}, problem.New(http.StatusTooManyRequests, reasons.Msg(reasons.MsgJobPlanTooOften)).
-			WithHeader("Retry-After", strconv.Itoa(int(wait.Seconds())+1))
-	}
 	pl, err := a.JobAction.Plan(ctx, p)
 	return pl, problemOf(err)
 }

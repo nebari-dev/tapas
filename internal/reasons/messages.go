@@ -413,6 +413,7 @@ const (
 	// Why the job-connectors plan action refused a proposal (broker,
 	// jobaction.go), and what its plan does.
 	MsgJobPlanUnsupported         MessageCode = "JobPlanUnsupported"
+	MsgJobPlansOff                MessageCode = "JobPlansOff"
 	MsgJobPlanTokenRefused        MessageCode = "JobPlanTokenRefused"
 	MsgJobPlanOwnerOnly           MessageCode = "JobPlanOwnerOnly"
 	MsgJobPlanBodyInvalid         MessageCode = "JobPlanBodyInvalid"
@@ -445,6 +446,10 @@ const (
 	// Removing a job's call list (DELETE /api/jobs/{name}/connectors, Q49):
 	// only its owner, and only in a browser session.
 	MsgJobConnectorsSessionOnly MessageCode = "JobConnectorsSessionOnly"
+	// MsgJobRunValuesOwnerSession: a run with other parameter values of a
+	// job with a connector grant, by anyone but its owner in the browser
+	// (Q89).
+	MsgJobRunValuesOwnerSession MessageCode = "JobRunValuesOwnerSession"
 	MsgJobConnectorsOwnerOnly   MessageCode = "JobConnectorsOwnerOnly"
 
 	// Environments picked from an environment manager (internal/ext/envsource).
@@ -842,6 +847,7 @@ var messages = map[MessageCode]string{
 	MsgJobCallToolUnavailable:         "The call to %s was not made: its connector no longer offers it to the job's owner, or an admin turned the tool off.",
 
 	MsgJobPlanUnsupported:                 "Jobs that call connectors need jobs to run on Kubernetes, and this platform runs them another way.",
+	MsgJobPlansOff:                        "Plans for jobs that call connectors are not turned on on this install (connectors.jobs.enabled in the platform config). Jobs whose calls were already approved keep running.",
 	MsgJobPlanTokenRefused:                "Only a person's own token, or their coding agent's, can propose a job that calls connectors. An app's or a job's own token cannot.",
 	MsgJobPlanOwnerOnly:                   "Only the job's owner can propose connector calls for it.",
 	MsgJobPlanBodyInvalid:                 "Give param job as one JSON object with exactly the fields job (the jobs form), calls (a list of connector__tool names) and rules (a list of objects with template and params), each named once. Tapas makes the examples itself, so send none.",
@@ -865,6 +871,7 @@ var messages = map[MessageCode]string{
 	MsgJobPlanTooOften:                    "Too many jobs that call connectors were proposed in a short time. Wait a few seconds, then try again.",
 	MsgJobConnectorsSessionOnly:           "Only the job's owner, signed in in the browser, can remove its connector calls. No API token can, not even an agent's own.",
 	MsgJobConnectorsOwnerOnly:             "Only the job's owner can remove its connector calls.",
+	MsgJobRunValuesOwnerSession:           "Only the job's owner, signed in in the browser, can run a job that calls connectors with other parameter values. No API token can, not even an agent's own. Run it with its saved values, or ask the owner.",
 
 	MsgEnvironmentsOff:        "Environments are not set up on this platform.",
 	MsgEnvironmentUnknown:     "That environment was not found: it is not yours or shared with you, or it has no version yet.",

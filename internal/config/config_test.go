@@ -974,6 +974,36 @@ func TestConnectorsAreOffByDefaultAndNeedAPublicURLAndMCP(t *testing.T) {
 	}
 }
 
+// Coding agents' plans for jobs that call connectors are off by default
+// (Q88) and on only when set; set with connectors off, it loads and changes
+// nothing (the action says connectors are off).
+func TestJobConnectorPlansAreOffByDefault(t *testing.T) {
+	const on = "auth:\n  local:\n    enabled: true\nurls:\n  uiHost: tapas.example.org\nmcp:\n  enabled: true\n" +
+		"connectors:\n  enabled: true\n  policy:\n    rulesDir: /etc/javo-policy\n"
+	tests := []struct {
+		name    string
+		yaml    string
+		enabled bool
+	}{
+		{name: "no connectors block is off", yaml: "auth:\n  local:\n    enabled: true\n"},
+		{name: "connectors on without jobs is off", yaml: on},
+		{name: "jobs set false is off", yaml: on + "  jobs:\n    enabled: false\n"},
+		{name: "jobs set true with connectors on is on", yaml: on + "  jobs:\n    enabled: true\n", enabled: true},
+		{name: "jobs set true with connectors off loads", yaml: "auth:\n  local:\n    enabled: true\nconnectors:\n  jobs:\n    enabled: true\n", enabled: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			p, err := load(t, tt.yaml)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if p.Connectors.Jobs.Enabled != tt.enabled {
+				t.Fatalf("connectors.jobs.enabled = %v, want %v", p.Connectors.Jobs.Enabled, tt.enabled)
+			}
+		})
+	}
+}
+
 func TestEnvironmentsLocation(t *testing.T) {
 	tests := []struct {
 		name     string

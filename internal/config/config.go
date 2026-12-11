@@ -509,6 +509,17 @@ type ConnectorsCfg struct {
 	InternalHosts []string `json:"internalHosts,omitempty"`
 	// Policy is the rules every connector call is checked against.
 	Policy ConnectorPolicyCfg `json:"policy"`
+	// Jobs gates coding agents' plans for jobs that call connectors.
+	Jobs ConnectorJobsCfg `json:"jobs"`
+}
+
+// ConnectorJobsCfg gates the job-connectors plan action (Q88). Off by
+// default: a proposal, and the approval of one already pending, is
+// refused, saying so. Jobs whose calls were already approved keep running
+// and calling under their grant. With connectors off it changes nothing:
+// the action then says connectors are off.
+type ConnectorJobsCfg struct {
+	Enabled bool `json:"enabled"`
 }
 
 // ConnectorPolicyCfg says where the connector policy's rules are.

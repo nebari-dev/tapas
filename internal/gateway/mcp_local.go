@@ -35,7 +35,7 @@ func connectorActions(connectorBroker, config.Roles, serviceTokens) []actions.Ac
 
 // jobActions are none: a job's connector calls need the broker, which a
 // binary built with the tag local leaves out.
-func jobActions(connectorBroker, config.Roles, *jobs.API, bool, *ratelimit.Buckets) []actions.Action {
+func jobActions(connectorBroker, config.Roles, *jobs.API, bool, bool, *ratelimit.Buckets) []actions.Action {
 	return nil
 }
 

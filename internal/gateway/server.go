@@ -246,6 +246,10 @@ type Config struct {
 	// ConnectorPolicy is the rules every connector call is checked against;
 	// nil denies every connector call.
 	ConnectorPolicy policy.Checker
+	// JobPlans is connectors.jobs.enabled: coding agents may propose, and
+	// owners approve, plans for jobs that call connectors (Q88). False
+	// refuses both; jobs approved already keep running.
+	JobPlans bool
 	// JobPolicy decides a job's connector calls by the job's own rules; nil
 	// (a binary built with the tag local, or connectors off) denies every
 	// job call that has rules.
@@ -390,7 +394,7 @@ func NewServer(cfg Config) *Server {
 		People: cfg.People, Sharing: cfg.Sharing, StaleAfter: cfg.StaleAfter,
 		Streams: logStreams, ThumbnailDecodes: limits.ThumbnailDecodes, Agent: cfg.Agent,
 		ExtraActions: slices.Concat(connectorActions(cb, cfg.Roles, agentTokensOf(cfg)),
-			jobActions(cb, cfg.Roles, jobsAPI, runsOnKubernetes(cfg.Runs), ratelimit.NewBuckets())),
+			jobActions(cb, cfg.Roles, jobsAPI, runsOnKubernetes(cfg.Runs), cfg.JobPlans, ratelimit.NewBuckets())),
 	})
 	ws.Register(api)
 	(&secrets.API{DB: cfg.Store, Roles: cfg.Roles}).Register(api)

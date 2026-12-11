@@ -34,6 +34,7 @@ func TestSectionsOfAnotherExecutorAreRefused(t *testing.T) {
 		"environments.location": "environments:\n  location: node\n",
 		"environments.node":     "environments:\n  node:\n    sizeLimit: 8Gi\n",
 		"environments.mirror":   "environments:\n  mirror:\n    url: oci://m.ns.svc/channel-mirrors/conda-forge\n",
+		"connectors.jobs":       "connectors:\n  jobs:\n    enabled: true\n",
 	} {
 		_, err := load(t, docker+section)
 		if err == nil || !strings.Contains(err.Error(), key+": ") || !strings.Contains(err.Error(), "executor docker") {

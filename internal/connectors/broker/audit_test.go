@@ -264,6 +264,10 @@ func TestAnInteractiveCallsAuditDetailIsUnchanged(t *testing.T) {
 	}
 }
 
+// overlongTool is a connector__tool name of 300 characters, longer than
+// any name Tapas offers (connectors.MaxToolName).
+var overlongTool = "x__" + strings.Repeat("y", 297)
+
 // refusingTokens is a token source no one is connected to.
 var refusingTokens = connectorstest.StaticToken("")
 
@@ -283,6 +287,9 @@ func TestAJobsRefusedCallIsRecordedAgainstItsRun(t *testing.T) {
 		allowed bool
 		reason  reasons.Code
 		message string
+		// unnamed is an overlong or malformed name: its audit row names no
+		// connector and no tool. Every other row names the call's.
+		unnamed bool
 	}{
 		{name: "a tool not on the list", tool: "fake__post", edit: func(j *jobs, _ *broker.Config) { j.grant.Connectors.Calls = j.grant.Connectors.Calls[:1] },
 			outcome: "denied_grant", reason: reasons.ConnectorCallRefused, message: reasons.Msg(reasons.MsgJobCallNotListed, "fake__post")},
@@ -310,6 +317,10 @@ func TestAJobsRefusedCallIsRecordedAgainstItsRun(t *testing.T) {
 		}, outcome: "denied_authz", reason: reasons.ConnectorCallRefused, message: reasons.Msg(reasons.MsgJobCallToolUnavailable, "fake__echo")},
 		{name: "an unlisted tool on a slug that is no connector", tool: "nosuch__tool",
 			outcome: "denied_grant", reason: reasons.ConnectorCallRefused, message: reasons.Msg(reasons.MsgJobCallNotListed, "nosuch__tool")},
+		{name: "a tool name longer than any connector's", tool: overlongTool,
+			outcome: "denied_grant", reason: reasons.ConnectorCallRefused, message: reasons.Msg(reasons.MsgJobCallNotListed, overlongTool), unnamed: true},
+		{name: "a tool name whose slug is malformed", tool: "Not A Slug__echo",
+			outcome: "denied_grant", reason: reasons.ConnectorCallRefused, message: reasons.Msg(reasons.MsgJobCallNotListed, "Not A Slug__echo"), unnamed: true},
 		{name: "a job rule's deny", edit: func(j *jobs, c *broker.Config) {
 			j.grant.Connectors.Rules = []model.JobRuleUse{{Template: "max-calls-per-run", Params: json.RawMessage(`{"tool":"fake__echo","max":1}`)}}
 			c.JobPolicy = &jobRules{d: policy.Decision{Effect: policy.Deny, Reason: "Only to the owner."}}
@@ -367,6 +378,15 @@ func TestAJobsRefusedCallIsRecordedAgainstItsRun(t *testing.T) {
 			wantJob := tc.outcome != "denied_token"
 			if d["outcome"] != tc.outcome || (d["job"] == "job-1") != wantJob || (d["run"] == "run-1") != wantJob {
 				t.Fatalf("detail %v", d)
+			}
+			// The row names the connector and tool the call named, refused
+			// by its grant before any other check or not.
+			wantConn, wantTool, _ := strings.Cut(tool, "__")
+			if tc.unnamed {
+				wantConn, wantTool = "", ""
+			}
+			if rows[0].ObjectName != wantConn || d["tool"] != wantTool {
+				t.Fatalf("audit names connector %q, tool %v; want %q, %q", rows[0].ObjectName, d["tool"], wantConn, wantTool)
 			}
 			got := j.refusals()
 			if tc.reason == "" {

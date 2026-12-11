@@ -181,6 +181,11 @@ Component boundaries, the exact shape of the job field and plan action, where th
 | Q84 | Slice 11 checkpoint: the plan action asks the org rules about each listed call at propose (Task 16 review I1); refusing a hold there blocked every job listing a Gmail send under the shipped `email.rego`, which holds when there is no grant | A propose-phase deny refuses the job plan (403, the org's words); a propose-phase hold passes, as holds are decided by the derived examples evaluated with `grant` set (Q41). The plan's call stack gains the propose check after `resolve` (user, 2026-12-10) |
 | Q85 | Slice 12 checkpoint: examples derived from `recipient-is-owner` carry the owner's address in their arguments, while the job detail promised never to show the stored email | The detail shows the examples exactly as approved, naming the owner's address; it has no `ownerEmail` field and never the plan handle (user, 2026-12-10) |
 | Q86 | Slice 13 checkpoint: deleting the connector bundle on the next pass after the call list is removed leaves a retry or replacement pod of a running run stuck on a missing Secret, holding its run slot with no timeout | Revoke the token at once; keep the bundle until the job has no active run, then delete it (user, 2026-12-10) |
+| Q87 | Slice 15: with `email.rego` as the org rules, a plain other recipient is refused by the org rule, which is reported before a job rule, so Journey 3's "naming the job rule" cannot hold for it | Journey 3 says the refusal names the rule that refused it; the e2e keeps both cases (user, 2026-12-11) |
+| Q88 | Final review C1: the `job-connectors` action is on `main` before the approval page (Slice 16) shows a job plan's schedule, command, calls and rules | A default-off setting gates the action; while it is off, proposing is refused with a clear message; it is turned on once Slice 16 lands (user, 2026-12-11) |
+| Q89 | Final review I1: a run with other parameter values calls connectors under the unchanged grant, and `holdsCredentials` does not count a grant, so a platform admin, an untrusted deploy agent or a read-write app token can do it | A job with a connector grant holds credentials, so the coding agent changes nothing about it; a run of such a job with changed parameter values is refused unless started by its owner in the browser. Edit, pause and delete keep their existing callers (owner's token; admin pause and delete) (user, 2026-12-11; narrowed to overrides the same day) |
+| Q90 | Final review I2: Slices 2 to 13 merged to `main` before the powershift rollout the Constraints ask for | Recorded as approved; Slice 18 on powershift is the next step after the final-review fixes (user, 2026-12-11) |
+| Q91 | Final review M1 and the #239 review: Q81 put the first half of `grant` after `identify`, so a malformed or overlong name was refused without a refusal row; moving it before `identify` then left a grant refusal's audit row without the connector and tool | The first half of `grant` runs before `identify`, so every refused call of a confirmed job is recorded against its run whatever its name. The tool's name is split before it, so the audit row of a grant refusal names the connector and tool; an overlong or malformed name names neither (user, 2026-12-11) |
 
 ## Review Decisions
 
@@ -837,10 +842,11 @@ Production: the job's script calls a tool
           paused by sign-in age → Jobs.Refuse(OwnerSignInNeeded) → 401
       → brokerMiddleware → Broker.Call
         → CallTracer.Start
-        → identify
-        → grant, first half (Q81) → Jobs.Grant (store: job row, run by id)
+        → named (split the tool's name for the audit row, Q91)
+        → grant, first half (Q81, Q91) → Jobs.Grant (store: job row, run by id)
             → GrantVoid (job digest; each listed tool's admin mode; the owner's email)
             void, not on the list → refused, recorded against the run
+        → identify (the job's connectors token may use connectors)
         → authorize (a deleted or disabled connector, or one the owner may no longer use → refused, recorded against the run)
         → grant, second half: connector changed (pinned id or URL), tool's mode changed → refused, recorded against the run
         → token (vault) → resolve (connector tools/list)
@@ -932,7 +938,7 @@ javo agent-helper (pod)
 |---|------|-------|--------------|----------|
 | 1 | One message, one approval | A pi agent proposes one plan for the nightly GitHub sync; the approval page lists schedule, command, calls, job rules with examples, and "runs as you"; one approval creates the job, with no secret, folder grant or running app | narrated: pi session on a dev cluster with GitHub connected; screenshot of the approval page; `GET /api/jobs/NAME` showing the grant | |
 | 2 | It runs unattended | "Run now" and a scheduled run both end Succeeded; the script's output file holds GitHub results; `GET /api/plans` shows no new pending plans | automated: `test/e2e/job_connectors_test.go` with a fake MCP connector (built like `connectorstest`); narrated: the real GitHub run on the dev cluster | |
-| 3 | Writes work within the job's rules | The fake connector records `send_message` to the owner; a run with another recipient is refused, naming the job rule | automated: `job_connectors_test.go` (write allowed, write denied) | |
+| 3 | Writes work within the job's rules | The fake connector records `send_message` to the owner; a run with another recipient is refused, naming the rule that refused it: the org rule when both refuse (kind loads `email.rego`), the job rule when only it does (Q87) | automated: `job_connectors_test.go` (write allowed, write denied) | |
 | 4 | Calls not on the list are refused | A call to an unlisted tool is refused; the run reason is `ConnectorCallRefused` and names the tool | automated: broker unit test plus `job_connectors_test.go` | |
 | 5 | Org rules still win | With an org rule that denies (and one that requires approval), the listed call is refused and the run gives the org rule's reason, even when job rules allow it | automated: `internal/connectors/broker` table tests plus one e2e case | |
 | 6 | The rules can't be quietly changed | After a change to the job's command (or other run-defining fields), the next run's calls are refused until a new plan is approved; calls and rules cannot be changed except by an approved plan (a direct write is 4xx); proposing the job action with the job's token gets 403 | automated: gateway tests plus `job_connectors_test.go` | |

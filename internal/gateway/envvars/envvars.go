@@ -180,9 +180,10 @@ func MayChangeCode(ctx context.Context, u authz.Principal, roles []authz.Role, t
 // credentials without running in its owner's home: turning on its pull
 // request previews, a run with other parameter values. While target holds
 // any of its owner's credentials (a secret as a variable or as its
-// repository token, an API token from a job's template, or for an app with
-// target.Template set, an API or Nebi token), only the owner may make it
-// (OwnerOnly). Without them, whoever manages target may.
+// repository token, an API token from a job's template, a job's connector
+// grant, or for an app with target.Template set, an API or Nebi token),
+// only the owner may make it (OwnerOnly). Without them, whoever manages
+// target may.
 func MayRewrite(ctx context.Context, db *store.Store, u authz.Principal, roles []authz.Role, target authz.Object) error {
 	held, err := holdsCredentials(ctx, db, target)
 	if err != nil {
@@ -218,10 +219,11 @@ func errAgentNeedsPerson() error {
 
 // AgentTarget refuses a change a coding agent's token (authn.ViaAgentToken)
 // asks for on target unless target is the token owner's own and holds no
-// credentials (holdsCredentials: no secret, repository token, API token or
-// Nebi token): such an app or job is the agent's to manage, any other is the
-// person's. Reads and every other caller pass. Every app and job route that
-// changes something finds its target through it.
+// credentials (holdsCredentials: no secret, repository token, API token,
+// Nebi token or connector grant): such an app or job is the agent's to
+// manage, any other is the person's. Reads and every other caller pass.
+// Every app and job route that changes something finds its target through
+// it.
 func AgentTarget(ctx context.Context, db *store.Store, target authz.Object) error {
 	if !authn.ViaAgentToken(ctx) || !authn.Writes(ctx) {
 		return nil
@@ -252,6 +254,20 @@ func AgentTarget(ctx context.Context, db *store.Store, target authz.Object) erro
 		return errAgentNeedsPerson()
 	}
 	return nil
+}
+
+// AgentPlanTarget is AgentTarget for a job-connectors plan (Q89, F1): a
+// job's connector grant does not count as a credential here, because the
+// plan changes nothing until its owner approves it in the browser, and
+// applying it checks everything again as the owner. Every other credential
+// target holds still refuses the agent.
+func AgentPlanTarget(ctx context.Context, db *store.Store, target authz.Object) error {
+	if target.Job != nil && target.Job.Connectors != nil {
+		j := *target.Job
+		j.Connectors = nil
+		target.Job = &j
+	}
+	return AgentTarget(ctx, db, target)
 }
 
 // AgentCreate refuses a coding agent's token an app or job that would hold
@@ -286,9 +302,12 @@ func appGetsToken(app *model.App, tpl *model.Template) bool {
 // holdsCredentials is whether target's app or job is bound to any of its
 // owner's secrets, or runs with a token that acts as its owner: an app with
 // API access, its owner's Nebi token or a model key, a job whose template
-// gives an API token.
+// gives an API token, or a job with a connector grant, whose runs call
+// connectors with its owner's connections (Q89).
 func holdsCredentials(ctx context.Context, db *store.Store, target authz.Object) (bool, error) {
 	switch {
+	case target.Job != nil && target.Job.Connectors != nil:
+		return true, nil
 	case target.Job != nil:
 		// Its template may give its runs an API token, as for apps.
 		switch tpl, err := db.Templates().Get(ctx, target.Job.Spec.Template); {
