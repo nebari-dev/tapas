@@ -25,21 +25,26 @@ export function AgentAccess() {
   const head = useId()
   const s = q.data
   if (!s?.enabled) return null
+  // In person mode (allAI) the switch covers every AI call made as the person.
+  const all = s.allAI
   return (
     <section className="section" aria-labelledby={head}>
-      <h2 id={head}>Agents acting for you</h2>
+      <h2 id={head}>{all ? 'AI acting for you' : 'Agents acting for you'}</h2>
       <Card className="pad">
         {s.blocked ? (
-          <p className="tight">An admin turned off agent access for you. Ask them if you need it back.</p>
+          <p className="tight">{`An admin turned off ${all ? 'your AI' : 'agent'} access${all ? '' : ' for you'}. Ask them if you need it back.`}</p>
         ) : s.active ? (
           <>
             <p className="tight">
-              When you sign in, this app may act for you: your coding agents can use your access in other services
-              {s.since ? `, since ${agentSince(s.since)}` : ''}. Signing out of this app does not turn it off, so agents keep working.
+              {all
+                ? "When you sign in, this app may act for you: all AI that uses your access runs as you, your coding agents, chat and the platform's AI features"
+                : 'When you sign in, this app may act for you: your coding agents can use your access in other services'}
+              {s.since ? `, since ${agentSince(s.since)}` : ''}. Signing out of this app does not turn it off, so {all ? 'AI' : 'agents'} keep
+              working.
             </p>
             <p className="tight muted small">
-              Turning it off turns it off for this session and signs you out. It lasts until your next sign-in, which can be automatic: a
-              sign-in that collects it turns it on again.
+              {all ? 'Turning it off turns off all AI for you' : 'Turning it off turns it off'} for this session and signs you out. It lasts until
+              your next sign-in, which can be automatic: a sign-in that collects it turns it on again.
             </p>
             <div className="row">
               <Button icon={Power} onClick={() => setAsking(true)}>
@@ -48,13 +53,17 @@ export function AgentAccess() {
             </div>
           </>
         ) : (
-          <p className="tight">Agents cannot act for you yet. Sign out and in again to turn it on.</p>
+          <p className="tight">{all ? 'AI' : 'Agents'} cannot act for you yet. Sign out and in again to turn it on.</p>
         )}
       </Card>
       {asking && (
         <Confirm
-          title="Turn off agent access?"
-          body="Agents stop acting for you now. It turns off until your next sign-in, which can happen without a click."
+          title={all ? 'Turn off all AI?' : 'Turn off agent access?'}
+          body={
+            all
+              ? "Coding agents, chat and the platform's AI features stop for you now. It turns off until your next sign-in, which can happen without a click."
+              : 'Agents stop acting for you now. It turns off until your next sign-in, which can happen without a click.'
+          }
           details="This also signs you out, and the next sign-in can turn it on again."
           confirm="Turn off"
           icon={Power}

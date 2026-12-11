@@ -15,6 +15,7 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 
 	"github.com/nebari-dev/javo/internal/auth/token"
+	"github.com/nebari-dev/javo/internal/config"
 	"github.com/nebari-dev/javo/internal/ext/authprovider"
 	"github.com/nebari-dev/javo/internal/gateway/agenttoken"
 	"github.com/nebari-dev/javo/internal/gateway/apitest"
@@ -1418,3 +1419,87 @@ func TestSignInModelRequest(t *testing.T) {
 		})
 	}
 }
+
+// sharedAgentAccessTexts are the five operations' summaries and
+// descriptions as they were before person mode: a default install and
+// shared mode must still publish exactly these.
+var sharedAgentAccessTexts = map[string][2]string{
+	"getAgentAccess": {"Whether coding agents can act for you",
+		"Never a token. With agent access off on the platform, only enabled false. Needs a browser session."},
+	"revokeAgentAccess": {"Turn off coding agents acting for you, until you next sign in",
+		"Your agents stop at once. Your next sign-in, which can happen on its own, turns it on again. " +
+			"Answers 204 whether or not it was on. Needs a browser session."},
+	"adminGetAgentAccess": {"Whether coding agents can act for a person (platform admins)",
+		"Never a token. With agent access off on the platform, only enabled false. Needs a browser session."},
+	"adminRevokeAgentAccess": {"Stop coding agents acting for a person until allowed again (platform admins)",
+		"The person's agents stop at once, and no sign-in turns it on again until an admin allows it. " +
+			"Answers 204 whether or not it was on. Each revoke is on the audit log. Needs a browser session."},
+	"adminAllowAgentAccess": {"Allow coding agents to act for a person again (platform admins)",
+		"Clears an admin's revoke: the person's next sign-in turns agent access on again. " +
+			"Answers 204 whether or not there was one. Clearing one is on the audit log. Needs a browser session."},
+}
+
+// In person mode both reads say allAI and the five operations say the
+// switch covers all AI; shared mode (the flag-off path) answers allAI
+// false and publishes the texts it always did (Q57, journey 3d).
+func TestAgentAccessCoversAllAIOnlyInPersonMode(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name   string
+		person bool
+	}{
+		{name: "shared mode (a default install)"},
+		{name: "person mode", person: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			o := apitest.Options{People: []apitest.TestPerson{{Username: "bob"}}, AgentTokens: &accessMinter{}}
+			if tc.person {
+				o.AIConfig = &config.AICfg{Enabled: true, Identity: "person", Person: config.AIPersonCfg{Service: apitest.AgentTokensService.Name}}
+				o.PersonPack = fixedPack{}
+			}
+			f := apitest.New(t, o)
+			admin, bob := f.LoginAlice(), f.Session(apitest.PersonID("bob"))
+			for _, path := range []string{ownAccessPath, adminAccessPath(apitest.PersonID("bob"))} {
+				cookie := bob
+				if path != ownAccessPath {
+					cookie = admin
+				}
+				rec := f.Do(http.MethodGet, path, "", cookie)
+				if rec.Code != http.StatusOK {
+					t.Fatalf("%s: %d %s", path, rec.Code, rec.Body)
+				}
+				if got := apitest.Decode[authn.AgentAccess](t, rec); !got.Enabled || got.AllAI != tc.person {
+					t.Fatalf("%s: %+v, want enabled and allAI %v", path, got, tc.person)
+				}
+			}
+			ops := map[string]*huma.Operation{}
+			for _, item := range f.Srv.API.OpenAPI().Paths {
+				for _, op := range []*huma.Operation{item.Get, item.Delete} {
+					if op != nil {
+						ops[op.OperationID] = op
+					}
+				}
+			}
+			for id, shared := range sharedAgentAccessTexts {
+				op := ops[id]
+				if op == nil {
+					t.Fatalf("operation %s is not published", id)
+				}
+				same := op.Summary == shared[0] && op.Description == shared[1]
+				if same == tc.person {
+					t.Errorf("%s: texts unchanged is %v in person mode %v:\n%s\n%s", id, same, tc.person, op.Summary, op.Description)
+				}
+				if tc.person && !strings.Contains(op.Summary+op.Description, "AI") {
+					t.Errorf("%s: person-mode text does not say AI: %s / %s", id, op.Summary, op.Description)
+				}
+			}
+		})
+	}
+}
+
+// fixedPack is a model list source for a person-mode fixture that no test
+// here reads.
+type fixedPack struct{}
+
+func (fixedPack) Models(context.Context, string) ([]string, error) { return nil, nil }

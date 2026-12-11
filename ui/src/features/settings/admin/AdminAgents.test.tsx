@@ -135,3 +135,45 @@ describe('Agents settings, agent access for a person', () => {
     expect(await screen.findByText('No such person')).toBeTruthy()
   })
 })
+
+describe('Agents settings, agent access for a person covers all AI (person mode)', () => {
+  const ai = { enabled: true, blocked: false, allAI: true }
+  const ana = { id: 'ana', displayName: 'Ana Silva', email: 'ana@example.com' }
+  const setup = (person: Record<string, unknown>) =>
+    mockApi({
+      'GET /api/me': { body: adminMe },
+      'GET /api/admin/agents': { body: { allowTrusted: true, configAllows: true } },
+      'GET /api/auth/agent-access': { body: { ...ai, active: true } },
+      'GET /api/directory': { body: { people: [ana], groups: [] } },
+      'GET /api/admin/people/ana/agent-access': { body: { ...ai, ...person } },
+      'DELETE /api/admin/people/ana/agent-access': { status: 204 },
+    })
+  const lookUp = async () => {
+    await userEvent.type(await screen.findByLabelText('Person'), 'ana')
+    await userEvent.click(screen.getByRole('button', { name: 'Look up' }))
+  }
+
+  it('words the form, the state and the revoke for all AI', async () => {
+    setup({ active: true, since: '2026-11-30T09:00:00Z' })
+    renderApp('/settings/agents')
+    expect(await screen.findByLabelText('Person')).toBeTruthy()
+    expect(screen.getByRole('form', { name: 'AI access for a person' })).toBeTruthy()
+    expect(screen.getByText(/Revoking turns off all AI for them/)).toBeTruthy()
+    await lookUp()
+    expect(await screen.findByText(/AI can act since 30 Nov 2026/)).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Revoke agent access' })).toBeNull()
+    await userEvent.click(screen.getByRole('button', { name: 'Revoke AI access' }))
+    const dialog = screen.getByRole('alertdialog')
+    expect(dialog.textContent).toContain('Revoke AI access for Ana Silva?')
+    expect(dialog.textContent).toContain('chat and the platform')
+  })
+
+  it('offers to allow AI access again for a blocked person', async () => {
+    setup({ active: false, blocked: true })
+    renderApp('/settings/agents')
+    await lookUp()
+    expect(await screen.findByText(/blocked by an admin/)).toBeTruthy()
+    expect(await screen.findByRole('button', { name: 'Allow AI access again' })).toBeTruthy()
+  })
+})
+

@@ -66,3 +66,44 @@ describe('Settings, agent access', () => {
     expect(s.queryByRole('button')).toBeNull()
   })
 })
+
+describe('Settings, agent access covers all AI (person mode)', () => {
+  const ai = { enabled: true, blocked: false, allAI: true }
+  const aiSection = () => screen.findByRole('region', { name: 'AI acting for you' })
+
+  it('says all AI acts for them, in place of the agents wording', async () => {
+    mockApi({ ...base, 'GET /api/auth/agent-access': { body: { ...ai, active: true, since: '2026-11-30T09:00:00Z' } } })
+    renderApp('/settings/tokens')
+    const s = within(await aiSection())
+    expect(s.getByText(/all AI that uses your access runs as you/i)).toBeTruthy()
+    expect(s.getByText(/chat and the platform's AI features/)).toBeTruthy()
+    expect(s.getByText(/since 30 Nov 2026/)).toBeTruthy()
+    expect(s.getByText(/turns off all AI for you/i)).toBeTruthy()
+    expect(screen.queryByRole('region', { name: 'Agents acting for you' })).toBeNull()
+  })
+
+  it('confirms that all AI stops', async () => {
+    mockApi({ ...base, 'GET /api/auth/agent-access': { body: { ...ai, active: true } }, 'DELETE /api/auth/agent-access': { status: 204 } })
+    renderApp('/settings/tokens')
+    await userEvent.click(within(await aiSection()).getByRole('button', { name: 'Turn off for this session' }))
+    const dialog = screen.getByRole('alertdialog')
+    expect(dialog.textContent).toContain('Turn off all AI?')
+    expect(dialog.textContent).toContain('chat and the platform')
+    expect(dialog.textContent).toContain('until your next sign-in')
+  })
+
+  it('says an admin turned AI off', async () => {
+    mockApi({ ...base, 'GET /api/auth/agent-access': { body: { ...ai, active: false, blocked: true } } })
+    renderApp('/settings/tokens')
+    expect(within(await aiSection()).getByText(/An admin turned off your AI access/)).toBeTruthy()
+  })
+
+  it('says AI cannot act yet', async () => {
+    mockApi({ ...base, 'GET /api/auth/agent-access': { body: { ...ai, active: false } } })
+    renderApp('/settings/tokens')
+    const s = within(await aiSection())
+    expect(s.getByText(/AI cannot act for you yet/)).toBeTruthy()
+    expect(s.getByText(/Sign out and in again to turn it on/)).toBeTruthy()
+  })
+})
+

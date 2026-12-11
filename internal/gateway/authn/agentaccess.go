@@ -240,6 +240,7 @@ type AgentAccess struct {
 	Active  bool       `json:"active" doc:"The person's agents can act for them now"`
 	Blocked bool       `json:"blocked" doc:"An admin turned this off for the person"`
 	Since   *time.Time `json:"since,omitempty" doc:"When the person last signed in with this on"`
+	AllAI   bool       `json:"allAI" doc:"In person mode the switch covers every AI call made as the person: agents, chat and the platform's AI features"`
 }
 
 // AgentAccessBroker is the part of the agent token broker the agent-access
@@ -263,6 +264,53 @@ type AgentAccessAPI struct {
 	People People
 	// Roles says who is a platform admin, for the admin routes.
 	Roles config.Roles
+	// AllAI is true in person mode (ai.identity: person): the switch covers
+	// every AI call made as the person, not only coding agents. It changes
+	// the reads' allAI and the operations' texts; shared mode keeps today's.
+	AllAI bool
+}
+
+// agentAccessTexts are the summary and description of each of the five
+// operations.
+type agentAccessTexts struct{ summary, description string }
+
+// texts are the operations' texts by operation id: today's in shared mode,
+// and in person mode the ones that say the switch covers all AI.
+func (a *AgentAccessAPI) texts() map[string]agentAccessTexts {
+	if a.AllAI {
+		return map[string]agentAccessTexts{
+			"getAgentAccess": {"Whether AI can act for you",
+				"Never a token. With agent access off on the platform, only enabled false. allAI is true: the switch covers every AI call made as you, " +
+					"including coding agents, chat and the platform's AI features. Needs a browser session."},
+			"revokeAgentAccess": {"Turn off all AI acting for you, until you next sign in",
+				"Coding agents, chat and the platform's AI features stop at once for you. Your next sign-in, which can happen on its own, turns it on again. " +
+					"Answers 204 whether or not it was on. Needs a browser session."},
+			"adminGetAgentAccess": {"Whether AI can act for a person (platform admins)",
+				"Never a token. With agent access off on the platform, only enabled false. allAI is true: the switch covers every AI call made as the person, " +
+					"including coding agents, chat and the platform's AI features. Needs a browser session."},
+			"adminRevokeAgentAccess": {"Stop all AI acting for a person until allowed again (platform admins)",
+				"The person's coding agents, chat and the platform's AI features stop at once, and no sign-in turns it on again until an admin allows it. " +
+					"Answers 204 whether or not it was on. Each revoke is on the audit log. Needs a browser session."},
+			"adminAllowAgentAccess": {"Allow AI to act for a person again (platform admins)",
+				"Clears an admin's revoke: the person's next sign-in turns AI access on again. " +
+					"Answers 204 whether or not there was one. Clearing one is on the audit log. Needs a browser session."},
+		}
+	}
+	return map[string]agentAccessTexts{
+		"getAgentAccess": {"Whether coding agents can act for you",
+			"Never a token. With agent access off on the platform, only enabled false. Needs a browser session."},
+		"revokeAgentAccess": {"Turn off coding agents acting for you, until you next sign in",
+			"Your agents stop at once. Your next sign-in, which can happen on its own, turns it on again. " +
+				"Answers 204 whether or not it was on. Needs a browser session."},
+		"adminGetAgentAccess": {"Whether coding agents can act for a person (platform admins)",
+			"Never a token. With agent access off on the platform, only enabled false. Needs a browser session."},
+		"adminRevokeAgentAccess": {"Stop coding agents acting for a person until allowed again (platform admins)",
+			"The person's agents stop at once, and no sign-in turns it on again until an admin allows it. " +
+				"Answers 204 whether or not it was on. Each revoke is on the audit log. Needs a browser session."},
+		"adminAllowAgentAccess": {"Allow coding agents to act for a person again (platform admins)",
+			"Clears an admin's revoke: the person's next sign-in turns agent access on again. " +
+				"Answers 204 whether or not there was one. Clearing one is on the audit log. Needs a browser session."},
+	}
 }
 
 // IsAgentAccess is true for the agent-access routes, which only a signed-in
@@ -308,7 +356,7 @@ func (a *AgentAccessAPI) status(ctx context.Context, person string) (*agentAcces
 	if err != nil {
 		return nil, problem.Internal("read agent access", err)
 	}
-	out := &agentAccessOutput{Body: AgentAccess{Enabled: true, Active: s.Active, Blocked: s.Blocked}}
+	out := &agentAccessOutput{Body: AgentAccess{Enabled: true, Active: s.Active, Blocked: s.Blocked, AllAI: a.AllAI}}
 	if s.Active && !s.Since.IsZero() {
 		since := s.Since
 		out.Body.Since = &since
@@ -331,10 +379,11 @@ func (a *AgentAccessAPI) person(ctx context.Context, name string) (string, error
 // Register adds the five agent-access routes to api.
 func (a *AgentAccessAPI) Register(api huma.API) {
 	tags := []string{"auth"}
+	txt := a.texts()
 	huma.Register(api, huma.Operation{
 		OperationID: "getAgentAccess", Method: http.MethodGet, Path: agentAccessRoute,
-		Summary: "Whether coding agents can act for you", Tags: tags, Security: SessionOnly,
-		Description: "Never a token. With agent access off on the platform, only enabled false. Needs a browser session.",
+		Summary: txt["getAgentAccess"].summary, Tags: tags, Security: SessionOnly,
+		Description: txt["getAgentAccess"].description,
 		Errors:      []int{http.StatusUnauthorized, http.StatusForbidden},
 	}, func(ctx context.Context, _ *struct{}) (*agentAccessOutput, error) {
 		if err := agentAccessSessionRequired(ctx); err != nil {
@@ -348,9 +397,8 @@ func (a *AgentAccessAPI) Register(api huma.API) {
 
 	huma.Register(api, huma.Operation{
 		OperationID: "revokeAgentAccess", Method: http.MethodDelete, Path: agentAccessRoute,
-		Summary: "Turn off coding agents acting for you, until you next sign in", Tags: tags, Security: SessionOnly,
-		Description: "Your agents stop at once. Your next sign-in, which can happen on its own, turns it on again. " +
-			"Answers 204 whether or not it was on. Needs a browser session.",
+		Summary: txt["revokeAgentAccess"].summary, Tags: tags, Security: SessionOnly,
+		Description:   txt["revokeAgentAccess"].description,
 		DefaultStatus: http.StatusNoContent,
 		Errors:        []int{http.StatusUnauthorized, http.StatusForbidden},
 	}, func(ctx context.Context, _ *struct{}) (*struct{}, error) {
@@ -369,8 +417,8 @@ func (a *AgentAccessAPI) Register(api huma.API) {
 	adminPath := adminPeopleRoute + "{name}/" + agentAccessVerb
 	RegisterAdmin(api, a.Roles, huma.Operation{
 		OperationID: "adminGetAgentAccess", Method: http.MethodGet, Path: adminPath,
-		Summary: "Whether coding agents can act for a person (platform admins)", Security: SessionOnly,
-		Description: "Never a token. With agent access off on the platform, only enabled false. Needs a browser session.",
+		Summary: txt["adminGetAgentAccess"].summary, Security: SessionOnly,
+		Description: txt["adminGetAgentAccess"].description,
 		Errors:      []int{http.StatusNotFound},
 	}, func(ctx context.Context, in *personInput) (*agentAccessOutput, error) {
 		if err := agentAccessSessionRequired(ctx); err != nil {
@@ -388,9 +436,8 @@ func (a *AgentAccessAPI) Register(api huma.API) {
 
 	RegisterAdmin(api, a.Roles, huma.Operation{
 		OperationID: "adminRevokeAgentAccess", Method: http.MethodDelete, Path: adminPath,
-		Summary: "Stop coding agents acting for a person until allowed again (platform admins)", Security: SessionOnly,
-		Description: "The person's agents stop at once, and no sign-in turns it on again until an admin allows it. " +
-			"Answers 204 whether or not it was on. Each revoke is on the audit log. Needs a browser session.",
+		Summary: txt["adminRevokeAgentAccess"].summary, Security: SessionOnly,
+		Description:   txt["adminRevokeAgentAccess"].description,
 		DefaultStatus: http.StatusNoContent,
 		Errors:        []int{http.StatusNotFound},
 	}, func(ctx context.Context, in *personInput) (*struct{}, error) {
@@ -412,9 +459,8 @@ func (a *AgentAccessAPI) Register(api huma.API) {
 
 	RegisterAdmin(api, a.Roles, huma.Operation{
 		OperationID: "adminAllowAgentAccess", Method: http.MethodDelete, Path: adminPath + "/block",
-		Summary: "Allow coding agents to act for a person again (platform admins)", Security: SessionOnly,
-		Description: "Clears an admin's revoke: the person's next sign-in turns agent access on again. " +
-			"Answers 204 whether or not there was one. Clearing one is on the audit log. Needs a browser session.",
+		Summary: txt["adminAllowAgentAccess"].summary, Security: SessionOnly,
+		Description:   txt["adminAllowAgentAccess"].description,
 		DefaultStatus: http.StatusNoContent,
 		Errors:        []int{http.StatusNotFound},
 	}, func(ctx context.Context, in *personInput) (*struct{}, error) {
