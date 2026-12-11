@@ -317,6 +317,170 @@ browser, then propose it. To take a secret off an app, propose
 Once an app holds a secret, you can no longer change or restart it yourself;
 propose plans for that too. A secret cannot be asked for for this app itself.
 
+## Scheduled work that uses connectors
+
+When the person asks for work on a schedule, or a job, that uses a connector
+(their GitHub, their Gmail, any connector in `tools/list` of this app's MCP
+server), propose one `job-connectors` plan. Examples: "every night at 3am,
+refresh my checklist with my GitHub reviews", "every Monday at 8am, email me
+my focus areas for the week". The person approves it once, in the browser, and
+the job then makes exactly those calls on every run, with no further approval.
+It is an ordinary job: run history, retries and failure notices work as for
+any job.
+
+Do not run a daemon, a loop or a watcher inside an app to do this, and do not
+ask the person for a personal access token (PAT), an API key or a password:
+a job cannot call a connector without the plan, and with it the job needs
+none of those. A job's script is never given a credential. It calls the agent
+helper, which holds the connector token in a separate container the script
+cannot read.
+
+### Propose the plan
+
+1. Write the script in its own folder, for example `~/agents/<short-name>/`.
+2. Find the tools: `tools/list` on `http://127.0.0.1:7690/mcp` names each as
+   `<connector>__<tool>`, such as `github__list_pull_requests`. The part before
+   `__` is the connector's name on this install, which an admin chooses, so it
+   may differ from the examples below: copy the names from the list. A job rule
+   template covers a tool by what the connector is (Gmail, GitHub), not by that
+   name. A tool an admin turned off is not listed. Whether a tool is `read` or
+   `write` is the admin's setting, and the list shows it: `annotations.readOnlyHint`
+   is `true` for a `read` tool, and a `write` tool's description ends with
+   "Proposes the change only: it waits for you to approve it". Treat a tool
+   with `readOnlyHint` false as a write tool. A proposal that leaves one
+   without a rule is refused with 422 and "The job's rules cannot be approved:
+   <tool> is a write tool with no rule: give it one." Add the rule and propose
+   again.
+3. Write the proposal to a file, for example `job.json`, with exactly these
+   three fields and no others. Tapas makes the examples the person sees, so
+   send none:
+
+   - `job`: the same body `POST /api/jobs` takes (name, template, engine,
+     command, schedule). Its `displayName` decides the job's short name, which
+     must be the plan's `target`: "Nightly review checklist" is
+     `nightly-review-checklist`.
+   - `calls`: the tools the job may call, each once, at most 16.
+   - `rules`: the job rules that guard the calls, at most 16, each
+     `{"template": "<id>", "params": {...}}`.
+
+   Nightly at 3am, refresh a checklist from the person's GitHub reviews:
+
+   ```json job-connectors
+   {
+     "job": {
+       "displayName": "Nightly review checklist",
+       "template": "jobs-python",
+       "engine": "command",
+       "command": "python agents/review-checklist/run.py",
+       "schedule": {"cron": "0 3 * * *", "timeZone": "Europe/London"}
+     },
+     "calls": ["github__list_pull_requests", "github__pull_request_read"],
+     "rules": [
+       {"template": "repo-in-orgs", "params": {"tool": "github__list_pull_requests", "orgs": ["nebari-dev"]}},
+       {"template": "repo-in-orgs", "params": {"tool": "github__pull_request_read", "orgs": ["nebari-dev"]}}
+     ]
+   }
+   ```
+
+   Every Monday at 8am, email the person their focus areas for the week. The
+   job reads issues and sends one mail to the owner:
+
+   ```json job-connectors
+   {
+     "job": {
+       "displayName": "Weekly focus areas",
+       "template": "jobs-python",
+       "engine": "command",
+       "command": "python agents/weekly-focus/run.py",
+       "schedule": {"cron": "0 8 * * 1", "timeZone": "Europe/London"}
+     },
+     "calls": ["github__list_issues", "google-gmail__send_message"],
+     "rules": [
+       {"template": "repo-in-orgs", "params": {"tool": "github__list_issues", "orgs": ["nebari-dev"]}},
+       {"template": "recipient-is-owner", "params": {"tool": "google-gmail__send_message"}},
+       {"template": "max-calls-per-run", "params": {"tool": "google-gmail__send_message", "n": 1}}
+     ]
+   }
+   ```
+
+   Use the tool names the connectors list, not these.
+
+4. Send it as one plan. `params.job` is the file's text as a string, which this
+   one-liner builds. The `target` is the job's short name, and `source` is
+   always `mcp:agent`:
+
+   ```sh
+   javo-api POST /api/plans "$(node -e 'process.stdout.write(JSON.stringify({source:"mcp:agent",proposal:{action:"job-connectors",target:process.argv[1],params:{job:require("fs").readFileSync(process.argv[2],"utf8")}}}))' nightly-review-checklist job.json)"
+   ```
+
+   The answer's `approveURL` is where the owner approves it: print it and ask
+   them to open it. Nothing is written until they do. The approval page shows
+   the schedule, the command, each call, each rule's title and description
+   with allowed and refused cases, and that the job runs as them. A refused
+   proposal answers 422 with what to fix, for example a tool that is not
+   listed or a parameter that is wrong. Fix it and propose again, at most five
+   times at once and then one more every 10 seconds (429 past that). Only a
+   person's own token or this coding agent's can propose it, never a job's.
+
+To change what a job with calls does, or its calls, propose a new plan with the
+same `target`. Do not use `PUT /api/jobs/NAME` for that: any change to what the
+job runs or when voids its approval until the person approves a new plan.
+
+### Which rule each tool needs
+
+Job rules only narrow what the job may do. An organisation's own rules still
+apply, and a refusal from either wins. Every `write` tool on `calls` needs at
+least one rule. A `read` tool needs none, but a rule may still guard it.
+
+| Template | Parameters | Covers | Rule |
+|---|---|---|---|
+| `recipient-is-owner` | `tool` | the Gmail connector's `send_message`, `reply`, `forward`, `create_draft`, `update_draft` | Mail goes only to the job's owner: `to`, `cc` and `bcc` hold only their address. A saved draft is not sent. An argument the rule does not know is refused. |
+| `repo-in-orgs` | `tool`, `orgs` (a list of logins, at least one) | the GitHub connector's tools that take `owner` and `repo` (not the search tools) | Every repository and owner the call names is in one of `orgs`. Logins match whole names, ignoring case. |
+| `max-calls-per-run` | `tool`, `n` (a number, at least 1) | any tool | One run makes at most `n` calls of the tool, over all its attempts. |
+
+A write tool that `recipient-is-owner` or `repo-in-orgs` covers needs that
+rule: `max-calls-per-run` alone is refused. `tool` is the full
+`<connector>__<tool>` name and must be on `calls`. A template that does not
+cover the tool is refused, and so is any template not in this table: there are
+no free-form rules.
+
+### The script
+
+The job's pod has the agent helper at `http://127.0.0.1:7690/mcp`, the same
+address as in an agent app, so a script that works in this app runs as a job
+unchanged. Use any MCP client for streamable HTTP and send no `Authorization`
+header: the helper adds the credential, and the main container holds none.
+
+- `tools/list` shows only the job's listed tools, and `tools/call` works only
+  for those, while the approval holds.
+- Hold one `/mcp` session at a time and end it with a `DELETE` when the script
+  is done. A person has at most 16 sessions in all, shared with their agents and
+  other jobs, and a 17th is refused with 429.
+- Do not look for `$JAVO_TOKEN`: a job with calls gets no credential and its
+  `javo-api` calls are refused.
+
+### When a call is refused
+
+A refused call returns an error result whose text says why, for example "The call
+to github__create_issue was not made: it is not on the list of calls approved for
+this job." Do not retry it or look for another way. The run is then marked
+failed, even when the script exits 0, with one of these reasons, and the owner
+gets the job's usual failure notice:
+
+- `ConnectorCallRefused`: the call is not on the list, the approval no longer
+  holds, or a rule of the job or of the organisation does not allow it. An
+  organisation rule that asks a person to approve a call also refuses it,
+  because nobody is there.
+- `ConnectorNotConnected`: the owner has not connected the connector, or it
+  needs connecting again. The notice links to `/settings/connections`.
+- `OwnerSignInNeeded`: the owner has not signed in to Tapas for too long (7
+  days by default). They sign in, then run the job again.
+
+The approval stops holding when what the job runs or its schedule changes, when
+an admin changes the mode of a listed tool, or when the owner's email address
+changes. Until a new plan is approved the job makes no calls. The owner can
+also remove the job's calls at any time on the job's page. You cannot.
+
 ## MCP
 
 Agents outside Tapas reach the same API at `$JAVO_URL/mcp` with a personal

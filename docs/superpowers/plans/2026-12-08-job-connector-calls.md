@@ -70,7 +70,7 @@ Copied verbatim from the spec.
 | 12 | Job page data and removing the call list | tapas | #222 | Slice 11 | 1, 6 |
 | 13 | The run's pod gets the helper | tapas | #229 | Slice 12 | 2, 11 |
 | 14 | Refusals decide the run's outcome | tapas | #233 | Slice 13 | 4, 8 |
-| 15 | End-to-end on kind | tapas | tapas#15 | Slice 14 | 2, 3, 4, 5, 6, 8, 10, 11 |
+| 15 | End-to-end on kind | tapas | #239 | Slice 14 | 2, 3, 4, 5, 6, 8, 10, 11 |
 | 16 | Approval page and job page UI (handed to Johnny; not run in this stack) | tapas | tapas#16 | Slice 15 | 1 |
 | 17 | Agents guide and user docs | tapas | tapas#17 | Slice 16 | 12 |
 | 18 | PowerShift rollout and narrated journeys | tapas | tapas#18 | Slice 17 | 1, 2, 8, 10, 12 |
@@ -850,6 +850,8 @@ Merge order: tapas#1 -> tapas#2 -> ... -> tapas#18 (one stack; nothing merges be
 | unit | `go test -count=1 ./internal/controller/workspace/... ./internal/gateway/ -run 'AgentsGuide'` | ok |
 | docs | `make docs` | builds |
 
+**Evidence (2026-12-11, on aab80b5e plus staged Task 28):** unit: `go test -count=1 ./internal/controller/workspace/... ./internal/gateway/ ./internal/connectors/broker/ -run 'AgentsGuide'` ok (workspace has no guide test; the guide's own tests are in `gateway` and `broker`). docs: `make docs` builds. `make test-local` ok. journey 12: `TestAgentsGuideExamplesAreProposalsTheActionTakes` parses every `json job-connectors` block of the real guide with the action's own strict reader, and the gateway test names `job-connectors`, every template id with its parameters, the helper address, and the no-daemon and no-token lines. Task 28 review (sonnet): spec pass, no Critical or Important; round 1 said the connector prefix is the install's own name (templates cover by connector kind), said where a tool's mode shows (`annotations.readOnlyHint`, the write note), and quoted the refusal for a write tool with no rule. The quoted texts were checked against `broker/tools.go`, `opa/jobrules.go` and `reasons/messages.go`.
+
 ### Task 28: The guide section and the jobs page
 **Rating:** routine
 
@@ -970,3 +972,5 @@ Merge order: tapas#1 -> tapas#2 -> ... -> tapas#18 (one stack; nothing merges be
 | 15 | 26 | Journey 2: the script's output file holds the results | The run log holds the read's answer (`CALL gmail__search_messages ok ...`) for the manual and the scheduled run | The log shows the result came back to the script; output persistence is covered by the existing job tests | n/a |
 | 15 | 25 | Smoke lists the fake's tools | Also calls `search_messages` and checks the recorded call | Stricter | n/a |
 | 11-13 | n/a | Constraints: nothing merges to `main` before the powershift rollout (Slice 18) | Slices 2 to 13 merged to `main` first | Merged by the reviewers as the stack was approved | yes (2026-12-11, Q90) |
+| 17 | 28 | Base: `slice/job-connectors-16-ui` | Based on `slice/job-connectors-15-e2e` | Slice 16 (UI) is Johnny's (#173) and not built yet; the guide does not depend on it | n/a |
+| 17 | 28 | Test: `internal/gateway/agents_guide_test.go` | Text checks there; the example parse test in `internal/connectors/broker/agents_guide_test.go`, with a test-only `ReadJobProposal` in `export_test.go` | The action's reader is unexported in `broker` | n/a |
