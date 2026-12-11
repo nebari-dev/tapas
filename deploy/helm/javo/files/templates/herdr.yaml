@@ -40,7 +40,10 @@ spec:
     # refuses a websocket whose Origin is not the host the page came from.
     # In a container only the gateway reaches it, and the gateway refuses a
     # foreign Origin first; ttyd 1.7.7's own check there also refuses
-    # same-origin websockets on an apps host of 32 characters or more.
+    # same-origin websockets on an apps host of 32 characters or more. Turn it
+    # on in containers too once a ttyd release carries the fix for the
+    # overlapping copy in check_host_origin (no upstream issue; fix PR:
+    # https://github.com/tsl0922/ttyd/pull/1618).
     - "{{if .Loopback}}--check-origin{{end}}"
     # The terminal page: Fira Code, and OSC 52 copy to the browser clipboard.
     - "--index=/opt/javo/agents/terminal.html"
