@@ -1072,12 +1072,40 @@ func TestEnvironmentsMirror(t *testing.T) {
 			wantErr: []string{"environments.mirror.url"}, absent: []string{"bob"},
 		},
 		{
+			name: "a url with a query string is refused without repeating it", yaml: localAuth + mirror + "    url: https://m.example.com/conda-forge?token=s3cret\n",
+			wantErr: []string{"environments.mirror.url"}, absent: []string{"s3cret"},
+		},
+		{
+			name: "a url with an empty query string is refused", yaml: localAuth + mirror + "    url: https://m.example.com/conda-forge?\n",
+			wantErr: []string{"environments.mirror.url"},
+		},
+		{
+			name: "a url with a fragment is refused without repeating it", yaml: localAuth + mirror + "    url: oci://m.ns.svc/conda-forge#s3cret\n",
+			wantErr: []string{"environments.mirror.url"}, absent: []string{"s3cret"},
+		},
+		{
+			name: "a url with an empty fragment is refused", yaml: localAuth + mirror + "    url: \"oci://m.ns.svc/conda-forge#\"\n",
+			wantErr: []string{"environments.mirror.url"},
+		},
+		{
 			name: "a url with a space is not repeated", yaml: localAuth + mirror + "    url: \"oci://m.ns.svc/zzz b\"\n",
 			wantErr: []string{"environments.mirror.url"}, absent: []string{"zzz"},
 		},
 		{
 			name: "a trust bundle without a url is refused", yaml: localAuth + mirror + "    trustBundle:\n      configMap: x\n",
 			want: EnvironmentMirror{TrustBundle: TrustBundle{ConfigMap: "x"}}, wantErr: []string{"environments.mirror.trustBundle"},
+		},
+		{
+			name: "an auth Secret is kept", yaml: localAuth + mirror + "    url: https://m.example.com/conda-forge\n    authSecret: mirror-auth\n",
+			want: EnvironmentMirror{URL: "https://m.example.com/conda-forge", AuthSecret: "mirror-auth", TrustBundle: TrustBundle{ConfigMap: "nebari-trust-bundle", Key: "ca-certificates.crt"}},
+		},
+		{
+			name: "an auth Secret that is not a Secret name is refused", yaml: localAuth + mirror + "    url: oci://m.ns.svc/x\n    authSecret: Bad_Name\n",
+			wantErr: []string{"environments.mirror.authSecret"},
+		},
+		{
+			name: "an auth Secret without a url is refused", yaml: localAuth + mirror + "    authSecret: mirror-auth\n",
+			wantErr: []string{"environments.mirror.authSecret"},
 		},
 		{
 			name: "a configMap that is not a DNS name is refused", yaml: localAuth + mirror + "    url: oci://m.ns.svc/x\n    trustBundle:\n      configMap: Bad_Name\n",

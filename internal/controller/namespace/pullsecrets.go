@@ -16,7 +16,8 @@ import (
 	"github.com/nebari-dev/javo/internal/model"
 )
 
-// PullSecrets are the Secrets the platform's image is pulled with. A pod can
+// PullSecrets are the Secrets the platform's image is pulled with, and the
+// package mirror's auth Secret when one is set. A pod can
 // only name a Secret of its own namespace, so each one is copied from
 // Namespace (the release namespace, where the controller may get only these
 // names) into every namespace kept, and refreshed from it on every pass.
@@ -34,7 +35,7 @@ func (r *Reconciler) ensurePullSecrets(ctx context.Context, ns string) error {
 	for _, name := range r.PullSecrets.Names {
 		var src corev1.Secret
 		if err := r.reader().Get(ctx, client.ObjectKey{Namespace: r.PullSecrets.Namespace, Name: name}, &src); err != nil {
-			return fmt.Errorf("pull secret %s/%s: %w", r.PullSecrets.Namespace, name, err)
+			return fmt.Errorf("secret to copy %s/%s: %w", r.PullSecrets.Namespace, name, err)
 		}
 		got := &corev1.Secret{}
 		err := r.reader().Get(ctx, client.ObjectKey{Namespace: ns, Name: name}, got)
@@ -45,22 +46,22 @@ func (r *Reconciler) ensurePullSecrets(ctx context.Context, ns string) error {
 				Type:       src.Type, Data: src.Data,
 			}
 			if err := r.Create(ctx, copied); err != nil && !apierrors.IsAlreadyExists(err) {
-				return fmt.Errorf("copy pull secret into %s: %w", ns, err)
+				return fmt.Errorf("copy secret %s into %s: %w", name, ns, err)
 			}
 		case err != nil:
 			return err
 		case got.Labels[model.LabelPullSecret] != "true":
-			ctrl.Log.Info("a Secret not made by the controller has the pull secret's name; left as it is", "namespace", ns, "name", name)
+			ctrl.Log.Info("a Secret not made by the controller has the name of a Secret it copies; left as it is", "namespace", ns, "name", name)
 		case got.Type != src.Type:
 			// The type cannot change: the copy is replaced on the next pass.
 			if err := r.Delete(ctx, got); err != nil && !apierrors.IsNotFound(err) {
 				return err
 			}
-			return fmt.Errorf("pull secret %s/%s changed type; replaced on retry", ns, name)
+			return fmt.Errorf("copied secret %s/%s changed type; replaced on retry", ns, name)
 		case !equality.Semantic.DeepEqual(got.Data, src.Data):
 			got.Data = src.Data
 			if err := r.Update(ctx, got); err != nil {
-				return fmt.Errorf("update pull secret %s/%s: %w", ns, name, err)
+				return fmt.Errorf("update copied secret %s/%s: %w", ns, name, err)
 			}
 		}
 	}

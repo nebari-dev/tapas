@@ -31,6 +31,14 @@ rules:
     resourceNames: [{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.name | quote }}{{ end }}]
     verbs: [get]
   {{- end }}
+  {{- with ((((.Values.config).environments).mirror).authSecret) }}
+  # The package mirror's credentials, copied into each namespace apps run
+  # in, where only the install step mounts them.
+  - apiGroups: [""]
+    resources: [secrets]
+    resourceNames: [{{ . | quote }}]
+    verbs: [get]
+  {{- end }}
   {{- if .Values.notifications.enabled }}
   # Only while notifications are on: a Secret the controller may read by name
   # is one it could otherwise create itself and read back.
