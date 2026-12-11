@@ -68,7 +68,7 @@ Copied verbatim from the spec.
 | 10 | The gateway admits a job's connector token | tapas | #201 | Slice 9 | 4, 6 |
 | 11 | Plan action `job-connectors` | tapas | #221 | Slice 10 | 1, 6, 7 |
 | 12 | Job page data and removing the call list | tapas | #222 | Slice 11 | 1, 6 |
-| 13 | The run's pod gets the helper | tapas | tapas#13 | Slice 12 | 2, 11 |
+| 13 | The run's pod gets the helper | tapas | #229 | Slice 12 | 2, 11 |
 | 14 | Refusals decide the run's outcome | tapas | tapas#14 | Slice 13 | 4, 8 |
 | 15 | End-to-end on kind | tapas | tapas#15 | Slice 14 | 2, 3, 4, 5, 6, 8, 10, 11 |
 | 16 | Approval page and job page UI (handed to Johnny; not run in this stack) | tapas | tapas#16 | Slice 15 | 1 |
@@ -733,6 +733,10 @@ Merge order: tapas#1 -> tapas#2 -> ... -> tapas#18 (one stack; nothing merges be
 |---|---|---|
 | unit | `go test -count=1 ./internal/jobs/... ./internal/controller/jobs/...` | ok |
 
+**Evidence (2026-12-10, on 1b12ce10 plus staged Task 24):** unit: `go test -count=1 ./internal/jobs/... ./internal/controller/jobs/...` (envtest 1.37.0) ok; `./test/helm/` ok (the notice test). journeys 4, 8: `TestARefusedCallInTheLastAttemptFailsTheRecordedRun` (exit 0 and exit 1 with a refusal end `Failed` with its reason; an earlier attempt's refusal leaves a success) and `TestTheExampleNoticeShowsTheReconnectLink` (an empty run message still carries `/settings/connections` through `todo`) ok. Task 24 review (opus): spec pass, no Critical or Important. Minors: a finished Job whose pod is gone before the controller looks has no attempt name, so its refusals are not read (accepted in Design Risks); a refusal written after the run is recorded is not applied; job code that writes `RunOutOfMemory` to its termination log keeps its refusal out of the notice (follow-up); the notice test uses `TemplateVars`, not the production escaper (checked by hand); the store-error retry has no seam to test.
+
+**Checkpoint review:** (fable-reviewer, 2026-12-10) no blocking findings. C1 minor: a run that ends `Lost` after a refused call (the runner dies without a usable termination message) keeps `RunLost`, as the spec says, so the notice does not name the refusal; with the forged `RunOutOfMemory` case this goes to one follow-up (which outcomes a refusal may replace is the owner's call). Holds up: the signature, the overlay applied exactly once, fail-safe on a store error, the last-attempt rule, the first-refusal order, the kept reasons, the notice surviving the production escaper (read by hand), and the docs.
+
 ### Task 24: `status.WithRefusals`, the reconciler overlay and the notice
 **Rating:** complex
 
@@ -948,3 +952,7 @@ Merge order: tapas#1 -> tapas#2 -> ... -> tapas#18 (one stack; nothing merges be
 | 13 | 20 | Drop incoming headers of those names | Also names spelled with `_` for `-` | Defence if a proxy ever rewrites `_` to `-` | n/a (stricter) |
 | 13 | 20 | Files: `agenthelper.go`, `podcmd/agent_helper.go` | `agenthelper.PodNameEnv`; `internal/gateway/mcp.go` reads the helper's header constants | One definition for both sides | n/a |
 | 13 | 23 | Docs entry titled "Agent helper: sends the run's row id and attempt on `/mcp`, drops incoming ones" | Titled "Agent helper: routes, and the run's row id and attempt on `/mcp`" | The old `/frames` entry was gone; the new one also lists the routes (Q25) | n/a |
+| 14 | 24 | Notify test in `internal/jobs/notify/notify_test.go` | `TestTheExampleNoticeShowsTheReconnectLink` in `test/helm/notifications_test.go` | Only `test/helm` renders the chart's template | n/a |
+| 14 | 24 | Files: `run.go`, `reconciler.go` | Also `deploy/helm/javo/templates/notifications.yaml`: the example webhook body gains `"todo"` | The chart's notice never rendered `reason.todo`, which Q26 relies on for the reconnect link (controller ruling A, additive) | n/a (additive) |
+| 14 | 24 | Not stated | A store error reading refusals returns the error; the run is recorded on a later pass | A run with refusals must never be recorded succeeded | n/a |
+| 14 | 24 | Read `RunRefusals(run.ID, state.Attempt)` after `DeriveRun` | Skipped when the run has no row id (an old CronJob's run) or no attempt name | Such a run cannot have refusal rows; no attempt name is the accepted Design Risks case | n/a |
