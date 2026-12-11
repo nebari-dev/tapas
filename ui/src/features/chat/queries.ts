@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tansta
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { deleteChatConversation, getChatStatus, listChatConversations, startWorkspace, type ChatConversation, type ChatStatus, type Workspace } from '../../api'
 import { ApiError, problemText } from '../../lib/http'
+import { getModelLimit, type ModelLimit } from '../ai/limits'
 import { createWorkspaceFor, isSettling, keys, POLL_MS, templatesQuery, useWorkspace } from '../../lib/queries'
 
 export const chatStatusKey = ['chat', 'status'] as const
@@ -251,4 +252,36 @@ export function reasonOf(err: unknown): string | undefined {
   } catch {
     return undefined
   }
+}
+
+export const modelLimitKey = ['ai', 'limit'] as const
+
+/**
+ * The person's AI spending limit, asked when a reply fails: the model's
+ * refusal reaches chat as pi's words, so the limit route is what says whether
+ * the person is over. Pass the failure (a new one asks again) or nothing.
+ * While checking, the caller shows neither the notice nor the bare error.
+ * Where limits are off (shared mode) it is asked once.
+ */
+export function useModelLimit(failed: unknown): { limit: ModelLimit | undefined; checking: boolean } {
+  const qc = useQueryClient()
+  const q = useQuery({ queryKey: modelLimitKey, queryFn: getModelLimit, enabled: false, retry: false })
+  const { refetch } = q
+  const [checked, setChecked] = useState<unknown>(undefined)
+  useEffect(() => {
+    if (!failed) return
+    if (qc.getQueryData<ModelLimit>(modelLimitKey)?.enabled === false) {
+      setChecked(failed)
+      return
+    }
+    let live = true
+    void refetch({ cancelRefetch: false }).finally(() => {
+      if (live) setChecked(failed)
+    })
+    return () => {
+      live = false
+    }
+  }, [failed, qc, refetch])
+  // A check that failed says nothing: the reply's own error is shown.
+  return { limit: q.isError ? undefined : q.data, checking: !!failed && checked !== failed }
 }
