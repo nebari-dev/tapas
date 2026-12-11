@@ -184,7 +184,7 @@ func TestJobDetailShowsTheConnectorCallsAndWhetherTheGrantHolds(t *testing.T) {
 	}{
 		{"a grant that holds", searchGrant, func(*testing.T, *withCalls) {}, true, "",
 			jobsapi.JobCallView{Tool: "github__search_issues", Mode: "read"},
-			jobsapi.JobRuleView{Title: "At most 5 calls a run", Description: "github__search_issues is called at most 5 times in one run"}, false},
+			jobsapi.JobRuleView{Template: "max-calls-per-run", Tool: "github__search_issues", Title: "At most 5 calls a run", Description: "github__search_issues is called at most 5 times in one run"}, false},
 		{"after the owner changes the command", searchGrant, func(t *testing.T, f *withCalls) {
 			body := `{"displayName":"nightly","template":"lab","engine":"command","command":"python other.py"}`
 			if w := f.Do("PUT", "/api/jobs/nightly", body, f.Session(apitest.AliceID)); w.Code != http.StatusOK {
@@ -192,10 +192,10 @@ func TestJobDetailShowsTheConnectorCallsAndWhetherTheGrantHolds(t *testing.T) {
 			}
 		}, false, connectors.VoidJobChanged,
 			jobsapi.JobCallView{Tool: "github__search_issues", Mode: "read"},
-			jobsapi.JobRuleView{Title: "At most 5 calls a run", Description: "github__search_issues is called at most 5 times in one run"}, false},
+			jobsapi.JobRuleView{Template: "max-calls-per-run", Tool: "github__search_issues", Title: "At most 5 calls a run", Description: "github__search_issues is called at most 5 times in one run"}, false},
 		{"mail only to the owner, with derived examples", mailGrant, func(*testing.T, *withCalls) {}, true, "",
 			jobsapi.JobCallView{Tool: "gmail__send_message", Mode: "write"},
-			jobsapi.JobRuleView{Title: "Mail only to the owner", Description: "gmail__send_message sends only to the job's owner"}, true},
+			jobsapi.JobRuleView{Template: "recipient-is-owner", Tool: "gmail__send_message", Title: "Mail only to the owner", Description: "gmail__send_message sends only to the job's owner"}, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()

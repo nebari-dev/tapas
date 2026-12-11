@@ -79,11 +79,11 @@ func TestJobPlanMarshalsByItsFieldNames(t *testing.T) {
 			Creates: true, RunsAs: "alice", Template: "lab", Schedule: "0 6 * * * UTC", Command: "python sync.py",
 			Secrets:  []string{"token"},
 			Calls:    []actions.JobPlanCall{{Connector: "github", ConnectorName: "GitHub", Tool: "github__create_branch", Mode: "write"}},
-			Rules:    []actions.JobPlanRule{{Template: "repo-in-orgs", Title: "t", Description: "d"}},
+			Rules:    []actions.JobPlanRule{{Template: "repo-in-orgs", Tool: "github__create_branch", Title: "t", Description: "d"}},
 			Examples: []actions.JobPlanExample{{Title: "e", Tool: "github__create_branch", Arguments: json.RawMessage(`{"owner":"x"}`), Calls: 2, Expect: "denied"}},
 		}, `{"creates":true,"runsAs":"alice","template":"lab","schedule":"0 6 * * * UTC","command":"python sync.py","secrets":["token"],` +
 			`"calls":[{"connector":"github","connectorName":"GitHub","tool":"github__create_branch","mode":"write"}],` +
-			`"rules":[{"template":"repo-in-orgs","title":"t","description":"d"}],` +
+			`"rules":[{"template":"repo-in-orgs","tool":"github__create_branch","title":"t","description":"d"}],` +
 			`"examples":[{"title":"e","tool":"github__create_branch","arguments":{"owner":"x"},"calls":2,"expect":"denied"}]}`},
 		{"an on-demand job with no secrets", actions.JobPlan{
 			RunsAs: "alice", Template: "lab", Command: "python sync.py",

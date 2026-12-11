@@ -661,7 +661,7 @@ func jobPlanned(caller connectors.Caller, p actions.Proposal, prop jobProposal, 
 	}
 	worded := make([]actions.JobPlanRule, len(rules))
 	for i, r := range rules {
-		worded[i] = actions.JobPlanRule{Template: prop.Rules[i].Template, Title: r.Title, Description: r.Description}
+		worded[i] = actions.JobPlanRule{Template: prop.Rules[i].Template, Tool: model.JobRuleUse{Template: prop.Rules[i].Template, Params: prop.Rules[i].Params}.Tool(), Title: r.Title, Description: r.Description}
 	}
 	shown := make([]actions.JobPlanExample, len(examples))
 	for i, ex := range examples {

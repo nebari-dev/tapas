@@ -39,6 +39,19 @@ describe('Job page: connector calls', () => {
     expect(screen.queryByText("This job's connector calls are refused")).toBeNull()
   })
 
+  it('warns on the job page that a write call covered only by a call limit has unchecked arguments', async () => {
+    const rule = { template: 'max-calls-per-run', tool: 'gmail__send_message', title: 'At most 3 calls a run', description: 'gmail__send_message is called at most 3 times in one run' }
+    open({ ...grantJobDetail, connectors: { ...grantJobDetail.connectors, rules: [rule] } })
+    const card = await screen.findByRole('region', { name: 'Connector calls' })
+    expect(items(card, 'Calls it may make')[0].textContent).toContain('Its arguments are not checked.')
+  })
+
+  it('does not warn where a rule checks the write call\'s arguments', async () => {
+    open(grantJobDetail)
+    const card = await screen.findByRole('region', { name: 'Connector calls' })
+    expect(items(card, 'Calls it may make')[0].textContent).not.toContain('not checked')
+  })
+
   it('says "you" when the reader approved the calls', async () => {
     open(grantJobDetail, {}, { ...me, id: 'alice-6ec77f7d' })
     const card = await screen.findByRole('region', { name: 'Connector calls' })

@@ -10,11 +10,13 @@ export interface GrantCall {
   connectorName?: string
 }
 
-/** One of the job's rules, in Tapas's words; template is known on a plan only. */
+/** One of the job's rules, in Tapas's words, with its template and the call it guards. */
 export interface GrantRule {
   title: string
   description: string
   template?: string
+  /** The full call name, as on the call list. */
+  tool: string
 }
 
 /** A call Tapas made up to show what the rules decide. */
@@ -36,18 +38,15 @@ function split(full: string): { connector: string; tool: string } {
   return i < 0 ? { connector: '', tool: full } : { connector: full.slice(0, i), tool: full.slice(i + 2) }
 }
 
-// Every rule names its tool in its words; a longer tool name that starts the same is another tool.
-const names = (r: GrantRule, tool: string) => new RegExp(`(^|[^\\w])${tool.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\w])`).test(`${r.title} ${r.description}`)
-
 /**
  * The write calls no rule checks the arguments of: only a call cap covers
  * them, so the job may send anything to the tool. Known only where the rules
- * carry their template (a plan).
+ * carry their template.
  */
 export function uncheckedWrites(calls: GrantCall[], rules: GrantRule[]): Set<string> {
   if (rules.some((r) => !r.template)) return new Set()
   const checking = rules.filter((r) => r.template !== CAP)
-  return new Set(calls.filter((c) => c.mode === 'write' && !checking.some((r) => names(r, c.tool))).map((c) => c.tool))
+  return new Set(calls.filter((c) => c.mode === 'write' && !checking.some((r) => r.tool === c.tool)).map((c) => c.tool))
 }
 
 /** "0 6 * * * UTC" in words; the server's own text when it is not five cron fields and a time zone. */

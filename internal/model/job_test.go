@@ -272,3 +272,25 @@ func TestRunsDigestIsHexSHA256AndLeavesEnvAlone(t *testing.T) {
 		})
 	}
 }
+
+func TestJobRuleUseTool(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		params string
+		want   string
+	}{
+		{"tool present", `{"tool":"google-gmail__send_message","n":3}`, "google-gmail__send_message"},
+		{"tool absent", `{"n":3}`, ""},
+		{"tool not a string", `{"tool":7}`, ""},
+		{"params an array", `["gmail__send_message"]`, ""},
+		{"params not JSON", `not json`, ""},
+		{"params empty", ``, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			u := model.JobRuleUse{Template: "max-calls-per-run", Params: json.RawMessage(tc.params)}
+			if got := u.Tool(); got != tc.want {
+				t.Errorf("Tool() = %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
