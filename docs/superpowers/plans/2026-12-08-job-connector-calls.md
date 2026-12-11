@@ -893,20 +893,41 @@ Merge order: tapas#1 -> tapas#2 -> ... -> tapas#18 (one stack; nothing merges be
 **Goal:** The stack's top branch runs on powershift and the narrated journeys have evidence before anything merges to `main`.
 **Repos / branches:** tapas: `slice/job-connectors-18-rollout` (base: `slice/job-connectors-17-guide`)
 **PRs:** tapas#18 "Evidence for job connector calls on powershift"
-**Depends on:** Slice 17
-**Contracts touched:** none
-**Docs updated:** `docs/superpowers/plans/2026-12-08-job-connector-calls.md` (Journeys Evidence column)
+**Depends on:** Slice 17; Slice 16 (tapas#253) merged, for Task 29's UI and `contracts.md` steps
+**Contracts touched:** `actions.Planned` (`JobPlanRule` gains `tool`, changed-compatible); `GET /api/jobs/{name}` (`JobRuleView` gains `template` and `tool`, changed-compatible)
+**Docs updated:** `docs/superpowers/plans/2026-12-08-job-connector-calls.md` (Journeys Evidence column); `docs/architecture/contracts.md` (`actions.Planned`, `GET /api/jobs/{name}` and `DELETE /api/jobs/{name}/connectors` entries); the spec (a Q row for the rule's `tool`)
 **Advances journeys:** 1, 2, 8, 10, 12
 **Flag:** dark connectors.jobs, flips connectors.jobs
 **Validation:**
 | Step | Command / action | Expected |
 |---|---|---|
+| unit | `go test -count=1 ./internal/connectors/... ./internal/gateway/...` and `cd ui && pnpm typecheck && pnpm test` | PASS, with the rule's `tool` asserted on the plan and on the job detail |
+| ui-warning | `uncheckedWrites` test: calls `google-gmail__send_message` (recipient rule) and `gmail__send_message` (call cap only) | `gmail__send_message` is flagged; the job page shows the warning too |
 | journeys | every Journeys row | Evidence cell filled with a fresh result, none failing |
 | rollback | the owner's note of how powershift goes back to `main` | recorded |
 | flag-off | deploy `main` to powershift with `config.connectors.jobs.enabled` unset; an agent's job-connectors proposal | refused with `MsgJobPlansOff`; existing jobs, apps and connector calls unchanged |
 | flag-on | set `config.connectors.jobs.enabled: true` on powershift only, then walk the journeys (check a Gmail proposal first: final review M7) | every journey passes; then the chart default changes to on in this slice |
 
-### Task 29: Deploy, run the narrated journeys, file the follow-up
+### Task 29: Each rule names its tool, and the docs list the UI's calls
+**Rating:** routine
+
+From the #253 review (2026-12-11): the approval card finds the write calls with unchecked arguments by matching tool names in each rule's words, which misses a call whose slug ends another slug after a `-` (`gmail` in `google-gmail`). The server knows each rule's tool and drops it (`internal/connectors/broker/jobaction.go:630`).
+
+**Files:**
+- Modify: `internal/actions` (`JobPlanRule`), `internal/connectors/broker/jobaction.go`, `internal/gateway/jobs/view.go` (`JobRuleView`), the generated UI client, `ui/src/features/approvals/JobConnectorsPlan.tsx`, `ui/src/features/jobs/JobDetail.tsx`, `docs/architecture/contracts.md`, the spec (Q row)
+- Test: `internal/connectors/broker/jobaction_test.go`, `internal/gateway/jobs` detail test, `ui/src/features/approvals/JobConnectorsPlan.test.tsx`, `ui/src/features/jobs/JobDetail.test.tsx`
+
+**Interfaces:**
+- Produces: `actions.JobPlanRule.Tool string` (`json:"tool"`) and `JobRuleView.Template string` (`json:"template"`), `JobRuleView.Tool string` (`json:"tool"`): the template id as stored on the grant, and the full call name `<slug>__<tool>` the rule guards, as on the call list.
+
+- [ ] **Step 1: Failing tests:** the plan's rules carry their tool, and the job detail's rules their template and tool; `uncheckedWrites` given the `google-gmail` / `gmail` calls above flags `gmail__send_message`.
+- [ ] **Step 2:** Run. Expected: FAIL.
+- [ ] **Step 3:** Fill `Tool` where `jobaction.go` builds `JobPlanRule` and `Template` and `Tool` where `view.go` builds `JobRuleView` (from the grant's stored `JobRuleUse`); regenerate the UI client; `uncheckedWrites` compares `rule.tool` with the call's tool instead of matching the rule's words, and the job page passes its rules' templates and tools so it shows the warning too.
+- [ ] **Step 4:** Run. Expected: PASS.
+- [ ] **Step 5:** `contracts.md`: `DELETE /api/jobs/{name}/connectors` consumers name `ui/src/features/jobs/queries.ts` (`useRemoveJobConnectors`, used by `JobDetail.tsx`); `actions.Planned` consumers add `ui/src/features/approvals/copy.tsx` and `JobConnectorsPlan.tsx`; `JobPlanRule` lists `tool` and `JobRuleView` lists `template` and `tool`. Add the spec's Q row.
+- [ ] **Step 6: Commit** `feat(jobs): each job rule names the tool it guards`.
+
+### Task 30: Deploy, run the narrated journeys, file the follow-up
 **Rating:** complex
 
 **Files:**
