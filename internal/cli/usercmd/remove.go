@@ -214,6 +214,9 @@ func (r remover) remove(ctx context.Context, who string) (string, error) {
 	if err := r.db.AgentSettings().Delete(ctx, m.name); err != nil {
 		return "", failed("deleting their agent model setting", err)
 	}
+	if err := r.db.PersonModels().Delete(ctx, m.name); err != nil {
+		return "", failed("deleting their model list", err)
+	}
 	homes, err := r.db.Homes().ListByOwner(ctx, m.name)
 	if err != nil {
 		return "", failed("reading their home", err)

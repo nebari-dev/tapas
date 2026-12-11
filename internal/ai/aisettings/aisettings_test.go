@@ -543,3 +543,140 @@ func TestAgentCallCarriesOnlyTraceContext(t *testing.T) {
 		})
 	}
 }
+
+// In person mode (spec T7) a model call carries the person's token, the
+// three usage tags of their credential and the W3C trace context, and
+// nothing else: never the admin's key, the agent's token, cookies, baggage,
+// or the tags and identity headers the agent sent itself.
+// TestAgentCallCarriesOnlyTraceContext pins shared mode.
+func TestPersonModeAgentCallCarriesOnlyThePersonsHeaders(t *testing.T) {
+	const (
+		traceID     = "4bf92f3577b34da6a3ce929d0eaf4736"
+		spanID      = "00f067aa0ba902b7"
+		personToken = "kc-person-PLACEHOLDER-2222"
+		stream      = "data: {\"choices\":[{\"delta\":{\"content\":\"hi\"}}]}\n\ndata: [DONE]\n\n"
+		plainBody   = `{"choices":[{"message":{"content":"hi"}}]}`
+	)
+	tags := map[string]string{"x-llm-usage-surface": "chat", "x-llm-usage-agent": "pi", "x-llm-usage-instance": "ns-alice/chat-1"}
+	cases := []struct {
+		name     string
+		traced   bool // the agent sends a sampled trace and telemetry is on
+		stream   bool
+		noAgent  bool // the credential has no agent tag
+		wantTags []string
+	}{
+		{name: "traced", traced: true, wantTags: []string{"x-llm-usage-surface", "x-llm-usage-agent", "x-llm-usage-instance"}},
+		{name: "streamed", traced: true, stream: true, wantTags: []string{"x-llm-usage-surface", "x-llm-usage-agent", "x-llm-usage-instance"}},
+		{name: "no trace", wantTags: []string{"x-llm-usage-surface", "x-llm-usage-agent", "x-llm-usage-instance"}},
+		{name: "an empty tag is left out", noAgent: true, wantTags: []string{"x-llm-usage-surface", "x-llm-usage-instance"}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			var tp trace.TracerProvider = noop.NewTracerProvider()
+			if tc.traced {
+				sdk := sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(tracetest.NewSpanRecorder()))
+				t.Cleanup(func() { _ = sdk.Shutdown(context.Background()) })
+				tp = sdk
+			}
+			var (
+				mu   sync.Mutex
+				seen []http.Header
+			)
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				mu.Lock()
+				seen = append(seen, r.Header.Clone())
+				mu.Unlock()
+				if tc.stream {
+					w.Header().Set("Content-Type", "text/event-stream")
+					_, _ = io.WriteString(w, stream)
+					return
+				}
+				w.Header().Set("Content-Type", "application/json")
+				_, _ = io.WriteString(w, plainBody)
+			}))
+			t.Cleanup(srv.Close)
+
+			// The config still holds a key: person mode must not send it.
+			c := helm()
+			c.BaseURL = srv.URL
+			live, _, _ := newLive(t, c)
+			cred := provider.Credential{Bearer: personToken, Headers: maps.Clone(tags), Model: "helm/model", Models: []string{"helm/model"}}
+			if tc.noAgent {
+				delete(cred.Headers, "x-llm-usage-agent")
+			}
+			p := &agentproxy.Proxy{
+				Upstream:        live.Upstream,
+				Caller:          func(context.Context) (string, bool) { return "p", true },
+				MaxRequestBytes: 1 << 20,
+				Credentials:     func(context.Context) (provider.Credential, error) { return cred, nil },
+			}
+			mux := http.NewServeMux()
+			p.Register(mux)
+			h := otelhttp.NewHandler(mux, "javo",
+				otelhttp.WithTracerProvider(tp),
+				otelhttp.WithPropagators(propagation.NewCompositeTextMapPropagator(propagation.TraceContext{}, propagation.Baggage{})))
+
+			body := `{"model":"helm/model","messages":[{"role":"user","content":"hi"}]}`
+			if tc.stream {
+				body = `{"model":"helm/model","stream":true,"messages":[{"role":"user","content":"hi"}]}`
+			}
+			req := httptest.NewRequest(http.MethodPost, agentproxy.Route+"/chat/completions", strings.NewReader(body))
+			req.Header.Set("Content-Type", "application/json")
+			req.Header.Set("Authorization", "Bearer agent-token")
+			req.Header.Set("Cookie", "s=1")
+			req.Header.Set("baggage", "user=alice")
+			req.Header.Set("X-Custom", "1")
+			req.Header.Set("x-llm-usage-surface", "platform")
+			req.Header.Set("x-llm-usage-agent", "spoofed")
+			req.Header.Set("x-auth-client", "spoofed")
+			req.Header.Set("x-auth-audience", "spoofed")
+			if tc.traced {
+				req.Header.Set("traceparent", "00-"+traceID+"-"+spanID+"-01")
+				req.Header.Set("tracestate", "vendor=x")
+			}
+			w := httptest.NewRecorder()
+			h.ServeHTTP(w, req)
+			if w.Code != http.StatusOK {
+				t.Fatalf("status %d: %s", w.Code, w.Body.String())
+			}
+			mu.Lock()
+			defer mu.Unlock()
+			if len(seen) != 1 {
+				t.Fatalf("provider saw %d requests", len(seen))
+			}
+			got := seen[0]
+			names := map[string]bool{}
+			for k := range got {
+				switch k := strings.ToLower(k); k {
+				case "user-agent", "accept-encoding", "content-length":
+				default:
+					names[k] = true
+				}
+			}
+			wantNames := map[string]bool{"content-type": true, "authorization": true}
+			for _, n := range tc.wantTags {
+				wantNames[n] = true
+			}
+			if tc.stream {
+				wantNames["accept"] = true
+			}
+			if tc.traced {
+				wantNames["traceparent"], wantNames["tracestate"] = true, true
+			}
+			if !maps.Equal(names, wantNames) {
+				t.Fatalf("provider headers %v, want %v", slices.Sorted(maps.Keys(names)), slices.Sorted(maps.Keys(wantNames)))
+			}
+			if got.Get("Authorization") != "Bearer "+personToken {
+				t.Fatal("authorization is not the person's token")
+			}
+			for _, n := range tc.wantTags {
+				if got.Get(n) != tags[n] {
+					t.Errorf("%s = %q, want the credential's %q", n, got.Get(n), tags[n])
+				}
+			}
+			if tc.traced && !strings.Contains(got.Get("traceparent"), traceID) {
+				t.Fatalf("traceparent %q does not continue the agent's trace", got.Get("traceparent"))
+			}
+		})
+	}
+}

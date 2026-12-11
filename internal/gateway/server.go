@@ -447,7 +447,12 @@ func NewServer(cfg Config) *Server {
 		})
 	}
 	if p := cfg.AgentModel; p != nil {
-		p.Caller = func(ctx context.Context) (string, bool) { return authn.User(ctx).ID, authn.ViaAgentModelToken(ctx) }
+		// A job's token is admitted only in person mode (the proxy has
+		// Credentials), for a job JobModels admitted (spec T2, Q44).
+		p.Caller = func(ctx context.Context) (string, bool) {
+			ok := authn.ViaAgentModelToken(ctx) || (p.Credentials != nil && authn.ViaModelJobToken(ctx))
+			return authn.User(ctx).ID, ok
+		}
 		p.Register(apiMux)
 	}
 	mux.Handle("/api/", noSniff(authn.SameOrigin(a.RequireUser(catalogFallback(apiMux)))))

@@ -176,9 +176,20 @@ func (s *Service) Explain(ctx context.Context, person string, d diagnose.Diagnos
 	r, _ := reasons.Lookup(d.Code)
 	task := "The app " + strings.Join(scope.Targets, ", ") + " failed. The platform's rules say: " + r.Title + ". " + r.What +
 		" Explain the most likely cause from the data, and how to fix it."
+	c := call{feature: "explain", person: person, system: explainSystem, task: task, bundle: b, schema: schema, check: check}
+	if s.Credentials != nil {
+		// Person mode: the person's access is asked before the cache, so an
+		// answer cached while it was on is not served once it is off.
+		be, _ := s.Backend(ctx)
+		cred, err := s.credential(ctx, c, be)
+		if err != nil {
+			res.Message = err.Error()
+			return res, nil
+		}
+		c.cred = &cred
+	}
 	key := cacheKey("explain", person, task, b.Text)
 	out := s.cached(key, func() (any, bool) {
-		c := call{feature: "explain", person: person, system: explainSystem, task: task, bundle: b, schema: schema, check: check}
 		o := s.run(ctx, c)
 		if o.raw == nil {
 			res.Message, res.RetryAfter = o.message, o.retryAfter

@@ -97,6 +97,11 @@ const (
 // maxTagLen is the longest tag value the usage collector keeps.
 const maxTagLen = 128
 
+// TagValue is the tag rule for a value Tapas builds outside ModelRequest
+// (a platform feature's name): v when the usage collector would keep it,
+// else "".
+func TagValue(v string) string { return tagValue(v) }
+
 // tagValue is v when the usage collector would keep it as a tag, at most
 // maxTagLen characters of [A-Za-z0-9._:/-], and "" otherwise, so the header
 // is left out rather than sent and dropped.

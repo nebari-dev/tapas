@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	batchv1 "k8s.io/api/batch/v1"
 	corev1 "k8s.io/api/core/v1"
@@ -580,4 +581,45 @@ func revokeAudits(t *testing.T, s *store.Store, person string) []store.AuditEven
 		}
 	}
 	return out
+}
+
+// A removed person's stored model list goes; other people's stay.
+func TestUserRemoveDeletesTheirModelList(t *testing.T) {
+	ctx := context.Background()
+	at := time.Date(2026, 12, 10, 12, 0, 0, 0, time.UTC)
+	tests := []struct {
+		name    string
+		hasList bool
+	}{
+		{"a stored list is deleted", true},
+		{"no stored list removes them all the same", false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			e := newEnv(t)
+			alice := ssoPerson(t, e, "s-1", "alice", "alice@example.com")
+			bob := ssoPerson(t, e, "s-2", "bob", "bob@example.com")
+			rows := e.db.PersonModels()
+			people := []string{bob.Name}
+			if tt.hasList {
+				people = append(people, alice.Name)
+			}
+			for _, p := range people {
+				if err := rows.Put(ctx, store.PersonModelList{Person: p, Models: []string{"gpt-4o"}, FetchedAt: at}); err != nil {
+					t.Fatal(err)
+				}
+			}
+
+			if _, _, err := runUser(t, e, "remove", alice.Name); err != nil {
+				t.Fatal(err)
+			}
+
+			if _, err := rows.Get(ctx, alice.Name); !errors.Is(err, store.ErrNotFound) {
+				t.Errorf("alice's model list: %v, want store.ErrNotFound", err)
+			}
+			if got, err := rows.Get(ctx, bob.Name); err != nil || len(got.Models) != 1 {
+				t.Errorf("bob's model list: %+v, %v", got, err)
+			}
+		})
+	}
 }
