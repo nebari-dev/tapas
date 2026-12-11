@@ -185,6 +185,7 @@ Component boundaries, the exact shape of the job field and plan action, where th
 | Q88 | Final review C1: the `job-connectors` action is on `main` before the approval page (Slice 16) shows a job plan's schedule, command, calls and rules | A default-off setting gates the action; while it is off, proposing is refused with a clear message; it is turned on once Slice 16 lands (user, 2026-12-11) |
 | Q89 | Final review I1: a run with other parameter values calls connectors under the unchanged grant, and `holdsCredentials` does not count a grant, so a platform admin, an untrusted deploy agent or a read-write app token can do it | A job with a connector grant holds credentials, so the coding agent changes nothing about it; a run of such a job with changed parameter values is refused unless started by its owner in the browser. Edit, pause and delete keep their existing callers (owner's token; admin pause and delete) (user, 2026-12-11; narrowed to overrides the same day) |
 | Q90 | Final review I2: Slices 2 to 13 merged to `main` before the powershift rollout the Constraints ask for | Recorded as approved; Slice 18 on powershift is the next step after the final-review fixes (user, 2026-12-11) |
+| Q91 | Final review M1 and the #239 review: Q81 put the first half of `grant` after `identify`, so a malformed or overlong name was refused without a refusal row; moving it before `identify` then left a grant refusal's audit row without the connector and tool | The first half of `grant` runs before `identify`, so every refused call of a confirmed job is recorded against its run whatever its name. The tool's name is split before it, so the audit row of a grant refusal names the connector and tool; an overlong or malformed name names neither (user, 2026-12-11) |
 
 ## Review Decisions
 
@@ -841,10 +842,11 @@ Production: the job's script calls a tool
           paused by sign-in age → Jobs.Refuse(OwnerSignInNeeded) → 401
       → brokerMiddleware → Broker.Call
         → CallTracer.Start
-        → identify
-        → grant, first half (Q81) → Jobs.Grant (store: job row, run by id)
+        → named (split the tool's name for the audit row, Q91)
+        → grant, first half (Q81, Q91) → Jobs.Grant (store: job row, run by id)
             → GrantVoid (job digest; each listed tool's admin mode; the owner's email)
             void, not on the list → refused, recorded against the run
+        → identify (the job's connectors token may use connectors)
         → authorize (a deleted or disabled connector, or one the owner may no longer use → refused, recorded against the run)
         → grant, second half: connector changed (pinned id or URL), tool's mode changed → refused, recorded against the run
         → token (vault) → resolve (connector tools/list)

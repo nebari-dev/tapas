@@ -448,7 +448,7 @@ What each promoted component contract promises today, in the code as it is now. 
 ### Chart value `config.connectors.jobs.enabled`
 **Owner:** `internal/config` (`ConnectorJobsCfg`, `ConnectorsCfg.Jobs`, `config.go:508-521`), passed as `gateway.Config.JobPlans` (`internal/cli/servercmd/gateway.go:331`, `internal/gateway/server.go:249-252`) · **Consumers:** operators' values files (`deploy/helm/javo/values.yaml`, commented); `scripts/dev/up.sh` turns it on for the kind install (verified: `rg -n 'Jobs.Enabled|JobPlans|connectors.jobs' internal deploy scripts`)
 **Promises:** off by default (Q88). While off, the `job-connectors` plan action refuses every proposal and every approval with 409 `MsgJobPlansOff`; the action stays hidden as when on. On, the action behaves as its own entry says. It never touches a job whose grant was approved already: those keep running and calling. With `connectors.enabled` off it loads and changes nothing (the action answers `MsgConnectorsOff`). It is no Helm template input: the chart renders it into `javo-config` as given.
-**Errors:** none; load never refuses it.
+**Errors:** turned on under executor `docker` or `process`, load refuses it naming `connectors.jobs` (`misplaced`, `internal/config/executor.go`): a job's connector calls go through its run's pod (Q23). Off, load never refuses it.
 **Since:** 2026-12-11 (spec: docs/superpowers/specs/2026-12-04-job-connector-calls-design.md, Q88)
 
 ### A job with a connector grant holds credentials, and its run with other parameter values is its owner's in the browser
