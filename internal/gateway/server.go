@@ -360,10 +360,10 @@ func NewServer(cfg Config) *Server {
 	if now == nil {
 		now = time.Now
 	}
-	var spend *packLimits // the pack's limits; nil in shared mode
+	var pack *packLimits // the pack's limits; nil in shared mode
 	if cfg.PersonModels != nil {
 		wirePersonMode(cfg)
-		spend = wirePersonLimits(cfg, now)
+		pack = wirePersonLimits(cfg, now)
 	}
 	trust := apps.TrustPolicy{Config: cfg.TrustedAgents, DB: cfg.Store}
 	a := &authn.Authenticator{
@@ -413,7 +413,7 @@ func NewServer(cfg Config) *Server {
 		Now: now, URLs: cfg.URLs, CodeHosts: cfg.CodeHosts, Trust: trust,
 		Plans: cfg.Plans, AI: cfg.AI, AIFeatures: cfg.AIFeatures, AIIncludeOwners: cfg.AIIncludeOwners,
 		People: cfg.People, Sharing: cfg.Sharing, StaleAfter: cfg.StaleAfter,
-		Streams: logStreams, ThumbnailDecodes: limits.ThumbnailDecodes, Agent: cfg.Agent, Limit: limitOf(spend),
+		Streams: logStreams, ThumbnailDecodes: limits.ThumbnailDecodes, Agent: cfg.Agent, Limit: limitOf(pack),
 		ExtraActions: slices.Concat(connectorActions(cb, cfg.Roles, agentTokensOf(cfg)),
 			jobActions(cb, cfg.Roles, jobsAPI, runsOnKubernetes(cfg.Runs), ratelimit.NewBuckets())),
 	})
@@ -425,8 +425,8 @@ func NewServer(cfg Config) *Server {
 		(&memories.API{}).Register(api)
 	}
 	adminAPI := &admin.API{Workspaces: ws, DB: cfg.Store, People: cfg.People, Roles: cfg.Roles, Now: now, Backups: cfg.Backups, Cluster: cfg.Cluster, Logs: cfg.Executor, AI: cfg.AISettings, Trust: trust}
-	if spend != nil { // as a.OfflineTokens above: a nil one stays a nil interface
-		adminAPI.Limits = spend
+	if pack != nil { // as a.OfflineTokens above: a nil one stays a nil interface
+		adminAPI.Limits = pack
 	}
 	adminAPI.Register(api)
 	(&templates.API{DB: cfg.Store, Roles: cfg.Roles, Run: run, Idle: cfg.IdleStop}).Register(api)

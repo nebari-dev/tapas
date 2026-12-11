@@ -15,6 +15,8 @@ import (
 	"github.com/nebari-dev/javo/internal/config"
 	"github.com/nebari-dev/javo/internal/gateway/agenttoken"
 	"github.com/nebari-dev/javo/internal/gateway/apitest"
+	"github.com/nebari-dev/javo/internal/gateway/gatewaytest"
+	"github.com/nebari-dev/javo/internal/model"
 	"github.com/nebari-dev/javo/internal/reasons"
 )
 
@@ -65,6 +67,8 @@ func TestMyAILimit(t *testing.T) {
 		ai         bool // AI on
 		person     bool // ai.identity person
 		signedOut  bool // the person has no stored sign-in
+		blocked    bool // an admin blocked the person's AI access
+		appToken   bool // the caller is an app's token without the model capability
 		packStatus int
 		packBody   string
 		wantCode   int
@@ -96,6 +100,14 @@ func TestMyAILimit(t *testing.T) {
 			name: "person mode: AI access off", ai: true, person: true, signedOut: true, packStatus: http.StatusOK, packBody: figures,
 			wantCode: http.StatusForbidden, wantTitle: reasons.Msg(reasons.MsgAIAccessOff),
 		},
+		{
+			name: "person mode: AI access blocked by an admin", ai: true, person: true, blocked: true, packStatus: http.StatusOK, packBody: figures,
+			wantCode: http.StatusForbidden, wantTitle: reasons.Msg(reasons.MsgAIAccessBlocked),
+		},
+		{
+			name: "person mode: an app's token that does not call models", ai: true, person: true, appToken: true, packStatus: http.StatusOK, packBody: figures,
+			wantCode: http.StatusForbidden, wantTitle: reasons.Msg(reasons.MsgAILimitNoCaller),
+		},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -113,14 +125,30 @@ func TestMyAILimit(t *testing.T) {
 				}
 				o.AIConfig = cfg
 			}
-			f := apitest.New(t, o)
+			tpl := gatewaytest.Template("plain-api", "streamlit")
+			tpl.Spec.APIToken = true // a token, but no agentModel
+			app := gatewaytest.Workspace("plain", apitest.LocalAlice(), "plain")
+			app.Template = tpl.Name
+			f := apitest.New(t, o, tpl, app)
+			ctx := context.Background()
 			if tc.person && !tc.signedOut {
-				if err := f.AgentTokens.Keep(context.Background(), apitest.PlanOwner, "off-plan"); err != nil {
+				if err := f.AgentTokens.Keep(ctx, apitest.PlanOwner, "off-plan"); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if tc.blocked {
+				if err := f.AgentTokens.Block(ctx, model.Actor{Person: apitest.AdminID}, apitest.PlanOwner); err != nil {
 					t.Fatal(err)
 				}
 			}
 
-			w := f.Do(http.MethodGet, "/api/ai/limit", "", f.Session(apitest.PlanOwner))
+			var w *httptest.ResponseRecorder
+			if tc.appToken {
+				f.LoginAlice() // the app's owner is a person
+				w = f.Bearer(http.MethodGet, "/api/ai/limit", "", f.AppToken(f.GetWorkspace(apitest.LocalAlice(), "plain"), token.ScopeReadWrite), nil)
+			} else {
+				w = f.Do(http.MethodGet, "/api/ai/limit", "", f.Session(apitest.PlanOwner))
+			}
 			if w.Code != tc.wantCode {
 				t.Fatalf("GET /api/ai/limit = %d %s, want %d", w.Code, w.Body, tc.wantCode)
 			}

@@ -17,10 +17,6 @@ import (
 // limitTTL is how long a replica keeps a person's limit status (spec T14).
 const limitTTL = 5 * time.Second
 
-// errNotAdminSession is a limits admin call that did not come from a
-// browser session; the routes refuse a token before they get here.
-var errNotAdminSession = errors.New("limits admin: not a browser session")
-
 // limitEntry is one person's cached limit status.
 type limitEntry struct {
 	limit packapi.Limit
@@ -63,10 +59,18 @@ func (l *packLimits) Mine(ctx context.Context) (limit packapi.Limit, on bool, er
 	if err != nil {
 		return packapi.Limit{}, false, fmt.Errorf("limit status: %w", err)
 	}
+	return l.mine(ctx, r)
+}
+
+// mine is Mine for the broker request r.
+func (l *packLimits) mine(ctx context.Context, r agenttoken.Request) (limit packapi.Limit, on bool, err error) {
 	l.mu.Lock()
 	e, cached := l.entries[r.Person]
 	gen := l.gens[r.Person]
 	l.mu.Unlock()
+	// The cache is read before the broker is asked: a person blocked in
+	// the last few seconds may still see their read-only figures for up to
+	// limitTTL, which is acceptable; no model call is made from here.
 	if cached && l.now().Sub(e.at) < limitTTL {
 		return e.limit, !e.off, nil
 	}
@@ -112,13 +116,15 @@ func (l *packLimits) Seen(person string) {
 // Forward is admin.API.Limits: method and path of the pack's limits admin
 // API (packapi.Forward's routes), with the signed-in admin's own token
 // (kind session), never that of a person the query or body names (D16).
+// A request that is not a browser session is authn.ErrNoSession.
 func (l *packLimits) Forward(ctx context.Context, method, path string, query url.Values, body []byte) (int, []byte, error) {
 	r, _, err := authn.ModelRequest(ctx, l.creds.Service)
 	if err != nil {
 		return 0, nil, fmt.Errorf("limits admin: %w", err)
 	}
+	// The routes refuse a token before they get here.
 	if authn.ViaToken(ctx) || r.Agent.Kind != agenttoken.AgentSession {
-		return 0, nil, errNotAdminSession
+		return 0, nil, fmt.Errorf("limits admin: %w", authn.ErrNoSession)
 	}
 	bearer, err := l.token(ctx, r)
 	if err != nil {

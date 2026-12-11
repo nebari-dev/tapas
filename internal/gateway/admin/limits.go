@@ -100,7 +100,9 @@ type deleteLimitPersonInput struct {
 func (a *API) registerLimits(api huma.API) {
 	const route = authn.AILimitsAdminRoute
 	const note = " Changed in the LLM serving pack with your own sign-in: the pack decides, and its refusal comes back with its status. Needs a browser session, and AI running as each person."
-	errs := []int{http.StatusBadRequest, http.StatusNotFound, http.StatusServiceUnavailable}
+	// The pack's refusals come back with their status (forwardLimits): 400,
+	// 403 (RegisterAdmin lists it), 404, and its 5xx; any other is 503.
+	errs := []int{http.StatusBadRequest, http.StatusNotFound, http.StatusInternalServerError, http.StatusServiceUnavailable}
 
 	authn.RegisterAdmin(api, a.Roles, huma.Operation{
 		OperationID: "adminListAILimits", Method: http.MethodGet, Path: route,
@@ -197,6 +199,8 @@ func (a *API) forwardLimits(ctx context.Context, method, path string, query url.
 	}
 	status, answer, err := a.Limits.Forward(ctx, method, path, query, raw)
 	switch {
+	case errors.Is(err, authn.ErrNoSession):
+		return problem.New(http.StatusForbidden, reasons.Msg(reasons.MsgAILimitsSessionOnly))
 	case errors.Is(err, provider.ErrAccessBlocked):
 		return problem.New(http.StatusForbidden, reasons.Msg(reasons.MsgAIAccessBlocked))
 	case errors.Is(err, provider.ErrAccessOff):

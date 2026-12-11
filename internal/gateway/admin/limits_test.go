@@ -14,6 +14,7 @@ import (
 	"github.com/nebari-dev/javo/internal/config"
 	"github.com/nebari-dev/javo/internal/gateway/agenttoken"
 	"github.com/nebari-dev/javo/internal/gateway/apitest"
+	"github.com/nebari-dev/javo/internal/model"
 	"github.com/nebari-dev/javo/internal/reasons"
 )
 
@@ -100,11 +101,14 @@ func TestAdminLimitsPassThroughToThePack(t *testing.T) {
 		body       string
 		packStatus int
 		packBody   string
+		// adminAccess is "signed-out" (the admin turned their AI access
+		// off) or "blocked" (another admin blocked it); "" leaves it on.
+		adminAccess string
 
 		wantCode  int
-		wantBody  string // JSON the answer must equal, when 200
-		wantTitle string // the problem title, when not 2xx
-		wantCall  limitsCall
+		wantBody  string     // JSON the answer must equal, when 200
+		wantTitle string     // the problem title, when not 2xx
+		wantCall  limitsCall // the one call the pack gets; zero: none
 	}{
 		{
 			name: "list", method: http.MethodGet, path: "/api/admin/ai/limits",
@@ -180,11 +184,44 @@ func TestAdminLimitsPassThroughToThePack(t *testing.T) {
 			wantCode: http.StatusServiceUnavailable, wantTitle: reasons.Msg(reasons.MsgAILimitsUnavailable),
 			wantCall: limitsCall{method: http.MethodGet, path: "/api/limits"},
 		},
+		{
+			name: "a redirect is unavailable", method: http.MethodGet, path: "/api/admin/ai/limits",
+			packStatus: http.StatusFound, packBody: "",
+			wantCode: http.StatusServiceUnavailable, wantTitle: reasons.Msg(reasons.MsgAILimitsUnavailable),
+			wantCall: limitsCall{method: http.MethodGet, path: "/api/limits"},
+		},
+		{
+			name: "a 200 that is not a limit list is unavailable", method: http.MethodGet, path: "/api/admin/ai/limits",
+			packStatus: http.StatusOK, packBody: "<html>not json</html>",
+			wantCode: http.StatusServiceUnavailable, wantTitle: reasons.Msg(reasons.MsgAILimitsUnavailable),
+			wantCall: limitsCall{method: http.MethodGet, path: "/api/limits"},
+		},
+		{
+			name: "the admin's own AI access is off: nothing reaches the pack", method: http.MethodPut, path: "/api/admin/ai/limits/default", body: `{"limit":"5"}`,
+			adminAccess: "signed-out", packStatus: http.StatusOK, packBody: `{"limit":"5"}`,
+			wantCode: http.StatusForbidden, wantTitle: reasons.Msg(reasons.MsgAIAccessOff),
+		},
+		{
+			name: "the admin's own AI access is blocked: nothing reaches the pack", method: http.MethodGet, path: "/api/admin/ai/limits",
+			adminAccess: "blocked", packStatus: http.StatusOK, packBody: list,
+			wantCode: http.StatusForbidden, wantTitle: reasons.Msg(reasons.MsgAIAccessBlocked),
+		},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			pack, calls := limitsPack(t, tc.packStatus, tc.packBody)
 			f := limitsFixture(t, pack.URL, true)
+			actor := model.Actor{Person: apitest.AdminID}
+			switch tc.adminAccess {
+			case "signed-out":
+				if err := f.AgentTokens.Revoke(context.Background(), actor, apitest.AdminID); err != nil {
+					t.Fatal(err)
+				}
+			case "blocked":
+				if err := f.AgentTokens.Block(context.Background(), model.Actor{Person: "another-admin"}, apitest.AdminID); err != nil {
+					t.Fatal(err)
+				}
+			}
 
 			w := f.Do(tc.method, tc.path, tc.body, f.Session(apitest.AdminID, "javo-admins"))
 			if w.Code != tc.wantCode {
@@ -211,6 +248,12 @@ func TestAdminLimitsPassThroughToThePack(t *testing.T) {
 				}
 			}
 			got := calls()
+			if tc.wantCall == (limitsCall{}) {
+				if len(got) != 0 {
+					t.Fatalf("the pack got %d calls %+v, want none", len(got), got)
+				}
+				return
+			}
 			if len(got) != 1 {
 				t.Fatalf("the pack got %d calls %+v, want 1", len(got), got)
 			}
