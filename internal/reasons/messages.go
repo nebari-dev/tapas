@@ -235,6 +235,17 @@ const (
 	MsgAIAccessUnavailable  MessageCode = "AIAccessUnavailable"
 	MsgModelListUnavailable MessageCode = "ModelListUnavailable"
 
+	// Person mode: the person's spend and limit, and the admin's limits,
+	// read and changed in the LLM serving pack.
+	MsgAILimitUnavailable     MessageCode = "AILimitUnavailable"
+	MsgAILimitNoCaller        MessageCode = "AILimitNoCaller"
+	MsgAILimitsSessionOnly    MessageCode = "AILimitsSessionOnly"
+	MsgAILimitsPersonModeOnly MessageCode = "AILimitsPersonModeOnly"
+	MsgAILimitsOff            MessageCode = "AILimitsOff"
+	MsgAILimitsForbidden      MessageCode = "AILimitsForbidden"
+	MsgAILimitsInvalid        MessageCode = "AILimitsInvalid"
+	MsgAILimitsUnavailable    MessageCode = "AILimitsUnavailable"
+
 	MsgBackupNotFound      MessageCode = "BackupNotFound"
 	MsgBackupNotHere       MessageCode = "BackupNotHere"
 	MsgBackupUnreadable    MessageCode = "BackupUnreadable"
@@ -904,6 +915,16 @@ var messages = map[MessageCode]string{
 	// The model proxy, person mode.
 	MsgAIAccessUnavailable:  "Your AI access cannot be checked right now. Try again in a minute.",
 	MsgModelListUnavailable: "Your model list cannot be read right now. Try again in a minute.",
+
+	// Spend limits, person mode.
+	MsgAILimitUnavailable:     "Your AI spending cannot be read right now. Try again in a minute.",
+	MsgAILimitNoCaller:        "This token does not call models as you, so it has no AI spending limit to read.",
+	MsgAILimitsSessionOnly:    "AI spending limits can only be seen or changed in the browser, signed in. No API token can, not even an admin's.",
+	MsgAILimitsPersonModeOnly: "AI spending limits are kept in the LLM serving pack, and Tapas reaches them only when AI runs as each person (ai.identity person).",
+	MsgAILimitsOff:            "Spending limits are off in the LLM serving pack. Turn on limits.enabled in its Helm values to set them.",
+	MsgAILimitsForbidden:      "The LLM serving pack did not let you manage spending limits. Ask to be added to one of its limits admin groups.",
+	MsgAILimitsInvalid:        "The LLM serving pack refused that limit. Give an amount in US dollars, such as 10 or 10.50, or no limit.",
+	MsgAILimitsUnavailable:    "The LLM serving pack's spending limits cannot be reached right now. Try again in a minute.",
 }
 
 // Msg returns the text for code, formatted with args. An unknown code

@@ -2,7 +2,7 @@
 
 import type { Client, ClientMeta, Options as Options2, RequestResult, ServerSentEventsResult, TDataShape } from './client';
 import { client } from './client.gen';
-import type { AdminAllowAgentAccessData, AdminAllowAgentAccessErrors, AdminAllowAgentAccessResponses, AdminAuditLogData, AdminAuditLogErrors, AdminAuditLogResponses, AdminBackUpEverythingNowData, AdminBackUpEverythingNowErrors, AdminBackUpEverythingNowResponses, AdminBackUpNowData, AdminBackUpNowErrors, AdminBackUpNowResponses, AdminBackupRunData, AdminBackupRunErrors, AdminBackupRunResponses, AdminConnectorCatalogData, AdminConnectorCatalogErrors, AdminConnectorCatalogResponses, AdminConnectorPoliciesData, AdminConnectorPoliciesErrors, AdminConnectorPoliciesResponses, AdminCreateConnectorData, AdminCreateConnectorErrors, AdminCreateConnectorResponses, AdminDeleteConnectorData, AdminDeleteConnectorErrors, AdminDeleteConnectorResponses, AdminGetAgentAccessData, AdminGetAgentAccessErrors, AdminGetAgentAccessResponses, AdminGetAgentSettingsData, AdminGetAgentSettingsErrors, AdminGetAgentSettingsResponses, AdminGetAiSettingsData, AdminGetAiSettingsErrors, AdminGetAiSettingsResponses, AdminGetConnectorData, AdminGetConnectorErrors, AdminGetConnectorResponses, AdminListAppsData, AdminListAppsErrors, AdminListAppsResponses, AdminListBackupsData, AdminListBackupsErrors, AdminListBackupsResponses, AdminListConnectorsData, AdminListConnectorsErrors, AdminListConnectorsResponses, AdminListRestoresData, AdminListRestoresErrors, AdminListRestoresResponses, AdminPreviewRestoreData, AdminPreviewRestoreErrors, AdminPreviewRestoreResponses, AdminRefreshConnectorToolsData, AdminRefreshConnectorToolsErrors, AdminRefreshConnectorToolsResponses, AdminReleaseRestoreData, AdminReleaseRestoreErrors, AdminReleaseRestoreResponses, AdminResetAiSettingsData, AdminResetAiSettingsErrors, AdminResetAiSettingsResponses, AdminRestoreData, AdminRestoreErrors, AdminRestoreNowData, AdminRestoreNowErrors, AdminRestoreNowResponses, AdminRestoreResponses, AdminRestoreRunData, AdminRestoreRunErrors, AdminRestoreRunResponses, AdminRevokeAgentAccessData, AdminRevokeAgentAccessErrors, AdminRevokeAgentAccessResponses, AdminSetAgentSettingsData, AdminSetAgentSettingsErrors, AdminSetAgentSettingsResponses, AdminSetAiSettingsData, AdminSetAiSettingsErrors, AdminSetAiSettingsResponses, AdminStartBackupRunData, AdminStartBackupRunErrors, AdminStartBackupRunResponses, AdminStartRestoreRunData, AdminStartRestoreRunErrors, AdminStartRestoreRunResponses, AdminTryConnectorPolicyData, AdminTryConnectorPolicyErrors, AdminTryConnectorPolicyResponses, AdminUpdateConnectorData, AdminUpdateConnectorErrors, AdminUpdateConnectorResponses, AdminUsageData, AdminUsageErrors, AdminUsageResponses, AiCommandData, AiCommandErrors, AiCommandResponses, AiFeedbackData, AiFeedbackErrors, AiFeedbackResponses, ApproveDeviceLoginData, ApproveDeviceLoginErrors, ApproveDeviceLoginResponses, ApprovePlanData, ApprovePlanErrors, ApprovePlanResponses, AskAdminData, AskAdminErrors, AskAdminResponses, AuthOptionsData, AuthOptionsErrors, AuthOptionsResponses, BuildWithAgentData, BuildWithAgentErrors, BuildWithAgentResponses, CancelJobRunData, CancelJobRunErrors, CancelJobRunResponses, CompleteConnectorSignInData, CompleteConnectorSignInErrors, CompleteConnectorSignInResponses, ConnectConnectorData, ConnectConnectorErrors, ConnectConnectorResponses, CreateJobData, CreateJobErrors, CreateJobResponses, CreatePlanData, CreatePlanErrors, CreatePlanResponses, CreateSecretData, CreateSecretErrors, CreateSecretResponses, CreateTokenData, CreateTokenErrors, CreateTokenResponses, CreateWorkspaceData, CreateWorkspaceErrors, CreateWorkspaceResponses, DeleteAgentSettingsData, DeleteAgentSettingsErrors, DeleteAgentSettingsResponses, DeleteChatConversationData, DeleteChatConversationErrors, DeleteChatConversationResponses, DeleteJobData, DeleteJobErrors, DeleteJobResponses, DeleteMemoryData, DeleteMemoryErrors, DeleteMemoryResponses, DeleteSecretData, DeleteSecretErrors, DeleteSecretResponses, DeleteTemplateData, DeleteTemplateErrors, DeleteTemplateResponses, DeleteWorkspaceData, DeleteWorkspaceErrors, DeleteWorkspaceResponses, DeleteWorkspaceSourceTokenData, DeleteWorkspaceSourceTokenErrors, DeleteWorkspaceSourceTokenResponses, DenyDeviceLoginData, DenyDeviceLoginErrors, DenyDeviceLoginResponses, DisconnectConnectorData, DisconnectConnectorErrors, DisconnectConnectorResponses, DraftWorkspaceData, DraftWorkspaceErrors, DraftWorkspaceResponses, ExplainDiagnosisData, ExplainDiagnosisErrors, ExplainDiagnosisResponses, ExportWorkspacesData, ExportWorkspacesErrors, ExportWorkspacesResponses, GetAdminReportData, GetAdminReportErrors, GetAdminReportResponses, GetAdminStorageData, GetAdminStorageErrors, GetAdminStorageResponses, GetAgentAccessData, GetAgentAccessErrors, GetAgentAccessResponses, GetAgentStatusData, GetAgentStatusErrors, GetAgentStatusResponses, GetAiStatusData, GetAiStatusErrors, GetAiStatusResponses, GetBrandingData, GetBrandingErrors, GetBrandingResponses, GetChatConversationData, GetChatConversationErrors, GetChatConversationResponses, GetChatStatusData, GetChatStatusErrors, GetChatStatusResponses, GetDeviceLoginData, GetDeviceLoginErrors, GetDeviceLoginResponses, GetDiagnosisData, GetDiagnosisErrors, GetDiagnosisResponses, GetIdleStopPolicyData, GetIdleStopPolicyErrors, GetIdleStopPolicyResponses, GetJobData, GetJobErrors, GetJobResponses, GetJobRunLogData, GetJobRunLogErrors, GetJobRunLogResponses, GetPlanData, GetPlanErrors, GetPlanResponses, GetPreviewOptionsData, GetPreviewOptionsErrors, GetPreviewOptionsResponses, GetRawFileData, GetRawFileErrors, GetRawFileResponses, GetSharingData, GetSharingErrors, GetSharingResponses, GetStorageData, GetStorageErrors, GetStorageResponses, GetWorkspaceData, GetWorkspaceErrors, GetWorkspaceLogsData, GetWorkspaceLogsErrors, GetWorkspaceLogsResponses, GetWorkspacePreviewsData, GetWorkspacePreviewsErrors, GetWorkspacePreviewsResponses, GetWorkspaceResponses, GetWorkspaceThumbnailData, GetWorkspaceThumbnailErrors, GetWorkspaceThumbnailResponses, ImportWorkspacesData, ImportWorkspacesErrors, ImportWorkspacesResponses, ListChatConversationsData, ListChatConversationsErrors, ListChatConversationsResponses, ListConnectorsData, ListConnectorsErrors, ListConnectorsResponses, ListEnginesData, ListEnginesErrors, ListEnginesResponses, ListEnvironmentsData, ListEnvironmentsErrors, ListEnvironmentsResponses, ListFilesData, ListFilesErrors, ListFilesResponses, ListJobsData, ListJobsErrors, ListJobsResponses, ListMemoriesData, ListMemoriesErrors, ListMemoriesResponses, ListPlansData, ListPlansErrors, ListPlansResponses, ListSecretNamesData, ListSecretNamesErrors, ListSecretNamesResponses, ListSecretsData, ListSecretsErrors, ListSecretsResponses, ListSharedData, ListSharedErrors, ListSharedResponses, ListSizesData, ListSizesErrors, ListSizesResponses, ListTemplatesData, ListTemplatesErrors, ListTemplatesResponses, ListTokensData, ListTokensErrors, ListTokensResponses, ListWorkspaceEventsData, ListWorkspaceEventsErrors, ListWorkspaceEventsResponses, ListWorkspacesData, ListWorkspacesErrors, ListWorkspacesResponses, LocalLoginData, LocalLoginErrors, LocalLoginResponses, LogoutData, LogoutErrors, LogoutResponses, MeData, MeErrors, MeResponses, NewPreviewsWebhookData, NewPreviewsWebhookErrors, NewPreviewsWebhookResponses, NewWorkspaceFoldersData, NewWorkspaceFoldersErrors, NewWorkspaceFoldersResponses, PauseJobData, PauseJobErrors, PauseJobResponses, PollDeviceLoginData, PollDeviceLoginErrors, PollDeviceLoginResponses, PreviewImportWorkspacesData, PreviewImportWorkspacesErrors, PreviewImportWorkspacesResponses, PreviewPlacementData, PreviewPlacementErrors, PreviewPlacementResponses, PreviewScheduleData, PreviewScheduleErrors, PreviewScheduleResponses, PutTemplateData, PutTemplateErrors, PutTemplateResponses, ReasonCopyData, ReasonCopyErrors, ReasonCopyResponses, RedeployWorkspaceData, RedeployWorkspaceErrors, RedeployWorkspaceResponses, RejectPlanData, RejectPlanErrors, RejectPlanResponses, RemoveJobConnectorsData, RemoveJobConnectorsErrors, RemoveJobConnectorsResponses, RemoveWorkspaceThumbnailData, RemoveWorkspaceThumbnailErrors, RemoveWorkspaceThumbnailResponses, RestartWorkspaceData, RestartWorkspaceErrors, RestartWorkspaceResponses, ResumeChatReplyData, ResumeChatReplyErrors, ResumeChatReplyResponse, ResumeChatReplyResponses, ResumeJobData, ResumeJobErrors, ResumeJobResponses, RevokeAgentAccessData, RevokeAgentAccessErrors, RevokeAgentAccessResponses, RevokeTokenData, RevokeTokenErrors, RevokeTokenResponses, RunJobData, RunJobErrors, RunJobResponses, SaveRawFileData, SaveRawFileErrors, SaveRawFileResponses, SearchDirectoryData, SearchDirectoryErrors, SearchDirectoryResponses, SendChatMessageData, SendChatMessageErrors, SendChatMessageResponse, SendChatMessageResponses, ServerInfoData, ServerInfoErrors, ServerInfoResponses, SetAgentSettingsData, SetAgentSettingsErrors, SetAgentSettingsResponses, SetJobEnvData, SetJobEnvErrors, SetJobEnvResponses, SetJobSizeData, SetJobSizeErrors, SetJobSizeResponses, SetSharingData, SetSharingErrors, SetSharingResponses, SetWorkspaceApiAccessData, SetWorkspaceApiAccessErrors, SetWorkspaceApiAccessResponses, SetWorkspaceEnvData, SetWorkspaceEnvErrors, SetWorkspaceEnvResponses, SetWorkspaceFoldersData, SetWorkspaceFoldersErrors, SetWorkspaceFoldersResponses, SetWorkspaceIdleStopData, SetWorkspaceIdleStopErrors, SetWorkspaceIdleStopResponses, SetWorkspaceLaunchData, SetWorkspaceLaunchErrors, SetWorkspaceLaunchResponses, SetWorkspacePreviewsData, SetWorkspacePreviewsErrors, SetWorkspacePreviewsResponses, SetWorkspacePreviewsWebhookData, SetWorkspacePreviewsWebhookErrors, SetWorkspacePreviewsWebhookResponses, SetWorkspaceSizeData, SetWorkspaceSizeErrors, SetWorkspaceSizeResponses, SetWorkspaceSourceTokenData, SetWorkspaceSourceTokenErrors, SetWorkspaceSourceTokenResponses, SetWorkspaceThumbnailData, SetWorkspaceThumbnailErrors, SetWorkspaceThumbnailResponses, SetWorkspaceTrustData, SetWorkspaceTrustErrors, SetWorkspaceTrustResponses, StartDeviceLoginData, StartDeviceLoginErrors, StartDeviceLoginResponses, StartJobSampleData, StartJobSampleErrors, StartJobSampleResponses, StartSampleData, StartSampleErrors, StartSampleResponses, StartWorkspaceData, StartWorkspaceErrors, StartWorkspaceResponses, StopChatReplyData, StopChatReplyErrors, StopChatReplyResponses, StopWorkspaceData, StopWorkspaceErrors, StopWorkspaceResponses, StreamWorkspaceLogsData, StreamWorkspaceLogsErrors, StreamWorkspaceLogsResponse, StreamWorkspaceLogsResponses, StreamWorkspaceStepLogData, StreamWorkspaceStepLogErrors, StreamWorkspaceStepLogResponses, SuggestAgentRequestData, SuggestAgentRequestErrors, SuggestAgentRequestResponses, UpdateJobData, UpdateJobErrors, UpdateJobResponses, UpdateSecretData, UpdateSecretErrors, UpdateSecretResponses, UploadArchiveData, UploadArchiveErrors, UploadArchiveResponses, WarmFilesData, WarmFilesErrors, WarmFilesResponses } from './types.gen';
+import type { AdminAllowAgentAccessData, AdminAllowAgentAccessErrors, AdminAllowAgentAccessResponses, AdminAuditLogData, AdminAuditLogErrors, AdminAuditLogResponses, AdminBackUpEverythingNowData, AdminBackUpEverythingNowErrors, AdminBackUpEverythingNowResponses, AdminBackUpNowData, AdminBackUpNowErrors, AdminBackUpNowResponses, AdminBackupRunData, AdminBackupRunErrors, AdminBackupRunResponses, AdminConnectorCatalogData, AdminConnectorCatalogErrors, AdminConnectorCatalogResponses, AdminConnectorPoliciesData, AdminConnectorPoliciesErrors, AdminConnectorPoliciesResponses, AdminCreateConnectorData, AdminCreateConnectorErrors, AdminCreateConnectorResponses, AdminDeleteAiLimitDefaultData, AdminDeleteAiLimitDefaultErrors, AdminDeleteAiLimitDefaultResponses, AdminDeleteAiLimitGroupData, AdminDeleteAiLimitGroupErrors, AdminDeleteAiLimitGroupResponses, AdminDeleteAiLimitPersonData, AdminDeleteAiLimitPersonErrors, AdminDeleteAiLimitPersonResponses, AdminDeleteConnectorData, AdminDeleteConnectorErrors, AdminDeleteConnectorResponses, AdminGetAgentAccessData, AdminGetAgentAccessErrors, AdminGetAgentAccessResponses, AdminGetAgentSettingsData, AdminGetAgentSettingsErrors, AdminGetAgentSettingsResponses, AdminGetAiSettingsData, AdminGetAiSettingsErrors, AdminGetAiSettingsResponses, AdminGetConnectorData, AdminGetConnectorErrors, AdminGetConnectorResponses, AdminListAiLimitsData, AdminListAiLimitsErrors, AdminListAiLimitsResponses, AdminListAppsData, AdminListAppsErrors, AdminListAppsResponses, AdminListBackupsData, AdminListBackupsErrors, AdminListBackupsResponses, AdminListConnectorsData, AdminListConnectorsErrors, AdminListConnectorsResponses, AdminListRestoresData, AdminListRestoresErrors, AdminListRestoresResponses, AdminPreviewRestoreData, AdminPreviewRestoreErrors, AdminPreviewRestoreResponses, AdminRefreshConnectorToolsData, AdminRefreshConnectorToolsErrors, AdminRefreshConnectorToolsResponses, AdminReleaseRestoreData, AdminReleaseRestoreErrors, AdminReleaseRestoreResponses, AdminResetAiSettingsData, AdminResetAiSettingsErrors, AdminResetAiSettingsResponses, AdminRestoreData, AdminRestoreErrors, AdminRestoreNowData, AdminRestoreNowErrors, AdminRestoreNowResponses, AdminRestoreResponses, AdminRestoreRunData, AdminRestoreRunErrors, AdminRestoreRunResponses, AdminRevokeAgentAccessData, AdminRevokeAgentAccessErrors, AdminRevokeAgentAccessResponses, AdminSetAgentSettingsData, AdminSetAgentSettingsErrors, AdminSetAgentSettingsResponses, AdminSetAiLimitDefaultData, AdminSetAiLimitDefaultErrors, AdminSetAiLimitDefaultResponses, AdminSetAiLimitGroupData, AdminSetAiLimitGroupErrors, AdminSetAiLimitGroupResponses, AdminSetAiLimitPersonData, AdminSetAiLimitPersonErrors, AdminSetAiLimitPersonResponses, AdminSetAiSettingsData, AdminSetAiSettingsErrors, AdminSetAiSettingsResponses, AdminStartBackupRunData, AdminStartBackupRunErrors, AdminStartBackupRunResponses, AdminStartRestoreRunData, AdminStartRestoreRunErrors, AdminStartRestoreRunResponses, AdminTryConnectorPolicyData, AdminTryConnectorPolicyErrors, AdminTryConnectorPolicyResponses, AdminUpdateConnectorData, AdminUpdateConnectorErrors, AdminUpdateConnectorResponses, AdminUsageData, AdminUsageErrors, AdminUsageResponses, AiCommandData, AiCommandErrors, AiCommandResponses, AiFeedbackData, AiFeedbackErrors, AiFeedbackResponses, ApproveDeviceLoginData, ApproveDeviceLoginErrors, ApproveDeviceLoginResponses, ApprovePlanData, ApprovePlanErrors, ApprovePlanResponses, AskAdminData, AskAdminErrors, AskAdminResponses, AuthOptionsData, AuthOptionsErrors, AuthOptionsResponses, BuildWithAgentData, BuildWithAgentErrors, BuildWithAgentResponses, CancelJobRunData, CancelJobRunErrors, CancelJobRunResponses, CompleteConnectorSignInData, CompleteConnectorSignInErrors, CompleteConnectorSignInResponses, ConnectConnectorData, ConnectConnectorErrors, ConnectConnectorResponses, CreateJobData, CreateJobErrors, CreateJobResponses, CreatePlanData, CreatePlanErrors, CreatePlanResponses, CreateSecretData, CreateSecretErrors, CreateSecretResponses, CreateTokenData, CreateTokenErrors, CreateTokenResponses, CreateWorkspaceData, CreateWorkspaceErrors, CreateWorkspaceResponses, DeleteAgentSettingsData, DeleteAgentSettingsErrors, DeleteAgentSettingsResponses, DeleteChatConversationData, DeleteChatConversationErrors, DeleteChatConversationResponses, DeleteJobData, DeleteJobErrors, DeleteJobResponses, DeleteMemoryData, DeleteMemoryErrors, DeleteMemoryResponses, DeleteSecretData, DeleteSecretErrors, DeleteSecretResponses, DeleteTemplateData, DeleteTemplateErrors, DeleteTemplateResponses, DeleteWorkspaceData, DeleteWorkspaceErrors, DeleteWorkspaceResponses, DeleteWorkspaceSourceTokenData, DeleteWorkspaceSourceTokenErrors, DeleteWorkspaceSourceTokenResponses, DenyDeviceLoginData, DenyDeviceLoginErrors, DenyDeviceLoginResponses, DisconnectConnectorData, DisconnectConnectorErrors, DisconnectConnectorResponses, DraftWorkspaceData, DraftWorkspaceErrors, DraftWorkspaceResponses, ExplainDiagnosisData, ExplainDiagnosisErrors, ExplainDiagnosisResponses, ExportWorkspacesData, ExportWorkspacesErrors, ExportWorkspacesResponses, GetAdminReportData, GetAdminReportErrors, GetAdminReportResponses, GetAdminStorageData, GetAdminStorageErrors, GetAdminStorageResponses, GetAgentAccessData, GetAgentAccessErrors, GetAgentAccessResponses, GetAgentStatusData, GetAgentStatusErrors, GetAgentStatusResponses, GetAiLimitData, GetAiLimitErrors, GetAiLimitResponses, GetAiStatusData, GetAiStatusErrors, GetAiStatusResponses, GetBrandingData, GetBrandingErrors, GetBrandingResponses, GetChatConversationData, GetChatConversationErrors, GetChatConversationResponses, GetChatStatusData, GetChatStatusErrors, GetChatStatusResponses, GetDeviceLoginData, GetDeviceLoginErrors, GetDeviceLoginResponses, GetDiagnosisData, GetDiagnosisErrors, GetDiagnosisResponses, GetIdleStopPolicyData, GetIdleStopPolicyErrors, GetIdleStopPolicyResponses, GetJobData, GetJobErrors, GetJobResponses, GetJobRunLogData, GetJobRunLogErrors, GetJobRunLogResponses, GetPlanData, GetPlanErrors, GetPlanResponses, GetPreviewOptionsData, GetPreviewOptionsErrors, GetPreviewOptionsResponses, GetRawFileData, GetRawFileErrors, GetRawFileResponses, GetSharingData, GetSharingErrors, GetSharingResponses, GetStorageData, GetStorageErrors, GetStorageResponses, GetWorkspaceData, GetWorkspaceErrors, GetWorkspaceLogsData, GetWorkspaceLogsErrors, GetWorkspaceLogsResponses, GetWorkspacePreviewsData, GetWorkspacePreviewsErrors, GetWorkspacePreviewsResponses, GetWorkspaceResponses, GetWorkspaceThumbnailData, GetWorkspaceThumbnailErrors, GetWorkspaceThumbnailResponses, ImportWorkspacesData, ImportWorkspacesErrors, ImportWorkspacesResponses, ListChatConversationsData, ListChatConversationsErrors, ListChatConversationsResponses, ListConnectorsData, ListConnectorsErrors, ListConnectorsResponses, ListEnginesData, ListEnginesErrors, ListEnginesResponses, ListEnvironmentsData, ListEnvironmentsErrors, ListEnvironmentsResponses, ListFilesData, ListFilesErrors, ListFilesResponses, ListJobsData, ListJobsErrors, ListJobsResponses, ListMemoriesData, ListMemoriesErrors, ListMemoriesResponses, ListPlansData, ListPlansErrors, ListPlansResponses, ListSecretNamesData, ListSecretNamesErrors, ListSecretNamesResponses, ListSecretsData, ListSecretsErrors, ListSecretsResponses, ListSharedData, ListSharedErrors, ListSharedResponses, ListSizesData, ListSizesErrors, ListSizesResponses, ListTemplatesData, ListTemplatesErrors, ListTemplatesResponses, ListTokensData, ListTokensErrors, ListTokensResponses, ListWorkspaceEventsData, ListWorkspaceEventsErrors, ListWorkspaceEventsResponses, ListWorkspacesData, ListWorkspacesErrors, ListWorkspacesResponses, LocalLoginData, LocalLoginErrors, LocalLoginResponses, LogoutData, LogoutErrors, LogoutResponses, MeData, MeErrors, MeResponses, NewPreviewsWebhookData, NewPreviewsWebhookErrors, NewPreviewsWebhookResponses, NewWorkspaceFoldersData, NewWorkspaceFoldersErrors, NewWorkspaceFoldersResponses, PauseJobData, PauseJobErrors, PauseJobResponses, PollDeviceLoginData, PollDeviceLoginErrors, PollDeviceLoginResponses, PreviewImportWorkspacesData, PreviewImportWorkspacesErrors, PreviewImportWorkspacesResponses, PreviewPlacementData, PreviewPlacementErrors, PreviewPlacementResponses, PreviewScheduleData, PreviewScheduleErrors, PreviewScheduleResponses, PutTemplateData, PutTemplateErrors, PutTemplateResponses, ReasonCopyData, ReasonCopyErrors, ReasonCopyResponses, RedeployWorkspaceData, RedeployWorkspaceErrors, RedeployWorkspaceResponses, RejectPlanData, RejectPlanErrors, RejectPlanResponses, RemoveJobConnectorsData, RemoveJobConnectorsErrors, RemoveJobConnectorsResponses, RemoveWorkspaceThumbnailData, RemoveWorkspaceThumbnailErrors, RemoveWorkspaceThumbnailResponses, RestartWorkspaceData, RestartWorkspaceErrors, RestartWorkspaceResponses, ResumeChatReplyData, ResumeChatReplyErrors, ResumeChatReplyResponse, ResumeChatReplyResponses, ResumeJobData, ResumeJobErrors, ResumeJobResponses, RevokeAgentAccessData, RevokeAgentAccessErrors, RevokeAgentAccessResponses, RevokeTokenData, RevokeTokenErrors, RevokeTokenResponses, RunJobData, RunJobErrors, RunJobResponses, SaveRawFileData, SaveRawFileErrors, SaveRawFileResponses, SearchDirectoryData, SearchDirectoryErrors, SearchDirectoryResponses, SendChatMessageData, SendChatMessageErrors, SendChatMessageResponse, SendChatMessageResponses, ServerInfoData, ServerInfoErrors, ServerInfoResponses, SetAgentSettingsData, SetAgentSettingsErrors, SetAgentSettingsResponses, SetJobEnvData, SetJobEnvErrors, SetJobEnvResponses, SetJobSizeData, SetJobSizeErrors, SetJobSizeResponses, SetSharingData, SetSharingErrors, SetSharingResponses, SetWorkspaceApiAccessData, SetWorkspaceApiAccessErrors, SetWorkspaceApiAccessResponses, SetWorkspaceEnvData, SetWorkspaceEnvErrors, SetWorkspaceEnvResponses, SetWorkspaceFoldersData, SetWorkspaceFoldersErrors, SetWorkspaceFoldersResponses, SetWorkspaceIdleStopData, SetWorkspaceIdleStopErrors, SetWorkspaceIdleStopResponses, SetWorkspaceLaunchData, SetWorkspaceLaunchErrors, SetWorkspaceLaunchResponses, SetWorkspacePreviewsData, SetWorkspacePreviewsErrors, SetWorkspacePreviewsResponses, SetWorkspacePreviewsWebhookData, SetWorkspacePreviewsWebhookErrors, SetWorkspacePreviewsWebhookResponses, SetWorkspaceSizeData, SetWorkspaceSizeErrors, SetWorkspaceSizeResponses, SetWorkspaceSourceTokenData, SetWorkspaceSourceTokenErrors, SetWorkspaceSourceTokenResponses, SetWorkspaceThumbnailData, SetWorkspaceThumbnailErrors, SetWorkspaceThumbnailResponses, SetWorkspaceTrustData, SetWorkspaceTrustErrors, SetWorkspaceTrustResponses, StartDeviceLoginData, StartDeviceLoginErrors, StartDeviceLoginResponses, StartJobSampleData, StartJobSampleErrors, StartJobSampleResponses, StartSampleData, StartSampleErrors, StartSampleResponses, StartWorkspaceData, StartWorkspaceErrors, StartWorkspaceResponses, StopChatReplyData, StopChatReplyErrors, StopChatReplyResponses, StopWorkspaceData, StopWorkspaceErrors, StopWorkspaceResponses, StreamWorkspaceLogsData, StreamWorkspaceLogsErrors, StreamWorkspaceLogsResponse, StreamWorkspaceLogsResponses, StreamWorkspaceStepLogData, StreamWorkspaceStepLogErrors, StreamWorkspaceStepLogResponses, SuggestAgentRequestData, SuggestAgentRequestErrors, SuggestAgentRequestResponses, UpdateJobData, UpdateJobErrors, UpdateJobResponses, UpdateSecretData, UpdateSecretErrors, UpdateSecretResponses, UploadArchiveData, UploadArchiveErrors, UploadArchiveResponses, WarmFilesData, WarmFilesErrors, WarmFilesResponses } from './types.gen';
 
 export type Options<TData extends TDataShape = TDataShape, ThrowOnError extends boolean = boolean, TResponse = unknown> = Options2<TData, ThrowOnError, TResponse> & {
     /**
@@ -105,6 +105,123 @@ export const askAdmin = <ThrowOnError extends boolean = false>(options: Options<
             type: 'apiKey'
         }, { scheme: 'bearer', type: 'http' }],
     url: '/api/admin/ai/ask',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * AI spending limits (platform admins)
+ *
+ * Every limit stored in the LLM serving pack: the default, each group's and each person's. Changed in the LLM serving pack with your own sign-in: the pack decides, and its refusal comes back with its status. Needs a browser session, and AI running as each person.
+ */
+export const adminListAiLimits = <ThrowOnError extends boolean = false>(options?: Options<AdminListAiLimitsData, ThrowOnError>): RequestResult<AdminListAiLimitsResponses, AdminListAiLimitsErrors, ThrowOnError> => (options?.client ?? client).get<AdminListAiLimitsResponses, AdminListAiLimitsErrors, ThrowOnError>({
+    security: [{
+            in: 'cookie',
+            name: '__Host-javo_session',
+            type: 'apiKey'
+        }],
+    url: '/api/admin/ai/limits',
+    ...options
+});
+
+/**
+ * Remove the default AI spending limit (platform admins)
+ *
+ * Answers 204 whether or not one was stored. Changed in the LLM serving pack with your own sign-in: the pack decides, and its refusal comes back with its status. Needs a browser session, and AI running as each person.
+ */
+export const adminDeleteAiLimitDefault = <ThrowOnError extends boolean = false>(options?: Options<AdminDeleteAiLimitDefaultData, ThrowOnError>): RequestResult<AdminDeleteAiLimitDefaultResponses, AdminDeleteAiLimitDefaultErrors, ThrowOnError> => (options?.client ?? client).delete<AdminDeleteAiLimitDefaultResponses, AdminDeleteAiLimitDefaultErrors, ThrowOnError>({
+    security: [{
+            in: 'cookie',
+            name: '__Host-javo_session',
+            type: 'apiKey'
+        }],
+    url: '/api/admin/ai/limits/default',
+    ...options
+});
+
+/**
+ * Set the default AI spending limit (platform admins)
+ *
+ * The limit of everyone with no limit of their own or of a group. A decimal amount in US dollars, such as "10" or "10.50", or null for an entry that says no limit. Changed in the LLM serving pack with your own sign-in: the pack decides, and its refusal comes back with its status. Needs a browser session, and AI running as each person.
+ */
+export const adminSetAiLimitDefault = <ThrowOnError extends boolean = false>(options: Options<AdminSetAiLimitDefaultData, ThrowOnError>): RequestResult<AdminSetAiLimitDefaultResponses, AdminSetAiLimitDefaultErrors, ThrowOnError> => (options.client ?? client).put<AdminSetAiLimitDefaultResponses, AdminSetAiLimitDefaultErrors, ThrowOnError>({
+    security: [{
+            in: 'cookie',
+            name: '__Host-javo_session',
+            type: 'apiKey'
+        }],
+    url: '/api/admin/ai/limits/default',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * Remove a group's AI spending limit (platform admins)
+ *
+ * The group is a query value, so a group path such as /org/team-a needs no escaping of its own. Answers 204 whether or not one was stored. Changed in the LLM serving pack with your own sign-in: the pack decides, and its refusal comes back with its status. Needs a browser session, and AI running as each person.
+ */
+export const adminDeleteAiLimitGroup = <ThrowOnError extends boolean = false>(options: Options<AdminDeleteAiLimitGroupData, ThrowOnError>): RequestResult<AdminDeleteAiLimitGroupResponses, AdminDeleteAiLimitGroupErrors, ThrowOnError> => (options.client ?? client).delete<AdminDeleteAiLimitGroupResponses, AdminDeleteAiLimitGroupErrors, ThrowOnError>({
+    security: [{
+            in: 'cookie',
+            name: '__Host-javo_session',
+            type: 'apiKey'
+        }],
+    url: '/api/admin/ai/limits/groups',
+    ...options
+});
+
+/**
+ * Set a group's AI spending limit (platform admins)
+ *
+ * A person in several groups gets the highest of their groups' limits. A decimal amount in US dollars, such as "10" or "10.50", or null for an entry that says no limit. Changed in the LLM serving pack with your own sign-in: the pack decides, and its refusal comes back with its status. Needs a browser session, and AI running as each person.
+ */
+export const adminSetAiLimitGroup = <ThrowOnError extends boolean = false>(options: Options<AdminSetAiLimitGroupData, ThrowOnError>): RequestResult<AdminSetAiLimitGroupResponses, AdminSetAiLimitGroupErrors, ThrowOnError> => (options.client ?? client).put<AdminSetAiLimitGroupResponses, AdminSetAiLimitGroupErrors, ThrowOnError>({
+    security: [{
+            in: 'cookie',
+            name: '__Host-javo_session',
+            type: 'apiKey'
+        }],
+    url: '/api/admin/ai/limits/groups',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * Remove a person's AI spending limit (platform admins)
+ *
+ * The subject is a query value. Answers 204 whether or not one was stored. Changed in the LLM serving pack with your own sign-in: the pack decides, and its refusal comes back with its status. Needs a browser session, and AI running as each person.
+ */
+export const adminDeleteAiLimitPerson = <ThrowOnError extends boolean = false>(options: Options<AdminDeleteAiLimitPersonData, ThrowOnError>): RequestResult<AdminDeleteAiLimitPersonResponses, AdminDeleteAiLimitPersonErrors, ThrowOnError> => (options.client ?? client).delete<AdminDeleteAiLimitPersonResponses, AdminDeleteAiLimitPersonErrors, ThrowOnError>({
+    security: [{
+            in: 'cookie',
+            name: '__Host-javo_session',
+            type: 'apiKey'
+        }],
+    url: '/api/admin/ai/limits/people',
+    ...options
+});
+
+/**
+ * Set a person's AI spending limit (platform admins)
+ *
+ * A person's own limit wins over their groups' and the default. A decimal amount in US dollars, such as "10" or "10.50", or null for an entry that says no limit. Changed in the LLM serving pack with your own sign-in: the pack decides, and its refusal comes back with its status. Needs a browser session, and AI running as each person.
+ */
+export const adminSetAiLimitPerson = <ThrowOnError extends boolean = false>(options: Options<AdminSetAiLimitPersonData, ThrowOnError>): RequestResult<AdminSetAiLimitPersonResponses, AdminSetAiLimitPersonErrors, ThrowOnError> => (options.client ?? client).put<AdminSetAiLimitPersonResponses, AdminSetAiLimitPersonErrors, ThrowOnError>({
+    security: [{
+            in: 'cookie',
+            name: '__Host-javo_session',
+            type: 'apiKey'
+        }],
+    url: '/api/admin/ai/limits/people',
     ...options,
     headers: {
         'Content-Type': 'application/json',
@@ -677,6 +794,21 @@ export const aiFeedback = <ThrowOnError extends boolean = false>(options: Option
         'Content-Type': 'application/json',
         ...options.headers
     }
+});
+
+/**
+ * Your AI spend this month and your limit
+ *
+ * Read from the LLM serving pack with your own sign-in when AI runs as each person, and kept a few seconds. Otherwise enabled is false.
+ */
+export const getAiLimit = <ThrowOnError extends boolean = false>(options?: Options<GetAiLimitData, ThrowOnError>): RequestResult<GetAiLimitResponses, GetAiLimitErrors, ThrowOnError> => (options?.client ?? client).get<GetAiLimitResponses, GetAiLimitErrors, ThrowOnError>({
+    security: [{
+            in: 'cookie',
+            name: '__Host-javo_session',
+            type: 'apiKey'
+        }, { scheme: 'bearer', type: 'http' }],
+    url: '/api/ai/limit',
+    ...options
 });
 
 /**

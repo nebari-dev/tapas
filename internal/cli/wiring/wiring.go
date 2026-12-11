@@ -593,10 +593,20 @@ func PersonModels(c config.AICfg, db *store.Store, broker *agenttoken.Broker) (*
 		return nil, errors.New("ai.identity person: no agent token broker; agentTokens.enabled is required")
 	}
 	return &personmodels.Source{
-		Rows: db.PersonModels(), Pack: &packapi.Client{BaseURL: c.Person.KeyManagerURL}, Tokens: broker,
+		Rows: db.PersonModels(), Pack: PackAPI(c), Tokens: broker,
 		Service: c.Person.Service, MaxAge: personmodels.RefreshAge, Hidden: c.Person.HiddenModels,
 		Failures: telemetry.NewModelListRefreshes(),
 	}, nil
+}
+
+// PackAPI is the client of the pack's key manager at ai.person.keyManagerURL
+// in person mode (AI on), for the model list and the limit routes
+// (gateway.Config.PackAPI); nil in shared mode or with AI off.
+func PackAPI(c config.AICfg) *packapi.Client {
+	if !c.Enabled || !c.PersonMode() {
+		return nil
+	}
+	return &packapi.Client{BaseURL: c.Person.KeyManagerURL}
 }
 
 // JobModels is authn.Authenticator.JobModels in person mode: a job may call

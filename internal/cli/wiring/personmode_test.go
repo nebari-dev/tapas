@@ -270,3 +270,23 @@ func TestJobModelsFollowTheJobsTemplate(t *testing.T) {
 		t.Fatalf("JobModels on a closed store = %q, %v, %v; want an error", agent, ok, err)
 	}
 }
+
+// The key manager client for the limit routes is built in person mode
+// only, at ai.person.keyManagerURL; shared mode, a default install and AI
+// off get none, so the limit routes stay off.
+func TestPackAPIFollowsTheIdentity(t *testing.T) {
+	for _, tc := range identities() {
+		t.Run(tc.name, func(t *testing.T) {
+			got := PackAPI(tc.cfg)
+			if !tc.person {
+				if got != nil {
+					t.Fatalf("PackAPI = %#v, want nil", got)
+				}
+				return
+			}
+			if got == nil || got.BaseURL != tc.cfg.Person.KeyManagerURL || got.HTTP != nil {
+				t.Fatalf("PackAPI = %#v, want a client at %q", got, tc.cfg.Person.KeyManagerURL)
+			}
+		})
+	}
+}

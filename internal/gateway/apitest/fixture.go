@@ -37,6 +37,7 @@ import (
 
 	"github.com/nebari-dev/javo/internal/ai"
 	"github.com/nebari-dev/javo/internal/ai/aisettings"
+	"github.com/nebari-dev/javo/internal/ai/packapi"
 	"github.com/nebari-dev/javo/internal/ai/provider"
 	"github.com/nebari-dev/javo/internal/auth/local"
 	"github.com/nebari-dev/javo/internal/auth/session"
@@ -276,8 +277,10 @@ type Options struct {
 	// PersonPack turns person mode on, as the gateway command wires it: the
 	// gateway gets a model list source (Fixture.PersonModels, Config.PersonModels)
 	// over this key manager, with the broker for AIConfig.Person.Service and
-	// AIConfig.Person.HiddenModels. It needs AIConfig in person mode and
-	// AgentTokens with that service. nil is shared mode.
+	// AIConfig.Person.HiddenModels, and a key manager client
+	// (Config.PackAPI) at AIConfig.Person.KeyManagerURL for the limit
+	// routes. It needs AIConfig in person mode and AgentTokens with that
+	// service. nil is shared mode.
 	PersonPack personmodels.Lister
 	// InternalHost is Config.InternalHost, the host pods call the gateway at.
 	InternalHost string
@@ -455,6 +458,7 @@ func New(t *testing.T, o Options, objs ...any) *Fixture {
 		}
 	}
 	var personModels *personmodels.Source
+	var packAPI *packapi.Client
 	if o.PersonPack != nil {
 		if broker == nil || o.AIConfig == nil || !o.AIConfig.PersonMode() {
 			t.Fatal("apitest: PersonPack needs AIConfig in person mode and AgentTokens")
@@ -463,6 +467,7 @@ func New(t *testing.T, o Options, objs ...any) *Fixture {
 			Rows: db.PersonModels(), Pack: o.PersonPack, Tokens: broker,
 			Service: o.AIConfig.Person.Service, Hidden: o.AIConfig.Person.HiddenModels,
 		}
+		packAPI = &packapi.Client{BaseURL: o.AIConfig.Person.KeyManagerURL}
 	}
 	if o.Memory != nil && o.AgentModel != nil {
 		o.AgentModel.Memory, o.AgentModel.Recall = o.Memory, agentproxy.NewRecallCache()
@@ -505,7 +510,7 @@ func New(t *testing.T, o Options, objs ...any) *Fixture {
 		ConnectorTokens: o.ConnectorTokens, ConnectorPolicy: checker, JobPolicy: jobRules, ConnectorHTTP: o.ConnectorHTTP, ConnectorVault: vlt, ConnectorSignIn: signInOf(signIn),
 		AppAddr: o.AppAddr, ChatOff: o.ChatOff, ChatStartOnHome: !o.NoChatStartOnHome, Activity: o.Activity,
 		AgentTokens: broker, JobModels: o.JobModels, Frames: o.Frames, InternalHost: o.InternalHost,
-		PersonModels: personModels,
+		PersonModels: personModels, PackAPI: packAPI,
 	})
 	return &Fixture{AI: live, Connectors: conns, Vault: vlt, ConnectorPolicy: connPolicy, T: t, Client: c, Db: db, People: people, Store: sessions, Tokens: tokens, Srv: srv, Revalidator: rv, AgentTokens: broker, PersonModels: personModels, secure: o.Urls.SecureCookies(o.Secure),
 		o: o, roles: roles, placement: pl, groupsMaxAge: api.Tokens.GroupsMaxAge.Duration}
