@@ -267,6 +267,8 @@ type Options struct {
 	AgentTokenServices []agenttoken.Service
 	// Frames is Config.Frames, the frames section (defaults not applied).
 	Frames config.FramesCfg
+	// JobModels is Config.JobModels (person mode); nil admits no job.
+	JobModels func(ctx context.Context, job string) (agent string, ok bool, err error)
 	// InternalHost is Config.InternalHost, the host pods call the gateway at.
 	InternalHost string
 }
@@ -482,7 +484,7 @@ func New(t *testing.T, o Options, objs ...any) *Fixture {
 		TrustedAgents: !o.NoTrustedAgents, DeviceLoginOff: o.NoDeviceLogin, Connectors: conns,
 		ConnectorTokens: o.ConnectorTokens, ConnectorPolicy: checker, JobPolicy: jobRules, ConnectorHTTP: o.ConnectorHTTP, ConnectorVault: vlt, ConnectorSignIn: signInOf(signIn),
 		AppAddr: o.AppAddr, ChatOff: o.ChatOff, ChatStartOnHome: !o.NoChatStartOnHome, Activity: o.Activity,
-		AgentTokens: broker, Frames: o.Frames, InternalHost: o.InternalHost,
+		AgentTokens: broker, JobModels: o.JobModels, Frames: o.Frames, InternalHost: o.InternalHost,
 	})
 	return &Fixture{AI: live, Connectors: conns, Vault: vlt, ConnectorPolicy: connPolicy, T: t, Client: c, Db: db, People: people, Store: sessions, Tokens: tokens, Srv: srv, Revalidator: rv, AgentTokens: broker, secure: o.Urls.SecureCookies(o.Secure),
 		o: o, roles: roles, placement: pl, groupsMaxAge: api.Tokens.GroupsMaxAge.Duration}
