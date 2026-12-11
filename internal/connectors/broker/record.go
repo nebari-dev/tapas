@@ -11,19 +11,24 @@ import (
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/nebari-dev/javo/internal/model"
+	"github.com/nebari-dev/javo/internal/reasons"
 	"github.com/nebari-dev/javo/internal/store"
 )
 
 // How a call ended, for its audit row.
 const (
-	outcomeOK            = "ok"
-	outcomeToolError     = "tool_error"
-	outcomeDeniedToken   = "denied_token"
-	outcomeDeniedAuthz   = "denied_authz"
-	outcomeDeniedPolicy  = "denied_policy"
-	outcomeNotConnected  = "not_connected"
-	outcomeUpstreamError = "upstream_error"
-	outcomeTimeout       = "timeout"
+	outcomeOK           = "ok"
+	outcomeToolError    = "tool_error"
+	outcomeDeniedToken  = "denied_token"
+	outcomeDeniedAuthz  = "denied_authz"
+	outcomeDeniedPolicy = "denied_policy"
+	outcomeNotConnected = "not_connected"
+	// outcomeDeniedNotConnected is a job's call refused for a lapsed
+	// connection: a refusal of the run, where a person's call is
+	// not_connected.
+	outcomeDeniedNotConnected = "denied_not_connected"
+	outcomeUpstreamError      = "upstream_error"
+	outcomeTimeout            = "timeout"
 	// outcomeConnectorChanged: an approved call whose connector moved or was
 	// made again since it was asked.
 	outcomeConnectorChanged = "connector_changed"
@@ -59,17 +64,76 @@ type callDetail struct {
 	// connector; absent when it was not narrowed.
 	UpstreamCalls int   `json:"upstreamCalls,omitempty"`
 	Ms            int64 `json:"ms"`
+	// Job and Run are the row ids of the job and run a job's call was made
+	// for, once grantRun found the run to be the job's. JobPolicy is the job's
+	// own rules' effect and JobPolicyRules the titles of the rules that
+	// decided it; Policy above is the org policy's. All are absent for
+	// every other call, so its detail is what it was before jobs.
+	Job            string   `json:"job,omitempty"`
+	Run            string   `json:"run,omitempty"`
+	JobPolicy      string   `json:"jobPolicy,omitempty"`
+	JobPolicyRules []string `json:"jobPolicyRules,omitempty"`
 }
 
 // record writes the call's audit row once its outcome is known and returns
 // the answer to give. When the row cannot be written, res is withheld and
-// the call answers an error (D19).
+// the call answers an error (D19). A job's call Tapas refused is also
+// recorded against its run (refuse).
 func (b *Broker) record(ctx context.Context, c *call, res *sdk.CallToolResult) *sdk.CallToolResult {
+	b.refuse(ctx, c, res)
 	if b.appendRow(ctx, c) != nil {
 		return errorResult(c, c.outcome, serverError)
 	}
 	return res
 }
+
+// refuse records a job's call Tapas refused against its run, with the text
+// the call was answered with: every outcome starting denied_ (a call its
+// grant or a rule did not allow, a tool the connector does not offer, a
+// lapsed connection). A connector's
+// own failure (a tool error, a timeout, no answer) and Tapas failing to
+// check the call are not refusals, and a call not yet found to be a run of
+// the job (c.job nil) is not recorded against any run. A row that cannot
+// be written is logged: the call stays refused and its audit row records
+// it.
+func (b *Broker) refuse(ctx context.Context, c *call, res *sdk.CallToolResult) {
+	reason, ok := refusalReason(c)
+	if !ok || b.c.Jobs == nil {
+		return
+	}
+	var message string
+	if res != nil && len(res.Content) == 1 {
+		if t, ok := res.Content[0].(*sdk.TextContent); ok {
+			message = t.Text
+		}
+	}
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), auditTimeout)
+	defer cancel()
+	r := model.RunRefusal{
+		JobID: c.job.grant.Job.ID, RunID: c.job.grant.Run.ID, Attempt: c.caller.Job.Attempt, At: b.c.Now(),
+		Reason: string(reason), Tool: c.name, Message: message,
+	}
+	if err := b.c.Jobs.Refuse(ctx, r); err != nil {
+		slog.Error("record a job's refused call", "job", r.JobID, "run", r.RunID, "tool", r.Tool, "outcome", c.outcome, "err", err)
+	}
+}
+
+// refusalReason is the run reason of a job's call Tapas refused; false for
+// any other call.
+func refusalReason(c *call) (reasons.Code, bool) {
+	switch {
+	case c.job == nil || c.caller.Job == nil:
+		return "", false
+	case c.outcome == outcomeDeniedNotConnected:
+		return reasons.ConnectorNotConnected, true
+	case strings.HasPrefix(c.outcome, deniedPrefix):
+		return reasons.ConnectorCallRefused, true
+	}
+	return "", false
+}
+
+// deniedPrefix starts every outcome of a call Tapas refused.
+const deniedPrefix = "denied_"
 
 // appendRow writes c's audit row; a failure is logged and returned.
 func (b *Broker) appendRow(ctx context.Context, c *call) error {
@@ -96,6 +160,10 @@ func auditRow(c *call, now time.Time) store.AuditEvent {
 		Plan: c.plan, Policy: string(c.decision.Effect), PolicyRules: c.decision.Rules, PolicyRevision: c.decision.Revision,
 		UpstreamCalls: c.upstreamCalls, Ms: now.Sub(c.started).Milliseconds(),
 	}
+	if j := c.job; j != nil {
+		d.Job, d.Run = j.grant.Job.ID, j.grant.Run.ID
+		d.JobPolicy, d.JobPolicyRules = string(c.jobDecision.Effect), c.jobDecision.Rules
+	}
 	if app := c.caller.Token.App; app != nil {
 		d.Agent = app.Name
 	}
@@ -103,6 +171,6 @@ func auditRow(c *call, now time.Time) store.AuditEvent {
 	return store.AuditEvent{
 		Actor: who, Via: via, Action: actionCall, ObjectKind: "connector",
 		ObjectName: c.conn.Slug, ObjectID: c.conn.ID, ObjectOwner: c.caller.Principal.ID,
-		Allowed: !strings.HasPrefix(c.outcome, "denied_"), Detail: detail,
+		Allowed: !strings.HasPrefix(c.outcome, deniedPrefix), Detail: detail,
 	}
 }

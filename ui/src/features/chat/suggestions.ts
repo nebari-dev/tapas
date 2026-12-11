@@ -1,4 +1,4 @@
-import { CalendarDays, ChartColumn, ClipboardCheck, PanelLeft, type LucideIcon } from 'lucide-react'
+import { Calendar, ChartColumn, ClipboardCheck, PanelLeft, type LucideIcon } from 'lucide-react'
 
 /** A prompt suggestion under a new chat's composer: choosing it fills the composer. */
 export interface Suggestion {
@@ -11,27 +11,27 @@ export interface Suggestion {
 
 export const SUGGESTIONS: Suggestion[] = [
   {
-    label: 'Build a request board',
+    label: 'Build a deal pipeline board',
     icon: PanelLeft,
     tone: 'blue',
-    prompt: 'Build me a board app for team requests, with columns for New, In progress and Done, and cards I can drag between them.',
+    prompt: 'Build me a deal pipeline board app, with columns for Lead, Qualified, Proposal and Won, and cards I can drag between them.',
   },
   {
-    label: 'Build a review checklist',
+    label: 'Build a deal scorecard',
     icon: ClipboardCheck,
     tone: 'amber',
-    prompt: 'Build me a review checklist app: a list of checks with owners, a status for each, and a summary of what is left.',
+    prompt: 'Build me a deal scorecard app: score each deal against a list of criteria, with a total for each and a ranking of all of them.',
   },
   {
-    label: 'Build a team calendar',
-    icon: CalendarDays,
+    label: 'Build a meeting scheduler',
+    icon: Calendar,
     tone: 'green',
-    prompt: 'Build me a team calendar app that shows who is out and what is due each week, from a CSV in my home folder.',
+    prompt: 'Build me a meeting scheduler app: people mark the times they are free, and it shows the slots that work for everyone.',
   },
   {
-    label: 'Build a sales chart',
+    label: 'Build a pricing calculator',
     icon: ChartColumn,
     tone: 'navy',
-    prompt: 'Build me an app that charts sales by month from a CSV in my home folder, with a filter by region.',
+    prompt: 'Build me a pricing calculator app: pick a plan, the number of seats and a discount, and see the monthly and yearly price.',
   },
 ]

@@ -119,6 +119,15 @@ function Suggestions() {
   )
 }
 
+/**
+ * The mark over a new chat: a closed ring until the composer holds text, then
+ * the open, drifting one. It closes again when the text is cleared.
+ */
+function IntroMark() {
+  const { textInput } = usePromptInputController()
+  return <BrandLogo mark={textInput.value === '' ? 'done' : 'idle'} />
+}
+
 export function ChatHome() {
   const status = useChatStatus()
   const agent = useAgentStatus()
@@ -191,39 +200,41 @@ export function ChatHome() {
   }
 
   return (
-    <div className={`chat ${id ? 'chat-open' : 'chat-empty'}`}>
-      {id ? (
-        <Suspense
-          fallback={
-            <>
-              <ChatHeader title={first?.id === id ? titleOf(first.text) : ''} />
-              <div className="chat-log">{first?.id !== id && <div className="chat-column"><ChatSkeleton /></div>}</div>
-            </>
-          }
-        >
-          <ChatSession key={id} id={id} first={first?.id === id ? first.text : undefined} onControls={onControls} />
-        </Suspense>
-      ) : (
-        <div className="chat-intro">
-          <div className="chat-mark" aria-hidden="true">
-            <BrandLogo mark="idle" />
-          </div>
-          <h1 className="chat-hello">How can I help?</h1>
-        </div>
-      )}
-      <div className="chat-dock">
-        {noModel ? (
-          <Banner tone="info" title="Pi needs a model before it can chat.">
-            Add your own model key in <Link to="/settings/secrets">Settings</Link>, or ask an admin to set one for everyone.
-          </Banner>
+    <PromptInputProvider initialInput={id ? '' : prefill}>
+      <div className={`chat ${id ? 'chat-open' : 'chat-empty'}`}>
+        {id ? (
+          <Suspense
+            fallback={
+              <>
+                <ChatHeader title={first?.id === id ? titleOf(first.text) : ''} />
+                <div className="chat-log">{first?.id !== id && <div className="chat-column"><ChatSkeleton /></div>}</div>
+              </>
+            }
+          >
+            <ChatSession key={id} id={id} first={first?.id === id ? first.text : undefined} onControls={onControls} />
+          </Suspense>
         ) : (
-          <PromptInputProvider initialInput={id ? '' : prefill}>
-            <Composer controls={id ? (controls ?? LOADING) : undefined} focus={!id && prefill !== ''} onSend={send} />
-            {!id && <Suggestions />}
-          </PromptInputProvider>
+          <div className="chat-intro">
+            <div className="chat-mark" aria-hidden="true">
+              <IntroMark />
+            </div>
+            <h1 className="chat-hello">How can I help?</h1>
+          </div>
         )}
+        <div className="chat-dock">
+          {noModel ? (
+            <Banner tone="info" title="Pi needs a model before it can chat.">
+              Add your own model key in <Link to="/settings/secrets">Settings</Link>, or ask an admin to set one for everyone.
+            </Banner>
+          ) : (
+            <>
+              <Composer controls={id ? (controls ?? LOADING) : undefined} focus={!id && prefill !== ''} onSend={send} />
+              {!id && <Suggestions />}
+            </>
+          )}
+        </div>
       </div>
-    </div>
+    </PromptInputProvider>
   )
 }
 

@@ -106,6 +106,13 @@ type Fixture struct {
 	// Options.AgentTokens; nil otherwise (the switch off).
 	AgentTokens *agenttoken.Broker
 	secure      bool
+	// o, roles, placement and groupsMaxAge are what New built the gateway
+	// with, for the parts a test builds again as the gateway does
+	// (jobplans.go).
+	o            Options
+	roles        config.Roles
+	placement    placement.Placement
+	groupsMaxAge time.Duration
 }
 
 // noneRules are connector policy rules that deny nothing: rules that
@@ -207,6 +214,10 @@ type Options struct {
 	// ConnectorRules is the directory of the rules connector calls are
 	// checked against, loaded once; "" is rules that deny nothing.
 	ConnectorRules string
+	// JobRules gives the gateway the built-in job rule templates
+	// (opa.NewJobRules), as the gateway command does with connectors on;
+	// without it every job plan answers that its rules cannot be checked.
+	JobRules bool
 	// AgentModel serves the coding agents' model endpoint.
 	AgentModel *agentproxy.Proxy
 	// Memory, when set, is the memory store of the agent model endpoint's
@@ -406,6 +417,14 @@ func New(t *testing.T, o Options, objs ...any) *Fixture {
 		_ = connPolicy.Reload(context.Background()) // rules that do not load deny: some tests mean that
 		checker = connPolicy
 	}
+	var jobRules connpolicy.JobChecker // nil, not a nil *opa.JobRules, while off
+	if o.JobRules {
+		r, err := opa.NewJobRules(opa.JobConfig{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		jobRules = r
+	}
 	if o.AgentTokens != nil {
 		key, err := secrets.NewKey()
 		if err != nil {
@@ -461,11 +480,12 @@ func New(t *testing.T, o Options, objs ...any) *Fixture {
 		NetworkPolicy: policy, Engines: o.Engines, ContainerImages: o.Images, Ready: o.Ready, PreviewsEnabled: o.Previews, Thumbnails: o.Thumbnails, PreviewsMaxPerApp: o.PreviewsMax, CodeHosts: o.CodeHosts, Backups: o.Backups,
 		Environments: o.Environments, PublicHost: o.PublicHost, PixiImage: o.PixiImage, LockAgents: o.LockAgents,
 		TrustedAgents: !o.NoTrustedAgents, DeviceLoginOff: o.NoDeviceLogin, Connectors: conns,
-		ConnectorTokens: o.ConnectorTokens, ConnectorPolicy: checker, ConnectorHTTP: o.ConnectorHTTP, ConnectorVault: vlt, ConnectorSignIn: signInOf(signIn),
+		ConnectorTokens: o.ConnectorTokens, ConnectorPolicy: checker, JobPolicy: jobRules, ConnectorHTTP: o.ConnectorHTTP, ConnectorVault: vlt, ConnectorSignIn: signInOf(signIn),
 		AppAddr: o.AppAddr, ChatOff: o.ChatOff, ChatStartOnHome: !o.NoChatStartOnHome, Activity: o.Activity,
 		AgentTokens: broker, Frames: o.Frames, InternalHost: o.InternalHost,
 	})
-	return &Fixture{AI: live, Connectors: conns, Vault: vlt, ConnectorPolicy: connPolicy, T: t, Client: c, Db: db, People: people, Store: sessions, Tokens: tokens, Srv: srv, Revalidator: rv, AgentTokens: broker, secure: o.Urls.SecureCookies(o.Secure)}
+	return &Fixture{AI: live, Connectors: conns, Vault: vlt, ConnectorPolicy: connPolicy, T: t, Client: c, Db: db, People: people, Store: sessions, Tokens: tokens, Srv: srv, Revalidator: rv, AgentTokens: broker, secure: o.Urls.SecureCookies(o.Secure),
+		o: o, roles: roles, placement: pl, groupsMaxAge: api.Tokens.GroupsMaxAge.Duration}
 }
 
 // signInOf keeps a nil sign-in a nil interface.

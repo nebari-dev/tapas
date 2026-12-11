@@ -11,6 +11,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -299,6 +300,106 @@ func TestThereIsNoFramesRoute(t *testing.T) {
 		h.ServeHTTP(w, httptest.NewRequest("POST", "http://helper"+p, strings.NewReader(`{}`)))
 		if w.Code != http.StatusNotFound {
 			t.Errorf("%s: %d, want 404", p, w.Code)
+		}
+	}
+}
+
+// A job's helper names its run on /mcp and nothing else does: whatever run
+// headers the client sends, in any case and however often, never reach the
+// upstream. With Run set, /mcp carries exactly the helper's own values;
+// every other route, and /mcp without Run, carries neither header.
+func TestOnlyTheHelperNamesTheRun(t *testing.T) {
+	var hdr http.Header
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hdr = r.Header.Clone()
+		_, _ = io.WriteString(w, `{"ok":true}`)
+	}))
+	t.Cleanup(srv.Close)
+	up, _ := url.Parse(srv.URL)
+	model := *up
+	model.Path = "/v1"
+
+	// The client's attempts: canonical, lower and upper case keys (as a
+	// handler may see them when built in-process), and repeated values.
+	dashes := http.Header{
+		"Tapas-Run":         {"client-run", "client-run-2"},
+		"tapas-run":         {"client-run-3"},
+		"TAPAS-RUN-ATTEMPT": {"client-pod"},
+		"Tapas-Run-Attempt": {"client-pod-2", "client-pod-3"},
+	}
+	// The same names with "_" for "-", which a proxy in front of the
+	// gateway may read as the dashed name.
+	underscores := http.Header{
+		"Tapas_Run":         {"client-run"},
+		"tapas_run":         {"client-run-2"},
+		"TAPAS_RUN_ATTEMPT": {"client-pod"},
+		"Tapas-Run_Attempt": {"client-pod-2"},
+		"Tapas_Run-Attempt": {"client-pod-3"},
+	}
+	tests := []struct {
+		name        string
+		client      http.Header
+		run         string
+		path        string
+		wantRun     []string
+		wantAttempt []string
+	}{
+		{"mcp with a run", dashes, "run-1", MCPPath, []string{"run-1"}, []string{"job-pod-abc"}},
+		{"mcp without a run", dashes, "", MCPPath, nil, nil},
+		{"api with a run", dashes, "run-1", "/api/me", nil, nil},
+		{"api without a run", dashes, "", "/api/me", nil, nil},
+		{"model with a run", dashes, "run-1", ModelPrefix + "/chat/completions", nil, nil},
+		{"model without a run", dashes, "", ModelPrefix + "/chat/completions", nil, nil},
+		{"mcp with a run, underscores", underscores, "run-1", MCPPath, []string{"run-1"}, []string{"job-pod-abc"}},
+		{"mcp without a run, underscores", underscores, "", MCPPath, nil, nil},
+		{"api with a run, underscores", underscores, "run-1", "/api/me", nil, nil},
+		{"model with a run, underscores", underscores, "run-1", ModelPrefix + "/chat/completions", nil, nil},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			hdr = nil
+			h := Handler(Config{
+				API: up, Token: "app-token", Model: &model, ModelKey: "model-key",
+				Run: tt.run, Attempt: "job-pod-abc", Log: quiet(),
+			})
+			req := httptest.NewRequest("POST", "http://helper"+tt.path, strings.NewReader(`{}`))
+			for k, v := range tt.client {
+				req.Header[k] = append([]string(nil), v...)
+			}
+			rec := httptest.NewRecorder()
+			h.ServeHTTP(rec, req)
+			if rec.Code != 200 || hdr == nil {
+				t.Fatalf("status %d, upstream reached: %v", rec.Code, hdr != nil)
+			}
+			if got := hdr.Values(RunHeader); !slices.Equal(got, tt.wantRun) {
+				t.Errorf("%s = %q, want %q", RunHeader, got, tt.wantRun)
+			}
+			if got := hdr.Values(AttemptHeader); !slices.Equal(got, tt.wantAttempt) {
+				t.Errorf("%s = %q, want %q", AttemptHeader, got, tt.wantAttempt)
+			}
+			// No other spelling of either name reaches the upstream.
+			for k, v := range hdr {
+				if k == RunHeader || k == AttemptHeader {
+					continue
+				}
+				n := strings.ReplaceAll(k, "_", "-")
+				if strings.EqualFold(n, RunHeader) || strings.EqualFold(n, AttemptHeader) {
+					t.Errorf("upstream got %q: %q", k, v)
+				}
+			}
+		})
+	}
+}
+
+// The helper's run headers are the names the gateway reads on /mcp.
+func TestRunHeaderNames(t *testing.T) {
+	tests := []struct{ got, want string }{
+		{RunHeader, "Tapas-Run"},
+		{AttemptHeader, "Tapas-Run-Attempt"},
+	}
+	for _, tt := range tests {
+		if tt.got != tt.want {
+			t.Errorf("header %q, want %q", tt.got, tt.want)
 		}
 	}
 }

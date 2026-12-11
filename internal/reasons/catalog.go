@@ -145,6 +145,13 @@ const (
 	RunLimitReached Code = "RunLimitReached"
 	Succeeded       Code = "Succeeded"
 	Running         Code = "Running"
+	// A run of a job with approved connector calls that Tapas refused a
+	// call of: the call itself (not on the list, a void grant, a rule, a
+	// changed connector), a lapsed connection, or an owner whose sign-in is
+	// too old for the job's token to be used.
+	ConnectorCallRefused  Code = "ConnectorCallRefused"
+	ConnectorNotConnected Code = "ConnectorNotConnected"
+	OwnerSignInNeeded     Code = "OwnerSignInNeeded"
 )
 
 // Job definition state codes.
@@ -709,6 +716,21 @@ var catalog = []Reason{
 		Todo:  "Nothing to do. You can leave this page.",
 		Blame: "Nothing is wrong.",
 		Who:   "Nobody needed.", Blamed: PartyPlatform},
+	{Code: ConnectorCallRefused, Title: "A connector call was refused",
+		What:  "The run asked to make a connector call that Tapas refused, so the run is marked failed. The message names the tool and why: it is not on the job's approved list, the approval no longer holds, or a rule of the job or of the platform does not allow it.",
+		Todo:  "If the job should make this call, ask your agent to propose a new plan for the job with the call and its rules, and approve it. If the platform's rules refuse it, ask your platform admin.",
+		Blame: "Your job's call: it is outside what was approved for the job, or the platform's rules do not allow it.",
+		Who:   "You, or your platform admin for the platform's rules.", Blamed: PartyUser},
+	{Code: ConnectorNotConnected, Title: "A connector is not connected",
+		What:  "The run asked to make a call through a connector your account is not connected to, or whose connection needs signing in again, so the call was not made and the run is marked failed.",
+		Todo:  "Connect the connector named in the message again at /settings/connections, then run the job again.",
+		Blame: "Your connection to the connector has lapsed or was removed.",
+		Who:   "You.", Blamed: PartyUser},
+	{Code: OwnerSignInNeeded, Title: "Owner needs to sign in",
+		What:  "The job's owner has not signed in to Tapas for longer than the platform allows a job to act for them, so the job's connector calls are refused and the run is marked failed.",
+		Todo:  "Open Tapas in the browser and sign in, then run the job again. Signing in now and then keeps the job's calls working.",
+		Blame: "Your last sign-in is too long ago for the job to act as you.",
+		Who:   "You. Your platform admin sets how long a sign-in lasts for this.", Blamed: PartyUser},
 	{Code: JobsNotAllowed, Title: "Template cannot run jobs",
 		What:  "The template this job uses does not allow jobs, so nothing is scheduled.",
 		Todo:  "Pick a template that allows jobs, or ask the template owner to allow them.",

@@ -58,27 +58,30 @@ func refusalPoints(t *testing.T, reader *sdkmetric.ManualReader) []metricdata.Da
 }
 
 func TestACallIsOneSpanWithOnlyTheListedAttributes(t *testing.T) {
-	jobAttrs := telemetry.CallAttrs{JobName: "digest", JobID: "j1", RunID: "r1", Connector: "gmail", Tool: "send_message", Mode: "write"}
-	interactive := telemetry.CallAttrs{Connector: "gmail", Tool: "search", Mode: "read"}
+	// What is known when the call starts: the connector and the tool.
+	start := telemetry.CallAttrs{Connector: "gmail", Tool: "send_message"}
+	// What the broker verified by the time the call ended (Q79).
+	jobEnd := telemetry.CallEnd{JobName: "digest", JobID: "j1", RunID: "r1", Mode: "write"}
 	// Tool carries something that looks like arguments: it is the tool's
 	// name as given, and nothing else is ever read from a call.
-	odd := telemetry.CallAttrs{Connector: "gmail", Tool: `{"to":"a@b.c","body":"secret"}`, Mode: "write"}
+	odd := telemetry.CallAttrs{Connector: "gmail", Tool: `{"to":"a@b.c","body":"secret"}`}
 
 	tests := []struct {
 		name    string
 		attrs   telemetry.CallAttrs
-		outcome string
-		effect  string
+		end     telemetry.CallEnd
 		want    []string
 		errType string
 	}{
-		{"a job call", jobAttrs, "ok", "allow",
+		{"a job call", start, with(jobEnd, "ok", "allow"),
 			sorted("tapas.job.name", "tapas.job.id", "tapas.run.id", "tapas.connector", "tapas.tool", "tapas.tool.mode", "tapas.outcome", "tapas.policy.effect"), ""},
-		{"an interactive call has no job or run", interactive, "ok", "",
+		{"an interactive call has no job or run", start, telemetry.CallEnd{Outcome: "ok", Mode: "read"},
 			sorted("tapas.connector", "tapas.tool", "tapas.tool.mode", "tapas.outcome"), ""},
-		{"a refused call names the outcome as its error", jobAttrs, "denied_policy", "deny",
+		{"a refused call names the outcome as its error", start, with(jobEnd, "denied_policy", "deny"),
 			sorted("tapas.job.name", "tapas.job.id", "tapas.run.id", "tapas.connector", "tapas.tool", "tapas.tool.mode", "tapas.outcome", "tapas.policy.effect", "error.type"), "denied_policy"},
-		{"a tool name that looks like arguments adds no attribute", odd, "ok", "allow",
+		{"a call refused before its run was verified has no job, run or mode", start, telemetry.CallEnd{Outcome: "denied_token"},
+			sorted("tapas.connector", "tapas.tool", "tapas.outcome", "error.type"), "denied_token"},
+		{"a tool name that looks like arguments adds no attribute", odd, telemetry.CallEnd{Outcome: "ok", Effect: "allow", Mode: "write"},
 			sorted("tapas.connector", "tapas.tool", "tapas.tool.mode", "tapas.outcome", "tapas.policy.effect"), ""},
 	}
 	for _, tc := range tests {
@@ -88,7 +91,7 @@ func TestACallIsOneSpanWithOnlyTheListedAttributes(t *testing.T) {
 			if ctx == nil {
 				t.Fatal("Start returned a nil context")
 			}
-			end(tc.outcome, tc.effect)
+			end(tc.end)
 			spans := rec.Ended()
 			if len(spans) != 1 {
 				t.Fatalf("%d spans, want 1", len(spans))
@@ -106,16 +109,23 @@ func TestACallIsOneSpanWithOnlyTheListedAttributes(t *testing.T) {
 					t.Fatalf("attributes %v, want %v", got, tc.want)
 				}
 			}
+			want := map[attribute.Key]string{
+				"error.type": tc.errType, "tapas.outcome": tc.end.Outcome, "tapas.job.name": tc.end.JobName,
+				"tapas.job.id": tc.end.JobID, "tapas.run.id": tc.end.RunID, "tapas.tool.mode": tc.end.Mode,
+			}
 			for _, kv := range sp.Attributes() {
-				if kv.Key == "error.type" && kv.Value.AsString() != tc.errType {
-					t.Errorf("error.type %q, want %q", kv.Value.AsString(), tc.errType)
-				}
-				if kv.Key == "tapas.outcome" && kv.Value.AsString() != tc.outcome {
-					t.Errorf("tapas.outcome %q, want %q", kv.Value.AsString(), tc.outcome)
+				if w, ok := want[kv.Key]; ok && kv.Value.AsString() != w {
+					t.Errorf("%s %q, want %q", kv.Key, kv.Value.AsString(), w)
 				}
 			}
 		})
 	}
+}
+
+// with is e ended with outcome and effect.
+func with(e telemetry.CallEnd, outcome, effect string) telemetry.CallEnd {
+	e.Outcome, e.Effect = outcome, effect
+	return e
 }
 
 func TestOnlyRefusalsAreCounted(t *testing.T) {
@@ -129,14 +139,16 @@ func TestOnlyRefusalsAreCounted(t *testing.T) {
 		{"a call no rule was asked about", "ok", "", 0},
 		{"a connector failure is not a refusal", "tool_error", "allow", 0},
 		{"a deny", "denied_policy", "deny", 1},
-		{"a rule asking for approval", "denied_policy", "require_approval", 1},
+		{"a rule asking for approval that refused a job's call", "denied_policy", "require_approval", 1},
+		{"a person's call a rule asked approval for became a plan, not a refusal", "proposed", "require_approval", 0},
 		{"an outcome the broker marks refused", "denied_authz", "", 1},
+		{"a job's lapsed connection", "denied_not_connected", "", 1},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			_, reader := installProviders(t)
-			_, end := telemetry.NewCalls().Start(context.Background(), telemetry.CallAttrs{Connector: "gmail", Tool: "t", Mode: "read"})
-			end(tc.outcome, tc.effect)
+			_, end := telemetry.NewCalls().Start(context.Background(), telemetry.CallAttrs{Connector: "gmail", Tool: "t"})
+			end(telemetry.CallEnd{Outcome: tc.outcome, Effect: tc.effect, Mode: "read"})
 			pts := refusalPoints(t, reader)
 			var total int64
 			for _, p := range pts {
@@ -162,12 +174,12 @@ func TestACallWithNoProvidersInstalledIsHarmless(t *testing.T) {
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			ctx, end := telemetry.NewCalls().Start(context.Background(), telemetry.CallAttrs{Connector: "c", Tool: "t", Mode: "read"})
+			ctx, end := telemetry.NewCalls().Start(context.Background(), telemetry.CallAttrs{Connector: "c", Tool: "t"})
 			if ctx == nil {
 				t.Fatal("nil context")
 			}
-			end(tc.outcome, tc.effect)
-			end(tc.outcome, tc.effect) // a second call must not panic
+			end(telemetry.CallEnd{Outcome: tc.outcome, Effect: tc.effect, Mode: "read"})
+			end(telemetry.CallEnd{Outcome: tc.outcome, Effect: tc.effect, Mode: "read"}) // a second call must not panic
 		})
 	}
 }
@@ -187,8 +199,8 @@ func TestASpanIsAClientSpanAndFailsWhenTheOutcomeIsNotOK(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			rec, _ := installProviders(t)
-			_, end := telemetry.NewCalls().Start(context.Background(), telemetry.CallAttrs{Connector: "c", Tool: "t", Mode: "read"})
-			end(tc.outcome, tc.effect)
+			_, end := telemetry.NewCalls().Start(context.Background(), telemetry.CallAttrs{Connector: "c", Tool: "t"})
+			end(telemetry.CallEnd{Outcome: tc.outcome, Effect: tc.effect, Mode: "read"})
 			sp := rec.Ended()[0]
 			if sp.SpanKind() != trace.SpanKindClient {
 				t.Errorf("span kind %v, want client", sp.SpanKind())

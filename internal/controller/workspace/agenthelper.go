@@ -32,6 +32,14 @@ const (
 	agentHelperMCPURL = "http://" + agentHelperAddr + agenthelper.MCPPath
 )
 
+// HelperMCPEnv and HelperMCPURL are the variable, and its value, through
+// which a main container that has the agent helper finds Tapas's MCP
+// endpoint behind it: an agent app's (addAgentHelper) and a job run's.
+const (
+	HelperMCPEnv = envMCPURL
+	HelperMCPURL = agentHelperMCPURL
+)
+
 // addAgentHelper keeps a coding agent's credentials (a template of
 // model.CategoryAgents) out of its main unit: the API token (JAVO_TOKEN)
 // and the model key (JAVO_AGENT_KEY, the app's token on the platform's model
@@ -76,15 +84,26 @@ func addAgentHelper(s *workload.Spec, t *model.Template, runner podspec.Image, m
 	}
 
 	s.Pull(runner.PullSecrets)
-	s.Volumes = append(s.Volumes, workload.Volume{Name: agentHelperVolume})
+	unit, vol, mount := HelperUnit(runner, append(copied, moved...))
+	s.Volumes = append(s.Volumes, vol)
+	s.Steps = append(s.Steps, unit)
+	app.Mounts = append(app.Mounts, mount)
+}
+
+// HelperUnit is the agent-helper native sidecar, running the platform's
+// image (runner) with env, and the volume that holds its socket. The mount
+// is the read-only one for the pod's main container, which talks to the
+// helper. args are added to the helper's own flags. A coding agent's pod and
+// a job run's pod share it.
+func HelperUnit(runner podspec.Image, env []workload.Env, args ...string) (workload.Unit, workload.Volume, workload.Mount) {
 	javo := "/" + model.ProductName
-	s.Steps = append(s.Steps, workload.Unit{
+	unit := workload.Unit{
 		Name: AgentHelperContainer, Image: runner.Ref, ReadOnlyRoot: true, Stays: true,
-		Command: []string{javo, "agent-helper", "--socket", agentHelperSocket, "--listen", agentHelperAddr},
-		Env:     append(copied, moved...),
+		Command: append([]string{javo, "agent-helper", "--socket", agentHelperSocket, "--listen", agentHelperAddr}, args...),
+		Env:     slices.Clone(env),
 		Mounts:  []workload.Mount{{Volume: agentHelperVolume, Path: agentHelperDir}},
-		// The agent starts once the helper answers, so its first call works.
+		// The main container starts once the helper answers, so its first call works.
 		Ready: &workload.Check{Exec: []string{javo, "agent-helper", "--check", "--socket", agentHelperSocket}, Tries: 30},
-	})
-	app.Mounts = append(app.Mounts, workload.Mount{Volume: agentHelperVolume, Path: agentHelperDir, ReadOnly: true})
+	}
+	return unit, workload.Volume{Name: agentHelperVolume}, workload.Mount{Volume: agentHelperVolume, Path: agentHelperDir, ReadOnly: true}
 }

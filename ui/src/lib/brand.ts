@@ -5,12 +5,12 @@ import './http'
 /** The install's white-label look, from GET /api/branding. */
 export type Brand = BrandingView
 
-/** The built-in look: the Powershift | Intelligence Hub name, the Tapas ring mark, the favicon and the navy accent. */
-export const DEFAULT_BRAND: Brand = { name: 'Powershift | Intelligence Hub' }
+/** The built-in look: the PowerShift | Intelligence Hub name, the Tapas ring mark, the favicon and the navy accent. */
+export const DEFAULT_BRAND: Brand = { name: 'PowerShift | Intelligence Hub' }
 
 /**
- * The name where there is room for one word, such as the sidebar's header:
- * the part before " | ", so "Powershift | Intelligence Hub" shows as "Powershift".
+ * The name where there is room for one word, such as the sidebar's header and the tab title:
+ * the part before " | ", so "PowerShift | Intelligence Hub" shows as "PowerShift".
  */
 export function shortName(name: string): string {
   return name.split(' | ')[0].trim() || name
@@ -38,7 +38,8 @@ const ACCENT_TOKENS = ['--accent', '--accent-soft', '--accent-text']
 /** Uses b for the title, favicon and accent tokens, and for every later brand() call. */
 export function applyBrand(b: Brand): void {
   current = b
-  document.title = b.name
+  // The tab has room for one word, as the sidebar's header does.
+  document.title = shortName(b.name)
   const root = document.documentElement.style
   if (b.accent) {
     // One colour for both themes; the soft and text shades mix it with the theme's own surface and text.
