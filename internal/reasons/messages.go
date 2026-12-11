@@ -215,7 +215,8 @@ const (
 	MsgApprovalStateCancel   MessageCode = "ApprovalStateCancelled"
 	MsgApprovalNotYourTurn   MessageCode = "ApprovalNotYourTurn"
 	MsgApprovalOwnRequest    MessageCode = "ApprovalOwnRequest"
-	MsgApprovalTooMany       MessageCode = "ApprovalTooMany" // arg: the cap
+	MsgApprovalTooMany       MessageCode = "ApprovalTooMany"
+	MsgApprovalDecidedAStep  MessageCode = "ApprovalDecidedAStep"
 	MsgApprovalAppTokenOnly  MessageCode = "ApprovalAppTokenOnly"
 	MsgApprovalNotForAgents  MessageCode = "ApprovalNotForAgents"
 	MsgApprovalSessionOnly   MessageCode = "ApprovalSessionOnly"
@@ -688,7 +689,8 @@ var messages = map[MessageCode]string{
 	MsgApprovalStateCancel:   "withdrawn by its app",
 	MsgApprovalNotYourTurn:   "This request is not waiting for your decision now.",
 	MsgApprovalOwnRequest:    "You asked for this, so someone else decides it.",
-	MsgApprovalTooMany:       "This app has %d requests waiting for decisions already. Withdraw some or wait for decisions.",
+	MsgApprovalTooMany:       "Too many requests from this app, or from its owner's apps, wait for decisions. Withdraw some or wait for decisions.",
+	MsgApprovalDecidedAStep:  "You decided an earlier step of this request, so someone else decides this one.",
 	MsgApprovalAppTokenOnly:  "Only an app's own token can ask people for approval or withdraw a request.",
 	MsgApprovalNotForAgents:  "A coding agent cannot ask people for approval. Propose a change instead.",
 	MsgApprovalSessionOnly:   "Requests are decided in the browser, signed in. Apps and API tokens cannot decide them.",

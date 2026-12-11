@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"log/slog"
+	"sync"
 	"time"
 
 	"github.com/nebari-dev/javo/internal/store"
@@ -16,8 +17,12 @@ const (
 	// MaxCallbackAttempts is how many times one change is sent before it is
 	// given up; the app can still read the request.
 	MaxCallbackAttempts = 10
-	callbackFirstRetry  = 10 * time.Second
-	callbackMaxRetry    = 10 * time.Minute
+	// CallbacksPerApp is how many of one app's callbacks one round sends,
+	// and CallbackWorkers how many are on their way at once.
+	CallbacksPerApp    = 3
+	CallbackWorkers    = 8
+	callbackFirstRetry = 10 * time.Second
+	callbackMaxRetry   = 10 * time.Minute
 )
 
 // CallbackBody is what the app is sent.
@@ -36,49 +41,67 @@ type Callbacks struct {
 	Send func(ctx context.Context, r store.ApprovalRequest, body []byte) error
 }
 
-// SendDue sends every callback due now and returns how many the apps took.
+// SendDue sends the callbacks due now, at most CallbacksPerApp per app,
+// CallbackWorkers at a time, so an app that does not answer holds up no
+// other; it returns how many the apps took.
 func (c *Callbacks) SendDue(ctx context.Context) (int, error) {
 	db := c.Service.DB.Approvals()
 	now := c.Service.now()
-	due, err := db.DueCallbacks(ctx, now, 50)
+	due, err := db.DueCallbacks(ctx, now, 50, CallbacksPerApp)
 	if err != nil {
 		return 0, err
 	}
-	sent := 0
+	var (
+		wg    sync.WaitGroup
+		mu    sync.Mutex
+		sent  int
+		first error
+	)
+	slots := make(chan struct{}, CallbackWorkers)
 	for _, row := range due {
-		if row.CallbackAttempts >= MaxCallbackAttempts {
-			slog.Warn("approval.callback_failed", "request", row.ID, "app", row.AppShort, "namespace", row.AppNamespace, "attempts", row.CallbackAttempts)
-			if err := db.CallbackSent(ctx, row.ID, row.CallbackDue); err != nil {
-				return sent, err
+		slots <- struct{}{}
+		wg.Go(func() {
+			defer func() { <-slots }()
+			ok, err := c.sendOne(ctx, row, now)
+			mu.Lock()
+			defer mu.Unlock()
+			if ok {
+				sent++
 			}
-			continue
-		}
-		next := now.Add(retryAfter(row.CallbackAttempts + 1))
-		ok, err := db.ClaimCallback(ctx, row.ID, row.CallbackDue, next)
-		if err != nil {
-			return sent, err
-		}
-		if !ok {
-			continue // another gateway took it, or a newer change replaced it
-		}
-		r, err := c.Service.view(row)
-		if err != nil {
-			return sent, err
-		}
-		body, err := json.Marshal(CallbackBody{ID: r.ID, State: r.State, Step: r.Step})
-		if err != nil {
-			return sent, err
-		}
-		if err := c.Send(ctx, row, body); err != nil {
-			slog.Info("approval.callback_retry", "request", row.ID, "app", row.AppShort, "namespace", row.AppNamespace, "attempt", row.CallbackAttempts+1, "err", err)
-			continue
-		}
-		if err := db.CallbackSent(ctx, row.ID, next); err != nil {
-			return sent, err
-		}
-		sent++
+			if err != nil && first == nil {
+				first = err
+			}
+		})
 	}
-	return sent, nil
+	wg.Wait()
+	return sent, first
+}
+
+// sendOne claims and sends row's callback; true when the app took it.
+func (c *Callbacks) sendOne(ctx context.Context, row store.ApprovalRequest, now time.Time) (bool, error) {
+	db := c.Service.DB.Approvals()
+	if row.CallbackAttempts >= MaxCallbackAttempts {
+		slog.Warn("approval.callback_failed", "request", row.ID, "app", row.AppShort, "namespace", row.AppNamespace, "attempts", row.CallbackAttempts)
+		return false, db.CallbackSent(ctx, row.ID, row.CallbackDue)
+	}
+	next := now.Add(retryAfter(row.CallbackAttempts + 1))
+	ok, err := db.ClaimCallback(ctx, row.ID, row.CallbackDue, next)
+	if err != nil || !ok {
+		return false, err // !ok: another gateway took it, or a newer change replaced it
+	}
+	r, err := c.Service.view(row)
+	if err != nil {
+		return false, err
+	}
+	body, err := json.Marshal(CallbackBody{ID: r.ID, State: r.State, Step: r.Step})
+	if err != nil {
+		return false, err
+	}
+	if err := c.Send(ctx, row, body); err != nil {
+		slog.Info("approval.callback_retry", "request", row.ID, "app", row.AppShort, "namespace", row.AppNamespace, "attempt", row.CallbackAttempts+1, "err", err)
+		return false, nil
+	}
+	return true, db.CallbackSent(ctx, row.ID, next)
 }
 
 // retryAfter is how long after the attempt-th send the next one is due:

@@ -281,6 +281,10 @@ export type ApprovalApp = {
      * Tapas id of the app's owner
      */
     owner: string;
+    /**
+     * The owner's name, when the request was made
+     */
+    ownerName?: string;
 };
 
 export type ApprovalDecision = {

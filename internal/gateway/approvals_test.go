@@ -22,7 +22,7 @@ type approvalJSON struct {
 	State string
 	Step  int
 	Title string
-	App   struct{ Name, DisplayName, Owner string }
+	App   struct{ Name, DisplayName, Owner, OwnerName string }
 	Steps []struct {
 		Approvers []struct{ Person, Group, DisplayName string }
 		Decision  *struct{ Decision, By, ByName, Comment string }
@@ -91,7 +91,7 @@ func TestPurchaseRequestIsApprovedByBobThenFinance(t *testing.T) {
 	f := newApprovalsFixture(t, true)
 	app := f.AppToken(f.purchases, token.ScopeReadWrite)
 	r := f.create(t, app)
-	if r.State != "pending" || r.App.Name != "purchases" || r.App.DisplayName != "Purchases" || r.Steps[0].Approvers[0].DisplayName != "Bob" {
+	if r.State != "pending" || r.App.Name != "purchases" || r.App.DisplayName != "Purchases" || r.App.OwnerName != "Dave" || r.Steps[0].Approvers[0].DisplayName != "Bob" {
 		t.Fatalf("created %+v", r)
 	}
 	bob := f.Session(apitest.PersonID("bob"))

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"sync"
 	"testing"
 	"time"
 
@@ -114,5 +115,58 @@ func TestExpiryCallsTheAppBack(t *testing.T) {
 	}
 	if n, _ := cb.SendDue(ctx); n != 1 || got[0].Body["state"] != "expired" {
 		t.Fatalf("expiry callback %d %+v", n, got)
+	}
+}
+
+// An app that does not answer holds up no other app's callback, and one
+// round sends only a few of one app's.
+func TestAHangingAppHoldsUpNoOtherApp(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	travel := purchases
+	travel.Name, travel.Short = "travel-dave", "travel"
+	in := laptop()
+	in.CallbackPath = "/cb"
+	for range approvals.CallbacksPerApp + 2 {
+		r := f.create(t, in)
+		if _, err := f.svc.Cancel(ctx, model.Actor{Person: "dave"}, purchases, r.ID); err != nil {
+			t.Fatal(err)
+		}
+	}
+	other, err := f.svc.Create(ctx, model.Actor{Person: "dave"}, travel, in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.svc.Cancel(ctx, model.Actor{Person: "dave"}, travel, other.ID); err != nil {
+		t.Fatal(err)
+	}
+	release := make(chan struct{})
+	travelSent := make(chan struct{})
+	hung := 0
+	var mu sync.Mutex
+	cb := &approvals.Callbacks{Service: f.svc, Send: func(ctx context.Context, r store.ApprovalRequest, _ []byte) error {
+		if r.AppName == travel.Name {
+			close(travelSent)
+			return nil
+		}
+		mu.Lock()
+		hung++
+		mu.Unlock()
+		<-release
+		return nil
+	}}
+	done := make(chan int)
+	go func() { n, _ := cb.SendDue(ctx); done <- n }()
+	select {
+	case <-travelSent:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the travel app's callback waited for the hanging app")
+	}
+	close(release)
+	if n := <-done; n != approvals.CallbacksPerApp+1 {
+		t.Fatalf("sent %d in one round, want %d", n, approvals.CallbacksPerApp+1)
+	}
+	if hung != approvals.CallbacksPerApp {
+		t.Fatalf("%d callbacks to the hanging app in one round", hung)
 	}
 }

@@ -31,7 +31,7 @@ func createPurchase(t *testing.T, s *store.Store, id string, edit ...func(*store
 	for _, e := range edit {
 		e(&r)
 	}
-	if err := s.Approvals().Create(ctx, appOwner, r, approvers, 10, store.ApprovalAudit{Detail: map[string]string{"title": r.Title}}); err != nil {
+	if err := s.Approvals().Create(ctx, appOwner, r, approvers, store.ApprovalCaps{PerApp: 10, PerOwner: 10}, store.ApprovalAudit{Detail: map[string]string{"title": r.Title}}); err != nil {
 		t.Fatal(err)
 	}
 	return r
@@ -68,10 +68,10 @@ func TestWaitingListsOnlyTheCurrentStepsApprovers(t *testing.T) {
 	t.Parallel()
 	s := storetest.New(t)
 	createPurchase(t, s, "r1")
-	if got, _ := s.Approvals().Waiting(ctx, "person", "bob"); len(got) != 1 || got[0].ID != "r1" {
+	if got, _ := s.Approvals().Waiting(ctx, "person", "bob", 10); len(got) != 1 || got[0].ID != "r1" {
 		t.Fatalf("bob waits for %v", ids(got))
 	}
-	if got, _ := s.Approvals().Waiting(ctx, "group", "finance"); len(got) != 0 {
+	if got, _ := s.Approvals().Waiting(ctx, "group", "finance", 10); len(got) != 0 {
 		t.Fatalf("finance waits before bob decided: %v", ids(got))
 	}
 	if _, err := s.Approvals().Move(ctx, model.Actor{Person: "bob"}, "r1", 0,
@@ -79,10 +79,10 @@ func TestWaitingListsOnlyTheCurrentStepsApprovers(t *testing.T) {
 		store.ApprovalAudit{Action: "approval.approve"}); err != nil {
 		t.Fatal(err)
 	}
-	if got, _ := s.Approvals().Waiting(ctx, "person", "bob"); len(got) != 0 {
+	if got, _ := s.Approvals().Waiting(ctx, "person", "bob", 10); len(got) != 0 {
 		t.Fatalf("bob still waits: %v", ids(got))
 	}
-	if got, _ := s.Approvals().Waiting(ctx, "group", "finance"); len(got) != 1 {
+	if got, _ := s.Approvals().Waiting(ctx, "group", "finance", 10); len(got) != 1 {
 		t.Fatalf("finance waits for %v", ids(got))
 	}
 	got, _ := s.Approvals().Get(ctx, "r1")
@@ -134,17 +134,17 @@ func TestPendingRequestsPerAppAreCapped(t *testing.T) {
 	s := storetest.New(t)
 	for _, id := range []string{"r1", "r2"} {
 		r, a := purchase(id)
-		if err := s.Approvals().Create(ctx, appOwner, r, a, 2, store.ApprovalAudit{}); err != nil {
+		if err := s.Approvals().Create(ctx, appOwner, r, a, store.ApprovalCaps{PerApp: 2, PerOwner: 10}, store.ApprovalAudit{}); err != nil {
 			t.Fatal(err)
 		}
 	}
 	r, a := purchase("r3")
-	if err := s.Approvals().Create(ctx, appOwner, r, a, 2, store.ApprovalAudit{}); !errors.Is(err, store.ErrLimit) {
+	if err := s.Approvals().Create(ctx, appOwner, r, a, store.ApprovalCaps{PerApp: 2, PerOwner: 10}, store.ApprovalAudit{}); !errors.Is(err, store.ErrLimit) {
 		t.Fatalf("third pending request: %v", err)
 	}
 	// Another app has its own count.
 	r.AppName = "other-dave"
-	if err := s.Approvals().Create(ctx, appOwner, r, a, 2, store.ApprovalAudit{}); err != nil {
+	if err := s.Approvals().Create(ctx, appOwner, r, a, store.ApprovalCaps{PerApp: 2, PerOwner: 10}, store.ApprovalAudit{}); err != nil {
 		t.Fatalf("another app: %v", err)
 	}
 }
@@ -162,7 +162,7 @@ func TestACallbackIsClaimedOnceAndAChangeWhileSendingKeepsItDue(t *testing.T) {
 		}
 	}
 	move(0, 1, t0)
-	due, _ := s.Approvals().DueCallbacks(ctx, t0, 10)
+	due, _ := s.Approvals().DueCallbacks(ctx, t0, 10, 10)
 	if len(due) != 1 || due[0].ID != "r1" || !due[0].CallbackDue.Equal(t0) {
 		t.Fatalf("due %+v", due)
 	}
@@ -173,7 +173,7 @@ func TestACallbackIsClaimedOnceAndAChangeWhileSendingKeepsItDue(t *testing.T) {
 	if ok, _ := s.Approvals().ClaimCallback(ctx, "r1", t0, next); ok {
 		t.Fatal("claimed twice")
 	}
-	if due, _ := s.Approvals().DueCallbacks(ctx, t0, 10); len(due) != 0 {
+	if due, _ := s.Approvals().DueCallbacks(ctx, t0, 10, 10); len(due) != 0 {
 		t.Fatalf("due while claimed: %v", ids(due))
 	}
 	// A decision lands while the first callback is on its way: the send's
@@ -182,7 +182,7 @@ func TestACallbackIsClaimedOnceAndAChangeWhileSendingKeepsItDue(t *testing.T) {
 	if err := s.Approvals().CallbackSent(ctx, "r1", next); err != nil {
 		t.Fatal(err)
 	}
-	due, _ = s.Approvals().DueCallbacks(ctx, t0.Add(time.Second), 10)
+	due, _ = s.Approvals().DueCallbacks(ctx, t0.Add(time.Second), 10, 10)
 	if len(due) != 1 || due[0].CallbackAttempts != 0 {
 		t.Fatalf("the newer change is not due: %+v", due)
 	}
@@ -192,7 +192,7 @@ func TestACallbackIsClaimedOnceAndAChangeWhileSendingKeepsItDue(t *testing.T) {
 	if err := s.Approvals().CallbackSent(ctx, "r1", next); err != nil {
 		t.Fatal(err)
 	}
-	if due, _ := s.Approvals().DueCallbacks(ctx, t0.Add(time.Hour), 10); len(due) != 0 {
+	if due, _ := s.Approvals().DueCallbacks(ctx, t0.Add(time.Hour), 10, 10); len(due) != 0 {
 		t.Fatalf("still due after sending: %v", ids(due))
 	}
 }
@@ -229,7 +229,7 @@ func TestSweepDeletesEndedRequestsOnly(t *testing.T) {
 	if _, err := s.Approvals().Get(ctx, "ended"); !errors.Is(err, store.ErrNotFound) {
 		t.Fatalf("ended request kept: %v", err)
 	}
-	if got, _ := s.Approvals().Waiting(ctx, "person", "bob"); len(got) != 1 || got[0].ID != "pending" {
+	if got, _ := s.Approvals().Waiting(ctx, "person", "bob", 10); len(got) != 1 || got[0].ID != "pending" {
 		t.Fatalf("pending request after sweep: %v", ids(got))
 	}
 }

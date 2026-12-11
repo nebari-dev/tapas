@@ -999,7 +999,7 @@ const decidedPlans = new Set<string>()
 // Bob approved and the finance group decides now, and Bob's trip, which
 // Alice decides alone. ?requests=off answers 404, as with the server's switch off.
 const daysAhead = (d: number) => new Date(Date.now() + d * 86_400_000).toISOString()
-const purchases = { name: 'purchases', displayName: 'Purchases', owner: 'u-9' }
+const purchases = { name: 'purchases', displayName: 'Purchases', owner: 'u-9', ownerName: 'Dave' }
 const appRequests: ApprovalRequest[] = [
   {
     id: 'r-laptop', state: 'pending', step: 1, title: 'Laptop for Carol, £1,200', app: purchases,

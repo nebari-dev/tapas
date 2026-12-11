@@ -150,6 +150,7 @@ type ApprovalRequest struct {
 	AppShort         string
 	AppOwner         string
 	AppDisplay       string
+	AppOwnerName     string
 	Requester        string
 	RequesterName    string
 	Title            string

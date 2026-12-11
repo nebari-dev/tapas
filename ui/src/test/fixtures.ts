@@ -657,7 +657,7 @@ export function approvalRequest(over: Record<string, unknown> = {}) {
     step: 1,
     title: 'Laptop for Carol, £1,200',
     details: 'Carol needs a new laptop.\nThe old one is five years old.',
-    app: { name: 'purchases', displayName: 'Purchases', owner: 'u-9' },
+    app: { name: 'purchases', displayName: 'Purchases', owner: 'u-9', ownerName: 'Dave' },
     requestedBy: { id: 'u-3', displayName: 'Carol' },
     steps: [
       {

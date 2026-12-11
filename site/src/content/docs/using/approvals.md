@@ -7,11 +7,11 @@ sidebar:
 
 An app can ask people to decide on something, such as a purchase or a hire, and continue once they have. Example: Alice asks the purchases app for a £1,200 laptop; Bob, her manager, approves; then anyone in the finance group approves; then the app writes the order. Tapas stores the request and the decisions. The app runs every other step. Approving changes nothing in Tapas itself.
 
-Your administrator turns this on (`config.appApprovals.enabled`). Off, the API answers 404 and Approvals shows only agents' requests.
+Your administrator turns this on (`config.appApprovals.enabled`). Off, the API answers 404 and Approvals shows only agents' requests. It needs apps on a host of their own when shared apps may open on one host (`sharing.allowOneHost`): an app on the UI's host could otherwise decide in the browser of whoever opens it.
 
 ## Deciding
 
-A request waiting for you shows under **Approvals** in the sidebar (counted there) and in Home's **New updates**. Each card shows the app that asks, who asked ("as the app says": the app tells Tapas this), the details, the steps with who decided what, and when it expires. Add a comment if you like, then **Approve** or **Turn down**. A turn-down ends the request. You decide only in the browser: neither the app nor any API token can decide for you. You cannot decide a request the app says you asked for.
+A request waiting for you shows under **Approvals** in the sidebar (counted there) and in Home's **New updates**. Each card shows the app that asks, who asked ("as the app says": the app tells Tapas this), the details, the steps with who decided what, and when it expires. Add a comment if you like, then **Approve** or **Turn down**. A turn-down ends the request. You decide only in the browser: neither the app nor any API token can decide for you. You cannot decide a request the app says you asked for, and you decide at most one step of a request: if Bob approved as manager and is also in finance, someone else in finance decides the next step. Each card names whose app asks ("Dave's app").
 
 ## Asking, from an app
 
@@ -36,7 +36,8 @@ curl -X POST -H "Authorization: Bearer $JAVO_TOKEN" -H "Content-Type: applicatio
 - **Details** are plain text, up to 8000 characters; they are shown as written, never as HTML.
 - **Expiry**: from 60 seconds to 30 days; 7 days when not given. An expired request cannot be decided.
 - **requestedBy** is optional: who asked, as your app knows them.
-- An app may have up to 200 requests waiting.
+- An app may have up to 200 requests waiting, and all of one person's apps together 1000.
+- Title, details and comments may not hold control characters other than line breaks and tabs, nor characters that change text direction.
 
 The answer, and `GET /api/approval-requests/{id}`, give the request: `state` is `pending`, `approved`, `declined`, `expired` or `cancelled`, and each step has its `decision` (`approve` or `decline`, who, when and their comment). `POST /api/approval-requests/{id}/cancel` withdraws a pending request. Only the app that asked, and the people it names, can read a request.
 

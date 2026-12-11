@@ -54,6 +54,11 @@ const (
 	MaxGroup          = 200
 	MaxCallbackPath   = 200
 	DefaultMaxPending = 200
+	// DefaultMaxPendingPerOwner caps the pending requests of all the apps of
+	// one owner together.
+	DefaultMaxPendingPerOwner = 1000
+	// DefaultMaxWaiting is the most requests an inbox lists, the oldest.
+	DefaultMaxWaiting = 200
 	// KeepEnded is how long a request is kept after it ends, so its app can
 	// still read the outcome.
 	KeepEnded = 30 * 24 * time.Hour
@@ -71,8 +76,12 @@ var (
 	// ErrOwnRequest is the person the app named as asking: they may not
 	// decide their own request.
 	ErrOwnRequest = errors.New("approvals: the requester cannot decide")
-	// ErrTooMany is an app at its cap of pending requests.
+	// ErrTooMany is an app, or its owner's apps together, at the cap of
+	// pending requests.
 	ErrTooMany = errors.New("approvals: too many pending requests")
+	// ErrDecidedAStep is a person who decided an earlier step of the
+	// request: one person decides at most one step.
+	ErrDecidedAStep = errors.New("approvals: this person decided a step already")
 )
 
 // InvalidError is a request the app sent that cannot be stored: Field is
@@ -147,6 +156,7 @@ type ApprovalApp struct {
 	Name        string `json:"name" doc:"The app's short name"`
 	DisplayName string `json:"displayName,omitempty"`
 	Owner       string `json:"owner" doc:"Tapas id of the app's owner"`
+	OwnerName   string `json:"ownerName,omitempty" doc:"The owner's name, when the request was made"`
 }
 
 // ApprovalRequest is a request as the API shows it.
@@ -177,9 +187,18 @@ type Service struct {
 	DB     *store.Store
 	People People
 	Now    func() time.Time
-	// MaxPending caps the pending requests of one app; 0 means
-	// DefaultMaxPending.
-	MaxPending int64
+	// MaxPending caps the pending requests of one app, MaxPendingPerOwner
+	// those of all of one owner's apps, and MaxWaiting how many an inbox
+	// lists; 0 means the Default of each.
+	MaxPending, MaxPendingPerOwner int64
+	MaxWaiting                     int
+}
+
+func orDefault[T int | int64](v, d T) T {
+	if v > 0 {
+		return v
+	}
+	return d
 }
 
 func (s *Service) now() time.Time {
@@ -201,7 +220,11 @@ func (s *Service) Create(ctx context.Context, actor model.Actor, app App, in New
 		if err != nil {
 			return ApprovalRequest{}, err
 		}
-		requesterName = p.DisplayName
+		requesterName = nameOf(p)
+	}
+	var ownerName string
+	if p, err := s.People.ByName(ctx, app.Owner); err == nil {
+		ownerName = nameOf(p)
 	}
 	expiry := DefaultExpiry
 	if in.ExpiresInSeconds != 0 {
@@ -218,16 +241,15 @@ func (s *Service) Create(ctx context.Context, actor model.Actor, app App, in New
 	at := s.now()
 	row := store.ApprovalRequest{
 		ID: base64.RawURLEncoding.EncodeToString(raw), AppNamespace: app.Namespace, AppName: app.Name, AppShort: app.Short,
-		AppOwner: app.Owner, AppDisplay: app.DisplayName, Requester: in.RequestedBy, RequesterName: requesterName,
+		AppOwner: app.Owner, AppDisplay: app.DisplayName, AppOwnerName: ownerName, Requester: in.RequestedBy, RequesterName: requesterName,
 		Title: in.Title, Details: in.Details, ExternalRef: in.ExternalRef, CallbackPath: in.CallbackPath,
 		State: Pending, Steps: body, CreatedAt: at, ExpiresAt: at.Add(expiry),
 	}
-	max := s.MaxPending
-	if max <= 0 {
-		max = DefaultMaxPending
+	caps := store.ApprovalCaps{
+		PerApp: orDefault(s.MaxPending, DefaultMaxPending), PerOwner: orDefault(s.MaxPendingPerOwner, DefaultMaxPendingPerOwner),
 	}
 	au := store.ApprovalAudit{Detail: map[string]string{"title": in.Title, "steps": fmt.Sprint(len(steps))}}
-	switch err := s.DB.Approvals().Create(ctx, actor, row, approvers, max, au); {
+	switch err := s.DB.Approvals().Create(ctx, actor, row, approvers, caps, au); {
 	case errors.Is(err, store.ErrLimit):
 		return ApprovalRequest{}, ErrTooMany
 	case err != nil:
@@ -280,7 +302,7 @@ func (s *Service) check(ctx context.Context, in *NewApprovalRequest) ([]Approval
 				if err != nil {
 					return nil, nil, err
 				}
-				out.Person, out.DisplayName = p.Name, p.DisplayName
+				out.Person, out.DisplayName = p.Name, nameOf(p)
 				index = append(index, store.ApprovalApprover{Step: i, Kind: "person", Name: p.Name})
 			}
 			steps[i].Approvers = append(steps[i].Approvers, out)
@@ -301,15 +323,24 @@ func validCallbackPath(p string) bool {
 	return true
 }
 
-// hasControl reports a control character in s; newlines and tabs pass when
-// multiline.
+// hasControl reports a control character in s, or a bidirectional control
+// (which would show text other than it reads, such as an amount reversed);
+// newlines and tabs pass when multiline.
 func hasControl(s string, multiline bool) bool {
 	return strings.ContainsFunc(s, func(r rune) bool {
 		if multiline && (r == '\n' || r == '\t' || r == '\r') {
 			return false
 		}
-		return unicode.IsControl(r)
+		return unicode.IsControl(r) || unicode.Is(unicode.Bidi_Control, r)
 	})
+}
+
+// nameOf is how a person is shown: their display name, else username.
+func nameOf(p model.Person) string {
+	if p.DisplayName != "" {
+		return p.DisplayName
+	}
+	return p.Username
 }
 
 // person is the person with Tapas id name; an unknown one is invalid in
@@ -327,7 +358,7 @@ func (s *Service) person(ctx context.Context, field, name string) (model.Person,
 func (s *Service) view(r store.ApprovalRequest) (ApprovalRequest, error) {
 	out := ApprovalRequest{
 		ID: r.ID, State: r.State, Step: r.Step, Title: r.Title, Details: r.Details, ExternalRef: r.ExternalRef,
-		App:       ApprovalApp{Name: r.AppShort, DisplayName: r.AppDisplay, Owner: r.AppOwner},
+		App:       ApprovalApp{Name: r.AppShort, DisplayName: r.AppDisplay, Owner: r.AppOwner, OwnerName: r.AppOwnerName},
 		CreatedAt: r.CreatedAt, ExpiresAt: r.ExpiresAt, DecidedAt: r.DecidedAt, row: r,
 	}
 	if r.Requester != "" {
@@ -359,7 +390,8 @@ func (s *Service) ForApp(ctx context.Context, app App, id string) (ApprovalReque
 	if err != nil {
 		return ApprovalRequest{}, err
 	}
-	if r.row.AppNamespace != app.Namespace || r.row.AppName != app.Name {
+	// The owner too: an app's object name is unique only while it exists.
+	if r.row.AppNamespace != app.Namespace || r.row.AppName != app.Name || r.row.AppOwner != app.Owner {
 		return ApprovalRequest{}, ErrNotFound
 	}
 	return r, nil
@@ -393,12 +425,13 @@ func names(st ApprovalStep, who authz.Principal) bool {
 // Waiting lists the requests who may decide now, oldest first: pending,
 // not expired, the current step names them, and they are not the requester.
 func (s *Service) Waiting(ctx context.Context, who authz.Principal) ([]ApprovalRequest, error) {
-	rows, err := s.DB.Approvals().Waiting(ctx, "person", who.ID)
+	limit := orDefault(s.MaxWaiting, DefaultMaxWaiting)
+	rows, err := s.DB.Approvals().Waiting(ctx, "person", who.ID, limit)
 	if err != nil {
 		return nil, err
 	}
 	for _, g := range who.Groups {
-		more, err := s.DB.Approvals().Waiting(ctx, "group", g)
+		more, err := s.DB.Approvals().Waiting(ctx, "group", g, limit)
 		if err != nil {
 			return nil, err
 		}
@@ -417,11 +450,24 @@ func (s *Service) Waiting(ctx context.Context, who authz.Principal) ([]ApprovalR
 		if err != nil {
 			return nil, err
 		}
-		if r.State == Pending && row.Requester != who.ID {
+		if r.State == Pending && row.Requester != who.ID && !decidedAStep(r, who) {
 			out = append(out, r)
+		}
+		if len(out) == limit {
+			break
 		}
 	}
 	return out, nil
+}
+
+// decidedAStep reports whether who decided a step of r already.
+func decidedAStep(r ApprovalRequest, who authz.Principal) bool {
+	for _, st := range r.Steps {
+		if st.Decision != nil && st.Decision.By == who.ID {
+			return true
+		}
+	}
+	return false
 }
 
 // Decide records who's decision on request id's waiting step. who must be
@@ -442,6 +488,8 @@ func (s *Service) Decide(ctx context.Context, who authz.Principal, id string, ap
 		return r, ErrNotYourTurn
 	case r.row.Requester == who.ID:
 		return r, ErrOwnRequest
+	case decidedAStep(r, who):
+		return r, ErrDecidedAStep
 	}
 	at := s.now()
 	d := &ApprovalDecision{Decision: Decline, By: who.ID, ByName: who.DisplayName, Comment: strings.TrimSpace(comment), At: at}

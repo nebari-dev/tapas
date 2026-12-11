@@ -1301,6 +1301,11 @@ func (p Platform) Validate() error {
 	if p.URLs.AppsOnOtherHost() && p.URLs.UIHost == "" {
 		bad("urls.uiHost", "required when apps are served on another host: it is where people get a ticket to open an app")
 	}
+	if p.AppApprovals.Enabled && p.Sharing.AllowOneHost && !p.URLs.AppsOnOtherHost() {
+		// A shared app's script on the UI's origin could decide a request
+		// in the approver's browser, with their session.
+		bad("appApprovals.enabled", "needs apps on a host of their own (urls.appsHost or urls.mode subdomain) while sharing.allowOneHost is on: an app on the UI's host could decide for the person opening it")
+	}
 	switch p.Namespaces.Mode {
 	case "shared", "per-user":
 	case "per-team":

@@ -1,7 +1,7 @@
 -- name: InsertApprovalRequest :exec
-INSERT INTO approval_requests (id, app_namespace, app_name, app_short, app_owner, app_display, requester,
-    requester_name, title, details, external_ref, callback_path, state, step, steps, created_at, expires_at)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17);
+INSERT INTO approval_requests (id, app_namespace, app_name, app_short, app_owner, app_display, app_owner_name,
+    requester, requester_name, title, details, external_ref, callback_path, state, step, steps, created_at, expires_at)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18);
 
 -- name: InsertApprovalApprover :exec
 INSERT INTO approval_approvers (request_id, step, kind, name) VALUES ($1, $2, $3, $4)
@@ -9,6 +9,9 @@ ON CONFLICT DO NOTHING;
 
 -- name: CountPendingApprovalRequests :one
 SELECT COUNT(*) FROM approval_requests WHERE app_namespace = $1 AND app_name = $2 AND state = $3;
+
+-- name: CountPendingApprovalRequestsByOwner :one
+SELECT COUNT(*) FROM approval_requests WHERE app_owner = $1 AND state = $2;
 
 -- name: GetApprovalRequest :one
 SELECT * FROM approval_requests WHERE id = $1;
@@ -18,7 +21,7 @@ SELECT * FROM approval_requests WHERE id = $1;
 SELECT r.* FROM approval_requests r
 JOIN approval_approvers a ON a.request_id = r.id AND a.step = r.step
 WHERE r.state = $1 AND a.kind = $2 AND a.name = $3
-ORDER BY r.created_at, r.id;
+ORDER BY r.created_at, r.id LIMIT $4;
 
 -- Moves a pending request on from step from_step; no row means another
 -- decision moved it first.
@@ -32,9 +35,15 @@ WHERE id = sqlc.arg(id) AND state = sqlc.arg(from_state) AND step = sqlc.arg(fro
 SELECT * FROM approval_requests WHERE state = $1 AND expires_at <= $2
 ORDER BY expires_at, id LIMIT $3;
 
--- name: ListDueApprovalCallbacks :many
-SELECT * FROM approval_requests WHERE callback_due <= $1
-ORDER BY callback_due, id LIMIT $2;
+-- The apps owed a callback due by $1, the longest waiting first.
+-- name: ListAppsDueApprovalCallbacks :many
+SELECT app_namespace, app_name FROM approval_requests WHERE callback_due <= $1
+GROUP BY app_namespace, app_name
+ORDER BY MIN(callback_due), app_namespace, app_name LIMIT $2;
+
+-- name: ListDueApprovalCallbacksOfApp :many
+SELECT * FROM approval_requests WHERE callback_due <= $1 AND app_namespace = $2 AND app_name = $3
+ORDER BY callback_due, id LIMIT $4;
 
 -- Takes a due callback for one sender: moves when it is next due, once.
 -- name: ClaimApprovalCallback :execrows

@@ -82,16 +82,19 @@ Every state change is one compare-and-set on (id, state `pending`, current step)
 
 - **Create:** only an app's own token with read-write scope, from an app that is not a coding agent (no agent caps). A person's own token, a session, a job's token and a coding agent's token are refused: the request must name the app that asks, and an agent proposes through plans. Named people must exist; groups are not checked, since a group may have nobody signed in yet.
 - **Decide:** only a browser session (the route joins `authn.sessionOnlyRoutes`, and the handler checks again), and only a person named on the current step, by id or by a group in their session's groups. The app cannot decide: its token is refused. Tapas never takes a decision "on behalf of" anyone: the decider is always the session's person. The person the app names as `requestedBy` cannot decide their own request, even when a group names them.
-- **Read:** the creating app (namespace and object name match its token), and people named on any step. Anyone else gets 404, the same as a missing id.
+- **Read:** the creating app (namespace, object name and owner match its token), and people named on any step. Anyone else gets 404, the same as a missing id.
 - **Cancel:** only the creating app.
-- **Cap:** at most 200 pending requests per app (checked in the insert's transaction); more answers 429.
+- **One step per person:** a person who decided one step of a request cannot decide another, even when a later step names them or their group (Bob in finance cannot approve as manager and as finance).
+- **Cap:** at most 200 pending requests per app and 1000 across all of one owner's apps (checked in the insert's transaction, under the owner's lock row); more answers 429. An inbox lists at most 200.
+- **One host:** with `sharing.allowOneHost` and apps on the UI's host, another person's app would run its script on the UI's origin, where it could post a decision with the approver's session cookie. The config refuses `appApprovals.enabled` in that setup; it needs an apps host or subdomains. Text with bidirectional control characters is refused, so a title cannot read other than it shows.
+- **Whose app:** a request records its app's owner and owner's name; the card shows "Dave's app" so an app cannot pass for another by its display name. A read or cancel needs the app's namespace, object name and owner to match, since an object name is unique only while its app exists.
 
 ## The app learns the outcome
 
 - **Polling:** `GET /api/approval-requests/{id}` with its token.
 - **Callback:** with `callbackPath`, after every change (a step decided, the final outcome, expiry), the gateway POSTs `{"id": "...", "state": "...", "step": n}` to the app itself: the app's own backend address, as the app proxy reaches it, at the app's path prefix plus `callbackPath`. Only a path is accepted (starts with `/`, no `//`, no `..`, no scheme or host), so the gateway can only ever call the app that asked. No credential is sent and redirects are not followed.
 - **The callback is a nudge, not proof.** Anyone who can open the app could POST the same body to that path, so the app must read the request with its token before acting. The docs and the sample say so.
-- **Delivery:** `callback_due` is set in the same transaction as the change. A loop on each gateway replica claims due rows (compare-and-set on `callback_due`, so one replica sends), posts with a 5 s timeout, clears it on 2xx, and otherwise retries with a growing wait, up to 10 attempts. A stopped app misses callbacks and polls on start.
+- **Delivery:** `callback_due` is set in the same transaction as the change. A loop on each gateway replica claims due rows (compare-and-set on `callback_due`, so one replica sends), posts with a 5 s timeout (2 s to connect), at most 3 per app per round and 8 at once, clears it on 2xx, and otherwise retries with a growing wait, up to 10 attempts. A stopped app misses callbacks and polls on start.
 
 ## Expiry and retention
 
@@ -113,7 +116,7 @@ In the product: the Approvals item in the sidebar counts waiting requests and ag
 
 ## Approvals page
 
-The page keeps agent plans as they are and adds a "From apps" section. A card shows the app and its owner, the title, who asked ("named by the app"), the details as plain text (never rendered as HTML or Markdown), the steps with who decided and what they said, the expiry, a comment box, and Approve and Turn down. `/approvals/requests/{id}` shows one card, for a link the app can print.
+The page keeps agent plans as they are and adds a "From apps" section. A card shows the app, the title, who asked ("as the app says"), the details as plain text (never rendered as HTML or Markdown), the steps with who decided and what they said, the expiry, a comment box, and Approve and Turn down. `/approvals/requests/{id}` shows one card, for a link the app can print.
 
 ## Failure modes
 
@@ -122,10 +125,10 @@ The page keeps agent plans as they are and adds a "From apps" section. A card sh
 | Switch off | Routes 404; no janitor; the UI shows no section. |
 | Two approvers decide one step together | One wins; the other gets 409 with the request's state. |
 | Decide after expiry, cancel, or the outcome | 409. |
-| Not named on the current step, or the requester | 403. |
+| Not named on the current step, the requester, or decided an earlier step | 403. |
 | App token decides | 403 (session only). |
 | Unknown person named | 422 naming the approver. |
-| App over the pending cap | 429. |
+| App or owner over the pending cap | 429. |
 | App stopped or callback fails | Retries, then logged `approval.callback_failed`; polling still works. |
 | App deleted | Its pending requests are no longer readable by any app; they expire as usual. |
 | Group renamed in the IdP | Members of the new name cannot decide; the request expires. |

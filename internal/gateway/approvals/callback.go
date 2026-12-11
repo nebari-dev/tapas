@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"time"
 
@@ -88,6 +89,7 @@ func (p *AppPoster) client() *http.Client {
 var callbackClient = func() *http.Client {
 	tr := http.DefaultTransport.(*http.Transport).Clone()
 	tr.Proxy = nil
+	tr.DialContext = (&net.Dialer{Timeout: 2 * time.Second}).DialContext
 	return &http.Client{
 		Transport:     tr,
 		Timeout:       CallbackTimeout,

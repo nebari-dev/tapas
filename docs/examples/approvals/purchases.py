@@ -74,7 +74,11 @@ def refresh(request_id):
     with lock:
         if request_id not in requests:
             return
-    r = api("GET", "/api/approval-requests/" + urllib.parse.quote(request_id, safe=""))
+    try:
+        r = api("GET", "/api/approval-requests/" + urllib.parse.quote(request_id, safe=""))
+    except (OSError, ValueError) as e:  # Tapas unreachable or answered an error
+        print("could not read request", request_id, e, flush=True)
+        return
     with lock:
         mine = requests[request_id]
         mine["state"] = r["state"]
@@ -115,8 +119,11 @@ class Handler(BaseHTTPRequestHandler):
         self.send(200, page.encode(), "text/html; charset=utf-8")
 
     def do_POST(self):
-        length = int(self.headers.get("Content-Length") or 0)
-        raw = self.rfile.read(min(length, 64 * 1024))
+        try:
+            length = int(self.headers.get("Content-Length") or 0)
+        except ValueError:
+            length = 0
+        raw = self.rfile.read(max(0, min(length, 64 * 1024)))
         path = urllib.parse.urlsplit(self.path).path
         if path.endswith(CALLBACK):
             try:
@@ -132,8 +139,13 @@ class Handler(BaseHTTPRequestHandler):
             if not who["id"]:
                 self.send(403, b"sign in to ask", "text/plain")
                 return
-            form = urllib.parse.parse_qs(raw.decode())
-            ask(who, form.get("item", [""])[0][:100], form.get("amount", [""])[0][:30])
+            form = urllib.parse.parse_qs(raw.decode(errors="replace"))
+            try:
+                ask(who, form.get("item", [""])[0][:100], form.get("amount", [""])[0][:30])
+            except (OSError, ValueError) as e:
+                print("could not ask for approval:", e, flush=True)
+                self.send(502, b"Tapas did not take the request; try again", "text/plain")
+                return
             self.send_response(303)
             self.send_header("Location", "./")
             self.end_headers()

@@ -20,6 +20,8 @@ describe('Requests from apps', () => {
     const card = within(section).getByRole('article', { name: LAPTOP })
     expect(within(card).getByRole('heading', { name: LAPTOP })).toBeTruthy()
     expect(within(card).getByText('Purchases')).toBeTruthy()
+    // Whose app asks, so an app cannot pass for another's by its name alone.
+    expect(within(card).getByText("Dave's app")).toBeTruthy()
     expect(within(card).getByText('Asked by Carol, as the app says')).toBeTruthy()
     // The app's text is shown as it is: no HTML, no markdown, its line breaks kept.
     const body = card.querySelector('.rq-details') as HTMLElement

@@ -650,6 +650,10 @@
           "owner": {
             "description": "Tapas id of the app's owner",
             "type": "string"
+          },
+          "ownerName": {
+            "description": "The owner's name, when the request was made",
+            "type": "string"
           }
         },
         "required": [

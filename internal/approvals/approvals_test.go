@@ -220,3 +220,84 @@ func TestCreateRefusesAnAppOverItsPendingCap(t *testing.T) {
 		t.Fatalf("second request: %v", err)
 	}
 }
+
+// An app made later under the same object name by another owner (names
+// are unique only while an app exists) does not get the old app's requests.
+func TestAnotherOwnersAppOfTheSameNameGetsNothing(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	r := f.create(t, laptop())
+	reused := purchases
+	reused.Owner = "erin"
+	if _, err := f.svc.ForApp(ctx, reused, r.ID); !errors.Is(err, approvals.ErrNotFound) {
+		t.Fatalf("read: %v", err)
+	}
+	if _, err := f.svc.Cancel(ctx, model.Actor{Person: "erin"}, reused, r.ID); !errors.Is(err, approvals.ErrNotFound) {
+		t.Fatalf("cancel: %v", err)
+	}
+}
+
+// One person decides at most one step of a request: Bob, also in finance,
+// cannot approve both his own step and finance's.
+func TestOnePersonDecidesOneStep(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	r := f.create(t, laptop())
+	bobInFinance := authz.Principal{ID: "bob", DisplayName: "Bob", Groups: []string{"finance"}}
+	if _, err := f.svc.Decide(ctx, bobInFinance, r.ID, true, ""); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.svc.Decide(ctx, bobInFinance, r.ID, true, ""); !errors.Is(err, approvals.ErrDecidedAStep) {
+		t.Fatalf("bob deciding finance's step too: %v", err)
+	}
+	if w, _ := f.svc.Waiting(ctx, bobInFinance); len(w) != 0 {
+		t.Fatalf("bob is still asked: %+v", w)
+	}
+	if got, err := f.svc.Decide(ctx, carol, r.ID, true, ""); err != nil || got.State != "approved" {
+		t.Fatalf("carol: %+v %v", got, err)
+	}
+}
+
+// Text that would show other than it reads (bidirectional overrides) is
+// refused, so an amount cannot be shown reversed.
+func TestBidiControlsAreRefused(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	in := laptop()
+	in.Title = "Laptop ‮002,1£"
+	var bad *approvals.InvalidError
+	if _, err := f.svc.Create(ctx, model.Actor{Person: "dave"}, purchases, in); !errors.As(err, &bad) || bad.Field != "title" {
+		t.Fatalf("title: %v", err)
+	}
+	in = laptop()
+	in.Details = "ok⁦hidden⁩"
+	if _, err := f.svc.Create(ctx, model.Actor{Person: "dave"}, purchases, in); !errors.As(err, &bad) || bad.Field != "details" {
+		t.Fatalf("details: %v", err)
+	}
+	r := f.create(t, laptop())
+	if _, err := f.svc.Decide(ctx, bob, r.ID, true, "fine‮"); !errors.As(err, &bad) || bad.Field != "comment" {
+		t.Fatalf("comment: %v", err)
+	}
+}
+
+// An owner's apps together have a cap of pending requests, and an inbox
+// lists at most MaxWaiting, the oldest.
+func TestPendingRequestsAreCappedPerOwnerAndInboxesAreBounded(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	f.svc.MaxPendingPerOwner = 2
+	other := purchases
+	other.Name, other.Short = "travel-dave", "travel"
+	first := f.create(t, laptop())
+	f.now = f.now.Add(time.Second)
+	if _, err := f.svc.Create(ctx, model.Actor{Person: "dave"}, other, laptop()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.svc.Create(ctx, model.Actor{Person: "dave"}, other, laptop()); !errors.Is(err, approvals.ErrTooMany) {
+		t.Fatalf("third request of the owner: %v", err)
+	}
+	f.svc.MaxWaiting = 1
+	if w, _ := f.svc.Waiting(ctx, bob); len(w) != 1 || w[0].ID != first.ID {
+		t.Fatalf("bob's inbox %+v", w)
+	}
+}

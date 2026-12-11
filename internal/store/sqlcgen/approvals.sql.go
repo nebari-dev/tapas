@@ -63,6 +63,22 @@ func (q *Queries) CountPendingApprovalRequests(ctx context.Context, arg CountPen
 	return count, err
 }
 
+const countPendingApprovalRequestsByOwner = `-- name: CountPendingApprovalRequestsByOwner :one
+SELECT COUNT(*) FROM approval_requests WHERE app_owner = $1 AND state = $2
+`
+
+type CountPendingApprovalRequestsByOwnerParams struct {
+	AppOwner string
+	State    string
+}
+
+func (q *Queries) CountPendingApprovalRequestsByOwner(ctx context.Context, arg CountPendingApprovalRequestsByOwnerParams) (int64, error) {
+	row := q.db.QueryRowContext(ctx, countPendingApprovalRequestsByOwner, arg.AppOwner, arg.State)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const deleteApprovalApproversEndedBefore = `-- name: DeleteApprovalApproversEndedBefore :exec
 DELETE FROM approval_approvers WHERE request_id IN (
     SELECT id FROM approval_requests WHERE decided_at < $1)
@@ -86,7 +102,7 @@ func (q *Queries) DeleteApprovalRequestsEndedBefore(ctx context.Context, decided
 }
 
 const getApprovalRequest = `-- name: GetApprovalRequest :one
-SELECT id, app_namespace, app_name, app_short, app_owner, app_display, requester, requester_name, title, details, external_ref, callback_path, state, step, steps, created_at, expires_at, decided_at, callback_due, callback_attempts FROM approval_requests WHERE id = $1
+SELECT id, app_namespace, app_name, app_short, app_owner, app_display, app_owner_name, requester, requester_name, title, details, external_ref, callback_path, state, step, steps, created_at, expires_at, decided_at, callback_due, callback_attempts FROM approval_requests WHERE id = $1
 `
 
 func (q *Queries) GetApprovalRequest(ctx context.Context, id string) (ApprovalRequest, error) {
@@ -99,6 +115,7 @@ func (q *Queries) GetApprovalRequest(ctx context.Context, id string) (ApprovalRe
 		&i.AppShort,
 		&i.AppOwner,
 		&i.AppDisplay,
+		&i.AppOwnerName,
 		&i.Requester,
 		&i.RequesterName,
 		&i.Title,
@@ -140,9 +157,9 @@ func (q *Queries) InsertApprovalApprover(ctx context.Context, arg InsertApproval
 }
 
 const insertApprovalRequest = `-- name: InsertApprovalRequest :exec
-INSERT INTO approval_requests (id, app_namespace, app_name, app_short, app_owner, app_display, requester,
-    requester_name, title, details, external_ref, callback_path, state, step, steps, created_at, expires_at)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17)
+INSERT INTO approval_requests (id, app_namespace, app_name, app_short, app_owner, app_display, app_owner_name,
+    requester, requester_name, title, details, external_ref, callback_path, state, step, steps, created_at, expires_at)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18)
 `
 
 type InsertApprovalRequestParams struct {
@@ -152,6 +169,7 @@ type InsertApprovalRequestParams struct {
 	AppShort      string
 	AppOwner      string
 	AppDisplay    string
+	AppOwnerName  string
 	Requester     string
 	RequesterName string
 	Title         string
@@ -173,6 +191,7 @@ func (q *Queries) InsertApprovalRequest(ctx context.Context, arg InsertApprovalR
 		arg.AppShort,
 		arg.AppOwner,
 		arg.AppDisplay,
+		arg.AppOwnerName,
 		arg.Requester,
 		arg.RequesterName,
 		arg.Title,
@@ -189,7 +208,7 @@ func (q *Queries) InsertApprovalRequest(ctx context.Context, arg InsertApprovalR
 }
 
 const listApprovalRequestsPastExpiry = `-- name: ListApprovalRequestsPastExpiry :many
-SELECT id, app_namespace, app_name, app_short, app_owner, app_display, requester, requester_name, title, details, external_ref, callback_path, state, step, steps, created_at, expires_at, decided_at, callback_due, callback_attempts FROM approval_requests WHERE state = $1 AND expires_at <= $2
+SELECT id, app_namespace, app_name, app_short, app_owner, app_display, app_owner_name, requester, requester_name, title, details, external_ref, callback_path, state, step, steps, created_at, expires_at, decided_at, callback_due, callback_attempts FROM approval_requests WHERE state = $1 AND expires_at <= $2
 ORDER BY expires_at, id LIMIT $3
 `
 
@@ -215,6 +234,7 @@ func (q *Queries) ListApprovalRequestsPastExpiry(ctx context.Context, arg ListAp
 			&i.AppShort,
 			&i.AppOwner,
 			&i.AppDisplay,
+			&i.AppOwnerName,
 			&i.Requester,
 			&i.RequesterName,
 			&i.Title,
@@ -243,18 +263,65 @@ func (q *Queries) ListApprovalRequestsPastExpiry(ctx context.Context, arg ListAp
 	return items, nil
 }
 
-const listDueApprovalCallbacks = `-- name: ListDueApprovalCallbacks :many
-SELECT id, app_namespace, app_name, app_short, app_owner, app_display, requester, requester_name, title, details, external_ref, callback_path, state, step, steps, created_at, expires_at, decided_at, callback_due, callback_attempts FROM approval_requests WHERE callback_due <= $1
-ORDER BY callback_due, id LIMIT $2
+const listAppsDueApprovalCallbacks = `-- name: ListAppsDueApprovalCallbacks :many
+SELECT app_namespace, app_name FROM approval_requests WHERE callback_due <= $1
+GROUP BY app_namespace, app_name
+ORDER BY MIN(callback_due), app_namespace, app_name LIMIT $2
 `
 
-type ListDueApprovalCallbacksParams struct {
+type ListAppsDueApprovalCallbacksParams struct {
 	CallbackDue dbtime.NullTime
 	Limit       int32
 }
 
-func (q *Queries) ListDueApprovalCallbacks(ctx context.Context, arg ListDueApprovalCallbacksParams) ([]ApprovalRequest, error) {
-	rows, err := q.db.QueryContext(ctx, listDueApprovalCallbacks, arg.CallbackDue, arg.Limit)
+type ListAppsDueApprovalCallbacksRow struct {
+	AppNamespace string
+	AppName      string
+}
+
+// The apps owed a callback due by $1, the longest waiting first.
+func (q *Queries) ListAppsDueApprovalCallbacks(ctx context.Context, arg ListAppsDueApprovalCallbacksParams) ([]ListAppsDueApprovalCallbacksRow, error) {
+	rows, err := q.db.QueryContext(ctx, listAppsDueApprovalCallbacks, arg.CallbackDue, arg.Limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListAppsDueApprovalCallbacksRow
+	for rows.Next() {
+		var i ListAppsDueApprovalCallbacksRow
+		if err := rows.Scan(&i.AppNamespace, &i.AppName); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listDueApprovalCallbacksOfApp = `-- name: ListDueApprovalCallbacksOfApp :many
+SELECT id, app_namespace, app_name, app_short, app_owner, app_display, app_owner_name, requester, requester_name, title, details, external_ref, callback_path, state, step, steps, created_at, expires_at, decided_at, callback_due, callback_attempts FROM approval_requests WHERE callback_due <= $1 AND app_namespace = $2 AND app_name = $3
+ORDER BY callback_due, id LIMIT $4
+`
+
+type ListDueApprovalCallbacksOfAppParams struct {
+	CallbackDue  dbtime.NullTime
+	AppNamespace string
+	AppName      string
+	Limit        int32
+}
+
+func (q *Queries) ListDueApprovalCallbacksOfApp(ctx context.Context, arg ListDueApprovalCallbacksOfAppParams) ([]ApprovalRequest, error) {
+	rows, err := q.db.QueryContext(ctx, listDueApprovalCallbacksOfApp,
+		arg.CallbackDue,
+		arg.AppNamespace,
+		arg.AppName,
+		arg.Limit,
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -269,6 +336,7 @@ func (q *Queries) ListDueApprovalCallbacks(ctx context.Context, arg ListDueAppro
 			&i.AppShort,
 			&i.AppOwner,
 			&i.AppDisplay,
+			&i.AppOwnerName,
 			&i.Requester,
 			&i.RequesterName,
 			&i.Title,
@@ -298,21 +366,27 @@ func (q *Queries) ListDueApprovalCallbacks(ctx context.Context, arg ListDueAppro
 }
 
 const listWaitingApprovalRequests = `-- name: ListWaitingApprovalRequests :many
-SELECT r.id, r.app_namespace, r.app_name, r.app_short, r.app_owner, r.app_display, r.requester, r.requester_name, r.title, r.details, r.external_ref, r.callback_path, r.state, r.step, r.steps, r.created_at, r.expires_at, r.decided_at, r.callback_due, r.callback_attempts FROM approval_requests r
+SELECT r.id, r.app_namespace, r.app_name, r.app_short, r.app_owner, r.app_display, r.app_owner_name, r.requester, r.requester_name, r.title, r.details, r.external_ref, r.callback_path, r.state, r.step, r.steps, r.created_at, r.expires_at, r.decided_at, r.callback_due, r.callback_attempts FROM approval_requests r
 JOIN approval_approvers a ON a.request_id = r.id AND a.step = r.step
 WHERE r.state = $1 AND a.kind = $2 AND a.name = $3
-ORDER BY r.created_at, r.id
+ORDER BY r.created_at, r.id LIMIT $4
 `
 
 type ListWaitingApprovalRequestsParams struct {
 	State string
 	Kind  string
 	Name  string
+	Limit int32
 }
 
 // The pending requests whose current step names this approver, oldest first.
 func (q *Queries) ListWaitingApprovalRequests(ctx context.Context, arg ListWaitingApprovalRequestsParams) ([]ApprovalRequest, error) {
-	rows, err := q.db.QueryContext(ctx, listWaitingApprovalRequests, arg.State, arg.Kind, arg.Name)
+	rows, err := q.db.QueryContext(ctx, listWaitingApprovalRequests,
+		arg.State,
+		arg.Kind,
+		arg.Name,
+		arg.Limit,
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -327,6 +401,7 @@ func (q *Queries) ListWaitingApprovalRequests(ctx context.Context, arg ListWaiti
 			&i.AppShort,
 			&i.AppOwner,
 			&i.AppDisplay,
+			&i.AppOwnerName,
 			&i.Requester,
 			&i.RequesterName,
 			&i.Title,

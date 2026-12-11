@@ -44,7 +44,7 @@ function stateLine(r: ApprovalRequest): string {
 }
 
 /**
- * One request from an app: the app on the left; its title, who it says
+ * One request from an app: the app and whose it is on the left; its title, who it says
  * asked, its details as the app wrote them, the steps and who decided them,
  * the expiry, a comment and the buttons on the right. The app's text is
  * only ever shown as text. onDecided hears every answer, so a list can keep
@@ -82,6 +82,7 @@ export function RequestCard({ request, onDecided }: { request: ApprovalRequest; 
           <AppWindow size={20} aria-hidden="true" />
         </span>
         <b>{app}</b>
+        <span>{`${current.app.ownerName || current.app.owner}'s app`}</span>
         <span>{ago(current.createdAt)}</span>
       </div>
       <div className="what">

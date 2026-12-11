@@ -173,7 +173,9 @@ func requestError(r approvals.ApprovalRequest, err error) error {
 	case errors.Is(err, approvals.ErrOwnRequest):
 		return problem.New(http.StatusForbidden, reasons.Msg(reasons.MsgApprovalOwnRequest))
 	case errors.Is(err, approvals.ErrTooMany):
-		return problem.New(http.StatusTooManyRequests, reasons.Msg(reasons.MsgApprovalTooMany, approvals.DefaultMaxPending))
+		return problem.New(http.StatusTooManyRequests, reasons.Msg(reasons.MsgApprovalTooMany))
+	case errors.Is(err, approvals.ErrDecidedAStep):
+		return problem.New(http.StatusForbidden, reasons.Msg(reasons.MsgApprovalDecidedAStep))
 	}
 	return problem.Internal("approval request", err)
 }
