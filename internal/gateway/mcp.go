@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"strconv"
 	"time"
 
 	"github.com/danielgtaylor/huma/v2"
@@ -20,10 +21,13 @@ import (
 	"github.com/nebari-dev/javo/internal/connectors"
 	"github.com/nebari-dev/javo/internal/connectors/broker"
 	"github.com/nebari-dev/javo/internal/connectors/client"
+	"github.com/nebari-dev/javo/internal/executor"
+	"github.com/nebari-dev/javo/internal/executor/kube"
 	"github.com/nebari-dev/javo/internal/gateway/apps"
 	"github.com/nebari-dev/javo/internal/gateway/authn"
 	"github.com/nebari-dev/javo/internal/gateway/jobs"
 	"github.com/nebari-dev/javo/internal/gateway/problem"
+	"github.com/nebari-dev/javo/internal/gateway/ratelimit"
 	"github.com/nebari-dev/javo/internal/mcp"
 	"github.com/nebari-dev/javo/internal/model"
 	"github.com/nebari-dev/javo/internal/reasons"
@@ -149,7 +153,7 @@ func refuseSignIn(ctx context.Context, refusals broker.Jobs, now func() time.Tim
 // the token was made for (never one a header names), with the run and
 // attempt its helper sent in h (nil: none, which the broker refuses).
 func connectorCaller(p authz.Principal, roles config.Roles, tok token.Token, caps authn.AgentCaps, h http.Header) connectors.Caller {
-	c := connectors.Caller{Principal: p, Roles: authz.RolesOf(p, roles), Token: tok, AgentApp: caps != (authn.AgentCaps{}), Frames: caps.Frames}
+	c := connectors.Caller{Principal: p, Roles: authz.RolesOf(p, roles), Token: tok, AgentApp: caps != (authn.AgentCaps{}), Trusted: caps.Trusted, Frames: caps.Frames}
 	if c.AgentApp {
 		c.Agent = tok.App.Short
 	}
@@ -255,6 +259,51 @@ func (a refusalsAsProblems) Apply(ctx context.Context, p actions.Proposal) error
 	return problemOf(a.CallAction.Apply(ctx, p))
 }
 
+// jobPlanLimit is how often one person may propose a job that calls
+// connectors: five at once, then one more every 10 s (Q43, Q56). Planning
+// one lists every connector it names and evaluates its rules.
+var jobPlanLimit = ratelimit.Spec{Every: 10 * time.Second, Burst: 5}
+
+// jobActions are the catalog actions for jobs that call connectors:
+// job-connectors, which b plans and applies through jobs. With connectors
+// off (b nil) it is still offered and refuses every proposal, saying so.
+// supported is false when jobs do not run on Kubernetes. limit holds each
+// person to jobPlanLimit.
+func jobActions(b connectorBroker, roles config.Roles, jobs broker.JobWriter, supported bool, limit *ratelimit.Buckets) []actions.Action {
+	return []actions.Action{jobRefusals{JobAction: b.JobAction(requestCaller(roles, nil), jobs, supported), limit: limit}}
+}
+
+// runsOnKubernetes reports whether runs is the executor that runs jobs'
+// runs on Kubernetes, the only one a job's connector calls work on (Q23).
+func runsOnKubernetes(runs executor.Executor) bool {
+	_, ok := runs.(kube.Runs)
+	return ok
+}
+
+// jobRefusals is the job action with its proposals limited per person and
+// the broker's refusals answered as API problems, as refusalsAsProblems
+// does for connector calls. Its audit naming passes through.
+type jobRefusals struct {
+	*broker.JobAction
+	limit *ratelimit.Buckets
+}
+
+var _ apps.PlanAuditor = jobRefusals{}
+
+func (a jobRefusals) Plan(ctx context.Context, p actions.Proposal) (actions.Planned, error) {
+	key := "job-plan:" + authn.User(ctx).ID
+	if wait, ok := a.limit.Take(ratelimit.Bucket{Key: key, Spec: jobPlanLimit}); !ok {
+		return actions.Planned{}, problem.New(http.StatusTooManyRequests, reasons.Msg(reasons.MsgJobPlanTooOften)).
+			WithHeader("Retry-After", strconv.Itoa(int(wait.Seconds())+1))
+	}
+	pl, err := a.JobAction.Plan(ctx, p)
+	return pl, problemOf(err)
+}
+
+func (a jobRefusals) Apply(ctx context.Context, p actions.Proposal) error {
+	return problemOf(a.JobAction.Apply(ctx, p))
+}
+
 // refusedStatus is the status each kind of broker refusal answers.
 var refusedStatus = map[broker.Refused]int{
 	broker.RefusedUnavailable:  http.StatusBadGateway,
@@ -263,6 +312,7 @@ var refusedStatus = map[broker.Refused]int{
 	broker.RefusedChanged:      http.StatusConflict,
 	broker.RefusedNotConnected: http.StatusConflict,
 	broker.RefusedRejected:     http.StatusUnprocessableEntity,
+	broker.RefusedUnsupported:  http.StatusConflict,
 }
 
 // problemOf is err as an API problem when it is a broker refusal, and err

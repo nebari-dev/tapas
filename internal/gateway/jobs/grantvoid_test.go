@@ -197,3 +197,29 @@ func TestGrantVoidOfNoGrantOrAnOwnerWithNoRow(t *testing.T) {
 		})
 	}
 }
+
+// The built-in Frames connector is no stored connector, so a grant listing
+// one of its tools, read or write, would be void from birth (Q82): that is
+// why the job-connectors action refuses Frames tools at proposal.
+func TestGrantVoidOfACallOnTheBuiltInFramesConnector(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name string
+		call model.JobConnectorCall
+	}{
+		{"a Frames read", model.JobConnectorCall{Tool: "frames__list_frames", ConnectorID: "builtin-frames", ConnectorURL: "https://frames.example/mcp", Mode: "read"}},
+		{"a Frames write", model.JobConnectorCall{Tool: "frames__create_frame", ConnectorID: "builtin-frames", ConnectorURL: "https://frames.example/mcp", Mode: "write"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			g := newGranted(t)
+			job := g.job
+			c := *job.Connectors
+			c.Calls = []model.JobConnectorCall{tc.call}
+			job.Connectors = &c
+			if got, err := jobsapi.GrantVoid(context.Background(), g.db, &job); err != nil || got != connectors.VoidToolMode {
+				t.Errorf("GrantVoid = %q, %v; want %q", got, err, connectors.VoidToolMode)
+			}
+		})
+	}
+}

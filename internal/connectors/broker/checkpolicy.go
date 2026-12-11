@@ -31,8 +31,8 @@ func (b *Broker) checkPolicy(ctx context.Context, c *call) *sdk.CallToolResult {
 		c.decision = policy.Decision{Effect: policy.Deny}
 		return errorResult(c, outcomeDeniedPolicy, serverError)
 	}
-	d := policy.Evaluate(ctx, b.c.Policy, in)
-	c.decision = d
+	d, failed := b.orgDecision(ctx, in)
+	c.decision, c.policyFailed = d, failed
 	switch {
 	case d.Effect == policy.Allow:
 		return nil
@@ -68,6 +68,29 @@ func (b *Broker) checkJob(ctx context.Context, c *call) *sdk.CallToolResult {
 		return deniedByPolicy(c, ruleText(reasons.MsgJobCallDeniedByJobRule, reasons.MsgJobCallDeniedByJobRuleNoReason, c.name, c.jobDecision.Reason))
 	}
 	return nil
+}
+
+// orgDecision is policy.Evaluate of the org rules on in, and whether its
+// deny is a failure of the rules to answer rather than a decision: no
+// policy configured, an error, or an answer of no known effect.
+func (b *Broker) orgDecision(ctx context.Context, in policy.Input) (policy.Decision, bool) {
+	if b.c.Policy == nil {
+		return policy.Evaluate(ctx, nil, in), true
+	}
+	w := &orgWatch{c: b.c.Policy}
+	return policy.Evaluate(ctx, w, in), w.failed
+}
+
+// orgWatch is an org policy that notes when it did not answer validly.
+type orgWatch struct {
+	c      policy.Checker
+	failed bool
+}
+
+func (w *orgWatch) Check(ctx context.Context, in policy.Input) (policy.Decision, error) {
+	d, err := w.c.Check(ctx, in)
+	w.failed = err != nil || d.Effect != policy.Allow && d.Effect != policy.Deny && d.Effect != policy.RequireApproval
+	return d, err
 }
 
 // ruleText is why a job's call of tool was refused by a rule: withReason
@@ -134,6 +157,14 @@ func (c *call) policyInput() (policy.Input, bool) {
 		run.Calls = j.calls
 		in.Job, in.Run = &job, &run
 		return in, true
+	}
+	if c.phase == phasePlan && c.proposer != "" {
+		// A job plan's calls asked again as its owner approves it: as at
+		// proposal, about the agent that proposed them, as recorded then.
+		in.Agent = policy.Agent{}
+		if json.Unmarshal([]byte(c.proposer), &in.Agent) != nil {
+			return policy.Input{}, false
+		}
 	}
 	if c.phase == phaseApply {
 		// The owner approves in the browser: the agent is the one that

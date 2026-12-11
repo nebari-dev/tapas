@@ -2,6 +2,7 @@ package actions
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"slices"
 )
@@ -22,6 +23,56 @@ type Planned struct {
 	Changes    []Change `json:"changes"`
 	// Destructive is true for a change that cannot be undone (deleting an app).
 	Destructive bool `json:"destructive"`
+	// Job is what the approval page shows of a job-connectors plan; nil for
+	// every other action, which then has no job key at all.
+	Job *JobPlan `json:"job,omitempty" doc:"The job, its connector calls and job rules, for a job-connectors plan only"`
+}
+
+// JobPlan is a job and its connector calls as the person approving them
+// sees it. Every rule's title and description, and every example, are
+// Tapas's own words for a built-in template and its parameters: nothing
+// here repeats how the proposing agent described a rule.
+type JobPlan struct {
+	// Creates is true for a new job, false for a change of an existing one.
+	Creates bool `json:"creates"`
+	// RunsAs is the identity name of the person the job runs as: its owner.
+	RunsAs   string `json:"runsAs"`
+	Template string `json:"template"`
+	// Schedule is the cron expression and time zone; empty runs on demand.
+	Schedule string `json:"schedule,omitempty"`
+	Command  string `json:"command"`
+	// Secrets are the names of the secrets the job binds.
+	Secrets  []string         `json:"secrets,omitempty"`
+	Calls    []JobPlanCall    `json:"calls"`
+	Rules    []JobPlanRule    `json:"rules"`
+	Examples []JobPlanExample `json:"examples"`
+}
+
+// JobPlanCall is one tool on the job's call list: its connector's short
+// name and name, the full call name, and the admin's mode for it.
+type JobPlanCall struct {
+	Connector     string `json:"connector"`
+	ConnectorName string `json:"connectorName"`
+	Tool          string `json:"tool"`
+	Mode          string `json:"mode"`
+}
+
+// JobPlanRule is one use of a built-in job rule template, in Tapas's words.
+type JobPlanRule struct {
+	Template    string `json:"template"`
+	Title       string `json:"title"`
+	Description string `json:"description"`
+}
+
+// JobPlanExample is a call Tapas made up to show what the rules decide: a
+// call of Tool with Arguments as the run's Calls-th call of it, and Expect,
+// "allowed" or "denied".
+type JobPlanExample struct {
+	Title     string          `json:"title"`
+	Tool      string          `json:"tool"`
+	Arguments json.RawMessage `json:"arguments"`
+	Calls     int             `json:"calls"`
+	Expect    string          `json:"expect"`
 }
 
 // Param describes one parameter an action takes.

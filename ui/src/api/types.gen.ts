@@ -1303,6 +1303,39 @@ export type JobParam = {
     type: 'string' | 'integer' | 'number' | 'boolean';
 };
 
+export type JobPlan = {
+    calls: Array<JobPlanCall> | null;
+    command: string;
+    creates: boolean;
+    examples: Array<JobPlanExample> | null;
+    rules: Array<JobPlanRule> | null;
+    runsAs: string;
+    schedule?: string;
+    secrets?: Array<string> | null;
+    template: string;
+};
+
+export type JobPlanCall = {
+    connector: string;
+    connectorName: string;
+    mode: string;
+    tool: string;
+};
+
+export type JobPlanExample = {
+    arguments: unknown;
+    calls: number;
+    expect: string;
+    title: string;
+    tool: string;
+};
+
+export type JobPlanRule = {
+    description: string;
+    template: string;
+    title: string;
+};
+
 export type JobRunBody = {
     cellTimeout?: string;
     retries?: number;
@@ -1589,6 +1622,10 @@ export type Planned = {
     action: string;
     changes: Array<Change> | null;
     destructive: boolean;
+    /**
+     * The job, its connector calls and job rules, for a job-connectors plan only
+     */
+    job?: JobPlan;
     /**
      * Identity name of the app's owner; default the person proposing
      */
@@ -6780,6 +6817,10 @@ export type CreatePlanErrors = {
      */
     401: ErrorModel;
     /**
+     * Forbidden
+     */
+    403: ErrorModel;
+    /**
      * Not Found
      */
     404: ErrorModel;
@@ -6791,6 +6832,10 @@ export type CreatePlanErrors = {
      * Unprocessable Entity
      */
     422: ErrorModel;
+    /**
+     * Too Many Requests
+     */
+    429: ErrorModel;
     /**
      * Internal Server Error
      */

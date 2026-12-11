@@ -3427,6 +3427,143 @@
         ],
         "type": "object"
       },
+      "JobPlan": {
+        "additionalProperties": false,
+        "properties": {
+          "calls": {
+            "items": {
+              "$ref": "#/components/schemas/JobPlanCall"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "command": {
+            "type": "string"
+          },
+          "creates": {
+            "type": "boolean"
+          },
+          "examples": {
+            "items": {
+              "$ref": "#/components/schemas/JobPlanExample"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "rules": {
+            "items": {
+              "$ref": "#/components/schemas/JobPlanRule"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "runsAs": {
+            "type": "string"
+          },
+          "schedule": {
+            "type": "string"
+          },
+          "secrets": {
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "template": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "creates",
+          "runsAs",
+          "template",
+          "command",
+          "calls",
+          "rules",
+          "examples"
+        ],
+        "type": "object"
+      },
+      "JobPlanCall": {
+        "additionalProperties": false,
+        "properties": {
+          "connector": {
+            "type": "string"
+          },
+          "connectorName": {
+            "type": "string"
+          },
+          "mode": {
+            "type": "string"
+          },
+          "tool": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "connector",
+          "connectorName",
+          "tool",
+          "mode"
+        ],
+        "type": "object"
+      },
+      "JobPlanExample": {
+        "additionalProperties": false,
+        "properties": {
+          "arguments": {},
+          "calls": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "expect": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "tool": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "title",
+          "tool",
+          "arguments",
+          "calls",
+          "expect"
+        ],
+        "type": "object"
+      },
+      "JobPlanRule": {
+        "additionalProperties": false,
+        "properties": {
+          "description": {
+            "type": "string"
+          },
+          "template": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "template",
+          "title",
+          "description"
+        ],
+        "type": "object"
+      },
       "JobRunBody": {
         "additionalProperties": false,
         "properties": {
@@ -4185,6 +4322,10 @@
           },
           "destructive": {
             "type": "boolean"
+          },
+          "job": {
+            "$ref": "#/components/schemas/JobPlan",
+            "description": "The job, its connector calls and job rules, for a job-connectors plan only"
           },
           "owner": {
             "description": "Identity name of the app's owner; default the person proposing",
@@ -14400,6 +14541,16 @@
             },
             "description": "Unauthorized"
           },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
           "404": {
             "content": {
               "application/problem+json": {
@@ -14429,6 +14580,16 @@
               }
             },
             "description": "Unprocessable Entity"
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Too Many Requests"
           },
           "500": {
             "content": {

@@ -186,7 +186,8 @@ A job's call runs `identify, grantRun, authorize, grantPin, token, resolve, coun
 **Confirmed:** 2026-12-04 (spec: docs/superpowers/specs/2026-12-04-job-connector-calls-design.md)
 
 ### A catalog action that is not an app's is built by the gateway from a component, joined through `apps.Config.ExtraActions`, and its refusals become API problems in the gateway; a `local` build returns none
-`internal/gateway/mcp.go:114-190`, `internal/gateway/mcp_local.go:31`, `internal/gateway/apps/workspaces.go:999-1015`
+`internal/gateway/mcp.go:238-335`, `internal/gateway/mcp_local.go:34-44`, `internal/gateway/server.go:392-393`, `internal/gateway/apps/workspaces.go:999-1015`
+Two today: `connectorActions` (connector-call, `refusalsAsProblems`) and `jobActions` (job-connectors, `jobRefusals`), whose wrapper also takes a per-person `ratelimit.Buckets` before the action plans, so the component never imports `gateway/ratelimit` (Q43, Q56). The wrappers share `problemOf` and `refusedStatus`; each embeds its action, so `PlanAudit` passes through.
 **Confirmed:** 2026-12-04 (spec: docs/superpowers/specs/2026-12-04-job-connector-calls-design.md)
 
 ### A value only the store may set rides in the stored job JSON beside the spec a person writes (`MadeBy`, `Connectors`); the rule for the mark is in `internal/store/madeby.go` and nowhere else

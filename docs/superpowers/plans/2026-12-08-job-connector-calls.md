@@ -65,7 +65,7 @@ Copied verbatim from the spec.
 | 7 | Built-in job rule templates | tapas | #191 | Slice 6 | 3, 7 |
 | 8 | Connector call tracing | tapas | #192 | Slice 7 | 10 |
 | 9 | The broker enforces a job's grant | tapas | #200 | Slice 8 | 3, 4, 5, 9, 10 |
-| 10 | The gateway admits a job's connector token | tapas | tapas#10 | Slice 9 | 4, 6 |
+| 10 | The gateway admits a job's connector token | tapas | #201 | Slice 9 | 4, 6 |
 | 11 | Plan action `job-connectors` | tapas | tapas#11 | Slice 10 | 1, 6, 7 |
 | 12 | Job page data and removing the call list | tapas | tapas#12 | Slice 11 | 1, 6 |
 | 13 | The run's pod gets the helper | tapas | tapas#13 | Slice 12 | 2, 11 |
@@ -540,6 +540,10 @@ Merge order: tapas#1 -> tapas#2 -> ... -> tapas#18 (one stack; nothing merges be
 | openapi | `make openapi && cd ui && pnpm gen:api && pnpm typecheck` | ok; generated diff committed |
 | local | `make test-local` | ok |
 
+**Evidence (2026-12-10, on 157a4b58 plus staged Tasks 16-18):** unit: `go test -count=1 -race ./internal/actions/... ./internal/connectors/broker/... ./internal/gateway/...` ok for every package but two, neither from this slice: `apps` fails with the viper data race in gitleaks' config (#32, also on `main`); `internal/gateway` `TestTicketsPerSessionAreRateLimited` failed once under load (its bucket refilled during a 4.5 s run) and passed 3 of 3 alone. openapi: `make openapi && cd ui && pnpm gen:api && pnpm typecheck` ok; generated diff staged. local: `make test-local` exit 0. Task 16 review (opus): spec compliant; I1 (no org check at propose) fixed by running `checkPolicy` in the plan phase, a hold refusing too (fix round 2); six minors fixed. Task 17 review (opus): C1 (agent without deploy rights on an API-token template) and C2 (a stale plan approved onto a remade job) found by probe and fixed; I1 fixed by the `JobPin` (Q83); re-review clean, falsifiers refused. Task 18 review (opus): spec compliant, 0 Critical, 0 Important; accepted: a job's or app's token can drain its owner's proposal bucket (limit before token check, the spec's order); `runsOnKubernetes` is a type check that fails safe.
+
+**Checkpoint review:** (fable-reviewer, 2026-12-10) C1 major, block: the propose-phase hold refusal (Task 16 fix round 2) blocked every job listing a Gmail send under the shipped `email.rego`; owner decided Q84 (deny refuses, hold passes), fixed with a test against the shipped `email.rego`. C2 minor: the Deviations row for the propose check gave a wrong reason; rewritten. C3 minor: the spec's `JobPlanned` block lacked Q83's fields and `JobPin`; added. Four undeclared deviations recorded. Holds up: the stale-plan pin in both apply paths, nothing from the proposer trusted at approval, who may propose and approve, strict parsing, wiring and the local twin.
+
 ### Task 16: `actions.JobPlan` and `JobAction.Plan`
 **Rating:** complex
 
@@ -567,7 +571,7 @@ Merge order: tapas#1 -> tapas#2 -> ... -> tapas#18 (one stack; nothing merges be
 
 **Interfaces:**
 - Consumes: `store.Jobs.Grant`, `CreateWith(JobExtras.Connectors)` (Task 6); `model.Job.RunsDigest` (Task 5).
-- Produces: `jobs.API.PlanJob(ctx, target, body) (connectors.JobPlanned, error)` (writes nothing); `jobs.API.ApplyJob(ctx, target, body, version, c) error`. `Apply` repeats every `Plan` check as the approving owner, compares connector pins (409) and the job's version (409 `MsgJobChanged`, Q50), fills `Plan`, `ApprovedBy`, `ApprovedAt`, `OwnerEmail`, `RunsDigest`, `ProposedBy`, `ProposedByName`, then writes job and grant in one transaction.
+- Produces: `jobs.API.PlanJob(ctx, target, body) (connectors.JobPlanned, error)` (writes nothing); `jobs.API.ApplyJob(ctx, target, body, pin connectors.JobPin, c) error` (Q83). `Apply` repeats every `Plan` check as the approving owner, compares connector pins (409) and the job's version (409 `MsgJobChanged`, Q50), fills `Plan`, `ApprovedBy`, `ApprovedAt`, `OwnerEmail`, `RunsDigest`, `ProposedBy`, `ProposedByName`, then writes job and grant in one transaction.
 
 - [ ] **Step 1: Failing tests** (integration half of the same test row): one approval creates the job with its grant and keeps the agent's `MadeBy` (Q46); changing an existing job's command through the plan writes both; version moved between plan and approve gives 409 and writes nothing; a connector's URL changed gives 409; Review Focus 4 (two create plans for one name: the second approval 409, the first job's grant untouched); the job form's own refusals (bad cron, unknown template) come back as 422 at plan time; a plan whose job body has `"env": []` and no parameters gives a grant that is not void right after approval (Task 6 review I1); `ProposedBy` is the proposing agent's short name, and the job's built run is in that agent's lock (`MakerOf` finds the app), not just `MadeBy` set (Task 6 review M5).
 - [ ] **Step 2:** Run. Expected: FAIL.
@@ -917,3 +921,9 @@ Merge order: tapas#1 -> tapas#2 -> ... -> tapas#18 (one stack; nothing merges be
 | 10 | 15 | `gateway.Config.CallTrace broker.CallTracer` | A `gateway.CallTracer` interface with the same method | `server.go` builds under `local`, which has no broker | n/a |
 | 10 | 15 | `tokenVerifier` refuses a missing or foreign run | The broker's `grantRun` refuses the call; `initialize` and an empty `tools/list` succeed; the sign-in row is skipped for a missing or overlong attempt | One place decides run membership | n/a |
 | 10 | 16 | Q76 assumed a job could hold an approved Frames call | The plan action refuses any built-in Frames tool (Q82) | The Frames connector is not stored and refuses a job's token | yes (2026-12-10, Q82) |
+| 11 | 17 | `ApplyJob(..., version int64, ...)` | `ApplyJob(..., pin connectors.JobPin, ...)`: id, version, digest, secret names, API-token setting | A stale plan could write onto a remade job or past a template change (review C2, I1) | yes (2026-12-10, Q83) |
+| 11 | 17 | Spec: a coding agent binding a secret or using an API-token template is 403 by `envvars.AgentCreate` | A job-connectors plan refuses the API-token template for any untrusted agent, deploy or not (`MsgJobPlanAgentAPIToken`); secret binding stays with `envvars.Check` | `AgentCreate` only acts for deploy-capable agents (review C1) | yes (2026-12-10, Q83) |
+| 11 | 16 | Call stack: per listed call `identify, authorize, token, resolve` only | Also asks the org rules per listed call in phase `propose` (no arguments, no grant): a deny refuses with 403; a hold passes (Q84). An org refusal of a derived example is 422 | Without it an org rule barring an agent at propose never stops a job plan (Task 16 review I1); holds refusing there blocked Gmail jobs (Slice 11 checkpoint C1) | yes (2026-12-10, Q84) |
+| 11 | 17 | Brief: tests through `apitest` over HTTP | `apitest.Fixture.JobsAPI()`/`As()` test seam until Task 18 wires the routes | The action is not reachable over HTTP until Task 18 | n/a |
+| 11 | 18 | Slice 11 `Contracts touched` lists three contracts | `connectors.Caller` gains `Trusted`, set in `connectorCaller` (contracts.md updated) | The API-token check exempts trusted agents, as the jobs routes do (Q83) | n/a (additive) |
+| 11 | 16 | Refusal kinds as they were | New `broker.RefusedUnsupported`, 409 in `refusedStatus` | Connectors off and jobs not on Kubernetes are not the proposal's fault | n/a (additive) |

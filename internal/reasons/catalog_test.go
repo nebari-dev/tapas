@@ -1,6 +1,7 @@
 package reasons
 
 import (
+	"fmt"
 	"go/ast"
 	"go/parser"
 	"go/token"
@@ -188,6 +189,58 @@ func TestJobCallRefusalMessagesNameTheirArguments(t *testing.T) {
 			for _, a := range tt.args {
 				if !strings.Contains(got, a.(string)) {
 					t.Errorf("text %q lacks argument %q", got, a)
+				}
+			}
+			if other, ok := seen[got]; ok {
+				t.Errorf("same text as %s: %q", other, got)
+			}
+			seen[got] = tt.code
+		})
+	}
+}
+
+// Each refusal of a job-connectors proposal, and each summary of its plan,
+// is in the catalog and shows every argument it is given.
+func TestJobPlanMessagesTakeTheirArguments(t *testing.T) {
+	tests := []struct {
+		code MessageCode
+		args []any
+	}{
+		{MsgJobPlanUnsupported, nil},
+		{MsgJobPlanTokenRefused, nil},
+		{MsgJobPlanOwnerOnly, nil},
+		{MsgJobPlanBodyInvalid, nil},
+		{MsgJobPlanNoCalls, nil},
+		{MsgJobPlanTooManyCalls, []any{16}},
+		{MsgJobPlanTooManyRules, []any{16}},
+		{MsgJobPlanCallTwice, []any{"github__create_branch"}},
+		{MsgJobPlanFramesTool, []any{"frames__list_frames"}},
+		{MsgJobPlanCallRefused, []any{"github__create_branch", "No such tool."}},
+		{MsgJobPlanRulesRefused, []any{"rule 1: no job rule template \"x\""}},
+		{MsgJobPlanExampleDenied, []any{"Mail to the job's owner", "gmail__send_message", "no mail on weekends"}},
+		{MsgJobPlanExampleHeld, []any{"Mail to the job's owner", "gmail__send_message", "sends need a person"}},
+		{MsgJobPlanExampleHeldNoReason, []any{"Mail to the job's owner", "gmail__send_message"}},
+		{MsgJobPlanExampleDeniedOnDemand, []any{"Mail to the job's owner", "gmail__send_message", "no mail on weekends"}},
+		{MsgJobPlanExampleHeldOnDemand, []any{"Mail to the job's owner", "gmail__send_message", "sends need a person"}},
+		{MsgJobPlanExampleHeldOnDemandNoReason, []any{"Mail to the job's owner", "gmail__send_message"}},
+		{MsgActionJobCreate, []any{"nightly"}},
+		{MsgActionJobChange, []any{"nightly"}},
+		{MsgJobPlanTargetName, []any{"nightly", "nightly-sync"}},
+		{MsgJobPlanAgentAPIToken, []any{"lab"}},
+	}
+	seen := map[string]MessageCode{}
+	for _, tt := range tests {
+		t.Run(string(tt.code), func(t *testing.T) {
+			got := Msg(tt.code, tt.args...)
+			if got == Msg(MsgInvalidRequest) {
+				t.Fatalf("%s is not in the catalog", tt.code)
+			}
+			if strings.Contains(got, "%!") || len(tt.args) == 0 && strings.Contains(got, "%") {
+				t.Errorf("text %q does not take %d arguments", got, len(tt.args))
+			}
+			for _, a := range tt.args {
+				if !strings.Contains(got, fmt.Sprint(a)) {
+					t.Errorf("text %q lacks argument %v", got, a)
 				}
 			}
 			if other, ok := seen[got]; ok {

@@ -177,6 +177,8 @@ Component boundaries, the exact shape of the job field and plan action, where th
 | Q80 | Slice 9 Task 13: `tapas.connector.refusals` counted effect `require_approval`, which for a person means the call became a plan, so every proposal counted as a refusal | The counter counts exactly the outcomes starting `denied_`; every refusal of a job's call has a `denied_` outcome (a lapsed connection included); a person's proposal is not counted (user, 2026-12-09) |
 | Q81 | Slice 9 checkpoint: `grant` ran after `authorize`, so a job's call refused there (a deleted or disabled connector, an owner who lost access, an unlisted tool on a connector that does not exist) wrote no refusal row and did not fail the run | `grant` is split: the run, the void check and the list check run right after `identify`; the pinned connector and mode checks stay after `authorize`, which needs the connector. Every refusal of a confirmed job call is then recorded against its run (user, 2026-12-10) |
 | Q82 | Slice 10 checkpoint: the built-in Frames connector is not a stored connector, so a grant listing a Frames tool would be void from birth, and the Frames connector refuses a job's token at run time | The `job-connectors` plan action refuses a call list that names any built-in Frames tool, reads included, with a reason from `internal/reasons`; jobs neither read nor change Frames (user, 2026-12-10). This supersedes Q76's mention of a job with an approved Frames call |
+| Q83 | Task 17 review: a plan pinned only the job's version, which restarts at 1, so a job deleted and remade under its name (or a template that gained an API token) could be approved stale | The plan stores a `connectors.JobPin` (job id, version, runs digest, secret names, the template's API-token setting); `JobAction.Apply` and `jobs.API.ApplyJob` recompute it and answer 409 `MsgJobChanged` on any difference, nothing written. `JobWriter.ApplyJob` takes the pin in place of `version int64`. A coding agent's job-connectors plan on a template that gives runs an API token is 403 whether or not the agent may deploy (trusted agents exempt, as on the jobs routes) (user, 2026-12-10) |
+| Q84 | Slice 11 checkpoint: the plan action asks the org rules about each listed call at propose (Task 16 review I1); refusing a hold there blocked every job listing a Gmail send under the shipped `email.rego`, which holds when there is no grant | A propose-phase deny refuses the job plan (403, the org's words); a propose-phase hold passes, as holds are decided by the derived examples evaluated with `grant` set (Q41). The plan's call stack gains the propose check after `resolve` (user, 2026-12-10) |
 
 ## Review Decisions
 
@@ -552,7 +554,25 @@ type JobPlanned struct {
 	Secrets                           []string // names of the secrets the job binds
 	Version                           int64    // the existing job's version; 0 for a new one
 	RunsDigest                        string
+	ID                                string   // the existing job's row id; "" for a new one (Q83)
+	APIToken                          bool     // the template gives runs an API token (Q83)
+	OwnerEmail                        string   // the owner's people row email: what a grant copies (Q83)
 }
+
+// Pin is what a plan keeps of the job it was checked against (Q83).
+func (p JobPlanned) Pin() JobPin
+
+// JobPin: approving refuses (409 MsgJobChanged) when the job it would now
+// write differs in any field.
+type JobPin struct {
+	ID         string   `json:"id"`
+	Version    int64    `json:"version"`
+	RunsDigest string   `json:"runsDigest"`
+	Secrets    []string `json:"secrets"`
+	APIToken   bool     `json:"apiToken"`
+}
+
+func (p JobPin) Equal(o JobPin) bool
 
 // internal/actions/catalog.go
 type JobPlan struct {
@@ -652,7 +672,7 @@ func (b *Broker) count(ctx context.Context, c *call) *sdk.CallToolResult
 
 type JobWriter interface {
 	PlanJob(ctx context.Context, target string, body json.RawMessage) (connectors.JobPlanned, error)
-	ApplyJob(ctx context.Context, target string, body json.RawMessage, version int64, c model.JobConnectors) error
+	ApplyJob(ctx context.Context, target string, body json.RawMessage, pin connectors.JobPin, c model.JobConnectors) error
 }
 func (b *Broker) JobAction(callerOf func(context.Context) connectors.Caller, jobs JobWriter, supported bool) *JobAction
 func (a *JobAction) Info() actions.Info
@@ -662,7 +682,7 @@ func (a *JobAction) PlanAudit(p actions.Proposal) plans.Audit
 
 // internal/gateway/jobs
 func (s *API) PlanJob(ctx context.Context, target string, body json.RawMessage) (connectors.JobPlanned, error)
-func (s *API) ApplyJob(ctx context.Context, target string, body json.RawMessage, version int64, c model.JobConnectors) error
+func (s *API) ApplyJob(ctx context.Context, target string, body json.RawMessage, pin connectors.JobPin, c model.JobConnectors) error
 func (s *API) removeConnectors(ctx context.Context, in *jobNameInput) (*struct{}, error)
 func GrantVoid(ctx context.Context, db *store.Store, job *model.Job) (string, error) // "" while the grant holds
 func JobGrants(db *store.Store) *Grants // implements broker.Jobs; file is !local
