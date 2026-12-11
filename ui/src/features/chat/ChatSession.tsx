@@ -27,7 +27,8 @@ import { tapasCode } from './highlight'
 import { MemoryNote, rememberText } from './MemoryNote'
 import { useConnectorsOff } from './connectors'
 import { modelChanges, useChatModel } from './model'
-import { Reason, reasonOf, useChatApp, useListedTitle } from './queries'
+import { LimitNotice } from './LimitNotice'
+import { Reason, reasonOf, useChatApp, useListedTitle, useModelLimit } from './queries'
 import { ChatHeader } from './ChatHeader'
 import { setChatTitle, titleOf } from './shell'
 import { ToolNotice, markOf } from './ToolCall'
@@ -472,6 +473,10 @@ export default function ChatSession({ id, first, onControls }: Props) {
   }, [busy, streaming, failed, onControls])
 
   const failure = error && !restarting && !reconnecting ? failureOf(error, reason) : undefined
+  // A failed reply may be the model refusing a person over their spending
+  // limit: the limit is asked first, and says so in place of pi's error.
+  const { limit, checking } = useModelLimit(failure?.action === 'retry' ? error : undefined)
+  const overLimit = limit?.enabled === true && limit.over === true
   const act = failure && {
     follow: () => {
       clearError()
@@ -574,7 +579,14 @@ export default function ChatSession({ id, first, onControls }: Props) {
               </Button>
             </Banner>
           )}
-          {failure && (
+          {failure && !checking && overLimit && (
+            <LimitNotice limit={limit}>
+              <Button size="sm" onClick={act}>
+                {failure.label}
+              </Button>
+            </LimitNotice>
+          )}
+          {failure && !checking && !overLimit && (
             <Banner tone="err" title={failure.text}>
               <Button size="sm" onClick={act}>
                 {failure.label}
