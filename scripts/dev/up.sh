@@ -12,6 +12,9 @@
 #                      scripts/build/images.sh): each is built only when its inputs
 #                      change, and k3s pulls only new layers.
 #   kind               a kind cluster; images are built and loaded with kind load.
+#                      Coding agents' plans for jobs that call connectors
+#                      (config.connectors.jobs.enabled, off by default) are on,
+#                      for the job connector e2e tests.
 # One checkout runs one of them at a time (they use the same host ports).
 #
 # JAVO_KEYCLOAK=1 deploys the dev Keycloak (the OIDC, sharing and custom
@@ -103,7 +106,7 @@ preflight_colima() {
 }
 
 # kind_up: the kind cluster with this checkout's ports, the images built and
-# loaded; sets image_args.
+# loaded; sets image_args and kind_args.
 kind_up() {
   step "kind cluster $cluster (host ports $JAVO_HTTP_PORT and $JAVO_KEYCLOAK_PORT)"
   if compose_exists; then
@@ -147,6 +150,7 @@ kind_up() {
   # Same tag after a rebuild: --restart so pods pick up the freshly loaded image.
   restart=(--restart)
   image_args=(--set image.repository=javo --set image.tag=dev)
+  kind_args=(--set config.connectors.jobs.enabled=true)
   keycloak=1
 }
 
@@ -302,7 +306,7 @@ fi
 
 step "helm upgrade --install"
 scripts/install/install-chart.sh deploy/helm/javo "$ns" ${restart[@]+"${restart[@]}"} -f deploy/dev/values.yaml "${image_args[@]}" \
-  "${url_args[@]}" "${db_args[@]}" ${frames_args[@]+"${frames_args[@]}"} --force-conflicts --wait --timeout 3m
+  "${url_args[@]}" "${db_args[@]}" ${frames_args[@]+"${frames_args[@]}"} ${kind_args[@]+"${kind_args[@]}"} --force-conflicts --wait --timeout 3m
 
 step "wait for gateway"
 scripts/install/wait-healthz.sh "http://localhost:$JAVO_HTTP_PORT/healthz" "$ns"

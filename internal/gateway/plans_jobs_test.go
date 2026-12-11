@@ -8,6 +8,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -48,6 +49,13 @@ type jobPlans struct {
 
 func newJobPlans(t *testing.T) *jobPlans {
 	t.Helper()
+	return newJobPlansWith(t, true)
+}
+
+// newJobPlansWith is newJobPlans with job plans (connectors.jobs.enabled)
+// on or off.
+func newJobPlansWith(t *testing.T, jobPlansOn bool) *jobPlans {
+	t.Helper()
 	ctx := context.Background()
 	pi := apitest.AgentTemplate()
 	pi.Name, pi.Spec.AgentDeploy, pi.Spec.AgentModel, pi.Spec.Category = "pi", true, true, model.CategoryAgents
@@ -63,7 +71,7 @@ func newJobPlans(t *testing.T) *jobPlans {
 	tok.Name, tok.Spec.APIToken = "tok", true
 	fake := connectorstest.NewConnector(t, "tok-fake")
 	f := apitest.New(t, apitest.Options{
-		Mcp: true, Connectors: true, JobRules: true, ConnectorInternalHosts: []string{"127.0.0.1"},
+		Mcp: true, Connectors: true, JobRules: true, JobPlans: jobPlansOn, ConnectorInternalHosts: []string{"127.0.0.1"},
 		ConnectorTokens: connectorstest.StaticToken("tok-fake"), ConnectorHTTP: &http.Client{},
 		People: []apitest.TestPerson{apitest.SignedIn("bob", time.Time{})},
 	}, pi, piApp, mo, moApp, apitest.AgentTemplate(), plain, tok, apitest.JobTemplateObj())
@@ -405,5 +413,172 @@ func TestAJobPlanWhileConnectorsAreOffSaysSo(t *testing.T) {
 				t.Fatalf("propose: %d %s", w.Code, w.Body)
 			}
 		})
+	}
+}
+
+// With job plans off (connectors.jobs.enabled false, the default, Q88)
+// the job action is offered as no propose tool, as when on, and answers a
+// proposal 409 saying job plans are not turned on; no plan is stored.
+func TestAJobPlanWhileJobPlansAreOffSaysSo(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name string
+		tok  func(f *jobPlans) string
+	}{
+		{"a coding agent's token", func(f *jobPlans) string { return f.pi }},
+		{"a person's own token", func(f *jobPlans) string { return f.aliceToken }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			f := newJobPlansWith(t, false)
+			if names := toolNames(t, f.mcpFixture, tc.tok(f)); names[actions.JobConnectors+"_workspace"] {
+				t.Fatalf("tools offer %s_workspace", actions.JobConnectors)
+			}
+			w := f.proposeJob(t, tc.tok(f), "nightly-sync", jobForm("Nightly sync", "lab"))
+			if w.Code != http.StatusConflict || apitest.Decode[apitest.Problem](t, w).Title != reasons.Msg(reasons.MsgJobPlansOff) {
+				t.Fatalf("propose: %d %s", w.Code, w.Body)
+			}
+			if list := apitest.Decode[[]apitest.PlanJSON](t, f.Do("GET", "/api/plans", "", f.alice)); len(list) != 0 {
+				t.Fatalf("plans stored: %+v", list)
+			}
+		})
+	}
+}
+
+// A caller refused for who they are spends nothing of the owner's job plan
+// limit: after any number of refused proposals from her job's API token,
+// her plain app's token or her browser session, her coding agent still
+// proposes five at once, and only the sixth is 429.
+func TestARefusedCallerLeavesTheOwnersJobPlanLimitUntouched(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name string
+		do   func(f *jobPlans, body string) *httptest.ResponseRecorder
+	}{
+		{"the job's own API token", func(f *jobPlans, body string) *httptest.ResponseRecorder {
+			return f.Bearer("POST", "/api/plans", body, f.jobAPI, nil)
+		}},
+		{"an app's token that is no coding agent's", func(f *jobPlans, body string) *httptest.ResponseRecorder {
+			return f.Bearer("POST", "/api/plans", body, f.app, nil)
+		}},
+		{"a browser session", func(f *jobPlans, body string) *httptest.ResponseRecorder {
+			return f.Do("POST", "/api/plans", body, f.alice)
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			f := newJobPlans(t)
+			for i := range 10 {
+				if w := tc.do(f, jobPlanBody(t, "mcp:agent", "nightly-sync", jobForm("Nightly sync", "lab"))); w.Code != http.StatusForbidden {
+					t.Fatalf("refused proposal %d: %d %s", i+1, w.Code, w.Body)
+				}
+			}
+			for i := range 5 {
+				if w := f.proposeJob(t, f.pi, "nightly-sync", jobForm("Nightly sync", "lab")); w.Code != http.StatusCreated {
+					t.Fatalf("the agent's proposal %d: %d %s", i+1, w.Code, w.Body)
+				}
+			}
+			if w := f.proposeJob(t, f.pi, "nightly-sync", jobForm("Nightly sync", "lab")); w.Code != http.StatusTooManyRequests {
+				t.Fatalf("the agent's sixth proposal: %d %s", w.Code, w.Body)
+			}
+		})
+	}
+}
+
+// A job with a connector grant holds credentials, so its owner's coding
+// agent (pi, which may deploy, untrusted) changes nothing about it
+// directly: an update or a pause is 403 MsgAgentNeedsPerson. It may still
+// propose a change as a job-connectors plan, which is stored (201) and
+// changes nothing until the owner approves it in the browser.
+func TestAnAgentProposesAChangeToAGrantedJobButChangesItOnlyThroughAPlan(t *testing.T) {
+	t.Parallel()
+	changed := jobForm("Nightly sync", "lab")
+	changed = strings.Replace(changed, "python sync.py", "python sync.py --full", 1)
+	for _, tc := range []struct {
+		name  string
+		do    func(f *jobPlans) *httptest.ResponseRecorder
+		want  int
+		title string
+	}{
+		{"proposing a change as a plan", func(f *jobPlans) *httptest.ResponseRecorder {
+			return f.proposeJob(t, f.pi, "nightly-sync", changed)
+		}, http.StatusCreated, ""},
+		{"updating the job directly", func(f *jobPlans) *httptest.ResponseRecorder {
+			return f.Bearer("PUT", "/api/jobs/nightly-sync", changed, f.pi, nil)
+		}, http.StatusForbidden, reasons.Msg(reasons.MsgAgentNeedsPerson)},
+		{"pausing the job directly", func(f *jobPlans) *httptest.ResponseRecorder {
+			return f.Bearer("POST", "/api/jobs/nightly-sync/pause", "", f.pi, nil)
+		}, http.StatusForbidden, reasons.Msg(reasons.MsgAgentNeedsPerson)},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			f := newJobPlans(t)
+			// pi's first plan, approved by alice: nightly-sync now has a grant.
+			w := f.proposeJob(t, f.pi, "nightly-sync", jobForm("Nightly sync", "lab"))
+			if w.Code != http.StatusCreated {
+				t.Fatalf("first proposal: %d %s", w.Code, w.Body)
+			}
+			if w := f.Do("POST", "/api/plans/"+apitest.Decode[apitest.PlanJSON](t, w).ID+"/approve", "", f.alice); w.Code != http.StatusOK {
+				t.Fatalf("approve: %d %s", w.Code, w.Body)
+			}
+			before := f.storedJob(t, apitest.LocalAlice(), "nightly-sync")
+			if before.Connectors == nil {
+				t.Fatalf("no grant after approval: %+v", before)
+			}
+			w = tc.do(f)
+			if w.Code != tc.want {
+				t.Fatalf("got %d %s, want %d", w.Code, w.Body, tc.want)
+			}
+			if tc.title != "" {
+				if got := apitest.Decode[apitest.Problem](t, w).Title; got != tc.title {
+					t.Fatalf("title %q, want %q", got, tc.title)
+				}
+			}
+			after := f.storedJob(t, apitest.LocalAlice(), "nightly-sync")
+			if after.Version != before.Version || !slices.Equal(after.Spec.Command, before.Spec.Command) {
+				t.Fatalf("the job changed before any approval: version %d -> %d, command %v -> %v",
+					before.Version, after.Version, before.Spec.Command, after.Spec.Command)
+			}
+			if tc.want != http.StatusCreated {
+				return
+			}
+			p := apitest.Decode[apitest.PlanJSON](t, w)
+			if w := f.Do("POST", "/api/plans/"+p.ID+"/approve", "", f.alice); w.Code != http.StatusOK {
+				t.Fatalf("approve the change: %d %s", w.Code, w.Body)
+			}
+			if j := f.storedJob(t, apitest.LocalAlice(), "nightly-sync"); !slices.Contains(j.Spec.Command, "--full") || j.Connectors == nil {
+				t.Fatalf("approved change not written: command %v, grant %v", j.Spec.Command, j.Connectors)
+			}
+		})
+	}
+}
+
+// A plan proposed while job plans were on cannot be approved once
+// config.connectors.jobs.enabled is off: the owner's approval in the
+// browser is 409 MsgJobPlansOff and no job is written.
+func TestApprovingAJobPlanWhileJobPlansAreOffSaysSo(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	on := newJobPlans(t)
+	w := on.proposeJob(t, on.pi, "nightly-sync", jobForm("Nightly sync", "lab"))
+	if w.Code != http.StatusCreated {
+		t.Fatalf("propose: %d %s", w.Code, w.Body)
+	}
+	stored, err := (&plans.Service{DB: on.Db}).Get(ctx, apitest.LocalAlice(), apitest.Decode[apitest.PlanJSON](t, w).ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The same pending plan on an install with job plans off.
+	off := newJobPlansWith(t, false)
+	p, err := (&plans.Service{DB: off.Db}).Create(ctx, apitest.LocalAlice(), stored.Source, stored.RequestedBy, stored.Planned)
+	if err != nil {
+		t.Fatal(err)
+	}
+	w = off.Do("POST", "/api/plans/"+p.ID+"/approve", "", off.alice)
+	if w.Code != http.StatusConflict || apitest.Decode[apitest.Problem](t, w).Title != reasons.Msg(reasons.MsgJobPlansOff) {
+		t.Fatalf("approve: %d %s", w.Code, w.Body)
+	}
+	if j := off.storedJob(t, apitest.LocalAlice(), "nightly-sync"); j.ID != "" {
+		t.Fatalf("the job was written: %+v", j)
 	}
 }

@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -152,5 +153,34 @@ func TestConnectorsOffRenderNoRules(t *testing.T) {
 		if dir := loadedConfig(t, out).Connectors.Policy.RulesDir; dir != "" {
 			t.Fatalf("%s: rulesDir = %q with connectors off", engine, dir)
 		}
+	}
+}
+
+// Coding agents' plans for jobs that call connectors are off unless
+// config.connectors.jobs.enabled turns them on (Q88), and the chart passes
+// the setting through to the platform config as it is.
+func TestJobConnectorPlansAreOffUnlessTurnedOn(t *testing.T) {
+	t.Parallel()
+	withRules := append(slices.Clone(connectorsOn), "--set", "connectorPolicy.configMap=tapas-rules")
+	for _, tc := range []struct {
+		name string
+		args []string
+		want bool
+	}{
+		{"the chart's defaults", nil, false},
+		{"connectors on", withRules, false},
+		{"connectors on with job plans off", append(slices.Clone(withRules), "--set", "config.connectors.jobs.enabled=false"), false},
+		{"connectors on with job plans on", append(slices.Clone(withRules), "--set", "config.connectors.jobs.enabled=true"), true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			out, err := render(t, tc.args...)
+			if err != nil {
+				t.Fatalf("render: %v\n%s", err, out)
+			}
+			if got := loadedConfig(t, out).Connectors.Jobs.Enabled; got != tc.want {
+				t.Fatalf("connectors.jobs.enabled = %v, want %v", got, tc.want)
+			}
+		})
 	}
 }

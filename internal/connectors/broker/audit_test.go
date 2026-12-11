@@ -264,6 +264,10 @@ func TestAnInteractiveCallsAuditDetailIsUnchanged(t *testing.T) {
 	}
 }
 
+// overlongTool is a connector__tool name of 300 characters, longer than
+// any name Tapas offers (connectors.MaxToolName).
+var overlongTool = "x__" + strings.Repeat("y", 297)
+
 // refusingTokens is a token source no one is connected to.
 var refusingTokens = connectorstest.StaticToken("")
 
@@ -310,6 +314,10 @@ func TestAJobsRefusedCallIsRecordedAgainstItsRun(t *testing.T) {
 		}, outcome: "denied_authz", reason: reasons.ConnectorCallRefused, message: reasons.Msg(reasons.MsgJobCallToolUnavailable, "fake__echo")},
 		{name: "an unlisted tool on a slug that is no connector", tool: "nosuch__tool",
 			outcome: "denied_grant", reason: reasons.ConnectorCallRefused, message: reasons.Msg(reasons.MsgJobCallNotListed, "nosuch__tool")},
+		{name: "a tool name longer than any connector's", tool: overlongTool,
+			outcome: "denied_grant", reason: reasons.ConnectorCallRefused, message: reasons.Msg(reasons.MsgJobCallNotListed, overlongTool)},
+		{name: "a tool name whose slug is malformed", tool: "Not A Slug__echo",
+			outcome: "denied_grant", reason: reasons.ConnectorCallRefused, message: reasons.Msg(reasons.MsgJobCallNotListed, "Not A Slug__echo")},
 		{name: "a job rule's deny", edit: func(j *jobs, c *broker.Config) {
 			j.grant.Connectors.Rules = []model.JobRuleUse{{Template: "max-calls-per-run", Params: json.RawMessage(`{"tool":"fake__echo","max":1}`)}}
 			c.JobPolicy = &jobRules{d: policy.Decision{Effect: policy.Deny, Reason: "Only to the owner."}}

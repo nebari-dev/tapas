@@ -34,9 +34,9 @@ type jobCall struct {
 }
 
 // A job's grant is checked in two steps around authorize (Q81). grantRun
-// runs right after identify, so that every later refusal, authorize's
-// included, is of a confirmed run and recorded against it; grantPin runs
-// after authorize, as it needs the connector authorize read.
+// runs first, before identify, so that every later refusal, identify's and
+// authorize's included, is of a confirmed run and recorded against it;
+// grantPin runs after authorize, as it needs the connector authorize read.
 
 // grantRun confirms a job's call is of a run of the job and refuses one its
 // grant does not allow by name. A call that names no run or attempt, or a

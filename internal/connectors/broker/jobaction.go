@@ -57,24 +57,45 @@ type JobWriter interface {
 	ApplyJob(ctx context.Context, target string, body json.RawMessage, pin connectors.JobPin, c model.JobConnectors) error
 }
 
+// JobActionOptions are the platform's settings for the job-connectors
+// action.
+type JobActionOptions struct {
+	// Supported is false when jobs do not run on Kubernetes, which the
+	// job's connector helper needs (Q23).
+	Supported bool
+	// Enabled is connectors.jobs.enabled (Q88): false refuses every
+	// proposal and every approval with MsgJobPlansOff. Jobs whose calls
+	// were approved already keep their grant either way.
+	Enabled bool
+	// Throttle spends the proposer's limit once the checks of who proposes
+	// have passed, so a caller refused for who they are never spends it;
+	// its error is Plan's answer as it is. nil limits nothing.
+	Throttle func(context.Context) error
+}
+
 // JobAction is the job-connectors catalog action: a coding agent proposes
 // one plan that creates or changes a job together with the connector calls
 // it may make and the job rules that guard them, and one approval writes
 // both. Planning refuses, with a reason, anything that would only fail
 // when the job runs. callerOf is who the API request in ctx comes from;
-// jobs checks and writes the job; supported is false when jobs do not run
-// on Kubernetes, which the job's connector helper needs. A nil Broker
-// (connectors are off) gives an action that refuses every proposal.
-func (b *Broker) JobAction(callerOf func(context.Context) connectors.Caller, jobs JobWriter, supported bool) *JobAction {
-	return &JobAction{b: b, callerOf: callerOf, jobs: jobs, supported: supported}
+// jobs checks and writes the job; o is the platform's settings. A nil
+// Broker (connectors are off) gives an action that refuses every proposal.
+func (b *Broker) JobAction(callerOf func(context.Context) connectors.Caller, jobs JobWriter, o JobActionOptions) *JobAction {
+	return &JobAction{b: b, callerOf: callerOf, jobs: jobs, o: o}
 }
 
 // JobAction is the job-connectors catalog action.
 type JobAction struct {
-	b         *Broker
-	callerOf  func(context.Context) connectors.Caller
-	jobs      JobWriter
-	supported bool
+	b        *Broker
+	callerOf func(context.Context) connectors.Caller
+	jobs     JobWriter
+	o        JobActionOptions
+}
+
+// errPlansOff refuses a proposal or an approval while job plans are off
+// (JobActionOptions.Enabled, Q88).
+func errPlansOff() *Refusal {
+	return &Refusal{Kind: RefusedUnsupported, Message: reasons.Msg(reasons.MsgJobPlansOff)}
 }
 
 func (a *JobAction) Info() actions.Info {
@@ -101,13 +122,17 @@ func (a *JobAction) PlanAudit(p actions.Proposal) plans.Audit {
 // writes the job and its grant together. The grant's calls are the stored
 // connectors' as they are now, which the comparison found equal to the
 // plan's; the plan's parameters are only ever compared. Nothing is
-// written when any check refuses.
+// written when any check refuses, and nothing is approved while job plans
+// are off (Q88), a plan proposed before they were turned off included.
 func (a *JobAction) Apply(ctx context.Context, p actions.Proposal) error {
 	if a.b == nil {
 		return &Refusal{Kind: RefusedUnsupported, Message: reasons.Msg(reasons.MsgConnectorsOff)}
 	}
+	if !a.o.Enabled {
+		return errPlansOff()
+	}
 	caller := a.callerOf(ctx)
-	if r := mayApprove(caller, p, a.supported); r != nil {
+	if r := mayApprove(caller, p, a.o.Supported); r != nil {
 		return r
 	}
 	prop, r := readJobProposal(p.Params[jobParam])
@@ -272,7 +297,8 @@ type listedTool struct {
 }
 
 // Plan checks p as a proposal by the person in ctx, in the order of the
-// spec's call stack: who proposes; the proposal's shape and limits; the
+// spec's call stack: whether job plans are on (Q88); who proposes; then
+// the proposer's limit (Throttle); the proposal's shape and limits; the
 // job, by the jobs routes' checks; each call as the broker plans one for
 // its owner (identify, authorize, token, resolve, and the org rules in
 // phase propose), refusing the built-in Frames connector's tools (Q82);
@@ -286,9 +312,17 @@ func (a *JobAction) Plan(ctx context.Context, p actions.Proposal) (actions.Plann
 	if a.b == nil {
 		return actions.Planned{}, &Refusal{Kind: RefusedUnsupported, Message: reasons.Msg(reasons.MsgConnectorsOff)}
 	}
+	if !a.o.Enabled {
+		return actions.Planned{}, errPlansOff()
+	}
 	caller := a.callerOf(ctx)
-	if r := mayPropose(caller, p, a.supported); r != nil {
+	if r := mayPropose(caller, p, a.o.Supported); r != nil {
 		return actions.Planned{}, r
+	}
+	if a.o.Throttle != nil {
+		if err := a.o.Throttle(ctx); err != nil {
+			return actions.Planned{}, err
+		}
 	}
 	prop, r := readJobProposal(p.Params[jobParam])
 	if r != nil {

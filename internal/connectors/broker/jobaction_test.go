@@ -263,9 +263,15 @@ func scheduled() connectors.JobPlanned {
 	}
 }
 
-// jobAction is the job-connectors action of b acting for c.
+// jobAction is the job-connectors action of b acting for c, with job
+// plans turned on (connectors.jobs.enabled).
 func jobAction(b *broker.Broker, c connectors.Caller, w broker.JobWriter, supported bool) *broker.JobAction {
-	return b.JobAction(func(context.Context) connectors.Caller { return c }, w, supported)
+	return jobActionWith(b, c, w, broker.JobActionOptions{Supported: supported, Enabled: true})
+}
+
+// jobActionWith is the job-connectors action of b acting for c, with o.
+func jobActionWith(b *broker.Broker, c connectors.Caller, w broker.JobWriter, o broker.JobActionOptions) *broker.JobAction {
+	return b.JobAction(func(context.Context) connectors.Caller { return c }, w, o)
 }
 
 // refused is err as a broker refusal.
@@ -319,6 +325,7 @@ func TestPlanningAJobRefusesWhatWouldFailWhenItRuns(t *testing.T) {
 		caller    connectors.Caller
 		p         actions.Proposal
 		off       bool // connectors are off: no broker
+		plansOff  bool // connectors.jobs.enabled is false
 		supported *bool
 		org       func(policy.Input) policy.Decision
 		orgFail   func(policy.Input) error
@@ -331,6 +338,11 @@ func TestPlanningAJobRefusesWhatWouldFailWhenItRuns(t *testing.T) {
 			kind: broker.RefusedUnsupported, msg: reasons.Msg(reasons.MsgConnectorsOff)},
 		{name: "jobs not on Kubernetes", supported: new(bool), p: jobProposalOf(`[]`, "github__get_file_contents"),
 			kind: broker.RefusedUnsupported, msg: reasons.Msg(reasons.MsgJobPlanUnsupported)},
+		{name: "job plans not turned on", plansOff: true, p: jobProposalOf(`[]`, "github__get_file_contents"),
+			kind: broker.RefusedUnsupported, msg: reasons.Msg(reasons.MsgJobPlansOff)},
+		{name: "job plans not turned on, from a browser session", plansOff: true,
+			caller: agentWithout(func(c *connectors.Caller) { c.Token, c.Agent, c.AgentApp = token.Token{}, "", false }),
+			p:      jobProposalOf(`[]`, "github__get_file_contents"), kind: broker.RefusedUnsupported, msg: reasons.Msg(reasons.MsgJobPlansOff)},
 		{name: "owner not connected to a listed connector", p: jobProposalOf(`[]`, "notion__search"),
 			kind: broker.RefusedNotConnected,
 			msg:  callRefused("notion__search", reasons.Msg(reasons.MsgConnectorNotConnected, "Notion", "https://tapas.example.org/settings/connections"))},
@@ -529,7 +541,7 @@ func TestPlanningAJobRefusesWhatWouldFailWhenItRuns(t *testing.T) {
 				b = nil
 			}
 			w := &jobWriter{planned: scheduled(), err: tc.writerErr}
-			_, err := jobAction(b, caller, w, supported).Plan(ctx, tc.p)
+			_, err := jobActionWith(b, caller, w, broker.JobActionOptions{Supported: supported, Enabled: !tc.plansOff}).Plan(ctx, tc.p)
 			if tc.writerErr != nil {
 				if err != tc.writerErr {
 					t.Fatalf("err %v, want the jobs routes' own %v", err, tc.writerErr)
@@ -901,6 +913,11 @@ func TestTheJobActionIsHiddenAndAuditedAsTheJob(t *testing.T) {
 	if got := actions.NewCatalog(a).Describe(); len(got) != 0 {
 		t.Errorf("described %+v", got)
 	}
+	// Off (Q88), it is no more listed than on.
+	off := jobActionWith(planBroker(t, &orgRules{}, nil), piAgent(), &jobWriter{}, broker.JobActionOptions{Supported: true})
+	if !off.Info().Hidden || len(actions.NewCatalog(off).Describe()) != 0 {
+		t.Errorf("off: info %+v described %+v", off.Info(), actions.NewCatalog(off).Describe())
+	}
 	for _, tc := range []struct {
 		name string
 		p    actions.Proposal
@@ -1168,6 +1185,7 @@ func TestApprovingAJobPlanRefusesWhatChangedSinceItWasProposed(t *testing.T) {
 		p         *actions.Proposal
 		caller    *connectors.Caller
 		off       bool
+		plansOff  bool
 		supported bool
 	}
 	formRefusal := &formRefused{status: 422}
@@ -1265,6 +1283,8 @@ func TestApprovingAJobPlanRefusesWhatChangedSinceItWasProposed(t *testing.T) {
 			kind: broker.RefusedUnsupported, msg: reasons.Msg(reasons.MsgJobPlanUnsupported)},
 		{name: "connectors were turned off", change: func(w *world) { w.off = true },
 			kind: broker.RefusedUnsupported, msg: reasons.Msg(reasons.MsgConnectorsOff)},
+		{name: "job plans were turned off", change: func(w *world) { w.plansOff = true },
+			kind: broker.RefusedUnsupported, msg: reasons.Msg(reasons.MsgJobPlansOff)},
 
 		{name: "a plan whose pins name other tools than its calls", change: func(w *world) {
 			w.p.Params["pins"] = `[{"tool":"github__get_file_contents","connectorId":"conn-gh","connectorUrl":"https://gh.example/mcp","mode":"read"},` +
@@ -1314,7 +1334,7 @@ func TestApprovingAJobPlanRefusesWhatChangedSinceItWasProposed(t *testing.T) {
 			if wd.off {
 				b = nil
 			}
-			err = jobAction(b, caller, wd.w, wd.supported).Apply(ctx, p)
+			err = jobActionWith(b, caller, wd.w, broker.JobActionOptions{Supported: wd.supported, Enabled: !wd.plansOff}).Apply(ctx, p)
 			if len(wd.w.applied) != 0 {
 				t.Errorf("wrote %+v", wd.w.applied)
 			}
@@ -1427,6 +1447,79 @@ func TestPlanningAJobUnderTheShippedEmailRules(t *testing.T) {
 				}
 				if d := policy.Evaluate(ctx, org, in); d.Effect != want {
 					t.Errorf("%s run: the shipped rules decide %+v, want %s", trigger, d, want)
+				}
+			}
+		})
+	}
+}
+
+// A proposal spends its proposer's limit (JobActionOptions.Throttle) only
+// once every check of who proposes has passed: a caller refused for who
+// they are, or a proposal while job plans are off, never spends it. A
+// proposal the limit holds is answered with the limit's own error, and
+// nothing else is checked.
+func TestOnlyAProposalFromACallerWhoMayProposeSpendsTheLimit(t *testing.T) {
+	t.Parallel()
+	held := errors.New("too often")
+	agentWithout := func(fn func(*connectors.Caller)) connectors.Caller {
+		c := piAgent()
+		fn(&c)
+		return c
+	}
+	for _, tc := range []struct {
+		name      string
+		caller    connectors.Caller
+		owner     string
+		plansOff  bool
+		supported bool
+		limitErr  error
+		spends    bool
+		want      error // nil: a refusal with msg
+		msg       string
+		plannedOK bool
+	}{
+		{name: "a coding agent's token spends it", caller: piAgent(), supported: true, spends: true, plannedOK: true},
+		{name: "a held proposal is answered by the limit", caller: piAgent(), supported: true, limitErr: held, spends: true, want: held},
+		{name: "a browser session does not", caller: agentWithout(func(c *connectors.Caller) { c.Token, c.Agent, c.AgentApp = token.Token{}, "", false }),
+			supported: true, msg: reasons.Msg(reasons.MsgConnectorForAgents)},
+		{name: "an app's token that is no coding agent's does not", caller: agentWithout(func(c *connectors.Caller) { c.Agent, c.AgentApp = "", false }),
+			supported: true, msg: reasons.Msg(reasons.MsgJobPlanTokenRefused)},
+		{name: "a job's own API token does not", caller: agentWithout(func(c *connectors.Caller) {
+			c.Token, c.Agent, c.AgentApp = token.Token{ID: "t-job", Owner: "alice", Scope: token.ScopeReadWrite, Job: "job-1"}, "", false
+		}), supported: true, msg: reasons.Msg(reasons.MsgJobPlanTokenRefused)},
+		{name: "a proposal for another person's job does not", caller: piAgent(), owner: "bob", supported: true, msg: reasons.Msg(reasons.MsgJobPlanOwnerOnly)},
+		{name: "a platform whose jobs are not on Kubernetes does not", caller: piAgent(), msg: reasons.Msg(reasons.MsgJobPlanUnsupported)},
+		{name: "a proposal while job plans are off does not", caller: piAgent(), plansOff: true, supported: true, msg: reasons.Msg(reasons.MsgJobPlansOff)},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			spent := 0
+			o := broker.JobActionOptions{Supported: tc.supported, Enabled: !tc.plansOff, Throttle: func(context.Context) error {
+				spent++
+				return tc.limitErr
+			}}
+			w := &jobWriter{planned: scheduled()}
+			p := jobProposalOf(`[]`, "github__get_file_contents")
+			p.Owner = tc.owner
+			_, err := jobActionWith(planBroker(t, &orgRules{}, nil), tc.caller, w, o).Plan(ctx, p)
+			if got := spent > 0; got != tc.spends || spent > 1 {
+				t.Fatalf("limit spent %d times, want spent %v", spent, tc.spends)
+			}
+			switch {
+			case tc.plannedOK:
+				if err != nil {
+					t.Fatalf("plan: %v", err)
+				}
+			case tc.want != nil:
+				if err != tc.want {
+					t.Fatalf("err %v, want %v", err, tc.want)
+				}
+				if len(w.asked) != 0 {
+					t.Fatalf("a held proposal was checked further: %v", w.asked)
+				}
+			default:
+				if r := refused(t, err); r.Message != tc.msg {
+					t.Fatalf("message %q, want %q", r.Message, tc.msg)
 				}
 			}
 		})

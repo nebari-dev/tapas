@@ -867,6 +867,14 @@ config:
   #   url: https://nebari-frames.example.com # Frames' address, with no user name, query or fragment
   #   timeout: 10s
   #   service: frames # the agentTokens entry to use
+  # Jobs that call connectors: lets a person's coding agent propose a job
+  # together with the connector calls it may make, for the person to
+  # approve in the browser. Off by default: proposing such a plan, and
+  # approving one, is refused, saying so; jobs whose calls were approved
+  # already keep running. Needs connectors on to do anything.
+  # connectors:
+  #   jobs:
+  #     enabled: true
 
 # The Secret holding the model API key (used only with config.ai.enabled). A
 # key a platform admin saves in Settings > AI is used in its place.

@@ -147,7 +147,7 @@ func newPlanFixture(t *testing.T) *planFixture {
 	})
 	return &planFixture{
 		Fixture: f, alice: alice, token: text, moToken: moText, pi: piApp, github: github,
-		action: b.JobAction(requestCaller(config.Roles{}), f.JobsAPI(), true),
+		action: b.JobAction(requestCaller(config.Roles{}), f.JobsAPI(), broker.JobActionOptions{Supported: true, Enabled: true}),
 		plans:  &plans.Service{DB: f.Db},
 	}
 }
