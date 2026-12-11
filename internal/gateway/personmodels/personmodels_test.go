@@ -479,6 +479,48 @@ func TestDefault(t *testing.T) {
 	}
 }
 
+// Allowed is the one rule for a person's models and default (Q21, Q61):
+// hidden ids are left out with a row and without one, an empty visible list
+// is no model, and the platform default is the model only when visible.
+func TestAllowed(t *testing.T) {
+	hidden := []string{"embed", "secret-model"}
+	tests := []struct {
+		name       string
+		platform   string
+		stored     []string
+		found      bool
+		wantModels []string
+		wantModel  string
+	}{
+		{name: "row with visible ids and the default", platform: "p", stored: []string{"a", "embed", "p"}, found: true,
+			wantModels: []string{"a", "p"}, wantModel: "p"},
+		{name: "default not in the person's list", platform: "p", stored: []string{"embed", "openrouter/x:beta", "a"}, found: true,
+			wantModels: []string{"openrouter/x:beta", "a"}, wantModel: "openrouter/x:beta"},
+		{name: "default in the list but hidden", platform: "secret-model", stored: []string{"secret-model", "a"}, found: true,
+			wantModels: []string{"a"}, wantModel: "a"},
+		{name: "ids differing in case are not the default", platform: "p", stored: []string{"P", "q"}, found: true,
+			wantModels: []string{"P", "q"}, wantModel: "P"},
+		{name: "row with only hidden ids", platform: "p", stored: []string{"embed"}, found: true,
+			wantModels: []string{}, wantModel: ""},
+		{name: "row with no ids", platform: "p", stored: []string{}, found: true,
+			wantModels: []string{}, wantModel: ""},
+		{name: "no row, default visible", platform: "p", found: false,
+			wantModels: []string{"p"}, wantModel: "p"},
+		{name: "no row, default hidden", platform: "secret-model", found: false,
+			wantModels: []string{}, wantModel: ""},
+		{name: "no row, no platform default", platform: "", found: false,
+			wantModels: []string{}, wantModel: ""},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			models, model := personmodels.Allowed(tc.platform, tc.stored, tc.found, hidden)
+			if model != tc.wantModel || !slices.Equal(models, tc.wantModels) || models == nil {
+				t.Errorf("Allowed(%q, %v, %v) = %#v, %q; want %#v, %q", tc.platform, tc.stored, tc.found, models, model, tc.wantModels, tc.wantModel)
+			}
+		})
+	}
+}
+
 func TestMaxAgeOverridesTheRefreshAge(t *testing.T) {
 	l := &fakeLister{answer: []string{"c"}}
 	src, rows := newSource(t, l, &fakeTokens{})

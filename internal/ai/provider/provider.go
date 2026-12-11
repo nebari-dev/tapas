@@ -44,7 +44,7 @@ type Credential struct {
 	Bearer  string
 	Headers map[string]string // the tag headers
 	Model   string            // the person's default model; used when the call names none or one not in Models
-	Models  []string          // the person's list; nil when none is stored
+	Models  []string          // the person's allowed models (the platform default alone when none is stored); empty when none is allowed
 }
 
 // Usage counts the tokens one call used.

@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -287,6 +288,8 @@ func TestModelCredentialsPerCaller(t *testing.T) {
 			headers: func() map[string]string {
 				return map[string]string{"x-llm-usage-surface": "platform", "x-llm-usage-agent": "draft"}
 			}},
+		{name: "a feature name the usage collector would drop is left out", caller: bySession, feature: "not a tag!",
+			headers: func() map[string]string { return map[string]string{"x-llm-usage-surface": "platform"} }},
 		{name: "a browser session, agent", caller: bySession,
 			headers: func() map[string]string { return map[string]string{"x-llm-usage-surface": "platform"} }},
 		{name: "a coding agent's app", caller: byApp("coder"),
@@ -322,7 +325,7 @@ func TestModelCredentialsPerCaller(t *testing.T) {
 			if got.Bearer != bearer {
 				t.Errorf("bearer is not alice's model token")
 			}
-			if want := tc.headers(); !mapsEqual(got.Headers, want) {
+			if want := tc.headers(); !maps.Equal(got.Headers, want) {
 				t.Errorf("headers %v, want %v", got.Headers, want)
 			}
 			wantModel, _ := personmodels.Default(modelPlatform, []string{"gpt-4o", modelPlatform})
@@ -334,18 +337,6 @@ func TestModelCredentialsPerCaller(t *testing.T) {
 			}
 		})
 	}
-}
-
-func mapsEqual(a, b map[string]string) bool {
-	if len(a) != len(b) {
-		return false
-	}
-	for k, v := range b {
-		if got, ok := a[k]; !ok || got != v {
-			return false
-		}
-	}
-	return true
 }
 
 // The sign-in split (spec T18, Q66, journey 3d): a self-revoked person and
@@ -419,6 +410,9 @@ func TestModelCredentialsAccessStates(t *testing.T) {
 					}
 					continue
 				}
+				if err != nil && (strings.Contains(err.Error(), "model-token-") || strings.Contains(err.Error(), "off-alice")) {
+					t.Errorf("%s: the error text carries a token", kind.name)
+				}
 				for _, w := range tc.want {
 					if !errors.Is(err, w) {
 						t.Errorf("%s: %v does not wrap %v", kind.name, err, w)
@@ -491,7 +485,7 @@ func captureModelLogs(t *testing.T) *lockedLogs {
 
 // The model a call goes with (spec T11, Q21, Q61): the platform default
 // when the list has it, else the list's first id, never a hidden one; with
-// no stored list, the platform default alone (Models nil); a stored list
+// no stored list, the platform default alone unless it is hidden; a stored list
 // with no visible id is no allowed model: ForAgent answers no model and an
 // empty list (so the proxy refuses every model), and For refuses the call,
 // so a platform feature never sends the hidden or unlisted platform default.
@@ -501,6 +495,7 @@ func TestModelCredentialsModelChoice(t *testing.T) {
 	f := newModelCredsFixture(t)
 	for _, tc := range []struct {
 		name       string
+		platform   string   // "": modelPlatform
 		stored     []string // nil: no row
 		wantModel  string
 		wantModels []string // the credential's
@@ -518,7 +513,9 @@ func TestModelCredentialsModelChoice(t *testing.T) {
 		{name: "ids differ only in case", stored: []string{"Platform-Model", "gpt-4o"},
 			wantModel: "Platform-Model", wantModels: []string{"Platform-Model", "gpt-4o"}, wantList: []string{"Platform-Model", "gpt-4o"}},
 		{name: "no stored list", stored: nil,
-			wantModel: modelPlatform, wantModels: nil, wantList: []string{modelPlatform}},
+			wantModel: modelPlatform, wantModels: []string{modelPlatform}, wantList: []string{modelPlatform}},
+		{name: "no stored list, default hidden", platform: modelHidden, stored: nil,
+			wantModel: "", wantModels: []string{}, wantList: []string{}, forRefused: true},
 		{name: "only hidden ids", stored: []string{modelHidden},
 			wantModel: "", wantModels: []string{}, wantList: []string{}, forRefused: true},
 		{name: "an empty list", stored: []string{},
@@ -532,13 +529,17 @@ func TestModelCredentialsModelChoice(t *testing.T) {
 			} else {
 				f.putModels(tc.stored)
 			}
+			creds := f.creds
+			if tc.platform != "" {
+				creds.Default = tc.platform
+			}
 			var agent, feature provider.Credential
 			var agentErr, featureErr, listErr error
 			var list []string
 			f.do(byApp("coder"), func(ctx context.Context) {
-				agent, agentErr = f.creds.ForAgent(ctx)
-				feature, featureErr = f.creds.For(ctx, "explain")
-				list, listErr = f.creds.Models(ctx, apitest.LocalAlice())
+				agent, agentErr = creds.ForAgent(ctx)
+				feature, featureErr = creds.For(ctx, "explain")
+				list, listErr = creds.Models(ctx, apitest.LocalAlice())
 			})
 			if agentErr != nil {
 				t.Fatalf("ForAgent: %v", agentErr)
@@ -572,10 +573,10 @@ func TestModelCredentialsRefuseOtherCallers(t *testing.T) {
 		name   string
 		caller caller
 		person string
-		want   error // nil: any error
+		want   error
 	}{
 		{name: "an app with no agent cap", caller: byApp("plain"), person: apitest.LocalAlice(), want: authn.ErrNoModelCaller},
-		{name: "another person's list", caller: bySession, person: apitest.PersonID("bob")},
+		{name: "another person's list", caller: bySession, person: apitest.PersonID("bob"), want: gateway.ErrNotRequestsPerson},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			var cred provider.Credential
@@ -593,8 +594,11 @@ func TestModelCredentialsRefuseOtherCallers(t *testing.T) {
 			if list != nil || listErr == nil {
 				t.Errorf("Models: %v %v, want a refusal", list, listErr)
 			}
-			if tc.want != nil && (!errors.Is(credErr, tc.want) || !errors.Is(listErr, tc.want)) {
-				t.Errorf("errors %v, %v; want %v", credErr, listErr, tc.want)
+			if !errors.Is(listErr, tc.want) {
+				t.Errorf("Models: %v, want %v", listErr, tc.want)
+			}
+			if tc.person == apitest.LocalAlice() && !errors.Is(credErr, tc.want) {
+				t.Errorf("ForAgent: %v, want %v", credErr, tc.want)
 			}
 		})
 	}
@@ -636,6 +640,41 @@ func TestModelCredentialsUnknownAccessIsUnavailable(t *testing.T) {
 				if errors.Is(err, n) {
 					t.Errorf("%v wraps %v", err, n)
 				}
+			}
+		})
+	}
+}
+
+// emptyTokens issues an empty token with no error, which a broker must
+// never do.
+type emptyTokens struct{}
+
+func (emptyTokens) Token(context.Context, agenttoken.Request) (agenttoken.Issued, error) {
+	return agenttoken.Issued{}, nil
+}
+
+func (emptyTokens) Status(context.Context, string) (agenttoken.Status, error) {
+	return agenttoken.Status{Active: true}, nil
+}
+
+// An empty token fails closed (Slice 21 ruling): no credential, an error
+// wrapping ErrUnavailable, so it is never sent with a configured key.
+func TestModelCredentialsEmptyTokenFailsClosed(t *testing.T) {
+	f := newModelCredsFixture(t)
+	creds := gateway.ModelCredentials{Tokens: emptyTokens{}, Service: modelService, Source: f.source, Default: modelPlatform}
+	for _, tc := range []struct {
+		name string
+		get  func(ctx context.Context) (provider.Credential, error)
+	}{
+		{name: "For", get: func(ctx context.Context) (provider.Credential, error) { return creds.For(ctx, "explain") }},
+		{name: "ForAgent", get: creds.ForAgent},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var got provider.Credential
+			var err error
+			f.do(byApp("coder"), func(ctx context.Context) { got, err = tc.get(ctx) })
+			if !errors.Is(err, provider.ErrUnavailable) || got.Headers != nil || got.Model != "" {
+				t.Errorf("credential %+v, %v; want none and ErrUnavailable", got, err)
 			}
 		})
 	}

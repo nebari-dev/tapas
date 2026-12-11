@@ -27,6 +27,10 @@ const surfacePlatform = "platform"
 // send, so the call is refused before it leaves Tapas.
 var errNoAllowedModel = errors.New("no model is allowed for this person")
 
+// errNotRequestsPerson is Models asked for a person other than the
+// request's own.
+var errNotRequestsPerson = errors.New("model list: not the request's person")
+
 // modelCredentials is the credential source in person mode (spec T9): the
 // person's token for the model service from the agent token broker, the
 // call's usage tags, and the person's model from their stored list. It is
@@ -43,7 +47,8 @@ type modelCredentials struct {
 
 // For is the credential for a platform feature's call (ai.Credentials):
 // the tags authn.ModelRequest gives the caller, with feature as the agent
-// tag when the surface is platform. A person with no allowed model is
+// tag when the surface is platform (left out, as authn.TagValue says, when
+// the usage collector would drop it). A person with no allowed model is
 // refused, so the call never goes out with a model they may not use.
 func (m modelCredentials) For(ctx context.Context, feature string) (provider.Credential, error) {
 	r, tags, err := authn.ModelRequest(ctx, m.Service)
@@ -51,7 +56,7 @@ func (m modelCredentials) For(ctx context.Context, feature string) (provider.Cre
 		return provider.Credential{}, fmt.Errorf("model credentials: %w", err)
 	}
 	if tags.Surface == surfacePlatform {
-		tags.Agent = feature
+		tags.Agent = authn.TagValue(feature)
 	}
 	cred, err := m.credential(ctx, r, tags)
 	if err != nil {
@@ -65,8 +70,8 @@ func (m modelCredentials) For(ctx context.Context, feature string) (provider.Cre
 
 // ForAgent is the credential for a coding agent's or chat's call through
 // the model proxy (Proxy.Credentials), tagged from the verified token. For
-// a person with no allowed model its Model is empty and Models is empty
-// (not nil), so the proxy refuses every model.
+// a person with no allowed model (personmodels.Allowed) its Model is empty
+// and Models is empty (not nil), so the proxy refuses every model.
 func (m modelCredentials) ForAgent(ctx context.Context) (provider.Credential, error) {
 	r, tags, err := authn.ModelRequest(ctx, m.Service)
 	if err != nil {
@@ -76,28 +81,24 @@ func (m modelCredentials) ForAgent(ctx context.Context) (provider.Credential, er
 }
 
 // Models is the request's person's model list for the proxy
-// (Proxy.Models): their stored list without hidden ids, the one platform
-// default when none is stored, and an empty list when none of the stored
-// ids is visible. It never calls the key manager. person must be the
-// request's own person.
+// (Proxy.Models), by personmodels.Allowed: their stored list without hidden
+// ids, the one platform default when none is stored and it is not hidden,
+// and an empty list otherwise. It never calls the key manager. person must
+// be the request's own person (errNotRequestsPerson).
 func (m modelCredentials) Models(ctx context.Context, person string) ([]string, error) {
 	r, _, err := authn.ModelRequest(ctx, m.Service)
 	if err != nil {
 		return nil, fmt.Errorf("model list: %w", err)
 	}
 	if r.Person != person {
-		return nil, errors.New("model list: not the request's person")
+		return nil, errNotRequestsPerson
 	}
 	list, found, err := m.Source.For(ctx, r)
-	switch {
-	case err != nil:
+	if err != nil {
 		return nil, fmt.Errorf("model list: %w", err)
-	case found:
-		return list, nil
-	case m.Default == "":
-		return []string{}, nil
 	}
-	return []string{m.Default}, nil
+	models, _ := personmodels.Allowed(m.Default, list, found, m.Source.Hidden)
+	return models, nil
 }
 
 // credential asks the broker for r's token first, so a person who must
@@ -116,19 +117,10 @@ func (m modelCredentials) credential(ctx context.Context, r agenttoken.Request, 
 	if err != nil {
 		return provider.Credential{}, fmt.Errorf("model credentials: %w", err)
 	}
-	cred := provider.Credential{Bearer: issued.Token, Headers: tagHeaders(tags)}
-	switch {
-	case !found:
-		cred.Model = m.Default
-	case len(list) == 0:
-		// A stored list with no visible id: no allowed model (Q21, Q61),
-		// never the platform default, which may be hidden or unlisted.
-		cred.Models = []string{}
-	default:
-		cred.Model, _ = personmodels.Default(m.Default, list)
-		cred.Models = list
-	}
-	return cred, nil
+	// An empty Model is no allowed model (Q21, Q61): For refuses, and the
+	// proxy finds no model in the empty Models.
+	models, model := personmodels.Allowed(m.Default, list, found, m.Source.Hidden)
+	return provider.Credential{Bearer: issued.Token, Headers: tagHeaders(tags), Model: model, Models: models}, nil
 }
 
 // refusal is the error for a broker's refusal of person. ErrSignInAgain is
