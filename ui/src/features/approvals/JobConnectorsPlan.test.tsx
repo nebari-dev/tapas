@@ -161,4 +161,11 @@ describe('uncheckedWrites', () => {
   it('claims nothing where the rules do not say their template', () => {
     expect(uncheckedWrites([write('gmail__send_message')], [{ tool: 'gmail__send_message', title: 'Mail only to the owner', description: 'gmail__send_message sends only to the owner' }]).size).toBe(0)
   })
+
+  it('claims nothing where the rules do not say their tool', () => {
+    // A plan stored before rules named their tool: its recipient-is-owner rule
+    // covers gmail__send_message, but nothing says so.
+    const rules = [{ template: 'recipient-is-owner', title: 'Mail only to the owner', description: 'gmail__send_message sends only to the owner' }]
+    expect(uncheckedWrites([write('gmail__send_message')], rules).size).toBe(0)
+  })
 })

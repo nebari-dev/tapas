@@ -15,8 +15,8 @@ export interface GrantRule {
   title: string
   description: string
   template?: string
-  /** The full call name, as on the call list. */
-  tool: string
+  /** The full call name, as on the call list; missing on a plan stored before rules named their tool. */
+  tool?: string
 }
 
 /** A call Tapas made up to show what the rules decide. */
@@ -41,10 +41,10 @@ function split(full: string): { connector: string; tool: string } {
 /**
  * The write calls no rule checks the arguments of: only a call cap covers
  * them, so the job may send anything to the tool. Known only where the rules
- * carry their template.
+ * carry their template and tool.
  */
 export function uncheckedWrites(calls: GrantCall[], rules: GrantRule[]): Set<string> {
-  if (rules.some((r) => !r.template)) return new Set()
+  if (rules.some((r) => !r.template || !r.tool)) return new Set()
   const checking = rules.filter((r) => r.template !== CAP)
   return new Set(calls.filter((c) => c.mode === 'write' && !checking.some((r) => r.tool === c.tool)).map((c) => c.tool))
 }
