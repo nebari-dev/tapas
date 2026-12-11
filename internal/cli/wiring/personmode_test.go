@@ -216,7 +216,12 @@ func TestJobModelsFollowTheJobsTemplate(t *testing.T) {
 	gone := apitest.JobObj(apitest.LocalAlice(), "gone")
 	gone.Spec.Template = modelTpl.Name
 	plain := apitest.JobObj(apitest.LocalAlice(), "plain")
-	f := apitest.New(t, apitest.Options{Engines: apitest.TestEngines()}, modelTpl, plainTpl, modelled, gone, plain)
+	goneTpl := apitest.JobTemplateObj()
+	goneTpl.Name, goneTpl.Spec.DisplayName = "lab-gone", "lab-gone"
+	goneTpl.Spec.AgentModel, goneTpl.Spec.Agent, goneTpl.Spec.APIToken = true, "pi", true
+	orphan := apitest.JobObj(apitest.LocalAlice(), "orphan")
+	orphan.Spec.Template = goneTpl.Name
+	f := apitest.New(t, apitest.Options{Engines: apitest.TestEngines()}, modelTpl, plainTpl, goneTpl, modelled, gone, plain, orphan)
 	id := func(name string) string {
 		j, err := f.Db.Jobs().GetByOwnerName(ctx, apitest.LocalAlice(), name)
 		if err != nil {
@@ -228,6 +233,9 @@ func TestJobModelsFollowTheJobsTemplate(t *testing.T) {
 	if err := f.Db.Jobs().MarkDeleted(ctx, model.Actor{Person: apitest.LocalAlice()}, goneID); err != nil {
 		t.Fatal(err)
 	}
+	if err := f.Db.Templates().Delete(ctx, model.Actor{Person: apitest.LocalAlice()}, goneTpl.Name); err != nil {
+		t.Fatal(err)
+	}
 	jm := JobModels(personAI(), f.Db)
 	for _, tc := range []struct {
 		name, job, agent string
@@ -237,6 +245,7 @@ func TestJobModelsFollowTheJobsTemplate(t *testing.T) {
 		{"its template does not", id("plain"), "", false},
 		{"a deleted job", goneID, "", false},
 		{"no such job", "no-such-job", "", false},
+		{"its template is gone", id("orphan"), "", false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			agent, ok, err := jm(ctx, tc.job)
@@ -249,5 +258,15 @@ func TestJobModelsFollowTheJobsTemplate(t *testing.T) {
 	shared.Identity = "shared"
 	if JobModels(shared, f.Db) != nil {
 		t.Fatal("shared mode admits jobs")
+	}
+
+	// A store that cannot be read is an error (RequireUser answers 500),
+	// never an admission. Last: it closes the store.
+	modelledID := id("modelled")
+	if err := f.Db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if agent, ok, err := jm(ctx, modelledID); err == nil || ok || agent != "" {
+		t.Fatalf("JobModels on a closed store = %q, %v, %v; want an error", agent, ok, err)
 	}
 }
