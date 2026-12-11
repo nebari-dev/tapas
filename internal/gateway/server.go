@@ -225,8 +225,13 @@ type Config struct {
 	// Agent is the admin's agent model ("" while off) and template.
 	Agent apps.AgentConfig
 	// AgentModel is the coding agents' model endpoint; nil serves none. Only
-	// the token of an app whose template has agentModel may call it.
+	// the token of an app whose template has agentModel may call it, and,
+	// with AppModels, a regular app's token with model access.
 	AgentModel *agentproxy.Proxy
+	// AppModels is ai.agent.apps: a regular app's own token may call
+	// AgentModel as its owner while its template allows it (modelAccess)
+	// and its owner turned it on (App.ModelAccess).
+	AppModels bool
 	// Memories serves a person's memories at /api/memories; nil registers the
 	// routes with memory off, so they answer 404 and say so.
 	Memories *memories.API
@@ -353,6 +358,9 @@ func NewServer(cfg Config) *Server {
 	if cfg.AgentTokens != nil {
 		a.OfflineTokens = cfg.AgentTokens
 	}
+	if cfg.AppModels {
+		a.AppModels = apps.AppModels(cfg.Store, ctrljobs.PeopleAccess{People: cfg.People, Roles: cfg.Roles})
+	}
 	mux := http.NewServeMux()
 	a.Register(api, mux)
 	if cfg.Branding == nil {
@@ -385,7 +393,7 @@ func NewServer(cfg Config) *Server {
 		IdleStop: cfg.IdleStop, Diagnose: cfg.Diagnose, Environments: envs,
 		NebiTokens: cfg.NebiTokens, IDToken: a.IDToken,
 		PreviewsEnabled: cfg.PreviewsEnabled, Thumbnails: cfg.Thumbnails, PreviewsMaxPerApp: cfg.PreviewsMaxPerApp,
-		Now: now, URLs: cfg.URLs, CodeHosts: cfg.CodeHosts, Trust: trust,
+		Now: now, URLs: cfg.URLs, CodeHosts: cfg.CodeHosts, Trust: trust, AppModels: cfg.AppModels,
 		Plans: cfg.Plans, AI: cfg.AI, AIFeatures: cfg.AIFeatures, AIIncludeOwners: cfg.AIIncludeOwners,
 		People: cfg.People, Sharing: cfg.Sharing, StaleAfter: cfg.StaleAfter,
 		Streams: logStreams, ThumbnailDecodes: limits.ThumbnailDecodes, Agent: cfg.Agent,
@@ -444,6 +452,17 @@ func NewServer(cfg Config) *Server {
 	if p := cfg.AgentModel; p != nil {
 		p.Caller = func(ctx context.Context) (string, bool) { return authn.User(ctx).ID, authn.ViaAgentModelToken(ctx) }
 		p.Register(apiMux)
+	}
+	// A regular app's own token with model access (ai.agent.apps) is
+	// admitted too, as its owner; its calls never touch the owner's
+	// memories, which the people it is shared with could read back.
+	if p := cfg.AgentModel; p != nil && cfg.AppModels {
+		agents := p.Caller
+		p.Caller = func(ctx context.Context) (string, bool) {
+			person, ok := agents(ctx)
+			return person, ok || authn.ViaAppModelToken(ctx)
+		}
+		p.NoMemory = func(ctx context.Context) bool { return !authn.ViaAgentModelToken(ctx) && authn.ViaAppModelToken(ctx) }
 	}
 	mux.Handle("/api/", noSniff(authn.SameOrigin(a.RequireUser(catalogFallback(apiMux)))))
 	docs := apiDocs(cfg.API.Docs.Enabled, cfg.UIDir)

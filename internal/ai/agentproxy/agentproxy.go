@@ -84,6 +84,11 @@ type Proxy struct {
 	// RecallTimeout is the longest a call waits for memories before going on
 	// without them; zero or less is 2 seconds.
 	RecallTimeout time.Duration
+	// NoMemory, when set and true for a request, keeps Memory out of that
+	// call: nothing is recalled into it and nothing learned from it. It is
+	// true for a regular app's model access, whose prompts may come from
+	// the people the app is shared with.
+	NoMemory func(ctx context.Context) bool
 
 	learnSlotsOnce sync.Once
 	learnSlots     chan struct{}
@@ -107,6 +112,11 @@ func (p *Proxy) Register(mux *http.ServeMux) {
 	mux.HandleFunc("GET "+Route+"/models", p.models)
 }
 
+// memoryFor reports whether the call in ctx uses Memory.
+func (p *Proxy) memoryFor(ctx context.Context) bool {
+	return p.Memory != nil && (p.NoMemory == nil || !p.NoMemory(ctx))
+}
+
 // fail answers in the OpenAI error shape, which agents show as it is.
 func fail(w http.ResponseWriter, status int, kind, msg string) {
 	w.Header().Set("Content-Type", "application/json")
@@ -114,7 +124,7 @@ func fail(w http.ResponseWriter, status int, kind, msg string) {
 	_ = json.NewEncoder(w).Encode(map[string]any{"error": map[string]any{"message": msg, "type": kind}})
 }
 
-const notAllowed = "Only a coding-agent app's own token may use this model endpoint."
+const notAllowed = "Only a coding-agent app's own token, or an app's whose owner turned its model access on, may use this model endpoint."
 
 const noModel = "The platform has no model for coding agents now; ask your admin."
 
@@ -166,7 +176,7 @@ func (p *Proxy) chat(w http.ResponseWriter, r *http.Request) {
 	// text, typed and skipLearning are for learning from the exchange; recall
 	// below changes body only when it adds the note.
 	text, typed, skipLearning := "", false, false
-	if p.Memory != nil {
+	if p.memoryFor(r.Context()) {
 		var msgs []json.RawMessage
 		if json.Unmarshal(body["messages"], &msgs) == nil && msgs != nil {
 			text, typed = lastUserText(msgs)
@@ -185,7 +195,7 @@ func (p *Proxy) chat(w http.ResponseWriter, r *http.Request) {
 	}
 	// ans collects the answer text only when the exchange may be learned.
 	var ans *answer
-	if p.Memory != nil && typed && !skipLearning && text != "" {
+	if p.memoryFor(r.Context()) && typed && !skipLearning && text != "" {
 		ans = &answer{}
 	}
 	out, _ := json.Marshal(body)

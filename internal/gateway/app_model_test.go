@@ -1,0 +1,316 @@
+package gateway_test
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/nebari-dev/javo/internal/ai/agentproxy"
+	"github.com/nebari-dev/javo/internal/auth/token"
+	"github.com/nebari-dev/javo/internal/config"
+	"github.com/nebari-dev/javo/internal/gateway/apitest"
+	"github.com/nebari-dev/javo/internal/gateway/apps"
+	"github.com/nebari-dev/javo/internal/gateway/authn"
+	"github.com/nebari-dev/javo/internal/gateway/gatewaytest"
+	"github.com/nebari-dev/javo/internal/model"
+)
+
+// appModelSetup is what an app with model access needs: the platform
+// switch, a template that allows it, and the owner's switch on the app.
+type appModelSetup struct {
+	platformOff, templateOff, appOff bool
+	// access is the app's API access; empty is the template's default
+	// (ReadWrite, as the template sets apiToken).
+	access string
+	// plainMember makes alice a plain member, not a platform admin.
+	plainMember bool
+}
+
+type appModelFixture struct {
+	*apitest.Fixture
+	token string
+	app   *model.App
+	alice *http.Cookie
+	calls *atomic.Int32
+	spy   *searchSpy
+}
+
+// newAppModelFixture serves alice's regular app "approvals", shared with
+// bob, from template "forms", and the token the app holds.
+func newAppModelFixture(t *testing.T, s appModelSetup) appModelFixture {
+	t.Helper()
+	calls := &atomic.Int32{}
+	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// Only the proxy's calls count: a port scanner on the test host
+		// may knock too.
+		if r.Method != http.MethodPost || r.URL.Path != "/chat/completions" {
+			http.NotFound(w, r)
+			return
+		}
+		calls.Add(1)
+		if r.Header.Get("Authorization") != "Bearer sk-admin" {
+			t.Errorf("the provider got %q, want the admin's key", r.Header.Get("Authorization"))
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, `{"choices":[{"message":{"role":"assistant","content":"approved"}}],"usage":{"prompt_tokens":1,"completion_tokens":1}}`)
+	}))
+	t.Cleanup(up.Close)
+	spy := &searchSpy{}
+	p := &agentproxy.Proxy{Upstream: apitest.FixedUpstream(agentproxy.Upstream{BaseURL: up.URL, APIKey: "sk-admin", Model: "m", More: []string{"m2"}}),
+		MaxRequestBytes: 1 << 20}
+	forms := gatewaytest.Template("forms", "streamlit")
+	forms.Spec.APIToken, forms.Spec.ModelAccess = true, !s.templateOff
+	app := gatewaytest.Workspace("approvals", apitest.LocalAlice(), "Approvals")
+	app.Template, app.ModelAccess, app.APIAccess = "forms", !s.appOff, s.access
+	app.Sharing = model.Sharing{Access: model.AccessRestricted, Users: []string{"bob"}}
+	bobs := gatewaytest.Workspace("bobs-form", "bob-0000", "Bob's form")
+	bobs.Template = "forms"
+	o := apitest.Options{AgentModel: p, Memory: spy, AppModels: !s.platformOff}
+	if s.plainMember {
+		o.Roles = &config.Roles{}
+	}
+	f := apitest.New(t, o, forms, app, bobs)
+	alice := f.LoginAlice()
+	scope := token.ScopeReadWrite
+	if s.access == model.APIAccessRead {
+		scope = token.ScopeRead
+	}
+	stored := f.GetWorkspace(apitest.LocalAlice(), "approvals")
+	text, _, err := f.Tokens.Create(context.Background(), model.Actor{System: model.SystemController}, token.Token{
+		Name: "approvals", Owner: apitest.LocalAlice(), Scope: scope,
+		App: &token.App{Namespace: stored.Namespace, Name: stored.ObjectName(), Short: "approvals"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return appModelFixture{Fixture: f, token: text, app: stored, alice: alice, calls: calls, spy: spy}
+}
+
+func (f appModelFixture) call(method, path, body string) *httptest.ResponseRecorder {
+	f.T.Helper()
+	return f.Bearer(method, path, body, f.token, nil)
+}
+
+const appModelChat = `{"model":"m","messages":[{"role":"user","content":"summarise this request"}]}`
+
+// A regular app, shared with others, whose template allows model access and
+// whose owner turned it on, calls the model with its own token: the same
+// model list as coding agents, the admin's key never in its hands, and none
+// of its owner's memories.
+func TestAppWithModelAccessCallsTheModel(t *testing.T) {
+	f := newAppModelFixture(t, appModelSetup{})
+	w := f.call("GET", agentproxy.Route+"/models", "")
+	wantCode(t, "list the models", w, http.StatusOK)
+	if !strings.Contains(w.Body.String(), `"m"`) || !strings.Contains(w.Body.String(), `"m2"`) {
+		t.Fatalf("models: %s", w.Body)
+	}
+	w = f.call("POST", agentproxy.Route+"/chat/completions", appModelChat)
+	wantCode(t, "call the model", w, http.StatusOK)
+	if !strings.Contains(w.Body.String(), "approved") || strings.Contains(w.Body.String(), "sk-admin") {
+		t.Fatalf("answer: %s", w.Body)
+	}
+	if n := f.calls.Load(); n != 1 {
+		t.Fatalf("the provider was called %d times, want once", n)
+	}
+	if got := f.spy.searched(); len(got) != 0 {
+		t.Fatalf("the owner's memories were searched for an app's call: %v", got)
+	}
+}
+
+// Turning the app's switch off stops the token it already holds at once,
+// without a restart.
+func TestTurningModelAccessOffStopsTheAppAtOnce(t *testing.T) {
+	f := newAppModelFixture(t, appModelSetup{})
+	wantCode(t, "before", f.call("POST", agentproxy.Route+"/chat/completions", appModelChat), http.StatusOK)
+	if _, err := f.Db.Apps().UpdateSpec(context.Background(), model.Actor{Person: apitest.LocalAlice()}, f.app.ID, f.app.Version, func(a *model.App) error {
+		a.ModelAccess = false
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	wantCode(t, "after", f.call("POST", agentproxy.Route+"/chat/completions", appModelChat), http.StatusForbidden)
+}
+
+// Each switch is needed: the platform's, the template's and the owner's,
+// and the POST needs a read-write token.
+func TestAppModelAccessNeedsEverySwitch(t *testing.T) {
+	for name, s := range map[string]appModelSetup{
+		"the platform switch off":       {platformOff: true},
+		"a template without it":         {templateOff: true},
+		"the owner's switch off":        {appOff: true},
+		"a read token on the POST call": {access: model.APIAccessRead},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newAppModelFixture(t, s)
+			wantCode(t, name, f.call("POST", agentproxy.Route+"/chat/completions", appModelChat), http.StatusForbidden)
+			if n := f.calls.Load(); n != 0 {
+				t.Fatalf("the provider was called %d times", n)
+			}
+		})
+	}
+}
+
+// An owner who may no longer use the template loses the app's model access
+// with it.
+func TestLosingTheTemplateStopsTheAppsModelAccess(t *testing.T) {
+	// alice is a plain member here: a platform admin may use every template.
+	f := newAppModelFixture(t, appModelSetup{plainMember: true})
+	wantCode(t, "before", f.call("POST", agentproxy.Route+"/chat/completions", appModelChat), http.StatusOK)
+	forms, err := f.Db.Templates().Get(context.Background(), "forms")
+	if err != nil {
+		t.Fatal(err)
+	}
+	forms.Spec.AllowedUsers = []string{"someone-else"}
+	if _, err := f.Db.Templates().Put(context.Background(), model.Actor{System: model.SystemController}, forms, forms.Version); err != nil {
+		t.Fatal(err)
+	}
+	wantCode(t, "after", f.call("POST", agentproxy.Route+"/chat/completions", appModelChat), http.StatusForbidden)
+}
+
+// modelAccessOf is the app's modelAccess and modelAccessAvailable in a
+// workspace answer.
+func modelAccessOf(t *testing.T, w *httptest.ResponseRecorder) (on, available bool) {
+	t.Helper()
+	var v struct {
+		ModelAccess          *bool `json:"modelAccess"`
+		ModelAccessAvailable *bool `json:"modelAccessAvailable"`
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &v); err != nil || v.ModelAccess == nil || v.ModelAccessAvailable == nil {
+		t.Fatalf("workspace %s: %v", w.Body, err)
+	}
+	return *v.ModelAccess, *v.ModelAccessAvailable
+}
+
+// The owner turns model access on and off in the browser; the app's token
+// follows at once.
+func TestOwnerTurnsModelAccessOnAndOff(t *testing.T) {
+	f := newAppModelFixture(t, appModelSetup{appOff: true})
+	w := f.Do("GET", "/api/workspaces/approvals", "", f.alice)
+	if on, available := modelAccessOf(t, w); on || !available {
+		t.Fatalf("before: modelAccess %v, available %v", on, available)
+	}
+	w = f.Do("PUT", "/api/workspaces/approvals/model-access", `{"modelAccess":true}`, f.alice)
+	wantCode(t, "turn it on", w, http.StatusOK)
+	if on, _ := modelAccessOf(t, w); !on {
+		t.Fatalf("after turning on: %s", w.Body)
+	}
+	wantCode(t, "the app's call", f.call("POST", agentproxy.Route+"/chat/completions", appModelChat), http.StatusOK)
+	wantCode(t, "turn it off", f.Do("PUT", "/api/workspaces/approvals/model-access", `{"modelAccess":false}`, f.alice), http.StatusOK)
+	wantCode(t, "the app's call after", f.call("POST", agentproxy.Route+"/chat/completions", appModelChat), http.StatusForbidden)
+}
+
+// Turning model access on is refused, naming the field, where it could not
+// work: the platform or the template does not allow it, or the app's API
+// access cannot make the POST.
+func TestTurningModelAccessOnIsRefusedWhereItCannotWork(t *testing.T) {
+	for name, s := range map[string]appModelSetup{
+		"the platform switch off": {appOff: true, platformOff: true},
+		"a template without it":   {appOff: true, templateOff: true},
+		"read API access":         {appOff: true, access: model.APIAccessRead},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newAppModelFixture(t, s)
+			w := f.Do("PUT", "/api/workspaces/approvals/model-access", `{"modelAccess":true}`, f.alice)
+			wantCode(t, name, w, http.StatusUnprocessableEntity)
+			if !strings.Contains(w.Body.String(), "modelAccess") {
+				t.Fatalf("the refusal names no field: %s", w.Body)
+			}
+			if on, _ := modelAccessOf(t, f.Do("GET", "/api/workspaces/approvals", "", f.alice)); on {
+				t.Fatal("model access was turned on")
+			}
+		})
+	}
+}
+
+// Only the owner turns model access on, and never with the app's own token:
+// the calls spend as them. Someone else who may manage the app (an admin)
+// may turn it off.
+func TestOnlyTheOwnerTurnsModelAccessOn(t *testing.T) {
+	f := newAppModelFixture(t, appModelSetup{appOff: true})
+	wantCode(t, "the app's own token", f.call("PUT", "/api/workspaces/approvals/model-access", `{"modelAccess":true}`), http.StatusForbidden)
+	wantCode(t, "admin alice turns on bob's", f.Do("PUT", "/api/workspaces/bobs-form/model-access?owner=bob-0000", `{"modelAccess":true}`, f.alice), http.StatusForbidden)
+	_, err := f.Db.Apps().UpdateSpec(context.Background(), model.Actor{Person: "bob-0000"}, f.GetWorkspace("bob-0000", "bobs-form").ID, f.GetWorkspace("bob-0000", "bobs-form").Version, func(a *model.App) error {
+		a.ModelAccess = true
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	w := f.Do("PUT", "/api/workspaces/bobs-form/model-access?owner=bob-0000", `{"modelAccess":false}`, f.alice)
+	wantCode(t, "admin alice turns bob's off", w, http.StatusOK)
+	if on, _ := modelAccessOf(t, w); on {
+		t.Fatalf("bob's app: %s", w.Body)
+	}
+}
+
+// Not even a coding agent its owner trusts turns model access on: a
+// prompt-injected agent could otherwise let everyone an app is shared with
+// spend as the owner.
+func TestTrustedAgentCannotTurnModelAccessOn(t *testing.T) {
+	f := newTrustFixture(t, apitest.Options{AppModels: true})
+	f.trust(f.alice, 8)
+	wantCode(t, "trusted agent", f.agent("PUT", "/api/workspaces/plain/model-access", `{"modelAccess":true}`), http.StatusForbidden)
+}
+
+// A public app, which anyone with the link may open signed in or not, never
+// calls the model: it would hand the platform's model to the whole internet.
+// Sharing an app publicly after its switch was turned on stops it too.
+func TestPublicAppsHaveNoModelAccess(t *testing.T) {
+	f := newAppModelFixture(t, appModelSetup{})
+	wantCode(t, "shared with bob", f.call("POST", agentproxy.Route+"/chat/completions", appModelChat), http.StatusOK)
+	if _, err := f.Db.Apps().UpdateSpec(context.Background(), model.Actor{Person: apitest.LocalAlice()}, f.app.ID, f.app.Version, func(a *model.App) error {
+		a.Sharing = model.Sharing{Access: model.AccessPublic}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	wantCode(t, "public", f.call("POST", agentproxy.Route+"/chat/completions", appModelChat), http.StatusForbidden)
+	w := f.Do("GET", "/api/workspaces/approvals", "", f.alice)
+	if on, available := modelAccessOf(t, w); !on || available {
+		t.Fatalf("public app: modelAccess %v, available %v; want on but not available", on, available)
+	}
+	wantCode(t, "turn off while public", f.Do("PUT", "/api/workspaces/approvals/model-access", `{"modelAccess":false}`, f.alice), http.StatusOK)
+	w = f.Do("PUT", "/api/workspaces/approvals/model-access", `{"modelAccess":true}`, f.alice)
+	wantCode(t, "turn on while public", w, http.StatusUnprocessableEntity)
+}
+
+// Whether an app may call the model is asked only when a request needs to
+// know, once per request: a failing read refuses the app's model calls (fail
+// closed) and leaves its other API calls alone.
+func TestAppModelCheckIsAskedOnlyForTheModel(t *testing.T) {
+	f := newAppModelFixture(t, appModelSetup{})
+	asked := 0
+	a := &authn.Authenticator{
+		People: f.People, Sessions: f.Store, Tokens: f.Tokens, Revalidator: f.Revalidator,
+		Apps: apps.AppTokenWanted(f.Db), GroupsMaxAge: 7 * 24 * time.Hour,
+		AppModels: func(context.Context, token.App) (bool, error) {
+			asked++
+			return false, errors.New("the store is down")
+		},
+	}
+	serve := func(fn func(ctx context.Context)) int {
+		r := httptest.NewRequest(http.MethodGet, "/api/workspaces", nil)
+		r.Header.Set("Authorization", "Bearer "+f.token)
+		w := httptest.NewRecorder()
+		a.RequireUser(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { fn(r.Context()) })).ServeHTTP(w, r)
+		return w.Code
+	}
+	if code := serve(func(context.Context) {}); code != http.StatusOK || asked != 0 {
+		t.Fatalf("a call that is not the model's: %d, asked %d times; want 200 and never asked", code, asked)
+	}
+	serve(func(ctx context.Context) {
+		if authn.ViaAppModelToken(ctx) || authn.ViaAppModelToken(ctx) {
+			t.Error("a failed check let the app call the model")
+		}
+	})
+	if asked != 1 {
+		t.Fatalf("asked %d times for one request, want once", asked)
+	}
+}

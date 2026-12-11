@@ -318,6 +318,7 @@ func (o *gatewayOptions) run(ctx context.Context, common *commonFlags, platform 
 		AI:              aiSvc,
 		Memories:        memoriesAPI,
 		AgentModel:      wiring.AgentModel(ctx, platform.AI, aiLive, mem, cache, platform.Memory.RecallTimeout.Duration),
+		AppModels:       platform.AI.Agent.Apps,
 		AISettings:      aiLive,
 		InternalHost:    on.internalHost,
 		Agent:           apps.AgentConfig{Model: agentModelOf(aiLive), More: platform.AI.Agent.Models, Template: platform.AI.Agent.Template},

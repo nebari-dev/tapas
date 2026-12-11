@@ -1114,6 +1114,15 @@ func TestAgentFramesNeedsAPITokenAndPrivateApps(t *testing.T) {
 	}
 }
 
+// modelAccess rides on the app's own API token, so it needs apiToken; it
+// does not limit sharing (a shared app's calls are its owner's).
+func TestModelAccessNeedsAPIToken(t *testing.T) {
+	wantInvalid(t, newTemplate(func(s *model.TemplateSpec) { s.ModelAccess = true }).Validate(), "spec.modelAccess", "modelAccess needs apiToken")
+	valid(t, newTemplate(func(s *model.TemplateSpec) {
+		s.APIToken, s.ModelAccess, s.MaxSharing = true, true, model.AccessSignedIn
+	}).Validate())
+}
+
 // The first prompt is a person's request, at most MaxAgentPrompt characters
 // of text: line breaks and tabs, no other control characters.
 func TestAgentPromptIsBoundedText(t *testing.T) {

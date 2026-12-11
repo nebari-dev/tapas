@@ -453,6 +453,10 @@ type AIAgentCfg struct {
 	// Template is the template "Build with pi" in the search bar starts;
 	// default pi.
 	Template string `json:"template,omitempty"`
+	// Apps lets regular apps call the endpoint with their own token, as
+	// their owner, when their template sets modelAccess and the owner turns
+	// it on for the app; default false.
+	Apps bool `json:"apps,omitempty"`
 	// MaxRequestBytes caps one request body; default 8 MiB.
 	MaxRequestBytes int64 `json:"maxRequestBytes,omitempty"`
 }

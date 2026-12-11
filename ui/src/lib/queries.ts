@@ -43,6 +43,7 @@ import {
   setWorkspacePreviewsWebhook,
   setWorkspaceSourceToken,
   setWorkspaceApiAccess,
+  setWorkspaceModelAccess,
   setWorkspaceIdleStop,
   setWorkspaceTrust,
   newWorkspaceFolders,
@@ -371,6 +372,19 @@ export function useSetApiAccess(name: string) {
   return useMutation({
     mutationFn: async (apiAccess: Workspace['apiAccess']) =>
       (await setWorkspaceApiAccess({ path: { name }, body: { apiAccess }, throwOnError: true })).data,
+    onSuccess: (ws) => {
+      qc.setQueryData(keys.workspace(name), ws)
+      void qc.invalidateQueries({ queryKey: keys.workspaces, exact: true })
+    },
+  })
+}
+
+/** Turns an app's model access on or off; the app does not restart. */
+export function useSetModelAccess(name: string) {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: async (modelAccess: boolean) =>
+      (await setWorkspaceModelAccess({ path: { name }, body: { modelAccess }, throwOnError: true })).data,
     onSuccess: (ws) => {
       qc.setQueryData(keys.workspace(name), ws)
       void qc.invalidateQueries({ queryKey: keys.workspaces, exact: true })
