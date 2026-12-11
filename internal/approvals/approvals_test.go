@@ -1,0 +1,222 @@
+package approvals_test
+
+import (
+	"context"
+	"errors"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/nebari-dev/javo/internal/approvals"
+	"github.com/nebari-dev/javo/internal/authz"
+	"github.com/nebari-dev/javo/internal/model"
+	"github.com/nebari-dev/javo/internal/store"
+	"github.com/nebari-dev/javo/internal/store/storetest"
+)
+
+var ctx = context.Background()
+
+// people are alice, bob and carol; nobody else exists.
+type people struct{}
+
+func (people) ByName(_ context.Context, name string) (model.Person, error) {
+	switch name {
+	case "alice", "bob", "carol":
+		return model.Person{Name: name, DisplayName: strings.ToUpper(name[:1]) + name[1:]}, nil
+	}
+	return model.Person{}, store.ErrNotFound
+}
+
+var purchases = approvals.App{Namespace: "javo-apps", Name: "purchases-dave", Short: "purchases", Owner: "dave", DisplayName: "Purchases"}
+
+var (
+	bob   = authz.Principal{ID: "bob", DisplayName: "Bob"}
+	carol = authz.Principal{ID: "carol", DisplayName: "Carol", Groups: []string{"finance"}}
+)
+
+type fixture struct {
+	svc *approvals.Service
+	now time.Time
+}
+
+func newFixture(t *testing.T) *fixture {
+	f := &fixture{now: time.Date(2026, 12, 11, 9, 0, 0, 0, time.UTC)}
+	f.svc = &approvals.Service{DB: storetest.New(t), People: people{}, Now: func() time.Time { return f.now }}
+	return f
+}
+
+// laptop is the issue's sample: Alice asks, Bob then anyone in finance approve.
+func laptop() approvals.NewRequest {
+	return approvals.NewRequest{
+		Title: "Laptop for Alice", Details: "£1,200", RequestedBy: "alice",
+		Steps: []approvals.NewStep{
+			{Approvers: []approvals.Approver{{Person: "bob"}}},
+			{Approvers: []approvals.Approver{{Group: "finance"}}},
+		},
+	}
+}
+
+func (f *fixture) create(t *testing.T, in approvals.NewRequest) approvals.Request {
+	t.Helper()
+	r, err := f.svc.Create(ctx, model.Actor{Person: "dave"}, purchases, in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return r
+}
+
+func TestApprovalsRunStepByStepToApproved(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	r := f.create(t, laptop())
+	if r.State != "pending" || r.Step != 0 || r.RequestedBy.DisplayName != "Alice" || r.Steps[0].Approvers[0].DisplayName != "Bob" ||
+		!r.ExpiresAt.Equal(f.now.Add(approvals.DefaultExpiry)) || r.App.DisplayName != "Purchases" {
+		t.Fatalf("created %+v", r)
+	}
+	if _, err := f.svc.Decide(ctx, carol, r.ID, true, ""); !errors.Is(err, approvals.ErrNotYourTurn) {
+		t.Fatalf("carol before bob: %v", err)
+	}
+	got, err := f.svc.Decide(ctx, bob, r.ID, true, "Fine by me")
+	if err != nil || got.State != "pending" || got.Step != 1 || got.Steps[0].Decision == nil ||
+		got.Steps[0].Decision.By != "bob" || got.Steps[0].Decision.ByName != "Bob" || got.Steps[0].Decision.Comment != "Fine by me" {
+		t.Fatalf("after bob: %+v %v", got, err)
+	}
+	if _, err := f.svc.Decide(ctx, bob, r.ID, true, ""); !errors.Is(err, approvals.ErrNotYourTurn) {
+		t.Fatalf("bob deciding finance's step: %v", err)
+	}
+	got, err = f.svc.Decide(ctx, carol, r.ID, true, "")
+	if err != nil || got.State != "approved" || got.DecidedAt.IsZero() {
+		t.Fatalf("after carol: %+v %v", got, err)
+	}
+	if _, err := f.svc.Decide(ctx, carol, r.ID, false, ""); !errors.Is(err, approvals.ErrDone) {
+		t.Fatalf("deciding again: %v", err)
+	}
+}
+
+func TestATurnDownEndsTheRequest(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	r := f.create(t, laptop())
+	got, err := f.svc.Decide(ctx, bob, r.ID, false, "Not this quarter")
+	if err != nil || got.State != "declined" || got.Steps[0].Decision.Decision != "decline" {
+		t.Fatalf("got %+v %v", got, err)
+	}
+	if w, _ := f.svc.Waiting(ctx, carol); len(w) != 0 {
+		t.Fatalf("finance still asked: %+v", w)
+	}
+}
+
+func TestOnlyNamedPeopleSeeAndTheRequesterCannotDecide(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	in := laptop()
+	// Alice is in finance too: she still may not approve her own request.
+	in.Steps = []approvals.NewStep{{Approvers: []approvals.Approver{{Group: "finance"}}}}
+	r := f.create(t, in)
+	aliceInFinance := authz.Principal{ID: "alice", Groups: []string{"finance"}}
+	if _, err := f.svc.Decide(ctx, aliceInFinance, r.ID, true, ""); !errors.Is(err, approvals.ErrOwnRequest) {
+		t.Fatalf("alice approving her own request: %v", err)
+	}
+	if w, _ := f.svc.Waiting(ctx, aliceInFinance); len(w) != 0 {
+		t.Fatalf("alice's inbox: %+v", w)
+	}
+	if _, err := f.svc.ForPerson(ctx, bob, r.ID); !errors.Is(err, approvals.ErrNotFound) {
+		t.Fatalf("bob reading a request that does not name him: %v", err)
+	}
+	if _, err := f.svc.Decide(ctx, bob, r.ID, true, ""); !errors.Is(err, approvals.ErrNotFound) {
+		t.Fatalf("bob deciding it: %v", err)
+	}
+	if _, err := f.svc.ForPerson(ctx, carol, r.ID); err != nil {
+		t.Fatalf("carol reading it: %v", err)
+	}
+}
+
+func TestOnlyTheAppThatAskedReadsOrCancels(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	r := f.create(t, laptop())
+	other := purchases
+	other.Name = "purchases-erin"
+	if _, err := f.svc.ForApp(ctx, other, r.ID); !errors.Is(err, approvals.ErrNotFound) {
+		t.Fatalf("another app reading: %v", err)
+	}
+	if _, err := f.svc.Cancel(ctx, model.Actor{Person: "erin"}, other, r.ID); !errors.Is(err, approvals.ErrNotFound) {
+		t.Fatalf("another app cancelling: %v", err)
+	}
+	got, err := f.svc.Cancel(ctx, model.Actor{Person: "dave"}, purchases, r.ID)
+	if err != nil || got.State != "cancelled" {
+		t.Fatalf("cancel %+v %v", got, err)
+	}
+	if _, err := f.svc.Decide(ctx, bob, r.ID, true, ""); !errors.Is(err, approvals.ErrDone) {
+		t.Fatalf("deciding a cancelled request: %v", err)
+	}
+}
+
+func TestARequestExpires(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	in := laptop()
+	in.ExpiresInSeconds = 3600
+	r := f.create(t, in)
+	f.now = f.now.Add(time.Hour)
+	got, err := f.svc.ForApp(ctx, purchases, r.ID)
+	if err != nil || got.State != "expired" {
+		t.Fatalf("read at expiry: %+v %v", got, err)
+	}
+	if _, err := f.svc.Decide(ctx, bob, r.ID, true, ""); !errors.Is(err, approvals.ErrDone) {
+		t.Fatalf("deciding at expiry: %v", err)
+	}
+	if w, _ := f.svc.Waiting(ctx, bob); len(w) != 0 {
+		t.Fatalf("expired request still waits: %+v", w)
+	}
+	if n, err := f.svc.ExpireDue(ctx); err != nil || n != 1 {
+		t.Fatalf("expire %d %v", n, err)
+	}
+	evs, _ := f.svc.DB.Audit().List(ctx, 1)
+	if evs[0].Action != "approval.expire" || evs[0].Actor != model.SystemGateway {
+		t.Fatalf("expiry audit %+v", evs[0])
+	}
+}
+
+func TestCreateRefusesBadRequests(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	for name, edit := range map[string]func(*approvals.NewRequest){
+		"no title":            func(r *approvals.NewRequest) { r.Title = " " },
+		"no steps":            func(r *approvals.NewRequest) { r.Steps = nil },
+		"empty step":          func(r *approvals.NewRequest) { r.Steps[0].Approvers = nil },
+		"person and group":    func(r *approvals.NewRequest) { r.Steps[0].Approvers[0].Group = "finance" },
+		"neither":             func(r *approvals.NewRequest) { r.Steps[0].Approvers[0] = approvals.Approver{} },
+		"unknown person":      func(r *approvals.NewRequest) { r.Steps[0].Approvers[0].Person = "mallory" },
+		"unknown requester":   func(r *approvals.NewRequest) { r.RequestedBy = "mallory" },
+		"short expiry":        func(r *approvals.NewRequest) { r.ExpiresInSeconds = 10 },
+		"long expiry":         func(r *approvals.NewRequest) { r.ExpiresInSeconds = 31 * 24 * 3600 },
+		"absolute callback":   func(r *approvals.NewRequest) { r.CallbackPath = "http://evil.example.com/x" },
+		"host callback":       func(r *approvals.NewRequest) { r.CallbackPath = "//evil.example.com/x" },
+		"dot-dot callback":    func(r *approvals.NewRequest) { r.CallbackPath = "/a/../../admin" },
+		"query in callback":   func(r *approvals.NewRequest) { r.CallbackPath = "/cb?x=1" },
+		"relative callback":   func(r *approvals.NewRequest) { r.CallbackPath = "cb" },
+		"too many steps":      func(r *approvals.NewRequest) { r.Steps = make([]approvals.NewStep, 6) },
+		"control in title":    func(r *approvals.NewRequest) { r.Title = "a\x00b" },
+		"details too long":    func(r *approvals.NewRequest) { r.Details = strings.Repeat("x", 8001) },
+		"title too long":      func(r *approvals.NewRequest) { r.Title = strings.Repeat("x", 201) },
+		"external ref length": func(r *approvals.NewRequest) { r.ExternalRef = strings.Repeat("x", 201) },
+	} {
+		in := laptop()
+		edit(&in)
+		var bad *approvals.InvalidError
+		if _, err := f.svc.Create(ctx, model.Actor{Person: "dave"}, purchases, in); !errors.As(err, &bad) {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+}
+
+func TestCreateRefusesAnAppOverItsPendingCap(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	f.svc.MaxPending = 1
+	f.create(t, laptop())
+	if _, err := f.svc.Create(ctx, model.Actor{Person: "dave"}, purchases, laptop()); !errors.Is(err, approvals.ErrTooMany) {
+		t.Fatalf("second request: %v", err)
+	}
+}
