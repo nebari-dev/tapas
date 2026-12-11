@@ -230,3 +230,81 @@ func TestAISettingsWithAIOff(t *testing.T) {
 		t.Fatalf("save with AI off: %d %s", w.Code, w.Body)
 	}
 }
+
+// The settings page says which identity model calls use: shared (the
+// default, as before) or person.
+func TestAISettingsViewNamesTheIdentity(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct{ identity, want string }{
+		{"", "shared"},
+		{"shared", "shared"},
+		{"person", "person"},
+	} {
+		c := helm("openai")
+		c.Identity = tc.identity
+		f, _ := aiFixture(t, c)
+		admin := f.Session(apitest.AdminID, "javo-admins")
+		v := apitest.Decode[struct{ Identity, KeyFrom string }](t, f.Do("GET", "/api/admin/ai", "", admin))
+		if v.Identity != tc.want {
+			t.Errorf("identity %q: view says %q, want %q", tc.identity, v.Identity, tc.want)
+		}
+		if tc.want == "person" && v.KeyFrom != "none" {
+			t.Errorf("person mode key from %q", v.KeyFrom)
+		}
+	}
+}
+
+// In person mode an admin may change the model only: a new address, a key,
+// or removing the key is 422 naming the field and stores nothing; the model
+// is saved and applies to the next call, with no key. The body has no
+// provider field in either mode, so a provider is refused by the schema, as
+// any unknown field is (a 422 that names no field).
+func TestAISettingsInPersonModeChangeOnlyTheModel(t *testing.T) {
+	t.Parallel()
+	const cfgURL = "https://helm.example.com/v1"
+	for _, tc := range []struct {
+		name, body string
+		refused    bool
+		field      string // the location the 422 names
+	}{
+		{"another address", `{"baseURL":"https://llm.example.com/v1","model":"m"}`, true, "body.baseURL"},
+		{"no address", `{"model":"m"}`, true, "body.baseURL"},
+		{"a key", `{"baseURL":"` + cfgURL + `","model":"m","apiKey":"` + uiKey + `"}`, true, "body.apiKey"},
+		{"removing the key", `{"baseURL":"` + cfgURL + `","model":"m","removeKey":true}`, true, "body.apiKey"},
+		{"a provider", `{"baseURL":"` + cfgURL + `","model":"m","provider":"anthropic"}`, true, ""},
+		{"the model", `{"baseURL":"` + cfgURL + `","model":"pack/other"}`, false, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			c := helm("openai")
+			c.Identity = "person"
+			f, p := aiFixture(t, c)
+			admin := f.Session(apitest.AdminID, "javo-admins")
+			w := f.Do("PUT", "/api/admin/ai", tc.body, admin)
+			if tc.refused {
+				var pr struct {
+					Errors []struct{ Location, Message string }
+				}
+				if err := json.Unmarshal(w.Body.Bytes(), &pr); err != nil || w.Code != http.StatusUnprocessableEntity || len(pr.Errors) == 0 || pr.Errors[0].Location != tc.field {
+					t.Fatalf("%d %s, want 422 naming %s", w.Code, w.Body, tc.field)
+				}
+				if _, err := f.Db.AISettings().Get(context.Background()); !errors.Is(err, store.ErrNotFound) {
+					t.Fatalf("a refused save was stored: %v", err)
+				}
+				return
+			}
+			if w.Code != http.StatusOK {
+				t.Fatalf("save: %d %s", w.Code, w.Body)
+			}
+			v := apitest.Decode[struct{ Identity, Model, BaseURL, KeyFrom string }](t, w)
+			if v.Identity != "person" || v.Model != "pack/other" || v.BaseURL != cfgURL || v.KeyFrom != "none" {
+				t.Fatalf("view after save %+v", v)
+			}
+			member := f.Session(apitest.PlanOwner)
+			f.Do("POST", "/api/ai/draft", `{"text":"a sales app","kind":"app"}`, member)
+			if cfg, _ := p.last(); cfg.Model != "pack/other" || cfg.APIKey != "" || cfg.BaseURL != cfgURL {
+				t.Fatalf("provider built for model %q base %q, key set %v", cfg.Model, cfg.BaseURL, cfg.APIKey != "")
+			}
+		})
+	}
+}

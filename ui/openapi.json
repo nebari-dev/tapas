@@ -40,6 +40,14 @@
             "description": "ai.enabled in the platform config; false: AI is off and nothing here applies",
             "type": "boolean"
           },
+          "identity": {
+            "description": "ai.identity in the platform config, absent while AI is off. shared: model calls use the key in force. person: each person calls the model with their own access, no key is used, and only the model may be changed here",
+            "enum": [
+              "shared",
+              "person"
+            ],
+            "type": "string"
+          },
           "keyFrom": {
             "description": "Where the key in force comes from: stored here, the platform config's (sent only to its provider and address), or none",
             "enum": [

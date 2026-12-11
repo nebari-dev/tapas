@@ -18,6 +18,7 @@ import (
 // platform config's. It never holds a key, only the stored one's end.
 type AISettings struct {
 	Enabled    bool   `json:"enabled" doc:"ai.enabled in the platform config; false: AI is off and nothing here applies"`
+	Identity   string `json:"identity,omitempty" enum:"shared,person" doc:"ai.identity in the platform config, absent while AI is off. shared: model calls use the key in force. person: each person calls the model with their own access, no key is used, and only the model may be changed here"`
 	Overridden bool   `json:"overridden" doc:"Settings saved here are in force; false: the platform config's"`
 	Provider   string `json:"provider,omitempty" doc:"The provider in force"`
 	BaseURL    string `json:"baseURL,omitempty" doc:"The provider's address in force; empty is the provider's own"`
@@ -101,6 +102,7 @@ func (a *API) aiView(ctx context.Context) (*aiSettingsOutput, error) {
 		return nil, problem.Internal("read the AI settings", err)
 	}
 	b := &out.Body
+	b.Identity = v.Identity
 	b.Enabled, b.Overridden, b.Provider, b.BaseURL, b.Model = true, v.Overridden, v.Provider, v.BaseURL, v.Model
 	b.KeyStored, b.KeyLast4, b.KeyFrom = v.KeyStored, v.KeyLast4, v.KeyFrom
 	b.Config.Provider, b.Config.BaseURL, b.Config.Model, b.Config.Key = v.ConfigProvider, v.ConfigBaseURL, v.ConfigModel, v.ConfigKey
