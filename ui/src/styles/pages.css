@@ -476,6 +476,19 @@ a.btn{text-decoration:none}
 .tok-facts dt{font-size:var(--fs-2xs);font-family:var(--font-meta);font-weight:400;text-transform:uppercase;letter-spacing:.06em;color:var(--text-3);white-space:nowrap}
 .tok-facts dd{margin:0;font-size:var(--fs-sm);white-space:nowrap}
 .tok-form{max-width:640px}
+/* Settings: AI spending limits. */
+.lim-list{list-style:none;margin:0;padding:0}
+.lim-row{display:grid;grid-template-columns:minmax(0,1fr) auto auto;align-items:center;gap:8px 24px;padding:12px 18px;border-bottom:1px solid var(--border)}
+.lim-row:last-child{border-bottom:none}
+.lim-who{display:flex;flex-direction:column;gap:2px;min-width:0;overflow-wrap:anywhere}
+.lim-amount{font-variant-numeric:tabular-nums;white-space:nowrap}
+/* As tall as a head with its Add button, so every list sits the same distance under its heading. */
+.lim-head{justify-content:space-between;flex-wrap:wrap;margin-bottom:10px;min-height:var(--btn-h)}
+.lim-head h2{margin:0}
+@media (max-width:760px){
+  .lim-row{grid-template-columns:minmax(0,1fr) auto;padding:12px 14px}
+  .lim-row .row{grid-column:1/-1}
+}
 .tok-form .seg{align-self:flex-start;max-width:100%;flex-wrap:wrap}
 .tok-form .seg button{white-space:nowrap}
 .tok-never{display:flex;flex-direction:column;gap:6px;padding-top:6px}
