@@ -237,6 +237,9 @@ func planRun(in Inputs, at places) (workload.Spec, error) {
 	}
 	if (ws.Command != "" && !t.Spec.UserImage) || ws.Source != nil {
 		app.Dir = workDir(data.File, base)
+		if data.File != "" {
+			app.Env = append(app.Env, workload.Env{Name: envAppFile, Value: data.File})
+		}
 	}
 	app.Command, app.Args, app.Ready = p.command, p.args, ready
 	addSourceVolumes(&s, ws, t)

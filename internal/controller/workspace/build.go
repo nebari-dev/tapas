@@ -197,14 +197,21 @@ func RestartMark(app *model.App) string {
 	return app.RestartRequestedAt.UTC().Format(time.RFC3339Nano)
 }
 
-// workDir is where a command runs: the folder of the chosen file (an
-// absolute path in the container), else fallback, the home or the clone folder.
+// workDir is where a command starts: the folder of the chosen file (an
+// absolute path in the container), else fallback, the home or the clone
+// folder. The planner cannot see the home, so it cannot tell a chosen
+// folder from a file: it also sets envAppFile, and pod-user.sh moves into
+// that path when it is a folder.
 func workDir(file, fallback string) string {
 	if file == "" {
 		return fallback
 	}
 	return path.Dir(file)
 }
+
+// envAppFile is the absolute path of the file or folder an app with a
+// command chose. pod-user.sh runs the command in it when it is a folder.
+const envAppFile = "JAVO_APP_FILE"
 
 // sampleHome is where a template's sample is copied to, in the home.
 func (p places) sampleHome(t *model.Template) string {
