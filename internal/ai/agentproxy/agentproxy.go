@@ -141,10 +141,6 @@ const notAllowed = "Only a coding-agent app's own token may use this model endpo
 
 const noModel = "The platform has no model for coding agents now; ask your admin."
 
-const noCredential = "Your AI access cannot be checked right now. Try again in a minute."
-
-const noModelList = "Your model list cannot be read right now. Try again in a minute."
-
 // limitHeader is the header with which the spend-limit checker marks its
 // 429 (spec P11, Q12); exceeded is its one value.
 const (
@@ -179,7 +175,7 @@ func (p *Proxy) models(w http.ResponseWriter, r *http.Request) {
 		}
 		if err != nil {
 			slog.Warn("agent model list failed", "user", person, "err", err)
-			fail(w, http.StatusServiceUnavailable, "server_error", noModelList)
+			fail(w, http.StatusServiceUnavailable, "server_error", reasons.Msg(reasons.MsgModelListUnavailable))
 			return
 		}
 	}
@@ -366,7 +362,7 @@ func credentialRefusal(err error, cred provider.Credential) (status int, kind, m
 	case errors.Is(err, provider.ErrAccessOff):
 		return http.StatusUnauthorized, "authentication_error", reasons.Msg(reasons.MsgAIAccessOff), "access_off"
 	}
-	return http.StatusServiceUnavailable, "server_error", noCredential, "unavailable"
+	return http.StatusServiceUnavailable, "server_error", reasons.Msg(reasons.MsgAIAccessUnavailable), "unavailable"
 }
 
 // personModel is the model a person-mode request goes out on: the one it

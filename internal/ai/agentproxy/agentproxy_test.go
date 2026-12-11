@@ -2,6 +2,7 @@ package agentproxy_test
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -509,11 +510,11 @@ func TestPersonModeRefusalsMakeNoCall(t *testing.T) {
 		{name: "blocked by an admin", err: fmt.Errorf("model credentials: %w: %s", provider.ErrAccessBlocked, secretErr),
 			status: http.StatusForbidden, kind: "permission_denied", msg: reasons.Msg(reasons.MsgAIAccessBlocked)},
 		{name: "unavailable", err: fmt.Errorf("model credentials: %w: %s", provider.ErrUnavailable, secretErr),
-			status: http.StatusServiceUnavailable, kind: "server_error"},
+			status: http.StatusServiceUnavailable, kind: "server_error", msg: reasons.Msg(reasons.MsgAIAccessUnavailable)},
 		{name: "any other error", err: errors.New(secretErr),
-			status: http.StatusServiceUnavailable, kind: "server_error"},
+			status: http.StatusServiceUnavailable, kind: "server_error", msg: reasons.Msg(reasons.MsgAIAccessUnavailable)},
 		{name: "an empty bearer is never sent", cred: noBearer,
-			status: http.StatusServiceUnavailable, kind: "server_error"},
+			status: http.StatusServiceUnavailable, kind: "server_error", msg: reasons.Msg(reasons.MsgAIAccessUnavailable)},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			logs := captureLogs(t)
@@ -542,12 +543,17 @@ func TestPersonModeRefusalsMakeNoCall(t *testing.T) {
 const limitBody = `{"error":{"message":"spend limit reached","type":"spend_limit_exceeded"}}`
 
 func newLimitUpstream(t *testing.T, limit bool) *upstream {
+	return newLimitUpstreamAs(t, limit, "application/json")
+}
+
+// newLimitUpstreamAs is newLimitUpstream answering with Content-Type ct.
+func newLimitUpstreamAs(t *testing.T, limit bool, ct string) *upstream {
 	u := &upstream{}
 	u.Server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		u.mu.Lock()
 		u.calls++
 		u.mu.Unlock()
-		w.Header().Set("Content-Type", "application/json")
+		w.Header().Set("Content-Type", ct)
 		if limit {
 			w.Header().Set("x-llm-limit", "exceeded")
 		}
@@ -569,18 +575,21 @@ func TestPersonModeRelaysTheSpendLimitRefusal(t *testing.T) {
 		person    bool
 		limit     bool
 		stream    bool
+		ct        string // the refusal's Content-Type; "" is application/json
 		header    string // the x-llm-limit the agent gets
 		outcome   string
 		limitSeen int
 	}{
 		{name: "the checker's refusal", person: true, limit: true, header: "exceeded", outcome: "outcome=spend_limit", limitSeen: 1},
 		{name: "the checker's refusal of a stream", person: true, limit: true, stream: true, header: "exceeded", outcome: "outcome=spend_limit", limitSeen: 1},
+		{name: "the checker's JSON refusal labelled as events", person: true, limit: true, stream: true, ct: "text/event-stream",
+			header: "exceeded", outcome: "outcome=spend_limit", limitSeen: 1},
 		{name: "a provider's rate limit", person: true, outcome: `outcome="status 429"`},
 		{name: "shared mode keeps today's answer", limit: true, outcome: `outcome="status 429"`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			logs := captureLogs(t)
-			u := newLimitUpstream(t, tc.limit)
+			u := newLimitUpstreamAs(t, tc.limit, cmp.Or(tc.ct, "application/json"))
 			body := `{"model":"gpt-4o","messages":[]}`
 			if tc.stream {
 				body = `{"model":"gpt-4o","stream":true,"messages":[]}`
@@ -659,6 +668,9 @@ func TestPersonModeListsThePersonsModels(t *testing.T) {
 				t.Fatal("the provider was asked")
 			}
 			if tc.status != http.StatusOK {
+				if kind, msg := errorType(t, w); kind != "server_error" || msg != reasons.Msg(reasons.MsgModelListUnavailable) {
+					t.Fatalf("refusal %q %q", kind, msg)
+				}
 				return
 			}
 			var got struct {

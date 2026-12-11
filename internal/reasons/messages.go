@@ -229,6 +229,11 @@ const (
 	MsgAISpendLimit    MessageCode = "AISpendLimit"
 	MsgModelNotAllowed MessageCode = "ModelNotAllowed"
 
+	// The model proxy could not check the person's access or read their
+	// model list; neither is an answer about the person.
+	MsgAIAccessUnavailable  MessageCode = "AIAccessUnavailable"
+	MsgModelListUnavailable MessageCode = "ModelListUnavailable"
+
 	MsgBackupNotFound      MessageCode = "BackupNotFound"
 	MsgBackupNotHere       MessageCode = "BackupNotHere"
 	MsgBackupUnreadable    MessageCode = "BackupUnreadable"
@@ -796,6 +801,10 @@ var messages = map[MessageCode]string{
 	MsgLimitRunsPerPerson: "You have %d job runs going, the most allowed at once. Wait for one to finish, or cancel one.",
 	MsgLimitAPITokens:     "You have %d API tokens, the most allowed. Revoke one you no longer use.",
 	MsgLimitPendingPlans:  "%d proposed changes are waiting for your approval, the most allowed. Approve or reject some first.",
+
+	// The model proxy, person mode.
+	MsgAIAccessUnavailable:  "Your AI access cannot be checked right now. Try again in a minute.",
+	MsgModelListUnavailable: "Your model list cannot be read right now. Try again in a minute.",
 }
 
 // Msg returns the text for code, formatted with args. An unknown code
