@@ -7,7 +7,7 @@ import { Select } from '../../../components/Select'
 import { fieldErrors, problemText } from '../../../lib/http'
 import { keyNeededAgain, onAnotherServer } from '../../ai/ai'
 import { addressOf, AI_PROVIDERS, providerAt } from './aiProviders'
-import { useAISettings, useIsAdmin, useResetAISettings, useSaveAISettings } from './queries'
+import { useAISettings, useIsAdmin, useResetAISettings, useSaveAISettings, type AISettingsView } from './queries'
 
 const CUSTOM = 'custom'
 
@@ -168,9 +168,67 @@ function AIForm({ s }: { s: AiSettings }) {
 }
 
 /**
+ * The form in person mode: the model alone. Every call is made with the
+ * asking person's own sign-in, so there is no key to keep, and the server
+ * refuses a change of provider, address or key.
+ */
+function PersonModelForm({ s }: { s: AISettingsView }) {
+  const save = useSaveAISettings()
+  const reset = useResetAISettings()
+  const id = useId()
+  const [model, setModel] = useState(s.model ?? '')
+  const errs = save.isError ? fieldErrors(save.error) : { fields: {} as Record<string, string>, other: [] as string[] }
+  const other = [...errs.other, ...Object.entries(errs.fields).filter(([f]) => f !== 'model').map(([, m]) => m)]
+  const submit = (e: FormEvent) => {
+    e.preventDefault()
+    save.mutate({ model: model.trim() })
+  }
+  return (
+    <Card className="pad tok-form">
+      <form onSubmit={submit} noValidate aria-label="AI settings">
+        {(other.length > 0 || reset.isError) && (
+          <div className="field">
+            <Banner tone="err" title={reset.isError ? problemText(reset.error) : other.join(' ')} />
+          </div>
+        )}
+        <div className="field">
+          <label htmlFor={id}>Model id</label>
+          <input
+            id={id}
+            className="input mono"
+            value={model}
+            maxLength={200}
+            autoComplete="off"
+            spellCheck={false}
+            onChange={(e) => setModel(e.target.value)}
+            aria-invalid={errs.fields.model ? true : undefined}
+          />
+          <span className="hint">
+            The model AI features and new chats start with, exactly as the model gateway names it. A person whose groups do not allow it gets
+            the first model they are allowed.
+          </span>
+          {errs.fields.model && <span className="hint err">{errs.fields.model}</span>}
+        </div>
+        <div className="row">
+          <Button type="submit" variant="primary" disabled={save.isPending || !model.trim()}>
+            Save
+          </Button>
+          {s.overridden && (
+            <Button type="button" variant="ghost" disabled={reset.isPending} onClick={() => reset.mutate()}>
+              Use the platform config
+            </Button>
+          )}
+        </div>
+      </form>
+    </Card>
+  )
+}
+
+/**
  * Settings, AI (platform admins): the OpenAI-compatible address, model and key every
  * AI feature and the coding agents use, in place of the platform config's.
- * A change applies at once. The key is write-only.
+ * A change applies at once. The key is write-only. In person mode (ai.identity:
+ * person) it shows whose identity calls are made under, and only the model.
  */
 export function AdminAI() {
   const admin = useIsAdmin()
@@ -186,6 +244,17 @@ export function AdminAI() {
           AI is turned off for this platform. To turn it on, set <code>ai.enabled: true</code> in the Helm values and upgrade. Then you can
           choose the model and key here.
         </p>
+      ) : s.identity === 'person' ? (
+        <>
+          <p className="sub">
+            Identity: each person. Every AI call is made as the person who asked, with their own sign-in, so no key is kept here and the
+            address comes from the platform config. {s.model ? (s.overridden ? `Model set here: ${s.model}.` : `Model from the platform config: ${s.model}.`) : ''}{' '}
+            Only the model can be changed. Each change is on the audit log.
+          </p>
+          <div className="section-sm">
+            <PersonModelForm key={s.updatedAt ?? 'config'} s={s} />
+          </div>
+        </>
       ) : (
         <>
           <p className="sub">

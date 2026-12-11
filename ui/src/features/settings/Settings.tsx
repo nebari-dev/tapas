@@ -13,7 +13,7 @@ import { PartIcon, PartTitle, type Part } from '../../components/Section'
 import { Segmented } from '../../components/Segmented'
 import { fieldErrors, problemText } from '../../lib/http'
 import { useCreateToken, useMe, useRevokeToken, useServerInfo, useTokens } from '../../lib/queries'
-import { useIsAdmin } from './admin/queries'
+import { useIsAdmin, usePersonMode } from './admin/queries'
 import { AgentAccess } from './AgentAccess'
 
 const SCOPES = [
@@ -308,9 +308,13 @@ export function ApiTokens() {
   )
 }
 
-/** Admin pages, for platform admins only: the AI ones first (Policies right after the Connectors they govern), then the platform's. */
-const ADMIN: { to: string; label: string; icon: Part }[] = [
+/**
+ * Admin pages, for platform admins only: the AI ones first (Policies right after the Connectors they govern), then the platform's.
+ * Limits shows only where model calls are made as each person: a shared key has no per-person limits.
+ */
+const ADMIN: { to: string; label: string; icon: Part; personMode?: true }[] = [
   { to: 'ai', label: 'AI', icon: 'ai' },
+  { to: 'limits', label: 'Limits', icon: 'limits', personMode: true },
   { to: 'connectors', label: 'Connectors', icon: 'connectors' },
   { to: 'policies', label: 'Policies', icon: 'policies' },
   { to: 'agents', label: 'Agents', icon: 'trust' },
@@ -323,12 +327,13 @@ const ADMIN: { to: string; label: string; icon: Part }[] = [
 /** Settings: your API tokens, secrets and connected accounts, for platform admins the admin pages after them, and About last. */
 export function Settings() {
   const admin = useIsAdmin()
+  const personMode = usePersonMode()
   const nav = useRef<HTMLElement>(null)
   const { pathname } = useLocation()
   // On a narrow screen the sections scroll sideways: keep the open one in view.
   useEffect(() => {
     nav.current?.querySelector('a.active')?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' })
-  }, [pathname, admin])
+  }, [pathname, admin, personMode])
   return (
     <>
       <h1>Settings</h1>
@@ -350,7 +355,7 @@ export function Settings() {
           Memories
         </NavLink>
         {admin &&
-          ADMIN.map((a) => (
+          ADMIN.filter((a) => !a.personMode || personMode).map((a) => (
             <NavLink key={a.to} to={`/settings/${a.to}`}>
               <PartIcon part={a.icon} size={16} />
               {a.label}
