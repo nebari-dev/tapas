@@ -124,7 +124,7 @@ func fail(w http.ResponseWriter, status int, kind, msg string) {
 	_ = json.NewEncoder(w).Encode(map[string]any{"error": map[string]any{"message": msg, "type": kind}})
 }
 
-const notAllowed = "Only a coding-agent app's own token may use this model endpoint."
+const notAllowed = "Only a coding-agent app's own token, or an app's whose owner turned its model access on, may use this model endpoint."
 
 const noModel = "The platform has no model for coding agents now; ask your admin."
 

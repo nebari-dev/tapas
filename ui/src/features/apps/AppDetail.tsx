@@ -40,6 +40,7 @@ import {
   isSettling,
   useIdleStopPolicy,
   useSetApiAccess,
+  useSetModelAccess,
   useSetIdleStop,
   useSetAppEnv,
   useSetLaunch,
@@ -431,6 +432,38 @@ function LaunchRows({ ws, managed }: { ws: Workspace; managed: boolean }) {
   )
 }
 
+/** Whether the app can call the model as its owner, offered where the platform and its template allow it. */
+function ModelAccessRow({ ws, managed }: { ws: Workspace; managed: boolean }) {
+  const set = useSetModelAccess(ws.name)
+  if (!ws.modelAccessAvailable && !ws.modelAccess) return null
+  const err = set.isError ? (fieldErrors(set.error).fields.modelAccess ?? problemText(set.error)) : undefined
+  return (
+    <>
+      <dt>
+        <PartIcon part="ai" />
+        Model access
+      </dt>
+      <dd>{ws.modelAccess ? 'On' : 'Off'}</dd>
+      <dd className="size-change">
+        <div className="stack">
+          <p className="tight muted small">
+            The app can call the model at $JAVO_URL/api/ai/openai/v1 with its JAVO_TOKEN, without a key of its own. Its model calls count as
+            yours, whoever uses the app.
+          </p>
+          {err && <span className="errmsg">{err}</span>}
+          {!managed && (
+            <div className="row">
+              <Button size="sm" disabled={set.isPending} onClick={() => set.mutate(!ws.modelAccess)}>
+                {ws.modelAccess ? 'Turn off model access' : 'Turn on model access'}
+              </Button>
+            </div>
+          )}
+        </div>
+      </dd>
+    </>
+  )
+}
+
 /** Whether the app can call the API as its owner, and behind Change the levels to move it to. */
 function ApiAccessRow({ ws, managed }: { ws: Workspace; managed: boolean }) {
   const tpl = useTemplate(ws.template)
@@ -725,6 +758,7 @@ export function AppDetail() {
               <LaunchRows ws={ws} managed={managed} />
               <EnvironmentRow env={ws.environment} />
               <ApiAccessRow ws={ws} managed={managed} />
+              <ModelAccessRow ws={ws} managed={managed} />
               {!managed && <EnvRow ws={ws} />}
               <IdleStopRow ws={ws} managed={managed} />
             </dl>
