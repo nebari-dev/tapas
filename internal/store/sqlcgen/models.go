@@ -355,6 +355,12 @@ type PersonAgentBlock struct {
 	BlockedAt dbtime.Time
 }
 
+type PersonModel struct {
+	Person    string
+	Models    string
+	FetchedAt dbtime.Time
+}
+
 type PersonOfflineRevocation struct {
 	ID          string
 	Gen         string
