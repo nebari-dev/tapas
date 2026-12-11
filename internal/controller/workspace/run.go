@@ -93,7 +93,7 @@ type runPlan struct {
 // (lockFolder); the lock itself goes around the command after (addAgentLock).
 func runOf(ws *model.App, t *model.Template, baseURL, publicHost, pixi string, port int32, lock bool, at places) (runPlan, error) {
 	port = cmp.Or(port, AppPortOf(ws, t))
-	data := templateData{BaseURL: baseURL, Port: port, Home: at.home, Host: publicHost}
+	data := templateData{BaseURL: baseURL, Port: port, Home: at.home, Host: publicHost, Loopback: at.host != nil}
 	if ws.Source != nil {
 		data.Source = at.appFolder(ws)
 	}
