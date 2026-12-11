@@ -693,20 +693,22 @@ func personCfg() config.AICfg {
 	return c
 }
 
-// personLive is a person-mode Live over db, sealing with seal.
-func personLive(db *store.Store, seal tink.AEAD, b *built) *aisettings.Live {
-	return &aisettings.Live{Config: personCfg(), ConfigKey: configKey, DB: db, Seal: seal, Build: b.build}
+// personLive is a Live with config c over db, sealing with seal.
+func personLive(c config.AICfg, db *store.Store, seal tink.AEAD, b *built) *aisettings.Live {
+	return &aisettings.Live{Config: c, ConfigKey: configKey, DB: db, Seal: seal, Build: b.build}
 }
 
 // In person mode no key is ever on the upstream or the provider: not the
 // config's, and not one an admin stored in shared mode before. Only a
-// stored model applies; the address is the config's.
+// stored model applies; the address is the config's. With the agent turned
+// off there is no agent endpoint, as in shared mode.
 func TestPersonModeSendsNoKey(t *testing.T) {
 	ctx := context.Background()
 	cases := []struct {
 		name string
 		// before runs on a shared-mode Live over the same store.
 		before    func(t *testing.T, shared *aisettings.Live)
+		agentOff  bool // ai.agent.enabled false
 		wantModel string
 	}{
 		{name: "nothing saved", before: func(*testing.T, *aisettings.Live) {}, wantModel: "helm/model"},
@@ -720,13 +722,19 @@ func TestPersonModeSendsNoKey(t *testing.T) {
 				t.Fatal(err)
 			}
 		}, wantModel: "ui/same"},
+		{name: "the agent turned off", before: func(*testing.T, *aisettings.Live) {}, agentOff: true, wantModel: "helm/model"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			shared, _, db := newLive(t, helm())
 			tc.before(t, shared)
+			pc := personCfg()
+			if tc.agentOff {
+				off := false
+				pc.Agent.Enabled = &off
+			}
 			b := &built{}
-			l := personLive(db, shared.Seal, b)
+			l := personLive(pc, db, shared.Seal, b)
 
 			be, err := l.Backend(ctx)
 			if err != nil || be.Model != tc.wantModel {
@@ -736,13 +744,21 @@ func TestPersonModeSendsNoKey(t *testing.T) {
 				t.Fatalf("provider built with %+v", redacted(c))
 			}
 			up, ok := l.Upstream(ctx)
-			if !ok {
-				t.Fatal("person mode has no agent endpoint")
+			wantAgent := tc.wantModel
+			if tc.agentOff {
+				wantAgent = ""
+				if ok {
+					t.Fatalf("an agent endpoint with the agent turned off: model %q", up.Model)
+				}
+			} else {
+				if !ok {
+					t.Fatal("person mode has no agent endpoint")
+				}
+				if up.APIKey != "" || up.BaseURL != personCfg().BaseURL || up.Model != tc.wantModel || len(up.More) != 0 || up.Client == nil {
+					t.Fatalf("upstream base %q model %q more %v key set %v", up.BaseURL, up.Model, up.More, up.APIKey != "")
+				}
 			}
-			if up.APIKey != "" || up.BaseURL != personCfg().BaseURL || up.Model != tc.wantModel || len(up.More) != 0 || up.Client == nil {
-				t.Fatalf("upstream base %q model %q more %v key set %v", up.BaseURL, up.Model, up.More, up.APIKey != "")
-			}
-			if m, err := aisettings.AgentModelOf(db, personCfg())(ctx); err != nil || m != tc.wantModel {
+			if m, err := aisettings.AgentModelOf(db, pc)(ctx); err != nil || m != wantAgent {
 				t.Fatalf("controller sees %q, %v", m, err)
 			}
 			v, err := l.View(ctx)
@@ -767,13 +783,16 @@ func redacted(c provider.Config) provider.Config {
 // In person mode Save changes the model only: a new address, a key or
 // removing the key is refused naming the field, and nothing is stored. A
 // model change is saved, audited as a model change, and keeps what a
-// shared-mode save stored, so going back to shared mode loses nothing.
+// shared-mode save stored, so going back to shared mode loses nothing. Saving
+// the model in force again is audited with no fields. Each case runs on an
+// empty store and over an earlier shared-mode save.
 func TestPersonModeSaveChangesOnlyTheModel(t *testing.T) {
 	ctx := context.Background()
 	cfgURL := personCfg().BaseURL
 	cases := []struct {
 		name  string
 		in    aisettings.Input
+		same  bool // in.Model is set to the model in force
 		field string
 		code  reasons.MessageCode
 	}{
@@ -783,46 +802,63 @@ func TestPersonModeSaveChangesOnlyTheModel(t *testing.T) {
 		{name: "removing the key", in: aisettings.Input{BaseURL: cfgURL, Model: "m", RemoveKey: true}, field: "apiKey", code: reasons.MsgAISettingsModelOnly},
 		{name: "a bad model", in: aisettings.Input{BaseURL: cfgURL, Model: " m"}, field: "model", code: reasons.MsgAISettingsModel},
 		{name: "the model", in: aisettings.Input{BaseURL: cfgURL, Model: "pack/other"}},
+		{name: "the model in force again", in: aisettings.Input{BaseURL: cfgURL}, same: true},
+	}
+	priors := []struct {
+		name  string
+		prior bool // a shared-mode save with another address and key
+		model string
+	}{
+		{name: "nothing saved", model: "helm/model"},
+		{name: "after a shared-mode save", prior: true, model: "ui/model"},
 	}
 	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			for _, prior := range []bool{false, true} {
+		for _, pr := range priors {
+			t.Run(tc.name+"/"+pr.name, func(t *testing.T) {
 				shared, _, db := newLive(t, helm())
-				if prior {
+				if pr.prior {
 					if err := shared.Save(ctx, admin, aisettings.Input{BaseURL: "https://llm.example.com/v1", Model: "ui/model", APIKey: uiKey}); err != nil {
 						t.Fatal(err)
 					}
 				}
+				in := tc.in
+				if tc.same {
+					in.Model = pr.model
+				}
 				before, _ := db.AISettings().Get(ctx)
 				b := &built{}
-				l := personLive(db, shared.Seal, b)
-				err := l.Save(ctx, admin, tc.in)
+				l := personLive(personCfg(), db, shared.Seal, b)
+				err := l.Save(ctx, admin, in)
 				after, _ := db.AISettings().Get(ctx)
 				if tc.field != "" {
 					if fe := (*aisettings.FieldError)(nil); !errors.As(err, &fe) || fe.Field != tc.field || fe.Code != tc.code {
-						t.Fatalf("prior %v: %v, want %s %s", prior, err, tc.field, tc.code)
+						t.Fatalf("%v, want %s %s", err, tc.field, tc.code)
 					}
 					if after.Rev != before.Rev {
-						t.Fatalf("prior %v: a refused save was stored", prior)
+						t.Fatal("a refused save was stored")
 					}
-					continue
+					return
 				}
 				if err != nil {
-					t.Fatalf("prior %v: %v", prior, err)
+					t.Fatal(err)
 				}
-				if after.Model != tc.in.Model {
-					t.Fatalf("prior %v: stored model %q", prior, after.Model)
+				if after.Model != in.Model {
+					t.Fatalf("stored model %q", after.Model)
 				}
-				if prior && (after.BaseURL != before.BaseURL || after.Provider != before.Provider || !bytes.Equal(after.KeySealed, before.KeySealed) || after.KeyLast4 != before.KeyLast4) {
-					t.Fatalf("prior %v: the shared-mode settings were not kept: base %q last4 %q", prior, after.BaseURL, after.KeyLast4)
+				if pr.prior && (after.BaseURL != before.BaseURL || after.Provider != before.Provider || !bytes.Equal(after.KeySealed, before.KeySealed) || after.KeyLast4 != before.KeyLast4) {
+					t.Fatalf("the shared-mode settings were not kept: base %q last4 %q", after.BaseURL, after.KeyLast4)
 				}
-				if be, _ := l.Backend(ctx); be.Model != tc.in.Model || b.last().APIKey != "" || b.last().BaseURL != cfgURL {
-					t.Fatalf("prior %v: backend %+v built %+v", prior, be, redacted(b.last()))
+				if be, _ := l.Backend(ctx); be.Model != in.Model || b.last().APIKey != "" || b.last().BaseURL != cfgURL {
+					t.Fatalf("backend %+v built %+v", be, redacted(b.last()))
+				}
+				wantFields := []string{"model"}
+				if tc.same {
+					wantFields = nil
 				}
 				events, err := db.Audit().List(ctx, 1)
 				var d struct{ Fields []string }
-				if err != nil || len(events) != 1 || json.Unmarshal(events[0].Detail, &d) != nil || !slices.Equal(d.Fields, []string{"model"}) {
-					t.Fatalf("prior %v: audit %+v fields %v, %v", prior, events, d.Fields, err)
+				if err != nil || len(events) != 1 || json.Unmarshal(events[0].Detail, &d) != nil || !slices.Equal(d.Fields, wantFields) {
+					t.Fatalf("audit %+v fields %v, want %v, %v", events, d.Fields, wantFields, err)
 				}
 				// Back in shared mode the earlier address and key apply again,
 				// with the model saved in person mode.
@@ -831,11 +867,11 @@ func TestPersonModeSaveChangesOnlyTheModel(t *testing.T) {
 				if _, err := sh.Backend(ctx); err != nil {
 					t.Fatal(err)
 				}
-				if prior && (back.last().APIKey != uiKey || back.last().BaseURL != "https://llm.example.com/v1") {
+				if pr.prior && (back.last().APIKey != uiKey || back.last().BaseURL != "https://llm.example.com/v1") {
 					t.Fatalf("shared mode after a person-mode save: %+v", redacted(back.last()))
 				}
-			}
-		})
+			})
+		}
 	}
 }
 

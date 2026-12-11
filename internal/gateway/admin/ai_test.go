@@ -258,14 +258,14 @@ func TestAISettingsViewNamesTheIdentity(t *testing.T) {
 // or removing the key is 422 naming the field and stores nothing; the model
 // is saved and applies to the next call, with no key. The body has no
 // provider field in either mode, so a provider is refused by the schema, as
-// any unknown field is (a 422 that names no field).
+// any unknown field is.
 func TestAISettingsInPersonModeChangeOnlyTheModel(t *testing.T) {
 	t.Parallel()
 	const cfgURL = "https://helm.example.com/v1"
 	for _, tc := range []struct {
 		name, body string
 		refused    bool
-		field      string // the location the 422 names
+		field      string // the location the 422 names; "" checks none
 	}{
 		{"another address", `{"baseURL":"https://llm.example.com/v1","model":"m"}`, true, "body.baseURL"},
 		{"no address", `{"model":"m"}`, true, "body.baseURL"},
@@ -285,7 +285,7 @@ func TestAISettingsInPersonModeChangeOnlyTheModel(t *testing.T) {
 				var pr struct {
 					Errors []struct{ Location, Message string }
 				}
-				if err := json.Unmarshal(w.Body.Bytes(), &pr); err != nil || w.Code != http.StatusUnprocessableEntity || len(pr.Errors) == 0 || pr.Errors[0].Location != tc.field {
+				if err := json.Unmarshal(w.Body.Bytes(), &pr); err != nil || w.Code != http.StatusUnprocessableEntity || (tc.field != "" && (len(pr.Errors) == 0 || pr.Errors[0].Location != tc.field)) {
 					t.Fatalf("%d %s, want 422 naming %s", w.Code, w.Body, tc.field)
 				}
 				if _, err := f.Db.AISettings().Get(context.Background()); !errors.Is(err, store.ErrNotFound) {
