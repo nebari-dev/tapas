@@ -718,7 +718,7 @@ export type CreatedToken = {
      * The start of the token, enough to recognise it
      */
     prefix: string;
-    scope: 'read' | 'propose' | 'read-write' | 'admin';
+    scope: 'read' | 'propose' | 'read-write' | 'admin' | 'connectors';
     /**
      * The token. It is not stored and cannot be shown again.
      */
@@ -1238,6 +1238,42 @@ export type JobBody = {
     template: string;
 };
 
+export type JobCallView = {
+    /**
+     * The tool's mode when the calls were approved
+     */
+    mode: string;
+    /**
+     * <connector>__<tool>
+     */
+    tool: string;
+};
+
+export type JobConnectorsView = {
+    approvedAt: string;
+    /**
+     * Identity name of the person who approved the calls
+     */
+    approvedBy: string;
+    calls: Array<JobCallView> | null;
+    /**
+     * Calls Tapas made up to show what the rules decide
+     */
+    examples: Array<JobExampleView> | null;
+    /**
+     * The job's own rules, in Tapas's words
+     */
+    rules: Array<JobRuleView> | null;
+    /**
+     * False once the approval no longer holds: the job makes no connector calls until a new plan is approved
+     */
+    valid: boolean;
+    /**
+     * Why the approval no longer holds; absent while it does
+     */
+    voidReason?: 'job-changed' | 'tool-mode-changed' | 'owner-email-changed';
+};
+
 export type JobDetail = {
     /**
      * A coding agent made it or last changed what it runs: it gets no private SSH key and, where agents start locked in, opens only what that agent can. It stays so until its owner, in the browser, changes what it runs
@@ -1247,6 +1283,10 @@ export type JobDetail = {
      * The command line of a command job
      */
     command?: string;
+    /**
+     * The connector calls an approved plan lets the job make, and whether that approval still holds; absent for a job that makes none
+     */
+    connectors?: JobConnectorsView;
     displayName: string;
     engine: string;
     env: Array<EnvVar> | null;
@@ -1285,6 +1325,14 @@ export type JobDetail = {
     template: string;
 };
 
+export type JobExampleView = {
+    arguments: unknown;
+    calls: number;
+    expect: 'allowed' | 'denied';
+    title: string;
+    tool: string;
+};
+
 export type JobListOutputBody = {
     items: Array<JobView> | null;
 };
@@ -1301,6 +1349,44 @@ export type JobParam = {
     default?: string;
     name: string;
     type: 'string' | 'integer' | 'number' | 'boolean';
+};
+
+export type JobPlan = {
+    calls: Array<JobPlanCall> | null;
+    command: string;
+    creates: boolean;
+    examples: Array<JobPlanExample> | null;
+    rules: Array<JobPlanRule> | null;
+    runsAs: string;
+    schedule?: string;
+    secrets?: Array<string> | null;
+    template: string;
+};
+
+export type JobPlanCall = {
+    connector: string;
+    connectorName: string;
+    mode: string;
+    tool: string;
+};
+
+export type JobPlanExample = {
+    arguments: unknown;
+    calls: number;
+    expect: string;
+    title: string;
+    tool: string;
+};
+
+export type JobPlanRule = {
+    description: string;
+    template: string;
+    title: string;
+};
+
+export type JobRuleView = {
+    description: string;
+    title: string;
 };
 
 export type JobRunBody = {
@@ -1589,6 +1675,10 @@ export type Planned = {
     action: string;
     changes: Array<Change> | null;
     destructive: boolean;
+    /**
+     * The job, its connector calls and job rules, for a job-connectors plan only
+     */
+    job?: JobPlan;
     /**
      * Identity name of the app's owner; default the person proposing
      */
@@ -2497,7 +2587,7 @@ export type TokenView = {
      * The start of the token, enough to recognise it
      */
     prefix: string;
-    scope: 'read' | 'propose' | 'read-write' | 'admin';
+    scope: 'read' | 'propose' | 'read-write' | 'admin' | 'connectors';
 };
 
 export type ToolView = {
@@ -2794,6 +2884,10 @@ export type JobDetailWritable = {
      * The command line of a command job
      */
     command?: string;
+    /**
+     * The connector calls an approved plan lets the job make, and whether that approval still holds; absent for a job that makes none
+     */
+    connectors?: JobConnectorsView;
     displayName: string;
     engine: string;
     env: Array<EnvVarWritable> | null;
@@ -6268,6 +6362,58 @@ export type UpdateJobResponses = {
 
 export type UpdateJobResponse = UpdateJobResponses[keyof UpdateJobResponses];
 
+export type RemoveJobConnectorsData = {
+    body?: never;
+    path: {
+        name: string;
+    };
+    query?: {
+        /**
+         * Identity name of the app's owner; default the caller
+         */
+        owner?: string;
+    };
+    url: '/api/jobs/{name}/connectors';
+};
+
+export type RemoveJobConnectorsErrors = {
+    /**
+     * Unauthorized
+     */
+    401: ErrorModel;
+    /**
+     * Forbidden
+     */
+    403: ErrorModel;
+    /**
+     * Not Found
+     */
+    404: ErrorModel;
+    /**
+     * Conflict
+     */
+    409: ErrorModel;
+    /**
+     * Unprocessable Entity
+     */
+    422: ErrorModel;
+    /**
+     * Internal Server Error
+     */
+    500: ErrorModel;
+};
+
+export type RemoveJobConnectorsError = RemoveJobConnectorsErrors[keyof RemoveJobConnectorsErrors];
+
+export type RemoveJobConnectorsResponses = {
+    /**
+     * No Content
+     */
+    204: void;
+};
+
+export type RemoveJobConnectorsResponse = RemoveJobConnectorsResponses[keyof RemoveJobConnectorsResponses];
+
 export type SetJobEnvData = {
     body: EnvBodyWritable;
     path: {
@@ -6780,6 +6926,10 @@ export type CreatePlanErrors = {
      */
     401: ErrorModel;
     /**
+     * Forbidden
+     */
+    403: ErrorModel;
+    /**
      * Not Found
      */
     404: ErrorModel;
@@ -6791,6 +6941,10 @@ export type CreatePlanErrors = {
      * Unprocessable Entity
      */
     422: ErrorModel;
+    /**
+     * Too Many Requests
+     */
+    429: ErrorModel;
     /**
      * Internal Server Error
      */

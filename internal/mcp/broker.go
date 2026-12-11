@@ -9,6 +9,7 @@ import (
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/nebari-dev/javo/internal/actions"
+	"github.com/nebari-dev/javo/internal/auth/token"
 	"github.com/nebari-dev/javo/internal/connectors"
 	"github.com/nebari-dev/javo/internal/reasons"
 )
@@ -90,7 +91,8 @@ func notifier(call *sdk.CallToolRequest) func(context.Context, string) error {
 	}
 }
 
-// brokerMiddleware adds cfg.Broker's tools to the last page of tools/list, and
+// brokerMiddleware adds cfg.Broker's tools to the last page of tools/list
+// (for a job's caller they are the whole list), and
 // sends tools/call of a name holding connectors.ToolSeparator to b, never
 // to Tapas's own tools (whose names never hold it).
 func brokerMiddleware(cfg Config) sdk.Middleware {
@@ -99,6 +101,13 @@ func brokerMiddleware(cfg Config) sdk.Middleware {
 		return func(ctx context.Context, method string, req sdk.Request) (sdk.Result, error) {
 			switch method {
 			case "tools/list":
+				// A job's connectors token may only make the connector calls
+				// on its job's list, so it is offered those alone, on one
+				// page, and never Tapas's own tools, even when no job caller
+				// was set for it.
+				if c, ok := callerOf(req); ok && (c.Job != nil || c.Token.Scope == token.ScopeConnectors) {
+					return &sdk.ListToolsResult{Tools: append([]*sdk.Tool{}, b.Tools(ctx, c)...)}, nil
+				}
 				res, err := next(ctx, method, req)
 				list, ok := res.(*sdk.ListToolsResult)
 				if err != nil || !ok || list.NextCursor != "" {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { failedShown, fileMeta, groupKind, groupTitle, stepFile, stepTitle, thinkingTopic, workSummary } from './steps'
+import { failedShown, fileMeta, groupKind, groupTitle, stepFile, stepTitle, thinkingTopic, workSummary, workedFor } from './steps'
 
 describe('stepTitle', () => {
   it("says what pi's tools do, in the present while they run and the past once done", () => {
@@ -91,5 +91,15 @@ describe('fileMeta', () => {
   it('has no line count for an edit, which shows only part of its file', () => {
     expect(fileMeta('python', 'x = 1', false)).toBe('Python')
     expect(fileMeta('plain', 'x', false)).toBe('')
+  })
+})
+
+describe('workedFor', () => {
+  it('says how long pi worked, in minutes and seconds', () => {
+    expect(workedFor(85_000)).toBe('Worked for 1m 25s')
+    expect(workedFor(8_400)).toBe('Worked for 8s')
+    expect(workedFor(120_000)).toBe('Worked for 2m 0s')
+    // Never "0s".
+    expect(workedFor(200)).toBe('Worked for 1s')
   })
 })

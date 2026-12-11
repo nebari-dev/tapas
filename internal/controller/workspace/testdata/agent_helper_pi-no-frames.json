@@ -1,0 +1,570 @@
+{
+  "volumes": [
+    {
+      "name": "javo-files",
+      "emptyDir": {}
+    },
+    {
+      "name": "javo-etc",
+      "emptyDir": {}
+    },
+    {
+      "name": "home",
+      "persistentVolumeClaim": {
+        "claimName": "home-alice"
+      }
+    },
+    {
+      "name": "tmp",
+      "emptyDir": {}
+    },
+    {
+      "name": "scratch",
+      "emptyDir": {}
+    },
+    {
+      "name": "javo-env",
+      "emptyDir": {}
+    },
+    {
+      "name": "ssh-agent",
+      "emptyDir": {}
+    },
+    {
+      "name": "ssh-public",
+      "emptyDir": {}
+    },
+    {
+      "name": "javo-api-guide",
+      "secret": {
+        "secretName": "alice-agent.app-api",
+        "items": [
+          {
+            "key": "AGENTS.md",
+            "path": "AGENTS.md"
+          }
+        ]
+      }
+    },
+    {
+      "name": "agent-helper",
+      "emptyDir": {}
+    }
+  ],
+  "initContainers": [
+    {
+      "name": "javo-files",
+      "image": "example.com/javo:1",
+      "command": [
+        "/javo",
+        "pod-files",
+        "--to",
+        "/opt/javo"
+      ],
+      "env": [
+        {
+          "name": "HOME",
+          "value": "/home/user"
+        }
+      ],
+      "resources": {},
+      "volumeMounts": [
+        {
+          "name": "javo-files",
+          "mountPath": "/opt/javo"
+        }
+      ],
+      "terminationMessagePolicy": "FallbackToLogsOnError",
+      "securityContext": {
+        "capabilities": {
+          "drop": [
+            "ALL"
+          ]
+        },
+        "readOnlyRootFilesystem": true,
+        "allowPrivilegeEscalation": false
+      }
+    },
+    {
+      "name": "pod-user",
+      "image": "example.com/pixi:1",
+      "command": [
+        "sh",
+        "-c",
+        "set -eu\nout=$1\nuid=$(id -u)\ngid=$(id -g)\nname=user\ncase \"${JAVO_USER:-}\" in\n  \"\" | *[!a-z0-9_-]* | [!a-z_]*) ;;\n  *) grep -q \"^$JAVO_USER:\" /etc/passwd || name=$JAVO_USER ;;\nesac\nwhile IFS= read -r line; do\n  rest=${line#*:*:}\n  [ \"${rest%%:*}\" = \"$uid\" ] || printf '%s\\n' \"$line\"\ndone \u003c /etc/passwd \u003e \"$out/passwd\"\necho \"$name:x:$uid:$gid:$name:${HOME:-/home/user}:/bin/bash\" \u003e\u003e \"$out/passwd\"\ncp /etc/group \"$out/group\"\ngrep -q \"^[^:]*:[^:]*:$gid:\" /etc/group || echo \"$name:x:$gid:\" \u003e\u003e \"$out/group\"\n{ cat /etc/bash.bashrc 2\u003e/dev/null || true; echo '[ -r /opt/javo/javo.bashrc ] \u0026\u0026 . /opt/javo/javo.bashrc'; } \u003e \"$out/bash.bashrc\"",
+        "sh",
+        "/opt/javo-etc"
+      ],
+      "env": [
+        {
+          "name": "HOME",
+          "value": "/home/user"
+        },
+        {
+          "name": "JAVO_USER",
+          "value": "alice"
+        }
+      ],
+      "resources": {},
+      "volumeMounts": [
+        {
+          "name": "javo-etc",
+          "mountPath": "/opt/javo-etc"
+        }
+      ],
+      "terminationMessagePolicy": "FallbackToLogsOnError",
+      "securityContext": {
+        "capabilities": {
+          "drop": [
+            "ALL"
+          ]
+        },
+        "readOnlyRootFilesystem": true,
+        "allowPrivilegeEscalation": false
+      }
+    },
+    {
+      "name": "env-tools",
+      "image": "example.com/javo:1",
+      "command": [
+        "/javo"
+      ],
+      "args": [
+        "runner",
+        "install",
+        "--to",
+        "/opt/javo-env/javo"
+      ],
+      "resources": {},
+      "volumeMounts": [
+        {
+          "name": "javo-env",
+          "mountPath": "/opt/javo-env"
+        }
+      ],
+      "terminationMessagePolicy": "FallbackToLogsOnError",
+      "securityContext": {
+        "capabilities": {
+          "drop": [
+            "ALL"
+          ]
+        },
+        "readOnlyRootFilesystem": true,
+        "allowPrivilegeEscalation": false
+      }
+    },
+    {
+      "name": "env-install",
+      "image": "example.com/pixi:1",
+      "command": [
+        "sh",
+        "-c",
+        "set -eu\nlog=${JAVO_TERMINATION_LOG:-/dev/termination-log}\nif [ -n \"${TAPAS_TRUST_FILE:-}\" ] \u0026\u0026 [ -f \"$TAPAS_TRUST_FILE\" ] \u0026\u0026 [ -z \"${SSL_CERT_FILE:-}\" ]; then\n  export SSL_CERT_FILE=\"$TAPAS_TRUST_FILE\"\nfi\n# install SRC WHAT: install the files in folder SRC unless they are already;\n# sets dir to their folder.\ninstall() {\n  key=$(cd \"$1\" \u0026\u0026 find . -type f -exec sha256sum {} + | LC_ALL=C sort -k 2 | sha256sum | cut -c1-64)\n  dir=$JAVO_ENV_ROOT/$key\n  mkdir -p \"$JAVO_ENV_ROOT\"\n  if [ -e \"$dir/.ready\" ]; then\n    echo \"Using $2, installed before in $dir\"\n    return\n  fi\n  echo \"Installing $2 into $dir (once for these files)\"\n  flock \"$dir.lock\" sh -c '\n    set -eu\n    dir=$1\n    [ ! -e \"$dir/.ready\" ] || exit 0\n    rm -rf \"$dir\"\n    mkdir -p \"$dir\"\n    cp -R \"$2/.\" \"$dir/\"\n    cd \"$dir\"\n    RUST_LOG=info,rattler_cache=debug,uv_installer=debug,uv_distribution=debug pixi install --frozen\n    prefix=$dir/.pixi/envs/default\n    \"$JAVO_TOOL\" clear-execstack \"$prefix\"\n    pixi shell-hook --as-is --shell bash --change-ps1 false --no-completions |\n      sed \"s|^export PATH=\\\"$prefix/bin:.*\\\"\\$|export PATH=\\\"$prefix/bin:\\$PATH\\\"|\" \u003e activate.sh\n    if [ -f javo-post-install.sh ]; then\n      bash -c \". ./activate.sh \u0026\u0026 exec bash ./javo-post-install.sh\"\n    fi\n    touch .ready' sh \"$dir\" \"$1\"\n}\npicked=\nif [ -n \"${JAVO_PIXI_LOCK:-}\" ]; then\n  picked=$(mktemp -d)\n  printf '%s' \"$JAVO_PIXI_TOML\" | base64 -d | gunzip \u003e \"$picked/pixi.toml\"\n  printf '%s' \"$JAVO_PIXI_LOCK\" | base64 -d | gunzip \u003e \"$picked/pixi.lock\"\nfi\nsrc=$(mktemp -d)\nmissing=\nif [ -n \"$picked\" ] \u0026\u0026 [ -z \"${JAVO_ENV_BESIDE:-}\" ]; then\n  src=$picked\n  what=\"the picked environment\"\n  missing=\"The environment ${JAVO_ENV_NAME:-} has no ${JAVO_ENV_PROGRAM:-}. Add ${JAVO_ENV_PROGRAM:-} to it in ${JAVO_ENV_FROM:-its environment manager}, or pick another environment.\"\nelif [ -n \"${JAVO_ENV_REPO:-}\" ] \u0026\u0026 [ -f \"$JAVO_ENV_REPO/pixi.toml\" ] \u0026\u0026 [ -f \"$JAVO_ENV_REPO/pixi.lock\" ]; then\n  cp \"$JAVO_ENV_REPO/pixi.toml\" \"$JAVO_ENV_REPO/pixi.lock\" \"$src/\"\n  what=\"the repository's pixi.lock\"\n  missing=\"The repository's pixi.lock has no ${JAVO_ENV_PROGRAM:-}. Add ${JAVO_ENV_PROGRAM:-} to it, or remove pixi.toml and pixi.lock from the repository.\"\nelse\n  cp -R \"$JAVO_ENV_DEFAULT/.\" \"$src/\"\n  what=\"the template's environment\"\nfi\ninstall \"$src\" \"$what\"\nif [ -n \"${JAVO_ENV_PROGRAM:-}\" ] \u0026\u0026 [ -n \"$missing\" ] \u0026\u0026\n  ! (. \"$dir/activate.sh\" \u0026\u0026 command -v \"$JAVO_ENV_PROGRAM\" \u003e/dev/null); then\n  printf '%s' \"$missing\" \u003e \"$log\"\n  echo \"$missing\" \u003e\u00262\n  exit 78\nfi\nif [ -n \"${TAPAS_TRUST_FILE:-}\" ]; then\n  printf 'tapas_ssl_preset=${SSL_CERT_FILE:-}\\n. %s/activate.sh\\nif [ -z \"$tapas_ssl_preset\" ] \u0026\u0026 [ -f \"%s\" ]; then export SSL_CERT_FILE=\"%s\"; fi\\nunset tapas_ssl_preset\\n' \"$dir\" \"$TAPAS_TRUST_FILE\" \"$TAPAS_TRUST_FILE\" \u003e \"$JAVO_ENV_DIR/activate.sh\"\nelse\n  printf '. %s/activate.sh\\n' \"$dir\" \u003e \"$JAVO_ENV_DIR/activate.sh\"\nfi\nif [ -n \"$picked\" ] \u0026\u0026 [ -n \"${JAVO_ENV_BESIDE:-}\" ]; then\n  install \"$picked\" \"the environment $JAVO_ENV_NAME\"\n  mkdir -p \"$JAVO_ENV_DIR/envs\"\n  printf '. %s/activate.sh\\n' \"$dir\" \u003e \"$JAVO_ENV_DIR/envs/$JAVO_ENV_SLUG\"\n  \"$JAVO_TOOL\" env-kernels --prefix \"$dir/.pixi/envs/default\" --activate \"$dir/activate.sh\" --name \"$JAVO_ENV_NAME\" --to \"$JAVO_ENV_DIR/jupyter\" --notice \"$log\"\n  printf 'export JUPYTER_PATH=\"%s${JUPYTER_PATH:+:$JUPYTER_PATH}\"\\n' \"$JAVO_ENV_DIR/jupyter\" \u003e\u003e \"$JAVO_ENV_DIR/activate.sh\"\nfi"
+      ],
+      "env": [
+        {
+          "name": "HOME",
+          "value": "/home/user"
+        },
+        {
+          "name": "PIXI_CACHE_DIR",
+          "value": "/home/user/.javo/pixi-cache"
+        },
+        {
+          "name": "JAVO_ENV_ROOT",
+          "value": "/home/user/.javo/envs"
+        },
+        {
+          "name": "JAVO_ENV_DIR",
+          "value": "/opt/javo-env"
+        },
+        {
+          "name": "JAVO_TOOL",
+          "value": "/opt/javo-env/javo"
+        },
+        {
+          "name": "JAVO_ENV_DEFAULT",
+          "value": "/opt/javo/envs/agents"
+        }
+      ],
+      "resources": {},
+      "volumeMounts": [
+        {
+          "name": "javo-env",
+          "mountPath": "/opt/javo-env"
+        },
+        {
+          "name": "home",
+          "mountPath": "/home/user"
+        },
+        {
+          "name": "javo-files",
+          "readOnly": true,
+          "mountPath": "/opt/javo"
+        },
+        {
+          "name": "tmp",
+          "mountPath": "/tmp"
+        }
+      ],
+      "terminationMessagePolicy": "FallbackToLogsOnError",
+      "securityContext": {
+        "capabilities": {
+          "drop": [
+            "ALL"
+          ]
+        },
+        "readOnlyRootFilesystem": false,
+        "allowPrivilegeEscalation": false
+      }
+    },
+    {
+      "name": "ssh-agent",
+      "image": "example.com/pixi:1",
+      "command": [
+        "/opt/javo/pod-user.sh",
+        "/opt/javo/agents/ssh-agent.sh"
+      ],
+      "args": [
+        "/home/user/.ssh",
+        "/run/javo-ssh-public",
+        "/run/javo-ssh/agent.sock"
+      ],
+      "env": [
+        {
+          "name": "HOME",
+          "value": "/home/user"
+        }
+      ],
+      "resources": {},
+      "restartPolicy": "Always",
+      "volumeMounts": [
+        {
+          "name": "javo-files",
+          "readOnly": true,
+          "mountPath": "/opt/javo"
+        },
+        {
+          "name": "javo-etc",
+          "readOnly": true,
+          "mountPath": "/etc/passwd",
+          "subPath": "passwd"
+        },
+        {
+          "name": "javo-etc",
+          "readOnly": true,
+          "mountPath": "/etc/group",
+          "subPath": "group"
+        },
+        {
+          "name": "javo-etc",
+          "readOnly": true,
+          "mountPath": "/etc/bash.bashrc",
+          "subPath": "bash.bashrc"
+        },
+        {
+          "name": "home",
+          "readOnly": true,
+          "mountPath": "/home/user"
+        },
+        {
+          "name": "javo-env",
+          "readOnly": true,
+          "mountPath": "/opt/javo-env"
+        },
+        {
+          "name": "ssh-agent",
+          "mountPath": "/run/javo-ssh"
+        },
+        {
+          "name": "ssh-public",
+          "mountPath": "/run/javo-ssh-public"
+        }
+      ],
+      "startupProbe": {
+        "exec": {
+          "command": [
+            "test",
+            "-e",
+            "/run/javo-ssh/ready"
+          ]
+        },
+        "periodSeconds": 1,
+        "failureThreshold": 60
+      },
+      "terminationMessagePolicy": "FallbackToLogsOnError",
+      "securityContext": {
+        "capabilities": {
+          "drop": [
+            "ALL"
+          ]
+        },
+        "readOnlyRootFilesystem": true,
+        "allowPrivilegeEscalation": false
+      }
+    },
+    {
+      "name": "agent-helper",
+      "image": "example.com/javo:1",
+      "command": [
+        "/javo",
+        "agent-helper",
+        "--socket",
+        "/run/javo-agent/api.sock",
+        "--listen",
+        "127.0.0.1:7690"
+      ],
+      "env": [
+        {
+          "name": "JAVO_API_URL",
+          "value": "http://gateway.javo:8080"
+        },
+        {
+          "name": "JAVO_URL",
+          "value": "https://javo.example.com"
+        },
+        {
+          "name": "JAVO_TOKEN",
+          "valueFrom": {
+            "secretKeyRef": {
+              "name": "alice-agent.app-api",
+              "key": "token"
+            }
+          }
+        }
+      ],
+      "resources": {},
+      "restartPolicy": "Always",
+      "volumeMounts": [
+        {
+          "name": "agent-helper",
+          "mountPath": "/run/javo-agent"
+        }
+      ],
+      "startupProbe": {
+        "exec": {
+          "command": [
+            "/javo",
+            "agent-helper",
+            "--check",
+            "--socket",
+            "/run/javo-agent/api.sock"
+          ]
+        },
+        "periodSeconds": 1,
+        "failureThreshold": 30
+      },
+      "terminationMessagePolicy": "FallbackToLogsOnError",
+      "securityContext": {
+        "capabilities": {
+          "drop": [
+            "ALL"
+          ]
+        },
+        "readOnlyRootFilesystem": true,
+        "allowPrivilegeEscalation": false
+      }
+    }
+  ],
+  "containers": [
+    {
+      "name": "app",
+      "image": "example.com/pixi:1",
+      "command": [
+        "/opt/javo/pod-user.sh"
+      ],
+      "args": [
+        "/opt/javo/agents/agent-serve.sh",
+        "/home/user",
+        "/opt/javo/agents/pi-start.sh",
+        "ttyd",
+        "--port=7681",
+        "--interface=0.0.0.0",
+        "--writable",
+        "--check-origin",
+        "--index=/opt/javo/agents/terminal.html"
+      ],
+      "ports": [
+        {
+          "containerPort": 7681
+        }
+      ],
+      "env": [
+        {
+          "name": "HOME",
+          "value": "/home/user"
+        },
+        {
+          "name": "JAVO_USER",
+          "value": "alice"
+        },
+        {
+          "name": "FORCE_COLOR",
+          "value": "1"
+        },
+        {
+          "name": "CLICOLOR_FORCE",
+          "value": "1"
+        },
+        {
+          "name": "PY_COLORS",
+          "value": "1"
+        },
+        {
+          "name": "XDG_CACHE_HOME",
+          "value": "/scratch/cache"
+        },
+        {
+          "name": "PIP_CACHE_DIR",
+          "value": "/scratch/cache/pip"
+        },
+        {
+          "name": "UV_CACHE_DIR",
+          "value": "/scratch/cache/uv"
+        },
+        {
+          "name": "PIXI_CACHE_DIR",
+          "value": "/scratch/cache/pixi"
+        },
+        {
+          "name": "npm_config_cache",
+          "value": "/scratch/cache/npm"
+        },
+        {
+          "name": "CONDA_PKGS_DIRS",
+          "value": "/scratch/pkgs"
+        },
+        {
+          "name": "CONDA_ENVS_PATH",
+          "value": "/scratch/envs"
+        },
+        {
+          "name": "SSH_AUTH_SOCK",
+          "value": "/run/javo-ssh/agent.sock"
+        },
+        {
+          "name": "JAVO_API_URL",
+          "value": "http://gateway.javo:8080"
+        },
+        {
+          "name": "JAVO_URL",
+          "value": "https://javo.example.com"
+        },
+        {
+          "name": "JAVO_API_SOCKET",
+          "value": "/run/javo-agent/api.sock"
+        },
+        {
+          "name": "JAVO_MCP_URL",
+          "value": "http://127.0.0.1:7690/mcp"
+        }
+      ],
+      "resources": {
+        "limits": {
+          "memory": "2Gi"
+        },
+        "requests": {
+          "cpu": "250m",
+          "memory": "512Mi"
+        }
+      },
+      "volumeMounts": [
+        {
+          "name": "javo-files",
+          "mountPath": "/opt/javo"
+        },
+        {
+          "name": "javo-etc",
+          "readOnly": true,
+          "mountPath": "/etc/passwd",
+          "subPath": "passwd"
+        },
+        {
+          "name": "javo-etc",
+          "readOnly": true,
+          "mountPath": "/etc/group",
+          "subPath": "group"
+        },
+        {
+          "name": "javo-etc",
+          "readOnly": true,
+          "mountPath": "/etc/bash.bashrc",
+          "subPath": "bash.bashrc"
+        },
+        {
+          "name": "home",
+          "mountPath": "/home/user"
+        },
+        {
+          "name": "tmp",
+          "mountPath": "/tmp"
+        },
+        {
+          "name": "scratch",
+          "mountPath": "/scratch"
+        },
+        {
+          "name": "scratch",
+          "mountPath": "/home/user/.cache",
+          "subPath": "cache"
+        },
+        {
+          "name": "javo-env",
+          "readOnly": true,
+          "mountPath": "/opt/javo-env"
+        },
+        {
+          "name": "ssh-public",
+          "mountPath": "/home/user/.ssh"
+        },
+        {
+          "name": "ssh-agent",
+          "readOnly": true,
+          "mountPath": "/run/javo-ssh"
+        },
+        {
+          "name": "javo-api-guide",
+          "readOnly": true,
+          "mountPath": "/opt/javo/AGENTS.md",
+          "subPath": "AGENTS.md"
+        },
+        {
+          "name": "javo-api-guide",
+          "readOnly": true,
+          "mountPath": "/home/AGENTS.md",
+          "subPath": "AGENTS.md"
+        },
+        {
+          "name": "agent-helper",
+          "readOnly": true,
+          "mountPath": "/run/javo-agent"
+        }
+      ],
+      "readinessProbe": {
+        "httpGet": {
+          "path": "/",
+          "port": 7681
+        }
+      },
+      "securityContext": {
+        "capabilities": {
+          "drop": [
+            "ALL"
+          ]
+        },
+        "readOnlyRootFilesystem": false,
+        "allowPrivilegeEscalation": false
+      }
+    }
+  ],
+  "automountServiceAccountToken": false,
+  "securityContext": {
+    "runAsUser": 1000,
+    "runAsGroup": 100,
+    "runAsNonRoot": true,
+    "seccompProfile": {
+      "type": "RuntimeDefault"
+    }
+  },
+  "enableServiceLinks": false
+}

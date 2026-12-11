@@ -130,3 +130,79 @@ func TestControllerReadsTheNotificationsSecretOnlyWhenOn(t *testing.T) {
 		}
 	}
 }
+
+// exampleNotifications renders the chart's example notifications ConfigMap
+// posting to url and returns the engine API over it, as the notifier builds
+// one.
+func exampleNotifications(t *testing.T, url string) api.API {
+	t.Helper()
+	out, err := render(t, "--set", "notifications.enabled=true", "--set", "notifications.webhookURL="+url)
+	if err != nil {
+		t.Fatalf("render: %v\n%s", err, out)
+	}
+	d := utilyaml.NewYAMLOrJSONDecoder(strings.NewReader(out), 4096)
+	for {
+		var u unstructured.Unstructured
+		if err := d.Decode(&u.Object); err != nil {
+			if err == io.EOF {
+				break
+			}
+			t.Fatal(err)
+		}
+		if u.GetKind() != "ConfigMap" || u.GetName() != "javo-notifications" {
+			continue
+		}
+		cm := &corev1.ConfigMap{}
+		if err := runtime.DefaultUnstructuredConverter.FromUnstructured(u.Object, cm); err != nil {
+			t.Fatal(err)
+		}
+		cfg, err := api.ParseConfig(cm, &corev1.Secret{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		a, err := api.NewAPI(*cfg, notify.TemplateVars)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return a
+	}
+	t.Fatalf("no javo-notifications ConfigMap in:\n%s", out)
+	return nil
+}
+
+// The example notice of a run failed for a lapsed connection carries the
+// reason's todo, so it shows where to reconnect (/settings/connections) even
+// when the run has no message: the link comes through the todo (Q26, Design
+// Risks row "The notice shows the reconnect link").
+func TestTheExampleNoticeShowsTheReconnectLink(t *testing.T) {
+	t.Parallel()
+	var got string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		b, _ := io.ReadAll(r.Body)
+		got = string(b)
+	}))
+	defer srv.Close()
+	a := exampleNotifications(t, srv.URL)
+	job := map[string]any{
+		"metadata": map[string]any{"name": "nightly", "namespace": "javo-apps"},
+		"spec":     map[string]any{"displayName": "Nightly report"},
+		"status": map[string]any{"recentRuns": []any{
+			map[string]any{"id": "r1", "outcome": "Failed", "reason": string(reasons.ConnectorNotConnected), "message": ""},
+		}},
+	}
+	res, err := a.RunTrigger("on-run-failed", job)
+	if err != nil || len(res) != 1 || !res[0].Triggered {
+		t.Fatalf("trigger result %+v, err %v", res, err)
+	}
+	if err := a.Send(job, res[0].Templates, services.Destination{Service: "javo"}); err != nil {
+		t.Fatal(err)
+	}
+	var body struct{ Message, Todo string }
+	if err := json.Unmarshal([]byte(got), &body); err != nil {
+		t.Fatalf("webhook body is not JSON: %v\n%s", err, got)
+	}
+	want, _ := reasons.Lookup(reasons.ConnectorNotConnected)
+	if body.Message != "" || body.Todo != want.Todo || !strings.Contains(got, "/settings/connections") {
+		t.Fatalf("body %s, want the todo %q with /settings/connections and no message", got, want.Todo)
+	}
+}

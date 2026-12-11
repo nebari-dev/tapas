@@ -2,8 +2,11 @@
 // passes, in order: identify (who calls, from the verified Tapas token),
 // authorize (authz), the tool and its arguments, checkPolicy (the policy
 // hook), propose (writes become plans), token (the connection's bearer),
-// forward (to the connector) and record (the audit row). Each step is a
-// method in its own file.
+// forward (to the connector) and record (the audit row). A job's call
+// passes grantRun (its run and approved list) before authorize, grantPin
+// (the approved connector) after it, and count (the run's calls) around
+// checkPolicy, and is never proposed. Each step is a method in its own
+// file.
 package broker
 
 import (
@@ -17,8 +20,10 @@ import (
 	"github.com/nebari-dev/javo/internal/connectors"
 	"github.com/nebari-dev/javo/internal/connectors/client"
 	"github.com/nebari-dev/javo/internal/connectors/policy"
+	"github.com/nebari-dev/javo/internal/model"
 	"github.com/nebari-dev/javo/internal/reasons"
 	"github.com/nebari-dev/javo/internal/store"
+	"github.com/nebari-dev/javo/internal/telemetry"
 )
 
 // Connectors is where the broker reads connectors (the registry).
@@ -30,6 +35,28 @@ type Connectors interface {
 // Auditor appends audit rows: the store's audit log in production.
 type Auditor interface {
 	Append(ctx context.Context, e store.AuditEvent) error
+}
+
+// Jobs is where the broker reads a job's grant and keeps a run's call
+// counts and refusals: the store, through the jobs API, in production.
+type Jobs interface {
+	// Grant is the grant job jobID's run runID makes calls under; an error
+	// that is store.ErrNotFound when runID is not a run of the job.
+	Grant(ctx context.Context, jobID, runID string) (connectors.JobGrant, error)
+	// RunCalls is how many calls of tool the run has had forwarded.
+	RunCalls(ctx context.Context, runID, tool string) (int, error)
+	// AddRunCall counts one more call of tool only when the count is still
+	// was; false when another replica moved it first.
+	AddRunCall(ctx context.Context, jobID, runID, tool string, was int) (bool, error)
+	// Refuse records a call Tapas refused against its run.
+	Refuse(ctx context.Context, r model.RunRefusal) error
+}
+
+// CallTracer starts the span of a connector call with what is known then;
+// the returned func ends it with how the call ended and what was verified
+// by then (Q79).
+type CallTracer interface {
+	Start(ctx context.Context, a telemetry.CallAttrs) (context.Context, func(telemetry.CallEnd))
 }
 
 // Config wires a Broker. Connectors, Forwarder and Audit are required.
@@ -56,6 +83,13 @@ type Config struct {
 	// HoldPoll is how often a held call reads its plan again and HoldPing
 	// how often it tells the caller it still waits; zero is the default.
 	HoldPoll, HoldPing time.Duration
+	// Jobs gives a job's call its grant and its run's count; nil refuses
+	// every job's call.
+	Jobs Jobs
+	// JobPolicy decides a job's calls by the job's own rules.
+	JobPolicy policy.JobChecker
+	// Trace starts a span per call; nil traces nothing.
+	Trace CallTracer
 }
 
 // Broker lists and calls connectors' tools for a caller.
@@ -89,7 +123,10 @@ type call struct {
 	// empty when it was not asked), for the audit row.
 	outcome  string
 	decision policy.Decision
-	started  time.Time
+	// jobDecision is the job's own rules' decision on a job's call; its
+	// effect is empty when they were not asked.
+	jobDecision policy.Decision
+	started     time.Time
 	// phase is what the steps run for: an agent's call, planning a write,
 	// or applying an approved one.
 	phase phase
@@ -108,6 +145,14 @@ type call struct {
 	// upstreamCalls is how many calls a narrowed call made to the
 	// connector (narrow.go); zero when it was not narrowed.
 	upstreamCalls int
+	// job is a job's call once grantRun found the caller's run to be the
+	// job's: nil for every other call, and for a job's call refused before
+	// (it is not recorded against a run).
+	job *jobCall
+	// policyFailed is true when checkPolicy's deny came from org rules that
+	// could not answer (none configured, an error, an answer of no known
+	// effect), not from a rule's decision.
+	policyFailed bool
 }
 
 // approvedConnector pins a plan to a connector by id and address.
@@ -133,6 +178,8 @@ func (b *Broker) Call(ctx context.Context, caller connectors.Caller, name string
 		return nil, false
 	}
 	c := &call{caller: caller, name: name, args: args, started: b.c.Now()}
+	ctx, end := b.startSpan(ctx, c)
+	defer func() { end(c.spanEnd()) }()
 	res := b.record(ctx, c, b.run(ctx, c))
 	if c.hold != nil {
 		defer b.holds.drop(c.plan)
@@ -147,9 +194,18 @@ func (b *Broker) Call(ctx context.Context, caller connectors.Caller, name string
 // it. Planning ends after the checks, with nil when they all passed.
 func (b *Broker) run(ctx context.Context, c *call) *sdk.CallToolResult {
 	steps := []func(context.Context, *call) *sdk.CallToolResult{b.identify, b.authorize, b.token, b.resolve, b.checkPolicy}
-	switch c.phase {
-	case phasePlan:
-	case phaseApply:
+	switch {
+	case c.phase == phaseCall && c.caller.Job != nil:
+		// A job's call runs under its grant: never proposed, and counted
+		// for its run. grantRun confirms the run before authorize and
+		// grantPin checks the connector after it (grant.go, Q81). count
+		// reads the run's count the first time it runs and adds this call
+		// the second (count.go).
+		steps = []func(context.Context, *call) *sdk.CallToolResult{
+			b.identify, b.grantRun, b.authorize, b.grantPin, b.token, b.resolve, b.count, b.checkPolicy, b.count, b.forward,
+		}
+	case c.phase == phasePlan:
+	case c.phase == phaseApply:
 		steps = append(steps, b.forward)
 	default:
 		steps = append(steps, b.propose, b.forward)
@@ -169,4 +225,42 @@ func (b *Broker) run(ctx context.Context, c *call) *sdk.CallToolResult {
 func errorResult(c *call, outcome, text string) *sdk.CallToolResult {
 	c.outcome = outcome
 	return &sdk.CallToolResult{IsError: true, Content: []sdk.Content{&sdk.TextContent{Text: text}}}
+}
+
+// startSpan starts c's span through Config.Trace with what is known
+// before the steps run: the connector and tool from the name, when it is
+// one Tapas could offer. A nil Trace traces nothing.
+func (b *Broker) startSpan(ctx context.Context, c *call) (context.Context, func(telemetry.CallEnd)) {
+	if b.c.Trace == nil {
+		return ctx, func(telemetry.CallEnd) {}
+	}
+	var a telemetry.CallAttrs
+	if slug, tool, ok := connectors.SplitTool(c.name); ok && len(c.name) <= connectors.MaxToolName {
+		a.Connector, a.Tool = slug, tool
+	}
+	return b.c.Trace.Start(ctx, a)
+}
+
+// spanEnd is how c ended, for its span: the outcome, the rules' effect, the
+// tool's mode as the admin set it (the approved mode for a job's listed
+// call), and for a job's call the job and run once grantRun confirmed the run
+// is the job's, never the ids the caller only claimed (Q79).
+func (c *call) spanEnd() telemetry.CallEnd {
+	e := telemetry.CallEnd{Outcome: c.outcome, Effect: string(c.effect()), Mode: string(c.mode)}
+	if j := c.job; j != nil {
+		e.JobName, e.JobID, e.RunID = j.grant.Job.Name, j.grant.Job.ID, j.grant.Run.ID
+		if j.listed.Tool != "" {
+			e.Mode = j.listed.Mode
+		}
+	}
+	return e
+}
+
+// effect is the rules' effect on c, for its span: a job rule's deny when
+// the org policy allowed the call, else the org policy's.
+func (c *call) effect() policy.Effect {
+	if c.decision.Effect == policy.Allow && c.jobDecision.Effect == policy.Deny {
+		return policy.Deny
+	}
+	return c.decision.Effect
 }

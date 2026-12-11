@@ -173,6 +173,14 @@ Component boundaries, the exact shape of the job field and plan action, where th
 | Q76 | Task 8: the shipped `frames.rego` grant variant would let any job with an approved Frames call change organisation-wide Frames on every run with no per-change approval | The active rule stays strict, so a job's Frames change is held for approval and refused; the grant variant ships commented out for an admin to enable, so re-applying the example relaxes nothing (user, 2026-12-09) |
 | Q77 | Task 9: `Derive(ctx, uses)` never had the owner's email, so `recipient-is-owner`'s allowed example could not name the owner, and an example held only arguments, so `max-calls-per-run`'s denied example (it needs `run.calls = n`) evaluated as allowed | `Derive` takes the owner's verified email; `policy.Example`, `model.JobRuleExample` and `actions.JobPlanExample` gain `Calls`, the `input.run.calls` the example is evaluated with, so the page shows exactly what is evaluated (user, 2026-12-09) |
 | Q78 | Slice 7 review: `repo-in-orgs` did not check `sub_issue_write`'s `sub_issue_id` (a global issue id naming no repository) or a `base` of the form `owner:branch` | Check both (user, 2026-12-09). `sub_issue_id` cannot be resolved to a repository inside the rule, so `repo-in-orgs` denies `sub_issue_write` with `method` `add` (it attaches an issue the rule cannot see); `remove` and `reprioritize` act only on the children of a parent in an allowed repository and stay allowed. A `base` on `create_pull_request` or `update_pull_request` containing `:` is read as `owner:branch` and its owner must be in `orgs`, as `head` is |
+| Q79 | Slice 9 Task 13: the span starts before `grant` confirms the job and the tool's mode, and `CallTracer` took attributes only at start, so spans lacked the job name and mode and carried the run id the helper claimed | The end func takes `telemetry.CallEnd{Outcome, Effect, JobName, JobID, RunID, Mode}`; the broker sets the verified job and run and the stored mode when the call ends, so the span covers the whole call and never carries an unverified run id (user, 2026-12-09) |
+| Q80 | Slice 9 Task 13: `tapas.connector.refusals` counted effect `require_approval`, which for a person means the call became a plan, so every proposal counted as a refusal | The counter counts exactly the outcomes starting `denied_`; every refusal of a job's call has a `denied_` outcome (a lapsed connection included); a person's proposal is not counted (user, 2026-12-09) |
+| Q81 | Slice 9 checkpoint: `grant` ran after `authorize`, so a job's call refused there (a deleted or disabled connector, an owner who lost access, an unlisted tool on a connector that does not exist) wrote no refusal row and did not fail the run | `grant` is split: the run, the void check and the list check run right after `identify`; the pinned connector and mode checks stay after `authorize`, which needs the connector. Every refusal of a confirmed job call is then recorded against its run (user, 2026-12-10) |
+| Q82 | Slice 10 checkpoint: the built-in Frames connector is not a stored connector, so a grant listing a Frames tool would be void from birth, and the Frames connector refuses a job's token at run time | The `job-connectors` plan action refuses a call list that names any built-in Frames tool, reads included, with a reason from `internal/reasons`; jobs neither read nor change Frames (user, 2026-12-10). This supersedes Q76's mention of a job with an approved Frames call |
+| Q83 | Task 17 review: a plan pinned only the job's version, which restarts at 1, so a job deleted and remade under its name (or a template that gained an API token) could be approved stale | The plan stores a `connectors.JobPin` (job id, version, runs digest, secret names, the template's API-token setting); `JobAction.Apply` and `jobs.API.ApplyJob` recompute it and answer 409 `MsgJobChanged` on any difference, nothing written. `JobWriter.ApplyJob` takes the pin in place of `version int64`. A coding agent's job-connectors plan on a template that gives runs an API token is 403 whether or not the agent may deploy (trusted agents exempt, as on the jobs routes) (user, 2026-12-10) |
+| Q84 | Slice 11 checkpoint: the plan action asks the org rules about each listed call at propose (Task 16 review I1); refusing a hold there blocked every job listing a Gmail send under the shipped `email.rego`, which holds when there is no grant | A propose-phase deny refuses the job plan (403, the org's words); a propose-phase hold passes, as holds are decided by the derived examples evaluated with `grant` set (Q41). The plan's call stack gains the propose check after `resolve` (user, 2026-12-10) |
+| Q85 | Slice 12 checkpoint: examples derived from `recipient-is-owner` carry the owner's address in their arguments, while the job detail promised never to show the stored email | The detail shows the examples exactly as approved, naming the owner's address; it has no `ownerEmail` field and never the plan handle (user, 2026-12-10) |
+| Q86 | Slice 13 checkpoint: deleting the connector bundle on the next pass after the call list is removed leaves a retry or replacement pod of a running run stuck on a missing Secret, holding its run slot with no timeout | Revoke the token at once; keep the bundle until the job has no active run, then delete it (user, 2026-12-10) |
 
 ## Review Decisions
 
@@ -365,9 +373,9 @@ A void grant refuses every call of the job until the owner approves a new plan. 
 
 **The `MadeBy` rule.** Today the owner's own write in the browser takes the mark off (`internal/store/madeby.go:17-21`), and approving a plan is such a write, so approval would lift the proposing agent's limits from the job's runs. The rule gains one case: a create or spec write made by `Jobs.Grant`, or by `CreateWith` with `JobExtras.Connectors`, with a plan that has a proposing agent (`JobConnectors.ProposedBy`) sets the mark to that agent when the write changes what the job runs (as `jobMadeBy` judges it: everything of the spec but name, schedule, run limits, history and notifications) or creates the job, and otherwise keeps the stored mark: a connectors-only grant, or one that only renames the job or changes its schedule, leaves an agent's mark where it was and a job no agent made unmarked, whoever approved, the owner in the browser included (Q75). A plan a person proposed follows the existing rule. A later change by the owner in the browser to what the job runs takes the mark off as today; it also voids the grant (Q46).
 
-**`JobDetail.connectors`.** Absent for a job without a call list. Otherwise the calls, the rules (title and description), the examples, who approved and when, and `valid` (false once the grant is void, with `voidReason`: `job-changed`, `tool-mode-changed` or `owner-email-changed`). Never the plan's handle and never the stored email.
+**`JobDetail.connectors`.** Absent for a job without a call list. Otherwise the calls, the rules (title and description), the examples, who approved and when, and `valid` (false once the grant is void, with `voidReason`: `job-changed`, `tool-mode-changed` or `owner-email-changed`). Never the plan's handle and never an `ownerEmail` field; the examples are shown as approved, so a `recipient-is-owner` example names the owner's address (Q85).
 
-**`DELETE /api/jobs/{name}/connectors`.** The owner removes the job's call list with no plan: taking access away needs no approval (Q49). Browser session only (`authn.SessionOnly`, listed in `sessionOnlyRoutes`); an API token of any kind gets 403. Only the owner may, not a platform admin. 204 whether or not there was a list. The audit row is `job.connectors.remove`. On its next pass the controller revokes the connector token, deletes its bundle, and starts later runs without the helper; a run already going keeps its helper, whose calls are refused because the token is no longer wanted.
+**`DELETE /api/jobs/{name}/connectors`.** The owner removes the job's call list with no plan: taking access away needs no approval (Q49). Browser session only (`authn.SessionOnly`, listed in `sessionOnlyRoutes`); an API token of any kind gets 403. Only the owner may, not a platform admin. 204 whether or not there was a list; 409 `MsgJobChanged` when the job was saved between the read and the write (nothing removed; the owner retries). The audit row is `job.connectors.remove`. On its next pass the controller revokes the connector token and starts later runs without the helper; it deletes the token's bundle once the job has no active run, so a retry or replacement pod of a run already going can still start (Q86). That run keeps its helper, whose calls are refused because the token is revoked and no longer wanted.
 
 **`job_run_refusals`.** One row per call Tapas refused for a run of a job: job id, the run's row id, attempt, time, reason code, tool, and a catalog message. Written by the gateway, read by the controller, never audited on its own (the call's `connector.call` audit row is the record). At most 20 rows are kept per run and attempt; later refusals are counted in the audit log only. A refusal is a call Tapas declined: not on the list, a void grant, a job or org rule, an org rule asking for approval, a connector changed since approval, a lapsed connection, an owner whose sign-in is too old. A connector's own failure (tool error, timeout, no answer) is not a refusal.
 
@@ -548,7 +556,25 @@ type JobPlanned struct {
 	Secrets                           []string // names of the secrets the job binds
 	Version                           int64    // the existing job's version; 0 for a new one
 	RunsDigest                        string
+	ID                                string   // the existing job's row id; "" for a new one (Q83)
+	APIToken                          bool     // the template gives runs an API token (Q83)
+	OwnerEmail                        string   // the owner's people row email: what a grant copies (Q83)
 }
+
+// Pin is what a plan keeps of the job it was checked against (Q83).
+func (p JobPlanned) Pin() JobPin
+
+// JobPin: approving refuses (409 MsgJobChanged) when the job it would now
+// write differs in any field.
+type JobPin struct {
+	ID         string   `json:"id"`
+	Version    int64    `json:"version"`
+	RunsDigest string   `json:"runsDigest"`
+	Secrets    []string `json:"secrets"`
+	APIToken   bool     `json:"apiToken"`
+}
+
+func (p JobPin) Equal(o JobPin) bool
 
 // internal/actions/catalog.go
 type JobPlan struct {
@@ -639,15 +665,16 @@ type Jobs interface {
 	Refuse(ctx context.Context, r model.RunRefusal) error
 }
 type CallTracer interface {
-	Start(ctx context.Context, a telemetry.CallAttrs) (context.Context, func(outcome, effect string))
+	Start(ctx context.Context, a telemetry.CallAttrs) (context.Context, func(telemetry.CallEnd))
 }
+// telemetry.CallEnd{Outcome, Effect, JobName, JobID, RunID, Mode}: what is only known, or only verified, once the call ends (Q79)
 // Config gains: Jobs Jobs; JobPolicy policy.JobChecker; Trace CallTracer (nil traces nothing)
 func (b *Broker) grant(ctx context.Context, c *call) *sdk.CallToolResult
 func (b *Broker) count(ctx context.Context, c *call) *sdk.CallToolResult
 
 type JobWriter interface {
 	PlanJob(ctx context.Context, target string, body json.RawMessage) (connectors.JobPlanned, error)
-	ApplyJob(ctx context.Context, target string, body json.RawMessage, version int64, c model.JobConnectors) error
+	ApplyJob(ctx context.Context, target string, body json.RawMessage, pin connectors.JobPin, c model.JobConnectors) error
 }
 func (b *Broker) JobAction(callerOf func(context.Context) connectors.Caller, jobs JobWriter, supported bool) *JobAction
 func (a *JobAction) Info() actions.Info
@@ -657,7 +684,7 @@ func (a *JobAction) PlanAudit(p actions.Proposal) plans.Audit
 
 // internal/gateway/jobs
 func (s *API) PlanJob(ctx context.Context, target string, body json.RawMessage) (connectors.JobPlanned, error)
-func (s *API) ApplyJob(ctx context.Context, target string, body json.RawMessage, version int64, c model.JobConnectors) error
+func (s *API) ApplyJob(ctx context.Context, target string, body json.RawMessage, pin connectors.JobPin, c model.JobConnectors) error
 func (s *API) removeConnectors(ctx context.Context, in *jobNameInput) (*struct{}, error)
 func GrantVoid(ctx context.Context, db *store.Store, job *model.Job) (string, error) // "" while the grant holds
 func JobGrants(db *store.Store) *Grants // implements broker.Jobs; file is !local
@@ -693,10 +720,11 @@ func (r *Reconciler) syncConnectorToken(ctx context.Context, job *model.Job) (AP
 func WithRefusals(run model.Run, lastAttempt []model.RunRefusal) model.Run
 
 // internal/telemetry
-type CallAttrs struct{ JobName, JobID, RunID, Connector, Tool, Mode string }
+type CallAttrs struct{ Connector, Tool string }
+type CallEnd struct{ Outcome, Effect, JobName, JobID, RunID, Mode string } // Q79
 type Calls struct{ /* tracer, counter */ }
 func NewCalls() *Calls
-func (c *Calls) Start(ctx context.Context, a CallAttrs) (context.Context, func(outcome, effect string))
+func (c *Calls) Start(ctx context.Context, a CallAttrs) (context.Context, func(CallEnd))
 ```
 
 `JobPlanned` and `JobGrant` live in `internal/connectors`, which is in every build, so `gateway/jobs` never imports `connectors/broker` (left out of `local` builds); `Grants` is in a `!local` file and satisfies `broker.Jobs` structurally (Q40). `GrantVoid` is in a file of every build. It compares `Job.RunsDigest()` with the stored digest, each listed call's `Mode` with `connectors.ModeOf` of its connector's current tool modes, and the owner's current email with `OwnerEmail`, all read from the store. `Grants.Grant` and `JobDetail` both call it. The proposal rate limit is taken in the gateway's wrapper around the action (the one that turns refusals into problems), so `broker` does not import `gateway/ratelimit`. The template catalog (`policy.JobTemplates`) is plain data in `internal/connectors/policy`; the templates' Rego is embedded in `policy/opa` and compiled once when the gateway starts, so no Rego is compiled per job or per request.
@@ -809,10 +837,12 @@ Production: the job's script calls a tool
           paused by sign-in age → Jobs.Refuse(OwnerSignInNeeded) → 401
       → brokerMiddleware → Broker.Call
         → CallTracer.Start
-        → identify → authorize
-        → grant → Jobs.Grant (store: job row, run by id)
+        → identify
+        → grant, first half (Q81) → Jobs.Grant (store: job row, run by id)
             → GrantVoid (job digest; each listed tool's admin mode; the owner's email)
-            void, not on the list, connector changed → refused
+            void, not on the list → refused, recorded against the run
+        → authorize (a deleted or disabled connector, or one the owner may no longer use → refused, recorded against the run)
+        → grant, second half: connector changed (pinned id or URL), tool's mode changed → refused, recorded against the run
         → token (vault) → resolve (connector tools/list)
         → count → Jobs.RunCalls (store) → input.run.calls
         → checkPolicy → EvaluateJob (template uses) and policy.Evaluate (org rules: read or apply, input.grant)

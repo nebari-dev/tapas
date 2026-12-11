@@ -3,6 +3,9 @@ package jobs
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -22,6 +25,7 @@ import (
 	"github.com/nebari-dev/javo/internal/podspec"
 	"github.com/nebari-dev/javo/internal/sizes"
 	"github.com/nebari-dev/javo/internal/storage/podstorage"
+	"github.com/nebari-dev/javo/internal/workload"
 )
 
 func testInputs(mutate func(*model.Job)) Inputs {
@@ -549,4 +553,206 @@ func BuildManualJob(in Inputs, runID string, override map[string]string) (*batch
 		return nil, err
 	}
 	return kube.RenderRun(run, podspec.Isolation{}), nil
+}
+
+// A job with no call list gets the pod it got before runs could carry the
+// agent helper, byte for byte (Journey 11): a plain job, one whose template
+// gives an API token, and a scheduled run. The expected Jobs are in
+// testdata, written from the code before the helper was added.
+func TestJobWithoutConnectorsPodIsUnchanged(t *testing.T) {
+	t.Parallel()
+	withAPI := testInputs(nil)
+	withAPI.API = API{URL: "https://javo.example.com", Internal: "http://javo-gateway.javo-system.svc:80", Secret: "nightly.job-api"}
+	for _, c := range []struct {
+		name  string
+		build func() (*batchv1.Job, error)
+	}{
+		{"plain", func() (*batchv1.Job, error) { return BuildManualJob(testInputs(nil), "run-1", nil) }},
+		{"api-token", func() (*batchv1.Job, error) { return BuildManualJob(withAPI, "run-1", nil) }},
+		{"scheduled", func() (*batchv1.Job, error) { return buildScheduledJob(testInputs(nil)) }},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			k, err := c.build()
+			if err != nil {
+				t.Fatal(err)
+			}
+			got, err := json.MarshalIndent(k, "", "  ")
+			if err != nil {
+				t.Fatal(err)
+			}
+			path := filepath.Join("testdata", "run_pod_"+c.name+".json")
+			want, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if string(got)+"\n" != string(want) {
+				t.Errorf("the run's Job changed (-want +got):\n%s", lineDiff(string(want), string(got)+"\n"))
+			}
+		})
+	}
+}
+
+// lineDiff is the lines of want and got that differ, with two lines of
+// context before the first difference; "-" is want, "+" got.
+func lineDiff(want, got string) string {
+	w, g := strings.Split(want, "\n"), strings.Split(got, "\n")
+	i := 0
+	for i < len(w) && i < len(g) && w[i] == g[i] {
+		i++
+	}
+	var b strings.Builder
+	fmt.Fprintf(&b, "first difference at line %d\n", i+1)
+	for _, l := range w[max(i-2, 0):i] {
+		fmt.Fprintf(&b, "  %s\n", l)
+	}
+	for _, l := range w[i:min(i+5, len(w))] {
+		fmt.Fprintf(&b, "- %s\n", l)
+	}
+	for _, l := range g[i:min(i+5, len(g))] {
+		fmt.Fprintf(&b, "+ %s\n", l)
+	}
+	return b.String()
+}
+
+// connectorsAPI is where a run's helper reaches the gateway, and the bundle
+// of the job's connectors token.
+var connectorsAPI = API{URL: "https://javo.example.com", Internal: "http://javo-gateway.javo-system.svc:80", Secret: "nightly.job-connectors"}
+
+// A run of a job with a call list gets the agent helper as a native sidecar
+// holding the connectors token, started with the run's row id and given its
+// pod's name; the main container gets no connector token, in env or
+// mounts, and keeps a template's own API token.
+func TestARunOfAJobWithCallsCarriesTheAgentHelper(t *testing.T) {
+	t.Parallel()
+	withAPI := testInputs(nil)
+	withAPI.Connectors = connectorsAPI
+	withAPI.API = API{URL: "https://javo.example.com", Secret: "nightly.job-api"}
+	plain := testInputs(nil)
+	plain.Connectors = connectorsAPI
+	for _, c := range []struct {
+		name      string
+		in        Inputs
+		scheduled bool
+		mainToken string // the bundle the main container's JAVO_TOKEN comes from; "" for none
+	}{
+		{name: "a run started by hand", in: plain},
+		{name: "a scheduled run", in: plain, scheduled: true},
+		{name: "a template's API token stays in the main container", in: withAPI, mainToken: "nightly.job-api"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			var k *batchv1.Job
+			var err error
+			if c.scheduled {
+				k, err = buildScheduledJob(c.in)
+			} else {
+				k, err = BuildManualJob(c.in, "run-1", nil)
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			pod := k.Spec.Template.Spec
+			i := slices.IndexFunc(pod.InitContainers, func(c corev1.Container) bool { return c.Name == "agent-helper" })
+			if i < 0 {
+				t.Fatalf("no agent-helper in %+v", pod.InitContainers)
+			}
+			helper := pod.InitContainers[i]
+			if helper.RestartPolicy == nil || *helper.RestartPolicy != corev1.ContainerRestartPolicyAlways || helper.Image != "example.com/javo:9" {
+				t.Fatalf("helper restartPolicy %v, image %s", helper.RestartPolicy, helper.Image)
+			}
+			at := slices.Index(helper.Command, "--run")
+			if at < 0 || at+1 >= len(helper.Command) || helper.Command[at+1] != "run-1" {
+				t.Fatalf("helper command %v", helper.Command)
+			}
+			env := map[string]corev1.EnvVar{}
+			for _, e := range helper.Env {
+				env[e.Name] = e
+			}
+			if tok := env["JAVO_TOKEN"]; tok.Value != "" || tok.ValueFrom == nil || tok.ValueFrom.SecretKeyRef == nil ||
+				tok.ValueFrom.SecretKeyRef.Name != "nightly.job-connectors" || tok.ValueFrom.SecretKeyRef.Key != APITokenKey {
+				t.Fatalf("helper JAVO_TOKEN %+v", tok)
+			}
+			if env["JAVO_URL"].Value != connectorsAPI.URL || env["JAVO_API_URL"].Value != connectorsAPI.Internal {
+				t.Fatalf("helper addresses %+v %+v", env["JAVO_URL"], env["JAVO_API_URL"])
+			}
+			if p := env["TAPAS_POD_NAME"]; p.ValueFrom == nil || p.ValueFrom.FieldRef == nil || p.ValueFrom.FieldRef.FieldPath != "metadata.name" {
+				t.Fatalf("helper TAPAS_POD_NAME %+v", p)
+			}
+			app := pod.Containers[0]
+			var mainToken string
+			for _, e := range app.Env {
+				if e.ValueFrom != nil && e.ValueFrom.SecretKeyRef != nil {
+					if e.ValueFrom.SecretKeyRef.Name == "nightly.job-connectors" {
+						t.Fatalf("the main container reads the connectors token as %s", e.Name)
+					}
+					if e.Name == "JAVO_TOKEN" {
+						mainToken = e.ValueFrom.SecretKeyRef.Name
+					}
+				}
+			}
+			if mainToken != c.mainToken {
+				t.Fatalf("main JAVO_TOKEN from %q, want %q", mainToken, c.mainToken)
+			}
+			// The helper's /mcp, as an agent app's main container gets it.
+			if mcp := slices.DeleteFunc(slices.Clone(app.Env), func(e corev1.EnvVar) bool { return e.Name != "JAVO_MCP_URL" }); len(mcp) != 1 ||
+				mcp[0].Value != "http://127.0.0.1:7690/mcp" || mcp[0].ValueFrom != nil {
+				t.Fatalf("main JAVO_MCP_URL %+v", mcp)
+			}
+			for _, f := range app.EnvFrom {
+				if f.SecretRef != nil {
+					t.Fatalf("the main container reads a whole Secret: %+v", f)
+				}
+			}
+			for _, v := range pod.Volumes {
+				if v.Secret != nil && v.Secret.SecretName == "nightly.job-connectors" ||
+					v.Projected != nil && slices.ContainsFunc(v.Projected.Sources, func(s corev1.VolumeProjection) bool {
+						return s.Secret != nil && s.Secret.Name == "nightly.job-connectors"
+					}) {
+					t.Fatalf("the connectors token is a volume: %+v", v)
+				}
+			}
+			for _, m := range app.VolumeMounts {
+				if m.Name == "agent-helper" {
+					t.Fatalf("the main container mounts the helper's folder: %+v", m)
+				}
+			}
+		})
+	}
+}
+
+// A run on a host, as processes of the machine, never gets the helper,
+// whatever its job's call list.
+func TestARunOnAHostNeverGetsTheAgentHelper(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		name       string
+		connectors API
+	}{
+		{"no call list", API{}},
+		{"a call list", connectorsAPI},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			in := testInputs(func(j *model.Job) {
+				j.Spec.Engine, j.Spec.Kernel, j.Spec.Source = "command", "", model.JobSource{}
+				j.Spec.Command = []string{"echo", "hi"}
+			})
+			in.Connectors = c.connectors
+			// A host runs no images: the template names none.
+			in.Template.Spec.Image = ""
+			dir := t.TempDir()
+			in.Host = &workload.Host{Volumes: filepath.Join(dir, "volumes"), Files: filepath.Join(dir, "files"), Platform: "linux-64"}
+			in.Layout = podstorage.Local(filepath.Join(dir, "home"), filepath.Join(dir, "tmp"), filepath.Join(dir, "scratch"), workload.User{})
+			s, err := PlanRun(in, "run-1", nil, time.Time{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, u := range s.Steps {
+				if u.Name == "agent-helper" || u.Stays {
+					t.Fatalf("a host run got %+v", u)
+				}
+			}
+		})
+	}
 }

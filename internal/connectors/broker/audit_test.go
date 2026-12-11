@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"maps"
 	"reflect"
 	"strings"
@@ -20,6 +21,7 @@ import (
 	"github.com/nebari-dev/javo/internal/connectors/client"
 	"github.com/nebari-dev/javo/internal/connectors/connectorstest"
 	"github.com/nebari-dev/javo/internal/connectors/policy"
+	"github.com/nebari-dev/javo/internal/model"
 	"github.com/nebari-dev/javo/internal/plans"
 	"github.com/nebari-dev/javo/internal/reasons"
 	"github.com/nebari-dev/javo/internal/store"
@@ -232,4 +234,228 @@ func TestAPlanNotStoredIsNotAuditedAsProposed(t *testing.T) {
 	if len(rows) != 1 || json.Unmarshal(rows[0].Detail, &d) != nil || d["outcome"] != "tool_error" || d["plan"] != nil {
 		t.Fatalf("rows %+v", rows)
 	}
+}
+
+// An interactive call's audit detail is byte for byte what it was before
+// jobs could make calls: no job, run, jobPolicy or jobPolicyRules (golden).
+func TestAnInteractiveCallsAuditDetailIsUnchanged(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name string
+		o    options
+		want string
+	}{
+		{name: "an allowed read", want: `{"tool":"echo","mode":"read","outcome":"ok","agent":"","client":"claude-code","policy":"allow","ms":412}`},
+		{name: "a read the rules deny", o: options{policy: decided{policy.Decision{Effect: policy.Deny, Reason: "No.", Rules: []string{"A"}, Revision: "rev-2"}}},
+			want: `{"tool":"echo","mode":"read","outcome":"denied_policy","agent":"","client":"claude-code","policy":"deny","policyRules":["A"],"policyRevision":"rev-2","ms":412}`},
+		{name: "a read of a person not connected", o: options{tokens: connectorstest.StaticToken("")},
+			want: `{"tool":"echo","mode":"","outcome":"not_connected","agent":"","client":"claude-code","policy":"","ms":412}`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			tc.o.now = stepClock()
+			f := newFixture(t, tc.o)
+			call(t, f, alice(), "fake__echo", `{"text":"hi"}`)
+			rows := callRows(t, f.db)
+			if len(rows) != 1 || string(rows[0].Detail) != tc.want {
+				t.Fatalf("detail\n got %s\nwant %s", rows[0].Detail, tc.want)
+			}
+		})
+	}
+}
+
+// refusingTokens is a token source no one is connected to.
+var refusingTokens = connectorstest.StaticToken("")
+
+// A job's call Tapas refused is recorded against its run, with the run's
+// attempt, the tool, the reason and the message the call was answered with,
+// and its audit row is a refusal (Allowed false) naming the job and run. A
+// call the connector failed, one that names no run of the job, and one
+// Tapas could not check are not refusals.
+func TestAJobsRefusedCallIsRecordedAgainstItsRun(t *testing.T) {
+	t.Parallel()
+	at := time.Date(2026, 12, 9, 10, 0, 0, 0, time.UTC)
+	for _, tc := range []struct {
+		name, tool string
+		edit       func(*jobs, *broker.Config)
+		// outcome is the audit's; reason "" means no refusal row.
+		outcome string
+		allowed bool
+		reason  reasons.Code
+		message string
+	}{
+		{name: "a tool not on the list", tool: "fake__post", edit: func(j *jobs, _ *broker.Config) { j.grant.Connectors.Calls = j.grant.Connectors.Calls[:1] },
+			outcome: "denied_grant", reason: reasons.ConnectorCallRefused, message: reasons.Msg(reasons.MsgJobCallNotListed, "fake__post")},
+		{name: "a void grant", edit: func(j *jobs, _ *broker.Config) { j.grant.Void = connectors.VoidJobChanged },
+			outcome: "denied_grant", reason: reasons.ConnectorCallRefused, message: reasons.Msg(reasons.MsgJobCallGrantJobChanged, "fake__echo")},
+		{name: "a connector changed since approval", edit: func(j *jobs, _ *broker.Config) { j.grant.Connectors.Calls[0].ConnectorID = "old-id" },
+			outcome: "denied_grant", reason: reasons.ConnectorCallRefused, message: reasons.Msg(reasons.MsgJobCallConnectorChanged, "fake__echo")},
+		{name: "a tool's mode changed since approval", edit: func(j *jobs, _ *broker.Config) { j.grant.Connectors.Calls[0].Mode = "write" },
+			outcome: "denied_grant", reason: reasons.ConnectorCallRefused, message: reasons.Msg(reasons.MsgJobCallGrantToolModeChanged, "fake__echo")},
+		{name: "a tool the connector no longer offers", tool: "fake__gone", edit: func(j *jobs, _ *broker.Config) {
+			c := j.grant.Connectors.Calls[1]
+			c.Tool = "fake__gone"
+			j.grant.Connectors.Calls = append(j.grant.Connectors.Calls, c)
+		}, outcome: "denied_authz", reason: reasons.ConnectorCallRefused, message: reasons.Msg(reasons.MsgJobCallToolUnavailable, "fake__gone")},
+		{name: "a connector the owner may not use", edit: func(_ *jobs, c *broker.Config) { c.Tokens = notForCaller{} },
+			outcome: "denied_authz", reason: reasons.ConnectorCallRefused, message: reasons.Msg(reasons.MsgJobCallToolUnavailable, "fake__echo")},
+		{name: "a listed tool whose connector is disabled", edit: func(_ *jobs, c *broker.Config) {
+			c.Connectors = editedConnectors{Connectors: c.Connectors, edit: func(conn *connectors.Connector) { conn.Enabled = false }}
+		}, outcome: "denied_authz", reason: reasons.ConnectorCallRefused, message: reasons.Msg(reasons.MsgJobCallToolUnavailable, "fake__echo")},
+		{name: "a listed tool whose connector was deleted", edit: func(_ *jobs, c *broker.Config) {
+			c.Connectors = editedConnectors{Connectors: c.Connectors, err: store.ErrNotFound}
+		}, outcome: "denied_authz", reason: reasons.ConnectorCallRefused, message: reasons.Msg(reasons.MsgJobCallToolUnavailable, "fake__echo")},
+		{name: "a listed tool whose connector the owner may no longer use", edit: func(_ *jobs, c *broker.Config) {
+			c.Connectors = editedConnectors{Connectors: c.Connectors, edit: func(conn *connectors.Connector) { conn.AllowedGroups = []string{"finance"} }}
+		}, outcome: "denied_authz", reason: reasons.ConnectorCallRefused, message: reasons.Msg(reasons.MsgJobCallToolUnavailable, "fake__echo")},
+		{name: "an unlisted tool on a slug that is no connector", tool: "nosuch__tool",
+			outcome: "denied_grant", reason: reasons.ConnectorCallRefused, message: reasons.Msg(reasons.MsgJobCallNotListed, "nosuch__tool")},
+		{name: "a job rule's deny", edit: func(j *jobs, c *broker.Config) {
+			j.grant.Connectors.Rules = []model.JobRuleUse{{Template: "max-calls-per-run", Params: json.RawMessage(`{"tool":"fake__echo","max":1}`)}}
+			c.JobPolicy = &jobRules{d: policy.Decision{Effect: policy.Deny, Reason: "Only to the owner."}}
+		}, outcome: "denied_policy", reason: reasons.ConnectorCallRefused, message: reasons.Msg(reasons.MsgJobCallDeniedByJobRule, "fake__echo", "Only to the owner")},
+		{name: "an org rule's deny", edit: func(_ *jobs, c *broker.Config) {
+			c.Policy = decided{policy.Decision{Effect: policy.Deny, Reason: "Not today."}}
+		}, outcome: "denied_policy", reason: reasons.ConnectorCallRefused, message: reasons.Msg(reasons.MsgJobCallDeniedByOrgRule, "fake__echo", "Not today")},
+		{name: "an org rule asking approval", edit: func(_ *jobs, c *broker.Config) {
+			c.Policy = decided{policy.Decision{Effect: policy.RequireApproval, Reason: "Ask first."}}
+		}, outcome: "denied_policy", reason: reasons.ConnectorCallRefused, message: reasons.Msg(reasons.MsgJobCallNeedsApproval, "fake__echo", "Ask first")},
+		{name: "a lapsed connection", edit: func(_ *jobs, c *broker.Config) { c.Tokens = refusingTokens },
+			outcome: "denied_not_connected", reason: reasons.ConnectorNotConnected,
+			message: reasons.Msg(reasons.MsgJobCallNotConnected, "fake__echo", "Fake", "https://tapas.example.org/settings/connections")},
+		{name: "a connection the connector refuses when listing", edit: func(_ *jobs, c *broker.Config) {
+			c.Forwarder = unauthorizedList{realClient()}
+		}, outcome: "denied_not_connected", reason: reasons.ConnectorNotConnected,
+			message: reasons.Msg(reasons.MsgJobCallNotConnected, "fake__echo", "Fake", "https://tapas.example.org/settings/connections")},
+		{name: "a connection the connector refuses when called", edit: func(_ *jobs, c *broker.Config) {
+			c.Forwarder = &failingCall{err: client.ErrUnauthorized}
+		}, outcome: "denied_not_connected", reason: reasons.ConnectorNotConnected,
+			message: reasons.Msg(reasons.MsgJobCallNotConnected, "fake__echo", "Fake", "https://tapas.example.org/settings/connections")},
+		{name: "a connector that fails is not a refusal", edit: func(_ *jobs, c *broker.Config) { c.Forwarder = &failingCall{err: client.ErrUpstream} },
+			outcome: "upstream_error", allowed: true},
+		{name: "a connector that times out is not a refusal", edit: func(_ *jobs, c *broker.Config) { c.Forwarder = &failingCall{err: client.ErrTimeout} },
+			outcome: "timeout", allowed: true},
+		{name: "a count that cannot be read is not a refusal", edit: func(j *jobs, _ *broker.Config) { j.runErr = errors.New("disk on fire") },
+			outcome: "upstream_error", allowed: true},
+		{name: "a run that is not the job's is not recorded against it", edit: func(j *jobs, _ *broker.Config) { j.err = store.ErrNotFound },
+			outcome: "denied_token"},
+		{name: "a call that went through", outcome: "ok", allowed: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			f := newFixture(t, options{})
+			j := granted(f.conn)
+			cfg := jobConfig(f, j, allowAll{}, nil)
+			cfg.Now = func() time.Time { return at }
+			if tc.edit != nil {
+				tc.edit(j, &cfg)
+			}
+			f.b = broker.New(cfg)
+			tool := tc.tool
+			if tool == "" {
+				tool = "fake__echo"
+			}
+			res := call(t, f, jobCaller(), tool, `{"text":"secret-payload"}`)
+			rows := callRows(t, f.db)
+			if len(rows) != 1 || rows[0].Allowed != tc.allowed {
+				t.Fatalf("rows %+v, want allowed %v", rows, tc.allowed)
+			}
+			var d map[string]any
+			if err := json.Unmarshal(rows[0].Detail, &d); err != nil {
+				t.Fatal(err)
+			}
+			wantJob := tc.outcome != "denied_token"
+			if d["outcome"] != tc.outcome || (d["job"] == "job-1") != wantJob || (d["run"] == "run-1") != wantJob {
+				t.Fatalf("detail %v", d)
+			}
+			got := j.refusals()
+			if tc.reason == "" {
+				if len(got) != 0 {
+					t.Fatalf("refusals %+v, want none", got)
+				}
+				return
+			}
+			want := []model.RunRefusal{{JobID: "job-1", RunID: "run-1", Attempt: "nightly-run-1-abcde", At: at,
+				Reason: string(tc.reason), Tool: tool, Message: tc.message}}
+			if !reflect.DeepEqual(got, want) || text(t, res) != tc.message {
+				t.Fatalf("refusals\n %+v\nwant\n %+v\nanswer %q", got, want, text(t, res))
+			}
+			for _, r := range got {
+				if strings.Contains(fmt.Sprint(r), "secret-payload") {
+					t.Fatalf("an argument reached a refusal row: %+v", r)
+				}
+			}
+		})
+	}
+}
+
+// editedConnectors reads connectors through Connectors, changing each one
+// BySlug answers with edit, or answering err instead.
+type editedConnectors struct {
+	broker.Connectors
+	edit func(*connectors.Connector)
+	err  error
+}
+
+func (e editedConnectors) BySlug(ctx context.Context, slug string) (connectors.Connector, error) {
+	if e.err != nil {
+		return connectors.Connector{}, e.err
+	}
+	conn, err := e.Connectors.BySlug(ctx, slug)
+	if err == nil && e.edit != nil {
+		e.edit(&conn)
+	}
+	return conn, err
+}
+
+// failingRefusals is a broker.Jobs whose refusal rows cannot be written.
+type failingRefusals struct{ *jobs }
+
+func (failingRefusals) Refuse(context.Context, model.RunRefusal) error {
+	return errors.New("disk full")
+}
+
+// A refusal row that cannot be written leaves the call refused as it was,
+// with its audit row.
+func TestARefusalRowThatCannotBeWrittenKeepsTheAnswer(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name string
+		edit func(*jobs)
+		tool string
+		want string
+	}{
+		{name: "a void grant", edit: func(j *jobs) { j.grant.Void = connectors.VoidJobChanged }, tool: "fake__echo",
+			want: reasons.Msg(reasons.MsgJobCallGrantJobChanged, "fake__echo")},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			f := newFixture(t, options{})
+			j := granted(f.conn)
+			tc.edit(j)
+			f.b = broker.New(jobConfig(f, failingRefusals{j}, allowAll{}, nil))
+			res := call(t, f, jobCaller(), tc.tool, `{}`)
+			if !res.IsError || text(t, res) != tc.want {
+				t.Fatalf("got %+v, want %q", res.Content, tc.want)
+			}
+			if rows := callRows(t, f.db); len(rows) != 1 || rows[0].Allowed {
+				t.Fatalf("rows %+v", rows)
+			}
+		})
+	}
+}
+
+// unauthorizedList is a forwarder whose connector refuses the token when its
+// tools are listed.
+type unauthorizedList struct{ client.Forwarder }
+
+func (unauthorizedList) ListTools(context.Context, client.Target, string) ([]*sdk.Tool, error) {
+	return nil, client.ErrUnauthorized
+}
+
+// notForCaller is a token source whose connector the caller may never use.
+type notForCaller struct{}
+
+func (notForCaller) Token(context.Context, connectors.Connector, string) (string, error) {
+	return "", connectors.ErrNotForCaller
 }

@@ -10,7 +10,10 @@ import (
 	"github.com/nebari-dev/javo/internal/actions"
 	"github.com/nebari-dev/javo/internal/buildinfo"
 	"github.com/nebari-dev/javo/internal/config"
+	"github.com/nebari-dev/javo/internal/executor"
 	"github.com/nebari-dev/javo/internal/gateway/authn"
+	"github.com/nebari-dev/javo/internal/gateway/jobs"
+	"github.com/nebari-dev/javo/internal/gateway/ratelimit"
 )
 
 // mountMCP is the agent endpoint of a binary built with the tag local:
@@ -29,3 +32,13 @@ type connectorBroker = *struct{}
 func newConnectorBroker(Config) connectorBroker { return nil }
 
 func connectorActions(connectorBroker, config.Roles, serviceTokens) []actions.Action { return nil }
+
+// jobActions are none: a job's connector calls need the broker, which a
+// binary built with the tag local leaves out.
+func jobActions(connectorBroker, config.Roles, *jobs.API, bool, *ratelimit.Buckets) []actions.Action {
+	return nil
+}
+
+// runsOnKubernetes is false: a binary built with the tag local runs no job
+// on Kubernetes.
+func runsOnKubernetes(executor.Executor) bool { return false }

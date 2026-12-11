@@ -26,20 +26,29 @@ describe('Work', () => {
     expect(screen.getByText('steps')).toBeTruthy()
   })
 
-  it('spins the mark while pi works, then keeps the same mark and closes it', () => {
+  it('spins its mark while pi works, then keeps the same mark and closes it', () => {
     const { container, rerender } = render(
       <Work>
-        <WorkHeader working workingText="Working…" summary="Thought" />
+        <WorkHeader working workingText="Working…" summary="Thought" mark="thinking" />
       </Work>,
     )
     const mark = container.querySelector('.hub-mark')
     expect(mark?.getAttribute('data-state')).toBe('thinking')
     rerender(
       <Work>
-        <WorkHeader working={false} workingText="Working…" summary="Thought" />
+        <WorkHeader working={false} workingText="Working…" summary="Thought" mark="done" />
       </Work>,
     )
     expect(container.querySelector('.hub-mark')).toBe(mark)
     expect(mark?.getAttribute('data-state')).toBe('done')
+  })
+
+  it('has no mark when the ring is beside the answer', () => {
+    const { container } = render(
+      <Work>
+        <WorkHeader working={false} workingText="Working…" summary="Thought" />
+      </Work>,
+    )
+    expect(container.querySelector('.hub-mark')).toBeNull()
   })
 })

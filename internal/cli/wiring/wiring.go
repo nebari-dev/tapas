@@ -332,6 +332,9 @@ type ConnectorParts struct {
 	// Policy decides every connector call by the rules in
 	// connectors.policy.rulesDir, kept loaded until ctx ends.
 	Policy policy.Checker
+	// JobPolicy decides a job's connector calls by the job's own rules
+	// (the built-in templates); nil in a binary built with the tag local.
+	JobPolicy policy.JobChecker
 }
 
 // Connectors builds the connector parts, sealed with the gateway's
@@ -357,6 +360,11 @@ func Connectors(ctx context.Context, c config.ConnectorsCfg, db *store.Store, se
 	p.Vault = vault.New(vault.Config{DB: db, Seal: seal, OAuth: oauth})
 	p.Registry = connreg.New(connreg.Config{DB: db, Seal: seal, InternalHosts: c.InternalHosts, Connections: p.Vault})
 	p.Policy = connectorPolicy(ctx, c.Policy)
+	jp, err := jobPolicy()
+	if err != nil {
+		return ConnectorParts{}, err
+	}
+	p.JobPolicy = jp
 	return p, nil
 }
 

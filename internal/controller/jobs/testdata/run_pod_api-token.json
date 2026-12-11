@@ -1,0 +1,257 @@
+{
+  "metadata": {
+    "name": "alice-1a2b3c4d-nightly-4e65d3fbe8",
+    "namespace": "javo-apps",
+    "labels": {
+      "javo.nebari.dev/job": "job-1",
+      "javo.nebari.dev/owner": "alice-1a2b3c4d",
+      "javo.nebari.dev/trigger": "manual"
+    },
+    "annotations": {
+      "cronjob.kubernetes.io/instantiate": "manual"
+    },
+    "finalizers": [
+      "javo.nebari.dev/record-run"
+    ]
+  },
+  "spec": {
+    "activeDeadlineSeconds": 86400,
+    "podFailurePolicy": {
+      "rules": [
+        {
+          "action": "Ignore",
+          "onPodConditions": [
+            {
+              "type": "DisruptionTarget",
+              "status": "True"
+            }
+          ]
+        },
+        {
+          "action": "FailJob",
+          "onExitCodes": {
+            "containerName": "app",
+            "operator": "In",
+            "values": [
+              10,
+              11,
+              12,
+              14,
+              15,
+              16,
+              137
+            ]
+          }
+        }
+      ]
+    },
+    "backoffLimit": 2,
+    "template": {
+      "metadata": {
+        "labels": {
+          "javo.nebari.dev/job": "job-1",
+          "javo.nebari.dev/owner": "alice-1a2b3c4d",
+          "javo.nebari.dev/trigger": "manual"
+        },
+        "annotations": {
+          "cluster-autoscaler.kubernetes.io/safe-to-evict-local-volumes": "scratch,tmp"
+        }
+      },
+      "spec": {
+        "volumes": [
+          {
+            "name": "home",
+            "persistentVolumeClaim": {
+              "claimName": "home-alice-1a2b3c4d"
+            }
+          },
+          {
+            "name": "tmp",
+            "emptyDir": {}
+          },
+          {
+            "name": "scratch",
+            "emptyDir": {}
+          },
+          {
+            "name": "javo-run",
+            "emptyDir": {}
+          }
+        ],
+        "initContainers": [
+          {
+            "name": "runner-install",
+            "image": "example.com/javo:9",
+            "command": [
+              "/javo"
+            ],
+            "args": [
+              "runner",
+              "install",
+              "--to",
+              "/javo-run/javo"
+            ],
+            "resources": {},
+            "volumeMounts": [
+              {
+                "name": "javo-run",
+                "mountPath": "/javo-run"
+              }
+            ],
+            "terminationMessagePolicy": "FallbackToLogsOnError",
+            "securityContext": {
+              "capabilities": {
+                "drop": [
+                  "ALL"
+                ]
+              },
+              "readOnlyRootFilesystem": true,
+              "allowPrivilegeEscalation": false
+            }
+          }
+        ],
+        "containers": [
+          {
+            "name": "app",
+            "image": "example.com/lab:1",
+            "command": [
+              "/javo-run/javo"
+            ],
+            "args": [
+              "runner"
+            ],
+            "env": [
+              {
+                "name": "HOME",
+                "value": "/home/user"
+              },
+              {
+                "name": "JAVO_USER",
+                "value": "alice"
+              },
+              {
+                "name": "FORCE_COLOR",
+                "value": "1"
+              },
+              {
+                "name": "CLICOLOR_FORCE",
+                "value": "1"
+              },
+              {
+                "name": "PY_COLORS",
+                "value": "1"
+              },
+              {
+                "name": "XDG_CACHE_HOME",
+                "value": "/scratch/cache"
+              },
+              {
+                "name": "PIP_CACHE_DIR",
+                "value": "/scratch/cache/pip"
+              },
+              {
+                "name": "UV_CACHE_DIR",
+                "value": "/scratch/cache/uv"
+              },
+              {
+                "name": "PIXI_CACHE_DIR",
+                "value": "/scratch/cache/pixi"
+              },
+              {
+                "name": "npm_config_cache",
+                "value": "/scratch/cache/npm"
+              },
+              {
+                "name": "CONDA_PKGS_DIRS",
+                "value": "/scratch/pkgs"
+              },
+              {
+                "name": "CONDA_ENVS_PATH",
+                "value": "/scratch/envs"
+              },
+              {
+                "name": "REPORT_MODE",
+                "value": "full"
+              },
+              {
+                "name": "JAVO_RUN",
+                "value": "{\"Definition\":\"nightly\",\"Engine\":\"papermill\",\"Source\":\"reports/nightly.ipynb\",\"Kernel\":\"python3\",\"Command\":null,\"Params\":[{\"Name\":\"region\",\"Type\":\"string\",\"Value\":\"emea\"},{\"Name\":\"days\",\"Type\":\"integer\",\"Value\":\"7\"}],\"CellTimeout\":3600000000000,\"KeepRuns\":20}"
+              },
+              {
+                "name": "JAVO_RUN_ID",
+                "valueFrom": {
+                  "fieldRef": {
+                    "fieldPath": "metadata.labels['batch.kubernetes.io/job-name']"
+                  }
+                }
+              },
+              {
+                "name": "JAVO_URL",
+                "value": "https://javo.example.com"
+              },
+              {
+                "name": "JAVO_API_URL",
+                "value": "http://javo-gateway.javo-system.svc:80"
+              },
+              {
+                "name": "JAVO_TOKEN",
+                "valueFrom": {
+                  "secretKeyRef": {
+                    "name": "nightly.job-api",
+                    "key": "token"
+                  }
+                }
+              }
+            ],
+            "resources": {},
+            "volumeMounts": [
+              {
+                "name": "home",
+                "mountPath": "/home/user"
+              },
+              {
+                "name": "tmp",
+                "mountPath": "/tmp"
+              },
+              {
+                "name": "scratch",
+                "mountPath": "/scratch"
+              },
+              {
+                "name": "scratch",
+                "mountPath": "/home/user/.cache",
+                "subPath": "cache"
+              },
+              {
+                "name": "javo-run",
+                "mountPath": "/javo-run"
+              }
+            ],
+            "securityContext": {
+              "capabilities": {
+                "drop": [
+                  "ALL"
+                ]
+              },
+              "readOnlyRootFilesystem": false,
+              "allowPrivilegeEscalation": false
+            }
+          }
+        ],
+        "restartPolicy": "Never",
+        "automountServiceAccountToken": false,
+        "securityContext": {
+          "runAsUser": 1000,
+          "runAsGroup": 100,
+          "runAsNonRoot": true,
+          "seccompProfile": {
+            "type": "RuntimeDefault"
+          }
+        },
+        "enableServiceLinks": false
+      }
+    },
+    "ttlSecondsAfterFinished": 3600
+  },
+  "status": {}
+}
