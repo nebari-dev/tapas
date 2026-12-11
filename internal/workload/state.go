@@ -79,6 +79,10 @@ type RunState struct {
 	// the platform's own): it is then Done, and Finished is when.
 	Stopped bool
 
+	// Attempt names the newest attempt the executor can see (the pod's
+	// name on Kubernetes), "" where it has none. Retries reuse Handle, so
+	// this is what tells one attempt from an earlier one.
+	Attempt string
 	// Attempts is how many times the run was tried and can still be seen.
 	// OutOfMemory and Message are about the newest: whether it was stopped
 	// for using too much memory, and what its runner left behind.

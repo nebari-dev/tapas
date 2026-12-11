@@ -3,13 +3,16 @@
 // own API token. Tools are generated from the API document: each read
 // operation is a tool that calls the same API route as the token's owner,
 // and each catalog action is a tool that only proposes the change. There is
-// no tool that applies a change; a person approves it in the browser.
+// no tool that applies a catalog action; a person approves it in the
+// browser.
 //
 // With a Broker (connectors on), connectors' tools are offered too, named
 // <connector>__<tool>. They take the second path: a call goes to the
 // broker, not to an API route, which checks it, forwards a read to the
 // connector with the person's own token, and turns a write into a plan the
-// person approves in the browser.
+// person approves in the browser. A job's connectors token is the one
+// exception: a write on the job's approved list is forwarded, not planned,
+// since it runs under the job's one approved plan.
 package mcp
 
 import (

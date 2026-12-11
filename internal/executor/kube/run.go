@@ -46,6 +46,7 @@ func ObserveRun(s SeenRun) *workload.State {
 	}
 	last := lastPod(s.Pods)
 	if last != nil {
+		run.Attempt = last.Name
 		if t := mainTerminated(last); t != nil {
 			run.OutOfMemory, run.Message = t.Reason == "OOMKilled", t.Message
 		}
@@ -125,12 +126,16 @@ func finishTime(job *batchv1.Job, c *batchv1.JobCondition) time.Time {
 	return c.LastTransitionTime.Time
 }
 
-// lastPod is the newest pod, the one whose outcome counts after retries.
+// lastPod is the newest pod, the one whose outcome counts after retries:
+// the pod created last, the greater name breaking a tie, so the same pods
+// name the same attempt whatever order they were listed in.
 func lastPod(pods []corev1.Pod) *corev1.Pod {
 	var last *corev1.Pod
 	for i := range pods {
-		if last == nil || pods[i].CreationTimestamp.After(last.CreationTimestamp.Time) {
-			last = &pods[i]
+		p := &pods[i]
+		if last == nil || p.CreationTimestamp.After(last.CreationTimestamp.Time) ||
+			p.CreationTimestamp.Equal(&last.CreationTimestamp) && p.Name > last.Name {
+			last = p
 		}
 	}
 	return last

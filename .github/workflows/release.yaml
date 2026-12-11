@@ -23,8 +23,8 @@ env:
   # Go for the javo binaries: the official linux/amd64 release archive and
   # the sha256 go.dev publishes for it; go.mod's toolchain line must name
   # the same version (checked below).
-  GO_VERSION: go1.26.11
-  GO_SHA256: 9849f4e04ee35303714e34fbc3ac8ab44ea3e448a95aa182f91e3b9b79c710ec
+  GO_VERSION: go1.26.12
+  GO_SHA256: 625e6b3f7170876645a980a9c5813c1bba8b3182ba2d06f002b8dcbb599b9f1f
   # The BuildKit daemon that builds the image, and the SBOM scanner it runs,
   # by index digest (DEPENDENCIES.md), instead of the moving tags buildx
   # pulls by default.

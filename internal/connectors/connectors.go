@@ -18,7 +18,8 @@ import (
 
 // ToolMode is how a connector's tool is treated: a read runs at once, a
 // write becomes a plan its owner approves, an off tool is neither listed
-// nor callable.
+// nor callable. A job's write that is on its approved list is not planned
+// per call: it runs under the job's one approved plan.
 type ToolMode string
 
 const (
@@ -44,6 +45,12 @@ const (
 	// RegistrationDynamic: Tapas registered the client (RFC 7591).
 	RegistrationDynamic = "dynamic"
 )
+
+// FramesConnectorID is the id of the built-in Frames connector, which no
+// admin stores: the store makes every stored connector's id, and never this
+// one. A plan records it, and applying the plan checks it again, so it must
+// never change.
+const FramesConnectorID = "builtin-frames"
 
 // Connector is one connector as an admin configured it. It never holds the
 // OAuth client secret: OAuth.SecretStored says whether one is stored.
