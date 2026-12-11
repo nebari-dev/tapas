@@ -227,6 +227,7 @@ const (
 	MsgAIAccessOff     MessageCode = "AIAccessOff"
 	MsgAIAccessBlocked MessageCode = "AIAccessBlocked"
 	MsgAISpendLimit    MessageCode = "AISpendLimit"
+	MsgModelNotAllowed MessageCode = "ModelNotAllowed"
 
 	MsgBackupNotFound      MessageCode = "BackupNotFound"
 	MsgBackupNotHere       MessageCode = "BackupNotHere"
@@ -622,6 +623,7 @@ var messages = map[MessageCode]string{
 	MsgAIAccessOff:         "Your AI access is off. Sign in again to turn it back on.",
 	MsgAIAccessBlocked:     "An admin turned your AI access off. Ask a platform admin to turn it back on.",
 	MsgAISpendLimit:        "You reached your AI spending limit for this month. It starts again on the first of next month (UTC), or a platform admin can raise it.",
+	MsgModelNotAllowed:     "That model is not one you may use. List your models and choose one of them, or ask a platform admin for access.",
 	MsgAdminOnly:           "Only platform admins can do this.",
 	MsgBackupNotFound:      "No database backup with that name.",
 	MsgBackupNotHere:       "This install keeps its data in Postgres. Restore a pg_dump backup with pg_restore, as the Backups page of the admin guide shows.",

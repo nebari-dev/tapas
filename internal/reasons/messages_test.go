@@ -136,6 +136,7 @@ func TestPersonModeAIMessages(t *testing.T) {
 		{code: MsgAIAccessOff, exact: "Your AI access is off. Sign in again to turn it back on."},
 		{code: MsgAIAccessBlocked, mustNotSay: "sign in"},
 		{code: MsgAISpendLimit, mustNotSay: "%"},
+		{code: MsgModelNotAllowed, mustNotSay: "sign in"},
 	} {
 		t.Run(string(tc.code), func(t *testing.T) {
 			got := Msg(tc.code)
