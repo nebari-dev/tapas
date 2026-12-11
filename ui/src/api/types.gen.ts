@@ -4895,9 +4895,17 @@ export type GetAgentStatusErrors = {
      */
     401: ErrorModel;
     /**
+     * Forbidden
+     */
+    403: ErrorModel;
+    /**
      * Internal Server Error
      */
     500: ErrorModel;
+    /**
+     * Service Unavailable
+     */
+    503: ErrorModel;
 };
 
 export type GetAgentStatusError = GetAgentStatusErrors[keyof GetAgentStatusErrors];

@@ -33,6 +33,14 @@ type AgentConfig struct {
 	More []string
 	// Template is the template "Build with pi" starts.
 	Template string
+	// Person, set in person mode only, is the caller's own model list and
+	// default model (the stored list without hidden ids, the default
+	// first); it replaces Model and More for the status route and chat's
+	// model check, and a stored own key is never used. Models is empty and
+	// model "" for a person with no allowed model, and while the coding
+	// agent switch is off. A broker refusal is provider.ErrAccessOff,
+	// ErrAccessBlocked or ErrUnavailable. Nil is shared mode.
+	Person func(ctx context.Context) (models []string, model string, err error)
 }
 
 func (c AgentConfig) model(ctx context.Context) string {
@@ -43,8 +51,16 @@ func (c AgentConfig) model(ctx context.Context) string {
 }
 
 // Models is the models a person on the admin's model may choose from: the
-// agent model in force first, then More. Nil while that is off.
+// agent model in force first, then More. Nil while that is off. In person
+// mode it is the caller's own list (Person), nil when it cannot be read.
 func (c AgentConfig) Models(ctx context.Context) []string {
+	if c.Person != nil {
+		models, _, err := c.Person(ctx)
+		if err != nil {
+			return nil
+		}
+		return models
+	}
 	return model.AgentModels(c.model(ctx), c.More)
 }
 
@@ -86,7 +102,7 @@ func (s *Workspaces) registerAgent(api huma.API) {
 	tag := []string{"ai"}
 	huma.Register(api, huma.Operation{
 		OperationID: "getAgentStatus", Method: http.MethodGet, Path: "/api/ai/agent",
-		Summary: "Where your coding agents get their model", Tags: tag, Errors: []int{http.StatusUnauthorized},
+		Summary: "Where your coding agents get their model", Tags: tag, Errors: []int{http.StatusUnauthorized, http.StatusForbidden, http.StatusServiceUnavailable},
 	}, func(ctx context.Context, _ *struct{}) (*agentStatusOutput, error) {
 		st, err := s.agentStatus(ctx)
 		return &agentStatusOutput{Body: st}, err
@@ -187,6 +203,38 @@ func (s *Workspaces) agentStatus(ctx context.Context) (AgentStatus, error) {
 	st := AgentStatus{Template: c.Template}
 	if t, err := templates.Usable(ctx, s.db.Templates(), s.Roles, u, c.Template); err == nil && t.Spec.AgentModel {
 		st.Available, st.TemplateName = true, t.Spec.DisplayName
+	}
+	if c.Person != nil {
+		// Person mode: the person's own list; their stored key is never used.
+		models, def, err := c.Person(ctx)
+		switch {
+		case errors.Is(err, authn.ErrNoModelCaller):
+			// An app's token without the model capability has no person's
+			// list to ask for: refused as the other personal choices are.
+			return st, problem.New(http.StatusForbidden, reasons.Msg(reasons.MsgAgentBrowserOnly))
+		case errors.Is(err, provider.ErrAccessBlocked):
+			// The model proxy's refusals, in its words; never "sign in
+			// again" for a person an admin blocked.
+			return st, problem.New(http.StatusForbidden, reasons.Msg(reasons.MsgAIAccessBlocked))
+		case errors.Is(err, provider.ErrAccessOff):
+			// They must sign in again: that is mode login, not a 401, which
+			// would read as their Tapas session ending.
+			models, def, err = nil, "", nil
+		case errors.Is(err, provider.ErrUnavailable):
+			return st, problem.New(http.StatusServiceUnavailable, reasons.Msg(reasons.MsgAIAccessUnavailable))
+		case err != nil:
+			return st, problem.Internal("read the person's models", err)
+		}
+		st.Mode = model.AgentModeLogin
+		if def != "" {
+			st.Mode, st.Model, st.Models = model.AgentModePlatform, def, models
+		}
+		if own, err := s.db.AgentSettings().Get(ctx, u.ID); err == nil {
+			st.KeyLast4 = own.KeyLast4
+		} else if !errors.Is(err, store.ErrNotFound) {
+			return st, problem.Internal("read agent settings", err)
+		}
+		return st, nil
 	}
 	own, err := s.db.AgentSettings().Get(ctx, u.ID)
 	switch {
