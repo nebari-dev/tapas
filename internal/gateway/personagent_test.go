@@ -13,11 +13,13 @@ import (
 	"github.com/nebari-dev/javo/internal/auth/token"
 	"github.com/nebari-dev/javo/internal/buildinfo"
 	"github.com/nebari-dev/javo/internal/config"
+	"github.com/nebari-dev/javo/internal/ext/authprovider"
 	"github.com/nebari-dev/javo/internal/gateway/agenttoken"
 	"github.com/nebari-dev/javo/internal/gateway/apitest"
 	"github.com/nebari-dev/javo/internal/gateway/apps"
 	"github.com/nebari-dev/javo/internal/gateway/gatewaytest"
 	"github.com/nebari-dev/javo/internal/model"
+	"github.com/nebari-dev/javo/internal/reasons"
 	"github.com/nebari-dev/javo/internal/store"
 	"github.com/nebari-dev/javo/internal/workload"
 )
@@ -36,6 +38,13 @@ type agentJSON struct {
 // agentOff is set, as with ai.agent.enabled false.
 func personAgentFixture(t *testing.T, person, agentOff bool) (*apitest.Fixture, map[string]*fakeBridge) {
 	t.Helper()
+	return personAgentFixtureWith(t, person, agentOff, &modelMinter{})
+}
+
+// personAgentFixtureWith is personAgentFixture with minter as the identity
+// provider the broker mints from in person mode.
+func personAgentFixtureWith(t *testing.T, person, agentOff bool, minter *modelMinter) (*apitest.Fixture, map[string]*fakeBridge) {
+	t.Helper()
 	cfg := &config.AICfg{Enabled: true, Provider: "openai", Model: "pack/default", BaseURL: "http://pack.invalid/v1"}
 	o := apitest.Options{AIConfigKey: adminKey, AIConfig: cfg, AIBuild: openai.New}
 	admin := apitest.AgentModel("pack/default")
@@ -46,7 +55,7 @@ func personAgentFixture(t *testing.T, person, agentOff bool) (*apitest.Fixture, 
 	if person {
 		cfg.Identity = "person"
 		cfg.Person = config.AIPersonCfg{Service: modelService, KeyManagerURL: "http://key-manager.invalid", HiddenModels: []string{modelHidden}}
-		o.AgentTokens = &modelMinter{}
+		o.AgentTokens = minter
 		o.AgentTokenServices = []agenttoken.Service{{Name: modelService, Audience: modelAudience, Scope: "openid", MinScope: token.ScopeRead}}
 		// The key manager is never reached: a stored row, or none, decides.
 		// It answers an error, so a background refresh stores no row.
@@ -159,8 +168,10 @@ func TestPersonModeNeverAnswersOwnKey(t *testing.T) {
 		// own model, which a binary built with the tag local does not have.
 		platformDefault bool
 	}{
-		{"person, agent off, a row", true, true, []string{"gpt-4o"}, "platform", false},
-		{"person, agent off, no row", true, true, nil, "platform", true},
+		// The coding agent switch off is login in person mode too, as in
+		// shared mode and as the pods have it (user, 2026-12-11).
+		{"person, agent off, a row", true, true, []string{"gpt-4o"}, "login", false},
+		{"person, agent off, no row", true, true, nil, "login", true},
 		{"person, agent on, a row", true, false, []string{"gpt-4o"}, "platform", false},
 		{"shared, agent off: the own key still works", false, true, nil, "own", false},
 	} {
@@ -249,6 +260,64 @@ func TestPersonModeAgentStatusRefusesAnAppTokenWithoutModelCaps(t *testing.T) {
 			w := f.Bearer("GET", "/api/ai/agent", "", f.AppToken(app, token.ScopeRead), nil)
 			if w.Code != tc.status {
 				t.Fatalf("%d %s, want %d", w.Code, w.Body, tc.status)
+			}
+		})
+	}
+}
+
+// GET /api/ai/agent in person mode asks the broker before the person's
+// list, as the model proxy does, so a person who must sign in again or is
+// blocked starts no list refresh: their stored list is fresh and would
+// answer platform if it were read. Must sign in again is mode login (not a
+// 401, which the UI reads as an ended session); blocked by an admin is 403
+// and the provider not answering 503, with the model proxy's words.
+func TestPersonModeAgentStatusAsksTheBrokerFirst(t *testing.T) {
+	ctx := context.Background()
+	alice := apitest.LocalAlice()
+	admin := model.Actor{Person: alice}
+	for _, tc := range []struct {
+		name   string
+		before func(t *testing.T, f *apitest.Fixture, m *modelMinter)
+		code   int
+		mode   string
+		msg    reasons.MessageCode
+	}{
+		{name: "signed in", before: func(*testing.T, *apitest.Fixture, *modelMinter) {}, code: http.StatusOK, mode: "platform"},
+		{name: "self-revoked: login", before: func(t *testing.T, f *apitest.Fixture, _ *modelMinter) {
+			if err := f.AgentTokens.Revoke(ctx, admin, alice); err != nil {
+				t.Fatal(err)
+			}
+		}, code: http.StatusOK, mode: "login"},
+		{name: "blocked: 403", before: func(t *testing.T, f *apitest.Fixture, _ *modelMinter) {
+			if err := f.AgentTokens.Block(ctx, admin, alice); err != nil {
+				t.Fatal(err)
+			}
+		}, code: http.StatusForbidden, msg: reasons.MsgAIAccessBlocked},
+		{name: "the provider cannot mint: 503", before: func(_ *testing.T, _ *apitest.Fixture, m *modelMinter) {
+			m.fail(authprovider.ErrUnavailable)
+		}, code: http.StatusServiceUnavailable, msg: reasons.MsgAIAccessUnavailable},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			m := &modelMinter{}
+			f, _ := personAgentFixtureWith(t, true, false, m)
+			keep(t, f, alice, []string{"gpt-4o"})
+			tc.before(t, f, m)
+			w := f.Do("GET", "/api/ai/agent", "", f.LoginAlice())
+			if w.Code != tc.code {
+				t.Fatalf("status %d %s, want %d", w.Code, w.Body, tc.code)
+			}
+			if tc.msg != "" {
+				if !strings.Contains(w.Body.String(), reasons.Msg(tc.msg)) {
+					t.Fatalf("body %s, want %q", w.Body, reasons.Msg(tc.msg))
+				}
+				return
+			}
+			s := apitest.Decode[agentJSON](t, w)
+			if s.Mode != tc.mode {
+				t.Fatalf("mode %+v, want %s", s, tc.mode)
+			}
+			if tc.mode == "login" && (s.Model != "" || len(s.Models) != 0) {
+				t.Fatalf("a model for a person who must sign in again: %+v", s)
 			}
 		})
 	}

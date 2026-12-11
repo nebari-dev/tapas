@@ -149,7 +149,7 @@ func (o *controllerOptions) run(ctx context.Context, common *commonFlags, platfo
 func (o *controllerOptions) appReconciler(common *commonFlags, platform config.Platform, db *store.Store, appSizes sizes.Catalog) *workspace.Reconciler {
 	return &workspace.Reconciler{
 		Store:        db,
-		PersonModels: wiring.AgentPodModels(platform.AI, db, aisettings.PlatformModelOf(db, platform.AI)),
+		PersonModels: wiring.AgentPodModels(platform.AI, db, aisettings.AgentModelOf(db, platform.AI)),
 		ReadyTimeout: o.readyTimeout, PublicHost: common.publicHost, Sizes: appSizes,
 		UIDMode: platform.Identity.UIDMode, Exposure: wiring.Exposure(platform),
 		Tokens:     &token.DBStore{Tokens: db.Tokens()},

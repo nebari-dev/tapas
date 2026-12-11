@@ -37,7 +37,9 @@ type AgentConfig struct {
 	// default model (the stored list without hidden ids, the default
 	// first); it replaces Model and More for the status route and chat's
 	// model check, and a stored own key is never used. Models is empty and
-	// model "" for a person with no allowed model. Nil is shared mode.
+	// model "" for a person with no allowed model, and while the coding
+	// agent switch is off. A broker refusal is provider.ErrAccessOff,
+	// ErrAccessBlocked or ErrUnavailable. Nil is shared mode.
 	Person func(ctx context.Context) (models []string, model string, err error)
 }
 
@@ -100,7 +102,7 @@ func (s *Workspaces) registerAgent(api huma.API) {
 	tag := []string{"ai"}
 	huma.Register(api, huma.Operation{
 		OperationID: "getAgentStatus", Method: http.MethodGet, Path: "/api/ai/agent",
-		Summary: "Where your coding agents get their model", Tags: tag, Errors: []int{http.StatusUnauthorized, http.StatusForbidden},
+		Summary: "Where your coding agents get their model", Tags: tag, Errors: []int{http.StatusUnauthorized, http.StatusForbidden, http.StatusServiceUnavailable},
 	}, func(ctx context.Context, _ *struct{}) (*agentStatusOutput, error) {
 		st, err := s.agentStatus(ctx)
 		return &agentStatusOutput{Body: st}, err
@@ -205,12 +207,22 @@ func (s *Workspaces) agentStatus(ctx context.Context) (AgentStatus, error) {
 	if c.Person != nil {
 		// Person mode: the person's own list; their stored key is never used.
 		models, def, err := c.Person(ctx)
-		if errors.Is(err, authn.ErrNoModelCaller) {
+		switch {
+		case errors.Is(err, authn.ErrNoModelCaller):
 			// An app's token without the model capability has no person's
 			// list to ask for: refused as the other personal choices are.
 			return st, problem.New(http.StatusForbidden, reasons.Msg(reasons.MsgAgentBrowserOnly))
-		}
-		if err != nil {
+		case errors.Is(err, provider.ErrAccessBlocked):
+			// The model proxy's refusals, in its words; never "sign in
+			// again" for a person an admin blocked.
+			return st, problem.New(http.StatusForbidden, reasons.Msg(reasons.MsgAIAccessBlocked))
+		case errors.Is(err, provider.ErrAccessOff):
+			// They must sign in again: that is mode login, not a 401, which
+			// would read as their Tapas session ending.
+			models, def, err = nil, "", nil
+		case errors.Is(err, provider.ErrUnavailable):
+			return st, problem.New(http.StatusServiceUnavailable, reasons.Msg(reasons.MsgAIAccessUnavailable))
+		case err != nil:
 			return st, problem.Internal("read the person's models", err)
 		}
 		st.Mode = model.AgentModeLogin

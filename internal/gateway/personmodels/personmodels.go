@@ -224,13 +224,19 @@ func Ordered(platform string, stored []string, found bool, hidden []string) (mod
 
 // PodModels is the owner's models and default for an agent app's pod
 // (workspace.Reconciler.PersonModels): Ordered over their stored row in
-// rows, without hidden, and the platform default (platform, read at each
-// call). It only reads the store; the gateway keeps the list fresh.
-func PodModels(rows *store.PersonModels, hidden []string, platform func(ctx context.Context) (string, error)) func(ctx context.Context, owner string) ([]string, string, error) {
+// rows, without hidden, and the coding agents' model in force (agent, read
+// at each call, aisettings.AgentModelOf). While that is "" (the agent
+// switch off) every owner has no model, so the pod is in mode login, as
+// GET /api/ai/agent answers. It only reads the store; the gateway keeps
+// the list fresh.
+func PodModels(rows *store.PersonModels, hidden []string, agent func(ctx context.Context) (string, error)) func(ctx context.Context, owner string) ([]string, string, error) {
 	return func(ctx context.Context, owner string) ([]string, string, error) {
-		def, err := platform(ctx)
+		def, err := agent(ctx)
 		if err != nil {
 			return nil, "", err
+		}
+		if def == "" {
+			return []string{}, "", nil
 		}
 		var stored []string
 		row, err := rows.Get(ctx, owner)

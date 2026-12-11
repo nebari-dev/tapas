@@ -4430,6 +4430,10 @@ export type GetAgentStatusErrors = {
      * Internal Server Error
      */
     500: ErrorModel;
+    /**
+     * Service Unavailable
+     */
+    503: ErrorModel;
 };
 
 export type GetAgentStatusError = GetAgentStatusErrors[keyof GetAgentStatusErrors];

@@ -358,7 +358,9 @@ func NewServer(cfg Config) *Server {
 	}
 	if cfg.PersonModels != nil {
 		wirePersonMode(cfg)
-		cfg.Agent.Person = personAgentModels(cfg.PersonModels, platformModel(cfg.AISettings))
+		cfg.Agent.Person = personAgentModels(
+			modelCredentials{Tokens: cfg.AgentTokens, Service: cfg.PersonModels.Service, Source: cfg.PersonModels},
+			agentModel(cfg.Agent.Model))
 	}
 	trust := apps.TrustPolicy{Config: cfg.TrustedAgents, DB: cfg.Store}
 	a := &authn.Authenticator{

@@ -39,10 +39,11 @@ func (p personCredentials) Models(ctx context.Context, person string) ([]string,
 	return p.now(ctx).Models(ctx, person)
 }
 
-// platformModel is the platform default model of the AI settings in force:
-// the coding agents' model while they have one, else the model the AI
-// features use; "" while there is none (no settings, or they cannot be
-// read).
+// platformModel is the platform default model of the AI settings in force,
+// for the AI features (ai.Service) and the model proxy's credentials: the
+// coding agents' model while they have one, else the model the AI features
+// use; "" while there is none (no settings, or they cannot be read). The
+// agent surfaces use agentModel, which has no fallback.
 func platformModel(live *aisettings.Live) func(ctx context.Context) string {
 	return func(ctx context.Context) string {
 		if live == nil {
@@ -59,21 +60,51 @@ func platformModel(live *aisettings.Live) func(ctx context.Context) string {
 	}
 }
 
+// agentModel is the coding agents' model in force, from model
+// (apps.AgentConfig.Model, which the gateway command sets to
+// aisettings.Live.AgentModel): the agent surfaces' platform default in
+// person mode, the one shared mode's status reads too, with no fallback to
+// the AI features' model, so the agent switch off is "" there as it is for
+// the model proxy and the pods (aisettings.AgentModelOf). nil is "".
+func agentModel(model func(ctx context.Context) string) func(ctx context.Context) string {
+	return func(ctx context.Context) string {
+		if model == nil {
+			return ""
+		}
+		return model(ctx)
+	}
+}
+
 // personAgentModels is apps.AgentConfig.Person: the caller's models and
-// default, by personmodels.Allowed over their stored list (which starts a
-// background refresh when it is missing or old), the default first.
-func personAgentModels(src *personmodels.Source, platform func(ctx context.Context) string) func(ctx context.Context) ([]string, string, error) {
+// default, by personmodels.Ordered over their stored list and the coding
+// agents' model (agent), the default first. While agent is "" (the switch
+// off) it is no model, mode login, and reads nothing more. Otherwise it
+// asks the broker first, as modelCredentials does, so a person who must
+// sign in again or is blocked gets that refusal (provider.ErrAccessOff,
+// ErrAccessBlocked, ErrUnavailable) and starts no list refresh; then it
+// reads the list (which starts a background refresh when it is missing or
+// old).
+func personAgentModels(m modelCredentials, agent func(ctx context.Context) string) func(ctx context.Context) ([]string, string, error) {
 	return func(ctx context.Context) ([]string, string, error) {
-		r, _, err := authn.ModelRequest(ctx, src.Service)
+		r, _, err := authn.ModelRequest(ctx, m.Service)
 		if err != nil {
 			return nil, "", fmt.Errorf("person models: %w", err)
 		}
-		list, found, err := src.For(ctx, r)
+		def := agent(ctx)
+		if def == "" {
+			return []string{}, "", nil
+		}
+		if issued, err := m.Tokens.Token(ctx, r); err != nil {
+			return nil, "", m.refusal(ctx, r.Person, err)
+		} else if issued.Token == "" {
+			return nil, "", fmt.Errorf("person models: the broker issued an empty token: %w", provider.ErrUnavailable)
+		}
+		list, found, err := m.Source.For(ctx, r)
 		if err != nil {
 			return nil, "", fmt.Errorf("person models: %w", err)
 		}
-		models, def := personmodels.Ordered(platform(ctx), list, found, src.Hidden)
-		return models, def, nil
+		models, model := personmodels.Ordered(def, list, found, m.Source.Hidden)
+		return models, model, nil
 	}
 }
 

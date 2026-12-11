@@ -5,9 +5,14 @@ import (
 	"encoding/json"
 	"strings"
 	"testing"
+	"time"
 
 	corev1 "k8s.io/api/core/v1"
+	"k8s.io/utils/ptr"
 
+	"github.com/nebari-dev/javo/internal/ai/aisettings"
+	"github.com/nebari-dev/javo/internal/config"
+	"github.com/nebari-dev/javo/internal/gateway/personmodels"
 	"github.com/nebari-dev/javo/internal/model"
 	"github.com/nebari-dev/javo/internal/store"
 )
@@ -191,6 +196,58 @@ func TestAgentAppGetsTheOwnersModels(t *testing.T) {
 			}
 			if base, _ := plainEnv(pod, "JAVO_AGENT_BASE_URL"); !strings.HasSuffix(base, "/api/ai/openai/v1") {
 				t.Errorf("JAVO_AGENT_BASE_URL = %q, want the gateway's", base)
+			}
+		})
+	}
+}
+
+// In person mode the pod follows the coding agent switch, as GET
+// /api/ai/agent does: with ai.agent.enabled false the owner's app is in
+// mode login (no model, address or key) even with a stored list and an own
+// key; with it on the stored list applies. Built as the controller command
+// builds it: personmodels.PodModels over aisettings.AgentModelOf.
+func TestAgentAppFollowsTheAgentSwitchInPersonMode(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name      string
+		agentOff  bool
+		wantMode  string
+		wantModel string
+	}{
+		{name: "agent on: the stored list", wantMode: model.AgentModePlatform, wantModel: "pack/default"},
+		{name: "agent off: login", agentOff: true, wantMode: model.AgentModeLogin},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c := config.AICfg{Enabled: true, Provider: "openai", Model: "pack/default", BaseURL: "http://llm.pack.svc/v1", Identity: "person"}
+			if tc.agentOff {
+				c.Agent.Enabled = ptr.To(false)
+			}
+			fx := newEnv(t, func(r *Reconciler) {
+				r.PersonModels = personmodels.PodModels(r.Store.PersonModels(), nil, aisettings.AgentModelOf(r.Store, c))
+			})
+			fx.newAgentTemplate(t, "pi-sw")
+			alice := fx.signedIn(t, "alice-sw")
+			if err := fx.db.PersonModels().Put(bg, store.PersonModelList{Person: alice, Models: []string{"gpt-4o", "pack/default"}, FetchedAt: time.Now()}); err != nil {
+				t.Fatal(err)
+			}
+			fx.putSecret(t, alice, model.AgentKeySecret, testValue)
+			if err := fx.db.AgentSettings().Put(bg, store.AgentSetting{Owner: alice, BaseURL: "https://llm.example.com/v1", Model: "vendor/m1", KeyLast4: "0451"}); err != nil {
+				t.Fatal(err)
+			}
+			app := fx.newApp(t, "ws-pi-sw", alice, "pi-sw")
+			pod := fx.appPod(t, app.ObjectName(), "pod", func(p *corev1.Pod) bool { return len(p.Spec.Containers) > 0 })
+			if got, _ := plainEnv(pod, "JAVO_AGENT_MODE"); got != tc.wantMode {
+				t.Errorf("JAVO_AGENT_MODE = %q, want %q", got, tc.wantMode)
+			}
+			if got, _ := plainEnv(pod, "JAVO_AGENT_MODEL"); got != tc.wantModel {
+				t.Errorf("JAVO_AGENT_MODEL = %q, want %q", got, tc.wantModel)
+			}
+			if tc.wantMode == model.AgentModeLogin {
+				for _, n := range []string{"JAVO_AGENT_MODEL", "JAVO_AGENT_MODELS", "JAVO_AGENT_BASE_URL", "JAVO_AGENT_KEY"} {
+					if _, ok := plainEnv(pod, n); ok || secretEnv(pod, n) != nil {
+						t.Errorf("%s is set with the agent off", n)
+					}
+				}
 			}
 		})
 	}
