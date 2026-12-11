@@ -233,6 +233,16 @@ func (s *API) Register(api huma.API) {
 		Errors: []int{http.StatusNotFound, http.StatusConflict},
 	}), s.delete)
 	huma.Register(api, tagged(huma.Operation{
+		OperationID: "removeJobConnectors", Method: http.MethodDelete, Path: "/api/jobs/{name}/connectors",
+		Summary: "Remove a job's connector calls (browser session only)",
+		Description: "Only the job's owner, signed in in the browser, with no plan: taking access away needs no approval. " +
+			"No API token can, not even a coding agent's own, so this answers 403 to any token; a platform admin gets 403 too. " +
+			"Answers 204 whether or not the job had any. From the next run on the job makes no connector calls; " +
+			"a run already going has its calls refused.",
+		DefaultStatus: http.StatusNoContent, Security: authn.SessionOnly,
+		Errors: []int{http.StatusForbidden, http.StatusNotFound, http.StatusConflict},
+	}), s.removeConnectors)
+	huma.Register(api, tagged(huma.Operation{
 		OperationID: "previewSchedule", Method: http.MethodPost, Path: "/api/schedule/preview",
 		Summary: "Upcoming run times of a schedule, as the cluster will run them", Errors: []int{http.StatusUnprocessableEntity},
 	}), s.preview)
@@ -369,7 +379,49 @@ func (s *API) detail(ctx context.Context, job *model.Job) (*jobOutput, error) {
 	out.Body.Env = envvars.View(ctx, job.Owner, job.Spec.Env, bound)
 	out.Body.Environment = environments.ViewOf(job.Spec.Environment)
 	out.Body.Size, out.Body.Resources = s.Shown(job.Size, job.Resources)
+	void, err := GrantVoid(ctx, s.DB, job)
+	if err != nil {
+		return nil, problem.Internal("check job grant", err)
+	}
+	out.Body.Connectors = connectorsView(job.Connectors, void)
 	return out, nil
+}
+
+// removeConnectors removes the job's call list with no plan: taking access
+// away needs no approval (Q49). Only the owner may, in the browser: any API
+// token is refused here as by sessionOnlyRoutes, and a platform admin, who
+// reaches the job with ?owner=, is refused too. A job with no list answers
+// the same 204, writing nothing.
+func (s *API) removeConnectors(ctx context.Context, in *jobNameInput) (*struct{}, error) {
+	return s.removeConnectorsWith(ctx, in, nil)
+}
+
+// removeConnectorsWith is removeConnectors, running between, when set,
+// after its checks and before it writes: a test's way into that moment.
+func (s *API) removeConnectorsWith(ctx context.Context, in *jobNameInput, between func()) (*struct{}, error) {
+	if authn.NoTokens(ctx) != nil {
+		return nil, problem.New(http.StatusForbidden, reasons.Msg(reasons.MsgJobConnectorsSessionOnly))
+	}
+	job, err := s.authorized(ctx, in.Owner, in.Name)
+	if err != nil {
+		return nil, err
+	}
+	if job.Owner != authn.User(ctx).ID {
+		return nil, problem.New(http.StatusForbidden, reasons.Msg(reasons.MsgJobConnectorsOwnerOnly))
+	}
+	if between != nil {
+		between()
+	}
+	_, err = s.DB.Jobs().DropConnectors(ctx, authn.Actor(ctx), job.ID, job.Version)
+	switch {
+	case errors.Is(err, store.ErrNotFound):
+		return nil, errJobNotFound()
+	case errors.Is(err, store.ErrConflict):
+		return nil, errJobChanged()
+	case err != nil:
+		return nil, problem.Internal("remove job connectors", err)
+	}
+	return nil, nil
 }
 
 // setSize changes the size the job's runs get, from the next run on, with

@@ -66,7 +66,7 @@ Copied verbatim from the spec.
 | 8 | Connector call tracing | tapas | #192 | Slice 7 | 10 |
 | 9 | The broker enforces a job's grant | tapas | #200 | Slice 8 | 3, 4, 5, 9, 10 |
 | 10 | The gateway admits a job's connector token | tapas | #201 | Slice 9 | 4, 6 |
-| 11 | Plan action `job-connectors` | tapas | tapas#11 | Slice 10 | 1, 6, 7 |
+| 11 | Plan action `job-connectors` | tapas | #221 | Slice 10 | 1, 6, 7 |
 | 12 | Job page data and removing the call list | tapas | tapas#12 | Slice 11 | 1, 6 |
 | 13 | The run's pod gets the helper | tapas | tapas#13 | Slice 12 | 2, 11 |
 | 14 | Refusals decide the run's outcome | tapas | tapas#14 | Slice 13 | 4, 8 |
@@ -600,7 +600,7 @@ Merge order: tapas#1 -> tapas#2 -> ... -> tapas#18 (one stack; nothing merges be
 
 ## Slice 12: Job page data and removing the call list
 **Goal:** `GET /api/jobs/{name}` shows a job's calls, rules, examples and whether the grant still holds, and the owner can remove the call list from a browser session with no plan.
-**Repos / branches:** tapas: `slice/job-connectors-12-job-api` (base: `slice/job-connectors-11-plan-action`)
+**Repos / branches:** tapas: `slice/job-connectors-12-job-api` (base: `slice/job-connectors-11-plan-action`, #221)
 **PRs:** tapas#12 "Job API: show and remove connector calls"
 **Depends on:** Slice 11
 **Contracts touched:** `GET /api/jobs/{name}` `JobDetail` gains `connectors`, `DELETE /api/jobs/{name}/connectors` (browser session only), `authn.sessionOnlyRoutes` gains the job connectors path
@@ -611,6 +611,10 @@ Merge order: tapas#1 -> tapas#2 -> ... -> tapas#18 (one stack; nothing merges be
 |---|---|---|
 | unit | `go test -count=1 ./internal/gateway/...` | ok, `parity_test.go` included |
 | openapi | `make openapi && cd ui && pnpm gen:api && pnpm typecheck` | ok; generated diff committed |
+
+**Evidence (2026-12-10, on fdf49bba plus staged Task 19):** unit: `go test -count=1 ./internal/gateway/...` ok, `parity_test.go` included and unchanged. openapi: `make openapi && cd ui && pnpm gen:api && pnpm typecheck` ok, regenerated files match the staged ones. local: `make test-local` exit 0. Task 19 review (opus): spec compliant, 0 Critical, 0 Important; the detail never carries the plan handle or stored email; `valid` comes from `GrantVoid` per read and an error is a 500; the DELETE refuses every token before its scope and in the handler, and a probe of path and method variants found no bypass; a `PUT` with `connectors` is 422 with the list unchanged. Minors fixed: tests table-driven, the 409 branch tested, contracts list.
+
+**Checkpoint review:** (fable-reviewer, 2026-12-10) C1 major, block: `recipient-is-owner` examples in the detail carry the owner's address, against "never the stored email"; owner decided Q85 (show examples as approved, no `ownerEmail` field), pinned by a test with a real `recipient-is-owner` example. C2 minor: the DELETE can answer 409 when the job was saved meanwhile; recorded. Holds up: the session-only boundary in both layers with path variants, owner-only, one source for validity (`GrantVoid` in the detail and the broker), the controller's token revocation through `JobTokenWanted`, and Journey 6's direct write refused.
 
 ### Task 19: `JobDetail.connectors` and `DELETE .../connectors`
 **Rating:** complex
@@ -927,3 +931,7 @@ Merge order: tapas#1 -> tapas#2 -> ... -> tapas#18 (one stack; nothing merges be
 | 11 | 17 | Brief: tests through `apitest` over HTTP | `apitest.Fixture.JobsAPI()`/`As()` test seam until Task 18 wires the routes | The action is not reachable over HTTP until Task 18 | n/a |
 | 11 | 18 | Slice 11 `Contracts touched` lists three contracts | `connectors.Caller` gains `Trusted`, set in `connectorCaller` (contracts.md updated) | The API-token check exempts trusted agents, as the jobs routes do (Q83) | n/a (additive) |
 | 11 | 16 | Refusal kinds as they were | New `broker.RefusedUnsupported`, 409 in `refusedStatus` | Connectors off and jobs not on Kubernetes are not the proposal's fault | n/a (additive) |
+| 12 | 19 | Spec 374: the detail never holds the stored email | `recipient-is-owner` examples name the owner's address as approved; no `ownerEmail` field | The examples are what the owner approved (Q85) | yes (2026-12-10, Q85) |
+| 12 | 19 | Spec 376: DELETE answers 204 | Also 409 `MsgJobChanged` when the version moved between read and write | `DropConnectors(..., version)` refuses a stale write; nothing removed, the owner retries | n/a (spec updated) |
+| 12 | 19 | No message codes named for the DELETE's refusals | `MsgJobConnectorsSessionOnly`, `MsgJobConnectorsOwnerOnly` | Existing owner-only messages speak of secrets or proposing | n/a (additive) |
+| 12 | 19 | Tests in `jobs_test.go` | `connectors_test.go` and `connectors_conflict_test.go` (package `jobs_test`) | `jobs_test.go` is the internal package and cannot import `apitest` | n/a |

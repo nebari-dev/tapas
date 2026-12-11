@@ -687,3 +687,50 @@ func TestLiveCallerTellsATokenPausedBySignInAgeFromOtherRefusals(t *testing.T) {
 		})
 	}
 }
+
+// Removing a job's call list is the only job connectors change, and only
+// a browser session may make it; reading the job is not one.
+func TestIsJobConnectorsChangeIsAWriteOfAJobsCallList(t *testing.T) {
+	for _, tc := range []struct {
+		method, path string
+		want         bool
+	}{
+		{"DELETE", "/api/jobs/nightly/connectors", true},
+		{"DELETE", "/api/jobs/{name}/connectors", true},
+		{"DELETE", "/api/jobs//nightly/connectors/", true},
+		{"DELETE", "api/jobs/x/../nightly/connectors", true},
+		{"PUT", "/api/jobs/nightly/connectors", true},
+		{"POST", "/api/jobs/nightly/connectors", true},
+		{"GET", "/api/jobs/nightly/connectors", false},
+		{"HEAD", "/api/jobs/nightly/connectors", false},
+		{"DELETE", "/api/jobs/nightly", false},
+		{"DELETE", "/api/jobs/connectors", false},
+		{"DELETE", "/api/jobs//connectors", false},
+		{"DELETE", "/api/jobs/nightly/connectors/x", false},
+		{"DELETE", "/api/jobs/nightly/connectorsx", false},
+		{"DELETE", "/api/workspaces/nightly/connectors", false},
+	} {
+		if got := authn.IsJobConnectorsChange(tc.method, tc.path); got != tc.want {
+			t.Errorf("IsJobConnectorsChange(%s, %s) = %v, want %v", tc.method, tc.path, got, tc.want)
+		}
+	}
+}
+
+// Every API token gets the job connectors refusal on the route, before its
+// scope is asked.
+func TestSessionOnlyRefusalNamesTheJobConnectorsRoute(t *testing.T) {
+	for _, tc := range []struct {
+		method, path string
+		want         reasons.MessageCode
+		ok           bool
+	}{
+		{"DELETE", "/api/jobs/{name}/connectors", reasons.MsgJobConnectorsSessionOnly, true},
+		{"DELETE", "/api/jobs/nightly/connectors", reasons.MsgJobConnectorsSessionOnly, true},
+		{"GET", "/api/jobs/nightly", "", false},
+		{"DELETE", "/api/jobs/nightly", "", false},
+	} {
+		if got, ok := authn.SessionOnlyRefusal(tc.method, tc.path); got != tc.want || ok != tc.ok {
+			t.Errorf("SessionOnlyRefusal(%s, %s) = %q, %v; want %q, %v", tc.method, tc.path, got, ok, tc.want, tc.ok)
+		}
+	}
+}

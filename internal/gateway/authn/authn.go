@@ -473,6 +473,7 @@ var sessionOnlyRoutes = []struct {
 	{anyMethod(IsAgentAccess), reasons.MsgAgentAccessSessionOnly},
 	{IsConnectorChange, reasons.MsgConnectorChangeSessionOnly},
 	{anyMethod(IsMemoryDelete), reasons.MsgMemoryDeleteSessionOnly},
+	{IsJobConnectorsChange, reasons.MsgJobConnectorsSessionOnly},
 }
 
 // anyMethod is the route matcher of match, which matches by path alone.
@@ -981,6 +982,24 @@ func IsConnectorChange(method, p string) bool {
 	}
 	p = path.Clean("/" + p)
 	return p == connectorsAdminRoute || strings.HasPrefix(p, connectorsAdminRoute+"/")
+}
+
+// IsJobConnectorsChange is true for a write to a job's call list,
+// /api/jobs/<name>/connectors, which only its owner signed in in the
+// browser may make: no token, not even a coding agent's own, can take a
+// job's connector access away or change it outside an approved plan (Q49).
+// The path is cleaned first, as IsPlanDecision does; OpenAPI path
+// templates ({name}) match too. A read (GET or HEAD) is not a change.
+func IsJobConnectorsChange(method, p string) bool {
+	if method == http.MethodGet || method == http.MethodHead {
+		return false
+	}
+	rest, ok := strings.CutPrefix(path.Clean("/"+p), "/api/jobs/")
+	if !ok {
+		return false
+	}
+	name, verb, ok := strings.Cut(rest, "/")
+	return ok && name != "" && verb == "connectors"
 }
 
 // NoTokens refuses a request made with any API token: for the routes only a

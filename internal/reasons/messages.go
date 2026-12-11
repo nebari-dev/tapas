@@ -442,6 +442,10 @@ const (
 	// MsgJobPlanTooOften: one person proposed more job-connectors plans
 	// than the rate limit lets through (Q43, Q56).
 	MsgJobPlanTooOften MessageCode = "JobPlanTooOften"
+	// Removing a job's call list (DELETE /api/jobs/{name}/connectors, Q49):
+	// only its owner, and only in a browser session.
+	MsgJobConnectorsSessionOnly MessageCode = "JobConnectorsSessionOnly"
+	MsgJobConnectorsOwnerOnly   MessageCode = "JobConnectorsOwnerOnly"
 
 	// Environments picked from an environment manager (internal/ext/envsource).
 	MsgEnvironmentsOff        MessageCode = "EnvironmentsOff"
@@ -859,6 +863,8 @@ var messages = map[MessageCode]string{
 	MsgJobPlanTargetName:                  "The plan's target %q is not the name %q this display name gives the new job. Use that name as the target, or another display name.",
 	MsgJobPlanAgentAPIToken:               "A coding agent cannot propose a job on template %q: its runs get an API token that acts as you. Make the job yourself, in the browser or with your own token, or use a template whose runs get none.",
 	MsgJobPlanTooOften:                    "Too many jobs that call connectors were proposed in a short time. Wait a few seconds, then try again.",
+	MsgJobConnectorsSessionOnly:           "Only the job's owner, signed in in the browser, can remove its connector calls. No API token can, not even an agent's own.",
+	MsgJobConnectorsOwnerOnly:             "Only the job's owner can remove its connector calls.",
 
 	MsgEnvironmentsOff:        "Environments are not set up on this platform.",
 	MsgEnvironmentUnknown:     "That environment was not found: it is not yours or shared with you, or it has no version yet.",
