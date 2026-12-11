@@ -212,6 +212,41 @@ func Allowed(platform string, stored []string, found bool, hidden []string) (mod
 	return models, model
 }
 
+// Ordered is Allowed with the default model first: the list a status route,
+// chat's model check and an agent pod offer, and the model they default to.
+func Ordered(platform string, stored []string, found bool, hidden []string) (models []string, model string) {
+	models, model = Allowed(platform, stored, found, hidden)
+	if model != "" {
+		_, models = Default(model, models)
+	}
+	return models, model
+}
+
+// PodModels is the owner's models and default for an agent app's pod
+// (workspace.Reconciler.PersonModels): Ordered over their stored row in
+// rows, without hidden, and the platform default (platform, read at each
+// call). It only reads the store; the gateway keeps the list fresh.
+func PodModels(rows *store.PersonModels, hidden []string, platform func(ctx context.Context) (string, error)) func(ctx context.Context, owner string) ([]string, string, error) {
+	return func(ctx context.Context, owner string) ([]string, string, error) {
+		def, err := platform(ctx)
+		if err != nil {
+			return nil, "", err
+		}
+		var stored []string
+		row, err := rows.Get(ctx, owner)
+		found := err == nil
+		switch {
+		case errors.Is(err, store.ErrNotFound):
+		case err != nil:
+			return nil, "", err
+		default:
+			stored = row.Models
+		}
+		models, model := Ordered(def, stored, found, hidden)
+		return models, model, nil
+	}
+}
+
 // Default is the default-model step of Allowed for a non-empty visible
 // list: the platform default when list has it, else list's first id; with
 // no list, the platform default alone. ordered is the list with that model

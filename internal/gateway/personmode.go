@@ -72,10 +72,7 @@ func personAgentModels(src *personmodels.Source, platform func(ctx context.Conte
 		if err != nil {
 			return nil, "", fmt.Errorf("person models: %w", err)
 		}
-		models, def := personmodels.Allowed(platform(ctx), list, found, src.Hidden)
-		if def != "" {
-			_, models = personmodels.Default(def, models)
-		}
+		models, def := personmodels.Ordered(platform(ctx), list, found, src.Hidden)
 		return models, def, nil
 	}
 }

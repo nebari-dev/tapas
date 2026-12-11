@@ -600,7 +600,7 @@ func PersonModels(c config.AICfg, db *store.Store, broker *agenttoken.Broker) (*
 }
 
 // AgentPodModels is workspace.Reconciler.PersonModels in person mode: the
-// owner's models and default for an agent app's pod, by personmodels.Allowed
+// owner's models and default for an agent app's pod, by personmodels.PodModels
 // over their stored list and the platform default (platform, read at each
 // call), the default first. nil in shared mode or with AI off. It only reads
 // the store; the gateway keeps the list fresh.
@@ -608,27 +608,7 @@ func AgentPodModels(c config.AICfg, db *store.Store, platform func(ctx context.C
 	if !c.Enabled || !c.PersonMode() {
 		return nil
 	}
-	return func(ctx context.Context, owner string) ([]string, string, error) {
-		def, err := platform(ctx)
-		if err != nil {
-			return nil, "", err
-		}
-		var stored []string
-		row, err := db.PersonModels().Get(ctx, owner)
-		found := err == nil
-		switch {
-		case errors.Is(err, store.ErrNotFound):
-		case err != nil:
-			return nil, "", err
-		default:
-			stored = row.Models
-		}
-		models, model := personmodels.Allowed(def, stored, found, c.Person.HiddenModels)
-		if model != "" {
-			_, models = personmodels.Default(model, models)
-		}
-		return models, model, nil
-	}
+	return personmodels.PodModels(db.PersonModels(), c.Person.HiddenModels, platform)
 }
 
 // JobModels is authn.Authenticator.JobModels in person mode: a job may call
