@@ -752,6 +752,10 @@ config:
       models: []
       # The template "Build with pi" in the search bar starts.
       template: pi
+      # Let regular apps call the same endpoint with their own token, as
+      # their owner, when their template sets modelAccess and the owner turns
+      # it on for the app. A shared app's calls are its owner's.
+      apps: false
       # The largest request an agent may send (its whole conversation).
       maxRequestBytes: 8388608
   # Coding-agent apps (pi, Claude Code). allowTrusted lets an owner, in the

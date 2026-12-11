@@ -271,6 +271,12 @@ type TemplateSpec struct {
 	// are made from it by Tapas itself (the chat app Home creates). Creating
 	// an app from it is still allowed to whoever may use it.
 	Hidden bool `json:"hidden,omitempty"`
+
+	// ModelAccess lets apps from this template call the gateway's model
+	// endpoint with their own token, as their owner, when the owner turns
+	// it on for the app (App.ModelAccess) and the platform allows it
+	// (ai.agent.apps). Needs apiToken.
+	ModelAccess bool `json:"modelAccess,omitempty"`
 }
 
 // TemplateBuild is the build step of a template: the repository is built in

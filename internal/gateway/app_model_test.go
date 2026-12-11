@@ -1,0 +1,167 @@
+package gateway_test
+
+import (
+	"context"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync/atomic"
+	"testing"
+
+	"github.com/nebari-dev/javo/internal/ai/agentproxy"
+	"github.com/nebari-dev/javo/internal/auth/token"
+	"github.com/nebari-dev/javo/internal/config"
+	"github.com/nebari-dev/javo/internal/gateway/apitest"
+	"github.com/nebari-dev/javo/internal/gateway/gatewaytest"
+	"github.com/nebari-dev/javo/internal/model"
+)
+
+// appModelSetup is what an app with model access needs: the platform
+// switch, a template that allows it, and the owner's switch on the app.
+type appModelSetup struct {
+	platformOff, templateOff, appOff bool
+	// access is the app's API access; empty is the template's default
+	// (ReadWrite, as the template sets apiToken).
+	access string
+	// plainMember makes alice a plain member, not a platform admin.
+	plainMember bool
+}
+
+type appModelFixture struct {
+	*apitest.Fixture
+	token string
+	app   *model.App
+	calls *atomic.Int32
+	spy   *searchSpy
+}
+
+// newAppModelFixture serves alice's regular app "approvals", shared with
+// bob, from template "forms", and the token the app holds.
+func newAppModelFixture(t *testing.T, s appModelSetup) appModelFixture {
+	t.Helper()
+	calls := &atomic.Int32{}
+	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// Only the proxy's calls count: a port scanner on the test host
+		// may knock too.
+		if r.Method != http.MethodPost || r.URL.Path != "/chat/completions" {
+			http.NotFound(w, r)
+			return
+		}
+		calls.Add(1)
+		if r.Header.Get("Authorization") != "Bearer sk-admin" {
+			t.Errorf("the provider got %q, want the admin's key", r.Header.Get("Authorization"))
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, `{"choices":[{"message":{"role":"assistant","content":"approved"}}],"usage":{"prompt_tokens":1,"completion_tokens":1}}`)
+	}))
+	t.Cleanup(up.Close)
+	spy := &searchSpy{}
+	p := &agentproxy.Proxy{Upstream: apitest.FixedUpstream(agentproxy.Upstream{BaseURL: up.URL, APIKey: "sk-admin", Model: "m", More: []string{"m2"}}),
+		MaxRequestBytes: 1 << 20}
+	forms := gatewaytest.Template("forms", "streamlit")
+	forms.Spec.APIToken, forms.Spec.ModelAccess = true, !s.templateOff
+	app := gatewaytest.Workspace("approvals", apitest.LocalAlice(), "Approvals")
+	app.Template, app.ModelAccess, app.APIAccess = "forms", !s.appOff, s.access
+	app.Sharing = model.Sharing{Access: model.AccessRestricted, Users: []string{"bob"}}
+	o := apitest.Options{AgentModel: p, Memory: spy, AppModels: !s.platformOff}
+	if s.plainMember {
+		o.Roles = &config.Roles{}
+	}
+	f := apitest.New(t, o, forms, app)
+	f.LoginAlice()
+	scope := token.ScopeReadWrite
+	if s.access == model.APIAccessRead {
+		scope = token.ScopeRead
+	}
+	stored := f.GetWorkspace(apitest.LocalAlice(), "approvals")
+	text, _, err := f.Tokens.Create(context.Background(), model.Actor{System: model.SystemController}, token.Token{
+		Name: "approvals", Owner: apitest.LocalAlice(), Scope: scope,
+		App: &token.App{Namespace: stored.Namespace, Name: stored.ObjectName(), Short: "approvals"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return appModelFixture{Fixture: f, token: text, app: stored, calls: calls, spy: spy}
+}
+
+func (f appModelFixture) call(method, path, body string) *httptest.ResponseRecorder {
+	f.T.Helper()
+	return f.Bearer(method, path, body, f.token, nil)
+}
+
+const appModelChat = `{"model":"m","messages":[{"role":"user","content":"summarise this request"}]}`
+
+// A regular app, shared with others, whose template allows model access and
+// whose owner turned it on, calls the model with its own token: the same
+// model list as coding agents, the admin's key never in its hands, and none
+// of its owner's memories.
+func TestAppWithModelAccessCallsTheModel(t *testing.T) {
+	f := newAppModelFixture(t, appModelSetup{})
+	w := f.call("GET", agentproxy.Route+"/models", "")
+	wantCode(t, "list the models", w, http.StatusOK)
+	if !strings.Contains(w.Body.String(), `"m"`) || !strings.Contains(w.Body.String(), `"m2"`) {
+		t.Fatalf("models: %s", w.Body)
+	}
+	w = f.call("POST", agentproxy.Route+"/chat/completions", appModelChat)
+	wantCode(t, "call the model", w, http.StatusOK)
+	if !strings.Contains(w.Body.String(), "approved") || strings.Contains(w.Body.String(), "sk-admin") {
+		t.Fatalf("answer: %s", w.Body)
+	}
+	if n := f.calls.Load(); n != 1 {
+		t.Fatalf("the provider was called %d times, want once", n)
+	}
+	if got := f.spy.searched(); len(got) != 0 {
+		t.Fatalf("the owner's memories were searched for an app's call: %v", got)
+	}
+}
+
+// Turning the app's switch off stops the token it already holds at once,
+// without a restart.
+func TestTurningModelAccessOffStopsTheAppAtOnce(t *testing.T) {
+	f := newAppModelFixture(t, appModelSetup{})
+	wantCode(t, "before", f.call("POST", agentproxy.Route+"/chat/completions", appModelChat), http.StatusOK)
+	if _, err := f.Db.Apps().UpdateSpec(context.Background(), model.Actor{Person: apitest.LocalAlice()}, f.app.ID, f.app.Version, func(a *model.App) error {
+		a.ModelAccess = false
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	wantCode(t, "after", f.call("POST", agentproxy.Route+"/chat/completions", appModelChat), http.StatusForbidden)
+}
+
+// Each switch is needed: the platform's, the template's and the owner's,
+// and the POST needs a read-write token.
+func TestAppModelAccessNeedsEverySwitch(t *testing.T) {
+	for name, s := range map[string]appModelSetup{
+		"the platform switch off":       {platformOff: true},
+		"a template without it":         {templateOff: true},
+		"the owner's switch off":        {appOff: true},
+		"a read token on the POST call": {access: model.APIAccessRead},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newAppModelFixture(t, s)
+			wantCode(t, name, f.call("POST", agentproxy.Route+"/chat/completions", appModelChat), http.StatusForbidden)
+			if n := f.calls.Load(); n != 0 {
+				t.Fatalf("the provider was called %d times", n)
+			}
+		})
+	}
+}
+
+// An owner who may no longer use the template loses the app's model access
+// with it.
+func TestLosingTheTemplateStopsTheAppsModelAccess(t *testing.T) {
+	// alice is a plain member here: a platform admin may use every template.
+	f := newAppModelFixture(t, appModelSetup{plainMember: true})
+	wantCode(t, "before", f.call("POST", agentproxy.Route+"/chat/completions", appModelChat), http.StatusOK)
+	forms, err := f.Db.Templates().Get(context.Background(), "forms")
+	if err != nil {
+		t.Fatal(err)
+	}
+	forms.Spec.AllowedUsers = []string{"someone-else"}
+	if _, err := f.Db.Templates().Put(context.Background(), model.Actor{System: model.SystemController}, forms, forms.Version); err != nil {
+		t.Fatal(err)
+	}
+	wantCode(t, "after", f.call("POST", agentproxy.Route+"/chat/completions", appModelChat), http.StatusForbidden)
+}

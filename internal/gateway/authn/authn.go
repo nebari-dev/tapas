@@ -128,6 +128,10 @@ type Authenticator struct {
 	// Jobs reports whether the job a job token is bound to still wants it,
 	// and the job's template.
 	Jobs token.JobCheck
+	// AppModels says whether the app an app token is bound to may call the
+	// gateway's model as its owner (ViaAppModelToken); read on every
+	// request with an app's token. nil: no app may (ai.agent.apps off).
+	AppModels func(ctx context.Context, a token.App) (bool, error)
 	// Active, when set, hears of every request a signed-in browser makes.
 	Active func(userID string)
 	// Agents says what the app an app token is bound to may do as a coding
@@ -242,6 +246,9 @@ func (a *Authenticator) RequireUser(next http.Handler) http.Handler {
 			ctx = context.WithValue(ctx, apiTokenKey{}, tok.ID)
 			ctx = context.WithValue(ctx, tokenRecordKey{}, tok)
 			ctx = context.WithValue(ctx, appTokenKey{}, tok.Workload())
+			if ctx, ok = a.withAppModel(ctx, w, tok); !ok {
+				return
+			}
 			if tok.App != nil && a.Agents != nil {
 				caps, err := a.Agents(ctx, *tok.App)
 				if err != nil {
