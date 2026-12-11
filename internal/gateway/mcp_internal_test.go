@@ -34,7 +34,7 @@ func TestConnectorCallerDecidesAgentFromCaps(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			c := connectorCaller(authz.Principal{}, config.Roles{}, tok, tc.caps)
+			c := connectorCaller(authz.Principal{}, config.Roles{}, tok, tc.caps, nil)
 			if c.AgentApp != tc.wantAgent || c.Frames != tc.wantFrame {
 				t.Fatalf("AgentApp %v Frames %v, want %v %v", c.AgentApp, c.Frames, tc.wantAgent, tc.wantFrame)
 			}
