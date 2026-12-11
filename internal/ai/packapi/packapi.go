@@ -35,8 +35,18 @@ const (
 	PathPeople  = "/api/limits/people"
 )
 
-// forwardPaths is the set Forward accepts.
-var forwardPaths = map[string]bool{PathLimits: true, PathDefault: true, PathGroups: true, PathPeople: true}
+// forwardRoutes is the set of method and path Forward accepts: exactly the
+// key manager's limits admin routes.
+var forwardRoutes = map[string]map[string]bool{
+	PathLimits:  {http.MethodGet: true},
+	PathDefault: {http.MethodPut: true, http.MethodDelete: true},
+	PathGroups:  {http.MethodPut: true, http.MethodDelete: true},
+	PathPeople:  {http.MethodPut: true, http.MethodDelete: true},
+}
+
+// ErrLimitsOff is MyLimit's error when the key manager has its limits API
+// off: it answers every limits route 404.
+var ErrLimitsOff = errors.New("packapi: the key manager's limits are off")
 
 // Client calls the key manager at BaseURL. A nil HTTP means a client with a
 // 10 second timeout. Redirects are never followed, so the bearer goes only to
@@ -108,19 +118,23 @@ type Limit struct {
 }
 
 // MyLimit returns the bearer owner's spend and limit. A key manager with
-// limits off answers 404, which is no limit: Limit{Source: "none"}, with
-// Spent "" and ResetsAt zero, since it reports no spend.
+// limits off answers 404, which is ErrLimitsOff.
 func (c *Client) MyLimit(ctx context.Context, bearer string) (Limit, error) {
-	status, raw, err := c.do(ctx, bearer, http.MethodGet, myLimitPath, "", nil)
+	resp, err := c.send(ctx, bearer, http.MethodGet, myLimitPath, "", nil)
 	if err != nil {
 		return Limit{}, err
 	}
-	switch status {
+	defer resp.Body.Close()
+	switch resp.StatusCode {
 	case http.StatusOK:
 	case http.StatusNotFound:
-		return Limit{Source: "none"}, nil
+		return Limit{}, ErrLimitsOff
 	default:
-		return Limit{}, fmt.Errorf("packapi: GET %s answered %d", myLimitPath, status)
+		return Limit{}, fmt.Errorf("packapi: GET %s answered %d", myLimitPath, resp.StatusCode)
+	}
+	raw, err := readBody(resp, http.MethodGet, myLimitPath)
+	if err != nil {
+		return Limit{}, err
 	}
 	// The decode error's cause is left out on purpose: it can quote bytes of
 	// the answer.
@@ -141,37 +155,56 @@ func (c *Client) MyLimit(ctx context.Context, bearer string) (Limit, error) {
 	return l, nil
 }
 
-// Forward sends method to path, one of PathLimits, PathDefault, PathGroups
-// and PathPeople, with the bearer, query and body (sent as JSON when not
+// Forward sends method to path, one of the key manager's limits admin
+// routes (GET PathLimits; PUT or DELETE PathDefault, PathGroups or
+// PathPeople), with the bearer, query and body (sent as JSON when not
 // nil), and returns the key manager's status and body whatever the status.
 // It escapes every query value itself, so a value such as a group path
 // "/org/team-a" or a subject "a&b=c#d" reaches the key manager as one query
-// value and never changes the route. Any other path is refused before a
-// request is made. The error is for a call that got no answer.
+// value and never changes the route. Any other method or path is refused
+// before a request is made. The error is for a call that got no answer.
 func (c *Client) Forward(ctx context.Context, bearer, method, path string, query url.Values, body []byte) (status int, answer []byte, err error) {
-	if !forwardPaths[path] {
-		return 0, nil, fmt.Errorf("packapi: %s: not a limits route", method)
+	if !forwardRoutes[path][method] {
+		return 0, nil, errors.New("packapi: not a limits route")
 	}
 	return c.do(ctx, bearer, method, path, query.Encode(), body)
 }
 
 // get sends GET path with the bearer and returns a 200 answer's body. Error
 // texts carry the method, path and status, never the bearer or a body.
+// The status is checked before the body is read, so an error answer keeps
+// its status and does not wait for a slow body.
 func (c *Client) get(ctx context.Context, bearer, path string) ([]byte, error) {
-	status, raw, err := c.do(ctx, bearer, http.MethodGet, path, "", nil)
+	resp, err := c.send(ctx, bearer, http.MethodGet, path, "", nil)
 	if err != nil {
 		return nil, err
 	}
-	if status != http.StatusOK {
-		return nil, fmt.Errorf("packapi: GET %s answered %d", path, status)
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("packapi: GET %s answered %d", path, resp.StatusCode)
 	}
-	return raw, nil
+	return readBody(resp, http.MethodGet, path)
 }
 
 // do sends method path?rawQuery with the bearer and body (as JSON when not
 // nil) and returns the status and the body, at most maxBody bytes. Error
 // texts carry the method and path, never the bearer, the query or a body.
 func (c *Client) do(ctx context.Context, bearer, method, path, rawQuery string, body []byte) (int, []byte, error) {
+	resp, err := c.send(ctx, bearer, method, path, rawQuery, body)
+	if err != nil {
+		return 0, nil, err
+	}
+	defer resp.Body.Close()
+	raw, err := readBody(resp, method, path)
+	if err != nil {
+		return 0, nil, err
+	}
+	return resp.StatusCode, raw, nil
+}
+
+// send sends method path?rawQuery with the bearer and body (as JSON when not
+// nil) and returns the answer, whose body the caller closes.
+func (c *Client) send(ctx context.Context, bearer, method, path, rawQuery string, body []byte) (*http.Response, error) {
 	target := strings.TrimSuffix(c.BaseURL, "/") + path
 	if rawQuery != "" {
 		target += "?" + rawQuery
@@ -184,7 +217,7 @@ func (c *Client) do(ctx context.Context, bearer, method, path, rawQuery string, 
 	if err != nil {
 		// The cause is left out on purpose: it repeats the address, which may
 		// carry userinfo.
-		return 0, nil, fmt.Errorf("packapi: %s %s: bad key manager address", method, path)
+		return nil, fmt.Errorf("packapi: %s %s: bad key manager address", method, path)
 	}
 	req.Header.Set("Authorization", "Bearer "+bearer)
 	req.Header.Set("Accept", "application/json")
@@ -193,17 +226,21 @@ func (c *Client) do(ctx context.Context, bearer, method, path, rawQuery string, 
 	}
 	resp, err := c.client().Do(req)
 	if err != nil {
-		return 0, nil, fmt.Errorf("packapi: %s %s: %w", method, path, unwrapTransport(err))
+		return nil, fmt.Errorf("packapi: %s %s: %w", method, path, unwrapTransport(err))
 	}
-	defer resp.Body.Close()
+	return resp, nil
+}
+
+// readBody reads resp's body, at most maxBody bytes.
+func readBody(resp *http.Response, method, path string) ([]byte, error) {
 	raw, err := io.ReadAll(io.LimitReader(resp.Body, maxBody+1))
 	if err != nil {
-		return 0, nil, fmt.Errorf("packapi: %s %s: %w", method, path, unwrapTransport(err))
+		return nil, fmt.Errorf("packapi: %s %s: %w", method, path, unwrapTransport(err))
 	}
 	if len(raw) > maxBody {
-		return 0, nil, fmt.Errorf("packapi: %s %s: answer larger than %d bytes", method, path, maxBody)
+		return nil, fmt.Errorf("packapi: %s %s: answer larger than %d bytes", method, path, maxBody)
 	}
-	return resp.StatusCode, raw, nil
+	return raw, nil
 }
 
 // client returns a copy of c.HTTP (or a default one) that does not follow

@@ -2,6 +2,7 @@ package packapi_test
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"maps"
@@ -152,6 +153,7 @@ func TestMyLimit(t *testing.T) {
 		body    string
 		want    packapi.Limit
 		wantErr bool
+		offErr  bool // the error is ErrLimitsOff
 	}{
 		{
 			name:   "limit null is no limit",
@@ -172,10 +174,11 @@ func TestMyLimit(t *testing.T) {
 			want:   packapi.Limit{Spent: "0", Limit: "0", Source: "person", ResetsAt: resets, Over: true},
 		},
 		{
-			name:   "404 (limits off in the pack) is no limit, not an error",
-			status: http.StatusNotFound,
-			body:   "404 page not found",
-			want:   packapi.Limit{Source: "none"},
+			name:    "404 (limits off in the pack) is ErrLimitsOff",
+			status:  http.StatusNotFound,
+			body:    "404 page not found",
+			wantErr: true,
+			offErr:  true,
 		},
 		{name: "401 is an error", status: http.StatusUnauthorized, body: "unauthorized " + bearer, wantErr: true},
 		{name: "403 is an error", status: http.StatusForbidden, body: "forbidden " + bearer, wantErr: true},
@@ -205,6 +208,9 @@ func TestMyLimit(t *testing.T) {
 			if tc.wantErr {
 				if err == nil {
 					t.Fatalf("MyLimit() = %+v, want an error", got)
+				}
+				if errors.Is(err, packapi.ErrLimitsOff) != tc.offErr {
+					t.Errorf("errors.Is(%v, ErrLimitsOff) = %v, want %v", err, !tc.offErr, tc.offErr)
 				}
 				for _, secret := range []string{bearer, tc.body} {
 					if strings.Contains(err.Error(), secret) {
@@ -351,19 +357,34 @@ func TestForwardRefusesAPathThatIsNotAConstant(t *testing.T) {
 func TestLimitCallsDoNotFollowRedirectsOrLeakTheBearer(t *testing.T) {
 	calls := []struct {
 		name string
-		call func(c *packapi.Client) error
+		call func(c *packapi.Client) (status int, err error)
+		// redirected checks what the call returns when the pack answers 302.
+		redirected func(t *testing.T, status int, err error)
 	}{
-		{name: "MyLimit", call: func(c *packapi.Client) error {
-			_, err := c.MyLimit(context.Background(), bearer)
-			return err
-		}},
-		{name: "Forward", call: func(c *packapi.Client) error {
-			status, _, err := c.Forward(context.Background(), bearer, http.MethodGet, packapi.PathLimits, nil, nil)
-			if err == nil && status != http.StatusFound {
-				return fmt.Errorf("status %d", status)
-			}
-			return err
-		}},
+		{
+			name: "MyLimit",
+			call: func(c *packapi.Client) (int, error) {
+				_, err := c.MyLimit(context.Background(), bearer)
+				return 0, err
+			},
+			redirected: func(t *testing.T, _ int, err error) {
+				if err == nil || !strings.Contains(err.Error(), "answered 302") {
+					t.Errorf("MyLimit() error = %v, want one that says answered 302", err)
+				}
+			},
+		},
+		{
+			name: "Forward",
+			call: func(c *packapi.Client) (int, error) {
+				status, _, err := c.Forward(context.Background(), bearer, http.MethodGet, packapi.PathLimits, nil, nil)
+				return status, err
+			},
+			redirected: func(t *testing.T, status int, err error) {
+				if err != nil || status != http.StatusFound {
+					t.Errorf("Forward() = %d, %v, want the 302 relayed", status, err)
+				}
+			},
+		},
 	}
 	for _, tc := range calls {
 		t.Run(tc.name+" redirect", func(t *testing.T) {
@@ -374,7 +395,8 @@ func TestLimitCallsDoNotFollowRedirectsOrLeakTheBearer(t *testing.T) {
 				http.Redirect(w, r, other.URL+r.URL.Path, http.StatusFound)
 			}))
 			defer srv.Close()
-			_ = tc.call(&packapi.Client{BaseURL: srv.URL, HTTP: &http.Client{}})
+			status, err := tc.call(&packapi.Client{BaseURL: srv.URL, HTTP: &http.Client{}})
+			tc.redirected(t, status, err)
 			if reached {
 				t.Error("the bearer followed a redirect")
 			}
@@ -382,9 +404,78 @@ func TestLimitCallsDoNotFollowRedirectsOrLeakTheBearer(t *testing.T) {
 		t.Run(tc.name+" transport error", func(t *testing.T) {
 			srv := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
 			srv.Close()
-			err := tc.call(&packapi.Client{BaseURL: srv.URL})
+			_, err := tc.call(&packapi.Client{BaseURL: srv.URL})
 			if err == nil || strings.Contains(err.Error(), bearer) {
 				t.Errorf("error = %v, want an error without the bearer", err)
+			}
+		})
+	}
+}
+
+func TestForwardRefusesAMethodThePackDoesNotServe(t *testing.T) {
+	tests := []struct {
+		method string
+		path   string
+	}{
+		{method: http.MethodPut, path: packapi.PathLimits},
+		{method: http.MethodDelete, path: packapi.PathLimits},
+		{method: http.MethodGet, path: packapi.PathDefault},
+		{method: http.MethodGet, path: packapi.PathGroups},
+		{method: http.MethodGet, path: packapi.PathPeople},
+		{method: http.MethodPost, path: packapi.PathPeople},
+		{method: http.MethodPatch, path: packapi.PathGroups},
+		{method: "put", path: packapi.PathDefault},
+		{method: "", path: packapi.PathLimits},
+		{method: "GET /x", path: packapi.PathLimits},
+		{method: "BAD\r\nX: y", path: packapi.PathDefault},
+	}
+	for _, tc := range tests {
+		t.Run(tc.method+" "+tc.path, func(t *testing.T) {
+			reached := false
+			srv := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { reached = true }))
+			defer srv.Close()
+
+			status, answer, err := (&packapi.Client{BaseURL: srv.URL}).Forward(context.Background(), bearer, tc.method, tc.path, nil, nil)
+			if err == nil {
+				t.Errorf("Forward(%q, %q) = %d %q, want an error", tc.method, tc.path, status, answer)
+			}
+			if reached {
+				t.Error("a request reached the pack")
+			}
+		})
+	}
+}
+
+func TestModelsKeepsTheStatusOfASlowErrorAnswer(t *testing.T) {
+	tests := []struct {
+		name   string
+		status int
+	}{
+		{name: "500 with a body that never ends", status: http.StatusInternalServerError},
+		{name: "403 with a body that never ends", status: http.StatusForbidden},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			release := make(chan struct{})
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.WriteHeader(tc.status)
+				_, _ = w.Write([]byte("partial " + bearer))
+				w.(http.Flusher).Flush()
+				select {
+				case <-release:
+				case <-r.Context().Done():
+				}
+			}))
+			defer srv.Close()
+			defer close(release)
+
+			_, err := (&packapi.Client{BaseURL: srv.URL, HTTP: &http.Client{Timeout: 2 * time.Second}}).Models(context.Background(), bearer)
+			want := fmt.Sprintf("answered %d", tc.status)
+			if err == nil || !strings.Contains(err.Error(), want) {
+				t.Errorf("Models() error = %v, want one that says %s", err, want)
+			}
+			if err != nil && strings.Contains(err.Error(), bearer) {
+				t.Errorf("error %q carries the bearer", err)
 			}
 		})
 	}
