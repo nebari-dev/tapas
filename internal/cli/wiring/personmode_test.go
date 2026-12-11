@@ -270,3 +270,47 @@ func TestJobModelsFollowTheJobsTemplate(t *testing.T) {
 		t.Fatalf("JobModels on a closed store = %q, %v, %v; want an error", agent, ok, err)
 	}
 }
+
+// In person mode an agent pod gets its owner's stored list without hidden
+// ids, the platform default first when it is listed, else the list's first;
+// with no row the platform default alone; an all-hidden list gives no model.
+// Shared mode and AI off build nothing.
+func TestAgentPodModelsFollowTheOwnersList(t *testing.T) {
+	ctx := context.Background()
+	f := apitest.New(t, apitest.Options{})
+	put := func(person string, models []string) {
+		t.Helper()
+		if err := f.Db.PersonModels().Put(ctx, store.PersonModelList{Person: person, Models: models, FetchedAt: time.Now()}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	put("with-default", []string{"gpt-4o", "pack/default", "embed-1"})
+	put("without-default", []string{"claude-x", "embed-1", "gpt-4o"})
+	put("all-hidden", []string{"embed-1"})
+	put("empty", []string{})
+	platform := func(context.Context) (string, error) { return "pack/default", nil }
+	pm := AgentPodModels(personAI(), f.Db, platform)
+	for _, tc := range []struct {
+		person string
+		models []string
+		model  string
+	}{
+		{"with-default", []string{"pack/default", "gpt-4o"}, "pack/default"},
+		{"without-default", []string{"claude-x", "gpt-4o"}, "claude-x"},
+		{"no-row", []string{"pack/default"}, "pack/default"},
+		{"all-hidden", []string{}, ""},
+		{"empty", []string{}, ""},
+	} {
+		t.Run(tc.person, func(t *testing.T) {
+			models, model, err := pm(ctx, tc.person)
+			if err != nil || model != tc.model || !slices.Equal(models, tc.models) {
+				t.Fatalf("got %v, %q, %v; want %v, %q", models, model, err, tc.models, tc.model)
+			}
+		})
+	}
+	for _, tc := range identities() {
+		if got := AgentPodModels(tc.cfg, f.Db, platform) != nil; got != tc.person {
+			t.Errorf("%s: built %v, want %v", tc.name, got, tc.person)
+		}
+	}
+}

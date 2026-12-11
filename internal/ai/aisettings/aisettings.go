@@ -14,6 +14,7 @@
 package aisettings
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -276,6 +277,24 @@ func AgentModelOf(db *store.Store, c config.AICfg) func(context.Context) (string
 			return "", err
 		}
 		return effective(c, &r).AgentModel(), nil
+	}
+}
+
+// PlatformModelOf is the platform default model in person mode for one that
+// reads the settings but holds no key (the controller): the coding agents'
+// model in force while there is one, else the model of the AI settings. ""
+// while there is none. It is what the gateway reads from the live settings.
+func PlatformModelOf(db *store.Store, c config.AICfg) func(context.Context) (string, error) {
+	return func(ctx context.Context) (string, error) {
+		r, err := db.AISettings().Get(ctx)
+		switch {
+		case errors.Is(err, store.ErrNotFound):
+			return cmp.Or(c.AgentModel(), c.Model), nil
+		case err != nil:
+			return "", err
+		}
+		e := effective(c, &r)
+		return cmp.Or(e.AgentModel(), e.Model), nil
 	}
 }
 

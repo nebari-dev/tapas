@@ -107,3 +107,75 @@ func TestOwnAgentKeyReachesOnlyTheOwnersAgentApps(t *testing.T) {
 		t.Fatalf("bob's mode %q", got)
 	}
 }
+
+// In person mode (Reconciler.PersonModels set) an agent app gets its owner's
+// own models: their default as JAVO_AGENT_MODEL, the rest as
+// JAVO_AGENT_MODELS, always mode platform (never login, never the owner's own
+// key); shared mode (PersonModels nil) is the same env as before.
+func TestAgentAppGetsTheOwnersModels(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name       string
+		person     func(ctx context.Context, owner string) ([]string, string, error)
+		admin      string
+		ownKey     bool
+		wantMode   string
+		wantModel  string
+		wantModels string // "" means the variable is not set
+	}{
+		{
+			name:  "a stored list",
+			admin: "", ownKey: true,
+			person: func(context.Context, string) ([]string, string, error) {
+				return []string{"gpt-4o", "pack/default"}, "gpt-4o", nil
+			},
+			wantMode: model.AgentModePlatform, wantModel: "gpt-4o", wantModels: `["pack/default"]`,
+		},
+		{
+			name:  "no row: the platform default alone",
+			admin: "", ownKey: true,
+			person: func(context.Context, string) ([]string, string, error) {
+				return []string{"pack/default"}, "pack/default", nil
+			},
+			wantMode: model.AgentModePlatform, wantModel: "pack/default",
+		},
+		{
+			name:     "shared mode: the admin's models, an own key unused while the admin has a model",
+			admin:    "admin/model",
+			wantMode: model.AgentModePlatform, wantModel: "admin/model", wantModels: `["fast/model"]`,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			fx := newEnv(t, func(r *Reconciler) {
+				r.PersonModels = tc.person
+				if tc.admin != "" {
+					r.AgentModel = func(context.Context) (string, error) { return tc.admin, nil }
+					r.AgentModels = []string{"fast/model"}
+				}
+			})
+			fx.newAgentTemplate(t, "pi-pm")
+			alice := fx.signedIn(t, "alice-pm")
+			if tc.ownKey {
+				fx.putSecret(t, alice, model.AgentKeySecret, testValue)
+				if err := fx.db.AgentSettings().Put(bg, store.AgentSetting{Owner: alice, BaseURL: "https://llm.example.com/v1", Model: "vendor/m1", KeyLast4: "0451"}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			app := fx.newApp(t, "ws-pi-pm", alice, "pi-pm")
+			pod := fx.appPod(t, app.ObjectName(), "pod", func(p *corev1.Pod) bool { return len(p.Spec.Containers) > 0 })
+			if got, _ := plainEnv(pod, "JAVO_AGENT_MODE"); got != tc.wantMode {
+				t.Errorf("JAVO_AGENT_MODE = %q, want %q", got, tc.wantMode)
+			}
+			if got, _ := plainEnv(pod, "JAVO_AGENT_MODEL"); got != tc.wantModel {
+				t.Errorf("JAVO_AGENT_MODEL = %q, want %q", got, tc.wantModel)
+			}
+			got, ok := plainEnv(pod, "JAVO_AGENT_MODELS")
+			if got != tc.wantModels || ok != (tc.wantModels != "") {
+				t.Errorf("JAVO_AGENT_MODELS = %q (set %v), want %q", got, ok, tc.wantModels)
+			}
+			if base, _ := plainEnv(pod, "JAVO_AGENT_BASE_URL"); !strings.HasSuffix(base, "/api/ai/openai/v1") {
+				t.Errorf("JAVO_AGENT_BASE_URL = %q, want the gateway's", base)
+			}
+		})
+	}
+}
