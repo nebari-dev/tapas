@@ -173,7 +173,15 @@ func (p *Proxy) models(w http.ResponseWriter, r *http.Request) {
 		} else {
 			list, err = p.Models(r.Context(), person)
 		}
-		if err != nil {
+		switch {
+		case errors.Is(err, provider.ErrAccessOff), errors.Is(err, provider.ErrAccessBlocked), errors.Is(err, provider.ErrUnavailable):
+			// The broker's answer, before the list is read: as chat
+			// answers it, and not logged (it comes from the person's
+			// sign-in; the credential source logs what an operator needs).
+			status, kind, msg, _ := credentialRefusal(err, provider.Credential{})
+			fail(w, status, kind, msg)
+			return
+		case err != nil:
 			slog.Warn("agent model list failed", "user", person, "err", err)
 			fail(w, http.StatusServiceUnavailable, "server_error", reasons.Msg(reasons.MsgModelListUnavailable))
 			return
@@ -317,12 +325,28 @@ func (p *Proxy) chat(w http.ResponseWriter, r *http.Request) {
 		}
 		limited = resp.StatusCode == http.StatusTooManyRequests && resp.Header.Get(limitHeader) == limitExceeded
 	}
-	w.WriteHeader(resp.StatusCode)
 	var in, outTok int
 	var werr error
-	if !limited && strings.HasPrefix(resp.Header.Get("Content-Type"), "text/event-stream") {
+	switch {
+	case limited:
+		// The refusal is read whole, sent with its length and flushed, so
+		// the agent has all of it before LimitSeen runs: LimitSeen never
+		// holds the agent's answer.
+		b, rerr := io.ReadAll(io.LimitReader(resp.Body, maxAnswerBytes))
+		w.Header().Set("Content-Length", strconv.Itoa(len(b)))
+		w.WriteHeader(resp.StatusCode)
+		_, werr = w.Write(b)
+		werr = cmp.Or(rerr, werr)
+		if f, ok := w.(http.Flusher); ok {
+			f.Flush()
+		}
+		in, outTok, _ = usageOf(b)
+		ans.addMessage(b)
+	case strings.HasPrefix(resp.Header.Get("Content-Type"), "text/event-stream"):
+		w.WriteHeader(resp.StatusCode)
 		in, outTok, _, werr = copyEvents(w, resp.Body, ans)
-	} else {
+	default:
+		w.WriteHeader(resp.StatusCode)
 		b, rerr := io.ReadAll(io.LimitReader(resp.Body, maxAnswerBytes))
 		_, werr = w.Write(b)
 		werr = cmp.Or(rerr, werr)

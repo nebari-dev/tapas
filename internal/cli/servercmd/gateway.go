@@ -415,13 +415,19 @@ func startAgentTokens(ctx context.Context, platform config.Platform, db *store.S
 // newGateway builds the gateway over cfg. It is where the agent token
 // broker reaches the gateway: startAgentTokens over cfg.Providers gives
 // cfg.AgentTokens, nil with the switch off (and Purge started beside
-// start).
+// start). Person mode is wired here too, since it needs the broker: the
+// model list source and the jobs that may call a model; both stay nil in
+// shared mode.
 func newGateway(ctx context.Context, cfg gateway.Config, platform config.Platform, key tink.AEAD, runs agentTokenRuns) (*gateway.Server, error) {
 	agentTokens, err := startAgentTokens(ctx, platform, cfg.Store, key, cfg.Providers, runs)
 	if err != nil {
 		return nil, err
 	}
 	cfg.AgentTokens = agentTokens
+	if cfg.PersonModels, err = wiring.PersonModels(platform.AI, cfg.Store, agentTokens); err != nil {
+		return nil, err
+	}
+	cfg.JobModels = wiring.JobModels(platform.AI, cfg.Store)
 	return gateway.NewServer(cfg), nil
 }
 

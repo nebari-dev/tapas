@@ -68,6 +68,7 @@ import (
 	gwconnectors "github.com/nebari-dev/javo/internal/gateway/connectors"
 	"github.com/nebari-dev/javo/internal/gateway/gatewaytest"
 	"github.com/nebari-dev/javo/internal/gateway/nebi"
+	"github.com/nebari-dev/javo/internal/gateway/personmodels"
 	"github.com/nebari-dev/javo/internal/gateway/storage"
 	"github.com/nebari-dev/javo/internal/httpx"
 	"github.com/nebari-dev/javo/internal/jobs/engine"
@@ -105,7 +106,10 @@ type Fixture struct {
 	// AgentTokens is the gateway's agent token broker, with
 	// Options.AgentTokens; nil otherwise (the switch off).
 	AgentTokens *agenttoken.Broker
-	secure      bool
+	// PersonModels is the model list source, with Options.PersonPack; nil
+	// in shared mode.
+	PersonModels *personmodels.Source
+	secure       bool
 	// o, roles, placement and groupsMaxAge are what New built the gateway
 	// with, for the parts a test builds again as the gateway does
 	// (jobplans.go).
@@ -269,6 +273,12 @@ type Options struct {
 	Frames config.FramesCfg
 	// JobModels is Config.JobModels (person mode); nil admits no job.
 	JobModels func(ctx context.Context, job string) (agent string, ok bool, err error)
+	// PersonPack turns person mode on, as the gateway command wires it: the
+	// gateway gets a model list source (Fixture.PersonModels, Config.PersonModels)
+	// over this key manager, with the broker for AIConfig.Person.Service and
+	// AIConfig.Person.HiddenModels. It needs AIConfig in person mode and
+	// AgentTokens with that service. nil is shared mode.
+	PersonPack personmodels.Lister
 	// InternalHost is Config.InternalHost, the host pods call the gateway at.
 	InternalHost string
 }
@@ -444,6 +454,16 @@ func New(t *testing.T, o Options, objs ...any) *Fixture {
 			t.Fatal(err)
 		}
 	}
+	var personModels *personmodels.Source
+	if o.PersonPack != nil {
+		if broker == nil || o.AIConfig == nil || !o.AIConfig.PersonMode() {
+			t.Fatal("apitest: PersonPack needs AIConfig in person mode and AgentTokens")
+		}
+		personModels = &personmodels.Source{
+			Rows: db.PersonModels(), Pack: o.PersonPack, Tokens: broker,
+			Service: o.AIConfig.Person.Service, Hidden: o.AIConfig.Person.HiddenModels,
+		}
+	}
 	if o.Memory != nil && o.AgentModel != nil {
 		o.AgentModel.Memory, o.AgentModel.Recall = o.Memory, agentproxy.NewRecallCache()
 	}
@@ -485,8 +505,9 @@ func New(t *testing.T, o Options, objs ...any) *Fixture {
 		ConnectorTokens: o.ConnectorTokens, ConnectorPolicy: checker, JobPolicy: jobRules, ConnectorHTTP: o.ConnectorHTTP, ConnectorVault: vlt, ConnectorSignIn: signInOf(signIn),
 		AppAddr: o.AppAddr, ChatOff: o.ChatOff, ChatStartOnHome: !o.NoChatStartOnHome, Activity: o.Activity,
 		AgentTokens: broker, JobModels: o.JobModels, Frames: o.Frames, InternalHost: o.InternalHost,
+		PersonModels: personModels,
 	})
-	return &Fixture{AI: live, Connectors: conns, Vault: vlt, ConnectorPolicy: connPolicy, T: t, Client: c, Db: db, People: people, Store: sessions, Tokens: tokens, Srv: srv, Revalidator: rv, AgentTokens: broker, secure: o.Urls.SecureCookies(o.Secure),
+	return &Fixture{AI: live, Connectors: conns, Vault: vlt, ConnectorPolicy: connPolicy, T: t, Client: c, Db: db, People: people, Store: sessions, Tokens: tokens, Srv: srv, Revalidator: rv, AgentTokens: broker, PersonModels: personModels, secure: o.Urls.SecureCookies(o.Secure),
 		o: o, roles: roles, placement: pl, groupsMaxAge: api.Tokens.GroupsMaxAge.Duration}
 }
 

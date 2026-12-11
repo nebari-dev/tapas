@@ -105,7 +105,7 @@ The agent token janitor, `agenttoken.Broker.RunJanitor(ctx, first, every)`, take
 **Confirmed:** 2026-11-30 (spec: docs/superpowers/specs/2026-11-30-frames-integration-design.md)
 
 ### The agent model proxy sends the provider a fixed, listed set of headers and never the caller's token or cookies; the only trace headers added are the W3C trace context (`traceparent`, `tracestate`), never `baggage`
-`internal/ai/agentproxy/agentproxy.go:284-297`, `internal/ai/aisettings/aisettings.go:460-467`
+`internal/ai/agentproxy/agentproxy.go:292-305`, `internal/ai/aisettings/aisettings.go:460-467`
 
 In person mode the set is the same with the person's token as the bearer in place of the admin's key, plus the usage tag headers `x-llm-usage-surface`, `x-llm-usage-agent` and `x-llm-usage-instance` taken from the credential (built from the verified caller, never from the agent's own headers), each left out when empty.
 

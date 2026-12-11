@@ -55,6 +55,7 @@ import (
 	"github.com/nebari-dev/javo/internal/gateway/memories"
 	"github.com/nebari-dev/javo/internal/gateway/namespaces"
 	"github.com/nebari-dev/javo/internal/gateway/nebi"
+	"github.com/nebari-dev/javo/internal/gateway/personmodels"
 	"github.com/nebari-dev/javo/internal/gateway/problem"
 	"github.com/nebari-dev/javo/internal/gateway/proxy"
 	"github.com/nebari-dev/javo/internal/gateway/ratelimit"
@@ -132,6 +133,14 @@ type Config struct {
 	// model as its owner, and its template's agent. nil (shared mode) admits
 	// no job.
 	JobModels func(ctx context.Context, job string) (agent string, ok bool, err error)
+	// PersonModels is each person's model list in person mode (ai.identity
+	// person); nil is shared mode, as before. Set, NewServer gives AI its
+	// Credentials and AgentModel its Credentials and Models before it serves
+	// anything: each person's own token from AgentTokens for
+	// PersonModels.Service, their usage tags and their models, with the
+	// AISettings model in force as the platform default. AgentTokens is
+	// then required.
+	PersonModels *personmodels.Source
 	// Frames is the frames section, defaults applied.
 	Frames config.FramesCfg
 	// Activity records the use of apps for "Stop when idle": the chat
@@ -344,6 +353,9 @@ func NewServer(cfg Config) *Server {
 	now := cfg.Now
 	if now == nil {
 		now = time.Now
+	}
+	if cfg.PersonModels != nil {
+		wirePersonMode(cfg)
 	}
 	trust := apps.TrustPolicy{Config: cfg.TrustedAgents, DB: cfg.Store}
 	a := &authn.Authenticator{
