@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"log/slog"
 	"sync"
-	"time"
 
 	"github.com/nebari-dev/javo/internal/ai/provider"
 	"github.com/nebari-dev/javo/internal/gateway/agenttoken"
@@ -177,10 +176,6 @@ func tagHeaders(tags authn.ModelTags) map[string]string {
 	return h
 }
 
-// signInRefreshTimeout bounds the model list refresh a sign-in starts, so
-// a key manager that never answers cannot keep it running for good.
-const signInRefreshTimeout = 30 * time.Second
-
 // listRefresher is personmodels.Source's Refresh.
 type listRefresher interface {
 	Refresh(ctx context.Context, r agenttoken.Request) ([]string, error)
@@ -203,7 +198,7 @@ type refreshingKeeper struct {
 // starts a refresh of person's model list in the background, as kind
 // session. The sign-in never waits for the refresh and its answer is the
 // broker's alone: the refresh runs on a context detached from the
-// sign-in's, with signInRefreshTimeout, and its failure is logged and
+// sign-in's, with personmodels.RefreshTimeout, and its failure is logged and
 // counted by Source. A keep that fails (agenttoken.ErrBlocked included)
 // starts none.
 func (k *refreshingKeeper) Keep(ctx context.Context, person, offline string) error {
@@ -211,7 +206,7 @@ func (k *refreshingKeeper) Keep(ctx context.Context, person, offline string) err
 		return err
 	}
 	r := authn.SignInModelRequest(person, k.Service)
-	rctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), signInRefreshTimeout)
+	rctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), personmodels.RefreshTimeout)
 	k.bg.Add(1)
 	go func() {
 		defer k.bg.Done()

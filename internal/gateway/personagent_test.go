@@ -49,7 +49,8 @@ func personAgentFixture(t *testing.T, person, agentOff bool) (*apitest.Fixture, 
 		o.AgentTokens = &modelMinter{}
 		o.AgentTokenServices = []agenttoken.Service{{Name: modelService, Audience: modelAudience, Scope: "openid", MinScope: token.ScopeRead}}
 		// The key manager is never reached: a stored row, or none, decides.
-		o.PersonPack = fixedLister{}
+		// It answers an error, so a background refresh stores no row.
+		o.PersonPack = &noLister{}
 	}
 	alice, bob := apitest.LocalAlice(), "bob-1"
 	plainTpl := gatewaytest.Template("plain-tok", "streamlit")

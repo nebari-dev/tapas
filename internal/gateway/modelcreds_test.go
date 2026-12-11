@@ -932,8 +932,8 @@ func TestSignInRefreshesThePersonsModels(t *testing.T) {
 			if !slices.Equal(h.requests, want) {
 				t.Fatalf("refreshes %+v, want %+v", h.requests, want)
 			}
-			if want[0].Agent.Kind != agenttoken.AgentSession {
-				t.Fatalf("refresh kind %q, want session", want[0].Agent.Kind)
+			if h.requests[0].Agent.Kind != agenttoken.AgentSession {
+				t.Fatalf("refresh kind %q, want session", h.requests[0].Agent.Kind)
 			}
 			if h.ctxErr != nil || !h.deadline {
 				t.Fatalf("refresh context: err %v, deadline %v; want detached with a timeout", h.ctxErr, h.deadline)

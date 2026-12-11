@@ -29,9 +29,9 @@ const RefreshAge = time.Hour
 // than one per request. A successful Refresh ends the gap.
 const RetryGap = time.Minute
 
-// refreshTimeout bounds one background refresh, so a key manager that never
+// RefreshTimeout bounds one background refresh, so a key manager that never
 // answers cannot hold a person's refresh in flight for good.
-const refreshTimeout = 30 * time.Second
+const RefreshTimeout = 30 * time.Second
 
 // Lister lists the model ids the bearer's owner may use (packapi.Client).
 type Lister interface {
@@ -154,7 +154,7 @@ func (s *Source) start(ctx context.Context, r agenttoken.Request) {
 			delete(s.running, r.Person)
 			s.mu.Unlock()
 		}()
-		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), refreshTimeout)
+		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), RefreshTimeout)
 		defer cancel()
 		_, _ = s.Refresh(ctx, r) // logged and counted there
 	}()
