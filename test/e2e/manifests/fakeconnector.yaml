@@ -1,0 +1,46 @@
+# Test-only stand-in for a connector and its OAuth server
+# (internal/connectors/connectorstest, served by test/e2e/fakeconnector), the
+# host config.connectors.internalHosts names on the kind dev cluster. The image
+# is built and loaded into kind by scripts/dev/up.sh on every kind install. Never shipped.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: fakeconnector
+  namespace: javo-e2e
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app: fakeconnector}
+  template:
+    metadata:
+      labels: {app: fakeconnector}
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: fakeconnector
+          image: javo-fakeconnector:dev
+          imagePullPolicy: IfNotPresent
+          env:
+            - {name: FAKE_PUBLIC, value: "http://fakeconnector.javo-e2e.svc"}
+            - {name: FAKE_LISTEN, value: ":8080"}
+          ports:
+            - {name: http, containerPort: 8080}
+          readinessProbe:
+            tcpSocket: {port: http}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: fakeconnector
+  namespace: javo-e2e
+spec:
+  selector: {app: fakeconnector}
+  ports:
+    - {name: http, port: 80, targetPort: http}

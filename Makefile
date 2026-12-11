@@ -128,6 +128,8 @@ down dev-down:
 #              the Git and preview suites; also: make e2e); then the
 #              namespace-modes and node-environments tests, each of which
 #              reconfigures the release and runs alone (TAPAS_E2E_NODE_ENVS=1)
+# Every kind install (make up) also gets a fake connector and turns connectors
+# on with its host allowed, for the job connector tests; no JAVO_E2E_GIT needed.
 # JAVO_E2E_GITHUB=1 adds one live smoke test against github.com, for a cluster
 # without JAVO_E2E_GIT (whose DNS rule sends github.com to Gitea).
 # JAVO_DB=postgres runs them on Postgres (see scripts/dev/up.sh).

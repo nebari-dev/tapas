@@ -35,6 +35,8 @@
 # JAVO_E2E_GIT=1 also starts the hermetic Git side of the e2e tests
 # (scripts/test/e2e-git-up.sh: Gitea, a fake GitHub pull request list, and DNS that
 # sends github.com to Gitea) and turns on source.gitConfig and previews.
+# Every kind install, with or without JAVO_E2E_GIT, also gets a fake connector
+# (test/e2e/fakeconnector) and turns connectors on with its host allowed.
 # JAVO_E2E_S3=1 also starts the S3-compatible bucket of the backup restore
 # drill (scripts/test/e2e-s3-up.sh) and turns on backupTarget with home backups
 # every minute.
@@ -206,6 +208,20 @@ if [ "${JAVO_E2E_GIT:-}" = 1 ]; then
   JAVO_CLUSTER="$provider" scripts/test/e2e-git-up.sh
 fi
 
+if [ "$provider" = kind ]; then
+  # The fake connector of the job connector tests: an OAuth connector served
+  # from connectorstest's test binary, in namespace javo-e2e. Connectors are
+  # on below with its host allowed.
+  step "fake connector"
+  docker build -f test/e2e/fakeconnector/Dockerfile -t javo-fakeconnector:dev .
+  kind load docker-image --name "$cluster" javo-fakeconnector:dev
+  kc create namespace javo-e2e --dry-run=client -o yaml | kc apply -f -
+  kc apply -f test/e2e/manifests/fakeconnector.yaml
+  # The same image tag after a rebuild: restart so the pod runs the new image.
+  kc -n javo-e2e rollout restart deploy/fakeconnector
+  kc -n javo-e2e rollout status deploy/fakeconnector --timeout=240s
+fi
+
 # Browsers use the host ports, so the URLs are set here rather than in
 # deploy/dev/values.yaml. The gateway reaches the issuer's host through the
 # Keycloak Service.
@@ -232,6 +248,14 @@ if [ "${JAVO_E2E_GIT:-}" = 1 ]; then
   db_args+=(--set source.gitConfig=http.sslVerify:false
     --set source.previews.enabled=true --set source.previews.pollInterval=30s
     --set source.previews.github.apiURL=http://fakegithub.javo-e2e.svc:8080/)
+fi
+if [ "$provider" = kind ]; then
+  # Connectors on, for the job connector tests: the fake connector step
+  # above (test/e2e/fakeconnector) is an allowed host, and one
+  # rules file decides the calls.
+  db_args+=(--set config.connectors.enabled=true
+    --set-json 'config.connectors.internalHosts=["fakeconnector.javo-e2e.svc"]'
+    --set-file 'connectorPolicy.rules.email\.rego=deploy/policy/examples/email.rego')
 fi
 if [ "${JAVO_E2E_S3:-}" = 1 ]; then
   step "S3 bucket for the backup drill"

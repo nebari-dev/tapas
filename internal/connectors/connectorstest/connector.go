@@ -49,6 +49,8 @@ type Connector struct {
 	oversize     int
 	toolError    bool
 	release      chan struct{}
+	server       *sdk.Server
+	echoes       map[string]bool
 }
 
 // NewConnector starts a connector that accepts the bearers given. It stops
@@ -78,6 +80,7 @@ func (c *Connector) start(t *testing.T, as *AuthServer) {
 	t.Helper()
 	c.release = make(chan struct{})
 	server := sdk.NewServer(&sdk.Implementation{Name: "fake", Version: "1"}, nil)
+	c.server = server
 	server.AddTool(&sdk.Tool{
 		Name: "echo", Description: "Answers its arguments",
 		InputSchema: map[string]any{"type": "object"}, Annotations: &sdk.ToolAnnotations{ReadOnlyHint: true},
@@ -160,7 +163,7 @@ func (c *Connector) handle(name string) sdk.ToolHandler {
 		}
 		c.mu.Lock()
 		c.calls = append(c.calls, Call{Tool: name, Bearer: bearer, Arguments: slices.Clone(req.Params.Arguments)})
-		hang, oversize, toolError := c.hang, c.oversize, c.toolError
+		hang, oversize, toolError, echoes := c.hang, c.oversize, c.toolError, c.echoes[name]
 		c.mu.Unlock()
 		if hang {
 			select {
@@ -176,11 +179,32 @@ func (c *Connector) handle(name string) sdk.ToolHandler {
 		switch {
 		case oversize > 0:
 			text = strings.Repeat("x", oversize)
-		case name == "echo":
+		case name == "echo" || echoes:
 			text = string(req.Params.Arguments)
 		}
 		return &sdk.CallToolResult{Content: []sdk.Content{&sdk.TextContent{Text: text}}}, nil
 	}
+}
+
+// AddTool offers one more tool, called name, before the connector is used.
+// A write tool answers "posted" and says it is destructive, like post; a
+// read tool answers its arguments, like echo.
+func (c *Connector) AddTool(name string, write bool) {
+	tool := &sdk.Tool{Name: name, InputSchema: map[string]any{"type": "object"}}
+	if write {
+		tool.Description = "Writes a message"
+		tool.Annotations = &sdk.ToolAnnotations{DestructiveHint: &destructive}
+	} else {
+		tool.Description = "Answers its arguments"
+		tool.Annotations = &sdk.ToolAnnotations{ReadOnlyHint: true}
+		c.mu.Lock()
+		if c.echoes == nil {
+			c.echoes = map[string]bool{}
+		}
+		c.echoes[name] = true
+		c.mu.Unlock()
+	}
+	c.server.AddTool(tool, c.handle(name))
 }
 
 // Calls are the tool calls answered so far, in order.
