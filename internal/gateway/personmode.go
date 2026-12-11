@@ -2,9 +2,12 @@ package gateway
 
 import (
 	"context"
+	"fmt"
 
 	"github.com/nebari-dev/javo/internal/ai/aisettings"
 	"github.com/nebari-dev/javo/internal/ai/provider"
+	"github.com/nebari-dev/javo/internal/gateway/authn"
+	"github.com/nebari-dev/javo/internal/gateway/personmodels"
 )
 
 // personCredentials is modelCredentials with the platform default model read
@@ -53,6 +56,27 @@ func platformModel(live *aisettings.Live) func(ctx context.Context) string {
 			return ""
 		}
 		return b.Model
+	}
+}
+
+// personAgentModels is apps.AgentConfig.Person: the caller's models and
+// default, by personmodels.Allowed over their stored list (which starts a
+// background refresh when it is missing or old), the default first.
+func personAgentModels(src *personmodels.Source, platform func(ctx context.Context) string) func(ctx context.Context) ([]string, string, error) {
+	return func(ctx context.Context) ([]string, string, error) {
+		r, _, err := authn.ModelRequest(ctx, src.Service)
+		if err != nil {
+			return nil, "", fmt.Errorf("person models: %w", err)
+		}
+		list, found, err := src.For(ctx, r)
+		if err != nil {
+			return nil, "", fmt.Errorf("person models: %w", err)
+		}
+		models, def := personmodels.Allowed(platform(ctx), list, found, src.Hidden)
+		if def != "" {
+			_, models = personmodels.Default(def, models)
+		}
+		return models, def, nil
 	}
 }
 

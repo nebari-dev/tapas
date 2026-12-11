@@ -33,6 +33,12 @@ type AgentConfig struct {
 	More []string
 	// Template is the template "Build with pi" starts.
 	Template string
+	// Person, set in person mode only, is the caller's own model list and
+	// default model (the stored list without hidden ids, the default
+	// first); it replaces Model and More for the status route and chat's
+	// model check, and a stored own key is never used. Models is empty and
+	// model "" for a person with no allowed model. Nil is shared mode.
+	Person func(ctx context.Context) (models []string, model string, err error)
 }
 
 func (c AgentConfig) model(ctx context.Context) string {
@@ -43,8 +49,16 @@ func (c AgentConfig) model(ctx context.Context) string {
 }
 
 // Models is the models a person on the admin's model may choose from: the
-// agent model in force first, then More. Nil while that is off.
+// agent model in force first, then More. Nil while that is off. In person
+// mode it is the caller's own list (Person), nil when it cannot be read.
 func (c AgentConfig) Models(ctx context.Context) []string {
+	if c.Person != nil {
+		models, _, err := c.Person(ctx)
+		if err != nil {
+			return nil
+		}
+		return models
+	}
 	return model.AgentModels(c.model(ctx), c.More)
 }
 
@@ -187,6 +201,23 @@ func (s *Workspaces) agentStatus(ctx context.Context) (AgentStatus, error) {
 	st := AgentStatus{Template: c.Template}
 	if t, err := templates.Usable(ctx, s.db.Templates(), s.Roles, u, c.Template); err == nil && t.Spec.AgentModel {
 		st.Available, st.TemplateName = true, t.Spec.DisplayName
+	}
+	if c.Person != nil {
+		// Person mode: the person's own list; their stored key is never used.
+		models, def, err := c.Person(ctx)
+		if err != nil {
+			return st, problem.Internal("read the person's models", err)
+		}
+		st.Mode = model.AgentModeLogin
+		if def != "" {
+			st.Mode, st.Model, st.Models = model.AgentModePlatform, def, models
+		}
+		if own, err := s.db.AgentSettings().Get(ctx, u.ID); err == nil {
+			st.KeyLast4 = own.KeyLast4
+		} else if !errors.Is(err, store.ErrNotFound) {
+			return st, problem.Internal("read agent settings", err)
+		}
+		return st, nil
 	}
 	own, err := s.db.AgentSettings().Get(ctx, u.ID)
 	switch {
