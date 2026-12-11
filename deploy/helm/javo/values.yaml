@@ -760,7 +760,9 @@ config:
     # pack's internal endpoint), agentTokens.enabled, and the settings below.
     # In person mode dailyTokensPerUser, the admin's key, people's own keys
     # and agent.models are not used; coding agents follow agent.enabled
-    # (false: no agent model), and the platform's AI features use model. Turn
+    # (false: no agent model). The platform's AI features use agent.model,
+    # else model (model when agent.enabled is false), and the person's first
+    # listed model if that one is not in their list. Turn
     # it on only after the pack's prerequisites are in place; see Admin > AI
     # in the docs for the rollout order.
     # identity: shared
