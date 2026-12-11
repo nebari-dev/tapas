@@ -79,7 +79,7 @@ Only you can approve the plan, in your browser. The approval page shows:
 
 Check the rules before you approve. A job that sends mail has a rule that the mail goes only to you, and a job that changes GitHub has a rule naming the organisations it may touch. Your admin's rules still apply on top of the job's rules, and a refusal from either wins. Jobs that use connectors need jobs to run on Kubernetes.
 
-The job's script never holds the connector credential. It talks to a helper next to it in the run's pod, which makes only the approved calls. Code in the job cannot widen what you approved. Once a job has approved calls, your coding agent can no longer change, pause or run it directly; it proposes a new plan instead. A run with other parameter values than the saved ones starts only from your browser.
+The job's script never holds the connector credential. It talks to a helper next to it in the run's pod, which makes only the approved calls. Code in the job cannot widen what you approved. Once a job has approved calls, a coding agent you have not trusted can no longer change, pause or run it directly; it proposes a new plan instead. A trusted agent can, but changing what the job runs stops its approved calls until you approve a new plan. A run with other parameter values than the saved ones starts only from your browser.
 
 ### Removing access
 

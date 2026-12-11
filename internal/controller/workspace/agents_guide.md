@@ -337,14 +337,16 @@ work around it with an app or a token.
 Do not run a daemon, a loop or a watcher inside an app to do this, and do not
 ask the person for a personal access token (PAT), an API key or a password:
 a job cannot call a connector without the plan, and with it the job needs
-none of those. A job you propose is never given a credential. Its script
+none of those. The job's script never sees the connector credential: it
 calls the agent helper, which holds the connector token in a separate
 container the script cannot read.
 
-Once its calls are approved, the job is the person's: you cannot change,
-pause or run it yourself, and a run with other parameter values only starts
-from their browser. To change it, propose a new `job-connectors` plan for the
-same job; nothing changes until they approve it.
+Once its calls are approved, the job is the person's. Unless they trust you,
+you cannot change, pause or run it yourself, and whoever asks, a run with
+other parameter values only starts from their browser. Even if they trust
+you, change it only through a new `job-connectors` plan for the same job:
+changing what it runs directly stops its approved calls, and nothing changes
+until they approve the plan.
 
 ### Propose the plan
 
@@ -467,10 +469,10 @@ header: the helper adds the connector credential, which the script never sees.
 - Hold one `/mcp` session at a time and end it with a `DELETE` when the script
   is done. A person has at most 16 sessions in all, shared with their agents and
   other jobs, and a 17th is refused with 429.
-- Do not look for `$JAVO_TOKEN`: a job you propose has none, and its
-  `javo-api` calls are refused. A job its owner made from a template that
-  gives an API token has the owner's `$JAVO_TOKEN`; leave `/mcp` to the
-  helper all the same.
+- Do not use `$JAVO_TOKEN` for `/mcp`. A job on a template that gives an API
+  token has the owner's `$JAVO_TOKEN` (only an agent the person trusts can
+  propose one); any other job has none, and its `javo-api` calls are
+  refused. Either way, leave `/mcp` to the helper.
 
 ### When a call is refused
 
