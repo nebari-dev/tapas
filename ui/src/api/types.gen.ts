@@ -196,6 +196,10 @@ export type AgentAccess = {
      */
     active: boolean;
     /**
+     * In person mode the switch covers every AI call made as the person: agents, chat and the platform's AI features
+     */
+    allAI: boolean;
+    /**
      * An admin turned this off for the person
      */
     blocked: boolean;
