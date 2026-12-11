@@ -11,7 +11,7 @@ import (
 // DefaultBrandName is the product name the UI shows when branding.name is
 // unset. It is display text only: object names, labels, cookies and env vars
 // keep model.ProductName.
-const DefaultBrandName = "Powershift | Intelligence Hub"
+const DefaultBrandName = "PowerShift | Intelligence Hub"
 
 // MaxBrandNameRunes caps branding.name, so it fits the sidebar and a tab title.
 const MaxBrandNameRunes = 64

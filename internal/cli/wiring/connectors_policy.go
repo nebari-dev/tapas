@@ -4,6 +4,7 @@ package wiring
 
 import (
 	"context"
+	"fmt"
 	"time"
 
 	"github.com/nebari-dev/javo/internal/config"
@@ -23,4 +24,14 @@ func connectorPolicy(ctx context.Context, c config.ConnectorPolicyCfg) policy.Ch
 	e := opa.New(opa.Config{Dir: c.RulesDir})
 	e.Start(ctx, policyReloadEvery)
 	return e
+}
+
+// jobPolicy is the built-in job rule templates, compiled once: what decides
+// a job's connector calls by the job's own rules.
+func jobPolicy() (policy.JobChecker, error) {
+	r, err := opa.NewJobRules(opa.JobConfig{})
+	if err != nil {
+		return nil, fmt.Errorf("job rule templates: %w", err)
+	}
+	return r, nil
 }

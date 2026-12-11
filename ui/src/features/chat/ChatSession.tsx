@@ -13,6 +13,7 @@ import type { LinkSafetyConfig, LinkSafetyModalProps } from 'streamdown'
 import { getChatConversation, stopChatReply } from '../../api'
 import { Conversation, ConversationContent, ConversationScrollButton } from '@/components/ai-elements/conversation'
 import { Message, MessageContent, MessageResponse } from '@/components/ai-elements/message'
+import { HubMark, type MarkState } from '@/components/HubMark'
 import { TooltipProvider } from '@/components/ui/tooltip'
 import { Banner } from '../../components/Banner'
 import { Button } from '../../components/Button'
@@ -129,6 +130,16 @@ export function failureOf(err: Error, reason: string | undefined): { text: strin
 }
 
 /**
+ * The agent's ring beside a reply's answer. Beside an answer just written
+ * it starts open, as it was beside the steps, and closes there.
+ */
+function ReplyMark({ state, live }: { state: MarkState; live: boolean }) {
+  const [shown, setShown] = useState<MarkState>(live ? 'thinking' : state)
+  useEffect(() => setShown(state), [state])
+  return <HubMark className="hub-mark reply-mark" state={shown} />
+}
+
+/**
  * A message's parts in order. A reply's reasoning and tool calls are drawn
  * as a block of steps where the first of them is. What pi says between
  * steps is in the block, where pi said it. While the reply is written all
@@ -136,6 +147,12 @@ export function failureOf(err: Error, reason: string | undefined): { text: strin
  * drawn where it is written and never moves when a step follows it. Once
  * the reply is done, the text after the last step is the answer, under the
  * block.
+ *
+ * A reply has one ring, in the gutter beside its current line. While pi
+ * works that is the last thing pi said, in the block or over it, and the
+ * block has no header; a reply that has said nothing yet has the block's
+ * header ("Working…") instead. Once done it is the answer, or the header
+ * of the block the reply ended on when it has no answer.
  *
  * A call Tapas holds open for the person's approval ends a block: pi waits
  * for it, so its card comes right under the block, and what pi does once
@@ -186,13 +203,23 @@ function Parts({
   }
   const work = (b: number) => parts.filter((p, i): p is WorkPart => blockOf(i) === b && (isStep(p) || (within(p, i) && p.type === 'text' && p.text.trim() !== '')))
   const say = (text: string) => (
-    <MessageResponse plugins={{ code: tapasCode }} linkSafety={links}>
+    <MessageResponse className="reply-text" plugins={{ code: tapasCode }} linkSafety={links}>
       {text}
     </MessageResponse>
   )
   // Pi writes its answer: the last part is text that still streams.
   const end = parts.at(-1)
   const answering = streaming && end?.type === 'text' && end.state === 'streaming'
+  const assistant = message.role === 'assistant'
+  // Done, the ring is beside the answer: the first text under the last step, or the reply's first text when it has no steps.
+  const answerAt = assistant ? parts.findIndex((p, i) => p.type === 'text' && i > last && !within(p, i) && p.text.trim() !== '') : -1
+  // While pi works, it is beside the last thing pi said since the last held call.
+  const saidAt = assistant && streaming ? parts.map((p, i) => p.type === 'text' && p.text.trim() !== '' && blockOf(i) === Math.max(current, 0)).lastIndexOf(true) : -1
+  const saidWithin = saidAt >= 0 && within(parts[saidAt], saidAt)
+  // The text outside a block that has the ring, and whether the block pi works in has it.
+  const markAt = streaming ? (saidWithin ? -1 : saidAt) : answerAt
+  const markInBlock = streaming ? saidAt < 0 || saidWithin : answerAt < 0
+  const mark: MarkState = streaming ? 'thinking' : 'done'
   return (
     <>
       {parts.map((p, i) => {
@@ -205,16 +232,19 @@ function Parts({
                 {p.text}
               </p>
             ) : (
-              <MessageResponse key={key} className={live.current && first >= 0 && i > last ? 'work-answer' : undefined} plugins={{ code: tapasCode }} linkSafety={links}>
-                {p.text}
-              </MessageResponse>
+              <div key={key} className={live.current && first >= 0 && i > last ? 'reply-line work-answer' : 'reply-line'}>
+                {i === markAt && <ReplyMark state={mark} live={live.current && first >= 0} />}
+                <MessageResponse className="reply-text" plugins={{ code: tapasCode }} linkSafety={links}>
+                  {p.text}
+                </MessageResponse>
+              </div>
             )
           case 'reasoning':
           case 'dynamic-tool': {
             const b = blockOf(i)
             // The first block keeps the reply's own id, as when it was the only one.
             const id = b === 0 ? message.id : `${message.id}-${b}`
-            const block = i === blocks[b].first && <WorkSteps key={`${id}-steps`} id={id} parts={work(b)} streaming={streaming && b === current} answering={answering} links={links} say={say} />
+            const block = i === blocks[b].first && <WorkSteps key={`${id}-steps`} id={id} parts={work(b)} streaming={streaming && b === current} answering={answering} mark={markInBlock && b === current ? mark : undefined} said={saidAt >= 0} links={links} say={say} />
             const card = held.includes(i) && p.type === 'dynamic-tool' && <ToolNotice key={`${p.toolCallId}-notice`} part={p} onFollowUp={onFollowUp} />
             return block || card ? [block, card] : null
           }

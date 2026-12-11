@@ -118,13 +118,15 @@ type Check struct {
 }
 
 // Env is one variable of a unit: a plain Value, a value read from a bundle
-// (From), which is then never part of the Spec, or the id the executor
-// gives this run (RunID).
+// (From), which is then never part of the Spec, the id the executor
+// gives this run (RunID), or the name of the attempt the unit runs in
+// (Attempt: the pod's name on Kubernetes, what RunState.Attempt reports).
 type Env struct {
-	Name  string
-	Value string
-	From  *SecretRef
-	RunID bool
+	Name    string
+	Value   string
+	From    *SecretRef
+	RunID   bool
+	Attempt bool
 }
 
 // SecretRef names one value of a bundle (executor.Secrets).

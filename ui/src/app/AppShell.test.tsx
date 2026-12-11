@@ -249,8 +249,15 @@ describe('AppShell', () => {
   it('names the product at the top of the sidebar by its short name', () => {
     setup('/apps')
     const side = screen.getByRole('complementary')
-    expect(within(side).getByText('Powershift')).toBeTruthy()
-    expect(within(side).getByTitle('Powershift | Intelligence Hub')).toBeTruthy()
+    expect(within(side).getByText('PowerShift')).toBeTruthy()
+    expect(within(side).getByTitle('PowerShift | Intelligence Hub')).toBeTruthy()
+  })
+
+  it('returns Home from the product name at the top of the sidebar', async () => {
+    setup('/apps')
+    expect(screen.getByText('Apps placeholder')).toBeTruthy()
+    await userEvent.click(within(screen.getByRole('complementary')).getByRole('link', { name: 'PowerShift' }))
+    expect(screen.getByText('Home placeholder')).toBeTruthy()
   })
 
   it('opens the navigation from the menu button on small screens and closes it after a choice', async () => {

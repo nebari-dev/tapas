@@ -257,3 +257,65 @@ func TestDeriveRunKeepsTheParametersOfTheLargestValidJob(t *testing.T) {
 		t.Errorf("kept %d parameters, want 32", len(got))
 	}
 }
+
+func TestObserveRunNamesTheNewestAttempt(t *testing.T) {
+	running := corev1.ContainerStatus{Name: "app", State: corev1.ContainerState{Running: &corev1.ContainerStateRunning{}}}
+	at := func(p corev1.Pod, d time.Duration) corev1.Pod { p.CreationTimestamp = mt(d); return p }
+	tests := []struct {
+		name string
+		pods []corev1.Pod
+		want string
+	}{
+		{name: "no pods", want: ""},
+		{name: "one pod", pods: []corev1.Pod{podWith("nightly-29-a", running)}, want: "nightly-29-a"},
+		{
+			name: "first attempt failed and second running",
+			pods: []corev1.Pod{
+				at(podWith("nightly-29-z", exited(1, "Error", "")), 0),
+				at(podWith("nightly-29-a", running), 30*time.Second),
+			},
+			want: "nightly-29-a",
+		},
+		{
+			name: "newest listed first",
+			pods: []corev1.Pod{
+				at(podWith("nightly-29-a", running), 30*time.Second),
+				at(podWith("nightly-29-z", exited(1, "Error", "")), 0),
+			},
+			want: "nightly-29-a",
+		},
+		{
+			name: "equal creation times go to the greater name",
+			pods: []corev1.Pod{podWith("nightly-29-b", running), podWith("nightly-29-c", running), podWith("nightly-29-a", running)},
+			want: "nightly-29-c",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			st := ObserveRun(SeenRun{Job: job("nightly-29"), Pods: tt.pods})
+			if got := st.Run.Attempt; got != tt.want {
+				t.Errorf("Attempt = %q, want %q", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestObserveRunOutcomeAndAttemptNameTheSamePodOnATie(t *testing.T) {
+	a := podWith("nightly-29-a", exited(1, "Error", "from a"))
+	c := podWith("nightly-29-c", exited(1, "Error", "from c"))
+	tests := []struct {
+		name string
+		pods []corev1.Pod
+	}{
+		{name: "greater name listed first", pods: []corev1.Pod{c, a}},
+		{name: "greater name listed last", pods: []corev1.Pod{a, c}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			st := ObserveRun(SeenRun{Job: job("nightly-29", cond(batchv1.JobFailed, "BackoffLimitExceeded", time.Minute)), Pods: tt.pods})
+			if st.Run.Attempt != "nightly-29-c" || st.Run.Message != "from c" {
+				t.Errorf("Attempt = %q, Message = %q; want both from nightly-29-c", st.Run.Attempt, st.Run.Message)
+			}
+		})
+	}
+}
