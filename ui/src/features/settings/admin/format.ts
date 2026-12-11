@@ -7,6 +7,14 @@ export function when(iso?: string | null): string {
   return Number.isNaN(d.getTime()) ? iso : DATE.format(d)
 }
 
+const DAY = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })
+
+/** "1 Nov 2026" on the reader's clock. */
+export function day(iso: string): string {
+  const d = new Date(iso)
+  return Number.isNaN(d.getTime()) ? iso : DAY.format(d)
+}
+
 /** Bytes in the largest unit that keeps a number of at least 1. */
 export function bytes(n: number): string {
   const units = ['B', 'KiB', 'MiB', 'GiB', 'TiB']

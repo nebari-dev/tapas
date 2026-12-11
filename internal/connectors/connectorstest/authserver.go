@@ -49,6 +49,7 @@ type AuthServer struct {
 	lifetime  time.Duration
 	refuse    bool
 	failRev   bool
+	failTok   bool
 	// onExchange runs before a code is exchanged, outside the lock.
 	onExchange func()
 }
@@ -217,6 +218,10 @@ func (a *AuthServer) token(w http.ResponseWriter, r *http.Request) {
 	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
+	if a.failTok {
+		http.Error(w, "unavailable", http.StatusServiceUnavailable)
+		return
+	}
 	client, ok := a.client(r)
 	if !ok {
 		oauthError(w, http.StatusUnauthorized, "invalid_client")
@@ -359,6 +364,22 @@ func (a *AuthServer) RefuseRefresh(on bool) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	a.refuse = on
+}
+
+// SetClientSecret makes it accept only secret for ClientID from now on:
+// what a vendor does when an admin rotates or deletes the client's secret
+// there. Requests with the old secret answer invalid_client.
+func (a *AuthServer) SetClientSecret(secret string) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.clients[ClientID] = secret
+}
+
+// FailToken makes the token endpoint answer 503 while on.
+func (a *AuthServer) FailToken(on bool) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.failTok = on
 }
 
 // FailRevocation makes the revocation endpoint answer 503 while on.

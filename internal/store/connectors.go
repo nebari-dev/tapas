@@ -1,6 +1,7 @@
 package store
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"database/sql"
@@ -23,7 +24,9 @@ import (
 // before), OAuthServerMoved whether a later discovery named another
 // issuer. OAuthAuthorizeParams are extra parameters its sign-ins send to
 // the authorize endpoint, set when it is made and never changed. Rev is new
-// on every write.
+// on every write. ClientRejectedAt is when the vendor started refusing the
+// OAuth client (zero while it is not); setting or clearing it is not a
+// write of the connector and leaves Rev.
 type Connector struct {
 	ID, Slug, Name, CatalogID, URL   string
 	Enabled                          bool
@@ -39,6 +42,7 @@ type Connector struct {
 	ToolModes                        map[string]string
 	Tools                            []ConnectorTool
 	Rev                              string
+	ClientRejectedAt                 time.Time
 	CreatedAt, UpdatedAt             time.Time
 }
 
@@ -175,6 +179,10 @@ func (x *Connectors) update(ctx context.Context, actor model.Actor, c Connector,
 	}
 	var out Connector
 	err = x.s.mutate(ctx, actor, func(q *sqlcgen.Queries) (effect, error) {
+		prev, err := q.GetConnector(ctx, c.ID)
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return effect{}, err
+		}
 		n, err := q.UpdateConnector(ctx, sqlcgen.UpdateConnectorParams{
 			Name: c.Name, Url: c.URL, Enabled: c.Enabled,
 			OauthRegistration: c.OAuthRegistration, OauthClientID: c.OAuthClientID, OauthClientSecretSealed: c.OAuthClientSecretSealed,
@@ -192,6 +200,15 @@ func (x *Connectors) update(ctx context.Context, actor model.Actor, c Connector,
 		}
 		if n == 0 {
 			return effect{}, ErrConflict
+		}
+		// New client settings are the admin's answer to a refused client.
+		if prev.OauthClientID != c.OAuthClientID || !bytes.Equal(prev.OauthClientSecretSealed, c.OAuthClientSecretSealed) {
+			if _, err := q.ClearConnectorClientRejected(ctx, c.ID); err != nil {
+				return effect{}, err
+			}
+			if out, err = readConnector(q.GetConnector(ctx, c.ID)); err != nil {
+				return effect{}, err
+			}
 		}
 		if disconnect {
 			if _, err := q.DeleteConnectorConnectionsForConnector(ctx, c.ID); err != nil {
@@ -245,6 +262,21 @@ func (x *Connectors) AuthServerMoved(ctx context.Context, actor model.Actor, id,
 		c, err := readConnector(q.GetConnector(ctx, id))
 		return effect{audit: connectorAudit("connector.update", c, []string{"oauth.serverMoved"})}, err
 	})
+}
+
+// ClientRejected records that the vendor of the connector with id refused
+// its OAuth client at at, unless that is already recorded. It is plumbing,
+// as a connection's status is: not audited, and Rev is left.
+func (x *Connectors) ClientRejected(ctx context.Context, id string, at time.Time) error {
+	_, err := x.s.q.MarkConnectorClientRejected(ctx, sqlcgen.MarkConnectorClientRejectedParams{ClientRejectedAt: nullTime(at), ID: id})
+	return err
+}
+
+// ClientAccepted clears ClientRejected on the connector with id: its client
+// worked again, or an admin saved a new one.
+func (x *Connectors) ClientAccepted(ctx context.Context, id string) error {
+	_, err := x.s.q.ClearConnectorClientRejected(ctx, id)
+	return err
 }
 
 // SetTools replaces the snapshot of the upstream tool list of the connector
@@ -338,7 +370,7 @@ func readConnector(r sqlcgen.Connector, err error) (Connector, error) {
 		OAuthRegistration: r.OauthRegistration, OAuthClientID: r.OauthClientID, OAuthClientSecretSealed: r.OauthClientSecretSealed,
 		OAuthAuthorizeURL: r.OauthAuthorizeUrl, OAuthTokenURL: r.OauthTokenUrl, OAuthRevokeURL: r.OauthRevokeUrl,
 		OAuthIssuer: r.OauthIssuer, OAuthServerMoved: r.OauthServerMoved,
-		Rev: r.Rev, CreatedAt: r.CreatedAt.Time(), UpdatedAt: r.UpdatedAt.Time(),
+		Rev: r.Rev, ClientRejectedAt: timeOf(r.ClientRejectedAt), CreatedAt: r.CreatedAt.Time(), UpdatedAt: r.UpdatedAt.Time(),
 		Scopes: []string{}, AllowedGroups: []string{}, ToolModes: map[string]string{}, Tools: []ConnectorTool{},
 		OAuthAuthorizeParams: map[string]string{},
 	}

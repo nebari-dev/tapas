@@ -38,6 +38,12 @@ Every person connects their own account in **Settings, Connected accounts**, and
 
 Changing a connector's address or OAuth client disconnects everyone (their tokens are revoked at the vendor), and a new address or client needs the secret again. If the server's sign-in service changes, Tapas stops new sign-ins until you save the connector again with it turned on, which disconnects everyone; turning it off leaves everyone connected.
 
+## When the service rejects the client
+
+If the service refuses the connector's OAuth client (its answer is `invalid_client` or `unauthorized_client`) when someone connects, or for every connected account at once, the connector's page says **The service rejected this app's client ID or secret** with the date it started, and every person's row says an admin must fix it. Their agents are told the same. Usually the client secret was rotated or deleted at the vendor, or the OAuth app was removed there. Enter the client ID and secret again (from the vendor, a new secret if needed) and save. The message also clears by itself once a sign-in or a token refresh works again.
+
+When only some accounts are refused that way, those people's rows say **Needs reconnecting: the connector's settings changed since you connected**: they connected under settings the service no longer takes, and reconnecting fixes it.
+
 ## MCP servers inside the cluster
 
 Connector addresses must be `https` and public. To use an MCP server running in the cluster, list its host name, with no scheme or port:

@@ -2,6 +2,7 @@ package connectors
 
 import (
 	"errors"
+	"fmt"
 	"strings"
 )
 
@@ -19,6 +20,25 @@ var (
 	// it again before anyone connects.
 	ErrServerMoved = errors.New("connectors: the MCP server names another authorization server; an admin must save the connector again")
 )
+
+// Why a connection cannot be used now, beyond there being none. Each wraps
+// ErrNotConnected, so callers that only tell connected from not still do.
+var (
+	// ErrClientChanged is a connection the vendor refuses because it was
+	// made with an OAuth client it no longer accepts (invalid_client or
+	// unauthorized_client on a refresh): the person must connect again.
+	ErrClientChanged = fmt.Errorf("%w: the connection was made with OAuth client settings the service no longer accepts", ErrNotConnected)
+	// ErrConnectorClient is a connection that cannot work because the
+	// vendor refuses the connector's own OAuth client
+	// (Connector.ClientRejectedAt): an admin must fix the connector.
+	ErrConnectorClient = fmt.Errorf("%w: the service refuses the connector's OAuth client; an admin must re-enter its client id and secret", ErrNotConnected)
+)
+
+// ErrUnavailable is a connection that may work again on its own: the
+// vendor did not answer its refresh, or answered a server error or another
+// refusal that is not about the grant or the client. It does not wrap
+// ErrNotConnected.
+var ErrUnavailable = errors.New("connectors: the service's authorization server did not accept the refresh for now")
 
 // OAuthError is a refusal from a connector's authorization server, or a
 // failure reaching it, by an OAuth error code only (such as invalid_grant).
@@ -59,4 +79,12 @@ func NewOAuthError(code string) *OAuthError {
 func IsInvalidGrant(err error) bool {
 	var oe *OAuthError
 	return errors.As(err, &oe) && oe.Code == "invalid_grant"
+}
+
+// IsClientRejected reports whether err is the server refusing the OAuth
+// client itself (invalid_client or unauthorized_client): its id or secret,
+// or what it may do, rather than the person's grant.
+func IsClientRejected(err error) bool {
+	var oe *OAuthError
+	return errors.As(err, &oe) && (oe.Code == "invalid_client" || oe.Code == "unauthorized_client")
 }

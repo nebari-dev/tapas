@@ -54,8 +54,10 @@ type Grant struct {
 
 // OAuth reaches a connector's authorization server.
 type OAuth interface {
-	// Refresh trades refresh for new tokens. A refusal for good is a
-	// *connectors.OAuthError with code invalid_grant.
+	// Refresh trades refresh for new tokens. Every refusal or failure of
+	// the vendor is a *connectors.OAuthError: invalid_grant refuses the
+	// person's grant, invalid_client or unauthorized_client the client it
+	// was made with; any other code may pass.
 	Refresh(ctx context.Context, c connectors.Connector, refresh string) (Tokens, error)
 	// RevokerFor reads now what revoking c's tokens needs (its revocation
 	// endpoint and OAuth client), so they can be revoked with the client
@@ -84,7 +86,13 @@ const (
 	RevokeTimeout = 5 * time.Second
 	// auditTimeout bounds one audit row written after a revoke.
 	auditTimeout = 5 * time.Second
+	// CheckEvery is how often a person may ask for a connection to be
+	// checked, across replicas.
+	CheckEvery = 30 * time.Second
 )
+
+// ErrCheckTooSoon is a check asked for within CheckEvery of the last one.
+var ErrCheckTooSoon = errors.New("vault: the connection was checked a moment ago")
 
 // Config wires a Vault. DB and Seal are required.
 type Config struct {
@@ -195,6 +203,47 @@ func (v *Vault) Invalidate(ctx context.Context, c connectors.Connector, subject,
 	return err
 }
 
+// Check tries subject's connection to c with the vendor now, whatever state
+// it is in, and records how it went (as a refresh does), so its state is
+// the vendor's latest answer. At most one check per connection per
+// CheckEvery (ErrCheckTooSoon). Without a connection for c's address it is
+// ErrNotConnected. A connection without a refresh token whose access token
+// has not expired is left as it is: there is nothing to try it with. A
+// refusal or failure of the vendor is recorded, not returned.
+func (v *Vault) Check(ctx context.Context, c connectors.Connector, subject string) error {
+	conns := v.c.DB.ConnectorConnections()
+	row, err := conns.Get(ctx, c.ID, subject)
+	switch {
+	case errors.Is(err, store.ErrNotFound):
+		return connectors.ErrNotConnected
+	case err != nil:
+		return err
+	case row.Resource != c.URL:
+		return connectors.ErrNotConnected
+	}
+	now := v.c.Now()
+	won, err := conns.ClaimCheck(ctx, row.ID, now, now.Add(-CheckEvery))
+	if err != nil {
+		return err
+	}
+	if !won {
+		return ErrCheckTooSoon
+	}
+	if row.RefreshSealed == nil && v.fresh(row) {
+		return nil
+	}
+	won, err = conns.ClaimRefresh(ctx, row.ID, row.Rev, now, now.Add(ClaimFor))
+	if err != nil || !won {
+		// Another replica is refreshing it now, and records how it went.
+		return err
+	}
+	_, err = v.renew(ctx, c, row)
+	if errors.Is(err, connectors.ErrNotConnected) || errors.Is(err, connectors.ErrUnavailable) || errors.Is(err, store.ErrConflict) {
+		return nil
+	}
+	return err
+}
+
 // usable is subject's connection to c when it may be used: issued for c's
 // address and not waiting to be connected again.
 func (v *Vault) usable(ctx context.Context, c connectors.Connector, subject string) (store.ConnectorConnection, error) {
@@ -206,10 +255,30 @@ func (v *Vault) usable(ctx context.Context, c connectors.Connector, subject stri
 		return row, err
 	}
 	// A token is only ever sent to the address it was issued for.
-	if row.Resource != c.URL || row.Status != store.ConnectionActive {
+	switch {
+	case row.Resource != c.URL:
 		return row, connectors.ErrNotConnected
+	case row.Status == store.ConnectionActive:
+		return row, nil
 	}
-	return row, nil
+	return row, v.whyNotUsable(ctx, c, row)
+}
+
+// whyNotUsable is why row, which needs connecting again, cannot be used:
+// ErrConnectorClient while the vendor refuses c's client (connecting again
+// would not help), ErrClientChanged when it was refused for its client,
+// and ErrNotConnected otherwise.
+func (v *Vault) whyNotUsable(ctx context.Context, c connectors.Connector, row store.ConnectorConnection) error {
+	now, err := v.c.DB.Connectors().Get(ctx, c.ID)
+	switch {
+	case err != nil && !errors.Is(err, store.ErrNotFound):
+		return err
+	case err == nil && !now.ClientRejectedAt.IsZero():
+		return connectors.ErrConnectorClient
+	case row.Problem == store.ProblemClientRejected:
+		return connectors.ErrClientChanged
+	}
+	return connectors.ErrNotConnected
 }
 
 func (v *Vault) fresh(row store.ConnectorConnection) bool {
@@ -280,11 +349,18 @@ func (v *Vault) renew(ctx context.Context, c connectors.Connector, row store.Con
 		return "", v.release(ctx, row, err)
 	}
 	if refresh == "" || v.c.OAuth == nil {
-		return "", v.needsReauth(ctx, c, row, "no_refresh_token")
+		return "", v.needsReauth(ctx, c, row, store.ProblemNoRefreshToken)
 	}
 	t, err := v.c.OAuth.Refresh(ctx, c, refresh)
-	if connectors.IsInvalidGrant(err) {
-		return "", v.needsReauth(ctx, c, row, "invalid_grant")
+	switch {
+	case connectors.IsInvalidGrant(err):
+		return "", v.needsReauth(ctx, c, row, store.ProblemInvalidGrant)
+	case connectors.IsClientRejected(err):
+		return "", v.needsReauth(ctx, c, row, store.ProblemClientRejected)
+	}
+	var oe *connectors.OAuthError
+	if errors.As(err, &oe) {
+		return "", v.unavailable(ctx, row, err)
 	}
 	if err != nil {
 		return "", v.release(ctx, row, err)
@@ -304,6 +380,10 @@ func (v *Vault) renew(ctx context.Context, c connectors.Connector, row store.Con
 		// meanwhile; that newer connection stays.
 		return "", err
 	}
+	// The vendor took the connector's client again.
+	if err := v.c.DB.Connectors().ClientAccepted(ctx, c.ID); err != nil {
+		slog.Error("clear a connector's refused client", "connector", c.Slug, "err", err)
+	}
 	return t.Access, nil
 }
 
@@ -316,10 +396,21 @@ func (v *Vault) release(ctx context.Context, row store.ConnectorConnection, err 
 	return err
 }
 
+// unavailable records on row that the vendor failed its refresh in a way
+// that may pass (err), releases the claim, and answers ErrUnavailable.
+func (v *Vault) unavailable(ctx context.Context, row store.ConnectorConnection, err error) error {
+	serr := v.c.DB.ConnectorConnections().SetProblem(ctx, row.ID, store.ConnectionActive, store.ProblemUnavailable, v.c.Now())
+	if serr != nil && !errors.Is(serr, store.ErrNotFound) {
+		slog.Error("record a connector refresh that failed", "err", serr)
+	}
+	return fmt.Errorf("%w: %w", connectors.ErrUnavailable, err)
+}
+
 // needsReauth marks row as needing connecting again, audits why (a code,
 // never a token) and answers not connected.
 func (v *Vault) needsReauth(ctx context.Context, c connectors.Connector, row store.ConnectorConnection, reason string) error {
-	if err := v.c.DB.ConnectorConnections().SetStatus(ctx, row.ID, store.ConnectionNeedsReauth); err != nil && !errors.Is(err, store.ErrNotFound) {
+	err := v.c.DB.ConnectorConnections().SetProblem(ctx, row.ID, store.ConnectionNeedsReauth, reason, v.c.Now())
+	if err != nil && !errors.Is(err, store.ErrNotFound) {
 		return err
 	}
 	actor, via := store.ActorStrings(model.Actor{System: model.SystemGateway})
@@ -330,7 +421,31 @@ func (v *Vault) needsReauth(ctx context.Context, c connectors.Connector, row sto
 	}); err != nil {
 		return err
 	}
+	if reason == store.ProblemClientRejected {
+		row.Problem = reason
+		return v.clientRejected(ctx, c, row)
+	}
 	return fmt.Errorf("%w: %s", connectors.ErrNotConnected, reason)
+}
+
+// clientRejected follows row being refused for its client: when every
+// connection to c (two or more) now is, the vendor refuses c's client
+// itself, which is recorded on c. It answers what whyNotUsable does.
+func (v *Vault) clientRejected(ctx context.Context, c connectors.Connector, row store.ConnectorConnection) error {
+	all, err := v.c.DB.ConnectorConnections().ForConnector(ctx, c.ID)
+	if err != nil {
+		return err
+	}
+	every := len(all) >= 2
+	for _, r := range all {
+		every = every && r.Problem == store.ProblemClientRejected
+	}
+	if every {
+		if err := v.c.DB.Connectors().ClientRejected(ctx, c.ID, v.c.Now()); err != nil {
+			return err
+		}
+	}
+	return v.whyNotUsable(ctx, c, row)
 }
 
 // Delete disconnects subject from c: it revokes the refresh token, then the
@@ -447,9 +562,11 @@ func revokeTokens(ctx context.Context, slug string, rt RevokeToken, rtErr error,
 }
 
 // Connection is a connection as people and admins see it: never a token.
+// Problem is why the last exchange with the vendor failed ("" while it
+// works; a store.Problem constant) and ProblemAt when.
 type Connection struct {
-	ConnectorID, Subject, ConnectedBy, Status string
-	ConnectedAt                               time.Time
+	ConnectorID, Subject, ConnectedBy, Status, Problem string
+	ConnectedAt, ProblemAt                             time.Time
 }
 
 func view(rows []store.ConnectorConnection, err error) ([]Connection, error) {
@@ -458,7 +575,10 @@ func view(rows []store.ConnectorConnection, err error) ([]Connection, error) {
 	}
 	out := make([]Connection, 0, len(rows))
 	for _, r := range rows {
-		out = append(out, Connection{ConnectorID: r.ConnectorID, Subject: r.Subject, ConnectedBy: r.ConnectedBy, Status: r.Status, ConnectedAt: r.CreatedAt})
+		out = append(out, Connection{
+			ConnectorID: r.ConnectorID, Subject: r.Subject, ConnectedBy: r.ConnectedBy, Status: r.Status, ConnectedAt: r.CreatedAt,
+			Problem: r.Problem, ProblemAt: r.ProblemAt,
+		})
 	}
 	return out, nil
 }

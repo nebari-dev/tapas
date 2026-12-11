@@ -256,6 +256,11 @@
           "catalogId": {
             "type": "string"
           },
+          "clientRejectedAt": {
+            "description": "Since when the vendor rejects this connector's client ID or secret (a sign-in, or every connection, refused with invalid_client or unauthorized_client): nobody can use or connect it until both are entered again. Cleared by saving a new client ID or secret, or by the next sign-in or refresh that works",
+            "format": "date-time",
+            "type": "string"
+          },
           "connections": {
             "description": "How many accounts are connected",
             "format": "int64",
@@ -4080,6 +4085,23 @@
           "slug": {
             "type": "string"
           },
+          "state": {
+            "description": "What the vendor last answered. connected: the last use or refresh worked. needs_reconnect: the vendor refused your grant; connect again. settings_changed: the connection was made with client settings the vendor no longer takes; connect again. connector_broken: the vendor refuses the connector's own client, so only an admin can fix it (also when you are not connected). unavailable: the vendor did not answer the last refresh; it may pass",
+            "enum": [
+              "not_connected",
+              "connected",
+              "needs_reconnect",
+              "settings_changed",
+              "connector_broken",
+              "unavailable"
+            ],
+            "type": "string"
+          },
+          "stateSince": {
+            "description": "When the state began: when you connected, or when the problem was last seen",
+            "format": "date-time",
+            "type": "string"
+          },
           "status": {
             "description": "needs_reauth: the vendor no longer accepts it; connect again",
             "enum": [
@@ -4105,6 +4127,7 @@
           "catalogId",
           "name",
           "connected",
+          "state",
           "connectUrl",
           "tools"
         ],
@@ -12054,6 +12077,109 @@
           }
         ],
         "summary": "Finish connecting an account (browser session only)",
+        "tags": [
+          "connectors"
+        ]
+      }
+    },
+    "/api/connectors/{id}/check": {
+      "post": {
+        "description": "Tries a token refresh at the vendor now and answers the connection's state as it left it. Once per connection every 30 seconds (429 otherwise).",
+        "operationId": "checkConnection",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "maxLength": 64,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CompleteOutputBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Check your connection to a connector with its vendor now",
         "tags": [
           "connectors"
         ]

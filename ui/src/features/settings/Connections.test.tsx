@@ -15,6 +15,7 @@ const chat = {
   name: 'Team chat',
   connected: true,
   status: 'active',
+  state: 'connected',
   connectedAt: '2026-11-20T10:00:00Z',
   connectUrl: 'https://tapas.example.org/settings/connections',
   tools: [
@@ -22,8 +23,8 @@ const chat = {
     { name: 'chat__post_message', mode: 'write' },
   ],
 }
-const tickets = { ...chat, id: 'c-2', slug: 'tickets', name: 'Tickets', connected: false, status: undefined, connectedAt: undefined }
-const docs = { ...chat, id: 'c-3', slug: 'docs', name: 'Docs', status: 'needs_reauth' }
+const tickets = { ...chat, id: 'c-2', slug: 'tickets', name: 'Tickets', connected: false, status: undefined, state: 'not_connected', connectedAt: undefined }
+const docs = { ...chat, id: 'c-3', slug: 'docs', name: 'Docs', status: 'needs_reauth', state: 'needs_reconnect' }
 
 function api(routes: Parameters<typeof mockApi>[0] = {}) {
   return mockApi({
@@ -49,6 +50,83 @@ describe('Connected accounts', () => {
     expect(within(await row('Tickets')).getByRole('button', { name: 'Connect Tickets' })).toBeTruthy()
     expect((await row('Docs')).textContent).toContain('Needs reconnecting')
     expect(within(await row('Docs')).getByRole('button', { name: 'Reconnect Docs' })).toBeTruthy()
+  })
+
+  it('says a connection needs reconnecting when the connector changed since the person connected', async () => {
+    api({ 'GET /api/connectors': { body: { items: [{ ...chat, state: 'settings_changed' }] } } })
+    renderApp('/settings/connections')
+    const r = await row('Team chat')
+    expect(r.textContent).toContain("Needs reconnecting: the connector's settings changed since you connected")
+    expect(within(r).getByRole('button', { name: 'Reconnect Team chat' })).toBeTruthy()
+  })
+
+  it('says only an admin can fix a connector the service rejects, and offers no way to connect it', async () => {
+    api({
+      'GET /api/connectors': {
+        body: { items: [{ ...chat, state: 'connector_broken' }, { ...tickets, state: 'connector_broken' }] },
+      },
+    })
+    renderApp('/settings/connections')
+    for (const name of ['Team chat', 'Tickets']) {
+      const r = await row(name)
+      expect(r.textContent).toContain("Not working: the service rejected this connector's settings. An admin must fix them.")
+      expect(within(r).queryByRole('button', { name: `Connect ${name}` })).toBeNull()
+      expect(within(r).queryByRole('button', { name: `Reconnect ${name}` })).toBeNull()
+    }
+  })
+
+  it("says when it last tried a service that did not answer, on the reader's clock", async () => {
+    const tried = new Date(2026, 11, 10, 14, 3).toISOString()
+    api({ 'GET /api/connectors': { body: { items: [{ ...chat, state: 'unavailable', stateSince: tried }] } } })
+    renderApp('/settings/connections')
+    const r = await row('Team chat')
+    expect(r.textContent).toContain('Not working right now: the service did not answer. Last tried 10 Dec 2026, 14:03')
+    expect(within(r).queryByRole('button', { name: 'Reconnect Team chat' })).toBeNull()
+  })
+
+  it('reads the row from the state the server answers', async () => {
+    api({
+      'GET /api/connectors': {
+        body: {
+          items: [
+            { ...chat, connectedAt: undefined, state: 'connected', stateSince: '2026-12-03T10:00:00Z' },
+            { ...tickets, connected: true, status: 'active', state: 'needs_reconnect' },
+            { ...docs, connected: false, status: undefined, state: 'not_connected' },
+          ],
+        },
+      },
+    })
+    renderApp('/settings/connections')
+    expect((await row('Team chat')).textContent).toContain('Connected since 3 Dec 2026')
+    expect((await row('Tickets')).textContent).toContain('Needs reconnecting: the service no longer accepts it')
+    expect(within(await row('Tickets')).getByRole('button', { name: 'Reconnect Tickets' })).toBeTruthy()
+    expect((await row('Docs')).textContent).toContain('Not connected')
+    expect(within(await row('Docs')).getByRole('button', { name: 'Connect Docs' })).toBeTruthy()
+  })
+
+  it('checks a connection with the service now and shows what it found', async () => {
+    const m = api({
+      'GET /api/connectors': { body: { items: [{ ...chat, state: 'connected' }, tickets] } },
+      'POST /api/connectors/c-1/check': { body: { connector: { ...chat, state: 'needs_reconnect' } } },
+    })
+    renderApp('/settings/connections')
+    expect(within(await row('Tickets')).queryByRole('button', { name: 'Check Tickets' })).toBeNull()
+    await userEvent.click(within(await row('Team chat')).getByRole('button', { name: 'Check Team chat' }))
+    await vi.waitFor(() => expect(m.count('POST', '/api/connectors/c-1/check')).toBe(1))
+    expect(await within(await row('Team chat')).findByText('Needs reconnecting: the service no longer accepts it')).toBeTruthy()
+    expect(within(await row('Team chat')).getByRole('button', { name: 'Reconnect Team chat' })).toBeTruthy()
+  })
+
+  it('says why a check could not run', async () => {
+    const wait = 'This connection was checked a moment ago. Try again in a minute.'
+    api({
+      'GET /api/connectors': { body: { items: [{ ...chat, state: 'connected' }] } },
+      'POST /api/connectors/c-1/check': { status: 429, body: { status: 429, title: wait } },
+    })
+    renderApp('/settings/connections')
+    await userEvent.click(within(await row('Team chat')).getByRole('button', { name: 'Check Team chat' }))
+    expect(await screen.findByText(wait)).toBeTruthy()
+    expect((await row('Team chat')).textContent).toContain('Connected since 20 Nov 2026')
   })
 
   it("shows each catalogue connector's vendor logo to a member, and a plug for a custom one", async () => {
@@ -95,7 +173,7 @@ describe('Connected accounts', () => {
 
   it('disconnects only after asking', async () => {
     const m = api({
-      'GET /api/connectors': [{ body: { items: [chat] } }, { body: { items: [{ ...chat, connected: false, status: undefined, connectedAt: undefined }] } }],
+      'GET /api/connectors': [{ body: { items: [chat] } }, { body: { items: [{ ...chat, connected: false, status: undefined, state: 'not_connected', connectedAt: undefined }] } }],
       'DELETE /api/connectors/c-1/connection': { status: 204 },
     })
     renderApp('/settings/connections')

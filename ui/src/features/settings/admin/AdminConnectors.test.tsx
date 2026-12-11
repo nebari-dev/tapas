@@ -383,6 +383,18 @@ describe('Connectors (admin)', () => {
     expect(screen.getByText(/Saving it turned on trusts the new sign-in server/)).toBeTruthy()
   })
 
+  it('says when the service rejects the client ID or secret, in the list and on the form', async () => {
+    const rejected = { ...chat, connections: 2, clientRejectedAt: '2026-12-10T09:00:00Z' }
+    api({ 'GET /api/admin/connectors': { body: { items: [rejected, wiki] } } })
+    renderApp('/settings/connectors')
+    const rows = within(await screen.findByRole('table', { name: 'Connectors' })).getAllByRole('row').slice(1)
+    expect(rows[0].textContent).toContain('The service rejects its client ID or secret: edit it to re-enter both')
+    expect(rows[2].textContent).not.toContain('rejects')
+    await userEvent.click(within(rows[0]).getByRole('button', { name: 'Edit Team chat' }))
+    const form = await screen.findByRole('form', { name: 'Team chat' })
+    expect(within(form).getByRole('alert').textContent).toBe("The service rejected this app's client ID or secret on 10 Dec 2026: re-enter both.")
+  })
+
   it('refreshes the tool list from the server, keeping what was typed, and saves at the new rev', async () => {
     const refreshed = {
       ...chat,

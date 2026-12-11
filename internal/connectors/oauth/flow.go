@@ -14,6 +14,7 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"errors"
+	"log/slog"
 	"net/http"
 	"slices"
 	"strings"
@@ -248,7 +249,15 @@ func (s *Service) Complete(ctx context.Context, person, slug, state, code, iss s
 	defer cancel()
 	tok, err := s.config(c, e, secret, st.RedirectURI).Exchange(hctx, code, opts...)
 	if err != nil {
-		return vault.Grant{}, tokenError(err)
+		err = tokenError(err)
+		if connectors.IsClientRejected(err) {
+			// The client itself is refused, so nobody can connect: the
+			// connector says so until it works again or an admin saves it.
+			if merr := s.c.DB.Connectors().ClientRejected(ctx, c.ID, s.c.Now()); merr != nil {
+				slog.Error("record a connector's client the vendor refused", "connector", c.Slug, "err", merr)
+			}
+		}
+		return vault.Grant{}, err
 	}
 	t, err := tokensOf(tok, c.Scopes)
 	if err != nil {

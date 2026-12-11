@@ -18,13 +18,43 @@ func (b *Broker) token(ctx context.Context, c *call) *sdk.CallToolResult {
 	switch {
 	case errors.Is(err, connectors.ErrNotForCaller):
 		return noSuchTool(c, outcomeDeniedAuthz)
-	case errors.Is(err, connectors.ErrNotConnected):
-		return b.notConnected(c)
+	case errors.Is(err, connectors.ErrNotConnected), errors.Is(err, connectors.ErrUnavailable):
+		return b.lapsed(c, err)
 	case err != nil:
 		return errorResult(c, outcomeUpstreamError, serverError)
 	}
 	c.bearer = bearer
 	return nil
+}
+
+// lapsed ends c, whose connection gave no token for err (wrapping
+// connectors.ErrNotConnected or ErrUnavailable), saying why in the words
+// of the person's connections page: the vendor rejects the connector's
+// client (an admin must fix it), the connection was made with client
+// settings that changed, it is not connected, or the vendor is not
+// answering for now. A job's call is refused for the first three, as
+// notConnected says; the last is the vendor failing, not a refusal.
+func (b *Broker) lapsed(c *call, err error) *sdk.CallToolResult {
+	where := strings.TrimRight(b.c.PublicURL, "/") + connectionsPath
+	refused := outcomeNotConnected
+	if c.job != nil {
+		refused = outcomeDeniedNotConnected
+	}
+	pick := func(person, job reasons.MessageCode, args ...any) string {
+		if c.job != nil {
+			return reasons.Msg(job, append([]any{c.name}, args...)...)
+		}
+		return reasons.Msg(person, args...)
+	}
+	switch {
+	case errors.Is(err, connectors.ErrConnectorClient):
+		return errorResult(c, refused, pick(reasons.MsgConnectorClientRejected, reasons.MsgJobCallClientRejected, c.conn.Name))
+	case errors.Is(err, connectors.ErrClientChanged):
+		return errorResult(c, refused, pick(reasons.MsgConnectorSettingsChanged, reasons.MsgJobCallSettingsChanged, c.conn.Name, where))
+	case errors.Is(err, connectors.ErrUnavailable):
+		return errorResult(c, outcomeUpstreamError, pick(reasons.MsgConnectorUnavailable, reasons.MsgJobCallUnavailable, c.conn.Name))
+	}
+	return b.notConnected(c)
 }
 
 // CallerTokens is a token source that needs the whole caller, not only the

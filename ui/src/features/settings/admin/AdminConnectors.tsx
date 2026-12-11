@@ -10,6 +10,7 @@ import { Segmented } from '../../../components/Segmented'
 import { Switch } from '../../../components/Switch'
 import { ApiError, fieldErrors, problemText } from '../../../lib/http'
 import { ConnectorLogo } from '../../../components/KindLogo'
+import { day } from './format'
 import {
   useConnectorCatalog,
   useConnectors,
@@ -335,6 +336,11 @@ function ConnectorForm({
             )}
           </p>
         )}
+        {cur?.clientRejectedAt && (
+          <div className="field">
+            <Banner tone="err" title={`The service rejected this app's client ID or secret on ${day(cur.clientRejectedAt)}: re-enter both.`} />
+          </div>
+        )}
         {other.length > 0 && (
           <div className="field">
             <Banner tone="err" title={other.join(' ')} />
@@ -487,6 +493,7 @@ function connectionsOf(c: AdminConnector): { text: string; tone: 'ok' | 'warn' |
   if (c.oauth.serverMoved) {
     return { text: 'Its server now sends sign-ins to another server: nobody can connect until you check and save it', tone: 'warn' }
   }
+  if (c.clientRejectedAt) return { text: 'The service rejects its client ID or secret: edit it to re-enter both', tone: 'warn' }
   const n = c.connections
   return { text: n === 0 ? 'Nobody connected yet' : n === 1 ? '1 person connected' : `${n} people connected`, tone: n > 0 ? 'ok' : 'off' }
 }

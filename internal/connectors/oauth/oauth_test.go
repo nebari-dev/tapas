@@ -695,3 +695,20 @@ func TestDiscoveryOfAnInternalHostByName(t *testing.T) {
 		t.Fatal("the access token is not one the vendor issued for the connector")
 	}
 }
+
+// A sign-in whose code exchange the vendor refuses for the client (its id
+// or secret are not the ones it takes) marks the connector, since nobody
+// can connect until an admin fixes it; the next sign-in that works clears
+// the mark when its connection is stored.
+func TestAnExchangeRefusedForTheClientMarksTheConnector(t *testing.T) {
+	t.Parallel()
+	f := setup(t, connectorstest.AuthServerOptions{}, nil)
+	_, back := f.signIn(t, "alice")
+	f.as.SetClientSecret("secret-2")
+	if _, err := f.complete("alice", completionOf(back)); !connectors.IsClientRejected(err) {
+		t.Fatalf("Complete with a client the vendor refuses = %v, want invalid_client", err)
+	}
+	if got := f.get(t).ClientRejectedAt; !got.Equal(f.now.Truncate(time.Millisecond)) {
+		t.Fatalf("ClientRejectedAt = %v, want %v", got, f.now)
+	}
+}

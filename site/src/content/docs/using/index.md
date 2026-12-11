@@ -16,6 +16,7 @@ Everything you do in Tapas happens in the web UI, and everything the web UI does
 - [Environment variables and secrets](/using/secrets/): settings and credentials for apps and jobs.
 - [Environments](/using/environments/): the packages an app or job runs with.
 - [Ask AI](/using/ask-ai/): model help in the UI, and coding agents through MCP.
+- [Connected accounts](/using/connected-accounts/): your accounts at other services, and whether each connection works.
 - [API tokens and the API](/using/api/): scripts and agents acting as you.
 - [Deploy from your computer](/using/deploy-from-your-computer/): a coding agent uploads and runs the app in a folder.
 

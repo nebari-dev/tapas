@@ -181,6 +181,7 @@ type Connector struct {
 	OauthServer             string
 	OauthServerMoved        bool
 	OauthAuthorizeParams    string
+	ClientRejectedAt        dbtime.NullTime
 }
 
 type ConnectorConnection struct {
@@ -198,6 +199,9 @@ type ConnectorConnection struct {
 	Rev             string
 	CreatedAt       dbtime.Time
 	UpdatedAt       dbtime.Time
+	Problem         string
+	ProblemAt       dbtime.NullTime
+	CheckedAt       dbtime.Time
 }
 
 type ConnectorOauthState struct {

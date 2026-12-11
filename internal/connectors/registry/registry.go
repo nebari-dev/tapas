@@ -404,7 +404,7 @@ func viewOf(row store.Connector) connectors.Connector {
 		},
 		Scopes: row.Scopes, AllowedGroups: row.AllowedGroups, ToolModes: make(map[string]connectors.ToolMode, len(row.ToolModes)),
 		Tools: make([]connectors.Tool, 0, len(row.Tools)), Rev: row.Rev, SignInBinding: row.SignInBinding(),
-		CreatedAt: row.CreatedAt, UpdatedAt: row.UpdatedAt,
+		ClientRejectedAt: row.ClientRejectedAt, CreatedAt: row.CreatedAt, UpdatedAt: row.UpdatedAt,
 	}
 	if row.OAuthIssuer != "" {
 		p := row.OAuthServer

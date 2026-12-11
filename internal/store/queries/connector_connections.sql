@@ -31,13 +31,24 @@ SELECT * FROM connector_connections WHERE connector_id = $1 AND subject <> '' OR
 UPDATE connector_connections SET refreshing_until = $1 WHERE id = $2 AND rev = $3 AND refreshing_until < $4;
 
 -- Guarded by rev, so a refresh never overwrites a newer connection.
+-- A refresh that worked clears what went wrong before.
 -- name: SetConnectorTokens :execrows
 UPDATE connector_connections SET access_sealed = $1, refresh_sealed = $2, expires_at = $3, status = $4,
-    refreshing_until = 0, rev = $5, updated_at = $6
+    refreshing_until = 0, rev = $5, updated_at = $6, problem = '', problem_at = NULL
 WHERE id = $7 AND rev = $8;
 
 -- name: SetConnectorConnectionStatus :execrows
 UPDATE connector_connections SET status = $1, refreshing_until = 0, updated_at = $2 WHERE id = $3;
+
+-- What went wrong with the vendor, and when; releases the refresh claim.
+-- name: SetConnectorConnectionProblem :execrows
+UPDATE connector_connections SET status = $1, problem = $2, problem_at = $3, refreshing_until = 0, updated_at = $4
+WHERE id = $5;
+
+-- One check at a time per connection, across replicas: it wins when the
+-- last one was before $3.
+-- name: ClaimConnectorCheck :execrows
+UPDATE connector_connections SET checked_at = $1 WHERE id = $2 AND checked_at < $3;
 
 -- name: DeleteConnectorConnection :execrows
 DELETE FROM connector_connections WHERE connector_id = $1 AND subject = $2;

@@ -69,7 +69,12 @@ type Connector struct {
 	// SignInBinding names what a sign-in's tokens belong to (address,
 	// endpoints, pinned server, client id; store.Connector.SignInBinding):
 	// a sign-in finishes only while it is the one it started with.
-	SignInBinding        string
+	SignInBinding string
+	// ClientRejectedAt is when the vendor started refusing the connector's
+	// OAuth client (a sign-in's code exchange, or every connection's
+	// refresh, refused with invalid_client or unauthorized_client); zero
+	// while it is not. Only an admin can fix it, by saving the client again.
+	ClientRejectedAt     time.Time
 	CreatedAt, UpdatedAt time.Time
 }
 

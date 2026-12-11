@@ -17,13 +17,15 @@ import (
 // for this row's id (RefreshSealed nil: none); the clear tokens are never
 // stored. Resource is the MCP address they were issued for. ExpiresAt is
 // zero when the vendor gave no expiry. RefreshingUntil is the end of a
-// refresh claim. Rev is new on every write of the tokens.
+// refresh claim. Rev is new on every write of the tokens. Problem is why the
+// last exchange with the vendor failed ("" while it works; one of the
+// Problem constants) and ProblemAt when, zero with none.
 type ConnectorConnection struct {
 	ID, ConnectorID, Subject, ConnectedBy, Resource string
 	AccessSealed, RefreshSealed                     []byte
 	Scopes                                          []string
-	Status                                          string
-	ExpiresAt, RefreshingUntil                      time.Time
+	Status, Problem                                 string
+	ExpiresAt, RefreshingUntil, ProblemAt           time.Time
 	Rev                                             string
 	CreatedAt, UpdatedAt                            time.Time
 }
@@ -34,6 +36,21 @@ const (
 	// ConnectionNeedsReauth: the vendor refused the refresh token (or there
 	// is none); the person must connect again.
 	ConnectionNeedsReauth = "needs_reauth"
+)
+
+// Why the last exchange with a connection's vendor failed.
+const (
+	// ProblemInvalidGrant and ProblemNoRefreshToken: the vendor refused the
+	// person's grant, or there is none to refresh with (needs_reauth).
+	ProblemInvalidGrant   = "invalid_grant"
+	ProblemNoRefreshToken = "no_refresh_token"
+	// ProblemClientRejected: a refresh was refused with invalid_client or
+	// unauthorized_client, so the connection was made with client settings
+	// the vendor no longer takes (needs_reauth).
+	ProblemClientRejected = "client_rejected"
+	// ProblemUnavailable: the vendor did not answer, or refused in a way
+	// that may pass (still active).
+	ProblemUnavailable = "unavailable"
 )
 
 // ConnectorOAuthState is an OAuth sign-in in progress. StateHash is the
@@ -81,7 +98,8 @@ var ErrNoSubject = errors.New("store: a connector connection needs the person wh
 // obtained under: its address, endpoints or client changed) ErrConflict,
 // checked in the same transaction under the connector's row lock, so a
 // concurrent Move either waits for it and removes the connection, or comes
-// first and makes it fail. It is audited.
+// first and makes it fail. It clears the connector's ClientRejectedAt: the
+// vendor took its client. It is audited.
 func (x *ConnectorConnections) Put(ctx context.Context, actor model.Actor, c ConnectorConnection, binding string, seal sealTokensFunc) (ConnectorConnection, error) {
 	if c.Subject == "" {
 		return ConnectorConnection{}, ErrNoSubject
@@ -113,6 +131,10 @@ func (x *ConnectorConnections) Put(ctx context.Context, actor model.Actor, c Con
 			AccessSealed: c.AccessSealed, RefreshSealed: c.RefreshSealed, Scopes: scopes, Status: c.Status,
 			ExpiresAt: nullTime(c.ExpiresAt), Rev: c.Rev, CreatedAt: t, UpdatedAt: t,
 		}); err != nil {
+			return effect{}, err
+		}
+		// A sign-in that worked shows the vendor takes the client again.
+		if _, err := q.ClearConnectorClientRejected(ctx, c.ConnectorID); err != nil {
 			return effect{}, err
 		}
 		out, err = readConnection(q.GetConnectorConnection(ctx, sqlcgen.GetConnectorConnectionParams{ConnectorID: c.ConnectorID, Subject: c.Subject}))
@@ -178,6 +200,29 @@ func (x *ConnectorConnections) SetStatus(ctx context.Context, id, status string)
 		err = ErrNotFound
 	}
 	return err
+}
+
+// SetProblem records on the connection with id that the vendor refused or
+// failed (problem, one of the Problem constants, at at), leaves it in
+// status, and releases its refresh claim; ErrNotFound when there is no such
+// row.
+func (x *ConnectorConnections) SetProblem(ctx context.Context, id, status, problem string, at time.Time) error {
+	n, err := x.s.q.SetConnectorConnectionProblem(ctx, sqlcgen.SetConnectorConnectionProblemParams{
+		Status: status, Problem: problem, ProblemAt: nullTime(at), UpdatedAt: dbtime.From(now()), ID: id,
+	})
+	if err == nil && n == 0 {
+		err = ErrNotFound
+	}
+	return err
+}
+
+// ClaimCheck records a check of the connection with id at now when the last
+// one was before since, and reports whether this caller won.
+func (x *ConnectorConnections) ClaimCheck(ctx context.Context, id string, now, since time.Time) (bool, error) {
+	n, err := x.s.q.ClaimConnectorCheck(ctx, sqlcgen.ClaimConnectorCheckParams{
+		CheckedAt: dbtime.From(now), ID: id, CheckedAt_2: dbtime.From(since),
+	})
+	return n == 1, err
 }
 
 // Delete removes subject's connection to the connector with connectorID
@@ -257,6 +302,7 @@ func readConnection(r sqlcgen.ConnectorConnection, err error) (ConnectorConnecti
 	c := ConnectorConnection{
 		ID: r.ID, ConnectorID: r.ConnectorID, Subject: r.Subject, ConnectedBy: r.ConnectedBy, Resource: r.Resource,
 		AccessSealed: r.AccessSealed, RefreshSealed: r.RefreshSealed, Scopes: []string{}, Status: r.Status,
+		Problem: r.Problem, ProblemAt: timeOf(r.ProblemAt),
 		ExpiresAt: timeOf(r.ExpiresAt), RefreshingUntil: r.RefreshingUntil.Time(), Rev: r.Rev,
 		CreatedAt: r.CreatedAt.Time(), UpdatedAt: r.UpdatedAt.Time(),
 	}

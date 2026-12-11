@@ -847,7 +847,8 @@ function myConnector(c: MockConnector) {
     .filter((t) => t.mode !== 'off')
   return {
     id: c.id, catalogId: c.catalogId ?? '', slug: c.slug, name: c.name, connected: !!conn,
-    ...(conn ? { status: conn.status, connectedAt: conn.connectedAt } : {}),
+    state: !conn ? 'not_connected' : conn.status === 'needs_reauth' ? 'needs_reconnect' : 'connected',
+    ...(conn ? { status: conn.status, connectedAt: conn.connectedAt, stateSince: conn.connectedAt } : {}),
     connectUrl: `${window.location.origin}/settings/connections`, tools,
   }
 }
@@ -1430,10 +1431,14 @@ window.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
       saveConnections()
       return reply(200, { connector: myConnector(c) })
     }
-    const m = url.pathname.match(/^\/api\/connectors\/([^/]+)\/(connect|connection)$/)
+    const m = url.pathname.match(/^\/api\/connectors\/([^/]+)\/(connect|connection|check)$/)
     const c = m ? connectors.find((x) => x.id === m[1] && x.enabled) : undefined
     if (!c) return reply(404, { status: 404, title: 'No such connector, or you may not use it.' })
     if (req.method === 'POST' && m?.[2] === 'connect') return reply(200, { authorizeUrl: mockAuthorize(c) })
+    if (req.method === 'POST' && m?.[2] === 'check') {
+      if (!mockConnections[c.id]) return reply(404, { status: 404, title: 'You have not connected this connector.' })
+      return reply(200, { connector: myConnector(c) })
+    }
     if (req.method === 'DELETE' && m?.[2] === 'connection') {
       delete mockConnections[c.id]
       saveConnections()

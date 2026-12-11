@@ -103,6 +103,10 @@ export type AdminConnector = {
     allowedGroups: Array<string> | null;
     catalogId: string;
     /**
+     * Since when the vendor rejects this connector's client ID or secret (a sign-in, or every connection, refused with invalid_client or unauthorized_client): nobody can use or connect it until both are entered again. Cleared by saving a new client ID or secret, or by the next sign-in or refresh that works
+     */
+    clientRejectedAt?: string;
+    /**
      * How many accounts are connected
      */
     connections: number;
@@ -1520,6 +1524,14 @@ export type MyConnector = {
     id: string;
     name: string;
     slug: string;
+    /**
+     * What the vendor last answered. connected: the last use or refresh worked. needs_reconnect: the vendor refused your grant; connect again. settings_changed: the connection was made with client settings the vendor no longer takes; connect again. connector_broken: the vendor refuses the connector's own client, so only an admin can fix it (also when you are not connected). unavailable: the vendor did not answer the last refresh; it may pass
+     */
+    state: 'not_connected' | 'connected' | 'needs_reconnect' | 'settings_changed' | 'connector_broken' | 'unavailable';
+    /**
+     * When the state began: when you connected, or when the problem was last seen
+     */
+    stateSince?: string;
     /**
      * needs_reauth: the vendor no longer accepts it; connect again
      */
@@ -5533,6 +5545,57 @@ export type CompleteConnectorSignInResponses = {
 };
 
 export type CompleteConnectorSignInResponse = CompleteConnectorSignInResponses[keyof CompleteConnectorSignInResponses];
+
+export type CheckConnectionData = {
+    body?: never;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/api/connectors/{id}/check';
+};
+
+export type CheckConnectionErrors = {
+    /**
+     * Unauthorized
+     */
+    401: ErrorModel;
+    /**
+     * Forbidden
+     */
+    403: ErrorModel;
+    /**
+     * Not Found
+     */
+    404: ErrorModel;
+    /**
+     * Conflict
+     */
+    409: ErrorModel;
+    /**
+     * Unprocessable Entity
+     */
+    422: ErrorModel;
+    /**
+     * Too Many Requests
+     */
+    429: ErrorModel;
+    /**
+     * Internal Server Error
+     */
+    500: ErrorModel;
+};
+
+export type CheckConnectionError = CheckConnectionErrors[keyof CheckConnectionErrors];
+
+export type CheckConnectionResponses = {
+    /**
+     * OK
+     */
+    200: CompleteOutputBody;
+};
+
+export type CheckConnectionResponse = CheckConnectionResponses[keyof CheckConnectionResponses];
 
 export type ConnectConnectorData = {
     body?: never;
