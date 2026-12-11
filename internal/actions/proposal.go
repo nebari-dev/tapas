@@ -20,6 +20,12 @@ const (
 	// (target "<slug>__<tool>", param "arguments", the call's JSON object).
 	// It is hidden: only the connectors' broker proposes it.
 	ConnectorCall = "connector-call"
+	// JobConnectors creates or changes a job together with the connector
+	// calls it may make and the job rules that guard them (target the
+	// job's short name, param "job", a JSON object). It is hidden from the
+	// generic propose tools: a coding agent proposes it through
+	// POST /api/plans.
+	JobConnectors = "job-connectors"
 )
 
 // Proposal names one catalog action, the object it targets (an app's short

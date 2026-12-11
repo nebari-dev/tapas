@@ -34,12 +34,13 @@ const (
 // active; other pod codes are about apps, not runs.
 var stuckCodes = []reasons.Code{reasons.NoCapacity, reasons.HomeBusy, reasons.ImagePullFailed}
 
-// EmittedReasons lists the reason codes DeriveRun can return, so the catalog
-// test can require copy for each. Codes the runner writes into the termination
-// message come from the runner, not from here.
+// EmittedReasons lists the reason codes DeriveRun and WithRefusals can
+// return, so the catalog test can require copy for each. Codes the runner
+// writes into the termination message come from the runner, not from here.
 func EmittedReasons() []string {
 	out := []string{string(reasons.Succeeded), string(reasons.Running), string(reasons.RunTimedOut),
-		string(reasons.RunOutOfMemory), string(reasons.RunLost), string(reasons.RunCancelled)}
+		string(reasons.RunOutOfMemory), string(reasons.RunLost), string(reasons.RunCancelled),
+		string(reasons.ConnectorCallRefused), string(reasons.ConnectorNotConnected), string(reasons.OwnerSignInNeeded)}
 	for _, c := range stuckCodes {
 		out = append(out, string(c))
 	}
@@ -91,6 +92,38 @@ func DeriveRun(st *workload.State) model.Run {
 	}
 	run.Message = podstatus.CapMessage([]string{run.Message}, 1, maxMessageBytes)
 	return run
+}
+
+// WithRefusals is run (as DeriveRun made it) with the connector calls Tapas
+// refused in its last attempt applied: a run that succeeded, or failed on
+// its own, is Failed with the first refusal's reason and message, whatever
+// its exit code. The first refusal is the one with the earliest At; of
+// refusals at the same time, the one earliest in lastAttempt (the store's
+// row order). A run not yet finished, and one that was cancelled, timed
+// out, lost or out of memory, keeps its own outcome. The caller passes only
+// the last attempt's refusals: an earlier attempt's do not count.
+func WithRefusals(run model.Run, lastAttempt []model.RunRefusal) model.Run {
+	if len(lastAttempt) == 0 || !refusable(run) {
+		return run
+	}
+	// MinFunc returns the first of equal elements, so ties keep row order.
+	first := slices.MinFunc(lastAttempt, func(a, b model.RunRefusal) int { return a.At.Compare(b.At) })
+	run.Outcome, run.Reason = model.RunOutcomeFailed, first.Reason
+	run.Message = podstatus.CapMessage([]string{first.Message}, 1, maxMessageBytes)
+	return run
+}
+
+// refusable reports whether a refusal decides run's outcome: it finished
+// with the result of its own code (succeeded, or failed other than for
+// memory).
+func refusable(run model.Run) bool {
+	switch run.Outcome {
+	case model.RunOutcomeSucceeded:
+		return true
+	case model.RunOutcomeFailed:
+		return run.Reason != string(reasons.RunOutOfMemory)
+	}
+	return false
 }
 
 // runParameters are the inputs the run was started with: the Params of the

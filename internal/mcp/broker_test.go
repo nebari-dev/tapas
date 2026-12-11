@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"sync"
 	"testing"
 	"time"
@@ -28,12 +29,16 @@ type fakeBroker struct {
 	mu      sync.Mutex
 	callers []connectors.Caller
 	names   []string
+	none    bool // Tools offers nothing
 }
 
 func (b *fakeBroker) Tools(_ context.Context, c connectors.Caller) []*sdk.Tool {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	b.callers = append(b.callers, c)
+	if b.none {
+		return nil
+	}
 	return []*sdk.Tool{{Name: "fake__echo", Description: "Fake: echo", InputSchema: map[string]any{"type": "object"}}}
 }
 
@@ -60,11 +65,17 @@ func serve(t *testing.T, b mcp.Broker) *sdk.ClientSession {
 
 func serveWith(t *testing.T, b mcp.Broker, api http.Handler, publicURL string) *sdk.ClientSession {
 	t.Helper()
+	return serveAs(t, b, api, publicURL, connectors.Caller{
+		Principal: authz.Principal{ID: "alice"}, Token: token.Token{ID: "t-1", Owner: "alice"},
+	})
+}
+
+// serveAs serves b to a client whose every request is caller's.
+func serveAs(t *testing.T, b mcp.Broker, api http.Handler, publicURL string, caller connectors.Caller) *sdk.ClientSession {
+	t.Helper()
 	verify := func(_ context.Context, raw string, _ *http.Request) (*auth.TokenInfo, error) {
-		info := &auth.TokenInfo{UserID: "alice", Scopes: []string{mcp.ScopeRead}}
-		mcp.SetCaller(info, connectors.Caller{
-			Principal: authz.Principal{ID: "alice"}, Token: token.Token{ID: "t-1", Owner: "alice"},
-		})
+		info := &auth.TokenInfo{UserID: caller.Principal.ID, Scopes: []string{mcp.ScopeRead}}
+		mcp.SetCaller(info, caller)
 		return info, nil
 	}
 	h := mcp.NewHandler(mcp.Config{
@@ -114,6 +125,61 @@ func TestBrokerToolsAreListedAndCalled(t *testing.T) {
 		if c.Principal.ID != "alice" || c.Token.ID != "t-1" || c.Client != "claude-code" {
 			t.Fatalf("caller %+v", c)
 		}
+	}
+}
+
+// A job's connectors token is offered the broker's tools alone, never
+// Tapas's own: its calls are only the connector calls on the job's list.
+// Every other caller is offered both.
+func TestAJobIsListedOnlyTheBrokersTools(t *testing.T) {
+	t.Parallel()
+	job := connectors.Caller{
+		Principal: authz.Principal{ID: "alice"},
+		Token:     token.Token{ID: "jt-1", Owner: "alice", Scope: token.ScopeConnectors, Job: "job-1"},
+		Job:       &connectors.JobCaller{ID: "job-1", Run: "run-1", Attempt: "a-1"},
+	}
+	person := connectors.Caller{Principal: authz.Principal{ID: "alice"}, Token: token.Token{ID: "t-1", Owner: "alice"}}
+	// A connectors token whose job caller was not set is still a job's
+	// token: never offered Tapas's own tools.
+	noJob := connectors.Caller{
+		Principal: authz.Principal{ID: "alice"},
+		Token:     token.Token{ID: "jt-2", Owner: "alice", Scope: token.ScopeConnectors, Job: "job-1"},
+	}
+	for _, tc := range []struct {
+		name   string
+		caller connectors.Caller
+		none   bool // the broker offers nothing (a void grant)
+		want   []string
+	}{
+		{name: "a job's connectors token", caller: job, want: []string{"fake__echo"}},
+		{name: "a job's connectors token offered nothing", caller: job, none: true, want: []string{}},
+		{name: "a person's token", caller: person, want: []string{"fake__echo", "stop_workspace"}},
+		{name: "a connectors token with no job caller", caller: noJob, want: []string{"fake__echo"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			b := &fakeBroker{none: tc.none}
+			cs := serveAs(t, b, http.NotFoundHandler(), "", tc.caller)
+			list, err := cs.ListTools(context.Background(), nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			got := []string{}
+			for _, tl := range list.Tools {
+				if tl.Name == "fake__echo" || tl.Name == "stop_workspace" || tc.caller.Job != nil || tc.caller.Token.Scope == token.ScopeConnectors {
+					got = append(got, tl.Name)
+				}
+			}
+			slices.Sort(got)
+			if !slices.Equal(got, tc.want) {
+				t.Fatalf("tools %v, want %v", got, tc.want)
+			}
+			b.mu.Lock()
+			defer b.mu.Unlock()
+			if len(b.callers) != 1 || b.callers[0].Job != tc.caller.Job {
+				t.Fatalf("broker asked for %+v", b.callers)
+			}
+		})
 	}
 }
 

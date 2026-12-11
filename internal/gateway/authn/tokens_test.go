@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -514,6 +515,60 @@ func TestPersonalTokenCreateRefusesConnectorsScope(t *testing.T) {
 			if list := apitest.Decode[[]apitest.TokenJSON](t, f.Do("GET", "/api/tokens", "", c)); len(list) != 0 {
 				t.Fatalf("tokens %+v", list)
 			}
+		})
+	}
+}
+
+// A person's token list shows the connectors token the controller made for
+// their job with a call list, and the API document lists that scope.
+func TestTokenListShowsAJobsConnectorsToken(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name  string
+		check func(t *testing.T, f *apitest.Fixture, c *http.Cookie)
+	}{
+		{"the list shows the token with its scope", func(t *testing.T, f *apitest.Fixture, c *http.Cookie) {
+			list := apitest.Decode[[]apitest.TokenJSON](t, f.Do("GET", "/api/tokens", "", c))
+			if len(list) != 1 || list[0].Scope != string(token.ScopeConnectors) {
+				t.Fatalf("tokens %+v", list)
+			}
+		}},
+		{"the API document lists the scope", func(t *testing.T, f *apitest.Fixture, _ *http.Cookie) {
+			w := f.Do("GET", "/api/openapi.json", "", nil)
+			if w.Code != http.StatusOK {
+				t.Fatalf("openapi: %d", w.Code)
+			}
+			doc := apitest.Decode[struct {
+				Components struct {
+					Schemas map[string]struct {
+						Properties map[string]struct {
+							Enum []string `json:"enum"`
+						} `json:"properties"`
+					} `json:"schemas"`
+				} `json:"components"`
+			}](t, w)
+			enum := doc.Components.Schemas["TokenView"].Properties["scope"].Enum
+			for _, want := range []string{"read", "propose", "read-write", "admin", "connectors"} {
+				if !slices.Contains(enum, want) {
+					t.Errorf("TokenView.scope enum %v lacks %q", enum, want)
+				}
+			}
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			f := apitest.New(t, apitest.Options{})
+			c := f.LoginAlice()
+			ctx := context.Background()
+			gatewaytest.Seed(t, f.Db, []any{apitest.JobObj(apitest.LocalAlice(), "nightly")})
+			job, err := f.Db.Jobs().GetByOwnerName(ctx, apitest.LocalAlice(), "nightly")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, _, err := f.Tokens.Create(ctx, model.Actor{System: model.SystemController}, token.Token{Name: "job nightly connectors", Owner: apitest.LocalAlice(), Scope: token.ScopeConnectors, Job: job.ID}); err != nil {
+				t.Fatal(err)
+			}
+			tc.check(t, f, c)
 		})
 	}
 }

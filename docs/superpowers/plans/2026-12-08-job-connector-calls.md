@@ -63,17 +63,17 @@ Copied verbatim from the spec.
 | 5 | Refusal and call-count tables | tapas | #184 | Slice 4 | none (rationale: storage the broker and controller use in later slices) |
 | 6 | Org rules see jobs | tapas | #185 | Slice 5 | 5, 9 |
 | 7 | Built-in job rule templates | tapas | #191 | Slice 6 | 3, 7 |
-| 8 | Connector call tracing | tapas | tapas#8 | Slice 7 | 10 |
-| 9 | The broker enforces a job's grant | tapas | tapas#9 | Slice 8 | 3, 4, 5, 9, 10 |
-| 10 | The gateway admits a job's connector token | tapas | tapas#10 | Slice 9 | 4, 6 |
-| 11 | Plan action `job-connectors` | tapas | tapas#11 | Slice 10 | 1, 6, 7 |
-| 12 | Job page data and removing the call list | tapas | tapas#12 | Slice 11 | 1, 6 |
-| 13 | The run's pod gets the helper | tapas | tapas#13 | Slice 12 | 2, 11 |
+| 8 | Connector call tracing | tapas | #192 | Slice 7 | 10 |
+| 9 | The broker enforces a job's grant | tapas | #200 | Slice 8 | 3, 4, 5, 9, 10 |
+| 10 | The gateway admits a job's connector token | tapas | #201 | Slice 9 | 4, 6 |
+| 11 | Plan action `job-connectors` | tapas | #221 | Slice 10 | 1, 6, 7 |
+| 12 | Job page data and removing the call list | tapas | #222 | Slice 11 | 1, 6 |
+| 13 | The run's pod gets the helper | tapas | #229 | Slice 12 | 2, 11 |
 | 14 | Refusals decide the run's outcome | tapas | tapas#14 | Slice 13 | 4, 8 |
 | 15 | End-to-end on kind | tapas | tapas#15 | Slice 14 | 2, 3, 4, 5, 6, 8, 10, 11 |
 | 16 | Approval page and job page UI (handed to Johnny; not run in this stack) | tapas | tapas#16 | Slice 15 | 1 |
 | 17 | Agents guide and user docs | tapas | tapas#17 | Slice 16 | 12 |
-| 18 | Powershift rollout and narrated journeys | tapas | tapas#18 | Slice 17 | 1, 2, 8, 10, 12 |
+| 18 | PowerShift rollout and narrated journeys | tapas | tapas#18 | Slice 17 | 1, 2, 8, 10, 12 |
 
 Merge order: tapas#1 -> tapas#2 -> ... -> tapas#18 (one stack; nothing merges before Slice 18's evidence is in).
 
@@ -377,6 +377,8 @@ Merge order: tapas#1 -> tapas#2 -> ... -> tapas#18 (one stack; nothing merges be
 |---|---|---|
 | unit | `go test -count=1 ./internal/telemetry/...` | ok |
 
+**Evidence (2026-12-09, on 1a1e207d plus staged Task 10; recorded on the Slice 9 branch):** unit: `go test -count=1 -race ./internal/telemetry/...` ok. local: `make test-local` exit 0. Task 10 review (sonnet): spec compliant; one Important fixed in round 1 (a non-`ok` outcome left the span status Unset: it is now Error with the outcome as description) and the span kind set to client (it wraps an outbound call); re-review ADDRESSED. `go mod tidy` moved `go.opentelemetry.io/otel/metric` from indirect to direct; no module or version changed. No Fable checkpoint: the slice's one task is routine.
+
 ### Task 10: `telemetry.Calls`
 **Rating:** routine
 
@@ -409,6 +411,10 @@ Merge order: tapas#1 -> tapas#2 -> ... -> tapas#18 (one stack; nothing merges be
 | unit | `go test -count=1 -race ./internal/connectors/... ./internal/mcp/... ./internal/reasons/...` | ok |
 | local | `make test-local` | ok |
 
+**Evidence (2026-12-10, on b819e6e5 plus staged Tasks 11 to 13):** unit: `go test -count=1 -race` ok for every package under `connectors`, `mcp`, `reasons` and `telemetry`. local: `make test-local` exit 0. all: `go vet ./...` clean; `internal/gateway` and `internal/cli` tests ok (the only outside user of `broker.Config` is `gateway/mcp.go`). Task 11 review (opus): spec compliant, 0 Critical, 0 Important; `MayUseConnectors` is stricter than the spec's wording (a `connectors` token must match `Caller.Job.ID` and have no App), which also closes Slice 4's checkpoint C1; a row now pins the no-App rule. Task 12 review (opus): spec compliant; one Important fixed in round 1 (a fixed cap of 8 lost adds failed parallel calls of one tool: 40 parallel calls now all go through, and a limit of 10 lets exactly 10 through); `propose` fails closed for a job; a job's write that times out keeps the "may have been made" warning; re-review ADDRESSED. Ruling: a connector's confirmation form stays declined for a job's write (fails closed; Slice 15 will show if it blocks a send). Task 13: owner decisions Q79 (the span's end func takes `telemetry.CallEnd` with the verified job, run and mode) and Q80 (the refusal counter counts only `denied_*` outcomes); a job's lapsed connection ends `denied_not_connected` and a changed connector `denied_grant`. Task 13 review (opus): spec compliant, 0 Critical, 0 Important; the interactive golden tests were checked against the pre-task code; its five minors fixed in round 2. Invalid arguments (`tool_error`) write no refusal row, per spec. The evidence first said refusals before `grant` write none per spec: the spec exempts only a missing `Tapas-Run` header and a run that is not the job's; the checkpoint found the gap and Q81 closed it.
+
+**Checkpoint review:** (fable-reviewer, 2026-12-10) C1 major, blocking: `grant` ran after `authorize`, so a job's call refused there (a deleted or disabled connector, an owner who lost access, an unlisted tool on a slug that is no connector) wrote no refusal row and did not fail the run. Owner decision Q81: `grant` is split into `grantRun` (run, void, list; right after `identify`) and `grantPin` (pinned connector, mode; after `authorize`); four refusal-table rows pin it. C2 minor: `tools/list` hid Tapas's own tools only when `Caller.Job` was set: now also for any `connectors` token. C3 minor: a call is counted before `forward` opens the connection, so a call that never reaches the connector still uses one of the run's calls: accepted (the spec's order), noted for the user docs on #174. Six undeclared deviations recorded below, all stricter or additive. Re-review (opus) ADDRESSED, with no path from a job's call to `forward` that skips a check; two stale comments fixed. A tool name that cannot be split, or is too long, is still refused in `identify` before the run is confirmed and writes no row, as the spec has it.
+
 ### Task 11: `JobCaller`, `JobGrant`, `JobPlanned` and the reasons
 **Rating:** complex
 
@@ -436,7 +442,7 @@ Merge order: tapas#1 -> tapas#2 -> ... -> tapas#18 (one stack; nothing merges be
 
 **Interfaces:**
 - Consumes: `connectors.JobGrant` (Task 11).
-- Produces: `broker.Jobs` and `broker.CallTracer` interfaces and `Config` fields exactly as the spec's `internal/connectors/broker` block. For a job's call the steps are `identify, authorize, grant, token, resolve, count(read), checkPolicy, count(add), forward`; the phase is `read` for a call stored with mode `read` and `apply` for mode `write`. `grant` refuses: nil `Jobs`; `Grant` error; run not of the job; `Void != ""` (message per void reason); tool not on the list; connector id or URL differs from the pinned one. `count` (add) retries read-evaluate-add when `AddRunCall` returns false.
+- Produces: `broker.Jobs` and `broker.CallTracer` interfaces and `Config` fields exactly as the spec's `internal/connectors/broker` block. For a job's call the steps are `identify, grant (run, void, list), authorize, grant (pin, mode), token, resolve, count(read), checkPolicy, count(add), forward` (Q81; first written `identify, authorize, grant, ...`); the phase is `read` for a call stored with mode `read` and `apply` for mode `write`. `grant` refuses: nil `Jobs`; `Grant` error; run not of the job; `Void != ""` (message per void reason); tool not on the list; connector id or URL differs from the pinned one. `count` (add) retries read-evaluate-add when `AddRunCall` returns false.
 
 - [ ] **Step 1: Failing tests** with a fake `broker.Jobs` and the fake forwarder (the spec's test rows "Broker and the job's grant" and the count half of "Broker and the connector"): a listed read and a listed write are forwarded once with no plan (Journeys 2, 3); unlisted tool refused naming the tool (Journey 4); each void reason refused; changed connector refused; `tools/list` for a job caller has only its listed tools and none when void; `max-calls-per-run` style: with a fake whose count is at `n`, the call is refused; a lost `AddRunCall` race re-reads and re-evaluates; a refused call adds nothing (Q63); a connector failure after forwarding still counted.
 - [ ] **Step 2:** Run. Expected: FAIL.
@@ -477,6 +483,10 @@ Merge order: tapas#1 -> tapas#2 -> ... -> tapas#18 (one stack; nothing merges be
 | unit | `go test -count=1 -race ./internal/gateway/...` | ok |
 | local | `make test-local` | ok |
 | all | `go vet ./... && go test ./internal/...` | ok |
+
+**Evidence (2026-12-10, on 00d9a761 plus staged Tasks 14 and 15):** unit: `go test -count=1 -race ./internal/gateway/...` ok for every package but two, neither from this slice: `apps` fails with a data race inside viper (gitleaks' scanner config, `viper.go:2099`), which fails the same way on a clean `origin/main`; `authn` failed once on timing under load (load average 9) and passed alone. local: `make test-local` exit 0. all: `go vet ./...` clean; `go test ./internal/...` 155 packages ok, one failure, `internal/files` `TestDecodeListingByteCap` ("unexpected end of JSON input"), which also fails on a clean `origin/main`. Task 14 review (opus): spec compliant, 0 Critical, 0 Important; ruling: `GrantVoid` also voids on a moved connector (deviation row); the job's message names a moved connector. Task 15 review (opus): spec compliant, 0 Critical, 0 Important; `Caller.Job.ID` comes only from the stored token; `Tapas-Run` is bounded at 64 characters and `Tapas-Run-Attempt` at 253; a paused token writes `OwnerSignInNeeded` only against a run confirmed to be its job's; ruling: with connectors off a `connectors` token is refused on `/mcp` before any MCP method runs. The gateway's own refusal of a paused token is not audited, traced or counted (the spec's call stack).
+
+**Checkpoint review:** (fable-reviewer, 2026-12-10) no blocking findings. C1 major, for Slice 11: `GrantVoid` reads connectors from the store only, but the built-in Frames connector (`builtin-frames`) is never a store row, so a grant listing a Frames tool would be void from birth and refuse every call of the job; a job's token is also refused by the Frames connector at run time. Settled at Slice 11 (owner question). C2 minor: a paused job token reads the whole grant and writes a row per HTTP request, not per call (bounded by the 20-row cap): accepted. C3 minor: `Grants.Grant` accepts any run of the job, whatever its state, so the per-run cap rests on the helper dropping run headers from the job's own code: carried to Slice 13 as a test. Four undeclared deviations recorded below.
 
 ### Task 14: `GrantVoid`, `Grants` and `JobTokenWanted`
 **Rating:** complex
@@ -530,6 +540,10 @@ Merge order: tapas#1 -> tapas#2 -> ... -> tapas#18 (one stack; nothing merges be
 | openapi | `make openapi && cd ui && pnpm gen:api && pnpm typecheck` | ok; generated diff committed |
 | local | `make test-local` | ok |
 
+**Evidence (2026-12-10, on 157a4b58 plus staged Tasks 16-18):** unit: `go test -count=1 -race ./internal/actions/... ./internal/connectors/broker/... ./internal/gateway/...` ok for every package but two, neither from this slice: `apps` fails with the viper data race in gitleaks' config (#32, also on `main`); `internal/gateway` `TestTicketsPerSessionAreRateLimited` failed once under load (its bucket refilled during a 4.5 s run) and passed 3 of 3 alone. openapi: `make openapi && cd ui && pnpm gen:api && pnpm typecheck` ok; generated diff staged. local: `make test-local` exit 0. Task 16 review (opus): spec compliant; I1 (no org check at propose) fixed by running `checkPolicy` in the plan phase, a hold refusing too (fix round 2); six minors fixed. Task 17 review (opus): C1 (agent without deploy rights on an API-token template) and C2 (a stale plan approved onto a remade job) found by probe and fixed; I1 fixed by the `JobPin` (Q83); re-review clean, falsifiers refused. Task 18 review (opus): spec compliant, 0 Critical, 0 Important; accepted: a job's or app's token can drain its owner's proposal bucket (limit before token check, the spec's order); `runsOnKubernetes` is a type check that fails safe.
+
+**Checkpoint review:** (fable-reviewer, 2026-12-10) C1 major, block: the propose-phase hold refusal (Task 16 fix round 2) blocked every job listing a Gmail send under the shipped `email.rego`; owner decided Q84 (deny refuses, hold passes), fixed with a test against the shipped `email.rego`. C2 minor: the Deviations row for the propose check gave a wrong reason; rewritten. C3 minor: the spec's `JobPlanned` block lacked Q83's fields and `JobPin`; added. Four undeclared deviations recorded. Holds up: the stale-plan pin in both apply paths, nothing from the proposer trusted at approval, who may propose and approve, strict parsing, wiring and the local twin.
+
 ### Task 16: `actions.JobPlan` and `JobAction.Plan`
 **Rating:** complex
 
@@ -542,7 +556,7 @@ Merge order: tapas#1 -> tapas#2 -> ... -> tapas#18 (one stack; nothing merges be
 - Consumes: `policy.JobChecker` (`Describe`, `Derive`), `policy.Evaluate`, `connectors.JobPlanned`, `broker.run` in `phasePlan`.
 - Produces: `broker.JobWriter` interface; `(*Broker).JobAction(callerOf, jobs JobWriter, supported bool) *JobAction` with `Info`, `Plan`, `Apply`, `PlanAudit`, exactly as the spec's block; `actions.Planned.Job *JobPlan` (`json:"job,omitempty"`).
 
-- [ ] **Step 1: Failing tests** with a fake `JobWriter` and fake `JobChecker` (the spec's test row "Plan action and the jobs API", unit half; Journey 7): every `Describe` refusal reaches the agent as a 422 whose words come from `internal/reasons` (the templates' own errors are plain strings, as the org engine's are; Task 9 review M5); a job using the same template twice on one tool is refused (Task 9 fix); 422 rows: unknown template, bad parameters, template on an uncovered tool, a listed schema with an unknown property, a `write` tool with no rule (Q64), a `write` tool with only `max-calls-per-run` where an argument-checking template covers it, while the same use passes for an uncovered write tool (Q70), a body carrying `examples` (Q69), a body with an unknown field, an allowed derived example the org rules deny or hold, naming it, an owner with no verified email when a rule needs one, Review Focus 5 rows (duplicate tool, 17 calls, 17 uses); 403 rows: another person's job, a non-agent workload token, `owner` naming someone else, a coding agent binding a secret; 409 rows: `supported` false, connectors off, owner not connected; 404: a tool off or unknown; derived examples are evaluated with `grant` set, `job`, `run`, the tool's phase, `agent` as the proposer and `who.email` from the owner's row; `Planned.Job` carries schedule, command, template, runs-as, calls with connector name and mode, secret names, rules in Tapas's words, derived examples; every other action's `Planned` marshals with no `job` key.
+- [ ] **Step 1: Failing tests** with a fake `JobWriter` and fake `JobChecker` (the spec's test row "Plan action and the jobs API", unit half; Journey 7): every `Describe` refusal reaches the agent as a 422 whose words come from `internal/reasons` (the templates' own errors are plain strings, as the org engine's are; Task 9 review M5); a job using the same template twice on one tool is refused (Task 9 fix); a call list naming any built-in Frames tool (`frames__*`, read or write) is refused (Q82); a `GrantVoid` row with `ConnectorID: "builtin-frames"` pins that such a grant would be void; 422 rows: unknown template, bad parameters, template on an uncovered tool, a listed schema with an unknown property, a `write` tool with no rule (Q64), a `write` tool with only `max-calls-per-run` where an argument-checking template covers it, while the same use passes for an uncovered write tool (Q70), a body carrying `examples` (Q69), a body with an unknown field, an allowed derived example the org rules deny or hold, naming it, an owner with no verified email when a rule needs one, Review Focus 5 rows (duplicate tool, 17 calls, 17 uses); 403 rows: another person's job, a non-agent workload token, `owner` naming someone else, a coding agent binding a secret; 409 rows: `supported` false, connectors off, owner not connected; 404: a tool off or unknown; derived examples are evaluated with `grant` set, `job`, `run`, the tool's phase, `agent` as the proposer and `who.email` from the owner's row; `Planned.Job` carries schedule, command, template, runs-as, calls with connector name and mode, secret names, rules in Tapas's words, derived examples; every other action's `Planned` marshals with no `job` key.
 - [ ] **Step 2:** Run. Expected: FAIL.
 - [ ] **Step 3:** Implement `Plan` per the spec's call stack "an agent proposes the job".
 - [ ] **Step 4:** Re-run. Expected: PASS.
@@ -557,7 +571,7 @@ Merge order: tapas#1 -> tapas#2 -> ... -> tapas#18 (one stack; nothing merges be
 
 **Interfaces:**
 - Consumes: `store.Jobs.Grant`, `CreateWith(JobExtras.Connectors)` (Task 6); `model.Job.RunsDigest` (Task 5).
-- Produces: `jobs.API.PlanJob(ctx, target, body) (connectors.JobPlanned, error)` (writes nothing); `jobs.API.ApplyJob(ctx, target, body, version, c) error`. `Apply` repeats every `Plan` check as the approving owner, compares connector pins (409) and the job's version (409 `MsgJobChanged`, Q50), fills `Plan`, `ApprovedBy`, `ApprovedAt`, `OwnerEmail`, `RunsDigest`, `ProposedBy`, `ProposedByName`, then writes job and grant in one transaction.
+- Produces: `jobs.API.PlanJob(ctx, target, body) (connectors.JobPlanned, error)` (writes nothing); `jobs.API.ApplyJob(ctx, target, body, pin connectors.JobPin, c) error` (Q83). `Apply` repeats every `Plan` check as the approving owner, compares connector pins (409) and the job's version (409 `MsgJobChanged`, Q50), fills `Plan`, `ApprovedBy`, `ApprovedAt`, `OwnerEmail`, `RunsDigest`, `ProposedBy`, `ProposedByName`, then writes job and grant in one transaction.
 
 - [ ] **Step 1: Failing tests** (integration half of the same test row): one approval creates the job with its grant and keeps the agent's `MadeBy` (Q46); changing an existing job's command through the plan writes both; version moved between plan and approve gives 409 and writes nothing; a connector's URL changed gives 409; Review Focus 4 (two create plans for one name: the second approval 409, the first job's grant untouched); the job form's own refusals (bad cron, unknown template) come back as 422 at plan time; a plan whose job body has `"env": []` and no parameters gives a grant that is not void right after approval (Task 6 review I1); `ProposedBy` is the proposing agent's short name, and the job's built run is in that agent's lock (`MakerOf` finds the app), not just `MadeBy` set (Task 6 review M5).
 - [ ] **Step 2:** Run. Expected: FAIL.
@@ -586,7 +600,7 @@ Merge order: tapas#1 -> tapas#2 -> ... -> tapas#18 (one stack; nothing merges be
 
 ## Slice 12: Job page data and removing the call list
 **Goal:** `GET /api/jobs/{name}` shows a job's calls, rules, examples and whether the grant still holds, and the owner can remove the call list from a browser session with no plan.
-**Repos / branches:** tapas: `slice/job-connectors-12-job-api` (base: `slice/job-connectors-11-plan-action`)
+**Repos / branches:** tapas: `slice/job-connectors-12-job-api` (base: `slice/job-connectors-11-plan-action`, #221)
 **PRs:** tapas#12 "Job API: show and remove connector calls"
 **Depends on:** Slice 11
 **Contracts touched:** `GET /api/jobs/{name}` `JobDetail` gains `connectors`, `DELETE /api/jobs/{name}/connectors` (browser session only), `authn.sessionOnlyRoutes` gains the job connectors path
@@ -597,6 +611,10 @@ Merge order: tapas#1 -> tapas#2 -> ... -> tapas#18 (one stack; nothing merges be
 |---|---|---|
 | unit | `go test -count=1 ./internal/gateway/...` | ok, `parity_test.go` included |
 | openapi | `make openapi && cd ui && pnpm gen:api && pnpm typecheck` | ok; generated diff committed |
+
+**Evidence (2026-12-10, on fdf49bba plus staged Task 19):** unit: `go test -count=1 ./internal/gateway/...` ok, `parity_test.go` included and unchanged. openapi: `make openapi && cd ui && pnpm gen:api && pnpm typecheck` ok, regenerated files match the staged ones. local: `make test-local` exit 0. Task 19 review (opus): spec compliant, 0 Critical, 0 Important; the detail never carries the plan handle or stored email; `valid` comes from `GrantVoid` per read and an error is a 500; the DELETE refuses every token before its scope and in the handler, and a probe of path and method variants found no bypass; a `PUT` with `connectors` is 422 with the list unchanged. Minors fixed: tests table-driven, the 409 branch tested, contracts list.
+
+**Checkpoint review:** (fable-reviewer, 2026-12-10) C1 major, block: `recipient-is-owner` examples in the detail carry the owner's address, against "never the stored email"; owner decided Q85 (show examples as approved, no `ownerEmail` field), pinned by a test with a real `recipient-is-owner` example. C2 minor: the DELETE can answer 409 when the job was saved meanwhile; recorded. Holds up: the session-only boundary in both layers with path variants, owner-only, one source for validity (`GrantVoid` in the detail and the broker), the controller's token revocation through `JobTokenWanted`, and Journey 6's direct write refused.
 
 ### Task 19: `JobDetail.connectors` and `DELETE .../connectors`
 **Rating:** complex
@@ -631,6 +649,10 @@ Merge order: tapas#1 -> tapas#2 -> ... -> tapas#18 (one stack; nothing merges be
 | unit | `go test -count=1 ./internal/agenthelper/... ./internal/cli/podcmd/... ./internal/controller/... ./internal/executor/... ./internal/workload/...` | ok (envtest via `make test` if the controller tests need it) |
 | journey 11 | `go test -count=1 -run TestJobWithoutConnectorsPodIsUnchanged ./internal/controller/jobs/` | ok |
 | existing | `JAVO_CLUSTER=kind make up && KUBECONFIG=.dev/kubeconfig JAVO_E2E_TARGET=kind go test -tags e2e -count=1 -run '^(TestSampleJob|TestCustomCommandJob)$' ./test/e2e/` | ok (Journey 11's second half) |
+
+**Evidence (2026-12-10, on 06bcb785 plus staged Tasks 20-23):** unit: `go test -count=1 ./internal/agenthelper/... ./internal/cli/podcmd/... ./internal/controller/... ./internal/executor/... ./internal/workload/...` (envtest 1.37.0) ok. journey 11: `TestJobWithoutConnectorsPodIsUnchanged` ok; its golden specs (plain, `apiToken`, scheduled) were written from the code before Task 23 and rebuilt independently by the reviewer from that code, byte-identical (sha256 recorded in the ledger). existing (kind e2e, a separate cluster `javo-e2e` on ports 8950/8951 with Helm v4.3.1, as `scripts/dev/up.sh` needs it): `TestCustomCommandJob` ok; `TestSampleJob` fails, not from this slice: it takes the first template with a sample and wants `jobs-python`, but `jobs-command` has had a sample since 20b20814 (files untouched by this branch). Task 20 review (opus): clean; a raw-HTTP probe found no way for a client's `Tapas-Run` or `Tapas-Run-Attempt` to reach the gateway (case, repeats, trailers, `Connection`, WebSocket, underscores). Task 21: the golden agent app specs pass on the original and the refactored code. Task 22 review (opus): clean; `lastPod` and `Attempt` share one ordering. Task 23 review (opus): clean; the main container cannot reach the token (no shared PID namespace, no service account token, no secret volume); minors fixed, including dropping the token on any executor that is not Kubernetes.
+
+**Checkpoint review:** (fable-reviewer, 2026-12-10) C1 major: removing the call list mid-run deleted the Secret a retry pod's helper needs; owner decided Q86 (revoke now, delete the bundle once no run is active), fixed with tests. C2: the kind e2e row had not run when the review began; it ran afterwards (evidence above). C3 minor: a job's main container lacked `JAVO_MCP_URL`, which an agent app's gets; ruled to add it on pods with a call list (Goal 7). Seven undeclared deviations recorded. Holds up: the Journey 11 goldens (rebuilt from the base independently), helper headers on both sides from shared constants, attempt naming, token isolation, the token lifecycle, host runs, agent-made jobs still reach `127.0.0.1:7690`, and the OpenAPI enum.
 
 ### Task 20: Helper run headers and the `--run` flag
 **Rating:** complex
@@ -710,6 +732,10 @@ Merge order: tapas#1 -> tapas#2 -> ... -> tapas#18 (one stack; nothing merges be
 | Step | Command / action | Expected |
 |---|---|---|
 | unit | `go test -count=1 ./internal/jobs/... ./internal/controller/jobs/...` | ok |
+
+**Evidence (2026-12-10, on 1b12ce10 plus staged Task 24):** unit: `go test -count=1 ./internal/jobs/... ./internal/controller/jobs/...` (envtest 1.37.0) ok; `./test/helm/` ok (the notice test). journeys 4, 8: `TestARefusedCallInTheLastAttemptFailsTheRecordedRun` (exit 0 and exit 1 with a refusal end `Failed` with its reason; an earlier attempt's refusal leaves a success) and `TestTheExampleNoticeShowsTheReconnectLink` (an empty run message still carries `/settings/connections` through `todo`) ok. Task 24 review (opus): spec pass, no Critical or Important. Minors: a finished Job whose pod is gone before the controller looks has no attempt name, so its refusals are not read (accepted in Design Risks); a refusal written after the run is recorded is not applied; job code that writes `RunOutOfMemory` to its termination log keeps its refusal out of the notice (follow-up); the notice test uses `TemplateVars`, not the production escaper (checked by hand); the store-error retry has no seam to test.
+
+**Checkpoint review:** (fable-reviewer, 2026-12-10) no blocking findings. C1 minor: a run that ends `Lost` after a refused call (the runner dies without a usable termination message) keeps `RunLost`, as the spec says, so the notice does not name the refusal; with the forged `RunOutOfMemory` case this goes to one follow-up (which outcomes a refusal may replace is the owner's call). Holds up: the signature, the overlay applied exactly once, fail-safe on a store error, the last-attempt rule, the first-refusal order, the kept reasons, the notice surviving the production escaper (read by hand), and the docs.
 
 ### Task 24: `status.WithRefusals`, the reconciler overlay and the notice
 **Rating:** complex
@@ -838,7 +864,7 @@ Merge order: tapas#1 -> tapas#2 -> ... -> tapas#18 (one stack; nothing merges be
 
 **Checkpoint (controller, after the last task; implementers ignore):** run validation, paste evidence, open PR(s), STOP for go-ahead.
 
-## Slice 18: Powershift rollout and narrated journeys
+## Slice 18: PowerShift rollout and narrated journeys
 **Goal:** The stack's top branch runs on powershift and the narrated journeys have evidence before anything merges to `main`.
 **Repos / branches:** tapas: `slice/job-connectors-18-rollout` (base: `slice/job-connectors-17-guide`)
 **PRs:** tapas#18 "Evidence for job connector calls on powershift"
@@ -893,3 +919,40 @@ Merge order: tapas#1 -> tapas#2 -> ... -> tapas#18 (one stack; nothing merges be
 | 7 | 9 | `recipient-is-owner`: take the part inside `<...>` when present | A display name may hold only ASCII letters, digits, space and `. ' _ -`; anything else denies | Header injection, a second address and group syntax passed as display names (review I1) | n/a (stricter) |
 | 7 | 9 | Spec silent on the same template used twice on one tool | `Describe` refuses it | Two `repo-in-orgs` uses on one tool made each use's allowed example deny | n/a (stricter) |
 | 7 | 9 | Q73: `repo-in-orgs` checks the listed repository fields | Also denies `sub_issue_write` `method: add` and checks an `owner:branch` `base` (Q78) | Owner asked for both to be checked; `sub_issue_id` cannot be resolved, so it fails closed | yes (2026-12-09, Q78) |
+| 9 | 13 | Spec: `CallTracer.Start` returns `func(outcome, effect string)`; Task 10: the counter counts `deny`, `require_approval` or a refused outcome | End func takes `telemetry.CallEnd` with the verified job, run and mode (Q79); the counter counts `denied_*` outcomes only (Q80); `telemetry.Calls` (Slice 8) changes on the Slice 9 branch | Spans lacked job and mode and carried an unverified run id; a person's proposal counted as a refusal | yes (2026-12-09, Q79, Q80) |
+| 9 | 12 | Spec: a request without `Tapas-Run`, or naming another job's run, is refused | Also refuses an empty attempt (`denied_token`, run not found) | Fails closed; a helper that cannot read its pod name fails every call | n/a (stricter) |
+| 9 | 12, 13 | Spec names no outcomes for a job's refusal | New outcomes `denied_grant` (void, unlisted, changed connector) and `denied_not_connected` for a job's call | Every refusal of a job's call starts `denied_`, so audit, refusal row and counter agree (Q80) | n/a (additive) |
+| 9 | 11 | Spec: `MayUseConnectors` "also admits such a caller" | Requires scope `connectors`, no App and `Token.Job == Caller.Job.ID` | Fails closed; closes Slice 4 checkpoint C1 | n/a (stricter) |
+| 9 | 12 | Task 12 file list | Also changes `forward.go` (a job's write that times out keeps the may-have-acted warning) and `token.go` (`notConnected` takes the call) | Review fixes | n/a |
+| 9 | 11, 13 | Message codes for the spec's listed refusal causes | Adds `MsgJobCallToolUnavailable` (tool off, not offered, or not for the owner) | Review M3: a refusal row names the tool | n/a (additive) |
+| 9 | 13 | "Any deny refuses" (no order) | When both rule sets deny, the org rule's reason is the message; both are in the audit row | Journey 5 | n/a |
+| 9 | 12 | Spec call stack: `identify, authorize, grant, ...` | `grant` split around `authorize` (Q81) | Refusals in `authorize` did not fail the run | yes (2026-12-10, Q81) |
+| 10 | 14 | Spec's void list: digest, each listed tool's admin mode (`off` and a deleted connector included), the owner's email | Also voids when the pinned connector's URL changed (reported as `tool-mode-changed`) | The broker's `grantPin` refuses those calls anyway; without it the job page would show a valid grant while every call is refused (Task 14 review) | n/a (stricter) |
+| 10 | 15 | `tokenVerifier(live, roles, refusals)` | `tokenVerifier(live, roles, mint, refusals, now, connectorsOn)`: `mint` predates the slice, `now` keeps refusal times on the gateway's clock | Existing code and the broker's clock rule | n/a |
+| 10 | 15 | Spec silent on a `connectors` token while connectors are off | `/mcp` answers it 401 with `MsgConnectorsOff` before any MCP method runs | Without a broker nothing keeps the token to its list (Task 15 review M2) | n/a (stricter) |
+| 10 | 15 | `gateway.Config.CallTrace broker.CallTracer` | A `gateway.CallTracer` interface with the same method | `server.go` builds under `local`, which has no broker | n/a |
+| 10 | 15 | `tokenVerifier` refuses a missing or foreign run | The broker's `grantRun` refuses the call; `initialize` and an empty `tools/list` succeed; the sign-in row is skipped for a missing or overlong attempt | One place decides run membership | n/a |
+| 10 | 16 | Q76 assumed a job could hold an approved Frames call | The plan action refuses any built-in Frames tool (Q82) | The Frames connector is not stored and refuses a job's token | yes (2026-12-10, Q82) |
+| 11 | 17 | `ApplyJob(..., version int64, ...)` | `ApplyJob(..., pin connectors.JobPin, ...)`: id, version, digest, secret names, API-token setting | A stale plan could write onto a remade job or past a template change (review C2, I1) | yes (2026-12-10, Q83) |
+| 11 | 17 | Spec: a coding agent binding a secret or using an API-token template is 403 by `envvars.AgentCreate` | A job-connectors plan refuses the API-token template for any untrusted agent, deploy or not (`MsgJobPlanAgentAPIToken`); secret binding stays with `envvars.Check` | `AgentCreate` only acts for deploy-capable agents (review C1) | yes (2026-12-10, Q83) |
+| 11 | 16 | Call stack: per listed call `identify, authorize, token, resolve` only | Also asks the org rules per listed call in phase `propose` (no arguments, no grant): a deny refuses with 403; a hold passes (Q84). An org refusal of a derived example is 422 | Without it an org rule barring an agent at propose never stops a job plan (Task 16 review I1); holds refusing there blocked Gmail jobs (Slice 11 checkpoint C1) | yes (2026-12-10, Q84) |
+| 11 | 17 | Brief: tests through `apitest` over HTTP | `apitest.Fixture.JobsAPI()`/`As()` test seam until Task 18 wires the routes | The action is not reachable over HTTP until Task 18 | n/a |
+| 11 | 18 | Slice 11 `Contracts touched` lists three contracts | `connectors.Caller` gains `Trusted`, set in `connectorCaller` (contracts.md updated) | The API-token check exempts trusted agents, as the jobs routes do (Q83) | n/a (additive) |
+| 11 | 16 | Refusal kinds as they were | New `broker.RefusedUnsupported`, 409 in `refusedStatus` | Connectors off and jobs not on Kubernetes are not the proposal's fault | n/a (additive) |
+| 12 | 19 | Spec 374: the detail never holds the stored email | `recipient-is-owner` examples name the owner's address as approved; no `ownerEmail` field | The examples are what the owner approved (Q85) | yes (2026-12-10, Q85) |
+| 12 | 19 | Spec 376: DELETE answers 204 | Also 409 `MsgJobChanged` when the version moved between read and write | `DropConnectors(..., version)` refuses a stale write; nothing removed, the owner retries | n/a (spec updated) |
+| 12 | 19 | No message codes named for the DELETE's refusals | `MsgJobConnectorsSessionOnly`, `MsgJobConnectorsOwnerOnly` | Existing owner-only messages speak of secrets or proposing | n/a (additive) |
+| 12 | 19 | Tests in `jobs_test.go` | `connectors_test.go` and `connectors_conflict_test.go` (package `jobs_test`) | `jobs_test.go` is the internal package and cannot import `apitest` | n/a |
+| 13 | 23 | Contracts touched: only `RunState.Attempt`; `TAPAS_POD_NAME` from the downward API | `workload.Env.Attempt bool`, rendered by the kube executor as `fieldRef: metadata.name` | The workload spec had no way to give a unit its pod's name | n/a (additive) |
+| 13 | 23 | A host-executor run never gets the helper | `Reconciler.OnKubernetes` (zero value keeps no token), set in the cluster wiring; the token is dropped on every executor that is not Kubernetes | `internal/controller/jobs` is in `local` builds and cannot import the kube package; Docker restores must not keep a live token (Task 23 review M1) | n/a (stricter) |
+| 13 | 23 | Modify `syncConnectorToken` | `syncToken`/`dropToken` bodies moved into shared `keepToken`/`dropBundle`, used by both tokens | One mint, keep and revoke path; the API token's behaviour and tests unchanged | n/a |
+| 13 | 23 | Spec: the bundle is deleted on the next pass | Revoked at once; the bundle is deleted once no run is active | A retry pod of a running run needs the Secret (checkpoint C1) | yes (2026-12-10, Q86) |
+| 13 | 23 | Spec: the main container gets the helper at `127.0.0.1:7690` | Also `JAVO_MCP_URL`, as an agent app's main container has | A script from an agent app runs unchanged as a job (Goal 7, checkpoint C3) | n/a (additive) |
+| 13 | 20 | Nothing said about a missing pod name | `--run` with no `TAPAS_POD_NAME` fails at startup | A helper that can only send an empty attempt is refused on every call | n/a (stricter) |
+| 13 | 20 | Drop incoming headers of those names | Also names spelled with `_` for `-` | Defence if a proxy ever rewrites `_` to `-` | n/a (stricter) |
+| 13 | 20 | Files: `agenthelper.go`, `podcmd/agent_helper.go` | `agenthelper.PodNameEnv`; `internal/gateway/mcp.go` reads the helper's header constants | One definition for both sides | n/a |
+| 13 | 23 | Docs entry titled "Agent helper: sends the run's row id and attempt on `/mcp`, drops incoming ones" | Titled "Agent helper: routes, and the run's row id and attempt on `/mcp`" | The old `/frames` entry was gone; the new one also lists the routes (Q25) | n/a |
+| 14 | 24 | Notify test in `internal/jobs/notify/notify_test.go` | `TestTheExampleNoticeShowsTheReconnectLink` in `test/helm/notifications_test.go` | Only `test/helm` renders the chart's template | n/a |
+| 14 | 24 | Files: `run.go`, `reconciler.go` | Also `deploy/helm/javo/templates/notifications.yaml`: the example webhook body gains `"todo"` | The chart's notice never rendered `reason.todo`, which Q26 relies on for the reconnect link (controller ruling A, additive) | n/a (additive) |
+| 14 | 24 | Not stated | A store error reading refusals returns the error; the run is recorded on a later pass | A run with refusals must never be recorded succeeded | n/a |
+| 14 | 24 | Read `RunRefusals(run.ID, state.Attempt)` after `DeriveRun` | Skipped when the run has no row id (an old CronJob's run) or no attempt name | Such a run cannot have refusal rows; no attempt name is the accepted Design Risks case | n/a |
