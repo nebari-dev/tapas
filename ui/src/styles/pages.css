@@ -773,7 +773,7 @@ p.sub.con-setup{margin:0 0 16px}
 .chat-log .is-assistant>*{padding-left:var(--reply-gutter)}
 .reply-line,.work{position:relative;min-width:0}
 .reply-mark{position:absolute;top:0;left:calc(-1 * var(--reply-gutter));width:24px;height:24px}
-.reply-text{font-size:var(--fs-md);line-height:24px}
+.reply-text{font-size:var(--fs-sm);line-height:22px}
 @media (max-width:600px){.chat-log .is-assistant{--reply-gutter:32px}.reply-mark{top:2px;width:20px;height:20px}}
 .work-head{display:inline-flex;align-items:center;gap:6px;max-width:100%;min-height:24px;padding:0;border:0;background:none;color:var(--text-2);font:inherit;font-size:var(--fs-heading);font-weight:400;line-height:20px;text-align:left;cursor:pointer;border-radius:var(--radius-sm)}
 .work-head:hover{color:var(--text)}
