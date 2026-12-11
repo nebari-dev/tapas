@@ -16,6 +16,7 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 
+	"github.com/nebari-dev/javo/internal/ai/agentproxy"
 	"github.com/nebari-dev/javo/internal/ai/provider"
 	"github.com/nebari-dev/javo/internal/auth/token"
 	"github.com/nebari-dev/javo/internal/ext/authprovider"
@@ -124,6 +125,13 @@ type modelCredsFixture struct {
 
 func newModelCredsFixture(t *testing.T) *modelCredsFixture {
 	t.Helper()
+	return newModelCredsFixtureWith(t, nil)
+}
+
+// newModelCredsFixtureWith is newModelCredsFixture with p as the gateway's
+// model proxy, when it is not nil.
+func newModelCredsFixtureWith(t *testing.T, p *agentproxy.Proxy) *modelCredsFixture {
+	t.Helper()
 	appTpl := func(name, kind string, edit func(*model.TemplateSpec)) *model.Template {
 		x := gatewaytest.Template(name, kind)
 		x.Spec.DisplayName, x.Spec.APIToken, x.Spec.MaxSharing = name, true, model.AccessPrivate
@@ -166,6 +174,9 @@ func newModelCredsFixture(t *testing.T) *modelCredsFixture {
 			}
 			return tpl.Spec.Agent, tpl.Spec.AgentModel, nil
 		}}
+	if p != nil {
+		o.AgentModel = p
+	}
 	f := &modelCredsFixture{Fixture: apitest.New(t, o, objs...), minter: &modelMinter{}, clock: &clock{}, pack: &noLister{}, apps: apps}
 	db = f.Db
 	key, err := secrets.NewKey()
@@ -675,6 +686,76 @@ func TestModelCredentialsEmptyTokenFailsClosed(t *testing.T) {
 			f.do(byApp("coder"), func(ctx context.Context) { got, err = tc.get(ctx) })
 			if !errors.Is(err, provider.ErrUnavailable) || got.Headers != nil || got.Model != "" {
 				t.Errorf("credential %+v, %v; want none and ErrUnavailable", got, err)
+			}
+		})
+	}
+}
+
+// A job's token reaches the model proxy only in person mode (the proxy has
+// Credentials) and only for a job whose template sets agentModel (spec T2,
+// Q44, journey 4): its call goes out with alice's token, tagged job. In
+// shared mode (no Credentials) the proxy refuses it, as before, while a
+// coding agent's app still gets through.
+func TestJobTokensReachTheModelProxyOnlyInPersonMode(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		person bool
+		caller caller
+		status int
+	}{
+		{name: "a job with agentModel, person mode", person: true, caller: byJob, status: http.StatusOK},
+		{name: "a job with agentModel, shared mode", caller: byJob, status: http.StatusForbidden},
+		{name: "a coding agent's app, shared mode", caller: byApp("coder"), status: http.StatusOK},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var (
+				mu   sync.Mutex
+				seen []http.Header
+			)
+			up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				mu.Lock()
+				seen = append(seen, r.Header.Clone())
+				mu.Unlock()
+				w.Header().Set("Content-Type", "application/json")
+				_, _ = w.Write([]byte(`{"choices":[]}`))
+			}))
+			t.Cleanup(up.Close)
+			p := &agentproxy.Proxy{
+				Upstream:        apitest.FixedUpstream(agentproxy.Upstream{BaseURL: up.URL, APIKey: "sk-admin", Model: modelPlatform}),
+				MaxRequestBytes: 1 << 20,
+			}
+			f := newModelCredsFixtureWith(t, p)
+			if tc.person {
+				p.Credentials, p.Models = f.creds.ForAgent, f.creds.Models
+			}
+			bearer, _ := tc.caller(f)
+			w := f.Bearer(http.MethodPost, agentproxy.Route+"/chat/completions", `{"model":"gpt-4o","messages":[]}`, bearer, nil)
+			if w.Code != tc.status {
+				t.Fatalf("answer %d %s, want %d", w.Code, w.Body, tc.status)
+			}
+			mu.Lock()
+			defer mu.Unlock()
+			if tc.status != http.StatusOK {
+				if len(seen) != 0 {
+					t.Fatalf("the provider was called %d times", len(seen))
+				}
+				return
+			}
+			if len(seen) != 1 {
+				t.Fatalf("the provider was called %d times, want once", len(seen))
+			}
+			if !tc.person {
+				return
+			}
+			got := seen[0]
+			if got.Get("Authorization") != "Bearer model-token-off-alice" {
+				t.Error("the call did not carry alice's model token")
+			}
+			want := map[string]string{"x-llm-usage-surface": "job", "x-llm-usage-agent": "pi", "x-llm-usage-instance": f.job.ID}
+			for name, v := range want {
+				if got.Get(name) != v {
+					t.Errorf("%s = %q, want %q", name, got.Get(name), v)
+				}
 			}
 		})
 	}

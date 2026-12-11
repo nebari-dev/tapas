@@ -5,6 +5,11 @@
 // here. The key stays in the gateway; the agent
 // authenticates with its app's own API token. Prompts and answers pass
 // through and are never logged.
+//
+// In person mode (Proxy.Credentials set) each call goes out with the
+// person's own token and usage tags instead of the admin's key, only on a
+// model from the person's list, and the spend-limit checker's refusal is
+// passed back as it came.
 package agentproxy
 
 import (
@@ -25,7 +30,10 @@ import (
 	"sync"
 	"time"
 
+	"github.com/nebari-dev/javo/internal/ai/provider"
 	"github.com/nebari-dev/javo/internal/memory"
+	"github.com/nebari-dev/javo/internal/reasons"
+	"github.com/nebari-dev/javo/internal/telemetry"
 )
 
 // Route is where the endpoint is served; an agent's base URL is
@@ -89,6 +97,21 @@ type Proxy struct {
 	learnSlots     chan struct{}
 	// learning counts running learn goroutines, so tests can wait for them.
 	learning sync.WaitGroup
+
+	// Credentials is the calling person's credential for one model call
+	// (person mode, spec T8): their token, the usage tag headers from the
+	// verified caller, and their allowed models. Nil is shared mode, and
+	// everything below it is unused.
+	Credentials func(ctx context.Context) (provider.Credential, error)
+	// Models is the person's model list for GET /models in person mode.
+	Models func(ctx context.Context, person string) ([]string, error)
+	// LimitSeen is called once a 429 with x-llm-limit: exceeded has been
+	// relayed to the agent, in person mode; it must not block. Nil does
+	// nothing.
+	LimitSeen func(person string)
+	// Calls records a span and a count per model call in person mode; nil
+	// records nothing.
+	Calls *telemetry.ModelCalls
 }
 
 // defaultRecallTimeout is used when Proxy.RecallTimeout is not set.
@@ -118,8 +141,24 @@ const notAllowed = "Only a coding-agent app's own token may use this model endpo
 
 const noModel = "The platform has no model for coding agents now; ask your admin."
 
+const noCredential = "Your AI access cannot be checked right now. Try again in a minute."
+
+const noModelList = "Your model list cannot be read right now. Try again in a minute."
+
+// limitHeader is the header with which the spend-limit checker marks its
+// 429 (spec P11, Q12); exceeded is its one value.
+const (
+	limitHeader   = "x-llm-limit"
+	limitExceeded = "exceeded"
+)
+
+// usageHeaders are the usage tag headers a person-mode call carries (spec
+// P1, T7), and the only ones taken from the credential's Headers.
+var usageHeaders = []string{"x-llm-usage-surface", "x-llm-usage-agent", "x-llm-usage-instance"}
+
 func (p *Proxy) models(w http.ResponseWriter, r *http.Request) {
-	if _, ok := p.Caller(r.Context()); !ok {
+	person, ok := p.Caller(r.Context())
+	if !ok {
 		fail(w, http.StatusForbidden, "permission_denied", notAllowed)
 		return
 	}
@@ -128,8 +167,24 @@ func (p *Proxy) models(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusServiceUnavailable, "server_error", noModel)
 		return
 	}
+	list := append([]string{up.Model}, up.More...)
+	if p.Credentials != nil {
+		// Person mode: the person's own list, never the admin's; an empty
+		// one lists nothing.
+		var err error
+		if p.Models == nil {
+			err = errors.New("no model list source")
+		} else {
+			list, err = p.Models(r.Context(), person)
+		}
+		if err != nil {
+			slog.Warn("agent model list failed", "user", person, "err", err)
+			fail(w, http.StatusServiceUnavailable, "server_error", noModelList)
+			return
+		}
+	}
 	data := []map[string]any{}
-	for _, m := range append([]string{up.Model}, up.More...) {
+	for _, m := range list {
 		data = append(data, map[string]any{"id": m, "object": "model", "owned_by": "javo"})
 	}
 	w.Header().Set("Content-Type", "application/json")
@@ -162,6 +217,28 @@ func (p *Proxy) chat(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusBadRequest, "invalid_request_error", "The request is not a JSON object.")
 		return
 	}
+	// Person mode: the person's credential and one of their own models, or
+	// a refusal before anything is sent.
+	var cred provider.Credential
+	if p.Credentials != nil {
+		var err error
+		cred, err = p.Credentials(r.Context())
+		if status, kind, msg, outcome := credentialRefusal(err, cred); status != 0 {
+			// The error is not logged: it comes from the person's sign-in.
+			audit(person, "", 0, 0, outcome)
+			fail(w, status, kind, msg)
+			return
+		}
+		m, ok := personModel(body, cred)
+		if !ok {
+			audit(person, "", 0, 0, "model_not_allowed")
+			fail(w, http.StatusForbidden, "permission_denied", reasons.Msg(reasons.MsgModelNotAllowed))
+			return
+		}
+		// rewrite keeps m, which is the only model this upstream allows;
+		// the admin's key is not in it.
+		up = Upstream{BaseURL: up.BaseURL, Model: m, Client: up.Client}
+	}
 	body, model, stream := rewrite(body, up)
 	// text, typed and skipLearning are for learning from the exchange; recall
 	// below changes body only when it adds the note.
@@ -190,14 +267,35 @@ func (p *Proxy) chat(w http.ResponseWriter, r *http.Request) {
 	}
 	out, _ := json.Marshal(body)
 
-	req, err := http.NewRequestWithContext(r.Context(), http.MethodPost, up.base()+"/chat/completions", bytes.NewReader(out))
+	// end finishes the call's span in person mode; model passed the
+	// person's list there, so it is never the request's own text.
+	ctx, end := r.Context(), func(string) {}
+	if p.Credentials != nil {
+		ctx, end = p.Calls.Start(ctx, telemetry.ModelCallAttrs{
+			Surface: cred.Headers[usageHeaders[0]], Agent: cred.Headers[usageHeaders[1]], Model: model,
+		})
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, up.base()+"/chat/completions", bytes.NewReader(out))
 	if err != nil {
+		end("server_error")
 		fail(w, http.StatusInternalServerError, "server_error", "The request could not be made.")
 		return
 	}
-	// Only these headers go out: never the caller's token or cookies.
+	// Only these headers go out: never the caller's token, cookies or own
+	// tags. In person mode the bearer is the person's token and the tags
+	// are the credential's, from the verified caller; the admin's key is
+	// not sent.
 	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("Authorization", "Bearer "+up.APIKey)
+	if p.Credentials != nil {
+		req.Header.Set("Authorization", "Bearer "+cred.Bearer)
+		for _, name := range usageHeaders {
+			if v := cred.Headers[name]; v != "" {
+				req.Header.Set(name, v)
+			}
+		}
+	} else {
+		req.Header.Set("Authorization", "Bearer "+up.APIKey)
+	}
 	if stream {
 		req.Header.Set("Accept", "text/event-stream")
 	}
@@ -206,6 +304,7 @@ func (p *Proxy) chat(w http.ResponseWriter, r *http.Request) {
 		// The error names the URL, never the key or the body.
 		slog.Warn("agent model call failed", "user", person, "err", err)
 		audit(person, model, 0, 0, "unavailable")
+		end("unavailable")
 		fail(w, http.StatusBadGateway, "server_error", "The AI provider could not be reached.")
 		return
 	}
@@ -213,10 +312,19 @@ func (p *Proxy) chat(w http.ResponseWriter, r *http.Request) {
 	if ct := resp.Header.Get("Content-Type"); ct != "" {
 		w.Header().Set("Content-Type", ct)
 	}
+	// limited is the spend-limit checker's refusal, which reaches the agent
+	// as it came: status, body and header, never read as events.
+	limited := false
+	if p.Credentials != nil {
+		if v := resp.Header.Values(limitHeader); len(v) > 0 {
+			w.Header()[http.CanonicalHeaderKey(limitHeader)] = v
+		}
+		limited = resp.StatusCode == http.StatusTooManyRequests && resp.Header.Get(limitHeader) == limitExceeded
+	}
 	w.WriteHeader(resp.StatusCode)
 	var in, outTok int
 	var werr error
-	if strings.HasPrefix(resp.Header.Get("Content-Type"), "text/event-stream") {
+	if !limited && strings.HasPrefix(resp.Header.Get("Content-Type"), "text/event-stream") {
 		in, outTok, _, werr = copyEvents(w, resp.Body, ans)
 	} else {
 		b, rerr := io.ReadAll(io.LimitReader(resp.Body, maxAnswerBytes))
@@ -226,16 +334,55 @@ func (p *Proxy) chat(w http.ResponseWriter, r *http.Request) {
 		ans.addMessage(b)
 	}
 	result := "ok"
-	if resp.StatusCode >= 400 {
+	switch {
+	case limited:
+		result = "spend_limit"
+	case resp.StatusCode >= 400:
 		result = fmt.Sprintf("status %d", resp.StatusCode)
 	}
 	audit(person, model, in, outTok, result)
+	end(result)
+	if limited && p.LimitSeen != nil {
+		p.LimitSeen(person)
+	}
 	// werr covers a failed read or write; the context covers an agent that went
 	// away while every write still succeeded. Either way the agent did not get
 	// the whole answer, so the exchange is not learned.
 	if ans != nil && resp.StatusCode/100 == 2 && werr == nil && r.Context().Err() == nil {
 		p.startLearning(r.Context(), person, text, ans.String())
 	}
+}
+
+// credentialRefusal is the answer to a person-mode credential source's
+// refusal, and the audit outcome; status is 0 when the call may go. A
+// person who must sign in again is 401, one an admin blocked 403 (spec T10,
+// Q57, Q66); a credential with no bearer is never sent.
+func credentialRefusal(err error, cred provider.Credential) (status int, kind, msg, outcome string) {
+	switch {
+	case err == nil && cred.Bearer != "":
+		return 0, "", "", ""
+	case errors.Is(err, provider.ErrAccessBlocked):
+		return http.StatusForbidden, "permission_denied", reasons.Msg(reasons.MsgAIAccessBlocked), "access_blocked"
+	case errors.Is(err, provider.ErrAccessOff):
+		return http.StatusUnauthorized, "authentication_error", reasons.Msg(reasons.MsgAIAccessOff), "access_off"
+	}
+	return http.StatusServiceUnavailable, "server_error", noCredential, "unavailable"
+}
+
+// personModel is the model a person-mode request goes out on: the one it
+// names when that is exactly one of cred.Models, or cred.Model when it names
+// none (no field, null or ""). ok is false for any other model, a model that
+// is not a string, and a person with no model: an empty or nil list allows
+// nothing (spec Q21: refused, never swapped).
+func personModel(body map[string]json.RawMessage, cred provider.Credential) (model string, ok bool) {
+	// null leaves model empty; a number or an object is an error.
+	if raw, named := body["model"]; named && json.Unmarshal(raw, &model) != nil {
+		return "", false
+	}
+	if model == "" {
+		model = cred.Model
+	}
+	return model, model != "" && slices.Contains(cred.Models, model)
 }
 
 // forwarded are the OpenAI chat completions fields that go to the provider;

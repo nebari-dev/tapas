@@ -105,9 +105,11 @@ The agent token janitor, `agenttoken.Broker.RunJanitor(ctx, first, every)`, take
 **Confirmed:** 2026-11-30 (spec: docs/superpowers/specs/2026-11-30-frames-integration-design.md)
 
 ### The agent model proxy sends the provider a fixed, listed set of headers and never the caller's token or cookies; the only trace headers added are the W3C trace context (`traceparent`, `tracestate`), never `baggage`
-`internal/ai/agentproxy/agentproxy.go:198-203`, `internal/ai/aisettings/aisettings.go:390-397`
+`internal/ai/agentproxy/agentproxy.go:288-301`, `internal/ai/aisettings/aisettings.go:390-397`
 
-**Confirmed:** 2026-12-04 (nebari-dev/llm-serving-pack#315; traces: nebari-dev/llm-serving-pack#148)
+In person mode the set is the same with the person's token as the bearer in place of the admin's key, plus the usage tag headers `x-llm-usage-surface`, `x-llm-usage-agent` and `x-llm-usage-instance` taken from the credential (built from the verified caller, never from the agent's own headers), each left out when empty.
+
+**Confirmed:** 2026-12-04 (nebari-dev/llm-serving-pack#315; traces: nebari-dev/llm-serving-pack#148); person-mode set 2026-12-11 (spec: docs/superpowers/specs/2026-12-10-per-person-model-cost-design.md, T7)
 
 ### Telemetry is configured only by the standard `OTEL_*` variables and is off when no endpoint is set; incoming W3C trace context is read by `telemetry.Handler` whether or not anything is exported
 `internal/telemetry/telemetry.go:60-66`, `:75-78`
