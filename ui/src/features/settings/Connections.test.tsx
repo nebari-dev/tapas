@@ -15,6 +15,7 @@ const chat = {
   name: 'Team chat',
   connected: true,
   status: 'active',
+  state: 'connected',
   connectedAt: '2026-11-20T10:00:00Z',
   connectUrl: 'https://tapas.example.org/settings/connections',
   tools: [
@@ -22,8 +23,8 @@ const chat = {
     { name: 'chat__post_message', mode: 'write' },
   ],
 }
-const tickets = { ...chat, id: 'c-2', slug: 'tickets', name: 'Tickets', connected: false, status: undefined, connectedAt: undefined }
-const docs = { ...chat, id: 'c-3', slug: 'docs', name: 'Docs', status: 'needs_reauth' }
+const tickets = { ...chat, id: 'c-2', slug: 'tickets', name: 'Tickets', connected: false, status: undefined, state: 'not_connected', connectedAt: undefined }
+const docs = { ...chat, id: 'c-3', slug: 'docs', name: 'Docs', status: 'needs_reauth', state: 'needs_reconnect' }
 
 function api(routes: Parameters<typeof mockApi>[0] = {}) {
   return mockApi({
@@ -172,7 +173,7 @@ describe('Connected accounts', () => {
 
   it('disconnects only after asking', async () => {
     const m = api({
-      'GET /api/connectors': [{ body: { items: [chat] } }, { body: { items: [{ ...chat, connected: false, status: undefined, connectedAt: undefined }] } }],
+      'GET /api/connectors': [{ body: { items: [chat] } }, { body: { items: [{ ...chat, connected: false, status: undefined, state: 'not_connected', connectedAt: undefined }] } }],
       'DELETE /api/connectors/c-1/connection': { status: 204 },
     })
     renderApp('/settings/connections')

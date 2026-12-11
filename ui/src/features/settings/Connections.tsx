@@ -27,9 +27,7 @@ type Status = { text: string; tone: 'ok' | 'warn' | 'err' | 'off'; action?: 'con
 
 /** What the person sees as the connection's state, its tone, and the button that fixes it. */
 function statusOf(c: MyConnector): Status {
-  // A server older than state answers only connected and status.
-  const state = c.state ?? (!c.connected ? 'not_connected' : c.status === 'needs_reauth' ? 'needs_reconnect' : 'connected')
-  switch (state) {
+  switch (c.state) {
     case 'not_connected':
       return { text: 'Not connected', tone: 'off', action: 'connect' }
     case 'connected': {
