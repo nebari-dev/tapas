@@ -393,7 +393,7 @@ func NewServer(cfg Config) *Server {
 		IdleStop: cfg.IdleStop, Diagnose: cfg.Diagnose, Environments: envs,
 		NebiTokens: cfg.NebiTokens, IDToken: a.IDToken,
 		PreviewsEnabled: cfg.PreviewsEnabled, Thumbnails: cfg.Thumbnails, PreviewsMaxPerApp: cfg.PreviewsMaxPerApp,
-		Now: now, URLs: cfg.URLs, CodeHosts: cfg.CodeHosts, Trust: trust,
+		Now: now, URLs: cfg.URLs, CodeHosts: cfg.CodeHosts, Trust: trust, AppModels: cfg.AppModels,
 		Plans: cfg.Plans, AI: cfg.AI, AIFeatures: cfg.AIFeatures, AIIncludeOwners: cfg.AIIncludeOwners,
 		People: cfg.People, Sharing: cfg.Sharing, StaleAfter: cfg.StaleAfter,
 		Streams: logStreams, ThumbnailDecodes: limits.ThumbnailDecodes, Agent: cfg.Agent,

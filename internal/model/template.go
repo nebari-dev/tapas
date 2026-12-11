@@ -556,6 +556,9 @@ func (s *TemplateSpec) Validate() error {
 	if s.AgentFrames && s.MaxSharing != "" && s.MaxSharing != AccessPrivate {
 		v.add("spec.agentFrames", "agentFrames needs maxSharing Private")
 	}
+	if s.ModelAccess && !s.APIToken {
+		v.add("spec.modelAccess", "modelAccess needs apiToken")
+	}
 	v.maxItems("spec.apiGuidePaths", len(s.APIGuidePaths), 8)
 	for i, p := range s.APIGuidePaths {
 		if !strings.HasPrefix(p, "/") || charLen(p) > 1024 {

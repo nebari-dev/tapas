@@ -4052,6 +4052,19 @@
         ],
         "type": "object"
       },
+      "ModelAccessInputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "modelAccess": {
+            "description": "Let the app call the model endpoint with its own token, as you. Anyone the app is shared with can make it spend as you.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "modelAccess"
+        ],
+        "type": "object"
+      },
       "MyConnector": {
         "additionalProperties": false,
         "properties": {
@@ -7152,6 +7165,14 @@
             "format": "date-time",
             "type": "string"
           },
+          "modelAccess": {
+            "description": "The app may call the model endpoint ($JAVO_URL/api/ai/openai/v1) with its own token, as its owner",
+            "type": "boolean"
+          },
+          "modelAccessAvailable": {
+            "description": "The platform and the template let the owner turn modelAccess on",
+            "type": "boolean"
+          },
           "name": {
             "type": "string"
           },
@@ -7224,7 +7245,9 @@
           "idleStopMinutes",
           "stoppedIdleAfter",
           "redeployable",
-          "env"
+          "env",
+          "modelAccess",
+          "modelAccessAvailable"
         ],
         "type": "object"
       },
@@ -18242,6 +18265,120 @@
           }
         },
         "summary": "Follow the app's log live (server-sent events, one line event per log line)",
+        "tags": [
+          "workspaces"
+        ]
+      }
+    },
+    "/api/workspaces/{name}/model-access": {
+      "put": {
+        "description": "With it on, the app calls $JAVO_URL/api/ai/openai/v1 with its JAVO_TOKEN; the calls are yours, whoever uses the app. Only the owner turns it on; whoever may manage the app may turn it off.",
+        "operationId": "setWorkspaceModelAccess",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "maxLength": 63,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Identity name of the app's owner; default the caller",
+            "explode": false,
+            "in": "query",
+            "name": "owner",
+            "schema": {
+              "description": "Identity name of the app's owner; default the caller",
+              "maxLength": 253,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ModelAccessInputBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Workspace"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Change whether an app can call the model as you (no restart)",
         "tags": [
           "workspaces"
         ]

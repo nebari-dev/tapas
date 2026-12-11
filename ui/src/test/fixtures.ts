@@ -190,6 +190,8 @@ export function ws(name: string, displayName: string, phase: string, steps: Step
     stoppedIdleAfter: 0,
     redeployable: false,
     env: [],
+    modelAccess: false,
+    modelAccessAvailable: false,
     ...over,
   }
 }

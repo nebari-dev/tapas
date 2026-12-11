@@ -1503,6 +1503,13 @@ export type MemoryView = {
     updatedAt: string;
 };
 
+export type ModelAccessInputBody = {
+    /**
+     * Let the app call the model endpoint with its own token, as you. Anyone the app is shared with can make it spend as you.
+     */
+    modelAccess: boolean;
+};
+
 export type MyConnector = {
     /**
      * The catalogue entry it was made from, for its vendor's logo; empty for a custom one
@@ -2716,6 +2723,14 @@ export type Workspace = {
     image: string;
     kind: string;
     lastActiveAt?: string;
+    /**
+     * The app may call the model endpoint ($JAVO_URL/api/ai/openai/v1) with its own token, as its owner
+     */
+    modelAccess: boolean;
+    /**
+     * The platform and the template let the owner turn modelAccess on
+     */
+    modelAccessAvailable: boolean;
     name: string;
     phase: string;
     port: number;
@@ -2946,6 +2961,14 @@ export type WorkspaceWritable = {
     image: string;
     kind: string;
     lastActiveAt?: string;
+    /**
+     * The app may call the model endpoint ($JAVO_URL/api/ai/openai/v1) with its own token, as its owner
+     */
+    modelAccess: boolean;
+    /**
+     * The platform and the template let the owner turn modelAccess on
+     */
+    modelAccessAvailable: boolean;
     name: string;
     phase: string;
     port: number;
@@ -8688,6 +8711,58 @@ export type StreamWorkspaceLogsResponses = {
 };
 
 export type StreamWorkspaceLogsResponse = StreamWorkspaceLogsResponses[keyof StreamWorkspaceLogsResponses];
+
+export type SetWorkspaceModelAccessData = {
+    body: ModelAccessInputBody;
+    path: {
+        name: string;
+    };
+    query?: {
+        /**
+         * Identity name of the app's owner; default the caller
+         */
+        owner?: string;
+    };
+    url: '/api/workspaces/{name}/model-access';
+};
+
+export type SetWorkspaceModelAccessErrors = {
+    /**
+     * Unauthorized
+     */
+    401: ErrorModel;
+    /**
+     * Forbidden
+     */
+    403: ErrorModel;
+    /**
+     * Not Found
+     */
+    404: ErrorModel;
+    /**
+     * Conflict
+     */
+    409: ErrorModel;
+    /**
+     * Unprocessable Entity
+     */
+    422: ErrorModel;
+    /**
+     * Internal Server Error
+     */
+    500: ErrorModel;
+};
+
+export type SetWorkspaceModelAccessError = SetWorkspaceModelAccessErrors[keyof SetWorkspaceModelAccessErrors];
+
+export type SetWorkspaceModelAccessResponses = {
+    /**
+     * OK
+     */
+    200: Workspace;
+};
+
+export type SetWorkspaceModelAccessResponse = SetWorkspaceModelAccessResponses[keyof SetWorkspaceModelAccessResponses];
 
 export type GetWorkspacePreviewsData = {
     body?: never;
