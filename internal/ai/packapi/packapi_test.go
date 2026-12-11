@@ -2,11 +2,16 @@ package packapi_test
 
 import (
 	"context"
+	"fmt"
+	"io"
+	"maps"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/nebari-dev/javo/internal/ai/packapi"
 )
@@ -136,5 +141,251 @@ func TestModelsTransportErrorCarriesNoBearer(t *testing.T) {
 	_, err := (&packapi.Client{BaseURL: srv.URL}).Models(context.Background(), bearer)
 	if err == nil || strings.Contains(err.Error(), bearer) {
 		t.Errorf("Models() error = %v, want an error without the bearer", err)
+	}
+}
+
+func TestMyLimit(t *testing.T) {
+	resets := time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC)
+	tests := []struct {
+		name    string
+		status  int
+		body    string
+		want    packapi.Limit
+		wantErr bool
+	}{
+		{
+			name:   "limit null is no limit",
+			status: http.StatusOK,
+			body:   `{"subject":"s-1","spent":"1.25","limit":null,"source":"none","group":"","periodStart":"2026-12-01T00:00:00Z","resetsAt":"2027-01-01T00:00:00Z","currency":"USD","over":false}`,
+			want:   packapi.Limit{Spent: "1.25", Limit: "", Source: "none", ResetsAt: resets},
+		},
+		{
+			name:   "a group limit reached is over",
+			status: http.StatusOK,
+			body:   `{"subject":"s-1","spent":"10.00","limit":"10","source":"group","group":"/org/team-a","periodStart":"2026-12-01T00:00:00Z","resetsAt":"2027-01-01T00:00:00Z","currency":"USD","over":true}`,
+			want:   packapi.Limit{Spent: "10.00", Limit: "10", Source: "group", ResetsAt: resets, Over: true},
+		},
+		{
+			name:   "a limit of 0 is kept as 0, not as no limit",
+			status: http.StatusOK,
+			body:   `{"subject":"s-1","spent":"0","limit":"0","source":"person","group":"","periodStart":"2026-12-01T00:00:00Z","resetsAt":"2027-01-01T00:00:00Z","currency":"USD","over":true}`,
+			want:   packapi.Limit{Spent: "0", Limit: "0", Source: "person", ResetsAt: resets, Over: true},
+		},
+		{
+			name:   "404 (limits off in the pack) is no limit, not an error",
+			status: http.StatusNotFound,
+			body:   "404 page not found",
+			want:   packapi.Limit{Source: "none"},
+		},
+		{name: "401 is an error", status: http.StatusUnauthorized, body: "unauthorized " + bearer, wantErr: true},
+		{name: "403 is an error", status: http.StatusForbidden, body: "forbidden " + bearer, wantErr: true},
+		{name: "500 is an error", status: http.StatusInternalServerError, body: "reading limits failed", wantErr: true},
+		{name: "503 is an error", status: http.StatusServiceUnavailable, body: "spend unavailable", wantErr: true},
+		{name: "an answer that is not JSON is an error", status: http.StatusOK, body: "<html>" + bearer, wantErr: true},
+		{name: "an answer with no spent is an error", status: http.StatusOK, body: `{"limit":null,"source":"none","resetsAt":"2027-01-01T00:00:00Z","over":false}`, wantErr: true},
+		{name: "a limit that is a JSON number is an error", status: http.StatusOK, body: `{"spent":"1","limit":10,"source":"person","resetsAt":"2027-01-01T00:00:00Z","over":false}`, wantErr: true},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			var gotAuth, gotPath, gotMethod string
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				gotAuth, gotPath, gotMethod = r.Header.Get("Authorization"), r.URL.Path, r.Method
+				w.WriteHeader(tc.status)
+				_, _ = w.Write([]byte(tc.body))
+			}))
+			defer srv.Close()
+
+			got, err := (&packapi.Client{BaseURL: srv.URL + "/"}).MyLimit(context.Background(), bearer)
+			if gotMethod != http.MethodGet || gotPath != "/api/limits/me" {
+				t.Errorf("called %s %s, want GET /api/limits/me", gotMethod, gotPath)
+			}
+			if gotAuth != "Bearer "+bearer {
+				t.Errorf("Authorization = %q, want the bearer", gotAuth)
+			}
+			if tc.wantErr {
+				if err == nil {
+					t.Fatalf("MyLimit() = %+v, want an error", got)
+				}
+				for _, secret := range []string{bearer, tc.body} {
+					if strings.Contains(err.Error(), secret) {
+						t.Errorf("error %q carries the bearer or the answer body", err)
+					}
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("MyLimit() error = %v", err)
+			}
+			if got != tc.want {
+				t.Errorf("MyLimit() = %+v, want %+v", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestForward(t *testing.T) {
+	tests := []struct {
+		name   string
+		method string
+		path   string
+		query  url.Values
+		body   []byte
+		status int
+		answer string
+
+		wantPath     string
+		wantRawQuery string
+		wantQuery    url.Values // as the pack reads it
+	}{
+		{
+			name: "GET the list relays 200 and its body", method: http.MethodGet, path: packapi.PathLimits,
+			status: http.StatusOK, answer: `{"default":null,"groups":[],"people":[]}`,
+			wantPath: "/api/limits", wantQuery: url.Values{},
+		},
+		{
+			name: "PUT the default relays 200 and the stored entry", method: http.MethodPut, path: packapi.PathDefault,
+			body: []byte(`{"limit":"5"}`), status: http.StatusOK, answer: `{"limit":"5"}`,
+			wantPath: "/api/limits/default", wantQuery: url.Values{},
+		},
+		{
+			name: "a group path travels as one escaped query value", method: http.MethodDelete, path: packapi.PathGroups,
+			query: url.Values{"group": {"/org/team-a"}}, status: http.StatusNoContent,
+			wantPath: "/api/limits/groups", wantRawQuery: "group=%2Forg%2Fteam-a", wantQuery: url.Values{"group": {"/org/team-a"}},
+		},
+		{
+			name: "a subject with reserved characters travels as one escaped query value", method: http.MethodDelete, path: packapi.PathPeople,
+			query: url.Values{"subject": {"a&b=c#d"}}, status: http.StatusNoContent,
+			wantPath: "/api/limits/people", wantRawQuery: "subject=a%26b%3Dc%23d", wantQuery: url.Values{"subject": {"a&b=c#d"}},
+		},
+		{
+			name: "a 400 is relayed with its body", method: http.MethodPut, path: packapi.PathGroups,
+			body: []byte(`{"group":"g","limit":10}`), status: http.StatusBadRequest, answer: "bad request: limit must be a non-negative decimal string\n",
+			wantPath: "/api/limits/groups", wantQuery: url.Values{},
+		},
+		{
+			name: "a 403 is relayed with its body", method: http.MethodPut, path: packapi.PathPeople,
+			body: []byte(`{"subject":"s","limit":"1","name":"ann"}`), status: http.StatusForbidden, answer: "forbidden: not a limits admin\n",
+			wantPath: "/api/limits/people", wantQuery: url.Values{},
+		},
+		{
+			name: "a 404 (limits off) is relayed", method: http.MethodGet, path: packapi.PathLimits,
+			status: http.StatusNotFound, answer: "404 page not found\n",
+			wantPath: "/api/limits", wantQuery: url.Values{},
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			var gotAuth, gotMethod, gotPath, gotRawPath, gotRawQuery, gotType string
+			var gotQuery url.Values
+			var gotBody []byte
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				gotAuth, gotMethod, gotPath, gotRawPath = r.Header.Get("Authorization"), r.Method, r.URL.Path, r.URL.RawPath
+				gotRawQuery, gotQuery, gotType = r.URL.RawQuery, r.URL.Query(), r.Header.Get("Content-Type")
+				gotBody, _ = io.ReadAll(r.Body)
+				w.WriteHeader(tc.status)
+				_, _ = w.Write([]byte(tc.answer))
+			}))
+			defer srv.Close()
+
+			status, answer, err := (&packapi.Client{BaseURL: srv.URL + "/"}).Forward(context.Background(), bearer, tc.method, tc.path, tc.query, tc.body)
+			if err != nil {
+				t.Fatalf("Forward() error = %v", err)
+			}
+			if status != tc.status || string(answer) != tc.answer {
+				t.Errorf("Forward() = %d %q, want %d %q", status, answer, tc.status, tc.answer)
+			}
+			if gotAuth != "Bearer "+bearer {
+				t.Errorf("Authorization = %q, want the bearer", gotAuth)
+			}
+			if gotMethod != tc.method || gotPath != tc.wantPath || gotRawPath != "" {
+				t.Errorf("pack got %s %s (raw path %q), want %s %s", gotMethod, gotPath, gotRawPath, tc.method, tc.wantPath)
+			}
+			if tc.wantRawQuery != "" && gotRawQuery != tc.wantRawQuery {
+				t.Errorf("raw query = %q, want %q", gotRawQuery, tc.wantRawQuery)
+			}
+			if !maps.EqualFunc(gotQuery, tc.wantQuery, slices.Equal) {
+				t.Errorf("query = %v, want %v", gotQuery, tc.wantQuery)
+			}
+			if string(gotBody) != string(tc.body) {
+				t.Errorf("pack got body %q, want %q", gotBody, tc.body)
+			}
+			if tc.body != nil && gotType != "application/json" {
+				t.Errorf("Content-Type = %q, want application/json", gotType)
+			}
+		})
+	}
+}
+
+func TestForwardRefusesAPathThatIsNotAConstant(t *testing.T) {
+	tests := []struct {
+		name string
+		path string
+	}{
+		{name: "the keys API", path: "/api/keys"},
+		{name: "my limit (not an admin route)", path: "/api/limits/me"},
+		{name: "a group in the path", path: packapi.PathGroups + "/org/team-a"},
+		{name: "a query in the path", path: packapi.PathPeople + "?subject=x"},
+		{name: "a dot segment", path: "/api/limits/../keys"},
+		{name: "empty", path: ""},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			reached := false
+			srv := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { reached = true }))
+			defer srv.Close()
+
+			status, answer, err := (&packapi.Client{BaseURL: srv.URL}).Forward(context.Background(), bearer, http.MethodGet, tc.path, nil, nil)
+			if err == nil {
+				t.Errorf("Forward(%q) = %d %q, want an error", tc.path, status, answer)
+			}
+			if err != nil && strings.Contains(err.Error(), bearer) {
+				t.Errorf("error %q carries the bearer", err)
+			}
+			if reached {
+				t.Error("a request reached the pack")
+			}
+		})
+	}
+}
+
+func TestLimitCallsDoNotFollowRedirectsOrLeakTheBearer(t *testing.T) {
+	calls := []struct {
+		name string
+		call func(c *packapi.Client) error
+	}{
+		{name: "MyLimit", call: func(c *packapi.Client) error {
+			_, err := c.MyLimit(context.Background(), bearer)
+			return err
+		}},
+		{name: "Forward", call: func(c *packapi.Client) error {
+			status, _, err := c.Forward(context.Background(), bearer, http.MethodGet, packapi.PathLimits, nil, nil)
+			if err == nil && status != http.StatusFound {
+				return fmt.Errorf("status %d", status)
+			}
+			return err
+		}},
+	}
+	for _, tc := range calls {
+		t.Run(tc.name+" redirect", func(t *testing.T) {
+			reached := false
+			other := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { reached = true }))
+			defer other.Close()
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				http.Redirect(w, r, other.URL+r.URL.Path, http.StatusFound)
+			}))
+			defer srv.Close()
+			_ = tc.call(&packapi.Client{BaseURL: srv.URL, HTTP: &http.Client{}})
+			if reached {
+				t.Error("the bearer followed a redirect")
+			}
+		})
+		t.Run(tc.name+" transport error", func(t *testing.T) {
+			srv := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
+			srv.Close()
+			err := tc.call(&packapi.Client{BaseURL: srv.URL})
+			if err == nil || strings.Contains(err.Error(), bearer) {
+				t.Errorf("error = %v, want an error without the bearer", err)
+			}
+		})
 	}
 }
