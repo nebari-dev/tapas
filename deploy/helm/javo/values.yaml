@@ -758,6 +758,11 @@ config:
     # for everyone; person gives each person their own access through the
     # pack's key manager. Person mode needs provider openai, baseURL (the
     # pack's internal endpoint), agentTokens.enabled, and the settings below.
+    # In person mode dailyTokensPerUser, the admin's key, people's own keys
+    # and agent.models are not used; coding agents follow agent.enabled
+    # (false: no agent model), and the platform's AI features use model. Turn
+    # it on only after the pack's prerequisites are in place; see Admin > AI
+    # in the docs for the rollout order.
     # identity: shared
     # person:
     #   # The agentTokens.services entry the model endpoint and the key
@@ -766,8 +771,9 @@ config:
     #   # The key manager's http or https address, without credentials, a
     #   # query or a fragment.
     #   keyManagerURL: http://key-manager.llm.svc:8080
-    #   # Exact model ids never offered in chat or to agents (an embeddings
-    #   # model, for example) and never picked as a default.
+    #   # Exact model ids (no case folding) never offered in chat or to
+    #   # agents (an embeddings model, for example), never picked as a
+    #   # default, and refused when a request names one.
     #   hiddenModels: []
   # Coding-agent apps (pi, Claude Code). allowTrusted lets an owner, in the
   # browser, let their agent act without asking for up to 24 hours (8 by
