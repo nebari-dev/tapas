@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync"
 	"testing"
 
@@ -195,6 +196,31 @@ func TestAdminLimitsPassThroughToThePack(t *testing.T) {
 			packStatus: http.StatusOK, packBody: "<html>not json</html>",
 			wantCode: http.StatusServiceUnavailable, wantTitle: reasons.Msg(reasons.MsgAILimitsUnavailable),
 			wantCall: limitsCall{method: http.MethodGet, path: "/api/limits"},
+		},
+		// Tapas's own schema refuses these before the pack is called.
+		{
+			name: "no limit field is 422", method: http.MethodPut, path: "/api/admin/ai/limits/default", body: `{}`,
+			packStatus: http.StatusOK, wantCode: http.StatusUnprocessableEntity,
+		},
+		{
+			name: "a limit over 64 characters is 422", method: http.MethodPut, path: "/api/admin/ai/limits/default", body: `{"limit":"` + strings.Repeat("1", 65) + `"}`,
+			packStatus: http.StatusOK, wantCode: http.StatusUnprocessableEntity,
+		},
+		{
+			name: "an empty group is 422", method: http.MethodPut, path: "/api/admin/ai/limits/groups", body: `{"group":"","limit":"1"}`,
+			packStatus: http.StatusOK, wantCode: http.StatusUnprocessableEntity,
+		},
+		{
+			name: "a subject over 512 characters is 422", method: http.MethodDelete, path: "/api/admin/ai/limits/people?subject=" + strings.Repeat("s", 513),
+			packStatus: http.StatusOK, wantCode: http.StatusUnprocessableEntity,
+		},
+		{
+			name: "an unknown field is 422", method: http.MethodPut, path: "/api/admin/ai/limits/default", body: `{"limit":"1","extra":true}`,
+			packStatus: http.StatusOK, wantCode: http.StatusUnprocessableEntity,
+		},
+		{
+			name: "a body over 4 KiB is 413", method: http.MethodPut, path: "/api/admin/ai/limits/people", body: `{"subject":"s","limit":"1","name":"` + strings.Repeat("n", 5000) + `"}`,
+			packStatus: http.StatusOK, wantCode: http.StatusRequestEntityTooLarge,
 		},
 		{
 			name: "the admin's own AI access is off: nothing reaches the pack", method: http.MethodPut, path: "/api/admin/ai/limits/default", body: `{"limit":"5"}`,

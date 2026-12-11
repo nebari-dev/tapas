@@ -223,7 +223,11 @@ func (a *API) forwardLimits(ctx context.Context, method, path string, query url.
 		return problem.New(status, reasons.Msg(reasons.MsgAILimitsForbidden))
 	case status == http.StatusNotFound:
 		return problem.New(status, reasons.Msg(reasons.MsgAILimitsOff))
-	case status == http.StatusUnauthorized, status < 400, status > 599:
+	}
+	// The pack's status is the cause (a 401 when it has no trustedClients
+	// entry for Tapas, say); never its body or a token.
+	slog.WarnContext(ctx, "ai.limits_unavailable", "user", authn.User(ctx).ID, "status", status)
+	if status == http.StatusUnauthorized || status < 400 || status > 599 {
 		// A redirect or an odd status is no answer about limits either.
 		status = http.StatusServiceUnavailable
 	}
