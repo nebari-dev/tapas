@@ -10,7 +10,7 @@ export interface GrantCall {
   connectorName?: string
 }
 
-/** One of the job's rules, in Tapas's words, with the call it guards; template is missing on a grant stored before it was kept. */
+/** One of the job's rules, in Tapas's words, with its template and the call it guards. */
 export interface GrantRule {
   title: string
   description: string
