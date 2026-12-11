@@ -48,7 +48,7 @@ The patterns this codebase follows, confirmed against the code. Reviews check ch
 **Confirmed:** 2026-11-30 (spec: docs/superpowers/specs/2026-11-30-agent-token-broker-design.md)
 
 ### Who a request acts as is read from the request context by `authn` accessors (`User`, `APIToken`, `Actor`), never from the request body; a package outside `authn` is handed that through a small seam
-`internal/gateway/authn/authn.go:488-491`, `:536-539`, `:760`, `internal/gateway/server.go:473-476`
+`internal/gateway/authn/authn.go:488-491`, `:536-539`, `:760`, `internal/gateway/server.go:475-478`
 
 **Confirmed:** 2026-11-30 (spec: docs/superpowers/specs/2026-11-30-agent-token-broker-design.md)
 
@@ -95,7 +95,7 @@ The agent token janitor, `agenttoken.Broker.RunJanitor(ctx, first, every)`, take
 **Confirmed:** 2026-11-30 (spec: docs/superpowers/specs/2026-11-30-agent-token-broker-design.md); the strip and the read-only check 2026-12-02
 
 ### The agent-facing MCP server is go-sdk Streamable HTTP on the outer mux outside `/api/`, behind `http.NewCrossOriginProtection`; a failed tool call is an `isError` result with a `reasons` text, never a Go error or a 5xx; a tool answer is capped at 1 MiB
-`internal/gateway/server.go:489-491`, `internal/gateway/mcp.go:43-52`, `internal/mcp/server.go:82-98`, `:360-390`
+`internal/gateway/server.go:491-493`, `internal/gateway/mcp.go:43-52`, `internal/mcp/server.go:82-98`, `:360-390`
 
 **Confirmed:** 2026-11-30 (spec: docs/superpowers/specs/2026-11-30-frames-integration-design.md)
 
@@ -188,7 +188,7 @@ A job's call runs `identify, grantRun, authorize, grantPin, token, resolve, coun
 **Confirmed:** 2026-12-04 (spec: docs/superpowers/specs/2026-12-04-job-connector-calls-design.md)
 
 ### A catalog action that is not an app's is built by the gateway from a component, joined through `apps.Config.ExtraActions`, and its refusals become API problems in the gateway; a `local` build returns none
-`internal/gateway/mcp.go:238-335`, `internal/gateway/mcp_local.go:34-44`, `internal/gateway/server.go:418-419`, `internal/gateway/apps/workspaces.go:999-1015`
+`internal/gateway/mcp.go:238-335`, `internal/gateway/mcp_local.go:34-44`, `internal/gateway/server.go:420-421`, `internal/gateway/apps/workspaces.go:999-1015`
 Two today: `connectorActions` (connector-call, `refusalsAsProblems`) and `jobActions` (job-connectors, `jobRefusals`), whose wrapper also takes a per-person `ratelimit.Buckets` before the action plans, so the component never imports `gateway/ratelimit` (Q43, Q56). The wrappers share `problemOf` and `refusedStatus`; each embeds its action, so `PlanAudit` passes through.
 **Confirmed:** 2026-12-04 (spec: docs/superpowers/specs/2026-12-04-job-connector-calls-design.md)
 
