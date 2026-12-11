@@ -140,6 +140,14 @@ func TestAgentAppGetsTheOwnersModels(t *testing.T) {
 			wantMode: model.AgentModePlatform, wantModel: "pack/default",
 		},
 		{
+			name:   "no visible id: login, no model, no address",
+			ownKey: true,
+			person: func(context.Context, string) ([]string, string, error) {
+				return []string{}, "", nil
+			},
+			wantMode: model.AgentModeLogin,
+		},
+		{
 			name:     "shared mode: the admin's models, an own key unused while the admin has a model",
 			admin:    "admin/model",
 			wantMode: model.AgentModePlatform, wantModel: "admin/model", wantModels: `["fast/model"]`,
@@ -172,6 +180,14 @@ func TestAgentAppGetsTheOwnersModels(t *testing.T) {
 			got, ok := plainEnv(pod, "JAVO_AGENT_MODELS")
 			if got != tc.wantModels || ok != (tc.wantModels != "") {
 				t.Errorf("JAVO_AGENT_MODELS = %q (set %v), want %q", got, ok, tc.wantModels)
+			}
+			if tc.wantMode == model.AgentModeLogin {
+				for _, n := range []string{"JAVO_AGENT_MODEL", "JAVO_AGENT_BASE_URL", "JAVO_AGENT_KEY"} {
+					if secretEnv(pod, n) != nil {
+						t.Errorf("%s is set for a person with no allowed model", n)
+					}
+				}
+				return
 			}
 			if base, _ := plainEnv(pod, "JAVO_AGENT_BASE_URL"); !strings.HasSuffix(base, "/api/ai/openai/v1") {
 				t.Errorf("JAVO_AGENT_BASE_URL = %q, want the gateway's", base)
