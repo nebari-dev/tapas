@@ -47,6 +47,11 @@ type Reconciler struct {
 	// this machine; nil where runs are containers. A job whose template
 	// cannot run that way is Blocked as TemplateInvalid.
 	Host func(workload.Ref) workload.Host
+	// OnKubernetes says runs are Kubernetes Jobs (internal/executor/kube),
+	// the only runs whose pod can give the agent helper its own name: only
+	// then does a job with a call list keep a connectors token and its runs
+	// get the helper (syncConnectorToken).
+	OnKubernetes bool
 	// Legacy removes what earlier versions left where the runs run; nil
 	// where there is nothing to remove.
 	Legacy Legacy
@@ -163,6 +168,8 @@ type verdict struct {
 	size sizes.Size
 	// api is the owner's API token of a job whose template gives one.
 	api API
+	// connectors is the connectors token of a job with a call list.
+	connectors API
 	// env is the files of the job's environment; nil when it names none.
 	env *model.EnvironmentFiles
 	// maker is the coding agent that made the job (Inputs.Maker).
@@ -209,6 +216,9 @@ func (r *Reconciler) Reconcile(ctx context.Context, id string) (time.Duration, e
 	}
 	seen, err := r.look(ctx, &job)
 	if err != nil {
+		return 0, err
+	}
+	if err := r.endConnectorToken(ctx, &job, seen); err != nil {
 		return 0, err
 	}
 	if err := r.runCaps(ctx, &job, &v, seen); err != nil {
@@ -324,6 +334,9 @@ func (r *Reconciler) assess(ctx context.Context, job *model.Job, now time.Time) 
 	if v.api, err = r.syncToken(ctx, job, &tpl); err != nil {
 		return verdict{}, err
 	}
+	if v.connectors, err = r.syncConnectorToken(ctx, job); err != nil {
+		return verdict{}, err
+	}
 	if s := job.Spec.Schedule; s != nil {
 		p, err := schedule.Next(s.Cron, s.TimeZone, now, 3)
 		if err != nil {
@@ -370,7 +383,7 @@ func atRunCap(l store.Limits, active, running int64) bool {
 
 // inputs is what renders the job's runs under verdict v.
 func (r *Reconciler) inputs(job *model.Job, v verdict) Inputs {
-	return Inputs{Job: job, Template: v.tpl, RunnerImage: r.RunnerImage, Layout: v.layout, Secrets: v.secrets, Size: v.size, API: v.api,
+	return Inputs{Job: job, Template: v.tpl, RunnerImage: r.RunnerImage, Layout: v.layout, Secrets: v.secrets, Size: v.size, API: v.api, Connectors: v.connectors,
 		Environment: v.env, PixiImage: r.PixiImage, Envs: r.Envs, MaxTimeout: r.MaxTimeout, Maker: v.maker, LockAgents: r.LockAgents}
 }
 
@@ -824,6 +837,9 @@ func (r *Reconciler) finalize(ctx context.Context, job *model.Job) (time.Duratio
 	if err := r.dropToken(ctx, job); err != nil {
 		return 0, err
 	}
+	if err := r.dropConnectorToken(ctx, job); err != nil {
+		return 0, err
+	}
 	if err := r.tidy(ctx, job, jobRef(job)); err != nil {
 		return 0, err
 	}
@@ -1042,7 +1058,37 @@ func (r *Reconciler) syncToken(ctx context.Context, job *model.Job, tpl *model.T
 	if r.Tokens == nil {
 		return API{}, errors.New("the template gives jobs an API token, but the controller has no token store")
 	}
-	name, ref := apiSecretName(job), jobRef(job)
+	return r.keepToken(ctx, job, apiSecretName(job), scope, "job "+job.Name, "API token")
+}
+
+// connectorsSecretName is the bundle holding the connectors token of job
+// (see RunSecretName).
+func connectorsSecretName(job *model.Job) string { return jobName(job) + ".job-connectors" }
+
+// syncConnectorToken gives a job with a call list (Job.Connectors) a token
+// of scope connectors, made once and kept in the bundle
+// connectorsSecretName, which only its runs' agent helper reads
+// (Inputs.Connectors). Every job whose runs are not Kubernetes Jobs
+// (OnKubernetes), which never get the helper, has it revoked and its
+// bundle deleted. A job without a call list gets none; endConnectorToken
+// ends the one it had.
+func (r *Reconciler) syncConnectorToken(ctx context.Context, job *model.Job) (API, error) {
+	if !r.OnKubernetes {
+		return API{}, r.dropConnectorToken(ctx, job)
+	}
+	if job.Connectors == nil {
+		return API{}, nil
+	}
+	if r.Tokens == nil {
+		return API{}, errors.New("the job has connector calls, but the controller has no token store")
+	}
+	return r.keepToken(ctx, job, connectorsSecretName(job), token.ScopeConnectors, "job "+job.Name+" connectors", "connectors token")
+}
+
+// keepToken makes the job's token of scope, called tokenName, into the
+// bundle name, or keeps the one already there; what names it in errors.
+func (r *Reconciler) keepToken(ctx context.Context, job *model.Job, name string, scope token.Scope, tokenName, what string) (API, error) {
+	ref := jobRef(job)
 	have, err := r.Secrets.Get(ctx, ref, name)
 	if err != nil {
 		return API{}, err
@@ -1067,9 +1113,9 @@ func (r *Reconciler) syncToken(ctx context.Context, job *model.Job, tpl *model.T
 			return API{URL: r.APIURL, Internal: r.APIInternalURL, Secret: name}, nil
 		}
 	}
-	text, tok, err := r.Tokens.Create(ctx, system, token.Token{Name: "job " + job.Name, Owner: job.Owner, Scope: scope, Job: job.ID})
+	text, tok, err := r.Tokens.Create(ctx, system, token.Token{Name: tokenName, Owner: job.Owner, Scope: scope, Job: job.ID})
 	if err != nil {
-		return API{}, fmt.Errorf("make the job's API token: %w", err)
+		return API{}, fmt.Errorf("make the job's %s: %w", what, err)
 	}
 	if old != "" {
 		if _, err := r.Tokens.Revoke(ctx, system, job.Owner, old); err != nil && !errors.Is(err, token.ErrNotFound) {
@@ -1081,7 +1127,7 @@ func (r *Reconciler) syncToken(ctx context.Context, job *model.Job, tpl *model.T
 		Meta: map[string]string{model.AnnotationTokenID: tok.ID, model.AnnotationTokenScope: string(scope)},
 	})
 	if err != nil {
-		return API{}, fmt.Errorf("store the job's API token: %w", err)
+		return API{}, fmt.Errorf("store the job's %s: %w", what, err)
 	}
 	return API{URL: r.APIURL, Internal: r.APIInternalURL, Secret: name}, nil
 }
@@ -1089,7 +1135,44 @@ func (r *Reconciler) syncToken(ctx context.Context, job *model.Job, tpl *model.T
 // dropToken revokes a job's API token and deletes its bundle, if it has
 // one. A bundle that is not the job's is left alone.
 func (r *Reconciler) dropToken(ctx context.Context, job *model.Job) error {
-	name, ref := apiSecretName(job), jobRef(job)
+	return r.dropBundle(ctx, job, apiSecretName(job))
+}
+
+// endConnectorToken ends the connectors token of a job on Kubernetes whose
+// call list was removed: the token is revoked at once, and its bundle is
+// deleted once no run of the job is still going (seen), so a retry or a
+// replacement pod of a going run can still start; its helper's calls are
+// refused. Revoking again finds no token and does nothing.
+func (r *Reconciler) endConnectorToken(ctx context.Context, job *model.Job, seen []seenRun) error {
+	if job.Connectors != nil || !r.OnKubernetes {
+		return nil
+	}
+	if !slices.ContainsFunc(seen, func(s seenRun) bool { return s.st != nil && going(s.st) }) {
+		return r.dropConnectorToken(ctx, job)
+	}
+	have, err := r.Secrets.Get(ctx, jobRef(job), connectorsSecretName(job))
+	if errors.Is(err, executor.ErrForeign) || (err == nil && have == nil) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if id := have.Meta[model.AnnotationTokenID]; id != "" {
+		return r.revokeOwn(ctx, job, id)
+	}
+	return nil
+}
+
+// dropConnectorToken is dropToken for the job's connectors token.
+func (r *Reconciler) dropConnectorToken(ctx context.Context, job *model.Job) error {
+	return r.dropBundle(ctx, job, connectorsSecretName(job))
+}
+
+// dropBundle revokes the token the job's bundle name holds, when the token
+// is the job's, and deletes the bundle, if there is one. A bundle that is
+// not the job's is left alone.
+func (r *Reconciler) dropBundle(ctx context.Context, job *model.Job, name string) error {
+	ref := jobRef(job)
 	have, err := r.Secrets.Get(ctx, ref, name)
 	if errors.Is(err, executor.ErrForeign) || (err == nil && have == nil) {
 		return nil

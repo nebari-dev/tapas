@@ -182,7 +182,7 @@ func (o *controllerOptions) runOnCluster(ctx context.Context, common *commonFlag
 	// isolation. The controller fires the schedules itself.
 	runs := apps.Runs()
 	jobRec := o.jobReconciler(common, platform, db, appSizes)
-	jobRec.Exec, jobRec.Legacy = runs, runs
+	jobRec.Exec, jobRec.Legacy, jobRec.OnKubernetes = runs, runs, true
 	jobRec.Secrets = kube.Secrets{Reader: mgr.GetAPIReader(), Client: mgr.GetClient(), Runs: true}
 	jobRec.APIInternalURL, jobRec.SecretKeys = gatewayBase(o.probe.controlURL), keys
 	if err := jobRec.Setup(managed.Driver(mgr), feed); err != nil {
