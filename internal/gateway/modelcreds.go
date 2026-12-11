@@ -5,6 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"sync"
+	"time"
 
 	"github.com/nebari-dev/javo/internal/ai/provider"
 	"github.com/nebari-dev/javo/internal/gateway/agenttoken"
@@ -173,4 +175,48 @@ func tagHeaders(tags authn.ModelTags) map[string]string {
 		}
 	}
 	return h
+}
+
+// signInRefreshTimeout bounds the model list refresh a sign-in starts, so
+// a key manager that never answers cannot keep it running for good.
+const signInRefreshTimeout = 30 * time.Second
+
+// listRefresher is personmodels.Source's Refresh.
+type listRefresher interface {
+	Refresh(ctx context.Context, r agenttoken.Request) ([]string, error)
+}
+
+// refreshingKeeper is the sign-in's authn.OfflineKeeper in person mode
+// (spec T9): the agent token broker, with a refresh of the person's model
+// list after each offline token it keeps, so a new sign-in's models show
+// without waiting for the list to age. Use it as a pointer.
+type refreshingKeeper struct {
+	authn.OfflineKeeper // the broker
+	// Source refreshes the person's list (personmodels.Source).
+	Source  listRefresher
+	Service string // the model service, as Source.Service
+
+	bg sync.WaitGroup // the refreshes in flight
+}
+
+// Keep keeps offline for person with the broker, and when it is kept
+// starts a refresh of person's model list in the background, as kind
+// session. The sign-in never waits for the refresh and its answer is the
+// broker's alone: the refresh runs on a context detached from the
+// sign-in's, with signInRefreshTimeout, and its failure is logged and
+// counted by Source. A keep that fails (agenttoken.ErrBlocked included)
+// starts none.
+func (k *refreshingKeeper) Keep(ctx context.Context, person, offline string) error {
+	if err := k.OfflineKeeper.Keep(ctx, person, offline); err != nil {
+		return err
+	}
+	r := authn.SignInModelRequest(person, k.Service)
+	rctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), signInRefreshTimeout)
+	k.bg.Add(1)
+	go func() {
+		defer k.bg.Done()
+		defer cancel()
+		_, _ = k.Source.Refresh(rctx, r) // logged and counted there
+	}()
+	return nil
 }
