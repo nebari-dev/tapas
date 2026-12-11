@@ -43,7 +43,7 @@ Copied verbatim from the spec.
 - Period: calendar month in UTC. Identity records are used for limits only when `recordedAt` is within 7 days; a record is rewritten at most once a day when nothing changed. Checker: two replicas, a PodDisruptionBudget, `failOpen: true`, explicit `messageTimeout`; no OpenMeter call on the request path.
 - Model ids are matched exactly (no case folding, no aliasing).
 - No credential (Keycloak token, API key, offline token) is ever logged, stored, put in an error, or pasted into a plan, PR or issue; decoded claims only.
-- Tapas: migration `internal/store/migrations/00032_person_models.sql` (the next free number on main today; take the next free one if main has moved); `person_models` writes go in the unaudited list in `internal/store/write.go`; words a person reads come from `internal/reasons`; Go tests are table-driven; errors wrap with `%w`; `make openapi` and `cd ui && pnpm gen:api` run in any slice that changes an HTTP operation; `make test-local` passes after every Tapas slice; no new Go or npm dependency in Tapas.
+- Tapas: migration `internal/store/migrations/00033_person_models.sql` (the next free number on main today; take the next free one if main has moved); `person_models` writes go in the unaudited list in `internal/store/write.go`; words a person reads come from `internal/reasons`; Go tests are table-driven; errors wrap with `%w`; `make openapi` and `cd ui && pnpm gen:api` run in any slice that changes an HTTP operation; `make test-local` passes after every Tapas slice; no new Go or npm dependency in Tapas.
 - Pack: new dependencies only in `limit-checker/` and `key-manager/` (Envoy `go-control-plane` ext_proc v3 types, `google.golang.org/grpc`, OpenTelemetry Go SDK and OTLP exporters), at versions recorded in Slice 1's C5 and checked against those versions' source before use (C5: `github.com/envoyproxy/go-control-plane/envoy v1.39.0`, `google.golang.org/grpc` v1.82.0 or later, `google.golang.org/protobuf` v1.36.11 or later, OpenTelemetry Go v1.43.0; `limit-checker/go.mod` declares `go 1.25.0`); `go mod tidy -diff` clean in every module touched; a new image is added to `.github/workflows/build-images.yaml` in the slice that adds its Dockerfile.
 - OpenTelemetry: configured only by `OTEL_*` variables; no endpoint, or an unreachable one, never blocks or fails anything. The Go SDK ignores `OTEL_SDK_DISABLED` (C5), so each new service checks it itself, and shutdown runs under a bounded context.
 - Branches: tapas `model-cost/NN-<name>` (the first Tapas slice bases on `spec/per-person-model-cost` unless it has merged); pack `model-cost/NN-<name>` from `main`; powershift `model-cost/NN-<name>` from `main`. Within a repo, a slice whose `Depends on` names an unmerged slice in the same repo stacks on its branch; independent streams branch separately and run in parallel worktrees.
@@ -963,7 +963,7 @@ Why (Slice 1 C3, user decision 2026-12-10): OpenMeter v1.0.0-beta.234 creates me
 **Rating:** routine
 
 **Files:**
-- Create: `internal/store/migrations/00032_person_models.sql`, `internal/store/queries/person_models.sql`, `internal/store/person_models.go`, `internal/store/person_models_test.go`
+- Create: `internal/store/migrations/00033_person_models.sql`, `internal/store/queries/person_models.sql`, `internal/store/person_models.go`, `internal/store/person_models_test.go`
 - Modify: `internal/store/write.go` (unaudited list), the person-delete path so the row goes with the person (follow `offline_tokens`)
 
 **Interfaces:**
