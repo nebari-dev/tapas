@@ -17,6 +17,7 @@ import (
 	"github.com/nebari-dev/javo/internal/gateway/apitest"
 	"github.com/nebari-dev/javo/internal/gateway/apps"
 	"github.com/nebari-dev/javo/internal/gateway/gatewaytest"
+	"github.com/nebari-dev/javo/internal/model"
 	"github.com/nebari-dev/javo/internal/store"
 	"github.com/nebari-dev/javo/internal/workload"
 )
@@ -51,6 +52,8 @@ func personAgentFixture(t *testing.T, person, agentOff bool) (*apitest.Fixture, 
 		o.PersonPack = fixedLister{}
 	}
 	alice, bob := apitest.LocalAlice(), "bob-1"
+	plainTpl := gatewaytest.Template("plain-tok", "streamlit")
+	plainTpl.Spec.DisplayName, plainTpl.Spec.APIToken, plainTpl.Spec.MaxSharing = "plain-tok", true, model.AccessPrivate
 	bridges := map[string]*fakeBridge{alice: newFakeBridge(t, alice), bob: newFakeBridge(t, bob)}
 	o.AppAddr = func(_ context.Context, ref workload.Ref, port int32) (string, error) {
 		b, ok := bridges[ref.Owner]
@@ -61,9 +64,16 @@ func personAgentFixture(t *testing.T, person, agentOff bool) (*apitest.Fixture, 
 	}
 	pi := apitest.AgentTemplate()
 	pi.Name, pi.Spec.DisplayName, pi.Spec.AgentDeploy, pi.Spec.AgentModel = "pi", "pi coding agent", true, true
-	f := apitest.New(t, o, pi, gatewaytest.Template("streamlit", "streamlit"), chatTemplate(), chatApp(alice, "chat", "Running"), chatApp(bob, "chat", "Running"))
+	f := apitest.New(t, o, pi, gatewaytest.Template("streamlit", "streamlit"), plainTpl, plainApp(alice), chatTemplate(), chatApp(alice, "chat", "Running"), chatApp(bob, "chat", "Running"))
 	f.WithSecretKeys()
 	return f, bridges
+}
+
+// plainApp is alice's app with an API token and no model capability.
+func plainApp(owner string) *model.App {
+	app := gatewaytest.App(owner, "plain")
+	app.Template, app.APIAccess = "plain-tok", model.APIAccessRead
+	return app
 }
 
 func agentOf(t *testing.T, f *apitest.Fixture, c *http.Cookie) agentJSON {
@@ -92,7 +102,7 @@ func keep(t *testing.T, f *apitest.Fixture, person string, models []string) {
 // stored list, without hidden ids, the default first, mode platform; two
 // people differ; with no row the platform default stands alone.
 func TestPersonModeAgentStatusAndChatUseThePersonsList(t *testing.T) {
-	f, bridges := personAgentFixture(t, true, false)
+	f, _ := personAgentFixture(t, true, false)
 	alice, bob := apitest.LocalAlice(), "bob-1"
 	keep(t, f, alice, []string{"gpt-4o", "pack/default", modelHidden})
 	keep(t, f, bob, []string{"claude-x"})
@@ -124,7 +134,6 @@ func TestPersonModeAgentStatusAndChatUseThePersonsList(t *testing.T) {
 			}
 		})
 	}
-	_ = bridges
 
 	// No row: the platform default alone.
 	carol := f.Session("carol-2")
@@ -195,5 +204,51 @@ func TestSharedModeAgentStatusIgnoresPersonLists(t *testing.T) {
 	path := "/api/chat/conversations/" + chatConv + "/messages"
 	if w := f.Do("POST", path, `{"text":"hi","model":"gpt-4o"}`, f.LoginAlice()); w.Code != http.StatusUnprocessableEntity {
 		t.Fatalf("a person's model in shared mode: %d %s", w.Code, w.Body)
+	}
+}
+
+// A person whose stored list is empty, or has only hidden ids, has no allowed
+// model: the status is login with no models, never platform.
+func TestPersonModeAgentStatusWithNoAllowedModel(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		stored []string
+	}{
+		{"an empty list", []string{}},
+		{"only hidden ids", []string{modelHidden}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f, _ := personAgentFixture(t, true, false)
+			keep(t, f, apitest.LocalAlice(), tc.stored)
+			s := agentOf(t, f, f.LoginAlice())
+			if s.Mode != "login" || s.Model != "" || len(s.Models) != 0 {
+				t.Fatalf("status %+v, want login with no models", s)
+			}
+		})
+	}
+}
+
+// An app's token without the model capability cannot ask whose models to
+// list in person mode: the route refuses it with 403, as it refuses an app
+// token's other personal choices, not a 500. A person's own token, and shared
+// mode, are answered as before.
+func TestPersonModeAgentStatusRefusesAnAppTokenWithoutModelCaps(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		person bool
+		status int
+	}{
+		{"person mode", true, http.StatusForbidden},
+		{"shared mode", false, http.StatusOK},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f, _ := personAgentFixture(t, tc.person, false)
+			f.LoginAlice()
+			app := plainApp(apitest.LocalAlice())
+			w := f.Bearer("GET", "/api/ai/agent", "", f.AppToken(app, token.ScopeRead), nil)
+			if w.Code != tc.status {
+				t.Fatalf("%d %s, want %d", w.Code, w.Body, tc.status)
+			}
+		})
 	}
 }

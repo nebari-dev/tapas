@@ -4423,6 +4423,10 @@ export type GetAgentStatusErrors = {
      */
     401: ErrorModel;
     /**
+     * Forbidden
+     */
+    403: ErrorModel;
+    /**
      * Internal Server Error
      */
     500: ErrorModel;
