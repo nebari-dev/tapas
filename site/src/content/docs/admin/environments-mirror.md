@@ -25,15 +25,44 @@ networkPolicy:
     allowNamespaces: [oci-mirror]        # the mirror's namespace
 ```
 
-- `url` is the mirror's conda-forge address and starts with `oci://` or `https://`. Empty means no mirror. The controller refuses to start on any other scheme or on an address with no host.
+- `url` is the mirror's conda-forge address and starts with `oci://` or `https://`. Empty means no mirror. The controller refuses to start on any other scheme, on an address with no host, and on an address with a user name, password, query string (`?`) or fragment (`#`). The address is not a secret: every app can read it in pixi's config, so it must hold no token. A token in the path (such as conda's `/t/<token>/`) cannot be detected, so keep it out yourself.
 - `trustBundle` names the ConfigMap and key that hold the CA certificates that vouch for the mirror. Both default as shown, and only when `url` is set; setting `trustBundle` without `url` is refused. The bundle replaces the pod's default CA list (pixi and OpenSSL programs take `SSL_CERT_FILE` as the whole set of trusted roots), so it must also hold the public CAs. Nebari's `nebari-trust-bundle` does, and if you use Nebari's trust-manager it already puts that bundle in every namespace.
 - The mirror's namespace must be in `networkPolicy.egress.allowNamespaces`, or pods cannot reach it.
 - The mirror's own network policy admits only the namespaces listed by name in the mirror chart's `callers` value. List every namespace Tapas runs apps and jobs in. With `config.namespaces.mode` set to `per-user` or `per-team`, that means each namespace Tapas creates. Until a namespace is listed, its pods fall back to conda-forge after connection timeouts.
+- `authSecret` (optional) names a Secret with the mirror's credentials, for a mirror that needs a login. See [Mirrors that need a login](#mirrors-that-need-a-login).
 - The mirror is for Kubernetes only. With `executor: docker` or `executor: process`, setting `mirror` is refused and the message names the key.
 
-Pods that install a pixi environment (apps and jobs) use the mirror, in the install step and in the app, so a terminal, a coding agent or `pixi add` inside the app uses it too. An app that brings its own image has nothing to install and gets no mirror settings.
+Pods that install a pixi environment (apps and jobs) use the mirror, in the install step and in the app, so a terminal, a coding agent or `pixi add` inside the app uses it too (without the mirror's credentials, see below). An app that brings its own image has nothing to install and gets no mirror settings.
 
 Tapas gives pixi a config that lists the mirror first and `https://conda.anaconda.org/conda-forge` second. It sits in pixi's system config layer (`/etc/pixi`), the lowest priority, so a person's own `~/.pixi/config.toml` still wins. The trust bundle is mounted read-only at `/etc/nebari/trust`, and `SSL_CERT_FILE` points at it unless the person has already set `SSL_CERT_FILE`.
+
+## Mirrors that need a login
+
+Put the credentials in a Secret in the release namespace (where Tapas itself runs), under the key `auth.json`, in the format of pixi's auth file: a JSON object keyed by the mirror's host. See pixi's [authentication docs](https://pixi.sh/latest/deployment/authentication/) for every kind of credential it takes.
+
+```json
+{
+  "mirror.example.com": { "BearerToken": "<token>" }
+}
+```
+
+```sh
+kubectl -n <release namespace> create secret generic mirror-auth --from-file=auth.json
+```
+
+```yaml
+config:
+  environments:
+    mirror:
+      url: https://mirror.example.com/conda-forge
+      authSecret: mirror-auth
+```
+
+- The controller copies the Secret into every namespace it runs apps and jobs in, and keeps the copies up to date. It may read only that Secret, by name, in the release namespace.
+- Only the install step, `env-install`, mounts the credentials, and only its `pixi install` is pointed at them (as `RATTLER_AUTH_FILE`). The app container never mounts them, so a person's code, terminal, coding agent or `pixi add` in the app does not get them. A `pixi add` in the app that needs the mirror then gets no login.
+- The install step is not a safe place for a secret against the app's owner. It installs the environment the owner chose (their repository's `pixi.lock` or a picked environment) and reads their own pixi config in their home. A lockfile that builds a PyPI package from source runs that package's build code in the install step, and that code can read the credentials and copy them into the home. Treat the credential as readable by everyone who can start an app or job: use a read-only credential scoped to the mirror, never one that grants more.
+- A pod waits until the Secret is in its namespace before it starts.
+- pixi looks the credentials up by the mirror's host. Whether it sends them to an `oci://` mirror depends on the pixi version in `environments.pixiImage`; check with the steps under [Are installs using the mirror?](#are-installs-using-the-mirror).
 
 Changing the mirror does not restart running apps. They use the new one at their next start.
 
@@ -65,7 +94,7 @@ A fallback to conda-forge is not an error, so it is easy to miss. Two checks tel
 
    Requests for blobs under `/v2/channel-mirrors/conda-forge/` mean the mirror was used. The address can be the node's when your cluster's network rewrites source addresses, so finding no match is not proof on its own. The warning in check 1 is the main signal.
 
-To see what a pod was told, read `TAPAS_PIXI_MIRROR` in its environment. It holds the configured mirror URL, and is not set when no mirror is configured, so it separates "no mirror" from "a mirror that is configured but not used":
+To see what a pod was told, read `TAPAS_PIXI_MIRROR` in the environment of its install step, `env-install` (the app container does not carry it). It holds the configured mirror URL, and is not set when no mirror is configured, so it separates "no mirror" from "a mirror that is configured but not used":
 
 ```sh
 kubectl -n <namespace> get pod <pod> -o yaml | grep -A1 TAPAS_PIXI_MIRROR

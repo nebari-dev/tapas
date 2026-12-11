@@ -15,7 +15,7 @@ func TestTheShippedCatalogueIsValid(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []string{"slack", "github", "notion", "hubspot", "google-gmail", "google-calendar", "google-drive"}
+	want := []string{"slack", "github", "notion", "hubspot", "google-gmail", "google-calendar", "google-drive", "greenhouse"}
 	for _, id := range want {
 		e, ok := catalog.Get(id)
 		if !ok {

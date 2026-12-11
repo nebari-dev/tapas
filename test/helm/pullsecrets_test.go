@@ -96,3 +96,34 @@ func TestNoImagePullSecretsByDefault(t *testing.T) {
 		}
 	}
 }
+
+// The package mirror's auth Secret: the controller may read it (by name
+// only) in the release namespace, to copy it into the namespaces pods run
+// in, and no other Secret there. Without one it gets no such right.
+func TestTheControllerMayReadOnlyTheMirrorsAuthSecret(t *testing.T) {
+	t.Parallel()
+	for _, engine := range engines {
+		t.Run(engine, func(t *testing.T) {
+			account := serviceAccount(engine, "javo-controller")
+			args := append([]string{"--set", "config.environments.mirror.url=oci://m.ns.svc/channel-mirrors/conda-forge",
+				"--set", "config.environments.mirror.authSecret=mirror-auth"}, engineArgs(engine)...)
+			out, err := render(t, args...)
+			if err != nil {
+				t.Fatalf("render: %v\n%s", err, out)
+			}
+			if !canIn(t, out, account, "javo-system", "secrets", "get", "mirror-auth") {
+				t.Errorf("%s may not get the mirror's auth Secret in the release namespace", account)
+			}
+			if canIn(t, out, account, "javo-system", "secrets", "list", "") || canIn(t, out, account, "javo-system", "secrets", "get", "javo-anything") {
+				t.Errorf("%s may read Secrets of the release namespace other than the mirror's auth Secret", account)
+			}
+			out, err = render(t, engineArgs(engine)...)
+			if err != nil {
+				t.Fatalf("render: %v\n%s", err, out)
+			}
+			if canIn(t, out, account, "javo-system", "secrets", "get", "mirror-auth") {
+				t.Errorf("without an auth Secret %s may still get mirror-auth", account)
+			}
+		})
+	}
+}

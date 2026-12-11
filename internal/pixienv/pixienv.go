@@ -70,6 +70,17 @@ const (
 	// PixiConfigEnv carries PixiConfig, in standard base64, to the tools
 	// step, which writes it with "runner install --pixi-config".
 	PixiConfigEnv = "TAPAS_PIXI_CONFIG"
+	// MirrorAuthVolume is the Secret volume of the mirror's credentials,
+	// shown at MirrorAuthDir in the install step only.
+	MirrorAuthVolume = "mirror-auth"
+	// MirrorAuthDir is where MirrorAuthKey is a file.
+	MirrorAuthDir = "/etc/tapas/mirror-auth"
+	// MirrorAuthKey is the key of the mirror's Secret: pixi's auth file
+	// (JSON keyed by host, as RATTLER_AUTH_FILE takes it).
+	MirrorAuthKey = "auth.json"
+	// MirrorAuthEnv is the auth file's path in the install step, which the
+	// script hands to pixi install as RATTLER_AUTH_FILE.
+	MirrorAuthEnv = "TAPAS_PIXI_AUTH_FILE"
 
 	// MaxEncoded is the most the compressed files may take in the pod spec.
 	// They travel in the init container's environment, so the pod (and a
@@ -142,6 +153,10 @@ const installLog = "info,rattler_cache=debug,uv_installer=debug,uv_distribution=
 // program. The activation decides after sourcing the environment, whose own
 // activation (conda-forge's openssl) may set SSL_CERT_FILE, from what was
 // set before it.
+//
+// With the mirror's credentials (TAPAS_PIXI_AUTH_FILE), pixi install alone
+// runs with RATTLER_AUTH_FILE pointing at them; nothing written for the app
+// names them.
 var script = `set -eu
 log=${JAVO_TERMINATION_LOG:-/dev/termination-log}
 if [ -n "${TAPAS_TRUST_FILE:-}" ] && [ -f "$TAPAS_TRUST_FILE" ] && [ -z "${SSL_CERT_FILE:-}" ]; then
@@ -166,7 +181,10 @@ install() {
     mkdir -p "$dir"
     cp -R "$2/." "$dir/"
     cd "$dir"
-    RUST_LOG=` + installLog + ` pixi install --frozen
+    (
+      if [ -n "${` + MirrorAuthEnv + `:-}" ]; then export RATTLER_AUTH_FILE="$` + MirrorAuthEnv + `"; fi
+      RUST_LOG=` + installLog + ` exec pixi install --frozen
+    )
     prefix=$dir/.pixi/envs/default
     "$JAVO_TOOL" clear-execstack "$prefix"
     pixi shell-hook --as-is --shell bash --change-ps1 false --no-completions |
@@ -235,15 +253,17 @@ type Options struct {
 	EnvsLimit *resource.Quantity
 	// Mirror is the package mirror pixi uses. With a URL, the tools step
 	// writes PixiConfig into Dir for the install step and the app to see,
-	// read-only, at PixiConfDir, both carry the URL (without a trailing
-	// slash) in TAPAS_PIXI_MIRROR, and with a
-	// ConfigMap its Key is mounted at TrustDir in both.
+	// read-only, at PixiConfDir, the install step alone carries the URL
+	// (without a trailing slash) in TAPAS_PIXI_MIRROR, with a
+	// ConfigMap its Key is mounted at TrustDir in both, and with an
+	// AuthSecret it is mounted at MirrorAuthDir in the install step alone.
 	Mirror Mirror
 }
 
-// Mirror names a package mirror: its URL, and the ConfigMap and Key of
-// its trust bundle.
-type Mirror struct{ URL, ConfigMap, Key string }
+// Mirror names a package mirror: its URL, the ConfigMap and Key of its
+// trust bundle, and AuthSecret, the Secret in the pod's namespace holding
+// its credentials under MirrorAuthKey ("" for none).
+type Mirror struct{ URL, ConfigMap, Key, AuthSecret string }
 
 // condaForge is the channel the mirror stands in for, and pixi's fallback.
 const condaForge = "https://conda.anaconda.org/conda-forge"
@@ -391,9 +411,8 @@ func addAt(s *workload.Spec, image string, toolsImage podspec.Image, src Source,
 	if conf := PixiConfig(o.Mirror); conf != "" {
 		tools.Args = append(tools.Args, "--pixi-config", path.Join(at.Dir, pixiConfFolder))
 		tools.Env = []workload.Env{{Name: PixiConfigEnv, Value: base64.StdEncoding.EncodeToString([]byte(conf))}}
-		mirror := workload.Env{Name: "TAPAS_PIXI_MIRROR", Value: o.Mirror.url()}
-		env = append(env, mirror)
-		app.Env = append(app.Env, mirror)
+		// The install step only: the person's own code runs in the app.
+		env = append(env, workload.Env{Name: "TAPAS_PIXI_MIRROR", Value: o.Mirror.url()})
 		// Only the tools step writes the config.
 		pixiConf := workload.Mount{Volume: Volume, Path: PixiConfDir, SubPath: pixiConfFolder, ReadOnly: true}
 		mounts = append(mounts, pixiConf)
@@ -408,6 +427,17 @@ func addAt(s *workload.Spec, image string, toolsImage podspec.Image, src Source,
 			mounts = append(mounts, trust)
 			appMounts = append(appMounts, trust)
 			env = append(env, workload.Env{Name: "TAPAS_TRUST_FILE", Value: path.Join(TrustDir, o.Mirror.Key)})
+		}
+		if o.Mirror.AuthSecret != "" {
+			// The install step only: the person's own code runs in the
+			// app. Required, so a pod waits for the Secret instead of
+			// installing without it. World-readable because pods run as
+			// a non-root uid with no fsGroup (see workload.SecretFiles).
+			s.Volumes = append(s.Volumes, workload.Volume{Name: MirrorAuthVolume, Secret: &workload.SecretFiles{
+				Bundle: o.Mirror.AuthSecret, Keys: []string{MirrorAuthKey}, WorldReadable: true,
+			}})
+			mounts = append(mounts, workload.Mount{Volume: MirrorAuthVolume, Path: MirrorAuthDir, ReadOnly: true})
+			env = append(env, workload.Env{Name: MirrorAuthEnv, Value: path.Join(MirrorAuthDir, MirrorAuthKey)})
 		}
 	}
 	s.Steps = append(s.Steps, tools, workload.Unit{
