@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"github.com/nebari-dev/javo/internal/approvals"
 	"io/fs"
 	"net"
 	"net/http"
@@ -256,6 +257,11 @@ func (o *gatewayOptions) run(ctx context.Context, common *commonFlags, platform 
 	probeFrames(ctx, platform)
 	proposals := &plans.Service{DB: db}
 	go proposals.RunJanitor(ctx, time.Minute)
+	var appApprovals *approvals.Service
+	if platform.AppApprovals.Enabled {
+		appApprovals = &approvals.Service{DB: db, People: on.people}
+		go appApprovals.RunJanitor(ctx, time.Minute)
+	}
 	go apps.TrustJanitor{DB: db, Policy: apps.TrustPolicy{Config: platform.Agents.TrustedAllowed(), DB: db}, Now: time.Now}.Run(ctx, time.Minute)
 	exp := wiring.Exposure(platform)
 	workloads := on.apps
@@ -315,6 +321,7 @@ func (o *gatewayOptions) run(ctx context.Context, common *commonFlags, platform 
 		},
 		Diagnose:        wiring.DiagnoseEngine(),
 		Plans:           proposals,
+		Approvals:       appApprovals,
 		AI:              aiSvc,
 		Memories:        memoriesAPI,
 		AgentModel:      wiring.AgentModel(ctx, platform.AI, aiLive, mem, cache, platform.Memory.RecallTimeout.Duration),

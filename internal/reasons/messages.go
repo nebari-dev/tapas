@@ -206,6 +206,30 @@ const (
 	MsgEnvNoSecret            MessageCode = "EnvNoSecret" // args: app display name, variable name
 	MsgPlansListPersonOnly    MessageCode = "PlansListPersonOnly"
 
+	// Business approval requests from apps (internal/approvals).
+	MsgApprovalNotFound      MessageCode = "ApprovalNotFound"
+	MsgApprovalDone          MessageCode = "ApprovalDone" // arg: the state in words (MsgApprovalState*)
+	MsgApprovalStateApproved MessageCode = "ApprovalStateApproved"
+	MsgApprovalStateDeclined MessageCode = "ApprovalStateDeclined"
+	MsgApprovalStateExpired  MessageCode = "ApprovalStateExpired"
+	MsgApprovalStateCancel   MessageCode = "ApprovalStateCancelled"
+	MsgApprovalNotYourTurn   MessageCode = "ApprovalNotYourTurn"
+	MsgApprovalOwnRequest    MessageCode = "ApprovalOwnRequest"
+	MsgApprovalTooMany       MessageCode = "ApprovalTooMany" // arg: the cap
+	MsgApprovalAppTokenOnly  MessageCode = "ApprovalAppTokenOnly"
+	MsgApprovalNotForAgents  MessageCode = "ApprovalNotForAgents"
+	MsgApprovalSessionOnly   MessageCode = "ApprovalSessionOnly"
+	MsgApprovalPersonOnly    MessageCode = "ApprovalPersonOnly"
+	MsgApprovalTitle         MessageCode = "ApprovalTitle"   // arg: max characters
+	MsgApprovalDetails       MessageCode = "ApprovalDetails" // arg: max characters
+	MsgApprovalRef           MessageCode = "ApprovalRef"     // arg: max characters
+	MsgApprovalExpiry        MessageCode = "ApprovalExpiry"  // args: min and max seconds
+	MsgApprovalCallbackPath  MessageCode = "ApprovalCallbackPath"
+	MsgApprovalSteps         MessageCode = "ApprovalSteps" // args: max steps, max approvers per step
+	MsgApprovalApprover      MessageCode = "ApprovalApprover"
+	MsgApprovalUnknownPerson MessageCode = "ApprovalUnknownPerson" // arg: the id given
+	MsgApprovalComment       MessageCode = "ApprovalComment"       // arg: max characters
+
 	// AI features: their states, shown in place of an answer.
 	MsgAIOff            MessageCode = "AIOff"
 	MsgAISelfTestFailed MessageCode = "AISelfTestFailed"
@@ -655,6 +679,29 @@ var messages = map[MessageCode]string{
 	MsgAgentOwnAppSecret:      "A coding agent cannot ask for a secret for its own app: it would see the value. Ask for it for the app it deploys.",
 	MsgEnvNoSecret:            "%s gets no secret as %s.",
 	MsgPlansListPersonOnly:    "An app's or job's own token cannot list the changes waiting for approval. Print the approve link the proposal returned.",
+
+	MsgApprovalNotFound:      "No approval request with that id.",
+	MsgApprovalDone:          "This request was already %s.",
+	MsgApprovalStateApproved: "approved",
+	MsgApprovalStateDeclined: "turned down",
+	MsgApprovalStateExpired:  "left to expire",
+	MsgApprovalStateCancel:   "withdrawn by its app",
+	MsgApprovalNotYourTurn:   "This request is not waiting for your decision now.",
+	MsgApprovalOwnRequest:    "You asked for this, so someone else decides it.",
+	MsgApprovalTooMany:       "This app has %d requests waiting for decisions already. Withdraw some or wait for decisions.",
+	MsgApprovalAppTokenOnly:  "Only an app's own token can ask people for approval or withdraw a request.",
+	MsgApprovalNotForAgents:  "A coding agent cannot ask people for approval. Propose a change instead.",
+	MsgApprovalSessionOnly:   "Requests are decided in the browser, signed in. Apps and API tokens cannot decide them.",
+	MsgApprovalPersonOnly:    "An app's or job's own token cannot list the requests waiting for people. Read the request by its id.",
+	MsgApprovalTitle:         "A title is one line of 1 to %d characters.",
+	MsgApprovalDetails:       "Details are text of at most %d characters.",
+	MsgApprovalRef:           "externalRef is one line of at most %d characters.",
+	MsgApprovalExpiry:        "expiresInSeconds is from %d to %d.",
+	MsgApprovalCallbackPath:  "callbackPath is a path on the app, such as /approvals/callback.",
+	MsgApprovalSteps:         "A request has 1 to %d steps, and each step names 1 to %d approvers.",
+	MsgApprovalApprover:      "Each approver names one person or one group.",
+	MsgApprovalUnknownPerson: "No person has the Tapas id %q.",
+	MsgApprovalComment:       "A comment is text of at most %d characters.",
 
 	MsgAIOff:               "AI features are off on this installation.",
 	MsgAISelfTestFailed:    "The model did not pass its check. A platform admin can see why.",

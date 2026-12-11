@@ -637,6 +637,187 @@
         ],
         "type": "object"
       },
+      "ApprovalApp": {
+        "additionalProperties": false,
+        "properties": {
+          "displayName": {
+            "type": "string"
+          },
+          "name": {
+            "description": "The app's short name",
+            "type": "string"
+          },
+          "owner": {
+            "description": "Tapas id of the app's owner",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "owner"
+        ],
+        "type": "object"
+      },
+      "ApprovalDecision": {
+        "additionalProperties": false,
+        "properties": {
+          "at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "by": {
+            "description": "Tapas id of who decided",
+            "type": "string"
+          },
+          "byName": {
+            "type": "string"
+          },
+          "comment": {
+            "type": "string"
+          },
+          "decision": {
+            "enum": [
+              "approve",
+              "decline"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "decision",
+          "by",
+          "at"
+        ],
+        "type": "object"
+      },
+      "ApprovalPerson": {
+        "additionalProperties": false,
+        "properties": {
+          "displayName": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "type": "object"
+      },
+      "ApprovalRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "app": {
+            "$ref": "#/components/schemas/ApprovalApp"
+          },
+          "createdAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "decidedAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "details": {
+            "type": "string"
+          },
+          "expiresAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "externalRef": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "requestedBy": {
+            "$ref": "#/components/schemas/ApprovalPerson",
+            "description": "Who asked, as the app says"
+          },
+          "state": {
+            "enum": [
+              "pending",
+              "approved",
+              "declined",
+              "expired",
+              "cancelled"
+            ],
+            "type": "string"
+          },
+          "step": {
+            "description": "The step waiting for a decision",
+            "format": "int64",
+            "type": "integer"
+          },
+          "steps": {
+            "items": {
+              "$ref": "#/components/schemas/ApprovalStep"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "title": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "state",
+          "step",
+          "title",
+          "app",
+          "steps",
+          "createdAt",
+          "expiresAt"
+        ],
+        "type": "object"
+      },
+      "ApprovalStep": {
+        "additionalProperties": false,
+        "properties": {
+          "approvers": {
+            "items": {
+              "$ref": "#/components/schemas/Approver"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "decision": {
+            "$ref": "#/components/schemas/ApprovalDecision"
+          }
+        },
+        "required": [
+          "approvers"
+        ],
+        "type": "object"
+      },
+      "Approver": {
+        "additionalProperties": false,
+        "properties": {
+          "displayName": {
+            "description": "The person's name, when the request was made",
+            "readOnly": true,
+            "type": "string"
+          },
+          "group": {
+            "description": "A group from the identity provider, as in X-Tapas-Groups",
+            "maxLength": 200,
+            "type": "string"
+          },
+          "person": {
+            "description": "A person's Tapas id, as the X-Tapas-Id header gives it",
+            "maxLength": 200,
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
       "AskInputBody": {
         "additionalProperties": false,
         "properties": {
@@ -1972,6 +2153,27 @@
           "status",
           "canBackUpNow",
           "items"
+        ],
+        "type": "object"
+      },
+      "DecideInputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "comment": {
+            "description": "Optional; the app and the other approvers read it",
+            "maxLength": 2000,
+            "type": "string"
+          },
+          "decision": {
+            "enum": [
+              "approve",
+              "decline"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "decision"
         ],
         "type": "object"
       },
@@ -4147,6 +4349,76 @@
         "required": [
           "name",
           "mode"
+        ],
+        "type": "object"
+      },
+      "NewApprovalRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "callbackPath": {
+            "description": "A path on this app that Tapas POSTs to after every change; a nudge to read the request again, not proof",
+            "maxLength": 200,
+            "type": "string"
+          },
+          "details": {
+            "description": "Plain text the approvers read; never rendered as HTML",
+            "maxLength": 8000,
+            "type": "string"
+          },
+          "expiresInSeconds": {
+            "description": "From 60 seconds to 30 days; default 7 days",
+            "format": "int64",
+            "type": "integer"
+          },
+          "externalRef": {
+            "description": "The app's own reference, returned as given",
+            "maxLength": 200,
+            "type": "string"
+          },
+          "requestedBy": {
+            "description": "Tapas id of the person who asked, as the app says (X-Tapas-Id); they may not decide",
+            "maxLength": 200,
+            "type": "string"
+          },
+          "steps": {
+            "description": "In order; each step is decided by any one of its approvers",
+            "items": {
+              "$ref": "#/components/schemas/NewApprovalStep"
+            },
+            "maxItems": 5,
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "title": {
+            "description": "What is to be decided, in a line",
+            "maxLength": 200,
+            "type": "string"
+          }
+        },
+        "required": [
+          "title",
+          "steps"
+        ],
+        "type": "object"
+      },
+      "NewApprovalStep": {
+        "additionalProperties": false,
+        "properties": {
+          "approvers": {
+            "items": {
+              "$ref": "#/components/schemas/Approver"
+            },
+            "maxItems": 10,
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "approvers"
         ],
         "type": "object"
       },
@@ -10540,6 +10812,424 @@
         "summary": "Which AI features are on",
         "tags": [
           "ai"
+        ]
+      }
+    },
+    "/api/approval-requests": {
+      "get": {
+        "operationId": "listApprovalRequests",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ApprovalRequest"
+                  },
+                  "type": [
+                    "array",
+                    "null"
+                  ]
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Apps' requests waiting for your decision now, oldest first; not for an app's or job's own token",
+        "tags": [
+          "approvals"
+        ]
+      },
+      "post": {
+        "description": "Each step is decided by any one of its approvers; a turn-down ends the request. Poll the request, or name a callbackPath on the app to be nudged after every change.",
+        "operationId": "createApprovalRequest",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewApprovalRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApprovalRequest"
+                }
+              }
+            },
+            "description": "Created"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Ask people for a decision, in steps (an app's own token only)",
+        "tags": [
+          "approvals"
+        ]
+      }
+    },
+    "/api/approval-requests/{id}": {
+      "get": {
+        "operationId": "getApprovalRequest",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "maxLength": 64,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApprovalRequest"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "An approval request and its decisions: for the app that asked and the people it names",
+        "tags": [
+          "approvals"
+        ]
+      }
+    },
+    "/api/approval-requests/{id}/cancel": {
+      "post": {
+        "operationId": "cancelApprovalRequest",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "maxLength": 64,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApprovalRequest"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Withdraw a pending request (the app that asked, with its own token)",
+        "tags": [
+          "approvals"
+        ]
+      }
+    },
+    "/api/approval-requests/{id}/decide": {
+      "post": {
+        "operationId": "decideApprovalRequest",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "maxLength": 64,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DecideInputBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApprovalRequest"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Approve or turn down the step waiting for you (browser session only)",
+        "tags": [
+          "approvals"
         ]
       }
     },

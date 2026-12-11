@@ -306,6 +306,21 @@ func TestIsPlanDecisionCleansThePath(t *testing.T) {
 	}
 }
 
+// The decision route of an app's approval request is recognised in any
+// spelling the mux could route to it.
+func TestIsApprovalDecisionCleansThePath(t *testing.T) {
+	for _, p := range []string{"/api/approval-requests/x/decide", "/api//approval-requests/x/decide", "/api/approval-requests/y/../x/decide", "/api/approval-requests/x/./decide/", "/api/approval-requests/{id}/decide"} {
+		if !authn.IsApprovalDecision(p) {
+			t.Errorf("%s is an approval decision", p)
+		}
+	}
+	for _, p := range []string{"/api/approval-requests", "/api/approval-requests/x", "/api/approval-requests/x/cancel", "/api/approval-requests/x/decide/more", "/api/approval-requests//decide"} {
+		if authn.IsApprovalDecision(p) {
+			t.Errorf("%s is not an approval decision", p)
+		}
+	}
+}
+
 func TestIsFoldersChangeCleansThePath(t *testing.T) {
 	for _, p := range []string{"/api/workspaces/pi/folders", "/api/workspaces//pi/folders", "/api/workspaces/x/../pi/folders", "api/workspaces/pi/folders/"} {
 		if !authn.IsFoldersChange(p) {

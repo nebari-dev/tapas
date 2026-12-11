@@ -46,17 +46,17 @@ func newFixture(t *testing.T) *fixture {
 }
 
 // laptop is the issue's sample: Alice asks, Bob then anyone in finance approve.
-func laptop() approvals.NewRequest {
-	return approvals.NewRequest{
+func laptop() approvals.NewApprovalRequest {
+	return approvals.NewApprovalRequest{
 		Title: "Laptop for Alice", Details: "£1,200", RequestedBy: "alice",
-		Steps: []approvals.NewStep{
+		Steps: []approvals.NewApprovalStep{
 			{Approvers: []approvals.Approver{{Person: "bob"}}},
 			{Approvers: []approvals.Approver{{Group: "finance"}}},
 		},
 	}
 }
 
-func (f *fixture) create(t *testing.T, in approvals.NewRequest) approvals.Request {
+func (f *fixture) create(t *testing.T, in approvals.NewApprovalRequest) approvals.ApprovalRequest {
 	t.Helper()
 	r, err := f.svc.Create(ctx, model.Actor{Person: "dave"}, purchases, in)
 	if err != nil {
@@ -111,7 +111,7 @@ func TestOnlyNamedPeopleSeeAndTheRequesterCannotDecide(t *testing.T) {
 	f := newFixture(t)
 	in := laptop()
 	// Alice is in finance too: she still may not approve her own request.
-	in.Steps = []approvals.NewStep{{Approvers: []approvals.Approver{{Group: "finance"}}}}
+	in.Steps = []approvals.NewApprovalStep{{Approvers: []approvals.Approver{{Group: "finance"}}}}
 	r := f.create(t, in)
 	aliceInFinance := authz.Principal{ID: "alice", Groups: []string{"finance"}}
 	if _, err := f.svc.Decide(ctx, aliceInFinance, r.ID, true, ""); !errors.Is(err, approvals.ErrOwnRequest) {
@@ -181,26 +181,26 @@ func TestARequestExpires(t *testing.T) {
 func TestCreateRefusesBadRequests(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
-	for name, edit := range map[string]func(*approvals.NewRequest){
-		"no title":            func(r *approvals.NewRequest) { r.Title = " " },
-		"no steps":            func(r *approvals.NewRequest) { r.Steps = nil },
-		"empty step":          func(r *approvals.NewRequest) { r.Steps[0].Approvers = nil },
-		"person and group":    func(r *approvals.NewRequest) { r.Steps[0].Approvers[0].Group = "finance" },
-		"neither":             func(r *approvals.NewRequest) { r.Steps[0].Approvers[0] = approvals.Approver{} },
-		"unknown person":      func(r *approvals.NewRequest) { r.Steps[0].Approvers[0].Person = "mallory" },
-		"unknown requester":   func(r *approvals.NewRequest) { r.RequestedBy = "mallory" },
-		"short expiry":        func(r *approvals.NewRequest) { r.ExpiresInSeconds = 10 },
-		"long expiry":         func(r *approvals.NewRequest) { r.ExpiresInSeconds = 31 * 24 * 3600 },
-		"absolute callback":   func(r *approvals.NewRequest) { r.CallbackPath = "http://evil.example.com/x" },
-		"host callback":       func(r *approvals.NewRequest) { r.CallbackPath = "//evil.example.com/x" },
-		"dot-dot callback":    func(r *approvals.NewRequest) { r.CallbackPath = "/a/../../admin" },
-		"query in callback":   func(r *approvals.NewRequest) { r.CallbackPath = "/cb?x=1" },
-		"relative callback":   func(r *approvals.NewRequest) { r.CallbackPath = "cb" },
-		"too many steps":      func(r *approvals.NewRequest) { r.Steps = make([]approvals.NewStep, 6) },
-		"control in title":    func(r *approvals.NewRequest) { r.Title = "a\x00b" },
-		"details too long":    func(r *approvals.NewRequest) { r.Details = strings.Repeat("x", 8001) },
-		"title too long":      func(r *approvals.NewRequest) { r.Title = strings.Repeat("x", 201) },
-		"external ref length": func(r *approvals.NewRequest) { r.ExternalRef = strings.Repeat("x", 201) },
+	for name, edit := range map[string]func(*approvals.NewApprovalRequest){
+		"no title":            func(r *approvals.NewApprovalRequest) { r.Title = " " },
+		"no steps":            func(r *approvals.NewApprovalRequest) { r.Steps = nil },
+		"empty step":          func(r *approvals.NewApprovalRequest) { r.Steps[0].Approvers = nil },
+		"person and group":    func(r *approvals.NewApprovalRequest) { r.Steps[0].Approvers[0].Group = "finance" },
+		"neither":             func(r *approvals.NewApprovalRequest) { r.Steps[0].Approvers[0] = approvals.Approver{} },
+		"unknown person":      func(r *approvals.NewApprovalRequest) { r.Steps[0].Approvers[0].Person = "mallory" },
+		"unknown requester":   func(r *approvals.NewApprovalRequest) { r.RequestedBy = "mallory" },
+		"short expiry":        func(r *approvals.NewApprovalRequest) { r.ExpiresInSeconds = 10 },
+		"long expiry":         func(r *approvals.NewApprovalRequest) { r.ExpiresInSeconds = 31 * 24 * 3600 },
+		"absolute callback":   func(r *approvals.NewApprovalRequest) { r.CallbackPath = "http://evil.example.com/x" },
+		"host callback":       func(r *approvals.NewApprovalRequest) { r.CallbackPath = "//evil.example.com/x" },
+		"dot-dot callback":    func(r *approvals.NewApprovalRequest) { r.CallbackPath = "/a/../../admin" },
+		"query in callback":   func(r *approvals.NewApprovalRequest) { r.CallbackPath = "/cb?x=1" },
+		"relative callback":   func(r *approvals.NewApprovalRequest) { r.CallbackPath = "cb" },
+		"too many steps":      func(r *approvals.NewApprovalRequest) { r.Steps = make([]approvals.NewApprovalStep, 6) },
+		"control in title":    func(r *approvals.NewApprovalRequest) { r.Title = "a\x00b" },
+		"details too long":    func(r *approvals.NewApprovalRequest) { r.Details = strings.Repeat("x", 8001) },
+		"title too long":      func(r *approvals.NewApprovalRequest) { r.Title = strings.Repeat("x", 201) },
+		"external ref length": func(r *approvals.NewApprovalRequest) { r.ExternalRef = strings.Repeat("x", 201) },
 	} {
 		in := laptop()
 		edit(&in)

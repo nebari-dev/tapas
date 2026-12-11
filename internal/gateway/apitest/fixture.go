@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"github.com/nebari-dev/javo/internal/activity"
+	"github.com/nebari-dev/javo/internal/approvals"
 	"io/fs"
 	"net/http"
 	"net/http/httptest"
@@ -102,6 +103,9 @@ type Fixture struct {
 	ConnectorPolicy *opa.Engine
 	// Revalidator is the gateway's, for a proxy mounted on it.
 	Revalidator *authn.Revalidator
+	// Approvals is the app approvals service; nil while Options.Approvals
+	// is off.
+	Approvals *approvals.Service
 	// AgentTokens is the gateway's agent token broker, with
 	// Options.AgentTokens; nil otherwise (the switch off).
 	AgentTokens *agenttoken.Broker
@@ -269,6 +273,9 @@ type Options struct {
 	Frames config.FramesCfg
 	// InternalHost is Config.InternalHost, the host pods call the gateway at.
 	InternalHost string
+	// Approvals turns appApprovals.enabled on: the gateway gets
+	// Fixture.Approvals, on the fixture's clock.
+	Approvals bool
 }
 
 // AgentTokensService is the one service a fixture's broker lists: Frames,
@@ -464,8 +471,12 @@ func New(t *testing.T, o Options, objs ...any) *Fixture {
 	if o.Memories != nil || o.MemoriesCache != nil {
 		memoriesAPI = &memories.API{Memories: o.Memories, Cache: o.MemoriesCache}
 	}
+	var appApprovals *approvals.Service
+	if o.Approvals {
+		appApprovals = &approvals.Service{DB: db, People: people, Now: o.Now}
+	}
 	srv := gateway.NewServer(gateway.Config{
-		Memories:   memoriesAPI,
+		Memories: memoriesAPI, Approvals: appApprovals,
 		NebiTokens: nebiTokens, Revalidator: rv,
 		Tokens: tokens, API: api, IdleStop: o.Idle,
 		Usage: o.Usage, Groups: o.Groups, Storage: o.Storage,
@@ -484,7 +495,7 @@ func New(t *testing.T, o Options, objs ...any) *Fixture {
 		AppAddr: o.AppAddr, ChatOff: o.ChatOff, ChatStartOnHome: !o.NoChatStartOnHome, Activity: o.Activity,
 		AgentTokens: broker, Frames: o.Frames, InternalHost: o.InternalHost,
 	})
-	return &Fixture{AI: live, Connectors: conns, Vault: vlt, ConnectorPolicy: connPolicy, T: t, Client: c, Db: db, People: people, Store: sessions, Tokens: tokens, Srv: srv, Revalidator: rv, AgentTokens: broker, secure: o.Urls.SecureCookies(o.Secure),
+	return &Fixture{Approvals: appApprovals, AI: live, Connectors: conns, Vault: vlt, ConnectorPolicy: connPolicy, T: t, Client: c, Db: db, People: people, Store: sessions, Tokens: tokens, Srv: srv, Revalidator: rv, AgentTokens: broker, secure: o.Urls.SecureCookies(o.Secure),
 		o: o, roles: roles, placement: pl, groupsMaxAge: api.Tokens.GroupsMaxAge.Duration}
 }
 

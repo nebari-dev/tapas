@@ -3,6 +3,7 @@ package openapicmd
 
 import (
 	"encoding/json"
+	"github.com/nebari-dev/javo/internal/approvals"
 
 	"github.com/spf13/cobra"
 
@@ -29,7 +30,7 @@ func docConfig() gateway.Config {
 		Engines: wiring.Engines(), NetworkPolicy: &netprobe.Store{},
 		Tokens: &token.DBStore{}, Store: &store.Store{}, Machines: capacity.Unknown{}, Diagnose: wiring.DiagnoseEngine(),
 		// Optional routes the UI calls when the install turns them on.
-		Thumbnails: true,
+		Thumbnails: true, Approvals: &approvals.Service{},
 	}
 }
 

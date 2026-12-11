@@ -21,6 +21,7 @@ import (
 
 	"github.com/nebari-dev/javo/internal/authz"
 	"github.com/nebari-dev/javo/internal/model"
+	"github.com/nebari-dev/javo/internal/reasons"
 	"github.com/nebari-dev/javo/internal/store"
 )
 
@@ -74,13 +75,20 @@ var (
 	ErrTooMany = errors.New("approvals: too many pending requests")
 )
 
-// InvalidError is a request the app sent that cannot be stored.
-type InvalidError struct{ Reason string }
+// InvalidError is a request the app sent that cannot be stored: Field is
+// the body field at fault, Code and Args its catalog message.
+type InvalidError struct {
+	Field string
+	Code  reasons.MessageCode
+	Args  []any
+}
 
-func (e *InvalidError) Error() string { return "approvals: " + e.Reason }
+func (e *InvalidError) Error() string {
+	return "approvals: " + e.Field + ": " + reasons.Msg(e.Code, e.Args...)
+}
 
-func invalid(format string, args ...any) error {
-	return &InvalidError{Reason: fmt.Sprintf(format, args...)}
+func invalid(field string, code reasons.MessageCode, args ...any) error {
+	return &InvalidError{Field: field, Code: code, Args: args}
 }
 
 // App is the app whose own token asks: Name is its object name, Short the
@@ -97,24 +105,24 @@ type Approver struct {
 	DisplayName string `json:"displayName,omitempty" readOnly:"true" doc:"The person's name, when the request was made"`
 }
 
-// NewStep is one step of a new request: any one of its approvers decides it.
-type NewStep struct {
+// NewApprovalStep is one step of a new request: any one of its approvers decides it.
+type NewApprovalStep struct {
 	Approvers []Approver `json:"approvers" maxItems:"10"`
 }
 
-// NewRequest is what an app asks for.
-type NewRequest struct {
-	Title            string    `json:"title" maxLength:"200" doc:"What is to be decided, in a line"`
-	Details          string    `json:"details,omitempty" maxLength:"8000" doc:"Plain text the approvers read; never rendered as HTML"`
-	RequestedBy      string    `json:"requestedBy,omitempty" maxLength:"200" doc:"Tapas id of the person who asked, as the app says (X-Tapas-Id); they may not decide"`
-	Steps            []NewStep `json:"steps" maxItems:"5" doc:"In order; each step is decided by any one of its approvers"`
-	ExpiresInSeconds int       `json:"expiresInSeconds,omitempty" doc:"From 60 seconds to 30 days; default 7 days"`
-	CallbackPath     string    `json:"callbackPath,omitempty" maxLength:"200" doc:"A path on this app that Tapas POSTs to after every change; a nudge to read the request again, not proof"`
-	ExternalRef      string    `json:"externalRef,omitempty" maxLength:"200" doc:"The app's own reference, returned as given"`
+// NewApprovalRequest is what an app asks for.
+type NewApprovalRequest struct {
+	Title            string            `json:"title" maxLength:"200" doc:"What is to be decided, in a line"`
+	Details          string            `json:"details,omitempty" maxLength:"8000" doc:"Plain text the approvers read; never rendered as HTML"`
+	RequestedBy      string            `json:"requestedBy,omitempty" maxLength:"200" doc:"Tapas id of the person who asked, as the app says (X-Tapas-Id); they may not decide"`
+	Steps            []NewApprovalStep `json:"steps" maxItems:"5" doc:"In order; each step is decided by any one of its approvers"`
+	ExpiresInSeconds int               `json:"expiresInSeconds,omitempty" doc:"From 60 seconds to 30 days; default 7 days"`
+	CallbackPath     string            `json:"callbackPath,omitempty" maxLength:"200" doc:"A path on this app that Tapas POSTs to after every change; a nudge to read the request again, not proof"`
+	ExternalRef      string            `json:"externalRef,omitempty" maxLength:"200" doc:"The app's own reference, returned as given"`
 }
 
-// Decision is what one person decided on a step.
-type Decision struct {
+// ApprovalDecision is what one person decided on a step.
+type ApprovalDecision struct {
 	Decision string    `json:"decision" enum:"approve,decline"`
 	By       string    `json:"by" doc:"Tapas id of who decided"`
 	ByName   string    `json:"byName,omitempty"`
@@ -122,39 +130,39 @@ type Decision struct {
 	At       time.Time `json:"at"`
 }
 
-// Step is one step of a request, with its decision once made.
-type Step struct {
-	Approvers []Approver `json:"approvers"`
-	Decision  *Decision  `json:"decision,omitempty"`
+// ApprovalStep is one step of a request, with its decision once made.
+type ApprovalStep struct {
+	Approvers []Approver        `json:"approvers"`
+	Decision  *ApprovalDecision `json:"decision,omitempty"`
 }
 
-// Person is a person as a request shows them.
-type Person struct {
+// ApprovalPerson is a person as a request shows them.
+type ApprovalPerson struct {
 	ID          string `json:"id"`
 	DisplayName string `json:"displayName,omitempty"`
 }
 
-// AppView is the app that asked, as a request shows it.
-type AppView struct {
+// ApprovalApp is the app that asked, as a request shows it.
+type ApprovalApp struct {
 	Name        string `json:"name" doc:"The app's short name"`
 	DisplayName string `json:"displayName,omitempty"`
 	Owner       string `json:"owner" doc:"Tapas id of the app's owner"`
 }
 
-// Request is a request as the API shows it.
-type Request struct {
-	ID          string    `json:"id"`
-	State       string    `json:"state" enum:"pending,approved,declined,expired,cancelled"`
-	Step        int       `json:"step" doc:"The step waiting for a decision"`
-	Title       string    `json:"title"`
-	Details     string    `json:"details,omitempty"`
-	ExternalRef string    `json:"externalRef,omitempty"`
-	App         AppView   `json:"app"`
-	RequestedBy *Person   `json:"requestedBy,omitempty" doc:"Who asked, as the app says"`
-	Steps       []Step    `json:"steps"`
-	CreatedAt   time.Time `json:"createdAt"`
-	ExpiresAt   time.Time `json:"expiresAt"`
-	DecidedAt   time.Time `json:"decidedAt,omitzero"`
+// ApprovalRequest is a request as the API shows it.
+type ApprovalRequest struct {
+	ID          string          `json:"id"`
+	State       string          `json:"state" enum:"pending,approved,declined,expired,cancelled"`
+	Step        int             `json:"step" doc:"The step waiting for a decision"`
+	Title       string          `json:"title"`
+	Details     string          `json:"details,omitempty"`
+	ExternalRef string          `json:"externalRef,omitempty"`
+	App         ApprovalApp     `json:"app"`
+	RequestedBy *ApprovalPerson `json:"requestedBy,omitempty" doc:"Who asked, as the app says"`
+	Steps       []ApprovalStep  `json:"steps"`
+	CreatedAt   time.Time       `json:"createdAt"`
+	ExpiresAt   time.Time       `json:"expiresAt"`
+	DecidedAt   time.Time       `json:"decidedAt,omitzero"`
 	// row is the stored request, for the rules that read it.
 	row store.ApprovalRequest
 }
@@ -182,16 +190,16 @@ func (s *Service) now() time.Time {
 }
 
 // Create stores the request in for app, audited as actor.
-func (s *Service) Create(ctx context.Context, actor model.Actor, app App, in NewRequest) (Request, error) {
+func (s *Service) Create(ctx context.Context, actor model.Actor, app App, in NewApprovalRequest) (ApprovalRequest, error) {
 	steps, approvers, err := s.check(ctx, &in)
 	if err != nil {
-		return Request{}, err
+		return ApprovalRequest{}, err
 	}
 	var requesterName string
 	if in.RequestedBy != "" {
-		p, err := s.person(ctx, in.RequestedBy)
+		p, err := s.person(ctx, "requestedBy", in.RequestedBy)
 		if err != nil {
-			return Request{}, err
+			return ApprovalRequest{}, err
 		}
 		requesterName = p.DisplayName
 	}
@@ -201,11 +209,11 @@ func (s *Service) Create(ctx context.Context, actor model.Actor, app App, in New
 	}
 	raw := make([]byte, 16)
 	if _, err := rand.Read(raw); err != nil {
-		return Request{}, err
+		return ApprovalRequest{}, err
 	}
 	body, err := json.Marshal(steps)
 	if err != nil {
-		return Request{}, err
+		return ApprovalRequest{}, err
 	}
 	at := s.now()
 	row := store.ApprovalRequest{
@@ -221,9 +229,9 @@ func (s *Service) Create(ctx context.Context, actor model.Actor, app App, in New
 	au := store.ApprovalAudit{Detail: map[string]string{"title": in.Title, "steps": fmt.Sprint(len(steps))}}
 	switch err := s.DB.Approvals().Create(ctx, actor, row, approvers, max, au); {
 	case errors.Is(err, store.ErrLimit):
-		return Request{}, ErrTooMany
+		return ApprovalRequest{}, ErrTooMany
 	case err != nil:
-		return Request{}, err
+		return ApprovalRequest{}, err
 	}
 	slog.Info("approval.requested", "request", row.ID, "app", app.Short, "namespace", app.Namespace, "approvers", len(approvers))
 	return s.view(row)
@@ -235,42 +243,40 @@ var callbackPath = regexp.MustCompile(`^/[A-Za-z0-9._~/-]*$`)
 
 // check validates in, trimming its title, and returns its steps with the
 // people's names and the approvers to index.
-func (s *Service) check(ctx context.Context, in *NewRequest) ([]Step, []store.ApprovalApprover, error) {
+func (s *Service) check(ctx context.Context, in *NewApprovalRequest) ([]ApprovalStep, []store.ApprovalApprover, error) {
 	in.Title = strings.TrimSpace(in.Title)
 	switch {
-	case in.Title == "":
-		return nil, nil, invalid("a title is required")
-	case utf8.RuneCountInString(in.Title) > MaxTitle || hasControl(in.Title, false):
-		return nil, nil, invalid("the title must be one line of at most %d characters", MaxTitle)
+	case in.Title == "" || utf8.RuneCountInString(in.Title) > MaxTitle || hasControl(in.Title, false):
+		return nil, nil, invalid("title", reasons.MsgApprovalTitle, MaxTitle)
 	case utf8.RuneCountInString(in.Details) > MaxDetails || hasControl(in.Details, true):
-		return nil, nil, invalid("details must be text of at most %d characters", MaxDetails)
+		return nil, nil, invalid("details", reasons.MsgApprovalDetails, MaxDetails)
 	case utf8.RuneCountInString(in.ExternalRef) > MaxRef || hasControl(in.ExternalRef, false):
-		return nil, nil, invalid("externalRef must be one line of at most %d characters", MaxRef)
-	case in.ExpiresInSeconds != 0 && (time.Duration(in.ExpiresInSeconds)*time.Second < MinExpiry || time.Duration(in.ExpiresInSeconds)*time.Second > MaxExpiry):
-		return nil, nil, invalid("expiresInSeconds must be from %d to %d", int(MinExpiry.Seconds()), int(MaxExpiry.Seconds()))
+		return nil, nil, invalid("externalRef", reasons.MsgApprovalRef, MaxRef)
+	case in.ExpiresInSeconds != 0 && (in.ExpiresInSeconds < int(MinExpiry.Seconds()) || in.ExpiresInSeconds > int(MaxExpiry.Seconds())):
+		return nil, nil, invalid("expiresInSeconds", reasons.MsgApprovalExpiry, int(MinExpiry.Seconds()), int(MaxExpiry.Seconds()))
 	case in.CallbackPath != "" && !validCallbackPath(in.CallbackPath):
-		return nil, nil, invalid("callbackPath must be a path on the app, such as /approvals/callback")
+		return nil, nil, invalid("callbackPath", reasons.MsgApprovalCallbackPath)
 	case len(in.Steps) == 0 || len(in.Steps) > MaxSteps:
-		return nil, nil, invalid("a request has from 1 to %d steps", MaxSteps)
+		return nil, nil, invalid("steps", reasons.MsgApprovalSteps, MaxSteps, MaxApprovers)
 	}
-	steps := make([]Step, len(in.Steps))
+	steps := make([]ApprovalStep, len(in.Steps))
 	var index []store.ApprovalApprover
 	for i, st := range in.Steps {
 		if len(st.Approvers) == 0 || len(st.Approvers) > MaxApprovers {
-			return nil, nil, invalid("step %d must name from 1 to %d approvers", i+1, MaxApprovers)
+			return nil, nil, invalid("steps", reasons.MsgApprovalSteps, MaxSteps, MaxApprovers)
 		}
 		for _, a := range st.Approvers {
 			out := Approver{Person: strings.TrimSpace(a.Person), Group: strings.TrimSpace(a.Group)}
 			switch {
 			case (out.Person == "") == (out.Group == ""):
-				return nil, nil, invalid("each approver of step %d names a person or a group", i+1)
+				return nil, nil, invalid("steps", reasons.MsgApprovalApprover)
 			case out.Group != "":
 				if len(out.Group) > MaxGroup || hasControl(out.Group, false) {
-					return nil, nil, invalid("a group of step %d is not a group name", i+1)
+					return nil, nil, invalid("steps", reasons.MsgApprovalApprover)
 				}
 				index = append(index, store.ApprovalApprover{Step: i, Kind: "group", Name: out.Group})
 			default:
-				p, err := s.person(ctx, out.Person)
+				p, err := s.person(ctx, "steps", out.Person)
 				if err != nil {
 					return nil, nil, err
 				}
@@ -306,28 +312,29 @@ func hasControl(s string, multiline bool) bool {
 	})
 }
 
-// person is the person with Tapas id name; an unknown one is invalid.
-func (s *Service) person(ctx context.Context, name string) (model.Person, error) {
+// person is the person with Tapas id name; an unknown one is invalid in
+// field.
+func (s *Service) person(ctx context.Context, field, name string) (model.Person, error) {
 	p, err := s.People.ByName(ctx, name)
 	if errors.Is(err, store.ErrNotFound) {
-		return model.Person{}, invalid("no person with the Tapas id %q", name)
+		return model.Person{}, invalid(field, reasons.MsgApprovalUnknownPerson, name)
 	}
 	return p, err
 }
 
 // view is the request as the API shows it, read at the service's clock: a
 // pending request past its expiry shows as expired.
-func (s *Service) view(r store.ApprovalRequest) (Request, error) {
-	out := Request{
+func (s *Service) view(r store.ApprovalRequest) (ApprovalRequest, error) {
+	out := ApprovalRequest{
 		ID: r.ID, State: r.State, Step: r.Step, Title: r.Title, Details: r.Details, ExternalRef: r.ExternalRef,
-		App:       AppView{Name: r.AppShort, DisplayName: r.AppDisplay, Owner: r.AppOwner},
+		App:       ApprovalApp{Name: r.AppShort, DisplayName: r.AppDisplay, Owner: r.AppOwner},
 		CreatedAt: r.CreatedAt, ExpiresAt: r.ExpiresAt, DecidedAt: r.DecidedAt, row: r,
 	}
 	if r.Requester != "" {
-		out.RequestedBy = &Person{ID: r.Requester, DisplayName: r.RequesterName}
+		out.RequestedBy = &ApprovalPerson{ID: r.Requester, DisplayName: r.RequesterName}
 	}
 	if err := json.Unmarshal(r.Steps, &out.Steps); err != nil {
-		return Request{}, err
+		return ApprovalRequest{}, err
 	}
 	if out.State == Pending && !s.now().Before(r.ExpiresAt) {
 		out.State = Expired
@@ -335,46 +342,46 @@ func (s *Service) view(r store.ApprovalRequest) (Request, error) {
 	return out, nil
 }
 
-func (s *Service) get(ctx context.Context, id string) (Request, error) {
+func (s *Service) get(ctx context.Context, id string) (ApprovalRequest, error) {
 	r, err := s.DB.Approvals().Get(ctx, id)
 	if errors.Is(err, store.ErrNotFound) {
-		return Request{}, ErrNotFound
+		return ApprovalRequest{}, ErrNotFound
 	}
 	if err != nil {
-		return Request{}, err
+		return ApprovalRequest{}, err
 	}
 	return s.view(r)
 }
 
 // ForApp is request id as app reads it: only the app that asked may.
-func (s *Service) ForApp(ctx context.Context, app App, id string) (Request, error) {
+func (s *Service) ForApp(ctx context.Context, app App, id string) (ApprovalRequest, error) {
 	r, err := s.get(ctx, id)
 	if err != nil {
-		return Request{}, err
+		return ApprovalRequest{}, err
 	}
 	if r.row.AppNamespace != app.Namespace || r.row.AppName != app.Name {
-		return Request{}, ErrNotFound
+		return ApprovalRequest{}, ErrNotFound
 	}
 	return r, nil
 }
 
 // ForPerson is request id as who reads it: only a person named on one of
 // its steps (by id or by one of their groups) may.
-func (s *Service) ForPerson(ctx context.Context, who authz.Principal, id string) (Request, error) {
+func (s *Service) ForPerson(ctx context.Context, who authz.Principal, id string) (ApprovalRequest, error) {
 	r, err := s.get(ctx, id)
 	if err != nil {
-		return Request{}, err
+		return ApprovalRequest{}, err
 	}
 	for _, st := range r.Steps {
 		if names(st, who) {
 			return r, nil
 		}
 	}
-	return Request{}, ErrNotFound
+	return ApprovalRequest{}, ErrNotFound
 }
 
 // names reports whether step st names who, by id or by a group of theirs.
-func names(st Step, who authz.Principal) bool {
+func names(st ApprovalStep, who authz.Principal) bool {
 	for _, a := range st.Approvers {
 		if a.Person != "" && a.Person == who.ID || a.Group != "" && slices.Contains(who.Groups, a.Group) {
 			return true
@@ -385,7 +392,7 @@ func names(st Step, who authz.Principal) bool {
 
 // Waiting lists the requests who may decide now, oldest first: pending,
 // not expired, the current step names them, and they are not the requester.
-func (s *Service) Waiting(ctx context.Context, who authz.Principal) ([]Request, error) {
+func (s *Service) Waiting(ctx context.Context, who authz.Principal) ([]ApprovalRequest, error) {
 	rows, err := s.DB.Approvals().Waiting(ctx, "person", who.ID)
 	if err != nil {
 		return nil, err
@@ -404,7 +411,7 @@ func (s *Service) Waiting(ctx context.Context, who authz.Principal) ([]Request, 
 		return strings.Compare(a.ID, b.ID)
 	})
 	rows = slices.CompactFunc(rows, func(a, b store.ApprovalRequest) bool { return a.ID == b.ID })
-	out := make([]Request, 0, len(rows))
+	out := make([]ApprovalRequest, 0, len(rows))
 	for _, row := range rows {
 		r, err := s.view(row)
 		if err != nil {
@@ -420,13 +427,13 @@ func (s *Service) Waiting(ctx context.Context, who authz.Principal) ([]Request, 
 // Decide records who's decision on request id's waiting step. who must be
 // named on that step and not be the requester; the request must still be
 // pending. The comment is optional. Decided by who, audited as them.
-func (s *Service) Decide(ctx context.Context, who authz.Principal, id string, approve bool, comment string) (Request, error) {
+func (s *Service) Decide(ctx context.Context, who authz.Principal, id string, approve bool, comment string) (ApprovalRequest, error) {
 	if utf8.RuneCountInString(comment) > MaxComment || hasControl(comment, true) {
-		return Request{}, invalid("a comment is text of at most %d characters", MaxComment)
+		return ApprovalRequest{}, invalid("comment", reasons.MsgApprovalComment, MaxComment)
 	}
 	r, err := s.ForPerson(ctx, who, id)
 	if err != nil {
-		return Request{}, err
+		return ApprovalRequest{}, err
 	}
 	switch {
 	case r.State != Pending:
@@ -437,7 +444,7 @@ func (s *Service) Decide(ctx context.Context, who authz.Principal, id string, ap
 		return r, ErrOwnRequest
 	}
 	at := s.now()
-	d := &Decision{Decision: Decline, By: who.ID, ByName: who.DisplayName, Comment: strings.TrimSpace(comment), At: at}
+	d := &ApprovalDecision{Decision: Decline, By: who.ID, ByName: who.DisplayName, Comment: strings.TrimSpace(comment), At: at}
 	if approve {
 		d.Decision = Approve
 	}
@@ -456,17 +463,17 @@ func (s *Service) Decide(ctx context.Context, who authz.Principal, id string, ap
 	return s.move(ctx, model.Actor{Person: who.ID}, r, m, steps, au)
 }
 
-func (s *Service) move(ctx context.Context, actor model.Actor, r Request, m store.ApprovalMove, steps []Step, au store.ApprovalAudit) (Request, error) {
+func (s *Service) move(ctx context.Context, actor model.Actor, r ApprovalRequest, m store.ApprovalMove, steps []ApprovalStep, au store.ApprovalAudit) (ApprovalRequest, error) {
 	body, err := json.Marshal(steps)
 	if err != nil {
-		return Request{}, err
+		return ApprovalRequest{}, err
 	}
 	m.Steps = body
 	row, err := s.DB.Approvals().Move(ctx, actor, r.ID, r.Step, m, au)
 	if errors.Is(err, store.ErrConflict) {
 		cur, gerr := s.get(ctx, r.ID)
 		if gerr != nil {
-			return Request{}, gerr
+			return ApprovalRequest{}, gerr
 		}
 		if cur.State == Pending {
 			// Another approver decided this step first.
@@ -475,16 +482,16 @@ func (s *Service) move(ctx context.Context, actor model.Actor, r Request, m stor
 		return cur, ErrDone
 	}
 	if err != nil {
-		return Request{}, err
+		return ApprovalRequest{}, err
 	}
 	return s.view(row)
 }
 
 // Cancel withdraws app's pending request id, audited as actor.
-func (s *Service) Cancel(ctx context.Context, actor model.Actor, app App, id string) (Request, error) {
+func (s *Service) Cancel(ctx context.Context, actor model.Actor, app App, id string) (ApprovalRequest, error) {
 	r, err := s.ForApp(ctx, app, id)
 	if err != nil {
-		return Request{}, err
+		return ApprovalRequest{}, err
 	}
 	if r.State != Pending {
 		return r, ErrDone

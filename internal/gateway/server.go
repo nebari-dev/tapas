@@ -4,6 +4,8 @@ package gateway
 
 import (
 	"context"
+	"github.com/nebari-dev/javo/internal/approvals"
+	approvalsapi "github.com/nebari-dev/javo/internal/gateway/approvals"
 	"io"
 	"io/fs"
 	"log/slog"
@@ -213,6 +215,9 @@ type Config struct {
 	// Plans keeps proposed changes until they are approved; nil keeps them
 	// in Store with the default lifetime.
 	Plans *plans.Service
+	// Approvals keeps the approval requests apps ask people to decide
+	// (config appApprovals.enabled); nil serves none of its routes.
+	Approvals *approvals.Service
 	// AI runs the model features; nil when AI is off (no provider exists).
 	AI *ai.Service
 	// AIFeatures turns single AI features off while AI is on.
@@ -428,6 +433,9 @@ func NewServer(cfg Config) *Server {
 		}).Register(api)
 	}
 	jobsAPI.Register(api)
+	if cfg.Approvals != nil {
+		(&approvalsapi.API{Service: cfg.Approvals, Apps: cfg.Store.Apps()}).Register(api)
+	}
 
 	if cfg.CodeHosts != nil {
 		mux.Handle("POST "+hooks.Route, &hooks.Receiver{

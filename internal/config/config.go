@@ -66,6 +66,9 @@ type Platform struct {
 	Agents AgentsCfg `json:"agents"`
 	// Thumbnails lets owners give their apps' cards a picture; off by default.
 	Thumbnails ThumbnailsCfg `json:"thumbnails"`
+	// AppApprovals lets apps ask people for business approvals; off by
+	// default.
+	AppApprovals AppApprovalsCfg `json:"appApprovals"`
 	// Nebi lets apps and jobs run in a person's Nebi environment; off by default.
 	Nebi NebiCfg `json:"nebi"`
 	// Memory turns on mem0-backed memory for the gateway's callers; off by
@@ -371,6 +374,13 @@ var trustKeyRe = regexp.MustCompile(`^[-._a-zA-Z0-9]+$`)
 // picture routes are not served, app views carry no thumbnail and the cards
 // show the app kind's logo as before.
 type ThumbnailsCfg struct {
+	Enabled bool `json:"enabled"`
+}
+
+// AppApprovalsCfg turns on the approvals API apps call to ask people for
+// a decision (internal/approvals). While Enabled is false its routes are
+// not served and nothing is expired or sent.
+type AppApprovalsCfg struct {
 	Enabled bool `json:"enabled"`
 }
 

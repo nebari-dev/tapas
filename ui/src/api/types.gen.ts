@@ -271,6 +271,75 @@ export type AppLogs = {
     restarts: number;
 };
 
+export type ApprovalApp = {
+    displayName?: string;
+    /**
+     * The app's short name
+     */
+    name: string;
+    /**
+     * Tapas id of the app's owner
+     */
+    owner: string;
+};
+
+export type ApprovalDecision = {
+    at: string;
+    /**
+     * Tapas id of who decided
+     */
+    by: string;
+    byName?: string;
+    comment?: string;
+    decision: 'approve' | 'decline';
+};
+
+export type ApprovalPerson = {
+    displayName?: string;
+    id: string;
+};
+
+export type ApprovalRequest = {
+    app: ApprovalApp;
+    createdAt: string;
+    decidedAt?: string;
+    details?: string;
+    expiresAt: string;
+    externalRef?: string;
+    id: string;
+    /**
+     * Who asked, as the app says
+     */
+    requestedBy?: ApprovalPerson;
+    state: 'pending' | 'approved' | 'declined' | 'expired' | 'cancelled';
+    /**
+     * The step waiting for a decision
+     */
+    step: number;
+    steps: Array<ApprovalStep> | null;
+    title: string;
+};
+
+export type ApprovalStep = {
+    approvers: Array<Approver> | null;
+    decision?: ApprovalDecision;
+};
+
+export type Approver = {
+    /**
+     * The person's name, when the request was made
+     */
+    readonly displayName?: string;
+    /**
+     * A group from the identity provider, as in X-Tapas-Groups
+     */
+    group?: string;
+    /**
+     * A person's Tapas id, as the X-Tapas-Id header gives it
+     */
+    person?: string;
+};
+
 export type AskInputBody = {
     question: string;
 };
@@ -778,6 +847,14 @@ export type DatabaseBackups = {
      */
     schedule: string;
     status: BackupStatus;
+};
+
+export type DecideInputBody = {
+    /**
+     * Optional; the app and the other approvers read it
+     */
+    comment?: string;
+    decision: 'approve' | 'decline';
 };
 
 export type DeviceStart = {
@@ -1543,6 +1620,41 @@ export type MyTool = {
      * The tool's name on Tapas's MCP endpoint: slug__tool
      */
     name: string;
+};
+
+export type NewApprovalRequest = {
+    /**
+     * A path on this app that Tapas POSTs to after every change; a nudge to read the request again, not proof
+     */
+    callbackPath?: string;
+    /**
+     * Plain text the approvers read; never rendered as HTML
+     */
+    details?: string;
+    /**
+     * From 60 seconds to 30 days; default 7 days
+     */
+    expiresInSeconds?: number;
+    /**
+     * The app's own reference, returned as given
+     */
+    externalRef?: string;
+    /**
+     * Tapas id of the person who asked, as the app says (X-Tapas-Id); they may not decide
+     */
+    requestedBy?: string;
+    /**
+     * In order; each step is decided by any one of its approvers
+     */
+    steps: Array<NewApprovalStep> | null;
+    /**
+     * What is to be decided, in a line
+     */
+    title: string;
+};
+
+export type NewApprovalStep = {
+    approvers: Array<Approver> | null;
 };
 
 export type NewFoldersOutputBody = {
@@ -2750,6 +2862,43 @@ export type AdminAppsOutputBodyWritable = {
     items: Array<AdminAppWritable> | null;
 };
 
+export type ApprovalRequestWritable = {
+    app: ApprovalApp;
+    createdAt: string;
+    decidedAt?: string;
+    details?: string;
+    expiresAt: string;
+    externalRef?: string;
+    id: string;
+    /**
+     * Who asked, as the app says
+     */
+    requestedBy?: ApprovalPerson;
+    state: 'pending' | 'approved' | 'declined' | 'expired' | 'cancelled';
+    /**
+     * The step waiting for a decision
+     */
+    step: number;
+    steps: Array<ApprovalStepWritable> | null;
+    title: string;
+};
+
+export type ApprovalStepWritable = {
+    approvers: Array<ApproverWritable> | null;
+    decision?: ApprovalDecision;
+};
+
+export type ApproverWritable = {
+    /**
+     * A group from the identity provider, as in X-Tapas-Groups
+     */
+    group?: string;
+    /**
+     * A person's Tapas id, as the X-Tapas-Id header gives it
+     */
+    person?: string;
+};
+
 export type CreateInputBodyWritable = {
     /**
      * Give the app JAVO_URL and JAVO_TOKEN so it can call this API as you: None, Read (GET only) or ReadWrite. Empty means the template's apiAccessDefault. Anyone the app is shared with can make it act as you.
@@ -2924,6 +3073,41 @@ export type JobDetailWritable = {
      */
     source: string;
     template: string;
+};
+
+export type NewApprovalRequestWritable = {
+    /**
+     * A path on this app that Tapas POSTs to after every change; a nudge to read the request again, not proof
+     */
+    callbackPath?: string;
+    /**
+     * Plain text the approvers read; never rendered as HTML
+     */
+    details?: string;
+    /**
+     * From 60 seconds to 30 days; default 7 days
+     */
+    expiresInSeconds?: number;
+    /**
+     * The app's own reference, returned as given
+     */
+    externalRef?: string;
+    /**
+     * Tapas id of the person who asked, as the app says (X-Tapas-Id); they may not decide
+     */
+    requestedBy?: string;
+    /**
+     * In order; each step is decided by any one of its approvers
+     */
+    steps: Array<NewApprovalStepWritable> | null;
+    /**
+     * What is to be decided, in a line
+     */
+    title: string;
+};
+
+export type NewApprovalStepWritable = {
+    approvers: Array<ApproverWritable> | null;
 };
 
 export type WorkspaceWritable = {
@@ -4722,6 +4906,217 @@ export type GetAiStatusResponses = {
 };
 
 export type GetAiStatusResponse = GetAiStatusResponses[keyof GetAiStatusResponses];
+
+export type ListApprovalRequestsData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/approval-requests';
+};
+
+export type ListApprovalRequestsErrors = {
+    /**
+     * Unauthorized
+     */
+    401: ErrorModel;
+    /**
+     * Forbidden
+     */
+    403: ErrorModel;
+    /**
+     * Internal Server Error
+     */
+    500: ErrorModel;
+};
+
+export type ListApprovalRequestsError = ListApprovalRequestsErrors[keyof ListApprovalRequestsErrors];
+
+export type ListApprovalRequestsResponses = {
+    /**
+     * OK
+     */
+    200: Array<ApprovalRequest> | null;
+};
+
+export type ListApprovalRequestsResponse = ListApprovalRequestsResponses[keyof ListApprovalRequestsResponses];
+
+export type CreateApprovalRequestData = {
+    body: NewApprovalRequestWritable;
+    path?: never;
+    query?: never;
+    url: '/api/approval-requests';
+};
+
+export type CreateApprovalRequestErrors = {
+    /**
+     * Unauthorized
+     */
+    401: ErrorModel;
+    /**
+     * Forbidden
+     */
+    403: ErrorModel;
+    /**
+     * Unprocessable Entity
+     */
+    422: ErrorModel;
+    /**
+     * Too Many Requests
+     */
+    429: ErrorModel;
+    /**
+     * Internal Server Error
+     */
+    500: ErrorModel;
+};
+
+export type CreateApprovalRequestError = CreateApprovalRequestErrors[keyof CreateApprovalRequestErrors];
+
+export type CreateApprovalRequestResponses = {
+    /**
+     * Created
+     */
+    201: ApprovalRequest;
+};
+
+export type CreateApprovalRequestResponse = CreateApprovalRequestResponses[keyof CreateApprovalRequestResponses];
+
+export type GetApprovalRequestData = {
+    body?: never;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/api/approval-requests/{id}';
+};
+
+export type GetApprovalRequestErrors = {
+    /**
+     * Unauthorized
+     */
+    401: ErrorModel;
+    /**
+     * Forbidden
+     */
+    403: ErrorModel;
+    /**
+     * Not Found
+     */
+    404: ErrorModel;
+    /**
+     * Unprocessable Entity
+     */
+    422: ErrorModel;
+    /**
+     * Internal Server Error
+     */
+    500: ErrorModel;
+};
+
+export type GetApprovalRequestError = GetApprovalRequestErrors[keyof GetApprovalRequestErrors];
+
+export type GetApprovalRequestResponses = {
+    /**
+     * OK
+     */
+    200: ApprovalRequest;
+};
+
+export type GetApprovalRequestResponse = GetApprovalRequestResponses[keyof GetApprovalRequestResponses];
+
+export type CancelApprovalRequestData = {
+    body?: never;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/api/approval-requests/{id}/cancel';
+};
+
+export type CancelApprovalRequestErrors = {
+    /**
+     * Unauthorized
+     */
+    401: ErrorModel;
+    /**
+     * Forbidden
+     */
+    403: ErrorModel;
+    /**
+     * Not Found
+     */
+    404: ErrorModel;
+    /**
+     * Conflict
+     */
+    409: ErrorModel;
+    /**
+     * Unprocessable Entity
+     */
+    422: ErrorModel;
+    /**
+     * Internal Server Error
+     */
+    500: ErrorModel;
+};
+
+export type CancelApprovalRequestError = CancelApprovalRequestErrors[keyof CancelApprovalRequestErrors];
+
+export type CancelApprovalRequestResponses = {
+    /**
+     * OK
+     */
+    200: ApprovalRequest;
+};
+
+export type CancelApprovalRequestResponse = CancelApprovalRequestResponses[keyof CancelApprovalRequestResponses];
+
+export type DecideApprovalRequestData = {
+    body: DecideInputBody;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/api/approval-requests/{id}/decide';
+};
+
+export type DecideApprovalRequestErrors = {
+    /**
+     * Unauthorized
+     */
+    401: ErrorModel;
+    /**
+     * Forbidden
+     */
+    403: ErrorModel;
+    /**
+     * Not Found
+     */
+    404: ErrorModel;
+    /**
+     * Conflict
+     */
+    409: ErrorModel;
+    /**
+     * Unprocessable Entity
+     */
+    422: ErrorModel;
+    /**
+     * Internal Server Error
+     */
+    500: ErrorModel;
+};
+
+export type DecideApprovalRequestError = DecideApprovalRequestErrors[keyof DecideApprovalRequestErrors];
+
+export type DecideApprovalRequestResponses = {
+    /**
+     * OK
+     */
+    200: ApprovalRequest;
+};
+
+export type DecideApprovalRequestResponse = DecideApprovalRequestResponses[keyof DecideApprovalRequestResponses];
 
 export type RevokeAgentAccessData = {
     body?: never;
