@@ -317,6 +317,8 @@ type Server struct {
 	ui http.FileSystem
 	// https says the install is served over TLS, so its hosts get HSTS.
 	https bool
+	// refreshes is the sign-in's keeper in person mode; nil otherwise.
+	refreshes *refreshingKeeper
 }
 
 // NewServer builds the gateway with the API, health check and UI.
@@ -356,6 +358,9 @@ func NewServer(cfg Config) *Server {
 	}
 	if cfg.PersonModels != nil {
 		wirePersonMode(cfg)
+		cfg.Agent.Person = personAgentModels(
+			modelCredentials{Tokens: cfg.AgentTokens, Service: cfg.PersonModels.Service, Source: cfg.PersonModels},
+			agentModel(cfg.Agent.Model))
 	}
 	trust := apps.TrustPolicy{Config: cfg.TrustedAgents, DB: cfg.Store}
 	a := &authn.Authenticator{
@@ -367,8 +372,14 @@ func NewServer(cfg Config) *Server {
 	}
 	// A nil broker stays a nil interface: a typed nil would make every
 	// sign-in read the person and log agent_token.collect_failed.
+	var refreshes *refreshingKeeper
 	if cfg.AgentTokens != nil {
 		a.OfflineTokens = cfg.AgentTokens
+		// Person mode: a sign-in also refreshes the person's model list.
+		if cfg.PersonModels != nil {
+			refreshes = &refreshingKeeper{OfflineKeeper: cfg.AgentTokens, Source: cfg.PersonModels, Service: cfg.PersonModels.Service}
+			a.OfflineTokens = refreshes
+		}
 	}
 	mux := http.NewServeMux()
 	a.Register(api, mux)
@@ -507,7 +518,7 @@ func NewServer(cfg Config) *Server {
 		}
 		bodies.ServeHTTP(w, r)
 	})
-	srv := &Server{API: api, mux: mux, handler: handler, exp: cfg.Exposure, uiHost: cfg.URLs.UIHost, internalHost: cfg.InternalHost, https: cfg.URLs.URLScheme() == "https", ui: ui}
+	srv := &Server{API: api, mux: mux, handler: handler, exp: cfg.Exposure, uiHost: cfg.URLs.UIHost, internalHost: cfg.InternalHost, https: cfg.URLs.URLScheme() == "https", ui: ui, refreshes: refreshes}
 	return srv
 }
 

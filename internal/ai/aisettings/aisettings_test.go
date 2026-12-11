@@ -772,6 +772,48 @@ func TestPersonModeSendsNoKey(t *testing.T) {
 	}
 }
 
+// In person mode the agent surfaces' default model (GET /api/ai/agent,
+// chat's model check and the agent pods) is the coding agents' model alone,
+// with no fallback to the AI features' model: the gateway reads it as
+// Live.AgentModel, the controller as AgentModelOf, and both give the same
+// answer over one store. With the agent off it is "", as the model proxy
+// has no endpoint then.
+func TestAgentSurfaceDefaultIsTheSameInGatewayAndController(t *testing.T) {
+	ctx := context.Background()
+	cases := []struct {
+		name     string
+		save     string // a person-mode model save; "" saves nothing
+		agentOff bool
+		want     string
+	}{
+		{name: "nothing saved", want: "helm/model"},
+		{name: "a saved model", save: "pack/other", want: "pack/other"},
+		{name: "the agent turned off", agentOff: true, want: ""},
+		{name: "the agent turned off, a saved model", save: "pack/other", agentOff: true, want: ""},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			shared, _, db := newLive(t, helm())
+			pc := personCfg()
+			if tc.save != "" {
+				if err := personLive(pc, db, shared.Seal, &built{}).Save(ctx, admin, aisettings.Input{BaseURL: pc.BaseURL, Model: tc.save}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if tc.agentOff {
+				off := false
+				pc.Agent.Enabled = &off
+			}
+			l := personLive(pc, db, shared.Seal, &built{})
+			gateway := l.AgentModel(ctx)
+			controller, err := aisettings.AgentModelOf(db, pc)(ctx)
+			if err != nil || gateway != tc.want || controller != tc.want {
+				t.Fatalf("gateway %q, controller %q, %v; want %q from both", gateway, controller, err, tc.want)
+			}
+		})
+	}
+}
+
 // redacted is c without its key, for a failure message.
 func redacted(c provider.Config) provider.Config {
 	if c.APIKey != "" {
