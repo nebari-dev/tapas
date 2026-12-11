@@ -597,6 +597,13 @@ config:
   # kind's logo.
   thumbnails:
     enabled: false
+  # Approvals from apps: an app asks named people or provider groups to
+  # approve something (a purchase, a hire) with its own API token, in steps;
+  # each approver decides under Approvals in the browser, and the app reads
+  # the outcome (and is called back on a path of its own). Approving changes
+  # nothing in Tapas. Off: the API answers 404.
+  appApprovals:
+    enabled: false
   # Stop when idle: an app with a timeout is stopped after that many minutes
   # with no requests and no open connections (an open JupyterLab or terminal
   # tab holds one) through the gateway. Its files and settings are kept and

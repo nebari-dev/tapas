@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event'
 import { describe, expect, it } from 'vitest'
 import type { Workspace } from '../../api'
 import { location, mockApi, renderApp } from '../../test/api'
-import { allReady, me, plan, stepsAt, stoppedIdle, ws } from '../../test/fixtures'
+import { allReady, approvalRequest, me, plan, stepsAt, stoppedIdle, ws } from '../../test/fixtures'
 import { greeting } from '../chat/shell'
 import { heroDate, heroScene } from './scene'
 
@@ -239,6 +239,21 @@ describe('Home', () => {
     await within(updates).findByText('Broken app')
     const links = within(updates).getAllByRole('link')
     expect(links.map((a) => a.getAttribute('href'))).toEqual(['/approvals/p1', '/apps/broken'])
+  })
+
+  it('lists waiting requests from apps as updates, after the plans', async () => {
+    api([ws('broken', 'Broken app', 'Failed', stepsAt(2, 'ImagePullFailed'))], true, {
+      'GET /api/plans': { body: [plan()] },
+      'GET /api/approval-requests': { body: [approvalRequest()] },
+    })
+    renderApp('/')
+    const updates = await screen.findByRole('region', { name: 'New updates' })
+    const request = await within(updates).findByRole('link', { name: 'Laptop for Carol, £1,200' })
+    const links = within(updates).getAllByRole('link')
+    expect(links.map((a) => a.getAttribute('href'))).toEqual(['/approvals/p1', '/approvals/requests/r1', '/apps/broken'])
+    const item = request.closest('li') as HTMLElement
+    expect(within(item).getByText("Asked through Purchases, Dave's app")).toBeTruthy()
+    expect(within(item).getByText('Approval')).toBeTruthy()
   })
 
   it('shows no updates when nothing waits', async () => {

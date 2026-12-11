@@ -57,6 +57,9 @@ type auditRow struct {
 // Connector connections: refresh claims, refreshed tokens, status changes
 // and OAuth sign-in states (start, take and sweep) are plumbing and not
 // audited; connecting and disconnecting are.
+// Approval requests: callback claims and clears (Approvals.ClaimCallback,
+// CallbackSent) and the sweep of ended requests are plumbing and not
+// audited; creating a request and every change of its state are.
 
 // mutate runs fn in one transaction. The audit row fn asks for is written in
 // the same transaction, so the write and its audit row commit together or

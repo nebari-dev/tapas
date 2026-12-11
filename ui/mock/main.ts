@@ -2,7 +2,7 @@
 // looked at without a cluster (pnpm mock). Not part of the production build,
 // which starts from ui/index.html.
 import catalogJSON from '../../internal/connectors/catalog/catalog.json?raw'
-import type { CatalogEntry } from '../src/api'
+import type { ApprovalRequest, CatalogEntry } from '../src/api'
 import {
   allReady,
   allStopped,
@@ -995,6 +995,31 @@ const pendingPlans = [
 ]
 const decidedPlans = new Set<string>()
 
+// Two requests from the app Purchases wait for Alice: Carol's laptop, which
+// Bob approved and the finance group decides now, and Bob's trip, which
+// Alice decides alone. ?requests=off answers 404, as with the server's switch off.
+const daysAhead = (d: number) => new Date(Date.now() + d * 86_400_000).toISOString()
+const purchases = { name: 'purchases', displayName: 'Purchases', owner: 'u-9', ownerName: 'Dave' }
+const appRequests: ApprovalRequest[] = [
+  {
+    id: 'r-laptop', state: 'pending', step: 1, title: 'Laptop for Carol, £1,200', app: purchases,
+    details: "A 14 inch laptop with 32 GB of memory.\nCarol's current one is five years old and no longer gets updates.\n\nSupplier: Example Computers Ltd.",
+    requestedBy: { id: 'u-3', displayName: 'Carol' },
+    steps: [
+      { approvers: [{ person: 'u-2', displayName: 'Bob' }], decision: { decision: 'approve', by: 'u-2', byName: 'Bob', comment: 'Fine by me.', at: minutesAgo(40) } },
+      { approvers: [{ group: 'finance' }] },
+    ],
+    createdAt: minutesAgo(90), expiresAt: daysAhead(6),
+  },
+  {
+    id: 'r-trip', state: 'pending', step: 0, title: 'Conference trip for Bob, £800', app: purchases,
+    details: 'Two nights and the train, for a talk Bob gives.',
+    requestedBy: { id: 'u-2', displayName: 'Bob' },
+    steps: [{ approvers: [{ person: 'u-1', displayName: 'Alice' }] }],
+    createdAt: minutesAgo(20), expiresAt: daysAhead(2),
+  },
+]
+
 // The change pi asked for in the saved conversation: a Notion page, held for the person to approve in the chat.
 const chatPlan = () =>
   plan({
@@ -1254,6 +1279,21 @@ window.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
     if (dev[1] !== 'WDJB-MJHT') return reply(404, { title: 'Not Found' })
     if (req.method === 'POST' && dev[2]) return reply(204, null)
     return reply(200, { userCode: 'WDJB-MJHT', createdAt: new Date().toISOString(), expiresAt: new Date(Date.now() + 600_000).toISOString(), tokenHours: 8, state: 'pending', askedFrom: '203.0.113.7', clientName: 'coding agent on Linux', fromAnotherAddress: true })
+  }
+  if (url.pathname.startsWith('/api/approval-requests') && aiParams.get('requests') === 'off') return reply(404, { title: 'Not Found' })
+  if (key === 'GET /api/approval-requests') return reply(200, appRequests.filter((r) => r.state === 'pending'))
+  const appRequest = url.pathname.match(/^\/api\/approval-requests\/([^/]+)(\/decide)?$/)
+  const asked = appRequest && appRequests.find((r) => r.id === appRequest[1])
+  if (appRequest && !asked) return reply(404, { title: 'No such request.' })
+  if (asked && req.method === 'GET' && !appRequest[2]) return reply(200, asked)
+  if (asked && req.method === 'POST' && appRequest[2]) {
+    const b = (await req.clone().json()) as { decision: 'approve' | 'decline'; comment?: string }
+    const steps = asked.steps ?? []
+    steps[asked.step] = { ...steps[asked.step], decision: { decision: b.decision, by: 'u-1', byName: 'Alice', comment: b.comment || undefined, at: new Date().toISOString() } }
+    if (b.decision === 'decline') asked.state = 'declined'
+    else if (asked.step === steps.length - 1) asked.state = 'approved'
+    else asked.step++
+    return reply(200, structuredClone(asked))
   }
   if (key === 'POST /api/plans') return reply(201, plan())
   // Three changes wait for approval (?approvals=none: nothing waits); a decided one leaves the list.

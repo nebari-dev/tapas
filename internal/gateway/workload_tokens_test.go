@@ -23,7 +23,7 @@ func workloadFixture(t *testing.T, files *apitest.StubFilesLister) (*apitest.Fix
 	t.Helper()
 	ws := gatewaytest.Workspace("agent", apitest.LocalAlice(), "Agent")
 	ws.Template = "agent"
-	f := apitest.New(t, apitest.Options{Files: files}, apitest.AgentTemplate(), ws,
+	f := apitest.New(t, apitest.Options{Files: files, Approvals: true}, apitest.AgentTemplate(), ws,
 		apitest.JobTemplateObj(), apitest.JobObj(apitest.LocalAlice(), "nightly"))
 	_ = f.LoginAlice()
 	text, _, err := f.Tokens.Create(context.Background(), model.Actor{Person: apitest.LocalAlice()}, token.Token{

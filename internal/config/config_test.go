@@ -1159,3 +1159,19 @@ func TestMinTokenScopeRefusesConnectors(t *testing.T) {
 		})
 	}
 }
+
+// App approvals are decided in the approver's browser, so no other
+// person's app may run on the UI's origin: shares on one host are refused
+// with approvals on, and allowed with an apps host of their own.
+func TestAppApprovalsRefuseSharedAppsOnTheUIHost(t *testing.T) {
+	const on = "auth:\n  local:\n    enabled: true\nappApprovals:\n  enabled: true\n"
+	if _, err := load(t, on+"sharing:\n  allowOneHost: true\n"); err == nil || !strings.Contains(err.Error(), "appApprovals.enabled") {
+		t.Fatalf("approvals with shares on the UI host: err = %v", err)
+	}
+	if _, err := load(t, on); err != nil {
+		t.Fatalf("approvals on one host without shares: %v", err)
+	}
+	if _, err := load(t, on+"sharing:\n  allowOneHost: true\nurls:\n  uiHost: tapas.example.com\n  appsHost: apps.example.com\n"); err != nil {
+		t.Fatalf("approvals with an apps host: %v", err)
+	}
+}

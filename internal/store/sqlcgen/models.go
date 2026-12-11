@@ -136,6 +136,42 @@ type AppThumbnail struct {
 	SetAt       dbtime.Time
 }
 
+type ApprovalApprover struct {
+	RequestID string
+	Step      int64
+	Kind      string
+	Name      string
+}
+
+type ApprovalDecider struct {
+	RequestID string
+	Person    string
+}
+
+type ApprovalRequest struct {
+	ID               string
+	AppNamespace     string
+	AppName          string
+	AppShort         string
+	AppOwner         string
+	AppDisplay       string
+	Requester        string
+	RequesterName    string
+	Title            string
+	Details          string
+	ExternalRef      string
+	CallbackPath     string
+	State            string
+	Step             int64
+	Steps            string
+	CreatedAt        dbtime.Time
+	ExpiresAt        dbtime.Time
+	DecidedAt        dbtime.NullTime
+	CallbackDue      dbtime.NullTime
+	CallbackAttempts int64
+	AppOwnerName     string
+}
+
 type AuditEvent struct {
 	ID              string
 	At              dbtime.Time

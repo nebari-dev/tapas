@@ -98,6 +98,12 @@ sql:
             go_type: {import: github.com/nebari-dev/javo/internal/store/dbtime, type: Time}
           - column: "job_run_refusals.at"
             go_type: {import: github.com/nebari-dev/javo/internal/store/dbtime, type: Time}
+          - column: "approval_requests.expires_at"
+            go_type: {import: github.com/nebari-dev/javo/internal/store/dbtime, type: Time}
+          - column: "approval_requests.decided_at"
+            go_type: {import: github.com/nebari-dev/javo/internal/store/dbtime, type: NullTime}
+          - column: "approval_requests.callback_due"
+            go_type: {import: github.com/nebari-dev/javo/internal/store/dbtime, type: NullTime}
   - engine: postgresql
     schema: dialect/schema.sql
     queries: dialect/queries.sql

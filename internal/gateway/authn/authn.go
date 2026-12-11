@@ -474,6 +474,7 @@ var sessionOnlyRoutes = []struct {
 	{IsConnectorChange, reasons.MsgConnectorChangeSessionOnly},
 	{anyMethod(IsMemoryDelete), reasons.MsgMemoryDeleteSessionOnly},
 	{IsJobConnectorsChange, reasons.MsgJobConnectorsSessionOnly},
+	{anyMethod(IsApprovalDecision), reasons.MsgApprovalSessionOnly},
 }
 
 // anyMethod is the route matcher of match, which matches by path alone.
@@ -914,6 +915,23 @@ func IsPlanDecision(p string) bool {
 	}
 	_, verb, ok := strings.Cut(rest, "/")
 	return ok && (verb == "approve" || verb == "reject")
+}
+
+// ApprovalRequestsRoute is where apps ask people for business approvals.
+const ApprovalRequestsRoute = "/api/approval-requests"
+
+// IsApprovalDecision is true for the route that decides an app's approval
+// request, /api/approval-requests/<id>/decide, which only a signed-in
+// person in the browser may use: no token, so neither the app nor anything
+// holding the person's token, can decide for them. The path is cleaned
+// first, as IsPlanDecision does; OpenAPI path templates ({id}) match too.
+func IsApprovalDecision(p string) bool {
+	rest, ok := strings.CutPrefix(path.Clean("/"+p), ApprovalRequestsRoute+"/")
+	if !ok {
+		return false
+	}
+	id, verb, ok := strings.Cut(rest, "/")
+	return ok && id != "" && verb == "decide"
 }
 
 // IsTrustChange is true for the route that lets a coding agent act without

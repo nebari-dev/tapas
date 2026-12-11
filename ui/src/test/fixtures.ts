@@ -644,3 +644,31 @@ export function plan(over: Record<string, unknown> = {}) {
     ...over,
   }
 }
+
+/**
+ * A request from the app Purchases, as GET /api/approval-requests answers
+ * it: Carol asks for a laptop; Bob approved the first step, the finance
+ * group decides now, and Alice is last.
+ */
+export function approvalRequest(over: Record<string, unknown> = {}) {
+  return {
+    id: 'r1',
+    state: 'pending',
+    step: 1,
+    title: 'Laptop for Carol, £1,200',
+    details: 'Carol needs a new laptop.\nThe old one is five years old.',
+    app: { name: 'purchases', displayName: 'Purchases', owner: 'u-9', ownerName: 'Dave' },
+    requestedBy: { id: 'u-3', displayName: 'Carol' },
+    steps: [
+      {
+        approvers: [{ person: 'u-2', displayName: 'Bob' }],
+        decision: { decision: 'approve', by: 'u-2', byName: 'Bob', comment: 'Fine by me', at: '2026-11-01T12:30:00Z' },
+      },
+      { approvers: [{ group: 'finance' }] },
+      { approvers: [{ person: 'u-1', displayName: 'Alice' }] },
+    ],
+    createdAt: '2026-11-01T12:00:00Z',
+    expiresAt: new Date(Date.now() + 6 * 86400_000 + 60_000).toISOString(),
+    ...over,
+  }
+}
