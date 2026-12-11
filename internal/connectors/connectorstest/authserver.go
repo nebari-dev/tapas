@@ -389,6 +389,13 @@ func (a *AuthServer) Refreshes() int {
 	return a.refreshes
 }
 
+// AddClient makes the fake take another pasted client id with secret.
+func (a *AuthServer) AddClient(id, secret string) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.clients[id] = secret
+}
+
 // Registrations is how many clients registered themselves.
 func (a *AuthServer) Registrations() int {
 	a.mu.Lock()

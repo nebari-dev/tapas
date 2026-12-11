@@ -342,7 +342,7 @@ export const adminListConnectors = <ThrowOnError extends boolean = false>(option
 /**
  * Add a connector (platform admins, browser session only)
  *
- * With catalogId, what the body leaves out is taken from that catalogue entry. The client secret is stored encrypted and never returned. Each change is on the audit log with the names of the fields, never their values.
+ * With catalogId, what the body leaves out is taken from that catalogue entry. A client id (with its secret) is checked at the vendor's token endpoint first: one it rejects (invalid_client) is refused with 422 on oauth.clientSecret (oauth.clientId without a secret); when it cannot be asked the connector is saved with oauth.clientStatus unverified. The client secret is stored encrypted and never returned. Each change is on the audit log with the names of the fields, never their values.
  */
 export const adminCreateConnector = <ThrowOnError extends boolean = false>(options: Options<AdminCreateConnectorData, ThrowOnError>): RequestResult<AdminCreateConnectorResponses, AdminCreateConnectorErrors, ThrowOnError> => (options.client ?? client).post<AdminCreateConnectorResponses, AdminCreateConnectorErrors, ThrowOnError>({
     security: [{
@@ -400,7 +400,7 @@ export const adminGetConnector = <ThrowOnError extends boolean = false>(options:
 /**
  * Change a connector (platform admins, browser session only)
  *
- * rev must be the connector's current rev (409 otherwise). A new address (any change), new OAuth endpoints, a new client id, or saving a connector whose authorization server moved (oauth.serverMoved) with enabled true need the client secret again when one is stored, and disconnect everyone who connected; the next sign-in pins the authorization server again.
+ * rev must be the connector's current rev (409 otherwise). A new address (any change), new OAuth endpoints, a new client id, or saving a connector whose authorization server moved (oauth.serverMoved) with enabled true need the client secret again when one is stored, and disconnect everyone who connected; the next sign-in pins the authorization server again. A new client id or secret, or a client sent to a new token endpoint, is checked as on create.
  */
 export const adminUpdateConnector = <ThrowOnError extends boolean = false>(options: Options<AdminUpdateConnectorData, ThrowOnError>): RequestResult<AdminUpdateConnectorResponses, AdminUpdateConnectorErrors, ThrowOnError> => (options.client ?? client).put<AdminUpdateConnectorResponses, AdminUpdateConnectorErrors, ThrowOnError>({
     security: [{

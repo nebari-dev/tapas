@@ -57,7 +57,7 @@ func fieldOf(t *testing.T, err error) *connectors.FieldError {
 func TestClientSecretRoundTripsSealedAndIsNeverInAView(t *testing.T) {
 	t.Parallel()
 	r, db := newRegistry(t)
-	c, err := r.Create(ctx, alice, fakeInput())
+	c, err := connOf(r.Create(ctx, alice, fakeInput()))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -115,7 +115,7 @@ func TestClientSecretRoundTripsSealedAndIsNeverInAView(t *testing.T) {
 func TestChangingTheAddressOrClientNeedsTheSecretAgain(t *testing.T) {
 	t.Parallel()
 	r, _ := newRegistry(t)
-	c, err := r.Create(ctx, alice, fakeInput())
+	c, err := connOf(r.Create(ctx, alice, fakeInput()))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -123,7 +123,7 @@ func TestChangingTheAddressOrClientNeedsTheSecretAgain(t *testing.T) {
 		in := fakeInput()
 		in.ClientSecret, in.Rev = "", c.Rev
 		change(&in)
-		return r.Update(ctx, alice, c.ID, in)
+		return connOf(r.Update(ctx, alice, c.ID, in))
 	}
 	for name, change := range map[string]func(*registry.Input){
 		"another host": func(in *registry.Input) { in.URL = "https://mcp.example.com/mcp" },
@@ -425,7 +425,7 @@ func TestRegisteredStoresADynamicClient(t *testing.T) {
 	r, _ := newRegistry(t)
 	in := fakeInput()
 	in.ClientID, in.ClientSecret = "", ""
-	c, err := r.Create(ctx, alice, in)
+	c, err := connOf(r.Create(ctx, alice, in))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -444,6 +444,28 @@ func TestRegisteredStoresADynamicClient(t *testing.T) {
 	}
 }
 
+// A client Tapas registered itself is never marked rejected: the admin has
+// no client id and secret to paste for it.
+func TestARegisteredClientIsNotMarkedRejected(t *testing.T) {
+	t.Parallel()
+	r, _ := newRegistry(t)
+	in := fakeInput()
+	in.ClientID, in.ClientSecret = "", ""
+	c, err := connOf(r.Create(ctx, alice, in))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c, err = r.Registered(ctx, alice, c, "dyn-1", secret); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.ClientRejected(ctx, alice, c); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := r.Get(ctx, c.ID); got.OAuth.ClientStatus != "" || got.Rev != c.Rev {
+		t.Fatalf("a registered client was marked: %q", got.OAuth.ClientStatus)
+	}
+}
+
 // A client Tapas registered belongs to the server it registered at: moving
 // the connector drops it (and its secret) instead of asking the admin for
 // a secret they never had, so the next sign-in registers a new one.
@@ -452,7 +474,7 @@ func TestAMoveDropsARegisteredClient(t *testing.T) {
 	r, _ := newRegistry(t)
 	in := fakeInput()
 	in.ClientID, in.ClientSecret = "", ""
-	c, err := r.Create(ctx, alice, in)
+	c, err := connOf(r.Create(ctx, alice, in))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -460,7 +482,7 @@ func TestAMoveDropsARegisteredClient(t *testing.T) {
 		t.Fatal(err)
 	}
 	in.Rev, in.ClientID, in.URL = c.Rev, "dyn-1", "https://mcp.example.org/v2/mcp"
-	c, err = r.Update(ctx, alice, c.ID, in)
+	c, err = connOf(r.Update(ctx, alice, c.ID, in))
 	if err != nil || c.OAuth.ClientID != "" || c.OAuth.SecretStored || c.OAuth.Registration != "" {
 		t.Fatalf("moved: %+v, %v", c.OAuth, err)
 	}
@@ -488,7 +510,7 @@ func TestTurningOffAMovedConnectorIsNotAMove(t *testing.T) {
 	f := &forgetter{}
 	r := newRegistryWith(t, f)
 	in := fakeInput()
-	c, err := r.Create(ctx, alice, in)
+	c, err := connOf(r.Create(ctx, alice, in))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -519,3 +541,190 @@ func TestTurningOffAMovedConnectorIsNotAMove(t *testing.T) {
 		t.Fatalf("turn on: %v, forgot %v, %+v", err, f.forgot, on.OAuth)
 	}
 }
+
+// checker answers every client check with status and records what it was
+// asked.
+type checker struct {
+	status string
+	asked  []checked
+}
+
+type checked struct{ clientID, tokenURL, secret string }
+
+func (c *checker) CheckClient(_ context.Context, conn connectors.Connector, secret string) string {
+	c.asked = append(c.asked, checked{conn.OAuth.ClientID, conn.OAuth.TokenURL, secret})
+	return c.status
+}
+
+func newCheckedRegistry(t *testing.T, ch *checker) *registry.Registry {
+	t.Helper()
+	key, err := secrets.NewKey()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return registry.New(registry.Config{DB: storetest.New(t), Seal: key, Check: ch})
+}
+
+func staticInput() registry.Input {
+	in := fakeInput()
+	in.AuthorizeURL, in.TokenURL = "https://idp.example.org/authorize", "https://idp.example.org/token"
+	return in
+}
+
+// A client id and secret the vendor rejects are not saved, on create and
+// on update; the stored ones stay.
+func TestAClientTheVendorRejectsIsNotSaved(t *testing.T) {
+	t.Parallel()
+	ch := &checker{status: connectors.ClientRejected}
+	r := newCheckedRegistry(t, ch)
+	_, err := r.Create(ctx, alice, staticInput())
+	if fe := fieldOf(t, err); fe.Field != "oauth.clientSecret" || fe.Code != reasons.MsgConnectorClientRejected {
+		t.Fatalf("create: %v", err)
+	}
+	if len(ch.asked) != 1 || ch.asked[0] != (checked{"client-1", "https://idp.example.org/token", secret}) {
+		t.Fatalf("asked %+v", ch.asked)
+	}
+	if all, _ := r.List(ctx); len(all) != 0 {
+		t.Fatalf("a rejected client was saved: %+v", all)
+	}
+
+	ch.status = connectors.ClientVerified
+	c, err := r.Create(ctx, alice, staticInput())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.OAuth.ClientStatus != connectors.ClientVerified {
+		t.Fatalf("status = %q", c.OAuth.ClientStatus)
+	}
+	ch.status = connectors.ClientRejected
+	in := staticInput()
+	in.ClientID, in.ClientSecret, in.Rev = "client-2", "secret-2", c.Rev
+	_, err = r.Update(ctx, alice, c.ID, in)
+	if fe := fieldOf(t, err); fe.Field != "oauth.clientSecret" || fe.Code != reasons.MsgConnectorClientRejected {
+		t.Fatalf("update: %v", err)
+	}
+	if now, _ := r.Get(ctx, c.ID); now.OAuth.ClientID != "client-1" || now.Rev != c.Rev {
+		t.Fatalf("a refused change was saved: %+v", now.OAuth)
+	}
+	if s, _ := r.ClientSecret(ctx, c.ID); s != secret {
+		t.Fatal("a refused change touched the secret")
+	}
+}
+
+// A check that cannot tell does not block the save; the connector says the
+// client was not verified. A save that changes neither the client nor the
+// secret asks nothing and keeps what is known.
+func TestAClientThatCannotBeCheckedIsSavedUnverified(t *testing.T) {
+	t.Parallel()
+	ch := &checker{status: connectors.ClientUnverified}
+	r := newCheckedRegistry(t, ch)
+	c, err := r.Create(ctx, alice, staticInput())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.OAuth.ClientStatus != connectors.ClientUnverified {
+		t.Fatalf("status = %q", c.OAuth.ClientStatus)
+	}
+	in := staticInput()
+	in.Name, in.ClientSecret, in.Rev = "Renamed", "", c.Rev
+	if c, err = r.Update(ctx, alice, c.ID, in); err != nil {
+		t.Fatal(err)
+	}
+	if len(ch.asked) != 1 || c.OAuth.ClientStatus != connectors.ClientUnverified {
+		t.Fatalf("a rename asked %d times, status %q", len(ch.asked), c.OAuth.ClientStatus)
+	}
+	// A client without a secret (a public client) is checked by its id.
+	ch.status = connectors.ClientVerified
+	if c, err = r.Create(ctx, alice, func() registry.Input { in := staticInput(); in.Slug, in.ClientSecret = "pub", ""; return in }()); err != nil {
+		t.Fatal(err)
+	}
+	if last := ch.asked[len(ch.asked)-1]; last.secret != "" || c.OAuth.ClientStatus != connectors.ClientVerified {
+		t.Fatalf("public client: asked %+v, status %q", last, c.OAuth.ClientStatus)
+	}
+}
+
+// A client a sign-in found rejected stays marked until an admin changes the
+// client id or secret; a mark made on an older revision is dropped.
+func TestAClientRejectedAtASignInStaysMarkedUntilTheClientChanges(t *testing.T) {
+	t.Parallel()
+	ch := &checker{status: connectors.ClientUnverified}
+	r := newCheckedRegistry(t, ch)
+	c, err := connOf(r.Create(ctx, alice, staticInput()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	stale := c
+	in := staticInput()
+	in.Name, in.ClientSecret, in.Rev = "Renamed", "", c.Rev
+	if c, err = connOf(r.Update(ctx, alice, c.ID, in)); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.ClientRejected(ctx, alice, stale); err != nil {
+		t.Fatal(err)
+	}
+	if now, _ := r.Get(ctx, c.ID); now.OAuth.ClientStatus == connectors.ClientRejected {
+		t.Fatal("a mark on an older revision was kept")
+	}
+	if err := r.ClientRejected(ctx, alice, c); err != nil {
+		t.Fatal(err)
+	}
+	if c, _ = r.Get(ctx, c.ID); c.OAuth.ClientStatus != connectors.ClientRejected {
+		t.Fatalf("status = %q, want rejected", c.OAuth.ClientStatus)
+	}
+	// Turning it off and on keeps the mark.
+	in.Enabled, in.Rev = false, c.Rev
+	if c, err = connOf(r.Update(ctx, alice, c.ID, in)); err != nil || c.OAuth.ClientStatus != connectors.ClientRejected {
+		t.Fatalf("after turning off: %q, %v", c.OAuth.ClientStatus, err)
+	}
+	// A new secret is checked again and replaces the mark.
+	ch.status = connectors.ClientVerified
+	in.ClientSecret, in.Rev = "secret-2", c.Rev
+	if c, err = connOf(r.Update(ctx, alice, c.ID, in)); err != nil || c.OAuth.ClientStatus != connectors.ClientVerified {
+		t.Fatalf("after a new secret: %q, %v", c.OAuth.ClientStatus, err)
+	}
+	// No client: nothing to say about one.
+	if err := r.ClientRejected(ctx, alice, c); err != nil {
+		t.Fatal(err)
+	}
+	c, _ = r.Get(ctx, c.ID)
+	in.ClientID, in.ClientSecret, in.Rev = "", "", c.Rev
+	if c, err = connOf(r.Update(ctx, alice, c.ID, in)); err != nil || c.OAuth.ClientStatus != "" {
+		t.Fatalf("after removing the client: %q, %v", c.OAuth.ClientStatus, err)
+	}
+}
+
+// A save says whether it asked the vendor about the client: a client id or
+// secret saved now is asked about, a save that leaves them be is not, and
+// nothing is asked with no client or no checker.
+func TestASaveSaysWhetherItCheckedTheClient(t *testing.T) {
+	t.Parallel()
+	ch := &checker{status: connectors.ClientUnverified}
+	r := newCheckedRegistry(t, ch)
+	c, err := r.Create(ctx, alice, staticInput())
+	if err != nil || !c.ClientChecked {
+		t.Fatalf("create with a client: checked %v, %v", c.ClientChecked, err)
+	}
+	in := staticInput()
+	in.Name, in.ClientSecret, in.Rev = "Renamed", "", c.Rev
+	if c, err = r.Update(ctx, alice, c.ID, in); err != nil || c.ClientChecked {
+		t.Fatalf("a rename: checked %v, %v", c.ClientChecked, err)
+	}
+	in.ClientSecret, in.Rev = "secret-2", c.Rev
+	if c, err = r.Update(ctx, alice, c.ID, in); err != nil || !c.ClientChecked {
+		t.Fatalf("a new secret: checked %v, %v", c.ClientChecked, err)
+	}
+	none := staticInput()
+	none.Slug, none.ClientID, none.ClientSecret = "none", "", ""
+	if c, err = r.Create(ctx, alice, none); err != nil || c.ClientChecked {
+		t.Fatalf("create without a client: checked %v, %v", c.ClientChecked, err)
+	}
+
+	unchecked, _ := newRegistry(t)
+	if c, err = unchecked.Create(ctx, alice, staticInput()); err != nil || c.ClientChecked {
+		t.Fatalf("no checker: checked %v, %v", c.ClientChecked, err)
+	}
+}
+
+// connOf is the connector a save returned, for tests that do not look at
+// whether it checked the client.
+func connOf(s registry.Saved, err error) (connectors.Connector, error) { return s.Connector, err }

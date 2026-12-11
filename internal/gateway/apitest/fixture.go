@@ -407,7 +407,7 @@ func New(t *testing.T, o Options, objs ...any) *Fixture {
 			PublicURL: o.PublicURL, Now: o.Now,
 		})
 		vlt = vault.New(vault.Config{DB: db, Seal: key, OAuth: signIn, Now: o.Now})
-		conns = connreg.New(connreg.Config{DB: db, Seal: key, InternalHosts: o.ConnectorInternalHosts, Connections: vlt})
+		conns = connreg.New(connreg.Config{DB: db, Seal: key, InternalHosts: o.ConnectorInternalHosts, Connections: vlt, Check: signIn})
 		if o.ConnectorTokens == nil {
 			o.ConnectorTokens = vlt
 		}

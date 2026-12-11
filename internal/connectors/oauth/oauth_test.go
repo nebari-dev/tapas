@@ -3,6 +3,7 @@ package oauth_test
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"net"
 	"net/http"
 	"net/url"
@@ -68,7 +69,7 @@ func setup(t *testing.T, o connectorstest.AuthServerOptions, in func(*registry.I
 	if in != nil {
 		in(&input)
 	}
-	if f.conn, err = f.reg.Create(ctx, alice, input); err != nil {
+	if f.conn, err = connOf(f.reg.Create(ctx, alice, input)); err != nil {
 		t.Fatal(err)
 	}
 	f.key = key
@@ -237,7 +238,7 @@ func TestStaticEndpoints(t *testing.T) {
 		AuthorizeURL: f.as.URL + "/authorize", TokenURL: f.as.URL + "/token", RevokeURL: f.as.URL + "/revoke", Rev: f.conn.Rev,
 	}
 	var err error
-	if f.conn, err = f.reg.Update(ctx, alice, f.conn.ID, in); err != nil {
+	if f.conn, err = connOf(f.reg.Update(ctx, alice, f.conn.ID, in)); err != nil {
 		t.Fatal(err)
 	}
 	f.mcp.HideMetadataHint(true)
@@ -270,7 +271,7 @@ func TestACatalogueEntrysAuthorizeParamsAreSent(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	f.conn = conn
+	f.conn = conn.Connector
 	q, back := f.signIn(t, "alice")
 	if q.Get("access_type") != "offline" || q.Get("prompt") != "consent" {
 		t.Fatalf("authorize query %v lacks offline access", q)
@@ -303,7 +304,7 @@ func TestStaticEndpointsWithoutAClientNeedAClient(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := f.svc.Start(ctx, alice, conn, "alice"); !errors.Is(err, connectors.ErrNeedsClient) {
+	if _, err := f.svc.Start(ctx, alice, conn.Connector, "alice"); !errors.Is(err, connectors.ErrNeedsClient) {
 		t.Fatalf("Start = %v, want ErrNeedsClient", err)
 	}
 }
@@ -615,7 +616,7 @@ func TestTheAuthorizationServerIsPinnedAtTheFirstSignIn(t *testing.T) {
 		t.Fatalf("save without the secret = %v", err)
 	}
 	in.ClientSecret = connectorstest.ClientSecret
-	if conn, err = f.reg.Update(ctx, alice, conn.ID, in); err != nil {
+	if conn, err = connOf(f.reg.Update(ctx, alice, conn.ID, in)); err != nil {
 		t.Fatal(err)
 	}
 	u, err := replica.Start(ctx, alice, conn, "carol")
@@ -673,7 +674,7 @@ func TestDiscoveryOfAnInternalHostByName(t *testing.T) {
 		t.Fatal(err)
 	}
 	svc := oauth.New(oauth.Config{DB: db, Seal: key, Clients: reg, HTTP: hc, InternalHosts: internal, PublicURL: publicURL, Now: time.Now})
-	u, err := svc.Start(ctx, alice, conn, "alice")
+	u, err := svc.Start(ctx, alice, conn.Connector, "alice")
 	if err != nil {
 		t.Fatalf("Start: %v", err)
 	}
@@ -695,3 +696,111 @@ func TestDiscoveryOfAnInternalHostByName(t *testing.T) {
 		t.Fatal("the access token is not one the vendor issued for the connector")
 	}
 }
+
+// withStaticEndpoints makes the fixture connector use the fake's endpoints
+// as static ones, so its token endpoint is known before any sign-in.
+func (f *fixture) withStaticEndpoints(t *testing.T) {
+	t.Helper()
+	in := registry.Input{
+		Name: "Fake", URL: f.mcp.URL, Enabled: true,
+		ClientID: connectorstest.ClientID, ClientSecret: connectorstest.ClientSecret, AllowedGroups: []string{"*"},
+		AuthorizeURL: f.as.URL + "/authorize", TokenURL: f.as.URL + "/token", Rev: f.conn.Rev,
+	}
+	var err error
+	if f.conn, err = connOf(f.reg.Update(ctx, alice, f.conn.ID, in)); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// CheckClient asks the token endpoint about a code nobody was given: the
+// vendor answers invalid_client for a client id and secret that do not
+// match, and invalid_grant (the code) for ones that do. Anything else, or
+// no token endpoint known yet, cannot tell.
+func TestCheckClientTellsAWrongSecretFromARightOne(t *testing.T) {
+	t.Parallel()
+	f := setup(t, connectorstest.AuthServerOptions{}, nil)
+	f.withStaticEndpoints(t)
+	if got := f.svc.CheckClient(ctx, f.conn, connectorstest.ClientSecret); got != connectors.ClientVerified {
+		t.Errorf("the right secret = %q, want %q", got, connectors.ClientVerified)
+	}
+	if got := f.svc.CheckClient(ctx, f.conn, "secret-wrong"); got != connectors.ClientRejected {
+		t.Errorf("a wrong secret = %q, want %q", got, connectors.ClientRejected)
+	}
+	other := f.conn
+	other.OAuth.ClientID = "client-unknown"
+	if got := f.svc.CheckClient(ctx, other, connectorstest.ClientSecret); got != connectors.ClientRejected {
+		t.Errorf("an unknown client = %q, want %q", got, connectors.ClientRejected)
+	}
+	if f.as.Exchanges() != 1 {
+		// The two refused before reading the grant are not counted.
+		t.Errorf("exchanges = %d, want 1 (the right secret's, refused for its code)", f.as.Exchanges())
+	}
+	gone := f.conn
+	gone.OAuth.TokenURL = "http://127.0.0.1:1/token"
+	if got := f.svc.CheckClient(ctx, gone, connectorstest.ClientSecret); got != connectors.ClientUnverified {
+		t.Errorf("an unreachable token endpoint = %q, want %q", got, connectors.ClientUnverified)
+	}
+}
+
+// Before the first sign-in a discovered connector's token endpoint is not
+// known: the check cannot be done.
+func TestCheckClientWithoutAKnownTokenEndpointCannotTell(t *testing.T) {
+	t.Parallel()
+	f := setup(t, connectorstest.AuthServerOptions{}, nil)
+	if got := f.svc.CheckClient(ctx, f.conn, connectorstest.ClientSecret); got != connectors.ClientUnverified {
+		t.Fatalf("CheckClient = %q, want %q", got, connectors.ClientUnverified)
+	}
+	if f.as.Exchanges() != 0 {
+		t.Fatalf("exchanges = %d, want none", f.as.Exchanges())
+	}
+}
+
+// A sign-in the vendor refuses with invalid_client marks the connector's
+// client rejected, so admins see it, and logs the connector and the code,
+// never the secret or the code the person brought back.
+func TestASignInWithARejectedClientIsRecordedAndLogged(t *testing.T) {
+	var buf strings.Builder
+	old := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&buf, nil)))
+	t.Cleanup(func() { slog.SetDefault(old) })
+
+	f := setup(t, connectorstest.AuthServerOptions{}, func(in *registry.Input) { in.ClientSecret = "secret-wrong" })
+	_, back := f.signIn(t, "alice")
+	var oe *connectors.OAuthError
+	if _, err := f.complete("alice", completionOf(back)); !errors.As(err, &oe) || oe.Code != "invalid_client" {
+		t.Fatalf("Complete = %v, want invalid_client", err)
+	}
+	if got := f.get(t).OAuth.ClientStatus; got != connectors.ClientRejected {
+		t.Fatalf("client status = %q, want %q", got, connectors.ClientRejected)
+	}
+	log := buf.String()
+	for _, want := range []string{"connector=" + f.conn.ID, "code=invalid_client"} {
+		if !strings.Contains(log, want) {
+			t.Errorf("log %q lacks %q", log, want)
+		}
+	}
+	for _, never := range []string{"secret-wrong", back.Get("code")} {
+		if strings.Contains(log, never) {
+			t.Errorf("log %q holds %q", log, never)
+		}
+	}
+}
+
+// Another refusal (a bad code) says nothing about the client.
+func TestASignInRefusedForItsCodeLeavesTheClientAlone(t *testing.T) {
+	t.Parallel()
+	f := setup(t, connectorstest.AuthServerOptions{}, nil)
+	_, back := f.signIn(t, "alice")
+	c := completionOf(back)
+	c.code = "code-wrong"
+	if _, err := f.complete("alice", c); err == nil {
+		t.Fatal("Complete with a bad code succeeded")
+	}
+	if got := f.get(t).OAuth.ClientStatus; got == connectors.ClientRejected {
+		t.Fatalf("client status = %q after a bad code", got)
+	}
+}
+
+// connOf is the connector a save returned, for tests that do not look at
+// whether it checked the client.
+func connOf(s registry.Saved, err error) (connectors.Connector, error) { return s.Connector, err }

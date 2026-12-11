@@ -85,7 +85,24 @@ type OAuth struct {
 	// authorize endpoint, from the catalogue entry the connector was made
 	// from (Google's access_type=offline).
 	AuthorizeParams map[string]string
+	// ClientStatus is what the vendor last said of the client id and
+	// secret: ClientVerified, ClientUnverified, ClientRejected, or "" when
+	// nothing was asked (no client, or one Tapas registered itself).
+	ClientStatus string
 }
+
+// What the vendor's token endpoint said of a connector's OAuth client.
+const (
+	// ClientVerified: asked about a code nobody was given, it refused the
+	// code (invalid_grant), so it took the client id and secret.
+	ClientVerified = "verified"
+	// ClientUnverified: it could not be asked (no token endpoint known
+	// before the first sign-in, unreachable) or gave another answer.
+	ClientUnverified = "unverified"
+	// ClientRejected: it refused the client id and secret (invalid_client),
+	// at a sign-in. A save it refuses is not stored.
+	ClientRejected = "rejected"
+)
 
 // AuthServer is the authorization server a connector was pinned to when its
 // MCP server's metadata was first read: its issuer and endpoints, whether it

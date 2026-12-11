@@ -1,6 +1,6 @@
 import { ExternalLink, Pencil, Plus, RefreshCw, Trash2 } from 'lucide-react'
 import { useId, useState, type FormEvent, type ReactNode } from 'react'
-import type { AdminConnector, CatalogEntry, ConnectorInput } from '../../../api'
+import type { AdminConnector, CatalogEntry, ConnectorInput, SavedConnector } from '../../../api'
 import { Banner } from '../../../components/Banner'
 import { Button } from '../../../components/Button'
 import { Card } from '../../../components/Card'
@@ -261,7 +261,25 @@ function redirectOf(existing: AdminConnector | undefined, prefix: string | undef
   return SLUG.test(slug) ? { uri: prefix + slug } : { uri: '', needsSlug: true }
 }
 
-const FORM_FIELDS = new Set(['name', 'slug', 'url', 'oauth.clientId', 'oauth.clientSecret', 'scopes', 'allowedGroups'])
+/**
+ * Whether saving d over c needs the client secret pasted again: the server
+ * sends a stored secret only to the client and address it was saved for
+ * (registry.Update), so a new client id, a new address or trusting a moved
+ * sign-in server needs it. An empty client id drops the secret instead, and
+ * so does a move of a client Tapas registered itself: it registers one
+ * again where sign-ins go now.
+ */
+function needsSecret(c: AdminConnector | undefined, d: Draft): boolean {
+  const id = d.clientId.trim()
+  if (!c?.oauth.secretStored || !id) return false
+  if (id !== c.oauth.clientId) return true
+  const moved = d.url.trim() !== c.url || (!!c.oauth.serverMoved && d.enabled)
+  return moved && c.oauth.registration !== 'dynamic'
+}
+
+/** Said after a save whose client id and secret the vendor could not be asked about. */
+const UNVERIFIED =
+  'Saved. The vendor could not be asked whether the client id and secret belong together (its token endpoint is found at the first sign-in, it did not answer, or it gave another answer). The first sign-in will tell.'
 
 function ConnectorForm({
   start,
@@ -276,7 +294,8 @@ function ConnectorForm({
   entry?: CatalogEntry | null
   /** Each connector's redirect address is this followed by its slug. */
   redirectPrefix?: string
-  onDone: () => void
+  /** The form is done; note is what a save has to say, such as that the client could not be checked. */
+  onDone: (note?: string) => void
   /** A save at rev found the connector changed: the page says so, and makes the form again from the fresh copy. */
   onConflict: (msg: string, rev?: string) => void
 }) {
@@ -296,14 +315,19 @@ function ConnectorForm({
   const [opened] = useState(existing)
   const cur = fresh ?? opened
   const reload = useReloadConnectors()
-  const done = () => {
+  const done = (note?: string) => {
     // The list still has the rev from before the refresh.
     if (fresh) reload()
-    onDone()
+    onDone(note)
   }
+  // The client's status is news only when this save asked the vendor.
+  const saved = (c: SavedConnector) => done(c.clientChecked && c.oauth.clientStatus === 'unverified' ? UNVERIFIED : undefined)
   const set = <K extends keyof Draft>(k: K, v: Draft[K]) => setD((x) => ({ ...x, [k]: v }))
   const errs = save.isError && !(existing && isConflict(save.error)) ? fieldErrors(save.error) : { fields: {} as Record<string, string>, other: [] as string[] }
-  const other = [...errs.other, ...Object.entries(errs.fields).filter(([f]) => !FORM_FIELDS.has(f)).map(([, m]) => m)]
+  // A refused save is said at the top too: a message under a field further
+  // down is easy to miss, and the form stays open with nothing saved.
+  const refused = [...errs.other, ...Object.values(errs.fields)]
+  const secretNeeded = needsSecret(cur, d)
   const title = existing ? existing.name : entry ? `Add ${entry.name}` : 'Add a custom connector'
 
   const submit = (e: FormEvent) => {
@@ -311,9 +335,9 @@ function ConnectorForm({
     if (cur)
       update.mutate(
         { id: cur.id, body: inputOf(d, secret, cur.rev) },
-        { onSuccess: done, onError: (err) => isConflict(err) && onConflict(problemText(err), cur.rev) },
+        { onSuccess: saved, onError: (err) => isConflict(err) && onConflict(problemText(err), cur.rev) },
       )
-    else create.mutate(inputOf(d, secret), { onSuccess: onDone })
+    else create.mutate(inputOf(d, secret), { onSuccess: saved })
   }
 
   const err = (f: string) => errs.fields[f] && <span className="hint err">{errs.fields[f]}</span>
@@ -335,9 +359,11 @@ function ConnectorForm({
             )}
           </p>
         )}
-        {other.length > 0 && (
+        {refused.length > 0 && (
           <div className="field">
-            <Banner tone="err" title={other.join(' ')} />
+            <Banner tone="err" title="Not saved">
+              {refused.join(' ')}
+            </Banner>
           </div>
         )}
         <div className="field">
@@ -396,6 +422,12 @@ function ConnectorForm({
           <label htmlFor={ids.id}>OAuth client id</label>
           <input id={ids.id} className="input mono" value={d.clientId} maxLength={512} autoComplete="off" spellCheck={false} onChange={(e) => set('clientId', e.target.value)} />
           <span className="hint">From the OAuth app you made at the vendor. Leave empty when the vendor lets Tapas register itself.</span>
+          {cur?.oauth.clientStatus === 'rejected' && (
+            <span className="hint con-status warn">
+              The vendor rejected this client id and secret at a sign-in (invalid_client). Paste both again from the same OAuth client at the
+              vendor.
+            </span>
+          )}
           {err('oauth.clientId')}
         </div>
         <div className="field">
@@ -407,12 +439,17 @@ function ConnectorForm({
             value={secret}
             maxLength={4096}
             autoComplete="off"
+            required={secretNeeded}
             onChange={(e) => setSecret(e.target.value)}
           />
           <span className="hint">
-            {cur?.oauth.secretStored
-              ? 'A secret is stored, encrypted. Leave this empty to keep it, or paste a new one to replace it.'
-              : 'Stored encrypted and never shown again.'}
+            {secretNeeded
+              ? 'Paste the client secret again: it is required when the client id, the address or the sign-in server changes. A stored secret is only sent where it was saved for.'
+              : cur?.oauth.secretStored && !d.clientId.trim()
+                ? 'With no client id, the stored secret is removed when you save.'
+                : cur?.oauth.secretStored
+                  ? 'A secret is stored, encrypted. Leave this empty to keep it, or paste a new one to replace it.'
+                  : 'Stored encrypted and never shown again.'}
           </span>
           {err('oauth.clientSecret')}
         </div>
@@ -456,7 +493,7 @@ function ConnectorForm({
               Remove connector
             </Button>
           )}
-          <Button variant="ghost" onClick={done}>
+          <Button variant="ghost" onClick={() => done()}>
             Cancel
           </Button>
           <Button type="submit" variant="primary" disabled={save.isPending}>
@@ -473,7 +510,7 @@ function ConnectorForm({
           danger
           busy={remove.isPending}
           error={remove.isError ? remove.error : undefined}
-          onConfirm={() => remove.mutate(existing.id, { onSuccess: done })}
+          onConfirm={() => remove.mutate(existing.id, { onSuccess: () => done() })}
           onCancel={() => setAsking(false)}
         />
       )}
@@ -486,6 +523,9 @@ function ConnectorForm({
 function connectionsOf(c: AdminConnector): { text: string; tone: 'ok' | 'warn' | 'off' } {
   if (c.oauth.serverMoved) {
     return { text: 'Its server now sends sign-ins to another server: nobody can connect until you check and save it', tone: 'warn' }
+  }
+  if (c.oauth.clientStatus === 'rejected') {
+    return { text: 'OAuth client rejected by the vendor at a sign-in: check the client id and secret and save them again', tone: 'warn' }
   }
   const n = c.connections
   return { text: n === 0 ? 'Nobody connected yet' : n === 1 ? '1 person connected' : `${n} people connected`, tone: n > 0 ? 'ok' : 'off' }
@@ -566,9 +606,12 @@ export function AdminConnectors() {
   const [formGen, setFormGen] = useState(0)
   // A save that failed outside the form: a change someone else made first, or a switch in the list.
   const [notice, setNotice] = useState('')
+  // What the last save had to say.
+  const [note, setNote] = useState('')
   const setOpen = (o: Open) => {
     setOpenState(o)
     setNotice('')
+    setNote('')
   }
   if (!admin) return null
   if (q.isError) return <Banner tone="err" title={problemText(q.error)} />
@@ -580,7 +623,10 @@ export function AdminConnectors() {
     setConflictedRev(undefined)
     setFormGen((g) => g + 1)
   }
-  const close = () => setOpen(null)
+  const close = (said?: string) => {
+    setOpen(null)
+    setNote(said ?? '')
+  }
   const rows = listRows(list, cat.data?.items ?? [])
   return (
     <section className="section" aria-label="Connectors">
@@ -593,6 +639,11 @@ export function AdminConnectors() {
       {notice && (
         <div className="section-sm">
           <Banner tone="err" title={notice} />
+        </div>
+      )}
+      {note && (
+        <div className="section-sm">
+          <Banner tone="info" title={note} />
         </div>
       )}
       {cat.isError && (

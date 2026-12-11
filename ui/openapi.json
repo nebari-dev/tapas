@@ -343,6 +343,16 @@
           "clientId": {
             "type": "string"
           },
+          "clientStatus": {
+            "description": "What the vendor's token endpoint last said of the client id and secret: verified when saved; unverified: it could not be asked when saved (no token endpoint known before the first sign-in, unreachable, or another answer); rejected: a sign-in was refused with invalid_client. Saving another client id or secret replaces it; empty: nothing was asked",
+            "enum": [
+              "verified",
+              "unverified",
+              "rejected",
+              ""
+            ],
+            "type": "string"
+          },
           "issuer": {
             "description": "The authorization server sign-ins, refreshes and revocations go to, pinned at the first sign-in (discovered endpoints only)",
             "type": "string"
@@ -5526,6 +5536,104 @@
         ],
         "type": "object"
       },
+      "SavedConnector": {
+        "additionalProperties": false,
+        "properties": {
+          "allowedGroups": {
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "catalogId": {
+            "type": "string"
+          },
+          "clientChecked": {
+            "description": "This save checked the client id and secret at the vendor's token endpoint (a new client id or secret, or a client sent to a new token endpoint); oauth.clientStatus is its answer. False when nothing was asked: the status is what was known before.",
+            "type": "boolean"
+          },
+          "connections": {
+            "description": "How many accounts are connected",
+            "format": "int64",
+            "type": "integer"
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "oauth": {
+            "$ref": "#/components/schemas/AdminOAuth"
+          },
+          "redirectUri": {
+            "description": "This connector's own OAuth redirect address: paste it at the vendor",
+            "type": "string"
+          },
+          "rev": {
+            "type": "string"
+          },
+          "scopes": {
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "slug": {
+            "type": "string"
+          },
+          "toolModes": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object"
+          },
+          "tools": {
+            "description": "The last snapshot of the server's tool list",
+            "items": {
+              "$ref": "#/components/schemas/ToolView"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "updatedAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "url": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "clientChecked",
+          "id",
+          "rev",
+          "catalogId",
+          "slug",
+          "name",
+          "url",
+          "enabled",
+          "oauth",
+          "scopes",
+          "allowedGroups",
+          "toolModes",
+          "tools",
+          "connections",
+          "updatedAt"
+        ],
+        "type": "object"
+      },
       "SavedFile": {
         "additionalProperties": false,
         "properties": {
@@ -8835,7 +8943,7 @@
         ]
       },
       "post": {
-        "description": "With catalogId, what the body leaves out is taken from that catalogue entry. The client secret is stored encrypted and never returned. Each change is on the audit log with the names of the fields, never their values.",
+        "description": "With catalogId, what the body leaves out is taken from that catalogue entry. A client id (with its secret) is checked at the vendor's token endpoint first: one it rejects (invalid_client) is refused with 422 on oauth.clientSecret (oauth.clientId without a secret); when it cannot be asked the connector is saved with oauth.clientStatus unverified. The client secret is stored encrypted and never returned. Each change is on the audit log with the names of the fields, never their values.",
         "operationId": "adminCreateConnector",
         "requestBody": {
           "content": {
@@ -8852,7 +8960,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/AdminConnector"
+                  "$ref": "#/components/schemas/SavedConnector"
                 }
               }
             },
@@ -9161,7 +9269,7 @@
         ]
       },
       "put": {
-        "description": "rev must be the connector's current rev (409 otherwise). A new address (any change), new OAuth endpoints, a new client id, or saving a connector whose authorization server moved (oauth.serverMoved) with enabled true need the client secret again when one is stored, and disconnect everyone who connected; the next sign-in pins the authorization server again.",
+        "description": "rev must be the connector's current rev (409 otherwise). A new address (any change), new OAuth endpoints, a new client id, or saving a connector whose authorization server moved (oauth.serverMoved) with enabled true need the client secret again when one is stored, and disconnect everyone who connected; the next sign-in pins the authorization server again. A new client id or secret, or a client sent to a new token endpoint, is checked as on create.",
         "operationId": "adminUpdateConnector",
         "parameters": [
           {
@@ -9189,7 +9297,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/AdminConnector"
+                  "$ref": "#/components/schemas/SavedConnector"
                 }
               }
             },

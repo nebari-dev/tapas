@@ -132,6 +132,10 @@ export type AdminOAuth = {
     authorizeUrl?: string;
     clientId: string;
     /**
+     * What the vendor's token endpoint last said of the client id and secret: verified when saved; unverified: it could not be asked when saved (no token endpoint known before the first sign-in, unreachable, or another answer); rejected: a sign-in was refused with invalid_client. Saving another client id or secret replaces it; empty: nothing was asked
+     */
+    clientStatus?: 'verified' | 'unverified' | 'rejected' | '';
+    /**
      * The authorization server sign-ins, refreshes and revocations go to, pinned at the first sign-in (discovered endpoints only)
      */
     issuer?: string;
@@ -2131,6 +2135,39 @@ export type RunView = {
     trigger: 'schedule' | 'manual';
 };
 
+export type SavedConnector = {
+    allowedGroups: Array<string> | null;
+    catalogId: string;
+    /**
+     * This save checked the client id and secret at the vendor's token endpoint (a new client id or secret, or a client sent to a new token endpoint); oauth.clientStatus is its answer. False when nothing was asked: the status is what was known before.
+     */
+    clientChecked: boolean;
+    /**
+     * How many accounts are connected
+     */
+    connections: number;
+    enabled: boolean;
+    id: string;
+    name: string;
+    oauth: AdminOAuth;
+    /**
+     * This connector's own OAuth redirect address: paste it at the vendor
+     */
+    redirectUri?: string;
+    rev: string;
+    scopes: Array<string> | null;
+    slug: string;
+    toolModes: {
+        [key: string]: string;
+    };
+    /**
+     * The last snapshot of the server's tool list
+     */
+    tools: Array<ToolView> | null;
+    updatedAt: string;
+    url: string;
+};
+
 export type SavedFile = {
     etag: string;
     modified: string;
@@ -3848,7 +3885,7 @@ export type AdminCreateConnectorResponses = {
     /**
      * Created
      */
-    201: AdminConnector;
+    201: SavedConnector;
 };
 
 export type AdminCreateConnectorResponse = AdminCreateConnectorResponses[keyof AdminCreateConnectorResponses];
@@ -4026,7 +4063,7 @@ export type AdminUpdateConnectorResponses = {
     /**
      * OK
      */
-    200: AdminConnector;
+    200: SavedConnector;
 };
 
 export type AdminUpdateConnectorResponse = AdminUpdateConnectorResponses[keyof AdminUpdateConnectorResponses];

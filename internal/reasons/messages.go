@@ -364,6 +364,7 @@ const (
 	MsgConnectorSignInExpired       MessageCode = "ConnectorSignInExpired"
 	MsgConnectorNeedsOAuthClient    MessageCode = "ConnectorNeedsOAuthClient"
 	MsgConnectorServerMoved         MessageCode = "ConnectorServerMoved"
+	MsgConnectorClientRejected      MessageCode = "ConnectorClientRejected"
 	MsgConnectorToolNotFound        MessageCode = "ConnectorToolNotFound"
 	MsgConnectorCallChanged         MessageCode = "ConnectorCallChanged"
 	MsgConnectorForAgents           MessageCode = "ConnectorForAgents"
@@ -805,6 +806,7 @@ var messages = map[MessageCode]string{
 	MsgConnectorSignInExpired:       "This sign-in has expired or was already used. Start connecting again.",
 	MsgConnectorNeedsOAuthClient:    "This connector needs an OAuth client: create one at the vendor with the redirect address shown here, then paste its client id and secret.",
 	MsgConnectorServerMoved:         "This connector's server now sends sign-ins to another authorization server, so nobody can connect it until an admin checks it and saves the connector again.",
+	MsgConnectorClientRejected:      "The vendor rejected this OAuth client id and secret (invalid_client): they do not belong together. Copy both again from the same OAuth client at the vendor.",
 	MsgConnectorToolNotFound:        "No such tool.",
 	MsgConnectorCallChanged:         "The connector was changed after this was asked, so the call was not made. Ask again.",
 	MsgConnectorForAgents:           "Connector tools are called by agents, through Tapas's MCP endpoint, not from the browser.",

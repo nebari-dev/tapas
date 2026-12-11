@@ -181,6 +181,7 @@ type Connector struct {
 	OauthServer             string
 	OauthServerMoved        bool
 	OauthAuthorizeParams    string
+	OauthClientStatus       string
 }
 
 type ConnectorConnection struct {
