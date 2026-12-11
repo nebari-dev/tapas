@@ -197,7 +197,7 @@ func TestConnectedAccountsThroughMCP(t *testing.T) {
 	if res.IsError || text != `{"n":1}` {
 		t.Fatalf("alice's echo: %v %q", res.IsError, text)
 	}
-	stored, err := f.Vault.Token(ctx, conn, apitest.LocalAlice())
+	stored, err := f.Vault.Token(ctx, conn.Connector, apitest.LocalAlice())
 	if err != nil {
 		t.Fatal(err)
 	}

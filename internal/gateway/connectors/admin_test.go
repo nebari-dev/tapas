@@ -23,6 +23,7 @@ type adminConnector struct {
 	Scopes, AllowedGroups []string
 	ToolModes             map[string]string
 	RedirectURI           string
+	ClientChecked         bool
 }
 
 type problemJSON struct {
@@ -218,5 +219,33 @@ func TestConnectorChangesAreForBrowserSessionsOnly(t *testing.T) {
 	got, err := f.Db.Connectors().Get(context.Background(), c.ID)
 	if err != nil || got.Rev != c.Rev || got.ToolModes["post"] != "write" {
 		t.Fatalf("a token's change was stored: %+v, %v", got, err)
+	}
+}
+
+// The answer to a save says whether the client was asked about at the
+// vendor (here unverified: the fixture reaches no vendor). A read says
+// nothing of a check.
+func TestASaveAnswersWhetherTheClientWasChecked(t *testing.T) {
+	t.Parallel()
+	f := fixture(t, true)
+	admin := f.Session(apitest.AdminID, "javo-admins")
+	w := f.Do("POST", "/api/admin/connectors", fakeBody, admin)
+	c := apitest.Decode[adminConnector](t, w)
+	if w.Code != http.StatusCreated || !c.ClientChecked || c.OAuth.ClientStatus != "unverified" {
+		t.Fatalf("create: %d %s", w.Code, w.Body)
+	}
+	if strings.Contains(f.Do("GET", "/api/admin/connectors/"+c.ID, "", admin).Body.String(), "clientChecked") {
+		t.Fatal("a read says whether a client was checked")
+	}
+	rename := strings.Replace(strings.Replace(fakeBody, `"clientSecret":"`+secret+`"`, `"clientSecret":""`, 1), `"name":"Fake"`, `"name":"Renamed","rev":"`+c.Rev+`"`, 1)
+	w = f.Do("PUT", "/api/admin/connectors/"+c.ID, rename, admin)
+	u := apitest.Decode[adminConnector](t, w)
+	if w.Code != http.StatusOK || u.ClientChecked || u.OAuth.ClientStatus != "unverified" {
+		t.Fatalf("a rename: %d %s", w.Code, w.Body)
+	}
+	newSecret := strings.Replace(fakeBody, `"name":"Fake"`, `"name":"Fake","rev":"`+u.Rev+`"`, 1)
+	w = f.Do("PUT", "/api/admin/connectors/"+c.ID, newSecret, admin)
+	if w.Code != http.StatusOK || !apitest.Decode[adminConnector](t, w).ClientChecked {
+		t.Fatalf("a new secret: %d %s", w.Code, w.Body)
 	}
 }

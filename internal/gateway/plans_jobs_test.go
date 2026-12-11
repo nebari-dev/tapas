@@ -111,7 +111,7 @@ func newJobPlansWith(t *testing.T, jobPlansOn bool) *jobPlans {
 	bob := apitest.PersonID("bob")
 	return &jobPlans{
 		mcpFixture: &mcpFixture{Fixture: f, url: s.URL, alice: cookie},
-		conn:       conn,
+		conn:       conn.Connector,
 		pi:         appToken(piApp, "pi"), mo: appToken(moApp, "mo"), app: appToken(plain, "agent"),
 		jobAPI:     mint(token.Token{Name: "job reports", Owner: alice, Scope: token.ScopeReadWrite, Job: reports.ID}),
 		jobConns:   mint(token.Token{Name: "reports.job-connectors", Owner: alice, Scope: token.ScopeConnectors, Job: reports.ID}),

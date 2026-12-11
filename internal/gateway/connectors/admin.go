@@ -106,6 +106,13 @@ type AdminConnector struct {
 	UpdatedAt     time.Time         `json:"updatedAt"`
 }
 
+// SavedConnector is the answer to a create or update: the connector, and
+// whether the save asked the vendor about its client.
+type SavedConnector struct {
+	AdminConnector
+	ClientChecked bool `json:"clientChecked" doc:"This save checked the client id and secret at the vendor's token endpoint (a new client id or secret, or a client sent to a new token endpoint); oauth.clientStatus is its answer. False when nothing was asked: the status is what was known before."`
+}
+
 // CatalogEntry is one entry of the built-in catalogue.
 type CatalogEntry struct {
 	ID             string            `json:"id"`
@@ -135,9 +142,11 @@ type listOutput struct {
 
 type connectorOutput struct{ Body AdminConnector }
 
+type savedOutput struct{ Body SavedConnector }
+
 type createOutput struct {
 	Status int
-	Body   AdminConnector
+	Body   SavedConnector
 }
 
 type idInput struct {
@@ -214,11 +223,11 @@ func (a *API) Register(api huma.API) {
 		if err != nil {
 			return nil, failed("add the connector", err, in.Body.Slug)
 		}
-		v, err := a.adminView(ctx, c)
+		v, err := a.adminView(ctx, c.Connector)
 		if err != nil {
 			return nil, err
 		}
-		return &createOutput{Status: http.StatusCreated, Body: v}, nil
+		return &createOutput{Status: http.StatusCreated, Body: SavedConnector{v, c.ClientChecked}}, nil
 	})
 
 	authn.RegisterAdmin(api, a.Roles, huma.Operation{
@@ -245,7 +254,7 @@ func (a *API) Register(api huma.API) {
 		Description: "rev must be the connector's current rev (409 otherwise). A new address (any change), new OAuth endpoints, a new client id, or saving a connector whose authorization server moved (oauth.serverMoved) with enabled true need the client secret again when one is stored, and disconnect everyone who connected; the next sign-in pins the authorization server again. A new client id or secret, or a client sent to a new token endpoint, is checked as on create.",
 		Errors:      []int{http.StatusNotFound, http.StatusConflict, http.StatusUnprocessableEntity},
 		Security:    authn.SessionOnly,
-	}, func(ctx context.Context, in *updateInput) (*connectorOutput, error) {
+	}, func(ctx context.Context, in *updateInput) (*savedOutput, error) {
 		if a.Registry == nil {
 			return nil, off()
 		}
@@ -256,11 +265,11 @@ func (a *API) Register(api huma.API) {
 		if err != nil {
 			return nil, failed("change the connector", err, "")
 		}
-		v, err := a.adminView(ctx, c)
+		v, err := a.adminView(ctx, c.Connector)
 		if err != nil {
 			return nil, err
 		}
-		return &connectorOutput{Body: v}, nil
+		return &savedOutput{Body: SavedConnector{v, c.ClientChecked}}, nil
 	})
 
 	authn.RegisterAdmin(api, a.Roles, huma.Operation{

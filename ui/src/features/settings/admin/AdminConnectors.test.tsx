@@ -376,16 +376,17 @@ describe('Connectors (admin)', () => {
     expect(within(form).getByText(/The vendor rejected this client id and secret at a sign-in/)).toBeTruthy()
   })
 
-  it('says a client saved now could not be checked at the vendor, and not after a save that kept the client', async () => {
-    const m = api({
-      'PUT /api/admin/connectors/c-1': (c: Call) => ({
-        body: { ...chat, ...(c.body as object), rev: 'r-2', oauth: { ...chat.oauth, clientStatus: 'unverified' } },
-      }),
+  it('says the client could not be checked only when the server says this save checked it', async () => {
+    // The first save sends a new secret but the server asked nothing (no
+    // checker); the second only renames but the server asked the vendor.
+    const answer = (clientChecked: boolean) => (c: Call) => ({
+      body: { ...chat, ...(c.body as object), rev: 'r-2', oauth: { ...chat.oauth, clientStatus: 'unverified' }, clientChecked },
     })
+    const m = api({ 'PUT /api/admin/connectors/c-1': [answer(false), answer(true)] })
     renderApp('/settings/connectors')
     await userEvent.click(await screen.findByRole('button', { name: 'Edit Team chat' }))
     let form = await screen.findByRole('form', { name: 'Team chat' })
-    await userEvent.type(within(form).getByLabelText('Name'), ' 2')
+    await userEvent.type(within(form).getByLabelText('OAuth client secret'), 'secret-2')
     await userEvent.click(within(form).getByRole('button', { name: 'Save' }))
     await vi.waitFor(() => expect(m.count('PUT', '/api/admin/connectors/c-1')).toBe(1))
     await vi.waitFor(() => expect(screen.queryByRole('form', { name: 'Team chat' })).toBeNull())
@@ -393,7 +394,7 @@ describe('Connectors (admin)', () => {
 
     await userEvent.click(await screen.findByRole('button', { name: 'Edit Team chat' }))
     form = await screen.findByRole('form', { name: 'Team chat' })
-    await userEvent.type(within(form).getByLabelText('OAuth client secret'), 'secret-2')
+    await userEvent.type(within(form).getByLabelText('Name'), ' 2')
     await userEvent.click(within(form).getByRole('button', { name: 'Save' }))
     await vi.waitFor(() => expect(m.count('PUT', '/api/admin/connectors/c-1')).toBe(2))
     expect((await screen.findByRole('status', { name: /could not be asked/ })).textContent).toContain('Saved')
@@ -404,7 +405,7 @@ describe('Connectors (admin)', () => {
     api({
       'GET /api/admin/connectors': { body: { items: [moved, wiki] } },
       'PUT /api/admin/connectors/c-1': (c: Call) => ({
-        body: { ...moved, ...(c.body as object), rev: 'r-2', oauth: { ...chat.oauth, secretStored: false, clientStatus: 'unverified' } },
+        body: { ...moved, ...(c.body as object), rev: 'r-2', oauth: { ...chat.oauth, secretStored: false, clientStatus: 'unverified' }, clientChecked: true },
       }),
     })
     renderApp('/settings/connectors')

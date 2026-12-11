@@ -50,7 +50,7 @@ func newWritesFixture(t *testing.T) *writesFixture {
 	if err != nil {
 		t.Fatal(err)
 	}
-	f.conn = conn
+	f.conn = conn.Connector
 	return f
 }
 

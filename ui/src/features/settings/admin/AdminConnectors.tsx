@@ -1,6 +1,6 @@
 import { ExternalLink, Pencil, Plus, RefreshCw, Trash2 } from 'lucide-react'
 import { useId, useState, type FormEvent, type ReactNode } from 'react'
-import type { AdminConnector, CatalogEntry, ConnectorInput } from '../../../api'
+import type { AdminConnector, CatalogEntry, ConnectorInput, SavedConnector } from '../../../api'
 import { Banner } from '../../../components/Banner'
 import { Button } from '../../../components/Button'
 import { Card } from '../../../components/Card'
@@ -320,12 +320,8 @@ function ConnectorForm({
     if (fresh) reload()
     onDone(note)
   }
-  // The server asks the vendor about a client id or secret saved now (or one
-  // sent to a new address); what it said of an unchanged one is not news.
-  const clientSaved =
-    !!d.clientId.trim() &&
-    (!cur || !!secret || d.clientId.trim() !== cur.oauth.clientId || d.url.trim() !== cur.url || (!!cur.oauth.serverMoved && d.enabled))
-  const saved = (c: AdminConnector) => done(clientSaved && c.oauth.clientStatus === 'unverified' ? UNVERIFIED : undefined)
+  // The client's status is news only when this save asked the vendor.
+  const saved = (c: SavedConnector) => done(c.clientChecked && c.oauth.clientStatus === 'unverified' ? UNVERIFIED : undefined)
   const set = <K extends keyof Draft>(k: K, v: Draft[K]) => setD((x) => ({ ...x, [k]: v }))
   const errs = save.isError && !(existing && isConflict(save.error)) ? fieldErrors(save.error) : { fields: {} as Record<string, string>, other: [] as string[] }
   // A refused save is said at the top too: a message under a field further

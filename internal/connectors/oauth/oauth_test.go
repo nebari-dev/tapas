@@ -69,7 +69,7 @@ func setup(t *testing.T, o connectorstest.AuthServerOptions, in func(*registry.I
 	if in != nil {
 		in(&input)
 	}
-	if f.conn, err = f.reg.Create(ctx, alice, input); err != nil {
+	if f.conn, err = connOf(f.reg.Create(ctx, alice, input)); err != nil {
 		t.Fatal(err)
 	}
 	f.key = key
@@ -238,7 +238,7 @@ func TestStaticEndpoints(t *testing.T) {
 		AuthorizeURL: f.as.URL + "/authorize", TokenURL: f.as.URL + "/token", RevokeURL: f.as.URL + "/revoke", Rev: f.conn.Rev,
 	}
 	var err error
-	if f.conn, err = f.reg.Update(ctx, alice, f.conn.ID, in); err != nil {
+	if f.conn, err = connOf(f.reg.Update(ctx, alice, f.conn.ID, in)); err != nil {
 		t.Fatal(err)
 	}
 	f.mcp.HideMetadataHint(true)
@@ -271,7 +271,7 @@ func TestACatalogueEntrysAuthorizeParamsAreSent(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	f.conn = conn
+	f.conn = conn.Connector
 	q, back := f.signIn(t, "alice")
 	if q.Get("access_type") != "offline" || q.Get("prompt") != "consent" {
 		t.Fatalf("authorize query %v lacks offline access", q)
@@ -304,7 +304,7 @@ func TestStaticEndpointsWithoutAClientNeedAClient(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := f.svc.Start(ctx, alice, conn, "alice"); !errors.Is(err, connectors.ErrNeedsClient) {
+	if _, err := f.svc.Start(ctx, alice, conn.Connector, "alice"); !errors.Is(err, connectors.ErrNeedsClient) {
 		t.Fatalf("Start = %v, want ErrNeedsClient", err)
 	}
 }
@@ -616,7 +616,7 @@ func TestTheAuthorizationServerIsPinnedAtTheFirstSignIn(t *testing.T) {
 		t.Fatalf("save without the secret = %v", err)
 	}
 	in.ClientSecret = connectorstest.ClientSecret
-	if conn, err = f.reg.Update(ctx, alice, conn.ID, in); err != nil {
+	if conn, err = connOf(f.reg.Update(ctx, alice, conn.ID, in)); err != nil {
 		t.Fatal(err)
 	}
 	u, err := replica.Start(ctx, alice, conn, "carol")
@@ -674,7 +674,7 @@ func TestDiscoveryOfAnInternalHostByName(t *testing.T) {
 		t.Fatal(err)
 	}
 	svc := oauth.New(oauth.Config{DB: db, Seal: key, Clients: reg, HTTP: hc, InternalHosts: internal, PublicURL: publicURL, Now: time.Now})
-	u, err := svc.Start(ctx, alice, conn, "alice")
+	u, err := svc.Start(ctx, alice, conn.Connector, "alice")
 	if err != nil {
 		t.Fatalf("Start: %v", err)
 	}
@@ -707,7 +707,7 @@ func (f *fixture) withStaticEndpoints(t *testing.T) {
 		AuthorizeURL: f.as.URL + "/authorize", TokenURL: f.as.URL + "/token", Rev: f.conn.Rev,
 	}
 	var err error
-	if f.conn, err = f.reg.Update(ctx, alice, f.conn.ID, in); err != nil {
+	if f.conn, err = connOf(f.reg.Update(ctx, alice, f.conn.ID, in)); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -800,3 +800,7 @@ func TestASignInRefusedForItsCodeLeavesTheClientAlone(t *testing.T) {
 		t.Fatalf("client status = %q after a bad code", got)
 	}
 }
+
+// connOf is the connector a save returned, for tests that do not look at
+// whether it checked the client.
+func connOf(s registry.Saved, err error) (connectors.Connector, error) { return s.Connector, err }

@@ -94,34 +94,43 @@ const (
 
 func secretAD(id string) []byte { return connectors.SealContext(table, id, secretColumn) }
 
+// Saved is a connector as a create or update saved it, and whether the save
+// asked the vendor about its client id and secret (ClientChecked):
+// OAuth.ClientStatus is news only then.
+type Saved struct {
+	connectors.Connector
+	ClientChecked bool
+}
+
 // Create validates in and stores it as a new connector. With a CatalogID,
 // what in leaves empty is taken from that catalogue entry. A refused field
 // is a *connectors.FieldError, a taken slug store.ErrExists.
-func (r *Registry) Create(ctx context.Context, actor model.Actor, in Input) (connectors.Connector, error) {
+func (r *Registry) Create(ctx context.Context, actor model.Actor, in Input) (Saved, error) {
 	var params map[string]string
 	if in.CatalogID != "" {
 		e, ok := catalog.Get(in.CatalogID)
 		if !ok {
-			return connectors.Connector{}, &connectors.FieldError{Field: "catalogId", Code: reasons.MsgConnectorCatalogUnknown}
+			return Saved{}, &connectors.FieldError{Field: "catalogId", Code: reasons.MsgConnectorCatalogUnknown}
 		}
 		in, params = fill(in, e), e.AuthorizeParams
 	}
 	next := connectorOf(in)
 	if err := next.Validate(r.c.InternalHosts); err != nil {
-		return connectors.Connector{}, err
+		return Saved{}, err
 	}
 	if in.ClientSecret != "" && in.ClientID == "" {
-		return connectors.Connector{}, needsClient()
+		return Saved{}, needsClient()
 	}
 	row := rowOf(next, store.Connector{})
 	row.OAuthAuthorizeParams = params
+	checked := false
 	if in.ClientID != "" {
 		row.OAuthRegistration = connectors.RegistrationStatic
-		status, err := r.checkClient(ctx, row, in.ClientSecret)
+		status, ok, err := r.checkClient(ctx, row, in.ClientSecret)
 		if err != nil {
-			return connectors.Connector{}, err
+			return Saved{}, err
 		}
-		row.OAuthClientStatus = status
+		row.OAuthClientStatus, checked = status, ok
 	}
 	created, err := r.c.DB.Connectors().Create(ctx, actor, row, func(id string) ([]byte, error) {
 		if in.ClientSecret == "" {
@@ -130,9 +139,9 @@ func (r *Registry) Create(ctx context.Context, actor model.Actor, in Input) (con
 		return r.c.Seal.Encrypt([]byte(in.ClientSecret), secretAD(id))
 	})
 	if err != nil {
-		return connectors.Connector{}, err
+		return Saved{}, err
 	}
-	return viewOf(created), nil
+	return Saved{viewOf(created), checked}, nil
 }
 
 // fill is in with what it leaves empty taken from e.
@@ -185,13 +194,13 @@ func (r *Registry) ListEnabled(ctx context.Context) ([]connectors.Connector, err
 // when there is none). The names of the changed fields go on the audit log.
 // A new address, new OAuth endpoints or a new client id need the client
 // secret again when one is stored, and drop what people connected.
-func (r *Registry) Update(ctx context.Context, actor model.Actor, id string, in Input) (connectors.Connector, error) {
+func (r *Registry) Update(ctx context.Context, actor model.Actor, id string, in Input) (Saved, error) {
 	prev, err := r.c.DB.Connectors().Get(ctx, id)
 	if err != nil {
-		return connectors.Connector{}, err
+		return Saved{}, err
 	}
 	if prev.Rev != in.Rev {
-		return connectors.Connector{}, store.ErrConflict
+		return Saved{}, store.ErrConflict
 	}
 	in.Slug, in.CatalogID = prev.Slug, prev.CatalogID
 	// Any change of the address is a move, even of its path or case: the
@@ -210,7 +219,7 @@ func (r *Registry) Update(ctx context.Context, actor model.Actor, id string, in 
 	}
 	next := connectorOf(in)
 	if err := next.Validate(r.c.InternalHosts); err != nil {
-		return connectors.Connector{}, err
+		return Saved{}, err
 	}
 	row := rowOf(next, prev)
 	if moved {
@@ -222,31 +231,32 @@ func (r *Registry) Update(ctx context.Context, actor model.Actor, id string, in 
 	switch {
 	case in.ClientSecret != "":
 		if in.ClientID == "" {
-			return connectors.Connector{}, needsClient()
+			return Saved{}, needsClient()
 		}
 		sealed, err := r.c.Seal.Encrypt([]byte(in.ClientSecret), secretAD(id))
 		if err != nil {
-			return connectors.Connector{}, fmt.Errorf("seal the client secret: %w", err)
+			return Saved{}, fmt.Errorf("seal the client secret: %w", err)
 		}
 		row.OAuthClientSecretSealed, row.OAuthRegistration, secretChanged = sealed, connectors.RegistrationStatic, true
 	case in.ClientID == "":
 		row.OAuthClientSecretSealed, row.OAuthRegistration, secretChanged = nil, "", prev.OAuthClientSecretSealed != nil
 	case prev.OAuthClientSecretSealed != nil && (moved || newClient):
-		return connectors.Connector{}, &connectors.FieldError{Field: "oauth.clientSecret", Code: reasons.MsgConnectorSecretForNewAddress}
+		return Saved{}, &connectors.FieldError{Field: "oauth.clientSecret", Code: reasons.MsgConnectorSecretForNewAddress}
 	case newClient:
 		row.OAuthRegistration = connectors.RegistrationStatic
 	}
 	// A client id or secret saved now is asked about again, as is one sent
 	// to another token endpoint; what was known of the old one goes.
+	checked := false
 	switch {
 	case in.ClientID == "":
 		row.OAuthClientStatus = ""
 	case newClient || secretChanged || moved:
-		status, err := r.checkClient(ctx, row, in.ClientSecret)
+		status, ok, err := r.checkClient(ctx, row, in.ClientSecret)
 		if err != nil {
-			return connectors.Connector{}, err
+			return Saved{}, err
 		}
-		row.OAuthClientStatus = status
+		row.OAuthClientStatus, checked = status, ok
 	}
 	// A stored token must never be sent to a host other than the one it
 	// was issued for, nor used under another client. They are revoked where
@@ -255,22 +265,22 @@ func (r *Registry) Update(ctx context.Context, actor model.Actor, id string, in 
 	if !moved && !newClient {
 		saved, err := r.c.DB.Connectors().Update(ctx, actor, row, changedFields(prev, row, secretChanged))
 		if err != nil {
-			return connectors.Connector{}, err
+			return Saved{}, err
 		}
-		return viewOf(saved), nil
+		return Saved{viewOf(saved), checked}, nil
 	}
 	revoke, err := r.revoker(ctx, viewOf(prev))
 	if err != nil {
-		return connectors.Connector{}, err
+		return Saved{}, err
 	}
 	// Move deletes every connection in the same transaction, one stored
 	// since they were read (a sign-in that finished meanwhile) too.
 	saved, err := r.c.DB.Connectors().Move(ctx, actor, row, changedFields(prev, row, secretChanged))
 	if err != nil {
-		return connectors.Connector{}, err
+		return Saved{}, err
 	}
 	revoke(ctx, actor)
-	return viewOf(saved), nil
+	return Saved{viewOf(saved), checked}, nil
 }
 
 // Delete removes the connector with id and what people connected to it
@@ -334,21 +344,22 @@ func (r *Registry) ClientRejected(ctx context.Context, actor model.Actor, c conn
 	return r.c.DB.Connectors().ClientRejected(ctx, actor, c.ID, c.Rev)
 }
 
-// checkClient is what the vendor says of row's client with secret; a
-// client it rejects is a field error and is not saved.
-func (r *Registry) checkClient(ctx context.Context, row store.Connector, secret string) (string, error) {
+// checkClient is what the vendor says of row's client with secret, and
+// whether it was asked (not without a checker); a client it rejects is a
+// field error and is not saved.
+func (r *Registry) checkClient(ctx context.Context, row store.Connector, secret string) (string, bool, error) {
 	if r.c.Check == nil {
-		return "", nil
+		return "", false, nil
 	}
 	status := r.c.Check.CheckClient(ctx, viewOf(row), secret)
 	if status != connectors.ClientRejected {
-		return status, nil
+		return status, true, nil
 	}
 	field := "oauth.clientId"
 	if secret != "" {
 		field = "oauth.clientSecret"
 	}
-	return "", &connectors.FieldError{Field: field, Code: reasons.MsgConnectorClientRejected}
+	return "", false, &connectors.FieldError{Field: field, Code: reasons.MsgConnectorClientRejected}
 }
 
 // Pin pins the authorization server s on c, which has none, when c.Rev is

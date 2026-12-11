@@ -5536,6 +5536,104 @@
         ],
         "type": "object"
       },
+      "SavedConnector": {
+        "additionalProperties": false,
+        "properties": {
+          "allowedGroups": {
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "catalogId": {
+            "type": "string"
+          },
+          "clientChecked": {
+            "description": "This save checked the client id and secret at the vendor's token endpoint (a new client id or secret, or a client sent to a new token endpoint); oauth.clientStatus is its answer. False when nothing was asked: the status is what was known before.",
+            "type": "boolean"
+          },
+          "connections": {
+            "description": "How many accounts are connected",
+            "format": "int64",
+            "type": "integer"
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "oauth": {
+            "$ref": "#/components/schemas/AdminOAuth"
+          },
+          "redirectUri": {
+            "description": "This connector's own OAuth redirect address: paste it at the vendor",
+            "type": "string"
+          },
+          "rev": {
+            "type": "string"
+          },
+          "scopes": {
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "slug": {
+            "type": "string"
+          },
+          "toolModes": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object"
+          },
+          "tools": {
+            "description": "The last snapshot of the server's tool list",
+            "items": {
+              "$ref": "#/components/schemas/ToolView"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "updatedAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "url": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "clientChecked",
+          "id",
+          "rev",
+          "catalogId",
+          "slug",
+          "name",
+          "url",
+          "enabled",
+          "oauth",
+          "scopes",
+          "allowedGroups",
+          "toolModes",
+          "tools",
+          "connections",
+          "updatedAt"
+        ],
+        "type": "object"
+      },
       "SavedFile": {
         "additionalProperties": false,
         "properties": {
@@ -8862,7 +8960,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/AdminConnector"
+                  "$ref": "#/components/schemas/SavedConnector"
                 }
               }
             },
@@ -9199,7 +9297,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/AdminConnector"
+                  "$ref": "#/components/schemas/SavedConnector"
                 }
               }
             },
