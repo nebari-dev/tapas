@@ -434,7 +434,27 @@ type AICfg struct {
 	// Agent is the model coding-agent apps (templates with agentModel) use
 	// through the gateway, with the admin's key.
 	Agent AIAgentCfg `json:"agent"`
+	// Identity is shared (default: one key for everyone) or person (each
+	// person's own model access, through the pack's key manager).
+	Identity string `json:"identity"`
+	// Person configures person mode; read only when Identity is person.
+	Person AIPersonCfg `json:"person"`
 }
+
+// AIPersonCfg configures ai.identity: person.
+type AIPersonCfg struct {
+	// Service is the agentTokens.services entry whose audience the model
+	// endpoint and the key manager both accept.
+	Service string `json:"service"`
+	// KeyManagerURL is the base URL of the pack's key manager API.
+	KeyManagerURL string `json:"keyManagerURL"`
+	// HiddenModels are exact model ids never offered in chat or to agents
+	// and never picked as a default.
+	HiddenModels []string `json:"hiddenModels"`
+}
+
+// PersonMode reports whether each person's own model access is used.
+func (c AICfg) PersonMode() bool { return c.Identity == "person" }
 
 // AIAgentCfg configures the coding agents' model endpoint.
 type AIAgentCfg struct {
@@ -1052,6 +1072,9 @@ func (p *Platform) applyDefaults() {
 	p.Branding.applyDefaults()
 	p.Limits.applyDefaults()
 	p.AgentTokens.applyDefaults()
+	if p.AI.Identity == "" {
+		p.AI.Identity = "shared"
+	}
 	if p.Backup.S3 != nil {
 		p.Backup.S3.applyDefaults()
 	}
@@ -1209,6 +1232,37 @@ func (p Platform) Validate() error {
 		} else if msgs := validation.IsDNS1123Label(ns); len(msgs) > 0 {
 			bad("memory.apiKeySecret.namespace", "%q is not a valid namespace name: %s", ns, strings.Join(msgs, "; "))
 		}
+	}
+	switch p.AI.Identity {
+	case "shared":
+	case "person":
+		a := p.AI
+		if a.Provider != "openai" {
+			bad("ai.provider", "must be openai with ai.identity person: the pack's endpoint speaks the OpenAI format")
+		}
+		if a.BaseURL == "" {
+			bad("ai.baseURL", "required with ai.identity person: it is the pack's internal endpoint")
+		}
+		if !p.AgentTokens.Enabled {
+			bad("agentTokens.enabled", "required with ai.identity person: the pack is called with a token the broker mints")
+		} else {
+			found := false
+			for _, s := range p.AgentTokens.Services {
+				found = found || s.Name == a.Person.Service
+			}
+			if !found {
+				bad("ai.person.service", "must name an entry of agentTokens.services: the broker mints the pack's token from it")
+			}
+		}
+		if u, err := url.Parse(a.Person.KeyManagerURL); a.Person.KeyManagerURL == "" || err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" {
+			bad("ai.person.keyManagerURL", "needs the key manager's http or https address with a host (the value is not shown: it may hold a credential)")
+		} else if u.User != nil {
+			bad("ai.person.keyManagerURL", "must not carry a user name or password")
+		} else if strings.ContainsAny(a.Person.KeyManagerURL, "?#") {
+			bad("ai.person.keyManagerURL", "must be the key manager's address only, without a query or fragment (the value is not shown: it may hold a token)")
+		}
+	default:
+		bad("ai.identity", "must be shared or person, got %q", p.AI.Identity)
 	}
 	if f := p.Frames; f.Enabled {
 		if u, err := url.Parse(f.URL); f.URL == "" || err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" {

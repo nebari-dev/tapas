@@ -754,6 +754,21 @@ config:
       template: pi
       # The largest request an agent may send (its whole conversation).
       maxRequestBytes: 8388608
+    # Whose model access the calls use: shared (default) is the one key above
+    # for everyone; person gives each person their own access through the
+    # pack's key manager. Person mode needs provider openai, baseURL (the
+    # pack's internal endpoint), agentTokens.enabled, and the settings below.
+    # identity: shared
+    # person:
+    #   # The agentTokens.services entry the model endpoint and the key
+    #   # manager both accept.
+    #   service: llm
+    #   # The key manager's http or https address, without credentials, a
+    #   # query or a fragment.
+    #   keyManagerURL: http://key-manager.llm.svc:8080
+    #   # Exact model ids never offered in chat or to agents (an embeddings
+    #   # model, for example) and never picked as a default.
+    #   hiddenModels: []
   # Coding-agent apps (pi, Claude Code). allowTrusted lets an owner, in the
   # browser, let their agent act without asking for up to 24 hours (8 by
   # default): its own token then does everything the owner may do with a

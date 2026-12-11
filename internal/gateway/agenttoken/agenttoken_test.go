@@ -1687,3 +1687,25 @@ func TestMovedTokenDeleteFailsAfterFinalAnswer(t *testing.T) {
 		})
 	}
 }
+
+// agent_kind is the kind of the request's agent: session, token and job join
+// app and approval, and the broker logs each as it is.
+func TestTokenLogsEachAgentKind(t *testing.T) {
+	for _, kind := range []string{AgentApp, AgentApproval, AgentSession, AgentToken, AgentJob} {
+		t.Run(kind, func(t *testing.T) {
+			logs := captureLogs(t)
+			f := newFixture(t)
+			f.collect("ada", "off-ada")
+			f.m.script(mintStep{m: minted("svc-ada", "off-ada-2")})
+			r := req("ada")
+			r.Agent = Agent{Kind: kind}
+			if _, err := f.b.Token(context.Background(), r); err != nil {
+				t.Fatal(err)
+			}
+			lines := logs.lines("agent_token.issued")
+			if len(lines) != 1 || !strings.Contains(lines[0], "agent_kind="+kind+" ") {
+				t.Fatalf("issued lines %q, want one with agent_kind=%s", lines, kind)
+			}
+		})
+	}
+}

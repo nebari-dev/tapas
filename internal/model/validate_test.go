@@ -11,6 +11,7 @@ import (
 	"k8s.io/apimachinery/pkg/api/resource"
 
 	"github.com/nebari-dev/javo/internal/model"
+	"github.com/nebari-dev/javo/internal/templates"
 )
 
 // wantInvalid fails unless err is a *model.ValidationError with an error on
@@ -1140,5 +1141,54 @@ func TestPrintableText(t *testing.T) {
 		if got := model.PrintableText(in); got != want {
 			t.Errorf("PrintableText(%+q) = %+q, want %+q", in, got, want)
 		}
+	}
+}
+
+// agent is a short name: lowercase letters, digits and hyphens, at most 32.
+func TestTemplateAgentName(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		agent   string
+		wantSub string // "": valid
+	}{
+		{name: "left out", agent: ""},
+		{name: "pi", agent: "pi"},
+		{name: "claude-code", agent: "claude-code"},
+		{name: "32 characters", agent: strings.Repeat("a", 32)},
+		{name: "digits", agent: "agent-2"},
+		{name: "33 characters", agent: strings.Repeat("a", 33), wantSub: "32"},
+		{name: "uppercase", agent: "Pi", wantSub: "lowercase"},
+		{name: "underscore", agent: "claude_code", wantSub: "lowercase"},
+		{name: "space", agent: "claude code", wantSub: "lowercase"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			err := newTemplate(func(s *model.TemplateSpec) { s.Agent = tc.agent }).Validate()
+			if tc.wantSub == "" {
+				valid(t, err)
+				return
+			}
+			wantInvalid(t, err, "spec.agent", tc.wantSub)
+		})
+	}
+}
+
+// The shipped coding agent templates name their agent.
+func TestShippedTemplatesNameTheirAgent(t *testing.T) {
+	for file, want := range map[string]string{
+		"pi.yaml": "pi", "chat.yaml": "pi", "claude-code.yaml": "claude-code", "jupyterlab.yaml": "",
+	} {
+		t.Run(file, func(t *testing.T) {
+			data, err := os.ReadFile("../../deploy/helm/javo/files/templates/" + file)
+			if err != nil {
+				t.Fatal(err)
+			}
+			tpl, err := templates.Parse(data)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if tpl.Spec.Agent != want {
+				t.Errorf("%s: agent %q, want %q", file, tpl.Spec.Agent, want)
+			}
+		})
 	}
 }
