@@ -16,9 +16,7 @@ import (
 
 	"github.com/nebari-dev/javo/internal/auth/token"
 	"github.com/nebari-dev/javo/internal/gateway/apitest"
-	"github.com/nebari-dev/javo/internal/gateway/gatewaytest"
 	"github.com/nebari-dev/javo/internal/model"
-	"github.com/nebari-dev/javo/internal/workload"
 )
 
 // The issue's sample flow, run with the sample app in
@@ -33,23 +31,16 @@ func TestTheSamplePurchasesAppRunsTheWholeFlow(t *testing.T) {
 		t.Skip("python3 is not installed")
 	}
 	port := freePort(t)
-	dave := apitest.PersonID("dave")
-	app := gatewaytest.Workspace("purchases", dave, "Purchases")
-	app.APIAccess = model.APIAccessReadWrite
-	tpl := gatewaytest.Template("streamlit", "streamlit")
-	tpl.Spec.BasePath = "Strip"
-	f := apitest.New(t, apitest.Options{
-		Approvals: true,
-		People:    []apitest.TestPerson{{Username: "alice"}, {Username: "bob"}, {Username: "carol"}, {Username: "dave"}},
-		AppAddr:   func(context.Context, workload.Ref, int32) (string, error) { return "127.0.0.1:" + port, nil },
-	}, tpl, app)
+	f := newApprovalsFixture(t, true, appAt("127.0.0.1:"+port), func(_ *apitest.Options, tpl *model.Template) {
+		tpl.Spec.BasePath = "Strip"
+	})
 	gw := httptest.NewServer(f.Srv)
 	t.Cleanup(gw.Close)
 
 	var out bytes.Buffer
 	cmd := exec.Command(python, "-I", filepath.Join("..", "..", "docs", "examples", "approvals", "purchases.py"))
 	cmd.Env = []string{
-		"PORT=" + port, "JAVO_API_URL=" + gw.URL, "JAVO_TOKEN=" + f.AppToken(f.GetWorkspace(dave, "purchases"), token.ScopeReadWrite),
+		"PORT=" + port, "JAVO_API_URL=" + gw.URL, "JAVO_TOKEN=" + f.AppToken(f.purchases, token.ScopeReadWrite),
 		"MANAGER_ID=" + apitest.PersonID("bob"), "FINANCE_GROUP=finance",
 	}
 	cmd.Stdout, cmd.Stderr = &out, &out

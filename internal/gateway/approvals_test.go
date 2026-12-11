@@ -37,18 +37,30 @@ type approvalsFixture struct {
 	purchases, agent *model.App
 }
 
-func newApprovalsFixture(t *testing.T, on bool) *approvalsFixture {
+func newApprovalsFixture(t *testing.T, on bool, change ...func(*apitest.Options, *model.Template)) *approvalsFixture {
 	t.Helper()
 	dave := apitest.PersonID("dave")
 	purchases := gatewaytest.Workspace("purchases", dave, "Purchases")
 	purchases.APIAccess = model.APIAccessReadWrite
 	agent := gatewaytest.App(dave, "helper")
 	agent.Template, agent.APIAccess = "coder", model.APIAccessReadWrite
-	f := apitest.New(t, apitest.Options{
+	o := apitest.Options{
 		Approvals: on,
 		People:    []apitest.TestPerson{{Username: "alice"}, {Username: "bob"}, {Username: "carol"}, {Username: "dave"}},
-	}, gatewaytest.Template("streamlit", "streamlit"), apitest.CodingAgentTemplate(), purchases, agent)
+	}
+	tpl := gatewaytest.Template("streamlit", "streamlit")
+	for _, c := range change {
+		c(&o, tpl)
+	}
+	f := apitest.New(t, o, tpl, apitest.CodingAgentTemplate(), purchases, agent)
 	return &approvalsFixture{Fixture: f, purchases: f.GetWorkspace(dave, "purchases"), agent: f.GetWorkspace(dave, "helper")}
+}
+
+// appAt has the fixture's apps served at addr.
+func appAt(addr string) func(*apitest.Options, *model.Template) {
+	return func(o *apitest.Options, _ *model.Template) {
+		o.AppAddr = func(context.Context, workload.Ref, int32) (string, error) { return addr, nil }
+	}
 }
 
 // laptopRequest is the issue's sample: Alice asks for a laptop, Bob (her
@@ -239,16 +251,8 @@ func TestThePurchaseAppIsCalledBackAndReadsTheOutcome(t *testing.T) {
 		w.WriteHeader(http.StatusNoContent)
 	}))
 	t.Cleanup(app.Close)
-	addr := strings.TrimPrefix(app.URL, "http://")
-	dave := apitest.PersonID("dave")
-	purchases := gatewaytest.Workspace("purchases", dave, "Purchases")
-	purchases.APIAccess = model.APIAccessReadWrite
-	f := apitest.New(t, apitest.Options{
-		Approvals: true,
-		People:    []apitest.TestPerson{{Username: "alice"}, {Username: "bob"}, {Username: "carol"}, {Username: "dave"}},
-		AppAddr:   func(context.Context, workload.Ref, int32) (string, error) { return addr, nil },
-	}, gatewaytest.Template("streamlit", "streamlit"), purchases)
-	tok := f.AppToken(f.GetWorkspace(dave, "purchases"), token.ScopeReadWrite)
+	f := newApprovalsFixture(t, true, appAt(strings.TrimPrefix(app.URL, "http://")))
+	tok := f.AppToken(f.purchases, token.ScopeReadWrite)
 	var body map[string]any
 	_ = json.Unmarshal([]byte(laptopRequest()), &body)
 	body["callbackPath"] = "/approvals/callback"
