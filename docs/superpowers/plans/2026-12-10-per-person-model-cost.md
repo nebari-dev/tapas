@@ -1275,6 +1275,19 @@ Why (Slice 1 C3, user decision 2026-12-10): OpenMeter v1.0.0-beta.234 creates me
 - [ ] **Step 4:** Re-run. Expected: PASS.
 - [ ] **Step 5: Commit** `feat(ui): admin limits and person mode in AI settings`.
 
+### Task 47: Person-mode chat states
+**Rating:** routine
+
+**Files:**
+- Modify: `ui/src/features/chat/ChatSetup.tsx`, `ChatHome.tsx`, `ui/src/features/settings/AgentSettings.tsx` (paths as found), and the chat error banner in `ChatSession.tsx`
+- Tests: beside each
+
+- [ ] **Step 1: Failing tests:** in person mode, a blocked person (403) and a provider outage (503) on `GET /api/ai/agent` see the problem title, not the setup screen; `login` in person mode says to sign in again or ask an admin for model access, never to add an own key; a chat error in pi's `<status>: <json>` form shows the JSON's `message`; shared mode unchanged.
+- [ ] **Step 2:** Run. Expected: FAIL.
+- [ ] **Step 3:** Implement.
+- [ ] **Step 4:** Re-run. Expected: PASS.
+- [ ] **Step 5: Commit** `feat(ui): person-mode chat states`.
+
 **Checkpoint (controller, after the last task; implementers ignore):** run validation, paste evidence, open PR(s), STOP for go-ahead.
 
 ## Slice 29: Tapas docs
@@ -1291,7 +1304,7 @@ Why (Slice 1 C3, user decision 2026-12-10): OpenMeter v1.0.0-beta.234 creates me
 | docs | `make docs` | builds, no broken links |
 | em dashes | `grep -c "$(printf '\342\200\224')"` on changed files | 0 |
 
-### Task 47: Person mode in the admin AI page
+### Task 48: Person mode in the admin AI page
 **Rating:** routine
 
 **Files:**
@@ -1317,7 +1330,7 @@ Why (Slice 1 C3, user decision 2026-12-10): OpenMeter v1.0.0-beta.234 creates me
 | e2e | `go test -tags e2e ./test/e2e -run TestPersonModels -count=1` against the combined kind cluster | ok |
 | shared | `make e2e-ai` | ok (journey 10) |
 
-### Task 48: `TestPersonModels` on a combined kind cluster
+### Task 49: `TestPersonModels` on a combined kind cluster
 **Rating:** routine
 
 **Files:**
@@ -1349,7 +1362,7 @@ Why (Slice 1 C3, user decision 2026-12-10): OpenMeter v1.0.0-beta.234 creates me
 | token | Slice 1's C1 recipe with the model audience and its client scope (C1: without the scope Keycloak refuses with `Requested audience not available`) | `aud` the model audience, `azp` `javo-javo` |
 | key manager | broker-style token: `GET /api/models` and `GET /api/keys` | 200, then 403 |
 
-### Task 49: Pin, access log, Keycloak setup and trusted clients
+### Task 50: Pin, access log, Keycloak setup and trusted clients
 **Rating:** complex
 
 **Files:**
@@ -1376,7 +1389,7 @@ Why (Slice 1 C3, user decision 2026-12-10): OpenMeter v1.0.0-beta.234 creates me
 | sync | Argo CD status of Tapas | `Synced Healthy` |
 | journeys | journeys 1, 2, 3, 3b, 3c, 3d narrated | evidence pasted, none failing |
 
-### Task 50: Switch Tapas to person mode and run the first narrated journeys
+### Task 51: Switch Tapas to person mode and run the first narrated journeys
 **Rating:** complex
 
 **Files:**
@@ -1405,7 +1418,7 @@ Why (Slice 1 C3, user decision 2026-12-10): OpenMeter v1.0.0-beta.234 creates me
 | on | at 2027-01-01T00:00Z or a later month boundary, `limits.enabled: true` synced | checker pods Ready, 2 replicas, PDB present |
 | journeys | journeys 5, 6, 7, 8, 9 narrated | evidence pasted, none failing |
 
-### Task 51: Service overrides, the switch and the limit journeys
+### Task 52: Service overrides, the switch and the limit journeys
 **Rating:** complex
 
 **Files:**
@@ -1433,7 +1446,7 @@ Why (Slice 1 C3, user decision 2026-12-10): OpenMeter v1.0.0-beta.234 creates me
 | journeys | every Journeys row | Evidence cell filled with a fresh result, none failing |
 | follow-ups | the issue links | filed after the user approved their text |
 
-### Task 52: Fill the Journeys block and file the follow-ups
+### Task 53: Fill the Journeys block and file the follow-ups
 **Rating:** routine
 
 **Files:**
@@ -1504,3 +1517,10 @@ Why (Slice 1 C3, user decision 2026-12-10): OpenMeter v1.0.0-beta.234 creates me
 | 27 | 44 | T15: Tapas adds no check of its own | No amount check, but schema bounds before the pack is called: `limit` required and at most 64 characters, `group` and `subject` 1 to 512, `name` at most 512, body at most 4 KiB (422 or 413) | Size limits on input forwarded to another service | no (controller ruling) |
 | 27 | 44 | Cache in `server.go`; files `apps/limit.go`, `admin/limits.go`, `server.go`, `wiring.go`; no `authn` change | New `internal/gateway/limit.go` wired in `personmode.go`; new `gateway.Config.PackAPI` (required with `PersonModels`), `wiring.PackAPI`, `apps.Config.Limit`, `admin.API.Limits`; `authn` session-only entry for the admin routes, checked again in the handler and in `Forward` | Keeps the cache and forwarder out of the server file; session-only enforced in three places | no (controller ruling) |
 | 27 | 44 | T14: cached per person for a few seconds; `LimitSeen` drops the entry | TTL 5 s; limits-off is cached, errors are not; a per-person generation counter stops a read in flight during `Seen` from being stored; the cache is read before the broker | A just-revoked person may see their own figures for up to 5 s | no (controller ruling) |
+| 28 | 47 | (not in the plan) | New task: person-mode chat states for blocked, provider-down and `login`, and pi's error message without the raw JSON | Slices 25-28 together leave a person-mode chat showing the setup screen or raw JSON; must be fixed before person mode is turned on | yes (2026-12-11) |
+| 28 | 45 | Shared mode unchanged | Chat reads `GET /api/ai/limit` only after a spend-limit refusal, so shared mode makes no new request | Dark by default | yes (2026-12-11) |
+| 28 | 46 | Admin settings navigation | Separate `/settings/limits` route and nav item, shown only in person mode; admins' Settings page reads `GET /api/admin/ai` once per session on every install to decide | No cheaper source of the identity for admins | yes (2026-12-11) |
+| 28 | 45 | `useModelLimit`, refetched when a reply fails | Also one recheck 5.5 s later for a spend refusal that meets a cached "not over"; the bare error is hidden while the first read is pending | Each replica caches the limit for 5 s; one alert for screen readers | no (controller ruling) |
+| 28 | 45 | Notice shown in place of the bare error | No Try again button on the notice; any retry-type failure while over shows the notice | The proxy refuses every call while the person is over | no (controller ruling) |
+| 28 | 46 | A 403 renders the screen read-only with the pack's reason | A list 403 replaces the screen with the title; a write 403 shows above that form with the list kept | With a list 403 there is nothing to show | no (controller ruling) |
+| 28 | 46 | `AdminAI` in person mode: identity and only the model field | Also a "Saved." status, the leftover shared-mode key shown as unused, and the address sent from `config.baseURL` | The server compares against the config's address | no (controller ruling) |
