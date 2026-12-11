@@ -2,8 +2,10 @@ package gateway
 
 import (
 	"context"
+	"time"
 
 	"github.com/nebari-dev/javo/internal/ai/aisettings"
+	"github.com/nebari-dev/javo/internal/ai/packapi"
 	"github.com/nebari-dev/javo/internal/ai/provider"
 )
 
@@ -75,4 +77,28 @@ func wirePersonMode(cfg Config) {
 	if p := cfg.AgentModel; p != nil {
 		p.Credentials, p.Models = creds.ForAgent, creds.Models
 	}
+}
+
+// wirePersonLimits builds the pack's limits for GET /api/ai/limit and the
+// admin limits routes (spec T14, T15), and has the model proxy drop a
+// person's cached limit status when it relays a spend-limit refusal for
+// them (Q14). It panics without PackAPI: the gateway command sets it with
+// PersonModels, so its absence is a wiring mistake.
+func wirePersonLimits(cfg Config, now func() time.Time) *packLimits {
+	if cfg.PackAPI == nil {
+		panic("gateway.NewServer: Config.PersonModels needs Config.PackAPI")
+	}
+	l := newPackLimits(cfg, now)
+	if p := cfg.AgentModel; p != nil {
+		p.LimitSeen = l.Seen
+	}
+	return l
+}
+
+// limitOf is apps.Config.Limit: nil in shared mode.
+func limitOf(l *packLimits) func(ctx context.Context) (packapi.Limit, bool, error) {
+	if l == nil {
+		return nil
+	}
+	return l.Mine
 }

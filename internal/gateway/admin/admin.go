@@ -34,6 +34,9 @@ type API struct {
 	AI *aisettings.Live
 	// Trust is whether owners may let their coding agents act without asking.
 	Trust apps.TrustPolicy
+	// Limits is the pack's limits admin API in person mode (spec T15); nil
+	// (shared mode, AI off) answers the admin limits routes 404.
+	Limits LimitsPack
 }
 
 // Register adds the admin console's routes.
@@ -45,5 +48,6 @@ func (a *API) Register(api huma.API) {
 	a.registerBucket(api)
 	a.registerAudit(api)
 	a.registerAI(api)
+	a.registerLimits(api)
 	a.registerAgents(api)
 }

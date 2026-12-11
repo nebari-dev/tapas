@@ -72,3 +72,50 @@ func TestNewGatewayWiresPersonModeOnlyInPersonMode(t *testing.T) {
 		})
 	}
 }
+
+// The model proxy drops a person's cached limit status after a spend-limit
+// refusal only in person mode: through the real newGateway, Proxy.LimitSeen
+// is set in person mode and nil for identity unset and shared (spec T14).
+func TestNewGatewayWiresLimitSeenOnlyInPersonMode(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		identity string
+		person   bool
+	}{
+		{name: "identity left out (a default install)"},
+		{name: "identity shared", identity: "shared"},
+		{name: "person mode", identity: "person", person: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			db := storetest.New(t)
+			key, err := secrets.NewKey()
+			if err != nil {
+				t.Fatal(err)
+			}
+			providers := registry.New[authprovider.Provider]()
+			providers.Register(&startMinter{asked: make(chan struct{}, 1)})
+			platform := startPlatform(t, true)
+			platform.AgentTokens.Services = append(platform.AgentTokens.Services, config.AgentTokenService{Name: "models", Audience: "llm-api", Scope: "openid", MinTokenScope: "read"})
+			platform.AI = config.AICfg{
+				Enabled: true, Provider: "openai", Model: "pack/default", BaseURL: "http://llm-internal.pack.svc/v1", Identity: tc.identity,
+				Person: config.AIPersonCfg{Service: "models", KeyManagerURL: "http://key-manager.pack.svc"},
+			}
+			proxy := &agentproxy.Proxy{}
+			_, err = newGateway(ctx, gateway.Config{
+				Store: db, Providers: providers, People: db.People(store.IDRange{}), API: platform.API,
+				Sessions: &session.DBStore{Sessions: db.Sessions()}, Tokens: &token.DBStore{Tokens: db.Tokens()},
+				Engines: wiring.Engines(), NetworkPolicy: &netprobe.Store{Facts: db.Facts()},
+				Machines: capacity.Unknown{}, Diagnose: wiring.DiagnoseEngine(),
+				AI: &ai.Service{}, AgentModel: proxy,
+			}, platform, key, agentTokenRuns{janitorFirst: time.Hour, janitorEvery: time.Hour})
+			if err != nil {
+				t.Fatalf("newGateway = %v", err)
+			}
+			if got := proxy.LimitSeen != nil; got != tc.person {
+				t.Fatalf("proxy LimitSeen set %v, want %v", got, tc.person)
+			}
+		})
+	}
+}
