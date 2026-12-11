@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/nebari-dev/javo/internal/auth/token"
@@ -11,6 +13,7 @@ import (
 	"github.com/nebari-dev/javo/internal/gateway/gatewaytest"
 	"github.com/nebari-dev/javo/internal/model"
 	"github.com/nebari-dev/javo/internal/reasons"
+	"github.com/nebari-dev/javo/internal/workload"
 )
 
 // approvalJSON is a request as the API answers it.
@@ -215,5 +218,70 @@ func TestAppApprovalsAreOffByDefault(t *testing.T) {
 	}
 	if w := f.Do("GET", "/api/approval-requests", "", f.Session(apitest.PersonID("bob"))); w.Code != http.StatusNotFound {
 		t.Fatalf("inbox while off: %d", w.Code)
+	}
+}
+
+// The purchases app, served by a test server, names a callback path: after
+// each decision the gateway posts to the app itself, with no credential, and
+// the app reads the outcome with its own token, as the callback is only a
+// nudge.
+func TestThePurchaseAppIsCalledBackAndReadsTheOutcome(t *testing.T) {
+	t.Parallel()
+	type call struct {
+		path, auth, cookie, contentType string
+		body                            map[string]any
+	}
+	calls := make(chan call, 10)
+	app := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var b map[string]any
+		_ = json.NewDecoder(r.Body).Decode(&b)
+		calls <- call{r.URL.Path, r.Header.Get("Authorization"), r.Header.Get("Cookie"), r.Header.Get("Content-Type"), b}
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	t.Cleanup(app.Close)
+	addr := strings.TrimPrefix(app.URL, "http://")
+	dave := apitest.PersonID("dave")
+	purchases := gatewaytest.Workspace("purchases", dave, "Purchases")
+	purchases.APIAccess = model.APIAccessReadWrite
+	f := apitest.New(t, apitest.Options{
+		Approvals: true,
+		People:    []apitest.TestPerson{{Username: "alice"}, {Username: "bob"}, {Username: "carol"}, {Username: "dave"}},
+		AppAddr:   func(context.Context, workload.Ref, int32) (string, error) { return addr, nil },
+	}, gatewaytest.Template("streamlit", "streamlit"), purchases)
+	tok := f.AppToken(f.GetWorkspace(dave, "purchases"), token.ScopeReadWrite)
+	var body map[string]any
+	_ = json.Unmarshal([]byte(laptopRequest()), &body)
+	body["callbackPath"] = "/approvals/callback"
+	raw, _ := json.Marshal(body)
+	w := f.Bearer("POST", "/api/approval-requests", string(raw), tok, nil)
+	if w.Code != http.StatusCreated {
+		t.Fatalf("create: %d %s", w.Code, w.Body)
+	}
+	id := apitest.Decode[approvalJSON](t, w).ID
+	ctx := context.Background()
+
+	if w := f.Do("POST", "/api/approval-requests/"+id+"/decide", `{"decision":"approve"}`, f.Session(apitest.PersonID("bob"))); w.Code != http.StatusOK {
+		t.Fatalf("bob approves: %d %s", w.Code, w.Body)
+	}
+	if n, err := f.ApprovalCallbacks.SendDue(ctx); n != 1 || err != nil {
+		t.Fatalf("callbacks sent %d %v", n, err)
+	}
+	got := <-calls
+	if !strings.HasSuffix(got.path, "/approvals/callback") || got.auth != "" || got.cookie != "" || got.contentType != "application/json" ||
+		got.body["id"] != id || got.body["state"] != "pending" || got.body["step"] != float64(1) {
+		t.Fatalf("callback %+v", got)
+	}
+	if w := f.Do("POST", "/api/approval-requests/"+id+"/decide", `{"decision":"decline","comment":"Over budget"}`, f.Session(apitest.PersonID("carol"), "finance")); w.Code != http.StatusOK {
+		t.Fatalf("carol turns it down: %d %s", w.Code, w.Body)
+	}
+	if n, _ := f.ApprovalCallbacks.SendDue(ctx); n != 1 {
+		t.Fatal("no callback for the outcome")
+	}
+	if got := <-calls; got.body["state"] != "declined" {
+		t.Fatalf("outcome callback %+v", got)
+	}
+	r := apitest.Decode[approvalJSON](t, f.Bearer("GET", "/api/approval-requests/"+id, "", tok, nil))
+	if r.State != "declined" || r.Steps[1].Decision.Comment != "Over budget" {
+		t.Fatalf("the app reads %+v", r)
 	}
 }

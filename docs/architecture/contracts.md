@@ -554,10 +554,20 @@ What each promoted component contract promises today, in the code as it is now. 
 
 ### Platform config `appApprovals.enabled` and chart value `config.appApprovals.enabled`
 **Owner:** `internal/config` (`AppApprovalsCfg`), `deploy/helm/javo/values.yaml` · **Consumers:** `internal/cli/servercmd/gateway.go` (builds `approvals.Service`, runs its janitor each minute) (verified: `grep -rn 'AppApprovals' --include='*.go' internal`)
-**Promises:** Off by default. Off: no approvals service, no routes, no janitor. On: the routes above, and every minute pending requests past expiry become `expired` and requests ended more than 30 days ago are deleted.
+**Promises:** Off by default. Off: no approvals service, no routes, no janitor, no callbacks. On: the routes above; every minute pending requests past expiry become `expired` and requests ended more than 30 days ago are deleted; every 5 seconds due callbacks are sent.
 **Since:** 2026-12-11 (spec: docs/superpowers/specs/2026-12-11-app-approvals-design.md)
 
 ### Log event `approval.requested`
 **Owner:** `internal/approvals` (`Service.Create`) · **Consumers:** operators' log routing; nothing in the repo (verified: `grep -rn 'approval\.requested' --include='*.go' internal`)
 **Promises:** Info level, once per stored request, with `request` (id), `app` (short name), `namespace` and `approvers` (how many named); never names, titles, details or tokens.
+**Since:** 2026-12-11 (spec: docs/superpowers/specs/2026-12-11-app-approvals-design.md)
+
+### Approval callback to the app: `POST <app prefix><callbackPath>` with `{"id", "state", "step"}`
+**Owner:** `internal/approvals` (`Callbacks`, `CallbackBody`, `MaxCallbackAttempts`), `internal/gateway/approvals` (`AppPoster`) · **Consumers:** apps that name a `callbackPath`; `internal/cli/servercmd/gateway.go` runs it (verified: `grep -rn -e 'Callbacks{' -e 'AppPoster' --include='*.go' --exclude='*_test.go' internal`)
+**Promises:** After every change of a request with a `callbackPath` (a step decided, the outcome, cancel, expiry) one POST goes to the app that asked and to no other address: its backend as the app proxy resolves it (`proxy.ResolveAt` with the executor's address), at the app's path prefix plus `callbackPath` (or `callbackPath` alone with `X-Forwarded-Prefix` when the template strips the prefix), with the template's proxy headers and `Content-Type: application/json`, body `{"id": <request id>, "state": <state as GET reads it>, "step": <current step>}`. No `Authorization`, cookie or viewer header is sent; no outbound proxy is used; redirects are not followed; 5 second timeout. A 2xx answer clears it. Otherwise it is retried after 10 s, doubling up to 10 minutes, at most `MaxCallbackAttempts` (10) sends; then it is dropped and `approval.callback_failed` is logged. A newer change replaces one not yet sent. Each due callback is claimed by one gateway replica before it is sent. An app that was deleted, or whose namespace or owner changed, is not called. The callback is a nudge, not proof: anyone who can open the app can post the same body, so the app reads the request with its token before acting.
+**Since:** 2026-12-11 (spec: docs/superpowers/specs/2026-12-11-app-approvals-design.md)
+
+### Log events `approval.callback_retry` and `approval.callback_failed`
+**Owner:** `internal/approvals` (`Callbacks.SendDue`) · **Consumers:** operators; nothing in the repo (verified: `grep -rn 'approval\.callback_' --include='*.go' internal`)
+**Promises:** `approval.callback_retry` (info) on each failed send, with `request`, `app`, `namespace`, `attempt` and `err` (the transport error or the app's status code; never a token). `approval.callback_failed` (warn) once a callback is given up, with `request`, `app`, `namespace`, `attempts`.
 **Since:** 2026-12-11 (spec: docs/superpowers/specs/2026-12-11-app-approvals-design.md)

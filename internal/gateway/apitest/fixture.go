@@ -8,9 +8,9 @@ import (
 	"crypto/rand"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"github.com/nebari-dev/javo/internal/activity"
-	"github.com/nebari-dev/javo/internal/approvals"
 	"io/fs"
 	"net/http"
 	"net/http/httptest"
@@ -39,6 +39,7 @@ import (
 	"github.com/nebari-dev/javo/internal/ai"
 	"github.com/nebari-dev/javo/internal/ai/aisettings"
 	"github.com/nebari-dev/javo/internal/ai/provider"
+	"github.com/nebari-dev/javo/internal/approvals"
 	"github.com/nebari-dev/javo/internal/auth/local"
 	"github.com/nebari-dev/javo/internal/auth/session"
 	"github.com/nebari-dev/javo/internal/auth/token"
@@ -64,11 +65,13 @@ import (
 	"github.com/nebari-dev/javo/internal/features/exposuresubdomain"
 	"github.com/nebari-dev/javo/internal/gateway"
 	adminapi "github.com/nebari-dev/javo/internal/gateway/admin"
+	gwapprovals "github.com/nebari-dev/javo/internal/gateway/approvals"
 	"github.com/nebari-dev/javo/internal/gateway/authn"
 	"github.com/nebari-dev/javo/internal/gateway/branding"
 	gwconnectors "github.com/nebari-dev/javo/internal/gateway/connectors"
 	"github.com/nebari-dev/javo/internal/gateway/gatewaytest"
 	"github.com/nebari-dev/javo/internal/gateway/nebi"
+	"github.com/nebari-dev/javo/internal/gateway/proxy"
 	"github.com/nebari-dev/javo/internal/gateway/storage"
 	"github.com/nebari-dev/javo/internal/httpx"
 	"github.com/nebari-dev/javo/internal/jobs/engine"
@@ -106,6 +109,9 @@ type Fixture struct {
 	// Approvals is the app approvals service; nil while Options.Approvals
 	// is off.
 	Approvals *approvals.Service
+	// ApprovalCallbacks sends the callbacks it owes apps, to the address
+	// Options.AppAddr gives; nil while Options.Approvals is off.
+	ApprovalCallbacks *approvals.Callbacks
 	// AgentTokens is the gateway's agent token broker, with
 	// Options.AgentTokens; nil otherwise (the switch off).
 	AgentTokens *agenttoken.Broker
@@ -472,8 +478,16 @@ func New(t *testing.T, o Options, objs ...any) *Fixture {
 		memoriesAPI = &memories.API{Memories: o.Memories, Cache: o.MemoriesCache}
 	}
 	var appApprovals *approvals.Service
+	var callbacks *approvals.Callbacks
 	if o.Approvals {
 		appApprovals = &approvals.Service{DB: db, People: people, Now: o.Now}
+		resolve := func(context.Context, *model.App, *model.Template) (proxy.Backend, error) {
+			return proxy.Backend{}, errors.New("the fixture has no AppAddr")
+		}
+		if o.AppAddr != nil {
+			resolve = proxy.ResolveAt(exp, o.AppAddr)
+		}
+		callbacks = &approvals.Callbacks{Service: appApprovals, Send: (&gwapprovals.AppPoster{DB: db, Resolve: resolve}).Send}
 	}
 	srv := gateway.NewServer(gateway.Config{
 		Memories: memoriesAPI, Approvals: appApprovals,
@@ -495,7 +509,7 @@ func New(t *testing.T, o Options, objs ...any) *Fixture {
 		AppAddr: o.AppAddr, ChatOff: o.ChatOff, ChatStartOnHome: !o.NoChatStartOnHome, Activity: o.Activity,
 		AgentTokens: broker, Frames: o.Frames, InternalHost: o.InternalHost,
 	})
-	return &Fixture{Approvals: appApprovals, AI: live, Connectors: conns, Vault: vlt, ConnectorPolicy: connPolicy, T: t, Client: c, Db: db, People: people, Store: sessions, Tokens: tokens, Srv: srv, Revalidator: rv, AgentTokens: broker, secure: o.Urls.SecureCookies(o.Secure),
+	return &Fixture{Approvals: appApprovals, ApprovalCallbacks: callbacks, AI: live, Connectors: conns, Vault: vlt, ConnectorPolicy: connPolicy, T: t, Client: c, Db: db, People: people, Store: sessions, Tokens: tokens, Srv: srv, Revalidator: rv, AgentTokens: broker, secure: o.Urls.SecureCookies(o.Secure),
 		o: o, roles: roles, placement: pl, groupsMaxAge: api.Tokens.GroupsMaxAge.Duration}
 }
 

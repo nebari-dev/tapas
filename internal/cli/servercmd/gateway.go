@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"fmt"
-	"github.com/nebari-dev/javo/internal/approvals"
 	"io/fs"
 	"net"
 	"net/http"
@@ -22,6 +21,7 @@ import (
 	"github.com/nebari-dev/javo/internal/activity"
 	"github.com/nebari-dev/javo/internal/ai/agentproxy"
 	"github.com/nebari-dev/javo/internal/ai/aisettings"
+	"github.com/nebari-dev/javo/internal/approvals"
 	"github.com/nebari-dev/javo/internal/auth/local"
 	"github.com/nebari-dev/javo/internal/auth/token"
 	"github.com/nebari-dev/javo/internal/cli/wiring"
@@ -35,6 +35,7 @@ import (
 	"github.com/nebari-dev/javo/internal/gateway"
 	"github.com/nebari-dev/javo/internal/gateway/admin"
 	"github.com/nebari-dev/javo/internal/gateway/agenttoken"
+	gwapprovals "github.com/nebari-dev/javo/internal/gateway/approvals"
 	"github.com/nebari-dev/javo/internal/gateway/apps"
 	"github.com/nebari-dev/javo/internal/gateway/authn"
 	"github.com/nebari-dev/javo/internal/gateway/branding"
@@ -257,14 +258,18 @@ func (o *gatewayOptions) run(ctx context.Context, common *commonFlags, platform 
 	probeFrames(ctx, platform)
 	proposals := &plans.Service{DB: db}
 	go proposals.RunJanitor(ctx, time.Minute)
+	go apps.TrustJanitor{DB: db, Policy: apps.TrustPolicy{Config: platform.Agents.TrustedAllowed(), DB: db}, Now: time.Now}.Run(ctx, time.Minute)
+	exp := wiring.Exposure(platform)
+	workloads := on.apps
+	// App approvals: expiry and the sweep each minute, and callbacks to the
+	// apps that asked, sent to them as the app proxy reaches them.
 	var appApprovals *approvals.Service
 	if platform.AppApprovals.Enabled {
 		appApprovals = &approvals.Service{DB: db, People: on.people}
 		go appApprovals.RunJanitor(ctx, time.Minute)
+		poster := &gwapprovals.AppPoster{DB: db, Resolve: proxy.ResolveAt(exp, workloads.Addr)}
+		go (&approvals.Callbacks{Service: appApprovals, Send: poster.Send}).Run(ctx, 5*time.Second)
 	}
-	go apps.TrustJanitor{DB: db, Policy: apps.TrustPolicy{Config: platform.Agents.TrustedAllowed(), DB: db}, Now: time.Now}.Run(ctx, time.Minute)
-	exp := wiring.Exposure(platform)
-	workloads := on.apps
 	providers := wiring.AuthProviders(platform, &local.DBUsers{Accounts: db.LocalAccounts()}, own.link)
 	people := on.people
 	revalidator := authn.NewRevalidator(providers, sessions, people, outageGrace, nil)

@@ -3,10 +3,10 @@ package openapicmd
 
 import (
 	"encoding/json"
-	"github.com/nebari-dev/javo/internal/approvals"
 
 	"github.com/spf13/cobra"
 
+	"github.com/nebari-dev/javo/internal/approvals"
 	"github.com/nebari-dev/javo/internal/auth/local"
 	"github.com/nebari-dev/javo/internal/auth/token"
 	"github.com/nebari-dev/javo/internal/capacity"
