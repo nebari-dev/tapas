@@ -157,6 +157,17 @@
       },
       "setup": "In a Google Cloud project, enable the Drive MCP service and create an OAuth client of type web application with the redirect address shown here, then paste its client id and client secret. Google marks its MCP servers as a preview in parts of its documentation.",
       "docs": "https://developers.google.com/workspace/drive/api/guides/configure-mcp-server"
+    },
+    {
+      "id": "greenhouse",
+      "slug": "greenhouse",
+      "name": "Greenhouse",
+      "url": "https://mcp.greenhouse.io/mcp",
+      "scopes": ["greenhouse:mcp_client"],
+      "toolModes": {},
+      "oauthEndpoints": "discovered",
+      "setup": "Nothing to create at Greenhouse: Tapas registers its own OAuth client with Greenhouse's MCP server, which always makes it a public client with no secret, so leave the client id and secret empty. First a Greenhouse Site Admin must allow Tapas's redirect address: in Dev Center, MCP Access, Clients, click Add client, enter your own client, and give the redirect address shown here as its redirect URL pattern. The pattern is a regular expression, so anchor it and escape its dots (for example ^https://tapas\\.example\\.org/settings/connections/callback/greenhouse$). Greenhouse MCP is in open beta and needs Greenhouse Recruiting Core, Plus or Pro. Until a Site Admin saves MCP Access, connections get only read-only list scopes; the scopes saved there are the ceiling, and each person sees only what their own Greenhouse permissions allow. Greenhouse publishes no list of its MCP tools, so no tool is marked read here and every tool needs approval. Refresh tools prefills read for the tools Greenhouse says only read: check each one before saving. When a Site Admin changes MCP Access, Greenhouse signs everyone out and each person reconnects. Candidate records are personal data: allow only the groups that need them.",
+      "docs": "https://support.greenhouse.io/hc/en-us/articles/52096319906971-Set-up-Greenhouse-MCP-with-supported-AI-tools"
     }
   ]
 }
