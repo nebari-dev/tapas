@@ -774,7 +774,7 @@ func TestPlanningAJobShowsTheJobItsCallsRulesAndExamples(t *testing.T) {
 			if !reflect.DeepEqual(job.Calls, wantCalls) {
 				t.Errorf("calls %+v", job.Calls)
 			}
-			if len(job.Rules) != 1 || job.Rules[0].Template != "repo-in-orgs" || !strings.Contains(job.Rules[0].Title, "nebari-dev") ||
+			if len(job.Rules) != 1 || job.Rules[0].Template != "repo-in-orgs" || job.Rules[0].Tool != "github__create_branch" || !strings.Contains(job.Rules[0].Title, "nebari-dev") ||
 				!strings.Contains(job.Rules[0].Description, "github__create_branch") {
 				t.Errorf("rules %+v", job.Rules)
 			}

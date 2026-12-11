@@ -1386,11 +1386,20 @@ export type JobPlanRule = {
     description: string;
     template: string;
     title: string;
+    tool: string;
 };
 
 export type JobRuleView = {
     description: string;
+    /**
+     * The built-in rule template this is a use of
+     */
+    template: string;
     title: string;
+    /**
+     * <connector>__<tool>: the call the rule guards
+     */
+    tool: string;
 };
 
 export type JobRunBody = {

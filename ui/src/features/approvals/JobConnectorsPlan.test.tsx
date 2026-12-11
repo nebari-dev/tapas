@@ -63,6 +63,21 @@ describe('A job-connectors plan on its approval page', () => {
     expect(calls[1].textContent).toContain('Its arguments are not checked. The job may send anything to this tool, up to the call limit.')
   })
 
+  it('warns on the call a limit alone covers, not on one whose name ends another connector\'s', async () => {
+    const calls = [
+      { connector: 'google-gmail', connectorName: 'Google Gmail', tool: 'google-gmail__send_message', mode: 'write' },
+      { connector: 'gmail', connectorName: 'Gmail', tool: 'gmail__send_message', mode: 'write' },
+    ]
+    const rules = [
+      { template: 'recipient-is-owner', tool: 'google-gmail__send_message', title: 'Mail only to the owner', description: "google-gmail__send_message sends only to the job's owner" },
+      { template: 'max-calls-per-run', tool: 'gmail__send_message', title: 'At most 3 calls of gmail__send_message per run', description: 'Each run may call gmail__send_message at most 3 times.' },
+    ]
+    open({ calls, rules })
+    const list = items(await screen.findByRole('article', { name: /^Create the job nightly-sync and let it call/ }), 'Calls it may make')
+    expect(list[0].textContent).not.toContain('not checked')
+    expect(list[1].textContent).toContain('Its arguments are not checked.')
+  })
+
   it('shows the examples as allowed and denied cases', async () => {
     open()
     const card = await screen.findByRole('article', { name: QUESTION })
@@ -115,8 +130,8 @@ describe('A job-connectors plan on its approval page', () => {
 })
 
 describe('uncheckedWrites', () => {
-  const cap = (tool: string) => ({ template: 'max-calls-per-run', title: `At most 3 calls of ${tool} per run`, description: `Each run of the job may call ${tool} at most 3 times.` })
-  const orgs = (tool: string) => ({ template: 'repo-in-orgs', title: `${tool} only in acme`, description: `Every repository and owner ${tool} names must be in acme.` })
+  const cap = (tool: string) => ({ template: 'max-calls-per-run', tool, title: `At most 3 calls of ${tool} per run`, description: `Each run of the job may call ${tool} at most 3 times.` })
+  const orgs = (tool: string) => ({ template: 'repo-in-orgs', tool, title: `${tool} only in acme`, description: `Every repository and owner ${tool} names must be in acme.` })
   const write = (tool: string) => ({ tool, mode: 'write' })
 
   it('names a write call that only a call limit covers', () => {
@@ -134,7 +149,16 @@ describe('uncheckedWrites', () => {
     expect([...uncheckedWrites(calls, rules)]).toEqual(['github__create_issue'])
   })
 
+  it('does not take a rule on google-gmail__send_message for one on gmail__send_message', () => {
+    const calls = [write('google-gmail__send_message'), write('gmail__send_message')]
+    const rules = [
+      { template: 'recipient-is-owner', tool: 'google-gmail__send_message', title: 'Mail only to the owner', description: 'google-gmail__send_message sends only to the job\'s owner' },
+      cap('gmail__send_message'),
+    ]
+    expect([...uncheckedWrites(calls, rules)]).toEqual(['gmail__send_message'])
+  })
+
   it('claims nothing where the rules do not say their template', () => {
-    expect(uncheckedWrites([write('gmail__send_message')], [{ title: 'Mail only to the owner', description: 'gmail__send_message sends only to the owner' }]).size).toBe(0)
+    expect(uncheckedWrites([write('gmail__send_message')], [{ tool: 'gmail__send_message', title: 'Mail only to the owner', description: 'gmail__send_message sends only to the owner' }]).size).toBe(0)
   })
 })

@@ -684,6 +684,7 @@ export const jobConnectorsPlan = {
       rules: [
         {
           template: 'max-calls-per-run',
+          tool: 'fake__post',
           title: 'At most 3 calls of fake__post per run',
           description: "Each run of the job may call fake__post at most 3 times, over all its attempts; later calls are refused. The call's arguments are not checked.",
         },
@@ -724,7 +725,7 @@ export const grantJobDetail = {
   size: '',
   connectors: {
     calls: [{ tool: 'gmail__send_message', mode: 'write' }],
-    rules: [{ title: 'Mail only to the owner', description: "gmail__send_message sends only to the job's owner" }],
+    rules: [{ template: 'recipient-is-owner', tool: 'gmail__send_message', title: 'Mail only to the owner', description: "gmail__send_message sends only to the job's owner" }],
     examples: [
       { title: "Mail to the job's owner", tool: 'gmail__send_message', arguments: { body: 'An example message.', subject: 'An example', to: ['alice@example.com'] }, calls: 0, expect: 'allowed' },
       { title: 'Mail with someone else in to', tool: 'gmail__send_message', arguments: { body: 'An example message.', subject: 'An example', to: ['someone.else@example.com'] }, calls: 0, expect: 'denied' },
@@ -755,7 +756,7 @@ export const voidGrantJobDetail = {
   command: 'python other.py',
   connectors: {
     calls: [{ tool: 'github__search_issues', mode: 'read' }],
-    rules: [{ title: 'At most 5 calls a run', description: 'github__search_issues is called at most 5 times in one run' }],
+    rules: [{ template: 'max-calls-per-run', tool: 'github__search_issues', title: 'At most 5 calls a run', description: 'github__search_issues is called at most 5 times in one run' }],
     examples: [{ title: 'The sixth call', tool: 'github__search_issues', arguments: { q: 'is:open' }, calls: 5, expect: 'denied' }],
     approvedBy: 'alice-6ec77f7d',
     approvedAt: '2026-12-01T12:00:00Z',

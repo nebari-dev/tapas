@@ -156,6 +156,8 @@ type JobCallView struct {
 
 // JobRuleView is one of the job's rules as people are shown it.
 type JobRuleView struct {
+	Template    string `json:"template" doc:"The built-in rule template this is a use of"`
+	Tool        string `json:"tool" doc:"<connector>__<tool>: the call the rule guards"`
 	Title       string `json:"title"`
 	Description string `json:"description"`
 }
@@ -184,8 +186,12 @@ func connectorsView(c *model.JobConnectors, void string) *JobConnectorsView {
 	for _, call := range c.Calls {
 		v.Calls = append(v.Calls, JobCallView{Tool: call.Tool, Mode: call.Mode})
 	}
-	for _, r := range c.Described {
-		v.Rules = append(v.Rules, JobRuleView{Title: r.Title, Description: r.Description})
+	for i, r := range c.Described {
+		rule := JobRuleView{Title: r.Title, Description: r.Description}
+		if i < len(c.Rules) { // one use per description; a stored grant that disagrees shows none
+			rule.Template, rule.Tool = c.Rules[i].Template, c.Rules[i].Tool()
+		}
+		v.Rules = append(v.Rules, rule)
 	}
 	for _, e := range c.Examples {
 		v.Examples = append(v.Examples, JobExampleView{Title: e.Title, Tool: e.Tool, Arguments: e.Arguments, Calls: e.Calls, Expect: e.Expect})

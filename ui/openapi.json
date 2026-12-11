@@ -3683,10 +3683,14 @@
           },
           "title": {
             "type": "string"
+          },
+          "tool": {
+            "type": "string"
           }
         },
         "required": [
           "template",
+          "tool",
           "title",
           "description"
         ],
@@ -3698,11 +3702,21 @@
           "description": {
             "type": "string"
           },
+          "template": {
+            "description": "The built-in rule template this is a use of",
+            "type": "string"
+          },
           "title": {
+            "type": "string"
+          },
+          "tool": {
+            "description": "\u003cconnector\u003e__\u003ctool\u003e: the call the rule guards",
             "type": "string"
           }
         },
         "required": [
+          "template",
+          "tool",
           "title",
           "description"
         ],
