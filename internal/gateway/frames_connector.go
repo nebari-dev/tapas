@@ -31,7 +31,7 @@ const FramesConnectorSlug = "frames"
 
 // framesConnectorID is the built-in connector's id. A plan records it, and
 // applying the plan checks it again, so it must never change.
-const framesConnectorID = "builtin-frames"
+const framesConnectorID = connectors.FramesConnectorID
 
 // framesConnector is Frames as a connector of the broker, from the frames
 // section: the one way agents reach Frames. Its reads run at once; each

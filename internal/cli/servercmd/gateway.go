@@ -227,8 +227,11 @@ func (o *gatewayOptions) run(ctx context.Context, common *commonFlags, platform 
 		return err
 	}
 	var connTokens connectors.TokenSource
+	// A span per connector call, while connectors are on.
+	var callTrace gateway.CallTracer
 	if conns.Vault != nil {
 		connTokens = conns.Vault
+		callTrace = telemetry.NewCalls()
 		go vault.RunStateJanitor(ctx, db, platform.Sessions.SweepEvery.Duration)
 	}
 	aiLive := wiring.AISettings(platform.AI, db, sessionsKey)
@@ -324,6 +327,8 @@ func (o *gatewayOptions) run(ctx context.Context, common *commonFlags, platform 
 		Connectors:      conns.Registry,
 		ConnectorTokens: connTokens,
 		ConnectorPolicy: conns.Policy,
+		JobPolicy:       conns.JobPolicy,
+		CallTrace:       callTrace,
 		ConnectorVault:  conns.Vault,
 		ConnectorSignIn: conns.SignIn,
 		ConnectorHTTP:   httpx.Guard{PublicOnly: true, Internal: platform.Connectors.InternalHosts}.Client(),

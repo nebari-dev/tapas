@@ -124,6 +124,13 @@ export const STATE_SHOWN: Partial<Record<StepState, string>> = {
 /** The header of a reply's steps while the reply is written. */
 export const WORKING = 'Working…'
 
+/** How long a reply's steps took, for their header once the reply is done: "Worked for 1m 25s". */
+export function workedFor(ms: number): string {
+  const s = Math.max(1, Math.round(ms / 1000))
+  const m = Math.floor(s / 60)
+  return `Worked for ${m > 0 ? `${m}m ` : ''}${s % 60}s`
+}
+
 /** The header of a reply's steps while pi waits for the person to decide a held change. */
 export const WAITING = 'Waiting for you…'
 

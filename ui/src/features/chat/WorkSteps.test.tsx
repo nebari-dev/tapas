@@ -104,7 +104,8 @@ describe('WorkSteps', () => {
     await waitFor(() => expect(title()).toBe('Writing app.py, running'))
     await userEvent.click(screen.getByRole('button', { name: 'end' }))
     await waitFor(() => expect(document.querySelector('.work-live')).toBeNull(), { timeout: 3000 })
-    expect(screen.getByRole('button', { name: /Wrote a file/ })).toBeTruthy()
+    // A reply written on screen says how long pi worked.
+    expect(screen.getByRole('button', { name: /^Worked for \d+s$/ })).toBeTruthy()
   })
 
   it('names a row by its first step, so a line that becomes a group stays the same row', () => {

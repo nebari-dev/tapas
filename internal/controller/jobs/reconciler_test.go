@@ -40,6 +40,7 @@ import (
 	"github.com/nebari-dev/javo/internal/storage/podstorage"
 	"github.com/nebari-dev/javo/internal/store"
 	"github.com/nebari-dev/javo/internal/store/storetest"
+	"github.com/nebari-dev/javo/internal/workload"
 )
 
 const owner = "alice-1a2b3c4d"
@@ -118,7 +119,7 @@ func newHarnessWith(t *testing.T, configure func(*Reconciler)) *harness {
 // are Jobs of the cluster as e sees it.
 func (h *harness) newReconciler(e *kube.Executor) *Reconciler {
 	r := &Reconciler{
-		Exec: e.Runs(), Legacy: e.Runs(), Secrets: kube.Secrets{Reader: k8s, Client: k8s, Runs: true},
+		Exec: e.Runs(), Legacy: e.Runs(), Secrets: kube.Secrets{Reader: k8s, Client: k8s, Runs: true}, OnKubernetes: true,
 		Store: h.db, RunnerImage: podspec.Image{Ref: "example.com/javo:9"},
 		Storage: podstorage.Resolver{Homes: h.db.Homes(), Folders: h.db.SharedFolders()},
 		Access:  h.access, Now: func() time.Time { return fixedNow },
@@ -292,7 +293,7 @@ func (h *harness) scheduledJobAt(j model.Job, tpl model.Template, name string, a
 // no time to live, reading the secrets its CronJob owned.
 func (h *harness) cronJobsJob(j model.Job, tpl model.Template, name string, at time.Time) *batchv1.Job {
 	h.t.Helper()
-	run, err := plan(Inputs{Job: &j, Template: &tpl, RunnerImage: podspec.Image{Ref: "example.com/javo:9"}}, name, nil, jobName(&j)+".job-secrets")
+	run, err := plan(Inputs{Job: &j, Template: &tpl, RunnerImage: podspec.Image{Ref: "example.com/javo:9"}}, name, "", nil, jobName(&j)+".job-secrets")
 	if err != nil {
 		h.t.Fatal(err)
 	}
@@ -1329,4 +1330,322 @@ func TestThePersonsRunCapHoldsSchedulesAndFailsRequests(t *testing.T) {
 	eventually(t, "the other job's schedule held", func() bool {
 		return condReason(h.job(other.ID), model.ConditionScheduled) == string(reasons.RunLimitReached)
 	})
+}
+
+// A job with a call list has a token of scope connectors, made once into its
+// bundle <job>.job-connectors and kept across reconciles; its runs' helper
+// reads it. Removing the call list, or deleting the job, revokes the token
+// and deletes the bundle.
+func TestAJobWithCallsHasAConnectorsTokenUntilTheyGo(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		name string
+		end  func(h *harness, d model.Job)
+		// runAfter: the run started before ends first, so nothing waits
+		// on the bundle, and a run started after the end has no helper.
+		runAfter bool
+	}{
+		{name: "the call list is removed", end: func(h *harness, d model.Job) {
+			if _, err := h.db.Jobs().DropConnectors(bg, actor, d.ID, h.job(d.ID).Version); err != nil {
+				h.t.Fatal(err)
+			}
+		}, runAfter: true},
+		{name: "the job is deleted", end: func(h *harness, d model.Job) {
+			if err := h.db.Jobs().MarkDeleted(bg, actor, d.ID); err != nil {
+				h.t.Fatal(err)
+			}
+		}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			h, tokens, d, sec := connectorsJob(t)
+			got, err := tokens.Authenticate(bg, string(sec.Data[APITokenKey]))
+			if err != nil || got.Owner != d.Owner || got.Scope != token.ScopeConnectors || got.Job != d.ID ||
+				sec.Annotations[model.AnnotationTokenID] != got.ID || sec.Annotations[model.AnnotationTokenScope] != string(token.ScopeConnectors) {
+				t.Fatalf("token = %+v, %v; annotations %v", got, err, sec.Annotations)
+			}
+			// The template gives no API token: the job has no other bundle.
+			if err := k8s.Get(bg, client.ObjectKey{Namespace: h.ns, Name: apiSecretName(&d)}, &corev1.Secret{}); !apierrors.IsNotFound(err) {
+				t.Fatalf("the job's API bundle: %v", err)
+			}
+			// Kept, not made again, however often the job is reconciled.
+			for range 2 {
+				if _, err := h.direct().Reconcile(bg, d.ID); err != nil {
+					t.Fatal(err)
+				}
+			}
+			again := &corev1.Secret{}
+			if err := k8s.Get(bg, client.ObjectKeyFromObject(sec), again); err != nil {
+				t.Fatal(err)
+			}
+			if again.Annotations[model.AnnotationTokenID] != got.ID || string(again.Data[APITokenKey]) != string(sec.Data[APITokenKey]) {
+				t.Fatalf("the token was made again: %v", again.Annotations)
+			}
+			// A run's helper reads it; its main container does not.
+			_, k := h.requestRun(d, nil)
+			pod := k.Spec.Template.Spec
+			i := slices.IndexFunc(pod.InitContainers, func(c corev1.Container) bool { return c.Name == "agent-helper" })
+			if i < 0 {
+				t.Fatalf("no helper in %+v", pod.InitContainers)
+			}
+			reads := func(c corev1.Container) bool {
+				return slices.ContainsFunc(c.Env, func(e corev1.EnvVar) bool {
+					return e.ValueFrom != nil && e.ValueFrom.SecretKeyRef != nil && e.ValueFrom.SecretKeyRef.Name == sec.Name
+				})
+			}
+			if !reads(pod.InitContainers[i]) || reads(pod.Containers[0]) {
+				t.Fatalf("helper env %+v, main env %+v", pod.InitContainers[i].Env, pod.Containers[0].Env)
+			}
+
+			if c.runAfter {
+				h.failJob(k, cellErrorMessage)
+				h.waitFinalRun(d, k.Name)
+			}
+			c.end(h, d)
+			eventually(t, "token revoked", func() bool {
+				ok, err := tokens.Exists(bg, got.ID)
+				return err == nil && !ok
+			})
+			eventually(t, "bundle gone", func() bool {
+				return apierrors.IsNotFound(k8s.Get(bg, client.ObjectKeyFromObject(sec), &corev1.Secret{}))
+			})
+			if c.runAfter {
+				_, k := h.requestRun(d, nil)
+				for _, init := range k.Spec.Template.Spec.InitContainers {
+					if init.Name == "agent-helper" {
+						t.Fatalf("a run after the end has the helper: %+v", init)
+					}
+				}
+			}
+		})
+	}
+}
+
+// Removing a job's call list revokes its connectors token at once. While a
+// run of the job is still going its bundle stays, so a retry or a
+// replacement pod can still start (its helper's calls are refused); the
+// first reconcile after the last run ends deletes it. With no run going,
+// both go at once. Reconciling in between neither fails nor makes the
+// token again.
+func TestRemovingTheCallListKeepsTheBundleWhileARunIsGoing(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		name  string
+		going bool
+	}{
+		{"a run is going", true},
+		{"no run is going", false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			h, tokens, d, sec := connectorsJob(t)
+			id := sec.Annotations[model.AnnotationTokenID]
+			_, k := h.requestRun(d, nil)
+			if !c.going {
+				h.failJob(k, cellErrorMessage)
+				h.waitFinalRun(d, k.Name)
+			}
+			if _, err := h.db.Jobs().DropConnectors(bg, actor, d.ID, h.job(d.ID).Version); err != nil {
+				t.Fatal(err)
+			}
+			eventually(t, "token revoked", func() bool {
+				ok, err := tokens.Exists(bg, id)
+				return err == nil && !ok
+			})
+			bundleGone := func() bool {
+				return apierrors.IsNotFound(k8s.Get(bg, client.ObjectKeyFromObject(sec), &corev1.Secret{}))
+			}
+			if !c.going {
+				eventually(t, "bundle gone", bundleGone)
+				return
+			}
+			for range 3 {
+				if _, err := h.direct().Reconcile(bg, d.ID); err != nil {
+					t.Fatal(err)
+				}
+			}
+			kept := &corev1.Secret{}
+			if err := k8s.Get(bg, client.ObjectKeyFromObject(sec), kept); err != nil {
+				t.Fatalf("the bundle went while a run is going: %v", err)
+			}
+			if kept.Annotations[model.AnnotationTokenID] != id {
+				t.Fatalf("the bundle was rewritten: %v", kept.Annotations)
+			}
+			if ok, err := tokens.Exists(bg, id); err != nil || ok {
+				t.Fatalf("the token is back: %v, %v", ok, err)
+			}
+			h.failJob(k, cellErrorMessage)
+			h.waitFinalRun(d, k.Name)
+			eventually(t, "bundle gone", bundleGone)
+		})
+	}
+}
+
+// Where runs are not Kubernetes Jobs, a run's pod cannot give the helper
+// its name, so no run gets the helper and a job with a call list keeps no
+// connectors token: the one it has is revoked and its bundle deleted,
+// whether runs are processes of a host or containers of another executor.
+func TestAConnectorsTokenIsRevokedWhereRunsAreNotKubernetesJobs(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		name string
+		host func(workload.Ref) workload.Host
+	}{
+		{"processes of a host", func(workload.Ref) workload.Host { return workload.Host{} }},
+		{"containers of another executor", nil},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			h, tokens, d, sec := connectorsJob(t)
+			id := sec.Annotations[model.AnnotationTokenID]
+			// The harness's own controller would make the token again.
+			h.stop()
+			r := h.direct()
+			r.OnKubernetes, r.Host = false, c.host
+			job := h.job(d.ID)
+			got, err := r.syncConnectorToken(bg, &job)
+			if err != nil || got != (API{}) {
+				t.Fatalf("syncConnectorToken = %+v, %v", got, err)
+			}
+			if ok, err := tokens.Exists(bg, id); err != nil || ok {
+				t.Fatalf("the token is still there: %v, %v", ok, err)
+			}
+			if err := k8s.Get(bg, client.ObjectKeyFromObject(sec), &corev1.Secret{}); !apierrors.IsNotFound(err) {
+				t.Fatalf("the bundle is still there: %v", err)
+			}
+		})
+	}
+}
+
+// connectorsJob is a ready job of a person, with a call list, from a
+// template that gives no API token, and the Secret holding its connectors
+// token.
+func connectorsJob(t *testing.T) (*harness, *token.DBStore, model.Job, *corev1.Secret) {
+	t.Helper()
+	tokens := &token.DBStore{}
+	h := newHarnessWith(t, func(r *Reconciler) {
+		tokens.Tokens = r.Store.Tokens()
+		r.Tokens, r.APIURL, r.APIInternalURL = tokens, "https://javo.example.com", "http://javo-gateway.javo-system.svc:80"
+	})
+	h.template(nil)
+	p, err := h.db.People(store.IDRange{}).Ensure(bg, store.Claims{Issuer: "local", Subject: "alice", Username: "alice"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	grant := model.JobConnectors{
+		Calls:      []model.JobConnectorCall{{Tool: "github__search_issues", ConnectorID: "c1", ConnectorURL: "https://mcp.example/github", Mode: "read"}},
+		Plan:       "plan-1",
+		ApprovedBy: p.Name,
+		ApprovedAt: fixedNow,
+		OwnerEmail: "alice@example.com",
+	}
+	in := &model.Job{
+		Namespace: h.ns, Name: "nightly", Owner: p.Name,
+		Spec: model.JobSpec{
+			Template: h.tplName(), Engine: "papermill", Kernel: "python3",
+			Source: model.JobSource{Path: "reports/nightly.ipynb"},
+		},
+	}
+	d, err := h.db.Jobs().CreateWith(bg, model.Actor{Person: p.Name}, in, store.JobExtras{Connectors: &grant})
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.waitPhase(d, model.JobPhaseReady)
+	sec := &corev1.Secret{}
+	eventually(t, "the connectors bundle", func() bool {
+		return k8s.Get(bg, client.ObjectKey{Namespace: h.ns, Name: connectorsSecretName(&d)}, sec) == nil
+	})
+	return h, tokens, d, sec
+}
+
+// succeedJob stands in for the Job controller as failJob does, for a run
+// whose app container exited 0: one pod, then the Job Complete.
+func (h *harness) succeedJob(j *batchv1.Job) {
+	h.t.Helper()
+	podLabels := map[string]string{kube.LabelJobName: j.Name}
+	maps.Copy(podLabels, j.Spec.Template.Labels)
+	pod := &corev1.Pod{
+		ObjectMeta: metav1.ObjectMeta{Name: j.Name + "-pod", Namespace: h.ns, Labels: podLabels},
+		Spec:       corev1.PodSpec{Containers: []corev1.Container{{Name: podspec.ContainerName, Image: "example.com/lab:1"}}},
+	}
+	if err := k8s.Create(bg, pod); err != nil {
+		h.t.Fatal(err)
+	}
+	pod.Status.ContainerStatuses = []corev1.ContainerStatus{{Name: podspec.ContainerName, State: corev1.ContainerState{
+		Terminated: &corev1.ContainerStateTerminated{ExitCode: 0, Reason: "Completed"}}}}
+	if err := k8s.Status().Update(bg, pod); err != nil {
+		h.t.Fatal(err)
+	}
+	start := metav1.NewTime(fixedNow.Add(-2 * time.Minute))
+	end := metav1.NewTime(fixedNow.Add(-time.Minute))
+	err := retry.RetryOnConflict(retry.DefaultRetry, func() error {
+		got := &batchv1.Job{}
+		if err := k8s.Get(bg, client.ObjectKeyFromObject(j), got); err != nil {
+			return err
+		}
+		got.Status.StartTime, got.Status.CompletionTime = &start, &end
+		got.Status.Succeeded = 1
+		got.Status.Conditions = []batchv1.JobCondition{
+			{Type: batchv1.JobSuccessCriteriaMet, Status: corev1.ConditionTrue, LastTransitionTime: end},
+			{Type: batchv1.JobComplete, Status: corev1.ConditionTrue, LastTransitionTime: end},
+		}
+		return k8s.Status().Update(bg, got)
+	})
+	if err != nil {
+		h.t.Fatal(err)
+	}
+}
+
+// A run's last attempt's refused connector calls decide its outcome when it
+// ends: it is Failed with the first refusal's reason whatever its exit code.
+// A refusal of an earlier attempt of the same run does not count (Q51).
+func TestARefusedCallInTheLastAttemptFailsTheRecordedRun(t *testing.T) {
+	t.Parallel()
+	const refusedMessage = "The call to gmail.send was not made: it is not on the job's list."
+	tests := []struct {
+		name string
+		// earlier names the refusal's attempt as one before the run's last pod.
+		earlier     bool
+		succeeds    bool
+		wantOutcome string
+		wantReason  reasons.Code
+		wantMessage string
+	}{
+		{"exit 0 with a refusal fails", false, true, model.RunOutcomeFailed, reasons.ConnectorCallRefused, refusedMessage},
+		{"exit 1 with a refusal fails with the refusal's reason", false, false, model.RunOutcomeFailed, reasons.ConnectorCallRefused, refusedMessage},
+		{"an earlier attempt's refusal leaves a success", true, true, model.RunOutcomeSucceeded, reasons.Succeeded, ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			h := newHarness(t)
+			h.template(nil)
+			d := h.definition("nightly", nil)
+			h.waitPhase(d, model.JobPhaseReady)
+			req, k := h.requestRun(d, nil)
+			attempt := k.Name + "-pod" // the pod succeedJob and failJob make
+			if tt.earlier {
+				attempt = k.Name + "-earlier"
+			}
+			if err := h.db.Jobs().RefuseRun(bg, model.RunRefusal{
+				JobID: d.ID, RunID: req.ID, Attempt: attempt, At: fixedNow.Add(-90 * time.Second),
+				Reason: string(reasons.ConnectorCallRefused), Tool: "gmail.send", Message: refusedMessage,
+			}); err != nil {
+				t.Fatal(err)
+			}
+			if tt.succeeds {
+				h.succeedJob(k)
+			} else {
+				h.failJob(k, cellErrorMessage)
+			}
+
+			run := h.waitFinalRun(d, k.Name)
+			if run.ID != req.ID || run.Outcome != tt.wantOutcome || run.Reason != string(tt.wantReason) {
+				t.Fatalf("run = %+v, want %s %s", run, tt.wantOutcome, tt.wantReason)
+			}
+			if tt.wantMessage != "" && run.Message != tt.wantMessage {
+				t.Fatalf("message = %q, want %q", run.Message, tt.wantMessage)
+			}
+		})
+	}
 }

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"log/slog"
+	"slices"
 	"sync"
 	"time"
 
@@ -12,6 +13,7 @@ import (
 
 	"github.com/nebari-dev/javo/internal/connectors"
 	"github.com/nebari-dev/javo/internal/connectors/client"
+	"github.com/nebari-dev/javo/internal/model"
 )
 
 // proposeNote ends a write tool's description, as on Tapas's own propose
@@ -23,10 +25,21 @@ const proposeNote = " Proposes the change only: it waits for you to approve it i
 // off, named slug__tool, in the connectors' order. The connectors are
 // listed at the same time, so the slowest one bounds the wait (each list
 // has the client's timeouts). A connector that fails to list is left out
-// and logged.
+// and logged. A job's caller is offered only the tools on its list, while
+// its grant holds (listedOnly); a connector none of them was approved on is
+// not listed at all.
 func (b *Broker) Tools(ctx context.Context, caller connectors.Caller) []*sdk.Tool {
 	if !caller.MayUseConnectors() {
 		return nil
+	}
+	var keep keepFunc
+	var g connectors.JobGrant
+	if caller.Job != nil {
+		var no noGrant
+		if g, no = b.jobGrant(ctx, caller); no != "" || g.Void != "" {
+			return nil
+		}
+		keep = listedOnly(g)
 	}
 	conns, err := b.c.Connectors.ListEnabled(ctx)
 	if err != nil {
@@ -36,13 +49,13 @@ func (b *Broker) Tools(ctx context.Context, caller connectors.Caller) []*sdk.Too
 	each := make([][]*sdk.Tool, len(conns))
 	var wg sync.WaitGroup
 	for i, conn := range conns {
-		if !allowed(caller, conn) {
+		if !allowed(caller, conn) || keep != nil && !slices.ContainsFunc(g.Connectors.Calls, func(l model.JobConnectorCall) bool { return pinned(l, conn) }) {
 			continue
 		}
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			each[i] = b.toolsOf(ctx, caller, conn)
+			each[i] = b.toolsOf(ctx, caller, conn, keep)
 		}()
 	}
 	wg.Wait()
@@ -53,9 +66,22 @@ func (b *Broker) Tools(ctx context.Context, caller connectors.Caller) []*sdk.Too
 	return out
 }
 
-// toolsOf are conn's tools as Tapas offers them to caller; none when caller
-// is not connected or the list fails.
-func (b *Broker) toolsOf(ctx context.Context, caller connectors.Caller, conn connectors.Connector) []*sdk.Tool {
+// keepFunc reports whether a job may be offered conn's tool name (slug__tool)
+// in mode; nil offers every tool.
+type keepFunc func(conn connectors.Connector, name string, mode connectors.ToolMode) bool
+
+// listedOnly keeps the tools on g's list whose connector and mode are the
+// approved ones, the checks grantRun and grantPin make of a call.
+func listedOnly(g connectors.JobGrant) keepFunc {
+	return func(conn connectors.Connector, name string, mode connectors.ToolMode) bool {
+		listed, ok := listedCall(g, name)
+		return ok && pinned(listed, conn) && string(mode) == listed.Mode
+	}
+}
+
+// toolsOf are conn's tools as Tapas offers them to caller, those keep keeps
+// when it is set; none when caller is not connected or the list fails.
+func (b *Broker) toolsOf(ctx context.Context, caller connectors.Caller, conn connectors.Connector, keep keepFunc) []*sdk.Tool {
 	bearer, err := b.bearer(ctx, caller, conn)
 	if err != nil {
 		return nil
@@ -67,16 +93,17 @@ func (b *Broker) toolsOf(ctx context.Context, caller connectors.Caller, conn con
 	}
 	var out []*sdk.Tool
 	for _, t := range tools {
-		if tl := offered(conn, t); tl != nil {
+		if tl := offered(conn, t, keep); tl != nil {
 			out = append(out, tl)
 		}
 	}
 	return out
 }
 
-// offered is t as Tapas offers it, or nil when it is off or its joined name
-// is too long.
-func offered(conn connectors.Connector, t *sdk.Tool) *sdk.Tool {
+// offered is t as Tapas offers it, or nil when it is off, its joined name
+// is too long, or keep is set and does not keep it. A job's write (keep
+// set) runs under the job's approved plan, so it is not said to propose.
+func offered(conn connectors.Connector, t *sdk.Tool, keep keepFunc) *sdk.Tool {
 	mode := connectors.ModeOf(conn.ToolModes, t.Name)
 	if mode == connectors.ToolOff {
 		return nil
@@ -86,8 +113,11 @@ func offered(conn connectors.Connector, t *sdk.Tool) *sdk.Tool {
 		slog.Warn("a connector's tool name is too long to offer", "connector", conn.Slug)
 		return nil
 	}
+	if keep != nil && !keep(conn, name, mode) {
+		return nil
+	}
 	desc := conn.Name + ": " + t.Description
-	if mode == connectors.ToolWrite {
+	if mode == connectors.ToolWrite && keep == nil {
 		desc += proposeNote
 	}
 	schema := t.InputSchema
