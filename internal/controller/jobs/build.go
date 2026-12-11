@@ -12,6 +12,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/nebari-dev/javo/internal/agenthelper"
 	"github.com/nebari-dev/javo/internal/controller/secretenv"
 	"github.com/nebari-dev/javo/internal/controller/workspace"
 	"github.com/nebari-dev/javo/internal/jobs/runner"
@@ -72,6 +73,9 @@ type Inputs struct {
 	// API is the owner's API token for a job whose template gives one; the
 	// zero value gives none.
 	API API
+	// Connectors is the connectors token of a job with a call list, which
+	// only the run's agent helper holds; the zero value gives no helper.
+	Connectors API
 	// Environment is the files of the picked environment each run installs
 	// with PixiImage (internal/pixienv); nil runs the template's own
 	// environment, if it has one.
@@ -215,11 +219,13 @@ func runRef(j *model.Job, handle string) workload.Ref {
 	return ref
 }
 
-// planRun is the workload of the job's run called name: the runner (the
-// platform's binary, copied in by a step) in the template's image, on the
-// owner's storage, with run (runner.Spec as JSON) as JAVO_RUN and the job's
-// secrets read from the bundle secretName.
-func planRun(in Inputs, name, run, secretName string) (workload.Spec, error) {
+// planRun is the workload of the job's run called name, whose row is runID:
+// the runner (the platform's binary, copied in by a step) in the template's
+// image, on the owner's storage, with run (runner.Spec as JSON) as JAVO_RUN
+// and the job's secrets read from the bundle secretName. A run in a
+// container of a job with a call list also gets the agent helper
+// (addHelper).
+func planRun(in Inputs, name, runID, run, secretName string) (workload.Spec, error) {
 	d, t := in.Job, in.Template
 	// Where the run finds its home and the runner: the fixed paths of a
 	// container, or the folders of the machine it runs on as processes.
@@ -292,10 +298,37 @@ func planRun(in Inputs, name, run, secretName string) (workload.Spec, error) {
 	if err := pixienv.AddWith(&s, in.PixiImage, in.RunnerImage, src, in.Envs); err != nil {
 		return workload.Spec{}, err
 	}
+	addHelper(&s, in, runID)
 	if err := madeRun(in, nil).Confine(&s); err != nil {
 		return workload.Spec{}, err
 	}
 	return s, nil
+}
+
+// addHelper gives the run whose row is runID the agent helper as a native
+// sidecar when its job has a call list (in.Connectors): it holds the
+// connectors token and the gateway's addresses, names the run (--run) and
+// its pod (agenthelper.PodNameEnv) on its MCP calls, and the job's code
+// reaches it at 127.0.0.1:7690, which the main container is given as
+// JAVO_MCP_URL, as an agent app's is. The main container gets nothing else
+// of it: no token, no mount.
+func addHelper(s *workload.Spec, in Inputs, runID string) {
+	c := in.Connectors
+	if c.Secret == "" {
+		return
+	}
+	env := []workload.Env{{Name: "JAVO_URL", Value: c.URL}}
+	if c.Internal != "" {
+		env = append(env, workload.Env{Name: "JAVO_API_URL", Value: c.Internal})
+	}
+	env = append(env,
+		workload.Env{Name: workload.EnvToken, From: &workload.SecretRef{Bundle: c.Secret, Key: APITokenKey}},
+		workload.Env{Name: agenthelper.PodNameEnv, Attempt: true},
+	)
+	unit, vol, _ := workspace.HelperUnit(in.RunnerImage, env, "--run", runID)
+	s.Volumes = append(s.Volumes, vol)
+	s.Steps = append(s.Steps, unit)
+	s.Main.SetEnv(workload.Env{Name: workspace.HelperMCPEnv, Value: workspace.HelperMCPURL})
 }
 
 // madeRun is what holds the runs of in's job to the limits of the coding
@@ -307,9 +340,10 @@ func madeRun(in Inputs, host *workspace.RunOnHost) workspace.MadeRun {
 	}
 }
 
-// plan is the workload of the job's run called name, with override over the
-// declared parameters, reading its secrets from the bundle secretName.
-func plan(in Inputs, name string, override map[string]string, secretName string) (workload.Spec, error) {
+// plan is the workload of the job's run called name, whose row is runID,
+// with override over the declared parameters, reading its secrets from the
+// bundle secretName.
+func plan(in Inputs, name, runID string, override map[string]string, secretName string) (workload.Spec, error) {
 	if err := Validate(in); err != nil {
 		return workload.Spec{}, err
 	}
@@ -330,7 +364,7 @@ func plan(in Inputs, name string, override map[string]string, secretName string)
 	if err != nil {
 		return workload.Spec{}, err
 	}
-	return planRun(in, name, string(raw), secretName)
+	return planRun(in, name, runID, string(raw), secretName)
 }
 
 // PlanRun is the workload of the run whose row is runID, with override
@@ -338,7 +372,7 @@ func plan(in Inputs, name string, override map[string]string, secretName string)
 // zero for a run a person started.
 func PlanRun(in Inputs, runID string, override map[string]string, slot time.Time) (workload.Spec, error) {
 	name := RunName(in.Job, runID)
-	s, err := plan(in, name, override, RunSecretName(name))
+	s, err := plan(in, name, runID, override, RunSecretName(name))
 	if err != nil {
 		return workload.Spec{}, err
 	}

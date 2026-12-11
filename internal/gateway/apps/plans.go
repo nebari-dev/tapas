@@ -39,7 +39,7 @@ func (a *plansAPI) register(api huma.API) {
 	huma.Register(api, huma.Operation{
 		OperationID: "createPlan", Method: http.MethodPost, Path: authn.PlansRoute,
 		Summary: "Propose a change for review; nothing changes until it is approved", Tags: tag, DefaultStatus: http.StatusCreated,
-		Errors: []int{http.StatusUnauthorized, http.StatusNotFound, http.StatusConflict, http.StatusUnprocessableEntity},
+		Errors: []int{http.StatusUnauthorized, http.StatusForbidden, http.StatusNotFound, http.StatusConflict, http.StatusUnprocessableEntity, http.StatusTooManyRequests},
 	}, func(ctx context.Context, in *planCreateInput) (*planOutput, error) {
 		p, err := a.propose(ctx, in.Body.Source, in.Body.Proposal)
 		if err != nil {

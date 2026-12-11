@@ -20,14 +20,21 @@ const (
 	outcomeOK = "ok"
 )
 
-// CallAttrs names a connector call: who made it and which tool it is for.
-// It has no field for an argument, a result, a token or anything a connector
-// said, so none can reach a span or a metric.
+// CallAttrs names a connector call by what is known when it starts: the
+// connector and the tool. It has no field for an argument, a result, a token
+// or anything a connector said, so none can reach a span or a metric.
 type CallAttrs struct {
-	// JobName, JobID and RunID are set for a job's call and empty for an
-	// interactive one.
+	Connector, Tool string
+}
+
+// CallEnd is how a call ended, and what was only known, or only verified,
+// by then (Q79). JobName, JobID and RunID are set for a job's call once the
+// broker confirmed the run is the job's, and empty otherwise; Mode is the
+// tool's stored mode, empty when the call ended before it was read.
+type CallEnd struct {
+	Outcome, Effect       string
 	JobName, JobID, RunID string
-	Connector, Tool, Mode string
+	Mode                  string
 }
 
 // Calls starts a span for each connector call and counts the ones Tapas
@@ -47,40 +54,37 @@ func NewCalls() *Calls {
 	return c
 }
 
-// Start begins the span of a call. The returned end func finishes it with the
-// call's outcome and the effect of the policy check ("" when none was asked),
-// and counts a refusal: a deny, a require_approval, or an outcome starting
-// "denied_". Only the first call of end counts.
-func (c *Calls) Start(ctx context.Context, a CallAttrs) (context.Context, func(outcome, effect string)) {
-	attrs := make([]attribute.KeyValue, 0, 9)
-	if a.JobName != "" {
-		attrs = append(attrs, attribute.String("tapas.job.name", a.JobName))
-	}
-	if a.JobID != "" {
-		attrs = append(attrs, attribute.String("tapas.job.id", a.JobID))
-	}
-	if a.RunID != "" {
-		attrs = append(attrs, attribute.String("tapas.run.id", a.RunID))
-	}
-	attrs = append(attrs,
+// Start begins the span of a call. The returned end func finishes it with
+// how the call ended (CallEnd): the outcome, the effect of the policy check
+// ("" when none was asked), and the job, run and mode when known. It counts
+// a refusal when the outcome starts "denied_" (Q80); the effect does not
+// decide it, so a person's call a rule wanted approved, which became a
+// plan, is not one. Only the first call of end counts.
+func (c *Calls) Start(ctx context.Context, a CallAttrs) (context.Context, func(CallEnd)) {
+	ctx, span := c.tracer.Start(ctx, callSpan, trace.WithAttributes(
 		attribute.String("tapas.connector", a.Connector),
 		attribute.String("tapas.tool", a.Tool),
-		attribute.String("tapas.tool.mode", a.Mode),
-	)
-	ctx, span := c.tracer.Start(ctx, callSpan, trace.WithAttributes(attrs...), trace.WithSpanKind(trace.SpanKindClient))
+	), trace.WithSpanKind(trace.SpanKindClient))
 	var once sync.Once
-	return ctx, func(outcome, effect string) {
+	return ctx, func(e CallEnd) {
 		once.Do(func() {
-			span.SetAttributes(attribute.String("tapas.outcome", outcome))
-			if effect != "" {
-				span.SetAttributes(attribute.String("tapas.policy.effect", effect))
+			attrs := make([]attribute.KeyValue, 0, 8)
+			for _, kv := range []struct{ key, value string }{
+				{"tapas.job.name", e.JobName}, {"tapas.job.id", e.JobID}, {"tapas.run.id", e.RunID},
+				{"tapas.tool.mode", e.Mode}, {"tapas.policy.effect", e.Effect},
+			} {
+				if kv.value != "" {
+					attrs = append(attrs, attribute.String(kv.key, kv.value))
+				}
 			}
-			if outcome != outcomeOK {
-				span.SetAttributes(attribute.String("error.type", outcome))
-				span.SetStatus(codes.Error, outcome)
+			attrs = append(attrs, attribute.String("tapas.outcome", e.Outcome))
+			if e.Outcome != outcomeOK {
+				attrs = append(attrs, attribute.String("error.type", e.Outcome))
+				span.SetStatus(codes.Error, e.Outcome)
 			}
-			if effect == "deny" || effect == "require_approval" || strings.HasPrefix(outcome, "denied_") {
-				c.refusals.Add(ctx, 1, metric.WithAttributes(attribute.String("tapas.outcome", outcome)))
+			span.SetAttributes(attrs...)
+			if strings.HasPrefix(e.Outcome, "denied_") {
+				c.refusals.Add(ctx, 1, metric.WithAttributes(attribute.String("tapas.outcome", e.Outcome)))
 			}
 			span.End()
 		})

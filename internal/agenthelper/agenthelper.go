@@ -6,8 +6,10 @@
 // credentials the request carries and adds its own. It reaches only the
 // Tapas API (paths under /api/, and MCPPath, where the agent finds its
 // owner's connectors and the organization's Frames) and the model's base URL
-// (under ModelPrefix), nothing else, so it is no open proxy. It logs each request's
-// method and path, never a header or a body.
+// (under ModelPrefix), nothing else, so it is no open proxy. A job's helper
+// also names the run on MCPPath (RunHeader, AttemptHeader); the client can
+// never set those headers on any route. It logs each request's method and
+// path, never a header or a body.
 package agenthelper
 
 import (
@@ -33,6 +35,18 @@ const apiPrefix = "/api/"
 // MCPPath is the gateway's MCP endpoint, served with the app's token.
 const MCPPath = "/mcp"
 
+// The headers a job's helper sends on MCPPath: the run's row id and the
+// attempt (the run's pod name). The gateway counts and records the job's
+// connector calls against them, so only the helper may set them.
+const (
+	RunHeader     = "Tapas-Run"
+	AttemptHeader = "Tapas-Run-Attempt"
+)
+
+// PodNameEnv is the variable through which a job run's pod gives its helper
+// the pod's own name (the downward API): the helper's Attempt.
+const PodNameEnv = "TAPAS_POD_NAME"
+
 // Config is what the helper forwards to and with which credentials.
 type Config struct {
 	// API is the Tapas gateway's origin; Token is the app's API token.
@@ -42,7 +56,11 @@ type Config struct {
 	// route), called with ModelKey.
 	Model    *url.URL
 	ModelKey string
-	Log      *slog.Logger
+	// Run is the run's row id of a job's helper ("" for an app's), and
+	// Attempt its pod's name; with Run set both go on MCPPath calls.
+	Run     string
+	Attempt string
+	Log     *slog.Logger
 }
 
 // ConfigFromEnv reads the helper's container variables: the gateway at
@@ -81,9 +99,11 @@ type route struct {
 	target *url.URL
 	key    string
 	path   string
+	// run is whether the route carries the run headers.
+	run bool
 }
 
-// Handler serves the helper's three routes and refuses everything else.
+// Handler serves the helper's routes and refuses everything else.
 func Handler(c Config) http.Handler {
 	rp := &httputil.ReverseProxy{
 		Rewrite: func(pr *httputil.ProxyRequest) {
@@ -94,6 +114,15 @@ func Handler(c Config) http.Handler {
 				pr.Out.Header.Del(h)
 			}
 			pr.Out.Header.Set("Authorization", "Bearer "+rt.key)
+			for k := range pr.Out.Header {
+				if isRunHeader(k) {
+					delete(pr.Out.Header, k)
+				}
+			}
+			if rt.run {
+				pr.Out.Header.Set(RunHeader, c.Run)
+				pr.Out.Header.Set(AttemptHeader, c.Attempt)
+			}
 		},
 		ErrorHandler: func(w http.ResponseWriter, r *http.Request, err error) {
 			c.Log.Warn("upstream failed", "method", r.Method, "path", r.URL.Path, "error", err)
@@ -111,6 +140,15 @@ func Handler(c Config) http.Handler {
 	})
 }
 
+// isRunHeader is whether k names RunHeader or AttemptHeader in any case,
+// and with "_" for "-": a header map built in-process need not be
+// canonical, each key goes out as it is, and a proxy in front of the
+// gateway may read "_" as "-".
+func isRunHeader(k string) bool {
+	n := strings.ReplaceAll(k, "_", "-")
+	return strings.EqualFold(n, RunHeader) || strings.EqualFold(n, AttemptHeader)
+}
+
 // routeOf is where the request for path p goes, if anywhere.
 func (c Config) routeOf(p string) (route, bool) {
 	for _, seg := range strings.Split(p, "/") {
@@ -120,7 +158,7 @@ func (c Config) routeOf(p string) (route, bool) {
 	}
 	switch {
 	case c.Token != "" && (strings.HasPrefix(p, apiPrefix) || p == MCPPath):
-		return route{target: origin(c.API), key: c.Token, path: p}, true
+		return route{target: origin(c.API), key: c.Token, path: p, run: p == MCPPath && c.Run != ""}, true
 	case c.Model != nil && (p == ModelPrefix || strings.HasPrefix(p, ModelPrefix+"/")):
 		return route{target: c.Model, key: c.ModelKey, path: strings.TrimPrefix(p, ModelPrefix)}, true
 	}

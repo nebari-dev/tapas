@@ -22,6 +22,9 @@ type Caller struct {
 	Agent string
 	// AgentApp is true when the token's app is a coding agent.
 	AgentApp bool
+	// Trusted is true when that agent's owner lets it act as their own
+	// read-write token would, without asking (authn.Trusted).
+	Trusted bool
 	// Frames is true when the token's app may read Frames (its template
 	// sets agentFrames); only such an agent reaches the built-in Frames
 	// connector.
@@ -45,7 +48,15 @@ type Caller struct {
 	// the call open until the plan is decided, instead of answering with
 	// the plan. nil for every other caller.
 	Notify func(ctx context.Context, message string) error
+	// Job is the job and run a job's connectors token calls for. Set only
+	// for a token whose Job is set and whose scope is connectors; nil for
+	// every other caller.
+	Job *JobCaller
 }
+
+// JobCaller is the job a call is made for: the job's row id, and the run's
+// row id and the attempt the job's helper sent with the call.
+type JobCaller struct{ ID, Run, Attempt string } // Run is the run's row id
 
 // Proposed is a plan a proposal became: its handle and the page its owner
 // approves it at.
@@ -58,11 +69,20 @@ type ProposalRefused struct{ Text string }
 func (e *ProposalRefused) Error() string { return e.Text }
 
 // MayUseConnectors reports whether c's token may reach connectors at all:
-// a personal token, or the token of a coding agent's app. Any other app's
-// or job's token is refused, since people the app is shared with, or the
-// job's code, could make it act.
+// a personal token, the token of a coding agent's app, or a job's
+// connectors token with its Job set. Any other app's token, and a job's
+// ordinary API token, is refused, since people the app is shared with, or
+// the job's code, could make it act. Admission is not permission: a job's
+// calls are each decided by the broker against the job's grant.
 func (c Caller) MayUseConnectors() bool {
-	return c.Token.ID != "" && (!c.Token.Workload() || c.Token.App != nil && c.Token.Job == "" && c.AgentApp)
+	if c.Token.ID == "" {
+		return false
+	}
+	if c.Job != nil || c.Token.Scope == token.ScopeConnectors {
+		return c.Job != nil && c.Token.Scope == token.ScopeConnectors &&
+			c.Token.App == nil && c.Token.Job != "" && c.Token.Job == c.Job.ID
+	}
+	return !c.Token.Workload() || c.Token.App != nil && c.Token.Job == "" && c.AgentApp
 }
 
 // TokenSource gives the bearer a connector's calls carry for subject, the

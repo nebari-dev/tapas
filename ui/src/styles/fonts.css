@@ -20,15 +20,11 @@
  *   Sans/OFL.txt sha256 9af36190332437f5ecd09974de43c1f7c77a310a996cdd8ceb25628b458840e1
  *   Only the regular weight: the Intelligence Hub screens set small metadata (times, uppercase labels, status words) in DM Sans Regular.
  *
- * Newsreader: https://github.com/productiontype/Newsreader at commit cfcb4f7af0e52c25e8df2a2431814c8e5fe2e155
- *   fonts/static/woff2/Newsreader16pt-MediumItalic.woff2 sha256 1c8851ceda2e127d7893a003eac2ffba95bde44dcc208196cf4f09057be33afc
- *   fonts/static/woff2/Newsreader72pt-Regular.woff2 sha256 4dc72375501533c4d6562ab0ba345b3f7584d835f848d9667a779cb84710d684
- *   fonts/static/woff2/Newsreader72pt-Italic.woff2 sha256 41243ab095b0128269f5d28e9333232f6078477ee6056f4203075d085d44be53
- *   fonts/static/woff2/Newsreader16pt-Medium.woff2 sha256 b1b2b69beef17c9fd73e593c521151c485e1a18ee53f60ce3b1fc1cce8287b9f
- *   OFL.txt sha256 fdfad38143ec470553cae82a1e45320bdd1b9ec70415d37bd0171051d8a4ded8
- *   The display face of page headings: the 16pt optical size in Medium Italic. Home's section headings ("Recent apps")
- *   are 16pt Medium. The large greetings (Home's "Good morning", the chat's "How can I help?") are the 72pt optical
- *   size in Italic, and the name beside Home's greeting is 72pt Regular.
+ * Inter Tight: https://github.com/rsms/inter-gf-tight at commit c194f94c60b569b47876811321f5ef1f0c2614a2
+ *   fonts/webfonts/InterTight-Medium.woff2 sha256 b0af76e757f6114b46204d2e4cb837c53ca3d0e484e03ab8dee5cd37dd6a68c3
+ *   OFL.txt sha256 50240ab035cf1b6b3307940235481d515c4b6de3ab1fa843dbe59e7892cb9d58
+ *   Only the medium weight: the display face of page headings and the large greetings (Home's "Good morning",
+ *   the chat's "How can I help?"), which the Hub screens set in Inter Tight Medium.
  */
 @font-face{font-family:'Fira Code';font-style:normal;font-weight:300 700;font-display:swap;src:url('../assets/fonts/fira-code/FiraCode-VF.woff2') format('woff2')}
 @font-face{font-family:'Inter';font-style:normal;font-weight:400;font-display:swap;src:url('../assets/fonts/inter/Inter-Regular.woff2') format('woff2')}
@@ -36,7 +32,4 @@
 @font-face{font-family:'Inter';font-style:normal;font-weight:600;font-display:swap;src:url('../assets/fonts/inter/Inter-SemiBold.woff2') format('woff2')}
 @font-face{font-family:'Inter';font-style:normal;font-weight:700;font-display:swap;src:url('../assets/fonts/inter/Inter-Bold.woff2') format('woff2')}
 @font-face{font-family:'DM Sans';font-style:normal;font-weight:400;font-display:swap;src:url('../assets/fonts/dm-sans/DMSans-Regular.woff2') format('woff2')}
-@font-face{font-family:'Newsreader';font-style:italic;font-weight:500;font-display:swap;src:url('../assets/fonts/newsreader/Newsreader16pt-MediumItalic.woff2') format('woff2')}
-@font-face{font-family:'Newsreader';font-style:normal;font-weight:400;font-display:swap;src:url('../assets/fonts/newsreader/Newsreader72pt-Regular.woff2') format('woff2')}
-@font-face{font-family:'Newsreader';font-style:italic;font-weight:400;font-display:swap;src:url('../assets/fonts/newsreader/Newsreader72pt-Italic.woff2') format('woff2')}
-@font-face{font-family:'Newsreader';font-style:normal;font-weight:500;font-display:swap;src:url('../assets/fonts/newsreader/Newsreader16pt-Medium.woff2') format('woff2')}
+@font-face{font-family:'Inter Tight';font-style:normal;font-weight:500;font-display:swap;src:url('../assets/fonts/inter-tight/InterTight-Medium.woff2') format('woff2')}

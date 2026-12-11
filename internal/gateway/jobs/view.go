@@ -2,6 +2,7 @@ package jobs
 
 import (
 	"cmp"
+	"encoding/json"
 	"path"
 	"slices"
 	"time"
@@ -127,6 +128,69 @@ type JobDetail struct {
 	Environment *environments.EnvironmentView `json:"environment,omitempty"`
 	// ResumeNotice is set while the schedule is paused and resuming would start a missed run.
 	ResumeNotice string `json:"resumeNotice,omitempty" doc:"What resuming a paused schedule will do, when it starts a missed run"`
+	// Connectors is the job's approved call list; absent for a job that
+	// makes no connector calls.
+	Connectors *JobConnectorsView `json:"connectors,omitempty" doc:"The connector calls an approved plan lets the job make, and whether that approval still holds; absent for a job that makes none"`
+}
+
+// JobConnectorsView is a job's approved connector calls as its page shows
+// them. It never holds the approved plan's handle and has no field for the
+// email copied into the grant (OwnerEmail); the examples are kept exactly
+// as approved, so those of a recipient-is-owner rule name the owner's
+// address in their arguments (Q85).
+type JobConnectorsView struct {
+	Calls      []JobCallView    `json:"calls"`
+	Rules      []JobRuleView    `json:"rules" doc:"The job's own rules, in Tapas's words"`
+	Examples   []JobExampleView `json:"examples" doc:"Calls Tapas made up to show what the rules decide"`
+	ApprovedBy string           `json:"approvedBy" doc:"Identity name of the person who approved the calls"`
+	ApprovedAt time.Time        `json:"approvedAt"`
+	Valid      bool             `json:"valid" doc:"False once the approval no longer holds: the job makes no connector calls until a new plan is approved"`
+	VoidReason string           `json:"voidReason,omitempty" enum:"job-changed,tool-mode-changed,owner-email-changed" doc:"Why the approval no longer holds; absent while it does"`
+}
+
+// JobCallView is one connector tool the job may call.
+type JobCallView struct {
+	Tool string `json:"tool" doc:"<connector>__<tool>"`
+	Mode string `json:"mode" doc:"The tool's mode when the calls were approved"`
+}
+
+// JobRuleView is one of the job's rules as people are shown it.
+type JobRuleView struct {
+	Title       string `json:"title"`
+	Description string `json:"description"`
+}
+
+// JobExampleView is a call Tapas made up to show what the rules decide: a
+// call of Tool with Arguments as the run's Calls-th call of it, and
+// Expect.
+type JobExampleView struct {
+	Title     string          `json:"title"`
+	Tool      string          `json:"tool"`
+	Arguments json.RawMessage `json:"arguments"`
+	Calls     int             `json:"calls"`
+	Expect    string          `json:"expect" enum:"allowed,denied"`
+}
+
+// connectorsView is c as the job page shows it, with void why the grant
+// no longer holds ("" while it does); nil for no call list.
+func connectorsView(c *model.JobConnectors, void string) *JobConnectorsView {
+	if c == nil {
+		return nil
+	}
+	v := &JobConnectorsView{
+		Calls: []JobCallView{}, Rules: []JobRuleView{}, Examples: []JobExampleView{},
+		ApprovedBy: c.ApprovedBy, ApprovedAt: c.ApprovedAt.UTC(), Valid: void == "", VoidReason: void,
+	}
+	for _, call := range c.Calls {
+		v.Calls = append(v.Calls, JobCallView{Tool: call.Tool, Mode: call.Mode})
+	}
+	for _, r := range c.Described {
+		v.Rules = append(v.Rules, JobRuleView{Title: r.Title, Description: r.Description})
+	}
+	for _, e := range c.Examples {
+		v.Examples = append(v.Examples, JobExampleView{Title: e.Title, Tool: e.Tool, Arguments: e.Arguments, Calls: e.Calls, Expect: e.Expect})
+	}
+	return v
 }
 
 // failedOutcomes are the run outcomes that put a job in "needs your attention".

@@ -1,0 +1,662 @@
+package broker
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"io"
+	"log/slog"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+
+	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"github.com/nebari-dev/javo/internal/actions"
+	"github.com/nebari-dev/javo/internal/connectors"
+	"github.com/nebari-dev/javo/internal/connectors/policy"
+	"github.com/nebari-dev/javo/internal/model"
+	"github.com/nebari-dev/javo/internal/plans"
+	"github.com/nebari-dev/javo/internal/reasons"
+)
+
+// The parameters of a job-connectors proposal and of its plan. A proposal
+// has jobParam only; its plan keeps it and adds what applying it checks
+// again: the job as it was planned, each listed call's connector by id and
+// address with the tool's mode, and the agent that proposed it
+// (agentParam, as for a connector call) and whether it was trusted.
+const (
+	// jobParam is the proposal itself, a JSON object:
+	// {"job": <the jobs form>, "calls": ["<slug>__<tool>", ...],
+	//  "rules": [{"template": "<id>", "params": {...}}, ...]}.
+	jobParam = "job"
+	// jobPinParam is the job as planned: connectors.JobPin as JSON, its
+	// id and version (none and 0 for a new job), what it runs, the
+	// secrets it binds and whether its runs get an API token.
+	jobPinParam = "jobPin"
+	// trustedParam is "true" when the proposing agent was trusted
+	// (connectors.Caller.Trusted), else "false".
+	trustedParam = "agentTrusted"
+	// pinsParam is the call list as approved: []model.JobConnectorCall as
+	// JSON, each with its connector's id and address and the tool's mode.
+	pinsParam = "pins"
+)
+
+// JobWriter checks and writes a job for the job-connectors action, with
+// the checks of the jobs routes, as the person in ctx: the jobs API in
+// production.
+type JobWriter interface {
+	// PlanJob checks body, the jobs form, for creating the caller's job
+	// target, or changing it when they have one, and writes nothing. Its
+	// error is the jobs routes' own answer.
+	PlanJob(ctx context.Context, target string, body json.RawMessage) (connectors.JobPlanned, error)
+	// ApplyJob creates or changes the job from body and writes c as its
+	// grant, together; it refuses when the job it would write is no longer
+	// the one pinned as planned (connectors.JobPin).
+	ApplyJob(ctx context.Context, target string, body json.RawMessage, pin connectors.JobPin, c model.JobConnectors) error
+}
+
+// JobAction is the job-connectors catalog action: a coding agent proposes
+// one plan that creates or changes a job together with the connector calls
+// it may make and the job rules that guard them, and one approval writes
+// both. Planning refuses, with a reason, anything that would only fail
+// when the job runs. callerOf is who the API request in ctx comes from;
+// jobs checks and writes the job; supported is false when jobs do not run
+// on Kubernetes, which the job's connector helper needs. A nil Broker
+// (connectors are off) gives an action that refuses every proposal.
+func (b *Broker) JobAction(callerOf func(context.Context) connectors.Caller, jobs JobWriter, supported bool) *JobAction {
+	return &JobAction{b: b, callerOf: callerOf, jobs: jobs, supported: supported}
+}
+
+// JobAction is the job-connectors catalog action.
+type JobAction struct {
+	b         *Broker
+	callerOf  func(context.Context) connectors.Caller
+	jobs      JobWriter
+	supported bool
+}
+
+func (a *JobAction) Info() actions.Info {
+	return actions.Info{
+		ID:      actions.JobConnectors,
+		Summary: "Create or change a job together with the connector calls it may make and the job rules that guard them",
+		Params: []actions.Param{{Name: jobParam, Doc: `A JSON object: {"job": the jobs form, "calls": ["<connector>__<tool>", ...], ` +
+			`"rules": [{"template": "<id>", "params": {...}}, ...]}. Tapas makes the examples; send none.`}},
+		Hidden: true,
+	}
+}
+
+// PlanAudit names the job a plan of p acts on in the audit log.
+func (a *JobAction) PlanAudit(p actions.Proposal) plans.Audit {
+	return plans.Audit{Kind: "job", Name: p.Target, Owner: p.Owner}
+}
+
+// Apply makes the approved plan p for its owner, who approves it in the
+// browser: every check of Plan again, as the owner, with the agent that
+// proposed it as recorded then (agentParam, trustedParam); the job (its
+// id, version, digest, secrets and whether its runs get an API token) and
+// each call's connector, by id, address and the admin's mode, compared
+// with the plan's (409: the agent proposes again, Q50); then the jobs API
+// writes the job and its grant together. The grant's calls are the stored
+// connectors' as they are now, which the comparison found equal to the
+// plan's; the plan's parameters are only ever compared. Nothing is
+// written when any check refuses.
+func (a *JobAction) Apply(ctx context.Context, p actions.Proposal) error {
+	if a.b == nil {
+		return &Refusal{Kind: RefusedUnsupported, Message: reasons.Msg(reasons.MsgConnectorsOff)}
+	}
+	caller := a.callerOf(ctx)
+	if r := mayApprove(caller, p, a.supported); r != nil {
+		return r
+	}
+	prop, r := readJobProposal(p.Params[jobParam])
+	if r != nil {
+		return r
+	}
+	ap, r := readApproval(p.Params)
+	if r != nil {
+		return r
+	}
+	ap.plan = plans.ApplyingID(ctx)
+	planned, err := a.jobs.PlanJob(ctx, p.Target, prop.Job)
+	if err != nil {
+		return err
+	}
+	if !planned.Pin().Equal(ap.pin) {
+		return &Refusal{Kind: RefusedChanged, Message: reasons.Msg(reasons.MsgJobChanged)}
+	}
+	if r := agentMayPlan(ap.agent.Name != "" && !ap.trusted, planned); r != nil {
+		return r
+	}
+	// The rules are asked, and the grant copies, the owner's email as their
+	// row has it now, which is what GrantVoid compares (Q47), not as this
+	// browser session began.
+	caller.Principal.Email = planned.OwnerEmail
+	listed, r := a.b.listJobCalls(ctx, caller, prop.Calls, ap)
+	if r != nil {
+		return r
+	}
+	rules, examples, r := a.b.checkJobRules(ctx, caller, ap.agent, ap.plan, planned, jobRuleUses(prop.Rules), listed)
+	if r != nil {
+		return r
+	}
+	grant := jobGrant(caller, prop, planned, listed, rules, examples, ap, a.b.c.Now())
+	return a.jobs.ApplyJob(ctx, p.Target, prop.Job, ap.pin, grant)
+}
+
+// jobApproval is what applying a plan reads of it: the job and the calls
+// as planned, to compare with, and the proposing agent and whether it was
+// trusted, to ask the rules as; plan is the stored id of the plan being
+// applied.
+type jobApproval struct {
+	pin      connectors.JobPin
+	trusted  bool
+	pins     []model.JobConnectorCall
+	agent    policy.Agent
+	proposer string // agent as stored, JSON
+	plan     string
+}
+
+// readApproval reads what Plan stored beside the proposal. Tapas wrote
+// them, so one it cannot read is its own failure, not the proposal's.
+func readApproval(params map[string]string) (*jobApproval, *Refusal) {
+	ap := &jobApproval{proposer: params[agentParam]}
+	err := json.Unmarshal([]byte(params[jobPinParam]), &ap.pin)
+	if err == nil {
+		ap.trusted, err = strconv.ParseBool(params[trustedParam])
+	}
+	if err == nil {
+		err = json.Unmarshal([]byte(params[pinsParam]), &ap.pins)
+	}
+	if err == nil {
+		err = json.Unmarshal([]byte(ap.proposer), &ap.agent)
+	}
+	if err != nil {
+		slog.Error("an approved job-connectors plan cannot be read", "err", err)
+		return nil, &Refusal{Kind: RefusedUnavailable, Message: serverError}
+	}
+	return ap, nil
+}
+
+// mayApprove refuses the approval of p by anyone but its owner in their
+// browser session (no token, theirs included), and on a platform whose
+// jobs do not run on Kubernetes (Q23). Who proposed it was checked when it
+// was proposed (mayPropose).
+func mayApprove(c connectors.Caller, p actions.Proposal, supported bool) *Refusal {
+	switch {
+	case c.Token.ID != "":
+		return &Refusal{Kind: RefusedForbidden, Message: reasons.Msg(reasons.MsgPlanSessionOnly)}
+	case p.Owner != c.Principal.ID:
+		return &Refusal{Kind: RefusedForbidden, Message: reasons.Msg(reasons.MsgJobPlanOwnerOnly)}
+	case !supported:
+		return &Refusal{Kind: RefusedUnsupported, Message: reasons.Msg(reasons.MsgJobPlanUnsupported)}
+	}
+	return nil
+}
+
+// agentMayPlan refuses the plan of a job whose template gives its runs an
+// API token when a coding agent its owner does not trust (untrusted)
+// proposed it, whether or not the agent may deploy (Q48): the jobs routes
+// refuse such a job only to an agent that may (envvars.AgentCreate), and
+// any coding agent may propose a plan.
+func agentMayPlan(untrusted bool, planned connectors.JobPlanned) *Refusal {
+	if untrusted && planned.APIToken {
+		return &Refusal{Kind: RefusedForbidden, Message: reasons.Msg(reasons.MsgJobPlanAgentAPIToken, planned.Template)}
+	}
+	return nil
+}
+
+// jobGrant is the grant the owner approves: the listed calls with their
+// stored connectors' ids, addresses and modes, the template uses and
+// Tapas's words for them, the derived examples, the plan, who approved
+// and when, the proposing agent (the MadeBy mark and the rules' agent,
+// Q46, Q61) and the owner's email now, from their row (Q47). The store
+// sets RunsDigest again from the job as it writes it.
+func jobGrant(caller connectors.Caller, prop jobProposal, planned connectors.JobPlanned, listed []listedTool,
+	rules []policy.Rule, examples []policy.Example, ap *jobApproval, now time.Time) model.JobConnectors {
+	g := model.JobConnectors{
+		Plan: ap.plan, ApprovedBy: caller.Principal.ID, ApprovedAt: now,
+		ProposedBy: ap.agent.Name, ProposedByName: ap.agent.App, OwnerEmail: planned.OwnerEmail, RunsDigest: planned.RunsDigest,
+	}
+	for _, l := range listed {
+		g.Calls = append(g.Calls, model.JobConnectorCall{Tool: l.name, ConnectorID: l.conn.ID, ConnectorURL: l.conn.URL, Mode: string(l.mode)})
+	}
+	for i, u := range prop.Rules {
+		g.Rules = append(g.Rules, model.JobRuleUse{Template: u.Template, Params: u.Params})
+		g.Described = append(g.Described, model.JobRule{Title: rules[i].Title, Description: rules[i].Description, Template: u.Template})
+	}
+	for _, ex := range examples {
+		g.Examples = append(g.Examples, model.JobRuleExample{Title: ex.Title, Tool: ex.Tool, Arguments: ex.Arguments, Expect: expectOf(ex), Calls: ex.Calls})
+	}
+	return g
+}
+
+// expectOf is how ex is labelled: "allowed" or "denied".
+func expectOf(ex policy.Example) string {
+	if ex.Denied {
+		return "denied"
+	}
+	return "allowed"
+}
+
+// jobRuleUses is the proposal's rules as the job rules take them.
+func jobRuleUses(rules []jobRuleProposal) []policy.JobRuleUse {
+	uses := make([]policy.JobRuleUse, len(rules))
+	for i, u := range rules {
+		uses[i] = policy.JobRuleUse{Template: u.Template, Params: u.Params}
+	}
+	return uses
+}
+
+// jobProposal is the jobParam object. It is read strictly: any other field,
+// examples included (Q69), refuses the proposal.
+type jobProposal struct {
+	Job   json.RawMessage   `json:"job"`
+	Calls []string          `json:"calls"`
+	Rules []jobRuleProposal `json:"rules"`
+}
+
+type jobRuleProposal struct {
+	Template string          `json:"template"`
+	Params   json.RawMessage `json:"params"`
+}
+
+// listedTool is a tool on a proposed call list as the broker resolved it.
+type listedTool struct {
+	name   string // <slug>__<tool>
+	tool   string // the connector's own name for it
+	conn   connectors.Connector
+	mode   connectors.ToolMode
+	schema json.RawMessage
+}
+
+// Plan checks p as a proposal by the person in ctx, in the order of the
+// spec's call stack: who proposes; the proposal's shape and limits; the
+// job, by the jobs routes' checks; each call as the broker plans one for
+// its owner (identify, authorize, token, resolve, and the org rules in
+// phase propose), refusing the built-in Frames connector's tools (Q82);
+// the job rules against the listed tools; then every example Tapas derives
+// for them, by the job's rules and, for an allowed one, by the org rules,
+// with the input a run would have under each trigger it may have (Q41,
+// Q61). Rules that cannot answer are Tapas's failure (502), never the
+// proposal's. Every refusal is a *Refusal but the job's own, which is the
+// jobs routes' answer as it is.
+func (a *JobAction) Plan(ctx context.Context, p actions.Proposal) (actions.Planned, error) {
+	if a.b == nil {
+		return actions.Planned{}, &Refusal{Kind: RefusedUnsupported, Message: reasons.Msg(reasons.MsgConnectorsOff)}
+	}
+	caller := a.callerOf(ctx)
+	if r := mayPropose(caller, p, a.supported); r != nil {
+		return actions.Planned{}, r
+	}
+	prop, r := readJobProposal(p.Params[jobParam])
+	if r != nil {
+		return actions.Planned{}, r
+	}
+	planned, err := a.jobs.PlanJob(ctx, p.Target, prop.Job)
+	if err != nil {
+		return actions.Planned{}, err
+	}
+	if r := agentMayPlan(caller.AgentApp && !caller.Trusted, planned); r != nil {
+		return actions.Planned{}, r
+	}
+	listed, r := a.b.listJobCalls(ctx, caller, prop.Calls, nil)
+	if r != nil {
+		return actions.Planned{}, r
+	}
+	rules, examples, r := a.b.checkJobRules(ctx, caller, agentOf(caller), "", planned, jobRuleUses(prop.Rules), listed)
+	if r != nil {
+		return actions.Planned{}, r
+	}
+	return jobPlanned(caller, p, prop, planned, listed, rules, examples), nil
+}
+
+// mayPropose refuses a proposal its caller may not make: from a browser
+// session (connector calls are an agent's), from any token but a person's
+// own or their coding agent's (a job's tokens included, Q20), for another
+// person (owner only), or on a platform whose jobs do not run on
+// Kubernetes (Q23).
+func mayPropose(c connectors.Caller, p actions.Proposal, supported bool) *Refusal {
+	switch {
+	case c.Token.ID == "":
+		return &Refusal{Kind: RefusedForbidden, Message: reasons.Msg(reasons.MsgConnectorForAgents)}
+	case c.Job != nil || c.Token.Job != "" || !c.MayUseConnectors():
+		return &Refusal{Kind: RefusedForbidden, Message: reasons.Msg(reasons.MsgJobPlanTokenRefused)}
+	case p.Owner != "" && p.Owner != c.Principal.ID:
+		return &Refusal{Kind: RefusedForbidden, Message: reasons.Msg(reasons.MsgJobPlanOwnerOnly)}
+	case !supported:
+		return &Refusal{Kind: RefusedUnsupported, Message: reasons.Msg(reasons.MsgJobPlanUnsupported)}
+	}
+	return nil
+}
+
+// readJobProposal is raw read strictly, within the limits of a grant
+// (model.MaxJobCalls, MaxJobRuleUses), each tool listed once.
+func readJobProposal(raw string) (jobProposal, *Refusal) {
+	rejected := func(code reasons.MessageCode, args ...any) (jobProposal, *Refusal) {
+		return jobProposal{}, &Refusal{Kind: RefusedRejected, Message: reasons.Msg(code, args...)}
+	}
+	var prop jobProposal
+	dec := json.NewDecoder(strings.NewReader(raw))
+	dec.DisallowUnknownFields()
+	if !namesOnce([]byte(raw)) || dec.Decode(&prop) != nil {
+		return rejected(reasons.MsgJobPlanBodyInvalid)
+	}
+	if _, err := dec.Token(); err != io.EOF || !spelledAsDeclared([]byte(raw)) {
+		return rejected(reasons.MsgJobPlanBodyInvalid)
+	}
+	if body := bytes.TrimSpace(prop.Job); len(body) == 0 || body[0] != '{' {
+		return rejected(reasons.MsgJobPlanBodyInvalid)
+	}
+	switch {
+	case len(prop.Calls) == 0:
+		return rejected(reasons.MsgJobPlanNoCalls)
+	case len(prop.Calls) > model.MaxJobCalls:
+		return rejected(reasons.MsgJobPlanTooManyCalls, model.MaxJobCalls)
+	case len(prop.Rules) > model.MaxJobRuleUses:
+		return rejected(reasons.MsgJobPlanTooManyRules, model.MaxJobRuleUses)
+	}
+	seen := map[string]bool{}
+	for _, name := range prop.Calls {
+		if seen[name] {
+			return rejected(reasons.MsgJobPlanCallTwice, name)
+		}
+		seen[name] = true
+	}
+	return prop, nil
+}
+
+// spelledAsDeclared reports whether every key of the proposal raw, and of
+// each of its rules, is one of its fields spelled exactly as declared:
+// encoding/json matches keys without case, and the stored proposal must
+// keep the one spelling every reader takes.
+func spelledAsDeclared(raw []byte) bool {
+	var top map[string]json.RawMessage
+	if !keysAmong(raw, &top, "job", "calls", "rules") {
+		return false
+	}
+	var rules []json.RawMessage
+	if json.Unmarshal(top["rules"], &rules) != nil && top["rules"] != nil {
+		return false
+	}
+	for _, r := range rules {
+		if !keysAmong(r, new(map[string]json.RawMessage), "template", "params") {
+			return false
+		}
+	}
+	return true
+}
+
+// keysAmong reads the object raw into m and reports whether each of its
+// keys is one of keys.
+func keysAmong(raw []byte, m *map[string]json.RawMessage, keys ...string) bool {
+	if json.Unmarshal(raw, m) != nil {
+		return false
+	}
+	for k := range *m {
+		if !slices.Contains(keys, k) {
+			return false
+		}
+	}
+	return true
+}
+
+// listJobCalls resolves each of names as a call caller could make: the
+// steps of a planned call (identify, authorize, token, resolve, then
+// checkPolicy: the org rules in phase propose, as for a connector call's
+// plan), with a tool of the built-in Frames connector, known by its id once
+// authorize found it, refused after authorize (Q82). The first refusal ends
+// the list, naming its tool. A call the org rules hold for approval passes
+// (Q84): asked in phase propose with no grant, rules that hold every send
+// unapproved would hold any job's; whether a job may make the call
+// unattended is decided by its derived examples, asked with grant set. Org
+// rules that could not answer are Tapas's failure, not the proposal's.
+//
+// Applying a plan (ap set), its owner approves in the browser: the steps
+// run as for an approved call, so the call list must be the plan's and
+// each connector the one it pinned, by id and address (authorize), with
+// the admin's mode it had then; anything else is a connector changed since
+// planning (409). The org rules are then asked as at proposal, about the
+// agent that proposed it.
+func (b *Broker) listJobCalls(ctx context.Context, caller connectors.Caller, names []string, ap *jobApproval) ([]listedTool, *Refusal) {
+	out := make([]listedTool, 0, len(names))
+	for i, name := range names {
+		c := &call{phase: phasePlan, caller: caller, name: name, started: b.c.Now()}
+		var pin model.JobConnectorCall
+		if ap != nil {
+			if len(ap.pins) != len(names) || ap.pins[i].Tool != name {
+				return nil, &Refusal{Kind: RefusedChanged, Message: reasons.Msg(reasons.MsgJobPlanCallRefused, name, reasons.Msg(reasons.MsgConnectorCallChanged))}
+			}
+			pin = ap.pins[i]
+			c.phase, c.proposer = phaseApply, ap.proposer
+			c.approved = approvedConnector{ID: pin.ConnectorID, URL: pin.ConnectorURL}
+		}
+		res := b.identify(ctx, c)
+		if res == nil {
+			res = b.authorize(ctx, c)
+		}
+		if res == nil && c.conn.ID == connectors.FramesConnectorID {
+			return nil, &Refusal{Kind: RefusedRejected, Message: reasons.Msg(reasons.MsgJobPlanFramesTool, name)}
+		}
+		if res == nil {
+			res = b.token(ctx, c)
+		}
+		if res == nil {
+			res = b.resolve(ctx, c)
+		}
+		if res == nil && ap != nil && string(c.mode) != pin.Mode {
+			res = errorResult(c, outcomeConnectorChanged, reasons.Msg(reasons.MsgConnectorCallChanged))
+		}
+		if res == nil {
+			c.phase = phasePlan // the org rules are asked as at proposal
+			res = b.checkPolicy(ctx, c)
+		}
+		if res != nil && c.policyFailed {
+			slog.Error("a job-connectors proposal cannot be checked: the org rules did not answer", "tool", name)
+			return nil, &Refusal{Kind: RefusedUnavailable, Message: serverError}
+		}
+		if res != nil {
+			r := refusal(c, res).(*Refusal)
+			r.Message = reasons.Msg(reasons.MsgJobPlanCallRefused, name, r.Message)
+			return nil, r
+		}
+		out = append(out, listedTool{name: name, tool: c.tool, conn: c.conn, mode: c.mode, schema: schemaOf(c.listed)})
+	}
+	return out, nil
+}
+
+// schemaOf is t's listed input schema as JSON; empty when it has none.
+func schemaOf(t *sdk.Tool) json.RawMessage {
+	if t == nil || t.InputSchema == nil {
+		return nil
+	}
+	b, err := json.Marshal(t.InputSchema)
+	if err != nil {
+		return nil
+	}
+	return b
+}
+
+// checkJobRules has the job rules checked against the listed tools and
+// worded (templates, parameters, coverage, listed arguments, the rule each
+// write tool needs: Q64, Q70), derives their examples for the owner's
+// email from their row, and checks each example: the job's rules must
+// decide it as it is labelled, and an allowed one must be allowed by the
+// org rules too, with the input a run would have, agent having proposed
+// it under plan (empty until the plan exists). A refusal by the rules'
+// own checks, which word it plainly, is given inside a catalog message.
+func (b *Broker) checkJobRules(ctx context.Context, caller connectors.Caller, agent policy.Agent, plan string,
+	planned connectors.JobPlanned, uses []policy.JobRuleUse, listed []listedTool) ([]policy.Rule, []policy.Example, *Refusal) {
+	jp := b.c.JobPolicy
+	if jp == nil {
+		slog.Error("a job-connectors proposal cannot be checked: no job rules are configured")
+		return nil, nil, &Refusal{Kind: RefusedUnavailable, Message: serverError}
+	}
+	tools := make([]policy.UsedTool, len(listed))
+	byName := make(map[string]listedTool, len(listed))
+	for i, l := range listed {
+		// The catalogue id is the stored connector's, never the caller's
+		// word: coverage is decided by it.
+		tools[i] = policy.UsedTool{Catalog: l.conn.CatalogID, Tool: l.name, Mode: string(l.mode), Schema: l.schema}
+		byName[l.name] = l
+	}
+	rulesRefused := func(err error) *Refusal {
+		return &Refusal{Kind: RefusedRejected, Message: reasons.Msg(reasons.MsgJobPlanRulesRefused, strings.TrimRight(err.Error(), "."))}
+	}
+	rules, err := jp.Describe(ctx, uses, tools)
+	if err != nil {
+		return nil, nil, rulesRefused(err)
+	}
+	if len(rules) != len(uses) {
+		slog.Error("the job rules worded a number of rules other than the uses", "uses", len(uses), "rules", len(rules))
+		return nil, nil, &Refusal{Kind: RefusedUnavailable, Message: serverError}
+	}
+	examples, err := jp.Derive(ctx, uses, caller.Principal.Email)
+	if err != nil {
+		return nil, nil, rulesRefused(err)
+	}
+	// A scheduled job may also be run on demand: each example is asked as
+	// both.
+	triggers := []string{"manual"}
+	if planned.Schedule != "" {
+		triggers = []string{"schedule", "manual"}
+	}
+	for _, ex := range examples {
+		l, ok := byName[ex.Tool]
+		if !ok {
+			slog.Error("a derived example names a tool off the call list", "tool", ex.Tool)
+			return nil, nil, &Refusal{Kind: RefusedUnavailable, Message: serverError}
+		}
+		for _, trigger := range triggers {
+			in := exampleInput(caller, agent, plan, planned, l, ex, trigger)
+			w := &jobWatch{JobChecker: jp}
+			if d := policy.EvaluateJob(ctx, w, uses, in); w.failed || (d.Effect != policy.Allow) != ex.Denied {
+				// The page would show an example the rules do not decide
+				// as shown, or the rules cannot decide it: Tapas's
+				// templates are at fault, not the proposal.
+				slog.Error("the job rules do not decide a derived example as labelled", "example", ex.Title, "tool", ex.Tool,
+					"trigger", trigger, "denied", ex.Denied, "effect", d.Effect, "failed", w.failed)
+				return nil, nil, &Refusal{Kind: RefusedUnavailable, Message: serverError}
+			}
+			if ex.Denied {
+				continue
+			}
+			d, failed := b.orgDecision(ctx, in)
+			if failed {
+				slog.Error("a job-connectors proposal cannot be checked: the org rules did not answer", "example", ex.Title, "tool", ex.Tool)
+				return nil, nil, &Refusal{Kind: RefusedUnavailable, Message: serverError}
+			}
+			if r := orgRefusal(ex, d, planned.Schedule != "" && trigger == "manual"); r != nil {
+				return nil, nil, r
+			}
+		}
+	}
+	return rules, examples, nil
+}
+
+// jobWatch is a job rule checker that notes when it did not answer validly:
+// an error, or an effect other than allow or deny.
+type jobWatch struct {
+	policy.JobChecker
+	failed bool
+}
+
+func (w *jobWatch) CheckJob(ctx context.Context, uses []policy.JobRuleUse, in policy.Input) (policy.Decision, error) {
+	d, err := w.JobChecker.CheckJob(ctx, uses, in)
+	w.failed = w.failed || err != nil || d.Effect != policy.Allow && d.Effect != policy.Deny
+	return d, err
+}
+
+// orgRefusal is why the org rules' decision d refuses the allowed example
+// ex, naming it; nil when they allow it. A hold refuses: nobody is there to
+// approve a job's call. onDemand says the decision is for a run on demand
+// of a scheduled job, which the words then name.
+func orgRefusal(ex policy.Example, d policy.Decision, onDemand bool) *Refusal {
+	reason := strings.TrimRight(strings.TrimSpace(d.Reason), ".")
+	denied, held, heldNoReason := reasons.MsgJobPlanExampleDenied, reasons.MsgJobPlanExampleHeld, reasons.MsgJobPlanExampleHeldNoReason
+	if onDemand {
+		denied, held, heldNoReason = reasons.MsgJobPlanExampleDeniedOnDemand, reasons.MsgJobPlanExampleHeldOnDemand, reasons.MsgJobPlanExampleHeldOnDemandNoReason
+	}
+	switch {
+	case d.Effect == policy.Allow:
+		return nil
+	case d.Effect == policy.RequireApproval && reason == "":
+		return &Refusal{Kind: RefusedRejected, Message: reasons.Msg(heldNoReason, ex.Title, ex.Tool)}
+	case d.Effect == policy.RequireApproval:
+		return &Refusal{Kind: RefusedRejected, Message: reasons.Msg(held, ex.Title, ex.Tool, reason)}
+	}
+	return &Refusal{Kind: RefusedRejected, Message: reasons.Msg(denied, ex.Title, ex.Tool, reason)}
+}
+
+// exampleInput is the input a run of the job would give the rules for the
+// example ex of the listed tool l, as checkJob builds it: the phase by the
+// tool's mode (read, or apply for a write, Q61), grant set with its plan
+// (empty until the plan exists) and the owner approving, the job by name
+// (a new job has no id yet), the run by trigger with the example's count,
+// the proposing agent, and the owner's email from their row. The agent's
+// token is left empty: the job's connector token does not exist yet.
+func exampleInput(caller connectors.Caller, agent policy.Agent, plan string, planned connectors.JobPlanned, l listedTool, ex policy.Example, trigger string) policy.Input {
+	phase := policy.PhaseApply
+	if l.mode == connectors.ToolRead {
+		phase = policy.PhaseRead
+	}
+	agent.Token = ""
+	return policy.Input{
+		Checkpoint: policy.CheckpointToolCall,
+		Phase:      phase,
+		Who:        policy.Who{Person: caller.Principal.ID, Email: caller.Principal.Email, Groups: caller.Principal.Groups},
+		Agent:      agent,
+		Where:      policy.Where{Connector: l.conn.Slug, Tool: l.tool, Mode: string(l.mode)},
+		What:       policy.What{Arguments: ex.Arguments},
+		Grant:      &policy.Grant{Plan: plan, By: caller.Principal.ID},
+		Job:        &policy.Job{Name: planned.Name},
+		Run:        &policy.Run{Trigger: trigger, Calls: ex.Calls},
+	}
+}
+
+// jobPlanned is the checked proposal as its plan: the parameters applying
+// it checks again, and what the approval page shows (Planned.Job).
+func jobPlanned(caller connectors.Caller, p actions.Proposal, prop jobProposal, planned connectors.JobPlanned,
+	listed []listedTool, rules []policy.Rule, examples []policy.Example) actions.Planned {
+	pins := make([]model.JobConnectorCall, len(listed))
+	calls := make([]actions.JobPlanCall, len(listed))
+	for i, l := range listed {
+		pins[i] = model.JobConnectorCall{Tool: l.name, ConnectorID: l.conn.ID, ConnectorURL: l.conn.URL, Mode: string(l.mode)}
+		calls[i] = actions.JobPlanCall{Connector: l.conn.Slug, ConnectorName: l.conn.Name, Tool: l.name, Mode: string(l.mode)}
+	}
+	worded := make([]actions.JobPlanRule, len(rules))
+	for i, r := range rules {
+		worded[i] = actions.JobPlanRule{Template: prop.Rules[i].Template, Title: r.Title, Description: r.Description}
+	}
+	shown := make([]actions.JobPlanExample, len(examples))
+	for i, ex := range examples {
+		shown[i] = actions.JobPlanExample{Title: ex.Title, Tool: ex.Tool, Arguments: ex.Arguments, Calls: ex.Calls, Expect: expectOf(ex)}
+	}
+	var body bytes.Buffer
+	_ = json.Compact(&body, []byte(p.Params[jobParam])) // read by readJobProposal
+	pinned, _ := json.Marshal(pins)                     // strings only: cannot fail
+	agent, _ := json.Marshal(agentOf(caller))           // strings only: cannot fail
+	pin, _ := json.Marshal(planned.Pin())               // strings, a number and a bool: cannot fail
+	summary := reasons.MsgActionJobChange
+	if planned.Creates {
+		summary = reasons.MsgActionJobCreate
+	}
+	return actions.Planned{
+		Proposal: actions.Proposal{
+			Action: actions.JobConnectors, Target: p.Target, Owner: caller.Principal.ID,
+			Params: map[string]string{
+				jobParam: body.String(), jobPinParam: string(pin), pinsParam: string(pinned),
+				agentParam: string(agent), trustedParam: strconv.FormatBool(caller.Trusted),
+			},
+		},
+		TargetName: planned.Name,
+		Summary:    reasons.Msg(summary, planned.Name),
+		Changes:    []actions.Change{},
+		Job: &actions.JobPlan{
+			Creates: planned.Creates, RunsAs: caller.Principal.ID, Template: planned.Template,
+			Schedule: planned.Schedule, Command: planned.Command, Secrets: planned.Secrets,
+			Calls: calls, Rules: worded, Examples: shown,
+		},
+	}
+}

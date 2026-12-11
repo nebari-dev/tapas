@@ -12,17 +12,22 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/nebari-dev/javo/internal/auth/token"
+	"github.com/nebari-dev/javo/internal/connectors"
+	"github.com/nebari-dev/javo/internal/connectors/connectorstest"
+	"github.com/nebari-dev/javo/internal/connectors/registry"
 	"github.com/nebari-dev/javo/internal/gateway/apitest"
 	"github.com/nebari-dev/javo/internal/gateway/gatewaytest"
 	"github.com/nebari-dev/javo/internal/mcp"
 	"github.com/nebari-dev/javo/internal/model"
 	"github.com/nebari-dev/javo/internal/reasons"
+	"github.com/nebari-dev/javo/internal/store"
 )
 
 func TestMCPNeedsABearerToken(t *testing.T) {
@@ -373,5 +378,378 @@ func TestMCPGivesAnAppTokenNoHomeFiles(t *testing.T) {
 	res, text := callTool(t, f.connect(t, agent.token), "list_files", map[string]any{})
 	if !res.IsError || text != reasons.Msg(reasons.MsgFilesNotForAppTokens) {
 		t.Fatalf("list_files with an app token: error %v, %q", res.IsError, text)
+	}
+}
+
+// jobMCP is a gateway serving /mcp with connectors on and the fake
+// connector "fake" (echo read, post write), whose clock runs ahead of now by
+// what ahead holds; bob, signed in now; bob's job "nightly" whose grant lists
+// fake__echo at read, with its connectors token and one run; and bob's job
+// "other" with a run of its own.
+type jobMCP struct {
+	*mcpFixture
+	fake            *connectorstest.Connector
+	ahead           *atomic.Int64
+	job, other      model.Job
+	run, otherRun   model.Run
+	jobTok, bobRead string
+}
+
+const jobAttempt = "nightly-29400000-abcde"
+
+func newJobMCP(t *testing.T) *jobMCP {
+	t.Helper()
+	ctx := context.Background()
+	ahead := &atomic.Int64{}
+	fake := connectorstest.NewConnector(t, "tok-fake")
+	f := apitest.New(t, apitest.Options{
+		Mcp: true, Connectors: true, ConnectorInternalHosts: []string{"127.0.0.1"},
+		ConnectorTokens: connectorstest.StaticToken("tok-fake"), ConnectorHTTP: &http.Client{},
+		People: []apitest.TestPerson{apitest.SignedIn("bob", time.Time{})},
+		Now:    func() time.Time { return time.Now().Add(time.Duration(ahead.Load())) },
+	}, apitest.JobTemplateObj())
+	s := httptest.NewServer(f.Srv)
+	t.Cleanup(s.Close)
+	conn, err := f.Connectors.Create(ctx, model.Actor{Person: "alice"}, registry.Input{
+		Slug: "fake", Name: "Fake", URL: fake.URL, Enabled: true, AllowedGroups: []string{"*"},
+		ToolModes: map[string]connectors.ToolMode{"echo": connectors.ToolRead, "post": connectors.ToolWrite},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	bob := apitest.PersonID("bob")
+	newJob := func(name string) model.Job {
+		j, err := f.Db.Jobs().CreateWith(ctx, model.Actor{Person: bob}, &model.Job{
+			Namespace: gatewaytest.Namespace, Name: name, Owner: bob,
+			Spec: model.JobSpec{Template: "lab", Engine: "command", Command: []string{"python", "report.py"}},
+		}, store.JobExtras{Connectors: &model.JobConnectors{
+			Calls: []model.JobConnectorCall{{Tool: "fake__echo", ConnectorID: conn.ID, ConnectorURL: conn.URL, Mode: "read"}},
+			Plan:  "plan-" + name, ApprovedBy: bob, ApprovedAt: time.Now(), OwnerEmail: "bob@example.com",
+		}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return j
+	}
+	newRun := func(job model.Job) model.Run {
+		r, err := f.Db.Jobs().RequestRun(ctx, model.Actor{Person: bob}, job.ID, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return r
+	}
+	job, other := newJob("nightly"), newJob("other")
+	jobTok, _, err := f.Tokens.Create(ctx, model.Actor{System: model.SystemController}, token.Token{
+		Name: "nightly.job-connectors", Owner: bob, Scope: token.ScopeConnectors, Job: job.ID,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	bobRead, _, err := f.Tokens.Create(ctx, model.Actor{Person: bob}, token.Token{Name: "mine", Owner: bob, Scope: token.ScopeRead})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return &jobMCP{
+		mcpFixture: &mcpFixture{Fixture: f, url: s.URL, alice: f.LoginAlice()},
+		fake:       fake, ahead: ahead, job: job, other: other, run: newRun(job), otherRun: newRun(other),
+		jobTok: jobTok, bobRead: bobRead,
+	}
+}
+
+// runHeaders are the headers the job's helper sends for run and attempt.
+func runHeaders(run, attempt string) http.Header {
+	return http.Header{"Tapas-Run": {run}, "Tapas-Run-Attempt": {attempt}}
+}
+
+// headerTransport adds a bearer token and more headers to every request.
+type headerTransport struct {
+	token  string
+	header http.Header
+}
+
+func (h headerTransport) RoundTrip(r *http.Request) (*http.Response, error) {
+	r = r.Clone(r.Context())
+	r.Header.Set("Authorization", "Bearer "+h.token)
+	for k, v := range h.header {
+		r.Header[k] = v
+	}
+	return http.DefaultTransport.RoundTrip(r)
+}
+
+// connectAs opens an MCP session with tok, sending h with every request.
+func (f *jobMCP) connectAs(t *testing.T, tok string, h http.Header) *sdk.ClientSession {
+	t.Helper()
+	c := sdk.NewClient(&sdk.Implementation{Name: "job", Version: "1"}, nil)
+	cs, err := c.Connect(context.Background(), &sdk.StreamableClientTransport{
+		Endpoint: f.url + "/mcp", HTTPClient: &http.Client{Transport: headerTransport{tok, h}}, MaxRetries: -1,
+	}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { cs.Close() })
+	return cs
+}
+
+// initializeAs opens one MCP session with tok and h and returns the
+// answer's status.
+func (f *jobMCP) initializeAs(t *testing.T, tok string, h http.Header) int {
+	t.Helper()
+	body := `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"x","version":"1"}}}`
+	r, _ := http.NewRequest("POST", f.url+"/mcp", strings.NewReader(body))
+	for k, v := range h {
+		r.Header[k] = v
+	}
+	r.Header.Set("Authorization", "Bearer "+tok)
+	r.Header.Set("Content-Type", "application/json")
+	r.Header.Set("Accept", "application/json, text/event-stream")
+	resp, err := http.DefaultClient.Do(r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, _ = io.Copy(io.Discard, resp.Body)
+	resp.Body.Close()
+	return resp.StatusCode
+}
+
+// refusals are the rows written for run's attempt.
+func (f *jobMCP) refusals(t *testing.T, run, attempt string) []model.RunRefusal {
+	t.Helper()
+	rows, err := f.Db.Jobs().RunRefusals(context.Background(), run, attempt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return rows
+}
+
+// A job's connectors token works on /mcp, for the calls on its job's list
+// alone: tools/list offers those tools and none of Tapas's, a listed call
+// reaches the connector, and Tapas's own tools, like the API, answer 403
+// with a refusal that says what the token is for.
+func TestAJobsConnectorsTokenWorksOnlyOnMCP(t *testing.T) {
+	t.Parallel()
+	f := newJobMCP(t)
+	cs := f.connectAs(t, f.jobTok, runHeaders(f.run.ID, jobAttempt))
+	list, err := cs.ListTools(context.Background(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var names []string
+	for _, tl := range list.Tools {
+		names = append(names, tl.Name)
+	}
+	if len(names) != 1 || names[0] != "fake__echo" {
+		t.Fatalf("tools/list = %v, want only fake__echo", names)
+	}
+	connectorsOnly := reasons.Msg(reasons.MsgTokenConnectorsOnly)
+	for _, tc := range []struct {
+		name, tool string
+		args       map[string]any
+		wantError  bool
+		wantText   string
+	}{
+		{"its listed tool", "fake__echo", map[string]any{"text": "hello"}, false, `{"text":"hello"}`},
+		{"a Tapas tool that reads", "list_workspaces", map[string]any{}, true, connectorsOnly},
+		{"a Tapas tool that reads a job", "list_jobs", map[string]any{}, true, connectorsOnly},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			res, text := callTool(t, cs, tc.tool, tc.args)
+			if res.IsError != tc.wantError || text != tc.wantText {
+				t.Errorf("%s: error %v, %q; want error %v, %q", tc.tool, res.IsError, text, tc.wantError, tc.wantText)
+			}
+		})
+	}
+	if calls := f.fake.Calls(); len(calls) != 1 || calls[0].Tool != "echo" {
+		t.Errorf("connector calls %+v, want the one echo", calls)
+	}
+	w := f.Bearer("GET", "/api/jobs", "", f.jobTok, nil)
+	if w.Code != http.StatusForbidden || !strings.Contains(w.Body.String(), connectorsOnly) || strings.Contains(w.Body.String(), reasons.Msg(reasons.MsgTokenReadOnly)) {
+		t.Errorf("GET /api/jobs: %d %s; want 403 %q", w.Code, w.Body, connectorsOnly)
+	}
+	if rows := f.refusals(t, f.run.ID, jobAttempt); len(rows) != 0 {
+		t.Errorf("refusal rows %+v, want none", rows)
+	}
+}
+
+// A job's call that names no run of its job is refused before anything
+// else, and no row is written: not for the job's run, not for the run it
+// named. An overlong header is refused like a missing one.
+func TestAJobsCallWithoutARunOfItsJobIsRefusedUnrecorded(t *testing.T) {
+	t.Parallel()
+	long := strings.Repeat("a", 300)
+	for _, tc := range []struct {
+		name   string
+		header func(f *jobMCP) http.Header
+	}{
+		{"no run header", func(*jobMCP) http.Header { return http.Header{"Tapas-Run-Attempt": {jobAttempt}} }},
+		{"no attempt header", func(f *jobMCP) http.Header { return http.Header{"Tapas-Run": {f.run.ID}} }},
+		{"an overlong run", func(*jobMCP) http.Header { return runHeaders(long, jobAttempt) }},
+		{"an overlong attempt", func(f *jobMCP) http.Header { return runHeaders(f.run.ID, long) }},
+		{"a run no job has", func(*jobMCP) http.Header { return runHeaders("no-such-run", jobAttempt) }},
+		{"another job's run", func(f *jobMCP) http.Header { return runHeaders(f.otherRun.ID, jobAttempt) }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			f := newJobMCP(t)
+			res, text := callTool(t, f.connectAs(t, f.jobTok, tc.header(f)), "fake__echo", map[string]any{"text": "hello"})
+			if !res.IsError || text != reasons.Msg(reasons.MsgRunNotFound) {
+				t.Errorf("call: error %v, %q; want %q", res.IsError, text, reasons.Msg(reasons.MsgRunNotFound))
+			}
+			if calls := f.fake.Calls(); len(calls) != 0 {
+				t.Errorf("connector calls %+v, want none", calls)
+			}
+			for _, run := range []string{f.run.ID, f.otherRun.ID} {
+				if rows := f.refusals(t, run, jobAttempt); len(rows) != 0 {
+					t.Errorf("refusal rows of %s: %+v, want none", run, rows)
+				}
+			}
+		})
+	}
+}
+
+// Past api.tokens.groupsMaxAge since bob's sign-in, his job's connectors
+// token answers 401 on /mcp, as every paused token does, and the run it
+// named, when that is a run of the job, gets one OwnerSignInNeeded row; a
+// call naming no run of the job gets none.
+func TestAPausedJobTokenRecordsOwnerSignInNeededForItsRun(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name    string
+		header  func(f *jobMCP) http.Header
+		wantRow bool
+	}{
+		{"a run of the job", func(f *jobMCP) http.Header { return runHeaders(f.run.ID, jobAttempt) }, true},
+		{"no run header", func(*jobMCP) http.Header { return http.Header{"Tapas-Run-Attempt": {jobAttempt}} }, false},
+		{"no attempt header", func(f *jobMCP) http.Header { return http.Header{"Tapas-Run": {f.run.ID}} }, false},
+		{"an overlong attempt", func(f *jobMCP) http.Header { return runHeaders(f.run.ID, strings.Repeat("a", 300)) }, false},
+		{"another job's run", func(f *jobMCP) http.Header { return runHeaders(f.otherRun.ID, jobAttempt) }, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			f := newJobMCP(t)
+			f.ahead.Store(int64(31 * 24 * time.Hour)) // past the fixture's 30 days
+			if code := f.initializeAs(t, f.jobTok, tc.header(f)); code != http.StatusUnauthorized {
+				t.Fatalf("status %d, want 401", code)
+			}
+			rows := f.refusals(t, f.run.ID, jobAttempt)
+			if !tc.wantRow {
+				if len(rows) != 0 {
+					t.Errorf("rows %+v, want none", rows)
+				}
+				if other := f.refusals(t, f.otherRun.ID, jobAttempt); len(other) != 0 {
+					t.Errorf("rows of the other job's run %+v, want none", other)
+				}
+				return
+			}
+			if len(rows) != 1 || rows[0].Reason != string(reasons.OwnerSignInNeeded) || rows[0].JobID != f.job.ID ||
+				rows[0].RunID != f.run.ID || rows[0].Attempt != jobAttempt || rows[0].Message != reasons.Msg(reasons.MsgTokenSignInAgain) {
+				t.Errorf("rows %+v, want one OwnerSignInNeeded for run %s", rows, f.run.ID)
+			}
+		})
+	}
+}
+
+// Every other token /mcp refuses still answers 401, and writes no row: a
+// paused personal token, a job's connectors token its job no longer wants,
+// and a token no store has.
+func TestMCPStillAnswers401ForEveryOtherRefusedToken(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name  string
+		setup func(t *testing.T, f *jobMCP) string
+	}{
+		{"a paused personal token", func(_ *testing.T, f *jobMCP) string {
+			f.ahead.Store(int64(31 * 24 * time.Hour))
+			return f.bobRead
+		}},
+		{"a job token its job no longer wants", func(t *testing.T, f *jobMCP) string {
+			if _, err := f.Db.Jobs().DropConnectors(context.Background(), model.Actor{Person: f.job.Owner}, f.job.ID, f.job.Version); err != nil {
+				t.Fatal(err)
+			}
+			return f.jobTok
+		}},
+		{"a token no store has", func(*testing.T, *jobMCP) string { return "javo_notarealtoken" }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			f := newJobMCP(t)
+			tok := tc.setup(t, f)
+			if code := f.initializeAs(t, tok, runHeaders(f.run.ID, jobAttempt)); code != http.StatusUnauthorized {
+				t.Fatalf("status %d, want 401", code)
+			}
+			if rows := f.refusals(t, f.run.ID, jobAttempt); len(rows) != 0 {
+				t.Errorf("rows %+v, want none", rows)
+			}
+		})
+	}
+}
+
+// With connectors off there is no broker to keep a job's connectors token
+// to its job's list, so /mcp refuses that token before any MCP method runs,
+// as it refuses an invalid token, saying connectors are off: it never sees
+// Tapas's own tools. Other tokens are served as before.
+func TestMCPRefusesAJobsConnectorsTokenWhileConnectorsAreOff(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	f := apitest.New(t, apitest.Options{Mcp: true, People: []apitest.TestPerson{apitest.SignedIn("bob", time.Time{})}}, apitest.JobTemplateObj())
+	s := httptest.NewServer(f.Srv)
+	t.Cleanup(s.Close)
+	bob := apitest.PersonID("bob")
+	job, err := f.Db.Jobs().CreateWith(ctx, model.Actor{Person: bob}, &model.Job{
+		Namespace: gatewaytest.Namespace, Name: "nightly", Owner: bob,
+		Spec: model.JobSpec{Template: "lab", Engine: "command", Command: []string{"python", "report.py"}},
+	}, store.JobExtras{Connectors: &model.JobConnectors{
+		Calls: []model.JobConnectorCall{{Tool: "fake__echo", ConnectorID: "c-1", ConnectorURL: "https://mcp.example/fake", Mode: "read"}},
+		Plan:  "plan-1", ApprovedBy: bob, ApprovedAt: time.Now(), OwnerEmail: "bob@example.com",
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	run, err := f.Db.Jobs().RequestRun(ctx, model.Actor{Person: bob}, job.ID, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	jobTok, _, err := f.Tokens.Create(ctx, model.Actor{System: model.SystemController}, token.Token{
+		Name: "nightly.job-connectors", Owner: bob, Scope: token.ScopeConnectors, Job: job.ID,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	bobRead, _, err := f.Tokens.Create(ctx, model.Actor{Person: bob}, token.Token{Name: "mine", Owner: bob, Scope: token.ScopeRead})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name, tok string
+		want      int
+		wantBody  string
+	}{
+		{"a job's connectors token", jobTok, http.StatusUnauthorized, reasons.Msg(reasons.MsgConnectorsOff)},
+		{"a personal token", bobRead, http.StatusOK, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			body := `{"jsonrpc":"2.0","id":1,"method":"tools/list"}`
+			if tc.want == http.StatusOK {
+				body = `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"x","version":"1"}}}`
+			}
+			r, _ := http.NewRequest("POST", s.URL+"/mcp", strings.NewReader(body))
+			r.Header.Set("Authorization", "Bearer "+tc.tok)
+			r.Header.Set("Content-Type", "application/json")
+			r.Header.Set("Accept", "application/json, text/event-stream")
+			for k, v := range runHeaders(run.ID, jobAttempt) {
+				r.Header[k] = v
+			}
+			resp, err := http.DefaultClient.Do(r)
+			if err != nil {
+				t.Fatal(err)
+			}
+			got, _ := io.ReadAll(resp.Body)
+			resp.Body.Close()
+			if resp.StatusCode != tc.want || !strings.Contains(string(got), tc.wantBody) {
+				t.Errorf("status %d %s; want %d with %q", resp.StatusCode, got, tc.want, tc.wantBody)
+			}
+		})
+	}
+	if rows, err := f.Db.Jobs().RunRefusals(ctx, run.ID, jobAttempt); err != nil || len(rows) != 0 {
+		t.Errorf("rows %+v, %v; want none", rows, err)
 	}
 }
