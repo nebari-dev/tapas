@@ -26,6 +26,7 @@ type Handler = Reply | ((call: Call) => Reply)
 
 const WARM = 'POST /api/files/warm'
 const PENDING = 'GET /api/plans'
+const REQUESTS = 'GET /api/approval-requests'
 
 /**
  * Replaces fetch with a table keyed by "METHOD /path" (query string ignored
@@ -54,6 +55,9 @@ export function mockApi(routes: Record<string, Handler | Handler[]>) {
     // The sidebar counts pending plans on every page; a test that does not
     // mock the list sees none.
     if (key === PENDING && !(key in routes)) return json({ body: [] })
+    // It counts requests from apps too; a test that does not mock them sees
+    // the server's switch off, as before the feature.
+    if (key === REQUESTS && !(key in routes)) return json({ status: 404, body: { title: 'Not Found' } })
     calls.push(call)
     const entry = routes[key]
     if (!entry) return json({ status: 500, body: { title: `unmocked ${key}` } })

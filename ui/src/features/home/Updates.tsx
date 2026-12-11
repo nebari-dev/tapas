@@ -5,7 +5,8 @@ import { Link } from 'react-router'
 import type { AttentionEntry } from '..'
 import { useAttention } from '../apps/Attention'
 import { askedLine, describe } from '../approvals/copy'
-import { usePendingPlans } from '../approvals/queries'
+import { usePendingPlans, useWaitingRequests } from '../approvals/queries'
+import { appName } from '../approvals/RequestCard'
 
 /** How many updates Home shows; the Apps page lists them all. */
 const SHOWN = 3
@@ -13,7 +14,7 @@ const SHOWN = 3
 /** The kind of item, from its key ("app:sales", "job:weekly"). */
 function kindOf(key: string): string {
   const kind = key.split(':')[0]
-  return kind === 'app' ? 'App' : kind === 'job' ? 'Workflow' : kind === 'plan' ? 'Approval' : ''
+  return kind === 'app' ? 'App' : kind === 'job' ? 'Workflow' : kind === 'plan' || kind === 'request' ? 'Approval' : ''
 }
 
 /** Approvals waiting for the person, oldest first, as updates. */
@@ -31,9 +32,21 @@ function usePlanUpdates(): AttentionEntry[] {
     }))
 }
 
+/** Requests from apps waiting for the person, oldest first, as updates. */
+function useRequestUpdates(): AttentionEntry[] {
+  return (useWaitingRequests().data ?? []).map((r) => ({
+    key: `request:${r.id}`,
+    to: `/approvals/requests/${encodeURIComponent(r.id)}`,
+    name: r.title,
+    note: `Asked through ${appName(r)}`,
+    failed: false,
+    action: 'Review',
+  }))
+}
+
 /** Everything that waits on the person. Approvals first: they wait on nobody else. */
 export function useUpdates(): AttentionEntry[] {
-  return [...usePlanUpdates(), ...useAttention()]
+  return [...usePlanUpdates(), ...useRequestUpdates(), ...useAttention()]
 }
 
 export function Updates() {

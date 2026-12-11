@@ -644,6 +644,13 @@ button.tree-twist:hover{background:var(--hover);color:var(--text)}
 .rq-done.bad svg{color:var(--err)}
 .rq.decided h2,.bnr.decided h2{font-size:var(--fs-md);color:var(--text-2)}
 .rq.decided .what{gap:10px}
+.rq-stack>h2{font-size:var(--fs-heading)}
+.rq-details{margin:0;max-width:62ch;white-space:pre-wrap;overflow-wrap:anywhere}
+.rq-steps{margin:0;padding-left:20px;display:grid;gap:6px;font-size:var(--fs-sm)}
+.rq-steps li{overflow-wrap:anywhere}
+.rq-steps .st{display:block;font-size:var(--fs-xs);color:var(--text-2)}
+.rq-steps .st.now{color:var(--warn);font-weight:500}
+.rq-when{margin:0;font-size:var(--fs-xs);color:var(--text-2)}
 .rq-empty{padding:28px 24px;display:grid;grid-template-columns:44px minmax(0,1fr);gap:4px 18px;align-items:start;max-width:1016px}
 .rq-empty .agent{width:44px;height:44px;background:var(--surface-2);grid-row:span 3}
 .rq-empty h2{font-size:var(--fs-md)}
