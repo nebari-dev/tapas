@@ -443,12 +443,12 @@ function ModelAccessRow({ ws, managed }: { ws: Workspace; managed: boolean }) {
         <PartIcon part="ai" />
         Model access
       </dt>
-      <dd>{ws.modelAccess ? 'On' : 'Off'}</dd>
+      <dd>{ws.modelAccess ? (ws.modelAccessAvailable ? 'On' : 'On, but not allowed now: its model calls are refused') : 'Off'}</dd>
       <dd className="size-change">
         <div className="stack">
           <p className="tight muted small">
             The app can call the model at $JAVO_URL/api/ai/openai/v1 with its JAVO_TOKEN, without a key of its own. Its model calls count as
-            yours, whoever uses the app.
+            yours, whoever uses the app: anyone you share it with can make it spend as you. Public apps cannot use it.
           </p>
           {err && <span className="errmsg">{err}</span>}
           {!managed && (

@@ -66,4 +66,16 @@ describe('App page model access', () => {
     await screen.findByText('API access')
     expect(screen.queryByText('Model access')).toBeNull()
   })
+
+  it('says when it is on but no longer allowed, and still turns it off', async () => {
+    open(
+      { modelAccess: true, modelAccessAvailable: false },
+      { body: ws('approvals', 'Approvals', 'Running', allReady(), { apiAccess: 'ReadWrite', modelAccess: false, modelAccessAvailable: false }) },
+    )
+    renderApp('/apps/approvals')
+    expect(await screen.findByText(/On, but not allowed now/)).toBeTruthy()
+    expect(screen.getByText(/Public apps cannot use it/)).toBeTruthy()
+    await userEvent.click(screen.getByRole('button', { name: 'Turn off model access' }))
+    await waitFor(() => expect(screen.queryByText('Model access')).toBeNull())
+  })
 })

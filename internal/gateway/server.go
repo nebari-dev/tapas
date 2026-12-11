@@ -462,7 +462,7 @@ func NewServer(cfg Config) *Server {
 			person, ok := agents(ctx)
 			return person, ok || authn.ViaAppModelToken(ctx)
 		}
-		p.NoMemory = func(ctx context.Context) bool { return authn.ViaAppModelToken(ctx) && !authn.ViaAgentModelToken(ctx) }
+		p.NoMemory = func(ctx context.Context) bool { return !authn.ViaAgentModelToken(ctx) && authn.ViaAppModelToken(ctx) }
 	}
 	mux.Handle("/api/", noSniff(authn.SameOrigin(a.RequireUser(catalogFallback(apiMux)))))
 	docs := apiDocs(cfg.API.Docs.Enabled, cfg.UIDir)

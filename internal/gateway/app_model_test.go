@@ -3,17 +3,21 @@ package gateway_test
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/nebari-dev/javo/internal/ai/agentproxy"
 	"github.com/nebari-dev/javo/internal/auth/token"
 	"github.com/nebari-dev/javo/internal/config"
 	"github.com/nebari-dev/javo/internal/gateway/apitest"
+	"github.com/nebari-dev/javo/internal/gateway/apps"
+	"github.com/nebari-dev/javo/internal/gateway/authn"
 	"github.com/nebari-dev/javo/internal/gateway/gatewaytest"
 	"github.com/nebari-dev/javo/internal/model"
 )
@@ -243,5 +247,70 @@ func TestOnlyTheOwnerTurnsModelAccessOn(t *testing.T) {
 	wantCode(t, "admin alice turns bob's off", w, http.StatusOK)
 	if on, _ := modelAccessOf(t, w); on {
 		t.Fatalf("bob's app: %s", w.Body)
+	}
+}
+
+// Not even a coding agent its owner trusts turns model access on: a
+// prompt-injected agent could otherwise let everyone an app is shared with
+// spend as the owner.
+func TestTrustedAgentCannotTurnModelAccessOn(t *testing.T) {
+	f := newTrustFixture(t, apitest.Options{AppModels: true})
+	f.trust(f.alice, 8)
+	wantCode(t, "trusted agent", f.agent("PUT", "/api/workspaces/plain/model-access", `{"modelAccess":true}`), http.StatusForbidden)
+}
+
+// A public app, which anyone with the link may open signed in or not, never
+// calls the model: it would hand the platform's model to the whole internet.
+// Sharing an app publicly after its switch was turned on stops it too.
+func TestPublicAppsHaveNoModelAccess(t *testing.T) {
+	f := newAppModelFixture(t, appModelSetup{})
+	wantCode(t, "shared with bob", f.call("POST", agentproxy.Route+"/chat/completions", appModelChat), http.StatusOK)
+	if _, err := f.Db.Apps().UpdateSpec(context.Background(), model.Actor{Person: apitest.LocalAlice()}, f.app.ID, f.app.Version, func(a *model.App) error {
+		a.Sharing = model.Sharing{Access: model.AccessPublic}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	wantCode(t, "public", f.call("POST", agentproxy.Route+"/chat/completions", appModelChat), http.StatusForbidden)
+	w := f.Do("GET", "/api/workspaces/approvals", "", f.alice)
+	if on, available := modelAccessOf(t, w); !on || available {
+		t.Fatalf("public app: modelAccess %v, available %v; want on but not available", on, available)
+	}
+	wantCode(t, "turn off while public", f.Do("PUT", "/api/workspaces/approvals/model-access", `{"modelAccess":false}`, f.alice), http.StatusOK)
+	w = f.Do("PUT", "/api/workspaces/approvals/model-access", `{"modelAccess":true}`, f.alice)
+	wantCode(t, "turn on while public", w, http.StatusUnprocessableEntity)
+}
+
+// Whether an app may call the model is asked only when a request needs to
+// know, once per request: a failing read refuses the app's model calls (fail
+// closed) and leaves its other API calls alone.
+func TestAppModelCheckIsAskedOnlyForTheModel(t *testing.T) {
+	f := newAppModelFixture(t, appModelSetup{})
+	asked := 0
+	a := &authn.Authenticator{
+		People: f.People, Sessions: f.Store, Tokens: f.Tokens, Revalidator: f.Revalidator,
+		Apps: apps.AppTokenWanted(f.Db), GroupsMaxAge: 7 * 24 * time.Hour,
+		AppModels: func(context.Context, token.App) (bool, error) {
+			asked++
+			return false, errors.New("the store is down")
+		},
+	}
+	serve := func(fn func(ctx context.Context)) int {
+		r := httptest.NewRequest(http.MethodGet, "/api/workspaces", nil)
+		r.Header.Set("Authorization", "Bearer "+f.token)
+		w := httptest.NewRecorder()
+		a.RequireUser(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { fn(r.Context()) })).ServeHTTP(w, r)
+		return w.Code
+	}
+	if code := serve(func(context.Context) {}); code != http.StatusOK || asked != 0 {
+		t.Fatalf("a call that is not the model's: %d, asked %d times; want 200 and never asked", code, asked)
+	}
+	serve(func(ctx context.Context) {
+		if authn.ViaAppModelToken(ctx) || authn.ViaAppModelToken(ctx) {
+			t.Error("a failed check let the app call the model")
+		}
+	})
+	if asked != 1 {
+		t.Fatalf("asked %d times for one request, want once", asked)
 	}
 }

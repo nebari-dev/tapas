@@ -514,7 +514,7 @@ var messages = map[MessageCode]string{
 	MsgAPIAccessNone:             "no",
 	MsgAPIAccessRead:             "read",
 	MsgAPIAccessReadWrite:        "read and write",
-	MsgModelAccessNotAllowed:     "This kind of app cannot call the model. Ask your admin.",
+	MsgModelAccessNotAllowed:     "This app cannot call the model: your admin does not allow it for this kind of app, or the app is public.",
 	MsgModelAccessNeedsReadWrite: "Model access needs Read and write API access first: model calls are POST requests.",
 	MsgModelAccessOwnerOnly:      "Only the app's owner can turn its model access on, in the browser or with a personal token: its model calls count as theirs.",
 	MsgIdleStopOutOfRange:        "Pick between %s and %s.",

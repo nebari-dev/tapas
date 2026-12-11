@@ -23,10 +23,19 @@ type modelAccessInput struct {
 	}
 }
 
-// modelAccessAllowed reports whether apps from t may have model access
-// turned on: the platform (ai.agent.apps) and t allow it.
-func (s *Workspaces) modelAccessAllowed(t *model.Template) bool {
-	return s.cfg.AppModels && t != nil && t.Spec.ModelAccess
+// modelAccessAllowed reports whether app, from template t, may have model
+// access turned on: the platform (ai.agent.apps) and t allow it, and the app
+// is not public (ModelAccessAllowed).
+func (s *Workspaces) modelAccessAllowed(app *model.App, t *model.Template) bool {
+	return s.cfg.AppModels && t != nil && ModelAccessAllowed(app, t)
+}
+
+// ModelAccessAllowed reports whether app, from template t, may call the
+// model when its owner turns that on: t sets modelAccess and app is not
+// public. A public app may be opened by anyone with its link, signed in or
+// not, so it would hand the platform's model to everyone.
+func ModelAccessAllowed(app *model.App, t *model.Template) bool {
+	return t.Spec.ModelAccess && app.Sharing.Access != model.AccessPublic
 }
 
 func (s *Workspaces) registerModelAccess(api huma.API) {
@@ -57,10 +66,11 @@ func (s *Workspaces) registerModelAccess(api huma.API) {
 }
 
 // mayTurnModelAccessOn refuses turning app's model access on unless the
-// caller is its owner in person (never with an app's or job's own token),
-// the platform and the template allow it, and the app's token may POST.
+// caller is its owner in person (never with an app's or job's own token,
+// not even a trusted coding agent's), the platform and the template allow
+// it, the app is not public, and the app's token may POST.
 func (s *Workspaces) mayTurnModelAccessOn(ctx context.Context, app *model.App) error {
-	if authn.NoAppTokens(ctx) != nil || authn.User(ctx).ID != app.Owner {
+	if authn.ViaAppToken(ctx) || authn.User(ctx).ID != app.Owner {
 		return problem.New(http.StatusForbidden, reasons.Msg(reasons.MsgModelAccessOwnerOnly))
 	}
 	t, err := s.db.Templates().Get(ctx, app.Template)
@@ -70,7 +80,7 @@ func (s *Workspaces) mayTurnModelAccessOn(ctx context.Context, app *model.App) e
 	case err != nil:
 		return problem.Internal("read template", err)
 	}
-	if !s.modelAccessAllowed(&t) {
+	if !s.modelAccessAllowed(app, &t) {
 		return problem.FieldError("modelAccess", reasons.MsgModelAccessNotAllowed)
 	}
 	if model.APIAccessOf(app, &t) != model.APIAccessReadWrite {

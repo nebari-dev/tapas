@@ -3,41 +3,55 @@ package authn
 import (
 	"context"
 	"log/slog"
-	"net/http"
+	"sync"
 
 	"github.com/nebari-dev/javo/internal/auth/token"
-	"github.com/nebari-dev/javo/internal/gateway/problem"
-	"github.com/nebari-dev/javo/internal/reasons"
 )
 
-// appModelKey is set (true) when Authenticator.AppModels said, on this
-// request, that the app the token is bound to may call the model as its
-// owner.
+// appModelKey holds the *appModelCheck of a request that came with an app's
+// token while Authenticator.AppModels is set.
 type appModelKey struct{}
 
-// withAppModel adds to ctx whether the app tok is bound to may call the
-// model (Authenticator.AppModels), or answers 500 itself and reports false
-// when that could not be read. It asks only for an app's token and only
-// while AppModels is set.
-func (a *Authenticator) withAppModel(ctx context.Context, w http.ResponseWriter, tok token.Token) (context.Context, bool) {
+// appModelCheck asks Authenticator.AppModels about one request's app the
+// first time the request needs to know, and remembers the answer.
+type appModelCheck struct {
+	once sync.Once
+	ask  func() bool
+	ok   bool
+}
+
+func (c *appModelCheck) allowed() bool {
+	c.once.Do(func() { c.ok = c.ask() })
+	return c.ok
+}
+
+// withAppModel adds to ctx the check whether the app tok is bound to may
+// call the model (Authenticator.AppModels), asked only when
+// ViaAppModelToken is: a request that never calls the model never reads
+// it, and a read that fails refuses the model call alone.
+func (a *Authenticator) withAppModel(ctx context.Context, tok token.Token) context.Context {
 	if tok.App == nil || a.AppModels == nil {
-		return ctx, true
+		return ctx
 	}
-	ok, err := a.AppModels(ctx, *tok.App)
-	if err != nil {
-		slog.Error("app model check", "err", err)
-		problem.Write(w, http.StatusInternalServerError, reasons.Msg(reasons.MsgServerError))
-		return ctx, false
-	}
-	return context.WithValue(ctx, appModelKey{}, ok), true
+	app := *tok.App
+	check := &appModelCheck{ask: func() bool {
+		ok, err := a.AppModels(ctx, app)
+		if err != nil {
+			slog.Error("app model check", "err", err)
+			return false
+		}
+		return ok
+	}}
+	return context.WithValue(ctx, appModelKey{}, check)
 }
 
 // ViaAppModelToken reports whether the request came with the token of an
 // app that may call the gateway's model as its owner: a regular app whose
 // template allows model access and whose owner turned it on, as
-// Authenticator.AppModels said on this request. Unlike AgentCaps.Model it
-// gives nothing else: no agent tokens, no coding agent's rights.
+// Authenticator.AppModels says, asked once per request; false when that
+// could not be read. Unlike AgentCaps.Model it gives nothing else: no agent
+// tokens, no coding agent's rights.
 func ViaAppModelToken(ctx context.Context) bool {
-	ok, _ := ctx.Value(appModelKey{}).(bool)
-	return ok && viaAppToken(ctx)
+	check, _ := ctx.Value(appModelKey{}).(*appModelCheck)
+	return check != nil && viaAppToken(ctx) && check.allowed()
 }

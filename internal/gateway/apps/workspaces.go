@@ -919,7 +919,7 @@ func (s *Workspaces) View(ctx context.Context, app *model.App, tpls map[string]*
 		Trust:                s.trustView(ctx, app, tpls[app.Template]),
 		Folders:              s.foldersView(app, tpls[app.Template]),
 		ModelAccess:          app.ModelAccess,
-		ModelAccessAvailable: s.modelAccessAllowed(tpls[app.Template]),
+		ModelAccessAvailable: s.modelAccessAllowed(app, tpls[app.Template]),
 	}
 }
 

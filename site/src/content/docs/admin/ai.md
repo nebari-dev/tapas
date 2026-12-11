@@ -115,9 +115,9 @@ config:
 ```
 
 - The template sets `modelAccess: true` (it needs `apiToken`). Leave it off on templates whose apps should never spend on the model.
-- The app's owner turns **Model access** on for the app on its page, or with `PUT /api/workspaces/{name}/model-access`. Only the owner may turn it on, in the browser or with a personal token, never with an app's own token; anyone who may manage the app, an admin included, may turn it off. The app's API access must be **Read and write**, because a model call is a `POST`.
+- The app's owner turns **Model access** on for the app on its page, or with `PUT /api/workspaces/{name}/model-access`. Only the owner may turn it on, in the browser or with a personal token, never with an app's own token (not even a coding agent's the owner trusts); anyone who may manage the app, an admin included, may turn it off. The app's API access must be **Read and write**, because a model call is a `POST`.
 - The app calls `$JAVO_URL/api/ai/openai/v1/chat/completions` (and `/models`) with `JAVO_TOKEN`, as any OpenAI client does with that base URL. It gets the same models, request size cap, output cap and audit line as a coding agent, and the key stays in the gateway.
-- The calls are the owner's, whoever uses the app: a shared app's visitors spend as its owner. The app page says so. None of the owner's memories are added to an app's calls, and nothing is learned from them.
+- The calls are the owner's, whoever uses the app: a shared app's visitors spend as its owner. The app page says so. A public app (anyone with the link) gets no model access, also when it is made public after the switch was turned on. Until per-person spend limits arrive, all of it is spent on the key above: cap it at the provider. None of the owner's memories are added to an app's calls, and nothing is learned from them.
 - Turning any switch off stops the app's next call; nothing restarts.
 
 ## Agents that act without asking
