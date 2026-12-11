@@ -95,7 +95,7 @@ The agent token janitor, `agenttoken.Broker.RunJanitor(ctx, first, every)`, take
 **Confirmed:** 2026-11-30 (spec: docs/superpowers/specs/2026-11-30-agent-token-broker-design.md); the strip and the read-only check 2026-12-02
 
 ### The agent-facing MCP server is go-sdk Streamable HTTP on the outer mux outside `/api/`, behind `http.NewCrossOriginProtection`; a failed tool call is an `isError` result with a `reasons` text, never a Go error or a 5xx; a tool answer is capped at 1 MiB
-`internal/gateway/server.go:368-370`, `internal/gateway/mcp.go:43-52`, `internal/mcp/server.go:82-98`, `:360-390`
+`internal/gateway/server.go:463`, `internal/gateway/mcp.go:348-363`, `internal/mcp/server.go:82-98`, `:360-390`
 
 **Confirmed:** 2026-11-30 (spec: docs/superpowers/specs/2026-11-30-frames-integration-design.md)
 
@@ -186,7 +186,7 @@ A job's call runs `grantRun, identify, authorize, grantPin, token, resolve, coun
 **Confirmed:** 2026-12-04 (spec: docs/superpowers/specs/2026-12-04-job-connector-calls-design.md)
 
 ### A catalog action that is not an app's is built by the gateway from a component, joined through `apps.Config.ExtraActions`, and its refusals become API problems in the gateway; a `local` build returns none
-`internal/gateway/mcp.go:238-335`, `internal/gateway/mcp_local.go:34-44`, `internal/gateway/server.go:392-393`, `internal/gateway/apps/workspaces.go:999-1015`
+`internal/gateway/mcp.go:239-346`, `internal/gateway/mcp_local.go:34-40`, `internal/gateway/server.go:396-397`, `internal/gateway/apps/workspaces.go:999-1015`
 Two today: `connectorActions` (connector-call, `refusalsAsProblems`) and `jobActions` (job-connectors, `jobRefusals`), whose per-person `ratelimit.Buckets` the gateway hands the action as `JobActionOptions.Throttle` (`jobPlanThrottle`), spent once the caller checks have passed, so the component never imports `gateway/ratelimit` and a refused caller never spends it (Q43, Q56, Q88). The wrappers share `problemOf` and `refusedStatus`; each embeds its action, so `PlanAudit` passes through.
 **Confirmed:** 2026-12-04 (spec: docs/superpowers/specs/2026-12-04-job-connector-calls-design.md)
 
