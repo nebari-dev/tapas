@@ -416,6 +416,10 @@
             "description": "The person's agents can act for them now",
             "type": "boolean"
           },
+          "allAI": {
+            "description": "In person mode the switch covers every AI call made as the person: agents, chat and the platform's AI features",
+            "type": "boolean"
+          },
           "blocked": {
             "description": "An admin turned this off for the person",
             "type": "boolean"
@@ -433,7 +437,8 @@
         "required": [
           "enabled",
           "active",
-          "blocked"
+          "blocked",
+          "allAI"
         ],
         "type": "object"
       },

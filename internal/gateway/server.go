@@ -433,7 +433,7 @@ func NewServer(cfg Config) *Server {
 
 	(&authn.TokensAPI{Store: cfg.Tokens, Roles: cfg.Roles, Apps: cfg.Store.Apps(), MaxLifetime: cfg.API.Tokens.MaxLifetime.Duration, Now: now, Docs: cfg.API.Docs.Enabled}).Register(api)
 	// As a.OfflineTokens above: a nil broker stays a nil interface.
-	access := &authn.AgentAccessAPI{People: cfg.People, Roles: cfg.Roles}
+	access := &authn.AgentAccessAPI{People: cfg.People, Roles: cfg.Roles, AllAI: cfg.PersonModels != nil}
 	if cfg.AgentTokens != nil {
 		access.Broker = cfg.AgentTokens
 	}
