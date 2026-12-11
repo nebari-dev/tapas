@@ -37,10 +37,9 @@ export function AgentAccess() {
           <>
             <p className="tight">
               {all
-                ? "When you sign in, this app may act for you: all AI that uses your access runs as you, your coding agents, chat and the platform's AI features"
+                ? "When you sign in, this app may act for you: all AI that uses your access runs as you, including your coding agents, chat, apps, scheduled jobs and the platform's AI features"
                 : 'When you sign in, this app may act for you: your coding agents can use your access in other services'}
-              {s.since ? `, since ${agentSince(s.since)}` : ''}. Signing out of this app does not turn it off, so {all ? 'AI' : 'agents'} keep
-              working.
+              {s.since ? `, since ${agentSince(s.since)}` : ''}. Signing out of this app does not turn it off, so {all ? 'AI keeps working' : 'agents keep working'}.
             </p>
             <p className="tight muted small">
               {all ? 'Turning it off turns off all AI for you' : 'Turning it off turns it off'} for this session and signs you out. It lasts until
@@ -61,7 +60,7 @@ export function AgentAccess() {
           title={all ? 'Turn off all AI?' : 'Turn off agent access?'}
           body={
             all
-              ? "Coding agents, chat and the platform's AI features stop for you now. It turns off until your next sign-in, which can happen without a click."
+              ? "All AI made as you, including coding agents, chat, apps, scheduled jobs and the platform's AI features, stops now. It turns off until your next sign-in, which can happen without a click."
               : 'Agents stop acting for you now. It turns off until your next sign-in, which can happen without a click.'
           }
           details="This also signs you out, and the next sign-in can turn it on again."

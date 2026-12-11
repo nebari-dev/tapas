@@ -281,15 +281,15 @@ func (a *AgentAccessAPI) texts() map[string]agentAccessTexts {
 		return map[string]agentAccessTexts{
 			"getAgentAccess": {"Whether AI can act for you",
 				"Never a token. With agent access off on the platform, only enabled false. allAI is true: the switch covers every AI call made as you, " +
-					"including coding agents, chat and the platform's AI features. Needs a browser session."},
+					"including coding agents, chat, apps, scheduled jobs and the platform's AI features. Needs a browser session."},
 			"revokeAgentAccess": {"Turn off all AI acting for you, until you next sign in",
-				"Coding agents, chat and the platform's AI features stop at once for you. Your next sign-in, which can happen on its own, turns it on again. " +
+				"All AI made as you, including coding agents, chat, apps, scheduled jobs and the platform's AI features, stops at once. Your next sign-in, which can happen on its own, turns it on again. " +
 					"Answers 204 whether or not it was on. Needs a browser session."},
 			"adminGetAgentAccess": {"Whether AI can act for a person (platform admins)",
 				"Never a token. With agent access off on the platform, only enabled false. allAI is true: the switch covers every AI call made as the person, " +
-					"including coding agents, chat and the platform's AI features. Needs a browser session."},
+					"including coding agents, chat, apps, scheduled jobs and the platform's AI features. Needs a browser session."},
 			"adminRevokeAgentAccess": {"Stop all AI acting for a person until allowed again (platform admins)",
-				"The person's coding agents, chat and the platform's AI features stop at once, and no sign-in turns it on again until an admin allows it. " +
+				"All AI made as the person, including coding agents, chat, apps, scheduled jobs and the platform's AI features, stops at once, and no sign-in turns it on again until an admin allows it. " +
 					"Answers 204 whether or not it was on. Each revoke is on the audit log. Needs a browser session."},
 			"adminAllowAgentAccess": {"Allow AI to act for a person again (platform admins)",
 				"Clears an admin's revoke: the person's next sign-in turns AI access on again. " +

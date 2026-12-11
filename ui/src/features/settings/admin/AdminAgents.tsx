@@ -52,7 +52,7 @@ function PersonAccess({ person, all }: { person: DirectoryPerson; all: boolean }
           title={`Revoke ${noun} for ${who}?`}
           body={
             all
-              ? "Their coding agents, chat and the platform's AI features stop for them now, and it stays off until you allow it again."
+              ? "All AI made as them, including coding agents, chat, apps, scheduled jobs and the platform's AI features, stops now, and it stays off until you allow it again."
               : 'Their agents stop acting for them now, and it stays off until you allow it again.'
           }
           details="This also ends the session they signed in with, so they are signed out and sign in again."

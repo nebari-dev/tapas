@@ -165,7 +165,7 @@ describe('Agents settings, agent access for a person covers all AI (person mode)
     await userEvent.click(screen.getByRole('button', { name: 'Revoke AI access' }))
     const dialog = screen.getByRole('alertdialog')
     expect(dialog.textContent).toContain('Revoke AI access for Ana Silva?')
-    expect(dialog.textContent).toContain('chat and the platform')
+    expect(dialog.textContent).toContain('apps, scheduled jobs and the platform')
   })
 
   it('offers to allow AI access again for a blocked person', async () => {
@@ -177,3 +177,40 @@ describe('Agents settings, agent access for a person covers all AI (person mode)
   })
 })
 
+describe('Agents settings, agent access for a person with allAI false (shared mode)', () => {
+  const shared = { enabled: true, blocked: false, allAI: false }
+  const ana = { id: 'ana', displayName: 'Ana Silva', email: 'ana@example.com' }
+
+  it('keeps every shared string', async () => {
+    const api = mockApi({
+      'GET /api/me': { body: adminMe },
+      'GET /api/admin/agents': { body: { allowTrusted: true, configAllows: true } },
+      'GET /api/auth/agent-access': { body: { ...shared, active: true } },
+      'GET /api/directory': { body: { people: [ana], groups: [] } },
+      'GET /api/admin/people/ana/agent-access': [
+        { body: { ...shared, active: true, since: '2026-11-30T09:00:00Z' } },
+        { body: { ...shared, active: false, blocked: true } },
+      ],
+      'DELETE /api/admin/people/ana/agent-access': { status: 204 },
+    })
+    renderApp('/settings/agents')
+    expect(await screen.findByRole('heading', { name: 'Agent access' })).toBeTruthy()
+    expect(screen.getByRole('form', { name: 'Agent access for a person' })).toBeTruthy()
+    expect(
+      screen.getByText(
+        'Revoking turns agent access off for them and ends their session at the identity provider, so they are signed out. It stays off until you allow it again.',
+      ),
+    ).toBeTruthy()
+    await userEvent.type(screen.getByLabelText('Person'), 'ana')
+    await userEvent.click(screen.getByRole('button', { name: 'Look up' }))
+    expect(await screen.findByText('Ana Silva: can act since 30 Nov 2026.')).toBeTruthy()
+    await userEvent.click(screen.getByRole('button', { name: 'Revoke agent access' }))
+    const dialog = screen.getByRole('alertdialog')
+    expect(dialog.textContent).toContain('Revoke agent access for Ana Silva?')
+    expect(dialog.textContent).toContain('Their agents stop acting for them now, and it stays off until you allow it again.')
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Revoke' }))
+    await waitFor(() => expect(api.count('DELETE', '/api/admin/people/ana/agent-access')).toBe(1))
+    expect(await screen.findByText('Agent access revoked for Ana Silva. It stays off until you allow it again.')).toBeTruthy()
+    expect(await screen.findByRole('button', { name: 'Allow agent access again' })).toBeTruthy()
+  })
+})

@@ -1490,7 +1490,7 @@ func TestAgentAccessCoversAllAIOnlyInPersonMode(t *testing.T) {
 				if same == tc.person {
 					t.Errorf("%s: texts unchanged is %v in person mode %v:\n%s\n%s", id, same, tc.person, op.Summary, op.Description)
 				}
-				if tc.person && !strings.Contains(op.Summary+op.Description, "AI") {
+				if tc.person && !strings.Contains(op.Summary+op.Description, "AI") || tc.person && id != "adminAllowAgentAccess" && id != "getAgentAccess" && id != "adminGetAgentAccess" && !strings.Contains(op.Description, "scheduled jobs") {
 					t.Errorf("%s: person-mode text does not say AI: %s / %s", id, op.Summary, op.Description)
 				}
 			}

@@ -76,7 +76,8 @@ describe('Settings, agent access covers all AI (person mode)', () => {
     renderApp('/settings/tokens')
     const s = within(await aiSection())
     expect(s.getByText(/all AI that uses your access runs as you/i)).toBeTruthy()
-    expect(s.getByText(/chat and the platform's AI features/)).toBeTruthy()
+    expect(s.getByText(/chat, apps, scheduled jobs and the platform's AI features/)).toBeTruthy()
+    expect(s.getByText(/so AI keeps working/)).toBeTruthy()
     expect(s.getByText(/since 30 Nov 2026/)).toBeTruthy()
     expect(s.getByText(/turns off all AI for you/i)).toBeTruthy()
     expect(screen.queryByRole('region', { name: 'Agents acting for you' })).toBeNull()
@@ -88,7 +89,7 @@ describe('Settings, agent access covers all AI (person mode)', () => {
     await userEvent.click(within(await aiSection()).getByRole('button', { name: 'Turn off for this session' }))
     const dialog = screen.getByRole('alertdialog')
     expect(dialog.textContent).toContain('Turn off all AI?')
-    expect(dialog.textContent).toContain('chat and the platform')
+    expect(dialog.textContent).toContain('apps, scheduled jobs and the platform')
     expect(dialog.textContent).toContain('until your next sign-in')
   })
 
@@ -107,3 +108,42 @@ describe('Settings, agent access covers all AI (person mode)', () => {
   })
 })
 
+describe('Settings, agent access with allAI false (shared mode, what the server sends)', () => {
+  const shared = { enabled: true, blocked: false, allAI: false }
+
+  it('keeps every shared string', async () => {
+    mockApi({
+      ...base,
+      'GET /api/auth/agent-access': { body: { ...shared, active: true, since: '2026-11-30T09:00:00Z' } },
+      'DELETE /api/auth/agent-access': { status: 204 },
+    })
+    renderApp('/settings/tokens')
+    const s = within(await section())
+    expect(
+      s.getByText(
+        'When you sign in, this app may act for you: your coding agents can use your access in other services, since 30 Nov 2026. Signing out of this app does not turn it off, so agents keep working.',
+      ),
+    ).toBeTruthy()
+    expect(
+      s.getByText(
+        'Turning it off turns it off for this session and signs you out. It lasts until your next sign-in, which can be automatic: a sign-in that collects it turns it on again.',
+      ),
+    ).toBeTruthy()
+    await userEvent.click(s.getByRole('button', { name: 'Turn off for this session' }))
+    const dialog = screen.getByRole('alertdialog')
+    expect(dialog.textContent).toContain('Turn off agent access?')
+    expect(dialog.textContent).toContain('Agents stop acting for you now. It turns off until your next sign-in, which can happen without a click.')
+  })
+
+  it('keeps the blocked and not-yet strings', async () => {
+    mockApi({ ...base, 'GET /api/auth/agent-access': [{ body: { ...shared, active: false, blocked: true } }] })
+    renderApp('/settings/tokens')
+    expect((await section()).textContent).toContain('An admin turned off agent access for you. Ask them if you need it back.')
+  })
+
+  it('keeps the not-yet string', async () => {
+    mockApi({ ...base, 'GET /api/auth/agent-access': { body: { ...shared, active: false } } })
+    renderApp('/settings/tokens')
+    expect((await section()).textContent).toContain('Agents cannot act for you yet. Sign out and in again to turn it on.')
+  })
+})
