@@ -915,6 +915,13 @@ javo agent-helper (pod)
 | Whole path | kind cluster, fake in-cluster connector | real | e2e (`test/e2e/job_connectors_test.go`) | Journeys 2, 3, 4, 5, 6, 8 end to end; an agent-proposed job runs under the agent's landlock limits (Q46); a run succeeds with an unreachable OTLP endpoint |
 | Approval page and job page | `plan.planned.job`, `job.connectors` | fixtures | UI unit | calls, secrets, rules in Tapas's words with no Rego anywhere, derived examples as allowed and denied cases, "runs as you" (Journey 1, Q44, Q62) |
 
+### Rollout
+| Flag | Config path | Default | Off means | Turned off mid-flight | Removal |
+|---|---|---|---|---|---|
+| connectors.jobs | `connectors.jobs.enabled` (chart `config.connectors.jobs.enabled`) | off | the `job-connectors` action refuses every proposal and every approval with `MsgJobPlansOff`, a plan already pending included (Q88) | jobs whose calls were approved keep their grant and keep running and calling; nothing is deleted | a follow-up issue, filed when the default turns on, that removes the setting a release later |
+
+Added after the final review (Q88), when Slices 2 to 13 were already on `main` (Q90): those slices predate the flag, which is why the plan marks them `n/a`. The flag gates the action, the only way a grant is made; the run pod, broker and controller paths act only on a job that holds a grant, so they need no check of their own. The migrations of Slices 4 and 5 are additive.
+
 ## Design Risks
 
 | Assumption | Why it is risky | Cheapest check |

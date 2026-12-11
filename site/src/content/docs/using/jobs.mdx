@@ -68,6 +68,8 @@ A job's size and environment variables can be changed on the job page after it i
 
 A job can make calls to your connectors, such as GitHub or Gmail (connected under **Settings, Connections**), without you at the keyboard. You ask your coding agent in one message, for example "every night at 3am, refresh my checklist with my GitHub reviews" or "every Monday at 8am, email me my focus areas for the week". The agent proposes one plan that creates the job together with the calls it may make. You approve it once, and every run makes those calls with no further approval. Runs, retries and failure notices work as for any other job.
 
+Your admin turns these plans on for the install (`connectors.jobs.enabled` in the platform config). Until then, the agent's proposal is refused with a message saying so; jobs whose calls you already approved keep running.
+
 Only you can approve the plan, in your browser. The approval page shows:
 
 - the schedule and the command the job runs;
@@ -77,7 +79,7 @@ Only you can approve the plan, in your browser. The approval page shows:
 
 Check the rules before you approve. A job that sends mail has a rule that the mail goes only to you, and a job that changes GitHub has a rule naming the organisations it may touch. Your admin's rules still apply on top of the job's rules, and a refusal from either wins. Jobs that use connectors need jobs to run on Kubernetes.
 
-The job's script never holds a credential. It talks to a helper next to it in the run's pod, which makes only the approved calls. Code in the job cannot widen what you approved.
+The job's script never holds the connector credential. It talks to a helper next to it in the run's pod, which makes only the approved calls. Code in the job cannot widen what you approved. Once a job has approved calls, your coding agent can no longer change, pause or run it directly; it proposes a new plan instead. A run with other parameter values than the saved ones starts only from your browser.
 
 ### Removing access
 

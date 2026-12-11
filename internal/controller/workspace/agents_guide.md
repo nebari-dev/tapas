@@ -328,12 +328,23 @@ the job then makes exactly those calls on every run, with no further approval.
 It is an ordinary job: run history, retries and failure notices work as for
 any job.
 
+These plans are off unless the install turns them on
+(`connectors.jobs.enabled` in the platform config). While they are off, the
+proposal is refused with "Plans for jobs that call connectors are not turned
+on on this install". Tell the person their admin has to turn it on, and do not
+work around it with an app or a token.
+
 Do not run a daemon, a loop or a watcher inside an app to do this, and do not
 ask the person for a personal access token (PAT), an API key or a password:
 a job cannot call a connector without the plan, and with it the job needs
-none of those. A job's script is never given a credential. It calls the agent
-helper, which holds the connector token in a separate container the script
-cannot read.
+none of those. A job you propose is never given a credential. Its script
+calls the agent helper, which holds the connector token in a separate
+container the script cannot read.
+
+Once its calls are approved, the job is the person's: you cannot change,
+pause or run it yourself, and a run with other parameter values only starts
+from their browser. To change it, propose a new `job-connectors` plan for the
+same job; nothing changes until they approve it.
 
 ### Propose the plan
 
@@ -449,15 +460,17 @@ no free-form rules.
 The job's pod has the agent helper at `http://127.0.0.1:7690/mcp`, the same
 address as in an agent app, so a script that works in this app runs as a job
 unchanged. Use any MCP client for streamable HTTP and send no `Authorization`
-header: the helper adds the credential, and the main container holds none.
+header: the helper adds the connector credential, which the script never sees.
 
 - `tools/list` shows only the job's listed tools, and `tools/call` works only
   for those, while the approval holds.
 - Hold one `/mcp` session at a time and end it with a `DELETE` when the script
   is done. A person has at most 16 sessions in all, shared with their agents and
   other jobs, and a 17th is refused with 429.
-- Do not look for `$JAVO_TOKEN`: a job with calls gets no credential and its
-  `javo-api` calls are refused.
+- Do not look for `$JAVO_TOKEN`: a job you propose has none, and its
+  `javo-api` calls are refused. A job its owner made from a template that
+  gives an API token has the owner's `$JAVO_TOKEN`; leave `/mcp` to the
+  helper all the same.
 
 ### When a call is refused
 

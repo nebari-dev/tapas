@@ -141,7 +141,7 @@ func TestAgentsGuideTeachesScheduledWorkWithConnectors(t *testing.T) {
 		{"the connections page", "/settings/connections"},
 		{"no daemon in an app", "Do not run a daemon"},
 		{"no personal access token", "do not ask the person for a personal access token"},
-		{"no credential in the script", "A job's script is never given a credential"},
+		{"no credential in the script", "A job you propose is never given a credential"},
 		{"one session at a time", "one `/mcp` session at a time"},
 	}
 	for _, tpl := range policy.JobTemplates() {
