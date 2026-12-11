@@ -394,7 +394,6 @@
         "--port=7681",
         "--interface=0.0.0.0",
         "--writable",
-        "--check-origin",
         "--index=/opt/javo/agents/terminal.html"
       ],
       "ports": [
