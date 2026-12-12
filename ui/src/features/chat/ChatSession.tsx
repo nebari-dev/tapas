@@ -164,11 +164,14 @@ function ReplyMark({ state, live }: { state: MarkState; live: boolean }) {
 function Parts({
   message,
   streaming,
+  newest,
   links,
   onFollowUp,
 }: {
   message: UIMessage
   streaming: boolean
+  /** The message is the conversation's last: its newest block stays open once done. */
+  newest: boolean
   links: LinkSafetyConfig
   /** Sends what the person decided in an approval card, so pi goes on. */
   onFollowUp: (text: string) => void
@@ -192,7 +195,7 @@ function Parts({
   })
   // The block pi works in now is the last one with a step.
   const current = blocks.map((b) => b.first >= 0).lastIndexOf(true)
-  // The reply was written while this was on screen: its answer steps out of the block when it is done.
+  // The reply was written while this was on screen: its ring starts open beside the answer.
   const live = useRef(streaming)
   if (streaming) live.current = true
   /** The text is in a block of steps, not under it. */
@@ -232,7 +235,7 @@ function Parts({
                 {p.text}
               </p>
             ) : (
-              <div key={key} className={live.current && first >= 0 && i > last ? 'reply-line work-answer' : 'reply-line'}>
+              <div key={key} className="reply-line">
                 {i === markAt && <ReplyMark state={mark} live={live.current && first >= 0} />}
                 <MessageResponse className="reply-text" plugins={{ code: tapasCode }} linkSafety={links}>
                   {p.text}
@@ -244,7 +247,7 @@ function Parts({
             const b = blockOf(i)
             // The first block keeps the reply's own id, as when it was the only one.
             const id = b === 0 ? message.id : `${message.id}-${b}`
-            const block = i === blocks[b].first && <WorkSteps key={`${id}-steps`} id={id} parts={work(b)} streaming={streaming && b === current} answering={answering} mark={markInBlock && b === current ? mark : undefined} said={saidAt >= 0} links={links} say={say} />
+            const block = i === blocks[b].first && <WorkSteps key={`${id}-steps`} id={id} parts={work(b)} streaming={streaming && b === current} answering={answering} newest={newest && b === current} mark={markInBlock && b === current ? mark : undefined} said={saidAt >= 0} links={links} say={say} />
             const card = held.includes(i) && p.type === 'dynamic-tool' && <ToolNotice key={`${p.toolCallId}-notice`} part={p} onFollowUp={onFollowUp} />
             return block || card ? [block, card] : null
           }
@@ -528,7 +531,7 @@ export default function ChatSession({ id, first, onControls }: Props) {
                 <Message key={m.id} from={m.role as 'user' | 'assistant'} className={saved.current.has(m.id) ? 'chat-saved' : undefined}>
                   {changed.has(m.id) && <p className="msg-note model-note">Answered by {changed.get(m.id)}</p>}
                   <MessageContent>
-                    <Parts message={m} streaming={streaming && m === last} links={links} onFollowUp={controls.current.send} />
+                    <Parts message={m} streaming={streaming && m === last} newest={m === last} links={links} onFollowUp={controls.current.send} />
                   </MessageContent>
                   {said && <MemoryNote said={said} live={!saved.current.has(m.id)} replied={!(m === lastAsked && (streaming || m.id.startsWith('pending-')))} />}
                   {m.role === 'assistant' && !(streaming && m === last) && <ReplyActions message={m} />}
