@@ -1,6 +1,6 @@
-import { CircleStop, Pause, Pencil, Play, RotateCcw, ScrollText, Unplug } from 'lucide-react'
-import { useId, useState } from 'react'
-import { Link, useLocation, useParams } from 'react-router'
+import { CircleStop, Pause, Pencil, Play, RotateCcw, ScrollText, Trash2, Unplug } from 'lucide-react'
+import { useId, useRef, useState } from 'react'
+import { Link, useLocation, useNavigate, useParams } from 'react-router'
 import type { JobConnectorsView, JobDetail as JobDetailData, RunView } from '../../api'
 import { Banner } from '../../components/Banner'
 import { Button } from '../../components/Button'
@@ -23,7 +23,7 @@ import { openFileUrl } from '../../lib/files'
 import { problemText } from '../../lib/http'
 import { cronText, duration, engineKind, outcomeLabel, outcomeStatus, when, whenUtc } from './format'
 import { NextRun } from './JobsList'
-import { isRunning, useEngines, useJob, useJobActions, useRemoveJobConnectors, useRunJob, useSetJobEnv, useSetJobSize } from './queries'
+import { isRunning, useDeleteJob, useEngines, useJob, useJobActions, useRemoveJobConnectors, useRunJob, useSetJobEnv, useSetJobSize } from './queries'
 import { RunLog } from './RunLog'
 import type { SizeChoice } from '../../lib/sizes'
 
@@ -245,6 +245,24 @@ function Connectors({ job, grant }: { job: JobDetailData; grant: JobConnectorsVi
   )
 }
 
+/** The question before a job is deleted; onDeleted runs once it is gone. */
+function ConfirmDeleteJob({ job, onCancel, onDeleted }: { job: JobDetailData; onCancel: () => void; onDeleted: () => void }) {
+  const del = useDeleteJob(job.name)
+  return (
+    <Confirm
+      title={`Delete ${job.displayName}?`}
+      body="The job and its schedule go away, and a run that is going stops. Its run folders in your home folder are kept."
+      confirm="Delete"
+      icon={Trash2}
+      danger
+      busy={del.isPending}
+      error={del.isError ? del.error : undefined}
+      onConfirm={() => del.mutate(undefined, { onSuccess: onDeleted })}
+      onCancel={onCancel}
+    />
+  )
+}
+
 export function JobDetail() {
   const { name = '' } = useParams()
   const q = useJob(name)
@@ -257,6 +275,9 @@ export function JobDetail() {
   const [confirmResume, setConfirmResume] = useState(false)
   const [pickedSize, setPickedSize] = useState<SizeChoice | null>(null)
   const [revealSize, setRevealSize] = useState(0)
+  const [confirmDelete, setConfirmDelete] = useState(false)
+  const deleteBtn = useRef<HTMLButtonElement>(null)
+  const navigate = useNavigate()
   const job = q.data
 
   if (q.isError) {
@@ -316,10 +337,23 @@ export function JobDetail() {
               <Pencil size={16} aria-hidden="true" />
               Edit
             </Link>
+            <Button ref={deleteBtn} variant="ghost" icon={Trash2} onClick={() => setConfirmDelete(true)}>
+              Delete
+            </Button>
           </div>
           {err && <span className="errmsg">{problemText(err)}</span>}
         </div>
       </div>
+      {confirmDelete && (
+        <ConfirmDeleteJob
+          job={job}
+          onDeleted={() => navigate('/jobs')}
+          onCancel={() => {
+            setConfirmDelete(false)
+            deleteBtn.current?.focus()
+          }}
+        />
+      )}
 
       <div className="stack section">
         {startError && <Banner tone="err" title="The first run did not start">{startError}</Banner>}

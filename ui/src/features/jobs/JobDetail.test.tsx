@@ -1,7 +1,7 @@
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { mockApi, renderApp, type Reply } from '../../test/api'
+import { location, mockApi, renderApp, type Reply } from '../../test/api'
 import { engines, failureProblem, grantJobDetail, me, printTimeDetail, RUN_VALUES_OWNER_ONLY, voidGrantJobDetail } from '../../test/fixtures'
 
 afterEach(() => vi.unstubAllGlobals())
@@ -122,5 +122,36 @@ describe('Job page: connector calls', () => {
     await userEvent.click(await screen.findByRole('button', { name: 'Re-run with same inputs' }))
     expect(await screen.findByText(RUN_VALUES_OWNER_ONLY)).toBeTruthy()
     expect(api.calls.find((c) => c.method === 'POST')?.body).toEqual({ parameters: { day: '2026-12-01' } })
+  })
+})
+
+describe('Job page: delete', () => {
+  const detail = { ...printTimeDetail, name: 'nightly' }
+
+  it('deletes the job with a DELETE, only after a confirm, and goes back to Workflows', async () => {
+    const api = open(detail, { [`DELETE ${PATH}`]: { status: 204 } })
+    await userEvent.click(await screen.findByRole('button', { name: 'Delete' }))
+    const dialog = screen.getByRole('alertdialog', { name: 'Delete Print the time?' })
+    expect(dialog.textContent).toContain('Its run folders in your home folder are kept.')
+    // Backing out sends nothing and puts focus back on Delete.
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }))
+    expect(screen.queryByRole('alertdialog')).toBeNull()
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Delete' }))
+    expect(api.count('DELETE', PATH)).toBe(0)
+
+    await userEvent.click(screen.getByRole('button', { name: 'Delete' }))
+    await userEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Delete' }))
+    await waitFor(() => expect(location()).toBe('/jobs'))
+    expect(api.count('DELETE', PATH)).toBe(1)
+  })
+
+  it("shows the server's words when the job cannot be deleted, and stays on the page", async () => {
+    const refusal = 'The job changed while you looked at it. Reload and try again.'
+    open(detail, { [`DELETE ${PATH}`]: { status: 409, body: { title: 'Conflict', status: 409, detail: refusal } } })
+    await userEvent.click(await screen.findByRole('button', { name: 'Delete' }))
+    const dialog = screen.getByRole('alertdialog')
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Delete' }))
+    expect(await within(dialog).findByText(refusal)).toBeTruthy()
+    expect(location()).toBe('/jobs/nightly')
   })
 })
