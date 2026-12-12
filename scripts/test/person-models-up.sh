@@ -3,7 +3,13 @@
 # person mode, both trusting the pack's dev Keycloak (realm nebari), for
 # TestPersonModels (test/e2e/person_models_test.go; make e2e-person-models).
 #
-# Usage: scripts/test/person-models-up.sh
+# Usage: scripts/test/person-models-up.sh [shared]
+#   shared            on a cluster this script already made, re-install Tapas
+#                     in its default shared-key mode (no ai or agentTokens
+#                     settings; values in .dev/person-models-shared.values.yaml)
+#                     for the shared-mode tests (journey 10, see
+#                     test/e2e/person_models_test.go); run the script with no
+#                     argument to return to person mode
 #   PACK_DIR          a checkout of the llm-serving pack (default ../llm-serving-pack)
 #   PM_CLUSTER        the kind cluster (default tapas-pm)
 #   PM_GATEWAY_HTTP_PORT, PM_GATEWAY_HTTPS_PORT
@@ -62,6 +68,33 @@ chmod 700 .dev
 export KUBECONFIG="$root/.dev/person-models.kubeconfig"
 kc() { kubectl --context "$ctx" "$@"; }
 step() { printf '\n==> %s (%s s)\n' "$*" "$SECONDS"; }
+
+if [ "${1:-}" = shared ]; then
+  kind get clusters 2>/dev/null | grep -qx "$cluster" || { echo "no kind cluster $cluster: run $0 first" >&2; exit 1; }
+  cat >.dev/person-models-shared.values.yaml <<EOF
+# Written by scripts/test/person-models-up.sh shared: deploy/dev/values.yaml
+# plus this cluster's host and sign-in settings. No ai and no agentTokens
+# settings, so AI is off and, once on, in its default (shared) mode.
+publicHost: javo.localhost:$ui_port
+gateway:
+  service: {type: NodePort, nodePort: 30082}
+  oidcClientSecret: javo-oidc
+config:
+  urls: {uiHost: "javo.localhost:$ui_port", appsHost: "apps.localhost:$ui_port"}
+  auth:
+    oidc:
+      issuer: http://keycloak.keycloak.svc.cluster.local:8080/realms/nebari
+      clientID: tapas
+  roles:
+    platformAdmin: {groups: [/tapas-admins]}
+EOF
+  step "Tapas: helm upgrade (shared-key mode)"
+  helm --kube-context "$ctx" upgrade javo deploy/helm/javo -n javo-system \
+    -f deploy/dev/values.yaml -f .dev/person-models-shared.values.yaml --wait --timeout 5m >/dev/null
+  kc -n javo-system rollout status deploy/javo --timeout=300s >/dev/null
+  echo "Tapas in shared-key mode at http://javo.localhost:$ui_port; local user alice (.dev/alice.password)"
+  exit 0
+fi
 
 # The settings the e2e test reads (test/e2e/person_models_test.go).
 cat >.dev/person-models.env <<EOF
@@ -138,7 +171,10 @@ EOF
 
 step "Keycloak: Tapas's client, the model audience and the people"
 admin_pw="$(kc -n keycloak get deploy keycloak -o jsonpath='{.spec.template.spec.containers[0].env[?(@.name=="KC_BOOTSTRAP_ADMIN_PASSWORD")].value}')"
-# Secrets go over stdin, never on a command line or into this script's output.
+# Secrets go to the pod over stdin, so they are never on a host command line
+# or in this script's output. Inside the Keycloak pod they are kcadm
+# arguments (the admin password, the client secret, carol's and dana's
+# passwords), visible to that pod's process list while kcadm runs.
 {
   printf '%s\n' "$admin_pw" "$(cat .dev/pm-oidc-client.secret)" "$(cat .dev/pm-carol.password)" "$(cat .dev/pm-dana.password)"
 } | kc -n keycloak exec -i deploy/keycloak -- env UI_URL="$ui_url" bash -c '

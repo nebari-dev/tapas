@@ -42,6 +42,15 @@ package e2e
 //	11  no OTEL_EXPORTER_OTLP_ENDPOINT is set on Tapas or the pack's
 //	    limit checker, and all of the above passed
 //
+// Journey 10 (shared-key mode unchanged) runs the make e2e-ai tests on the
+// same cluster after this one, with Tapas re-installed in its default mode
+// (the script's shared mode, which changes nothing else):
+//
+//	PM_CLUSTER=<cluster> scripts/test/person-models-up.sh shared
+//	KUBECONFIG=$PWD/.dev/person-models.kubeconfig JAVO_URL=http://javo.localhost:8770 \
+//	  JAVO_E2E_TARGET=kind JAVO_E2E_AI=1 go test -tags e2e -count=1 -v -timeout 30m \
+//	  -run '^(TestDiagnosisPlansAndMCP|TestAIWithAFakeModel)$' ./test/e2e/
+//
 // No token, API key or password is ever logged; only decoded claims.
 
 import (
@@ -74,6 +83,7 @@ import (
 	"github.com/nebari-dev/javo/internal/gateway/authn"
 	"github.com/nebari-dev/javo/internal/model"
 	"github.com/nebari-dev/javo/internal/naming"
+	"github.com/nebari-dev/javo/internal/reasons"
 )
 
 const (
@@ -83,6 +93,9 @@ const (
 	pmModel      = "mock/small"  // every llm-users member's
 	pmTeamModel  = "mock/team-a" // team-a's only
 	pmLimit      = "0.01"
+	pmInternal   = "https://llm-internal.local/v1/chat/completions"
+	// pmAdminProbe is an admin route that answers any Tapas admin.
+	pmAdminProbe = "/api/admin/storage"
 	// pmWait bounds a wait on the pack: usage reaching OpenMeter, the
 	// checker's spend refresh (30 s), a pod starting on a loaded host.
 	pmWait = 6 * time.Minute
@@ -415,6 +428,87 @@ func (o openMeter) meterRows(t *testing.T, from time.Time) []map[string]any {
 	return body.Data
 }
 
+// costByTag is the cost in USD since from of user's (preferred_username)
+// usage by surface/agent: the cost query of every priced (unit_cost llm)
+// feature, as the pack's usage console sums them
+// (usage-console/server/internal/openmeter/usage.go, costQuery).
+func (o openMeter) costByTag(t *testing.T, from time.Time, user string) map[string]float64 {
+	t.Helper()
+	var fs struct {
+		Data []struct {
+			ID       string `json:"id"`
+			UnitCost *struct {
+				Type string `json:"type"`
+			} `json:"unit_cost"`
+		} `json:"data"`
+	}
+	o.getJSON(t, http.MethodGet, "/api/v3/openmeter/features?page%5Bnumber%5D=1&page%5Bsize%5D=100", nil, &fs)
+	out := map[string]float64{}
+	priced := 0
+	for _, f := range fs.Data {
+		if f.UnitCost == nil || f.UnitCost.Type != "llm" {
+			continue
+		}
+		priced++
+		var rows struct {
+			Data []struct {
+				Cost       *string            `json:"cost"`
+				Dimensions map[string]*string `json:"dimensions"`
+			} `json:"data"`
+		}
+		body := map[string]any{"from": from.UTC().Format(time.RFC3339), "to": time.Now().Add(time.Minute).UTC().Format(time.RFC3339),
+			"group_by_dimensions": []string{"user", "surface", "agent"}}
+		o.getJSON(t, http.MethodPost, "/api/v3/openmeter/features/"+url.PathEscape(f.ID)+"/cost/query", body, &rows)
+		for _, r := range rows.Data {
+			d := func(k string) string {
+				if p := r.Dimensions[k]; p != nil {
+					return *p
+				}
+				return ""
+			}
+			if d("user") != user || r.Cost == nil {
+				continue
+			}
+			v, err := strconv.ParseFloat(*r.Cost, 64)
+			if err != nil {
+				t.Fatalf("OpenMeter cost %q: %v", *r.Cost, err)
+			}
+			out[d("surface")+"/"+d("agent")] += v
+		}
+	}
+	if priced == 0 {
+		t.Fatal("OpenMeter has no priced (unit_cost llm) feature: the mock models have no price")
+	}
+	return out
+}
+
+// getJSON calls OpenMeter's API and decodes its JSON answer into out.
+func (o openMeter) getJSON(t *testing.T, method, path string, body, out any) {
+	t.Helper()
+	var r io.Reader
+	if body != nil {
+		b, _ := json.Marshal(body)
+		r = bytes.NewReader(b)
+	}
+	req, err := http.NewRequest(method, o.base+path, r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := o.http.Do(req)
+	if err != nil {
+		t.Fatalf("OpenMeter %s %s: %v", method, path, err)
+	}
+	defer resp.Body.Close()
+	data, _ := io.ReadAll(resp.Body)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("OpenMeter %s %s: %d %.300s", method, path, resp.StatusCode, data)
+	}
+	if err := json.Unmarshal(data, out); err != nil {
+		t.Fatalf("OpenMeter %s %s: %v: %.300s", method, path, err, data)
+	}
+}
+
 // chatMessage sends text to the person's chat app in a new conversation and
 // returns the reply's stream (server-sent events) as text.
 func (p *person) chatMessage(t *testing.T, text string) (int, string) {
@@ -483,7 +577,7 @@ func TestPersonModels(t *testing.T) {
 	}
 	env := readPMEnv(t)
 	c := kube(t)
-	start := time.Now().Add(-time.Minute)
+	start := time.Now()
 	om := openMeter{base: pmPortForward(t, "usage-openmeter", "usage-openmeter-api", 80), http: &http.Client{Timeout: time.Minute}}
 	keyManager := pmPortForward(t, pmPackNS, "llm-key-manager", 8080)
 
@@ -539,18 +633,27 @@ func TestPersonModels(t *testing.T) {
 	alicePiToken := alice.appToken(t, c, built.Name)
 	bobChatToken := bob.appToken(t, c, bobChat.Name)
 
-	if r := env.proxyCall(t, bobChatToken, pmTeamModel); r.status != http.StatusForbidden {
-		t.Fatalf("journey 1: bob's request for %s through the model proxy: %s, want 403", pmTeamModel, r)
+	// Tapas refuses a model not on bob's list with its own reason ...
+	if r := env.proxyCall(t, bobChatToken, pmTeamModel); r.status != http.StatusForbidden || !strings.Contains(r.body, reasons.Msg(reasons.MsgModelNotAllowed)) {
+		t.Fatalf("journey 1: bob's request for %s through the model proxy: %s, want 403 %q", pmTeamModel, r, reasons.Msg(reasons.MsgModelNotAllowed))
 	} else {
-		t.Logf("journey 1: bob's request for %s: %d %.200s", pmTeamModel, r.status, r.body)
+		t.Logf("journey 1: bob's request for %s through Tapas: %d %.200s", pmTeamModel, r.status, r.body)
+	}
+	// ... and the pack refuses it too, to bob's own token, by group.
+	if r := chatCompletion(t, env.client(t), pmInternal, bob.keycloakToken(t), pmTeamModel); r.status != http.StatusForbidden {
+		t.Fatalf("journey 1: bob's own token to the pack's internal endpoint for %s: %s, want 403", pmTeamModel, r)
+	} else {
+		t.Logf("journey 1: bob's own token to the pack's internal endpoint for %s: %d %.200s", pmTeamModel, r.status, r.body)
 	}
 
-	// Journey 2: one chat message is billed to alice, tagged chat/pi.
+	// Journey 2: one chat message is billed to alice, tagged chat/pi. The
+	// window starts at the message, so no earlier run's event can match.
+	chatStart := time.Now()
 	if code, stream := alice.chatMessage(t, "Say hello"); code != http.StatusOK || !strings.Contains(stream, "mock") {
 		t.Fatalf("journey 2: alice's chat message: %d %.600s", code, stream)
 	}
 	chatInstance := appsNS + "/" + naming.ObjectName(alice.s.me().ID, aliceChat.Name)
-	chatEv := om.waitEvent(t, alice.sub, start, "journey 2 (chat)", func(e usageEvent) bool {
+	chatEv := om.waitEvent(t, alice.sub, chatStart, "journey 2 (chat)", func(e usageEvent) bool {
 		return e.Data.Surface == "chat" && e.Data.Agent == "pi" && e.Data.Instance == chatInstance
 	})
 	if chatEv.Data.AccessPath != "jwt" || chatEv.Data.APIKey != "login" || chatEv.Subject != alice.sub {
@@ -576,18 +679,36 @@ func TestPersonModels(t *testing.T) {
 	if rows["chat/pi"] == 0 || rows["app/pi"] == 0 {
 		t.Fatalf("journey 3: want rows chat/pi and app/pi for alice, got %v", rows)
 	}
+	// The same rows in dollars, from OpenMeter's cost query over each priced
+	// feature, as the pack's usage console reads them.
+	usd := om.costByTag(t, start, "alice")
+	t.Logf("journey 3: alice's cost by surface/agent (USD): %v", usd)
+	if usd["chat/pi"] <= 0 || usd["app/pi"] <= 0 {
+		t.Fatalf("journey 3: want a cost above 0 for alice's chat/pi and app/pi, got %v", usd)
+	}
 
 	// Journey 4: a job's own token through the model proxy.
 	t.Run("job", func(t *testing.T) { pmJob(t, env, alice, om, start) })
 
 	// Journey 8: limits change only for llm-usage-admins, through Tapas.
-	if resp, data := carol.s.do(http.MethodGet, authn.AILimitsAdminRoute, nil); resp.StatusCode != http.StatusForbidden {
-		t.Fatalf("journey 8: carol lists limits: %d %s, want 403", resp.StatusCode, data)
+	// carol is a Tapas admin (another admin route answers her) ...
+	if resp, data := carol.s.do(http.MethodGet, pmAdminProbe, nil); resp.StatusCode != http.StatusOK {
+		t.Fatalf("journey 8: carol is not a Tapas admin: GET %s: %d %.300s", pmAdminProbe, resp.StatusCode, data)
 	}
-	if resp, data := carol.s.do(http.MethodPut, authn.AILimitsAdminRoute+"/people", map[string]any{"subject": bob.sub, "limit": "5"}); resp.StatusCode != http.StatusForbidden {
-		t.Fatalf("journey 8: carol sets a limit: %d %s, want 403", resp.StatusCode, data)
-	} else {
-		t.Logf("journey 8: carol (Tapas admin, not in llm-usage-admins): %d %s", resp.StatusCode, data)
+	// ... and the refusal is the pack's, passed on by Tapas, not Tapas's own.
+	forbidden := reasons.Msg(reasons.MsgAILimitsForbidden)
+	for _, call := range []struct {
+		method, path string
+		body         any
+	}{
+		{http.MethodGet, authn.AILimitsAdminRoute, nil},
+		{http.MethodPut, authn.AILimitsAdminRoute + "/people", map[string]any{"subject": bob.sub, "limit": "5"}},
+	} {
+		resp, data := carol.s.do(call.method, call.path, call.body)
+		if resp.StatusCode != http.StatusForbidden || !strings.Contains(string(data), forbidden) {
+			t.Fatalf("journey 8: carol %s %s: %d %.300s, want 403 %q", call.method, call.path, resp.StatusCode, data, forbidden)
+		}
+		t.Logf("journey 8: carol (Tapas admin, not in llm-usage-admins) %s %s: %d %s", call.method, call.path, resp.StatusCode, data)
 	}
 	dana.s.json(http.MethodPut, authn.AILimitsAdminRoute+"/people", map[string]any{"subject": alice.sub, "limit": pmLimit, "name": "alice"}, http.StatusOK, nil)
 	t.Cleanup(func() {
@@ -602,7 +723,7 @@ func TestPersonModels(t *testing.T) {
 	// Journey 6: alice over her limit is refused on every path; bob is not.
 	aliceKey := apiKey(t, env, keyManager, alice)
 	bobKey := apiKey(t, env, keyManager, bob)
-	internal := "https://llm-internal.local/v1/chat/completions"
+	internal := pmInternal
 	external := "https://llm.local/v1/chat/completions"
 	gw := env.client(t)
 	paths := []struct {
@@ -679,9 +800,12 @@ func TestPersonModels(t *testing.T) {
 	alice.s.json(http.MethodGet, "/api/ai/limit", nil, http.StatusOK, &lim)
 	t.Logf("journey 7: alice's /api/ai/limit: enabled=%v over=%v spent=%s limit=%s source=%s resets=%v", lim.Enabled, lim.Over != nil && *lim.Over, lim.Spent, lim.Limit, lim.Source, lim.ResetsAt)
 	nextMonth := time.Date(time.Now().UTC().Year(), time.Now().UTC().Month()+1, 1, 0, 0, 0, 0, time.UTC)
-	if !lim.Enabled || lim.Over == nil || !*lim.Over || lim.Limit != pmLimit || lim.Source != "person" || lim.Spent == "" ||
+	spent, errSpent := strconv.ParseFloat(lim.Spent, 64)
+	limit, errLimit := strconv.ParseFloat(lim.Limit, 64)
+	if !lim.Enabled || lim.Over == nil || !*lim.Over || lim.Limit != pmLimit || lim.Source != "person" ||
+		errSpent != nil || errLimit != nil || spent < limit ||
 		lim.ResetsAt == nil || !lim.ResetsAt.Equal(nextMonth) {
-		t.Errorf("journey 7: alice's limit status %+v, want over, limit %s from person, spent set, resets %s", lim, pmLimit, nextMonth)
+		t.Errorf("journey 7: alice's limit status %+v, want over, limit %s from person, spent at least the limit, resets %s", lim, pmLimit, nextMonth)
 	}
 }
 
