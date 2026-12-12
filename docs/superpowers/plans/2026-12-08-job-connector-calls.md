@@ -939,7 +939,7 @@ From the #253 review (2026-12-11): the approval card finds the write calls with 
 - [x] **Step 2:** Journey 1: a pi agent proposes the nightly GitHub sync; screenshot the approval page; approve; `GET /api/jobs/NAME` shows the grant.
 - [x] **Step 3:** Journey 2 (real GitHub run via "Run now" and the next scheduled slot), Journey 8 (mark the connection `needs_reauth`; screenshot the notice; reconnect; next run Succeeded), Journey 10 (spans in the cluster's trace backend), Journey 12 (a fresh pi session's transcript).
 - [x] **Step 4:** Paste evidence for every Journeys row, the automated ones from Slices 4-16's evidence.
-- [ ] **Step 5:** Draft the follow-up issue (Q67: try job-call input in the policy evaluate endpoint) and show it to the owner; open it only after they approve.
+- [x] **Step 5:** Draft the follow-up issue (Q67: try job-call input in the policy evaluate endpoint) and show it to the owner; open it only after they approve. Filed as #265 (low priority) on 2026-12-12.
 - [x] **Step 6: Commit** `docs: evidence for job connector calls`.
 
 **Checkpoint (controller, after the last task; implementers ignore):** run validation, paste evidence, open PR(s), STOP for go-ahead.
