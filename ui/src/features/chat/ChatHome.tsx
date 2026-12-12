@@ -7,7 +7,7 @@
 // composer without sending, for links that open a chat with a prompt.
 import { ArrowUp } from 'lucide-react'
 import { useQueryClient } from '@tanstack/react-query'
-import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, Navigate, useNavigate, useParams, useSearchParams } from 'react-router'
 import {
   PromptInput,
@@ -20,14 +20,17 @@ import {
 } from '@/components/ai-elements/prompt-input'
 import { Banner } from '../../components/Banner'
 import { BrandLogo } from '../../components/BrandLogo'
+import { useHomeFolder, useMe, useMyConnectors, useWorkspaces } from '../../lib/queries'
 import { useAgentStatus } from '../ai/ai'
+import { useJobs } from '../jobs/queries'
+import { useConnectorsOff } from './connectors'
 import { ChatHeader } from './ChatHeader'
 import type { ChatControls } from './ChatSession'
 import { ChatSkeleton } from './ChatSkeleton'
 import { conversationsKey, newConversationId, noteStarted, useChatStatus, useWarmChatApp } from './queries'
 import { AttachButton, Attachments, ConnectorsChip, MemoryChip, ModelChip, VoiceButton, withFiles } from './ComposerTools'
 import { titleOf, useChatTitle, withTransition } from './shell'
-import { SUGGESTIONS } from './suggestions'
+import { pickSuggestions, usableConnectors, type Suggestion, type SuggestionContext } from './suggestions'
 
 const loadSession = () => import('./ChatSession')
 
@@ -102,12 +105,52 @@ function Composer({ controls, focus, onSend }: ComposerProps) {
   )
 }
 
-/** Prompt suggestions under a new chat's composer, until the first message is sent: choosing one fills it in. */
+/** A read is over once it answered or failed once: a retry that comes good later is not waited for. */
+const answered = (q: { isPending: boolean; failureCount: number }) => !q.isPending || q.failureCount > 0
+
+/**
+ * The suggestions for the signed-in person, from what their browser already
+ * reads about them: their connectors, apps, workflows and home folder.
+ * Undefined until each of those has answered or failed. What they hold then
+ * is kept, so the suggestions do not change under the pointer when a list
+ * is fetched again; turning a connector off in the composer still takes
+ * its suggestions away at once.
+ */
+function useSuggestions(): Suggestion[] | undefined {
+  const roles = useMe().data?.roles
+  // Only members and platform admins have a home folder (useWarmHome).
+  const hasHome = !!roles && (roles.includes('member') || roles.includes('platform-admin'))
+  const connectors = useMyConnectors()
+  const apps = useWorkspaces()
+  const jobs = useJobs()
+  const home = useHomeFolder('', hasHome)
+  const off = useConnectorsOff()
+  const [found, setFound] = useState<{ connectors: NonNullable<typeof connectors.data> } & Omit<SuggestionContext, 'connectors'>>()
+  const ready = roles !== undefined && answered(connectors) && answered(apps) && answered(jobs) && (!hasHome || answered(home))
+  if (ready && !found) {
+    setFound({
+      connectors: connectors.data ?? [],
+      // The chat's own app is not one the person made.
+      apps: (apps.data ?? []).some((a) => a.kind !== 'chat'),
+      workflows: (jobs.data ?? []).length > 0,
+      // A home folder still opening counts as empty; hidden files are not shown to the person either.
+      files: home.data?.kind === 'listed' && home.data.folder.entries.some((e) => !e.name.startsWith('.')),
+    })
+  }
+  return useMemo(() => found && pickSuggestions({ ...found, connectors: usableConnectors(found.connectors, off) }), [found, off])
+}
+
+/**
+ * Prompt suggestions under a new chat's composer, until the first message is
+ * sent: choosing one fills it in. The list is there, empty, while they are
+ * picked, and keeps its height, so the composer does not move when they come.
+ */
 function Suggestions() {
   const { textInput } = usePromptInputController()
+  const suggestions = useSuggestions()
   return (
-    <ul className="chat-suggestions" aria-label="Suggestions">
-      {SUGGESTIONS.map(({ label, icon: Icon, tone, prompt }) => (
+    <ul className="chat-suggestions" aria-label="Suggestions" aria-busy={!suggestions}>
+      {suggestions?.map(({ label, icon: Icon, tone, prompt }) => (
         <li key={label}>
           <button type="button" className="chat-suggestion" onClick={() => textInput.setInput(prompt)}>
             <Icon size={16} className={`tone-${tone}`} aria-hidden="true" />

@@ -8,7 +8,7 @@ import { failureOf, ownAddress } from './ChatSession'
 import { setChatConnector } from './connectors'
 import { pickChatModel } from './model'
 import { titleOf } from './shell'
-import { SUGGESTIONS } from './suggestions'
+import { DEFAULTS } from './suggestions'
 
 const CONV = '11111111-2222-4333-8444-555555555555'
 const ID = /^\/chat\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
@@ -67,6 +67,9 @@ function api(status: ChatStatus | (() => Reply), more: Record<string, Answer | A
     'GET /api/templates': { body: { items: [...templates, chatTemplate] } },
     'GET /api/storage': { body: { notices: [] } },
     'GET /api/shared': { body: { items: [] } },
+    'GET /api/connectors': { body: { items: [] } },
+    'GET /api/jobs': { body: { items: [] } },
+    'GET /api/files': { body: { path: '', entries: [] } },
     ...more,
   })
 }
@@ -80,6 +83,71 @@ async function composer() {
   return (await screen.findByRole('textbox', { name: 'Message pi' })) as HTMLTextAreaElement
 }
 
+/** The labels of the suggestions under the composer, once they are picked. */
+async function suggestions() {
+  const list = screen.getByRole('list', { name: 'Suggestions' })
+  return (await within(list).findAllByRole('button')).map((b) => b.textContent)
+}
+
+const github = {
+  id: 'c1',
+  slug: 'github',
+  catalogId: 'github',
+  name: 'GitHub',
+  connected: true,
+  status: 'active',
+  connectUrl: '/settings/connections',
+  tools: [{ name: 'github__list_pull_requests', mode: 'read' }],
+}
+
+describe('The suggestions under a new chat', () => {
+  afterEach(() => setChatConnector('github', true))
+
+  it('lead with what a connected account can do, then what the person already has', async () => {
+    api({ enabled: true, template: 'chat', app: { name: 'pi-chat', phase: 'Running' } }, {
+      'GET /api/connectors': { body: { items: [github, { ...github, id: 'c2', slug: 'slack', catalogId: 'slack', name: 'Slack', connected: false, status: undefined }] } },
+      'GET /api/workspaces': { body: { items: [chatApp('Running'), ws('board', 'Board', 'Running', allReady())] } },
+    })
+    renderApp('/chat')
+    await screen.findByRole('heading', { level: 1, name: 'How can I help?' })
+    expect(await suggestions()).toEqual(['Review my open pull requests', "Summarize a repo's week", 'Improve one of my apps', DEFAULTS[0].label])
+  })
+
+  it('do not count the chat app as one of the person\'s apps', async () => {
+    api({ enabled: true, template: 'chat', app: { name: 'pi-chat', phase: 'Running' } }, { 'GET /api/workspaces': { body: { items: [chatApp('Running')] } } })
+    renderApp('/chat')
+    await screen.findByRole('heading', { level: 1, name: 'How can I help?' })
+    expect(await suggestions()).toEqual(DEFAULTS.map((s) => s.label))
+  })
+
+  it('drop a connector\'s when it is turned off in the composer', async () => {
+    api({ enabled: true, template: 'chat', app: { name: 'pi-chat', phase: 'Running' } }, { 'GET /api/connectors': { body: { items: [github] } } })
+    renderApp('/chat')
+    await screen.findByRole('heading', { level: 1, name: 'How can I help?' })
+    expect((await suggestions())[0]).toBe('Review my open pull requests')
+    act(() => setChatConnector('github', false))
+    expect(await suggestions()).toEqual(DEFAULTS.map((s) => s.label))
+  })
+
+  it('fall back to the defaults when what they draw on cannot be read', async () => {
+    api({ enabled: true, template: 'chat' }, {
+      'GET /api/connectors': { status: 409, body: { title: 'Connectors are off' } },
+      'GET /api/jobs': { status: 500, body: { title: 'down' } },
+      'GET /api/files': { status: 503, body: { title: 'opening', reason: 'HomeOpening' } },
+    })
+    renderApp('/chat')
+    await screen.findByRole('heading', { level: 1, name: 'How can I help?' })
+    expect(await suggestions()).toEqual(DEFAULTS.map((s) => s.label))
+  })
+
+  it('suggest exploring the home folder when it holds something and there are no apps or workflows', async () => {
+    api({ enabled: true, template: 'chat' }, { 'GET /api/files': { body: { path: '', entries: [{ name: 'sales.csv', kind: 'file' }] } } })
+    renderApp('/chat')
+    await screen.findByRole('heading', { level: 1, name: 'How can I help?' })
+    expect((await suggestions())[0]).toBe('Explore my files')
+  })
+})
+
 describe('The chat at /chat', () => {
   it('asks how it can help, with the composer in the middle and suggestions under it, and starts no app', async () => {
     const calls = api({ enabled: true, template: 'chat' })
@@ -89,7 +157,7 @@ describe('The chat at /chat', () => {
     expect(hello.closest('.chat-intro')?.querySelectorAll('.chat-mark .hub-mark canvas')).toHaveLength(1)
     expect(hello.closest('.chat-intro')?.querySelector('.chat-mark .hub-mark')?.getAttribute('data-state')).toBe('done')
     expect((await composer()).getAttribute('placeholder')).toBe('Ask or build anything')
-    expect(within(screen.getByRole('list', { name: 'Suggestions' })).getAllByRole('button')).toHaveLength(SUGGESTIONS.length)
+    expect((await suggestions())).toEqual(DEFAULTS.map((s) => s.label))
     expect(screen.queryByRole('button', { name: /^Build with/ })).toBeNull()
     expect(screen.getByRole('link', { name: 'New chat' })).toBeTruthy()
     expect(calls.calls.filter((c) => c.method !== 'GET')).toEqual([])
@@ -110,8 +178,8 @@ describe('The chat at /chat', () => {
   it('fills the composer with a suggestion without sending it, and keeps the suggestions while typing', async () => {
     const calls = api({ enabled: true, template: 'chat', app: { name: 'pi-chat', phase: 'Running' } })
     renderApp('/chat')
-    await userEvent.click(await screen.findByRole('button', { name: SUGGESTIONS[0].label }))
-    expect((await composer()).value).toBe(SUGGESTIONS[0].prompt)
+    await userEvent.click(await screen.findByRole('button', { name: DEFAULTS[0].label }))
+    expect((await composer()).value).toBe(DEFAULTS[0].prompt)
     await userEvent.type(await composer(), ' now')
     expect(screen.getByRole('list', { name: 'Suggestions' })).toBeTruthy()
     expect(calls.calls.filter((c) => c.method !== 'GET')).toEqual([])
