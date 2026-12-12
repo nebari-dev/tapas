@@ -357,6 +357,9 @@ a.btn{text-decoration:none}
 /* The brand reads first on the sign-in page: a larger mark and name than the sidebar's. */
 .login-card .brand{gap:14px}
 .login-card .brand-mark{width:56px;height:56px}
+/* The ring's drawing leaves about a sixth of its picture empty on each side, a little more on one than the other.
+ * Without this the ring and the name sit right of the heading under them, and too far apart. */
+.login-card .brand-mark{margin-inline:-10px}
 /* An install's logo carries its name: as tall as the ring, as wide as the card allows. */
 .login-card .brand-logo{height:56px;max-width:100%}
 .login-card .brand-name{font-size:var(--fs-section)}
