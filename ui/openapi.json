@@ -456,6 +456,10 @@
             "description": "The person's agents can act for them now",
             "type": "boolean"
           },
+          "allAI": {
+            "description": "In person mode the switch covers every AI call made as the person: agents, chat and the platform's AI features",
+            "type": "boolean"
+          },
           "blocked": {
             "description": "An admin turned this off for the person",
             "type": "boolean"
@@ -473,7 +477,8 @@
         "required": [
           "enabled",
           "active",
-          "blocked"
+          "blocked",
+          "allAI"
         ],
         "type": "object"
       },
@@ -10934,6 +10939,16 @@
             },
             "description": "Unauthorized"
           },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
           "500": {
             "content": {
               "application/problem+json": {
@@ -10943,6 +10958,16 @@
               }
             },
             "description": "Internal Server Error"
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Service Unavailable"
           }
         },
         "summary": "Where your coding agents get their model",

@@ -46,6 +46,47 @@ function api(view: object, put: (c: Call) => object = () => saved) {
 }
 
 describe('AI settings', () => {
+  describe('in person mode', () => {
+    const person = { ...fromConfig, identity: 'person', provider: 'openai', model: 'gpt-4o', keyFrom: 'none', config: { provider: 'openai', baseURL: '', model: 'gpt-4o', key: false } }
+
+    it('shows the identity and only the model field', async () => {
+      api(person)
+      renderApp('/settings/ai')
+      expect(await screen.findByText(/Identity: each person/)).toBeTruthy()
+      expect(screen.getByText(/Model from the platform config: gpt-4o\./)).toBeTruthy()
+      expect((screen.getByLabelText('Model id') as HTMLInputElement).value).toBe('gpt-4o')
+      expect(screen.queryByLabelText('Provider')).toBeNull()
+      expect(screen.queryByLabelText('API address')).toBeNull()
+      expect(screen.queryByLabelText('API key')).toBeNull()
+      expect(screen.queryByRole('button', { name: 'Remove key' })).toBeNull()
+      expect(screen.getAllByRole('textbox')).toHaveLength(1)
+    })
+
+    it('saves the model alone, then can go back to the platform config', async () => {
+      const m = api(person, () => ({ ...person, overridden: true, model: 'openrouter/anthropic/claude-sonnet:beta', updatedAt: '2026-12-11T10:00:00Z' }))
+      renderApp('/settings/ai')
+      const model = await screen.findByLabelText('Model id')
+      await userEvent.clear(model)
+      await userEvent.type(model, 'openrouter/anthropic/claude-sonnet:beta')
+      await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+      expect(await screen.findByText(/Model set here: openrouter\/anthropic\/claude-sonnet:beta\./)).toBeTruthy()
+      expect(m.calls.find((c) => c.method === 'PUT')?.body).toEqual({ model: 'openrouter/anthropic/claude-sonnet:beta' })
+      await userEvent.click(screen.getByRole('button', { name: 'Use the platform config' }))
+      await vi.waitFor(() => expect(m.count('DELETE', '/api/admin/ai')).toBe(1))
+    })
+
+    it("shows the server's refusal of a field it does not offer", async () => {
+      mockApi({
+        'GET /api/me': { body: adminMe },
+        'GET /api/admin/ai': { body: person },
+        'PUT /api/admin/ai': { status: 422, body: { status: 422, title: 'Unprocessable Entity', errors: [{ location: 'body.model', message: 'The model gateway has no such model.' }] } },
+      })
+      renderApp('/settings/ai')
+      await userEvent.click(await screen.findByRole('button', { name: 'Save' }))
+      expect(await screen.findByText('The model gateway has no such model.')).toBeTruthy()
+    })
+  })
+
   it('fills the address and model from a provider, then shows only the key end', async () => {
     const m = api(fromConfig)
     renderApp('/settings/ai')

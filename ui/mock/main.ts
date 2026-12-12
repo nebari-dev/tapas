@@ -210,7 +210,30 @@ const aiSettingsFromConfig: Record<string, unknown> & { keyStored: boolean; keyL
   keyFrom: 'config',
   config: { provider: 'anthropic', baseURL: '', model: 'claude-opus-5-5', key: true },
 }
+// ?identity=person is person mode: model calls are made as each person, Settings > AI offers the model alone and Limits shows.
+const personMode = params.get('identity') === 'person'
+if (personMode) Object.assign(aiSettingsFromConfig, { identity: 'person', provider: 'openai', model: 'gpt-4o', keyFrom: 'none', config: { provider: 'openai', baseURL: '', model: 'gpt-4o', key: false } })
 let aiSettings = { ...aiSettingsFromConfig }
+// The pack's spending limits (Settings > Limits), kept while the page is open. ?limits=none has none set;
+// ?limits=denied is an admin the pack refuses. ?limit=over is a person over theirs: a chat reply fails and chat says why.
+const limitSet: { default: { limit: string | null } | null; groups: { group: string; limit: string | null }[]; people: { subject: string; username?: string; limit: string | null }[] } =
+  params.get('limits') === 'none'
+    ? { default: null, groups: [], people: [] }
+    : {
+        default: { limit: '25' },
+        groups: [
+          { group: '/org/data-science', limit: '100' },
+          { group: '/org/platform', limit: null },
+        ],
+        people: [
+          { subject: '8c1f0a52-3f6e-4a57-9d0b-2f1f6f0f9a11', username: 'bob', limit: '250.50' },
+          { subject: '1d7e44c9-0b1a-4a39-8f0e-6f3a1c2b7d55', limit: '0' },
+        ],
+      }
+const nextMonth = () => {
+  const d = new Date()
+  return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 1)).toISOString()
+}
 let agentSettings = { allowTrusted: true, configAllows: true }
 
 // The hidden places of a home and how a locked agent is held to each, as an app's folders carry them.
@@ -1200,6 +1223,11 @@ window.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
   // The coding agent has the platform's model unless ?model=off (Describe it then says how to add one); ?agent=off has no agent at all.
   if (key === 'GET /api/ai/agent')
     return reply(200, { available: aiParams.get('agent') !== 'off', mode: aiParams.get('model') === 'off' ? 'login' : 'platform', ...(aiParams.get('model') === 'off' ? {} : { model: CHAT_MODELS[0], models: aiParams.get('models') === 'one' ? [CHAT_MODELS[0]] : CHAT_MODELS }), template: 'pi', templateName: 'pi coding agent' })
+  // The person's spending limit: off in shared mode; ?limit=over is a person over theirs.
+  if (key === 'GET /api/ai/limit') {
+    if (params.get('limit') === 'over') return reply(200, { enabled: true, over: true, spent: '25.3187', limit: '25', source: 'default', resetsAt: nextMonth() })
+    return reply(200, personMode ? { enabled: true, over: false, spent: '3.42', limit: '25', source: 'default', resetsAt: nextMonth() } : { enabled: false })
+  }
   // The chat is on unless ?chat=off; it chats, or with ?model=off says how to add a model.
   if (key === 'GET /api/chat/status')
     return reply(200, aiParams.get('chat') === 'off' ? { enabled: false } : { enabled: true, template: 'chat', app: { name: 'pi-chat', phase: 'Running' } })
@@ -1225,6 +1253,11 @@ window.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
       const now = new Date().toISOString()
       setTimeout(() => memories.unshift({ id: `mem-${Date.now()}`, text: said, createdAt: now, updatedAt: now }), 4000)
     }
+    // Over the limit the model gateway refuses the call, and pi's reply ends with its error.
+    if (params.get('limit') === 'over')
+      return new Response(`data: ${JSON.stringify({ type: 'start', messageId: `m${Date.now()}` })}\n\ndata: ${JSON.stringify({ type: 'error', errorText: '429 You have reached your spending limit for this month.' })}\n\n`, {
+        headers: { 'Content-Type': 'text/event-stream' },
+      })
     return chatReply(sent.model ?? CHAT_MODELS[0])
   }
   // Every app is shared with the people added, and a change is kept while the page is open.
@@ -1480,6 +1513,26 @@ window.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
       connectors[i] = connectorFrom(b, connectors[i])
       return reply(200, withConnections(connectors[i]))
     }
+  }
+  if (url.pathname.startsWith('/api/admin/ai/limits') && me.roles.includes('platform-admin')) {
+    if (params.get('limits') === 'denied') return reply(403, { status: 403, title: 'Forbidden', detail: 'Only members of llm-usage-admins may manage spending limits.' })
+    const kind = url.pathname.slice('/api/admin/ai/limits'.length)
+    if (req.method === 'GET') return reply(200, limitSet)
+    const b = req.method === 'PUT' ? ((await req.json()) as { limit: string | null; group?: string; subject?: string; name?: string }) : undefined
+    if (b && b.limit !== null && !/^\d+(\.\d+)?$/.test(String(b.limit))) return reply(400, { status: 400, title: 'Bad Request', detail: 'The limit is not an amount.' })
+    if (kind === '/default') limitSet.default = b ? { limit: b.limit } : null
+    if (kind === '/groups') {
+      const group = b?.group ?? url.searchParams.get('group') ?? ''
+      limitSet.groups = limitSet.groups.filter((g) => g.group !== group)
+      if (b) limitSet.groups.push({ group, limit: b.limit })
+    }
+    if (kind === '/people') {
+      const subject = b?.subject ?? url.searchParams.get('subject') ?? ''
+      const was = limitSet.people.find((x) => x.subject === subject)
+      limitSet.people = limitSet.people.filter((x) => x.subject !== subject)
+      if (b) limitSet.people.push({ subject, limit: b.limit, ...(was?.username || b.name ? { username: was?.username ?? b.name } : {}) })
+    }
+    return b ? reply(200, b) : reply(204, null)
   }
   if (url.pathname === '/api/admin/ai' && me.roles.includes('platform-admin')) {
     if (req.method === 'PUT') {

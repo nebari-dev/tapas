@@ -16,7 +16,8 @@ import { useAgentAccessOf, useAgentSettings, useAllowAgentAccessFor, useIsAdmin,
 const MIN_SEARCH = 3
 
 /** A person's agent access: their state, and the one action that applies. The routes take the identity name. */
-function PersonAccess({ person }: { person: DirectoryPerson }) {
+function PersonAccess({ person, all }: { person: DirectoryPerson; all: boolean }) {
+  const noun = all ? 'AI access' : 'agent access'
   const state = useAgentAccessOf(person.id)
   const revoke = useRevokeAgentAccessFor()
   const allow = useAllowAgentAccessFor()
@@ -29,27 +30,31 @@ function PersonAccess({ person }: { person: DirectoryPerson }) {
   return (
     <div className="field fit tight">
       <p className="tight">
-        {`${who}: ${s.blocked ? 'blocked by an admin' : s.active ? `can act since ${s.since ? agentSince(s.since) : 'their last sign-in'}` : 'no token stored'}.`}
+        {`${who}: ${s.blocked ? 'blocked by an admin' : s.active ? `${all ? 'AI can' : 'can'} act since ${s.since ? agentSince(s.since) : 'their last sign-in'}` : 'no token stored'}.`}
       </p>
       {s.blocked ? (
         <Button
           icon={Undo2}
           disabled={allow.isPending}
-          onClick={() => allow.mutate(person.id, { onSuccess: () => setDone(`${who} gets agent access back at their next sign-in.`) })}
+          onClick={() => allow.mutate(person.id, { onSuccess: () => setDone(`${who} gets ${noun} back at their next sign-in.`) })}
         >
-          Allow agent access again
+          {`Allow ${noun} again`}
         </Button>
       ) : (
         <Button icon={Ban} onClick={() => setAsking(true)}>
-          Revoke agent access
+          {`Revoke ${noun}`}
         </Button>
       )}
       {allow.isError && <span className="errmsg">{problemText(allow.error)}</span>}
       {done && <span className="hint">{done}</span>}
       {asking && (
         <Confirm
-          title={`Revoke agent access for ${who}?`}
-          body="Their agents stop acting for them now, and it stays off until you allow it again."
+          title={`Revoke ${noun} for ${who}?`}
+          body={
+            all
+              ? "All AI made as them, including coding agents, chat, apps, scheduled jobs and the platform's AI features, stops now, and it stays off until you allow it again."
+              : 'Their agents stop acting for them now, and it stays off until you allow it again.'
+          }
           details="This also ends the session they signed in with, so they are signed out and sign in again."
           confirm="Revoke"
           icon={Ban}
@@ -60,7 +65,7 @@ function PersonAccess({ person }: { person: DirectoryPerson }) {
             revoke.mutate(person.id, {
               onSuccess: () => {
                 setAsking(false)
-                setDone(`Agent access revoked for ${who}. It stays off until you allow it again.`)
+                setDone(`${all ? 'AI access' : 'Agent access'} revoked for ${who}. It stays off until you allow it again.`)
               },
             })
           }
@@ -72,7 +77,7 @@ function PersonAccess({ person }: { person: DirectoryPerson }) {
 }
 
 /** Look a person up by username, email or name, then show their agent access. */
-function AgentAccessForm() {
+function AgentAccessForm({ all }: { all: boolean }) {
   const id = useId()
   const [text, setText] = useState('')
   const [term, setTerm] = useState('')
@@ -87,13 +92,13 @@ function AgentAccessForm() {
   }
   return (
     <Card className="pad">
-      <form onSubmit={submit} noValidate aria-label="Agent access for a person">
+      <form onSubmit={submit} noValidate aria-label={all ? 'AI access for a person' : 'Agent access for a person'}>
         <div className="field fit tight">
           <label htmlFor={id}>Person</label>
           <input id={id} className="input" value={text} placeholder="Username, email or name" onChange={(e) => setText(e.target.value)} />
           <span className="hint">
-            Revoking turns agent access off for them and ends their session at the identity provider, so they are signed out. It stays off
-            until you allow it again.
+            {all ? 'Revoking turns off all AI for them' : 'Revoking turns agent access off for them'} and ends their session at the identity
+            provider, so they are signed out. It stays off until you allow it again.
           </span>
         </div>
         <div className="row">
@@ -115,7 +120,7 @@ function AgentAccessForm() {
           ))}
         </div>
       )}
-      {person && <PersonAccess key={person.id} person={person} />}
+      {person && <PersonAccess key={person.id} person={person} all={all} />}
     </Card>
   )
 }
@@ -159,8 +164,8 @@ export function AdminAgents() {
       </div>
       {access.data?.enabled && (
         <div className="section-sm">
-          <h2>Agent access</h2>
-          <AgentAccessForm />
+          <h2>{access.data.allAI ? 'AI access' : 'Agent access'}</h2>
+          <AgentAccessForm all={access.data.allAI} />
         </div>
       )}
     </section>

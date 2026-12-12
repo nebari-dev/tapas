@@ -110,6 +110,13 @@ type Reconciler struct {
 	// (ai.agent.models). An agent app on the admin's model is told them, so
 	// the chat can switch among them.
 	AgentModels []string
+	// PersonModels, set in person mode only (ai.identity person), is the
+	// owner's own models and default model for an agent app's pod (the
+	// stored list without hidden ids, the default first, or the platform
+	// default alone while none is stored). With it set an agent app is
+	// always on mode platform with those models: neither AgentModel,
+	// AgentModels nor the owner's own key is used. Nil is shared mode.
+	PersonModels func(ctx context.Context, owner string) (models []string, model string, err error)
 	// NebiURL is Nebi's address as apps reach it, set while the platform's
 	// Nebi integration is on: apps whose template asks for it then get
 	// their owner's Nebi token (WithNebi). Empty gives no app Nebi.

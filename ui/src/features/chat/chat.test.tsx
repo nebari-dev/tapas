@@ -1142,6 +1142,67 @@ describe('a conversation that goes wrong, or is reloaded mid-reply', () => {
     await waitFor(() => expect(calls.count('POST', '/api/workspaces/pi-chat/start')).toBe(2))
   })
 
+  it('tells a person over their spending limit what they spent, their limit and when it resets, in place of the error', async () => {
+    const overLimit = { enabled: true, over: true, spent: '10.25', limit: '10', source: 'default', resetsAt: '2027-01-01T00:00:00Z' }
+    const calls = api(running, {
+      [`GET /api/chat/conversations/${CONV}`]: conv([asked, answered]),
+      [`POST /api/chat/conversations/${CONV}/messages`]: [
+        sse({ type: 'start', messageId: 'm1' }, { type: 'error', errorText: '429 You have reached your spending limit.' }),
+        reply('Second time lucky.'),
+      ],
+      'GET /api/ai/limit': [{ body: overLimit }, { body: { ...overLimit, over: false, limit: '20' } }],
+    })
+    renderApp(`/chat/${CONV}`)
+    await (await log()).findByText('Small plates.')
+    await userEvent.type(await composer(), 'And churros?{Enter}')
+    const notice = await screen.findByText(/reached your AI spending limit/)
+    const words = notice.closest('.banner')?.textContent
+    expect(words).toContain('Spent: $10.25.')
+    expect(words).toContain('Limit: $10.00.')
+    expect(words).toContain('Resets:')
+    expect(screen.queryByText(/429 You have reached/)).toBeNull()
+    expect(calls.count('GET', '/api/ai/limit')).toBe(1)
+    // An admin raised the limit: trying again works, and the notice goes.
+    await userEvent.click(screen.getByRole('button', { name: 'Try again' }))
+    expect(await (await log()).findByText('Second time lucky.')).toBeTruthy()
+    expect(screen.queryByText(/reached your AI spending limit/)).toBeNull()
+  })
+
+  it('shows the reply\'s own error to a person under their limit, and asks the limit again at each failure', async () => {
+    const under = { enabled: true, over: false, spent: '1.00', limit: '10', source: 'default', resetsAt: '2027-01-01T00:00:00Z' }
+    const refused = sse({ type: 'start', messageId: 'm1' }, { type: 'error', errorText: 'The model refused: rate limit reached.' })
+    const calls = api(running, {
+      [`GET /api/chat/conversations/${CONV}`]: conv([asked, answered]),
+      [`POST /api/chat/conversations/${CONV}/messages`]: [refused, refused],
+      'GET /api/ai/limit': { body: under },
+    })
+    renderApp(`/chat/${CONV}`)
+    await (await log()).findByText('Small plates.')
+    await userEvent.type(await composer(), 'And churros?{Enter}')
+    expect(await screen.findByText(/rate limit reached/)).toBeTruthy()
+    expect(screen.queryByText(/reached your AI spending limit/)).toBeNull()
+    await userEvent.click(screen.getByRole('button', { name: 'Try again' }))
+    await vi.waitFor(() => expect(calls.count('GET', '/api/ai/limit')).toBe(2))
+    expect(await screen.findByText(/rate limit reached/)).toBeTruthy()
+  })
+
+  it('asks the limit once where limits are off', async () => {
+    const refused = sse({ type: 'start', messageId: 'm1' }, { type: 'error', errorText: 'The model refused: rate limit reached.' })
+    const calls = api(running, {
+      [`GET /api/chat/conversations/${CONV}`]: conv([asked, answered]),
+      [`POST /api/chat/conversations/${CONV}/messages`]: [refused, refused, reply('Third time lucky.')],
+      'GET /api/ai/limit': { body: { enabled: false } },
+    })
+    renderApp(`/chat/${CONV}`)
+    await (await log()).findByText('Small plates.')
+    await userEvent.type(await composer(), 'And churros?{Enter}')
+    await screen.findByText(/rate limit reached/)
+    await userEvent.click(screen.getByRole('button', { name: 'Try again' }))
+    await vi.waitFor(() => expect(calls.count('POST', `/api/chat/conversations/${CONV}/messages`)).toBe(2))
+    await screen.findByText(/rate limit reached/)
+    expect(calls.count('GET', '/api/ai/limit')).toBe(1)
+  })
+
   it('names the action for each failure', () => {
     expect(failureOf(new TypeError('Failed to fetch'), undefined).action).toBe('reconnect')
     expect(failureOf(new Error('{"title":"A reply is still streaming."}'), 'ChatBusy')).toMatchObject({ action: 'follow', text: 'A reply is still streaming.' })

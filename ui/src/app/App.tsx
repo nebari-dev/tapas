@@ -14,6 +14,7 @@ import { Memories } from '../features/settings/Memories'
 import { Secrets } from '../features/settings/Secrets'
 import { ApiTokens, Settings } from '../features/settings/Settings'
 import { AdminAI } from '../features/settings/admin/AdminAI'
+import { AdminLimits } from '../features/settings/admin/AdminLimits'
 import { AdminAgents } from '../features/settings/admin/AdminAgents'
 import { AdminApps } from '../features/settings/admin/AdminApps'
 import { AdminConnectors } from '../features/settings/admin/AdminConnectors'
@@ -60,6 +61,7 @@ export function AppRoutes() {
             { path: 'connections/callback/:slug', element: <ConnectionCallback /> },
             { path: 'memories', element: <Memories /> },
             { path: 'ai', element: <AdminAI /> },
+            { path: 'limits', element: <AdminLimits /> },
             { path: 'connectors', element: <AdminConnectors /> },
             { path: 'policies', element: <AdminPolicies /> },
             { path: 'policies/:id', element: <AdminPolicy /> },
