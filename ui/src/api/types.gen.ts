@@ -25,6 +25,10 @@ export type AiSettings = {
      */
     enabled: boolean;
     /**
+     * ai.identity in the platform config, absent while AI is off. shared: model calls use the key in force. person: each person calls the model with their own access, no key is used, and only the model may be changed here
+     */
+    identity?: 'shared' | 'person';
+    /**
      * Where the key in force comes from: stored here, the platform config's (sent only to its provider and address), or none
      */
     keyFrom?: 'settings' | 'config' | 'none';

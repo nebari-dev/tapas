@@ -334,6 +334,8 @@ const (
 	MsgAISettingsModel        MessageCode = "AISettingsModel"
 	MsgAISettingsKey          MessageCode = "AISettingsKey"
 	MsgAISettingsKeyOrRemove  MessageCode = "AISettingsKeyOrRemove"
+	// ai.identity person: Settings > AI changes the model only.
+	MsgAISettingsModelOnly MessageCode = "AISettingsModelOnly"
 	// Letting a coding agent act without asking (model.App.TrustedUntil).
 	// What a locked coding agent can open besides its project.
 	MsgFoldersOwnerOnly MessageCode = "FoldersOwnerOnly"
@@ -766,6 +768,8 @@ var messages = map[MessageCode]string{
 	MsgAISettingsModel:        "Name the model in up to 200 characters, such as claude-opus-5-5.",
 	MsgAISettingsKey:          "Paste the key as it is, at most 4096 characters, with no spaces or line breaks.",
 	MsgAISettingsKeyOrRemove:  "Paste a new key or remove the stored one, not both.",
+	// ai.identity person.
+	MsgAISettingsModelOnly:    "Each person calls the model with their own access here, so only the model can be changed. The address is the platform config's, and no key is used.",
 	MsgFoldersOwnerOnly:       "Only the owner, signed in in the browser, can change what an agent can open. No API token can, not even the agent's own.",
 	MsgFoldersNotLocked:       "Only a coding agent that starts locked to its project has a list of what it can open.",
 	MsgFolderRefused:          "Not added. %s.",

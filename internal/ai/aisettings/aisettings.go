@@ -55,6 +55,12 @@ const (
 	KeyFromNone     = "none"
 )
 
+// The config's ai.identity (View.Identity).
+const (
+	IdentityShared = "shared"
+	IdentityPerson = "person"
+)
+
 // keyAD binds a sealed key to this use of the sessions key.
 var keyAD = []byte("javo ai settings api key v1")
 
@@ -112,6 +118,9 @@ func (e *FieldError) Error() string { return e.Field + ": " + reasons.Msg(e.Code
 // View is what an admin sees: the settings in force, where the key comes
 // from, and the platform config's values.
 type View struct {
+	// Identity is the config's ai.identity: IdentityShared or
+	// IdentityPerson.
+	Identity string
 	// Overridden is true while settings saved here are in force.
 	Overridden               bool
 	Provider, BaseURL, Model string
@@ -150,9 +159,15 @@ func (l *Live) load(ctx context.Context) (*state, error) {
 	return l.cur, nil
 }
 
-// effective is c with the settings of row in place; nil leaves c alone.
+// effective is c with the settings of row in place; nil leaves c alone. In
+// person mode only the model applies: the address stays the config's (the
+// pack's endpoint), which is where each person's token goes.
 func effective(c config.AICfg, row *store.AISetting) config.AICfg {
-	if row != nil {
+	switch {
+	case row == nil:
+	case c.PersonMode():
+		c.Model = row.Model
+	default:
 		c.Provider, c.BaseURL, c.Model = row.Provider, row.BaseURL, row.Model
 	}
 	return c
@@ -169,7 +184,12 @@ func (l *Live) resolve(row *store.AISetting) *state {
 	if row != nil {
 		st.rev, st.backend.Rev = row.Rev, row.Rev
 	}
+	person := l.Config.PersonMode()
 	switch {
+	case person:
+		// Each call carries the person's own token: no key is ever sent,
+		// neither the config's nor one stored in shared mode.
+		st.keyFrom = KeyFromNone
 	case row != nil && row.KeySealed != nil:
 		if k, err := l.Seal.Decrypt(row.KeySealed, keyAD); err == nil {
 			st.key, st.keyFrom = string(k), KeyFromSettings
@@ -185,9 +205,10 @@ func (l *Live) resolve(row *store.AISetting) *state {
 		}
 	}
 	// An address an admin typed in the UI connects only where the guard
-	// allows; the config's is used as it always was.
+	// allows; the config's is used as it always was, and person mode uses
+	// only the config's.
 	var client *http.Client
-	if row != nil {
+	if row != nil && !person {
 		client = &http.Client{Transport: guardedTransport()}
 	}
 	st.backend.Model = st.cfg.Model
@@ -196,8 +217,13 @@ func (l *Live) resolve(row *store.AISetting) *state {
 		Timeout: st.cfg.Timeout.Duration, HTTPClient: client,
 	})
 	if m := st.cfg.AgentModel(); m != "" {
+		// In person mode each person's own list replaces ai.agent.models.
+		more := st.cfg.Agent.Models
+		if person {
+			more = nil
+		}
 		st.agent = true
-		st.upstream = agentproxy.Upstream{BaseURL: st.cfg.BaseURL, APIKey: st.key, Model: m, More: st.cfg.Agent.Models, Client: agentClient(st.cfg.Timeout.Duration, row != nil)}
+		st.upstream = agentproxy.Upstream{BaseURL: st.cfg.BaseURL, APIKey: st.key, Model: m, More: more, Client: agentClient(st.cfg.Timeout.Duration, client != nil)}
 	}
 	return st
 }
@@ -260,8 +286,12 @@ func (l *Live) View(ctx context.Context) (View, error) {
 		return View{}, err
 	}
 	v := View{
+		Identity:   IdentityShared,
 		Overridden: st.row != nil, Provider: st.cfg.Provider, BaseURL: st.cfg.BaseURL, Model: st.cfg.Model, KeyFrom: st.keyFrom,
 		ConfigProvider: l.Config.Provider, ConfigBaseURL: l.Config.BaseURL, ConfigModel: l.Config.Model, ConfigKey: l.ConfigKey != "",
+	}
+	if l.Config.PersonMode() {
+		v.Identity = IdentityPerson
 	}
 	if st.row != nil {
 		v.KeyStored, v.KeyLast4, v.UpdatedAt = st.row.KeySealed != nil, st.row.KeyLast4, st.row.UpdatedAt
@@ -271,8 +301,12 @@ func (l *Live) View(ctx context.Context) (View, error) {
 
 // Save validates in and stores it as the settings in force, recording actor
 // and the names of the fields that changed on the audit log. A refused
-// field is a *FieldError.
+// field is a *FieldError. In person mode only the model may change
+// (saveModel).
 func (l *Live) Save(ctx context.Context, actor model.Actor, in Input) error {
+	if l.Config.PersonMode() {
+		return l.saveModel(ctx, actor, in)
+	}
 	if err := check(in); err != nil {
 		return err
 	}
@@ -317,6 +351,43 @@ func (l *Live) Save(ctx context.Context, actor model.Actor, in Input) error {
 	if keyChanged {
 		changed = append(changed, "apiKey")
 	}
+	if err := l.DB.AISettings().Put(ctx, actor, next, changed); err != nil {
+		return fmt.Errorf("save the AI settings: %w", err)
+	}
+	l.changed()
+	return nil
+}
+
+// saveModel is Save in person mode: an address, when one is given, must be
+// the config's (left out, it is the config's), and no key may be pasted or
+// removed, each refused as a *FieldError; the model is saved. The rest of a
+// row saved in shared mode is kept untouched (and unused here), so going back
+// to shared mode loses nothing.
+func (l *Live) saveModel(ctx context.Context, actor model.Actor, in Input) error {
+	if in.BaseURL != "" && in.BaseURL != l.Config.BaseURL {
+		return &FieldError{"baseURL", reasons.MsgAISettingsModelOnly}
+	}
+	if in.APIKey != "" || in.RemoveKey {
+		return &FieldError{"apiKey", reasons.MsgAISettingsModelOnly}
+	}
+	if err := check(Input{Model: in.Model}); err != nil {
+		return err
+	}
+	var prev *store.AISetting
+	next := store.AISetting{Provider: provider.OpenAI, BaseURL: l.Config.BaseURL}
+	r, err := l.DB.AISettings().Get(ctx)
+	switch {
+	case errors.Is(err, store.ErrNotFound):
+	case err != nil:
+		return fmt.Errorf("read the AI settings: %w", err)
+	default:
+		prev, next = &r, r
+	}
+	var changed []string
+	if effective(l.Config, prev).Model != in.Model {
+		changed = []string{"model"}
+	}
+	next.Model = in.Model
 	if err := l.DB.AISettings().Put(ctx, actor, next, changed); err != nil {
 		return fmt.Errorf("save the AI settings: %w", err)
 	}
