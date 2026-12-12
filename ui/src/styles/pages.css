@@ -353,8 +353,14 @@ a.btn{text-decoration:none}
 .login{min-height:100vh;display:grid;grid-template-columns:minmax(0,1fr);place-items:center;padding:24px 16px;position:relative}
 .login-top{position:absolute;top:16px;right:16px}
 .login-card{width:100%;max-width:400px;box-sizing:border-box;display:flex;flex-direction:column;gap:18px}
-.login-card .brand{padding:0}
-.login-card h1{font-size:var(--fs-xl);margin:0}
+.login-card .brand{padding:0;justify-content:center}
+/* The brand reads first on the sign-in page: a larger mark and name than the sidebar's. */
+.login-card .brand{gap:14px}
+.login-card .brand-mark{width:56px;height:56px}
+/* An install's logo carries its name: as tall as the ring, as wide as the card allows. */
+.login-card .brand-logo{height:56px;max-width:100%}
+.login-card .brand-name{font-size:var(--fs-section)}
+.login-card h1{font-size:var(--fs-xl);margin:0;text-align:center}
 .login-form{display:flex;flex-direction:column}
 .login-form .btn{margin-top:4px}
 

@@ -466,7 +466,8 @@ branding:
   name: "" # product name in the sidebar, sign-in page and tab title; default "PowerShift | Intelligence Hub", shown as "PowerShift" in the sidebar and tab
   accent: "" # "#rrggbb" or "#rgb", the accent of both themes; default the built-in blue
   logo:
-    # Top left of the sidebar and on the sign-in page, drawn 30px high.
+    # Top left of the sidebar, drawn 30px high, and centered on the sign-in
+    # page, drawn 56px high and at most the sign-in card's width.
     light: {url: "", svg: "", base64: ""}
     # The dark theme's logo; empty uses light there too.
     dark: {url: "", svg: "", base64: ""}
