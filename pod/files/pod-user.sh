@@ -13,6 +13,10 @@
 # installed environment, so its tools come first on PATH and its activation
 # scripts (Julia's depot, certificates) run.
 #
+# An app with a command starts in the folder of the file it chose. When what
+# it chose is a folder (JAVO_APP_FILE), the command runs in that folder: the
+# platform cannot tell a folder from a file before the app starts.
+#
 # An app that runs as a process of a machine, without a container, is told
 # where that machine has the two folders: JAVO_ENV_DIR and JAVO_FILES_DIR.
 set -e
@@ -31,6 +35,9 @@ USER=$(id -un 2>/dev/null || echo user)
 LOGNAME=$USER
 EMAIL=${EMAIL:-$USER@$(cat /proc/sys/kernel/hostname 2>/dev/null || hostname)}
 SHELL=${SHELL:-/bin/bash}
+if [ -n "${JAVO_APP_FILE:-}" ] && [ -d "$JAVO_APP_FILE" ]; then
+  cd "$JAVO_APP_FILE"
+fi
 # The platform's own tools (javo-api) come last.
 PATH=$PATH:${JAVO_FILES_DIR:-/opt/javo}/bin
 export USER LOGNAME EMAIL SHELL PATH

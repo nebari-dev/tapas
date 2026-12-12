@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"path"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -613,6 +614,58 @@ func TestShippedBackends(t *testing.T) {
 			}
 			if app := pod.Spec.Containers[0]; !slices.Equal(app.Args, want) || app.WorkingDir != "/home/user/api" {
 				t.Fatalf("home app: args = %q, workingDir = %q", app.Args, app.WorkingDir)
+			}
+		})
+	}
+}
+
+// A command runs in the folder of the file the app chose, and in the folder
+// itself when the app chose a folder: the pod starts in the parent and
+// pod-user.sh moves into JAVO_APP_FILE when it is a folder.
+func TestShippedCustomCommandRunsInAChosenFolder(t *testing.T) {
+	t.Parallel()
+	tpl := shippedTemplate(t, "custom")
+	for _, c := range []struct{ file, want string }{
+		{"agents/demo", "/home/user/agents/demo"},
+		{"agents/demo/server.py", "/home/user/agents/demo/server.py"},
+	} {
+		ws := &model.App{ID: "app-1", Namespace: "javo-apps", Name: "demo", Owner: "alice", Template: tpl.Name, File: c.file, Command: "pixi run python server.py --port {{.Port}}"}
+		pod, err := BuildPod(ws, tpl, "/u/alice/demo/", "", testLayout(FixedUID), sizes.Size{}, testImages)
+		if err != nil {
+			t.Fatal(err)
+		}
+		app := pod.Spec.Containers[0]
+		if got, _ := envOf(app, envAppFile); got != c.want || app.WorkingDir != path.Dir(c.want) {
+			t.Fatalf("file %q: %s = %q, workingDir = %q; want %q in %q", c.file, envAppFile, got, app.WorkingDir, c.want, path.Dir(c.want))
+		}
+	}
+
+	root := t.TempDir()
+	folder := filepath.Join(root, "demo")
+	script := filepath.Join(folder, "server.py")
+	if err := os.MkdirAll(folder, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(script, nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct{ name, chosen, want string }{
+		{"folder", folder, folder},
+		{"file", script, root},
+		{"unset", "", root},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			podUser, err := filepath.Abs(podFile(t, "/opt/javo/pod-user.sh"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			cmd := exec.Command(podUser, "pwd", "-P")
+			cmd.Dir = root
+			cmd.Env = append(os.Environ(), "JAVO_ENV_DIR="+t.TempDir(), envAppFile+"="+c.chosen)
+			out, err := cmd.CombinedOutput()
+			want, _ := filepath.EvalSymlinks(c.want)
+			if err != nil || strings.TrimSpace(string(out)) != want {
+				t.Fatalf("pwd = %q, %v; want %q", out, err, want)
 			}
 		})
 	}

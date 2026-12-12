@@ -40,10 +40,12 @@ wrong and `errors` names the field.
   (`agentMade` in its view): it gets no SSH keys at all (use them here, not
   in the app). If you are locked in to your project folder (`ls ~` fails),
   it is locked in the same way and opens only what you can open: keep its
-  files inside your own project folder, not `~/agents/`, use a template
-  that runs in the platform's environment, and do not give it an image, a
-  repository or an environment of its own (it then fails with
-  `AgentLockUnavailable`). Only the owner, by changing what it runs in the
+  files inside your own project folder (the folder you start in), not
+  `~/agents/`, and do not give it an image, a repository or an environment
+  of its own. Only templates that run in the platform's environment start
+  in the lock: `static-site` (it builds the site outside the lock) and
+  `container` (it runs an image) do not. Any of these fails with
+  `AgentLockUnavailable`. Only the owner, by changing what it runs in the
   browser, makes it their own.
 - Home files are yours to read and write here, in the folders you have
   access to. If you are locked in, that is your project folder (read and
@@ -83,20 +85,25 @@ javo-api /api/secrets                # 403 for you: secrets are the person's
 
 ## Run code from the home folder
 
-1. Write the code in its own folder, for a new app `~/agents/<short-name>/`
-   (never overwrite a folder that exists). For an existing folder, read its
-   files first.
-2. Pick the template from the files. Any template `GET /api/templates`
-   lists can run them: match the files to a template's `fileExtensions` and
-   `description`, and `file` is the file it opens (or the folder). A single
-   HTML file, such as an HTML page or artifact, runs on the template whose
-   `fileExtensions` include `.html`. Anything else that serves HTTP runs on
-   `custom` with a `command`.
+1. Write the code in its own folder: for a new app `~/agents/<short-name>/`,
+   or `<project folder>/<short-name>/` when you are locked in (never
+   overwrite a folder that exists). For an existing folder, read its files
+   first.
+2. Pick the template from the files: match them to a template's
+   `fileExtensions` and `description` in `GET /api/templates`. `file` is the
+   path, from the home folder, of the file the template opens.
+   - A single HTML file, such as an HTML page or artifact, runs on the
+     template whose `fileExtensions` include `.html` (`static-site`). When
+     you are locked in, that template cannot start: serve the page from a
+     small server on `custom` instead.
+   - Anything else that serves HTTP runs on `custom` with a `command`. Point
+     `file` at the script the command runs. The command runs in the folder
+     that holds `file`.
 3. Create it:
 
    ```sh
    javo-api POST /api/workspaces '{"displayName":"<Title>","template":"<template>","file":"agents/<short-name>/<file>"}'
-   javo-api POST /api/workspaces '{"displayName":"<Title>","template":"custom","file":"agents/<short-name>","command":"pixi run python server.py --port {{.Port}}"}'
+   javo-api POST /api/workspaces '{"displayName":"<Title>","template":"custom","file":"agents/<short-name>/server.py","command":"pixi run python server.py --port {{.Port}} --base-url {{.BaseURL}}"}'
    ```
 
    `name` in the answer is the app's short name (NAME below). Optional
@@ -143,7 +150,7 @@ that image on the `container` template. If `GET /api/templates` has no
 template with `userImage: true`, the admin turned images off: tell the person.
 
 1. Find the image the project itself publishes (its docs, its own
-   organisation on the registry, or an official or verified image). Avoid
+   organization on the registry, or an official or verified image). Avoid
    third-party repackagings.
 2. Pin it: an exact version tag, and the digest too when you can read it
    (`<image>:<version>@sha256:<digest>`). Never `latest` or a moving tag such
