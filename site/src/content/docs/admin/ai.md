@@ -103,6 +103,92 @@ What chat needs from you:
 
 - **Idle stop as you like it.** The chat app stops when unused like other apps ([Stop when idle](/admin/idle-stop/)), after 4 hours by default (the chat template's `defaultIdleStopMinutes`). A reply that is streaming counts as use, so it is never stopped in the middle of one, and the next message starts it again. Conversations are pi's session files in the person's home folder, so they outlast a stop, and deleting the app.
 
+## Per-person model access
+
+By default every AI call uses the one key in `ai.apiKeySecret`, so the provider bill is one number. Person mode (`ai.identity: person`) gives each person their own access through the [llm-serving pack](https://github.com/nebari-dev/llm-serving-pack): every model call goes out with a token for that person, the pack tags it with who, what and where, and the pack can enforce a monthly spend limit per person. Shared mode stays the default and behaves as before.
+
+What changes for people:
+
+- **Models.** Each person sees and uses only the models the pack's key manager lists for them (`GET /api/models`, from their Keycloak groups). The list replaces `ai.agent.models`. Chat and coding agents offer those models, and a request for any other model is refused with 403.
+- **Spend.** The pack counts every call a person makes, from every surface (chat, apps, jobs, platform features), against their monthly limit. A person over their limit gets a clear message and the call is not made. Once a person reaches their limit, chat shows their spend, the limit and when it resets; nothing shows a person their spend before that. A person an admin blocked, or a provider outage, shows its reason in chat.
+- **Sign-in.** A person with no usable stored sign-in, or whose AI access an admin turned off, gets "Your AI access is off. Sign in again to turn it back on." or a message saying an admin turned it off.
+- **Agent access covers all AI.** In person mode the agent access switch (the person's own, under **Settings > Agents acting for you** (titled **AI acting for you** in person mode), and the admin's switch for a person under **Settings > Agents**) means no AI acts under that person's identity: no Frames, no agents, no chat and no platform features such as Explain more or Ask AI. In shared mode it governs the broker's tokens only, so Frames calls and agents acting for the person stop, and chat and the platform features keep using the shared key.
+
+What person mode turns off:
+
+- `ai.dailyTokensPerUser` is ignored. The pack's spend limit replaces it.
+- The admin's key and people's own keys (**Settings > Secrets > AI agent**) are never sent. In **Settings > AI** an admin can change only the model; the address stays `ai.baseURL` and no key can be saved.
+- `ai.agent.models` is ignored in favour of each person's list.
+- There is no provider self-test at start: there is no key to test and no person to call as.
+
+### What you need first
+
+Do not turn person mode on until these are in place. Each is in the pack or in Keycloak, not in Tapas:
+
+- The llm-serving pack with its key manager and an OpenAI-compatible endpoint that accepts person tokens. `ai.baseURL` is that endpoint's internal address (the gateway's `llm-internal.<domain>` listener).
+- A Keycloak audience for the model endpoint, set up as in [Agent tokens](/admin/agent-tokens/#set-up-keycloak): a client for the audience, an optional audience scope on Tapas's client, and a service in `agentTokens.services` whose `scope` includes it. The key manager must accept the same audience, because Tapas uses this one service for both the model endpoint and the key manager.
+- `agentTokens.enabled: true` and every Tapas user in a model group in the pack, so each has at least one model.
+- `keyManager.keycloak.pinClientAudience: true` in the pack, which needs the pack's frontend on. Without it the key manager accepts any valid token in the realm, `/api/keys` included, so a person's token could mint permanent API keys.
+- For limits and for splitting spend by surface and agent: `usage.enabled: true` with an OpenMeter, and `openmeter.meters.tagDimensions: true`. `tagDimensions` is one way: turning it back off leaves OpenMeter's API unable to start until each meter's old grouping is restored by hand. Read the pack's "Meters on upgrade" section in its Usage docs before the upgrade.
+- Tapas's own Keycloak client in the pack's `auth.trustedClients`, with the model audience, so the pack believes the usage tags Tapas sets.
+- The pack's access log carrying the five usage fields (`auth_client`, `auth_audience`, `usage_surface`, `usage_agent`, `usage_instance`), so spend can be split by surface and agent (this also needs `usage.enabled` and `tagDimensions`, above).
+
+### Configure it
+
+```yaml
+config:
+  agentTokens:
+    enabled: true
+    services:
+      - name: llm
+        audience: llm                          # the model audience client id
+        scope: openid email llm-audience
+        minTokenScope: read-write
+  ai:
+    enabled: true
+    provider: openai                           # required in person mode
+    baseURL: https://llm-internal.example.com/v1   # placeholder: the pack's internal endpoint
+    model: claude-sonnet-5-5                   # platform AI features, see below
+    identity: person
+    person:
+      service: llm                             # the agentTokens.services entry above
+      keyManagerURL: http://nebari-llm-serving-key-manager.nebari-llm-serving-system.svc:8080   # placeholder: <fullname>-key-manager in the pack's namespace, port 8080
+      hiddenModels: []                         # exact ids never offered, such as an embeddings model
+```
+
+The config does not load, naming the key, when `ai.provider` is not `openai`, `ai.baseURL` is empty, `agentTokens.enabled` is false, no `agentTokens.services` entry is named by `ai.person.service`, or `ai.person.keyManagerURL` is not an http or https address with a host, or carries a user name, password, query or fragment.
+
+- `ai.person.hiddenModels` lists exact model ids (no case folding) that are never offered in chat or to agents and never picked as a default, even when the pack lists them for the person. A request that names one is refused with 403.
+- The platform's AI features (Explain more, Describe it, Ask AI and the admin's question) use the coding agents' model (`ai.agent.model`, else `ai.model`), or `ai.model` when `ai.agent.enabled` is false. If that model is not in the person's list, their first listed model is used. Coding agents and chat follow `ai.agent.enabled`: with it false, agent status and agent pods are in `login` mode (no model).
+- A person with no allowed model (an empty list, or every id hidden) is in `login` mode too.
+- The pack's model list for a person is read from the key manager and kept for a short time. On a person's first sign-in, a chat pod that is already starting may miss their list. Pods that were running when you switched person mode on keep their old settings. Restart those apps after the first sign-in or after the switch.
+
+### Limits
+
+Limits live in the pack, not in Tapas. Tapas shows them and, for admins, edits them through the pack's limits API with the admin's own token, so the pack decides who may.
+
+- Turn limits on in the pack with `limits.enabled: true`. Off (the default), no limit is enforced and Tapas shows no limit.
+- A limit is a dollar amount per calendar month (UTC). A person's limit is their own entry, else the highest limit among their groups, else the default, else no limit. A limit of 0 allows nothing.
+- When a call is refused for being over the limit, the person gets a message saying so, with their spend, limit and reset date.
+- Admins manage limits under **Settings > Limits**, only in person mode and only when they are in the pack's limits admin group (`llm-usage-admins` by default, `limits.adminGroups` in the pack). Otherwise the pack's refusal is shown. Only a browser session can change limits: no API token can.
+- A 404 from the pack on the limits routes reads as "limits off". That is also what you see when `ai.person.keyManagerURL` has a wrong path, so check it when limits do not appear after you turned them on.
+- A 401 from the pack on the admin limits routes shows as a 503 and a logged warning, `ai.limits_unavailable`, carrying the status. With `keyManager.keycloak.pinClientAudience: true` set, the usual cause is Tapas's client missing from the pack's `auth.trustedClients`; without the pin the key manager does not check the audience, so a 401 means something else.
+
+### Roll it out in this order
+
+1. Upgrade the pack with limits still off: turn on `usage.enabled`, `openmeter.meters.tagDimensions` and `keyManager.keycloak.pinClientAudience`, and add the five usage fields to its access log.
+2. In Keycloak, add the model audience client and scope, and add Tapas's client with that audience to the pack's `auth.trustedClients`.
+3. Check every Tapas user is in a model group in the pack.
+4. Turn on person mode in Tapas. Restart chat and agent apps that were running, and again after each person's first sign-in if their chat missed the model list.
+5. Count the keys that have no creator subject, then give each service subject (such as mem0's client) an explicit person entry through the pack's limits API.
+6. Turn on `limits.enabled: true` in the pack, at the start of a calendar month (UTC), and never before step 4.
+
+Never turn limits on while Tapas is still on the shared key. Every call then belongs to the key's owner, whose limit would cut everyone off.
+
+### Memory
+
+With [memory](/admin/memory/) on, mem0 calls its model with its own service token, not the person's. That spend is billed to mem0's subject and does not count against the person's limit; give mem0 its own entry in step 5 above. Carrying the person's identity through mem0 is a follow-up.
+
 ## Agents that act without asking
 
 ```yaml
