@@ -585,7 +585,7 @@ describe('The chat at /chat', () => {
     expect(screen.getByRole('button', { name: 'Used a tool' }).getAttribute('aria-expanded')).toBe('false')
   })
 
-  it('shows a live reply\u2019s steps in one open block while it works, then closes it to what was done', async () => {
+  it('shows a live reply\u2019s steps in one open block while it works, keeps it open once done, and closes it on the next message', async () => {
     const enc = new TextEncoder()
     let go!: ReadableStreamDefaultController<Uint8Array>
     const send = (...chunks: object[]) => chunks.forEach((c) => go.enqueue(enc.encode(`data: ${JSON.stringify(c)}\n\n`)))
@@ -643,8 +643,12 @@ describe('The chat at /chat', () => {
     // The ring is beside the answer, closed.
     expect(screen.getByText('Made app.py.').closest('.reply-line')?.querySelector('.reply-mark')?.getAttribute('data-state')).toBe('done')
     expect(done.querySelector('.reply-mark')).toBeNull()
+    // Written on screen, the block stays open, so nothing the person reads moves when the reply ends.
+    expect(done.getAttribute('aria-expanded')).toBe('true')
+    await waitFor(() => expect(document.querySelector('.work-live')).toBeNull())
+    // The next message closes it.
+    await userEvent.type(await composer(), 'Thanks{Enter}')
     await waitFor(() => expect(done.getAttribute('aria-expanded')).toBe('false'))
-    expect(document.querySelector('.work-live')).toBeNull()
   })
 
   it('stops at a call held open for approval, shows its card there, and starts a new block once the person decided', async () => {

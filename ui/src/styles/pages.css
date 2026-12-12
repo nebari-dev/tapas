@@ -829,13 +829,10 @@ p.sub.con-setup{margin:0 0 16px}
 /* What pi said between steps, in the block where pi said it, as the reply's text reads. */
 .work-said{position:relative;min-width:0}
 .work-said-in{animation:work-fade var(--duration-base) var(--ease-standard)}
-/* The answer of a reply just written: it was in the block while pi worked, and steps out as the block closes. */
-.work-answer{animation:work-answer var(--duration-base) var(--ease-standard)}
-@keyframes work-answer{from{transform:translateX(24px)}}
 .work-row-in{animation:work-row-in var(--duration-base) var(--ease-standard)}
 @keyframes work-fade{from{opacity:0}}
 @keyframes work-row-in{from{opacity:0;max-height:0;transform:translateY(4px);overflow:hidden}to{opacity:1;max-height:28px;transform:none;overflow:hidden}}
-@media (prefers-reduced-motion:reduce){.work-live-in,.work-row-in,.work-said-in,.work-answer{animation:none}.work-live-stream{transition:none}}
+@media (prefers-reduced-motion:reduce){.work-live-in,.work-row-in,.work-said-in{animation:none}.work-live-stream{transition:none}}
 .work-live-stream.code{font-family:var(--font-mono);white-space:pre}
 .work-live-stream.prose{white-space:pre-wrap;overflow-wrap:anywhere}
 /* Following the newest line: the older lines fade out at the top instead. */
