@@ -358,12 +358,13 @@ func (l *Live) Save(ctx context.Context, actor model.Actor, in Input) error {
 	return nil
 }
 
-// saveModel is Save in person mode: the address must be the config's and no
-// key may be pasted or removed, each refused as a *FieldError; the model is
-// saved. The rest of a row saved in shared mode is kept untouched (and
-// unused here), so going back to shared mode loses nothing.
+// saveModel is Save in person mode: an address, when one is given, must be
+// the config's (left out, it is the config's), and no key may be pasted or
+// removed, each refused as a *FieldError; the model is saved. The rest of a
+// row saved in shared mode is kept untouched (and unused here), so going back
+// to shared mode loses nothing.
 func (l *Live) saveModel(ctx context.Context, actor model.Actor, in Input) error {
-	if in.BaseURL != l.Config.BaseURL {
+	if in.BaseURL != "" && in.BaseURL != l.Config.BaseURL {
 		return &FieldError{"baseURL", reasons.MsgAISettingsModelOnly}
 	}
 	if in.APIKey != "" || in.RemoveKey {
