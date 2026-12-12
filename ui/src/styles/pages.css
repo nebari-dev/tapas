@@ -764,8 +764,8 @@ p.sub.con-setup{margin:0 0 16px}
 .composer-connector [data-slot=dropdown-menu-checkbox-item-indicator]>span{display:flex}
 .composer-connector-name{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .composer-voice-problem{font-size:var(--fs-3xs);line-height:16px;color:var(--err);max-width:220px;text-align:right}
-/* Prompt suggestions under a new chat's composer: pills with a colored icon each. */
-.chat-suggestions{list-style:none;margin:0;padding:0;display:flex;flex-wrap:wrap;justify-content:center;gap:8px}
+/* Prompt suggestions under a new chat's composer: pills with a colored icon each. Two rows of height are held while they are picked, since four rarely fit on one. */
+.chat-suggestions{list-style:none;margin:0;padding:0;display:flex;flex-wrap:wrap;justify-content:center;align-content:flex-start;gap:8px;min-height:84px}
 .chat-suggestion{display:inline-flex;align-items:center;gap:8px;padding:8px 14px 8px 12px;border:1px solid var(--border);border-radius:var(--radius-full);background:var(--surface);box-shadow:var(--shadow);color:var(--text);font:inherit;font-size:var(--fs-xs);font-weight:500;line-height:20px;cursor:pointer}
 .chat-suggestion:hover{border-color:var(--border-strong)}
 .chat-suggestion .tone-blue{color:var(--tone-blue)}
