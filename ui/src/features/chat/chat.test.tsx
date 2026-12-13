@@ -1578,6 +1578,31 @@ describe('files in the composer', () => {
     expect(sent).toEqual([{ text: 'Read this', files: [`chat-uploads/${uploadedTo}/sales.csv`] }])
   })
 
+  it('leaves a conversation’s files behind when another is opened', async () => {
+    const other = '22222222-2222-4333-8444-555555555555'
+    const items = [
+      { id: CONV, title: 'Tell me about tapas', createdAt: '2026-12-01T10:00:00Z', updatedAt: '2026-12-01T10:05:00Z' },
+      { id: other, title: 'Chart sales by month', createdAt: '2026-11-30T10:00:00Z', updatedAt: '2026-11-30T10:05:00Z' },
+    ]
+    api(running, {
+      'GET /api/chat/conversations': { body: { items } },
+      [`GET /api/chat/conversations/${CONV}`]: conv([asked, answered]),
+      [`GET /api/chat/conversations/${other}`]: conv([{ ...asked, parts: [{ type: 'text', text: 'Chart sales by month' }] }]),
+      [UPLOADS]: saved('sales.csv'),
+    })
+    renderApp(`/chat/${CONV}`)
+    await (await log()).findByText('Small plates.')
+    await userEvent.upload(fileInput(), csv())
+    expect(await screen.findByText('Uploaded')).toBeTruthy()
+    await userEvent.click(screen.getByRole('button', { name: 'All conversations' }))
+    const sheet = await screen.findByRole('dialog', { name: 'Conversations' })
+    await userEvent.click((await within(sheet).findAllByRole('link'))[1])
+    await waitFor(() => expect(location()).toBe(`/chat/${other}`))
+    expect(await (await log()).findByText('Chart sales by month')).toBeTruthy()
+    // The file is in the first conversation's folder and goes when that one is deleted: it is not sent from here.
+    expect(screen.queryByRole('list', { name: 'Files to send' })).toBeNull()
+  })
+
   it('shows a reloaded message’s files, not the list pi read', async () => {
     const path = `chat-uploads/${CONV}/Q3 sales.csv`
     const withFile = { id: 'u1', role: 'user', parts: [{ type: 'text', text: 'Chart this' }, { type: 'file', filename: 'Q3 sales.csv', mediaType: 'text/csv', url: `/api/files/raw?path=${encodeURIComponent(path)}` }] }

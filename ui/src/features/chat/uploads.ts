@@ -108,7 +108,8 @@ let next = 0
 /**
  * The composer's files for conversation: uploads start as they are added,
  * and each says how far it is, or why it failed with a way to try again.
- * notice says why files were not added (more than MAX_FILES).
+ * notice says why files were not added (more than MAX_FILES). The files
+ * are the conversation's: a change of conversation empties them.
  */
 export function useComposerFiles(conversation: string) {
   const [files, setFiles] = useState<ComposerFile[]>([])
@@ -196,6 +197,16 @@ export function useComposerFiles(conversation: string) {
     setNotice(undefined)
     setFiles([])
   }, [])
+
+  // Another conversation starts with no files: these are in this one's
+  // folder, which goes when it is deleted. Uploads still going are stopped.
+  const shown = useRef(conversation)
+  useEffect(() => {
+    if (shown.current === conversation) return
+    shown.current = conversation
+    for (const m of own.current.values()) m.stop?.abort()
+    clear()
+  }, [conversation, clear])
 
   // Uploads still going when the page goes are stopped.
   useEffect(() => {

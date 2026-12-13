@@ -204,7 +204,9 @@ func (a *API) audit(ctx context.Context, dir, ns string, size int64) {
 
 // removeUploads deletes the uploads of conversation id from owner's home in
 // namespace ns, in the background: the conversation is gone already, and
-// the file pod may have to start. It tries for a minute.
+// the file pod may have to start, or the home be held by a restore or a
+// move. It tries for a minute. The file pod starts even when the
+// conversation has no uploads: only the home says whether it has.
 func (a *API) removeUploads(owner, ns, id string) {
 	if a.Homes == nil {
 		return
@@ -217,7 +219,7 @@ func (a *API) removeUploads(owner, ns, id string) {
 			if err == nil {
 				return
 			}
-			if !errors.Is(err, files.ErrHomeStarting) {
+			if !errors.Is(err, files.ErrHomeStarting) && !errors.Is(err, files.ErrHomeBusy) {
 				a.Log.Warn("delete a conversation's uploads", "user", owner, "conversation", id, "err", err)
 				return
 			}

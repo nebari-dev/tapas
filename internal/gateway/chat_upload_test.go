@@ -6,8 +6,10 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/nebari-dev/javo/internal/auth/token"
 	"github.com/nebari-dev/javo/internal/files"
@@ -307,6 +309,27 @@ func TestChatDeleteRemovesItsUploads(t *testing.T) {
 		defer l.Mu.Unlock()
 		return len(l.Removed) == 1 && l.Removed[0] == want
 	})
+}
+
+// A home that is busy when the conversation is deleted (a restore or a move
+// holds it) is tried again, as one that is starting is: the uploads still go.
+func TestChatDeleteTriesABusyHomeAgain(t *testing.T) {
+	l := &apitest.StubFilesLister{RemoveErrs: []error{files.ErrHomeBusy}}
+	f, _ := uploadFixture(t, l, nil)
+	if w := f.Do("DELETE", "/api/chat/conversations/"+chatConv, "", f.LoginAlice()); w.Code != http.StatusNoContent {
+		t.Fatalf("delete: %d %s", w.Code, w.Body)
+	}
+	want := apitest.LocalAlice() + ":chat-uploads/" + chatConv
+	for range 500 {
+		l.Mu.Lock()
+		got := slices.Clone(l.Removed)
+		l.Mu.Unlock()
+		if len(got) == 2 && got[1] == want {
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	t.Fatal("the uploads were not deleted after the home was free")
 }
 
 func mustJSON(v any) string {
