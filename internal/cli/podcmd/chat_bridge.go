@@ -17,7 +17,7 @@ import (
 // environment the command starts in (pod-user.sh activates the app's).
 func NewChatBridge() *cobra.Command {
 	var listen, dir, sessions, pi string
-	var extensions []string
+	var extensions, prompts []string
 	cmd := &cobra.Command{
 		Use:   "chat-bridge",
 		Short: "Serve chat with pi over HTTP (the chat app's server)",
@@ -40,7 +40,7 @@ func NewChatBridge() *cobra.Command {
 			}
 			ctx, stop := signal.NotifyContext(cmd.Context(), os.Interrupt, syscall.SIGTERM)
 			defer stop()
-			start := chatbridge.Command{Path: pi, Dir: dir, Sessions: sessions, Extensions: extensions}.Start
+			start := chatbridge.Command{Path: pi, Dir: dir, Sessions: sessions, Extensions: extensions, PromptTemplates: prompts}.Start
 			return chatbridge.New(chatbridge.Config{Start: start, Sessions: sessions, Home: home}).Run(ctx, listen)
 		},
 	}
@@ -49,5 +49,6 @@ func NewChatBridge() *cobra.Command {
 	cmd.Flags().StringVar(&sessions, "sessions", "", "folder pi keeps the conversations in (default: ~/.pi/agent/chat-sessions)")
 	cmd.Flags().StringVar(&pi, "pi", "pi", "the pi command")
 	cmd.Flags().StringArrayVar(&extensions, "pi-extension", nil, "a pi extension file pi loads for every conversation (repeatable)")
+	cmd.Flags().StringArrayVar(&prompts, "pi-prompt-template", nil, "a pi prompt template, or a folder of them, pi loads for every conversation (repeatable)")
 	return cmd
 }

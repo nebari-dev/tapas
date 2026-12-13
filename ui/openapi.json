@@ -1413,6 +1413,32 @@
         ],
         "type": "object"
       },
+      "ChatCommand": {
+        "additionalProperties": false,
+        "properties": {
+          "description": {
+            "type": "string"
+          },
+          "name": {
+            "description": "What follows the slash; a skill's starts with skill:",
+            "type": "string"
+          },
+          "source": {
+            "description": "A prompt template, a skill, or an extension's command",
+            "enum": [
+              "prompt",
+              "skill",
+              "extension"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "source"
+        ],
+        "type": "object"
+      },
       "ChatConversation": {
         "additionalProperties": false,
         "properties": {
@@ -1717,6 +1743,24 @@
           "reply",
           "plans",
           "dropped"
+        ],
+        "type": "object"
+      },
+      "CommandsOutputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ChatCommand"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "items"
         ],
         "type": "object"
       },
@@ -11824,6 +11868,95 @@
         "summary": "The install's product name, logo, favicon and accent",
         "tags": [
           "branding"
+        ]
+      }
+    },
+    "/api/chat/commands": {
+      "get": {
+        "description": "Pi's prompt templates, skills and extension commands in your chat app, which a message starting with / and the name runs. /frames and /frame are listed only where your chat reaches Frames. The commands the chat runs itself (/new, /clear, /compact, /model, /name, /remember) are not listed. Your chat app must run.",
+        "operationId": "listChatCommands",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommandsOutputBody"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "502": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Bad Gateway"
+          }
+        },
+        "summary": "The slash commands pi has in your chat",
+        "tags": [
+          "chat"
         ]
       }
     },

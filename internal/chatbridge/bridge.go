@@ -22,6 +22,7 @@ import (
 	"errors"
 	"io"
 	"log/slog"
+	"math"
 	"net"
 	"net/http"
 	"os"
@@ -183,6 +184,9 @@ type Bridge struct {
 	// closing holds each conversation whose pi is being stopped, until it
 	// has exited, so no second pi is started on the same session file.
 	closing map[string]chan struct{}
+	// listed is pi's commands as last listed (RouteCommands), at listedAt.
+	listed   []SlashCommand
+	listedAt time.Time
 }
 
 type conv struct {
@@ -441,6 +445,7 @@ func (b *Bridge) Handler() http.Handler {
 	mux.HandleFunc(RouteDelete, b.remove)
 	mux.HandleFunc(RouteReplying, b.replying)
 	mux.HandleFunc(RouteExtract, b.extract)
+	mux.HandleFunc(RouteCommands, b.commands)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		start := b.cfg.Now()
 		sw := &statusWriter{ResponseWriter: w, status: http.StatusOK}
@@ -570,6 +575,9 @@ func (b *Bridge) get(w http.ResponseWriter, r *http.Request) {
 	if replying != nil {
 		h.Messages, h.Replying = upTo(h.Messages, replying.prompt, replying.base), true
 	}
+	if path, ok := sessionFile(b.cfg.Sessions, id); ok {
+		h.Messages = withRecords(h.Messages, records(path))
+	}
 	writeJSON(w, http.StatusOK, h)
 }
 
@@ -594,8 +602,10 @@ func upTo(msgs []Message, prompt string, base int) []Message {
 	return append(slices.Clip(msgs), promptMessage(prompt))
 }
 
+// promptMessage is the message a running reply answers, when pi has not
+// saved it yet: it is the conversation's last.
 func promptMessage(text string) Message {
-	return Message{ID: "prompt", Role: "user", Parts: []Part{{"type": "text", "text": text}}}
+	return Message{ID: "prompt", Role: "user", Parts: []Part{{"type": "text", "text": text}}, At: math.MaxInt64}
 }
 
 var errNoModel = errors.New("pi does not have the model")
@@ -868,6 +878,14 @@ func (b *Bridge) send(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, CodeBadRequest, "The message must have text, and at most 100,000 characters.")
 		return
 	}
+	if Reserved(body.Text) {
+		writeError(w, http.StatusBadRequest, CodeBadRequest, "Commands that start with /"+ReservedPrefix+" are Tapas's own.")
+		return
+	}
+	if _, isName, ok := Title(body.Text); isName && !ok {
+		writeError(w, http.StatusBadRequest, CodeBadRequest, "Give the conversation a title after /name, of at most 200 characters.")
+		return
+	}
 	off, ok := offList(body.ConnectorsOff)
 	if !ok {
 		writeError(w, http.StatusBadRequest, CodeBadRequest, "connectorsOff must be connectors' slugs, at most 100.")
@@ -941,6 +959,29 @@ func (b *Bridge) send(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// The bridge's own commands: pi has them only in its terminal.
+	name, args, isCmd := slashCommand(body.Text)
+	if isCmd && (name == CompactCommand || name == NameCommand) {
+		do := b.compact(c, args)
+		if name == NameCommand {
+			title, _, _ := Title(body.Text)
+			do = b.rename(c, title)
+		}
+		started = true
+		go b.builtin(c, run, body.Text, do)
+		streamHeaders(w)
+		run.follow(r.Context(), w)
+		return
+	}
+	// Pi's own commands are kept as typed (record).
+	source := ""
+	if isCmd {
+		ctx, cancel := context.WithTimeout(r.Context(), b.cfg.Wait)
+		source = has(ctx, c.pi, name)
+		cancel()
+	}
+	sentAt := b.cfg.Now().UnixMilli()
+
 	sub := c.pi.subscribe()
 	if sub == nil {
 		writeError(w, http.StatusBadGateway, CodePiFailed, "Pi is not running.")
@@ -999,23 +1040,43 @@ wait:
 	}
 	_ = json.Unmarshal(a.r.Data, &disp)
 
+	handled := disp.Disposition == "handled"
+	var rec *Record
+	switch {
+	case handled && source == "extension":
+		rec = &Record{Text: body.Text, Note: "Ran /" + name + ".", At: sentAt}
+	case !handled && (source == "prompt" || source == "skill"):
+		rec = &Record{Text: body.Text, Typed: true, At: sentAt}
+	}
 	started = true
-	go b.drive(id, c, run, sub, early, disp.Disposition == "handled")
+	go b.drive(id, c, run, sub, early, handled, rec)
 	streamHeaders(w)
 	run.follow(r.Context(), w)
 }
 
 // drive reads pi's events of one reply into run until the reply settles or
 // pi exits, then ends the run and the hold on c. It goes on whoever is
-// following, so a browser that leaves does not end pi's run.
-func (b *Bridge) drive(id string, c *conv, run *run, sub *subscription, early [][]byte, handled bool) {
+// following, so a browser that leaves does not end pi's run. rec, when not
+// nil, is the command the message was, kept in the saved conversation.
+func (b *Bridge) drive(id string, c *conv, run *run, sub *subscription, early [][]byte, handled bool, rec *Record) {
 	defer b.finish(c, run)
 	defer c.pi.unsubscribe(sub)
 	tr := NewTranslator(newID())
 	if handled {
-		// An extension command took the message: no run starts.
-		run.add(Chunk{"type": "start", "messageId": tr.msgID}, Chunk{"type": "finish", "finishReason": "stop"})
+		// An extension command took the message: no run starts. Its note
+		// says what ran.
+		run.add(Chunk{"type": "start", "messageId": tr.msgID})
+		if rec != nil {
+			b.record(context.Background(), c, *rec)
+			run.add(noteChunk(rec.Note))
+		}
+		run.add(Chunk{"type": "finish", "finishReason": "stop"})
 		return
+	}
+	if rec != nil {
+		// Not waited for here: pi's events of the reply must be read while
+		// it answers.
+		go b.record(context.Background(), c, *rec)
 	}
 	for _, ev := range early {
 		run.add(tr.Event(ev)...)
