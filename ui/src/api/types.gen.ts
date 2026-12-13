@@ -541,6 +541,18 @@ export type ChatAppState = {
     phase: string;
 };
 
+export type ChatCommand = {
+    description?: string;
+    /**
+     * What follows the slash; a skill's starts with skill:
+     */
+    name: string;
+    /**
+     * A prompt template, a skill, or an extension's command
+     */
+    source: 'prompt' | 'skill' | 'extension';
+};
+
 export type ChatConversation = {
     createdAt: string;
     /**
@@ -653,6 +665,10 @@ export type CommandView = {
     plans: Array<Plan> | null;
     reply: string;
     retryAfter?: number;
+};
+
+export type CommandsOutputBody = {
+    items: Array<ChatCommand> | null;
 };
 
 export type CompleteInput = {
@@ -5389,6 +5405,51 @@ export type GetBrandingResponses = {
 };
 
 export type GetBrandingResponse = GetBrandingResponses[keyof GetBrandingResponses];
+
+export type ListChatCommandsData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/chat/commands';
+};
+
+export type ListChatCommandsErrors = {
+    /**
+     * Forbidden
+     */
+    403: ErrorModel;
+    /**
+     * Not Found
+     */
+    404: ErrorModel;
+    /**
+     * Conflict
+     */
+    409: ErrorModel;
+    /**
+     * Too Many Requests
+     */
+    429: ErrorModel;
+    /**
+     * Internal Server Error
+     */
+    500: ErrorModel;
+    /**
+     * Bad Gateway
+     */
+    502: ErrorModel;
+};
+
+export type ListChatCommandsError = ListChatCommandsErrors[keyof ListChatCommandsErrors];
+
+export type ListChatCommandsResponses = {
+    /**
+     * OK
+     */
+    200: CommandsOutputBody;
+};
+
+export type ListChatCommandsResponse = ListChatCommandsResponses[keyof ListChatCommandsResponses];
 
 export type ListChatConversationsData = {
     body?: never;

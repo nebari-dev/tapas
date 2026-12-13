@@ -18,6 +18,21 @@ Home is a chat with pi, the same coding agent as the pi coding agent app, with t
 - Reloading the page while a reply streams, or losing the connection, does not lose the reply: pi goes on, and the chat shows what pi wrote so far and follows the rest.
 - **Build with Pi**, beside the empty box, takes what you typed and starts a pi coding agent app instead, so you can watch pi work in a terminal. It is also in New app and the search palette.
 
+## Commands
+
+Type `/` at the start of a message to see the commands you can run. The list narrows as you type. Use Up and Down to choose, Enter or Tab to pick, and Escape to close it.
+
+- `/new` starts a new chat. `/clear` does the same.
+- `/compact [instructions]` summarizes the conversation so far, so pi has room to go on. Add instructions to say what the summary should keep, such as `/compact keep the API design`.
+- `/name <title>` renames the conversation. The sidebar and the header show the new title.
+- `/model <model>` picks the model that answers from your next message, where your admin allows more than one. After `/model` and a space, the list shows the models.
+- `/remember <what>` saves something to your memory, as a message that starts with `remember:` does, where memory is on.
+- `/frames` lists the Frames you may read, and `/frame <name>` reads one into the conversation, so pi keeps it in mind. Both are there only where Frames is on. To create or change a Frame, ask pi in plain words: the change waits for your approval.
+
+The list also has pi's own commands in your chat app: prompt templates you saved in `~/.pi/agent/prompts`, skills, and commands of pi extensions. A command that has no reply, such as `/compact` or `/name`, shows a short note of what it did. A reopened conversation shows each command as you typed it.
+
+Pi's terminal-only commands, such as `/fork`, `/resume` and `/export`, are not in the chat. A chat app started before Tapas was updated lists only the chat's own commands, and passes `/compact` and `/name` to pi as plain text: stop and start it in Apps to update it.
+
 ## Files
 
 Add files to a message with **+** beside the message box: **Upload from your computer**, or **Choose from your home folder**. You can also drop files on the box, or paste them into it. A message takes up to 10 files.
@@ -96,6 +111,6 @@ curl -N -H "Authorization: Bearer $JAVO_TOKEN" -H 'Content-Type: application/jso
   -d "{\"text\":\"Chart this by month\",\"files\":[\"$path\"]}" https://javo.example.com/api/chat/conversations/$id/messages
 ```
 
-For a PDF, DOCX or XLSX, the upload's answer also has `text`, where its text was saved: name that path in `files` too. When the text was not read, `textError` says why. `files` may also name any file of your home folder by its path there, up to 20. To show some of them to a model that takes images (`imageModels` in `GET /api/ai/agent`), name them in `images` too: `{"text":"What is wrong here?","files":["chat-uploads/<id>/shot.png"],"images":["chat-uploads/<id>/shot.png"]}`. The reply streams as the AI SDK's UI message stream. `POST .../stop` stops a reply, `GET /api/chat/conversations` lists your conversations, and `GET /api/chat/status` says whether you may chat and what state your chat app is in.
+For a PDF, DOCX or XLSX, the upload's answer also has `text`, where its text was saved: name that path in `files` too. When the text was not read, `textError` says why. `files` may also name any file of your home folder by its path there, up to 20. To show some of them to a model that takes images (`imageModels` in `GET /api/ai/agent`), name them in `images` too: `{"text":"What is wrong here?","files":["chat-uploads/<id>/shot.png"],"images":["chat-uploads/<id>/shot.png"]}`. The reply streams as the AI SDK's UI message stream. `POST .../stop` stops a reply, `GET /api/chat/conversations` lists your conversations, and `GET /api/chat/status` says whether you may chat and what state your chat app is in. `GET /api/chat/commands` lists pi's commands in your chat app; send one as a message's text, such as `{"text":"/compact"}`.
 
 A reply goes on when the request that sent it ends. While it streams, the conversation's `replying` is true and its messages end with the one it answers; `GET .../stream` follows the reply from its start, and answers 204 when nothing is streaming. Errors carry a `reason` (`ChatNotRunning`, `ChatNoApp`, `ChatBusy`, `ChatTooMany` and so on) besides their title.

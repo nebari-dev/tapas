@@ -157,7 +157,7 @@ describe('The chat at /chat', () => {
     // The animated Hub mark sits above the heading.
     expect(hello.closest('.chat-intro')?.querySelectorAll('.chat-mark .hub-mark canvas')).toHaveLength(1)
     expect(hello.closest('.chat-intro')?.querySelector('.chat-mark .hub-mark')?.getAttribute('data-state')).toBe('done')
-    expect((await composer()).getAttribute('placeholder')).toBe('Ask or build anything')
+    expect((await composer()).getAttribute('placeholder')).toBe('Ask or build anything, or type / for commands')
     expect((await suggestions())).toEqual(DEFAULTS.map((s) => s.label))
     expect(screen.queryByRole('button', { name: /^Build with/ })).toBeNull()
     expect(screen.getByRole('link', { name: 'New chat' })).toBeTruthy()
@@ -1742,5 +1742,147 @@ describe('the text of documents', () => {
   it('says when only the start of the text was saved', async () => {
     await attach([new File(['PK'], 'big.xlsx')], [{ status: 201, body: { path: at('big.xlsx'), name: 'big.xlsx', size: 2, text: at('big.xlsx.md'), textTruncated: true } }])
     expect(await screen.findByText('Only the first 4 MiB of the text of big.xlsx was saved.')).toBeTruthy()
+  })
+})
+
+describe('Slash commands in the composer', () => {
+  const running: ChatStatus = { enabled: true, template: 'chat', app: { name: 'pi-chat', phase: 'Running' } }
+  const piCommands = {
+    'GET /api/chat/commands': {
+      body: {
+        items: [
+          { name: 'frames', description: 'List the Frames you may read', source: 'prompt' },
+          { name: 'frame', description: 'Read a Frame into this conversation', source: 'prompt' },
+          { name: 'skill:review', description: 'Review code', source: 'skill' },
+        ],
+      },
+    },
+  }
+  const options = () => within(screen.getByRole('listbox', { name: 'Commands' })).getAllByRole('option').map((o) => o.querySelector('.slash-name')?.textContent)
+
+  afterEach(() => pickChatModel(''))
+
+  it("opens on / with the chat's commands and pi's, filters as the name is typed, and works from the keyboard", async () => {
+    api(running, piCommands)
+    renderApp('/chat')
+    const box = await composer()
+    await userEvent.type(box, '/')
+    // No conversation is open, one model, no memory: /compact, /name, /model and /remember are left out.
+    await waitFor(() => expect(options()).toEqual(['/new', '/clear', '/frames', '/frame <name>', '/skill:review']))
+    expect(box.getAttribute('aria-controls')).toBe(screen.getByRole('listbox').id)
+    const first = screen.getAllByRole('option')[0]
+    expect(box.getAttribute('aria-activedescendant')).toBe(first.id)
+    expect(first.getAttribute('aria-selected')).toBe('true')
+    expect(screen.getByText(/5 commands\. Up and Down to choose/)).toBeTruthy()
+
+    await userEvent.type(box, 'cl')
+    expect(options()).toEqual(['/clear'])
+    await userEvent.clear(box)
+    await userEvent.type(box, '/fr')
+    expect(options()).toEqual(['/frames', '/frame <name>'])
+    await userEvent.keyboard('{ArrowDown}')
+    expect(box.getAttribute('aria-activedescendant')).toBe(screen.getAllByRole('option')[1].id)
+    // Picking a command that takes a name puts it in the composer, and the menu closes.
+    await userEvent.keyboard('{Enter}')
+    expect(box.value).toBe('/frame ')
+    expect(screen.queryByRole('listbox')).toBeNull()
+
+    await userEvent.clear(box)
+    await userEvent.type(box, '/')
+    await userEvent.keyboard('{Escape}')
+    expect(screen.queryByRole('listbox')).toBeNull()
+    expect(box.value).toBe('/')
+  })
+
+  it('never lists a javo- command, and lists the chat\'s own where they apply', async () => {
+    api(running, {
+      'GET /api/chat/commands': { body: { items: [{ name: 'javo-connectors-off', source: 'extension' }] } },
+      'GET /api/memories': { body: [] },
+      [`GET /api/chat/conversations/${CONV}`]: { body: { id: CONV, messages: [] } },
+    }, { ...agent, model: 'anthropic/claude-sonnet', models: ['anthropic/claude-sonnet', 'openai/gpt-5'] })
+    renderApp(`/chat/${CONV}`)
+    await userEvent.type(await composer(), '/')
+    await waitFor(() => expect(options()).toEqual(['/new', '/clear', '/compact [instructions]', '/model <model>', '/name <title>', '/remember <what to remember>']))
+  })
+
+  it('picks a model with /model, from a list of the models, and says so', async () => {
+    api(running, {}, { ...agent, model: 'anthropic/claude-sonnet', models: ['anthropic/claude-sonnet', 'openai/gpt-5'] })
+    renderApp('/chat')
+    const box = await composer()
+    await userEvent.type(box, '/model g')
+    expect(within(screen.getByRole('listbox', { name: 'Models' })).getAllByRole('option').map((o) => o.textContent)).toEqual(['openai/gpt-5'])
+    await userEvent.keyboard('{Enter}')
+    expect(await screen.findByText('openai/gpt-5 answers from your next message.')).toBeTruthy()
+    expect(box.value).toBe('')
+    expect(screen.getByRole('button', { name: 'Model: openai/gpt-5' })).toBeTruthy()
+  })
+
+  it('saves a memory with /remember, as a "remember:" message', async () => {
+    api(running, { 'GET /api/memories': { body: [] } })
+    const sent = answerMessages(() => 'Saved.')
+    renderApp('/chat')
+    await userEvent.type(await composer(), '/remember I use metric units')
+    await userEvent.keyboard('{Enter}')
+    await (await log()).findByText('Saved.')
+    expect(sent).toEqual([{ text: 'remember: I use metric units' }])
+  })
+
+  it('keeps a command that needs more in the composer, and says what is missing', async () => {
+    const calls = api(running, { [`GET /api/chat/conversations/${CONV}`]: { body: { id: CONV, messages: [] } } })
+    renderApp(`/chat/${CONV}`)
+    const box = await composer()
+    await userEvent.type(box, '/name {Enter}')
+    expect(await screen.findByText('Write a title after /name.')).toBeTruthy()
+    expect(box.value).toBe('/name ')
+    expect(calls.calls.filter((c) => c.method === 'POST')).toEqual([])
+  })
+
+  it('starts a new chat with /new', async () => {
+    api(running, { [`GET /api/chat/conversations/${CONV}`]: { body: { id: CONV, messages: [] } } })
+    renderApp(`/chat/${CONV}`)
+    await userEvent.type(await composer(), '/new')
+    await userEvent.keyboard('{Enter}')
+    await waitFor(() => expect(location()).toBe('/chat'))
+  })
+
+  it('shows what /compact did, and the command as typed once the conversation is loaded again', async () => {
+    api(running, { [`GET /api/chat/conversations/${CONV}`]: { body: { id: CONV, messages: [{ id: 'u1', role: 'user', parts: [{ type: 'text', text: 'hi' }] }] } } })
+    const fetchMock = globalThis.fetch
+    const sent: unknown[] = []
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const req = input instanceof Request ? input : new Request(new URL(String(input), window.location.origin), init)
+      if (req.method === 'POST' && new URL(req.url).pathname.endsWith('/messages')) {
+        sent.push(await req.json())
+        const r = sse({ type: 'start', messageId: 'c1' }, { type: 'data-command', data: { note: 'Compacted the conversation.' } }, { type: 'finish', finishReason: 'stop' })
+        return new Response(r.body as string, { headers: r.headers })
+      }
+      return fetchMock(req)
+    }) as typeof fetch
+    renderApp(`/chat/${CONV}`)
+    await (await log()).findByText('hi')
+    await userEvent.type(await composer(), '/compact keep the plan')
+    await userEvent.keyboard('{Enter}')
+    const l = await log()
+    expect(await l.findByText('Compacted the conversation.')).toBeTruthy()
+    expect(l.getByText('/compact keep the plan')).toBeTruthy()
+    expect(sent).toEqual([{ text: '/compact keep the plan' }])
+    expect(screen.queryByRole('button', { name: 'Copy' })).toBeNull()
+    cleanup()
+
+    api(running, {
+      [`GET /api/chat/conversations/${CONV}`]: {
+        body: {
+          id: CONV,
+          messages: [
+            { id: 'c1', role: 'user', parts: [{ type: 'text', text: '/compact keep the plan' }] },
+            { id: 'c1-note', role: 'assistant', parts: [{ type: 'data-command', data: { note: 'Compacted the conversation.' } }] },
+          ],
+        },
+      },
+    })
+    renderApp(`/chat/${CONV}`)
+    const again = await log()
+    expect(await again.findByText('Compacted the conversation.')).toBeTruthy()
+    expect(again.getByText('/compact keep the plan')).toBeTruthy()
   })
 })

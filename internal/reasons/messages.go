@@ -325,6 +325,9 @@ const (
 	MsgChatImageTooLarge      MessageCode = "ChatImageTooLarge"
 	MsgChatImagesNoRoom       MessageCode = "ChatImagesNoRoom"
 	MsgChatNoImages           MessageCode = "ChatNoImages"
+	MsgChatCommandReserved    MessageCode = "ChatCommandReserved"
+	MsgChatTitleInvalid       MessageCode = "ChatTitleInvalid" // arg: the most characters a title may have
+	MsgChatFramesOff          MessageCode = "ChatFramesOff"
 	MsgAgentNeedsPerson       MessageCode = "AgentNeedsPerson"
 	MsgAgentBrowserOnly       MessageCode = "AgentBrowserOnly"
 	MsgAgentBaseURLInvalid    MessageCode = "AgentBaseURLInvalid"
@@ -828,6 +831,9 @@ var messages = map[MessageCode]string{
 	MsgAIModelsImages:         "A model that takes images must be one of the models allowed.",
 	MsgAIModelsNoList:         "The provider did not list its models. Type a model id instead.",
 	MsgChatTextAppOutdated:    "The text was not read: restart the chat app so it reads documents. Pi can still open the file.",
+	MsgChatCommandReserved:    "Commands that start with /javo- are Tapas's own and cannot be typed.",
+	MsgChatTitleInvalid:       "Give the conversation a title after /name, of at most %d characters.",
+	MsgChatFramesOff:          "Frames are not available in your chat.",
 	MsgChatImageTooLarge:      "This image is larger than 5 MiB, the most the model can see. Send it without showing it to the model, and pi gets it by path.",
 	MsgChatImagesNoRoom:       "This conversation has no room for more images: the model gets the whole conversation, images too, with each message. Start a new chat to send them, or send them without showing them to the model.",
 	MsgChatNoImages:           "This conversation's model takes text only. Choose a model that takes images, or send the files without showing them to the model. If your admin allowed images for this model since your chat app started, stop and start it in Apps.",

@@ -1140,6 +1140,13 @@ const chatHistory = [
   },
 ]
 
+/** What the chat app streams for a command with no reply, as the bridge does for /compact and /name. */
+function commandReply(note: string): Response {
+  const chunks = [{ type: 'start', messageId: `c${Date.now()}` }, { type: 'data-command', data: { note } }, { type: 'finish', finishReason: 'stop' }]
+  const body = chunks.map((c) => `data: ${JSON.stringify(c)}\n\n`).join('') + 'data: [DONE]\n\n'
+  return new Response(body, { headers: { 'Content-Type': 'text/event-stream', 'X-Vercel-Ai-Ui-Message-Stream': 'v1' } })
+}
+
 function chatReply(model?: string): Response {
   const id = `m${Date.now()}`
   const words = CHAT_MARKDOWN.split(/(?<=\s)/)
@@ -1228,6 +1235,16 @@ window.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
         { id: '33333333-2222-4333-8444-555555555555', title: 'Write a FastAPI service for orders', createdAt: hoursAgo(80), updatedAt: hoursAgo(76) },
       ],
     })
+  // pi's commands in the chat app: the Frames prompt templates, one of the person's own, and a skill.
+  if (key === 'GET /api/chat/commands')
+    return reply(200, {
+      items: [
+        { name: 'frames', description: 'List the Frames you may read', source: 'prompt' },
+        { name: 'frame', description: 'Read a Frame into this conversation', source: 'prompt' },
+        { name: 'fix-tests', description: 'Run the tests and fix what fails', source: 'prompt' },
+        { name: 'skill:review', description: 'Review the staged changes for correctness and security', source: 'skill' },
+      ],
+    })
   // An upload from the composer is saved under the name it was sent with; ?upload=slow takes 5 seconds, ?upload=fail is too large.
   // A PDF, DOCX or XLSX has its text read beside it; ?text=fail says it could not be.
   const upload = url.pathname.match(/^\/api\/chat\/conversations\/([^/]+)\/uploads$/)
@@ -1249,6 +1266,10 @@ window.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
   if (conv?.[2] === '/messages') {
     // As the gateway does: a "remember: ..." message is stored as written, a little after the reply. ?memory=fail stores nothing.
     const sent = (await req.json()) as { text?: string; model?: string }
+    // The chat app runs /compact and /name itself.
+    if (/^\/compact(\s|$)/.test(String(sent.text))) return commandReply('Compacted the conversation from about 48,210 tokens to about 6,940.')
+    const title = /^\/name\s+(.+)/.exec(String(sent.text))?.[1]
+    if (title) return commandReply(`Renamed this conversation \u201c${title.trim()}\u201d.`)
     const said = /^\s*(?:remember:|please\s+remember\s+that)\s+(.+)$/is.exec(String(sent.text ?? ''))?.[1].trim()
     if (said && params.get('memory') !== 'fail') {
       const now = new Date().toISOString()

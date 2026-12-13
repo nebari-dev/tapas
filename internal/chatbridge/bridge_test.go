@@ -54,6 +54,15 @@ type fakePi struct {
 	vision []string
 	// home is the home folder the bridge reads images from.
 	home string
+	// commands is whether pi has slash commands of its own beyond
+	// fix-tests: the extensions' (chat-commands.mjs's RecordCommand, an
+	// extension's /hello), a skill, and pi's built-in /mcp.
+	commands bool
+	// live, when set, adds each prompt that starts a reply to messages, as
+	// pi saves it: a prompt template expanded, stamped now.
+	live bool
+	// compacted is pi's compact answer's data; nil fails it.
+	compacted map[string]any
 
 	mu      sync.Mutex
 	offs    []string // what ConnectorsCommand was given, in order
@@ -63,6 +72,11 @@ type fakePi struct {
 	answers []string // extension_ui_response lines
 	// images are the images of each prompt that started a reply.
 	images [][]promptImage
+	// compacts are the instructions each compact had; names the names
+	// set_session_name set; hellos counts /hello.
+	compacts []string
+	names    []string
+	hellos   int
 }
 
 func (f *fakePi) start(_ context.Context, id string) (Process, error) {
@@ -130,6 +144,8 @@ func (f *fakePi) serve(id string, in *io.PipeReader, out *io.PipeWriter, p *fake
 			Provider string        `json:"provider"`
 			ModelID  string        `json:"modelId"`
 			Images   []promptImage `json:"images"`
+			Name     string        `json:"name"`
+			Custom   string        `json:"customInstructions"`
 		}
 		if json.Unmarshal(sc.Bytes(), &cmd) != nil {
 			respond("", "parse", false, nil, "Failed to parse command")
@@ -141,11 +157,53 @@ func (f *fakePi) serve(id string, in *io.PipeReader, out *io.PipeWriter, p *fake
 			if f.connectors {
 				cmds = append(cmds, map[string]string{"name": ConnectorsCommand, "source": "extension"})
 			}
-			respond(cmd.ID, "get_commands", true, map[string]any{"commands": cmds}, "")
+			list := []any{}
+			for _, c := range cmds {
+				list = append(list, c)
+			}
+			if f.commands {
+				list = append(list,
+					map[string]string{"name": RecordCommand, "source": "extension"},
+					map[string]string{"name": "hello", "description": "Say hello", "source": "extension"},
+					map[string]string{"name": "skill:review", "description": "Review code", "source": "skill"},
+					map[string]any{"name": "mcp", "source": "extension", "sourceInfo": map[string]string{"source": "builtin"}},
+				)
+			}
+			respond(cmd.ID, "get_commands", true, map[string]any{"commands": list}, "")
+		case "compact":
+			f.mu.Lock()
+			f.compacts = append(f.compacts, cmd.Custom)
+			f.mu.Unlock()
+			if f.compacted == nil {
+				respond(cmd.ID, "compact", false, nil, "Nothing to compact (session too small)")
+				continue
+			}
+			respond(cmd.ID, "compact", true, f.compacted, "")
+		case "set_session_name":
+			f.mu.Lock()
+			f.names = append(f.names, cmd.Name)
+			f.mu.Unlock()
+			f.appendEntry(id, map[string]any{"type": "session_info", "name": cmd.Name})
+			respond(cmd.ID, "set_session_name", true, nil, "")
 		case "prompt":
 			if args, ok := strings.CutPrefix(cmd.Message, "/"+ConnectorsCommand); ok && f.connectors {
 				f.mu.Lock()
 				f.offs = append(f.offs, strings.TrimSpace(args))
+				f.mu.Unlock()
+				respond(cmd.ID, "prompt", true, map[string]string{"disposition": "handled"}, "")
+				continue
+			}
+			if args, ok := strings.CutPrefix(cmd.Message, "/"+RecordCommand+" "); ok && f.commands {
+				var data any
+				if json.Unmarshal([]byte(args), &data) == nil {
+					f.appendEntry(id, map[string]any{"type": "custom", "customType": RecordEntry, "data": data})
+				}
+				respond(cmd.ID, "prompt", true, map[string]string{"disposition": "handled"}, "")
+				continue
+			}
+			if cmd.Message == "/hello" && f.commands {
+				f.mu.Lock()
+				f.hellos++
 				f.mu.Unlock()
 				respond(cmd.ID, "prompt", true, map[string]string{"disposition": "handled"}, "")
 				continue
@@ -161,6 +219,14 @@ func (f *fakePi) serve(id string, in *io.PipeReader, out *io.PipeWriter, p *fake
 			f.save(id, cmd.Message)
 			f.mu.Lock()
 			f.images = append(f.images, cmd.Images)
+			if f.live {
+				text := cmd.Message
+				if args, ok := strings.CutPrefix(text, "/fix-tests"); ok {
+					text = "Run the tests and fix what fails." + args
+				}
+				m, _ := json.Marshal(map[string]any{"role": "user", "content": text, "timestamp": time.Now().UnixMilli()})
+				f.messages = append(f.messages, m)
+			}
 			f.mu.Unlock()
 			respond(cmd.ID, "prompt", true, map[string]string{"disposition": "started"}, "")
 			go func() {
@@ -193,7 +259,10 @@ func (f *fakePi) serve(id string, in *io.PipeReader, out *io.PipeWriter, p *fake
 			<-settled
 			respond(cmd.ID, "abort", true, nil, "")
 		case "get_messages":
-			respond(cmd.ID, "get_messages", true, map[string]any{"messages": f.messages}, "")
+			f.mu.Lock()
+			msgs := slices.Clone(f.messages)
+			f.mu.Unlock()
+			respond(cmd.ID, "get_messages", true, map[string]any{"messages": msgs}, "")
 		case "get_state":
 			f.mu.Lock()
 			state := map[string]any{"isStreaming": false}
@@ -248,6 +317,27 @@ func (f *fakePi) save(id, message string) {
 	if err := os.WriteFile(name, []byte(header+"\n"+string(msg)+"\n"), 0o600); err != nil {
 		f.t.Error(err)
 	}
+}
+
+// appendEntry appends an entry to id's session file, as pi does once it
+// saved the session; before, it starts the file.
+func (f *fakePi) appendEntry(id string, entry map[string]any) {
+	name, ok := sessionFile(f.sessions, id)
+	if !ok {
+		name = filepath.Join(f.sessions, "2026-11-28T15-57-47-856Z_"+id+".jsonl")
+		header := `{"type":"session","version":3,"id":"` + id + `","timestamp":"2026-11-28T15:57:47.856Z","cwd":"/home/user"}` + "\n"
+		if err := os.WriteFile(name, []byte(header), 0o600); err != nil {
+			f.t.Error(err)
+		}
+	}
+	line, _ := json.Marshal(entry)
+	file, err := os.OpenFile(name, os.O_APPEND|os.O_WRONLY, 0)
+	if err != nil {
+		f.t.Error(err)
+		return
+	}
+	defer file.Close()
+	_, _ = file.Write(append(line, '\n'))
 }
 
 // recordedReply is the events of the first reply in a recording, from
