@@ -161,7 +161,8 @@ func (o *controllerOptions) appReconciler(common *commonFlags, platform config.P
 		Frames:     wiring.FramesOn(platform),
 		MCP:        platform.MCP.Enabled,
 		AgentModel: aisettings.AgentModelOf(db, platform.AI), AgentModels: platform.AI.Agent.Models,
-		Access: wiring.JobAccess(db.People(store.IDRange{}), platform.Roles),
+		AgentImageModels: platform.AI.Agent.ImageModels,
+		Access:           wiring.JobAccess(db.People(store.IDRange{}), platform.Roles),
 		// Checked again at each pod build, so a tightened list stops
 		// apps saved before.
 		AllowedRegistries: platform.ContainerImages.AllowedRegistries,

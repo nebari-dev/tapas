@@ -31,6 +31,10 @@ type AISettings struct {
 		Model    string `json:"model"`
 		Key      bool   `json:"key" doc:"The platform config has a key"`
 	} `json:"config" doc:"The platform config's values, which apply when nothing is saved here"`
+	Agent struct {
+		Models      []string `json:"models" doc:"The coding agents' and the chat's models in force, the default first (ai.agent.model or the model in force, then ai.agent.models); empty while agents have no model here"`
+		ImageModels []string `json:"imageModels" doc:"Those of models that take images (ai.agent.imageModels)"`
+	} `json:"agent" doc:"The models the coding agents and the chat use. Only the platform config sets them."`
 	UpdatedAt *time.Time `json:"updatedAt,omitempty"`
 }
 
@@ -104,8 +108,17 @@ func (a *API) aiView(ctx context.Context) (*aiSettingsOutput, error) {
 	b.Enabled, b.Overridden, b.Provider, b.BaseURL, b.Model = true, v.Overridden, v.Provider, v.BaseURL, v.Model
 	b.KeyStored, b.KeyLast4, b.KeyFrom = v.KeyStored, v.KeyLast4, v.KeyFrom
 	b.Config.Provider, b.Config.BaseURL, b.Config.Model, b.Config.Key = v.ConfigProvider, v.ConfigBaseURL, v.ConfigModel, v.ConfigKey
+	b.Agent.Models, b.Agent.ImageModels = nonNil(v.AgentModels), nonNil(v.ImageModels)
 	if !v.UpdatedAt.IsZero() {
 		b.UpdatedAt = &v.UpdatedAt
 	}
 	return out, nil
+}
+
+// nonNil is list, or an empty list for none, so the field is always an array.
+func nonNil(list []string) []string {
+	if list == nil {
+		return []string{}
+	}
+	return list
 }

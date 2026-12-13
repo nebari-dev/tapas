@@ -35,7 +35,7 @@ const HomePicker = lazy(() => import('../files/HomePicker').then((m) => ({ defau
  * to send with the message. Files can also be dropped on the composer or
  * pasted into it.
  */
-export function AttachButton({ onAdd }: { onAdd: (path: string) => void }) {
+export function AttachButton({ onAdd }: { onAdd: (path: string, size?: number) => void }) {
   const { attachments } = usePromptInputController()
   const [open, setOpen] = useState(false)
   return (
@@ -62,8 +62,8 @@ export function AttachButton({ onAdd }: { onAdd: (path: string) => void }) {
             <HomePicker
               extensions={[]}
               acceptReason="Any file of your home folder"
-              onChoose={(p) => {
-                onAdd(p)
+              onChoose={(p, size) => {
+                onAdd(p, size)
                 setOpen(false)
               }}
               onClose={() => setOpen(false)}

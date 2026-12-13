@@ -32,7 +32,7 @@ import { ChatHeader } from './ChatHeader'
 import { setChatTitle, titleOf } from './shell'
 import { ToolNotice, markOf } from './ToolCall'
 import { type WorkPart, WorkSteps, isStep } from './WorkSteps'
-import { type SentFile, filePart, folderOf, pathOf, pathsOf } from './uploads'
+import { type SentFile, filePart, folderOf, imagesOf, pathOf, pathsOf } from './uploads'
 
 /** How long after a reply the memory list is read once more: learning runs after the reply, in the background. */
 const MEMORY_LEARN_MS = 30_000
@@ -143,16 +143,20 @@ export function failureOf(err: Error, reason: string | undefined): { text: strin
 function MessageFiles({ message }: { message: UIMessage }) {
   const files = message.parts.flatMap((p) => {
     const path = pathOf(p)
-    return path && p.type === 'file' ? [{ path, name: p.filename || path.split('/').pop() || path, url: p.url }] : []
+    return path && p.type === 'file' ? [{ path, name: p.filename || path.split('/').pop() || path, url: p.url, image: p.mediaType.startsWith('image/') && p.mediaType !== 'image/svg+xml' }] : []
   })
   if (files.length === 0) return null
   return (
     <ul className="message-files" aria-label="Files sent">
       {files.map((f) => (
         <li key={f.path} className="composer-file">
-          <span className="composer-file-icon" aria-hidden="true">
-            <FileText size={16} />
-          </span>
+          {f.image ? (
+            <img className="message-file-thumb" src={f.url} alt={`Preview of ${f.name}`} loading="lazy" />
+          ) : (
+            <span className="composer-file-icon" aria-hidden="true">
+              <FileText size={16} />
+            </span>
+          )}
           <span className="composer-file-text">
             <a className="composer-file-name" href={f.url} target="_blank" rel="noopener noreferrer" title={f.path}>
               {f.name}
@@ -347,6 +351,7 @@ export default function ChatSession({ id, first, onControls }: Props) {
           body: {
             text: textOf(messages.at(-1)),
             ...(pathsOf(messages.at(-1)).length > 0 ? { files: pathsOf(messages.at(-1)) } : {}),
+            ...(imagesOf(messages.at(-1)).length > 0 ? { images: imagesOf(messages.at(-1)) } : {}),
             ...(picked.current ? { model: picked.current } : {}),
             ...(off.current.length > 0 ? { connectorsOff: off.current } : {}),
           },

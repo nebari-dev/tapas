@@ -27,6 +27,19 @@ func AgentModels(first string, more []string) []string {
 	return out
 }
 
+// AgentImageModels is those of models (AgentModels) that take images, as the
+// admin marked them (ai.agent.imageModels), in the order of models. A name
+// the agent may not use is left out. Nil when there are none.
+func AgentImageModels(models, image []string) []string {
+	var out []string
+	for _, m := range models {
+		if slices.Contains(image, m) {
+			out = append(out, m)
+		}
+	}
+	return out
+}
+
 // AgentKeySecret is the name of the secret that holds a person's own agent
 // key. JAVO_ names are the platform's, so a person cannot make or bind one
 // by hand; only Settings > AI agent writes it and only their agent apps get it.

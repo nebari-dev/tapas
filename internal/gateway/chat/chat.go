@@ -94,6 +94,10 @@ type API struct {
 	// UploadReadTimeout is how long an upload may take to send its body
 	// (api.limits.uploadReadTimeout), in place of bodyReadTimeout.
 	UploadReadTimeout time.Duration
+	// RequestCap is the most one request to the model may be
+	// (ai.agent.maxRequestBytes): a message's images that would not fit with
+	// the conversation are refused. Zero does not check.
+	RequestCap int64
 	// Client calls the chat app. Nil is a client of its own.
 	Client *http.Client
 	Log    *slog.Logger
@@ -192,6 +196,7 @@ type sendInput struct {
 	Body struct {
 		Text          string   `json:"text" minLength:"1" maxLength:"100000" doc:"The message. Only the new message is sent: pi keeps the conversation."`
 		Files         []string `json:"files,omitempty" maxItems:"10" doc:"Files of your home folder that go with the message, by their path in it: an upload's path, or any file you have there. Pi gets them listed after the text and opens them itself."`
+		Images        []string `json:"images,omitempty" maxItems:"4" doc:"Those of files the model sees as images with the text: PNG, JPEG, GIF or WebP files of at most 5 MiB, on a model that takes images (imageModels in GET /api/ai/agent)."`
 		Model         string   `json:"model,omitempty" maxLength:"200" doc:"The model that answers: one of models in GET /api/ai/agent. The conversation stays on it until a message names another. Left out, the conversation's model does not change."`
 		ConnectorsOff []string `json:"connectorsOff,omitempty" maxItems:"100" doc:"The connectors, by slug, pi does not use while it answers this message. Every message says its own: left out, pi may use every connector you connected."`
 	}
@@ -477,7 +482,15 @@ func (a *API) call(ctx context.Context, t target, method, path string, body any)
 	case chatbridge.CodeNoConnectors:
 		return nil, chatProblem(http.StatusConflict, reasons.MsgChatAppOutdated)
 	case chatbridge.CodeBadRequest:
-		return nil, problem.FieldError("body.text", reasons.MsgChatMessageInvalid, chatbridge.MaxMessage)
+		return nil, problem.FieldError("text", reasons.MsgChatMessageInvalid, chatbridge.MaxMessage)
+	case chatbridge.CodeNoImages:
+		return nil, chatProblem(http.StatusConflict, reasons.MsgChatNoImages)
+	case chatbridge.CodeImageInvalid:
+		return nil, problem.FieldError("images", reasons.MsgChatImageInvalid)
+	case chatbridge.CodeImageTooLarge:
+		return nil, chatProblem(http.StatusRequestEntityTooLarge, reasons.MsgChatImageTooLarge)
+	case chatbridge.CodeImagesNoRoom:
+		return nil, chatProblem(http.StatusRequestEntityTooLarge, reasons.MsgChatImagesNoRoom)
 	}
 	a.Log.Warn("chat app refused", "app", t.app.ID, "status", resp.StatusCode, "code", e.Code)
 	return nil, chatProblem(http.StatusBadGateway, reasons.MsgChatUnavailable)
@@ -595,31 +608,34 @@ func (a *API) remove(ctx context.Context, in *idInput) (*struct{}, error) {
 
 func (a *API) send(ctx context.Context, in *sendInput) (*huma.StreamResponse, error) {
 	if strings.TrimSpace(in.Body.Text) == "" {
-		return nil, problem.FieldError("body.text", reasons.MsgChatMessageInvalid, chatbridge.MaxMessage)
+		return nil, problem.FieldError("text", reasons.MsgChatMessageInvalid, chatbridge.MaxMessage)
 	}
 	// Only a model the admin allows now is passed on: the chat app would
 	// take any name its pi was once given.
 	if m := in.Body.Model; m != "" && (a.Models == nil || !slices.Contains(a.Models(ctx), m)) {
-		return nil, problem.FieldError("body.model", reasons.MsgChatModelNotAllowed)
+		return nil, problem.FieldError("model", reasons.MsgChatModelNotAllowed)
 	}
 	for i, slug := range in.Body.ConnectorsOff {
 		if !connectors.ValidSlug(slug) {
-			return nil, problem.FieldError(fmt.Sprintf("body.connectorsOff[%d]", i), reasons.MsgConnectorSlugInvalid)
+			return nil, problem.FieldError(fmt.Sprintf("connectorsOff[%d]", i), reasons.MsgConnectorSlugInvalid)
 		}
 	}
 	if err := checkFiles(in.Body.Files); err != nil {
 		return nil, err
 	}
+	if err := checkImages(in.Body.Files, in.Body.Images); err != nil {
+		return nil, err
+	}
 	text := withFiles(in.Body.Text, in.Body.Files)
 	if utf8.RuneCountInString(text) > chatbridge.MaxMessage {
-		return nil, problem.FieldError("body.text", reasons.MsgChatMessageInvalid, chatbridge.MaxMessage)
+		return nil, problem.FieldError("text", reasons.MsgChatMessageInvalid, chatbridge.MaxMessage)
 	}
 	t, err := a.chatApp(ctx)
 	if err != nil {
 		return nil, err
 	}
 	resp, err := a.call(ctx, t, http.MethodPost, "/v1/conversations/"+in.ID+"/messages",
-		chatbridge.SendBody{Text: text, Model: in.Body.Model, ConnectorsOff: in.Body.ConnectorsOff})
+		chatbridge.SendBody{Text: text, Model: in.Body.Model, ConnectorsOff: in.Body.ConnectorsOff, Images: in.Body.Images, RequestCap: a.RequestCap})
 	if err != nil {
 		return nil, err
 	}

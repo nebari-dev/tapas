@@ -420,6 +420,7 @@ func NewServer(cfg Config) *Server {
 	(&chat.API{
 		DB: cfg.Store, Off: cfg.ChatOff, StartOnHome: cfg.ChatStartOnHome, Roles: cfg.Roles, Addr: chatAddr, Activity: cfg.Activity, Streams: logStreams, Models: cfg.Agent.Models,
 		Homes: chatHomes, Usage: cfg.Usage, Namespaces: nss, UploadLimit: cfg.ChatUploadBytes, UploadReadTimeout: limits.UploadReadTimeout.Duration,
+		RequestCap: requestCap(cfg.AgentModel),
 	}).Register(api)
 	st := &storage.API{
 		DB: cfg.Store, Spec: cfg.Storage, Cluster: cfg.Cluster, Sizes: cfg.Sizes, Namespaces: nss, Roles: cfg.Roles,
@@ -760,4 +761,13 @@ func agentTokensOf(cfg Config) serviceTokens {
 		return nil
 	}
 	return cfg.AgentTokens
+}
+
+// requestCap is the most one request to the agents' model may be, or zero
+// when the gateway serves no such model.
+func requestCap(p *agentproxy.Proxy) int64 {
+	if p == nil {
+		return 0
+	}
+	return p.MaxRequestBytes
 }

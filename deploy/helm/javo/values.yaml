@@ -751,6 +751,10 @@ config:
       # More models an agent may ask for; any other is replaced by model.
       # People pick among model and these in the chat's composer.
       models: []
+      # Of model and models, those that take images. The chat shows them a
+      # message's images (at most 4 of 5 MiB each); others get the files by
+      # path. Each image counts toward maxRequestBytes with the conversation.
+      imageModels: []
       # The template "Build with pi" in the search bar starts.
       template: pi
       # The largest request an agent may send (its whole conversation).

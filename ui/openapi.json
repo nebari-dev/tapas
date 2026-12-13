@@ -28,6 +28,10 @@
       "AISettings": {
         "additionalProperties": false,
         "properties": {
+          "agent": {
+            "$ref": "#/components/schemas/AISettingsAgentStruct",
+            "description": "The models the coding agents and the chat use. Only the platform config sets them."
+          },
           "baseURL": {
             "description": "The provider's address in force; empty is the provider's own",
             "type": "string"
@@ -78,7 +82,38 @@
           "enabled",
           "overridden",
           "keyStored",
-          "config"
+          "config",
+          "agent"
+        ],
+        "type": "object"
+      },
+      "AISettingsAgentStruct": {
+        "additionalProperties": false,
+        "properties": {
+          "imageModels": {
+            "description": "Those of models that take images (ai.agent.imageModels)",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "models": {
+            "description": "The coding agents' and the chat's models in force, the default first (ai.agent.model or the model in force, then ai.agent.models); empty while agents have no model here",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "models",
+          "imageModels"
         ],
         "type": "object"
       },
@@ -516,6 +551,16 @@
           },
           "baseURL": {
             "type": "string"
+          },
+          "imageModels": {
+            "description": "With mode platform: those of models that take images. Chat shows a message's images to them. A chat app started before the admin allowed images for a model treats it as text only until it restarts.",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
           },
           "keyLast4": {
             "type": "string"
@@ -5898,6 +5943,17 @@
               "type": "string"
             },
             "maxItems": 10,
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "images": {
+            "description": "Those of files the model sees as images with the text: PNG, JPEG, GIF or WebP files of at most 5 MiB, on a model that takes images (imageModels in GET /api/ai/agent).",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 4,
             "type": [
               "array",
               "null"

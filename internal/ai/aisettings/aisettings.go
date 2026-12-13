@@ -123,7 +123,11 @@ type View struct {
 	// config's; ConfigKey whether it has a key.
 	ConfigProvider, ConfigBaseURL, ConfigModel string
 	ConfigKey                                  bool
-	UpdatedAt                                  time.Time
+	// AgentModels is the coding agents' models in force, the default
+	// first (model.AgentModels); ImageModels those of them that take images
+	// (ai.agent.imageModels). Only the platform config sets the lists.
+	AgentModels, ImageModels []string
+	UpdatedAt                time.Time
 }
 
 // load returns the state of the stored revision, resolving it once per
@@ -263,6 +267,8 @@ func (l *Live) View(ctx context.Context) (View, error) {
 		Overridden: st.row != nil, Provider: st.cfg.Provider, BaseURL: st.cfg.BaseURL, Model: st.cfg.Model, KeyFrom: st.keyFrom,
 		ConfigProvider: l.Config.Provider, ConfigBaseURL: l.Config.BaseURL, ConfigModel: l.Config.Model, ConfigKey: l.ConfigKey != "",
 	}
+	v.AgentModels = model.AgentModels(st.cfg.AgentModel(), st.cfg.Agent.Models)
+	v.ImageModels = model.AgentImageModels(v.AgentModels, st.cfg.Agent.ImageModels)
 	if st.row != nil {
 		v.KeyStored, v.KeyLast4, v.UpdatedAt = st.row.KeySealed != nil, st.row.KeyLast4, st.row.UpdatedAt
 	}

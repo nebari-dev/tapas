@@ -41,6 +41,19 @@ export function useChatModel(): { choices: string[]; model: string | undefined }
   return { choices: allowed, model: allowed.includes(stored) ? stored : (agent?.model ?? allowed[0]) }
 }
 
+/**
+ * Whether the model that answers the next message sees images (GET
+ * /api/ai/agent, imageModels), and its name. Only the admin's models do: a
+ * person's own model gets files by path.
+ */
+export function useModelSeesImages(): { vision: boolean; model: string | undefined } {
+  const agent = useAgentStatus().data
+  const picked = useChatModel().model
+  if (agent?.mode !== 'platform') return { vision: false, model: agent?.model }
+  const model = picked ?? agent.model
+  return { vision: model !== undefined && (agent.imageModels ?? []).includes(model), model }
+}
+
 /** The model that wrote a reply, when the chat app said. */
 export function modelOf(m: UIMessage): string | undefined {
   const model = (m.metadata as { model?: unknown } | undefined)?.model

@@ -320,7 +320,7 @@ func (o *gatewayOptions) run(ctx context.Context, common *commonFlags, platform 
 		AgentModel:      wiring.AgentModel(ctx, platform.AI, aiLive, mem, cache, platform.Memory.RecallTimeout.Duration),
 		AISettings:      aiLive,
 		InternalHost:    on.internalHost,
-		Agent:           apps.AgentConfig{Model: agentModelOf(aiLive), More: platform.AI.Agent.Models, Template: platform.AI.Agent.Template},
+		Agent:           apps.AgentConfig{Model: agentModelOf(aiLive), More: platform.AI.Agent.Models, Images: platform.AI.Agent.ImageModels, Template: platform.AI.Agent.Template},
 		AIFeatures:      platform.AI.Features,
 		AIIncludeOwners: platform.AI.Admin.IncludeOwners,
 		MCP:             platform.MCP,
