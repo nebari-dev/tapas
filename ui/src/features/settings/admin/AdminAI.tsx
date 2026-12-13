@@ -1,9 +1,10 @@
-import { X } from 'lucide-react'
+import { Pencil, X } from 'lucide-react'
 import { useId, useState, type FormEvent } from 'react'
 import type { AiSettings } from '../../../api'
 import { Banner } from '../../../components/Banner'
 import { Button } from '../../../components/Button'
 import { Card } from '../../../components/Card'
+import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog'
 import { IconButton } from '../../../components/IconButton'
 import { SearchSelect } from '../../../components/SearchSelect'
 import { Select } from '../../../components/Select'
@@ -30,6 +31,13 @@ function keyHint(s: AiSettings, baseURL: string): string {
   if (s.keyStored) return `Stored encrypted, ending in ${s.keyLast4 || '****'}. Leave empty to keep it.`
   if (s.keyFrom === 'config') return "The platform config's key is used. It is sent only to the provider and address set there."
   return 'No key is sent. Paste one to store it encrypted; only its last four characters are shown again.'
+}
+
+/** The key in force, in a few words on the page. */
+function keySummary(s: AiSettings): string {
+  if (s.keyStored) return `Stored encrypted, ending in ${s.keyLast4 || '****'}`
+  if (s.keyFrom === 'config') return "The platform config's key"
+  return 'None'
 }
 
 function where(s: AiSettings): string {
@@ -161,8 +169,11 @@ function ChatModels({ s }: { s: AiSettings }) {
   )
 }
 
-/** The form, started from the settings in force; remade after each save (key), so it shows what was stored. */
-function AIForm({ s }: { s: AiSettings }) {
+/**
+ * The form, started from the settings in force; remade after each save (key), so it shows what was stored.
+ * onDone is called once a save or a reset to the platform config went through; removing the key keeps it open.
+ */
+function AIForm({ s, onDone }: { s: AiSettings; onDone: () => void }) {
   const save = useSaveAISettings()
   const reset = useResetAISettings()
   const ids = { url: useId(), model: useId(), modelId: useId(), key: useId(), prov: useId() }
@@ -197,13 +208,16 @@ function AIForm({ s }: { s: AiSettings }) {
   }
   const modelChoice = customModel || !preset?.models.includes(model) ? CUSTOM : model
 
+  // A save remakes this form (key), and a mutation's own callbacks do not run
+  // once its component is gone: the promise still settles. A failure shows
+  // through save.isError.
   const submit = (e: FormEvent) => {
     e.preventDefault()
-    save.mutate({ ...fields, ...(apiKey ? { apiKey } : {}) }, { onSuccess: () => setApiKey('') })
+    save.mutateAsync({ ...fields, ...(apiKey ? { apiKey } : {}) }).then(onDone, () => {})
   }
 
   return (
-    <Card className="pad tok-form">
+    <div className="tok-form">
       <form onSubmit={submit} noValidate aria-label="AI settings">
         {(other.length > 0 || reset.isError) && (
           <div className="field">
@@ -291,12 +305,52 @@ function AIForm({ s }: { s: AiSettings }) {
             </Button>
           )}
           {s.overridden && (
-            <Button type="button" variant="ghost" disabled={reset.isPending} onClick={() => reset.mutate()}>
+            <Button type="button" variant="ghost" disabled={reset.isPending} onClick={() => reset.mutateAsync().then(onDone, () => {})}>
               Use the platform config
             </Button>
           )}
+          <DialogClose render={<Button type="button" variant="ghost" />}>Cancel</DialogClose>
         </div>
       </form>
+    </div>
+  )
+}
+
+/**
+ * The provider in force, on the page, and the button that opens its form in
+ * a dialog: an admin sets it once and seldom changes it.
+ */
+function ProviderCard({ s }: { s: AiSettings }) {
+  const [open, setOpen] = useState(false)
+  const address = addressOf(s.provider, s.baseURL)
+  const titleId = useId()
+  return (
+    <Card className="pad" role="region" aria-labelledby={titleId}>
+      <div className="row provider-head">
+        <h2 id={titleId} className="card-h">
+          AI provider
+        </h2>
+        <Button icon={Pencil} onClick={() => setOpen(true)}>
+          Change provider
+        </Button>
+      </div>
+      <dl className="kv">
+        <dt>Provider</dt>
+        <dd>{providerAt(address)?.label ?? 'Custom'}</dd>
+        <dt>API address</dt>
+        <dd className="mono">{address || 'None'}</dd>
+        <dt>Model</dt>
+        <dd className="mono">{s.model || 'None'}</dd>
+        <dt>API key</dt>
+        <dd>{keySummary(s)}</dd>
+      </dl>
+      <Dialog open={open} onOpenChange={setOpen}>
+        <DialogContent className="provider-dialog">
+          <DialogTitle className="provider-dialog-title">AI provider</DialogTitle>
+          <DialogDescription className="sub">Every AI feature and the coding agents use this at once.</DialogDescription>
+          <AIForm key={`${s.updatedAt ?? 'config'}-${s.keyFrom}`} s={s} onDone={() => setOpen(false)} />
+        </DialogContent>
+      </Dialog>
     </Card>
   )
 }
@@ -326,7 +380,7 @@ export function AdminAI() {
             {where(s)} Every AI feature and the coding agents use these at once. Each change is on the audit log, never the key.
           </p>
           <div className="section-sm">
-            <AIForm key={`${s.updatedAt ?? 'config'}-${s.keyFrom}`} s={s} />
+            <ProviderCard s={s} />
           </div>
           {(s.agent?.models?.length ?? 0) > 0 && <ChatModels key={`${s.agent?.updatedAt ?? 'config'}-${s.agent?.models?.join(',')}`} s={s} />}
         </>

@@ -32,6 +32,14 @@ const saved = {
   updatedAt: '2026-11-02T10:00:00Z',
 }
 
+/** Opens the provider form, which is in a dialog over the page. */
+async function openForm() {
+  await userEvent.click(await screen.findByRole('button', { name: 'Change provider' }))
+  return screen.findByRole('dialog', { name: 'AI provider' })
+}
+
+const closed = () => waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+
 async function pick(field: string, option: string) {
   await choose(screen.getByRole('combobox', { name: field }), option)
 }
@@ -50,14 +58,17 @@ describe('AI settings', () => {
     const m = api(fromConfig)
     renderApp('/settings/models')
     expect(await screen.findByText(/From the platform config/)).toBeTruthy()
+    await openForm()
     await pick('Provider', 'OpenRouter')
     expect((screen.getByLabelText('API address') as HTMLInputElement).value).toBe('https://openrouter.ai/api/v1')
     await pick('Model', 'anthropic/claude-sonnet-5.5')
     await userEvent.type(screen.getByLabelText('API key'), 'sk-test-4321')
     await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+    await closed()
     expect(await screen.findByText(/ending in 4321/)).toBeTruthy()
     const put = m.calls.find((c) => c.method === 'PUT')
     expect(put?.body).toEqual({ baseURL: 'https://openrouter.ai/api/v1', model: 'anthropic/claude-sonnet-5.5', apiKey: 'sk-test-4321' })
+    await openForm()
     expect((screen.getByLabelText('API key') as HTMLInputElement).value).toBe('')
     expect(document.body.textContent).not.toContain('sk-test-4321')
   })
@@ -66,6 +77,7 @@ describe('AI settings', () => {
     const m = api(fromConfig)
     renderApp('/settings/models')
     await screen.findByText(/From the platform config/)
+    await openForm()
     await pick('Provider', 'Custom')
     const url = screen.getByLabelText('API address')
     await userEvent.clear(url)
@@ -82,6 +94,7 @@ describe('AI settings', () => {
     const m = api(fromConfig)
     renderApp('/settings/models')
     await screen.findByText(/From the platform config/)
+    await openForm()
     expect(screen.getByRole('combobox', { name: 'Provider' }).textContent).toContain('Anthropic')
     expect(screen.getByRole('combobox', { name: 'Model' }).textContent).toBe('claude-opus-5-5')
     await pick('Model', 'claude-sonnet-5-5')
@@ -93,6 +106,7 @@ describe('AI settings', () => {
   it('asks for the key again when the address moves to another server', async () => {
     api(saved)
     renderApp('/settings/models')
+    await openForm()
     expect(await screen.findByText(/ending in 4321\. Leave empty to keep it/)).toBeTruthy()
     await pick('Provider', 'OpenRouter')
     expect(screen.getByText(/another server.*ending in 4321.*Paste the key for it/)).toBeTruthy()
@@ -103,6 +117,7 @@ describe('AI settings', () => {
     const m = api(saved)
     renderApp('/settings/models')
     expect(await screen.findByText(/ending in 4321/)).toBeTruthy()
+    await openForm()
     expect((screen.getByLabelText('API address') as HTMLInputElement).value).toBe('https://router.example.com/api/v1')
     const model = screen.getByLabelText('Model id')
     await userEvent.clear(model)
@@ -110,7 +125,9 @@ describe('AI settings', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Save' }))
     await vi.waitFor(() => expect(m.count('PUT', '/api/admin/ai')).toBe(1))
     expect(m.calls.find((c) => c.method === 'PUT')?.body).toEqual({ baseURL: 'https://router.example.com/api/v1', model: 'vendor/model-b' })
+    await closed()
 
+    await openForm()
     await userEvent.type(screen.getByLabelText('API key'), 'sk-new-9999')
     await userEvent.click(screen.getByRole('button', { name: 'Save' }))
     await vi.waitFor(() => expect(m.count('PUT', '/api/admin/ai')).toBe(2))
@@ -120,6 +137,7 @@ describe('AI settings', () => {
   it('removes the stored key', async () => {
     const m = api(saved, () => ({ ...saved, keyStored: false, keyLast4: '', keyFrom: 'none' }))
     renderApp('/settings/models')
+    await openForm()
     await userEvent.click(await screen.findByRole('button', { name: 'Remove key' }))
     await vi.waitFor(() => expect(m.count('PUT', '/api/admin/ai')).toBe(1))
     const body = m.calls.find((c) => c.method === 'PUT')?.body as Record<string, unknown>
@@ -132,8 +150,28 @@ describe('AI settings', () => {
   it('goes back to the platform config', async () => {
     const m = api(saved)
     renderApp('/settings/models')
+    await openForm()
     await userEvent.click(await screen.findByRole('button', { name: 'Use the platform config' }))
     await vi.waitFor(() => expect(m.count('DELETE', '/api/admin/ai')).toBe(1))
+    await closed()
+  })
+
+  it('shows the provider in force on the page, and changes it only in the dialog', async () => {
+    const m = api(saved)
+    renderApp('/settings/models')
+    const summary = await screen.findByRole('region', { name: 'AI provider' })
+    expect(within(summary).getByText('Custom')).toBeTruthy()
+    expect(within(summary).getByText('https://router.example.com/api/v1')).toBeTruthy()
+    expect(within(summary).getByText('vendor/model-a')).toBeTruthy()
+    expect(within(summary).getByText(/Stored encrypted, ending in 4321/)).toBeTruthy()
+    expect(screen.queryByLabelText('API address')).toBeNull()
+    // Escape leaves the form without saving.
+    const dialog = await openForm()
+    await userEvent.clear(within(dialog).getByLabelText('Model id'))
+    await userEvent.keyboard('{Escape}')
+    await closed()
+    expect(m.count('PUT', '/api/admin/ai')).toBe(0)
+    expect(within(summary).getByText('vendor/model-a')).toBeTruthy()
   })
 
   it('shows the field the server refused', async () => {
@@ -146,11 +184,13 @@ describe('AI settings', () => {
       },
     })
     renderApp('/settings/models')
+    await openForm()
     const url = await screen.findByLabelText('API address')
     await userEvent.clear(url)
     await userEvent.type(url, 'http://llm.example.com')
     await userEvent.click(screen.getByRole('button', { name: 'Save' }))
     expect(await screen.findByText('Give the https address of the provider.')).toBeTruthy()
+    expect(screen.getByRole('dialog', { name: 'AI provider' })).toBeTruthy()
   })
 
   const agent = (over: object = {}) => ({
