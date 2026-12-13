@@ -1077,6 +1077,7 @@ describe('a conversation that goes wrong, or is reloaded mid-reply', () => {
   it.each([
     ['too many replies at once', { status: 429, body: { title: 'Too many conversations are replying at once. Wait for one to finish, then try again.', reason: 'ChatTooMany' } }, /Too many conversations/],
     ['pi failed', { status: 502, body: { title: 'Your chat app did not answer. Try again in a moment.', reason: 'ChatUnavailable' } }, /did not answer/],
+    ['a field is refused', { status: 422, body: { title: 'Unprocessable Entity', detail: 'Something in this form is not valid. Check it and try again.', errors: [{ location: 'body.images', message: 'Send at most 4 images, each one of the message\'s files and a PNG, JPEG, GIF or WebP image.' }] } }, /Send at most 4 images/],
     ['the model refused', sse({ type: 'start', messageId: 'm1' }, { type: 'error', errorText: 'The model refused: rate limit reached.' }), /rate limit reached/],
     ['pi stopped mid-reply', sse({ type: 'start', messageId: 'm1' }, { type: 'error', errorText: 'Pi stopped before the reply was finished.' }), /Pi stopped before/],
   ])('says so when %s, and tries again on ask', async (_, first, words) => {

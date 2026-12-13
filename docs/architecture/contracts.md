@@ -301,8 +301,8 @@ What each promoted component contract promises today, in the code as it is now. 
 
 ### Landlock grants in `agent-lock.sh` (implicit)
 **Owner:** `pod/files/agents` · **Consumers:** coding agents (verified: `rg -n '\.javo/envs|--ro' pod/files/agents/agent-lock.sh`)
-**Promises:** agents may read and run `~/.javo/envs`, and `/opt/envs` when it exists, and never write either. Landlock grants only add up, so the `envs` volume is never placed under a read-write grant such as `/scratch`.
-**Errors:** a grant for a path that does not exist is skipped.
+**Promises:** agents may read and run `~/.javo/envs`, and `/opt/envs` when it exists, and never write either. Landlock grants only add up, so the `envs` volume is never placed under a read-write grant such as `/scratch`. A chat app (template kind `chat`) may also read and write `~/chat-uploads`, which its lock makes when missing (`--rw-make`, from `kindGrants` in `internal/controller/workspace/landlock.go`), so pi reads uploads and the bridge saves a document's text beside them; apps the chat app's pi makes do not get it. The chat bridge never opens the home itself: it opens the folder a file is in after checking each folder on the way is not a link.
+**Errors:** a grant for a path that does not exist is skipped. A `--rw-make` folder that is a link stops the agent from starting.
 **Since:** 2026-12-02 (nebari-dev/tapas#25)
 
 ### Safe-to-evict annotation value (implicit)

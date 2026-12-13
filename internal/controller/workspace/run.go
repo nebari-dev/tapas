@@ -53,7 +53,7 @@ func (p Platform) RunOf(app *model.App, t *model.Template) (Run, error) {
 	// An app a coding agent made starts in that agent's lock, which is
 	// not the app's to show.
 	if locksAgent(t, p.LockAgents) && app.MadeBy == "" {
-		run.Command = containerPlaces.lockAgent(app, run.Command)
+		run.Command = containerPlaces.lockAgent(app, t, run.Command)
 	}
 	if t.Spec.UserImage {
 		run.Image = app.Image

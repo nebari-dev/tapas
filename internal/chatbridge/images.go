@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"path"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -48,8 +49,9 @@ type imageError struct {
 func (e *imageError) Error() string { return e.msg }
 
 // readImages reads the images paths name, relative to home, for pi. A path
-// must stay in home, links too, and name an image file of at most
-// MaxImageBytes.
+// must stay in home, not through a link, and name an image file of at most
+// MaxImageBytes. Each is read from its own folder (openFolder): the chat
+// app's lock keeps the home itself closed.
 func readImages(home string, paths []string) ([]promptImage, error) {
 	if len(paths) == 0 {
 		return nil, nil
@@ -61,21 +63,12 @@ func readImages(home string, paths []string) ([]promptImage, error) {
 	if home == "" {
 		return nil, invalid
 	}
-	root, err := os.OpenRoot(home)
-	if err != nil {
-		return nil, invalid
-	}
-	defer root.Close()
 	out := make([]promptImage, 0, len(paths))
 	for _, p := range paths {
-		if p == "" || !filepath.IsLocal(p) {
+		if p == "" || !filepath.IsLocal(p) || path.Clean(filepath.ToSlash(p)) != filepath.ToSlash(p) {
 			return nil, invalid
 		}
-		// Not through a link: the file a message names is the one sent.
-		if fi, err := root.Lstat(p); err != nil || !fi.Mode().IsRegular() {
-			return nil, invalid
-		}
-		data, err := readImage(root, p)
+		data, err := readFrom(home, filepath.ToSlash(p))
 		if err != nil {
 			return nil, err
 		}
@@ -86,6 +79,20 @@ func readImages(home string, paths []string) ([]promptImage, error) {
 		out = append(out, promptImage{Type: "image", Data: base64.StdEncoding.EncodeToString(data), MimeType: mime})
 	}
 	return out, nil
+}
+
+// readFrom reads image p of home from its own folder, not through a link:
+// the file a message names is the one sent.
+func readFrom(home, p string) ([]byte, error) {
+	root, name, err := openFolder(home, p)
+	if err != nil {
+		return nil, &imageError{http.StatusBadRequest, CodeImageInvalid, "Each image must be a PNG, JPEG, GIF or WebP file in your home folder."}
+	}
+	defer root.Close()
+	if fi, err := root.Lstat(name); err != nil || !fi.Mode().IsRegular() {
+		return nil, &imageError{http.StatusBadRequest, CodeImageInvalid, "Each image must be a PNG, JPEG, GIF or WebP file in your home folder."}
+	}
+	return readImage(root, name)
 }
 
 func readImage(root *os.Root, p string) ([]byte, error) {
