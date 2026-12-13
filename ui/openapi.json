@@ -30,7 +30,7 @@
         "properties": {
           "agent": {
             "$ref": "#/components/schemas/AISettingsAgentStruct",
-            "description": "The models the coding agents and the chat use. Only the platform config sets them."
+            "description": "The models the coding agents and the chat use"
           },
           "baseURL": {
             "description": "The provider's address in force; empty is the provider's own",
@@ -90,8 +90,12 @@
       "AISettingsAgentStruct": {
         "additionalProperties": false,
         "properties": {
+          "config": {
+            "$ref": "#/components/schemas/ConfigStruct",
+            "description": "The platform config's models, which apply when none are saved here"
+          },
           "imageModels": {
-            "description": "Those of models that take images (ai.agent.imageModels)",
+            "description": "Those of models that take images",
             "items": {
               "type": "string"
             },
@@ -101,7 +105,7 @@
             ]
           },
           "models": {
-            "description": "The coding agents' and the chat's models in force, the default first (ai.agent.model or the model in force, then ai.agent.models); empty while agents have no model here",
+            "description": "The coding agents' and the chat's models in force, the default first; empty while agents have no model here",
             "items": {
               "type": "string"
             },
@@ -109,11 +113,21 @@
               "array",
               "null"
             ]
+          },
+          "overridden": {
+            "description": "The models were saved here (PUT /api/admin/ai/agent); false: the platform config's",
+            "type": "boolean"
+          },
+          "updatedAt": {
+            "format": "date-time",
+            "type": "string"
           }
         },
         "required": [
           "models",
-          "imageModels"
+          "imageModels",
+          "overridden",
+          "config"
         ],
         "type": "object"
       },
@@ -599,6 +613,42 @@
           "template",
           "templateName",
           "available"
+        ],
+        "type": "object"
+      },
+      "AiModelsInputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "imageModels": {
+            "description": "Those of model and models that take images: the chat sends them a message's images",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 50,
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "model": {
+            "description": "The default model: new conversations and coding agents start on it",
+            "maxLength": 200,
+            "type": "string"
+          },
+          "models": {
+            "description": "The other models people may pick in the chat, and agents may ask for",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 49,
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "model"
         ],
         "type": "object"
       },
@@ -1711,6 +1761,36 @@
         },
         "required": [
           "connector"
+        ],
+        "type": "object"
+      },
+      "ConfigStruct": {
+        "additionalProperties": false,
+        "properties": {
+          "imageModels": {
+            "description": "ai.agent.imageModels among them",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "models": {
+            "description": "ai.agent.model (or the model in force) then ai.agent.models",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "models",
+          "imageModels"
         ],
         "type": "object"
       },
@@ -5316,6 +5396,45 @@
         ],
         "type": "object"
       },
+      "ProviderModel": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "images": {
+            "description": "Whether it takes images, as the provider says; absent when the provider does not say",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "type": "object"
+      },
+      "ProviderModelsOutputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "error": {
+            "description": "Why the provider's models could not be listed; models is empty then",
+            "type": "string"
+          },
+          "models": {
+            "description": "The provider's models, by id",
+            "items": {
+              "$ref": "#/components/schemas/ProviderModel"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "models"
+        ],
+        "type": "object"
+      },
       "ReasonCopy": {
         "additionalProperties": false,
         "properties": {
@@ -7795,6 +7914,140 @@
         ]
       }
     },
+    "/api/admin/ai/agent": {
+      "delete": {
+        "operationId": "adminResetAIModels",
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Go back to the platform config's chat models (platform admins)",
+        "tags": [
+          "admin"
+        ]
+      },
+      "put": {
+        "description": "Used in place of the platform config's ai.agent.model, ai.agent.models and ai.agent.imageModels, while the provider and key stay as they are. The chat and the gateway use a change at once; an agent app gets it when it restarts. Each change is on the audit log.",
+        "operationId": "adminSetAIModels",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AiModelsInputBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AISettings"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Set the chat's and the coding agents' models (platform admins)",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
     "/api/admin/ai/ask": {
       "post": {
         "operationId": "askAdmin",
@@ -7868,6 +8121,75 @@
           }
         },
         "summary": "Platform admins: ask about the report; the answer cites its rows and changes nothing",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/admin/ai/models": {
+      "get": {
+        "description": "Read from the provider's /models with the key in force, and kept for five minutes. A provider that does not answer is said in error, with no models.",
+        "operationId": "adminListProviderModels",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProviderModelsOutputBody"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "The models the provider in force lists (platform admins)",
         "tags": [
           "admin"
         ]

@@ -101,18 +101,13 @@ type Reconciler struct {
 	// Envs is where and how those environments are installed (Options of
 	// internal/pixienv); the zero value installs them in the home.
 	Envs pixienv.Options
-	// AgentModel is the admin's model for coding-agent apps in force
-	// (config.AICfg.AgentModel of the AI settings in force, read at each
-	// pod build); "" while it is off, and nil is always off. Then an agent
-	// app gets its owner's own model, if they set one.
-	AgentModel func(ctx context.Context) (string, error)
-	// AgentModels is the other models the admin allows agents to ask for
-	// (ai.agent.models). An agent app on the admin's model is told them, so
-	// the chat can switch among them.
-	AgentModels []string
-	// AgentImageModels is the agent models that take images
-	// (ai.agent.imageModels); an agent app is told which of its models do.
-	AgentImageModels []string
+	// Agent is the admin's models for coding-agent apps in force
+	// (aisettings.AgentModelsOf: the platform config's ai.agent, or the
+	// models saved on Settings > Models), read at each pod build. Model ""
+	// is off, and nil is always off; then an agent app gets its owner's own
+	// model, if they set one. An agent app on the admin's model is told the
+	// others, so the chat can switch among them, and which take images.
+	Agent func(ctx context.Context) (model.AgentSet, error)
 	// NebiURL is Nebi's address as apps reach it, set while the platform's
 	// Nebi integration is on: apps whose template asks for it then get
 	// their owner's Nebi token (WithNebi). Empty gives no app Nebi.

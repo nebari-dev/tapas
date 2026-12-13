@@ -316,6 +316,11 @@ const (
 	MsgChatFileInvalid        MessageCode = "ChatFileInvalid"
 	MsgChatImageInvalid       MessageCode = "ChatImageInvalid"
 	MsgChatTextNotRead        MessageCode = "ChatTextNotRead"
+	MsgAIModelsNoAgents       MessageCode = "AIModelsNoAgents"
+	MsgAIModelsModel          MessageCode = "AIModelsModel"
+	MsgAIModelsTooMany        MessageCode = "AIModelsTooMany"
+	MsgAIModelsImages         MessageCode = "AIModelsImages"
+	MsgAIModelsNoList         MessageCode = "AIModelsNoList"
 	MsgChatTextAppOutdated    MessageCode = "ChatTextAppOutdated"
 	MsgChatImageTooLarge      MessageCode = "ChatImageTooLarge"
 	MsgChatImagesNoRoom       MessageCode = "ChatImagesNoRoom"
@@ -810,6 +815,11 @@ var messages = map[MessageCode]string{
 	MsgChatFileInvalid:        "Name each file by its path in your home folder, such as data/sales.csv, on one line.",
 	MsgChatImageInvalid:       "Send at most 4 images, each one of the message's files and a PNG, JPEG, GIF or WebP image.",
 	MsgChatTextNotRead:        "The text was not read now. Pi can still open the file.",
+	MsgAIModelsNoAgents:       "The coding agents and the chat have no models here: they need an OpenAI-compatible provider with ai.agent on.",
+	MsgAIModelsModel:          "Give a model id of at most 200 characters, without spaces at either end or line breaks.",
+	MsgAIModelsTooMany:        "Allow at most 50 models.",
+	MsgAIModelsImages:         "A model that takes images must be one of the models allowed.",
+	MsgAIModelsNoList:         "The provider did not list its models. Type a model id instead.",
 	MsgChatTextAppOutdated:    "The text was not read: restart the chat app so it reads documents. Pi can still open the file.",
 	MsgChatImageTooLarge:      "This image is larger than 5 MiB, the most the model can see. Send it without showing it to the model, and pi gets it by path.",
 	MsgChatImagesNoRoom:       "This conversation has no room for more images: the model gets the whole conversation, images too, with each message. Start a new chat to send them, or send them without showing them to the model.",

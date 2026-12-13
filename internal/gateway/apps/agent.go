@@ -33,6 +33,10 @@ type AgentConfig struct {
 	More []string
 	// Images is the agent models that take images (ai.agent.imageModels).
 	Images []string
+	// Set, when set, is the agent models in force read per request (the
+	// AI settings, with the models saved on Settings > Models): it takes
+	// the place of More and Images.
+	Set func(ctx context.Context) model.AgentSet
 	// Template is the template "Build with pi" starts.
 	Template string
 }
@@ -47,7 +51,15 @@ func (c AgentConfig) model(ctx context.Context) string {
 // Models is the models a person on the admin's model may choose from: the
 // agent model in force first, then More. Nil while that is off.
 func (c AgentConfig) Models(ctx context.Context) []string {
-	return model.AgentModels(c.model(ctx), c.More)
+	return c.set(ctx).All()
+}
+
+// set is the agent models in force: Set's, or Model's with More and Images.
+func (c AgentConfig) set(ctx context.Context) model.AgentSet {
+	if c.Set != nil {
+		return c.Set(ctx)
+	}
+	return model.NewAgentSet(c.model(ctx), c.More, c.Images)
 }
 
 // AgentStatus says where the caller's agents get their model.
@@ -202,12 +214,11 @@ func (s *Workspaces) agentStatus(ctx context.Context) (AgentStatus, error) {
 			own = store.AgentSetting{}
 		}
 	}
-	platform := c.model(ctx)
-	st.Mode = model.AgentMode(platform, own.Owner != "")
+	platform := c.set(ctx)
+	st.Mode = model.AgentMode(platform.Model, own.Owner != "")
 	switch st.Mode {
 	case model.AgentModePlatform:
-		st.Model, st.Models = platform, c.Models(ctx)
-		st.ImageModels = model.AgentImageModels(st.Models, c.Images)
+		st.Model, st.Models, st.ImageModels = platform.Model, platform.All(), platform.Images
 	case model.AgentModeOwn:
 		st.Model, st.BaseURL = own.Model, own.BaseURL
 	}

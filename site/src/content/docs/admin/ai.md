@@ -39,9 +39,19 @@ kubectl -n javo-system create secret generic javo-ai --from-file=api-key=./api-k
 - The daily allowance counts every token a call really uses. Each attempt (a call and its one retry) first reserves the most it can cost (a token per byte sent, the provider's framing and the whole output allowance) and is not sent when that does not fit in what is left, so a call never takes the day past the allowance. What an attempt did not use is given back.
 - When a platform admin explains another person's app, the fixes it proposes act on that person's app, and approving re-checks that the admin may still manage it. The admin does not see what was sent (only the owner does), and the owner's secrets go to the model as `[redacted]` without their names.
 
-## Change it in Settings > AI
+## Change it in Settings > Models
 
-With AI on, platform admins set an OpenAI-compatible address, the model and the API key in **Settings > AI**, without a Helm upgrade. What is saved there is used in place of `ai.provider`, `ai.baseURL`, `ai.model` and the key from `ai.apiKeySecret`; with nothing saved, the Helm values apply as they are. **Use the platform config** removes what was saved. `ai.enabled`, `features`, `timeout`, the allowance and the `agent` settings stay in Helm. Under the form, **Chat models** lists the models people pick among in the chat, the default first, and says which see images (`ai.agent.models` and `ai.agent.imageModels`); it shows them and does not change them.
+With AI on, platform admins set an OpenAI-compatible address, the model and the API key in **Settings > Models** (once **Settings > AI**, whose address still leads there), without a Helm upgrade. What is saved there is used in place of `ai.provider`, `ai.baseURL`, `ai.model` and the key from `ai.apiKeySecret`; with nothing saved, the Helm values apply as they are. **Use the platform config** removes what was saved. `ai.enabled`, `features`, `timeout` and the allowance stay in Helm.
+
+### Chat models
+
+Under the form, **Chat models** is the models people pick among in the chat, which the coding agents may use too. It needs an OpenAI-compatible provider with `ai.agent` on.
+
+- The list starts from `ai.agent.model` (or `ai.model`), `ai.agent.models` and `ai.agent.imageModels`. **Save models** stores it in their place; the provider, address and key stay as they are. **Use the platform config's models** goes back to the Helm lists.
+- **Add a model** offers the models the provider lists at its `/models`, read with the key in force and kept for five minutes. A provider that does not list them says so, and you type a model id instead.
+- The radio button picks the default: new conversations and coding agents start on it.
+- Where the provider says which models take images, as OpenRouter does, the list shows **Sees images** or **Text only**. For a model it says nothing of, tick **Sees images** yourself: the chat sends a message's images only to a model marked so.
+- The chat and the gateway use a change at once. An agent app gets it when it restarts. Each save and reset is on the audit log as `ai.models.update` or `ai.models.reset`.
 
 - **Provider** fills the address with a provider's OpenAI-compatible endpoint: Anthropic (Claude) `https://api.anthropic.com/v1/`, OpenAI `https://api.openai.com/v1`, OpenRouter `https://openrouter.ai/api/v1`, Google Gemini `https://generativelanguage.googleapis.com/v1beta/openai/`, Mistral `https://api.mistral.ai/v1`, Groq `https://api.groq.com/openai/v1`, Together AI `https://api.together.ai/v1`, DeepSeek `https://api.deepseek.com` or xAI `https://api.x.ai/v1`. **Custom** takes any address. **Model** lists popular models of the chosen provider (OpenRouter's carry the provider prefix, such as `anthropic/claude-sonnet-5.5`); **Custom** takes any model id. The lists live in `ui/src/features/settings/admin/aiProviders.ts`.
 - Every address saved here is spoken to as an OpenAI-compatible server, also when Helm sets `provider: anthropic` (which keeps working from Helm). With such a config, the page starts at Anthropic's OpenAI-compatible address.

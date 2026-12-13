@@ -35,9 +35,9 @@ func plainEnv(pod *corev1.Pod, name string) (string, bool) {
 func TestAgentAppGetsThePlatformModel(t *testing.T) {
 	t.Parallel()
 	fx := newEnv(t, func(r *Reconciler) {
-		r.AgentModel = func(context.Context) (string, error) { return "admin/model", nil }
-		r.AgentModels = []string{"fast/model", "admin/model"}
-		r.AgentImageModels = []string{"fast/model", "admin/model", "not/allowed"}
+		r.Agent = func(context.Context) (model.AgentSet, error) {
+			return model.NewAgentSet("admin/model", []string{"fast/model", "admin/model"}, []string{"fast/model", "admin/model", "not/allowed"}), nil
+		}
 	})
 	fx.newAgentTemplate(t, "pi-plat")
 	alice := fx.signedIn(t, "alice-plat")
