@@ -19,6 +19,7 @@ import (
 
 type myConnector struct {
 	ID, Slug, Name, Status, ConnectURL, ConnectedAt, CatalogID string
+	State, StateSince                                          string
 	Connected                                                  bool
 	Tools                                                      []struct{ Name, Mode string }
 }

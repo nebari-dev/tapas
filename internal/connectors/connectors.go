@@ -99,8 +99,10 @@ const (
 	// ClientUnverified: it could not be asked (no token endpoint known
 	// before the first sign-in, unreachable) or gave another answer.
 	ClientUnverified = "unverified"
-	// ClientRejected: it refused the client id and secret (invalid_client),
-	// at a sign-in. A save it refuses is not stored.
+	// ClientRejected: it refused the client id and secret (invalid_client)
+	// at a sign-in, or refused every connection's refresh (two or more) for
+	// the client. A warning for admins only; a save it refuses is not
+	// stored.
 	ClientRejected = "rejected"
 )
 

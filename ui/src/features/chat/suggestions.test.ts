@@ -12,6 +12,7 @@ const connector = (over: Partial<MyConnector>): MyConnector => ({
   name: 'GitHub',
   connected: true,
   status: 'active',
+  state: 'connected',
   connectUrl: '/settings/connections',
   tools: [{ name: 'github__list_issues', mode: 'read' }],
   ...over,

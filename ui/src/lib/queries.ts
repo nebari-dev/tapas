@@ -2,6 +2,7 @@ import { QueryClient, useMutation, useQuery, useQueryClient } from '@tanstack/re
 import { useEffect, useMemo, useRef } from 'react'
 import {
   authOptions,
+  checkConnection,
   completeConnectorSignIn,
   connectConnector,
   disconnectConnector,
@@ -71,6 +72,7 @@ import {
   type SecretView,
   type MemoryView,
   type LaunchBody,
+  type MyConnector,
   type PreviewsBody,
   type SharingInputBody,
   type TokenBody,
@@ -821,6 +823,16 @@ export function useDisconnectAccount() {
       await disconnectConnector({ path: { id }, throwOnError: true })
     },
     onSettled: () => void qc.invalidateQueries({ queryKey: keys.myConnectors }),
+  })
+}
+
+/** Check the person's connection with its vendor now; the row takes the state the check found. */
+export function useCheckConnection() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: async (id: string) => (await checkConnection({ path: { id }, throwOnError: true })).data.connector,
+    onSuccess: (checked) =>
+      qc.setQueryData<MyConnector[]>(keys.myConnectors, (list) => list?.map((c) => (c.id === checked.id ? checked : c))),
   })
 }
 
