@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -592,7 +593,8 @@ func (r *Reconciler) platform() Platform {
 // covers: it has another fingerprint, so turning the lock on or off
 // replaces the running agents, once, and no other app. The folders its
 // owner added are part of that command (lockGrants), so a change of them
-// replaces the agent too. With the lock off it is LayoutFingerprint itself.
+// replaces the agent too, as do the folders the platform opens to its
+// template (kindGrants). With the lock off it is LayoutFingerprint itself.
 //
 // An app a coding agent made (app.MadeBy, maker the agent) has another
 // fingerprint than the same app made by its owner, lock on or off: it is
@@ -609,9 +611,9 @@ func (r *Reconciler) layoutFingerprint(app *model.App, t *model.Template, layout
 	case as == nil:
 		more += " landlock, its agent gone"
 	case app.MadeBy != "":
-		more += " landlock" + strings.Join(containerPlaces.lockAgent(as, nil), "\x00")
+		more += " landlock" + strings.Join(containerPlaces.lockAgent(as, nil, nil), "\x00")
 	default:
-		more += " landlock" + strings.Join(containerPlaces.lockGrants(as), "\x00")
+		more += " landlock" + strings.Join(slices.Concat(containerPlaces.lockGrants(as), containerPlaces.kindGrants(t)), "\x00")
 	}
 	if more == "" {
 		return fp

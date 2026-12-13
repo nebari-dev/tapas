@@ -67,11 +67,15 @@ function textOf(m: UIMessage | undefined): string {
   return (m?.parts ?? []).flatMap((p) => (p.type === 'text' ? [p.text] : [])).join('')
 }
 
-/** The words a failed send or load shows: the gateway's problem title when it sent one. */
+/**
+ * The words a failed send or load shows: the gateway's problem when it sent
+ * one, by the first field it refused when it names one (its detail then only
+ * says that something was not valid).
+ */
 function errorWords(err: Error): string {
   try {
-    const body = JSON.parse(err.message) as { title?: string; detail?: string }
-    return body.detail || body.title || err.message
+    const body = JSON.parse(err.message) as { title?: string; detail?: string; errors?: { message?: string }[] }
+    return body.errors?.[0]?.message || body.detail || body.title || err.message
   } catch {
     return err.message || 'Something went wrong. Try again.'
   }

@@ -92,14 +92,23 @@ func (b *Bridge) extract(w http.ResponseWriter, r *http.Request) {
 		bad()
 		return
 	}
-	root, err := os.OpenRoot(b.cfg.Home)
-	if err != nil {
-		writeError(w, http.StatusInternalServerError, CodePiFailed, "The home folder could not be opened.")
+	// From the upload's own folder, as the chat app's lock keeps the home
+	// itself closed, and not through a link: the file read is the one
+	// uploaded.
+	root, name, err := openFolder(b.cfg.Home, p)
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+		writeError(w, http.StatusNotFound, CodeNotFound, "There is no such file.")
+		return
+	case errors.Is(err, errLinked):
+		bad()
+		return
+	case err != nil:
+		writeError(w, http.StatusInternalServerError, CodePiFailed, "The upload's folder could not be opened.")
 		return
 	}
 	defer root.Close()
-	// Not through a link: the file read is the one uploaded.
-	fi, err := root.Lstat(p)
+	fi, err := root.Lstat(name)
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
 		writeError(w, http.StatusNotFound, CodeNotFound, "There is no such file.")
@@ -116,14 +125,14 @@ func (b *Bridge) extract(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), b.cfg.ExtractTimeout)
 	defer cancel()
-	text, truncated, err := b.readText(ctx, root, p, fi.Size())
+	text, truncated, err := b.readText(ctx, root, name, fi.Size())
 	if err == nil && strings.TrimSpace(text) == "" {
 		err = errNoText
 	}
 	if err == nil {
 		var saved string
-		if saved, err = saveText(root, p, text); err == nil {
-			writeJSON(w, http.StatusOK, ExtractResult{Text: saved, Truncated: truncated})
+		if saved, err = saveText(root, name, text); err == nil {
+			writeJSON(w, http.StatusOK, ExtractResult{Text: path.Join(path.Dir(p), saved), Truncated: truncated})
 			return
 		}
 		b.cfg.Log.Error("save a document's text", "err", err)
