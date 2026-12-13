@@ -133,6 +133,16 @@ func chatFixture(t *testing.T, objs ...any) (*apitest.Fixture, map[string]*fakeB
 // is set.
 func chatFixtureWith(t *testing.T, agent *apps.AgentConfig, objs ...any) (*apitest.Fixture, map[string]*fakeBridge) {
 	t.Helper()
+	return chatFixtureOpts(t, func(o *apitest.Options) {
+		if agent != nil {
+			o.Agent = *agent
+		}
+	}, objs...)
+}
+
+// chatFixtureOpts is chatFixture with options set by opts.
+func chatFixtureOpts(t *testing.T, opts func(*apitest.Options), objs ...any) (*apitest.Fixture, map[string]*fakeBridge) {
+	t.Helper()
 	alice, bob := apitest.LocalAlice(), "bob-1"
 	bridges := map[string]*fakeBridge{alice: newFakeBridge(t, alice), bob: newFakeBridge(t, bob)}
 	addr := func(_ context.Context, ref workload.Ref, port int32) (string, error) {
@@ -147,9 +157,7 @@ func chatFixtureWith(t *testing.T, agent *apps.AgentConfig, objs ...any) (*apite
 	}
 	objs = append([]any{chatTemplate(), chatApp(alice, "chat", "Running"), chatApp(bob, "chat", "Running")}, objs...)
 	o := apitest.Options{AppAddr: addr}
-	if agent != nil {
-		o.Agent = *agent
-	}
+	opts(&o)
 	return apitest.New(t, o, objs...), bridges
 }
 

@@ -18,6 +18,19 @@ Home is a chat with pi, the same coding agent as the pi coding agent app, with t
 - Reloading the page while a reply streams, or losing the connection, does not lose the reply: pi goes on, and the chat shows what pi wrote so far and follows the rest.
 - **Build with Pi**, beside the empty box, takes what you typed and starts a pi coding agent app instead, so you can watch pi work in a terminal. It is also in New app and the search palette.
 
+## Files
+
+Add files to a message with **+** beside the message box: **Upload from your computer**, or **Choose from your home folder**. You can also drop files on the box, or paste them into it. A message takes up to 10 files.
+
+- An upload is saved in your home folder, in `chat-uploads/<conversation id>/`, as soon as you add it. Each file shows how far it is; one that fails says why, with a button to try again. **Send** waits until every file is in.
+- Pi gets each file by its path in your home folder, listed after your message, and opens it with its own tools when it needs it. A large file does not fill the prompt: pi reads what it needs.
+- A file keeps its name, without anything before its last slash and without leading dots. A name already taken in the conversation's folder gets a number (`report-1.pdf`). Nothing is replaced, and an upload is never executable.
+- One file may be up to 25 MiB, unless your admin set another limit, and must fit in your home folder's space. Either one says so when a file is too large.
+- A sent message shows its files under its text, also after a reload. Each opens in a new tab.
+- Deleting a conversation deletes its uploads. Files you chose from your home folder stay where they are.
+
+Pi reads a file the way it reads any file in your home folder, and it runs its tool calls without asking. A file can hold instructions pi may follow, so add only files you trust, as you would put in your home folder. A change through Tapas or a connector still waits for your approval.
+
 Everything Home used to show is on the **Apps** page: what needs your attention, the running count, storage notices, your apps and **Try a sample**. The Apps item in the sidebar counts what needs you. Jobs are on the **Jobs** page.
 
 ## Your chat app
@@ -54,6 +67,15 @@ curl -N -H "Authorization: Bearer $JAVO_TOKEN" -H 'Content-Type: application/jso
 curl -H "Authorization: Bearer $JAVO_TOKEN" https://javo.example.com/api/chat/conversations/$id
 ```
 
-The reply streams as the AI SDK's UI message stream. `POST .../stop` stops a reply, `GET /api/chat/conversations` lists your conversations, and `GET /api/chat/status` says whether you may chat and what state your chat app is in.
+To send a file, upload it first with `PUT /api/chat/conversations/$id/uploads?name=<file name>` (the file as the body, with its size in `Content-Length`), then name the path it answers in the message's `files`:
+
+```sh
+path=$(curl -s -X PUT -H "Authorization: Bearer $JAVO_TOKEN" -H 'Content-Type: application/octet-stream' \
+  --data-binary @sales.csv "https://javo.example.com/api/chat/conversations/$id/uploads?name=sales.csv" | jq -r .path)
+curl -N -H "Authorization: Bearer $JAVO_TOKEN" -H 'Content-Type: application/json' \
+  -d "{\"text\":\"Chart this by month\",\"files\":[\"$path\"]}" https://javo.example.com/api/chat/conversations/$id/messages
+```
+
+`files` may also name any file of your home folder by its path there. The reply streams as the AI SDK's UI message stream. `POST .../stop` stops a reply, `GET /api/chat/conversations` lists your conversations, and `GET /api/chat/status` says whether you may chat and what state your chat app is in.
 
 A reply goes on when the request that sent it ends. While it streams, the conversation's `replying` is true and its messages end with the one it answers; `GET .../stream` follows the reply from its start, and answers 204 when nothing is streaming. Errors carry a `reason` (`ChatNotRunning`, `ChatNoApp`, `ChatBusy`, `ChatTooMany` and so on) besides their title.

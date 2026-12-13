@@ -309,6 +309,11 @@ const (
 	MsgChatAppExists          MessageCode = "ChatAppExists"      // arg: the display name of the person's chat app
 	MsgChatModelNotAllowed    MessageCode = "ChatModelNotAllowed"
 	MsgChatModelUnavailable   MessageCode = "ChatModelUnavailable"
+	MsgChatUploadTooLarge     MessageCode = "ChatUploadTooLarge" // arg: the limit, as "25 MiB"
+	MsgChatUploadHomeFull     MessageCode = "ChatUploadHomeFull"
+	MsgChatUploadNoLength     MessageCode = "ChatUploadNoLength"
+	MsgChatUploadFolderBad    MessageCode = "ChatUploadFolderBad"
+	MsgChatFileInvalid        MessageCode = "ChatFileInvalid"
 	MsgAgentNeedsPerson       MessageCode = "AgentNeedsPerson"
 	MsgAgentBrowserOnly       MessageCode = "AgentBrowserOnly"
 	MsgAgentBaseURLInvalid    MessageCode = "AgentBaseURLInvalid"
@@ -792,6 +797,11 @@ var messages = map[MessageCode]string{
 	MsgChatAppExists:          "You already have a chat app, %q. Chat uses it. To make a new one, delete it in Apps first.",
 	MsgChatModelNotAllowed:    "Choose one of the models your admin allows.",
 	MsgChatModelUnavailable:   "Your chat app does not have this model yet. Stop and start it in Apps, then try again.",
+	MsgChatUploadTooLarge:     "This file is larger than %s, the most one file may be. Upload a smaller copy, or put it in your home folder in Files and add it from there.",
+	MsgChatUploadHomeFull:     "Your home folder has no room for this file. Delete files you no longer need in Files, then try again.",
+	MsgChatUploadNoLength:     "Send the file's size in Content-Length with the upload.",
+	MsgChatUploadFolderBad:    "chat-uploads in your home folder is not a folder Tapas can write to. Rename it in Files, then try again.",
+	MsgChatFileInvalid:        "Name each file by its path in your home folder, such as data/sales.csv, on one line.",
 	MsgWorkloadTokenReadOnly:  "An app's or job's own API token can read, start, stop and run, but cannot change files or create or change apps and jobs. Use the browser, or a personal token from Settings.",
 	MsgRewriteOwnerOnly:       "Only its owner can change what it runs: its command, image, port, file, engine or template. It runs in their home folder, so a change could read or rewrite their files. Ask the owner.",
 	MsgWebhookUnknown:         "This webhook was not made here. Set up the webhook again and paste the new address and secret into GitHub.",

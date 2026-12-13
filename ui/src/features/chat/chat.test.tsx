@@ -1,9 +1,10 @@
-import { act, cleanup, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { AgentStatus, ChatStatus } from '../../api'
 import { go, location, mockApi, renderApp, type Reply } from '../../test/api'
 import { allReady, me, plan, stepsAt, templates, ws } from '../../test/fixtures'
+import { FakeXHR } from '../../test/xhr'
 import { failureOf, ownAddress } from './ChatSession'
 import { setChatConnector } from './connectors'
 import { pickChatModel } from './model'
@@ -1467,5 +1468,150 @@ describe('picking the model', () => {
     const notes = l.getAllByText(/^Answered by/)
     expect(notes.map((n) => n.textContent)).toEqual(['Answered by fast/model'])
     expect(notes[0].parentElement?.textContent).toContain('Third.')
+  })
+})
+
+describe('files in the composer', () => {
+  beforeEach(() => FakeXHR.install())
+  afterEach(() => FakeXHR.restore())
+
+  const UPLOADS = `PUT /api/chat/conversations/${CONV}/uploads`
+  const saved = (name: string) => ({ status: 201, body: { path: `chat-uploads/${CONV}/${name}`, name, size: 8 } })
+  const csv = () => new File(['a,b\n1,2\n'], 'sales.csv', { type: 'text/csv' })
+  const fileInput = () => document.querySelector<HTMLInputElement>('input[type=file]')!
+  const sendButton = () => screen.getByRole('button', { name: 'Send' }) as HTMLButtonElement
+
+  it('uploads a file from the computer, waits for it to send, and sends it by its path', async () => {
+    let done!: () => void
+    const calls = api(running, { [`GET /api/chat/conversations/${CONV}`]: conv([asked, answered]), [UPLOADS]: { ...saved('sales.csv'), hold: new Promise<void>((r) => (done = r)) } })
+    const sent = answerMessages(() => 'Charted.')
+    renderApp(`/chat/${CONV}`)
+    await (await log()).findByText('Small plates.')
+    await userEvent.click(screen.getByRole('button', { name: 'Add files' }))
+    expect(await screen.findByRole('menuitem', { name: 'Upload from your computer' })).toBeTruthy()
+    expect(screen.getByRole('menuitem', { name: 'Choose from your home folder' })).toBeTruthy()
+    await userEvent.keyboard('{Escape}')
+    await userEvent.upload(fileInput(), csv())
+    const files = within(screen.getByRole('list', { name: 'Files to send' }))
+    expect(await files.findByText('Uploading 50%')).toBeTruthy()
+    await userEvent.type(await composer(), 'Chart this')
+    expect(sendButton().disabled).toBe(true)
+    expect(screen.getByText('Send waits until your files finish uploading.').getAttribute('role')).toBe('status')
+    // Enter sends nothing while the file uploads.
+    await userEvent.keyboard('{Enter}')
+    expect(sent).toEqual([])
+    act(() => done())
+    expect(await files.findByText('Uploaded')).toBeTruthy()
+    expect(calls.calls.find((c) => c.method === 'PUT')?.path).toBe(`/api/chat/conversations/${CONV}/uploads?name=sales.csv`)
+    await waitFor(() => expect(sendButton().disabled).toBe(false))
+    await userEvent.keyboard('{Enter}')
+    const l = await log()
+    expect(await l.findByText('Charted.')).toBeTruthy()
+    expect(sent).toEqual([{ text: 'Chart this', files: [`chat-uploads/${CONV}/sales.csv`] }])
+    // The sent message shows its file, and the composer is empty again.
+    expect(within(l.getByRole('list', { name: 'Files sent' })).getByRole('link', { name: 'sales.csv' }).getAttribute('href')).toBe(`/api/files/raw?path=${encodeURIComponent(`chat-uploads/${CONV}/sales.csv`)}`)
+    expect(screen.queryByRole('list', { name: 'Files to send' })).toBeNull()
+  })
+
+  it('takes files dropped on the composer or pasted into it', async () => {
+    api(running, { [`GET /api/chat/conversations/${CONV}`]: conv([asked, answered]), [UPLOADS]: [saved('sales.csv'), saved('shot.png')] })
+    renderApp(`/chat/${CONV}`)
+    await (await log()).findByText('Small plates.')
+    const box = await composer()
+    fireEvent.drop(box.closest('form')!, { dataTransfer: { files: [csv()], types: ['Files'] } })
+    const shot = new File(['png'], 'shot.png', { type: 'image/png' })
+    fireEvent.paste(box, { clipboardData: { items: [{ kind: 'file', getAsFile: () => shot }] } })
+    const files = within(await screen.findByRole('list', { name: 'Files to send' }))
+    expect(await files.findByText('sales.csv')).toBeTruthy()
+    expect(await files.findByText('shot.png')).toBeTruthy()
+    await waitFor(() => expect(files.getAllByText('Uploaded')).toHaveLength(2))
+  })
+
+  it('says why an upload failed, keeps Send waiting, and uploads it again on ask', async () => {
+    const tooLarge = { status: 413, body: { title: 'This file is larger than 25 MiB, the most one file may be.' } }
+    api(running, { [`GET /api/chat/conversations/${CONV}`]: conv([asked, answered]), [UPLOADS]: [tooLarge, saved('sales.csv')] })
+    renderApp(`/chat/${CONV}`)
+    await (await log()).findByText('Small plates.')
+    await userEvent.upload(fileInput(), csv())
+    expect(await screen.findByText('sales.csv did not upload. This file is larger than 25 MiB, the most one file may be. Try it again, or remove it, to send.')).toBeTruthy()
+    await userEvent.type(await composer(), 'Chart this')
+    expect(sendButton().disabled).toBe(true)
+    await userEvent.click(screen.getByRole('button', { name: 'Upload sales.csv again' }))
+    expect(await screen.findByText('Uploaded')).toBeTruthy()
+    expect(sendButton().disabled).toBe(false)
+  })
+
+  it('takes a file back, and adds no more than ten to a message', async () => {
+    api(running, { [`GET /api/chat/conversations/${CONV}`]: conv([asked, answered]), [UPLOADS]: (c) => saved(new URLSearchParams(c.path.split('?')[1]).get('name')!) })
+    renderApp(`/chat/${CONV}`)
+    await (await log()).findByText('Small plates.')
+    const many = Array.from({ length: 11 }, (_, i) => new File(['x'], `f${i}.txt`))
+    await userEvent.upload(fileInput(), many)
+    const files = within(screen.getByRole('list', { name: 'Files to send' }))
+    expect(files.getAllByRole('listitem')).toHaveLength(10)
+    expect(screen.getByText('Send at most 10 files with one message.')).toBeTruthy()
+    await userEvent.click(files.getByRole('button', { name: 'Remove f0.txt' }))
+    expect(files.getAllByRole('listitem')).toHaveLength(9)
+  })
+
+  it('uploads a new chat’s files to the conversation its first message opens', async () => {
+    let uploadedTo = ''
+    api({ ...running }, { 'GET /api/workspaces/pi-chat': { body: chatApp('Running') } })
+    const sent = answerMessages(() => 'Read it.')
+    const fetchMock = globalThis.fetch as unknown as (input: Request) => Promise<Response>
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const req = input instanceof Request ? input : new Request(new URL(String(input), window.location.origin), init)
+      const m = /^\/api\/chat\/conversations\/([^/]+)\/uploads$/.exec(new URL(req.url).pathname)
+      if (req.method === 'PUT' && m) {
+        uploadedTo = m[1]
+        return Response.json({ path: `chat-uploads/${m[1]}/sales.csv`, name: 'sales.csv', size: 8 }, { status: 201 })
+      }
+      return fetchMock(req)
+    }) as typeof fetch
+    renderApp('/chat')
+    await composer()
+    await userEvent.upload(fileInput(), csv())
+    expect(await screen.findByText('Uploaded')).toBeTruthy()
+    await userEvent.type(await composer(), 'Read this{Enter}')
+    await waitFor(() => expect(location()).toBe(`/chat/${uploadedTo}`))
+    expect(await (await log()).findByText('Read it.')).toBeTruthy()
+    expect(sent).toEqual([{ text: 'Read this', files: [`chat-uploads/${uploadedTo}/sales.csv`] }])
+  })
+
+  it('leaves a conversation’s files behind when another is opened', async () => {
+    const other = '22222222-2222-4333-8444-555555555555'
+    const items = [
+      { id: CONV, title: 'Tell me about tapas', createdAt: '2026-12-01T10:00:00Z', updatedAt: '2026-12-01T10:05:00Z' },
+      { id: other, title: 'Chart sales by month', createdAt: '2026-11-30T10:00:00Z', updatedAt: '2026-11-30T10:05:00Z' },
+    ]
+    api(running, {
+      'GET /api/chat/conversations': { body: { items } },
+      [`GET /api/chat/conversations/${CONV}`]: conv([asked, answered]),
+      [`GET /api/chat/conversations/${other}`]: conv([{ ...asked, parts: [{ type: 'text', text: 'Chart sales by month' }] }]),
+      [UPLOADS]: saved('sales.csv'),
+    })
+    renderApp(`/chat/${CONV}`)
+    await (await log()).findByText('Small plates.')
+    await userEvent.upload(fileInput(), csv())
+    expect(await screen.findByText('Uploaded')).toBeTruthy()
+    await userEvent.click(screen.getByRole('button', { name: 'All conversations' }))
+    const sheet = await screen.findByRole('dialog', { name: 'Conversations' })
+    await userEvent.click((await within(sheet).findAllByRole('link'))[1])
+    await waitFor(() => expect(location()).toBe(`/chat/${other}`))
+    expect(await (await log()).findByText('Chart sales by month')).toBeTruthy()
+    // The file is in the first conversation's folder and goes when that one is deleted: it is not sent from here.
+    expect(screen.queryByRole('list', { name: 'Files to send' })).toBeNull()
+  })
+
+  it('shows a reloaded message’s files, not the list pi read', async () => {
+    const path = `chat-uploads/${CONV}/Q3 sales.csv`
+    const withFile = { id: 'u1', role: 'user', parts: [{ type: 'text', text: 'Chart this' }, { type: 'file', filename: 'Q3 sales.csv', mediaType: 'text/csv', url: `/api/files/raw?path=${encodeURIComponent(path)}` }] }
+    api(running, { [`GET /api/chat/conversations/${CONV}`]: conv([withFile, answered]) })
+    renderApp(`/chat/${CONV}`)
+    const l = await log()
+    await l.findByText('Small plates.')
+    const files = within(l.getByRole('list', { name: 'Files sent' }))
+    expect(files.getByRole('link', { name: 'Q3 sales.csv' })).toBeTruthy()
+    expect(files.getByText('Uploaded')).toBeTruthy()
   })
 })

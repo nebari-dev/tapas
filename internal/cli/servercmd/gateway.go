@@ -341,6 +341,7 @@ func (o *gatewayOptions) run(ctx context.Context, common *commonFlags, platform 
 		Activity:        used,
 		ChatOff:         !platform.Chat.IsEnabled(),
 		ChatStartOnHome: platform.Chat.StartsOnHome(),
+		ChatUploadBytes: platform.Chat.UploadLimit(),
 	}, platform, sessionsKey, defaultAgentTokenRuns)
 	if err != nil {
 		return err

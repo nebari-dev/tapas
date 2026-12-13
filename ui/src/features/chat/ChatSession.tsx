@@ -7,7 +7,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { DefaultChatTransport, type UIMessage } from 'ai'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { COPIED_MS } from '../../components/CopyButton'
-import { ExternalLink } from 'lucide-react'
+import { ExternalLink, FileText } from 'lucide-react'
 import { Link } from 'react-router'
 import type { LinkSafetyConfig, LinkSafetyModalProps } from 'streamdown'
 import { getChatConversation, stopChatReply } from '../../api'
@@ -32,9 +32,16 @@ import { ChatHeader } from './ChatHeader'
 import { setChatTitle, titleOf } from './shell'
 import { ToolNotice, markOf } from './ToolCall'
 import { type WorkPart, WorkSteps, isStep } from './WorkSteps'
+import { type SentFile, filePart, folderOf, pathOf, pathsOf } from './uploads'
 
 /** How long after a reply the memory list is read once more: learning runs after the reply, in the background. */
 const MEMORY_LEARN_MS = 30_000
+
+/** A message on its way: its text, and the files of the home folder that go with it. */
+export interface Outgoing {
+  text: string
+  files: SentFile[]
+}
 
 /** What the composer, which Home owns, needs from the conversation. */
 export interface ChatControls {
@@ -42,14 +49,14 @@ export interface ChatControls {
   busy: boolean
   /** A reply streams: the composer's button stops it. */
   streaming: boolean
-  send: (text: string) => void
+  send: (text: string, files?: SentFile[]) => void
   stop: () => void
 }
 
 interface Props {
   id: string
   /** The first message, when Home just started this conversation; absent when it is reloaded. */
-  first?: string
+  first?: Outgoing
   onControls: (c: ChatControls) => void
 }
 
@@ -127,6 +134,35 @@ export function failureOf(err: Error, reason: string | undefined): { text: strin
   // A refused request (too many replies at once, pi failed), or the reply's
   // own error (the model refused, a rate limit, pi stopped): pi's words.
   return { text: errorWords(err), label: 'Try again', action: 'retry' }
+}
+
+/**
+ * The files a person sent with a message, under its text: each by name and
+ * where it is in the home folder, opening the file in a new tab.
+ */
+function MessageFiles({ message }: { message: UIMessage }) {
+  const files = message.parts.flatMap((p) => {
+    const path = pathOf(p)
+    return path && p.type === 'file' ? [{ path, name: p.filename || path.split('/').pop() || path, url: p.url }] : []
+  })
+  if (files.length === 0) return null
+  return (
+    <ul className="message-files" aria-label="Files sent">
+      {files.map((f) => (
+        <li key={f.path} className="composer-file">
+          <span className="composer-file-icon" aria-hidden="true">
+            <FileText size={16} />
+          </span>
+          <span className="composer-file-text">
+            <a className="composer-file-name" href={f.url} target="_blank" rel="noopener noreferrer" title={f.path}>
+              {f.name}
+            </a>
+            <span className="composer-file-meta">{folderOf(f.path)}</span>
+          </span>
+        </li>
+      ))}
+    </ul>
+  )
 }
 
 /**
@@ -257,6 +293,7 @@ function Parts({
         }
       })}
       {parts.map((p) => p.type === 'dynamic-tool' && !isHeld(p) && <ToolNotice key={p.toolCallId} part={p} onFollowUp={onFollowUp} />)}
+      {message.role === 'user' && <MessageFiles message={message} />}
     </>
   )
 }
@@ -309,6 +346,7 @@ export default function ChatSession({ id, first, onControls }: Props) {
         prepareSendMessagesRequest: ({ messages }) => ({
           body: {
             text: textOf(messages.at(-1)),
+            ...(pathsOf(messages.at(-1)).length > 0 ? { files: pathsOf(messages.at(-1)) } : {}),
             ...(picked.current ? { model: picked.current } : {}),
             ...(off.current.length > 0 ? { connectorsOff: off.current } : {}),
           },
@@ -407,7 +445,7 @@ export default function ChatSession({ id, first, onControls }: Props) {
   // Messages wait here until the app runs and the history is in, then go
   // one at a time, each after the reply before it. The first message starts
   // here; one sent after a failed start waits behind it, and both go.
-  const [pending, setPending] = useState<string[]>(first === undefined ? [] : [first])
+  const [pending, setPending] = useState<Outgoing[]>(first === undefined ? [] : [first])
   const sending = useRef(false)
   const [done, setDone] = useState(0)
   useEffect(() => {
@@ -415,7 +453,7 @@ export default function ChatSession({ id, first, onControls }: Props) {
     const [next, ...rest] = pending
     sending.current = true
     setPending(rest)
-    void sendMessage({ text: next }).finally(() => {
+    void sendMessage({ text: next.text, ...(next.files.length > 0 ? { files: next.files.map(filePart) } : {}) }).finally(() => {
       sending.current = false
       setDone((n) => n + 1)
     })
@@ -459,9 +497,9 @@ export default function ChatSession({ id, first, onControls }: Props) {
   controls.current = {
     busy,
     streaming,
-    send: (text) => {
+    send: (text, files = []) => {
       triedReconnect.current = false
-      setPending((p) => [...p, text])
+      setPending((p) => [...p, { text, files }])
       // A chat app that stopped since is started again when the send is refused (see above).
       if (failed) void app.ensure({ create: true })
     },
@@ -493,7 +531,7 @@ export default function ChatSession({ id, first, onControls }: Props) {
   // The header and the browser tab show the conversation's title: the one
   // the sidebar lists, so the two agree when pi names the session, and the
   // first message's first line until the list has it.
-  const firstText = first ?? textOf(messages.find((m) => m.role === 'user'))
+  const firstText = first?.text ?? textOf(messages.find((m) => m.role === 'user'))
   const title = useListedTitle(id) ?? titleOf(firstText)
   useEffect(() => {
     setChatTitle(title)
@@ -512,7 +550,7 @@ export default function ChatSession({ id, first, onControls }: Props) {
   }, [streaming, lastReply])
 
   // Waiting messages are shown as they will be.
-  const shown: UIMessage[] = [...messages, ...pending.map((text, i): UIMessage => ({ id: `pending-${i}`, role: 'user', parts: [{ type: 'text', text }] }))]
+  const shown: UIMessage[] = [...messages, ...pending.map((m, i): UIMessage => ({ id: `pending-${i}`, role: 'user', parts: [{ type: 'text', text: m.text }, ...m.files.map(filePart)] }))]
   const last = shown.at(-1)
   const lastAsked = [...shown].reverse().find((m) => m.role === 'user')
   const changed = modelChanges(shown)
