@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -69,6 +70,7 @@ type aiView struct {
 		Provider, BaseURL, Model string
 		Key                      bool
 	}
+	Agent struct{ Models, ImageModels []string }
 }
 
 // Only platform admins read or change the AI settings: a member is refused
@@ -192,6 +194,19 @@ func TestAgentStatusFollowsTheSettings(t *testing.T) {
 	}
 	if a := apitest.Decode[agent](t, f.Do("GET", "/api/ai/agent", "", member)); a.Mode != "platform" || a.Model != "ui/agent" {
 		t.Fatalf("after: %+v", a)
+	}
+}
+
+// The page shows the coding agents' models in force and which take images,
+// as the platform config sets them.
+func TestAISettingsShowTheAgentModels(t *testing.T) {
+	t.Parallel()
+	c := helm("openai")
+	c.Agent.Models, c.Agent.ImageModels = []string{"helm/fast"}, []string{"helm/model"}
+	f, _ := aiFixture(t, c)
+	v := apitest.Decode[aiView](t, f.Do("GET", "/api/admin/ai", "", f.Session(apitest.AdminID, "javo-admins")))
+	if !slices.Equal(v.Agent.Models, []string{"helm/model", "helm/fast"}) || !slices.Equal(v.Agent.ImageModels, []string{"helm/model"}) {
+		t.Fatalf("agent models %+v", v.Agent)
 	}
 }
 

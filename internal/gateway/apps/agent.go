@@ -31,6 +31,8 @@ type AgentConfig struct {
 	Model func(ctx context.Context) string
 	// More is the other models the admin allows (ai.agent.models).
 	More []string
+	// Images is the agent models that take images (ai.agent.imageModels).
+	Images []string
 	// Template is the template "Build with pi" starts.
 	Template string
 }
@@ -56,6 +58,8 @@ type AgentStatus struct {
 	BaseURL string `json:"baseURL,omitempty"`
 	// Models is every model the admin allows, Model first; only for platform.
 	Models []string `json:"models,omitempty" doc:"With mode platform: every model the admin allows, the default (model) first. Chat takes any of them with a message."`
+	// ImageModels is those of Models that take images.
+	ImageModels []string `json:"imageModels,omitempty" doc:"With mode platform: those of models that take images. Chat shows a message's images to them. A chat app started before the admin allowed images for a model treats it as text only until it restarts."`
 	// KeyLast4 is the end of your stored key, when you stored one.
 	KeyLast4 string `json:"keyLast4,omitempty"`
 	// Template is the coding agent template, and Available whether you may use it.
@@ -203,6 +207,7 @@ func (s *Workspaces) agentStatus(ctx context.Context) (AgentStatus, error) {
 	switch st.Mode {
 	case model.AgentModePlatform:
 		st.Model, st.Models = platform, c.Models(ctx)
+		st.ImageModels = model.AgentImageModels(st.Models, c.Images)
 	case model.AgentModeOwn:
 		st.Model, st.BaseURL = own.Model, own.BaseURL
 	}

@@ -29,7 +29,8 @@ import type { ChatControls, Outgoing } from './ChatSession'
 import { ChatSkeleton } from './ChatSkeleton'
 import { conversationsKey, newConversationId, noteStarted, useChatStatus, useWarmChatApp } from './queries'
 import { AttachButton, Attachments, ConnectorsChip, MemoryChip, ModelChip, VoiceButton } from './ComposerTools'
-import { type ComposerFiles, type SentFile, useComposerFiles } from './uploads'
+import { useModelSeesImages } from './model'
+import { type ComposerFiles, type SentFile, useComposerFiles, withImages } from './uploads'
 import { titleOf, useChatTitle, withTransition } from './shell'
 import { pickSuggestions, usableConnectors, type Suggestion, type SuggestionContext } from './suggestions'
 
@@ -67,12 +68,15 @@ function Composer({ controls, focus, uploads, onSend }: ComposerProps) {
   const empty = textInput.value.trim() === ''
   const waits = filesWait(uploads)
   const held = busy || waits !== undefined
+  // Which files the model sees as images, and which go by path only.
+  const sees = useModelSeesImages()
+  const outgoing = withImages(uploads.sent, sees.vision, sees.model)
   const submit = (text: string) => {
     if (!text.trim() || held) return
-    onSend(text, uploads.sent)
+    onSend(text, outgoing.files)
     uploads.clear()
   }
-  const note = uploads.notice ?? waits
+  const note = uploads.notice ?? waits ?? outgoing.note
   return (
     <PromptInput className="chat-composer" multiple onSubmit={({ text }) => submit(text)}>
       {/* The text box stays enabled while pi replies or files upload, so it keeps focus and the

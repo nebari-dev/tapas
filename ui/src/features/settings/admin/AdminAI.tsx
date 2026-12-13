@@ -27,6 +27,37 @@ function where(s: AiSettings): string {
   return s.overridden ? `Set here: ${what}.` : `From the platform config: ${what}.`
 }
 
+/**
+ * The models people pick among in the chat, which the coding agents use too,
+ * and which of them take images. Read-only: only the platform config sets
+ * them, around the model in force.
+ */
+function ChatModels({ s }: { s: AiSettings }) {
+  const models = s.agent?.models ?? []
+  if (models.length === 0) return null
+  const images = new Set(s.agent?.imageModels ?? [])
+  return (
+    <div className="section-sm">
+      <h2>Chat models</h2>
+      <p className="sub">
+        People pick among these in the chat; the coding agents may use them too. Set them in the platform config:{' '}
+        <code>ai.agent.models</code>, and <code>ai.agent.imageModels</code> for those that take images.
+      </p>
+      <Card className="pad tok-form">
+        <ul className="model-list" aria-label="Chat models">
+          {models.map((m, i) => (
+            <li key={m}>
+              <span className="mono">{m}</span>
+              {i === 0 && <span className="muted small">Default</span>}
+              <span className="muted small model-input">{images.has(m) ? 'Sees images' : 'Text only'}</span>
+            </li>
+          ))}
+        </ul>
+      </Card>
+    </div>
+  )
+}
+
 /** The form, started from the settings in force; remade after each save (key), so it shows what was stored. */
 function AIForm({ s }: { s: AiSettings }) {
   const save = useSaveAISettings()
@@ -194,6 +225,7 @@ export function AdminAI() {
           <div className="section-sm">
             <AIForm key={`${s.updatedAt ?? 'config'}-${s.keyFrom}`} s={s} />
           </div>
+          <ChatModels s={s} />
         </>
       )}
     </section>

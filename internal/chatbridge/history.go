@@ -38,7 +38,8 @@ func Messages(pi []json.RawMessage) []Message {
 			var parts []Part
 			for _, b := range blocks(m.Content) {
 				if b.Type == "text" {
-					parts = append(parts, Part{"type": "text", "text": b.Text})
+					// Without the notes pi added for the prompt's images.
+					parts = append(parts, Part{"type": "text", "text": withoutImageHints(b.Text)})
 				}
 			}
 			if parts == nil {

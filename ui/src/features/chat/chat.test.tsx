@@ -1615,3 +1615,72 @@ describe('files in the composer', () => {
     expect(files.getByText('Uploaded')).toBeTruthy()
   })
 })
+
+describe('images for the model', () => {
+  beforeEach(() => FakeXHR.install())
+  afterEach(() => FakeXHR.restore())
+
+  const UPLOADS = `PUT /api/chat/conversations/${CONV}/uploads`
+  const saved = (name: string) => ({ status: 201, body: { path: `chat-uploads/${CONV}/${name}`, name, size: 8 } })
+  const png = (name: string, bytes = 3) => new File([new Uint8Array(bytes)], name, { type: 'image/png' })
+  const fileInput = () => document.querySelector<HTMLInputElement>('input[type=file]')!
+  const sendButton = () => screen.getByRole('button', { name: 'Send' }) as HTMLButtonElement
+  const vision: AgentStatus = { ...agent, model: 'vision/model', models: ['vision/model'], imageModels: ['vision/model'] }
+  const textOnly: AgentStatus = { ...agent, model: 'text/model', models: ['text/model'] }
+
+  async function sendWith(who: AgentStatus, files: File[], replies: object[]) {
+    api(running, { [`GET /api/chat/conversations/${CONV}`]: conv([asked, answered]), [UPLOADS]: replies }, who)
+    const sent = answerMessages(() => 'Seen.')
+    renderApp(`/chat/${CONV}`)
+    await (await log()).findByText('Small plates.')
+    await userEvent.upload(fileInput(), files)
+    const list = within(screen.getByRole('list', { name: 'Files to send' }))
+    await waitFor(() => expect(list.getAllByText('Uploaded')).toHaveLength(files.length))
+    await userEvent.type(await composer(), 'What is this?')
+    return sent
+  }
+
+  it('shows an image to a model that takes images, and says nothing more', async () => {
+    const sent = await sendWith(vision, [png('shot.png'), new File(['a'], 'notes.md')], [saved('shot.png'), saved('notes.md')])
+    expect(screen.queryByText(/cannot see images/)).toBeNull()
+    await waitFor(() => expect(sendButton().disabled).toBe(false))
+    await userEvent.keyboard('{Enter}')
+    const l = await log()
+    await l.findByText('Seen.')
+    const shot = `chat-uploads/${CONV}/shot.png`
+    expect(sent).toEqual([{ text: 'What is this?', files: [shot, `chat-uploads/${CONV}/notes.md`], images: [shot] }])
+    // The sent image shows as a picture, from the home folder.
+    const files = within(l.getByRole('list', { name: 'Files sent' }))
+    expect(files.getByRole('img', { name: 'Preview of shot.png' }).getAttribute('src')).toBe(`/api/files/raw?path=${encodeURIComponent(shot)}`)
+  })
+
+  it('says a text-only model cannot see an image, and sends it by path', async () => {
+    const sent = await sendWith(textOnly, [png('shot.png')], [saved('shot.png')])
+    expect(screen.getByText('text/model cannot see images. Pi gets them by path.').getAttribute('role')).toBe('status')
+    await waitFor(() => expect(sendButton().disabled).toBe(false))
+    await userEvent.keyboard('{Enter}')
+    await (await log()).findByText('Seen.')
+    expect(sent).toEqual([{ text: 'What is this?', files: [`chat-uploads/${CONV}/shot.png`] }])
+  })
+
+  it('shows the model at most 4 images, each of at most 5 MiB, and says which go by path', async () => {
+    const names = ['a.png', 'b.png', 'c.png', 'd.png', 'e.png']
+    const sent = await sendWith(vision, [png('big.png', 5 * 1024 * 1024 + 1), ...names.map((n) => png(n))], [saved('big.png'), ...names.map(saved)])
+    expect(screen.getByText('big.png is larger than 5 MiB, the most the model can see. The model sees the first 4 images; pi gets the others by path.')).toBeTruthy()
+    await waitFor(() => expect(sendButton().disabled).toBe(false))
+    await userEvent.keyboard('{Enter}')
+    await (await log()).findByText('Seen.')
+    const at = (n: string) => `chat-uploads/${CONV}/${n}`
+    expect(sent).toEqual([{ text: 'What is this?', files: ['big.png', ...names].map(at), images: ['a.png', 'b.png', 'c.png', 'd.png'].map(at) }])
+  })
+
+  it('shows a reloaded message’s images as pictures', async () => {
+    const path = `chat-uploads/${CONV}/shot.png`
+    const withImage = { id: 'u1', role: 'user', parts: [{ type: 'text', text: 'What is this?' }, { type: 'file', filename: 'shot.png', mediaType: 'image/png', url: `/api/files/raw?path=${encodeURIComponent(path)}` }] }
+    api(running, { [`GET /api/chat/conversations/${CONV}`]: conv([withImage, answered]) })
+    renderApp(`/chat/${CONV}`)
+    const l = await log()
+    await l.findByText('Small plates.')
+    expect(within(l.getByRole('list', { name: 'Files sent' })).getByRole('img', { name: 'Preview of shot.png' })).toBeTruthy()
+  })
+})

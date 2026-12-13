@@ -29,6 +29,16 @@ Add files to a message with **+** beside the message box: **Upload from your com
 - A sent message shows its files under its text, also after a reload. Each opens in a new tab.
 - Deleting a conversation deletes its uploads. Files you chose from your home folder stay where they are.
 
+### Images
+
+When the model that answers takes images, it sees a message's PNG, JPEG, GIF and WebP files as pictures, so you can ask about a screenshot or a diagram. Your admin says which models take images.
+
+- The model sees up to 4 images of a message, each of at most 5 MiB. Pi makes each one smaller, to at most 1568 pixels a side, before the model gets it. Pi still gets every image by its path too.
+- The box says which images the model will not see, and why: the model takes text only, an image is larger than 5 MiB, or the message has more than 4. Those go by path only, like any other file.
+- The model gets a conversation's images again with each message. When a conversation has no room for more, sending says so: start a new chat for them.
+- A sent message shows its images as small pictures, also after a reload. Each opens in a new tab.
+- A model that takes text only, or your own model from **Settings > Secrets > AI agent**, gets images by path. Pi can still describe what is in a file with its tools.
+
 Pi reads a file the way it reads any file in your home folder, and it runs its tool calls without asking. A file can hold instructions pi may follow, so add only files you trust, as you would put in your home folder. A change through Tapas or a connector still waits for your approval.
 
 Everything Home used to show is on the **Apps** page: what needs your attention, the running count, storage notices, your apps and **Try a sample**. The Apps item in the sidebar counts what needs you. Jobs are on the **Jobs** page.
@@ -76,6 +86,6 @@ curl -N -H "Authorization: Bearer $JAVO_TOKEN" -H 'Content-Type: application/jso
   -d "{\"text\":\"Chart this by month\",\"files\":[\"$path\"]}" https://javo.example.com/api/chat/conversations/$id/messages
 ```
 
-`files` may also name any file of your home folder by its path there. The reply streams as the AI SDK's UI message stream. `POST .../stop` stops a reply, `GET /api/chat/conversations` lists your conversations, and `GET /api/chat/status` says whether you may chat and what state your chat app is in.
+`files` may also name any file of your home folder by its path there. To show some of them to a model that takes images (`imageModels` in `GET /api/ai/agent`), name them in `images` too: `{"text":"What is wrong here?","files":["chat-uploads/<id>/shot.png"],"images":["chat-uploads/<id>/shot.png"]}`. The reply streams as the AI SDK's UI message stream. `POST .../stop` stops a reply, `GET /api/chat/conversations` lists your conversations, and `GET /api/chat/status` says whether you may chat and what state your chat app is in.
 
 A reply goes on when the request that sent it ends. While it streams, the conversation's `replying` is true and its messages end with the one it answers; `GET .../stream` follows the reply from its start, and answers 204 when nothing is streaming. Errors carry a `reason` (`ChatNotRunning`, `ChatNoApp`, `ChatBusy`, `ChatTooMany` and so on) besides their title.

@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/url"
 	"path"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -19,6 +20,7 @@ import (
 	"github.com/danielgtaylor/huma/v2/adapters/humago"
 
 	"github.com/nebari-dev/javo/internal/authz"
+	"github.com/nebari-dev/javo/internal/chatbridge"
 	"github.com/nebari-dev/javo/internal/files"
 	"github.com/nebari-dev/javo/internal/gateway/authn"
 	"github.com/nebari-dev/javo/internal/gateway/problem"
@@ -290,7 +292,25 @@ func checkFiles(list []string) error {
 	for i, p := range list {
 		clean, err := files.CleanPath(p)
 		if err != nil || clean != p || p == "" || strings.ContainsFunc(p, unicode.IsControl) {
-			return problem.FieldError(fmt.Sprintf("body.files[%d]", i), reasons.MsgChatFileInvalid)
+			return problem.FieldError(fmt.Sprintf("files[%d]", i), reasons.MsgChatFileInvalid)
+		}
+	}
+	return nil
+}
+
+// imageExts are the files a message may show the model as images, by name;
+// the chat app checks the bytes.
+var imageExts = []string{".png", ".jpg", ".jpeg", ".gif", ".webp"}
+
+// checkImages refuses images that are not among the message's files, or not
+// images by their name.
+func checkImages(list, images []string) error {
+	if len(images) > chatbridge.MaxImages {
+		return problem.FieldError("images", reasons.MsgChatImageInvalid)
+	}
+	for i, p := range images {
+		if !slices.Contains(list, p) || !slices.Contains(imageExts, strings.ToLower(path.Ext(p))) {
+			return problem.FieldError(fmt.Sprintf("images[%d]", i), reasons.MsgChatImageInvalid)
 		}
 	}
 	return nil

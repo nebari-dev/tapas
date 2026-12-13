@@ -13,6 +13,10 @@ export type AiFeatures = {
 
 export type AiSettings = {
     /**
+     * The models the coding agents and the chat use. Only the platform config sets them.
+     */
+    agent: AiSettingsAgentStruct;
+    /**
      * The provider's address in force; empty is the provider's own
      */
     baseURL?: string;
@@ -49,6 +53,17 @@ export type AiSettings = {
      */
     provider?: string;
     updatedAt?: string;
+};
+
+export type AiSettingsAgentStruct = {
+    /**
+     * Those of models that take images (ai.agent.imageModels)
+     */
+    imageModels: Array<string> | null;
+    /**
+     * The coding agents' and the chat's models in force, the default first (ai.agent.model or the model in force, then ai.agent.models); empty while agents have no model here
+     */
+    models: Array<string> | null;
 };
 
 export type AiSettingsConfigStruct = {
@@ -222,6 +237,10 @@ export type AgentSettingsInputBody1 = {
 export type AgentStatus = {
     available: boolean;
     baseURL?: string;
+    /**
+     * With mode platform: those of models that take images. Chat shows a message's images to them. A chat app started before the admin allowed images for a model treats it as text only until it restarts.
+     */
+    imageModels?: Array<string> | null;
     keyLast4?: string;
     /**
      * platform: the admin's model, through the gateway; own: your key from Settings; login: neither, the agent asks you to sign in
@@ -2280,6 +2299,10 @@ export type SendInputBody = {
      * Files of your home folder that go with the message, by their path in it: an upload's path, or any file you have there. Pi gets them listed after the text and opens them itself.
      */
     files?: Array<string> | null;
+    /**
+     * Those of files the model sees as images with the text: PNG, JPEG, GIF or WebP files of at most 5 MiB, on a model that takes images (imageModels in GET /api/ai/agent).
+     */
+    images?: Array<string> | null;
     /**
      * The model that answers: one of models in GET /api/ai/agent. The conversation stays on it until a message names another. Left out, the conversation's model does not change.
      */

@@ -13,12 +13,50 @@ export const MAX_FILES = 10
 /** How many times an upload is tried again while the home folder starts (503 with Retry-After). */
 const STARTING_TRIES = 10
 
+/** The most images one message may show the model (the chat app's MaxImages). */
+export const MAX_IMAGES = 4
+
+/** The largest image the model may see (the chat app's MaxImageBytes). */
+export const MAX_IMAGE_BYTES = 5 * 1024 * 1024
+
+/** The images a model may see, by their name; the chat app checks the bytes. */
+const IMAGE_TYPES: Record<string, string> = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp' }
+
 /** A file of the home folder that goes with a message. */
 export interface SentFile {
   /** Its path in the home folder. */
   path: string
   /** Its name, as shown. */
   name: string
+  /** Its size in bytes, when known. */
+  size?: number
+  /** The model sees it as an image, besides its path. */
+  image?: boolean
+}
+
+/** The image type of a file by its name, or undefined when the model cannot see it. */
+export function imageType(name: string): string | undefined {
+  const ext = name.includes('.') ? name.slice(name.lastIndexOf('.') + 1).toLowerCase() : ''
+  return IMAGE_TYPES[ext]
+}
+
+/**
+ * Which of files the model sees as images: on a model that takes images
+ * (vision), the first MAX_IMAGES images of at most MAX_IMAGE_BYTES. note
+ * says which images go by path only, and why.
+ */
+export function withImages(files: SentFile[], vision: boolean, model = 'This model'): { files: SentFile[]; note?: string } {
+  const images = files.filter((f) => imageType(f.name))
+  if (images.length === 0) return { files }
+  if (!vision) return { files, note: `${model} cannot see images. Pi gets them by path.` }
+  const large = images.filter((f) => f.size !== undefined && f.size > MAX_IMAGE_BYTES)
+  const shown = new Set(images.filter((f) => !large.includes(f)).slice(0, MAX_IMAGES).map((f) => f.path))
+  const notes: string[] = []
+  if (large.length === 1) notes.push(`${large[0].name} is larger than 5 MiB, the most the model can see.`)
+  if (large.length > 1) notes.push(`${large.length} images are larger than 5 MiB, the most the model can see.`)
+  if (images.length - large.length > MAX_IMAGES) notes.push(`The model sees the first ${MAX_IMAGES} images; pi gets the others by path.`)
+  else if (large.length > 0) notes.push(large.length > 1 ? 'Pi gets them by path.' : 'Pi gets it by path.')
+  return { files: files.map((f) => (shown.has(f.path) ? { ...f, image: true } : f)), note: notes.length > 0 ? notes.join(' ') : undefined }
 }
 
 /** A file in the composer. */
@@ -32,6 +70,8 @@ export interface ComposerFile {
   state: 'uploading' | 'done' | 'failed'
   /** 0 to 1, while it uploads. */
   progress: number
+  /** Its size in bytes, when known. */
+  size?: number
   /** Why it failed, in the gateway's words. */
   error?: string
 }
@@ -87,9 +127,15 @@ export function folderOf(path: string): string {
   return path.includes('/') ? path.slice(0, path.lastIndexOf('/')) : 'Home folder'
 }
 
-/** A file of the home folder as a message part, as the gateway sends it back with a saved message. */
+/** A file of the home folder as a message part, as the gateway sends it back with a saved message. One the model sees as an image says so in its metadata. */
 export function filePart(f: SentFile): FileUIPart {
-  return { type: 'file', mediaType: 'application/octet-stream', filename: f.name, url: `/api/files/raw?path=${encodeURIComponent(f.path)}` }
+  return {
+    type: 'file',
+    mediaType: imageType(f.name) ?? 'application/octet-stream',
+    filename: f.name,
+    url: `/api/files/raw?path=${encodeURIComponent(f.path)}`,
+    ...(f.image ? { providerMetadata: { tapas: { image: true } } } : {}),
+  }
 }
 
 /** The path of a file part that names a file of the home folder; undefined for any other. */
@@ -101,6 +147,11 @@ export function pathOf(p: UIMessage['parts'][number]): string | undefined {
 /** The paths of a message's files. */
 export function pathsOf(m: UIMessage | undefined): string[] {
   return (m?.parts ?? []).flatMap((p) => pathOf(p) ?? [])
+}
+
+/** The paths of a message's files the model sees as images (filePart). */
+export function imagesOf(m: UIMessage | undefined): string[] {
+  return (m?.parts ?? []).flatMap((p) => (p.type === 'file' && p.providerMetadata?.tapas?.image === true ? (pathOf(p) ?? []) : []))
 }
 
 let next = 0
@@ -161,7 +212,7 @@ export function useComposerFiles(conversation: string) {
       const added: ComposerFile[] = list.slice(0, room).map((file) => {
         const key = `upload-${++next}`
         own.current.set(key, { file })
-        return { key, name: file.name, source: 'upload', state: 'uploading', progress: 0 }
+        return { key, name: file.name, source: 'upload', state: 'uploading', progress: 0, size: file.size }
       })
       count.current += added.length
       if (added.length === 0) return
@@ -171,15 +222,15 @@ export function useComposerFiles(conversation: string) {
     [start],
   )
 
-  /** Adds a file of the home folder, by its path; once only. */
-  const addHome = useCallback((path: string) => {
+  /** Adds a file of the home folder, by its path, with its size when known; once only. */
+  const addHome = useCallback((path: string, size?: number) => {
     setFiles((fs) => {
       if (fs.some((f) => f.path === path)) return fs
       if (fs.length >= MAX_FILES) {
         setNotice(`Send at most ${MAX_FILES} files with one message.`)
         return fs
       }
-      return [...fs, { key: `home-${++next}`, name: path.split('/').pop() || path, path, source: 'home', state: 'done', progress: 1 }]
+      return [...fs, { key: `home-${++next}`, name: path.split('/').pop() || path, path, source: 'home', state: 'done', progress: 1, size }]
     })
   }, [])
 
@@ -216,7 +267,7 @@ export function useComposerFiles(conversation: string) {
     }
   }, [])
 
-  const sent: SentFile[] = files.flatMap((f) => (f.state === 'done' && f.path ? [{ path: f.path, name: f.name }] : []))
+  const sent: SentFile[] = files.flatMap((f) => (f.state === 'done' && f.path ? [{ path: f.path, name: f.name, size: f.size }] : []))
   return {
     files,
     notice,

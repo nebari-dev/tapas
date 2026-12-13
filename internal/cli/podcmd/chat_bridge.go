@@ -41,7 +41,7 @@ func NewChatBridge() *cobra.Command {
 			ctx, stop := signal.NotifyContext(cmd.Context(), os.Interrupt, syscall.SIGTERM)
 			defer stop()
 			start := chatbridge.Command{Path: pi, Dir: dir, Sessions: sessions, Extensions: extensions}.Start
-			return chatbridge.New(chatbridge.Config{Start: start, Sessions: sessions}).Run(ctx, listen)
+			return chatbridge.New(chatbridge.Config{Start: start, Sessions: sessions, Home: home}).Run(ctx, listen)
 		},
 	}
 	cmd.Flags().StringVar(&listen, "listen", "0.0.0.0:7681", "address to serve on")

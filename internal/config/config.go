@@ -450,6 +450,10 @@ type AIAgentCfg struct {
 	// Models are more models an agent may ask for; any other is replaced
 	// by Model.
 	Models []string `json:"models,omitempty"`
+	// ImageModels are the agent models (Model and Models) that take
+	// images; pi is told so, and the chat sends them a message's images.
+	// A name that is not one of them is ignored.
+	ImageModels []string `json:"imageModels,omitempty"`
 	// Template is the template "Build with pi" in the search bar starts;
 	// default pi.
 	Template string `json:"template,omitempty"`

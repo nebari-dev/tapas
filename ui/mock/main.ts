@@ -1212,9 +1212,9 @@ window.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
   if (key === 'POST /api/auth/logout') return reply(204, null)
   // AI is on in the mock unless ?ai=off.
   if (key === 'GET /api/ai/status') return reply(200, aiParams.get('ai') === 'off' ? aiOff : aiOn)
-  // The coding agent has the platform's model unless ?model=off (Describe it then says how to add one); ?agent=off has no agent at all.
+  // The coding agent has the platform's model unless ?model=off (Describe it then says how to add one); ?agent=off has no agent at all. Its first model takes images unless ?images=off.
   if (key === 'GET /api/ai/agent')
-    return reply(200, { available: aiParams.get('agent') !== 'off', mode: aiParams.get('model') === 'off' ? 'login' : 'platform', ...(aiParams.get('model') === 'off' ? {} : { model: CHAT_MODELS[0], models: aiParams.get('models') === 'one' ? [CHAT_MODELS[0]] : CHAT_MODELS }), template: 'pi', templateName: 'pi coding agent' })
+    return reply(200, { available: aiParams.get('agent') !== 'off', mode: aiParams.get('model') === 'off' ? 'login' : 'platform', ...(aiParams.get('model') === 'off' ? {} : { model: CHAT_MODELS[0], models: aiParams.get('models') === 'one' ? [CHAT_MODELS[0]] : CHAT_MODELS, ...(aiParams.get('images') === 'off' ? {} : { imageModels: [CHAT_MODELS[0]] }) }), template: 'pi', templateName: 'pi coding agent' })
   // The chat is on unless ?chat=off; it chats, or with ?model=off says how to add a model.
   if (key === 'GET /api/chat/status')
     return reply(200, aiParams.get('chat') === 'off' ? { enabled: false } : { enabled: true, template: 'chat', app: { name: 'pi-chat', phase: 'Running' } })
@@ -1319,6 +1319,14 @@ window.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
   if (key === 'POST /api/admin/ai/ask')
     return reply(200, { answer: 'One app crashed on start and one waits for a machine with room.', refs: ['failures/AppCrashed', 'failures/NoCapacity'], dropped: { refs: 0, actions: 0 } })
   if (key === 'GET /api/me') return reply(200, admin)
+  // The AI page as on a cluster whose chart points at a model gateway, with nothing saved here.
+  if (key === 'GET /api/admin/ai') {
+    const config = { provider: 'openai', baseURL: 'https://llm.example.com/v1', model: CHAT_MODELS[0], key: true }
+    return reply(200, {
+      enabled: true, overridden: false, ...config, keyStored: false, keyFrom: 'config', config,
+      agent: { models: CHAT_MODELS, imageModels: aiParams.get('images') === 'off' ? [] : [CHAT_MODELS[0]] },
+    })
+  }
   if (key === 'GET /api/admin/apps') return reply(200, { items: adminApps })
   if (key === 'GET /api/admin/usage') {
     const group = url.searchParams.get('by') === 'group'

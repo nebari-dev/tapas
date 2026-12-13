@@ -153,6 +153,22 @@ describe('AI settings', () => {
     expect(await screen.findByText('Give the https address of the provider.')).toBeTruthy()
   })
 
+  it('lists the chat models from the platform config, which take images, and that only the config sets them', async () => {
+    api({ ...fromConfig, agent: { models: ['anthropic/claude-opus-5.5', 'vendor/fast'], imageModels: ['anthropic/claude-opus-5.5'] } })
+    renderApp('/settings/ai')
+    const list = await screen.findByRole('list', { name: 'Chat models' })
+    const rows = Array.from(list.querySelectorAll('li')).map((li) => li.textContent)
+    expect(rows).toEqual(['anthropic/claude-opus-5.5DefaultSees images', 'vendor/fastText only'])
+    expect(screen.getByText(/ai\.agent\.imageModels/)).toBeTruthy()
+  })
+
+  it('shows no chat models while agents have none', async () => {
+    api({ ...fromConfig, agent: { models: [], imageModels: [] } })
+    renderApp('/settings/ai')
+    expect(await screen.findByText(/From the platform config/)).toBeTruthy()
+    expect(screen.queryByRole('list', { name: 'Chat models' })).toBeNull()
+  })
+
   it('says there is nothing to set while AI is off', async () => {
     api({ enabled: false, overridden: false, keyStored: false, config: { provider: '', baseURL: '', model: '', key: false } })
     renderApp('/settings/ai')

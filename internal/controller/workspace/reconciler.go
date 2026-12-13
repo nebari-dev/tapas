@@ -110,6 +110,9 @@ type Reconciler struct {
 	// (ai.agent.models). An agent app on the admin's model is told them, so
 	// the chat can switch among them.
 	AgentModels []string
+	// AgentImageModels is the agent models that take images
+	// (ai.agent.imageModels); an agent app is told which of its models do.
+	AgentImageModels []string
 	// NebiURL is Nebi's address as apps reach it, set while the platform's
 	// Nebi integration is on: apps whose template asks for it then get
 	// their owner's Nebi token (WithNebi). Empty gives no app Nebi.

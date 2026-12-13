@@ -67,6 +67,16 @@ const (
 	// CodeNoConnectors: pi cannot turn connectors off: it runs without the
 	// extension that does (ConnectorsCommand).
 	CodeNoConnectors = "no-connectors"
+	// CodeNoImages: a message sent images, and the conversation's model
+	// takes text only.
+	CodeNoImages = "no-images"
+	// CodeImageInvalid: an image is not an image file of the home.
+	CodeImageInvalid = "image-invalid"
+	// CodeImageTooLarge: an image is larger than MaxImageBytes.
+	CodeImageTooLarge = "image-too-large"
+	// CodeImagesNoRoom: the conversation and the message's images would not
+	// fit in one request to the model (SendBody.RequestCap).
+	CodeImagesNoRoom = "images-no-room"
 )
 
 // ConnectorsCommand is the pi command that names the connectors turned off
@@ -94,10 +104,19 @@ type Error struct {
 // ConnectorsOff are the connectors, by slug, pi does not use while it
 // answers this message: every message says its own, and one with none has
 // them all on.
+//
+// Images are image files of the home, by their path in it, that pi gives
+// the model with the text: at most MaxImages of MaxImageBytes each, on a
+// model that takes images. RequestCap, when not zero, is the most one
+// request to the model may be (ai.agent.maxRequestBytes): images that would
+// not fit with the conversation are refused. A bridge older than images
+// ignores both.
 type SendBody struct {
 	Text          string   `json:"text"`
 	Model         string   `json:"model,omitempty"`
 	ConnectorsOff []string `json:"connectorsOff,omitempty"`
+	Images        []string `json:"images,omitempty"`
+	RequestCap    int64    `json:"requestCap,omitempty"`
 }
 
 // ConversationList is the answer of RouteList.
@@ -127,6 +146,9 @@ type Config struct {
 	Start Starter
 	// Sessions is the folder pi keeps the bridge's conversations in.
 	Sessions string
+	// Home is the home folder a message's images are read from. Empty
+	// refuses every image.
+	Home string
 	// Idle is how long pi runs for a conversation nobody uses. Zero means
 	// 10 minutes.
 	Idle time.Duration
@@ -659,20 +681,23 @@ func (b *Bridge) useConnectors(ctx context.Context, c *conv, list string) error 
 
 // count is how many messages conversation c has now, as Messages reads
 // them; -1 when pi does not say.
-func (b *Bridge) count(ctx context.Context, c *conv) int {
+//
+// size is how many bytes pi's messages are, about what they take in a
+// request to the model; -1 with count when pi did not say.
+func (b *Bridge) count(ctx context.Context, c *conv) (count, size int) {
 	ctx, cancel := context.WithTimeout(ctx, b.cfg.Wait)
 	defer cancel()
 	resp, err := c.pi.request(ctx, map[string]any{"type": "get_messages"})
 	if err != nil || !resp.Success {
-		return -1
+		return -1, -1
 	}
 	var data struct {
 		Messages []json.RawMessage `json:"messages"`
 	}
 	if json.Unmarshal(resp.Data, &data) != nil {
-		return -1
+		return -1, -1
 	}
-	return len(Messages(data.Messages))
+	return len(Messages(data.Messages)), len(resp.Data)
 }
 
 // replying answers how many replies are running now.
@@ -828,13 +853,18 @@ func (b *Bridge) send(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, CodeBadRequest, "connectorsOff must be connectors' slugs, at most 100.")
 		return
 	}
+	images, err := readImages(b.cfg.Home, body.Images)
+	if ie := (*imageError)(nil); errors.As(err, &ie) {
+		writeError(w, ie.status, ie.code, ie.msg)
+		return
+	}
 	id, c, ok := b.acquireOrFail(w, r, true)
 	if !ok {
 		return
 	}
 	// Where the prompt will sit, so history read during the reply finds it
 	// and not an earlier message with the same text.
-	base := b.count(r.Context(), c)
+	base, size := b.count(r.Context(), c)
 	b.mu.Lock()
 	if c.run != nil {
 		b.mu.Unlock()
@@ -866,6 +896,22 @@ func (b *Bridge) send(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	if len(images) > 0 {
+		switch vision, err := b.takesImages(r.Context(), c); {
+		case err != nil:
+			writeError(w, http.StatusBadGateway, CodePiFailed, "Pi did not say what its model takes.")
+			return
+		case !vision:
+			writeError(w, http.StatusConflict, CodeNoImages, "This model takes text only. Pick a model that takes images, or send the files by path.")
+			return
+		}
+		// The whole conversation goes with each request, its images too.
+		if body.RequestCap > 0 && (size < 0 || int64(size)+encodedSize(images)+requestHeadroom > body.RequestCap) {
+			writeError(w, http.StatusRequestEntityTooLarge, CodeImagesNoRoom, "This conversation has no room for these images. Start a new chat to send them, or send them by path.")
+			return
+		}
+	}
+
 	switch err := b.useConnectors(r.Context(), c, off); {
 	case errors.Is(err, errNoConnectors):
 		writeError(w, http.StatusConflict, CodeNoConnectors, "Pi cannot turn connectors off. Restart the chat app, then try again.")
@@ -891,7 +937,11 @@ func (b *Bridge) send(w http.ResponseWriter, r *http.Request) {
 	go func() {
 		ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), b.cfg.Wait)
 		defer cancel()
-		resp, err := c.pi.request(ctx, map[string]any{"type": "prompt", "message": body.Text})
+		prompt := map[string]any{"type": "prompt", "message": body.Text}
+		if len(images) > 0 {
+			prompt["images"] = images
+		}
+		resp, err := c.pi.request(ctx, prompt)
 		answered <- answer{resp, err}
 	}()
 	var early [][]byte

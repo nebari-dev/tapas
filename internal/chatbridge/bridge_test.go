@@ -50,6 +50,10 @@ type fakePi struct {
 	models []string
 	// connectors is whether pi has the extension's ConnectorsCommand.
 	connectors bool
+	// vision are the models that take images (input ["text","image"]).
+	vision []string
+	// home is the home folder the bridge reads images from.
+	home string
 
 	mu      sync.Mutex
 	offs    []string // what ConnectorsCommand was given, in order
@@ -57,6 +61,8 @@ type fakePi struct {
 	sets    []string // the models set_model was asked for
 	starts  []string
 	answers []string // extension_ui_response lines
+	// images are the images of each prompt that started a reply.
+	images [][]promptImage
 }
 
 func (f *fakePi) start(_ context.Context, id string) (Process, error) {
@@ -118,11 +124,12 @@ func (f *fakePi) serve(id string, in *io.PipeReader, out *io.PipeWriter, p *fake
 	sc.Buffer(nil, maxLine)
 	for sc.Scan() {
 		var cmd struct {
-			ID       string `json:"id"`
-			Type     string `json:"type"`
-			Message  string `json:"message"`
-			Provider string `json:"provider"`
-			ModelID  string `json:"modelId"`
+			ID       string        `json:"id"`
+			Type     string        `json:"type"`
+			Message  string        `json:"message"`
+			Provider string        `json:"provider"`
+			ModelID  string        `json:"modelId"`
+			Images   []promptImage `json:"images"`
 		}
 		if json.Unmarshal(sc.Bytes(), &cmd) != nil {
 			respond("", "parse", false, nil, "Failed to parse command")
@@ -152,6 +159,9 @@ func (f *fakePi) serve(id string, in *io.PipeReader, out *io.PipeWriter, p *fake
 				continue
 			}
 			f.save(id, cmd.Message)
+			f.mu.Lock()
+			f.images = append(f.images, cmd.Images)
+			f.mu.Unlock()
 			respond(cmd.ID, "prompt", true, map[string]string{"disposition": "started"}, "")
 			go func() {
 				defer func() {
@@ -192,7 +202,11 @@ func (f *fakePi) serve(id string, in *io.PipeReader, out *io.PipeWriter, p *fake
 				if cur == "" {
 					cur = f.models[0]
 				}
-				state["model"] = map[string]string{"provider": PiProvider, "id": cur}
+				input := []string{"text"}
+				if slices.Contains(f.vision, cur) {
+					input = append(input, "image")
+				}
+				state["model"] = map[string]any{"provider": PiProvider, "id": cur, "input": input}
 			}
 			f.mu.Unlock()
 			respond(cmd.ID, "get_state", true, state, "")
@@ -261,7 +275,7 @@ func newBridge(t *testing.T, f *fakePi, log io.Writer) (*Bridge, *httptest.Serve
 	if log == nil {
 		log = io.Discard
 	}
-	b := New(Config{Start: f.start, Sessions: f.sessions, Wait: 5 * time.Second, Log: slog.New(slog.NewTextHandler(log, nil))})
+	b := New(Config{Start: f.start, Sessions: f.sessions, Home: f.home, Wait: 5 * time.Second, Log: slog.New(slog.NewTextHandler(log, nil))})
 	srv := httptest.NewServer(b.Handler())
 	t.Cleanup(func() { srv.Close(); b.Close() })
 	return b, srv

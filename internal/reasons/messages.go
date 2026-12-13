@@ -314,6 +314,10 @@ const (
 	MsgChatUploadNoLength     MessageCode = "ChatUploadNoLength"
 	MsgChatUploadFolderBad    MessageCode = "ChatUploadFolderBad"
 	MsgChatFileInvalid        MessageCode = "ChatFileInvalid"
+	MsgChatImageInvalid       MessageCode = "ChatImageInvalid"
+	MsgChatImageTooLarge      MessageCode = "ChatImageTooLarge"
+	MsgChatImagesNoRoom       MessageCode = "ChatImagesNoRoom"
+	MsgChatNoImages           MessageCode = "ChatNoImages"
 	MsgAgentNeedsPerson       MessageCode = "AgentNeedsPerson"
 	MsgAgentBrowserOnly       MessageCode = "AgentBrowserOnly"
 	MsgAgentBaseURLInvalid    MessageCode = "AgentBaseURLInvalid"
@@ -802,6 +806,10 @@ var messages = map[MessageCode]string{
 	MsgChatUploadNoLength:     "Send the file's size in Content-Length with the upload.",
 	MsgChatUploadFolderBad:    "chat-uploads in your home folder is not a folder Tapas can write to. Rename it in Files, then try again.",
 	MsgChatFileInvalid:        "Name each file by its path in your home folder, such as data/sales.csv, on one line.",
+	MsgChatImageInvalid:       "Send at most 4 images, each one of the message's files and a PNG, JPEG, GIF or WebP image.",
+	MsgChatImageTooLarge:      "This image is larger than 5 MiB, the most the model can see. Send it without showing it to the model, and pi gets it by path.",
+	MsgChatImagesNoRoom:       "This conversation has no room for more images: the model gets the whole conversation, images too, with each message. Start a new chat to send them, or send them without showing them to the model.",
+	MsgChatNoImages:           "This conversation's model takes text only. Choose a model that takes images, or send the files without showing them to the model. If your admin allowed images for this model since your chat app started, stop and start it in Apps.",
 	MsgWorkloadTokenReadOnly:  "An app's or job's own API token can read, start, stop and run, but cannot change files or create or change apps and jobs. Use the browser, or a personal token from Settings.",
 	MsgRewriteOwnerOnly:       "Only its owner can change what it runs: its command, image, port, file, engine or template. It runs in their home folder, so a change could read or rewrite their files. Ask the owner.",
 	MsgWebhookUnknown:         "This webhook was not made here. Set up the webhook again and paste the new address and secret into GitHub.",
