@@ -22,16 +22,19 @@ package e2e
 //
 // What it checks, by journey of the per-person model cost spec:
 //
-//	1   alice and bob get different model lists from GET /api/ai/agent,
-//	    and bob's request for alice's model is refused
+//	1   alice and bob get different model lists from GET /api/ai/agent;
+//	    Tapas refuses bob's request for alice's model (MsgModelNotAllowed),
+//	    and so does the pack's internal endpoint with bob's own token (403)
 //	2   a chat message by alice (her pi chat app, through Tapas's model
 //	    proxy) is an OpenMeter event with her subject, surface chat,
 //	    agent pi and no API key
 //	3   a pi coding-agent app of alice's ("Build with pi") is an event
-//	    with surface app and agent pi, beside the chat one
+//	    with surface app and agent pi, beside the chat one; OpenMeter's cost
+//	    query shows a cost above zero for her chat/pi and app/pi rows
 //	4   a job's own token through the model proxy is an event with surface
 //	    job and the job's id as the instance
-//	8   carol gets 403 from the admin limits routes; dana sets alice's
+//	8   carol, shown to be a Tapas admin, gets the pack's refusal (403,
+//	    MsgAILimitsForbidden) from the admin limits routes; dana sets alice's
 //	    limit through them and the pack's limits API shows it
 //	6   alice over her $0.01 limit is refused (429, x-llm-limit: exceeded)
 //	    in chat, through the model proxy, at the pack's internal endpoint
@@ -46,7 +49,7 @@ package e2e
 // same cluster after this one, with Tapas re-installed in its default mode
 // (the script's shared mode, which changes nothing else):
 //
-//	PM_CLUSTER=<cluster> scripts/test/person-models-up.sh shared
+//	PACK_DIR=<llm-serving-pack checkout> PM_CLUSTER=<cluster> scripts/test/person-models-up.sh shared
 //	KUBECONFIG=$PWD/.dev/person-models.kubeconfig JAVO_URL=http://javo.localhost:8770 \
 //	  JAVO_E2E_TARGET=kind JAVO_E2E_AI=1 go test -tags e2e -count=1 -v -timeout 30m \
 //	  -run '^(TestDiagnosisPlansAndMCP|TestAIWithAFakeModel)$' ./test/e2e/
