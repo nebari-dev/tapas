@@ -1329,8 +1329,18 @@ window.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
     const config = { provider: 'openai', baseURL: 'https://llm.example.com/v1', model: CHAT_MODELS[0], key: true }
     return reply(200, {
       enabled: true, overridden: false, ...config, keyStored: false, keyFrom: 'config', config,
-      agent: { models: CHAT_MODELS, imageModels: aiParams.get('images') === 'off' ? [] : [CHAT_MODELS[0]] },
+      agent: {
+        models: CHAT_MODELS,
+        imageModels: aiParams.get('images') === 'off' ? [] : [CHAT_MODELS[0]],
+        overridden: false,
+        config: { models: CHAT_MODELS, imageModels: [CHAT_MODELS[0]] },
+      },
     })
+  }
+  // The provider's models: ?models=fail says it did not list them.
+  if (key === 'GET /api/admin/ai/models') {
+    if (aiParams.get('models') === 'fail') return reply(200, { models: [], error: 'The provider did not list its models. Type a model id instead.' })
+    return reply(200, { models: [...CHAT_MODELS.map((id, i) => ({ id, images: i === 0 })), { id: 'local/coder' }, { id: 'vendor/vision', images: true }] })
   }
   if (key === 'GET /api/admin/apps') return reply(200, { items: adminApps })
   if (key === 'GET /api/admin/usage') {

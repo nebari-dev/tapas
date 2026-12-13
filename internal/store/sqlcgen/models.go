@@ -24,6 +24,15 @@ type AgentSetting struct {
 	UpdatedAt dbtime.Time
 }
 
+type AiAgentModel struct {
+	ID          int32
+	Model       string
+	Models      string
+	ImageModels string
+	Rev         string
+	UpdatedAt   dbtime.Time
+}
+
 type AiSetting struct {
 	ID        int32
 	Provider  string

@@ -381,8 +381,8 @@ func New(t *testing.T, o Options, objs ...any) *Fixture {
 		if o.AgentModel == nil {
 			o.AgentModel = &agentproxy.Proxy{Upstream: live.Upstream, MaxRequestBytes: 1 << 20}
 		}
-		if o.Agent.Model == nil {
-			o.Agent.Model = live.AgentModel
+		if o.Agent.Model == nil && o.Agent.Set == nil {
+			o.Agent.Model, o.Agent.Set = live.AgentModel, live.Agent
 		}
 	}
 	var broker *agenttoken.Broker

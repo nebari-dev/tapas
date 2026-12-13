@@ -59,7 +59,9 @@ export function AppRoutes() {
             { path: 'connections', element: <Connections /> },
             { path: 'connections/callback/:slug', element: <ConnectionCallback /> },
             { path: 'memories', element: <Memories /> },
-            { path: 'ai', element: <AdminAI /> },
+            { path: 'models', element: <AdminAI /> },
+            // The page was Settings > AI before it held the chat's models.
+            { path: 'ai', element: <Navigate to="/settings/models" replace /> },
             { path: 'connectors', element: <AdminConnectors /> },
             { path: 'policies', element: <AdminPolicies /> },
             { path: 'policies/:id', element: <AdminPolicy /> },

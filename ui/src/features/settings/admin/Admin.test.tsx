@@ -124,7 +124,7 @@ describe('Settings for platform admins', () => {
     ['/settings/about', 'About', /nebari-dev\/tapas/],
     ['/settings/tokens', 'API tokens', /New token/],
     ['/settings/secrets', 'Secrets', /New secret/],
-    ['/settings/ai', 'AI', /AI is turned off/],
+    ['/settings/models', 'Models', /AI is turned off/],
     ['/settings/agents', 'Agents', /act without asking/],
   ])('names %s once, in its tab, not again as a heading', async (path, name, loaded) => {
     admin({

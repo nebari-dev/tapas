@@ -13,7 +13,7 @@ export type AiFeatures = {
 
 export type AiSettings = {
     /**
-     * The models the coding agents and the chat use. Only the platform config sets them.
+     * The models the coding agents and the chat use
      */
     agent: AiSettingsAgentStruct;
     /**
@@ -57,13 +57,22 @@ export type AiSettings = {
 
 export type AiSettingsAgentStruct = {
     /**
-     * Those of models that take images (ai.agent.imageModels)
+     * The platform config's models, which apply when none are saved here
+     */
+    config: ConfigStruct;
+    /**
+     * Those of models that take images
      */
     imageModels: Array<string> | null;
     /**
-     * The coding agents' and the chat's models in force, the default first (ai.agent.model or the model in force, then ai.agent.models); empty while agents have no model here
+     * The coding agents' and the chat's models in force, the default first; empty while agents have no model here
      */
     models: Array<string> | null;
+    /**
+     * The models were saved here (PUT /api/admin/ai/agent); false: the platform config's
+     */
+    overridden: boolean;
+    updatedAt?: string;
 };
 
 export type AiSettingsConfigStruct = {
@@ -253,6 +262,21 @@ export type AgentStatus = {
     models?: Array<string> | null;
     template: string;
     templateName: string;
+};
+
+export type AiModelsInputBody = {
+    /**
+     * Those of model and models that take images: the chat sends them a message's images
+     */
+    imageModels?: Array<string> | null;
+    /**
+     * The default model: new conversations and coding agents start on it
+     */
+    model: string;
+    /**
+     * The other models people may pick in the chat, and agents may ask for
+     */
+    models?: Array<string> | null;
 };
 
 export type AiSettingsInputBody = {
@@ -646,6 +670,17 @@ export type CompleteInput = {
 
 export type CompleteOutputBody = {
     connector: MyConnector;
+};
+
+export type ConfigStruct = {
+    /**
+     * ai.agent.imageModels among them
+     */
+    imageModels: Array<string> | null;
+    /**
+     * ai.agent.model (or the model in force) then ai.agent.models
+     */
+    models: Array<string> | null;
 };
 
 export type ConnectorInput = {
@@ -2047,6 +2082,25 @@ export type ProposalView = {
     target: string;
 };
 
+export type ProviderModel = {
+    id: string;
+    /**
+     * Whether it takes images, as the provider says; absent when the provider does not say
+     */
+    images?: boolean;
+};
+
+export type ProviderModelsOutputBody = {
+    /**
+     * Why the provider's models could not be listed; models is empty then
+     */
+    error?: string;
+    /**
+     * The provider's models, by id
+     */
+    models: Array<ProviderModel> | null;
+};
+
 export type ReasonCopy = {
     title: string;
     todo: string;
@@ -3245,6 +3299,84 @@ export type AdminSetAiSettingsResponses = {
 
 export type AdminSetAiSettingsResponse = AdminSetAiSettingsResponses[keyof AdminSetAiSettingsResponses];
 
+export type AdminResetAiModelsData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/admin/ai/agent';
+};
+
+export type AdminResetAiModelsErrors = {
+    /**
+     * Unauthorized
+     */
+    401: ErrorModel;
+    /**
+     * Forbidden
+     */
+    403: ErrorModel;
+    /**
+     * Conflict
+     */
+    409: ErrorModel;
+    /**
+     * Internal Server Error
+     */
+    500: ErrorModel;
+};
+
+export type AdminResetAiModelsError = AdminResetAiModelsErrors[keyof AdminResetAiModelsErrors];
+
+export type AdminResetAiModelsResponses = {
+    /**
+     * No Content
+     */
+    204: void;
+};
+
+export type AdminResetAiModelsResponse = AdminResetAiModelsResponses[keyof AdminResetAiModelsResponses];
+
+export type AdminSetAiModelsData = {
+    body: AiModelsInputBody;
+    path?: never;
+    query?: never;
+    url: '/api/admin/ai/agent';
+};
+
+export type AdminSetAiModelsErrors = {
+    /**
+     * Unauthorized
+     */
+    401: ErrorModel;
+    /**
+     * Forbidden
+     */
+    403: ErrorModel;
+    /**
+     * Conflict
+     */
+    409: ErrorModel;
+    /**
+     * Unprocessable Entity
+     */
+    422: ErrorModel;
+    /**
+     * Internal Server Error
+     */
+    500: ErrorModel;
+};
+
+export type AdminSetAiModelsError = AdminSetAiModelsErrors[keyof AdminSetAiModelsErrors];
+
+export type AdminSetAiModelsResponses = {
+    /**
+     * OK
+     */
+    200: AiSettings;
+};
+
+export type AdminSetAiModelsResponse = AdminSetAiModelsResponses[keyof AdminSetAiModelsResponses];
+
 export type AskAdminData = {
     body: AskInputBody;
     path?: never;
@@ -3281,6 +3413,43 @@ export type AskAdminResponses = {
 };
 
 export type AskAdminResponse = AskAdminResponses[keyof AskAdminResponses];
+
+export type AdminListProviderModelsData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/admin/ai/models';
+};
+
+export type AdminListProviderModelsErrors = {
+    /**
+     * Unauthorized
+     */
+    401: ErrorModel;
+    /**
+     * Forbidden
+     */
+    403: ErrorModel;
+    /**
+     * Conflict
+     */
+    409: ErrorModel;
+    /**
+     * Internal Server Error
+     */
+    500: ErrorModel;
+};
+
+export type AdminListProviderModelsError = AdminListProviderModelsErrors[keyof AdminListProviderModelsErrors];
+
+export type AdminListProviderModelsResponses = {
+    /**
+     * OK
+     */
+    200: ProviderModelsOutputBody;
+};
+
+export type AdminListProviderModelsResponse = AdminListProviderModelsResponses[keyof AdminListProviderModelsResponses];
 
 export type AdminListAppsData = {
     body?: never;

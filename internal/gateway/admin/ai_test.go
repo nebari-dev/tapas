@@ -70,7 +70,11 @@ type aiView struct {
 		Provider, BaseURL, Model string
 		Key                      bool
 	}
-	Agent struct{ Models, ImageModels []string }
+	Agent struct {
+		Models, ImageModels []string
+		Overridden          bool
+		Config              struct{ Models, ImageModels []string }
+	}
 }
 
 // Only platform admins read or change the AI settings: a member is refused

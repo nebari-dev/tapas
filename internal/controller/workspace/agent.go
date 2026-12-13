@@ -47,19 +47,18 @@ func (r *Reconciler) agentModelOf(ctx context.Context, app *model.App, tpl *mode
 	if !tpl.Spec.AgentModel {
 		return agentModel{}, nil
 	}
-	platform := ""
-	if r.AgentModel != nil {
-		m, err := r.AgentModel(ctx)
+	var platform model.AgentSet
+	if r.Agent != nil {
+		set, err := r.Agent(ctx)
 		if err != nil {
 			return agentModel{}, err
 		}
-		platform = m
+		platform = set
 	}
-	if platform != "" {
+	if platform.Model != "" {
 		base := cmp.Or(r.APIInternalURL, r.APIURL)
-		all := model.AgentModels(platform, r.AgentModels)
-		return agentModel{mode: model.AgentModePlatform, model: platform, baseURL: strings.TrimRight(base, "/") + agentproxy.Route,
-			more: all[1:], images: model.AgentImageModels(all, r.AgentImageModels)}, nil
+		return agentModel{mode: model.AgentModePlatform, model: platform.Model, baseURL: strings.TrimRight(base, "/") + agentproxy.Route,
+			more: platform.More, images: platform.Images}, nil
 	}
 	own, err := r.Store.AgentSettings().Get(ctx, app.Owner)
 	switch {

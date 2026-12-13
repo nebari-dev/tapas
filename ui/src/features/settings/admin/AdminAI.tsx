@@ -1,13 +1,24 @@
+import { X } from 'lucide-react'
 import { useId, useState, type FormEvent } from 'react'
 import type { AiSettings } from '../../../api'
 import { Banner } from '../../../components/Banner'
 import { Button } from '../../../components/Button'
 import { Card } from '../../../components/Card'
+import { IconButton } from '../../../components/IconButton'
+import { SearchSelect } from '../../../components/SearchSelect'
 import { Select } from '../../../components/Select'
 import { fieldErrors, problemText } from '../../../lib/http'
 import { keyNeededAgain, onAnotherServer } from '../../ai/ai'
 import { addressOf, AI_PROVIDERS, providerAt } from './aiProviders'
-import { useAISettings, useIsAdmin, useResetAISettings, useSaveAISettings } from './queries'
+import {
+  useAISettings,
+  useIsAdmin,
+  useProviderModels,
+  useResetAIModels,
+  useResetAISettings,
+  useSaveAIModels,
+  useSaveAISettings,
+} from './queries'
 
 const CUSTOM = 'custom'
 
@@ -27,32 +38,124 @@ function where(s: AiSettings): string {
   return s.overridden ? `Set here: ${what}.` : `From the platform config: ${what}.`
 }
 
+/** A model on the list, and whether it takes images as the admin says. */
+interface Row {
+  id: string
+  images: boolean
+}
+
 /**
- * The models people pick among in the chat, which the coding agents use too,
- * and which of them take images. Read-only: only the platform config sets
- * them, around the model in force.
+ * The models people pick among in the chat, which the coding agents use too:
+ * the default first. The provider's list offers what to add and, where it
+ * says, which take images; the admin says for any other. Saved here, they
+ * replace the platform config's ai.agent lists, while the provider and key
+ * stay as they are.
  */
 function ChatModels({ s }: { s: AiSettings }) {
-  const models = s.agent?.models ?? []
-  if (models.length === 0) return null
-  const images = new Set(s.agent?.imageModels ?? [])
+  const save = useSaveAIModels()
+  const reset = useResetAIModels()
+  const provider = useProviderModels(true)
+  const ids = { typed: useId(), add: useId() }
+  const [rows, setRows] = useState<Row[]>(() => (s.agent?.models ?? []).map((id) => ({ id, images: (s.agent?.imageModels ?? []).includes(id) })))
+  const [typed, setTyped] = useState('')
+  const known = new Map((provider.data?.models ?? []).map((m) => [m.id, m.images]))
+  const says = (id: string): boolean | undefined => known.get(id) ?? undefined
+  const sees = (r: Row) => says(r.id) ?? r.images
+  const errs = save.isError ? fieldErrors(save.error) : { fields: {} as Record<string, string>, other: [] as string[] }
+  const problems = [...errs.other, ...Object.values(errs.fields)]
+
+  const add = (id: string) => {
+    const m = id.trim()
+    if (!m || rows.some((r) => r.id === m)) return
+    setRows((rs) => [...rs, { id: m, images: false }])
+  }
+  const makeDefault = (id: string) => setRows((rs) => [...rs.filter((r) => r.id === id), ...rs.filter((r) => r.id !== id)])
+  const remove = (id: string) => setRows((rs) => rs.filter((r) => r.id !== id))
+  const tick = (id: string, images: boolean) => setRows((rs) => rs.map((r) => (r.id === id ? { ...r, images } : r)))
+  const submit = (e: FormEvent) => {
+    e.preventDefault()
+    const [first, ...more] = rows
+    if (!first) return
+    save.mutate({ model: first.id, models: more.map((r) => r.id), imageModels: rows.filter(sees).map((r) => r.id) })
+  }
+  const offered = (provider.data?.models ?? []).map((m) => m.id).filter((id) => !rows.some((r) => r.id === id))
+
   return (
     <div className="section-sm">
       <h2>Chat models</h2>
       <p className="sub">
-        People pick among these in the chat; the coding agents may use them too. Set them in the platform config:{' '}
-        <code>ai.agent.models</code>, and <code>ai.agent.imageModels</code> for those that take images.
+        People pick among these in the chat, and the coding agents may use them; new conversations and agents start on the default. The
+        chat sends a message&apos;s images only to a model that sees them. Agent apps use a change when they restart.
+      </p>
+      <p className="sub models-where">
+        {s.agent?.overridden ? 'Set here.' : 'Set in the platform config: ai.agent.models and ai.agent.imageModels.'}
       </p>
       <Card className="pad tok-form">
-        <ul className="model-list" aria-label="Chat models">
-          {models.map((m, i) => (
-            <li key={m}>
-              <span className="mono">{m}</span>
-              {i === 0 && <span className="muted small">Default</span>}
-              <span className="muted small model-input">{images.has(m) ? 'Sees images' : 'Text only'}</span>
-            </li>
-          ))}
-        </ul>
+        <form onSubmit={submit} noValidate aria-label="Chat models">
+          <ul className="model-list" aria-label="Chat models">
+            {rows.map((r, i) => {
+              const word = says(r.id)
+              return (
+                <li key={r.id} data-model={r.id}>
+                  <input
+                    type="radio"
+                    name="default-model"
+                    checked={i === 0}
+                    onChange={() => makeDefault(r.id)}
+                    aria-label={`Make ${r.id} the default`}
+                  />
+                  <span className="mono">{r.id}</span>
+                  {i === 0 && <span className="muted small">Default</span>}
+                  <span className="model-input small">
+                    {word === undefined ? (
+                      <label className="check">
+                        <input type="checkbox" checked={r.images} onChange={(e) => tick(r.id, e.target.checked)} aria-label={`${r.id} sees images`} />
+                        Sees images
+                      </label>
+                    ) : (
+                      <span className="muted">{word ? 'Sees images' : 'Text only'}</span>
+                    )}
+                  </span>
+                  <IconButton icon={X} label={`Remove ${r.id}`} onClick={() => remove(r.id)} disabled={rows.length === 1} />
+                </li>
+              )
+            })}
+          </ul>
+          {provider.data?.error ? (
+            <>
+              <Banner tone="warn" title={provider.data.error} />
+              <div className="field">
+                <label htmlFor={ids.typed}>Model id to add</label>
+                <div className="row">
+                  <input id={ids.typed} className="input mono" value={typed} onChange={(e) => setTyped(e.target.value)} spellCheck={false} />
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    onClick={() => {
+                      add(typed)
+                      setTyped('')
+                    }}
+                  >
+                    Add
+                  </Button>
+                </div>
+              </div>
+            </>
+          ) : (
+            <SearchSelect id={ids.add} label="Add a model" options={offered} value="" onChange={add} />
+          )}
+          {problems.length > 0 && <Banner tone="err" title={problems.join(' ')} />}
+          <div className="row">
+            <Button type="submit" variant="primary" disabled={save.isPending || rows.length === 0}>
+              Save models
+            </Button>
+            {s.agent?.overridden && (
+              <Button type="button" variant="ghost" onClick={() => reset.mutate()} disabled={reset.isPending}>
+                Use the platform config&apos;s models
+              </Button>
+            )}
+          </div>
+        </form>
       </Card>
     </div>
   )
@@ -225,7 +328,7 @@ export function AdminAI() {
           <div className="section-sm">
             <AIForm key={`${s.updatedAt ?? 'config'}-${s.keyFrom}`} s={s} />
           </div>
-          <ChatModels s={s} />
+          {(s.agent?.models?.length ?? 0) > 0 && <ChatModels key={`${s.agent?.updatedAt ?? 'config'}-${s.agent?.models?.join(',')}`} s={s} />}
         </>
       )}
     </section>
