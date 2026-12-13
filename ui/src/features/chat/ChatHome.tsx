@@ -76,7 +76,7 @@ function Composer({ controls, focus, uploads, onSend }: ComposerProps) {
     onSend(text, outgoing.files)
     uploads.clear()
   }
-  const note = uploads.notice ?? waits ?? outgoing.note
+  const note = uploads.notice ?? waits ?? ([outgoing.note, uploads.textNote].filter(Boolean).join(' ') || undefined)
   return (
     <PromptInput className="chat-composer" multiple onSubmit={({ text }) => submit(text)}>
       {/* The text box stays enabled while pi replies or files upload, so it keeps focus and the

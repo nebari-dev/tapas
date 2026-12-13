@@ -315,6 +315,8 @@ const (
 	MsgChatUploadFolderBad    MessageCode = "ChatUploadFolderBad"
 	MsgChatFileInvalid        MessageCode = "ChatFileInvalid"
 	MsgChatImageInvalid       MessageCode = "ChatImageInvalid"
+	MsgChatTextNotRead        MessageCode = "ChatTextNotRead"
+	MsgChatTextAppOutdated    MessageCode = "ChatTextAppOutdated"
 	MsgChatImageTooLarge      MessageCode = "ChatImageTooLarge"
 	MsgChatImagesNoRoom       MessageCode = "ChatImagesNoRoom"
 	MsgChatNoImages           MessageCode = "ChatNoImages"
@@ -807,6 +809,8 @@ var messages = map[MessageCode]string{
 	MsgChatUploadFolderBad:    "chat-uploads in your home folder is not a folder Tapas can write to. Rename it in Files, then try again.",
 	MsgChatFileInvalid:        "Name each file by its path in your home folder, such as data/sales.csv, on one line.",
 	MsgChatImageInvalid:       "Send at most 4 images, each one of the message's files and a PNG, JPEG, GIF or WebP image.",
+	MsgChatTextNotRead:        "The text was not read now. Pi can still open the file.",
+	MsgChatTextAppOutdated:    "The text was not read: restart the chat app so it reads documents. Pi can still open the file.",
 	MsgChatImageTooLarge:      "This image is larger than 5 MiB, the most the model can see. Send it without showing it to the model, and pi gets it by path.",
 	MsgChatImagesNoRoom:       "This conversation has no room for more images: the model gets the whole conversation, images too, with each message. Start a new chat to send them, or send them without showing them to the model.",
 	MsgChatNoImages:           "This conversation's model takes text only. Choose a model that takes images, or send the files without showing them to the model. If your admin allowed images for this model since your chat app started, stop and start it in Apps.",

@@ -195,7 +195,7 @@ type sendInput struct {
 	ID   string `path:"id" pattern:"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$" doc:"The conversation's id: a UUID in lower case. A new id starts a new conversation."`
 	Body struct {
 		Text          string   `json:"text" minLength:"1" maxLength:"100000" doc:"The message. Only the new message is sent: pi keeps the conversation."`
-		Files         []string `json:"files,omitempty" maxItems:"10" doc:"Files of your home folder that go with the message, by their path in it: an upload's path, or any file you have there. Pi gets them listed after the text and opens them itself."`
+		Files         []string `json:"files,omitempty" maxItems:"20" doc:"Files of your home folder that go with the message, by their path in it: an upload's path, the text read from an upload (its text), or any file you have there. Pi gets them listed after the text and opens them itself."`
 		Images        []string `json:"images,omitempty" maxItems:"4" doc:"Those of files the model sees as images with the text: PNG, JPEG, GIF or WebP files of at most 5 MiB, on a model that takes images (imageModels in GET /api/ai/agent)."`
 		Model         string   `json:"model,omitempty" maxLength:"200" doc:"The model that answers: one of models in GET /api/ai/agent. The conversation stays on it until a message names another. Left out, the conversation's model does not change."`
 		ConnectorsOff []string `json:"connectorsOff,omitempty" maxItems:"100" doc:"The connectors, by slug, pi does not use while it answers this message. Every message says its own: left out, pi may use every connector you connected."`

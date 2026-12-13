@@ -582,6 +582,18 @@ export type ChatUpload = {
      */
     path: string;
     size: number;
+    /**
+     * For a PDF, DOCX or XLSX: where its text was saved as Markdown, beside it. Send this path in the message's files too, so pi reads the text.
+     */
+    text?: string;
+    /**
+     * For a PDF, DOCX or XLSX whose text was not read: why. The file itself was saved.
+     */
+    textError?: string;
+    /**
+     * The text was longer than 4 MiB: the saved text is its start
+     */
+    textTruncated?: boolean;
 };
 
 export type ChatUsage = {
@@ -2296,7 +2308,7 @@ export type SendInputBody = {
      */
     connectorsOff?: Array<string> | null;
     /**
-     * Files of your home folder that go with the message, by their path in it: an upload's path, or any file you have there. Pi gets them listed after the text and opens them itself.
+     * Files of your home folder that go with the message, by their path in it: an upload's path, the text read from an upload (its text), or any file you have there. Pi gets them listed after the text and opens them itself.
      */
     files?: Array<string> | null;
     /**

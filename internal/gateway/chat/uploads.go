@@ -1,6 +1,7 @@
 package chat
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -31,10 +32,15 @@ import (
 
 // UploadsDir is the folder of the home that holds each conversation's
 // uploads, one folder per conversation id.
-const UploadsDir = "chat-uploads"
+const UploadsDir = chatbridge.UploadsDir
 
-// MaxFiles is the most files one message may list.
-const MaxFiles = 10
+// textWait is the longest an upload waits for the chat app to read the
+// text of a document: the bridge's own limit and some.
+const textWait = 75 * time.Second
+
+// MaxFiles is the most files one message may list: ten attached in the
+// composer, each with the text read from it.
+const MaxFiles = 20
 
 // DefaultUploadLimit is the most one uploaded file may be when the
 // platform config does not say (chat.uploadBytes).
@@ -60,6 +66,10 @@ type ChatUpload struct {
 	Path string `json:"path" doc:"Where the file is, relative to your home folder: name it in a message's files"`
 	Name string `json:"name" doc:"The name it was saved under: the one sent, made safe, with a number added when it was taken"`
 	Size int64  `json:"size"`
+	// The text of a PDF, DOCX or XLSX, read by the chat app.
+	Text          string `json:"text,omitempty" doc:"For a PDF, DOCX or XLSX: where its text was saved as Markdown, beside it. Send this path in the message's files too, so pi reads the text."`
+	TextTruncated bool   `json:"textTruncated,omitempty" doc:"The text was longer than 4 MiB: the saved text is its start"`
+	TextError     string `json:"textError,omitempty" doc:"For a PDF, DOCX or XLSX whose text was not read: why. The file itself was saved."`
 }
 
 type uploadInput struct {
@@ -172,7 +182,60 @@ func (a *API) upload(ctx context.Context, in *uploadInput) (*uploadOutput, error
 		return nil, problem.New(http.StatusInternalServerError, reasons.Msg(reasons.MsgServerError))
 	}
 	a.audit(ctx, dir, ns, in.length)
-	return &uploadOutput{Status: http.StatusCreated, Body: ChatUpload{Path: dir + "/" + got, Name: got, Size: in.length}}, nil
+	out := ChatUpload{Path: dir + "/" + got, Name: got, Size: in.length}
+	if chatbridge.Extractable(got) {
+		a.readText(ctx, &out)
+	}
+	return &uploadOutput{Status: http.StatusCreated, Body: out}, nil
+}
+
+// readText has the caller's chat app read the text of upload u and save it
+// beside it, and says in u where, or why not. The upload stands either way.
+func (a *API) readText(ctx context.Context, u *ChatUpload) {
+	t, err := a.chatApp(ctx)
+	if err != nil {
+		u.TextError = reasons.Msg(reasons.MsgChatTextNotRead)
+		return
+	}
+	ctx, cancel := context.WithTimeout(ctx, textWait)
+	defer cancel()
+	body, _ := json.Marshal(chatbridge.ExtractBody{Path: u.Path})
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, t.base+"/v1/extract", bytes.NewReader(body))
+	if err != nil {
+		u.TextError = reasons.Msg(reasons.MsgChatTextNotRead)
+		return
+	}
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := a.Client.Do(req)
+	if err != nil {
+		a.Log.Warn("chat app did not read a document", "app", t.app.ID, "error", err)
+		u.TextError = reasons.Msg(reasons.MsgChatTextNotRead)
+		return
+	}
+	defer resp.Body.Close()
+	limited := io.LimitReader(resp.Body, 64<<10)
+	if resp.StatusCode == http.StatusOK {
+		var r chatbridge.ExtractResult
+		if json.NewDecoder(limited).Decode(&r) == nil && r.Text != "" {
+			u.Text, u.TextTruncated = r.Text, r.Truncated
+			return
+		}
+		u.TextError = reasons.Msg(reasons.MsgChatTextNotRead)
+		return
+	}
+	var e chatbridge.Error
+	_ = json.NewDecoder(limited).Decode(&e)
+	switch {
+	case e.Code == chatbridge.CodeUnreadable && e.Error != "":
+		// The bridge's own words: why this file's text could not be read.
+		u.TextError = e.Error
+	case e.Code == "" && (resp.StatusCode == http.StatusNotFound || resp.StatusCode == http.StatusMethodNotAllowed):
+		// A chat app started before Tapas read documents has no such route.
+		u.TextError = reasons.Msg(reasons.MsgChatTextAppOutdated)
+	default:
+		a.Log.Warn("chat app did not read a document", "app", t.app.ID, "status", resp.StatusCode, "code", e.Code)
+		u.TextError = reasons.Msg(reasons.MsgChatTextNotRead)
+	}
 }
 
 // full reports whether the caller's home is held to its size and has no

@@ -39,6 +39,16 @@ When the model that answers takes images, it sees a message's PNG, JPEG, GIF and
 - A sent message shows its images as small pictures, also after a reload. Each opens in a new tab.
 - A model that takes text only, or your own model from **Settings > Secrets > AI agent**, gets images by path. Pi can still describe what is in a file with its tools.
 
+### Documents
+
+When you upload a PDF, Word (DOCX) or Excel (XLSX) file, your chat app reads its text and saves it as Markdown beside the file, as `<name>.md`. The message names both files, so pi reads the text without writing code to open the document, and can still open the original.
+
+- A Word document keeps its headings, list items and tables. Each sheet of a workbook becomes a table under its name; numbers are as stored, so a date is a number.
+- The file says **Reading its text** once it is sent, until the text is saved. Reading one document takes at most a minute.
+- At most 4 MiB of text is saved. The box says so when a document has more, and the saved text ends with a note.
+- When the text cannot be read, the box says why: the file may be scanned, protected by a password, or damaged. The file is still uploaded, and pi gets it by path. Text in pictures, such as a scanned page, is not read.
+- Only uploads are read this way, not files you choose from your home folder. Documents of up to 100 MiB are read.
+
 Pi reads a file the way it reads any file in your home folder, and it runs its tool calls without asking. A file can hold instructions pi may follow, so add only files you trust, as you would put in your home folder. A change through Tapas or a connector still waits for your approval.
 
 Everything Home used to show is on the **Apps** page: what needs your attention, the running count, storage notices, your apps and **Try a sample**. The Apps item in the sidebar counts what needs you. Jobs are on the **Jobs** page.
@@ -86,6 +96,6 @@ curl -N -H "Authorization: Bearer $JAVO_TOKEN" -H 'Content-Type: application/jso
   -d "{\"text\":\"Chart this by month\",\"files\":[\"$path\"]}" https://javo.example.com/api/chat/conversations/$id/messages
 ```
 
-`files` may also name any file of your home folder by its path there. To show some of them to a model that takes images (`imageModels` in `GET /api/ai/agent`), name them in `images` too: `{"text":"What is wrong here?","files":["chat-uploads/<id>/shot.png"],"images":["chat-uploads/<id>/shot.png"]}`. The reply streams as the AI SDK's UI message stream. `POST .../stop` stops a reply, `GET /api/chat/conversations` lists your conversations, and `GET /api/chat/status` says whether you may chat and what state your chat app is in.
+For a PDF, DOCX or XLSX, the upload's answer also has `text`, where its text was saved: name that path in `files` too. When the text was not read, `textError` says why. `files` may also name any file of your home folder by its path there, up to 20. To show some of them to a model that takes images (`imageModels` in `GET /api/ai/agent`), name them in `images` too: `{"text":"What is wrong here?","files":["chat-uploads/<id>/shot.png"],"images":["chat-uploads/<id>/shot.png"]}`. The reply streams as the AI SDK's UI message stream. `POST .../stop` stops a reply, `GET /api/chat/conversations` lists your conversations, and `GET /api/chat/status` says whether you may chat and what state your chat app is in.
 
 A reply goes on when the request that sent it ends. While it streams, the conversation's `replying` is true and its messages end with the one it answers; `GET .../stream` follows the reply from its start, and answers 204 when nothing is streaming. Errors carry a `reason` (`ChatNotRunning`, `ChatNoApp`, `ChatBusy`, `ChatTooMany` and so on) besides their title.

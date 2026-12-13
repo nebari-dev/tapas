@@ -247,8 +247,8 @@ func TestChatMessageListsItsFiles(t *testing.T) {
 		t.Errorf("reached the pod as %s", got)
 	}
 
-	eleven := `"a"` + strings.Repeat(`,"a"`, 10)
-	for _, files := range []string{eleven, `"../x"`, `"/etc/passwd"`, `"a/../b"`, `""`, `"a\nb"`, `"."`} {
+	tooMany := `"a"` + strings.Repeat(`,"a"`, 20)
+	for _, files := range []string{tooMany, `"../x"`, `"/etc/passwd"`, `"a/../b"`, `""`, `"a\nb"`, `"."`} {
 		if w := f.Do("POST", path, `{"text":"hi","files":[`+files+`]}`, c); w.Code != http.StatusUnprocessableEntity {
 			t.Errorf("files %.40s: %d %s", files, w.Code, w.Body)
 		}

@@ -1684,3 +1684,62 @@ describe('images for the model', () => {
     expect(within(l.getByRole('list', { name: 'Files sent' })).getByRole('img', { name: 'Preview of shot.png' })).toBeTruthy()
   })
 })
+
+describe('the text of documents', () => {
+  beforeEach(() => FakeXHR.install())
+  afterEach(() => FakeXHR.restore())
+
+  const UPLOADS = `PUT /api/chat/conversations/${CONV}/uploads`
+  const at = (name: string) => `chat-uploads/${CONV}/${name}`
+  const fileInput = () => document.querySelector<HTMLInputElement>('input[type=file]')!
+  const sendButton = () => screen.getByRole('button', { name: 'Send' }) as HTMLButtonElement
+
+  async function attach(files: File[], replies: object[]) {
+    api(running, { [`GET /api/chat/conversations/${CONV}`]: conv([asked, answered]), [UPLOADS]: replies })
+    const sent = answerMessages(() => 'Read.')
+    renderApp(`/chat/${CONV}`)
+    await (await log()).findByText('Small plates.')
+    await userEvent.upload(fileInput(), files)
+    const list = within(screen.getByRole('list', { name: 'Files to send' }))
+    await waitFor(() => expect(list.getAllByText('Uploaded')).toHaveLength(files.length))
+    await userEvent.type(await composer(), 'Sum it up')
+    return sent
+  }
+
+  it('sends the text read from a document with it, and shows only the document', async () => {
+    const sent = await attach(
+      [new File(['%PDF'], 'Q3.pdf'), new File(['a'], 'notes.md')],
+      [
+        { status: 201, body: { path: at('Q3.pdf'), name: 'Q3.pdf', size: 4, text: at('Q3.pdf.md') } },
+        { status: 201, body: { path: at('notes.md'), name: 'notes.md', size: 1 } },
+      ],
+    )
+    expect(screen.queryByText(/not read/)).toBeNull()
+    await waitFor(() => expect(sendButton().disabled).toBe(false))
+    await userEvent.keyboard('{Enter}')
+    const l = await log()
+    await l.findByText('Read.')
+    expect(sent).toEqual([{ text: 'Sum it up', files: [at('Q3.pdf'), at('Q3.pdf.md'), at('notes.md')] }])
+    const files = within(l.getByRole('list', { name: 'Files sent' }))
+    expect(files.getByText('Q3.pdf')).toBeTruthy()
+    expect(files.queryByText('Q3.pdf.md')).toBeNull()
+  })
+
+  it('says when the text of a document was not read, and sends the document alone', async () => {
+    const sent = await attach(
+      [new File(['%PDF'], 'scan.pdf')],
+      [{ status: 201, body: { path: at('scan.pdf'), name: 'scan.pdf', size: 4, textError: 'No text was found: the file may be scanned, or hold only pictures.' } }],
+    )
+    const note = await screen.findByText('The text of scan.pdf was not read. No text was found: the file may be scanned, or hold only pictures.')
+    expect(note.getAttribute('role')).toBe('status')
+    await waitFor(() => expect(sendButton().disabled).toBe(false))
+    await userEvent.keyboard('{Enter}')
+    await (await log()).findByText('Read.')
+    expect(sent).toEqual([{ text: 'Sum it up', files: [at('scan.pdf')] }])
+  })
+
+  it('says when only the start of the text was saved', async () => {
+    await attach([new File(['PK'], 'big.xlsx')], [{ status: 201, body: { path: at('big.xlsx'), name: 'big.xlsx', size: 2, text: at('big.xlsx.md'), textTruncated: true } }])
+    expect(await screen.findByText('Only the first 4 MiB of the text of big.xlsx was saved.')).toBeTruthy()
+  })
+})

@@ -1228,12 +1228,17 @@ window.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
       ],
     })
   // An upload from the composer is saved under the name it was sent with; ?upload=slow takes 5 seconds, ?upload=fail is too large.
+  // A PDF, DOCX or XLSX has its text read beside it; ?text=fail says it could not be.
   const upload = url.pathname.match(/^\/api\/chat\/conversations\/([^/]+)\/uploads$/)
   if (upload && req.method === 'PUT') {
     const name = url.searchParams.get('name') || 'file'
     if (aiParams.get('upload') === 'slow') await new Promise((r) => setTimeout(r, 5000))
     if (aiParams.get('upload') === 'fail') return reply(413, { title: 'This file is larger than 25 MiB, the most one file may be. Upload a smaller copy, or put it in your home folder in Files and add it from there.' })
-    return reply(201, { path: `chat-uploads/${upload[1]}/${name}`, name, size: (await req.arrayBuffer()).byteLength })
+    const path = `chat-uploads/${upload[1]}/${name}`
+    const size = (await req.arrayBuffer()).byteLength
+    if (!/\.(pdf|docx|xlsx)$/i.test(name)) return reply(201, { path, name, size })
+    if (aiParams.get('text') === 'fail') return reply(201, { path, name, size, textError: 'No text was found: the file may be scanned, or hold only pictures.' })
+    return reply(201, { path, name, size, text: `${path}.md` })
   }
   const conv = url.pathname.match(/^\/api\/chat\/conversations\/([^/]+)(\/messages|\/stop|\/stream)?$/)
   // No reply is streaming to follow after a reload.
