@@ -156,7 +156,7 @@ export type AdminOAuth = {
     authorizeUrl?: string;
     clientId: string;
     /**
-     * What the vendor's token endpoint last said of the client id and secret: verified when saved; unverified: it could not be asked when saved (no token endpoint known before the first sign-in, unreachable, or another answer); rejected: a sign-in was refused with invalid_client. Saving another client id or secret replaces it; empty: nothing was asked
+     * What the vendor's token endpoint last said of the client id and secret: verified when saved; unverified: it could not be asked when saved (no token endpoint known before the first sign-in, unreachable, or another answer); rejected: a sign-in was refused with invalid_client, or every connection (two or more) had a refresh refused for the client; a warning only, it blocks no sign-in and only a pasted (static) client is marked. Saving another client id or secret replaces it; empty: nothing was asked
      */
     clientStatus?: 'verified' | 'unverified' | 'rejected' | '';
     /**
@@ -1611,6 +1611,14 @@ export type MyConnector = {
     id: string;
     name: string;
     slug: string;
+    /**
+     * What the vendor last answered. connected: the last use or refresh worked. needs_reconnect: the vendor refused your grant; connect again. settings_changed: the connection was made with client settings the vendor no longer takes; connect again. unavailable: the vendor did not answer the last refresh; it may pass
+     */
+    state: 'not_connected' | 'connected' | 'needs_reconnect' | 'settings_changed' | 'unavailable';
+    /**
+     * When the state began: when you connected, or when the problem was last seen
+     */
+    stateSince?: string;
     /**
      * needs_reauth: the vendor no longer accepts it; connect again
      */
@@ -5866,6 +5874,57 @@ export type CompleteConnectorSignInResponses = {
 };
 
 export type CompleteConnectorSignInResponse = CompleteConnectorSignInResponses[keyof CompleteConnectorSignInResponses];
+
+export type CheckConnectionData = {
+    body?: never;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/api/connectors/{id}/check';
+};
+
+export type CheckConnectionErrors = {
+    /**
+     * Unauthorized
+     */
+    401: ErrorModel;
+    /**
+     * Forbidden
+     */
+    403: ErrorModel;
+    /**
+     * Not Found
+     */
+    404: ErrorModel;
+    /**
+     * Conflict
+     */
+    409: ErrorModel;
+    /**
+     * Unprocessable Entity
+     */
+    422: ErrorModel;
+    /**
+     * Too Many Requests
+     */
+    429: ErrorModel;
+    /**
+     * Internal Server Error
+     */
+    500: ErrorModel;
+};
+
+export type CheckConnectionError = CheckConnectionErrors[keyof CheckConnectionErrors];
+
+export type CheckConnectionResponses = {
+    /**
+     * OK
+     */
+    200: CompleteOutputBody;
+};
+
+export type CheckConnectionResponse = CheckConnectionResponses[keyof CheckConnectionResponses];
 
 export type ConnectConnectorData = {
     body?: never;

@@ -77,7 +77,7 @@ type AdminOAuth struct {
 	RevokeURL    string `json:"revokeUrl,omitempty"`
 	Issuer       string `json:"issuer,omitempty" doc:"The authorization server sign-ins, refreshes and revocations go to, pinned at the first sign-in (discovered endpoints only)"`
 	ServerMoved  bool   `json:"serverMoved,omitempty" doc:"The MCP server now names another authorization server: nobody can connect until an admin saves the connector again (with the client secret), which disconnects everyone"`
-	ClientStatus string `json:"clientStatus,omitempty" enum:"verified,unverified,rejected," doc:"What the vendor's token endpoint last said of the client id and secret: verified when saved; unverified: it could not be asked when saved (no token endpoint known before the first sign-in, unreachable, or another answer); rejected: a sign-in was refused with invalid_client. Saving another client id or secret replaces it; empty: nothing was asked"`
+	ClientStatus string `json:"clientStatus,omitempty" enum:"verified,unverified,rejected," doc:"What the vendor's token endpoint last said of the client id and secret: verified when saved; unverified: it could not be asked when saved (no token endpoint known before the first sign-in, unreachable, or another answer); rejected: a sign-in was refused with invalid_client, or every connection (two or more) had a refresh refused for the client; a warning only, it blocks no sign-in and only a pasted (static) client is marked. Saving another client id or secret replaces it; empty: nothing was asked"`
 }
 
 // ToolView is one tool the connector's MCP server listed.

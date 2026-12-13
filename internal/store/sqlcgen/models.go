@@ -208,6 +208,9 @@ type ConnectorConnection struct {
 	Rev             string
 	CreatedAt       dbtime.Time
 	UpdatedAt       dbtime.Time
+	Problem         string
+	ProblemAt       dbtime.NullTime
+	CheckedAt       dbtime.Time
 }
 
 type ConnectorOauthState struct {
