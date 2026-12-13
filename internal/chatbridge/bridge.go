@@ -47,6 +47,8 @@ const (
 	RouteDelete   = "DELETE /v1/conversations/{id}"
 	RouteReplying = "GET /v1/replying"
 	RouteHealth   = "GET /healthz"
+	// RouteExtract reads the text of an upload and saves it beside it.
+	RouteExtract  = "POST /v1/extract"
 	StreamHeader  = "X-Vercel-Ai-Ui-Message-Stream"
 	StreamVersion = "v1"
 )
@@ -77,6 +79,9 @@ const (
 	// CodeImagesNoRoom: the conversation and the message's images would not
 	// fit in one request to the model (SendBody.RequestCap).
 	CodeImagesNoRoom = "images-no-room"
+	// CodeUnreadable: the text of a document could not be read
+	// (RouteExtract); the error says why.
+	CodeUnreadable = "unreadable"
 )
 
 // ConnectorsCommand is the pi command that names the connectors turned off
@@ -149,6 +154,12 @@ type Config struct {
 	// Home is the home folder a message's images are read from. Empty
 	// refuses every image.
 	Home string
+	// PDFToText is the pdftotext command that reads a PDF's text. Empty
+	// means pdftotext on PATH.
+	PDFToText string
+	// ExtractTimeout is the longest reading one document's text may take.
+	// Zero means a minute.
+	ExtractTimeout time.Duration
 	// Idle is how long pi runs for a conversation nobody uses. Zero means
 	// 10 minutes.
 	Idle time.Duration
@@ -164,6 +175,8 @@ type Config struct {
 // Bridge is the chat server of a chat pod.
 type Bridge struct {
 	cfg Config
+	// extracting holds a place for each document being read (extractAtOnce).
+	extracting chan struct{}
 
 	mu    sync.Mutex
 	convs map[string]*conv
@@ -288,7 +301,13 @@ func New(cfg Config) *Bridge {
 	if cfg.Now == nil {
 		cfg.Now = time.Now
 	}
-	return &Bridge{cfg: cfg, convs: map[string]*conv{}, closing: map[string]chan struct{}{}}
+	if cfg.PDFToText == "" {
+		cfg.PDFToText = "pdftotext"
+	}
+	if cfg.ExtractTimeout == 0 {
+		cfg.ExtractTimeout = time.Minute
+	}
+	return &Bridge{cfg: cfg, convs: map[string]*conv{}, closing: map[string]chan struct{}{}, extracting: make(chan struct{}, extractAtOnce)}
 }
 
 var (
@@ -421,6 +440,7 @@ func (b *Bridge) Handler() http.Handler {
 	mux.HandleFunc(RouteStop, b.stop)
 	mux.HandleFunc(RouteDelete, b.remove)
 	mux.HandleFunc(RouteReplying, b.replying)
+	mux.HandleFunc(RouteExtract, b.extract)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		start := b.cfg.Now()
 		sw := &statusWriter{ResponseWriter: w, status: http.StatusOK}

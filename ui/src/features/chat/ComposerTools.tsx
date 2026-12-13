@@ -77,6 +77,8 @@ export function AttachButton({ onAdd }: { onAdd: (path: string, size?: number) =
 
 /** What a file in the composer says under its name: how far its upload is, why it failed, or where it is. */
 function fileMeta(f: ComposerFile): string {
+  // A document's text is read once it is all sent: the answer waits for it.
+  if (f.state === 'uploading' && f.progress >= 1 && /\.(pdf|docx|xlsx)$/i.test(f.name)) return 'Reading its text'
   if (f.state === 'uploading') return `Uploading ${Math.round(f.progress * 100)}%`
   if (f.state === 'failed') return 'Did not upload'
   return f.path ? folderOf(f.path) : 'Home folder'

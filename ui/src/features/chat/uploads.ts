@@ -7,7 +7,7 @@ import type { FileUIPart, UIMessage } from 'ai'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { ApiError, problemText } from '../../lib/http'
 
-/** The most files one message may name (the gateway's MaxFiles). */
+/** The most files one message may attach. The gateway's MaxFiles is twice this: each with the text read from it. */
 export const MAX_FILES = 10
 
 /** How many times an upload is tried again while the home folder starts (503 with Retry-After). */
@@ -32,6 +32,8 @@ export interface SentFile {
   size?: number
   /** The model sees it as an image, besides its path. */
   image?: boolean
+  /** Where its text was saved, for a document the chat app read: pi gets this path too. */
+  text?: string
 }
 
 /** The image type of a file by its name, or undefined when the model cannot see it. */
@@ -74,12 +76,26 @@ export interface ComposerFile {
   size?: number
   /** Why it failed, in the gateway's words. */
   error?: string
+  /** Where the text of a document was saved. */
+  text?: string
+  /** What to know about the text of a document: why it was not read, or that it was cut. */
+  textNote?: string
 }
 
 interface Uploaded {
   path: string
   name: string
   size: number
+  text?: string
+  textTruncated?: boolean
+  textError?: string
+}
+
+/** What a composer file says of its text, from its upload's answer. */
+function textNote(got: Uploaded): string | undefined {
+  if (got.textError) return `The text of ${got.name} was not read. ${got.textError}`
+  if (got.text && got.textTruncated) return `Only the first 4 MiB of the text of ${got.name} was saved.`
+  return undefined
 }
 
 /**
@@ -134,7 +150,7 @@ export function filePart(f: SentFile): FileUIPart {
     mediaType: imageType(f.name) ?? 'application/octet-stream',
     filename: f.name,
     url: `/api/files/raw?path=${encodeURIComponent(f.path)}`,
-    ...(f.image ? { providerMetadata: { tapas: { image: true } } } : {}),
+    ...(f.image || f.text ? { providerMetadata: { tapas: { ...(f.image ? { image: true } : {}), ...(f.text ? { text: f.text } : {}) } } } : {}),
   }
 }
 
@@ -144,9 +160,14 @@ export function pathOf(p: UIMessage['parts'][number]): string | undefined {
   return new URLSearchParams(p.url.slice('/api/files/raw?'.length)).get('path') ?? undefined
 }
 
-/** The paths of a message's files. */
+/** The paths of a message's files, each followed by the path of its text when the chat app read one. */
 export function pathsOf(m: UIMessage | undefined): string[] {
-  return (m?.parts ?? []).flatMap((p) => pathOf(p) ?? [])
+  return (m?.parts ?? []).flatMap((p) => {
+    const path = pathOf(p)
+    if (!path) return []
+    const text = p.type === 'file' ? p.providerMetadata?.tapas?.text : undefined
+    return typeof text === 'string' && text ? [path, text] : [path]
+  })
 }
 
 /** The paths of a message's files the model sees as images (filePart). */
@@ -185,7 +206,7 @@ export function useComposerFiles(conversation: string) {
         for (let tries = 1; ; tries++) {
           try {
             const got = await uploadFile(conv.current, mine.file, (progress) => patch(key, { progress }), stop.signal)
-            patch(key, { state: 'done', progress: 1, path: got.path, name: got.name })
+            patch(key, { state: 'done', progress: 1, path: got.path, name: got.name, text: got.text, textNote: textNote(got) })
             return
           } catch (err) {
             if (stop.signal.aborted) return
@@ -267,10 +288,14 @@ export function useComposerFiles(conversation: string) {
     }
   }, [])
 
-  const sent: SentFile[] = files.flatMap((f) => (f.state === 'done' && f.path ? [{ path: f.path, name: f.name, size: f.size }] : []))
+  const sent: SentFile[] = files.flatMap((f) =>
+    f.state === 'done' && f.path ? [{ path: f.path, name: f.name, size: f.size, ...(f.text ? { text: f.text } : {}) }] : [],
+  )
   return {
     files,
     notice,
+    /** What to know about the text of the documents attached, if anything. */
+    textNote: files.flatMap((f) => (f.state === 'done' && f.textNote ? [f.textNote] : [])).join(' ') || undefined,
     /** Some file is still uploading: Send waits. */
     uploading: files.some((f) => f.state === 'uploading'),
     /** Some upload failed: it must be tried again or removed before Send. */

@@ -51,6 +51,9 @@ type fakeBridge struct {
 	hold chan struct{}
 	// replying is how many replies the pod says are running.
 	replying int
+	// extract answers POST /v1/extract; empty answers that the text of the
+	// path sent is at that path with .md added.
+	extract string
 }
 
 func newFakeBridge(t *testing.T, owner string) *fakeBridge {
@@ -68,6 +71,16 @@ func newFakeBridge(t *testing.T, owner string) *fakeBridge {
 			return
 		}
 		switch {
+		case r.Method == http.MethodPost && r.URL.Path == "/v1/extract":
+			b.mu.Lock()
+			answer := b.extract
+			b.mu.Unlock()
+			if answer == "" {
+				var in struct{ Path string }
+				_ = json.Unmarshal(body, &in)
+				answer = fmt.Sprintf(`{"text":%q}`, in.Path+".md")
+			}
+			io.WriteString(w, answer)
 		case r.Method == http.MethodGet && r.URL.Path == "/v1/replying":
 			b.mu.Lock()
 			fmt.Fprintf(w, `{"replying":%d}`, b.replying)
