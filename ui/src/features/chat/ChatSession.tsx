@@ -67,6 +67,13 @@ function textOf(m: UIMessage | undefined): string {
   return (m?.parts ?? []).flatMap((p) => (p.type === 'text' ? [p.text] : [])).join('')
 }
 
+/** What a command with no reply did (the chat bridge's data-command part), or undefined. */
+export function commandNoteOf(p: UIMessage['parts'][number]): string | undefined {
+  if (p.type !== 'data-command') return undefined
+  const note = (p.data as { note?: unknown } | undefined)?.note
+  return typeof note === 'string' && note !== '' ? note : undefined
+}
+
 /**
  * The words a failed send or load shows: the gateway's problem when it sent
  * one, by the first field it refused when it names one (its detail then only
@@ -294,6 +301,14 @@ function Parts({
             const block = i === blocks[b].first && <WorkSteps key={`${id}-steps`} id={id} parts={work(b)} streaming={streaming && b === current} answering={answering} newest={newest && b === current} mark={markInBlock && b === current ? mark : undefined} said={saidAt >= 0} links={links} say={say} />
             const card = held.includes(i) && p.type === 'dynamic-tool' && <ToolNotice key={`${p.toolCallId}-notice`} part={p} onFollowUp={onFollowUp} />
             return block || card ? [block, card] : null
+          }
+          case 'data-command': {
+            const note = commandNoteOf(p)
+            return note ? (
+              <p key={key} className="msg-note command-note">
+                {note}
+              </p>
+            ) : null
           }
           default:
             // step-start, and any part the chat does not draw yet.
@@ -555,7 +570,8 @@ export default function ChatSession({ id, first, onControls }: Props) {
     if (streaming || !lastReply || lastReply.id === announced.current) return
     announced.current = lastReply.id
     const text = textOf(lastReply)
-    setSaid(text ? `pi replied: ${text.slice(0, 300)}` : 'pi replied.')
+    const note = lastReply.parts.map(commandNoteOf).find(Boolean)
+    setSaid(text ? `pi replied: ${text.slice(0, 300)}` : (note ?? 'pi replied.'))
   }, [streaming, lastReply])
 
   // Waiting messages are shown as they will be.

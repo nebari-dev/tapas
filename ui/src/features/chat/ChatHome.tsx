@@ -29,7 +29,9 @@ import type { ChatControls, Outgoing } from './ChatSession'
 import { ChatSkeleton } from './ChatSkeleton'
 import { conversationsKey, newConversationId, noteStarted, useChatStatus, useWarmChatApp } from './queries'
 import { AttachButton, Attachments, ConnectorsChip, MemoryChip, ModelChip, VoiceButton } from './ComposerTools'
-import { useModelSeesImages } from './model'
+import { pickChatModel, useModelSeesImages } from './model'
+import { outcomeOf, useCommandContext, type Outcome } from './commands'
+import { useSlashMenu } from './SlashMenu'
 import { type ComposerFiles, type SentFile, useComposerFiles, withImages } from './uploads'
 import { titleOf, useChatTitle, withTransition } from './shell'
 import { pickSuggestions, usableConnectors, type Suggestion, type SuggestionContext } from './suggestions'
@@ -50,7 +52,15 @@ interface ComposerProps {
   /** The files going with the next message. */
   uploads: ComposerFiles
   onSend: (text: string, files: SentFile[]) => void
+  /** Runs a command the chat runs itself (commands.ts), which sends nothing. */
+  onCommand: (o: Extract<Outcome, { note: string }>) => void
+  /** What the last command run here did, until the text changes. */
+  commandNote?: string
+  onClearNote: () => void
 }
+
+/** Thrown from the composer's submit to keep its text: PromptInput clears it only on success. */
+const KEEP = new Error('kept')
 
 /** Why Send waits on the composer's files, if it does: a failed upload says why it failed, in the gateway's words. */
 function filesWait(uploads: ComposerFiles): string | undefined {
@@ -60,7 +70,7 @@ function filesWait(uploads: ComposerFiles): string | undefined {
   return undefined
 }
 
-function Composer({ controls, focus, uploads, onSend }: ComposerProps) {
+function Composer({ controls, focus, uploads, onSend, onCommand, commandNote, onClearNote }: ComposerProps) {
   const { textInput } = usePromptInputController()
   // Writing a message starts the chat app, or creates it, so the message waits less.
   const warm = useWarmChatApp()
@@ -71,24 +81,52 @@ function Composer({ controls, focus, uploads, onSend }: ComposerProps) {
   // Which files the model sees as images, and which go by path only.
   const sees = useModelSeesImages()
   const outgoing = withImages(uploads.sent, sees.vision, sees.model)
-  const submit = (text: string) => {
-    if (!text.trim() || held) return
-    onSend(text, outgoing.files)
+  const ctx = useCommandContext(controls !== undefined)
+  /** Sends text, or runs it when it is one of the chat's own commands; false keeps it in the composer. */
+  const go = (text: string): boolean => {
+    if (!text.trim()) return true
+    const o = outcomeOf(text, ctx)
+    if ('note' in o) {
+      onCommand(o)
+      return !o.keep
+    }
+    if (held) return false
+    onSend(o.send, outgoing.files)
     uploads.clear()
+    return true
   }
-  const note = uploads.notice ?? waits ?? ([outgoing.note, uploads.textNote].filter(Boolean).join(' ') || undefined)
+  const submit = (text: string) => {
+    if (!go(text)) throw KEEP
+  }
+  // A command picked in the menu that takes nothing more runs at once.
+  const slash = useSlashMenu(ctx, (text) => {
+    if (go(text)) textInput.clear()
+    else textInput.setInput(text)
+  })
+  // A command's note stays until the person types again.
+  const typed = textInput.value
+  const noteAt = useRef<string | undefined>(undefined)
+  useEffect(() => {
+    if (commandNote === undefined) noteAt.current = undefined
+    else if (noteAt.current === undefined) noteAt.current = typed
+    else if (typed !== noteAt.current) onClearNote()
+  }, [commandNote, typed, onClearNote])
+  const note = commandNote ?? uploads.notice ?? waits ?? ([outgoing.note, uploads.textNote].filter(Boolean).join(' ') || undefined)
   return (
     <PromptInput className="chat-composer" multiple onSubmit={({ text }) => submit(text)}>
       {/* The text box stays enabled while pi replies or files upload, so it keeps focus and the
           next message can be typed; Enter sends nothing until the reply ends and the files are in. */}
       <PromptInputBody
         onKeyDownCapture={(e) => {
-          if (held && e.key === 'Enter' && !e.shiftKey) {
+          if (slash.onKeyDown(e)) return
+          // A command the chat runs itself may go while pi replies.
+          if (held && e.key === 'Enter' && !e.shiftKey && !('note' in outcomeOf(textInput.value, ctx))) {
             e.preventDefault()
             e.stopPropagation()
           }
         }}
       >
+        {slash.menu}
         <Attachments files={uploads.files} onRemove={uploads.remove} onRetry={uploads.retry} />
         {note && (
           <p className="composer-files-note" role="status">
@@ -96,8 +134,9 @@ function Composer({ controls, focus, uploads, onSend }: ComposerProps) {
           </p>
         )}
         <PromptInputTextarea
+          {...slash.inputProps}
           aria-label="Message pi"
-          placeholder="Ask or build anything"
+          placeholder="Ask or build anything, or type / for commands"
           autoFocus={focus}
           // Load the conversation's code now, so the move to it does not wait on a download.
           onFocus={() => {
@@ -117,7 +156,7 @@ function Composer({ controls, focus, uploads, onSend }: ComposerProps) {
         {controls?.streaming ? (
           <PromptInputSubmit status="streaming" type="button" className="composer-send" aria-label="Stop the reply" onClick={controls.stop} />
         ) : (
-          <PromptInputSubmit status={busy ? 'submitted' : 'ready'} className="composer-send" aria-label="Send" disabled={held || empty}>
+          <PromptInputSubmit status={busy ? 'submitted' : 'ready'} className="composer-send" aria-label="Send" disabled={(held && !('note' in outcomeOf(textInput.value, ctx))) || empty}>
             {busy ? undefined : <ArrowUp className="size-4" aria-hidden="true" />}
           </PromptInputSubmit>
         )}
@@ -217,6 +256,9 @@ export function ChatHome() {
   const draft = useRef(newConversationId())
   const uploads = useComposerFiles(id ?? draft.current)
   const [controls, setControls] = useState<ChatControls>()
+  // What the last command run in the browser did (/new, /model, ...).
+  const [commandNote, setCommandNote] = useState<string>()
+  const clearNote = useCallback(() => setCommandNote(undefined), [])
   const onControls = useCallback((c: ChatControls) => setControls(c), [])
   // When a reply ends, pi has saved the conversation: the sidebar reads the
   // list again, for its title and to move it to the top.
@@ -251,7 +293,14 @@ export function ChatHome() {
 
   const noModel = agent.data?.mode === 'login'
 
+  const command = (o: Extract<Outcome, { note: string }>) => {
+    setCommandNote(o.note)
+    if (o.model) pickChatModel(o.model)
+    if (o.newChat && id) withTransition(() => navigate('/chat'))
+  }
+
   const send = (text: string, files: SentFile[]) => {
+    setCommandNote(undefined)
     if (id) {
       controls?.send(text, files)
       return
@@ -296,7 +345,15 @@ export function ChatHome() {
             </Banner>
           ) : (
             <>
-              <Composer controls={id ? (controls ?? LOADING) : undefined} focus={!id && prefill !== ''} uploads={uploads} onSend={send} />
+              <Composer
+                controls={id ? (controls ?? LOADING) : undefined}
+                focus={!id && prefill !== ''}
+                uploads={uploads}
+                onSend={send}
+                onCommand={command}
+                commandNote={commandNote}
+                onClearNote={clearNote}
+              />
               {!id && <Suggestions />}
             </>
           )}
