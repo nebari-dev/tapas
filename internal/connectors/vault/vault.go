@@ -380,16 +380,21 @@ func (v *Vault) renew(ctx context.Context, c connectors.Connector, row store.Con
 // release gives up row's refresh claim after a failure that may pass, and
 // returns err.
 func (v *Vault) release(ctx context.Context, row store.ConnectorConnection, err error) error {
-	if rerr := v.c.DB.ConnectorConnections().SetStatus(ctx, row.ID, store.ConnectionActive); rerr != nil && !errors.Is(rerr, store.ErrNotFound) {
+	if rerr := v.c.DB.ConnectorConnections().SetStatus(ctx, row.ID, row.Status); rerr != nil && !errors.Is(rerr, store.ErrNotFound) {
 		slog.Error("release a connector token's refresh claim", "err", rerr)
 	}
 	return err
 }
 
 // unavailable records on row that the vendor failed its refresh in a way
-// that may pass (err), releases the claim, and answers ErrUnavailable.
+// that may pass (err), releases the claim, and answers ErrUnavailable. A
+// row that needs connecting again (a Check tries those too) keeps its
+// status and problem: the vendor said nothing new about the grant.
 func (v *Vault) unavailable(ctx context.Context, row store.ConnectorConnection, err error) error {
-	serr := v.c.DB.ConnectorConnections().SetProblem(ctx, row.ID, store.ConnectionActive, store.ProblemUnavailable, v.c.Now())
+	if row.Status != store.ConnectionActive {
+		return v.release(ctx, row, fmt.Errorf("%w: %w", connectors.ErrUnavailable, err))
+	}
+	serr := v.c.DB.ConnectorConnections().SetProblem(ctx, row.ID, row.Status, store.ProblemUnavailable, v.c.Now())
 	if serr != nil && !errors.Is(serr, store.ErrNotFound) {
 		slog.Error("record a connector refresh that failed", "err", serr)
 	}

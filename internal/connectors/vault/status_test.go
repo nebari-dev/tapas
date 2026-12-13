@@ -207,3 +207,54 @@ func TestAMarkedClientStillLetsPeopleConnect(t *testing.T) {
 		t.Fatal("a sign-in that worked cleared the mark; only an admin's save does")
 	}
 }
+
+// A Check while the vendor answers a server error says nothing new about
+// the person's grant: a connection that needs connecting again stays so,
+// with the problem it had, instead of turning back into connected.
+func TestACheckTheVendorDoesNotAnswerKeepsANeedsReauthConnection(t *testing.T) {
+	t.Parallel()
+	f := newVendor(t)
+	f.connect(t, "alice")
+	f.as.RefuseRefresh(true)
+	if _, err := f.v.Token(ctx, f.get(t), "alice"); !errors.Is(err, connectors.ErrNotConnected) {
+		t.Fatalf("Token after the vendor refused the grant = %v, want ErrNotConnected", err)
+	}
+	if got := f.connection(t, "alice"); got.Status != store.ConnectionNeedsReauth {
+		t.Fatalf("connection after the refused refresh = %+v", got)
+	}
+	f.as.RefuseRefresh(false)
+	f.as.FailToken(true)
+	if err := f.v.Check(ctx, f.get(t), "alice"); err != nil {
+		t.Fatalf("Check while the vendor answers 503 = %v", err)
+	}
+	if got := f.connection(t, "alice"); got.Status != store.ConnectionNeedsReauth || got.Problem != store.ProblemInvalidGrant {
+		t.Fatalf("connection after a Check the vendor did not answer = %+v, want %q with problem %q", got, store.ConnectionNeedsReauth, store.ProblemInvalidGrant)
+	}
+	if _, err := f.v.Token(ctx, f.get(t), "alice"); !errors.Is(err, connectors.ErrNotConnected) {
+		t.Fatalf("Token after that Check = %v, want ErrNotConnected", err)
+	}
+}
+
+// A Check that fails before it reaches the vendor (here the refresh token
+// cannot be opened) leaves a connection that needs connecting again as it
+// was too.
+func TestACheckThatFailsKeepsANeedsReauthConnection(t *testing.T) {
+	t.Parallel()
+	f := newVendor(t)
+	f.connect(t, "alice")
+	f.as.RefuseRefresh(true)
+	if _, err := f.v.Token(ctx, f.get(t), "alice"); !errors.Is(err, connectors.ErrNotConnected) {
+		t.Fatalf("Token after the vendor refused the grant = %v, want ErrNotConnected", err)
+	}
+	other, err := secrets.NewKey()
+	if err != nil {
+		t.Fatal(err)
+	}
+	wrongKey := vault.New(vault.Config{DB: f.db, Seal: other, OAuth: f.svc, Now: func() time.Time { return f.now }})
+	if err := wrongKey.Check(ctx, f.get(t), "alice"); err == nil {
+		t.Fatal("Check with a refresh token it cannot open succeeded")
+	}
+	if got := f.connection(t, "alice"); got.Status != store.ConnectionNeedsReauth || got.Problem != store.ProblemInvalidGrant {
+		t.Fatalf("connection after a Check that failed = %+v, want %q with problem %q", got, store.ConnectionNeedsReauth, store.ProblemInvalidGrant)
+	}
+}
