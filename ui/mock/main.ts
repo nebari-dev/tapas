@@ -3,6 +3,7 @@
 // which starts from ui/index.html.
 import catalogJSON from '../../internal/connectors/catalog/catalog.json?raw'
 import type { CatalogEntry } from '../src/api'
+import { FakeXHR } from '../src/test/xhr'
 import {
   allReady,
   allStopped,
@@ -1197,6 +1198,9 @@ function chatReply(model?: string): Response {
   return new Response(body, { headers: { 'Content-Type': 'text/event-stream', 'X-Vercel-Ai-Ui-Message-Stream': 'v1' } })
 }
 
+// The composer uploads with XMLHttpRequest, for its progress: send it through the fetch below.
+FakeXHR.install()
+
 const realFetch = window.fetch.bind(window)
 window.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
   const req = input instanceof Request ? input : new Request(new URL(String(input), window.location.origin), init)
@@ -1223,6 +1227,14 @@ window.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
         { id: '33333333-2222-4333-8444-555555555555', title: 'Write a FastAPI service for orders', createdAt: hoursAgo(80), updatedAt: hoursAgo(76) },
       ],
     })
+  // An upload from the composer is saved under the name it was sent with; ?upload=slow takes 5 seconds, ?upload=fail is too large.
+  const upload = url.pathname.match(/^\/api\/chat\/conversations\/([^/]+)\/uploads$/)
+  if (upload && req.method === 'PUT') {
+    const name = url.searchParams.get('name') || 'file'
+    if (aiParams.get('upload') === 'slow') await new Promise((r) => setTimeout(r, 5000))
+    if (aiParams.get('upload') === 'fail') return reply(413, { title: 'This file is larger than 25 MiB, the most one file may be. Upload a smaller copy, or put it in your home folder in Files and add it from there.' })
+    return reply(201, { path: `chat-uploads/${upload[1]}/${name}`, name, size: (await req.arrayBuffer()).byteLength })
+  }
   const conv = url.pathname.match(/^\/api\/chat\/conversations\/([^/]+)(\/messages|\/stop|\/stream)?$/)
   // No reply is streaming to follow after a reload.
   if (conv?.[2] === '/stream') return reply(204, null)

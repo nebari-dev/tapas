@@ -186,6 +186,9 @@ type Config struct {
 	ChatOff bool
 	// ChatStartOnHome is chat.startOnHome: Home starts a stopped chat app.
 	ChatStartOnHome bool
+	// ChatUploadBytes is chat.uploadBytes: the most one file uploaded in the
+	// chat may be. Zero is the default.
+	ChatUploadBytes int64
 	// AppAddr is where an app's server listens, for the chat routes; nil
 	// means the Executor's Addr (tests set their own).
 	AppAddr func(ctx context.Context, ref workload.Ref, port int32) (string, error)
@@ -410,7 +413,14 @@ func NewServer(cfg Config) *Server {
 	if chatAddr == nil && cfg.Executor != nil {
 		chatAddr = cfg.Executor.Addr
 	}
-	(&chat.API{DB: cfg.Store, Off: cfg.ChatOff, StartOnHome: cfg.ChatStartOnHome, Roles: cfg.Roles, Addr: chatAddr, Activity: cfg.Activity, Streams: logStreams, Models: cfg.Agent.Models}).Register(api)
+	var chatHomes chat.Homes
+	if cfg.Homes != nil {
+		chatHomes = cfg.Homes
+	}
+	(&chat.API{
+		DB: cfg.Store, Off: cfg.ChatOff, StartOnHome: cfg.ChatStartOnHome, Roles: cfg.Roles, Addr: chatAddr, Activity: cfg.Activity, Streams: logStreams, Models: cfg.Agent.Models,
+		Homes: chatHomes, Usage: cfg.Usage, Namespaces: nss, UploadLimit: cfg.ChatUploadBytes, UploadReadTimeout: limits.UploadReadTimeout.Duration,
+	}).Register(api)
 	st := &storage.API{
 		DB: cfg.Store, Spec: cfg.Storage, Cluster: cfg.Cluster, Sizes: cfg.Sizes, Namespaces: nss, Roles: cfg.Roles,
 		Usage: cfg.Usage, Groups: cfg.Groups, Now: now, Upload: files.UploadLimits{Bytes: limits.UploadBytes, Entries: limits.UploadFiles}, UploadReadTimeout: limits.UploadReadTimeout.Duration,

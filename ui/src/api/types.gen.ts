@@ -553,6 +553,18 @@ export type ChatStatus = {
     template?: string;
 };
 
+export type ChatUpload = {
+    /**
+     * The name it was saved under: the one sent, made safe, with a number added when it was taken
+     */
+    name: string;
+    /**
+     * Where the file is, relative to your home folder: name it in a message's files
+     */
+    path: string;
+    size: number;
+};
+
 export type ChatUsage = {
     cacheReadTokens: number;
     cacheWriteTokens: number;
@@ -2264,6 +2276,10 @@ export type SendInputBody = {
      * The connectors, by slug, pi does not use while it answers this message. Every message says its own: left out, pi may use every connector you connected.
      */
     connectorsOff?: Array<string> | null;
+    /**
+     * Files of your home folder that go with the message, by their path in it: an upload's path, or any file you have there. Pi gets them listed after the text and opens them itself.
+     */
+    files?: Array<string> | null;
     /**
      * The model that answers: one of models in GET /api/ai/agent. The conversation stays on it until a message names another. Left out, the conversation's model does not change.
      */
@@ -5464,6 +5480,73 @@ export type ResumeChatReplyResponses = {
 };
 
 export type ResumeChatReplyResponse = ResumeChatReplyResponses[keyof ResumeChatReplyResponses];
+
+export type UploadChatFileData = {
+    body: Blob | File;
+    path: {
+        /**
+         * The conversation's id: a UUID in lower case. It need not have a message yet.
+         */
+        id: string;
+    };
+    query?: {
+        /**
+         * The file's name on your computer. Only its last part is kept, without leading dots or control characters.
+         */
+        name?: string;
+    };
+    url: '/api/chat/conversations/{id}/uploads';
+};
+
+export type UploadChatFileErrors = {
+    /**
+     * Forbidden
+     */
+    403: ErrorModel;
+    /**
+     * Not Found
+     */
+    404: ErrorModel;
+    /**
+     * Conflict
+     */
+    409: ErrorModel;
+    /**
+     * Length Required
+     */
+    411: ErrorModel;
+    /**
+     * Request Entity Too Large
+     */
+    413: ErrorModel;
+    /**
+     * Unprocessable Entity
+     */
+    422: ErrorModel;
+    /**
+     * Internal Server Error
+     */
+    500: ErrorModel;
+    /**
+     * Service Unavailable
+     */
+    503: ErrorModel;
+    /**
+     * Insufficient Storage
+     */
+    507: ErrorModel;
+};
+
+export type UploadChatFileError = UploadChatFileErrors[keyof UploadChatFileErrors];
+
+export type UploadChatFileResponses = {
+    /**
+     * Created
+     */
+    201: ChatUpload;
+};
+
+export type UploadChatFileResponse = UploadChatFileResponses[keyof UploadChatFileResponses];
 
 export type GetChatStatusData = {
     body?: never;

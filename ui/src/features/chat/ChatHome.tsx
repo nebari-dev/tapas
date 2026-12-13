@@ -25,10 +25,11 @@ import { useAgentStatus } from '../ai/ai'
 import { useJobs } from '../jobs/queries'
 import { useConnectorsOff } from './connectors'
 import { ChatHeader } from './ChatHeader'
-import type { ChatControls } from './ChatSession'
+import type { ChatControls, Outgoing } from './ChatSession'
 import { ChatSkeleton } from './ChatSkeleton'
 import { conversationsKey, newConversationId, noteStarted, useChatStatus, useWarmChatApp } from './queries'
-import { AttachButton, Attachments, ConnectorsChip, MemoryChip, ModelChip, VoiceButton, withFiles } from './ComposerTools'
+import { AttachButton, Attachments, ConnectorsChip, MemoryChip, ModelChip, VoiceButton } from './ComposerTools'
+import { type ComposerFiles, type SentFile, useComposerFiles } from './uploads'
 import { titleOf, useChatTitle, withTransition } from './shell'
 import { pickSuggestions, usableConnectors, type Suggestion, type SuggestionContext } from './suggestions'
 
@@ -45,35 +46,51 @@ interface ComposerProps {
   controls?: ChatControls
   /** Put the cursor in the composer: it holds a prompt to read over and send. */
   focus?: boolean
-  onSend: (text: string) => void
+  /** The files going with the next message. */
+  uploads: ComposerFiles
+  onSend: (text: string, files: SentFile[]) => void
 }
 
-function Composer({ controls, focus, onSend }: ComposerProps) {
+/** Why Send waits on the composer's files, if it does: a failed upload says why it failed, in the gateway's words. */
+function filesWait(uploads: ComposerFiles): string | undefined {
+  const failed = uploads.files.find((f) => f.state === 'failed')
+  if (failed) return `${failed.name} did not upload. ${failed.error ?? ''} Try it again, or remove it, to send.`.replace(/\s+/g, ' ')
+  if (uploads.uploading) return 'Send waits until your files finish uploading.'
+  return undefined
+}
+
+function Composer({ controls, focus, uploads, onSend }: ComposerProps) {
   const { textInput } = usePromptInputController()
   // Writing a message starts the chat app, or creates it, so the message waits less.
   const warm = useWarmChatApp()
-  // Files of the home folder going with the next message, by their path.
-  const [files, setFiles] = useState<string[]>([])
   const busy = controls?.busy ?? false
   const empty = textInput.value.trim() === ''
+  const waits = filesWait(uploads)
+  const held = busy || waits !== undefined
   const submit = (text: string) => {
-    if (!text.trim() || busy) return
-    onSend(withFiles(text, files))
-    setFiles([])
+    if (!text.trim() || held) return
+    onSend(text, uploads.sent)
+    uploads.clear()
   }
+  const note = uploads.notice ?? waits
   return (
-    <PromptInput className="chat-composer" onSubmit={({ text }) => submit(text)}>
-      {/* The text box stays enabled while pi replies, so it keeps focus and the next
-          message can be typed; Enter sends nothing until the reply ends. */}
+    <PromptInput className="chat-composer" multiple onSubmit={({ text }) => submit(text)}>
+      {/* The text box stays enabled while pi replies or files upload, so it keeps focus and the
+          next message can be typed; Enter sends nothing until the reply ends and the files are in. */}
       <PromptInputBody
         onKeyDownCapture={(e) => {
-          if (busy && e.key === 'Enter' && !e.shiftKey) {
+          if (held && e.key === 'Enter' && !e.shiftKey) {
             e.preventDefault()
             e.stopPropagation()
           }
         }}
       >
-        <Attachments files={files} onRemove={(f) => setFiles((fs) => fs.filter((x) => x !== f))} />
+        <Attachments files={uploads.files} onRemove={uploads.remove} onRetry={uploads.retry} />
+        {note && (
+          <p className="composer-files-note" role="status">
+            {note}
+          </p>
+        )}
         <PromptInputTextarea
           aria-label="Message pi"
           placeholder="Ask or build anything"
@@ -87,7 +104,7 @@ function Composer({ controls, focus, onSend }: ComposerProps) {
         />
       </PromptInputBody>
       <PromptInputFooter className="composer-bar">
-        <AttachButton onAdd={(f) => setFiles((fs) => (fs.includes(f) ? fs : [...fs, f]))} />
+        <AttachButton onAdd={uploads.addHome} />
         <ConnectorsChip />
         <MemoryChip />
         <span className="composer-spacer" />
@@ -96,7 +113,7 @@ function Composer({ controls, focus, onSend }: ComposerProps) {
         {controls?.streaming ? (
           <PromptInputSubmit status="streaming" type="button" className="composer-send" aria-label="Stop the reply" onClick={controls.stop} />
         ) : (
-          <PromptInputSubmit status={busy ? 'submitted' : 'ready'} className="composer-send" aria-label="Send" disabled={busy || empty}>
+          <PromptInputSubmit status={busy ? 'submitted' : 'ready'} className="composer-send" aria-label="Send" disabled={held || empty}>
             {busy ? undefined : <ArrowUp className="size-4" aria-hidden="true" />}
           </PromptInputSubmit>
         )}
@@ -191,7 +208,10 @@ export function ChatHome() {
     )
   }, [params, setParams])
   // The first message of the conversation Home just started, sent once its chat app runs.
-  const [first, setFirst] = useState<{ id: string; text: string }>()
+  const [first, setFirst] = useState<{ id: string } & Outgoing>()
+  // A new chat's id, picked before its first message so the files added to it upload there.
+  const draft = useRef(newConversationId())
+  const uploads = useComposerFiles(id ?? draft.current)
   const [controls, setControls] = useState<ChatControls>()
   const onControls = useCallback((c: ChatControls) => setControls(c), [])
   // When a reply ends, pi has saved the conversation: the sidebar reads the
@@ -227,23 +247,24 @@ export function ChatHome() {
 
   const noModel = agent.data?.mode === 'login'
 
-  const send = (text: string) => {
+  const send = (text: string, files: SentFile[]) => {
     if (id) {
-      controls?.send(text)
+      controls?.send(text, files)
       return
     }
-    const next = newConversationId()
+    const next = draft.current
+    draft.current = newConversationId()
     // It shows in the sidebar now, not once pi has saved it.
     noteStarted(qc, next, titleOf(text))
     withTransition(() => {
       setControls(undefined)
-      setFirst({ id: next, text })
+      setFirst({ id: next, text, files })
       navigate(`/chat/${next}`)
     })
   }
 
   return (
-    <PromptInputProvider initialInput={id ? '' : prefill}>
+    <PromptInputProvider initialInput={id ? '' : prefill} onFiles={uploads.addFiles}>
       <div className={`chat ${id ? 'chat-open' : 'chat-empty'}`}>
         {id ? (
           <Suspense
@@ -254,7 +275,7 @@ export function ChatHome() {
               </>
             }
           >
-            <ChatSession key={id} id={id} first={first?.id === id ? first.text : undefined} onControls={onControls} />
+            <ChatSession key={id} id={id} first={first?.id === id ? { text: first.text, files: first.files } : undefined} onControls={onControls} />
           </Suspense>
         ) : (
           <div className="chat-intro">
@@ -271,7 +292,7 @@ export function ChatHome() {
             </Banner>
           ) : (
             <>
-              <Composer controls={id ? (controls ?? LOADING) : undefined} focus={!id && prefill !== ''} onSend={send} />
+              <Composer controls={id ? (controls ?? LOADING) : undefined} focus={!id && prefill !== ''} uploads={uploads} onSend={send} />
               {!id && <Suggestions />}
             </>
           )}

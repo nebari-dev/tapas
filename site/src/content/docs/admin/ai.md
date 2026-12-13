@@ -101,6 +101,14 @@ What chat needs from you:
       startOnHome: false
   ```
 
+- **A size for uploads.** People upload files from their computer in the composer, into `chat-uploads/` of their home folder. One file may be 25 MiB by default; set another limit in bytes. An upload must also fit in the person's home, and it may take `api.limits.uploadReadTimeout` to arrive:
+
+  ```yaml
+  config:
+    chat:
+      uploadBytes: 104857600 # 100 MiB
+  ```
+
 - **Idle stop as you like it.** The chat app stops when unused like other apps ([Stop when idle](/admin/idle-stop/)), after 4 hours by default (the chat template's `defaultIdleStopMinutes`). A reply that is streaming counts as use, so it is never stopped in the middle of one, and the next message starts it again. Conversations are pi's session files in the person's home folder, so they outlast a stop, and deleting the app.
 
 ## Agents that act without asking

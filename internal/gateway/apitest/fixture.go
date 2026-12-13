@@ -259,6 +259,8 @@ type Options struct {
 	ChatOff bool
 	// NoChatStartOnHome is chat.startOnHome false: Home starts no chat app.
 	NoChatStartOnHome bool
+	// ChatUploadBytes is chat.uploadBytes; zero is the default.
+	ChatUploadBytes int64
 	// Activity is Config.Activity: where the use of apps is recorded.
 	Activity *activity.Tracker
 	// AgentTokens, when set, turns agentTokens.enabled on: the gateway gets
@@ -485,7 +487,7 @@ func New(t *testing.T, o Options, objs ...any) *Fixture {
 		Environments: o.Environments, PublicHost: o.PublicHost, PixiImage: o.PixiImage, LockAgents: o.LockAgents,
 		TrustedAgents: !o.NoTrustedAgents, DeviceLoginOff: o.NoDeviceLogin, Connectors: conns,
 		ConnectorTokens: o.ConnectorTokens, ConnectorPolicy: checker, JobPolicy: jobRules, JobPlans: o.JobPlans, ConnectorHTTP: o.ConnectorHTTP, ConnectorVault: vlt, ConnectorSignIn: signInOf(signIn),
-		AppAddr: o.AppAddr, ChatOff: o.ChatOff, ChatStartOnHome: !o.NoChatStartOnHome, Activity: o.Activity,
+		AppAddr: o.AppAddr, ChatOff: o.ChatOff, ChatStartOnHome: !o.NoChatStartOnHome, ChatUploadBytes: o.ChatUploadBytes, Activity: o.Activity,
 		AgentTokens: broker, Frames: o.Frames, InternalHost: o.InternalHost,
 	})
 	return &Fixture{AI: live, Connectors: conns, Vault: vlt, ConnectorPolicy: connPolicy, T: t, Client: c, Db: db, People: people, Store: sessions, Tokens: tokens, Srv: srv, Revalidator: rv, AgentTokens: broker, secure: o.Urls.SecureCookies(o.Secure),

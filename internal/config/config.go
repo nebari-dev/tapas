@@ -540,6 +540,17 @@ type ChatCfg struct {
 	// they open Home, so pi is ready before their first message. It never
 	// creates one. On by default; false waits for the first message.
 	StartOnHome *bool `json:"startOnHome,omitempty"`
+	// UploadBytes is the most one file uploaded in the chat's composer may
+	// be. Zero is the default, 25 MiB.
+	UploadBytes int64 `json:"uploadBytes,omitempty"`
+}
+
+// UploadLimit is UploadBytes with its default.
+func (c ChatCfg) UploadLimit() int64 {
+	if c.UploadBytes == 0 {
+		return 25 << 20
+	}
+	return c.UploadBytes
 }
 
 // IsEnabled reports whether chat is on.
@@ -1166,6 +1177,9 @@ func (p Platform) Validate() error {
 		bad("api.limits.uploadFiles", "%d must be at least 1", l.UploadFiles)
 	}
 	positive("api.limits.uploadReadTimeout", p.API.Limits.UploadReadTimeout)
+	if p.Chat.UploadBytes < 0 {
+		bad("chat.uploadBytes", "%d must be at least 1 (0 is the default, 25 MiB)", p.Chat.UploadBytes)
+	}
 	if p.API.Tokens.MaxLifetime.Duration < 0 {
 		bad("api.tokens.maxLifetime", "%s must not be negative (zero allows tokens that never expire)", p.API.Tokens.MaxLifetime.Duration)
 	}

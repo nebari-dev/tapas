@@ -27,6 +27,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"github.com/danielgtaylor/huma/v2"
 
@@ -37,7 +38,9 @@ import (
 	"github.com/nebari-dev/javo/internal/connectors"
 	"github.com/nebari-dev/javo/internal/controller/workspace"
 	"github.com/nebari-dev/javo/internal/gateway/authn"
+	"github.com/nebari-dev/javo/internal/gateway/namespaces"
 	"github.com/nebari-dev/javo/internal/gateway/problem"
+	"github.com/nebari-dev/javo/internal/gateway/storage"
 	"github.com/nebari-dev/javo/internal/gateway/streams"
 	"github.com/nebari-dev/javo/internal/model"
 	"github.com/nebari-dev/javo/internal/reasons"
@@ -76,6 +79,21 @@ type API struct {
 	// models now (apps.AgentConfig.Models). Nil, or an empty answer, allows
 	// none: a message then names no model.
 	Models func(ctx context.Context) []string
+	// Homes saves uploads into the person's home and deletes a deleted
+	// conversation's. Nil answers an upload with 503.
+	Homes Homes
+	// Usage reads how full a home is, so an upload to a home held to its
+	// size is refused before it is written when there is no room. Nil skips
+	// the check: the write still fails on a full home.
+	Usage storage.HomeUsages
+	// Namespaces says which namespace a person's home is in.
+	Namespaces *namespaces.Finder
+	// UploadLimit is the most one uploaded file may be (chat.uploadBytes);
+	// zero is DefaultUploadLimit.
+	UploadLimit int64
+	// UploadReadTimeout is how long an upload may take to send its body
+	// (api.limits.uploadReadTimeout), in place of bodyReadTimeout.
+	UploadReadTimeout time.Duration
 	// Client calls the chat app. Nil is a client of its own.
 	Client *http.Client
 	Log    *slog.Logger
@@ -173,6 +191,7 @@ type sendInput struct {
 	ID   string `path:"id" pattern:"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$" doc:"The conversation's id: a UUID in lower case. A new id starts a new conversation."`
 	Body struct {
 		Text          string   `json:"text" minLength:"1" maxLength:"100000" doc:"The message. Only the new message is sent: pi keeps the conversation."`
+		Files         []string `json:"files,omitempty" maxItems:"10" doc:"Files of your home folder that go with the message, by their path in it: an upload's path, or any file you have there. Pi gets them listed after the text and opens them itself."`
 		Model         string   `json:"model,omitempty" maxLength:"200" doc:"The model that answers: one of models in GET /api/ai/agent. The conversation stays on it until a message names another. Left out, the conversation's model does not change."`
 		ConnectorsOff []string `json:"connectorsOff,omitempty" maxItems:"100" doc:"The connectors, by slug, pi does not use while it answers this message. Every message says its own: left out, pi may use every connector you connected."`
 	}
@@ -236,7 +255,8 @@ func (a *API) Register(api huma.API) {
 			"With model, that model answers, and the conversation's later messages too; a model the admin does not " +
 			"allow is refused (422), and one the chat app has not learned of yet is refused (409) until the app restarts. " +
 			"With connectorsOff, pi is not told of those connectors' tools while it answers, and a call to one is blocked; " +
-			"a chat app that cannot do this yet refuses the message (409) until it restarts.",
+			"a chat app that cannot do this yet refuses the message (409) until it restarts. " +
+			"With files, pi gets those files of your home folder listed after the text, which any chat app reads.",
 		MaxBodyBytes: 6*chatbridge.MaxMessage + 1024,
 		Errors:       []int{http.StatusForbidden, http.StatusNotFound, http.StatusConflict, http.StatusUnprocessableEntity, http.StatusTooManyRequests, http.StatusBadGateway},
 		Responses: map[string]*huma.Response{"200": {
@@ -276,9 +296,11 @@ func (a *API) Register(api huma.API) {
 		OperationID: "deleteChatConversation", Method: http.MethodDelete, Path: Route + "/conversations/{id}",
 		Summary: "Delete a conversation", Tags: tags, DefaultStatus: http.StatusNoContent,
 		Description: "Pi stops for it and its saved session is removed from your chat app; it cannot be brought back. " +
-			"A conversation pi is replying in is refused (409): stop the reply first. Your chat app must run.",
+			"A conversation pi is replying in is refused (409): stop the reply first. Your chat app must run. " +
+			"Its uploads (chat-uploads/{id}/ in your home folder) are deleted too.",
 		Errors: []int{http.StatusForbidden, http.StatusNotFound, http.StatusConflict, http.StatusBadGateway},
 	}, a.remove)
+	a.registerUploads(api, tags)
 }
 
 // chatProblem is a chat problem whose reason is its message code
@@ -521,6 +543,10 @@ func (a *API) get(ctx context.Context, in *idInput) (*historyOutput, error) {
 				cm.Parts = append(cm.Parts, p)
 			}
 		}
+		if m.Role == "user" {
+			// The files the person sent, listed after the text pi read.
+			cm.Parts = fileParts(cm.Parts)
+		}
 		if m.Metadata != nil {
 			u := m.Metadata.Usage
 			cm.Metadata = &ChatMessageMetadata{Model: m.Metadata.Model, Usage: ChatUsage{
@@ -560,6 +586,10 @@ func (a *API) remove(ctx context.Context, in *idInput) (*struct{}, error) {
 		return nil, err
 	}
 	resp.Body.Close()
+	// Its uploads go with it. A person who may have no home has none.
+	if ns, err := a.home(ctx); err == nil {
+		a.removeUploads(authn.User(ctx).ID, ns, in.ID)
+	}
 	return nil, nil
 }
 
@@ -577,12 +607,19 @@ func (a *API) send(ctx context.Context, in *sendInput) (*huma.StreamResponse, er
 			return nil, problem.FieldError(fmt.Sprintf("body.connectorsOff[%d]", i), reasons.MsgConnectorSlugInvalid)
 		}
 	}
+	if err := checkFiles(in.Body.Files); err != nil {
+		return nil, err
+	}
+	text := withFiles(in.Body.Text, in.Body.Files)
+	if utf8.RuneCountInString(text) > chatbridge.MaxMessage {
+		return nil, problem.FieldError("body.text", reasons.MsgChatMessageInvalid, chatbridge.MaxMessage)
+	}
 	t, err := a.chatApp(ctx)
 	if err != nil {
 		return nil, err
 	}
 	resp, err := a.call(ctx, t, http.MethodPost, "/v1/conversations/"+in.ID+"/messages",
-		chatbridge.SendBody{Text: in.Body.Text, Model: in.Body.Model, ConnectorsOff: in.Body.ConnectorsOff})
+		chatbridge.SendBody{Text: text, Model: in.Body.Model, ConnectorsOff: in.Body.ConnectorsOff})
 	if err != nil {
 		return nil, err
 	}

@@ -316,6 +316,26 @@ func TestChatStartsOnHomeUnlessTurnedOff(t *testing.T) {
 	}
 }
 
+// A file uploaded to the chat may be 25 MiB unless chat.uploadBytes says
+// otherwise; it must be at least one byte.
+func TestChatUploadLimit(t *testing.T) {
+	for yaml, want := range map[string]int64{
+		"auth:\n  local:\n    enabled: true\n":                             25 << 20,
+		"auth:\n  local:\n    enabled: true\nchat:\n  uploadBytes: 1024\n": 1024,
+	} {
+		p, err := load(t, yaml)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := p.Chat.UploadLimit(); got != want {
+			t.Errorf("%q: upload limit %d, want %d", yaml, got, want)
+		}
+	}
+	if _, err := load(t, "auth:\n  local:\n    enabled: true\nchat:\n  uploadBytes: -1\n"); err == nil || !strings.Contains(err.Error(), "chat.uploadBytes") {
+		t.Errorf("err = %v", err)
+	}
+}
+
 func TestLoadReadsAPILimitsWithSafeDefaults(t *testing.T) {
 	p, err := load(t, "auth:\n  local:\n    enabled: true\napi:\n  limits:\n    streamsPerPerson: 3\n    thumbnailDecodes: 2\n    bodyReadTimeout: 15s\n    uploadBytes: 1048576\n    uploadFiles: 50\n    uploadReadTimeout: 30m\n")
 	if err != nil {

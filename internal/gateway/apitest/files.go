@@ -53,6 +53,38 @@ type StubFilesLister struct {
 	// folder with one file of the bytes read.
 	Unpacks   []string
 	UnpackErr error
+
+	// Put reads the whole body, records each call as
+	// "user:dir/name:limit:what it read" and answers PutErr, or PutName
+	// (name when empty). RemoveFolder records "user:path" in Removed.
+	Puts    []string
+	PutErr  error
+	PutName string
+	Removed []string
+}
+
+func (f *StubFilesLister) Put(_ context.Context, userID, dir, name string, body io.Reader, limit int64) (string, error) {
+	data, err := io.ReadAll(body)
+	f.Mu.Lock()
+	defer f.Mu.Unlock()
+	f.Puts = append(f.Puts, fmt.Sprintf("%s:%s:%d:%s", userID, pathpkg.Join(dir, name), limit, data))
+	if err != nil {
+		return "", err
+	}
+	if f.PutErr != nil {
+		return "", f.PutErr
+	}
+	if f.PutName != "" {
+		return f.PutName, nil
+	}
+	return name, nil
+}
+
+func (f *StubFilesLister) RemoveFolder(_ context.Context, userID, path string) error {
+	f.Mu.Lock()
+	defer f.Mu.Unlock()
+	f.Removed = append(f.Removed, userID+":"+path)
+	return nil
 }
 
 func (f *StubFilesLister) Unpack(_ context.Context, userID, path string, archive io.Reader, limits files.UploadLimits, replace bool) (files.Unpacked, error) {
