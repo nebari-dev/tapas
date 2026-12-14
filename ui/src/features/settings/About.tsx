@@ -2,16 +2,17 @@ import { ExternalLink } from 'lucide-react'
 import { Card } from '../../components/Card'
 import { buildLink } from '../../lib/github'
 import { useServerInfo } from '../../lib/queries'
+import { SettingsPage } from './SettingsPage'
 
 const REPO = 'https://github.com/nebari-dev/tapas'
 
 /** Settings, About: the build of Tapas that runs, and where to read more. */
 export function About() {
   const info = useServerInfo().data
-  if (!info) return null
+  if (!info) return <SettingsPage label="About" />
   const build = buildLink(info)
   return (
-    <section className="section" aria-label="About">
+    <SettingsPage label="About" intro="The build of Tapas this platform runs, and where to read more.">
       <Card className="pad">
         <dl className="kv">
           <dt>Version</dt>
@@ -44,6 +45,6 @@ export function About() {
           )}
         </dl>
       </Card>
-    </section>
+    </SettingsPage>
   )
 }

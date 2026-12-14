@@ -59,7 +59,10 @@ type JobPlanCall struct {
 
 // JobPlanRule is one use of a built-in job rule template, in Tapas's words.
 type JobPlanRule struct {
-	Template    string `json:"template"`
+	Template string `json:"template"`
+	// Tool is the full call name, <slug>__<tool>, the rule guards, as on the
+	// call list.
+	Tool        string `json:"tool"`
 	Title       string `json:"title"`
 	Description string `json:"description"`
 }

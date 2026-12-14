@@ -22,6 +22,7 @@ import (
 	"errors"
 	"io"
 	"log/slog"
+	"math"
 	"net"
 	"net/http"
 	"os"
@@ -47,6 +48,8 @@ const (
 	RouteDelete   = "DELETE /v1/conversations/{id}"
 	RouteReplying = "GET /v1/replying"
 	RouteHealth   = "GET /healthz"
+	// RouteExtract reads the text of an upload and saves it beside it.
+	RouteExtract  = "POST /v1/extract"
 	StreamHeader  = "X-Vercel-Ai-Ui-Message-Stream"
 	StreamVersion = "v1"
 )
@@ -67,6 +70,19 @@ const (
 	// CodeNoConnectors: pi cannot turn connectors off: it runs without the
 	// extension that does (ConnectorsCommand).
 	CodeNoConnectors = "no-connectors"
+	// CodeNoImages: a message sent images, and the conversation's model
+	// takes text only.
+	CodeNoImages = "no-images"
+	// CodeImageInvalid: an image is not an image file of the home.
+	CodeImageInvalid = "image-invalid"
+	// CodeImageTooLarge: an image is larger than MaxImageBytes.
+	CodeImageTooLarge = "image-too-large"
+	// CodeImagesNoRoom: the conversation and the message's images would not
+	// fit in one request to the model (SendBody.RequestCap).
+	CodeImagesNoRoom = "images-no-room"
+	// CodeUnreadable: the text of a document could not be read
+	// (RouteExtract); the error says why.
+	CodeUnreadable = "unreadable"
 )
 
 // ConnectorsCommand is the pi command that names the connectors turned off
@@ -94,10 +110,19 @@ type Error struct {
 // ConnectorsOff are the connectors, by slug, pi does not use while it
 // answers this message: every message says its own, and one with none has
 // them all on.
+//
+// Images are image files of the home, by their path in it, that pi gives
+// the model with the text: at most MaxImages of MaxImageBytes each, on a
+// model that takes images. RequestCap, when not zero, is the most one
+// request to the model may be (ai.agent.maxRequestBytes): images that would
+// not fit with the conversation are refused. A bridge older than images
+// ignores both.
 type SendBody struct {
 	Text          string   `json:"text"`
 	Model         string   `json:"model,omitempty"`
 	ConnectorsOff []string `json:"connectorsOff,omitempty"`
+	Images        []string `json:"images,omitempty"`
+	RequestCap    int64    `json:"requestCap,omitempty"`
 }
 
 // ConversationList is the answer of RouteList.
@@ -127,6 +152,15 @@ type Config struct {
 	Start Starter
 	// Sessions is the folder pi keeps the bridge's conversations in.
 	Sessions string
+	// Home is the home folder a message's images are read from. Empty
+	// refuses every image.
+	Home string
+	// PDFToText is the pdftotext command that reads a PDF's text. Empty
+	// means pdftotext on PATH.
+	PDFToText string
+	// ExtractTimeout is the longest reading one document's text may take.
+	// Zero means a minute.
+	ExtractTimeout time.Duration
 	// Idle is how long pi runs for a conversation nobody uses. Zero means
 	// 10 minutes.
 	Idle time.Duration
@@ -142,12 +176,17 @@ type Config struct {
 // Bridge is the chat server of a chat pod.
 type Bridge struct {
 	cfg Config
+	// extracting holds a place for each document being read (extractAtOnce).
+	extracting chan struct{}
 
 	mu    sync.Mutex
 	convs map[string]*conv
 	// closing holds each conversation whose pi is being stopped, until it
 	// has exited, so no second pi is started on the same session file.
 	closing map[string]chan struct{}
+	// listed is pi's commands as last listed (RouteCommands), at listedAt.
+	listed   []SlashCommand
+	listedAt time.Time
 }
 
 type conv struct {
@@ -266,7 +305,13 @@ func New(cfg Config) *Bridge {
 	if cfg.Now == nil {
 		cfg.Now = time.Now
 	}
-	return &Bridge{cfg: cfg, convs: map[string]*conv{}, closing: map[string]chan struct{}{}}
+	if cfg.PDFToText == "" {
+		cfg.PDFToText = "pdftotext"
+	}
+	if cfg.ExtractTimeout == 0 {
+		cfg.ExtractTimeout = time.Minute
+	}
+	return &Bridge{cfg: cfg, convs: map[string]*conv{}, closing: map[string]chan struct{}{}, extracting: make(chan struct{}, extractAtOnce)}
 }
 
 var (
@@ -399,6 +444,8 @@ func (b *Bridge) Handler() http.Handler {
 	mux.HandleFunc(RouteStop, b.stop)
 	mux.HandleFunc(RouteDelete, b.remove)
 	mux.HandleFunc(RouteReplying, b.replying)
+	mux.HandleFunc(RouteExtract, b.extract)
+	mux.HandleFunc(RouteCommands, b.commands)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		start := b.cfg.Now()
 		sw := &statusWriter{ResponseWriter: w, status: http.StatusOK}
@@ -528,6 +575,9 @@ func (b *Bridge) get(w http.ResponseWriter, r *http.Request) {
 	if replying != nil {
 		h.Messages, h.Replying = upTo(h.Messages, replying.prompt, replying.base), true
 	}
+	if path, ok := sessionFile(b.cfg.Sessions, id); ok {
+		h.Messages = withRecords(h.Messages, records(path))
+	}
 	writeJSON(w, http.StatusOK, h)
 }
 
@@ -552,8 +602,10 @@ func upTo(msgs []Message, prompt string, base int) []Message {
 	return append(slices.Clip(msgs), promptMessage(prompt))
 }
 
+// promptMessage is the message a running reply answers, when pi has not
+// saved it yet: it is the conversation's last.
 func promptMessage(text string) Message {
-	return Message{ID: "prompt", Role: "user", Parts: []Part{{"type": "text", "text": text}}}
+	return Message{ID: "prompt", Role: "user", Parts: []Part{{"type": "text", "text": text}}, At: math.MaxInt64}
 }
 
 var errNoModel = errors.New("pi does not have the model")
@@ -659,20 +711,23 @@ func (b *Bridge) useConnectors(ctx context.Context, c *conv, list string) error 
 
 // count is how many messages conversation c has now, as Messages reads
 // them; -1 when pi does not say.
-func (b *Bridge) count(ctx context.Context, c *conv) int {
+//
+// size is how many bytes pi's messages are, about what they take in a
+// request to the model; -1 with count when pi did not say.
+func (b *Bridge) count(ctx context.Context, c *conv) (count, size int) {
 	ctx, cancel := context.WithTimeout(ctx, b.cfg.Wait)
 	defer cancel()
 	resp, err := c.pi.request(ctx, map[string]any{"type": "get_messages"})
 	if err != nil || !resp.Success {
-		return -1
+		return -1, -1
 	}
 	var data struct {
 		Messages []json.RawMessage `json:"messages"`
 	}
 	if json.Unmarshal(resp.Data, &data) != nil {
-		return -1
+		return -1, -1
 	}
-	return len(Messages(data.Messages))
+	return len(Messages(data.Messages)), len(resp.Data)
 }
 
 // replying answers how many replies are running now.
@@ -823,9 +878,22 @@ func (b *Bridge) send(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, CodeBadRequest, "The message must have text, and at most 100,000 characters.")
 		return
 	}
+	if Reserved(body.Text) {
+		writeError(w, http.StatusBadRequest, CodeBadRequest, "Commands that start with /"+ReservedPrefix+" are Tapas's own.")
+		return
+	}
+	if _, isName, ok := Title(body.Text); isName && !ok {
+		writeError(w, http.StatusBadRequest, CodeBadRequest, "Give the conversation a title after /name, of at most 200 characters.")
+		return
+	}
 	off, ok := offList(body.ConnectorsOff)
 	if !ok {
 		writeError(w, http.StatusBadRequest, CodeBadRequest, "connectorsOff must be connectors' slugs, at most 100.")
+		return
+	}
+	images, err := readImages(b.cfg.Home, body.Images)
+	if ie := (*imageError)(nil); errors.As(err, &ie) {
+		writeError(w, ie.status, ie.code, ie.msg)
 		return
 	}
 	id, c, ok := b.acquireOrFail(w, r, true)
@@ -834,7 +902,7 @@ func (b *Bridge) send(w http.ResponseWriter, r *http.Request) {
 	}
 	// Where the prompt will sit, so history read during the reply finds it
 	// and not an earlier message with the same text.
-	base := b.count(r.Context(), c)
+	base, size := b.count(r.Context(), c)
 	b.mu.Lock()
 	if c.run != nil {
 		b.mu.Unlock()
@@ -866,6 +934,22 @@ func (b *Bridge) send(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	if len(images) > 0 {
+		switch vision, err := b.takesImages(r.Context(), c); {
+		case err != nil:
+			writeError(w, http.StatusBadGateway, CodePiFailed, "Pi did not say what its model takes.")
+			return
+		case !vision:
+			writeError(w, http.StatusConflict, CodeNoImages, "This model takes text only. Pick a model that takes images, or send the files by path.")
+			return
+		}
+		// The whole conversation goes with each request, its images too.
+		if body.RequestCap > 0 && (size < 0 || int64(size)+encodedSize(images)+requestHeadroom > body.RequestCap) {
+			writeError(w, http.StatusRequestEntityTooLarge, CodeImagesNoRoom, "This conversation has no room for these images. Start a new chat to send them, or send them by path.")
+			return
+		}
+	}
+
 	switch err := b.useConnectors(r.Context(), c, off); {
 	case errors.Is(err, errNoConnectors):
 		writeError(w, http.StatusConflict, CodeNoConnectors, "Pi cannot turn connectors off. Restart the chat app, then try again.")
@@ -874,6 +958,29 @@ func (b *Bridge) send(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadGateway, CodePiFailed, "Pi did not turn the connectors off.")
 		return
 	}
+
+	// The bridge's own commands: pi has them only in its terminal.
+	name, args, isCmd := slashCommand(body.Text)
+	if isCmd && (name == CompactCommand || name == NameCommand) {
+		do := b.compact(c, args)
+		if name == NameCommand {
+			title, _, _ := Title(body.Text)
+			do = b.rename(c, title)
+		}
+		started = true
+		go b.builtin(c, run, body.Text, do)
+		streamHeaders(w)
+		run.follow(r.Context(), w)
+		return
+	}
+	// Pi's own commands are kept as typed (record).
+	source := ""
+	if isCmd {
+		ctx, cancel := context.WithTimeout(r.Context(), b.cfg.Wait)
+		source = has(ctx, c.pi, name)
+		cancel()
+	}
+	sentAt := b.cfg.Now().UnixMilli()
 
 	sub := c.pi.subscribe()
 	if sub == nil {
@@ -891,7 +998,11 @@ func (b *Bridge) send(w http.ResponseWriter, r *http.Request) {
 	go func() {
 		ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), b.cfg.Wait)
 		defer cancel()
-		resp, err := c.pi.request(ctx, map[string]any{"type": "prompt", "message": body.Text})
+		prompt := map[string]any{"type": "prompt", "message": body.Text}
+		if len(images) > 0 {
+			prompt["images"] = images
+		}
+		resp, err := c.pi.request(ctx, prompt)
 		answered <- answer{resp, err}
 	}()
 	var early [][]byte
@@ -929,23 +1040,43 @@ wait:
 	}
 	_ = json.Unmarshal(a.r.Data, &disp)
 
+	handled := disp.Disposition == "handled"
+	var rec *Record
+	switch {
+	case handled && source == "extension":
+		rec = &Record{Text: body.Text, Note: "Ran /" + name + ".", At: sentAt}
+	case !handled && (source == "prompt" || source == "skill"):
+		rec = &Record{Text: body.Text, Typed: true, At: sentAt}
+	}
 	started = true
-	go b.drive(id, c, run, sub, early, disp.Disposition == "handled")
+	go b.drive(id, c, run, sub, early, handled, rec)
 	streamHeaders(w)
 	run.follow(r.Context(), w)
 }
 
 // drive reads pi's events of one reply into run until the reply settles or
 // pi exits, then ends the run and the hold on c. It goes on whoever is
-// following, so a browser that leaves does not end pi's run.
-func (b *Bridge) drive(id string, c *conv, run *run, sub *subscription, early [][]byte, handled bool) {
+// following, so a browser that leaves does not end pi's run. rec, when not
+// nil, is the command the message was, kept in the saved conversation.
+func (b *Bridge) drive(id string, c *conv, run *run, sub *subscription, early [][]byte, handled bool, rec *Record) {
 	defer b.finish(c, run)
 	defer c.pi.unsubscribe(sub)
 	tr := NewTranslator(newID())
 	if handled {
-		// An extension command took the message: no run starts.
-		run.add(Chunk{"type": "start", "messageId": tr.msgID}, Chunk{"type": "finish", "finishReason": "stop"})
+		// An extension command took the message: no run starts. Its note
+		// says what ran.
+		run.add(Chunk{"type": "start", "messageId": tr.msgID})
+		if rec != nil {
+			b.record(context.Background(), c, *rec)
+			run.add(noteChunk(rec.Note))
+		}
+		run.add(Chunk{"type": "finish", "finishReason": "stop"})
 		return
+	}
+	if rec != nil {
+		// Not waited for here: pi's events of the reply must be read while
+		// it answers.
+		go b.record(context.Background(), c, *rec)
 	}
 	for _, ev := range early {
 		run.add(tr.Event(ev)...)

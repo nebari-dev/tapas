@@ -44,7 +44,7 @@ describe('Describe it', () => {
     const card = await screen.findByLabelText('Describe it')
     expect(within(card).getByRole('textbox', { name: 'Describe the app' }).hasAttribute('disabled')).toBe(true)
     expect(within(card).queryByRole('button', { name: /Build with/ })).toBeNull()
-    expect(within(card).getByRole('link', { name: 'Add your own key' }).getAttribute('href')).toBe('/settings/secrets')
+    expect(within(card).getByRole('link', { name: 'Add your own key' }).getAttribute('href')).toBe('/settings/agent')
   })
 
   it('without a coding agent on the platform, stays in view and says to ask an admin', async () => {

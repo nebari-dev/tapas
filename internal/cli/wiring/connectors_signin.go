@@ -15,12 +15,13 @@ import (
 )
 
 // signIn is the sign-in at connectors' vendors, which is also how the vault
-// refreshes and revokes tokens. Every request goes through the guarded
-// client, with connectors.internalHosts allowed.
-func signIn(c config.ConnectorsCfg, db *store.Store, seal tink.AEAD, clients *connreg.Registry, publicURL string) (gwconnectors.SignIn, vault.OAuth) {
+// refreshes and revokes tokens and how the registry checks a client an
+// admin saves. Every request goes through the guarded client, with
+// connectors.internalHosts allowed.
+func signIn(c config.ConnectorsCfg, db *store.Store, seal tink.AEAD, clients *connreg.Registry, publicURL string) (gwconnectors.SignIn, vault.OAuth, connreg.ClientChecker) {
 	s := oauth.New(oauth.Config{
 		DB: db, Seal: seal, Clients: clients, HTTP: httpx.Guard{PublicOnly: true, Internal: c.InternalHosts}.Client(),
 		InternalHosts: c.InternalHosts, PublicURL: publicURL,
 	})
-	return s, s
+	return s, s, s
 }

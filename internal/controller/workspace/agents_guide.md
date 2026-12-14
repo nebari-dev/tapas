@@ -40,10 +40,12 @@ wrong and `errors` names the field.
   (`agentMade` in its view): it gets no SSH keys at all (use them here, not
   in the app). If you are locked in to your project folder (`ls ~` fails),
   it is locked in the same way and opens only what you can open: keep its
-  files inside your own project folder, not `~/agents/`, use a template
-  that runs in the platform's environment, and do not give it an image, a
-  repository or an environment of its own (it then fails with
-  `AgentLockUnavailable`). Only the owner, by changing what it runs in the
+  files inside your own project folder (the folder you start in), not
+  `~/agents/`, and do not give it an image, a repository or an environment
+  of its own. Only templates that run in the platform's environment start
+  in the lock: `static-site` (it builds the site outside the lock) and
+  `container` (it runs an image) do not. Any of these fails with
+  `AgentLockUnavailable`. Only the owner, by changing what it runs in the
   browser, makes it their own.
 - Home files are yours to read and write here, in the folders you have
   access to. If you are locked in, that is your project folder (read and
@@ -83,20 +85,25 @@ javo-api /api/secrets                # 403 for you: secrets are the person's
 
 ## Run code from the home folder
 
-1. Write the code in its own folder, for a new app `~/agents/<short-name>/`
-   (never overwrite a folder that exists). For an existing folder, read its
-   files first.
-2. Pick the template from the files. Any template `GET /api/templates`
-   lists can run them: match the files to a template's `fileExtensions` and
-   `description`, and `file` is the file it opens (or the folder). A single
-   HTML file, such as an HTML page or artifact, runs on the template whose
-   `fileExtensions` include `.html`. Anything else that serves HTTP runs on
-   `custom` with a `command`.
+1. Write the code in its own folder: for a new app `~/agents/<short-name>/`,
+   or `<project folder>/<short-name>/` when you are locked in (never
+   overwrite a folder that exists). For an existing folder, read its files
+   first.
+2. Pick the template from the files: match them to a template's
+   `fileExtensions` and `description` in `GET /api/templates`. `file` is the
+   path, from the home folder, of the file the template opens.
+   - A single HTML file, such as an HTML page or artifact, runs on the
+     template whose `fileExtensions` include `.html` (`static-site`). When
+     you are locked in, that template cannot start: serve the page from a
+     small server on `custom` instead.
+   - Anything else that serves HTTP runs on `custom` with a `command`. Point
+     `file` at the script the command runs. The command runs in the folder
+     that holds `file`.
 3. Create it:
 
    ```sh
    javo-api POST /api/workspaces '{"displayName":"<Title>","template":"<template>","file":"agents/<short-name>/<file>"}'
-   javo-api POST /api/workspaces '{"displayName":"<Title>","template":"custom","file":"agents/<short-name>","command":"pixi run python server.py --port {{.Port}}"}'
+   javo-api POST /api/workspaces '{"displayName":"<Title>","template":"custom","file":"agents/<short-name>/server.py","command":"pixi run python server.py --port {{.Port}} --base-url {{.BaseURL}}"}'
    ```
 
    `name` in the answer is the app's short name (NAME below). Optional
@@ -143,7 +150,7 @@ that image on the `container` template. If `GET /api/templates` has no
 template with `userImage: true`, the admin turned images off: tell the person.
 
 1. Find the image the project itself publishes (its docs, its own
-   organisation on the registry, or an official or verified image). Avoid
+   organization on the registry, or an official or verified image). Avoid
    third-party repackagings.
 2. Pin it: an exact version tag, and the digest too when you can read it
    (`<image>:<version>@sha256:<digest>`). Never `latest` or a moving tag such
@@ -316,6 +323,185 @@ browser, then propose it. To take a secret off an app, propose
 `{"action":"detach-secret","target":"NAME","params":{"env":"STRIPE_API_KEY"}}`.
 Once an app holds a secret, you can no longer change or restart it yourself;
 propose plans for that too. A secret cannot be asked for for this app itself.
+
+## Scheduled work that uses connectors
+
+When the person asks for work on a schedule, or a job, that uses a connector
+(their GitHub, their Gmail, any connector in `tools/list` of this app's MCP
+server), propose one `job-connectors` plan. Examples: "every night at 3am,
+refresh my checklist with my GitHub reviews", "every Monday at 8am, email me
+my focus areas for the week". The person approves it once, in the browser, and
+the job then makes exactly those calls on every run, with no further approval.
+It is an ordinary job: run history, retries and failure notices work as for
+any job.
+
+These plans are off unless the install turns them on
+(`connectors.jobs.enabled` in the platform config). While they are off, the
+proposal is refused with "Plans for jobs that call connectors are not turned
+on on this install". Tell the person their admin has to turn it on, and do not
+work around it with an app or a token.
+
+Do not run a daemon, a loop or a watcher inside an app to do this, and do not
+ask the person for a personal access token (PAT), an API key or a password:
+a job cannot call a connector without the plan, and with it the job needs
+none of those. The job's script never sees the connector credential: it
+calls the agent helper, which holds the connector token in a separate
+container the script cannot read.
+
+Once its calls are approved, the job is the person's. Unless they trust you,
+you cannot change, pause or run it yourself, and whoever asks, a run with
+other parameter values only starts from their browser. Even if they trust
+you, change it only through a new `job-connectors` plan for the same job:
+changing what it runs directly stops its approved calls, and nothing changes
+until they approve the plan.
+
+### Propose the plan
+
+1. Write the script in its own folder, for example `~/agents/<short-name>/`.
+2. Find the tools: `tools/list` on `http://127.0.0.1:7690/mcp` names each as
+   `<connector>__<tool>`, such as `github__list_pull_requests`. The part before
+   `__` is the connector's name on this install, which an admin chooses, so it
+   may differ from the examples below: copy the names from the list. A job rule
+   template covers a tool by what the connector is (Gmail, GitHub), not by that
+   name. A tool an admin turned off is not listed. Whether a tool is `read` or
+   `write` is the admin's setting, and the list shows it: `annotations.readOnlyHint`
+   is `true` for a `read` tool, and a `write` tool's description ends with
+   "Proposes the change only: it waits for you to approve it". Treat a tool
+   with `readOnlyHint` false as a write tool. A proposal that leaves one
+   without a rule is refused with 422 and "The job's rules cannot be approved:
+   <tool> is a write tool with no rule: give it one." Add the rule and propose
+   again.
+3. Write the proposal to a file, for example `job.json`, with exactly these
+   three fields and no others. Tapas makes the examples the person sees, so
+   send none:
+
+   - `job`: the same body `POST /api/jobs` takes (name, template, engine,
+     command, schedule). Its `displayName` decides the job's short name, which
+     must be the plan's `target`: "Nightly review checklist" is
+     `nightly-review-checklist`.
+   - `calls`: the tools the job may call, each once, at most 16.
+   - `rules`: the job rules that guard the calls, at most 16, each
+     `{"template": "<id>", "params": {...}}`.
+
+   Nightly at 3am, refresh a checklist from the person's GitHub reviews:
+
+   ```json job-connectors
+   {
+     "job": {
+       "displayName": "Nightly review checklist",
+       "template": "jobs-python",
+       "engine": "command",
+       "command": "python agents/review-checklist/run.py",
+       "schedule": {"cron": "0 3 * * *", "timeZone": "Europe/London"}
+     },
+     "calls": ["github__list_pull_requests", "github__pull_request_read"],
+     "rules": [
+       {"template": "repo-in-orgs", "params": {"tool": "github__list_pull_requests", "orgs": ["nebari-dev"]}},
+       {"template": "repo-in-orgs", "params": {"tool": "github__pull_request_read", "orgs": ["nebari-dev"]}}
+     ]
+   }
+   ```
+
+   Every Monday at 8am, email the person their focus areas for the week. The
+   job reads issues and sends one mail to the owner:
+
+   ```json job-connectors
+   {
+     "job": {
+       "displayName": "Weekly focus areas",
+       "template": "jobs-python",
+       "engine": "command",
+       "command": "python agents/weekly-focus/run.py",
+       "schedule": {"cron": "0 8 * * 1", "timeZone": "Europe/London"}
+     },
+     "calls": ["github__list_issues", "google-gmail__send_message"],
+     "rules": [
+       {"template": "repo-in-orgs", "params": {"tool": "github__list_issues", "orgs": ["nebari-dev"]}},
+       {"template": "recipient-is-owner", "params": {"tool": "google-gmail__send_message"}},
+       {"template": "max-calls-per-run", "params": {"tool": "google-gmail__send_message", "n": 1}}
+     ]
+   }
+   ```
+
+   Use the tool names the connectors list, not these.
+
+4. Send it as one plan. `params.job` is the file's text as a string, which this
+   one-liner builds. The `target` is the job's short name, and `source` is
+   always `mcp:agent`:
+
+   ```sh
+   javo-api POST /api/plans "$(node -e 'process.stdout.write(JSON.stringify({source:"mcp:agent",proposal:{action:"job-connectors",target:process.argv[1],params:{job:require("fs").readFileSync(process.argv[2],"utf8")}}}))' nightly-review-checklist job.json)"
+   ```
+
+   The answer's `approveURL` is where the owner approves it: print it and ask
+   them to open it. Nothing is written until they do. The approval page shows
+   the schedule, the command, each call, each rule's title and description
+   with allowed and refused cases, and that the job runs as them. A refused
+   proposal answers 422 with what to fix, for example a tool that is not
+   listed or a parameter that is wrong. Fix it and propose again, at most five
+   times at once and then one more every 10 seconds (429 past that). Only a
+   person's own token or this coding agent's can propose it, never a job's.
+
+To change what a job with calls does, or its calls, propose a new plan with the
+same `target`. Do not use `PUT /api/jobs/NAME` for that: any change to what the
+job runs or when voids its approval until the person approves a new plan.
+
+### Which rule each tool needs
+
+Job rules only narrow what the job may do. An organisation's own rules still
+apply, and a refusal from either wins. Every `write` tool on `calls` needs at
+least one rule. A `read` tool needs none, but a rule may still guard it.
+
+| Template | Parameters | Covers | Rule |
+|---|---|---|---|
+| `recipient-is-owner` | `tool` | the Gmail connector's `send_message`, `reply`, `forward`, `create_draft`, `update_draft` | Mail goes only to the job's owner: `to`, `cc` and `bcc` hold only their address. A saved draft is not sent. An argument the rule does not know is refused. |
+| `repo-in-orgs` | `tool`, `orgs` (a list of logins, at least one) | the GitHub connector's tools that take `owner` and `repo` (not the search tools) | Every repository and owner the call names is in one of `orgs`. Logins match whole names, ignoring case. |
+| `max-calls-per-run` | `tool`, `n` (a number, at least 1) | any tool | One run makes at most `n` calls of the tool, over all its attempts. |
+
+A write tool that `recipient-is-owner` or `repo-in-orgs` covers needs that
+rule: `max-calls-per-run` alone is refused. `tool` is the full
+`<connector>__<tool>` name and must be on `calls`. A template that does not
+cover the tool is refused, and so is any template not in this table: there are
+no free-form rules.
+
+### The script
+
+The job's pod has the agent helper at `http://127.0.0.1:7690/mcp`, the same
+address as in an agent app, so a script that works in this app runs as a job
+unchanged. Use any MCP client for streamable HTTP and send no `Authorization`
+header: the helper adds the connector credential, which the script never sees.
+
+- `tools/list` shows only the job's listed tools, and `tools/call` works only
+  for those, while the approval holds.
+- Hold one `/mcp` session at a time and end it with a `DELETE` when the script
+  is done. A person has at most 16 sessions in all, shared with their agents and
+  other jobs, and a 17th is refused with 429.
+- Do not use `$JAVO_TOKEN` for `/mcp`. A job on a template that gives an API
+  token has the owner's `$JAVO_TOKEN` (only an agent the person trusts can
+  propose one); any other job has none, and its `javo-api` calls are
+  refused. Either way, leave `/mcp` to the helper.
+
+### When a call is refused
+
+A refused call returns an error result whose text says why, for example "The call
+to github__create_issue was not made: it is not on the list of calls approved for
+this job." Do not retry it or look for another way. The run is then marked
+failed, even when the script exits 0, with one of these reasons, and the owner
+gets the job's usual failure notice:
+
+- `ConnectorCallRefused`: the call is not on the list, the approval no longer
+  holds, or a rule of the job or of the organisation does not allow it. An
+  organisation rule that asks a person to approve a call also refuses it,
+  because nobody is there.
+- `ConnectorNotConnected`: the owner has not connected the connector, or it
+  needs connecting again. The notice links to `/settings/connections`.
+- `OwnerSignInNeeded`: the owner has not signed in to Tapas for too long (7
+  days by default). They sign in, then run the job again.
+
+The approval stops holding when what the job runs or its schedule changes, when
+an admin changes the mode of a listed tool, or when the owner's email address
+changes. Until a new plan is approved the job makes no calls. The owner can
+also remove the job's calls at any time on the job's page. You cannot.
 
 ## MCP
 
