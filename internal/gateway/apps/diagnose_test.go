@@ -128,3 +128,55 @@ func TestRestartAsksTheControllerAndDoesNotTouchThePod(t *testing.T) {
 		t.Fatalf("bob restarting alice's app: %d", w.Code)
 	}
 }
+
+// Apps run with FORCE_COLOR (podspec.ColorEnv), so Python 3.13 and later
+// color a traceback's last line. The rules and the evidence read it without
+// the color codes.
+func TestDiagnosisReadsColoredLogLines(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name, line, excerpt string
+	}{
+		{
+			name:    "python 3.13 traceback colors",
+			line:    "\x1b[1;35mModuleNotFoundError\x1b[0m: \x1b[35mNo module named 'plotly'\x1b[0m",
+			excerpt: "ModuleNotFoundError: No module named 'plotly'",
+		},
+		{
+			name:    "plain line",
+			line:    "ModuleNotFoundError: No module named 'plotly'",
+			excerpt: "ModuleNotFoundError: No module named 'plotly'",
+		},
+		{
+			name:    "bold, 256-color and erase sequences",
+			line:    "\x1b[1m\x1b[38;5;196mImportError\x1b[0m\x1b[K: No module named 'plotly'",
+			excerpt: "ImportError: No module named 'plotly'",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			pod := apitest.Running(gatewaytest.LivePod("alice-aaaaaaaa", "sales", "uid-live"), 0)
+			pod.Spec.Containers = []corev1.Container{{Name: "app"}}
+			logs := &apitest.RunLogs{Cur: "2026-10-30T12:00:02Z " + tc.line + "\n"}
+			f := apitest.New(t, apitest.Options{Logs: logs}, apitest.CrashedApp(), gatewaytest.Template("streamlit", "streamlit"), pod)
+
+			w := f.Do("GET", "/api/workspaces/sales/diagnosis", "", f.Session("alice-aaaaaaaa"))
+			if w.Code != http.StatusOK {
+				t.Fatalf("status %d: %s", w.Code, w.Body)
+			}
+			d := apitest.Decode[apitest.DiagnosisJSON](t, w)
+			if d.Code != string(reasons.MissingModule) {
+				t.Fatalf("code %q, want %q", d.Code, reasons.MissingModule)
+			}
+			var excerpt string
+			for _, e := range d.Bundle {
+				if e.Ref == "log/app/cur/1" {
+					excerpt = e.Excerpt
+				}
+			}
+			if excerpt != tc.excerpt {
+				t.Errorf("excerpt %q, want %q", excerpt, tc.excerpt)
+			}
+		})
+	}
+}
