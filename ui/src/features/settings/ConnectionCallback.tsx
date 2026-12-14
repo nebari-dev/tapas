@@ -5,6 +5,7 @@ import { Banner } from '../../components/Banner'
 import { Card } from '../../components/Card'
 import { problemText } from '../../lib/http'
 import { useCompleteSignIn } from '../../lib/queries'
+import { SettingsPage } from './SettingsPage'
 
 /** What the vendor sent the browser back with, read once from the address. */
 type Answer = { kind: 'code'; state: string; code: string; iss: string } | { kind: 'refused' } | { kind: 'missing' }
@@ -64,7 +65,7 @@ export function ConnectionCallback() {
   else body = <div className="muted">Finishing the sign-in</div>
 
   return (
-    <section className="section" aria-label="Connecting an account">
+    <SettingsPage label="Connecting an account">
       <Card className="pad con-callback">
         {body}
         {(answer.kind !== 'code' || !complete.isPending) && (
@@ -73,6 +74,6 @@ export function ConnectionCallback() {
           </div>
         )}
       </Card>
-    </section>
+    </SettingsPage>
   )
 }

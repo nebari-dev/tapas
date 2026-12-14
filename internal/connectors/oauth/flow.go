@@ -14,6 +14,7 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"errors"
+	"log/slog"
 	"net/http"
 	"slices"
 	"strings"
@@ -51,6 +52,9 @@ type Clients interface {
 	// ServerMoved records that c's MCP server names another authorization
 	// server than the one pinned on c.
 	ServerMoved(ctx context.Context, actor model.Actor, c connectors.Connector) error
+	// ClientRejected records that c's vendor refused its client id and
+	// secret at a sign-in, when c.Rev is still its revision.
+	ClientRejected(ctx context.Context, actor model.Actor, c connectors.Connector) error
 }
 
 // Config wires a Service. Every field but InternalHosts and Now is
@@ -248,13 +252,72 @@ func (s *Service) Complete(ctx context.Context, person, slug, state, code, iss s
 	defer cancel()
 	tok, err := s.config(c, e, secret, st.RedirectURI).Exchange(hctx, code, opts...)
 	if err != nil {
-		return vault.Grant{}, tokenError(err)
+		return vault.Grant{}, s.exchangeFailed(ctx, c, tokenError(err))
 	}
 	t, err := tokensOf(tok, c.Scopes)
 	if err != nil {
 		return vault.Grant{}, err
 	}
 	return vault.Grant{Connector: c, Tokens: t, Revoke: s.revokerWith(c, e, secret)}, nil
+}
+
+// exchangeFailed logs a failed code exchange of a sign-in to c by its OAuth
+// error code, server_unreachable when there was no answer (never the code
+// or a secret) and, when the vendor refused the
+// client itself (invalid_client), records that on c for admins. It
+// returns err.
+func (s *Service) exchangeFailed(ctx context.Context, c connectors.Connector, err error) error {
+	var oe *connectors.OAuthError
+	if !errors.As(err, &oe) {
+		return err
+	}
+	slog.Warn("connectors.sign_in_failed", "connector", c.ID, "slug", c.Slug, "code", oe.Code)
+	if oe.Code == codeInvalidClient {
+		if merr := s.c.Clients.ClientRejected(ctx, model.Actor{System: model.SystemGateway}, c); merr != nil {
+			slog.Error("connectors.mark_client_rejected", "connector", c.ID, "err", merr)
+		}
+	}
+	return err
+}
+
+const codeInvalidClient = "invalid_client"
+
+// CheckClient asks c's token endpoint whether c's client id and secret
+// belong together, before an admin saves them: it trades a code nobody was
+// given, with a fresh PKCE verifier and c's redirect address. RFC 6749
+// section 5.2 has the server refuse the client first (invalid_client: it is
+// rejected) and only then the code (invalid_grant: the client was
+// accepted). Any other answer, an unreachable server, or a token endpoint
+// not known yet (discovered at the first sign-in) is ClientUnverified. The
+// secret goes only to c's token endpoint, as a sign-in sends it.
+func (s *Service) CheckClient(ctx context.Context, c connectors.Connector, secret string) string {
+	e, err := pinnedEndpoints(c)
+	redirect := s.redirectURI(c.Slug)
+	if err != nil || e.token == "" || redirect == "" {
+		return connectors.ClientUnverified
+	}
+	raw := make([]byte, 32)
+	if _, err := rand.Read(raw); err != nil {
+		return connectors.ClientUnverified
+	}
+	opts := []oauth2.AuthCodeOption{oauth2.VerifierOption(oauth2.GenerateVerifier())}
+	if e.resource != "" {
+		opts = append(opts, oauth2.SetAuthURLParam("resource", e.resource))
+	}
+	hctx, cancel := s.httpContext(ctx)
+	defer cancel()
+	_, err = s.config(c, e, secret, redirect).Exchange(hctx, "tapas-client-check-"+base64.RawURLEncoding.EncodeToString(raw), opts...)
+	var oe *connectors.OAuthError
+	if err == nil || !errors.As(tokenError(err), &oe) {
+		return connectors.ClientUnverified
+	}
+	switch oe.Code {
+	case codeInvalidClient:
+		return connectors.ClientRejected
+	case "invalid_grant":
+		return connectors.ClientVerified
+	}
+	return connectors.ClientUnverified
 }
 
 // Refresh trades refresh for new tokens at c's token endpoint. A refusal

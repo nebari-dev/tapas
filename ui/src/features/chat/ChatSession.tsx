@@ -7,7 +7,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { DefaultChatTransport, type UIMessage } from 'ai'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { COPIED_MS } from '../../components/CopyButton'
-import { ExternalLink } from 'lucide-react'
+import { ExternalLink, FileText } from 'lucide-react'
 import { Link } from 'react-router'
 import type { LinkSafetyConfig, LinkSafetyModalProps } from 'streamdown'
 import { getChatConversation, stopChatReply } from '../../api'
@@ -32,9 +32,16 @@ import { ChatHeader } from './ChatHeader'
 import { setChatTitle, titleOf } from './shell'
 import { ToolNotice, markOf } from './ToolCall'
 import { type WorkPart, WorkSteps, isStep } from './WorkSteps'
+import { type SentFile, filePart, folderOf, imagesOf, pathOf, pathsOf } from './uploads'
 
 /** How long after a reply the memory list is read once more: learning runs after the reply, in the background. */
 const MEMORY_LEARN_MS = 30_000
+
+/** A message on its way: its text, and the files of the home folder that go with it. */
+export interface Outgoing {
+  text: string
+  files: SentFile[]
+}
 
 /** What the composer, which Home owns, needs from the conversation. */
 export interface ChatControls {
@@ -42,14 +49,14 @@ export interface ChatControls {
   busy: boolean
   /** A reply streams: the composer's button stops it. */
   streaming: boolean
-  send: (text: string) => void
+  send: (text: string, files?: SentFile[]) => void
   stop: () => void
 }
 
 interface Props {
   id: string
   /** The first message, when Home just started this conversation; absent when it is reloaded. */
-  first?: string
+  first?: Outgoing
   onControls: (c: ChatControls) => void
 }
 
@@ -60,11 +67,22 @@ function textOf(m: UIMessage | undefined): string {
   return (m?.parts ?? []).flatMap((p) => (p.type === 'text' ? [p.text] : [])).join('')
 }
 
-/** The words a failed send or load shows: the gateway's problem title when it sent one. */
+/** What a command with no reply did (the chat bridge's data-command part), or undefined. */
+export function commandNoteOf(p: UIMessage['parts'][number]): string | undefined {
+  if (p.type !== 'data-command') return undefined
+  const note = (p.data as { note?: unknown } | undefined)?.note
+  return typeof note === 'string' && note !== '' ? note : undefined
+}
+
+/**
+ * The words a failed send or load shows: the gateway's problem when it sent
+ * one, by the first field it refused when it names one (its detail then only
+ * says that something was not valid).
+ */
 function errorWords(err: Error): string {
   try {
-    const body = JSON.parse(err.message) as { title?: string; detail?: string }
-    return body.detail || body.title || err.message
+    const body = JSON.parse(err.message) as { title?: string; detail?: string; errors?: { message?: string }[] }
+    return body.errors?.[0]?.message || body.detail || body.title || err.message
   } catch {
     return err.message || 'Something went wrong. Try again.'
   }
@@ -130,6 +148,39 @@ export function failureOf(err: Error, reason: string | undefined): { text: strin
 }
 
 /**
+ * The files a person sent with a message, under its text: each by name and
+ * where it is in the home folder, opening the file in a new tab.
+ */
+function MessageFiles({ message }: { message: UIMessage }) {
+  const files = message.parts.flatMap((p) => {
+    const path = pathOf(p)
+    return path && p.type === 'file' ? [{ path, name: p.filename || path.split('/').pop() || path, url: p.url, image: p.mediaType.startsWith('image/') && p.mediaType !== 'image/svg+xml' }] : []
+  })
+  if (files.length === 0) return null
+  return (
+    <ul className="message-files" aria-label="Files sent">
+      {files.map((f) => (
+        <li key={f.path} className="composer-file">
+          {f.image ? (
+            <img className="message-file-thumb" src={f.url} alt={`Preview of ${f.name}`} loading="lazy" />
+          ) : (
+            <span className="composer-file-icon" aria-hidden="true">
+              <FileText size={16} />
+            </span>
+          )}
+          <span className="composer-file-text">
+            <a className="composer-file-name" href={f.url} target="_blank" rel="noopener noreferrer" title={f.path}>
+              {f.name}
+            </a>
+            <span className="composer-file-meta">{folderOf(f.path)}</span>
+          </span>
+        </li>
+      ))}
+    </ul>
+  )
+}
+
+/**
  * The agent's ring beside a reply's answer. Beside an answer just written
  * it starts open, as it was beside the steps, and closes there.
  */
@@ -164,11 +215,14 @@ function ReplyMark({ state, live }: { state: MarkState; live: boolean }) {
 function Parts({
   message,
   streaming,
+  newest,
   links,
   onFollowUp,
 }: {
   message: UIMessage
   streaming: boolean
+  /** The message is the conversation's last: its newest block stays open once done. */
+  newest: boolean
   links: LinkSafetyConfig
   /** Sends what the person decided in an approval card, so pi goes on. */
   onFollowUp: (text: string) => void
@@ -192,7 +246,7 @@ function Parts({
   })
   // The block pi works in now is the last one with a step.
   const current = blocks.map((b) => b.first >= 0).lastIndexOf(true)
-  // The reply was written while this was on screen: its answer steps out of the block when it is done.
+  // The reply was written while this was on screen: its ring starts open beside the answer.
   const live = useRef(streaming)
   if (streaming) live.current = true
   /** The text is in a block of steps, not under it. */
@@ -232,7 +286,7 @@ function Parts({
                 {p.text}
               </p>
             ) : (
-              <div key={key} className={live.current && first >= 0 && i > last ? 'reply-line work-answer' : 'reply-line'}>
+              <div key={key} className="reply-line">
                 {i === markAt && <ReplyMark state={mark} live={live.current && first >= 0} />}
                 <MessageResponse className="reply-text" plugins={{ code: tapasCode }} linkSafety={links}>
                   {p.text}
@@ -244,9 +298,17 @@ function Parts({
             const b = blockOf(i)
             // The first block keeps the reply's own id, as when it was the only one.
             const id = b === 0 ? message.id : `${message.id}-${b}`
-            const block = i === blocks[b].first && <WorkSteps key={`${id}-steps`} id={id} parts={work(b)} streaming={streaming && b === current} answering={answering} mark={markInBlock && b === current ? mark : undefined} said={saidAt >= 0} links={links} say={say} />
+            const block = i === blocks[b].first && <WorkSteps key={`${id}-steps`} id={id} parts={work(b)} streaming={streaming && b === current} answering={answering} newest={newest && b === current} mark={markInBlock && b === current ? mark : undefined} said={saidAt >= 0} links={links} say={say} />
             const card = held.includes(i) && p.type === 'dynamic-tool' && <ToolNotice key={`${p.toolCallId}-notice`} part={p} onFollowUp={onFollowUp} />
             return block || card ? [block, card] : null
+          }
+          case 'data-command': {
+            const note = commandNoteOf(p)
+            return note ? (
+              <p key={key} className="msg-note command-note">
+                {note}
+              </p>
+            ) : null
           }
           default:
             // step-start, and any part the chat does not draw yet.
@@ -254,6 +316,7 @@ function Parts({
         }
       })}
       {parts.map((p) => p.type === 'dynamic-tool' && !isHeld(p) && <ToolNotice key={p.toolCallId} part={p} onFollowUp={onFollowUp} />)}
+      {message.role === 'user' && <MessageFiles message={message} />}
     </>
   )
 }
@@ -306,6 +369,8 @@ export default function ChatSession({ id, first, onControls }: Props) {
         prepareSendMessagesRequest: ({ messages }) => ({
           body: {
             text: textOf(messages.at(-1)),
+            ...(pathsOf(messages.at(-1)).length > 0 ? { files: pathsOf(messages.at(-1)) } : {}),
+            ...(imagesOf(messages.at(-1)).length > 0 ? { images: imagesOf(messages.at(-1)) } : {}),
             ...(picked.current ? { model: picked.current } : {}),
             ...(off.current.length > 0 ? { connectorsOff: off.current } : {}),
           },
@@ -404,7 +469,7 @@ export default function ChatSession({ id, first, onControls }: Props) {
   // Messages wait here until the app runs and the history is in, then go
   // one at a time, each after the reply before it. The first message starts
   // here; one sent after a failed start waits behind it, and both go.
-  const [pending, setPending] = useState<string[]>(first === undefined ? [] : [first])
+  const [pending, setPending] = useState<Outgoing[]>(first === undefined ? [] : [first])
   const sending = useRef(false)
   const [done, setDone] = useState(0)
   useEffect(() => {
@@ -412,7 +477,7 @@ export default function ChatSession({ id, first, onControls }: Props) {
     const [next, ...rest] = pending
     sending.current = true
     setPending(rest)
-    void sendMessage({ text: next }).finally(() => {
+    void sendMessage({ text: next.text, ...(next.files.length > 0 ? { files: next.files.map(filePart) } : {}) }).finally(() => {
       sending.current = false
       setDone((n) => n + 1)
     })
@@ -456,9 +521,9 @@ export default function ChatSession({ id, first, onControls }: Props) {
   controls.current = {
     busy,
     streaming,
-    send: (text) => {
+    send: (text, files = []) => {
       triedReconnect.current = false
-      setPending((p) => [...p, text])
+      setPending((p) => [...p, { text, files }])
       // A chat app that stopped since is started again when the send is refused (see above).
       if (failed) void app.ensure({ create: true })
     },
@@ -490,7 +555,7 @@ export default function ChatSession({ id, first, onControls }: Props) {
   // The header and the browser tab show the conversation's title: the one
   // the sidebar lists, so the two agree when pi names the session, and the
   // first message's first line until the list has it.
-  const firstText = first ?? textOf(messages.find((m) => m.role === 'user'))
+  const firstText = first?.text ?? textOf(messages.find((m) => m.role === 'user'))
   const title = useListedTitle(id) ?? titleOf(firstText)
   useEffect(() => {
     setChatTitle(title)
@@ -505,11 +570,12 @@ export default function ChatSession({ id, first, onControls }: Props) {
     if (streaming || !lastReply || lastReply.id === announced.current) return
     announced.current = lastReply.id
     const text = textOf(lastReply)
-    setSaid(text ? `pi replied: ${text.slice(0, 300)}` : 'pi replied.')
+    const note = lastReply.parts.map(commandNoteOf).find(Boolean)
+    setSaid(text ? `pi replied: ${text.slice(0, 300)}` : (note ?? 'pi replied.'))
   }, [streaming, lastReply])
 
   // Waiting messages are shown as they will be.
-  const shown: UIMessage[] = [...messages, ...pending.map((text, i): UIMessage => ({ id: `pending-${i}`, role: 'user', parts: [{ type: 'text', text }] }))]
+  const shown: UIMessage[] = [...messages, ...pending.map((m, i): UIMessage => ({ id: `pending-${i}`, role: 'user', parts: [{ type: 'text', text: m.text }, ...m.files.map(filePart)] }))]
   const last = shown.at(-1)
   const lastAsked = [...shown].reverse().find((m) => m.role === 'user')
   const changed = modelChanges(shown)
@@ -528,7 +594,7 @@ export default function ChatSession({ id, first, onControls }: Props) {
                 <Message key={m.id} from={m.role as 'user' | 'assistant'} className={saved.current.has(m.id) ? 'chat-saved' : undefined}>
                   {changed.has(m.id) && <p className="msg-note model-note">Answered by {changed.get(m.id)}</p>}
                   <MessageContent>
-                    <Parts message={m} streaming={streaming && m === last} links={links} onFollowUp={controls.current.send} />
+                    <Parts message={m} streaming={streaming && m === last} newest={m === last} links={links} onFollowUp={controls.current.send} />
                   </MessageContent>
                   {said && <MemoryNote said={said} live={!saved.current.has(m.id)} replied={!(m === lastAsked && (streaming || m.id.startsWith('pending-')))} />}
                   {m.role === 'assistant' && !(streaming && m === last) && <ReplyActions message={m} />}

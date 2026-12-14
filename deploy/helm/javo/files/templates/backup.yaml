@@ -3,7 +3,7 @@ kind: WorkspaceTemplate
 metadata:
   name: backup
 spec:
-  # Job-only: the backup and restore jobs of Settings, Backups. A run of the
+  # Job-only: the backup and restore jobs of Settings, Data. A run of the
   # backup job (`javo backup run`) asks the platform for one full backup to
   # the bucket (the database, every home folder, every shared folder) and
   # follows it, printing each step's log; a run of the restore job (`javo

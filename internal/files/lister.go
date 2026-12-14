@@ -173,6 +173,9 @@ type Remote interface {
 	MoveDir(ctx context.Context, addr, src, dst string) error
 	// Purge deletes folder dir of the home and everything in it.
 	Purge(ctx context.Context, addr, dir string) error
+	// DeleteFile deletes the file rel of the home; a link is deleted, never
+	// what it leads to.
+	DeleteFile(ctx context.Context, addr, rel string) error
 	// About reports the space used on the volume the home is on.
 	About(ctx context.Context, addr string) (Usage, error)
 }
@@ -319,6 +322,16 @@ func (r Rclone) MoveDir(ctx context.Context, addr, src, dst string) error {
 // operations/purge.
 func (r Rclone) Purge(ctx context.Context, addr, dir string) error {
 	resp, err := r.post(ctx, addr, "operations/purge", map[string]any{"fs": dataDir, "remote": dir})
+	if err != nil {
+		return err
+	}
+	return resp.Body.Close()
+}
+
+// DeleteFile deletes the file rel of the home mount with
+// operations/deletefile. rclone's local backend removes a link itself.
+func (r Rclone) DeleteFile(ctx context.Context, addr, rel string) error {
+	resp, err := r.post(ctx, addr, "operations/deletefile", map[string]any{"fs": dataDir, "remote": rel})
 	if err != nil {
 		return err
 	}
@@ -532,6 +545,11 @@ type Lister struct {
 	// cannot both pass the version check. Keyed by user and path, so one
 	// person's slow saves never hold up another's.
 	saving fileLocks
+
+	// mu guards reserved: the names Put is writing now, by user and path,
+	// so two uploads at once never take one name.
+	mu       sync.Mutex
+	reserved map[string]bool
 }
 
 // fileLocks holds one lock per key while someone holds or waits for it.

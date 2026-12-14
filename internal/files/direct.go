@@ -380,6 +380,23 @@ func (d Direct) Purge(ctx context.Context, addr, dir string) error {
 	})
 }
 
+// DeleteFile deletes the plain file or link rel; a link is deleted, never
+// what it leads to. A folder is ErrNotFound.
+func (d Direct) DeleteFile(ctx context.Context, addr, rel string) error {
+	dir, name, err := split(rel)
+	if err != nil {
+		return err
+	}
+	return d.in(ctx, addr, dataDir, dir, false, func(at *os.Root) error {
+		if fi, err := at.Lstat(name); err != nil {
+			return notFound(err)
+		} else if fi.IsDir() {
+			return ErrNotFound
+		}
+		return notFound(at.Remove(name))
+	})
+}
+
 // About reports the volume the home is on, from the system's statfs of
 // the home folder (Linux and macOS alike): its size, and of that what is
 // not free. On a host that is the person's whole disk, not a home's share
