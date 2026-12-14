@@ -55,6 +55,7 @@ import (
 	"github.com/nebari-dev/javo/internal/gateway/memories"
 	"github.com/nebari-dev/javo/internal/gateway/namespaces"
 	"github.com/nebari-dev/javo/internal/gateway/nebi"
+	"github.com/nebari-dev/javo/internal/gateway/personmodels"
 	"github.com/nebari-dev/javo/internal/gateway/problem"
 	"github.com/nebari-dev/javo/internal/gateway/proxy"
 	"github.com/nebari-dev/javo/internal/gateway/ratelimit"
@@ -128,6 +129,18 @@ type Config struct {
 	// AgentTokens is the agent token broker; nil while agentTokens.enabled
 	// is off, and then no sign-in collects an offline token.
 	AgentTokens *agenttoken.Broker
+	// JobModels is authn.Authenticator.JobModels: whether a job may call a
+	// model as its owner, and its template's agent. nil (shared mode) admits
+	// no job.
+	JobModels func(ctx context.Context, job string) (agent string, ok bool, err error)
+	// PersonModels is each person's model list in person mode (ai.identity
+	// person); nil is shared mode, as before. Set, NewServer gives AI its
+	// Credentials and AgentModel its Credentials and Models before it serves
+	// anything: each person's own token from AgentTokens for
+	// PersonModels.Service, their usage tags and their models, with the
+	// AISettings model in force as the platform default. AgentTokens is
+	// then required.
+	PersonModels *personmodels.Source
 	// Frames is the frames section, defaults applied.
 	Frames config.FramesCfg
 	// Activity records the use of apps for "Stop when idle": the chat
@@ -316,6 +329,8 @@ type Server struct {
 	ui http.FileSystem
 	// https says the install is served over TLS, so its hosts get HSTS.
 	https bool
+	// refreshes is the sign-in's keeper in person mode; nil otherwise.
+	refreshes *refreshingKeeper
 }
 
 // NewServer builds the gateway with the API, health check and UI.
@@ -353,17 +368,30 @@ func NewServer(cfg Config) *Server {
 	if now == nil {
 		now = time.Now
 	}
+	if cfg.PersonModels != nil {
+		wirePersonMode(cfg)
+		cfg.Agent.Person = personAgentModels(
+			modelCredentials{Tokens: cfg.AgentTokens, Service: cfg.PersonModels.Service, Source: cfg.PersonModels},
+			agentModel(cfg.Agent.Model))
+	}
 	trust := apps.TrustPolicy{Config: cfg.TrustedAgents, DB: cfg.Store}
 	a := &authn.Authenticator{
 		Providers: cfg.Providers, People: cfg.People, Roles: cfg.Roles, Sessions: cfg.Sessions,
 		Secure: cfg.URLs.SecureCookies(cfg.SecureCookies), Limiter: ratelimit.NewLogin(now), Trusted: cfg.TrustedProxies,
 		Clock: cfg.Now, Revalidator: cfg.Revalidator, Tokens: cfg.Tokens, GroupsMaxAge: cfg.API.Tokens.GroupsMaxAge.Duration,
 		Apps: apps.AppTokenWanted(cfg.Store), Jobs: jobs.JobTokenWanted(cfg.Store), Agents: apps.AgentTokens(cfg.Store, ctrljobs.PeopleAccess{People: cfg.People, Roles: cfg.Roles}, trust, now),
+		JobModels: cfg.JobModels,
 	}
 	// A nil broker stays a nil interface: a typed nil would make every
 	// sign-in read the person and log agent_token.collect_failed.
+	var refreshes *refreshingKeeper
 	if cfg.AgentTokens != nil {
 		a.OfflineTokens = cfg.AgentTokens
+		// Person mode: a sign-in also refreshes the person's model list.
+		if cfg.PersonModels != nil {
+			refreshes = &refreshingKeeper{OfflineKeeper: cfg.AgentTokens, Source: cfg.PersonModels, Service: cfg.PersonModels.Service}
+			a.OfflineTokens = refreshes
+		}
 	}
 	if cfg.AppModels {
 		a.AppModels = apps.AppModels(cfg.Store, ctrljobs.PeopleAccess{People: cfg.People, Roles: cfg.Roles})
@@ -439,7 +467,7 @@ func NewServer(cfg Config) *Server {
 
 	(&authn.TokensAPI{Store: cfg.Tokens, Roles: cfg.Roles, Apps: cfg.Store.Apps(), MaxLifetime: cfg.API.Tokens.MaxLifetime.Duration, Now: now, Docs: cfg.API.Docs.Enabled}).Register(api)
 	// As a.OfflineTokens above: a nil broker stays a nil interface.
-	access := &authn.AgentAccessAPI{People: cfg.People, Roles: cfg.Roles}
+	access := &authn.AgentAccessAPI{People: cfg.People, Roles: cfg.Roles, AllAI: cfg.PersonModels != nil}
 	if cfg.AgentTokens != nil {
 		access.Broker = cfg.AgentTokens
 	}
@@ -465,7 +493,12 @@ func NewServer(cfg Config) *Server {
 		})
 	}
 	if p := cfg.AgentModel; p != nil {
-		p.Caller = func(ctx context.Context) (string, bool) { return authn.User(ctx).ID, authn.ViaAgentModelToken(ctx) }
+		// A job's token is admitted only in person mode (the proxy has
+		// Credentials), for a job JobModels admitted (spec T2, Q44).
+		p.Caller = func(ctx context.Context) (string, bool) {
+			ok := authn.ViaAgentModelToken(ctx) || (p.Credentials != nil && authn.ViaModelJobToken(ctx))
+			return authn.User(ctx).ID, ok
+		}
 		p.Register(apiMux)
 	}
 	// A regular app's own token with model access (ai.agent.apps) is
@@ -519,7 +552,7 @@ func NewServer(cfg Config) *Server {
 		}
 		bodies.ServeHTTP(w, r)
 	})
-	srv := &Server{API: api, mux: mux, handler: handler, exp: cfg.Exposure, uiHost: cfg.URLs.UIHost, internalHost: cfg.InternalHost, https: cfg.URLs.URLScheme() == "https", ui: ui}
+	srv := &Server{API: api, mux: mux, handler: handler, exp: cfg.Exposure, uiHost: cfg.URLs.UIHost, internalHost: cfg.InternalHost, https: cfg.URLs.URLScheme() == "https", ui: ui, refreshes: refreshes}
 	return srv
 }
 

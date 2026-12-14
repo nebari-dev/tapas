@@ -29,9 +29,9 @@ const RefreshAge = time.Hour
 // than one per request. A successful Refresh ends the gap.
 const RetryGap = time.Minute
 
-// refreshTimeout bounds one background refresh, so a key manager that never
+// RefreshTimeout bounds one background refresh, so a key manager that never
 // answers cannot hold a person's refresh in flight for good.
-const refreshTimeout = 30 * time.Second
+const RefreshTimeout = 30 * time.Second
 
 // Lister lists the model ids the bearer's owner may use (packapi.Client).
 type Lister interface {
@@ -154,7 +154,7 @@ func (s *Source) start(ctx context.Context, r agenttoken.Request) {
 			delete(s.running, r.Person)
 			s.mu.Unlock()
 		}()
-		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), refreshTimeout)
+		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), RefreshTimeout)
 		defer cancel()
 		_, _ = s.Refresh(ctx, r) // logged and counted there
 	}()
@@ -186,10 +186,78 @@ func Visible(list, hidden []string) []string {
 	return out
 }
 
-// Default is the one rule for a person's model: the platform default when
-// list has it, else list's first id; with no list, the platform default
-// alone. ordered is the list with that model first, each id once. Give it
-// the list without hidden ids (For's answer), so it never picks one.
+// Allowed is the one rule for a person's models and their default model,
+// from what is stored for them: found and stored as Source.For or
+// store.PersonModels answers them, platform the platform default and hidden
+// ai.person.hiddenModels. Hidden ids are left out in every case. With a
+// stored row, models is its visible ids in order (empty, not nil, when none
+// is visible) and model the platform default when it is one of them, else
+// the first (Q21), or "" when there is none. With no row, models is the
+// platform default alone and model it, unless it is empty or hidden: then
+// no model and an empty list (Q61). An empty model means no allowed model:
+// a caller sends no model call. Every consumer of a person's model list
+// uses this rule.
+func Allowed(platform string, stored []string, found bool, hidden []string) (models []string, model string) {
+	if !found {
+		if platform == "" || slices.Contains(hidden, platform) {
+			return []string{}, ""
+		}
+		return []string{platform}, platform
+	}
+	models = Visible(stored, hidden)
+	if len(models) == 0 {
+		return models, ""
+	}
+	model, _ = Default(platform, models)
+	return models, model
+}
+
+// Ordered is Allowed with the default model first: the list a status route,
+// chat's model check and an agent pod offer, and the model they default to.
+func Ordered(platform string, stored []string, found bool, hidden []string) (models []string, model string) {
+	models, model = Allowed(platform, stored, found, hidden)
+	if model != "" {
+		_, models = Default(model, models)
+	}
+	return models, model
+}
+
+// PodModels is the owner's models and default for an agent app's pod
+// (workspace.Reconciler.PersonModels): Ordered over their stored row in
+// rows, without hidden, and the coding agents' model in force (agent, read
+// at each call, aisettings.AgentModelOf). While that is "" (the agent
+// switch off) every owner has no model, so the pod is in mode login, as
+// GET /api/ai/agent answers. It only reads the store; the gateway keeps
+// the list fresh.
+func PodModels(rows *store.PersonModels, hidden []string, agent func(ctx context.Context) (string, error)) func(ctx context.Context, owner string) ([]string, string, error) {
+	return func(ctx context.Context, owner string) ([]string, string, error) {
+		def, err := agent(ctx)
+		if err != nil {
+			return nil, "", err
+		}
+		if def == "" {
+			return []string{}, "", nil
+		}
+		var stored []string
+		row, err := rows.Get(ctx, owner)
+		found := err == nil
+		switch {
+		case errors.Is(err, store.ErrNotFound):
+		case err != nil:
+			return nil, "", err
+		default:
+			stored = row.Models
+		}
+		models, model := Ordered(def, stored, found, hidden)
+		return models, model, nil
+	}
+}
+
+// Default is the default-model step of Allowed for a non-empty visible
+// list: the platform default when list has it, else list's first id; with
+// no list, the platform default alone. ordered is the list with that model
+// first, each id once. It cannot tell an empty stored list from no row, so
+// a consumer calls Allowed, never Default on its own.
 func Default(platform string, list []string) (model string, ordered []string) {
 	model = platform
 	if len(list) > 0 && !slices.Contains(list, platform) {

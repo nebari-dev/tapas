@@ -21,6 +21,7 @@ import (
 	"github.com/nebari-dev/javo/internal/ai"
 	"github.com/nebari-dev/javo/internal/ai/agentproxy"
 	"github.com/nebari-dev/javo/internal/ai/aisettings"
+	"github.com/nebari-dev/javo/internal/ai/packapi"
 	"github.com/nebari-dev/javo/internal/ai/provider"
 	"github.com/nebari-dev/javo/internal/ai/redact"
 	"github.com/nebari-dev/javo/internal/auth/local"
@@ -56,6 +57,7 @@ import (
 	"github.com/nebari-dev/javo/internal/gateway/agenttoken"
 	gwconnectors "github.com/nebari-dev/javo/internal/gateway/connectors"
 	"github.com/nebari-dev/javo/internal/gateway/nebi"
+	"github.com/nebari-dev/javo/internal/gateway/personmodels"
 	"github.com/nebari-dev/javo/internal/identity"
 	"github.com/nebari-dev/javo/internal/jobs/engine"
 	"github.com/nebari-dev/javo/internal/jobs/engines/bash"
@@ -70,6 +72,7 @@ import (
 	"github.com/nebari-dev/javo/internal/storage/ids"
 	"github.com/nebari-dev/javo/internal/storage/podstorage"
 	"github.com/nebari-dev/javo/internal/store"
+	"github.com/nebari-dev/javo/internal/telemetry"
 )
 
 // ConfigLoader reads and validates the platform config file.
@@ -423,9 +426,15 @@ func AIService(ctx context.Context, c config.AICfg, live *aisettings.Live, db *s
 	if err != nil {
 		return nil, fmt.Errorf("load the secret scanner: %w", err)
 	}
+	// In person mode the pack's spend limit is the limit, so there is no
+	// daily token budget (ai.dailyTokensPerUser is ignored).
+	var budget ai.Budget = &ai.DBBudget{Usage: db.AIUsage(), Daily: c.DailyTokensPerUser}
+	if c.PersonMode() {
+		budget = ai.NoBudget{}
+	}
 	svc := &ai.Service{
 		Backend: live.Backend, MaxInputRunes: c.MaxInputRunes, Redactor: scan,
-		Budget: &ai.DBBudget{Usage: db.AIUsage(), Daily: c.DailyTokensPerUser},
+		Budget: budget,
 		SecretsOf: func(ctx context.Context, owner string) (func(string) []redact.Span, bool, error) {
 			find, unchecked, err := secrets.Lookout(ctx, db, fp, owner)
 			if err != nil {
@@ -440,6 +449,11 @@ func AIService(ctx context.Context, c config.AICfg, live *aisettings.Live, db *s
 			}, unchecked, nil
 		},
 	}
+	if c.PersonMode() {
+		// No self-test (Q20): there is no key to test, and no person to
+		// call as. The gateway gives svc its Credentials.
+		return svc, nil
+	}
 	live.Changed = func() { go svc.SelfTest(context.WithoutCancel(ctx)) }
 	go svc.SelfTest(ctx)
 	return svc, nil
@@ -450,6 +464,8 @@ func AIService(ctx context.Context, c config.AICfg, live *aisettings.Live, db *s
 // provider, not here. While those settings give no agent model
 // (config.AICfg.AgentModel) it answers that there is none. A nil mem leaves
 // memory off for these calls; otherwise cache and recallTimeout bound recall.
+// In person mode it records a span and a count per model call; the gateway
+// gives it the person's credentials and model list.
 func AgentModel(ctx context.Context, c config.AICfg, live *aisettings.Live, mem agentproxy.Memory, cache *agentproxy.RecallCache, recallTimeout time.Duration) *agentproxy.Proxy {
 	if live == nil {
 		return nil
@@ -457,10 +473,14 @@ func AgentModel(ctx context.Context, c config.AICfg, live *aisettings.Live, mem 
 	if live.AgentModel(ctx) == "" {
 		slog.Info("the coding agents' model endpoint has no model now", "why", "it needs provider openai (any OpenAI-compatible server) and ai.agent.enabled, in the config or in Settings > AI")
 	}
-	return &agentproxy.Proxy{
+	p := &agentproxy.Proxy{
 		Upstream: live.Upstream, MaxRequestBytes: c.Agent.MaxRequestBytes,
 		Memory: mem, Recall: cache, RecallTimeout: recallTimeout,
 	}
+	if c.PersonMode() {
+		p.Calls = telemetry.NewModelCalls()
+	}
+	return p
 }
 
 // JobAccess is the only place the job reconciler's access rule is chosen:
@@ -554,5 +574,72 @@ func StoreLimits(c config.LimitsCfg) store.Limits {
 		Apps: int64(c.Apps), RunningApps: int64(c.RunningApps), Previews: int64(c.Previews), Jobs: int64(c.Jobs),
 		RunsPerJob: int64(c.ActiveRunsPerJob), RunsPerPerson: int64(c.ActiveRunsPerPerson),
 		APITokens: int64(c.APITokens), PendingPlans: int64(c.PendingPlans),
+	}
+}
+
+// PersonModels is each person's model list in person mode (ai.identity
+// person, AI on): the person_models rows, refreshed in the background from
+// the pack's key manager at ai.person.keyManagerURL with the person's token
+// from broker for ai.person.service, after personmodels.RefreshAge, with
+// ai.person.hiddenModels never offered. Its Service is the one the
+// gateway's credential source reads, so both always name the same broker
+// service. nil in shared mode or with AI off. In person mode a nil broker
+// is an error: config validation requires agentTokens.enabled there, so
+// that is a wiring mistake, not a setting.
+func PersonModels(c config.AICfg, db *store.Store, broker *agenttoken.Broker) (*personmodels.Source, error) {
+	if !c.Enabled || !c.PersonMode() {
+		return nil, nil
+	}
+	if broker == nil {
+		return nil, errors.New("ai.identity person: no agent token broker; agentTokens.enabled is required")
+	}
+	return &personmodels.Source{
+		Rows: db.PersonModels(), Pack: &packapi.Client{BaseURL: c.Person.KeyManagerURL}, Tokens: broker,
+		Service: c.Person.Service, MaxAge: personmodels.RefreshAge, Hidden: c.Person.HiddenModels,
+		Failures: telemetry.NewModelListRefreshes(),
+	}, nil
+}
+
+// AgentPodModels is workspace.Reconciler.PersonModels in person mode: the
+// owner's models and default for an agent app's pod, by personmodels.PodModels
+// over their stored list and the coding agents' model in force (agent,
+// aisettings.AgentModelOf, read at each call), the default first; login
+// while the agent is off. nil in shared mode or with AI off. It only reads
+// the store; the gateway keeps the list fresh.
+func AgentPodModels(c config.AICfg, db *store.Store, agent func(ctx context.Context) (string, error)) func(ctx context.Context, owner string) ([]string, string, error) {
+	if !c.Enabled || !c.PersonMode() {
+		return nil
+	}
+	return personmodels.PodModels(db.PersonModels(), c.Person.HiddenModels, agent)
+}
+
+// JobModels is authn.Authenticator.JobModels in person mode: a job may call
+// a model as its owner when it is not deleted and its template sets
+// agentModel, and its agent tag is the template's agent. nil in shared mode
+// or with AI off, which admits no job.
+func JobModels(c config.AICfg, db *store.Store) func(ctx context.Context, job string) (agent string, ok bool, err error) {
+	if !c.Enabled || !c.PersonMode() {
+		return nil
+	}
+	return func(ctx context.Context, id string) (string, bool, error) {
+		j, err := db.Jobs().Get(ctx, id)
+		switch {
+		case errors.Is(err, store.ErrNotFound):
+			return "", false, nil
+		case err != nil:
+			return "", false, err
+		case !j.DeletedAt.IsZero():
+			return "", false, nil
+		}
+		t, err := db.Templates().Get(ctx, j.Spec.Template)
+		switch {
+		case errors.Is(err, store.ErrNotFound):
+			return "", false, nil
+		case err != nil:
+			return "", false, err
+		case !t.Spec.AgentModel:
+			return "", false, nil
+		}
+		return t.Spec.Agent, true, nil
 	}
 }

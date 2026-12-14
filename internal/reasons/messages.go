@@ -233,6 +233,12 @@ const (
 	MsgAIAccessOff     MessageCode = "AIAccessOff"
 	MsgAIAccessBlocked MessageCode = "AIAccessBlocked"
 	MsgAISpendLimit    MessageCode = "AISpendLimit"
+	MsgModelNotAllowed MessageCode = "ModelNotAllowed"
+
+	// The model proxy could not check the person's access or read their
+	// model list; neither is an answer about the person.
+	MsgAIAccessUnavailable  MessageCode = "AIAccessUnavailable"
+	MsgModelListUnavailable MessageCode = "ModelListUnavailable"
 
 	MsgBackupNotFound      MessageCode = "BackupNotFound"
 	MsgBackupNotHere       MessageCode = "BackupNotHere"
@@ -352,6 +358,8 @@ const (
 	MsgAISettingsModel        MessageCode = "AISettingsModel"
 	MsgAISettingsKey          MessageCode = "AISettingsKey"
 	MsgAISettingsKeyOrRemove  MessageCode = "AISettingsKeyOrRemove"
+	// ai.identity person: Settings > AI changes the model only.
+	MsgAISettingsModelOnly MessageCode = "AISettingsModelOnly"
 	// Letting a coding agent act without asking (model.App.TrustedUntil).
 	// What a locked coding agent can open besides its project.
 	MsgFoldersOwnerOnly MessageCode = "FoldersOwnerOnly"
@@ -718,6 +726,7 @@ var messages = map[MessageCode]string{
 	MsgAIAccessOff:         "Your AI access is off. Sign in again to turn it back on.",
 	MsgAIAccessBlocked:     "An admin turned your AI access off. Ask a platform admin to turn it back on.",
 	MsgAISpendLimit:        "You reached your AI spending limit for this month. It starts again on the first of next month (UTC), or a platform admin can raise it.",
+	MsgModelNotAllowed:     "That model is not one you may use. List your models and choose one of them, or ask a platform admin for access.",
 	MsgAdminOnly:           "Only platform admins can do this.",
 	MsgBackupNotFound:      "No database backup with that name.",
 	MsgBackupNotHere:       "This install keeps its data in Postgres. Restore a pg_dump backup with pg_restore, as the Backups page of the admin guide shows.",
@@ -800,6 +809,8 @@ var messages = map[MessageCode]string{
 	MsgAISettingsModel:        "Name the model in up to 200 characters, such as claude-opus-5-5.",
 	MsgAISettingsKey:          "Paste the key as it is, at most 4096 characters, with no spaces or line breaks.",
 	MsgAISettingsKeyOrRemove:  "Paste a new key or remove the stored one, not both.",
+	// ai.identity person.
+	MsgAISettingsModelOnly:    "Each person calls the model with their own access here, so only the model can be changed. The address is the platform config's, and no key is used.",
 	MsgFoldersOwnerOnly:       "Only the owner, signed in in the browser, can change what an agent can open. No API token can, not even the agent's own.",
 	MsgFoldersNotLocked:       "Only a coding agent that starts locked to its project has a list of what it can open.",
 	MsgFolderRefused:          "Not added. %s.",
@@ -957,6 +968,10 @@ var messages = map[MessageCode]string{
 	MsgLimitRunsPerPerson: "You have %d job runs going, the most allowed at once. Wait for one to finish, or cancel one.",
 	MsgLimitAPITokens:     "You have %d API tokens, the most allowed. Revoke one you no longer use.",
 	MsgLimitPendingPlans:  "%d proposed changes are waiting for your approval, the most allowed. Approve or reject some first.",
+
+	// The model proxy, person mode.
+	MsgAIAccessUnavailable:  "Your AI access cannot be checked right now. Try again in a minute.",
+	MsgModelListUnavailable: "Your model list cannot be read right now. Try again in a minute.",
 }
 
 // Msg returns the text for code, formatted with args. An unknown code

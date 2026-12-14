@@ -44,6 +44,14 @@
             "description": "ai.enabled in the platform config; false: AI is off and nothing here applies",
             "type": "boolean"
           },
+          "identity": {
+            "description": "ai.identity in the platform config, absent while AI is off. shared: model calls use the key in force. person: each person calls the model with their own access, no key is used, and only the model may be changed here",
+            "enum": [
+              "shared",
+              "person"
+            ],
+            "type": "string"
+          },
           "keyFrom": {
             "description": "Where the key in force comes from: stored here, the platform config's (sent only to its provider and address), or none",
             "enum": [
@@ -467,6 +475,10 @@
             "description": "The person's agents can act for them now",
             "type": "boolean"
           },
+          "allAI": {
+            "description": "In person mode the switch covers every AI call made as the person: agents, chat and the platform's AI features",
+            "type": "boolean"
+          },
           "blocked": {
             "description": "An admin turned this off for the person",
             "type": "boolean"
@@ -484,7 +496,8 @@
         "required": [
           "enabled",
           "active",
-          "blocked"
+          "blocked",
+          "allAI"
         ],
         "type": "object"
       },
@@ -10627,6 +10640,16 @@
             },
             "description": "Unauthorized"
           },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
           "500": {
             "content": {
               "application/problem+json": {
@@ -10636,6 +10659,16 @@
               }
             },
             "description": "Internal Server Error"
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Service Unavailable"
           }
         },
         "summary": "Where your coding agents get their model",

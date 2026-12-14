@@ -29,6 +29,10 @@ export type AiSettings = {
      */
     enabled: boolean;
     /**
+     * ai.identity in the platform config, absent while AI is off. shared: model calls use the key in force. person: each person calls the model with their own access, no key is used, and only the model may be changed here
+     */
+    identity?: 'shared' | 'person';
+    /**
      * Where the key in force comes from: stored here, the platform config's (sent only to its provider and address), or none
      */
     keyFrom?: 'settings' | 'config' | 'none';
@@ -192,6 +196,10 @@ export type AgentAccess = {
      * The person's agents can act for them now
      */
     active: boolean;
+    /**
+     * In person mode the switch covers every AI call made as the person: agents, chat and the platform's AI features
+     */
+    allAI: boolean;
     /**
      * An admin turned this off for the person
      */
@@ -4732,9 +4740,17 @@ export type GetAgentStatusErrors = {
      */
     401: ErrorModel;
     /**
+     * Forbidden
+     */
+    403: ErrorModel;
+    /**
      * Internal Server Error
      */
     500: ErrorModel;
+    /**
+     * Service Unavailable
+     */
+    503: ErrorModel;
 };
 
 export type GetAgentStatusError = GetAgentStatusErrors[keyof GetAgentStatusErrors];
