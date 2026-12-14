@@ -797,7 +797,7 @@ func TestPersonModeSaveChangesOnlyTheModel(t *testing.T) {
 		code  reasons.MessageCode
 	}{
 		{name: "another address", in: aisettings.Input{BaseURL: "https://llm.example.com/v1", Model: "m"}, field: "baseURL", code: reasons.MsgAISettingsModelOnly},
-		{name: "the provider's own address", in: aisettings.Input{Model: "m"}, field: "baseURL", code: reasons.MsgAISettingsModelOnly},
+		{name: "the model with no address", in: aisettings.Input{Model: "pack/other"}},
 		{name: "a key", in: aisettings.Input{BaseURL: cfgURL, Model: "m", APIKey: uiKey}, field: "apiKey", code: reasons.MsgAISettingsModelOnly},
 		{name: "removing the key", in: aisettings.Input{BaseURL: cfgURL, Model: "m", RemoveKey: true}, field: "apiKey", code: reasons.MsgAISettingsModelOnly},
 		{name: "a bad model", in: aisettings.Input{BaseURL: cfgURL, Model: " m"}, field: "model", code: reasons.MsgAISettingsModel},
