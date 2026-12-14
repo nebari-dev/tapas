@@ -30,19 +30,19 @@ export function Storage() {
   const report = useAdminStorage()
   if (report.isError)
     return (
-      <SettingsPage label="Storage">
+      <SettingsPage label="Storage" title="Storage" part="storage">
         <Banner tone="err" title={problemText(report.error)} />
       </SettingsPage>
     )
   if (report.isPending)
     return (
-      <SettingsPage label="Storage">
+      <SettingsPage label="Storage" title="Storage" part="storage">
         <div className="muted">Loading</div>
       </SettingsPage>
     )
   const rows = (report.data.rows ?? []).filter((r) => r.attention)
   return (
-    <SettingsPage label="Storage" intro={report.data.summary || undefined}>
+    <SettingsPage label="Storage" title="Storage" part="storage" intro={report.data.summary || undefined}>
       {rows.map((r, i) => (
         <Attention key={`${r.fact}-${i}`} row={r} />
       ))}

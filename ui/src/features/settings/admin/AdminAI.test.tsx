@@ -281,7 +281,7 @@ describe('AI settings', () => {
     api(fromConfig)
     renderApp('/settings/ai')
     await screen.findByText(/From the platform config/)
-    expect(screen.getByRole('link', { name: 'Models' }).getAttribute('aria-current')).toBe('page')
+    expect(screen.getByRole('link', { name: 'Platform: AI' }).getAttribute('aria-current')).toBe('page')
   })
 
   it('says there is nothing to set while AI is off', async () => {
@@ -295,14 +295,14 @@ describe('AI settings', () => {
     api(fromConfig)
     renderApp('/settings/models')
     await screen.findByText(/From the platform config/)
-    expect(screen.getByRole('link', { name: 'Models' }).getAttribute('aria-current')).toBe('page')
+    expect(screen.getByRole('link', { name: 'Platform: AI' }).getAttribute('aria-current')).toBe('page')
   })
 
   it('is not there for members', async () => {
     const m = mockApi({ 'GET /api/me': { body: me }, 'GET /api/secrets': { body: { items: [] } } })
     renderApp('/settings/models')
     expect(await screen.findByRole('heading', { level: 1, name: 'Settings' })).toBeTruthy()
-    expect(screen.queryByRole('link', { name: 'Models' })).toBeNull()
+    expect(screen.queryByRole('link', { name: 'Platform: AI' })).toBeNull()
     expect(document.querySelector('input')).toBeNull()
     expect(m.count('GET', '/api/admin/ai')).toBe(0)
   })

@@ -340,8 +340,6 @@ function Volumes({ b }: { b: BucketState }) {
   )
 }
 
-const INTRO = 'Copies of the database and of people\'s files, and restoring from them.'
-
 /** Settings, Backups: database backups, home folder backups, restore. */
 export function Backups() {
   const q = useBackups()
@@ -350,13 +348,13 @@ export function Backups() {
   const [previewing, setPreviewing] = useState<string | null>(null)
   if (q.isError)
     return (
-      <SettingsPage label="Backups" intro={INTRO}>
+      <SettingsPage label="Backups" title="Backups" part="backups">
         <Banner tone="err" title={problemText(q.error)} />
       </SettingsPage>
     )
   if (q.isPending)
     return (
-      <SettingsPage label="Backups" intro={INTRO}>
+      <SettingsPage label="Backups" title="Backups" part="backups">
         <div className="muted">Loading</div>
       </SettingsPage>
     )
@@ -364,7 +362,7 @@ export function Backups() {
   const items = db.items ?? []
   const waiting = restores.data ?? []
   return (
-    <SettingsPage label="Backups" intro={INTRO}>
+    <SettingsPage label="Backups" title="Backups" part="backups">
       {waiting.length > 0 && (
         <SettingsSection part="restore" title="Restored apps" sub="They wait so they do not all start at once and their files are back first.">
           <Card>

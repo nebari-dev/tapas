@@ -38,7 +38,7 @@ type API struct {
 	Tools  ToolLister
 	Roles  config.Roles
 	// Policy is the rules connector calls are checked against, shown to
-	// admins in Settings > Policies; nil denies every call.
+	// admins in Settings > Connectors; nil denies every call.
 	Policy policy.Checker
 	// PublicURL is mcp.publicURL, the OAuth redirect address's base.
 	PublicURL string

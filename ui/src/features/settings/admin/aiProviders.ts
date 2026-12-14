@@ -1,5 +1,5 @@
 /**
- * The providers Settings > Models offers, each with its OpenAI-compatible address
+ * The providers Settings > AI offers, each with its OpenAI-compatible address
  * and popular models. Checked against each provider's docs in November 2026;
  * update here when they change. Any other address or model id can still be
  * typed with Custom.

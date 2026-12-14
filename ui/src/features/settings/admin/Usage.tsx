@@ -27,6 +27,8 @@ export function Usage() {
   return (
     <SettingsPage
       label="Usage"
+      title="Usage"
+      part="usage"
       intro="App-hours are the hours apps ran, per person or group, over the last days."
       actions={
         <div className="row usage-controls">

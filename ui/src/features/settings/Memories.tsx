@@ -86,6 +86,8 @@ export function Memories() {
   return (
     <SettingsPage
       label="Memories"
+      title="Memories"
+      part="memories"
       intro={
         <>
           What your coding agents remember about you. They pick up lasting things you tell them, such as your role, the tools you prefer and

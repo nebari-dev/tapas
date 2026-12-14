@@ -303,19 +303,27 @@ export function ApiTokens() {
   )
 }
 
-/** Admin pages, for platform admins only: the AI ones first (Policies right after the Connectors they govern), then the platform's. */
-const ADMIN: { to: string; label: string; icon: Part }[] = [
-  { to: 'models', label: 'Models', icon: 'ai' },
-  { to: 'connectors', label: 'Connectors', icon: 'connectors' },
-  { to: 'policies', label: 'Policies', icon: 'policies' },
-  { to: 'agents', label: 'Agents', icon: 'trust' },
-  { to: 'apps', label: 'All apps', icon: 'apps' },
-  { to: 'usage', label: 'Usage', icon: 'usage' },
-  { to: 'storage', label: 'Storage', icon: 'storage' },
-  { to: 'backups', label: 'Backups', icon: 'backups' },
+/** Your own pages, which everyone sees. */
+const YOURS: { to: string; label: string; icon: Part }[] = [
+  { to: 'access', label: 'Access', icon: 'tokens' },
+  { to: 'secrets', label: 'Secrets', icon: 'secrets' },
+  { to: 'connections', label: 'Connected accounts', icon: 'connectors' },
+  { to: 'agent', label: 'Your agent', icon: 'memories' },
 ]
 
-/** Settings: your API tokens, secrets and connected accounts, for platform admins the admin pages after them, and About last. */
+/** The platform's pages, for platform admins only: AI first, then Connectors and the policies on their calls, then apps and data. */
+const PLATFORM: { to: string; label: string; icon: Part }[] = [
+  { to: 'ai', label: 'AI', icon: 'ai' },
+  { to: 'connectors', label: 'Connectors', icon: 'connectors' },
+  { to: 'apps', label: 'Apps', icon: 'apps' },
+  { to: 'data', label: 'Data', icon: 'database' },
+]
+
+/**
+ * Settings: your own pages, for platform admins the platform's after a
+ * "Platform" label, and About last. The label is for the eye; each platform
+ * link says "Platform" in its name instead.
+ */
 export function Settings() {
   const admin = useIsAdmin()
   const nav = useRef<HTMLElement>(null)
@@ -328,29 +336,27 @@ export function Settings() {
     <>
       <h1>Settings</h1>
       <nav ref={nav} className="tablist subnav" aria-label="Settings sections">
-        <NavLink to="/settings/tokens">
-          <PartIcon part="tokens" size={16} />
-          API tokens
-        </NavLink>
-        <NavLink to="/settings/secrets">
-          <PartIcon part="secrets" size={16} />
-          Secrets
-        </NavLink>
-        <NavLink to="/settings/connections">
-          <PartIcon part="connectors" size={16} />
-          Connected accounts
-        </NavLink>
-        <NavLink to="/settings/memories">
-          <PartIcon part="memories" size={16} />
-          Memories
-        </NavLink>
-        {admin &&
-          ADMIN.map((a) => (
-            <NavLink key={a.to} to={`/settings/${a.to}`}>
-              <PartIcon part={a.icon} size={16} />
-              {a.label}
-            </NavLink>
-          ))}
+        {YOURS.map((a) => (
+          <NavLink key={a.to} to={`/settings/${a.to}`}>
+            <PartIcon part={a.icon} size={16} />
+            {a.label}
+          </NavLink>
+        ))}
+        {admin && (
+          <>
+            <span className="subnav-sep" aria-hidden="true" />
+            <span className="subnav-group" aria-hidden="true">
+              Platform
+            </span>
+            {PLATFORM.map((a) => (
+              <NavLink key={a.to} to={`/settings/${a.to}`} aria-label={`Platform: ${a.label}`}>
+                <PartIcon part={a.icon} size={16} />
+                {a.label}
+              </NavLink>
+            ))}
+          </>
+        )}
+        <span className="subnav-sep" aria-hidden="true" />
         <NavLink to="/settings/about">
           <PartIcon part="about" size={16} />
           About

@@ -24,7 +24,7 @@ export const EFFECT_LABELS: Record<Effect, string> = {
   allow: 'Allowed',
 }
 
-const policyPath = (id: string) => `/settings/policies/${encodeURIComponent(id)}`
+const policyPath = (id: string) => `/settings/connectors/policies/${encodeURIComponent(id)}`
 
 function EffectTag({ effect }: { effect: Effect }) {
   return <span className={`policy-effect ${effect}`}>{EFFECT_LABELS[effect]}</span>
@@ -61,20 +61,20 @@ export function AdminPolicies() {
   if (!admin) return null
   if (q.isError)
     return (
-      <SettingsPage label="Policies" intro={INTRO}>
+      <SettingsPage label="Policies" title="Policies" part="policies" intro={INTRO}>
         <Banner tone="err" title={problemText(q.error)} />
       </SettingsPage>
     )
   if (!q.data)
     return (
-      <SettingsPage label="Policies" intro={INTRO}>
+      <SettingsPage label="Policies" title="Policies" part="policies" intro={INTRO}>
         <div className="muted">Loading</div>
       </SettingsPage>
     )
   const set = q.data
   const rules = set.rules ?? []
   return (
-    <SettingsPage label="Policies" intro={INTRO}>
+    <SettingsPage label="Policies" title="Policies" part="policies" intro={INTRO}>
       <LoadState set={set} />
       {rules.length === 0 ? (
         set.revision && <EmptyState title="No rules" body="The loaded files have no deny or require_approval rule, so every call is allowed." />
@@ -146,7 +146,7 @@ export function AdminPolicy() {
     )
   const rule = q.data.rules?.find((r) => r.id === id)
   const back = (
-    <Link to="/settings/policies" className="policy-back">
+    <Link to="/settings/connectors" className="policy-back">
       <ArrowLeft size={14} aria-hidden="true" /> All policies
     </Link>
   )

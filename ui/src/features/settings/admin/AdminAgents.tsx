@@ -136,19 +136,19 @@ export function AdminAgents() {
     'An owner can let their coding agent act as them without asking, for up to 24 hours. Then a web page, file or package that tricks the agent can act as its owner.'
   if (q.isError)
     return (
-      <SettingsPage label="Agents" intro={intro}>
+      <SettingsPage label="Agents" title="Agents" part="trust" intro={intro}>
         <Banner tone="err" title={problemText(q.error)} />
       </SettingsPage>
     )
   if (!q.data)
     return (
-      <SettingsPage label="Agents" intro={intro}>
+      <SettingsPage label="Agents" title="Agents" part="trust" intro={intro}>
         <div className="muted">Loading</div>
       </SettingsPage>
     )
   const s = q.data
   return (
-    <SettingsPage label="Agents" intro={intro}>
+    <SettingsPage label="Agents" title="Agents" part="trust" intro={intro}>
       <Card className="pad">
           {s.configAllows ? (
             <div className="field fit tight">

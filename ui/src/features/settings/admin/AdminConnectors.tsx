@@ -619,13 +619,13 @@ export function AdminConnectors() {
   if (!admin) return null
   if (q.isError)
     return (
-      <SettingsPage label="Connectors" intro={INTRO}>
+      <SettingsPage label="Connectors" title="Connectors" part="connectors" intro={INTRO}>
         <Banner tone="err" title={problemText(q.error)} />
       </SettingsPage>
     )
   if (!q.data)
     return (
-      <SettingsPage label="Connectors" intro={INTRO}>
+      <SettingsPage label="Connectors" title="Connectors" part="connectors" intro={INTRO}>
         <div className="muted">Loading</div>
       </SettingsPage>
     )
@@ -642,7 +642,7 @@ export function AdminConnectors() {
   }
   const rows = listRows(list, cat.data?.items ?? [])
   return (
-    <SettingsPage label="Connectors" intro={INTRO}>
+    <SettingsPage label="Connectors" title="Connectors" part="connectors" intro={INTRO}>
       {notice && <Banner tone="err" title={notice} />}
       {note && <Banner tone="info" title={note} />}
       {cat.isError && <Banner tone="err" title={problemText(cat.error)} />}

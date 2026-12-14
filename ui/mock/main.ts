@@ -657,7 +657,7 @@ const secrets: { name: string; note: string; createdAt: string; updatedAt: strin
 // The weekly report's runs get the warehouse password; changing its secrets changes this copy.
 const weekly = { ...weeklyDetail, env: [{ name: 'PGPASSWORD', secret: 'WAREHOUSE_PASSWORD' }, { name: 'REGION', value: 'emea' }] }
 const hex = (n: number) => Array.from(crypto.getRandomValues(new Uint8Array(n)), (b) => b.toString(16).padStart(2, '0')).join('')
-// Connector policy (Settings, Policies): the example rules of deploy/policy/examples as the gateway describes them, with
+// Connector policy (Settings, Connectors): the example rules of deploy/policy/examples as the gateway describes them, with
 // one more check on Greenhouse that has no words, to show a check only its Rego says.
 // ?policies=broken answers as if a newer version of the files did not load.
 const exampleRule = (id: string, effect: 'deny' | 'require_approval', title: string, description: string, connector: string, tools: string[], conditions: { kind?: 'connector' | 'tool' | 'group' | 'approval'; negated?: boolean; values?: string[]; text?: string; rego?: string }[], body: string) => {

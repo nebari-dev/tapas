@@ -114,18 +114,18 @@ function admin(routes: Parameters<typeof mockApi>[0] = {}) {
 describe('Settings for platform admins', () => {
   it('shows the admin sections only to platform admins', async () => {
     mockApi({ 'GET /api/me': { body: me }, 'GET /api/info': { body: { apiDocs: false } }, 'GET /api/tokens': { body: [] } })
-    renderApp('/settings/tokens')
-    await screen.findByRole('link', { name: 'API tokens', current: 'page' })
-    expect(screen.queryByRole('link', { name: 'Backups' })).toBeNull()
-    expect(screen.queryByRole('link', { name: 'Storage' })).toBeNull()
+    renderApp('/settings/access')
+    await screen.findByRole('link', { name: 'Access', current: 'page' })
+    expect(screen.queryByRole('link', { name: 'Platform: Data' })).toBeNull()
+    expect(screen.queryByRole('link', { name: 'Platform: AI' })).toBeNull()
+    expect(screen.queryByText('Platform')).toBeNull()
   })
 
   it.each([
     ['/settings/about', 'About', /nebari-dev\/tapas/],
-    ['/settings/tokens', 'API tokens', /New token/],
+    ['/settings/access', 'Access', /New token/],
     ['/settings/secrets', 'Secrets', /New secret/],
-    ['/settings/models', 'Models', /AI is turned off/],
-    ['/settings/agents', 'Agents', /act without asking/],
+    ['/settings/ai', 'Platform: AI', /AI is turned off/],
   ])('names %s once, in its tab, not again as a heading', async (path, name, loaded) => {
     admin({
       'GET /api/secrets': { body: [] },
@@ -152,7 +152,7 @@ describe('Settings for platform admins', () => {
       'POST /api/workspaces/plots/stop': { body: { ...plots.app, phase: 'Stopping' } },
     })
     renderApp('/settings')
-    await userEvent.click(await screen.findByRole('link', { name: 'All apps' }))
+    await userEvent.click(await screen.findByRole('link', { name: 'Platform: Apps' }))
     const table = await screen.findByRole('table', { name: 'All apps' })
     const r = within(table).getByRole('row', { name: /Plots/ })
     expect(within(r).getByText('Alice')).toBeTruthy()

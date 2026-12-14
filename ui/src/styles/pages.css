@@ -548,11 +548,13 @@ a.btn{text-decoration:none}
 }
 /* On a narrow screen the sections scroll sideways; the line under them is a
    shadow so the scrolling box does not clip the active underline. */
-.subnav{overflow-x:auto;scrollbar-width:none;border-bottom:none;box-shadow:inset 0 -1px var(--border)}
+.subnav{overflow-x:auto;scrollbar-width:none;border-bottom:none;box-shadow:inset 0 -1px var(--border);gap:2px}
 .subnav::-webkit-scrollbar{display:none}
-.subnav a{flex:none;white-space:nowrap;padding:10px 14px;color:var(--text-2);font-weight:500;border-bottom:2px solid transparent;text-decoration:none}
+.subnav a{flex:none;white-space:nowrap;padding:10px;color:var(--text-2);font-weight:500;border-bottom:2px solid transparent;text-decoration:none}
 .subnav a.active{color:var(--text);border-bottom-color:var(--text)}
 .subnav a:hover{color:var(--text)}
+.subnav-sep{flex:none;align-self:center;width:1px;height:20px;margin:0 4px;background:var(--border)}
+.subnav-group{flex:none;align-self:center;padding:0 2px 0 4px;font-size:var(--fs-2xs);font-family:var(--font-meta);text-transform:uppercase;letter-spacing:.06em;color:var(--text-3);white-space:nowrap}
 .atable-title{color:var(--text);font-weight:600;font-size:var(--fs-md)}
 .usage-controls{flex-wrap:wrap;gap:8px}
 .stat-row{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:8px}
@@ -599,6 +601,7 @@ h2.part-title>.part-icon{width:20px;height:20px}
 /* A tab or a settings section: the icon before the name, as in the sidebar. */
 .tablist button,.subnav a{display:inline-flex;align-items:center;gap:8px}
 .tablist .part-icon,.subnav .part-icon{flex:none}
+.subnav a{gap:6px}
 /* The same icon in front of a row of what was asked for, and of a small label. */
 .kv dt .part-icon,.stat-label .part-icon,.ai-answer .k .part-icon,.preview .k .part-icon{vertical-align:-2px;margin-right:6px;color:var(--text-3)}
 
@@ -924,6 +927,7 @@ form[aria-label="Chat models"]{display:grid;gap:16px}
 .settings-page>.settings-section:not(:first-child){margin-top:16px}
 .settings-section-head{display:flex;align-items:center;flex-wrap:wrap;gap:12px}
 .settings-section-head .right{margin-left:auto}
+.settings-section.nested:not(:first-child){margin-top:8px}
 .settings-page .policy-back{margin:0;align-self:flex-start}
 .settings-page .card-h{font-size:var(--fs-md);line-height:22px;font-weight:600}
 .card-sub{margin:-6px 0 16px}

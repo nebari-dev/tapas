@@ -10,7 +10,6 @@ import { EmptyState } from '../../components/EmptyState'
 import { PartTitle } from '../../components/Section'
 import { fieldErrors, problemText } from '../../lib/http'
 import { useCreateSecret, useDeleteSecret, useSecrets, useUpdateSecret } from '../../lib/queries'
-import { AgentSettings } from './AgentSettings'
 import { SettingsPage } from './SettingsPage'
 
 const FORM_FIELDS = new Set(['name', 'value', 'note'])
@@ -312,7 +311,6 @@ export function Secrets() {
           </ul>
         </Card>
       )}
-      <AgentSettings />
     </SettingsPage>
   )
 }

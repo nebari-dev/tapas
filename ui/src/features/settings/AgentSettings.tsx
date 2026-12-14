@@ -39,7 +39,7 @@ export function AgentSettings() {
     save.mutate({ baseURL: baseURL.trim(), model: model.trim(), ...(apiKey ? { apiKey } : {}) }, { onSuccess: () => setApiKey('') })
   }
   return (
-    <SettingsSection part="ai" title="AI agent" sub={`${IN_EFFECT[s.mode]}${s.model ? `: ${s.model}` : ''}.`}>
+    <SettingsSection part="ai" title="Model and key" sub={`${IN_EFFECT[s.mode]}${s.model ? `: ${s.model}` : ''}.`}>
       {s.mode !== 'platform' && (
         <Card className="pad tok-form">
           <form onSubmit={submit} noValidate aria-label="Your own agent model">

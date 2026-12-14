@@ -367,13 +367,13 @@ export function AdminAI() {
   if (!admin) return null
   if (q.isError)
     return (
-      <SettingsPage label="AI">
+      <SettingsPage label="Models" title="Models" part="ai">
         <Banner tone="err" title={problemText(q.error)} />
       </SettingsPage>
     )
   if (!q.data)
     return (
-      <SettingsPage label="AI">
+      <SettingsPage label="Models" title="Models" part="ai">
         <div className="muted">Loading</div>
       </SettingsPage>
     )
@@ -391,7 +391,7 @@ export function AdminAI() {
       />
     )
   return (
-    <SettingsPage label="AI" intro={`${where(s)} Every AI feature and the coding agents use these at once. Each change is on the audit log, never the key.`}>
+    <SettingsPage label="Models" title="Models" part="ai" intro={`${where(s)} Every AI feature and the coding agents use these at once. Each change is on the audit log, never the key.`}>
       <ProviderCard s={s} />
       {(s.agent?.models?.length ?? 0) > 0 && <ChatModels key={`${s.agent?.updatedAt ?? 'config'}-${s.agent?.models?.join(',')}`} s={s} />}
     </SettingsPage>

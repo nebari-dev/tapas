@@ -77,7 +77,7 @@ describe('Storage settings', () => {
     renderApp('/admin/storage')
     expect(await screen.findByText(summary)).toBeTruthy()
     expect(screen.getByRole('heading', { level: 1, name: 'Settings' })).toBeTruthy()
-    expect(screen.getByRole('link', { name: 'Storage' }).getAttribute('aria-current')).toBe('page')
+    expect(screen.getByRole('link', { name: 'Platform: Data' }).getAttribute('aria-current')).toBe('page')
   })
 
   it('says it is not here for someone who is not an admin', async () => {

@@ -67,7 +67,7 @@ describe('Settings', () => {
     renderApp('/settings/tokens')
     await screen.findByRole('heading', { level: 1, name: 'Settings' })
     await userEvent.click(screen.getByRole('link', { name: 'Secrets' }))
-    await userEvent.click(screen.getByRole('link', { name: 'API tokens' }))
+    await userEvent.click(screen.getByRole('link', { name: 'Access' }))
     expect(await screen.findByRole('heading', { level: 1, name: 'Settings' })).toBeTruthy()
   })
 
