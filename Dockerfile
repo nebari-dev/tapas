@@ -124,9 +124,9 @@ WORKDIR /opt/javo
 ENTRYPOINT ["/opt/javo/deploy/compose/install.sh"]
 
 # The javo and javo-sandbox binaries for the image's architecture, at
-# /linux_<arch>/. The release workflow compiles them on the runner, with Go's
-# build cache kept between runs, and passes that folder in place of this
-# stage (build context javo-bin).
+# /linux_<arch>/. The release workflow compiles them on runners of its own,
+# in the same run, and passes that folder in place of this stage (build
+# context javo-bin).
 FROM scratch AS javo-bin
 ARG TARGETARCH
 COPY --from=build /out/javo /out/javo-sandbox /linux_${TARGETARCH}/

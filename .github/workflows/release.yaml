@@ -6,9 +6,18 @@ name: Release
 # (keyless: the signature names this workflow and the tag) and the image
 # carries BuildKit's provenance and an SBOM; site/src/content/docs/
 # contributing/index.md shows how to verify them.
+#
+# Every job starts at once. Six runners per architecture compile javo
+# (scripts/build/go-shard.sh splits the packages between them; the first
+# merges the others' build caches and links), while the image job builds
+# every image stage that does not hold javo, then waits for the binaries
+# and only adds them. Run by hand (workflow_dispatch), the same pipeline
+# runs without publishing anything: the dry-run job builds the image but
+# pushes and signs nothing, and nothing runs in the release environment.
 on:
   push:
     tags: ["v*.*.*"]
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -20,11 +29,12 @@ concurrency:
 env:
   IMAGE: quay.io/nebari/javo
   CHARTS: oci://quay.io/nebari/charts
-  # Go for the javo binaries: the official linux/amd64 release archive and
-  # the sha256 go.dev publishes for it; go.mod's toolchain line must name
-  # the same version (checked below).
+  # Go for the javo binaries: the official linux release archives and the
+  # sha256 go.dev publishes for each; go.mod's toolchain line must name the
+  # same version (checked below).
   GO_VERSION: go1.26.12
-  GO_SHA256: 625e6b3f7170876645a980a9c5813c1bba8b3182ba2d06f002b8dcbb599b9f1f
+  GO_SHA256_AMD64: 625e6b3f7170876645a980a9c5813c1bba8b3182ba2d06f002b8dcbb599b9f1f
+  GO_SHA256_ARM64: f9d17b1a3568a74cf5ff519f43de64dd6b90460fb0fc875324b3df8aba991428
   # The BuildKit daemon that builds the image, and the SBOM scanner it runs,
   # by index digest (DEPENDENCIES.md), instead of the moving tags buildx
   # pulls by default.
@@ -34,12 +44,155 @@ env:
   # (the same release the Dockerfile's helm stage pins).
   HELM_VERSION: v4.3.1
   HELM_SHA256: 0403a88ae20913d11b10a2467b50087721fea7581736da6b9d3992f5357fe54b
+  # Runners compiling javo per architecture (the compile job's matrix
+  # lists parts 1 to PARTS).
+  PARTS: 6
 
 jobs:
+  compile:
+    name: Compile javo (${{ matrix.arch }} ${{ matrix.part }})
+    # Go cross-compiles, so both architectures compile on the arm64
+    # runners: they compiled javo faster (130 s against 145 s for linux/amd64
+    # on GitHub's x86 runners) and more evenly.
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 10
+    strategy:
+      matrix:
+        arch: [amd64, arm64]
+        part: [1, 2, 3, 4, 5, 6]
+    permissions:
+      contents: read
+      # Part 1 waits for the other parts' artifacts.
+      actions: read
+    env:
+      GOOS: linux
+      GOARCH: ${{ matrix.arch }}
+      CGO_ENABLED: "0"
+      GOFLAGS: -trimpath
+      # Go's caches in memory: writing them to the runner's disk slows
+      # compiling, packing and unpacking them (branch-image.yml).
+      GOCACHE: /dev/shm/go-build
+      GOMODCACHE: /dev/shm/go-mod
+      PART: ${{ matrix.part }}
+    steps:
+      # The commit's files from GitHub's tarball endpoint: under a second,
+      # where actions/checkout's git fetch takes 8 to 16 s on these runners.
+      # Nothing here needs the git history.
+      - &fetch
+        name: Fetch the commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          curl -fsSL -H "Authorization: Bearer $GH_TOKEN" \
+            "https://api.github.com/repos/$GITHUB_REPOSITORY/tarball/$GITHUB_SHA" |
+            tar -xz --strip-components=1
+
+      - name: Install Go
+        run: |
+          want=$(awk '$1 == "toolchain" { print $2 }' go.mod)
+          if [ "$want" != "$GO_VERSION" ]; then
+            echo "::error::go.mod names toolchain $want, the release installs $GO_VERSION; update GO_VERSION and the GO_SHA256 values"
+            exit 1
+          fi
+          case $(uname -m) in
+            x86_64) host=amd64 sum=$GO_SHA256_AMD64 ;;
+            aarch64) host=arm64 sum=$GO_SHA256_ARM64 ;;
+            *) echo "::error::no Go checksum for $(uname -m)"; exit 1 ;;
+          esac
+          curl -fsSLo "$RUNNER_TEMP/go.tgz" "https://dl.google.com/go/$GO_VERSION.linux-$host.tar.gz"
+          echo "$sum  $RUNNER_TEMP/go.tgz" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/go.tgz" -C "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP/go/bin" >> "$GITHUB_PATH"
+          # This Go and no other: no download of a toolchain go.mod names.
+          echo "GOTOOLCHAIN=local" >> "$GITHUB_ENV"
+
+      # No build cache is restored from anywhere (test/workflows): every
+      # package is compiled here, in this run, from the commit and the
+      # modules go.sum names (go checks each download against it). The
+      # standard library needs no module, so it compiles while the plan
+      # downloads the modules.
+      - name: Compile this part's packages
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # Part 1 downloads the other parts' caches as they come, while it
+          # compiles; the fetch step below waits for this.
+          if [ "$PART" = 1 ]; then
+            # shellcheck disable=SC2046
+            (
+              if scripts/release/fetch-artifacts.sh 150 "$RUNNER_TEMP/gocache-parts" $(seq -f "gocache-$GOARCH-%g" 2 "$PARTS"); then
+                echo ok > "$RUNNER_TEMP/fetch.status"
+              else
+                echo failed > "$RUNNER_TEMP/fetch.status"
+              fi
+            ) > "$RUNNER_TEMP/fetch.log" 2>&1 &
+          fi
+          # At low priority, so the module downloads go first.
+          nice -n 19 go build std &
+          std=$!
+          scripts/build/go-shard.sh plan "$PARTS" ./cmd/javo ./cmd/javo-sandbox > "$RUNNER_TEMP/plan"
+          echo "plan: $(date +%T)"
+          wait "$std"
+          echo "std: $(date +%T)"
+          roots=$(awk -v part="$PART" '$1 == part { print $2 }' "$RUNNER_TEMP/plan")
+          # shellcheck disable=SC2086
+          [ -z "$roots" ] || go build $roots
+
+      # The other parts hand what they compiled to part 1, as an artifact of
+      # this run: what part 1 and the lower-numbered parts do not compile
+      # themselves.
+      - name: Pack the build cache
+        if: matrix.part != 1
+        run: |
+          scripts/build/go-shard.sh handoff "$PART" "$RUNNER_TEMP/plan" > "$RUNNER_TEMP/handoff"
+          tar -C "$GOCACHE" -cf - -T "$RUNNER_TEMP/handoff" | zstd -q -T0 -1 -o "$RUNNER_TEMP/gocache.tar.zst"
+          ls -l "$RUNNER_TEMP/gocache.tar.zst"
+      - if: matrix.part != 1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: gocache-${{ matrix.arch }}-${{ matrix.part }}
+          path: ${{ runner.temp }}/gocache.tar.zst
+          compression-level: 0
+          retention-days: 1
+          if-no-files-found: error
+
+      # Part 1 takes the other parts' caches. If one is late or failed (150 s
+      # after the start), go build compiles whatever is missing.
+      - name: Fetch the other parts' caches
+        if: matrix.part == 1
+        run: |
+          until [ -f "$RUNNER_TEMP/fetch.status" ]; do sleep 1; done
+          cat "$RUNNER_TEMP/fetch.log"
+          [ "$(cat "$RUNNER_TEMP/fetch.status")" = ok ] || echo "::warning::compiling the missing parts' packages here"
+      - name: Compile javo and javo-sandbox
+        if: matrix.part == 1
+        env:
+          JAVO_VERSION: ${{ github.ref_name }}
+          JAVO_COMMIT: ${{ github.sha }}
+          JAVO_ARCHES: ${{ matrix.arch }}
+        run: |
+          for f in "$RUNNER_TEMP"/gocache-parts/*/gocache.tar.zst; do
+            [ -f "$f" ] || continue
+            zstd -q -dc "$f" | tar -C "$GOCACHE" --skip-old-files -xf -
+          done
+          echo "merged: $(date +%T)"
+          scripts/build/cross-build-javo.sh "$RUNNER_TEMP/javo-bin"
+          echo "built: $(date +%T)"
+          # A tar keeps the binaries executable; an artifact alone does not.
+          tar -C "$RUNNER_TEMP/javo-bin" -cf - . | zstd -q -T0 -3 -o "$RUNNER_TEMP/javo-bin.tar.zst"
+      - if: matrix.part == 1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: javo-bin-${{ matrix.arch }}
+          path: ${{ runner.temp }}/javo-bin.tar.zst
+          compression-level: 0
+          retention-days: 1
+          if-no-files-found: error
+
   release:
     name: Image and chart
+    if: github.event_name == 'push'
     runs-on: ubuntu-24.04
-    # Nothing is restored from a cache, so javo compiles from nothing.
     timeout-minutes: 20
     # The release environment admits only tags v* (its deployment rule), and
     # is where the Quay credentials belong; no other workflow or job reads
@@ -47,21 +200,15 @@ jobs:
     environment: release
     permissions:
       contents: read
-      # Reads the CI runs of the tagged commit.
+      # Reads the CI runs of the tagged commit, and this run's artifacts.
       actions: read
       # cosign's keyless signing: the OIDC token names this workflow and tag.
       id-token: write
+    env:
+      # No build summary or record: they add a post step and an upload.
+      DOCKER_BUILD_SUMMARY: "false"
     steps:
-      # The tagged commit's files from GitHub's tarball endpoint: under a
-      # second, where actions/checkout's git fetch takes 8 to 16 s on these
-      # runners. Nothing here needs the git history.
-      - name: Fetch the commit
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          curl -fsSL -H "Authorization: Bearer $GH_TOKEN" \
-            "https://api.github.com/repos/$GITHUB_REPOSITORY/tarball/$GITHUB_SHA" |
-            tar -xz --strip-components=1
+      - *fetch
 
       - name: Version from tag
         id: version
@@ -84,37 +231,30 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: scripts/release/check-release-commit.sh "$GITHUB_SHA" go.yml ui.yml
 
-      - name: Install Go
-        run: |
-          want=$(awk '$1 == "toolchain" { print $2 }' go.mod)
-          if [ "$want" != "$GO_VERSION" ]; then
-            echo "::error::go.mod names toolchain $want, the release installs $GO_VERSION; update GO_VERSION and GO_SHA256"
-            exit 1
-          fi
-          curl -fsSLo "$RUNNER_TEMP/go.tgz" "https://dl.google.com/go/$GO_VERSION.linux-amd64.tar.gz"
-          echo "$GO_SHA256  $RUNNER_TEMP/go.tgz" | sha256sum -c -
-          tar -xzf "$RUNNER_TEMP/go.tgz" -C "$RUNNER_TEMP"
-          echo "$RUNNER_TEMP/go/bin" >> "$GITHUB_PATH"
-          # This Go and no other: no download of a toolchain go.mod names.
-          echo "GOTOOLCHAIN=local" >> "$GITHUB_ENV"
-
-      # The image's javo binaries, both architectures at once (the image's
-      # javo-bin stage is replaced by this folder). No build cache is
-      # restored (test/workflows): what is signed is compiled from the
-      # tagged commit and the modules go.sum names, nothing an earlier run
-      # left behind.
-      - name: Compile javo
-        env:
-          JAVO_VERSION: ${{ github.ref_name }}
-          JAVO_COMMIT: ${{ github.sha }}
-        run: scripts/build/cross-build-javo.sh "$RUNNER_TEMP/javo-bin"
-
       # The runner is thrown away after the job, so the builder is not
       # removed at the end (about 6 s).
-      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - &buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
         with:
           cleanup: false
           driver-opts: image=${{ env.BUILDKIT_IMAGE }}
+
+      # While javo compiles, this job's builder builds every stage of the
+      # image from this commit, with empty files in place of the binaries:
+      # base images, the UI, the pod files, nebi, restic, and the SBOM
+      # scanner. The build below then reuses them from this same builder
+      # (nothing is read from any other cache) and adds only the binaries.
+      - &prebuild
+        name: Build the image stages that do not hold javo
+        run: |
+          for arch in amd64 arm64; do
+            mkdir -p "$RUNNER_TEMP/no-javo/linux_$arch"
+            touch "$RUNNER_TEMP/no-javo/linux_$arch/javo" "$RUNNER_TEMP/no-javo/linux_$arch/javo-sandbox"
+          done
+          docker buildx build --platform linux/amd64,linux/arm64 \
+            --build-context javo-bin="$RUNNER_TEMP/no-javo" \
+            --attest type=sbom,generator="$SBOM_GENERATOR" --provenance=false \
+            --output type=oci,dest=/dev/null .
 
       # Quay with the organisation's robot account (QUAY_USERNAME, QUAY_TOKEN).
       - uses: docker/login-action@81c6f93d4bc991e510b342a00b419b3bb4efc5c6 # v4.7.0
@@ -123,53 +263,68 @@ jobs:
           username: ${{ secrets.QUAY_USERNAME }}
           password: ${{ secrets.QUAY_TOKEN }}
 
-      # Every stage that runs a command runs on this runner's platform; the
-      # two architectures differ only in the files copied in. No layer cache
-      # is read or written: every stage is built for this release.
-      # The index carries BuildKit's provenance (mode=max: the full build
-      # definition) and an SPDX SBOM for each platform.
-      - name: Build and push the image
-        id: image
-        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
-        with:
-          context: .
-          build-contexts: javo-bin=${{ runner.temp }}/javo-bin
-          platforms: linux/amd64,linux/arm64
-          push: true
-          provenance: mode=max
-          attests: type=sbom,generator=${{ env.SBOM_GENERATOR }}
-          tags: ${{ env.IMAGE }}:${{ steps.version.outputs.version }}
-
       # cosign v3.0.6, the release this installer version pins by sha256.
       - uses: sigstore/cosign-installer@6f9f17788090df1f26f669e9d70d6ae9567deba6 # v4.1.2
 
-      - name: Sign the image
-        env:
-          DIGEST: ${{ steps.image.outputs.digest }}
-        run: cosign sign --yes "$IMAGE@$DIGEST"
-
-      - name: Install helm
+      - &helm
+        name: Install helm
         run: |
           curl -fsSLo "$RUNNER_TEMP/helm.tgz" "https://get.helm.sh/helm-$HELM_VERSION-linux-amd64.tar.gz"
           echo "$HELM_SHA256  $RUNNER_TEMP/helm.tgz" | sha256sum -c -
           tar -xzf "$RUNNER_TEMP/helm.tgz" -C "$RUNNER_TEMP"
           echo "$RUNNER_TEMP/linux-amd64" >> "$GITHUB_PATH"
 
-      - name: Set the chart's version and image
+      # The binaries part 1 of each architecture compiled in this run.
+      - &binaries
+        name: Fetch javo's binaries
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          scripts/release/fetch-artifacts.sh 900 "$RUNNER_TEMP/javo-bin-parts" javo-bin-amd64 javo-bin-arm64
+          mkdir -p "$RUNNER_TEMP/javo-bin"
+          for arch in amd64 arm64; do
+            zstd -q -dc "$RUNNER_TEMP/javo-bin-parts/javo-bin-$arch/javo-bin.tar.zst" | tar -C "$RUNNER_TEMP/javo-bin" -xf -
+          done
+          ls -lR "$RUNNER_TEMP/javo-bin"
+
+      # Every stage that runs a command runs on this runner's platform; the
+      # two architectures differ only in the files copied in. No layer cache
+      # is read or written: every stage is built for this release, above or
+      # here. The index carries BuildKit's provenance (mode=max: the full
+      # build definition) and an SPDX SBOM for each platform.
+      - &image
+        name: Build and push the image
+        id: image
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          build-contexts: javo-bin=${{ runner.temp }}/javo-bin
+          platforms: linux/amd64,linux/arm64
+          provenance: mode=max
+          attests: type=sbom,generator=${{ env.SBOM_GENERATOR }}
+          outputs: type=image,name=${{ env.IMAGE }}:${{ steps.version.outputs.version }},push=${{ github.event_name == 'push' }}
+
+      - &chart
+        name: Set the chart's version and image
         env:
           VERSION: ${{ steps.version.outputs.version }}
           DIGEST: ${{ steps.image.outputs.digest }}
-        run: scripts/release/set-chart-release.sh deploy/helm/javo "$VERSION" "$IMAGE" "$DIGEST"
+        run: |
+          scripts/release/set-chart-release.sh deploy/helm/javo "$VERSION" "$IMAGE" "$DIGEST"
+          helm lint deploy/helm/javo
+          helm package deploy/helm/javo --destination "$RUNNER_TEMP/chart"
 
-      - name: Package, push and sign the chart
+      # The image is signed while the chart is pushed and signed.
+      - name: Sign the image, push and sign the chart
         env:
           VERSION: ${{ steps.version.outputs.version }}
+          DIGEST: ${{ steps.image.outputs.digest }}
           QUAY_USERNAME: ${{ secrets.QUAY_USERNAME }}
           QUAY_TOKEN: ${{ secrets.QUAY_TOKEN }}
         run: |
           set -o pipefail
-          helm lint deploy/helm/javo
-          helm package deploy/helm/javo --destination "$RUNNER_TEMP/chart"
+          cosign sign --yes "$IMAGE@$DIGEST" &
+          image_signer=$!
           printf '%s' "$QUAY_TOKEN" | helm registry login quay.io --username "$QUAY_USERNAME" --password-stdin
           helm push "$RUNNER_TEMP/chart/javo-$VERSION.tgz" "$CHARTS" 2>&1 | tee "$RUNNER_TEMP/push.log"
           # helm prints the pushed manifest as "Digest: sha256:...".
@@ -179,3 +334,29 @@ jobs:
             exit 1
           fi
           cosign sign --yes "${CHARTS#oci://}/javo@$digest"
+          wait "$image_signer"
+
+  # The release job's steps on a run started by hand, without the release
+  # environment, its secrets or an OIDC token: it logs in nowhere, and
+  # builds the image and the chart but pushes and signs nothing.
+  dry-run:
+    name: Image and chart (dry run, nothing published)
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      actions: read
+    env:
+      DOCKER_BUILD_SUMMARY: "false"
+    steps:
+      - *fetch
+      - name: Version
+        id: version
+        run: echo "version=0.0.0-dry-run" >> "$GITHUB_OUTPUT"
+      - *buildx
+      - *prebuild
+      - *helm
+      - *binaries
+      - *image
+      - *chart

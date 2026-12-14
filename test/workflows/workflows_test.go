@@ -7,7 +7,9 @@
 //   - only main writes caches, so no branch, pull request or tag can plant
 //     a cache that main then restores;
 //   - a job in the release environment restores no cache (Actions cache or
-//     image layer cache): what it signs is built from the tagged commit alone;
+//     image layer cache), and neither does any other job of its workflow
+//     (they compile what it signs), nor takes another run's artifacts: what
+//     it signs is built from the tagged commit alone;
 //   - repository and organisation secrets (anything but GITHUB_TOKEN) and
 //     OIDC tokens reach only jobs bound to an environment, whose deployment
 //     rules say which refs may run them (release: tags v*; ui-preview and
@@ -169,6 +171,15 @@ func problems(file string, src []byte) []string {
 		ids = append(ids, id)
 	}
 	sort.Strings(ids)
+	// A workflow with a job in the release environment publishes what its
+	// other jobs build (the release compiles javo in jobs of their own).
+	releases := false
+	for _, id := range ids {
+		var j job
+		if json.Unmarshal(w.Jobs[id], &j) == nil && environmentName(j.Environment) == "release" {
+			releases = true
+		}
+	}
 	for _, id := range ids {
 		raw := w.Jobs[id]
 		var j job
@@ -197,8 +208,15 @@ func problems(file string, src []byte) []string {
 			action, _, _ := strings.Cut(s.Uses, "@")
 			cond, _ := s.If.(string)
 			_, layerCache := s.With["cache-from"]
-			if (env == "release" || env == "branch-images") && (layerCache || action == "actions/cache" || action == "actions/cache/restore") {
+			restores := layerCache || action == "actions/cache" || action == "actions/cache/restore"
+			switch {
+			case (env == "release" || env == "branch-images") && restores:
 				add("%s: restores a cache in the %s environment; what it publishes is built from the commit alone", where, env)
+			case releases && restores:
+				add("%s: restores a cache in a workflow that publishes a release; what it publishes is built from the commit alone", where)
+			}
+			if _, otherRun := s.With["run-id"]; releases && action == "actions/download-artifact" && otherRun {
+				add("%s: takes artifacts of another run into a release; only this run's jobs build what it publishes", where)
 			}
 			switch action {
 			case "actions/cache":
@@ -301,6 +319,25 @@ func TestTheRulesCatchWhatTheyAreFor(t *testing.T) {
 			"permissions: {contents: read}\njobs:\n  a:\n    environment: branch-images\n    steps:\n      - run: echo\n        env:\n          T: ${{ secrets.HOMEBREW_TAP_TOKEN }}\n",
 			"reads HOMEBREW_TAP_TOKEN outside an environment that allows it",
 		},
+		"release binaries compiled on a restored cache in another job": {
+			"permissions: {contents: read}\njobs:\n  compile:\n    steps:\n      - uses: actions/cache/restore@" + sha + "\n" +
+				"  publish:\n    environment: release\n    steps: []\n",
+			"restores a cache in a workflow that publishes a release",
+		},
+		"release image built on a layer cache in another job": {
+			"permissions: {contents: read}\njobs:\n  image:\n    steps:\n      - uses: docker/build-push-action@" + sha + "\n        with:\n          cache-from: type=gha\n" +
+				"  publish:\n    environment: release\n    steps: []\n",
+			"restores a cache in a workflow that publishes a release",
+		},
+		"release takes an artifact of another run": {
+			"permissions: {contents: read}\njobs:\n  publish:\n    environment: release\n    steps:\n      - uses: actions/download-artifact@" + sha + "\n        with:\n          run-id: 123\n",
+			"takes artifacts of another run",
+		},
+		"release compile job takes an artifact of another run": {
+			"permissions: {contents: read}\njobs:\n  compile:\n    steps:\n      - uses: actions/download-artifact@" + sha + "\n        with:\n          run-id: 123\n" +
+				"  publish:\n    environment: release\n    steps: []\n",
+			"takes artifacts of another run",
+		},
 		"branch images built on a restored cache": {
 			"permissions: {contents: read}\njobs:\n  a:\n    environment: branch-images\n    steps:\n      - uses: actions/cache/restore@" + sha + "\n",
 			"restores a cache in the branch-images environment",
@@ -333,14 +370,24 @@ func TestTheRulesCatchWhatTheyAreFor(t *testing.T) {
 		"      - uses: actions/cache/restore@" + sha + "\n" +
 		"      - uses: actions/cache/save@" + sha + "\n        if: github.ref == 'refs/heads/main' && steps.c.outputs.cache-hit != 'true'\n" +
 		"      - run: echo\n        env:\n          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}\n" +
-		"  release:\n    environment: {name: release}\n    permissions: {id-token: write, packages: write}\n    steps:\n" +
-		"      - uses: docker://alpine@sha256:" + strings.Repeat("a", 64) + "\n" +
-		"      - run: echo\n        env:\n          T: ${{ secrets.QUAY_TOKEN }}\n" +
 		"  preview:\n    environment: ui-preview\n    steps:\n" +
 		"      - run: echo\n        env:\n          T: ${{ secrets.CLOUDFLARE_API_TOKEN }}\n          A: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}\n" +
 		"  quay:\n    environment: branch-images\n    steps:\n" +
 		"      - uses: docker/login-action@" + sha + "\n        with:\n          username: ${{ secrets.QUAY_USERNAME }}\n          password: ${{ secrets.QUAY_TOKEN }}\n"
 	if p := problems("ok.yml", []byte(ok)); len(p) > 0 {
 		t.Fatalf("a workflow that follows every rule is refused:\n%s", strings.Join(p, "\n"))
+	}
+
+	// A release compiled in a job of its own, which hands the binaries over
+	// as an artifact of the same run.
+	release := "permissions: {contents: read}\njobs:\n" +
+		"  compile:\n    steps:\n" +
+		"      - uses: actions/upload-artifact@" + sha + "\n        with:\n          name: bin\n" +
+		"  release:\n    environment: {name: release}\n    permissions: {id-token: write, packages: write}\n    steps:\n" +
+		"      - uses: docker://alpine@sha256:" + strings.Repeat("a", 64) + "\n" +
+		"      - uses: actions/download-artifact@" + sha + "\n        with:\n          name: bin\n" +
+		"      - run: echo\n        env:\n          T: ${{ secrets.QUAY_TOKEN }}\n"
+	if p := problems("release.yml", []byte(release)); len(p) > 0 {
+		t.Fatalf("a release that follows every rule is refused:\n%s", strings.Join(p, "\n"))
 	}
 }
