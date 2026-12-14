@@ -6,8 +6,9 @@
 //     needs them;
 //   - only main writes caches, so no branch, pull request or tag can plant
 //     a cache that main then restores;
-//   - a job in the release environment restores no cache (Actions cache or
-//     image layer cache): what it signs is built from the tagged commit alone;
+//   - a job in the release environment, and every job it needs (directly or
+//     further back), restores no cache (Actions cache or image layer cache):
+//     what it signs is built from the tagged commit alone;
 //   - repository and organisation secrets (anything but GITHUB_TOKEN) and
 //     OIDC tokens reach only jobs bound to an environment, whose deployment
 //     rules say which refs may run them (release: tags v*; ui-preview and
@@ -42,7 +43,46 @@ type job struct {
 	Permissions any    `json:"permissions"`
 	Environment any    `json:"environment"`
 	Uses        string `json:"uses"`
+	Needs       any    `json:"needs"`
 	Steps       []step `json:"steps"`
+}
+
+// needs lists the jobs j waits for (needs: is one id or a list).
+func (j job) needs() []string {
+	switch v := j.Needs.(type) {
+	case string:
+		return []string{v}
+	case []any:
+		var out []string
+		for _, n := range v {
+			if s, ok := n.(string); ok {
+				out = append(out, s)
+			}
+		}
+		return out
+	}
+	return nil
+}
+
+// feedingRelease lists the jobs a job in the release environment needs,
+// directly or further back: what they build is signed too.
+func feedingRelease(jobs map[string]job) map[string]bool {
+	out := map[string]bool{}
+	var walk func(id string)
+	walk = func(id string) {
+		for _, n := range jobs[id].needs() {
+			if !out[n] {
+				out[n] = true
+				walk(n)
+			}
+		}
+	}
+	for id, j := range jobs {
+		if environmentName(j.Environment) == "release" {
+			walk(id)
+		}
+	}
+	return out
 }
 
 type workflow struct {
@@ -165,17 +205,20 @@ func problems(file string, src []byte) []string {
 		add("top-level permissions grant a write scope; give it to the job that needs it")
 	}
 	ids := make([]string, 0, len(w.Jobs))
-	for id := range w.Jobs {
-		ids = append(ids, id)
-	}
-	sort.Strings(ids)
-	for _, id := range ids {
-		raw := w.Jobs[id]
+	jobs := map[string]job{}
+	for id, raw := range w.Jobs {
 		var j job
 		if err := json.Unmarshal(raw, &j); err != nil {
 			add("job %s: %v", id, err)
 			continue
 		}
+		ids = append(ids, id)
+		jobs[id] = j
+	}
+	sort.Strings(ids)
+	fed := feedingRelease(jobs)
+	for _, id := range ids {
+		raw, j := w.Jobs[id], jobs[id]
 		env := environmentName(j.Environment)
 		if j.Uses != "" && !usesOK(j.Uses) {
 			add("job %s: %q is not pinned to a commit SHA", id, j.Uses)
@@ -197,8 +240,10 @@ func problems(file string, src []byte) []string {
 			action, _, _ := strings.Cut(s.Uses, "@")
 			cond, _ := s.If.(string)
 			_, layerCache := s.With["cache-from"]
-			if (env == "release" || env == "branch-images") && (layerCache || action == "actions/cache" || action == "actions/cache/restore") {
+			if restores := layerCache || action == "actions/cache" || action == "actions/cache/restore"; restores && (env == "release" || env == "branch-images") {
 				add("%s: restores a cache in the %s environment; what it publishes is built from the commit alone", where, env)
+			} else if restores && fed[id] {
+				add("%s: restores a cache in a job the release environment needs; what it signs is built from the tagged commit alone", where)
 			}
 			switch action {
 			case "actions/cache":
@@ -284,6 +329,17 @@ func TestTheRulesCatchWhatTheyAreFor(t *testing.T) {
 		"release image built on a layer cache": {
 			"permissions: {contents: read}\njobs:\n  a:\n    environment: release\n    steps:\n      - uses: docker/build-push-action@" + sha + "\n        with:\n          cache-from: type=registry,ref=ghcr.io/o/r\n",
 			"restores a cache in the release environment",
+		},
+		"release built from a job that restored a cache": {
+			"permissions: {contents: read}\njobs:\n  compile:\n    steps:\n      - uses: actions/cache/restore@" + sha + "\n" +
+				"  release:\n    environment: release\n    needs: compile\n    steps: []\n",
+			"job compile step 1 (actions/cache/restore@" + sha + "): restores a cache in a job the release environment needs",
+		},
+		"release built from a job two steps back that restored a cache": {
+			"permissions: {contents: read}\njobs:\n  compile:\n    steps:\n      - uses: actions/cache/restore@" + sha + "\n" +
+				"  check:\n    needs: [compile]\n    steps: []\n" +
+				"  release:\n    environment: release\n    needs: [check]\n    steps: []\n",
+			"job compile step 1 (actions/cache/restore@" + sha + "): restores a cache in a job the release environment needs",
 		},
 		"secret outside an environment": {
 			"permissions: {contents: read}\njobs:\n  a:\n    steps:\n      - run: echo\n        env:\n          T: ${{ secrets.QUAY_TOKEN }}\n",
