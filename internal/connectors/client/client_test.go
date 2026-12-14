@@ -211,7 +211,7 @@ func TestAToolListPastTheTotalCapIsRefused(t *testing.T) {
 }
 
 // A connector that fails names its HTTP status in the error, for the log,
-// and never what it wrote.
+// and the start of what it wrote.
 func TestAFailureKeepsTheConnectorsReason(t *testing.T) {
 	t.Parallel()
 	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
@@ -219,7 +219,7 @@ func TestAFailureKeepsTheConnectorsReason(t *testing.T) {
 	}))
 	t.Cleanup(s.Close)
 	_, err := newClient().ListTools(ctx, client.Target{URL: s.URL + "/mcp"}, "tok")
-	if !errors.Is(err, client.ErrUpstream) || !strings.Contains(err.Error(), "HTTP 403") || strings.Contains(err.Error(), "Calendar MCP") {
+	if !errors.Is(err, client.ErrUpstream) || !strings.HasSuffix(err.Error(), "HTTP 403: Calendar MCP has not been used in project 123") {
 		t.Fatalf("err %v", err)
 	}
 }
@@ -414,18 +414,22 @@ func TestTheDiscoverProbesFailureIsNotTheReason(t *testing.T) {
 	}
 }
 
-// A 4xx answer's JSON error code (Slack's "error", or a JSON-RPC error's
-// message) is named in the error, for the log, when it is a short code of
-// lowercase letters and underscores; anything else the body says is not.
-func TestA4xxNamesTheConnectorsErrorCode(t *testing.T) {
+// A 4xx answer says why in the error, for the log: its JSON-RPC
+// error.message (top level, as Slack's, or under "error"), its "error"
+// text, else the start of its body; printable ASCII only, tokens and
+// bearers masked, at most 200 characters.
+func TestA4xxSaysWhatTheConnectorAnswered(t *testing.T) {
 	t.Parallel()
 	for body, want := range map[string]string{
-		`{"ok":false,"error":"invalid_arguments"}`:                                        "HTTP 400, error invalid_arguments",
-		`{"jsonrpc":"2.0","id":null,"error":{"code":-32600,"message":"invalid_request"}}`: "HTTP 400, error invalid_request",
-		`{"ok":false,"error":"xoxp-1234-5678-abcdef"}`:                                    "HTTP 400",
-		`{"error":"Calendar MCP has not been used in project 123"}`:                       "HTTP 400",
-		`{"error":"` + strings.Repeat("a", 65) + `"}`:                                     "HTTP 400",
-		`not json`: "HTTP 400",
+		`{"code":-32600,"message":"App is not enabled for Slack MCP server access. Please enable it here: https://api.slack.com/apps/<app id>/app-assistant"}`: "HTTP 400: App is not enabled for Slack MCP server access. Please enable it here: https://api.slack.com/apps/<app id>/app-assistant",
+		`{"jsonrpc":"2.0","id":null,"error":{"code":-32600,"message":"invalid_request"}}`:                                                                      "HTTP 400: invalid_request",
+		`{"ok":false,"error":"invalid_arguments"}`:                                    "HTTP 400: invalid_arguments",
+		`{"error":"token xoxp-1234-5678-abcdef was sent as Bearer xoxb-99 by alice"}`: "HTTP 400: token [masked] was sent as [masked] by alice",
+		`{"message":"caf\u00e9\tclosed\u0007"}`:                                       "HTTP 400: caf closed",
+		`{"message":"` + strings.Repeat("a", 300) + `"}`:                              "HTTP 400: " + strings.Repeat("a", 200),
+		`not json`:           "HTTP 400: not json",
+		`{"detail":"quota"}`: `HTTP 400: {"detail":"quota"}`,
+		``:                   "HTTP 400",
 	} {
 		url := answering(t, false, "initialize", http.StatusBadRequest, func(json.RawMessage) string { return body })
 		_, err := newClient().ListTools(ctx, client.Target{URL: url}, "tok")
