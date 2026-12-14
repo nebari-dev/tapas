@@ -734,3 +734,28 @@ func TestSessionOnlyRefusalNamesTheJobConnectorsRoute(t *testing.T) {
 		}
 	}
 }
+
+// Every API token gets the AI limits refusal on the admin limits routes
+// (spec T15), whatever the method; the person's own GET /api/ai/limit and
+// the other admin AI routes are not session-only.
+func TestSessionOnlyRefusalNamesTheAILimitsRoutes(t *testing.T) {
+	for _, tc := range []struct {
+		method, path string
+		want         reasons.MessageCode
+		ok           bool
+	}{
+		{"GET", "/api/admin/ai/limits", reasons.MsgAILimitsSessionOnly, true},
+		{"PUT", "/api/admin/ai/limits/default", reasons.MsgAILimitsSessionOnly, true},
+		{"DELETE", "/api/admin/ai/limits/groups", reasons.MsgAILimitsSessionOnly, true},
+		{"PUT", "/api/admin/ai/limits/people", reasons.MsgAILimitsSessionOnly, true},
+		{"GET", "/api/admin/ai/limits/", reasons.MsgAILimitsSessionOnly, true},
+		{"GET", "/api/admin/ai/./limits", reasons.MsgAILimitsSessionOnly, true},
+		{"GET", "/api/admin/ai", "", false},
+		{"GET", "/api/admin/ai/limitsx", "", false},
+		{"GET", "/api/ai/limit", "", false},
+	} {
+		if got, ok := authn.SessionOnlyRefusal(tc.method, tc.path); got != tc.want || ok != tc.ok {
+			t.Errorf("SessionOnlyRefusal(%s, %s) = %q, %v; want %q, %v", tc.method, tc.path, got, ok, tc.want, tc.ok)
+		}
+	}
+}
