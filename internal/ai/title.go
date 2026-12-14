@@ -51,6 +51,7 @@ func (s *Service) Title(ctx context.Context, person, model, request string) stri
 	if o.raw == nil || json.Unmarshal(o.raw, &m) != nil {
 		return ""
 	}
+	c.model = o.sent
 	s.audit(c, o.backend, "ok", o.usage, Dropped{})
 	t := strings.Join(strings.Fields(javomodel.PrintableText(m.Title)), " ")
 	t = strings.TrimRight(strings.Trim(t, "\"'`"), ".!?,;:")

@@ -124,3 +124,30 @@ func TestFramesMessagesHaveText(t *testing.T) {
 		})
 	}
 }
+
+// The person-mode AI texts: access off tells the person to sign in again,
+// an admin's block never does, and the spend limit is its own text.
+func TestPersonModeAIMessages(t *testing.T) {
+	for _, tc := range []struct {
+		code       MessageCode
+		exact      string
+		mustNotSay string
+	}{
+		{code: MsgAIAccessOff, exact: "Your AI access is off. Sign in again to turn it back on."},
+		{code: MsgAIAccessBlocked, mustNotSay: "sign in"},
+		{code: MsgAISpendLimit, mustNotSay: "%"},
+	} {
+		t.Run(string(tc.code), func(t *testing.T) {
+			got := Msg(tc.code)
+			if got == Msg(MsgInvalidRequest) {
+				t.Fatal("not in the catalog")
+			}
+			if tc.exact != "" && got != tc.exact {
+				t.Errorf("text %q, want %q", got, tc.exact)
+			}
+			if tc.mustNotSay != "" && strings.Contains(strings.ToLower(got), tc.mustNotSay) {
+				t.Errorf("text %q says %q", got, tc.mustNotSay)
+			}
+		})
+	}
+}
