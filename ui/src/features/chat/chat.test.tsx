@@ -84,7 +84,8 @@ describe('The chat at /chat', () => {
   it('asks how it can help, with the composer in the middle and suggestions under it, and starts no app', async () => {
     const calls = api({ enabled: true, template: 'chat' })
     renderApp('/chat')
-    const hello = await screen.findByRole('heading', { level: 1, name: 'How can I help?' })
+    // The first render in this file is the slowest, and under a full parallel run it can pass the default 1s.
+    const hello = await screen.findByRole('heading', { level: 1, name: 'How can I help?' }, { timeout: 3000 })
     // The animated Hub mark sits above the heading.
     expect(hello.closest('.chat-intro')?.querySelectorAll('.chat-mark .hub-mark canvas')).toHaveLength(1)
     expect(hello.closest('.chat-intro')?.querySelector('.chat-mark .hub-mark')?.getAttribute('data-state')).toBe('done')
