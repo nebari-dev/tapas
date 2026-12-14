@@ -47,6 +47,7 @@ import (
 	"github.com/nebari-dev/javo/internal/gateway/apps"
 	"github.com/nebari-dev/javo/internal/gateway/authn"
 	"github.com/nebari-dev/javo/internal/gateway/branding"
+	"github.com/nebari-dev/javo/internal/gateway/calendar"
 	"github.com/nebari-dev/javo/internal/gateway/chat"
 	"github.com/nebari-dev/javo/internal/gateway/clusterview"
 	gwconnectors "github.com/nebari-dev/javo/internal/gateway/connectors"
@@ -457,6 +458,7 @@ func NewServer(cfg Config) *Server {
 	adminAPI.Register(api)
 	(&templates.API{DB: cfg.Store, Roles: cfg.Roles, Run: run, Idle: cfg.IdleStop}).Register(api)
 	mountConnectors(api, cfg)
+	(&calendar.API{Reader: calendarReader(cb), CallerOf: pageCaller(cfg.Roles), PublicURL: cfg.MCP.PublicURL, Now: cfg.Now}).Register(api)
 	chatAddr := cfg.AppAddr
 	if chatAddr == nil && cfg.Executor != nil {
 		chatAddr = cfg.Executor.Addr

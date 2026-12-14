@@ -17,7 +17,7 @@ func TestConnectorMessagesAreInCatalogAndTakeTheirArguments(t *testing.T) {
 		MsgConnectorScopesInvalid, MsgConnectorGroupsInvalid, MsgConnectorToolModesInvalid,
 		MsgConnectorEndpointsPaired, MsgConnectorCatalogUnknown, MsgConnectorServerMoved, MsgConnectorClientRejected,
 		MsgConnectorArgumentsInvalid, MsgConnectorNoAnswer, MsgConnectorCallFailed, MsgConnectorRangeNotNarrowed,
-		MsgConnectorCheckTooSoon,
+		MsgConnectorCheckTooSoon, MsgCalendarSessionOnly, MsgCalendarRange, MsgCalendarOff, MsgCalendarNone, MsgCalendarFailed,
 	}
 	for _, c := range plain {
 		if Msg(c) == Msg(MsgInvalidRequest) {
@@ -39,6 +39,8 @@ func TestConnectorMessagesAreInCatalogAndTakeTheirArguments(t *testing.T) {
 		{MsgConnectorEventsNotAsked, []any{"2026-12-08T12:00:00 to 2026-12-09T00:00:00"}},
 		{MsgConnectorSettingsChanged, []any{"Google Drive", "https://tapas.example.org/settings/connections"}},
 		{MsgConnectorUnavailable, []any{"Google Drive"}},
+		{MsgCalendarNotConnected, []any{"Google Calendar"}},
+		{MsgCalendarDenied, []any{"Google Calendar"}},
 		{MsgJobCallSettingsChanged, []any{"gdrive__search", "Google Drive", "https://tapas.example.org/settings/connections"}},
 		{MsgJobCallUnavailable, []any{"gdrive__search", "Google Drive"}},
 	}

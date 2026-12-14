@@ -84,7 +84,7 @@ type window struct{ start, end time.Time }
 
 // narrowable reports whether c is a call narrowing applies to.
 func narrowable(c *call) bool {
-	return c.phase == phaseCall && slices.Contains(rangedTools, rangedTool{c.conn.CatalogID, c.tool})
+	return (c.phase == phaseCall || c.phase == phasePage) && slices.Contains(rangedTools, rangedTool{c.conn.CatalogID, c.tool})
 }
 
 // restricted reports whether res is the server's policy refusal.
@@ -122,6 +122,7 @@ func (b *Broker) narrowed(ctx context.Context, c *call, first *sdk.CallToolResul
 		return err
 	})
 	c.upstreamCalls = n.calls
+	c.withheld, c.unasked = n.withheld, n.unasked
 	if n.stopped != "" {
 		slog.Warn("a calendar listing was not asked for in full", "connector", c.conn.Slug, "why", n.stopped, "calls", n.calls)
 	}
@@ -152,6 +153,9 @@ type narrowing struct {
 	// stopped says, for the log, why windows were left unasked: "" when
 	// none were.
 	stopped string
+	// withheld and unasked are the windows left out, joined, once run has
+	// merged the answer.
+	withheld, unasked []Window
 }
 
 // newNarrowing reads the range of args; false when it cannot be split.
@@ -307,6 +311,7 @@ func (n *narrowing) run(ctx context.Context) (*sdk.CallToolResult, error) {
 	if len(read) == 0 && failure != nil {
 		return failure.res, failure.err
 	}
+	n.withheld, n.unasked = windows(joined(withheld)), windows(joined(unasked))
 	return n.merge(read, withheld, unasked)
 }
 
@@ -493,6 +498,15 @@ func joined(ws []window) []window {
 			continue
 		}
 		out = append(out, w)
+	}
+	return out
+}
+
+// windows is ws as Windows.
+func windows(ws []window) []Window {
+	var out []Window
+	for _, w := range ws {
+		out = append(out, Window{Start: w.start, End: w.end})
 	}
 	return out
 }

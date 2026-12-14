@@ -447,6 +447,14 @@ const (
 	MsgConnectorCallDeclined  MessageCode = "ConnectorCallDeclined"
 	MsgConnectorCallApproved  MessageCode = "ConnectorCallApproved"
 	MsgConnectorCallWithdrawn MessageCode = "ConnectorCallWithdrawn"
+	// What Home reads about the person's calendar (gateway/calendar).
+	MsgCalendarSessionOnly  MessageCode = "CalendarSessionOnly"
+	MsgCalendarRange        MessageCode = "CalendarRange"
+	MsgCalendarOff          MessageCode = "CalendarOff"
+	MsgCalendarNone         MessageCode = "CalendarNone"
+	MsgCalendarNotConnected MessageCode = "CalendarNotConnected" // arg: the connector's name
+	MsgCalendarDenied       MessageCode = "CalendarDenied"       // arg: the connector's name
+	MsgCalendarFailed       MessageCode = "CalendarFailed"
 	// Why the broker refused a job's connector call, kept as the run's
 	// refusal (job_run_refusals). Each takes the tool first.
 	MsgJobCallNotListed              MessageCode = "JobCallNotListed"
@@ -919,6 +927,13 @@ var messages = map[MessageCode]string{
 	MsgConnectorCallDeclined:        "The person declined this change, so it was not made. Do not try to make it another way.",
 	MsgConnectorCallApproved:        "The person approved this change and it was made. Its result is not available here.",
 	MsgConnectorCallWithdrawn:       "The agent stopped waiting before this change was decided, so it was not made.",
+	MsgCalendarSessionOnly:          "Your calendar is read here for your browser only. An agent reads it through Tapas's MCP endpoint.",
+	MsgCalendarRange:                "Give from and to as RFC 3339 times, with to after from and at most 7 days after it.",
+	MsgCalendarOff:                  "Connectors are off on this platform, so Tapas cannot read your calendar.",
+	MsgCalendarNone:                 "There is no Google Calendar connector for you here, so Tapas cannot read your calendar.",
+	MsgCalendarNotConnected:         "Connect %s to see your meetings here.",
+	MsgCalendarDenied:               "The platform's policy does not let Home read %s.",
+	MsgCalendarFailed:               "Google Calendar could not be read just now. Try again in a few minutes.",
 
 	MsgJobCallNotListed:               "The call to %s was not made: it is not on the list of calls approved for this job.",
 	MsgJobCallGrantJobChanged:         "The call to %s was not made: what the job runs or its schedule changed after its calls were approved. Approve a new plan for the job to make its calls again.",

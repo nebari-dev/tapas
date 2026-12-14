@@ -51,6 +51,7 @@ type Connector struct {
 	release      chan struct{}
 	server       *sdk.Server
 	echoes       map[string]bool
+	answers      map[string]string
 }
 
 // NewConnector starts a connector that accepts the bearers given. It stops
@@ -164,6 +165,7 @@ func (c *Connector) handle(name string) sdk.ToolHandler {
 		c.mu.Lock()
 		c.calls = append(c.calls, Call{Tool: name, Bearer: bearer, Arguments: slices.Clone(req.Params.Arguments)})
 		hang, oversize, toolError, echoes := c.hang, c.oversize, c.toolError, c.echoes[name]
+		answer, answers := c.answers[name]
 		c.mu.Unlock()
 		if hang {
 			select {
@@ -179,6 +181,8 @@ func (c *Connector) handle(name string) sdk.ToolHandler {
 		switch {
 		case oversize > 0:
 			text = strings.Repeat("x", oversize)
+		case answers:
+			text = answer
 		case name == "echo" || echoes:
 			text = string(req.Params.Arguments)
 		}
@@ -204,6 +208,19 @@ func (c *Connector) AddTool(name string, write bool) {
 		c.echoes[name] = true
 		c.mu.Unlock()
 	}
+	c.server.AddTool(tool, c.handle(name))
+}
+
+// AddAnswer offers one more read tool, called name, that answers text
+// whatever it is asked, before the connector is used.
+func (c *Connector) AddAnswer(name, text string) {
+	c.mu.Lock()
+	if c.answers == nil {
+		c.answers = map[string]string{}
+	}
+	c.answers[name] = text
+	c.mu.Unlock()
+	tool := &sdk.Tool{Name: name, Description: "Answers what it was given", InputSchema: map[string]any{"type": "object"}, Annotations: &sdk.ToolAnnotations{ReadOnlyHint: true}}
 	c.server.AddTool(tool, c.handle(name))
 }
 

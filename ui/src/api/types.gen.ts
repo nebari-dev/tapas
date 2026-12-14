@@ -530,6 +530,71 @@ export type Bundle = {
     withheld: number;
 };
 
+export type CalendarEvent = {
+    allDay: boolean;
+    /**
+     * As start; for an all-day event the day after its last
+     */
+    end: string;
+    id: string;
+    /**
+     * The event in Google Calendar
+     */
+    link?: string;
+    /**
+     * Your answer to it. Your own event with nobody invited is going
+     */
+    rsvp: 'going' | 'maybe' | 'declined' | 'invited' | 'none';
+    /**
+     * RFC 3339 with the calendar's offset, or YYYY-MM-DD for an all-day event
+     */
+    start: string;
+    /**
+     * The event's title; empty when it has none
+     */
+    title: string;
+};
+
+export type CalendarEvents = {
+    /**
+     * The page to connect it at, with not_connected
+     */
+    connectUrl?: string;
+    /**
+     * The connector's name, once one was found
+     */
+    connector?: string;
+    /**
+     * The range's events by start, cancelled ones left out; empty for any state but ok
+     */
+    events: Array<CalendarEvent> | null;
+    /**
+     * true when withheld or unasked is not empty, or the calendar had more events than one answer holds
+     */
+    incomplete: boolean;
+    /**
+     * Why, for any state but ok
+     */
+    message?: string;
+    /**
+     * ok: events holds the range. off: there is no calendar to read. not_connected: connect Google Calendar at connectUrl. denied: the connector policy does not let Home read it
+     */
+    state: 'ok' | 'off' | 'not_connected' | 'denied';
+    /**
+     * Times not read this time, as Google limited the calls; asking again may show them
+     */
+    unasked: Array<CalendarSpan> | null;
+    /**
+     * Times a Google Workspace policy restricts; asking again will not show them
+     */
+    withheld: Array<CalendarSpan> | null;
+};
+
+export type CalendarSpan = {
+    end: string;
+    start: string;
+};
+
 export type CatalogEntry = {
     /**
      * The vendor's documentation of its MCP server
@@ -5949,6 +6014,56 @@ export type GetBrandingResponses = {
 };
 
 export type GetBrandingResponse = GetBrandingResponses[keyof GetBrandingResponses];
+
+export type ListCalendarEventsData = {
+    body?: never;
+    path?: never;
+    query: {
+        /**
+         * Start of the range, RFC 3339
+         */
+        from: string;
+        /**
+         * End of the range, RFC 3339; after from, and at most 7 days after it
+         */
+        to: string;
+    };
+    url: '/api/calendar/events';
+};
+
+export type ListCalendarEventsErrors = {
+    /**
+     * Unauthorized
+     */
+    401: ErrorModel;
+    /**
+     * Forbidden
+     */
+    403: ErrorModel;
+    /**
+     * Unprocessable Entity
+     */
+    422: ErrorModel;
+    /**
+     * Internal Server Error
+     */
+    500: ErrorModel;
+    /**
+     * Bad Gateway
+     */
+    502: ErrorModel;
+};
+
+export type ListCalendarEventsError = ListCalendarEventsErrors[keyof ListCalendarEventsErrors];
+
+export type ListCalendarEventsResponses = {
+    /**
+     * OK
+     */
+    200: CalendarEvents;
+};
+
+export type ListCalendarEventsResponse = ListCalendarEventsResponses[keyof ListCalendarEventsResponses];
 
 export type ListChatCommandsData = {
     body?: never;

@@ -1343,6 +1343,140 @@
         ],
         "type": "object"
       },
+      "CalendarEvent": {
+        "additionalProperties": false,
+        "properties": {
+          "allDay": {
+            "type": "boolean"
+          },
+          "end": {
+            "description": "As start; for an all-day event the day after its last",
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "link": {
+            "description": "The event in Google Calendar",
+            "type": "string"
+          },
+          "rsvp": {
+            "description": "Your answer to it. Your own event with nobody invited is going",
+            "enum": [
+              "going",
+              "maybe",
+              "declined",
+              "invited",
+              "none"
+            ],
+            "type": "string"
+          },
+          "start": {
+            "description": "RFC 3339 with the calendar's offset, or YYYY-MM-DD for an all-day event",
+            "type": "string"
+          },
+          "title": {
+            "description": "The event's title; empty when it has none",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "start",
+          "end",
+          "allDay",
+          "rsvp"
+        ],
+        "type": "object"
+      },
+      "CalendarEvents": {
+        "additionalProperties": false,
+        "properties": {
+          "connectUrl": {
+            "description": "The page to connect it at, with not_connected",
+            "type": "string"
+          },
+          "connector": {
+            "description": "The connector's name, once one was found",
+            "type": "string"
+          },
+          "events": {
+            "description": "The range's events by start, cancelled ones left out; empty for any state but ok",
+            "items": {
+              "$ref": "#/components/schemas/CalendarEvent"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "incomplete": {
+            "description": "true when withheld or unasked is not empty, or the calendar had more events than one answer holds",
+            "type": "boolean"
+          },
+          "message": {
+            "description": "Why, for any state but ok",
+            "type": "string"
+          },
+          "state": {
+            "description": "ok: events holds the range. off: there is no calendar to read. not_connected: connect Google Calendar at connectUrl. denied: the connector policy does not let Home read it",
+            "enum": [
+              "ok",
+              "off",
+              "not_connected",
+              "denied"
+            ],
+            "type": "string"
+          },
+          "unasked": {
+            "description": "Times not read this time, as Google limited the calls; asking again may show them",
+            "items": {
+              "$ref": "#/components/schemas/CalendarSpan"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "withheld": {
+            "description": "Times a Google Workspace policy restricts; asking again will not show them",
+            "items": {
+              "$ref": "#/components/schemas/CalendarSpan"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "state",
+          "events",
+          "incomplete",
+          "withheld",
+          "unasked"
+        ],
+        "type": "object"
+      },
+      "CalendarSpan": {
+        "additionalProperties": false,
+        "properties": {
+          "end": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "start": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "start",
+          "end"
+        ],
+        "type": "object"
+      },
       "CatalogEntry": {
         "additionalProperties": false,
         "properties": {
@@ -12915,6 +13049,109 @@
         "summary": "The install's product name, logo, favicon and accent",
         "tags": [
           "branding"
+        ]
+      }
+    },
+    "/api/calendar/events": {
+      "get": {
+        "description": "Read through your own Google Calendar connector, as an agent's list_events call is: the connector policy is asked and the read is audited. A person with no calendar connected, or with connectors off, gets 200 with a state saying so. An answer is kept for a minute for the same range. Any API token gets 403: an agent reads the calendar through /mcp. 502 when Google Calendar fails.",
+        "operationId": "listCalendarEvents",
+        "parameters": [
+          {
+            "description": "Start of the range, RFC 3339",
+            "explode": false,
+            "in": "query",
+            "name": "from",
+            "required": true,
+            "schema": {
+              "description": "Start of the range, RFC 3339",
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          {
+            "description": "End of the range, RFC 3339; after from, and at most 7 days after it",
+            "explode": false,
+            "in": "query",
+            "name": "to",
+            "required": true,
+            "schema": {
+              "description": "End of the range, RFC 3339; after from, and at most 7 days after it",
+              "format": "date-time",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CalendarEvents"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "502": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Bad Gateway"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Your Google Calendar events for a range (browser session only)",
+        "tags": [
+          "calendar"
         ]
       }
     },
