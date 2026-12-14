@@ -3,7 +3,7 @@
 // pane shows the next run until a row is hovered (a preview) or clicked (it
 // stays). Meetings join the list once the gateway serves calendar events.
 import { Zap } from 'lucide-react'
-import { type KeyboardEvent, useRef, useState } from 'react'
+import { type KeyboardEvent, useCallback, useLayoutEffect, useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router'
 import ringDark from '../../assets/home/ring-dark.svg?raw'
 import ringLight from '../../assets/home/ring-light.svg?raw'
@@ -13,9 +13,14 @@ import { chatWithPrompt } from '../chat/shell'
 import { cronText, duration, outcomeLabel } from '../jobs/format'
 import { useJobs } from '../jobs/queries'
 import { Brushed } from './Brushed'
-import { dayItems, firstSelected, STATUS_LABEL, weekDays, type DayItem } from './day'
+import { dayItems, firstSelected, scrollToShow, STATUS_LABEL, weekDays, type DayItem } from './day'
 
 const clock = (d: Date) => d.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })
+
+/** How far the list fades out at its foot, in pixels, as in `.today-list.fade`. */
+const FADE = 40
+/** The list's padding, which keeps a row's focus ring and shadow from being cut off, as in `.today-list`. */
+const PAD = 4
 
 /** How long the ring round today takes to paint in, as the design's Brush ring does. */
 const RING_SECONDS = 0.75
@@ -43,18 +48,22 @@ function WeekStrip({ now }: { now: Date }) {
   )
 }
 
-function DayRow({ item, shown, selected, onSelect, onPreview }: { item: DayItem; shown: boolean; selected: boolean; onSelect: () => void; onPreview: () => void }) {
+function DayRow({ item, selected, onSelect, onPreview }: { item: DayItem; selected: boolean; onSelect: () => void; onPreview: () => void }) {
+  const label = STATUS_LABEL[item.status]
   return (
     <li>
       <button
         type="button"
-        className={`today-row${shown ? ' on' : ''}`}
+        className={`today-row${selected ? ' on' : ''}`}
         aria-pressed={selected}
         data-key={item.key}
         onClick={onSelect}
         onMouseEnter={onPreview}
       >
-        <span className="today-row-time">{clock(item.at)}</span>
+        <span className="today-row-time">
+          {item.status === 'failed' && <span className="today-row-dot" aria-hidden="true" />}
+          {clock(item.at)}
+        </span>
         <span className="today-row-main">
           <span className="today-row-title">{item.job.displayName || item.job.name}</span>
           <span className="today-row-meta">
@@ -62,7 +71,7 @@ function DayRow({ item, shown, selected, onSelect, onPreview }: { item: DayItem;
             Scheduled workflow
           </span>
         </span>
-        <span className={`today-row-status s-${item.status}`}>{STATUS_LABEL[item.status]}</span>
+        {label && <span className={item.status === 'failed' ? 'today-row-pill' : `today-row-status${item.status === 'next' ? ' is-next' : ''}`}>{label}</span>}
       </button>
     </li>
   )
@@ -154,6 +163,38 @@ export function Today({ now }: { now: Date }) {
   const [hovered, setHovered] = useState<string>()
   const selected = items.find((i) => i.key === pinned) ?? firstSelected(items)
   const shown = items.find((i) => i.key === hovered) ?? selected
+  // The list fades at its foot while more rows wait below.
+  const [fade, setFade] = useState(false)
+  const measure = useCallback(() => {
+    const el = list.current
+    setFade(!!el && el.scrollTop + el.clientHeight < el.scrollHeight - 1)
+  }, [])
+  const rowKeys = items.map((i) => i.key).join('|')
+  useLayoutEffect(() => {
+    const el = list.current
+    if (!el) return
+    measure()
+    if (typeof ResizeObserver === 'undefined') return
+    const ro = new ResizeObserver(measure)
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [measure, rowKeys])
+  /** Scrolls the list, and only the list, until the row shows clear of the fade. */
+  const reveal = useCallback((key: string) => {
+    const el = list.current
+    const row = el?.querySelector<HTMLElement>(`[data-key="${CSS.escape(key)}"]`)
+    if (!el || !row) return
+    const top = scrollToShow({ top: row.offsetTop - PAD, bottom: row.offsetTop + row.offsetHeight + PAD }, { scrollTop: el.scrollTop, height: el.clientHeight }, FADE)
+    if (top !== undefined) el.scrollTop = top
+  }, [])
+  // The run that opens first is in view once the list is in.
+  const revealed = useRef(false)
+  const firstKey = firstSelected(items)?.key
+  useLayoutEffect(() => {
+    if (revealed.current || !firstKey) return
+    revealed.current = true
+    reveal(firstKey)
+  }, [firstKey, reveal])
 
   /** Up and Down move the selection, Enter follows the pane's button, Escape goes back to the next run. */
   const onKeyDown = (e: KeyboardEvent<HTMLUListElement>) => {
@@ -166,7 +207,8 @@ export function Today({ now }: { now: Date }) {
       e.preventDefault()
       setHovered(undefined)
       setPinned(to.key)
-      list.current?.querySelector<HTMLElement>(`[data-key="${CSS.escape(to.key)}"]`)?.focus()
+      list.current?.querySelector<HTMLElement>(`[data-key="${CSS.escape(to.key)}"]`)?.focus({ preventScroll: true })
+      reveal(to.key)
     } else if (e.key === 'Enter') {
       e.preventDefault()
       navigate(mainLink(items[at], chat))
@@ -198,12 +240,18 @@ export function Today({ now }: { now: Date }) {
         </p>
       ) : (
         <div className="today-body">
-          <ul className="today-list" aria-label="Today's runs" ref={list} onKeyDown={onKeyDown} onMouseLeave={() => setHovered(undefined)}>
+          <ul
+            className={`today-list${fade ? ' fade' : ''}`}
+            aria-label="Today's runs"
+            ref={list}
+            onKeyDown={onKeyDown}
+            onScroll={measure}
+            onMouseLeave={() => setHovered(undefined)}
+          >
             {items.map((i) => (
               <DayRow
                 key={i.key}
                 item={i}
-                shown={i.key === shown?.key}
                 selected={i.key === selected?.key}
                 onSelect={() => setPinned(i.key)}
                 onPreview={() => setHovered(i.key)}

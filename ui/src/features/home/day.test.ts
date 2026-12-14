@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { JobView, RunView } from '../../api'
-import { dayItems, firstSelected, weekDays } from './day'
+import { dayItems, firstSelected, scrollToShow, STATUS_LABEL, weekDays } from './day'
 
 // Thursday, December 3, 2026, at 10:00 local time.
 const now = new Date(2026, 11, 3, 10, 0)
@@ -60,6 +60,29 @@ describe('dayItems', () => {
     expect(items.map((i) => i.status)).toEqual(['running', 'next'])
     expect(firstSelected(items)?.job.name).toBe('later')
     expect(firstSelected(items.slice(0, 1))?.job.name).toBe('live')
+  })
+})
+
+describe('STATUS_LABEL', () => {
+  it('names only a run to come next, one going now, and one that failed', () => {
+    expect(STATUS_LABEL).toEqual({ next: 'Next', running: 'Running', failed: 'Failed' })
+  })
+})
+
+describe('scrollToShow', () => {
+  // A list 300 high that fades out over its last 40.
+  const view = { scrollTop: 100, height: 300 }
+  it('leaves a row that is in view where it is', () => {
+    expect(scrollToShow({ top: 120, bottom: 190 }, view, 40)).toBeUndefined()
+  })
+  it('scrolls up to a row above the view', () => {
+    expect(scrollToShow({ top: 20, bottom: 90 }, view, 40)).toBe(20)
+  })
+  it('scrolls down until a row below clears the fade', () => {
+    expect(scrollToShow({ top: 340, bottom: 410 }, view, 40)).toBe(150)
+  })
+  it('counts a row under the fade as out of view', () => {
+    expect(scrollToShow({ top: 300, bottom: 370 }, view, 40)).toBe(110)
   })
 })
 

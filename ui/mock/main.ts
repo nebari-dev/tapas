@@ -78,6 +78,37 @@ function todayJobs() {
       problem: undefined,
       recent: [],
     },
+    // A failed run, one going now and two more to come: the list fills past four rows and scrolls.
+    {
+      ...weeklyView,
+      name: 'crm-export',
+      displayName: 'CRM export',
+      schedule: { cron: `30 ${Math.max(0, now - 1)} * * *`, timeZone: 'UTC', concurrency: 'Forbid', paused: false },
+      lastRun: { id: 'crm-1', trigger: 'schedule', outcome: 'Failed', scheduledTime: hour(Math.max(0, now - 1)), startTime: hour(Math.max(0, now - 1)), finishTime: hour(Math.max(0, now - 1)), outputs: [], message: 'The CRM answered 401: its token has expired.' },
+      nextRuns: [],
+      problem: undefined,
+      recent: ['Failed', 'Succeeded'],
+    },
+    {
+      ...weeklyView,
+      name: 'inbox-digest',
+      displayName: 'Inbox digest',
+      schedule: { cron: `0 ${now} * * *`, timeZone: 'UTC', concurrency: 'Forbid', paused: false },
+      lastRun: { id: 'digest-1', trigger: 'schedule', outcome: 'Running', scheduledTime: hour(now), startTime: hour(now), outputs: [] },
+      nextRuns: [],
+      problem: undefined,
+      recent: ['Succeeded'],
+    },
+    {
+      ...weeklyView,
+      name: 'weekly-metrics',
+      displayName: 'Weekly metrics rollup for the leadership team',
+      schedule: { cron: `0 ${Math.min(23, now + 6)} * * *`, timeZone: 'UTC', concurrency: 'Forbid', paused: false },
+      lastRun: undefined,
+      nextRuns: [hour(Math.min(23, now + 6))],
+      problem: undefined,
+      recent: [],
+    },
   ]
 }
 

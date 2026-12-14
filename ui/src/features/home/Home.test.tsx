@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from '@testing-library/react'
+import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it } from 'vitest'
 import type { Workspace } from '../../api'
@@ -164,7 +164,9 @@ describe('Home', () => {
     expect(within(today).getByRole('list', { name: 'This week' }).querySelector('[aria-current=date] .today-week-ring svg')).toBeTruthy()
     const runs = await within(today).findByRole('list', { name: "Today's runs" })
     const rows = within(runs).getAllByRole('button')
-    expect(rows.map((r) => r.textContent)).toEqual([expect.stringMatching(/Daily brief.*Done/), expect.stringMatching(/Pipeline sync.*Next/)])
+    expect(rows.map((r) => r.textContent)).toEqual([expect.stringMatching(/Daily brief/), expect.stringMatching(/Pipeline sync.*Next$/)])
+    // A run that went well says nothing more than its time and name.
+    expect(rows[0].textContent).not.toMatch(/Done|Later/)
     // The next run is open first, with a way to its workflow and to a chat to prepare for it.
     expect(rows[1].getAttribute('aria-pressed')).toBe('true')
     expect(within(today).getByRole('heading', { level: 3 }).textContent).toContain('Pipeline sync')
@@ -223,6 +225,51 @@ describe('Home', () => {
     // Enter follows the pane's button: a chat about the run the focus is on.
     await userEvent.keyboard('{Enter}')
     await waitFor(() => expect(location()).toMatch(/^\/chat/))
+  })
+
+  it('marks a failed run with a dot and a Failed pill', async () => {
+    const midnight = new Date()
+    midnight.setHours(0, 0, 0, 0)
+    api([], true, {
+      'GET /api/jobs': {
+        body: {
+          items: [
+            { name: 'broken', displayName: 'Broken sync', engine: 'papermill', source: '', template: 't', phase: 'Ready', recent: [], nextRuns: [], lastRun: { id: 'r1', trigger: 'schedule', outcome: 'Failed', scheduledTime: midnight.toISOString(), outputs: [] } },
+          ],
+        },
+      },
+    })
+    renderApp('/')
+    const today = await screen.findByRole('region', { name: 'Today' })
+    const [row] = within(await within(today).findByRole('list', { name: "Today's runs" })).getAllByRole('button')
+    expect(row.querySelector('.today-row-time .today-row-dot')).toBeTruthy()
+    expect(within(row).getByText('Failed').className).toContain('today-row-pill')
+  })
+
+  it('fades the end of a list of five or more until it is scrolled to the end', async () => {
+    const minute = (m: number) => {
+      const d = new Date()
+      d.setHours(0, m, 0, 0)
+      return d.toISOString()
+    }
+    const items = [0, 1, 2, 3, 4].map((m) => ({
+      name: `j${m}`, displayName: `Job ${m}`, engine: 'papermill', source: '', template: 't', phase: 'Ready', recent: [], nextRuns: [],
+      lastRun: { id: `r${m}`, trigger: 'schedule', outcome: 'Succeeded', scheduledTime: minute(m), outputs: [] },
+    }))
+    api([], true, { 'GET /api/jobs': { body: { items } } })
+    renderApp('/')
+    const today = await screen.findByRole('region', { name: 'Today' })
+    const list = await within(today).findByRole('list', { name: "Today's runs" })
+    expect(within(list).getAllByRole('button')).toHaveLength(5)
+    // jsdom lays nothing out: give the list a height that holds four rows of five.
+    Object.defineProperty(list, 'clientHeight', { configurable: true, value: 360 })
+    Object.defineProperty(list, 'scrollHeight', { configurable: true, value: 450 })
+    list.scrollTop = 0
+    fireEvent.scroll(list)
+    expect(list.classList.contains('fade')).toBe(true)
+    list.scrollTop = 90
+    fireEvent.scroll(list)
+    expect(list.classList.contains('fade')).toBe(false)
   })
 
   it('says when no workflow runs today', async () => {
