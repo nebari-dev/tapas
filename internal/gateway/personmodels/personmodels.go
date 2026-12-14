@@ -186,10 +186,37 @@ func Visible(list, hidden []string) []string {
 	return out
 }
 
-// Default is the one rule for a person's model: the platform default when
-// list has it, else list's first id; with no list, the platform default
-// alone. ordered is the list with that model first, each id once. Give it
-// the list without hidden ids (For's answer), so it never picks one.
+// Allowed is the one rule for a person's models and their default model,
+// from what is stored for them: found and stored as Source.For or
+// store.PersonModels answers them, platform the platform default and hidden
+// ai.person.hiddenModels. Hidden ids are left out in every case. With a
+// stored row, models is its visible ids in order (empty, not nil, when none
+// is visible) and model the platform default when it is one of them, else
+// the first (Q21), or "" when there is none. With no row, models is the
+// platform default alone and model it, unless it is empty or hidden: then
+// no model and an empty list (Q61). An empty model means no allowed model:
+// a caller sends no model call. Every consumer of a person's model list
+// uses this rule.
+func Allowed(platform string, stored []string, found bool, hidden []string) (models []string, model string) {
+	if !found {
+		if platform == "" || slices.Contains(hidden, platform) {
+			return []string{}, ""
+		}
+		return []string{platform}, platform
+	}
+	models = Visible(stored, hidden)
+	if len(models) == 0 {
+		return models, ""
+	}
+	model, _ = Default(platform, models)
+	return models, model
+}
+
+// Default is the default-model step of Allowed for a non-empty visible
+// list: the platform default when list has it, else list's first id; with
+// no list, the platform default alone. ordered is the list with that model
+// first, each id once. It cannot tell an empty stored list from no row, so
+// a consumer calls Allowed, never Default on its own.
 func Default(platform string, list []string) (model string, ordered []string) {
 	model = platform
 	if len(list) > 0 && !slices.Contains(list, platform) {
