@@ -23,7 +23,7 @@ spec:
   # The environment has ttyd, tmux, git, ripgrep, fd and pi (conda-forge:
   # pod/files/envs/agents). No API key is baked in: with agentModel below pi
   # uses the admin's model through the gateway (config.ai.agent), or the
-  # person's own key from Settings > AI agent; with neither, pi signs in with
+  # person's own key from Settings > Your agent; with neither, pi signs in with
   # its own flow in the terminal (/login) and keeps its credentials in the
   # home folder (~/.pi/agent).
   port: 7681
@@ -48,8 +48,16 @@ spec:
     - "--interface=0.0.0.0"
     # ttyd is read-only unless told otherwise.
     - "--writable"
-    # Refuse a websocket whose Origin is not the host the page came from.
-    - "--check-origin"
+    # On a host (the process executor) ttyd listens on loopback, where any
+    # page open in the person's browser reaches it past the gateway, so it
+    # refuses a websocket whose Origin is not the host the page came from.
+    # In a container only the gateway reaches it, and the gateway refuses a
+    # foreign Origin first; ttyd 1.7.7's own check there also refuses
+    # same-origin websockets on an apps host of 32 characters or more. Turn it
+    # on in containers too once a ttyd release carries the fix for the
+    # overlapping copy in check_host_origin (no upstream issue; fix PR:
+    # https://github.com/tsl0922/ttyd/pull/1618).
+    - "{{if .Loopback}}--check-origin{{end}}"
     # The terminal page: Fira Code, and OSC 52 copy to the browser clipboard.
     - "--index=/opt/javo/agents/terminal.html"
   # ttyd serves at /; its page finds the websocket relative to its own URL.

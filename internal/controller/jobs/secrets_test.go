@@ -286,7 +286,7 @@ func TestDeletingAJobRemovesItsSecrets(t *testing.T) {
 // environment installed through a package mirror.
 func TestRunVariablesAreReserved(t *testing.T) {
 	t.Parallel()
-	mirror := pixienv.Options{Mirror: pixienv.Mirror{URL: "oci://m.ns.svc/channel-mirrors/conda-forge", ConfigMap: "nebari-trust-bundle", Key: "ca-certificates.crt"}}
+	mirror := pixienv.Options{Mirror: pixienv.Mirror{URL: "oci://m.ns.svc/channel-mirrors/conda-forge", ConfigMap: "nebari-trust-bundle", Key: "ca-certificates.crt", AuthSecret: "mirror-auth"}}
 	for _, tc := range []struct {
 		name        string
 		environment string
@@ -294,7 +294,7 @@ func TestRunVariablesAreReserved(t *testing.T) {
 		want        []string // names that must be among those set
 	}{
 		{"no environment", "", pixienv.Options{}, nil},
-		{"an environment from a mirror", "lab", mirror, []string{"TAPAS_PIXI_MIRROR", pixienv.PixiConfigEnv, "TAPAS_TRUST_FILE"}},
+		{"an environment from a mirror", "lab", mirror, []string{"TAPAS_PIXI_MIRROR", pixienv.PixiConfigEnv, "TAPAS_TRUST_FILE", pixienv.MirrorAuthEnv}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			j := &model.Job{Namespace: "ns", Name: "nightly", Owner: owner, Spec: model.JobSpec{

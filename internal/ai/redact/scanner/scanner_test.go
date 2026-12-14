@@ -60,3 +60,21 @@ func TestTwoSecretsInOneLineAreCountedAndHidden(t *testing.T) {
 		t.Fatalf("got %q (%d hidden)", out, n)
 	}
 }
+
+// Scanners built at the same time (parallel tests each build one) do not
+// race: gitleaks loads its rules through viper's global instance.
+func TestScannersBuiltConcurrently(t *testing.T) {
+	const builders = 4
+	errs := make(chan error, builders)
+	for range builders {
+		go func() {
+			_, err := New()
+			errs <- err
+		}()
+	}
+	for range builders {
+		if err := <-errs; err != nil {
+			t.Fatal(err)
+		}
+	}
+}

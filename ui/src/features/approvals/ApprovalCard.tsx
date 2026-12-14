@@ -43,6 +43,7 @@ export function ApprovalCard({ plan, onDecided, toast }: { plan: Plan; onDecided
                 ))}
               </dl>
             )}
+            {d.r.body}
             <Chips items={d.r.chips} />
             <div className="bar">
               <Actions d={d} />

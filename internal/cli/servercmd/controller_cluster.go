@@ -121,7 +121,7 @@ func (o *controllerOptions) runOnCluster(ctx context.Context, common *commonFlag
 		Client: mgr.GetClient(), Reader: mgr.GetAPIReader(), Store: db, Placement: wiring.Placement(platform),
 		Gateway:       namespace.GatewayPods{Namespace: o.gatewayNS, Labels: o.gatewayPods, Port: o.gatewayPort},
 		NetworkPolicy: o.networkPol, Egress: egress, Bindings: bindings, Extra: extra,
-		PullSecrets: namespace.PullSecrets{Namespace: releaseNS, Names: o.pullSecrets},
+		PullSecrets: namespace.PullSecrets{Namespace: releaseNS, Names: copiedSecrets(o.pullSecrets, platform.Environments.Mirror)},
 		// Config validation allows these only in per-user and per-team mode.
 		Limits: namespace.Limits{Quota: platform.Limits.Namespace.Quota, ContainerDefaults: platform.Limits.Namespace.ContainerDefaults,
 			ContainerDefaultRequests: platform.Limits.Namespace.ContainerDefaultRequests},

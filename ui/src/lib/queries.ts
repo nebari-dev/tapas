@@ -2,6 +2,7 @@ import { QueryClient, useMutation, useQuery, useQueryClient } from '@tanstack/re
 import { useEffect, useMemo, useRef } from 'react'
 import {
   authOptions,
+  checkConnection,
   completeConnectorSignIn,
   connectConnector,
   disconnectConnector,
@@ -43,6 +44,7 @@ import {
   setWorkspacePreviewsWebhook,
   setWorkspaceSourceToken,
   setWorkspaceApiAccess,
+  setWorkspaceModelAccess,
   setWorkspaceIdleStop,
   setWorkspaceTrust,
   newWorkspaceFolders,
@@ -71,6 +73,7 @@ import {
   type SecretView,
   type MemoryView,
   type LaunchBody,
+  type MyConnector,
   type PreviewsBody,
   type SharingInputBody,
   type TokenBody,
@@ -371,6 +374,19 @@ export function useSetApiAccess(name: string) {
   return useMutation({
     mutationFn: async (apiAccess: Workspace['apiAccess']) =>
       (await setWorkspaceApiAccess({ path: { name }, body: { apiAccess }, throwOnError: true })).data,
+    onSuccess: (ws) => {
+      qc.setQueryData(keys.workspace(name), ws)
+      void qc.invalidateQueries({ queryKey: keys.workspaces, exact: true })
+    },
+  })
+}
+
+/** Turns an app's model access on or off; the app does not restart. */
+export function useSetModelAccess(name: string) {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: async (modelAccess: boolean) =>
+      (await setWorkspaceModelAccess({ path: { name }, body: { modelAccess }, throwOnError: true })).data,
     onSuccess: (ws) => {
       qc.setQueryData(keys.workspace(name), ws)
       void qc.invalidateQueries({ queryKey: keys.workspaces, exact: true })
@@ -821,6 +837,16 @@ export function useDisconnectAccount() {
       await disconnectConnector({ path: { id }, throwOnError: true })
     },
     onSettled: () => void qc.invalidateQueries({ queryKey: keys.myConnectors }),
+  })
+}
+
+/** Check the person's connection with its vendor now; the row takes the state the check found. */
+export function useCheckConnection() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: async (id: string) => (await checkConnection({ path: { id }, throwOnError: true })).data.connector,
+    onSuccess: (checked) =>
+      qc.setQueryData<MyConnector[]>(keys.myConnectors, (list) => list?.map((c) => (c.id === checked.id ? checked : c))),
   })
 }
 

@@ -1,6 +1,6 @@
 ---
 title: Connectors
-description: Optional. Let people's agents use Slack, GitHub, Notion, HubSpot, Google and other MCP servers through Tapas, with their own accounts, without ever seeing a token.
+description: Optional. Let people's agents use Slack, GitHub, Notion, HubSpot, Google, Greenhouse, Apollo.io and other MCP servers through Tapas, with their own accounts, without ever seeing a token.
 sidebar:
   order: 10.6
 ---
@@ -26,17 +26,21 @@ Connectors need the gateway's sessions key to survive restarts (`--sessions-key-
 
 ## Add a connector
 
-**Settings, Connectors** lists the built-in catalogue (Slack, GitHub, Notion, HubSpot, Gmail, Google Calendar, Google Drive) and the connectors you added. For each:
+**Settings, Connectors** lists the built-in catalogue (Slack, GitHub, Notion, HubSpot, Gmail, Google Calendar, Google Drive, Greenhouse, Apollo.io) and the connectors you added. For each:
 
 1. Click **Set up**. The form is filled in from the catalogue; for an MCP server of your own, use **Add a custom MCP server**.
 2. At the vendor, create an OAuth app and give it the **redirect address** the form shows. Each connector has its own address, `https://<tapas host>/settings/connections/callback/<short name>`; the vendor must have it exactly.
-3. Paste the OAuth client id and secret. The secret is never shown again; leave the field empty to keep it. Some servers (such as Notion's) register a client themselves: leave both empty.
+3. Paste the OAuth client id and secret. The secret is never shown again; leave the field empty to keep it, unless you change the client id, the address or the OAuth endpoints, or save it turned on after its sign-in server changed: then the form marks it required and you paste it again (a client Tapas registered itself is registered again instead). Emptying the client id removes the stored secret. When you save a client id and secret, Tapas first asks the vendor's token endpoint whether they belong together. If the vendor rejects them (`invalid_client`), the save is refused and nothing changes: copy both again from the same OAuth client at the vendor. If the vendor cannot be asked (a server whose sign-in endpoints are found at the first sign-in, no answer, or another answer), the connector is saved and the page says the check could not be done. Some servers (such as Notion's, Greenhouse's and Apollo.io's) register a client themselves: leave both empty. Greenhouse still needs a Greenhouse Site Admin to allow the redirect address first; the form says how.
 4. Choose the **allowed groups**. `*` means every member; an empty list means nobody. Being a platform admin does not let you use a connector.
 5. Mark each tool **read**, **write** or **off**. Reads run once the [connector policy](/admin/connector-policy/) allows them (its rules can also deny a read or hold it for approval); writes (and any tool not marked) become a request the person approves in the browser; off tools are not offered. **Refresh tools** reads the server's current list, signed in with your own account, so connect yours first.
 
 Every person connects their own account in **Settings, Connected accounts**, and their agents act as them at the vendor. There is no account an admin connects for everyone.
 
+If a person's sign-in is refused because the vendor rejects the client id and secret (`invalid_client`), or every connected account (two or more) has a token refresh refused for the client (`invalid_client` or `unauthorized_client`), the connector shows "OAuth client rejected by the vendor" in the list until you save another client id or secret (or a new address, which checks it again). Usually the client secret was rotated or deleted at the vendor, or the OAuth app was removed there. The mark is a warning for you only: sign-ins are not blocked, people still see **Connect**, and their rows are not changed by it. A client Tapas registered itself is never marked. The gateway logs each failed sign-in with the connector's id and the vendor's error code.
+
 Changing a connector's address or OAuth client disconnects everyone (their tokens are revoked at the vendor), and a new address or client needs the secret again. If the server's sign-in service changes, Tapas stops new sign-ins until you save the connector again with it turned on, which disconnects everyone; turning it off leaves everyone connected.
+
+When a token refresh is refused for the client, that person's row says **Needs reconnecting: the connector's settings changed since you connected**: they connected under settings the service no longer takes, and reconnecting fixes it once the client works at the vendor again.
 
 ## MCP servers inside the cluster
 

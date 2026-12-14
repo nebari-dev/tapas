@@ -74,14 +74,14 @@ export function MemoryNote({ said, live, replied }: Props) {
       {saved ? (
         <>
           Saved to memory
-          <Link className="textlink" to="/settings/memories">
+          <Link className="textlink" to="/settings/agent">
             View
           </Link>
         </>
       ) : gaveUp ? (
         <>
           Not saved to memory
-          <Link className="textlink" to="/settings/memories">
+          <Link className="textlink" to="/settings/agent">
             See your memories
           </Link>
         </>

@@ -1,7 +1,7 @@
 // Home: the person's daily brief. A header that greets them by first name
 // under an illustration for the time of day and the weekday, "Today" with the
-// day's workflow runs, new updates (what waits on the person) and their most
-// recently used apps. The chat app is left out of
+// day's workflow runs, new updates (what waits on the person) and their apps,
+// running ones first, then the most recently used. The chat app is left out of
 // them: pi has its own place. A person who may chat but has no chat app yet is
 // offered to create it. Meetings and the weather come later: they need data
 // the gateway does not serve yet.

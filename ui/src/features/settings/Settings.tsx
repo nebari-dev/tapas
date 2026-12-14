@@ -2,10 +2,11 @@ import { Check, Copy, ExternalLink, Plus, Trash2 } from 'lucide-react'
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react'
 import { NavLink, Outlet, useLocation, useSearchParams } from 'react-router'
 import type { CreatedToken, TokenView } from '../../api'
-import { AgentDeploy } from '../../components/AgentDeploy'
+import { deployLine } from '../../components/AgentDeploy'
 import { Banner } from '../../components/Banner'
 import { Button } from '../../components/Button'
 import { Card } from '../../components/Card'
+import { CodeBlock } from '../../components/CodeBlock'
 import { Confirm } from '../../components/Confirm'
 import { EmptyState } from '../../components/EmptyState'
 import { More } from '../../components/More'
@@ -13,8 +14,8 @@ import { PartIcon, PartTitle, type Part } from '../../components/Section'
 import { Segmented } from '../../components/Segmented'
 import { fieldErrors, problemText } from '../../lib/http'
 import { useCreateToken, useMe, useRevokeToken, useServerInfo, useTokens } from '../../lib/queries'
-import { useIsAdmin, usePersonMode } from './admin/queries'
-import { AgentAccess } from './AgentAccess'
+import { useIsAdmin } from './admin/queries'
+import { SettingsPage, SettingsSection } from './SettingsPage'
 
 const SCOPES = [
   { value: 'read', label: 'Read' },
@@ -43,6 +44,9 @@ const EXPIRIES = [
 ]
 
 const NEVER = 'never'
+
+/** The name the server gives the token an agent gets when a person approves its sign-in (internal/gateway/authn/device.go). */
+const AGENT_LOGIN = 'Agent login'
 const FORM_FIELDS = new Set(['name', 'scope', 'expiresInDays'])
 
 const scopeLabel = (s: TokenView['scope']) => SCOPES.find((o) => o.value === s)?.label ?? s
@@ -191,6 +195,7 @@ function TokenRow({ t }: { t: TokenView }) {
         </div>
         <span className="mono tok-prefix">{t.prefix}</span>
         {t.app && <span className="faint small">Used by app {t.app}</span>}
+        {!t.app && t.name === AGENT_LOGIN && <span className="faint small">From Deploy from your computer. Revoke it to cut that agent off.</span>}
       </div>
       <dl className="tok-facts">
         <div>
@@ -231,7 +236,7 @@ function TokenRow({ t }: { t: TokenView }) {
   )
 }
 
-/** Settings, API tokens: the index page every signed-in person sees. */
+/** Settings, API: the deploy line for a coding agent, and API tokens. */
 export function ApiTokens() {
   const tokens = useTokens()
   const info = useServerInfo()
@@ -246,13 +251,25 @@ export function ApiTokens() {
   const [made, setMade] = useState<CreatedToken | null>(null)
   const list = tokens.data ?? []
   return (
-    <>
-      <section className="section" aria-label="API tokens">
-        <div className="section-head tok-head">
-          <p className="sub tok-intro">
-            A token lets scripts and coding agents use the API as you. Send it as <code>Authorization: Bearer &lt;token&gt;</code>.
-          </p>
-          <div className="right row">
+    <SettingsPage label="API" intro="Use Tapas from a coding agent on your computer, a script or CI.">
+      <SettingsSection
+        part="start"
+        title="Deploy from your computer"
+        sub="Paste this into a coding agent in your app's folder. It asks you to approve it in this browser, then deploys the folder. You don't need a token."
+      >
+        <CodeBlock text={deployLine()} />
+      </SettingsSection>
+      <SettingsSection
+        part="tokens"
+        title="API tokens"
+        sub={
+          <>
+            For scripts and CI. Send a token as <code>Authorization: Bearer &lt;token&gt;</code>. Agents you approved from the step above
+            show here as Agent login.
+          </>
+        }
+        actions={
+          <>
             {info.data?.apiDocs && (
               <a className="btn" href="/api/docs/" target="_blank" rel="noopener">
                 <ExternalLink size={16} aria-hidden="true" />
@@ -262,105 +279,86 @@ export function ApiTokens() {
             <Button icon={Plus} disabled={creating || !!made} onClick={() => setCreating(true)}>
               New token
             </Button>
-          </div>
-        </div>
-        <div className="section-sm">
-          <AgentDeploy />
-        </div>
+          </>
+        }
+      >
         {made ? (
-          <div className="section-sm">
-            <NewSecret token={made} onDone={() => setMade(null)} />
-          </div>
+          <NewSecret token={made} onDone={() => setMade(null)} />
         ) : (
           creating && (
-            <div className="section-sm">
-              <TokenForm
-                maxDays={info.data?.tokenMaxDays ?? 0}
-                onCreated={(t) => {
-                  setCreating(false)
-                  setMade(t)
-                }}
-                onCancel={() => setCreating(false)}
-              />
-            </div>
+            <TokenForm
+              maxDays={info.data?.tokenMaxDays ?? 0}
+              onCreated={(t) => {
+                setCreating(false)
+                setMade(t)
+              }}
+              onCancel={() => setCreating(false)}
+            />
           )
         )}
-        <div className="section-sm">
-          {tokens.isError ? (
-            <Banner tone="err" title={problemText(tokens.error)} />
-          ) : tokens.isPending ? (
-            <div className="muted">Loading</div>
-          ) : list.length === 0 ? (
-            <EmptyState title="No API tokens yet" body="Make one with New token to use the API from a script or a coding agent." />
-          ) : (
-            <Card>
-              <ul className="tok-list" aria-label="API tokens">
-                {list.map((t) => (
-                  <TokenRow key={t.id} t={t} />
-                ))}
-              </ul>
-            </Card>
-          )}
-        </div>
-      </section>
-      <AgentAccess />
-    </>
+        {tokens.isError ? (
+          <Banner tone="err" title={problemText(tokens.error)} />
+        ) : tokens.isPending ? (
+          <div className="muted">Loading</div>
+        ) : list.length === 0 ? (
+          <EmptyState title="No API tokens yet" body="Make one with New token to use the API from a script or CI." />
+        ) : (
+          <Card>
+            <ul className="tok-list" aria-label="API tokens">
+              {list.map((t) => (
+                <TokenRow key={t.id} t={t} />
+              ))}
+            </ul>
+          </Card>
+        )}
+      </SettingsSection>
+    </SettingsPage>
   )
 }
 
-/**
- * Admin pages, for platform admins only: the AI ones first (Policies right after the Connectors they govern), then the platform's.
- * Limits shows only where model calls are made as each person: a shared key has no per-person limits.
- */
-const ADMIN: { to: string; label: string; icon: Part; personMode?: true }[] = [
-  { to: 'ai', label: 'AI', icon: 'ai' },
-  { to: 'limits', label: 'Limits', icon: 'limits', personMode: true },
-  { to: 'connectors', label: 'Connectors', icon: 'connectors' },
-  { to: 'policies', label: 'Policies', icon: 'policies' },
-  { to: 'agents', label: 'Agents', icon: 'trust' },
-  { to: 'apps', label: 'All apps', icon: 'apps' },
-  { to: 'usage', label: 'Usage', icon: 'usage' },
-  { to: 'storage', label: 'Storage', icon: 'storage' },
-  { to: 'backups', label: 'Backups', icon: 'backups' },
+/** Your own pages, which everyone sees: the everyday ones first, the API for developers last. */
+const YOURS: { to: string; label: string; icon: Part }[] = [
+  { to: 'agent', label: 'Your agent', icon: 'memories' },
+  { to: 'connections', label: 'Connected accounts', icon: 'connectors' },
+  { to: 'secrets', label: 'Secrets', icon: 'secrets' },
+  { to: 'api', label: 'API', icon: 'tokens' },
 ]
 
-/** Settings: your API tokens, secrets and connected accounts, for platform admins the admin pages after them, and About last. */
+/** The platform's pages, for platform admins only: AI first, then Connectors and the policies on their calls, then apps and data. */
+const PLATFORM: { to: string; label: string; icon: Part }[] = [
+  { to: 'ai', label: 'AI', icon: 'ai' },
+  { to: 'connectors', label: 'Connectors', icon: 'connectors' },
+  { to: 'apps', label: 'Apps', icon: 'apps' },
+  { to: 'data', label: 'Data', icon: 'database' },
+]
+
+/** Settings: your own pages, for platform admins the platform's after them, and About last. */
 export function Settings() {
   const admin = useIsAdmin()
-  const personMode = usePersonMode()
   const nav = useRef<HTMLElement>(null)
   const { pathname } = useLocation()
   // On a narrow screen the sections scroll sideways: keep the open one in view.
   useEffect(() => {
     nav.current?.querySelector('a.active')?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' })
-  }, [pathname, admin, personMode])
+  }, [pathname, admin])
   return (
     <>
       <h1>Settings</h1>
       <nav ref={nav} className="tablist subnav" aria-label="Settings sections">
-        <NavLink to="/settings/tokens">
-          <PartIcon part="tokens" size={16} />
-          API tokens
-        </NavLink>
-        <NavLink to="/settings/secrets">
-          <PartIcon part="secrets" size={16} />
-          Secrets
-        </NavLink>
-        <NavLink to="/settings/connections">
-          <PartIcon part="connectors" size={16} />
-          Connected accounts
-        </NavLink>
-        <NavLink to="/settings/memories">
-          <PartIcon part="memories" size={16} />
-          Memories
-        </NavLink>
+        {YOURS.map((a) => (
+          <NavLink key={a.to} to={`/settings/${a.to}`}>
+            <PartIcon part={a.icon} size={16} />
+            {a.label}
+          </NavLink>
+        ))}
         {admin &&
-          ADMIN.filter((a) => !a.personMode || personMode).map((a) => (
+          PLATFORM.map((a) => (
             <NavLink key={a.to} to={`/settings/${a.to}`}>
               <PartIcon part={a.icon} size={16} />
               {a.label}
             </NavLink>
           ))}
+        <span className="subnav-sep" aria-hidden="true" />
         <NavLink to="/settings/about">
           <PartIcon part="about" size={16} />
           About

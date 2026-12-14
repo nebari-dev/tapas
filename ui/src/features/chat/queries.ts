@@ -1,8 +1,7 @@
 import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query'
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { deleteChatConversation, getChatStatus, listChatConversations, startWorkspace, type ChatConversation, type ChatStatus, type Workspace } from '../../api'
+import { deleteChatConversation, getAiLimit, getChatStatus, listChatConversations, startWorkspace, type AiLimit, type ChatConversation, type ChatStatus, type Workspace } from '../../api'
 import { ApiError, problemText } from '../../lib/http'
-import { getModelLimit, type ModelLimit } from '../ai/limits'
 import { createWorkspaceFor, isSettling, keys, POLL_MS, templatesQuery, useWorkspace } from '../../lib/queries'
 
 export const chatStatusKey = ['chat', 'status'] as const
@@ -263,14 +262,14 @@ export const modelLimitKey = ['ai', 'limit'] as const
  * While checking, the caller shows neither the notice nor the bare error.
  * Where limits are off (shared mode) it is asked once.
  */
-export function useModelLimit(failed: unknown): { limit: ModelLimit | undefined; checking: boolean } {
+export function useModelLimit(failed: unknown): { limit: AiLimit | undefined; checking: boolean } {
   const qc = useQueryClient()
-  const q = useQuery({ queryKey: modelLimitKey, queryFn: getModelLimit, enabled: false, retry: false })
+  const q = useQuery({ queryKey: modelLimitKey, queryFn: async () => (await getAiLimit({ throwOnError: true })).data, enabled: false, retry: false })
   const { refetch } = q
   const [checked, setChecked] = useState<unknown>(undefined)
   useEffect(() => {
     if (!failed) return
-    if (qc.getQueryData<ModelLimit>(modelLimitKey)?.enabled === false) {
+    if (qc.getQueryData<AiLimit>(modelLimitKey)?.enabled === false) {
       setChecked(failed)
       return
     }

@@ -205,6 +205,9 @@ type Config struct {
 	ChatOff bool
 	// ChatStartOnHome is chat.startOnHome: Home starts a stopped chat app.
 	ChatStartOnHome bool
+	// ChatUploadBytes is chat.uploadBytes: the most one file uploaded in the
+	// chat may be. Zero is the default.
+	ChatUploadBytes int64
 	// AppAddr is where an app's server listens, for the chat routes; nil
 	// means the Executor's Addr (tests set their own).
 	AppAddr func(ctx context.Context, ref workload.Ref, port int32) (string, error)
@@ -244,8 +247,13 @@ type Config struct {
 	// Agent is the admin's agent model ("" while off) and template.
 	Agent apps.AgentConfig
 	// AgentModel is the coding agents' model endpoint; nil serves none. Only
-	// the token of an app whose template has agentModel may call it.
+	// the token of an app whose template has agentModel may call it, and,
+	// with AppModels, a regular app's token with model access.
 	AgentModel *agentproxy.Proxy
+	// AppModels is ai.agent.apps: a regular app's own token may call
+	// AgentModel as its owner while its template allows it (modelAccess)
+	// and its owner turned it on (App.ModelAccess).
+	AppModels bool
 	// Memories serves a person's memories at /api/memories; nil registers the
 	// routes with memory off, so they answer 404 and say so.
 	Memories *memories.API
@@ -265,6 +273,10 @@ type Config struct {
 	// ConnectorPolicy is the rules every connector call is checked against;
 	// nil denies every connector call.
 	ConnectorPolicy policy.Checker
+	// JobPlans is connectors.jobs.enabled: coding agents may propose, and
+	// owners approve, plans for jobs that call connectors (Q88). False
+	// refuses both; jobs approved already keep running.
+	JobPlans bool
 	// JobPolicy decides a job's connector calls by the job's own rules; nil
 	// (a binary built with the tag local, or connectors off) denies every
 	// job call that has rules.
@@ -389,6 +401,9 @@ func NewServer(cfg Config) *Server {
 			a.OfflineTokens = refreshes
 		}
 	}
+	if cfg.AppModels {
+		a.AppModels = apps.AppModels(cfg.Store, ctrljobs.PeopleAccess{People: cfg.People, Roles: cfg.Roles})
+	}
 	mux := http.NewServeMux()
 	a.Register(api, mux)
 	if cfg.Branding == nil {
@@ -421,12 +436,12 @@ func NewServer(cfg Config) *Server {
 		IdleStop: cfg.IdleStop, Diagnose: cfg.Diagnose, Environments: envs,
 		NebiTokens: cfg.NebiTokens, IDToken: a.IDToken,
 		PreviewsEnabled: cfg.PreviewsEnabled, Thumbnails: cfg.Thumbnails, PreviewsMaxPerApp: cfg.PreviewsMaxPerApp,
-		Now: now, URLs: cfg.URLs, CodeHosts: cfg.CodeHosts, Trust: trust,
+		Now: now, URLs: cfg.URLs, CodeHosts: cfg.CodeHosts, Trust: trust, AppModels: cfg.AppModels,
 		Plans: cfg.Plans, AI: cfg.AI, AIFeatures: cfg.AIFeatures, AIIncludeOwners: cfg.AIIncludeOwners,
 		People: cfg.People, Sharing: cfg.Sharing, StaleAfter: cfg.StaleAfter,
 		Streams: logStreams, ThumbnailDecodes: limits.ThumbnailDecodes, Agent: cfg.Agent, Limit: limitOf(pack),
 		ExtraActions: slices.Concat(connectorActions(cb, cfg.Roles, agentTokensOf(cfg)),
-			jobActions(cb, cfg.Roles, jobsAPI, runsOnKubernetes(cfg.Runs), ratelimit.NewBuckets())),
+			jobActions(cb, cfg.Roles, jobsAPI, runsOnKubernetes(cfg.Runs), cfg.JobPlans, ratelimit.NewBuckets())),
 	})
 	ws.Register(api)
 	(&secrets.API{DB: cfg.Store, Roles: cfg.Roles}).Register(api)
@@ -446,7 +461,15 @@ func NewServer(cfg Config) *Server {
 	if chatAddr == nil && cfg.Executor != nil {
 		chatAddr = cfg.Executor.Addr
 	}
-	(&chat.API{DB: cfg.Store, Off: cfg.ChatOff, StartOnHome: cfg.ChatStartOnHome, Roles: cfg.Roles, Addr: chatAddr, Activity: cfg.Activity, Streams: logStreams, Models: cfg.Agent.Models}).Register(api)
+	var chatHomes chat.Homes
+	if cfg.Homes != nil {
+		chatHomes = cfg.Homes
+	}
+	(&chat.API{
+		DB: cfg.Store, Off: cfg.ChatOff, StartOnHome: cfg.ChatStartOnHome, Roles: cfg.Roles, Addr: chatAddr, Activity: cfg.Activity, Streams: logStreams, Models: cfg.Agent.Models,
+		Homes: chatHomes, Usage: cfg.Usage, Namespaces: nss, UploadLimit: cfg.ChatUploadBytes, UploadReadTimeout: limits.UploadReadTimeout.Duration,
+		RequestCap: requestCap(cfg.AgentModel), Frames: framesOn(cfg),
+	}).Register(api)
 	st := &storage.API{
 		DB: cfg.Store, Spec: cfg.Storage, Cluster: cfg.Cluster, Sizes: cfg.Sizes, Namespaces: nss, Roles: cfg.Roles,
 		Usage: cfg.Usage, Groups: cfg.Groups, Now: now, Upload: files.UploadLimits{Bytes: limits.UploadBytes, Entries: limits.UploadFiles}, UploadReadTimeout: limits.UploadReadTimeout.Duration,
@@ -489,6 +512,17 @@ func NewServer(cfg Config) *Server {
 			return authn.User(ctx).ID, ok
 		}
 		p.Register(apiMux)
+	}
+	// A regular app's own token with model access (ai.agent.apps) is
+	// admitted too, as its owner; its calls never touch the owner's
+	// memories, which the people it is shared with could read back.
+	if p := cfg.AgentModel; p != nil && cfg.AppModels {
+		agents := p.Caller
+		p.Caller = func(ctx context.Context) (string, bool) {
+			person, ok := agents(ctx)
+			return person, ok || authn.ViaAppModelToken(ctx)
+		}
+		p.NoMemory = func(ctx context.Context) bool { return !authn.ViaAgentModelToken(ctx) && authn.ViaAppModelToken(ctx) }
 	}
 	mux.Handle("/api/", noSniff(authn.SameOrigin(a.RequireUser(catalogFallback(apiMux)))))
 	docs := apiDocs(cfg.API.Docs.Enabled, cfg.UIDir)
@@ -791,4 +825,13 @@ func agentTokensOf(cfg Config) serviceTokens {
 		return nil
 	}
 	return cfg.AgentTokens
+}
+
+// requestCap is the most one request to the agents' model may be, or zero
+// when the gateway serves no such model.
+func requestCap(p *agentproxy.Proxy) int64 {
+	if p == nil {
+		return 0
+	}
+	return p.MaxRequestBytes
 }

@@ -28,7 +28,6 @@ describe('LimitNotice', () => {
 
   it.each([
     ['empty', ''],
-    ['null', null],
     ['absent', undefined],
   ])('says "No limit" when the limit is %s', (_, limit) => {
     render(<LimitNotice limit={{ ...over, limit }} />)

@@ -44,6 +44,8 @@ type appSpec struct {
 	Source *model.Source `json:"source,omitempty"`
 	// Environment: see model.App; its files are in app_environments.
 	Environment *model.Environment `json:"environment,omitempty"`
+	// ModelAccess: see model.App.
+	ModelAccess bool `json:"modelAccess,omitempty"`
 }
 
 // Apps is the apps and app_shares tables. The gateway writes spec columns
@@ -294,7 +296,7 @@ func resourcesOf(cpuMillis, memoryBytes int64) *model.AppResources {
 
 func specOf(a model.App) appSpec {
 	return appSpec{DisplayName: a.DisplayName, File: a.File, Sample: a.Sample, Command: a.Command, Image: a.Image, Port: a.Port, APIAccess: a.APIAccess, AgentPrompt: a.AgentPrompt, Env: a.Env, Folders: a.Folders, MadeBy: a.MadeBy,
-		StoppedIdleAfter: a.StoppedIdleAfter, Source: a.Source, StoppedByAdmin: a.StoppedByAdmin, Environment: a.Environment}
+		StoppedIdleAfter: a.StoppedIdleAfter, Source: a.Source, StoppedByAdmin: a.StoppedByAdmin, Environment: a.Environment, ModelAccess: a.ModelAccess}
 }
 
 func writeShares(ctx context.Context, q *sqlcgen.Queries, appID string, sh model.Sharing) error {
@@ -578,6 +580,7 @@ func appOf(r sqlcgen.App, shares []sqlcgen.AppShare) (model.App, error) {
 		RestartRequestedAt: timeOf(r.RestartRequestedAt), TokenRevoked: r.TokenRevoked, TrustedUntil: timeOf(r.TrustedUntil), Version: r.Version, CreatedAt: r.CreatedAt.Time(),
 		DeletedAt: timeOf(r.DeletedAt), IdleStopMinutes: r.IdleStopMinutes, StoppedIdleAfter: spec.StoppedIdleAfter, StoppedByAdmin: spec.StoppedByAdmin,
 		LastActiveAt: timeOf(r.LastActiveAt), RestoreHold: r.RestoreHold, ReleaseAt: timeOf(r.RestoreReleaseAt),
+		ModelAccess: spec.ModelAccess,
 	}
 	for _, s := range shares {
 		if s.Kind == shareUser {

@@ -23,10 +23,12 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"regexp"
 	"slices"
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"github.com/danielgtaylor/huma/v2"
 
@@ -37,7 +39,9 @@ import (
 	"github.com/nebari-dev/javo/internal/connectors"
 	"github.com/nebari-dev/javo/internal/controller/workspace"
 	"github.com/nebari-dev/javo/internal/gateway/authn"
+	"github.com/nebari-dev/javo/internal/gateway/namespaces"
 	"github.com/nebari-dev/javo/internal/gateway/problem"
+	"github.com/nebari-dev/javo/internal/gateway/storage"
 	"github.com/nebari-dev/javo/internal/gateway/streams"
 	"github.com/nebari-dev/javo/internal/model"
 	"github.com/nebari-dev/javo/internal/reasons"
@@ -76,6 +80,28 @@ type API struct {
 	// models now (apps.AgentConfig.Models). Nil, or an empty answer, allows
 	// none: a message then names no model.
 	Models func(ctx context.Context) []string
+	// Homes saves uploads into the person's home and deletes a deleted
+	// conversation's. Nil answers an upload with 503.
+	Homes Homes
+	// Usage reads how full a home is, so an upload to a home held to its
+	// size is refused before it is written when there is no room. Nil skips
+	// the check: the write still fails on a full home.
+	Usage storage.HomeUsages
+	// Namespaces says which namespace a person's home is in.
+	Namespaces *namespaces.Finder
+	// UploadLimit is the most one uploaded file may be (chat.uploadBytes);
+	// zero is DefaultUploadLimit.
+	UploadLimit int64
+	// UploadReadTimeout is how long an upload may take to send its body
+	// (api.limits.uploadReadTimeout), in place of bodyReadTimeout.
+	UploadReadTimeout time.Duration
+	// RequestCap is the most one request to the model may be
+	// (ai.agent.maxRequestBytes): a message's images that would not fit with
+	// the conversation are refused. Zero does not check.
+	RequestCap int64
+	// Frames is whether agents reach the organization's Frames: a chat app
+	// whose template sets agentFrames then has /frames and /frame.
+	Frames bool
 	// Client calls the chat app. Nil is a client of its own.
 	Client *http.Client
 	Log    *slog.Logger
@@ -155,14 +181,53 @@ type ChatHistory struct {
 }
 
 // partTypes are the message parts passed on; others are left out.
-var partTypes = []string{"text", "reasoning", "step-start", "dynamic-tool"}
+// chatbridge.NotePart says what a command with no reply did.
+var partTypes = []string{"text", "reasoning", "step-start", "dynamic-tool", chatbridge.NotePart}
 
 // chunkTypes are the stream chunks passed on; others are left out.
 var chunkTypes = []string{
 	"start", "finish", "abort", "error", "message-metadata", "start-step", "finish-step",
 	"text-start", "text-delta", "text-end", "reasoning-start", "reasoning-delta", "reasoning-end",
 	"tool-input-start", "tool-input-delta", "tool-input-available", "tool-input-error",
-	"tool-output-available", "tool-output-error",
+	"tool-output-available", "tool-output-error", chatbridge.NotePart,
+}
+
+// ChatCommand is a slash command the chat has, besides those the composer
+// runs itself.
+type ChatCommand struct {
+	Name        string `json:"name" doc:"What follows the slash; a skill's starts with skill:"`
+	Description string `json:"description,omitempty"`
+	Source      string `json:"source" enum:"prompt,skill,extension" doc:"A prompt template, a skill, or an extension's command"`
+}
+
+type commandsOutput struct {
+	CacheControl string `header:"Cache-Control"`
+	Body         struct {
+		Items []ChatCommand `json:"items"`
+	}
+}
+
+// commandName is a slash command's name as the list passes it on.
+var commandName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9:._-]{0,99}$`)
+
+// maxDescription is the most characters of a command's description the
+// list passes on: its first line.
+const maxDescription = 300
+
+// framesCommands are the chat's own prompt templates for Frames
+// (pod/files/agents/chat-prompts), listed and taken only where its chat app
+// reaches Frames.
+var framesCommands = []string{"frames", "frame"}
+
+// note is a command's note part or chunk, re-encoded from its one known
+// field: nil when it has none.
+func note(m map[string]any) map[string]any {
+	d, _ := m["data"].(map[string]any)
+	n, ok := d["note"].(string)
+	if !ok || n == "" {
+		return nil
+	}
+	return map[string]any{"type": chatbridge.NotePart, "data": map[string]any{"note": n}}
 }
 
 type idInput struct {
@@ -173,6 +238,8 @@ type sendInput struct {
 	ID   string `path:"id" pattern:"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$" doc:"The conversation's id: a UUID in lower case. A new id starts a new conversation."`
 	Body struct {
 		Text          string   `json:"text" minLength:"1" maxLength:"100000" doc:"The message. Only the new message is sent: pi keeps the conversation."`
+		Files         []string `json:"files,omitempty" maxItems:"20" doc:"Files of your home folder that go with the message, by their path in it: an upload's path, the text read from an upload (its text), or any file you have there. Pi gets them listed after the text and opens them itself."`
+		Images        []string `json:"images,omitempty" maxItems:"4" doc:"Those of files the model sees as images with the text: PNG, JPEG, GIF or WebP files of at most 5 MiB, on a model that takes images (imageModels in GET /api/ai/agent)."`
 		Model         string   `json:"model,omitempty" maxLength:"200" doc:"The model that answers: one of models in GET /api/ai/agent. The conversation stays on it until a message names another. Left out, the conversation's model does not change."`
 		ConnectorsOff []string `json:"connectorsOff,omitempty" maxItems:"100" doc:"The connectors, by slug, pi does not use while it answers this message. Every message says its own: left out, pi may use every connector you connected."`
 	}
@@ -236,7 +303,8 @@ func (a *API) Register(api huma.API) {
 			"With model, that model answers, and the conversation's later messages too; a model the admin does not " +
 			"allow is refused (422), and one the chat app has not learned of yet is refused (409) until the app restarts. " +
 			"With connectorsOff, pi is not told of those connectors' tools while it answers, and a call to one is blocked; " +
-			"a chat app that cannot do this yet refuses the message (409) until it restarts.",
+			"a chat app that cannot do this yet refuses the message (409) until it restarts. " +
+			"With files, pi gets those files of your home folder listed after the text, which any chat app reads.",
 		MaxBodyBytes: 6*chatbridge.MaxMessage + 1024,
 		Errors:       []int{http.StatusForbidden, http.StatusNotFound, http.StatusConflict, http.StatusUnprocessableEntity, http.StatusTooManyRequests, http.StatusBadGateway},
 		Responses: map[string]*huma.Response{"200": {
@@ -276,9 +344,20 @@ func (a *API) Register(api huma.API) {
 		OperationID: "deleteChatConversation", Method: http.MethodDelete, Path: Route + "/conversations/{id}",
 		Summary: "Delete a conversation", Tags: tags, DefaultStatus: http.StatusNoContent,
 		Description: "Pi stops for it and its saved session is removed from your chat app; it cannot be brought back. " +
-			"A conversation pi is replying in is refused (409): stop the reply first. Your chat app must run.",
+			"A conversation pi is replying in is refused (409): stop the reply first. Your chat app must run. " +
+			"Its uploads (chat-uploads/{id}/ in your home folder) are deleted too.",
 		Errors: []int{http.StatusForbidden, http.StatusNotFound, http.StatusConflict, http.StatusBadGateway},
 	}, a.remove)
+	huma.Register(api, huma.Operation{
+		OperationID: "listChatCommands", Method: http.MethodGet, Path: Route + "/commands",
+		Summary: "The slash commands pi has in your chat", Tags: tags,
+		Description: "Pi's prompt templates, skills and extension commands in your chat app, which a message starting " +
+			"with / and the name runs. /frames and /frame are listed only where your chat reaches Frames. " +
+			"The commands the chat runs itself (/new, /clear, /compact, /model, /name, /remember) are not listed. " +
+			"Your chat app must run.",
+		Errors: []int{http.StatusForbidden, http.StatusNotFound, http.StatusConflict, http.StatusTooManyRequests, http.StatusBadGateway},
+	}, a.commands)
+	a.registerUploads(api, tags)
 }
 
 // chatProblem is a chat problem whose reason is its message code
@@ -293,7 +372,13 @@ func chatProblem(status int, code reasons.MessageCode) *problem.Details {
 // target is the caller's chat app and where its bridge listens.
 type target struct {
 	app  model.App
+	tpl  *model.Template
 	base string
+}
+
+// frames reports whether t's chat reaches Frames.
+func (a *API) frames(t target) bool {
+	return a.Frames && t.tpl != nil && t.tpl.Spec.AgentFrames
 }
 
 // findApp finds the caller's chat app: their own app of a chat template,
@@ -369,7 +454,7 @@ func (a *API) chatApp(ctx context.Context) (target, error) {
 	if a.Activity != nil {
 		a.Activity.Touch(found.ID)
 	}
-	return target{app: *found, base: "http://" + addr}, nil
+	return target{app: *found, tpl: tpl, base: "http://" + addr}, nil
 }
 
 func (a *API) status(ctx context.Context, _ *struct{}) (*statusOutput, error) {
@@ -455,7 +540,15 @@ func (a *API) call(ctx context.Context, t target, method, path string, body any)
 	case chatbridge.CodeNoConnectors:
 		return nil, chatProblem(http.StatusConflict, reasons.MsgChatAppOutdated)
 	case chatbridge.CodeBadRequest:
-		return nil, problem.FieldError("body.text", reasons.MsgChatMessageInvalid, chatbridge.MaxMessage)
+		return nil, problem.FieldError("text", reasons.MsgChatMessageInvalid, chatbridge.MaxMessage)
+	case chatbridge.CodeNoImages:
+		return nil, chatProblem(http.StatusConflict, reasons.MsgChatNoImages)
+	case chatbridge.CodeImageInvalid:
+		return nil, problem.FieldError("images", reasons.MsgChatImageInvalid)
+	case chatbridge.CodeImageTooLarge:
+		return nil, chatProblem(http.StatusRequestEntityTooLarge, reasons.MsgChatImageTooLarge)
+	case chatbridge.CodeImagesNoRoom:
+		return nil, chatProblem(http.StatusRequestEntityTooLarge, reasons.MsgChatImagesNoRoom)
 	}
 	a.Log.Warn("chat app refused", "app", t.app.ID, "status", resp.StatusCode, "code", e.Code)
 	return nil, chatProblem(http.StatusBadGateway, reasons.MsgChatUnavailable)
@@ -517,9 +610,19 @@ func (a *API) get(ctx context.Context, in *idInput) (*historyOutput, error) {
 		}
 		cm := ChatMessage{ID: m.ID, Role: m.Role, Parts: []map[string]any{}}
 		for _, p := range m.Parts {
-			if typ, _ := p["type"].(string); slices.Contains(partTypes, typ) {
+			typ, _ := p["type"].(string)
+			switch {
+			case typ == chatbridge.NotePart:
+				if n := note(p); n != nil {
+					cm.Parts = append(cm.Parts, n)
+				}
+			case slices.Contains(partTypes, typ):
 				cm.Parts = append(cm.Parts, p)
 			}
+		}
+		if m.Role == "user" {
+			// The files the person sent, listed after the text pi read.
+			cm.Parts = fileParts(cm.Parts)
 		}
 		if m.Metadata != nil {
 			u := m.Metadata.Usage
@@ -529,6 +632,39 @@ func (a *API) get(ctx context.Context, in *idInput) (*historyOutput, error) {
 			}}
 		}
 		out.Body.Messages = append(out.Body.Messages, cm)
+	}
+	return out, nil
+}
+
+func (a *API) commands(ctx context.Context, _ *struct{}) (*commandsOutput, error) {
+	ctx, cancel := context.WithTimeout(ctx, callWait)
+	defer cancel()
+	t, err := a.chatApp(ctx)
+	if err != nil {
+		return nil, err
+	}
+	resp, err := a.call(ctx, t, http.MethodGet, "/v1/commands", nil)
+	if err != nil {
+		return nil, err
+	}
+	var in chatbridge.SlashCommandList
+	if err := decode(resp, &in); err != nil {
+		return nil, err
+	}
+	out := &commandsOutput{CacheControl: "no-store"}
+	out.Body.Items = []ChatCommand{}
+	for _, c := range in.Items {
+		switch {
+		case !commandName.MatchString(c.Name), strings.HasPrefix(c.Name, chatbridge.ReservedPrefix),
+			!slices.Contains([]string{"prompt", "skill", "extension"}, c.Source),
+			slices.Contains(framesCommands, c.Name) && !a.frames(t):
+			continue
+		}
+		d, _, _ := strings.Cut(strings.TrimSpace(c.Description), "\n")
+		if r := []rune(d); len(r) > maxDescription {
+			d = strings.TrimSpace(string(r[:maxDescription-1])) + "…"
+		}
+		out.Body.Items = append(out.Body.Items, ChatCommand{Name: c.Name, Description: d, Source: c.Source})
 	}
 	return out, nil
 }
@@ -560,29 +696,52 @@ func (a *API) remove(ctx context.Context, in *idInput) (*struct{}, error) {
 		return nil, err
 	}
 	resp.Body.Close()
+	// Its uploads go with it. A person who may have no home has none.
+	if ns, err := a.home(ctx); err == nil {
+		a.removeUploads(authn.User(ctx).ID, ns, in.ID)
+	}
 	return nil, nil
 }
 
 func (a *API) send(ctx context.Context, in *sendInput) (*huma.StreamResponse, error) {
 	if strings.TrimSpace(in.Body.Text) == "" {
-		return nil, problem.FieldError("body.text", reasons.MsgChatMessageInvalid, chatbridge.MaxMessage)
+		return nil, problem.FieldError("text", reasons.MsgChatMessageInvalid, chatbridge.MaxMessage)
 	}
 	// Only a model the admin allows now is passed on: the chat app would
 	// take any name its pi was once given.
 	if m := in.Body.Model; m != "" && (a.Models == nil || !slices.Contains(a.Models(ctx), m)) {
-		return nil, problem.FieldError("body.model", reasons.MsgChatModelNotAllowed)
+		return nil, problem.FieldError("model", reasons.MsgChatModelNotAllowed)
 	}
 	for i, slug := range in.Body.ConnectorsOff {
 		if !connectors.ValidSlug(slug) {
-			return nil, problem.FieldError(fmt.Sprintf("body.connectorsOff[%d]", i), reasons.MsgConnectorSlugInvalid)
+			return nil, problem.FieldError(fmt.Sprintf("connectorsOff[%d]", i), reasons.MsgConnectorSlugInvalid)
 		}
+	}
+	if chatbridge.Reserved(in.Body.Text) {
+		return nil, problem.FieldError("text", reasons.MsgChatCommandReserved)
+	}
+	if _, isName, ok := chatbridge.Title(in.Body.Text); isName && !ok {
+		return nil, problem.FieldError("text", reasons.MsgChatTitleInvalid, chatbridge.MaxTitle)
+	}
+	if err := checkFiles(in.Body.Files); err != nil {
+		return nil, err
+	}
+	if err := checkImages(in.Body.Files, in.Body.Images); err != nil {
+		return nil, err
+	}
+	text := withFiles(in.Body.Text, in.Body.Files)
+	if utf8.RuneCountInString(text) > chatbridge.MaxMessage {
+		return nil, problem.FieldError("text", reasons.MsgChatMessageInvalid, chatbridge.MaxMessage)
 	}
 	t, err := a.chatApp(ctx)
 	if err != nil {
 		return nil, err
 	}
+	if slices.Contains(framesCommands, chatbridge.CommandName(in.Body.Text)) && !a.frames(t) {
+		return nil, problem.FieldError("text", reasons.MsgChatFramesOff)
+	}
 	resp, err := a.call(ctx, t, http.MethodPost, "/v1/conversations/"+in.ID+"/messages",
-		chatbridge.SendBody{Text: in.Body.Text, Model: in.Body.Model, ConnectorsOff: in.Body.ConnectorsOff})
+		chatbridge.SendBody{Text: text, Model: in.Body.Model, ConnectorsOff: in.Body.ConnectorsOff, Images: in.Body.Images, RequestCap: a.RequestCap})
 	if err != nil {
 		return nil, err
 	}
@@ -791,6 +950,11 @@ func relay(w io.Writer, from io.Reader) bool {
 		typ, _ := c["type"].(string)
 		if !slices.Contains(chunkTypes, typ) {
 			continue
+		}
+		if typ == chatbridge.NotePart {
+			if c = note(c); c == nil {
+				continue
+			}
 		}
 		if finished {
 			// Nothing comes after the finish but [DONE].
