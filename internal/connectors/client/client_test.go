@@ -434,36 +434,3 @@ func TestA4xxNamesTheConnectorsErrorCode(t *testing.T) {
 		}
 	}
 }
-
-// A server that speaks MCP up to 2025-06-18 and answers HTTP 400, with a
-// message, to a newer version or to server/discover, as Slack's does,
-// still lists its tools.
-func TestAServerOnMCP20250618ListsItsTools(t *testing.T) {
-	t.Parallel()
-	server := sdk.NewServer(&sdk.Implementation{Name: "fake", Version: "1"}, nil)
-	server.AddTool(tool("echo"), func(context.Context, *sdk.CallToolRequest) (*sdk.CallToolResult, error) {
-		return &sdk.CallToolResult{}, nil
-	})
-	mcp := sdk.NewStreamableHTTPHandler(func(*http.Request) *sdk.Server { return server }, nil)
-	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		body, _ := io.ReadAll(r.Body)
-		r.Body = io.NopCloser(bytes.NewReader(body))
-		var msg struct {
-			Method string `json:"method"`
-			Params struct {
-				ProtocolVersion string `json:"protocolVersion"`
-			} `json:"params"`
-		}
-		_ = json.Unmarshal(body, &msg)
-		if msg.Method == "server/discover" || msg.Params.ProtocolVersion > "2025-06-18" || r.Header.Get("Mcp-Protocol-Version") > "2025-06-18" {
-			http.Error(w, "Unsupported protocol version", http.StatusBadRequest)
-			return
-		}
-		mcp.ServeHTTP(w, r)
-	}))
-	t.Cleanup(s.Close)
-	tools, err := newClient().ListTools(ctx, client.Target{URL: s.URL}, "tok")
-	if err != nil || len(tools) != 1 {
-		t.Fatalf("%d tools, %v", len(tools), err)
-	}
-}

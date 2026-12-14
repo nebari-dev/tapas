@@ -270,10 +270,6 @@ func (c *Client) session(ctx context.Context, t Target, bearer string, timeout t
 	return nil
 }
 
-// protocolVersion is the MCP version a session is started with. Slack's
-// server answers HTTP 400 to newer ones instead of negotiating down.
-const protocolVersion = "2025-06-18"
-
 // open connects a session that carries bearer. An error is reduced to its
 // class.
 func (c *Client) open(ctx context.Context, t Target, bearer string) (*sdk.ClientSession, *callTransport, error) {
@@ -291,7 +287,7 @@ func (c *Client) open(ctx context.Context, t Target, bearer string) (*sdk.Client
 	defer cancel()
 	cs, err := cl.Connect(cctx, &sdk.StreamableClientTransport{
 		Endpoint: t.URL, HTTPClient: hc, MaxRetries: -1, DisableStandaloneSSE: true, MaxEventSize: MaxBody,
-	}, &sdk.ClientSessionOptions{ProtocolVersion: protocolVersion})
+	}, nil)
 	if err != nil {
 		return nil, nil, tr.class(cctx, &tr.httpState, err)
 	}
