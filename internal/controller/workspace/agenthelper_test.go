@@ -170,7 +170,7 @@ func TestNoHelperWithoutCredentialsOrOutsideAgents(t *testing.T) {
 func TestReconcilerMovesAgentCredentialsToTheHelper(t *testing.T) {
 	t.Parallel()
 	fx := newEnv(t, func(r *Reconciler) {
-		r.AgentModel = func(context.Context) (string, error) { return "admin/model", nil }
+		r.Agent = func(context.Context) (model.AgentSet, error) { return model.AgentSet{Model: "admin/model"}, nil }
 	})
 	fx.newTemplate(t, "pi-helper", func(s *model.TemplateSpec) {
 		s.Kind, s.Image, s.Port, s.Category = "pi", "example.com/agents:1", 7681, model.CategoryAgents

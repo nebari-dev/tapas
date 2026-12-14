@@ -117,7 +117,7 @@ function DescribeOff({ status }: { status: AgentStatus }) {
       <p id={`${id}-why`} className="muted small">
         {status.available ? (
           <>
-            The coding agent has no model yet. <Link to="/settings/secrets">Add your own key</Link>, or ask your admin to set one up.
+            The coding agent has no model yet. <Link to="/settings/agent">Add your own key</Link>, or ask your admin to set one up.
           </>
         ) : (
           'Ask your admin to turn on the coding agent.'

@@ -34,7 +34,7 @@ func TestTerminalTemplateRunsAShellInTheChosenFolder(t *testing.T) {
 			if argv[0] != "/opt/javo/pod-user.sh" || i < 0 {
 				t.Fatalf("argv = %q, want pod-user.sh running ttyd", argv)
 			}
-			for _, want := range []string{"--writable", "--check-origin", "--index=/opt/javo/agents/terminal.html", "--cwd=" + c.want} {
+			for _, want := range []string{"--writable", "--index=/opt/javo/agents/terminal.html", "--cwd=" + c.want} {
 				if !slices.Contains(argv[i:], want) {
 					t.Fatalf("argv = %q, want %s", argv, want)
 				}

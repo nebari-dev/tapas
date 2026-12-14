@@ -26,7 +26,7 @@ describe('Settings, Memories', () => {
     expect(within(rows[0]).getByText('Prefers Go over Python for services')).toBeTruthy()
     expect(within(rows[0]).getByText('27 Nov 2026')).toBeTruthy()
     expect(within(rows[1]).getByText('Deploys go to the staging cluster first')).toBeTruthy()
-    expect(screen.getByText(/What your coding agents remember about you/)).toBeTruthy()
+    expect(screen.getByText(/What pi and your coding agents remember about you/)).toBeTruthy()
   })
 
   it('says nothing is remembered yet and how to add a memory', async () => {

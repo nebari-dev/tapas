@@ -207,6 +207,7 @@ func TestJobPlanMessagesTakeTheirArguments(t *testing.T) {
 		args []any
 	}{
 		{MsgJobPlanUnsupported, nil},
+		{MsgJobPlansOff, nil},
 		{MsgJobPlanTokenRefused, nil},
 		{MsgJobPlanOwnerOnly, nil},
 		{MsgJobPlanBodyInvalid, nil},
@@ -251,11 +252,11 @@ func TestJobPlanMessagesTakeTheirArguments(t *testing.T) {
 	}
 }
 
-// Each refusal of removing a job's call list is in the catalog, with words
-// of its own.
+// Each refusal of removing a job's call list, and of a run with other
+// values of a job that has one, is in the catalog, with words of its own.
 func TestJobConnectorsRemovalMessagesAreInTheCatalog(t *testing.T) {
 	seen := map[string]MessageCode{}
-	for _, code := range []MessageCode{MsgJobConnectorsSessionOnly, MsgJobConnectorsOwnerOnly} {
+	for _, code := range []MessageCode{MsgJobConnectorsSessionOnly, MsgJobConnectorsOwnerOnly, MsgJobRunValuesOwnerSession} {
 		got := Msg(code)
 		if got == Msg(MsgInvalidRequest) || strings.Contains(got, "%") {
 			t.Errorf("%s: %q is not its own text", code, got)

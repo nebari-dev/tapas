@@ -68,6 +68,10 @@
       "AISettings": {
         "additionalProperties": false,
         "properties": {
+          "agent": {
+            "$ref": "#/components/schemas/AISettingsAgentStruct",
+            "description": "The models the coding agents and the chat use"
+          },
           "baseURL": {
             "description": "The provider's address in force; empty is the provider's own",
             "type": "string"
@@ -126,6 +130,51 @@
           "enabled",
           "overridden",
           "keyStored",
+          "config",
+          "agent"
+        ],
+        "type": "object"
+      },
+      "AISettingsAgentStruct": {
+        "additionalProperties": false,
+        "properties": {
+          "config": {
+            "$ref": "#/components/schemas/ConfigStruct",
+            "description": "The platform config's models, which apply when none are saved here"
+          },
+          "imageModels": {
+            "description": "Those of models that take images",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "models": {
+            "description": "The coding agents' and the chat's models in force, the default first; empty while agents have no model here",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "overridden": {
+            "description": "The models were saved here (PUT /api/admin/ai/agent); false: the platform config's",
+            "type": "boolean"
+          },
+          "updatedAt": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "models",
+          "imageModels",
+          "overridden",
           "config"
         ],
         "type": "object"
@@ -391,6 +440,16 @@
           "clientId": {
             "type": "string"
           },
+          "clientStatus": {
+            "description": "What the vendor's token endpoint last said of the client id and secret: verified when saved; unverified: it could not be asked when saved (no token endpoint known before the first sign-in, unreachable, or another answer); rejected: a sign-in was refused with invalid_client, or every connection (two or more) had a refresh refused for the client; a warning only, it blocks no sign-in and only a pasted (static) client is marked. Saving another client id or secret replaces it; empty: nothing was asked",
+            "enum": [
+              "verified",
+              "unverified",
+              "rejected",
+              ""
+            ],
+            "type": "string"
+          },
           "issuer": {
             "description": "The authorization server sign-ins, refreshes and revocations go to, pinned at the first sign-in (discovered endpoints only)",
             "type": "string"
@@ -555,6 +614,16 @@
           "baseURL": {
             "type": "string"
           },
+          "imageModels": {
+            "description": "With mode platform: those of models that take images. Chat shows a message's images to them. A chat app started before the admin allowed images for a model treats it as text only until it restarts.",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
           "keyLast4": {
             "type": "string"
           },
@@ -592,6 +661,42 @@
           "template",
           "templateName",
           "available"
+        ],
+        "type": "object"
+      },
+      "AiModelsInputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "imageModels": {
+            "description": "Those of model and models that take images: the chat sends them a message's images",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 50,
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "model": {
+            "description": "The default model: new conversations and coding agents start on it",
+            "maxLength": 200,
+            "type": "string"
+          },
+          "models": {
+            "description": "The other models people may pick in the chat, and agents may ask for",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 49,
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "model"
         ],
         "type": "object"
       },
@@ -1356,6 +1461,32 @@
         ],
         "type": "object"
       },
+      "ChatCommand": {
+        "additionalProperties": false,
+        "properties": {
+          "description": {
+            "type": "string"
+          },
+          "name": {
+            "description": "What follows the slash; a skill's starts with skill:",
+            "type": "string"
+          },
+          "source": {
+            "description": "A prompt template, a skill, or an extension's command",
+            "enum": [
+              "prompt",
+              "skill",
+              "extension"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "source"
+        ],
+        "type": "object"
+      },
       "ChatConversation": {
         "additionalProperties": false,
         "properties": {
@@ -1481,6 +1612,41 @@
         },
         "required": [
           "enabled"
+        ],
+        "type": "object"
+      },
+      "ChatUpload": {
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "description": "The name it was saved under: the one sent, made safe, with a number added when it was taken",
+            "type": "string"
+          },
+          "path": {
+            "description": "Where the file is, relative to your home folder: name it in a message's files",
+            "type": "string"
+          },
+          "size": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "text": {
+            "description": "For a PDF, DOCX or XLSX: where its text was saved as Markdown, beside it. Send this path in the message's files too, so pi reads the text.",
+            "type": "string"
+          },
+          "textError": {
+            "description": "For a PDF, DOCX or XLSX whose text was not read: why. The file itself was saved.",
+            "type": "string"
+          },
+          "textTruncated": {
+            "description": "The text was longer than 4 MiB: the saved text is its start",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "path",
+          "name",
+          "size"
         ],
         "type": "object"
       },
@@ -1628,6 +1794,24 @@
         ],
         "type": "object"
       },
+      "CommandsOutputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ChatCommand"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "type": "object"
+      },
       "CompleteInput": {
         "additionalProperties": false,
         "properties": {
@@ -1669,6 +1853,36 @@
         },
         "required": [
           "connector"
+        ],
+        "type": "object"
+      },
+      "ConfigStruct": {
+        "additionalProperties": false,
+        "properties": {
+          "imageModels": {
+            "description": "ai.agent.imageModels among them",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "models": {
+            "description": "ai.agent.model (or the model in force) then ai.agent.models",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "models",
+          "imageModels"
         ],
         "type": "object"
       },
@@ -3721,10 +3935,14 @@
           },
           "title": {
             "type": "string"
+          },
+          "tool": {
+            "type": "string"
           }
         },
         "required": [
           "template",
+          "tool",
           "title",
           "description"
         ],
@@ -3736,11 +3954,21 @@
           "description": {
             "type": "string"
           },
+          "template": {
+            "description": "The built-in rule template this is a use of",
+            "type": "string"
+          },
           "title": {
+            "type": "string"
+          },
+          "tool": {
+            "description": "\u003cconnector\u003e__\u003ctool\u003e: the call the rule guards",
             "type": "string"
           }
         },
         "required": [
+          "template",
+          "tool",
           "title",
           "description"
         ],
@@ -4255,6 +4483,22 @@
           "slug": {
             "type": "string"
           },
+          "state": {
+            "description": "What the vendor last answered. connected: the last use or refresh worked. needs_reconnect: the vendor refused your grant; connect again. settings_changed: the connection was made with client settings the vendor no longer takes; connect again. unavailable: the vendor did not answer the last refresh; it may pass",
+            "enum": [
+              "not_connected",
+              "connected",
+              "needs_reconnect",
+              "settings_changed",
+              "unavailable"
+            ],
+            "type": "string"
+          },
+          "stateSince": {
+            "description": "When the state began: when you connected, or when the problem was last seen",
+            "format": "date-time",
+            "type": "string"
+          },
           "status": {
             "description": "needs_reauth: the vendor no longer accepts it; connect again",
             "enum": [
@@ -4280,6 +4524,7 @@
           "catalogId",
           "name",
           "connected",
+          "state",
           "connectUrl",
           "tools"
         ],
@@ -5387,6 +5632,45 @@
         ],
         "type": "object"
       },
+      "ProviderModel": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "images": {
+            "description": "Whether it takes images, as the provider says; absent when the provider does not say",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "type": "object"
+      },
+      "ProviderModelsOutputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "error": {
+            "description": "Why the provider's models could not be listed; models is empty then",
+            "type": "string"
+          },
+          "models": {
+            "description": "The provider's models, by id",
+            "items": {
+              "$ref": "#/components/schemas/ProviderModel"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "models"
+        ],
+        "type": "object"
+      },
       "PutLimitDefaultInputBody": {
         "additionalProperties": false,
         "properties": {
@@ -5771,6 +6055,104 @@
         ],
         "type": "object"
       },
+      "SavedConnector": {
+        "additionalProperties": false,
+        "properties": {
+          "allowedGroups": {
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "catalogId": {
+            "type": "string"
+          },
+          "clientChecked": {
+            "description": "This save checked the client id and secret at the vendor's token endpoint (a new client id or secret, or a client sent to a new token endpoint); oauth.clientStatus is its answer. False when nothing was asked: the status is what was known before.",
+            "type": "boolean"
+          },
+          "connections": {
+            "description": "How many accounts are connected",
+            "format": "int64",
+            "type": "integer"
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "oauth": {
+            "$ref": "#/components/schemas/AdminOAuth"
+          },
+          "redirectUri": {
+            "description": "This connector's own OAuth redirect address: paste it at the vendor",
+            "type": "string"
+          },
+          "rev": {
+            "type": "string"
+          },
+          "scopes": {
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "slug": {
+            "type": "string"
+          },
+          "toolModes": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object"
+          },
+          "tools": {
+            "description": "The last snapshot of the server's tool list",
+            "items": {
+              "$ref": "#/components/schemas/ToolView"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "updatedAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "url": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "clientChecked",
+          "id",
+          "rev",
+          "catalogId",
+          "slug",
+          "name",
+          "url",
+          "enabled",
+          "oauth",
+          "scopes",
+          "allowedGroups",
+          "toolModes",
+          "tools",
+          "connections",
+          "updatedAt"
+        ],
+        "type": "object"
+      },
       "SavedFile": {
         "additionalProperties": false,
         "properties": {
@@ -5987,6 +6369,28 @@
               "type": "string"
             },
             "maxItems": 100,
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "files": {
+            "description": "Files of your home folder that go with the message, by their path in it: an upload's path, the text read from an upload (its text), or any file you have there. Pi gets them listed after the text and opens them itself.",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 20,
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "images": {
+            "description": "Those of files the model sees as images with the text: PNG, JPEG, GIF or WebP files of at most 5 MiB, on a model that takes images (imageModels in GET /api/ai/agent).",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 4,
             "type": [
               "array",
               "null"
@@ -7816,6 +8220,140 @@
         ]
       }
     },
+    "/api/admin/ai/agent": {
+      "delete": {
+        "operationId": "adminResetAIModels",
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Go back to the platform config's chat models (platform admins)",
+        "tags": [
+          "admin"
+        ]
+      },
+      "put": {
+        "description": "Used in place of the platform config's ai.agent.model, ai.agent.models and ai.agent.imageModels, while the provider and key stay as they are. The chat and the gateway use a change at once; an agent app gets it when it restarts. Each change is on the audit log.",
+        "operationId": "adminSetAIModels",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AiModelsInputBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AISettings"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Set the chat's and the coding agents' models (platform admins)",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
     "/api/admin/ai/ask": {
       "post": {
         "operationId": "askAdmin",
@@ -8581,6 +9119,75 @@
           }
         ],
         "summary": "Set a person's AI spending limit (platform admins)",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/admin/ai/models": {
+      "get": {
+        "description": "Read from the provider's /models with the key in force, and kept for five minutes. A provider that does not answer is said in error, with no models.",
+        "operationId": "adminListProviderModels",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProviderModelsOutputBody"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "The models the provider in force lists (platform admins)",
         "tags": [
           "admin"
         ]
@@ -9772,7 +10379,7 @@
         ]
       },
       "post": {
-        "description": "With catalogId, what the body leaves out is taken from that catalogue entry. The client secret is stored encrypted and never returned. Each change is on the audit log with the names of the fields, never their values.",
+        "description": "With catalogId, what the body leaves out is taken from that catalogue entry. A client id (with its secret) is checked at the vendor's token endpoint first: one it rejects (invalid_client) is refused with 422 on oauth.clientSecret (oauth.clientId without a secret); when it cannot be asked the connector is saved with oauth.clientStatus unverified. The client secret is stored encrypted and never returned. Each change is on the audit log with the names of the fields, never their values.",
         "operationId": "adminCreateConnector",
         "requestBody": {
           "content": {
@@ -9789,7 +10396,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/AdminConnector"
+                  "$ref": "#/components/schemas/SavedConnector"
                 }
               }
             },
@@ -10098,7 +10705,7 @@
         ]
       },
       "put": {
-        "description": "rev must be the connector's current rev (409 otherwise). A new address (any change), new OAuth endpoints, a new client id, or saving a connector whose authorization server moved (oauth.serverMoved) with enabled true need the client secret again when one is stored, and disconnect everyone who connected; the next sign-in pins the authorization server again.",
+        "description": "rev must be the connector's current rev (409 otherwise). A new address (any change), new OAuth endpoints, a new client id, or saving a connector whose authorization server moved (oauth.serverMoved) with enabled true need the client secret again when one is stored, and disconnect everyone who connected; the next sign-in pins the authorization server again. A new client id or secret, or a client sent to a new token endpoint, is checked as on create.",
         "operationId": "adminUpdateConnector",
         "parameters": [
           {
@@ -10126,7 +10733,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/AdminConnector"
+                  "$ref": "#/components/schemas/SavedConnector"
                 }
               }
             },
@@ -12263,6 +12870,95 @@
         ]
       }
     },
+    "/api/chat/commands": {
+      "get": {
+        "description": "Pi's prompt templates, skills and extension commands in your chat app, which a message starting with / and the name runs. /frames and /frame are listed only where your chat reaches Frames. The commands the chat runs itself (/new, /clear, /compact, /model, /name, /remember) are not listed. Your chat app must run.",
+        "operationId": "listChatCommands",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommandsOutputBody"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "502": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Bad Gateway"
+          }
+        },
+        "summary": "The slash commands pi has in your chat",
+        "tags": [
+          "chat"
+        ]
+      }
+    },
     "/api/chat/conversations": {
       "get": {
         "operationId": "listChatConversations",
@@ -12343,7 +13039,7 @@
     },
     "/api/chat/conversations/{id}": {
       "delete": {
-        "description": "Pi stops for it and its saved session is removed from your chat app; it cannot be brought back. A conversation pi is replying in is refused (409): stop the reply first. Your chat app must run.",
+        "description": "Pi stops for it and its saved session is removed from your chat app; it cannot be brought back. A conversation pi is replying in is refused (409): stop the reply first. Your chat app must run. Its uploads (chat-uploads/{id}/ in your home folder) are deleted too.",
         "operationId": "deleteChatConversation",
         "parameters": [
           {
@@ -12541,7 +13237,7 @@
     },
     "/api/chat/conversations/{id}/messages": {
       "post": {
-        "description": "The reply is the AI SDK's UI message stream (server-sent events, protocol v1), which useChat reads. A message to a new id starts a conversation. A message while a reply streams is refused (409). With model, that model answers, and the conversation's later messages too; a model the admin does not allow is refused (422), and one the chat app has not learned of yet is refused (409) until the app restarts. With connectorsOff, pi is not told of those connectors' tools while it answers, and a call to one is blocked; a chat app that cannot do this yet refuses the message (409) until it restarts.",
+        "description": "The reply is the AI SDK's UI message stream (server-sent events, protocol v1), which useChat reads. A message to a new id starts a conversation. A message while a reply streams is refused (409). With model, that model answers, and the conversation's later messages too; a model the admin does not allow is refused (422), and one the chat app has not learned of yet is refused (409) until the app restarts. With connectorsOff, pi is not told of those connectors' tools while it answers, and a call to one is blocked; a chat app that cannot do this yet refuses the message (409) until it restarts. With files, pi gets those files of your home folder listed after the text, which any chat app reads.",
         "operationId": "sendChatMessage",
         "parameters": [
           {
@@ -12840,6 +13536,154 @@
         ]
       }
     },
+    "/api/chat/conversations/{id}/uploads": {
+      "put": {
+        "description": "Saves the body as a new file in chat-uploads/{id}/ of your home folder, and answers where. Send its path in the files of a message: pi opens it there. Nothing is replaced: a taken name gets a number. The body must say its size (Content-Length) and be at most the platform's limit (413); a home that has no room for it is refused (507). Deleting the conversation deletes its uploads.",
+        "operationId": "uploadChatFile",
+        "parameters": [
+          {
+            "description": "The conversation's id: a UUID in lower case. It need not have a message yet.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "description": "The conversation's id: a UUID in lower case. It need not have a message yet.",
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The file's name on your computer. Only its last part is kept, without leading dots or control characters.",
+            "explode": false,
+            "in": "query",
+            "name": "name",
+            "schema": {
+              "description": "The file's name on your computer. Only its last part is kept, without leading dots or control characters.",
+              "maxLength": 1024,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/octet-stream": {
+              "schema": {
+                "contentMediaType": "application/octet-stream",
+                "format": "binary",
+                "type": "string"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChatUpload"
+                }
+              }
+            },
+            "description": "Created"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "411": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Length Required"
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Request Entity Too Large"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          },
+          "507": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Insufficient Storage"
+          }
+        },
+        "summary": "Upload a file for a conversation",
+        "tags": [
+          "chat"
+        ]
+      }
+    },
     "/api/chat/status": {
       "get": {
         "description": "Enabled is false when an admin turned chat off or you may use no chat template. The app is absent until it is created.",
@@ -13053,6 +13897,109 @@
           }
         ],
         "summary": "Finish connecting an account (browser session only)",
+        "tags": [
+          "connectors"
+        ]
+      }
+    },
+    "/api/connectors/{id}/check": {
+      "post": {
+        "description": "Tries a token refresh at the vendor now and answers the connection's state as it left it. Once per connection every 30 seconds (429 otherwise).",
+        "operationId": "checkConnection",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "maxLength": 64,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CompleteOutputBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Check your connection to a connector with its vendor now",
         "tags": [
           "connectors"
         ]

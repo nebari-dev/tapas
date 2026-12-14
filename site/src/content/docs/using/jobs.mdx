@@ -64,6 +64,49 @@ HTML files of your home open in the file viewer, in a sandboxed frame: their own
 
 A job's size and environment variables can be changed on the job page after it is created. Secrets reach the run by reference, never in its spec: a scheduled run gets the values current at its start, so a changed secret applies from the next run; a run already going keeps what it started with.
 
+## Jobs that use connectors
+
+A job can make calls to your connectors, such as GitHub or Gmail (connected under **Settings, Connections**), without you at the keyboard. You ask your coding agent in one message, for example "every night at 3am, refresh my checklist with my GitHub reviews" or "every Monday at 8am, email me my focus areas for the week". The agent proposes one plan that creates the job together with the calls it may make. You approve it once, and every run makes those calls with no further approval. Runs, retries and failure notices work as for any other job.
+
+Your admin turns these plans on for the install (`connectors.jobs.enabled` in the platform config). Until then, the agent's proposal is refused with a message saying so; jobs whose calls you already approved keep running.
+
+Only you can approve the plan, in your browser. The approval page shows:
+
+- the schedule and the command the job runs;
+- each connector call the job may make;
+- the job's own rules, each with a title, a description and examples of what it allows and refuses, written by Tapas and not by the agent;
+- that the job runs as you.
+
+Check the rules before you approve. A job that sends mail has a rule that the mail goes only to you, and a job that changes GitHub has a rule naming the organisations it may touch. Your admin's rules still apply on top of the job's rules, and a refusal from either wins. Jobs that use connectors need jobs to run on Kubernetes.
+
+The job's script never holds the connector credential. It talks to a helper next to it in the run's pod, which makes only the approved calls. Code in the job cannot widen what you approved. Once a job has approved calls, a coding agent you have not trusted can no longer change, pause or run it directly; it proposes a new plan instead. A trusted agent can, but changing what the job runs stops its approved calls until you approve a new plan. A run with other parameter values than the saved ones starts only from your browser.
+
+### Removing access
+
+The job's page lists its calls and rules and says whether the approval still holds. A button there removes the whole list of calls. It takes effect at once, needs no plan and leaves the job and its schedule as they are. Only you can use it, in the browser. To give the job calls again, ask your agent for a new plan.
+
+### What voids an approval
+
+Its calls are refused, and a run that makes one fails, until you approve a new plan, when:
+
+- the job's command, its other run settings or its schedule change;
+- an admin changes the mode of a tool on the job's list, or removes or moves its connector;
+- your email address changes.
+
+Calls and rules change only through an approved plan. Changing the job on its page does not add calls.
+
+### When a run fails on a call
+
+A call Tapas refuses fails the run with a reason, even when the script itself ends well, and you get the job's usual failure notice:
+
+- **A connector call was refused**: the call is not on the approved list, the approval no longer holds, or a rule of the job or of your admin does not allow it. The message names the tool and why.
+- **A connector is not connected**: you have not connected the connector, or its connection needs signing in again. Connect it again in **Settings, Connections**, then run the job again.
+- **Owner needs to sign in**: see the next section.
+
+<Aside type="caution" title="Sign in now and then">
+A job acts as you only while your last sign-in to Tapas is recent: by default no more than 7 days old (your admin sets the limit). A weekly job whose last sign-in was eight days ago fails with **Owner needs to sign in**. Open Tapas and sign in, then run the job again. A job that runs rarely needs you to sign in between its runs.
+</Aside>
+
 ## Failure notices
 
 When your admin has set up notifications, a failed run sends a notice to the recipients the admin configured and to the job owner's verified email. The job page shows what the job notifies on. The notice carries at most the first 500 characters of the failure message, with mentions and links made inactive. A job that keeps failing sends at most one notice every 5 minutes.
