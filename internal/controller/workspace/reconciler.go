@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -101,21 +102,19 @@ type Reconciler struct {
 	// Envs is where and how those environments are installed (Options of
 	// internal/pixienv); the zero value installs them in the home.
 	Envs pixienv.Options
-	// AgentModel is the admin's model for coding-agent apps in force
-	// (config.AICfg.AgentModel of the AI settings in force, read at each
-	// pod build); "" while it is off, and nil is always off. Then an agent
-	// app gets its owner's own model, if they set one.
-	AgentModel func(ctx context.Context) (string, error)
-	// AgentModels is the other models the admin allows agents to ask for
-	// (ai.agent.models). An agent app on the admin's model is told them, so
-	// the chat can switch among them.
-	AgentModels []string
+	// Agent is the admin's models for coding-agent apps in force
+	// (aisettings.AgentModelsOf: the platform config's ai.agent, or the
+	// models saved on Settings > AI), read at each pod build. Model ""
+	// is off, and nil is always off; then an agent app gets its owner's own
+	// model, if they set one. An agent app on the admin's model is told the
+	// others, so the chat can switch among them, and which take images.
+	Agent func(ctx context.Context) (model.AgentSet, error)
 	// PersonModels, set in person mode only (ai.identity person), is the
 	// owner's own models and default model for an agent app's pod (the
 	// stored list without hidden ids, the default first, or the platform
 	// default alone while none is stored). With it set an agent app is
-	// always on mode platform with those models: neither AgentModel,
-	// AgentModels nor the owner's own key is used. Nil is shared mode.
+	// always on mode platform with those models: neither Agent nor the
+	// owner's own key is used. Nil is shared mode.
 	PersonModels func(ctx context.Context, owner string) (models []string, model string, err error)
 	// NebiURL is Nebi's address as apps reach it, set while the platform's
 	// Nebi integration is on: apps whose template asks for it then get
@@ -601,7 +600,8 @@ func (r *Reconciler) platform() Platform {
 // covers: it has another fingerprint, so turning the lock on or off
 // replaces the running agents, once, and no other app. The folders its
 // owner added are part of that command (lockGrants), so a change of them
-// replaces the agent too. With the lock off it is LayoutFingerprint itself.
+// replaces the agent too, as do the folders the platform opens to its
+// template (kindGrants). With the lock off it is LayoutFingerprint itself.
 //
 // An app a coding agent made (app.MadeBy, maker the agent) has another
 // fingerprint than the same app made by its owner, lock on or off: it is
@@ -618,9 +618,9 @@ func (r *Reconciler) layoutFingerprint(app *model.App, t *model.Template, layout
 	case as == nil:
 		more += " landlock, its agent gone"
 	case app.MadeBy != "":
-		more += " landlock" + strings.Join(containerPlaces.lockAgent(as, nil), "\x00")
+		more += " landlock" + strings.Join(containerPlaces.lockAgent(as, nil, nil), "\x00")
 	default:
-		more += " landlock" + strings.Join(containerPlaces.lockGrants(as), "\x00")
+		more += " landlock" + strings.Join(slices.Concat(containerPlaces.lockGrants(as), containerPlaces.kindGrants(t)), "\x00")
 	}
 	if more == "" {
 		return fp

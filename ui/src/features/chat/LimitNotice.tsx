@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react'
 import { Banner } from '../../components/Banner'
-import { dollars, limitWords, type ModelLimit } from '../ai/limits'
+import type { AiLimit } from '../../api'
+import { dollars, limitWords } from '../ai/limits'
 import { when } from '../settings/admin/format'
 
 /**
@@ -8,7 +9,7 @@ import { when } from '../settings/admin/format'
  * of the reply's bare error: what they spent, their limit and when it resets.
  * Nothing when limits are off or they are under theirs.
  */
-export function LimitNotice({ limit, children }: { limit: ModelLimit | undefined; children?: ReactNode }) {
+export function LimitNotice({ limit, children }: { limit: AiLimit | undefined; children?: ReactNode }) {
   if (!limit?.enabled || !limit.over) return null
   return (
     <Banner tone="warn" title="You have reached your AI spending limit for this month.">

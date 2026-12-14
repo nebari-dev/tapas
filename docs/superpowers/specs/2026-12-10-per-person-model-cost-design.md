@@ -817,6 +817,17 @@ Traffic (traffic-feed)          the same three filters; a receipt shows its surf
 | Chart guard and notes | `helm template` | real chart | unit | `limits.enabled` without `usage.enabled` and OpenMeter fails the render (Q53); with limits on the notes carry the unpriced-model and `catchAll` warnings (Q64) |
 | End to end | the pack journey suite; powershift | real | journey, narrated | journeys 1, 2, 3, 6, 8, 9 |
 
+### Rollout
+<!-- lint-slices: rollout-predates-rule (rationale: plan written on 2026-12-10, before the Flag rule; every slice is still dark on a default install behind the flags below, the deviations are in the plan's Deviations table, and the powershift rollout slice deploys with person mode off first) -->
+
+| Flag | Config path | Default | Off means | Turned off mid-flight | Removal |
+|---|---|---|---|---|---|
+| Person model mode | tapas `ai.identity` (`shared` or `person`), with `ai.person.*` | `shared` | Every model call uses the admin's key as today; no person-mode component is built (`wiring.PersonModels` is nil), the start self-test runs | Calls go back to the admin key at the next start; stored per-person lists stay in `person_models`, unused; a person-mode Settings > AI save keeps the shared row | Kept: shared mode stays a supported mode |
+| Usage recording | pack `usage.enabled` | false | No collector, no events, no identity record (`LLM_IDENTITIES_CONFIGMAP` unset) | Recording stops; meters keep past events | Kept (existing value) |
+| Spend limits | pack `limits.enabled` | false | No checker, no ext_proc on the model routes, no limits API env (`/api/limits/*` answers 404), no LimitCard | Requests stop being checked at the next rollout; the limits ConfigMap stays | Kept: limits are opt-in |
+| Meter tag dimensions | pack `openmeter.meters.tagDimensions` | false | Meters keep today's groupBy keys, no meters hook Job, the console hides tag filters and groupings | One-way: stored meters keep the keys; the console hides them again | Kept: one-way by OpenMeter's design |
+| Trusted clients for agent tags | pack `auth.trustedClients` | `[]` | `LLM_TRUSTED_CLIENTS` not rendered; every event is untagged | Tags stop at the next rollout; past events keep theirs | Kept |
+
 ## Design Risks
 
 | Assumption | Why it is risky | Cheapest check | Spike result (checks file) |

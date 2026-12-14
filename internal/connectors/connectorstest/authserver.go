@@ -49,6 +49,7 @@ type AuthServer struct {
 	lifetime  time.Duration
 	refuse    bool
 	failRev   bool
+	failTok   bool
 	// onExchange runs before a code is exchanged, outside the lock.
 	onExchange func()
 }
@@ -66,6 +67,9 @@ type AuthServerOptions struct {
 	NoIssParameter bool
 	// NoRotation keeps the refresh token on a refresh (none is returned).
 	NoRotation bool
+	// PublicClients registers every client as public: no secret and
+	// token_endpoint_auth_method none, whatever the request asked.
+	PublicClients bool
 }
 
 // grant is what a code or a refresh token stands for.
@@ -188,7 +192,8 @@ func (a *AuthServer) Authorize(authorizeURL string) (url.Values, error) {
 }
 
 // client is the client a token request authenticated as, by basic auth or
-// form fields; false when it did not.
+// form fields (a public client by its id in the form only); false when it
+// did not.
 func (a *AuthServer) client(r *http.Request) (string, bool) {
 	id, secret, basic := r.BasicAuth()
 	if basic {
@@ -198,6 +203,11 @@ func (a *AuthServer) client(r *http.Request) (string, bool) {
 		id, secret = r.PostForm.Get("client_id"), r.PostForm.Get("client_secret")
 	}
 	want, ok := a.clients[id]
+	if ok && want == "" {
+		// A public client authenticates with method none: its id in the
+		// body and no secret (RFC 7591 section 2).
+		return id, !basic && !r.PostForm.Has("client_secret")
+	}
 	return id, ok && want == secret
 }
 
@@ -208,6 +218,10 @@ func (a *AuthServer) token(w http.ResponseWriter, r *http.Request) {
 	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
+	if a.failTok {
+		http.Error(w, "unavailable", http.StatusServiceUnavailable)
+		return
+	}
 	client, ok := a.client(r)
 	if !ok {
 		oauthError(w, http.StatusUnauthorized, "invalid_client")
@@ -277,9 +291,14 @@ func (a *AuthServer) register(w http.ResponseWriter, r *http.Request) {
 	a.registers++
 	a.seq++
 	id, secret := "dyn-"+strconv.Itoa(a.seq), "dyn-secret-"+strconv.Itoa(a.seq)
-	a.clients[id] = secret
 	meta["client_id"], meta["client_secret"] = id, secret
 	meta["token_endpoint_auth_method"] = "client_secret_basic"
+	if a.opts.PublicClients {
+		secret = ""
+		delete(meta, "client_secret")
+		meta["token_endpoint_auth_method"] = "none"
+	}
+	a.clients[id] = secret
 	writeJSON(w, http.StatusCreated, meta)
 }
 
@@ -294,6 +313,11 @@ func (a *AuthServer) revoke(w http.ResponseWriter, r *http.Request) {
 	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
+	// The client authenticates as at the token endpoint (RFC 7009 section 2.1).
+	if _, ok := a.client(r); !ok {
+		oauthError(w, http.StatusUnauthorized, "invalid_client")
+		return
+	}
 	a.revoked = append(a.revoked, Revocation{Token: r.PostForm.Get("token"), Hint: r.PostForm.Get("token_type_hint")})
 	if a.failRev {
 		http.Error(w, "unavailable", http.StatusServiceUnavailable)
@@ -342,6 +366,22 @@ func (a *AuthServer) RefuseRefresh(on bool) {
 	a.refuse = on
 }
 
+// SetClientSecret makes it accept only secret for ClientID from now on:
+// what a vendor does when an admin rotates or deletes the client's secret
+// there. Requests with the old secret answer invalid_client.
+func (a *AuthServer) SetClientSecret(secret string) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.clients[ClientID] = secret
+}
+
+// FailToken makes the token endpoint answer 503 while on.
+func (a *AuthServer) FailToken(on bool) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.failTok = on
+}
+
 // FailRevocation makes the revocation endpoint answer 503 while on.
 func (a *AuthServer) FailRevocation(on bool) {
 	a.mu.Lock()
@@ -368,6 +408,13 @@ func (a *AuthServer) Refreshes() int {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	return a.refreshes
+}
+
+// AddClient makes the fake take another pasted client id with secret.
+func (a *AuthServer) AddClient(id, secret string) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.clients[id] = secret
 }
 
 // Registrations is how many clients registered themselves.

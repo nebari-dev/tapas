@@ -12,6 +12,9 @@ type Message struct {
 	Role     string    `json:"role"`
 	Parts    []Part    `json:"parts"`
 	Metadata *Metadata `json:"metadata,omitempty"`
+	// At is when pi stamped the message, in milliseconds since the epoch;
+	// zero when it did not say. Records of commands are placed by it.
+	At int64 `json:"-"`
 }
 
 // Part is one part of a Message: text, reasoning, a step's start or a tool
@@ -38,16 +41,17 @@ func Messages(pi []json.RawMessage) []Message {
 			var parts []Part
 			for _, b := range blocks(m.Content) {
 				if b.Type == "text" {
-					parts = append(parts, Part{"type": "text", "text": b.Text})
+					// Without the notes pi added for the prompt's images.
+					parts = append(parts, Part{"type": "text", "text": withoutImageHints(b.Text)})
 				}
 			}
 			if parts == nil {
 				parts = []Part{}
 			}
-			out = append(out, Message{ID: fmt.Sprintf("m%d", i), Role: "user", Parts: parts})
+			out = append(out, Message{ID: fmt.Sprintf("m%d", i), Role: "user", Parts: parts, At: m.Timestamp})
 		case "assistant":
 			if reply == nil {
-				out = append(out, Message{ID: fmt.Sprintf("m%d", i), Role: "assistant", Parts: []Part{}, Metadata: &Metadata{}})
+				out = append(out, Message{ID: fmt.Sprintf("m%d", i), Role: "assistant", Parts: []Part{}, Metadata: &Metadata{}, At: m.Timestamp})
 				reply = &out[len(out)-1]
 				clear(tools)
 				n = 0

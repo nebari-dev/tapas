@@ -333,6 +333,11 @@ func (s *sharing) set(ctx context.Context, in *sharingInput) (*sharingOutput, er
 		if d := authz.Decide(p, authz.RolesOf(p, s.roles), authz.ActWidenSharing, authz.Object{App: app}); !d.Allowed {
 			return nil, problem.New(http.StatusForbidden, reasons.Msg(d.Code))
 		}
+		// Everyone an app with model access reaches spends as its owner, so
+		// no app's token (a trusted agent's included) widens who that is.
+		if app.ModelAccess && authn.ViaAppToken(ctx) {
+			return nil, problem.New(http.StatusForbidden, reasons.Msg(reasons.MsgModelAccessShareOwnerOnly))
+		}
 	}
 	saved, err := s.ws.updateApp(ctx, app, func(a *model.App) { a.Sharing = next })
 	if err != nil {

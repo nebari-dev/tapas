@@ -254,3 +254,20 @@ func (h *Listings) Save(ctx context.Context, user, rel string, data []byte, vers
 	}
 	return info, err
 }
+
+// Put writes the file, then forgets user's listings: the folder's would
+// not show it.
+func (h *Listings) Put(ctx context.Context, user, dir, name string, body io.Reader, limit int64) (string, error) {
+	got, err := h.Homes.Put(ctx, user, dir, name, body, limit)
+	if err == nil {
+		h.forget(user)
+	}
+	return got, err
+}
+
+// RemoveFolder deletes the folder, then forgets user's listings.
+func (h *Listings) RemoveFolder(ctx context.Context, user, rel string) error {
+	err := h.Homes.RemoveFolder(ctx, user, rel)
+	h.forget(user)
+	return err
+}

@@ -88,7 +88,7 @@ func newFixture(t *testing.T, o options) *fixture {
 		PublicURL: "https://tapas.example.org", Now: o.now,
 		Plans: ps, HoldPoll: 5 * time.Millisecond, HoldPing: 20 * time.Millisecond,
 	})
-	return &fixture{db: db, plans: ps, reg: reg, fake: fake, b: b, conn: conn}
+	return &fixture{db: db, plans: ps, reg: reg, fake: fake, b: b, conn: conn.Connector}
 }
 
 func alice() connectors.Caller {

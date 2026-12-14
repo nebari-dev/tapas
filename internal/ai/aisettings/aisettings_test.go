@@ -307,6 +307,32 @@ func TestAgentEndpointFollowsTheSettings(t *testing.T) {
 	}
 }
 
+// The view lists the coding agents' models in force, the default first,
+// and those of them that take images: the chart's lists, which settings
+// saved here do not change, around the model in force.
+func TestViewListsTheAgentModels(t *testing.T) {
+	ctx := context.Background()
+	c := helm()
+	c.Agent.ImageModels = []string{"helm/model", "ui/agent", "not/allowed"}
+	l, _, _ := newLive(t, c)
+	v, err := l.View(ctx)
+	if err != nil || !slices.Equal(v.AgentModels, []string{"helm/model", "helm/extra"}) || !slices.Equal(v.ImageModels, []string{"helm/model"}) {
+		t.Fatalf("view %+v, %v", v, err)
+	}
+	if err := l.Save(ctx, admin, aisettings.Input{BaseURL: "https://helm.example.com/v1", Model: "ui/agent"}); err != nil {
+		t.Fatal(err)
+	}
+	if v, _ := l.View(ctx); !slices.Equal(v.AgentModels, []string{"ui/agent", "helm/extra"}) || !slices.Equal(v.ImageModels, []string{"ui/agent"}) {
+		t.Fatalf("after save %+v", v)
+	}
+	// No agent model, no list.
+	c.Provider = "anthropic"
+	off, _, _ := newLive(t, c)
+	if v, _ := off.View(ctx); v.AgentModels != nil || v.ImageModels != nil {
+		t.Fatalf("anthropic %+v", v)
+	}
+}
+
 // Every change calls Changed, so the gateway can run the new provider's
 // self-test.
 func TestChangesAreAnnounced(t *testing.T) {

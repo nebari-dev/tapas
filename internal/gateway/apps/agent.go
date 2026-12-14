@@ -31,6 +31,12 @@ type AgentConfig struct {
 	Model func(ctx context.Context) string
 	// More is the other models the admin allows (ai.agent.models).
 	More []string
+	// Images is the agent models that take images (ai.agent.imageModels).
+	Images []string
+	// Set, when set, is the agent models in force read per request (the
+	// AI settings, with the models saved on Settings > AI): it takes
+	// the place of More and Images.
+	Set func(ctx context.Context) model.AgentSet
 	// Template is the template "Build with pi" starts.
 	Template string
 	// Person, set in person mode only, is the caller's own model list and
@@ -61,7 +67,15 @@ func (c AgentConfig) Models(ctx context.Context) []string {
 		}
 		return models
 	}
-	return model.AgentModels(c.model(ctx), c.More)
+	return c.set(ctx).All()
+}
+
+// set is the agent models in force: Set's, or Model's with More and Images.
+func (c AgentConfig) set(ctx context.Context) model.AgentSet {
+	if c.Set != nil {
+		return c.Set(ctx)
+	}
+	return model.NewAgentSet(c.model(ctx), c.More, c.Images)
 }
 
 // AgentStatus says where the caller's agents get their model.
@@ -72,6 +86,8 @@ type AgentStatus struct {
 	BaseURL string `json:"baseURL,omitempty"`
 	// Models is every model the admin allows, Model first; only for platform.
 	Models []string `json:"models,omitempty" doc:"With mode platform: every model the admin allows, the default (model) first. Chat takes any of them with a message."`
+	// ImageModels is those of Models that take images.
+	ImageModels []string `json:"imageModels,omitempty" doc:"With mode platform: those of models that take images. Chat shows a message's images to them. A chat app started before the admin allowed images for a model treats it as text only until it restarts."`
 	// KeyLast4 is the end of your stored key, when you stored one.
 	KeyLast4 string `json:"keyLast4,omitempty"`
 	// Template is the coding agent template, and Available whether you may use it.
@@ -96,7 +112,7 @@ type agentBuildInput struct {
 	}
 }
 
-const agentKeyNote = "Your own AI agent key, set in Settings > AI agent. Only your coding-agent apps get it."
+const agentKeyNote = "Your own AI agent key, set in Settings > Your agent. Only your coding-agent apps get it."
 
 func (s *Workspaces) registerAgent(api huma.API) {
 	tag := []string{"ai"}
@@ -246,11 +262,11 @@ func (s *Workspaces) agentStatus(ctx context.Context) (AgentStatus, error) {
 			own = store.AgentSetting{}
 		}
 	}
-	platform := c.model(ctx)
-	st.Mode = model.AgentMode(platform, own.Owner != "")
+	platform := c.set(ctx)
+	st.Mode = model.AgentMode(platform.Model, own.Owner != "")
 	switch st.Mode {
 	case model.AgentModePlatform:
-		st.Model, st.Models = platform, c.Models(ctx)
+		st.Model, st.Models, st.ImageModels = platform.Model, platform.All(), platform.Images
 	case model.AgentModeOwn:
 		st.Model, st.BaseURL = own.Model, own.BaseURL
 	}

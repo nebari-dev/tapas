@@ -6,6 +6,7 @@ import { PartIcon } from '../../../components/Section'
 import { Segmented } from '../../../components/Segmented'
 import { problemText } from '../../../lib/http'
 import { useUsage } from './queries'
+import { SettingsPage } from '../SettingsPage'
 
 const BY = [
   { value: 'person', label: 'By person' },
@@ -24,20 +25,25 @@ export function Usage() {
   const [days, setDays] = useState('7')
   const usage = useUsage(by, Number(days))
   return (
-    <>
-      <div className="row usage-controls">
-        <Segmented label="Group usage" value={by} options={[...BY]} onChange={setBy} />
-        <Segmented label="Window" value={days} options={DAYS} onChange={setDays} />
-      </div>
-      {usage.isError ? (
-        <div className="section-sm">
-          <Banner tone="err" title={problemText(usage.error)} />
+    <SettingsPage
+      label="Usage"
+      title="Usage"
+      part="usage"
+      intro="App-hours are the hours apps ran, per person or group, over the last days."
+      actions={
+        <div className="row usage-controls">
+          <Segmented label="Group usage" value={by} options={[...BY]} onChange={setBy} />
+          <Segmented label="Window" value={days} options={DAYS} onChange={setDays} />
         </div>
+      }
+    >
+      {usage.isError ? (
+        <Banner tone="err" title={problemText(usage.error)} />
       ) : usage.isPending ? (
-        <div className="section-sm muted">Loading</div>
+        <div className="muted">Loading</div>
       ) : (
         <>
-          <div className="section-sm stat-row">
+          <div className="stat-row">
             <Card className="pad stat">
               <span className="stat-label">
                 <PartIcon part="hours" />
@@ -60,8 +66,7 @@ export function Usage() {
               <span className="stat-value">{usage.data.totals.runningNow}</span>
             </Card>
           </div>
-          <div className="section-sm">
-            {(usage.data.items ?? []).length === 0 ? (
+          {(usage.data.items ?? []).length === 0 ? (
               <EmptyState title="No apps ran in this window" body="Hours show here once apps run." />
             ) : (
               <div className="card atable-wrap">
@@ -88,9 +93,8 @@ export function Usage() {
                 </table>
               </div>
             )}
-          </div>
         </>
       )}
-    </>
+    </SettingsPage>
   )
 }

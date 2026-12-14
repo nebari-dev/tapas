@@ -3,6 +3,7 @@ package servercmd
 import (
 	"context"
 	"os"
+	"slices"
 	"time"
 
 	"github.com/spf13/cobra"
@@ -155,13 +156,13 @@ func (o *controllerOptions) appReconciler(common *commonFlags, platform config.P
 		Tokens:     &token.DBStore{Tokens: db.Tokens()},
 		APIURL:     publicURL(platform.URLs, common.publicHost),
 		CloneImage: platform.Source.CloneImage, CloneGitConfig: platform.Source.GitConfig, RunnerImage: o.platformImage(),
-		PixiImage:  platform.Environments.PixiImage,
-		Envs:       environmentOptions(platform.Environments),
-		NebiURL:    wiring.NebiURL(platform),
-		Frames:     wiring.FramesOn(platform),
-		MCP:        platform.MCP.Enabled,
-		AgentModel: aisettings.AgentModelOf(db, platform.AI), AgentModels: platform.AI.Agent.Models,
-		Access: wiring.JobAccess(db.People(store.IDRange{}), platform.Roles),
+		PixiImage: platform.Environments.PixiImage,
+		Envs:      environmentOptions(platform.Environments),
+		NebiURL:   wiring.NebiURL(platform),
+		Frames:    wiring.FramesOn(platform),
+		MCP:       platform.MCP.Enabled,
+		Agent:     aisettings.AgentModelsOf(db, platform.AI),
+		Access:    wiring.JobAccess(db.People(store.IDRange{}), platform.Roles),
 		// Checked again at each pod build, so a tightened list stops
 		// apps saved before.
 		AllowedRegistries: platform.ContainerImages.AllowedRegistries,
@@ -192,8 +193,20 @@ func environmentOptions(e config.EnvironmentsCfg) pixienv.Options {
 		o.EnvsLimit = &limit
 	}
 	m := e.Mirror
-	o.Mirror = pixienv.Mirror{URL: m.URL, ConfigMap: m.TrustBundle.ConfigMap, Key: m.TrustBundle.Key}
+	o.Mirror = pixienv.Mirror{URL: m.URL, ConfigMap: m.TrustBundle.ConfigMap, Key: m.TrustBundle.Key, AuthSecret: m.AuthSecret}
 	return o
+}
+
+// copiedSecrets are the Secrets of the release namespace the controller
+// copies into every namespace it runs pods in, since a pod can mount only
+// a Secret of its own namespace: the image's pull secrets and the package
+// mirror's auth Secret, each once.
+func copiedSecrets(pull []string, m config.EnvironmentMirror) []string {
+	names := slices.Clone(pull)
+	if m.URL != "" && m.AuthSecret != "" && !slices.Contains(names, m.AuthSecret) {
+		names = append(names, m.AuthSecret)
+	}
+	return names
 }
 
 // fingerprintEvery is how often the controller looks for secret values with

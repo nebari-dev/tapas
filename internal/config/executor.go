@@ -112,6 +112,8 @@ func (p Platform) misplaced() error {
 	only("keysDir", p.KeysDir, "", ExecutorDocker, ExecutorProcess)
 	only("memory", p.Memory, MemoryCfg{}, ExecutorKubernetes)
 	only("frames", p.Frames, FramesCfg{}, ExecutorKubernetes)
+	// A job's connector calls go through a helper in its run's pod (Q23).
+	only("connectors.jobs", p.Connectors.Jobs, ConnectorJobsCfg{}, ExecutorKubernetes)
 	only("docker", p.Docker, DockerCfg{}, ExecutorDocker)
 	only("process", p.Process, ProcessCfg{}, ExecutorProcess)
 	return errors.Join(errs...)
