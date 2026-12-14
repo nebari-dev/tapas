@@ -88,6 +88,8 @@ sql:
             go_type: {import: github.com/nebari-dev/javo/internal/store/dbtime, type: Time}
           - column: "person_offline_revocations.requested_at"
             go_type: {import: github.com/nebari-dev/javo/internal/store/dbtime, type: Time}
+          - column: "person_models.fetched_at"
+            go_type: {import: github.com/nebari-dev/javo/internal/store/dbtime, type: Time}
           - column: "person_agent_blocks.blocked_at"
             go_type: {import: github.com/nebari-dev/javo/internal/store/dbtime, type: Time}
           - column: "connector_connections.expires_at"
