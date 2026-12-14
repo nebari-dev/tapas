@@ -33,6 +33,8 @@ function api(routes: Record<string, Reply | Reply[]> = {}) {
 /** The default's row: who it covers, the amount and its buttons. */
 const defaultRow = () => within(screen.getByRole('list', { name: 'Default limit' }))
 const ready = () => screen.findByRole('list', { name: 'Default limit' })
+/** The Limits section of Settings > AI, which also holds the model form and the agent settings. */
+const section = () => within(screen.getByRole('region', { name: 'Limits' }))
 /** Open the default's dialog and answer its contents. */
 async function openDefault(name = 'Change the default limit') {
   await userEvent.click(await screen.findByRole('button', { name }))
@@ -42,11 +44,11 @@ async function openDefault(name = 'Change the default limit') {
 describe('Admin limits', () => {
   it('lists the default, group and personal limits', async () => {
     api()
-    renderApp('/settings/limits')
+    renderApp('/settings/ai')
     await ready()
     expect(defaultRow().getByText('$10.00')).toBeTruthy()
     // Only the limit shows: the field is in a dialog.
-    expect(screen.queryByRole('textbox')).toBeNull()
+    expect(section().queryByRole('textbox')).toBeNull()
     const groups = within(screen.getByRole('list', { name: 'Group limits' })).getAllByRole('listitem')
     expect(groups.map((g) => g.textContent)).toEqual([expect.stringContaining('/org/team-a$25.50'), expect.stringContaining('researchersNo limit')])
     const people = within(screen.getByRole('list', { name: 'Personal limits' })).getAllByRole('listitem')
@@ -57,7 +59,7 @@ describe('Admin limits', () => {
 
   it('says so when nothing is set', async () => {
     api({ 'GET /api/admin/ai/limits': { body: {} } })
-    renderApp('/settings/limits')
+    renderApp('/settings/ai')
     await ready()
     expect(defaultRow().getByText('Not set: no limit')).toBeTruthy()
     expect(screen.getByText('No group has a limit.')).toBeTruthy()
@@ -68,7 +70,7 @@ describe('Admin limits', () => {
 
   it('changes the default in a dialog, and removes it', async () => {
     const m = api({ 'PUT /api/admin/ai/limits/default': { body: { limit: '15' } }, 'DELETE /api/admin/ai/limits/default': { status: 204 } })
-    renderApp('/settings/limits')
+    renderApp('/settings/ai')
     const f = await openDefault()
     const amount = f.getByLabelText('Limit')
     expect((amount as HTMLInputElement).value).toBe('10')
@@ -89,7 +91,7 @@ describe('Admin limits', () => {
 
   it('removes nothing when the question is canceled', async () => {
     const m = api()
-    renderApp('/settings/limits')
+    renderApp('/settings/ai')
     await userEvent.click(await screen.findByRole('button', { name: 'Remove the limit of alice' }))
     const ask = within(await screen.findByRole('alertdialog', { name: 'Remove the limit of alice?' }))
     await userEvent.click(ask.getByRole('button', { name: 'Cancel' }))
@@ -99,7 +101,7 @@ describe('Admin limits', () => {
 
   it("shows the pack's words in the question when a removal fails, and turns read-only on a 403", async () => {
     api({ 'DELETE /api/admin/ai/limits/groups': [{ status: 502, body: { status: 502, title: 'The model gateway did not answer.' } }, REFUSED] })
-    renderApp('/settings/limits')
+    renderApp('/settings/ai')
     await userEvent.click(await screen.findByRole('button', { name: 'Remove the limit of researchers' }))
     const ask = within(await screen.findByRole('alertdialog'))
     await userEvent.click(ask.getByRole('button', { name: 'Remove' }))
@@ -112,7 +114,7 @@ describe('Admin limits', () => {
 
   it('sets a default where there is none', async () => {
     const m = api({ 'GET /api/admin/ai/limits': { body: {} }, 'PUT /api/admin/ai/limits/default': { body: { limit: '20' } } })
-    renderApp('/settings/limits')
+    renderApp('/settings/ai')
     const f = await openDefault('Set a default limit')
     await userEvent.type(f.getByLabelText('Limit'), '20')
     await userEvent.click(f.getByRole('button', { name: 'Save' }))
@@ -122,7 +124,7 @@ describe('Admin limits', () => {
 
   it('adds a group limit in a dialog, and "no limit" as null', async () => {
     const m = api({ 'PUT /api/admin/ai/limits/groups': { body: {} } })
-    renderApp('/settings/limits')
+    renderApp('/settings/ai')
     await ready()
     // The form is not on the page until asked for.
     expect(screen.queryByRole('form', { name: 'Limit for a group' })).toBeNull()
@@ -149,7 +151,7 @@ describe('Admin limits', () => {
 
   it('closes the dialog on Cancel without saving', async () => {
     const m = api()
-    renderApp('/settings/limits')
+    renderApp('/settings/ai')
     await userEvent.click(await screen.findByRole('button', { name: 'Add a personal limit' }))
     const f = within(await screen.findByRole('dialog', { name: 'Add a personal limit' }))
     await userEvent.type(f.getByLabelText('Subject'), 'sub-carol')
@@ -162,7 +164,7 @@ describe('Admin limits', () => {
     api({
       'PUT /api/admin/ai/limits/groups': [{ status: 400, body: { status: 400, title: 'Bad Request', detail: 'The limit is not an amount.' } }, REFUSED],
     })
-    renderApp('/settings/limits')
+    renderApp('/settings/ai')
     await userEvent.click(await screen.findByRole('button', { name: 'Add a group limit' }))
     const f = within(await screen.findByRole('dialog'))
     await userEvent.type(f.getByLabelText('Group'), 'team')
@@ -176,7 +178,7 @@ describe('Admin limits', () => {
 
   it('removes a group by its name in the query, slashes and all', async () => {
     const m = api({ 'DELETE /api/admin/ai/limits/groups': { status: 204 } })
-    renderApp('/settings/limits')
+    renderApp('/settings/ai')
     await userEvent.click(await screen.findByRole('button', { name: 'Remove the limit of /org/team-a' }))
     await userEvent.click(within(await screen.findByRole('alertdialog', { name: 'Remove the limit of /org/team-a?' })).getByRole('button', { name: 'Remove' }))
     await vi.waitFor(() => expect(m.count('DELETE', '/api/admin/ai/limits/groups')).toBe(1))
@@ -187,7 +189,7 @@ describe('Admin limits', () => {
 
   it('adds a personal limit with its name, and removes one by subject', async () => {
     const m = api({ 'PUT /api/admin/ai/limits/people': { body: {} }, 'DELETE /api/admin/ai/limits/people': { status: 204 } })
-    renderApp('/settings/limits')
+    renderApp('/settings/ai')
     await userEvent.click(await screen.findByRole('button', { name: 'Add a personal limit' }))
     const f = within(await screen.findByRole('dialog', { name: 'Add a personal limit' }))
     await userEvent.type(f.getByLabelText('Subject'), 'a&b=c#d')
@@ -205,7 +207,7 @@ describe('Admin limits', () => {
 
   it('changes a listed entry in the dialog, keeping whose it is', async () => {
     const m = api({ 'PUT /api/admin/ai/limits/people': { body: {} } })
-    renderApp('/settings/limits')
+    renderApp('/settings/ai')
     await userEvent.click(await screen.findByRole('button', { name: 'Change the limit of alice' }))
     const f = within(await screen.findByRole('dialog', { name: 'Change the limit of alice' }))
     const subject = f.getByLabelText('Subject') as HTMLInputElement
@@ -222,7 +224,7 @@ describe('Admin limits', () => {
 
   it.each(['-1', '1e3', 'abc', '+5', '10.', '$5'])('does not send %s as an amount', async (text) => {
     const m = api()
-    renderApp('/settings/limits')
+    renderApp('/settings/ai')
     const f = await openDefault()
     await userEvent.clear(f.getByLabelText('Limit'))
     await userEvent.type(f.getByLabelText('Limit'), text)
@@ -233,7 +235,7 @@ describe('Admin limits', () => {
 
   it("shows the pack's words when it refuses an amount", async () => {
     api({ 'PUT /api/admin/ai/limits/default': { status: 400, body: { status: 400, title: 'Bad Request', detail: 'The limit is not an amount.' } } })
-    renderApp('/settings/limits')
+    renderApp('/settings/ai')
     const f = await openDefault()
     await userEvent.click(f.getByRole('button', { name: 'Save' }))
     expect(await f.findByText('The limit is not an amount.')).toBeTruthy()
@@ -243,44 +245,46 @@ describe('Admin limits', () => {
 
   it("is read-only, with the pack's reason, for an admin the pack refuses", async () => {
     api({ 'GET /api/admin/ai/limits': REFUSED })
-    renderApp('/settings/limits')
+    renderApp('/settings/ai')
     expect(await screen.findByText(/This screen is read-only/)).toBeTruthy()
     expect(screen.getByText('Only members of llm-usage-admins may manage limits.')).toBeTruthy()
-    expect(screen.queryByRole('button', { name: 'Save' })).toBeNull()
-    expect(screen.queryByRole('button', { name: /^Add/ })).toBeNull()
-    expect(screen.queryByRole('textbox')).toBeNull()
+    expect(section().queryByRole('button', { name: 'Save' })).toBeNull()
+    expect(section().queryByRole('button', { name: /^Add/ })).toBeNull()
+    expect(section().queryByRole('textbox')).toBeNull()
   })
 
   it('turns read-only when the pack refuses a change', async () => {
     api({ 'PUT /api/admin/ai/limits/default': REFUSED })
-    renderApp('/settings/limits')
+    renderApp('/settings/ai')
     const f = await openDefault()
     await userEvent.click(f.getByRole('button', { name: 'Save' }))
     expect(await screen.findByText('Only members of llm-usage-admins may manage limits.')).toBeTruthy()
     expect(screen.queryByRole('dialog')).toBeNull()
-    expect(screen.queryByRole('button', { name: /^(Change|Remove|Add|Set)/ })).toBeNull()
-    expect(screen.queryByRole('textbox')).toBeNull()
+    expect(section().queryByRole('button', { name: /^(Change|Remove|Add|Set)/ })).toBeNull()
+    expect(section().queryByRole('textbox')).toBeNull()
     // What is set stays in view.
     expect(defaultRow().getByText('$10.00')).toBeTruthy()
     expect(screen.getByRole('list', { name: 'Group limits' })).toBeTruthy()
   })
 
-  it('is in the settings navigation in person mode only, for admins only', async () => {
+  it('is a section of Settings > AI in person mode only, for admins only', async () => {
     api()
-    const first = renderApp('/settings/tokens')
-    expect(await screen.findByRole('link', { name: 'Limits' })).toBeTruthy()
+    const first = renderApp('/settings/ai')
+    expect(await screen.findByRole('region', { name: 'Limits' })).toBeTruthy()
     first.unmount()
     vi.unstubAllGlobals()
-    api({ 'GET /api/admin/ai': { body: { ...personMode, identity: 'shared' } } })
-    const second = renderApp('/settings/tokens')
-    await screen.findByRole('link', { name: 'AI' })
-    expect(screen.queryByRole('link', { name: 'Limits' })).toBeNull()
+    // Shared mode: one key, nothing to limit per person, and the pack is not asked.
+    const shared = api({ 'GET /api/admin/ai': { body: { ...personMode, identity: 'shared' } } })
+    const second = renderApp('/settings/ai')
+    await screen.findByRole('region', { name: 'Models' })
+    expect(screen.queryByRole('region', { name: 'Limits' })).toBeNull()
+    expect(shared.count('GET', '/api/admin/ai/limits')).toBe(0)
     second.unmount()
     vi.unstubAllGlobals()
     const m = mockApi({ 'GET /api/me': { body: me } })
-    renderApp('/settings/limits')
+    renderApp('/settings/ai')
     await screen.findByRole('link', { name: 'About' })
-    expect(screen.queryByRole('link', { name: 'Limits' })).toBeNull()
+    expect(screen.queryByRole('region', { name: 'Limits' })).toBeNull()
     expect(m.count('GET', '/api/admin/ai/limits')).toBe(0)
   })
 })

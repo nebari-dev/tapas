@@ -1,6 +1,7 @@
 import { AdminAI } from './admin/AdminAI'
 import { AdminAgents } from './admin/AdminAgents'
 import { AdminApps } from './admin/AdminApps'
+import { AdminLimits } from './admin/AdminLimits'
 import { AdminConnectors } from './admin/AdminConnectors'
 import { AdminPolicies } from './admin/AdminPolicies'
 import { Backups } from './admin/Backups'
@@ -35,11 +36,16 @@ export function YourAgent() {
   )
 }
 
-/** Settings, AI (platform admins): the models every AI feature uses, and what coding agents may do without asking. */
+/**
+ * Settings, AI (platform admins): the models every AI feature uses, in person
+ * mode what each person may spend on them, and what coding agents may do
+ * without asking.
+ */
 export function PlatformAI() {
   return (
     <SettingsPage label="AI" intro="The model every AI feature uses, and what coding agents may do without asking.">
       <AdminAI />
+      <AdminLimits />
       <AdminAgents />
     </SettingsPage>
   )

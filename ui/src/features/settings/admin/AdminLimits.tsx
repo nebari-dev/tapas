@@ -1,5 +1,5 @@
 import { Plus, Trash2 } from 'lucide-react'
-import { useId, useRef, useState, type FormEvent } from 'react'
+import { useId, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog'
 import { Banner } from '../../../components/Banner'
 import { Button } from '../../../components/Button'
@@ -7,7 +7,8 @@ import { Card } from '../../../components/Card'
 import { Confirm } from '../../../components/Confirm'
 import { ApiError, problemText } from '../../../lib/http'
 import { isAmount, limitWords, type LimitValue } from '../../ai/limits'
-import { useAdminLimits, useIsAdmin, useRemoveLimit, useSaveLimit, type LimitTarget } from './queries'
+import { SettingsPage } from '../SettingsPage'
+import { useAdminLimits, useAISettings, useIsAdmin, useRemoveLimit, useSaveLimit, type LimitTarget } from './queries'
 
 /** The pack's refusal of an admin without its limits rights. */
 function refusal(err: unknown): ApiError | undefined {
@@ -149,7 +150,7 @@ function DefaultLimit({ entry, ...shared }: { entry: { limit: LimitValue } | nul
   return (
     <>
       <div className="row lim-head">
-        <h2>Default</h2>
+        <h3>Default</h3>
       </div>
       <Card>
         <ul className="lim-list" aria-label="Default limit">
@@ -310,7 +311,7 @@ function Entries({ kind, rows, ...shared }: { kind: 'group' | 'person'; rows: Ro
   return (
     <>
       <div className="row lim-head">
-        <h2>{w.title}</h2>
+        <h3>{w.title}</h3>
         {!shared.readOnly && (
           <Button icon={Plus} onClick={() => setEditing('new')}>
             {w.add}
@@ -358,29 +359,34 @@ function Entries({ kind, rows, ...shared }: { kind: 'group' | 'person'; rows: Ro
   )
 }
 
+const INTRO =
+  "The most each person may spend on AI in a calendar month (UTC), in US dollars, counted across chat, coding agents, jobs and their own keys. A personal limit comes first, then the highest limit among the person's groups, then the default. The model gateway keeps the limits and enforces them."
+
 /**
- * Settings, Limits (platform admins, in person mode): how much each person
+ * Settings > AI, Limits (platform admins, in person mode): how much each person
  * may spend on AI in a calendar month. The limits live in the model gateway
  * (llm-serving), and every change is made there with the admin's own rights:
  * an admin the gateway refuses sees the screen read-only, with its reason.
  */
 export function AdminLimits() {
   const admin = useIsAdmin()
-  const q = useAdminLimits(admin)
+  // Limits are per person: with one shared key there is nothing to limit, so the section shows only in person mode.
+  const personMode = useAISettings(admin).data?.identity === 'person'
+  const q = useAdminLimits(admin && personMode)
   const [refused, setRefused] = useState<ApiError>()
-  if (!admin) return null
+  if (!admin || !personMode) return null
   const denied = refusal(q.error) ?? refused
-  if (q.isError && !denied) return <Banner tone="err" title={problemText(q.error)} />
-  if (!q.data && !denied) return <div className="muted">Loading</div>
+  const page = (children: ReactNode) => (
+    <SettingsPage label="Limits" title="Limits" part="limits" intro={INTRO}>
+      {children}
+    </SettingsPage>
+  )
+  if (q.isError && !denied) return page(<Banner tone="err" title={problemText(q.error)} />)
+  if (!q.data && !denied) return page(<div className="muted">Loading</div>)
   const shared: Shared = { readOnly: !!denied, onRefused: setRefused }
   const set = q.data
-  return (
-    <section className="section" aria-label="Limits">
-      <p className="sub">
-        The most each person may spend on AI in a calendar month (UTC), in US dollars, counted across chat, coding agents, jobs and their own
-        keys. A personal limit comes first, then the highest limit among the person's groups, then the default. The model gateway keeps the
-        limits and enforces them.
-      </p>
+  return page(
+    <>
       {denied && (
         <div className="section-sm">
           <Banner tone="info" title="You cannot change limits. This screen is read-only.">
@@ -401,6 +407,6 @@ export function AdminLimits() {
           </div>
         </>
       )}
-    </section>
+    </>,
   )
 }
