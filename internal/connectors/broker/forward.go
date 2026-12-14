@@ -21,7 +21,8 @@ type invalidator interface {
 // source that can replace it is asked to, and do runs once more with the
 // new one. It answers the bearer do last ran with and do's error, which is
 // still client.ErrUnauthorized when the token could not be replaced or the
-// new one was refused too.
+// new one was refused too; when replacing it failed, that error is joined
+// to it, so the answer can say why.
 func (b *Broker) withToken(ctx context.Context, caller connectors.Caller, conn connectors.Connector, bearer string, do func(bearer string) error) (string, error) {
 	err := do(bearer)
 	inv, ok := b.c.Tokens.(invalidator)
@@ -29,7 +30,7 @@ func (b *Broker) withToken(ctx context.Context, caller connectors.Caller, conn c
 		return bearer, err
 	}
 	if ierr := inv.Invalidate(ctx, conn, caller.Principal.ID, bearer); ierr != nil {
-		return bearer, err
+		return bearer, errors.Join(err, ierr)
 	}
 	fresh, terr := b.bearer(ctx, caller, conn)
 	if terr != nil {
@@ -65,12 +66,12 @@ func (b *Broker) forward(ctx context.Context, c *call) *sdk.CallToolResult {
 	return res
 }
 
-// failed ends c with what err from the connector means: not connected
-// (with where to connect; a refusal for a job's call) when it refused the
-// token, else its class.
+// failed ends c with what err from the connector means: why the
+// connection does not work (lapsed; a refusal for a job's call) when it
+// refused the token, else its class.
 func (b *Broker) failed(c *call, err error) *sdk.CallToolResult {
 	if errors.Is(err, client.ErrUnauthorized) {
-		return b.notConnected(c)
+		return b.lapsed(c, err)
 	}
 	return errorResult(c, outcomeOf(err), upstreamText(err))
 }

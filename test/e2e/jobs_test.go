@@ -38,15 +38,21 @@ func TestSampleJob(t *testing.T) {
 		}
 	}
 	s.json(http.MethodGet, "/api/templates", nil, http.StatusOK, &templates)
-	tpl := ""
+	// Other templates offer samples too, and the list's order is not part of
+	// the API: find jobs-python by name.
+	const tpl = "jobs-python"
+	found, sample := false, false
 	for _, x := range templates.Items {
-		if x.Jobs != nil && x.Jobs.Sample != nil {
-			tpl = x.Name
+		if x.Name == tpl {
+			found, sample = true, x.Jobs != nil && x.Jobs.Sample != nil
 			break
 		}
 	}
-	if tpl != "jobs-python" {
-		t.Fatalf("the sample job comes from template %q, want jobs-python", tpl)
+	if !found {
+		t.Fatalf("no template %s", tpl)
+	}
+	if !sample {
+		t.Fatalf("template %s offers no sample job", tpl)
 	}
 
 	var job struct{ Name, Command string }

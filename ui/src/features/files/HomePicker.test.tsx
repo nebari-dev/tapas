@@ -134,7 +134,7 @@ describe('HomePicker', () => {
     await userEvent.click(await within(picker).findByRole('treeitem', { name: 'app.py' }))
     expect(within(picker).getByText('sales/app.py')).toBeTruthy()
     await userEvent.click(within(picker).getByRole('button', { name: 'Choose' }))
-    expect(onChoose).toHaveBeenCalledWith('sales/app.py')
+    expect(onChoose).toHaveBeenCalledWith('sales/app.py', 10)
   })
 
   it('narrows the rows by name, and says so when nothing matches', async () => {

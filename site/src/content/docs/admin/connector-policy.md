@@ -195,7 +195,7 @@ A rule can also single out jobs: `input.job` (any job) or `input.job.name == "ni
 
 ### How a rule shows in Settings
 
-Platform admins see every loaded rule under **Settings > Policies**: its title, description, connectors, effect ("Needs approval" or "Blocked") and file. A rule's page shows its checks as a flow, one step per line of the rule's body, then what the rule does, with the rule's Rego below.
+Platform admins see every loaded rule under **Settings > Connectors**: its title, description, connectors, effect ("Needs approval" or "Blocked") and file. A rule's page shows its checks as a flow, one step per line of the rule's body, then what the rule does, with the rule's Rego below.
 
 Tapas puts the usual checks in words: the connector, tool, tool mode, person or agent compared to a value; the connector or tool in a set (a set written in the rule or a constant of the package, such as `send` above); the person in a group or not; and whether the call is approved. Any other line shows as its Rego. To word a rule's checks yourself, list them under `custom.when` in its METADATA; they take the place of the steps Tapas reads off the body:
 

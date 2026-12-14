@@ -63,7 +63,7 @@ config:
     docs:
       enabled: true
 
-# Nightly database backups, so Settings, Backups can back up now and preview
+# Nightly database backups, so Settings, Data can back up now and preview
 # a restore (the e2e tests do).
 database:
   backup:

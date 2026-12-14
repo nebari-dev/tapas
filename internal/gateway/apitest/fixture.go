@@ -185,6 +185,10 @@ type Options struct {
 	NoTrustedAgents bool
 	// NoDeviceLogin is auth.deviceLogin.enabled false.
 	NoDeviceLogin bool
+	// JobPlans is connectors.jobs.enabled (Config.JobPlans): off, as by
+	// default, the job-connectors action refuses every proposal and
+	// approval.
+	JobPlans bool
 	// Ready is Config.Ready: nil leaves the gateway always ready.
 	Ready func(context.Context) error
 	// Idle is the "Stop when idle" policy; the zero value is the chart's
@@ -255,6 +259,8 @@ type Options struct {
 	ChatOff bool
 	// NoChatStartOnHome is chat.startOnHome false: Home starts no chat app.
 	NoChatStartOnHome bool
+	// ChatUploadBytes is chat.uploadBytes; zero is the default.
+	ChatUploadBytes int64
 	// Activity is Config.Activity: where the use of apps is recorded.
 	Activity *activity.Tracker
 	// AgentTokens, when set, turns agentTokens.enabled on: the gateway gets
@@ -375,8 +381,8 @@ func New(t *testing.T, o Options, objs ...any) *Fixture {
 		if o.AgentModel == nil {
 			o.AgentModel = &agentproxy.Proxy{Upstream: live.Upstream, MaxRequestBytes: 1 << 20}
 		}
-		if o.Agent.Model == nil {
-			o.Agent.Model = live.AgentModel
+		if o.Agent.Model == nil && o.Agent.Set == nil {
+			o.Agent.Model, o.Agent.Set = live.AgentModel, live.Agent
 		}
 	}
 	var broker *agenttoken.Broker
@@ -403,7 +409,7 @@ func New(t *testing.T, o Options, objs ...any) *Fixture {
 			PublicURL: o.PublicURL, Now: o.Now,
 		})
 		vlt = vault.New(vault.Config{DB: db, Seal: key, OAuth: signIn, Now: o.Now})
-		conns = connreg.New(connreg.Config{DB: db, Seal: key, InternalHosts: o.ConnectorInternalHosts, Connections: vlt})
+		conns = connreg.New(connreg.Config{DB: db, Seal: key, InternalHosts: o.ConnectorInternalHosts, Connections: vlt, Check: signIn})
 		if o.ConnectorTokens == nil {
 			o.ConnectorTokens = vlt
 		}
@@ -480,8 +486,8 @@ func New(t *testing.T, o Options, objs ...any) *Fixture {
 		NetworkPolicy: policy, Engines: o.Engines, ContainerImages: o.Images, Ready: o.Ready, PreviewsEnabled: o.Previews, Thumbnails: o.Thumbnails, PreviewsMaxPerApp: o.PreviewsMax, CodeHosts: o.CodeHosts, Backups: o.Backups,
 		Environments: o.Environments, PublicHost: o.PublicHost, PixiImage: o.PixiImage, LockAgents: o.LockAgents,
 		TrustedAgents: !o.NoTrustedAgents, DeviceLoginOff: o.NoDeviceLogin, Connectors: conns,
-		ConnectorTokens: o.ConnectorTokens, ConnectorPolicy: checker, JobPolicy: jobRules, ConnectorHTTP: o.ConnectorHTTP, ConnectorVault: vlt, ConnectorSignIn: signInOf(signIn),
-		AppAddr: o.AppAddr, ChatOff: o.ChatOff, ChatStartOnHome: !o.NoChatStartOnHome, Activity: o.Activity,
+		ConnectorTokens: o.ConnectorTokens, ConnectorPolicy: checker, JobPolicy: jobRules, JobPlans: o.JobPlans, ConnectorHTTP: o.ConnectorHTTP, ConnectorVault: vlt, ConnectorSignIn: signInOf(signIn),
+		AppAddr: o.AppAddr, ChatOff: o.ChatOff, ChatStartOnHome: !o.NoChatStartOnHome, ChatUploadBytes: o.ChatUploadBytes, Activity: o.Activity,
 		AgentTokens: broker, Frames: o.Frames, InternalHost: o.InternalHost,
 	})
 	return &Fixture{AI: live, Connectors: conns, Vault: vlt, ConnectorPolicy: connPolicy, T: t, Client: c, Db: db, People: people, Store: sessions, Tokens: tokens, Srv: srv, Revalidator: rv, AgentTokens: broker, secure: o.Urls.SecureCookies(o.Secure),

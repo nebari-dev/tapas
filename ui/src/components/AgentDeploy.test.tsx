@@ -37,7 +37,7 @@ describe('where the panel appears', () => {
     expect(await screen.findByText('Deploy from your computer')).toBeTruthy()
   })
 
-  it('above the API tokens list', async () => {
+  it('on the API page, above the API tokens', async () => {
     mockApi({ 'GET /api/me': { body: me }, 'GET /api/info': { body: { apiDocs: false, tokenMaxDays: 0 } }, 'GET /api/tokens': { body: [] } })
     renderApp('/settings/tokens')
     expect(await screen.findByText('Deploy from your computer')).toBeTruthy()

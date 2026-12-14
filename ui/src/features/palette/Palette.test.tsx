@@ -141,7 +141,7 @@ describe('Palette', () => {
     let dialog = await search('settings')
     await waitFor(() => expect(within(dialog).getAllByRole('option')[0].textContent).toBe('Settings'))
     await userEvent.keyboard('{Enter}')
-    await waitFor(() => expect(location()).toBe('/settings/tokens'))
+    await waitFor(() => expect(location()).toBe('/settings/agent'))
     // Settings has asked the server already, so the answer is known.
     dialog = await search('api docs')
     expect(await within(dialog).findByText('No matches for “api docs”')).toBeTruthy()
@@ -279,7 +279,7 @@ describe('Palette', () => {
     const dialog = await search('settings')
     await waitFor(() => expect(within(dialog).getAllByRole('option')[0].textContent).toBe('Settings'))
     await userEvent.keyboard('{Enter}')
-    await waitFor(() => expect(location()).toBe('/settings/tokens'))
+    await waitFor(() => expect(location()).toBe('/settings/agent'))
     vi.restoreAllMocks()
   })
 
