@@ -115,9 +115,18 @@ export function scrollToShow(row: { top: number; bottom: number }, view: { scrol
   return undefined
 }
 
-/** The row to open first: the next item, else one going on now, else the latest. */
+/**
+ * The row to open first: the next meeting, one going on now first, as the
+ * design's pane does; else the next item, else one going on now, else the
+ * latest. A declined meeting is never opened first.
+ */
 export function firstSelected(items: DayItem[]): DayItem | undefined {
-  return items.find((i) => i.status === 'next') ?? items.find((i) => i.status === 'running' || i.status === 'now') ?? items.at(-1)
+  return (
+    items.find((i) => i.kind === 'meeting' && i.status !== 'done' && i.event.rsvp !== 'declined') ??
+    items.find((i) => i.status === 'next') ??
+    items.find((i) => i.status === 'running' || i.status === 'now') ??
+    items.at(-1)
+  )
 }
 
 /** The weekdays around today, Monday first: Monday to Friday, through Sunday when today is the weekend. */

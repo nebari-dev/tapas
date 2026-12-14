@@ -1036,6 +1036,8 @@ form[aria-label="Chat models"]{display:grid;gap:16px}
 .today-note{margin:0;font-size:var(--fs-3xs);line-height:16px;color:var(--text-2)}
 .today-detail-facts{list-style:none;margin:-2px 0 0;padding:0;display:flex;flex-direction:column;gap:2px;font-size:var(--fs-sm);line-height:24px;color:var(--text-3)}
 .today-detail-where{overflow-wrap:anywhere}
+.today-detail-logos{list-style:none;margin:0;padding:0;display:flex;gap:12px}
+.today-detail-logos li{display:flex}
 .today-detail-source{margin:0;display:inline-flex;align-items:center;gap:6px;font-size:var(--fs-3xs);line-height:16px;color:var(--text-2)}
 .today-detail{min-width:0;padding-left:28px;border-left:2px solid var(--border-brand)}
 .today-detail-in{display:flex;flex-direction:column;gap:10px}

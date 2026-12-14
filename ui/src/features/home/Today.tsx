@@ -14,7 +14,8 @@ import { useDark } from '../../lib/useDark'
 import { useChatStatus } from '../chat/queries'
 import { chatWithPrompt } from '../chat/shell'
 import { cronText, duration, outcomeLabel } from '../jobs/format'
-import { useJobs } from '../jobs/queries'
+import { useJob, useJobs } from '../jobs/queries'
+import { useMyConnectors } from '../../lib/queries'
 import { Brushed } from './Brushed'
 import { useCalendarDay } from './calendar'
 import { dayItems, firstSelected, scrollToShow, STATUS_LABEL, weekDays, type DayItem, type MeetingItem, type RunItem } from './day'
@@ -106,22 +107,37 @@ function DayRow({ item, selected, onSelect, onPreview }: { item: DayItem; select
   )
 }
 
-/** The small line over the pane's title: where the item sits in the day. */
-const EYEBROW: Record<DayItem['status'], string> = {
-  next: 'Next up',
-  later: 'Later today',
-  running: 'Running now',
-  now: 'Happening now',
-  done: 'Earlier today',
-  failed: 'Earlier today',
+/** How long after a meeting ends it has "just finished". */
+const JUST_FINISHED_MS = 60 * 60_000
+
+/** The small line over the pane's title: a workflow says what it is; a meeting, where it sits in the day. */
+function eyebrow(item: DayItem, now: Date): string {
+  if (item.kind === 'run') return 'Scheduled workflow'
+  switch (item.status) {
+    case 'next':
+      return 'Next up'
+    case 'now':
+      return 'Happening now'
+    case 'done':
+      return now.getTime() - item.end.getTime() <= JUST_FINISHED_MS ? 'Just finished' : 'Earlier today'
+    default:
+      return 'Later today'
+  }
+}
+
+/** When a workflow runs, for the pane's title: its schedule in words, else the time of this run. */
+function whenText(item: RunItem): string {
+  const cron = item.job.schedule?.cron
+  if (!cron) return clock(item.at)
+  const words = cronText(cron)
+  return words === cron ? clock(item.at) : words.charAt(0).toLowerCase() + words.slice(1)
 }
 
 /** What the run did, or when it will: in words, from what the job list carries. */
 function about(item: RunItem): string {
   const { job, run } = item
-  const schedule = job.schedule ? `Runs ${cronText(job.schedule.cron).replace(/^At/, 'at')}.` : ''
-  if (!run) return [`Starts at ${clock(item.at)}.`, schedule].filter(Boolean).join(' ')
-  if (item.status === 'running') return [`Running since ${clock(item.at)}.`, schedule].filter(Boolean).join(' ')
+  if (!run) return `Next run at ${clock(item.at)}.`
+  if (item.status === 'running') return `Running since ${clock(item.at)}.`
   const took = duration(run)
   const outputs = run.outputs?.length ?? 0
   return [
@@ -130,7 +146,6 @@ function about(item: RunItem): string {
       : `Finished${took ? ` in ${took}` : ''}, started ${clock(item.at)}.`,
     run.message ?? (item.status === 'failed' ? job.problem?.title : undefined),
     outputs > 0 ? `${outputs === 1 ? '1 result file' : `${outputs} result files`} ready.` : undefined,
-    schedule,
   ]
     .filter(Boolean)
     .join(' ')
@@ -156,46 +171,91 @@ export function attendeesText(e: CalendarEvent): string {
   return `With ${shown.join(', ')} and ${others === 1 ? '1 other' : `${others} others`}`
 }
 
-/** The chat button's words: get ready for what is to come, a summary of a run that ran, help with one that failed. */
-function askLabel(item: DayItem): string {
-  if (item.kind === 'meeting' || !item.run) return 'Prep me'
-  return item.status === 'failed' ? 'Help me fix it' : 'Summarize'
-}
-
-/** What the chat is asked about the item. */
-function prompt(item: DayItem): string {
-  if (item.kind === 'meeting') {
-    return `Help me get ready for my "${titleOf(item)}" meeting at ${clock(item.at)} today. Look it up in my calendar: what is it about, who is coming, and what should I prepare?`
+/** What the chat is asked about a meeting: to get ready for one to come, to follow up on one that is over. */
+function prompt(item: MeetingItem): string {
+  const title = titleOf(item)
+  if (item.status === 'done') {
+    return `Help me follow up on my "${title}" meeting at ${clock(item.at)} today. Look it up in my calendar: what was it about, who was there, and what should I send or do next?`
   }
-  const name = titleOf(item)
-  if (!item.run) return `Help me get ready for my "${name}" workflow, which runs at ${clock(item.at)} today. What will it do, and is there anything I should check first?`
-  if (item.status === 'failed') return `My "${name}" workflow failed today. Look at its latest run and tell me what went wrong and how to fix it.`
-  return `Summarize today's run of my "${name}" workflow: what it did and what it produced.`
+  return `Help me get ready for my "${title}" meeting at ${clock(item.at)} today. Look it up in my calendar: what is it about, who is coming, and what should I prepare?`
 }
 
-/** Where the pane's main button leads in the app: a chat about the item, or a run's workflow for a person who cannot chat. None for a meeting without chat. */
-function mainLink(item: DayItem, chat: boolean): string | undefined {
-  if (chat) return chatWithPrompt(prompt(item))
-  return item.kind === 'run' ? `/jobs/${encodeURIComponent(item.job.name)}` : undefined
+/** The pane's main button for an item: its words and where it leads; none for a meeting without chat or a link. */
+interface Action {
+  label: string
+  to: string
+  /** Leaves the app, to Google Calendar. */
+  external?: boolean
+}
+
+/** A meeting's button: Prep me for one to come, Review follow-up for one that is over, or the event itself without chat. */
+function meetingAction(item: MeetingItem, chat: boolean): Action | undefined {
+  if (chat) return { label: item.status === 'done' ? 'Review follow-up' : 'Prep me', to: chatWithPrompt(prompt(item)) }
+  return item.event.link ? { label: 'Open in Google Calendar', to: item.event.link, external: true } : undefined
+}
+
+/** A workflow's button: read the run today made, get help with one that failed, or, before it runs, edit it. */
+function runAction(item: RunItem, chat: boolean): Action {
+  const page = `/jobs/${encodeURIComponent(item.job.name)}`
+  if (!item.run) return { label: 'Edit workflow', to: `${page}/edit` }
+  if (item.status === 'failed' && chat) {
+    const name = titleOf(item)
+    return { label: 'Help me fix it', to: chatWithPrompt(`My "${name}" workflow failed today. Look at its latest run and tell me what went wrong and how to fix it.`) }
+  }
+  return { label: "Read today's run", to: page }
+}
+
+function mainAction(item: DayItem, chat: boolean): Action | undefined {
+  return item.kind === 'meeting' ? meetingAction(item, chat) : runAction(item, chat)
+}
+
+function ActionLink({ action }: { action: Action }) {
+  return action.external ? (
+    <a className="btn primary" href={action.to} target="_blank" rel="noreferrer">
+      {action.label}
+    </a>
+  ) : (
+    <Link className="btn primary" to={action.to}>
+      {action.label}
+    </Link>
+  )
+}
+
+/** The connectors a workflow's approved calls use, by their logos, once each and in the order first called. */
+function UsesLogos({ job }: { job: string }) {
+  const calls = useJob(job).data?.connectors?.calls ?? []
+  const mine = useMyConnectors({ enabled: calls.length > 0 }).data ?? []
+  const slugs = [...new Set(calls.map((c) => c.tool.split('__')[0]))]
+  const used = slugs.map((slug) => mine.find((c) => c.slug === slug)).filter((c) => c !== undefined)
+  if (used.length === 0) return null
+  return (
+    <ul className="today-detail-logos" aria-label="Uses">
+      {used.map((c) => (
+        <li key={c.slug} title={c.name}>
+          <ConnectorLogo catalogId={c.catalogId} inline />
+        </li>
+      ))}
+    </ul>
+  )
 }
 
 function RunDetail({ item, chat }: { item: RunItem; chat: boolean }) {
-  const to = `/jobs/${encodeURIComponent(item.job.name)}`
+  const action = runAction(item, chat)
+  const edit = `/jobs/${encodeURIComponent(item.job.name)}/edit`
   return (
     <>
       <h3 className="today-detail-h">
-        {titleOf(item)} · {clock(item.at)}
+        {titleOf(item)} · {whenText(item)}
       </h3>
       <p className="today-detail-body">{about(item)}</p>
+      <UsesLogos job={item.job.name} />
       <div className="today-detail-actions">
-        {chat && (
-          <Link className="btn ghost" to={to}>
-            Open workflow
+        {action.to !== edit && (
+          <Link className="btn ghost" to={edit}>
+            Edit workflow
           </Link>
         )}
-        <Link className="btn primary" to={mainLink(item, chat) ?? to}>
-          {chat ? askLabel(item) : 'Open workflow'}
-        </Link>
+        <ActionLink action={action} />
       </div>
     </>
   )
@@ -204,7 +264,7 @@ function RunDetail({ item, chat }: { item: RunItem; chat: boolean }) {
 function MeetingDetail({ item, chat, source }: { item: MeetingItem; chat: boolean; source?: string }) {
   const e = item.event
   const who = attendeesText(e)
-  const to = mainLink(item, chat)
+  const action = meetingAction(item, chat)
   return (
     <>
       <h3 className="today-detail-h">
@@ -222,29 +282,21 @@ function MeetingDetail({ item, chat, source }: { item: MeetingItem; chat: boolea
         <ConnectorLogo catalogId="google-calendar" inline />
         From {source || 'Google Calendar'}
       </p>
-      <div className="today-detail-actions">
-        {to ? (
-          <Link className="btn primary" to={to}>
-            Prep me
-          </Link>
-        ) : (
-          e.link && (
-            <a className="btn primary" href={e.link} target="_blank" rel="noreferrer">
-              Open in Google Calendar
-            </a>
-          )
-        )}
-      </div>
+      {action && (
+        <div className="today-detail-actions">
+          <ActionLink action={action} />
+        </div>
+      )}
     </>
   )
 }
 
-function Detail({ item, chat, source }: { item: DayItem; chat: boolean; source?: string }) {
+function Detail({ item, chat, source, now }: { item: DayItem; chat: boolean; source?: string; now: Date }) {
   return (
     <div className="today-detail" aria-live="polite">
       {/* Keyed by the item, so a change of item fades its words in; the pane itself stays put. */}
       <div className="today-detail-in" key={item.key}>
-        <p className="today-detail-eyebrow">{EYEBROW[item.status]}</p>
+        <p className="today-detail-eyebrow">{eyebrow(item, now)}</p>
         {item.kind === 'meeting' ? <MeetingDetail item={item} chat={chat} source={source} /> : <RunDetail item={item} chat={chat} />}
       </div>
     </div>
@@ -336,10 +388,11 @@ export function Today({ now }: { now: Date }) {
       list.current?.querySelector<HTMLElement>(`[data-key="${CSS.escape(to.key)}"]`)?.focus({ preventScroll: true })
       reveal(to.key)
     } else if (e.key === 'Enter') {
-      const to = mainLink(items[at], chat)
-      if (!to) return
+      const action = mainAction(items[at], chat)
+      if (!action) return
       e.preventDefault()
-      navigate(to)
+      if (action.external) window.open(action.to, '_blank', 'noreferrer')
+      else navigate(action.to)
     } else if (e.key === 'Escape') {
       setHovered(undefined)
       setPinned(undefined)
@@ -385,7 +438,7 @@ export function Today({ now }: { now: Date }) {
             ))}
           </ul>
           <div className="today-side">
-            {shown && <Detail item={shown} chat={chat} source={calendar?.connector} />}
+            {shown && <Detail item={shown} chat={chat} source={calendar?.connector} now={now} />}
             {calendar?.incomplete && <p className="today-note">Some of today's calendar could not be shown.</p>}
           </div>
         </div>

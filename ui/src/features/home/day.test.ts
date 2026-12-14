@@ -112,6 +112,18 @@ describe('dayItems with meetings', () => {
     expect(clash).toEqual({ pipeline: true, halcyon: true, lunch: false, sync: false, after: false })
   })
 
+  it('opens first on the next meeting not declined, even when a workflow runs before it', () => {
+    const items = dayItems([job('sync', { nextRuns: [at(3, 11)] })], now, [
+      meeting('over', [9, 0], [9, 30]),
+      meeting('skipped', [11, 0], [11, 30], { rsvp: 'declined' }),
+      meeting('review', [14, 0], [15, 0]),
+    ])
+    expect(firstSelected(items)?.key).toBe('meeting:review')
+    // A meeting going on now comes before one still to come.
+    const live = dayItems([], now, [meeting('call', [9, 30], [10, 30]), meeting('review', [14, 0], [15, 0])])
+    expect(firstSelected(live)?.key).toBe('meeting:call')
+  })
+
   it('leaves out all-day events and other days', () => {
     const items = dayItems([], now, [
       { ...meeting('holiday', [0, 0], [0, 0]), allDay: true, start: '2026-12-03', end: '2026-12-04' },
