@@ -1028,8 +1028,6 @@ form[aria-label="Chat models"]{display:grid;gap:16px}
 /* The status word is brand blue on the selected row only, as in the design. */
 .today-row.on .today-row-status{color:var(--accent-text)}
 .today-row-clash{flex:none;padding:1px 8px;border-radius:var(--radius-full);background:var(--warn-soft);font-size:var(--fs-3xs);line-height:16px;font-weight:500;color:var(--warn)}
-/* On the selected card the Clash pill drops its fill, as in the UI kit. */
-.today-row.on .today-row-clash{background:transparent;padding-inline:0}
 .today-row-pill{flex:none;padding:1px 8px;border-radius:var(--radius-full);background:var(--err-soft);font-size:var(--fs-3xs);line-height:16px;font-weight:600;color:var(--err)}
 /* The reading pane stays level with the first row; only its words change. */
 .today-side{align-self:start;min-width:0;display:flex;flex-direction:column;gap:16px}
