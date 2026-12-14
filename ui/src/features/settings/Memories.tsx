@@ -11,7 +11,7 @@ import { useDeleteMemory, useMemories } from '../../lib/queries'
 import { useAgentStatus } from '../ai/ai'
 import { SettingsPage } from './SettingsPage'
 
-const HINT = 'Tell an agent "remember that ..." to add one.'
+const HINT = 'Tell pi or a coding agent "remember that ..." to add one.'
 
 /** From this many memories on, the list gets a filter. */
 const FILTER_FROM = 8
@@ -90,8 +90,8 @@ export function Memories() {
       part="memories"
       intro={
         <>
-          What your coding agents remember about you. They pick up lasting things you tell them, such as your role, the tools you prefer and
-          the projects you work on, and use them in later conversations. {HINT}
+          What pi and your coding agents remember about you. They pick up lasting things you tell them, such as your role, the tools
+          you prefer and the projects you work on, and use them in later conversations. {HINT}
         </>
       }
     >

@@ -3,6 +3,7 @@ import { useState } from 'react'
 import { Button } from '../../components/Button'
 import { Card } from '../../components/Card'
 import { Confirm } from '../../components/Confirm'
+import { More } from '../../components/More'
 import { useAgentAccess, useRevokeAgentAccess } from '../../lib/queries'
 import { SettingsSection } from './SettingsPage'
 
@@ -26,7 +27,7 @@ export function AgentAccess() {
   const s = q.data
   if (!s?.enabled) return null
   return (
-    <SettingsSection part="trust" title="Agents acting for you">
+    <SettingsSection part="trust" title="Acting for you in other services">
       <Card className="pad stack-sm">
         {s.blocked ? (
           <p className="tight">An admin turned off agent access for you. Ask them if you need it back.</p>
@@ -36,15 +37,17 @@ export function AgentAccess() {
               When you sign in, this app may act for you: your coding agents can use your access in other services
               {s.since ? `, since ${agentSince(s.since)}` : ''}. Signing out of this app does not turn it off, so agents keep working.
             </p>
-            <p className="tight muted small">
-              Turning it off turns it off for this session and signs you out. It lasts until your next sign-in, which can be automatic: a
-              sign-in that collects it turns it on again.
-            </p>
             <div className="row">
               <Button icon={Power} onClick={() => setAsking(true)}>
                 Turn off for this session
               </Button>
             </div>
+            <More closed="What turning it off does" open="Hide">
+              <p className="tight muted small">
+                Turning it off turns it off for this session and signs you out. It lasts until your next sign-in, which can be automatic: a
+                sign-in that collects it turns it on again.
+              </p>
+            </More>
           </>
         ) : (
           <p className="tight">Agents cannot act for you yet. Sign out and in again to turn it on.</p>

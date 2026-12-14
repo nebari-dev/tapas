@@ -6,10 +6,11 @@ import { fieldErrors, problemText } from '../../lib/http'
 import { keyNeededAgain, onAnotherServer, useAgentStatus, useDeleteAgentSettings, useSaveAgentSettings } from '../ai/ai'
 import { SettingsSection } from './SettingsPage'
 
-const IN_EFFECT: Record<string, string> = {
-  platform: 'Your coding agents use the model your admin set up',
-  own: 'Your coding agents use your own key',
-  login: 'Your coding agents have no model yet: sign in inside the agent (pi: /login), or add your own key here',
+/** What model is in effect, in one line. The admin's model wins over a key of your own, so with one there is nothing to set. */
+function inEffect(mode: string, model?: string): string {
+  if (mode === 'platform') return `${model || 'A model'}, set by your admin. Pick among the models they allow in the chat.`
+  if (mode === 'own') return `${model || 'Your model'}, on your own key.`
+  return 'No model yet. Add your own OpenAI-compatible address, model and key below, or sign in inside the agent (pi: /login).'
 }
 
 function keyHint(last4: string | undefined, moved: boolean): string {
@@ -39,7 +40,7 @@ export function AgentSettings() {
     save.mutate({ baseURL: baseURL.trim(), model: model.trim(), ...(apiKey ? { apiKey } : {}) }, { onSuccess: () => setApiKey('') })
   }
   return (
-    <SettingsSection part="ai" title="Model and key" sub={`${IN_EFFECT[s.mode]}${s.model ? `: ${s.model}` : ''}.`}>
+    <SettingsSection part="ai" title="Model" sub={inEffect(s.mode, s.model)}>
       {s.mode !== 'platform' && (
         <Card className="pad tok-form">
           <form onSubmit={submit} noValidate aria-label="Your own agent model">
@@ -54,7 +55,7 @@ export function AgentSettings() {
               {errs.fields.baseURL && <span className="hint err">{errs.fields.baseURL}</span>}
             </div>
             <div className="field">
-              <label htmlFor={ids.model}>Model</label>
+              <label htmlFor={ids.model}>Model id</label>
               <input id={ids.model} className="input mono" value={model} placeholder={s.mode === 'own' ? s.model : 'anthropic/claude-sonnet-5.5'} onChange={(e) => setModel(e.target.value)} />
               {errs.fields.model && <span className="hint err">{errs.fields.model}</span>}
             </div>

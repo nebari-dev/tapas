@@ -236,7 +236,7 @@ function TokenRow({ t }: { t: TokenView }) {
   )
 }
 
-/** Settings, API: the deploy line for a coding agent, and API tokens. The page Settings opens on. */
+/** Settings, API: the deploy line for a coding agent, and API tokens. */
 export function ApiTokens() {
   const tokens = useTokens()
   const info = useServerInfo()
@@ -316,12 +316,12 @@ export function ApiTokens() {
   )
 }
 
-/** Your own pages, which everyone sees. */
+/** Your own pages, which everyone sees: the everyday ones first, the API for developers last. */
 const YOURS: { to: string; label: string; icon: Part }[] = [
-  { to: 'api', label: 'API', icon: 'tokens' },
-  { to: 'secrets', label: 'Secrets', icon: 'secrets' },
-  { to: 'connections', label: 'Connected accounts', icon: 'connectors' },
   { to: 'agent', label: 'Your agent', icon: 'memories' },
+  { to: 'connections', label: 'Connected accounts', icon: 'connectors' },
+  { to: 'secrets', label: 'Secrets', icon: 'secrets' },
+  { to: 'api', label: 'API', icon: 'tokens' },
 ]
 
 /** The platform's pages, for platform admins only: AI first, then Connectors and the policies on their calls, then apps and data. */

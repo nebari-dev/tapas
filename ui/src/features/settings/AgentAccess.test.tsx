@@ -7,14 +7,14 @@ import { me } from '../../test/fixtures'
 afterEach(() => vi.unstubAllGlobals())
 
 const base = { 'GET /api/me': { body: me }, 'GET /api/info': { body: { apiDocs: false, tokenMaxDays: 0 } }, 'GET /api/tokens': { body: [] } }
-const section = () => screen.findByRole('region', { name: 'Agents acting for you' })
+const section = () => screen.findByRole('region', { name: 'Acting for you in other services' })
 
 describe('Settings, agent access', () => {
   it('shows nothing while the platform switch is off', async () => {
     mockApi({ ...base, 'GET /api/auth/agent-access': { body: { enabled: false, active: false, blocked: false } } })
     renderApp('/settings/agent')
     await screen.findByRole('region', { name: 'Memories' })
-    await waitFor(() => expect(screen.queryByRole('region', { name: 'Agents acting for you' })).toBeNull())
+    await waitFor(() => expect(screen.queryByRole('region', { name: 'Acting for you in other services' })).toBeNull())
     expect(screen.queryByRole('button', { name: 'Turn off for this session' })).toBeNull()
   })
 
@@ -25,6 +25,7 @@ describe('Settings, agent access', () => {
     expect(s.getByText(/this app may act for you/i)).toBeTruthy()
     expect(s.getByText(/since 30 Nov 2026/)).toBeTruthy()
     expect(s.getByText(/Signing out of this app does not turn it off/)).toBeTruthy()
+    await userEvent.click(s.getByRole('button', { name: 'What turning it off does' }))
     expect(s.getByText(/and signs you out/)).toBeTruthy()
     expect(s.getByRole('button', { name: 'Turn off for this session' })).toBeTruthy()
   })

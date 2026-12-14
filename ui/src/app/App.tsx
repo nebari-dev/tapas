@@ -53,7 +53,7 @@ export function AppRoutes() {
           element: <Settings />,
           children: [
             // Settings opens on its first section.
-            { index: true, element: <Navigate to="api" replace /> },
+            { index: true, element: <Navigate to="agent" replace /> },
             { path: 'api', element: <ApiTokens /> },
             { path: 'secrets', element: <Secrets /> },
             { path: 'connections', element: <Connections /> },

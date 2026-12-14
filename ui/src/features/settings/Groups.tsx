@@ -16,13 +16,18 @@ import { SettingsPage } from './SettingsPage'
  * its own, shown here as a titled section (SettingsPage with a title).
  */
 
-/** Settings, Your agent: the model your coding agents use, whether they act for you, and what they remember about you. */
+/**
+ * Settings, Your agent: pi in the chat and the coding agents in your apps.
+ * What they remember first, since people come back to it; then their model,
+ * which is mostly the admin's; then whether they act for you elsewhere.
+ * The page Settings opens on.
+ */
 export function YourAgent() {
   return (
-    <SettingsPage label="Your agent" intro="The model your coding agents use, whether they may act for you, and what they remember about you.">
+    <SettingsPage label="Your agent" intro="Pi in the chat, and the coding agents in your apps.">
+      <Memories />
       <AgentSettings />
       <AgentAccess />
-      <Memories />
     </SettingsPage>
   )
 }
