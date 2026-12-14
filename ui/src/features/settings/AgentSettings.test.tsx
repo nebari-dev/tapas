@@ -50,7 +50,9 @@ describe('Settings, Your agent', () => {
   it('says when the admin’s model is in effect, with no form', async () => {
     mockApi({ 'GET /api/me': { body: me }, 'GET /api/secrets': { body: [] }, 'GET /api/ai/agent': { body: { ...status, mode: 'platform', model: 'admin/model' } } })
     renderApp('/settings/agent')
-    expect(await screen.findByText(/admin\/model, set by your admin/)).toBeTruthy()
+    const line = await screen.findByText(/admin\/model, set by your admin/)
+    // The model's mark comes first: a neutral icon here, for a provider with no logo.
+    expect(line.querySelector('.logo')).not.toBeNull()
     expect(screen.queryByLabelText('API key')).toBeNull()
   })
 })

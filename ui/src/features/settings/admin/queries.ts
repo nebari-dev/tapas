@@ -33,6 +33,13 @@ import {
   createJob,
   deleteWorkspace,
   stopWorkspace,
+  adminListAiLimits,
+  adminSetAiLimitDefault,
+  adminSetAiLimitGroup,
+  adminSetAiLimitPerson,
+  adminDeleteAiLimitDefault,
+  adminDeleteAiLimitGroup,
+  adminDeleteAiLimitPerson,
   type AdminSetAiModelsData,
   type AdminSetAiSettingsData,
   type ConnectorInput,
@@ -41,6 +48,7 @@ import {
   type RunRequestBody,
 } from '../../../api'
 import { POLL_MS, SHARED_KEY, useMe } from '../../../lib/queries'
+import type { LimitValue } from '../../ai/limits'
 
 const keys = {
   apps: ['admin', 'apps'] as const,
@@ -48,6 +56,7 @@ const keys = {
   backups: ['admin', 'backups'] as const,
   restores: ['admin', 'restores'] as const,
   ai: ['admin', 'ai'] as const,
+  limits: ['admin', 'ai', 'limits'] as const,
   aiModels: ['admin', 'ai', 'models'] as const,
   agents: ['admin', 'agents'] as const,
   agentAccessOf: (name: string) => ['admin', 'agent-access', name] as const,
@@ -242,6 +251,45 @@ export function useSetAgentSettings() {
 
 export function useAISettings(enabled: boolean) {
   return useQuery({ queryKey: keys.ai, enabled, queryFn: async () => (await adminGetAiSettings({ throwOnError: true })).data })
+}
+
+/** Whether model calls are made as each person (ai.identity: person), as the admin's AI settings say. False until known, and for anyone but an admin. */
+export function usePersonMode(): boolean {
+  return useAISettings(useIsAdmin()).data?.identity === 'person'
+}
+
+/** Every spending limit set in the pack. The pack answers 403 to an admin without its limits rights. */
+export function useAdminLimits(enabled: boolean) {
+  return useQuery({ queryKey: keys.limits, enabled, queryFn: async () => (await adminListAiLimits({ throwOnError: true })).data })
+}
+
+/** Whose limit a change is for. A person is named by their `sub`; name is kept by the pack for display. */
+export type LimitTarget = { kind: 'default' } | { kind: 'group'; group: string } | { kind: 'person'; subject: string; name?: string }
+
+/** Set a limit (null: an entry that says "no limit"). Tapas stores none: the pack does, with the admin's own rights there. */
+export function useSaveLimit() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: async ({ target, limit }: { target: LimitTarget; limit: LimitValue }) => {
+      if (target.kind === 'default') return adminSetAiLimitDefault({ body: { limit }, throwOnError: true })
+      if (target.kind === 'group') return adminSetAiLimitGroup({ body: { group: target.group, limit }, throwOnError: true })
+      return adminSetAiLimitPerson({ body: { subject: target.subject, limit, ...(target.name ? { name: target.name } : {}) }, throwOnError: true })
+    },
+    onSuccess: () => qc.invalidateQueries({ queryKey: keys.limits }),
+  })
+}
+
+/** Remove a limit entry, so the next rule applies: a person's groups, then the default, then no limit. */
+export function useRemoveLimit() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: async (target: LimitTarget) => {
+      if (target.kind === 'default') return adminDeleteAiLimitDefault({ throwOnError: true })
+      if (target.kind === 'group') return adminDeleteAiLimitGroup({ query: { group: target.group }, throwOnError: true })
+      return adminDeleteAiLimitPerson({ query: { subject: target.subject }, throwOnError: true })
+    },
+    onSuccess: () => qc.invalidateQueries({ queryKey: keys.limits }),
+  })
 }
 
 /**

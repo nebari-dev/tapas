@@ -11,6 +11,33 @@ export type AiFeatures = {
     palette: boolean;
 };
 
+export type AiLimit = {
+    /**
+     * Whether spend limits apply: false in shared mode, with AI off, or with limits off in the LLM serving pack, and then nothing else is set
+     */
+    enabled: boolean;
+    /**
+     * The limit in US dollars, a decimal string; left out when there is none
+     */
+    limit?: string;
+    /**
+     * Whether this month's spend has reached the limit; a limit of 0 is reached at once
+     */
+    over?: boolean;
+    /**
+     * When this month's spend starts again from zero (the first of next month, UTC)
+     */
+    resetsAt?: string;
+    /**
+     * Where the limit comes from: set for you, for one of your groups, the default, or none
+     */
+    source?: 'person' | 'group' | 'default' | 'none';
+    /**
+     * This month's spend in US dollars, a decimal string
+     */
+    spent?: string;
+};
+
 export type AiSettings = {
     /**
      * The models the coding agents and the chat use
@@ -501,6 +528,83 @@ export type Bundle = {
     text: string;
     trimmed?: Trim;
     withheld: number;
+};
+
+export type CalendarEvent = {
+    allDay: boolean;
+    /**
+     * How many others are invited, all of them
+     */
+    attendeeCount: number;
+    /**
+     * The others invited, each by their name, else their address: not you, and not rooms booked for it. At most 20
+     */
+    attendees: Array<string> | null;
+    /**
+     * As start; for an all-day event the day after its last
+     */
+    end: string;
+    id: string;
+    /**
+     * The event in Google Calendar
+     */
+    link?: string;
+    /**
+     * Where it is, as its organizer wrote it: a room, an address or a link
+     */
+    location?: string;
+    /**
+     * Your answer to it. Your own event with nobody invited is going
+     */
+    rsvp: 'going' | 'maybe' | 'declined' | 'invited' | 'none';
+    /**
+     * RFC 3339 with the calendar's offset, or YYYY-MM-DD for an all-day event
+     */
+    start: string;
+    /**
+     * The event's title; empty when it has none
+     */
+    title: string;
+};
+
+export type CalendarEvents = {
+    /**
+     * The page to connect it at, with not_connected
+     */
+    connectUrl?: string;
+    /**
+     * The connector's name, once one was found
+     */
+    connector?: string;
+    /**
+     * The range's events by start: each day's all-day events first, then its timed ones by time. Cancelled ones are left out; empty for any state but ok
+     */
+    events: Array<CalendarEvent> | null;
+    /**
+     * true when withheld or unasked is not empty, or the calendar had more events than one answer holds
+     */
+    incomplete: boolean;
+    /**
+     * Why, for any state but ok
+     */
+    message?: string;
+    /**
+     * ok: events holds the range. off: there is no calendar to read. not_connected: connect Google Calendar at connectUrl. denied: the connector policy does not let Home read it
+     */
+    state: 'ok' | 'off' | 'not_connected' | 'denied';
+    /**
+     * Times not read this time, as Google limited the calls; asking again may show them
+     */
+    unasked: Array<CalendarSpan> | null;
+    /**
+     * Times a Google Workspace policy restricts; asking again will not show them
+     */
+    withheld: Array<CalendarSpan> | null;
+};
+
+export type CalendarSpan = {
+    end: string;
+    start: string;
 };
 
 export type CatalogEntry = {
@@ -1564,6 +1668,69 @@ export type LaunchBody = {
     port?: number;
 };
 
+export type LimitDefault = {
+    /**
+     * A decimal amount in US dollars, or null for no limit
+     */
+    limit: string | null;
+};
+
+export type LimitGroup = {
+    /**
+     * The group, in the form the pack stores it, such as /org/team-a
+     */
+    group: string;
+    /**
+     * A decimal amount in US dollars, or null for no limit
+     */
+    limit: string | null;
+};
+
+export type LimitPerson = {
+    /**
+     * A decimal amount in US dollars, or null for no limit
+     */
+    limit: string | null;
+    /**
+     * The person's subject (sub) at the identity provider
+     */
+    subject: string;
+    /**
+     * Their username as the pack last saw it, else the name stored with the limit; may be empty
+     */
+    username: string;
+};
+
+export type LimitPersonEntry = {
+    /**
+     * A decimal amount in US dollars, or null for no limit
+     */
+    limit: string | null;
+    /**
+     * The name stored with the limit, for display only
+     */
+    name: string;
+    /**
+     * The person's subject (sub) at the identity provider
+     */
+    subject: string;
+};
+
+export type Limits = {
+    /**
+     * Left out when no default is stored
+     */
+    default?: LimitDefault;
+    /**
+     * Sorted by group
+     */
+    groups: Array<LimitGroup> | null;
+    /**
+     * Sorted by subject
+     */
+    people: Array<LimitPerson> | null;
+};
+
 export type ListOutputBody = {
     items: Array<AdminConnector> | null;
 };
@@ -2138,6 +2305,39 @@ export type ProviderModelsOutputBody = {
      * The provider's models, by id
      */
     models: Array<ProviderModel> | null;
+};
+
+export type PutLimitDefaultInputBody = {
+    /**
+     * A decimal amount in US dollars, such as "10" or "10.50", or null for an entry that says no limit
+     */
+    limit: string | null;
+};
+
+export type PutLimitGroupInputBody = {
+    /**
+     * The group, as the identity provider names it, such as /org/team-a
+     */
+    group: string;
+    /**
+     * A decimal amount in US dollars, such as "10" or "10.50", or null for an entry that says no limit
+     */
+    limit: string | null;
+};
+
+export type PutLimitPersonInputBody = {
+    /**
+     * A decimal amount in US dollars, such as "10" or "10.50", or null for an entry that says no limit
+     */
+    limit: string | null;
+    /**
+     * Their username, for display only
+     */
+    name?: string;
+    /**
+     * The person's subject (sub) at the identity provider
+     */
+    subject: string;
 };
 
 export type ReasonCopy = {
@@ -3468,6 +3668,351 @@ export type AskAdminResponses = {
 };
 
 export type AskAdminResponse = AskAdminResponses[keyof AskAdminResponses];
+
+export type AdminListAiLimitsData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/admin/ai/limits';
+};
+
+export type AdminListAiLimitsErrors = {
+    /**
+     * Bad Request
+     */
+    400: ErrorModel;
+    /**
+     * Unauthorized
+     */
+    401: ErrorModel;
+    /**
+     * Forbidden
+     */
+    403: ErrorModel;
+    /**
+     * Not Found
+     */
+    404: ErrorModel;
+    /**
+     * Internal Server Error
+     */
+    500: ErrorModel;
+    /**
+     * Service Unavailable
+     */
+    503: ErrorModel;
+};
+
+export type AdminListAiLimitsError = AdminListAiLimitsErrors[keyof AdminListAiLimitsErrors];
+
+export type AdminListAiLimitsResponses = {
+    /**
+     * OK
+     */
+    200: Limits;
+};
+
+export type AdminListAiLimitsResponse = AdminListAiLimitsResponses[keyof AdminListAiLimitsResponses];
+
+export type AdminDeleteAiLimitDefaultData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/admin/ai/limits/default';
+};
+
+export type AdminDeleteAiLimitDefaultErrors = {
+    /**
+     * Bad Request
+     */
+    400: ErrorModel;
+    /**
+     * Unauthorized
+     */
+    401: ErrorModel;
+    /**
+     * Forbidden
+     */
+    403: ErrorModel;
+    /**
+     * Not Found
+     */
+    404: ErrorModel;
+    /**
+     * Internal Server Error
+     */
+    500: ErrorModel;
+    /**
+     * Service Unavailable
+     */
+    503: ErrorModel;
+};
+
+export type AdminDeleteAiLimitDefaultError = AdminDeleteAiLimitDefaultErrors[keyof AdminDeleteAiLimitDefaultErrors];
+
+export type AdminDeleteAiLimitDefaultResponses = {
+    /**
+     * No Content
+     */
+    204: void;
+};
+
+export type AdminDeleteAiLimitDefaultResponse = AdminDeleteAiLimitDefaultResponses[keyof AdminDeleteAiLimitDefaultResponses];
+
+export type AdminSetAiLimitDefaultData = {
+    body: PutLimitDefaultInputBody;
+    path?: never;
+    query?: never;
+    url: '/api/admin/ai/limits/default';
+};
+
+export type AdminSetAiLimitDefaultErrors = {
+    /**
+     * Bad Request
+     */
+    400: ErrorModel;
+    /**
+     * Unauthorized
+     */
+    401: ErrorModel;
+    /**
+     * Forbidden
+     */
+    403: ErrorModel;
+    /**
+     * Not Found
+     */
+    404: ErrorModel;
+    /**
+     * Unprocessable Entity
+     */
+    422: ErrorModel;
+    /**
+     * Internal Server Error
+     */
+    500: ErrorModel;
+    /**
+     * Service Unavailable
+     */
+    503: ErrorModel;
+};
+
+export type AdminSetAiLimitDefaultError = AdminSetAiLimitDefaultErrors[keyof AdminSetAiLimitDefaultErrors];
+
+export type AdminSetAiLimitDefaultResponses = {
+    /**
+     * OK
+     */
+    200: LimitDefault;
+};
+
+export type AdminSetAiLimitDefaultResponse = AdminSetAiLimitDefaultResponses[keyof AdminSetAiLimitDefaultResponses];
+
+export type AdminDeleteAiLimitGroupData = {
+    body?: never;
+    path?: never;
+    query: {
+        /**
+         * The group whose limit to remove
+         */
+        group: string;
+    };
+    url: '/api/admin/ai/limits/groups';
+};
+
+export type AdminDeleteAiLimitGroupErrors = {
+    /**
+     * Bad Request
+     */
+    400: ErrorModel;
+    /**
+     * Unauthorized
+     */
+    401: ErrorModel;
+    /**
+     * Forbidden
+     */
+    403: ErrorModel;
+    /**
+     * Not Found
+     */
+    404: ErrorModel;
+    /**
+     * Unprocessable Entity
+     */
+    422: ErrorModel;
+    /**
+     * Internal Server Error
+     */
+    500: ErrorModel;
+    /**
+     * Service Unavailable
+     */
+    503: ErrorModel;
+};
+
+export type AdminDeleteAiLimitGroupError = AdminDeleteAiLimitGroupErrors[keyof AdminDeleteAiLimitGroupErrors];
+
+export type AdminDeleteAiLimitGroupResponses = {
+    /**
+     * No Content
+     */
+    204: void;
+};
+
+export type AdminDeleteAiLimitGroupResponse = AdminDeleteAiLimitGroupResponses[keyof AdminDeleteAiLimitGroupResponses];
+
+export type AdminSetAiLimitGroupData = {
+    body: PutLimitGroupInputBody;
+    path?: never;
+    query?: never;
+    url: '/api/admin/ai/limits/groups';
+};
+
+export type AdminSetAiLimitGroupErrors = {
+    /**
+     * Bad Request
+     */
+    400: ErrorModel;
+    /**
+     * Unauthorized
+     */
+    401: ErrorModel;
+    /**
+     * Forbidden
+     */
+    403: ErrorModel;
+    /**
+     * Not Found
+     */
+    404: ErrorModel;
+    /**
+     * Unprocessable Entity
+     */
+    422: ErrorModel;
+    /**
+     * Internal Server Error
+     */
+    500: ErrorModel;
+    /**
+     * Service Unavailable
+     */
+    503: ErrorModel;
+};
+
+export type AdminSetAiLimitGroupError = AdminSetAiLimitGroupErrors[keyof AdminSetAiLimitGroupErrors];
+
+export type AdminSetAiLimitGroupResponses = {
+    /**
+     * OK
+     */
+    200: LimitGroup;
+};
+
+export type AdminSetAiLimitGroupResponse = AdminSetAiLimitGroupResponses[keyof AdminSetAiLimitGroupResponses];
+
+export type AdminDeleteAiLimitPersonData = {
+    body?: never;
+    path?: never;
+    query: {
+        /**
+         * The subject whose limit to remove
+         */
+        subject: string;
+    };
+    url: '/api/admin/ai/limits/people';
+};
+
+export type AdminDeleteAiLimitPersonErrors = {
+    /**
+     * Bad Request
+     */
+    400: ErrorModel;
+    /**
+     * Unauthorized
+     */
+    401: ErrorModel;
+    /**
+     * Forbidden
+     */
+    403: ErrorModel;
+    /**
+     * Not Found
+     */
+    404: ErrorModel;
+    /**
+     * Unprocessable Entity
+     */
+    422: ErrorModel;
+    /**
+     * Internal Server Error
+     */
+    500: ErrorModel;
+    /**
+     * Service Unavailable
+     */
+    503: ErrorModel;
+};
+
+export type AdminDeleteAiLimitPersonError = AdminDeleteAiLimitPersonErrors[keyof AdminDeleteAiLimitPersonErrors];
+
+export type AdminDeleteAiLimitPersonResponses = {
+    /**
+     * No Content
+     */
+    204: void;
+};
+
+export type AdminDeleteAiLimitPersonResponse = AdminDeleteAiLimitPersonResponses[keyof AdminDeleteAiLimitPersonResponses];
+
+export type AdminSetAiLimitPersonData = {
+    body: PutLimitPersonInputBody;
+    path?: never;
+    query?: never;
+    url: '/api/admin/ai/limits/people';
+};
+
+export type AdminSetAiLimitPersonErrors = {
+    /**
+     * Bad Request
+     */
+    400: ErrorModel;
+    /**
+     * Unauthorized
+     */
+    401: ErrorModel;
+    /**
+     * Forbidden
+     */
+    403: ErrorModel;
+    /**
+     * Not Found
+     */
+    404: ErrorModel;
+    /**
+     * Unprocessable Entity
+     */
+    422: ErrorModel;
+    /**
+     * Internal Server Error
+     */
+    500: ErrorModel;
+    /**
+     * Service Unavailable
+     */
+    503: ErrorModel;
+};
+
+export type AdminSetAiLimitPersonError = AdminSetAiLimitPersonErrors[keyof AdminSetAiLimitPersonErrors];
+
+export type AdminSetAiLimitPersonResponses = {
+    /**
+     * OK
+     */
+    200: LimitPersonEntry;
+};
+
+export type AdminSetAiLimitPersonResponse = AdminSetAiLimitPersonResponses[keyof AdminSetAiLimitPersonResponses];
 
 export type AdminListProviderModelsData = {
     body?: never;
@@ -5023,6 +5568,43 @@ export type AiFeedbackResponses = {
 
 export type AiFeedbackResponse = AiFeedbackResponses[keyof AiFeedbackResponses];
 
+export type GetAiLimitData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/ai/limit';
+};
+
+export type GetAiLimitErrors = {
+    /**
+     * Unauthorized
+     */
+    401: ErrorModel;
+    /**
+     * Forbidden
+     */
+    403: ErrorModel;
+    /**
+     * Internal Server Error
+     */
+    500: ErrorModel;
+    /**
+     * Service Unavailable
+     */
+    503: ErrorModel;
+};
+
+export type GetAiLimitError = GetAiLimitErrors[keyof GetAiLimitErrors];
+
+export type GetAiLimitResponses = {
+    /**
+     * OK
+     */
+    200: AiLimit;
+};
+
+export type GetAiLimitResponse = GetAiLimitResponses[keyof GetAiLimitResponses];
+
 export type GetAiStatusData = {
     body?: never;
     path?: never;
@@ -5444,6 +6026,56 @@ export type GetBrandingResponses = {
 };
 
 export type GetBrandingResponse = GetBrandingResponses[keyof GetBrandingResponses];
+
+export type ListCalendarEventsData = {
+    body?: never;
+    path?: never;
+    query: {
+        /**
+         * Start of the range, RFC 3339
+         */
+        from: string;
+        /**
+         * End of the range, RFC 3339; after from, and at most 7 days after it
+         */
+        to: string;
+    };
+    url: '/api/calendar/events';
+};
+
+export type ListCalendarEventsErrors = {
+    /**
+     * Unauthorized
+     */
+    401: ErrorModel;
+    /**
+     * Forbidden
+     */
+    403: ErrorModel;
+    /**
+     * Unprocessable Entity
+     */
+    422: ErrorModel;
+    /**
+     * Internal Server Error
+     */
+    500: ErrorModel;
+    /**
+     * Bad Gateway
+     */
+    502: ErrorModel;
+};
+
+export type ListCalendarEventsError = ListCalendarEventsErrors[keyof ListCalendarEventsErrors];
+
+export type ListCalendarEventsResponses = {
+    /**
+     * OK
+     */
+    200: CalendarEvents;
+};
+
+export type ListCalendarEventsResponse = ListCalendarEventsResponses[keyof ListCalendarEventsResponses];
 
 export type ListChatCommandsData = {
     body?: never;

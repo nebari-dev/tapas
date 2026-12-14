@@ -22,6 +22,7 @@ import (
 	"github.com/nebari-dev/javo/internal/ai"
 	"github.com/nebari-dev/javo/internal/ai/agentproxy"
 	"github.com/nebari-dev/javo/internal/ai/aisettings"
+	"github.com/nebari-dev/javo/internal/ai/packapi"
 	"github.com/nebari-dev/javo/internal/auth/session"
 	"github.com/nebari-dev/javo/internal/auth/token"
 	"github.com/nebari-dev/javo/internal/capacity"
@@ -46,6 +47,7 @@ import (
 	"github.com/nebari-dev/javo/internal/gateway/apps"
 	"github.com/nebari-dev/javo/internal/gateway/authn"
 	"github.com/nebari-dev/javo/internal/gateway/branding"
+	"github.com/nebari-dev/javo/internal/gateway/calendar"
 	"github.com/nebari-dev/javo/internal/gateway/chat"
 	"github.com/nebari-dev/javo/internal/gateway/clusterview"
 	gwconnectors "github.com/nebari-dev/javo/internal/gateway/connectors"
@@ -141,6 +143,11 @@ type Config struct {
 	// AISettings model in force as the platform default. AgentTokens is
 	// then required.
 	PersonModels *personmodels.Source
+	// PackAPI is the pack's key manager client in person mode, for
+	// GET /api/ai/limit (with the caller's own token) and the admin limits
+	// routes (with the signed-in admin's own token); nil in shared mode.
+	// NewServer needs it with PersonModels.
+	PackAPI *packapi.Client
 	// Frames is the frames section, defaults applied.
 	Frames config.FramesCfg
 	// Activity records the use of apps for "Stop when idle": the chat
@@ -368,8 +375,10 @@ func NewServer(cfg Config) *Server {
 	if now == nil {
 		now = time.Now
 	}
+	var pack *packLimits // the pack's limits; nil in shared mode
 	if cfg.PersonModels != nil {
 		wirePersonMode(cfg)
+		pack = wirePersonLimits(cfg, now)
 		cfg.Agent.Person = personAgentModels(
 			modelCredentials{Tokens: cfg.AgentTokens, Service: cfg.PersonModels.Service, Source: cfg.PersonModels},
 			agentModel(cfg.Agent.Model))
@@ -431,7 +440,7 @@ func NewServer(cfg Config) *Server {
 		Now: now, URLs: cfg.URLs, CodeHosts: cfg.CodeHosts, Trust: trust, AppModels: cfg.AppModels,
 		Plans: cfg.Plans, AI: cfg.AI, AIFeatures: cfg.AIFeatures, AIIncludeOwners: cfg.AIIncludeOwners,
 		People: cfg.People, Sharing: cfg.Sharing, StaleAfter: cfg.StaleAfter,
-		Streams: logStreams, ThumbnailDecodes: limits.ThumbnailDecodes, Agent: cfg.Agent,
+		Streams: logStreams, ThumbnailDecodes: limits.ThumbnailDecodes, Agent: cfg.Agent, Limit: limitOf(pack),
 		ExtraActions: slices.Concat(connectorActions(cb, cfg.Roles, agentTokensOf(cfg)),
 			jobActions(cb, cfg.Roles, jobsAPI, runsOnKubernetes(cfg.Runs), cfg.JobPlans, ratelimit.NewBuckets())),
 	})
@@ -442,9 +451,14 @@ func NewServer(cfg Config) *Server {
 	} else {
 		(&memories.API{}).Register(api)
 	}
-	(&admin.API{Workspaces: ws, DB: cfg.Store, People: cfg.People, Roles: cfg.Roles, Now: now, Backups: cfg.Backups, Cluster: cfg.Cluster, Logs: cfg.Executor, AI: cfg.AISettings, Trust: trust}).Register(api)
+	adminAPI := &admin.API{Workspaces: ws, DB: cfg.Store, People: cfg.People, Roles: cfg.Roles, Now: now, Backups: cfg.Backups, Cluster: cfg.Cluster, Logs: cfg.Executor, AI: cfg.AISettings, Trust: trust}
+	if pack != nil { // as a.OfflineTokens above: a nil one stays a nil interface
+		adminAPI.Limits = pack
+	}
+	adminAPI.Register(api)
 	(&templates.API{DB: cfg.Store, Roles: cfg.Roles, Run: run, Idle: cfg.IdleStop}).Register(api)
 	mountConnectors(api, cfg)
+	(&calendar.API{Reader: calendarReader(cb), CallerOf: pageCaller(cfg.Roles), PublicURL: cfg.MCP.PublicURL, Now: cfg.Now}).Register(api)
 	chatAddr := cfg.AppAddr
 	if chatAddr == nil && cfg.Executor != nil {
 		chatAddr = cfg.Executor.Addr

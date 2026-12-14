@@ -38,4 +38,15 @@ describe('recentApps', () => {
     ]
     expect(recentApps(items).map((w) => w.name)).toEqual(['busy', 'fresh', 'mid'])
   })
+
+  it('puts running apps first, each group the most recently used first', () => {
+    const stopped = (name: string, over: Partial<Workspace>) => ws(name, name, 'Stopped', allReady(), over)
+    const items = [
+      stopped('latest', { lastActiveAt: at(2026, 11, 3) }),
+      app('older', { lastActiveAt: at(2026, 10, 1) }),
+      stopped('next', { lastActiveAt: at(2026, 11, 2) }),
+      app('newer', { lastActiveAt: at(2026, 11, 1) }),
+    ]
+    expect(recentApps(items).map((w) => w.name)).toEqual(['newer', 'older', 'latest'])
+  })
 })

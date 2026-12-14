@@ -240,6 +240,17 @@ const (
 	MsgAIAccessUnavailable  MessageCode = "AIAccessUnavailable"
 	MsgModelListUnavailable MessageCode = "ModelListUnavailable"
 
+	// Person mode: the person's spend and limit, and the admin's limits,
+	// read and changed in the LLM serving pack.
+	MsgAILimitUnavailable     MessageCode = "AILimitUnavailable"
+	MsgAILimitNoCaller        MessageCode = "AILimitNoCaller"
+	MsgAILimitsSessionOnly    MessageCode = "AILimitsSessionOnly"
+	MsgAILimitsPersonModeOnly MessageCode = "AILimitsPersonModeOnly"
+	MsgAILimitsOff            MessageCode = "AILimitsOff"
+	MsgAILimitsForbidden      MessageCode = "AILimitsForbidden"
+	MsgAILimitsInvalid        MessageCode = "AILimitsInvalid"
+	MsgAILimitsUnavailable    MessageCode = "AILimitsUnavailable"
+
 	MsgBackupNotFound      MessageCode = "BackupNotFound"
 	MsgBackupNotHere       MessageCode = "BackupNotHere"
 	MsgBackupUnreadable    MessageCode = "BackupUnreadable"
@@ -436,6 +447,14 @@ const (
 	MsgConnectorCallDeclined  MessageCode = "ConnectorCallDeclined"
 	MsgConnectorCallApproved  MessageCode = "ConnectorCallApproved"
 	MsgConnectorCallWithdrawn MessageCode = "ConnectorCallWithdrawn"
+	// What Home reads about the person's calendar (gateway/calendar).
+	MsgCalendarSessionOnly  MessageCode = "CalendarSessionOnly"
+	MsgCalendarRange        MessageCode = "CalendarRange"
+	MsgCalendarOff          MessageCode = "CalendarOff"
+	MsgCalendarNone         MessageCode = "CalendarNone"
+	MsgCalendarNotConnected MessageCode = "CalendarNotConnected" // arg: the connector's name
+	MsgCalendarDenied       MessageCode = "CalendarDenied"       // arg: the connector's name
+	MsgCalendarFailed       MessageCode = "CalendarFailed"
 	// Why the broker refused a job's connector call, kept as the run's
 	// refusal (job_run_refusals). Each takes the tool first.
 	MsgJobCallNotListed              MessageCode = "JobCallNotListed"
@@ -908,6 +927,13 @@ var messages = map[MessageCode]string{
 	MsgConnectorCallDeclined:        "The person declined this change, so it was not made. Do not try to make it another way.",
 	MsgConnectorCallApproved:        "The person approved this change and it was made. Its result is not available here.",
 	MsgConnectorCallWithdrawn:       "The agent stopped waiting before this change was decided, so it was not made.",
+	MsgCalendarSessionOnly:          "Your calendar is read here for your browser only. An agent reads it through Tapas's MCP endpoint.",
+	MsgCalendarRange:                "Give from and to as RFC 3339 times, with to after from and at most 7 days after it.",
+	MsgCalendarOff:                  "Connectors are off on this platform, so Tapas cannot read your calendar.",
+	MsgCalendarNone:                 "There is no Google Calendar connector for you here, so Tapas cannot read your calendar.",
+	MsgCalendarNotConnected:         "Connect %s to see your meetings here.",
+	MsgCalendarDenied:               "The platform's policy does not let Home read %s.",
+	MsgCalendarFailed:               "Google Calendar could not be read just now. Try again in a few minutes.",
 
 	MsgJobCallNotListed:               "The call to %s was not made: it is not on the list of calls approved for this job.",
 	MsgJobCallGrantJobChanged:         "The call to %s was not made: what the job runs or its schedule changed after its calls were approved. Approve a new plan for the job to make its calls again.",
@@ -972,6 +998,16 @@ var messages = map[MessageCode]string{
 	// The model proxy, person mode.
 	MsgAIAccessUnavailable:  "Your AI access cannot be checked right now. Try again in a minute.",
 	MsgModelListUnavailable: "Your model list cannot be read right now. Try again in a minute.",
+
+	// Spend limits, person mode.
+	MsgAILimitUnavailable:     "Your AI spending cannot be read right now. Try again in a minute.",
+	MsgAILimitNoCaller:        "This token does not call models as you, so it has no AI spending limit to read.",
+	MsgAILimitsSessionOnly:    "AI spending limits can only be seen or changed in the browser, signed in. No API token can, not even an admin's.",
+	MsgAILimitsPersonModeOnly: "AI spending limits are kept in the LLM serving pack, and Tapas reaches them only when AI runs as each person (ai.identity person).",
+	MsgAILimitsOff:            "Spending limits are off in the LLM serving pack. Turn on limits.enabled in its Helm values to set them.",
+	MsgAILimitsForbidden:      "The LLM serving pack did not let you manage spending limits. Ask to be added to one of its limits admin groups.",
+	MsgAILimitsInvalid:        "The LLM serving pack refused that limit. Give an amount in US dollars, such as 10 or 10.50, or no limit.",
+	MsgAILimitsUnavailable:    "The LLM serving pack's spending limits cannot be reached right now. Try again in a minute.",
 }
 
 // Msg returns the text for code, formatted with args. An unknown code

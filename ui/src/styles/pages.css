@@ -81,7 +81,9 @@ a.btn{text-decoration:none}
 
 /* Kind logo */
 .logo{width:40px;height:40px;border-radius:var(--radius-lg);display:grid;place-items:center;flex:none;background:var(--surface-2);border:1px solid var(--border);color:var(--text-2)}
-.logo.inline{width:auto;height:auto;background:none;border:0;border-radius:0}
+.logo.inline{display:inline-grid;vertical-align:-3px;width:auto;height:auto;background:none;border:0;border-radius:0}
+/* A model's id after its provider's mark, as in the chat's model menu. */
+.model-label{display:inline-flex;align-items:center;gap:6px;min-width:0}
 .logo .mark{display:block;object-fit:contain;mask-position:center;mask-size:contain;mask-repeat:no-repeat}
 
 /* App card */
@@ -482,6 +484,19 @@ a.btn{text-decoration:none}
 .tok-facts dt{font-size:var(--fs-2xs);font-family:var(--font-meta);font-weight:400;text-transform:uppercase;letter-spacing:.06em;color:var(--text-3);white-space:nowrap}
 .tok-facts dd{margin:0;font-size:var(--fs-sm);white-space:nowrap}
 .tok-form{max-width:640px}
+/* Settings: AI spending limits. */
+.lim-list{list-style:none;margin:0;padding:0}
+.lim-row{display:grid;grid-template-columns:minmax(0,1fr) auto auto;align-items:center;gap:8px 24px;padding:12px 18px;border-bottom:1px solid var(--border)}
+.lim-row:last-child{border-bottom:none}
+.lim-who{display:flex;flex-direction:column;gap:2px;min-width:0;overflow-wrap:anywhere}
+.lim-amount{font-variant-numeric:tabular-nums;white-space:nowrap}
+/* As tall as a head with its Add button, so every list sits the same distance under its heading. */
+.lim-head{justify-content:space-between;flex-wrap:wrap;margin-bottom:10px;min-height:var(--btn-h)}
+.lim-head h2{margin:0}
+@media (max-width:760px){
+  .lim-row{grid-template-columns:minmax(0,1fr) auto;padding:12px 14px}
+  .lim-row .row{grid-column:1/-1}
+}
 .tok-form .seg{align-self:flex-start;max-width:100%;flex-wrap:wrap}
 .tok-form .seg button{white-space:nowrap}
 .tok-never{display:flex;flex-direction:column;gap:6px;padding-top:6px}
@@ -509,6 +524,7 @@ a.btn{text-decoration:none}
 /* Settings, Memories: the count and, on a long list, the filter above it */
 .mem-bar{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
 .mem-filter{max-width:280px;padding:7px 12px;font-size:var(--fs-sm)}
+.mem-pager{display:flex;align-items:center;justify-content:flex-end;gap:8px}
 .sec-row-full{grid-column:1/-1}
 .sec-edit{max-width:640px}
 .sec-edit .field{margin-bottom:0}
@@ -776,6 +792,9 @@ form[aria-label="Chat models"]{display:grid;gap:16px}
 .composer-menu{min-width:220px}
 .composer-add{min-width:max-content}
 .composer-add [role=menuitem]{white-space:nowrap}
+/* As wide as the longest model name, on one line, and no wider than the window. */
+.composer-models{min-width:max(220px,var(--anchor-width));width:max-content;max-width:calc(100vw - 16px)}
+.composer-models [role^=menuitem]{white-space:nowrap}
 /* Dark, the composer's menus take the design's menu colors (Figma "Menu · Dark"): a neutral surface a step above the navy page. */
 @media (prefers-color-scheme:dark){
   :root:not([data-theme="light"]) .composer-menu{background:#262931;color:#ebedf2;--text:#ebedf2;--tw-ring-color:#2d3038}
@@ -982,20 +1001,45 @@ form[aria-label="Chat models"]{display:grid;gap:16px}
 .today-week li.on .today-week-day,.today-week li.on .today-week-num{color:var(--accent-text)}
 .today-week-ring{position:absolute;left:-8px;top:-8px;width:60px;height:66px;pointer-events:none}
 .today-body{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:40px;min-height:74px;padding-top:2px}
-.today-list{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:16px}
-.today-row{width:100%;min-height:74px;display:flex;align-items:flex-start;gap:12px;padding:16px;border:0;border-radius:var(--radius-md);background:transparent;color:inherit;font:inherit;text-align:left;cursor:pointer;transition:background var(--duration-fast) var(--ease-standard)}
-.today-row:hover{background:var(--hover)}
-.today-row.on{background:var(--surface-2)}
+/* Four rows show, and a fifth peeks under the fade, so a longer list reads as one that scrolls. The 4px padding keeps a row's
+   focus ring and shadow from being cut off. FADE and PAD in Today.tsx follow these. */
+.today-list{--row-h:78px;--row-gap:4px;position:relative;list-style:none;margin:-4px;padding:4px;display:flex;flex-direction:column;gap:var(--row-gap);max-height:calc(4 * var(--row-h) + 4 * var(--row-gap) + 36px + 8px);overflow:hidden auto;overscroll-behavior:contain}
+.today-list.fade{-webkit-mask-image:linear-gradient(to bottom,#000 calc(100% - 40px),transparent);mask-image:linear-gradient(to bottom,#000 calc(100% - 40px),transparent)}
+.today-list::-webkit-scrollbar{width:6px}
+.today-list::-webkit-scrollbar-thumb{background:var(--border-strong);border-radius:var(--radius-full)}
+.today-list::-webkit-scrollbar-track{background:transparent}
+@supports not selector(::-webkit-scrollbar){.today-list{scrollbar-width:thin;scrollbar-color:var(--border-strong) transparent}}
+/* A day row, as the UI kit's: no fill at rest, grey under the pointer, and a white card when selected. */
+.today-row{width:100%;height:var(--row-h);display:flex;align-items:flex-start;gap:12px;padding:16px;border:1px solid transparent;border-radius:var(--radius-md);background:transparent;color:inherit;font:inherit;text-align:left;cursor:pointer;transition:background var(--duration-fast) var(--ease-standard),border-color var(--duration-fast) var(--ease-standard),box-shadow var(--duration-fast) var(--ease-standard)}
+.today-row:hover{background:var(--idle-soft)}
+.today-row.on,.today-row.on:hover{background:var(--surface);border-color:var(--border);box-shadow:var(--shadow)}
 .today-row:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
-.today-row-time{min-width:62px;flex:none;white-space:nowrap;padding-top:2px;font-size:var(--fs-2xs);line-height:18px;color:var(--text-2)}
+/* The time column holds a 12-hour time, with room before it for a failed run's dot, so every time lines up. */
+.today-row-time{position:relative;width:76px;flex:none;padding:2px 0 0 12px;white-space:nowrap;font-size:var(--fs-2xs);line-height:18px;font-variant-numeric:tabular-nums;color:var(--text-2)}
+.today-row-dot{position:absolute;left:0;top:8px;width:6px;height:6px;border-radius:var(--radius-full);background:var(--err)}
+/* A meeting's answer: Going is a green dot, Maybe (or not answered) a hollow ring, Declined a dark dot with the time and title struck through. */
+.today-row-dot.going{background:var(--ok)}
+.today-row-dot.maybe{background:transparent;box-shadow:inset 0 0 0 1.5px var(--text-2)}
+.today-row-dot.declined{background:var(--text)}
+.today-row.declined .today-row-time,.today-row.declined .today-row-title{text-decoration:line-through}
+.today-row.declined .today-row-title{color:var(--text-2)}
 .today-row-main{flex:1;min-width:0;display:flex;flex-direction:column;gap:6px}
-.today-row-title{font-size:var(--fs-heading);line-height:22px;font-weight:600;color:var(--text);overflow-wrap:anywhere}
+.today-row-title{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:var(--fs-heading);line-height:22px;font-weight:600;color:var(--text)}
 .today-row-meta{display:inline-flex;align-items:center;gap:4px;font-size:var(--fs-3xs);line-height:16px;text-transform:uppercase;color:var(--text-2)}
-.today-row-status{flex:none;font-size:var(--fs-3xs);line-height:16px;color:var(--text-2)}
-.today-row.on .today-row-status,.today-row-status.s-next{color:var(--accent-text)}
-.today-row-status.s-failed{color:var(--err)}
+.today-row-status{flex:none;font-size:var(--fs-3xs);line-height:16px;font-weight:500;color:var(--text-2)}
+/* The status word is brand blue on the selected row only, as in the design. */
+.today-row.on .today-row-status{color:var(--accent-text)}
+.today-row-clash{flex:none;padding:1px 8px;border-radius:var(--radius-full);background:var(--warn-soft);font-size:var(--fs-3xs);line-height:16px;font-weight:500;color:var(--warn)}
+.today-row-pill{flex:none;padding:1px 8px;border-radius:var(--radius-full);background:var(--err-soft);font-size:var(--fs-3xs);line-height:16px;font-weight:600;color:var(--err)}
 /* The reading pane stays level with the first row; only its words change. */
-.today-detail{align-self:start;min-width:0;padding-left:28px;border-left:2px solid var(--border-brand)}
+.today-side{align-self:start;min-width:0;display:flex;flex-direction:column;gap:16px}
+.today-note{margin:0;font-size:var(--fs-3xs);line-height:16px;color:var(--text-2)}
+.today-detail-facts{list-style:none;margin:-2px 0 0;padding:0;display:flex;flex-direction:column;gap:2px;font-size:var(--fs-sm);line-height:24px;color:var(--text-3)}
+.today-detail-where{overflow-wrap:anywhere}
+.today-detail-logos{list-style:none;margin:0;padding:0;display:flex;gap:12px}
+.today-detail-logos li{display:flex}
+.today-detail-source{margin:0;display:inline-flex;align-items:center;gap:6px;font-size:var(--fs-3xs);line-height:16px;color:var(--text-2)}
+.today-detail{min-width:0;padding-left:28px;border-left:2px solid var(--border-brand)}
 .today-detail-in{display:flex;flex-direction:column;gap:10px}
 .today-detail-eyebrow{margin:0;font-size:var(--fs-3xs);line-height:16px;font-weight:500;letter-spacing:.66px;text-transform:uppercase;color:var(--accent-text)}
 .today-detail-h{margin:0;font-size:var(--fs-md);line-height:22px;font-weight:600;color:var(--text)}

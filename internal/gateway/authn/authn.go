@@ -506,6 +506,8 @@ var sessionOnlyRoutes = []struct {
 	{IsConnectorChange, reasons.MsgConnectorChangeSessionOnly},
 	{anyMethod(IsMemoryDelete), reasons.MsgMemoryDeleteSessionOnly},
 	{IsJobConnectorsChange, reasons.MsgJobConnectorsSessionOnly},
+	{anyMethod(IsAILimitsAdmin), reasons.MsgAILimitsSessionOnly},
+	{anyMethod(IsCalendarRead), reasons.MsgCalendarSessionOnly},
 }
 
 // anyMethod is the route matcher of match, which matches by path alone.
@@ -978,6 +980,14 @@ func IsMemoryDelete(p string) bool {
 	return ok && id != "" && !strings.Contains(id, "/")
 }
 
+// IsCalendarRead is true for /api/calendar/events, which only a signed-in
+// person in the browser may use: Home reads the person's calendar there,
+// and an agent reads it through /mcp. The path is cleaned first, as
+// IsPlanDecision does.
+func IsCalendarRead(p string) bool {
+	return path.Clean("/"+p) == "/api/calendar/events"
+}
+
 // isAppRoute is true for the route /api/workspaces/<name>/<verb>, with the
 // path cleaned first.
 func isAppRoute(p, verb string) bool {
@@ -1022,6 +1032,19 @@ func IsConnectorChange(method, p string) bool {
 	}
 	p = path.Clean("/" + p)
 	return p == connectorsAdminRoute || strings.HasPrefix(p, connectorsAdminRoute+"/")
+}
+
+// AILimitsAdminRoute is where the admin limits routes live (spec T15).
+const AILimitsAdminRoute = "/api/admin/ai/limits"
+
+// IsAILimitsAdmin is true for the admin limits routes, AILimitsAdminRoute
+// and every path under it, which only a platform admin signed in in the
+// browser may use: they act in the LLM serving pack with the admin's own
+// sign-in, so no API token can, not even an admin's. The path is cleaned
+// first, as IsPlanDecision does.
+func IsAILimitsAdmin(p string) bool {
+	p = path.Clean("/" + p)
+	return p == AILimitsAdminRoute || strings.HasPrefix(p, AILimitsAdminRoute+"/")
 }
 
 // IsJobConnectorsChange is true for a write to a job's call list,

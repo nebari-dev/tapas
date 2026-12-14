@@ -608,6 +608,19 @@ func TestIsMemoryDeleteCleansThePath(t *testing.T) {
 	}
 }
 
+func TestIsCalendarReadCleansThePath(t *testing.T) {
+	for _, p := range []string{"/api/calendar/events", "/api/calendar//events", "/api/calendar/x/../events", "api/calendar/events/"} {
+		if !authn.IsCalendarRead(p) {
+			t.Errorf("%q is not a calendar read", p)
+		}
+	}
+	for _, p := range []string{"/api/calendar", "/api/calendar/events/x", "/api/calendars/events", "/api/workspaces/calendar/events"} {
+		if authn.IsCalendarRead(p) {
+			t.Errorf("%q is a calendar read", p)
+		}
+	}
+}
+
 // liveCallerHost is a real Authenticator over a real store whose clock is
 // later than now by ahead, with bob signed in now, bob's job "nightly", and
 // a read token of bob's and the connectors token of the job. The job is
@@ -728,6 +741,31 @@ func TestSessionOnlyRefusalNamesTheJobConnectorsRoute(t *testing.T) {
 		{"DELETE", "/api/jobs/nightly/connectors", reasons.MsgJobConnectorsSessionOnly, true},
 		{"GET", "/api/jobs/nightly", "", false},
 		{"DELETE", "/api/jobs/nightly", "", false},
+	} {
+		if got, ok := authn.SessionOnlyRefusal(tc.method, tc.path); got != tc.want || ok != tc.ok {
+			t.Errorf("SessionOnlyRefusal(%s, %s) = %q, %v; want %q, %v", tc.method, tc.path, got, ok, tc.want, tc.ok)
+		}
+	}
+}
+
+// Every API token gets the AI limits refusal on the admin limits routes
+// (spec T15), whatever the method; the person's own GET /api/ai/limit and
+// the other admin AI routes are not session-only.
+func TestSessionOnlyRefusalNamesTheAILimitsRoutes(t *testing.T) {
+	for _, tc := range []struct {
+		method, path string
+		want         reasons.MessageCode
+		ok           bool
+	}{
+		{"GET", "/api/admin/ai/limits", reasons.MsgAILimitsSessionOnly, true},
+		{"PUT", "/api/admin/ai/limits/default", reasons.MsgAILimitsSessionOnly, true},
+		{"DELETE", "/api/admin/ai/limits/groups", reasons.MsgAILimitsSessionOnly, true},
+		{"PUT", "/api/admin/ai/limits/people", reasons.MsgAILimitsSessionOnly, true},
+		{"GET", "/api/admin/ai/limits/", reasons.MsgAILimitsSessionOnly, true},
+		{"GET", "/api/admin/ai/./limits", reasons.MsgAILimitsSessionOnly, true},
+		{"GET", "/api/admin/ai", "", false},
+		{"GET", "/api/admin/ai/limitsx", "", false},
+		{"GET", "/api/ai/limit", "", false},
 	} {
 		if got, ok := authn.SessionOnlyRefusal(tc.method, tc.path); got != tc.want || ok != tc.ok {
 			t.Errorf("SessionOnlyRefusal(%s, %s) = %q, %v; want %q, %v", tc.method, tc.path, got, ok, tc.want, tc.ok)

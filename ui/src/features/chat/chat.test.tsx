@@ -153,7 +153,8 @@ describe('The chat at /chat', () => {
   it('asks how it can help, with the composer in the middle and suggestions under it, and starts no app', async () => {
     const calls = api({ enabled: true, template: 'chat' })
     renderApp('/chat')
-    const hello = await screen.findByRole('heading', { level: 1, name: 'How can I help?' })
+    // The first render in this file is the slowest, and under a full parallel run it can pass the default 1s.
+    const hello = await screen.findByRole('heading', { level: 1, name: 'How can I help?' }, { timeout: 3000 })
     // The animated Hub mark sits above the heading.
     expect(hello.closest('.chat-intro')?.querySelectorAll('.chat-mark .hub-mark canvas')).toHaveLength(1)
     expect(hello.closest('.chat-intro')?.querySelector('.chat-mark .hub-mark')?.getAttribute('data-state')).toBe('done')
@@ -294,6 +295,21 @@ describe('The chat at /chat', () => {
     await waitFor(() => expect(document.activeElement).toBe(box))
     await waitFor(() => expect(location()).toBe('/chat'))
     expect(calls.calls.filter((c) => c.method !== 'GET')).toEqual([])
+  })
+
+  it('puts the cursor in a new chat’s composer with a mouse, and not on a touch screen', async () => {
+    api({ enabled: true, template: 'chat', app: { name: 'pi-chat', phase: 'Running' } })
+    vi.stubGlobal('matchMedia', (q: string) => ({ matches: false, media: q, addEventListener() {}, removeEventListener() {} }))
+    renderApp('/chat')
+    const touch = await composer()
+    await new Promise((r) => setTimeout(r, 20))
+    expect(document.activeElement).not.toBe(touch)
+    cleanup()
+    vi.stubGlobal('matchMedia', (q: string) => ({ matches: q === '(pointer: fine)', media: q, addEventListener() {}, removeEventListener() {} }))
+    renderApp('/chat')
+    const mouse = await composer()
+    await waitFor(() => expect(document.activeElement).toBe(mouse))
+    vi.unstubAllGlobals()
   })
 
   it('goes to the Apps page when chat is off or not the person’s', async () => {
@@ -1216,6 +1232,67 @@ describe('a conversation that goes wrong, or is reloaded mid-reply', () => {
     await waitFor(() => expect(calls.count('POST', '/api/workspaces/pi-chat/start')).toBe(2))
   })
 
+  it('tells a person over their spending limit what they spent, their limit and when it resets, in place of the error', async () => {
+    const overLimit = { enabled: true, over: true, spent: '10.25', limit: '10', source: 'default', resetsAt: '2027-01-01T00:00:00Z' }
+    const calls = api(running, {
+      [`GET /api/chat/conversations/${CONV}`]: conv([asked, answered]),
+      [`POST /api/chat/conversations/${CONV}/messages`]: [
+        sse({ type: 'start', messageId: 'm1' }, { type: 'error', errorText: '429 You have reached your spending limit.' }),
+        reply('Second time lucky.'),
+      ],
+      'GET /api/ai/limit': [{ body: overLimit }, { body: { ...overLimit, over: false, limit: '20' } }],
+    })
+    renderApp(`/chat/${CONV}`)
+    await (await log()).findByText('Small plates.')
+    await userEvent.type(await composer(), 'And churros?{Enter}')
+    const notice = await screen.findByText(/reached your AI spending limit/)
+    const words = notice.closest('.banner')?.textContent
+    expect(words).toContain('Spent: $10.25.')
+    expect(words).toContain('Limit: $10.00.')
+    expect(words).toContain('Resets:')
+    expect(screen.queryByText(/429 You have reached/)).toBeNull()
+    expect(calls.count('GET', '/api/ai/limit')).toBe(1)
+    // An admin raised the limit: trying again works, and the notice goes.
+    await userEvent.click(screen.getByRole('button', { name: 'Try again' }))
+    expect(await (await log()).findByText('Second time lucky.')).toBeTruthy()
+    expect(screen.queryByText(/reached your AI spending limit/)).toBeNull()
+  })
+
+  it('shows the reply\'s own error to a person under their limit, and asks the limit again at each failure', async () => {
+    const under = { enabled: true, over: false, spent: '1.00', limit: '10', source: 'default', resetsAt: '2027-01-01T00:00:00Z' }
+    const refused = sse({ type: 'start', messageId: 'm1' }, { type: 'error', errorText: 'The model refused: rate limit reached.' })
+    const calls = api(running, {
+      [`GET /api/chat/conversations/${CONV}`]: conv([asked, answered]),
+      [`POST /api/chat/conversations/${CONV}/messages`]: [refused, refused],
+      'GET /api/ai/limit': { body: under },
+    })
+    renderApp(`/chat/${CONV}`)
+    await (await log()).findByText('Small plates.')
+    await userEvent.type(await composer(), 'And churros?{Enter}')
+    expect(await screen.findByText(/rate limit reached/)).toBeTruthy()
+    expect(screen.queryByText(/reached your AI spending limit/)).toBeNull()
+    await userEvent.click(screen.getByRole('button', { name: 'Try again' }))
+    await vi.waitFor(() => expect(calls.count('GET', '/api/ai/limit')).toBe(2))
+    expect(await screen.findByText(/rate limit reached/)).toBeTruthy()
+  })
+
+  it('asks the limit once where limits are off', async () => {
+    const refused = sse({ type: 'start', messageId: 'm1' }, { type: 'error', errorText: 'The model refused: rate limit reached.' })
+    const calls = api(running, {
+      [`GET /api/chat/conversations/${CONV}`]: conv([asked, answered]),
+      [`POST /api/chat/conversations/${CONV}/messages`]: [refused, refused, reply('Third time lucky.')],
+      'GET /api/ai/limit': { body: { enabled: false } },
+    })
+    renderApp(`/chat/${CONV}`)
+    await (await log()).findByText('Small plates.')
+    await userEvent.type(await composer(), 'And churros?{Enter}')
+    await screen.findByText(/rate limit reached/)
+    await userEvent.click(screen.getByRole('button', { name: 'Try again' }))
+    await vi.waitFor(() => expect(calls.count('POST', `/api/chat/conversations/${CONV}/messages`)).toBe(2))
+    await screen.findByText(/rate limit reached/)
+    expect(calls.count('GET', '/api/ai/limit')).toBe(1)
+  })
+
   it('names the action for each failure', () => {
     expect(failureOf(new TypeError('Failed to fetch'), undefined).action).toBe('reconnect')
     expect(failureOf(new Error('{"title":"A reply is still streaming."}'), 'ChatBusy')).toMatchObject({ action: 'follow', text: 'A reply is still streaming.' })
@@ -1415,8 +1492,12 @@ describe('picking the model', () => {
     await (await log()).findByText('Small plates.')
     await userEvent.type(await composer(), 'One{Enter}')
     expect(await (await log()).findByText('Reply 1.')).toBeTruthy()
-    await userEvent.click(await screen.findByRole('button', { name: 'Model: admin/default' }))
+    const chip = await screen.findByRole('button', { name: 'Model: admin/default' })
+    // The provider's mark comes before the model, on the chip and on each choice.
+    expect(chip.querySelector('.logo')).not.toBeNull()
+    await userEvent.click(chip)
     expect((await screen.findByRole('menuitemradio', { name: 'admin/default' })).getAttribute('aria-checked')).toBe('true')
+    for (const choice of screen.getAllByRole('menuitemradio')) expect(choice.querySelector('.logo')).not.toBeNull()
     expect(screen.queryByRole('menuitem', { name: 'Change the model in Settings' })).toBeNull()
     await userEvent.click(screen.getByRole('menuitemradio', { name: 'fast/model' }))
     expect(await screen.findByRole('button', { name: 'Model: fast/model' })).toBeTruthy()
@@ -1468,6 +1549,7 @@ describe('picking the model', () => {
     await l.findByText('Third.')
     const notes = l.getAllByText(/^Answered by/)
     expect(notes.map((n) => n.textContent)).toEqual(['Answered by fast/model'])
+    expect(notes[0].querySelector('.logo')).not.toBeNull()
     expect(notes[0].parentElement?.textContent).toContain('Third.')
   })
 })

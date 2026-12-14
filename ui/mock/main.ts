@@ -48,6 +48,29 @@ import {
   ws,
 } from '../src/test/fixtures'
 
+// Today's meetings, relative to the clock, as the calendar route serves them:
+// one over, two that clash at the next hour, a maybe, a declined one and an
+// all-day event Home leaves out.
+function todayMeetings() {
+  const at = (h: number, m = 0) => {
+    const d = new Date()
+    d.setHours(Math.min(23, Math.max(0, h)), m, 0, 0)
+    return d.toISOString()
+  }
+  const now = new Date().getHours()
+  const day = new Date().toISOString().slice(0, 10)
+  const meet = (id: string, title: string, from: number, to: number, over: object = {}) => ({
+    id, title, start: at(from), end: at(to), allDay: false, rsvp: 'going', link: `https://calendar.google.com/calendar/event?eid=${id}`, attendees: [], attendeeCount: 0, ...over,
+  })
+  return [
+    { ...meet('holiday', 'Team offsite week', 0, 0), allDay: true, start: day, end: day },
+    meet('standup', 'Standup', now - 1, now - 1, { attendees: ['Bob Ruiz', 'Carol Diaz', 'Dev Patel'], attendeeCount: 3 }),
+    meet('roadmap', 'Roadmap sync', now + 1, now + 2, { attendees: ['Bob Ruiz', 'Carol Diaz'], attendeeCount: 6, location: 'Room 4 / meet.google.com/abc-defg-hij' }),
+    meet('halcyon', 'Halcyon rate review', now + 1, now + 2, { rsvp: 'maybe', attendees: ['Halcyon finance'], attendeeCount: 1 }),
+    meet('lunch', 'Lunch & learn', now + 3, now + 4, { rsvp: 'declined', location: 'Cafeteria' }),
+  ].map((e) => (e.id === 'standup' ? { ...e, end: at(now - 1, 15) } : e))
+}
+
 // Workflows that run today, relative to the clock, so Home's "Today" has rows.
 function todayJobs() {
   const hour = (h: number) => {
@@ -75,6 +98,37 @@ function todayJobs() {
       schedule: { cron: `0 ${Math.min(23, now + 1)},${Math.min(23, now + 4)} * * *`, timeZone: 'UTC', concurrency: 'Forbid', paused: false },
       lastRun: undefined,
       nextRuns: [hour(Math.min(23, now + 1)), hour(Math.min(23, now + 4))],
+      problem: undefined,
+      recent: [],
+    },
+    // A failed run, one going now and two more to come: the list fills past four rows and scrolls.
+    {
+      ...weeklyView,
+      name: 'crm-export',
+      displayName: 'CRM export',
+      schedule: { cron: `30 ${Math.max(0, now - 1)} * * *`, timeZone: 'UTC', concurrency: 'Forbid', paused: false },
+      lastRun: { id: 'crm-1', trigger: 'schedule', outcome: 'Failed', scheduledTime: hour(Math.max(0, now - 1)), startTime: hour(Math.max(0, now - 1)), finishTime: hour(Math.max(0, now - 1)), outputs: [], message: 'The CRM answered 401: its token has expired.' },
+      nextRuns: [],
+      problem: undefined,
+      recent: ['Failed', 'Succeeded'],
+    },
+    {
+      ...weeklyView,
+      name: 'inbox-digest',
+      displayName: 'Inbox digest',
+      schedule: { cron: `0 ${now} * * *`, timeZone: 'UTC', concurrency: 'Forbid', paused: false },
+      lastRun: { id: 'digest-1', trigger: 'schedule', outcome: 'Running', scheduledTime: hour(now), startTime: hour(now), outputs: [] },
+      nextRuns: [],
+      problem: undefined,
+      recent: ['Succeeded'],
+    },
+    {
+      ...weeklyView,
+      name: 'weekly-metrics',
+      displayName: 'Weekly metrics rollup for the leadership team',
+      schedule: { cron: `0 ${Math.min(23, now + 6)} * * *`, timeZone: 'UTC', concurrency: 'Forbid', paused: false },
+      lastRun: undefined,
+      nextRuns: [hour(Math.min(23, now + 6))],
       problem: undefined,
       recent: [],
     },
@@ -215,7 +269,30 @@ const aiSettingsFromConfig: Record<string, unknown> & { keyStored: boolean; keyL
   keyFrom: 'config',
   config: { provider: 'anthropic', baseURL: '', model: 'claude-opus-5-5', key: true },
 }
+// ?identity=person is person mode: model calls are made as each person, Settings > AI offers the model alone and Limits shows.
+const personMode = params.get('identity') === 'person'
+if (personMode) Object.assign(aiSettingsFromConfig, { identity: 'person', provider: 'openai', model: 'gpt-4o', keyFrom: 'none', config: { provider: 'openai', baseURL: '', model: 'gpt-4o', key: false } })
 let aiSettings = { ...aiSettingsFromConfig }
+// The pack's spending limits (Settings > Limits), kept while the page is open. ?limits=none has none set;
+// ?limits=denied is an admin the pack refuses. ?limit=over is a person over theirs: a chat reply fails and chat says why.
+const limitSet: { default: { limit: string | null } | null; groups: { group: string; limit: string | null }[]; people: { subject: string; username?: string; limit: string | null }[] } =
+  params.get('limits') === 'none'
+    ? { default: null, groups: [], people: [] }
+    : {
+        default: { limit: '25' },
+        groups: [
+          { group: '/org/data-science', limit: '100' },
+          { group: '/org/platform', limit: null },
+        ],
+        people: [
+          { subject: '8c1f0a52-3f6e-4a57-9d0b-2f1f6f0f9a11', username: 'bob', limit: '250.50' },
+          { subject: '1d7e44c9-0b1a-4a39-8f0e-6f3a1c2b7d55', limit: '0' },
+        ],
+      }
+const nextMonth = () => {
+  const d = new Date()
+  return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 1)).toISOString()
+}
 let agentSettings = { allowTrusted: true, configAllows: true }
 
 // The hidden places of a home and how a locked agent is held to each, as an app's folders carry them.
@@ -1113,7 +1190,7 @@ Run it with \`pixi run streamlit run app.py\`.
 const CHAT_CSV = 'month,region,revenue,units,average_order_value,returning_customer_share,notes\n2026-01,north-america-east,120,48,2.50,0.41,first month after the price change on the annual plan\n2026-02,north-america-east,135,52,2.60,0.44,'
 
 // The models the admin allows, the default first (?models=one: only the default, and nothing to pick).
-const CHAT_MODELS = ['claude-sonnet-5', 'claude-haiku-5', 'claude-opus-5']
+const CHAT_MODELS = ['anthropic/claude-sonnet-5.5', 'anthropic/claude-opus-5.5', 'moonshotai/kimi-k3', 'openai/gpt-6.1-sol', 'google/gemini-4-argon']
 
 const chatHistory = [
   { id: 'u1', role: 'user', parts: [{ type: 'text', text: 'Chart sales.csv by month' }] },
@@ -1227,6 +1304,11 @@ window.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
   // Agents act for alice in other services, since a month ago, unless ?access=off.
   if (key === 'GET /api/auth/agent-access')
     return reply(200, aiParams.get('access') === 'off' ? { enabled: false, active: false, blocked: false } : { enabled: true, active: true, blocked: false, since: hoursAgo(24 * 30) })
+  // The person's spending limit: off in shared mode; ?limit=over is a person over theirs.
+  if (key === 'GET /api/ai/limit') {
+    if (params.get('limit') === 'over') return reply(200, { enabled: true, over: true, spent: '25.3187', limit: '25', source: 'default', resetsAt: nextMonth() })
+    return reply(200, personMode ? { enabled: true, over: false, spent: '3.42', limit: '25', source: 'default', resetsAt: nextMonth() } : { enabled: false })
+  }
   // The chat is on unless ?chat=off; it chats, or with ?model=off says how to add a model.
   if (key === 'GET /api/chat/status')
     return reply(200, aiParams.get('chat') === 'off' ? { enabled: false } : { enabled: true, template: 'chat', app: { name: 'pi-chat', phase: 'Running' } })
@@ -1279,6 +1361,11 @@ window.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
       const now = new Date().toISOString()
       setTimeout(() => memories.unshift({ id: `mem-${Date.now()}`, text: said, createdAt: now, updatedAt: now }), 4000)
     }
+    // Over the limit the model gateway refuses the call, and pi's reply ends with its error.
+    if (params.get('limit') === 'over')
+      return new Response(`data: ${JSON.stringify({ type: 'start', messageId: `m${Date.now()}` })}\n\ndata: ${JSON.stringify({ type: 'error', errorText: '429 You have reached your spending limit for this month.' })}\n\n`, {
+        headers: { 'Content-Type': 'text/event-stream' },
+      })
     return chatReply(sent.model ?? CHAT_MODELS[0])
   }
   // Every app is shared with the people added, and a change is kept while the page is open.
@@ -1350,8 +1437,8 @@ window.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
   if (key === 'POST /api/admin/ai/ask')
     return reply(200, { answer: 'One app crashed on start and one waits for a machine with room.', refs: ['failures/AppCrashed', 'failures/NoCapacity'], dropped: { refs: 0, actions: 0 } })
   if (key === 'GET /api/me') return reply(200, admin)
-  // The AI page as on a cluster whose chart points at a model gateway, with nothing saved here.
-  if (key === 'GET /api/admin/ai') {
+  // The AI page as on a cluster whose chart points at a model gateway, with nothing saved here. ?identity=person answers further down.
+  if (key === 'GET /api/admin/ai' && !personMode) {
     const config = { provider: 'openai', baseURL: 'https://llm.example.com/v1', model: CHAT_MODELS[0], key: true }
     return reply(200, {
       enabled: true, overridden: false, ...config, keyStored: false, keyFrom: 'config', config,
@@ -1558,6 +1645,26 @@ window.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
       return reply(200, withConnections(connectors[i]))
     }
   }
+  if (url.pathname.startsWith('/api/admin/ai/limits') && me.roles.includes('platform-admin')) {
+    if (params.get('limits') === 'denied') return reply(403, { status: 403, title: 'Forbidden', detail: 'Only members of llm-usage-admins may manage spending limits.' })
+    const kind = url.pathname.slice('/api/admin/ai/limits'.length)
+    if (req.method === 'GET') return reply(200, limitSet)
+    const b = req.method === 'PUT' ? ((await req.json()) as { limit: string | null; group?: string; subject?: string; name?: string }) : undefined
+    if (b && b.limit !== null && !/^\d+(\.\d+)?$/.test(String(b.limit))) return reply(400, { status: 400, title: 'Bad Request', detail: 'The limit is not an amount.' })
+    if (kind === '/default') limitSet.default = b ? { limit: b.limit } : null
+    if (kind === '/groups') {
+      const group = b?.group ?? url.searchParams.get('group') ?? ''
+      limitSet.groups = limitSet.groups.filter((g) => g.group !== group)
+      if (b) limitSet.groups.push({ group, limit: b.limit })
+    }
+    if (kind === '/people') {
+      const subject = b?.subject ?? url.searchParams.get('subject') ?? ''
+      const was = limitSet.people.find((x) => x.subject === subject)
+      limitSet.people = limitSet.people.filter((x) => x.subject !== subject)
+      if (b) limitSet.people.push({ subject, limit: b.limit, ...(was?.username || b.name ? { username: was?.username ?? b.name } : {}) })
+    }
+    return b ? reply(200, b) : reply(204, null)
+  }
   if (url.pathname === '/api/admin/ai' && me.roles.includes('platform-admin')) {
     if (req.method === 'PUT') {
       const b = await req.json()
@@ -1761,6 +1868,14 @@ window.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
     return reply(204, null)
   }
   if (key === 'GET /api/engines') return reply(200, { items: engines })
+  // ?calendar=none: no Google Calendar connected; ?calendar=off: none to read.
+  if (key === 'GET /api/calendar/events') {
+    const cal = aiParams.get('calendar')
+    const empty = { events: [], incomplete: false, withheld: [], unasked: [] }
+    if (cal === 'none') return reply(200, { ...empty, state: 'not_connected', connector: 'Google Calendar', connectUrl: `${url.origin}/settings/connections`, message: 'Connect Google Calendar to read it.' })
+    if (cal === 'off') return reply(200, { ...empty, state: 'off', message: 'There is no calendar to read.' })
+    return reply(200, { ...empty, state: 'ok', connector: 'Google Calendar', events: todayMeetings() })
+  }
   if (key === 'POST /api/jobs') return reply(201, printTimeDetail)
   // ?jobs=none: no workflows, for Home's empty "Today".
   if (key === 'GET /api/jobs') return reply(200, { items: aiParams.get('jobs') === 'none' ? [] : [weeklyView, printTimeDetail, ...Object.values(grantJobs), ...todayJobs()] })

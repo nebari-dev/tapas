@@ -106,6 +106,46 @@ describe('Settings, Memories', () => {
     expect(screen.queryByRole('list', { name: 'Memories' })).toBeNull()
   })
 
+  it('has no pages for 10 memories or fewer', async () => {
+    const ten: MemoryView[] = Array.from({ length: 10 }, (_, i) => ({ ...likesGo, id: `x${i}`, text: `Fact number ${i}` }))
+    setup({ 'GET /api/memories': { body: ten } })
+    renderApp('/settings/memories')
+    const list = await screen.findByRole('list', { name: 'Memories' })
+    expect(within(list).getAllByRole('listitem')).toHaveLength(10)
+    expect(screen.queryByRole('navigation', { name: 'Memory pages' })).toBeNull()
+  })
+
+  it('shows 10 memories a page past 10, and pages through them', async () => {
+    const many: MemoryView[] = Array.from({ length: 23 }, (_, i) => ({ ...likesGo, id: `x${i}`, text: `Fact number ${i}` }))
+    setup({ 'GET /api/memories': { body: many } })
+    renderApp('/settings/memories')
+    const list = await screen.findByRole('list', { name: 'Memories' })
+    expect(within(list).getAllByRole('listitem')).toHaveLength(10)
+    expect(screen.getByText('1–10 of 23 memories')).toBeTruthy()
+    const pages = screen.getByRole('navigation', { name: 'Memory pages' })
+    expect(within(pages).getByText('Page 1 of 3')).toBeTruthy()
+    expect((within(pages).getByRole('button', { name: 'Previous page' }) as HTMLButtonElement).disabled).toBe(true)
+    await userEvent.click(within(pages).getByRole('button', { name: 'Next page' }))
+    await userEvent.click(within(pages).getByRole('button', { name: 'Next page' }))
+    const last = within(screen.getByRole('list', { name: 'Memories' })).getAllByRole('listitem')
+    expect(last).toHaveLength(3)
+    expect(within(last[0]).getByText('Fact number 20')).toBeTruthy()
+    expect(screen.getByText('21–23 of 23 memories')).toBeTruthy()
+    expect((within(pages).getByRole('button', { name: 'Next page' }) as HTMLButtonElement).disabled).toBe(true)
+  })
+
+  it('goes back to the first page when the filter changes', async () => {
+    const many: MemoryView[] = Array.from({ length: 23 }, (_, i) => ({ ...likesGo, id: `x${i}`, text: `Fact number ${i}` }))
+    setup({ 'GET /api/memories': { body: many } })
+    renderApp('/settings/memories')
+    await screen.findByRole('list', { name: 'Memories' })
+    await userEvent.click(screen.getByRole('button', { name: 'Next page' }))
+    await userEvent.type(screen.getByRole('searchbox', { name: 'Filter memories' }), 'number 1')
+    // "number 1" and "number 10" to "number 19": 11 matches, two pages.
+    expect(screen.getByText('1–10 of 11 matching, 23 memories')).toBeTruthy()
+    expect(screen.getByText('Page 1 of 2')).toBeTruthy()
+  })
+
   it('tells a person on their own key that their agents do not use memories', async () => {
     setup({ 'GET /api/ai/agent': { body: { mode: 'own', template: 'pi', templateName: 'pi', available: true, model: 'gpt-5' } } })
     renderApp('/settings/memories')

@@ -1,15 +1,17 @@
-import { useId, useState, type FormEvent } from 'react'
+import { useId, useState, type FormEvent, type ReactNode } from 'react'
 import { Banner } from '../../components/Banner'
 import { Button } from '../../components/Button'
 import { Card } from '../../components/Card'
+import { ModelLogo } from '../../components/ModelLogo'
 import { fieldErrors, problemText } from '../../lib/http'
 import { keyNeededAgain, onAnotherServer, useAgentStatus, useDeleteAgentSettings, useSaveAgentSettings } from '../ai/ai'
 import { SettingsSection } from './SettingsPage'
 
 /** What model is in effect, in one line. The admin's model wins over a key of your own, so with one there is nothing to set. */
-function inEffect(mode: string, model?: string): string {
-  if (mode === 'platform') return `${model || 'A model'}, set by your admin. Pick among the models they allow in the chat.`
-  if (mode === 'own') return `${model || 'Your model'}, on your own key.`
+function inEffect(mode: string, model?: string): ReactNode {
+  const mark = model ? <ModelLogo model={model} /> : null
+  if (mode === 'platform') return <>{mark} {`${model || 'A model'}, set by your admin. Pick among the models they allow in the chat.`}</>
+  if (mode === 'own') return <>{mark} {`${model || 'Your model'}, on your own key.`}</>
   return 'No model yet. Add your own OpenAI-compatible address, model and key below, or sign in inside the agent (pi: /login).'
 }
 

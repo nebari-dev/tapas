@@ -5,7 +5,7 @@ Each section gives the source commit, the copyright line and the full license te
 commit's license file. [LOGOS.md](../../../LOGOS.md) lists which file each logo came from and any
 change made to it.
 
-The Simple Icons files are CC0 1.0 (public domain dedication) and need no notice. No Lucide SVG is
+The Simple Icons and gilbarbara/logos files are CC0 1.0 (public domain dedication) and need no notice. No Lucide SVG is
 vendored: Lucide icons come from the `lucide-react` npm package.
 
 ## Panel (`panel.svg`)

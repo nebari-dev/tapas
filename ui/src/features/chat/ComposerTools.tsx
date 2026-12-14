@@ -22,6 +22,7 @@ import {
 import { usePromptInputController } from '@/components/ai-elements/prompt-input'
 import { useMemories, useMyConnectors } from '../../lib/queries'
 import { ConnectorLogo } from '../../components/KindLogo'
+import { ModelLabel, ModelLogo } from '../../components/ModelLogo'
 import { useAgentStatus } from '../ai/ai'
 import { setChatConnector, useConnectorsOff } from './connectors'
 import { pickChatModel, useChatModel } from './model'
@@ -233,16 +234,17 @@ export function ModelChip() {
     return (
       <DropdownMenu>
         <DropdownMenuTrigger render={<button type="button" className="composer-chip quiet" aria-label={`Model: ${model}`} title={model} />}>
+          <ModelLogo model={model} />
           <ModelName model={model} />
           <ChevronDown size={14} aria-hidden="true" />
         </DropdownMenuTrigger>
-        <DropdownMenuContent align="end" className="composer-menu">
+        <DropdownMenuContent align="end" className="composer-menu composer-models">
           <DropdownMenuGroup>
             <DropdownMenuLabel>Answer the next message with</DropdownMenuLabel>
             <DropdownMenuRadioGroup value={model} onValueChange={(m) => pickChatModel(String(m))}>
               {choices.map((m) => (
                 <DropdownMenuRadioItem key={m} value={m}>
-                  {m}
+                  <ModelLabel model={m} />
                 </DropdownMenuRadioItem>
               ))}
             </DropdownMenuRadioGroup>
@@ -254,13 +256,16 @@ export function ModelChip() {
   return (
     <DropdownMenu>
       <DropdownMenuTrigger render={<button type="button" className="composer-chip quiet" aria-label={`Model: ${model}`} title={model} />}>
+        <ModelLogo model={model} />
         <ModelName model={model} />
         <ChevronDown size={14} aria-hidden="true" />
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="end" className="composer-menu">
+      <DropdownMenuContent align="end" className="composer-menu composer-models">
         <DropdownMenuGroup>
           <DropdownMenuLabel>{agent.mode === 'own' ? 'Your model' : 'The model your admin set up'}</DropdownMenuLabel>
-          <DropdownMenuItem disabled>{model}</DropdownMenuItem>
+          <DropdownMenuItem disabled>
+            <ModelLabel model={model} />
+          </DropdownMenuItem>
         </DropdownMenuGroup>
         <DropdownMenuSeparator />
         <DropdownMenuItem render={<Link to="/settings/agent" />}>Change the model in Settings</DropdownMenuItem>
