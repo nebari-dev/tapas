@@ -6,6 +6,7 @@
 package client
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -13,6 +14,7 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"regexp"
 	"slices"
 	"strconv"
 	"sync/atomic"
@@ -89,7 +91,7 @@ const (
 )
 
 // Errors a call fails with, by class. Their text holds nothing the
-// connector sent.
+// connector sent but, for the log, a 4xx answer's error code (errorCode).
 var (
 	ErrUnauthorized = errors.New("the connector refused the token")
 	ErrTimeout      = errors.New("the connector did not answer in time")
@@ -297,9 +299,10 @@ func (c *Client) open(ctx context.Context, t Target, bearer string) (*sdk.Client
 type httpState struct {
 	unauthorized atomic.Bool
 	tooLarge     atomic.Bool
-	// failed is the status of the last answer that was not a success, for
-	// the log: the status says why, and holds nothing the connector wrote.
+	// failed is the status of the last answer that was not a success, and
+	// reason its error code (errorCode), for the log.
 	failed atomic.Int32
+	reason atomic.Pointer[string]
 	// retryAfter is the wait a 429 answer asked for, in nanoseconds.
 	retryAfter atomic.Int64
 }
@@ -327,17 +330,64 @@ func (t *callTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 	if err != nil {
 		return nil, err
 	}
+	// The SDK's server/discover probe (MCP 2026-07-28) starts a session
+	// with initialize instead when it fails, so its answer is not the call's.
+	if r.Header.Get("Mcp-Method") == "server/discover" {
+		resp.Body = httpx.LimitBody(resp.Body, MaxBody)
+		return resp, nil
+	}
 	if resp.StatusCode == http.StatusUnauthorized {
 		st.unauthorized.Store(true)
 	}
 	if resp.StatusCode >= 400 {
+		reason := ""
+		if resp.StatusCode < 500 {
+			reason, resp.Body = errorCode(resp.Body)
+		}
 		st.failed.Store(int32(resp.StatusCode))
+		st.reason.Store(&reason)
 	}
 	if resp.StatusCode == http.StatusTooManyRequests {
 		st.retryAfter.Store(int64(retryAfter(resp.Header.Get("Retry-After"))))
 	}
 	resp.Body = &watchedBody{ReadCloser: httpx.LimitBody(resp.Body, MaxBody), over: &st.tooLarge}
 	return resp, nil
+}
+
+// maxErrorBody is the most bytes of a 4xx answer read for its error code.
+const maxErrorBody = 4 << 10
+
+// codeShape is what an error code may look like: it holds no token.
+var codeShape = regexp.MustCompile(`^[a-z][a-z_]{0,63}$`)
+
+// errorCode is the error code of a 4xx answer's JSON body: its "error"
+// (Slack's), or the message of its JSON-RPC error, when that is a short
+// code of lowercase letters and underscores; "" otherwise. body is given
+// back whole.
+func errorCode(body io.ReadCloser) (string, io.ReadCloser) {
+	head, _ := io.ReadAll(io.LimitReader(body, maxErrorBody))
+	rest := struct {
+		io.Reader
+		io.Closer
+	}{io.MultiReader(bytes.NewReader(head), body), body}
+	var v struct {
+		Error json.RawMessage `json:"error"`
+	}
+	if json.Unmarshal(head, &v) != nil {
+		return "", rest
+	}
+	var s string
+	if json.Unmarshal(v.Error, &s) != nil {
+		var rpc struct {
+			Message string `json:"message"`
+		}
+		_ = json.Unmarshal(v.Error, &rpc)
+		s = rpc.Message
+	}
+	if !codeShape.MatchString(s) {
+		return "", rest
+	}
+	return s, rest
 }
 
 // retryAfter reads a Retry-After header, seconds or a date, as a wait of
@@ -382,6 +432,9 @@ func (t *callTransport) class(ctx context.Context, st *httpState, err error) err
 	case code == http.StatusTooManyRequests:
 		return &RateLimitedError{RetryAfter: time.Duration(st.retryAfter.Load())}
 	case code != 0:
+		if r := st.reason.Load(); r != nil && *r != "" {
+			return fmt.Errorf("%w: HTTP %d, error %s", ErrUpstream, code, *r)
+		}
 		return fmt.Errorf("%w: HTTP %d", ErrUpstream, code)
 	}
 	return ErrUpstream
