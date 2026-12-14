@@ -168,6 +168,8 @@ func requestError(r approvals.ApprovalRequest, err error) error {
 		return problem.New(http.StatusNotFound, reasons.Msg(reasons.MsgApprovalNotFound))
 	case errors.Is(err, approvals.ErrDone):
 		return problem.New(http.StatusConflict, reasons.Msg(reasons.MsgApprovalDone, stateWords(r.State)))
+	case errors.Is(err, approvals.ErrStepDecided):
+		return problem.New(http.StatusConflict, reasons.Msg(reasons.MsgApprovalStepDecided, r.Step+1, len(r.Steps)))
 	case errors.Is(err, approvals.ErrNotYourTurn):
 		return problem.New(http.StatusForbidden, reasons.Msg(reasons.MsgApprovalNotYourTurn))
 	case errors.Is(err, approvals.ErrOwnRequest):

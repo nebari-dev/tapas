@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/nebari-dev/javo/internal/auth/token"
@@ -287,5 +288,67 @@ func TestThePurchaseAppIsCalledBackAndReadsTheOutcome(t *testing.T) {
 	r := apitest.Decode[approvalJSON](t, f.Bearer("GET", "/api/approval-requests/"+id, "", tok, nil))
 	if r.State != "declined" || r.Steps[1].Decision.Comment != "Over budget" {
 		t.Fatalf("the app reads %+v", r)
+	}
+}
+
+// Carol and erin are both in finance, the middle of three steps, and decide
+// it at the same moment. One decides it; the other is told, with 409, that
+// the step was decided and where the request stands now. Frank, named only
+// on the last step, and bob, who decided the first, were never approvers of
+// finance's step and get 403.
+func TestTwoApproversRaceOnAMiddleStep(t *testing.T) {
+	t.Parallel()
+	f := newApprovalsFixture(t, true, func(o *apitest.Options, _ *model.Template) {
+		o.People = append(o.People, apitest.TestPerson{Username: "erin"}, apitest.TestPerson{Username: "frank"})
+	})
+	app := f.AppToken(f.purchases, token.ScopeReadWrite)
+	body, _ := json.Marshal(map[string]any{
+		"title": "Laptop for Alice, £1,200", "requestedBy": apitest.PersonID("alice"),
+		"steps": []any{
+			map[string]any{"approvers": []any{map[string]string{"person": apitest.PersonID("bob")}}},
+			map[string]any{"approvers": []any{map[string]string{"group": "finance"}}},
+			map[string]any{"approvers": []any{map[string]string{"person": apitest.PersonID("frank")}}},
+		},
+	})
+	w := f.Bearer("POST", "/api/approval-requests", string(body), app, nil)
+	if w.Code != http.StatusCreated {
+		t.Fatalf("create: %d %s", w.Code, w.Body)
+	}
+	r := apitest.Decode[approvalJSON](t, w)
+	decide := "/api/approval-requests/" + r.ID + "/decide"
+	if w := f.Do("POST", decide, `{"decision":"approve"}`, f.Session(apitest.PersonID("bob"))); w.Code != http.StatusOK {
+		t.Fatalf("bob approves: %d %s", w.Code, w.Body)
+	}
+
+	if w := f.Do("POST", decide, `{"decision":"approve"}`, f.Session(apitest.PersonID("frank"))); w.Code != http.StatusForbidden ||
+		apitest.Decode[apitest.Problem](t, w).Title != reasons.Msg(reasons.MsgApprovalNotYourTurn) {
+		t.Fatalf("frank on finance's step: %d %s", w.Code, w.Body)
+	}
+
+	finance := []*http.Cookie{f.Session(apitest.PersonID("carol"), "finance"), f.Session(apitest.PersonID("erin"), "finance")}
+	answers := make([]*httptest.ResponseRecorder, len(finance))
+	var wg sync.WaitGroup
+	for i, c := range finance {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			answers[i] = f.Do("POST", decide, `{"decision":"approve"}`, c)
+		}()
+	}
+	wg.Wait()
+	won, lost := answers[0], answers[1]
+	if won.Code != http.StatusOK {
+		won, lost = lost, won
+	}
+	if won.Code != http.StatusOK || lost.Code != http.StatusConflict {
+		t.Fatalf("answers %d %s and %d %s, want one 200 and one 409", answers[0].Code, answers[0].Body, answers[1].Code, answers[1].Body)
+	}
+	if got, want := apitest.Decode[apitest.Problem](t, lost).Title, reasons.Msg(reasons.MsgApprovalStepDecided, 3, 3); got != want {
+		t.Fatalf("the losing approver reads %q, want %q", got, want)
+	}
+
+	// Bob decided the first step, not finance's: still 403.
+	if w := f.Do("POST", decide, `{"decision":"approve"}`, f.Session(apitest.PersonID("bob"))); w.Code != http.StatusForbidden {
+		t.Fatalf("bob after the race: %d %s", w.Code, w.Body)
 	}
 }

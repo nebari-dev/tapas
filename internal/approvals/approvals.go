@@ -76,6 +76,9 @@ var (
 	// ErrNotYourTurn is a person named on the request but not on the step
 	// waiting for a decision.
 	ErrNotYourTurn = errors.New("approvals: not this person's step")
+	// ErrStepDecided is an approver of a step another approver decided
+	// first; the request is still pending, at a later step.
+	ErrStepDecided = errors.New("approvals: another approver decided this step first")
 	// ErrOwnRequest is the person the app named as asking: they may not
 	// decide their own request.
 	ErrOwnRequest = errors.New("approvals: the requester cannot decide")
@@ -474,6 +477,17 @@ func decidedAStep(r ApprovalRequest, who authz.Principal) bool {
 	return false
 }
 
+// lostAStep reports whether who is named on an earlier step of r that
+// someone else decided: they lost the race to decide it.
+func lostAStep(r ApprovalRequest, who authz.Principal) bool {
+	for _, st := range r.Steps[:r.Step] {
+		if names(st, who) && st.Decision != nil && st.Decision.By != who.ID {
+			return true
+		}
+	}
+	return false
+}
+
 // Decide records who's decision on request id's waiting step. who must be
 // named on that step and not be the requester; the request must still be
 // pending. The comment is optional. Decided by who, audited as them.
@@ -485,10 +499,13 @@ func (s *Service) Decide(ctx context.Context, who authz.Principal, id string, ap
 	if err != nil {
 		return ApprovalRequest{}, err
 	}
+	named := r.State == Pending && names(r.Steps[r.Step], who)
 	switch {
 	case r.State != Pending:
 		return r, ErrDone
-	case !names(r.Steps[r.Step], who):
+	case !named && lostAStep(r, who):
+		return r, ErrStepDecided
+	case !named:
 		return r, ErrNotYourTurn
 	case r.row.Requester == who.ID:
 		return r, ErrOwnRequest
@@ -529,7 +546,7 @@ func (s *Service) move(ctx context.Context, actor model.Actor, r ApprovalRequest
 		}
 		if cur.State == Pending {
 			// Another approver decided this step first.
-			return cur, ErrNotYourTurn
+			return cur, ErrStepDecided
 		}
 		return cur, ErrDone
 	}

@@ -219,6 +219,7 @@ const (
 	MsgApprovalStateExpired  MessageCode = "ApprovalStateExpired"
 	MsgApprovalStateCancel   MessageCode = "ApprovalStateCancelled"
 	MsgApprovalNotYourTurn   MessageCode = "ApprovalNotYourTurn"
+	MsgApprovalStepDecided   MessageCode = "ApprovalStepDecided" // args: the step now waiting, how many steps
 	MsgApprovalOwnRequest    MessageCode = "ApprovalOwnRequest"
 	MsgApprovalTooMany       MessageCode = "ApprovalTooMany"
 	MsgApprovalDecidedAStep  MessageCode = "ApprovalDecidedAStep"
@@ -742,6 +743,7 @@ var messages = map[MessageCode]string{
 	MsgApprovalStateExpired:  "left to expire",
 	MsgApprovalStateCancel:   "withdrawn by its app",
 	MsgApprovalNotYourTurn:   "This request is not waiting for your decision now.",
+	MsgApprovalStepDecided:   "Another approver decided this step first. The request is still pending, now at step %d of %d.",
 	MsgApprovalOwnRequest:    "You asked for this, so someone else decides it.",
 	MsgApprovalTooMany:       "Too many requests from this app, or from its owner's apps, wait for decisions. Withdraw some or wait for decisions.",
 	MsgApprovalDecidedAStep:  "You decided an earlier step of this request, so someone else decides this one.",
