@@ -19,6 +19,7 @@ import { Banner } from '../../components/Banner'
 import { Button } from '../../components/Button'
 import { Card } from '../../components/Card'
 import { Confirm } from '../../components/Confirm'
+import { ModelLabel } from '../../components/ModelLogo'
 import { ApiError, problemText } from '../../lib/http'
 import { keys, useMe } from '../../lib/queries'
 import { StartSteps } from '../apps/AppDetail'
@@ -592,7 +593,7 @@ export default function ChatSession({ id, first, onControls }: Props) {
               const said = m.role === 'user' ? rememberText(textOf(m)) : undefined
               return (
                 <Message key={m.id} from={m.role as 'user' | 'assistant'} className={saved.current.has(m.id) ? 'chat-saved' : undefined}>
-                  {changed.has(m.id) && <p className="msg-note model-note">Answered by {changed.get(m.id)}</p>}
+                  {changed.has(m.id) && <p className="msg-note model-note">Answered by <ModelLabel model={changed.get(m.id) ?? ''} /></p>}
                   <MessageContent>
                     <Parts message={m} streaming={streaming && m === last} newest={m === last} links={links} onFollowUp={controls.current.send} />
                   </MessageContent>

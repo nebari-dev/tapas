@@ -224,6 +224,8 @@ describe('AI settings', () => {
     renderApp('/settings/models')
     const list = await screen.findByRole('list', { name: 'Chat models' })
     expect(rows(list)).toEqual(['anthropic/claude-opus-5.5', 'moonshotai/kimi-k3'])
+    // Each model has its provider's logo before it.
+    for (const li of list.querySelectorAll('li')) expect(li.querySelector('.logo .mark')).not.toBeNull()
     // The provider says both take images: no box to tick.
     expect(await within(list).findAllByText('Sees images')).toHaveLength(2)
     expect(within(list).queryByRole('checkbox')).toBeNull()

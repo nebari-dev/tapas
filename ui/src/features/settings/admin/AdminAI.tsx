@@ -6,6 +6,7 @@ import { Button } from '../../../components/Button'
 import { Card } from '../../../components/Card'
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog'
 import { IconButton } from '../../../components/IconButton'
+import { ModelLabel } from '../../../components/ModelLogo'
 import { SearchSelect } from '../../../components/SearchSelect'
 import { Select } from '../../../components/Select'
 import { fieldErrors, problemText } from '../../../lib/http'
@@ -114,7 +115,9 @@ function ChatModels({ s }: { s: AiSettings }) {
                   onChange={() => makeDefault(r.id)}
                   aria-label={`Make ${r.id} the default`}
                 />
-                <span className="mono">{r.id}</span>
+                <span className="mono">
+                  <ModelLabel model={r.id} />
+                </span>
                 {i === 0 && <span className="muted small">Default</span>}
                 <span className="model-input small">
                   {word === undefined ? (
@@ -341,7 +344,7 @@ function ProviderCard({ s }: { s: AiSettings }) {
         <dt>API address</dt>
         <dd className="mono">{address || 'None'}</dd>
         <dt>Model</dt>
-        <dd className="mono">{s.model || 'None'}</dd>
+        <dd className="mono">{s.model ? <ModelLabel model={s.model} /> : 'None'}</dd>
         <dt>API key</dt>
         <dd>{keySummary(s)}</dd>
       </dl>
