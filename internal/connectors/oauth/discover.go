@@ -27,8 +27,9 @@ type endpoints struct {
 	// issuer names itself on the redirect when issParam (RFC 9207).
 	issuer   string
 	issParam bool
-	// resource is sent as RFC 8707's resource parameter: the MCP URL when
-	// the endpoints were discovered, "" for static ones.
+	// resource is sent as RFC 8707's resource parameter: the resource the
+	// MCP server's metadata named when the endpoints were discovered, ""
+	// for static ones.
 	resource string
 	// authMethods are the token endpoint's client authentication methods.
 	authMethods []string
@@ -58,9 +59,15 @@ func pinnedEndpoints(c connectors.Connector) (endpoints, error) {
 	if p == nil {
 		return endpoints{}, &connectors.OAuthError{Code: connectors.CodeDiscovery}
 	}
+	// A server pinned before the resource was kept on it was found with
+	// metadata naming exactly c.URL.
+	resource := p.Resource
+	if resource == "" {
+		resource = c.URL
+	}
 	return endpoints{
 		authorize: p.AuthorizeURL, token: p.TokenURL, revoke: p.RevokeURL, register: p.RegistrationURL,
-		issuer: p.Issuer, issParam: p.IssParameter, resource: c.URL, authMethods: p.TokenAuthMethods,
+		issuer: p.Issuer, issParam: p.IssParameter, resource: resource, authMethods: p.TokenAuthMethods,
 	}, nil
 }
 
@@ -136,8 +143,10 @@ func (s *Service) discovered(ctx context.Context, c connectors.Connector) (conne
 
 // discover finds the authorization server of the MCP server at mcpURL:
 // RFC 9728 metadata (from the WWW-Authenticate hint, else the well-known
-// paths) whose resource is exactly mcpURL, then the server's RFC 8414 or
-// OpenID metadata. A server without PKCE S256 is refused.
+// paths) whose resource covers mcpURL, then the server's RFC 8414 or
+// OpenID metadata. A server without PKCE S256 is refused. The resource the
+// metadata names is kept with the server and sent as RFC 8707's resource
+// parameter.
 func (s *Service) discover(ctx context.Context, mcpURL string) (connectors.AuthServer, error) {
 	ctx, cancel := context.WithTimeout(ctx, HTTPTimeout)
 	defer cancel()
@@ -166,24 +175,91 @@ func (s *Service) discover(ctx context.Context, mcpURL string) (connectors.AuthS
 		Issuer: asm.Issuer, AuthorizeURL: asm.AuthorizationEndpoint, TokenURL: asm.TokenEndpoint,
 		RevokeURL: asm.RevocationEndpoint, RegistrationURL: asm.RegistrationEndpoint,
 		IssParameter: asm.AuthorizationResponseIssParameterSupported, TokenAuthMethods: asm.TokenEndpointAuthMethodsSupported,
+		Resource: prm.Resource,
 	}, nil
 }
 
 // resourceMetadata is the RFC 9728 metadata of the MCP server at mcpURL,
-// or nil when none is found.
+// or nil when none is found. Its resource must cover mcpURL (covers):
+// metadata for mcpURL exactly is used first, else the first found for a
+// path above it.
 func (s *Service) resourceMetadata(ctx context.Context, mcpURL string) *oauthex.ProtectedResourceMetadata {
+	var above *oauthex.ProtectedResourceMetadata
 	for _, u := range s.metadataURLs(ctx, mcpURL) {
 		if connectors.CheckURL(u, s.c.InternalHosts) != nil {
 			continue
 		}
-		// The metadata's resource must be exactly mcpURL (RFC 9728 section
-		// 3.3), so a token is asked for the address it will be sent to.
 		var prm oauthex.ProtectedResourceMetadata
-		if found, err := s.getMetadata(ctx, u, &prm); err == nil && found && prm.Resource == mcpURL {
+		if found, err := s.getMetadata(ctx, u, &prm); err != nil || !found {
+			continue
+		}
+		switch covers(prm.Resource, mcpURL) {
+		case coversExactly:
 			return &prm
+		case coversAbove:
+			if above == nil {
+				above = &prm
+			}
 		}
 	}
-	return nil
+	return above
+}
+
+// coverage is how a protected resource's identifier relates to the MCP
+// address a token will be sent to.
+type coverage int
+
+const (
+	coversNot coverage = iota
+	coversAbove
+	coversExactly
+)
+
+// covers says whether resource identifies the MCP server at mcpURL.
+// RFC 9728 section 3.3 asks for exactly mcpURL; some servers name their
+// origin instead (Slack's metadata names https://mcp.slack.com for
+// https://mcp.slack.com/mcp), as the MCP SDKs accept. So resource also
+// covers mcpURL from above when it has the same scheme, host and port, no
+// user info, query or fragment, and a path that is mcpURL's path or whole
+// segments of it from the start: https://mcp.slack.com/m does not cover
+// https://mcp.slack.com/mcp, and a longer path or another host never
+// does. Paths with "." or ".." segments only match exactly.
+func covers(resource, mcpURL string) coverage {
+	if resource == mcpURL {
+		return coversExactly
+	}
+	if strings.ContainsAny(resource, "?#") {
+		return coversNot
+	}
+	r, err := url.Parse(resource)
+	if err != nil {
+		return coversNot
+	}
+	m, err := url.Parse(mcpURL)
+	if err != nil {
+		return coversNot
+	}
+	if r.Opaque != "" || r.User != nil || r.Scheme != m.Scheme || !strings.EqualFold(r.Host, m.Host) {
+		return coversNot
+	}
+	if dotSegments(r.Path) || dotSegments(m.Path) {
+		return coversNot
+	}
+	rp, mp := strings.TrimSuffix(r.Path, "/")+"/", strings.TrimSuffix(m.Path, "/")+"/"
+	if strings.HasPrefix(mp, rp) {
+		return coversAbove
+	}
+	return coversNot
+}
+
+// dotSegments says whether path has a "." or ".." segment.
+func dotSegments(path string) bool {
+	for seg := range strings.SplitSeq(path, "/") {
+		if seg == "." || seg == ".." {
+			return true
+		}
+	}
+	return false
 }
 
 // authServerMetadata is the RFC 8414 (or OpenID) metadata of issuer, from
@@ -297,9 +373,15 @@ func (s *Service) metadataURLs(ctx context.Context, mcpURL string) []string {
 	path := strings.TrimLeft(u.Path, "/")
 	u.Path = "/.well-known/oauth-protected-resource"
 	root := u.String()
+	// The hint may name a well-known address: each is read once.
 	if path != "" {
 		u.Path += "/" + path
-		out = append(out, u.String())
+		if !slices.Contains(out, u.String()) {
+			out = append(out, u.String())
+		}
 	}
-	return append(out, root)
+	if !slices.Contains(out, root) {
+		out = append(out, root)
+	}
+	return out
 }
