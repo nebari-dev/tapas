@@ -71,7 +71,7 @@ function DayRow({ item, selected, onSelect, onPreview }: { item: DayItem; select
             Scheduled workflow
           </span>
         </span>
-        {label && <span className={item.status === 'failed' ? 'today-row-pill' : `today-row-status${item.status === 'next' ? ' is-next' : ''}`}>{label}</span>}
+        {label && <span className={item.status === 'failed' ? 'today-row-pill' : 'today-row-status'}>{label}</span>}
       </button>
     </li>
   )

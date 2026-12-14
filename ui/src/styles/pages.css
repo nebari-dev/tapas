@@ -1006,7 +1006,8 @@ form[aria-label="Chat models"]{display:grid;gap:16px}
 .today-row-title{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:var(--fs-heading);line-height:22px;font-weight:600;color:var(--text)}
 .today-row-meta{display:inline-flex;align-items:center;gap:4px;font-size:var(--fs-3xs);line-height:16px;text-transform:uppercase;color:var(--text-2)}
 .today-row-status{flex:none;font-size:var(--fs-3xs);line-height:16px;font-weight:500;color:var(--text-2)}
-.today-row-status.is-next{color:var(--accent-text)}
+/* The status word is brand blue on the selected row only, as in the design. */
+.today-row.on .today-row-status{color:var(--accent-text)}
 .today-row-pill{flex:none;padding:1px 8px;border-radius:var(--radius-full);background:var(--err-soft);font-size:var(--fs-3xs);line-height:16px;font-weight:600;color:var(--err)}
 /* The reading pane stays level with the first row; only its words change. */
 .today-detail{align-self:start;min-width:0;padding-left:28px;border-left:2px solid var(--border-brand)}
