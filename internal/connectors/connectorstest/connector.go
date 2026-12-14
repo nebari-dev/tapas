@@ -44,7 +44,9 @@ type Connector struct {
 	hintPath   string
 	// metadata are the RFC 9728 documents it serves, by path, each naming
 	// the resource given; nil serves one at metadataPath naming URL.
-	metadata     map[string]string
+	metadata map[string]string
+	// broken are the metadata paths that answer 500.
+	broken       map[string]bool
 	bearers      []string
 	calls        []Call
 	lists        int
@@ -117,7 +119,12 @@ func (c *Connector) start(t *testing.T, as *AuthServer) {
 			c.mu.Lock()
 			advertised := c.advertised
 			resource, ok := c.documents()[r.URL.Path]
+			broken := c.broken[r.URL.Path]
 			c.mu.Unlock()
+			if broken {
+				http.Error(w, "broken", http.StatusInternalServerError)
+				return
+			}
 			if !ok {
 				http.NotFound(w, r)
 				return
@@ -310,6 +317,16 @@ func (c *Connector) PublishMetadata(path, resource string) {
 	} else {
 		c.metadata[path] = resource
 	}
+}
+
+// BreakMetadata makes the metadata at path answer 500 from now on.
+func (c *Connector) BreakMetadata(path string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.broken == nil {
+		c.broken = map[string]bool{}
+	}
+	c.broken[path] = true
 }
 
 // HintMetadata makes its 401 answers name the metadata at path on its own

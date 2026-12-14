@@ -105,7 +105,7 @@ func (s *Service) startEndpoints(ctx context.Context, actor model.Actor, c conne
 	if c.OAuth.Server.Moved {
 		return c, endpoints{}, connectors.ErrServerMoved
 	}
-	if found, err := s.discovered(ctx, c); err == nil && found.Issuer != c.OAuth.Server.Issuer {
+	if found, err := s.discovered(ctx, c); err == nil && moved(c, found) {
 		if err := s.c.Clients.ServerMoved(ctx, model.Actor{System: model.SystemGateway}, c); err != nil {
 			return c, endpoints{}, err
 		}
@@ -113,6 +113,17 @@ func (s *Service) startEndpoints(ctx context.Context, actor model.Actor, c conne
 	}
 	e, err := pinnedEndpoints(c)
 	return c, e, err
+}
+
+// moved says whether found, a fresh discovery for c, names another
+// authorization server or another resource than the one pinned on c. A
+// server pinned before the resource was kept with it has c.URL's.
+func moved(c connectors.Connector, found connectors.AuthServer) bool {
+	pinned := c.OAuth.Server.Resource
+	if pinned == "" {
+		pinned = c.URL
+	}
+	return found.Issuer != c.OAuth.Server.Issuer || found.Resource != pinned
 }
 
 // discovered is the authorization server c's MCP server names, kept for
@@ -180,27 +191,39 @@ func (s *Service) discover(ctx context.Context, mcpURL string) (connectors.AuthS
 }
 
 // resourceMetadata is the RFC 9728 metadata of the MCP server at mcpURL,
-// or nil when none is found. Its resource must cover mcpURL (covers):
-// metadata for mcpURL exactly is used first, else the first found for a
-// path above it.
+// or nil when none is found. Its resource must cover mcpURL (covers), and
+// metadata for mcpURL exactly is used first. A resource above mcpURL is
+// used only when read from its own well-known address (RFC 9728 section
+// 3.3), which only its origin's owner serves, so a document elsewhere on
+// the host (another tenant's, or one a hint names) cannot widen the
+// token's audience; and only when every other place answered, so a
+// failure never falls back to a broader resource.
 func (s *Service) resourceMetadata(ctx context.Context, mcpURL string) *oauthex.ProtectedResourceMetadata {
 	var above *oauthex.ProtectedResourceMetadata
+	failed := false
 	for _, u := range s.metadataURLs(ctx, mcpURL) {
 		if connectors.CheckURL(u, s.c.InternalHosts) != nil {
 			continue
 		}
 		var prm oauthex.ProtectedResourceMetadata
-		if found, err := s.getMetadata(ctx, u, &prm); err != nil || !found {
+		found, err := s.getMetadata(ctx, u, &prm)
+		if err != nil {
+			failed = true
+		}
+		if err != nil || !found {
 			continue
 		}
 		switch covers(prm.Resource, mcpURL) {
 		case coversExactly:
 			return &prm
 		case coversAbove:
-			if above == nil {
+			if above == nil && u == wellKnown(prm.Resource) {
 				above = &prm
 			}
 		}
+	}
+	if failed {
+		return nil
 	}
 	return above
 }
@@ -218,12 +241,14 @@ const (
 // covers says whether resource identifies the MCP server at mcpURL.
 // RFC 9728 section 3.3 asks for exactly mcpURL; some servers name their
 // origin instead (Slack's metadata names https://mcp.slack.com for
-// https://mcp.slack.com/mcp), as the MCP SDKs accept. So resource also
-// covers mcpURL from above when it has the same scheme, host and port, no
-// user info, query or fragment, and a path that is mcpURL's path or whole
-// segments of it from the start: https://mcp.slack.com/m does not cover
+// https://mcp.slack.com/mcp), as the MCP TypeScript SDK accepts. So
+// resource also covers mcpURL from above when it has the same scheme, host
+// and port, no user info, query or fragment, and a path that is mcpURL's
+// path or whole segments of it from the start, compared as written
+// (percent-encoded): https://mcp.slack.com/m does not cover
 // https://mcp.slack.com/mcp, and a longer path or another host never
-// does. Paths with "." or ".." segments only match exactly.
+// does. An mcpURL with a query, and paths with "." or ".." segments, only
+// match exactly.
 func covers(resource, mcpURL string) coverage {
 	if resource == mcpURL {
 		return coversExactly
@@ -239,17 +264,33 @@ func covers(resource, mcpURL string) coverage {
 	if err != nil {
 		return coversNot
 	}
-	if r.Opaque != "" || r.User != nil || r.Scheme != m.Scheme || !strings.EqualFold(r.Host, m.Host) {
+	if r.Opaque != "" || r.User != nil || m.RawQuery != "" || m.ForceQuery || r.Scheme != m.Scheme || !strings.EqualFold(r.Host, m.Host) {
 		return coversNot
 	}
 	if dotSegments(r.Path) || dotSegments(m.Path) {
 		return coversNot
 	}
-	rp, mp := strings.TrimSuffix(r.Path, "/")+"/", strings.TrimSuffix(m.Path, "/")+"/"
+	rp, mp := strings.TrimSuffix(r.EscapedPath(), "/")+"/", strings.TrimSuffix(m.EscapedPath(), "/")+"/"
 	if strings.HasPrefix(mp, rp) {
 		return coversAbove
 	}
 	return coversNot
+}
+
+// wellKnown is the RFC 9728 well-known address of the metadata of the
+// protected resource identified by resource: the well-known path inserted
+// between its host and its path. "" when resource does not parse.
+func wellKnown(resource string) string {
+	u, err := url.Parse(resource)
+	if err != nil {
+		return ""
+	}
+	path := strings.TrimLeft(u.Path, "/")
+	u.Path, u.RawPath, u.RawQuery, u.ForceQuery, u.Fragment = "/.well-known/oauth-protected-resource", "", "", false, ""
+	if path != "" {
+		u.Path += "/" + path
+	}
+	return u.String()
 }
 
 // dotSegments says whether path has a "." or ".." segment.
@@ -369,19 +410,12 @@ func (s *Service) metadataURLs(ctx context.Context, mcpURL string) []string {
 	if err != nil {
 		return out
 	}
-	u.RawQuery = ""
-	path := strings.TrimLeft(u.Path, "/")
-	u.Path = "/.well-known/oauth-protected-resource"
-	root := u.String()
+	u.Path, u.RawPath = "", ""
 	// The hint may name a well-known address: each is read once.
-	if path != "" {
-		u.Path += "/" + path
-		if !slices.Contains(out, u.String()) {
-			out = append(out, u.String())
+	for _, w := range []string{wellKnown(mcpURL), wellKnown(u.String())} {
+		if w != "" && !slices.Contains(out, w) {
+			out = append(out, w)
 		}
-	}
-	if !slices.Contains(out, root) {
-		out = append(out, root)
 	}
 	return out
 }
