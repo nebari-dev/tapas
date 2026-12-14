@@ -53,13 +53,13 @@ A regular app (not a chat or coding-agent app) can call the gateway's model endp
 | App's token is read-only | 403 `insufficient_scope` from `RequireUser` on the `POST` |
 | No platform model (AI off) | 503, as today |
 | `AppModels` read fails | the model call is refused (403) and the error logged; the app's other API calls are not affected |
-| Person mode (#202) before the rebase step below | The proxy admits the app, the credential source answers `ErrNoModelCaller`, the proxy answers 503: fails closed, never sends with another person's or the admin's key |
+| Person mode (#202) | The app's calls get its owner's credential and models (`ModelRequest`'s app case below), so the owner's spend limits and agent-access switch apply |
 
 ## How it lands with the #202 stack
 
-Built on `origin/main`, behind `ai.agent.apps` (off). It touches the stack's files only away from the stack's hunks, so it merges either way round; a trial `git merge` of this branch with `model-cost/23-model-proxy` is part of the check before each push. The one semantic step left after the stack merges (one small PR, or done here if this rebases after #242):
+Built on `origin/main`, behind `ai.agent.apps` (off). It touches the stack's files only away from the stack's hunks, so it merges either way round; a trial `git merge` of this branch with `model-cost/23-model-proxy` is part of the check before each push. The one semantic step left after the stack merges, done here once #242 was on `main`:
 
-- `authn.ModelRequest`, app case: admit `caps.Model || ViaAppModelToken(ctx)`; for an app-model call the tags are surface `app`, agent the template's `agent` (empty for most regular apps; #202 already says a template without `agent` tags no agent), instance `<namespace>/<object name>`; the person is the token's owner (A3). Spend limits and the agent-access switch are the owner's, by #202's rules.
+- `authn.ModelRequest`, app case: admit `caps.Model || ViaAppModelToken(ctx)`; for an app-model call the tags are surface `app`, agent `AgentCaps.Agent`, which is empty for a regular app (its caps are zero; #202 already says a caller without `agent` tags no agent), instance `<namespace>/<object name>`; the person is the token's owner (A3). Spend limits and the agent-access switch are the owner's, by #202's rules.
 
 ## Slices (each tested on its own, flag off by default)
 
