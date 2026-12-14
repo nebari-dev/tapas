@@ -1349,6 +1349,21 @@
           "allDay": {
             "type": "boolean"
           },
+          "attendeeCount": {
+            "description": "How many others are invited, all of them",
+            "format": "int64",
+            "type": "integer"
+          },
+          "attendees": {
+            "description": "The others invited, each by their name, else their address: not you, and not rooms booked for it. At most 20",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
           "end": {
             "description": "As start; for an all-day event the day after its last",
             "type": "string"
@@ -1358,6 +1373,10 @@
           },
           "link": {
             "description": "The event in Google Calendar",
+            "type": "string"
+          },
+          "location": {
+            "description": "Where it is, as its organizer wrote it: a room, an address or a link",
             "type": "string"
           },
           "rsvp": {
@@ -1386,7 +1405,9 @@
           "start",
           "end",
           "allDay",
-          "rsvp"
+          "rsvp",
+          "attendees",
+          "attendeeCount"
         ],
         "type": "object"
       },

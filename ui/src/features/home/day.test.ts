@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import type { JobView, RunView } from '../../api'
+import type { CalendarEvent, JobView, RunView } from '../../api'
 import { dayItems, firstSelected, scrollToShow, STATUS_LABEL, weekDays } from './day'
 
 // Thursday, December 3, 2026, at 10:00 local time.
@@ -34,7 +34,7 @@ describe('dayItems', () => {
       ],
       now,
     )
-    expect(items.map((i) => [i.job.name, i.status, i.at.getHours()])).toEqual([
+    expect(items.map((i) => [i.kind === 'run' && i.job.name, i.status, i.at.getHours()])).toEqual([
       ['broken', 'failed', 8],
       ['brief', 'done', 9],
       ['report', 'next', 12],
@@ -58,8 +58,66 @@ describe('dayItems', () => {
   it('shows a run going now as Running, and opens on the next run first', () => {
     const items = dayItems([job('live', { lastRun: run({ outcome: 'Running', startTime: at(3, 10) }) }), job('later', { nextRuns: [at(3, 14)] })], now)
     expect(items.map((i) => i.status)).toEqual(['running', 'next'])
-    expect(firstSelected(items)?.job.name).toBe('later')
-    expect(firstSelected(items.slice(0, 1))?.job.name).toBe('live')
+    expect(firstSelected(items)?.key).toBe('later:next')
+    expect(firstSelected(items.slice(0, 1))?.key).toBe('live:r1')
+  })
+})
+
+const atMin = (d: number, h: number, m = 0) => new Date(2026, 11, d, h, m).toISOString()
+
+function meeting(id: string, from: [number, number], to: [number, number], over: Partial<CalendarEvent> = {}): CalendarEvent {
+  return { id, title: id, start: atMin(3, ...from), end: atMin(3, ...to), allDay: false, rsvp: 'going', attendees: [], attendeeCount: 0, ...over }
+}
+
+describe('dayItems with meetings', () => {
+  it('lists meetings and runs together by time, each kind for what it is', () => {
+    const items = dayItems(
+      [job('brief', { lastRun: run({ scheduledTime: at(3, 9) }) }), job('sync', { nextRuns: [at(3, 15)] })],
+      now,
+      [meeting('standup', [9, 30], [9, 45]), meeting('review', [13, 0], [14, 0])],
+    )
+    expect(items.map((i) => [i.kind, i.kind === 'meeting' ? i.event.id : i.job.name, i.status])).toEqual([
+      ['run', 'brief', 'done'],
+      ['meeting', 'standup', 'done'],
+      ['meeting', 'review', 'next'],
+      ['run', 'sync', 'later'],
+    ])
+  })
+
+  it('marks every item that starts next at the same time as Next, but never a declined meeting', () => {
+    const items = dayItems([job('sync', { nextRuns: [at(3, 11)] })], now, [
+      meeting('pipeline', [11, 0], [11, 30]),
+      meeting('halcyon', [11, 0], [12, 0], { rsvp: 'maybe' }),
+      meeting('skipped', [10, 30], [11, 0], { rsvp: 'declined' }),
+      meeting('later', [15, 0], [16, 0]),
+    ])
+    const status = Object.fromEntries(items.map((i) => [i.kind === 'meeting' ? i.event.id : i.job.name, i.status]))
+    expect(status).toEqual({ skipped: 'later', pipeline: 'next', halcyon: 'next', sync: 'next', later: 'later' })
+  })
+
+  it('shows a meeting going on now as now, and opens on it when nothing is next', () => {
+    const items = dayItems([], now, [meeting('earlier', [8, 0], [9, 0]), meeting('call', [9, 30], [10, 30])])
+    expect(items.map((i) => i.status)).toEqual(['done', 'now'])
+    expect(firstSelected(items)?.key).toBe(items[1].key)
+  })
+
+  it('marks overlapping meetings as a clash, unless declined, and never a run', () => {
+    const items = dayItems([job('sync', { nextRuns: [at(3, 11)] })], now, [
+      meeting('pipeline', [11, 0], [11, 30]),
+      meeting('halcyon', [11, 15], [12, 0]),
+      meeting('lunch', [11, 0], [12, 0], { rsvp: 'declined' }),
+      meeting('after', [12, 0], [12, 30]),
+    ])
+    const clash = Object.fromEntries(items.map((i) => [i.kind === 'meeting' ? i.event.id : i.job.name, i.kind === 'meeting' && i.clash]))
+    expect(clash).toEqual({ pipeline: true, halcyon: true, lunch: false, sync: false, after: false })
+  })
+
+  it('leaves out all-day events and other days', () => {
+    const items = dayItems([], now, [
+      { ...meeting('holiday', [0, 0], [0, 0]), allDay: true, start: '2026-12-03', end: '2026-12-04' },
+      { ...meeting('tomorrow', [9, 0], [10, 0]), start: atMin(4, 9), end: atMin(4, 10) },
+    ])
+    expect(items).toEqual([])
   })
 })
 

@@ -48,6 +48,29 @@ import {
   ws,
 } from '../src/test/fixtures'
 
+// Today's meetings, relative to the clock, as the calendar route serves them:
+// one over, two that clash at the next hour, a maybe, a declined one and an
+// all-day event Home leaves out.
+function todayMeetings() {
+  const at = (h: number, m = 0) => {
+    const d = new Date()
+    d.setHours(Math.min(23, Math.max(0, h)), m, 0, 0)
+    return d.toISOString()
+  }
+  const now = new Date().getHours()
+  const day = new Date().toISOString().slice(0, 10)
+  const meet = (id: string, title: string, from: number, to: number, over: object = {}) => ({
+    id, title, start: at(from), end: at(to), allDay: false, rsvp: 'going', link: `https://calendar.google.com/calendar/event?eid=${id}`, attendees: [], attendeeCount: 0, ...over,
+  })
+  return [
+    { ...meet('holiday', 'Team offsite week', 0, 0), allDay: true, start: day, end: day },
+    meet('standup', 'Standup', now - 1, now - 1, { attendees: ['Bob Ruiz', 'Carol Diaz', 'Dev Patel'], attendeeCount: 3 }),
+    meet('roadmap', 'Roadmap sync', now + 1, now + 2, { attendees: ['Bob Ruiz', 'Carol Diaz'], attendeeCount: 6, location: 'Room 4 / meet.google.com/abc-defg-hij' }),
+    meet('halcyon', 'Halcyon rate review', now + 1, now + 2, { rsvp: 'maybe', attendees: ['Halcyon finance'], attendeeCount: 1 }),
+    meet('lunch', 'Lunch & learn', now + 3, now + 4, { rsvp: 'declined', location: 'Cafeteria' }),
+  ].map((e) => (e.id === 'standup' ? { ...e, end: at(now - 1, 15) } : e))
+}
+
 // Workflows that run today, relative to the clock, so Home's "Today" has rows.
 function todayJobs() {
   const hour = (h: number) => {
@@ -1845,6 +1868,14 @@ window.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
     return reply(204, null)
   }
   if (key === 'GET /api/engines') return reply(200, { items: engines })
+  // ?calendar=none: no Google Calendar connected; ?calendar=off: none to read.
+  if (key === 'GET /api/calendar/events') {
+    const cal = aiParams.get('calendar')
+    const empty = { events: [], incomplete: false, withheld: [], unasked: [] }
+    if (cal === 'none') return reply(200, { ...empty, state: 'not_connected', connector: 'Google Calendar', connectUrl: `${url.origin}/settings/connections`, message: 'Connect Google Calendar to read it.' })
+    if (cal === 'off') return reply(200, { ...empty, state: 'off', message: 'There is no calendar to read.' })
+    return reply(200, { ...empty, state: 'ok', connector: 'Google Calendar', events: todayMeetings() })
+  }
   if (key === 'POST /api/jobs') return reply(201, printTimeDetail)
   // ?jobs=none: no workflows, for Home's empty "Today".
   if (key === 'GET /api/jobs') return reply(200, { items: aiParams.get('jobs') === 'none' ? [] : [weeklyView, printTimeDetail, ...Object.values(grantJobs), ...todayJobs()] })
