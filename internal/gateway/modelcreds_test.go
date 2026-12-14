@@ -760,3 +760,89 @@ func TestJobTokensReachTheModelProxyOnlyInPersonMode(t *testing.T) {
 		})
 	}
 }
+
+// When the broker refuses and the person's agent access cannot be read,
+// the call answers unavailable (above) and the cause is logged once at
+// Warn, naming the person and the store's error, never a token, so an
+// operator can see why people get "cannot be checked right now".
+func TestModelCredentialsLogTheUnknownAccessCause(t *testing.T) {
+	f := newModelCredsFixture(t)
+	creds := gateway.ModelCredentials{Tokens: statusDown{}, Service: modelService, Source: f.source, Default: modelPlatform}
+	for _, tc := range []struct {
+		name string
+		get  func(ctx context.Context) error
+	}{
+		{name: "For", get: func(ctx context.Context) error { _, err := creds.For(ctx, "explain"); return err }},
+		{name: "ForAgent", get: func(ctx context.Context) error { _, err := creds.ForAgent(ctx); return err }},
+		{name: "Models", get: func(ctx context.Context) error {
+			_, err := creds.Models(ctx, apitest.LocalAlice())
+			return err
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			logs := captureModelLogs(t)
+			f.do(byApp("coder"), func(ctx context.Context) {
+				if err := tc.get(ctx); !errors.Is(err, provider.ErrUnavailable) {
+					t.Errorf("%v does not wrap ErrUnavailable", err)
+				}
+			})
+			var lines []string
+			for _, l := range strings.Split(logs.String(), "\n") {
+				if strings.Contains(l, "ai.access_check_failed") {
+					lines = append(lines, l)
+				}
+			}
+			if len(lines) != 1 || !strings.Contains(lines[0], "level=WARN") || !strings.Contains(lines[0], "database down") || !strings.Contains(lines[0], apitest.LocalAlice()) {
+				t.Fatalf("log lines %q, want one Warn naming alice and the cause", lines)
+			}
+			if strings.Contains(logs.String(), "model-token-") || strings.Contains(logs.String(), "off-alice") {
+				t.Fatal("a token was logged")
+			}
+		})
+	}
+}
+
+// Models (GET /models in person mode) asks the broker before it reads the
+// person's list, as For and ForAgent do: a person whose access is off or
+// blocked gets that answer, not their list, and a broker that cannot mint
+// is unavailable. A signed-in person gets their list.
+func TestModelCredentialsModelsAskTheBrokerFirst(t *testing.T) {
+	ctx := context.Background()
+	for _, tc := range []struct {
+		name   string
+		before func(f *modelCredsFixture)
+		want   error // nil: the list
+	}{
+		{name: "signed in", before: func(*modelCredsFixture) {}},
+		{name: "self-revoked", before: func(f *modelCredsFixture) {
+			if err := f.broker.Revoke(ctx, model.Actor{Person: apitest.LocalAlice()}, apitest.LocalAlice()); err != nil {
+				t.Fatal(err)
+			}
+		}, want: provider.ErrAccessOff},
+		{name: "blocked", before: func(f *modelCredsFixture) {
+			if err := f.broker.Block(ctx, model.Actor{Person: apitest.LocalAlice()}, apitest.LocalAlice()); err != nil {
+				t.Fatal(err)
+			}
+		}, want: provider.ErrAccessBlocked},
+		{name: "the provider cannot mint", before: func(f *modelCredsFixture) { f.minter.fail(authprovider.ErrUnavailable) }, want: provider.ErrUnavailable},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newModelCredsFixture(t)
+			tc.before(f)
+			var (
+				list []string
+				err  error
+			)
+			f.do(byApp("coder"), func(ctx context.Context) { list, err = f.creds.Models(ctx, apitest.LocalAlice()) })
+			if tc.want == nil {
+				if err != nil || !slices.Equal(list, []string{"gpt-4o", modelPlatform}) {
+					t.Fatalf("Models = %v, %v", list, err)
+				}
+				return
+			}
+			if !errors.Is(err, tc.want) || list != nil {
+				t.Fatalf("Models = %v, %v; want no list and %v", list, err, tc.want)
+			}
+		})
+	}
+}

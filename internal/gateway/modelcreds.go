@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 
 	"github.com/nebari-dev/javo/internal/ai/provider"
 	"github.com/nebari-dev/javo/internal/gateway/agenttoken"
@@ -35,7 +36,8 @@ var errNotRequestsPerson = errors.New("model list: not the request's person")
 // person's token for the model service from the agent token broker, the
 // call's usage tags, and the person's model from their stored list. It is
 // ai.Service.Credentials (For) and agentproxy.Proxy.Credentials and Models
-// (ForAgent, Models). It never logs and never puts the token in an error.
+// (ForAgent, Models). It never puts the token in an error, and logs only
+// a failed read of a person's agent access (refusal).
 type modelCredentials struct {
 	Tokens  personmodels.Tokens
 	Service string
@@ -84,7 +86,10 @@ func (m modelCredentials) ForAgent(ctx context.Context) (provider.Credential, er
 // (Proxy.Models), by personmodels.Allowed: their stored list without hidden
 // ids, the one platform default when none is stored and it is not hidden,
 // and an empty list otherwise. It never calls the key manager. person must
-// be the request's own person (errNotRequestsPerson).
+// be the request's own person (errNotRequestsPerson). It asks the broker
+// first, as credential does, so a person whose access is off or blocked
+// gets that answer (the same errors as ForAgent) and starts no model list
+// refresh.
 func (m modelCredentials) Models(ctx context.Context, person string) ([]string, error) {
 	r, _, err := authn.ModelRequest(ctx, m.Service)
 	if err != nil {
@@ -92,6 +97,11 @@ func (m modelCredentials) Models(ctx context.Context, person string) ([]string, 
 	}
 	if r.Person != person {
 		return nil, errNotRequestsPerson
+	}
+	if issued, err := m.Tokens.Token(ctx, r); err != nil {
+		return nil, m.refusal(ctx, r.Person, err)
+	} else if issued.Token == "" {
+		return nil, fmt.Errorf("model list: the broker issued an empty token: %w", provider.ErrUnavailable)
 	}
 	list, found, err := m.Source.For(ctx, r)
 	if err != nil {
@@ -136,7 +146,10 @@ func (m modelCredentials) refusal(ctx context.Context, person string, err error)
 		case serr != nil:
 			// Whether an admin blocked them is not known, so neither text
 			// is right: answer as unavailable, and leave ErrSignInAgain out
-			// so no consumer tells a blocked person to sign in again.
+			// so no consumer tells a blocked person to sign in again. The
+			// cause is logged here, the one place that knows it; it is a
+			// store error and carries no token.
+			slog.Warn("ai.access_check_failed", "user", person, "err", serr)
 			return fmt.Errorf("model credentials: %w: reading agent access: %w", provider.ErrUnavailable, serr)
 		case st.Blocked:
 			return fmt.Errorf("model credentials: %w: %w", provider.ErrAccessBlocked, err)
