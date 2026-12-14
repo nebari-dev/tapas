@@ -509,6 +509,7 @@ a.btn{text-decoration:none}
 /* Settings, Memories: the count and, on a long list, the filter above it */
 .mem-bar{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
 .mem-filter{max-width:280px;padding:7px 12px;font-size:var(--fs-sm)}
+.mem-pager{display:flex;align-items:center;justify-content:flex-end;gap:8px}
 .sec-row-full{grid-column:1/-1}
 .sec-edit{max-width:640px}
 .sec-edit .field{margin-bottom:0}

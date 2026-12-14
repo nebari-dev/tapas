@@ -1,4 +1,4 @@
-import { Trash2 } from 'lucide-react'
+import { ChevronLeft, ChevronRight, Trash2 } from 'lucide-react'
 import { useId, useRef, useState } from 'react'
 import type { MemoryView } from '../../api'
 import { Banner } from '../../components/Banner'
@@ -15,6 +15,9 @@ const HINT = 'Tell pi or a coding agent "remember that ..." to add one.'
 
 /** From this many memories on, the list gets a filter. */
 const FILTER_FROM = 8
+
+/** Memories a page; a longer list gets Previous and Next. */
+const PAGE_SIZE = 10
 
 /** Whether both times fall on the same day as the list shows it. */
 const sameDay = (a: string, b: string) => day(a) === day(b)
@@ -78,11 +81,26 @@ export function Memories() {
   // On their own key a person's agents never reach the platform's memory.
   const own = useAgentStatus().data?.mode === 'own'
   const [query, setQuery] = useState('')
+  const [page, setPage] = useState(0)
   const filterId = useId()
   const list = memories.data ?? []
   const q = query.trim().toLowerCase()
   const shown = q ? list.filter((m) => m.text.toLowerCase().includes(q)) : list
   const filtering = list.length >= FILTER_FROM
+  const pages = Math.max(1, Math.ceil(shown.length / PAGE_SIZE))
+  // A delete or a filter can leave fewer pages than the one open.
+  const at = Math.min(page, pages - 1)
+  const first = at * PAGE_SIZE
+  const onPage = shown.slice(first, first + PAGE_SIZE)
+  const range = `${first + 1}–${first + onPage.length}`
+  const count =
+    pages > 1
+      ? q
+        ? `${range} of ${shown.length} matching, ${list.length} memories`
+        : `${range} of ${list.length} memories`
+      : q
+        ? `${shown.length} of ${list.length} memories`
+        : `${list.length} ${list.length === 1 ? 'memory' : 'memories'}`
   return (
     <SettingsPage
       label="Memories"
@@ -106,27 +124,48 @@ export function Memories() {
         <div className="stack-sm">
           <div className="mem-bar">
             <span className="muted small" role="status">
-              {q ? `${shown.length} of ${list.length} memories` : `${list.length} ${list.length === 1 ? 'memory' : 'memories'}`}
+              {count}
             </span>
             {filtering && (
               <>
                 <label htmlFor={filterId} className="sr-only">
                   Filter memories
                 </label>
-                <input id={filterId} type="search" className="input mem-filter" placeholder="Filter memories" value={query} onChange={(e) => setQuery(e.target.value)} />
+                <input
+                  id={filterId}
+                  type="search"
+                  className="input mem-filter"
+                  placeholder="Filter memories"
+                  value={query}
+                  onChange={(e) => {
+                    setQuery(e.target.value)
+                    setPage(0)
+                  }}
+                />
               </>
             )}
           </div>
           {shown.length === 0 ? (
             <p className="muted tight">No memory matches "{query.trim()}".</p>
           ) : (
-            <Card>
-              <ul className="tok-list" aria-label="Memories">
-                {shown.map((m) => (
-                  <MemoryRow key={m.id} m={m} />
-                ))}
-              </ul>
-            </Card>
+            <>
+              <Card>
+                <ul className="tok-list" aria-label="Memories">
+                  {onPage.map((m) => (
+                    <MemoryRow key={m.id} m={m} />
+                  ))}
+                </ul>
+              </Card>
+              {pages > 1 && (
+                <nav className="mem-pager" aria-label="Memory pages">
+                  <Button size="sm" variant="ghost" icon={ChevronLeft} aria-label="Previous page" disabled={at === 0} onClick={() => setPage(at - 1)} />
+                  <span className="muted small">
+                    Page {at + 1} of {pages}
+                  </span>
+                  <Button size="sm" variant="ghost" icon={ChevronRight} aria-label="Next page" disabled={at === pages - 1} onClick={() => setPage(at + 1)} />
+                </nav>
+              )}
+            </>
           )}
         </div>
       )}
