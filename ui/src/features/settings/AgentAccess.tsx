@@ -1,9 +1,10 @@
 import { Power } from 'lucide-react'
-import { useId, useState } from 'react'
+import { useState } from 'react'
 import { Button } from '../../components/Button'
 import { Card } from '../../components/Card'
 import { Confirm } from '../../components/Confirm'
 import { useAgentAccess, useRevokeAgentAccess } from '../../lib/queries'
+import { SettingsSection } from './SettingsPage'
 
 const DAY = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })
 
@@ -22,13 +23,11 @@ export function AgentAccess() {
   const q = useAgentAccess()
   const revoke = useRevokeAgentAccess()
   const [asking, setAsking] = useState(false)
-  const head = useId()
   const s = q.data
   if (!s?.enabled) return null
   return (
-    <section className="section" aria-labelledby={head}>
-      <h2 id={head}>Agents acting for you</h2>
-      <Card className="pad">
+    <SettingsSection part="trust" title="Agents acting for you">
+      <Card className="pad stack-sm">
         {s.blocked ? (
           <p className="tight">An admin turned off agent access for you. Ask them if you need it back.</p>
         ) : s.active ? (
@@ -65,6 +64,6 @@ export function AgentAccess() {
           onCancel={() => setAsking(false)}
         />
       )}
-    </section>
+    </SettingsSection>
   )
 }

@@ -13,6 +13,7 @@ import { Switch } from '../../../components/Switch'
 import { problemText } from '../../../lib/http'
 import { PolicyFlow, RegoSource } from './PolicyFlow'
 import { useConnectorPolicies, useConnectors, useIsAdmin, useTryConnectorPolicy } from './queries'
+import { SettingsPage } from '../SettingsPage'
 
 type Effect = PolicyDecision['effect']
 
@@ -33,22 +34,21 @@ function EffectTag({ effect }: { effect: Effect }) {
 function LoadState({ set }: { set: PolicySet }) {
   if (!set.revision) {
     return (
-      <div className="section-sm">
-        <Banner tone="err" title="No rules have loaded, so every connector call is blocked.">
-          {set.failed ? <pre className="policy-error">{set.failed.error}</pre> : 'The gateway found no rule files to load.'}
-        </Banner>
-      </div>
+      <Banner tone="err" title="No rules have loaded, so every connector call is blocked.">
+        {set.failed ? <pre className="policy-error">{set.failed.error}</pre> : 'The gateway found no rule files to load.'}
+      </Banner>
     )
   }
   if (!set.failed) return null
   return (
-    <div className="section-sm">
-      <Banner tone="warn" title="A newer version of the rules did not load. The rules below still apply.">
-        <pre className="policy-error">{set.failed.error}</pre>
-      </Banner>
-    </div>
+    <Banner tone="warn" title="A newer version of the rules did not load. The rules below still apply.">
+      <pre className="policy-error">{set.failed.error}</pre>
+    </Banner>
   )
 }
+
+const INTRO =
+  "Every connector call an agent makes is checked against these rules first. A rule can block the call or hold it for a person to approve. They are Rego files in the platform's policy ConfigMap: change them there."
 
 /**
  * Settings, Policies (platform admins): the rules the gateway checks every
@@ -59,27 +59,27 @@ export function AdminPolicies() {
   const admin = useIsAdmin()
   const q = useConnectorPolicies(admin)
   if (!admin) return null
-  if (q.isError) return <Banner tone="err" title={problemText(q.error)} />
-  if (!q.data) return <div className="muted">Loading</div>
+  if (q.isError)
+    return (
+      <SettingsPage label="Policies" intro={INTRO}>
+        <Banner tone="err" title={problemText(q.error)} />
+      </SettingsPage>
+    )
+  if (!q.data)
+    return (
+      <SettingsPage label="Policies" intro={INTRO}>
+        <div className="muted">Loading</div>
+      </SettingsPage>
+    )
   const set = q.data
   const rules = set.rules ?? []
   return (
-    <section className="section" aria-label="Policies">
-      <div className="section-head tok-head">
-        <p className="sub tok-intro">
-          Every connector call an agent makes is checked against these rules first. A rule can block the call or hold it for a person to approve. They
-          are Rego files in the platform's policy ConfigMap: change them there.
-        </p>
-      </div>
+    <SettingsPage label="Policies" intro={INTRO}>
       <LoadState set={set} />
       {rules.length === 0 ? (
-        set.revision && (
-          <div className="section-sm">
-            <EmptyState title="No rules" body="The loaded files have no deny or require_approval rule, so every call is allowed." />
-          </div>
-        )
+        set.revision && <EmptyState title="No rules" body="The loaded files have no deny or require_approval rule, so every call is allowed." />
       ) : (
-        <div className="section-sm card atable-wrap">
+        <div className="card atable-wrap">
           <table className="atable">
             <caption className="sr-only">Policies</caption>
             <thead>
@@ -112,8 +112,8 @@ export function AdminPolicies() {
           </table>
         </div>
       )}
-      {set.revision && <p className="faint small">Revision {set.revision}</p>}
-    </section>
+      {set.revision && <p className="faint small tight">Revision {set.revision}</p>}
+    </SettingsPage>
   )
 }
 
@@ -132,8 +132,18 @@ export function AdminPolicy() {
     setTried(undefined)
   }
   if (!admin) return null
-  if (q.isError) return <Banner tone="err" title={problemText(q.error)} />
-  if (!q.data) return <div className="muted">Loading</div>
+  if (q.isError)
+    return (
+      <SettingsPage label="Policy">
+        <Banner tone="err" title={problemText(q.error)} />
+      </SettingsPage>
+    )
+  if (!q.data)
+    return (
+      <SettingsPage label="Policy">
+        <div className="muted">Loading</div>
+      </SettingsPage>
+    )
   const rule = q.data.rules?.find((r) => r.id === id)
   const back = (
     <Link to="/settings/policies" className="policy-back">
@@ -142,12 +152,12 @@ export function AdminPolicy() {
   )
   if (!rule) {
     return (
-      <section className="section" aria-label="Policy">
+      <SettingsPage label="Policy">
         {back}
         <Banner tone="warn" title="This rule is not in the loaded rules any more.">
           Its file may have changed. Find it again in the list.
         </Banner>
-      </section>
+      </SettingsPage>
     )
   }
   const connectors = rule.connectors ?? []
@@ -155,7 +165,7 @@ export function AdminPolicy() {
   const logo = connectors.length === 1 ? known(connectors[0])?.catalogId : undefined
   const file = q.data.files?.find((f) => f.name === rule.file)
   return (
-    <section className="section policy" aria-labelledby="policy-title">
+    <section className="section settings-page policy" aria-labelledby="policy-title">
       {back}
       <div className="policy-head">
         <span className="policy-mark" aria-hidden="true">
@@ -172,12 +182,12 @@ export function AdminPolicy() {
           </p>
         </div>
       </div>
-      <Card className="pad section-sm">
+      <Card className="pad">
         <h3 className="card-h">How it decides</h3>
         <PolicyFlow rule={rule} connectorName={(slug) => known(slug)?.name ?? slug} trace={tried?.trace ?? undefined} run={runs} />
         <TryCall key={rule.id} rule={rule} rules={q.data.rules ?? []} onResult={(d) => (setTried(d), setRuns((n) => n + 1))} result={tried} />
       </Card>
-      <Card className="pad section-sm">
+      <Card className="pad">
         <h3 className="card-h">Rego</h3>
         <RegoSource source={file?.source ?? rule.source} label={`Rego of ${rule.title}`} />
       </Card>

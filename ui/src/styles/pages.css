@@ -470,9 +470,6 @@ a.btn{text-decoration:none}
 .stop-wrap{position:relative;display:inline-flex}
 /* In a card or row the question opens under the button, above the cards around it. */
 /* Settings: API tokens. */
-.tok-head{align-items:center;flex-wrap:wrap;margin-bottom:6px}
-.tok-head .right{flex-wrap:wrap;justify-content:flex-end}
-.tok-intro code{white-space:nowrap}
 .tok-list{list-style:none;margin:0;padding:0}
 .tok-row{display:grid;grid-template-columns:minmax(0,1fr) auto auto;align-items:center;gap:10px 28px;padding:14px 18px;border-bottom:1px solid var(--border)}
 .tok-row:last-child{border-bottom:none}
@@ -493,7 +490,7 @@ a.btn{text-decoration:none}
 .tok-secret-row{display:flex;align-items:center;gap:10px}
 .tok-secret-val{flex:1;min-width:0;padding:10px 12px;border-radius:var(--radius-lg);background:var(--surface);border:1px solid var(--border-strong);color:var(--text);font-size:var(--fs-sm);overflow-wrap:anywhere;user-select:all}
 @media (max-width:760px){
-  .tok-head .right{margin-left:0;width:100%;justify-content:flex-start}
+  .settings-intro .right{margin-left:0;width:100%;justify-content:flex-start}
   .tok-row{grid-template-columns:minmax(0,1fr) auto;padding:12px 14px}
   .tok-facts{grid-column:1/-1;grid-row:2;grid-template-columns:repeat(3,minmax(0,1fr));gap:2px 12px}
   .tok-facts dd{white-space:normal}
@@ -510,7 +507,7 @@ a.btn{text-decoration:none}
 .sec-facts dd{white-space:normal;max-width:240px;overflow-wrap:anywhere}
 .sec-act{gap:8px;flex-wrap:nowrap}
 /* Settings, Memories: the count and, on a long list, the filter above it */
-.mem-bar{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:10px}
+.mem-bar{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
 .mem-filter{max-width:280px;padding:7px 12px;font-size:var(--fs-sm)}
 .sec-row-full{grid-column:1/-1}
 .sec-edit{max-width:640px}
@@ -915,7 +912,20 @@ form[aria-label="Chat models"]{display:grid;gap:16px}
 /* Settings > Models: the provider's form, in a dialog wide enough for an API address. */
 .provider-head{align-items:center;justify-content:space-between;margin-bottom:8px}
 .provider-head .card-h{margin:0}
-/* Settings > Models: both cards share one layout, title then description then content, at full width. */
+/* Settings pages (features/settings/SettingsPage.tsx): one intro line with the page's actions, blocks 20px apart,
+   titled sections 36px apart, and card titles in one size. */
+.settings-page{display:flex;flex-direction:column;gap:20px;min-width:0}
+.stack-sm{display:flex;flex-direction:column;gap:12px;min-width:0}
+.settings-intro{display:flex;align-items:center;flex-wrap:wrap;gap:12px}
+.settings-intro .sub{flex:1 1 320px;min-width:0}
+.settings-intro .sub code{white-space:nowrap}
+.settings-intro .right{margin-left:auto;flex-wrap:wrap;justify-content:flex-end}
+.settings-section{display:flex;flex-direction:column;gap:12px;min-width:0}
+.settings-page>.settings-section:not(:first-child){margin-top:16px}
+.settings-section-head{display:flex;align-items:center;flex-wrap:wrap;gap:12px}
+.settings-section-head .right{margin-left:auto}
+.settings-page .policy-back{margin:0;align-self:flex-start}
+.settings-page .card-h{font-size:var(--fs-md);line-height:22px;font-weight:600}
 .card-sub{margin:-6px 0 16px}
 .models-form{display:flex;flex-direction:column;gap:16px}
 .models-form .field{margin:0;max-width:640px}

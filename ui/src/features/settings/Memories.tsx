@@ -9,6 +9,7 @@ import { EmptyState } from '../../components/EmptyState'
 import { ApiError, problemText } from '../../lib/http'
 import { useDeleteMemory, useMemories } from '../../lib/queries'
 import { useAgentStatus } from '../ai/ai'
+import { SettingsPage } from './SettingsPage'
 
 const HINT = 'Tell an agent "remember that ..." to add one.'
 
@@ -83,54 +84,50 @@ export function Memories() {
   const shown = q ? list.filter((m) => m.text.toLowerCase().includes(q)) : list
   const filtering = list.length >= FILTER_FROM
   return (
-    <section className="section" aria-label="Memories">
-      <div className="section-head tok-head">
-        <p className="sub tok-intro">
-          What your coding agents remember about you. They pick up lasting things you tell them, such as your role, the tools you prefer and the projects you work on, and use them in later
-          conversations. {HINT}
-        </p>
-      </div>
-      {own && !memories.isError && (
-        <div className="section-sm">
-          <Banner tone="info" title="Your agents run on your own key, so they do not use or add memories." />
+    <SettingsPage
+      label="Memories"
+      intro={
+        <>
+          What your coding agents remember about you. They pick up lasting things you tell them, such as your role, the tools you prefer and
+          the projects you work on, and use them in later conversations. {HINT}
+        </>
+      }
+    >
+      {own && !memories.isError && <Banner tone="info" title="Your agents run on your own key, so they do not use or add memories." />}
+      {memories.isError ? (
+        <Banner tone={memories.error instanceof ApiError && memories.error.status === 404 ? 'info' : 'err'} title={problemText(memories.error)} />
+      ) : memories.isPending ? (
+        <div className="muted">Loading</div>
+      ) : list.length === 0 ? (
+        <EmptyState title="Nothing remembered yet." body={HINT} />
+      ) : (
+        <div className="stack-sm">
+          <div className="mem-bar">
+            <span className="muted small" role="status">
+              {q ? `${shown.length} of ${list.length} memories` : `${list.length} ${list.length === 1 ? 'memory' : 'memories'}`}
+            </span>
+            {filtering && (
+              <>
+                <label htmlFor={filterId} className="sr-only">
+                  Filter memories
+                </label>
+                <input id={filterId} type="search" className="input mem-filter" placeholder="Filter memories" value={query} onChange={(e) => setQuery(e.target.value)} />
+              </>
+            )}
+          </div>
+          {shown.length === 0 ? (
+            <p className="muted tight">No memory matches "{query.trim()}".</p>
+          ) : (
+            <Card>
+              <ul className="tok-list" aria-label="Memories">
+                {shown.map((m) => (
+                  <MemoryRow key={m.id} m={m} />
+                ))}
+              </ul>
+            </Card>
+          )}
         </div>
       )}
-      <div className="section-sm">
-        {memories.isError ? (
-          <Banner tone={memories.error instanceof ApiError && memories.error.status === 404 ? 'info' : 'err'} title={problemText(memories.error)} />
-        ) : memories.isPending ? (
-          <div className="muted">Loading</div>
-        ) : list.length === 0 ? (
-          <EmptyState title="Nothing remembered yet." body={HINT} />
-        ) : (
-          <>
-            <div className="mem-bar">
-              <span className="muted small" role="status">
-                {q ? `${shown.length} of ${list.length} memories` : `${list.length} ${list.length === 1 ? 'memory' : 'memories'}`}
-              </span>
-              {filtering && (
-                <>
-                  <label htmlFor={filterId} className="sr-only">
-                    Filter memories
-                  </label>
-                  <input id={filterId} type="search" className="input mem-filter" placeholder="Filter memories" value={query} onChange={(e) => setQuery(e.target.value)} />
-                </>
-              )}
-            </div>
-            {shown.length === 0 ? (
-              <p className="muted">No memory matches "{query.trim()}".</p>
-            ) : (
-              <Card>
-                <ul className="tok-list" aria-label="Memories">
-                  {shown.map((m) => (
-                    <MemoryRow key={m.id} m={m} />
-                  ))}
-                </ul>
-              </Card>
-            )}
-          </>
-        )}
-      </div>
-    </section>
+    </SettingsPage>
   )
 }

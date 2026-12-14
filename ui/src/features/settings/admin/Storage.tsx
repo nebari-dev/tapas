@@ -3,6 +3,7 @@ import { Banner } from '../../../components/Banner'
 import { More } from '../../../components/More'
 import { problemText } from '../../../lib/http'
 import { useAdminStorage } from '../../../lib/queries'
+import { SettingsPage } from '../SettingsPage'
 
 /** One thing that limits people or needs an admin, with its technical names folded away. */
 function Attention({ row }: { row: Row }) {
@@ -27,19 +28,24 @@ function Attention({ row }: { row: Row }) {
  */
 export function Storage() {
   const report = useAdminStorage()
-  if (report.isError) return <Banner tone="err" title={problemText(report.error)} />
-  if (report.isPending) return <div className="muted">Loading</div>
+  if (report.isError)
+    return (
+      <SettingsPage label="Storage">
+        <Banner tone="err" title={problemText(report.error)} />
+      </SettingsPage>
+    )
+  if (report.isPending)
+    return (
+      <SettingsPage label="Storage">
+        <div className="muted">Loading</div>
+      </SettingsPage>
+    )
   const rows = (report.data.rows ?? []).filter((r) => r.attention)
   return (
-    <>
-      {report.data.summary && <p className="sub tight">{report.data.summary}</p>}
-      {rows.length > 0 && (
-        <div className="section-sm stack">
-          {rows.map((r, i) => (
-            <Attention key={`${r.fact}-${i}`} row={r} />
-          ))}
-        </div>
-      )}
-    </>
+    <SettingsPage label="Storage" intro={report.data.summary || undefined}>
+      {rows.map((r, i) => (
+        <Attention key={`${r.fact}-${i}`} row={r} />
+      ))}
+    </SettingsPage>
   )
 }

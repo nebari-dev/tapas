@@ -20,6 +20,7 @@ import {
   useSaveAIModels,
   useSaveAISettings,
 } from './queries'
+import { SettingsPage } from '../SettingsPage'
 
 const CUSTOM = 'custom'
 
@@ -364,25 +365,35 @@ export function AdminAI() {
   const admin = useIsAdmin()
   const q = useAISettings(admin)
   if (!admin) return null
-  if (q.isError) return <Banner tone="err" title={problemText(q.error)} />
-  if (!q.data) return <div className="muted">Loading</div>
+  if (q.isError)
+    return (
+      <SettingsPage label="AI">
+        <Banner tone="err" title={problemText(q.error)} />
+      </SettingsPage>
+    )
+  if (!q.data)
+    return (
+      <SettingsPage label="AI">
+        <div className="muted">Loading</div>
+      </SettingsPage>
+    )
   const s = q.data
+  if (!s.enabled)
+    return (
+      <SettingsPage
+        label="AI"
+        intro={
+          <>
+            AI is turned off for this platform. To turn it on, set <code>ai.enabled: true</code> in the Helm values and upgrade. Then you can
+            choose the model and key here.
+          </>
+        }
+      />
+    )
   return (
-    <section className="section stack" aria-label="AI">
-      {!s.enabled ? (
-        <p className="sub">
-          AI is turned off for this platform. To turn it on, set <code>ai.enabled: true</code> in the Helm values and upgrade. Then you can
-          choose the model and key here.
-        </p>
-      ) : (
-        <>
-          <p className="sub">
-            {where(s)} Every AI feature and the coding agents use these at once. Each change is on the audit log, never the key.
-          </p>
-          <ProviderCard s={s} />
-          {(s.agent?.models?.length ?? 0) > 0 && <ChatModels key={`${s.agent?.updatedAt ?? 'config'}-${s.agent?.models?.join(',')}`} s={s} />}
-        </>
-      )}
-    </section>
+    <SettingsPage label="AI" intro={`${where(s)} Every AI feature and the coding agents use these at once. Each change is on the audit log, never the key.`}>
+      <ProviderCard s={s} />
+      {(s.agent?.models?.length ?? 0) > 0 && <ChatModels key={`${s.agent?.updatedAt ?? 'config'}-${s.agent?.models?.join(',')}`} s={s} />}
+    </SettingsPage>
   )
 }

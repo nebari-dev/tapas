@@ -9,8 +9,9 @@ import { Confirm } from '../../components/Confirm'
 import { EmptyState } from '../../components/EmptyState'
 import { PartTitle } from '../../components/Section'
 import { fieldErrors, problemText } from '../../lib/http'
-import { AgentSettings } from './AgentSettings'
 import { useCreateSecret, useDeleteSecret, useSecrets, useUpdateSecret } from '../../lib/queries'
+import { AgentSettings } from './AgentSettings'
+import { SettingsPage } from './SettingsPage'
 
 const FORM_FIELDS = new Set(['name', 'value', 'note'])
 const NAME_RE = /^[A-Za-z_][A-Za-z0-9_]*$/
@@ -270,59 +271,48 @@ export function Secrets() {
   }, [askNew])
   const list = secrets.data ?? []
   return (
-    <section className="section" aria-label="Secrets">
-      <div className="section-head tok-head">
-        <p className="sub tok-intro">
-          Apps and jobs you choose get these as environment variables. Anyone who can use an app could make it show them if the app prints its
-          environment; sharing an app does not share the secrets themselves.
-        </p>
-        <div className="right row">
-          <Button
-            icon={Plus}
-            disabled={creating}
-            onClick={() => {
-              setSaved(null)
-              setCreating(true)
-            }}
-          >
-            New secret
-          </Button>
-        </div>
-      </div>
-      {saved && (
-        <div className="section-sm">
-          <Banner tone="info" title={saved} />
-        </div>
-      )}
+    <SettingsPage
+      label="Secrets"
+      intro="Apps and jobs you choose get these as environment variables. Anyone who can use an app could make it show them if the app prints its environment; sharing an app does not share the secrets themselves."
+      actions={
+        <Button
+          icon={Plus}
+          disabled={creating}
+          onClick={() => {
+            setSaved(null)
+            setCreating(true)
+          }}
+        >
+          New secret
+        </Button>
+      }
+    >
+      {saved && <Banner tone="info" title={saved} />}
       {creating && (
-        <div className="section-sm">
-          <SecretForm
-            onCreated={(n) => {
-              setCreating(false)
-              setSaved(`${n} saved. ${NEVER_AGAIN}`)
-            }}
-            onCancel={() => setCreating(false)}
-          />
-        </div>
+        <SecretForm
+          onCreated={(n) => {
+            setCreating(false)
+            setSaved(`${n} saved. ${NEVER_AGAIN}`)
+          }}
+          onCancel={() => setCreating(false)}
+        />
       )}
-      <div className="section-sm">
-        {secrets.isError ? (
-          <Banner tone="err" title={problemText(secrets.error)} />
-        ) : secrets.isPending ? (
-          <div className="muted">Loading</div>
-        ) : list.length === 0 ? (
-          <EmptyState title="No secrets yet" body="Add an API key or a password with New secret, then pick it for an app under Advanced, or for a job." />
-        ) : (
-          <Card>
-            <ul className="tok-list" aria-label="Secrets">
-              {list.map((s) => (
-                <SecretRow key={s.name} s={s} onSaved={setSaved} />
-              ))}
-            </ul>
-          </Card>
-        )}
-      </div>
+      {secrets.isError ? (
+        <Banner tone="err" title={problemText(secrets.error)} />
+      ) : secrets.isPending ? (
+        <div className="muted">Loading</div>
+      ) : list.length === 0 ? (
+        <EmptyState title="No secrets yet" body="Add an API key or a password with New secret, then pick it for an app under Advanced, or for a job." />
+      ) : (
+        <Card>
+          <ul className="tok-list" aria-label="Secrets">
+            {list.map((s) => (
+              <SecretRow key={s.name} s={s} onSaved={setSaved} />
+            ))}
+          </ul>
+        </Card>
+      )}
       <AgentSettings />
-    </section>
+    </SettingsPage>
   )
 }

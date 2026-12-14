@@ -4,6 +4,7 @@ import { Button } from '../../components/Button'
 import { Card } from '../../components/Card'
 import { fieldErrors, problemText } from '../../lib/http'
 import { keyNeededAgain, onAnotherServer, useAgentStatus, useDeleteAgentSettings, useSaveAgentSettings } from '../ai/ai'
+import { SettingsSection } from './SettingsPage'
 
 const IN_EFFECT: Record<string, string> = {
   platform: 'Your coding agents use the model your admin set up',
@@ -27,7 +28,7 @@ export function AgentSettings() {
   const save = useSaveAgentSettings()
   const remove = useDeleteAgentSettings()
   const s = status.data
-  const ids = { url: useId(), model: useId(), key: useId(), head: useId() }
+  const ids = { url: useId(), model: useId(), key: useId() }
   const [baseURL, setBaseURL] = useState('')
   const [model, setModel] = useState('')
   const [apiKey, setApiKey] = useState('')
@@ -38,12 +39,7 @@ export function AgentSettings() {
     save.mutate({ baseURL: baseURL.trim(), model: model.trim(), ...(apiKey ? { apiKey } : {}) }, { onSuccess: () => setApiKey('') })
   }
   return (
-    <section className="section" aria-labelledby={ids.head}>
-      <h2 id={ids.head}>AI agent</h2>
-      <p className="sub">
-        {IN_EFFECT[s.mode]}
-        {s.model ? `: ${s.model}` : ''}.
-      </p>
+    <SettingsSection part="ai" title="AI agent" sub={`${IN_EFFECT[s.mode]}${s.model ? `: ${s.model}` : ''}.`}>
       {s.mode !== 'platform' && (
         <Card className="pad tok-form">
           <form onSubmit={submit} noValidate aria-label="Your own agent model">
@@ -81,6 +77,6 @@ export function AgentSettings() {
           </form>
         </Card>
       )}
-    </section>
+    </SettingsSection>
   )
 }

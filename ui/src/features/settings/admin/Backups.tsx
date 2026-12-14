@@ -11,6 +11,7 @@ import { PART_ICONS, PartTitle } from '../../../components/Section'
 import { Select } from '../../../components/Select'
 import { problemText } from '../../../lib/http'
 import { bytes, count, when } from './format'
+import { SettingsPage, SettingsSection } from '../SettingsPage'
 import {
   runGoing,
   useBackUpEverythingNow,
@@ -80,7 +81,7 @@ function Preview({ name, onClose }: { name: string; onClose: () => void }) {
   const rows = restore.data ?? preview.data
   const coming = (preview.data ?? []).filter((r) => r.outcome === 'Create').length
   return (
-    <Card className="pad section-sm">
+    <Card className="pad">
       <PartTitle part="restore" as="h3" className="card-h">
         Restore from {name}
       </PartTitle>
@@ -158,14 +159,12 @@ function FullBackup({ b }: { b: BucketState }) {
       <>
         <Status n={b.status} />
         {setUp.isError && (
-          <div className="section-sm">
-            <Banner tone="err" title={problemText(setUp.error)} />
-          </div>
+          <Banner tone="err" title={problemText(setUp.error)} />
         )}
-        <p className="small muted section-sm tight">
+        <p className="small muted">
           Backups go to {b.target.bucket} on {b.target.endpoint}: the database, every home folder and every shared folder, each night, as an ordinary job you can follow on the Workflows page.
         </p>
-        <div className="row section-sm">
+        <div className="row">
           <Button variant="primary" icon={Archive} disabled={setUp.isPending} onClick={() => setUp.mutate()}>
             Set up backups
           </Button>
@@ -177,17 +176,15 @@ function FullBackup({ b }: { b: BucketState }) {
     <>
       <Status n={b.status} />
       {now.isError && (
-        <div className="section-sm">
-          <Banner tone="err" title={problemText(now.error)} />
-        </div>
+        <Banner tone="err" title={problemText(now.error)} />
       )}
       {last && (
-        <p className="small muted section-sm tight">
+        <p className="small muted">
           {runGoing(last.outcome) ? 'Backing up since' : 'Last full backup'} {when(last.startedAt)}
           {!runGoing(last.outcome) && `: ${included(last)}`}. <Link to={jobPath(job.name)}>Open the run and its log</Link>
         </p>
       )}
-      <p className="small muted section-sm tight">
+      <p className="small muted">
         {job.schedule ? (
           <>
             Runs <span className="mono">{job.schedule}</span> ({job.timeZone}){job.paused ? ', paused' : ''}, the job <Link to={jobPath(job.name)}>{job.name}</Link>: change it on the Workflows page.
@@ -199,7 +196,7 @@ function FullBackup({ b }: { b: BucketState }) {
         )}{' '}
         Each home folder and shared folder keeps {b.keepDaily} daily, {b.keepWeekly} weekly and {b.keepMonthly} monthly backups in {b.target.bucket}.
       </p>
-      <div className="row section-sm">
+      <div className="row">
         <Button icon={Archive} disabled={now.isPending || runGoing(last?.outcome)} onClick={() => now.mutate()}>
           Back up now
         </Button>
@@ -222,7 +219,7 @@ function RestoreFull({ b }: { b: BucketState }) {
   const last = b.lastRestore
   if (!b.jobs.restore) return null
   return (
-    <Card className="pad section-sm">
+    <Card className="pad">
       <PartTitle part="restore" as="h3" className="card-h">
         Restore
       </PartTitle>
@@ -329,7 +326,7 @@ function Volumes({ b }: { b: BucketState }) {
   const all = [...(b.homes ?? []), ...(b.folders ?? [])]
   if (all.length === 0) return null
   return (
-    <div className="section-sm">
+    <div>
       <More closed="Show each home folder and shared folder" open="Hide">
         <Card>
           <ul className="backup-list" aria-label="Each home folder and shared folder">
@@ -343,73 +340,70 @@ function Volumes({ b }: { b: BucketState }) {
   )
 }
 
+const INTRO = 'Copies of the database and of people\'s files, and restoring from them.'
+
 /** Settings, Backups: database backups, home folder backups, restore. */
 export function Backups() {
   const q = useBackups()
   const now = useBackUpNow()
   const restores = useRestores()
   const [previewing, setPreviewing] = useState<string | null>(null)
-  const ids = { db: useId(), homes: useId(), held: useId(), full: useId() }
-  if (q.isError) return <Banner tone="err" title={problemText(q.error)} />
-  if (q.isPending) return <div className="muted">Loading</div>
+  if (q.isError)
+    return (
+      <SettingsPage label="Backups" intro={INTRO}>
+        <Banner tone="err" title={problemText(q.error)} />
+      </SettingsPage>
+    )
+  if (q.isPending)
+    return (
+      <SettingsPage label="Backups" intro={INTRO}>
+        <div className="muted">Loading</div>
+      </SettingsPage>
+    )
   const { database: db, homeFolders, bucket } = q.data
   const items = db.items ?? []
   const waiting = restores.data ?? []
   return (
-    <>
+    <SettingsPage label="Backups" intro={INTRO}>
       {waiting.length > 0 && (
-        <section className="section-sm" aria-labelledby={ids.held}>
-          <PartTitle part="restore" id={ids.held}>
-            Restored apps
-          </PartTitle>
-          <p className="sub tight">They wait so they do not all start at once and their files are back first.</p>
-          <Card className="section-sm">
+        <SettingsSection part="restore" title="Restored apps" sub="They wait so they do not all start at once and their files are back first.">
+          <Card>
             <ul className="held-list">
               {waiting.map((r) => (
                 <Waiting key={r.name} r={r} />
               ))}
             </ul>
           </Card>
-        </section>
+        </SettingsSection>
       )}
       {bucket && (
-        <section className={waiting.length > 0 ? 'section' : 'section-sm'} aria-labelledby={ids.full}>
-          <div className="section-head">
-            <PartTitle part="everything" id={ids.full}>
-              Everything
-            </PartTitle>
-          </div>
+        <SettingsSection part="everything" title="Everything">
           <FullBackup b={bucket} />
           <RestoreFull b={bucket} />
           <Volumes b={bucket} />
-        </section>
+        </SettingsSection>
       )}
-      <section className={waiting.length > 0 || bucket ? 'section' : 'section-sm'} aria-labelledby={ids.db}>
-        <div className="section-head">
-          <PartTitle part="database" id={ids.db}>
-            Database
-          </PartTitle>
-          {db.canBackUpNow && !bucket && (
-            <div className="right">
-              <Button icon={DbIcon} disabled={now.isPending} onClick={() => now.mutate()}>
-                Back up now
-              </Button>
-            </div>
-          )}
-        </div>
+      <SettingsSection
+        part="database"
+        title="Database"
+        actions={
+          db.canBackUpNow &&
+          !bucket && (
+            <Button icon={DbIcon} disabled={now.isPending} onClick={() => now.mutate()}>
+              Back up now
+            </Button>
+          )
+        }
+      >
         <Status n={db.status} />
-        {now.isError && (
-          <div className="section-sm">
-            <Banner tone="err" title={problemText(now.error)} />
-          </div>
-        )}
+        {now.isError && <Banner tone="err" title={problemText(now.error)} />}
         {db.schedule && (
-          <p className="small muted section-sm tight">
+          <p className="small muted tight">
             Every <span className="mono">{db.schedule}</span>, keeping the newest {db.keep}. Next {when(db.nextAt)}.
           </p>
         )}
         {items.length > 0 && (
-          <Card className="section-sm">
+          <Card>
             <ul className="backup-list" aria-label="Database backups">
               {items.map((b) => (
                 <li key={b.name} className="backup-row">
@@ -428,15 +422,12 @@ export function Backups() {
           </Card>
         )}
         {previewing && <Preview key={previewing} name={previewing} onClose={() => setPreviewing(null)} />}
-      </section>
+      </SettingsSection>
       {homeFolders && (
-        <section className="section" aria-labelledby={ids.homes}>
-          <PartTitle part="homes" id={ids.homes}>
-            Home folders
-          </PartTitle>
+        <SettingsSection part="homes" title="Home folders">
           <Status n={homeFolders} />
-        </section>
+        </SettingsSection>
       )}
-    </>
+    </SettingsPage>
   )
 }

@@ -15,6 +15,7 @@ import { fieldErrors, problemText } from '../../lib/http'
 import { useCreateToken, useMe, useRevokeToken, useServerInfo, useTokens } from '../../lib/queries'
 import { useIsAdmin } from './admin/queries'
 import { AgentAccess } from './AgentAccess'
+import { SettingsPage } from './SettingsPage'
 
 const SCOPES = [
   { value: 'read', label: 'Read' },
@@ -246,65 +247,59 @@ export function ApiTokens() {
   const [made, setMade] = useState<CreatedToken | null>(null)
   const list = tokens.data ?? []
   return (
-    <>
-      <section className="section" aria-label="API tokens">
-        <div className="section-head tok-head">
-          <p className="sub tok-intro">
-            A token lets scripts and coding agents use the API as you. Send it as <code>Authorization: Bearer &lt;token&gt;</code>.
-          </p>
-          <div className="right row">
-            {info.data?.apiDocs && (
-              <a className="btn" href="/api/docs/" target="_blank" rel="noopener">
-                <ExternalLink size={16} aria-hidden="true" />
-                API docs
-              </a>
-            )}
-            <Button icon={Plus} disabled={creating || !!made} onClick={() => setCreating(true)}>
-              New token
-            </Button>
-          </div>
-        </div>
-        <div className="section-sm">
-          <AgentDeploy />
-        </div>
-        {made ? (
-          <div className="section-sm">
-            <NewSecret token={made} onDone={() => setMade(null)} />
-          </div>
-        ) : (
-          creating && (
-            <div className="section-sm">
-              <TokenForm
-                maxDays={info.data?.tokenMaxDays ?? 0}
-                onCreated={(t) => {
-                  setCreating(false)
-                  setMade(t)
-                }}
-                onCancel={() => setCreating(false)}
-              />
-            </div>
-          )
-        )}
-        <div className="section-sm">
-          {tokens.isError ? (
-            <Banner tone="err" title={problemText(tokens.error)} />
-          ) : tokens.isPending ? (
-            <div className="muted">Loading</div>
-          ) : list.length === 0 ? (
-            <EmptyState title="No API tokens yet" body="Make one with New token to use the API from a script or a coding agent." />
-          ) : (
-            <Card>
-              <ul className="tok-list" aria-label="API tokens">
-                {list.map((t) => (
-                  <TokenRow key={t.id} t={t} />
-                ))}
-              </ul>
-            </Card>
+    <SettingsPage
+      label="API tokens"
+      intro={
+        <>
+          A token lets scripts and coding agents use the API as you. Send it as <code>Authorization: Bearer &lt;token&gt;</code>.
+        </>
+      }
+      actions={
+        <>
+          {info.data?.apiDocs && (
+            <a className="btn" href="/api/docs/" target="_blank" rel="noopener">
+              <ExternalLink size={16} aria-hidden="true" />
+              API docs
+            </a>
           )}
-        </div>
-      </section>
+          <Button icon={Plus} disabled={creating || !!made} onClick={() => setCreating(true)}>
+            New token
+          </Button>
+        </>
+      }
+    >
+      <AgentDeploy />
+      {made ? (
+        <NewSecret token={made} onDone={() => setMade(null)} />
+      ) : (
+        creating && (
+          <TokenForm
+            maxDays={info.data?.tokenMaxDays ?? 0}
+            onCreated={(t) => {
+              setCreating(false)
+              setMade(t)
+            }}
+            onCancel={() => setCreating(false)}
+          />
+        )
+      )}
+      {tokens.isError ? (
+        <Banner tone="err" title={problemText(tokens.error)} />
+      ) : tokens.isPending ? (
+        <div className="muted">Loading</div>
+      ) : list.length === 0 ? (
+        <EmptyState title="No API tokens yet" body="Make one with New token to use the API from a script or a coding agent." />
+      ) : (
+        <Card>
+          <ul className="tok-list" aria-label="API tokens">
+            {list.map((t) => (
+              <TokenRow key={t.id} t={t} />
+            ))}
+          </ul>
+        </Card>
+      )}
       <AgentAccess />
-    </>
+    </SettingsPage>
   )
 }
 
