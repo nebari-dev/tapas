@@ -236,7 +236,7 @@ export function ModelChip() {
           <ModelName model={model} />
           <ChevronDown size={14} aria-hidden="true" />
         </DropdownMenuTrigger>
-        <DropdownMenuContent align="end" className="composer-menu">
+        <DropdownMenuContent align="end" className="composer-menu composer-models">
           <DropdownMenuGroup>
             <DropdownMenuLabel>Answer the next message with</DropdownMenuLabel>
             <DropdownMenuRadioGroup value={model} onValueChange={(m) => pickChatModel(String(m))}>
@@ -257,7 +257,7 @@ export function ModelChip() {
         <ModelName model={model} />
         <ChevronDown size={14} aria-hidden="true" />
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="end" className="composer-menu">
+      <DropdownMenuContent align="end" className="composer-menu composer-models">
         <DropdownMenuGroup>
           <DropdownMenuLabel>{agent.mode === 'own' ? 'Your model' : 'The model your admin set up'}</DropdownMenuLabel>
           <DropdownMenuItem disabled>{model}</DropdownMenuItem>
