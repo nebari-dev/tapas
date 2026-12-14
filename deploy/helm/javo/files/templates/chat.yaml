@@ -12,6 +12,7 @@ spec:
   description: Chat with pi
   category: agents
   kind: chat
+  agent: pi
   # Home creates and starts a person's chat app; nobody picks this template.
   hidden: true
   # Pi runs code as you, with your home folder: never shared.

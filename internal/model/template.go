@@ -262,6 +262,11 @@ type TemplateSpec struct {
 	// platform's Frames integration is on. Needs apiToken and maxSharing Private.
 	AgentFrames bool `json:"agentFrames,omitempty"`
 
+	// Agent names the coding agent an app from this template runs, as a short
+	// name (lowercase letters, digits and hyphens, at most 32). It tags the
+	// app's model calls; empty tags them with no agent.
+	Agent string `json:"agent,omitempty"`
+
 	// JobOnly marks a template that only runs jobs. It is not offered as an
 	// app and creating an app from it is refused. kind, port and command are
 	// still required by the schema; put placeholders there.
@@ -389,6 +394,8 @@ type Template struct {
 	Spec    TemplateSpec
 	Version int64
 }
+
+var agentNameRE = regexp.MustCompile(`^[a-z0-9-]+$`)
 
 var templateKinds = []string{"jupyterlab", "streamlit", "vscode", "marimo", "pluto", "rstudio", "panel", "bokeh", "dash", "gradio", "voila", "custom", "fastapi", "container", "static", "claude-code", "pi", "chat", "herdr", "terminal", "whybook", "harf", "python", "julia", "r", "go", "node"}
 
@@ -531,6 +538,13 @@ func (s *TemplateSpec) Validate() error {
 	}
 	if len(s.APIGuidePaths) > 0 && !s.APIToken {
 		v.add("spec.apiGuidePaths", "apiGuidePaths needs apiToken")
+	}
+	if s.Agent != "" {
+		if charLen(s.Agent) > 32 {
+			v.add("spec.agent", "agent is at most 32 characters")
+		} else if !agentNameRE.MatchString(s.Agent) {
+			v.add("spec.agent", "agent is lowercase letters, digits and hyphens")
+		}
 	}
 	if s.AgentDeploy && !s.APIToken {
 		v.add("spec.agentDeploy", "agentDeploy needs apiToken")

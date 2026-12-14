@@ -10,6 +10,7 @@ spec:
   description: pi coding agent
   category: agents
   kind: pi
+  agent: pi
   # The terminal runs code as you, with your home folder: never shared.
   maxSharing: Private
   # Runs the platform's pixi image (environments.pixiImage) in the pixi
