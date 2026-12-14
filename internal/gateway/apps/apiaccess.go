@@ -95,20 +95,8 @@ func (s *Workspaces) registerAPIAccess(api huma.API) {
 // Service carry.
 func AppTokenWanted(db *store.Store) token.AppCheck {
 	return func(ctx context.Context, a token.App, scope token.Scope) (bool, error) {
-		app, err := db.Apps().GetByObjectName(ctx, a.Name)
-		switch {
-		case errors.Is(err, store.ErrNotFound):
-			return false, nil
-		case err != nil:
-			return false, err
-		case app.Namespace != a.Namespace || !app.DeletedAt.IsZero():
-			return false, nil
-		}
-		t, err := db.Templates().Get(ctx, app.Template)
-		switch {
-		case errors.Is(err, store.ErrNotFound):
-			return false, nil
-		case err != nil:
+		app, t, ok, err := liveApp(ctx, db, a)
+		if err != nil || !ok {
 			return false, err
 		}
 		return token.ScopeFor(model.APIAccessOf(&app, &t)) == scope, nil

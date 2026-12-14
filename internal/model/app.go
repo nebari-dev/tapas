@@ -329,6 +329,10 @@ type App struct {
 	// Zero: it asks. It is a column of its own, not the spec: setting it
 	// neither raises the version nor restarts the app.
 	TrustedUntil time.Time
+	// ModelAccess is the owner's switch that lets the app call the
+	// gateway's model endpoint with its own token, as the owner, while its
+	// template allows it (TemplateSpec.ModelAccess).
+	ModelAccess bool
 	// ParentID and PullNumber are set on a preview: the app it previews and
 	// the pull request it follows. Empty and 0 on every ordinary app. They are
 	// columns and never change.

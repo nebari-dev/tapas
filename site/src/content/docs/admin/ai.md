@@ -82,7 +82,7 @@ config:
       maxRequestBytes: 8388608
 ```
 
-- The gateway serves `/api/ai/openai/v1/chat/completions` (streamed answers too) and `/api/ai/openai/v1/models`. Only the own API token of an app whose template sets `agentModel` may call it: not personal tokens, not other apps, not the browser. It forwards with the key from `ai.apiKeySecret`, which never enters a pod, on the agent model. Only the OpenAI chat completions fields an agent needs go to the provider (messages, model, stream, sampling, stop, tools, tool_choice, response_format, seed, user and the output limit); others, such as `n` or a provider's routing and plugin fields, are dropped. The output limit is at most 32000 tokens, and 32000 when the request names none. Taking the template away from the app's owner takes the endpoint and the deploy rights away from the app at once. `dailyTokensPerUser` does not apply to it: cap the spend at the provider (such as a credit limit on the OpenRouter key). Prompts and answers are never logged; each call logs the person, the model and the token counts.
+- The gateway serves `/api/ai/openai/v1/chat/completions` (streamed answers too) and `/api/ai/openai/v1/models`. Only the own API token of an app whose template sets `agentModel`, or of an app with [model access](#apps-that-call-the-model), may call it: not personal tokens, not other apps, not the browser. It forwards with the key from `ai.apiKeySecret`, which never enters a pod, on the agent model. Only the OpenAI chat completions fields an agent needs go to the provider (messages, model, stream, sampling, stop, tools, tool_choice, response_format, seed, user and the output limit); others, such as `n` or a provider's routing and plugin fields, are dropped. The output limit is at most 32000 tokens, and 32000 when the request names none. Taking the template away from the app's owner takes the endpoint and the deploy rights away from the app at once. `dailyTokensPerUser` does not apply to it: cap the spend at the provider (such as a credit limit on the OpenRouter key). Prompts and answers are never logged; each call logs the person, the model and the token counts.
 - While the agent model is on, New app's **Describe it** box suggests whole descriptions as the person types (after a short pause, from three characters), like a search box. Each suggestion call goes to the agent model with the person's templates and the names at the top of their home folder (names only, at most 40, never file contents), asks for a short answer (at most 600 output tokens) and waits at most 10 seconds. Unlike the agent's own calls, it counts against `dailyTokensPerUser`. A model that fails or an allowance that is used up shows no suggestions. Characters a person cannot see (zero-width, bidirectional, tag and other format or control characters) are taken out of each suggestion and of the first prompt an agent gets. The typed text is never logged; each call logs one `ai.call` line with `feature=suggest`, the person and the token counts.
 - List in `imageModels` the agent models that take images, such as `anthropic/claude-sonnet-5.5`. The chat then shows such a model up to 4 images of a message, of at most 5 MiB each; pi resizes each to at most 1568 pixels a side and 1 MiB. Other models, and a person's own model, get the files by path, and the composer says so. A conversation's images go to the model with every message, so they count toward `maxRequestBytes`: when a message's images would not fit, the chat says to start a new one. Pi's `read` tool also shows such a model an image file it opens. A model wrongly listed gets images it cannot read, and its provider's error shows in the reply. A change applies when an agent app restarts.
 - `provider: anthropic` does not serve agents: requests pass through in the OpenAI format. Use an OpenAI-compatible endpoint (OpenRouter serves Anthropic models).
@@ -122,6 +122,23 @@ What chat needs from you:
   ```
 
 - **Idle stop as you like it.** The chat app stops when unused like other apps ([Stop when idle](/admin/idle-stop/)), after 4 hours by default (the chat template's `defaultIdleStopMinutes`). A reply that is streaming counts as use, so it is never stopped in the middle of one, and the next message starts it again. Conversations are pi's session files in the person's home folder, so they outlast a stop, and deleting the app.
+
+## Apps that call the model
+
+A regular app (a form, an approvals flow, a dashboard) can call the same endpoint with its own token, to run an AI step without a model server or a key of its own. Three switches must all be on:
+
+```yaml
+config:
+  ai:
+    agent:
+      apps: true   # the platform switch; default false
+```
+
+- The template sets `modelAccess: true` (it needs `apiToken`). Leave it off on templates whose apps should never spend on the model.
+- The app's owner turns **Model access** on for the app on its page, or with `PUT /api/workspaces/{name}/model-access`. Only the owner may turn it on, in the browser or with a personal token, never with an app's own token (not even a coding agent's the owner trusts); anyone who may manage the app, an admin included, may turn it off. While it is on, an app's own token (a trusted coding agent's too) cannot share the app with more people; the owner does that in the browser or with a personal token. The app's API access must be **Read and write**, because a model call is a `POST`.
+- The app calls `$JAVO_URL/api/ai/openai/v1/chat/completions` (and `/models`) with `JAVO_TOKEN`, as any OpenAI client does with that base URL. It gets the same models, request size cap, output cap and audit line as a coding agent, and the key stays in the gateway.
+- The calls are the owner's, whoever uses the app: a shared app's visitors spend as its owner. The app page says so. A public app (anyone with the link) gets no model access, also when it is made public after the switch was turned on. Until per-person spend limits arrive, all of it is spent on the key above: cap it at the provider. None of the owner's memories are added to an app's calls, and nothing is learned from them.
+- Turning any switch off stops the app's next call; nothing restarts.
 
 ## Agents that act without asking
 
