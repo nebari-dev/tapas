@@ -565,7 +565,7 @@ export type CalendarEvents = {
      */
     connector?: string;
     /**
-     * The range's events by start, cancelled ones left out; empty for any state but ok
+     * The range's events by start: each day's all-day events first, then its timed ones by time. Cancelled ones are left out; empty for any state but ok
      */
     events: Array<CalendarEvent> | null;
     /**

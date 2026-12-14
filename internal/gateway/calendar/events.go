@@ -1,6 +1,11 @@
 package calendar
 
-import "encoding/json"
+import (
+	"cmp"
+	"encoding/json"
+	"slices"
+	"time"
+)
 
 // RSVP is the person's answer to an event's invitation.
 type RSVP string
@@ -51,8 +56,8 @@ type gTime struct {
 	Date     string `json:"date"`
 }
 
-// eventsOf reads a list_events answer: its events, cancelled ones left
-// out, and whether it says there is another page. false when it is not a
+// eventsOf reads a list_events answer: its events by start (byStart),
+// cancelled ones left out, and whether it says there is another page. false when it is not a
 // listing.
 func eventsOf(raw []byte) ([]CalendarEvent, bool, bool) {
 	var l struct {
@@ -74,7 +79,38 @@ func eventsOf(raw []byte) ([]CalendarEvent, bool, bool) {
 		}
 		out = append(out, e)
 	}
+	slices.SortStableFunc(out, byStart)
 	return out, l.NextPageToken != "", true
+}
+
+// byStart orders events by start, as the connector's order is not
+// promised: by the day each starts on (as written: the calendar's own
+// date), that day's all-day events first, then the timed ones by the
+// instant they start. A time that does not parse sorts last in its day.
+func byStart(a, b CalendarEvent) int {
+	if c := cmp.Compare(dayOf(a.Start), dayOf(b.Start)); c != 0 {
+		return c
+	}
+	if a.AllDay != b.AllDay {
+		if a.AllDay {
+			return -1
+		}
+		return 1
+	}
+	return instantOf(a.Start).Compare(instantOf(b.Start))
+}
+
+func dayOf(s string) string { return s[:min(len(s), len(time.DateOnly))] }
+
+// farFuture is where a start that does not parse sorts.
+var farFuture = time.Date(9999, 1, 1, 0, 0, 0, 0, time.UTC)
+
+func instantOf(s string) time.Time {
+	t, err := time.Parse(time.RFC3339, s)
+	if err != nil {
+		return farFuture
+	}
+	return t
 }
 
 // rsvpOf is the person's answer to g: their own attendee entry's, else

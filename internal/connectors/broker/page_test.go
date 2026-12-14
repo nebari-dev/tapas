@@ -3,6 +3,8 @@ package broker_test
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -13,6 +15,7 @@ import (
 	"github.com/nebari-dev/javo/internal/connectors/connectorstest"
 	"github.com/nebari-dev/javo/internal/connectors/policy"
 	"github.com/nebari-dev/javo/internal/connectors/registry"
+	"github.com/nebari-dev/javo/internal/reasons"
 )
 
 // aliceOnHome is alice in her browser, on a page of Tapas's own that reads
@@ -159,5 +162,40 @@ func TestCatalogConnectorsAreThePersonsOwnOfThatEntry(t *testing.T) {
 	}
 	if len(slugs) != 2 || slugs[0] != "acal" || slugs[1] != "gcalendar" {
 		t.Errorf("connectors %v", slugs)
+	}
+}
+
+// brokenPolicy cannot answer, as when the policy engine is down.
+type brokenPolicy struct{}
+
+func (brokenPolicy) Check(context.Context, policy.Input) (policy.Decision, error) {
+	return policy.Decision{}, errors.New("opa timed out")
+}
+
+// A policy that cannot answer still refuses the read (it fails closed), but
+// that is Tapas failing, not the policy's decision: the page says to try
+// again, not that it may not read the calendar.
+func TestAPageReadThePolicyCouldNotCheckFails(t *testing.T) {
+	t.Parallel()
+	cal := &calendar{}
+	f := calendarFixtureWith(t, cal, options{policy: brokenPolicy{}})
+	if r := f.b.Read(ctx, aliceOnHome(), "gcalendar__list_events", json.RawMessage(dayArgs)); r.Outcome != broker.ReadFailed || cal.count() != 0 {
+		t.Fatalf("outcome %q, calls %d", r.Outcome, cal.count())
+	}
+}
+
+// When the read's audit row cannot be written, the events are withheld and
+// the read fails, as an agent's call does.
+func TestAPageReadThatCannotBeAuditedFails(t *testing.T) {
+	t.Parallel()
+	cal := &calendar{events: []event{{id: "secret-standup", start: "2026-12-08T09:00:00", end: "2026-12-08T09:15:00"}}}
+	f := calendarFixtureWith(t, cal, options{audit: brokenAudit{}})
+	r := f.b.Read(ctx, aliceOnHome(), "gcalendar__list_events", json.RawMessage(dayArgs))
+	if r.Outcome != broker.ReadFailed || cal.count() != 1 {
+		t.Fatalf("outcome %q, calls %d", r.Outcome, cal.count())
+	}
+	b, _ := json.Marshal(r.Result)
+	if !r.Result.IsError || !strings.Contains(string(b), reasons.Msg(reasons.MsgServerError)) || strings.Contains(string(b), "secret-standup") {
+		t.Fatalf("result %s", b)
 	}
 }

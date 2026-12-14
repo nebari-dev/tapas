@@ -33,7 +33,8 @@ const (
 	ReadOK ReadOutcome = "ok"
 	// ReadNotConnected: the person has no usable connection to it.
 	ReadNotConnected ReadOutcome = "not_connected"
-	// ReadDenied: the connector policy refused it, or wanted it approved.
+	// ReadDenied: the connector policy refused it, or wanted it approved. A
+	// policy that could not answer is ReadFailed.
 	ReadDenied ReadOutcome = "denied"
 	// ReadUnavailable: no such connector or tool for this person, a tool
 	// that is not a read, or a caller with a token.
@@ -68,6 +69,11 @@ func (b *Broker) Read(ctx context.Context, caller connectors.Caller, name string
 		r.Outcome = ReadOK
 	case c.outcome == outcomeNotConnected:
 		r.Outcome = ReadNotConnected
+	case c.outcome == outcomeDeniedPolicy && c.policyFailed:
+		// The policy could not answer (none configured, an error, no known
+		// effect): the read is refused, but that is Tapas failing, not a
+		// decision.
+		r.Outcome = ReadFailed
 	case c.outcome == outcomeDeniedPolicy:
 		r.Outcome = ReadDenied
 	case strings.HasPrefix(c.outcome, deniedPrefix):

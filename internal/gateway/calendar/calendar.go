@@ -9,6 +9,7 @@ import (
 	"context"
 	"log/slog"
 	"net/http"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -40,8 +41,13 @@ const MaxSpan = 7 * 24 * time.Hour
 // at most this long.
 const TTL = time.Minute
 
-// maxEntries bounds the answers kept; the oldest go first.
-const maxEntries = 1024
+// maxEntries bounds the answers kept, and maxPerPerson one person's, so
+// one person reading many ranges cannot take the room of others. The least
+// recently kept go first.
+const (
+	maxEntries   = 1024
+	maxPerPerson = 16
+)
 
 // Outcome is how a read ended; the same words as the broker's.
 type Outcome string
@@ -117,7 +123,7 @@ type CalendarEvents struct {
 	Message    string          `json:"message,omitempty" doc:"Why, for any state but ok"`
 	ConnectURL string          `json:"connectUrl,omitempty" doc:"The page to connect it at, with not_connected"`
 	Connector  string          `json:"connector,omitempty" doc:"The connector's name, once one was found"`
-	Events     []CalendarEvent `json:"events" doc:"The range's events by start, cancelled ones left out; empty for any state but ok"`
+	Events     []CalendarEvent `json:"events" doc:"The range's events by start: each day's all-day events first, then its timed ones by time. Cancelled ones are left out; empty for any state but ok"`
 	// Incomplete is true when some of the range was left out.
 	Incomplete bool           `json:"incomplete" doc:"true when withheld or unasked is not empty, or the calendar had more events than one answer holds"`
 	Withheld   []CalendarSpan `json:"withheld" doc:"Times a Google Workspace policy restricts; asking again will not show them"`
@@ -163,12 +169,14 @@ func (a *API) events(ctx context.Context, from, to time.Time) (CalendarEvents, e
 		return off(reasons.Msg(reasons.MsgCalendarOff)), nil
 	}
 	caller := a.CallerOf(ctx)
-	k := key{person: caller.Principal.ID, from: from.UnixNano(), to: to.UnixNano()}
+	k := key{person: caller.Principal.ID, from: from.Unix(), to: to.Unix()}
 	if ev, ok := a.kept(k); ok {
 		return ev, nil
 	}
 	ev, err := a.read(ctx, caller, from, to)
-	if err == nil && ev.State == StateOK {
+	// Times left unasked may show on the next read, so that answer is not
+	// kept; withheld ones will not, so it is.
+	if err == nil && ev.State == StateOK && len(ev.Unasked) == 0 {
 		a.keep(k, ev)
 	}
 	return ev, err
@@ -246,7 +254,7 @@ func off(msg string) CalendarEvents {
 	return CalendarEvents{State: StateOff, Message: msg, Events: []CalendarEvent{}, Withheld: []CalendarSpan{}, Unasked: []CalendarSpan{}}
 }
 
-// key is one person's range.
+// key is one person's range, to the second.
 type key struct {
 	person   string
 	from, to int64
@@ -264,30 +272,59 @@ func (a *API) now() time.Time {
 	return time.Now()
 }
 
-// kept is k's answer when it was read less than TTL ago.
+// kept is k's answer when it was kept less than TTL ago; an expired one is
+// dropped.
 func (a *API) kept(k key) (CalendarEvents, bool) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	e, ok := a.entries[k]
-	if !ok || a.now().Sub(e.at) >= TTL {
+	if !ok {
+		return CalendarEvents{}, false
+	}
+	if a.now().Sub(e.at) >= TTL {
+		a.drop(k)
 		return CalendarEvents{}, false
 	}
 	return e.ev, true
 }
 
-// keep stores ev as k's answer, dropping the oldest past maxEntries.
+// keep stores ev as k's answer, the most recently kept. Expired answers
+// are dropped first; then, past maxPerPerson answers of k's person or
+// maxEntries in all, the least recently kept.
 func (a *API) keep(k key, ev CalendarEvents) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	if a.entries == nil {
 		a.entries = map[key]entry{}
 	}
-	if _, ok := a.entries[k]; !ok {
-		a.order = append(a.order, k)
+	now := a.now()
+	for _, old := range slices.Clone(a.order) {
+		if now.Sub(a.entries[old].at) >= TTL {
+			a.drop(old)
+		}
 	}
-	a.entries[k] = entry{ev: ev, at: a.now()}
+	a.drop(k)
+	a.entries[k] = entry{ev: ev, at: now}
+	a.order = append(a.order, k)
+	theirs := 0
+	for i := len(a.order) - 1; i >= 0; i-- {
+		if a.order[i].person != k.person {
+			continue
+		}
+		if theirs++; theirs > maxPerPerson {
+			a.drop(a.order[i])
+		}
+	}
 	for len(a.order) > maxEntries {
-		delete(a.entries, a.order[0])
-		a.order = a.order[1:]
+		a.drop(a.order[0])
 	}
+}
+
+// drop forgets k's answer, if any.
+func (a *API) drop(k key) {
+	if _, ok := a.entries[k]; !ok {
+		return
+	}
+	delete(a.entries, k)
+	a.order = slices.DeleteFunc(a.order, func(o key) bool { return o == k })
 }
