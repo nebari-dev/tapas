@@ -296,6 +296,21 @@ describe('The chat at /chat', () => {
     expect(calls.calls.filter((c) => c.method !== 'GET')).toEqual([])
   })
 
+  it('puts the cursor in a new chat’s composer with a mouse, and not on a touch screen', async () => {
+    api({ enabled: true, template: 'chat', app: { name: 'pi-chat', phase: 'Running' } })
+    vi.stubGlobal('matchMedia', (q: string) => ({ matches: false, media: q, addEventListener() {}, removeEventListener() {} }))
+    renderApp('/chat')
+    const touch = await composer()
+    await new Promise((r) => setTimeout(r, 20))
+    expect(document.activeElement).not.toBe(touch)
+    cleanup()
+    vi.stubGlobal('matchMedia', (q: string) => ({ matches: q === '(pointer: fine)', media: q, addEventListener() {}, removeEventListener() {} }))
+    renderApp('/chat')
+    const mouse = await composer()
+    await waitFor(() => expect(document.activeElement).toBe(mouse))
+    vi.unstubAllGlobals()
+  })
+
   it('goes to the Apps page when chat is off or not the person’s', async () => {
     api({ enabled: false })
     renderApp('/chat')

@@ -22,6 +22,7 @@ import rstudio from '../assets/logos/rstudioide.svg'
 import streamlit from '../assets/logos/streamlit.svg'
 import voila from '../assets/logos/voila.svg'
 import whybook from '../assets/logos/whybook.svg'
+import apollo from '../assets/logos/apollo.svg'
 import github from '../assets/logos/github.svg'
 import gmail from '../assets/logos/gmail.svg'
 import googleCalendar from '../assets/logos/googlecalendar.svg'
@@ -92,6 +93,7 @@ const CONNECTOR_LOGOS: Record<string, Logo> = {
   'google-calendar': { src: googleCalendar },
   'google-drive': { src: googleDrive },
   greenhouse: { src: greenhouse, tint: '#24a47f' },
+  apollo: { src: apollo },
 }
 
 /** A connector's mark: its vendor's logo for a catalogue entry, a plug for a custom connector. */

@@ -42,12 +42,15 @@ const loadSession = () => import('./ChatSession')
 const LOADING: ChatControls = { busy: true, streaming: false, send: () => {}, stop: () => {} }
 const ChatSession = lazy(loadSession)
 
+/** A mouse or trackpad: there the cursor goes in a new chat's composer. A phone would open its keyboard over the page. */
+const finePointer = () => typeof window.matchMedia === 'function' && window.matchMedia('(pointer: fine)').matches
+
 /** The longest prompt /chat?prompt= puts in the composer. */
 const MAX_PREFILL = 4000
 
 interface ComposerProps {
   controls?: ChatControls
-  /** Put the cursor in the composer: it holds a prompt to read over and send. */
+  /** Put the cursor in the composer: a new chat opened, or it holds a prompt to read over and send. */
   focus?: boolean
   /** The files going with the next message. */
   uploads: ComposerFiles
@@ -74,6 +77,13 @@ function Composer({ controls, focus, uploads, onSend, onCommand, commandNote, on
   const { textInput } = usePromptInputController()
   // Writing a message starts the chat app, or creates it, so the message waits less.
   const warm = useWarmChatApp()
+  // On each new chat, not only the first: the composer stays mounted when the person starts another.
+  useEffect(() => {
+    if (!focus) return
+    const box = document.querySelector<HTMLTextAreaElement>('.chat-composer textarea')
+    box?.focus()
+    box?.setSelectionRange(box.value.length, box.value.length)
+  }, [focus])
   const busy = controls?.busy ?? false
   const empty = textInput.value.trim() === ''
   const waits = filesWait(uploads)
@@ -137,7 +147,6 @@ function Composer({ controls, focus, uploads, onSend, onCommand, commandNote, on
           {...slash.inputProps}
           aria-label="Message pi"
           placeholder="Ask or build anything, or type / for commands"
-          autoFocus={focus}
           // Load the conversation's code now, so the move to it does not wait on a download.
           onFocus={() => {
             void loadSession()
@@ -347,7 +356,7 @@ export function ChatHome() {
             <>
               <Composer
                 controls={id ? (controls ?? LOADING) : undefined}
-                focus={!id && prefill !== ''}
+                focus={!id && (prefill !== '' || finePointer())}
                 uploads={uploads}
                 onSend={send}
                 onCommand={command}

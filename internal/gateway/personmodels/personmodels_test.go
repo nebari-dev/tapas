@@ -521,6 +521,37 @@ func TestAllowed(t *testing.T) {
 	}
 }
 
+// Ordered is Allowed with the default first, each id once.
+func TestOrdered(t *testing.T) {
+	hidden := []string{"embed"}
+	for _, tc := range []struct {
+		name       string
+		platform   string
+		stored     []string
+		found      bool
+		wantModels []string
+		wantModel  string
+	}{
+		{name: "the default listed later moves first", platform: "p", stored: []string{"a", "embed", "p"}, found: true,
+			wantModels: []string{"p", "a"}, wantModel: "p"},
+		{name: "the default not listed: the list's first leads", platform: "p", stored: []string{"b", "a"}, found: true,
+			wantModels: []string{"b", "a"}, wantModel: "b"},
+		{name: "only hidden ids: none", platform: "p", stored: []string{"embed"}, found: true,
+			wantModels: []string{}, wantModel: ""},
+		{name: "no row: the platform default alone", platform: "p",
+			wantModels: []string{"p"}, wantModel: "p"},
+		{name: "no row, no platform default: none", platform: "",
+			wantModels: []string{}, wantModel: ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			models, model := personmodels.Ordered(tc.platform, tc.stored, tc.found, hidden)
+			if model != tc.wantModel || !slices.Equal(models, tc.wantModels) {
+				t.Errorf("Ordered(%q, %v, %v) = %#v, %q; want %#v, %q", tc.platform, tc.stored, tc.found, models, model, tc.wantModels, tc.wantModel)
+			}
+		})
+	}
+}
+
 func TestMaxAgeOverridesTheRefreshAge(t *testing.T) {
 	l := &fakeLister{answer: []string{"c"}}
 	src, rows := newSource(t, l, &fakeTokens{})

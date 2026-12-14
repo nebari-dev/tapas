@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/nebari-dev/javo/internal/ai"
+	"github.com/nebari-dev/javo/internal/ai/aisettings"
 	"github.com/nebari-dev/javo/internal/ai/aitest"
 	"github.com/nebari-dev/javo/internal/ai/packapi"
 	"github.com/nebari-dev/javo/internal/ai/provider"
@@ -286,6 +287,86 @@ func TestPackAPIFollowsTheIdentity(t *testing.T) {
 			}
 			if got == nil || got.BaseURL != tc.cfg.Person.KeyManagerURL || got.HTTP != nil {
 				t.Fatalf("PackAPI = %#v, want a client at %q", got, tc.cfg.Person.KeyManagerURL)
+			}
+		})
+	}
+}
+
+// In person mode an agent pod gets its owner's stored list without hidden
+// ids, the platform default first when it is listed, else the list's first;
+// with no row the platform default alone; an all-hidden list gives no model.
+// Shared mode and AI off build nothing.
+func TestAgentPodModelsFollowTheOwnersList(t *testing.T) {
+	ctx := context.Background()
+	f := apitest.New(t, apitest.Options{})
+	put := func(person string, models []string) {
+		t.Helper()
+		if err := f.Db.PersonModels().Put(ctx, store.PersonModelList{Person: person, Models: models, FetchedAt: time.Now()}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	put("with-default", []string{"gpt-4o", "pack/default", "embed-1"})
+	put("without-default", []string{"claude-x", "embed-1", "gpt-4o"})
+	put("all-hidden", []string{"embed-1"})
+	put("empty", []string{})
+	platform := func(context.Context) (string, error) { return "pack/default", nil }
+	pm := AgentPodModels(personAI(), f.Db, platform)
+	for _, tc := range []struct {
+		person string
+		models []string
+		model  string
+	}{
+		{"with-default", []string{"pack/default", "gpt-4o"}, "pack/default"},
+		{"without-default", []string{"claude-x", "gpt-4o"}, "claude-x"},
+		{"no-row", []string{"pack/default"}, "pack/default"},
+		{"all-hidden", []string{}, ""},
+		{"empty", []string{}, ""},
+	} {
+		t.Run(tc.person, func(t *testing.T) {
+			models, model, err := pm(ctx, tc.person)
+			if err != nil || model != tc.model || !slices.Equal(models, tc.models) {
+				t.Fatalf("got %v, %q, %v; want %v, %q", models, model, err, tc.models, tc.model)
+			}
+		})
+	}
+	for _, tc := range identities() {
+		if got := AgentPodModels(tc.cfg, f.Db, platform) != nil; got != tc.person {
+			t.Errorf("%s: built %v, want %v", tc.name, got, tc.person)
+		}
+	}
+}
+
+// The pods' list follows the coding agent switch as the controller command
+// builds it (aisettings.AgentModelOf as the platform default): with the
+// agent off every owner is in mode login (no models, no model), a stored
+// list or not; with it on the list applies.
+func TestAgentPodModelsFollowTheAgentSwitch(t *testing.T) {
+	ctx := context.Background()
+	f := apitest.New(t, apitest.Options{})
+	if err := f.Db.PersonModels().Put(ctx, store.PersonModelList{Person: "with-row", Models: []string{"gpt-4o", "pack/default"}, FetchedAt: time.Now()}); err != nil {
+		t.Fatal(err)
+	}
+	off := false
+	for _, tc := range []struct {
+		name     string
+		agentOff bool
+		person   string
+		models   []string
+		model    string
+	}{
+		{"agent on, a row", false, "with-row", []string{"pack/default", "gpt-4o"}, "pack/default"},
+		{"agent on, no row", false, "no-row", []string{"pack/default"}, "pack/default"},
+		{"agent off, a row", true, "with-row", []string{}, ""},
+		{"agent off, no row", true, "no-row", []string{}, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c := personAI()
+			if tc.agentOff {
+				c.Agent.Enabled = &off
+			}
+			models, model, err := AgentPodModels(c, f.Db, aisettings.AgentModelOf(f.Db, c))(ctx, tc.person)
+			if err != nil || model != tc.model || !slices.Equal(models, tc.models) {
+				t.Fatalf("got %v, %q, %v; want %v, %q", models, model, err, tc.models, tc.model)
 			}
 		})
 	}

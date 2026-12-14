@@ -30,9 +30,10 @@ wrong and `errors` names the field.
 - When the owner lets this agent act without asking (a switch on this app's
   page, for at most 24 hours), the limits above are lifted: make the change
   directly, such as giving an app a secret or restarting one that holds
-  one, instead of proposing a plan. Approving plans, making tokens and
-  changing that switch stay refused. When a direct call answers 403, it is
-  off: propose a plan as above.
+  one, instead of proposing a plan. Approving plans, making tokens,
+  changing that switch, turning an app's model access on and sharing an app
+  with more people while its model access is on stay refused. When a direct
+  call answers 403 for anything else, it is off: propose a plan as above.
 - Files: the owner's home folder is your home folder (`/home/user`), so write
   files there directly. Every app and job sees the same home.
 - What you make runs within your own limits. An app or job you create, or

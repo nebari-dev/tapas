@@ -509,6 +509,7 @@ a.btn{text-decoration:none}
 /* Settings, Memories: the count and, on a long list, the filter above it */
 .mem-bar{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
 .mem-filter{max-width:280px;padding:7px 12px;font-size:var(--fs-sm)}
+.mem-pager{display:flex;align-items:center;justify-content:flex-end;gap:8px}
 .sec-row-full{grid-column:1/-1}
 .sec-edit{max-width:640px}
 .sec-edit .field{margin-bottom:0}
@@ -776,6 +777,9 @@ form[aria-label="Chat models"]{display:grid;gap:16px}
 .composer-menu{min-width:220px}
 .composer-add{min-width:max-content}
 .composer-add [role=menuitem]{white-space:nowrap}
+/* As wide as the longest model name, on one line, and no wider than the window. */
+.composer-models{min-width:max(220px,var(--anchor-width));width:max-content;max-width:calc(100vw - 16px)}
+.composer-models [role^=menuitem]{white-space:nowrap}
 /* Dark, the composer's menus take the design's menu colors (Figma "Menu · Dark"): a neutral surface a step above the navy page. */
 @media (prefers-color-scheme:dark){
   :root:not([data-theme="light"]) .composer-menu{background:#262931;color:#ebedf2;--text:#ebedf2;--tw-ring-color:#2d3038}

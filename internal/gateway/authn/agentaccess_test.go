@@ -15,6 +15,7 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 
 	"github.com/nebari-dev/javo/internal/auth/token"
+	"github.com/nebari-dev/javo/internal/config"
 	"github.com/nebari-dev/javo/internal/ext/authprovider"
 	"github.com/nebari-dev/javo/internal/gateway/agenttoken"
 	"github.com/nebari-dev/javo/internal/gateway/apitest"
@@ -1039,8 +1040,9 @@ type modelRequestJSON struct {
 // person mode (Authenticator.JobModels set) or shared mode (nil), with:
 //   - alice's private apps coder (a coding agent, no agent name), pi (kind
 //     pi, agent pi), chatter (kind chat, agent pi), reader (coder, read API
-//     access), deployer (agentDeploy only), plain (no caps) and shared (a
-//     coder app shared with everyone signed in);
+//     access), deployer (agentDeploy only), plain (no caps), shared (a
+//     coder app shared with everyone signed in) and approvals (a regular
+//     app shared with bob whose model access is on; ai.agent.apps is on);
 //   - alice's jobs modelled (template sets agentModel and agent pi), quiet
 //     (template sets agentModel, read API access), unmodelled (no
 //     agentModel), long and odd (agentModel, and JobModels answers an agent
@@ -1081,21 +1083,25 @@ func newModelRequestFixture(t *testing.T, personMode bool) modelRequestFixture {
 		return j
 	}
 	apps := map[string]*model.App{
-		"coder":    app("coder", "coder"),
-		"pi":       app("pi", "pi-model"),
-		"chatter":  app("chatter", "chat-model"),
-		"reader":   app("reader", "coder"),
-		"deployer": app("deployer", "deploy-only"),
-		"plain":    app("plain", "agent"),
-		"shared":   app("shared", "coder"),
+		"coder":     app("coder", "coder"),
+		"pi":        app("pi", "pi-model"),
+		"chatter":   app("chatter", "chat-model"),
+		"reader":    app("reader", "coder"),
+		"deployer":  app("deployer", "deploy-only"),
+		"plain":     app("plain", "agent"),
+		"shared":    app("shared", "coder"),
+		"approvals": app("approvals", "forms"),
 	}
 	apps["reader"].APIAccess = model.APIAccessRead
 	apps["shared"].Sharing = model.Sharing{Access: model.AccessSignedIn}
+	apps["approvals"].ModelAccess = true
+	apps["approvals"].Sharing = model.Sharing{Access: model.AccessRestricted, Users: []string{"bob-0000"}}
 	objs := []any{
 		apitest.CodingAgentTemplate(), apitest.AgentTemplate(),
 		appTpl("pi-model", "pi", func(s *model.TemplateSpec) { s.AgentModel, s.Agent = true, "pi" }),
 		appTpl("chat-model", "chat", func(s *model.TemplateSpec) { s.AgentModel, s.Agent = true, "pi" }),
 		appTpl("deploy-only", "pi", func(s *model.TemplateSpec) { s.AgentDeploy, s.Agent = true, "pi" }),
+		appTpl("forms", "streamlit", func(s *model.TemplateSpec) { s.ModelAccess, s.MaxSharing = true, model.AccessRestricted }),
 		jobTpl("lab-model", func(s *model.TemplateSpec) { s.AgentModel, s.Agent = true, "pi" }),
 		jobTpl("lab-model-read", func(s *model.TemplateSpec) { s.AgentModel, s.MaxAPIAccess = true, model.APIAccessRead }),
 		jobTpl("lab-plain", func(*model.TemplateSpec) {}),
@@ -1107,7 +1113,7 @@ func newModelRequestFixture(t *testing.T, personMode bool) modelRequestFixture {
 	}
 	// db is the fixture's store, set before any request is made.
 	var db *store.Store
-	o := apitest.Options{Engines: apitest.TestEngines(), GroupsMaxAge: fixtureGroupsMaxAge}
+	o := apitest.Options{Engines: apitest.TestEngines(), GroupsMaxAge: fixtureGroupsMaxAge, AppModels: true}
 	if personMode {
 		// JobModels as wiring fills it: the job's template, read on every
 		// request.
@@ -1321,6 +1327,12 @@ func TestModelRequestPerCaller(t *testing.T) {
 			caller: func(f modelRequestFixture) (string, *http.Cookie, modelRequestJSON) {
 				return f.AppToken(f.apps["shared"], token.ScopeReadWrite), nil, modelRequestJSON{}
 			}},
+		{name: "a regular app's token with model access", f: person, method: http.MethodPost,
+			caller: func(f modelRequestFixture) (string, *http.Cookie, modelRequestJSON) {
+				id := appID(f, "approvals")
+				return f.AppToken(f.apps["approvals"], token.ScopeReadWrite), nil, modelRequestJSON{Person: alice, Kind: agenttoken.AgentApp, ID: id,
+					Service: "models", TokenScope: string(token.ScopeReadWrite), Surface: "app", Instance: id}
+			}},
 		{name: "a job token with agentModel in person mode", f: person, method: http.MethodPost,
 			caller: func(f modelRequestFixture) (string, *http.Cookie, modelRequestJSON) {
 				id := f.jobs["modelled"].ID
@@ -1418,3 +1430,87 @@ func TestSignInModelRequest(t *testing.T) {
 		})
 	}
 }
+
+// sharedAgentAccessTexts are the five operations' summaries and
+// descriptions as they were before person mode: a default install and
+// shared mode must still publish exactly these.
+var sharedAgentAccessTexts = map[string][2]string{
+	"getAgentAccess": {"Whether coding agents can act for you",
+		"Never a token. With agent access off on the platform, only enabled false. Needs a browser session."},
+	"revokeAgentAccess": {"Turn off coding agents acting for you, until you next sign in",
+		"Your agents stop at once. Your next sign-in, which can happen on its own, turns it on again. " +
+			"Answers 204 whether or not it was on. Needs a browser session."},
+	"adminGetAgentAccess": {"Whether coding agents can act for a person (platform admins)",
+		"Never a token. With agent access off on the platform, only enabled false. Needs a browser session."},
+	"adminRevokeAgentAccess": {"Stop coding agents acting for a person until allowed again (platform admins)",
+		"The person's agents stop at once, and no sign-in turns it on again until an admin allows it. " +
+			"Answers 204 whether or not it was on. Each revoke is on the audit log. Needs a browser session."},
+	"adminAllowAgentAccess": {"Allow coding agents to act for a person again (platform admins)",
+		"Clears an admin's revoke: the person's next sign-in turns agent access on again. " +
+			"Answers 204 whether or not there was one. Clearing one is on the audit log. Needs a browser session."},
+}
+
+// In person mode both reads say allAI and the five operations say the
+// switch covers all AI; shared mode (the flag-off path) answers allAI
+// false and publishes the texts it always did (Q57, journey 3d).
+func TestAgentAccessCoversAllAIOnlyInPersonMode(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name   string
+		person bool
+	}{
+		{name: "shared mode (a default install)"},
+		{name: "person mode", person: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			o := apitest.Options{People: []apitest.TestPerson{{Username: "bob"}}, AgentTokens: &accessMinter{}}
+			if tc.person {
+				o.AIConfig = &config.AICfg{Enabled: true, Identity: "person", Person: config.AIPersonCfg{Service: apitest.AgentTokensService.Name}}
+				o.PersonPack = fixedPack{}
+			}
+			f := apitest.New(t, o)
+			admin, bob := f.LoginAlice(), f.Session(apitest.PersonID("bob"))
+			for _, path := range []string{ownAccessPath, adminAccessPath(apitest.PersonID("bob"))} {
+				cookie := bob
+				if path != ownAccessPath {
+					cookie = admin
+				}
+				rec := f.Do(http.MethodGet, path, "", cookie)
+				if rec.Code != http.StatusOK {
+					t.Fatalf("%s: %d %s", path, rec.Code, rec.Body)
+				}
+				if got := apitest.Decode[authn.AgentAccess](t, rec); !got.Enabled || got.AllAI != tc.person {
+					t.Fatalf("%s: %+v, want enabled and allAI %v", path, got, tc.person)
+				}
+			}
+			ops := map[string]*huma.Operation{}
+			for _, item := range f.Srv.API.OpenAPI().Paths {
+				for _, op := range []*huma.Operation{item.Get, item.Delete} {
+					if op != nil {
+						ops[op.OperationID] = op
+					}
+				}
+			}
+			for id, shared := range sharedAgentAccessTexts {
+				op := ops[id]
+				if op == nil {
+					t.Fatalf("operation %s is not published", id)
+				}
+				same := op.Summary == shared[0] && op.Description == shared[1]
+				if same == tc.person {
+					t.Errorf("%s: texts unchanged is %v in person mode %v:\n%s\n%s", id, same, tc.person, op.Summary, op.Description)
+				}
+				if tc.person && !strings.Contains(op.Summary+op.Description, "AI") || tc.person && id != "adminAllowAgentAccess" && id != "getAgentAccess" && id != "adminGetAgentAccess" && !strings.Contains(op.Description, "scheduled jobs") {
+					t.Errorf("%s: person-mode text does not say AI: %s / %s", id, op.Summary, op.Description)
+				}
+			}
+		})
+	}
+}
+
+// fixedPack is a model list source for a person-mode fixture that no test
+// here reads.
+type fixedPack struct{}
+
+func (fixedPack) Models(context.Context, string) ([]string, error) { return nil, nil }
