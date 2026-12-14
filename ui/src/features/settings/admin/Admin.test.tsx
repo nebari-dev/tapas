@@ -114,15 +114,15 @@ function admin(routes: Parameters<typeof mockApi>[0] = {}) {
 describe('Settings for platform admins', () => {
   it('shows the admin sections only to platform admins', async () => {
     mockApi({ 'GET /api/me': { body: me }, 'GET /api/info': { body: { apiDocs: false } }, 'GET /api/tokens': { body: [] } })
-    renderApp('/settings/access')
-    await screen.findByRole('link', { name: 'Access', current: 'page' })
+    renderApp('/settings/api')
+    await screen.findByRole('link', { name: 'API', current: 'page' })
     expect(screen.queryByRole('link', { name: 'Data' })).toBeNull()
     expect(screen.queryByRole('link', { name: 'AI' })).toBeNull()
   })
 
   it.each([
     ['/settings/about', 'About', /nebari-dev\/tapas/],
-    ['/settings/access', 'Access', /New token/],
+    ['/settings/api', 'API', /New token/],
     ['/settings/secrets', 'Secrets', /New secret/],
     ['/settings/ai', 'AI', /AI is turned off/],
   ])('names %s once, in its tab, not again as a heading', async (path, name, loaded) => {

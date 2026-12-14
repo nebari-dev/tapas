@@ -176,7 +176,7 @@ export function usePaletteSections(): PaletteSection[] {
   const actions: PaletteItem[] = [
     { id: 'do:new-app', label: 'New app', keywords: ['create'], icon: glyph(Plus), run: () => go('/apps/new') },
     ...feature.actions,
-    { id: 'do:new-token', label: 'New API token', keywords: ['create', 'key'], icon: glyph(PART_ICONS.tokens), run: () => go('/settings/access?token=new') },
+    { id: 'do:new-token', label: 'New API token', keywords: ['create', 'key'], icon: glyph(PART_ICONS.tokens), run: () => go('/settings/api?token=new') },
     { id: 'do:new-secret', label: 'New secret', keywords: ['create', 'password', 'environment', 'variable'], icon: glyph(PART_ICONS.secrets), run: () => go('/settings/secrets?secret=new') },
     ...THEMES.map((t) => ({
       id: `theme:${t.value}`,

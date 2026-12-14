@@ -636,6 +636,7 @@ const tokens: { id: string; name: string; scope: 'read' | 'read-write'; prefix: 
   tokenParams.get('tokens') === 'none'
     ? []
     : [
+        { id: 'tok-4', name: 'Agent login', scope: 'read-write', prefix: 'javo_9d2e4a71_', createdAt: at(-1800), lastUsedAt: at(-60), expiresAt: at(3600 * 7.5) },
         { id: 'tok-3', name: 'agent', scope: 'read-write', prefix: 'javo_51c08f2b_', createdAt: at(-86400 * 2), app: 'agent' },
         { id: 'tok-2', name: 'ci', scope: 'read-write', prefix: 'javo_b24e6d90_', createdAt: at(-86400 * 12), lastUsedAt: at(-86400), expiresAt: at(86400 * 78) },
         { id: 'tok-1', name: 'laptop', scope: 'read', prefix: 'javo_7f3a9c1e_', createdAt: at(-86400 * 40), lastUsedAt: at(-3600) },

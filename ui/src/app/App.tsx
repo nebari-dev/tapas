@@ -53,8 +53,8 @@ export function AppRoutes() {
           element: <Settings />,
           children: [
             // Settings opens on its first section.
-            { index: true, element: <Navigate to="access" replace /> },
-            { path: 'access', element: <ApiTokens /> },
+            { index: true, element: <Navigate to="api" replace /> },
+            { path: 'api', element: <ApiTokens /> },
             { path: 'secrets', element: <Secrets /> },
             { path: 'connections', element: <Connections /> },
             { path: 'connections/callback/:slug', element: <ConnectionCallback /> },
@@ -65,7 +65,8 @@ export function AppRoutes() {
             { path: 'apps', element: <PlatformApps /> },
             { path: 'data', element: <PlatformData /> },
             // Pages that were merged into the ones above, for old links and bookmarks.
-            { path: 'tokens', element: <Moved to="/settings/access" /> },
+            { path: 'tokens', element: <Moved to="/settings/api" /> },
+            { path: 'access', element: <Moved to="/settings/api" /> },
             { path: 'memories', element: <Moved to="/settings/agent" /> },
             { path: 'models', element: <Moved to="/settings/ai" /> },
             { path: 'agents', element: <Moved to="/settings/ai" /> },

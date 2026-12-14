@@ -10,12 +10,12 @@ function api(info: object) {
 }
 
 describe('Settings, About', () => {
-  it('leaves Settings opening on its first section, Access', async () => {
+  it('leaves Settings opening on its first section, API', async () => {
     api({ apiDocs: false, version: 'v0.2.22', commit: sha })
     renderApp('/settings')
     const sections = await screen.findByRole('navigation', { name: 'Settings sections' })
-    expect(sections.querySelector('a')?.textContent).toBe('Access')
-    await screen.findByRole('link', { name: 'Access', current: 'page' })
+    expect(sections.querySelector('a')?.textContent).toBe('API')
+    await screen.findByRole('link', { name: 'API', current: 'page' })
   })
 
   it('is the last section of Settings', async () => {

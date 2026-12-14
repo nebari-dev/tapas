@@ -2,10 +2,11 @@ import { Check, Copy, ExternalLink, Plus, Trash2 } from 'lucide-react'
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react'
 import { NavLink, Outlet, useLocation, useSearchParams } from 'react-router'
 import type { CreatedToken, TokenView } from '../../api'
-import { AgentDeploy } from '../../components/AgentDeploy'
+import { deployLine } from '../../components/AgentDeploy'
 import { Banner } from '../../components/Banner'
 import { Button } from '../../components/Button'
 import { Card } from '../../components/Card'
+import { CodeBlock } from '../../components/CodeBlock'
 import { Confirm } from '../../components/Confirm'
 import { EmptyState } from '../../components/EmptyState'
 import { More } from '../../components/More'
@@ -14,8 +15,7 @@ import { Segmented } from '../../components/Segmented'
 import { fieldErrors, problemText } from '../../lib/http'
 import { useCreateToken, useMe, useRevokeToken, useServerInfo, useTokens } from '../../lib/queries'
 import { useIsAdmin } from './admin/queries'
-import { AgentAccess } from './AgentAccess'
-import { SettingsPage } from './SettingsPage'
+import { SettingsPage, SettingsSection } from './SettingsPage'
 
 const SCOPES = [
   { value: 'read', label: 'Read' },
@@ -44,6 +44,9 @@ const EXPIRIES = [
 ]
 
 const NEVER = 'never'
+
+/** The name the server gives the token an agent gets when a person approves its sign-in (internal/gateway/authn/device.go). */
+const AGENT_LOGIN = 'Agent login'
 const FORM_FIELDS = new Set(['name', 'scope', 'expiresInDays'])
 
 const scopeLabel = (s: TokenView['scope']) => SCOPES.find((o) => o.value === s)?.label ?? s
@@ -192,6 +195,7 @@ function TokenRow({ t }: { t: TokenView }) {
         </div>
         <span className="mono tok-prefix">{t.prefix}</span>
         {t.app && <span className="faint small">Used by app {t.app}</span>}
+        {!t.app && t.name === AGENT_LOGIN && <span className="faint small">From Deploy from your computer. Revoke it to cut that agent off.</span>}
       </div>
       <dl className="tok-facts">
         <div>
@@ -232,7 +236,7 @@ function TokenRow({ t }: { t: TokenView }) {
   )
 }
 
-/** Settings, API tokens: the index page every signed-in person sees. */
+/** Settings, API: the deploy line for a coding agent, and API tokens. The page Settings opens on. */
 export function ApiTokens() {
   const tokens = useTokens()
   const info = useServerInfo()
@@ -247,65 +251,74 @@ export function ApiTokens() {
   const [made, setMade] = useState<CreatedToken | null>(null)
   const list = tokens.data ?? []
   return (
-    <SettingsPage
-      label="API tokens"
-      intro={
-        <>
-          A token lets scripts and coding agents use the API as you. Send it as <code>Authorization: Bearer &lt;token&gt;</code>.
-        </>
-      }
-      actions={
-        <>
-          {info.data?.apiDocs && (
-            <a className="btn" href="/api/docs/" target="_blank" rel="noopener">
-              <ExternalLink size={16} aria-hidden="true" />
-              API docs
-            </a>
-          )}
-          <Button icon={Plus} disabled={creating || !!made} onClick={() => setCreating(true)}>
-            New token
-          </Button>
-        </>
-      }
-    >
-      <AgentDeploy />
-      {made ? (
-        <NewSecret token={made} onDone={() => setMade(null)} />
-      ) : (
-        creating && (
-          <TokenForm
-            maxDays={info.data?.tokenMaxDays ?? 0}
-            onCreated={(t) => {
-              setCreating(false)
-              setMade(t)
-            }}
-            onCancel={() => setCreating(false)}
-          />
-        )
-      )}
-      {tokens.isError ? (
-        <Banner tone="err" title={problemText(tokens.error)} />
-      ) : tokens.isPending ? (
-        <div className="muted">Loading</div>
-      ) : list.length === 0 ? (
-        <EmptyState title="No API tokens yet" body="Make one with New token to use the API from a script or a coding agent." />
-      ) : (
-        <Card>
-          <ul className="tok-list" aria-label="API tokens">
-            {list.map((t) => (
-              <TokenRow key={t.id} t={t} />
-            ))}
-          </ul>
-        </Card>
-      )}
-      <AgentAccess />
+    <SettingsPage label="API" intro="Use Tapas from a coding agent on your computer, a script or CI.">
+      <SettingsSection
+        part="start"
+        title="Deploy from your computer"
+        sub="Paste this into a coding agent in your app's folder. It asks you to approve it in this browser, then deploys the folder. You don't need a token."
+      >
+        <CodeBlock text={deployLine()} />
+      </SettingsSection>
+      <SettingsSection
+        part="tokens"
+        title="API tokens"
+        sub={
+          <>
+            For scripts and CI. Send a token as <code>Authorization: Bearer &lt;token&gt;</code>. Agents you approved from the step above
+            show here as Agent login.
+          </>
+        }
+        actions={
+          <>
+            {info.data?.apiDocs && (
+              <a className="btn" href="/api/docs/" target="_blank" rel="noopener">
+                <ExternalLink size={16} aria-hidden="true" />
+                API docs
+              </a>
+            )}
+            <Button icon={Plus} disabled={creating || !!made} onClick={() => setCreating(true)}>
+              New token
+            </Button>
+          </>
+        }
+      >
+        {made ? (
+          <NewSecret token={made} onDone={() => setMade(null)} />
+        ) : (
+          creating && (
+            <TokenForm
+              maxDays={info.data?.tokenMaxDays ?? 0}
+              onCreated={(t) => {
+                setCreating(false)
+                setMade(t)
+              }}
+              onCancel={() => setCreating(false)}
+            />
+          )
+        )}
+        {tokens.isError ? (
+          <Banner tone="err" title={problemText(tokens.error)} />
+        ) : tokens.isPending ? (
+          <div className="muted">Loading</div>
+        ) : list.length === 0 ? (
+          <EmptyState title="No API tokens yet" body="Make one with New token to use the API from a script or CI." />
+        ) : (
+          <Card>
+            <ul className="tok-list" aria-label="API tokens">
+              {list.map((t) => (
+                <TokenRow key={t.id} t={t} />
+              ))}
+            </ul>
+          </Card>
+        )}
+      </SettingsSection>
     </SettingsPage>
   )
 }
 
 /** Your own pages, which everyone sees. */
 const YOURS: { to: string; label: string; icon: Part }[] = [
-  { to: 'access', label: 'Access', icon: 'tokens' },
+  { to: 'api', label: 'API', icon: 'tokens' },
   { to: 'secrets', label: 'Secrets', icon: 'secrets' },
   { to: 'connections', label: 'Connected accounts', icon: 'connectors' },
   { to: 'agent', label: 'Your agent', icon: 'memories' },

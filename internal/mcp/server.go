@@ -173,7 +173,7 @@ func MetadataHandler(publicURL string) http.Handler {
 		ScopesSupported:        []string{ScopeRead, ScopeWrite},
 		BearerMethodsSupported: []string{"header"},
 		ResourceName:           model.ProductName,
-		ResourceDocumentation:  base + "/settings/access",
+		ResourceDocumentation:  base + "/settings/api",
 	})
 }
 

@@ -6,6 +6,7 @@ import { AdminPolicies } from './admin/AdminPolicies'
 import { Backups } from './admin/Backups'
 import { Storage } from './admin/Storage'
 import { Usage } from './admin/Usage'
+import { AgentAccess } from './AgentAccess'
 import { AgentSettings } from './AgentSettings'
 import { Memories } from './Memories'
 import { SettingsPage } from './SettingsPage'
@@ -15,11 +16,12 @@ import { SettingsPage } from './SettingsPage'
  * its own, shown here as a titled section (SettingsPage with a title).
  */
 
-/** Settings, Your agent: the model your coding agents use, and what they remember about you. */
+/** Settings, Your agent: the model your coding agents use, whether they act for you, and what they remember about you. */
 export function YourAgent() {
   return (
-    <SettingsPage label="Your agent" intro="The model your coding agents use, and what they remember about you.">
+    <SettingsPage label="Your agent" intro="The model your coding agents use, whether they may act for you, and what they remember about you.">
       <AgentSettings />
+      <AgentAccess />
       <Memories />
     </SettingsPage>
   )

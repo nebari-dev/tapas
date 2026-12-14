@@ -9,7 +9,7 @@ A coding agent on your computer (Claude Code, Codex, Cursor and the like) can de
 
 ## Deploy an app
 
-1. In Tapas, open **New app**, or **Settings, Access**. The **Deploy from your computer** panel shows one line, such as:
+1. In Tapas, open **New app**, or **Settings, API**. The **Deploy from your computer** panel shows one line, such as:
 
    ```text
    Deploy the app in this folder to Tapas. Follow https://javo.example.com/llms.txt
@@ -31,11 +31,11 @@ Ask the agent again after you change the code. It uploads the folder over the sa
 
 Approving gives the agent an API token that acts as you, with read and write access: everything you can do as a member, on your apps, jobs and files. It lasts 8 hours, or less when your admin [limits token lifetimes](/using/api/#api-tokens). After that the agent asks you to approve again.
 
-The token is kept on your computer, readable only by you, under `~/.config/javo/<your Tapas host>/` (or `$XDG_CONFIG_HOME/javo/` when that is set). It shows under **Settings, Access** as **Agent login**; revoke it there to cut the agent off at once.
+The token is kept on your computer, readable only by you, under `~/.config/javo/<your Tapas host>/` (or `$XDG_CONFIG_HOME/javo/` when that is set). It shows under **Settings, API** as **Agent login**; revoke it there to cut the agent off at once.
 
 ## For admins
 
-`config.auth.deviceLogin.enabled: false` turns this sign-in off: Tapas then serves no `/llms.txt` and no approval, and an agent works only with a token a person makes under **Settings, Access**. See [configuration](/admin/configuration/#security-defaults-to-keep) for what bounds it while it is on.
+`config.auth.deviceLogin.enabled: false` turns this sign-in off: Tapas then serves no `/llms.txt` and no approval, and an agent works only with a token a person makes under **Settings, API**. See [configuration](/admin/configuration/#security-defaults-to-keep) for what bounds it while it is on.
 
 Folder uploads (`PUT /api/files/archive`) are bounded by `config.api.limits` in the Helm values:
 
