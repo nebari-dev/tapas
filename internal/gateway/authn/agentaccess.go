@@ -73,6 +73,127 @@ func agentRequest(person string, tok token.Token, caps AgentCaps, service string
 	}, nil
 }
 
+// ErrNoModelCaller is ModelRequest's answer for a request that may not call
+// a model as a person: an app token without the Model cap (a shared app's
+// token among them), a job's token whose template does not set agentModel
+// or while Authenticator.JobModels is nil, or no person.
+var ErrNoModelCaller = errors.New("the request may not call a model as a person")
+
+// ModelTags are the tags of one model call (the x-llm-usage-surface,
+// x-llm-usage-agent and x-llm-usage-instance headers): where it ran, which
+// agent, and which app or job. An empty value means its header is left out.
+// They are built only here, from the verified credential and Tapas's own
+// constants.
+type ModelTags struct{ Surface, Agent, Instance string }
+
+// The surfaces a model call is tagged with.
+const (
+	surfaceChat     = "chat"
+	surfaceApp      = "app"
+	surfaceJob      = "job"
+	surfacePlatform = "platform"
+)
+
+// maxTagLen is the longest tag value the usage collector keeps.
+const maxTagLen = 128
+
+// tagValue is v when the usage collector would keep it as a tag, at most
+// maxTagLen characters of [A-Za-z0-9._:/-], and "" otherwise, so the header
+// is left out rather than sent and dropped.
+func tagValue(v string) string {
+	if len(v) > maxTagLen {
+		return ""
+	}
+	for i := 0; i < len(v); i++ {
+		switch c := v[i]; {
+		case 'a' <= c && c <= 'z', 'A' <= c && c <= 'Z', '0' <= c && c <= '9':
+		case c == '.', c == '_', c == ':', c == '/', c == '-':
+		default:
+			return ""
+		}
+	}
+	return v
+}
+
+// ModelRequest is the request for a token for service with which the
+// caller calls a model as a person, and the tags for that call. It reads
+// only the request context RequireUser filled under /api/:
+//   - a browser session: kind session, scope read-write, surface platform;
+//   - a personal API token: kind token with the token's id and scope,
+//     surface platform;
+//   - an app token whose AgentCaps have Model: kind app with the app's
+//     "namespace/object name" and the token's scope; surface chat when the
+//     template's kind is chat, else app; the template's agent; the app's
+//     "namespace/object name" as the instance;
+//   - a job token whose template sets agentModel (Authenticator.JobModels):
+//     kind job with the job's row id and the token's scope; surface job, the
+//     template's agent, the job's row id as the instance.
+//
+// For surface platform the agent tag is left empty: the calling feature
+// names itself. A tag value the usage collector would drop (tagValue) is
+// left empty. Anything else is ErrNoModelCaller and the zero values. The
+// scope rule is RequireUser's: a token below read-write never reaches a
+// POST.
+func ModelRequest(ctx context.Context, service string) (agenttoken.Request, ModelTags, error) {
+	person := User(ctx).ID
+	if person == "" {
+		return agenttoken.Request{}, ModelTags{}, ErrNoModelCaller
+	}
+	tok, ok := APIToken(ctx)
+	if !ok {
+		return SignInModelRequest(person, service), ModelTags{Surface: surfacePlatform}, nil
+	}
+	switch {
+	case tok.App != nil:
+		caps := AgentCapsOf(ctx)
+		if !caps.Model {
+			return agenttoken.Request{}, ModelTags{}, ErrNoModelCaller
+		}
+		id := tok.App.Namespace + "/" + tok.App.Name
+		surface := surfaceApp
+		if caps.Chat {
+			surface = surfaceChat
+		}
+		return agenttoken.Request{
+				Person:     person,
+				Agent:      agenttoken.Agent{Kind: agenttoken.AgentApp, ID: id},
+				Service:    service,
+				TokenScope: tok.Scope,
+			},
+			ModelTags{Surface: surface, Agent: tagValue(caps.Agent), Instance: tagValue(id)}, nil
+	case tok.Job != "":
+		agent, ok := ctx.Value(jobModelKey{}).(string)
+		if !ok {
+			return agenttoken.Request{}, ModelTags{}, ErrNoModelCaller
+		}
+		return agenttoken.Request{
+				Person:     person,
+				Agent:      agenttoken.Agent{Kind: agenttoken.AgentJob, ID: tok.Job},
+				Service:    service,
+				TokenScope: tok.Scope,
+			},
+			ModelTags{Surface: surfaceJob, Agent: tagValue(agent), Instance: tagValue(tok.Job)}, nil
+	}
+	return agenttoken.Request{
+		Person:     person,
+		Agent:      agenttoken.Agent{Kind: agenttoken.AgentToken, ID: tok.ID},
+		Service:    service,
+		TokenScope: tok.Scope,
+	}, ModelTags{Surface: surfacePlatform}, nil
+}
+
+// SignInModelRequest is the request of person, who just signed in, for a
+// token for service, for the model-list refresh after their offline token
+// is stored: kind session, scope read-write. It reads no request context.
+func SignInModelRequest(person, service string) agenttoken.Request {
+	return agenttoken.Request{
+		Person:     person,
+		Agent:      agenttoken.Agent{Kind: agenttoken.AgentSession},
+		Service:    service,
+		TokenScope: token.ScopeReadWrite,
+	}
+}
+
 // ErrNoSession is a request that did not come from a person's browser
 // session.
 var ErrNoSession = errors.New("the request did not come from a browser session")

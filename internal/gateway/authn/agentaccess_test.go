@@ -2,6 +2,7 @@ package authn_test
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"net/http/httptest"
@@ -1017,6 +1018,402 @@ func TestAgentTokenBelowTheServicesMinimumScope(t *testing.T) {
 			}
 			if n := m.minted(); n != tc.wantMints {
 				t.Fatalf("the minter was asked %d times, want %d", n, tc.wantMints)
+			}
+		})
+	}
+}
+
+// modelRequestPath is a test route under /api/ whose handler calls
+// authn.ModelRequest and says what it built, for GET and POST alike.
+const modelRequestPath = "/api/test/model-request"
+
+// modelRequestJSON is what the model request test route answers.
+type modelRequestJSON struct {
+	Person, Kind, ID, Service, TokenScope string
+	Surface, Agent, Instance              string
+	ViaModelJob                           bool
+	NoCaller                              bool
+}
+
+// modelRequestFixture is a gateway with the model request test route, in
+// person mode (Authenticator.JobModels set) or shared mode (nil), with:
+//   - alice's private apps coder (a coding agent, no agent name), pi (kind
+//     pi, agent pi), chatter (kind chat, agent pi), reader (coder, read API
+//     access), deployer (agentDeploy only), plain (no caps) and shared (a
+//     coder app shared with everyone signed in);
+//   - alice's jobs modelled (template sets agentModel and agent pi), quiet
+//     (template sets agentModel, read API access), unmodelled (no
+//     agentModel), long and odd (agentModel, and JobModels answers an agent
+//     the usage collector would drop), and broken (JobModels fails).
+type modelRequestFixture struct {
+	*apitest.Fixture
+	alice *http.Cookie
+	apps  map[string]*model.App
+	jobs  map[string]model.Job
+}
+
+// oddJobAgents are the agents JobModels answers for jobs by short name in
+// place of their template's: one too long and one with a space.
+var oddJobAgents = map[string]string{"long": strings.Repeat("a", 129), "odd": "pi agent"}
+
+func newModelRequestFixture(t *testing.T, personMode bool) modelRequestFixture {
+	t.Helper()
+	appTpl := func(name, kind string, edit func(*model.TemplateSpec)) *model.Template {
+		x := gatewaytest.Template(name, kind)
+		x.Spec.DisplayName, x.Spec.APIToken, x.Spec.MaxSharing = name, true, model.AccessPrivate
+		edit(&x.Spec)
+		return x
+	}
+	jobTpl := func(name string, edit func(*model.TemplateSpec)) *model.Template {
+		x := apitest.JobTemplateObj()
+		x.Name, x.Spec.DisplayName, x.Spec.APIToken = name, name, true
+		edit(&x.Spec)
+		return x
+	}
+	app := func(short, template string) *model.App {
+		a := gatewaytest.Workspace(short, apitest.LocalAlice(), short)
+		a.Template = template
+		return a
+	}
+	job := func(short, template string) *model.Job {
+		j := apitest.JobObj(apitest.LocalAlice(), short)
+		j.Spec.Template = template
+		return j
+	}
+	apps := map[string]*model.App{
+		"coder":    app("coder", "coder"),
+		"pi":       app("pi", "pi-model"),
+		"chatter":  app("chatter", "chat-model"),
+		"reader":   app("reader", "coder"),
+		"deployer": app("deployer", "deploy-only"),
+		"plain":    app("plain", "agent"),
+		"shared":   app("shared", "coder"),
+	}
+	apps["reader"].APIAccess = model.APIAccessRead
+	apps["shared"].Sharing = model.Sharing{Access: model.AccessSignedIn}
+	objs := []any{
+		apitest.CodingAgentTemplate(), apitest.AgentTemplate(),
+		appTpl("pi-model", "pi", func(s *model.TemplateSpec) { s.AgentModel, s.Agent = true, "pi" }),
+		appTpl("chat-model", "chat", func(s *model.TemplateSpec) { s.AgentModel, s.Agent = true, "pi" }),
+		appTpl("deploy-only", "pi", func(s *model.TemplateSpec) { s.AgentDeploy, s.Agent = true, "pi" }),
+		jobTpl("lab-model", func(s *model.TemplateSpec) { s.AgentModel, s.Agent = true, "pi" }),
+		jobTpl("lab-model-read", func(s *model.TemplateSpec) { s.AgentModel, s.MaxAPIAccess = true, model.APIAccessRead }),
+		jobTpl("lab-plain", func(*model.TemplateSpec) {}),
+		job("modelled", "lab-model"), job("quiet", "lab-model-read"), job("unmodelled", "lab-plain"),
+		job("long", "lab-model"), job("odd", "lab-model"), job("broken", "lab-model"),
+	}
+	for _, a := range apps {
+		objs = append(objs, a)
+	}
+	// db is the fixture's store, set before any request is made.
+	var db *store.Store
+	o := apitest.Options{Engines: apitest.TestEngines(), GroupsMaxAge: fixtureGroupsMaxAge}
+	if personMode {
+		// JobModels as wiring fills it: the job's template, read on every
+		// request.
+		o.JobModels = func(ctx context.Context, id string) (string, bool, error) {
+			j, err := db.Jobs().Get(ctx, id)
+			if err != nil {
+				return "", false, err
+			}
+			if j.Name == "broken" {
+				return "", false, errors.New("job models unavailable")
+			}
+			tpl, err := db.Templates().Get(ctx, j.Spec.Template)
+			if err != nil {
+				return "", false, err
+			}
+			if agent, ok := oddJobAgents[j.Name]; ok {
+				return agent, tpl.Spec.AgentModel, nil
+			}
+			return tpl.Spec.Agent, tpl.Spec.AgentModel, nil
+		}
+	}
+	f := apitest.New(t, o, objs...)
+	db = f.Db
+	// The route is mounted on the API's mux, under RequireUser but outside
+	// huma's middleware, as the model proxy is (server.go): the workload
+	// token rules for huma operations do not apply to it.
+	answer := func(hctx huma.Context) {
+		ctx := hctx.Context()
+		req, tags, err := authn.ModelRequest(ctx, "models")
+		out := modelRequestJSON{
+			Person: req.Person, Kind: req.Agent.Kind, ID: req.Agent.ID, Service: req.Service, TokenScope: string(req.TokenScope),
+			Surface: tags.Surface, Agent: tags.Agent, Instance: tags.Instance, ViaModelJob: authn.ViaModelJobToken(ctx),
+			NoCaller: errors.Is(err, authn.ErrNoModelCaller),
+		}
+		if err != nil && !out.NoCaller {
+			hctx.SetStatus(http.StatusInternalServerError)
+			return
+		}
+		hctx.SetHeader("Content-Type", "application/json")
+		hctx.SetStatus(http.StatusOK)
+		_ = json.NewEncoder(hctx.BodyWriter()).Encode(out)
+	}
+	for _, m := range []string{http.MethodGet, http.MethodPost} {
+		f.Srv.API.Adapter().Handle(&huma.Operation{Method: m, Path: modelRequestPath}, answer)
+	}
+	alice := f.LoginAlice()
+	for _, a := range apps {
+		*a = *f.GetWorkspace(a.Owner, a.Name)
+	}
+	jobs := map[string]model.Job{}
+	for _, name := range []string{"modelled", "quiet", "unmodelled", "long", "odd", "broken"} {
+		j, err := f.Db.Jobs().GetByOwnerName(context.Background(), apitest.LocalAlice(), name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		jobs[name] = j
+	}
+	return modelRequestFixture{Fixture: f, alice: alice, apps: apps, jobs: jobs}
+}
+
+// personal is a new personal token of alice's of scope, its text and id.
+func (f modelRequestFixture) personal(scope token.Scope) (string, string) {
+	f.T.Helper()
+	text, tok, err := f.Tokens.Create(context.Background(), model.Actor{Person: apitest.LocalAlice()}, token.Token{Name: "laptop", Owner: apitest.LocalAlice(), Scope: scope})
+	if err != nil {
+		f.T.Fatal(err)
+	}
+	return text, tok.ID
+}
+
+// jobToken is a new token of the job called name, of scope, made as the
+// controller makes it.
+func (f modelRequestFixture) jobToken(name string, scope token.Scope) string {
+	f.T.Helper()
+	j := f.jobs[name]
+	text, _, err := f.Tokens.Create(context.Background(), model.Actor{System: model.SystemController}, token.Token{
+		Name: "job " + name, Owner: j.Owner, Scope: scope, Job: j.ID,
+	})
+	if err != nil {
+		f.T.Fatal(err)
+	}
+	return text
+}
+
+// podTagHeaders are tag headers a pod might send itself; ModelRequest must
+// never read them.
+var podTagHeaders = map[string]string{
+	"x-llm-usage-surface": "platform", "x-llm-usage-agent": "someone-else", "x-llm-usage-instance": "javo-apps/other",
+}
+
+// call sends method to the test route with the bearer token text (none when
+// "") or the cookie c, and the pod's own tag headers.
+func (f modelRequestFixture) call(method, text string, c *http.Cookie) *httptest.ResponseRecorder {
+	f.T.Helper()
+	r := httptest.NewRequest(method, modelRequestPath, nil)
+	r.Header.Set(authn.RequestHeader, "1")
+	if text != "" {
+		r.Header.Set("Authorization", "Bearer "+text)
+	}
+	if c != nil {
+		r.AddCookie(c)
+	}
+	for k, v := range podTagHeaders {
+		r.Header.Set(k, v)
+	}
+	w := httptest.NewRecorder()
+	f.Srv.ServeHTTP(w, r)
+	if text != "" && strings.Contains(w.Body.String(), text) {
+		f.T.Fatal("the answer carries the token")
+	}
+	return w
+}
+
+// ModelRequest (spec T2) builds the request and the tags for each caller
+// kind from the verified credential alone: the kind, id and scope per row,
+// and tags that the pod's own x-llm-usage-* headers never change. A job is
+// admitted only in person mode and only when its template sets agentModel
+// (Q44); a token below read-write never reaches it on a POST. A tag value
+// the usage collector would drop is left empty and the others kept (Review
+// Focus 5). Everything else is ErrNoModelCaller with nothing built.
+func TestModelRequestPerCaller(t *testing.T) {
+	t.Parallel()
+	person, shared := newModelRequestFixture(t, true), newModelRequestFixture(t, false)
+	alice := apitest.LocalAlice()
+	appID := func(f modelRequestFixture, name string) string { return agentID(f.apps[name]) }
+	for _, tc := range []struct {
+		name   string
+		f      modelRequestFixture
+		method string
+		// caller is the bearer token text ("" for none) and the cookie, and
+		// the request and tags it should build (zero: ErrNoModelCaller).
+		caller func(f modelRequestFixture) (string, *http.Cookie, modelRequestJSON)
+		status int // 0: 200
+	}{
+		{name: "a browser session", f: person, method: http.MethodPost,
+			caller: func(f modelRequestFixture) (string, *http.Cookie, modelRequestJSON) {
+				return "", f.alice, modelRequestJSON{Person: alice, Kind: agenttoken.AgentSession, Service: "models",
+					TokenScope: string(token.ScopeReadWrite), Surface: "platform"}
+			}},
+		{name: "a browser session reading", f: person, method: http.MethodGet,
+			caller: func(f modelRequestFixture) (string, *http.Cookie, modelRequestJSON) {
+				return "", f.alice, modelRequestJSON{Person: alice, Kind: agenttoken.AgentSession, Service: "models",
+					TokenScope: string(token.ScopeReadWrite), Surface: "platform"}
+			}},
+		{name: "a personal read-write token", f: person, method: http.MethodPost,
+			caller: func(f modelRequestFixture) (string, *http.Cookie, modelRequestJSON) {
+				text, id := f.personal(token.ScopeReadWrite)
+				return text, nil, modelRequestJSON{Person: alice, Kind: agenttoken.AgentToken, ID: id, Service: "models",
+					TokenScope: string(token.ScopeReadWrite), Surface: "platform"}
+			}},
+		{name: "a personal read token reading", f: person, method: http.MethodGet,
+			caller: func(f modelRequestFixture) (string, *http.Cookie, modelRequestJSON) {
+				text, id := f.personal(token.ScopeRead)
+				return text, nil, modelRequestJSON{Person: alice, Kind: agenttoken.AgentToken, ID: id, Service: "models",
+					TokenScope: string(token.ScopeRead), Surface: "platform"}
+			}},
+		{name: "a personal admin token", f: person, method: http.MethodPost,
+			caller: func(f modelRequestFixture) (string, *http.Cookie, modelRequestJSON) {
+				text, id := f.personal(token.ScopeAdmin)
+				return text, nil, modelRequestJSON{Person: alice, Kind: agenttoken.AgentToken, ID: id, Service: "models",
+					TokenScope: string(token.ScopeAdmin), Surface: "platform"}
+			}},
+		{name: "a personal read token posting is refused first", f: person, method: http.MethodPost, status: http.StatusForbidden,
+			caller: func(f modelRequestFixture) (string, *http.Cookie, modelRequestJSON) {
+				text, _ := f.personal(token.ScopeRead)
+				return text, nil, modelRequestJSON{}
+			}},
+		{name: "a coding agent's app token without an agent name", f: person, method: http.MethodPost,
+			caller: func(f modelRequestFixture) (string, *http.Cookie, modelRequestJSON) {
+				id := appID(f, "coder")
+				return f.AppToken(f.apps["coder"], token.ScopeReadWrite), nil, modelRequestJSON{Person: alice, Kind: agenttoken.AgentApp, ID: id,
+					Service: "models", TokenScope: string(token.ScopeReadWrite), Surface: "app", Instance: id}
+			}},
+		{name: "an app token with Model", f: person, method: http.MethodPost,
+			caller: func(f modelRequestFixture) (string, *http.Cookie, modelRequestJSON) {
+				id := appID(f, "pi")
+				return f.AppToken(f.apps["pi"], token.ScopeReadWrite), nil, modelRequestJSON{Person: alice, Kind: agenttoken.AgentApp, ID: id,
+					Service: "models", TokenScope: string(token.ScopeReadWrite), Surface: "app", Agent: "pi", Instance: id}
+			}},
+		{name: "an app token with Chat", f: person, method: http.MethodPost,
+			caller: func(f modelRequestFixture) (string, *http.Cookie, modelRequestJSON) {
+				id := appID(f, "chatter")
+				return f.AppToken(f.apps["chatter"], token.ScopeReadWrite), nil, modelRequestJSON{Person: alice, Kind: agenttoken.AgentApp, ID: id,
+					Service: "models", TokenScope: string(token.ScopeReadWrite), Surface: "chat", Agent: "pi", Instance: id}
+			}},
+		{name: "an app token in shared mode is built the same", f: shared, method: http.MethodPost,
+			caller: func(f modelRequestFixture) (string, *http.Cookie, modelRequestJSON) {
+				id := appID(f, "pi")
+				return f.AppToken(f.apps["pi"], token.ScopeReadWrite), nil, modelRequestJSON{Person: alice, Kind: agenttoken.AgentApp, ID: id,
+					Service: "models", TokenScope: string(token.ScopeReadWrite), Surface: "app", Agent: "pi", Instance: id}
+			}},
+		{name: "a read app token reading", f: person, method: http.MethodGet,
+			caller: func(f modelRequestFixture) (string, *http.Cookie, modelRequestJSON) {
+				id := appID(f, "reader")
+				return f.AppToken(f.apps["reader"], token.ScopeRead), nil, modelRequestJSON{Person: alice, Kind: agenttoken.AgentApp, ID: id,
+					Service: "models", TokenScope: string(token.ScopeRead), Surface: "app", Instance: id}
+			}},
+		{name: "a read app token posting is refused first", f: person, method: http.MethodPost, status: http.StatusForbidden,
+			caller: func(f modelRequestFixture) (string, *http.Cookie, modelRequestJSON) {
+				return f.AppToken(f.apps["reader"], token.ScopeRead), nil, modelRequestJSON{}
+			}},
+		{name: "an app token without Model", f: person, method: http.MethodPost,
+			caller: func(f modelRequestFixture) (string, *http.Cookie, modelRequestJSON) {
+				return f.AppToken(f.apps["deployer"], token.ScopeReadWrite), nil, modelRequestJSON{}
+			}},
+		{name: "a non-agent app's token", f: person, method: http.MethodPost,
+			caller: func(f modelRequestFixture) (string, *http.Cookie, modelRequestJSON) {
+				return f.AppToken(f.apps["plain"], token.ScopeReadWrite), nil, modelRequestJSON{}
+			}},
+		{name: "a shared app's token", f: person, method: http.MethodPost,
+			caller: func(f modelRequestFixture) (string, *http.Cookie, modelRequestJSON) {
+				return f.AppToken(f.apps["shared"], token.ScopeReadWrite), nil, modelRequestJSON{}
+			}},
+		{name: "a job token with agentModel in person mode", f: person, method: http.MethodPost,
+			caller: func(f modelRequestFixture) (string, *http.Cookie, modelRequestJSON) {
+				id := f.jobs["modelled"].ID
+				return f.jobToken("modelled", token.ScopeReadWrite), nil, modelRequestJSON{Person: alice, Kind: agenttoken.AgentJob, ID: id,
+					Service: "models", TokenScope: string(token.ScopeReadWrite), Surface: "job", Agent: "pi", Instance: id, ViaModelJob: true}
+			}},
+		{name: "a read job token reading", f: person, method: http.MethodGet,
+			caller: func(f modelRequestFixture) (string, *http.Cookie, modelRequestJSON) {
+				id := f.jobs["quiet"].ID
+				return f.jobToken("quiet", token.ScopeRead), nil, modelRequestJSON{Person: alice, Kind: agenttoken.AgentJob, ID: id,
+					Service: "models", TokenScope: string(token.ScopeRead), Surface: "job", Instance: id, ViaModelJob: true}
+			}},
+		{name: "a read job token posting is refused first", f: person, method: http.MethodPost, status: http.StatusForbidden,
+			caller: func(f modelRequestFixture) (string, *http.Cookie, modelRequestJSON) {
+				return f.jobToken("quiet", token.ScopeRead), nil, modelRequestJSON{}
+			}},
+		{name: "a job token without agentModel", f: person, method: http.MethodPost,
+			caller: func(f modelRequestFixture) (string, *http.Cookie, modelRequestJSON) {
+				return f.jobToken("unmodelled", token.ScopeReadWrite), nil, modelRequestJSON{}
+			}},
+		{name: "a job token in shared mode", f: shared, method: http.MethodPost,
+			caller: func(f modelRequestFixture) (string, *http.Cookie, modelRequestJSON) {
+				return f.jobToken("modelled", token.ScopeReadWrite), nil, modelRequestJSON{}
+			}},
+		{name: "a job whose agent is too long keeps its other tags", f: person, method: http.MethodPost,
+			caller: func(f modelRequestFixture) (string, *http.Cookie, modelRequestJSON) {
+				id := f.jobs["long"].ID
+				return f.jobToken("long", token.ScopeReadWrite), nil, modelRequestJSON{Person: alice, Kind: agenttoken.AgentJob, ID: id,
+					Service: "models", TokenScope: string(token.ScopeReadWrite), Surface: "job", Instance: id, ViaModelJob: true}
+			}},
+		{name: "a job whose agent has a space keeps its other tags", f: person, method: http.MethodPost,
+			caller: func(f modelRequestFixture) (string, *http.Cookie, modelRequestJSON) {
+				id := f.jobs["odd"].ID
+				return f.jobToken("odd", token.ScopeReadWrite), nil, modelRequestJSON{Person: alice, Kind: agenttoken.AgentJob, ID: id,
+					Service: "models", TokenScope: string(token.ScopeReadWrite), Surface: "job", Instance: id, ViaModelJob: true}
+			}},
+		{name: "a failing JobModels is a server error", f: person, method: http.MethodPost, status: http.StatusInternalServerError,
+			caller: func(f modelRequestFixture) (string, *http.Cookie, modelRequestJSON) {
+				return f.jobToken("broken", token.ScopeReadWrite), nil, modelRequestJSON{}
+			}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			text, cookie, want := tc.caller(tc.f)
+			rec := tc.f.call(tc.method, text, cookie)
+			wantStatus := tc.status
+			if wantStatus == 0 {
+				wantStatus = http.StatusOK
+			}
+			if rec.Code != wantStatus {
+				t.Fatalf("status %d, want %d: %s", rec.Code, wantStatus, rec.Body)
+			}
+			if wantStatus != http.StatusOK {
+				if strings.Contains(rec.Body.String(), `"Kind"`) {
+					t.Fatalf("the handler ran: %s", rec.Body)
+				}
+				return
+			}
+			got := apitest.Decode[modelRequestJSON](t, rec)
+			if want == (modelRequestJSON{}) {
+				want.NoCaller = true
+			}
+			if got != want {
+				t.Fatalf("got %+v\nwant %+v", got, want)
+			}
+		})
+	}
+}
+
+// Without RequireUser there is no person: ModelRequest builds nothing.
+func TestModelRequestWithoutTheMiddlewareIsNoModelCaller(t *testing.T) {
+	t.Parallel()
+	req, tags, err := authn.ModelRequest(context.Background(), "models")
+	if !errors.Is(err, authn.ErrNoModelCaller) || req != (agenttoken.Request{}) || tags != (authn.ModelTags{}) {
+		t.Fatalf("got %+v, %+v, %v; want ErrNoModelCaller and nothing built", req, tags, err)
+	}
+	if authn.ViaModelJobToken(context.Background()) {
+		t.Fatal("ViaModelJobToken without the middleware")
+	}
+}
+
+// SignInModelRequest (Q63) is the signed-in person's own request: kind
+// session, no id, scope read-write, whatever context there is.
+func TestSignInModelRequest(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct{ person, service string }{
+		{person: "alice", service: "models"},
+		{person: "bob-2", service: "frames"},
+	} {
+		t.Run(tc.person, func(t *testing.T) {
+			got := authn.SignInModelRequest(tc.person, tc.service)
+			want := agenttoken.Request{Person: tc.person, Agent: agenttoken.Agent{Kind: agenttoken.AgentSession}, Service: tc.service, TokenScope: token.ScopeReadWrite}
+			if got != want {
+				t.Fatalf("got %+v, want %+v", got, want)
 			}
 		})
 	}

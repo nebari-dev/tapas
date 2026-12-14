@@ -122,8 +122,9 @@ type TemplateAccess interface {
 }
 
 // AgentTokens is authn.Authenticator.Agents: what an app token's app may do
-// as a coding agent, its template's agentDeploy, agentModel and agentFrames,
-// and whether its owner trusts it now (trust, at now), while the app is
+// as a coding agent, its template's agentDeploy, agentModel and agentFrames
+// (with agentModel, its agent and whether its kind is chat), and whether
+// its owner trusts it now (trust, at now), while the app is
 // private and its owner may still use the template. It is read on every request, so turning
 // any of them off, the end of trust, or taking the template away from the
 // owner, takes effect at once.
@@ -158,6 +159,10 @@ func AgentTokens(db *store.Store, access TemplateAccess, trust TrustPolicy, now 
 				return authn.AgentCaps{}, err
 			}
 		}
-		return authn.AgentCaps{Deploy: t.Spec.AgentDeploy, Model: t.Spec.AgentModel, Trusted: trusted, Frames: t.Spec.AgentFrames}, nil
+		caps := authn.AgentCaps{Deploy: t.Spec.AgentDeploy, Model: t.Spec.AgentModel, Trusted: trusted, Frames: t.Spec.AgentFrames}
+		if caps.Model {
+			caps.Agent, caps.Chat = t.Spec.Agent, t.Spec.Kind == chatKind
+		}
+		return caps, nil
 	}
 }
