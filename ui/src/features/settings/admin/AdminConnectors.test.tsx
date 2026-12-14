@@ -99,7 +99,7 @@ describe('Connectors (admin)', () => {
   it('lists every connector with whether it is on', async () => {
     api()
     renderApp('/settings/connectors')
-    expect((await screen.findByRole('link', { name: 'Platform: Connectors' })).getAttribute('aria-current')).toBe('page')
+    expect((await screen.findByRole('link', { name: 'Connectors' })).getAttribute('aria-current')).toBe('page')
     const list = await screen.findByRole('table', { name: 'Connectors' })
     const rows = within(list).getAllByRole('row').slice(1)
     // Catalogue order first (set up or not), then the custom ones, one per row.

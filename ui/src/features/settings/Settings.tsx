@@ -319,11 +319,7 @@ const PLATFORM: { to: string; label: string; icon: Part }[] = [
   { to: 'data', label: 'Data', icon: 'database' },
 ]
 
-/**
- * Settings: your own pages, for platform admins the platform's after a
- * "Platform" label, and About last. The label is for the eye; each platform
- * link says "Platform" in its name instead.
- */
+/** Settings: your own pages, for platform admins the platform's after them, and About last. */
 export function Settings() {
   const admin = useIsAdmin()
   const nav = useRef<HTMLElement>(null)
@@ -342,20 +338,13 @@ export function Settings() {
             {a.label}
           </NavLink>
         ))}
-        {admin && (
-          <>
-            <span className="subnav-sep" aria-hidden="true" />
-            <span className="subnav-group" aria-hidden="true">
-              Platform
-            </span>
-            {PLATFORM.map((a) => (
-              <NavLink key={a.to} to={`/settings/${a.to}`} aria-label={`Platform: ${a.label}`}>
-                <PartIcon part={a.icon} size={16} />
-                {a.label}
-              </NavLink>
-            ))}
-          </>
-        )}
+        {admin &&
+          PLATFORM.map((a) => (
+            <NavLink key={a.to} to={`/settings/${a.to}`}>
+              <PartIcon part={a.icon} size={16} />
+              {a.label}
+            </NavLink>
+          ))}
         <span className="subnav-sep" aria-hidden="true" />
         <NavLink to="/settings/about">
           <PartIcon part="about" size={16} />

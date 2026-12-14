@@ -554,7 +554,6 @@ a.btn{text-decoration:none}
 .subnav a.active{color:var(--text);border-bottom-color:var(--text)}
 .subnav a:hover{color:var(--text)}
 .subnav-sep{flex:none;align-self:center;width:1px;height:20px;margin:0 4px;background:var(--border)}
-.subnav-group{flex:none;align-self:center;padding:0 2px 0 4px;font-size:var(--fs-2xs);font-family:var(--font-meta);text-transform:uppercase;letter-spacing:.06em;color:var(--text-3);white-space:nowrap}
 .atable-title{color:var(--text);font-weight:600;font-size:var(--fs-md)}
 .usage-controls{flex-wrap:wrap;gap:8px}
 .stat-row{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:8px}

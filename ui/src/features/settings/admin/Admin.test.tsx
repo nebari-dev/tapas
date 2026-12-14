@@ -116,16 +116,15 @@ describe('Settings for platform admins', () => {
     mockApi({ 'GET /api/me': { body: me }, 'GET /api/info': { body: { apiDocs: false } }, 'GET /api/tokens': { body: [] } })
     renderApp('/settings/access')
     await screen.findByRole('link', { name: 'Access', current: 'page' })
-    expect(screen.queryByRole('link', { name: 'Platform: Data' })).toBeNull()
-    expect(screen.queryByRole('link', { name: 'Platform: AI' })).toBeNull()
-    expect(screen.queryByText('Platform')).toBeNull()
+    expect(screen.queryByRole('link', { name: 'Data' })).toBeNull()
+    expect(screen.queryByRole('link', { name: 'AI' })).toBeNull()
   })
 
   it.each([
     ['/settings/about', 'About', /nebari-dev\/tapas/],
     ['/settings/access', 'Access', /New token/],
     ['/settings/secrets', 'Secrets', /New secret/],
-    ['/settings/ai', 'Platform: AI', /AI is turned off/],
+    ['/settings/ai', 'AI', /AI is turned off/],
   ])('names %s once, in its tab, not again as a heading', async (path, name, loaded) => {
     admin({
       'GET /api/secrets': { body: [] },
@@ -152,7 +151,8 @@ describe('Settings for platform admins', () => {
       'POST /api/workspaces/plots/stop': { body: { ...plots.app, phase: 'Stopping' } },
     })
     renderApp('/settings')
-    await userEvent.click(await screen.findByRole('link', { name: 'Platform: Apps' }))
+    const tabs = await screen.findByRole('navigation', { name: 'Settings sections' })
+    await userEvent.click(await within(tabs).findByRole('link', { name: 'Apps' }))
     const table = await screen.findByRole('table', { name: 'All apps' })
     const r = within(table).getByRole('row', { name: /Plots/ })
     expect(within(r).getByText('Alice')).toBeTruthy()
