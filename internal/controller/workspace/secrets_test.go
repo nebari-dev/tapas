@@ -269,7 +269,7 @@ func TestUnreadableSecretsFailTheApp(t *testing.T) {
 func TestPlatformVariablesAreReserved(t *testing.T) {
 	t.Parallel()
 	fx := newEnv(t)
-	mirror := pixienv.Options{Mirror: pixienv.Mirror{URL: "oci://m.ns.svc/channel-mirrors/conda-forge", ConfigMap: "nebari-trust-bundle", Key: "ca-certificates.crt"}}
+	mirror := pixienv.Options{Mirror: pixienv.Mirror{URL: "oci://m.ns.svc/channel-mirrors/conda-forge", ConfigMap: "nebari-trust-bundle", Key: "ca-certificates.crt", AuthSecret: "mirror-auth"}}
 	for _, tc := range []struct {
 		name        string
 		environment string
@@ -277,7 +277,7 @@ func TestPlatformVariablesAreReserved(t *testing.T) {
 		want        []string // names that must be among those set
 	}{
 		{"no environment", "", pixienv.Options{}, nil},
-		{"an environment from a mirror", "streamlit", mirror, []string{"TAPAS_PIXI_MIRROR", pixienv.PixiConfigEnv, "TAPAS_TRUST_FILE"}},
+		{"an environment from a mirror", "streamlit", mirror, []string{"TAPAS_PIXI_MIRROR", pixienv.PixiConfigEnv, "TAPAS_TRUST_FILE", pixienv.MirrorAuthEnv}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			ws := &model.App{Namespace: fx.ns, Name: "all", Owner: "alice", Template: "t", Command: "run {{.Home}}", File: "app.py",

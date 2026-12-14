@@ -29,12 +29,13 @@ type Process interface {
 type Starter func(ctx context.Context, id string) (Process, error)
 
 // Command is how the bridge starts pi: Path (pi, found on PATH) in Dir with
-// sessions kept in Sessions, loading the extension files Extensions. Pi's
-// stderr is dropped: it can quote prompts and replies, which the bridge
-// never logs.
+// sessions kept in Sessions, loading the extension files Extensions and the
+// prompt templates PromptTemplates (files or folders of them). Pi's stderr
+// is dropped: it can quote prompts and replies, which the bridge never logs.
 type Command struct {
 	Path, Dir, Sessions string
 	Extensions          []string
+	PromptTemplates     []string
 }
 
 // args are pi's arguments for the conversation id.
@@ -42,6 +43,9 @@ func (c Command) args(id string) []string {
 	args := []string{"--mode", "rpc", "--session-dir", c.Sessions, "--session-id", id}
 	for _, e := range c.Extensions {
 		args = append(args, "--extension", e)
+	}
+	for _, p := range c.PromptTemplates {
+		args = append(args, "--prompt-template", p)
 	}
 	return args
 }
