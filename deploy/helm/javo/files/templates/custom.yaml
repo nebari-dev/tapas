@@ -21,8 +21,8 @@ spec:
   environment: custom
   port: 8080
   # The command each app types replaces the image's default command. It runs
-  # in the folder of the app's chosen file (any file, optional), else in the
-  # home folder, and serves under {{.BaseURL}} on {{.Port}} (also $PORT).
+  # in the folder of the app's chosen file, or in the chosen folder itself
+  # (any file or folder, optional), else in the home folder, and serves under {{.BaseURL}} on {{.Port}} (also $PORT).
   # It runs through pod-user.sh, which gives the pod's uid a user name
   # (pod/files).
   command: ["/opt/javo/pod-user.sh"]

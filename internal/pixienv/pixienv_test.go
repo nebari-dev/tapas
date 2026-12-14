@@ -62,10 +62,12 @@ install) [ "$2" = --frozen ] || exit 9
   echo "$PWD" >> "$MACHINE/calls"
   echo "${RUST_LOG:-}" >> "$MACHINE/calls.log"
   echo "${SSL_CERT_FILE:-}" >> "$MACHINE/calls.ssl"
+  echo "${RATTLER_AUTH_FILE:-}" >> "$MACHINE/calls.auth"
   [ ! -e fail ] || exit 3
   mkdir -p .pixi/envs/default/bin
   for b in $(sed -n 's/^# bin //p' pixi.toml); do printf '#!/bin/sh\n' > ".pixi/envs/default/bin/$b"; chmod +x ".pixi/envs/default/bin/$b"; done ;;
-shell-hook) echo "export PATH=\"$PWD/.pixi/envs/default/bin:/usr/bin\""; echo "export CONDA_PREFIX=$PWD/.pixi/envs/default"
+shell-hook) echo "${RATTLER_AUTH_FILE:-}" >> "$MACHINE/calls.hookauth"
+  echo "export PATH=\"$PWD/.pixi/envs/default/bin:/usr/bin\""; echo "export CONDA_PREFIX=$PWD/.pixi/envs/default"
   # conda-forge's openssl activation points SSL_CERT_FILE at its own bundle.
   ! grep -q '^# openssl' pixi.toml || echo "export SSL_CERT_FILE=$PWD/.pixi/envs/default/ssl/cacert.pem" ;;
 *) exit 8 ;;
@@ -705,8 +707,9 @@ func volumeNamed(spec *workload.Spec, name string) *workload.Volume {
 
 // With a mirror, the tools step writes pixi's config into the pod's
 // activation volume, the install step and the app see it as pixi's system
-// config, the trust bundle is mounted read-only in both, and both say which
-// mirror is configured; in the home and on the node alike.
+// config and the trust bundle is mounted read-only in both; only the
+// install step says which mirror is configured; in the home and on the
+// node alike.
 func TestAMirrorReachesTheInstallAndTheApp(t *testing.T) {
 	limit := resource.MustParse("8Gi")
 	mirror := Mirror{URL: testMirror, ConfigMap: "nebari-trust-bundle", Key: "ca-certificates.crt"}
@@ -746,9 +749,14 @@ func TestAMirrorReachesTheInstallAndTheApp(t *testing.T) {
 				if !containsMount(u.Mounts, trust) {
 					t.Errorf("%s mounts %+v, want %+v", u.Name, u.Mounts, trust)
 				}
-				if got, _ := envOf(u, "TAPAS_PIXI_MIRROR"); got != testMirror {
-					t.Errorf("%s TAPAS_PIXI_MIRROR = %q, want %q", u.Name, got, testMirror)
-				}
+			}
+			if got, _ := envOf(step, "TAPAS_PIXI_MIRROR"); got != testMirror {
+				t.Errorf("install step TAPAS_PIXI_MIRROR = %q, want %q", got, testMirror)
+			}
+			// The person's own code runs in the app: it is not handed the
+			// address in its environment.
+			if got, set := envOf(&spec.Main, "TAPAS_PIXI_MIRROR"); set {
+				t.Errorf("app TAPAS_PIXI_MIRROR = %q, want it unset", got)
 			}
 			if got, _ := envOf(step, "TAPAS_TRUST_FILE"); got != TrustDir+"/ca-certificates.crt" {
 				t.Errorf("TAPAS_TRUST_FILE = %q, want %s/ca-certificates.crt", got, TrustDir)
@@ -820,6 +828,85 @@ func TestNothingToInstallGetsNoMirror(t *testing.T) {
 		if strings.HasPrefix(e.Name, "TAPAS_") {
 			t.Errorf("app env %s=%s", e.Name, e.Value)
 		}
+	}
+}
+
+// The mirror's credentials (a Secret holding pixi's auth file) are mounted
+// in the install step alone: the tools step and the app, where the
+// person's own code runs, neither mount the Secret nor learn its path.
+func TestTheMirrorsCredentialsReachOnlyTheInstall(t *testing.T) {
+	o := Options{Mirror: Mirror{URL: testMirror, ConfigMap: "nebari-trust-bundle", Key: "ca-certificates.crt", AuthSecret: "mirror-auth"}}
+	spec := mirrorPod(t, Source{Default: "streamlit"}, o)
+	v := volumeNamed(spec, MirrorAuthVolume)
+	if v == nil || v.Secret == nil || v.Secret.Bundle != "mirror-auth" || !reflect.DeepEqual(v.Secret.Keys, []string{MirrorAuthKey}) || v.Secret.Optional {
+		t.Fatalf("volume %s: %+v, want the Secret mirror-auth with key %s, required", MirrorAuthVolume, v, MirrorAuthKey)
+	}
+	step := installStep(t, spec)
+	if !containsMount(step.Mounts, workload.Mount{Volume: MirrorAuthVolume, Path: MirrorAuthDir, ReadOnly: true}) {
+		t.Errorf("install step mounts %+v, want %s at %s read-only", step.Mounts, MirrorAuthVolume, MirrorAuthDir)
+	}
+	if got, _ := envOf(step, MirrorAuthEnv); got != MirrorAuthDir+"/"+MirrorAuthKey {
+		t.Errorf("install step %s = %q, want %s/%s", MirrorAuthEnv, got, MirrorAuthDir, MirrorAuthKey)
+	}
+	for _, u := range []*workload.Unit{stepNamed(t, spec, ToolsContainer), &spec.Main} {
+		for _, mt := range u.Mounts {
+			if mt.Volume == MirrorAuthVolume || mt.Path == MirrorAuthDir {
+				t.Errorf("%s mounts %+v", u.Name, mt)
+			}
+		}
+		for _, e := range u.Env {
+			if e.Name == MirrorAuthEnv || e.Name == "RATTLER_AUTH_FILE" || strings.Contains(e.Value, MirrorAuthDir) {
+				t.Errorf("%s env %s=%s", u.Name, e.Name, e.Value)
+			}
+		}
+	}
+	none := mirrorPod(t, Source{Default: "streamlit"}, Options{Mirror: Mirror{URL: testMirror}})
+	if v := volumeNamed(none, MirrorAuthVolume); v != nil {
+		t.Errorf("no auth Secret, volume %+v", v)
+	}
+	if got, set := envOf(installStep(t, none), MirrorAuthEnv); set {
+		t.Errorf("no auth Secret, %s = %q", MirrorAuthEnv, got)
+	}
+}
+
+// pixi install is pointed at the mirror's auth file (RATTLER_AUTH_FILE,
+// which pixi reads before its other credential stores) only when one is
+// configured; pixi shell-hook, the post-install step and the activation the
+// app sources never get it.
+func TestPixiInstallReadsTheMirrorsAuthFile(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		secret string
+	}{
+		{"with an auth Secret", "mirror-auth"},
+		{"without", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			m := newMachine(t)
+			// A bundled environment's post-install step records whether
+			// it was handed the auth file.
+			m.write(filepath.Join(m.files, "envs", "streamlit", "javo-post-install.sh"), "echo \"${RATTLER_AUTH_FILE:-}\" > \"$MACHINE/post.auth\"\n", 0o755)
+			o := Options{Mirror: Mirror{URL: testMirror, AuthSecret: tc.secret}}
+			if out, err := m.stepWith(Source{Default: "streamlit"}, o); err != nil {
+				t.Fatalf("install step: %v\n%s", err, out)
+			}
+			want := ""
+			if tc.secret != "" {
+				want = MirrorAuthDir + "/" + MirrorAuthKey
+			}
+			if got := strings.TrimSpace(m.read(m.calls + ".auth")); got != want {
+				t.Errorf("pixi install ran with RATTLER_AUTH_FILE %q, want %q", got, want)
+			}
+			if got := strings.TrimSpace(m.read(m.calls + ".hookauth")); got != "" {
+				t.Errorf("pixi shell-hook ran with RATTLER_AUTH_FILE %q, want none", got)
+			}
+			if got := strings.TrimSpace(m.read(filepath.Join(m.root, "post.auth"))); got != "" {
+				t.Errorf("the post-install step ran with RATTLER_AUTH_FILE %q, want none", got)
+			}
+			if act := m.read(filepath.Join(m.envDir, ActivateFile)); strings.Contains(act, "RATTLER_AUTH_FILE") || strings.Contains(act, MirrorAuthDir) {
+				t.Errorf("activation names the auth file:\n%s", act)
+			}
+		})
 	}
 }
 
