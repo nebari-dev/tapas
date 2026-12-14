@@ -117,7 +117,11 @@ type AuthServer struct {
 	AuthorizeURL, TokenURL, RevokeURL, RegistrationURL string
 	IssParameter                                       bool
 	TokenAuthMethods                                   []string
-	Moved                                              bool
+	// Resource is the protected resource the MCP server's RFC 9728
+	// metadata named, sent as RFC 8707's resource parameter. Empty on a
+	// server pinned before it was kept: the connector's URL then.
+	Resource string
+	Moved    bool
 }
 
 // Tool is one tool the connector's MCP server listed. ReadOnlyHint is what

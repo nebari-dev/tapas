@@ -65,8 +65,9 @@ type ConnectorTool struct {
 }
 
 // ConnectorAuthServer is what a pinned authorization server's metadata
-// said: its endpoints, whether it names itself on the redirect (RFC 9207)
-// and its token endpoint's client authentication methods.
+// said: its endpoints, whether it names itself on the redirect (RFC 9207),
+// its token endpoint's client authentication methods, and the resource
+// the MCP server's metadata named.
 type ConnectorAuthServer struct {
 	AuthorizeURL     string   `json:"authorizeUrl,omitempty"`
 	TokenURL         string   `json:"tokenUrl,omitempty"`
@@ -74,6 +75,8 @@ type ConnectorAuthServer struct {
 	RegistrationURL  string   `json:"registrationUrl,omitempty"`
 	IssParameter     bool     `json:"issParameter,omitempty"`
 	TokenAuthMethods []string `json:"tokenAuthMethods,omitempty"`
+	// Resource is the protected resource the MCP server's metadata named.
+	Resource string `json:"resource,omitempty"`
 }
 
 // Connectors is the connectors table.

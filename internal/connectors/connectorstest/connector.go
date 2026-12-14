@@ -7,6 +7,7 @@ package connectorstest
 import (
 	"context"
 	"encoding/json"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -36,10 +37,16 @@ type Connector struct {
 	// URL is its MCP endpoint (plain http on a loopback address).
 	URL string
 
-	mu           sync.Mutex
-	as           *AuthServer
-	advertised   string
-	hideHint     bool
+	mu         sync.Mutex
+	as         *AuthServer
+	advertised string
+	hideHint   bool
+	hintPath   string
+	// metadata are the RFC 9728 documents it serves, by path, each naming
+	// the resource given; nil serves one at metadataPath naming URL.
+	metadata map[string]string
+	// broken are the metadata paths that answer 500.
+	broken       map[string]bool
 	bearers      []string
 	calls        []Call
 	lists        int
@@ -73,9 +80,12 @@ func NewOAuthConnector(t *testing.T, as *AuthServer) *Connector {
 	return c
 }
 
-// metadataPath is where an OAuth connector publishes its RFC 9728 metadata:
-// the well-known path with its MCP path appended.
+// metadataPath is where an OAuth connector publishes its RFC 9728 metadata
+// unless told otherwise: the well-known path with its MCP path appended.
 const metadataPath = "/.well-known/oauth-protected-resource/mcp"
+
+// RootMetadataPath is the RFC 9728 well-known path at the root of a host.
+const RootMetadataPath = "/.well-known/oauth-protected-resource"
 
 func (c *Connector) start(t *testing.T, as *AuthServer) {
 	t.Helper()
@@ -105,19 +115,31 @@ func (c *Connector) start(t *testing.T, as *AuthServer) {
 	opts := &auth.RequireBearerTokenOptions{AllowMissingExpiration: true}
 	var base string
 	if as != nil {
-		mux.HandleFunc("GET "+metadataPath, func(w http.ResponseWriter, _ *http.Request) {
+		serve := func(w http.ResponseWriter, r *http.Request) {
 			c.mu.Lock()
 			advertised := c.advertised
+			resource, ok := c.documents()[r.URL.Path]
+			broken := c.broken[r.URL.Path]
 			c.mu.Unlock()
+			if broken {
+				http.Error(w, "broken", http.StatusInternalServerError)
+				return
+			}
+			if !ok {
+				http.NotFound(w, r)
+				return
+			}
 			w.Header().Set("Content-Type", "application/json")
-			_ = json.NewEncoder(w).Encode(map[string]any{"resource": c.URL, "authorization_servers": []string{advertised}})
-		})
+			_ = json.NewEncoder(w).Encode(map[string]any{"resource": resource, "authorization_servers": []string{advertised}})
+		}
+		mux.HandleFunc("GET "+RootMetadataPath, serve)
+		mux.HandleFunc("GET "+RootMetadataPath+"/", serve)
 	}
 	authed := func(w http.ResponseWriter, r *http.Request) {
 		o := *opts
 		c.mu.Lock()
 		if as != nil && !c.hideHint {
-			o.ResourceMetadataURL = base + metadataPath
+			o.ResourceMetadataURL = base + c.hintPath
 		}
 		c.mu.Unlock()
 		auth.RequireBearerToken(c.verify, &o)(h).ServeHTTP(w, r)
@@ -140,14 +162,29 @@ func (c *Connector) start(t *testing.T, as *AuthServer) {
 		s.Close()
 	})
 	base = s.URL
-	c.URL = s.URL + "/mcp"
+	c.mu.Lock()
+	c.URL, c.hintPath = s.URL+"/mcp", metadataPath
+	c.mu.Unlock()
+}
+
+// documents are the RFC 9728 documents it serves now, by path. Call with
+// c.mu held.
+func (c *Connector) documents() map[string]string {
+	if c.metadata == nil {
+		return map[string]string{metadataPath: c.URL}
+	}
+	return c.metadata
 }
 
 func (c *Connector) verify(_ context.Context, raw string, _ *http.Request) (*auth.TokenInfo, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.as != nil {
-		if !c.as.Valid(raw, c.URL) {
+		valid := false
+		for _, resource := range c.documents() {
+			valid = valid || c.as.Valid(raw, resource)
+		}
+		if !valid {
 			return nil, auth.ErrInvalidToken
 		}
 	} else if !slices.Contains(c.bearers, raw) {
@@ -258,6 +295,46 @@ func (c *Connector) HideMetadataHint(on bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.hideHint = on
+}
+
+// Origin is the scheme, host and port of its address, with no path.
+func (c *Connector) Origin() string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return strings.TrimSuffix(c.URL, "/mcp")
+}
+
+// PublishMetadata makes it serve, from now on, an RFC 9728 document at path
+// naming resource as the protected resource, or no document there when
+// resource is empty. It accepts the tokens issued for any resource its
+// documents name.
+func (c *Connector) PublishMetadata(path, resource string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.metadata = maps.Clone(c.documents())
+	if resource == "" {
+		delete(c.metadata, path)
+	} else {
+		c.metadata[path] = resource
+	}
+}
+
+// BreakMetadata makes the metadata at path answer 500 from now on.
+func (c *Connector) BreakMetadata(path string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.broken == nil {
+		c.broken = map[string]bool{}
+	}
+	c.broken[path] = true
+}
+
+// HintMetadata makes its 401 answers name the metadata at path on its own
+// host from now on.
+func (c *Connector) HintMetadata(path string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.hintPath = path
 }
 
 // Advertise makes its metadata name the authorization server at issuer
