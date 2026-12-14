@@ -64,6 +64,9 @@ func (u Upstream) allows(model string) bool {
 	return model != "" && (model == u.Model || slices.Contains(u.More, model))
 }
 
+// Base is the provider's base address, OpenAI's when BaseURL is empty.
+func (u Upstream) Base() string { return u.base() }
+
 func (u Upstream) base() string {
 	if u.BaseURL == "" {
 		return "https://api.openai.com/v1"

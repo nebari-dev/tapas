@@ -10,12 +10,12 @@ function api(info: object) {
 }
 
 describe('Settings, About', () => {
-  it('leaves Settings opening on its first section, API tokens', async () => {
+  it('leaves Settings opening on its first section, Your agent', async () => {
     api({ apiDocs: false, version: 'v0.2.22', commit: sha })
     renderApp('/settings')
     const sections = await screen.findByRole('navigation', { name: 'Settings sections' })
-    expect(sections.querySelector('a')?.textContent).toBe('API tokens')
-    await screen.findByRole('link', { name: 'API tokens', current: 'page' })
+    expect(sections.querySelector('a')?.textContent).toBe('Your agent')
+    await screen.findByRole('link', { name: 'Your agent', current: 'page' })
   })
 
   it('is the last section of Settings', async () => {

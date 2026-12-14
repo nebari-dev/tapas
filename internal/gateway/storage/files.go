@@ -48,6 +48,12 @@ type Homes interface {
 	// Unpack writes the files of archive, a gzipped tar, into the folder
 	// path, within limits; replace lets it replace a folder.
 	Unpack(ctx context.Context, userID, path string, archive io.Reader, limits files.UploadLimits, replace bool) (files.Unpacked, error)
+	// Put writes body as a new file called name in the folder dir, never
+	// over anything, and returns the name it got; at most limit bytes.
+	Put(ctx context.Context, userID, dir, name string, body io.Reader, limit int64) (string, error)
+	// RemoveFolder deletes the folder path and what it holds; a missing one
+	// is not an error.
+	RemoveFolder(ctx context.Context, userID, path string) error
 	Release(ctx context.Context, userID string) error
 	Touch(userID string)
 }

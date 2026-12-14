@@ -57,6 +57,25 @@ test('lists the other models the admin allows after the app\'s own', () => {
   assert.deepEqual(read(own, 'models.json').providers.javo.models.map((m) => m.id), ['m'])
 })
 
+test('tells pi which of its models take images', () => {
+  const h = home()
+  configure({ ...platform(h), JAVO_AGENT_MODELS: '["fast/model","strong/model"]', JAVO_AGENT_IMAGE_MODELS: '["strong/model","anthropic/claude-sonnet-5.5","other/model",3]' })
+  const models = read(h, 'models.json').providers.javo.models
+  const vision = { input: ['text', 'image'], inputLimits: { images: { resize: { maxWidth: 1568, maxHeight: 1568, maxBytes: 1048576 } } } }
+  assert.deepEqual(models, [
+    { id: 'anthropic/claude-sonnet-5.5', name: 'anthropic/claude-sonnet-5.5', maxTokens: 16384, ...vision },
+    // A model the admin did not mark takes text only, pi's default.
+    { id: 'fast/model', name: 'fast/model', maxTokens: 16384 },
+    { id: 'strong/model', name: 'strong/model', maxTokens: 16384, ...vision },
+  ])
+  // A list that is not JSON marks none, and a person's own model is never marked.
+  configure({ ...platform(h), JAVO_AGENT_IMAGE_MODELS: 'anthropic/claude-sonnet-5.5' })
+  assert.equal(read(h, 'models.json').providers.javo.models[0].input, undefined)
+  const own = home()
+  configure({ HOME: own, JAVO_AGENT_MODE: 'own', JAVO_AGENT_MODEL: 'm', JAVO_AGENT_BASE_URL: HELPER, JAVO_AGENT_IMAGE_MODELS: '["m"]' })
+  assert.equal(read(own, 'models.json').providers.javo.models[0].input, undefined)
+})
+
 test("never overwrites a person's own pi configuration", () => {
   const h = home()
   mkdirSync(join(h, '.pi/agent'), { recursive: true })
