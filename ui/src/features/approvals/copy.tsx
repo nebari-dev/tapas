@@ -1,8 +1,10 @@
-import { CircleAlert, CircleCheck, EyeOff, FolderOpen, Power, RotateCw, Send, Trash2, Undo2, type LucideIcon } from 'lucide-react'
+import { CircleAlert, CircleCheck, EyeOff, FolderOpen, ListChecks, Power, RotateCw, Send, Trash2, Undo2, User, type LucideIcon } from 'lucide-react'
 import type { ReactNode } from 'react'
 import { Link } from 'react-router'
 import type { Plan } from '../../api'
 import { ago } from '../../lib/ago'
+import { visibleText } from '../../lib/visibleText'
+import { JobConnectorsPlan } from './JobConnectorsPlan'
 
 /** How a consequence weighs on the person: safe or reversible, interrupts an app, cannot be undone. */
 export type Tone = 'ok' | 'warn' | 'err'
@@ -45,6 +47,8 @@ export interface Request {
   details: { label: string; value: ReactNode }[]
   /** Values shown on the card itself, not folded: what a connector call sends. */
   values?: { label: string; value: ReactNode }[]
+  /** More of what is asked, shown on the card itself: a job with the connector calls it may make. */
+  body?: ReactNode
 }
 
 /** The agent that asked, as the person knows it. */
@@ -92,6 +96,9 @@ function credential(plan: Plan): string {
 }
 
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1)
+
+/** "a", "a and b", "a, b and c". */
+const andList = (xs: string[]) => (xs.length < 2 ? (xs[0] ?? '') : `${xs.slice(0, -1).join(', ')} and ${xs[xs.length - 1]}`)
 
 const restarts = (app: string): Consequence => ({ tone: 'warn', icon: RotateCw, text: `${app} restarts`, detail: 'It is offline for a moment while the change is made.' })
 const kept: Consequence = { tone: 'ok', icon: CircleCheck, text: 'Files and settings kept', detail: 'Nothing in its home folder or settings changes.' }
@@ -262,6 +269,37 @@ export function describe(plan: Plan): Request {
           details: [{ label: 'Connector', value: service }, { label: 'Tool', value: <code>{tool}</code> }],
         }
       }
+      case 'job-connectors': {
+        const j = p.job
+        // Without the job there is nothing to show: the server's own summary.
+        if (!j) break
+        const services = andList([...new Set((j.calls ?? []).map((c) => c.connectorName || c.connector))]) || 'connectors'
+        const to = `/jobs/${encodeURIComponent(p.target)}`
+        // A job the plan creates has no page yet.
+        const job = j.creates ? <b>{app}</b> : <Link className="app-ref" to={to}>{app}</Link>
+        const ask = j.creates ? `Create the job ${app} and let it call ${services}?` : `Let the job ${app} call ${services}?`
+        const done = j.creates ? 'Created.' : 'Done.'
+        return {
+          ...base,
+          question: j.creates ? <>Create the job {job} and let it call {services}?</> : <>Let the job {job} call {services}?</>,
+          questionText: ask,
+          banner: `${agent} asks: ${ask.charAt(0).toLowerCase()}${ask.slice(1)}`,
+          bannerText: `${agent} asks: ${ask.charAt(0).toLowerCase()}${ask.slice(1)}`,
+          say: 'Its runs make the calls below without asking again. Tapas refuses any other call.',
+          chips: [
+            { tone: 'warn', icon: User, text: 'Runs as you', detail: `${services} sees each call as made by the account you connected.` },
+            { tone: 'ok', icon: ListChecks, text: 'Only the calls listed', detail: 'A call that is not listed, or that a rule denies, is refused and fails the run.' },
+            { tone: 'ok', icon: Undo2, text: 'You can remove access later', detail: "From the job's page, at any time." },
+          ],
+          primary: j.creates ? 'Create job' : 'Allow calls',
+          applied: <>{done} The job <Link className="app-ref" to={to}>{app}</Link> may make these calls.</>,
+          toast: `${done} The job ${app} may make these calls.`,
+          verb: j.creates ? `create ${app}` : `let ${app} make these calls`,
+          past: j.creates ? `You created ${app}.` : 'You allowed the calls.',
+          body: <JobConnectorsPlan job={j} />,
+          details: [{ label: 'Job', value: app }, { label: 'Template', value: j.template }, { label: 'Runs as', value: <code>{j.runsAs}</code> }],
+        }
+      }
       case 'delete':
         return {
           ...base,
@@ -335,11 +373,4 @@ export function outcomeText(plan: Plan, r: Request, earlier = false): string {
 export function failed(r: Request, reason: string): string {
   const after = r.afterFailure ?? 'Nothing changed.'
   return `Couldn't ${r.verb}: ${reason.replace(/\.$/, '')}.${after ? ` ${after}` : ''}`
-}
-
-// visibleText writes each control, invisible or text-direction character in s
-// as a \u escape, so a value on a card cannot hide text or reorder what the
-// person approving reads.
-function visibleText(s: string): string {
-  return s.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, (ch) => '\\u' + ch.codePointAt(0)!.toString(16).padStart(4, '0'))
 }

@@ -197,12 +197,16 @@ func (b *Broker) run(ctx context.Context, c *call) *sdk.CallToolResult {
 	switch {
 	case c.phase == phaseCall && c.caller.Job != nil:
 		// A job's call runs under its grant: never proposed, and counted
-		// for its run. grantRun confirms the run before authorize and
-		// grantPin checks the connector after it (grant.go, Q81). count
-		// reads the run's count the first time it runs and adds this call
-		// the second (count.go).
+		// for its run. grantRun confirms the run first, before identify,
+		// so a malformed or overlong name is refused against the run too,
+		// and grantPin checks the connector after authorize (grant.go,
+		// Q81, Q91). The name is split before grantRun (named), so its
+		// refusals are audited with the connector and tool. count reads
+		// the run's count the first time it runs and adds this call the
+		// second (count.go).
+		c.named()
 		steps = []func(context.Context, *call) *sdk.CallToolResult{
-			b.identify, b.grantRun, b.authorize, b.grantPin, b.token, b.resolve, b.count, b.checkPolicy, b.count, b.forward,
+			b.grantRun, b.identify, b.authorize, b.grantPin, b.token, b.resolve, b.count, b.checkPolicy, b.count, b.forward,
 		}
 	case c.phase == phasePlan:
 	case c.phase == phaseApply:

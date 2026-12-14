@@ -43,7 +43,7 @@ Dash cryptocurrency, not Plotly Dash; it has no Visual Studio Code icon.
 `ConnectorLogo` in `src/components/KindLogo.tsx` maps each connector catalogue id (internal/connectors/catalog) to a logo.
 The full-colour files are copied verbatim from gilbarbara/logos (CC0 1.0) at commit
 `875d71c5a8e4aa90a33f8b3ea15b8945de9cc183`. It has only HubSpot's wordmark, so HubSpot's sprocket comes from
-Simple Icons as above. A custom connector gets the Lucide `plug` icon.
+Simple Icons as above; it has no Greenhouse mark, so Greenhouse's comes from Simple Icons too. A custom connector gets the Lucide `plug` icon.
 
 | Catalogue id | File | Source | License | Colour |
 |---|---|---|---|---|
@@ -54,6 +54,7 @@ Simple Icons as above. A custom connector gets the Lucide `plug` icon.
 | google-gmail | gmail.svg | https://github.com/gilbarbara/logos/blob/875d71c5a8e4aa90a33f8b3ea15b8945de9cc183/logos/google-gmail.svg | CC0 1.0 | own |
 | google-calendar | googlecalendar.svg | https://github.com/gilbarbara/logos/blob/875d71c5a8e4aa90a33f8b3ea15b8945de9cc183/logos/google-calendar.svg | CC0 1.0 | own |
 | google-drive | googledrive.svg | https://github.com/gilbarbara/logos/blob/875d71c5a8e4aa90a33f8b3ea15b8945de9cc183/logos/google-drive.svg | CC0 1.0 | own |
+| greenhouse | greenhouse.svg | Simple Icons `greenhouse` (its data names Greenhouse's brand portal, https://brand.greenhouse.io/brand-portal/p/6, as the source) | CC0 1.0 | #24a47f |
 
 (1) The Voila icon colours its two paths through JupyterLab theme classes that do not apply outside JupyterLab.
 The vendored copy drops the `<style>` block and writes the light-theme colours (#268380, #f8e14b) as `fill`

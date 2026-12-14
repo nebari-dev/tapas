@@ -18,6 +18,8 @@ export interface TreeEntry {
   kind: 'dir' | 'file'
   modified?: string
   size?: string
+  /** Its size in bytes, for a file. */
+  bytes?: number
   /** Not there yet: listed where it will be (see HomeTree's expected). */
   made?: boolean
 }
@@ -75,7 +77,7 @@ function formatDate(iso: string): string {
 
 function toEntry(dir: string, e: HomeEntry): TreeEntry {
   const dirKind = e.kind === 'folder'
-  return { name: e.name, path: join(dir, e.name), kind: dirKind ? 'dir' : 'file', modified: formatDate(e.modified), size: dirKind ? undefined : formatSize(e.size) }
+  return { name: e.name, path: join(dir, e.name), kind: dirKind ? 'dir' : 'file', modified: formatDate(e.modified), size: dirKind ? undefined : formatSize(e.size), bytes: dirKind ? undefined : e.size }
 }
 
 /**

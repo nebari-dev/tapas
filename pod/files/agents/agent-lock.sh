@@ -1,6 +1,6 @@
 #!/bin/sh
-# agent-lock.sh FOLDER [--ro PATH | --rw PATH]... -- COMMAND ARGS...: runs a
-# coding agent's container command locked in with Landlock (javo-sandbox,
+# agent-lock.sh FOLDER [--ro PATH | --rw PATH | --rw-make PATH]... -- COMMAND
+# ARGS...: runs a coding agent's container command locked in with Landlock (javo-sandbox,
 # beside this folder in bin/) when the platform turns the lock on (config
 # workloads.landlock), and so the command of an app or job that an agent
 # made, in that agent's lock. The agent, and every command it runs, may then write
@@ -12,7 +12,10 @@
 # The platform checks what a person may add (not the home, not its own
 # sign-in, and their keys only after a warning); here a PATH only has to be
 # a plain path inside the home, and one that is not there is left out,
-# never made.
+# never made. A --rw-make PATH is a folder the platform opens on its own:
+# the chat app's uploads (~/chat-uploads), which the gateway may make only
+# after the app started, and where the chat bridge saves a document's text.
+# It is granted to read and change, and javo-sandbox makes it when missing.
 #
 # The state folders are those of every agent in the environment, as any of
 # them may run in another's terminal: Claude Code (~/.claude and its
@@ -33,7 +36,7 @@
 # agent's to write and are followed, as /bin is a link to /usr/bin.
 set -eu
 usage() {
-  echo "usage: agent-lock.sh FOLDER [--ro PATH | --rw PATH]... -- COMMAND ARGS..." >&2
+  echo "usage: agent-lock.sh FOLDER [--ro PATH | --rw PATH | --rw-make PATH]... -- COMMAND ARGS..." >&2
   exit 125
 }
 # plain PATH: PATH is a whole path from /, with no ".." or "." in it to make
@@ -81,7 +84,7 @@ while [ "$words" -gt 0 ]; do
   shift 2
   words=$((words - 2))
   case $mode in
-  --ro | --rw) ;;
+  --ro | --rw | --rw-make) ;;
   *) usage ;;
   esac
   inside=
@@ -92,7 +95,7 @@ while [ "$words" -gt 0 ]; do
     echo "agent-lock.sh: an added folder or file ($path) must be a path from / inside the home ($HOME); not running the command" >&2
     exit 125
   fi
-  if [ -e "$path" ] || [ -L "$path" ]; then
+  if [ "$mode" = --rw-make ] || [ -e "$path" ] || [ -L "$path" ]; then
     set -- "$@" "$mode" "$path"
     added=$((added + 2))
   fi

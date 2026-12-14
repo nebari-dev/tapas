@@ -15,8 +15,9 @@ func TestConnectorMessagesAreInCatalogAndTakeTheirArguments(t *testing.T) {
 		MsgConnectorSignInExpired, MsgConnectorNeedsOAuthClient, MsgConnectorToolNotFound, MsgConnectorNotForAppTokens,
 		MsgConnectorSessionOnly, MsgConnectorChangeSessionOnly, MsgConnectorChanged, MsgConnectorSlugInvalid, MsgConnectorNameInvalid,
 		MsgConnectorScopesInvalid, MsgConnectorGroupsInvalid, MsgConnectorToolModesInvalid,
-		MsgConnectorEndpointsPaired, MsgConnectorCatalogUnknown, MsgConnectorServerMoved,
+		MsgConnectorEndpointsPaired, MsgConnectorCatalogUnknown, MsgConnectorServerMoved, MsgConnectorClientRejected,
 		MsgConnectorArgumentsInvalid, MsgConnectorNoAnswer, MsgConnectorCallFailed, MsgConnectorRangeNotNarrowed,
+		MsgConnectorCheckTooSoon,
 	}
 	for _, c := range plain {
 		if Msg(c) == Msg(MsgInvalidRequest) {
@@ -36,6 +37,10 @@ func TestConnectorMessagesAreInCatalogAndTakeTheirArguments(t *testing.T) {
 		{MsgConnectorDeniedByPolicy, []any{"writes to Slack need approval on weekends"}},
 		{MsgConnectorEventsWithheld, []any{"2026-12-08T09:00:00 to 2026-12-08T09:30:00"}},
 		{MsgConnectorEventsNotAsked, []any{"2026-12-08T12:00:00 to 2026-12-09T00:00:00"}},
+		{MsgConnectorSettingsChanged, []any{"Google Drive", "https://tapas.example.org/settings/connections"}},
+		{MsgConnectorUnavailable, []any{"Google Drive"}},
+		{MsgJobCallSettingsChanged, []any{"gdrive__search", "Google Drive", "https://tapas.example.org/settings/connections"}},
+		{MsgJobCallUnavailable, []any{"gdrive__search", "Google Drive"}},
 	}
 	for _, c := range withArgs {
 		got := Msg(c.code, c.args...)

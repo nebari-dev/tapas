@@ -186,19 +186,35 @@ func (m *memRemote) Upload(ctx context.Context, addr, dir, name string, data []b
 	return m.UploadStream(ctx, addr, dir, name, bytes.NewReader(data))
 }
 
+// UploadStream writes into the file as it reads, as rclone does: a body
+// that breaks off leaves the part of it that came.
 func (m *memRemote) UploadStream(_ context.Context, _, dir, name string, r io.Reader) error {
 	data, err := io.ReadAll(r)
-	if err != nil {
-		return err
-	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	p := path.Join(dir, name)
 	if m.through(p) {
-		return nil
+		return err
 	}
 	m.writes++
 	m.files[p], m.mods[p] = data, time.Time{}.Add(time.Duration(m.writes))
+	return err
+}
+
+func (m *memRemote) DeleteFile(_ context.Context, _, rel string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if slices.Contains(m.links, rel) {
+		m.links = slices.DeleteFunc(m.links, func(l string) bool { return l == rel })
+		return nil
+	}
+	if m.through(rel) {
+		return nil
+	}
+	if _, ok := m.files[rel]; !ok {
+		return files.ErrNotFound
+	}
+	delete(m.files, rel)
 	return nil
 }
 
