@@ -259,6 +259,37 @@ func TestTrustedAgentCannotTurnModelAccessOn(t *testing.T) {
 	wantCode(t, "trusted agent", f.agent("PUT", "/api/workspaces/plain/model-access", `{"modelAccess":true}`), http.StatusForbidden)
 }
 
+// Nor does a trusted agent share an app whose model access is on with more
+// people: everyone it reaches could make it spend as the owner. The owner,
+// in person, still may.
+func TestTrustedAgentCannotWidenSharingOfAnAppWithModelAccess(t *testing.T) {
+	f := newTrustFixture(t, apitest.Options{AppModels: true, AllowOneHost: true})
+	ctx := context.Background()
+	streamlit, err := f.Db.Templates().Get(ctx, "streamlit")
+	if err != nil {
+		t.Fatal(err)
+	}
+	streamlit.Spec.MaxSharing = model.AccessRestricted
+	if _, err := f.Db.Templates().Put(ctx, model.Actor{System: model.SystemController}, streamlit, streamlit.Version); err != nil {
+		t.Fatal(err)
+	}
+	plain := f.GetWorkspace(apitest.LocalAlice(), "plain")
+	if _, err := f.Db.Apps().UpdateSpec(ctx, model.Actor{Person: apitest.LocalAlice()}, plain.ID, plain.Version, func(a *model.App) error {
+		a.ModelAccess = true
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	f.trust(f.alice, 8)
+	wider := `{"access":"Restricted","users":[],"groups":["team"]}`
+	wantCode(t, "trusted agent widens", f.agent("PUT", "/api/workspaces/plain/sharing", wider), http.StatusForbidden)
+	if app := f.GetWorkspace(apitest.LocalAlice(), "plain"); app.Sharing.Access != model.AccessPrivate {
+		t.Fatalf("sharing after the refusal: %+v", app.Sharing)
+	}
+	wantCode(t, "alice widens", f.Do("PUT", "/api/workspaces/plain/sharing", wider, f.alice), http.StatusOK)
+	wantCode(t, "trusted agent narrows", f.agent("PUT", "/api/workspaces/plain/sharing", `{"access":"Private","users":[],"groups":[]}`), http.StatusOK)
+}
+
 // A public app, which anyone with the link may open signed in or not, never
 // calls the model: it would hand the platform's model to the whole internet.
 // Sharing an app publicly after its switch was turned on stops it too.

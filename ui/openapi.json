@@ -7574,7 +7574,7 @@
             "type": "boolean"
           },
           "modelAccessAvailable": {
-            "description": "The platform and the template let the owner turn modelAccess on",
+            "description": "The platform and the template let the owner turn modelAccess on, and the app is not public",
             "type": "boolean"
           },
           "name": {

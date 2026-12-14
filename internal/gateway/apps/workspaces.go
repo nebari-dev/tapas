@@ -146,9 +146,10 @@ type Workspace struct {
 	AgentMade bool `json:"agentMade,omitempty" doc:"A coding agent made it or last changed what it runs: it gets no private SSH key and, where agents start locked in, opens only what that agent can. It stays so until its owner, in the browser, changes what it runs"`
 	// ModelAccess is the owner's switch that lets the app call the model
 	// endpoint with its own token; ModelAccessAvailable is whether it may be
-	// turned on (the platform and the template allow it).
+	// turned on (the platform and the template allow it and the app is not
+	// public).
 	ModelAccess          bool `json:"modelAccess" doc:"The app may call the model endpoint ($JAVO_URL/api/ai/openai/v1) with its own token, as its owner"`
-	ModelAccessAvailable bool `json:"modelAccessAvailable" doc:"The platform and the template let the owner turn modelAccess on"`
+	ModelAccessAvailable bool `json:"modelAccessAvailable" doc:"The platform and the template let the owner turn modelAccess on, and the app is not public"`
 }
 
 // Workspaces is the app API: /api/workspaces and every route about one app.

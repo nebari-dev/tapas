@@ -59,6 +59,7 @@ const (
 	MsgModelAccessNotAllowed     MessageCode = "ModelAccessNotAllowed"
 	MsgModelAccessNeedsReadWrite MessageCode = "ModelAccessNeedsReadWrite"
 	MsgModelAccessOwnerOnly      MessageCode = "ModelAccessOwnerOnly"
+	MsgModelAccessShareOwnerOnly MessageCode = "ModelAccessShareOwnerOnly"
 	// Stop when idle (authz.ActIdleStop and the stopped app's status).
 	MsgIdleStopOutOfRange    MessageCode = "IdleStopOutOfRange" // args: the shortest and longest timeout in words
 	MsgIdleStopOffNotAllowed MessageCode = "IdleStopOffNotAllowed"
@@ -554,6 +555,7 @@ var messages = map[MessageCode]string{
 	MsgModelAccessNotAllowed:     "This app cannot call the model: your admin does not allow it for this kind of app, or the app is public.",
 	MsgModelAccessNeedsReadWrite: "Model access needs Read and write API access first: model calls are POST requests.",
 	MsgModelAccessOwnerOnly:      "Only the app's owner can turn its model access on, in the browser or with a personal token: its model calls count as theirs.",
+	MsgModelAccessShareOwnerOnly: "Only the app's owner can share it with more people while it can call the model, in the browser or with a personal token: its model calls count as theirs.",
 	MsgIdleStopOutOfRange:        "Pick between %s and %s.",
 	MsgIdleStopOffNotAllowed:     "Apps here must stop when idle. Pick how long they may sit unused.",
 	MsgStoppedIdle:               "Stopped after %s without use",

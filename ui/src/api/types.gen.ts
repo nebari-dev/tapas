@@ -2903,7 +2903,7 @@ export type Workspace = {
      */
     modelAccess: boolean;
     /**
-     * The platform and the template let the owner turn modelAccess on
+     * The platform and the template let the owner turn modelAccess on, and the app is not public
      */
     modelAccessAvailable: boolean;
     name: string;
@@ -3141,7 +3141,7 @@ export type WorkspaceWritable = {
      */
     modelAccess: boolean;
     /**
-     * The platform and the template let the owner turn modelAccess on
+     * The platform and the template let the owner turn modelAccess on, and the app is not public
      */
     modelAccessAvailable: boolean;
     name: string;
