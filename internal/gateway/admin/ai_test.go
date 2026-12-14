@@ -268,7 +268,7 @@ func TestAISettingsInPersonModeChangeOnlyTheModel(t *testing.T) {
 		field      string // the location the 422 names; "" checks none
 	}{
 		{"another address", `{"baseURL":"https://llm.example.com/v1","model":"m"}`, true, "body.baseURL"},
-		{"no address", `{"model":"m"}`, true, "body.baseURL"},
+		{"the model with no address", `{"model":"pack/other"}`, false, ""},
 		{"a key", `{"baseURL":"` + cfgURL + `","model":"m","apiKey":"` + uiKey + `"}`, true, "body.apiKey"},
 		{"removing the key", `{"baseURL":"` + cfgURL + `","model":"m","removeKey":true}`, true, "body.apiKey"},
 		{"a provider", `{"baseURL":"` + cfgURL + `","model":"m","provider":"anthropic"}`, true, ""},
