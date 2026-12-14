@@ -37,16 +37,16 @@ export function YourAgent() {
 }
 
 /**
- * Settings, AI (platform admins): the models every AI feature uses, in person
- * mode what each person may spend on them, and what coding agents may do
- * without asking.
+ * Settings, AI (platform admins): the models every AI feature uses, what
+ * coding agents may do without asking, and in person mode what each person
+ * may spend on AI.
  */
 export function PlatformAI() {
   return (
     <SettingsPage label="AI" intro="The model every AI feature uses, and what coding agents may do without asking.">
       <AdminAI />
-      <AdminLimits />
       <AdminAgents />
+      <AdminLimits />
     </SettingsPage>
   )
 }
