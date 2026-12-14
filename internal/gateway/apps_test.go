@@ -421,8 +421,8 @@ func TestSubdomainAppCookieIsHostOnly(t *testing.T) {
 }
 
 // In subdomain mode an app's websocket reaches it at the path the browser
-// used, with the browser's Host and Origin. ttyd (the coding agent templates,
-// --check-origin) refuses a websocket whose Origin does not match its Host.
+// used, with the browser's Host and Origin. Apps that check a websocket's
+// Origin against its Host (Bokeh, Panel, and ttyd on a host) need both.
 func TestSubdomainWebsocketKeepsHostAndOrigin(t *testing.T) {
 	t.Parallel()
 	f := newApps(t, subdomainURLs, model.AccessRestricted, salesApp(sharedWithDS()))

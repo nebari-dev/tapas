@@ -60,6 +60,7 @@ func TestEnvironmentOptionsFollowTheConfiguredLocation(t *testing.T) {
 		{"an unset location keeps them in the home", config.EnvironmentsCfg{}, nil, pixienv.Mirror{}},
 		{"node puts them on the node at the size limit", config.EnvironmentsCfg{Location: config.EnvironmentsNode, Node: config.NodeEnvironments{SizeLimit: &eight}}, &eight, pixienv.Mirror{}},
 		{"a mirror is passed through with its trust bundle", config.EnvironmentsCfg{Mirror: config.EnvironmentMirror{URL: "oci://m.ns.svc/x", TrustBundle: config.TrustBundle{ConfigMap: "cm", Key: "k"}}}, nil, pixienv.Mirror{URL: "oci://m.ns.svc/x", ConfigMap: "cm", Key: "k"}},
+		{"a mirror's auth Secret is passed through", config.EnvironmentsCfg{Mirror: config.EnvironmentMirror{URL: "oci://m.ns.svc/x", AuthSecret: "mirror-auth"}}, nil, pixienv.Mirror{URL: "oci://m.ns.svc/x", AuthSecret: "mirror-auth"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			if m := environmentOptions(tc.cfg).Mirror; m != tc.wantMir {
@@ -73,6 +74,31 @@ func TestEnvironmentOptionsFollowTheConfiguredLocation(t *testing.T) {
 				t.Fatalf("EnvsLimit = %v, want %v", got, tc.wantLimit)
 			case got != nil && got == tc.cfg.Node.SizeLimit:
 				t.Fatal("EnvsLimit shares the configured quantity, want a copy")
+			}
+		})
+	}
+}
+
+// A pod can mount only a Secret of its own namespace, so the mirror's auth
+// Secret is copied into every namespace along with the image's pull
+// secrets; once, even when it is also a pull secret.
+func TestTheMirrorsAuthSecretIsCopiedWithThePullSecrets(t *testing.T) {
+	mirror := config.EnvironmentMirror{URL: "oci://m.ns.svc/x", AuthSecret: "mirror-auth"}
+	for _, tc := range []struct {
+		name string
+		pull []string
+		m    config.EnvironmentMirror
+		want []string
+	}{
+		{"neither", nil, config.EnvironmentMirror{}, nil},
+		{"pull secrets only", []string{"ghcr"}, config.EnvironmentMirror{URL: "oci://m.ns.svc/x"}, []string{"ghcr"}},
+		{"the auth Secret only", nil, mirror, []string{"mirror-auth"}},
+		{"both", []string{"ghcr"}, mirror, []string{"ghcr", "mirror-auth"}},
+		{"the same name", []string{"mirror-auth"}, mirror, []string{"mirror-auth"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := copiedSecrets(tc.pull, tc.m); !slices.Equal(got, tc.want) {
+				t.Fatalf("copiedSecrets = %v, want %v", got, tc.want)
 			}
 		})
 	}

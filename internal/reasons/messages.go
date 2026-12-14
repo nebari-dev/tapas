@@ -309,6 +309,25 @@ const (
 	MsgChatAppExists          MessageCode = "ChatAppExists"      // arg: the display name of the person's chat app
 	MsgChatModelNotAllowed    MessageCode = "ChatModelNotAllowed"
 	MsgChatModelUnavailable   MessageCode = "ChatModelUnavailable"
+	MsgChatUploadTooLarge     MessageCode = "ChatUploadTooLarge" // arg: the limit, as "25 MiB"
+	MsgChatUploadHomeFull     MessageCode = "ChatUploadHomeFull"
+	MsgChatUploadNoLength     MessageCode = "ChatUploadNoLength"
+	MsgChatUploadFolderBad    MessageCode = "ChatUploadFolderBad"
+	MsgChatFileInvalid        MessageCode = "ChatFileInvalid"
+	MsgChatImageInvalid       MessageCode = "ChatImageInvalid"
+	MsgChatTextNotRead        MessageCode = "ChatTextNotRead"
+	MsgAIModelsNoAgents       MessageCode = "AIModelsNoAgents"
+	MsgAIModelsModel          MessageCode = "AIModelsModel"
+	MsgAIModelsTooMany        MessageCode = "AIModelsTooMany"
+	MsgAIModelsImages         MessageCode = "AIModelsImages"
+	MsgAIModelsNoList         MessageCode = "AIModelsNoList"
+	MsgChatTextAppOutdated    MessageCode = "ChatTextAppOutdated"
+	MsgChatImageTooLarge      MessageCode = "ChatImageTooLarge"
+	MsgChatImagesNoRoom       MessageCode = "ChatImagesNoRoom"
+	MsgChatNoImages           MessageCode = "ChatNoImages"
+	MsgChatCommandReserved    MessageCode = "ChatCommandReserved"
+	MsgChatTitleInvalid       MessageCode = "ChatTitleInvalid" // arg: the most characters a title may have
+	MsgChatFramesOff          MessageCode = "ChatFramesOff"
 	MsgAgentNeedsPerson       MessageCode = "AgentNeedsPerson"
 	MsgAgentBrowserOnly       MessageCode = "AgentBrowserOnly"
 	MsgAgentBaseURLInvalid    MessageCode = "AgentBaseURLInvalid"
@@ -364,6 +383,7 @@ const (
 	MsgConnectorSignInExpired       MessageCode = "ConnectorSignInExpired"
 	MsgConnectorNeedsOAuthClient    MessageCode = "ConnectorNeedsOAuthClient"
 	MsgConnectorServerMoved         MessageCode = "ConnectorServerMoved"
+	MsgConnectorClientRejected      MessageCode = "ConnectorClientRejected"
 	MsgConnectorToolNotFound        MessageCode = "ConnectorToolNotFound"
 	MsgConnectorCallChanged         MessageCode = "ConnectorCallChanged"
 	MsgConnectorForAgents           MessageCode = "ConnectorForAgents"
@@ -383,6 +403,11 @@ const (
 	MsgConnectorNoAnswer            MessageCode = "ConnectorNoAnswer"
 	MsgConnectorCallFailed          MessageCode = "ConnectorCallFailed"
 	MsgConnectorSaid                MessageCode = "ConnectorSaid"
+	// Why a connection does not work now, from the last exchange with the
+	// vendor (vault), for people and their agents.
+	MsgConnectorSettingsChanged MessageCode = "ConnectorSettingsChanged" // args: the connector's name, where to connect it
+	MsgConnectorUnavailable     MessageCode = "ConnectorUnavailable"     // arg: the connector's name
+	MsgConnectorCheckTooSoon    MessageCode = "ConnectorCheckTooSoon"
 	// What an agent reads when a calendar listing that a Workspace policy
 	// refused was asked again in parts (broker, narrow.go), or could not be.
 	MsgConnectorEventsWithheld   MessageCode = "ConnectorEventsWithheld" // arg: the windows left out, "start to end; ..."
@@ -409,10 +434,13 @@ const (
 	MsgJobCallConnectorChanged        MessageCode = "JobCallConnectorChanged"
 	MsgJobCallNotConnected            MessageCode = "JobCallNotConnected" // args: the tool, the connector's name, where to connect it
 	MsgJobCallSignInNeeded            MessageCode = "JobCallSignInNeeded"
+	MsgJobCallSettingsChanged         MessageCode = "JobCallSettingsChanged" // args: the tool, the connector's name, where to connect it
+	MsgJobCallUnavailable             MessageCode = "JobCallUnavailable"     // args: the tool, the connector's name
 	MsgJobCallToolUnavailable         MessageCode = "JobCallToolUnavailable"
 	// Why the job-connectors plan action refused a proposal (broker,
 	// jobaction.go), and what its plan does.
 	MsgJobPlanUnsupported         MessageCode = "JobPlanUnsupported"
+	MsgJobPlansOff                MessageCode = "JobPlansOff"
 	MsgJobPlanTokenRefused        MessageCode = "JobPlanTokenRefused"
 	MsgJobPlanOwnerOnly           MessageCode = "JobPlanOwnerOnly"
 	MsgJobPlanBodyInvalid         MessageCode = "JobPlanBodyInvalid"
@@ -445,6 +473,10 @@ const (
 	// Removing a job's call list (DELETE /api/jobs/{name}/connectors, Q49):
 	// only its owner, and only in a browser session.
 	MsgJobConnectorsSessionOnly MessageCode = "JobConnectorsSessionOnly"
+	// MsgJobRunValuesOwnerSession: a run with other parameter values of a
+	// job with a connector grant, by anyone but its owner in the browser
+	// (Q89).
+	MsgJobRunValuesOwnerSession MessageCode = "JobRunValuesOwnerSession"
 	MsgJobConnectorsOwnerOnly   MessageCode = "JobConnectorsOwnerOnly"
 
 	// Environments picked from an environment manager (internal/ext/envsource).
@@ -677,7 +709,7 @@ var messages = map[MessageCode]string{
 	MsgHomeNotFound:        "There is no such home folder.",
 	MsgSnapshotNotFound:    "That backup is not in the bucket. Pick a date from the list.",
 	MsgHomeRestoreRunning:  "A restore of this home folder is under way. Wait until it ends, then restore again.",
-	MsgNoBackupJob:         "There is no backup job yet. Set up backups on Settings, Backups first.",
+	MsgNoBackupJob:         "There is no backup job yet. Set up backups on Settings, Data first.",
 	MsgBackupRunUnknown:    "There is no backup of that date in the bucket. Pick a date from the list.",
 	MsgRestoreOwnerGone:    "Its owner %s has no account here. They must sign in once before their apps can come back.",
 	MsgRestoreTemplateGone: "Its template %s does not exist here. Add the template first.",
@@ -786,6 +818,25 @@ var messages = map[MessageCode]string{
 	MsgChatAppExists:          "You already have a chat app, %q. Chat uses it. To make a new one, delete it in Apps first.",
 	MsgChatModelNotAllowed:    "Choose one of the models your admin allows.",
 	MsgChatModelUnavailable:   "Your chat app does not have this model yet. Stop and start it in Apps, then try again.",
+	MsgChatUploadTooLarge:     "This file is larger than %s, the most one file may be. Upload a smaller copy, or put it in your home folder in Files and add it from there.",
+	MsgChatUploadHomeFull:     "Your home folder has no room for this file. Delete files you no longer need in Files, then try again.",
+	MsgChatUploadNoLength:     "Send the file's size in Content-Length with the upload.",
+	MsgChatUploadFolderBad:    "chat-uploads in your home folder is not a folder Tapas can write to. Rename it in Files, then try again.",
+	MsgChatFileInvalid:        "Name each file by its path in your home folder, such as data/sales.csv, on one line.",
+	MsgChatImageInvalid:       "Send at most 4 images, each one of the message's files and a PNG, JPEG, GIF or WebP image.",
+	MsgChatTextNotRead:        "The text was not read now. Pi can still open the file.",
+	MsgAIModelsNoAgents:       "The coding agents and the chat have no models here: they need an OpenAI-compatible provider with ai.agent on.",
+	MsgAIModelsModel:          "Give a model id of at most 200 characters, without spaces at either end or line breaks.",
+	MsgAIModelsTooMany:        "Allow at most 50 models.",
+	MsgAIModelsImages:         "A model that takes images must be one of the models allowed.",
+	MsgAIModelsNoList:         "The provider did not list its models. Type a model id instead.",
+	MsgChatTextAppOutdated:    "The text was not read: restart the chat app so it reads documents. Pi can still open the file.",
+	MsgChatCommandReserved:    "Commands that start with /javo- are Tapas's own and cannot be typed.",
+	MsgChatTitleInvalid:       "Give the conversation a title after /name, of at most %d characters.",
+	MsgChatFramesOff:          "Frames are not available in your chat.",
+	MsgChatImageTooLarge:      "This image is larger than 5 MiB, the most the model can see. Send it without showing it to the model, and pi gets it by path.",
+	MsgChatImagesNoRoom:       "This conversation has no room for more images: the model gets the whole conversation, images too, with each message. Start a new chat to send them, or send them without showing them to the model.",
+	MsgChatNoImages:           "This conversation's model takes text only. Choose a model that takes images, or send the files without showing them to the model. If your admin allowed images for this model since your chat app started, stop and start it in Apps.",
 	MsgWorkloadTokenReadOnly:  "An app's or job's own API token can read, start, stop and run, but cannot change files or create or change apps and jobs. Use the browser, or a personal token from Settings.",
 	MsgRewriteOwnerOnly:       "Only its owner can change what it runs: its command, image, port, file, engine or template. It runs in their home folder, so a change could read or rewrite their files. Ask the owner.",
 	MsgWebhookUnknown:         "This webhook was not made here. Set up the webhook again and paste the new address and secret into GitHub.",
@@ -800,6 +851,7 @@ var messages = map[MessageCode]string{
 	MsgConnectorSignInExpired:       "This sign-in has expired or was already used. Start connecting again.",
 	MsgConnectorNeedsOAuthClient:    "This connector needs an OAuth client: create one at the vendor with the redirect address shown here, then paste its client id and secret.",
 	MsgConnectorServerMoved:         "This connector's server now sends sign-ins to another authorization server, so nobody can connect it until an admin checks it and saves the connector again.",
+	MsgConnectorClientRejected:      "The vendor rejected this OAuth client id and secret (invalid_client): they do not belong together. Copy both again from the same OAuth client at the vendor.",
 	MsgConnectorToolNotFound:        "No such tool.",
 	MsgConnectorCallChanged:         "The connector was changed after this was asked, so the call was not made. Ask again.",
 	MsgConnectorForAgents:           "Connector tools are called by agents, through Tapas's MCP endpoint, not from the browser.",
@@ -819,6 +871,9 @@ var messages = map[MessageCode]string{
 	MsgConnectorNoAnswer:            "The connector gave no answer.",
 	MsgConnectorCallFailed:          "The connector answered that the call failed.",
 	MsgConnectorSaid:                "%s It said: %s",
+	MsgConnectorSettingsChanged:     "%s no longer accepts this connection: it was made with connector settings that have changed since. Connect it again at %s.",
+	MsgConnectorUnavailable:         "%s is not answering Tapas right now, so the call was not made. Try again in a few minutes.",
+	MsgConnectorCheckTooSoon:        "This connection was checked a moment ago. Try again in a minute.",
 	MsgConnectorEventsWithheld:      "This list is incomplete. A Google Workspace policy restricts at least one event at each of these times, so Tapas left them out: %s. Each is a short time around a restricted event. No events are shown for these times, and asking again will not show them. Tell the person the calendar is incomplete for those times.",
 	MsgConnectorEventsNotAsked:      "This list is incomplete. Tapas asked for the range in parts and did not get to these times, because the call ran out of requests or the connector stopped answering: %s. No events are shown for these times. Ask again for each of them, one call at a time and a day or less per call, before you report on them.",
 	MsgConnectorRangeNotNarrowed:    "A Google Workspace policy restricts at least one event in this range. Tapas can leave restricted events out only when the call gives startTime and no pageToken. Ask again that way to get the other events.",
@@ -839,9 +894,12 @@ var messages = map[MessageCode]string{
 	MsgJobCallConnectorChanged:        "The call to %s was not made: its connector was changed after the job's calls were approved. Approve a new plan for the job to make its calls again.",
 	MsgJobCallNotConnected:            "The call to %s was not made: the owner has not connected %s, or it needs connecting again. Connect it at %s.",
 	MsgJobCallSignInNeeded:            "The call to %s was not made: the job's owner has not signed in to Tapas for too long. Sign in, then run the job again.",
+	MsgJobCallSettingsChanged:         "The call to %s was not made: the owner's connection to %s was made with connector settings that have changed since. Connect it again at %s.",
+	MsgJobCallUnavailable:             "The call to %s was not made: %s did not answer Tapas. Run the job again later.",
 	MsgJobCallToolUnavailable:         "The call to %s was not made: its connector no longer offers it to the job's owner, or an admin turned the tool off.",
 
 	MsgJobPlanUnsupported:                 "Jobs that call connectors need jobs to run on Kubernetes, and this platform runs them another way.",
+	MsgJobPlansOff:                        "Plans for jobs that call connectors are not turned on on this install (connectors.jobs.enabled in the platform config). Jobs whose calls were already approved keep running.",
 	MsgJobPlanTokenRefused:                "Only a person's own token, or their coding agent's, can propose a job that calls connectors. An app's or a job's own token cannot.",
 	MsgJobPlanOwnerOnly:                   "Only the job's owner can propose connector calls for it.",
 	MsgJobPlanBodyInvalid:                 "Give param job as one JSON object with exactly the fields job (the jobs form), calls (a list of connector__tool names) and rules (a list of objects with template and params), each named once. Tapas makes the examples itself, so send none.",
@@ -865,6 +923,7 @@ var messages = map[MessageCode]string{
 	MsgJobPlanTooOften:                    "Too many jobs that call connectors were proposed in a short time. Wait a few seconds, then try again.",
 	MsgJobConnectorsSessionOnly:           "Only the job's owner, signed in in the browser, can remove its connector calls. No API token can, not even an agent's own.",
 	MsgJobConnectorsOwnerOnly:             "Only the job's owner can remove its connector calls.",
+	MsgJobRunValuesOwnerSession:           "Only the job's owner, signed in in the browser, can run a job that calls connectors with other parameter values. No API token can, not even an agent's own. Run it with its saved values, or ask the owner.",
 
 	MsgEnvironmentsOff:        "Environments are not set up on this platform.",
 	MsgEnvironmentUnknown:     "That environment was not found: it is not yours or shared with you, or it has no version yet.",

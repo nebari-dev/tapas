@@ -27,7 +27,7 @@ const ownKey = "sk-own-PLACEHOLDER-key-9876"
 type agentStatusJSON struct {
 	Mode, Model, BaseURL, KeyLast4, Template, TemplateName string
 	Available                                              bool
-	Models                                                 []string
+	Models, ImageModels                                    []string
 }
 
 func piTemplate() *model.Template {
@@ -91,17 +91,23 @@ func TestAgentModeFollowsThePrecedence(t *testing.T) {
 func TestAgentStatusListsTheAllowedModels(t *testing.T) {
 	t.Parallel()
 	more := []string{"fast/model", "admin/model", "strong/model", "fast/model"}
-	f := apitest.New(t, apitest.Options{Agent: apps.AgentConfig{Model: apitest.AgentModel("admin/model"), More: more, Template: "pi"}}, piTemplate())
-	if s := status(t, f, f.LoginAlice()); !slices.Equal(s.Models, []string{"admin/model", "fast/model", "strong/model"}) {
+	images := []string{"strong/model", "gone/model", "admin/model"}
+	f := apitest.New(t, apitest.Options{Agent: apps.AgentConfig{Model: apitest.AgentModel("admin/model"), More: more, Images: images, Template: "pi"}}, piTemplate())
+	s := status(t, f, f.LoginAlice())
+	if !slices.Equal(s.Models, []string{"admin/model", "fast/model", "strong/model"}) {
 		t.Fatalf("models %v", s.Models)
 	}
-	own := apitest.New(t, apitest.Options{Agent: apps.AgentConfig{Model: apitest.AgentModel(""), More: more, Template: "pi"}}, piTemplate())
+	// Those that take images, of the models allowed, in their order.
+	if !slices.Equal(s.ImageModels, []string{"admin/model", "strong/model"}) {
+		t.Fatalf("image models %v", s.ImageModels)
+	}
+	own := apitest.New(t, apitest.Options{Agent: apps.AgentConfig{Model: apitest.AgentModel(""), More: more, Images: images, Template: "pi"}}, piTemplate())
 	own.WithSecretKeys()
 	alice := own.LoginAlice()
 	if w := own.Do("PUT", "/api/ai/agent/settings", `{"baseURL":"https://llm.example.com/v1","model":"vendor/m1","apiKey":"`+ownKey+`"}`, alice); w.Code != http.StatusOK {
 		t.Fatalf("save: %d %s", w.Code, w.Body)
 	}
-	if s := status(t, own, alice); s.Mode != "own" || s.Models != nil {
+	if s := status(t, own, alice); s.Mode != "own" || s.Models != nil || s.ImageModels != nil {
 		t.Fatalf("own key: %+v", s)
 	}
 }

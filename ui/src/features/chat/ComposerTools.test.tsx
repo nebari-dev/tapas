@@ -2,23 +2,41 @@ import { act, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { PromptInputProvider, usePromptInputController } from '@/components/ai-elements/prompt-input'
-import { Attachments, VoiceButton, voiceProblem, withFiles } from './ComposerTools'
-
-describe('withFiles', () => {
-  it('lists the chosen files after the message, by their place in the home folder', () => {
-    expect(withFiles('Chart this', [])).toBe('Chart this')
-    expect(withFiles('Chart this', ['data/sales.csv', 'notes.md'])).toBe('Chart this\n\nFiles in my home folder:\n- data/sales.csv\n- notes.md')
-  })
-})
+import { Attachments, VoiceButton, voiceProblem } from './ComposerTools'
+import type { ComposerFile } from './uploads'
 
 describe('Attachments', () => {
-  it('shows each file by name and folder, with a button to take it back', async () => {
+  const file = (f: Partial<ComposerFile>): ComposerFile => ({ key: 'k', name: 'sales.csv', source: 'home', state: 'done', progress: 1, ...f })
+
+  it('shows each file by name and where it is, with a button to take it back', async () => {
     const onRemove = vi.fn()
-    render(<Attachments files={['data/sales.csv']} onRemove={onRemove} />)
-    expect(screen.getByText('sales.csv')).toBeTruthy()
+    render(
+      <Attachments
+        files={[file({ key: 'a', path: 'data/sales.csv' }), file({ key: 'b', name: 'q3.pdf', path: 'chat-uploads/c1/q3.pdf', source: 'upload' })]}
+        onRemove={onRemove}
+        onRetry={vi.fn()}
+      />,
+    )
     expect(screen.getByText('data')).toBeTruthy()
+    expect(screen.getByText('Uploaded')).toBeTruthy()
     await userEvent.click(screen.getByRole('button', { name: 'Remove sales.csv' }))
-    expect(onRemove).toHaveBeenCalledWith('data/sales.csv')
+    expect(onRemove).toHaveBeenCalledWith('a')
+  })
+
+  it('shows an upload\u2019s progress, and why it failed with a way to try again', async () => {
+    const onRetry = vi.fn()
+    render(
+      <Attachments
+        files={[file({ key: 'a', source: 'upload', state: 'uploading', progress: 0.42 }), file({ key: 'b', name: 'big.bin', source: 'upload', state: 'failed', error: 'Too large.' })]}
+        onRemove={vi.fn()}
+        onRetry={onRetry}
+      />,
+    )
+    expect(screen.getByText('Uploading 42%')).toBeTruthy()
+    expect((screen.getByRole('progressbar', { name: 'Uploading sales.csv' }) as HTMLProgressElement).value).toBe(0.42)
+    expect(screen.getByText('Did not upload')).toBeTruthy()
+    await userEvent.click(screen.getByRole('button', { name: 'Upload big.bin again' }))
+    expect(onRetry).toHaveBeenCalledWith('b')
   })
 })
 

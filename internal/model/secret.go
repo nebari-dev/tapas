@@ -74,7 +74,7 @@ var reservedEnv = []string{
 	"XDG_CACHE_HOME", "UV_CACHE_DIR", "PIP_CACHE_DIR", "PIXI_CACHE_DIR", "CONDA_PKGS_DIRS", "CONDA_ENVS_PATH",
 	"LD_PRELOAD", "LD_LIBRARY_PATH", "npm_config_cache",
 	// The package mirror's (internal/pixienv).
-	"TAPAS_PIXI_MIRROR", "TAPAS_PIXI_CONFIG", "TAPAS_TRUST_FILE",
+	"TAPAS_PIXI_MIRROR", "TAPAS_PIXI_CONFIG", "TAPAS_TRUST_FILE", "TAPAS_PIXI_AUTH_FILE",
 }
 
 // reservedEnvPrefixes are owned whole: JAVO_ by the platform (JAVO_URL,

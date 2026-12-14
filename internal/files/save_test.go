@@ -90,6 +90,10 @@ func (stubRemote) Purge(context.Context, string, string) error {
 	return errors.New("stubRemote: no Purge")
 }
 
+func (stubRemote) DeleteFile(context.Context, string, string) error {
+	return errors.New("stubRemote: no DeleteFile")
+}
+
 // editTree is editHome as a stubRemote, without the links.
 func editTree() stubRemote {
 	return stubRemote{

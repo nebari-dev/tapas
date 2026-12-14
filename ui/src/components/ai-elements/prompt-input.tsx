@@ -135,6 +135,11 @@ const useOptionalProviderAttachments = () =>
 
 export type PromptInputProviderProps = PropsWithChildren<{
   initialInput?: string;
+  /**
+   * Takes every file added (dropped, pasted or chosen in the file dialog)
+   * instead of keeping it as an attachment: the chat uploads it at once.
+   */
+  onFiles?: (files: File[]) => void;
 }>;
 
 /**
@@ -143,6 +148,7 @@ export type PromptInputProviderProps = PropsWithChildren<{
  */
 export function PromptInputProvider({
   initialInput: initialTextInput = "",
+  onFiles,
   children,
 }: PromptInputProviderProps) {
   // ----- textInput state
@@ -156,9 +162,15 @@ export function PromptInputProvider({
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const openRef = useRef<() => void>(() => {});
 
+  const onFilesRef = useRef(onFiles);
+  onFilesRef.current = onFiles;
   const add = useCallback((files: File[] | FileList) => {
     const incoming = Array.from(files);
     if (incoming.length === 0) {
+      return;
+    }
+    if (onFilesRef.current) {
+      onFilesRef.current(incoming);
       return;
     }
 
