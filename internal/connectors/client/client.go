@@ -17,6 +17,7 @@ import (
 	"regexp"
 	"slices"
 	"strconv"
+	"strings"
 	"sync/atomic"
 	"time"
 
@@ -91,7 +92,7 @@ const (
 )
 
 // Errors a call fails with, by class. Their text holds nothing the
-// connector sent but, for the log, a 4xx answer's error code (errorCode).
+// connector sent but, for the log, what a 4xx answer says (answerText).
 var (
 	ErrUnauthorized = errors.New("the connector refused the token")
 	ErrTimeout      = errors.New("the connector did not answer in time")
@@ -270,10 +271,6 @@ func (c *Client) session(ctx context.Context, t Target, bearer string, timeout t
 	return nil
 }
 
-// protocolVersion is the MCP version a session is started with. Slack's
-// server answers HTTP 400 to newer ones instead of negotiating down.
-const protocolVersion = "2025-06-18"
-
 // open connects a session that carries bearer. An error is reduced to its
 // class.
 func (c *Client) open(ctx context.Context, t Target, bearer string) (*sdk.ClientSession, *callTransport, error) {
@@ -291,7 +288,7 @@ func (c *Client) open(ctx context.Context, t Target, bearer string) (*sdk.Client
 	defer cancel()
 	cs, err := cl.Connect(cctx, &sdk.StreamableClientTransport{
 		Endpoint: t.URL, HTTPClient: hc, MaxRetries: -1, DisableStandaloneSSE: true, MaxEventSize: MaxBody,
-	}, &sdk.ClientSessionOptions{ProtocolVersion: protocolVersion})
+	}, nil)
 	if err != nil {
 		return nil, nil, tr.class(cctx, &tr.httpState, err)
 	}
@@ -304,7 +301,7 @@ type httpState struct {
 	unauthorized atomic.Bool
 	tooLarge     atomic.Bool
 	// failed is the status of the last answer that was not a success, and
-	// reason its error code (errorCode), for the log.
+	// reason what it says (answerText), for the log.
 	failed atomic.Int32
 	reason atomic.Pointer[string]
 	// retryAfter is the wait a 429 answer asked for, in nanoseconds.
@@ -346,7 +343,7 @@ func (t *callTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 	if resp.StatusCode >= 400 {
 		reason := ""
 		if resp.StatusCode < 500 {
-			reason, resp.Body = errorCode(resp.Body)
+			reason, resp.Body = answerText(resp.Body)
 		}
 		st.failed.Store(int32(resp.StatusCode))
 		st.reason.Store(&reason)
@@ -358,40 +355,51 @@ func (t *callTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 	return resp, nil
 }
 
-// maxErrorBody is the most bytes of a 4xx answer read for its error code.
-const maxErrorBody = 4 << 10
+// maxErrorBody is the most bytes of a 4xx answer read for what it says,
+// and maxErrorText the most characters of it kept.
+const (
+	maxErrorBody = 4 << 10
+	maxErrorText = 200
+)
 
-// codeShape is what an error code may look like: it holds no token.
-var codeShape = regexp.MustCompile(`^[a-z][a-z_]{0,63}$`)
+// secret is what a token or bearer in an answer looks like.
+var secret = regexp.MustCompile(`(?i)\bbearer\s+\S+|xox[a-z]-\S+`)
 
-// errorCode is the error code of a 4xx answer's JSON body: its "error"
-// (Slack's), or the message of its JSON-RPC error, when that is a short
-// code of lowercase letters and underscores; "" otherwise. body is given
-// back whole.
-func errorCode(body io.ReadCloser) (string, io.ReadCloser) {
+// answerText is what a 4xx answer says, for the log: its JSON-RPC
+// error.message (at the top, as Slack's, or under "error"), its "error"
+// text, else the start of its body; tokens and bearers masked, printable
+// ASCII only, at most maxErrorText characters. body is given back whole.
+func answerText(body io.ReadCloser) (string, io.ReadCloser) {
 	head, _ := io.ReadAll(io.LimitReader(body, maxErrorBody))
 	rest := struct {
 		io.Reader
 		io.Closer
 	}{io.MultiReader(bytes.NewReader(head), body), body}
+	text := string(head)
 	var v struct {
-		Error json.RawMessage `json:"error"`
+		Message string          `json:"message"`
+		Error   json.RawMessage `json:"error"`
 	}
-	if json.Unmarshal(head, &v) != nil {
-		return "", rest
-	}
-	var s string
-	if json.Unmarshal(v.Error, &s) != nil {
+	if json.Unmarshal(head, &v) == nil {
 		var rpc struct {
 			Message string `json:"message"`
 		}
-		_ = json.Unmarshal(v.Error, &rpc)
-		s = rpc.Message
+		switch {
+		case json.Unmarshal(v.Error, &text) == nil:
+		case json.Unmarshal(v.Error, &rpc) == nil && rpc.Message != "":
+			text = rpc.Message
+		case v.Message != "":
+			text = v.Message
+		}
 	}
-	if !codeShape.MatchString(s) {
-		return "", rest
-	}
-	return s, rest
+	text = strings.Map(func(r rune) rune {
+		if r < '!' || r > '~' {
+			return ' '
+		}
+		return r
+	}, secret.ReplaceAllString(text, "[masked]"))
+	text = strings.Join(strings.Fields(text), " ")
+	return text[:min(len(text), maxErrorText)], rest
 }
 
 // retryAfter reads a Retry-After header, seconds or a date, as a wait of
@@ -437,7 +445,7 @@ func (t *callTransport) class(ctx context.Context, st *httpState, err error) err
 		return &RateLimitedError{RetryAfter: time.Duration(st.retryAfter.Load())}
 	case code != 0:
 		if r := st.reason.Load(); r != nil && *r != "" {
-			return fmt.Errorf("%w: HTTP %d, error %s", ErrUpstream, code, *r)
+			return fmt.Errorf("%w: HTTP %d: %s", ErrUpstream, code, *r)
 		}
 		return fmt.Errorf("%w: HTTP %d", ErrUpstream, code)
 	}

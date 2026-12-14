@@ -8,7 +8,7 @@
       "scopes": ["search:read.public", "channels:read", "channels:history", "users:read", "chat:write"],
       "toolModes": {},
       "oauthEndpoints": "discovered",
-      "setup": "Slack's MCP server does not register clients itself. Create a Slack app, add the redirect address shown here as a redirect URL, add the user token scopes listed here, then paste the app's client id and client secret. Private channels and direct messages need more scopes (search:read.private, groups:history and so on).",
+      "setup": "Slack's MCP server does not register clients itself. Create a Slack app, add the redirect address shown here as a redirect URL, add the user token scopes listed here, turn on Agents > Slack Model Context Protocol (MCP) Server in the Slack app, then paste the app's client id and client secret. Private channels and direct messages need more scopes (search:read.private, groups:history and so on).",
       "docs": "https://docs.slack.dev/ai/mcp-server/"
     },
     {
