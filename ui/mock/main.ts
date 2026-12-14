@@ -1868,9 +1868,10 @@ window.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
     return reply(204, null)
   }
   if (key === 'GET /api/engines') return reply(200, { items: engines })
-  // ?calendar=none: no Google Calendar connected; ?calendar=off: none to read.
+  // ?calendar=none: no Google Calendar connected; ?calendar=off: none to read; ?calendar=slow: answers after 3 seconds, for Today's skeleton.
   if (key === 'GET /api/calendar/events') {
     const cal = aiParams.get('calendar')
+    if (cal === 'slow') await new Promise((r) => setTimeout(r, 3000))
     const empty = { events: [], incomplete: false, withheld: [], unasked: [] }
     if (cal === 'none') return reply(200, { ...empty, state: 'not_connected', connector: 'Google Calendar', connectUrl: `${url.origin}/settings/connections`, message: 'Connect Google Calendar to read it.' })
     if (cal === 'off') return reply(200, { ...empty, state: 'off', message: 'There is no calendar to read.' })

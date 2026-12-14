@@ -303,6 +303,41 @@ function Detail({ item, chat, source, now }: { item: DayItem; chat: boolean; sou
   )
 }
 
+/** Title widths for the placeholder rows, so they read as different items. */
+const SKELETON_ROWS = ['58%', '72%', '46%', '64%']
+
+/**
+ * Stands in for the day while the job list and the calendar load: four rows,
+ * as many as the list shows before it scrolls, and the pane's lines, at their
+ * real sizes, so a full day does not push the page down when it comes in. It
+ * shows only once the wait is long enough to notice.
+ */
+function TodaySkeleton() {
+  return (
+    <div className="today-body today-skeleton" role="status" aria-label="Loading today">
+      <ul className="today-list" aria-hidden="true">
+        {SKELETON_ROWS.map((w) => (
+          <li key={w} className="today-skeleton-row">
+            <span className="today-skeleton-time" />
+            <span className="today-row-main">
+              <span className="today-skeleton-title" style={{ width: w }} />
+              <span className="today-skeleton-meta" />
+            </span>
+          </li>
+        ))}
+      </ul>
+      <div className="today-side" aria-hidden="true">
+        <div className="today-detail today-skeleton-pane">
+          <span className="today-skeleton-meta" />
+          <span className="today-skeleton-title" style={{ width: '70%' }} />
+          <span className="today-skeleton-line" style={{ width: '45%' }} />
+          <span className="today-skeleton-line" style={{ width: '60%' }} />
+        </div>
+      </div>
+    </div>
+  )
+}
+
 /** What Home says when the day has nothing on it, for a person with a calendar and one without. */
 function Empty({ calendar, connectUrl }: { calendar: boolean; connectUrl?: string }) {
   return (
@@ -414,7 +449,7 @@ export function Today({ now }: { now: Date }) {
         <WeekStrip now={now} />
       </div>
       {!jobs.data || cal.isPending ? (
-        <div className="today-body" aria-busy="true" />
+        <TodaySkeleton />
       ) : items.length === 0 ? (
         <Empty calendar={!!calendar} connectUrl={cal.data?.state === 'not_connected' ? cal.data.connectUrl : undefined} />
       ) : (

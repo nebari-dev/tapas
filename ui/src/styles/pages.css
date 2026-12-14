@@ -1046,6 +1046,18 @@ form[aria-label="Chat models"]{display:grid;gap:16px}
 .today-detail-body{margin:-2px 0 0;font-size:var(--fs-sm);line-height:24px;color:var(--text-3)}
 .today-detail-actions{display:flex;flex-wrap:wrap;gap:8px;padding-top:8px}
 .today-empty{margin:0;color:var(--text-2)}
+/* The day's stand-in while it loads: rows and pane lines at their real sizes, pulsing as the chat's skeleton does. */
+.today-skeleton{animation:work-fade var(--duration-base) var(--ease-standard) 150ms both}
+.today-skeleton .today-list,.today-skeleton-pane{animation:chat-skeleton 1.4s ease-in-out infinite}
+.today-skeleton .today-list{overflow:hidden}
+.today-skeleton-row{height:var(--row-h);display:flex;align-items:flex-start;gap:12px;padding:16px;border:1px solid transparent}
+.today-skeleton-pane{display:flex;flex-direction:column;gap:10px}
+.today-skeleton-time,.today-skeleton-title,.today-skeleton-meta,.today-skeleton-line{display:block;border-radius:var(--radius-sm);background:color-mix(in srgb,var(--text) 9%,transparent)}
+.today-skeleton-time{width:52px;height:14px;margin:3px 0 0 24px;flex:none}
+.today-skeleton-title{height:16px;margin:3px 0}
+.today-skeleton-meta{width:96px;height:12px;margin:2px 0}
+.today-skeleton-line{height:14px;margin:5px 0}
+@media (prefers-reduced-motion:reduce){.today-skeleton,.today-skeleton .today-list,.today-skeleton-pane{animation:none}}
 .updates-list{list-style:none;margin:0;padding:12px 0 0;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:24px 40px}
 .update{display:flex;gap:16px;min-width:0}
 .update-num{flex:none;font-size:var(--fs-3xs);line-height:16px;color:var(--text-3)}
