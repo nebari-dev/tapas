@@ -9,6 +9,10 @@ name: Release
 on:
   push:
     tags: ["v*.*.*"]
+  # A dry run from a branch (gh workflow run release.yaml --ref <branch>):
+  # compiles and builds the image as a release does, and pushes, signs and
+  # publishes nothing.
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -20,11 +24,6 @@ concurrency:
 env:
   IMAGE: quay.io/nebari/javo
   CHARTS: oci://quay.io/nebari/charts
-  # Go for the javo binaries: the official linux/amd64 release archive and
-  # the sha256 go.dev publishes for it; go.mod's toolchain line must name
-  # the same version (checked below).
-  GO_VERSION: go1.26.12
-  GO_SHA256: 625e6b3f7170876645a980a9c5813c1bba8b3182ba2d06f002b8dcbb599b9f1f
   # The BuildKit daemon that builds the image, and the SBOM scanner it runs,
   # by index digest (DEPENDENCIES.md), instead of the moving tags buildx
   # pulls by default.
@@ -36,10 +35,73 @@ env:
   HELM_SHA256: 0403a88ae20913d11b10a2467b50087721fea7581736da6b9d3992f5357fe54b
 
 jobs:
+  # javo and javo-sandbox, each architecture on a runner of its own at once.
+  # No secrets and no write scope: the binaries reach the image job as
+  # artifacts of this run. No build cache is restored (test/workflows):
+  # what is signed is compiled from the tagged commit and the modules go.sum
+  # names, nothing an earlier run left behind.
+  compile:
+    name: Compile (${{ matrix.arch }})
+    strategy:
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - name: Fetch the commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          curl -fsSL -H "Authorization: Bearer $GH_TOKEN" \
+            "https://api.github.com/repos/$GITHUB_REPOSITORY/tarball/$GITHUB_SHA" |
+            tar -xz --strip-components=1
+
+      # Go as go.mod's toolchain line names it. No cache: nothing an
+      # earlier run left behind (test/workflows).
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: go.mod
+          cache: false
+
+      - name: Check Go is go.mod's toolchain
+        run: |
+          # This Go and no other: no download of a toolchain go.mod names.
+          echo "GOTOOLCHAIN=local" >> "$GITHUB_ENV"
+          want=$(awk '$1 == "toolchain" { print $2 }' go.mod)
+          got=$(GOTOOLCHAIN=local go env GOVERSION)
+          if [ "$want" != "$got" ]; then
+            echo "::error::go.mod names toolchain $want, setup-go installed $got"
+            exit 1
+          fi
+
+      # Into javo-bin/linux_<arch>/, the layout of the image's javo-bin stage.
+      - name: Compile javo
+        env:
+          JAVO_ARCHES: ${{ matrix.arch }}
+          JAVO_VERSION: ${{ github.ref_name }}
+          JAVO_COMMIT: ${{ github.sha }}
+        run: scripts/build/cross-build-javo.sh "$RUNNER_TEMP/javo-bin"
+
+      # upload-artifact records the artifact's sha256; download-artifact
+      # checks it.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: javo-bin-${{ matrix.arch }}
+          path: ${{ runner.temp }}/javo-bin
+          if-no-files-found: error
+          retention-days: 1
+
   release:
     name: Image and chart
+    needs: compile
+    if: github.event_name == 'push'
     runs-on: ubuntu-24.04
-    # Nothing is restored from a cache, so javo compiles from nothing.
     timeout-minutes: 20
     # The release environment admits only tags v* (its deployment rule), and
     # is where the Quay credentials belong; no other workflow or job reads
@@ -84,30 +146,16 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: scripts/release/check-release-commit.sh "$GITHUB_SHA" go.yml ui.yml
 
-      - name: Install Go
-        run: |
-          want=$(awk '$1 == "toolchain" { print $2 }' go.mod)
-          if [ "$want" != "$GO_VERSION" ]; then
-            echo "::error::go.mod names toolchain $want, the release installs $GO_VERSION; update GO_VERSION and GO_SHA256"
-            exit 1
-          fi
-          curl -fsSLo "$RUNNER_TEMP/go.tgz" "https://dl.google.com/go/$GO_VERSION.linux-amd64.tar.gz"
-          echo "$GO_SHA256  $RUNNER_TEMP/go.tgz" | sha256sum -c -
-          tar -xzf "$RUNNER_TEMP/go.tgz" -C "$RUNNER_TEMP"
-          echo "$RUNNER_TEMP/go/bin" >> "$GITHUB_PATH"
-          # This Go and no other: no download of a toolchain go.mod names.
-          echo "GOTOOLCHAIN=local" >> "$GITHUB_ENV"
-
-      # The image's javo binaries, both architectures at once (the image's
-      # javo-bin stage is replaced by this folder). No build cache is
-      # restored (test/workflows): what is signed is compiled from the
-      # tagged commit and the modules go.sum names, nothing an earlier run
-      # left behind.
-      - name: Compile javo
-        env:
-          JAVO_VERSION: ${{ github.ref_name }}
-          JAVO_COMMIT: ${{ github.sha }}
-        run: scripts/build/cross-build-javo.sh "$RUNNER_TEMP/javo-bin"
+      # The compile jobs' binaries (the image's javo-bin stage is replaced by
+      # this folder). A download whose sha256 differs from the one recorded
+      # at upload fails. Artifacts drop the executable bit.
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: javo-bin-*
+          merge-multiple: true
+          path: ${{ runner.temp }}/javo-bin
+          digest-mismatch: error
+      - run: chmod +x "$RUNNER_TEMP"/javo-bin/linux_*/*
 
       # The runner is thrown away after the job, so the builder is not
       # removed at the end (about 6 s).
@@ -179,3 +227,42 @@ jobs:
             exit 1
           fi
           cosign sign --yes "${CHARTS#oci://}/javo@$digest"
+
+  # The dry run's image: built as the release builds it, pushed nowhere and
+  # signed by no one. No environment, no secrets.
+  dry-run:
+    name: Image (dry run)
+    needs: compile
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - name: Fetch the commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          curl -fsSL -H "Authorization: Bearer $GH_TOKEN" \
+            "https://api.github.com/repos/$GITHUB_REPOSITORY/tarball/$GITHUB_SHA" |
+            tar -xz --strip-components=1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: javo-bin-*
+          merge-multiple: true
+          path: ${{ runner.temp }}/javo-bin
+          digest-mismatch: error
+      - run: chmod +x "$RUNNER_TEMP"/javo-bin/linux_*/*
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+        with:
+          cleanup: false
+          driver-opts: image=${{ env.BUILDKIT_IMAGE }}
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          build-contexts: javo-bin=${{ runner.temp }}/javo-bin
+          platforms: linux/amd64,linux/arm64
+          push: false
+          provenance: mode=max
+          attests: type=sbom,generator=${{ env.SBOM_GENERATOR }}
+          tags: ${{ env.IMAGE }}:dry-run
