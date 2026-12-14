@@ -20,6 +20,7 @@ import {
   useReloadConnectors,
   useUpdateConnector,
 } from './queries'
+import { SettingsPage } from '../SettingsPage'
 
 const TOOL_MODES = [
   { value: 'read', label: 'Read' },
@@ -589,6 +590,8 @@ function SetupRow({ e, disabled, onSetUp }: { e: CatalogEntry; disabled: boolean
 
 type Open = { kind: 'new'; entry: CatalogEntry | null } | { kind: 'edit'; id: string } | null
 
+const INTRO = 'Connectors let agents use other services, such as Slack or GitHub, through Tapas. Agents never see a password or token. Tools that write become plans their owner approves.'
+
 /**
  * Settings, Connectors (platform admins): the MCP servers agents may reach
  * through Tapas (each person connects their own account), and which of their
@@ -614,8 +617,18 @@ export function AdminConnectors() {
     setNote('')
   }
   if (!admin) return null
-  if (q.isError) return <Banner tone="err" title={problemText(q.error)} />
-  if (!q.data) return <div className="muted">Loading</div>
+  if (q.isError)
+    return (
+      <SettingsPage label="Connectors" title="Connectors" part="connectors" intro={INTRO}>
+        <Banner tone="err" title={problemText(q.error)} />
+      </SettingsPage>
+    )
+  if (!q.data)
+    return (
+      <SettingsPage label="Connectors" title="Connectors" part="connectors" intro={INTRO}>
+        <div className="muted">Loading</div>
+      </SettingsPage>
+    )
   const list = q.data
   const redirectPrefix = cat.data?.redirectUriPrefix
   const editing = open?.kind === 'edit' ? list.find((c) => c.id === open.id) : undefined
@@ -629,49 +642,27 @@ export function AdminConnectors() {
   }
   const rows = listRows(list, cat.data?.items ?? [])
   return (
-    <section className="section" aria-label="Connectors">
-      <div className="section-head tok-head">
-        <p className="sub tok-intro">
-          Connectors let agents use other services, such as Slack or GitHub, through Tapas. Agents never see a password or token. Tools that write
-          become plans their owner approves.
-        </p>
-      </div>
-      {notice && (
-        <div className="section-sm">
-          <Banner tone="err" title={notice} />
-        </div>
-      )}
-      {note && (
-        <div className="section-sm">
-          <Banner tone="info" title={note} />
-        </div>
-      )}
-      {cat.isError && (
-        <div className="section-sm">
-          <Banner tone="err" title={problemText(cat.error)} />
-        </div>
-      )}
+    <SettingsPage label="Connectors" title="Connectors" part="connectors" intro={INTRO}>
+      {notice && <Banner tone="err" title={notice} />}
+      {note && <Banner tone="info" title={note} />}
+      {cat.isError && <Banner tone="err" title={problemText(cat.error)} />}
       {open?.kind === 'new' && (
-        <div className="section-sm">
-          <ConnectorForm start={draftFrom(open.entry)} entry={open.entry} redirectPrefix={redirectPrefix} onDone={close} onConflict={setNotice} />
-        </div>
+        <ConnectorForm start={draftFrom(open.entry)} entry={open.entry} redirectPrefix={redirectPrefix} onDone={close} onConflict={setNotice} />
       )}
       {editing && (
-        <div className="section-sm">
-          <ConnectorForm
-            key={`${editing.id}:${formGen}`}
-            start={withTools(draftOf(editing), editing.tools)}
-            existing={editing}
-            redirectPrefix={redirectPrefix}
-            onDone={close}
-            onConflict={(msg, rev) => {
-              setNotice(msg)
-              setConflictedRev(rev)
-            }}
-          />
-        </div>
+        <ConnectorForm
+          key={`${editing.id}:${formGen}`}
+          start={withTools(draftOf(editing), editing.tools)}
+          existing={editing}
+          redirectPrefix={redirectPrefix}
+          onDone={close}
+          onConflict={(msg, rev) => {
+            setNotice(msg)
+            setConflictedRev(rev)
+          }}
+        />
       )}
-      <div className="section-sm card atable-wrap">
+      <div className="card atable-wrap">
         <table className="atable">
           <caption className="sr-only">Connectors</caption>
           <thead>
@@ -694,14 +685,15 @@ export function AdminConnectors() {
           </tbody>
         </table>
       </div>
-      <div className="section-sm row">
+      <div className="row">
         <Button icon={Plus} disabled={open !== null} onClick={() => setOpen({ kind: 'new', entry: null })}>
           Add a custom MCP server
         </Button>
       </div>
-    </section>
+    </SettingsPage>
   )
 }
+
 
 type ListRow = { kind: 'connector'; c: AdminConnector } | { kind: 'catalog'; e: CatalogEntry }
 

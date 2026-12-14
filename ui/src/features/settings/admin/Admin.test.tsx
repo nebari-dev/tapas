@@ -114,18 +114,17 @@ function admin(routes: Parameters<typeof mockApi>[0] = {}) {
 describe('Settings for platform admins', () => {
   it('shows the admin sections only to platform admins', async () => {
     mockApi({ 'GET /api/me': { body: me }, 'GET /api/info': { body: { apiDocs: false } }, 'GET /api/tokens': { body: [] } })
-    renderApp('/settings/tokens')
-    await screen.findByRole('link', { name: 'API tokens', current: 'page' })
-    expect(screen.queryByRole('link', { name: 'Backups' })).toBeNull()
-    expect(screen.queryByRole('link', { name: 'Storage' })).toBeNull()
+    renderApp('/settings/api')
+    await screen.findByRole('link', { name: 'API', current: 'page' })
+    expect(screen.queryByRole('link', { name: 'Data' })).toBeNull()
+    expect(screen.queryByRole('link', { name: 'AI' })).toBeNull()
   })
 
   it.each([
     ['/settings/about', 'About', /nebari-dev\/tapas/],
-    ['/settings/tokens', 'API tokens', /New token/],
+    ['/settings/api', 'API', /New token/],
     ['/settings/secrets', 'Secrets', /New secret/],
-    ['/settings/models', 'Models', /AI is turned off/],
-    ['/settings/agents', 'Agents', /act without asking/],
+    ['/settings/ai', 'AI', /AI is turned off/],
   ])('names %s once, in its tab, not again as a heading', async (path, name, loaded) => {
     admin({
       'GET /api/secrets': { body: [] },
@@ -152,7 +151,8 @@ describe('Settings for platform admins', () => {
       'POST /api/workspaces/plots/stop': { body: { ...plots.app, phase: 'Stopping' } },
     })
     renderApp('/settings')
-    await userEvent.click(await screen.findByRole('link', { name: 'All apps' }))
+    const tabs = await screen.findByRole('navigation', { name: 'Settings sections' })
+    await userEvent.click(await within(tabs).findByRole('link', { name: 'Apps' }))
     const table = await screen.findByRole('table', { name: 'All apps' })
     const r = within(table).getByRole('row', { name: /Plots/ })
     expect(within(r).getByText('Alice')).toBeTruthy()

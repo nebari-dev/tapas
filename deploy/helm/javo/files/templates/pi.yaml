@@ -22,7 +22,7 @@ spec:
   # The environment has ttyd, tmux, git, ripgrep, fd and pi (conda-forge:
   # pod/files/envs/agents). No API key is baked in: with agentModel below pi
   # uses the admin's model through the gateway (config.ai.agent), or the
-  # person's own key from Settings > AI agent; with neither, pi signs in with
+  # person's own key from Settings > Your agent; with neither, pi signs in with
   # its own flow in the terminal (/login) and keeps its credentials in the
   # home folder (~/.pi/agent).
   port: 7681

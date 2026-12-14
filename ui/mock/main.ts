@@ -636,6 +636,7 @@ const tokens: { id: string; name: string; scope: 'read' | 'read-write'; prefix: 
   tokenParams.get('tokens') === 'none'
     ? []
     : [
+        { id: 'tok-4', name: 'Agent login', scope: 'read-write', prefix: 'javo_9d2e4a71_', createdAt: at(-1800), lastUsedAt: at(-60), expiresAt: at(3600 * 7.5) },
         { id: 'tok-3', name: 'agent', scope: 'read-write', prefix: 'javo_51c08f2b_', createdAt: at(-86400 * 2), app: 'agent' },
         { id: 'tok-2', name: 'ci', scope: 'read-write', prefix: 'javo_b24e6d90_', createdAt: at(-86400 * 12), lastUsedAt: at(-86400), expiresAt: at(86400 * 78) },
         { id: 'tok-1', name: 'laptop', scope: 'read', prefix: 'javo_7f3a9c1e_', createdAt: at(-86400 * 40), lastUsedAt: at(-3600) },
@@ -657,7 +658,7 @@ const secrets: { name: string; note: string; createdAt: string; updatedAt: strin
 // The weekly report's runs get the warehouse password; changing its secrets changes this copy.
 const weekly = { ...weeklyDetail, env: [{ name: 'PGPASSWORD', secret: 'WAREHOUSE_PASSWORD' }, { name: 'REGION', value: 'emea' }] }
 const hex = (n: number) => Array.from(crypto.getRandomValues(new Uint8Array(n)), (b) => b.toString(16).padStart(2, '0')).join('')
-// Connector policy (Settings, Policies): the example rules of deploy/policy/examples as the gateway describes them, with
+// Connector policy (Settings, Connectors): the example rules of deploy/policy/examples as the gateway describes them, with
 // one more check on Greenhouse that has no words, to show a check only its Rego says.
 // ?policies=broken answers as if a newer version of the files did not load.
 const exampleRule = (id: string, effect: 'deny' | 'require_approval', title: string, description: string, connector: string, tools: string[], conditions: { kind?: 'connector' | 'tool' | 'group' | 'approval'; negated?: boolean; values?: string[]; text?: string; rego?: string }[], body: string) => {
@@ -1223,6 +1224,9 @@ window.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
   // The coding agent has the platform's model unless ?model=off (Describe it then says how to add one); ?agent=off has no agent at all. Its first model takes images unless ?images=off.
   if (key === 'GET /api/ai/agent')
     return reply(200, { available: aiParams.get('agent') !== 'off', mode: aiParams.get('model') === 'off' ? 'login' : 'platform', ...(aiParams.get('model') === 'off' ? {} : { model: CHAT_MODELS[0], models: aiParams.get('models') === 'one' ? [CHAT_MODELS[0]] : CHAT_MODELS, ...(aiParams.get('images') === 'off' ? {} : { imageModels: [CHAT_MODELS[0]] }) }), template: 'pi', templateName: 'pi coding agent' })
+  // Agents act for alice in other services, since a month ago, unless ?access=off.
+  if (key === 'GET /api/auth/agent-access')
+    return reply(200, aiParams.get('access') === 'off' ? { enabled: false, active: false, blocked: false } : { enabled: true, active: true, blocked: false, since: hoursAgo(24 * 30) })
   // The chat is on unless ?chat=off; it chats, or with ?model=off says how to add a model.
   if (key === 'GET /api/chat/status')
     return reply(200, aiParams.get('chat') === 'off' ? { enabled: false } : { enabled: true, template: 'chat', app: { name: 'pi-chat', phase: 'Running' } })

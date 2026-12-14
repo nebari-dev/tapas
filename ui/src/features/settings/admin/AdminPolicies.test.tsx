@@ -48,7 +48,7 @@ describe('Policies settings', () => {
     const table = await screen.findByRole('table', { name: 'Policies' })
     const rows = within(table).getAllByRole('row').slice(1)
     expect(rows).toHaveLength(2)
-    expect(within(rows[0]).getByRole('link', { name: 'Email sends need approval' }).getAttribute('href')).toBe('/settings/policies/email.rego%3A9')
+    expect(within(rows[0]).getByRole('link', { name: 'Email sends need approval' }).getAttribute('href')).toBe('/settings/connectors/policies/email.rego%3A9')
     expect(within(rows[0]).getByText('Needs approval')).toBeTruthy()
     expect(within(rows[0]).getByText('email.rego:9')).toBeTruthy()
     expect(within(rows[1]).getByText('Blocked')).toBeTruthy()
@@ -83,7 +83,7 @@ describe('Policies settings', () => {
       'GET /api/admin/connector-policies': { body: set({ files: [{ name: 'email.rego', source: 'package tapas.rules.email\n\nsend := {"send_email"}' }] }) },
       'GET /api/admin/connectors': { body: { items: [{ id: 'c1', slug: 'gmail', name: 'Gmail', catalogId: 'gmail', tools: [] }] } },
     })
-    renderApp('/settings/policies/email.rego%3A9')
+    renderApp('/settings/connectors/policies/email.rego%3A9')
     expect(await screen.findByRole('heading', { name: 'Email sends need approval' })).toBeTruthy()
     expect(screen.getByText('email.rego:9 · tapas.rules.email')).toBeTruthy()
     const flow = screen.getByRole('list', { name: 'How Email sends need approval decides' })

@@ -9,6 +9,7 @@ import { EmptyState } from '../../components/EmptyState'
 import { ConnectorLogo } from '../../components/KindLogo'
 import { ApiError, problemText } from '../../lib/http'
 import { useCheckConnection, useConnectAccount, useDisconnectAccount, useMyConnectors } from '../../lib/queries'
+import { SettingsPage } from './SettingsPage'
 
 /** "2 Nov 2026". */
 function day(iso: string): string {
@@ -139,37 +140,28 @@ export function Connections() {
   const [error, setError] = useState('')
   const list = q.data ?? []
   return (
-    <section className="section" aria-label="Connected accounts">
-      <div className="section-head tok-head">
-        <p className="sub tok-intro">
-          Connect your accounts at other services so your agents can use them as you, through Tapas. Agents never see your password or
-          token, and anything that changes something waits for you to approve it.
-        </p>
-      </div>
-      {error && (
-        <div className="section-sm">
-          <Banner tone="err" title={error} />
-        </div>
+    <SettingsPage
+      label="Connected accounts"
+      intro="Connect your accounts at other services so your agents can use them as you, through Tapas. Agents never see your password or token, and anything that changes something waits for you to approve it."
+    >
+      {error && <Banner tone="err" title={error} />}
+      {isOff(q.error) ? (
+        <EmptyState title="Connectors are not turned on" body="An admin turns them on for this platform. Then the services you may use show here to connect." />
+      ) : q.isError ? (
+        <Banner tone="err" title={problemText(q.error)} />
+      ) : q.isPending ? (
+        <div className="muted">Loading</div>
+      ) : list.length === 0 ? (
+        <EmptyState title="No connectors yet" body="When an admin adds a service you may use, such as Slack or GitHub, it shows here to connect." />
+      ) : (
+        <Card>
+          <ul className="con-list" aria-label="Connected accounts">
+            {list.map((c) => (
+              <ConnectionRow key={c.id} c={c} onError={setError} />
+            ))}
+          </ul>
+        </Card>
       )}
-      <div className="section-sm">
-        {isOff(q.error) ? (
-          <EmptyState title="Connectors are not turned on" body="An admin turns them on for this platform. Then the services you may use show here to connect." />
-        ) : q.isError ? (
-          <Banner tone="err" title={problemText(q.error)} />
-        ) : q.isPending ? (
-          <div className="muted">Loading</div>
-        ) : list.length === 0 ? (
-          <EmptyState title="No connectors yet" body="When an admin adds a service you may use, such as Slack or GitHub, it shows here to connect." />
-        ) : (
-          <Card>
-            <ul className="con-list" aria-label="Connected accounts">
-              {list.map((c) => (
-                <ConnectionRow key={c.id} c={c} onError={setError} />
-              ))}
-            </ul>
-          </Card>
-        )}
-      </div>
-    </section>
+    </SettingsPage>
   )
 }

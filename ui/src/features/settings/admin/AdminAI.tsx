@@ -20,6 +20,7 @@ import {
   useSaveAIModels,
   useSaveAISettings,
 } from './queries'
+import { SettingsPage } from '../SettingsPage'
 
 const CUSTOM = 'custom'
 
@@ -63,7 +64,7 @@ function ChatModels({ s }: { s: AiSettings }) {
   const save = useSaveAIModels()
   const reset = useResetAIModels()
   const provider = useProviderModels(true)
-  const ids = { typed: useId(), add: useId() }
+  const ids = { typed: useId(), add: useId(), title: useId() }
   const [rows, setRows] = useState<Row[]>(() => (s.agent?.models ?? []).map((id) => ({ id, images: (s.agent?.imageModels ?? []).includes(id) })))
   const [typed, setTyped] = useState('')
   const known = new Map((provider.data?.models ?? []).map((m) => [m.id, m.images]))
@@ -89,83 +90,83 @@ function ChatModels({ s }: { s: AiSettings }) {
   const offered = (provider.data?.models ?? []).map((m) => m.id).filter((id) => !rows.some((r) => r.id === id))
 
   return (
-    <div className="section-sm">
-      <h2>Chat models</h2>
-      <p className="sub">
+    <Card className="pad" role="region" aria-labelledby={ids.title}>
+      <h2 id={ids.title} className="card-h">
+        Chat models
+      </h2>
+      <p className="sub card-sub">
         People pick among these in the chat, and the coding agents may use them; new conversations and agents start on the default. The
-        chat sends a message&apos;s images only to a model that sees them. Agent apps use a change when they restart.
+        chat sends a message&apos;s images only to a model that sees them. Agent apps use a change when they restart.{' '}
+        <span className="models-where">
+          {s.agent?.overridden ? 'Set here.' : 'Set in the platform config: ai.agent.models and ai.agent.imageModels.'}
+        </span>
       </p>
-      <p className="sub models-where">
-        {s.agent?.overridden ? 'Set here.' : 'Set in the platform config: ai.agent.models and ai.agent.imageModels.'}
-      </p>
-      <Card className="pad tok-form">
-        <form onSubmit={submit} noValidate aria-label="Chat models">
-          <ul className="model-list" aria-label="Chat models">
-            {rows.map((r, i) => {
-              const word = says(r.id)
-              return (
-                <li key={r.id} data-model={r.id}>
-                  <input
-                    type="radio"
-                    name="default-model"
-                    checked={i === 0}
-                    onChange={() => makeDefault(r.id)}
-                    aria-label={`Make ${r.id} the default`}
-                  />
-                  <span className="mono">{r.id}</span>
-                  {i === 0 && <span className="muted small">Default</span>}
-                  <span className="model-input small">
-                    {word === undefined ? (
-                      <label className="check">
-                        <input type="checkbox" checked={r.images} onChange={(e) => tick(r.id, e.target.checked)} aria-label={`${r.id} sees images`} />
-                        Sees images
-                      </label>
-                    ) : (
-                      <span className="muted">{word ? 'Sees images' : 'Text only'}</span>
-                    )}
-                  </span>
-                  <IconButton icon={X} label={`Remove ${r.id}`} onClick={() => remove(r.id)} disabled={rows.length === 1} />
-                </li>
-              )
-            })}
-          </ul>
-          {provider.data?.error ? (
-            <>
-              <Banner tone="warn" title={provider.data.error} />
-              <div className="field">
-                <label htmlFor={ids.typed}>Model id to add</label>
-                <div className="row">
-                  <input id={ids.typed} className="input mono" value={typed} onChange={(e) => setTyped(e.target.value)} spellCheck={false} />
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    onClick={() => {
-                      add(typed)
-                      setTyped('')
-                    }}
-                  >
-                    Add
-                  </Button>
-                </div>
+      <form className="models-form" onSubmit={submit} noValidate aria-label="Chat models">
+        <ul className="model-list" aria-label="Chat models">
+          {rows.map((r, i) => {
+            const word = says(r.id)
+            return (
+              <li key={r.id} data-model={r.id}>
+                <input
+                  type="radio"
+                  name="default-model"
+                  checked={i === 0}
+                  onChange={() => makeDefault(r.id)}
+                  aria-label={`Make ${r.id} the default`}
+                />
+                <span className="mono">{r.id}</span>
+                {i === 0 && <span className="muted small">Default</span>}
+                <span className="model-input small">
+                  {word === undefined ? (
+                    <label className="check">
+                      <input type="checkbox" checked={r.images} onChange={(e) => tick(r.id, e.target.checked)} aria-label={`${r.id} sees images`} />
+                      Sees images
+                    </label>
+                  ) : (
+                    <span className="muted">{word ? 'Sees images' : 'Text only'}</span>
+                  )}
+                </span>
+                <IconButton icon={X} label={`Remove ${r.id}`} onClick={() => remove(r.id)} disabled={rows.length === 1} />
+              </li>
+            )
+          })}
+        </ul>
+        {provider.data?.error ? (
+          <>
+            <Banner tone="warn" title={provider.data.error} />
+            <div className="field">
+              <label htmlFor={ids.typed}>Model id to add</label>
+              <div className="row">
+                <input id={ids.typed} className="input mono" value={typed} onChange={(e) => setTyped(e.target.value)} spellCheck={false} />
+                <Button
+                  type="button"
+                  variant="ghost"
+                  onClick={() => {
+                    add(typed)
+                    setTyped('')
+                  }}
+                >
+                  Add
+                </Button>
               </div>
-            </>
-          ) : (
-            <SearchSelect id={ids.add} label="Add a model" options={offered} value="" onChange={add} />
-          )}
-          {problems.length > 0 && <Banner tone="err" title={problems.join(' ')} />}
-          <div className="row">
-            <Button type="submit" variant="primary" disabled={save.isPending || rows.length === 0}>
-              Save models
+            </div>
+          </>
+        ) : (
+          <SearchSelect id={ids.add} label="Add a model" options={offered} value="" onChange={add} />
+        )}
+        {problems.length > 0 && <Banner tone="err" title={problems.join(' ')} />}
+        <div className="row">
+          <Button type="submit" variant="primary" disabled={save.isPending || rows.length === 0}>
+            Save models
+          </Button>
+          {s.agent?.overridden && (
+            <Button type="button" variant="ghost" onClick={() => reset.mutate()} disabled={reset.isPending}>
+              Use the platform config&apos;s models
             </Button>
-            {s.agent?.overridden && (
-              <Button type="button" variant="ghost" onClick={() => reset.mutate()} disabled={reset.isPending}>
-                Use the platform config&apos;s models
-              </Button>
-            )}
-          </div>
-        </form>
-      </Card>
-    </div>
+          )}
+        </div>
+      </form>
+    </Card>
   )
 }
 
@@ -364,27 +365,35 @@ export function AdminAI() {
   const admin = useIsAdmin()
   const q = useAISettings(admin)
   if (!admin) return null
-  if (q.isError) return <Banner tone="err" title={problemText(q.error)} />
-  if (!q.data) return <div className="muted">Loading</div>
+  if (q.isError)
+    return (
+      <SettingsPage label="Models" title="Models" part="ai">
+        <Banner tone="err" title={problemText(q.error)} />
+      </SettingsPage>
+    )
+  if (!q.data)
+    return (
+      <SettingsPage label="Models" title="Models" part="ai">
+        <div className="muted">Loading</div>
+      </SettingsPage>
+    )
   const s = q.data
+  if (!s.enabled)
+    return (
+      <SettingsPage
+        label="AI"
+        intro={
+          <>
+            AI is turned off for this platform. To turn it on, set <code>ai.enabled: true</code> in the Helm values and upgrade. Then you can
+            choose the model and key here.
+          </>
+        }
+      />
+    )
   return (
-    <section className="section" aria-label="AI">
-      {!s.enabled ? (
-        <p className="sub">
-          AI is turned off for this platform. To turn it on, set <code>ai.enabled: true</code> in the Helm values and upgrade. Then you can
-          choose the model and key here.
-        </p>
-      ) : (
-        <>
-          <p className="sub">
-            {where(s)} Every AI feature and the coding agents use these at once. Each change is on the audit log, never the key.
-          </p>
-          <div className="section-sm">
-            <ProviderCard s={s} />
-          </div>
-          {(s.agent?.models?.length ?? 0) > 0 && <ChatModels key={`${s.agent?.updatedAt ?? 'config'}-${s.agent?.models?.join(',')}`} s={s} />}
-        </>
-      )}
-    </section>
+    <SettingsPage label="Models" title="Models" part="ai" intro={`${where(s)} Every AI feature and the coding agents use these at once. Each change is on the audit log, never the key.`}>
+      <ProviderCard s={s} />
+      {(s.agent?.models?.length ?? 0) > 0 && <ChatModels key={`${s.agent?.updatedAt ?? 'config'}-${s.agent?.models?.join(',')}`} s={s} />}
+    </SettingsPage>
   )
 }

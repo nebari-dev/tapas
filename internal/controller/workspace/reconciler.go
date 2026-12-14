@@ -104,7 +104,7 @@ type Reconciler struct {
 	Envs pixienv.Options
 	// Agent is the admin's models for coding-agent apps in force
 	// (aisettings.AgentModelsOf: the platform config's ai.agent, or the
-	// models saved on Settings > Models), read at each pod build. Model ""
+	// models saved on Settings > AI), read at each pod build. Model ""
 	// is off, and nil is always off; then an agent app gets its owner's own
 	// model, if they set one. An agent app on the admin's model is told the
 	// others, so the chat can switch among them, and which take images.
