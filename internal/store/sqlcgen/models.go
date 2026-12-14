@@ -24,6 +24,15 @@ type AgentSetting struct {
 	UpdatedAt dbtime.Time
 }
 
+type AiAgentModel struct {
+	ID          int32
+	Model       string
+	Models      string
+	ImageModels string
+	Rev         string
+	UpdatedAt   dbtime.Time
+}
+
 type AiSetting struct {
 	ID        int32
 	Provider  string
@@ -217,6 +226,7 @@ type Connector struct {
 	OauthServer             string
 	OauthServerMoved        bool
 	OauthAuthorizeParams    string
+	OauthClientStatus       string
 }
 
 type ConnectorConnection struct {
@@ -234,6 +244,9 @@ type ConnectorConnection struct {
 	Rev             string
 	CreatedAt       dbtime.Time
 	UpdatedAt       dbtime.Time
+	Problem         string
+	ProblemAt       dbtime.NullTime
+	CheckedAt       dbtime.Time
 }
 
 type ConnectorOauthState struct {
@@ -389,6 +402,12 @@ type PersonAgentBlock struct {
 	Person    string
 	BlockedBy string
 	BlockedAt dbtime.Time
+}
+
+type PersonModel struct {
+	Person    string
+	Models    string
+	FetchedAt dbtime.Time
 }
 
 type PersonOfflineRevocation struct {

@@ -95,20 +95,8 @@ func (s *Workspaces) registerAPIAccess(api huma.API) {
 // Service carry.
 func AppTokenWanted(db *store.Store) token.AppCheck {
 	return func(ctx context.Context, a token.App, scope token.Scope) (bool, error) {
-		app, err := db.Apps().GetByObjectName(ctx, a.Name)
-		switch {
-		case errors.Is(err, store.ErrNotFound):
-			return false, nil
-		case err != nil:
-			return false, err
-		case app.Namespace != a.Namespace || !app.DeletedAt.IsZero():
-			return false, nil
-		}
-		t, err := db.Templates().Get(ctx, app.Template)
-		switch {
-		case errors.Is(err, store.ErrNotFound):
-			return false, nil
-		case err != nil:
+		app, t, ok, err := liveApp(ctx, db, a)
+		if err != nil || !ok {
 			return false, err
 		}
 		return token.ScopeFor(model.APIAccessOf(&app, &t)) == scope, nil
@@ -122,8 +110,9 @@ type TemplateAccess interface {
 }
 
 // AgentTokens is authn.Authenticator.Agents: what an app token's app may do
-// as a coding agent, its template's agentDeploy, agentModel and agentFrames,
-// and whether its owner trusts it now (trust, at now), while the app is
+// as a coding agent, its template's agentDeploy, agentModel and agentFrames
+// (with agentModel, its agent and whether its kind is chat), and whether
+// its owner trusts it now (trust, at now), while the app is
 // private and its owner may still use the template. It is read on every request, so turning
 // any of them off, the end of trust, or taking the template away from the
 // owner, takes effect at once.
@@ -158,6 +147,10 @@ func AgentTokens(db *store.Store, access TemplateAccess, trust TrustPolicy, now 
 				return authn.AgentCaps{}, err
 			}
 		}
-		return authn.AgentCaps{Deploy: t.Spec.AgentDeploy, Model: t.Spec.AgentModel, Trusted: trusted, Frames: t.Spec.AgentFrames}, nil
+		caps := authn.AgentCaps{Deploy: t.Spec.AgentDeploy, Model: t.Spec.AgentModel, Trusted: trusted, Frames: t.Spec.AgentFrames}
+		if caps.Model {
+			caps.Agent, caps.Chat = t.Spec.Agent, t.Spec.Kind == chatKind
+		}
+		return caps, nil
 	}
 }

@@ -73,6 +73,134 @@ func agentRequest(person string, tok token.Token, caps AgentCaps, service string
 	}, nil
 }
 
+// ErrNoModelCaller is ModelRequest's answer for a request that may not call
+// a model as a person: an app token without the Model cap (a shared app's
+// token among them), a job's token whose template does not set agentModel
+// or while Authenticator.JobModels is nil, or no person.
+var ErrNoModelCaller = errors.New("the request may not call a model as a person")
+
+// ModelTags are the tags of one model call (the x-llm-usage-surface,
+// x-llm-usage-agent and x-llm-usage-instance headers): where it ran, which
+// agent, and which app or job. An empty value means its header is left out.
+// They are built only here, from the verified credential and Tapas's own
+// constants.
+type ModelTags struct{ Surface, Agent, Instance string }
+
+// The surfaces a model call is tagged with.
+const (
+	surfaceChat     = "chat"
+	surfaceApp      = "app"
+	surfaceJob      = "job"
+	surfacePlatform = "platform"
+)
+
+// maxTagLen is the longest tag value the usage collector keeps.
+const maxTagLen = 128
+
+// TagValue is the tag rule for a value Tapas builds outside ModelRequest
+// (a platform feature's name): v when the usage collector would keep it,
+// else "".
+func TagValue(v string) string { return tagValue(v) }
+
+// tagValue is v when the usage collector would keep it as a tag, at most
+// maxTagLen characters of [A-Za-z0-9._:/-], and "" otherwise, so the header
+// is left out rather than sent and dropped.
+func tagValue(v string) string {
+	if len(v) > maxTagLen {
+		return ""
+	}
+	for i := 0; i < len(v); i++ {
+		switch c := v[i]; {
+		case 'a' <= c && c <= 'z', 'A' <= c && c <= 'Z', '0' <= c && c <= '9':
+		case c == '.', c == '_', c == ':', c == '/', c == '-':
+		default:
+			return ""
+		}
+	}
+	return v
+}
+
+// ModelRequest is the request for a token for service with which the
+// caller calls a model as a person, and the tags for that call. It reads
+// only the request context RequireUser filled under /api/:
+//   - a browser session: kind session, scope read-write, surface platform;
+//   - a personal API token: kind token with the token's id and scope,
+//     surface platform;
+//   - an app token whose AgentCaps have Model: kind app with the app's
+//     "namespace/object name" and the token's scope; surface chat when the
+//     template's kind is chat, else app; the template's agent; the app's
+//     "namespace/object name" as the instance;
+//   - a regular app's token with model access (ViaAppModelToken), built
+//     the same: its calls are its owner's, whoever uses the app;
+//   - a job token whose template sets agentModel (Authenticator.JobModels):
+//     kind job with the job's row id and the token's scope; surface job, the
+//     template's agent, the job's row id as the instance.
+//
+// For surface platform the agent tag is left empty: the calling feature
+// names itself. A tag value the usage collector would drop (tagValue) is
+// left empty. Anything else is ErrNoModelCaller and the zero values. The
+// scope rule is RequireUser's: a token below read-write never reaches a
+// POST.
+func ModelRequest(ctx context.Context, service string) (agenttoken.Request, ModelTags, error) {
+	person := User(ctx).ID
+	if person == "" {
+		return agenttoken.Request{}, ModelTags{}, ErrNoModelCaller
+	}
+	tok, ok := APIToken(ctx)
+	if !ok {
+		return SignInModelRequest(person, service), ModelTags{Surface: surfacePlatform}, nil
+	}
+	switch {
+	case tok.App != nil:
+		caps := AgentCapsOf(ctx)
+		if !caps.Model && !ViaAppModelToken(ctx) {
+			return agenttoken.Request{}, ModelTags{}, ErrNoModelCaller
+		}
+		id := tok.App.Namespace + "/" + tok.App.Name
+		surface := surfaceApp
+		if caps.Chat {
+			surface = surfaceChat
+		}
+		return agenttoken.Request{
+				Person:     person,
+				Agent:      agenttoken.Agent{Kind: agenttoken.AgentApp, ID: id},
+				Service:    service,
+				TokenScope: tok.Scope,
+			},
+			ModelTags{Surface: surface, Agent: tagValue(caps.Agent), Instance: tagValue(id)}, nil
+	case tok.Job != "":
+		agent, ok := ctx.Value(jobModelKey{}).(string)
+		if !ok {
+			return agenttoken.Request{}, ModelTags{}, ErrNoModelCaller
+		}
+		return agenttoken.Request{
+				Person:     person,
+				Agent:      agenttoken.Agent{Kind: agenttoken.AgentJob, ID: tok.Job},
+				Service:    service,
+				TokenScope: tok.Scope,
+			},
+			ModelTags{Surface: surfaceJob, Agent: tagValue(agent), Instance: tagValue(tok.Job)}, nil
+	}
+	return agenttoken.Request{
+		Person:     person,
+		Agent:      agenttoken.Agent{Kind: agenttoken.AgentToken, ID: tok.ID},
+		Service:    service,
+		TokenScope: tok.Scope,
+	}, ModelTags{Surface: surfacePlatform}, nil
+}
+
+// SignInModelRequest is the request of person, who just signed in, for a
+// token for service, for the model-list refresh after their offline token
+// is stored: kind session, scope read-write. It reads no request context.
+func SignInModelRequest(person, service string) agenttoken.Request {
+	return agenttoken.Request{
+		Person:     person,
+		Agent:      agenttoken.Agent{Kind: agenttoken.AgentSession},
+		Service:    service,
+		TokenScope: token.ScopeReadWrite,
+	}
+}
+
 // ErrNoSession is a request that did not come from a person's browser
 // session.
 var ErrNoSession = errors.New("the request did not come from a browser session")
@@ -114,6 +242,7 @@ type AgentAccess struct {
 	Active  bool       `json:"active" doc:"The person's agents can act for them now"`
 	Blocked bool       `json:"blocked" doc:"An admin turned this off for the person"`
 	Since   *time.Time `json:"since,omitempty" doc:"When the person last signed in with this on"`
+	AllAI   bool       `json:"allAI" doc:"In person mode the switch covers every AI call made as the person: agents, chat and the platform's AI features"`
 }
 
 // AgentAccessBroker is the part of the agent token broker the agent-access
@@ -137,6 +266,53 @@ type AgentAccessAPI struct {
 	People People
 	// Roles says who is a platform admin, for the admin routes.
 	Roles config.Roles
+	// AllAI is true in person mode (ai.identity: person): the switch covers
+	// every AI call made as the person, not only coding agents. It changes
+	// the reads' allAI and the operations' texts; shared mode keeps today's.
+	AllAI bool
+}
+
+// agentAccessTexts are the summary and description of each of the five
+// operations.
+type agentAccessTexts struct{ summary, description string }
+
+// texts are the operations' texts by operation id: today's in shared mode,
+// and in person mode the ones that say the switch covers all AI.
+func (a *AgentAccessAPI) texts() map[string]agentAccessTexts {
+	if a.AllAI {
+		return map[string]agentAccessTexts{
+			"getAgentAccess": {"Whether AI can act for you",
+				"Never a token. With agent access off on the platform, only enabled false. allAI is true: the switch covers every AI call made as you, " +
+					"including coding agents, chat, apps, scheduled jobs and the platform's AI features. Needs a browser session."},
+			"revokeAgentAccess": {"Turn off all AI acting for you, until you next sign in",
+				"All AI made as you, including coding agents, chat, apps, scheduled jobs and the platform's AI features, stops at once. Your next sign-in, which can happen on its own, turns it on again. " +
+					"Answers 204 whether or not it was on. Needs a browser session."},
+			"adminGetAgentAccess": {"Whether AI can act for a person (platform admins)",
+				"Never a token. With agent access off on the platform, only enabled false. allAI is true: the switch covers every AI call made as the person, " +
+					"including coding agents, chat, apps, scheduled jobs and the platform's AI features. Needs a browser session."},
+			"adminRevokeAgentAccess": {"Stop all AI acting for a person until allowed again (platform admins)",
+				"All AI made as the person, including coding agents, chat, apps, scheduled jobs and the platform's AI features, stops at once, and no sign-in turns it on again until an admin allows it. " +
+					"Answers 204 whether or not it was on. Each revoke is on the audit log. Needs a browser session."},
+			"adminAllowAgentAccess": {"Allow AI to act for a person again (platform admins)",
+				"Clears an admin's revoke: the person's next sign-in turns AI access on again. " +
+					"Answers 204 whether or not there was one. Clearing one is on the audit log. Needs a browser session."},
+		}
+	}
+	return map[string]agentAccessTexts{
+		"getAgentAccess": {"Whether coding agents can act for you",
+			"Never a token. With agent access off on the platform, only enabled false. Needs a browser session."},
+		"revokeAgentAccess": {"Turn off coding agents acting for you, until you next sign in",
+			"Your agents stop at once. Your next sign-in, which can happen on its own, turns it on again. " +
+				"Answers 204 whether or not it was on. Needs a browser session."},
+		"adminGetAgentAccess": {"Whether coding agents can act for a person (platform admins)",
+			"Never a token. With agent access off on the platform, only enabled false. Needs a browser session."},
+		"adminRevokeAgentAccess": {"Stop coding agents acting for a person until allowed again (platform admins)",
+			"The person's agents stop at once, and no sign-in turns it on again until an admin allows it. " +
+				"Answers 204 whether or not it was on. Each revoke is on the audit log. Needs a browser session."},
+		"adminAllowAgentAccess": {"Allow coding agents to act for a person again (platform admins)",
+			"Clears an admin's revoke: the person's next sign-in turns agent access on again. " +
+				"Answers 204 whether or not there was one. Clearing one is on the audit log. Needs a browser session."},
+	}
 }
 
 // IsAgentAccess is true for the agent-access routes, which only a signed-in
@@ -182,7 +358,7 @@ func (a *AgentAccessAPI) status(ctx context.Context, person string) (*agentAcces
 	if err != nil {
 		return nil, problem.Internal("read agent access", err)
 	}
-	out := &agentAccessOutput{Body: AgentAccess{Enabled: true, Active: s.Active, Blocked: s.Blocked}}
+	out := &agentAccessOutput{Body: AgentAccess{Enabled: true, Active: s.Active, Blocked: s.Blocked, AllAI: a.AllAI}}
 	if s.Active && !s.Since.IsZero() {
 		since := s.Since
 		out.Body.Since = &since
@@ -205,10 +381,11 @@ func (a *AgentAccessAPI) person(ctx context.Context, name string) (string, error
 // Register adds the five agent-access routes to api.
 func (a *AgentAccessAPI) Register(api huma.API) {
 	tags := []string{"auth"}
+	txt := a.texts()
 	huma.Register(api, huma.Operation{
 		OperationID: "getAgentAccess", Method: http.MethodGet, Path: agentAccessRoute,
-		Summary: "Whether coding agents can act for you", Tags: tags, Security: SessionOnly,
-		Description: "Never a token. With agent access off on the platform, only enabled false. Needs a browser session.",
+		Summary: txt["getAgentAccess"].summary, Tags: tags, Security: SessionOnly,
+		Description: txt["getAgentAccess"].description,
 		Errors:      []int{http.StatusUnauthorized, http.StatusForbidden},
 	}, func(ctx context.Context, _ *struct{}) (*agentAccessOutput, error) {
 		if err := agentAccessSessionRequired(ctx); err != nil {
@@ -222,9 +399,8 @@ func (a *AgentAccessAPI) Register(api huma.API) {
 
 	huma.Register(api, huma.Operation{
 		OperationID: "revokeAgentAccess", Method: http.MethodDelete, Path: agentAccessRoute,
-		Summary: "Turn off coding agents acting for you, until you next sign in", Tags: tags, Security: SessionOnly,
-		Description: "Your agents stop at once. Your next sign-in, which can happen on its own, turns it on again. " +
-			"Answers 204 whether or not it was on. Needs a browser session.",
+		Summary: txt["revokeAgentAccess"].summary, Tags: tags, Security: SessionOnly,
+		Description:   txt["revokeAgentAccess"].description,
 		DefaultStatus: http.StatusNoContent,
 		Errors:        []int{http.StatusUnauthorized, http.StatusForbidden},
 	}, func(ctx context.Context, _ *struct{}) (*struct{}, error) {
@@ -243,8 +419,8 @@ func (a *AgentAccessAPI) Register(api huma.API) {
 	adminPath := adminPeopleRoute + "{name}/" + agentAccessVerb
 	RegisterAdmin(api, a.Roles, huma.Operation{
 		OperationID: "adminGetAgentAccess", Method: http.MethodGet, Path: adminPath,
-		Summary: "Whether coding agents can act for a person (platform admins)", Security: SessionOnly,
-		Description: "Never a token. With agent access off on the platform, only enabled false. Needs a browser session.",
+		Summary: txt["adminGetAgentAccess"].summary, Security: SessionOnly,
+		Description: txt["adminGetAgentAccess"].description,
 		Errors:      []int{http.StatusNotFound},
 	}, func(ctx context.Context, in *personInput) (*agentAccessOutput, error) {
 		if err := agentAccessSessionRequired(ctx); err != nil {
@@ -262,9 +438,8 @@ func (a *AgentAccessAPI) Register(api huma.API) {
 
 	RegisterAdmin(api, a.Roles, huma.Operation{
 		OperationID: "adminRevokeAgentAccess", Method: http.MethodDelete, Path: adminPath,
-		Summary: "Stop coding agents acting for a person until allowed again (platform admins)", Security: SessionOnly,
-		Description: "The person's agents stop at once, and no sign-in turns it on again until an admin allows it. " +
-			"Answers 204 whether or not it was on. Each revoke is on the audit log. Needs a browser session.",
+		Summary: txt["adminRevokeAgentAccess"].summary, Security: SessionOnly,
+		Description:   txt["adminRevokeAgentAccess"].description,
 		DefaultStatus: http.StatusNoContent,
 		Errors:        []int{http.StatusNotFound},
 	}, func(ctx context.Context, in *personInput) (*struct{}, error) {
@@ -286,9 +461,8 @@ func (a *AgentAccessAPI) Register(api huma.API) {
 
 	RegisterAdmin(api, a.Roles, huma.Operation{
 		OperationID: "adminAllowAgentAccess", Method: http.MethodDelete, Path: adminPath + "/block",
-		Summary: "Allow coding agents to act for a person again (platform admins)", Security: SessionOnly,
-		Description: "Clears an admin's revoke: the person's next sign-in turns agent access on again. " +
-			"Answers 204 whether or not there was one. Clearing one is on the audit log. Needs a browser session.",
+		Summary: txt["adminAllowAgentAccess"].summary, Security: SessionOnly,
+		Description:   txt["adminAllowAgentAccess"].description,
 		DefaultStatus: http.StatusNoContent,
 		Errors:        []int{http.StatusNotFound},
 	}, func(ctx context.Context, in *personInput) (*struct{}, error) {

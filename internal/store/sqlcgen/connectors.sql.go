@@ -24,7 +24,7 @@ func (q *Queries) DeleteConnector(ctx context.Context, id string) (int64, error)
 }
 
 const getConnector = `-- name: GetConnector :one
-SELECT id, slug, name, catalog_id, url, enabled, oauth_registration, oauth_client_id, oauth_client_secret_sealed, oauth_authorize_url, oauth_token_url, oauth_revoke_url, scopes, allowed_groups, tool_modes, tools, rev, created_at, updated_at, oauth_issuer, oauth_server, oauth_server_moved, oauth_authorize_params FROM connectors WHERE id = $1
+SELECT id, slug, name, catalog_id, url, enabled, oauth_registration, oauth_client_id, oauth_client_secret_sealed, oauth_authorize_url, oauth_token_url, oauth_revoke_url, scopes, allowed_groups, tool_modes, tools, rev, created_at, updated_at, oauth_issuer, oauth_server, oauth_server_moved, oauth_authorize_params, oauth_client_status FROM connectors WHERE id = $1
 `
 
 func (q *Queries) GetConnector(ctx context.Context, id string) (Connector, error) {
@@ -54,12 +54,13 @@ func (q *Queries) GetConnector(ctx context.Context, id string) (Connector, error
 		&i.OauthServer,
 		&i.OauthServerMoved,
 		&i.OauthAuthorizeParams,
+		&i.OauthClientStatus,
 	)
 	return i, err
 }
 
 const getConnectorBySlug = `-- name: GetConnectorBySlug :one
-SELECT id, slug, name, catalog_id, url, enabled, oauth_registration, oauth_client_id, oauth_client_secret_sealed, oauth_authorize_url, oauth_token_url, oauth_revoke_url, scopes, allowed_groups, tool_modes, tools, rev, created_at, updated_at, oauth_issuer, oauth_server, oauth_server_moved, oauth_authorize_params FROM connectors WHERE slug = $1
+SELECT id, slug, name, catalog_id, url, enabled, oauth_registration, oauth_client_id, oauth_client_secret_sealed, oauth_authorize_url, oauth_token_url, oauth_revoke_url, scopes, allowed_groups, tool_modes, tools, rev, created_at, updated_at, oauth_issuer, oauth_server, oauth_server_moved, oauth_authorize_params, oauth_client_status FROM connectors WHERE slug = $1
 `
 
 func (q *Queries) GetConnectorBySlug(ctx context.Context, slug string) (Connector, error) {
@@ -89,6 +90,7 @@ func (q *Queries) GetConnectorBySlug(ctx context.Context, slug string) (Connecto
 		&i.OauthServer,
 		&i.OauthServerMoved,
 		&i.OauthAuthorizeParams,
+		&i.OauthClientStatus,
 	)
 	return i, err
 }
@@ -96,8 +98,8 @@ func (q *Queries) GetConnectorBySlug(ctx context.Context, slug string) (Connecto
 const insertConnector = `-- name: InsertConnector :execrows
 INSERT INTO connectors (id, slug, name, catalog_id, url, enabled, oauth_registration, oauth_client_id,
     oauth_client_secret_sealed, oauth_authorize_url, oauth_token_url, oauth_revoke_url, scopes, allowed_groups,
-    tool_modes, tools, rev, created_at, updated_at, oauth_authorize_params)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20)
+    tool_modes, tools, rev, created_at, updated_at, oauth_authorize_params, oauth_client_status)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21)
 ON CONFLICT (slug) DO NOTHING
 `
 
@@ -122,6 +124,7 @@ type InsertConnectorParams struct {
 	CreatedAt               dbtime.Time
 	UpdatedAt               dbtime.Time
 	OauthAuthorizeParams    string
+	OauthClientStatus       string
 }
 
 // A taken slug inserts nothing.
@@ -147,6 +150,7 @@ func (q *Queries) InsertConnector(ctx context.Context, arg InsertConnectorParams
 		arg.CreatedAt,
 		arg.UpdatedAt,
 		arg.OauthAuthorizeParams,
+		arg.OauthClientStatus,
 	)
 	if err != nil {
 		return 0, err
@@ -155,7 +159,7 @@ func (q *Queries) InsertConnector(ctx context.Context, arg InsertConnectorParams
 }
 
 const listConnectors = `-- name: ListConnectors :many
-SELECT id, slug, name, catalog_id, url, enabled, oauth_registration, oauth_client_id, oauth_client_secret_sealed, oauth_authorize_url, oauth_token_url, oauth_revoke_url, scopes, allowed_groups, tool_modes, tools, rev, created_at, updated_at, oauth_issuer, oauth_server, oauth_server_moved, oauth_authorize_params FROM connectors ORDER BY slug
+SELECT id, slug, name, catalog_id, url, enabled, oauth_registration, oauth_client_id, oauth_client_secret_sealed, oauth_authorize_url, oauth_token_url, oauth_revoke_url, scopes, allowed_groups, tool_modes, tools, rev, created_at, updated_at, oauth_issuer, oauth_server, oauth_server_moved, oauth_authorize_params, oauth_client_status FROM connectors ORDER BY slug
 `
 
 func (q *Queries) ListConnectors(ctx context.Context) ([]Connector, error) {
@@ -191,6 +195,7 @@ func (q *Queries) ListConnectors(ctx context.Context) ([]Connector, error) {
 			&i.OauthServer,
 			&i.OauthServerMoved,
 			&i.OauthAuthorizeParams,
+			&i.OauthClientStatus,
 		); err != nil {
 			return nil, err
 		}
@@ -206,7 +211,7 @@ func (q *Queries) ListConnectors(ctx context.Context) ([]Connector, error) {
 }
 
 const listEnabledConnectors = `-- name: ListEnabledConnectors :many
-SELECT id, slug, name, catalog_id, url, enabled, oauth_registration, oauth_client_id, oauth_client_secret_sealed, oauth_authorize_url, oauth_token_url, oauth_revoke_url, scopes, allowed_groups, tool_modes, tools, rev, created_at, updated_at, oauth_issuer, oauth_server, oauth_server_moved, oauth_authorize_params FROM connectors WHERE enabled ORDER BY slug
+SELECT id, slug, name, catalog_id, url, enabled, oauth_registration, oauth_client_id, oauth_client_secret_sealed, oauth_authorize_url, oauth_token_url, oauth_revoke_url, scopes, allowed_groups, tool_modes, tools, rev, created_at, updated_at, oauth_issuer, oauth_server, oauth_server_moved, oauth_authorize_params, oauth_client_status FROM connectors WHERE enabled ORDER BY slug
 `
 
 func (q *Queries) ListEnabledConnectors(ctx context.Context) ([]Connector, error) {
@@ -242,6 +247,7 @@ func (q *Queries) ListEnabledConnectors(ctx context.Context) ([]Connector, error
 			&i.OauthServer,
 			&i.OauthServerMoved,
 			&i.OauthAuthorizeParams,
+			&i.OauthClientStatus,
 		); err != nil {
 			return nil, err
 		}
@@ -274,6 +280,34 @@ func (q *Queries) MarkConnectorAuthServerMoved(ctx context.Context, arg MarkConn
 		arg.UpdatedAt,
 		arg.ID,
 		arg.OauthIssuer,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const markConnectorClientRejected = `-- name: MarkConnectorClientRejected :execrows
+UPDATE connectors SET oauth_client_status = 'rejected', rev = $1, updated_at = $2
+WHERE id = $3 AND rev = $4 AND oauth_client_id <> '' AND oauth_registration = 'static' AND oauth_client_status <> 'rejected'
+`
+
+type MarkConnectorClientRejectedParams struct {
+	Rev       string
+	UpdatedAt dbtime.Time
+	ID        string
+	Rev_2     string
+}
+
+// Marks the pasted client a sign-in was refused with, guarded by the rev
+// the sign-in read it at: a client saved since is not marked, nor one Tapas
+// registered itself.
+func (q *Queries) MarkConnectorClientRejected(ctx context.Context, arg MarkConnectorClientRejectedParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, markConnectorClientRejected,
+		arg.Rev,
+		arg.UpdatedAt,
+		arg.ID,
+		arg.Rev_2,
 	)
 	if err != nil {
 		return 0, err
@@ -339,8 +373,8 @@ const updateConnector = `-- name: UpdateConnector :execrows
 UPDATE connectors SET name = $1, url = $2, enabled = $3, oauth_registration = $4, oauth_client_id = $5,
     oauth_client_secret_sealed = $6, oauth_authorize_url = $7, oauth_token_url = $8, oauth_revoke_url = $9,
     scopes = $10, allowed_groups = $11, tool_modes = $12, oauth_issuer = $13, oauth_server = $14,
-    oauth_server_moved = $15, rev = $16, updated_at = $17
-WHERE id = $18 AND rev = $19
+    oauth_server_moved = $15, oauth_client_status = $16, rev = $17, updated_at = $18
+WHERE id = $19 AND rev = $20
 `
 
 type UpdateConnectorParams struct {
@@ -359,6 +393,7 @@ type UpdateConnectorParams struct {
 	OauthIssuer             string
 	OauthServer             string
 	OauthServerMoved        bool
+	OauthClientStatus       string
 	Rev                     string
 	UpdatedAt               dbtime.Time
 	ID                      string
@@ -383,6 +418,7 @@ func (q *Queries) UpdateConnector(ctx context.Context, arg UpdateConnectorParams
 		arg.OauthIssuer,
 		arg.OauthServer,
 		arg.OauthServerMoved,
+		arg.OauthClientStatus,
 		arg.Rev,
 		arg.UpdatedAt,
 		arg.ID,

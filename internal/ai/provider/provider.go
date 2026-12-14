@@ -30,6 +30,21 @@ type Request struct {
 	Schema          json.RawMessage
 	SchemaName      string
 	MaxOutputTokens int
+	// Bearer replaces the configured key for this call when set. It is a
+	// person's credential: never log it or put it in an error.
+	Bearer string
+	// Headers are added to this call (the usage tag headers). They carry no
+	// credential: an Authorization entry is never sent.
+	Headers map[string]string
+}
+
+// Credential is what one call is sent with on a person's behalf. Bearer is
+// never logged, stored or put in an error.
+type Credential struct {
+	Bearer  string
+	Headers map[string]string // the tag headers
+	Model   string            // the person's default model; used when the call names none or one not in Models
+	Models  []string          // the person's allowed models (the platform default alone when none is stored); empty when none is allowed
 }
 
 // Usage counts the tokens one call used.
@@ -53,6 +68,21 @@ var ErrUnavailable = errors.New("ai provider unavailable")
 
 // ErrNoAnswer is a reply with no usable JSON (a refusal, a cut-off answer).
 var ErrNoAnswer = errors.New("ai provider gave no structured answer")
+
+// ErrAccessOff is a person whose AI access is off until they sign in again.
+// A Credential source wraps it.
+var ErrAccessOff = errors.New("ai access is off")
+
+// ErrAccessBlocked is a person whose AI access an admin blocked. A
+// Credential source wraps it.
+var ErrAccessBlocked = errors.New("ai access is blocked")
+
+// SpendLimitError is a call the spend-limit checker refused: the person (or
+// their group) reached the limit for this period. It is not a rate limit;
+// waiting a minute does not help.
+type SpendLimitError struct{}
+
+func (e *SpendLimitError) Error() string { return "ai spend limit reached" }
 
 // RateLimitedError is the provider asking to wait.
 type RateLimitedError struct{ RetryAfter time.Duration }

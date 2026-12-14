@@ -57,6 +57,7 @@ import (
 	"github.com/nebari-dev/javo/internal/gateway/memories"
 	"github.com/nebari-dev/javo/internal/gateway/namespaces"
 	"github.com/nebari-dev/javo/internal/gateway/nebi"
+	"github.com/nebari-dev/javo/internal/gateway/personmodels"
 	"github.com/nebari-dev/javo/internal/gateway/problem"
 	"github.com/nebari-dev/javo/internal/gateway/proxy"
 	"github.com/nebari-dev/javo/internal/gateway/ratelimit"
@@ -130,6 +131,18 @@ type Config struct {
 	// AgentTokens is the agent token broker; nil while agentTokens.enabled
 	// is off, and then no sign-in collects an offline token.
 	AgentTokens *agenttoken.Broker
+	// JobModels is authn.Authenticator.JobModels: whether a job may call a
+	// model as its owner, and its template's agent. nil (shared mode) admits
+	// no job.
+	JobModels func(ctx context.Context, job string) (agent string, ok bool, err error)
+	// PersonModels is each person's model list in person mode (ai.identity
+	// person); nil is shared mode, as before. Set, NewServer gives AI its
+	// Credentials and AgentModel its Credentials and Models before it serves
+	// anything: each person's own token from AgentTokens for
+	// PersonModels.Service, their usage tags and their models, with the
+	// AISettings model in force as the platform default. AgentTokens is
+	// then required.
+	PersonModels *personmodels.Source
 	// Frames is the frames section, defaults applied.
 	Frames config.FramesCfg
 	// Activity records the use of apps for "Stop when idle": the chat
@@ -188,6 +201,9 @@ type Config struct {
 	ChatOff bool
 	// ChatStartOnHome is chat.startOnHome: Home starts a stopped chat app.
 	ChatStartOnHome bool
+	// ChatUploadBytes is chat.uploadBytes: the most one file uploaded in the
+	// chat may be. Zero is the default.
+	ChatUploadBytes int64
 	// AppAddr is where an app's server listens, for the chat routes; nil
 	// means the Executor's Addr (tests set their own).
 	AppAddr func(ctx context.Context, ref workload.Ref, port int32) (string, error)
@@ -230,8 +246,13 @@ type Config struct {
 	// Agent is the admin's agent model ("" while off) and template.
 	Agent apps.AgentConfig
 	// AgentModel is the coding agents' model endpoint; nil serves none. Only
-	// the token of an app whose template has agentModel may call it.
+	// the token of an app whose template has agentModel may call it, and,
+	// with AppModels, a regular app's token with model access.
 	AgentModel *agentproxy.Proxy
+	// AppModels is ai.agent.apps: a regular app's own token may call
+	// AgentModel as its owner while its template allows it (modelAccess)
+	// and its owner turned it on (App.ModelAccess).
+	AppModels bool
 	// Memories serves a person's memories at /api/memories; nil registers the
 	// routes with memory off, so they answer 404 and say so.
 	Memories *memories.API
@@ -251,6 +272,10 @@ type Config struct {
 	// ConnectorPolicy is the rules every connector call is checked against;
 	// nil denies every connector call.
 	ConnectorPolicy policy.Checker
+	// JobPlans is connectors.jobs.enabled: coding agents may propose, and
+	// owners approve, plans for jobs that call connectors (Q88). False
+	// refuses both; jobs approved already keep running.
+	JobPlans bool
 	// JobPolicy decides a job's connector calls by the job's own rules; nil
 	// (a binary built with the tag local, or connectors off) denies every
 	// job call that has rules.
@@ -309,6 +334,8 @@ type Server struct {
 	ui http.FileSystem
 	// https says the install is served over TLS, so its hosts get HSTS.
 	https bool
+	// refreshes is the sign-in's keeper in person mode; nil otherwise.
+	refreshes *refreshingKeeper
 }
 
 // NewServer builds the gateway with the API, health check and UI.
@@ -346,17 +373,33 @@ func NewServer(cfg Config) *Server {
 	if now == nil {
 		now = time.Now
 	}
+	if cfg.PersonModels != nil {
+		wirePersonMode(cfg)
+		cfg.Agent.Person = personAgentModels(
+			modelCredentials{Tokens: cfg.AgentTokens, Service: cfg.PersonModels.Service, Source: cfg.PersonModels},
+			agentModel(cfg.Agent.Model))
+	}
 	trust := apps.TrustPolicy{Config: cfg.TrustedAgents, DB: cfg.Store}
 	a := &authn.Authenticator{
 		Providers: cfg.Providers, People: cfg.People, Roles: cfg.Roles, Sessions: cfg.Sessions,
 		Secure: cfg.URLs.SecureCookies(cfg.SecureCookies), Limiter: ratelimit.NewLogin(now), Trusted: cfg.TrustedProxies,
 		Clock: cfg.Now, Revalidator: cfg.Revalidator, Tokens: cfg.Tokens, GroupsMaxAge: cfg.API.Tokens.GroupsMaxAge.Duration,
 		Apps: apps.AppTokenWanted(cfg.Store), Jobs: jobs.JobTokenWanted(cfg.Store), Agents: apps.AgentTokens(cfg.Store, ctrljobs.PeopleAccess{People: cfg.People, Roles: cfg.Roles}, trust, now),
+		JobModels: cfg.JobModels,
 	}
 	// A nil broker stays a nil interface: a typed nil would make every
 	// sign-in read the person and log agent_token.collect_failed.
+	var refreshes *refreshingKeeper
 	if cfg.AgentTokens != nil {
 		a.OfflineTokens = cfg.AgentTokens
+		// Person mode: a sign-in also refreshes the person's model list.
+		if cfg.PersonModels != nil {
+			refreshes = &refreshingKeeper{OfflineKeeper: cfg.AgentTokens, Source: cfg.PersonModels, Service: cfg.PersonModels.Service}
+			a.OfflineTokens = refreshes
+		}
+	}
+	if cfg.AppModels {
+		a.AppModels = apps.AppModels(cfg.Store, ctrljobs.PeopleAccess{People: cfg.People, Roles: cfg.Roles})
 	}
 	mux := http.NewServeMux()
 	a.Register(api, mux)
@@ -390,12 +433,12 @@ func NewServer(cfg Config) *Server {
 		IdleStop: cfg.IdleStop, Diagnose: cfg.Diagnose, Environments: envs,
 		NebiTokens: cfg.NebiTokens, IDToken: a.IDToken,
 		PreviewsEnabled: cfg.PreviewsEnabled, Thumbnails: cfg.Thumbnails, PreviewsMaxPerApp: cfg.PreviewsMaxPerApp,
-		Now: now, URLs: cfg.URLs, CodeHosts: cfg.CodeHosts, Trust: trust,
+		Now: now, URLs: cfg.URLs, CodeHosts: cfg.CodeHosts, Trust: trust, AppModels: cfg.AppModels,
 		Plans: cfg.Plans, AI: cfg.AI, AIFeatures: cfg.AIFeatures, AIIncludeOwners: cfg.AIIncludeOwners,
 		People: cfg.People, Sharing: cfg.Sharing, StaleAfter: cfg.StaleAfter,
 		Streams: logStreams, ThumbnailDecodes: limits.ThumbnailDecodes, Agent: cfg.Agent,
 		ExtraActions: slices.Concat(connectorActions(cb, cfg.Roles, agentTokensOf(cfg)),
-			jobActions(cb, cfg.Roles, jobsAPI, runsOnKubernetes(cfg.Runs), ratelimit.NewBuckets())),
+			jobActions(cb, cfg.Roles, jobsAPI, runsOnKubernetes(cfg.Runs), cfg.JobPlans, ratelimit.NewBuckets())),
 	})
 	ws.Register(api)
 	(&secrets.API{DB: cfg.Store, Roles: cfg.Roles}).Register(api)
@@ -411,7 +454,15 @@ func NewServer(cfg Config) *Server {
 	if chatAddr == nil && cfg.Executor != nil {
 		chatAddr = cfg.Executor.Addr
 	}
-	(&chat.API{DB: cfg.Store, Off: cfg.ChatOff, StartOnHome: cfg.ChatStartOnHome, Roles: cfg.Roles, Addr: chatAddr, Activity: cfg.Activity, Streams: logStreams, Models: cfg.Agent.Models}).Register(api)
+	var chatHomes chat.Homes
+	if cfg.Homes != nil {
+		chatHomes = cfg.Homes
+	}
+	(&chat.API{
+		DB: cfg.Store, Off: cfg.ChatOff, StartOnHome: cfg.ChatStartOnHome, Roles: cfg.Roles, Addr: chatAddr, Activity: cfg.Activity, Streams: logStreams, Models: cfg.Agent.Models,
+		Homes: chatHomes, Usage: cfg.Usage, Namespaces: nss, UploadLimit: cfg.ChatUploadBytes, UploadReadTimeout: limits.UploadReadTimeout.Duration,
+		RequestCap: requestCap(cfg.AgentModel), Frames: framesOn(cfg),
+	}).Register(api)
 	st := &storage.API{
 		DB: cfg.Store, Spec: cfg.Storage, Cluster: cfg.Cluster, Sizes: cfg.Sizes, Namespaces: nss, Roles: cfg.Roles,
 		Usage: cfg.Usage, Groups: cfg.Groups, Now: now, Upload: files.UploadLimits{Bytes: limits.UploadBytes, Entries: limits.UploadFiles}, UploadReadTimeout: limits.UploadReadTimeout.Duration,
@@ -421,7 +472,7 @@ func NewServer(cfg Config) *Server {
 
 	(&authn.TokensAPI{Store: cfg.Tokens, Roles: cfg.Roles, Apps: cfg.Store.Apps(), MaxLifetime: cfg.API.Tokens.MaxLifetime.Duration, Now: now, Docs: cfg.API.Docs.Enabled}).Register(api)
 	// As a.OfflineTokens above: a nil broker stays a nil interface.
-	access := &authn.AgentAccessAPI{People: cfg.People, Roles: cfg.Roles}
+	access := &authn.AgentAccessAPI{People: cfg.People, Roles: cfg.Roles, AllAI: cfg.PersonModels != nil}
 	if cfg.AgentTokens != nil {
 		access.Broker = cfg.AgentTokens
 	}
@@ -450,8 +501,24 @@ func NewServer(cfg Config) *Server {
 		})
 	}
 	if p := cfg.AgentModel; p != nil {
-		p.Caller = func(ctx context.Context) (string, bool) { return authn.User(ctx).ID, authn.ViaAgentModelToken(ctx) }
+		// A job's token is admitted only in person mode (the proxy has
+		// Credentials), for a job JobModels admitted (spec T2, Q44).
+		p.Caller = func(ctx context.Context) (string, bool) {
+			ok := authn.ViaAgentModelToken(ctx) || (p.Credentials != nil && authn.ViaModelJobToken(ctx))
+			return authn.User(ctx).ID, ok
+		}
 		p.Register(apiMux)
+	}
+	// A regular app's own token with model access (ai.agent.apps) is
+	// admitted too, as its owner; its calls never touch the owner's
+	// memories, which the people it is shared with could read back.
+	if p := cfg.AgentModel; p != nil && cfg.AppModels {
+		agents := p.Caller
+		p.Caller = func(ctx context.Context) (string, bool) {
+			person, ok := agents(ctx)
+			return person, ok || authn.ViaAppModelToken(ctx)
+		}
+		p.NoMemory = func(ctx context.Context) bool { return !authn.ViaAgentModelToken(ctx) && authn.ViaAppModelToken(ctx) }
 	}
 	mux.Handle("/api/", noSniff(authn.SameOrigin(a.RequireUser(catalogFallback(apiMux)))))
 	docs := apiDocs(cfg.API.Docs.Enabled, cfg.UIDir)
@@ -493,7 +560,7 @@ func NewServer(cfg Config) *Server {
 		}
 		bodies.ServeHTTP(w, r)
 	})
-	srv := &Server{API: api, mux: mux, handler: handler, exp: cfg.Exposure, uiHost: cfg.URLs.UIHost, internalHost: cfg.InternalHost, https: cfg.URLs.URLScheme() == "https", ui: ui}
+	srv := &Server{API: api, mux: mux, handler: handler, exp: cfg.Exposure, uiHost: cfg.URLs.UIHost, internalHost: cfg.InternalHost, https: cfg.URLs.URLScheme() == "https", ui: ui, refreshes: refreshes}
 	return srv
 }
 
@@ -754,4 +821,13 @@ func agentTokensOf(cfg Config) serviceTokens {
 		return nil
 	}
 	return cfg.AgentTokens
+}
+
+// requestCap is the most one request to the agents' model may be, or zero
+// when the gateway serves no such model.
+func requestCap(p *agentproxy.Proxy) int64 {
+	if p == nil {
+		return 0
+	}
+	return p.MaxRequestBytes
 }

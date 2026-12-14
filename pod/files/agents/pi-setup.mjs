@@ -5,7 +5,8 @@
 //   pi-setup.mjs              point pi at the app's model (JAVO_AGENT_MODE,
 //                             JAVO_AGENT_MODEL, JAVO_AGENT_BASE_URL) and at
 //                             the other models the admin allows
-//                             (JAVO_AGENT_MODELS)
+//                             (JAVO_AGENT_MODELS), saying which take images
+//                             (JAVO_AGENT_IMAGE_MODELS)
 //   pi-setup.mjs first-start  exit 0 the first time this app starts with its
 //                             first prompt (JAVO_AGENT_PROMPT), 1 after
 //
@@ -50,12 +51,13 @@ function readText(p) {
 function wanted(env) {
   const mode = env.JAVO_AGENT_MODE
   if ((mode !== 'platform' && mode !== 'own') || !env.JAVO_AGENT_MODEL || !env.JAVO_AGENT_BASE_URL) return null
+  const images = new Set(env.JAVO_AGENT_MODE === 'platform' ? names(env.JAVO_AGENT_IMAGE_MODELS) : [])
   const provider = {
     name: 'Tapas',
     baseUrl: env.JAVO_AGENT_BASE_URL,
     api: 'openai-completions',
     apiKey: behindHelper(env.JAVO_AGENT_BASE_URL) || !env[KEY] ? HELPER_KEY : `$${KEY}`,
-    models: modelIds(env).map((id) => ({ id, name: id, maxTokens: 16384 })),
+    models: modelIds(env).map((id) => ({ id, name: id, maxTokens: 16384, ...(images.has(id) ? IMAGE_INPUT : {}) })),
     // Behind the helper pi cannot tell the provider from the address, so it
     // sends only what every OpenAI-compatible server takes.
     compat: { supportsStore: false, supportsDeveloperRole: false, supportsReasoningEffort: false, maxTokensField: 'max_tokens' },
@@ -72,17 +74,32 @@ function wanted(env) {
 // them (internal/chatbridge); any other name the gateway replaces with the
 // first. A list that does not read as JSON adds nothing.
 function modelIds(env) {
-  let more = []
-  if (env.JAVO_AGENT_MODE === 'platform' && env.JAVO_AGENT_MODELS) {
-    try {
-      const v = JSON.parse(env.JAVO_AGENT_MODELS)
-      if (Array.isArray(v)) more = v.filter((m) => typeof m === 'string' && m !== '')
-    } catch {
-      more = []
-    }
-  }
+  const more = env.JAVO_AGENT_MODE === 'platform' ? names(env.JAVO_AGENT_MODELS) : []
   return [...new Set([env.JAVO_AGENT_MODEL, ...more])]
 }
+
+// names reads a JSON array of model names; anything else is none.
+function names(list) {
+  if (!list) return []
+  try {
+    const v = JSON.parse(list)
+    return Array.isArray(v) ? v.filter((m) => typeof m === 'string' && m !== '') : []
+  } catch {
+    return []
+  }
+}
+
+// IMAGE_INPUT marks a model the admin says takes images
+// (JAVO_AGENT_IMAGE_MODELS, set only on the admin's model): pi sends it the
+// images of a prompt, and of read, instead of a placeholder. Pi resizes each
+// before it enters the conversation, to at most 1 MiB encoded, so a
+// conversation's images stay small next to the gateway's request cap
+// (ai.agent.maxRequestBytes); the chat bridge counts on that size
+// (chatbridge.MaxImageEncoded).
+const IMAGE_INPUT = Object.freeze({
+  input: ['text', 'image'],
+  inputLimits: { images: { resize: { maxWidth: 1568, maxHeight: 1568, maxBytes: 1048576 } } },
+})
 
 const KEY = 'JAVO_AGENT_KEY'
 // HELPER_KEY is what pi sends as its key; the helper replaces it.

@@ -45,10 +45,11 @@ export function SideBrand() {
 }
 
 /**
- * The install's name beside its logo. A custom logo carries the name itself,
- * so then the name is kept for screen readers only and not shown twice.
+ * The install's short name ("PowerShift") beside its logo, as the sidebar
+ * shows it. A custom logo carries the name itself, so then the name is kept
+ * for screen readers only and not shown twice.
  */
 export function BrandName() {
   const { name, logoLight } = brand()
-  return <div className={logoLight ? 'brand-name sr-only' : 'brand-name'}>{name}</div>
+  return <div className={logoLight ? 'brand-name sr-only' : 'brand-name'}>{shortName(name)}</div>
 }

@@ -55,6 +55,12 @@ const (
 	KeyFromNone     = "none"
 )
 
+// The config's ai.identity (View.Identity).
+const (
+	IdentityShared = "shared"
+	IdentityPerson = "person"
+)
+
 // keyAD binds a sealed key to this use of the sessions key.
 var keyAD = []byte("javo ai settings api key v1")
 
@@ -76,12 +82,17 @@ type Live struct {
 
 	mu  sync.Mutex
 	cur *state
+	// listed is the provider's models of one revision (ProviderModels).
+	listed *listing
 }
 
 // state is what one revision of the settings resolves to.
 type state struct {
 	rev string
 	row *store.AISetting
+	// models is the chat's models saved on Settings > AI; nil: the
+	// config's.
+	models *store.AIAgentModels
 	// cfg is Config with the settings in place; key and keyFrom the key.
 	cfg      config.AICfg
 	key      string
@@ -112,6 +123,9 @@ func (e *FieldError) Error() string { return e.Field + ": " + reasons.Msg(e.Code
 // View is what an admin sees: the settings in force, where the key comes
 // from, and the platform config's values.
 type View struct {
+	// Identity is the config's ai.identity: IdentityShared or
+	// IdentityPerson.
+	Identity string
 	// Overridden is true while settings saved here are in force.
 	Overridden               bool
 	Provider, BaseURL, Model string
@@ -123,39 +137,89 @@ type View struct {
 	// config's; ConfigKey whether it has a key.
 	ConfigProvider, ConfigBaseURL, ConfigModel string
 	ConfigKey                                  bool
-	UpdatedAt                                  time.Time
+	// AgentModels is the coding agents' and the chat's models in force,
+	// the default first (model.AgentModels); ImageModels those of them that
+	// take images. ModelsOverridden: they were saved on Settings > AI,
+	// in place of the config's (ConfigAgentModels, ConfigImageModels).
+	AgentModels, ImageModels             []string
+	ModelsOverridden                     bool
+	ConfigAgentModels, ConfigImageModels []string
+	ModelsUpdatedAt                      time.Time
+	UpdatedAt                            time.Time
 }
 
 // load returns the state of the stored revision, resolving it once per
 // revision. The row is read on every call: another replica may have saved.
 func (l *Live) load(ctx context.Context) (*state, error) {
-	var row *store.AISetting
-	r, err := l.DB.AISettings().Get(ctx)
-	switch {
-	case errors.Is(err, store.ErrNotFound):
-	case err != nil:
-		return nil, fmt.Errorf("read the AI settings: %w", err)
-	default:
-		row = &r
+	row, models, err := rows(ctx, l.DB)
+	if err != nil {
+		return nil, err
 	}
-	rev := ""
-	if row != nil {
-		rev = row.Rev
-	}
+	rev := revOf(row, models)
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	if l.cur == nil || l.cur.rev != rev {
-		l.cur = l.resolve(row)
+		l.cur = l.resolve(row, models)
 	}
 	return l.cur, nil
 }
 
-// effective is c with the settings of row in place; nil leaves c alone.
-func effective(c config.AICfg, row *store.AISetting) config.AICfg {
+// rows reads the saved settings and models; nil for each not saved.
+func rows(ctx context.Context, db *store.Store) (*store.AISetting, *store.AIAgentModels, error) {
+	var row *store.AISetting
+	r, err := db.AISettings().Get(ctx)
+	switch {
+	case errors.Is(err, store.ErrNotFound):
+	case err != nil:
+		return nil, nil, fmt.Errorf("read the AI settings: %w", err)
+	default:
+		row = &r
+	}
+	var models *store.AIAgentModels
+	m, err := db.AIAgentModels().Get(ctx)
+	switch {
+	case errors.Is(err, store.ErrNotFound):
+	case err != nil:
+		return nil, nil, fmt.Errorf("read the AI models: %w", err)
+	default:
+		models = &m
+	}
+	return row, models, nil
+}
+
+// revOf is the revision of both rows: it changes when either does.
+func revOf(row *store.AISetting, models *store.AIAgentModels) string {
+	rev := ""
 	if row != nil {
+		rev = row.Rev
+	}
+	if models != nil {
+		rev += "/" + models.Rev
+	}
+	return rev
+}
+
+// effective is c with the settings of row and the agent models of models in
+// place; nil leaves that part alone. In person mode only the model of row
+// applies: the address stays the config's (the pack's endpoint), which is
+// where each person's token goes.
+func effective(c config.AICfg, row *store.AISetting, models *store.AIAgentModels) config.AICfg {
+	switch {
+	case row == nil:
+	case c.PersonMode():
+		c.Model = row.Model
+	default:
 		c.Provider, c.BaseURL, c.Model = row.Provider, row.BaseURL, row.Model
 	}
+	if models != nil {
+		c.Agent.Model, c.Agent.Models, c.Agent.ImageModels = models.Model, models.Models, models.ImageModels
+	}
 	return c
+}
+
+// agentSet is the agent models of c (model.NewAgentSet).
+func agentSet(c config.AICfg) model.AgentSet {
+	return model.NewAgentSet(c.AgentModel(), c.Agent.Models, c.Agent.ImageModels)
 }
 
 // sameEndpoint is whether settings for name at baseURL send to the server
@@ -164,12 +228,18 @@ func (l *Live) sameEndpoint(name, baseURL string) bool {
 	return provider.SameServer(provider.Config{Provider: name, BaseURL: baseURL}, provider.Config{Provider: l.Config.Provider, BaseURL: l.Config.BaseURL})
 }
 
-func (l *Live) resolve(row *store.AISetting) *state {
-	st := &state{row: row, cfg: effective(l.Config, row), backend: ai.Backend{Rev: "config"}}
+func (l *Live) resolve(row *store.AISetting, models *store.AIAgentModels) *state {
+	st := &state{row: row, models: models, cfg: effective(l.Config, row, models), backend: ai.Backend{Rev: "config"}}
+	st.rev = revOf(row, models)
 	if row != nil {
-		st.rev, st.backend.Rev = row.Rev, row.Rev
+		st.backend.Rev = row.Rev
 	}
+	person := l.Config.PersonMode()
 	switch {
+	case person:
+		// Each call carries the person's own token: no key is ever sent,
+		// neither the config's nor one stored in shared mode.
+		st.keyFrom = KeyFromNone
 	case row != nil && row.KeySealed != nil:
 		if k, err := l.Seal.Decrypt(row.KeySealed, keyAD); err == nil {
 			st.key, st.keyFrom = string(k), KeyFromSettings
@@ -185,9 +255,10 @@ func (l *Live) resolve(row *store.AISetting) *state {
 		}
 	}
 	// An address an admin typed in the UI connects only where the guard
-	// allows; the config's is used as it always was.
+	// allows; the config's is used as it always was, and person mode uses
+	// only the config's.
 	var client *http.Client
-	if row != nil {
+	if row != nil && !person {
 		client = &http.Client{Transport: guardedTransport()}
 	}
 	st.backend.Model = st.cfg.Model
@@ -195,9 +266,14 @@ func (l *Live) resolve(row *store.AISetting) *state {
 		Provider: st.cfg.Provider, Model: st.cfg.Model, BaseURL: st.cfg.BaseURL, APIKey: st.key,
 		Timeout: st.cfg.Timeout.Duration, HTTPClient: client,
 	})
-	if m := st.cfg.AgentModel(); m != "" {
+	if set := agentSet(st.cfg); set.Model != "" {
+		// In person mode each person's own list replaces the other agent models.
+		more := set.More
+		if person {
+			more = nil
+		}
 		st.agent = true
-		st.upstream = agentproxy.Upstream{BaseURL: st.cfg.BaseURL, APIKey: st.key, Model: m, More: st.cfg.Agent.Models, Client: agentClient(st.cfg.Timeout.Duration, row != nil)}
+		st.upstream = agentproxy.Upstream{BaseURL: st.cfg.BaseURL, APIKey: st.key, Model: set.Model, More: more, Client: agentClient(st.cfg.Timeout.Duration, client != nil)}
 	}
 	return st
 }
@@ -237,19 +313,35 @@ func (l *Live) AgentModel(ctx context.Context) string {
 	return up.Model
 }
 
-// AgentModelOf is the coding agents' model in force for one that reads the
-// settings but holds no key (the controller): c with the saved settings in
-// place.
-func AgentModelOf(db *store.Store, c config.AICfg) func(context.Context) (string, error) {
-	return func(ctx context.Context) (string, error) {
-		r, err := db.AISettings().Get(ctx)
-		switch {
-		case errors.Is(err, store.ErrNotFound):
-			return c.AgentModel(), nil
-		case err != nil:
-			return "", err
+// Agent is the agent models in force; Model "" while agents have none.
+func (l *Live) Agent(ctx context.Context) model.AgentSet {
+	st, err := l.load(ctx)
+	if err != nil {
+		slog.Error("read the AI settings", "err", err)
+		return model.AgentSet{}
+	}
+	return agentSet(st.cfg)
+}
+
+// AgentModelsOf is the agent models in force for one that reads the
+// settings but holds no key (the controller): c with the saved settings
+// and models in place.
+func AgentModelsOf(db *store.Store, c config.AICfg) func(context.Context) (model.AgentSet, error) {
+	return func(ctx context.Context) (model.AgentSet, error) {
+		row, models, err := rows(ctx, db)
+		if err != nil {
+			return model.AgentSet{}, err
 		}
-		return effective(c, &r).AgentModel(), nil
+		return agentSet(effective(c, row, models)), nil
+	}
+}
+
+// AgentModelOf is the coding agents' default model of AgentModelsOf.
+func AgentModelOf(db *store.Store, c config.AICfg) func(context.Context) (string, error) {
+	set := AgentModelsOf(db, c)
+	return func(ctx context.Context) (string, error) {
+		s, err := set(ctx)
+		return s.Model, err
 	}
 }
 
@@ -260,8 +352,18 @@ func (l *Live) View(ctx context.Context) (View, error) {
 		return View{}, err
 	}
 	v := View{
+		Identity:   IdentityShared,
 		Overridden: st.row != nil, Provider: st.cfg.Provider, BaseURL: st.cfg.BaseURL, Model: st.cfg.Model, KeyFrom: st.keyFrom,
 		ConfigProvider: l.Config.Provider, ConfigBaseURL: l.Config.BaseURL, ConfigModel: l.Config.Model, ConfigKey: l.ConfigKey != "",
+	}
+	if l.Config.PersonMode() {
+		v.Identity = IdentityPerson
+	}
+	set, conf := agentSet(st.cfg), agentSet(effective(l.Config, st.row, nil))
+	v.AgentModels, v.ImageModels = set.All(), set.Images
+	v.ConfigAgentModels, v.ConfigImageModels = conf.All(), conf.Images
+	if st.models != nil {
+		v.ModelsOverridden, v.ModelsUpdatedAt = true, st.models.UpdatedAt
 	}
 	if st.row != nil {
 		v.KeyStored, v.KeyLast4, v.UpdatedAt = st.row.KeySealed != nil, st.row.KeyLast4, st.row.UpdatedAt
@@ -271,8 +373,12 @@ func (l *Live) View(ctx context.Context) (View, error) {
 
 // Save validates in and stores it as the settings in force, recording actor
 // and the names of the fields that changed on the audit log. A refused
-// field is a *FieldError.
+// field is a *FieldError. In person mode only the model may change
+// (saveModel).
 func (l *Live) Save(ctx context.Context, actor model.Actor, in Input) error {
+	if l.Config.PersonMode() {
+		return l.saveModel(ctx, actor, in)
+	}
 	if err := check(in); err != nil {
 		return err
 	}
@@ -304,7 +410,7 @@ func (l *Live) Save(ctx context.Context, actor model.Actor, in Input) error {
 		}
 		next.KeySealed, next.KeyLast4 = prev.KeySealed, prev.KeyLast4
 	}
-	was := effective(l.Config, prev)
+	was := effective(l.Config, prev, nil)
 	var changed []string
 	for _, f := range []struct {
 		name     string
@@ -317,6 +423,43 @@ func (l *Live) Save(ctx context.Context, actor model.Actor, in Input) error {
 	if keyChanged {
 		changed = append(changed, "apiKey")
 	}
+	if err := l.DB.AISettings().Put(ctx, actor, next, changed); err != nil {
+		return fmt.Errorf("save the AI settings: %w", err)
+	}
+	l.changed()
+	return nil
+}
+
+// saveModel is Save in person mode: an address, when one is given, must be
+// the config's (left out, it is the config's), and no key may be pasted or
+// removed, each refused as a *FieldError; the model is saved. The rest of a
+// row saved in shared mode is kept untouched (and unused here), so going back
+// to shared mode loses nothing.
+func (l *Live) saveModel(ctx context.Context, actor model.Actor, in Input) error {
+	if in.BaseURL != "" && in.BaseURL != l.Config.BaseURL {
+		return &FieldError{"baseURL", reasons.MsgAISettingsModelOnly}
+	}
+	if in.APIKey != "" || in.RemoveKey {
+		return &FieldError{"apiKey", reasons.MsgAISettingsModelOnly}
+	}
+	if err := check(Input{Model: in.Model}); err != nil {
+		return err
+	}
+	var prev *store.AISetting
+	next := store.AISetting{Provider: provider.OpenAI, BaseURL: l.Config.BaseURL}
+	r, err := l.DB.AISettings().Get(ctx)
+	switch {
+	case errors.Is(err, store.ErrNotFound):
+	case err != nil:
+		return fmt.Errorf("read the AI settings: %w", err)
+	default:
+		prev, next = &r, r
+	}
+	var changed []string
+	if effective(l.Config, prev, nil).Model != in.Model {
+		changed = []string{"model"}
+	}
+	next.Model = in.Model
 	if err := l.DB.AISettings().Put(ctx, actor, next, changed); err != nil {
 		return fmt.Errorf("save the AI settings: %w", err)
 	}

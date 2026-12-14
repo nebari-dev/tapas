@@ -71,6 +71,7 @@ import (
 	gwconnectors "github.com/nebari-dev/javo/internal/gateway/connectors"
 	"github.com/nebari-dev/javo/internal/gateway/gatewaytest"
 	"github.com/nebari-dev/javo/internal/gateway/nebi"
+	"github.com/nebari-dev/javo/internal/gateway/personmodels"
 	"github.com/nebari-dev/javo/internal/gateway/proxy"
 	"github.com/nebari-dev/javo/internal/gateway/storage"
 	"github.com/nebari-dev/javo/internal/httpx"
@@ -115,7 +116,10 @@ type Fixture struct {
 	// AgentTokens is the gateway's agent token broker, with
 	// Options.AgentTokens; nil otherwise (the switch off).
 	AgentTokens *agenttoken.Broker
-	secure      bool
+	// PersonModels is the model list source, with Options.PersonPack; nil
+	// in shared mode.
+	PersonModels *personmodels.Source
+	secure       bool
 	// o, roles, placement and groupsMaxAge are what New built the gateway
 	// with, for the parts a test builds again as the gateway does
 	// (jobplans.go).
@@ -195,6 +199,10 @@ type Options struct {
 	NoTrustedAgents bool
 	// NoDeviceLogin is auth.deviceLogin.enabled false.
 	NoDeviceLogin bool
+	// JobPlans is connectors.jobs.enabled (Config.JobPlans): off, as by
+	// default, the job-connectors action refuses every proposal and
+	// approval.
+	JobPlans bool
 	// Ready is Config.Ready: nil leaves the gateway always ready.
 	Ready func(context.Context) error
 	// Idle is the "Stop when idle" policy; the zero value is the chart's
@@ -254,6 +262,8 @@ type Options struct {
 	PublicHost, PixiImage string
 	// LockAgents is Config.LockAgents (workloads.landlock).
 	LockAgents bool
+	// AppModels is Config.AppModels (ai.agent.apps).
+	AppModels bool
 	// Nebi, when set, gives the gateway a nebi.Tokens over it (Nebi on).
 	Nebi nebi.TokenSource
 	// Limits are the store's per-person caps; the zero value is none.
@@ -265,6 +275,8 @@ type Options struct {
 	ChatOff bool
 	// NoChatStartOnHome is chat.startOnHome false: Home starts no chat app.
 	NoChatStartOnHome bool
+	// ChatUploadBytes is chat.uploadBytes; zero is the default.
+	ChatUploadBytes int64
 	// Activity is Config.Activity: where the use of apps is recorded.
 	Activity *activity.Tracker
 	// AgentTokens, when set, turns agentTokens.enabled on: the gateway gets
@@ -277,6 +289,14 @@ type Options struct {
 	AgentTokenServices []agenttoken.Service
 	// Frames is Config.Frames, the frames section (defaults not applied).
 	Frames config.FramesCfg
+	// JobModels is Config.JobModels (person mode); nil admits no job.
+	JobModels func(ctx context.Context, job string) (agent string, ok bool, err error)
+	// PersonPack turns person mode on, as the gateway command wires it: the
+	// gateway gets a model list source (Fixture.PersonModels, Config.PersonModels)
+	// over this key manager, with the broker for AIConfig.Person.Service and
+	// AIConfig.Person.HiddenModels. It needs AIConfig in person mode and
+	// AgentTokens with that service. nil is shared mode.
+	PersonPack personmodels.Lister
 	// InternalHost is Config.InternalHost, the host pods call the gateway at.
 	InternalHost string
 	// Approvals turns appApprovals.enabled on: the gateway gets
@@ -388,8 +408,8 @@ func New(t *testing.T, o Options, objs ...any) *Fixture {
 		if o.AgentModel == nil {
 			o.AgentModel = &agentproxy.Proxy{Upstream: live.Upstream, MaxRequestBytes: 1 << 20}
 		}
-		if o.Agent.Model == nil {
-			o.Agent.Model = live.AgentModel
+		if o.Agent.Model == nil && o.Agent.Set == nil {
+			o.Agent.Model, o.Agent.Set = live.AgentModel, live.Agent
 		}
 	}
 	var broker *agenttoken.Broker
@@ -416,7 +436,7 @@ func New(t *testing.T, o Options, objs ...any) *Fixture {
 			PublicURL: o.PublicURL, Now: o.Now,
 		})
 		vlt = vault.New(vault.Config{DB: db, Seal: key, OAuth: signIn, Now: o.Now})
-		conns = connreg.New(connreg.Config{DB: db, Seal: key, InternalHosts: o.ConnectorInternalHosts, Connections: vlt})
+		conns = connreg.New(connreg.Config{DB: db, Seal: key, InternalHosts: o.ConnectorInternalHosts, Connections: vlt, Check: signIn})
 		if o.ConnectorTokens == nil {
 			o.ConnectorTokens = vlt
 		}
@@ -453,6 +473,16 @@ func New(t *testing.T, o Options, objs ...any) *Fixture {
 		})
 		if err != nil {
 			t.Fatal(err)
+		}
+	}
+	var personModels *personmodels.Source
+	if o.PersonPack != nil {
+		if broker == nil || o.AIConfig == nil || !o.AIConfig.PersonMode() {
+			t.Fatal("apitest: PersonPack needs AIConfig in person mode and AgentTokens")
+		}
+		personModels = &personmodels.Source{
+			Rows: db.PersonModels(), Pack: o.PersonPack, Tokens: broker,
+			Service: o.AIConfig.Person.Service, Hidden: o.AIConfig.Person.HiddenModels,
 		}
 	}
 	if o.Memory != nil && o.AgentModel != nil {
@@ -503,13 +533,14 @@ func New(t *testing.T, o Options, objs ...any) *Fixture {
 		Diagnose: diagnose.NewEngine(diagnose.DefaultRules()...),
 		AI:       o.Ai, AgentModel: o.AgentModel, AISettings: live, Agent: o.Agent, MCP: config.MCPCfg{Enabled: o.Mcp, PublicURL: o.PublicURL}, AIFeatures: config.AIFeatures{Explain: true, Draft: true, Palette: true, Admin: true},
 		NetworkPolicy: policy, Engines: o.Engines, ContainerImages: o.Images, Ready: o.Ready, PreviewsEnabled: o.Previews, Thumbnails: o.Thumbnails, PreviewsMaxPerApp: o.PreviewsMax, CodeHosts: o.CodeHosts, Backups: o.Backups,
-		Environments: o.Environments, PublicHost: o.PublicHost, PixiImage: o.PixiImage, LockAgents: o.LockAgents,
+		Environments: o.Environments, PublicHost: o.PublicHost, PixiImage: o.PixiImage, LockAgents: o.LockAgents, AppModels: o.AppModels,
 		TrustedAgents: !o.NoTrustedAgents, DeviceLoginOff: o.NoDeviceLogin, Connectors: conns,
-		ConnectorTokens: o.ConnectorTokens, ConnectorPolicy: checker, JobPolicy: jobRules, ConnectorHTTP: o.ConnectorHTTP, ConnectorVault: vlt, ConnectorSignIn: signInOf(signIn),
-		AppAddr: o.AppAddr, ChatOff: o.ChatOff, ChatStartOnHome: !o.NoChatStartOnHome, Activity: o.Activity,
-		AgentTokens: broker, Frames: o.Frames, InternalHost: o.InternalHost,
+		ConnectorTokens: o.ConnectorTokens, ConnectorPolicy: checker, JobPolicy: jobRules, JobPlans: o.JobPlans, ConnectorHTTP: o.ConnectorHTTP, ConnectorVault: vlt, ConnectorSignIn: signInOf(signIn),
+		AppAddr: o.AppAddr, ChatOff: o.ChatOff, ChatStartOnHome: !o.NoChatStartOnHome, ChatUploadBytes: o.ChatUploadBytes, Activity: o.Activity,
+		AgentTokens: broker, JobModels: o.JobModels, Frames: o.Frames, InternalHost: o.InternalHost,
+		PersonModels: personModels,
 	})
-	return &Fixture{Approvals: appApprovals, ApprovalCallbacks: callbacks, AI: live, Connectors: conns, Vault: vlt, ConnectorPolicy: connPolicy, T: t, Client: c, Db: db, People: people, Store: sessions, Tokens: tokens, Srv: srv, Revalidator: rv, AgentTokens: broker, secure: o.Urls.SecureCookies(o.Secure),
+	return &Fixture{Approvals: appApprovals, ApprovalCallbacks: callbacks, AI: live, Connectors: conns, Vault: vlt, ConnectorPolicy: connPolicy, T: t, Client: c, Db: db, People: people, Store: sessions, Tokens: tokens, Srv: srv, Revalidator: rv, AgentTokens: broker, PersonModels: personModels, secure: o.Urls.SecureCookies(o.Secure),
 		o: o, roles: roles, placement: pl, groupsMaxAge: api.Tokens.GroupsMaxAge.Duration}
 }
 

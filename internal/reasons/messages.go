@@ -55,6 +55,11 @@ const (
 	MsgAPIAccessNone        MessageCode = "APIAccessNone" // the words for each level, used inside MsgAPIAccessTooHigh
 	MsgAPIAccessRead        MessageCode = "APIAccessRead"
 	MsgAPIAccessReadWrite   MessageCode = "APIAccessReadWrite"
+	// Model access of a regular app (PUT /api/workspaces/{name}/model-access).
+	MsgModelAccessNotAllowed     MessageCode = "ModelAccessNotAllowed"
+	MsgModelAccessNeedsReadWrite MessageCode = "ModelAccessNeedsReadWrite"
+	MsgModelAccessOwnerOnly      MessageCode = "ModelAccessOwnerOnly"
+	MsgModelAccessShareOwnerOnly MessageCode = "ModelAccessShareOwnerOnly"
 	// Stop when idle (authz.ActIdleStop and the stopped app's status).
 	MsgIdleStopOutOfRange    MessageCode = "IdleStopOutOfRange" // args: the shortest and longest timeout in words
 	MsgIdleStopOffNotAllowed MessageCode = "IdleStopOffNotAllowed"
@@ -249,6 +254,17 @@ const (
 	MsgRestoreHeld      MessageCode = "RestoreHeldStart"
 	MsgRestoreNotFound  MessageCode = "RestoreNotFound"
 
+	// Person mode: the person's AI access and spend limit.
+	MsgAIAccessOff     MessageCode = "AIAccessOff"
+	MsgAIAccessBlocked MessageCode = "AIAccessBlocked"
+	MsgAISpendLimit    MessageCode = "AISpendLimit"
+	MsgModelNotAllowed MessageCode = "ModelNotAllowed"
+
+	// The model proxy could not check the person's access or read their
+	// model list; neither is an answer about the person.
+	MsgAIAccessUnavailable  MessageCode = "AIAccessUnavailable"
+	MsgModelListUnavailable MessageCode = "ModelListUnavailable"
+
 	MsgBackupNotFound      MessageCode = "BackupNotFound"
 	MsgBackupNotHere       MessageCode = "BackupNotHere"
 	MsgBackupUnreadable    MessageCode = "BackupUnreadable"
@@ -334,6 +350,25 @@ const (
 	MsgChatAppExists          MessageCode = "ChatAppExists"      // arg: the display name of the person's chat app
 	MsgChatModelNotAllowed    MessageCode = "ChatModelNotAllowed"
 	MsgChatModelUnavailable   MessageCode = "ChatModelUnavailable"
+	MsgChatUploadTooLarge     MessageCode = "ChatUploadTooLarge" // arg: the limit, as "25 MiB"
+	MsgChatUploadHomeFull     MessageCode = "ChatUploadHomeFull"
+	MsgChatUploadNoLength     MessageCode = "ChatUploadNoLength"
+	MsgChatUploadFolderBad    MessageCode = "ChatUploadFolderBad"
+	MsgChatFileInvalid        MessageCode = "ChatFileInvalid"
+	MsgChatImageInvalid       MessageCode = "ChatImageInvalid"
+	MsgChatTextNotRead        MessageCode = "ChatTextNotRead"
+	MsgAIModelsNoAgents       MessageCode = "AIModelsNoAgents"
+	MsgAIModelsModel          MessageCode = "AIModelsModel"
+	MsgAIModelsTooMany        MessageCode = "AIModelsTooMany"
+	MsgAIModelsImages         MessageCode = "AIModelsImages"
+	MsgAIModelsNoList         MessageCode = "AIModelsNoList"
+	MsgChatTextAppOutdated    MessageCode = "ChatTextAppOutdated"
+	MsgChatImageTooLarge      MessageCode = "ChatImageTooLarge"
+	MsgChatImagesNoRoom       MessageCode = "ChatImagesNoRoom"
+	MsgChatNoImages           MessageCode = "ChatNoImages"
+	MsgChatCommandReserved    MessageCode = "ChatCommandReserved"
+	MsgChatTitleInvalid       MessageCode = "ChatTitleInvalid" // arg: the most characters a title may have
+	MsgChatFramesOff          MessageCode = "ChatFramesOff"
 	MsgAgentNeedsPerson       MessageCode = "AgentNeedsPerson"
 	MsgAgentBrowserOnly       MessageCode = "AgentBrowserOnly"
 	MsgAgentBaseURLInvalid    MessageCode = "AgentBaseURLInvalid"
@@ -348,6 +383,8 @@ const (
 	MsgAISettingsModel        MessageCode = "AISettingsModel"
 	MsgAISettingsKey          MessageCode = "AISettingsKey"
 	MsgAISettingsKeyOrRemove  MessageCode = "AISettingsKeyOrRemove"
+	// ai.identity person: Settings > AI changes the model only.
+	MsgAISettingsModelOnly MessageCode = "AISettingsModelOnly"
 	// Letting a coding agent act without asking (model.App.TrustedUntil).
 	// What a locked coding agent can open besides its project.
 	MsgFoldersOwnerOnly MessageCode = "FoldersOwnerOnly"
@@ -389,6 +426,7 @@ const (
 	MsgConnectorSignInExpired       MessageCode = "ConnectorSignInExpired"
 	MsgConnectorNeedsOAuthClient    MessageCode = "ConnectorNeedsOAuthClient"
 	MsgConnectorServerMoved         MessageCode = "ConnectorServerMoved"
+	MsgConnectorClientRejected      MessageCode = "ConnectorClientRejected"
 	MsgConnectorToolNotFound        MessageCode = "ConnectorToolNotFound"
 	MsgConnectorCallChanged         MessageCode = "ConnectorCallChanged"
 	MsgConnectorForAgents           MessageCode = "ConnectorForAgents"
@@ -408,6 +446,11 @@ const (
 	MsgConnectorNoAnswer            MessageCode = "ConnectorNoAnswer"
 	MsgConnectorCallFailed          MessageCode = "ConnectorCallFailed"
 	MsgConnectorSaid                MessageCode = "ConnectorSaid"
+	// Why a connection does not work now, from the last exchange with the
+	// vendor (vault), for people and their agents.
+	MsgConnectorSettingsChanged MessageCode = "ConnectorSettingsChanged" // args: the connector's name, where to connect it
+	MsgConnectorUnavailable     MessageCode = "ConnectorUnavailable"     // arg: the connector's name
+	MsgConnectorCheckTooSoon    MessageCode = "ConnectorCheckTooSoon"
 	// What an agent reads when a calendar listing that a Workspace policy
 	// refused was asked again in parts (broker, narrow.go), or could not be.
 	MsgConnectorEventsWithheld   MessageCode = "ConnectorEventsWithheld" // arg: the windows left out, "start to end; ..."
@@ -434,10 +477,13 @@ const (
 	MsgJobCallConnectorChanged        MessageCode = "JobCallConnectorChanged"
 	MsgJobCallNotConnected            MessageCode = "JobCallNotConnected" // args: the tool, the connector's name, where to connect it
 	MsgJobCallSignInNeeded            MessageCode = "JobCallSignInNeeded"
+	MsgJobCallSettingsChanged         MessageCode = "JobCallSettingsChanged" // args: the tool, the connector's name, where to connect it
+	MsgJobCallUnavailable             MessageCode = "JobCallUnavailable"     // args: the tool, the connector's name
 	MsgJobCallToolUnavailable         MessageCode = "JobCallToolUnavailable"
 	// Why the job-connectors plan action refused a proposal (broker,
 	// jobaction.go), and what its plan does.
 	MsgJobPlanUnsupported         MessageCode = "JobPlanUnsupported"
+	MsgJobPlansOff                MessageCode = "JobPlansOff"
 	MsgJobPlanTokenRefused        MessageCode = "JobPlanTokenRefused"
 	MsgJobPlanOwnerOnly           MessageCode = "JobPlanOwnerOnly"
 	MsgJobPlanBodyInvalid         MessageCode = "JobPlanBodyInvalid"
@@ -470,6 +516,10 @@ const (
 	// Removing a job's call list (DELETE /api/jobs/{name}/connectors, Q49):
 	// only its owner, and only in a browser session.
 	MsgJobConnectorsSessionOnly MessageCode = "JobConnectorsSessionOnly"
+	// MsgJobRunValuesOwnerSession: a run with other parameter values of a
+	// job with a connector grant, by anyone but its owner in the browser
+	// (Q89).
+	MsgJobRunValuesOwnerSession MessageCode = "JobRunValuesOwnerSession"
 	MsgJobConnectorsOwnerOnly   MessageCode = "JobConnectorsOwnerOnly"
 
 	// Environments picked from an environment manager (internal/ext/envsource).
@@ -508,62 +558,66 @@ var messages = map[MessageCode]string{
 		"Ask your platform admin to give each app its own address (urls.mode subdomain with urls.appsDomain).",
 	MsgSharedNeedsAppsHost: "Shared apps do not open while apps share this page's address, because the app's page could act as you. " +
 		"Ask the owner to show you, or ask your platform admin to give apps their own address (urls.appsDomain).",
-	MsgOwnerOnlyOpens:        "Only its owner opens this app: it runs code as its owner, with their files and secrets. You can still start, stop, delete it and see its logs. Ask the owner to show you.",
-	MsgOpenedFromAnotherApp:  "This app cannot be opened from inside another app. Open it from its own address or from your list of apps.",
-	MsgWorkerOutsideApp:      "An app loads a service worker or a shared worker only from inside its own address, not from the top of the site.",
-	MsgAppNotFound:           "No app with that name.",
-	MsgAppChanged:            "The app changed while you were working on it. Reload and try again.",
-	MsgTemplateChanged:       "The template changed while you were working on it. Reload and try again.",
-	MsgTemplateManagedByHelm: "This template comes with the installation. Change it in the Helm values, not here.",
-	MsgTemplateNameInvalid:   "Use a template name of up to 253 lowercase letters, numbers, dots and hyphens that starts and ends with a letter or number.",
-	MsgNameNeedsLetter:       "Use at least one letter or number in the name",
-	MsgNameInvalid:           "Use a name of up to 63 letters, numbers and spaces.",
-	MsgNameTaken:             "That name is taken. Pick another name.",
-	MsgNameTakenByYou:        "You already have an app called %q.",
-	MsgTemplateUnavailable:   "Pick one of the templates on the list.",
-	MsgSizeUnavailable:       "Pick one of the sizes on the list.",
-	MsgSizeTooBig:            "Bigger than any machine here: the largest has %s CPU and %s.",
-	MsgSizeTooBigShort:       "Too big",
-	MsgSizeNoMachine:         "No machine here has what this size needs: %s.",
-	MsgCustomSizeNotAllowed:  "Custom CPU and memory are not open to you. Pick one of the sizes on the list.",
-	MsgCustomSizeOverLimit:   "You can ask for up to %s.",
-	MsgCustomSizeTooSmall:    "Ask for at least %s CPU and %s.",
-	MsgSizeOrCustom:          "Pick a size or a custom amount, not both.",
-	MsgAPIAccessInvalid:      "Pick None, Read or Read and write.",
-	MsgAPIAccessTooHigh:      "This kind of app can have %s API access at most.",
-	MsgAPIAccessActsAsOwner:  "This app can call the API as you. Anyone you share it with can make it act as you.",
-	MsgAPIAccessNone:         "no",
-	MsgAPIAccessRead:         "read",
-	MsgAPIAccessReadWrite:    "read and write",
-	MsgIdleStopOutOfRange:    "Pick between %s and %s.",
-	MsgIdleStopOffNotAllowed: "Apps here must stop when idle. Pick how long they may sit unused.",
-	MsgStoppedIdle:           "Stopped after %s without use",
-	MsgFileInvalid:           "Pick a file inside your home folder.",
-	MsgFileWrongType:         "This template opens %s files. Pick one of those.",
-	MsgFolderOutsideHome:     "That folder is outside your home folder",
-	MsgPathTooDeep:           "That path has too many folders. Paths may have at most %d.",
-	MsgFolderNotFound:        "That folder does not exist",
-	MsgFolderListFailed:      "Your home folder could not be listed",
-	MsgFileNotFound:          "That file does not exist",
-	MsgFileChanged:           "This file changed since you opened it. Reload it to see the new version, then make your edit again.",
-	MsgFileExists:            "A file or folder of that name is already here. Pick another name.",
-	MsgFileNotText:           "Only text files can be edited here.",
-	MsgFileTooLargeToEdit:    "This file is too large to edit here (2 MiB at most). Open it in an app.",
-	MsgFileVersionNeeded:     "Say which version of the file this replaces (If-Match), or that it is new (If-None-Match: *).",
-	MsgUploadNeedsFolder:     "Name a folder inside your home folder to upload into.",
-	MsgFolderExists:          "Something is already at that path. Send replace=true to replace a folder's files, or pick another path.",
-	MsgUploadTooLarge:        "This upload is larger than %s, the most allowed here. Leave out what the app does not need to run.",
-	MsgArchiveInvalid:        "This is not a gzipped tar file. Send the folder as tar czf makes it.",
-	MsgArchiveEntryRefused:   "The archive holds %q, which is refused: only plain files and folders inside the folder, with no absolute paths, no .., no links and no devices.",
-	MsgArchiveEmpty:          "The archive holds no files.",
-	MsgUploadTooManyFiles:    "This upload holds more than %d files and folders, the most allowed here. Leave out what the app does not need to run.",
-	MsgNoSample:              "%s has no sample to start.",
-	MsgSampleNameTaken:       "You already have many samples of this kind. Delete one, then try again.",
-	MsgInvalidRequest:        "Something in this form is not valid. Check it and try again.",
-	MsgNoSuchAddress:         "There is nothing at this address.",
-	MsgMethodNotAllowed:      "This address does not accept that kind of request.",
-	MsgServerError:           "Something went wrong on our side. Try again in a moment.",
-	MsgNotAvailableHere:      "This is not available with this executor: the install runs its apps without Kubernetes.",
+	MsgOwnerOnlyOpens:            "Only its owner opens this app: it runs code as its owner, with their files and secrets. You can still start, stop, delete it and see its logs. Ask the owner to show you.",
+	MsgOpenedFromAnotherApp:      "This app cannot be opened from inside another app. Open it from its own address or from your list of apps.",
+	MsgWorkerOutsideApp:          "An app loads a service worker or a shared worker only from inside its own address, not from the top of the site.",
+	MsgAppNotFound:               "No app with that name.",
+	MsgAppChanged:                "The app changed while you were working on it. Reload and try again.",
+	MsgTemplateChanged:           "The template changed while you were working on it. Reload and try again.",
+	MsgTemplateManagedByHelm:     "This template comes with the installation. Change it in the Helm values, not here.",
+	MsgTemplateNameInvalid:       "Use a template name of up to 253 lowercase letters, numbers, dots and hyphens that starts and ends with a letter or number.",
+	MsgNameNeedsLetter:           "Use at least one letter or number in the name",
+	MsgNameInvalid:               "Use a name of up to 63 letters, numbers and spaces.",
+	MsgNameTaken:                 "That name is taken. Pick another name.",
+	MsgNameTakenByYou:            "You already have an app called %q.",
+	MsgTemplateUnavailable:       "Pick one of the templates on the list.",
+	MsgSizeUnavailable:           "Pick one of the sizes on the list.",
+	MsgSizeTooBig:                "Bigger than any machine here: the largest has %s CPU and %s.",
+	MsgSizeTooBigShort:           "Too big",
+	MsgSizeNoMachine:             "No machine here has what this size needs: %s.",
+	MsgCustomSizeNotAllowed:      "Custom CPU and memory are not open to you. Pick one of the sizes on the list.",
+	MsgCustomSizeOverLimit:       "You can ask for up to %s.",
+	MsgCustomSizeTooSmall:        "Ask for at least %s CPU and %s.",
+	MsgSizeOrCustom:              "Pick a size or a custom amount, not both.",
+	MsgAPIAccessInvalid:          "Pick None, Read or Read and write.",
+	MsgAPIAccessTooHigh:          "This kind of app can have %s API access at most.",
+	MsgAPIAccessActsAsOwner:      "This app can call the API as you. Anyone you share it with can make it act as you.",
+	MsgAPIAccessNone:             "no",
+	MsgAPIAccessRead:             "read",
+	MsgAPIAccessReadWrite:        "read and write",
+	MsgModelAccessNotAllowed:     "This app cannot call the model: your admin does not allow it for this kind of app, or the app is public.",
+	MsgModelAccessNeedsReadWrite: "Model access needs Read and write API access first: model calls are POST requests.",
+	MsgModelAccessOwnerOnly:      "Only the app's owner can turn its model access on, in the browser or with a personal token: its model calls count as theirs.",
+	MsgModelAccessShareOwnerOnly: "Only the app's owner can share it with more people while it can call the model, in the browser or with a personal token: its model calls count as theirs.",
+	MsgIdleStopOutOfRange:        "Pick between %s and %s.",
+	MsgIdleStopOffNotAllowed:     "Apps here must stop when idle. Pick how long they may sit unused.",
+	MsgStoppedIdle:               "Stopped after %s without use",
+	MsgFileInvalid:               "Pick a file inside your home folder.",
+	MsgFileWrongType:             "This template opens %s files. Pick one of those.",
+	MsgFolderOutsideHome:         "That folder is outside your home folder",
+	MsgPathTooDeep:               "That path has too many folders. Paths may have at most %d.",
+	MsgFolderNotFound:            "That folder does not exist",
+	MsgFolderListFailed:          "Your home folder could not be listed",
+	MsgFileNotFound:              "That file does not exist",
+	MsgFileChanged:               "This file changed since you opened it. Reload it to see the new version, then make your edit again.",
+	MsgFileExists:                "A file or folder of that name is already here. Pick another name.",
+	MsgFileNotText:               "Only text files can be edited here.",
+	MsgFileTooLargeToEdit:        "This file is too large to edit here (2 MiB at most). Open it in an app.",
+	MsgFileVersionNeeded:         "Say which version of the file this replaces (If-Match), or that it is new (If-None-Match: *).",
+	MsgUploadNeedsFolder:         "Name a folder inside your home folder to upload into.",
+	MsgFolderExists:              "Something is already at that path. Send replace=true to replace a folder's files, or pick another path.",
+	MsgUploadTooLarge:            "This upload is larger than %s, the most allowed here. Leave out what the app does not need to run.",
+	MsgArchiveInvalid:            "This is not a gzipped tar file. Send the folder as tar czf makes it.",
+	MsgArchiveEntryRefused:       "The archive holds %q, which is refused: only plain files and folders inside the folder, with no absolute paths, no .., no links and no devices.",
+	MsgArchiveEmpty:              "The archive holds no files.",
+	MsgUploadTooManyFiles:        "This upload holds more than %d files and folders, the most allowed here. Leave out what the app does not need to run.",
+	MsgNoSample:                  "%s has no sample to start.",
+	MsgSampleNameTaken:           "You already have many samples of this kind. Delete one, then try again.",
+	MsgInvalidRequest:            "Something in this form is not valid. Check it and try again.",
+	MsgNoSuchAddress:             "There is nothing at this address.",
+	MsgMethodNotAllowed:          "This address does not accept that kind of request.",
+	MsgServerError:               "Something went wrong on our side. Try again in a moment.",
+	MsgNotAvailableHere:          "This is not available with this executor: the install runs its apps without Kubernetes.",
 
 	MsgJobNotFound:                "No job with that name.",
 	MsgRunNotFound:                "No run with that id.",
@@ -718,6 +772,10 @@ var messages = map[MessageCode]string{
 	MsgAIOwnerOnly:         "What is sent is shown only to the app's owner. Secret values are hidden without their names.",
 	MsgAINothingToTell:     "This app is not failing, so there is nothing to explain.",
 	MsgAITooManyAsks:       "Too many requests to explain a failure. Wait a minute, then try again.",
+	MsgAIAccessOff:         "Your AI access is off. Sign in again to turn it back on.",
+	MsgAIAccessBlocked:     "An admin turned your AI access off. Ask a platform admin to turn it back on.",
+	MsgAISpendLimit:        "You reached your AI spending limit for this month. It starts again on the first of next month (UTC), or a platform admin can raise it.",
+	MsgModelNotAllowed:     "That model is not one you may use. List your models and choose one of them, or ask a platform admin for access.",
 	MsgAdminOnly:           "Only platform admins can do this.",
 	MsgBackupNotFound:      "No database backup with that name.",
 	MsgBackupNotHere:       "This install keeps its data in Postgres. Restore a pg_dump backup with pg_restore, as the Backups page of the admin guide shows.",
@@ -726,7 +784,7 @@ var messages = map[MessageCode]string{
 	MsgHomeNotFound:        "There is no such home folder.",
 	MsgSnapshotNotFound:    "That backup is not in the bucket. Pick a date from the list.",
 	MsgHomeRestoreRunning:  "A restore of this home folder is under way. Wait until it ends, then restore again.",
-	MsgNoBackupJob:         "There is no backup job yet. Set up backups on Settings, Backups first.",
+	MsgNoBackupJob:         "There is no backup job yet. Set up backups on Settings, Data first.",
 	MsgBackupRunUnknown:    "There is no backup of that date in the bucket. Pick a date from the list.",
 	MsgRestoreOwnerGone:    "Its owner %s has no account here. They must sign in once before their apps can come back.",
 	MsgRestoreTemplateGone: "Its template %s does not exist here. Add the template first.",
@@ -800,6 +858,8 @@ var messages = map[MessageCode]string{
 	MsgAISettingsModel:        "Name the model in up to 200 characters, such as claude-opus-5-5.",
 	MsgAISettingsKey:          "Paste the key as it is, at most 4096 characters, with no spaces or line breaks.",
 	MsgAISettingsKeyOrRemove:  "Paste a new key or remove the stored one, not both.",
+	// ai.identity person.
+	MsgAISettingsModelOnly:    "Each person calls the model with their own access here, so only the model can be changed. The address is the platform config's, and no key is used.",
 	MsgFoldersOwnerOnly:       "Only the owner, signed in in the browser, can change what an agent can open. No API token can, not even the agent's own.",
 	MsgFoldersNotLocked:       "Only a coding agent that starts locked to its project has a list of what it can open.",
 	MsgFolderRefused:          "Not added. %s.",
@@ -835,6 +895,25 @@ var messages = map[MessageCode]string{
 	MsgChatAppExists:          "You already have a chat app, %q. Chat uses it. To make a new one, delete it in Apps first.",
 	MsgChatModelNotAllowed:    "Choose one of the models your admin allows.",
 	MsgChatModelUnavailable:   "Your chat app does not have this model yet. Stop and start it in Apps, then try again.",
+	MsgChatUploadTooLarge:     "This file is larger than %s, the most one file may be. Upload a smaller copy, or put it in your home folder in Files and add it from there.",
+	MsgChatUploadHomeFull:     "Your home folder has no room for this file. Delete files you no longer need in Files, then try again.",
+	MsgChatUploadNoLength:     "Send the file's size in Content-Length with the upload.",
+	MsgChatUploadFolderBad:    "chat-uploads in your home folder is not a folder Tapas can write to. Rename it in Files, then try again.",
+	MsgChatFileInvalid:        "Name each file by its path in your home folder, such as data/sales.csv, on one line.",
+	MsgChatImageInvalid:       "Send at most 4 images, each one of the message's files and a PNG, JPEG, GIF or WebP image.",
+	MsgChatTextNotRead:        "The text was not read now. Pi can still open the file.",
+	MsgAIModelsNoAgents:       "The coding agents and the chat have no models here: they need an OpenAI-compatible provider with ai.agent on.",
+	MsgAIModelsModel:          "Give a model id of at most 200 characters, without spaces at either end or line breaks.",
+	MsgAIModelsTooMany:        "Allow at most 50 models.",
+	MsgAIModelsImages:         "A model that takes images must be one of the models allowed.",
+	MsgAIModelsNoList:         "The provider did not list its models. Type a model id instead.",
+	MsgChatTextAppOutdated:    "The text was not read: restart the chat app so it reads documents. Pi can still open the file.",
+	MsgChatCommandReserved:    "Commands that start with /javo- are Tapas's own and cannot be typed.",
+	MsgChatTitleInvalid:       "Give the conversation a title after /name, of at most %d characters.",
+	MsgChatFramesOff:          "Frames are not available in your chat.",
+	MsgChatImageTooLarge:      "This image is larger than 5 MiB, the most the model can see. Send it without showing it to the model, and pi gets it by path.",
+	MsgChatImagesNoRoom:       "This conversation has no room for more images: the model gets the whole conversation, images too, with each message. Start a new chat to send them, or send them without showing them to the model.",
+	MsgChatNoImages:           "This conversation's model takes text only. Choose a model that takes images, or send the files without showing them to the model. If your admin allowed images for this model since your chat app started, stop and start it in Apps.",
 	MsgWorkloadTokenReadOnly:  "An app's or job's own API token can read, start, stop and run, but cannot change files or create or change apps and jobs. Use the browser, or a personal token from Settings.",
 	MsgRewriteOwnerOnly:       "Only its owner can change what it runs: its command, image, port, file, engine or template. It runs in their home folder, so a change could read or rewrite their files. Ask the owner.",
 	MsgWebhookUnknown:         "This webhook was not made here. Set up the webhook again and paste the new address and secret into GitHub.",
@@ -849,6 +928,7 @@ var messages = map[MessageCode]string{
 	MsgConnectorSignInExpired:       "This sign-in has expired or was already used. Start connecting again.",
 	MsgConnectorNeedsOAuthClient:    "This connector needs an OAuth client: create one at the vendor with the redirect address shown here, then paste its client id and secret.",
 	MsgConnectorServerMoved:         "This connector's server now sends sign-ins to another authorization server, so nobody can connect it until an admin checks it and saves the connector again.",
+	MsgConnectorClientRejected:      "The vendor rejected this OAuth client id and secret (invalid_client): they do not belong together. Copy both again from the same OAuth client at the vendor.",
 	MsgConnectorToolNotFound:        "No such tool.",
 	MsgConnectorCallChanged:         "The connector was changed after this was asked, so the call was not made. Ask again.",
 	MsgConnectorForAgents:           "Connector tools are called by agents, through Tapas's MCP endpoint, not from the browser.",
@@ -868,6 +948,9 @@ var messages = map[MessageCode]string{
 	MsgConnectorNoAnswer:            "The connector gave no answer.",
 	MsgConnectorCallFailed:          "The connector answered that the call failed.",
 	MsgConnectorSaid:                "%s It said: %s",
+	MsgConnectorSettingsChanged:     "%s no longer accepts this connection: it was made with connector settings that have changed since. Connect it again at %s.",
+	MsgConnectorUnavailable:         "%s is not answering Tapas right now, so the call was not made. Try again in a few minutes.",
+	MsgConnectorCheckTooSoon:        "This connection was checked a moment ago. Try again in a minute.",
 	MsgConnectorEventsWithheld:      "This list is incomplete. A Google Workspace policy restricts at least one event at each of these times, so Tapas left them out: %s. Each is a short time around a restricted event. No events are shown for these times, and asking again will not show them. Tell the person the calendar is incomplete for those times.",
 	MsgConnectorEventsNotAsked:      "This list is incomplete. Tapas asked for the range in parts and did not get to these times, because the call ran out of requests or the connector stopped answering: %s. No events are shown for these times. Ask again for each of them, one call at a time and a day or less per call, before you report on them.",
 	MsgConnectorRangeNotNarrowed:    "A Google Workspace policy restricts at least one event in this range. Tapas can leave restricted events out only when the call gives startTime and no pageToken. Ask again that way to get the other events.",
@@ -888,9 +971,12 @@ var messages = map[MessageCode]string{
 	MsgJobCallConnectorChanged:        "The call to %s was not made: its connector was changed after the job's calls were approved. Approve a new plan for the job to make its calls again.",
 	MsgJobCallNotConnected:            "The call to %s was not made: the owner has not connected %s, or it needs connecting again. Connect it at %s.",
 	MsgJobCallSignInNeeded:            "The call to %s was not made: the job's owner has not signed in to Tapas for too long. Sign in, then run the job again.",
+	MsgJobCallSettingsChanged:         "The call to %s was not made: the owner's connection to %s was made with connector settings that have changed since. Connect it again at %s.",
+	MsgJobCallUnavailable:             "The call to %s was not made: %s did not answer Tapas. Run the job again later.",
 	MsgJobCallToolUnavailable:         "The call to %s was not made: its connector no longer offers it to the job's owner, or an admin turned the tool off.",
 
 	MsgJobPlanUnsupported:                 "Jobs that call connectors need jobs to run on Kubernetes, and this platform runs them another way.",
+	MsgJobPlansOff:                        "Plans for jobs that call connectors are not turned on on this install (connectors.jobs.enabled in the platform config). Jobs whose calls were already approved keep running.",
 	MsgJobPlanTokenRefused:                "Only a person's own token, or their coding agent's, can propose a job that calls connectors. An app's or a job's own token cannot.",
 	MsgJobPlanOwnerOnly:                   "Only the job's owner can propose connector calls for it.",
 	MsgJobPlanBodyInvalid:                 "Give param job as one JSON object with exactly the fields job (the jobs form), calls (a list of connector__tool names) and rules (a list of objects with template and params), each named once. Tapas makes the examples itself, so send none.",
@@ -914,6 +1000,7 @@ var messages = map[MessageCode]string{
 	MsgJobPlanTooOften:                    "Too many jobs that call connectors were proposed in a short time. Wait a few seconds, then try again.",
 	MsgJobConnectorsSessionOnly:           "Only the job's owner, signed in in the browser, can remove its connector calls. No API token can, not even an agent's own.",
 	MsgJobConnectorsOwnerOnly:             "Only the job's owner can remove its connector calls.",
+	MsgJobRunValuesOwnerSession:           "Only the job's owner, signed in in the browser, can run a job that calls connectors with other parameter values. No API token can, not even an agent's own. Run it with its saved values, or ask the owner.",
 
 	MsgEnvironmentsOff:        "Environments are not set up on this platform.",
 	MsgEnvironmentUnknown:     "That environment was not found: it is not yours or shared with you, or it has no version yet.",
@@ -930,6 +1017,10 @@ var messages = map[MessageCode]string{
 	MsgLimitRunsPerPerson: "You have %d job runs going, the most allowed at once. Wait for one to finish, or cancel one.",
 	MsgLimitAPITokens:     "You have %d API tokens, the most allowed. Revoke one you no longer use.",
 	MsgLimitPendingPlans:  "%d proposed changes are waiting for your approval, the most allowed. Approve or reject some first.",
+
+	// The model proxy, person mode.
+	MsgAIAccessUnavailable:  "Your AI access cannot be checked right now. Try again in a minute.",
+	MsgModelListUnavailable: "Your model list cannot be read right now. Try again in a minute.",
 }
 
 // Msg returns the text for code, formatted with args. An unknown code

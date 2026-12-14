@@ -8,6 +8,7 @@ import (
 	"maps"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -51,6 +52,11 @@ type fakeBridge struct {
 	hold chan struct{}
 	// replying is how many replies the pod says are running.
 	replying int
+	// extract answers POST /v1/extract; empty answers that the text of the
+	// path sent is at that path with .md added.
+	extract string
+	// commands answers GET /v1/commands.
+	commands string
 }
 
 func newFakeBridge(t *testing.T, owner string) *fakeBridge {
@@ -68,6 +74,16 @@ func newFakeBridge(t *testing.T, owner string) *fakeBridge {
 			return
 		}
 		switch {
+		case r.Method == http.MethodPost && r.URL.Path == "/v1/extract":
+			b.mu.Lock()
+			answer := b.extract
+			b.mu.Unlock()
+			if answer == "" {
+				var in struct{ Path string }
+				_ = json.Unmarshal(body, &in)
+				answer = fmt.Sprintf(`{"text":%q}`, in.Path+".md")
+			}
+			io.WriteString(w, answer)
 		case r.Method == http.MethodGet && r.URL.Path == "/v1/replying":
 			b.mu.Lock()
 			fmt.Fprintf(w, `{"replying":%d}`, b.replying)
@@ -79,6 +95,8 @@ func newFakeBridge(t *testing.T, owner string) *fakeBridge {
 			}
 			w.Header().Set("Content-Type", "text/event-stream")
 			io.WriteString(w, b.following)
+		case r.Method == http.MethodGet && r.URL.Path == "/v1/commands":
+			io.WriteString(w, b.commands)
 		case r.Method == http.MethodGet && r.URL.Path == "/v1/conversations":
 			fmt.Fprintf(w, `{"items":[{"id":%q,"title":"%s's chat","createdAt":"2026-11-28T15:57:47Z","updatedAt":"2026-11-28T16:00:00Z"},{"id":"../../etc","title":"bad id"}]}`, chatConv, owner)
 		case r.Method == http.MethodGet:
@@ -133,6 +151,16 @@ func chatFixture(t *testing.T, objs ...any) (*apitest.Fixture, map[string]*fakeB
 // is set.
 func chatFixtureWith(t *testing.T, agent *apps.AgentConfig, objs ...any) (*apitest.Fixture, map[string]*fakeBridge) {
 	t.Helper()
+	return chatFixtureOpts(t, func(o *apitest.Options) {
+		if agent != nil {
+			o.Agent = *agent
+		}
+	}, objs...)
+}
+
+// chatFixtureOpts is chatFixture with options set by opts.
+func chatFixtureOpts(t *testing.T, opts func(*apitest.Options), objs ...any) (*apitest.Fixture, map[string]*fakeBridge) {
+	t.Helper()
 	alice, bob := apitest.LocalAlice(), "bob-1"
 	bridges := map[string]*fakeBridge{alice: newFakeBridge(t, alice), bob: newFakeBridge(t, bob)}
 	addr := func(_ context.Context, ref workload.Ref, port int32) (string, error) {
@@ -145,11 +173,18 @@ func chatFixtureWith(t *testing.T, agent *apps.AgentConfig, objs ...any) (*apite
 		}
 		return strings.TrimPrefix(b.srv.URL, "http://"), nil
 	}
-	objs = append([]any{chatTemplate(), chatApp(alice, "chat", "Running"), chatApp(bob, "chat", "Running")}, objs...)
+	// A chat template among objs stands in for the usual one.
+	var tpl any = chatTemplate()
+	objs = slices.DeleteFunc(objs, func(o any) bool {
+		t, ok := o.(*model.Template)
+		if ok && t.Name == "chat" {
+			tpl = t
+		}
+		return ok && t.Name == "chat"
+	})
+	objs = append([]any{tpl, chatApp(alice, "chat", "Running"), chatApp(bob, "chat", "Running")}, objs...)
 	o := apitest.Options{AppAddr: addr}
-	if agent != nil {
-		o.Agent = *agent
-	}
+	opts(&o)
 	return apitest.New(t, o, objs...), bridges
 }
 

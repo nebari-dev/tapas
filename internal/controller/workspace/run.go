@@ -53,7 +53,7 @@ func (p Platform) RunOf(app *model.App, t *model.Template) (Run, error) {
 	// An app a coding agent made starts in that agent's lock, which is
 	// not the app's to show.
 	if locksAgent(t, p.LockAgents) && app.MadeBy == "" {
-		run.Command = containerPlaces.lockAgent(app, run.Command)
+		run.Command = containerPlaces.lockAgent(app, t, run.Command)
 	}
 	if t.Spec.UserImage {
 		run.Image = app.Image
@@ -93,7 +93,7 @@ type runPlan struct {
 // (lockFolder); the lock itself goes around the command after (addAgentLock).
 func runOf(ws *model.App, t *model.Template, baseURL, publicHost, pixi string, port int32, lock bool, at places) (runPlan, error) {
 	port = cmp.Or(port, AppPortOf(ws, t))
-	data := templateData{BaseURL: baseURL, Port: port, Home: at.home, Host: publicHost}
+	data := templateData{BaseURL: baseURL, Port: port, Home: at.home, Host: publicHost, Loopback: at.host != nil}
 	if ws.Source != nil {
 		data.Source = at.appFolder(ws)
 	}

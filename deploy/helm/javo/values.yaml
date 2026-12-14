@@ -91,7 +91,7 @@ backupTarget:
   password:
     existingSecret: ""
   # Which backups of each home folder and shared folder are kept. When
-  # backups run is the schedule of the backup job (Settings, Backups sets it
+  # backups run is the schedule of the backup job (Settings, Data sets it
   # up; change it on the Jobs page).
   homes:
     keepDaily: 7
@@ -466,7 +466,8 @@ branding:
   name: "" # product name in the sidebar, sign-in page and tab title; default "PowerShift | Intelligence Hub", shown as "PowerShift" in the sidebar and tab
   accent: "" # "#rrggbb" or "#rgb", the accent of both themes; default the built-in blue
   logo:
-    # Top left of the sidebar and on the sign-in page, drawn 30px high.
+    # Top left of the sidebar, drawn 30px high, and centered on the sign-in
+    # page, drawn 56px high and at most the sign-in card's width.
     light: {url: "", svg: "", base64: ""}
     # The dark theme's logo; empty uses light there too.
     dark: {url: "", svg: "", base64: ""}
@@ -749,7 +750,7 @@ config:
     # prompts are never logged. dailyTokensPerUser does not apply to it: cap
     # the spend at the provider (such as a credit limit on the OpenRouter key). Needs provider openai (any OpenAI-compatible server, such as
     # OpenRouter: baseURL https://openrouter.ai/api/v1). Off while AI is off;
-    # then each person may set their own key in Settings > AI agent.
+    # then each person may set their own key in Settings > Your agent.
     agent:
       enabled: true
       # The model agents get; empty means ai.model.
@@ -757,10 +758,33 @@ config:
       # More models an agent may ask for; any other is replaced by model.
       # People pick among model and these in the chat's composer.
       models: []
+      # Of model and models, those that take images. The chat shows them a
+      # message's images (at most 4 of 5 MiB each); others get the files by
+      # path. Each image counts toward maxRequestBytes with the conversation.
+      imageModels: []
       # The template "Build with pi" in the search bar starts.
       template: pi
+      # Let regular apps call the same endpoint with their own token, as
+      # their owner, when their template sets modelAccess and the owner turns
+      # it on for the app. A shared app's calls are its owner's.
+      apps: false
       # The largest request an agent may send (its whole conversation).
       maxRequestBytes: 8388608
+    # Whose model access the calls use: shared (default) is the one key above
+    # for everyone; person gives each person their own access through the
+    # pack's key manager. Person mode needs provider openai, baseURL (the
+    # pack's internal endpoint), agentTokens.enabled, and the settings below.
+    # identity: shared
+    # person:
+    #   # The agentTokens.services entry the model endpoint and the key
+    #   # manager both accept.
+    #   service: llm
+    #   # The key manager's http or https address, without credentials, a
+    #   # query or a fragment.
+    #   keyManagerURL: http://key-manager.llm.svc:8080
+    #   # Exact model ids never offered in chat or to agents (an embeddings
+    #   # model, for example) and never picked as a default.
+    #   hiddenModels: []
   # Coding-agent apps (pi, Claude Code). allowTrusted lets an owner, in the
   # browser, let their agent act without asking for up to 24 hours (8 by
   # default): its own token then does everything the owner may do with a
@@ -768,7 +792,7 @@ config:
   # proposing plans. It never acts as an admin and cannot approve plans or
   # make tokens. A web page, file or package that tricks the agent could
   # then act as the owner, so set false to refuse it everywhere; a platform
-  # admin can also switch it off in Settings > Agents, which ends it where
+  # admin can also switch it off in Settings > AI, which ends it where
   # it is on.
   agents:
     allowTrusted: true
@@ -795,6 +819,10 @@ config:
     # It never creates one. Idle stop stops it again when unused. False
     # waits for the first message, for large or tight clusters.
     startOnHome: true
+    # The most one file uploaded in the chat's composer may be, in bytes.
+    # It is saved in the person's home folder (chat-uploads/), so it must
+    # also fit there. 0 is the default, 25 MiB.
+    uploadBytes: 0
   # Nebi environments: New app and New job offer the person's Nebi
   # environments, and the app or job runs in the one picked (its pixi.lock
   # is copied in at that moment and installed in the pod at each start).
@@ -879,6 +907,14 @@ config:
   #   url: https://nebari-frames.example.com # Frames' address, with no user name, query or fragment
   #   timeout: 10s
   #   service: frames # the agentTokens entry to use
+  # Jobs that call connectors: lets a person's coding agent propose a job
+  # together with the connector calls it may make, for the person to
+  # approve in the browser. Off by default: proposing such a plan, and
+  # approving one, is refused, saying so; jobs whose calls were approved
+  # already keep running. Needs connectors on to do anything.
+  # connectors:
+  #   jobs:
+  #     enabled: true
 
 # The Secret holding the model API key (used only with config.ai.enabled). A
 # key a platform admin saves in Settings > AI is used in its place.

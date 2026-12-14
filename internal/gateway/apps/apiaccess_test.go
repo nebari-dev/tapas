@@ -4,9 +4,13 @@ import (
 	"context"
 	"net/http"
 	"testing"
+	"time"
 
 	"github.com/nebari-dev/javo/internal/auth/token"
+	ctrljobs "github.com/nebari-dev/javo/internal/controller/jobs"
 	"github.com/nebari-dev/javo/internal/gateway/apitest"
+	"github.com/nebari-dev/javo/internal/gateway/apps"
+	"github.com/nebari-dev/javo/internal/gateway/authn"
 	"github.com/nebari-dev/javo/internal/gateway/gatewaytest"
 	"github.com/nebari-dev/javo/internal/model"
 	"github.com/nebari-dev/javo/internal/reasons"
@@ -173,5 +177,64 @@ func TestSharingSaysTheAppActsAsItsOwner(t *testing.T) {
 	}
 	if l := apitest.Decode[view](t, f.Do("GET", "/api/workspaces/lab/sharing", "", alice)); l.APIAccess != "None" || l.ActsAsOwner != "" {
 		t.Fatalf("lab %+v", l)
+	}
+}
+
+// A template's agent and its chat kind ride on the caps of an app token
+// that may call the model (spec T5, T6): Agent copies the template's agent
+// and Chat is set for kind chat, both only together with Model, so a
+// template that names an agent but does not give agentModel still gives
+// zero caps (connectorCaller treats any non-zero caps as a coding agent).
+func TestAgentTokensCarryTheTemplatesAgentAndChatKind(t *testing.T) {
+	t.Parallel()
+	tpl := func(name, kind string, edit func(*model.TemplateSpec)) *model.Template {
+		x := gatewaytest.Template(name, kind)
+		x.Spec.DisplayName, x.Spec.APIToken, x.Spec.MaxSharing = name, true, model.AccessPrivate
+		edit(&x.Spec)
+		return x
+	}
+	templates := []*model.Template{
+		tpl("pi-model", "pi", func(s *model.TemplateSpec) { s.AgentModel, s.Agent = true, "pi" }),
+		tpl("chat-model", "chat", func(s *model.TemplateSpec) { s.AgentModel, s.Agent = true, "pi" }),
+		tpl("chat-no-agent", "chat", func(s *model.TemplateSpec) { s.AgentModel = true }),
+		tpl("agent-only", "pi", func(s *model.TemplateSpec) { s.Agent = "pi" }),
+		tpl("chat-agent-only", "chat", func(s *model.TemplateSpec) { s.Agent = "pi" }),
+		tpl("deploy-agent", "pi", func(s *model.TemplateSpec) { s.AgentDeploy, s.Agent = true, "pi" }),
+		tpl("chat-frames", "chat", func(s *model.TemplateSpec) { s.AgentFrames, s.Agent = true, "pi" }),
+		tpl("claude-model", "claude-code", func(s *model.TemplateSpec) { s.AgentModel, s.Agent = true, "claude-code" }),
+	}
+	objs := []any{}
+	for _, x := range templates {
+		objs = append(objs, x)
+		a := gatewaytest.Workspace(x.Name, apitest.LocalAlice(), x.Name)
+		a.Template = x.Name
+		objs = append(objs, a)
+	}
+	f := apitest.New(t, apitest.Options{}, objs...)
+	f.LoginAlice()
+	caps := apps.AgentTokens(f.Db, ctrljobs.PeopleAccess{People: f.People}, apps.TrustPolicy{Config: true, DB: f.Db}, time.Now)
+	for _, tc := range []struct {
+		app  string
+		want authn.AgentCaps
+	}{
+		{app: "pi-model", want: authn.AgentCaps{Model: true, Agent: "pi"}},
+		{app: "chat-model", want: authn.AgentCaps{Model: true, Agent: "pi", Chat: true}},
+		{app: "chat-no-agent", want: authn.AgentCaps{Model: true, Chat: true}},
+		{app: "agent-only"},
+		{app: "chat-agent-only"},
+		{app: "deploy-agent", want: authn.AgentCaps{Deploy: true}},
+		{app: "chat-frames", want: authn.AgentCaps{Frames: true}},
+		{app: "claude-model", want: authn.AgentCaps{Model: true, Agent: "claude-code"}},
+	} {
+		t.Run(tc.app, func(t *testing.T) {
+			a := f.GetWorkspace(apitest.LocalAlice(), tc.app)
+			got, err := caps(context.Background(), token.App{Namespace: a.Namespace, Name: a.ObjectName(), Short: a.Name})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got != tc.want {
+				t.Fatalf("caps %+v, want %+v", got, tc.want)
+			}
+		})
 	}
 }

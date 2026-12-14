@@ -65,6 +65,9 @@ type piMessage struct {
 	// Details is a tool result's details: for a Tapas tool, its mark
 	// (toolMetadata).
 	Details json.RawMessage `json:"details"`
+	// Timestamp is when pi made the message, in milliseconds since the
+	// epoch.
+	Timestamp int64 `json:"timestamp"`
 }
 
 // piBlock is one content block of a message.

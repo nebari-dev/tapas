@@ -150,18 +150,19 @@ func (o *controllerOptions) run(ctx context.Context, common *commonFlags, platfo
 func (o *controllerOptions) appReconciler(common *commonFlags, platform config.Platform, db *store.Store, appSizes sizes.Catalog) *workspace.Reconciler {
 	return &workspace.Reconciler{
 		Store:        db,
+		PersonModels: wiring.AgentPodModels(platform.AI, db, aisettings.AgentModelOf(db, platform.AI)),
 		ReadyTimeout: o.readyTimeout, PublicHost: common.publicHost, Sizes: appSizes,
 		UIDMode: platform.Identity.UIDMode, Exposure: wiring.Exposure(platform),
 		Tokens:     &token.DBStore{Tokens: db.Tokens()},
 		APIURL:     publicURL(platform.URLs, common.publicHost),
 		CloneImage: platform.Source.CloneImage, CloneGitConfig: platform.Source.GitConfig, RunnerImage: o.platformImage(),
-		PixiImage:  platform.Environments.PixiImage,
-		Envs:       environmentOptions(platform.Environments),
-		NebiURL:    wiring.NebiURL(platform),
-		Frames:     wiring.FramesOn(platform),
-		MCP:        platform.MCP.Enabled,
-		AgentModel: aisettings.AgentModelOf(db, platform.AI), AgentModels: platform.AI.Agent.Models,
-		Access: wiring.JobAccess(db.People(store.IDRange{}), platform.Roles),
+		PixiImage: platform.Environments.PixiImage,
+		Envs:      environmentOptions(platform.Environments),
+		NebiURL:   wiring.NebiURL(platform),
+		Frames:    wiring.FramesOn(platform),
+		MCP:       platform.MCP.Enabled,
+		Agent:     aisettings.AgentModelsOf(db, platform.AI),
+		Access:    wiring.JobAccess(db.People(store.IDRange{}), platform.Roles),
 		// Checked again at each pod build, so a tightened list stops
 		// apps saved before.
 		AllowedRegistries: platform.ContainerImages.AllowedRegistries,

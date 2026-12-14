@@ -48,7 +48,7 @@ The patterns this codebase follows, confirmed against the code. Reviews check ch
 **Confirmed:** 2026-11-30 (spec: docs/superpowers/specs/2026-11-30-agent-token-broker-design.md)
 
 ### Who a request acts as is read from the request context by `authn` accessors (`User`, `APIToken`, `Actor`), never from the request body; a package outside `authn` is handed that through a small seam
-`internal/gateway/authn/authn.go:488-491`, `:536-539`, `:760`, `internal/gateway/server.go:354`
+`internal/gateway/authn/authn.go:488-491`, `:536-539`, `:760`, `internal/gateway/server.go:475-478`
 
 **Confirmed:** 2026-11-30 (spec: docs/superpowers/specs/2026-11-30-agent-token-broker-design.md)
 
@@ -95,7 +95,7 @@ The agent token janitor, `agenttoken.Broker.RunJanitor(ctx, first, every)`, take
 **Confirmed:** 2026-11-30 (spec: docs/superpowers/specs/2026-11-30-agent-token-broker-design.md); the strip and the read-only check 2026-12-02
 
 ### The agent-facing MCP server is go-sdk Streamable HTTP on the outer mux outside `/api/`, behind `http.NewCrossOriginProtection`; a failed tool call is an `isError` result with a `reasons` text, never a Go error or a 5xx; a tool answer is capped at 1 MiB
-`internal/gateway/server.go:368-370`, `internal/gateway/mcp.go:43-52`, `internal/mcp/server.go:82-98`, `:360-390`
+`internal/gateway/server.go:463`, `internal/gateway/mcp.go:348-363`, `internal/mcp/server.go:82-98`, `:360-390`
 
 **Confirmed:** 2026-11-30 (spec: docs/superpowers/specs/2026-11-30-frames-integration-design.md)
 
@@ -105,9 +105,11 @@ The agent token janitor, `agenttoken.Broker.RunJanitor(ctx, first, every)`, take
 **Confirmed:** 2026-11-30 (spec: docs/superpowers/specs/2026-11-30-frames-integration-design.md)
 
 ### The agent model proxy sends the provider a fixed, listed set of headers and never the caller's token or cookies; the only trace headers added are the W3C trace context (`traceparent`, `tracestate`), never `baggage`
-`internal/ai/agentproxy/agentproxy.go:198-203`, `internal/ai/aisettings/aisettings.go:390-397`
+`internal/ai/agentproxy/agentproxy.go:292-305`, `internal/ai/aisettings/aisettings.go:460-467`
 
-**Confirmed:** 2026-12-04 (nebari-dev/llm-serving-pack#315; traces: nebari-dev/llm-serving-pack#148)
+In person mode the set is the same with the person's token as the bearer in place of the admin's key, plus the usage tag headers `x-llm-usage-surface`, `x-llm-usage-agent` and `x-llm-usage-instance` taken from the credential (built from the verified caller, never from the agent's own headers), each left out when empty.
+
+**Confirmed:** 2026-12-04 (nebari-dev/llm-serving-pack#315; traces: nebari-dev/llm-serving-pack#148); person-mode set 2026-12-11 (spec: docs/superpowers/specs/2026-12-10-per-person-model-cost-design.md, T7)
 
 ### Telemetry is configured only by the standard `OTEL_*` variables and is off when no endpoint is set; incoming W3C trace context is read by `telemetry.Handler` whether or not anything is exported
 `internal/telemetry/telemetry.go:60-66`, `:75-78`
@@ -182,12 +184,12 @@ Errors a person sees come from the reasons catalog (`internal/reasons/catalog.go
 
 ### The broker is a pipeline of steps, one method per file; the first step that answers ends the call, and every call ends with an outcome for one audit row
 `internal/connectors/broker/broker.go:1-7`, `:171-215`, `internal/connectors/broker/record.go:17-32`
-A job's call runs `identify, grantRun, authorize, grantPin, token, resolve, count, checkPolicy, count, forward` (`broker.go:194-202`; `grant.go`, `count.go`): `grantRun` confirms the run and checks the void grant and the list before `authorize`, so every later refusal, `authorize`'s included, is of a confirmed run, and `grantPin` checks the pinned connector and mode after it (Q81). It is never proposed, and `record` also writes its refusal row against the run (`record.go:99-136`). `Call` wraps the steps in one span through `Config.Trace` (`startSpan` and `spanEnd`, `broker.go:226-250`).
+A job's call runs `grantRun, identify, authorize, grantPin, token, resolve, count, checkPolicy, count, forward` (`broker.go:198-210`; `grant.go`, `count.go`), with the tool's name split first (`named`, `identify.go`) so the audit row of any refusal names the connector and tool (Q91): `grantRun` confirms the run and checks the void grant and the list first, so every later refusal, `identify`'s (a malformed or overlong name) and `authorize`'s included, is of a confirmed run, and `grantPin` checks the pinned connector and mode after it (Q81, Q91). It is never proposed, and `record` also writes its refusal row against the run (`record.go:99-136`). `Call` wraps the steps in one span through `Config.Trace` (`startSpan` and `spanEnd`, `broker.go:237-261`).
 **Confirmed:** 2026-12-04 (spec: docs/superpowers/specs/2026-12-04-job-connector-calls-design.md)
 
 ### A catalog action that is not an app's is built by the gateway from a component, joined through `apps.Config.ExtraActions`, and its refusals become API problems in the gateway; a `local` build returns none
-`internal/gateway/mcp.go:238-335`, `internal/gateway/mcp_local.go:34-44`, `internal/gateway/server.go:392-393`, `internal/gateway/apps/workspaces.go:999-1015`
-Two today: `connectorActions` (connector-call, `refusalsAsProblems`) and `jobActions` (job-connectors, `jobRefusals`), whose wrapper also takes a per-person `ratelimit.Buckets` before the action plans, so the component never imports `gateway/ratelimit` (Q43, Q56). The wrappers share `problemOf` and `refusedStatus`; each embeds its action, so `PlanAudit` passes through.
+`internal/gateway/mcp.go:239-346`, `internal/gateway/mcp_local.go:34-40`, `internal/gateway/server.go:396-397`, `internal/gateway/apps/workspaces.go:999-1015`
+Two today: `connectorActions` (connector-call, `refusalsAsProblems`) and `jobActions` (job-connectors, `jobRefusals`), whose per-person `ratelimit.Buckets` the gateway hands the action as `JobActionOptions.Throttle` (`jobPlanThrottle`), spent once the caller checks have passed, so the component never imports `gateway/ratelimit` and a refused caller never spends it (Q43, Q56, Q88). The wrappers share `problemOf` and `refusedStatus`; each embeds its action, so `PlanAudit` passes through.
 **Confirmed:** 2026-12-04 (spec: docs/superpowers/specs/2026-12-04-job-connector-calls-design.md)
 
 ### A value only the store may set rides in the stored job JSON beside the spec a person writes (`MadeBy`, `Connectors`); the rule for the mark is in `internal/store/madeby.go` and nowhere else

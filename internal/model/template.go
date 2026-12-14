@@ -262,6 +262,11 @@ type TemplateSpec struct {
 	// platform's Frames integration is on. Needs apiToken and maxSharing Private.
 	AgentFrames bool `json:"agentFrames,omitempty"`
 
+	// Agent names the coding agent an app from this template runs, as a short
+	// name (lowercase letters, digits and hyphens, at most 32). It tags the
+	// app's model calls; empty tags them with no agent.
+	Agent string `json:"agent,omitempty"`
+
 	// JobOnly marks a template that only runs jobs. It is not offered as an
 	// app and creating an app from it is refused. kind, port and command are
 	// still required by the schema; put placeholders there.
@@ -271,6 +276,12 @@ type TemplateSpec struct {
 	// are made from it by Tapas itself (the chat app Home creates). Creating
 	// an app from it is still allowed to whoever may use it.
 	Hidden bool `json:"hidden,omitempty"`
+
+	// ModelAccess lets apps from this template call the gateway's model
+	// endpoint with their own token, as their owner, when the owner turns
+	// it on for the app (App.ModelAccess) and the platform allows it
+	// (ai.agent.apps). Needs apiToken.
+	ModelAccess bool `json:"modelAccess,omitempty"`
 }
 
 // TemplateBuild is the build step of a template: the repository is built in
@@ -389,6 +400,8 @@ type Template struct {
 	Spec    TemplateSpec
 	Version int64
 }
+
+var agentNameRE = regexp.MustCompile(`^[a-z0-9-]+$`)
 
 var templateKinds = []string{"jupyterlab", "streamlit", "vscode", "marimo", "pluto", "rstudio", "panel", "bokeh", "dash", "gradio", "voila", "custom", "fastapi", "container", "static", "claude-code", "pi", "chat", "herdr", "terminal", "whybook", "harf", "python", "julia", "r", "go", "node"}
 
@@ -532,6 +545,13 @@ func (s *TemplateSpec) Validate() error {
 	if len(s.APIGuidePaths) > 0 && !s.APIToken {
 		v.add("spec.apiGuidePaths", "apiGuidePaths needs apiToken")
 	}
+	if s.Agent != "" {
+		if charLen(s.Agent) > 32 {
+			v.add("spec.agent", "agent is at most 32 characters")
+		} else if !agentNameRE.MatchString(s.Agent) {
+			v.add("spec.agent", "agent is lowercase letters, digits and hyphens")
+		}
+	}
 	if s.AgentDeploy && !s.APIToken {
 		v.add("spec.agentDeploy", "agentDeploy needs apiToken")
 	}
@@ -549,6 +569,9 @@ func (s *TemplateSpec) Validate() error {
 	}
 	if s.AgentFrames && s.MaxSharing != "" && s.MaxSharing != AccessPrivate {
 		v.add("spec.agentFrames", "agentFrames needs maxSharing Private")
+	}
+	if s.ModelAccess && !s.APIToken {
+		v.add("spec.modelAccess", "modelAccess needs apiToken")
 	}
 	v.maxItems("spec.apiGuidePaths", len(s.APIGuidePaths), 8)
 	for i, p := range s.APIGuidePaths {

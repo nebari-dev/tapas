@@ -43,6 +43,7 @@ import (
 	"github.com/nebari-dev/javo/internal/gateway/proxy"
 	"github.com/nebari-dev/javo/internal/httpx"
 	"github.com/nebari-dev/javo/internal/memory"
+	"github.com/nebari-dev/javo/internal/model"
 	"github.com/nebari-dev/javo/internal/plans"
 	"github.com/nebari-dev/javo/internal/sizes"
 	"github.com/nebari-dev/javo/internal/store"
@@ -330,9 +331,10 @@ func (o *gatewayOptions) run(ctx context.Context, common *commonFlags, platform 
 		AI:              aiSvc,
 		Memories:        memoriesAPI,
 		AgentModel:      wiring.AgentModel(ctx, platform.AI, aiLive, mem, cache, platform.Memory.RecallTimeout.Duration),
+		AppModels:       platform.AI.Agent.Apps,
 		AISettings:      aiLive,
 		InternalHost:    on.internalHost,
-		Agent:           apps.AgentConfig{Model: agentModelOf(aiLive), More: platform.AI.Agent.Models, Template: platform.AI.Agent.Template},
+		Agent:           apps.AgentConfig{Model: agentModelOf(aiLive), Set: agentSetOf(aiLive), More: platform.AI.Agent.Models, Images: platform.AI.Agent.ImageModels, Template: platform.AI.Agent.Template},
 		AIFeatures:      platform.AI.Features,
 		AIIncludeOwners: platform.AI.Admin.IncludeOwners,
 		MCP:             platform.MCP,
@@ -340,6 +342,7 @@ func (o *gatewayOptions) run(ctx context.Context, common *commonFlags, platform 
 		ConnectorTokens: connTokens,
 		ConnectorPolicy: conns.Policy,
 		JobPolicy:       conns.JobPolicy,
+		JobPlans:        platform.Connectors.Jobs.Enabled,
 		CallTrace:       callTrace,
 		ConnectorVault:  conns.Vault,
 		ConnectorSignIn: conns.SignIn,
@@ -352,6 +355,7 @@ func (o *gatewayOptions) run(ctx context.Context, common *commonFlags, platform 
 		Activity:        used,
 		ChatOff:         !platform.Chat.IsEnabled(),
 		ChatStartOnHome: platform.Chat.StartsOnHome(),
+		ChatUploadBytes: platform.Chat.UploadLimit(),
 	}, platform, sessionsKey, defaultAgentTokenRuns)
 	if err != nil {
 		return err
@@ -427,13 +431,19 @@ func startAgentTokens(ctx context.Context, platform config.Platform, db *store.S
 // newGateway builds the gateway over cfg. It is where the agent token
 // broker reaches the gateway: startAgentTokens over cfg.Providers gives
 // cfg.AgentTokens, nil with the switch off (and Purge started beside
-// start).
+// start). Person mode is wired here too, since it needs the broker: the
+// model list source and the jobs that may call a model; both stay nil in
+// shared mode.
 func newGateway(ctx context.Context, cfg gateway.Config, platform config.Platform, key tink.AEAD, runs agentTokenRuns) (*gateway.Server, error) {
 	agentTokens, err := startAgentTokens(ctx, platform, cfg.Store, key, cfg.Providers, runs)
 	if err != nil {
 		return nil, err
 	}
 	cfg.AgentTokens = agentTokens
+	if cfg.PersonModels, err = wiring.PersonModels(platform.AI, cfg.Store, agentTokens); err != nil {
+		return nil, err
+	}
+	cfg.JobModels = wiring.JobModels(platform.AI, cfg.Store)
 	return gateway.NewServer(cfg), nil
 }
 
@@ -510,4 +520,12 @@ func agentModelOf(l *aisettings.Live) func(context.Context) string {
 		return nil
 	}
 	return l.AgentModel
+}
+
+// agentSetOf is the agent models in force of l, nil without AI settings.
+func agentSetOf(l *aisettings.Live) func(context.Context) model.AgentSet {
+	if l == nil {
+		return nil
+	}
+	return l.Agent
 }

@@ -283,6 +283,21 @@ test('grants the folders the person added, to read or to change', () => {
   assert.deepEqual(got.command, ['pi', '--ro', 'x'])
 })
 
+// The platform opens a folder of its own with --rw-make, such as the chat
+// app's uploads, which the gateway may make only after the app started and
+// where the chat bridge saves a document's text: it is handed to
+// javo-sandbox to make when missing (without following a link) and to
+// grant to read and change, there or not.
+test('hands a folder the platform opens with --rw-make to javo-sandbox to make', () => {
+  const home = temp()
+  const uploads = join(home, 'chat-uploads')
+  const got = lockAdding(home, join(home, 'p'), ['--ro', join(home, 'gone'), '--rw-make', uploads], 'chat')
+  assert.ok(got.make.includes(uploads) && got.rw.includes(uploads), `--rw-make ${got.make}`)
+  assert.ok(!covers(got.ro, join(home, 'gone')), `--ro ${got.ro}`)
+  // Not plainly in the home, it is refused like any added path.
+  assert.throws(() => lockAdding(home, join(home, 'p'), ['--rw-make', '/etc'], 'chat'), (err) => err.status === 125)
+})
+
 // The platform checks what a person may add; the script takes no path that
 // is not plainly inside the home whatever it was handed: not the home, a
 // folder around it or outside it, and none with ".." or "." in it, which
@@ -302,15 +317,15 @@ test('refuses an added path that is not a plain path inside the home', () => {
   }
 })
 
-// Only --ro and --rw come before --, each with its path: anything else
-// there (javo-sandbox's own --rw-make or --no-links-under, a path with no
+// Only --ro, --rw and --rw-make come before --, each with its path:
+// anything else there (javo-sandbox's own --no-links-under, a path with no
 // mode, no -- at all) is not a command line the platform writes.
 test('refuses a command line that is not FOLDER, added paths, -- and a command', () => {
   const home = temp()
   mkdirSync(join(home, 'data'))
   const data = join(home, 'data')
   for (const args of [[], [join(home, 'p')], [join(home, 'p'), '--ro', data], [join(home, 'p'), '--ro', '--', 'claude'], [join(home, 'p'), data, '--', 'claude'],
-    [join(home, 'p'), '--rw-make', data, '--', 'claude'], [join(home, 'p'), '--no-links-under', '/', '--', 'claude'], [join(home, 'p'), 'claude']]) {
+    [join(home, 'p'), '--rw-make', '--', 'claude'], [join(home, 'p'), '--no-links-under', '/', '--', 'claude'], [join(home, 'p'), 'claude']]) {
     assert.throws(() => run({}, home, args), (err) => err.status === 125 && err.stderr.toString().includes('usage:'), `${JSON.stringify(args)} was not refused`)
   }
 })

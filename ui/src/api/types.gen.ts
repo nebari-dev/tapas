@@ -13,6 +13,10 @@ export type AiFeatures = {
 
 export type AiSettings = {
     /**
+     * The models the coding agents and the chat use
+     */
+    agent: AiSettingsAgentStruct;
+    /**
      * The provider's address in force; empty is the provider's own
      */
     baseURL?: string;
@@ -24,6 +28,10 @@ export type AiSettings = {
      * ai.enabled in the platform config; false: AI is off and nothing here applies
      */
     enabled: boolean;
+    /**
+     * ai.identity in the platform config, absent while AI is off. shared: model calls use the key in force. person: each person calls the model with their own access, no key is used, and only the model may be changed here
+     */
+    identity?: 'shared' | 'person';
     /**
      * Where the key in force comes from: stored here, the platform config's (sent only to its provider and address), or none
      */
@@ -48,6 +56,26 @@ export type AiSettings = {
      * The provider in force
      */
     provider?: string;
+    updatedAt?: string;
+};
+
+export type AiSettingsAgentStruct = {
+    /**
+     * The platform config's models, which apply when none are saved here
+     */
+    config: ConfigStruct;
+    /**
+     * Those of models that take images
+     */
+    imageModels: Array<string> | null;
+    /**
+     * The coding agents' and the chat's models in force, the default first; empty while agents have no model here
+     */
+    models: Array<string> | null;
+    /**
+     * The models were saved here (PUT /api/admin/ai/agent); false: the platform config's
+     */
+    overridden: boolean;
     updatedAt?: string;
 };
 
@@ -132,6 +160,10 @@ export type AdminOAuth = {
     authorizeUrl?: string;
     clientId: string;
     /**
+     * What the vendor's token endpoint last said of the client id and secret: verified when saved; unverified: it could not be asked when saved (no token endpoint known before the first sign-in, unreachable, or another answer); rejected: a sign-in was refused with invalid_client, or every connection (two or more) had a refresh refused for the client; a warning only, it blocks no sign-in and only a pasted (static) client is marked. Saving another client id or secret replaces it; empty: nothing was asked
+     */
+    clientStatus?: 'verified' | 'unverified' | 'rejected' | '';
+    /**
      * The authorization server sign-ins, refreshes and revocations go to, pinned at the first sign-in (discovered endpoints only)
      */
     issuer?: string;
@@ -164,6 +196,10 @@ export type AgentAccess = {
      * The person's agents can act for them now
      */
     active: boolean;
+    /**
+     * In person mode the switch covers every AI call made as the person: agents, chat and the platform's AI features
+     */
+    allAI: boolean;
     /**
      * An admin turned this off for the person
      */
@@ -218,6 +254,10 @@ export type AgentSettingsInputBody1 = {
 export type AgentStatus = {
     available: boolean;
     baseURL?: string;
+    /**
+     * With mode platform: those of models that take images. Chat shows a message's images to them. A chat app started before the admin allowed images for a model treats it as text only until it restarts.
+     */
+    imageModels?: Array<string> | null;
     keyLast4?: string;
     /**
      * platform: the admin's model, through the gateway; own: your key from Settings; login: neither, the agent asks you to sign in
@@ -230,6 +270,21 @@ export type AgentStatus = {
     models?: Array<string> | null;
     template: string;
     templateName: string;
+};
+
+export type AiModelsInputBody = {
+    /**
+     * Those of model and models that take images: the chat sends them a message's images
+     */
+    imageModels?: Array<string> | null;
+    /**
+     * The default model: new conversations and coding agents start on it
+     */
+    model: string;
+    /**
+     * The other models people may pick in the chat, and agents may ask for
+     */
+    models?: Array<string> | null;
 };
 
 export type AiSettingsInputBody = {
@@ -567,6 +622,18 @@ export type ChatAppState = {
     phase: string;
 };
 
+export type ChatCommand = {
+    description?: string;
+    /**
+     * What follows the slash; a skill's starts with skill:
+     */
+    name: string;
+    /**
+     * A prompt template, a skill, or an extension's command
+     */
+    source: 'prompt' | 'skill' | 'extension';
+};
+
 export type ChatConversation = {
     createdAt: string;
     /**
@@ -622,6 +689,30 @@ export type ChatStatus = {
     template?: string;
 };
 
+export type ChatUpload = {
+    /**
+     * The name it was saved under: the one sent, made safe, with a number added when it was taken
+     */
+    name: string;
+    /**
+     * Where the file is, relative to your home folder: name it in a message's files
+     */
+    path: string;
+    size: number;
+    /**
+     * For a PDF, DOCX or XLSX: where its text was saved as Markdown, beside it. Send this path in the message's files too, so pi reads the text.
+     */
+    text?: string;
+    /**
+     * For a PDF, DOCX or XLSX whose text was not read: why. The file itself was saved.
+     */
+    textError?: string;
+    /**
+     * The text was longer than 4 MiB: the saved text is its start
+     */
+    textTruncated?: boolean;
+};
+
 export type ChatUsage = {
     cacheReadTokens: number;
     cacheWriteTokens: number;
@@ -657,6 +748,10 @@ export type CommandView = {
     retryAfter?: number;
 };
 
+export type CommandsOutputBody = {
+    items: Array<ChatCommand> | null;
+};
+
 export type CompleteInput = {
     code: string;
     /**
@@ -672,6 +767,17 @@ export type CompleteInput = {
 
 export type CompleteOutputBody = {
     connector: MyConnector;
+};
+
+export type ConfigStruct = {
+    /**
+     * ai.agent.imageModels among them
+     */
+    imageModels: Array<string> | null;
+    /**
+     * ai.agent.model (or the model in force) then ai.agent.models
+     */
+    models: Array<string> | null;
 };
 
 export type ConnectorInput = {
@@ -1463,11 +1569,20 @@ export type JobPlanRule = {
     description: string;
     template: string;
     title: string;
+    tool: string;
 };
 
 export type JobRuleView = {
     description: string;
+    /**
+     * The built-in rule template this is a use of
+     */
+    template: string;
     title: string;
+    /**
+     * <connector>__<tool>: the call the rule guards
+     */
+    tool: string;
 };
 
 export type JobRunBody = {
@@ -1584,6 +1699,13 @@ export type MemoryView = {
     updatedAt: string;
 };
 
+export type ModelAccessInputBody = {
+    /**
+     * Let the app call the model endpoint with its own token, as you. Anyone the app is shared with can make it spend as you.
+     */
+    modelAccess: boolean;
+};
+
 export type MyConnector = {
     /**
      * The catalogue entry it was made from, for its vendor's logo; empty for a custom one
@@ -1601,6 +1723,14 @@ export type MyConnector = {
     id: string;
     name: string;
     slug: string;
+    /**
+     * What the vendor last answered. connected: the last use or refresh worked. needs_reconnect: the vendor refused your grant; connect again. settings_changed: the connection was made with client settings the vendor no longer takes; connect again. unavailable: the vendor did not answer the last refresh; it may pass
+     */
+    state: 'not_connected' | 'connected' | 'needs_reconnect' | 'settings_changed' | 'unavailable';
+    /**
+     * When the state began: when you connected, or when the problem was last seen
+     */
+    stateSince?: string;
     /**
      * needs_reauth: the vendor no longer accepts it; connect again
      */
@@ -2107,6 +2237,25 @@ export type ProposalView = {
     target: string;
 };
 
+export type ProviderModel = {
+    id: string;
+    /**
+     * Whether it takes images, as the provider says; absent when the provider does not say
+     */
+    images?: boolean;
+};
+
+export type ProviderModelsOutputBody = {
+    /**
+     * Why the provider's models could not be listed; models is empty then
+     */
+    error?: string;
+    /**
+     * The provider's models, by id
+     */
+    models: Array<ProviderModel> | null;
+};
+
 export type ReasonCopy = {
     title: string;
     todo: string;
@@ -2247,6 +2396,39 @@ export type RunView = {
     trigger: 'schedule' | 'manual';
 };
 
+export type SavedConnector = {
+    allowedGroups: Array<string> | null;
+    catalogId: string;
+    /**
+     * This save checked the client id and secret at the vendor's token endpoint (a new client id or secret, or a client sent to a new token endpoint); oauth.clientStatus is its answer. False when nothing was asked: the status is what was known before.
+     */
+    clientChecked: boolean;
+    /**
+     * How many accounts are connected
+     */
+    connections: number;
+    enabled: boolean;
+    id: string;
+    name: string;
+    oauth: AdminOAuth;
+    /**
+     * This connector's own OAuth redirect address: paste it at the vendor
+     */
+    redirectUri?: string;
+    rev: string;
+    scopes: Array<string> | null;
+    slug: string;
+    toolModes: {
+        [key: string]: string;
+    };
+    /**
+     * The last snapshot of the server's tool list
+     */
+    tools: Array<ToolView> | null;
+    updatedAt: string;
+    url: string;
+};
+
 export type SavedFile = {
     etag: string;
     modified: string;
@@ -2334,6 +2516,14 @@ export type SendInputBody = {
      * The connectors, by slug, pi does not use while it answers this message. Every message says its own: left out, pi may use every connector you connected.
      */
     connectorsOff?: Array<string> | null;
+    /**
+     * Files of your home folder that go with the message, by their path in it: an upload's path, the text read from an upload (its text), or any file you have there. Pi gets them listed after the text and opens them itself.
+     */
+    files?: Array<string> | null;
+    /**
+     * Those of files the model sees as images with the text: PNG, JPEG, GIF or WebP files of at most 5 MiB, on a model that takes images (imageModels in GET /api/ai/agent).
+     */
+    images?: Array<string> | null;
     /**
      * The model that answers: one of models in GET /api/ai/agent. The conversation stays on it until a message names another. Left out, the conversation's model does not change.
      */
@@ -2832,6 +3022,14 @@ export type Workspace = {
     image: string;
     kind: string;
     lastActiveAt?: string;
+    /**
+     * The app may call the model endpoint ($JAVO_URL/api/ai/openai/v1) with its own token, as its owner
+     */
+    modelAccess: boolean;
+    /**
+     * The platform and the template let the owner turn modelAccess on, and the app is not public
+     */
+    modelAccessAvailable: boolean;
     name: string;
     phase: string;
     port: number;
@@ -3134,6 +3332,14 @@ export type WorkspaceWritable = {
     image: string;
     kind: string;
     lastActiveAt?: string;
+    /**
+     * The app may call the model endpoint ($JAVO_URL/api/ai/openai/v1) with its own token, as its owner
+     */
+    modelAccess: boolean;
+    /**
+     * The platform and the template let the owner turn modelAccess on, and the app is not public
+     */
+    modelAccessAvailable: boolean;
     name: string;
     phase: string;
     port: number;
@@ -3336,6 +3542,84 @@ export type AdminSetAiSettingsResponses = {
 
 export type AdminSetAiSettingsResponse = AdminSetAiSettingsResponses[keyof AdminSetAiSettingsResponses];
 
+export type AdminResetAiModelsData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/admin/ai/agent';
+};
+
+export type AdminResetAiModelsErrors = {
+    /**
+     * Unauthorized
+     */
+    401: ErrorModel;
+    /**
+     * Forbidden
+     */
+    403: ErrorModel;
+    /**
+     * Conflict
+     */
+    409: ErrorModel;
+    /**
+     * Internal Server Error
+     */
+    500: ErrorModel;
+};
+
+export type AdminResetAiModelsError = AdminResetAiModelsErrors[keyof AdminResetAiModelsErrors];
+
+export type AdminResetAiModelsResponses = {
+    /**
+     * No Content
+     */
+    204: void;
+};
+
+export type AdminResetAiModelsResponse = AdminResetAiModelsResponses[keyof AdminResetAiModelsResponses];
+
+export type AdminSetAiModelsData = {
+    body: AiModelsInputBody;
+    path?: never;
+    query?: never;
+    url: '/api/admin/ai/agent';
+};
+
+export type AdminSetAiModelsErrors = {
+    /**
+     * Unauthorized
+     */
+    401: ErrorModel;
+    /**
+     * Forbidden
+     */
+    403: ErrorModel;
+    /**
+     * Conflict
+     */
+    409: ErrorModel;
+    /**
+     * Unprocessable Entity
+     */
+    422: ErrorModel;
+    /**
+     * Internal Server Error
+     */
+    500: ErrorModel;
+};
+
+export type AdminSetAiModelsError = AdminSetAiModelsErrors[keyof AdminSetAiModelsErrors];
+
+export type AdminSetAiModelsResponses = {
+    /**
+     * OK
+     */
+    200: AiSettings;
+};
+
+export type AdminSetAiModelsResponse = AdminSetAiModelsResponses[keyof AdminSetAiModelsResponses];
+
 export type AskAdminData = {
     body: AskInputBody;
     path?: never;
@@ -3372,6 +3656,43 @@ export type AskAdminResponses = {
 };
 
 export type AskAdminResponse = AskAdminResponses[keyof AskAdminResponses];
+
+export type AdminListProviderModelsData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/admin/ai/models';
+};
+
+export type AdminListProviderModelsErrors = {
+    /**
+     * Unauthorized
+     */
+    401: ErrorModel;
+    /**
+     * Forbidden
+     */
+    403: ErrorModel;
+    /**
+     * Conflict
+     */
+    409: ErrorModel;
+    /**
+     * Internal Server Error
+     */
+    500: ErrorModel;
+};
+
+export type AdminListProviderModelsError = AdminListProviderModelsErrors[keyof AdminListProviderModelsErrors];
+
+export type AdminListProviderModelsResponses = {
+    /**
+     * OK
+     */
+    200: ProviderModelsOutputBody;
+};
+
+export type AdminListProviderModelsResponse = AdminListProviderModelsResponses[keyof AdminListProviderModelsResponses];
 
 export type AdminListAppsData = {
     body?: never;
@@ -4036,7 +4357,7 @@ export type AdminCreateConnectorResponses = {
     /**
      * Created
      */
-    201: AdminConnector;
+    201: SavedConnector;
 };
 
 export type AdminCreateConnectorResponse = AdminCreateConnectorResponses[keyof AdminCreateConnectorResponses];
@@ -4214,7 +4535,7 @@ export type AdminUpdateConnectorResponses = {
     /**
      * OK
      */
-    200: AdminConnector;
+    200: SavedConnector;
 };
 
 export type AdminUpdateConnectorResponse = AdminUpdateConnectorResponses[keyof AdminUpdateConnectorResponses];
@@ -4607,9 +4928,17 @@ export type GetAgentStatusErrors = {
      */
     401: ErrorModel;
     /**
+     * Forbidden
+     */
+    403: ErrorModel;
+    /**
      * Internal Server Error
      */
     500: ErrorModel;
+    /**
+     * Service Unavailable
+     */
+    503: ErrorModel;
 };
 
 export type GetAgentStatusError = GetAgentStatusErrors[keyof GetAgentStatusErrors];
@@ -5515,6 +5844,51 @@ export type GetBrandingResponses = {
 
 export type GetBrandingResponse = GetBrandingResponses[keyof GetBrandingResponses];
 
+export type ListChatCommandsData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/chat/commands';
+};
+
+export type ListChatCommandsErrors = {
+    /**
+     * Forbidden
+     */
+    403: ErrorModel;
+    /**
+     * Not Found
+     */
+    404: ErrorModel;
+    /**
+     * Conflict
+     */
+    409: ErrorModel;
+    /**
+     * Too Many Requests
+     */
+    429: ErrorModel;
+    /**
+     * Internal Server Error
+     */
+    500: ErrorModel;
+    /**
+     * Bad Gateway
+     */
+    502: ErrorModel;
+};
+
+export type ListChatCommandsError = ListChatCommandsErrors[keyof ListChatCommandsErrors];
+
+export type ListChatCommandsResponses = {
+    /**
+     * OK
+     */
+    200: CommandsOutputBody;
+};
+
+export type ListChatCommandsResponse = ListChatCommandsResponses[keyof ListChatCommandsResponses];
+
 export type ListChatConversationsData = {
     body?: never;
     path?: never;
@@ -5818,6 +6192,73 @@ export type ResumeChatReplyResponses = {
 
 export type ResumeChatReplyResponse = ResumeChatReplyResponses[keyof ResumeChatReplyResponses];
 
+export type UploadChatFileData = {
+    body: Blob | File;
+    path: {
+        /**
+         * The conversation's id: a UUID in lower case. It need not have a message yet.
+         */
+        id: string;
+    };
+    query?: {
+        /**
+         * The file's name on your computer. Only its last part is kept, without leading dots or control characters.
+         */
+        name?: string;
+    };
+    url: '/api/chat/conversations/{id}/uploads';
+};
+
+export type UploadChatFileErrors = {
+    /**
+     * Forbidden
+     */
+    403: ErrorModel;
+    /**
+     * Not Found
+     */
+    404: ErrorModel;
+    /**
+     * Conflict
+     */
+    409: ErrorModel;
+    /**
+     * Length Required
+     */
+    411: ErrorModel;
+    /**
+     * Request Entity Too Large
+     */
+    413: ErrorModel;
+    /**
+     * Unprocessable Entity
+     */
+    422: ErrorModel;
+    /**
+     * Internal Server Error
+     */
+    500: ErrorModel;
+    /**
+     * Service Unavailable
+     */
+    503: ErrorModel;
+    /**
+     * Insufficient Storage
+     */
+    507: ErrorModel;
+};
+
+export type UploadChatFileError = UploadChatFileErrors[keyof UploadChatFileErrors];
+
+export type UploadChatFileResponses = {
+    /**
+     * Created
+     */
+    201: ChatUpload;
+};
+
+export type UploadChatFileResponse = UploadChatFileResponses[keyof UploadChatFileResponses];
+
 export type GetChatStatusData = {
     body?: never;
     path?: never;
@@ -5932,6 +6373,57 @@ export type CompleteConnectorSignInResponses = {
 };
 
 export type CompleteConnectorSignInResponse = CompleteConnectorSignInResponses[keyof CompleteConnectorSignInResponses];
+
+export type CheckConnectionData = {
+    body?: never;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/api/connectors/{id}/check';
+};
+
+export type CheckConnectionErrors = {
+    /**
+     * Unauthorized
+     */
+    401: ErrorModel;
+    /**
+     * Forbidden
+     */
+    403: ErrorModel;
+    /**
+     * Not Found
+     */
+    404: ErrorModel;
+    /**
+     * Conflict
+     */
+    409: ErrorModel;
+    /**
+     * Unprocessable Entity
+     */
+    422: ErrorModel;
+    /**
+     * Too Many Requests
+     */
+    429: ErrorModel;
+    /**
+     * Internal Server Error
+     */
+    500: ErrorModel;
+};
+
+export type CheckConnectionError = CheckConnectionErrors[keyof CheckConnectionErrors];
+
+export type CheckConnectionResponses = {
+    /**
+     * OK
+     */
+    200: CompleteOutputBody;
+};
+
+export type CheckConnectionResponse = CheckConnectionResponses[keyof CheckConnectionResponses];
 
 export type ConnectConnectorData = {
     body?: never;
@@ -9087,6 +9579,58 @@ export type StreamWorkspaceLogsResponses = {
 };
 
 export type StreamWorkspaceLogsResponse = StreamWorkspaceLogsResponses[keyof StreamWorkspaceLogsResponses];
+
+export type SetWorkspaceModelAccessData = {
+    body: ModelAccessInputBody;
+    path: {
+        name: string;
+    };
+    query?: {
+        /**
+         * Identity name of the app's owner; default the caller
+         */
+        owner?: string;
+    };
+    url: '/api/workspaces/{name}/model-access';
+};
+
+export type SetWorkspaceModelAccessErrors = {
+    /**
+     * Unauthorized
+     */
+    401: ErrorModel;
+    /**
+     * Forbidden
+     */
+    403: ErrorModel;
+    /**
+     * Not Found
+     */
+    404: ErrorModel;
+    /**
+     * Conflict
+     */
+    409: ErrorModel;
+    /**
+     * Unprocessable Entity
+     */
+    422: ErrorModel;
+    /**
+     * Internal Server Error
+     */
+    500: ErrorModel;
+};
+
+export type SetWorkspaceModelAccessError = SetWorkspaceModelAccessErrors[keyof SetWorkspaceModelAccessErrors];
+
+export type SetWorkspaceModelAccessResponses = {
+    /**
+     * OK
+     */
+    200: Workspace;
+};
+
+export type SetWorkspaceModelAccessResponse = SetWorkspaceModelAccessResponses[keyof SetWorkspaceModelAccessResponses];
 
 export type GetWorkspacePreviewsData = {
     body?: never;
