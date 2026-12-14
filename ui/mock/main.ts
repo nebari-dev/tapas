@@ -1190,7 +1190,7 @@ Run it with \`pixi run streamlit run app.py\`.
 const CHAT_CSV = 'month,region,revenue,units,average_order_value,returning_customer_share,notes\n2026-01,north-america-east,120,48,2.50,0.41,first month after the price change on the annual plan\n2026-02,north-america-east,135,52,2.60,0.44,'
 
 // The models the admin allows, the default first (?models=one: only the default, and nothing to pick).
-const CHAT_MODELS = ['claude-sonnet-5', 'claude-haiku-5', 'claude-opus-5']
+const CHAT_MODELS = ['anthropic/claude-sonnet-5.5', 'anthropic/claude-opus-5.5', 'moonshotai/kimi-k3', 'openai/gpt-6.1-sol', 'google/gemini-4-argon']
 
 const chatHistory = [
   { id: 'u1', role: 'user', parts: [{ type: 'text', text: 'Chart sales.csv by month' }] },

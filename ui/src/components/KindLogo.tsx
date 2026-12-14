@@ -35,7 +35,7 @@ import slack from '../assets/logos/slack.svg'
 // Project logos vendored from pinned sources; ui/LOGOS.md records each one.
 // A logo with a tint is a one-colour mark drawn in that colour; the others
 // keep their own colours. scale evens out visual weight inside the tile.
-type Logo = { src: string; tint?: string; scale?: number; site?: string }
+export type Logo = { src: string; tint?: string; scale?: number; site?: string }
 
 const LOGOS: Record<string, Logo> = {
   jupyterlab: { src: jupyter, tint: '#f37626' },
@@ -101,19 +101,22 @@ export function ConnectorLogo({ catalogId, inline = false }: { catalogId: string
   return <Mark logo={CONNECTOR_LOGOS[catalogId]} icon={Plug} inline={inline} />
 }
 
-function Mark({ logo, icon: Icon, big = false, inline = false }: { logo?: Logo; icon: LucideIcon; big?: boolean; inline?: boolean }) {
+/** A logo drawn in its tile, or bare at icon size when inline; the line icon stands in where there is no logo. */
+export function Mark({ logo, icon: Icon, big = false, inline = false }: { logo?: Logo; icon: LucideIcon; big?: boolean; inline?: boolean }) {
   const size = inline ? 16 : big ? 28 : 21
   const cls = inline ? 'logo inline' : 'logo'
+  // A span inline, so the mark can sit in a line of text.
+  const Tag = inline ? 'span' : 'div'
   if (!logo) {
     return (
-      <div className={cls} aria-hidden="true">
+      <Tag className={cls} aria-hidden="true">
         <Icon size={size} />
-      </div>
+      </Tag>
     )
   }
   const px = Math.round(size * (logo.scale ?? 1))
   return (
-    <div className={cls} aria-hidden="true">
+    <Tag className={cls} aria-hidden="true">
       {logo.tint ? (
         <span
           className="mark"
@@ -122,6 +125,6 @@ function Mark({ logo, icon: Icon, big = false, inline = false }: { logo?: Logo; 
       ) : (
         <img className="mark" src={logo.src} alt="" width={px} height={px} />
       )}
-    </div>
+    </Tag>
   )
 }

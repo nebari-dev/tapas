@@ -81,7 +81,9 @@ a.btn{text-decoration:none}
 
 /* Kind logo */
 .logo{width:40px;height:40px;border-radius:var(--radius-lg);display:grid;place-items:center;flex:none;background:var(--surface-2);border:1px solid var(--border);color:var(--text-2)}
-.logo.inline{width:auto;height:auto;background:none;border:0;border-radius:0}
+.logo.inline{display:inline-grid;vertical-align:-3px;width:auto;height:auto;background:none;border:0;border-radius:0}
+/* A model's id after its provider's mark, as in the chat's model menu. */
+.model-label{display:inline-flex;align-items:center;gap:6px;min-width:0}
 .logo .mark{display:block;object-fit:contain;mask-position:center;mask-size:contain;mask-repeat:no-repeat}
 
 /* App card */
