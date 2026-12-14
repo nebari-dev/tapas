@@ -41,6 +41,8 @@ func (b *Broker) checkPolicy(ctx context.Context, c *call) *sdk.CallToolResult {
 		return nil
 	case d.Effect == policy.RequireApproval && c.phase == phasePlan:
 		return nil
+	case d.Effect == policy.RequireApproval && c.phase == phasePage:
+		d.Reason = "it needs approval, and a page reading for you cannot ask for it"
 	case d.Effect == policy.RequireApproval:
 		d.Reason = "it asks for approval again when the change is made"
 	}
@@ -132,7 +134,7 @@ func deniedByPolicy(c *call, text string) *sdk.CallToolResult {
 func (c *call) policyInput() (policy.Input, bool) {
 	in := policy.Input{
 		Checkpoint: policy.CheckpointToolCall,
-		Phase:      map[phase]policy.Phase{phaseCall: policy.PhaseRead, phasePlan: policy.PhasePropose, phaseApply: policy.PhaseApply}[c.phase],
+		Phase:      map[phase]policy.Phase{phaseCall: policy.PhaseRead, phasePlan: policy.PhasePropose, phaseApply: policy.PhaseApply, phasePage: policy.PhaseRead}[c.phase],
 		Who:        policy.Who{Person: c.caller.Principal.ID, Groups: c.caller.Principal.Groups},
 		Agent:      agentOf(c.caller),
 		Where:      policy.Where{Connector: c.conn.Slug, Tool: c.tool, Mode: string(c.mode)},

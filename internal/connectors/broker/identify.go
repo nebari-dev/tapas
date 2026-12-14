@@ -14,10 +14,16 @@ import (
 // here, by MayUseConnectors; whether it may make this call is for grantRun
 // and grantPin to decide. An approved plan is applied by its owner in the
 // browser, so it has no token to check: the one that proposed it was
-// checked then.
+// checked then. A page's read (page.go) is the person in their browser
+// too, and is refused when it carries a token.
 func (b *Broker) identify(_ context.Context, c *call) *sdk.CallToolResult {
 	c.named()
-	if c.phase != phaseApply && !c.caller.MayUseConnectors() {
+	if c.phase == phasePage && c.caller.Token.ID != "" {
+		// A page reads for the person in their browser; a token's caller
+		// is an agent, which reads through /mcp.
+		return noSuchTool(c, outcomeDeniedToken)
+	}
+	if c.phase != phaseApply && c.phase != phasePage && !c.caller.MayUseConnectors() {
 		msg := reasons.MsgConnectorNotForAppTokens
 		if c.caller.Token.ID == "" {
 			msg = reasons.MsgConnectorForAgents // a browser session

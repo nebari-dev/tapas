@@ -507,6 +507,7 @@ var sessionOnlyRoutes = []struct {
 	{anyMethod(IsMemoryDelete), reasons.MsgMemoryDeleteSessionOnly},
 	{IsJobConnectorsChange, reasons.MsgJobConnectorsSessionOnly},
 	{anyMethod(IsAILimitsAdmin), reasons.MsgAILimitsSessionOnly},
+	{anyMethod(IsCalendarRead), reasons.MsgCalendarSessionOnly},
 }
 
 // anyMethod is the route matcher of match, which matches by path alone.
@@ -977,6 +978,14 @@ func IsFoldersChange(p string) bool { return isAppRoute(p, "folders") }
 func IsMemoryDelete(p string) bool {
 	id, ok := strings.CutPrefix(path.Clean("/"+p), "/api/memories/")
 	return ok && id != "" && !strings.Contains(id, "/")
+}
+
+// IsCalendarRead is true for /api/calendar/events, which only a signed-in
+// person in the browser may use: Home reads the person's calendar there,
+// and an agent reads it through /mcp. The path is cleaned first, as
+// IsPlanDecision does.
+func IsCalendarRead(p string) bool {
+	return path.Clean("/"+p) == "/api/calendar/events"
 }
 
 // isAppRoute is true for the route /api/workspaces/<name>/<verb>, with the

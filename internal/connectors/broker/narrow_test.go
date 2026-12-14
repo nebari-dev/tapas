@@ -99,7 +99,14 @@ func (c *calendar) count() int {
 // calendarFixture is a broker with a Google Calendar connector over cal.
 func calendarFixture(t *testing.T, cal *calendar) *fixture {
 	t.Helper()
-	f := newFixture(t, options{forwarder: cal})
+	return calendarFixtureWith(t, cal, options{})
+}
+
+// calendarFixtureWith is calendarFixture with o's other options.
+func calendarFixtureWith(t *testing.T, cal *calendar, o options) *fixture {
+	t.Helper()
+	o.forwarder = cal
+	f := newFixture(t, o)
 	_, err := f.reg.Create(ctx, admin, registry.Input{
 		CatalogID: "google-calendar", Slug: "gcalendar", Name: "Google Calendar", URL: f.fake.URL, Enabled: true,
 		AllowedGroups: []string{"sales"}, ToolModes: map[string]connectors.ToolMode{"list_events": connectors.ToolRead},

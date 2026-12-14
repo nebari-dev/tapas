@@ -608,6 +608,19 @@ func TestIsMemoryDeleteCleansThePath(t *testing.T) {
 	}
 }
 
+func TestIsCalendarReadCleansThePath(t *testing.T) {
+	for _, p := range []string{"/api/calendar/events", "/api/calendar//events", "/api/calendar/x/../events", "api/calendar/events/"} {
+		if !authn.IsCalendarRead(p) {
+			t.Errorf("%q is not a calendar read", p)
+		}
+	}
+	for _, p := range []string{"/api/calendar", "/api/calendar/events/x", "/api/calendars/events", "/api/workspaces/calendar/events"} {
+		if authn.IsCalendarRead(p) {
+			t.Errorf("%q is a calendar read", p)
+		}
+	}
+}
+
 // liveCallerHost is a real Authenticator over a real store whose clock is
 // later than now by ahead, with bob signed in now, bob's job "nightly", and
 // a read token of bob's and the connectors token of the job. The job is
