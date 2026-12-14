@@ -7,7 +7,8 @@
 //   - only main writes caches, so no branch, pull request or tag can plant
 //     a cache that main then restores;
 //   - a job in the release environment, and every job it needs (directly or
-//     further back), restores no cache (Actions cache or image layer cache):
+//     further back), restores no cache (Actions cache, setup-go's cache or
+//     image layer cache):
 //     what it signs is built from the tagged commit alone;
 //   - repository and organisation secrets (anything but GITHUB_TOKEN) and
 //     OIDC tokens reach only jobs bound to an environment, whose deployment
@@ -240,7 +241,9 @@ func problems(file string, src []byte) []string {
 			action, _, _ := strings.Cut(s.Uses, "@")
 			cond, _ := s.If.(string)
 			_, layerCache := s.With["cache-from"]
-			if restores := layerCache || action == "actions/cache" || action == "actions/cache/restore"; restores && (env == "release" || env == "branch-images") {
+			// setup-go restores its Go caches unless told cache: false.
+			goCache := action == "actions/setup-go" && s.With["cache"] != false
+			if restores := layerCache || goCache || action == "actions/cache" || action == "actions/cache/restore"; restores && (env == "release" || env == "branch-images") {
 				add("%s: restores a cache in the %s environment; what it publishes is built from the commit alone", where, env)
 			} else if restores && fed[id] {
 				add("%s: restores a cache in a job the release environment needs; what it signs is built from the tagged commit alone", where)
@@ -341,6 +344,11 @@ func TestTheRulesCatchWhatTheyAreFor(t *testing.T) {
 				"  release:\n    environment: release\n    needs: [check]\n    steps: []\n",
 			"job compile step 1 (actions/cache/restore@" + sha + "): restores a cache in a job the release environment needs",
 		},
+		"release built from setup-go's cache": {
+			"permissions: {contents: read}\njobs:\n  compile:\n    steps:\n      - uses: actions/setup-go@" + sha + "\n        with:\n          go-version-file: go.mod\n" +
+				"  release:\n    environment: release\n    needs: compile\n    steps: []\n",
+			"restores a cache in a job the release environment needs",
+		},
 		"secret outside an environment": {
 			"permissions: {contents: read}\njobs:\n  a:\n    steps:\n      - run: echo\n        env:\n          T: ${{ secrets.QUAY_TOKEN }}\n",
 			"reads QUAY_TOKEN outside an environment that allows it",
@@ -392,6 +400,7 @@ func TestTheRulesCatchWhatTheyAreFor(t *testing.T) {
 		"  release:\n    environment: {name: release}\n    permissions: {id-token: write, packages: write}\n    steps:\n" +
 		"      - uses: docker://alpine@sha256:" + strings.Repeat("a", 64) + "\n" +
 		"      - run: echo\n        env:\n          T: ${{ secrets.QUAY_TOKEN }}\n" +
+		"      - uses: actions/setup-go@" + sha + "\n        with:\n          cache: false\n" +
 		"  preview:\n    environment: ui-preview\n    steps:\n" +
 		"      - run: echo\n        env:\n          T: ${{ secrets.CLOUDFLARE_API_TOKEN }}\n          A: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}\n" +
 		"  quay:\n    environment: branch-images\n    steps:\n" +

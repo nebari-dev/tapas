@@ -24,10 +24,6 @@ concurrency:
 env:
   IMAGE: quay.io/nebari/javo
   CHARTS: oci://quay.io/nebari/charts
-  # Go for the javo binaries: the official linux release archives (their
-  # sha256, as go.dev publishes them, are in the compile matrix); go.mod's
-  # toolchain line must name the same version (checked below).
-  GO_VERSION: go1.26.12
   # The BuildKit daemon that builds the image, and the SBOM scanner it runs,
   # by index digest (DEPENDENCIES.md), instead of the moving tags buildx
   # pulls by default.
@@ -51,10 +47,8 @@ jobs:
         include:
           - arch: amd64
             runner: ubuntu-24.04
-            go-sha256: 625e6b3f7170876645a980a9c5813c1bba8b3182ba2d06f002b8dcbb599b9f1f
           - arch: arm64
             runner: ubuntu-24.04-arm
-            go-sha256: f9d17b1a3568a74cf5ff519f43de64dd6b90460fb0fc875324b3df8aba991428
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 15
     permissions:
@@ -68,22 +62,23 @@ jobs:
             "https://api.github.com/repos/$GITHUB_REPOSITORY/tarball/$GITHUB_SHA" |
             tar -xz --strip-components=1
 
-      - name: Install Go
-        env:
-          ARCH: ${{ matrix.arch }}
-          GO_SHA256: ${{ matrix.go-sha256 }}
+      # Go as go.mod's toolchain line names it. No cache: nothing an
+      # earlier run left behind (test/workflows).
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+
+      - name: Check Go is go.mod's toolchain
         run: |
-          want=$(awk '$1 == "toolchain" { print $2 }' go.mod)
-          if [ "$want" != "$GO_VERSION" ]; then
-            echo "::error::go.mod names toolchain $want, the release installs $GO_VERSION; update GO_VERSION and the matrix's go-sha256"
-            exit 1
-          fi
-          curl -fsSLo "$RUNNER_TEMP/go.tgz" "https://dl.google.com/go/$GO_VERSION.linux-$ARCH.tar.gz"
-          echo "$GO_SHA256  $RUNNER_TEMP/go.tgz" | sha256sum -c -
-          tar -xzf "$RUNNER_TEMP/go.tgz" -C "$RUNNER_TEMP"
-          echo "$RUNNER_TEMP/go/bin" >> "$GITHUB_PATH"
           # This Go and no other: no download of a toolchain go.mod names.
           echo "GOTOOLCHAIN=local" >> "$GITHUB_ENV"
+          want=$(awk '$1 == "toolchain" { print $2 }' go.mod)
+          got=$(GOTOOLCHAIN=local go env GOVERSION)
+          if [ "$want" != "$got" ]; then
+            echo "::error::go.mod names toolchain $want, setup-go installed $got"
+            exit 1
+          fi
 
       # Into javo-bin/linux_<arch>/, the layout of the image's javo-bin stage.
       - name: Compile javo
