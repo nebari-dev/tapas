@@ -52,13 +52,23 @@ export function dayItems(jobs: JobView[], now = new Date()): DayItem[] {
   return items
 }
 
-/** The status word at the end of a row. */
-export const STATUS_LABEL: Record<DayStatus, string> = {
-  done: 'Done',
-  failed: 'Failed',
-  running: 'Running',
+/** The status at the end of a row, for the runs that need one: the next, one going now, and one that failed (shown as a pill). */
+export const STATUS_LABEL: Partial<Record<DayStatus, string>> = {
   next: 'Next',
-  later: 'Later',
+  running: 'Running',
+  failed: 'Failed',
+}
+
+/**
+ * Where to scroll a list so a row shows in full, or undefined when it does
+ * already. The last `fade` of the view is under the list's fade, so a row
+ * there counts as out of view. Rows and view are in the list's own pixels.
+ */
+export function scrollToShow(row: { top: number; bottom: number }, view: { scrollTop: number; height: number }, fade = 0): number | undefined {
+  if (row.top < view.scrollTop) return row.top
+  const end = view.scrollTop + view.height - fade
+  if (row.bottom > end) return row.bottom - view.height + fade
+  return undefined
 }
 
 /** The row to open first: the next run, else the one running, else the latest. */
