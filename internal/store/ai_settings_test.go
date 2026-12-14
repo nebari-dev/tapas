@@ -60,3 +60,54 @@ func TestAISettingsPutGetReset(t *testing.T) {
 		t.Fatalf("audit = %v, want %v", got, want)
 	}
 }
+
+// The chat's models an admin set are one row apart from the provider's
+// settings: each write replaces it, a reset removes it, and both are
+// audited with the lists' names, never their values.
+func TestAIAgentModelsPutGetReset(t *testing.T) {
+	t.Parallel()
+	s := storetest.New(t)
+	admin := model.Actor{Person: "admin-1"}
+	if _, err := s.AIAgentModels().Get(ctx); !errors.Is(err, store.ErrNotFound) {
+		t.Fatalf("Get before Put = %v, want ErrNotFound", err)
+	}
+	in := store.AIAgentModels{Model: "vendor/a", Models: []string{"vendor/b", "vendor/c"}, ImageModels: []string{"vendor/a"}}
+	if err := s.AIAgentModels().Put(ctx, admin, in, []string{"model", "models", "imageModels"}); err != nil {
+		t.Fatal(err)
+	}
+	got, err := s.AIAgentModels().Get(ctx)
+	if err != nil || got.Model != "vendor/a" || strings.Join(got.Models, ",") != "vendor/b,vendor/c" || strings.Join(got.ImageModels, ",") != "vendor/a" || got.Rev == "" || got.UpdatedAt.IsZero() {
+		t.Fatalf("Get = %+v, %v", got, err)
+	}
+	// No other models and none that take images read back as empty lists.
+	if err := s.AIAgentModels().Put(ctx, admin, store.AIAgentModels{Model: "vendor/a"}, []string{"models", "imageModels"}); err != nil {
+		t.Fatal(err)
+	}
+	again, err := s.AIAgentModels().Get(ctx)
+	if err != nil || len(again.Models) != 0 || len(again.ImageModels) != 0 || again.Rev == got.Rev {
+		t.Fatalf("second Get = %+v, %v", again, err)
+	}
+	if err := s.AIAgentModels().Reset(ctx, admin); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.AIAgentModels().Get(ctx); !errors.Is(err, store.ErrNotFound) {
+		t.Fatalf("Get after Reset = %v", err)
+	}
+	if err := s.AIAgentModels().Reset(ctx, admin); err != nil {
+		t.Fatal(err)
+	}
+	events, err := s.Audit().List(ctx, 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var actions []string
+	for _, e := range events {
+		if e.ObjectKind != "settings" || e.ObjectName != "ai-models" || strings.Contains(string(e.Detail), "vendor/") {
+			t.Fatalf("event %+v", e)
+		}
+		actions = append(actions, e.Action)
+	}
+	if strings.Join(actions, " ") != "ai.models.reset ai.models.update ai.models.update" {
+		t.Fatalf("audit = %v", actions)
+	}
+}

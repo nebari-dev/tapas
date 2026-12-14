@@ -1,4 +1,4 @@
-import { Link2, Unlink } from 'lucide-react'
+import { Link2, RefreshCw, Unlink } from 'lucide-react'
 import { useRef, useState } from 'react'
 import type { MyConnector } from '../../api'
 import { Banner } from '../../components/Banner'
@@ -8,7 +8,8 @@ import { Confirm } from '../../components/Confirm'
 import { EmptyState } from '../../components/EmptyState'
 import { ConnectorLogo } from '../../components/KindLogo'
 import { ApiError, problemText } from '../../lib/http'
-import { useConnectAccount, useDisconnectAccount, useMyConnectors } from '../../lib/queries'
+import { useCheckConnection, useConnectAccount, useDisconnectAccount, useMyConnectors } from '../../lib/queries'
+import { SettingsPage } from './SettingsPage'
 
 /** "2 Nov 2026". */
 function day(iso: string): string {
@@ -16,11 +17,33 @@ function day(iso: string): string {
   return Number.isNaN(d.getTime()) ? iso : new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }).format(d)
 }
 
-/** What the person sees as the connection's state, and its tone. */
-function statusOf(c: MyConnector): { text: string; tone: 'ok' | 'warn' | 'off' } {
-  if (!c.connected) return { text: 'Not connected', tone: 'off' }
-  if (c.status === 'needs_reauth') return { text: 'Needs reconnecting: the service no longer accepts it', tone: 'warn' }
-  return { text: c.connectedAt ? `Connected since ${day(c.connectedAt)}` : 'Connected', tone: 'ok' }
+/** "2 Nov 2026, 14:03" on the reader's clock. */
+function dayTime(iso: string): string {
+  const d = new Date(iso)
+  const f = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
+  return Number.isNaN(d.getTime()) ? iso : f.format(d)
+}
+
+type Status = { text: string; tone: 'ok' | 'warn' | 'off'; action?: 'connect' | 'reconnect' }
+
+/** What the person sees as the connection's state, its tone, and the button that fixes it. */
+function statusOf(c: MyConnector): Status {
+  switch (c.state) {
+    case 'not_connected':
+      return { text: 'Not connected', tone: 'off', action: 'connect' }
+    case 'connected': {
+      const since = c.stateSince ?? c.connectedAt
+      return { text: since ? `Connected since ${day(since)}` : 'Connected', tone: 'ok' }
+    }
+    case 'needs_reconnect':
+      return { text: 'Needs reconnecting: the service no longer accepts it', tone: 'warn', action: 'reconnect' }
+    case 'settings_changed':
+      return { text: "Needs reconnecting: the connector's settings changed since you connected", tone: 'warn', action: 'reconnect' }
+    case 'unavailable': {
+      const tried = c.stateSince ? `. Last tried ${dayTime(c.stateSince)}` : ''
+      return { text: `Not working right now: the service did not answer${tried}`, tone: 'warn' }
+    }
+  }
 }
 
 /** "Tools: a, b; c asks you first", with each tool's name as the connector's server calls it. */
@@ -37,6 +60,7 @@ function toolsLine(c: MyConnector): string {
 function ConnectionRow({ c, onError }: { c: MyConnector; onError: (msg: string) => void }) {
   const connect = useConnectAccount()
   const disconnect = useDisconnectAccount()
+  const check = useCheckConnection()
   const [asking, setAsking] = useState(false)
   const btn = useRef<HTMLButtonElement>(null)
   const st = statusOf(c)
@@ -55,20 +79,35 @@ function ConnectionRow({ c, onError }: { c: MyConnector; onError: (msg: string) 
       </div>
       <div className="con-row-act row">
         {c.connected && (
+          <Button
+            size="sm"
+            variant="ghost"
+            icon={RefreshCw}
+            aria-label={`Check ${c.name}`}
+            disabled={check.isPending}
+            onClick={() => {
+              onError('')
+              check.mutate(c.id, { onError: (err) => onError(problemText(err)) })
+            }}
+          >
+            Check
+          </Button>
+        )}
+        {c.connected && (
           <Button ref={btn} size="sm" variant="ghost" icon={Unlink} aria-label={`Disconnect ${c.name}`} onClick={() => setAsking(true)}>
             Disconnect
           </Button>
         )}
-        {(!c.connected || c.status === 'needs_reauth') && (
+        {st.action && (
           <Button
             size="sm"
-            variant={c.connected ? 'primary' : undefined}
+            variant={st.action === 'reconnect' ? 'primary' : undefined}
             icon={Link2}
-            aria-label={`${c.connected ? 'Reconnect' : 'Connect'} ${c.name}`}
+            aria-label={`${st.action === 'reconnect' ? 'Reconnect' : 'Connect'} ${c.name}`}
             disabled={connect.isPending}
             onClick={go}
           >
-            {c.connected ? 'Reconnect' : 'Connect'}
+            {st.action === 'reconnect' ? 'Reconnect' : 'Connect'}
           </Button>
         )}
       </div>
@@ -101,37 +140,28 @@ export function Connections() {
   const [error, setError] = useState('')
   const list = q.data ?? []
   return (
-    <section className="section" aria-label="Connected accounts">
-      <div className="section-head tok-head">
-        <p className="sub tok-intro">
-          Connect your accounts at other services so your agents can use them as you, through Tapas. Agents never see your password or
-          token, and anything that changes something waits for you to approve it.
-        </p>
-      </div>
-      {error && (
-        <div className="section-sm">
-          <Banner tone="err" title={error} />
-        </div>
+    <SettingsPage
+      label="Connected accounts"
+      intro="Connect your accounts at other services so your agents can use them as you, through Tapas. Agents never see your password or token, and anything that changes something waits for you to approve it."
+    >
+      {error && <Banner tone="err" title={error} />}
+      {isOff(q.error) ? (
+        <EmptyState title="Connectors are not turned on" body="An admin turns them on for this platform. Then the services you may use show here to connect." />
+      ) : q.isError ? (
+        <Banner tone="err" title={problemText(q.error)} />
+      ) : q.isPending ? (
+        <div className="muted">Loading</div>
+      ) : list.length === 0 ? (
+        <EmptyState title="No connectors yet" body="When an admin adds a service you may use, such as Slack or GitHub, it shows here to connect." />
+      ) : (
+        <Card>
+          <ul className="con-list" aria-label="Connected accounts">
+            {list.map((c) => (
+              <ConnectionRow key={c.id} c={c} onError={setError} />
+            ))}
+          </ul>
+        </Card>
       )}
-      <div className="section-sm">
-        {isOff(q.error) ? (
-          <EmptyState title="Connectors are not turned on" body="An admin turns them on for this platform. Then the services you may use show here to connect." />
-        ) : q.isError ? (
-          <Banner tone="err" title={problemText(q.error)} />
-        ) : q.isPending ? (
-          <div className="muted">Loading</div>
-        ) : list.length === 0 ? (
-          <EmptyState title="No connectors yet" body="When an admin adds a service you may use, such as Slack or GitHub, it shows here to connect." />
-        ) : (
-          <Card>
-            <ul className="con-list" aria-label="Connected accounts">
-              {list.map((c) => (
-                <ConnectionRow key={c.id} c={c} onError={setError} />
-              ))}
-            </ul>
-          </Card>
-        )}
-      </div>
-    </section>
+    </SettingsPage>
   )
 }

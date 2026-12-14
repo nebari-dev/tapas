@@ -316,6 +316,124 @@ describe('Connectors (admin)', () => {
     await vi.waitFor(() => expect(screen.queryByRole('form', { name: 'Wiki' })).toBeNull())
   })
 
+  it('asks for the client secret again when the client id or the address changes, as the server requires', async () => {
+    api({})
+    renderApp('/settings/connectors')
+    await userEvent.click(await screen.findByRole('button', { name: 'Edit Team chat' }))
+    const form = await screen.findByRole('form', { name: 'Team chat' })
+    const secret = within(form).getByLabelText('OAuth client secret') as HTMLInputElement
+    expect(secret.required).toBe(false)
+    const id = within(form).getByLabelText('OAuth client id')
+    await userEvent.type(id, '-new')
+    expect(within(form).queryByText(/Leave this empty to keep it/)).toBeNull()
+    expect(within(form).getByText(/Paste the client secret again/)).toBeTruthy()
+    expect(secret.required).toBe(true)
+    // Back to the stored client: the stored secret is kept again.
+    await userEvent.clear(id)
+    await userEvent.type(id, 'client-1')
+    expect(within(form).getByText(/Leave this empty to keep it/)).toBeTruthy()
+    expect(secret.required).toBe(false)
+    // Emptying the client id drops the secret, so none is needed.
+    await userEvent.clear(id)
+    expect(secret.required).toBe(false)
+    await userEvent.type(id, 'client-1')
+    const url = within(form).getByLabelText('Address of the MCP server')
+    await userEvent.type(url, '/v2')
+    expect(within(form).getByText(/Paste the client secret again/)).toBeTruthy()
+    expect(secret.required).toBe(true)
+  })
+
+  it('says an emptied client id removes the stored secret', async () => {
+    api({})
+    renderApp('/settings/connectors')
+    await userEvent.click(await screen.findByRole('button', { name: 'Edit Team chat' }))
+    const form = await screen.findByRole('form', { name: 'Team chat' })
+    await userEvent.clear(within(form).getByLabelText('OAuth client id'))
+    expect(within(form).queryByText(/Leave this empty to keep it/)).toBeNull()
+    expect(within(form).getByText(/stored secret is removed/)).toBeTruthy()
+  })
+
+  it('does not ask for the secret of a client Tapas registered itself when the address changes', async () => {
+    const dyn = { ...chat, oauth: { ...chat.oauth, registration: 'dynamic' } }
+    api({ 'GET /api/admin/connectors': { body: { items: [dyn, wiki] } } })
+    renderApp('/settings/connectors')
+    await userEvent.click(await screen.findByRole('button', { name: 'Edit Team chat' }))
+    const form = await screen.findByRole('form', { name: 'Team chat' })
+    const secret = within(form).getByLabelText('OAuth client secret') as HTMLInputElement
+    await userEvent.type(within(form).getByLabelText('Address of the MCP server'), '/v2')
+    expect(secret.required).toBe(false)
+    expect(within(form).queryByText(/Paste the client secret again/)).toBeNull()
+  })
+
+  it('says when the vendor rejected the OAuth client at a sign-in', async () => {
+    const rejected = { ...chat, oauth: { ...chat.oauth, clientStatus: 'rejected' } }
+    api({ 'GET /api/admin/connectors': { body: { items: [rejected, wiki] } } })
+    renderApp('/settings/connectors')
+    const list = await screen.findByRole('table', { name: 'Connectors' })
+    expect(within(list).getAllByRole('row')[1].textContent).toContain('OAuth client rejected by the vendor')
+    await userEvent.click(screen.getByRole('button', { name: 'Edit Team chat' }))
+    const form = await screen.findByRole('form', { name: 'Team chat' })
+    expect(within(form).getByText(/The vendor rejected this client id and secret at a sign-in/)).toBeTruthy()
+  })
+
+  it('says the client could not be checked only when the server says this save checked it', async () => {
+    // The first save sends a new secret but the server asked nothing (no
+    // checker); the second only renames but the server asked the vendor.
+    const answer = (clientChecked: boolean) => (c: Call) => ({
+      body: { ...chat, ...(c.body as object), rev: 'r-2', oauth: { ...chat.oauth, clientStatus: 'unverified' }, clientChecked },
+    })
+    const m = api({ 'PUT /api/admin/connectors/c-1': [answer(false), answer(true)] })
+    renderApp('/settings/connectors')
+    await userEvent.click(await screen.findByRole('button', { name: 'Edit Team chat' }))
+    let form = await screen.findByRole('form', { name: 'Team chat' })
+    await userEvent.type(within(form).getByLabelText('OAuth client secret'), 'secret-2')
+    await userEvent.click(within(form).getByRole('button', { name: 'Save' }))
+    await vi.waitFor(() => expect(m.count('PUT', '/api/admin/connectors/c-1')).toBe(1))
+    await vi.waitFor(() => expect(screen.queryByRole('form', { name: 'Team chat' })).toBeNull())
+    expect(screen.queryByText(/could not be asked/)).toBeNull()
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Edit Team chat' }))
+    form = await screen.findByRole('form', { name: 'Team chat' })
+    await userEvent.type(within(form).getByLabelText('Name'), ' 2')
+    await userEvent.click(within(form).getByRole('button', { name: 'Save' }))
+    await vi.waitFor(() => expect(m.count('PUT', '/api/admin/connectors/c-1')).toBe(2))
+    expect((await screen.findByRole('status', { name: /could not be asked/ })).textContent).toContain('Saved')
+  })
+
+  it('says a public client saved on after its sign-in server moved could not be checked', async () => {
+    const moved = { ...chat, oauth: { ...chat.oauth, secretStored: false, issuer: 'https://idp.example.org', serverMoved: true } }
+    api({
+      'GET /api/admin/connectors': { body: { items: [moved, wiki] } },
+      'PUT /api/admin/connectors/c-1': (c: Call) => ({
+        body: { ...moved, ...(c.body as object), rev: 'r-2', oauth: { ...chat.oauth, secretStored: false, clientStatus: 'unverified' }, clientChecked: true },
+      }),
+    })
+    renderApp('/settings/connectors')
+    await userEvent.click(await screen.findByRole('button', { name: 'Edit Team chat' }))
+    const form = await screen.findByRole('form', { name: 'Team chat' })
+    await userEvent.click(within(form).getByRole('button', { name: 'Save' }))
+    expect(await screen.findByRole('status', { name: /could not be asked/ })).toBeTruthy()
+  })
+
+  it('shows a refused save at the top of the form as well as under the field', async () => {
+    const msg = 'The address, the OAuth endpoints, the client or the server\'s authorization server changed, so paste the client secret again.'
+    api({
+      'PUT /api/admin/connectors/c-1': {
+        status: 422,
+        body: { title: 'Invalid', status: 422, errors: [{ location: 'body.oauth.clientSecret', message: msg }] },
+      },
+    })
+    renderApp('/settings/connectors')
+    await userEvent.click(await screen.findByRole('button', { name: 'Edit Team chat' }))
+    const form = await screen.findByRole('form', { name: 'Team chat' })
+    await userEvent.type(within(form).getByLabelText('OAuth client id'), '-new')
+    await userEvent.click(within(form).getByRole('button', { name: 'Save' }))
+    const alert = await within(form).findByRole('alert')
+    expect(alert.textContent).toContain('Not saved')
+    expect(alert.textContent).toContain(msg)
+    expect(within(form).getAllByText(msg)).toHaveLength(2)
+  })
+
   it('says someone else saved first, and reloads the connector', async () => {
     const changed = { ...chat, rev: 'r-2', name: 'Chat by bob' }
     const m = api({

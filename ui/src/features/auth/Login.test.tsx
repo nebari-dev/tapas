@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { location, mockApi, renderApp } from '../../test/api'
 import { REASONS } from '../../test/fixtures'
-import { applyBrand } from '../../lib/brand'
+import { applyBrand, DEFAULT_BRAND } from '../../lib/brand'
 
 afterEach(() => vi.unstubAllGlobals())
 
@@ -28,6 +28,16 @@ async function signIn(user = 'alice', pass = 'pw-1') {
 }
 
 describe('Login', () => {
+  it('shows only the short built-in name, PowerShift, without Intelligence Hub', async () => {
+    applyBrand(DEFAULT_BRAND)
+    mockApi(options)
+    renderApp('/login')
+    await screen.findByLabelText('Username')
+    const card = document.querySelector('.login-card .brand') as HTMLElement
+    expect(card.textContent).toBe('PowerShift')
+    expect(document.body.textContent).not.toContain('Intelligence Hub')
+  })
+
   it('shows the configured name and logo above the form', async () => {
     applyBrand({ name: 'Acme Lab', logoLight: '/branding/logo-light?v=1' })
     mockApi(options)

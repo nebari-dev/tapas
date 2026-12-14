@@ -186,6 +186,9 @@ type Config struct {
 	ChatOff bool
 	// ChatStartOnHome is chat.startOnHome: Home starts a stopped chat app.
 	ChatStartOnHome bool
+	// ChatUploadBytes is chat.uploadBytes: the most one file uploaded in the
+	// chat may be. Zero is the default.
+	ChatUploadBytes int64
 	// AppAddr is where an app's server listens, for the chat routes; nil
 	// means the Executor's Addr (tests set their own).
 	AppAddr func(ctx context.Context, ref workload.Ref, port int32) (string, error)
@@ -251,6 +254,10 @@ type Config struct {
 	// ConnectorPolicy is the rules every connector call is checked against;
 	// nil denies every connector call.
 	ConnectorPolicy policy.Checker
+	// JobPlans is connectors.jobs.enabled: coding agents may propose, and
+	// owners approve, plans for jobs that call connectors (Q88). False
+	// refuses both; jobs approved already keep running.
+	JobPlans bool
 	// JobPolicy decides a job's connector calls by the job's own rules; nil
 	// (a binary built with the tag local, or connectors off) denies every
 	// job call that has rules.
@@ -398,7 +405,7 @@ func NewServer(cfg Config) *Server {
 		People: cfg.People, Sharing: cfg.Sharing, StaleAfter: cfg.StaleAfter,
 		Streams: logStreams, ThumbnailDecodes: limits.ThumbnailDecodes, Agent: cfg.Agent,
 		ExtraActions: slices.Concat(connectorActions(cb, cfg.Roles, agentTokensOf(cfg)),
-			jobActions(cb, cfg.Roles, jobsAPI, runsOnKubernetes(cfg.Runs), ratelimit.NewBuckets())),
+			jobActions(cb, cfg.Roles, jobsAPI, runsOnKubernetes(cfg.Runs), cfg.JobPlans, ratelimit.NewBuckets())),
 	})
 	ws.Register(api)
 	(&secrets.API{DB: cfg.Store, Roles: cfg.Roles}).Register(api)
@@ -414,7 +421,15 @@ func NewServer(cfg Config) *Server {
 	if chatAddr == nil && cfg.Executor != nil {
 		chatAddr = cfg.Executor.Addr
 	}
-	(&chat.API{DB: cfg.Store, Off: cfg.ChatOff, StartOnHome: cfg.ChatStartOnHome, Roles: cfg.Roles, Addr: chatAddr, Activity: cfg.Activity, Streams: logStreams, Models: cfg.Agent.Models}).Register(api)
+	var chatHomes chat.Homes
+	if cfg.Homes != nil {
+		chatHomes = cfg.Homes
+	}
+	(&chat.API{
+		DB: cfg.Store, Off: cfg.ChatOff, StartOnHome: cfg.ChatStartOnHome, Roles: cfg.Roles, Addr: chatAddr, Activity: cfg.Activity, Streams: logStreams, Models: cfg.Agent.Models,
+		Homes: chatHomes, Usage: cfg.Usage, Namespaces: nss, UploadLimit: cfg.ChatUploadBytes, UploadReadTimeout: limits.UploadReadTimeout.Duration,
+		RequestCap: requestCap(cfg.AgentModel), Frames: framesOn(cfg),
+	}).Register(api)
 	st := &storage.API{
 		DB: cfg.Store, Spec: cfg.Storage, Cluster: cfg.Cluster, Sizes: cfg.Sizes, Namespaces: nss, Roles: cfg.Roles,
 		Usage: cfg.Usage, Groups: cfg.Groups, Now: now, Upload: files.UploadLimits{Bytes: limits.UploadBytes, Entries: limits.UploadFiles}, UploadReadTimeout: limits.UploadReadTimeout.Duration,
@@ -765,4 +780,13 @@ func agentTokensOf(cfg Config) serviceTokens {
 		return nil
 	}
 	return cfg.AgentTokens
+}
+
+// requestCap is the most one request to the agents' model may be, or zero
+// when the gateway serves no such model.
+func requestCap(p *agentproxy.Proxy) int64 {
+	if p == nil {
+		return 0
+	}
+	return p.MaxRequestBytes
 }

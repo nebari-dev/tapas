@@ -12,6 +12,9 @@
 #                      scripts/build/images.sh): each is built only when its inputs
 #                      change, and k3s pulls only new layers.
 #   kind               a kind cluster; images are built and loaded with kind load.
+#                      Coding agents' plans for jobs that call connectors
+#                      (config.connectors.jobs.enabled, off by default) are on,
+#                      for the job connector e2e tests.
 # One checkout runs one of them at a time (they use the same host ports).
 #
 # JAVO_KEYCLOAK=1 deploys the dev Keycloak (the OIDC, sharing and custom
@@ -35,6 +38,8 @@
 # JAVO_E2E_GIT=1 also starts the hermetic Git side of the e2e tests
 # (scripts/test/e2e-git-up.sh: Gitea, a fake GitHub pull request list, and DNS that
 # sends github.com to Gitea) and turns on source.gitConfig and previews.
+# Every kind install, with or without JAVO_E2E_GIT, also gets a fake connector
+# (test/e2e/fakeconnector) and turns connectors on with its host allowed.
 # JAVO_E2E_S3=1 also starts the S3-compatible bucket of the backup restore
 # drill (scripts/test/e2e-s3-up.sh) and turns on backupTarget with home backups
 # every minute.
@@ -101,7 +106,7 @@ preflight_colima() {
 }
 
 # kind_up: the kind cluster with this checkout's ports, the images built and
-# loaded; sets image_args.
+# loaded; sets image_args and kind_args.
 kind_up() {
   step "kind cluster $cluster (host ports $JAVO_HTTP_PORT and $JAVO_KEYCLOAK_PORT)"
   if compose_exists; then
@@ -145,6 +150,7 @@ kind_up() {
   # Same tag after a rebuild: --restart so pods pick up the freshly loaded image.
   restart=(--restart)
   image_args=(--set image.repository=javo --set image.tag=dev)
+  kind_args=(--set config.connectors.jobs.enabled=true)
   keycloak=1
 }
 
@@ -206,6 +212,20 @@ if [ "${JAVO_E2E_GIT:-}" = 1 ]; then
   JAVO_CLUSTER="$provider" scripts/test/e2e-git-up.sh
 fi
 
+if [ "$provider" = kind ]; then
+  # The fake connector of the job connector tests: an OAuth connector served
+  # from connectorstest's test binary, in namespace javo-e2e. Connectors are
+  # on below with its host allowed.
+  step "fake connector"
+  docker build -f test/e2e/fakeconnector/Dockerfile -t javo-fakeconnector:dev .
+  kind load docker-image --name "$cluster" javo-fakeconnector:dev
+  kc create namespace javo-e2e --dry-run=client -o yaml | kc apply -f -
+  kc apply -f test/e2e/manifests/fakeconnector.yaml
+  # The same image tag after a rebuild: restart so the pod runs the new image.
+  kc -n javo-e2e rollout restart deploy/fakeconnector
+  kc -n javo-e2e rollout status deploy/fakeconnector --timeout=240s
+fi
+
 # Browsers use the host ports, so the URLs are set here rather than in
 # deploy/dev/values.yaml. The gateway reaches the issuer's host through the
 # Keycloak Service.
@@ -232,6 +252,14 @@ if [ "${JAVO_E2E_GIT:-}" = 1 ]; then
   db_args+=(--set source.gitConfig=http.sslVerify:false
     --set source.previews.enabled=true --set source.previews.pollInterval=30s
     --set source.previews.github.apiURL=http://fakegithub.javo-e2e.svc:8080/)
+fi
+if [ "$provider" = kind ]; then
+  # Connectors on, for the job connector tests: the fake connector step
+  # above (test/e2e/fakeconnector) is an allowed host, and one
+  # rules file decides the calls.
+  db_args+=(--set config.connectors.enabled=true
+    --set-json 'config.connectors.internalHosts=["fakeconnector.javo-e2e.svc"]'
+    --set-file 'connectorPolicy.rules.email\.rego=deploy/policy/examples/email.rego')
 fi
 if [ "${JAVO_E2E_S3:-}" = 1 ]; then
   step "S3 bucket for the backup drill"
@@ -278,7 +306,7 @@ fi
 
 step "helm upgrade --install"
 scripts/install/install-chart.sh deploy/helm/javo "$ns" ${restart[@]+"${restart[@]}"} -f deploy/dev/values.yaml "${image_args[@]}" \
-  "${url_args[@]}" "${db_args[@]}" ${frames_args[@]+"${frames_args[@]}"} --force-conflicts --wait --timeout 3m
+  "${url_args[@]}" "${db_args[@]}" ${frames_args[@]+"${frames_args[@]}"} ${kind_args[@]+"${kind_args[@]}"} --force-conflicts --wait --timeout 3m
 
 step "wait for gateway"
 scripts/install/wait-healthz.sh "http://localhost:$JAVO_HTTP_PORT/healthz" "$ns"

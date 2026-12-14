@@ -316,6 +316,26 @@ func TestChatStartsOnHomeUnlessTurnedOff(t *testing.T) {
 	}
 }
 
+// A file uploaded to the chat may be 25 MiB unless chat.uploadBytes says
+// otherwise; it must be at least one byte.
+func TestChatUploadLimit(t *testing.T) {
+	for yaml, want := range map[string]int64{
+		"auth:\n  local:\n    enabled: true\n":                             25 << 20,
+		"auth:\n  local:\n    enabled: true\nchat:\n  uploadBytes: 1024\n": 1024,
+	} {
+		p, err := load(t, yaml)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := p.Chat.UploadLimit(); got != want {
+			t.Errorf("%q: upload limit %d, want %d", yaml, got, want)
+		}
+	}
+	if _, err := load(t, "auth:\n  local:\n    enabled: true\nchat:\n  uploadBytes: -1\n"); err == nil || !strings.Contains(err.Error(), "chat.uploadBytes") {
+		t.Errorf("err = %v", err)
+	}
+}
+
 func TestLoadReadsAPILimitsWithSafeDefaults(t *testing.T) {
 	p, err := load(t, "auth:\n  local:\n    enabled: true\napi:\n  limits:\n    streamsPerPerson: 3\n    thumbnailDecodes: 2\n    bodyReadTimeout: 15s\n    uploadBytes: 1048576\n    uploadFiles: 50\n    uploadReadTimeout: 30m\n")
 	if err != nil {
@@ -974,6 +994,36 @@ func TestConnectorsAreOffByDefaultAndNeedAPublicURLAndMCP(t *testing.T) {
 	}
 }
 
+// Coding agents' plans for jobs that call connectors are off by default
+// (Q88) and on only when set; set with connectors off, it loads and changes
+// nothing (the action says connectors are off).
+func TestJobConnectorPlansAreOffByDefault(t *testing.T) {
+	const on = "auth:\n  local:\n    enabled: true\nurls:\n  uiHost: tapas.example.org\nmcp:\n  enabled: true\n" +
+		"connectors:\n  enabled: true\n  policy:\n    rulesDir: /etc/javo-policy\n"
+	tests := []struct {
+		name    string
+		yaml    string
+		enabled bool
+	}{
+		{name: "no connectors block is off", yaml: "auth:\n  local:\n    enabled: true\n"},
+		{name: "connectors on without jobs is off", yaml: on},
+		{name: "jobs set false is off", yaml: on + "  jobs:\n    enabled: false\n"},
+		{name: "jobs set true with connectors on is on", yaml: on + "  jobs:\n    enabled: true\n", enabled: true},
+		{name: "jobs set true with connectors off loads", yaml: "auth:\n  local:\n    enabled: true\nconnectors:\n  jobs:\n    enabled: true\n", enabled: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			p, err := load(t, tt.yaml)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if p.Connectors.Jobs.Enabled != tt.enabled {
+				t.Fatalf("connectors.jobs.enabled = %v, want %v", p.Connectors.Jobs.Enabled, tt.enabled)
+			}
+		})
+	}
+}
+
 func TestEnvironmentsLocation(t *testing.T) {
 	tests := []struct {
 		name     string
@@ -1157,5 +1207,82 @@ func TestMinTokenScopeRefusesConnectors(t *testing.T) {
 				t.Fatalf("err = %v, want it to name agentTokens.services[0].minTokenScope", err)
 			}
 		})
+	}
+}
+
+const personBase = oidcWithSecret
+const personTokens = "agentTokens:\n  enabled: true\n  services:\n    - {name: llm, audience: llm-gateway}\n"
+
+func personAI(identity, provider, baseURL, service, kmURL string) string {
+	s := "ai:\n  identity: " + identity + "\n  provider: " + provider + "\n"
+	if baseURL != "" {
+		s += "  baseURL: " + baseURL + "\n"
+	}
+	s += "  person:\n    service: " + service + "\n    keyManagerURL: " + kmURL + "\n"
+	return s
+}
+
+func TestLoadRejectsBadPersonModeConfig(t *testing.T) {
+	ok := personAI("person", "openai", "http://pack:8080/v1", "llm", "http://km:8080")
+	tests := []struct {
+		name string
+		yaml string
+		key  string
+	}{
+		{"unknown identity", personBase + personTokens + personAI("team", "openai", "http://pack/v1", "llm", "http://km"), "ai.identity"},
+		{"provider not openai", personBase + personTokens + personAI("person", "anthropic", "http://pack/v1", "llm", "http://km"), "ai.provider"},
+		{"no baseURL", personBase + personTokens + personAI("person", "openai", "", "llm", "http://km"), "ai.baseURL"},
+		{"agentTokens off", personBase + ok, "agentTokens.enabled"},
+		{"service not named", personBase + personTokens + personAI("person", "openai", "http://pack/v1", "nope", "http://km"), "ai.person.service"},
+		{"no service", personBase + personTokens + personAI("person", "openai", "http://pack/v1", `""`, "http://km"), "ai.person.service"},
+		{"no keyManagerURL", personBase + personTokens + personAI("person", "openai", "http://pack/v1", "llm", `""`), "ai.person.keyManagerURL"},
+		{"no scheme", personBase + personTokens + personAI("person", "openai", "http://pack/v1", "llm", "km:8080"), "ai.person.keyManagerURL"},
+		{"ftp", personBase + personTokens + personAI("person", "openai", "http://pack/v1", "llm", "ftp://km"), "ai.person.keyManagerURL"},
+		{"no host", personBase + personTokens + personAI("person", "openai", "http://pack/v1", "llm", "http://"), "ai.person.keyManagerURL"},
+		{"user", personBase + personTokens + personAI("person", "openai", "http://pack/v1", "llm", "http://u:hunter2@km"), "ai.person.keyManagerURL"},
+		{"query", personBase + personTokens + personAI("person", "openai", "http://pack/v1", "llm", "http://km/?t=hunter2"), "ai.person.keyManagerURL"},
+		{"fragment", personBase + personTokens + personAI("person", "openai", "http://pack/v1", "llm", "http://km/#hunter2"), "ai.person.keyManagerURL"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := load(t, tc.yaml)
+			if err == nil || !strings.Contains(err.Error(), tc.key) {
+				t.Fatalf("err = %v, want it to name %q", err, tc.key)
+			}
+			if strings.Contains(err.Error(), "hunter2") {
+				t.Fatalf("err = %v, must not echo a secret from the config", err)
+			}
+		})
+	}
+}
+
+func TestLoadAIIdentity(t *testing.T) {
+	tests := []struct {
+		name       string
+		yaml       string
+		wantPerson bool
+	}{
+		{"unset is shared (journey 10)", personBase, false},
+		{"empty is shared", personBase + "ai:\n  identity: \"\"\n", false},
+		{"shared", personBase + "ai:\n  identity: shared\n", false},
+		{"valid person", personBase + personTokens + personAI("person", "openai", "http://pack:8080/v1", "llm", "https://km.example.org/api"), true},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			p, err := load(t, tc.yaml)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := p.AI.PersonMode(); got != tc.wantPerson {
+				t.Fatalf("PersonMode() = %v, want %v", got, tc.wantPerson)
+			}
+		})
+	}
+	p, err := load(t, personBase+personTokens+personAI("person", "openai", "http://pack:8080/v1", "llm", "http://km")+"    hiddenModels: [text-embedding-3-small]\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p.AI.Person.Service != "llm" || p.AI.Person.KeyManagerURL != "http://km" || len(p.AI.Person.HiddenModels) != 1 {
+		t.Fatalf("person = %+v", p.AI.Person)
 	}
 }

@@ -65,6 +65,18 @@ const AgentApp = "app"
 // ID: the proposing agent was checked when the change was planned.
 const AgentApproval = "approval"
 
+// AgentSession is the kind of a request made for a person's own browser
+// session; it has no ID.
+const AgentSession = "session"
+
+// AgentToken is the kind of a request made for a person's own API token; it
+// has no ID.
+const AgentToken = "token"
+
+// AgentJob is the kind of a request made for a job; its ID is the job's
+// "namespace/name".
+const AgentJob = "job"
+
 // Agent is the coding agent a request came from. It is logged and
 // otherwise ignored.
 type Agent struct{ Kind, ID string }

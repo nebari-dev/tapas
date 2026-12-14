@@ -1,10 +1,11 @@
-import { CircleStop, Pause, Pencil, Play, RotateCcw, ScrollText } from 'lucide-react'
-import { useId, useState } from 'react'
-import { Link, useLocation, useParams } from 'react-router'
-import type { JobDetail as JobDetailData, RunView } from '../../api'
+import { CircleStop, Pause, Pencil, Play, RotateCcw, ScrollText, Trash2, Unplug } from 'lucide-react'
+import { useId, useRef, useState } from 'react'
+import { Link, useLocation, useNavigate, useParams } from 'react-router'
+import type { JobConnectorsView, JobDetail as JobDetailData, RunView } from '../../api'
 import { Banner } from '../../components/Banner'
 import { Button } from '../../components/Button'
 import { Card } from '../../components/Card'
+import { Confirm } from '../../components/Confirm'
 import { EnvironmentRow } from '../environments/EnvironmentCard'
 import { CodeBlock } from '../../components/CodeBlock'
 import { HOME_DIR } from '../../lib/homeLinks'
@@ -15,12 +16,14 @@ import { Pill } from '../../components/Pill'
 import { PartIcon } from '../../components/Section'
 import { JOB_ENV_HINT } from '../environments/EnvEditor'
 import { EnvSetting } from '../environments/EnvSetting'
+import { ConnectorGrant } from '../approvals/JobConnectorsPlan'
+import { useMe } from '../../lib/queries'
 import { choiceOf, SizeSetting } from '../sizes/SizeSetting'
 import { openFileUrl } from '../../lib/files'
 import { problemText } from '../../lib/http'
-import { cronText, duration, engineKind, outcomeLabel, outcomeStatus, when } from './format'
+import { cronText, duration, engineKind, outcomeLabel, outcomeStatus, when, whenUtc } from './format'
 import { NextRun } from './JobsList'
-import { isRunning, useEngines, useJob, useJobActions, useRunJob, useSetJobEnv, useSetJobSize } from './queries'
+import { isRunning, useDeleteJob, useEngines, useJob, useJobActions, useRemoveJobConnectors, useRunJob, useSetJobEnv, useSetJobSize } from './queries'
 import { RunLog } from './RunLog'
 import type { SizeChoice } from '../../lib/sizes'
 
@@ -193,6 +196,73 @@ function Details({ job, size }: { job: JobDetailData; size: SizePick }) {
   )
 }
 
+// Why an approval no longer holds, in words; the calls are refused until a new plan is approved.
+const VOID: Record<NonNullable<JobConnectorsView['voidReason']>, string> = {
+  'job-changed': 'The job was changed after its connector calls were approved.',
+  'tool-mode-changed': 'An admin changed a tool or connector this job calls after the approval.',
+  'owner-email-changed': "The owner's email address changed after the approval.",
+}
+
+/** The connector calls an approved plan lets the job make, read-only, with a button to take them away. */
+function Connectors({ job, grant }: { job: JobDetailData; grant: JobConnectorsView }) {
+  const me = useMe().data
+  const remove = useRemoveJobConnectors(job.name)
+  const [asking, setAsking] = useState(false)
+  const titleId = useId()
+  return (
+    <Card className="pad jc" role="region" aria-labelledby={titleId}>
+      <h2 className="label" id={titleId}>
+        Connector calls
+      </h2>
+      <ConnectorGrant calls={grant.calls ?? []} rules={grant.rules ?? []} examples={grant.examples ?? []} />
+      <div className="jc-foot">
+        <span>
+          Approved by {grant.approvedBy === me?.id ? 'you' : grant.approvedBy} on {whenUtc(grant.approvedAt)}. Runs make these calls as the job's owner.
+        </span>
+        <span className="grow" />
+        <Button size="sm" icon={Unplug} onClick={() => setAsking(true)}>
+          Remove connector access
+        </Button>
+      </div>
+      {asking && (
+        <Confirm
+          title={`Remove connector access from ${job.displayName}?`}
+          body="Its runs can no longer call any connector, and a run that tries fails. To give access back, an agent proposes the job again and you approve it."
+          confirm="Remove access"
+          cancel="Keep access"
+          icon={Unplug}
+          danger
+          busy={remove.isPending}
+          error={remove.error}
+          onConfirm={() => remove.mutate(undefined, { onSuccess: () => setAsking(false) })}
+          onCancel={() => {
+            remove.reset()
+            setAsking(false)
+          }}
+        />
+      )}
+    </Card>
+  )
+}
+
+/** The question before a job is deleted; onDeleted runs once it is gone. */
+function ConfirmDeleteJob({ job, onCancel, onDeleted }: { job: JobDetailData; onCancel: () => void; onDeleted: () => void }) {
+  const del = useDeleteJob(job.name)
+  return (
+    <Confirm
+      title={`Delete ${job.displayName}?`}
+      body="The job and its schedule go away, and a run that is going stops. Its run folders in your home folder are kept."
+      confirm="Delete"
+      icon={Trash2}
+      danger
+      busy={del.isPending}
+      error={del.isError ? del.error : undefined}
+      onConfirm={() => del.mutate(undefined, { onSuccess: onDeleted })}
+      onCancel={onCancel}
+    />
+  )
+}
+
 export function JobDetail() {
   const { name = '' } = useParams()
   const q = useJob(name)
@@ -205,6 +275,9 @@ export function JobDetail() {
   const [confirmResume, setConfirmResume] = useState(false)
   const [pickedSize, setPickedSize] = useState<SizeChoice | null>(null)
   const [revealSize, setRevealSize] = useState(0)
+  const [confirmDelete, setConfirmDelete] = useState(false)
+  const deleteBtn = useRef<HTMLButtonElement>(null)
+  const navigate = useNavigate()
   const job = q.data
 
   if (q.isError) {
@@ -264,10 +337,23 @@ export function JobDetail() {
               <Pencil size={16} aria-hidden="true" />
               Edit
             </Link>
+            <Button ref={deleteBtn} variant="ghost" icon={Trash2} onClick={() => setConfirmDelete(true)}>
+              Delete
+            </Button>
           </div>
           {err && <span className="errmsg">{problemText(err)}</span>}
         </div>
       </div>
+      {confirmDelete && (
+        <ConfirmDeleteJob
+          job={job}
+          onDeleted={() => navigate('/jobs')}
+          onCancel={() => {
+            setConfirmDelete(false)
+            deleteBtn.current?.focus()
+          }}
+        />
+      )}
 
       <div className="stack section">
         {startError && <Banner tone="err" title="The first run did not start">{startError}</Banner>}
@@ -286,6 +372,12 @@ export function JobDetail() {
               </>
             }
           />
+        )}
+        {job.connectors && !job.connectors.valid && (
+          <Banner tone="warn" title="This job's connector calls are refused">
+            {(job.connectors.voidReason && VOID[job.connectors.voidReason]) || 'The approval of its connector calls no longer holds.'} Each call fails its run until a new plan for the job is approved: ask
+            your coding agent to propose it again.
+          </Banner>
         )}
         {job.problem && (
           <FailureCard
@@ -379,6 +471,7 @@ export function JobDetail() {
           </div>
           <Details job={job} size={{ picked: pickedSize, setPicked: setPickedSize, reveal: revealSize }} />
         </div>
+        {job.connectors && <Connectors job={job} grant={job.connectors} />}
       </div>
     </>
   )

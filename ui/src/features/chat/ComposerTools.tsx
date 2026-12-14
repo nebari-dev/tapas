@@ -1,8 +1,9 @@
-// The controls along the foot of the chat's composer: files from the home
-// folder, the person's connected accounts, what pi remembers about them, the
-// model pi answers with, and voice input. The chat API takes text only, so a file goes as its path, which pi
-// can open: it works in the same home folder.
-import { Brain, ChevronDown, FileText, Mic, Plug, Plus, X } from 'lucide-react'
+// The controls along the foot of the chat's composer: files from the
+// computer or the home folder, the person's connected accounts, what pi
+// remembers about them, the model pi answers with, and voice input. A file
+// goes as its path in the home folder, which pi can open: it works there.
+// An upload is saved there first (uploads.ts).
+import { Brain, ChevronDown, FileText, FolderOpen, Mic, Plug, Plus, RotateCw, Upload, X } from 'lucide-react'
 import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { Link } from 'react-router'
@@ -24,24 +25,36 @@ import { ConnectorLogo } from '../../components/KindLogo'
 import { useAgentStatus } from '../ai/ai'
 import { setChatConnector, useConnectorsOff } from './connectors'
 import { pickChatModel, useChatModel } from './model'
+import { type ComposerFile, folderOf } from './uploads'
 
 // The file picker and its tree load the first time + is used.
 const HomePicker = lazy(() => import('../files/HomePicker').then((m) => ({ default: m.HomePicker })))
 
-/** The message with the chosen files listed after it, by their place in the home folder. */
-export function withFiles(text: string, files: string[]): string {
-  if (files.length === 0) return text
-  return `${text}\n\nFiles in my home folder:\n${files.map((f) => `- ${f}`).join('\n')}`
-}
-
-/** + : choose a file of the home folder to send with the message. */
-export function AttachButton({ onAdd }: { onAdd: (path: string) => void }) {
+/**
+ * + : upload files from the computer, or choose a file of the home folder,
+ * to send with the message. Files can also be dropped on the composer or
+ * pasted into it.
+ */
+export function AttachButton({ onAdd }: { onAdd: (path: string, size?: number) => void }) {
+  const { attachments } = usePromptInputController()
   const [open, setOpen] = useState(false)
   return (
     <>
-      <button type="button" className="composer-icon" aria-label="Add a file from your home folder" title="Add a file" onClick={() => setOpen(true)}>
-        <Plus size={16} aria-hidden="true" />
-      </button>
+      <DropdownMenu>
+        <DropdownMenuTrigger render={<button type="button" className="composer-icon" aria-label="Add files" title="Add files" />}>
+          <Plus size={16} aria-hidden="true" />
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="start" className="composer-menu composer-add">
+          <DropdownMenuItem onClick={() => attachments.openFileDialog()}>
+            <Upload size={14} aria-hidden="true" />
+            Upload from your computer
+          </DropdownMenuItem>
+          <DropdownMenuItem onClick={() => setOpen(true)}>
+            <FolderOpen size={14} aria-hidden="true" />
+            Choose from your home folder
+          </DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
       {/* On the page's body: inside the composer its overlay would sit under the sidebar. */}
       {open &&
         createPortal(
@@ -49,8 +62,8 @@ export function AttachButton({ onAdd }: { onAdd: (path: string) => void }) {
             <HomePicker
               extensions={[]}
               acceptReason="Any file of your home folder"
-              onChoose={(p) => {
-                onAdd(p)
+              onChoose={(p, size) => {
+                onAdd(p, size)
                 setOpen(false)
               }}
               onClose={() => setOpen(false)}
@@ -62,31 +75,46 @@ export function AttachButton({ onAdd }: { onAdd: (path: string) => void }) {
   )
 }
 
-/** The files going with the next message, each with a button to take it back. */
-export function Attachments({ files, onRemove }: { files: string[]; onRemove: (path: string) => void }) {
+/** What a file in the composer says under its name: how far its upload is, why it failed, or where it is. */
+function fileMeta(f: ComposerFile): string {
+  // A document's text is read once it is all sent: the answer waits for it.
+  if (f.state === 'uploading' && f.progress >= 1 && /\.(pdf|docx|xlsx)$/i.test(f.name)) return 'Reading its text'
+  if (f.state === 'uploading') return `Uploading ${Math.round(f.progress * 100)}%`
+  if (f.state === 'failed') return 'Did not upload'
+  return f.path ? folderOf(f.path) : 'Home folder'
+}
+
+/**
+ * The files going with the next message, each with a button to take it
+ * back. An upload shows its progress while it goes, or that it failed with
+ * a button to try again; the composer's note says why.
+ */
+export function Attachments({ files, onRemove, onRetry }: { files: ComposerFile[]; onRemove: (key: string) => void; onRetry: (key: string) => void }) {
   if (files.length === 0) return null
   return (
     <ul className="composer-files" aria-label="Files to send">
-      {files.map((f) => {
-        const name = f.split('/').pop() || f
-        const folder = f.includes('/') ? f.slice(0, f.lastIndexOf('/')) : 'Home folder'
-        return (
-          <li key={f} className="composer-file">
-            <span className="composer-file-icon" aria-hidden="true">
-              <FileText size={16} />
+      {files.map((f) => (
+        <li key={f.key} className={`composer-file ${f.state}`}>
+          <span className="composer-file-icon" aria-hidden="true">
+            <FileText size={16} />
+          </span>
+          <span className="composer-file-text">
+            <span className="composer-file-name" title={f.path ?? f.name}>
+              {f.name}
             </span>
-            <span className="composer-file-text">
-              <span className="composer-file-name" title={f}>
-                {name}
-              </span>
-              <span className="composer-file-meta">{folder}</span>
-            </span>
-            <button type="button" className="composer-file-remove" aria-label={`Remove ${name}`} onClick={() => onRemove(f)}>
-              <X size={14} aria-hidden="true" />
+            <span className="composer-file-meta">{fileMeta(f)}</span>
+            {f.state === 'uploading' && <progress className="composer-file-progress" value={f.progress} max={1} aria-label={`Uploading ${f.name}`} />}
+          </span>
+          {f.state === 'failed' && (
+            <button type="button" className="composer-file-remove" aria-label={`Upload ${f.name} again`} title="Try again" onClick={() => onRetry(f.key)}>
+              <RotateCw size={14} aria-hidden="true" />
             </button>
-          </li>
-        )
-      })}
+          )}
+          <button type="button" className="composer-file-remove" aria-label={`Remove ${f.name}`} onClick={() => onRemove(f.key)}>
+            <X size={14} aria-hidden="true" />
+          </button>
+        </li>
+      ))}
     </ul>
   )
 }
@@ -174,7 +202,7 @@ export function MemoryChip() {
           <DropdownMenuItem onClick={remember}>Remember something</DropdownMenuItem>
         </DropdownMenuGroup>
         <DropdownMenuSeparator />
-        <DropdownMenuItem render={<Link to="/settings/memories" />}>Manage memories</DropdownMenuItem>
+        <DropdownMenuItem render={<Link to="/settings/agent" />}>Manage memories</DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>
   )
@@ -235,7 +263,7 @@ export function ModelChip() {
           <DropdownMenuItem disabled>{model}</DropdownMenuItem>
         </DropdownMenuGroup>
         <DropdownMenuSeparator />
-        <DropdownMenuItem render={<Link to="/settings/secrets" />}>Change the model in Settings</DropdownMenuItem>
+        <DropdownMenuItem render={<Link to="/settings/agent" />}>Change the model in Settings</DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>
   )

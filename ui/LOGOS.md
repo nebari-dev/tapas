@@ -43,7 +43,9 @@ Dash cryptocurrency, not Plotly Dash; it has no Visual Studio Code icon.
 `ConnectorLogo` in `src/components/KindLogo.tsx` maps each connector catalogue id (internal/connectors/catalog) to a logo.
 The full-colour files are copied verbatim from gilbarbara/logos (CC0 1.0) at commit
 `875d71c5a8e4aa90a33f8b3ea15b8945de9cc183`. It has only HubSpot's wordmark, so HubSpot's sprocket comes from
-Simple Icons as above; it has no Greenhouse mark, so Greenhouse's comes from Simple Icons too. A custom connector gets the Lucide `plug` icon.
+Simple Icons as above; it has no Greenhouse mark, so Greenhouse's comes from Simple Icons too. Neither gilbarbara/logos nor
+Simple Icons has Apollo.io's mark (Simple Icons' `apollographql` is Apollo GraphQL, another company), so it comes
+from Apollo.io itself. A custom connector gets the Lucide `plug` icon.
 
 | Catalogue id | File | Source | License | Colour |
 |---|---|---|---|---|
@@ -55,6 +57,7 @@ Simple Icons as above; it has no Greenhouse mark, so Greenhouse's comes from Sim
 | google-calendar | googlecalendar.svg | https://github.com/gilbarbara/logos/blob/875d71c5a8e4aa90a33f8b3ea15b8945de9cc183/logos/google-calendar.svg | CC0 1.0 | own |
 | google-drive | googledrive.svg | https://github.com/gilbarbara/logos/blob/875d71c5a8e4aa90a33f8b3ea15b8945de9cc183/logos/google-drive.svg | CC0 1.0 | own |
 | greenhouse | greenhouse.svg | Simple Icons `greenhouse` (its data names Greenhouse's brand portal, https://brand.greenhouse.io/brand-portal/p/6, as the source) | CC0 1.0 | #24a47f |
+| apollo | apollo.svg | Apollo.io's own icon (6), https://www.apollo.io/icon.svg, fetched 2026-12-09, SHA-256 `a879057d70f90d0620da34b98a85c1de587b3eaa2c025e78cef5932cba3727ca` | Apollo.io trademark, no open license (6) | own |
 
 (1) The Voila icon colours its two paths through JupyterLab theme classes that do not apply outside JupyterLab.
 The vendored copy drops the `<style>` block and writes the light-theme colours (#268380, #f8e14b) as `fill`
@@ -75,3 +78,8 @@ the mark can be drawn in the text colour in light and dark mode. The shape is un
 (5) Harf ships its mark in two colourings, `harf-mark-ink.svg` (a light letter on a dark square) and
 `harf-mark-paper.svg` (the reverse). The ink one is copied verbatim and drawn in its own colours in light
 and dark mode.
+
+(6) Apollo.io's icon is the file its website names as its icon and its official MCP server's registry entry
+(https://github.com/apolloio/apollo-mcp-plugin/blob/e4fcd6fe211a20ad40f88e3778b5cd1db17b45e6/server.json) names
+as the server's icon. It is a 256 by 256 PNG wrapped in an SVG, copied verbatim. Apollo.io publishes no
+license for it and no brand kit; it is a trademark of Apollo.io, shown only to name the service.
