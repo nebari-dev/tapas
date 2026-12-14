@@ -19,6 +19,7 @@ Everything you do in Tapas happens in the web UI, and everything the web UI does
 - [Connected accounts](/using/connected-accounts/): your accounts at other services, and whether each connection works.
 - [API tokens and the API](/using/api/): scripts and agents acting as you.
 - [Deploy from your computer](/using/deploy-from-your-computer/): a coding agent uploads and runs the app in a folder.
+- [Approvals from apps](/using/approvals/): apps ask people to approve something, in steps, and learn the outcome.
 
 ## Your files
 
