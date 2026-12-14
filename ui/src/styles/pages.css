@@ -994,11 +994,10 @@ form[aria-label="Chat models"]{display:grid;gap:16px}
 .today-list::-webkit-scrollbar-thumb{background:var(--border-strong);border-radius:var(--radius-full)}
 .today-list::-webkit-scrollbar-track{background:transparent}
 @supports not selector(::-webkit-scrollbar){.today-list{scrollbar-width:thin;scrollbar-color:var(--border-strong) transparent}}
-/* A day row, as the UI kit's: no fill at rest, grey under the pointer, and a card with a brand bar when selected. */
-.today-row{position:relative;width:100%;height:var(--row-h);display:flex;align-items:flex-start;gap:12px;padding:16px;border:1px solid transparent;border-radius:var(--radius-md);background:transparent;color:inherit;font:inherit;text-align:left;cursor:pointer;transition:background var(--duration-fast) var(--ease-standard),border-color var(--duration-fast) var(--ease-standard),box-shadow var(--duration-fast) var(--ease-standard)}
+/* A day row, as the UI kit's: no fill at rest, grey under the pointer, and a white card when selected. */
+.today-row{width:100%;height:var(--row-h);display:flex;align-items:flex-start;gap:12px;padding:16px;border:1px solid transparent;border-radius:var(--radius-md);background:transparent;color:inherit;font:inherit;text-align:left;cursor:pointer;transition:background var(--duration-fast) var(--ease-standard),border-color var(--duration-fast) var(--ease-standard),box-shadow var(--duration-fast) var(--ease-standard)}
 .today-row:hover{background:var(--idle-soft)}
 .today-row.on,.today-row.on:hover{background:var(--surface);border-color:var(--border);box-shadow:var(--shadow)}
-.today-row.on::before{content:"";position:absolute;left:-1px;top:-1px;bottom:-1px;width:3px;border-radius:var(--radius-md) 0 0 var(--radius-md);background:var(--accent)}
 .today-row:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 /* The time column holds a 12-hour time, with room before it for a failed run's dot, so every time lines up. */
 .today-row-time{position:relative;width:76px;flex:none;padding:2px 0 0 12px;white-space:nowrap;font-size:var(--fs-2xs);line-height:18px;font-variant-numeric:tabular-nums;color:var(--text-2)}
