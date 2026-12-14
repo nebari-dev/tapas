@@ -1,14 +1,15 @@
-import { act, cleanup, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { AgentStatus, ChatStatus } from '../../api'
 import { go, location, mockApi, renderApp, type Reply } from '../../test/api'
 import { allReady, me, plan, stepsAt, templates, ws } from '../../test/fixtures'
+import { FakeXHR } from '../../test/xhr'
 import { failureOf, ownAddress } from './ChatSession'
 import { setChatConnector } from './connectors'
 import { pickChatModel } from './model'
 import { titleOf } from './shell'
-import { SUGGESTIONS } from './suggestions'
+import { DEFAULTS } from './suggestions'
 
 const CONV = '11111111-2222-4333-8444-555555555555'
 const ID = /^\/chat\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
@@ -67,6 +68,9 @@ function api(status: ChatStatus | (() => Reply), more: Record<string, Answer | A
     'GET /api/templates': { body: { items: [...templates, chatTemplate] } },
     'GET /api/storage': { body: { notices: [] } },
     'GET /api/shared': { body: { items: [] } },
+    'GET /api/connectors': { body: { items: [] } },
+    'GET /api/jobs': { body: { items: [] } },
+    'GET /api/files': { body: { path: '', entries: [] } },
     ...more,
   })
 }
@@ -80,6 +84,71 @@ async function composer() {
   return (await screen.findByRole('textbox', { name: 'Message pi' })) as HTMLTextAreaElement
 }
 
+/** The labels of the suggestions under the composer, once they are picked. */
+async function suggestions() {
+  const list = screen.getByRole('list', { name: 'Suggestions' })
+  return (await within(list).findAllByRole('button')).map((b) => b.textContent)
+}
+
+const github = {
+  id: 'c1',
+  slug: 'github',
+  catalogId: 'github',
+  name: 'GitHub',
+  connected: true,
+  status: 'active',
+  connectUrl: '/settings/connections',
+  tools: [{ name: 'github__list_pull_requests', mode: 'read' }],
+}
+
+describe('The suggestions under a new chat', () => {
+  afterEach(() => setChatConnector('github', true))
+
+  it('lead with what a connected account can do, then what the person already has', async () => {
+    api({ enabled: true, template: 'chat', app: { name: 'pi-chat', phase: 'Running' } }, {
+      'GET /api/connectors': { body: { items: [github, { ...github, id: 'c2', slug: 'slack', catalogId: 'slack', name: 'Slack', connected: false, status: undefined }] } },
+      'GET /api/workspaces': { body: { items: [chatApp('Running'), ws('board', 'Board', 'Running', allReady())] } },
+    })
+    renderApp('/chat')
+    await screen.findByRole('heading', { level: 1, name: 'How can I help?' })
+    expect(await suggestions()).toEqual(['Review my open pull requests', "Summarize a repo's week", 'Improve one of my apps', DEFAULTS[0].label])
+  })
+
+  it('do not count the chat app as one of the person\'s apps', async () => {
+    api({ enabled: true, template: 'chat', app: { name: 'pi-chat', phase: 'Running' } }, { 'GET /api/workspaces': { body: { items: [chatApp('Running')] } } })
+    renderApp('/chat')
+    await screen.findByRole('heading', { level: 1, name: 'How can I help?' })
+    expect(await suggestions()).toEqual(DEFAULTS.map((s) => s.label))
+  })
+
+  it('drop a connector\'s when it is turned off in the composer', async () => {
+    api({ enabled: true, template: 'chat', app: { name: 'pi-chat', phase: 'Running' } }, { 'GET /api/connectors': { body: { items: [github] } } })
+    renderApp('/chat')
+    await screen.findByRole('heading', { level: 1, name: 'How can I help?' })
+    expect((await suggestions())[0]).toBe('Review my open pull requests')
+    act(() => setChatConnector('github', false))
+    expect(await suggestions()).toEqual(DEFAULTS.map((s) => s.label))
+  })
+
+  it('fall back to the defaults when what they draw on cannot be read', async () => {
+    api({ enabled: true, template: 'chat' }, {
+      'GET /api/connectors': { status: 409, body: { title: 'Connectors are off' } },
+      'GET /api/jobs': { status: 500, body: { title: 'down' } },
+      'GET /api/files': { status: 503, body: { title: 'opening', reason: 'HomeOpening' } },
+    })
+    renderApp('/chat')
+    await screen.findByRole('heading', { level: 1, name: 'How can I help?' })
+    expect(await suggestions()).toEqual(DEFAULTS.map((s) => s.label))
+  })
+
+  it('suggest exploring the home folder when it holds something and there are no apps or workflows', async () => {
+    api({ enabled: true, template: 'chat' }, { 'GET /api/files': { body: { path: '', entries: [{ name: 'sales.csv', kind: 'file' }] } } })
+    renderApp('/chat')
+    await screen.findByRole('heading', { level: 1, name: 'How can I help?' })
+    expect((await suggestions())[0]).toBe('Explore my files')
+  })
+})
+
 describe('The chat at /chat', () => {
   it('asks how it can help, with the composer in the middle and suggestions under it, and starts no app', async () => {
     const calls = api({ enabled: true, template: 'chat' })
@@ -88,8 +157,8 @@ describe('The chat at /chat', () => {
     // The animated Hub mark sits above the heading.
     expect(hello.closest('.chat-intro')?.querySelectorAll('.chat-mark .hub-mark canvas')).toHaveLength(1)
     expect(hello.closest('.chat-intro')?.querySelector('.chat-mark .hub-mark')?.getAttribute('data-state')).toBe('done')
-    expect((await composer()).getAttribute('placeholder')).toBe('Ask or build anything')
-    expect(within(screen.getByRole('list', { name: 'Suggestions' })).getAllByRole('button')).toHaveLength(SUGGESTIONS.length)
+    expect((await composer()).getAttribute('placeholder')).toBe('Ask or build anything, or type / for commands')
+    expect((await suggestions())).toEqual(DEFAULTS.map((s) => s.label))
     expect(screen.queryByRole('button', { name: /^Build with/ })).toBeNull()
     expect(screen.getByRole('link', { name: 'New chat' })).toBeTruthy()
     expect(calls.calls.filter((c) => c.method !== 'GET')).toEqual([])
@@ -110,8 +179,8 @@ describe('The chat at /chat', () => {
   it('fills the composer with a suggestion without sending it, and keeps the suggestions while typing', async () => {
     const calls = api({ enabled: true, template: 'chat', app: { name: 'pi-chat', phase: 'Running' } })
     renderApp('/chat')
-    await userEvent.click(await screen.findByRole('button', { name: SUGGESTIONS[0].label }))
-    expect((await composer()).value).toBe(SUGGESTIONS[0].prompt)
+    await userEvent.click(await screen.findByRole('button', { name: DEFAULTS[0].label }))
+    expect((await composer()).value).toBe(DEFAULTS[0].prompt)
     await userEvent.type(await composer(), ' now')
     expect(screen.getByRole('list', { name: 'Suggestions' })).toBeTruthy()
     expect(calls.calls.filter((c) => c.method !== 'GET')).toEqual([])
@@ -173,7 +242,7 @@ describe('The chat at /chat', () => {
     )
     renderApp('/chat')
     await userEvent.click(await screen.findByRole('button', { name: 'Model: claude-sonnet-5' }))
-    expect((await screen.findByRole('menuitem', { name: 'Change the model in Settings' })).getAttribute('href')).toBe('/settings/secrets')
+    expect((await screen.findByRole('menuitem', { name: 'Change the model in Settings' })).getAttribute('href')).toBe('/settings/agent')
     await userEvent.keyboard('{Escape}')
     await userEvent.click(await screen.findByRole('button', { name: 'Connectors: 1 of 1 on' }))
     expect((await screen.findByRole('menuitemcheckbox', { name: 'GitHub' })).getAttribute('aria-checked')).toBe('true')
@@ -196,7 +265,7 @@ describe('The chat at /chat', () => {
     renderApp('/chat')
     await userEvent.click(await screen.findByRole('button', { name: 'Memory: 2 remembered' }))
     expect(await screen.findByText('Pi remembers 2 things about you')).toBeTruthy()
-    expect(screen.getByRole('menuitem', { name: 'Manage memories' }).getAttribute('href')).toBe('/settings/memories')
+    expect(screen.getByRole('menuitem', { name: 'Manage memories' }).getAttribute('href')).toBe('/settings/agent')
     await userEvent.click(screen.getByRole('menuitem', { name: 'Remember something' }))
     const box = screen.getByRole('textbox', { name: 'Message pi' }) as HTMLTextAreaElement
     await waitFor(() => expect(box.value).toBe('remember: '))
@@ -238,7 +307,7 @@ describe('The chat at /chat', () => {
     api({ enabled: true, template: 'chat' }, {}, { ...agent, mode: 'login' })
     renderApp('/chat')
     const note = await screen.findByText('Pi needs a model before it can chat.')
-    expect(within(note.closest('.banner') as HTMLElement).getByRole('link', { name: 'Settings' }).getAttribute('href')).toBe('/settings/secrets')
+    expect(within(note.closest('.banner') as HTMLElement).getByRole('link', { name: 'Settings' }).getAttribute('href')).toBe('/settings/agent')
     expect(screen.queryByRole('textbox', { name: 'Message pi' })).toBeNull()
   })
 
@@ -585,7 +654,7 @@ describe('The chat at /chat', () => {
     expect(screen.getByRole('button', { name: 'Used a tool' }).getAttribute('aria-expanded')).toBe('false')
   })
 
-  it('shows a live reply\u2019s steps in one open block while it works, then closes it to what was done', async () => {
+  it('shows a live reply\u2019s steps in one open block while it works, keeps it open once done, and closes it on the next message', async () => {
     const enc = new TextEncoder()
     let go!: ReadableStreamDefaultController<Uint8Array>
     const send = (...chunks: object[]) => chunks.forEach((c) => go.enqueue(enc.encode(`data: ${JSON.stringify(c)}\n\n`)))
@@ -643,8 +712,12 @@ describe('The chat at /chat', () => {
     // The ring is beside the answer, closed.
     expect(screen.getByText('Made app.py.').closest('.reply-line')?.querySelector('.reply-mark')?.getAttribute('data-state')).toBe('done')
     expect(done.querySelector('.reply-mark')).toBeNull()
+    // Written on screen, the block stays open, so nothing the person reads moves when the reply ends.
+    expect(done.getAttribute('aria-expanded')).toBe('true')
+    await waitFor(() => expect(document.querySelector('.work-live')).toBeNull())
+    // The next message closes it.
+    await userEvent.type(await composer(), 'Thanks{Enter}')
     await waitFor(() => expect(done.getAttribute('aria-expanded')).toBe('false'))
-    expect(document.querySelector('.work-live')).toBeNull()
   })
 
   it('stops at a call held open for approval, shows its card there, and starts a new block once the person decided', async () => {
@@ -1004,6 +1077,7 @@ describe('a conversation that goes wrong, or is reloaded mid-reply', () => {
   it.each([
     ['too many replies at once', { status: 429, body: { title: 'Too many conversations are replying at once. Wait for one to finish, then try again.', reason: 'ChatTooMany' } }, /Too many conversations/],
     ['pi failed', { status: 502, body: { title: 'Your chat app did not answer. Try again in a moment.', reason: 'ChatUnavailable' } }, /did not answer/],
+    ['a field is refused', { status: 422, body: { title: 'Unprocessable Entity', detail: 'Something in this form is not valid. Check it and try again.', errors: [{ location: 'body.images', message: 'Send at most 4 images, each one of the message\'s files and a PNG, JPEG, GIF or WebP image.' }] } }, /Send at most 4 images/],
     ['the model refused', sse({ type: 'start', messageId: 'm1' }, { type: 'error', errorText: 'The model refused: rate limit reached.' }), /rate limit reached/],
     ['pi stopped mid-reply', sse({ type: 'start', messageId: 'm1' }, { type: 'error', errorText: 'Pi stopped before the reply was finished.' }), /Pi stopped before/],
   ])('says so when %s, and tries again on ask', async (_, first, words) => {
@@ -1395,5 +1469,420 @@ describe('picking the model', () => {
     const notes = l.getAllByText(/^Answered by/)
     expect(notes.map((n) => n.textContent)).toEqual(['Answered by fast/model'])
     expect(notes[0].parentElement?.textContent).toContain('Third.')
+  })
+})
+
+describe('files in the composer', () => {
+  beforeEach(() => FakeXHR.install())
+  afterEach(() => FakeXHR.restore())
+
+  const UPLOADS = `PUT /api/chat/conversations/${CONV}/uploads`
+  const saved = (name: string) => ({ status: 201, body: { path: `chat-uploads/${CONV}/${name}`, name, size: 8 } })
+  const csv = () => new File(['a,b\n1,2\n'], 'sales.csv', { type: 'text/csv' })
+  const fileInput = () => document.querySelector<HTMLInputElement>('input[type=file]')!
+  const sendButton = () => screen.getByRole('button', { name: 'Send' }) as HTMLButtonElement
+
+  it('uploads a file from the computer, waits for it to send, and sends it by its path', async () => {
+    let done!: () => void
+    const calls = api(running, { [`GET /api/chat/conversations/${CONV}`]: conv([asked, answered]), [UPLOADS]: { ...saved('sales.csv'), hold: new Promise<void>((r) => (done = r)) } })
+    const sent = answerMessages(() => 'Charted.')
+    renderApp(`/chat/${CONV}`)
+    await (await log()).findByText('Small plates.')
+    await userEvent.click(screen.getByRole('button', { name: 'Add files' }))
+    expect(await screen.findByRole('menuitem', { name: 'Upload from your computer' })).toBeTruthy()
+    expect(screen.getByRole('menuitem', { name: 'Choose from your home folder' })).toBeTruthy()
+    await userEvent.keyboard('{Escape}')
+    await userEvent.upload(fileInput(), csv())
+    const files = within(screen.getByRole('list', { name: 'Files to send' }))
+    expect(await files.findByText('Uploading 50%')).toBeTruthy()
+    await userEvent.type(await composer(), 'Chart this')
+    expect(sendButton().disabled).toBe(true)
+    expect(screen.getByText('Send waits until your files finish uploading.').getAttribute('role')).toBe('status')
+    // Enter sends nothing while the file uploads.
+    await userEvent.keyboard('{Enter}')
+    expect(sent).toEqual([])
+    act(() => done())
+    expect(await files.findByText('Uploaded')).toBeTruthy()
+    expect(calls.calls.find((c) => c.method === 'PUT')?.path).toBe(`/api/chat/conversations/${CONV}/uploads?name=sales.csv`)
+    await waitFor(() => expect(sendButton().disabled).toBe(false))
+    await userEvent.keyboard('{Enter}')
+    const l = await log()
+    expect(await l.findByText('Charted.')).toBeTruthy()
+    expect(sent).toEqual([{ text: 'Chart this', files: [`chat-uploads/${CONV}/sales.csv`] }])
+    // The sent message shows its file, and the composer is empty again.
+    expect(within(l.getByRole('list', { name: 'Files sent' })).getByRole('link', { name: 'sales.csv' }).getAttribute('href')).toBe(`/api/files/raw?path=${encodeURIComponent(`chat-uploads/${CONV}/sales.csv`)}`)
+    expect(screen.queryByRole('list', { name: 'Files to send' })).toBeNull()
+  })
+
+  it('takes files dropped on the composer or pasted into it', async () => {
+    api(running, { [`GET /api/chat/conversations/${CONV}`]: conv([asked, answered]), [UPLOADS]: [saved('sales.csv'), saved('shot.png')] })
+    renderApp(`/chat/${CONV}`)
+    await (await log()).findByText('Small plates.')
+    const box = await composer()
+    fireEvent.drop(box.closest('form')!, { dataTransfer: { files: [csv()], types: ['Files'] } })
+    const shot = new File(['png'], 'shot.png', { type: 'image/png' })
+    fireEvent.paste(box, { clipboardData: { items: [{ kind: 'file', getAsFile: () => shot }] } })
+    const files = within(await screen.findByRole('list', { name: 'Files to send' }))
+    expect(await files.findByText('sales.csv')).toBeTruthy()
+    expect(await files.findByText('shot.png')).toBeTruthy()
+    await waitFor(() => expect(files.getAllByText('Uploaded')).toHaveLength(2))
+  })
+
+  it('says why an upload failed, keeps Send waiting, and uploads it again on ask', async () => {
+    const tooLarge = { status: 413, body: { title: 'This file is larger than 25 MiB, the most one file may be.' } }
+    api(running, { [`GET /api/chat/conversations/${CONV}`]: conv([asked, answered]), [UPLOADS]: [tooLarge, saved('sales.csv')] })
+    renderApp(`/chat/${CONV}`)
+    await (await log()).findByText('Small plates.')
+    await userEvent.upload(fileInput(), csv())
+    expect(await screen.findByText('sales.csv did not upload. This file is larger than 25 MiB, the most one file may be. Try it again, or remove it, to send.')).toBeTruthy()
+    await userEvent.type(await composer(), 'Chart this')
+    expect(sendButton().disabled).toBe(true)
+    await userEvent.click(screen.getByRole('button', { name: 'Upload sales.csv again' }))
+    expect(await screen.findByText('Uploaded')).toBeTruthy()
+    expect(sendButton().disabled).toBe(false)
+  })
+
+  it('takes a file back, and adds no more than ten to a message', async () => {
+    api(running, { [`GET /api/chat/conversations/${CONV}`]: conv([asked, answered]), [UPLOADS]: (c) => saved(new URLSearchParams(c.path.split('?')[1]).get('name')!) })
+    renderApp(`/chat/${CONV}`)
+    await (await log()).findByText('Small plates.')
+    const many = Array.from({ length: 11 }, (_, i) => new File(['x'], `f${i}.txt`))
+    await userEvent.upload(fileInput(), many)
+    const files = within(screen.getByRole('list', { name: 'Files to send' }))
+    expect(files.getAllByRole('listitem')).toHaveLength(10)
+    expect(screen.getByText('Send at most 10 files with one message.')).toBeTruthy()
+    await userEvent.click(files.getByRole('button', { name: 'Remove f0.txt' }))
+    expect(files.getAllByRole('listitem')).toHaveLength(9)
+  })
+
+  it('uploads a new chat’s files to the conversation its first message opens', async () => {
+    let uploadedTo = ''
+    api({ ...running }, { 'GET /api/workspaces/pi-chat': { body: chatApp('Running') } })
+    const sent = answerMessages(() => 'Read it.')
+    const fetchMock = globalThis.fetch as unknown as (input: Request) => Promise<Response>
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const req = input instanceof Request ? input : new Request(new URL(String(input), window.location.origin), init)
+      const m = /^\/api\/chat\/conversations\/([^/]+)\/uploads$/.exec(new URL(req.url).pathname)
+      if (req.method === 'PUT' && m) {
+        uploadedTo = m[1]
+        return Response.json({ path: `chat-uploads/${m[1]}/sales.csv`, name: 'sales.csv', size: 8 }, { status: 201 })
+      }
+      return fetchMock(req)
+    }) as typeof fetch
+    renderApp('/chat')
+    await composer()
+    await userEvent.upload(fileInput(), csv())
+    expect(await screen.findByText('Uploaded')).toBeTruthy()
+    await userEvent.type(await composer(), 'Read this{Enter}')
+    await waitFor(() => expect(location()).toBe(`/chat/${uploadedTo}`))
+    expect(await (await log()).findByText('Read it.')).toBeTruthy()
+    expect(sent).toEqual([{ text: 'Read this', files: [`chat-uploads/${uploadedTo}/sales.csv`] }])
+  })
+
+  it('leaves a conversation’s files behind when another is opened', async () => {
+    const other = '22222222-2222-4333-8444-555555555555'
+    const items = [
+      { id: CONV, title: 'Tell me about tapas', createdAt: '2026-12-01T10:00:00Z', updatedAt: '2026-12-01T10:05:00Z' },
+      { id: other, title: 'Chart sales by month', createdAt: '2026-11-30T10:00:00Z', updatedAt: '2026-11-30T10:05:00Z' },
+    ]
+    api(running, {
+      'GET /api/chat/conversations': { body: { items } },
+      [`GET /api/chat/conversations/${CONV}`]: conv([asked, answered]),
+      [`GET /api/chat/conversations/${other}`]: conv([{ ...asked, parts: [{ type: 'text', text: 'Chart sales by month' }] }]),
+      [UPLOADS]: saved('sales.csv'),
+    })
+    renderApp(`/chat/${CONV}`)
+    await (await log()).findByText('Small plates.')
+    await userEvent.upload(fileInput(), csv())
+    expect(await screen.findByText('Uploaded')).toBeTruthy()
+    await userEvent.click(screen.getByRole('button', { name: 'All conversations' }))
+    const sheet = await screen.findByRole('dialog', { name: 'Conversations' })
+    await userEvent.click((await within(sheet).findAllByRole('link'))[1])
+    await waitFor(() => expect(location()).toBe(`/chat/${other}`))
+    expect(await (await log()).findByText('Chart sales by month')).toBeTruthy()
+    // The file is in the first conversation's folder and goes when that one is deleted: it is not sent from here.
+    expect(screen.queryByRole('list', { name: 'Files to send' })).toBeNull()
+  })
+
+  it('shows a reloaded message’s files, not the list pi read', async () => {
+    const path = `chat-uploads/${CONV}/Q3 sales.csv`
+    const withFile = { id: 'u1', role: 'user', parts: [{ type: 'text', text: 'Chart this' }, { type: 'file', filename: 'Q3 sales.csv', mediaType: 'text/csv', url: `/api/files/raw?path=${encodeURIComponent(path)}` }] }
+    api(running, { [`GET /api/chat/conversations/${CONV}`]: conv([withFile, answered]) })
+    renderApp(`/chat/${CONV}`)
+    const l = await log()
+    await l.findByText('Small plates.')
+    const files = within(l.getByRole('list', { name: 'Files sent' }))
+    expect(files.getByRole('link', { name: 'Q3 sales.csv' })).toBeTruthy()
+    expect(files.getByText('Uploaded')).toBeTruthy()
+  })
+})
+
+describe('images for the model', () => {
+  beforeEach(() => FakeXHR.install())
+  afterEach(() => FakeXHR.restore())
+
+  const UPLOADS = `PUT /api/chat/conversations/${CONV}/uploads`
+  const saved = (name: string) => ({ status: 201, body: { path: `chat-uploads/${CONV}/${name}`, name, size: 8 } })
+  const png = (name: string, bytes = 3) => new File([new Uint8Array(bytes)], name, { type: 'image/png' })
+  const fileInput = () => document.querySelector<HTMLInputElement>('input[type=file]')!
+  const sendButton = () => screen.getByRole('button', { name: 'Send' }) as HTMLButtonElement
+  const vision: AgentStatus = { ...agent, model: 'vision/model', models: ['vision/model'], imageModels: ['vision/model'] }
+  const textOnly: AgentStatus = { ...agent, model: 'text/model', models: ['text/model'] }
+
+  async function sendWith(who: AgentStatus, files: File[], replies: object[]) {
+    api(running, { [`GET /api/chat/conversations/${CONV}`]: conv([asked, answered]), [UPLOADS]: replies }, who)
+    const sent = answerMessages(() => 'Seen.')
+    renderApp(`/chat/${CONV}`)
+    await (await log()).findByText('Small plates.')
+    await userEvent.upload(fileInput(), files)
+    const list = within(screen.getByRole('list', { name: 'Files to send' }))
+    await waitFor(() => expect(list.getAllByText('Uploaded')).toHaveLength(files.length))
+    await userEvent.type(await composer(), 'What is this?')
+    return sent
+  }
+
+  it('shows an image to a model that takes images, and says nothing more', async () => {
+    const sent = await sendWith(vision, [png('shot.png'), new File(['a'], 'notes.md')], [saved('shot.png'), saved('notes.md')])
+    expect(screen.queryByText(/cannot see images/)).toBeNull()
+    await waitFor(() => expect(sendButton().disabled).toBe(false))
+    await userEvent.keyboard('{Enter}')
+    const l = await log()
+    await l.findByText('Seen.')
+    const shot = `chat-uploads/${CONV}/shot.png`
+    expect(sent).toEqual([{ text: 'What is this?', files: [shot, `chat-uploads/${CONV}/notes.md`], images: [shot] }])
+    // The sent image shows as a picture, from the home folder.
+    const files = within(l.getByRole('list', { name: 'Files sent' }))
+    expect(files.getByRole('img', { name: 'Preview of shot.png' }).getAttribute('src')).toBe(`/api/files/raw?path=${encodeURIComponent(shot)}`)
+  })
+
+  it('says a text-only model cannot see an image, and sends it by path', async () => {
+    const sent = await sendWith(textOnly, [png('shot.png')], [saved('shot.png')])
+    expect(screen.getByText('text/model cannot see images. Pi gets them by path.').getAttribute('role')).toBe('status')
+    await waitFor(() => expect(sendButton().disabled).toBe(false))
+    await userEvent.keyboard('{Enter}')
+    await (await log()).findByText('Seen.')
+    expect(sent).toEqual([{ text: 'What is this?', files: [`chat-uploads/${CONV}/shot.png`] }])
+  })
+
+  it('shows the model at most 4 images, each of at most 5 MiB, and says which go by path', async () => {
+    const names = ['a.png', 'b.png', 'c.png', 'd.png', 'e.png']
+    const sent = await sendWith(vision, [png('big.png', 5 * 1024 * 1024 + 1), ...names.map((n) => png(n))], [saved('big.png'), ...names.map(saved)])
+    expect(screen.getByText('big.png is larger than 5 MiB, the most the model can see. The model sees the first 4 images; pi gets the others by path.')).toBeTruthy()
+    await waitFor(() => expect(sendButton().disabled).toBe(false))
+    await userEvent.keyboard('{Enter}')
+    await (await log()).findByText('Seen.')
+    const at = (n: string) => `chat-uploads/${CONV}/${n}`
+    expect(sent).toEqual([{ text: 'What is this?', files: ['big.png', ...names].map(at), images: ['a.png', 'b.png', 'c.png', 'd.png'].map(at) }])
+  })
+
+  it('shows a reloaded message’s images as pictures', async () => {
+    const path = `chat-uploads/${CONV}/shot.png`
+    const withImage = { id: 'u1', role: 'user', parts: [{ type: 'text', text: 'What is this?' }, { type: 'file', filename: 'shot.png', mediaType: 'image/png', url: `/api/files/raw?path=${encodeURIComponent(path)}` }] }
+    api(running, { [`GET /api/chat/conversations/${CONV}`]: conv([withImage, answered]) })
+    renderApp(`/chat/${CONV}`)
+    const l = await log()
+    await l.findByText('Small plates.')
+    expect(within(l.getByRole('list', { name: 'Files sent' })).getByRole('img', { name: 'Preview of shot.png' })).toBeTruthy()
+  })
+})
+
+describe('the text of documents', () => {
+  beforeEach(() => FakeXHR.install())
+  afterEach(() => FakeXHR.restore())
+
+  const UPLOADS = `PUT /api/chat/conversations/${CONV}/uploads`
+  const at = (name: string) => `chat-uploads/${CONV}/${name}`
+  const fileInput = () => document.querySelector<HTMLInputElement>('input[type=file]')!
+  const sendButton = () => screen.getByRole('button', { name: 'Send' }) as HTMLButtonElement
+
+  async function attach(files: File[], replies: object[]) {
+    api(running, { [`GET /api/chat/conversations/${CONV}`]: conv([asked, answered]), [UPLOADS]: replies })
+    const sent = answerMessages(() => 'Read.')
+    renderApp(`/chat/${CONV}`)
+    await (await log()).findByText('Small plates.')
+    await userEvent.upload(fileInput(), files)
+    const list = within(screen.getByRole('list', { name: 'Files to send' }))
+    await waitFor(() => expect(list.getAllByText('Uploaded')).toHaveLength(files.length))
+    await userEvent.type(await composer(), 'Sum it up')
+    return sent
+  }
+
+  it('sends the text read from a document with it, and shows only the document', async () => {
+    const sent = await attach(
+      [new File(['%PDF'], 'Q3.pdf'), new File(['a'], 'notes.md')],
+      [
+        { status: 201, body: { path: at('Q3.pdf'), name: 'Q3.pdf', size: 4, text: at('Q3.pdf.md') } },
+        { status: 201, body: { path: at('notes.md'), name: 'notes.md', size: 1 } },
+      ],
+    )
+    expect(screen.queryByText(/not read/)).toBeNull()
+    await waitFor(() => expect(sendButton().disabled).toBe(false))
+    await userEvent.keyboard('{Enter}')
+    const l = await log()
+    await l.findByText('Read.')
+    expect(sent).toEqual([{ text: 'Sum it up', files: [at('Q3.pdf'), at('Q3.pdf.md'), at('notes.md')] }])
+    const files = within(l.getByRole('list', { name: 'Files sent' }))
+    expect(files.getByText('Q3.pdf')).toBeTruthy()
+    expect(files.queryByText('Q3.pdf.md')).toBeNull()
+  })
+
+  it('says when the text of a document was not read, and sends the document alone', async () => {
+    const sent = await attach(
+      [new File(['%PDF'], 'scan.pdf')],
+      [{ status: 201, body: { path: at('scan.pdf'), name: 'scan.pdf', size: 4, textError: 'No text was found: the file may be scanned, or hold only pictures.' } }],
+    )
+    const note = await screen.findByText('The text of scan.pdf was not read. No text was found: the file may be scanned, or hold only pictures.')
+    expect(note.getAttribute('role')).toBe('status')
+    await waitFor(() => expect(sendButton().disabled).toBe(false))
+    await userEvent.keyboard('{Enter}')
+    await (await log()).findByText('Read.')
+    expect(sent).toEqual([{ text: 'Sum it up', files: [at('scan.pdf')] }])
+  })
+
+  it('says when only the start of the text was saved', async () => {
+    await attach([new File(['PK'], 'big.xlsx')], [{ status: 201, body: { path: at('big.xlsx'), name: 'big.xlsx', size: 2, text: at('big.xlsx.md'), textTruncated: true } }])
+    expect(await screen.findByText('Only the first 4 MiB of the text of big.xlsx was saved.')).toBeTruthy()
+  })
+})
+
+describe('Slash commands in the composer', () => {
+  const running: ChatStatus = { enabled: true, template: 'chat', app: { name: 'pi-chat', phase: 'Running' } }
+  const piCommands = {
+    'GET /api/chat/commands': {
+      body: {
+        items: [
+          { name: 'frames', description: 'List the Frames you may read', source: 'prompt' },
+          { name: 'frame', description: 'Read a Frame into this conversation', source: 'prompt' },
+          { name: 'skill:review', description: 'Review code', source: 'skill' },
+        ],
+      },
+    },
+  }
+  const options = () => within(screen.getByRole('listbox', { name: 'Commands' })).getAllByRole('option').map((o) => o.querySelector('.slash-name')?.textContent)
+
+  afterEach(() => pickChatModel(''))
+
+  it("opens on / with the chat's commands and pi's, filters as the name is typed, and works from the keyboard", async () => {
+    api(running, piCommands)
+    renderApp('/chat')
+    const box = await composer()
+    await userEvent.type(box, '/')
+    // No conversation is open, one model, no memory: /compact, /name, /model and /remember are left out.
+    await waitFor(() => expect(options()).toEqual(['/new', '/clear', '/frames', '/frame <name>', '/skill:review']))
+    expect(box.getAttribute('aria-controls')).toBe(screen.getByRole('listbox').id)
+    const first = screen.getAllByRole('option')[0]
+    expect(box.getAttribute('aria-activedescendant')).toBe(first.id)
+    expect(first.getAttribute('aria-selected')).toBe('true')
+    expect(screen.getByText(/5 commands\. Up and Down to choose/)).toBeTruthy()
+
+    await userEvent.type(box, 'cl')
+    expect(options()).toEqual(['/clear'])
+    await userEvent.clear(box)
+    await userEvent.type(box, '/fr')
+    expect(options()).toEqual(['/frames', '/frame <name>'])
+    await userEvent.keyboard('{ArrowDown}')
+    expect(box.getAttribute('aria-activedescendant')).toBe(screen.getAllByRole('option')[1].id)
+    // Picking a command that takes a name puts it in the composer, and the menu closes.
+    await userEvent.keyboard('{Enter}')
+    expect(box.value).toBe('/frame ')
+    expect(screen.queryByRole('listbox')).toBeNull()
+
+    await userEvent.clear(box)
+    await userEvent.type(box, '/')
+    await userEvent.keyboard('{Escape}')
+    expect(screen.queryByRole('listbox')).toBeNull()
+    expect(box.value).toBe('/')
+  })
+
+  it('never lists a javo- command, and lists the chat\'s own where they apply', async () => {
+    api(running, {
+      'GET /api/chat/commands': { body: { items: [{ name: 'javo-connectors-off', source: 'extension' }] } },
+      'GET /api/memories': { body: [] },
+      [`GET /api/chat/conversations/${CONV}`]: { body: { id: CONV, messages: [] } },
+    }, { ...agent, model: 'anthropic/claude-sonnet', models: ['anthropic/claude-sonnet', 'openai/gpt-5'] })
+    renderApp(`/chat/${CONV}`)
+    await userEvent.type(await composer(), '/')
+    await waitFor(() => expect(options()).toEqual(['/new', '/clear', '/compact [instructions]', '/model <model>', '/name <title>', '/remember <what to remember>']))
+  })
+
+  it('picks a model with /model, from a list of the models, and says so', async () => {
+    api(running, {}, { ...agent, model: 'anthropic/claude-sonnet', models: ['anthropic/claude-sonnet', 'openai/gpt-5'] })
+    renderApp('/chat')
+    const box = await composer()
+    await userEvent.type(box, '/model g')
+    expect(within(screen.getByRole('listbox', { name: 'Models' })).getAllByRole('option').map((o) => o.textContent)).toEqual(['openai/gpt-5'])
+    await userEvent.keyboard('{Enter}')
+    expect(await screen.findByText('openai/gpt-5 answers from your next message.')).toBeTruthy()
+    expect(box.value).toBe('')
+    expect(screen.getByRole('button', { name: 'Model: openai/gpt-5' })).toBeTruthy()
+  })
+
+  it('saves a memory with /remember, as a "remember:" message', async () => {
+    api(running, { 'GET /api/memories': { body: [] } })
+    const sent = answerMessages(() => 'Saved.')
+    renderApp('/chat')
+    await userEvent.type(await composer(), '/remember I use metric units')
+    await userEvent.keyboard('{Enter}')
+    await (await log()).findByText('Saved.')
+    expect(sent).toEqual([{ text: 'remember: I use metric units' }])
+  })
+
+  it('keeps a command that needs more in the composer, and says what is missing', async () => {
+    const calls = api(running, { [`GET /api/chat/conversations/${CONV}`]: { body: { id: CONV, messages: [] } } })
+    renderApp(`/chat/${CONV}`)
+    const box = await composer()
+    await userEvent.type(box, '/name {Enter}')
+    expect(await screen.findByText('Write a title after /name.')).toBeTruthy()
+    expect(box.value).toBe('/name ')
+    expect(calls.calls.filter((c) => c.method === 'POST')).toEqual([])
+  })
+
+  it('starts a new chat with /new', async () => {
+    api(running, { [`GET /api/chat/conversations/${CONV}`]: { body: { id: CONV, messages: [] } } })
+    renderApp(`/chat/${CONV}`)
+    await userEvent.type(await composer(), '/new')
+    await userEvent.keyboard('{Enter}')
+    await waitFor(() => expect(location()).toBe('/chat'))
+  })
+
+  it('shows what /compact did, and the command as typed once the conversation is loaded again', async () => {
+    api(running, { [`GET /api/chat/conversations/${CONV}`]: { body: { id: CONV, messages: [{ id: 'u1', role: 'user', parts: [{ type: 'text', text: 'hi' }] }] } } })
+    const fetchMock = globalThis.fetch
+    const sent: unknown[] = []
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const req = input instanceof Request ? input : new Request(new URL(String(input), window.location.origin), init)
+      if (req.method === 'POST' && new URL(req.url).pathname.endsWith('/messages')) {
+        sent.push(await req.json())
+        const r = sse({ type: 'start', messageId: 'c1' }, { type: 'data-command', data: { note: 'Compacted the conversation.' } }, { type: 'finish', finishReason: 'stop' })
+        return new Response(r.body as string, { headers: r.headers })
+      }
+      return fetchMock(req)
+    }) as typeof fetch
+    renderApp(`/chat/${CONV}`)
+    await (await log()).findByText('hi')
+    await userEvent.type(await composer(), '/compact keep the plan')
+    await userEvent.keyboard('{Enter}')
+    const l = await log()
+    expect(await l.findByText('Compacted the conversation.')).toBeTruthy()
+    expect(l.getByText('/compact keep the plan')).toBeTruthy()
+    expect(sent).toEqual([{ text: '/compact keep the plan' }])
+    expect(screen.queryByRole('button', { name: 'Copy' })).toBeNull()
+    cleanup()
+
+    api(running, {
+      [`GET /api/chat/conversations/${CONV}`]: {
+        body: {
+          id: CONV,
+          messages: [
+            { id: 'c1', role: 'user', parts: [{ type: 'text', text: '/compact keep the plan' }] },
+            { id: 'c1-note', role: 'assistant', parts: [{ type: 'data-command', data: { note: 'Compacted the conversation.' } }] },
+          ],
+        },
+      },
+    })
+    renderApp(`/chat/${CONV}`)
+    const again = await log()
+    expect(await again.findByText('Compacted the conversation.')).toBeTruthy()
+    expect(again.getByText('/compact keep the plan')).toBeTruthy()
   })
 })

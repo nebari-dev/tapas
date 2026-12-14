@@ -40,8 +40,9 @@ func plainEnv(pod *corev1.Pod, name string) (string, bool) {
 func TestAgentAppGetsThePlatformModel(t *testing.T) {
 	t.Parallel()
 	fx := newEnv(t, func(r *Reconciler) {
-		r.AgentModel = func(context.Context) (string, error) { return "admin/model", nil }
-		r.AgentModels = []string{"fast/model", "admin/model"}
+		r.Agent = func(context.Context) (model.AgentSet, error) {
+			return model.NewAgentSet("admin/model", []string{"fast/model", "admin/model"}, []string{"fast/model", "admin/model", "not/allowed"}), nil
+		}
 	})
 	fx.newAgentTemplate(t, "pi-plat")
 	alice := fx.signedIn(t, "alice-plat")
@@ -53,6 +54,8 @@ func TestAgentAppGetsThePlatformModel(t *testing.T) {
 		"JAVO_AGENT_BASE_URL": "https://javo.example.com/api/ai/openai/v1", "JAVO_AGENT_PROMPT": "build a dashboard",
 		// The other models the admin allows, without the app's own.
 		"JAVO_AGENT_MODELS": `["fast/model"]`,
+		// The models it may use that take images, the app's own first.
+		"JAVO_AGENT_IMAGE_MODELS": `["admin/model","fast/model"]`,
 	} {
 		if got, ok := plainEnv(pod, name); !ok || got != want {
 			t.Errorf("%s = %q, want %q", name, got, want)
@@ -162,8 +165,9 @@ func TestAgentAppGetsTheOwnersModels(t *testing.T) {
 			fx := newEnv(t, func(r *Reconciler) {
 				r.PersonModels = tc.person
 				if tc.admin != "" {
-					r.AgentModel = func(context.Context) (string, error) { return tc.admin, nil }
-					r.AgentModels = []string{"fast/model"}
+					r.Agent = func(context.Context) (model.AgentSet, error) {
+						return model.AgentSet{Model: tc.admin, More: []string{"fast/model"}}, nil
+					}
 				}
 			})
 			fx.newAgentTemplate(t, "pi-pm")

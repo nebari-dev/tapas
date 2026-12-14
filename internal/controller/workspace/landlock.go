@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/nebari-dev/javo/internal/chatbridge"
 	"github.com/nebari-dev/javo/internal/executor"
 	"github.com/nebari-dev/javo/internal/model"
 	"github.com/nebari-dev/javo/internal/storage/podstorage"
@@ -72,13 +73,31 @@ func (p places) lockFolder(ws *model.App) string {
 	return folder
 }
 
-// lockAgent is command run under the agent lock of an app ws planned at
-// p, locked to the folder ws works in (lockFolder) and let into the folders
-// its owner added (lockGrants). The lock wraps the container's whole
-// command, so the agent's terminal and every process the agent starts
-// inherit it.
-func (p places) lockAgent(ws *model.App, command []string) []string {
-	return slices.Concat([]string{p.agentLock(), p.lockFolder(ws)}, p.lockGrants(ws), []string{"--"}, command)
+// lockAgent is command run under the agent lock of an app ws of template
+// t planned at p, locked to the folder ws works in (lockFolder) and let
+// into the folders its owner added (lockGrants) and those the platform
+// opens to t (kindGrants; t nil for none). The lock wraps the container's
+// whole command, so the agent's terminal and every process the agent
+// starts inherit it.
+func (p places) lockAgent(ws *model.App, t *model.Template, command []string) []string {
+	return slices.Concat([]string{p.agentLock(), p.lockFolder(ws)}, p.lockGrants(ws), p.kindGrants(t), []string{"--"}, command)
+}
+
+// chatKind is the template kind of a chat app (internal/gateway/chat).
+const chatKind = "chat"
+
+// kindGrants are the folders the platform itself opens to the lock of an
+// app of t, as agent-lock.sh takes them: a chat app reads what its owner
+// uploads, which the gateway saves in ~/chat-uploads (chatbridge.UploadsDir),
+// outside the folder the app works in, and its bridge saves a document's
+// text beside it. The folder is made when missing (--rw-make), as the first
+// upload may come after the app started. An app the chat app's pi made gets
+// none of it (lockAgent with t nil).
+func (p places) kindGrants(t *model.Template) []string {
+	if t == nil || t.Spec.Kind != chatKind {
+		return nil
+	}
+	return []string{"--rw-make", path.Join(p.home, chatbridge.UploadsDir)}
 }
 
 // lockMain runs the whole command of the main unit of s under words, the
@@ -124,7 +143,11 @@ func addAgentLock(s *workload.Spec, in Inputs, at places) {
 	if !locksIn(in.App, in.Template, in.Images.LockAgents) {
 		return
 	}
-	at.lockMain(s, at.lockAgent(lockedAs(in.App, in.Maker), s.Main.Command))
+	t := in.Template
+	if in.App.MadeBy != "" {
+		t = nil
+	}
+	at.lockMain(s, at.lockAgent(lockedAs(in.App, in.Maker), t, s.Main.Command))
 }
 
 // envScratchDir tells agent-lock.sh where a host has the workload's scratch

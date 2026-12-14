@@ -8,7 +8,10 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/nebari-dev/javo/internal/actions"
+	"github.com/nebari-dev/javo/internal/connectors/policy"
 	"github.com/nebari-dev/javo/internal/gateway/authn"
+	"github.com/nebari-dev/javo/internal/reasons"
 )
 
 // guideCall is a call to the API that a guide for coding agents names.
@@ -114,4 +117,45 @@ func guidePathMatches(pattern, p string) bool {
 		}
 	}
 	return true
+}
+
+// TestAgentsGuideTeachesScheduledWorkWithConnectors checks that the guide
+// sends an agent asked for scheduled work that uses a connector down the
+// job-connectors plan path: it names the plan action, every built-in job rule
+// template, the helper's address and the run reasons a refusal gives, and it
+// says not to run a daemon in an app or ask for a personal access token.
+// Names come from the code, so a renamed template or reason fails here.
+func TestAgentsGuideTeachesScheduledWorkWithConnectors(t *testing.T) {
+	t.Parallel()
+	raw, err := os.ReadFile(filepath.Join("..", "controller", "workspace", "agents_guide.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	guide := strings.Join(strings.Fields(string(raw)), " ")
+	want := []struct{ name, text string }{
+		{"the plan action", actions.JobConnectors},
+		{"the helper address", "http://127.0.0.1:7690/mcp"},
+		{"the refused-call reason", string(reasons.ConnectorCallRefused)},
+		{"the lapsed-connection reason", string(reasons.ConnectorNotConnected)},
+		{"the sign-in reason", string(reasons.OwnerSignInNeeded)},
+		{"the connections page", "/settings/connections"},
+		{"no daemon in an app", "Do not run a daemon"},
+		{"no personal access token", "do not ask the person for a personal access token"},
+		{"no credential in the script", "The job's script never sees the connector credential"},
+		{"one session at a time", "one `/mcp` session at a time"},
+	}
+	for _, tpl := range policy.JobTemplates() {
+		want = append(want, struct{ name, text string }{"template " + tpl.ID, "`" + tpl.ID + "`"})
+		for _, p := range tpl.Params {
+			want = append(want, struct{ name, text string }{"parameter " + p.Name + " of " + tpl.ID, "`" + p.Name + "`"})
+		}
+	}
+	for _, tc := range want {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			if !strings.Contains(strings.ToLower(guide), strings.ToLower(tc.text)) {
+				t.Errorf("the guide does not say %q", tc.text)
+			}
+		})
+	}
 }

@@ -316,6 +316,26 @@ func TestChatStartsOnHomeUnlessTurnedOff(t *testing.T) {
 	}
 }
 
+// A file uploaded to the chat may be 25 MiB unless chat.uploadBytes says
+// otherwise; it must be at least one byte.
+func TestChatUploadLimit(t *testing.T) {
+	for yaml, want := range map[string]int64{
+		"auth:\n  local:\n    enabled: true\n":                             25 << 20,
+		"auth:\n  local:\n    enabled: true\nchat:\n  uploadBytes: 1024\n": 1024,
+	} {
+		p, err := load(t, yaml)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := p.Chat.UploadLimit(); got != want {
+			t.Errorf("%q: upload limit %d, want %d", yaml, got, want)
+		}
+	}
+	if _, err := load(t, "auth:\n  local:\n    enabled: true\nchat:\n  uploadBytes: -1\n"); err == nil || !strings.Contains(err.Error(), "chat.uploadBytes") {
+		t.Errorf("err = %v", err)
+	}
+}
+
 func TestLoadReadsAPILimitsWithSafeDefaults(t *testing.T) {
 	p, err := load(t, "auth:\n  local:\n    enabled: true\napi:\n  limits:\n    streamsPerPerson: 3\n    thumbnailDecodes: 2\n    bodyReadTimeout: 15s\n    uploadBytes: 1048576\n    uploadFiles: 50\n    uploadReadTimeout: 30m\n")
 	if err != nil {
@@ -974,6 +994,36 @@ func TestConnectorsAreOffByDefaultAndNeedAPublicURLAndMCP(t *testing.T) {
 	}
 }
 
+// Coding agents' plans for jobs that call connectors are off by default
+// (Q88) and on only when set; set with connectors off, it loads and changes
+// nothing (the action says connectors are off).
+func TestJobConnectorPlansAreOffByDefault(t *testing.T) {
+	const on = "auth:\n  local:\n    enabled: true\nurls:\n  uiHost: tapas.example.org\nmcp:\n  enabled: true\n" +
+		"connectors:\n  enabled: true\n  policy:\n    rulesDir: /etc/javo-policy\n"
+	tests := []struct {
+		name    string
+		yaml    string
+		enabled bool
+	}{
+		{name: "no connectors block is off", yaml: "auth:\n  local:\n    enabled: true\n"},
+		{name: "connectors on without jobs is off", yaml: on},
+		{name: "jobs set false is off", yaml: on + "  jobs:\n    enabled: false\n"},
+		{name: "jobs set true with connectors on is on", yaml: on + "  jobs:\n    enabled: true\n", enabled: true},
+		{name: "jobs set true with connectors off loads", yaml: "auth:\n  local:\n    enabled: true\nconnectors:\n  jobs:\n    enabled: true\n", enabled: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			p, err := load(t, tt.yaml)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if p.Connectors.Jobs.Enabled != tt.enabled {
+				t.Fatalf("connectors.jobs.enabled = %v, want %v", p.Connectors.Jobs.Enabled, tt.enabled)
+			}
+		})
+	}
+}
+
 func TestEnvironmentsLocation(t *testing.T) {
 	tests := []struct {
 		name     string
@@ -1072,12 +1122,40 @@ func TestEnvironmentsMirror(t *testing.T) {
 			wantErr: []string{"environments.mirror.url"}, absent: []string{"bob"},
 		},
 		{
+			name: "a url with a query string is refused without repeating it", yaml: localAuth + mirror + "    url: https://m.example.com/conda-forge?token=s3cret\n",
+			wantErr: []string{"environments.mirror.url"}, absent: []string{"s3cret"},
+		},
+		{
+			name: "a url with an empty query string is refused", yaml: localAuth + mirror + "    url: https://m.example.com/conda-forge?\n",
+			wantErr: []string{"environments.mirror.url"},
+		},
+		{
+			name: "a url with a fragment is refused without repeating it", yaml: localAuth + mirror + "    url: oci://m.ns.svc/conda-forge#s3cret\n",
+			wantErr: []string{"environments.mirror.url"}, absent: []string{"s3cret"},
+		},
+		{
+			name: "a url with an empty fragment is refused", yaml: localAuth + mirror + "    url: \"oci://m.ns.svc/conda-forge#\"\n",
+			wantErr: []string{"environments.mirror.url"},
+		},
+		{
 			name: "a url with a space is not repeated", yaml: localAuth + mirror + "    url: \"oci://m.ns.svc/zzz b\"\n",
 			wantErr: []string{"environments.mirror.url"}, absent: []string{"zzz"},
 		},
 		{
 			name: "a trust bundle without a url is refused", yaml: localAuth + mirror + "    trustBundle:\n      configMap: x\n",
 			want: EnvironmentMirror{TrustBundle: TrustBundle{ConfigMap: "x"}}, wantErr: []string{"environments.mirror.trustBundle"},
+		},
+		{
+			name: "an auth Secret is kept", yaml: localAuth + mirror + "    url: https://m.example.com/conda-forge\n    authSecret: mirror-auth\n",
+			want: EnvironmentMirror{URL: "https://m.example.com/conda-forge", AuthSecret: "mirror-auth", TrustBundle: TrustBundle{ConfigMap: "nebari-trust-bundle", Key: "ca-certificates.crt"}},
+		},
+		{
+			name: "an auth Secret that is not a Secret name is refused", yaml: localAuth + mirror + "    url: oci://m.ns.svc/x\n    authSecret: Bad_Name\n",
+			wantErr: []string{"environments.mirror.authSecret"},
+		},
+		{
+			name: "an auth Secret without a url is refused", yaml: localAuth + mirror + "    authSecret: mirror-auth\n",
+			wantErr: []string{"environments.mirror.authSecret"},
 		},
 		{
 			name: "a configMap that is not a DNS name is refused", yaml: localAuth + mirror + "    url: oci://m.ns.svc/x\n    trustBundle:\n      configMap: Bad_Name\n",
