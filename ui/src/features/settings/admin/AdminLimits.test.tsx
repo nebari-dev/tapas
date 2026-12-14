@@ -19,6 +19,9 @@ const limits = {
   people: [{ subject: 'sub-alice', username: 'alice', limit: '0' }],
 }
 
+const SHARED_INTRO = 'The model every AI feature uses, and what coding agents may do without asking.'
+const PERSON_INTRO = 'The model every AI feature uses, what coding agents may do without asking, and what each person may spend.'
+
 const REFUSED = { status: 403, body: { status: 403, title: 'Forbidden', detail: 'Only members of llm-usage-admins may manage limits.' } }
 
 function api(routes: Record<string, Reply | Reply[]> = {}) {
@@ -271,6 +274,8 @@ describe('Admin limits', () => {
     api()
     const first = renderApp('/settings/ai')
     expect(await screen.findByRole('region', { name: 'Limits' })).toBeTruthy()
+    // The page's intro names the limits only where the section shows.
+    expect(screen.getByText(PERSON_INTRO)).toBeTruthy()
     first.unmount()
     vi.unstubAllGlobals()
     // Shared mode: one key, nothing to limit per person, and the pack is not asked.
@@ -279,6 +284,7 @@ describe('Admin limits', () => {
     await screen.findByRole('region', { name: 'Models' })
     expect(screen.queryByRole('region', { name: 'Limits' })).toBeNull()
     expect(shared.count('GET', '/api/admin/ai/limits')).toBe(0)
+    expect(screen.getByText(SHARED_INTRO)).toBeTruthy()
     second.unmount()
     vi.unstubAllGlobals()
     const m = mockApi({ 'GET /api/me': { body: me } })

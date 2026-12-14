@@ -6,6 +6,7 @@ import { AdminConnectors } from './admin/AdminConnectors'
 import { AdminPolicies } from './admin/AdminPolicies'
 import { Backups } from './admin/Backups'
 import { Storage } from './admin/Storage'
+import { usePersonMode } from './admin/queries'
 import { Usage } from './admin/Usage'
 import { AgentAccess } from './AgentAccess'
 import { AgentSettings } from './AgentSettings'
@@ -42,8 +43,12 @@ export function YourAgent() {
  * may spend on AI.
  */
 export function PlatformAI() {
+  // The intro names the limits only where the Limits section shows.
+  const intro = usePersonMode()
+    ? 'The model every AI feature uses, what coding agents may do without asking, and what each person may spend.'
+    : 'The model every AI feature uses, and what coding agents may do without asking.'
   return (
-    <SettingsPage label="AI" intro="The model every AI feature uses, and what coding agents may do without asking.">
+    <SettingsPage label="AI" intro={intro}>
       <AdminAI />
       <AdminAgents />
       <AdminLimits />
