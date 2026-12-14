@@ -1383,8 +1383,8 @@ window.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
   if (key === 'POST /api/admin/ai/ask')
     return reply(200, { answer: 'One app crashed on start and one waits for a machine with room.', refs: ['failures/AppCrashed', 'failures/NoCapacity'], dropped: { refs: 0, actions: 0 } })
   if (key === 'GET /api/me') return reply(200, admin)
-  // The AI page as on a cluster whose chart points at a model gateway, with nothing saved here.
-  if (key === 'GET /api/admin/ai') {
+  // The AI page as on a cluster whose chart points at a model gateway, with nothing saved here. ?identity=person answers further down.
+  if (key === 'GET /api/admin/ai' && !personMode) {
     const config = { provider: 'openai', baseURL: 'https://llm.example.com/v1', model: CHAT_MODELS[0], key: true }
     return reply(200, {
       enabled: true, overridden: false, ...config, keyStored: false, keyFrom: 'config', config,
