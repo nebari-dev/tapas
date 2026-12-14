@@ -162,21 +162,23 @@ describe('Home', () => {
     expect(today.querySelector('.today-date')?.textContent).toBe(`${new Date().toLocaleDateString(undefined, { weekday: 'long' })} ${new Date().getDate()}`)
     // Today wears the brushed ring.
     expect(within(today).getByRole('list', { name: 'This week' }).querySelector('[aria-current=date] .today-week-ring svg')).toBeTruthy()
-    const runs = await within(today).findByRole('list', { name: "Today's runs" })
+    const runs = await within(today).findByRole('list', { name: "Today's schedule" })
     const rows = within(runs).getAllByRole('button')
     expect(rows.map((r) => r.textContent)).toEqual([expect.stringMatching(/Daily brief/), expect.stringMatching(/Pipeline sync.*Next$/)])
     // A run that went well says nothing more than its time and name.
     expect(rows[0].textContent).not.toMatch(/Done|Later/)
-    // The next run is open first, with a way to its workflow and to a chat to prepare for it.
+    // The next run is open first: a workflow, named with its schedule, that has not run yet, so it can only be edited.
     expect(rows[1].getAttribute('aria-pressed')).toBe('true')
-    expect(within(today).getByRole('heading', { level: 3 }).textContent).toContain('Pipeline sync')
-    expect(within(today).getByRole('link', { name: 'Open workflow' }).getAttribute('href')).toBe('/jobs/sync')
-    expect(within(today).getByRole('link', { name: 'Prep me' }).getAttribute('href')).toMatch(/^\/chat\?prompt=/)
+    expect(within(today).getByText('Scheduled workflow', { selector: '.today-detail-eyebrow' })).toBeTruthy()
+    expect(within(today).getByRole('heading', { level: 3 }).textContent).toMatch(/^Pipeline sync · at 23:59|^Pipeline sync · at 11:59 PM/)
+    expect(within(today).getByRole('link', { name: 'Edit workflow' }).getAttribute('href')).toBe('/jobs/sync/edit')
+    expect(within(today).queryByRole('link', { name: /Prep me|Read/ })).toBeNull()
+    // One that ran is read on its workflow's page, or edited.
     await userEvent.click(rows[0])
     expect(within(today).getByRole('heading', { level: 3 }).textContent).toContain('Daily brief')
     expect(within(today).getByText(/1m 35s|Finished/)).toBeTruthy()
-    expect(within(today).getByRole('link', { name: 'Summarize' }).getAttribute('href')).toMatch(/^\/chat\?prompt=/)
-    expect(within(today).getByText('Earlier today')).toBeTruthy()
+    expect(within(today).getByRole('link', { name: "Read today's run" }).getAttribute('href')).toBe('/jobs/brief')
+    expect(within(today).getByRole('link', { name: 'Edit workflow' }).getAttribute('href')).toBe('/jobs/brief/edit')
     // The header's line names what runs next.
     expect(document.querySelector('.hero-summary')?.textContent).toMatch(/^Next up: Pipeline sync at /)
   })
@@ -201,10 +203,10 @@ describe('Home', () => {
     })
     renderApp('/')
     const today = await screen.findByRole('region', { name: 'Today' })
-    const rows = within(await within(today).findByRole('list', { name: "Today's runs" })).getAllByRole('button')
+    const rows = within(await within(today).findByRole('list', { name: "Today's schedule" })).getAllByRole('button')
     const title = () => within(today).getByRole('heading', { level: 3 }).textContent
     expect(title()).toContain('Pipeline sync')
-    expect(within(today).getByText('Next up')).toBeTruthy()
+    expect(within(today).getByText('Scheduled workflow', { selector: '.today-detail-eyebrow' })).toBeTruthy()
     // A hovered row shows in the pane and leaves the selection where it was.
     await userEvent.hover(rows[0])
     expect(title()).toContain('Daily brief')
@@ -222,9 +224,9 @@ describe('Home', () => {
     expect(document.activeElement).toBe(rows[1])
     await userEvent.keyboard('{Escape}')
     expect(title()).toContain('Pipeline sync')
-    // Enter follows the pane's button: a chat about the run the focus is on.
+    // Enter follows the button for the run the focus is on: read it.
     await userEvent.keyboard('{Enter}')
-    await waitFor(() => expect(location()).toMatch(/^\/chat/))
+    await waitFor(() => expect(location()).toBe('/jobs/digest'))
   })
 
   it('marks a failed run with a dot and a Failed pill', async () => {
@@ -241,7 +243,7 @@ describe('Home', () => {
     })
     renderApp('/')
     const today = await screen.findByRole('region', { name: 'Today' })
-    const [row] = within(await within(today).findByRole('list', { name: "Today's runs" })).getAllByRole('button')
+    const [row] = within(await within(today).findByRole('list', { name: "Today's schedule" })).getAllByRole('button')
     expect(row.querySelector('.today-row-time .today-row-dot')).toBeTruthy()
     expect(within(row).getByText('Failed').className).toContain('today-row-pill')
   })
@@ -259,7 +261,7 @@ describe('Home', () => {
     api([], true, { 'GET /api/jobs': { body: { items } } })
     renderApp('/')
     const today = await screen.findByRole('region', { name: 'Today' })
-    const list = await within(today).findByRole('list', { name: "Today's runs" })
+    const list = await within(today).findByRole('list', { name: "Today's schedule" })
     expect(within(list).getAllByRole('button')).toHaveLength(5)
     // jsdom lays nothing out: give the list a height that holds four rows of five.
     Object.defineProperty(list, 'clientHeight', { configurable: true, value: 360 })
@@ -270,6 +272,128 @@ describe('Home', () => {
     list.scrollTop = 90
     fireEvent.scroll(list)
     expect(list.classList.contains('fade')).toBe(false)
+  })
+
+  it('lists meetings beside runs by time, with their answers, clashes and both next meetings', async () => {
+    const at = (h: number, m = 0) => {
+      const d = new Date()
+      d.setHours(h, m, 0, 0)
+      return d.toISOString()
+    }
+    const ev = (id: string, title: string, from: [number, number], to: [number, number], over: object = {}) => ({
+      id, title, start: at(...from), end: at(...to), allDay: false, rsvp: 'going', attendees: [], attendeeCount: 0, ...over,
+    })
+    api([], true, {
+      'GET /api/jobs': {
+        body: {
+          items: [
+            { name: 'brief', displayName: 'Daily brief', engine: 'papermill', source: '', template: 't', phase: 'Ready', recent: [], nextRuns: [], lastRun: { id: 'r1', trigger: 'schedule', outcome: 'Succeeded', scheduledTime: at(0, 2), outputs: [] } },
+          ],
+        },
+      },
+      'GET /api/calendar/events': {
+        body: {
+          state: 'ok', connector: 'Google Calendar', incomplete: false, withheld: [], unasked: [],
+          events: [
+            ev('standup', 'Standup', [0, 0], [0, 1]),
+            ev('lunch', 'Lunch & learn', [0, 3], [0, 4], { rsvp: 'declined' }),
+            ev('pipeline', 'Pipeline sync', [23, 58], [23, 59], { attendees: ['Bob Ruiz', 'Carol'], attendeeCount: 4, location: 'Room 4' }),
+            ev('halcyon', 'Halcyon rate review', [23, 58], [23, 59], { rsvp: 'maybe' }),
+            { ...ev('holiday', 'Company holiday', [0, 0], [0, 0]), allDay: true },
+          ],
+        },
+      },
+    })
+    renderApp('/')
+    const today = await screen.findByRole('region', { name: 'Today' })
+    const list = await within(today).findByRole('list', { name: "Today's schedule" })
+    const rows = within(list).getAllByRole('button')
+    // Runs and meetings by time; the all-day event is left out.
+    expect(rows.map((r) => r.querySelector('.today-row-title')?.textContent)).toEqual(['Standup', 'Daily brief', 'Lunch & learn', 'Pipeline sync', 'Halcyon rate review'])
+    expect(rows[0].querySelector('.today-row-dot.going')).toBeTruthy()
+    expect(rows[0].querySelector('.today-row-meta')?.textContent).toContain('Meeting')
+    expect(rows[1].querySelector('.today-row-dot')).toBeNull()
+    expect(rows[2].className).toContain('declined')
+    expect(rows[2].querySelector('.today-row-dot.declined')).toBeTruthy()
+    expect(rows[4].querySelector('.today-row-dot.maybe')).toBeTruthy()
+    // The two meetings at the same time clash, and both are next; the declined one does neither.
+    for (const r of rows.slice(3)) {
+      expect(within(r).getByText('Clash')).toBeTruthy()
+      expect(within(r).getByText('Next')).toBeTruthy()
+    }
+    expect(within(rows[2]).queryByText('Clash')).toBeNull()
+    // The first next meeting opens in the pane: its time range, length, who and where, its source, and Prep me.
+    expect(rows[3].getAttribute('aria-pressed')).toBe('true')
+    const h = within(today).getByRole('heading', { level: 3 }).textContent
+    expect(h).toMatch(/^Pipeline sync · .+–.+/)
+    expect(within(today).getByText(/1 minute · Going/)).toBeTruthy()
+    expect(within(today).getByText('With Bob Ruiz, Carol and 2 others')).toBeTruthy()
+    expect(within(today).getByText('Room 4')).toBeTruthy()
+    expect(within(today).getByText('From Google Calendar')).toBeTruthy()
+    const prep = within(today).getByRole('link', { name: 'Prep me' })
+    expect(decodeURIComponent(prep.getAttribute('href') ?? '')).toContain('"Pipeline sync" meeting')
+    expect(within(today).queryByRole('link', { name: 'Open workflow' })).toBeNull()
+  })
+
+  it('opens on the next meeting, says a meeting just finished, and shows the connectors a workflow uses', async () => {
+    const at = (min: number) => new Date(Date.now() + min * 60_000).toISOString()
+    const ev = (id: string, title: string, from: number, to: number) => ({ id, title, start: at(from), end: at(to), allDay: false, rsvp: 'going', attendees: [], attendeeCount: 0 })
+    api([], true, {
+      'GET /api/jobs': {
+        body: {
+          items: [
+            { name: 'brief', displayName: 'Daily brief', engine: 'papermill', source: '', template: 't', phase: 'Ready', recent: [], nextRuns: [at(2)], schedule: { cron: '0 9 * * 1-5', timeZone: 'UTC', concurrency: 'Forbid', paused: false } },
+          ],
+        },
+      },
+      'GET /api/jobs/brief': {
+        body: { name: 'brief', displayName: 'Daily brief', connectors: { approvedAt: at(-60), approvedBy: 'alice', valid: true, rules: [], examples: [], calls: [{ tool: 'gmail__search', mode: 'read' }, { tool: 'gcal__list_events', mode: 'read' }, { tool: 'gmail__read', mode: 'read' }] } },
+      },
+      'GET /api/connectors': {
+        body: { items: [{ slug: 'gmail', name: 'Gmail', catalogId: 'google-gmail' }, { slug: 'gcal', name: 'Google Calendar', catalogId: 'google-calendar' }] },
+      },
+      'GET /api/calendar/events': {
+        body: { state: 'ok', connector: 'Google Calendar', incomplete: false, withheld: [], unasked: [], events: [ev('retro', 'Retro', -40, -10), ev('sync', 'Pipeline sync', 4, 6)] },
+      },
+    })
+    renderApp('/')
+    const today = await screen.findByRole('region', { name: 'Today' })
+    const rows = within(await within(today).findByRole('list', { name: "Today's schedule" })).getAllByRole('button')
+    const title = () => within(today).getByRole('heading', { level: 3 }).textContent
+    // The workflow is next, but the pane opens on the next meeting.
+    expect(rows[1].textContent).toMatch(/Daily brief.*Next/)
+    expect(title()).toMatch(/^Pipeline sync/)
+    expect(within(today).getByText('Later today', { selector: '.today-detail-eyebrow' })).toBeTruthy()
+    // A meeting that ended in the last hour just finished, with a follow-up to review.
+    await userEvent.click(rows[0])
+    expect(within(today).getByText('Just finished', { selector: '.today-detail-eyebrow' })).toBeTruthy()
+    const follow = within(today).getByRole('link', { name: 'Review follow-up' })
+    expect(decodeURIComponent(follow.getAttribute('href') ?? '')).toContain('"Retro" meeting')
+    expect(within(today).queryByRole('link', { name: 'Prep me' })).toBeNull()
+    // A workflow shows the connectors its approved calls use, once each.
+    await userEvent.click(rows[1])
+    const logos = await within(today).findByRole('list', { name: 'Uses' })
+    expect(within(logos).getAllByRole('listitem').map((li) => li.getAttribute('title'))).toEqual(['Gmail', 'Google Calendar'])
+  })
+
+  it('says how to see meetings when the calendar is not connected and nothing runs today', async () => {
+    api([], true, {
+      'GET /api/calendar/events': {
+        body: { state: 'not_connected', connector: 'Google Calendar', connectUrl: 'https://tapas.example.org/settings/connections', message: 'Connect it.', events: [], incomplete: false, withheld: [], unasked: [] },
+      },
+    })
+    renderApp('/')
+    const today = await screen.findByRole('region', { name: 'Today' })
+    expect(await within(today).findByText(/^No workflows run today\./)).toBeTruthy()
+    expect(within(today).getByRole('link', { name: 'Connect Google Calendar' }).getAttribute('href')).toBe('/settings/connections')
+  })
+
+  it('says the calendar and the workflows are both clear when nothing is on either', async () => {
+    api([], true, { 'GET /api/calendar/events': { body: { state: 'ok', events: [], incomplete: false, withheld: [], unasked: [] } } })
+    renderApp('/')
+    const today = await screen.findByRole('region', { name: 'Today' })
+    expect(await within(today).findByText(/^Nothing on your calendar and no workflows run today\./)).toBeTruthy()
+    expect(within(today).queryByRole('link', { name: 'Connect Google Calendar' })).toBeNull()
   })
 
   it('says when no workflow runs today', async () => {

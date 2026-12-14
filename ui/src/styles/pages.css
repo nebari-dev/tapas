@@ -1015,15 +1015,29 @@ form[aria-label="Chat models"]{display:grid;gap:16px}
 /* The time column holds a 12-hour time, with room before it for a failed run's dot, so every time lines up. */
 .today-row-time{position:relative;width:76px;flex:none;padding:2px 0 0 12px;white-space:nowrap;font-size:var(--fs-2xs);line-height:18px;font-variant-numeric:tabular-nums;color:var(--text-2)}
 .today-row-dot{position:absolute;left:0;top:8px;width:6px;height:6px;border-radius:var(--radius-full);background:var(--err)}
+/* A meeting's answer: Going is a green dot, Maybe (or not answered) a hollow ring, Declined a dark dot with the time and title struck through. */
+.today-row-dot.going{background:var(--ok)}
+.today-row-dot.maybe{background:transparent;box-shadow:inset 0 0 0 1.5px var(--text-2)}
+.today-row-dot.declined{background:var(--text)}
+.today-row.declined .today-row-time,.today-row.declined .today-row-title{text-decoration:line-through}
+.today-row.declined .today-row-title{color:var(--text-2)}
 .today-row-main{flex:1;min-width:0;display:flex;flex-direction:column;gap:6px}
 .today-row-title{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:var(--fs-heading);line-height:22px;font-weight:600;color:var(--text)}
 .today-row-meta{display:inline-flex;align-items:center;gap:4px;font-size:var(--fs-3xs);line-height:16px;text-transform:uppercase;color:var(--text-2)}
 .today-row-status{flex:none;font-size:var(--fs-3xs);line-height:16px;font-weight:500;color:var(--text-2)}
 /* The status word is brand blue on the selected row only, as in the design. */
 .today-row.on .today-row-status{color:var(--accent-text)}
+.today-row-clash{flex:none;padding:1px 8px;border-radius:var(--radius-full);background:var(--warn-soft);font-size:var(--fs-3xs);line-height:16px;font-weight:500;color:var(--warn)}
 .today-row-pill{flex:none;padding:1px 8px;border-radius:var(--radius-full);background:var(--err-soft);font-size:var(--fs-3xs);line-height:16px;font-weight:600;color:var(--err)}
 /* The reading pane stays level with the first row; only its words change. */
-.today-detail{align-self:start;min-width:0;padding-left:28px;border-left:2px solid var(--border-brand)}
+.today-side{align-self:start;min-width:0;display:flex;flex-direction:column;gap:16px}
+.today-note{margin:0;font-size:var(--fs-3xs);line-height:16px;color:var(--text-2)}
+.today-detail-facts{list-style:none;margin:-2px 0 0;padding:0;display:flex;flex-direction:column;gap:2px;font-size:var(--fs-sm);line-height:24px;color:var(--text-3)}
+.today-detail-where{overflow-wrap:anywhere}
+.today-detail-logos{list-style:none;margin:0;padding:0;display:flex;gap:12px}
+.today-detail-logos li{display:flex}
+.today-detail-source{margin:0;display:inline-flex;align-items:center;gap:6px;font-size:var(--fs-3xs);line-height:16px;color:var(--text-2)}
+.today-detail{min-width:0;padding-left:28px;border-left:2px solid var(--border-brand)}
 .today-detail-in{display:flex;flex-direction:column;gap:10px}
 .today-detail-eyebrow{margin:0;font-size:var(--fs-3xs);line-height:16px;font-weight:500;letter-spacing:.66px;text-transform:uppercase;color:var(--accent-text)}
 .today-detail-h{margin:0;font-size:var(--fs-md);line-height:22px;font-weight:600;color:var(--text)}

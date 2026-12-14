@@ -31,7 +31,16 @@ type CalendarEvent struct {
 	AllDay bool   `json:"allDay"`
 	RSVP   RSVP   `json:"rsvp" enum:"going,maybe,declined,invited,none" doc:"Your answer to it. Your own event with nobody invited is going"`
 	Link   string `json:"link,omitempty" doc:"The event in Google Calendar"`
+	// Location is where the event is, as its organizer wrote it.
+	Location string `json:"location,omitempty" doc:"Where it is, as its organizer wrote it: a room, an address or a link"`
+	// Attendees are the others invited, by name.
+	Attendees     []string `json:"attendees" doc:"The others invited, each by their name, else their address: not you, and not rooms booked for it. At most 20"`
+	AttendeeCount int      `json:"attendeeCount" doc:"How many others are invited, all of them"`
 }
+
+// maxAttendees is the most attendees an event names; attendeeCount counts
+// them all.
+const maxAttendees = 20
 
 // googleEvent is the part of an event of Google Calendar's list_events
 // read here: the Calendar API's own event fields.
@@ -40,13 +49,17 @@ type googleEvent struct {
 	Status    string `json:"status"`
 	Summary   string `json:"summary"`
 	HTMLLink  string `json:"htmlLink"`
+	Location  string `json:"location"`
 	Start     gTime  `json:"start"`
 	End       gTime  `json:"end"`
 	Organizer *struct {
 		Self bool `json:"self"`
 	} `json:"organizer"`
 	Attendees []struct {
+		Email          string `json:"email"`
+		DisplayName    string `json:"displayName"`
 		Self           bool   `json:"self"`
+		Resource       bool   `json:"resource"`
 		ResponseStatus string `json:"responseStatus"`
 	} `json:"attendees"`
 }
@@ -73,7 +86,8 @@ func eventsOf(raw []byte) ([]CalendarEvent, bool, bool) {
 		if g.Status == "cancelled" {
 			continue
 		}
-		e := CalendarEvent{ID: g.ID, Title: g.Summary, Start: g.Start.DateTime, End: g.End.DateTime, RSVP: rsvpOf(g), Link: g.HTMLLink}
+		e := CalendarEvent{ID: g.ID, Title: g.Summary, Start: g.Start.DateTime, End: g.End.DateTime, RSVP: rsvpOf(g), Link: g.HTMLLink, Location: g.Location}
+		e.Attendees, e.AttendeeCount = attendeesOf(g)
 		if e.Start == "" {
 			e.Start, e.End, e.AllDay = g.Start.Date, g.End.Date, true
 		}
@@ -111,6 +125,27 @@ func instantOf(s string) time.Time {
 		return farFuture
 	}
 	return t
+}
+
+// attendeesOf are the others invited to g, by name, else address, at most
+// maxAttendees, and how many there are: not the person, not a room.
+func attendeesOf(g googleEvent) ([]string, int) {
+	names, n := []string{}, 0
+	for _, a := range g.Attendees {
+		if a.Self || a.Resource {
+			continue
+		}
+		n++
+		if len(names) == maxAttendees {
+			continue
+		}
+		name := a.DisplayName
+		if name == "" {
+			name = a.Email
+		}
+		names = append(names, name)
+	}
+	return names, n
 }
 
 // rsvpOf is the person's answer to g: their own attendee entry's, else

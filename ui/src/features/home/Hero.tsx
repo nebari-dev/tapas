@@ -41,11 +41,13 @@ function useSummary(now: Date): string | undefined {
   const updates = useUpdates()
   if (!jobs) return undefined
   const items = dayItems(jobs, now)
-  const next = items.find((i) => i.status === 'next')
+  // The header speaks of workflows only: dayItems is given no meetings.
+  const runs = items.filter((i) => i.kind === 'run')
+  const next = runs.find((i) => i.status === 'next')
   return heroSummary(
     updates.length,
     next && { name: next.job.displayName || next.job.name, at: clock(next.at) },
-    items.filter((i) => i.run && i.status !== 'running').length,
+    runs.filter((i) => i.run && i.status !== 'running').length,
   )
 }
 

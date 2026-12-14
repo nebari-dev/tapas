@@ -533,6 +533,14 @@ export type Bundle = {
 export type CalendarEvent = {
     allDay: boolean;
     /**
+     * How many others are invited, all of them
+     */
+    attendeeCount: number;
+    /**
+     * The others invited, each by their name, else their address: not you, and not rooms booked for it. At most 20
+     */
+    attendees: Array<string> | null;
+    /**
      * As start; for an all-day event the day after its last
      */
     end: string;
@@ -541,6 +549,10 @@ export type CalendarEvent = {
      * The event in Google Calendar
      */
     link?: string;
+    /**
+     * Where it is, as its organizer wrote it: a room, an address or a link
+     */
+    location?: string;
     /**
      * Your answer to it. Your own event with nobody invited is going
      */

@@ -1,19 +1,38 @@
-import type { JobView, RunView } from '../../api'
+import type { CalendarEvent, JobView, RunView } from '../../api'
 import { isFailedOutcome } from '../jobs/format'
 import { isRunning } from '../jobs/queries'
 
-/** Where a run of the day stands: over (Done or Failed), going (Running), the very next one (Next), or later on (Later). */
-export type DayStatus = 'done' | 'failed' | 'running' | 'next' | 'later'
+/**
+ * Where an item of the day stands: over (Done, or Failed for a run), going
+ * (Running for a run, Now for a meeting), the very next (Next), or later on
+ * (Later).
+ */
+export type DayStatus = 'done' | 'failed' | 'running' | 'now' | 'next' | 'later'
 
-/** A workflow run on today's list: the latest run when it was today, or the next one still to come today. */
-export interface DayItem {
+interface DayBase {
   key: string
-  job: JobView
   at: Date
   status: DayStatus
+}
+
+/** A workflow run on today's list: the latest run when it was today, or the next one still to come today. */
+export interface RunItem extends DayBase {
+  kind: 'run'
+  job: JobView
   /** The run itself, for runs that started; none for one still to come. */
   run?: RunView
 }
+
+/** A meeting of today's calendar, timed (all-day events are left out). */
+export interface MeetingItem extends DayBase {
+  kind: 'meeting'
+  event: CalendarEvent
+  end: Date
+  /** It overlaps another meeting, and neither is declined. */
+  clash: boolean
+}
+
+export type DayItem = RunItem | MeetingItem
 
 function sameDay(a: Date, b: Date): boolean {
   return a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate()
@@ -25,30 +44,55 @@ function parse(iso: string | undefined): Date | undefined {
   return Number.isNaN(d.getTime()) ? undefined : d
 }
 
-/**
- * Today's workflow runs, by time, on the person's clock: each job's latest run
- * when it was today, and its next run when that is still to come today. A
- * job that runs often shows those two, not every run. The first run still to
- * come is Next; the ones after it are Later.
- */
-export function dayItems(jobs: JobView[], now = new Date()): DayItem[] {
-  const items: DayItem[] = []
+/** Today's workflow runs: each job's latest run when it was today, and its next run when that is still to come today. */
+function runItems(jobs: JobView[], now: Date): RunItem[] {
+  const items: RunItem[] = []
   for (const job of jobs) {
     const run = job.lastRun
     const ran = parse(run?.scheduledTime ?? run?.startTime)
     if (run && ran && sameDay(ran, now)) {
       const status: DayStatus = isRunning(run) ? 'running' : isFailedOutcome(run.outcome) ? 'failed' : 'done'
-      items.push({ key: `${job.name}:${run.id}`, job, at: ran, status, run })
+      items.push({ kind: 'run', key: `${job.name}:${run.id}`, job, at: ran, status, run })
     }
     if (job.schedule?.paused) continue
     const next = (job.nextRuns ?? [])
       .map((t) => parse(t))
       .find((d): d is Date => !!d && d.getTime() > now.getTime() && sameDay(d, now))
-    if (next) items.push({ key: `${job.name}:next`, job, at: next, status: 'later' })
+    if (next) items.push({ kind: 'run', key: `${job.name}:next`, job, at: next, status: 'later' })
   }
+  return items
+}
+
+/** Today's timed meetings, with where each stands and whether it clashes with another that is not declined. */
+function meetingItems(events: CalendarEvent[], now: Date): MeetingItem[] {
+  const items: MeetingItem[] = []
+  for (const event of events) {
+    const at = parse(event.start)
+    const end = parse(event.end)
+    if (event.allDay || !at || !end || !sameDay(at, now)) continue
+    const status: DayStatus = end <= now ? 'done' : at <= now ? 'now' : 'later'
+    items.push({ kind: 'meeting', key: `meeting:${event.id}`, event, at, end, status, clash: false })
+  }
+  const going = items.filter((m) => m.event.rsvp !== 'declined')
+  for (const m of going) {
+    m.clash = going.some((o) => o !== m && o.at < m.end && m.at < o.end)
+  }
+  return items
+}
+
+/**
+ * Today's workflow runs and meetings, by time, on the person's clock. A job
+ * that runs often shows its latest and its next run, not every run. Every
+ * item still to come that starts at the earliest such time is Next, so two
+ * meetings at the same time are both Next; a declined meeting never is. The
+ * others still to come are Later.
+ */
+export function dayItems(jobs: JobView[], now = new Date(), events: CalendarEvent[] = []): DayItem[] {
+  const items: DayItem[] = [...runItems(jobs, now), ...meetingItems(events, now)]
   items.sort((a, b) => a.at.getTime() - b.at.getTime())
-  const first = items.find((i) => i.status === 'later')
-  if (first) first.status = 'next'
+  const upcoming = items.filter((i) => i.status === 'later' && !(i.kind === 'meeting' && i.event.rsvp === 'declined'))
+  const first = upcoming[0]?.at.getTime()
+  for (const i of upcoming) if (i.at.getTime() === first) i.status = 'next'
   return items
 }
 
@@ -71,9 +115,18 @@ export function scrollToShow(row: { top: number; bottom: number }, view: { scrol
   return undefined
 }
 
-/** The row to open first: the next run, else the one running, else the latest. */
+/**
+ * The row to open first: the next meeting, one going on now first, as the
+ * design's pane does; else the next item, else one going on now, else the
+ * latest. A declined meeting is never opened first.
+ */
 export function firstSelected(items: DayItem[]): DayItem | undefined {
-  return items.find((i) => i.status === 'next') ?? items.find((i) => i.status === 'running') ?? items.at(-1)
+  return (
+    items.find((i) => i.kind === 'meeting' && i.status !== 'done' && i.event.rsvp !== 'declined') ??
+    items.find((i) => i.status === 'next') ??
+    items.find((i) => i.status === 'running' || i.status === 'now') ??
+    items.at(-1)
+  )
 }
 
 /** The weekdays around today, Monday first: Monday to Friday, through Sunday when today is the weekend. */
