@@ -47,6 +47,22 @@ func (r *Reconciler) agentModelOf(ctx context.Context, app *model.App, tpl *mode
 	if !tpl.Spec.AgentModel {
 		return agentModel{}, nil
 	}
+	if r.PersonModels != nil {
+		// Person mode: the owner's own list; no admin model, no own key.
+		models, def, err := r.PersonModels(ctx, app.Owner)
+		if err != nil {
+			return agentModel{}, err
+		}
+		if def == "" {
+			// No allowed model (every id hidden, or none listed): as the
+			// gateway's status says, the agent asks its owner to sign in.
+			return agentModel{mode: model.AgentModeLogin}, nil
+		}
+		base := cmp.Or(r.APIInternalURL, r.APIURL)
+		m := agentModel{mode: model.AgentModePlatform, model: def, baseURL: strings.TrimRight(base, "/") + agentproxy.Route,
+			more: model.AgentModels(def, models)[1:]}
+		return m, nil
+	}
 	var platform model.AgentSet
 	if r.Agent != nil {
 		set, err := r.Agent(ctx)

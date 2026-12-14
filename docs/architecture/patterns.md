@@ -48,7 +48,7 @@ The patterns this codebase follows, confirmed against the code. Reviews check ch
 **Confirmed:** 2026-11-30 (spec: docs/superpowers/specs/2026-11-30-agent-token-broker-design.md)
 
 ### Who a request acts as is read from the request context by `authn` accessors (`User`, `APIToken`, `Actor`), never from the request body; a package outside `authn` is handed that through a small seam
-`internal/gateway/authn/authn.go:488-491`, `:536-539`, `:760`, `internal/gateway/server.go:354`
+`internal/gateway/authn/authn.go:488-491`, `:536-539`, `:760`, `internal/gateway/server.go:475-478`
 
 **Confirmed:** 2026-11-30 (spec: docs/superpowers/specs/2026-11-30-agent-token-broker-design.md)
 

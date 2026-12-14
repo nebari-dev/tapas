@@ -18,7 +18,9 @@ import (
 
 	"github.com/nebari-dev/javo/internal/ai/agentproxy"
 	"github.com/nebari-dev/javo/internal/ai/provider"
+	"github.com/nebari-dev/javo/internal/ai/provider/openai"
 	"github.com/nebari-dev/javo/internal/auth/token"
+	"github.com/nebari-dev/javo/internal/config"
 	"github.com/nebari-dev/javo/internal/ext/authprovider"
 	"github.com/nebari-dev/javo/internal/gateway"
 	"github.com/nebari-dev/javo/internal/gateway/agenttoken"
@@ -26,6 +28,7 @@ import (
 	"github.com/nebari-dev/javo/internal/gateway/authn"
 	"github.com/nebari-dev/javo/internal/gateway/gatewaytest"
 	"github.com/nebari-dev/javo/internal/gateway/personmodels"
+	"github.com/nebari-dev/javo/internal/identity"
 	"github.com/nebari-dev/javo/internal/model"
 	"github.com/nebari-dev/javo/internal/secrets"
 	"github.com/nebari-dev/javo/internal/store"
@@ -842,6 +845,178 @@ func TestModelCredentialsModelsAskTheBrokerFirst(t *testing.T) {
 			}
 			if !errors.Is(err, tc.want) || list != nil {
 				t.Fatalf("Models = %v, %v; want no list and %v", list, err, tc.want)
+			}
+		})
+	}
+}
+
+// keeperStub is the agent token broker as the sign-in keeper sees it: Keep
+// answers err.
+type keeperStub struct{ err error }
+
+func (keeperStub) Wanted(context.Context, string) (bool, error) { return true, nil }
+func (k keeperStub) Keep(context.Context, string, string) error { return k.err }
+
+// heldRefresh is a model list refresh that waits for release before it
+// answers err, and records what it was asked and its context then.
+type heldRefresh struct {
+	err     error
+	release chan struct{}
+
+	mu       sync.Mutex
+	requests []agenttoken.Request
+	ctxErr   error // the refresh context's error once released
+	deadline bool
+}
+
+func (h *heldRefresh) Refresh(ctx context.Context, r agenttoken.Request) ([]string, error) {
+	<-h.release
+	_, deadline := ctx.Deadline()
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.requests = append(h.requests, r)
+	h.ctxErr, h.deadline = ctx.Err(), deadline
+	return nil, h.err
+}
+
+// Task 41: a sign-in that keeps a person's offline token starts one
+// refresh of their model list, as kind session, for the model service. The
+// sign-in answers while the refresh is still running, on a context of its
+// own (not cancelled with the sign-in's, and with a timeout), and the
+// refresh's outcome never changes the sign-in's. A keep that fails starts
+// none.
+func TestSignInRefreshesThePersonsModels(t *testing.T) {
+	storeErr := errors.New("store: disk full")
+	for _, tc := range []struct {
+		name        string
+		keepErr     error
+		refreshErr  error
+		wantRefresh bool
+	}{
+		{name: "kept: one refresh", wantRefresh: true},
+		{name: "kept, the refresh fails: the sign-in is unchanged", refreshErr: errors.New("key manager down"), wantRefresh: true},
+		{name: "kept, the person must sign in again: the sign-in is unchanged", refreshErr: agenttoken.ErrSignInAgain, wantRefresh: true},
+		{name: "blocked by an admin: none", keepErr: agenttoken.ErrBlocked},
+		{name: "the switch off: none", keepErr: agenttoken.ErrOff},
+		{name: "the store failed: none", keepErr: storeErr},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h := &heldRefresh{err: tc.refreshErr, release: make(chan struct{})}
+			k := &gateway.RefreshingKeeper{OfflineKeeper: keeperStub{err: tc.keepErr}, Source: h, Service: modelService}
+			ctx, cancel := context.WithCancel(context.Background())
+			kept := make(chan error, 1)
+			go func() { kept <- k.Keep(ctx, "ada", "off-ada") }()
+			var err error
+			select {
+			case err = <-kept:
+			case <-time.After(30 * time.Second):
+				close(h.release)
+				t.Fatal("the sign-in waited for the model list refresh")
+			}
+			// The sign-in's request ends before the refresh runs.
+			cancel()
+			close(h.release)
+			k.Wait()
+			if !errors.Is(err, tc.keepErr) || (tc.keepErr == nil) != (err == nil) {
+				t.Fatalf("Keep = %v, want %v", err, tc.keepErr)
+			}
+			h.mu.Lock()
+			defer h.mu.Unlock()
+			if !tc.wantRefresh {
+				if len(h.requests) != 0 {
+					t.Fatalf("refreshes %+v, want none", h.requests)
+				}
+				return
+			}
+			want := []agenttoken.Request{authn.SignInModelRequest("ada", modelService)}
+			if !slices.Equal(h.requests, want) {
+				t.Fatalf("refreshes %+v, want %+v", h.requests, want)
+			}
+			if h.requests[0].Agent.Kind != agenttoken.AgentSession {
+				t.Fatalf("refresh kind %q, want session", h.requests[0].Agent.Kind)
+			}
+			if h.ctxErr != nil || !h.deadline {
+				t.Fatalf("refresh context: err %v, deadline %v; want detached with a timeout", h.ctxErr, h.deadline)
+			}
+		})
+	}
+}
+
+// recordingLister is the key manager: it lists models for every bearer
+// and records the bearers it was asked with.
+type recordingLister struct {
+	models []string
+
+	mu      sync.Mutex
+	bearers []string
+}
+
+func (l *recordingLister) Models(_ context.Context, bearer string) ([]string, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.bearers = append(l.bearers, bearer)
+	return slices.Clone(l.models), nil
+}
+
+// Task 41, through the gateway's real sign-in host: in person mode a
+// sign-in that keeps bob's offline token refreshes his stored model list
+// from the key manager with his token for the model service. In shared mode
+// (identity unset or shared) a sign-in keeps the token as before and starts
+// no refresh.
+func TestSignInRefreshesModelsOnlyInPersonMode(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		identity string
+	}{
+		{name: "identity unset"},
+		{name: "shared", identity: "shared"},
+		{name: "person", identity: "person"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			person := tc.identity == "person"
+			cfg := &config.AICfg{Enabled: true, Provider: "openai", Model: "pack/default", BaseURL: "http://pack.invalid/v1", Identity: tc.identity}
+			pack := &recordingLister{models: []string{"gpt-4o", "claude-x"}}
+			catcher := &mountCatcher{}
+			o := apitest.Options{
+				Extra:       []authprovider.Provider{catcher},
+				People:      []apitest.TestPerson{apitest.SignedIn("bob", time.Time{})},
+				AIConfigKey: adminKey, AIConfig: cfg, AIBuild: openai.New,
+				AgentTokens:        &modelMinter{},
+				AgentTokenServices: []agenttoken.Service{{Name: modelService, Audience: modelAudience, Scope: "openid", MinScope: token.ScopeRead}},
+			}
+			if person {
+				cfg.Person = config.AIPersonCfg{Service: modelService, KeyManagerURL: "http://key-manager.invalid"}
+				o.PersonPack = pack
+			}
+			f := apitest.New(t, o)
+			ctx := context.Background()
+			bob, err := f.People.BySubject(ctx, apitest.TestIssuer, "sub-bob")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := catcher.host.KeepOfflineToken(ctx, identity.Claims{Issuer: apitest.TestIssuer, Subject: "sub-bob"}, "off-bob"); err != nil {
+				t.Fatalf("KeepOfflineToken = %v", err)
+			}
+			if got := f.Srv.WaitSignInRefreshes(); got != person {
+				t.Fatalf("sign-ins refresh model lists: %v, want %v", got, person)
+			}
+			if s, err := f.AgentTokens.Status(ctx, bob.Name); err != nil || !s.Active {
+				t.Fatalf("Status = %+v, %v; want the token kept", s, err)
+			}
+			row, err := f.Db.PersonModels().Get(ctx, bob.Name)
+			pack.mu.Lock()
+			defer pack.mu.Unlock()
+			if !person {
+				if len(pack.bearers) != 0 || !errors.Is(err, store.ErrNotFound) {
+					t.Fatalf("shared mode: key manager asked %d times, row %+v, %v; want none", len(pack.bearers), row, err)
+				}
+				return
+			}
+			if want := []string{"model-token-off-bob"}; !slices.Equal(pack.bearers, want) {
+				t.Fatalf("key manager bearers %v, want %v", pack.bearers, want)
+			}
+			if err != nil || !slices.Equal(row.Models, pack.models) {
+				t.Fatalf("stored list %+v, %v; want %v", row, err, pack.models)
 			}
 		})
 	}
