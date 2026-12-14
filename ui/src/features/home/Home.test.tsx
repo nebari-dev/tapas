@@ -376,6 +376,19 @@ describe('Home', () => {
     expect(within(logos).getAllByRole('listitem').map((li) => li.getAttribute('title'))).toEqual(['Gmail', 'Google Calendar'])
   })
 
+  it('holds the shape of the day while the calendar loads, then shows the day in its place', async () => {
+    let answer = () => {}
+    const hold = new Promise<void>((r) => (answer = r))
+    api([], true, { 'GET /api/calendar/events': { hold, body: { state: 'ok', events: [], incomplete: false, withheld: [], unasked: [] } } })
+    renderApp('/')
+    const today = await screen.findByRole('region', { name: 'Today' })
+    expect(await within(today).findByRole('status', { name: 'Loading today' })).toBeTruthy()
+    expect(within(today).queryByText(/no workflows run today/)).toBeNull()
+    answer()
+    expect(await within(today).findByText(/^Nothing on your calendar and no workflows run today\./)).toBeTruthy()
+    expect(within(today).queryByRole('status', { name: 'Loading today' })).toBeNull()
+  })
+
   it('says how to see meetings when the calendar is not connected and nothing runs today', async () => {
     api([], true, {
       'GET /api/calendar/events': {
