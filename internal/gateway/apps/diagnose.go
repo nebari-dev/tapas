@@ -3,6 +3,7 @@ package apps
 import (
 	"context"
 	"net/http"
+	"regexp"
 
 	"github.com/danielgtaylor/huma/v2"
 	corev1 "k8s.io/api/core/v1"
@@ -98,6 +99,11 @@ func (s *Workspaces) diagnose(ctx context.Context, app *model.App) (diagnose.Dia
 	return s.engine.Diagnose(in), nil
 }
 
+// ansiEscape matches a terminal control sequence (ESC [ ... final byte), such
+// as the colors apps write because of FORCE_COLOR (podspec.ColorEnv). The log
+// view shows those colors; the rules and the evidence read the plain text.
+var ansiEscape = regexp.MustCompile(`\x1b\[[0-?]*[ -/]*[@-~]`)
+
 // logLines reads one run of the app container's log. A log that cannot be
 // read (the pod went away meanwhile) gives no lines, not an error.
 func (s *Workspaces) logLines(ctx context.Context, pod *corev1.Pod, previous bool) []diagnose.LogLine {
@@ -111,7 +117,7 @@ func (s *Workspaces) logLines(ctx context.Context, pod *corev1.Pod, previous boo
 	var out []diagnose.LogLine
 	sc := podlogs.Scanner(rc)
 	for sc.Scan() {
-		out = append(out, diagnose.LogLine{Container: "app", Previous: previous, N: len(out) + 1, Text: podlogs.ParseLine(sc.Text()).Text})
+		out = append(out, diagnose.LogLine{Container: "app", Previous: previous, N: len(out) + 1, Text: ansiEscape.ReplaceAllString(podlogs.ParseLine(sc.Text()).Text, "")})
 	}
 	return out
 }
