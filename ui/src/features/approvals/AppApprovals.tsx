@@ -25,10 +25,13 @@ function AppBanner({ plan, onDecided, toast }: { plan: Plan; onDecided: (p: Plan
   )
 }
 
+// A job-connectors plan names a job, which may share its name with an app.
+const JOB_CONNECTORS = 'job-connectors'
+
 /** The requests waiting for the person on one of their apps, on that app's page; nothing when none. */
 export function AppApprovals({ name }: { name: string }) {
   const me = useMe().data
-  const { plans, onDecided } = useInbox((p) => p.planned.target === name && (!p.planned.owner || p.planned.owner === me?.id))
+  const { plans, onDecided } = useInbox((p) => p.planned.action !== JOB_CONNECTORS && p.planned.target === name && (!p.planned.owner || p.planned.owner === me?.id))
   const toast = useToast()
   if (plans.length === 0) return null
   return (

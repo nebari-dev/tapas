@@ -348,6 +348,11 @@ type EnvironmentMirror struct {
 	// vouch for the mirror. Pods mount it when the ConfigMap exists; without
 	// it they install without the bundle and pixi falls back to conda-forge.
 	TrustBundle TrustBundle `json:"trustBundle,omitempty"`
+	// AuthSecret names a Secret in the release namespace holding the
+	// mirror's credentials: pixi's auth file under the key auth.json. The
+	// controller copies it into each namespace it runs pods in, and only
+	// the install step mounts it; apps never see it. Empty for none.
+	AuthSecret string `json:"authSecret,omitempty"`
 }
 
 // TrustBundle is a ConfigMap key holding a CA bundle. Defaults to
@@ -465,6 +470,10 @@ type AIAgentCfg struct {
 	// Models are more models an agent may ask for; any other is replaced
 	// by Model.
 	Models []string `json:"models,omitempty"`
+	// ImageModels are the agent models (Model and Models) that take
+	// images; pi is told so, and the chat sends them a message's images.
+	// A name that is not one of them is ignored.
+	ImageModels []string `json:"imageModels,omitempty"`
 	// Template is the template "Build with pi" in the search bar starts;
 	// default pi.
 	Template string `json:"template,omitempty"`
@@ -524,6 +533,17 @@ type ConnectorsCfg struct {
 	InternalHosts []string `json:"internalHosts,omitempty"`
 	// Policy is the rules every connector call is checked against.
 	Policy ConnectorPolicyCfg `json:"policy"`
+	// Jobs gates coding agents' plans for jobs that call connectors.
+	Jobs ConnectorJobsCfg `json:"jobs"`
+}
+
+// ConnectorJobsCfg gates the job-connectors plan action (Q88). Off by
+// default: a proposal, and the approval of one already pending, is
+// refused, saying so. Jobs whose calls were already approved keep running
+// and calling under their grant. With connectors off it changes nothing:
+// the action then says connectors are off.
+type ConnectorJobsCfg struct {
+	Enabled bool `json:"enabled"`
 }
 
 // ConnectorPolicyCfg says where the connector policy's rules are.
@@ -544,6 +564,17 @@ type ChatCfg struct {
 	// they open Home, so pi is ready before their first message. It never
 	// creates one. On by default; false waits for the first message.
 	StartOnHome *bool `json:"startOnHome,omitempty"`
+	// UploadBytes is the most one file uploaded in the chat's composer may
+	// be. Zero is the default, 25 MiB.
+	UploadBytes int64 `json:"uploadBytes,omitempty"`
+}
+
+// UploadLimit is UploadBytes with its default.
+func (c ChatCfg) UploadLimit() int64 {
+	if c.UploadBytes == 0 {
+		return 25 << 20
+	}
+	return c.UploadBytes
 }
 
 // IsEnabled reports whether chat is on.
@@ -1011,7 +1042,7 @@ func Parse(name string, data []byte) (Platform, error) {
 		return p, fmt.Errorf("decode %s: %w", name, errors.Join(strict...))
 	}
 	// What is set is only known before the defaults fill the rest in.
-	misplaced := errors.Join(p.misplaced(), p.mirrorTrustWithoutURL(), p.nodeWithoutLocation())
+	misplaced := errors.Join(p.misplaced(), p.mirrorWithoutURL(), p.nodeWithoutLocation())
 	p.applyDefaults()
 	if err := errors.Join(misplaced, p.Validate()); err != nil {
 		return p, fmt.Errorf("%s: %w", name, err)
@@ -1019,14 +1050,22 @@ func Parse(name string, data []byte) (Platform, error) {
 	return p, nil
 }
 
-// mirrorTrustWithoutURL is an error when a trust bundle is set and no mirror
-// url is. It reads the file as written, before any default is filled in.
-func (p Platform) mirrorTrustWithoutURL() error {
+// mirrorWithoutURL is an error when a trust bundle or an auth Secret
+// is set and no mirror url is. It reads the file as written, before any
+// default is filled in.
+func (p Platform) mirrorWithoutURL() error {
 	m := p.Environments.Mirror
-	if m.URL == "" && m.TrustBundle != (TrustBundle{}) {
-		return errors.New("environments.mirror.trustBundle: is set without environments.mirror.url, so it means nothing")
+	if m.URL != "" {
+		return nil
 	}
-	return nil
+	var errs []error
+	if m.TrustBundle != (TrustBundle{}) {
+		errs = append(errs, errors.New("environments.mirror.trustBundle: is set without environments.mirror.url, so it means nothing"))
+	}
+	if m.AuthSecret != "" {
+		errs = append(errs, errors.New("environments.mirror.authSecret: is set without environments.mirror.url, so it means nothing"))
+	}
+	return errors.Join(errs...)
 }
 
 // nodeWithoutLocation is an error when environments.node is set and the
@@ -1165,6 +1204,9 @@ func (p Platform) Validate() error {
 		bad("api.limits.uploadFiles", "%d must be at least 1", l.UploadFiles)
 	}
 	positive("api.limits.uploadReadTimeout", p.API.Limits.UploadReadTimeout)
+	if p.Chat.UploadBytes < 0 {
+		bad("chat.uploadBytes", "%d must be at least 1 (0 is the default, 25 MiB)", p.Chat.UploadBytes)
+	}
 	if p.API.Tokens.MaxLifetime.Duration < 0 {
 		bad("api.tokens.maxLifetime", "%s must not be negative (zero allows tokens that never expire)", p.API.Tokens.MaxLifetime.Duration)
 	}
@@ -1390,6 +1432,11 @@ func (p Platform) Validate() error {
 		if !trustKeyRe.MatchString(m.TrustBundle.Key) {
 			bad("environments.mirror.trustBundle.key", "%q must be a ConfigMap key: letters, digits, '-', '_' or '.'", m.TrustBundle.Key)
 		}
+		if m.AuthSecret != "" {
+			if errs := validation.IsDNS1123Subdomain(m.AuthSecret); len(errs) > 0 {
+				bad("environments.mirror.authSecret", "%q is not a Secret name: %s", m.AuthSecret, strings.Join(errs, "; "))
+			}
+		}
 	}
 	if d := p.Source.Previews.PollInterval.Duration; d < MinPreviewPoll {
 		bad("source.previews.pollInterval", "%s is below the minimum %s", d, MinPreviewPoll)
@@ -1445,9 +1492,12 @@ func (u URLs) URLScheme() string {
 }
 
 // validMirrorURL is an error unless raw is an oci or https url with a host,
-// no user name or password, and no whitespace, quotes or control characters
-// (it ends up in the environment and in pixi's TOML config). The message
-// never repeats the address: it may hold a password.
+// no user name or password, no query string or fragment, and no
+// whitespace, quotes or control characters (it ends up in the install
+// step's environment and in pixi's TOML config, which apps can read, so it
+// must hold no secret; a token in the path cannot be told apart and is the
+// admin's to keep out). The message never repeats the address: it may hold
+// a password.
 func validMirrorURL(raw string) error {
 	for _, r := range raw {
 		if unicode.IsSpace(r) || unicode.IsControl(r) || strings.ContainsRune("\"'`", r) {
@@ -1466,6 +1516,9 @@ func validMirrorURL(raw string) error {
 	}
 	if u.User != nil {
 		return errors.New("must not have a user name or password")
+	}
+	if u.RawQuery != "" || u.ForceQuery || strings.ContainsRune(raw, '#') {
+		return errors.New("must not have a query string (?) or fragment (#): apps can read the address, so it must hold no secret")
 	}
 	return nil
 }

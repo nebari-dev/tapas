@@ -80,7 +80,8 @@ export function HomePicker({
   folders?: boolean
   /** The template's sample (relative to the home): the picker opens where it is, with it selected. */
   sample?: string
-  onChoose: (p: string) => void
+  /** The chosen path, and its size in bytes when it is a file the picker listed. */
+  onChoose: (p: string, bytes?: number) => void
   onClose: () => void
 }) {
   const modal = useModalFocus(onClose)
@@ -90,6 +91,7 @@ export function HomePicker({
   const [query, setQuery] = useState('')
   const [showHidden, setShowHidden] = useShowHidden()
   const [selected, setSelected] = useState<string | null>(sample ?? null)
+  const [bytes, setBytes] = useState<number>()
   const groupFolders = useStorage().data?.folders ?? []
   const inHome = place === HOME_PLACE
   const exts = inHome ? extensions : []
@@ -172,7 +174,10 @@ export function HomePicker({
                   selected: ok ? selected === e.path : undefined,
                 }
               }}
-              onActivate={(e) => setSelected(e.path)}
+              onActivate={(e) => {
+                setSelected(e.path)
+                setBytes(e.bytes)
+              }}
             />
           </div>
         </div>
@@ -180,7 +185,11 @@ export function HomePicker({
           <span className="pk-chosen muted">{chosen === null ? 'Nothing chosen yet' : chosen || 'Home folder'}</span>
           <span className="pk-actions">
             <Button onClick={onClose}>Cancel</Button>
-            <Button variant="primary" disabled={chosen === null} onClick={() => chosen !== null && onChoose(chosen)}>
+            <Button variant="primary" disabled={chosen === null} onClick={() => {
+                if (chosen === null) return
+                if (chosen === selected && bytes !== undefined) onChoose(chosen, bytes)
+                else onChoose(chosen)
+              }}>
               Choose
             </Button>
           </span>

@@ -18,6 +18,54 @@ Home is a chat with pi, the same coding agent as the pi coding agent app, with t
 - Reloading the page while a reply streams, or losing the connection, does not lose the reply: pi goes on, and the chat shows what pi wrote so far and follows the rest.
 - **Build with Pi**, beside the empty box, takes what you typed and starts a pi coding agent app instead, so you can watch pi work in a terminal. It is also in New app and the search palette.
 
+## Commands
+
+Type `/` at the start of a message to see the commands you can run. The list narrows as you type. Use Up and Down to choose, Enter or Tab to pick, and Escape to close it.
+
+- `/new` starts a new chat. `/clear` does the same.
+- `/compact [instructions]` summarizes the conversation so far, so pi has room to go on. Add instructions to say what the summary should keep, such as `/compact keep the API design`.
+- `/name <title>` renames the conversation. The sidebar and the header show the new title.
+- `/model <model>` picks the model that answers from your next message, where your admin allows more than one. After `/model` and a space, the list shows the models.
+- `/remember <what>` saves something to your memory, as a message that starts with `remember:` does, where memory is on.
+- `/frames` lists the Frames you may read, and `/frame <name>` reads one into the conversation, so pi keeps it in mind. Both are there only where Frames is on. To create or change a Frame, ask pi in plain words: the change waits for your approval.
+
+The list also has pi's own commands in your chat app: prompt templates you saved in `~/.pi/agent/prompts`, skills, and commands of pi extensions. A command that has no reply, such as `/compact` or `/name`, shows a short note of what it did. A reopened conversation shows each command as you typed it.
+
+Pi's terminal-only commands, such as `/fork`, `/resume` and `/export`, are not in the chat. A chat app started before Tapas was updated lists only the chat's own commands, and passes `/compact` and `/name` to pi as plain text: stop and start it in Apps to update it.
+
+## Files
+
+Add files to a message with **+** beside the message box: **Upload from your computer**, or **Choose from your home folder**. You can also drop files on the box, or paste them into it. A message takes up to 10 files.
+
+- An upload is saved in your home folder, in `chat-uploads/<conversation id>/`, as soon as you add it. Each file shows how far it is; one that fails says why, with a button to try again. **Send** waits until every file is in.
+- Pi gets each file by its path in your home folder, listed after your message, and opens it with its own tools when it needs it. A large file does not fill the prompt: pi reads what it needs.
+- A file keeps its name, without anything before its last slash and without leading dots. A name already taken in the conversation's folder gets a number (`report-1.pdf`). Nothing is replaced, and an upload is never executable.
+- One file may be up to 25 MiB, unless your admin set another limit, and must fit in your home folder's space. Either one says so when a file is too large.
+- A sent message shows its files under its text, also after a reload. Each opens in a new tab.
+- Deleting a conversation deletes its uploads. Files you chose from your home folder stay where they are.
+
+### Images
+
+When the model that answers takes images, it sees a message's PNG, JPEG, GIF and WebP files as pictures, so you can ask about a screenshot or a diagram. Your admin says which models take images.
+
+- The model sees up to 4 images of a message, each of at most 5 MiB. Pi makes each one smaller, to at most 1568 pixels a side, before the model gets it. Pi still gets every image by its path too.
+- The box says which images the model will not see, and why: the model takes text only, an image is larger than 5 MiB, or the message has more than 4. Those go by path only, like any other file.
+- The model gets a conversation's images again with each message. When a conversation has no room for more, sending says so: start a new chat for them.
+- A sent message shows its images as small pictures, also after a reload. Each opens in a new tab.
+- A model that takes text only, or your own model from **Settings > Your agent**, gets images by path. Pi can still describe what is in a file with its tools.
+
+### Documents
+
+When you upload a PDF, Word (DOCX) or Excel (XLSX) file, your chat app reads its text and saves it as Markdown beside the file, as `<name>.md`. The message names both files, so pi reads the text without writing code to open the document, and can still open the original.
+
+- A Word document keeps its headings, list items and tables. Each sheet of a workbook becomes a table under its name; numbers are as stored, so a date is a number.
+- The file says **Reading its text** once it is sent, until the text is saved. Reading one document takes at most a minute.
+- At most 4 MiB of text is saved. The box says so when a document has more, and the saved text ends with a note.
+- When the text cannot be read, the box says why: the file may be scanned, protected by a password, or damaged. The file is still uploaded, and pi gets it by path. Text in pictures, such as a scanned page, is not read.
+- Only uploads are read this way, not files you choose from your home folder. Documents of up to 100 MiB are read.
+
+Pi reads a file the way it reads any file in your home folder, and it runs its tool calls without asking. A file can hold instructions pi may follow, so add only files you trust, as you would put in your home folder. A change through Tapas or a connector still waits for your approval.
+
 Everything Home used to show is on the **Apps** page: what needs your attention, the running count, storage notices, your apps and **Try a sample**. The Apps item in the sidebar counts what needs you. Jobs are on the **Jobs** page.
 
 ## Your chat app
@@ -40,7 +88,7 @@ Each failure says what happened, with a button to act on it:
 
 ## When Home is not a chat
 
-- Pi needs a model. With none from your admin and no key of your own, Home says so and links to **Settings > Secrets > AI agent**, where you can store an OpenAI-compatible address, model and key.
+- Pi needs a model. With none from your admin and no key of your own, Home says so and links to **Settings > Your agent**, where you can store an OpenAI-compatible address, model and key.
 - When your admin turned chat off, or you may not use the pi chat template, Home is the Apps page.
 
 ## From the API
@@ -54,6 +102,15 @@ curl -N -H "Authorization: Bearer $JAVO_TOKEN" -H 'Content-Type: application/jso
 curl -H "Authorization: Bearer $JAVO_TOKEN" https://javo.example.com/api/chat/conversations/$id
 ```
 
-The reply streams as the AI SDK's UI message stream. `POST .../stop` stops a reply, `GET /api/chat/conversations` lists your conversations, and `GET /api/chat/status` says whether you may chat and what state your chat app is in.
+To send a file, upload it first with `PUT /api/chat/conversations/$id/uploads?name=<file name>` (the file as the body, with its size in `Content-Length`), then name the path it answers in the message's `files`:
+
+```sh
+path=$(curl -s -X PUT -H "Authorization: Bearer $JAVO_TOKEN" -H 'Content-Type: application/octet-stream' \
+  --data-binary @sales.csv "https://javo.example.com/api/chat/conversations/$id/uploads?name=sales.csv" | jq -r .path)
+curl -N -H "Authorization: Bearer $JAVO_TOKEN" -H 'Content-Type: application/json' \
+  -d "{\"text\":\"Chart this by month\",\"files\":[\"$path\"]}" https://javo.example.com/api/chat/conversations/$id/messages
+```
+
+For a PDF, DOCX or XLSX, the upload's answer also has `text`, where its text was saved: name that path in `files` too. When the text was not read, `textError` says why. `files` may also name any file of your home folder by its path there, up to 20. To show some of them to a model that takes images (`imageModels` in `GET /api/ai/agent`), name them in `images` too: `{"text":"What is wrong here?","files":["chat-uploads/<id>/shot.png"],"images":["chat-uploads/<id>/shot.png"]}`. The reply streams as the AI SDK's UI message stream. `POST .../stop` stops a reply, `GET /api/chat/conversations` lists your conversations, and `GET /api/chat/status` says whether you may chat and what state your chat app is in. `GET /api/chat/commands` lists pi's commands in your chat app; send one as a message's text, such as `{"text":"/compact"}`.
 
 A reply goes on when the request that sent it ends. While it streams, the conversation's `replying` is true and its messages end with the one it answers; `GET .../stream` follows the reply from its start, and answers 204 when nothing is streaming. Errors carry a `reason` (`ChatNotRunning`, `ChatNoApp`, `ChatBusy`, `ChatTooMany` and so on) besides their title.

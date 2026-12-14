@@ -309,6 +309,13 @@ func errJobChanged() error {
 // another owner, which only a platform admin may) if authz lets the caller
 // manage it. Missing, being deleted and not-allowed answer the same 404.
 func (s *API) authorized(ctx context.Context, owner, name string) (*model.Job, error) {
+	return s.authorizedFor(ctx, owner, name, envvars.AgentTarget)
+}
+
+// authorizedFor is authorized with agentTarget deciding whether a coding
+// agent may change the job: envvars.AgentTarget for a direct change,
+// envvars.AgentPlanTarget for a job-connectors plan (draftJob).
+func (s *API) authorizedFor(ctx context.Context, owner, name string, agentTarget func(context.Context, *store.Store, authz.Object) error) (*model.Job, error) {
 	p := authn.User(ctx)
 	if owner == "" {
 		owner = p.ID
@@ -326,7 +333,7 @@ func (s *API) authorized(ctx context.Context, owner, name string) (*model.Job, e
 		return nil, errJobNotFound()
 	}
 	// A coding agent's change only on a job it may manage.
-	if err := envvars.AgentTarget(ctx, s.DB, authz.Object{Job: &job}); err != nil {
+	if err := agentTarget(ctx, s.DB, authz.Object{Job: &job}); err != nil {
 		return nil, err
 	}
 	return &job, nil
@@ -637,7 +644,13 @@ func (s *API) update(ctx context.Context, in *updateJobInput) (*jobOutput, error
 // b: the job as it is, the spec it would get and its template. It writes
 // nothing.
 func (s *API) checkUpdate(ctx context.Context, owner, name string, b *jobBody) (*model.Job, model.JobSpec, *model.Template, error) {
-	job, err := s.authorized(ctx, owner, name)
+	return s.checkUpdateFor(ctx, owner, name, b, envvars.AgentTarget)
+}
+
+// checkUpdateFor is checkUpdate with agentTarget as authorizedFor takes it.
+func (s *API) checkUpdateFor(ctx context.Context, owner, name string, b *jobBody,
+	agentTarget func(context.Context, *store.Store, authz.Object) error) (*model.Job, model.JobSpec, *model.Template, error) {
+	job, err := s.authorizedFor(ctx, owner, name, agentTarget)
 	if err != nil {
 		return nil, model.JobSpec{}, nil, err
 	}
@@ -763,7 +776,9 @@ func (s *API) draftJob(ctx context.Context, target string, body json.RawMessage)
 	case err != nil:
 		return nil, problem.Internal("read job", err)
 	default:
-		if d.current, d.spec, tpl, err = s.checkUpdate(ctx, "", target, &d.form); err != nil {
+		// A coding agent may propose a change to a job its grant makes the
+		// person's: nothing changes until the owner approves (Q89, F1).
+		if d.current, d.spec, tpl, err = s.checkUpdateFor(ctx, "", target, &d.form, envvars.AgentPlanTarget); err != nil {
 			return nil, err
 		}
 		next = *d.current
@@ -1133,10 +1148,16 @@ func (s *API) runNow(ctx context.Context, in *runNowInput) (*runOutput, error) {
 		return nil, buildError(err, &job.Spec)
 	}
 	// Code may build commands from its parameters, so values other than the
-	// saved ones decide what runs next to the job's credentials.
+	// saved ones decide what runs next to the job's credentials. A job with
+	// a connector grant calls connectors with whatever values it is given,
+	// so only its owner in the browser picks other ones (Q89).
 	if changesParameters(job.Spec.Parameters, override) {
 		u := authn.User(ctx)
-		if err := envvars.MayRewrite(ctx, s.DB, u, authz.RolesOf(u, s.Roles), authz.Object{Job: job}); err != nil {
+		roles := authz.RolesOf(u, s.Roles)
+		if job.Connectors != nil && (authn.ViaToken(ctx) || envvars.OwnerOnly(ctx, u, roles, authz.Object{Job: job}) != nil) {
+			return nil, problem.New(http.StatusForbidden, reasons.Msg(reasons.MsgJobRunValuesOwnerSession))
+		}
+		if err := envvars.MayRewrite(ctx, s.DB, u, roles, authz.Object{Job: job}); err != nil {
 			return nil, err
 		}
 	}

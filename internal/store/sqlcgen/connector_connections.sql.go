@@ -11,6 +11,26 @@ import (
 	"github.com/nebari-dev/javo/internal/store/dbtime"
 )
 
+const claimConnectorCheck = `-- name: ClaimConnectorCheck :execrows
+UPDATE connector_connections SET checked_at = $1 WHERE id = $2 AND checked_at < $3
+`
+
+type ClaimConnectorCheckParams struct {
+	CheckedAt   dbtime.Time
+	ID          string
+	CheckedAt_2 dbtime.Time
+}
+
+// One check at a time per connection, across replicas: it wins when the
+// last one was before $3.
+func (q *Queries) ClaimConnectorCheck(ctx context.Context, arg ClaimConnectorCheckParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, claimConnectorCheck, arg.CheckedAt, arg.ID, arg.CheckedAt_2)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const claimConnectorRefresh = `-- name: ClaimConnectorRefresh :execrows
 UPDATE connector_connections SET refreshing_until = $1 WHERE id = $2 AND rev = $3 AND refreshing_until < $4
 `
@@ -78,7 +98,7 @@ func (q *Queries) DeleteConnectorConnectionsForSubject(ctx context.Context, subj
 }
 
 const getConnectorConnection = `-- name: GetConnectorConnection :one
-SELECT id, connector_id, subject, connected_by, resource, access_sealed, refresh_sealed, scopes, status, expires_at, refreshing_until, rev, created_at, updated_at FROM connector_connections WHERE connector_id = $1 AND subject = $2 AND subject <> ''
+SELECT id, connector_id, subject, connected_by, resource, access_sealed, refresh_sealed, scopes, status, expires_at, refreshing_until, rev, created_at, updated_at, problem, problem_at, checked_at FROM connector_connections WHERE connector_id = $1 AND subject = $2 AND subject <> ''
 `
 
 type GetConnectorConnectionParams struct {
@@ -106,12 +126,15 @@ func (q *Queries) GetConnectorConnection(ctx context.Context, arg GetConnectorCo
 		&i.Rev,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.Problem,
+		&i.ProblemAt,
+		&i.CheckedAt,
 	)
 	return i, err
 }
 
 const getConnectorConnectionByID = `-- name: GetConnectorConnectionByID :one
-SELECT id, connector_id, subject, connected_by, resource, access_sealed, refresh_sealed, scopes, status, expires_at, refreshing_until, rev, created_at, updated_at FROM connector_connections WHERE id = $1
+SELECT id, connector_id, subject, connected_by, resource, access_sealed, refresh_sealed, scopes, status, expires_at, refreshing_until, rev, created_at, updated_at, problem, problem_at, checked_at FROM connector_connections WHERE id = $1
 `
 
 func (q *Queries) GetConnectorConnectionByID(ctx context.Context, id string) (ConnectorConnection, error) {
@@ -132,6 +155,9 @@ func (q *Queries) GetConnectorConnectionByID(ctx context.Context, id string) (Co
 		&i.Rev,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.Problem,
+		&i.ProblemAt,
+		&i.CheckedAt,
 	)
 	return i, err
 }
@@ -170,7 +196,7 @@ func (q *Queries) InsertConnectorOAuthState(ctx context.Context, arg InsertConne
 }
 
 const listConnectorConnectionsForConnector = `-- name: ListConnectorConnectionsForConnector :many
-SELECT id, connector_id, subject, connected_by, resource, access_sealed, refresh_sealed, scopes, status, expires_at, refreshing_until, rev, created_at, updated_at FROM connector_connections WHERE connector_id = $1 AND subject <> '' ORDER BY subject
+SELECT id, connector_id, subject, connected_by, resource, access_sealed, refresh_sealed, scopes, status, expires_at, refreshing_until, rev, created_at, updated_at, problem, problem_at, checked_at FROM connector_connections WHERE connector_id = $1 AND subject <> '' ORDER BY subject
 `
 
 func (q *Queries) ListConnectorConnectionsForConnector(ctx context.Context, connectorID string) ([]ConnectorConnection, error) {
@@ -197,6 +223,9 @@ func (q *Queries) ListConnectorConnectionsForConnector(ctx context.Context, conn
 			&i.Rev,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.Problem,
+			&i.ProblemAt,
+			&i.CheckedAt,
 		); err != nil {
 			return nil, err
 		}
@@ -212,7 +241,7 @@ func (q *Queries) ListConnectorConnectionsForConnector(ctx context.Context, conn
 }
 
 const listConnectorConnectionsForSubject = `-- name: ListConnectorConnectionsForSubject :many
-SELECT id, connector_id, subject, connected_by, resource, access_sealed, refresh_sealed, scopes, status, expires_at, refreshing_until, rev, created_at, updated_at FROM connector_connections WHERE subject = $1 AND subject <> '' ORDER BY connector_id
+SELECT id, connector_id, subject, connected_by, resource, access_sealed, refresh_sealed, scopes, status, expires_at, refreshing_until, rev, created_at, updated_at, problem, problem_at, checked_at FROM connector_connections WHERE subject = $1 AND subject <> '' ORDER BY connector_id
 `
 
 func (q *Queries) ListConnectorConnectionsForSubject(ctx context.Context, subject string) ([]ConnectorConnection, error) {
@@ -239,6 +268,9 @@ func (q *Queries) ListConnectorConnectionsForSubject(ctx context.Context, subjec
 			&i.Rev,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.Problem,
+			&i.ProblemAt,
+			&i.CheckedAt,
 		); err != nil {
 			return nil, err
 		}
@@ -267,6 +299,34 @@ func (q *Queries) LockConnector(ctx context.Context, id string) (int64, error) {
 	return result.RowsAffected()
 }
 
+const setConnectorConnectionProblem = `-- name: SetConnectorConnectionProblem :execrows
+UPDATE connector_connections SET status = $1, problem = $2, problem_at = $3, refreshing_until = 0, updated_at = $4
+WHERE id = $5
+`
+
+type SetConnectorConnectionProblemParams struct {
+	Status    string
+	Problem   string
+	ProblemAt dbtime.NullTime
+	UpdatedAt dbtime.Time
+	ID        string
+}
+
+// What went wrong with the vendor, and when; releases the refresh claim.
+func (q *Queries) SetConnectorConnectionProblem(ctx context.Context, arg SetConnectorConnectionProblemParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, setConnectorConnectionProblem,
+		arg.Status,
+		arg.Problem,
+		arg.ProblemAt,
+		arg.UpdatedAt,
+		arg.ID,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const setConnectorConnectionStatus = `-- name: SetConnectorConnectionStatus :execrows
 UPDATE connector_connections SET status = $1, refreshing_until = 0, updated_at = $2 WHERE id = $3
 `
@@ -287,7 +347,7 @@ func (q *Queries) SetConnectorConnectionStatus(ctx context.Context, arg SetConne
 
 const setConnectorTokens = `-- name: SetConnectorTokens :execrows
 UPDATE connector_connections SET access_sealed = $1, refresh_sealed = $2, expires_at = $3, status = $4,
-    refreshing_until = 0, rev = $5, updated_at = $6
+    refreshing_until = 0, rev = $5, updated_at = $6, problem = '', problem_at = NULL
 WHERE id = $7 AND rev = $8
 `
 
@@ -303,6 +363,7 @@ type SetConnectorTokensParams struct {
 }
 
 // Guarded by rev, so a refresh never overwrites a newer connection.
+// A refresh that worked clears what went wrong before.
 func (q *Queries) SetConnectorTokens(ctx context.Context, arg SetConnectorTokensParams) (int64, error) {
 	result, err := q.db.ExecContext(ctx, setConnectorTokens,
 		arg.AccessSealed,

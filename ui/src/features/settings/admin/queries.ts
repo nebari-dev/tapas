@@ -8,7 +8,10 @@ import {
   adminRevokeAgentAccess,
   adminAllowAgentAccess,
   adminSetAgentSettings,
+  adminListProviderModels,
+  adminResetAiModels,
   adminResetAiSettings,
+  adminSetAiModels,
   adminSetAiSettings,
   adminBackUpNow,
   adminConnectorCatalog,
@@ -30,6 +33,7 @@ import {
   createJob,
   deleteWorkspace,
   stopWorkspace,
+  type AdminSetAiModelsData,
   type AdminSetAiSettingsData,
   type ConnectorInput,
   type PolicyTry,
@@ -44,6 +48,7 @@ const keys = {
   backups: ['admin', 'backups'] as const,
   restores: ['admin', 'restores'] as const,
   ai: ['admin', 'ai'] as const,
+  aiModels: ['admin', 'ai', 'models'] as const,
   agents: ['admin', 'agents'] as const,
   agentAccessOf: (name: string) => ['admin', 'agent-access', name] as const,
   connectors: ['admin', 'connectors'] as const,
@@ -259,6 +264,42 @@ export function useResetAISettings() {
   return useMutation({
     mutationFn: async () => {
       await adminResetAiSettings({ throwOnError: true })
+    },
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: keys.ai })
+      void qc.invalidateQueries({ queryKey: ['ai'] })
+    },
+  })
+}
+
+/** The models the provider in force lists, with its word on which take images. */
+export function useProviderModels(enabled: boolean) {
+  return useQuery({
+    queryKey: keys.aiModels,
+    enabled,
+    staleTime: 5 * 60_000,
+    queryFn: async () => (await adminListProviderModels({ throwOnError: true })).data,
+  })
+}
+
+/** Saves the chat's and the coding agents' models in place of the platform config's. */
+export function useSaveAIModels() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: async (body: AdminSetAiModelsData['body']) => (await adminSetAiModels({ body, throwOnError: true })).data,
+    onSuccess: (s) => {
+      qc.setQueryData(keys.ai, s)
+      void qc.invalidateQueries({ queryKey: ['ai'] })
+    },
+  })
+}
+
+/** Goes back to the platform config's models. */
+export function useResetAIModels() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: async () => {
+      await adminResetAiModels({ throwOnError: true })
     },
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: keys.ai })

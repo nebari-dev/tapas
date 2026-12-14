@@ -10,6 +10,7 @@ import { problemText } from '../../../lib/http'
 import { useAgentAccess, useDirectory } from '../../../lib/queries'
 import { agentSince } from '../AgentAccess'
 import { useAgentAccessOf, useAgentSettings, useAllowAgentAccessFor, useIsAdmin, useRevokeAgentAccessFor, useSetAgentSettings } from './queries'
+import { SettingsPage, SettingsSection } from '../SettingsPage'
 
 // The directory search answers an empty list, without searching, for text shorter than this.
 // It duplicates store.MinSearchLen (internal/store/people.go), so keep the two the same.
@@ -131,17 +132,24 @@ export function AdminAgents() {
   const set = useSetAgentSettings()
   const access = useAgentAccess()
   if (!admin) return null
-  if (q.isError) return <Banner tone="err" title={problemText(q.error)} />
-  if (!q.data) return <div className="muted">Loading</div>
+  const intro =
+    'An owner can let their coding agent act as them without asking, for up to 24 hours. Then a web page, file or package that tricks the agent can act as its owner.'
+  if (q.isError)
+    return (
+      <SettingsPage label="Agents" title="Agents" part="trust" intro={intro}>
+        <Banner tone="err" title={problemText(q.error)} />
+      </SettingsPage>
+    )
+  if (!q.data)
+    return (
+      <SettingsPage label="Agents" title="Agents" part="trust" intro={intro}>
+        <div className="muted">Loading</div>
+      </SettingsPage>
+    )
   const s = q.data
   return (
-    <section className="section" aria-label="Agents">
-      <p className="sub">
-        An owner can let their coding agent act as them without asking, for up to 24 hours. Then a web page, file or package that tricks the
-        agent can act as its owner.
-      </p>
-      <div className="section-sm">
-        <Card className="pad">
+    <SettingsPage label="Agents" title="Agents" part="trust" intro={intro}>
+      <Card className="pad">
           {s.configAllows ? (
             <div className="field fit tight">
               <Switch label="Owners may let their agents act without asking" checked={s.allowTrusted} onChange={(on) => set.mutate(on)} />
@@ -155,14 +163,12 @@ export function AdminAgents() {
           ) : (
             <p className="tight muted small">Off for everyone: agents.allowTrusted is false in the platform config.</p>
           )}
-        </Card>
-      </div>
+      </Card>
       {access.data?.enabled && (
-        <div className="section-sm">
-          <h2>Agent access</h2>
+        <SettingsSection part="access" title="Agent access">
           <AgentAccessForm />
-        </div>
+        </SettingsSection>
       )}
-    </section>
+    </SettingsPage>
   )
 }
