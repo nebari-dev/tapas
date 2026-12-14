@@ -2,12 +2,14 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   cancelJobRun,
   createJob,
+  deleteJob,
   getJob,
   getJobRunLog,
   listEngines,
   listJobs,
   pauseJob,
   previewSchedule,
+  removeJobConnectors,
   resumeJob,
   runJob,
   setJobEnv,
@@ -142,6 +144,31 @@ export function useSetJobSize(name: string) {
   return useMutation({
     mutationFn: async (choice: SizeChoice) => (await setJobSize({ path: { name }, body: choice, throwOnError: true })).data,
     onSuccess: (job) => qc.setQueryData(keys.job(name), job),
+  })
+}
+
+/** Delete the job called `name`; a run going stops, and its run folders are kept. */
+export function useDeleteJob(name: string) {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: async () => {
+      await deleteJob({ path: { name }, throwOnError: true })
+    },
+    onSuccess: () => {
+      qc.removeQueries({ queryKey: keys.job(name) })
+      void qc.invalidateQueries({ queryKey: keys.jobs, exact: true })
+    },
+  })
+}
+
+/** Take away the connector calls of the job called `name`; no plan is needed to remove access. */
+export function useRemoveJobConnectors(name: string) {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: async () => {
+      await removeJobConnectors({ path: { name }, throwOnError: true })
+    },
+    onSuccess: () => qc.invalidateQueries({ queryKey: keys.jobs }),
   })
 }
 

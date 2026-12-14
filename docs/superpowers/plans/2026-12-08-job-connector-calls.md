@@ -16,18 +16,18 @@ Copied verbatim from the spec.
 
 | # | Item | Proof | Check method | Evidence |
 |---|------|-------|--------------|----------|
-| 1 | One message, one approval | A pi agent proposes one plan for the nightly GitHub sync; the approval page lists schedule, command, calls, job rules with examples, and "runs as you"; one approval creates the job, with no secret, folder grant or running app | narrated: pi session on a dev cluster with GitHub connected; screenshot of the approval page; `GET /api/jobs/NAME` showing the grant | |
-| 2 | It runs unattended | "Run now" and a scheduled run both end Succeeded; the script's output file holds GitHub results; `GET /api/plans` shows no new pending plans | automated: `test/e2e/job_connectors_test.go` with a fake MCP connector (built like `connectorstest`); narrated: the real GitHub run on the dev cluster | |
-| 3 | Writes work within the job's rules | The fake connector records `send_message` to the owner; a run with another recipient is refused, naming the job rule | automated: `job_connectors_test.go` (write allowed, write denied) | |
-| 4 | Calls not on the list are refused | A call to an unlisted tool is refused; the run reason is `ConnectorCallRefused` and names the tool | automated: broker unit test plus `job_connectors_test.go` | |
-| 5 | Org rules still win | With an org rule that denies (and one that requires approval), the listed call is refused and the run gives the org rule's reason, even when job rules allow it | automated: `internal/connectors/broker` table tests plus one e2e case | |
-| 6 | The rules can't be quietly changed | After a change to the job's command (or other run-defining fields), the next run's calls are refused until a new plan is approved; calls and rules cannot be changed except by an approved plan (a direct write is 4xx); proposing the job action with the job's token gets 403 | automated: gateway tests plus `job_connectors_test.go` | |
-| 7 | Broken rules are caught when proposed | Proposing an unknown template, bad template parameters, a template on a tool it does not cover, a write tool with no rule (or only `max-calls-per-run` where an argument-checking template covers the tool), or an allowed example the org rules refuse gets 422 naming the problem | automated: plan action tests | |
-| 8 | A lapsed connection gets a clear notice | With the connection marked `needs_reauth`, the run reason is `ConnectorNotConnected` and the failure notice links to /settings/connections; after reconnecting, the next run succeeds | automated: e2e case; narrated: screenshot of the notice | |
-| 9 | Admins can write rules about jobs | An org rule on the job input denies the job's call but allows the same call from an interactive agent token | automated: `internal/connectors/policy/opa` tests plus broker test | |
-| 10 | Calls are traced | An in-memory exporter receives one span per call with job, run, connector, tool and outcome; with `OTEL_EXPORTER_OTLP_ENDPOINT` unset or unreachable, the e2e run still succeeds | automated: telemetry unit test; narrated: the e2e run with an unreachable endpoint | |
-| 11 | Other jobs are unchanged | A job with no call list gets the same pod spec as before (no `agent-helper` container) | automated: controller pod spec golden test plus the existing `jobs_test.go` passing | |
-| 12 | Agents know the supported way | A fresh pi agent asked for the nightly sync reads the new `agents_guide.md` section and proposes the plan, with no daemon and no PAT | narrated: transcript of a pi session | |
+| 1 | One message, one approval | A pi agent proposes one plan for the nightly GitHub sync; the approval page lists schedule, command, calls, job rules with examples, and "runs as you"; one approval creates the job, with no secret, folder grant or running app | narrated: pi session on a dev cluster with GitHub connected; screenshot of the approval page; `GET /api/jobs/NAME` showing the grant | PASS (2026-12-11, powershift, rollout image 730d444): a pi agent proposed one plan for `nightly-pr-checklist` (nightly 2am America/New_York, `github__search_issues`); the owner's screenshot of the approval page shows schedule, command, the call (Reads), "No rules. The job only reads." and "Runs as you"; one approval at 16:43:03Z; `GET /api/jobs/nightly-pr-checklist` shows `connectors.valid: true`, approved by the owner. That agent had the old guide and had created the job before proposing (see Deviations); a `creates: true` plan from the new guide is Journey 12's. |
+| 2 | It runs unattended | "Run now" and a scheduled run both end Succeeded; the script's output file holds GitHub results; `GET /api/plans` shows no new pending plans | automated: `test/e2e/job_connectors_test.go` with a fake MCP connector (built like `connectorstest`); narrated: the real GitHub run on the dev cluster | PASS. automated: Slice 15 `RunsUnattended` (kind, 2026-12-11). narrated: on powershift, Run now 2026-12-11 16:45:45-16:45:59Z Succeeded (pod with the agent helper, three `POST /mcp` allowed, report rewritten with 71 PRs) and the scheduled run 2026-12-12 07:00:00-07:00:14Z Succeeded on v0.5.16 (report rewritten at 07:00:11Z, 67 PRs); `GET /api/plans` shows no pending plan. |
+| 3 | Writes work within the job's rules | The fake connector records `send_message` to the owner; a run with another recipient is refused, naming the rule that refused it: the org rule when both refuse (kind loads `email.rego`), the job rule when only it does (Q87) | automated: `job_connectors_test.go` (write allowed, write denied) | PASS. automated: Slice 15 `WriteWithinRules` and `WriteOutsideRulesRefused` (kind, 2026-12-11). |
+| 4 | Calls not on the list are refused | A call to an unlisted tool is refused; the run reason is `ConnectorCallRefused` and names the tool | automated: broker unit test plus `job_connectors_test.go` | PASS. automated: Slice 9 broker tests and Slice 15 `UnlistedToolRefused` (kind, 2026-12-11); Slice 14 `TestARefusedCallInTheLastAttemptFailsTheRecordedRun`. |
+| 5 | Org rules still win | With an org rule that denies (and one that requires approval), the listed call is refused and the run gives the org rule's reason, even when job rules allow it | automated: `internal/connectors/broker` table tests plus one e2e case | PASS. automated: Slice 9 broker table tests; Slice 15 `OrgRuleWins` (deny and require_approval, kind, 2026-12-11). |
+| 6 | The rules can't be quietly changed | After a change to the job's command (or other run-defining fields), the next run's calls are refused until a new plan is approved; calls and rules cannot be changed except by an approved plan (a direct write is 4xx); proposing the job action with the job's token gets 403 | automated: gateway tests plus `job_connectors_test.go` | PASS. automated: Slice 10 `GrantVoid` tests (a moved connector voids too) and Slice 12 gateway tests (a `PUT` with `connectors` is 422, `valid` read from `GrantVoid`); Slice 15 `CommandChangeVoids` and `ToolModeChangeVoids` (kind, 2026-12-11). |
+| 7 | Broken rules are caught when proposed | Proposing an unknown template, bad template parameters, a template on a tool it does not cover, a write tool with no rule (or only `max-calls-per-run` where an argument-checking template covers the tool), or an allowed example the org rules refuse gets 422 naming the problem | automated: plan action tests | PASS. automated: Slice 11 plan action tests (`job-connectors` refusals at propose; the 2026-12-10 evidence). narrated: on powershift every Gmail tool lists its schema, and a Gmail plan's `recipient-is-owner` and `max-calls-per-run` rules got their examples at propose (final review M7). |
+| 8 | A lapsed connection gets a clear notice | With the connection marked `needs_reauth`, the run reason is `ConnectorNotConnected` and the failure notice links to /settings/connections; after reconnecting, the next run succeeds | automated: e2e case; narrated: screenshot of the notice | PASS. automated: Slice 14 `TestTheExampleNoticeShowsTheReconnectLink` and Slice 15 `LapsedConnection` (kind). narrated: on powershift 2026-12-12, GitHub disconnected: Run now 08:21:43-08:21:56Z Failed, reason `ConnectorNotConnected`, notice "A connector is not connected" naming `github__search_issues` and https://powershift.openteams.app/settings/connections (owner's screenshot); reconnected: Run now 08:23:52-08:24:06Z Succeeded. The notice's "What you can do" shows `/settings/connections` as text; the run log links it. |
+| 9 | Admins can write rules about jobs | An org rule on the job input denies the job's call but allows the same call from an interactive agent token | automated: `internal/connectors/policy/opa` tests plus broker test | PASS. automated: Slice 6 `policy/opa` tests with `TestTheExamplesRegoTestsPass` and `TestTheExamplesDecideCalls`, and the broker test (2026-12-09). |
+| 10 | Calls are traced | An in-memory exporter receives one span per call with job, run, connector, tool and outcome; with `OTEL_EXPORTER_OTLP_ENDPOINT` unset or unreachable, the e2e run still succeeds | automated: telemetry unit test; narrated: the e2e run with an unreachable endpoint | PASS. automated: Slice 8 telemetry unit test; Slice 15 `UnreachableCollector` (kind). narrated: powershift Tempo has a `connector.call` span per run, child of the gateway's `POST /mcp`, with connector, tool, job name and id, run id, mode, policy effect and outcome: trace ee786dfa (Run now, `ok`), 67e9c206 (scheduled, `ok`), 1f7d0646 (`denied_not_connected`), 246c53ed (`ok`). |
+| 11 | Other jobs are unchanged | A job with no call list gets the same pod spec as before (no `agent-helper` container) | automated: controller pod spec golden test plus the existing `jobs_test.go` passing | PASS. automated: Slice 13 `TestJobWithoutConnectorsPodIsUnchanged` (golden specs) and `TestCustomCommandJob`; Slice 15 `TestCustomCommandJob` and `TestJobGetsASecret` (`TestSampleJob` fails as on `main`, #241). narrated: on powershift after the deploy with job plans off, no app pod restarted and another person's scheduled job succeeded (`numis-hunt-scan` at 2026-12-11 16:15:47Z). |
+| 12 | Agents know the supported way | A fresh pi agent asked for the nightly sync reads the new `agents_guide.md` section and proposes the plan, with no daemon and no PAT | narrated: transcript of a pi session | PASS. automated: Slice 17 `TestAgentsGuideExamplesAreProposalsTheActionTakes` and the guide text tests. narrated: owner's screenshot 2026-12-11: a fresh pi chat in a pod with the new guide, asked for a 9am Gmail review job, proposed plan `q1oLexPboH5QVJabdi_7Ew` ("Create job morning-gmail-review", `creates: true`, `gmail__search_threads` capped at 5 per run) with no daemon, no token and no plain job first; the owner declined it. |
 
 ## Global Constraints
 
@@ -69,8 +69,8 @@ Copied verbatim from the spec.
 | 11 | Plan action `job-connectors` | tapas | #221 | Slice 10 | 1, 6, 7 |
 | 12 | Job page data and removing the call list | tapas | #222 | Slice 11 | 1, 6 |
 | 13 | The run's pod gets the helper | tapas | #229 | Slice 12 | 2, 11 |
-| 14 | Refusals decide the run's outcome | tapas | tapas#14 | Slice 13 | 4, 8 |
-| 15 | End-to-end on kind | tapas | tapas#15 | Slice 14 | 2, 3, 4, 5, 6, 8, 10, 11 |
+| 14 | Refusals decide the run's outcome | tapas | #233 | Slice 13 | 4, 8 |
+| 15 | End-to-end on kind | tapas | #239 | Slice 14 | 2, 3, 4, 5, 6, 8, 10, 11 |
 | 16 | Approval page and job page UI (handed to Johnny; not run in this stack) | tapas | tapas#16 | Slice 15 | 1 |
 | 17 | Agents guide and user docs | tapas | tapas#17 | Slice 16 | 12 |
 | 18 | PowerShift rollout and narrated journeys | tapas | tapas#18 | Slice 17 | 1, 2, 8, 10, 12 |
@@ -87,6 +87,7 @@ Merge order: tapas#1 -> tapas#2 -> ... -> tapas#18 (one stack; nothing merges be
 **Contracts touched:** none
 **Docs updated:** `docs/superpowers/specs/2026-12-04-job-connector-calls-design.md` (Design Risks rows answered; the Q68 launch tables), `docs/superpowers/specs/2026-12-04-job-connector-calls-design.checks.md` (new)
 **Advances journeys:** none (rationale: check-only; confirms tool names, the native sidecar's effect on run outcome and a connector e2e path before code depends on them)
+**Flag:** n/a (rationale: checks only, no shipped code)
 **Validation:**
 | Step | Command / action | Expected |
 |---|---|---|
@@ -135,6 +136,7 @@ Merge order: tapas#1 -> tapas#2 -> ... -> tapas#18 (one stack; nothing merges be
 **Contracts touched:** none
 **Docs updated:** `docs/architecture/patterns.md` (The broker is a pipeline of steps, one method per file; the first step that answers ends the call, and every call ends with an outcome for one audit row; A catalog action that is not an app's is built by the gateway from a component, joined through `apps.Config.ExtraActions`, and its refusals become API problems in the gateway; a `local` build returns none; A value only the store may set rides in the stored job JSON beside the spec a person writes (`MadeBy`); the rule for the mark is in `internal/store/madeby.go` and nowhere else; A run's outcome is derived by pure functions in `internal/jobs/status` from what the executor saw; the controller alone writes run rows and job status, the gateway never does; Org rules are `deny` and `require_approval` partial sets with METADATA title and description, compiled strict against a closed input schema, with the built-ins that reach outside the gateway removed; anything that is not a well-formed answer denies; A job's token is made by the controller, kept in a bundle of the job, and is live only while a `token.JobCheck` says the job still wants a token of that scope; Who may call connector tools (D15): a personal token or a private coding agent app's token; any other app's or job's token is refused; A person's username, email and display name are for display only and never used in an authorization decision), `docs/architecture/contracts.md` (`connectors.Caller` and `MayUseConnectors` (D15, narrowed); `policy.Input` and the rules' input schema: `who.email`, `grant`, `job`, `run`; `actions.Planned` gains optional `job` (plan JSON, stored plan body); `model.Job.Connectors` and the stored job JSON; The `MadeBy` rule: an approved `job-connectors` plan gives the job the proposing agent's mark only when it changes what the job runs; `GET /api/jobs/{name}` `JobDetail` gains `connectors`; Audit action `connector.call` detail gains `job`, `run`, `jobPolicy`, `jobPolicyRules`; Shipped example org rules and the admin policy docs)
 **Advances journeys:** none (rationale: docs of promoted patterns and contracts as they are today)
+**Flag:** n/a (rationale: docs only)
 **Validation:**
 | Step | Command / action | Expected |
 |---|---|---|
@@ -167,6 +169,7 @@ Merge order: tapas#1 -> tapas#2 -> ... -> tapas#18 (one stack; nothing merges be
 **Contracts touched:** `token.Scope` gains `connectors` and `Personal()`
 **Docs updated:** `docs/architecture/contracts.md` (new entry for the scope)
 **Advances journeys:** none (rationale: a scope nothing mints yet; locks the security boundary first)
+**Flag:** n/a (rationale: merged before the flag existed; see the spec's Rollout and Q90)
 **Validation:**
 | Step | Command / action | Expected |
 |---|---|---|
@@ -203,6 +206,7 @@ Merge order: tapas#1 -> tapas#2 -> ... -> tapas#18 (one stack; nothing merges be
 **Contracts touched:** `model.Job.Connectors` and the stored job JSON, The `MadeBy` rule: an approved `job-connectors` plan gives the job the proposing agent's mark only when it changes what the job runs
 **Docs updated:** `docs/architecture/contracts.md` (`model.Job.Connectors` and the stored job JSON; The `MadeBy` rule: an approved `job-connectors` plan gives the job the proposing agent's mark only when it changes what the job runs), `docs/architecture/patterns.md` (A value only the store may set rides in the stored job JSON beside the spec a person writes (`MadeBy`); the rule for the mark is in `internal/store/madeby.go` and nowhere else: `Connectors` added)
 **Advances journeys:** 6
+**Flag:** n/a (rationale: merged before the flag existed; see the spec's Rollout and Q90)
 **Validation:**
 | Step | Command / action | Expected |
 |---|---|---|
@@ -257,6 +261,7 @@ Merge order: tapas#1 -> tapas#2 -> ... -> tapas#18 (one stack; nothing merges be
 **Contracts touched:** Table `job_run_refusals` and `store.Jobs.RefuseRun`, `RunRefusals`, Table `job_run_calls`, `store.Jobs.RunCalls` and `AddRunCall`
 **Docs updated:** `docs/architecture/contracts.md` (both tables)
 **Advances journeys:** none (rationale: storage the broker and controller use in later slices)
+**Flag:** n/a (rationale: merged before the flag existed; see the spec's Rollout and Q90)
 **Validation:**
 | Step | Command / action | Expected |
 |---|---|---|
@@ -295,6 +300,7 @@ Merge order: tapas#1 -> tapas#2 -> ... -> tapas#18 (one stack; nothing merges be
 **Contracts touched:** `policy.Input` and the rules' input schema: `who.email`, `grant`, `job`, `run`, Connector policy rules as admins read them: `POST /api/admin/connector-policies/evaluate`, Shipped example org rules and the admin policy docs
 **Docs updated:** `docs/architecture/contracts.md` (`policy.Input` and the rules' input schema: `who.email`, `grant`, `job`, `run`; Shipped example org rules and the admin policy docs), `docs/architecture/patterns.md` (A person's username, email and display name are for display only and never used in an authorization decision: the grant's copy is the one exception), `site/src/content/docs/admin/connector-policy.md`
 **Advances journeys:** 5, 9
+**Flag:** n/a (rationale: merged before the flag existed; see the spec's Rollout and Q90)
 **Validation:**
 | Step | Command / action | Expected |
 |---|---|---|
@@ -332,6 +338,7 @@ Merge order: tapas#1 -> tapas#2 -> ... -> tapas#18 (one stack; nothing merges be
 **Contracts touched:** Job rules: built-in templates, the tools and arguments each knows, and `policy.JobChecker`
 **Docs updated:** `docs/architecture/contracts.md` (Job rules), `docs/architecture/patterns.md` (Org rules are `deny` and `require_approval` partial sets with METADATA title and description, compiled strict against a closed input schema, with the built-ins that reach outside the gateway removed; anything that is not a well-formed answer denies: job templates follow it in their own compiler)
 **Advances journeys:** 3, 7
+**Flag:** n/a (rationale: merged before the flag existed; see the spec's Rollout and Q90)
 **Validation:**
 | Step | Command / action | Expected |
 |---|---|---|
@@ -372,6 +379,7 @@ Merge order: tapas#1 -> tapas#2 -> ... -> tapas#18 (one stack; nothing merges be
 **Contracts touched:** OpenTelemetry span and refusal counter for connector calls
 **Docs updated:** `docs/architecture/contracts.md` (the span and counter)
 **Advances journeys:** 10
+**Flag:** n/a (rationale: merged before the flag existed; see the spec's Rollout and Q90)
 **Validation:**
 | Step | Command / action | Expected |
 |---|---|---|
@@ -405,6 +413,7 @@ Merge order: tapas#1 -> tapas#2 -> ... -> tapas#18 (one stack; nothing merges be
 **Contracts touched:** `connectors.Caller` and `MayUseConnectors` (D15, narrowed), Org rules and a job's call: `input.grant`, never `input.approval`, Audit action `connector.call` detail gains `job`, `run`, `jobPolicy`, `jobPolicyRules`, Run reasons `ConnectorCallRefused`, `ConnectorNotConnected`, `OwnerSignInNeeded`, `mcp.Broker` interface, Connector broker: structured content of a policy denial
 **Docs updated:** `docs/architecture/contracts.md` (`connectors.Caller` and `MayUseConnectors` (D15, narrowed); Org rules and a job's call; Audit action `connector.call` detail gains `job`, `run`, `jobPolicy`, `jobPolicyRules`; Run reasons), `docs/architecture/patterns.md` (Who may call connector tools (D15): a personal token or a private coding agent app's token; any other app's or job's token is refused: narrowed to admit a job's `connectors` token; The broker is a pipeline of steps, one method per file; the first step that answers ends the call, and every call ends with an outcome for one audit row: `grant` and `count` added)
 **Advances journeys:** 3, 4, 5, 9, 10
+**Flag:** n/a (rationale: merged before the flag existed; see the spec's Rollout and Q90)
 **Validation:**
 | Step | Command / action | Expected |
 |---|---|---|
@@ -477,6 +486,7 @@ Merge order: tapas#1 -> tapas#2 -> ... -> tapas#18 (one stack; nothing merges be
 **Contracts touched:** `token.JobCheck` as `jobs.JobTokenWanted` answers it, `authn.Authenticator.LiveCaller` error for a token paused by sign-in age, `/mcp` for a job's connector token: `tools/list` offers only the job's listed connector tools, The internal host serves `/mcp`, The local build imports no go-sdk and no OPA
 **Docs updated:** `docs/architecture/contracts.md` (`/mcp` for a job's connector token; The internal host serves `/mcp`: the stale entry fixed, Q25), `docs/architecture/patterns.md` (A job's token is made by the controller, kept in a bundle of the job, and is live only while a `token.JobCheck` says the job still wants a token of that scope: scope `connectors` added; the internal host entry fixed, Q25)
 **Advances journeys:** 4, 6
+**Flag:** n/a (rationale: merged before the flag existed; see the spec's Rollout and Q90)
 **Validation:**
 | Step | Command / action | Expected |
 |---|---|---|
@@ -533,6 +543,7 @@ Merge order: tapas#1 -> tapas#2 -> ... -> tapas#18 (one stack; nothing merges be
 **Contracts touched:** Plan action `job-connectors` on `POST /api/plans`, `actions.Planned` gains optional `job` (plan JSON, stored plan body), `authn.WorkloadTokenWrites` (`createPlan` stays)
 **Docs updated:** `docs/architecture/contracts.md` (Plan action `job-connectors` on `POST /api/plans`; `actions.Planned` gains optional `job` (plan JSON, stored plan body)), `docs/architecture/patterns.md` (A catalog action that is not an app's is built by the gateway from a component, joined through `apps.Config.ExtraActions`, and its refusals become API problems in the gateway; a `local` build returns none: the job action and its rate limit added)
 **Advances journeys:** 1, 6, 7
+**Flag:** n/a (rationale: merged before the flag existed; see the spec's Rollout and Q90)
 **Validation:**
 | Step | Command / action | Expected |
 |---|---|---|
@@ -606,6 +617,7 @@ Merge order: tapas#1 -> tapas#2 -> ... -> tapas#18 (one stack; nothing merges be
 **Contracts touched:** `GET /api/jobs/{name}` `JobDetail` gains `connectors`, `DELETE /api/jobs/{name}/connectors` (browser session only), `authn.sessionOnlyRoutes` gains the job connectors path
 **Docs updated:** `docs/architecture/contracts.md` (`GET /api/jobs/{name}` `JobDetail` gains `connectors`; `DELETE /api/jobs/{name}/connectors` (browser session only); `authn.sessionOnlyRoutes` gains the job connectors path)
 **Advances journeys:** 1, 6
+**Flag:** n/a (rationale: merged before the flag existed; see the spec's Rollout and Q90)
 **Validation:**
 | Step | Command / action | Expected |
 |---|---|---|
@@ -643,6 +655,7 @@ Merge order: tapas#1 -> tapas#2 -> ... -> tapas#18 (one stack; nothing merges be
 **Contracts touched:** Agent helper: sends the run's row id and attempt on `/mcp`, drops incoming ones, `workspace.HelperUnit` (shared helper unit builder), A run's pod: `agent-helper` sidecar and no token in the main container, when the job has a call list, `workload.RunState` gains `Attempt`
 **Docs updated:** `docs/architecture/contracts.md` (Agent helper: sends the run's row id and attempt on `/mcp`, drops incoming ones, with the stale "Agent helper route `/frames`" text fixed to list `/mcp`, Q25; `workspace.HelperUnit` (shared helper unit builder); A run's pod: `agent-helper` sidecar and no token in the main container, when the job has a call list)
 **Advances journeys:** 2, 11
+**Flag:** n/a (rationale: merged before the flag existed; see the spec's Rollout and Q90)
 **Validation:**
 | Step | Command / action | Expected |
 |---|---|---|
@@ -728,6 +741,7 @@ Merge order: tapas#1 -> tapas#2 -> ... -> tapas#18 (one stack; nothing merges be
 **Contracts touched:** Run reasons `ConnectorCallRefused`, `ConnectorNotConnected`, `OwnerSignInNeeded`, `status.DeriveRun`
 **Docs updated:** `docs/architecture/contracts.md` (Run reasons), `docs/architecture/patterns.md` (A run's outcome is derived by pure functions in `internal/jobs/status` from what the executor saw; the controller alone writes run rows and job status, the gateway never does: refusals are a second pure overlay)
 **Advances journeys:** 4, 8
+**Flag:** n/a (rationale: merged before the flag existed; see the spec's Rollout and Q90)
 **Validation:**
 | Step | Command / action | Expected |
 |---|---|---|
@@ -764,11 +778,17 @@ Merge order: tapas#1 -> tapas#2 -> ... -> tapas#18 (one stack; nothing merges be
 **Contracts touched:** none
 **Docs updated:** none
 **Advances journeys:** 2, 3, 4, 5, 6, 8, 10, 11
+**Flag:** introduces connectors.jobs
 **Validation:**
 | Step | Command / action | Expected |
 |---|---|---|
 | e2e | `JAVO_CLUSTER=kind make up && KUBECONFIG=.dev/kubeconfig JAVO_E2E_TARGET=kind go test -tags e2e -count=1 -v -run '^TestJobConnectors' ./test/e2e/` | ok; every subtest named |
 | regress | same with `-run '^(TestSampleJob|TestCustomCommandJob|TestJobGetsASecret)$'` | ok |
+| flag-off | `go test -count=1 -run 'TestJobConnectorPlansAreOffByDefault' ./internal/config/ && go test -count=1 -run 'TestAJobPlanWhileJobPlansAreOffSaysSo|TestApprovingAJobPlanWhileJobPlansAreOffSaysSo' ./internal/gateway/` | ok: the setting is off by default; with it off, proposing and approving are 409 `MsgJobPlansOff` and no job is written |
+
+**Evidence (2026-12-11, on dc72828f plus staged Tasks 25-26, kind cluster `javo-tapas-s15` from a worktree of its own, Helm v4.3.1):** e2e: `go test -tags e2e -count=1 -timeout 90m -v -run '^TestJobConnectors' ./test/e2e/` ok (544 s), every subtest named and passing: RunsUnattended, WriteWithinRules, WriteOutsideRulesRefused, UnlistedToolRefused, OrgRuleWins (deny, require_approval), CommandChangeVoids, ToolModeChangeVoids, JobTokenCannotPropose, LapsedConnection, AgentProposedJobKeepsLandlock, UnreachableCollector, NewestAttemptMatches. The release's user values are equal before and after. regress: `TestCustomCommandJob` and `TestJobGetsASecret` ok; `TestSampleJob` fails as on `main` (it wants `jobs-python` first; `jobs-command` has had a sample since 20b20814). `make test-local`, `go vet ./...`, `go vet -tags e2e ./test/e2e/` clean. No feature code changed. Task 25 review (sonnet): 4 Important fixed in round 1 (the fake only deployed with `JAVO_E2E_GIT`, so the suite could pass all skipped; no catalog id, so job templates did not cover it; recorded calls were not attributable; `Fatalf` on a parent test). Task 26 review (opus): no Critical or Important; round 1 restored prior values on each helm change, and made RunsUnattended, CommandChangeVoids and NewestAttemptMatches prove their journeys fully. Minors left: the restore is exact for leaf keys only (every caller passes a leaf), and the OTel cleanup assumes no collector was configured before (`up.sh` configures none). Follow-ups filed: #236, #237.
+
+**Checkpoint review:** (fable-reviewer, 2026-12-11) no blocking findings; its own rerun of `TestJobConnectors` and `TestFakeConnector` on kind passed (393 s). C1 major: the regress row is not green (`TestSampleJob`, red on `main`), recorded as a deviation for the owner. C2 minor: Journey 2's output file is checked through the run log, recorded as a deviation. C3 minor: `make e2e-full` keeps its 40 minute timeout while gaining a serial suite of several minutes; not measured. C4 minor: two comments named the old deploy script, fixed. C5 minor: the suite leaves the fake registered as `gmail` on a kind cluster; the failure message says how to remove it. Holds up: every subtest proves its claim (void, token refusal and attempt match both ways), the release is restored, no feature code changed, it cannot skip silently on kind, no secrets in logs, `up.sh` changes are kind-only.
 
 ### Task 25: Fake connector on kind
 **Rating:** routine
@@ -808,11 +828,13 @@ Merge order: tapas#1 -> tapas#2 -> ... -> tapas#18 (one stack; nothing merges be
 **Contracts touched:** none
 **Docs updated:** none
 **Advances journeys:** 1
+**Flag:** behind connectors.jobs
 **Validation:**
 | Step | Command / action | Expected |
 |---|---|---|
 | ui | `cd ui && pnpm typecheck && pnpm test` | ok |
 | look | run the app (`make up`), open an approval and a job page with the fixtures' data | screenshots pasted |
+| flag-off | `cd ui && pnpm test`, with fixtures of a plan list and a job with no `connectors` | ok: the plan list and job page render as before; nothing new shows without a job plan or a grant |
 
 ### Task 27: `JobConnectorsPlan` and the job page section
 **Rating:** routine
@@ -840,11 +862,14 @@ Merge order: tapas#1 -> tapas#2 -> ... -> tapas#18 (one stack; nothing merges be
 **Contracts touched:** API guide (`AGENTS.md`): new section on scheduled work that uses connectors
 **Docs updated:** `docs/architecture/contracts.md` (API guide entry), `site/src/content/docs/using/jobs.mdx`
 **Advances journeys:** 12
+**Flag:** n/a (rationale: docs; they say the plans are off until the install turns them on)
 **Validation:**
 | Step | Command / action | Expected |
 |---|---|---|
 | unit | `go test -count=1 ./internal/controller/workspace/... ./internal/gateway/ -run 'AgentsGuide'` | ok |
 | docs | `make docs` | builds |
+
+**Evidence (2026-12-11, on aab80b5e plus staged Task 28):** unit: `go test -count=1 ./internal/controller/workspace/... ./internal/gateway/ ./internal/connectors/broker/ -run 'AgentsGuide'` ok (workspace has no guide test; the guide's own tests are in `gateway` and `broker`). docs: `make docs` builds. `make test-local` ok. journey 12: `TestAgentsGuideExamplesAreProposalsTheActionTakes` parses every `json job-connectors` block of the real guide with the action's own strict reader, and the gateway test names `job-connectors`, every template id with its parameters, the helper address, and the no-daemon and no-token lines. Task 28 review (sonnet): spec pass, no Critical or Important; round 1 said the connector prefix is the install's own name (templates cover by connector kind), said where a tool's mode shows (`annotations.readOnlyHint`, the write note), and quoted the refusal for a write tool with no rule. The quoted texts were checked against `broker/tools.go`, `opa/jobrules.go` and `reasons/messages.go`.
 
 ### Task 28: The guide section and the jobs page
 **Rating:** routine
@@ -868,28 +893,54 @@ Merge order: tapas#1 -> tapas#2 -> ... -> tapas#18 (one stack; nothing merges be
 **Goal:** The stack's top branch runs on powershift and the narrated journeys have evidence before anything merges to `main`.
 **Repos / branches:** tapas: `slice/job-connectors-18-rollout` (base: `slice/job-connectors-17-guide`)
 **PRs:** tapas#18 "Evidence for job connector calls on powershift"
-**Depends on:** Slice 17
-**Contracts touched:** none
-**Docs updated:** `docs/superpowers/plans/2026-12-08-job-connector-calls.md` (Journeys Evidence column)
+**Depends on:** Slice 17; Slice 16 (tapas#253) merged, for Task 29's UI and `contracts.md` steps
+**Contracts touched:** `actions.Planned` (`JobPlanRule` gains `tool`, changed-compatible); `GET /api/jobs/{name}` (`JobRuleView` gains `template` and `tool`, changed-compatible)
+**Docs updated:** `docs/superpowers/plans/2026-12-08-job-connector-calls.md` (Journeys Evidence column); `docs/architecture/contracts.md` (`actions.Planned`, `GET /api/jobs/{name}` and `DELETE /api/jobs/{name}/connectors` entries); the spec (a Q row for the rule's `tool`)
 **Advances journeys:** 1, 2, 8, 10, 12
+**Flag:** dark connectors.jobs, flips connectors.jobs
 **Validation:**
 | Step | Command / action | Expected |
 |---|---|---|
+| unit | `go test -count=1 ./internal/connectors/... ./internal/gateway/...` and `cd ui && pnpm typecheck && pnpm test` | PASS, with the rule's `tool` asserted on the plan and on the job detail |
+| ui-warning | `uncheckedWrites` test: calls `google-gmail__send_message` (recipient rule) and `gmail__send_message` (call cap only) | `gmail__send_message` is flagged; the job page shows the warning too |
 | journeys | every Journeys row | Evidence cell filled with a fresh result, none failing |
 | rollback | the owner's note of how powershift goes back to `main` | recorded |
+| flag-off | deploy `main` to powershift with `config.connectors.jobs.enabled` unset; an agent's job-connectors proposal | refused with `MsgJobPlansOff`; existing jobs, apps and connector calls unchanged |
+| flag-on | set `config.connectors.jobs.enabled: true` on powershift only, then walk the journeys (check a Gmail proposal first: final review M7) | every journey passes; then the chart default changes to on in this slice |
 
-### Task 29: Deploy, run the narrated journeys, file the follow-up
+**Evidence (2026-12-11 to 2026-12-12, powershift):** unit: Task 29's `go test` packages and `pnpm typecheck` ok; UI approvals and jobs tests 157 pass (#256), 158 with #261. ui-warning: `does not take a rule on google-gmail__send_message for one on gmail__send_message` passes and fails on the old regex; the job page shows the warning (`JobDetail.test.tsx`). flag-off (openteams-ai/powershift.openteams.app#61, image `deploy-job-connectors-rollout-730d444`, `main` 3fa3fa2a plus #240 and #256): an agent's `job-connectors` proposal answered 409 with `MsgJobPlansOff` and stored nothing; no app pod restarted; a scheduled job of another person succeeded; `tools/list` through the helper listed 167 tools. flag-on (powershift#62): first a Gmail proposal (M7): every Gmail tool has a schema, the plan carried 2 rules and 6 examples and no false warning on the `gmail` slug; declined. journeys: every row of the Journeys table has its evidence. release: v0.5.16 (signed tag on a4fb0f41, image `quay.io/nebari/javo:0.5.16` sha256:6b0f1bdc) deployed by powershift#63 with `config.connectors.jobs.enabled: true` kept there; Argo CD Synced and Healthy, the grant still valid. rollback: restore the previous pins in `apps/pack-apps/javo.yaml` and `apps/pack-values/javo.yaml` (recorded in each powershift PR); removing the `jobs` block refuses new plans and approvals while approved jobs keep running.
+
+### Task 29: Each rule names its tool, and the docs list the UI's calls
+**Rating:** routine
+
+From the #253 review (2026-12-11): the approval card finds the write calls with unchecked arguments by matching tool names in each rule's words, which misses a call whose slug ends another slug after a `-` (`gmail` in `google-gmail`). The server knows each rule's tool and drops it (`internal/connectors/broker/jobaction.go:630`).
+
+**Files:**
+- Modify: `internal/actions` (`JobPlanRule`), `internal/connectors/broker/jobaction.go`, `internal/gateway/jobs/view.go` (`JobRuleView`), the generated UI client, `ui/src/features/approvals/JobConnectorsPlan.tsx`, `ui/src/features/jobs/JobDetail.tsx`, `docs/architecture/contracts.md`, the spec (Q row)
+- Test: `internal/connectors/broker/jobaction_test.go`, `internal/gateway/jobs` detail test, `ui/src/features/approvals/JobConnectorsPlan.test.tsx`, `ui/src/features/jobs/JobDetail.test.tsx`
+
+**Interfaces:**
+- Produces: `actions.JobPlanRule.Tool string` (`json:"tool"`) and `JobRuleView.Template string` (`json:"template"`), `JobRuleView.Tool string` (`json:"tool"`): the template id as stored on the grant, and the full call name `<slug>__<tool>` the rule guards, as on the call list.
+
+- [x] **Step 1: Failing tests:** the plan's rules carry their tool, and the job detail's rules their template and tool; `uncheckedWrites` given the `google-gmail` / `gmail` calls above flags `gmail__send_message`.
+- [x] **Step 2:** Run. Expected: FAIL.
+- [x] **Step 3:** Fill `Tool` where `jobaction.go` builds `JobPlanRule` and `Template` and `Tool` where `view.go` builds `JobRuleView` (from the grant's stored `JobRuleUse`); regenerate the UI client; `uncheckedWrites` compares `rule.tool` with the call's tool instead of matching the rule's words, and the job page passes its rules' templates and tools so it shows the warning too.
+- [x] **Step 4:** Run. Expected: PASS.
+- [x] **Step 5:** `contracts.md`: `DELETE /api/jobs/{name}/connectors` consumers name `ui/src/features/jobs/queries.ts` (`useRemoveJobConnectors`, used by `JobDetail.tsx`); `actions.Planned` consumers add `ui/src/features/approvals/copy.tsx` and `JobConnectorsPlan.tsx`; `JobPlanRule` lists `tool` and `JobRuleView` lists `template` and `tool`. Add the spec's Q row.
+- [x] **Step 6: Commit** `feat(jobs): each job rule names the tool it guards`.
+
+### Task 30: Deploy, run the narrated journeys, file the follow-up
 **Rating:** complex
 
 **Files:**
 - Modify: this plan's Journeys Evidence column; powershift's GitOps config only with the owner's go-ahead
 
-- [ ] **Step 1:** Build the image from the top branch. Ask the owner before any change to powershift's GitOps repo; deploy once they say go.
-- [ ] **Step 2:** Journey 1: a pi agent proposes the nightly GitHub sync; screenshot the approval page; approve; `GET /api/jobs/NAME` shows the grant.
-- [ ] **Step 3:** Journey 2 (real GitHub run via "Run now" and the next scheduled slot), Journey 8 (mark the connection `needs_reauth`; screenshot the notice; reconnect; next run Succeeded), Journey 10 (spans in the cluster's trace backend), Journey 12 (a fresh pi session's transcript).
-- [ ] **Step 4:** Paste evidence for every Journeys row, the automated ones from Slices 4-16's evidence.
-- [ ] **Step 5:** Draft the follow-up issue (Q67: try job-call input in the policy evaluate endpoint) and show it to the owner; open it only after they approve.
-- [ ] **Step 6: Commit** `docs: evidence for job connector calls`.
+- [x] **Step 1:** Build the image from the top branch. Ask the owner before any change to powershift's GitOps repo; deploy once they say go.
+- [x] **Step 2:** Journey 1: a pi agent proposes the nightly GitHub sync; screenshot the approval page; approve; `GET /api/jobs/NAME` shows the grant.
+- [x] **Step 3:** Journey 2 (real GitHub run via "Run now" and the next scheduled slot), Journey 8 (mark the connection `needs_reauth`; screenshot the notice; reconnect; next run Succeeded), Journey 10 (spans in the cluster's trace backend), Journey 12 (a fresh pi session's transcript).
+- [x] **Step 4:** Paste evidence for every Journeys row, the automated ones from Slices 4-16's evidence.
+- [x] **Step 5:** Draft the follow-up issue (Q67: try job-call input in the policy evaluate endpoint) and show it to the owner; open it only after they approve. Filed as #265 (low priority) on 2026-12-12.
+- [x] **Step 6: Commit** `docs: evidence for job connector calls`.
 
 **Checkpoint (controller, after the last task; implementers ignore):** run validation, paste evidence, open PR(s), STOP for go-ahead.
 
@@ -956,3 +1007,23 @@ Merge order: tapas#1 -> tapas#2 -> ... -> tapas#18 (one stack; nothing merges be
 | 14 | 24 | Files: `run.go`, `reconciler.go` | Also `deploy/helm/javo/templates/notifications.yaml`: the example webhook body gains `"todo"` | The chart's notice never rendered `reason.todo`, which Q26 relies on for the reconnect link (controller ruling A, additive) | n/a (additive) |
 | 14 | 24 | Not stated | A store error reading refusals returns the error; the run is recorded on a later pass | A run with refusals must never be recorded succeeded | n/a |
 | 14 | 24 | Read `RunRefusals(run.ID, state.Attempt)` after `DeriveRun` | Skipped when the run has no row id (an old CronJob's run) or no attempt name | Such a run cannot have refusal rows; no attempt name is the accepted Design Risks case | n/a |
+| 15 | 25 | Fake as `test/e2e/manifests/fake-connector.yaml`, recipe slug `fake` | `test/e2e/manifests/fakeconnector.yaml`, served from `connectorstest`'s test binary (`TestServe`) by every kind `make up`; registered as slug `gmail`, catalog `google-gmail`, with its own OAuth endpoints and the `connectorstest` static client | `email.rego` and the `recipient-is-owner` template match the catalog; a fake behind `JAVO_E2E_GIT` let the suite pass all skipped | n/a |
+| 15 | 25 | Modify the kind values for `connectors.internalHosts` | Every kind install has connectors on, `email.rego` as org rules and the fake as an allowed host | The e2e needs them on the install the validation row brings up; compose is unchanged | n/a |
+| 15 | 25 | Not stated | `connectorstest.Connector.AddTool` (additive) | The fake needs `send_message` and `search_messages` | n/a (additive) |
+| 15 | 26 | e2e row with the default test timeout | `-timeout 90m`; the suite runs serially for about 6 to 9 minutes with three helm upgrades | The 10 minute default is too short | n/a |
+| 15 | 26 | Journey 3: refused "naming the job rule" | Refused naming the rule that refused it: the org rule for a plain other address (`email.rego`), the job rule for an address only it refuses | `email.rego` also refuses a non-owner and an org refusal is reported first | yes (2026-12-11, Q87) |
+| 15 | 26 | Undo install changes with `--reuse-values` | `--reset-then-reuse-values`, restoring each key's prior user value | With Helm v4 `--reuse-values` and `key=null` kept rendering a removed rules file | n/a |
+| 15 | 26 | Validation `regress`: ok | `TestCustomCommandJob` and `TestJobGetsASecret` ok; `TestSampleJob` fails, as it does on `main` (wants `jobs-python` first; `jobs-command` has had a sample since 20b20814) | Not caused by this work. Owner's call: the test finds `jobs-python` by name instead of by order, in #241 against `main` (passes on kind) | yes (2026-12-11, #241) |
+| 15 | 26 | Journey 2: the script's output file holds the results | The run log holds the read's answer (`CALL gmail__search_messages ok ...`) for the manual and the scheduled run | The log shows the result came back to the script; output persistence is covered by the existing job tests | n/a |
+| 15 | 25 | Smoke lists the fake's tools | Also calls `search_messages` and checks the recorded call | Stricter | n/a |
+| 11-13 | n/a | Constraints: nothing merges to `main` before the powershift rollout (Slice 18) | Slices 2 to 13 merged to `main` first | Merged by the reviewers as the stack was approved | yes (2026-12-11, Q90) |
+| 15 | final review | Final-review code fixes (Q88, Q89, M1, rate limit) in #233 (Slice 14); `connectors.jobs` introduced in Slice 14 | In #239 (Slice 15) as a second commit; Slice 15 introduces the flag | #233 merged before the fixes were ready | yes (2026-12-11) |
+| 17 | 28 | Base: `slice/job-connectors-16-ui` | Based on `slice/job-connectors-15-e2e` | Slice 16 (UI) is Johnny's (#173) and not built yet; the guide does not depend on it | n/a |
+| 17 | 28 | Test: `internal/gateway/agents_guide_test.go` | Text checks there; the example parse test in `internal/connectors/broker/agents_guide_test.go`, with a test-only `ReadJobProposal` in `export_test.go` | The action's reader is unexported in `broker` | n/a |
+| 18 | 29, 30 | Branch `slice/job-connectors-18-rollout` stacked on `slice/job-connectors-17-guide`; PR "Evidence for job connector calls on powershift" | Task 29 as #256 from `main`; the deploy from an integration branch `deploy/job-connectors-rollout` (`main` plus #240 and #256); then #240 and #256 merged and release v0.5.16 deployed; this evidence in its own PR | #240 waited on review, and the owner wanted powershift on a released version | yes (2026-12-11) |
+| 18 | 30 | flag-off: deploy `main` with the setting unset | The integration branch image with the setting unset | `main` lacked #240 and #256, which the journeys need | yes (2026-12-11) |
+| 18 | 30 | flag-on: then the chart default changes to on in this slice | The chart default stays off; only powershift turns job plans on | Owner decision | yes (2026-12-11) |
+| 18 | 30 | Journey 1: the approval creates the job | The approved plan gave calls to a job the agent had already created | That pi pod still had the old guide; the new guide's agent proposed `creates: true` (Journey 12) | n/a |
+| 18 | 29 | #256 review suggestion: a stored plan's rule without `tool` | Follow-up #261 | Applying it after approval would have changed the reviewed PR; no such plan exists | yes (2026-12-11) |
+| 18 | 30 | Journey 8: mark the connection `needs_reauth` | The owner disconnected GitHub in Settings | Both end `ConnectorNotConnected` with the same notice; Slice 15 `LapsedConnection` covers the marked connection | n/a |
+| 18 | 30 | Journey 12: a pi session transcript | The owner's screenshot of the chat and its answer | The chat's session file was not found quickly in the pod | n/a |

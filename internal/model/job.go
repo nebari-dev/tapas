@@ -222,6 +222,19 @@ type JobRuleUse struct {
 	Params   json.RawMessage `json:"params"`
 }
 
+// Tool is the full call name, <slug>__<tool>, the rule guards: the "tool"
+// parameter every built-in template has. It is "" when Params has none or is
+// not a JSON object.
+func (u JobRuleUse) Tool() string {
+	var p struct {
+		Tool string `json:"tool"`
+	}
+	if json.Unmarshal(u.Params, &p) != nil {
+		return ""
+	}
+	return p.Tool
+}
+
 // JobRule is one template use as people are shown it, in Tapas's words.
 type JobRule struct {
 	Title       string `json:"title"`

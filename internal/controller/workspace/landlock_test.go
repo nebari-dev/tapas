@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/nebari-dev/javo/internal/chatbridge"
 	"github.com/nebari-dev/javo/internal/controller/secretenv"
 	"github.com/nebari-dev/javo/internal/executor"
 	"github.com/nebari-dev/javo/internal/model"
@@ -346,6 +347,36 @@ func TestLockedAgentIsToldTheFoldersItsOwnerAdded(t *testing.T) {
 	onHost := []string{hostFiles + "/agents/agent-lock.sh", hostHome + "/projects/demo", "--ro", hostHome + "/data/sales-2026", "--rw", hostHome + "/notes.md", "--ro", hostHome + "/.aws", "--"}
 	if len(s.Main.Command) < len(onHost) || !slices.Equal(s.Main.Command[:len(onHost)], onHost) {
 		t.Fatalf("on a host: command = %q, want it to start with %q", s.Main.Command, onHost)
+	}
+}
+
+// The chat app's pi and bridge read what the person uploads, which the
+// gateway saves in ~/chat-uploads, outside the folder the app is locked
+// to, and the bridge saves a document's text there: its lock opens that
+// folder to read and change, made if missing, as the first upload may come
+// after the app started. No other agent's lock opens it.
+func TestLockedChatAppReadsTheUploads(t *testing.T) {
+	t.Parallel()
+	tpl := shippedTemplate(t, "chat")
+	ws := &model.App{ID: "app-1", Namespace: "javo-apps", Name: "chat", Owner: "alice", Template: tpl.Name, File: "samples/chat",
+		Folders: []model.FolderGrant{{Path: "data", Mode: model.FolderRead}}}
+	unlocked := argvOf(t, ws, tpl, testImages)
+	if slices.Contains(unlocked, "--rw-make") {
+		t.Fatalf("lock off: argv = %q, want no grant", unlocked)
+	}
+	want := slices.Concat([]string{agentLock, "/home/user/samples/chat", "--ro", "/home/user/data", "--rw-make", "/home/user/" + chatbridge.UploadsDir, "--"}, unlocked)
+	if got := argvOf(t, ws, tpl, lockedImages()); !slices.Equal(got, want) {
+		t.Fatalf("argv =\n%q\nwant\n%q", got, want)
+	}
+	run, err := (Platform{Exposure: pathExposure, PixiImage: testPixiImage, LockAgents: true}).RunOf(ws, tpl)
+	if err != nil || !slices.Equal(run.Command, want) {
+		t.Fatalf("RunOf = %q, %v, want %q", run.Command, err, want)
+	}
+
+	pi := shippedTemplate(t, "pi")
+	ws.Template = pi.Name
+	if got := argvOf(t, ws, pi, lockedImages()); slices.Contains(got, "--rw-make") {
+		t.Fatalf("pi: argv = %q, want no uploads", got)
 	}
 }
 

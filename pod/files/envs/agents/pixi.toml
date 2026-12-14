@@ -24,6 +24,10 @@ curl = "==8.23.0"
 # thumbnail route accepts, and to look at it first.
 resvg = "==0.47.0"
 
+# For the chat to read the text of an uploaded PDF (pdftotext), so pi gets
+# it as Markdown beside the file (internal/chatbridge/extract.go).
+poppler = "==26.09.0"
+
 # Claude Code stays at the version package-lock.json pins and DEPENDENCIES.md
 # records: its own updater would replace it in the home folder with whatever
 # ships next. Bump it through the lockfile instead.

@@ -21,10 +21,14 @@ const (
 	envAgentModel = "JAVO_AGENT_MODEL"
 	// envAgentModels is the other models the admin allows, a JSON array of
 	// names; set only on the admin's model, and only when there are any.
-	envAgentModels  = "JAVO_AGENT_MODELS"
-	envAgentBaseURL = "JAVO_AGENT_BASE_URL"
-	envAgentKey     = secretenv.AgentKeyEnv
-	envAgentPrompt  = "JAVO_AGENT_PROMPT"
+	envAgentModels = "JAVO_AGENT_MODELS"
+	// envAgentImageModels is the models the agent may use that take images,
+	// a JSON array of names; set only on the admin's model, and only when
+	// there are any.
+	envAgentImageModels = "JAVO_AGENT_IMAGE_MODELS"
+	envAgentBaseURL     = "JAVO_AGENT_BASE_URL"
+	envAgentKey         = secretenv.AgentKeyEnv
+	envAgentPrompt      = "JAVO_AGENT_PROMPT"
 )
 
 // agentModel is where a coding-agent app of owner gets its model
@@ -34,7 +38,9 @@ type agentModel struct {
 	mode, model, baseURL string
 	// more is the other models the admin allows (mode platform).
 	more []string
-	key  *store.SealedBinding
+	// images is the models it may use that take images (mode platform).
+	images []string
+	key    *store.SealedBinding
 }
 
 func (r *Reconciler) agentModelOf(ctx context.Context, app *model.App, tpl *model.Template) (agentModel, error) {
@@ -57,18 +63,18 @@ func (r *Reconciler) agentModelOf(ctx context.Context, app *model.App, tpl *mode
 			more: model.AgentModels(def, models)[1:]}
 		return m, nil
 	}
-	platform := ""
-	if r.AgentModel != nil {
-		m, err := r.AgentModel(ctx)
+	var platform model.AgentSet
+	if r.Agent != nil {
+		set, err := r.Agent(ctx)
 		if err != nil {
 			return agentModel{}, err
 		}
-		platform = m
+		platform = set
 	}
-	if platform != "" {
+	if platform.Model != "" {
 		base := cmp.Or(r.APIInternalURL, r.APIURL)
-		return agentModel{mode: model.AgentModePlatform, model: platform, baseURL: strings.TrimRight(base, "/") + agentproxy.Route,
-			more: model.AgentModels(platform, r.AgentModels)[1:]}, nil
+		return agentModel{mode: model.AgentModePlatform, model: platform.Model, baseURL: strings.TrimRight(base, "/") + agentproxy.Route,
+			more: platform.More, images: platform.Images}, nil
 	}
 	own, err := r.Store.AgentSettings().Get(ctx, app.Owner)
 	switch {
@@ -108,6 +114,11 @@ func addAgent(s *workload.Spec, ws *model.App, t *model.Template, m agentModel, 
 	if len(m.more) > 0 {
 		if list, err := json.Marshal(m.more); err == nil {
 			c.Env = append(c.Env, workload.Env{Name: envAgentModels, Value: string(list)})
+		}
+	}
+	if len(m.images) > 0 {
+		if list, err := json.Marshal(m.images); err == nil {
+			c.Env = append(c.Env, workload.Env{Name: envAgentImageModels, Value: string(list)})
 		}
 	}
 	if m.mode == model.AgentModePlatform && hasToken {

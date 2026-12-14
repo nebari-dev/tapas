@@ -3,6 +3,7 @@
 // which starts from ui/index.html.
 import catalogJSON from '../../internal/connectors/catalog/catalog.json?raw'
 import type { CatalogEntry } from '../src/api'
+import { FakeXHR } from '../src/test/xhr'
 import {
   allReady,
   allStopped,
@@ -22,7 +23,11 @@ import {
   me as member,
   NOTICES,
   storageView,
+  grantJobDetail,
+  JOB_PLANS_OFF,
+  jobConnectorsPlan,
   printTimeDetail,
+  voidGrantJobDetail,
   REASONS,
   AI_TEXT,
   aiOff,
@@ -654,6 +659,7 @@ const tokens: { id: string; name: string; scope: 'read' | 'read-write'; prefix: 
   tokenParams.get('tokens') === 'none'
     ? []
     : [
+        { id: 'tok-4', name: 'Agent login', scope: 'read-write', prefix: 'javo_9d2e4a71_', createdAt: at(-1800), lastUsedAt: at(-60), expiresAt: at(3600 * 7.5) },
         { id: 'tok-3', name: 'agent', scope: 'read-write', prefix: 'javo_51c08f2b_', createdAt: at(-86400 * 2), app: 'agent' },
         { id: 'tok-2', name: 'ci', scope: 'read-write', prefix: 'javo_b24e6d90_', createdAt: at(-86400 * 12), lastUsedAt: at(-86400), expiresAt: at(86400 * 78) },
         { id: 'tok-1', name: 'laptop', scope: 'read', prefix: 'javo_7f3a9c1e_', createdAt: at(-86400 * 40), lastUsedAt: at(-3600) },
@@ -675,7 +681,7 @@ const secrets: { name: string; note: string; createdAt: string; updatedAt: strin
 // The weekly report's runs get the warehouse password; changing its secrets changes this copy.
 const weekly = { ...weeklyDetail, env: [{ name: 'PGPASSWORD', secret: 'WAREHOUSE_PASSWORD' }, { name: 'REGION', value: 'emea' }] }
 const hex = (n: number) => Array.from(crypto.getRandomValues(new Uint8Array(n)), (b) => b.toString(16).padStart(2, '0')).join('')
-// Connector policy (Settings, Policies): the example rules of deploy/policy/examples as the gateway describes them, with
+// Connector policy (Settings, Connectors): the example rules of deploy/policy/examples as the gateway describes them, with
 // one more check on Greenhouse that has no words, to show a check only its Rego says.
 // ?policies=broken answers as if a newer version of the files did not load.
 const exampleRule = (id: string, effect: 'deny' | 'require_approval', title: string, description: string, connector: string, tools: string[], conditions: { kind?: 'connector' | 'tool' | 'group' | 'approval'; negated?: boolean; values?: string[]; text?: string; rego?: string }[], body: string) => {
@@ -870,7 +876,8 @@ function myConnector(c: MockConnector) {
     .filter((t) => t.mode !== 'off')
   return {
     id: c.id, catalogId: c.catalogId ?? '', slug: c.slug, name: c.name, connected: !!conn,
-    ...(conn ? { status: conn.status, connectedAt: conn.connectedAt } : {}),
+    state: !conn ? 'not_connected' : conn.status === 'needs_reauth' ? 'needs_reconnect' : 'connected',
+    ...(conn ? { status: conn.status, connectedAt: conn.connectedAt, stateSince: conn.connectedAt } : {}),
     connectUrl: `${window.location.origin}/settings/connections`, tools,
   }
 }
@@ -1015,7 +1022,14 @@ const pendingPlans = [
     planned: { action: 'delete', target: 'research-lab', targetName: 'Research lab', destructive: true,
       summary: 'Delete Research lab. Its home folder is kept.', changes: [{ field: 'app', from: 'Research lab', to: 'deleted' }] },
   }),
+  // Pi asks to create a job with the connector calls it may make. ?jobplans=off: the install has such plans off, so approving it is refused.
+  { ...jobConnectorsPlan, createdAt: minutesAgo(1) },
 ]
+// Jobs with approved connector calls: one whose approval holds, and one changed since, whose calls are refused. Removing the access drops it.
+const grantJobs: Record<string, Record<string, unknown>> = {
+  nightly: { ...grantJobDetail, displayName: 'Nightly mail' },
+  'nightly-changed': { ...voidGrantJobDetail, name: 'nightly-changed', displayName: 'Nightly issue search' },
+}
 const decidedPlans = new Set<string>()
 
 // The change pi asked for in the saved conversation: a Notion page, held for the person to approve in the chat.
@@ -1150,6 +1164,13 @@ const chatHistory = [
   },
 ]
 
+/** What the chat app streams for a command with no reply, as the bridge does for /compact and /name. */
+function commandReply(note: string): Response {
+  const chunks = [{ type: 'start', messageId: `c${Date.now()}` }, { type: 'data-command', data: { note } }, { type: 'finish', finishReason: 'stop' }]
+  const body = chunks.map((c) => `data: ${JSON.stringify(c)}\n\n`).join('') + 'data: [DONE]\n\n'
+  return new Response(body, { headers: { 'Content-Type': 'text/event-stream', 'X-Vercel-Ai-Ui-Message-Stream': 'v1' } })
+}
+
 function chatReply(model?: string): Response {
   const id = `m${Date.now()}`
   const words = CHAT_MARKDOWN.split(/(?<=\s)/)
@@ -1209,6 +1230,9 @@ function chatReply(model?: string): Response {
   return new Response(body, { headers: { 'Content-Type': 'text/event-stream', 'X-Vercel-Ai-Ui-Message-Stream': 'v1' } })
 }
 
+// The composer uploads with XMLHttpRequest, for its progress: send it through the fetch below.
+FakeXHR.install()
+
 const realFetch = window.fetch.bind(window)
 window.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
   const req = input instanceof Request ? input : new Request(new URL(String(input), window.location.origin), init)
@@ -1220,9 +1244,12 @@ window.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
   if (key === 'POST /api/auth/logout') return reply(204, null)
   // AI is on in the mock unless ?ai=off.
   if (key === 'GET /api/ai/status') return reply(200, aiParams.get('ai') === 'off' ? aiOff : aiOn)
-  // The coding agent has the platform's model unless ?model=off (Describe it then says how to add one); ?agent=off has no agent at all.
+  // The coding agent has the platform's model unless ?model=off (Describe it then says how to add one); ?agent=off has no agent at all. Its first model takes images unless ?images=off.
   if (key === 'GET /api/ai/agent')
-    return reply(200, { available: aiParams.get('agent') !== 'off', mode: aiParams.get('model') === 'off' ? 'login' : 'platform', ...(aiParams.get('model') === 'off' ? {} : { model: CHAT_MODELS[0], models: aiParams.get('models') === 'one' ? [CHAT_MODELS[0]] : CHAT_MODELS }), template: 'pi', templateName: 'pi coding agent' })
+    return reply(200, { available: aiParams.get('agent') !== 'off', mode: aiParams.get('model') === 'off' ? 'login' : 'platform', ...(aiParams.get('model') === 'off' ? {} : { model: CHAT_MODELS[0], models: aiParams.get('models') === 'one' ? [CHAT_MODELS[0]] : CHAT_MODELS, ...(aiParams.get('images') === 'off' ? {} : { imageModels: [CHAT_MODELS[0]] }) }), template: 'pi', templateName: 'pi coding agent' })
+  // Agents act for alice in other services, since a month ago, unless ?access=off.
+  if (key === 'GET /api/auth/agent-access')
+    return reply(200, aiParams.get('access') === 'off' ? { enabled: false, active: false, blocked: false } : { enabled: true, active: true, blocked: false, since: hoursAgo(24 * 30) })
   // The person's spending limit: off in shared mode; ?limit=over is a person over theirs.
   if (key === 'GET /api/ai/limit') {
     if (params.get('limit') === 'over') return reply(200, { enabled: true, over: true, spent: '25.3187', limit: '25', source: 'default', resetsAt: nextMonth() })
@@ -1240,6 +1267,29 @@ window.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
         { id: '33333333-2222-4333-8444-555555555555', title: 'Write a FastAPI service for orders', createdAt: hoursAgo(80), updatedAt: hoursAgo(76) },
       ],
     })
+  // pi's commands in the chat app: the Frames prompt templates, one of the person's own, and a skill.
+  if (key === 'GET /api/chat/commands')
+    return reply(200, {
+      items: [
+        { name: 'frames', description: 'List the Frames you may read', source: 'prompt' },
+        { name: 'frame', description: 'Read a Frame into this conversation', source: 'prompt' },
+        { name: 'fix-tests', description: 'Run the tests and fix what fails', source: 'prompt' },
+        { name: 'skill:review', description: 'Review the staged changes for correctness and security', source: 'skill' },
+      ],
+    })
+  // An upload from the composer is saved under the name it was sent with; ?upload=slow takes 5 seconds, ?upload=fail is too large.
+  // A PDF, DOCX or XLSX has its text read beside it; ?text=fail says it could not be.
+  const upload = url.pathname.match(/^\/api\/chat\/conversations\/([^/]+)\/uploads$/)
+  if (upload && req.method === 'PUT') {
+    const name = url.searchParams.get('name') || 'file'
+    if (aiParams.get('upload') === 'slow') await new Promise((r) => setTimeout(r, 5000))
+    if (aiParams.get('upload') === 'fail') return reply(413, { title: 'This file is larger than 25 MiB, the most one file may be. Upload a smaller copy, or put it in your home folder in Files and add it from there.' })
+    const path = `chat-uploads/${upload[1]}/${name}`
+    const size = (await req.arrayBuffer()).byteLength
+    if (!/\.(pdf|docx|xlsx)$/i.test(name)) return reply(201, { path, name, size })
+    if (aiParams.get('text') === 'fail') return reply(201, { path, name, size, textError: 'No text was found: the file may be scanned, or hold only pictures.' })
+    return reply(201, { path, name, size, text: `${path}.md` })
+  }
   const conv = url.pathname.match(/^\/api\/chat\/conversations\/([^/]+)(\/messages|\/stop|\/stream)?$/)
   // No reply is streaming to follow after a reload.
   if (conv?.[2] === '/stream') return reply(204, null)
@@ -1248,6 +1298,10 @@ window.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
   if (conv?.[2] === '/messages') {
     // As the gateway does: a "remember: ..." message is stored as written, a little after the reply. ?memory=fail stores nothing.
     const sent = (await req.json()) as { text?: string; model?: string }
+    // The chat app runs /compact and /name itself.
+    if (/^\/compact(\s|$)/.test(String(sent.text))) return commandReply('Compacted the conversation from about 48,210 tokens to about 6,940.')
+    const title = /^\/name\s+(.+)/.exec(String(sent.text))?.[1]
+    if (title) return commandReply(`Renamed this conversation \u201c${title.trim()}\u201d.`)
     const said = /^\s*(?:remember:|please\s+remember\s+that)\s+(.+)$/is.exec(String(sent.text ?? ''))?.[1].trim()
     if (said && params.get('memory') !== 'fail') {
       const now = new Date().toISOString()
@@ -1296,6 +1350,7 @@ window.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
   if (key === 'GET /api/plans/chat1') return reply(200, chatPlan())
   if (key === 'GET /api/plans/p1') return reply(200, plan({ source: 'mcp:claude-code', planned: { action: 'stop', target: 'plots', summary: 'Stop Plot explorer', destructive: false, changes: [{ field: 'state', from: 'Running', to: 'Stopped' }] } }))
   const decided = url.pathname.match(/^\/api\/plans\/([^/]+)\/(approve|reject)$/)
+  if (decided && decided[1] === jobConnectorsPlan.id && decided[2] === 'approve' && params.get('jobplans') === 'off') return reply(409, { title: JOB_PLANS_OFF, status: 409 })
   if (decided) {
     decidedPlans.add(decided[1])
     return reply(200, plan({ id: decided[1], state: decided[2] === 'approve' ? 'applied' : 'rejected' }))
@@ -1328,6 +1383,24 @@ window.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
   if (key === 'POST /api/admin/ai/ask')
     return reply(200, { answer: 'One app crashed on start and one waits for a machine with room.', refs: ['failures/AppCrashed', 'failures/NoCapacity'], dropped: { refs: 0, actions: 0 } })
   if (key === 'GET /api/me') return reply(200, admin)
+  // The AI page as on a cluster whose chart points at a model gateway, with nothing saved here.
+  if (key === 'GET /api/admin/ai') {
+    const config = { provider: 'openai', baseURL: 'https://llm.example.com/v1', model: CHAT_MODELS[0], key: true }
+    return reply(200, {
+      enabled: true, overridden: false, ...config, keyStored: false, keyFrom: 'config', config,
+      agent: {
+        models: CHAT_MODELS,
+        imageModels: aiParams.get('images') === 'off' ? [] : [CHAT_MODELS[0]],
+        overridden: false,
+        config: { models: CHAT_MODELS, imageModels: [CHAT_MODELS[0]] },
+      },
+    })
+  }
+  // The provider's models: ?models=fail says it did not list them.
+  if (key === 'GET /api/admin/ai/models') {
+    if (aiParams.get('models') === 'fail') return reply(200, { models: [], error: 'The provider did not list its models. Type a model id instead.' })
+    return reply(200, { models: [...CHAT_MODELS.map((id, i) => ({ id, images: i === 0 })), { id: 'local/coder' }, { id: 'vendor/vision', images: true }] })
+  }
   if (key === 'GET /api/admin/apps') return reply(200, { items: adminApps })
   if (key === 'GET /api/admin/usage') {
     const group = url.searchParams.get('by') === 'group'
@@ -1463,10 +1536,14 @@ window.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
       saveConnections()
       return reply(200, { connector: myConnector(c) })
     }
-    const m = url.pathname.match(/^\/api\/connectors\/([^/]+)\/(connect|connection)$/)
+    const m = url.pathname.match(/^\/api\/connectors\/([^/]+)\/(connect|connection|check)$/)
     const c = m ? connectors.find((x) => x.id === m[1] && x.enabled) : undefined
     if (!c) return reply(404, { status: 404, title: 'No such connector, or you may not use it.' })
     if (req.method === 'POST' && m?.[2] === 'connect') return reply(200, { authorizeUrl: mockAuthorize(c) })
+    if (req.method === 'POST' && m?.[2] === 'check') {
+      if (!mockConnections[c.id]) return reply(404, { status: 404, title: 'You have not connected this connector.' })
+      return reply(200, { connector: myConnector(c) })
+    }
     if (req.method === 'DELETE' && m?.[2] === 'connection') {
       delete mockConnections[c.id]
       saveConnections()
@@ -1739,7 +1816,15 @@ window.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
   if (key === 'GET /api/engines') return reply(200, { items: engines })
   if (key === 'POST /api/jobs') return reply(201, printTimeDetail)
   // ?jobs=none: no workflows, for Home's empty "Today".
-  if (key === 'GET /api/jobs') return reply(200, { items: aiParams.get('jobs') === 'none' ? [] : [weeklyView, printTimeDetail, ...todayJobs()] })
+  if (key === 'GET /api/jobs') return reply(200, { items: aiParams.get('jobs') === 'none' ? [] : [weeklyView, printTimeDetail, ...Object.values(grantJobs), ...todayJobs()] })
+  const grantJob = url.pathname.match(/^\/api\/jobs\/([^/]+)(\/connectors)?$/)
+  if (grantJob && grantJobs[grantJob[1]]) {
+    if (req.method === 'GET' && !grantJob[2]) return reply(200, grantJobs[grantJob[1]])
+    if (req.method === 'DELETE' && grantJob[2]) {
+      grantJobs[grantJob[1]] = { ...grantJobs[grantJob[1]], connectors: undefined }
+      return reply(204, null)
+    }
+  }
   if (key === 'GET /api/jobs/weekly-report') return reply(200, weekly)
   if (key === 'PUT /api/jobs/weekly-report/env') {
     weekly.env = (await req.json()).env

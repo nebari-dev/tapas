@@ -130,6 +130,8 @@ func tagValue(v string) string {
 //     "namespace/object name" and the token's scope; surface chat when the
 //     template's kind is chat, else app; the template's agent; the app's
 //     "namespace/object name" as the instance;
+//   - a regular app's token with model access (ViaAppModelToken), built
+//     the same: its calls are its owner's, whoever uses the app;
 //   - a job token whose template sets agentModel (Authenticator.JobModels):
 //     kind job with the job's row id and the token's scope; surface job, the
 //     template's agent, the job's row id as the instance.
@@ -151,7 +153,7 @@ func ModelRequest(ctx context.Context, service string) (agenttoken.Request, Mode
 	switch {
 	case tok.App != nil:
 		caps := AgentCapsOf(ctx)
-		if !caps.Model {
+		if !caps.Model && !ViaAppModelToken(ctx) {
 			return agenttoken.Request{}, ModelTags{}, ErrNoModelCaller
 		}
 		id := tok.App.Namespace + "/" + tok.App.Name

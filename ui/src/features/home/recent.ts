@@ -9,11 +9,16 @@ function usedAt(w: Workspace): number {
   return Number.isNaN(t) ? 0 : t
 }
 
-/** The person's own apps, the most recently used first; previews of pull requests and the chat app are left out. */
+const running = (w: Workspace) => (w.phase === 'Running' ? 1 : 0)
+
+/**
+ * The person's own apps: the running ones first, and in each group the most
+ * recently used first. Previews of pull requests and the chat app are left out.
+ */
 export function recentApps(items: Workspace[], count = RECENT_COUNT): Workspace[] {
   return items
     .filter((w) => !w.previewOf && w.kind !== 'chat')
-    .sort((a, b) => usedAt(b) - usedAt(a))
+    .sort((a, b) => running(b) - running(a) || usedAt(b) - usedAt(a))
     .slice(0, count)
 }
 
