@@ -1,11 +1,12 @@
 -- name: UpsertConnectorConnection :exec
 INSERT INTO connector_connections (id, connector_id, subject, connected_by, resource, access_sealed, refresh_sealed,
-    scopes, status, expires_at, refreshing_until, rev, created_at, updated_at)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, 0, $11, $12, $13)
+    scopes, status, expires_at, refreshing_until, rev, created_at, updated_at, account_team, account_user)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, 0, $11, $12, $13, $14, $15)
 ON CONFLICT (connector_id, subject) DO UPDATE SET id = excluded.id, connected_by = excluded.connected_by,
     resource = excluded.resource, access_sealed = excluded.access_sealed, refresh_sealed = excluded.refresh_sealed,
     scopes = excluded.scopes, status = excluded.status, expires_at = excluded.expires_at, refreshing_until = 0,
-    rev = excluded.rev, created_at = excluded.created_at, updated_at = excluded.updated_at;
+    rev = excluded.rev, created_at = excluded.created_at, updated_at = excluded.updated_at,
+    account_team = excluded.account_team, account_user = excluded.account_user;
 
 -- Takes the connector's row lock, so an admin's change waits for a
 -- connection being stored (and then removes it) or makes it fail.
@@ -25,6 +26,14 @@ SELECT * FROM connector_connections WHERE subject = $1 AND subject <> '' ORDER B
 
 -- name: ListConnectorConnectionsForConnector :many
 SELECT * FROM connector_connections WHERE connector_id = $1 AND subject <> '' ORDER BY subject;
+
+-- The active connections made with one vendor account; a connection made
+-- without one ('') is never found.
+-- name: ListConnectorConnectionsForAccount :many
+SELECT * FROM connector_connections
+WHERE connector_id = $1 AND account_team = $2 AND account_user = $3 AND status = $4
+    AND account_team <> '' AND account_user <> '' AND subject <> ''
+ORDER BY subject;
 
 -- One caller wins the right to refresh until refreshing_until.
 -- name: ClaimConnectorRefresh :execrows

@@ -98,7 +98,7 @@ func (q *Queries) DeleteConnectorConnectionsForSubject(ctx context.Context, subj
 }
 
 const getConnectorConnection = `-- name: GetConnectorConnection :one
-SELECT id, connector_id, subject, connected_by, resource, access_sealed, refresh_sealed, scopes, status, expires_at, refreshing_until, rev, created_at, updated_at, problem, problem_at, checked_at FROM connector_connections WHERE connector_id = $1 AND subject = $2 AND subject <> ''
+SELECT id, connector_id, subject, connected_by, resource, access_sealed, refresh_sealed, scopes, status, expires_at, refreshing_until, rev, created_at, updated_at, problem, problem_at, checked_at, account_team, account_user FROM connector_connections WHERE connector_id = $1 AND subject = $2 AND subject <> ''
 `
 
 type GetConnectorConnectionParams struct {
@@ -129,12 +129,14 @@ func (q *Queries) GetConnectorConnection(ctx context.Context, arg GetConnectorCo
 		&i.Problem,
 		&i.ProblemAt,
 		&i.CheckedAt,
+		&i.AccountTeam,
+		&i.AccountUser,
 	)
 	return i, err
 }
 
 const getConnectorConnectionByID = `-- name: GetConnectorConnectionByID :one
-SELECT id, connector_id, subject, connected_by, resource, access_sealed, refresh_sealed, scopes, status, expires_at, refreshing_until, rev, created_at, updated_at, problem, problem_at, checked_at FROM connector_connections WHERE id = $1
+SELECT id, connector_id, subject, connected_by, resource, access_sealed, refresh_sealed, scopes, status, expires_at, refreshing_until, rev, created_at, updated_at, problem, problem_at, checked_at, account_team, account_user FROM connector_connections WHERE id = $1
 `
 
 func (q *Queries) GetConnectorConnectionByID(ctx context.Context, id string) (ConnectorConnection, error) {
@@ -158,6 +160,8 @@ func (q *Queries) GetConnectorConnectionByID(ctx context.Context, id string) (Co
 		&i.Problem,
 		&i.ProblemAt,
 		&i.CheckedAt,
+		&i.AccountTeam,
+		&i.AccountUser,
 	)
 	return i, err
 }
@@ -195,8 +199,72 @@ func (q *Queries) InsertConnectorOAuthState(ctx context.Context, arg InsertConne
 	return err
 }
 
+const listConnectorConnectionsForAccount = `-- name: ListConnectorConnectionsForAccount :many
+SELECT id, connector_id, subject, connected_by, resource, access_sealed, refresh_sealed, scopes, status, expires_at, refreshing_until, rev, created_at, updated_at, problem, problem_at, checked_at, account_team, account_user FROM connector_connections
+WHERE connector_id = $1 AND account_team = $2 AND account_user = $3 AND status = $4
+    AND account_team <> '' AND account_user <> '' AND subject <> ''
+ORDER BY subject
+`
+
+type ListConnectorConnectionsForAccountParams struct {
+	ConnectorID string
+	AccountTeam string
+	AccountUser string
+	Status      string
+}
+
+// The active connections made with one vendor account; a connection made
+// without one (”) is never found.
+func (q *Queries) ListConnectorConnectionsForAccount(ctx context.Context, arg ListConnectorConnectionsForAccountParams) ([]ConnectorConnection, error) {
+	rows, err := q.db.QueryContext(ctx, listConnectorConnectionsForAccount,
+		arg.ConnectorID,
+		arg.AccountTeam,
+		arg.AccountUser,
+		arg.Status,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ConnectorConnection
+	for rows.Next() {
+		var i ConnectorConnection
+		if err := rows.Scan(
+			&i.ID,
+			&i.ConnectorID,
+			&i.Subject,
+			&i.ConnectedBy,
+			&i.Resource,
+			&i.AccessSealed,
+			&i.RefreshSealed,
+			&i.Scopes,
+			&i.Status,
+			&i.ExpiresAt,
+			&i.RefreshingUntil,
+			&i.Rev,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+			&i.Problem,
+			&i.ProblemAt,
+			&i.CheckedAt,
+			&i.AccountTeam,
+			&i.AccountUser,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listConnectorConnectionsForConnector = `-- name: ListConnectorConnectionsForConnector :many
-SELECT id, connector_id, subject, connected_by, resource, access_sealed, refresh_sealed, scopes, status, expires_at, refreshing_until, rev, created_at, updated_at, problem, problem_at, checked_at FROM connector_connections WHERE connector_id = $1 AND subject <> '' ORDER BY subject
+SELECT id, connector_id, subject, connected_by, resource, access_sealed, refresh_sealed, scopes, status, expires_at, refreshing_until, rev, created_at, updated_at, problem, problem_at, checked_at, account_team, account_user FROM connector_connections WHERE connector_id = $1 AND subject <> '' ORDER BY subject
 `
 
 func (q *Queries) ListConnectorConnectionsForConnector(ctx context.Context, connectorID string) ([]ConnectorConnection, error) {
@@ -226,6 +294,8 @@ func (q *Queries) ListConnectorConnectionsForConnector(ctx context.Context, conn
 			&i.Problem,
 			&i.ProblemAt,
 			&i.CheckedAt,
+			&i.AccountTeam,
+			&i.AccountUser,
 		); err != nil {
 			return nil, err
 		}
@@ -241,7 +311,7 @@ func (q *Queries) ListConnectorConnectionsForConnector(ctx context.Context, conn
 }
 
 const listConnectorConnectionsForSubject = `-- name: ListConnectorConnectionsForSubject :many
-SELECT id, connector_id, subject, connected_by, resource, access_sealed, refresh_sealed, scopes, status, expires_at, refreshing_until, rev, created_at, updated_at, problem, problem_at, checked_at FROM connector_connections WHERE subject = $1 AND subject <> '' ORDER BY connector_id
+SELECT id, connector_id, subject, connected_by, resource, access_sealed, refresh_sealed, scopes, status, expires_at, refreshing_until, rev, created_at, updated_at, problem, problem_at, checked_at, account_team, account_user FROM connector_connections WHERE subject = $1 AND subject <> '' ORDER BY connector_id
 `
 
 func (q *Queries) ListConnectorConnectionsForSubject(ctx context.Context, subject string) ([]ConnectorConnection, error) {
@@ -271,6 +341,8 @@ func (q *Queries) ListConnectorConnectionsForSubject(ctx context.Context, subjec
 			&i.Problem,
 			&i.ProblemAt,
 			&i.CheckedAt,
+			&i.AccountTeam,
+			&i.AccountUser,
 		); err != nil {
 			return nil, err
 		}
@@ -417,12 +489,13 @@ func (q *Queries) TakeConnectorOAuthState(ctx context.Context, stateHash []byte)
 
 const upsertConnectorConnection = `-- name: UpsertConnectorConnection :exec
 INSERT INTO connector_connections (id, connector_id, subject, connected_by, resource, access_sealed, refresh_sealed,
-    scopes, status, expires_at, refreshing_until, rev, created_at, updated_at)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, 0, $11, $12, $13)
+    scopes, status, expires_at, refreshing_until, rev, created_at, updated_at, account_team, account_user)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, 0, $11, $12, $13, $14, $15)
 ON CONFLICT (connector_id, subject) DO UPDATE SET id = excluded.id, connected_by = excluded.connected_by,
     resource = excluded.resource, access_sealed = excluded.access_sealed, refresh_sealed = excluded.refresh_sealed,
     scopes = excluded.scopes, status = excluded.status, expires_at = excluded.expires_at, refreshing_until = 0,
-    rev = excluded.rev, created_at = excluded.created_at, updated_at = excluded.updated_at
+    rev = excluded.rev, created_at = excluded.created_at, updated_at = excluded.updated_at,
+    account_team = excluded.account_team, account_user = excluded.account_user
 `
 
 type UpsertConnectorConnectionParams struct {
@@ -439,6 +512,8 @@ type UpsertConnectorConnectionParams struct {
 	Rev           string
 	CreatedAt     dbtime.Time
 	UpdatedAt     dbtime.Time
+	AccountTeam   string
+	AccountUser   string
 }
 
 func (q *Queries) UpsertConnectorConnection(ctx context.Context, arg UpsertConnectorConnectionParams) error {
@@ -456,6 +531,8 @@ func (q *Queries) UpsertConnectorConnection(ctx context.Context, arg UpsertConne
 		arg.Rev,
 		arg.CreatedAt,
 		arg.UpdatedAt,
+		arg.AccountTeam,
+		arg.AccountUser,
 	)
 	return err
 }

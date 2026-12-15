@@ -211,6 +211,8 @@ type ConnectorConnection struct {
 	Problem         string
 	ProblemAt       dbtime.NullTime
 	CheckedAt       dbtime.Time
+	AccountTeam     string
+	AccountUser     string
 }
 
 type ConnectorOauthState struct {

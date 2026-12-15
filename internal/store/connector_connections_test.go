@@ -330,3 +330,81 @@ func TestConnectorConnectionsHaveAPerson(t *testing.T) {
 		t.Fatalf("ForSubject(\"\") = %+v, %v; want nothing", all, err)
 	}
 }
+
+// A connection remembers the vendor account it was made with, and that
+// account finds it only while it is active and still there.
+func TestConnectorConnectionsForAccount(t *testing.T) {
+	t.Parallel()
+	s := storetest.New(t)
+	c := createConnector(t, s, "fake")
+	other := createConnector(t, s, "other")
+	conns := s.ConnectorConnections()
+	put := func(conn store.Connector, subject, team, user string) store.ConnectorConnection {
+		t.Helper()
+		row, err := conns.Put(ctx, alice, store.ConnectorConnection{
+			ConnectorID: conn.ID, Subject: subject, ConnectedBy: subject, Resource: conn.URL,
+			AccountTeam: team, AccountUser: user,
+		}, conn.SignInBinding(), sealedTokens("a", "r"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return row
+	}
+	subjects := func(connectorID, team, user string) []string {
+		t.Helper()
+		rows, err := conns.ForAccount(ctx, connectorID, team, user)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var out []string
+		for _, r := range rows {
+			out = append(out, r.Subject)
+		}
+		return out
+	}
+	row := put(c, "alice", "T0001", "U0001")
+	put(c, "bob", "T0001", "U0002")
+	put(other, "carol", "T0001", "U0003")
+	put(c, "dave", "", "")
+
+	if got := subjects(c.ID, "T0001", "U0001"); len(got) != 1 || got[0] != "alice" {
+		t.Fatalf("ForAccount T0001/U0001 = %v, want [alice]", got)
+	}
+	if read, err := conns.Get(ctx, c.ID, "alice"); err != nil || read.AccountTeam != "T0001" || read.AccountUser != "U0001" {
+		t.Fatalf("Get = %+v, %v", read, err)
+	}
+	for _, q := range [][3]string{
+		{c.ID, "T0002", "U0001"},     // another team
+		{c.ID, "T0001", "U0003"},     // an account connected to another connector
+		{other.ID, "T0001", "U0001"}, // the account on another connector
+		{c.ID, "", ""},               // a connection made without an account
+		{c.ID, "T0001", ""},          // half an account
+	} {
+		if got := subjects(q[0], q[1], q[2]); len(got) != 0 {
+			t.Errorf("ForAccount %v = %v, want none", q, got)
+		}
+	}
+
+	// A refresh keeps the account.
+	if _, err := conns.SetTokens(ctx, row.ID, row.Rev, []byte("a2"), nil, time.Time{}); err != nil {
+		t.Fatal(err)
+	}
+	if got := subjects(c.ID, "T0001", "U0001"); len(got) != 1 {
+		t.Fatalf("after a refresh ForAccount = %v, want [alice]", got)
+	}
+	// A connection that needs connecting again is not found.
+	if err := conns.SetStatus(ctx, row.ID, store.ConnectionNeedsReauth); err != nil {
+		t.Fatal(err)
+	}
+	if got := subjects(c.ID, "T0001", "U0001"); len(got) != 0 {
+		t.Fatalf("needs_reauth ForAccount = %v, want none", got)
+	}
+	// Nor one that was disconnected.
+	put(c, "alice", "T0001", "U0001")
+	if err := conns.Delete(ctx, alice, c.ID, "alice", nil); err != nil {
+		t.Fatal(err)
+	}
+	if got := subjects(c.ID, "T0001", "U0001"); len(got) != 0 {
+		t.Fatalf("disconnected ForAccount = %v, want none", got)
+	}
+}
