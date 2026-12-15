@@ -49,6 +49,9 @@ const (
 	requestTimeout = 30 * time.Second
 	// maxError is the most of a failure's text kept on the report.
 	maxError = 500
+	// maxPages is the most pages of 100 issues, and of 100 comments, read
+	// in one pass.
+	maxPages = 10
 )
 
 // Config wires the syncer.
@@ -144,18 +147,37 @@ func (s *Syncer) follow(ctx context.Context) error {
 		return err
 	}
 	owner, repo, _ := strings.Cut(g.Repository, "/")
-	page := github.ListOptions{PerPage: 100}
-	issues, _, err := client.Issues.ListByRepo(ctx, owner, repo, &github.IssueListByRepoOptions{
-		State: "all", Sort: "updated", Direction: "asc", Since: since, ListOptions: page,
-	})
-	if err != nil {
-		return fmt.Errorf("reading the issues of %s: %w", g.Repository, err)
+	// Every page, up to maxPages each: changes come oldest first, so what
+	// a capped read leaves out is read from where it stopped next time.
+	var issues []*github.Issue
+	iopts := &github.IssueListByRepoOptions{State: "all", Sort: "updated", Direction: "asc", Since: since, ListOptions: github.ListOptions{PerPage: 100}}
+	issuesDone := false
+	for range maxPages {
+		got, resp, err := client.Issues.ListByRepo(ctx, owner, repo, iopts)
+		if err != nil {
+			return fmt.Errorf("reading the issues of %s: %w", g.Repository, err)
+		}
+		issues = append(issues, got...)
+		if resp.NextPage == 0 {
+			issuesDone = true
+			break
+		}
+		iopts.ListOptions.Page = resp.NextPage
 	}
-	comments, _, err := client.Issues.ListComments(ctx, owner, repo, 0, &github.IssueListCommentsOptions{
-		Sort: github.Ptr("updated"), Direction: github.Ptr("asc"), Since: &since, ListOptions: page,
-	})
-	if err != nil {
-		return fmt.Errorf("reading the issue comments of %s: %w", g.Repository, err)
+	var comments []*github.IssueComment
+	co := &github.IssueListCommentsOptions{Sort: github.Ptr("updated"), Direction: github.Ptr("asc"), Since: &since, ListOptions: github.ListOptions{PerPage: 100}}
+	commentsDone := false
+	for range maxPages {
+		got, resp, err := client.Issues.ListComments(ctx, owner, repo, 0, co)
+		if err != nil {
+			return fmt.Errorf("reading the issue comments of %s: %w", g.Repository, err)
+		}
+		comments = append(comments, got...)
+		if resp.NextPage == 0 {
+			commentsDone = true
+			break
+		}
+		co.Page = resp.NextPage
 	}
 	byIssue := map[int64][]store.GapUpdate{}
 	for _, c := range comments {
@@ -180,7 +202,7 @@ func (s *Syncer) follow(ctx context.Context) error {
 		}
 	}
 	for n, is := range seen {
-		r, err := s.cfg.Store.GapReports().ByIssue(ctx, n)
+		r, err := s.cfg.Store.GapReports().ByIssue(ctx, g.Repository, n)
 		if errors.Is(err, store.ErrNotFound) {
 			continue
 		}
@@ -208,10 +230,25 @@ func (s *Syncer) follow(ctx context.Context) error {
 			return err
 		}
 	}
-	// A little before now, so a change made while GitHub was read is read
-	// again next time; recording it twice adds nothing.
-	s.since = now.Add(-time.Minute)
+	// Next time from a little before now, so a change made while GitHub
+	// was read is read again (recording it twice adds nothing); or, when a
+	// list was cut at maxPages, from the last change it held.
+	next := now.Add(-time.Minute)
+	if !issuesDone && len(issues) > 0 {
+		next = minTime(next, issues[len(issues)-1].GetUpdatedAt().Time)
+	}
+	if !commentsDone && len(comments) > 0 {
+		next = minTime(next, comments[len(comments)-1].GetUpdatedAt().Time)
+	}
+	s.since = next
 	return nil
+}
+
+func minTime(a, b time.Time) time.Time {
+	if b.Before(a) {
+		return b
+	}
+	return a
 }
 
 // ownLabels are the issue's label names, sorted, but the ones every issue

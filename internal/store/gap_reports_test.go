@@ -291,6 +291,7 @@ func TestGapReportsKeepTheirIssuesUpdates(t *testing.T) {
 	at := time.Date(2026, 12, 15, 9, 0, 0, 0, time.UTC)
 	g := s.GapReports()
 	for _, r := range []store.GapReport{gapReport("r1", "alice", at), gapReport("r2", "alice", at.Add(time.Minute))} {
+		r.Repository = "o/r"
 		if err := g.Create(ctx, model.Actor{Person: "alice"}, r, 10, at.Add(-time.Hour), store.GapAttachments{}); err != nil {
 			t.Fatal(err)
 		}
@@ -298,11 +299,14 @@ func TestGapReportsKeepTheirIssuesUpdates(t *testing.T) {
 	if err := g.Issued(ctx, "r1", 7, "https://github.example.com/o/r/issues/7"); err != nil {
 		t.Fatal(err)
 	}
-	r, err := g.ByIssue(ctx, 7)
+	if _, err := g.ByIssue(ctx, "o/other", 7); !errors.Is(err, store.ErrNotFound) {
+		t.Fatalf("ByIssue in another repository = %v, want ErrNotFound", err)
+	}
+	r, err := g.ByIssue(ctx, "o/r", 7)
 	if err != nil || r.ID != "r1" || r.IssueState != "open" || len(r.IssueLabels) != 0 {
 		t.Fatalf("ByIssue = %+v, %v", r, err)
 	}
-	if _, err := g.ByIssue(ctx, 8); !errors.Is(err, store.ErrNotFound) {
+	if _, err := g.ByIssue(ctx, "o/r", 8); !errors.Is(err, store.ErrNotFound) {
 		t.Fatalf("ByIssue(8) = %v, want ErrNotFound", err)
 	}
 	ups := []store.GapUpdate{

@@ -20,7 +20,8 @@ CREATE TABLE gap_report_updates (
     UNIQUE (report_id, source)
 );
 CREATE INDEX gap_report_updates_report ON gap_report_updates (report_id, at);
-CREATE INDEX gap_reports_issue ON gap_reports (issue_number);
+-- An issue is one report's: matched on its repository and number.
+CREATE UNIQUE INDEX gap_reports_issue ON gap_reports (issue_repository, issue_number) WHERE issue_number > 0;
 -- +goose Down
 DROP INDEX gap_reports_issue;
 DROP TABLE gap_report_updates;

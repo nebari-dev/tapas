@@ -63,7 +63,7 @@ UPDATE gap_reports SET slack_posted_at = $1, slack_error = '' WHERE id = $2 AND 
 UPDATE gap_reports SET slack_error = $1, slack_tried_at = $2 WHERE id = $3;
 
 -- name: GetGapReportByIssue :one
-SELECT * FROM gap_reports WHERE issue_number = $1 ORDER BY created_at LIMIT 1;
+SELECT * FROM gap_reports WHERE issue_repository = $1 AND issue_number = $2;
 
 -- name: InsertGapUpdate :execrows
 INSERT INTO gap_report_updates (id, report_id, source, kind, author, text, at) VALUES ($1, $2, $3, $4, $5, $6, $7)

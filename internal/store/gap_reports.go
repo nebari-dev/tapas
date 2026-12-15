@@ -363,9 +363,10 @@ type GapUnseen struct {
 	Count           int
 }
 
-// ByIssue is the report filed as issue number, or ErrNotFound.
-func (g *GapReports) ByIssue(ctx context.Context, number int64) (GapReport, error) {
-	r, err := g.s.q.GetGapReportByIssue(ctx, number)
+// ByIssue is the report filed as issue number of repository, or
+// ErrNotFound.
+func (g *GapReports) ByIssue(ctx context.Context, repository string, number int64) (GapReport, error) {
+	r, err := g.s.q.GetGapReportByIssue(ctx, sqlcgen.GetGapReportByIssueParams{IssueRepository: repository, IssueNumber: number})
 	if errors.Is(err, sql.ErrNoRows) {
 		return GapReport{}, ErrNotFound
 	}

@@ -1,6 +1,7 @@
 package gapsync_test
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"io"
@@ -49,10 +50,18 @@ func newFakeGitHub(t *testing.T) *fakeGitHub {
 			if strings.HasSuffix(r.URL.Path, "/comments") {
 				list = g.comments
 			}
-			if list == nil {
-				list = []map[string]any{}
+			// Pages as GitHub gives them: per_page at a time, and a Link
+			// to the next while there is more.
+			page, _ := strconv.Atoi(r.URL.Query().Get("page"))
+			per, _ := strconv.Atoi(r.URL.Query().Get("per_page"))
+			page, per = max(page, 1), cmp.Or(per, 30)
+			from, to := min((page-1)*per, len(list)), min(page*per, len(list))
+			if to < len(list) {
+				q := r.URL.Query()
+				q.Set("page", strconv.Itoa(page+1))
+				w.Header().Set("Link", "<"+g.srv.URL+r.URL.Path+"?"+q.Encode()+`>; rel="next"`)
 			}
-			_ = json.NewEncoder(w).Encode(list)
+			_ = json.NewEncoder(w).Encode(append([]map[string]any{}, list[from:to]...))
 			return
 		}
 		if r.Method != http.MethodPost || r.URL.Path != "/repos/acme/feedback/issues" {
@@ -442,5 +451,62 @@ func TestSyncFollowsTheIssuesOfReports(t *testing.T) {
 	}
 	if r, _ := f.db.GapReports().Get(ctx, "r1"); r.IssueState != "closed" {
 		t.Fatalf("issue state %q", r.IssueState)
+	}
+}
+
+// Every page of changes is read: a burst of comments does not hide the
+// ones after it.
+func TestSyncReadsEveryPageOfComments(t *testing.T) {
+	f := newFixture(t)
+	f.report(t, "r1", store.GapAttachments{})
+	if err := f.s.Sync(ctx); err != nil {
+		t.Fatal(err)
+	}
+	at := f.now.Add(time.Hour).Format(time.RFC3339)
+	f.gh.mu.Lock()
+	for i := range 250 {
+		f.gh.comments = append(f.gh.comments, map[string]any{"id": 1000 + i, "issue_url": f.gh.srv.URL + "/repos/acme/feedback/issues/41",
+			"body": "comment " + strconv.Itoa(i), "user": map[string]any{"login": "someone"}, "created_at": at, "updated_at": at})
+	}
+	f.gh.mu.Unlock()
+	f.now = f.now.Add(2 * time.Hour)
+	if err := f.s.Sync(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if ups, _ := f.db.GapReports().Updates(ctx, "r1"); len(ups) != 250 {
+		t.Fatalf("%d updates, want 250", len(ups))
+	}
+}
+
+// An issue is a report's only in the repository the report was filed in:
+// after the repository changes, the new one's issue of the same number is
+// not the old report's.
+func TestSyncMatchesIssuesByRepositoryAndNumber(t *testing.T) {
+	f := newFixture(t)
+	old := store.GapReport{ID: "old", Reporter: "bob", Kind: "bug", Title: "t", Details: map[string]string{"happened": "h", "expected": "e"},
+		CreatedAt: f.now.Add(-time.Minute), Repository: "acme/old-feedback"}
+	if err := f.db.GapReports().Create(ctx, model.Actor{Person: "bob"}, old, 10, f.now.Add(-time.Hour), store.GapAttachments{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.db.GapReports().Issued(ctx, "old", 41, "https://github.example.com/acme/old-feedback/issues/41"); err != nil {
+		t.Fatal(err)
+	}
+	f.report(t, "r1", store.GapAttachments{})
+	if err := f.s.Sync(ctx); err != nil {
+		t.Fatal(err)
+	}
+	at := f.now.Add(time.Hour).Format(time.RFC3339)
+	f.gh.mu.Lock()
+	f.gh.comments = []map[string]any{{"id": 7, "issue_url": f.gh.srv.URL + "/repos/acme/feedback/issues/41", "body": "hi", "user": map[string]any{"login": "octo"}, "created_at": at}}
+	f.gh.mu.Unlock()
+	f.now = f.now.Add(2 * time.Hour)
+	if err := f.s.Sync(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if ups, _ := f.db.GapReports().Updates(ctx, "old"); len(ups) != 0 {
+		t.Fatalf("the old repository's report got %+v", ups)
+	}
+	if ups, _ := f.db.GapReports().Updates(ctx, "r1"); len(ups) != 1 {
+		t.Fatalf("r1 got %+v", ups)
 	}
 }

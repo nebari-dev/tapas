@@ -147,11 +147,16 @@ func (q *Queries) GetGapReport(ctx context.Context, id string) (GapReport, error
 }
 
 const getGapReportByIssue = `-- name: GetGapReportByIssue :one
-SELECT id, reporter, kind, title, details, created_at, issue_repository, issue_number, issue_url, issue_error, issue_tried_at, slack_posted_at, slack_error, slack_tried_at, issue_state, issue_labels FROM gap_reports WHERE issue_number = $1 ORDER BY created_at LIMIT 1
+SELECT id, reporter, kind, title, details, created_at, issue_repository, issue_number, issue_url, issue_error, issue_tried_at, slack_posted_at, slack_error, slack_tried_at, issue_state, issue_labels FROM gap_reports WHERE issue_repository = $1 AND issue_number = $2
 `
 
-func (q *Queries) GetGapReportByIssue(ctx context.Context, issueNumber int64) (GapReport, error) {
-	row := q.db.QueryRowContext(ctx, getGapReportByIssue, issueNumber)
+type GetGapReportByIssueParams struct {
+	IssueRepository string
+	IssueNumber     int64
+}
+
+func (q *Queries) GetGapReportByIssue(ctx context.Context, arg GetGapReportByIssueParams) (GapReport, error) {
+	row := q.db.QueryRowContext(ctx, getGapReportByIssue, arg.IssueRepository, arg.IssueNumber)
 	var i GapReport
 	err := row.Scan(
 		&i.ID,
