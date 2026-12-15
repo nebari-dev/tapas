@@ -1344,6 +1344,10 @@ export type GapChatPick = {
      * What to call it in the report, at most 200 characters
      */
     title: string;
+    /**
+     * Also attach what each tool was given and gave back (commands, file contents, connector answers)
+     */
+    tools?: boolean;
 };
 
 export type GapChatSummary = {

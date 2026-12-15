@@ -108,12 +108,14 @@ describe('Report a gap', () => {
     })
     renderApp('/report?kind=bug')
     await userEvent.click(await screen.findByRole('checkbox', { name: 'Saving a job' }))
+    // What tools were given and gave back goes only when the reporter says so.
+    await userEvent.click(screen.getByRole('checkbox', { name: /Also attach the commands the assistant ran/ }))
     await userEvent.type(screen.getByLabelText('Title'), 'Saving fails')
     await userEvent.type(screen.getByLabelText('What happened'), 'An error')
     await userEvent.type(screen.getByLabelText('What you expected'), 'Saved')
     await userEvent.click(screen.getByRole('button', { name: 'Send report' }))
     await waitFor(() => expect(api.count('POST', '/api/gaps')).toBe(1))
-    expect((api.calls.find((c) => c.method === 'POST')?.body as { chats?: unknown }).chats).toEqual([{ conversation: 'c1', title: 'Saving a job' }])
+    expect((api.calls.find((c) => c.method === 'POST')?.body as { chats?: unknown }).chats).toEqual([{ conversation: 'c1', title: 'Saving a job', tools: true }])
   })
 
   it('opens with the reply it was reported from attached', async () => {

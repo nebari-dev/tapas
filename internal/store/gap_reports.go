@@ -97,6 +97,13 @@ func (g *GapReports) Create(ctx context.Context, actor model.Actor, r GapReport,
 	})
 }
 
+// Recent is how many reports reporter created at or after since: what
+// Create counts against its cap.
+func (g *GapReports) Recent(ctx context.Context, reporter string, since time.Time) (int, error) {
+	n, err := g.s.q.CountGapReportsSince(ctx, sqlcgen.CountGapReportsSinceParams{Reporter: reporter, CreatedAt: dbtime.From(since)})
+	return int(n), err
+}
+
 // Get returns the report with this id, or ErrNotFound.
 func (g *GapReports) Get(ctx context.Context, id string) (GapReport, error) {
 	r, err := g.s.q.GetGapReport(ctx, id)

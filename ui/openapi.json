@@ -3398,6 +3398,10 @@
           "title": {
             "description": "What to call it in the report, at most 200 characters",
             "type": "string"
+          },
+          "tools": {
+            "description": "Also attach what each tool was given and gave back (commands, file contents, connector answers)",
+            "type": "boolean"
           }
         },
         "required": [

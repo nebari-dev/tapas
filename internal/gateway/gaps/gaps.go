@@ -142,6 +142,9 @@ type GapChatPick struct {
 	Conversation string   `json:"conversation" doc:"The conversation's id"`
 	Title        string   `json:"title" doc:"What to call it in the report, at most 200 characters"`
 	Messages     []string `json:"messages,omitempty" maxItems:"500" doc:"The ids of the messages to attach; none attaches them all"`
+	// Tools keeps what the assistant's tools were given and gave back;
+	// without it a tool call is named only.
+	Tools bool `json:"tools,omitempty" doc:"Also attach what each tool was given and gave back (commands, file contents, connector answers)"`
 }
 
 // GapChatSummary is a chat attached to a report.
@@ -223,7 +226,7 @@ func (a *API) Register(api huma.API) {
 		OperationID: "getGapStatus", Method: http.MethodGet, Path: Route + "/status",
 		Summary: "Whether you may report a gap here",
 	}), func(ctx context.Context, _ *struct{}) (*struct{ Body GapStatus }, error) {
-		if err := authn.NoAppTokens(ctx); err != nil {
+		if err := noAppTokens(ctx); err != nil {
 			return nil, err
 		}
 		return &struct{ Body GapStatus }{GapStatus{Enabled: !a.Off}}, nil
@@ -251,12 +254,21 @@ func (a *API) Register(api huma.API) {
 		if len(r.Files) > MaxFiles {
 			return nil, problem.FieldError("files", reasons.MsgGapFilesTooMany, MaxFiles)
 		}
+		now := a.now().Truncate(time.Millisecond)
+		// Checked again when it is stored; here so a person at the cap does
+		// not make the gateway read their chats.
+		switch n, err := a.DB.GapReports().Recent(ctx, authn.User(ctx).ID, now.Add(-24*time.Hour)); {
+		case err != nil:
+			return nil, problem.Internal("gap_report.count_failed", err)
+		case n >= PerDay:
+			return nil, problem.New(http.StatusTooManyRequests, reasons.Msg(reasons.MsgGapReportTooMany, PerDay))
+		}
 		chats, err := a.copyChats(ctx, r.Chats)
 		if err != nil {
 			return nil, err
 		}
-		// The store keeps milliseconds: the answer says what a read gives back.
-		now := a.now().Truncate(time.Millisecond)
+		// The store keeps milliseconds (now, above): the answer says what a
+		// read gives back.
 		row := store.GapReport{ID: strings.ToLower(rand.Text()), Reporter: authn.User(ctx).ID, Kind: r.Kind, Title: r.Title,
 			Details: detailsOf(&r), CreatedAt: now}
 		switch err := a.DB.GapReports().Create(ctx, authn.Actor(ctx), row, PerDay, now.Add(-24*time.Hour), store.GapAttachments{Files: r.Files, Chats: chats}); {
@@ -274,7 +286,7 @@ func (a *API) Register(api huma.API) {
 		OperationID: "listGapReports", Method: http.MethodGet, Path: Route,
 		Summary: "The reports you sent, newest first",
 	}), func(ctx context.Context, _ *struct{}) (*struct{ Body []GapReportView }, error) {
-		if err := authn.NoAppTokens(ctx); err != nil {
+		if err := noAppTokens(ctx); err != nil {
 			return nil, err
 		}
 		if a.Off {
@@ -296,7 +308,7 @@ func (a *API) Register(api huma.API) {
 		Summary:     "One report you sent",
 		Description: "Another person's report is a 404, the same as one that does not exist.",
 	}), func(ctx context.Context, in *idInput) (*struct{ Body GapReportView }, error) {
-		if err := authn.NoAppTokens(ctx); err != nil {
+		if err := noAppTokens(ctx); err != nil {
 			return nil, err
 		}
 		if a.Off {
@@ -370,7 +382,7 @@ func (a *API) Register(api huma.API) {
 			},
 		}},
 	}), func(ctx context.Context, in *fileInput) (*huma.StreamResponse, error) {
-		if err := authn.NoAppTokens(ctx); err != nil {
+		if err := noAppTokens(ctx); err != nil {
 			return nil, err
 		}
 		if a.Off {
@@ -405,7 +417,7 @@ func (a *API) Register(api huma.API) {
 		OperationID: "getGapChat", Method: http.MethodGet, Path: Route + "/{id}/chats/{chat}",
 		Summary: "A chat attached to a report, as it was sent, for whoever may read the report",
 	}), func(ctx context.Context, in *chatInput) (*struct{ Body GapChatView }, error) {
-		if err := authn.NoAppTokens(ctx); err != nil {
+		if err := noAppTokens(ctx); err != nil {
 			return nil, err
 		}
 		if a.Off {
@@ -452,7 +464,7 @@ func (a *API) copyChats(ctx context.Context, picks []GapChatPick) ([]store.GapCh
 		if err != nil {
 			return nil, err
 		}
-		msgs, ok := chosen(h.Messages, p.Messages)
+		msgs, ok := chosen(h.Messages, p.Messages, p.Tools)
 		if !ok {
 			return nil, problem.FieldError("chats", reasons.MsgGapChatMessageGone)
 		}
@@ -469,9 +481,11 @@ func (a *API) copyChats(ctx context.Context, picks []GapChatPick) ([]store.GapCh
 }
 
 // chosen is the messages named by ids (all when ids is empty), in the
-// conversation's order, each with the url of its file parts removed; false
-// when an id is not among them.
-func chosen(all []chat.ChatMessage, ids []string) ([]chat.ChatMessage, bool) {
+// conversation's order, false when an id is not among them. Each keeps its
+// text, notes, files (named, their url removed) and tool calls (named, and
+// with what they were given and gave back only with tools); never the
+// model's reasoning.
+func chosen(all []chat.ChatMessage, ids []string, tools bool) ([]chat.ChatMessage, bool) {
 	want := map[string]bool{}
 	for _, id := range ids {
 		want[id] = true
@@ -484,9 +498,16 @@ func chosen(all []chat.ChatMessage, ids []string) ([]chat.ChatMessage, bool) {
 		delete(want, m.ID)
 		parts := make([]map[string]any, 0, len(m.Parts))
 		for _, p := range m.Parts {
-			if p["type"] == "file" {
+			switch p["type"] {
+			case "reasoning", "step-start":
+				continue
+			case "file":
 				p = maps.Clone(p)
 				delete(p, "url")
+			case "dynamic-tool":
+				if !tools {
+					p = map[string]any{"type": p["type"], "toolName": p["toolName"], "state": p["state"]}
+				}
 			}
 			parts = append(parts, p)
 		}
@@ -588,6 +609,15 @@ func (a *API) now() time.Time {
 		return a.Now()
 	}
 	return time.Now()
+}
+
+// noAppTokens refuses every app's and job's token, a trusted agent's
+// included, as the chat API does: a report holds copies of chats.
+func noAppTokens(ctx context.Context) error {
+	if authn.ViaAppToken(ctx) {
+		return problem.New(http.StatusForbidden, reasons.Msg(reasons.MsgGapNotForAppTokens))
+	}
+	return nil
 }
 
 func off() error {

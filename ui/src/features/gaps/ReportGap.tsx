@@ -92,14 +92,16 @@ function Chats(props: {
   onTick: (ticked: string[]) => void
   reply: string | null
   onDropReply: () => void
+  tools: boolean
+  onTools: (on: boolean) => void
   error?: string
 }) {
-  const { list, ticked, onTick, reply, onDropReply, error } = props
+  const { list, ticked, onTick, reply, onDropReply, tools, onTools, error } = props
   if (list.length === 0 && !reply) return null
   return (
     <fieldset className="field gap-chats">
       <legend>Chats</legend>
-      <span className="hint">Optional: the team sees what you attach here, and nothing else of your chats.</span>
+      <span className="hint">Optional: the team reads a copy of the messages you attach, as they are now, and nothing else of your chats.</span>
       {reply && (
         <ul className="gap-files">
           <li>
@@ -120,6 +122,12 @@ function Chats(props: {
           {c.title || 'Chat'}
         </label>
       ))}
+      {(reply || ticked.length > 0) && (
+        <label className="check">
+          <input type="checkbox" checked={tools} onChange={(e) => onTools(e.target.checked)} />
+          Also attach the commands the assistant ran and what they returned (they may show file contents or answers from your connected accounts)
+        </label>
+      )}
       {error && <span className="errmsg">{error}</span>}
     </fieldset>
   )
@@ -142,11 +150,12 @@ export function ReportGap() {
   const reply = params.get('message')
   const [replyOn, setReplyOn] = useState(!!(from && reply))
   const [ticked, setTicked] = useState<string[]>([])
+  const [tools, setTools] = useState(false)
   const titleOf = (id: string) => conversations.find((c) => c.id === id)?.title || 'Chat'
   const chats: GapChatPick[] = [
     ...(replyOn && from && reply ? [{ conversation: from, title: titleOf(from), messages: [reply] }] : []),
     ...ticked.map((id) => ({ conversation: id, title: titleOf(id) })),
-  ]
+  ].map((p) => (tools ? { ...p, tools } : p))
   const errs = send.isError ? fieldErrors(send.error) : { fields: {} as Record<string, string>, other: [] as string[] }
   const own = new Set(['kind', 'title', 'files', 'chats', ...FIELDS[kind].map((f) => f.name)])
   const other = [...errs.other, ...Object.entries(errs.fields).filter(([f]) => !own.has(f)).map(([, m]) => m)]
@@ -214,6 +223,8 @@ export function ReportGap() {
                 onTick={setTicked}
                 reply={replyOn && from && reply ? titleOf(from) : null}
                 onDropReply={() => setReplyOn(false)}
+                tools={tools}
+                onTools={setTools}
                 error={errs.fields.chats}
               />
               <div className="row">

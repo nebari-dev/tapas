@@ -16,7 +16,7 @@ function Part({ part }: { part: Record<string, unknown> }) {
       return (
         <details className="gap-msg-tool">
           <summary>{`Tool: ${str(part.toolName)}`}</summary>
-          <pre>{str(part.input)}</pre>
+          {part.input !== undefined && <pre>{str(part.input)}</pre>}
           {part.output !== undefined && <pre>{str(part.output)}</pre>}
           {part.errorText !== undefined && <pre>{str(part.errorText)}</pre>}
         </details>

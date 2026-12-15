@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/nebari-dev/javo/internal/gateway/apitest"
+	"github.com/nebari-dev/javo/internal/reasons"
 )
 
 type gapChatSummary struct {
@@ -28,7 +29,7 @@ type gapChatView struct {
 
 const gapChatHistory = `{"id":"` + chatConv + `","messages":[
 	{"id":"m1","role":"user","parts":[{"type":"text","text":"Save my job\n\nFiles in my home folder:\n- chat-uploads/x/job.py"}]},
-	{"id":"m2","role":"assistant","parts":[{"type":"text","text":"It failed: permission denied"},{"type":"dynamic-tool","toolName":"bash","state":"output-available","input":{"cmd":"ls"},"output":"denied"}]},
+	{"id":"m2","role":"assistant","parts":[{"type":"reasoning","text":"think about TOKEN=abc"},{"type":"text","text":"It failed: permission denied"},{"type":"dynamic-tool","toolName":"bash","state":"output-available","input":{"cmd":"cat secrets.env"},"output":"KEY=hunter2"}]},
 	{"id":"m3","role":"user","parts":[{"type":"text","text":"thanks"}]}]}`
 
 func gapChatFixture(t *testing.T) *apitest.Fixture {
@@ -63,11 +64,15 @@ func TestGapReportsKeepACopyOfTheChosenMessages(t *testing.T) {
 	w = f.Do("GET", "/api/gaps/"+r.ID+"/chats/"+r.Chats[0].ID, "", carol)
 	wantCode(t, "reviewer reads the chat", w, http.StatusOK)
 	got := apitest.Decode[gapChatView](t, w)
-	if got.Title != "Saving a job" || len(got.Messages) != 1 || got.Messages[0].ID != "m2" || len(got.Messages[0].Parts) != 2 {
+	if got.Title != "Saving a job" || len(got.Messages) != 1 || got.Messages[0].ID != "m2" || len(got.Messages[0].Parts) != 2 || got.Messages[0].Parts[1]["toolName"] != "bash" {
 		t.Fatalf("chat %+v", got)
 	}
-	if strings.Contains(w.Body.String(), "thanks") || strings.Contains(w.Body.String(), "Save my job") {
-		t.Fatalf("messages not chosen reached the team: %s", w.Body)
+	// Not chosen: other messages, the model's reasoning, and (unless asked
+	// for) what a tool was given and gave back.
+	for _, hidden := range []string{"thanks", "Save my job", "TOKEN=abc", "secrets.env", "hunter2"} {
+		if strings.Contains(w.Body.String(), hidden) {
+			t.Fatalf("%q reached the team: %s", hidden, w.Body)
+		}
 	}
 	wantCode(t, "bob", f.Do("GET", "/api/gaps/"+r.ID+"/chats/"+r.Chats[0].ID, "", f.Session("bob-1")), http.StatusNotFound)
 
@@ -81,6 +86,38 @@ func TestGapReportsKeepACopyOfTheChosenMessages(t *testing.T) {
 	}
 	if !found {
 		t.Fatal("the reviewer's read of the chat was not audited")
+	}
+}
+
+// With tools, the reporter chose to share what the assistant's tools were
+// given and gave back.
+func TestGapReportsKeepToolOutputWhenTheReporterSharesIt(t *testing.T) {
+	f := gapChatFixture(t)
+	alice := f.LoginAlice()
+	w := sendWithChats(f, alice, `[{"conversation":"`+chatConv+`","title":"t","messages":["m2"],"tools":true}]`)
+	wantCode(t, "report", w, http.StatusCreated)
+	id := apitest.Decode[gapReportView](t, w).ID
+	chats := apitest.Decode[struct {
+		Chats []gapChatSummary `json:"chats"`
+	}](t, f.Do("GET", "/api/gaps/"+id, "", alice)).Chats
+	w = f.Do("GET", "/api/gaps/"+id+"/chats/"+chats[0].ID, "", alice)
+	if !strings.Contains(w.Body.String(), "hunter2") || strings.Contains(w.Body.String(), "TOKEN=abc") {
+		t.Fatalf("chat %s", w.Body)
+	}
+}
+
+// A person at the day's cap is told so before any chat is read.
+func TestGapReportsCapIsCheckedBeforeChatsAreRead(t *testing.T) {
+	f, bridges := chatFixtureOpts(t, func(o *apitest.Options) { o.GapReports = true })
+	bridges[apitest.LocalAlice()].history = gapChatHistory
+	alice := f.LoginAlice()
+	for range 20 {
+		wantCode(t, "report", f.Do("POST", "/api/gaps", bugReport, alice), http.StatusCreated)
+	}
+	before := len(bridges[apitest.LocalAlice()].requests())
+	wantCode(t, "over the cap", sendWithChats(f, alice, `[{"conversation":"`+chatConv+`","title":"t"}]`), http.StatusTooManyRequests)
+	if got := bridges[apitest.LocalAlice()].requests()[before:]; len(got) != 0 {
+		t.Fatalf("the chat app was asked %v", got)
 	}
 }
 
@@ -117,5 +154,27 @@ func TestGapReportsRefuseChatsThatCannotBeCopied(t *testing.T) {
 	}
 	if list := apitest.Decode[[]gapReportView](t, f.Do("GET", "/api/gaps", "", alice)); len(list) != 0 {
 		t.Fatalf("a refused report was stored: %+v", list)
+	}
+}
+
+// Reports carry copies of chats, which no app's or job's token reads
+// through the chat API; so no such token, a trusted agent's included,
+// reads a report either.
+func TestGapReportsAreNotReadWithAnAppsToken(t *testing.T) {
+	f := newTrustFixture(t, apitest.Options{GapReports: true})
+	w := f.Do("POST", "/api/gaps", bugReport, f.alice)
+	wantCode(t, "report", w, http.StatusCreated)
+	id := apitest.Decode[gapReportView](t, w).ID
+	refused := reasons.Msg(reasons.MsgGapNotForAppTokens)
+	for _, trusted := range []bool{false, true} {
+		if trusted {
+			f.trust(f.alice, 1)
+		}
+		for _, path := range []string{"/api/gaps/status", "/api/gaps", "/api/gaps/" + id, "/api/gaps/" + id + "/chats/c1", "/api/gaps/" + id + "/files/f1"} {
+			w := f.agent("GET", path, "")
+			if w.Code != http.StatusForbidden || apitest.Decode[apitest.Problem](t, w).Title != refused {
+				t.Errorf("GET %s with the agent's token (trusted: %v): %d %s", path, trusted, w.Code, w.Body)
+			}
+		}
 	}
 }
