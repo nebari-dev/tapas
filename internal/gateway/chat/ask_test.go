@@ -3,6 +3,7 @@ package chat
 import (
 	"errors"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -44,6 +45,25 @@ func TestCollectReadsAReplysTextAndPlans(t *testing.T) {
 	}
 	if !slices.Equal(got.Plans, []string{"Pq_1-x"}) || !slices.Equal(seen, []string{"Pq_1-x"}) {
 		t.Errorf("Plans = %v, seen %v; want Pq_1-x once", got.Plans, seen)
+	}
+}
+
+// A chat app streaming without end is not kept whole: the text and the
+// plans read are bounded, and so are the plans announced.
+func TestCollectKeepsABoundedReply(t *testing.T) {
+	events := []string{`{"type":"text-start","id":"t1"}`}
+	for i := range 3000 {
+		events = append(events, `{"type":"text-delta","id":"t1","delta":"`+strings.Repeat("x", 100)+`"}`,
+			`{"type":"tool-output-available","toolCallId":"c","toolMetadata":{"tapas":{"kind":"approval","planId":"p`+strconv.Itoa(i)+`"}}}`)
+	}
+	events = append(events, `{"type":"finish"}`, "[DONE]")
+	announced := 0
+	got, err := collect(strings.NewReader(sse(events...)), func(string) { announced++ })
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got.Text) > maxText || len(got.Text) < maxText-100 || len(got.Plans) != maxPlans || announced != maxPlans {
+		t.Fatalf("kept %d bytes of text and %d plans, announced %d", len(got.Text), len(got.Plans), announced)
 	}
 }
 

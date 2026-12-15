@@ -58,8 +58,12 @@ const MaxAge = 5 * time.Minute
 // maxBody is the largest request read. Slack's events are a few KiB.
 const maxBody = 1 << 20
 
-// workTimeout bounds the work for one message after Slack was answered.
+// workTimeout bounds the work for one message after Slack was answered,
+// by default.
 const workTimeout = 15 * time.Minute
+
+// maxTurns is how many messages are answered at once, for everyone.
+const maxTurns = 32
 
 // Message is a direct message to the app.
 type Message struct {
@@ -102,6 +106,8 @@ type Config struct {
 	HTTP *http.Client
 	// Now is the clock; nil is the real one.
 	Now func() time.Time
+	// WorkTimeout bounds the work for one message; zero is 15 minutes.
+	WorkTimeout time.Duration
 }
 
 // Handler serves Route.
@@ -109,6 +115,10 @@ type Handler struct {
 	c   Config
 	api *client
 	wg  sync.WaitGroup
+
+	mu sync.Mutex
+	// busy are the people a message is being answered for now.
+	busy map[string]bool
 }
 
 // New returns the Handler over c.
@@ -122,7 +132,10 @@ func New(c Config) *Handler {
 	if c.SlackAPI == "" {
 		c.SlackAPI = "https://slack.com/api"
 	}
-	return &Handler{c: c, api: &client{base: c.SlackAPI, token: c.BotToken, http: c.HTTP}}
+	if c.WorkTimeout == 0 {
+		c.WorkTimeout = workTimeout
+	}
+	return &Handler{c: c, api: &client{base: c.SlackAPI, token: c.BotToken, http: c.HTTP}, busy: map[string]bool{}}
 }
 
 // Wait waits for the work already started.
@@ -222,7 +235,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	h.wg.Add(1)
 	go func() {
 		defer h.wg.Done()
-		ctx, cancel := context.WithTimeout(context.Background(), workTimeout)
+		ctx, cancel := context.WithTimeout(context.Background(), h.c.WorkTimeout)
 		defer cancel()
 		h.handle(ctx, m, env.Event.User)
 	}()

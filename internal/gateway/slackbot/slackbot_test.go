@@ -54,6 +54,9 @@ type fixture struct {
 	plans  []string
 	// alice and bob are the people's names.
 	alice, bob string
+	// hold, when set, keeps every answer back until it is closed or the
+	// work's time runs out.
+	hold chan struct{}
 }
 
 // fakeChat stands for the person's own chat: it records who asked what.
@@ -67,10 +70,17 @@ func (c fakeChat) Ask(ctx context.Context, id, text string, onPlan func(string))
 	}
 	c.f.ran = append(c.f.ran, slackbot.Message{Person: p.ID, Text: text})
 	c.f.ids = append(c.f.ids, id)
-	answer, err, plans := c.f.answer, c.f.err, c.f.plans
+	answer, err, plans, hold := c.f.answer, c.f.err, c.f.plans, c.f.hold
 	c.f.mu.Unlock()
 	for _, plan := range plans {
 		onPlan(plan)
+	}
+	if hold != nil {
+		select {
+		case <-hold:
+		case <-ctx.Done():
+			return answer, ctx.Err()
+		}
 	}
 	return answer, err
 }
@@ -168,7 +178,9 @@ func (f *fixture) deliver(body string, headers map[string]string) *httptest.Resp
 	}
 	w := httptest.NewRecorder()
 	f.h.ServeHTTP(w, r)
-	f.h.Wait()
+	if headers["wait"] != "no" {
+		f.h.Wait()
+	}
 	return w
 }
 
@@ -492,5 +504,63 @@ func TestAChatThatCannotAnswerSaysWhy(t *testing.T) {
 	posts, _ := f.got()
 	if len(posts) != 2 || !strings.HasPrefix(posts[1].Text, "Your chat app is not running. Start it, then try again. <"+publicURL+"/chat/") {
 		t.Fatalf("posted %+v", posts)
+	}
+}
+
+// One person's messages are answered one at a time: another message while
+// one is being answered is told so and runs nothing.
+func TestAPersonsMessagesRunOneAtATime(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, nil)
+	f.hold = make(chan struct{})
+	f.deliver(dm("Ev0001", "T0001", "U0001", "first", nil), map[string]string{"wait": "no"})
+	waitFor(t, func() bool { _, ran := f.got(); return len(ran) == 1 })
+	f.deliver(dm("Ev0002", "T0001", "U0001", "second", map[string]any{"ts": "1700000000.000200"}), map[string]string{"wait": "no"})
+	waitFor(t, func() bool { posts, _ := f.got(); return len(posts) == 2 })
+	// bob is not held up by alice.
+	f.deliver(dm("Ev0003", "T0001", "U0002", "hello", nil), map[string]string{"wait": "no"})
+	waitFor(t, func() bool { _, ran := f.got(); return len(ran) == 2 })
+	close(f.hold)
+	f.h.Wait()
+	posts, ran := f.got()
+	if len(ran) != 2 || ran[0].Text != "first" || ran[1].Person != f.bob {
+		t.Fatalf("ran %+v", ran)
+	}
+	busy := 0
+	for _, p := range posts {
+		if strings.HasPrefix(p.Text, "Still working on your last message") {
+			busy++
+			if p.Thread != "1700000000.000200" {
+				t.Errorf("busy reply in thread %s", p.Thread)
+			}
+		}
+	}
+	if busy != 1 {
+		t.Fatalf("posted %+v, want one busy reply", posts)
+	}
+}
+
+// An answer that runs out of time is still followed by a reply saying so,
+// with what it said so far.
+func TestAnAnswerThatRunsOutOfTimeIsStillReported(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, func(c *slackbot.Config) { c.WorkTimeout = 50 * time.Millisecond })
+	f.hold = make(chan struct{})
+	f.answer = chat.Answer{Text: "Half an answer"}
+	f.deliver(dm("Ev0001", "T0001", "U0001", "hi", nil), nil)
+	posts, _ := f.got()
+	if len(posts) != 2 || !strings.HasPrefix(posts[1].Text, "Half an answer\n\n(The answer did not finish.)\n\n<"+publicURL+"/chat/") {
+		t.Fatalf("posted %+v", posts)
+	}
+}
+
+func waitFor(t *testing.T, ok func() bool) {
+	t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for !ok() {
+		if time.Now().After(deadline) {
+			t.Fatal("timed out")
+		}
+		time.Sleep(5 * time.Millisecond)
 	}
 }

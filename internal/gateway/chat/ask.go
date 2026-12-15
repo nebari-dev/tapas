@@ -58,6 +58,13 @@ func (a *API) Ask(ctx context.Context, id, text string, onPlan func(id string)) 
 	return collect(resp.Body, onPlan)
 }
 
+// What of a reply Ask keeps: the chat app is not trusted to end it, and
+// whoever reads the answer shows only its start.
+const (
+	maxText  = 64 << 10
+	maxPlans = 20
+)
+
 // planID is a plan id a reply may name: the chat app is not trusted to
 // send one that is safe in a link.
 var planID = regexp.MustCompile(`^[A-Za-z0-9_-]{1,64}$`)
@@ -91,17 +98,17 @@ func collect(r io.Reader, onPlan func(string)) (Answer, error) {
 		switch c.Type {
 		case "text-start":
 			if parts > 0 {
-				text.WriteString("\n\n")
+				add(&text, "\n\n")
 			}
 			parts++
 		case "text-delta":
 			if parts == 0 {
 				parts++
 			}
-			text.WriteString(c.Delta)
+			add(&text, c.Delta)
 		case "tool-output-available", "tool-output-error":
 			m := c.ToolMetadata.Tapas
-			if m.Kind == chatbridge.MarkApproval && planID.MatchString(m.PlanID) && !slices.Contains(out.Plans, m.PlanID) {
+			if m.Kind == chatbridge.MarkApproval && len(out.Plans) < maxPlans && planID.MatchString(m.PlanID) && !slices.Contains(out.Plans, m.PlanID) {
 				out.Plans = append(out.Plans, m.PlanID)
 				if onPlan != nil {
 					onPlan(m.PlanID)
@@ -117,4 +124,19 @@ func collect(r io.Reader, onPlan func(string)) (Answer, error) {
 			return out, nil
 		}
 	}
+}
+
+// add writes s to b as far as maxText bytes, never splitting a character.
+func add(b *strings.Builder, s string) {
+	room := maxText - b.Len()
+	if room <= 0 {
+		return
+	}
+	if len(s) > room {
+		s = s[:room]
+		for len(s) > 0 && !utf8.ValidString(s) {
+			s = s[:len(s)-1]
+		}
+	}
+	b.WriteString(s)
 }
