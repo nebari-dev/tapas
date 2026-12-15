@@ -174,6 +174,14 @@ export function attendeesText(e: CalendarEvent): string {
 /** What the chat is asked about a meeting: to get ready for one to come, to follow up on one that is over. */
 function prompt(item: MeetingItem): string {
   const title = titleOf(item)
+  const t = item.event.transcript
+  if (item.status === 'done' && t) {
+    return (
+      `Draft the follow-ups of my "${title}" meeting at ${clock(item.at)} today from its transcript, Google Drive file ${t.fileId} ("${t.title}"). ` +
+      'Read it with my Google Drive connector. Draft each message or email the meeting calls for and send it through its connector, so each one waits for my approval. ' +
+      'For work someone owns, such as opening a PR or writing a doc, add it to my follow-ups (POST /api/follow-ups) with its owner and due date. Then tell me what you drafted and added.'
+    )
+  }
   if (item.status === 'done') {
     return `Help me follow up on my "${title}" meeting at ${clock(item.at)} today. Look it up in my calendar: what was it about, who was there, and what should I send or do next?`
   }
@@ -190,7 +198,11 @@ interface Action {
 
 /** A meeting's button: Prep me for one to come, Review follow-up for one that is over, or the event itself without chat. */
 function meetingAction(item: MeetingItem, chat: boolean): Action | undefined {
-  if (chat) return { label: item.status === 'done' ? 'Review follow-up' : 'Prep me', to: chatWithPrompt(prompt(item)) }
+  if (chat) {
+    const done = item.status === 'done'
+    const label = done && item.event.transcript ? 'Draft follow-ups' : done ? 'Review follow-up' : 'Prep me'
+    return { label, to: chatWithPrompt(prompt(item)) }
+  }
   return item.event.link ? { label: 'Open in Google Calendar', to: item.event.link, external: true } : undefined
 }
 
@@ -277,6 +289,13 @@ function MeetingDetail({ item, chat, source }: { item: MeetingItem; chat: boolea
         </li>
         {who && <li>{who}</li>}
         {e.location && <li className="today-detail-where">{e.location}</li>}
+        {e.transcript?.link && (
+          <li>
+            <a href={e.transcript.link} target="_blank" rel="noreferrer">
+              Transcript
+            </a>
+          </li>
+        )}
       </ul>
       <p className="today-detail-source">
         <ConnectorLogo catalogId="google-calendar" inline />

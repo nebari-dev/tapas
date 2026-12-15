@@ -565,6 +565,10 @@ export type CalendarEvent = {
      * The event's title; empty when it has none
      */
     title: string;
+    /**
+     * The Google Meet transcript attached to the event, when there is one
+     */
+    transcript?: Transcript;
 };
 
 export type CalendarEvents = {
@@ -2993,6 +2997,18 @@ export type TotalsStruct = {
     hours: number;
     people: number;
     runningNow: number;
+};
+
+export type Transcript = {
+    /**
+     * The Google Drive file id of the transcript
+     */
+    fileId: string;
+    /**
+     * The transcript in Google Docs
+     */
+    link?: string;
+    title: string;
 };
 
 export type TransferOutputBody = {
