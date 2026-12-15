@@ -29,7 +29,9 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -156,6 +158,13 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		problem.Write(w, http.StatusNotFound, reasons.Msg(reasons.MsgNoSuchAddress))
 		return
 	}
+	// The headers are checked before the body is read, so a request that
+	// cannot be Slack's costs no read and no HMAC.
+	ts, sig, ok := h.fresh(r.Header)
+	if !ok {
+		problem.Write(w, http.StatusUnauthorized, reasons.Msg(reasons.MsgWebhookSignature))
+		return
+	}
 	if r.ContentLength > maxBody {
 		problem.Write(w, http.StatusRequestEntityTooLarge, reasons.Msg(reasons.MsgWebhookTooLarge))
 		return
@@ -170,7 +179,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		problem.Write(w, http.StatusBadRequest, reasons.Msg(reasons.MsgWebhookSignature))
 		return
 	}
-	if !h.signed(r.Header, body) {
+	if !h.signed(ts, sig, body) {
 		problem.Write(w, http.StatusUnauthorized, reasons.Msg(reasons.MsgWebhookSignature))
 		return
 	}
@@ -209,29 +218,34 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}()
 }
 
-// signed reports whether body carries the app's v0 signature, made within
-// MaxAge of now.
-func (h *Handler) signed(hdr http.Header, body []byte) bool {
+// fresh is the request's timestamp and v0 signature, when it has both and
+// the timestamp is within MaxAge of now.
+func (h *Handler) fresh(hdr http.Header) (string, []byte, bool) {
 	ts := hdr.Get("X-Slack-Request-Timestamp")
-	sig, ok := strings.CutPrefix(hdr.Get("X-Slack-Signature"), "v0=")
+	hexSig, ok := strings.CutPrefix(hdr.Get("X-Slack-Signature"), "v0=")
 	if !ok {
-		return false
+		return "", nil, false
 	}
 	sec, err := strconv.ParseInt(ts, 10, 64)
 	if err != nil {
-		return false
+		return "", nil, false
 	}
 	if d := h.c.Now().Sub(time.Unix(sec, 0)); d > MaxAge || d < -MaxAge {
-		return false
+		return "", nil, false
 	}
-	got, err := hex.DecodeString(sig)
-	if err != nil {
-		return false
+	sig, err := hex.DecodeString(hexSig)
+	if err != nil || len(sig) != sha256.Size {
+		return "", nil, false
 	}
+	return ts, sig, true
+}
+
+// signed reports whether sig is the app's v0 signature of body at ts.
+func (h *Handler) signed(ts string, sig, body []byte) bool {
 	mac := hmac.New(sha256.New, h.c.SigningSecret)
 	mac.Write([]byte("v0:" + ts + ":"))
 	mac.Write(body)
-	return hmac.Equal(got, mac.Sum(nil))
+	return hmac.Equal(sig, mac.Sum(nil))
 }
 
 // message is the direct message env carries, when it is one to take: a
@@ -298,10 +312,12 @@ func (h *Handler) sender(ctx context.Context, user string) (string, error) {
 		return "", errUnmapped
 	case err != nil:
 		return "", err
-	case !c.Enabled:
+	case !c.Enabled, !slackSignIn(c):
 		return "", errUnmapped
 	}
 	rows, err := h.c.DB.ConnectorConnections().ForAccount(ctx, c.ID, h.c.TeamID, user)
+	// A token is only ever good for the address it was issued for.
+	rows = slices.DeleteFunc(rows, func(r store.ConnectorConnection) bool { return r.Resource != c.URL })
 	switch {
 	case err != nil:
 		return "", err
@@ -311,6 +327,18 @@ func (h *Handler) sender(ctx context.Context, user string) (string, error) {
 		return "", errAmbiguous
 	}
 	return rows[0].Subject, nil
+}
+
+// slackSignIn reports whether people sign in to c at Slack's own token
+// endpoint, so the account ids stored with their connections are the ones
+// Slack named. A connector pointed elsewhere could name any Slack user.
+func slackSignIn(c store.Connector) bool {
+	tok := c.OAuthTokenURL
+	if tok == "" {
+		tok = c.OAuthServer.TokenURL
+	}
+	u, err := url.Parse(tok)
+	return err == nil && u.Scheme == "https" && u.Host == "slack.com" && u.User == nil
 }
 
 // reply posts text in m's thread; a failure is logged.

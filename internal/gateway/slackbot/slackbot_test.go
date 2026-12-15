@@ -66,6 +66,7 @@ func newFixture(t *testing.T, change func(*slackbot.Config)) *fixture {
 	f.conn, err = f.db.Connectors().Create(ctx, model.Actor{Person: "admin"}, store.Connector{
 		Slug: "slack", Name: "Slack", URL: "https://mcp.slack.example/mcp", Enabled: true, OAuthRegistration: "static",
 		OAuthClientID: "client-1", AllowedGroups: []string{"*"},
+		OAuthAuthorizeURL: "https://slack.com/oauth/v2_user/authorize", OAuthTokenURL: "https://slack.com/api/oauth.v2.user.access",
 	}, func(string) ([]byte, error) { return []byte("sealed"), nil })
 	if err != nil {
 		t.Fatal(err)
@@ -279,6 +280,16 @@ func TestADisconnectedPersonIsUnmapped(t *testing.T) {
 			if err := f.db.ConnectorConnections().SetStatus(ctx, row.ID, store.ConnectionNeedsReauth); err != nil {
 				t.Fatal(err)
 			}
+		},
+		"signed in elsewhere": func(f *fixture) {
+			c := f.conn
+			c.OAuthTokenURL = "https://slack.example/api/oauth.v2.user.access"
+			if _, err := f.db.Connectors().Update(ctx, model.Actor{Person: "admin"}, c, []string{"oauthTokenURL"}); err != nil {
+				t.Fatal(err)
+			}
+		},
+		"issued for another address": func(f *fixture) {
+			storetest.Exec(t, f.db, "UPDATE connector_connections SET resource = ? WHERE subject = ?", "https://mcp.other.example/mcp", "alice")
 		},
 		"connector off": func(f *fixture) {
 			c := f.conn
