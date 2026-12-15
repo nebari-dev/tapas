@@ -201,6 +201,11 @@ func (o *controllerOptions) runOnCluster(ctx context.Context, common *commonFlag
 			return err
 		}
 	}
+	if s := gapSyncer(common, platform, db); s != nil {
+		if err := mgr.Add(s); err != nil {
+			return err
+		}
+	}
 	if err := mgr.AddHealthzCheck("healthz", healthz.Ping); err != nil {
 		return err
 	}

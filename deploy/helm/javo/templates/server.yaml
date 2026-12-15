@@ -127,6 +127,9 @@ spec:
             {{- if .Values.gateway.trustedProxySecret }}
             - {name: proxy-secret, mountPath: /etc/javo-proxy, readOnly: true}
             {{- end }}
+            {{- with include "javo.gapReportsMounts" . }}
+            {{- . | nindent 12 }}
+            {{- end }}
       volumes:
         - name: tmp
           emptyDir: {}
@@ -160,6 +163,9 @@ spec:
           secret:
             secretName: {{ . }}
             items: [{key: secret, path: secret}]
+        {{- end }}
+        {{- with include "javo.gapReportsVolumes" . }}
+        {{- . | nindent 8 }}
         {{- end }}
       {{- with .Values.nodeSelector }}
       nodeSelector:

@@ -1286,3 +1286,34 @@ func TestLoadAIIdentity(t *testing.T) {
 		t.Fatalf("person = %+v", p.AI.Person)
 	}
 }
+
+// Reports become issues in one repository, named owner/name, with a token
+// read from a file; a repository without its token file is refused, and
+// none is fine (no issues).
+func TestLoadChecksGapReportsGitHub(t *testing.T) {
+	local := "auth:\n  local:\n    enabled: true\n"
+	gh := func(body string) string { return local + "gapReports:\n  enabled: true\n  github:\n" + body }
+	p, err := load(t, gh("    repository: acme/tapas-feedback\n    tokenFile: /etc/javo-gap-reports/github-token\n    labels: [from-tapas]\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if g := p.GapReports.GitHub; g.Repository != "acme/tapas-feedback" || g.TokenFile != "/etc/javo-gap-reports/github-token" || len(g.Labels) != 1 {
+		t.Fatalf("github = %+v", g)
+	}
+	if _, err := load(t, local+"gapReports:\n  enabled: true\n"); err != nil {
+		t.Fatalf("no repository: %v", err)
+	}
+	for name, body := range map[string]string{
+		"not owner/name":      "    repository: tapas-feedback\n    tokenFile: /t\n",
+		"a URL":               "    repository: https://github.com/acme/x\n    tokenFile: /t\n",
+		"no token file":       "    repository: acme/x\n",
+		"relative token file": "    repository: acme/x\n    tokenFile: token\n",
+		"api URL not https":   "    repository: acme/x\n    tokenFile: /t\n    apiURL: http://github.example.com/api/v3\n",
+	} {
+		t.Run(name, func(t *testing.T) {
+			if _, err := load(t, gh(body)); err == nil || !strings.Contains(err.Error(), "gapReports.github") {
+				t.Fatalf("load = %v, want an error naming gapReports.github", err)
+			}
+		})
+	}
+}

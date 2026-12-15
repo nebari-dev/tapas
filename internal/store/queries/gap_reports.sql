@@ -39,3 +39,14 @@ SELECT id, conversation, title, count, created_at FROM gap_report_chats WHERE re
 
 -- name: GetGapChat :one
 SELECT * FROM gap_report_chats WHERE report_id = $1 AND id = $2;
+
+-- name: ListGapReportsToFile :many
+SELECT * FROM gap_reports
+WHERE issue_number = 0 AND created_at >= $1 AND (issue_tried_at IS NULL OR issue_tried_at < $2)
+ORDER BY created_at, id LIMIT $3;
+
+-- name: SetGapReportIssue :execrows
+UPDATE gap_reports SET issue_number = $1, issue_url = $2, issue_error = '' WHERE id = $3 AND issue_number = 0;
+
+-- name: SetGapReportIssueError :exec
+UPDATE gap_reports SET issue_error = $1, issue_tried_at = $2 WHERE id = $3;

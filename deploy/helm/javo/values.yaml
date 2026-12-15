@@ -279,6 +279,13 @@ controller:
   # serves them on 127.0.0.1 only, reachable with kubectl port-forward.
   metricsFrom: []
   probePort: 8082
+  # Name of a Secret in the release namespace with Report a gap's
+  # credentials, for config.gapReports: key github-token (a token that may
+  # create issues in gapReports.github.repository and read them). Mounted
+  # only on the pod that runs the controller (with database.engine=sqlite
+  # that pod also runs the gateway); gapReports.github.tokenFile points at
+  # it unless set.
+  gapReportsSecret: ""
   resources:
     requests: {cpu: 50m, memory: 64Mi}
     limits: {memory: 256Mi}
@@ -826,6 +833,14 @@ config:
     # such read is audited as gap_report.read.
     reviewers:
       groups: []
+    # Each report becomes an issue in this GitHub repository (owner/name),
+    # filed by the controller with the token in controller.gapReportsSecret.
+    # The issue holds what the reporter wrote and links back to the report;
+    # never their chats, screenshots, name or email. Empty files none.
+    github:
+      repository: ""
+      apiURL: "" # empty is https://api.github.com
+      labels: [] # put on every issue
   # Nebi environments: New app and New job offer the person's Nebi
   # environments, and the app or job runs in the one picked (its pixi.lock
   # is copied in at that moment and installed in the pod at each start).

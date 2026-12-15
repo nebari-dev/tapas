@@ -28,6 +28,16 @@ export function ReportPage() {
           <p className="sub">
             {KIND_LABEL[kindOf(r.kind)]}, sent {day(r.createdAt)}
             {r.reporter && ` by ${r.reporter.displayName || r.reporter.username}${r.reporter.email ? ` (${r.reporter.email})` : ''}`}
+            {r.issue && (
+              <>
+                {', filed as '}
+                {r.issue.url ? (
+                  <a href={r.issue.url} target="_blank" rel="noreferrer">{`issue #${r.issue.number}`}</a>
+                ) : (
+                  `issue #${r.issue.number}`
+                )}
+              </>
+            )}
           </p>
           <section className="section">
             <Card className="pad">

@@ -14,6 +14,7 @@ import (
 	"github.com/nebari-dev/javo/internal/auth/token"
 	"github.com/nebari-dev/javo/internal/cli/wiring"
 	"github.com/nebari-dev/javo/internal/config"
+	"github.com/nebari-dev/javo/internal/controller/gapsync"
 	"github.com/nebari-dev/javo/internal/controller/jobs"
 	"github.com/nebari-dev/javo/internal/controller/workspace"
 	"github.com/nebari-dev/javo/internal/pixienv"
@@ -217,6 +218,16 @@ const fingerprintEvery = 15 * time.Second
 // sizesFileUsage documents --sizes-file, which the controller and the
 // gateway share.
 const sizesFileUsage = "YAML file with the app sizes users pick from ({default, sizes: [{name, displayName, cpu, memory}]}); empty offers none and keeps template resources"
+
+// gapSyncer files gap reports as GitHub issues while Report a gap is on
+// and a repository is set; nil otherwise.
+func gapSyncer(common *commonFlags, platform config.Platform, db *store.Store) *gapsync.Syncer {
+	g := platform.GapReports
+	if !g.Enabled || g.GitHub.Repository == "" {
+		return nil
+	}
+	return gapsync.New(gapsync.Config{Store: db, GitHub: g.GitHub, PublicURL: publicURL(platform.URLs, common.publicHost)})
+}
 
 // publicURL is the address people reach the UI and its API at: urls.uiHost,
 // else --public-host, with urls.scheme; empty when neither is set.

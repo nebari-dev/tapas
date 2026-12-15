@@ -3485,6 +3485,23 @@
         ],
         "type": "object"
       },
+      "GapIssue": {
+        "additionalProperties": false,
+        "properties": {
+          "number": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "url": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "number",
+          "url"
+        ],
+        "type": "object"
+      },
       "GapPerson": {
         "additionalProperties": false,
         "properties": {
@@ -3603,6 +3620,9 @@
           "id": {
             "type": "string"
           },
+          "issue": {
+            "$ref": "#/components/schemas/GapIssue"
+          },
           "kind": {
             "description": "bug or feature",
             "type": "string"
@@ -3637,6 +3657,10 @@
           "enabled": {
             "description": "Report a gap is on",
             "type": "boolean"
+          },
+          "repository": {
+            "description": "The GitHub repository (owner/name) reports are filed in as issues; the issue holds what you write in the form",
+            "type": "string"
           }
         },
         "required": [

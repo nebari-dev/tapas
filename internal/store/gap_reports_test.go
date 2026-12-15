@@ -171,3 +171,55 @@ func TestGapReportsKeepTheirChats(t *testing.T) {
 		t.Fatalf("Chat of another report = %v, want ErrNotFound", err)
 	}
 }
+
+// Reports wait to be filed as issues: recent ones only, a failed one not
+// again until its retry time, and each is filed once.
+func TestGapReportsToFileAsIssues(t *testing.T) {
+	t.Parallel()
+	s := storetest.New(t)
+	at := time.Date(2026, 12, 15, 9, 0, 0, 0, time.UTC)
+	g := s.GapReports()
+	for _, r := range []store.GapReport{gapReport("old", "alice", at.Add(-8*24*time.Hour)), gapReport("r1", "alice", at), gapReport("r2", "bob", at.Add(time.Minute))} {
+		if err := g.Create(ctx, model.Actor{Person: r.Reporter}, r, 10, at.Add(-time.Hour), store.GapAttachments{}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	since := at.Add(-7 * 24 * time.Hour)
+	ids := func(retryBefore time.Time) []string {
+		t.Helper()
+		list, err := g.ToFile(ctx, since, retryBefore, 10)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var out []string
+		for _, r := range list {
+			out = append(out, r.ID)
+		}
+		return out
+	}
+	if got := ids(at); !reflect.DeepEqual(got, []string{"r1", "r2"}) {
+		t.Fatalf("to file %v, want [r1 r2]", got)
+	}
+	if err := g.IssueFailed(ctx, "r1", "rate limited", at.Add(2*time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	if got := ids(at.Add(2 * time.Minute)); !reflect.DeepEqual(got, []string{"r2"}) {
+		t.Fatalf("right after r1 failed %v, want [r2]", got)
+	}
+	if got := ids(at.Add(10 * time.Minute)); !reflect.DeepEqual(got, []string{"r1", "r2"}) {
+		t.Fatalf("at the retry time %v, want [r1 r2]", got)
+	}
+	if err := g.Issued(ctx, "r1", 42, "https://github.example.com/o/r/issues/42"); err != nil {
+		t.Fatal(err)
+	}
+	if err := g.Issued(ctx, "r1", 43, "x"); !errors.Is(err, store.ErrConflict) {
+		t.Fatalf("filing r1 twice = %v, want ErrConflict", err)
+	}
+	r, err := g.Get(ctx, "r1")
+	if err != nil || r.IssueNumber != 42 || r.IssueURL != "https://github.example.com/o/r/issues/42" || r.IssueError != "" {
+		t.Fatalf("r1 = %+v, %v", r, err)
+	}
+	if got := ids(at.Add(10 * time.Minute)); !reflect.DeepEqual(got, []string{"r2"}) {
+		t.Fatalf("after r1 was filed %v, want [r2]", got)
+	}
+}

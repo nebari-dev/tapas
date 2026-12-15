@@ -479,7 +479,7 @@ func NewServer(cfg Config) *Server {
 		RequestCap: requestCap(cfg.AgentModel), Frames: framesOn(cfg),
 	}
 	chatAPI.Register(api)
-	(&gaps.API{DB: cfg.Store, Off: !cfg.GapReports.Enabled, Reviewers: cfg.GapReports.Reviewers, Roles: cfg.Roles, People: cfg.People, Decodes: decodes, Chats: chatAPI, Now: now}).Register(api)
+	(&gaps.API{DB: cfg.Store, Off: !cfg.GapReports.Enabled, Reviewers: cfg.GapReports.Reviewers, Repository: cfg.GapReports.GitHub.Repository, Roles: cfg.Roles, People: cfg.People, Decodes: decodes, Chats: chatAPI, Now: now}).Register(api)
 	st := &storage.API{
 		DB: cfg.Store, Spec: cfg.Storage, Cluster: cfg.Cluster, Sizes: cfg.Sizes, Namespaces: nss, Roles: cfg.Roles,
 		Usage: cfg.Usage, Groups: cfg.Groups, Now: now, Upload: files.UploadLimits{Bytes: limits.UploadBytes, Entries: limits.UploadFiles}, UploadReadTimeout: limits.UploadReadTimeout.Duration,

@@ -1,0 +1,197 @@
+package gapsync_test
+
+import (
+	"context"
+	"encoding/json"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/nebari-dev/javo/internal/config"
+	"github.com/nebari-dev/javo/internal/controller/gapsync"
+	"github.com/nebari-dev/javo/internal/model"
+	"github.com/nebari-dev/javo/internal/store"
+	"github.com/nebari-dev/javo/internal/store/storetest"
+)
+
+var ctx = context.Background()
+
+// fakeGitHub answers POST /repos/acme/feedback/issues and records each;
+// status, when set, is its answer instead. Anything else is ignored, so a
+// stray request (a port prober's GET /) is not counted.
+type fakeGitHub struct {
+	srv *httptest.Server
+
+	mu     sync.Mutex
+	issues []map[string]any
+	auth   []string
+	status int
+	// htmlURL, when set, is the issue address answered.
+	htmlURL string
+}
+
+func newFakeGitHub(t *testing.T) *fakeGitHub {
+	g := &fakeGitHub{}
+	g.srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost || r.URL.Path != "/repos/acme/feedback/issues" {
+			http.NotFound(w, r)
+			return
+		}
+		g.mu.Lock()
+		defer g.mu.Unlock()
+		if g.status != 0 {
+			w.WriteHeader(g.status)
+			io.WriteString(w, `{"message":"try later"}`)
+			return
+		}
+		var in map[string]any
+		_ = json.NewDecoder(r.Body).Decode(&in)
+		g.issues = append(g.issues, in)
+		g.auth = append(g.auth, r.Header.Get("Authorization"))
+		n := len(g.issues) + 40
+		addr := "https://github.example.com/acme/feedback/issues/" + strconv.Itoa(n)
+		if g.htmlURL != "" {
+			addr = g.htmlURL
+		}
+		w.WriteHeader(http.StatusCreated)
+		_ = json.NewEncoder(w).Encode(map[string]any{"number": n, "html_url": addr})
+	}))
+	t.Cleanup(g.srv.Close)
+	return g
+}
+
+func (g *fakeGitHub) filed() []map[string]any {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return append([]map[string]any(nil), g.issues...)
+}
+
+type fixture struct {
+	db  *store.Store
+	gh  *fakeGitHub
+	s   *gapsync.Syncer
+	now time.Time
+}
+
+func newFixture(t *testing.T) *fixture {
+	t.Helper()
+	f := &fixture{db: storetest.New(t), gh: newFakeGitHub(t), now: time.Date(2026, 12, 15, 9, 0, 0, 0, time.UTC)}
+	tok := filepath.Join(t.TempDir(), "github-token")
+	if err := os.WriteFile(tok, []byte("ghp-test-token\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	f.s = gapsync.New(gapsync.Config{
+		Store:     f.db,
+		GitHub:    config.GapGitHubCfg{Repository: "acme/feedback", APIURL: f.gh.srv.URL + "/", TokenFile: tok, Labels: []string{"from-tapas"}},
+		PublicURL: "https://tapas.example.com",
+		Now:       func() time.Time { return f.now },
+	})
+	return f
+}
+
+func (f *fixture) report(t *testing.T, id string, att store.GapAttachments) {
+	t.Helper()
+	r := store.GapReport{ID: id, Reporter: "alice", Kind: "bug", Title: "Saving a job fails",
+		Details: map[string]string{"happened": "An error, @team look", "expected": "Saved", "steps": "1. Open\n2. Save"}, CreatedAt: f.now}
+	if err := f.db.GapReports().Create(ctx, model.Actor{Person: "alice"}, r, 10, f.now.Add(-time.Hour), att); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// A new report becomes one issue: its title, its text with no live
+// mention, links back to the report and each chat in Tapas, the labels.
+func TestSyncFilesANewReportOnce(t *testing.T) {
+	f := newFixture(t)
+	if err := f.db.GapReports().AddFile(ctx, store.GapFile{ID: "f1", Owner: "alice", Name: "a.png", ContentType: "image/png", Data: []byte("x"), CreatedAt: f.now}, 5, f.now.Add(-time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	f.report(t, "r1", store.GapAttachments{Files: []string{"f1"}, Chats: []store.GapChat{{ID: "c1", Conversation: "conv", Title: "Saving", Messages: []byte("[]"), Count: 2}}})
+	if err := f.s.Sync(ctx); err != nil {
+		t.Fatal(err)
+	}
+	got := f.gh.filed()
+	if len(got) != 1 {
+		t.Fatalf("filed %d issues, want 1", len(got))
+	}
+	body, _ := got[0]["body"].(string)
+	for _, want := range []string{"What happened", "An error, @\u200bteam look", "1. Open\n2. Save",
+		"https://tapas.example.com/reports/r1", "https://tapas.example.com/reports/r1/chats/c1", "1 screenshot"} {
+		if !strings.Contains(body, want) {
+			t.Errorf("body lacks %q:\n%s", want, body)
+		}
+	}
+	if strings.Contains(body, "@team") || strings.Contains(body, "alice") {
+		t.Errorf("body mentions someone or names the reporter:\n%s", body)
+	}
+	if got[0]["title"] != "Saving a job fails" || len(got[0]["labels"].([]any)) != 1 || f.gh.auth[0] != "Bearer ghp-test-token" {
+		t.Fatalf("issue %+v auth %q", got[0], f.gh.auth[0])
+	}
+	r, err := f.db.GapReports().Get(ctx, "r1")
+	if err != nil || r.IssueNumber != 41 || !strings.HasPrefix(r.IssueURL, "https://github.example.com/acme/feedback/issues/") {
+		t.Fatalf("report %+v, %v", r, err)
+	}
+	if err := f.s.Sync(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if n := len(f.gh.filed()); n != 1 {
+		t.Fatalf("filed %d issues after a second pass, want 1", n)
+	}
+}
+
+// A failure is recorded on the report and tried again after a while, not
+// at the next pass.
+func TestSyncTriesAFailedReportAgainLater(t *testing.T) {
+	f := newFixture(t)
+	f.report(t, "r1", store.GapAttachments{})
+	f.gh.status = http.StatusBadGateway
+	if err := f.s.Sync(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if r, _ := f.db.GapReports().Get(ctx, "r1"); r.IssueNumber != 0 || r.IssueError == "" || strings.Contains(r.IssueError, "ghp-test-token") {
+		t.Fatalf("after a failure %+v", r)
+	}
+	f.gh.mu.Lock()
+	f.gh.status = 0
+	f.gh.mu.Unlock()
+	f.now = f.now.Add(time.Minute)
+	if err := f.s.Sync(ctx); err != nil || len(f.gh.filed()) != 0 {
+		t.Fatalf("tried again a minute later: %v, %d", err, len(f.gh.filed()))
+	}
+	f.now = f.now.Add(10 * time.Minute)
+	if err := f.s.Sync(ctx); err != nil || len(f.gh.filed()) != 1 {
+		t.Fatalf("not tried again after its wait: %v, %d", err, len(f.gh.filed()))
+	}
+}
+
+// Without a repository nothing is filed and GitHub is not called.
+func TestSyncWithoutARepositoryFilesNothing(t *testing.T) {
+	f := newFixture(t)
+	f.report(t, "r1", store.GapAttachments{})
+	s := gapsync.New(gapsync.Config{Store: f.db, PublicURL: "https://tapas.example.com", Now: func() time.Time { return f.now }})
+	if err := s.Sync(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if n := len(f.gh.filed()); n != 0 {
+		t.Fatalf("filed %d", n)
+	}
+}
+
+// An issue address that is not https is not kept: the UI links it.
+func TestSyncKeepsOnlyAnHTTPSIssueAddress(t *testing.T) {
+	f := newFixture(t)
+	f.gh.htmlURL = "javascript:alert(1)"
+	f.report(t, "r1", store.GapAttachments{})
+	if err := f.s.Sync(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if r, _ := f.db.GapReports().Get(ctx, "r1"); r.IssueNumber != 41 || r.IssueURL != "" {
+		t.Fatalf("report %+v", r)
+	}
+}
