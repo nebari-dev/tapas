@@ -1217,3 +1217,4 @@ form[aria-label="Chat models"]{display:grid;gap:16px}
 .gap-msg-text{margin:4px 0 0;white-space:pre-wrap;overflow-wrap:anywhere}
 .gap-msg-tool{margin-top:6px}
 .gap-msg-tool pre{white-space:pre-wrap;overflow-wrap:anywhere;font-size:var(--fs-xs);margin:4px 0 0}
+.gap-new{margin-left:8px}

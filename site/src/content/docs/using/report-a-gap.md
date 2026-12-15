@@ -25,3 +25,7 @@ The team that works on reports (your administrator's reviewers, and platform adm
 The form has its own address, `/report` on your Tapas, so a link to it can be shared or pinned anywhere. `/report?kind=bug` and `/report?kind=feature` open it on that kind.
 
 You send a report yourself, in the browser: no API token, app or agent can send one for you. One person may send 20 reports in 24 hours.
+
+## Following your report
+
+Once your report is an issue, Tapas keeps an eye on it. When someone comments on the issue, closes or reopens it, or changes its labels, the report shows it under **Updates**, the sidebar's **Report a gap** shows how many updates you have not seen, and **Needs your attention** on the Apps page lists the report. Opening the report marks its updates seen. Only you get these; the team reading your report does not mark them.

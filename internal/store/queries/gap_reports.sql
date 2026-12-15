@@ -61,3 +61,23 @@ UPDATE gap_reports SET slack_posted_at = $1, slack_error = '' WHERE id = $2 AND 
 
 -- name: SetGapReportAnnounceError :exec
 UPDATE gap_reports SET slack_error = $1, slack_tried_at = $2 WHERE id = $3;
+
+-- name: GetGapReportByIssue :one
+SELECT * FROM gap_reports WHERE issue_number = $1 ORDER BY created_at LIMIT 1;
+
+-- name: InsertGapUpdate :execrows
+INSERT INTO gap_report_updates (id, report_id, source, kind, author, text, at) VALUES ($1, $2, $3, $4, $5, $6, $7)
+ON CONFLICT (report_id, source) DO NOTHING;
+
+-- name: SetGapReportIssueSeen :exec
+UPDATE gap_reports SET issue_state = $1, issue_labels = $2 WHERE id = $3;
+
+-- name: ListGapUpdates :many
+SELECT * FROM gap_report_updates WHERE report_id = $1 ORDER BY at, id;
+
+-- name: ListUnseenGapUpdates :many
+SELECT r.id, r.title, count(*) AS updates FROM gap_report_updates u JOIN gap_reports r ON r.id = u.report_id
+WHERE r.reporter = $1 AND u.seen_at IS NULL GROUP BY r.id, r.title ORDER BY r.id;
+
+-- name: SetGapUpdatesSeen :exec
+UPDATE gap_report_updates SET seen_at = $1 WHERE report_id = $2 AND seen_at IS NULL;

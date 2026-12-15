@@ -253,6 +253,8 @@ type GapReport struct {
 	SlackPostedAt   dbtime.NullTime
 	SlackError      string
 	SlackTriedAt    dbtime.NullTime
+	IssueState      string
+	IssueLabels     string
 }
 
 type GapReportChat struct {
@@ -274,6 +276,17 @@ type GapReportFile struct {
 	ContentType string
 	Data        []byte
 	CreatedAt   dbtime.Time
+}
+
+type GapReportUpdate struct {
+	ID       string
+	ReportID string
+	Source   string
+	Kind     string
+	Author   string
+	Text     string
+	At       dbtime.Time
+	SeenAt   dbtime.NullTime
 }
 
 type Group struct {

@@ -127,6 +127,23 @@ type GapStatus struct {
 type GapIssue struct {
 	Number int64  `json:"number"`
 	URL    string `json:"url"`
+	State  string `json:"state" doc:"open or closed, as last seen"`
+}
+
+// GapUpdate is something that happened on a report's issue.
+type GapUpdate struct {
+	Kind   string    `json:"kind" doc:"comment, closed, reopened or labels"`
+	Author string    `json:"author,omitempty" doc:"Who wrote a comment, by their GitHub login"`
+	Text   string    `json:"text,omitempty" doc:"A comment's text, why it was closed (completed, not_planned), or the labels now"`
+	At     time.Time `json:"at"`
+	Seen   bool      `json:"seen" doc:"The reporter opened the report since"`
+}
+
+// GapUnseen is a report of the caller's with updates they have not seen.
+type GapUnseen struct {
+	ID      string `json:"id"`
+	Title   string `json:"title"`
+	Updates int    `json:"updates"`
 }
 
 // GapReport is what a person sends: a bug (happened, expected, steps) or a
@@ -207,7 +224,9 @@ type GapReportView struct {
 	CreatedAt time.Time `json:"createdAt"`
 	// Issue is the GitHub issue it was filed as; absent until then.
 	Issue *GapIssue `json:"issue,omitempty"`
-	// Files, Chats and Reporter are on one report's answer, not in a list.
+	// Updates, Files, Chats and Reporter are on one report's answer, not in
+	// a list.
+	Updates  []GapUpdate      `json:"updates,omitempty"`
 	Files    []GapFileView    `json:"files,omitempty"`
 	Chats    []GapChatSummary `json:"chats,omitempty"`
 	Reporter *GapPerson       `json:"reporter,omitempty"`
@@ -319,6 +338,52 @@ func (a *API) Register(api huma.API) {
 			out.Body = append(out.Body, viewOf(r))
 		}
 		return out, nil
+	})
+
+	huma.Register(api, tagged(huma.Operation{
+		OperationID: "listUnseenGapUpdates", Method: http.MethodGet, Path: Route + "/unseen",
+		Summary: "Your reports whose issue has updates you have not seen",
+	}), func(ctx context.Context, _ *struct{}) (*struct{ Body []GapUnseen }, error) {
+		if err := noAppTokens(ctx); err != nil {
+			return nil, err
+		}
+		if a.Off {
+			return nil, off()
+		}
+		rows, err := a.DB.GapReports().Unseen(ctx, authn.User(ctx).ID)
+		if err != nil {
+			return nil, problem.Internal("gap_report.unseen_failed", err)
+		}
+		out := &struct{ Body []GapUnseen }{Body: make([]GapUnseen, 0, len(rows))}
+		for _, r := range rows {
+			out.Body = append(out.Body, GapUnseen{ID: r.ReportID, Title: r.Title, Updates: r.Count})
+		}
+		return out, nil
+	})
+
+	huma.Register(api, tagged(huma.Operation{
+		OperationID: "markGapReportSeen", Method: http.MethodPost, Path: Route + "/{id}/seen",
+		Summary:       "Mark the updates on one of your reports as seen",
+		Description:   "Only the reporter marks them; anyone else is told the report does not exist.",
+		DefaultStatus: http.StatusNoContent,
+	}), func(ctx context.Context, in *idInput) (*struct{}, error) {
+		if err := noAppTokens(ctx); err != nil {
+			return nil, err
+		}
+		if a.Off {
+			return nil, off()
+		}
+		r, err := a.DB.GapReports().Get(ctx, in.ID)
+		switch {
+		case errors.Is(err, store.ErrNotFound) || (err == nil && r.Reporter != authn.User(ctx).ID):
+			return nil, problem.New(http.StatusNotFound, reasons.Msg(reasons.MsgGapReportNotFound))
+		case err != nil:
+			return nil, problem.Internal("gap_report.get_failed", err)
+		}
+		if err := a.DB.GapReports().MarkSeen(ctx, r.ID, a.now()); err != nil {
+			return nil, problem.Internal("gap_report.seen_failed", err)
+		}
+		return nil, nil
 	})
 
 	huma.Register(api, tagged(huma.Operation{
@@ -587,6 +652,14 @@ func (a *API) full(ctx context.Context, r store.GapReport) (*struct{ Body GapRep
 	if err != nil {
 		return nil, problem.Internal("gap_report.chats_failed", err)
 	}
+	ups, err := a.DB.GapReports().Updates(ctx, r.ID)
+	if err != nil {
+		return nil, problem.Internal("gap_report.updates_failed", err)
+	}
+	v.Updates = make([]GapUpdate, 0, len(ups))
+	for _, u := range ups {
+		v.Updates = append(v.Updates, GapUpdate{Kind: u.Kind, Author: u.Author, Text: u.Text, At: u.At, Seen: u.Seen})
+	}
 	v.Chats = make([]GapChatSummary, 0, len(chats))
 	for _, c := range chats {
 		v.Chats = append(v.Chats, GapChatSummary{ID: c.ID, Title: c.Title, Messages: c.Count})
@@ -691,7 +764,7 @@ func viewOf(r store.GapReport) GapReportView {
 	d := r.Details
 	var issue *GapIssue
 	if r.IssueNumber != 0 {
-		issue = &GapIssue{Number: r.IssueNumber, URL: r.IssueURL}
+		issue = &GapIssue{Number: r.IssueNumber, URL: r.IssueURL, State: r.IssueState}
 	}
 	return GapReportView{
 		Issue: issue,

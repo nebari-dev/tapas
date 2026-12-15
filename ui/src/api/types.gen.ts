@@ -1380,6 +1380,10 @@ export type GapFileView = {
 
 export type GapIssue = {
     number: number;
+    /**
+     * open or closed, as last seen
+     */
+    state: string;
     url: string;
 };
 
@@ -1450,6 +1454,7 @@ export type GapReportView = {
     solution?: string;
     steps?: string;
     title: string;
+    updates?: Array<GapUpdate> | null;
 };
 
 export type GapStatus = {
@@ -1461,6 +1466,32 @@ export type GapStatus = {
      * The GitHub repository (owner/name) reports are filed in as issues; the issue holds what you write in the form
      */
     repository?: string;
+};
+
+export type GapUnseen = {
+    id: string;
+    title: string;
+    updates: number;
+};
+
+export type GapUpdate = {
+    at: string;
+    /**
+     * Who wrote a comment, by their GitHub login
+     */
+    author?: string;
+    /**
+     * comment, closed, reopened or labels
+     */
+    kind: string;
+    /**
+     * The reporter opened the report since
+     */
+    seen: boolean;
+    /**
+     * A comment's text, why it was closed (completed, not_planned), or the labels now
+     */
+    text?: string;
 };
 
 export type Group = {
@@ -7484,6 +7515,43 @@ export type GetGapStatusResponses = {
 
 export type GetGapStatusResponse = GetGapStatusResponses[keyof GetGapStatusResponses];
 
+export type ListUnseenGapUpdatesData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/gaps/unseen';
+};
+
+export type ListUnseenGapUpdatesErrors = {
+    /**
+     * Unauthorized
+     */
+    401: ErrorModel;
+    /**
+     * Forbidden
+     */
+    403: ErrorModel;
+    /**
+     * Not Found
+     */
+    404: ErrorModel;
+    /**
+     * Internal Server Error
+     */
+    500: ErrorModel;
+};
+
+export type ListUnseenGapUpdatesError = ListUnseenGapUpdatesErrors[keyof ListUnseenGapUpdatesErrors];
+
+export type ListUnseenGapUpdatesResponses = {
+    /**
+     * OK
+     */
+    200: Array<GapUnseen> | null;
+};
+
+export type ListUnseenGapUpdatesResponse = ListUnseenGapUpdatesResponses[keyof ListUnseenGapUpdatesResponses];
+
 export type GetGapReportData = {
     body?: never;
     path: {
@@ -7629,6 +7697,52 @@ export type GetGapFileResponses = {
 };
 
 export type GetGapFileResponse = GetGapFileResponses[keyof GetGapFileResponses];
+
+export type MarkGapReportSeenData = {
+    body?: never;
+    path: {
+        /**
+         * The report's id
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/api/gaps/{id}/seen';
+};
+
+export type MarkGapReportSeenErrors = {
+    /**
+     * Unauthorized
+     */
+    401: ErrorModel;
+    /**
+     * Forbidden
+     */
+    403: ErrorModel;
+    /**
+     * Not Found
+     */
+    404: ErrorModel;
+    /**
+     * Unprocessable Entity
+     */
+    422: ErrorModel;
+    /**
+     * Internal Server Error
+     */
+    500: ErrorModel;
+};
+
+export type MarkGapReportSeenError = MarkGapReportSeenErrors[keyof MarkGapReportSeenErrors];
+
+export type MarkGapReportSeenResponses = {
+    /**
+     * No Content
+     */
+    204: void;
+};
+
+export type MarkGapReportSeenResponse = MarkGapReportSeenResponses[keyof MarkGapReportSeenResponses];
 
 export type GetIdleStopPolicyData = {
     body?: never;
