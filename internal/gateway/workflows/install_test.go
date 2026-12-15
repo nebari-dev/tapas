@@ -150,3 +150,62 @@ func TestInstallAndVersionChangeAreTheOwnersInTheBrowser(t *testing.T) {
 		t.Fatalf("missing version: %d %s", w.Code, w.Body)
 	}
 }
+
+// A move gives the new code none of the credentials the owner gave the
+// old: the copy's secret bindings are removed with its connector grant,
+// and its schedule pauses until the owner resumes it. Plain values stay.
+func TestMoveLeavesTheNewCodeNoCredentials(t *testing.T) {
+	t.Parallel()
+	f, _, id := published(t)
+	got := install(t, f, id)
+	bob := f.Session(apitest.BobID)
+	f.CreateSecret(bob, "BOB_TOKEN", apitest.SecretValue)
+	env := `{"env":[{"name":"REGION","value":"us"},{"name":"TOKEN","secret":"BOB_TOKEN"}]}`
+	if w := f.Do("PUT", "/api/jobs/"+got.Name+"/env", env, bob); w.Code != http.StatusOK {
+		t.Fatalf("set env: %d %s", w.Code, w.Body)
+	}
+	if w := f.Do("POST", "/api/jobs/"+got.Name+"/resume", "", bob); w.Code != http.StatusOK {
+		t.Fatalf("resume: %d %s", w.Code, w.Body)
+	}
+	if w := f.Do("POST", "/api/jobs/nightly-sales/publish", `{}`, f.Session(apitest.AliceID)); w.Code != http.StatusCreated {
+		t.Fatalf("publish v2: %d %s", w.Code, w.Body)
+	}
+	if w := f.Do("PUT", "/api/jobs/"+got.Name+"/workflow-version", `{"version":2}`, bob); w.Code != http.StatusOK {
+		t.Fatalf("move: %d %s", w.Code, w.Body)
+	}
+	job, _ := f.Db.Jobs().GetByOwnerName(t.Context(), apitest.BobID, got.Name)
+	if b := f.JobBindings(apitest.BobID, got.Name); len(b) != 0 {
+		t.Fatalf("bindings after the move: %+v", b)
+	}
+	if !job.Spec.Schedule.Paused {
+		t.Fatal("the move left the schedule running")
+	}
+	if len(job.Spec.Env) != 1 || job.Spec.Env[0] != (model.EnvVar{Name: "REGION", Value: "us"}) {
+		t.Fatalf("plain values after the move: %+v", job.Spec.Env)
+	}
+}
+
+// A version whose template gives runs an API token is neither installed
+// nor moved to: the publisher's code would act as the installer through
+// the whole API.
+func TestNoCopyRunsWithAnAPIToken(t *testing.T) {
+	t.Parallel()
+	f, _, id := published(t)
+	got := install(t, f, id)
+	tpl, err := f.Db.Templates().Get(t.Context(), "lab")
+	if err != nil {
+		t.Fatal(err)
+	}
+	tpl.Spec.APIToken = true
+	if _, err := f.Db.Templates().Put(t.Context(), model.Actor{Person: apitest.AliceID}, tpl, tpl.Version); err != nil {
+		t.Fatal(err)
+	}
+	w := f.Do("POST", "/api/workflows/"+id+"/install", `{"displayName":"Second copy"}`, f.Session(apitest.BobID))
+	if w.Code != http.StatusUnprocessableEntity || apitest.Decode[apitest.Problem](t, w).Title != reasons.Msg(reasons.MsgWorkflowAPIToken, "lab") {
+		t.Fatalf("install: %d %s", w.Code, w.Body)
+	}
+	w = f.Do("PUT", "/api/jobs/"+got.Name+"/workflow-version", `{"version":1}`, f.Session(apitest.BobID))
+	if w.Code != http.StatusUnprocessableEntity || apitest.Decode[apitest.Problem](t, w).Title != reasons.Msg(reasons.MsgWorkflowAPIToken, "lab") {
+		t.Fatalf("move: %d %s", w.Code, w.Body)
+	}
+}

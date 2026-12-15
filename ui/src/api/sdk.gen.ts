@@ -1615,7 +1615,7 @@ export const setJobSize = <ThrowOnError extends boolean = false>(options: Option
 /**
  * Move your installed copy to another version of its workflow, newer or older (browser session only)
  *
- * From the next run on the job runs that version. Its variables, size and secrets stay; any connector calls approved for it are removed, to approve again for the new code.
+ * From the next run on the job runs that version. Its plain variables and size stay; its secrets and any connector calls approved for it are removed and its schedule pauses, so you give the new code its credentials again.
  */
 export const setJobWorkflowVersion = <ThrowOnError extends boolean = false>(options: Options<SetJobWorkflowVersionData, ThrowOnError>): RequestResult<SetJobWorkflowVersionResponses, SetJobWorkflowVersionErrors, ThrowOnError> => (options.client ?? client).put<SetJobWorkflowVersionResponses, SetJobWorkflowVersionErrors, ThrowOnError>({
     security: [{
@@ -2063,7 +2063,7 @@ export const getWorkflow = <ThrowOnError extends boolean = false>(options: Optio
 /**
  * Install your own copy of a workflow version as a job (browser session only)
  *
- * The copy is your job: its runs use your account, your secrets, your connected accounts and your model allowance, never the publisher's. It gets no variables and no connector calls; its schedule starts paused. A newer version reaches it only when you move it (PUT /api/jobs/{name}/workflow-version).
+ * The copy is your job: its runs use your account, your secrets, your connected accounts and your model allowance, never the publisher's, and its code can read and change your home folder and reach the network as any of your jobs can. It gets no variables and no connector calls; its schedule starts paused. A version whose template gives runs an API token is refused. A newer version reaches it only when you move it (PUT /api/jobs/{name}/workflow-version).
  */
 export const installWorkflow = <ThrowOnError extends boolean = false>(options: Options<InstallWorkflowData, ThrowOnError>): RequestResult<InstallWorkflowResponses, InstallWorkflowErrors, ThrowOnError> => (options.client ?? client).post<InstallWorkflowResponses, InstallWorkflowErrors, ThrowOnError>({
     security: [{

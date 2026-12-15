@@ -522,6 +522,7 @@ const (
 	MsgWorkflowNotebookInvalid MessageCode = "WorkflowNotebookInvalid"
 	MsgJobNotInstalled         MessageCode = "JobNotInstalled"
 	MsgWorkflowNoSpace         MessageCode = "WorkflowNoSpace"
+	MsgWorkflowAPIToken        MessageCode = "WorkflowAPIToken" // arg: the template
 	// MsgJobRunValuesOwnerSession: a run with other parameter values of a
 	// job with a connector grant, by anyone but its owner in the browser
 	// (Q89).
@@ -997,6 +998,7 @@ var messages = map[MessageCode]string{
 	MsgWorkflowAgentMade:                  "A coding agent made or last changed what this job runs, so its runs are held to that agent's limits, which a copy would not be. Check the job's file and command, save the job yourself in the browser, then publish it.",
 	MsgWorkflowBackup:                     "The platform's backup job cannot be published.",
 	MsgWorkflowNotebookInvalid:            "The job's notebook could not be read as a notebook, so its outputs cannot be left out. Open it and save it again, then publish.",
+	MsgWorkflowAPIToken:                   "This workflow's template %q gives each run an API token that acts as you, so someone else's code would act as you through all of Tapas. Ask the publisher to use a template whose runs get none.",
 	MsgWorkflowNoSpace:                    "Your home folder has no room left for the workflow's file. Free some space, then try again.",
 	MsgJobNotInstalled:                    "This job was not installed from a workflow, so it has no versions to move between.",
 	MsgJobConnectorsOwnerOnly:             "Only the job's owner can remove its connector calls.",

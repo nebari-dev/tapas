@@ -608,13 +608,19 @@ func (s *API) createError(err error, b *jobBody) error {
 }
 
 // InstallSpec checks spec, a workflow version's, as the spec of a job the
-// caller would run: the template is one they may use, it runs the spec's
-// engine, and the spec keeps within it (the checks the form's spec gets).
+// caller would run: the template is one they may use, gives runs no API
+// token, runs the spec's engine, and the spec keeps within it (the checks
+// the form's spec gets).
 // It answers the spec to store.
 func (s *API) InstallSpec(ctx context.Context, spec model.JobSpec) (model.JobSpec, *model.Template, error) {
 	tpl, err := templates.Usable(ctx, s.DB.Templates(), s.Roles, authn.User(ctx), spec.Template)
 	if err != nil {
 		return model.JobSpec{}, nil, err
+	}
+	// Someone else's code never gets a token that acts as the caller
+	// through the whole API.
+	if model.DefaultAPIAccess(tpl) != model.APIAccessNone {
+		return model.JobSpec{}, nil, problem.New(http.StatusUnprocessableEntity, reasons.Msg(reasons.MsgWorkflowAPIToken, tpl.Name))
 	}
 	if _, ok := s.engine(spec.Engine); !ok {
 		return model.JobSpec{}, nil, problem.FieldError("engine", reasons.MsgEngineNotInTemplate, tpl.Name, spec.Engine)

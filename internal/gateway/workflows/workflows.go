@@ -138,16 +138,19 @@ func (a *API) Register(api huma.API) {
 		OperationID: "installWorkflow", Method: http.MethodPost, Path: "/api/workflows/{id}/install",
 		Summary: "Install your own copy of a workflow version as a job (browser session only)",
 		Description: "The copy is your job: its runs use your account, your secrets, your connected accounts and your " +
-			"model allowance, never the publisher's. It gets no variables and no connector calls; its schedule starts " +
-			"paused. A newer version reaches it only when you move it (PUT /api/jobs/{name}/workflow-version).",
+			"model allowance, never the publisher's, and its code can read and change your home folder and reach the " +
+			"network as any of your jobs can. It gets no variables and no connector calls; its schedule starts " +
+			"paused. A version whose template gives runs an API token is refused. A newer version reaches it only " +
+			"when you move it (PUT /api/jobs/{name}/workflow-version).",
 		DefaultStatus: http.StatusCreated, Security: authn.SessionOnly,
 		Errors: []int{http.StatusForbidden, http.StatusConflict, http.StatusUnprocessableEntity, http.StatusServiceUnavailable},
 	}), a.install)
 	huma.Register(api, tagged(huma.Operation{
 		OperationID: "setJobWorkflowVersion", Method: http.MethodPut, Path: "/api/jobs/{name}/workflow-version",
 		Summary: "Move your installed copy to another version of its workflow, newer or older (browser session only)",
-		Description: "From the next run on the job runs that version. Its variables, size and secrets stay; any " +
-			"connector calls approved for it are removed, to approve again for the new code.",
+		Description: "From the next run on the job runs that version. Its plain variables and size stay; its secrets and " +
+			"any connector calls approved for it are removed and its schedule pauses, so you give the new code its " +
+			"credentials again.",
 		Security: authn.SessionOnly,
 		Errors:   []int{http.StatusForbidden, http.StatusConflict, http.StatusUnprocessableEntity, http.StatusServiceUnavailable},
 	}), a.setVersion)
@@ -370,6 +373,9 @@ func (a *API) setVersion(ctx context.Context, in *versionChangeInput) (*jobOutpu
 	if err := a.session(ctx); err != nil {
 		return nil, err
 	}
+	if err := a.reader(ctx); err != nil {
+		return nil, err
+	}
 	u := authn.User(ctx)
 	job, err := a.DB.Jobs().GetByOwnerName(ctx, u.ID, in.Name)
 	switch {
@@ -425,8 +431,8 @@ func (a *API) setVersion(ctx context.Context, in *versionChangeInput) (*jobOutpu
 
 // withVersion is the spec cur gets from a version's spec v, its file at
 // source: what runs comes from v; the name, variables, history and
-// notifications stay the owner's. The schedule's times come from v and
-// stay paused unless cur's schedule was running.
+// notifications stay the owner's. The schedule's times come from v, paused
+// until the owner resumes it for the new code.
 func withVersion(cur, v model.JobSpec, source string) model.JobSpec {
 	next := v
 	next.Source.Path = source
@@ -434,7 +440,7 @@ func withVersion(cur, v model.JobSpec, source string) model.JobSpec {
 	next.History, next.Notify = cur.History, cur.Notify
 	if sc := v.Schedule; sc != nil {
 		kept := *sc
-		kept.Paused = cur.Schedule == nil || cur.Schedule.Paused
+		kept.Paused = true
 		next.Schedule = &kept
 	}
 	return next
