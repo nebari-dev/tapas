@@ -470,12 +470,17 @@ type StorageSetting struct {
 }
 
 type Talk struct {
-	ID        string
-	Topic     string
-	Starter   string
-	Invitee   string
-	CreatedAt dbtime.Time
-	UpdatedAt dbtime.Time
+	ID              string
+	Topic           string
+	Starter         string
+	Invitee         string
+	CreatedAt       dbtime.Time
+	UpdatedAt       dbtime.Time
+	Steps           string
+	StepsRev        int64
+	StarterAccepted int64
+	InviteeAccepted int64
+	AgreedAt        dbtime.NullTime
 }
 
 type TalkMessage struct {

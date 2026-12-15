@@ -102,3 +102,63 @@ func TestTalksFacilitatorReply(t *testing.T) {
 		t.Errorf("Messages = %+v, %v", msgs, err)
 	}
 }
+
+var steps = []store.TalkStep{
+	{What: "Fix the failing tests", Owner: "bob", Due: "2026-12-18"},
+	{What: "Ship the release", Owner: "alice", Due: "2026-12-22"},
+}
+
+// A talk is agreed once both people accept the same proposal; a newer
+// proposal needs both again, and an agreed talk takes no more messages.
+func TestTalksAgreeOnNextSteps(t *testing.T) {
+	t.Parallel()
+	s := storetest.New(t)
+	talk := startTalk(t, s, "alice", "bob", "Release dates")
+	at := talk.CreatedAt.Add(time.Minute)
+	if _, err := s.Talks().Accept(ctx, talk.ID, "alice", 0, at); !errors.Is(err, store.ErrConflict) {
+		t.Errorf("Accept with nothing proposed = %v, want ErrConflict", err)
+	}
+	rev, err := s.Talks().Propose(ctx, talk.ID, "bob", steps)
+	if err != nil || rev != 1 {
+		t.Fatalf("Propose = %d, %v", rev, err)
+	}
+	if _, err := s.Talks().Accept(ctx, talk.ID, "alice", rev, at); err != nil {
+		t.Fatal(err)
+	}
+	if rev, err = s.Talks().Propose(ctx, talk.ID, "alice", steps[:1]); err != nil || rev != 2 {
+		t.Fatalf("Propose again = %d, %v", rev, err)
+	}
+	if _, err := s.Talks().Accept(ctx, talk.ID, "bob", 1, at); !errors.Is(err, store.ErrConflict) {
+		t.Errorf("Accept of an older proposal = %v, want ErrConflict", err)
+	}
+	got, err := s.Talks().Accept(ctx, talk.ID, "bob", 2, at)
+	if err != nil || !got.AgreedAt.IsZero() || got.InviteeAccepted != 2 || got.StarterAccepted != 1 {
+		t.Fatalf("one acceptance of the newest = %+v, %v", got, err)
+	}
+	got, err = s.Talks().Accept(ctx, talk.ID, "alice", 2, at.Add(time.Minute))
+	if err != nil || !got.AgreedAt.Equal(at.Add(time.Minute)) || len(got.Steps) != 1 || got.Steps[0] != steps[0] {
+		t.Fatalf("both accepted = %+v, %v", got, err)
+	}
+	if _, err := s.Talks().Post(ctx, talk.ID, "bob", "one more thing", at); !errors.Is(err, store.ErrTalkAgreed) {
+		t.Errorf("Post after agreement = %v, want ErrTalkAgreed", err)
+	}
+	if _, err := s.Talks().Propose(ctx, talk.ID, "bob", steps); !errors.Is(err, store.ErrTalkAgreed) {
+		t.Errorf("Propose after agreement = %v, want ErrTalkAgreed", err)
+	}
+}
+
+func TestTalksStepsOnlyForTheTwoPeople(t *testing.T) {
+	t.Parallel()
+	s := storetest.New(t)
+	talk := startTalk(t, s, "alice", "bob", "Release dates")
+	if _, err := s.Talks().Propose(ctx, talk.ID, "carol", steps); !errors.Is(err, store.ErrNotFound) {
+		t.Errorf("Propose as carol = %v, want ErrNotFound", err)
+	}
+	rev, err := s.Talks().Propose(ctx, talk.ID, "alice", steps)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Talks().Accept(ctx, talk.ID, "carol", rev, talk.CreatedAt); !errors.Is(err, store.ErrNotFound) {
+		t.Errorf("Accept as carol = %v, want ErrNotFound", err)
+	}
+}

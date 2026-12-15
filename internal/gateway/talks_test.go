@@ -216,3 +216,56 @@ func TestTalksFacilitatorFailureKeepsTheMessage(t *testing.T) {
 		t.Fatalf("posted = %d %s", w.Code, w.Body)
 	}
 }
+
+type talkStepsJSON struct {
+	Rev   int64
+	Items []struct {
+		What  string
+		Owner talkPartyJSON
+		Due   string
+	}
+	AcceptedBy []string
+}
+
+type talkStateJSON struct {
+	ID       string
+	AgreedAt *time.Time
+	Steps    talkStepsJSON
+}
+
+type talkWithStepsJSON struct{ Talk talkStateJSON }
+
+// The facilitator proposes next steps; both people read them with their
+// owners, and once each accepts the same proposal the talk is agreed and
+// takes no more messages. Nobody else can accept.
+func TestTalksAgreeOnNextSteps(t *testing.T) {
+	const proposal = `{"reply":"Do you both accept these steps?","steps":[{"what":"Fix the tests","owner":"invitee","due":"2026-12-18"}]}`
+	p := aitest.New(aitest.Reply{JSON: proposal})
+	f, alice, bob, carol := talksFixture(t, apitest.Options{Ai: apitest.AiService(p)})
+	talk := startTalk(t, f, alice, apitest.PersonID("bob"), "Release date")
+	if w := f.Do("POST", "/api/talks/"+talk.ID+"/messages", `{"text":"I fix the tests by Friday."}`, bob); w.Code != http.StatusCreated {
+		t.Fatalf("post: %d %s", w.Code, w.Body)
+	}
+	got := apitest.Decode[talkWithStepsJSON](t, f.Do("GET", "/api/talks/"+talk.ID, "", alice)).Talk
+	if got.Steps.Rev != 1 || len(got.Steps.Items) != 1 || got.Steps.Items[0].Owner.ID != apitest.PersonID("bob") ||
+		got.Steps.Items[0].Due != "2026-12-18" || got.AgreedAt != nil {
+		t.Fatalf("steps = %+v", got)
+	}
+	if w := f.Do("POST", "/api/talks/"+talk.ID+"/accept", `{"rev":1}`, carol); w.Code != http.StatusNotFound {
+		t.Errorf("carol accepts: %d %s", w.Code, w.Body)
+	}
+	if w := f.Do("POST", "/api/talks/"+talk.ID+"/accept", `{"rev":2}`, alice); w.Code != http.StatusConflict {
+		t.Errorf("accept of a proposal not made: %d %s", w.Code, w.Body)
+	}
+	w := f.Do("POST", "/api/talks/"+talk.ID+"/accept", `{"rev":1}`, alice)
+	if got := apitest.Decode[talkStateJSON](t, w); w.Code != http.StatusOK || got.AgreedAt != nil || len(got.Steps.AcceptedBy) != 1 {
+		t.Fatalf("alice accepts: %d %s", w.Code, w.Body)
+	}
+	w = f.Do("POST", "/api/talks/"+talk.ID+"/accept", `{"rev":1}`, bob)
+	if got := apitest.Decode[talkStateJSON](t, w); w.Code != http.StatusOK || got.AgreedAt == nil {
+		t.Fatalf("bob accepts: %d %s", w.Code, w.Body)
+	}
+	if w := f.Do("POST", "/api/talks/"+talk.ID+"/messages", `{"text":"one more thing"}`, alice); w.Code != http.StatusConflict {
+		t.Errorf("post after agreement: %d %s", w.Code, w.Body)
+	}
+}

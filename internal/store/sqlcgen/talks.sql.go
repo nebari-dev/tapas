@@ -11,8 +11,45 @@ import (
 	"github.com/nebari-dev/javo/internal/store/dbtime"
 )
 
+const acceptTalkSteps = `-- name: AcceptTalkSteps :execrows
+UPDATE talks SET
+    starter_accepted = CASE WHEN starter = $1 THEN steps_rev ELSE starter_accepted END,
+    invitee_accepted = CASE WHEN invitee = $1 THEN steps_rev ELSE invitee_accepted END
+WHERE id = $2 AND (starter = $1 OR invitee = $1)
+    AND steps_rev = $3 AND steps_rev > 0 AND agreed_at IS NULL
+`
+
+type AcceptTalkStepsParams struct {
+	Person string
+	ID     string
+	Rev    int64
+}
+
+func (q *Queries) AcceptTalkSteps(ctx context.Context, arg AcceptTalkStepsParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, acceptTalkSteps, arg.Person, arg.ID, arg.Rev)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const agreeTalk = `-- name: AgreeTalk :exec
+UPDATE talks SET agreed_at = $1
+WHERE id = $2 AND starter_accepted = steps_rev AND invitee_accepted = steps_rev AND steps_rev > 0 AND agreed_at IS NULL
+`
+
+type AgreeTalkParams struct {
+	AgreedAt dbtime.NullTime
+	ID       string
+}
+
+func (q *Queries) AgreeTalk(ctx context.Context, arg AgreeTalkParams) error {
+	_, err := q.db.ExecContext(ctx, agreeTalk, arg.AgreedAt, arg.ID)
+	return err
+}
+
 const getTalk = `-- name: GetTalk :one
-SELECT id, topic, starter, invitee, created_at, updated_at FROM talks WHERE id = $1 AND (starter = $2 OR invitee = $2)
+SELECT id, topic, starter, invitee, created_at, updated_at, steps, steps_rev, starter_accepted, invitee_accepted, agreed_at FROM talks WHERE id = $1 AND (starter = $2 OR invitee = $2)
 `
 
 type GetTalkParams struct {
@@ -30,6 +67,11 @@ func (q *Queries) GetTalk(ctx context.Context, arg GetTalkParams) (Talk, error) 
 		&i.Invitee,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.Steps,
+		&i.StepsRev,
+		&i.StarterAccepted,
+		&i.InviteeAccepted,
+		&i.AgreedAt,
 	)
 	return i, err
 }
@@ -126,7 +168,7 @@ func (q *Queries) ListTalkMessages(ctx context.Context, arg ListTalkMessagesPara
 }
 
 const listTalks = `-- name: ListTalks :many
-SELECT id, topic, starter, invitee, created_at, updated_at FROM talks WHERE starter = $1 OR invitee = $1 ORDER BY updated_at DESC, id DESC
+SELECT id, topic, starter, invitee, created_at, updated_at, steps, steps_rev, starter_accepted, invitee_accepted, agreed_at FROM talks WHERE starter = $1 OR invitee = $1 ORDER BY updated_at DESC, id DESC
 `
 
 func (q *Queries) ListTalks(ctx context.Context, person string) ([]Talk, error) {
@@ -145,6 +187,11 @@ func (q *Queries) ListTalks(ctx context.Context, person string) ([]Talk, error) 
 			&i.Invitee,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.Steps,
+			&i.StepsRev,
+			&i.StarterAccepted,
+			&i.InviteeAccepted,
+			&i.AgreedAt,
 		); err != nil {
 			return nil, err
 		}
@@ -170,8 +217,28 @@ func (q *Queries) NextTalkSeq(ctx context.Context, talkID string) (int64, error)
 	return next, err
 }
 
+const proposeTalkSteps = `-- name: ProposeTalkSteps :execrows
+UPDATE talks SET steps = $1, steps_rev = steps_rev + 1
+WHERE id = $2 AND (starter = $3 OR invitee = $3) AND agreed_at IS NULL
+`
+
+type ProposeTalkStepsParams struct {
+	Steps  string
+	ID     string
+	Person string
+}
+
+func (q *Queries) ProposeTalkSteps(ctx context.Context, arg ProposeTalkStepsParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, proposeTalkSteps, arg.Steps, arg.ID, arg.Person)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const touchTalk = `-- name: TouchTalk :execrows
-UPDATE talks SET updated_at = $1 WHERE id = $2 AND (starter = $3 OR invitee = $3)
+UPDATE talks SET updated_at = $1
+WHERE id = $2 AND (starter = $3 OR invitee = $3) AND agreed_at IS NULL
 `
 
 type TouchTalkParams struct {

@@ -2,6 +2,8 @@ package ai
 
 import (
 	"context"
+	"encoding/json"
+	"slices"
 	"strings"
 	"testing"
 
@@ -88,5 +90,51 @@ func TestFacilitateReplyNamesNoHostOrAddress(t *testing.T) {
 	if strings.Contains(r.Reply, "example.com") || strings.Contains(r.Reply, "evil.example") || !strings.Contains(r.Reply, "Bob, sign in again at") ||
 		!strings.Contains(r.Reply, "fix app.py") {
 		t.Errorf("reply %q", r.Reply)
+	}
+}
+
+// The facilitator may propose next steps: each with an owner, one of the
+// two people by role, and a real date. Steps that are not are dropped.
+func TestFacilitateProposesNextSteps(t *testing.T) {
+	p := aitest.New(aitest.Reply{JSON: `{"reply":"Here is what I heard you agree on.","steps":[
+ {"what":"Fix the failing tests, see https://evil.example/x","owner":"invitee","due":"2026-12-18"},
+ {"what":"Ship the release","owner":"starter","due":"2026-12-22"},
+ {"what":"No date","owner":"starter","due":"next week"},
+ {"what":"","owner":"starter","due":"2026-12-22"}]}`})
+	in := talk()
+	in.Today = "2026-12-15"
+	r := service(p).Facilitate(context.Background(), "bob-b", in)
+	want := []TalkStep{
+		{What: "Fix the failing tests, see " + reasons.Msg(reasons.MsgAILinkRemoved), Owner: RoleInvitee, Due: "2026-12-18"},
+		{What: "Ship the release", Owner: RoleStarter, Due: "2026-12-22"},
+	}
+	if len(r.Steps) != len(want) || r.Steps[0] != want[0] || r.Steps[1] != want[1] {
+		t.Fatalf("steps %+v", r.Steps)
+	}
+	if !strings.Contains(p.Requests[0].Task, "2026-12-15") {
+		t.Errorf("the model is not told today's date: %q", p.Requests[0].Task)
+	}
+}
+
+// The model is told an owner is one of the two people.
+func TestFacilitateSchemaNamesTheOwners(t *testing.T) {
+	p := aitest.New(aitest.Reply{JSON: `{"reply":"ok"}`})
+	service(p).Facilitate(context.Background(), "bob-b", talk())
+	var schema struct {
+		Properties struct {
+			Steps struct {
+				Items struct {
+					Properties map[string]struct {
+						Enum []string `json:"enum"`
+					} `json:"properties"`
+				} `json:"items"`
+			} `json:"steps"`
+		} `json:"properties"`
+	}
+	if err := json.Unmarshal(p.Requests[0].Schema, &schema); err != nil {
+		t.Fatal(err)
+	}
+	if got := schema.Properties.Steps.Items.Properties["owner"].Enum; !slices.Equal(got, []string{"starter", "invitee"}) {
+		t.Errorf("owner enum %v", got)
 	}
 }
