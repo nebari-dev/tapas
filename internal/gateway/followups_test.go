@@ -19,6 +19,11 @@ type followUpJSON struct {
 	Meeting   string `json:"meeting"`
 	MeetingID string `json:"meetingId"`
 	State     string `json:"state"`
+	AddedBy   struct {
+		App   string `json:"app"`
+		Token string `json:"token"`
+		Job   bool   `json:"job"`
+	} `json:"addedBy"`
 }
 
 const newFollowUp = `{"title":"Open the PR for the parser","owner":"bob","due":"2026-12-18","meeting":"Weekly sync","meetingId":"ev-1"}`
@@ -121,5 +126,44 @@ func TestFollowUpsCap(t *testing.T) {
 	wantCode(t, "add past the cap", w, http.StatusConflict)
 	if want := reasons.Msg(reasons.MsgLimitOpenFollowUps, store.MaxOpenFollowUps); !strings.Contains(w.Body.String(), want) {
 		t.Errorf("body %s, want %q", w.Body, want)
+	}
+}
+
+// No app's or job's own token reads, finishes or deletes an item, a trusted
+// coding agent's included, and the item says which app added it.
+func TestFollowUpsATrustedAgentOnlyAdds(t *testing.T) {
+	t.Parallel()
+	f := newTrustFixture(t, apitest.Options{FollowUps: true})
+	f.trust(f.alice, 8)
+	w := f.agent("POST", "/api/follow-ups", newFollowUp)
+	wantCode(t, "add with a trusted agent's token", w, http.StatusCreated)
+	id := apitest.Decode[followUpJSON](t, w).ID
+	for _, tc := range []struct{ method, path string }{
+		{"GET", "/api/follow-ups"},
+		{"POST", "/api/follow-ups/" + id + "/done"},
+		{"DELETE", "/api/follow-ups/" + id},
+	} {
+		w := f.agent(tc.method, tc.path, "")
+		wantCode(t, tc.method+" "+tc.path, w, http.StatusForbidden)
+		if !strings.Contains(w.Body.String(), reasons.Msg(reasons.MsgFollowUpsListPersonOnly)) {
+			t.Errorf("%s %s body %s", tc.method, tc.path, w.Body)
+		}
+	}
+	got := apitest.Decode[[]followUpJSON](t, f.Do("GET", "/api/follow-ups", "", f.alice))
+	if len(got) != 1 || got[0].State != "open" || got[0].AddedBy.App != "pi" {
+		t.Fatalf("alice's list %+v, want one open item added by pi", got)
+	}
+}
+
+// The person deletes an item; another person cannot.
+func TestFollowUpsDelete(t *testing.T) {
+	t.Parallel()
+	f := apitest.New(t, apitest.Options{FollowUps: true})
+	alice, bob := f.Session(apitest.LocalAlice()), f.Session(bobMemoryOwner)
+	id := apitest.Decode[followUpJSON](t, f.Do("POST", "/api/follow-ups", newFollowUp, alice)).ID
+	wantCode(t, "bob deletes", f.Do("DELETE", "/api/follow-ups/"+id, "", bob), http.StatusNotFound)
+	wantCode(t, "alice deletes", f.Do("DELETE", "/api/follow-ups/"+id, "", alice), http.StatusNoContent)
+	if got := apitest.Decode[[]followUpJSON](t, f.Do("GET", "/api/follow-ups", "", alice)); len(got) != 0 {
+		t.Fatalf("alice's list %+v after delete", got)
 	}
 }

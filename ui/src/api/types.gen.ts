@@ -132,6 +132,21 @@ export type AccessLevel = {
     value: 'Restricted' | 'SignedIn' | 'Public';
 };
 
+export type AddedBy = {
+    /**
+     * Short name of the app whose own token added it
+     */
+    app?: string;
+    /**
+     * A job's own token added it
+     */
+    job?: boolean;
+    /**
+     * Name of the personal API token that added it
+     */
+    token?: string;
+};
+
 export type AdminAnswer = {
     answer: string;
     dropped: Dropped;
@@ -1352,6 +1367,10 @@ export type FoldersView = {
 };
 
 export type FollowUp = {
+    /**
+     * The credential that added it; all empty is the person, signed in in the browser
+     */
+    addedBy: AddedBy;
     createdAt: string;
     doneAt?: string;
     /**
@@ -7300,6 +7319,49 @@ export type CreateFollowUpResponses = {
 };
 
 export type CreateFollowUpResponse = CreateFollowUpResponses[keyof CreateFollowUpResponses];
+
+export type DeleteFollowUpData = {
+    body?: never;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/api/follow-ups/{id}';
+};
+
+export type DeleteFollowUpErrors = {
+    /**
+     * Unauthorized
+     */
+    401: ErrorModel;
+    /**
+     * Forbidden
+     */
+    403: ErrorModel;
+    /**
+     * Not Found
+     */
+    404: ErrorModel;
+    /**
+     * Unprocessable Entity
+     */
+    422: ErrorModel;
+    /**
+     * Internal Server Error
+     */
+    500: ErrorModel;
+};
+
+export type DeleteFollowUpError = DeleteFollowUpErrors[keyof DeleteFollowUpErrors];
+
+export type DeleteFollowUpResponses = {
+    /**
+     * No Content
+     */
+    204: void;
+};
+
+export type DeleteFollowUpResponse = DeleteFollowUpResponses[keyof DeleteFollowUpResponses];
 
 export type FinishFollowUpData = {
     body?: never;

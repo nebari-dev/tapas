@@ -7,6 +7,7 @@ package followups
 import (
 	"context"
 	"crypto/rand"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"time"
@@ -41,8 +42,32 @@ type FollowUp struct {
 	Meeting   string     `json:"meeting,omitempty" doc:"The title of the meeting it came from"`
 	MeetingID string     `json:"meetingId,omitempty" doc:"The calendar event id of that meeting"`
 	State     string     `json:"state" enum:"open,done"`
+	AddedBy   AddedBy    `json:"addedBy" doc:"The credential that added it; all empty is the person, signed in in the browser"`
 	CreatedAt time.Time  `json:"createdAt"`
 	DoneAt    *time.Time `json:"doneAt,omitempty"`
+}
+
+// AddedBy is the credential that added an item: a personal API token (its
+// name), an app's own token (the app's short name) or a job's. All empty is
+// the person's own browser session.
+type AddedBy struct {
+	Token string `json:"token,omitempty" doc:"Name of the personal API token that added it"`
+	App   string `json:"app,omitempty" doc:"Short name of the app whose own token added it"`
+	Job   bool   `json:"job,omitempty" doc:"A job's own token added it"`
+}
+
+// addedBy is the credential of the request in ctx.
+func addedBy(ctx context.Context) AddedBy {
+	tok, ok := authn.APIToken(ctx)
+	switch {
+	case !ok:
+		return AddedBy{}
+	case tok.App != nil:
+		return AddedBy{App: tok.App.Short}
+	case tok.Job != "":
+		return AddedBy{Job: true}
+	}
+	return AddedBy{Token: tok.Name}
 }
 
 type createInput struct {
@@ -100,9 +125,10 @@ func (a *API) Register(api huma.API) {
 		if _, err := time.Parse(dateLayout, in.Body.Due); err != nil {
 			return nil, problem.Fields(problem.Field{Name: "due", Msg: "Give the date as YYYY-MM-DD."})
 		}
+		by, _ := json.Marshal(addedBy(ctx)) // strings and a bool: cannot fail
 		f := store.FollowUp{
 			ID: rand.Text(), Person: authn.User(ctx).ID, Title: in.Body.Title, Owner: in.Body.Owner, Due: in.Body.Due,
-			Meeting: in.Body.Meeting, MeetingID: in.Body.MeetingID, State: store.FollowUpOpen, CreatedAt: a.now(),
+			Meeting: in.Body.Meeting, MeetingID: in.Body.MeetingID, AddedBy: string(by), State: store.FollowUpOpen, CreatedAt: a.now(),
 		}
 		if err := a.DB.FollowUps().Create(ctx, f); err != nil {
 			return nil, problem.Internal("add a follow-up", err)
@@ -132,16 +158,34 @@ func (a *API) Register(api huma.API) {
 		}
 		return &itemOutput{Body: view(f)}, nil
 	})
+
+	huma.Register(api, tagged(huma.Operation{
+		OperationID: "deleteFollowUp", Method: http.MethodDelete, Path: route + "/{id}", DefaultStatus: http.StatusNoContent,
+		Summary:     "Remove one of your follow-ups",
+		Description: "404 when meeting follow-ups are off on this platform or the item is not yours. Not for an app's or job's own token.",
+	}), func(ctx context.Context, in *idInput) (*struct{}, error) {
+		if err := a.personOnly(ctx); err != nil {
+			return nil, err
+		}
+		err := a.DB.FollowUps().Delete(ctx, authn.User(ctx).ID, in.ID)
+		if errors.Is(err, store.ErrNotFound) {
+			return nil, problem.New(http.StatusNotFound, reasons.Msg(reasons.MsgFollowUpNotFound))
+		}
+		if err != nil {
+			return nil, problem.Internal("delete a follow-up", err)
+		}
+		return nil, nil
+	})
 }
 
-// personOnly refuses the routes while off, and an app's or job's own token:
-// an app may be shared, and the people it is shared with would read the
-// person's meetings through it.
+// personOnly refuses the routes while off, and an app's or job's own
+// token, a trusted coding agent's included: an app may be shared, and the
+// people it is shared with would read the person's meetings through it.
 func (a *API) personOnly(ctx context.Context) error {
 	if !a.Enabled {
 		return off()
 	}
-	if authn.NoAppTokens(ctx) != nil {
+	if authn.ViaAppToken(ctx) {
 		return problem.New(http.StatusForbidden, reasons.Msg(reasons.MsgFollowUpsListPersonOnly))
 	}
 	return nil
@@ -163,6 +207,7 @@ func view(f store.FollowUp) FollowUp {
 		ID: f.ID, Title: f.Title, Owner: f.Owner, Due: f.Due, Meeting: f.Meeting, MeetingID: f.MeetingID,
 		State: f.State, CreatedAt: f.CreatedAt,
 	}
+	_ = json.Unmarshal([]byte(f.AddedBy), &out.AddedBy) // a row this package wrote; anything else reads as the person
 	if !f.DoneAt.IsZero() {
 		at := f.DoneAt
 		out.DoneAt = &at
