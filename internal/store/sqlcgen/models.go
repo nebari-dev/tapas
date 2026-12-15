@@ -238,6 +238,19 @@ type DeviceLogin struct {
 	ClientName string
 }
 
+type FollowUp struct {
+	ID        string
+	Person    string
+	Title     string
+	Owner     string
+	Due       string
+	Meeting   string
+	MeetingID string
+	State     string
+	CreatedAt dbtime.Time
+	DoneAt    dbtime.NullTime
+}
+
 type Group struct {
 	Name string
 	Gid  int64

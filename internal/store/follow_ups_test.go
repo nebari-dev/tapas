@@ -1,0 +1,122 @@
+package store_test
+
+import (
+	"errors"
+	"slices"
+	"strconv"
+	"testing"
+	"time"
+
+	"github.com/nebari-dev/javo/internal/store"
+	"github.com/nebari-dev/javo/internal/store/storetest"
+)
+
+func followUp(person, id, title, due string) store.FollowUp {
+	return store.FollowUp{
+		ID: id, Person: person, Title: title, Owner: "bob", Due: due,
+		Meeting: "Weekly sync", MeetingID: "ev-1", CreatedAt: time.Date(2026, 12, 15, 9, 0, 0, 0, time.UTC),
+	}
+}
+
+// A person lists only their own items: open ones first, soonest due first,
+// then the ones done.
+func TestFollowUpsListOwnOpenFirst(t *testing.T) {
+	t.Parallel()
+	s := storetest.New(t)
+	for _, f := range []store.FollowUp{
+		followUp("alice", "f-1", "Write the doc", "2026-12-20"),
+		followUp("alice", "f-2", "Open the PR", "2026-12-18"),
+		followUp("alice", "f-3", "Send the notes", "2026-12-16"),
+		followUp("bob", "f-4", "Book the room", "2026-12-17"),
+	} {
+		if err := s.FollowUps().Create(ctx, f); err != nil {
+			t.Fatal(err)
+		}
+	}
+	at := time.Date(2026, 12, 16, 10, 0, 0, 0, time.UTC)
+	if err := s.FollowUps().Done(ctx, "alice", "f-3", at); err != nil {
+		t.Fatal(err)
+	}
+	got, err := s.FollowUps().List(ctx, "alice")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var ids []string
+	for _, f := range got {
+		ids = append(ids, f.ID)
+	}
+	if want := []string{"f-2", "f-1", "f-3"}; !slices.Equal(ids, want) {
+		t.Fatalf("List = %v, want %v", ids, want)
+	}
+	done := got[2]
+	if done.State != store.FollowUpDone || !done.DoneAt.Equal(at) {
+		t.Errorf("done item = %+v, want state done at %v", done, at)
+	}
+	if f := got[0]; f.Title != "Open the PR" || f.Owner != "bob" || f.Meeting != "Weekly sync" || f.MeetingID != "ev-1" || f.State != store.FollowUpOpen {
+		t.Errorf("open item = %+v", f)
+	}
+}
+
+// Another person's item is not found, the same as a missing one, and stays
+// open.
+func TestFollowUpsDoneOnlyOwn(t *testing.T) {
+	t.Parallel()
+	s := storetest.New(t)
+	if err := s.FollowUps().Create(ctx, followUp("alice", "f-1", "Write the doc", "2026-12-20")); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now()
+	for _, tc := range []struct{ person, id string }{{"bob", "f-1"}, {"alice", "f-9"}} {
+		if err := s.FollowUps().Done(ctx, tc.person, tc.id, now); !errors.Is(err, store.ErrNotFound) {
+			t.Errorf("Done(%s, %s) = %v, want ErrNotFound", tc.person, tc.id, err)
+		}
+	}
+	got, err := s.FollowUps().List(ctx, "alice")
+	if err != nil || len(got) != 1 || got[0].State != store.FollowUpOpen {
+		t.Fatalf("List = %+v, %v; want one open item", got, err)
+	}
+}
+
+// A person holds at most MaxOpenFollowUps open items; done ones do not count.
+func TestFollowUpsOpenCap(t *testing.T) {
+	t.Parallel()
+	s := storetest.New(t)
+	for i := range store.MaxOpenFollowUps {
+		if err := s.FollowUps().Create(ctx, followUp("alice", "f-"+strconv.Itoa(i), "Item", "2026-12-20")); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var limit *store.LimitError
+	if err := s.FollowUps().Create(ctx, followUp("alice", "f-over", "Item", "2026-12-20")); !errors.As(err, &limit) {
+		t.Fatalf("Create past the cap = %v, want a LimitError", err)
+	}
+	if err := s.FollowUps().Create(ctx, followUp("bob", "f-bob", "Item", "2026-12-20")); err != nil {
+		t.Fatalf("bob is capped by alice's items: %v", err)
+	}
+	if err := s.FollowUps().Done(ctx, "alice", "f-0", time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.FollowUps().Create(ctx, followUp("alice", "f-over", "Item", "2026-12-20")); err != nil {
+		t.Fatalf("Create after one is done = %v", err)
+	}
+}
+
+// The items go with the person: the user-remove path deletes them.
+func TestFollowUpsDeleteFor(t *testing.T) {
+	t.Parallel()
+	s := storetest.New(t)
+	for _, f := range []store.FollowUp{followUp("alice", "f-1", "A", "2026-12-20"), followUp("bob", "f-2", "B", "2026-12-20")} {
+		if err := s.FollowUps().Create(ctx, f); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := s.FollowUps().DeleteFor(ctx, "alice"); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := s.FollowUps().List(ctx, "alice"); len(got) != 0 {
+		t.Errorf("alice's items after DeleteFor = %+v", got)
+	}
+	if got, _ := s.FollowUps().List(ctx, "bob"); len(got) != 1 {
+		t.Errorf("bob's items went with alice's: %+v", got)
+	}
+}
