@@ -994,6 +994,41 @@ func TestConnectorsAreOffByDefaultAndNeedAPublicURLAndMCP(t *testing.T) {
 	}
 }
 
+// Slack direct messages are off by default. On, they need connectors (the
+// sender is found by their Slack connection), chat (the turn runs in it),
+// the workspace's id and both secrets as files.
+func TestSlackIsOffByDefaultAndNeedsItsParts(t *testing.T) {
+	p, err := load(t, "auth:\n  local:\n    enabled: true\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p.Slack.Enabled {
+		t.Fatalf("slack = %+v", p.Slack)
+	}
+	conns := "auth:\n  local:\n    enabled: true\nurls:\n  uiHost: tapas.example.org\nmcp:\n  enabled: true\nconnectors:\n  enabled: true\n  policy:\n    rulesDir: /etc/javo-policy\n"
+	slack := "slack:\n  enabled: true\n  teamID: T0001\n  signingSecretFile: /etc/javo-slack/signing-secret\n  botTokenFile: /etc/javo-slack/bot-token\n"
+	p, err = load(t, conns+slack)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !p.Slack.Enabled || p.Slack.TeamID != "T0001" || p.Slack.Connector != "slack" {
+		t.Fatalf("slack = %+v", p.Slack)
+	}
+	for name, tc := range map[string]struct{ yaml, key string }{
+		"connectors off": {"auth:\n  local:\n    enabled: true\n" + slack, "connectors.enabled"},
+		"chat off":       {conns + "chat:\n  enabled: false\n" + slack, "chat.enabled"},
+		"no team":        {conns + strings.Replace(slack, "  teamID: T0001\n", "", 1), "slack.teamID"},
+		"bad team":       {conns + strings.Replace(slack, "T0001", "t0001", 1), "slack.teamID"},
+		"no secret":      {conns + strings.Replace(slack, "  signingSecretFile: /etc/javo-slack/signing-secret\n", "", 1), "slack.signingSecretFile"},
+		"no bot token":   {conns + strings.Replace(slack, "  botTokenFile: /etc/javo-slack/bot-token\n", "", 1), "slack.botTokenFile"},
+		"bad connector":  {conns + slack + "  connector: Slack\n", "slack.connector"},
+	} {
+		if _, err := load(t, tc.yaml); err == nil || !strings.Contains(err.Error(), tc.key) {
+			t.Errorf("%s: %v, want an error naming %s", name, err, tc.key)
+		}
+	}
+}
+
 // Coding agents' plans for jobs that call connectors are off by default
 // (Q88) and on only when set; set with connectors off, it loads and changes
 // nothing (the action says connectors are off).

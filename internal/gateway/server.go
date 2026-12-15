@@ -63,6 +63,7 @@ import (
 	"github.com/nebari-dev/javo/internal/gateway/ratelimit"
 	"github.com/nebari-dev/javo/internal/gateway/secrets"
 	"github.com/nebari-dev/javo/internal/gateway/sizing"
+	"github.com/nebari-dev/javo/internal/gateway/slackbot"
 	"github.com/nebari-dev/javo/internal/gateway/storage"
 	"github.com/nebari-dev/javo/internal/gateway/streams"
 	"github.com/nebari-dev/javo/internal/gateway/templates"
@@ -187,6 +188,10 @@ type Config struct {
 	// (javo local serves the ones its binary carries), in place of UIDir.
 	// The API docs page reads UIDir only.
 	UI fs.FS
+	// Slack is the Slack app's events endpoint (slack.enabled and its
+	// secrets); its zero value answers 404. Its store, links and name are
+	// the gateway's.
+	Slack slackbot.Config
 	// Branding is the install's name, logo, favicon and accent, from
 	// branding.Load; nil shows the built-in look.
 	Branding *branding.Branding
@@ -494,6 +499,9 @@ func NewServer(cfg Config) *Server {
 	}
 	jobsAPI.Register(api)
 
+	slack := cfg.Slack
+	slack.DB, slack.PublicURL, slack.Product = cfg.Store, cfg.MCP.PublicURL, cfg.Branding.Name()
+	mux.Handle("POST "+slackbot.Route, slackbot.New(slack))
 	if cfg.CodeHosts != nil {
 		mux.Handle("POST "+hooks.Route, &hooks.Receiver{
 			DB: cfg.Store, Hosts: cfg.CodeHosts, Trusted: cfg.TrustedProxies, Limiter: ratelimit.NewBuckets(), Now: now,
