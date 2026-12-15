@@ -19,6 +19,7 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 
+	"github.com/nebari-dev/javo/internal/ai"
 	"github.com/nebari-dev/javo/internal/gateway/authn"
 	"github.com/nebari-dev/javo/internal/gateway/problem"
 	"github.com/nebari-dev/javo/internal/gateway/ratelimit"
@@ -48,12 +49,20 @@ type People interface {
 	ByName(ctx context.Context, name string) (model.Person, error)
 }
 
+// Facilitator writes the facilitator's next message in a talk, as the
+// person who just wrote (ai.Service.Facilitate).
+type Facilitator interface {
+	Facilitate(ctx context.Context, person string, t ai.Talk) ai.FacilitateResult
+}
+
 // API serves the talks routes.
 type API struct {
 	DB     *store.Store
 	People People
 	// On is talks.enabled; off, every route answers 404.
 	On bool
+	// Facilitator answers each person's message; nil (AI off) answers none.
+	Facilitator Facilitator
 	// Now is the clock; nil is time.Now.
 	Now func() time.Time
 
@@ -79,7 +88,8 @@ type Talk struct {
 // TalkMessage is one message of a talk.
 type TalkMessage struct {
 	Seq       int64     `json:"seq" doc:"The message's place in the talk, from 1"`
-	Author    string    `json:"author" doc:"The identity name of the person who wrote it"`
+	Author    string    `json:"author" doc:"The identity name of the person who wrote it; empty for the facilitator"`
+	Role      string    `json:"role" enum:"starter,invitee,facilitator" doc:"Who wrote it"`
 	Text      string    `json:"text"`
 	CreatedAt time.Time `json:"createdAt"`
 }
@@ -132,9 +142,18 @@ type postInput struct {
 	Body TalkPost
 }
 
-type messageOutput struct {
+// TalkPosted is a message just added and the facilitator's reply to it.
+type TalkPosted struct {
+	Message TalkMessage `json:"message"`
+	// Reply is absent when AI is off or the model could not answer.
+	Reply *TalkMessage `json:"reply,omitempty" doc:"The facilitator's reply; absent when AI is off or the model could not answer"`
+	// Note says why the model could not answer.
+	Note string `json:"note,omitempty" doc:"Why the facilitator did not reply"`
+}
+
+type postOutput struct {
 	Status int
-	Body   TalkMessage
+	Body   TalkPosted
 }
 
 // Register adds the talks routes.
@@ -250,12 +269,12 @@ func (a *API) get(ctx context.Context, in *idInput) (*detailOutput, error) {
 	out.Body.Talk = a.view(ctx, t, map[string]TalkParty{})
 	out.Body.Messages = make([]TalkMessage, len(msgs))
 	for i, m := range msgs {
-		out.Body.Messages[i] = messageOf(m)
+		out.Body.Messages[i] = messageOf(t, m)
 	}
 	return out, nil
 }
 
-func (a *API) post(ctx context.Context, in *postInput) (*messageOutput, error) {
+func (a *API) post(ctx context.Context, in *postInput) (*postOutput, error) {
 	me, err := a.person(ctx)
 	if err != nil {
 		return nil, err
@@ -271,7 +290,43 @@ func (a *API) post(ctx context.Context, in *postInput) (*messageOutput, error) {
 	if err != nil {
 		return nil, problem.Internal("add a talk message", err)
 	}
-	return &messageOutput{Status: http.StatusCreated, Body: messageOf(m)}, nil
+	t, err := a.DB.Talks().Get(ctx, in.ID, me)
+	if err != nil {
+		return nil, problem.Internal("read a talk", err)
+	}
+	out := &postOutput{Status: http.StatusCreated, Body: TalkPosted{Message: messageOf(t, m)}}
+	if a.Facilitator != nil {
+		out.Body.Reply, out.Body.Note, err = a.facilitate(ctx, t, me)
+		if err != nil {
+			return nil, err
+		}
+	}
+	return out, nil
+}
+
+// facilitate asks the facilitator for its reply to the talk t as me sees
+// it, now ending with me's message, and adds it. The model gets the topic,
+// the two display names and the messages by role: no identity names.
+func (a *API) facilitate(ctx context.Context, t store.Talk, me string) (*TalkMessage, string, error) {
+	msgs, err := a.DB.Talks().Messages(ctx, t.ID, me)
+	if err != nil {
+		return nil, "", problem.Internal("read a talk's messages", err)
+	}
+	v := a.view(ctx, t, map[string]TalkParty{})
+	in := ai.Talk{Topic: t.Topic, Starter: v.Starter.DisplayName, Invitee: v.Invitee.DisplayName}
+	for _, m := range msgs {
+		in.Messages = append(in.Messages, ai.TalkLine{Role: ai.TalkRole(roleOf(t, m.Author)), Text: m.Text})
+	}
+	res := a.Facilitator.Facilitate(ctx, me, in)
+	if res.Reply == "" {
+		return nil, res.Message, nil
+	}
+	r, err := a.DB.Talks().Reply(ctx, t.ID, me, res.Reply, a.now())
+	if err != nil {
+		return nil, "", problem.Internal("add the facilitator's reply", err)
+	}
+	reply := messageOf(t, r)
+	return &reply, "", nil
 }
 
 // view is t with its people's display names, looked up once per name in
@@ -291,6 +346,17 @@ func (a *API) view(ctx context.Context, t store.Talk, names map[string]TalkParty
 	return Talk{ID: t.ID, Topic: t.Topic, Starter: party(t.Starter), Invitee: party(t.Invitee), CreatedAt: t.CreatedAt, UpdatedAt: t.UpdatedAt}
 }
 
-func messageOf(m store.TalkMessage) TalkMessage {
-	return TalkMessage{Seq: m.Seq, Author: m.Author, Text: m.Text, CreatedAt: m.CreatedAt}
+func messageOf(t store.Talk, m store.TalkMessage) TalkMessage {
+	return TalkMessage{Seq: m.Seq, Author: m.Author, Role: roleOf(t, m.Author), Text: m.Text, CreatedAt: m.CreatedAt}
+}
+
+// roleOf is who author is in t: "" is the facilitator.
+func roleOf(t store.Talk, author string) string {
+	switch author {
+	case "":
+		return string(ai.RoleFacilitator)
+	case t.Starter:
+		return string(ai.RoleStarter)
+	}
+	return string(ai.RoleInvitee)
 }

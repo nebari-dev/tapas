@@ -2,11 +2,14 @@ package gateway_test
 
 import (
 	"net/http"
+	"strings"
 	"testing"
 	"time"
 
+	"github.com/nebari-dev/javo/internal/ai/aitest"
 	"github.com/nebari-dev/javo/internal/gateway/apitest"
 	"github.com/nebari-dev/javo/internal/gateway/talks"
+	"github.com/nebari-dev/javo/internal/reasons"
 )
 
 type talkPartyJSON struct{ ID, DisplayName string }
@@ -19,6 +22,7 @@ type talkJSON struct {
 type talkMessageJSON struct {
 	Seq    int64
 	Author string
+	Role   string
 	Text   string
 }
 
@@ -160,4 +164,55 @@ func TestTalksStartIsLimited(t *testing.T) {
 		t.Fatalf("start past the limit: %d %s", w.Code, w.Body)
 	}
 	startTalk(t, f, bob, apitest.PersonID("alice"), "Bob has his own limit")
+}
+
+type talkPostedJSON struct {
+	Message talkMessageJSON
+	Reply   *talkMessageJSON
+	Note    string
+}
+
+// With AI on, the facilitator answers each message; both people read the
+// reply, the model reads only what the two people wrote, by role, with
+// their display names, and nobody else's talk.
+func TestTalksFacilitatorReplies(t *testing.T) {
+	const reply = `{"reply":"Bob, you think Friday is too early. Alice, do you see it the same way?"}`
+	p := aitest.New(aitest.Reply{JSON: reply}, aitest.Reply{JSON: reply})
+	f, alice, bob, _ := talksFixture(t, apitest.Options{Ai: apitest.AiService(p)})
+	other := startTalk(t, f, alice, apitest.PersonID("carol"), "Something else")
+	if w := f.Do("POST", "/api/talks/"+other.ID+"/messages", `{"text":"carol's secret plan"}`, alice); w.Code != http.StatusCreated {
+		t.Fatalf("post: %d %s", w.Code, w.Body)
+	}
+	talk := startTalk(t, f, alice, apitest.PersonID("bob"), "Release date")
+	w := f.Do("POST", "/api/talks/"+talk.ID+"/messages", `{"text":"Friday is too early."}`, bob)
+	if w.Code != http.StatusCreated {
+		t.Fatalf("post: %d %s", w.Code, w.Body)
+	}
+	got := apitest.Decode[talkPostedJSON](t, w)
+	if got.Message.Role != "invitee" || got.Reply == nil || got.Reply.Role != "facilitator" || got.Reply.Author != "" ||
+		got.Reply.Text != "Bob, you think Friday is too early. Alice, do you see it the same way?" {
+		t.Fatalf("posted = %s", w.Body)
+	}
+	detail := apitest.Decode[talkDetailJSON](t, f.Do("GET", "/api/talks/"+talk.ID, "", alice))
+	if len(detail.Messages) != 2 || detail.Messages[1].Role != "facilitator" {
+		t.Errorf("alice reads %+v", detail.Messages)
+	}
+	sent := p.Requests[len(p.Requests)-1].Untrusted
+	if !strings.Contains(sent, "Friday is too early.") || !strings.Contains(sent, `starter="Alice"`) || !strings.Contains(sent, `from="invitee"`) ||
+		strings.Contains(sent, "carol's secret plan") || strings.Contains(sent, apitest.PersonID("bob")) {
+		t.Errorf("sent to the model: %s", sent)
+	}
+}
+
+// When the model cannot answer, the message is still kept and the poster
+// reads why there is no reply.
+func TestTalksFacilitatorFailureKeepsTheMessage(t *testing.T) {
+	p := aitest.New(aitest.Reply{JSON: `{}`}, aitest.Reply{JSON: `{}`})
+	f, alice, _, _ := talksFixture(t, apitest.Options{Ai: apitest.AiService(p)})
+	talk := startTalk(t, f, alice, apitest.PersonID("bob"), "Release date")
+	w := f.Do("POST", "/api/talks/"+talk.ID+"/messages", `{"text":"Friday."}`, alice)
+	got := apitest.Decode[talkPostedJSON](t, w)
+	if w.Code != http.StatusCreated || got.Reply != nil || got.Note != reasons.Msg(reasons.MsgAIInvalidAnswer) || got.Message.Text != "Friday." {
+		t.Fatalf("posted = %d %s", w.Code, w.Body)
+	}
 }

@@ -22,7 +22,8 @@ type Talk struct {
 	UpdatedAt time.Time
 }
 
-// TalkMessage is one message of a talk; Seq counts from 1.
+// TalkMessage is one message of a talk; Seq counts from 1. Author is the
+// person's name, or "" for the facilitator's reply.
 type TalkMessage struct {
 	Seq       int64
 	Author    string
@@ -85,7 +86,18 @@ func (t *Talks) List(ctx context.Context, person string) ([]Talk, error) {
 
 // Post adds person's message to the talk and returns it.
 func (t *Talks) Post(ctx context.Context, id, person, text string, at time.Time) (TalkMessage, error) {
-	m := TalkMessage{Author: person, Text: text, CreatedAt: at}
+	return t.add(ctx, id, person, person, text, at)
+}
+
+// Reply adds the facilitator's reply (no author) to the talk, for person,
+// who must be one of its two people, and returns it.
+func (t *Talks) Reply(ctx context.Context, id, person, text string, at time.Time) (TalkMessage, error) {
+	return t.add(ctx, id, person, "", text, at)
+}
+
+// add adds a message by author to the talk as person sees it.
+func (t *Talks) add(ctx context.Context, id, person, author, text string, at time.Time) (TalkMessage, error) {
+	m := TalkMessage{Author: author, Text: text, CreatedAt: at}
 	err := t.s.inTx(ctx, func(q *sqlcgen.Queries) error {
 		n, err := q.TouchTalk(ctx, sqlcgen.TouchTalkParams{UpdatedAt: dbtime.From(at), ID: id, Person: person})
 		if err != nil {
@@ -98,7 +110,7 @@ func (t *Talks) Post(ctx context.Context, id, person, text string, at time.Time)
 			return err
 		}
 		return q.InsertTalkMessage(ctx, sqlcgen.InsertTalkMessageParams{
-			TalkID: id, Seq: m.Seq, Author: person, Body: text, CreatedAt: dbtime.From(at),
+			TalkID: id, Seq: m.Seq, Author: author, Body: text, CreatedAt: dbtime.From(at),
 		})
 	})
 	if err != nil {

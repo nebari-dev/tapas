@@ -16,7 +16,7 @@ CREATE INDEX talks_starter ON talks (starter, updated_at);
 CREATE INDEX talks_invitee ON talks (invitee, updated_at);
 
 -- A talk's messages in order: seq counts from 1 in each talk. author is the
--- person's name.
+-- person's name, or '' for the facilitator's reply.
 CREATE TABLE talk_messages (
     talk_id    TEXT NOT NULL REFERENCES talks (id) ON DELETE CASCADE,
     seq        BIGINT NOT NULL,

@@ -82,3 +82,23 @@ func TestTalksMissingIsNotFound(t *testing.T) {
 		t.Fatalf("Get = %v, want ErrNotFound", err)
 	}
 }
+
+// The facilitator's reply is added for one of the two people and has no
+// author; nobody else can add one.
+func TestTalksFacilitatorReply(t *testing.T) {
+	t.Parallel()
+	s := storetest.New(t)
+	talk := startTalk(t, s, "alice", "bob", "Release dates")
+	at := talk.CreatedAt.Add(time.Minute)
+	if _, err := s.Talks().Reply(ctx, talk.ID, "carol", "injected", at); !errors.Is(err, store.ErrNotFound) {
+		t.Errorf("Reply for carol = %v, want ErrNotFound", err)
+	}
+	m, err := s.Talks().Reply(ctx, talk.ID, "bob", "Bob, is that right?", at)
+	if err != nil || m.Author != "" || m.Seq != 1 {
+		t.Fatalf("Reply = %+v, %v", m, err)
+	}
+	msgs, err := s.Talks().Messages(ctx, talk.ID, "alice")
+	if err != nil || len(msgs) != 1 || msgs[0].Author != "" || msgs[0].Text != "Bob, is that right?" {
+		t.Errorf("Messages = %+v, %v", msgs, err)
+	}
+}

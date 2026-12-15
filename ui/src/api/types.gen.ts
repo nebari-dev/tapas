@@ -2882,10 +2882,14 @@ export type TalkList = {
 
 export type TalkMessage = {
     /**
-     * The identity name of the person who wrote it
+     * The identity name of the person who wrote it; empty for the facilitator
      */
     author: string;
     createdAt: string;
+    /**
+     * Who wrote it
+     */
+    role: 'starter' | 'invitee' | 'facilitator';
     /**
      * The message's place in the talk, from 1
      */
@@ -2906,6 +2910,18 @@ export type TalkPost = {
      * The message, up to 8000 characters
      */
     text: string;
+};
+
+export type TalkPosted = {
+    message: TalkMessage;
+    /**
+     * Why the facilitator did not reply
+     */
+    note?: string;
+    /**
+     * The facilitator's reply; absent when AI is off or the model could not answer
+     */
+    reply?: TalkMessage;
 };
 
 export type TalkStart = {
@@ -8953,7 +8969,7 @@ export type PostTalkMessageResponses = {
     /**
      * Created
      */
-    201: TalkMessage;
+    201: TalkPosted;
 };
 
 export type PostTalkMessageResponse = PostTalkMessageResponses[keyof PostTalkMessageResponses];
