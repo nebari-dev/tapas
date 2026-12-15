@@ -701,3 +701,6 @@ button.tree-twist:hover{background:var(--hover);color:var(--text)}
   .bnr .agent{width:36px;height:36px}
   .bnr .bar{grid-column:1/-1}
 }
+.follow-ups{list-style:none;padding:0;margin:0}
+.follow-up{display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap}
+.follow-up-actions{display:flex;gap:8px}

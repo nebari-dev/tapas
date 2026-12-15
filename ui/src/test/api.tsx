@@ -27,6 +27,7 @@ type Handler = Reply | ((call: Call) => Reply)
 const WARM = 'POST /api/files/warm'
 const PENDING = 'GET /api/plans'
 const LIMIT = 'GET /api/ai/limit'
+const FOLLOW_UPS = 'GET /api/follow-ups'
 
 /**
  * Replaces fetch with a table keyed by "METHOD /path" (query string ignored
@@ -58,6 +59,9 @@ export function mockApi(routes: Record<string, Handler | Handler[]>) {
     // Chat asks for the spending limit when a reply fails; a test that does
     // not mock it runs where limits are off.
     if (key === LIMIT && !(key in routes)) return json({ body: { enabled: false } })
+    // Approvals lists follow-ups under the requests; a test that does not
+    // mock them runs where follow-ups are off.
+    if (key === FOLLOW_UPS && !(key in routes)) return json({ status: 404, body: { title: 'Meeting follow-ups are off on this platform.' } })
     calls.push(call)
     const entry = routes[key]
     if (!entry) return json({ status: 500, body: { title: `unmocked ${key}` } })

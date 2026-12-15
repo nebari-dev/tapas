@@ -840,6 +840,12 @@ const connectorCatalog: CatalogEntry[] = (JSON.parse(catalogJSON) as { entries: 
 type MockConnector = Record<string, unknown> & { id: string; rev: string; slug: string; name: string; oauth: Record<string, unknown> }
 let connectorRev = 10
 /** What the memory service holds about the signed-in person, newest first. */
+// Meeting follow-ups, on in the mock unless ?followups=off: one overdue, one due later.
+const followUps = [
+  { id: 'f-1', title: 'Open the PR for the parser', owner: 'bob', due: '2026-11-02', meeting: 'Weekly sync', state: 'open', addedBy: { app: 'chat' }, createdAt: '2026-11-01T09:00:00Z' },
+  { id: 'f-2', title: 'Write the rollout doc', owner: 'alice', due: '2030-01-15', meeting: 'Planning', state: 'open', addedBy: {}, createdAt: '2026-11-01T09:00:00Z' },
+]
+
 const memories = [
   { id: 'mem-1', text: 'Name is Ada, a data engineer on the forecasting team', createdAt: '2026-12-02T09:00:00Z', updatedAt: '2026-12-02T09:00:00Z' },
   { id: 'mem-2', text: 'Prefers Polars over pandas', createdAt: '2026-12-01T09:00:00Z', updatedAt: '2026-12-01T09:00:00Z' },
@@ -1577,6 +1583,14 @@ window.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
       memories.splice(i, 1)
       return reply(204, null)
     }
+  }
+  if (url.pathname.startsWith('/api/follow-ups')) {
+    if (params.get('followups') === 'off') return reply(404, { status: 404, title: 'Meeting follow-ups are off on this platform.' })
+    if (key === 'GET /api/follow-ups') return reply(200, followUps)
+    const i = followUps.findIndex((f) => url.pathname.startsWith(`/api/follow-ups/${f.id}`))
+    if (i < 0) return reply(404, { status: 404, title: 'No follow-up with that id.' })
+    if (req.method === 'DELETE') return reply(204, followUps.splice(i, 1) && null)
+    if (url.pathname.endsWith('/done')) return reply(200, Object.assign(followUps[i], { state: 'done', doneAt: new Date().toISOString() }))
   }
   if (url.pathname.startsWith('/api/connectors')) {
     if (connectorsOff) return reply(409, { status: 409, title: 'Connectors are off on this platform (connectors.enabled in the platform config).' })
