@@ -98,6 +98,64 @@ describe('Report a gap', () => {
     expect(screen.getByText(/Alice \(alice@example.com\)/)).toBeTruthy()
   })
 
+  it('attaches whole conversations picked from the list', async () => {
+    const api = mockApi({
+      ...ON,
+      'GET /api/chat/status': { body: { enabled: true, template: 'chat', app: { name: 'pi-chat', phase: 'Running' } } },
+      'GET /api/chat/conversations': { body: { items: [{ id: 'c1', title: 'Saving a job', createdAt: '2026-12-15T09:00:00Z', updatedAt: '2026-12-15T09:00:00Z' }] } },
+      'POST /api/gaps': { status: 201, body: bug },
+      'GET /api/gaps/r1': { body: bug },
+    })
+    renderApp('/report?kind=bug')
+    await userEvent.click(await screen.findByRole('checkbox', { name: 'Saving a job' }))
+    await userEvent.type(screen.getByLabelText('Title'), 'Saving fails')
+    await userEvent.type(screen.getByLabelText('What happened'), 'An error')
+    await userEvent.type(screen.getByLabelText('What you expected'), 'Saved')
+    await userEvent.click(screen.getByRole('button', { name: 'Send report' }))
+    await waitFor(() => expect(api.count('POST', '/api/gaps')).toBe(1))
+    expect((api.calls.find((c) => c.method === 'POST')?.body as { chats?: unknown }).chats).toEqual([{ conversation: 'c1', title: 'Saving a job' }])
+  })
+
+  it('opens with the reply it was reported from attached', async () => {
+    const api = mockApi({
+      ...ON,
+      'GET /api/chat/status': { body: { enabled: true, template: 'chat', app: { name: 'pi-chat', phase: 'Running' } } },
+      'GET /api/chat/conversations': { body: { items: [{ id: 'c1', title: 'Saving a job', createdAt: '2026-12-15T09:00:00Z', updatedAt: '2026-12-15T09:00:00Z' }] } },
+      'POST /api/gaps': { status: 201, body: bug },
+      'GET /api/gaps/r1': { body: bug },
+    })
+    renderApp('/report?kind=bug&chat=c1&message=m2')
+    expect(await screen.findByText('A reply from Saving a job')).toBeTruthy()
+    await userEvent.type(screen.getByLabelText('Title'), 'Saving fails')
+    await userEvent.type(screen.getByLabelText('What happened'), 'An error')
+    await userEvent.type(screen.getByLabelText('What you expected'), 'Saved')
+    await userEvent.click(screen.getByRole('button', { name: 'Send report' }))
+    await waitFor(() => expect(api.count('POST', '/api/gaps')).toBe(1))
+    expect((api.calls.find((c) => c.method === 'POST')?.body as { chats?: unknown }).chats).toEqual([{ conversation: 'c1', title: 'Saving a job', messages: ['m2'] }])
+  })
+
+  it('shows an attached chat as it was sent', async () => {
+    mockApi({
+      ...ON,
+      'GET /api/gaps/r1': { body: { ...bug, chats: [{ id: 'k1', title: 'Saving a job', messages: 2 }] } },
+      'GET /api/gaps/r1/chats/k1': {
+        body: {
+          id: 'k1',
+          title: 'Saving a job',
+          messages: [
+            { id: 'm1', role: 'user', parts: [{ type: 'text', text: 'Save my job' }] },
+            { id: 'm2', role: 'assistant', parts: [{ type: 'dynamic-tool', toolName: 'bash', state: 'output-available', input: { cmd: 'ls' }, output: 'denied' }, { type: 'text', text: 'Permission denied.' }] },
+          ],
+        },
+      },
+    })
+    renderApp('/reports/r1')
+    await userEvent.click(await screen.findByRole('link', { name: 'Saving a job, 2 messages' }))
+    expect(await screen.findByText('Permission denied.')).toBeTruthy()
+    expect(screen.getByText('Save my job')).toBeTruthy()
+    expect(screen.getByText('Tool: bash')).toBeTruthy()
+  })
+
   it("shows the server's words next to the field it refused", async () => {
     mockApi({
       ...ON,

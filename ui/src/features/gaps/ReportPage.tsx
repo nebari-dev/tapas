@@ -41,6 +41,15 @@ export function ReportPage() {
                     </div>
                   ))}
               </dl>
+              {(r.chats ?? []).length > 0 && (
+                <ul className="gap-chat-links">
+                  {(r.chats ?? []).map((c) => (
+                    <li key={c.id}>
+                      <Link to={`/reports/${encodeURIComponent(r.id)}/chats/${encodeURIComponent(c.id)}`}>{`${c.title}, ${c.messages} ${c.messages === 1 ? 'message' : 'messages'}`}</Link>
+                    </li>
+                  ))}
+                </ul>
+              )}
               {(r.files ?? []).length > 0 && (
                 <div className="gap-shots">
                   {(r.files ?? []).map((f) => {

@@ -318,6 +318,10 @@ const (
 	MsgGapFileUnknown       MessageCode = "GapFileUnknown"
 	MsgGapFilesTooMany      MessageCode = "GapFilesTooMany" // arg: the most pictures one report may have
 	MsgGapFileNotFound      MessageCode = "GapFileNotFound"
+	MsgGapChatMessageGone   MessageCode = "GapChatMessageGone"
+	MsgGapChatTooLarge      MessageCode = "GapChatTooLarge" // arg: the most a chat's copy may be, in MB
+	MsgGapChatNotFound      MessageCode = "GapChatNotFound"
+	MsgGapChatsTooMany      MessageCode = "GapChatsTooMany" // arg: the most chats one report may have
 
 	// Secrets.
 	MsgSecretNotFound         MessageCode = "SecretNotFound"
@@ -827,6 +831,10 @@ var messages = map[MessageCode]string{
 	MsgGapFileUnknown:       "A picture is not one you uploaded, or it went with another report. Upload it again.",
 	MsgGapFilesTooMany:      "A report may have at most %d pictures.",
 	MsgGapFileNotFound:      "This report has no such picture.",
+	MsgGapChatMessageGone:   "A message you chose is no longer in that conversation. Choose the messages again.",
+	MsgGapChatTooLarge:      "A chat you chose is too long to attach (over %d MB). Choose fewer messages.",
+	MsgGapChatNotFound:      "This report has no such chat.",
+	MsgGapChatsTooMany:      "A report may have at most %d chats.",
 
 	MsgSecretNotFound:         "No secret with that name.",
 	MsgSecretNameInvalid:      "Use a name of up to 100 letters, digits and underscores that does not start with a digit, such as OPENAI_API_KEY.",

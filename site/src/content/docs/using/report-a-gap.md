@@ -12,9 +12,13 @@ When your administrator has turned it on, the sidebar has **Report a gap**. It o
 
 Add **Screenshots** if they help: up to five PNG or JPEG pictures, each under 8 MB. Each is uploaded as you pick it; remove one with its cross before you send.
 
+Under **Chats**, tick conversations to attach whole. To attach one reply, open the conversation and press **Report a gap** under that reply: the form opens with it attached. At most three chats go with a report.
+
+What you attach is copied into the report when you send it: the team reads that copy, with the tool calls and their output, and nothing else of your chats. Later messages, or deleting the conversation, do not change it. Files a message listed are named but cannot be opened from the report.
+
 Give the report a one-line title and press **Send report**. The report's page shows what you sent; **Your reports** lists every report you sent, newest first.
 
-The team that works on reports (your administrator's reviewers, and platform admins) can open your report and its screenshots, with your name and email, so they can ask you about it. Nobody else can.
+The team that works on reports (your administrator's reviewers, and platform admins) can open your report, its screenshots and the chats you attached, with your name and email, so they can ask you about it. Nobody else can.
 
 The form has its own address, `/report` on your Tapas, so a link to it can be shared or pinned anywhere. `/report?kind=bug` and `/report?kind=feature` open it on that kind.
 

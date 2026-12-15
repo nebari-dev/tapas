@@ -8,7 +8,9 @@ package gaps
 import (
 	"context"
 	"crypto/rand"
+	"encoding/json"
 	"errors"
+	"maps"
 	"net/http"
 	"slices"
 	"strconv"
@@ -22,6 +24,7 @@ import (
 	"github.com/nebari-dev/javo/internal/authz"
 	"github.com/nebari-dev/javo/internal/config"
 	"github.com/nebari-dev/javo/internal/gateway/authn"
+	"github.com/nebari-dev/javo/internal/gateway/chat"
 	"github.com/nebari-dev/javo/internal/gateway/problem"
 	"github.com/nebari-dev/javo/internal/gateway/ratelimit"
 	"github.com/nebari-dev/javo/internal/model"
@@ -58,6 +61,10 @@ const (
 	fileWait = 24 * time.Hour
 	// maxFileName is the most bytes of a picture's name that are kept.
 	maxFileName = 200
+	// MaxChats is the most chats one report may have; maxChatBytes caps the
+	// copy of one, as JSON.
+	MaxChats     = 3
+	maxChatBytes = 1 << 20
 )
 
 // field is one text field of a kind of report.
@@ -97,6 +104,11 @@ type API struct {
 	}
 	// Decodes bounds how many uploaded pictures are decoded at once.
 	Decodes *ratelimit.Concurrent
+	// Chats reads the caller's own conversations, to copy the chosen
+	// messages into a report; *chat.API satisfies it.
+	Chats interface {
+		History(ctx context.Context, id string) (chat.ChatHistory, error)
+	}
 	// Now is the clock; nil is time.Now.
 	Now func() time.Time
 }
@@ -119,6 +131,37 @@ type GapReport struct {
 	Context  string `json:"context,omitempty" doc:"Feature: anything else that helps"`
 	// Files are pictures the caller uploaded for this report.
 	Files []string `json:"files,omitempty" maxItems:"5" doc:"Ids of pictures you uploaded with PUT /api/gaps/files"`
+	// Chats are the caller's own conversations, or messages of them, to
+	// copy into the report.
+	Chats []GapChatPick `json:"chats,omitempty" doc:"Conversations of yours to attach, at most 3"`
+}
+
+// GapChatPick is one of the caller's conversations to attach: all of its
+// messages, or the ones named.
+type GapChatPick struct {
+	Conversation string   `json:"conversation" doc:"The conversation's id"`
+	Title        string   `json:"title" doc:"What to call it in the report, at most 200 characters"`
+	Messages     []string `json:"messages,omitempty" maxItems:"500" doc:"The ids of the messages to attach; none attaches them all"`
+}
+
+// GapChatSummary is a chat attached to a report.
+type GapChatSummary struct {
+	ID       string `json:"id"`
+	Title    string `json:"title"`
+	Messages int64  `json:"messages" doc:"How many messages were attached"`
+}
+
+// GapChatView is a chat attached to a report: the messages as they were
+// when it was sent.
+type GapChatView struct {
+	ID       string             `json:"id"`
+	Title    string             `json:"title"`
+	Messages []chat.ChatMessage `json:"messages"`
+}
+
+type chatInput struct {
+	ID   string `path:"id" doc:"The report's id"`
+	Chat string `path:"chat" doc:"The chat's id"`
 }
 
 // GapFileView is a picture attached to a report.
@@ -148,9 +191,10 @@ type GapReportView struct {
 	Solution  string    `json:"solution,omitempty"`
 	Context   string    `json:"context,omitempty"`
 	CreatedAt time.Time `json:"createdAt"`
-	// Files and Reporter are on one report's answer, not in a list.
-	Files    []GapFileView `json:"files,omitempty"`
-	Reporter *GapPerson    `json:"reporter,omitempty"`
+	// Files, Chats and Reporter are on one report's answer, not in a list.
+	Files    []GapFileView    `json:"files,omitempty"`
+	Chats    []GapChatSummary `json:"chats,omitempty"`
+	Reporter *GapPerson       `json:"reporter,omitempty"`
 }
 
 type fileInput struct {
@@ -207,11 +251,15 @@ func (a *API) Register(api huma.API) {
 		if len(r.Files) > MaxFiles {
 			return nil, problem.FieldError("files", reasons.MsgGapFilesTooMany, MaxFiles)
 		}
+		chats, err := a.copyChats(ctx, r.Chats)
+		if err != nil {
+			return nil, err
+		}
 		// The store keeps milliseconds: the answer says what a read gives back.
 		now := a.now().Truncate(time.Millisecond)
 		row := store.GapReport{ID: strings.ToLower(rand.Text()), Reporter: authn.User(ctx).ID, Kind: r.Kind, Title: r.Title,
 			Details: detailsOf(&r), CreatedAt: now}
-		switch err := a.DB.GapReports().Create(ctx, authn.Actor(ctx), row, PerDay, now.Add(-24*time.Hour), r.Files...); {
+		switch err := a.DB.GapReports().Create(ctx, authn.Actor(ctx), row, PerDay, now.Add(-24*time.Hour), store.GapAttachments{Files: r.Files, Chats: chats}); {
 		case errors.Is(err, store.ErrLimit):
 			return nil, problem.New(http.StatusTooManyRequests, reasons.Msg(reasons.MsgGapReportTooMany, PerDay))
 		case errors.Is(err, store.ErrNotFound):
@@ -254,7 +302,7 @@ func (a *API) Register(api huma.API) {
 		if a.Off {
 			return nil, off()
 		}
-		r, err := a.readable(ctx, in.ID, "")
+		r, err := a.readable(ctx, in.ID, nil)
 		if err != nil {
 			return nil, err
 		}
@@ -328,7 +376,7 @@ func (a *API) Register(api huma.API) {
 		if a.Off {
 			return nil, off()
 		}
-		if _, err := a.readable(ctx, in.ID, in.File); err != nil {
+		if _, err := a.readable(ctx, in.ID, map[string]string{"file": in.File}); err != nil {
 			return nil, err
 		}
 		f, err := a.DB.GapReports().File(ctx, in.ID, in.File)
@@ -352,6 +400,100 @@ func (a *API) Register(api huma.API) {
 			_, _ = hc.BodyWriter().Write(f.Data)
 		}}, nil
 	})
+
+	huma.Register(api, tagged(huma.Operation{
+		OperationID: "getGapChat", Method: http.MethodGet, Path: Route + "/{id}/chats/{chat}",
+		Summary: "A chat attached to a report, as it was sent, for whoever may read the report",
+	}), func(ctx context.Context, in *chatInput) (*struct{ Body GapChatView }, error) {
+		if err := authn.NoAppTokens(ctx); err != nil {
+			return nil, err
+		}
+		if a.Off {
+			return nil, off()
+		}
+		if _, err := a.readable(ctx, in.ID, map[string]string{"chat": in.Chat}); err != nil {
+			return nil, err
+		}
+		c, err := a.DB.GapReports().Chat(ctx, in.ID, in.Chat)
+		switch {
+		case errors.Is(err, store.ErrNotFound):
+			return nil, problem.New(http.StatusNotFound, reasons.Msg(reasons.MsgGapChatNotFound))
+		case err != nil:
+			return nil, problem.Internal("gap_report.chat_failed", err)
+		}
+		out := GapChatView{ID: c.ID, Title: c.Title}
+		if err := json.Unmarshal(c.Messages, &out.Messages); err != nil {
+			return nil, problem.Internal("gap_report.chat_decode_failed", err)
+		}
+		return &struct{ Body GapChatView }{out}, nil
+	})
+}
+
+// copyChats reads each picked conversation from the caller's own chat app
+// and keeps the messages chosen (all when none are), as the chat API
+// answers them, without the address of any file a message lists: that
+// address reads whoever opens it's own home. A pick that cannot be copied
+// is 422 on body.chats; the chat app's own refusals (not running, chat
+// off) pass on as they are.
+func (a *API) copyChats(ctx context.Context, picks []GapChatPick) ([]store.GapChat, error) {
+	if len(picks) > MaxChats {
+		return nil, problem.FieldError("chats", reasons.MsgGapChatsTooMany, MaxChats)
+	}
+	out := make([]store.GapChat, 0, len(picks))
+	for _, p := range picks {
+		title := strings.TrimSpace(p.Title)
+		if title == "" || utf8.RuneCountInString(title) > MaxTitle {
+			return nil, problem.FieldError("chats", reasons.MsgGapTitleInvalid, MaxTitle)
+		}
+		if a.Chats == nil {
+			return nil, problem.New(http.StatusNotFound, reasons.Msg(reasons.MsgChatOff))
+		}
+		h, err := a.Chats.History(ctx, p.Conversation)
+		if err != nil {
+			return nil, err
+		}
+		msgs, ok := chosen(h.Messages, p.Messages)
+		if !ok {
+			return nil, problem.FieldError("chats", reasons.MsgGapChatMessageGone)
+		}
+		raw, err := json.Marshal(msgs)
+		if err != nil {
+			return nil, problem.Internal("gap_report.chat_encode_failed", err)
+		}
+		if len(raw) > maxChatBytes {
+			return nil, problem.FieldError("chats", reasons.MsgGapChatTooLarge, maxChatBytes>>20)
+		}
+		out = append(out, store.GapChat{ID: strings.ToLower(rand.Text()), Conversation: p.Conversation, Title: title, Messages: raw, Count: int64(len(msgs))})
+	}
+	return out, nil
+}
+
+// chosen is the messages named by ids (all when ids is empty), in the
+// conversation's order, each with the url of its file parts removed; false
+// when an id is not among them.
+func chosen(all []chat.ChatMessage, ids []string) ([]chat.ChatMessage, bool) {
+	want := map[string]bool{}
+	for _, id := range ids {
+		want[id] = true
+	}
+	out := []chat.ChatMessage{}
+	for _, m := range all {
+		if len(ids) > 0 && !want[m.ID] {
+			continue
+		}
+		delete(want, m.ID)
+		parts := make([]map[string]any, 0, len(m.Parts))
+		for _, p := range m.Parts {
+			if p["type"] == "file" {
+				p = maps.Clone(p)
+				delete(p, "url")
+			}
+			parts = append(parts, p)
+		}
+		m.Parts = parts
+		out = append(out, m)
+	}
+	return out, len(want) == 0
 }
 
 // fileSandbox lets a picture be nothing but an image.
@@ -359,9 +501,9 @@ const fileSandbox = "default-src 'none'; img-src 'self'; sandbox"
 
 // readable is report id when the caller may read it: its reporter, or, in
 // a browser session, a platform admin or a member of a reviewer group,
-// whose read is audited (file names the picture read, if any). Anyone else
+// whose read is audited (what names the attachment read, if any). Anyone else
 // is told it does not exist. Without its audit row nobody else reads it.
-func (a *API) readable(ctx context.Context, id, file string) (store.GapReport, error) {
+func (a *API) readable(ctx context.Context, id string, what map[string]string) (store.GapReport, error) {
 	notFound := problem.New(http.StatusNotFound, reasons.Msg(reasons.MsgGapReportNotFound))
 	r, err := a.DB.GapReports().Get(ctx, id)
 	switch {
@@ -377,7 +519,7 @@ func (a *API) readable(ctx context.Context, id, file string) (store.GapReport, e
 	if authn.NoTokens(ctx) != nil || !a.reviewer(p) {
 		return r, notFound
 	}
-	if err := a.DB.GapReports().AuditRead(ctx, authn.Actor(ctx), r, file); err != nil {
+	if err := a.DB.GapReports().AuditRead(ctx, authn.Actor(ctx), r, what); err != nil {
 		return r, problem.Internal("gap_report.audit_failed", err)
 	}
 	return r, nil
@@ -401,6 +543,14 @@ func (a *API) full(ctx context.Context, r store.GapReport) (*struct{ Body GapRep
 	v.Files = make([]GapFileView, 0, len(files))
 	for _, f := range files {
 		v.Files = append(v.Files, GapFileView{ID: f.ID, Name: f.Name, ContentType: f.ContentType, Size: f.Size})
+	}
+	chats, err := a.DB.GapReports().Chats(ctx, r.ID)
+	if err != nil {
+		return nil, problem.Internal("gap_report.chats_failed", err)
+	}
+	v.Chats = make([]GapChatSummary, 0, len(chats))
+	for _, c := range chats {
+		v.Chats = append(v.Chats, GapChatSummary{ID: c.ID, Title: c.Title, Messages: c.Count})
 	}
 	if a.People != nil {
 		if p, err := a.People.ByName(ctx, r.Reporter); err == nil {

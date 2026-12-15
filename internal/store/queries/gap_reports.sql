@@ -30,3 +30,12 @@ SELECT * FROM gap_report_files WHERE report_id = $1 AND id = $2;
 
 -- name: CountFreshWaitingGapFiles :one
 SELECT count(*) FROM gap_report_files WHERE owner = $1 AND report_id IS NULL AND created_at >= $2;
+
+-- name: InsertGapChat :exec
+INSERT INTO gap_report_chats (id, report_id, conversation, title, messages, count, position, created_at) VALUES ($1, $2, $3, $4, $5, $6, $7, $8);
+
+-- name: ListGapChats :many
+SELECT id, conversation, title, count, created_at FROM gap_report_chats WHERE report_id = $1 ORDER BY position;
+
+-- name: GetGapChat :one
+SELECT * FROM gap_report_chats WHERE report_id = $1 AND id = $2;

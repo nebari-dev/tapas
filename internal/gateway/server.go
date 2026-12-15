@@ -452,7 +452,6 @@ func NewServer(cfg Config) *Server {
 	})
 	ws.Register(api)
 	(&secrets.API{DB: cfg.Store, Roles: cfg.Roles}).Register(api)
-	(&gaps.API{DB: cfg.Store, Off: !cfg.GapReports.Enabled, Reviewers: cfg.GapReports.Reviewers, Roles: cfg.Roles, People: cfg.People, Decodes: decodes, Now: now}).Register(api)
 	if cfg.Memories != nil {
 		cfg.Memories.Register(api)
 	} else {
@@ -474,11 +473,13 @@ func NewServer(cfg Config) *Server {
 	if cfg.Homes != nil {
 		chatHomes = cfg.Homes
 	}
-	(&chat.API{
+	chatAPI := &chat.API{
 		DB: cfg.Store, Off: cfg.ChatOff, StartOnHome: cfg.ChatStartOnHome, Roles: cfg.Roles, Addr: chatAddr, Activity: cfg.Activity, Streams: logStreams, Models: cfg.Agent.Models,
 		Homes: chatHomes, Usage: cfg.Usage, Namespaces: nss, UploadLimit: cfg.ChatUploadBytes, UploadReadTimeout: limits.UploadReadTimeout.Duration,
 		RequestCap: requestCap(cfg.AgentModel), Frames: framesOn(cfg),
-	}).Register(api)
+	}
+	chatAPI.Register(api)
+	(&gaps.API{DB: cfg.Store, Off: !cfg.GapReports.Enabled, Reviewers: cfg.GapReports.Reviewers, Roles: cfg.Roles, People: cfg.People, Decodes: decodes, Chats: chatAPI, Now: now}).Register(api)
 	st := &storage.API{
 		DB: cfg.Store, Spec: cfg.Storage, Cluster: cfg.Cluster, Sizes: cfg.Sizes, Namespaces: nss, Roles: cfg.Roles,
 		Usage: cfg.Usage, Groups: cfg.Groups, Now: now, Upload: files.UploadLimits{Bytes: limits.UploadBytes, Entries: limits.UploadFiles}, UploadReadTimeout: limits.UploadReadTimeout.Duration,

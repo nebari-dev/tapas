@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { createGapReport, getGapReport, getGapStatus, listGapReports, type GapFileView, type GapReport } from '../../api'
+import { createGapReport, getGapChat, getGapReport, getGapStatus, listGapReports, type GapFileView, type GapReport } from '../../api'
 import { ApiError } from '../../lib/http'
 
 const GAPS = ['gaps'] as const
@@ -25,6 +25,11 @@ export function useGapReports() {
 
 export function useGapReport(id: string) {
   return useQuery({ queryKey: [...GAPS, 'one', id], queryFn: async () => (await getGapReport({ path: { id }, throwOnError: true })).data })
+}
+
+/** A chat attached to a report, as it was sent. */
+export function useGapChat(id: string, chat: string) {
+  return useQuery({ queryKey: [...GAPS, 'chat', id, chat], queryFn: async () => (await getGapChat({ path: { id, chat }, throwOnError: true })).data })
 }
 
 export function useSendGapReport() {

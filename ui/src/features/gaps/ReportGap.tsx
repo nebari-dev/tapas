@@ -1,13 +1,14 @@
 import { Bug, Lightbulb, X } from 'lucide-react'
 import { useId, useState, type FormEvent } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router'
-import type { GapFileView, GapReport } from '../../api'
+import type { ChatConversation, GapChatPick, GapFileView, GapReport } from '../../api'
 import { Banner } from '../../components/Banner'
 import { Button } from '../../components/Button'
 import { Card } from '../../components/Card'
 import { Segmented } from '../../components/Segmented'
 import { fieldErrors, problemText } from '../../lib/http'
 import { FIELDS, kindOf, type Kind } from './copy'
+import { useChatConversations, useChatStatus } from '../chat/queries'
 import { uploadGapFile, useGapStatus, useSendGapReport } from './queries'
 
 const OFF = 'Reporting a gap is off on this platform.'
@@ -84,6 +85,46 @@ function Screenshots({ files, onChange, error }: { files: GapFileView[]; onChang
   )
 }
 
+/** Chats to attach: the reply the form was opened from, and whole conversations ticked in the list. */
+function Chats(props: {
+  list: ChatConversation[]
+  ticked: string[]
+  onTick: (ticked: string[]) => void
+  reply: string | null
+  onDropReply: () => void
+  error?: string
+}) {
+  const { list, ticked, onTick, reply, onDropReply, error } = props
+  if (list.length === 0 && !reply) return null
+  return (
+    <fieldset className="field gap-chats">
+      <legend>Chats</legend>
+      <span className="hint">Optional: the team sees what you attach here, and nothing else of your chats.</span>
+      {reply && (
+        <ul className="gap-files">
+          <li>
+            <span>{`A reply from ${reply}`}</span>
+            <button type="button" className="icon-btn" aria-label="Remove the reply" onClick={onDropReply}>
+              <X size={14} aria-hidden="true" />
+            </button>
+          </li>
+        </ul>
+      )}
+      {list.slice(0, 10).map((c) => (
+        <label key={c.id} className="check">
+          <input
+            type="checkbox"
+            checked={ticked.includes(c.id)}
+            onChange={(e) => onTick(e.target.checked ? [...ticked, c.id] : ticked.filter((id) => id !== c.id))}
+          />
+          {c.title || 'Chat'}
+        </label>
+      ))}
+      {error && <span className="errmsg">{error}</span>}
+    </fieldset>
+  )
+}
+
 /** The Report a gap form: a bug or a feature request, sent to the team. /report?kind=feature opens on a feature request. */
 export function ReportGap() {
   const [params] = useSearchParams()
@@ -94,15 +135,27 @@ export function ReportGap() {
   const [title, setTitle] = useState('')
   const [text, setText] = useState<Record<string, string>>({})
   const [files, setFiles] = useState<GapFileView[]>([])
+  // Chats: the reply the form was opened from (?chat=&message=), and whole conversations ticked.
+  const chatOn = useChatStatus().data?.enabled === true
+  const conversations = useChatConversations(chatOn).data ?? []
+  const from = params.get('chat')
+  const reply = params.get('message')
+  const [replyOn, setReplyOn] = useState(!!(from && reply))
+  const [ticked, setTicked] = useState<string[]>([])
+  const titleOf = (id: string) => conversations.find((c) => c.id === id)?.title || 'Chat'
+  const chats: GapChatPick[] = [
+    ...(replyOn && from && reply ? [{ conversation: from, title: titleOf(from), messages: [reply] }] : []),
+    ...ticked.map((id) => ({ conversation: id, title: titleOf(id) })),
+  ]
   const errs = send.isError ? fieldErrors(send.error) : { fields: {} as Record<string, string>, other: [] as string[] }
-  const own = new Set(['kind', 'title', 'files', ...FIELDS[kind].map((f) => f.name)])
+  const own = new Set(['kind', 'title', 'files', 'chats', ...FIELDS[kind].map((f) => f.name)])
   const other = [...errs.other, ...Object.entries(errs.fields).filter(([f]) => !own.has(f)).map(([, m]) => m)]
 
   const submit = (e: FormEvent) => {
     e.preventDefault()
     // An empty field is left out; the server names a required one that is.
     const filled = FIELDS[kind].map((f) => [f.name, (text[f.name] ?? '').trim()]).filter(([, v]) => v)
-    const body: GapReport = { kind, title: title.trim(), ...Object.fromEntries(filled), ...(files.length ? { files: files.map((f) => f.id) } : {}) }
+    const body: GapReport = { kind, title: title.trim(), ...Object.fromEntries(filled), ...(files.length ? { files: files.map((f) => f.id) } : {}), ...(chats.length ? { chats } : {}) }
     send.mutate(body, { onSuccess: (r) => r && navigate(`/reports/${encodeURIComponent(r.id)}`) })
   }
 
@@ -155,6 +208,14 @@ export function ReportGap() {
                 />
               ))}
               <Screenshots files={files} onChange={setFiles} error={errs.fields.files} />
+              <Chats
+                list={conversations}
+                ticked={ticked}
+                onTick={setTicked}
+                reply={replyOn && from && reply ? titleOf(from) : null}
+                onDropReply={() => setReplyOn(false)}
+                error={errs.fields.chats}
+              />
               <div className="row">
                 <Button type="submit" variant="primary" disabled={send.isPending}>
                   Send report

@@ -1331,6 +1331,36 @@ export type FoldersView = {
     project: string;
 };
 
+export type GapChatPick = {
+    /**
+     * The conversation's id
+     */
+    conversation: string;
+    /**
+     * The ids of the messages to attach; none attaches them all
+     */
+    messages?: Array<string> | null;
+    /**
+     * What to call it in the report, at most 200 characters
+     */
+    title: string;
+};
+
+export type GapChatSummary = {
+    id: string;
+    /**
+     * How many messages were attached
+     */
+    messages: number;
+    title: string;
+};
+
+export type GapChatView = {
+    id: string;
+    messages: Array<ChatMessage> | null;
+    title: string;
+};
+
 export type GapFileView = {
     /**
      * image/png or image/jpeg
@@ -1351,6 +1381,10 @@ export type GapPerson = {
 };
 
 export type GapReport = {
+    /**
+     * Conversations of yours to attach, at most 3
+     */
+    chats?: Array<GapChatPick> | null;
     /**
      * Feature: anything else that helps
      */
@@ -1390,6 +1424,7 @@ export type GapReport = {
 };
 
 export type GapReportView = {
+    chats?: Array<GapChatSummary> | null;
     context?: string;
     createdAt: string;
     expected?: string;
@@ -7480,6 +7515,56 @@ export type GetGapReportResponses = {
 };
 
 export type GetGapReportResponse = GetGapReportResponses[keyof GetGapReportResponses];
+
+export type GetGapChatData = {
+    body?: never;
+    path: {
+        /**
+         * The report's id
+         */
+        id: string;
+        /**
+         * The chat's id
+         */
+        chat: string;
+    };
+    query?: never;
+    url: '/api/gaps/{id}/chats/{chat}';
+};
+
+export type GetGapChatErrors = {
+    /**
+     * Unauthorized
+     */
+    401: ErrorModel;
+    /**
+     * Forbidden
+     */
+    403: ErrorModel;
+    /**
+     * Not Found
+     */
+    404: ErrorModel;
+    /**
+     * Unprocessable Entity
+     */
+    422: ErrorModel;
+    /**
+     * Internal Server Error
+     */
+    500: ErrorModel;
+};
+
+export type GetGapChatError = GetGapChatErrors[keyof GetGapChatErrors];
+
+export type GetGapChatResponses = {
+    /**
+     * OK
+     */
+    200: GapChatView;
+};
+
+export type GetGapChatResponse = GetGapChatResponses[keyof GetGapChatResponses];
 
 export type GetGapFileData = {
     body?: never;

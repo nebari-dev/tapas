@@ -24,7 +24,7 @@ func TestGapReportsCreateGetAndListTheReportersOwnNewestFirst(t *testing.T) {
 	at := time.Date(2026, 12, 15, 9, 0, 0, 0, time.UTC)
 	actor := model.Actor{Person: "alice"}
 	for _, r := range []store.GapReport{gapReport("r1", "alice", at), gapReport("r2", "bob", at.Add(time.Minute)), gapReport("r3", "alice", at.Add(2*time.Minute))} {
-		if err := s.GapReports().Create(ctx, actor, r, 10, at.Add(-time.Hour)); err != nil {
+		if err := s.GapReports().Create(ctx, actor, r, 10, at.Add(-time.Hour), store.GapAttachments{}); err != nil {
 			t.Fatalf("Create(%s) = %v", r.ID, err)
 		}
 	}
@@ -62,11 +62,11 @@ func TestGapReportsCreateRefusesOverTheReportersLimit(t *testing.T) {
 	since := at.Add(-time.Hour)
 	actor := model.Actor{Person: "alice"}
 	for _, r := range []store.GapReport{gapReport("old", "alice", since.Add(-time.Minute)), gapReport("a1", "alice", at), gapReport("b1", "bob", at), gapReport("a2", "alice", at)} {
-		if err := s.GapReports().Create(ctx, actor, r, 2, since); err != nil {
+		if err := s.GapReports().Create(ctx, actor, r, 2, since, store.GapAttachments{}); err != nil {
 			t.Fatalf("Create(%s) = %v", r.ID, err)
 		}
 	}
-	if err := s.GapReports().Create(ctx, actor, gapReport("a3", "alice", at), 2, since); !errors.Is(err, store.ErrLimit) {
+	if err := s.GapReports().Create(ctx, actor, gapReport("a3", "alice", at), 2, since, store.GapAttachments{}); !errors.Is(err, store.ErrLimit) {
 		t.Fatalf("third within the window = %v, want ErrLimit", err)
 	}
 	if _, err := s.GapReports().Get(ctx, "a3"); !errors.Is(err, store.ErrNotFound) {
@@ -91,16 +91,16 @@ func TestGapReportsTakeTheReportersWaitingFiles(t *testing.T) {
 		}
 	}
 	actor := model.Actor{Person: "alice"}
-	if err := g.Create(ctx, actor, gapReport("r1", "alice", at), 10, at.Add(-time.Hour), "f1", "fb"); !errors.Is(err, store.ErrNotFound) {
+	if err := g.Create(ctx, actor, gapReport("r1", "alice", at), 10, at.Add(-time.Hour), store.GapAttachments{Files: []string{"f1", "fb"}}); !errors.Is(err, store.ErrNotFound) {
 		t.Fatalf("a report taking bob's file = %v, want ErrNotFound", err)
 	}
 	if _, err := g.Get(ctx, "r1"); !errors.Is(err, store.ErrNotFound) {
 		t.Fatalf("the refused report was stored: %v", err)
 	}
-	if err := g.Create(ctx, actor, gapReport("r1", "alice", at), 10, at.Add(-time.Hour), "f1", "f2"); err != nil {
+	if err := g.Create(ctx, actor, gapReport("r1", "alice", at), 10, at.Add(-time.Hour), store.GapAttachments{Files: []string{"f1", "f2"}}); err != nil {
 		t.Fatal(err)
 	}
-	if err := g.Create(ctx, actor, gapReport("r2", "alice", at), 10, at.Add(-time.Hour), "f1"); !errors.Is(err, store.ErrNotFound) {
+	if err := g.Create(ctx, actor, gapReport("r2", "alice", at), 10, at.Add(-time.Hour), store.GapAttachments{Files: []string{"f1"}}); !errors.Is(err, store.ErrNotFound) {
 		t.Fatalf("a second report taking f1 = %v, want ErrNotFound", err)
 	}
 	files, err := g.Files(ctx, "r1")
@@ -138,7 +138,36 @@ func TestGapReportsAddFileCapsAndDropsStaleWaitingFiles(t *testing.T) {
 	if err := g.AddFile(ctx, gapFile("f2", "alice", at), 2, at.Add(-time.Hour)); err != nil {
 		t.Fatalf("with the old one stale = %v", err)
 	}
-	if err := g.Create(ctx, model.Actor{Person: "alice"}, gapReport("r1", "alice", at), 10, at.Add(-time.Hour), "old"); !errors.Is(err, store.ErrNotFound) {
+	if err := g.Create(ctx, model.Actor{Person: "alice"}, gapReport("r1", "alice", at), 10, at.Add(-time.Hour), store.GapAttachments{Files: []string{"old"}}); !errors.Is(err, store.ErrNotFound) {
 		t.Fatalf("the dropped file was still there: %v", err)
+	}
+}
+
+// A report keeps the chats it was sent with as they were then.
+func TestGapReportsKeepTheirChats(t *testing.T) {
+	t.Parallel()
+	s := storetest.New(t)
+	at := time.Date(2026, 12, 15, 9, 0, 0, 0, time.UTC)
+	g := s.GapReports()
+	chats := []store.GapChat{
+		{ID: "c9", Conversation: "conv-1", Title: "Saving a job", Messages: []byte(`[{"id":"m1"}]`), Count: 1},
+		{ID: "c2", Conversation: "conv-2", Title: "Exports", Messages: []byte(`[{"id":"m1"},{"id":"m2"}]`), Count: 2},
+	}
+	if err := g.Create(ctx, model.Actor{Person: "alice"}, gapReport("r1", "alice", at), 10, at.Add(-time.Hour), store.GapAttachments{Chats: chats}); err != nil {
+		t.Fatal(err)
+	}
+	list, err := g.Chats(ctx, "r1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(list) != 2 || list[0].ID != "c9" || list[1].Title != "Exports" || list[1].Count != 2 || list[0].Messages != nil {
+		t.Fatalf("Chats = %+v", list)
+	}
+	c, err := g.Chat(ctx, "r1", "c2")
+	if err != nil || string(c.Messages) != `[{"id":"m1"},{"id":"m2"}]` || c.Conversation != "conv-2" {
+		t.Fatalf("Chat = %+v, %v", c, err)
+	}
+	if _, err := g.Chat(ctx, "r2", "c2"); !errors.Is(err, store.ErrNotFound) {
+		t.Fatalf("Chat of another report = %v, want ErrNotFound", err)
 	}
 }

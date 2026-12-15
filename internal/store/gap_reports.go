@@ -31,13 +31,29 @@ type GapReports struct{ s *Store }
 // GapReports returns the gap_reports table.
 func (s *Store) GapReports() *GapReports { return &GapReports{s} }
 
+// GapAttachments are what a report is sent with: the ids of pictures its
+// reporter uploaded, and copies of chats.
+type GapAttachments struct {
+	Files []string
+	Chats []GapChat
+}
+
+// GapChat is a copy of messages from one of the reporter's conversations.
+// Messages is a JSON array, nil in a list; Count is how many it holds.
+type GapChat struct {
+	ID, Conversation, Title string
+	Messages                []byte
+	Count                   int64
+	CreatedAt               time.Time
+}
+
 // Create stores r unless its reporter already has max reports created at or
 // after since, which is ErrLimit. It takes the files named, which must be
 // the reporter's own and wait for a report, else nothing is stored and the
-// answer is ErrNotFound. The count and the writes run under the reporter's
-// write lock, so two at once cannot both pass. It is audited as
-// gap_report.create, with the number of files.
-func (g *GapReports) Create(ctx context.Context, actor model.Actor, r GapReport, max int, since time.Time, files ...string) error {
+// answer is ErrNotFound, and stores the chats. The count and the writes run
+// under the reporter's write lock, so two at once cannot both pass. It is
+// audited as gap_report.create, with the number of files and chats.
+func (g *GapReports) Create(ctx context.Context, actor model.Actor, r GapReport, max int, since time.Time, att GapAttachments) error {
 	details := r.Details
 	if details == nil {
 		details = map[string]string{}
@@ -59,7 +75,7 @@ func (g *GapReports) Create(ctx context.Context, actor model.Actor, r GapReport,
 		}); err != nil {
 			return effect{}, err
 		}
-		for _, id := range files {
+		for _, id := range att.Files {
 			n, err := q.TakeGapFile(ctx, sqlcgen.TakeGapFileParams{ReportID: sql.NullString{String: r.ID, Valid: true}, ID: id, Owner: r.Reporter})
 			if err != nil {
 				return effect{}, err
@@ -68,8 +84,16 @@ func (g *GapReports) Create(ctx context.Context, actor model.Actor, r GapReport,
 				return effect{}, ErrNotFound
 			}
 		}
+		for i, c := range att.Chats {
+			if err := q.InsertGapChat(ctx, sqlcgen.InsertGapChatParams{
+				ID: c.ID, ReportID: r.ID, Conversation: c.Conversation, Title: c.Title, Messages: string(c.Messages),
+				Count: c.Count, Position: int64(i), CreatedAt: dbtime.From(r.CreatedAt),
+			}); err != nil {
+				return effect{}, err
+			}
+		}
 		return effect{audit: &auditRow{action: "gap_report.create", kind: gapReportKind, id: r.ID, owner: r.Reporter,
-			detail: map[string]any{"kind": r.Kind, "files": len(files)}}}, nil
+			detail: map[string]any{"kind": r.Kind, "files": len(att.Files), "chats": len(att.Chats)}}}, nil
 	})
 }
 
@@ -173,13 +197,39 @@ func (g *GapReports) File(ctx context.Context, reportID, id string) (GapFile, er
 	return GapFile{ID: r.ID, Owner: r.Owner, Name: r.Name, ContentType: r.ContentType, Data: r.Data, Size: int64(len(r.Data)), CreatedAt: r.CreatedAt.Time()}, nil
 }
 
+// Chats lists the report's chats, in the order they were sent, without
+// their messages.
+func (g *GapReports) Chats(ctx context.Context, reportID string) ([]GapChat, error) {
+	rows, err := g.s.q.ListGapChats(ctx, reportID)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]GapChat, 0, len(rows))
+	for _, r := range rows {
+		out = append(out, GapChat{ID: r.ID, Conversation: r.Conversation, Title: r.Title, Count: r.Count, CreatedAt: r.CreatedAt.Time()})
+	}
+	return out, nil
+}
+
+// Chat returns one chat of the report with its messages, or ErrNotFound.
+func (g *GapReports) Chat(ctx context.Context, reportID, id string) (GapChat, error) {
+	r, err := g.s.q.GetGapChat(ctx, sqlcgen.GetGapChatParams{ReportID: reportID, ID: id})
+	if errors.Is(err, sql.ErrNoRows) {
+		return GapChat{}, ErrNotFound
+	}
+	if err != nil {
+		return GapChat{}, err
+	}
+	return GapChat{ID: r.ID, Conversation: r.Conversation, Title: r.Title, Messages: []byte(r.Messages), Count: r.Count, CreatedAt: r.CreatedAt.Time()}, nil
+}
+
 // AuditRead records that actor, who is not its reporter, read the report,
-// or its picture file when file is set: audited as gap_report.read.
-// Nothing else is written.
-func (g *GapReports) AuditRead(ctx context.Context, actor model.Actor, r GapReport, file string) error {
+// or one of its attachments (what names it, such as {"file": id}): audited
+// as gap_report.read. Nothing else is written.
+func (g *GapReports) AuditRead(ctx context.Context, actor model.Actor, r GapReport, what map[string]string) error {
 	var detail any
-	if file != "" {
-		detail = map[string]string{"file": file}
+	if len(what) > 0 {
+		detail = what
 	}
 	return g.s.mutate(ctx, actor, func(*sqlcgen.Queries) (effect, error) {
 		return effect{audit: &auditRow{action: "gap_report.read", kind: gapReportKind, id: r.ID, owner: r.Reporter, detail: detail}}, nil
