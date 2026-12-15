@@ -14,7 +14,7 @@ import (
 func followUp(person, id, title, due string) store.FollowUp {
 	return store.FollowUp{
 		ID: id, Person: person, Title: title, Owner: "bob", Due: due,
-		Meeting: "Weekly sync", MeetingID: "ev-1", CreatedAt: time.Date(2026, 12, 15, 9, 0, 0, 0, time.UTC),
+		Meeting: "Weekly sync", MeetingID: "ev-1", AddedBy: `{"app":"pi"}`, CreatedAt: time.Date(2026, 12, 15, 9, 0, 0, 0, time.UTC),
 	}
 }
 
@@ -52,7 +52,7 @@ func TestFollowUpsListOwnOpenFirst(t *testing.T) {
 	if done.State != store.FollowUpDone || !done.DoneAt.Equal(at) {
 		t.Errorf("done item = %+v, want state done at %v", done, at)
 	}
-	if f := got[0]; f.Title != "Open the PR" || f.Owner != "bob" || f.Meeting != "Weekly sync" || f.MeetingID != "ev-1" || f.State != store.FollowUpOpen {
+	if f := got[0]; f.Title != "Open the PR" || f.Owner != "bob" || f.Meeting != "Weekly sync" || f.MeetingID != "ev-1" || f.AddedBy != `{"app":"pi"}` || f.State != store.FollowUpOpen {
 		t.Errorf("open item = %+v", f)
 	}
 }
@@ -118,5 +118,26 @@ func TestFollowUpsDeleteFor(t *testing.T) {
 	}
 	if got, _ := s.FollowUps().List(ctx, "bob"); len(got) != 1 {
 		t.Errorf("bob's items went with alice's: %+v", got)
+	}
+}
+
+// A person deletes their own item; another person's is not found and stays.
+func TestFollowUpsDeleteOnlyOwn(t *testing.T) {
+	t.Parallel()
+	s := storetest.New(t)
+	for _, f := range []store.FollowUp{followUp("alice", "f-1", "A", "2026-12-20"), followUp("alice", "f-2", "B", "2026-12-20")} {
+		if err := s.FollowUps().Create(ctx, f); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := s.FollowUps().Delete(ctx, "bob", "f-1"); !errors.Is(err, store.ErrNotFound) {
+		t.Fatalf("bob's Delete = %v, want ErrNotFound", err)
+	}
+	if err := s.FollowUps().Delete(ctx, "alice", "f-1"); err != nil {
+		t.Fatal(err)
+	}
+	got, err := s.FollowUps().List(ctx, "alice")
+	if err != nil || len(got) != 1 || got[0].ID != "f-2" {
+		t.Fatalf("List = %+v, %v; want f-2 only", got, err)
 	}
 }

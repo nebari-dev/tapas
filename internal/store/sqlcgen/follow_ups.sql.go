@@ -22,6 +22,24 @@ func (q *Queries) CountOpenFollowUps(ctx context.Context, person string) (int64,
 	return count, err
 }
 
+const deleteFollowUp = `-- name: DeleteFollowUp :execrows
+DELETE FROM follow_ups WHERE person = $1 AND id = $2
+`
+
+type DeleteFollowUpParams struct {
+	Person string
+	ID     string
+}
+
+// No row means the item is not the person's, or is not there.
+func (q *Queries) DeleteFollowUp(ctx context.Context, arg DeleteFollowUpParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, deleteFollowUp, arg.Person, arg.ID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const deleteFollowUpsFor = `-- name: DeleteFollowUpsFor :exec
 DELETE FROM follow_ups WHERE person = $1
 `
@@ -52,7 +70,7 @@ func (q *Queries) FinishFollowUp(ctx context.Context, arg FinishFollowUpParams) 
 }
 
 const getFollowUp = `-- name: GetFollowUp :one
-SELECT id, person, title, owner, due, meeting, meeting_id, state, created_at, done_at FROM follow_ups WHERE person = $1 AND id = $2
+SELECT id, person, title, owner, due, meeting, meeting_id, added_by, state, created_at, done_at FROM follow_ups WHERE person = $1 AND id = $2
 `
 
 type GetFollowUpParams struct {
@@ -71,6 +89,7 @@ func (q *Queries) GetFollowUp(ctx context.Context, arg GetFollowUpParams) (Follo
 		&i.Due,
 		&i.Meeting,
 		&i.MeetingID,
+		&i.AddedBy,
 		&i.State,
 		&i.CreatedAt,
 		&i.DoneAt,
@@ -79,8 +98,8 @@ func (q *Queries) GetFollowUp(ctx context.Context, arg GetFollowUpParams) (Follo
 }
 
 const insertFollowUp = `-- name: InsertFollowUp :exec
-INSERT INTO follow_ups (id, person, title, owner, due, meeting, meeting_id, state, created_at)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+INSERT INTO follow_ups (id, person, title, owner, due, meeting, meeting_id, added_by, state, created_at)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
 `
 
 type InsertFollowUpParams struct {
@@ -91,6 +110,7 @@ type InsertFollowUpParams struct {
 	Due       string
 	Meeting   string
 	MeetingID string
+	AddedBy   string
 	State     string
 	CreatedAt dbtime.Time
 }
@@ -104,6 +124,7 @@ func (q *Queries) InsertFollowUp(ctx context.Context, arg InsertFollowUpParams) 
 		arg.Due,
 		arg.Meeting,
 		arg.MeetingID,
+		arg.AddedBy,
 		arg.State,
 		arg.CreatedAt,
 	)
@@ -111,7 +132,7 @@ func (q *Queries) InsertFollowUp(ctx context.Context, arg InsertFollowUpParams) 
 }
 
 const listFollowUps = `-- name: ListFollowUps :many
-SELECT id, person, title, owner, due, meeting, meeting_id, state, created_at, done_at FROM follow_ups WHERE person = $1
+SELECT id, person, title, owner, due, meeting, meeting_id, added_by, state, created_at, done_at FROM follow_ups WHERE person = $1
 ORDER BY CASE WHEN state = 'open' THEN 0 ELSE 1 END, due, created_at, id
 `
 
@@ -133,6 +154,7 @@ func (q *Queries) ListFollowUps(ctx context.Context, person string) ([]FollowUp,
 			&i.Due,
 			&i.Meeting,
 			&i.MeetingID,
+			&i.AddedBy,
 			&i.State,
 			&i.CreatedAt,
 			&i.DoneAt,

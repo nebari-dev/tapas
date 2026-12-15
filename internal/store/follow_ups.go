@@ -31,8 +31,11 @@ type FollowUp struct {
 	// Meeting is the meeting's title and MeetingID its calendar event id;
 	// either may be empty.
 	Meeting, MeetingID string
-	State              string
-	CreatedAt          time.Time
+	// AddedBy is the credential that added it, as JSON, kept as given; ""
+	// is stored as {}.
+	AddedBy   string
+	State     string
+	CreatedAt time.Time
 	// DoneAt is when it was marked done; zero while open.
 	DoneAt time.Time
 }
@@ -55,7 +58,7 @@ func (f *FollowUps) Create(ctx context.Context, in FollowUp) error {
 		}
 		return q.InsertFollowUp(ctx, sqlcgen.InsertFollowUpParams{
 			ID: in.ID, Person: in.Person, Title: in.Title, Owner: in.Owner, Due: in.Due,
-			Meeting: in.Meeting, MeetingID: in.MeetingID, State: FollowUpOpen, CreatedAt: dbtime.From(in.CreatedAt),
+			Meeting: in.Meeting, MeetingID: in.MeetingID, AddedBy: addedBy(in.AddedBy), State: FollowUpOpen, CreatedAt: dbtime.From(in.CreatedAt),
 		})
 	})
 }
@@ -100,6 +103,18 @@ func (f *FollowUps) Done(ctx context.Context, person, id string, at time.Time) e
 	return err
 }
 
+// Delete removes person's item id. Another person's item is ErrNotFound,
+// the same as a missing one.
+func (f *FollowUps) Delete(ctx context.Context, person, id string) error {
+	return f.s.inTx(ctx, func(q *sqlcgen.Queries) error {
+		n, err := q.DeleteFollowUp(ctx, sqlcgen.DeleteFollowUpParams{Person: person, ID: id})
+		if err == nil && n == 0 {
+			return ErrNotFound
+		}
+		return err
+	})
+}
+
 // DeleteFor removes all of person's items; none is fine.
 func (f *FollowUps) DeleteFor(ctx context.Context, person string) error {
 	return f.s.inTx(ctx, func(q *sqlcgen.Queries) error { return q.DeleteFollowUpsFor(ctx, person) })
@@ -108,6 +123,13 @@ func (f *FollowUps) DeleteFor(ctx context.Context, person string) error {
 func followUpOf(r sqlcgen.FollowUp) FollowUp {
 	return FollowUp{
 		ID: r.ID, Person: r.Person, Title: r.Title, Owner: r.Owner, Due: r.Due, Meeting: r.Meeting,
-		MeetingID: r.MeetingID, State: r.State, CreatedAt: r.CreatedAt.Time(), DoneAt: timeOf(r.DoneAt),
+		MeetingID: r.MeetingID, AddedBy: r.AddedBy, State: r.State, CreatedAt: r.CreatedAt.Time(), DoneAt: timeOf(r.DoneAt),
 	}
+}
+
+func addedBy(s string) string {
+	if s == "" {
+		return "{}"
+	}
+	return s
 }

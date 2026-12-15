@@ -246,6 +246,7 @@ type FollowUp struct {
 	Due       string
 	Meeting   string
 	MeetingID string
+	AddedBy   string
 	State     string
 	CreatedAt dbtime.Time
 	DoneAt    dbtime.NullTime
