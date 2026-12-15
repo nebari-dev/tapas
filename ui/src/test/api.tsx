@@ -27,6 +27,7 @@ type Handler = Reply | ((call: Call) => Reply)
 const WARM = 'POST /api/files/warm'
 const PENDING = 'GET /api/plans'
 const LIMIT = 'GET /api/ai/limit'
+const GAPS = 'GET /api/gaps/status'
 
 /**
  * Replaces fetch with a table keyed by "METHOD /path" (query string ignored
@@ -58,6 +59,9 @@ export function mockApi(routes: Record<string, Handler | Handler[]>) {
     // Chat asks for the spending limit when a reply fails; a test that does
     // not mock it runs where limits are off.
     if (key === LIMIT && !(key in routes)) return json({ body: { enabled: false } })
+    // The sidebar asks whether Report a gap is on; a test that does not
+    // mock it runs where it is off.
+    if (key === GAPS && !(key in routes)) return json({ body: { enabled: false } })
     calls.push(call)
     const entry = routes[key]
     if (!entry) return json({ status: 500, body: { title: `unmocked ${key}` } })

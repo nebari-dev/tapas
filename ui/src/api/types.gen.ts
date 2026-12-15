@@ -1331,6 +1331,64 @@ export type FoldersView = {
     project: string;
 };
 
+export type GapReport = {
+    /**
+     * Feature: anything else that helps
+     */
+    context?: string;
+    /**
+     * Bug: what you expected (required)
+     */
+    expected?: string;
+    /**
+     * Bug: what happened (required)
+     */
+    happened?: string;
+    /**
+     * bug or feature
+     */
+    kind: string;
+    /**
+     * Feature: the problem it solves (required)
+     */
+    problem?: string;
+    /**
+     * Feature: the solution you propose
+     */
+    solution?: string;
+    /**
+     * Bug: the steps that make it happen
+     */
+    steps?: string;
+    /**
+     * One line, at most 200 characters
+     */
+    title: string;
+};
+
+export type GapReportView = {
+    context?: string;
+    createdAt: string;
+    expected?: string;
+    happened?: string;
+    id: string;
+    /**
+     * bug or feature
+     */
+    kind: string;
+    problem?: string;
+    solution?: string;
+    steps?: string;
+    title: string;
+};
+
+export type GapStatus = {
+    /**
+     * Report a gap is on
+     */
+    enabled: boolean;
+};
+
 export type Group = {
     label: string;
     value: string;
@@ -7174,6 +7232,171 @@ export type WarmFilesResponses = {
 };
 
 export type WarmFilesResponse = WarmFilesResponses[keyof WarmFilesResponses];
+
+export type ListGapReportsData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/gaps';
+};
+
+export type ListGapReportsErrors = {
+    /**
+     * Unauthorized
+     */
+    401: ErrorModel;
+    /**
+     * Forbidden
+     */
+    403: ErrorModel;
+    /**
+     * Not Found
+     */
+    404: ErrorModel;
+    /**
+     * Internal Server Error
+     */
+    500: ErrorModel;
+};
+
+export type ListGapReportsError = ListGapReportsErrors[keyof ListGapReportsErrors];
+
+export type ListGapReportsResponses = {
+    /**
+     * OK
+     */
+    200: Array<GapReportView> | null;
+};
+
+export type ListGapReportsResponse = ListGapReportsResponses[keyof ListGapReportsResponses];
+
+export type CreateGapReportData = {
+    body: GapReport;
+    path?: never;
+    query?: never;
+    url: '/api/gaps';
+};
+
+export type CreateGapReportErrors = {
+    /**
+     * Unauthorized
+     */
+    401: ErrorModel;
+    /**
+     * Forbidden
+     */
+    403: ErrorModel;
+    /**
+     * Not Found
+     */
+    404: ErrorModel;
+    /**
+     * Unprocessable Entity
+     */
+    422: ErrorModel;
+    /**
+     * Too Many Requests
+     */
+    429: ErrorModel;
+    /**
+     * Internal Server Error
+     */
+    500: ErrorModel;
+};
+
+export type CreateGapReportError = CreateGapReportErrors[keyof CreateGapReportErrors];
+
+export type CreateGapReportResponses = {
+    /**
+     * Created
+     */
+    201: GapReportView;
+};
+
+export type CreateGapReportResponse = CreateGapReportResponses[keyof CreateGapReportResponses];
+
+export type GetGapStatusData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/gaps/status';
+};
+
+export type GetGapStatusErrors = {
+    /**
+     * Unauthorized
+     */
+    401: ErrorModel;
+    /**
+     * Forbidden
+     */
+    403: ErrorModel;
+    /**
+     * Not Found
+     */
+    404: ErrorModel;
+    /**
+     * Internal Server Error
+     */
+    500: ErrorModel;
+};
+
+export type GetGapStatusError = GetGapStatusErrors[keyof GetGapStatusErrors];
+
+export type GetGapStatusResponses = {
+    /**
+     * OK
+     */
+    200: GapStatus;
+};
+
+export type GetGapStatusResponse = GetGapStatusResponses[keyof GetGapStatusResponses];
+
+export type GetGapReportData = {
+    body?: never;
+    path: {
+        /**
+         * The report's id
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/api/gaps/{id}';
+};
+
+export type GetGapReportErrors = {
+    /**
+     * Unauthorized
+     */
+    401: ErrorModel;
+    /**
+     * Forbidden
+     */
+    403: ErrorModel;
+    /**
+     * Not Found
+     */
+    404: ErrorModel;
+    /**
+     * Unprocessable Entity
+     */
+    422: ErrorModel;
+    /**
+     * Internal Server Error
+     */
+    500: ErrorModel;
+};
+
+export type GetGapReportError = GetGapReportErrors[keyof GetGapReportErrors];
+
+export type GetGapReportResponses = {
+    /**
+     * OK
+     */
+    200: GapReportView;
+};
+
+export type GetGapReportResponse = GetGapReportResponses[keyof GetGapReportResponses];
 
 export type GetIdleStopPolicyData = {
     body?: never;

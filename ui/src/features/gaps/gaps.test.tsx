@@ -1,0 +1,96 @@
+import { screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { location, mockApi, renderApp } from '../../test/api'
+import { me } from '../../test/fixtures'
+
+afterEach(() => vi.unstubAllGlobals())
+
+const ON = { 'GET /api/me': { body: me }, 'GET /api/gaps/status': { body: { enabled: true } } }
+
+const bug = {
+  id: 'r1',
+  kind: 'bug',
+  title: 'Saving a job fails',
+  happened: 'An error toast',
+  expected: 'The job is saved',
+  steps: '1. Open a job',
+  createdAt: '2026-12-15T09:00:00Z',
+}
+
+describe('Report a gap', () => {
+  it('is in the sidebar while it is on, and not while it is off', async () => {
+    mockApi(ON)
+    const { unmount } = renderApp('/jobs')
+    const side = await screen.findByRole('navigation', { name: 'Main' })
+    expect(await within(side).findByRole('link', { name: 'Report a gap' })).toBeTruthy()
+    unmount()
+    vi.unstubAllGlobals()
+    mockApi({ 'GET /api/me': { body: me }, 'GET /api/gaps/status': { body: { enabled: false } }, 'GET /api/jobs': { body: [] } })
+    renderApp('/jobs')
+    await screen.findByRole('heading', { name: 'Workflows' })
+    expect(within(screen.getByRole('navigation', { name: 'Main' })).queryByRole('link', { name: 'Report a gap' })).toBeNull()
+  })
+
+  it('sends a bug with what happened, what was expected and the steps, then shows it', async () => {
+    const api = mockApi({ ...ON, 'POST /api/gaps': { status: 201, body: bug }, 'GET /api/gaps/r1': { body: bug } })
+    renderApp('/report?kind=bug')
+    await userEvent.type(await screen.findByLabelText('Title'), 'Saving a job fails')
+    await userEvent.type(screen.getByLabelText('What happened'), 'An error toast')
+    await userEvent.type(screen.getByLabelText('What you expected'), 'The job is saved')
+    await userEvent.type(screen.getByLabelText(/Steps to reproduce/), '1. Open a job')
+    await userEvent.click(screen.getByRole('button', { name: 'Send report' }))
+    await waitFor(() => expect(location()).toBe('/reports/r1'))
+    expect(api.calls.find((c) => c.method === 'POST')?.body).toEqual({
+      kind: 'bug',
+      title: 'Saving a job fails',
+      happened: 'An error toast',
+      expected: 'The job is saved',
+      steps: '1. Open a job',
+    })
+    expect(await screen.findByRole('heading', { name: 'Saving a job fails' })).toBeTruthy()
+    expect(screen.getByText('The job is saved')).toBeTruthy()
+  })
+
+  it('asks a feature request for the problem, the solution and more context', async () => {
+    const api = mockApi({ ...ON, 'POST /api/gaps': { status: 201, body: { ...bug, kind: 'feature' } }, 'GET /api/gaps/r1': { body: bug } })
+    renderApp('/report')
+    await userEvent.click(await screen.findByRole('radio', { name: 'Feature request' }))
+    expect(screen.queryByLabelText('What happened')).toBeNull()
+    await userEvent.type(screen.getByLabelText('Title'), 'Export to CSV')
+    await userEvent.type(screen.getByLabelText('The problem'), 'I copy rows by hand')
+    await userEvent.type(screen.getByLabelText(/Proposed solution/), 'A CSV button')
+    await userEvent.click(screen.getByRole('button', { name: 'Send report' }))
+    await waitFor(() => expect(api.count('POST', '/api/gaps')).toBe(1))
+    expect(api.calls.find((c) => c.method === 'POST')?.body).toEqual({ kind: 'feature', title: 'Export to CSV', problem: 'I copy rows by hand', solution: 'A CSV button' })
+  })
+
+  it("shows the server's words next to the field it refused", async () => {
+    mockApi({
+      ...ON,
+      'POST /api/gaps': { status: 422, body: { title: 'Check the form.', errors: [{ location: 'body.expected', message: 'Fill this in.' }] } },
+    })
+    renderApp('/report?kind=bug')
+    await userEvent.type(await screen.findByLabelText('Title'), 'Saving fails')
+    await userEvent.type(screen.getByLabelText('What happened'), 'An error')
+    await userEvent.type(screen.getByLabelText('What you expected'), ' ')
+    await userEvent.click(screen.getByRole('button', { name: 'Send report' }))
+    expect(await screen.findByText('Fill this in.')).toBeTruthy()
+    expect(screen.getByLabelText('What you expected').getAttribute('aria-invalid')).toBe('true')
+  })
+
+  it('lists the reports the person sent, each linking to its page', async () => {
+    mockApi({ ...ON, 'GET /api/gaps': { body: [bug, { ...bug, id: 'r2', kind: 'feature', title: 'Export to CSV' }] } })
+    renderApp('/reports')
+    const link = await screen.findByRole('link', { name: 'Export to CSV' })
+    expect(link.getAttribute('href')).toBe('/reports/r2')
+    expect(screen.getByRole('link', { name: 'Saving a job fails' }).getAttribute('href')).toBe('/reports/r1')
+  })
+
+  it('says so on the form when Report a gap is off', async () => {
+    mockApi({ 'GET /api/me': { body: me }, 'GET /api/gaps/status': { body: { enabled: false } } })
+    renderApp('/report')
+    expect(await screen.findByText('Reporting a gap is off on this platform.')).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Send report' })).toBeNull()
+  })
+})

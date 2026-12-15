@@ -303,6 +303,17 @@ const (
 
 	MsgMemoryDeleteSessionOnly MessageCode = "MemoryDeleteSessionOnly"
 
+	// Report a gap (gapReports).
+	MsgGapReportsOff        MessageCode = "GapReportsOff"
+	MsgGapReportNotFound    MessageCode = "GapReportNotFound"
+	MsgGapReportSessionOnly MessageCode = "GapReportSessionOnly"
+	MsgGapReportTooMany     MessageCode = "GapReportTooMany" // arg: the most reports one person may send in a day
+	MsgGapKindInvalid       MessageCode = "GapKindInvalid"
+	MsgGapTitleInvalid      MessageCode = "GapTitleInvalid" // arg: the most characters a title may have
+	MsgGapFieldMissing      MessageCode = "GapFieldMissing"
+	MsgGapFieldNotForKind   MessageCode = "GapFieldNotForKind"
+	MsgGapFieldTooLong      MessageCode = "GapFieldTooLong" // arg: the most characters the field may have
+
 	// Secrets.
 	MsgSecretNotFound         MessageCode = "SecretNotFound"
 	MsgSecretNameInvalid      MessageCode = "SecretNameInvalid"
@@ -796,6 +807,16 @@ var messages = map[MessageCode]string{
 	MsgMemoryNotFound:    "No memory with that id.",
 
 	MsgMemoryDeleteSessionOnly: "Only you, signed in in the browser, can delete a memory. No API token can, not even an agent's own.",
+
+	MsgGapReportsOff:        "Reporting a gap is off on this platform.",
+	MsgGapReportNotFound:    "No report with that id.",
+	MsgGapReportSessionOnly: "Only you, signed in in the browser, can send a report. No API token can.",
+	MsgGapReportTooMany:     "You sent %d reports in the last day. Send this one tomorrow.",
+	MsgGapKindInvalid:       "Choose Bug or Feature request.",
+	MsgGapTitleInvalid:      "Give the report a title of at most %d characters.",
+	MsgGapFieldMissing:      "Fill this in.",
+	MsgGapFieldNotForKind:   "This is not part of this kind of report.",
+	MsgGapFieldTooLong:      "At most %d characters.",
 
 	MsgSecretNotFound:         "No secret with that name.",
 	MsgSecretNameInvalid:      "Use a name of up to 100 letters, digits and underscores that does not start with a digit, such as OPENAI_API_KEY.",

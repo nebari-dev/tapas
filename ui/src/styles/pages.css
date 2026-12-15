@@ -1199,3 +1199,8 @@ form[aria-label="Chat models"]{display:grid;gap:16px}
 .rg-constant{color:var(--code-token-constant)}
 .rg-function{color:var(--code-token-function)}
 .rg-keyword{color:var(--code-token-keyword)}
+
+/* Report a gap: a sent report's fields, label over text as written. */
+.gap-fields{display:grid;gap:16px;margin:0}
+.gap-fields dt{font-weight:600}
+.gap-fields dd{margin:4px 0 0;white-space:pre-wrap;overflow-wrap:anywhere;color:var(--text-2)}

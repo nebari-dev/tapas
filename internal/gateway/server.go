@@ -52,6 +52,7 @@ import (
 	"github.com/nebari-dev/javo/internal/gateway/clusterview"
 	gwconnectors "github.com/nebari-dev/javo/internal/gateway/connectors"
 	"github.com/nebari-dev/javo/internal/gateway/environments"
+	"github.com/nebari-dev/javo/internal/gateway/gaps"
 	"github.com/nebari-dev/javo/internal/gateway/hooks"
 	"github.com/nebari-dev/javo/internal/gateway/jobs"
 	"github.com/nebari-dev/javo/internal/gateway/memories"
@@ -255,6 +256,9 @@ type Config struct {
 	// AgentModel as its owner while its template allows it (modelAccess)
 	// and its owner turned it on (App.ModelAccess).
 	AppModels bool
+	// GapReports is gapReports.enabled: people report bugs and ask for
+	// features at /api/gaps. Off, those routes answer 404.
+	GapReports bool
 	// Memories serves a person's memories at /api/memories; nil registers the
 	// routes with memory off, so they answer 404 and say so.
 	Memories *memories.API
@@ -446,6 +450,7 @@ func NewServer(cfg Config) *Server {
 	})
 	ws.Register(api)
 	(&secrets.API{DB: cfg.Store, Roles: cfg.Roles}).Register(api)
+	(&gaps.API{DB: cfg.Store, Off: !cfg.GapReports, Now: now}).Register(api)
 	if cfg.Memories != nil {
 		cfg.Memories.Register(api)
 	} else {

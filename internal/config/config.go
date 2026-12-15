@@ -62,6 +62,9 @@ type Platform struct {
 	Connectors ConnectorsCfg `json:"connectors"`
 	// Chat is the chat with pi that Home opens on (/api/chat); on by default.
 	Chat ChatCfg `json:"chat"`
+	// GapReports lets people report a bug or ask for a feature from inside
+	// Tapas (/api/gaps); off by default.
+	GapReports GapReportsCfg `json:"gapReports"`
 	// Agents configures what coding-agent apps may be allowed to do.
 	Agents AgentsCfg `json:"agents"`
 	// Thumbnails lets owners give their apps' cards a picture; off by default.
@@ -586,6 +589,12 @@ func (c ChatCfg) IsEnabled() bool { return c.Enabled == nil || *c.Enabled }
 
 // StartsOnHome reports whether Home starts a stopped chat app.
 func (c ChatCfg) StartsOnHome() bool { return c.StartOnHome == nil || *c.StartOnHome }
+
+// GapReportsCfg configures Report a gap. Off by default: the routes under
+// /api/gaps answer 404 and the UI offers no form.
+type GapReportsCfg struct {
+	Enabled bool `json:"enabled"`
+}
 
 // AgentsCfg configures coding-agent apps (templates of category agents).
 type AgentsCfg struct {

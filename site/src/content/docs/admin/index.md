@@ -23,6 +23,7 @@ Tapas is configured through the values of its Helm chart (the Docker Compose ins
 - [Package mirror](/admin/environments-mirror/) (optional): install environments through a mirror in the cluster.
 - [Memory](/admin/memory/) (optional): keep memory for agents with the mem0 pack.
 - [App thumbnails](/admin/thumbnails/) (optional).
+- [Report a gap](/admin/gap-reports/) (optional): people report bugs and ask for features from inside Tapas.
 - [Branding](/admin/branding/): your own name, logo, favicon and accent colour.
 - [Upgrades](/admin/upgrades/).
 
