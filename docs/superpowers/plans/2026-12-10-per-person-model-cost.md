@@ -1476,7 +1476,7 @@ Why (Slice 1 C3, user decision 2026-12-10): OpenMeter v1.0.0-beta.234 creates me
 - Modify: this plan's Journeys block
 
 - [x] **Step 1:** Walk every Journeys row with the `definition-of-done-journeys` verification gate; re-run any whose evidence is older than the last deploy; journey 4's narrated half waits for #133 and says so.
-- [x] **Step 2:** Draft follow-up issues and show them to the user: per-person in-flight cap (review F6); carry the person's identity through mem0 (Q32); a person's own breakdown in Tapas (Goal 13); moving the identities record to a database past about 5,000 people (Q55). Open them only after the user approves. Filed 2026-12-15 under #345: #346, #347, #348, nebari-dev/llm-serving-pack#410, #411, #412, plus the Slice 33 and 34 findings #329, #330 and nebari-dev/llm-serving-pack#407, #408, #409.
+- [x] **Step 2:** Draft follow-up issues and show them to the user: per-person in-flight cap (review F6); carry the person's identity through mem0 (Q32); a person's own breakdown in Tapas (Goal 13); moving the identities record to a database past about 5,000 people (Q55). Open them only after the user approves. Filed 2026-12-15 under #345: #346, #347, #348, nebari-dev/llm-serving-pack#410, nebari-dev/llm-serving-pack#411, nebari-dev/llm-serving-pack#412, plus the Slice 33 and 34 findings #329, #330, nebari-dev/llm-serving-pack#407, nebari-dev/llm-serving-pack#408 and nebari-dev/llm-serving-pack#409.
 - [x] **Step 3: Commit** `docs: evidence for per-person model cost`.
 
 **Checkpoint (controller, after the last task; implementers ignore):** run validation, paste evidence, open PR(s), STOP for go-ahead.
