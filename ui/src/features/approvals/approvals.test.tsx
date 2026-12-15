@@ -246,7 +246,10 @@ describe('Approvals inbox', () => {
     await screen.findByRole('article', { name: 'Restart the Report builder app?' })
     await userEvent.click(screen.getByRole('button', { name: 'Approve 2 routine requests' }))
     const dialog = await screen.findByRole('alertdialog', { name: 'Approve 2 routine requests?' })
+    // Each request shows what it sends, as its card does.
     expect(within(dialog).getAllByText('Let Pi run send_message in Gmail?')).toHaveLength(2)
+    expect(within(dialog).getByText('"Notes from the sync"')).toBeTruthy()
+    expect(within(dialog).getByText('"Your action items"')).toBeTruthy()
     expect(calls.count('POST', '/api/plans/m1/approve')).toBe(0)
     await userEvent.click(within(dialog).getByRole('button', { name: 'Approve 2' }))
     await waitFor(() => expect(calls.count('POST', '/api/plans/m2/approve')).toBe(1))
