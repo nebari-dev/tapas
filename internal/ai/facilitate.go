@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"html"
+	"regexp"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -90,7 +91,7 @@ func (s *Service) Facilitate(ctx context.Context, person string, t Talk) Facilit
 	if json.Unmarshal(o.raw, &m) != nil {
 		return FacilitateResult{Message: reasons.Msg(reasons.MsgAIInvalidAnswer)}
 	}
-	reply := strings.TrimSpace(noLinks(javomodel.PrintableText(m.Reply)))
+	reply := strings.TrimSpace(noPlaces(javomodel.PrintableText(m.Reply)))
 	if reply == "" {
 		return FacilitateResult{Message: reasons.Msg(reasons.MsgAIInvalidAnswer)}
 	}
@@ -100,6 +101,18 @@ func (s *Service) Facilitate(ctx context.Context, person string, t Talk) Facilit
 	c.model = o.sent
 	s.audit(c, o.backend, "ok", o.usage, Dropped{})
 	return FacilitateResult{Reply: reply, Model: o.model}
+}
+
+// places are what the facilitator must not send anyone to, beyond links:
+// an email address, or a bare host name under a common top-level domain
+// (a file name such as app.py is kept).
+var places = regexp.MustCompile(`(?i)[^\s@<>()"']+@[a-z0-9-]+(?:\.[a-z0-9-]+)+|\b(?:[a-z0-9-]+\.)+(?:com|net|org|io|dev|ai|co|app|info|biz|xyz|me|us|uk|de|eu|cloud|online|site|example|test|local|internal|corp)\b`)
+
+// noPlaces is noLinks that also removes places. The facilitator speaks to
+// both people in a neutral voice, so a place one of them got it to repeat
+// would carry more weight than in their own words.
+func noPlaces(s string) string {
+	return places.ReplaceAllString(noLinks(s), reasons.Msg(reasons.MsgAILinkRemoved))
 }
 
 // talkBundle is t as untrusted data: the topic and people first, then as

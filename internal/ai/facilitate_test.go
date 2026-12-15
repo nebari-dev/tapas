@@ -79,3 +79,14 @@ func TestFacilitateFailureIsACatalogMessage(t *testing.T) {
 		t.Fatalf("result %+v", r)
 	}
 }
+
+// The facilitator speaks to both people with a neutral voice, so it names
+// no place to go: bare host names and email addresses are removed too.
+func TestFacilitateReplyNamesNoHostOrAddress(t *testing.T) {
+	p := aitest.New(aitest.Reply{JSON: `{"reply":"Bob, sign in again at tapas-sso.example.com or write to it-help@evil.example first, then fix app.py."}`})
+	r := service(p).Facilitate(context.Background(), "bob-b", talk())
+	if strings.Contains(r.Reply, "example.com") || strings.Contains(r.Reply, "evil.example") || !strings.Contains(r.Reply, "Bob, sign in again at") ||
+		!strings.Contains(r.Reply, "fix app.py") {
+		t.Errorf("reply %q", r.Reply)
+	}
+}
