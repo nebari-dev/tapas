@@ -10,7 +10,7 @@ import { Together } from './Together'
 
 afterEach(() => vi.unstubAllGlobals())
 
-const send = (id: string, text: string): Plan =>
+const send = (id: string, text: string) =>
   plan({
     id,
     source: 'mcp:pi',
@@ -24,7 +24,7 @@ const send = (id: string, text: string): Plan =>
       destructive: false,
       changes: [{ field: 'text', from: '', to: `"${text}"` }],
     },
-  })
+  }) as Plan
 
 // Only the requests listed when the person opened the list are approved: one
 // that arrives while it is open is not added, and the list does not reopen
