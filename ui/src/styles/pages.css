@@ -1196,15 +1196,15 @@ form[aria-label="Chat models"]{display:grid;gap:16px}
 .rg-keyword{color:var(--code-token-keyword)}
 
 /* Workflows: the person's jobs and Discover as cards, each with a small tilted preview peeking from its corner. */
-.wf-head{display:flex;align-items:center;gap:12px;margin-bottom:20px}
-.wf-head>div{flex:1;min-width:0}
-.wf-head h1{margin:0 0 6px;font-size:var(--fs-section);line-height:32px;color:var(--text)}
-.wf-head p{margin:0;color:var(--text-3)}
-.wf-bar{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:42px;margin-bottom:20px}
-.wf-bar>p:not(.sr-only){margin:0;min-width:0;overflow-wrap:anywhere;color:var(--text-2)}
-.wf-bar .tablist{gap:8px;margin:0;border-color:var(--border-subtle)}
-.wf-bar .tablist button{padding:10px 12px;line-height:20px}
-.wf-bar .tablist button.on{color:var(--accent-text);border-bottom-color:var(--border-brand)}
+.page-top{display:flex;align-items:center;gap:12px;margin-bottom:20px}
+.page-top>div{flex:1;min-width:0}
+.page-top h1{margin:0 0 6px;font-size:var(--fs-section);line-height:32px;color:var(--text)}
+.page-top p{margin:0;color:var(--text-3)}
+.page-bar{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:42px;margin-bottom:20px}
+.page-bar>p:not(.sr-only){margin:0;min-width:0;overflow-wrap:anywhere;color:var(--text-2)}
+.page-bar .tablist{gap:8px;margin:0;border-color:var(--border-subtle)}
+.page-bar .tablist button{padding:10px 12px;line-height:20px}
+.page-bar .tablist button.on{color:var(--accent-text);border-bottom-color:var(--border-brand)}
 .wf-search{display:flex;align-items:center;gap:8px;flex:0 1 320px;min-width:0;height:38px;margin-left:auto;padding:0 12px;border:1px solid var(--border);border-radius:var(--radius-lg);background:var(--surface);color:var(--text-3)}
 .wf-search:focus-within{border-color:var(--tone-blue)}
 .wf-search svg{flex:none}
@@ -1295,6 +1295,22 @@ form[aria-label="Chat models"]{display:grid;gap:16px}
   .wf-feat:is(:hover,:focus-within) .wf-use{opacity:1}
 }
 @media (max-width:760px){
-  .wf-head,.wf-bar{flex-wrap:wrap}
-  .wf-head>div,.wf-search{flex:1 0 100%}
+  .page-top,.page-bar{flex-wrap:wrap}
+  .page-top>div,.wf-search{flex:1 0 100%}
 }
+
+/* Apps and Approvals share the Workflows page's look: borderless cards and small headings. Only those
+   pages have .quiet, so an approval in the chat or on an app's page keeps its border. */
+.section.quiet{margin-top:32px}
+.page-top+.section.quiet,.page-bar+.section.quiet{margin-top:0}
+.quiet .section-head h2{font-size:var(--fs-md);line-height:24px}
+.quiet h2.part-title{gap:8px}
+.quiet h2.part-title>.part-icon{width:16px;height:16px}
+.quiet .card{border:0;background:var(--chrome);box-shadow:none}
+.quiet .grid{gap:14px}
+.quiet .acard h3{font-size:var(--fs-sm);font-weight:500;line-height:20px}
+.quiet .acard:hover{transform:none;box-shadow:none}
+.quiet .sample-card:hover{background:var(--idle-soft)}
+.quiet .sample-card b,.quiet .attn-name{font-weight:500}
+.quiet .rq h2{font-size:var(--fs-md);line-height:24px}
+.quiet .who{background:none}

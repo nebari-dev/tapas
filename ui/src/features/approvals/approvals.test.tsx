@@ -274,6 +274,7 @@ describe('Approvals inbox', () => {
     mockApi({ 'GET /api/me': { body: me }, 'GET /api/plans': { body: [] } })
     renderApp('/approvals')
     expect(await screen.findByRole('heading', { name: 'No approvals waiting' })).toBeTruthy()
+    expect(screen.getByText('What agents want to do with your apps, jobs and secrets. Nothing happens until you decide.')).toBeTruthy()
     expect(screen.getByText('Agents ask here before they use your secrets or start, stop, restart, resize or delete an app.')).toBeTruthy()
     expect(screen.getByText("Can't be undone")).toBeTruthy()
     expect(screen.getByRole('link', { name: 'Approvals' })).toBeTruthy()

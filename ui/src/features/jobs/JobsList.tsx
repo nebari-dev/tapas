@@ -156,7 +156,7 @@ export function JobsList() {
 
   return (
     <>
-      <div className="wf-head">
+      <div className="page-top">
         <div>
           <h1>Workflows</h1>
           <p>Things that run in the background and do work for you, on a schedule or whenever you ask.</p>
@@ -167,7 +167,7 @@ export function JobsList() {
         </Link>
       </div>
 
-      <div className="wf-bar">
+      <div className="page-bar">
         {/* Kept on the page while there is no search, so a screen reader hears the count when it comes. */}
         <p role="status" className={asked ? undefined : 'sr-only'}>
           {asked && `${hits === 0 ? 'No workflows match' : hits === 1 ? '1 workflow matches' : `${hits} workflows match`} “${asked}”`}
