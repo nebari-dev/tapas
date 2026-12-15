@@ -14,6 +14,11 @@
 // message to the app are ignored, as is an event id seen before (a retry
 // or a replay).
 //
+// The message then runs as that person, exactly as one they type in the
+// browser's chat: in their own chat app, with the groups of their last
+// sign-in and never an admin's roles. A change the agent proposes becomes
+// a plan they approve in the browser; nothing in Slack approves.
+//
 // The endpoint sits outside /api, so no session, origin or token check
 // applies: the signature is the credential. It answers Slack at once and
 // does the work afterwards.
@@ -37,6 +42,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/nebari-dev/javo/internal/config"
 	"github.com/nebari-dev/javo/internal/gateway/problem"
 	"github.com/nebari-dev/javo/internal/reasons"
 	"github.com/nebari-dev/javo/internal/store"
@@ -55,9 +61,9 @@ const maxBody = 1 << 20
 // workTimeout bounds the work for one message after Slack was answered.
 const workTimeout = 15 * time.Minute
 
-// Message is a direct message to the app from a person it maps to.
+// Message is a direct message to the app.
 type Message struct {
-	// Person is the name of the Tapas person who sent it.
+	// Person is the name of the Tapas person who sent it, once known.
 	Person string
 	// Channel is the direct message channel and ThreadTS the thread the
 	// answer goes in: the message's own, or the thread it was sent in.
@@ -83,9 +89,13 @@ type Config struct {
 	// Product is the name people know Tapas by (branding.name).
 	Product string
 	DB      *store.Store
-	// Run does what a mapped person asked, after Slack was answered; nil
-	// does nothing.
-	Run func(ctx context.Context, m Message)
+	// Roles binds groups to roles, for whether the sender may use the
+	// Slack connector.
+	Roles config.Roles
+	// Persons makes the context a sender's message runs in, and Chat runs
+	// it in their own chat. Both are required when Enabled.
+	Persons Persons
+	Chat    Asker
 	// SlackAPI is Slack's Web API; "" is https://slack.com/api.
 	SlackAPI string
 	// HTTP reaches Slack; nil is a client of its own.
@@ -154,7 +164,7 @@ var (
 // then answers url_verification, or takes a direct message and answers
 // 200 before doing its work.
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	if !h.c.Enabled || len(h.c.SigningSecret) == 0 {
+	if !h.c.Enabled || len(h.c.SigningSecret) == 0 || h.c.Persons == nil || h.c.Chat == nil {
 		problem.Write(w, http.StatusNotFound, reasons.Msg(reasons.MsgNoSuchAddress))
 		return
 	}
@@ -277,10 +287,10 @@ func unescape(s string) string {
 	return strings.NewReplacer("&lt;", "<", "&gt;", ">", "&amp;", "&").Replace(s)
 }
 
-// handle finds who sent m, as the Slack user user, and has Run do what they
-// asked; anyone it does not find is told how to connect.
+// handle finds who sent m, as the Slack user user, and runs what they
+// asked as them; anyone it does not find is told how to connect.
 func (h *Handler) handle(ctx context.Context, m Message, user string) {
-	person, err := h.sender(ctx, user)
+	c, person, err := h.sender(ctx, user)
 	switch {
 	case errors.Is(err, errUnmapped):
 		h.reply(ctx, m, connectFirst(h.c.Product, h.c.PublicURL))
@@ -293,9 +303,7 @@ func (h *Handler) handle(ctx context.Context, m Message, user string) {
 		return
 	}
 	m.Person = person
-	if h.c.Run != nil {
-		h.c.Run(ctx, m)
-	}
+	h.turn(ctx, c, m)
 }
 
 var (
@@ -303,30 +311,30 @@ var (
 	errAmbiguous = errors.New("slackbot: more than one person connected this Slack account")
 )
 
-// sender is the person whose active connection to the Slack connector was
-// made with the Slack account (TeamID, user).
-func (h *Handler) sender(ctx context.Context, user string) (string, error) {
+// sender is the Slack connector and the person whose active connection to
+// it was made with the Slack account (TeamID, user).
+func (h *Handler) sender(ctx context.Context, user string) (store.Connector, string, error) {
 	c, err := h.c.DB.Connectors().BySlug(ctx, h.c.Connector)
 	switch {
 	case errors.Is(err, store.ErrNotFound):
-		return "", errUnmapped
+		return c, "", errUnmapped
 	case err != nil:
-		return "", err
+		return c, "", err
 	case !c.Enabled, !slackSignIn(c):
-		return "", errUnmapped
+		return c, "", errUnmapped
 	}
 	rows, err := h.c.DB.ConnectorConnections().ForAccount(ctx, c.ID, h.c.TeamID, user)
 	// A token is only ever good for the address it was issued for.
 	rows = slices.DeleteFunc(rows, func(r store.ConnectorConnection) bool { return r.Resource != c.URL })
 	switch {
 	case err != nil:
-		return "", err
+		return c, "", err
 	case len(rows) == 0:
-		return "", errUnmapped
+		return c, "", errUnmapped
 	case len(rows) > 1:
-		return "", errAmbiguous
+		return c, "", errAmbiguous
 	}
-	return rows[0].Subject, nil
+	return c, rows[0].Subject, nil
 }
 
 // slackSignIn reports whether people sign in to c at Slack's own token

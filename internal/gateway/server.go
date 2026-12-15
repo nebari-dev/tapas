@@ -189,8 +189,8 @@ type Config struct {
 	// The API docs page reads UIDir only.
 	UI fs.FS
 	// Slack is the Slack app's events endpoint (slack.enabled and its
-	// secrets); its zero value answers 404. Its store, links and name are
-	// the gateway's.
+	// secrets); its zero value answers 404. Its store, links, name, roles,
+	// people and chat are the gateway's.
 	Slack slackbot.Config
 	// Branding is the install's name, logo, favicon and accent, from
 	// branding.Load; nil shows the built-in look.
@@ -472,11 +472,12 @@ func NewServer(cfg Config) *Server {
 	if cfg.Homes != nil {
 		chatHomes = cfg.Homes
 	}
-	(&chat.API{
+	chatAPI := &chat.API{
 		DB: cfg.Store, Off: cfg.ChatOff, StartOnHome: cfg.ChatStartOnHome, Roles: cfg.Roles, Addr: chatAddr, Activity: cfg.Activity, Streams: logStreams, Models: cfg.Agent.Models,
 		Homes: chatHomes, Usage: cfg.Usage, Namespaces: nss, UploadLimit: cfg.ChatUploadBytes, UploadReadTimeout: limits.UploadReadTimeout.Duration,
 		RequestCap: requestCap(cfg.AgentModel), Frames: framesOn(cfg),
-	}).Register(api)
+	}
+	chatAPI.Register(api)
 	st := &storage.API{
 		DB: cfg.Store, Spec: cfg.Storage, Cluster: cfg.Cluster, Sizes: cfg.Sizes, Namespaces: nss, Roles: cfg.Roles,
 		Usage: cfg.Usage, Groups: cfg.Groups, Now: now, Upload: files.UploadLimits{Bytes: limits.UploadBytes, Entries: limits.UploadFiles}, UploadReadTimeout: limits.UploadReadTimeout.Duration,
@@ -501,6 +502,9 @@ func NewServer(cfg Config) *Server {
 
 	slack := cfg.Slack
 	slack.DB, slack.PublicURL, slack.Product = cfg.Store, cfg.MCP.PublicURL, cfg.Branding.Name()
+	// A sender's message runs as them, as a personal token of theirs does,
+	// in their own chat: the browser's path.
+	slack.Roles, slack.Persons, slack.Chat = cfg.Roles, a, chatAPI
 	mux.Handle("POST "+slackbot.Route, slackbot.New(slack))
 	if cfg.CodeHosts != nil {
 		mux.Handle("POST "+hooks.Route, &hooks.Receiver{

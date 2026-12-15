@@ -1,0 +1,120 @@
+package chat
+
+import (
+	"bufio"
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"net/http"
+	"regexp"
+	"slices"
+	"strings"
+	"unicode/utf8"
+
+	"github.com/nebari-dev/javo/internal/chatbridge"
+	"github.com/nebari-dev/javo/internal/gateway/problem"
+	"github.com/nebari-dev/javo/internal/reasons"
+)
+
+// Answer is a reply read to its end.
+type Answer struct {
+	// Text is the reply's text, each text part a paragraph.
+	Text string
+	// Plans are the plans the reply's tool calls wait on, in the order
+	// seen: changes the person approves in the browser.
+	Plans []string
+	// Error is what the reply's error said, when it ended with one.
+	Error string
+}
+
+// ErrReplyBroken is a reply whose stream ended before its finish.
+var ErrReplyBroken = errors.New("chat: the reply broke off")
+
+// Ask sends text to the conversation id of the caller's own chat app, as
+// sending a message in the browser does (the same checks, the same app,
+// the caller's own), and reads the reply to its end. onPlan, when set,
+// hears of each plan the reply waits on as soon as it is seen. ctx bounds
+// the whole reply.
+func (a *API) Ask(ctx context.Context, id, text string, onPlan func(id string)) (Answer, error) {
+	if !chatbridge.ValidID(id) || strings.TrimSpace(text) == "" || utf8.RuneCountInString(text) > chatbridge.MaxMessage {
+		return Answer{}, problem.FieldError("text", reasons.MsgChatMessageInvalid, chatbridge.MaxMessage)
+	}
+	if err := checkText(text); err != nil {
+		return Answer{}, err
+	}
+	t, resp, err := a.deliver(ctx, id, chatbridge.SendBody{Text: text})
+	if err != nil {
+		return Answer{}, err
+	}
+	defer resp.Body.Close()
+	if !strings.HasPrefix(resp.Header.Get("Content-Type"), "text/event-stream") {
+		a.Log.Warn("chat app answered without a stream", "app", t.app.ID)
+		return Answer{}, chatProblem(http.StatusBadGateway, reasons.MsgChatUnavailable)
+	}
+	if a.Activity != nil {
+		defer a.Activity.Open(t.app.ID)()
+	}
+	return collect(resp.Body, onPlan)
+}
+
+// planID is a plan id a reply may name: the chat app is not trusted to
+// send one that is safe in a link.
+var planID = regexp.MustCompile(`^[A-Za-z0-9_-]{1,64}$`)
+
+// collect reads a reply's stream from r to its end.
+func collect(r io.Reader, onPlan func(string)) (Answer, error) {
+	var out Answer
+	var text strings.Builder
+	parts := 0
+	br := bufio.NewReaderSize(r, 64<<10)
+	for {
+		data, err := readEvent(br)
+		if err != nil || data == "[DONE]" {
+			out.Text = strings.TrimSpace(text.String())
+			return out, ErrReplyBroken
+		}
+		var c struct {
+			Type         string `json:"type"`
+			Delta        string `json:"delta"`
+			ErrorText    string `json:"errorText"`
+			ToolMetadata struct {
+				Tapas struct {
+					Kind   string `json:"kind"`
+					PlanID string `json:"planId"`
+				} `json:"tapas"`
+			} `json:"toolMetadata"`
+		}
+		if json.Unmarshal([]byte(data), &c) != nil {
+			continue
+		}
+		switch c.Type {
+		case "text-start":
+			if parts > 0 {
+				text.WriteString("\n\n")
+			}
+			parts++
+		case "text-delta":
+			if parts == 0 {
+				parts++
+			}
+			text.WriteString(c.Delta)
+		case "tool-output-available", "tool-output-error":
+			m := c.ToolMetadata.Tapas
+			if m.Kind == chatbridge.MarkApproval && planID.MatchString(m.PlanID) && !slices.Contains(out.Plans, m.PlanID) {
+				out.Plans = append(out.Plans, m.PlanID)
+				if onPlan != nil {
+					onPlan(m.PlanID)
+				}
+			}
+		case "error":
+			out.Error = c.ErrorText
+		case "finish":
+			out.Text = strings.TrimSpace(text.String())
+			if out.Error != "" {
+				return out, errors.New("chat: the reply ended with an error")
+			}
+			return out, nil
+		}
+	}
+}
