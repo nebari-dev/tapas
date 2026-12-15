@@ -12,6 +12,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -20,6 +21,7 @@ import (
 
 	"github.com/nebari-dev/javo/internal/gateway/authn"
 	"github.com/nebari-dev/javo/internal/gateway/problem"
+	"github.com/nebari-dev/javo/internal/gateway/ratelimit"
 	"github.com/nebari-dev/javo/internal/model"
 	"github.com/nebari-dev/javo/internal/reasons"
 	"github.com/nebari-dev/javo/internal/store"
@@ -27,6 +29,13 @@ import (
 
 // Route is where the talks API lives.
 const Route = "/api/talks"
+
+// StartBurst talks a person may start at once, then one per startEvery, so
+// nobody can flood others with invitations.
+const (
+	StartBurst = 10
+	startEvery = 10 * time.Minute
+)
 
 // Bounds of what a person writes.
 const (
@@ -47,6 +56,8 @@ type API struct {
 	On bool
 	// Now is the clock; nil is time.Now.
 	Now func() time.Time
+
+	starts *ratelimit.Buckets
 }
 
 // TalkParty is one of a talk's two people.
@@ -128,6 +139,7 @@ type messageOutput struct {
 
 // Register adds the talks routes.
 func (a *API) Register(api huma.API) {
+	a.starts = ratelimit.NewBuckets()
 	tags := []string{"talks"}
 	errs := []int{http.StatusForbidden, http.StatusNotFound}
 	huma.Register(api, huma.Operation{
@@ -136,7 +148,7 @@ func (a *API) Register(api huma.API) {
 	}, a.list)
 	huma.Register(api, huma.Operation{
 		OperationID: "startTalk", Method: http.MethodPost, Path: Route, DefaultStatus: http.StatusCreated,
-		Summary: "Start a talk with one other person", Tags: tags, Security: authn.SessionOnly, Errors: append(errs, http.StatusUnprocessableEntity),
+		Summary: "Start a talk with one other person", Tags: tags, Security: authn.SessionOnly, Errors: append(errs, http.StatusUnprocessableEntity, http.StatusTooManyRequests),
 	}, a.start)
 	huma.Register(api, huma.Operation{
 		OperationID: "getTalk", Method: http.MethodGet, Path: Route + "/{id}",
@@ -195,6 +207,10 @@ func (a *API) start(ctx context.Context, in *startInput) (*talkOutput, error) {
 	topic := strings.Join(strings.Fields(model.PrintableText(in.Body.Topic)), " ")
 	if topic == "" || utf8.RuneCountInString(topic) > maxTopicRunes {
 		return nil, problem.FieldError("topic", reasons.MsgInvalidRequest)
+	}
+	if wait, ok := a.starts.Take(ratelimit.Bucket{Key: me, Spec: ratelimit.Spec{Every: startEvery, Burst: StartBurst}}); !ok {
+		return nil, problem.New(http.StatusTooManyRequests, reasons.Msg(reasons.MsgTooManyTalks)).
+			WithHeader("Retry-After", strconv.Itoa(int(wait.Seconds())+1))
 	}
 	if in.Body.Invitee == me {
 		return nil, problem.FieldError("invitee", reasons.MsgTalkInviteeSelf)

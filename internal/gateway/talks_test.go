@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/nebari-dev/javo/internal/gateway/apitest"
+	"github.com/nebari-dev/javo/internal/gateway/talks"
 )
 
 type talkPartyJSON struct{ ID, DisplayName string }
@@ -145,4 +146,18 @@ func TestTalksOffByDefault(t *testing.T) {
 			t.Errorf("%s %s while off: %d %s", r.method, r.path, w.Code, w.Body)
 		}
 	}
+}
+
+// Nobody can flood others with invitations: starting talks is limited per
+// person.
+func TestTalksStartIsLimited(t *testing.T) {
+	f, alice, bob, _ := talksFixture(t, apitest.Options{})
+	for i := 0; i < talks.StartBurst; i++ {
+		startTalk(t, f, alice, apitest.PersonID("bob"), "Talk")
+	}
+	w := f.Do("POST", "/api/talks", `{"invitee":"`+apitest.PersonID("bob")+`","topic":"one too many"}`, alice)
+	if w.Code != http.StatusTooManyRequests || w.Header().Get("Retry-After") == "" {
+		t.Fatalf("start past the limit: %d %s", w.Code, w.Body)
+	}
+	startTalk(t, f, bob, apitest.PersonID("alice"), "Bob has his own limit")
 }
