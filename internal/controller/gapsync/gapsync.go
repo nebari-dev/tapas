@@ -1,13 +1,15 @@
 // Package gapsync files gap reports (Report a gap) as issues in the GitHub
-// repository the admin configured, with the platform's token. It runs in
-// the controller on the leader only, looking for new reports every
-// Interval, so no report is filed twice by two replicas. A report is filed
-// once: the issue's number and address are stored on it; a failure is
-// stored too and tried again after retryAfter.
+// repository the admin configured, and announces each in the admin's Slack
+// channel, with the platform's tokens. It runs in the controller on the
+// leader only, looking for new reports every Interval, so no report is
+// filed or announced twice by two replicas. Each step is done once: its
+// result is stored on the report; a failure is stored too and tried again
+// after retryAfter.
 //
 // An issue holds the report's own text and links back to the report and
-// its chats in Tapas. It never holds a chat's messages, a screenshot, or
-// the reporter's name or email: those stay behind Tapas's sign-in.
+// its chats in Tapas; a Slack message its kind, title and links. Neither
+// holds a chat's messages, a screenshot, or the reporter's name or email:
+// those stay behind Tapas's sign-in.
 package gapsync
 
 import (
@@ -18,6 +20,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/argoproj/notifications-engine/pkg/services"
 	"github.com/google/go-github/v93/github"
 	"sigs.k8s.io/controller-runtime/pkg/log"
 
@@ -46,6 +49,9 @@ type Config struct {
 	Store *store.Store
 	// GitHub is gapReports.github; no Repository files nothing.
 	GitHub config.GapGitHubCfg
+	// Slack is gapReports.slack; no Channel announces nothing. With a
+	// Repository, a report is announced once filed.
+	Slack config.GapSlackCfg
 	// PublicURL is where people reach Tapas, for the links in an issue.
 	PublicURL string
 	// Interval is how often to look; zero is DefaultInterval.
@@ -87,9 +93,18 @@ func (s *Syncer) Start(ctx context.Context) error {
 	}
 }
 
-// Sync files each report that waits for an issue. A report GitHub refuses
+// Sync files each report that waits for an issue, then announces each
+// that waits for its Slack message. A report GitHub or Slack refuses
 // records why and waits; an error of the database ends the pass.
 func (s *Syncer) Sync(ctx context.Context) error {
+	if err := s.file(ctx); err != nil {
+		return err
+	}
+	return s.announce(ctx)
+}
+
+// file files each report that waits for an issue.
+func (s *Syncer) file(ctx context.Context) error {
 	g := s.cfg.GitHub
 	if g.Repository == "" {
 		return nil
@@ -127,6 +142,56 @@ func (s *Syncer) Sync(ctx context.Context) error {
 		}
 	}
 	return nil
+}
+
+// announce posts one message in the Slack channel for each report that
+// waits for it: once filed, when issues are.
+func (s *Syncer) announce(ctx context.Context) error {
+	sl := s.cfg.Slack
+	if sl.Channel == "" {
+		return nil
+	}
+	now := s.cfg.Now()
+	reports, err := s.cfg.Store.GapReports().ToAnnounce(ctx, now.Add(-fileWithin), now.Add(-retryAfter), s.cfg.GitHub.Repository != "", batch)
+	if err != nil || len(reports) == 0 {
+		return err
+	}
+	b, err := os.ReadFile(sl.BotTokenFile)
+	if err != nil {
+		// The path is config; the error never holds the token.
+		return fmt.Errorf("gapReports.slack.botTokenFile: %w", err)
+	}
+	// notifications-engine's Slack service, as the failure notices use.
+	slack := services.NewSlackService(services.SlackOptions{Token: strings.TrimSpace(string(b)), ApiURL: sl.APIURL, DisableUnfurl: true})
+	for _, r := range reports {
+		err := slack.Send(services.Notification{Message: s.message(r)}, services.Destination{Service: "slack", Recipient: sl.Channel})
+		if err != nil {
+			log.FromContext(ctx).Error(err, "announcing a gap report", "report", r.ID)
+			if err := s.cfg.Store.GapReports().AnnounceFailed(ctx, r.ID, capped(err.Error()), now); err != nil {
+				return err
+			}
+			continue
+		}
+		if err := s.cfg.Store.GapReports().Announced(ctx, r.ID, now); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// slackText makes a reporter's text plain in a Slack message: no markup,
+// so no link and no <!channel>.
+var slackText = strings.NewReplacer("&", "&amp;", "<", "&lt;", ">", "&gt;").Replace
+
+// message is a report's Slack text: its kind and title, its issue when
+// filed, and the report in Tapas.
+func (s *Syncer) message(r store.GapReport) string {
+	report := strings.TrimSuffix(s.cfg.PublicURL, "/") + "/reports/" + r.ID
+	title := slackText(r.Title)
+	if r.IssueURL != "" {
+		return fmt.Sprintf("New %s: <%s|%s> (issue #%d). <%s|Open the report in Tapas>", strings.ToLower(kindNames[r.Kind]), r.IssueURL, title, r.IssueNumber, report)
+	}
+	return fmt.Sprintf("New %s: <%s|%s>", strings.ToLower(kindNames[r.Kind]), report, title)
 }
 
 // client is a GitHub client with the token read from its file now, so a

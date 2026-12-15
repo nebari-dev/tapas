@@ -73,3 +73,25 @@ func TestGapReportsRepositoryNeedsItsSecret(t *testing.T) {
 		t.Fatalf("render = %v\n%s", err, out)
 	}
 }
+
+// The Slack bot token comes from the same Secret, key slack-bot-token; a
+// channel with no token to post with is refused at render time.
+func TestGapReportsSlackTokenComesFromTheSecret(t *testing.T) {
+	t.Parallel()
+	out, err := render(t, "--set", "config.gapReports.enabled=true", "--set", "config.gapReports.slack.channel=C0123ABCD",
+		"--set", "controller.gapReportsSecret=javo-gap-reports")
+	if err != nil {
+		t.Fatalf("render: %v\n%s", err, out)
+	}
+	var cfg config.Platform
+	if err := yaml.Unmarshal([]byte(platformConfigMap(t, out).Data["config.yaml"]), &cfg); err != nil {
+		t.Fatal(err)
+	}
+	if got := cfg.GapReports.Slack.BotTokenFile; got != "/etc/javo-gap-reports/slack-bot-token" {
+		t.Fatalf("botTokenFile %q", got)
+	}
+	out, err = render(t, "--set", "config.gapReports.enabled=true", "--set", "config.gapReports.slack.channel=C0123ABCD")
+	if err == nil || !strings.Contains(out, "controller.gapReportsSecret") {
+		t.Fatalf("render = %v\n%s", err, out)
+	}
+}

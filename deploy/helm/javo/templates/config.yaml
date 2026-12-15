@@ -37,6 +37,15 @@ rendered as templates. */ -}}
 {{- $_ := set $gaps "github" $gh -}}
 {{- $_ := set $cfg "gapReports" $gaps -}}
 {{- end -}}
+{{- $slack := default (dict) $gaps.slack -}}
+{{- if and $gaps.enabled $slack.channel (not $slack.botTokenFile) -}}
+{{- if not .Values.controller.gapReportsSecret -}}
+{{- fail "config.gapReports.slack.channel needs controller.gapReportsSecret: a Secret with key slack-bot-token (the Slack app's xoxb- bot token, which may post in that channel)" -}}
+{{- end -}}
+{{- $_ := set $slack "botTokenFile" (printf "%s/slack-bot-token" (include "javo.gapReportsSecretDir" .)) -}}
+{{- $_ := set $gaps "slack" $slack -}}
+{{- $_ := set $cfg "gapReports" $gaps -}}
+{{- end -}}
 {{- $urls := include "javo.urls" . | fromJson -}}
 {{- if and $oidc (not $urls.uiHost) -}}
 {{- fail "config.auth.oidc needs the UI's host: set ingress.host or config.urls.uiHost (the sign-in redirect address is built from it, never from a request's Host header)" -}}

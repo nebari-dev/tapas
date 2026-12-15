@@ -250,6 +250,9 @@ type GapReport struct {
 	IssueUrl        string
 	IssueError      string
 	IssueTriedAt    dbtime.NullTime
+	SlackPostedAt   dbtime.NullTime
+	SlackError      string
+	SlackTriedAt    dbtime.NullTime
 }
 
 type GapReportChat struct {
