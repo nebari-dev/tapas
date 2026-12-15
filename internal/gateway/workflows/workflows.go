@@ -5,6 +5,7 @@ package workflows
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
@@ -35,13 +36,13 @@ type API struct {
 
 // Workflow is a published workflow; Versions is set on GET of one.
 type Workflow struct {
-	ID          string        `json:"id"`
-	Name        string        `json:"name"`
-	DisplayName string        `json:"displayName"`
-	Description string        `json:"description"`
-	Publisher   string        `json:"publisher" doc:"Identity name of the person who published it"`
-	Latest      int64         `json:"latest" doc:"The newest version"`
-	UpdatedAt   time.Time     `json:"updatedAt"`
+	ID          string                `json:"id"`
+	Name        string                `json:"name"`
+	DisplayName string                `json:"displayName"`
+	Description string                `json:"description"`
+	Publisher   string                `json:"publisher" doc:"Identity name of the person who published it"`
+	Latest      int64                 `json:"latest" doc:"The newest version"`
+	UpdatedAt   time.Time             `json:"updatedAt"`
 	Versions    []WorkflowVersionView `json:"versions,omitempty" doc:"Every version, newest first, without its file"`
 }
 
@@ -56,7 +57,7 @@ type WorkflowVersionView struct {
 	Kernel      string               `json:"kernel,omitempty"`
 	Command     []string             `json:"command,omitempty"`
 	Parameters  []model.JobParameter `json:"parameters,omitempty"`
-	Schedule    *WorkflowSchedule        `json:"schedule,omitempty" doc:"The publisher's schedule; an installed copy starts with it paused"`
+	Schedule    *WorkflowSchedule    `json:"schedule,omitempty" doc:"The publisher's schedule; an installed copy starts with it paused"`
 	SourceName  string               `json:"sourceName,omitempty" doc:"The file the version runs; empty for a command"`
 	Source      *string              `json:"source,omitempty" doc:"The file's content, on GET of one version"`
 }
@@ -156,6 +157,9 @@ func (a *API) publish(ctx context.Context, in *publishInput) (*workflowOutput, e
 	if err := authn.NoTokens(ctx); err != nil {
 		return nil, problem.New(http.StatusForbidden, reasons.Msg(reasons.MsgWorkflowSessionOnly))
 	}
+	if err := a.reader(ctx); err != nil {
+		return nil, err
+	}
 	u := authn.User(ctx)
 	job, err := a.DB.Jobs().GetByOwnerName(ctx, u.ID, in.Name)
 	switch {
@@ -167,8 +171,13 @@ func (a *API) publish(ctx context.Context, in *publishInput) (*workflowOutput, e
 	if d := authz.Decide(u, authz.RolesOf(u, a.Roles), authz.ActManageJob, authz.Object{Job: &job}); !d.Allowed || d.Via != "owner" {
 		return nil, problem.New(http.StatusNotFound, reasons.Msg(reasons.MsgJobNotFound))
 	}
-	if job.Spec.Environment != nil {
+	switch {
+	case job.Spec.Environment != nil:
 		return nil, problem.New(http.StatusUnprocessableEntity, reasons.Msg(reasons.MsgWorkflowEnvironment))
+	case job.MadeBy != "":
+		return nil, problem.New(http.StatusUnprocessableEntity, reasons.Msg(reasons.MsgWorkflowAgentMade))
+	case job.Spec.Template == model.BackupTemplate:
+		return nil, problem.New(http.StatusUnprocessableEntity, reasons.Msg(reasons.MsgWorkflowBackup))
 	}
 	v := model.WorkflowVersion{Spec: job.Spec, Notes: in.Body.Notes}
 	v.Spec.Env = nil
@@ -177,6 +186,11 @@ func (a *API) publish(ctx context.Context, in *publishInput) (*workflowOutput, e
 			return nil, err
 		}
 		v.SourceName = path.Base(p)
+		if path.Ext(v.SourceName) == ".ipynb" {
+			if v.Source, err = withoutOutputs(v.Source); err != nil {
+				return nil, problem.New(http.StatusUnprocessableEntity, reasons.Msg(reasons.MsgWorkflowNotebookInvalid))
+			}
+		}
 		v.Spec.Source.Path = v.SourceName
 	}
 	display := job.Spec.DisplayName
@@ -224,6 +238,31 @@ func (a *API) read(ctx context.Context, person, p string) ([]byte, error) {
 		return nil, tooLarge
 	}
 	return data, nil
+}
+
+// withoutOutputs is the notebook nb with every code cell's outputs and
+// execution count cleared: a run's outputs may hold data or printed tokens
+// of the publisher's. The code and every other field are kept.
+func withoutOutputs(nb []byte) ([]byte, error) {
+	var doc map[string]json.RawMessage
+	if err := json.Unmarshal(nb, &doc); err != nil {
+		return nil, err
+	}
+	var cells []map[string]json.RawMessage
+	if err := json.Unmarshal(doc["cells"], &cells); err != nil {
+		return nil, err
+	}
+	for _, c := range cells {
+		if string(c["cell_type"]) == `"code"` {
+			c["outputs"], c["execution_count"] = json.RawMessage(`[]`), json.RawMessage(`null`)
+		}
+	}
+	b, err := json.Marshal(cells)
+	if err != nil {
+		return nil, err
+	}
+	doc["cells"] = b
+	return json.Marshal(doc)
 }
 
 func (a *API) list(ctx context.Context, _ *struct{}) (*listOutput, error) {

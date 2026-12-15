@@ -511,12 +511,15 @@ const (
 	// only its owner, and only in a browser session.
 	MsgJobConnectorsSessionOnly MessageCode = "JobConnectorsSessionOnly"
 	// Sharing workflows (jobs.sharing, #319).
-	MsgWorkflowsOff           MessageCode = "WorkflowsOff"
-	MsgWorkflowSessionOnly    MessageCode = "WorkflowSessionOnly"
-	MsgWorkflowNotFound       MessageCode = "WorkflowNotFound"
-	MsgWorkflowEnvironment    MessageCode = "WorkflowEnvironment"
-	MsgWorkflowSourceTooLarge MessageCode = "WorkflowSourceTooLarge" // arg: the limit in bytes
-	MsgWorkflowSourceMissing  MessageCode = "WorkflowSourceMissing"  // arg: the path
+	MsgWorkflowsOff            MessageCode = "WorkflowsOff"
+	MsgWorkflowSessionOnly     MessageCode = "WorkflowSessionOnly"
+	MsgWorkflowNotFound        MessageCode = "WorkflowNotFound"
+	MsgWorkflowEnvironment     MessageCode = "WorkflowEnvironment"
+	MsgWorkflowSourceTooLarge  MessageCode = "WorkflowSourceTooLarge" // arg: the limit in bytes
+	MsgWorkflowSourceMissing   MessageCode = "WorkflowSourceMissing"  // arg: the path
+	MsgWorkflowAgentMade       MessageCode = "WorkflowAgentMade"
+	MsgWorkflowBackup          MessageCode = "WorkflowBackup"
+	MsgWorkflowNotebookInvalid MessageCode = "WorkflowNotebookInvalid"
 	// MsgJobRunValuesOwnerSession: a run with other parameter values of a
 	// job with a connector grant, by anyone but its owner in the browser
 	// (Q89).
@@ -989,6 +992,9 @@ var messages = map[MessageCode]string{
 	MsgWorkflowEnvironment:                "A job that runs in a pixi environment cannot be published yet. Publish a job that uses its template's own tools.",
 	MsgWorkflowSourceTooLarge:             "The job's file is too large to publish: at most %d bytes.",
 	MsgWorkflowSourceMissing:              "The job's file %s could not be read from your home folder. Check that it is still there.",
+	MsgWorkflowAgentMade:                  "A coding agent made or last changed what this job runs, so its runs are held to that agent's limits, which a copy would not be. Check the job's file and command, save the job yourself in the browser, then publish it.",
+	MsgWorkflowBackup:                     "The platform's backup job cannot be published.",
+	MsgWorkflowNotebookInvalid:            "The job's notebook could not be read as a notebook, so its outputs cannot be left out. Open it and save it again, then publish.",
 	MsgJobConnectorsOwnerOnly:             "Only the job's owner can remove its connector calls.",
 	MsgJobRunValuesOwnerSession:           "Only the job's owner, signed in in the browser, can run a job that calls connectors with other parameter values. No API token can, not even an agent's own. Run it with its saved values, or ask the owner.",
 

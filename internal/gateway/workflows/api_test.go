@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/nebari-dev/javo/internal/config"
 	"github.com/nebari-dev/javo/internal/gateway/apitest"
 	"github.com/nebari-dev/javo/internal/model"
 	"github.com/nebari-dev/javo/internal/reasons"
@@ -167,5 +168,74 @@ func TestWorkflowsOff(t *testing.T) {
 		if w.Code != http.StatusNotFound || apitest.Decode[apitest.Problem](t, w).Title != reasons.Msg(reasons.MsgWorkflowsOff) {
 			t.Errorf("%s %s: %d %s", p.method, p.path, w.Code, w.Body)
 		}
+	}
+}
+
+// A notebook is published without the outputs of its last run, which may
+// hold data or printed tokens; its code is kept.
+func TestPublishLeavesNotebookOutputsOut(t *testing.T) {
+	t.Parallel()
+	f, files := sharing(t, apitest.Options{})
+	files.Content = `{"cells":[{"cell_type":"code","source":["print(key)"],"execution_count":3,` +
+		`"outputs":[{"output_type":"stream","text":["sk-private-0451"]}]},{"cell_type":"markdown","source":["# Sales"]}],"nbformat":4}`
+	w := f.Do("POST", "/api/jobs/nightly-sales/publish", `{}`, f.Session(apitest.AliceID))
+	if w.Code != http.StatusCreated {
+		t.Fatalf("publish: %d %s", w.Code, w.Body)
+	}
+	v, err := f.Db.Workflows().Version(t.Context(), apitest.Decode[workflowJSON](t, w).ID, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	src := string(v.Source)
+	if strings.Contains(src, "sk-private-0451") || !strings.Contains(src, "print(key)") || !strings.Contains(src, "# Sales") ||
+		!strings.Contains(src, `"outputs":[]`) || !strings.Contains(src, `"execution_count":null`) {
+		t.Fatalf("published notebook %s", src)
+	}
+}
+
+// What would run with more than its owner's own choice behind it is not
+// published: code a coding agent made (it runs in the agent's lock, which
+// a copy would not), and the platform's backup job.
+func TestPublishRefusesAgentMadeAndBackupJobs(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name  string
+		actor model.Actor
+		edit  func(*model.Job) error
+		want  reasons.MessageCode
+	}{
+		{"agent made", model.Actor{Person: apitest.AliceID, Agent: "agent-1"},
+			func(j *model.Job) error { j.Spec.Source.Path = "reports/other.ipynb"; return nil }, reasons.MsgWorkflowAgentMade},
+		{"backup", model.Actor{Person: apitest.AliceID},
+			func(j *model.Job) error { j.Spec.Template = model.BackupTemplate; return nil }, reasons.MsgWorkflowBackup},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f, _ := sharing(t, apitest.Options{})
+			job, err := f.Db.Jobs().GetByOwnerName(t.Context(), apitest.AliceID, "nightly-sales")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := f.Db.Jobs().UpdateSpec(t.Context(), tc.actor, job.ID, job.Version, tc.edit); err != nil {
+				t.Fatal(err)
+			}
+			w := f.Do("POST", "/api/jobs/nightly-sales/publish", `{}`, f.Session(apitest.AliceID))
+			if w.Code != http.StatusUnprocessableEntity || apitest.Decode[apitest.Problem](t, w).Title != reasons.Msg(tc.want) {
+				t.Fatalf("%d %s", w.Code, w.Body)
+			}
+		})
+	}
+}
+
+// Someone no longer allowed to make jobs publishes nothing.
+func TestPublishNeedsTheRightToMakeJobs(t *testing.T) {
+	t.Parallel()
+	off := apitest.JobFixture(t, apitest.Options{Roles: &config.Roles{Member: config.RoleBinding{Groups: []string{"members-only"}}}, Workflows: true, Files: &apitest.StubFilesLister{Content: notebook},
+		People: []apitest.TestPerson{apitest.SignedIn("alice", time.Time{})}})
+	job := apitest.JobObj(apitest.AliceID, "nightly-sales")
+	if _, err := off.Db.Jobs().Create(t.Context(), model.Actor{Person: apitest.AliceID}, job); err != nil {
+		t.Fatal(err)
+	}
+	if w := off.Do("POST", "/api/jobs/nightly-sales/publish", `{}`, off.Session(apitest.AliceID)); w.Code != http.StatusForbidden {
+		t.Fatalf("%d %s", w.Code, w.Body)
 	}
 }
