@@ -323,11 +323,8 @@ func (a *API) Register(api huma.API) {
 		OperationID: "listGapReports", Method: http.MethodGet, Path: Route,
 		Summary: "The reports you sent, newest first",
 	}), func(ctx context.Context, _ *struct{}) (*struct{ Body []GapReportView }, error) {
-		if err := noAppTokens(ctx); err != nil {
+		if err := a.open(ctx); err != nil {
 			return nil, err
-		}
-		if a.Off {
-			return nil, off()
 		}
 		rows, err := a.DB.GapReports().ListByReporter(ctx, authn.User(ctx).ID)
 		if err != nil {
@@ -344,11 +341,8 @@ func (a *API) Register(api huma.API) {
 		OperationID: "listUnseenGapUpdates", Method: http.MethodGet, Path: Route + "/unseen",
 		Summary: "Your reports whose issue has updates you have not seen",
 	}), func(ctx context.Context, _ *struct{}) (*struct{ Body []GapUnseen }, error) {
-		if err := noAppTokens(ctx); err != nil {
+		if err := a.open(ctx); err != nil {
 			return nil, err
-		}
-		if a.Off {
-			return nil, off()
 		}
 		rows, err := a.DB.GapReports().Unseen(ctx, authn.User(ctx).ID)
 		if err != nil {
@@ -367,11 +361,8 @@ func (a *API) Register(api huma.API) {
 		Description:   "Only the reporter marks them; anyone else is told the report does not exist.",
 		DefaultStatus: http.StatusNoContent,
 	}), func(ctx context.Context, in *idInput) (*struct{}, error) {
-		if err := noAppTokens(ctx); err != nil {
+		if err := a.open(ctx); err != nil {
 			return nil, err
-		}
-		if a.Off {
-			return nil, off()
 		}
 		r, err := a.DB.GapReports().Get(ctx, in.ID)
 		switch {
@@ -391,11 +382,8 @@ func (a *API) Register(api huma.API) {
 		Summary:     "One report you sent",
 		Description: "Another person's report is a 404, the same as one that does not exist.",
 	}), func(ctx context.Context, in *idInput) (*struct{ Body GapReportView }, error) {
-		if err := noAppTokens(ctx); err != nil {
+		if err := a.open(ctx); err != nil {
 			return nil, err
-		}
-		if a.Off {
-			return nil, off()
 		}
 		r, err := a.readable(ctx, in.ID, nil)
 		if err != nil {
@@ -465,11 +453,8 @@ func (a *API) Register(api huma.API) {
 			},
 		}},
 	}), func(ctx context.Context, in *fileInput) (*huma.StreamResponse, error) {
-		if err := noAppTokens(ctx); err != nil {
+		if err := a.open(ctx); err != nil {
 			return nil, err
-		}
-		if a.Off {
-			return nil, off()
 		}
 		if _, err := a.readable(ctx, in.ID, map[string]string{"file": in.File}); err != nil {
 			return nil, err
@@ -500,11 +485,8 @@ func (a *API) Register(api huma.API) {
 		OperationID: "getGapChat", Method: http.MethodGet, Path: Route + "/{id}/chats/{chat}",
 		Summary: "A chat attached to a report, as it was sent, for whoever may read the report",
 	}), func(ctx context.Context, in *chatInput) (*struct{ Body GapChatView }, error) {
-		if err := noAppTokens(ctx); err != nil {
+		if err := a.open(ctx); err != nil {
 			return nil, err
-		}
-		if a.Off {
-			return nil, off()
 		}
 		if _, err := a.readable(ctx, in.ID, map[string]string{"chat": in.Chat}); err != nil {
 			return nil, err
@@ -707,6 +689,18 @@ func (a *API) now() time.Time {
 func noAppTokens(ctx context.Context) error {
 	if authn.ViaAppToken(ctx) {
 		return problem.New(http.StatusForbidden, reasons.Msg(reasons.MsgGapNotForAppTokens))
+	}
+	return nil
+}
+
+// open refuses what every route but the status refuses: an app's or job's
+// token, and any request while Report a gap is off.
+func (a *API) open(ctx context.Context) error {
+	if err := noAppTokens(ctx); err != nil {
+		return err
+	}
+	if a.Off {
+		return off()
 	}
 	return nil
 }

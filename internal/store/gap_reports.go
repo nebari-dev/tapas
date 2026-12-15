@@ -137,6 +137,11 @@ func (g *GapReports) ListByReporter(ctx context.Context, reporter string) ([]Gap
 	if err != nil {
 		return nil, err
 	}
+	return gapReportsOf(rows)
+}
+
+// gapReportsOf is each row as a GapReport.
+func gapReportsOf(rows []sqlcgen.GapReport) ([]GapReport, error) {
 	out := make([]GapReport, 0, len(rows))
 	for _, r := range rows {
 		rep, err := gapReportOf(r)
@@ -174,15 +179,7 @@ func (g *GapReports) ToFile(ctx context.Context, repository string, since, retry
 	if err != nil {
 		return nil, err
 	}
-	out := make([]GapReport, 0, len(rows))
-	for _, r := range rows {
-		rep, err := gapReportOf(r)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, rep)
-	}
-	return out, nil
+	return gapReportsOf(rows)
 }
 
 // Issued records the issue report id was filed as. A report filed already
@@ -216,15 +213,7 @@ func (g *GapReports) ToAnnounce(ctx context.Context, since, retryBefore time.Tim
 	if err != nil {
 		return nil, err
 	}
-	out := make([]GapReport, 0, len(rows))
-	for _, r := range rows {
-		rep, err := gapReportOf(r)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, rep)
-	}
-	return out, nil
+	return gapReportsOf(rows)
 }
 
 // Announced records that report id was announced in Slack at at; one
