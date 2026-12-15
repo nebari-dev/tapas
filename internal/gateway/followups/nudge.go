@@ -88,9 +88,7 @@ func (n *Nudger) Sweep(ctx context.Context) error {
 		// Marked done or removed while the plan was made: nothing withdrew
 		// it, since it was not yet recorded on the item.
 		if cur, err := n.DB.FollowUps().Get(ctx, it.Person, it.ID); err != nil || cur.State != store.FollowUpOpen {
-			if err := n.Plans.Withdraw(ctx, it.Person, p.ID, reasons.Msg(reasons.MsgFollowUpNudgeWithdrawn)); err != nil {
-				slog.Error("withdraw a follow-up nudge", "err", err)
-			}
+			withdraw(ctx, n.Plans, it.Person, p.ID)
 		}
 	}
 	_, err = n.DB.FollowUps().PruneDone(ctx, now.Add(-KeepDone))
@@ -106,6 +104,14 @@ func (n *Nudger) asking(ctx context.Context, person string) bool {
 		return true
 	}
 	return slices.ContainsFunc(list, func(p plans.Plan) bool { return p.Source == plans.SourceFollowUps })
+}
+
+// withdraw takes person's nudge plan id out of their queue. A failure is
+// logged: the nudge then stays, and approving it changes nothing more.
+func withdraw(ctx context.Context, p *plans.Service, person, id string) {
+	if err := p.Withdraw(ctx, person, id, reasons.Msg(reasons.MsgFollowUpNudgeWithdrawn)); err != nil {
+		slog.Error("withdraw a follow-up nudge", "err", err)
+	}
 }
 
 // Run sweeps every interval until ctx ends.

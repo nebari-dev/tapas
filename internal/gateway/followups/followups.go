@@ -9,7 +9,6 @@ import (
 	"crypto/rand"
 	"encoding/json"
 	"errors"
-	"log/slog"
 	"net/http"
 	"time"
 
@@ -202,16 +201,13 @@ func (a *API) personOnly(ctx context.Context) error {
 }
 
 // withdrawNudge takes the nudge about person's item id out of their queue,
-// when one waits. A failure is logged: the nudge then stays, and approving
-// it changes nothing more.
+// when one waits.
 func (a *API) withdrawNudge(ctx context.Context, person, id string) {
 	f, err := a.DB.FollowUps().Get(ctx, person, id)
 	if err != nil || f.NudgePlan == "" || a.Plans == nil {
 		return
 	}
-	if err := a.Plans.Withdraw(ctx, person, f.NudgePlan, reasons.Msg(reasons.MsgFollowUpNudgeWithdrawn)); err != nil {
-		slog.Error("withdraw a follow-up nudge", "err", err)
-	}
+	withdraw(ctx, a.Plans, person, f.NudgePlan)
 }
 
 func (a *API) now() time.Time {
