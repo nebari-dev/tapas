@@ -13,14 +13,17 @@
 package gapsync
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"fmt"
+	"io"
+	"net/http"
 	"os"
 	"regexp"
 	"strings"
 	"time"
 
-	"github.com/argoproj/notifications-engine/pkg/services"
 	"github.com/google/go-github/v93/github"
 	"sigs.k8s.io/controller-runtime/pkg/log"
 
@@ -56,6 +59,9 @@ type Config struct {
 	PublicURL string
 	// Interval is how often to look; zero is DefaultInterval.
 	Interval time.Duration
+	// RequestTimeout bounds one call to GitHub or Slack; zero is
+	// requestTimeout.
+	RequestTimeout time.Duration
 	// Now is the clock; nil is time.Now.
 	Now func() time.Time
 }
@@ -70,6 +76,9 @@ func New(cfg Config) *Syncer {
 	}
 	if cfg.Now == nil {
 		cfg.Now = time.Now
+	}
+	if cfg.RequestTimeout <= 0 {
+		cfg.RequestTimeout = requestTimeout
 	}
 	return &Syncer{cfg: cfg}
 }
@@ -161,10 +170,9 @@ func (s *Syncer) announce(ctx context.Context) error {
 		// The path is config; the error never holds the token.
 		return fmt.Errorf("gapReports.slack.botTokenFile: %w", err)
 	}
-	// notifications-engine's Slack service, as the failure notices use.
-	slack := services.NewSlackService(services.SlackOptions{Token: strings.TrimSpace(string(b)), ApiURL: sl.APIURL, DisableUnfurl: true})
+	token := strings.TrimSpace(string(b))
 	for _, r := range reports {
-		err := slack.Send(services.Notification{Message: s.message(r)}, services.Destination{Service: "slack", Recipient: sl.Channel})
+		err := s.postSlack(ctx, token, s.message(r))
 		if err != nil {
 			log.FromContext(ctx).Error(err, "announcing a gap report", "report", r.ID)
 			if err := s.cfg.Store.GapReports().AnnounceFailed(ctx, r.ID, capped(err.Error()), now); err != nil {
@@ -175,6 +183,48 @@ func (s *Syncer) announce(ctx context.Context) error {
 		if err := s.cfg.Store.GapReports().Announced(ctx, r.ID, now); err != nil {
 			return err
 		}
+	}
+	return nil
+}
+
+// postSlack posts text in the channel with chat.postMessage, unfurling
+// off, within RequestTimeout. Slack's own refusal ({"ok": false}) and a
+// rate limit are errors, tried again at a later pass; no error holds the
+// token.
+func (s *Syncer) postSlack(ctx context.Context, token, text string) error {
+	api := s.cfg.Slack.APIURL
+	if api == "" {
+		api = "https://slack.com/api/"
+	}
+	body, err := json.Marshal(map[string]any{"channel": s.cfg.Slack.Channel, "text": text, "unfurl_links": false, "unfurl_media": false})
+	if err != nil {
+		return err
+	}
+	ctx, cancel := context.WithTimeout(ctx, s.cfg.RequestTimeout)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, strings.TrimSuffix(api, "/")+"/chat.postMessage", bytes.NewReader(body))
+	if err != nil {
+		return fmt.Errorf("gapReports.slack.apiURL: %w", err)
+	}
+	req.Header.Set("Content-Type", "application/json; charset=utf-8")
+	req.Header.Set("Authorization", "Bearer "+token)
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		return fmt.Errorf("posting to Slack: %w", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return fmt.Errorf("posting to Slack: HTTP %d", resp.StatusCode)
+	}
+	var out struct {
+		OK    bool   `json:"ok"`
+		Error string `json:"error"`
+	}
+	if err := json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&out); err != nil {
+		return fmt.Errorf("posting to Slack: %w", err)
+	}
+	if !out.OK {
+		return fmt.Errorf("posting to Slack: %s", out.Error)
 	}
 	return nil
 }
@@ -202,7 +252,7 @@ func (s *Syncer) client() (*github.Client, error) {
 		// The path is config; the error never holds the token.
 		return nil, fmt.Errorf("gapReports.github.tokenFile: %w", err)
 	}
-	opts := []github.ClientOptionsFunc{github.WithTimeout(requestTimeout), github.WithAuthToken(strings.TrimSpace(string(b)))}
+	opts := []github.ClientOptionsFunc{github.WithTimeout(s.cfg.RequestTimeout), github.WithAuthToken(strings.TrimSpace(string(b)))}
 	if u := s.cfg.GitHub.APIURL; u != "" {
 		opts = append(opts, github.WithURLs(&u, nil))
 	}

@@ -233,6 +233,8 @@ type fakeSlack struct {
 	posts  []map[string]string
 	auth   []string
 	answer string
+	// hang, when set, never answers.
+	hang bool
 }
 
 func newFakeSlack(t *testing.T) *fakeSlack {
@@ -242,7 +244,15 @@ func newFakeSlack(t *testing.T) *fakeSlack {
 			http.NotFound(w, r)
 			return
 		}
-		_ = r.ParseForm()
+		var in map[string]any
+		_ = json.NewDecoder(r.Body).Decode(&in)
+		s.mu.Lock()
+		hang := s.hang
+		s.mu.Unlock()
+		if hang {
+			<-r.Context().Done()
+			return
+		}
 		s.mu.Lock()
 		defer s.mu.Unlock()
 		w.Header().Set("Content-Type", "application/json")
@@ -250,13 +260,10 @@ func newFakeSlack(t *testing.T) *fakeSlack {
 			io.WriteString(w, s.answer)
 			return
 		}
-		s.posts = append(s.posts, map[string]string{"channel": r.Form.Get("channel"), "text": r.Form.Get("text")})
-		// slack-go sends the token as a form field or a bearer header.
-		tok := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
-		if tok == "" {
-			tok = r.Form.Get("token")
-		}
-		s.auth = append(s.auth, tok)
+		channel, _ := in["channel"].(string)
+		text, _ := in["text"].(string)
+		s.posts = append(s.posts, map[string]string{"channel": channel, "text": text})
+		s.auth = append(s.auth, strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer "))
 		io.WriteString(w, `{"ok":true,"channel":"C0123ABCD","ts":"1.2"}`)
 	}))
 	t.Cleanup(s.srv.Close)
@@ -278,6 +285,7 @@ func (f *fixture) withSlack(t *testing.T, github bool) *fakeSlack {
 	}
 	cfg := f.cfg
 	cfg.Slack = config.GapSlackCfg{Channel: "C0123ABCD", BotTokenFile: tok, APIURL: sl.srv.URL + "/"}
+	cfg.RequestTimeout = 500 * time.Millisecond
 	if !github {
 		cfg.GitHub = config.GapGitHubCfg{}
 	}
@@ -352,5 +360,27 @@ func TestSyncAnnouncesWithoutGitHubAndRetries(t *testing.T) {
 	}
 	if n := len(f.gh.filed()); n != 0 {
 		t.Fatalf("filed %d issues without a repository", n)
+	}
+}
+
+// A Slack that never answers holds a pass up for the request timeout only:
+// the report records the failure and the rest of the loop goes on.
+func TestSyncGivesUpOnASlackThatDoesNotAnswer(t *testing.T) {
+	f := newFixture(t)
+	sl := f.withSlack(t, false)
+	sl.hang = true
+	f.report(t, "r1", store.GapAttachments{})
+	done := make(chan error, 1)
+	go func() { done <- f.s.Sync(ctx) }()
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("the pass waited on Slack")
+	}
+	if r, _ := f.db.GapReports().Get(ctx, "r1"); r.SlackError == "" {
+		t.Fatal("the failure was not recorded")
 	}
 }
