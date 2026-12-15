@@ -101,3 +101,36 @@ describe('Job page: sharing', () => {
     )
   })
 })
+
+describe('Withdrawing a workflow', () => {
+  it('lets its publisher withdraw it from Shared workflows', async () => {
+    const api = base({
+      'GET /api/workflows': { body: { items: [{ ...workflow, publisher: me.id }] } },
+      'DELETE /api/workflows/w-1': { status: 204 },
+    })
+    renderApp('/jobs/shared')
+    const row = (await screen.findByText('Weekly report')).closest('li') as HTMLElement
+    await userEvent.click(within(row).getByRole('button', { name: 'Withdraw' }))
+    const dialog = await screen.findByRole('alertdialog', { name: 'Withdraw Weekly report?' })
+    expect(within(dialog).getByText(/Copies already installed stay/)).toBeTruthy()
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Withdraw' }))
+    await waitFor(() => expect(api.count('DELETE', '/api/workflows/w-1')).toBe(1))
+  })
+
+  it('offers no Withdraw on what others published', async () => {
+    base()
+    renderApp('/jobs/shared')
+    const row = (await screen.findByText('Weekly report')).closest('li') as HTMLElement
+    expect(within(row).queryByRole('button', { name: 'Withdraw' })).toBeNull()
+  })
+
+  it('tells the owner of a copy that its workflow was withdrawn', async () => {
+    base({
+      'GET /api/jobs/weekly-report': { body: installed },
+      'GET /api/workflows/w-1': { status: 404, body: { title: 'No workflow or version with that id.' } },
+    })
+    renderApp('/jobs/weekly-report')
+    const card = await screen.findByRole('region', { name: 'Installed workflow' })
+    expect(await within(card).findByText('Its publisher withdrew this workflow. Your copy keeps running version 1.')).toBeTruthy()
+  })
+})

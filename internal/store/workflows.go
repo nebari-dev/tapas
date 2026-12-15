@@ -13,7 +13,7 @@ import (
 
 // Workflows is the workflows and workflow_versions tables: jobs their
 // publishers shared. A version is only ever added: nothing here changes
-// or deletes one.
+// one, and only Delete, which withdraws the whole workflow, removes one.
 type Workflows struct{ s *Store }
 
 // Workflows returns the workflows tables.
@@ -154,4 +154,26 @@ func workflowOf(r sqlcgen.Workflow) model.Workflow {
 		ID: r.ID, Publisher: r.Publisher, Name: r.Name, DisplayName: r.DisplayName, Description: r.Description,
 		Latest: r.Latest, CreatedAt: r.CreatedAt.Time(), UpdatedAt: r.UpdatedAt.Time(),
 	}
+}
+
+// Delete withdraws the workflow: it and every version go. Copies installed
+// from it are jobs of their own and stay. A missing workflow is
+// ErrNotFound. It is audited as workflow.delete.
+func (w *Workflows) Delete(ctx context.Context, actor model.Actor, id string) error {
+	return w.s.mutate(ctx, actor, func(q *sqlcgen.Queries) (effect, error) {
+		cur, err := q.GetWorkflow(ctx, id)
+		if errors.Is(err, sql.ErrNoRows) {
+			return effect{}, ErrNotFound
+		}
+		if err != nil {
+			return effect{}, err
+		}
+		if err := q.DeleteWorkflowVersions(ctx, id); err != nil {
+			return effect{}, err
+		}
+		if _, err := q.DeleteWorkflow(ctx, id); err != nil {
+			return effect{}, err
+		}
+		return effect{audit: &auditRow{action: "workflow.delete", kind: "workflow", name: cur.Name, id: id, owner: cur.Publisher}}, nil
+	})
 }

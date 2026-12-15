@@ -1,8 +1,9 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Download, RefreshCw, Share2 } from 'lucide-react'
+import { Download, RefreshCw, Share2, Trash2 } from 'lucide-react'
 import { useId, useState } from 'react'
 import { Link, useNavigate } from 'react-router'
 import {
+  deleteWorkflow,
   getWorkflow,
   getWorkflowVersion,
   installWorkflow,
@@ -19,6 +20,7 @@ import { Confirm } from '../../components/Confirm'
 import { EmptyState } from '../../components/EmptyState'
 import { Select } from '../../components/Select'
 import { ApiError, problemText } from '../../lib/http'
+import { useMe } from '../../lib/queries'
 import { whenUtc } from './format'
 
 const keys = {
@@ -60,7 +62,10 @@ function useWorkflowVersion(id: string, version: number) {
 /** The page of workflows colleagues published, each with Install. */
 export function SharedWorkflows() {
   const list = useWorkflows()
+  const me = useMe().data
+  const admin = me?.roles?.includes('platform-admin') ?? false
   const [installing, setInstalling] = useState<Workflow | null>(null)
+  const [withdrawing, setWithdrawing] = useState<Workflow | null>(null)
   return (
     <>
       <nav className="crumbs" aria-label="Breadcrumbs">
@@ -90,6 +95,11 @@ export function SharedWorkflows() {
                   <Button icon={Download} onClick={() => setInstalling(w)}>
                     Install
                   </Button>
+                  {(w.publisher === me?.id || admin) && (
+                    <Button variant="ghost" icon={Trash2} onClick={() => setWithdrawing(w)}>
+                      Withdraw
+                    </Button>
+                  )}
                 </li>
               ))}
             </ul>
@@ -97,7 +107,35 @@ export function SharedWorkflows() {
         </section>
       )}
       {installing && <ConfirmInstall workflow={installing} onCancel={() => setInstalling(null)} />}
+      {withdrawing && <ConfirmWithdraw workflow={withdrawing} onDone={() => setWithdrawing(null)} />}
     </>
+  )
+}
+
+/** The question before a workflow is withdrawn, with every version. */
+function ConfirmWithdraw({ workflow, onDone }: { workflow: Workflow; onDone: () => void }) {
+  const qc = useQueryClient()
+  const withdraw = useMutation({
+    mutationFn: async () => {
+      await deleteWorkflow({ path: { id: workflow.id }, throwOnError: true })
+    },
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: keys.all })
+      onDone()
+    },
+  })
+  return (
+    <Confirm
+      title={`Withdraw ${workflow.displayName}?`}
+      body="Nobody can read or install it any more, and every version goes. Copies already installed stay their owners' jobs and keep running the version they have."
+      confirm="Withdraw"
+      icon={Trash2}
+      danger
+      busy={withdraw.isPending}
+      error={withdraw.error}
+      onConfirm={() => withdraw.mutate()}
+      onCancel={onDone}
+    />
   )
 }
 
@@ -218,7 +256,12 @@ export function InstalledFrom({ job }: { job: JobDetail }) {
       <h2 className="label" id={titleId}>
         Installed workflow
       </h2>
-      {workflow.isError && <span className="errmsg">{problemText(workflow.error)}</span>}
+      {workflow.isError &&
+        (workflow.error instanceof ApiError && workflow.error.status === 404 ? (
+          <p className="tight">Its publisher withdrew this workflow. Your copy keeps running version {from.version}.</p>
+        ) : (
+          <span className="errmsg">{problemText(workflow.error)}</span>
+        ))}
       {w && (
         <>
           <p className="tight">

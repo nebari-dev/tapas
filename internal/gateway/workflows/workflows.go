@@ -11,6 +11,7 @@ import (
 	"io"
 	"net/http"
 	"path"
+	"slices"
 	"strconv"
 	"time"
 
@@ -154,6 +155,13 @@ func (a *API) Register(api huma.API) {
 		Security: authn.SessionOnly,
 		Errors:   []int{http.StatusForbidden, http.StatusConflict, http.StatusUnprocessableEntity, http.StatusServiceUnavailable},
 	}), a.setVersion)
+	huma.Register(api, tagged(huma.Operation{
+		OperationID: "deleteWorkflow", Method: http.MethodDelete, Path: "/api/workflows/{id}",
+		Summary: "Withdraw a workflow you published, with every version (browser session only)",
+		Description: "Only its publisher or a platform admin, signed in in the browser. Nobody can read or install it " +
+			"afterwards; copies already installed stay their owners' jobs.",
+		DefaultStatus: http.StatusNoContent, Security: authn.SessionOnly, Errors: []int{http.StatusForbidden},
+	}), a.withdraw)
 	huma.Register(api, tagged(huma.Operation{
 		OperationID: "listWorkflows", Method: http.MethodGet, Path: "/api/workflows",
 		Summary: "Published workflows, most recently published first", Errors: []int{http.StatusForbidden},
@@ -479,6 +487,28 @@ func (a *API) place(ctx context.Context, person string, w model.Workflow, v mode
 		return "", problem.Internal("write workflow file", err)
 	}
 	return path.Join(dir, got), nil
+}
+
+// withdraw deletes a workflow, for its publisher or a platform admin.
+func (a *API) withdraw(ctx context.Context, in *idInput) (*struct{}, error) {
+	if err := a.session(ctx); err != nil {
+		return nil, err
+	}
+	w, err := a.DB.Workflows().Get(ctx, in.ID)
+	switch {
+	case errors.Is(err, store.ErrNotFound):
+		return nil, errNotFound()
+	case err != nil:
+		return nil, problem.Internal("read workflow", err)
+	}
+	u := authn.User(ctx)
+	if w.Publisher != u.ID && !slices.Contains(authz.RolesOf(u, a.Roles), authz.RolePlatformAdmin) {
+		return nil, errNotFound()
+	}
+	if err := a.DB.Workflows().Delete(ctx, authn.Actor(ctx), w.ID); err != nil && !errors.Is(err, store.ErrNotFound) {
+		return nil, problem.Internal("delete workflow", err)
+	}
+	return nil, nil
 }
 
 func (a *API) list(ctx context.Context, _ *struct{}) (*listOutput, error) {
