@@ -3,6 +3,7 @@ import { Card } from '../../components/Card'
 import { problemText } from '../../lib/http'
 import { ApprovalCard } from './ApprovalCard'
 import { FollowUps } from './FollowUps'
+import { Together } from './Together'
 import { Chips, useToast } from './parts'
 import { useInbox } from './useInbox'
 
@@ -45,6 +46,7 @@ export function Approvals() {
     <>
       <h1>Approvals</h1>
       {plans.length > 0 && <p className="sub">{helper(waiting)}</p>}
+      <Together plans={plans} onDecided={onDecided} />
       <div className="section rq-stack">
         {q.isError && <Card className="empty">{problemText(q.error)}</Card>}
         {q.isPending && <div className="muted">Loading</div>}
