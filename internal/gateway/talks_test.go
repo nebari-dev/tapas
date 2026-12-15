@@ -1,12 +1,14 @@
 package gateway_test
 
 import (
+	"context"
 	"net/http"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/nebari-dev/javo/internal/ai/aitest"
+	"github.com/nebari-dev/javo/internal/ai/provider"
 	"github.com/nebari-dev/javo/internal/gateway/apitest"
 	"github.com/nebari-dev/javo/internal/gateway/talks"
 	"github.com/nebari-dev/javo/internal/reasons"
@@ -267,5 +269,45 @@ func TestTalksAgreeOnNextSteps(t *testing.T) {
 	}
 	if w := f.Do("POST", "/api/talks/"+talk.ID+"/messages", `{"text":"one more thing"}`, alice); w.Code != http.StatusConflict {
 		t.Errorf("post after agreement: %d %s", w.Code, w.Body)
+	}
+}
+
+// hooked is a provider that runs before each answer, then answers as next.
+type hooked struct {
+	before func()
+	next   *aitest.Scripted
+}
+
+func (h hooked) ID() string { return "hooked" }
+
+func (h hooked) Generate(ctx context.Context, req provider.Request) (provider.Response, error) {
+	if h.before != nil {
+		h.before()
+	}
+	return h.next.Generate(ctx, req)
+}
+
+// A message saved while the talk got agreed (the facilitator was still
+// answering) is kept: 201 with a note, no reply.
+func TestTalksMessageKeptWhenAgreedMeanwhile(t *testing.T) {
+	const proposal = `{"reply":"Do you both accept?","steps":[{"what":"Fix the tests","owner":"invitee","due":"2026-12-18"}]}`
+	h := &hooked{next: aitest.New(aitest.Reply{JSON: proposal}, aitest.Reply{JSON: `{"reply":"Thanks."}`})}
+	f, alice, bob, _ := talksFixture(t, apitest.Options{Ai: apitest.AiService(h)})
+	talk := startTalk(t, f, alice, apitest.PersonID("bob"), "Release date")
+	if w := f.Do("POST", "/api/talks/"+talk.ID+"/messages", `{"text":"I fix the tests."}`, bob); w.Code != http.StatusCreated {
+		t.Fatalf("post: %d %s", w.Code, w.Body)
+	}
+	if w := f.Do("POST", "/api/talks/"+talk.ID+"/accept", `{"rev":1}`, bob); w.Code != http.StatusOK {
+		t.Fatalf("bob accepts: %d %s", w.Code, w.Body)
+	}
+	h.before = func() {
+		if w := f.Do("POST", "/api/talks/"+talk.ID+"/accept", `{"rev":1}`, alice); w.Code != http.StatusOK {
+			t.Errorf("alice accepts: %d %s", w.Code, w.Body)
+		}
+	}
+	w := f.Do("POST", "/api/talks/"+talk.ID+"/messages", `{"text":"Fine by me."}`, alice)
+	got := apitest.Decode[talkPostedJSON](t, w)
+	if w.Code != http.StatusCreated || got.Reply != nil || got.Note != reasons.Msg(reasons.MsgTalkAgreed) || got.Message.Text != "Fine by me." {
+		t.Fatalf("post while agreed: %d %s", w.Code, w.Body)
 	}
 }

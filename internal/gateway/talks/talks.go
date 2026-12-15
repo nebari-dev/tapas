@@ -11,6 +11,7 @@ package talks
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"net/http"
 	"strconv"
 	"strings"
@@ -342,21 +343,21 @@ func (a *API) post(ctx context.Context, in *postInput) (*postOutput, error) {
 	}
 	out := &postOutput{Status: http.StatusCreated, Body: TalkPosted{Message: messageOf(t, m)}}
 	if a.Facilitator != nil {
-		out.Body.Reply, out.Body.Note, err = a.facilitate(ctx, t, me)
-		if err != nil {
-			return nil, err
-		}
+		out.Body.Reply, out.Body.Note = a.facilitate(ctx, t, me)
 	}
 	return out, nil
 }
 
 // facilitate asks the facilitator for its reply to the talk t as me sees
-// it, now ending with me's message, and adds it. The model gets the topic,
-// the two display names and the messages by role: no identity names.
-func (a *API) facilitate(ctx context.Context, t store.Talk, me string) (*TalkMessage, string, error) {
+// it, now ending with me's message, and adds it with the next steps it
+// proposes. The model gets the topic, the two display names and the
+// messages by role: no identity names. me's message is saved by then, so a
+// failure is the note that says why there is no reply, never an error.
+func (a *API) facilitate(ctx context.Context, t store.Talk, me string) (*TalkMessage, string) {
 	msgs, err := a.DB.Talks().Messages(ctx, t.ID, me)
 	if err != nil {
-		return nil, "", problem.Internal("read a talk's messages", err)
+		slog.Error("read a talk's messages", "err", err)
+		return nil, reasons.Msg(reasons.MsgServerError)
 	}
 	v := a.view(ctx, t, map[string]TalkParty{})
 	in := ai.Talk{Topic: t.Topic, Starter: v.Starter.DisplayName, Invitee: v.Invitee.DisplayName, Today: a.now().UTC().Format(time.DateOnly)}
@@ -365,27 +366,26 @@ func (a *API) facilitate(ctx context.Context, t store.Talk, me string) (*TalkMes
 	}
 	res := a.Facilitator.Facilitate(ctx, me, in)
 	if res.Reply == "" {
-		return nil, res.Message, nil
+		return nil, res.Message
 	}
-	r, err := a.DB.Talks().Reply(ctx, t.ID, me, res.Reply, a.now())
-	if err != nil {
-		return nil, "", writeError(err, "add the facilitator's reply")
+	steps := make([]store.TalkStep, len(res.Steps))
+	for i, s := range res.Steps {
+		owner := t.Invitee
+		if s.Owner == ai.RoleStarter {
+			owner = t.Starter
+		}
+		steps[i] = store.TalkStep{What: s.What, Owner: owner, Due: s.Due}
 	}
-	if len(res.Steps) > 0 {
-		steps := make([]store.TalkStep, len(res.Steps))
-		for i, s := range res.Steps {
-			owner := t.Invitee
-			if s.Owner == ai.RoleStarter {
-				owner = t.Starter
-			}
-			steps[i] = store.TalkStep{What: s.What, Owner: owner, Due: s.Due}
-		}
-		if _, err := a.DB.Talks().Propose(ctx, t.ID, me, steps); err != nil {
-			return nil, "", writeError(err, "propose next steps")
-		}
+	r, err := a.DB.Talks().Reply(ctx, t.ID, me, res.Reply, steps, a.now())
+	switch {
+	case errors.Is(err, store.ErrTalkAgreed):
+		return nil, reasons.Msg(reasons.MsgTalkAgreed)
+	case err != nil:
+		slog.Error("add the facilitator's reply", "err", err)
+		return nil, reasons.Msg(reasons.MsgServerError)
 	}
 	reply := messageOf(t, r)
-	return &reply, "", nil
+	return &reply, ""
 }
 
 func (a *API) accept(ctx context.Context, in *acceptInput) (*talkOutput, error) {

@@ -110,19 +110,26 @@ func (t *Talks) List(ctx context.Context, person string) ([]Talk, error) {
 
 // Post adds person's message to the talk and returns it.
 func (t *Talks) Post(ctx context.Context, id, person, text string, at time.Time) (TalkMessage, error) {
-	return t.add(ctx, id, person, person, text, at)
+	return t.add(ctx, id, person, person, text, nil, at)
 }
 
 // Reply adds the facilitator's reply (no author) to the talk, for person,
-// who must be one of its two people, and returns it.
-func (t *Talks) Reply(ctx context.Context, id, person, text string, at time.Time) (TalkMessage, error) {
-	return t.add(ctx, id, person, "", text, at)
+// who must be one of its two people, and returns it. Steps, when there are
+// any, replace the proposed next steps in the same transaction, so the
+// newest proposal is always the one the newest reply that proposed carries.
+func (t *Talks) Reply(ctx context.Context, id, person, text string, steps []TalkStep, at time.Time) (TalkMessage, error) {
+	return t.add(ctx, id, person, "", text, steps, at)
 }
 
-// add adds a message by author to the talk as person sees it.
-func (t *Talks) add(ctx context.Context, id, person, author, text string, at time.Time) (TalkMessage, error) {
+// add adds a message by author to the talk as person sees it and, with
+// steps, proposes them.
+func (t *Talks) add(ctx context.Context, id, person, author, text string, steps []TalkStep, at time.Time) (TalkMessage, error) {
 	m := TalkMessage{Author: author, Text: text, CreatedAt: at}
-	err := t.s.inTx(ctx, func(q *sqlcgen.Queries) error {
+	raw, err := json.Marshal(steps)
+	if err != nil {
+		return TalkMessage{}, fmt.Errorf("encoding the steps: %w", err)
+	}
+	err = t.s.inTx(ctx, func(q *sqlcgen.Queries) error {
 		n, err := q.TouchTalk(ctx, sqlcgen.TouchTalkParams{UpdatedAt: dbtime.From(at), ID: id, Person: person})
 		if err != nil {
 			return err
@@ -133,9 +140,13 @@ func (t *Talks) add(ctx context.Context, id, person, author, text string, at tim
 		if m.Seq, err = q.NextTalkSeq(ctx, id); err != nil {
 			return err
 		}
-		return q.InsertTalkMessage(ctx, sqlcgen.InsertTalkMessageParams{
+		if err := q.InsertTalkMessage(ctx, sqlcgen.InsertTalkMessageParams{
 			TalkID: id, Seq: m.Seq, Author: author, Body: text, CreatedAt: dbtime.From(at),
-		})
+		}); err != nil || len(steps) == 0 {
+			return err
+		}
+		_, err = q.ProposeTalkSteps(ctx, sqlcgen.ProposeTalkStepsParams{Steps: string(raw), ID: id, Person: person})
+		return err
 	})
 	if err != nil {
 		return TalkMessage{}, err
@@ -159,56 +170,24 @@ func (t *Talks) Messages(ctx context.Context, id, person string) ([]TalkMessage,
 	return out, nil
 }
 
-// Propose replaces the talk's proposed next steps, for person, and returns
-// the new proposal's rev.
-func (t *Talks) Propose(ctx context.Context, id, person string, steps []TalkStep) (int64, error) {
-	raw, err := json.Marshal(steps)
-	if err != nil {
-		return 0, fmt.Errorf("encoding the steps: %w", err)
-	}
-	var rev int64
-	err = t.s.inTx(ctx, func(q *sqlcgen.Queries) error {
-		n, err := q.ProposeTalkSteps(ctx, sqlcgen.ProposeTalkStepsParams{Steps: string(raw), ID: id, Person: person})
-		if err != nil {
-			return err
-		}
-		if n == 0 {
-			return t.whyNot(ctx, q, id, person)
-		}
-		r, err := q.GetTalk(ctx, sqlcgen.GetTalkParams{ID: id, Person: person})
-		rev = r.StepsRev
-		return err
-	})
-	return rev, err
-}
-
 // Accept records that person accepts proposal rev and, when the other
 // person accepted it too, agrees the talk at at. ErrConflict: rev is not
 // the talk's newest proposal.
 func (t *Talks) Accept(ctx context.Context, id, person string, rev int64, at time.Time) (Talk, error) {
 	var out Talk
 	err := t.s.inTx(ctx, func(q *sqlcgen.Queries) error {
-		r, err := q.GetTalk(ctx, sqlcgen.GetTalkParams{ID: id, Person: person})
-		if errors.Is(err, sql.ErrNoRows) {
-			return ErrNotFound
-		}
-		if err != nil {
-			return err
-		}
 		n, err := q.AcceptTalkSteps(ctx, sqlcgen.AcceptTalkStepsParams{Person: person, ID: id, Rev: rev})
 		if err != nil {
 			return err
 		}
 		if n == 0 {
-			if r.AgreedAt.Valid {
-				return ErrTalkAgreed
-			}
-			return ErrConflict
+			return t.whyNot(ctx, q, id, person)
 		}
 		if err := q.AgreeTalk(ctx, sqlcgen.AgreeTalkParams{AgreedAt: dbtime.NullTime{Time: dbtime.From(at), Valid: true}, ID: id}); err != nil {
 			return err
 		}
-		if r, err = q.GetTalk(ctx, sqlcgen.GetTalkParams{ID: id, Person: person}); err != nil {
+		r, err := q.GetTalk(ctx, sqlcgen.GetTalkParams{ID: id, Person: person})
+		if err != nil {
 			return err
 		}
 		out, err = talkOf(r)
@@ -217,8 +196,10 @@ func (t *Talks) Accept(ctx context.Context, id, person string, rev int64, at tim
 	return out, err
 }
 
-// whyNot is the error of a write to talk id that changed no row: the talk
-// is agreed, or not one person may see.
+// whyNot is the error of a write to talk id that changed no row, read
+// after the write so a change the other person just committed is seen:
+// ErrNotFound for a talk person may not see, ErrTalkAgreed for an agreed
+// one, else ErrConflict (an Accept of a rev that is not the newest).
 func (t *Talks) whyNot(ctx context.Context, q *sqlcgen.Queries, id, person string) error {
 	r, err := q.GetTalk(ctx, sqlcgen.GetTalkParams{ID: id, Person: person})
 	switch {
@@ -229,7 +210,7 @@ func (t *Talks) whyNot(ctx context.Context, q *sqlcgen.Queries, id, person strin
 	case r.AgreedAt.Valid:
 		return ErrTalkAgreed
 	}
-	return ErrNotFound
+	return ErrConflict
 }
 
 func talkOf(r sqlcgen.Talk) (Talk, error) {
