@@ -15,7 +15,7 @@ Messages and emails about a meeting are not follow-ups. When pi drafts one, it s
 
 ## When one is overdue
 
-The day after an open follow-up was due, it comes back in **Approvals** as a question from **Meeting follow-ups**: is it done? **Mark done** closes it. **Decline** keeps it open, and you are asked again three days later. A question you leave waiting is not asked twice. Marking the item done or removing it some other way takes its question out of Approvals.
+The day after an open follow-up was due, it comes back in **Approvals** as a question from **Meeting follow-ups**: is it done? **Mark done** closes it. **Decline** keeps it open, and you are asked again three days later. You are asked about one follow-up at a time: the next overdue one comes up to three days after you answer. The question says which app or token added the item, when it was not you. Marking the item done or removing it some other way takes its question out of Approvals.
 
 Due dates are days in UTC. Items marked done are removed from the list after 30 days.
 

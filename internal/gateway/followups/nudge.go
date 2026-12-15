@@ -2,10 +2,12 @@ package followups
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
+	"slices"
 	"time"
 
 	"github.com/nebari-dev/javo/internal/actions"
@@ -58,12 +60,20 @@ func (n *Nudger) Sweep(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	// asked is whether each person already has a nudge waiting: one at a
+	// time, so nudges never fill their approval queue.
+	asked := map[string]bool{}
 	for _, it := range items {
+		if _, seen := asked[it.Person]; !seen {
+			asked[it.Person] = n.asking(ctx, it.Person)
+		}
+		// Claimed either way: an item that waits its turn is looked at again
+		// after NudgeEvery, and leaves the next sweep's batch to others.
 		ok, err := n.DB.FollowUps().ClaimNudge(ctx, it.ID, now, since)
 		if err != nil {
 			return err
 		}
-		if !ok || n.waiting(ctx, it) {
+		if !ok || asked[it.Person] {
 			continue
 		}
 		p, err := n.Plans.Create(ctx, it.Person, plans.SourceFollowUps, plans.Requester{}, planned(it))
@@ -71,21 +81,31 @@ func (n *Nudger) Sweep(ctx context.Context) error {
 			slog.Warn("follow_up.nudge_failed", "user", it.Person, "err", err)
 			continue
 		}
+		asked[it.Person] = true
 		if err := n.DB.FollowUps().SetNudgePlan(ctx, it.ID, plans.StoredID(p.ID)); err != nil {
 			return err
+		}
+		// Marked done or removed while the plan was made: nothing withdrew
+		// it, since it was not yet recorded on the item.
+		if cur, err := n.DB.FollowUps().Get(ctx, it.Person, it.ID); err != nil || cur.State != store.FollowUpOpen {
+			if err := n.Plans.Withdraw(ctx, it.Person, p.ID, reasons.Msg(reasons.MsgFollowUpNudgeWithdrawn)); err != nil {
+				slog.Error("withdraw a follow-up nudge", "err", err)
+			}
 		}
 	}
 	_, err = n.DB.FollowUps().PruneDone(ctx, now.Add(-KeepDone))
 	return err
 }
 
-// waiting reports whether the item's last nudge still waits for a decision.
-func (n *Nudger) waiting(ctx context.Context, it store.FollowUp) bool {
-	if it.NudgePlan == "" {
-		return false
+// asking reports whether person has a nudge waiting for a decision; true
+// when it cannot tell, so a failure never doubles one.
+func (n *Nudger) asking(ctx context.Context, person string) bool {
+	list, err := n.Plans.Pending(ctx, person)
+	if err != nil {
+		slog.Error("list pending plans for follow-ups", "err", err)
+		return true
 	}
-	p, err := n.Plans.Get(ctx, it.Person, it.NudgePlan)
-	return err == nil && p.State == plans.Pending
+	return slices.ContainsFunc(list, func(p plans.Plan) bool { return p.Source == plans.SourceFollowUps })
 }
 
 // Run sweeps every interval until ctx ends.
@@ -113,14 +133,31 @@ func planned(it store.FollowUp) actions.Planned {
 	return actions.Planned{
 		Proposal:   actions.Proposal{Action: DoneAction, Target: it.ID},
 		TargetName: it.Title,
-		Summary:    fmt.Sprintf("%s's follow-up%s was due %s.", it.Owner, from, it.Due),
+		Summary:    fmt.Sprintf("%s's follow-up%s was due %s.%s", it.Owner, from, it.Due, addedWords(it.AddedBy)),
 		Changes:    []actions.Change{{Field: "state", From: store.FollowUpOpen, To: store.FollowUpDone}},
 	}
 }
 
+// addedWords says what added an item, " Added by your app pi.", so text an
+// agent wrote is not taken for Tapas's own; empty for the person's own.
+func addedWords(raw string) string {
+	var by AddedBy
+	_ = json.Unmarshal([]byte(raw), &by) // a row this package wrote
+	switch {
+	case by.App != "":
+		return fmt.Sprintf(" Added by your app %s.", by.App)
+	case by.Token != "":
+		return fmt.Sprintf(" Added with your API token %s.", by.Token)
+	case by.Job:
+		return " Added by one of your jobs."
+	}
+	return ""
+}
+
 // Action is DoneAction. Only the Nudger makes its plans: a proposal through
 // the plans route is refused. Applying it marks the approving person's item
-// done.
+// done. It is in the catalog whether or not follow-ups are on, so a nudge
+// made while they were on can still be decided.
 type Action struct{ DB *store.Store }
 
 // Info implements actions.Action. Hidden: no agent or model is offered it.

@@ -446,7 +446,7 @@ func NewServer(cfg Config) *Server {
 		Plans: cfg.Plans, AI: cfg.AI, AIFeatures: cfg.AIFeatures, AIIncludeOwners: cfg.AIIncludeOwners,
 		People: cfg.People, Sharing: cfg.Sharing, StaleAfter: cfg.StaleAfter,
 		Streams: logStreams, ThumbnailDecodes: limits.ThumbnailDecodes, Agent: cfg.Agent, Limit: limitOf(pack),
-		ExtraActions: slices.Concat(followUpActions(cfg), connectorActions(cb, cfg.Roles, agentTokensOf(cfg)),
+		ExtraActions: slices.Concat([]actions.Action{followups.Action{DB: cfg.Store}}, connectorActions(cb, cfg.Roles, agentTokensOf(cfg)),
 			jobActions(cb, cfg.Roles, jobsAPI, runsOnKubernetes(cfg.Runs), cfg.JobPlans, ratelimit.NewBuckets())),
 	})
 	ws.Register(api)
@@ -842,13 +842,4 @@ func requestCap(p *agentproxy.Proxy) int64 {
 		return 0
 	}
 	return p.MaxRequestBytes
-}
-
-// followUpActions is the follow-up nudge's action while follow-ups are on,
-// so a nudge proposed before they were turned off cannot be approved.
-func followUpActions(cfg Config) []actions.Action {
-	if !cfg.FollowUps {
-		return nil
-	}
-	return []actions.Action{followups.Action{DB: cfg.Store}}
 }
