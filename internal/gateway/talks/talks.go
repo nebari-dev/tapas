@@ -132,19 +132,19 @@ func (a *API) Register(api huma.API) {
 	errs := []int{http.StatusForbidden, http.StatusNotFound}
 	huma.Register(api, huma.Operation{
 		OperationID: "listTalks", Method: http.MethodGet, Path: Route,
-		Summary: "The talks you started or were invited to, the latest first", Tags: tags, Errors: errs,
+		Summary: "The talks you started or were invited to, the latest first", Tags: tags, Security: authn.SessionOnly, Errors: errs,
 	}, a.list)
 	huma.Register(api, huma.Operation{
 		OperationID: "startTalk", Method: http.MethodPost, Path: Route, DefaultStatus: http.StatusCreated,
-		Summary: "Start a talk with one other person", Tags: tags, Errors: append(errs, http.StatusUnprocessableEntity),
+		Summary: "Start a talk with one other person", Tags: tags, Security: authn.SessionOnly, Errors: append(errs, http.StatusUnprocessableEntity),
 	}, a.start)
 	huma.Register(api, huma.Operation{
 		OperationID: "getTalk", Method: http.MethodGet, Path: Route + "/{id}",
-		Summary: "A talk and its messages", Tags: tags, Errors: errs,
+		Summary: "A talk and its messages", Tags: tags, Security: authn.SessionOnly, Errors: errs,
 	}, a.get)
 	huma.Register(api, huma.Operation{
 		OperationID: "postTalkMessage", Method: http.MethodPost, Path: Route + "/{id}/messages", DefaultStatus: http.StatusCreated,
-		Summary: "Add your message to a talk", Tags: tags, Errors: append(errs, http.StatusUnprocessableEntity),
+		Summary: "Add your message to a talk", Tags: tags, Security: authn.SessionOnly, Errors: append(errs, http.StatusUnprocessableEntity),
 	}, a.post)
 }
 

@@ -1911,7 +1911,7 @@ export const listTalks = <ThrowOnError extends boolean = false>(options?: Option
             in: 'cookie',
             name: '__Host-javo_session',
             type: 'apiKey'
-        }, { scheme: 'bearer', type: 'http' }],
+        }],
     url: '/api/talks',
     ...options
 });
@@ -1924,7 +1924,7 @@ export const startTalk = <ThrowOnError extends boolean = false>(options: Options
             in: 'cookie',
             name: '__Host-javo_session',
             type: 'apiKey'
-        }, { scheme: 'bearer', type: 'http' }],
+        }],
     url: '/api/talks',
     ...options,
     headers: {
@@ -1941,7 +1941,7 @@ export const getTalk = <ThrowOnError extends boolean = false>(options: Options<G
             in: 'cookie',
             name: '__Host-javo_session',
             type: 'apiKey'
-        }, { scheme: 'bearer', type: 'http' }],
+        }],
     url: '/api/talks/{id}',
     ...options
 });
@@ -1954,7 +1954,7 @@ export const postTalkMessage = <ThrowOnError extends boolean = false>(options: O
             in: 'cookie',
             name: '__Host-javo_session',
             type: 'apiKey'
-        }, { scheme: 'bearer', type: 'http' }],
+        }],
     url: '/api/talks/{id}/messages',
     ...options,
     headers: {

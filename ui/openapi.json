@@ -18531,6 +18531,11 @@
             "description": "Internal Server Error"
           }
         },
+        "security": [
+          {
+            "session": []
+          }
+        ],
         "summary": "The talks you started or were invited to, the latest first",
         "tags": [
           "talks"
@@ -18600,6 +18605,11 @@
             "description": "Internal Server Error"
           }
         },
+        "security": [
+          {
+            "session": []
+          }
+        ],
         "summary": "Start a talk with one other person",
         "tags": [
           "talks"
@@ -18679,6 +18689,11 @@
             "description": "Internal Server Error"
           }
         },
+        "security": [
+          {
+            "session": []
+          }
+        ],
         "summary": "A talk and its messages",
         "tags": [
           "talks"
@@ -18761,6 +18776,11 @@
             "description": "Internal Server Error"
           }
         },
+        "security": [
+          {
+            "session": []
+          }
+        ],
         "summary": "Add your message to a talk",
         "tags": [
           "talks"
