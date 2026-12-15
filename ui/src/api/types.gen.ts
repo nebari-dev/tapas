@@ -1402,6 +1402,25 @@ export type Info = {
     version: string;
 };
 
+export type InstallInputBody = {
+    /**
+     * The copy's name; default the workflow's
+     */
+    displayName?: string;
+    /**
+     * The version to install; default the newest
+     */
+    version?: number;
+};
+
+export type InstalledView = {
+    version: number;
+    /**
+     * The workflow's id
+     */
+    workflow: string;
+};
+
 export type Item = {
     value: string;
 };
@@ -1501,6 +1520,10 @@ export type JobDetail = {
     engine: string;
     env: Array<EnvVar> | null;
     environment?: EnvironmentView;
+    /**
+     * The workflow version this job is an installed copy of; absent for a job its owner made
+     */
+    installed?: InstalledView;
     kernel?: string;
     lastRun?: RunView;
     name: string;
@@ -3087,6 +3110,13 @@ export type UsageRow = {
     runningNow: number;
 };
 
+export type VersionChangeInputBody = {
+    /**
+     * The version to run from now on, newer or older
+     */
+    version: number;
+};
+
 export type WebhookBody = {
     id: string;
     /**
@@ -3359,6 +3389,10 @@ export type JobDetailWritable = {
     engine: string;
     env: Array<EnvVarWritable> | null;
     environment?: EnvironmentView;
+    /**
+     * The workflow version this job is an installed copy of; absent for a job its owner made
+     */
+    installed?: InstalledView;
     kernel?: string;
     lastRun?: RunView;
     name: string;
@@ -8004,6 +8038,57 @@ export type SetJobSizeResponses = {
 
 export type SetJobSizeResponse = SetJobSizeResponses[keyof SetJobSizeResponses];
 
+export type SetJobWorkflowVersionData = {
+    body: VersionChangeInputBody;
+    path: {
+        name: string;
+    };
+    query?: never;
+    url: '/api/jobs/{name}/workflow-version';
+};
+
+export type SetJobWorkflowVersionErrors = {
+    /**
+     * Unauthorized
+     */
+    401: ErrorModel;
+    /**
+     * Forbidden
+     */
+    403: ErrorModel;
+    /**
+     * Not Found
+     */
+    404: ErrorModel;
+    /**
+     * Conflict
+     */
+    409: ErrorModel;
+    /**
+     * Unprocessable Entity
+     */
+    422: ErrorModel;
+    /**
+     * Internal Server Error
+     */
+    500: ErrorModel;
+    /**
+     * Service Unavailable
+     */
+    503: ErrorModel;
+};
+
+export type SetJobWorkflowVersionError = SetJobWorkflowVersionErrors[keyof SetJobWorkflowVersionErrors];
+
+export type SetJobWorkflowVersionResponses = {
+    /**
+     * OK
+     */
+    200: JobDetail;
+};
+
+export type SetJobWorkflowVersionResponse = SetJobWorkflowVersionResponses[keyof SetJobWorkflowVersionResponses];
+
 export type MeData = {
     body?: never;
     path?: never;
@@ -9171,6 +9256,57 @@ export type GetWorkflowResponses = {
 };
 
 export type GetWorkflowResponse = GetWorkflowResponses[keyof GetWorkflowResponses];
+
+export type InstallWorkflowData = {
+    body?: InstallInputBody;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/api/workflows/{id}/install';
+};
+
+export type InstallWorkflowErrors = {
+    /**
+     * Unauthorized
+     */
+    401: ErrorModel;
+    /**
+     * Forbidden
+     */
+    403: ErrorModel;
+    /**
+     * Not Found
+     */
+    404: ErrorModel;
+    /**
+     * Conflict
+     */
+    409: ErrorModel;
+    /**
+     * Unprocessable Entity
+     */
+    422: ErrorModel;
+    /**
+     * Internal Server Error
+     */
+    500: ErrorModel;
+    /**
+     * Service Unavailable
+     */
+    503: ErrorModel;
+};
+
+export type InstallWorkflowError = InstallWorkflowErrors[keyof InstallWorkflowErrors];
+
+export type InstallWorkflowResponses = {
+    /**
+     * Created
+     */
+    201: JobDetail;
+};
+
+export type InstallWorkflowResponse = InstallWorkflowResponses[keyof InstallWorkflowResponses];
 
 export type GetWorkflowVersionData = {
     body?: never;

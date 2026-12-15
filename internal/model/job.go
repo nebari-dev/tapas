@@ -190,6 +190,15 @@ type Job struct {
 	// Connectors is the job's approved connector calls and job rules; nil for
 	// a job that makes none. Only the store sets it, from an approved plan.
 	Connectors *JobConnectors
+	// Installed is the workflow version the job is a copy of; nil for a job
+	// its owner made. Only the store sets it.
+	Installed *JobInstalled
+}
+
+// JobInstalled names the workflow version an installed job runs.
+type JobInstalled struct {
+	Workflow string `json:"workflow"`
+	Version  int64  `json:"version"`
 }
 
 type JobConnectors struct {

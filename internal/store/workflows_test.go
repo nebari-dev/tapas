@@ -4,6 +4,7 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/nebari-dev/javo/internal/model"
 	"github.com/nebari-dev/javo/internal/store"
@@ -114,5 +115,60 @@ func TestPublishRefusesWhatAVersionMayNotHold(t *testing.T) {
 				t.Fatalf("List = %+v, %v: want nothing stored", list, err)
 			}
 		})
+	}
+}
+
+// An installed copy records the workflow and version it came from; only
+// the store sets it, and a change of the form keeps it.
+func TestInstalledJobKeepsWhereItCameFrom(t *testing.T) {
+	t.Parallel()
+	s := storetest.New(t)
+	bob := model.Actor{Person: "bob"}
+	in := newJob("bob", "nightly")
+	in.Installed = &model.JobInstalled{Workflow: "forged", Version: 9}
+	plain, err := s.Jobs().Create(ctx, bob, in)
+	if err != nil || plain.Installed != nil {
+		t.Fatalf("Create = %+v, %v: want no installed mark from the caller", plain.Installed, err)
+	}
+	copied, err := s.Jobs().CreateWith(ctx, bob, newJob("bob", "copy"), store.JobExtras{Installed: &model.JobInstalled{Workflow: "w1", Version: 2}})
+	if err != nil || copied.Installed == nil || *copied.Installed != (model.JobInstalled{Workflow: "w1", Version: 2}) {
+		t.Fatalf("CreateWith = %+v, %v", copied.Installed, err)
+	}
+	updated, err := s.Jobs().UpdateSpec(ctx, bob, copied.ID, copied.Version, func(j *model.Job) error {
+		j.Spec.DisplayName = "Renamed"
+		j.Installed = nil
+		return nil
+	})
+	if err != nil || updated.Installed == nil || updated.Installed.Version != 2 {
+		t.Fatalf("UpdateSpec = %+v, %v: want the mark kept", updated.Installed, err)
+	}
+}
+
+// Moving a copy to another version sets what runs and the mark together,
+// and takes off any connector grant: the owner approves the new code again.
+func TestInstallVersionReplacesWhatRunsAndDropsTheGrant(t *testing.T) {
+	t.Parallel()
+	s := storetest.New(t)
+	bob := model.Actor{Person: "bob"}
+	grant := &model.JobConnectors{Calls: []model.JobConnectorCall{{Tool: "mail__list", ConnectorID: "c1", ConnectorURL: "https://mail.example.com", Mode: "read"}},
+		Plan: "p1", ApprovedBy: "bob", ApprovedAt: time.Now()}
+	j, err := s.Jobs().CreateWith(ctx, bob, newJob("bob", "copy"), store.JobExtras{
+		Installed: &model.JobInstalled{Workflow: "w1", Version: 1}, Connectors: grant,
+	})
+	if err != nil || j.Connectors == nil {
+		t.Fatalf("CreateWith = %+v, %v", j.Connectors, err)
+	}
+	moved, err := s.Jobs().InstallVersion(ctx, bob, j.ID, j.Version, model.JobInstalled{Workflow: "w1", Version: 2}, func(job *model.Job) error {
+		job.Spec.Source.Path = "Workflows/copy/v2/nightly.ipynb"
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if moved.Installed.Version != 2 || moved.Spec.Source.Path != "Workflows/copy/v2/nightly.ipynb" || moved.Connectors != nil {
+		t.Fatalf("moved = %+v %+v %+v", moved.Installed, moved.Spec.Source, moved.Connectors)
+	}
+	if _, err := s.Jobs().InstallVersion(ctx, bob, j.ID, j.Version, model.JobInstalled{Workflow: "w1", Version: 1}, nil); !errors.Is(err, store.ErrConflict) {
+		t.Fatalf("stale version change: %v", err)
 	}
 }

@@ -3562,6 +3562,41 @@
         ],
         "type": "object"
       },
+      "InstallInputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "displayName": {
+            "description": "The copy's name; default the workflow's",
+            "maxLength": 100,
+            "type": "string"
+          },
+          "version": {
+            "description": "The version to install; default the newest",
+            "format": "int64",
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        "type": "object"
+      },
+      "InstalledView": {
+        "additionalProperties": false,
+        "properties": {
+          "version": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "workflow": {
+            "description": "The workflow's id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "workflow",
+          "version"
+        ],
+        "type": "object"
+      },
       "Item": {
         "additionalProperties": false,
         "properties": {
@@ -3776,6 +3811,10 @@
           },
           "environment": {
             "$ref": "#/components/schemas/EnvironmentView"
+          },
+          "installed": {
+            "$ref": "#/components/schemas/InstalledView",
+            "description": "The workflow version this job is an installed copy of; absent for a job its owner made"
           },
           "kernel": {
             "type": "string"
@@ -7917,6 +7956,21 @@
           "apps",
           "people",
           "runningNow"
+        ],
+        "type": "object"
+      },
+      "VersionChangeInputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "version": {
+            "description": "The version to run from now on, newer or older",
+            "format": "int64",
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "version"
         ],
         "type": "object"
       },
@@ -17030,6 +17084,124 @@
         ]
       }
     },
+    "/api/jobs/{name}/workflow-version": {
+      "put": {
+        "description": "From the next run on the job runs that version. Its variables, size and secrets stay; any connector calls approved for it are removed, to approve again for the new code.",
+        "operationId": "setJobWorkflowVersion",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "maxLength": 63,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VersionChangeInputBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobDetail"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Move your installed copy to another version of its workflow, newer or older (browser session only)",
+        "tags": [
+          "workflows"
+        ]
+      }
+    },
     "/api/me": {
       "get": {
         "operationId": "me",
@@ -19193,6 +19365,123 @@
           }
         },
         "summary": "A published workflow with its versions",
+        "tags": [
+          "workflows"
+        ]
+      }
+    },
+    "/api/workflows/{id}/install": {
+      "post": {
+        "description": "The copy is your job: its runs use your account, your secrets, your connected accounts and your model allowance, never the publisher's. It gets no variables and no connector calls; its schedule starts paused. A newer version reaches it only when you move it (PUT /api/jobs/{name}/workflow-version).",
+        "operationId": "installWorkflow",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "maxLength": 64,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InstallInputBody"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobDetail"
+                }
+              }
+            },
+            "description": "Created"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Install your own copy of a workflow version as a job (browser session only)",
         "tags": [
           "workflows"
         ]

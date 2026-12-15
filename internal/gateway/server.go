@@ -497,7 +497,7 @@ func NewServer(cfg Config) *Server {
 		}).Register(api)
 	}
 	jobsAPI.Register(api)
-	(&workflows.API{DB: cfg.Store, Roles: cfg.Roles, Homes: cfg.Homes, Enabled: cfg.Workflows}).Register(api)
+	(&workflows.API{DB: cfg.Store, Roles: cfg.Roles, Homes: cfg.Homes, Enabled: cfg.Workflows, Jobs: jobsAPI}).Register(api)
 
 	if cfg.CodeHosts != nil {
 		mux.Handle("POST "+hooks.Route, &hooks.Receiver{

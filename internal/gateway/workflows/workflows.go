@@ -4,12 +4,14 @@
 package workflows
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
 	"path"
+	"strconv"
 	"time"
 
 	"github.com/danielgtaylor/huma/v2"
@@ -18,6 +20,7 @@ import (
 	"github.com/nebari-dev/javo/internal/config"
 	"github.com/nebari-dev/javo/internal/files"
 	"github.com/nebari-dev/javo/internal/gateway/authn"
+	"github.com/nebari-dev/javo/internal/gateway/jobs"
 	"github.com/nebari-dev/javo/internal/gateway/problem"
 	"github.com/nebari-dev/javo/internal/gateway/storage"
 	"github.com/nebari-dev/javo/internal/model"
@@ -32,6 +35,9 @@ type API struct {
 	Roles   config.Roles
 	Homes   storage.Homes
 	Enabled bool
+	// Jobs makes and changes the installed copies, with the jobs routes'
+	// checks.
+	Jobs *jobs.API
 }
 
 // Workflow is a published workflow; Versions is set on GET of one.
@@ -95,6 +101,24 @@ type versionInput struct {
 
 type versionOutput struct{ Body WorkflowVersionView }
 
+type installInput struct {
+	ID string `path:"id" maxLength:"64"`
+	// A pointer makes the body optional.
+	Body *struct {
+		Version     int64  `json:"version,omitempty" minimum:"1" doc:"The version to install; default the newest"`
+		DisplayName string `json:"displayName,omitempty" maxLength:"100" doc:"The copy's name; default the workflow's"`
+	}
+}
+
+type versionChangeInput struct {
+	Name string `path:"name" maxLength:"63"`
+	Body struct {
+		Version int64 `json:"version" minimum:"1" doc:"The version to run from now on, newer or older"`
+	}
+}
+
+type jobOutput struct{ Body jobs.JobDetail }
+
 // Register adds the workflow routes.
 func (a *API) Register(api huma.API) {
 	tagged := func(op huma.Operation) huma.Operation {
@@ -110,6 +134,23 @@ func (a *API) Register(api huma.API) {
 		DefaultStatus: http.StatusCreated, Security: authn.SessionOnly,
 		Errors: []int{http.StatusForbidden, http.StatusConflict, http.StatusUnprocessableEntity, http.StatusServiceUnavailable},
 	}), a.publish)
+	huma.Register(api, tagged(huma.Operation{
+		OperationID: "installWorkflow", Method: http.MethodPost, Path: "/api/workflows/{id}/install",
+		Summary: "Install your own copy of a workflow version as a job (browser session only)",
+		Description: "The copy is your job: its runs use your account, your secrets, your connected accounts and your " +
+			"model allowance, never the publisher's. It gets no variables and no connector calls; its schedule starts " +
+			"paused. A newer version reaches it only when you move it (PUT /api/jobs/{name}/workflow-version).",
+		DefaultStatus: http.StatusCreated, Security: authn.SessionOnly,
+		Errors: []int{http.StatusForbidden, http.StatusConflict, http.StatusUnprocessableEntity, http.StatusServiceUnavailable},
+	}), a.install)
+	huma.Register(api, tagged(huma.Operation{
+		OperationID: "setJobWorkflowVersion", Method: http.MethodPut, Path: "/api/jobs/{name}/workflow-version",
+		Summary: "Move your installed copy to another version of its workflow, newer or older (browser session only)",
+		Description: "From the next run on the job runs that version. Its variables, size and secrets stay; any " +
+			"connector calls approved for it are removed, to approve again for the new code.",
+		Security: authn.SessionOnly,
+		Errors:   []int{http.StatusForbidden, http.StatusConflict, http.StatusUnprocessableEntity, http.StatusServiceUnavailable},
+	}), a.setVersion)
 	huma.Register(api, tagged(huma.Operation{
 		OperationID: "listWorkflows", Method: http.MethodGet, Path: "/api/workflows",
 		Summary: "Published workflows, most recently published first", Errors: []int{http.StatusForbidden},
@@ -263,6 +304,175 @@ func withoutOutputs(nb []byte) ([]byte, error) {
 	}
 	doc["cells"] = b
 	return json.Marshal(doc)
+}
+
+// session refuses any API token: installing and moving a copy are the
+// person's own choice in the browser.
+func (a *API) session(ctx context.Context) error {
+	if err := a.on(); err != nil {
+		return err
+	}
+	if authn.NoTokens(ctx) != nil {
+		return problem.New(http.StatusForbidden, reasons.Msg(reasons.MsgWorkflowSessionOnly))
+	}
+	return nil
+}
+
+// install makes the caller's copy of a version: a job of theirs whose file
+// is written to their home under Workflows/<name>/v<N>/.
+func (a *API) install(ctx context.Context, in *installInput) (*jobOutput, error) {
+	if err := a.session(ctx); err != nil {
+		return nil, err
+	}
+	if err := a.reader(ctx); err != nil {
+		return nil, err
+	}
+	w, err := a.DB.Workflows().Get(ctx, in.ID)
+	switch {
+	case errors.Is(err, store.ErrNotFound):
+		return nil, errNotFound()
+	case err != nil:
+		return nil, problem.Internal("read workflow", err)
+	}
+	version, display := w.Latest, w.DisplayName
+	if in.Body != nil {
+		if in.Body.Version != 0 {
+			version = in.Body.Version
+		}
+		if in.Body.DisplayName != "" {
+			display = in.Body.DisplayName
+		}
+	}
+	v, err := a.versionOf(ctx, w.ID, version)
+	if err != nil {
+		return nil, err
+	}
+	spec := v.Spec
+	if sc := spec.Schedule; sc != nil {
+		paused := *sc
+		paused.Paused = true
+		spec.Schedule = &paused
+	}
+	u := authn.User(ctx)
+	detail, err := a.Jobs.CreateInstalled(ctx, display, spec, model.JobInstalled{Workflow: w.ID, Version: v.Version}, func(job *model.Job) error {
+		p, err := a.place(ctx, u.ID, w, v)
+		job.Spec.Source.Path = p
+		return err
+	})
+	if err != nil {
+		return nil, err
+	}
+	return &jobOutput{Body: detail}, nil
+}
+
+// setVersion moves the caller's own installed copy to another version.
+func (a *API) setVersion(ctx context.Context, in *versionChangeInput) (*jobOutput, error) {
+	if err := a.session(ctx); err != nil {
+		return nil, err
+	}
+	u := authn.User(ctx)
+	job, err := a.DB.Jobs().GetByOwnerName(ctx, u.ID, in.Name)
+	switch {
+	case errors.Is(err, store.ErrNotFound) || err == nil && !job.DeletedAt.IsZero():
+		return nil, problem.New(http.StatusNotFound, reasons.Msg(reasons.MsgJobNotFound))
+	case err != nil:
+		return nil, problem.Internal("read job", err)
+	}
+	if d := authz.Decide(u, authz.RolesOf(u, a.Roles), authz.ActManageJob, authz.Object{Job: &job}); !d.Allowed || d.Via != "owner" {
+		return nil, problem.New(http.StatusNotFound, reasons.Msg(reasons.MsgJobNotFound))
+	}
+	if job.Installed == nil {
+		return nil, problem.New(http.StatusConflict, reasons.Msg(reasons.MsgJobNotInstalled))
+	}
+	w, err := a.DB.Workflows().Get(ctx, job.Installed.Workflow)
+	switch {
+	case errors.Is(err, store.ErrNotFound):
+		return nil, errNotFound()
+	case err != nil:
+		return nil, problem.Internal("read workflow", err)
+	}
+	v, err := a.versionOf(ctx, w.ID, in.Body.Version)
+	if err != nil {
+		return nil, err
+	}
+	spec, _, err := a.Jobs.InstallSpec(ctx, v.Spec)
+	if err != nil {
+		return nil, err
+	}
+	p, err := a.place(ctx, u.ID, w, v)
+	if err != nil {
+		return nil, err
+	}
+	saved, err := a.DB.Jobs().InstallVersion(ctx, authn.Actor(ctx), job.ID, job.Version, model.JobInstalled{Workflow: w.ID, Version: v.Version},
+		func(j *model.Job) error {
+			j.Spec = withVersion(j.Spec, spec, p)
+			return nil
+		})
+	switch {
+	case errors.Is(err, store.ErrNotFound):
+		return nil, problem.New(http.StatusNotFound, reasons.Msg(reasons.MsgJobNotFound))
+	case errors.Is(err, store.ErrConflict):
+		return nil, problem.New(http.StatusConflict, reasons.Msg(reasons.MsgJobChanged))
+	case err != nil:
+		return nil, a.Jobs.SaveError(err)
+	}
+	detail, err := a.Jobs.Detail(ctx, &saved)
+	if err != nil {
+		return nil, err
+	}
+	return &jobOutput{Body: detail}, nil
+}
+
+// withVersion is the spec cur gets from a version's spec v, its file at
+// source: what runs comes from v; the name, variables, history and
+// notifications stay the owner's. The schedule's times come from v and
+// stay paused unless cur's schedule was running.
+func withVersion(cur, v model.JobSpec, source string) model.JobSpec {
+	next := v
+	next.Source.Path = source
+	next.DisplayName, next.Env, next.Environment = cur.DisplayName, cur.Env, cur.Environment
+	next.History, next.Notify = cur.History, cur.Notify
+	if sc := v.Schedule; sc != nil {
+		kept := *sc
+		kept.Paused = cur.Schedule == nil || cur.Schedule.Paused
+		next.Schedule = &kept
+	}
+	return next
+}
+
+// versionOf reads one version, 404 when missing.
+func (a *API) versionOf(ctx context.Context, id string, version int64) (model.WorkflowVersion, error) {
+	v, err := a.DB.Workflows().Version(ctx, id, version)
+	switch {
+	case errors.Is(err, store.ErrNotFound):
+		return model.WorkflowVersion{}, errNotFound()
+	case err != nil:
+		return model.WorkflowVersion{}, problem.Internal("read workflow version", err)
+	}
+	return v, nil
+}
+
+// place writes version v's file into person's home under
+// Workflows/<name>/v<N>/, never over anything, and answers its path; ""
+// for a version with no file.
+func (a *API) place(ctx context.Context, person string, w model.Workflow, v model.WorkflowVersion) (string, error) {
+	if v.SourceName == "" {
+		return "", nil
+	}
+	if a.Homes == nil {
+		return "", problem.Unavailable()
+	}
+	dir := path.Join("Workflows", w.Name, "v"+strconv.FormatInt(v.Version, 10))
+	got, err := a.Homes.Put(ctx, person, dir, v.SourceName, bytes.NewReader(v.Source), model.MaxWorkflowSource)
+	switch {
+	case errors.Is(err, files.ErrHomeStarting):
+		return "", problem.Unavailable()
+	case errors.Is(err, files.ErrNoSpace):
+		return "", problem.New(http.StatusUnprocessableEntity, reasons.Msg(reasons.MsgWorkflowNoSpace))
+	case err != nil:
+		return "", problem.Internal("write workflow file", err)
+	}
+	return path.Join(dir, got), nil
 }
 
 func (a *API) list(ctx context.Context, _ *struct{}) (*listOutput, error) {
