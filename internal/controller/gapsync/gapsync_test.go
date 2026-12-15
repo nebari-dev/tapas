@@ -98,8 +98,9 @@ func newFixture(t *testing.T) *fixture {
 
 func (f *fixture) report(t *testing.T, id string, att store.GapAttachments) {
 	t.Helper()
-	r := store.GapReport{ID: id, Reporter: "alice", Kind: "bug", Title: "Saving a job fails",
-		Details: map[string]string{"happened": "An error, @team look", "expected": "Saved", "steps": "1. Open\n2. Save"}, CreatedAt: f.now}
+	r := store.GapReport{ID: id, Reporter: "alice", Kind: "bug", Title: "Saving a job fails @lead",
+		Details: map[string]string{"happened": "An error, @team look, see other/repo#12", "expected": "Saved", "steps": "1. Open\n2. Save"}, CreatedAt: f.now,
+		Repository: "acme/feedback"}
 	if err := f.db.GapReports().Create(ctx, model.Actor{Person: "alice"}, r, 10, f.now.Add(-time.Hour), att); err != nil {
 		t.Fatal(err)
 	}
@@ -112,7 +113,7 @@ func TestSyncFilesANewReportOnce(t *testing.T) {
 	if err := f.db.GapReports().AddFile(ctx, store.GapFile{ID: "f1", Owner: "alice", Name: "a.png", ContentType: "image/png", Data: []byte("x"), CreatedAt: f.now}, 5, f.now.Add(-time.Hour)); err != nil {
 		t.Fatal(err)
 	}
-	f.report(t, "r1", store.GapAttachments{Files: []string{"f1"}, Chats: []store.GapChat{{ID: "c1", Conversation: "conv", Title: "Saving", Messages: []byte("[]"), Count: 2}}})
+	f.report(t, "r1", store.GapAttachments{Files: []string{"f1"}, Chats: []store.GapChat{{ID: "c1", Conversation: "conv", Title: "password is hunter2", Messages: []byte("[]"), Count: 2}}})
 	if err := f.s.Sync(ctx); err != nil {
 		t.Fatal(err)
 	}
@@ -121,16 +122,23 @@ func TestSyncFilesANewReportOnce(t *testing.T) {
 		t.Fatalf("filed %d issues, want 1", len(got))
 	}
 	body, _ := got[0]["body"].(string)
-	for _, want := range []string{"What happened", "An error, @\u200bteam look", "1. Open\n2. Save",
+	for _, want := range []string{"What happened", "An error, @\u200bteam look", "other/repo#\u200b12", "1. Open\n2. Save",
 		"https://tapas.example.com/reports/r1", "https://tapas.example.com/reports/r1/chats/c1", "1 screenshot"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("body lacks %q:\n%s", want, body)
 		}
 	}
-	if strings.Contains(body, "@team") || strings.Contains(body, "alice") {
-		t.Errorf("body mentions someone or names the reporter:\n%s", body)
+	// No live mention or cross-repository reference, no reporter's name,
+	// and no chat's title (the start of a private message).
+	for _, bad := range []string{"@team", "alice", "other/repo#12", "hunter2"} {
+		if strings.Contains(body, bad) {
+			t.Errorf("body holds %q:\n%s", bad, body)
+		}
 	}
-	if got[0]["title"] != "Saving a job fails" || len(got[0]["labels"].([]any)) != 1 || f.gh.auth[0] != "Bearer ghp-test-token" {
+	if !strings.Contains(body, "[Chat 1](https://tapas.example.com/reports/r1/chats/c1), 2 messages") {
+		t.Errorf("body does not list the chat:\n%s", body)
+	}
+	if got[0]["title"] != "Saving a job fails @\u200blead" || len(got[0]["labels"].([]any)) != 1 || f.gh.auth[0] != "Bearer ghp-test-token" {
 		t.Fatalf("issue %+v auth %q", got[0], f.gh.auth[0])
 	}
 	r, err := f.db.GapReports().Get(ctx, "r1")
@@ -193,5 +201,23 @@ func TestSyncKeepsOnlyAnHTTPSIssueAddress(t *testing.T) {
 	}
 	if r, _ := f.db.GapReports().Get(ctx, "r1"); r.IssueNumber != 41 || r.IssueURL != "" {
 		t.Fatalf("report %+v", r)
+	}
+}
+
+// A report is filed only in the repository its form named when it was
+// sent: not one sent with none, nor one sent before the repository changed.
+func TestSyncFilesOnlyInTheRepositoryTheFormNamed(t *testing.T) {
+	f := newFixture(t)
+	for id, repo := range map[string]string{"none": "", "old": "acme/old-feedback"} {
+		r := store.GapReport{ID: id, Reporter: "alice", Kind: "bug", Title: "t", Details: map[string]string{"happened": "h", "expected": "e"}, CreatedAt: f.now, Repository: repo}
+		if err := f.db.GapReports().Create(ctx, model.Actor{Person: "alice"}, r, 10, f.now.Add(-time.Hour), store.GapAttachments{}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := f.s.Sync(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if n := len(f.gh.filed()); n != 0 {
+		t.Fatalf("filed %d", n)
 	}
 }

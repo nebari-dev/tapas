@@ -205,6 +205,9 @@ func TestGapReportsSayWhereTheyAreFiled(t *testing.T) {
 	w := f.Do("POST", "/api/gaps", bugReport, alice)
 	wantCode(t, "report", w, http.StatusCreated)
 	id := apitest.Decode[gapReportView](t, w).ID
+	if stored, err := f.Db.GapReports().Get(context.Background(), id); err != nil || stored.Repository != "acme/feedback" {
+		t.Fatalf("stored with repository %q, %v; want the one the form named", stored.Repository, err)
+	}
 	if err := f.Db.GapReports().Issued(context.Background(), id, 7, "https://github.com/acme/feedback/issues/7"); err != nil {
 		t.Fatal(err)
 	}

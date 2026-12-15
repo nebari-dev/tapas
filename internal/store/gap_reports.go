@@ -20,8 +20,11 @@ type GapReport struct {
 	ID, Reporter, Kind, Title string
 	Details                   map[string]string
 	CreatedAt                 time.Time
-	// IssueNumber and IssueURL are the GitHub issue it was filed as; 0 and
-	// empty until then. IssueError is the last failure to file it.
+	// Repository is the GitHub repository (owner/name) the form named when
+	// it was sent, where it is filed; empty files it nowhere. IssueNumber
+	// and IssueURL are the issue it was filed as; 0 and empty until then.
+	// IssueError is the last failure to file it.
+	Repository  string
 	IssueNumber int64
 	IssueURL    string
 	IssueError  string
@@ -77,6 +80,7 @@ func (g *GapReports) Create(ctx context.Context, actor model.Actor, r GapReport,
 		}
 		if err := q.InsertGapReport(ctx, sqlcgen.InsertGapReportParams{
 			ID: r.ID, Reporter: r.Reporter, Kind: r.Kind, Title: r.Title, Details: string(raw), CreatedAt: dbtime.From(r.CreatedAt),
+			IssueRepository: r.Repository,
 		}); err != nil {
 			return effect{}, err
 		}
@@ -145,16 +149,16 @@ func gapReportOf(r sqlcgen.GapReport) (GapReport, error) {
 	}
 	return GapReport{
 		ID: r.ID, Reporter: r.Reporter, Kind: r.Kind, Title: r.Title, Details: details, CreatedAt: r.CreatedAt.Time(),
-		IssueNumber: r.IssueNumber, IssueURL: r.IssueUrl, IssueError: r.IssueError,
+		Repository: r.IssueRepository, IssueNumber: r.IssueNumber, IssueURL: r.IssueUrl, IssueError: r.IssueError,
 	}, nil
 }
 
-// ToFile lists at most limit reports created at or after since that are
-// not filed as issues yet, oldest first, leaving out those whose last try
-// was at or after retryBefore.
-func (g *GapReports) ToFile(ctx context.Context, since, retryBefore time.Time, limit int) ([]GapReport, error) {
+// ToFile lists at most limit reports for repository created at or after
+// since that are not filed as issues yet, oldest first, leaving out those
+// whose last try was at or after retryBefore.
+func (g *GapReports) ToFile(ctx context.Context, repository string, since, retryBefore time.Time, limit int) ([]GapReport, error) {
 	rows, err := g.s.q.ListGapReportsToFile(ctx, sqlcgen.ListGapReportsToFileParams{
-		CreatedAt: dbtime.From(since), IssueTriedAt: nullTime(retryBefore), Limit: int32(limit),
+		IssueRepository: repository, CreatedAt: dbtime.From(since), IssueTriedAt: nullTime(retryBefore), Limit: int32(limit),
 	})
 	if err != nil {
 		return nil, err

@@ -179,7 +179,12 @@ func TestGapReportsToFileAsIssues(t *testing.T) {
 	s := storetest.New(t)
 	at := time.Date(2026, 12, 15, 9, 0, 0, 0, time.UTC)
 	g := s.GapReports()
-	for _, r := range []store.GapReport{gapReport("old", "alice", at.Add(-8*24*time.Hour)), gapReport("r1", "alice", at), gapReport("r2", "bob", at.Add(time.Minute))} {
+	other := gapReport("elsewhere", "bob", at)
+	other.Repository = "acme/old-feedback"
+	for _, r := range []store.GapReport{gapReport("old", "alice", at.Add(-8*24*time.Hour)), gapReport("r1", "alice", at), gapReport("r2", "bob", at.Add(time.Minute)), other, gapReport("none", "bob", at)} {
+		if r.ID != "none" && r.ID != "elsewhere" {
+			r.Repository = "acme/feedback"
+		}
 		if err := g.Create(ctx, model.Actor{Person: r.Reporter}, r, 10, at.Add(-time.Hour), store.GapAttachments{}); err != nil {
 			t.Fatal(err)
 		}
@@ -187,7 +192,7 @@ func TestGapReportsToFileAsIssues(t *testing.T) {
 	since := at.Add(-7 * 24 * time.Hour)
 	ids := func(retryBefore time.Time) []string {
 		t.Helper()
-		list, err := g.ToFile(ctx, since, retryBefore, 10)
+		list, err := g.ToFile(ctx, "acme/feedback", since, retryBefore, 10)
 		if err != nil {
 			t.Fatal(err)
 		}

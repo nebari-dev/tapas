@@ -119,7 +119,7 @@ func (q *Queries) GetGapFile(ctx context.Context, arg GetGapFileParams) (GapRepo
 }
 
 const getGapReport = `-- name: GetGapReport :one
-SELECT id, reporter, kind, title, details, created_at, issue_number, issue_url, issue_error, issue_tried_at FROM gap_reports WHERE id = $1
+SELECT id, reporter, kind, title, details, created_at, issue_repository, issue_number, issue_url, issue_error, issue_tried_at FROM gap_reports WHERE id = $1
 `
 
 func (q *Queries) GetGapReport(ctx context.Context, id string) (GapReport, error) {
@@ -132,6 +132,7 @@ func (q *Queries) GetGapReport(ctx context.Context, id string) (GapReport, error
 		&i.Title,
 		&i.Details,
 		&i.CreatedAt,
+		&i.IssueRepository,
 		&i.IssueNumber,
 		&i.IssueUrl,
 		&i.IssueError,
@@ -195,16 +196,17 @@ func (q *Queries) InsertGapFile(ctx context.Context, arg InsertGapFileParams) er
 }
 
 const insertGapReport = `-- name: InsertGapReport :exec
-INSERT INTO gap_reports (id, reporter, kind, title, details, created_at) VALUES ($1, $2, $3, $4, $5, $6)
+INSERT INTO gap_reports (id, reporter, kind, title, details, created_at, issue_repository) VALUES ($1, $2, $3, $4, $5, $6, $7)
 `
 
 type InsertGapReportParams struct {
-	ID        string
-	Reporter  string
-	Kind      string
-	Title     string
-	Details   string
-	CreatedAt dbtime.Time
+	ID              string
+	Reporter        string
+	Kind            string
+	Title           string
+	Details         string
+	CreatedAt       dbtime.Time
+	IssueRepository string
 }
 
 func (q *Queries) InsertGapReport(ctx context.Context, arg InsertGapReportParams) error {
@@ -215,6 +217,7 @@ func (q *Queries) InsertGapReport(ctx context.Context, arg InsertGapReportParams
 		arg.Title,
 		arg.Details,
 		arg.CreatedAt,
+		arg.IssueRepository,
 	)
 	return err
 }
@@ -302,7 +305,7 @@ func (q *Queries) ListGapFiles(ctx context.Context, reportID sql.NullString) ([]
 }
 
 const listGapReportsByReporter = `-- name: ListGapReportsByReporter :many
-SELECT id, reporter, kind, title, details, created_at, issue_number, issue_url, issue_error, issue_tried_at FROM gap_reports WHERE reporter = $1 ORDER BY created_at DESC, id DESC
+SELECT id, reporter, kind, title, details, created_at, issue_repository, issue_number, issue_url, issue_error, issue_tried_at FROM gap_reports WHERE reporter = $1 ORDER BY created_at DESC, id DESC
 `
 
 func (q *Queries) ListGapReportsByReporter(ctx context.Context, reporter string) ([]GapReport, error) {
@@ -321,6 +324,7 @@ func (q *Queries) ListGapReportsByReporter(ctx context.Context, reporter string)
 			&i.Title,
 			&i.Details,
 			&i.CreatedAt,
+			&i.IssueRepository,
 			&i.IssueNumber,
 			&i.IssueUrl,
 			&i.IssueError,
@@ -340,19 +344,25 @@ func (q *Queries) ListGapReportsByReporter(ctx context.Context, reporter string)
 }
 
 const listGapReportsToFile = `-- name: ListGapReportsToFile :many
-SELECT id, reporter, kind, title, details, created_at, issue_number, issue_url, issue_error, issue_tried_at FROM gap_reports
-WHERE issue_number = 0 AND created_at >= $1 AND (issue_tried_at IS NULL OR issue_tried_at < $2)
-ORDER BY created_at, id LIMIT $3
+SELECT id, reporter, kind, title, details, created_at, issue_repository, issue_number, issue_url, issue_error, issue_tried_at FROM gap_reports
+WHERE issue_repository = $1 AND issue_number = 0 AND created_at >= $2 AND (issue_tried_at IS NULL OR issue_tried_at < $3)
+ORDER BY created_at, id LIMIT $4
 `
 
 type ListGapReportsToFileParams struct {
-	CreatedAt    dbtime.Time
-	IssueTriedAt dbtime.NullTime
-	Limit        int32
+	IssueRepository string
+	CreatedAt       dbtime.Time
+	IssueTriedAt    dbtime.NullTime
+	Limit           int32
 }
 
 func (q *Queries) ListGapReportsToFile(ctx context.Context, arg ListGapReportsToFileParams) ([]GapReport, error) {
-	rows, err := q.db.QueryContext(ctx, listGapReportsToFile, arg.CreatedAt, arg.IssueTriedAt, arg.Limit)
+	rows, err := q.db.QueryContext(ctx, listGapReportsToFile,
+		arg.IssueRepository,
+		arg.CreatedAt,
+		arg.IssueTriedAt,
+		arg.Limit,
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -367,6 +377,7 @@ func (q *Queries) ListGapReportsToFile(ctx context.Context, arg ListGapReportsTo
 			&i.Title,
 			&i.Details,
 			&i.CreatedAt,
+			&i.IssueRepository,
 			&i.IssueNumber,
 			&i.IssueUrl,
 			&i.IssueError,

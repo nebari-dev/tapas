@@ -95,7 +95,7 @@ func (s *Syncer) Sync(ctx context.Context) error {
 		return nil
 	}
 	now := s.cfg.Now()
-	reports, err := s.cfg.Store.GapReports().ToFile(ctx, now.Add(-fileWithin), now.Add(-retryAfter), batch)
+	reports, err := s.cfg.Store.GapReports().ToFile(ctx, g.Repository, now.Add(-fileWithin), now.Add(-retryAfter), batch)
 	if err != nil || len(reports) == 0 {
 		return err
 	}
@@ -109,7 +109,7 @@ func (s *Syncer) Sync(ctx context.Context) error {
 		if err != nil {
 			return err
 		}
-		issue, _, err := client.Issues.Create(ctx, owner, repo, github.CreateIssueRequest{Title: r.Title, Body: github.Ptr(body), Labels: g.Labels})
+		issue, _, err := client.Issues.Create(ctx, owner, repo, github.CreateIssueRequest{Title: defused(r.Title), Body: github.Ptr(body), Labels: g.Labels})
 		if err != nil {
 			log.FromContext(ctx).Error(err, "filing a gap report", "report", r.ID)
 			if err := s.cfg.Store.GapReports().IssueFailed(ctx, r.ID, capped(err.Error()), now); err != nil {
@@ -171,7 +171,7 @@ func (s *Syncer) body(ctx context.Context, r store.GapReport) (string, error) {
 	fmt.Fprintf(&b, "**%s** sent with Report a gap.\n", kindNames[r.Kind])
 	for _, h := range headings[r.Kind] {
 		if v := r.Details[h[0]]; v != "" {
-			fmt.Fprintf(&b, "\n### %s\n\n%s\n", h[1], noMentions(v))
+			fmt.Fprintf(&b, "\n### %s\n\n%s\n", h[1], defused(v))
 		}
 	}
 	link := strings.TrimSuffix(s.cfg.PublicURL, "/") + "/reports/" + r.ID
@@ -181,22 +181,29 @@ func (s *Syncer) body(ctx context.Context, r store.GapReport) (string, error) {
 		fmt.Fprintf(&b, ", with %d %s", n, plural(n, "screenshot", "screenshots"))
 	}
 	b.WriteString("\n")
-	for _, c := range chats {
-		fmt.Fprintf(&b, "- [Chat: %s](%s/chats/%s), %d %s\n", noMentions(escapeLink(c.Title)), link, c.ID, c.Count, plural(int(c.Count), "message", "messages"))
+	// Chats by number only: a chat's title is the start of a private
+	// message, which stays in Tapas.
+	for i, c := range chats {
+		fmt.Fprintf(&b, "- [Chat %d](%s/chats/%s), %d %s\n", i+1, link, c.ID, c.Count, plural(int(c.Count), "message", "messages"))
 	}
 	b.WriteString("\nThe report and what is attached open for the reporter, platform admins and the reviewers, signed in.\n")
 	return b.String(), nil
 }
 
-// mention is an at sign that starts a word: @someone, @org/team.
-var mention = regexp.MustCompile(`@(\w)`)
+var (
+	// mention is an at sign that starts a word: @someone, @org/team.
+	mention = regexp.MustCompile(`@(\w)`)
+	// crossRef is a reference to another repository's issue: org/repo#12.
+	crossRef = regexp.MustCompile(`([\w.-]+/[\w.-]+)#(\d)`)
+)
 
-// noMentions puts a zero-width space after each such at sign, so GitHub
-// does not notify anyone the reporter named.
-func noMentions(s string) string { return mention.ReplaceAllString(s, "@​$1") }
-
-// escapeLink keeps a chat's title from closing the link it sits in.
-var escapeLink = strings.NewReplacer("[", `\[`, "]", `\]`).Replace
+// defused is a reporter's text with a zero-width space after each
+// mention's at sign and each cross-repository reference's hash, so GitHub
+// neither notifies anyone the reporter named nor marks another issue as
+// mentioned, in the platform account's name.
+func defused(s string) string {
+	return crossRef.ReplaceAllString(mention.ReplaceAllString(s, "@​$1"), "$1#​$2")
+}
 
 func plural(n int, one, many string) string {
 	if n == 1 {

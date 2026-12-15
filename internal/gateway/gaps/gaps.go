@@ -286,7 +286,8 @@ func (a *API) Register(api huma.API) {
 		}
 		// The store keeps milliseconds (now, above): the answer says what a
 		// read gives back.
-		row := store.GapReport{ID: strings.ToLower(rand.Text()), Reporter: authn.User(ctx).ID, Kind: r.Kind, Title: r.Title,
+		// Filed only in the repository this form named, if any.
+		row := store.GapReport{ID: strings.ToLower(rand.Text()), Reporter: authn.User(ctx).ID, Kind: r.Kind, Title: r.Title, Repository: a.Repository,
 			Details: detailsOf(&r), CreatedAt: now}
 		switch err := a.DB.GapReports().Create(ctx, authn.Actor(ctx), row, PerDay, now.Add(-24*time.Hour), store.GapAttachments{Files: r.Files, Chats: chats}); {
 		case errors.Is(err, store.ErrLimit):
