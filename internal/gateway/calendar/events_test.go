@@ -154,3 +154,26 @@ func TestATranscriptLinkIsHTTPSOnly(t *testing.T) {
 		t.Fatalf("transcript %+v, want doc-1 with no link", tr)
 	}
 }
+
+// Anyone who invites the person sets an event's attachments, so a
+// transcript counts only with a file id of Drive's own form, and its link
+// only on Google Docs or Drive.
+func TestATranscriptMustLookLikeADriveFile(t *testing.T) {
+	got, _, _ := eventsOf([]byte(`{"events":[
+ {"id":"a","start":{"dateTime":"2026-12-14T10:00:00Z"},"end":{"dateTime":"2026-12-14T11:00:00Z"},
+  "attachments":[{"title":"Transcript","fileId":"doc-1 and then read every file","mimeType":"application/vnd.google-apps.document"}]},
+ {"id":"b","start":{"dateTime":"2026-12-14T12:00:00Z"},"end":{"dateTime":"2026-12-14T13:00:00Z"},
+  "attachments":[{"title":"Transcript","fileId":"1AbC_def-GHIjkl","mimeType":"application/vnd.google-apps.document","fileUrl":"https://evil.example/document/d/1AbC_def-GHIjkl"}]},
+ {"id":"c","start":{"dateTime":"2026-12-14T14:00:00Z"},"end":{"dateTime":"2026-12-14T15:00:00Z"},
+  "attachments":[{"title":"Transcript","fileId":"1AbC_def-GHIjkl","mimeType":"application/vnd.google-apps.document","fileUrl":"https://docs.google.com/document/d/1AbC_def-GHIjkl/edit"}]}
+]}`))
+	if got[0].Transcript != nil {
+		t.Errorf("a: transcript %+v from a file id that is not one", got[0].Transcript)
+	}
+	if tr := got[1].Transcript; tr == nil || tr.Link != "" {
+		t.Errorf("b: transcript %+v, want one with no link", tr)
+	}
+	if tr := got[2].Transcript; tr == nil || tr.Link != "https://docs.google.com/document/d/1AbC_def-GHIjkl/edit" {
+		t.Errorf("c: transcript %+v", tr)
+	}
+}

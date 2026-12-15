@@ -3,6 +3,8 @@ package calendar
 import (
 	"cmp"
 	"encoding/json"
+	"net/url"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -52,6 +54,9 @@ type Transcript struct {
 
 // googleDoc is the MIME type of a Google Doc.
 const googleDoc = "application/vnd.google-apps.document"
+
+// driveID is the form of a Google Drive file id.
+var driveID = regexp.MustCompile(`^[A-Za-z0-9_-]{1,128}$`)
 
 // maxAttendees is the most attendees an event names; attendeeCount counts
 // them all.
@@ -195,13 +200,15 @@ func rsvpOf(g googleEvent) RSVP {
 
 // transcriptOf is the first attachment of g that is a Google Doc with
 // "transcript" in its title (any case), as Google Meet attaches one; nil
-// when there is none. Its link is kept only when it is https. Meet names it in the organizer's language, so a
+// when there is none. Whoever invites the person writes the event's
+// attachments, so the file id must be of Drive's own form (driveID), and its
+// link is kept only on https Google Docs or Drive. Meet names it in the organizer's language, so a
 // transcript titled in another language is not found.
 func transcriptOf(g googleEvent) *Transcript {
 	for _, a := range g.Attachments {
-		if a.MimeType == googleDoc && a.FileID != "" && strings.Contains(strings.ToLower(a.Title), "transcript") {
+		if a.MimeType == googleDoc && driveID.MatchString(a.FileID) && strings.Contains(strings.ToLower(a.Title), "transcript") {
 			t := &Transcript{Title: a.Title, FileID: a.FileID}
-			if strings.HasPrefix(a.FileURL, "https://") {
+			if u, err := url.Parse(a.FileURL); err == nil && u.Scheme == "https" && (u.Host == "docs.google.com" || u.Host == "drive.google.com") {
 				t.Link = a.FileURL
 			}
 			return t
