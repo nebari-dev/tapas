@@ -508,6 +508,7 @@ var sessionOnlyRoutes = []struct {
 	{IsJobConnectorsChange, reasons.MsgJobConnectorsSessionOnly},
 	{anyMethod(IsAILimitsAdmin), reasons.MsgAILimitsSessionOnly},
 	{anyMethod(IsCalendarRead), reasons.MsgCalendarSessionOnly},
+	{anyMethod(IsTalkRoute), reasons.MsgTalksSessionOnly},
 }
 
 // anyMethod is the route matcher of match, which matches by path alone.
@@ -986,6 +987,15 @@ func IsMemoryDelete(p string) bool {
 // IsPlanDecision does.
 func IsCalendarRead(p string) bool {
 	return path.Clean("/"+p) == "/api/calendar/events"
+}
+
+// IsTalkRoute is true for /api/talks and every path under it, which only
+// a signed-in person in the browser may use: a talk is between two people,
+// and no token, a coding agent's included, reads or writes one for them.
+// The path is cleaned first, as IsPlanDecision does.
+func IsTalkRoute(p string) bool {
+	p = path.Clean("/" + p)
+	return p == "/api/talks" || strings.HasPrefix(p, "/api/talks/")
 }
 
 // isAppRoute is true for the route /api/workspaces/<name>/<verb>, with the

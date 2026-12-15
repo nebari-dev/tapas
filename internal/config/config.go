@@ -62,6 +62,9 @@ type Platform struct {
 	Connectors ConnectorsCfg `json:"connectors"`
 	// Chat is the chat with pi that Home opens on (/api/chat); on by default.
 	Chat ChatCfg `json:"chat"`
+	// Talks lets a person start a talk with one other person (/api/talks);
+	// off by default.
+	Talks TalksCfg `json:"talks"`
 	// Agents configures what coding-agent apps may be allowed to do.
 	Agents AgentsCfg `json:"agents"`
 	// Thumbnails lets owners give their apps' cards a picture; off by default.
@@ -371,6 +374,12 @@ var trustKeyRe = regexp.MustCompile(`^[-._a-zA-Z0-9]+$`)
 // picture routes are not served, app views carry no thumbnail and the cards
 // show the app kind's logo as before.
 type ThumbnailsCfg struct {
+	Enabled bool `json:"enabled"`
+}
+
+// TalksCfg configures talks: a conversation between two people, which
+// only those two read. Off, every /api/talks route answers 404.
+type TalksCfg struct {
 	Enabled bool `json:"enabled"`
 }
 

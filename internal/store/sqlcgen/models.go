@@ -469,6 +469,23 @@ type StorageSetting struct {
 	UpdatedAt dbtime.Time
 }
 
+type Talk struct {
+	ID        string
+	Topic     string
+	Starter   string
+	Invitee   string
+	CreatedAt dbtime.Time
+	UpdatedAt dbtime.Time
+}
+
+type TalkMessage struct {
+	TalkID    string
+	Seq       int64
+	Author    string
+	Body      string
+	CreatedAt dbtime.Time
+}
+
 type Template struct {
 	Name      string
 	Source    string

@@ -264,6 +264,8 @@ type Options struct {
 	AppAddr func(ctx context.Context, ref workload.Ref, port int32) (string, error)
 	// ChatOff is Config.ChatOff (chat.enabled false).
 	ChatOff bool
+	// Talks is Config.Talks (talks.enabled).
+	Talks bool
 	// NoChatStartOnHome is chat.startOnHome false: Home starts no chat app.
 	NoChatStartOnHome bool
 	// ChatUploadBytes is chat.uploadBytes; zero is the default.
@@ -516,7 +518,7 @@ func New(t *testing.T, o Options, objs ...any) *Fixture {
 		Environments: o.Environments, PublicHost: o.PublicHost, PixiImage: o.PixiImage, LockAgents: o.LockAgents, AppModels: o.AppModels,
 		TrustedAgents: !o.NoTrustedAgents, DeviceLoginOff: o.NoDeviceLogin, Connectors: conns,
 		ConnectorTokens: o.ConnectorTokens, ConnectorPolicy: checker, JobPolicy: jobRules, JobPlans: o.JobPlans, ConnectorHTTP: o.ConnectorHTTP, ConnectorVault: vlt, ConnectorSignIn: signInOf(signIn),
-		AppAddr: o.AppAddr, ChatOff: o.ChatOff, ChatStartOnHome: !o.NoChatStartOnHome, ChatUploadBytes: o.ChatUploadBytes, Activity: o.Activity,
+		AppAddr: o.AppAddr, ChatOff: o.ChatOff, ChatStartOnHome: !o.NoChatStartOnHome, ChatUploadBytes: o.ChatUploadBytes, Activity: o.Activity, Talks: o.Talks,
 		AgentTokens: broker, JobModels: o.JobModels, Frames: o.Frames, InternalHost: o.InternalHost,
 		PersonModels: personModels, PackAPI: packAPI,
 	})

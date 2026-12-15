@@ -48,7 +48,8 @@ type auditRow struct {
 // (OfflineTokens.DeleteRevoking), a run's refused connector calls
 // (Jobs.RefuseRun; the call's connector.call row is the record) and its
 // forwarded call counts (Jobs.AddRunCall), and a person's model list
-// (PersonModels.Put and Delete). Sign-in and sign-out (ui session create and
+// (PersonModels.Put and Delete), and talks between two people (Talks.Start
+// and Post: a row would tell admins who talks with whom). Sign-in and sign-out (ui session create and
 // delete), sign-out everywhere (Sessions.DeleteFor), gid allocation
 // (Groups.Ensure), token creation and revocation and run history deletion (Jobs.PruneRuns) are audited.
 // Some audit rows stand for no store write and are appended with Audit.Append:

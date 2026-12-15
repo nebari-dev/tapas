@@ -278,22 +278,13 @@ func (s *sharing) person(ctx context.Context, id string) (Person, error) {
 		return Person{}, problem.Internal("read identity", err)
 	}
 	p := Person{
-		ID: id, DisplayName: displayName(ident), Email: ident.Email,
+		ID: id, DisplayName: ident.Shown(), Email: ident.Email,
 		Active: s.staleAfter <= 0 || s.now().Sub(ident.LastLoginAt) < s.staleAfter,
 	}
 	if !p.Active {
 		p.Note = reasons.Msg(reasons.MsgPersonInactive)
 	}
 	return p, nil
-}
-
-func displayName(p model.Person) string {
-	for _, n := range []string{p.DisplayName, p.Username, p.Name} {
-		if n != "" {
-			return n
-		}
-	}
-	return ""
 }
 
 func (s *sharing) set(ctx context.Context, in *sharingInput) (*sharingOutput, error) {
@@ -383,7 +374,7 @@ func (s *sharing) directory(ctx context.Context, in *directoryInput) (*directory
 		return nil, problem.Internal("search identities", err)
 	}
 	for _, id := range found {
-		out.Body.People = append(out.Body.People, DirectoryPerson{ID: id.Name, DisplayName: displayName(id), Email: id.Email})
+		out.Body.People = append(out.Body.People, DirectoryPerson{ID: id.Name, DisplayName: id.Shown(), Email: id.Email})
 	}
 	// Only the caller's own groups are searchable, so the directory never
 	// lists a group the caller is not in.
@@ -426,7 +417,7 @@ func (s *sharing) shared(ctx context.Context, in *previewsInput) (*sharedOutput,
 		owner := Owner{ID: app.Owner, DisplayName: app.Owner}
 		switch id, err := s.people.ByName(ctx, app.Owner); {
 		case err == nil:
-			owner.DisplayName = displayName(id)
+			owner.DisplayName = id.Shown()
 		case !errors.Is(err, store.ErrNotFound):
 			return nil, problem.Internal("read identity", err)
 		}

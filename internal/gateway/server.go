@@ -64,6 +64,7 @@ import (
 	"github.com/nebari-dev/javo/internal/gateway/secrets"
 	"github.com/nebari-dev/javo/internal/gateway/sizing"
 	"github.com/nebari-dev/javo/internal/gateway/storage"
+	"github.com/nebari-dev/javo/internal/gateway/talks"
 	"github.com/nebari-dev/javo/internal/gateway/streams"
 	"github.com/nebari-dev/javo/internal/gateway/templates"
 	"github.com/nebari-dev/javo/internal/jobs/engine"
@@ -206,6 +207,9 @@ type Config struct {
 	ChatOff bool
 	// ChatStartOnHome is chat.startOnHome: Home starts a stopped chat app.
 	ChatStartOnHome bool
+	// Talks is talks.enabled: people may start a talk with one other
+	// person (/api/talks). Off, every talks route answers 404.
+	Talks bool
 	// ChatUploadBytes is chat.uploadBytes: the most one file uploaded in the
 	// chat may be. Zero is the default.
 	ChatUploadBytes int64
@@ -458,6 +462,7 @@ func NewServer(cfg Config) *Server {
 	adminAPI.Register(api)
 	(&templates.API{DB: cfg.Store, Roles: cfg.Roles, Run: run, Idle: cfg.IdleStop}).Register(api)
 	mountConnectors(api, cfg)
+	(&talks.API{DB: cfg.Store, People: cfg.People, On: cfg.Talks, Now: cfg.Now}).Register(api)
 	(&calendar.API{Reader: calendarReader(cb), CallerOf: pageCaller(cfg.Roles), PublicURL: cfg.MCP.PublicURL, Now: cfg.Now}).Register(api)
 	chatAddr := cfg.AppAddr
 	if chatAddr == nil && cfg.Executor != nil {

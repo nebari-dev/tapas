@@ -76,6 +76,17 @@ const LocalIssuer = "local"
 // Local is whether the person signs in with a local account.
 func (p *Person) Local() bool { return len(p.Subjects) > 0 && p.Subjects[0].Issuer == LocalIssuer }
 
+// Shown is the person's name as others read it: the display name, else
+// the username, else the identity name.
+func (p *Person) Shown() string {
+	for _, n := range []string{p.DisplayName, p.Username, p.Name} {
+		if n != "" {
+			return n
+		}
+	}
+	return ""
+}
+
 // Label is how a person reads in a list: "Alice Example (alice, local)",
 // "alice (SSO)"; the name when nothing else is known.
 func (p *Person) Label() string {
