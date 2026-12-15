@@ -52,6 +52,7 @@ import (
 	"github.com/nebari-dev/javo/internal/gateway/clusterview"
 	gwconnectors "github.com/nebari-dev/javo/internal/gateway/connectors"
 	"github.com/nebari-dev/javo/internal/gateway/environments"
+	"github.com/nebari-dev/javo/internal/gateway/followups"
 	"github.com/nebari-dev/javo/internal/gateway/hooks"
 	"github.com/nebari-dev/javo/internal/gateway/jobs"
 	"github.com/nebari-dev/javo/internal/gateway/memories"
@@ -255,6 +256,9 @@ type Config struct {
 	// AgentModel as its owner while its template allows it (modelAccess)
 	// and its owner turned it on (App.ModelAccess).
 	AppModels bool
+	// FollowUps is followUps.enabled: each person's meeting follow-ups at
+	// /api/follow-ups. Off, the routes answer 404 and say so.
+	FollowUps bool
 	// Memories serves a person's memories at /api/memories; nil registers the
 	// routes with memory off, so they answer 404 and say so.
 	Memories *memories.API
@@ -458,6 +462,7 @@ func NewServer(cfg Config) *Server {
 	adminAPI.Register(api)
 	(&templates.API{DB: cfg.Store, Roles: cfg.Roles, Run: run, Idle: cfg.IdleStop}).Register(api)
 	mountConnectors(api, cfg)
+	(&followups.API{DB: cfg.Store, Enabled: cfg.FollowUps, Now: cfg.Now}).Register(api)
 	(&calendar.API{Reader: calendarReader(cb), CallerOf: pageCaller(cfg.Roles), PublicURL: cfg.MCP.PublicURL, Now: cfg.Now}).Register(api)
 	chatAddr := cfg.AppAddr
 	if chatAddr == nil && cfg.Executor != nil {

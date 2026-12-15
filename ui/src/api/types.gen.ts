@@ -908,6 +908,26 @@ export type CreateInputBody = {
     template: string;
 };
 
+export type CreateInputBody1 = {
+    /**
+     * The date it is due, YYYY-MM-DD
+     */
+    due: string;
+    /**
+     * The title of the meeting it came from
+     */
+    meeting?: string;
+    /**
+     * The calendar event id of that meeting
+     */
+    meetingId?: string;
+    /**
+     * Who does it: a name or an address
+     */
+    owner: string;
+    title: string;
+};
+
 export type CreatedToken = {
     /**
      * The app this token was made for; it is revoked when the app is deleted
@@ -1329,6 +1349,30 @@ export type FoldersView = {
      * The folder the agent works in and is locked to, always open to read and change; ~ is the home
      */
     project: string;
+};
+
+export type FollowUp = {
+    createdAt: string;
+    doneAt?: string;
+    /**
+     * The date it is due, YYYY-MM-DD
+     */
+    due: string;
+    id: string;
+    /**
+     * The title of the meeting it came from
+     */
+    meeting?: string;
+    /**
+     * The calendar event id of that meeting
+     */
+    meetingId?: string;
+    /**
+     * Who does it, as the meeting named them: a name or an address
+     */
+    owner: string;
+    state: 'open' | 'done';
+    title: string;
 };
 
 export type Group = {
@@ -7174,6 +7218,131 @@ export type WarmFilesResponses = {
 };
 
 export type WarmFilesResponse = WarmFilesResponses[keyof WarmFilesResponses];
+
+export type ListFollowUpsData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/follow-ups';
+};
+
+export type ListFollowUpsErrors = {
+    /**
+     * Unauthorized
+     */
+    401: ErrorModel;
+    /**
+     * Forbidden
+     */
+    403: ErrorModel;
+    /**
+     * Not Found
+     */
+    404: ErrorModel;
+    /**
+     * Internal Server Error
+     */
+    500: ErrorModel;
+};
+
+export type ListFollowUpsError = ListFollowUpsErrors[keyof ListFollowUpsErrors];
+
+export type ListFollowUpsResponses = {
+    /**
+     * OK
+     */
+    200: Array<FollowUp> | null;
+};
+
+export type ListFollowUpsResponse = ListFollowUpsResponses[keyof ListFollowUpsResponses];
+
+export type CreateFollowUpData = {
+    body: CreateInputBody1;
+    path?: never;
+    query?: never;
+    url: '/api/follow-ups';
+};
+
+export type CreateFollowUpErrors = {
+    /**
+     * Unauthorized
+     */
+    401: ErrorModel;
+    /**
+     * Forbidden
+     */
+    403: ErrorModel;
+    /**
+     * Not Found
+     */
+    404: ErrorModel;
+    /**
+     * Conflict
+     */
+    409: ErrorModel;
+    /**
+     * Unprocessable Entity
+     */
+    422: ErrorModel;
+    /**
+     * Internal Server Error
+     */
+    500: ErrorModel;
+};
+
+export type CreateFollowUpError = CreateFollowUpErrors[keyof CreateFollowUpErrors];
+
+export type CreateFollowUpResponses = {
+    /**
+     * Created
+     */
+    201: FollowUp;
+};
+
+export type CreateFollowUpResponse = CreateFollowUpResponses[keyof CreateFollowUpResponses];
+
+export type FinishFollowUpData = {
+    body?: never;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/api/follow-ups/{id}/done';
+};
+
+export type FinishFollowUpErrors = {
+    /**
+     * Unauthorized
+     */
+    401: ErrorModel;
+    /**
+     * Forbidden
+     */
+    403: ErrorModel;
+    /**
+     * Not Found
+     */
+    404: ErrorModel;
+    /**
+     * Unprocessable Entity
+     */
+    422: ErrorModel;
+    /**
+     * Internal Server Error
+     */
+    500: ErrorModel;
+};
+
+export type FinishFollowUpError = FinishFollowUpErrors[keyof FinishFollowUpErrors];
+
+export type FinishFollowUpResponses = {
+    /**
+     * OK
+     */
+    200: FollowUp;
+};
+
+export type FinishFollowUpResponse = FinishFollowUpResponses[keyof FinishFollowUpResponses];
 
 export type GetIdleStopPolicyData = {
     body?: never;

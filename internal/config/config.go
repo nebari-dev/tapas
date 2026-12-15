@@ -60,6 +60,8 @@ type Platform struct {
 	MCP MCPCfg `json:"mcp"`
 	// Connectors lets agents reach vendors' MCP servers through Tapas.
 	Connectors ConnectorsCfg `json:"connectors"`
+	// FollowUps keeps the work meetings leave people to do; off by default.
+	FollowUps FollowUpsCfg `json:"followUps"`
 	// Chat is the chat with pi that Home opens on (/api/chat); on by default.
 	Chat ChatCfg `json:"chat"`
 	// Agents configures what coding-agent apps may be allowed to do.
@@ -547,6 +549,13 @@ type ConnectorsCfg struct {
 // and calling under their grant. With connectors off it changes nothing:
 // the action then says connectors are off.
 type ConnectorJobsCfg struct {
+	Enabled bool `json:"enabled"`
+}
+
+// FollowUpsCfg turns on meeting follow-ups (nebari-dev/tapas#316): each
+// person's list of work a meeting left someone to do, at /api/follow-ups.
+// Off by default: the routes answer 404 and say so.
+type FollowUpsCfg struct {
 	Enabled bool `json:"enabled"`
 }
 

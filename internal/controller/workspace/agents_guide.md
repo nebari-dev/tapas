@@ -504,6 +504,25 @@ an admin changes the mode of a listed tool, or when the owner's email address
 changes. Until a new plan is approved the job makes no calls. The owner can
 also remove the job's calls at any time on the job's page. You cannot.
 
+## Meeting follow-ups
+
+When the person asks you to keep track of work a meeting left someone to do
+(open a PR, write a doc), add each piece of work to their follow-ups, with
+who owns it, as the meeting named them, and the date it is due:
+
+```sh
+javo-api POST /api/follow-ups '{"title":"Open the PR for the parser","owner":"bob","due":"2026-12-18","meeting":"Weekly sync","meetingId":"<calendar event id>"}'
+```
+
+`title`, `owner` and `due` (`YYYY-MM-DD`) are required; `meeting` and
+`meetingId` say where it came from. The person sees the list and marks items
+done; you can add to it but not read it back or change it (403). Tell them
+what you added. While the install has follow-ups off, the call answers 404
+with "Meeting follow-ups are off on this platform": say so and keep no list
+of your own. Messages and emails about the meeting are not follow-ups: send
+them through the connector, which makes each one a change for the person to
+approve.
+
 ## MCP
 
 Agents outside Tapas reach the same API at `$JAVO_URL/mcp` with a personal
