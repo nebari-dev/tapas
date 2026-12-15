@@ -56,6 +56,37 @@ A listed host may use plain `http`, and Tapas finds its sign-in service the same
 
 Not yet done: a NetworkPolicy so that in-cluster connectors accept traffic only from the gateway (it needs NetworkPolicy enforced on the cluster).
 
+## Slack direct messages
+
+Optional, off by default. A person sends a direct message to your Slack app and their agent answers in the message's thread. It runs as them, in their own chat: their groups from their last sign-in (never an admin's roles), their connectors, the connector policy and the approval queue, exactly as in the browser. A change the agent proposes waits for them in the browser; the thread links to it, and nothing in Slack approves it. Only direct messages to the app are answered, never mentions in a channel, where a reply would show one person's data to everyone in it.
+
+Who sent a message is only ever the person whose Slack connection was made with that Slack account: the workspace and user ids Slack's token endpoint gave Tapas when they connected, never an email, a name or the message itself. Anyone else gets a link to **Connected accounts** and nothing more. Only a Slack connector whose people sign in at Slack's own token endpoint (`https://slack.com/...`, as the catalogue's does) counts. Disconnecting ends it. One message per person is answered at a time. A person who connected Slack before this was turned on connects again once.
+
+1. Add the Slack connector (above) and have people connect.
+2. In the same Slack app (api.slack.com, your app):
+   - **OAuth & Permissions**: add the **bot token scopes** `im:history` and `chat:write`, then **Install to Workspace** again. Copy the **Bot User OAuth Token** (`xoxb-`).
+   - **Basic Information**: copy the **Signing Secret**.
+   - **App Home**: turn on the **Messages tab** and tick **Allow users to send Slash commands and messages from the messages tab**.
+   - **Event Subscriptions**: turn it on, set the **Request URL** to `https://<tapas host>/slack/events` (Slack checks it once Tapas runs with Slack on), and under **Subscribe to bot events** add `message.im`.
+3. Store both secrets in a Secret in the release namespace and turn it on:
+
+```sh
+kubectl -n <namespace> create secret generic tapas-slack \
+  --from-file=signing-secret=./signing-secret --from-file=bot-token=./bot-token
+```
+
+```yaml
+gateway:
+  slackSecret: tapas-slack
+config:
+  slack:
+    enabled: true
+    teamID: T0123ABCD # your workspace's id
+    connector: slack  # the Slack connector's short name
+```
+
+Every request to `/slack/events` must carry Slack's signature made with the signing secret within the last five minutes, or it is refused before it is read. Each event is taken once, also when Slack retries it. Off, the address answers 404.
+
 ## What is recorded
 
 Every call through a connector, every proposed write and every approved one adds a row to the audit log with the person, the agent, the connector, the tool and the outcome. Never the values sent, the answer or a token.
