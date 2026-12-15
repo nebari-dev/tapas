@@ -25,6 +25,7 @@ import { cronText, duration, engineKind, outcomeLabel, outcomeStatus, when, when
 import { NextRun } from './JobsList'
 import { isRunning, useDeleteJob, useEngines, useJob, useJobActions, useRemoveJobConnectors, useRunJob, useSetJobEnv, useSetJobSize } from './queries'
 import { RunLog } from './RunLog'
+import { InstalledFrom, PublishJob } from './sharing'
 import type { SizeChoice } from '../../lib/sizes'
 
 const basename = (p: string) => p.split('/').pop() ?? p
@@ -337,6 +338,7 @@ export function JobDetail() {
               <Pencil size={16} aria-hidden="true" />
               Edit
             </Link>
+            <PublishJob job={job} />
             <Button ref={deleteBtn} variant="ghost" icon={Trash2} onClick={() => setConfirmDelete(true)}>
               Delete
             </Button>
@@ -472,6 +474,7 @@ export function JobDetail() {
           <Details job={job} size={{ picked: pickedSize, setPicked: setPickedSize, reveal: revealSize }} />
         </div>
         {job.connectors && <Connectors job={job} grant={job.connectors} />}
+        <InstalledFrom job={job} />
       </div>
     </>
   )

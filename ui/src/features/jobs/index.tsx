@@ -4,12 +4,14 @@ import { JobDetail } from './JobDetail'
 import { useJobsAttention } from './attention'
 import { JobsList } from './JobsList'
 import { EditJob, NewJob } from './NewJob'
+import { SharedWorkflows } from './sharing'
 
 export const jobsFeature: FeatureModule = {
   id: 'jobs',
   routes: [
     { path: 'jobs', element: <JobsList /> },
     { path: 'jobs/new', element: <NewJob /> },
+    { path: 'jobs/shared', element: <SharedWorkflows /> },
     { path: 'jobs/:name', element: <JobDetail /> },
     { path: 'jobs/:name/edit', element: <EditJob /> },
   ],

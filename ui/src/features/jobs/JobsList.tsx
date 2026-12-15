@@ -11,6 +11,7 @@ import { problemText } from '../../lib/http'
 import { cronText, engineKind, outcomeLabel, outcomeStatus, when } from './format'
 import { JobSamples } from './JobSamples'
 import { useJobs } from './queries'
+import { useWorkflows } from './sharing'
 import { RunStrip } from './RunStrip'
 
 export function LastRunPill({ job }: { job: Pick<JobView, 'lastRun'> }) {
@@ -65,6 +66,7 @@ function JobRow({ job }: { job: JobView }) {
 
 export function JobsList() {
   const jobs = useJobs()
+  const sharing = useWorkflows().data
   const navigate = useNavigate()
   const list = jobs.data ?? []
   return (
@@ -72,6 +74,11 @@ export function JobsList() {
       <div className="section-head page-head">
         <h1 className="flush">Workflows</h1>
         <div className="right">
+          {sharing && (
+            <Link className="btn" to="/jobs/shared">
+              Shared workflows
+            </Link>
+          )}
           <Button variant="primary" icon={Plus} onClick={() => navigate('/jobs/new')}>
             New job
           </Button>
