@@ -25,7 +25,9 @@ const (
 	SourceRules       = "rules"
 	SourceAIDiagnosis = "ai-diagnosis"
 	SourcePalette     = "palette"
-	SourceMCPPrefix   = "mcp:"
+	// SourceFollowUps is Tapas nudging about an overdue meeting follow-up.
+	SourceFollowUps = "follow-ups"
+	SourceMCPPrefix = "mcp:"
 )
 
 // States. A plan stays Pending until it is approved, rejected or withdrawn:

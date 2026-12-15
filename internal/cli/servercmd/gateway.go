@@ -37,6 +37,7 @@ import (
 	"github.com/nebari-dev/javo/internal/gateway/apps"
 	"github.com/nebari-dev/javo/internal/gateway/authn"
 	"github.com/nebari-dev/javo/internal/gateway/branding"
+	"github.com/nebari-dev/javo/internal/gateway/followups"
 	"github.com/nebari-dev/javo/internal/gateway/memories"
 	"github.com/nebari-dev/javo/internal/gateway/proxy"
 	"github.com/nebari-dev/javo/internal/httpx"
@@ -257,6 +258,9 @@ func (o *gatewayOptions) run(ctx context.Context, common *commonFlags, platform 
 	probeFrames(ctx, platform)
 	proposals := &plans.Service{DB: db}
 	go proposals.RunJanitor(ctx, time.Minute)
+	if platform.FollowUps.Enabled {
+		go (&followups.Nudger{DB: db, Plans: proposals}).Run(ctx, 10*time.Minute)
+	}
 	go apps.TrustJanitor{DB: db, Policy: apps.TrustPolicy{Config: platform.Agents.TrustedAllowed(), DB: db}, Now: time.Now}.Run(ctx, time.Minute)
 	exp := wiring.Exposure(platform)
 	workloads := on.apps

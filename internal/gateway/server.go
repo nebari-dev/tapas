@@ -18,6 +18,7 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/danielgtaylor/huma/v2/adapters/humago"
+	"github.com/nebari-dev/javo/internal/actions"
 	"github.com/nebari-dev/javo/internal/activity"
 	"github.com/nebari-dev/javo/internal/ai"
 	"github.com/nebari-dev/javo/internal/ai/agentproxy"
@@ -445,7 +446,7 @@ func NewServer(cfg Config) *Server {
 		Plans: cfg.Plans, AI: cfg.AI, AIFeatures: cfg.AIFeatures, AIIncludeOwners: cfg.AIIncludeOwners,
 		People: cfg.People, Sharing: cfg.Sharing, StaleAfter: cfg.StaleAfter,
 		Streams: logStreams, ThumbnailDecodes: limits.ThumbnailDecodes, Agent: cfg.Agent, Limit: limitOf(pack),
-		ExtraActions: slices.Concat(connectorActions(cb, cfg.Roles, agentTokensOf(cfg)),
+		ExtraActions: slices.Concat(followUpActions(cfg), connectorActions(cb, cfg.Roles, agentTokensOf(cfg)),
 			jobActions(cb, cfg.Roles, jobsAPI, runsOnKubernetes(cfg.Runs), cfg.JobPlans, ratelimit.NewBuckets())),
 	})
 	ws.Register(api)
@@ -462,7 +463,7 @@ func NewServer(cfg Config) *Server {
 	adminAPI.Register(api)
 	(&templates.API{DB: cfg.Store, Roles: cfg.Roles, Run: run, Idle: cfg.IdleStop}).Register(api)
 	mountConnectors(api, cfg)
-	(&followups.API{DB: cfg.Store, Enabled: cfg.FollowUps, Now: cfg.Now}).Register(api)
+	(&followups.API{DB: cfg.Store, Plans: cfg.Plans, Enabled: cfg.FollowUps, Now: cfg.Now}).Register(api)
 	(&calendar.API{Reader: calendarReader(cb), CallerOf: pageCaller(cfg.Roles), PublicURL: cfg.MCP.PublicURL, Now: cfg.Now}).Register(api)
 	chatAddr := cfg.AppAddr
 	if chatAddr == nil && cfg.Executor != nil {
@@ -841,4 +842,13 @@ func requestCap(p *agentproxy.Proxy) int64 {
 		return 0
 	}
 	return p.MaxRequestBytes
+}
+
+// followUpActions is the follow-up nudge's action while follow-ups are on,
+// so a nudge proposed before they were turned off cannot be approved.
+func followUpActions(cfg Config) []actions.Action {
+	if !cfg.FollowUps {
+		return nil
+	}
+	return []actions.Action{followups.Action{DB: cfg.Store}}
 }

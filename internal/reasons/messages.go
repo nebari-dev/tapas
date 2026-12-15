@@ -307,6 +307,7 @@ const (
 	MsgFollowUpsOff            MessageCode = "FollowUpsOff"
 	MsgFollowUpNotFound        MessageCode = "FollowUpNotFound"
 	MsgFollowUpsListPersonOnly MessageCode = "FollowUpsListPersonOnly"
+	MsgFollowUpNudgeWithdrawn  MessageCode = "FollowUpNudgeWithdrawn"
 
 	// Secrets.
 	MsgSecretNotFound         MessageCode = "SecretNotFound"
@@ -806,6 +807,7 @@ var messages = map[MessageCode]string{
 	MsgFollowUpsOff:            "Meeting follow-ups are off on this platform.",
 	MsgFollowUpNotFound:        "No follow-up with that id.",
 	MsgFollowUpsListPersonOnly: "An app's or job's own token can add a follow-up but cannot read or change the list. Only the person can.",
+	MsgFollowUpNudgeWithdrawn:  "The follow-up was marked done or removed.",
 
 	MsgSecretNotFound:         "No secret with that name.",
 	MsgSecretNameInvalid:      "Use a name of up to 100 letters, digits and underscores that does not start with a digit, such as OPENAI_API_KEY.",

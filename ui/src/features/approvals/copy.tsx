@@ -64,7 +64,7 @@ export interface Agent {
 // they give themselves over MCP.
 const AGENTS: Record<string, string> = { pi: 'Pi', 'claude-code': 'Claude Code' }
 
-const SOURCES: Record<string, string> = { rules: 'Failure check', 'ai-diagnosis': 'AI explanation', palette: 'Search' }
+const SOURCES: Record<string, string> = { rules: 'Failure check', 'ai-diagnosis': 'AI explanation', palette: 'Search', 'follow-ups': 'Meeting follow-ups' }
 
 const key = (s: string) => s.trim().toLowerCase().replace(/\s+/g, '-')
 
@@ -92,6 +92,7 @@ function credential(plan: Plan): string {
   if (by.app) return `The token of your app ${by.appName || by.app}`
   if (by.token) return `Your API token ${by.token}`
   if (by.job) return 'The token of one of your jobs'
+  if (plan.source === 'follow-ups') return 'Tapas, for a follow-up past its due date'
   return 'You, signed in here'
 }
 
@@ -298,6 +299,25 @@ export function describe(plan: Plan): Request {
           past: j.creates ? `You created ${app}.` : 'You allowed the calls.',
           body: <JobConnectorsPlan job={j} />,
           details: [{ label: 'Job', value: app }, { label: 'Template', value: j.template }, { label: 'Runs as', value: <code>{j.runsAs}</code> }],
+        }
+      }
+      case 'follow-up-done': {
+        const title = p.targetName || 'this follow-up'
+        const q = `Is "${title}" done?`
+        return {
+          ...base,
+          question: q,
+          questionText: q,
+          banner: q,
+          bannerText: q,
+          say: `${p.summary} Decline to keep it open; you are asked again in 3 days.`,
+          chips: [{ tone: 'ok', icon: ListChecks, text: 'Only your list changes', detail: 'Nothing is sent to anyone.' }],
+          primary: 'Mark done',
+          applied: 'Marked done.',
+          toast: `Marked "${title}" done.`,
+          verb: 'mark it done',
+          past: 'You marked it done.',
+          details: [{ label: 'Follow-up', value: title }],
         }
       }
       case 'delete':

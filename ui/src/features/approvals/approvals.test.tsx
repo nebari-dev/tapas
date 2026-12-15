@@ -131,6 +131,33 @@ describe('Approvals inbox', () => {
     expect(within(d).getByRole('button', { name: 'Delete Research lab' })).toBeTruthy()
   })
 
+  it('asks whether an overdue follow-up is done, as Tapas, and marks it done on approval', async () => {
+    const nudge = plan({
+      id: 'p7',
+      source: 'follow-ups',
+      requestedBy: {},
+      createdAt: minutesAgo(3),
+      planned: {
+        action: 'follow-up-done',
+        target: 'f-1',
+        targetName: 'Open the PR for the parser',
+        summary: "bob's follow-up from Weekly sync was due 2026-12-18.",
+        destructive: false,
+        changes: [{ field: 'state', from: 'open', to: 'done' }],
+      },
+    })
+    const approve = { ...nudge, state: 'applied' }
+    const calls = mockApi({ 'GET /api/me': { body: me }, 'GET /api/plans': { body: [nudge] }, 'POST /api/plans/p7/approve': { body: approve } })
+    renderApp('/approvals')
+    const q = 'Is "Open the PR for the parser" done?'
+    const card = await screen.findByRole('article', { name: q })
+    expect(within(card).getByText('Meeting follow-ups')).toBeTruthy()
+    expect(card.querySelector('.say')?.textContent).toBe("bob's follow-up from Weekly sync was due 2026-12-18. Decline to keep it open; you are asked again in 3 days.")
+    await userEvent.click(within(card).getByRole('button', { name: 'Mark done' }))
+    await waitFor(() => expect(calls.count('POST', '/api/plans/p7/approve')).toBe(1))
+    expect(await within(card).findByText('Marked done.')).toBeTruthy()
+  })
+
   it("shows each agent's own logo, and a plain icon for one it does not know", async () => {
     const other = { ...restart, id: 'p9', source: 'mcp:helper', requestedBy: { token: 'laptop' }, planned: { ...restart.planned, target: 'other', targetName: 'Other' } }
     mockApi({ 'GET /api/me': { body: me }, 'GET /api/plans': { body: [attach(), restart, other] } })
