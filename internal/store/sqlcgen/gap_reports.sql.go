@@ -12,6 +12,22 @@ import (
 	"github.com/nebari-dev/javo/internal/store/dbtime"
 )
 
+const countFreshWaitingGapFiles = `-- name: CountFreshWaitingGapFiles :one
+SELECT count(*) FROM gap_report_files WHERE owner = $1 AND report_id IS NULL AND created_at >= $2
+`
+
+type CountFreshWaitingGapFilesParams struct {
+	Owner     string
+	CreatedAt dbtime.Time
+}
+
+func (q *Queries) CountFreshWaitingGapFiles(ctx context.Context, arg CountFreshWaitingGapFilesParams) (int64, error) {
+	row := q.db.QueryRowContext(ctx, countFreshWaitingGapFiles, arg.Owner, arg.CreatedAt)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const countGapReportsSince = `-- name: CountGapReportsSince :one
 SELECT count(*) FROM gap_reports WHERE reporter = $1 AND created_at >= $2
 `

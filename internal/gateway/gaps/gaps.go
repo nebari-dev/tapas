@@ -277,6 +277,15 @@ func (a *API) Register(api huma.API) {
 		if a.Off {
 			return nil, off()
 		}
+		// Checked again when it is stored; here so a person at the cap does
+		// not spend the decode places everyone shares.
+		owner := authn.User(ctx).ID
+		switch n, err := a.DB.GapReports().Waiting(ctx, owner, a.now().Add(-fileWait)); {
+		case err != nil:
+			return nil, problem.Internal("gap_report.waiting_failed", err)
+		case n >= MaxFiles:
+			return nil, problem.New(http.StatusTooManyRequests, reasons.Msg(reasons.MsgGapFilesWaiting, MaxFiles))
+		}
 		release, ok := a.Decodes.Acquire("")
 		if !ok {
 			return nil, problem.New(http.StatusServiceUnavailable, reasons.Msg(reasons.MsgThumbnailBusy)).WithHeader("Retry-After", "2")
@@ -292,7 +301,7 @@ func (a *API) Register(api huma.API) {
 			return nil, problem.Internal("gap_report.encode_failed", err)
 		}
 		now := a.now().Truncate(time.Millisecond)
-		f := store.GapFile{ID: strings.ToLower(rand.Text()), Owner: authn.User(ctx).ID, Name: fileName(in.Name), ContentType: typ, Data: data, CreatedAt: now}
+		f := store.GapFile{ID: strings.ToLower(rand.Text()), Owner: owner, Name: fileName(in.Name), ContentType: typ, Data: data, CreatedAt: now}
 		switch err := a.DB.GapReports().AddFile(ctx, f, MaxFiles, now.Add(-fileWait)); {
 		case errors.Is(err, store.ErrLimit):
 			return nil, problem.New(http.StatusTooManyRequests, reasons.Msg(reasons.MsgGapFilesWaiting, MaxFiles))

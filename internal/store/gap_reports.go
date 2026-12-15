@@ -141,6 +141,13 @@ func (g *GapReports) AddFile(ctx context.Context, f GapFile, max int, staleBefor
 	})
 }
 
+// Waiting is how many of owner's files created at or after staleBefore wait
+// for a report: what AddFile would count.
+func (g *GapReports) Waiting(ctx context.Context, owner string, staleBefore time.Time) (int, error) {
+	n, err := g.s.q.CountFreshWaitingGapFiles(ctx, sqlcgen.CountFreshWaitingGapFilesParams{Owner: owner, CreatedAt: dbtime.From(staleBefore)})
+	return int(n), err
+}
+
 // Files lists the report's files, oldest first, without their bytes.
 func (g *GapReports) Files(ctx context.Context, reportID string) ([]GapFile, error) {
 	rows, err := g.s.q.ListGapFiles(ctx, sql.NullString{String: reportID, Valid: true})

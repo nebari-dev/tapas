@@ -27,3 +27,6 @@ SELECT id, name, content_type, CAST(length(data) AS BIGINT) AS size, created_at 
 
 -- name: GetGapFile :one
 SELECT * FROM gap_report_files WHERE report_id = $1 AND id = $2;
+
+-- name: CountFreshWaitingGapFiles :one
+SELECT count(*) FROM gap_report_files WHERE owner = $1 AND report_id IS NULL AND created_at >= $2;

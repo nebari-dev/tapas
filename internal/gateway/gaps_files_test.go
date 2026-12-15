@@ -152,3 +152,14 @@ func TestGapReportsAreNotReadWithAReviewersToken(t *testing.T) {
 		t.Fatalf("a reviewer's token: %d %s, want 404", w.Code, w.Body)
 	}
 }
+
+// A person with five pictures waiting is told so before their sixth is
+// decoded: the bound on decoding, shared by everyone, is not spent on it.
+func TestGapReportsRefuseASixthWaitingPictureBeforeDecodingIt(t *testing.T) {
+	f := gapFilesFixture(t)
+	alice := f.LoginAlice()
+	for range 5 {
+		wantCode(t, "upload", uploadShot(f, alice, "a.png", screenshot(t)), http.StatusCreated)
+	}
+	wantCode(t, "a sixth, not even a picture", uploadShot(f, alice, "notes.txt", "just text"), http.StatusTooManyRequests)
+}
