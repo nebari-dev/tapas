@@ -119,3 +119,20 @@ func TestNormalizeRefusesHugeDimensions(t *testing.T) {
 		t.Fatalf("err = %v, want ErrTooLarge", err)
 	}
 }
+
+// Reencode is Normalize with the caller's caps: a screenshot keeps more
+// pixels than a card picture, and a larger upload may be refused.
+func TestReencodeUsesItsOwnCaps(t *testing.T) {
+	in := pngOf(t, picture(2000, 1000))
+	out, typ, err := thumbnail.Reencode(in, 8<<20, 2560)
+	if err != nil || typ != "image/png" {
+		t.Fatalf("Reencode = %s, %v", typ, err)
+	}
+	cfg, err := png.DecodeConfig(bytes.NewReader(out))
+	if err != nil || cfg.Width != 2000 || cfg.Height != 1000 {
+		t.Fatalf("kept %dx%d (%v), want 2000x1000", cfg.Width, cfg.Height, err)
+	}
+	if _, _, err := thumbnail.Reencode(in, len(in)-1, 2560); !errors.Is(err, thumbnail.ErrTooLarge) {
+		t.Fatalf("over maxBytes = %v, want ErrTooLarge", err)
+	}
+}

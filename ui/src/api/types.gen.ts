@@ -1331,6 +1331,25 @@ export type FoldersView = {
     project: string;
 };
 
+export type GapFileView = {
+    /**
+     * image/png or image/jpeg
+     */
+    contentType: string;
+    id: string;
+    name: string;
+    /**
+     * Bytes
+     */
+    size: number;
+};
+
+export type GapPerson = {
+    displayName?: string;
+    email?: string;
+    username: string;
+};
+
 export type GapReport = {
     /**
      * Feature: anything else that helps
@@ -1340,6 +1359,10 @@ export type GapReport = {
      * Bug: what you expected (required)
      */
     expected?: string;
+    /**
+     * Ids of pictures you uploaded with PUT /api/gaps/files
+     */
+    files?: Array<string> | null;
     /**
      * Bug: what happened (required)
      */
@@ -1370,6 +1393,7 @@ export type GapReportView = {
     context?: string;
     createdAt: string;
     expected?: string;
+    files?: Array<GapFileView> | null;
     happened?: string;
     id: string;
     /**
@@ -1377,6 +1401,7 @@ export type GapReportView = {
      */
     kind: string;
     problem?: string;
+    reporter?: GapPerson;
     solution?: string;
     steps?: string;
     title: string;
@@ -7315,6 +7340,64 @@ export type CreateGapReportResponses = {
 
 export type CreateGapReportResponse = CreateGapReportResponses[keyof CreateGapReportResponses];
 
+export type UploadGapFileData = {
+    body: Blob | File;
+    path?: never;
+    query?: {
+        /**
+         * The picture's file name, for display
+         */
+        name?: string;
+    };
+    url: '/api/gaps/files';
+};
+
+export type UploadGapFileErrors = {
+    /**
+     * Unauthorized
+     */
+    401: ErrorModel;
+    /**
+     * Forbidden
+     */
+    403: ErrorModel;
+    /**
+     * Not Found
+     */
+    404: ErrorModel;
+    /**
+     * Request Entity Too Large
+     */
+    413: ErrorModel;
+    /**
+     * Unprocessable Entity
+     */
+    422: ErrorModel;
+    /**
+     * Too Many Requests
+     */
+    429: ErrorModel;
+    /**
+     * Internal Server Error
+     */
+    500: ErrorModel;
+    /**
+     * Service Unavailable
+     */
+    503: ErrorModel;
+};
+
+export type UploadGapFileError = UploadGapFileErrors[keyof UploadGapFileErrors];
+
+export type UploadGapFileResponses = {
+    /**
+     * Created
+     */
+    201: GapFileView;
+};
+
+export type UploadGapFileResponse = UploadGapFileResponses[keyof UploadGapFileResponses];
+
 export type GetGapStatusData = {
     body?: never;
     path?: never;
@@ -7397,6 +7480,56 @@ export type GetGapReportResponses = {
 };
 
 export type GetGapReportResponse = GetGapReportResponses[keyof GetGapReportResponses];
+
+export type GetGapFileData = {
+    body?: never;
+    path: {
+        /**
+         * The report's id
+         */
+        id: string;
+        /**
+         * The picture's id
+         */
+        file: string;
+    };
+    query?: never;
+    url: '/api/gaps/{id}/files/{file}';
+};
+
+export type GetGapFileErrors = {
+    /**
+     * Unauthorized
+     */
+    401: ErrorModel;
+    /**
+     * Forbidden
+     */
+    403: ErrorModel;
+    /**
+     * Not Found
+     */
+    404: ErrorModel;
+    /**
+     * Unprocessable Entity
+     */
+    422: ErrorModel;
+    /**
+     * Internal Server Error
+     */
+    500: ErrorModel;
+};
+
+export type GetGapFileError = GetGapFileErrors[keyof GetGapFileErrors];
+
+export type GetGapFileResponses = {
+    /**
+     * The picture
+     */
+    200: Blob | File;
+};
+
+export type GetGapFileResponse = GetGapFileResponses[keyof GetGapFileResponses];
 
 export type GetIdleStopPolicyData = {
     body?: never;

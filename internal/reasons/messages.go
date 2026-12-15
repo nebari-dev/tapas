@@ -313,6 +313,11 @@ const (
 	MsgGapFieldMissing      MessageCode = "GapFieldMissing"
 	MsgGapFieldNotForKind   MessageCode = "GapFieldNotForKind"
 	MsgGapFieldTooLong      MessageCode = "GapFieldTooLong" // arg: the most characters the field may have
+	MsgGapFileTooLarge      MessageCode = "GapFileTooLarge"
+	MsgGapFilesWaiting      MessageCode = "GapFilesWaiting" // arg: the most pictures that may wait for a report
+	MsgGapFileUnknown       MessageCode = "GapFileUnknown"
+	MsgGapFilesTooMany      MessageCode = "GapFilesTooMany" // arg: the most pictures one report may have
+	MsgGapFileNotFound      MessageCode = "GapFileNotFound"
 
 	// Secrets.
 	MsgSecretNotFound         MessageCode = "SecretNotFound"
@@ -817,6 +822,11 @@ var messages = map[MessageCode]string{
 	MsgGapFieldMissing:      "Fill this in.",
 	MsgGapFieldNotForKind:   "This is not part of this kind of report.",
 	MsgGapFieldTooLong:      "At most %d characters.",
+	MsgGapFileTooLarge:      "The image is too large. Upload one under 8 MB and at most 16 megapixels.",
+	MsgGapFilesWaiting:      "You have %d pictures waiting for a report. Send the report, or wait a day for them to be dropped.",
+	MsgGapFileUnknown:       "A picture is not one you uploaded, or it went with another report. Upload it again.",
+	MsgGapFilesTooMany:      "A report may have at most %d pictures.",
+	MsgGapFileNotFound:      "This report has no such picture.",
 
 	MsgSecretNotFound:         "No secret with that name.",
 	MsgSecretNameInvalid:      "Use a name of up to 100 letters, digits and underscores that does not start with a digit, such as OPENAI_API_KEY.",

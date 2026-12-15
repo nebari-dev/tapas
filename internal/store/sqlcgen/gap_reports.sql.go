@@ -7,6 +7,7 @@ package sqlcgen
 
 import (
 	"context"
+	"database/sql"
 
 	"github.com/nebari-dev/javo/internal/store/dbtime"
 )
@@ -27,6 +28,55 @@ func (q *Queries) CountGapReportsSince(ctx context.Context, arg CountGapReportsS
 	return count, err
 }
 
+const countWaitingGapFiles = `-- name: CountWaitingGapFiles :one
+SELECT count(*) FROM gap_report_files WHERE owner = $1 AND report_id IS NULL
+`
+
+func (q *Queries) CountWaitingGapFiles(ctx context.Context, owner string) (int64, error) {
+	row := q.db.QueryRowContext(ctx, countWaitingGapFiles, owner)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
+const deleteStaleGapFiles = `-- name: DeleteStaleGapFiles :exec
+DELETE FROM gap_report_files WHERE owner = $1 AND report_id IS NULL AND created_at < $2
+`
+
+type DeleteStaleGapFilesParams struct {
+	Owner     string
+	CreatedAt dbtime.Time
+}
+
+func (q *Queries) DeleteStaleGapFiles(ctx context.Context, arg DeleteStaleGapFilesParams) error {
+	_, err := q.db.ExecContext(ctx, deleteStaleGapFiles, arg.Owner, arg.CreatedAt)
+	return err
+}
+
+const getGapFile = `-- name: GetGapFile :one
+SELECT id, owner, report_id, name, content_type, data, created_at FROM gap_report_files WHERE report_id = $1 AND id = $2
+`
+
+type GetGapFileParams struct {
+	ReportID sql.NullString
+	ID       string
+}
+
+func (q *Queries) GetGapFile(ctx context.Context, arg GetGapFileParams) (GapReportFile, error) {
+	row := q.db.QueryRowContext(ctx, getGapFile, arg.ReportID, arg.ID)
+	var i GapReportFile
+	err := row.Scan(
+		&i.ID,
+		&i.Owner,
+		&i.ReportID,
+		&i.Name,
+		&i.ContentType,
+		&i.Data,
+		&i.CreatedAt,
+	)
+	return i, err
+}
+
 const getGapReport = `-- name: GetGapReport :one
 SELECT id, reporter, kind, title, details, created_at FROM gap_reports WHERE id = $1
 `
@@ -43,6 +93,31 @@ func (q *Queries) GetGapReport(ctx context.Context, id string) (GapReport, error
 		&i.CreatedAt,
 	)
 	return i, err
+}
+
+const insertGapFile = `-- name: InsertGapFile :exec
+INSERT INTO gap_report_files (id, owner, name, content_type, data, created_at) VALUES ($1, $2, $3, $4, $5, $6)
+`
+
+type InsertGapFileParams struct {
+	ID          string
+	Owner       string
+	Name        string
+	ContentType string
+	Data        []byte
+	CreatedAt   dbtime.Time
+}
+
+func (q *Queries) InsertGapFile(ctx context.Context, arg InsertGapFileParams) error {
+	_, err := q.db.ExecContext(ctx, insertGapFile,
+		arg.ID,
+		arg.Owner,
+		arg.Name,
+		arg.ContentType,
+		arg.Data,
+		arg.CreatedAt,
+	)
+	return err
 }
 
 const insertGapReport = `-- name: InsertGapReport :exec
@@ -68,6 +143,47 @@ func (q *Queries) InsertGapReport(ctx context.Context, arg InsertGapReportParams
 		arg.CreatedAt,
 	)
 	return err
+}
+
+const listGapFiles = `-- name: ListGapFiles :many
+SELECT id, name, content_type, CAST(length(data) AS BIGINT) AS size, created_at FROM gap_report_files WHERE report_id = $1 ORDER BY created_at, id
+`
+
+type ListGapFilesRow struct {
+	ID          string
+	Name        string
+	ContentType string
+	Size        int64
+	CreatedAt   dbtime.Time
+}
+
+func (q *Queries) ListGapFiles(ctx context.Context, reportID sql.NullString) ([]ListGapFilesRow, error) {
+	rows, err := q.db.QueryContext(ctx, listGapFiles, reportID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListGapFilesRow
+	for rows.Next() {
+		var i ListGapFilesRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Name,
+			&i.ContentType,
+			&i.Size,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const listGapReportsByReporter = `-- name: ListGapReportsByReporter :many
@@ -102,4 +218,22 @@ func (q *Queries) ListGapReportsByReporter(ctx context.Context, reporter string)
 		return nil, err
 	}
 	return items, nil
+}
+
+const takeGapFile = `-- name: TakeGapFile :execrows
+UPDATE gap_report_files SET report_id = $1 WHERE id = $2 AND owner = $3 AND report_id IS NULL
+`
+
+type TakeGapFileParams struct {
+	ReportID sql.NullString
+	ID       string
+	Owner    string
+}
+
+func (q *Queries) TakeGapFile(ctx context.Context, arg TakeGapFileParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, takeGapFile, arg.ReportID, arg.ID, arg.Owner)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
 }

@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { createGapReport, getGapReport, getGapStatus, listGapReports, type GapReport } from '../../api'
+import { createGapReport, getGapReport, getGapStatus, listGapReports, type GapFileView, type GapReport } from '../../api'
+import { ApiError } from '../../lib/http'
 
 const GAPS = ['gaps'] as const
 
@@ -32,4 +33,21 @@ export function useSendGapReport() {
     mutationFn: async (body: GapReport) => (await createGapReport({ body, throwOnError: true })).data,
     onSuccess: () => qc.invalidateQueries({ queryKey: [...GAPS, 'list'] }),
   })
+}
+
+/** Uploads one picture for the report being written; it waits for that report's files. */
+export async function uploadGapFile(file: File): Promise<GapFileView> {
+  const res = await fetch(`/api/gaps/files?name=${encodeURIComponent(file.name)}`, {
+    method: 'PUT',
+    body: file,
+    headers: { 'Content-Type': file.type || 'application/octet-stream', 'X-Javo-Request': '1' },
+  })
+  let body: unknown = {}
+  try {
+    body = await res.json()
+  } catch {
+    // A proxy's page, not the gateway's answer.
+  }
+  if (!res.ok) throw new ApiError(res.status, body, res.headers)
+  return body as GapFileView
 }

@@ -1,14 +1,14 @@
-import { Bug, Lightbulb } from 'lucide-react'
+import { Bug, Lightbulb, X } from 'lucide-react'
 import { useId, useState, type FormEvent } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router'
-import type { GapReport } from '../../api'
+import type { GapFileView, GapReport } from '../../api'
 import { Banner } from '../../components/Banner'
 import { Button } from '../../components/Button'
 import { Card } from '../../components/Card'
 import { Segmented } from '../../components/Segmented'
-import { fieldErrors } from '../../lib/http'
+import { fieldErrors, problemText } from '../../lib/http'
 import { FIELDS, kindOf, type Kind } from './copy'
-import { useGapStatus, useSendGapReport } from './queries'
+import { uploadGapFile, useGapStatus, useSendGapReport } from './queries'
 
 const OFF = 'Reporting a gap is off on this platform.'
 
@@ -44,6 +44,46 @@ function TextField(props: { label: string; value: string; onChange: (v: string) 
   )
 }
 
+/** Screenshots: each is uploaded when picked, and sent with the report by its id. */
+function Screenshots({ files, onChange, error }: { files: GapFileView[]; onChange: (f: GapFileView[]) => void; error?: string }) {
+  const id = useId()
+  const [busy, setBusy] = useState(false)
+  const [failed, setFailed] = useState('')
+  const pick = async (picked: FileList | null) => {
+    if (!picked?.length) return
+    setBusy(true)
+    setFailed('')
+    const got: GapFileView[] = []
+    try {
+      for (const f of Array.from(picked)) got.push(await uploadGapFile(f))
+    } catch (err) {
+      setFailed(problemText(err))
+    }
+    onChange([...files, ...got])
+    setBusy(false)
+  }
+  return (
+    <div className="field">
+      <label htmlFor={id}>Screenshots</label>
+      <input id={id} type="file" accept="image/png,image/jpeg" multiple disabled={busy} onChange={(e) => void pick(e.target.files)} />
+      <span className="hint">Optional: up to 5 PNG or JPEG pictures, each under 8 MB.</span>
+      {files.length > 0 && (
+        <ul className="gap-files">
+          {files.map((f) => (
+            <li key={f.id}>
+              <span>{f.name}</span>
+              <button type="button" className="icon-btn" aria-label={`Remove ${f.name}`} onClick={() => onChange(files.filter((x) => x.id !== f.id))}>
+                <X size={14} aria-hidden="true" />
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      {(failed || error) && <span className="errmsg">{failed || error}</span>}
+    </div>
+  )
+}
+
 /** The Report a gap form: a bug or a feature request, sent to the team. /report?kind=feature opens on a feature request. */
 export function ReportGap() {
   const [params] = useSearchParams()
@@ -53,15 +93,16 @@ export function ReportGap() {
   const [kind, setKind] = useState<Kind>(kindOf(params.get('kind')))
   const [title, setTitle] = useState('')
   const [text, setText] = useState<Record<string, string>>({})
+  const [files, setFiles] = useState<GapFileView[]>([])
   const errs = send.isError ? fieldErrors(send.error) : { fields: {} as Record<string, string>, other: [] as string[] }
-  const own = new Set(['kind', 'title', ...FIELDS[kind].map((f) => f.name)])
+  const own = new Set(['kind', 'title', 'files', ...FIELDS[kind].map((f) => f.name)])
   const other = [...errs.other, ...Object.entries(errs.fields).filter(([f]) => !own.has(f)).map(([, m]) => m)]
 
   const submit = (e: FormEvent) => {
     e.preventDefault()
     // An empty field is left out; the server names a required one that is.
     const filled = FIELDS[kind].map((f) => [f.name, (text[f.name] ?? '').trim()]).filter(([, v]) => v)
-    const body: GapReport = { kind, title: title.trim(), ...Object.fromEntries(filled) }
+    const body: GapReport = { kind, title: title.trim(), ...Object.fromEntries(filled), ...(files.length ? { files: files.map((f) => f.id) } : {}) }
     send.mutate(body, { onSuccess: (r) => r && navigate(`/reports/${encodeURIComponent(r.id)}`) })
   }
 
@@ -113,6 +154,7 @@ export function ReportGap() {
                   error={errs.fields[f.name]}
                 />
               ))}
+              <Screenshots files={files} onChange={setFiles} error={errs.fields.files} />
               <div className="row">
                 <Button type="submit" variant="primary" disabled={send.isPending}>
                   Send report

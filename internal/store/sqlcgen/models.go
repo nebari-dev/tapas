@@ -247,6 +247,16 @@ type GapReport struct {
 	CreatedAt dbtime.Time
 }
 
+type GapReportFile struct {
+	ID          string
+	Owner       string
+	ReportID    sql.NullString
+	Name        string
+	ContentType string
+	Data        []byte
+	CreatedAt   dbtime.Time
+}
+
 type Group struct {
 	Name string
 	Gid  int64
