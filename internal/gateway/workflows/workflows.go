@@ -187,6 +187,37 @@ func errNotFound() error {
 	return problem.New(http.StatusNotFound, reasons.Msg(reasons.MsgWorkflowNotFound))
 }
 
+// workflow reads one, 404 when missing.
+func (a *API) workflow(ctx context.Context, id string) (model.Workflow, error) {
+	w, err := a.DB.Workflows().Get(ctx, id)
+	switch {
+	case errors.Is(err, store.ErrNotFound):
+		return model.Workflow{}, errNotFound()
+	case err != nil:
+		return model.Workflow{}, problem.Internal("read workflow", err)
+	}
+	return w, nil
+}
+
+// ownJob is the caller's own job name: looked up among the caller's only,
+// with no ?owner=, so not even a platform admin reaches someone else's.
+// Missing, deleted and not the caller's answer the same 404.
+func (a *API) ownJob(ctx context.Context, name string) (model.Job, error) {
+	u := authn.User(ctx)
+	notFound := problem.New(http.StatusNotFound, reasons.Msg(reasons.MsgJobNotFound))
+	job, err := a.DB.Jobs().GetByOwnerName(ctx, u.ID, name)
+	switch {
+	case errors.Is(err, store.ErrNotFound) || err == nil && !job.DeletedAt.IsZero():
+		return model.Job{}, notFound
+	case err != nil:
+		return model.Job{}, problem.Internal("read job", err)
+	}
+	if d := authz.Decide(u, authz.RolesOf(u, a.Roles), authz.ActManageJob, authz.Object{Job: &job}); !d.Allowed || d.Via != "owner" {
+		return model.Job{}, notFound
+	}
+	return job, nil
+}
+
 // reader checks the caller may read workflows: whoever may create jobs.
 func (a *API) reader(ctx context.Context) error {
 	if err := a.on(); err != nil {
@@ -203,25 +234,16 @@ func (a *API) reader(ctx context.Context) error {
 // looked up as the caller's only: no ?owner=, so not even a platform admin
 // publishes someone else's.
 func (a *API) publish(ctx context.Context, in *publishInput) (*workflowOutput, error) {
-	if err := a.on(); err != nil {
+	if err := a.session(ctx); err != nil {
 		return nil, err
-	}
-	if err := authn.NoTokens(ctx); err != nil {
-		return nil, problem.New(http.StatusForbidden, reasons.Msg(reasons.MsgWorkflowSessionOnly))
 	}
 	if err := a.reader(ctx); err != nil {
 		return nil, err
 	}
 	u := authn.User(ctx)
-	job, err := a.DB.Jobs().GetByOwnerName(ctx, u.ID, in.Name)
-	switch {
-	case errors.Is(err, store.ErrNotFound) || err == nil && !job.DeletedAt.IsZero():
-		return nil, problem.New(http.StatusNotFound, reasons.Msg(reasons.MsgJobNotFound))
-	case err != nil:
-		return nil, problem.Internal("read job", err)
-	}
-	if d := authz.Decide(u, authz.RolesOf(u, a.Roles), authz.ActManageJob, authz.Object{Job: &job}); !d.Allowed || d.Via != "owner" {
-		return nil, problem.New(http.StatusNotFound, reasons.Msg(reasons.MsgJobNotFound))
+	job, err := a.ownJob(ctx, in.Name)
+	if err != nil {
+		return nil, err
 	}
 	switch {
 	case job.Spec.Environment != nil:
@@ -338,12 +360,9 @@ func (a *API) install(ctx context.Context, in *installInput) (*jobOutput, error)
 	if err := a.reader(ctx); err != nil {
 		return nil, err
 	}
-	w, err := a.DB.Workflows().Get(ctx, in.ID)
-	switch {
-	case errors.Is(err, store.ErrNotFound):
-		return nil, errNotFound()
-	case err != nil:
-		return nil, problem.Internal("read workflow", err)
+	w, err := a.workflow(ctx, in.ID)
+	if err != nil {
+		return nil, err
 	}
 	version, display := w.Latest, w.DisplayName
 	if in.Body != nil {
@@ -385,25 +404,16 @@ func (a *API) setVersion(ctx context.Context, in *versionChangeInput) (*jobOutpu
 		return nil, err
 	}
 	u := authn.User(ctx)
-	job, err := a.DB.Jobs().GetByOwnerName(ctx, u.ID, in.Name)
-	switch {
-	case errors.Is(err, store.ErrNotFound) || err == nil && !job.DeletedAt.IsZero():
-		return nil, problem.New(http.StatusNotFound, reasons.Msg(reasons.MsgJobNotFound))
-	case err != nil:
-		return nil, problem.Internal("read job", err)
-	}
-	if d := authz.Decide(u, authz.RolesOf(u, a.Roles), authz.ActManageJob, authz.Object{Job: &job}); !d.Allowed || d.Via != "owner" {
-		return nil, problem.New(http.StatusNotFound, reasons.Msg(reasons.MsgJobNotFound))
+	job, err := a.ownJob(ctx, in.Name)
+	if err != nil {
+		return nil, err
 	}
 	if job.Installed == nil {
 		return nil, problem.New(http.StatusConflict, reasons.Msg(reasons.MsgJobNotInstalled))
 	}
-	w, err := a.DB.Workflows().Get(ctx, job.Installed.Workflow)
-	switch {
-	case errors.Is(err, store.ErrNotFound):
-		return nil, errNotFound()
-	case err != nil:
-		return nil, problem.Internal("read workflow", err)
+	w, err := a.workflow(ctx, job.Installed.Workflow)
+	if err != nil {
+		return nil, err
 	}
 	v, err := a.versionOf(ctx, w.ID, in.Body.Version)
 	if err != nil {
@@ -494,12 +504,9 @@ func (a *API) withdraw(ctx context.Context, in *idInput) (*struct{}, error) {
 	if err := a.session(ctx); err != nil {
 		return nil, err
 	}
-	w, err := a.DB.Workflows().Get(ctx, in.ID)
-	switch {
-	case errors.Is(err, store.ErrNotFound):
-		return nil, errNotFound()
-	case err != nil:
-		return nil, problem.Internal("read workflow", err)
+	w, err := a.workflow(ctx, in.ID)
+	if err != nil {
+		return nil, err
 	}
 	u := authn.User(ctx)
 	if w.Publisher != u.ID && !slices.Contains(authz.RolesOf(u, a.Roles), authz.RolePlatformAdmin) {
@@ -531,12 +538,9 @@ func (a *API) get(ctx context.Context, in *idInput) (*workflowOutput, error) {
 	if err := a.reader(ctx); err != nil {
 		return nil, err
 	}
-	w, err := a.DB.Workflows().Get(ctx, in.ID)
-	switch {
-	case errors.Is(err, store.ErrNotFound):
-		return nil, errNotFound()
-	case err != nil:
-		return nil, problem.Internal("read workflow", err)
+	w, err := a.workflow(ctx, in.ID)
+	if err != nil {
+		return nil, err
 	}
 	versions, err := a.DB.Workflows().Versions(ctx, w.ID)
 	if err != nil {
