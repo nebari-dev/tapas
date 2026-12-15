@@ -19,6 +19,7 @@ import { useVisibleHeight } from '../lib/viewport'
 const SIDEBAR_KEY = 'javo.sidebar'
 
 const noCount = () => 0
+const alwaysShown = () => true
 
 /** The features' sidebar items: Workflows above Apps, the rest below it. */
 const navs = features.flatMap((f) => (f.nav ? [f.nav] : []))
@@ -43,8 +44,9 @@ function CountedNavLink({ to, label, icon: Icon, count, end }: Omit<NavEntry, 'u
 }
 
 /** A feature's sidebar item. */
-function FeatureNavLink({ entry: { useCount = noCount, ...entry } }: { entry: NavEntry }) {
-  return <CountedNavLink {...entry} count={useCount()} />
+function FeatureNavLink({ entry: { useCount = noCount, useShown = alwaysShown, ...entry } }: { entry: NavEntry }) {
+  const count = useCount()
+  return useShown() ? <CountedNavLink {...entry} count={count} /> : null
 }
 
 /** Apps in the sidebar, with how many apps and other items need the person: failures are seen on sign-in. */

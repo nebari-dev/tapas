@@ -6,6 +6,7 @@ import { deviceFeature } from './device'
 import { filesFeature } from './files'
 import { homeFeature } from './home'
 import { jobsFeature } from './jobs'
+import { talksFeature } from './talks'
 import { terminalFeature } from './terminal'
 
 export interface NavEntry {
@@ -14,6 +15,8 @@ export interface NavEntry {
   icon: LucideIcon
   /** A hook: how many things wait there, shown as a count beside the label. */
   useCount?: () => number
+  /** A hook: whether the entry shows at all (the feature may be off on the server); shown when absent. */
+  useShown?: () => boolean
   /** Listed above Apps; the rest come after it. */
   first?: boolean
 }
@@ -38,7 +41,7 @@ export interface FeatureModule {
 }
 
 /** Static: a feature exists in the UI when it is listed here. */
-export const features: FeatureModule[] = [homeFeature, chatFeature, jobsFeature, filesFeature, terminalFeature, approvalsFeature, deviceFeature]
+export const features: FeatureModule[] = [homeFeature, chatFeature, jobsFeature, filesFeature, terminalFeature, approvalsFeature, talksFeature, deviceFeature]
 
 export function useFeatureAttention(): AttentionEntry[] {
   return features.flatMap((f) => f.useAttention?.() ?? [])
