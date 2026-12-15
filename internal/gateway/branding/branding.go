@@ -144,6 +144,9 @@ func imageType(data []byte) (string, bool) {
 // Content-Security-Policy must allow.
 func (b *Branding) ImageOrigins() []string { return b.origins }
 
+// Name is the install's name, as the UI shows it.
+func (b *Branding) Name() string { return b.view.Name }
+
 type viewOutput struct {
 	Body BrandingView
 }
