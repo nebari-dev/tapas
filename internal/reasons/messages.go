@@ -510,6 +510,13 @@ const (
 	// Removing a job's call list (DELETE /api/jobs/{name}/connectors, Q49):
 	// only its owner, and only in a browser session.
 	MsgJobConnectorsSessionOnly MessageCode = "JobConnectorsSessionOnly"
+	// Sharing workflows (jobs.sharing, #319).
+	MsgWorkflowsOff           MessageCode = "WorkflowsOff"
+	MsgWorkflowSessionOnly    MessageCode = "WorkflowSessionOnly"
+	MsgWorkflowNotFound       MessageCode = "WorkflowNotFound"
+	MsgWorkflowEnvironment    MessageCode = "WorkflowEnvironment"
+	MsgWorkflowSourceTooLarge MessageCode = "WorkflowSourceTooLarge" // arg: the limit in bytes
+	MsgWorkflowSourceMissing  MessageCode = "WorkflowSourceMissing"  // arg: the path
 	// MsgJobRunValuesOwnerSession: a run with other parameter values of a
 	// job with a connector grant, by anyone but its owner in the browser
 	// (Q89).
@@ -976,6 +983,12 @@ var messages = map[MessageCode]string{
 	MsgJobPlanAgentAPIToken:               "A coding agent cannot propose a job on template %q: its runs get an API token that acts as you. Make the job yourself, in the browser or with your own token, or use a template whose runs get none.",
 	MsgJobPlanTooOften:                    "Too many jobs that call connectors were proposed in a short time. Wait a few seconds, then try again.",
 	MsgJobConnectorsSessionOnly:           "Only the job's owner, signed in in the browser, can remove its connector calls. No API token can, not even an agent's own.",
+	MsgWorkflowsOff:                       "Sharing workflows is not turned on on this install (workflows.enabled in the platform config).",
+	MsgWorkflowSessionOnly:                "Only a person signed in in the browser can publish or install a workflow, or change the version of an installed one. No API token can, not even an agent's own.",
+	MsgWorkflowNotFound:                   "No workflow or version with that id.",
+	MsgWorkflowEnvironment:                "A job that runs in a pixi environment cannot be published yet. Publish a job that uses its template's own tools.",
+	MsgWorkflowSourceTooLarge:             "The job's file is too large to publish: at most %d bytes.",
+	MsgWorkflowSourceMissing:              "The job's file %s could not be read from your home folder. Check that it is still there.",
 	MsgJobConnectorsOwnerOnly:             "Only the job's owner can remove its connector calls.",
 	MsgJobRunValuesOwnerSession:           "Only the job's owner, signed in in the browser, can run a job that calls connectors with other parameter values. No API token can, not even an agent's own. Run it with its saved values, or ask the owner.",
 

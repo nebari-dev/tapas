@@ -598,6 +598,11 @@ config:
   # kind's logo.
   thumbnails:
     enabled: false
+  # Sharing workflows: a job's owner publishes it, in the browser, as a
+  # workflow colleagues can read. Each published version is kept as it was.
+  # Off by default: the workflow routes answer 404, saying so.
+  workflows:
+    enabled: false
   # Stop when idle: an app with a timeout is stopped after that many minutes
   # with no requests and no open connections (an open JupyterLab or terminal
   # tab holds one) through the gateway. Its files and settings are kept and
