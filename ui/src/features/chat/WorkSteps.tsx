@@ -172,10 +172,10 @@ function Now({ step, over }: { step: { part: WorkPart; key: string } | undefined
  * happened. Once the reply is done the block gets its header, which says
  * how long pi worked when the reply was written on screen ("Worked for
  * 1m 25s"), and what was done for a reply loaded from history, which
- * carries no times. The block closes when its work is over (the reply
- * ends, or pi goes on after an approval), so the answer is what is left to
- * read; the header opens it again, with what pi said between steps still in
- * it. A reply loaded from history starts closed.
+ * carries no times. A block written on screen stays open while it is the
+ * conversation's newest, so nothing the person reads moves when the reply
+ * ends, and closes once a newer one comes (the person sends again, or pi
+ * goes on after an approval). A reply loaded from history starts closed.
  * Approval cards and policy notices are not in here (ToolNotice): a change
  * held for approval ends the block, the reply shows its card under it, and
  * what pi does once the person decided is the reply's next block. While pi
@@ -186,6 +186,7 @@ export function WorkSteps({
   parts,
   streaming,
   answering = false,
+  newest = false,
   mark,
   said: spoke = false,
   links,
@@ -196,6 +197,8 @@ export function WorkSteps({
   streaming: boolean
   /** Pi writes the reply's text now: the work is over, though the reply still streams. */
   answering?: boolean
+  /** The block is the conversation's newest: no message or block came after it. */
+  newest?: boolean
   /** The agent's ring is in this block: beside the last thing pi said in it, else beside its header. */
   mark?: MarkState
   /** Pi has said something in this stretch of the reply, in the block or over it: while pi works the block has no header. */
@@ -205,6 +208,9 @@ export function WorkSteps({
   say?: (text: string) => ReactNode
 }) {
   const [picked, setPicked] = useState<boolean>()
+  // The block was written while on screen: done, it stays open until a newer one comes.
+  const watched = useRef(false)
+  if (streaming) watched.current = true
   const keyed = parts.map((part, i) => ({ part, key: part.type === 'dynamic-tool' ? part.toolCallId : `${id}-${i}` }))
   const running = keyed.filter((s) => runs(s.part, streaming))
   const done = keyed.filter((s) => !runs(s.part, streaming))
@@ -227,7 +233,7 @@ export function WorkSteps({
   // The last thing pi said in the block has the ring while pi works.
   const lastSaid = headless && mark ? [...rows].reverse().find((row) => 'part' in row && row.part.type === 'text')?.key : undefined
   return (
-    <Work open={picked ?? streaming} onOpenChange={setPicked} data-working={streaming || undefined}>
+    <Work open={picked ?? (streaming || (watched.current && newest))} onOpenChange={setPicked} data-working={streaming || undefined}>
       {!headless && <WorkHeader working={streaming} workingText={waiting ? WAITING : WORKING} summary={summary} mark={mark} />}
       <WorkContent>
         {rows.map((row) => {

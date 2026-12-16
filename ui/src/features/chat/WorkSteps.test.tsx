@@ -144,30 +144,6 @@ describe('WorkSteps', () => {
     expect(document.querySelector('.work-live-stream')?.textContent?.trim()).toBe('')
   })
 
-  it('closes when the reply is done, so the answer is what is left to read', async () => {
-    mockApi({})
-    function Live() {
-      const [streaming, setStreaming] = useState(true)
-      return (
-        <>
-          <WorkSteps id="m1" parts={[write('w1', 'app.py', true), { type: 'text', text: 'Now I check it.' }, write('w2', 'b.py', !streaming)]} streaming={streaming} said links={links} />
-          <button type="button" onClick={() => setStreaming(false)}>
-            end
-          </button>
-        </>
-      )
-    }
-    renderIn(<Live />)
-    // While pi works, what it said between steps is there to read.
-    expect(await screen.findByText('Now I check it.')).toBeTruthy()
-    await userEvent.click(screen.getByRole('button', { name: 'end' }))
-    const done = await screen.findByRole('button', { name: /^Worked for \d+s$/ })
-    await waitFor(() => expect(done.getAttribute('aria-expanded')).toBe('false'))
-    // Opening the block brings it back.
-    await userEvent.click(done)
-    expect(await screen.findByText('Now I check it.')).toBeTruthy()
-  })
-
   it('names a row by its first step, so a line that becomes a group stays the same row', () => {
     const one = rowsOf([{ part: write('w1', 'a.py', true), key: 'w1' }])
     const two = rowsOf([

@@ -729,9 +729,12 @@ describe('The chat at /chat', () => {
     // The ring is beside the answer, closed.
     expect(screen.getByText('Made app.py.').closest('.reply-line')?.querySelector('.reply-mark')?.getAttribute('data-state')).toBe('done')
     expect(done.querySelector('.reply-mark')).toBeNull()
-    // The work is over: the block closes, and the answer is what is left to read.
-    await waitFor(() => expect(done.getAttribute('aria-expanded')).toBe('false'))
+    // Written on screen, the block stays open, so nothing the person reads moves when the reply ends.
+    expect(done.getAttribute('aria-expanded')).toBe('true')
     await waitFor(() => expect(document.querySelector('.work-live')).toBeNull())
+    // The next message closes it.
+    await userEvent.type(await composer(), 'Thanks{Enter}')
+    await waitFor(() => expect(done.getAttribute('aria-expanded')).toBe('false'))
   })
 
   it('stops at a call held open for approval, shows its card there, and starts a new block once the person decided', async () => {
