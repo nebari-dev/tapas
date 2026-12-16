@@ -53,14 +53,9 @@ ul.plain{list-style:none;margin:6px 0 0;padding:0}
 @media (max-width:900px){.atable .col-file{display:none}}
 @media (max-width:640px){
   .atable .col-type{display:none}
-  /* The run strip ends with the last run, so its own column goes on a phone. */
-  .atable .col-last{display:none}
   .atable .col-owner{display:none}
   .atable .atable-owner-sub{display:block;color:var(--text-2)}
-  .run-strip{gap:2px}
-  .atable th.col-runs{white-space:normal}
   .atable .atable-acts{gap:4px}
-  .run-cell{width:6px}
   .atable th,.atable td{padding:8px 10px}
   .atable-app{min-width:0}
   .atable .col-act .btn{min-width:0;width:var(--btn-h-sm);padding:0}
@@ -1199,3 +1194,123 @@ form[aria-label="Chat models"]{display:grid;gap:16px}
 .rg-constant{color:var(--code-token-constant)}
 .rg-function{color:var(--code-token-function)}
 .rg-keyword{color:var(--code-token-keyword)}
+
+/* Workflows: the person's jobs and Discover as cards, each with a small tilted preview peeking from its corner. */
+.page-top{display:flex;align-items:center;gap:12px;margin-bottom:20px}
+.page-top>div{flex:1;min-width:0}
+.page-top h1{margin:0 0 6px;font-size:var(--fs-section);line-height:32px;color:var(--text)}
+.page-top p{margin:0;color:var(--text-3)}
+.page-bar{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:42px;margin-bottom:20px}
+.page-bar>p:not(.sr-only){margin:0;min-width:0;overflow-wrap:anywhere;color:var(--text-2)}
+.page-bar .tablist{gap:8px;margin:0;border-color:var(--border-subtle)}
+.page-bar .tablist button{padding:10px 12px;line-height:20px}
+.page-bar .tablist button.on{color:var(--accent-text);border-bottom-color:var(--border-brand)}
+.wf-search{display:flex;align-items:center;gap:8px;flex:0 1 320px;min-width:0;height:38px;margin-left:auto;padding:0 12px;border:1px solid var(--border);border-radius:var(--radius-lg);background:var(--surface);color:var(--text-3)}
+.wf-search:focus-within{border-color:var(--tone-blue)}
+.wf-search svg{flex:none}
+.wf-search input{flex:1;min-width:0;padding:0;border:0;background:none;color:var(--text);font-size:var(--fs-xs);line-height:20px;outline:none}
+.wf-search input::placeholder{color:var(--text-3);opacity:1}
+.wf-search input::-webkit-search-cancel-button{appearance:none}
+.wf-search button{display:inline-flex;flex:none;margin-right:-5px;padding:5px;border:0;border-radius:var(--radius-sm);background:none;color:var(--text-2)}
+.wf-groups{display:grid;gap:32px}
+.wf-group h2{display:flex;align-items:center;gap:8px;margin-bottom:14px;font-size:var(--fs-md);line-height:24px}
+.wf-count{padding:2px 8px;border-radius:var(--radius-full);background:var(--idle-soft);color:var(--text-2);font-size:var(--fs-xs);font-weight:400;line-height:20px}
+.wf-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,300px),1fr));gap:14px;margin:0;padding:0;list-style:none}
+.wf-grid.yours{gap:20px}
+.wf-grid.featured{grid-template-columns:repeat(auto-fit,minmax(min(100%,400px),1fr))}
+.wf-card,.wf-feat{position:relative;overflow:hidden;background:var(--chrome)}
+.wf-card{display:flex;flex-direction:column;align-items:flex-start;gap:6px;min-height:126px;padding:12px 12px 14px;border-radius:var(--radius-xl)}
+/* Room at the foot, so the preview starts under the description instead of over it. */
+.wf-card:has(.wf-preview){padding-bottom:34px}
+.wf-grid.yours .wf-card{min-height:192px;padding-block:16px}
+.wf-card h3,.wf-feat h3{font-size:var(--fs-sm);font-weight:500;line-height:20px;overflow-wrap:anywhere}
+/* The title's link covers its card. */
+:is(.wf-card,.wf-feat) h3 a{color:inherit}
+:is(.wf-card,.wf-feat) h3 a::after{content:'';position:absolute;inset:0;z-index:1;border-radius:inherit}
+:is(.wf-card,.wf-feat) h3 a:focus-visible{outline:none}
+:is(.wf-card,.wf-feat):has(h3 a:focus-visible){outline:2px solid var(--accent);outline-offset:2px}
+.wf-body{margin:0;color:var(--text-2);overflow-wrap:anywhere;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden}
+.wf-grid.yours .wf-body{-webkit-line-clamp:2}
+.wf-when{margin:0;padding-top:4px;color:var(--text-2);font-size:var(--fs-xs);line-height:20px}
+/* Text beside the preview keeps clear of it. */
+.wf-card:has(.wf-preview) :is(.wf-when,.wf-chip){max-width:calc(100% - 128px)}
+.wf-chip{display:inline-flex;align-items:center;gap:4px;margin-top:4px;padding:3px 8px;border-radius:var(--radius-sm);color:var(--text-body);font-size:var(--fs-2xs);font-weight:500;line-height:18px}
+.wf-chip.warn{position:relative;z-index:2;background:var(--warn-soft)}
+.wf-chip.warn svg{color:var(--warn)}
+.wf-chip.warn:hover{text-decoration:underline}
+.wf-chip.err{background:var(--err-soft)}
+.wf-chip.now{background:var(--info-soft)}
+.wf-preview{position:absolute;right:8px;bottom:-26px;display:flex;flex-direction:column;gap:6px;width:124px;height:92px;padding:10px 10px 14px;border:1px solid var(--border-subtle);border-radius:var(--radius-md);background:var(--surface);color:var(--text);font-size:var(--fs-2xs);line-height:18px;white-space:nowrap;box-shadow:0 2px 8px rgba(0,0,0,.08);transform:rotate(3deg)}
+.wf-preview .run-strip{gap:2px}
+.wf-preview .run-cell{width:6px}
+.wfp-row{display:flex;align-items:center;gap:6px}
+.wfp-line{height:5px;border-radius:var(--radius-full);background:var(--border)}
+.wfp-check{width:10px;height:10px;border:1px solid var(--border);border-radius:3px}
+.wfp-check.on{border-color:var(--ink);background:var(--ink)}
+.wfp-dot{width:7px;height:7px;border-radius:var(--radius-full);background:var(--idle)}
+.wfp-dot.err{background:var(--err)}
+.wfp-dot.warn{background:var(--warn)}
+.wfp-doc{width:8px;height:10px;border-radius:var(--radius-xs);background:var(--accent-soft)}
+.wfp-time{color:var(--text-3);font-size:var(--fs-3xs);line-height:16px}
+.wfp-bars{display:flex;align-items:flex-end;gap:6px}
+.wfp-bar{display:grid;justify-items:center;gap:4px;color:var(--text-3);font-size:var(--fs-3xs);line-height:16px}
+.wfp-bar>span{width:10px;border-radius:var(--radius-xs);background:var(--accent-soft)}
+.wfp-bar>span.on{background:var(--ink)}
+.wf-feat{display:flex;flex-direction:column;background:var(--surface);border-radius:var(--radius-2xl)}
+.wf-feat-art{display:flex;justify-content:center;height:176px;padding:26px 16px 0;background:var(--surface-2)}
+.wf-feat-preview{display:flex;flex-direction:column;align-items:flex-start;gap:10px;width:340px;max-width:100%;padding:14px 16px;overflow:hidden;border:1px solid var(--border-subtle);border-bottom:0;border-radius:var(--radius-lg) var(--radius-lg) 0 0;background:var(--surface);font-size:var(--fs-2xs);line-height:18px;white-space:nowrap;box-shadow:0 4px 16px rgba(13,26,77,.08)}
+.wf-feat-preview.recap{flex-direction:row;align-items:stretch;justify-content:space-between;gap:20px}
+.wf-feat-preview.recap>div:first-child{display:grid;align-content:start;gap:8px}
+.wf-feat-preview.recap b{margin-right:2px;color:var(--accent-text);font-size:var(--fs-xs);font-weight:500;line-height:20px}
+.wf-feat-preview .wfp-bars{gap:8px}
+.wf-feat-preview .wfp-bar>span{width:14px;border-radius:var(--radius-xs)}
+.wfp-mail{display:flex;align-items:center;gap:8px}
+.wfp-tag{padding:2px 8px;border-radius:var(--radius-full);background:var(--idle-soft);color:var(--text-2);font-size:var(--fs-3xs);line-height:16px}
+.wfp-tag.err{background:var(--err-soft);color:var(--err)}
+.wfp-tag.warn{background:var(--warn-soft);color:var(--warn)}
+.wf-feat-text{display:flex;flex:1;flex-direction:column;gap:12px;padding:20px}
+.wf-feat-top{display:flex;align-items:center;gap:4px}
+.wf-feat-top h3{flex:1;min-width:0}
+.wf-feat-foot{display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:28px;margin-top:auto}
+.wf-feat-foot .wf-when{padding:0}
+.wf-empty{display:flex;flex-direction:column;align-items:center;padding:28px 0 56px;text-align:center}
+.wf-empty.none{padding-top:92px}
+.wf-empty h2{font-size:var(--fs-title);line-height:28px;overflow-wrap:anywhere}
+.wf-empty.none h2{font-size:var(--fs-md);line-height:24px}
+.wf-empty p{max-width:440px;margin:8px 0 20px;color:var(--text-2)}
+.wf-actions{display:flex;flex-wrap:wrap;justify-content:center;gap:10px}
+/* The art: three previews fanned out over a soft glow, with a clock on the front one. */
+.wf-empty-art{position:relative;width:360px;max-width:100%;height:190px;margin-bottom:20px;background:radial-gradient(closest-side,var(--accent-soft),transparent)}
+.wf-empty-art .wf-preview{top:34px;right:auto;bottom:auto;left:calc(50% - 62px);text-align:left;border-color:var(--border);box-shadow:0 6px 16px rgba(0,0,0,.1);transform:none}
+.wf-empty-art .wf-preview:nth-child(1){top:66px;left:calc(50% - 147px);transform:rotate(8deg)}
+.wf-empty-art .wf-preview:nth-child(2){top:49px;left:calc(50% + 22px);transform:rotate(-8deg)}
+.wf-empty-clock{position:absolute;top:20px;left:calc(50% + 46px);display:grid;place-items:center;width:40px;height:40px;border-radius:var(--radius-full);background:var(--ink);color:var(--on-ink);box-shadow:0 6px 14px color-mix(in srgb,var(--ink) 30%,transparent)}
+@media (hover:hover){
+  .wf-card:hover{background:var(--idle-soft)}
+  .wf-card:hover .wf-preview{bottom:-14px}
+  .wf-grid.yours .wf-card:hover .wf-preview{bottom:-2px}
+  .wf-use{opacity:0}
+  .wf-feat:hover{box-shadow:var(--shadow-lg)}
+  .wf-feat:hover .wf-feat-art{background:var(--accent-soft)}
+  .wf-feat:is(:hover,:focus-within) .wf-use{opacity:1}
+}
+@media (max-width:760px){
+  .page-top,.page-bar{flex-wrap:wrap}
+  .page-top>div,.wf-search{flex:1 0 100%}
+}
+
+/* Apps and Approvals share the Workflows page's look: borderless cards and small headings. Only those
+   pages have .quiet, so an approval in the chat or on an app's page keeps its border. */
+.section.quiet{margin-top:32px}
+.page-top+.section.quiet,.page-bar+.section.quiet{margin-top:0}
+.quiet .section-head h2{font-size:var(--fs-md);line-height:24px}
+.quiet h2.part-title{gap:8px}
+.quiet h2.part-title>.part-icon{width:16px;height:16px}
+.quiet .card{border:0;background:var(--chrome);box-shadow:none}
+.quiet .grid{gap:14px}
+.quiet .acard h3{font-size:var(--fs-sm);font-weight:500;line-height:20px}
+.quiet .acard:hover{transform:none;box-shadow:none}
+.quiet .sample-card:hover{background:var(--idle-soft)}
+.quiet .sample-card b,.quiet .attn-name{font-weight:500}
+.quiet .rq h2{font-size:var(--fs-md);line-height:24px}
+.quiet .who{background:none}
