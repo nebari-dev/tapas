@@ -19,9 +19,13 @@ import (
 // zero when the vendor gave no expiry. RefreshingUntil is the end of a
 // refresh claim. Rev is new on every write of the tokens. Problem is why the
 // last exchange with the vendor failed ("" while it works; one of the
-// Problem constants) and ProblemAt when, zero with none.
+// Problem constants) and ProblemAt when, zero with none. AccountTeam and
+// AccountUser are the vendor account the connection was made with, as the
+// vendor's token endpoint named it at the sign-in ("" when it named none);
+// a refresh keeps them.
 type ConnectorConnection struct {
 	ID, ConnectorID, Subject, ConnectedBy, Resource string
+	AccountTeam, AccountUser                        string
 	AccessSealed, RefreshSealed                     []byte
 	Scopes                                          []string
 	Status, Problem                                 string
@@ -129,6 +133,7 @@ func (x *ConnectorConnections) Put(ctx context.Context, actor model.Actor, c Con
 			ID: c.ID, ConnectorID: c.ConnectorID, Subject: c.Subject, ConnectedBy: c.ConnectedBy, Resource: c.Resource,
 			AccessSealed: c.AccessSealed, RefreshSealed: c.RefreshSealed, Scopes: scopes, Status: c.Status,
 			ExpiresAt: nullTime(c.ExpiresAt), Rev: c.Rev, CreatedAt: t, UpdatedAt: t,
+			AccountTeam: c.AccountTeam, AccountUser: c.AccountUser,
 		}); err != nil {
 			return effect{}, err
 		}
@@ -152,6 +157,19 @@ func (x *ConnectorConnections) ForSubject(ctx context.Context, subject string) (
 // ForConnector returns every connection to the connector with connectorID.
 func (x *ConnectorConnections) ForConnector(ctx context.Context, connectorID string) ([]ConnectorConnection, error) {
 	return connectionList(x.s.q.ListConnectorConnectionsForConnector(ctx, connectorID))
+}
+
+// ForAccount returns the active connections to the connector with
+// connectorID made with the vendor account team and user. A connection
+// made without an account is never returned, nor is any for an empty team
+// or user.
+func (x *ConnectorConnections) ForAccount(ctx context.Context, connectorID, team, user string) ([]ConnectorConnection, error) {
+	if team == "" || user == "" {
+		return nil, nil
+	}
+	return connectionList(x.s.q.ListConnectorConnectionsForAccount(ctx, sqlcgen.ListConnectorConnectionsForAccountParams{
+		ConnectorID: connectorID, AccountTeam: team, AccountUser: user, Status: ConnectionActive,
+	}))
 }
 
 // ClaimRefresh claims the right to refresh the connection with id until
@@ -296,6 +314,7 @@ func readConnection(r sqlcgen.ConnectorConnection, err error) (ConnectorConnecti
 	}
 	c := ConnectorConnection{
 		ID: r.ID, ConnectorID: r.ConnectorID, Subject: r.Subject, ConnectedBy: r.ConnectedBy, Resource: r.Resource,
+		AccountTeam: r.AccountTeam, AccountUser: r.AccountUser,
 		AccessSealed: r.AccessSealed, RefreshSealed: r.RefreshSealed, Scopes: []string{}, Status: r.Status,
 		Problem: r.Problem, ProblemAt: timeOf(r.ProblemAt),
 		ExpiresAt: timeOf(r.ExpiresAt), RefreshingUntil: r.RefreshingUntil.Time(), Rev: r.Rev,
