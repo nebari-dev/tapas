@@ -282,3 +282,67 @@ func TestGapReportsToAnnounce(t *testing.T) {
 		t.Fatalf("later %v, want [r1]", got)
 	}
 }
+
+// What happens on a report's issue is kept once each, with the issue as
+// last seen, and stays unseen for its reporter until they open the report.
+func TestGapReportsKeepTheirIssuesUpdates(t *testing.T) {
+	t.Parallel()
+	s := storetest.New(t)
+	at := time.Date(2026, 12, 15, 9, 0, 0, 0, time.UTC)
+	g := s.GapReports()
+	for _, r := range []store.GapReport{gapReport("r1", "alice", at), gapReport("r2", "alice", at.Add(time.Minute))} {
+		r.Repository = "o/r"
+		if err := g.Create(ctx, model.Actor{Person: "alice"}, r, 10, at.Add(-time.Hour), store.GapAttachments{}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := g.Issued(ctx, "r1", 7, "https://github.example.com/o/r/issues/7"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := g.ByIssue(ctx, "o/other", 7); !errors.Is(err, store.ErrNotFound) {
+		t.Fatalf("ByIssue in another repository = %v, want ErrNotFound", err)
+	}
+	r, err := g.ByIssue(ctx, "o/r", 7)
+	if err != nil || r.ID != "r1" || r.IssueState != "open" || len(r.IssueLabels) != 0 {
+		t.Fatalf("ByIssue = %+v, %v", r, err)
+	}
+	if _, err := g.ByIssue(ctx, "o/r", 8); !errors.Is(err, store.ErrNotFound) {
+		t.Fatalf("ByIssue(8) = %v, want ErrNotFound", err)
+	}
+	ups := []store.GapUpdate{
+		{ID: "u1", Source: "comment:1", Kind: "comment", Author: "octo", Text: "Looking at it", At: at.Add(time.Hour)},
+		{ID: "u2", Source: "state:closed", Kind: "closed", Text: "completed", At: at.Add(2 * time.Hour)},
+	}
+	if n, err := g.Record(ctx, "r1", "closed", []string{"fixed"}, ups); err != nil || n != 2 {
+		t.Fatalf("Record = %d, %v", n, err)
+	}
+	// Read again from GitHub: nothing new.
+	ups[0].ID, ups[1].ID = "u3", "u4"
+	if n, err := g.Record(ctx, "r1", "closed", []string{"fixed"}, ups); err != nil || n != 0 {
+		t.Fatalf("Record again = %d, %v", n, err)
+	}
+	r, _ = g.Get(ctx, "r1")
+	if r.IssueState != "closed" || !reflect.DeepEqual(r.IssueLabels, []string{"fixed"}) {
+		t.Fatalf("issue as seen %q %v", r.IssueState, r.IssueLabels)
+	}
+	list, err := g.Updates(ctx, "r1")
+	if err != nil || len(list) != 2 || list[0].Text != "Looking at it" || list[1].Kind != "closed" || list[0].Seen {
+		t.Fatalf("Updates = %+v, %v", list, err)
+	}
+	unseen, err := g.Unseen(ctx, "alice")
+	if err != nil || len(unseen) != 1 || unseen[0].ReportID != "r1" || unseen[0].Count != 2 {
+		t.Fatalf("Unseen = %+v, %v", unseen, err)
+	}
+	if other, _ := g.Unseen(ctx, "bob"); len(other) != 0 {
+		t.Fatalf("bob's unseen %+v", other)
+	}
+	if err := g.MarkSeen(ctx, "r1", at.Add(3*time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	if unseen, _ := g.Unseen(ctx, "alice"); len(unseen) != 0 {
+		t.Fatalf("after seen %+v", unseen)
+	}
+	if list, _ := g.Updates(ctx, "r1"); !list[0].Seen {
+		t.Fatal("an update read is not marked seen")
+	}
+}

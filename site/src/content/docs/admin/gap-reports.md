@@ -45,6 +45,10 @@ An issue holds the report's title and what the reporter wrote under the form's h
 
 The controller looks for new reports every 30 seconds, on the leader only. A report GitHub refuses (a bad token, a rate limit) is tried again five minutes later; the reason is logged. Only reports sent while this repository was set (the form named it to the reporter), in the last seven days, are filed: turning GitHub on, or changing the repository, files no older report anywhere.
 
+### Updates back to the reporter
+
+With a repository set, the controller also reads, at each pass, the repository's issues and issue comments changed since its last look, every page of them. Issues are matched to reports by repository and number, so changing the repository never sends a new issue's comments to an old report's reporter. For an issue that is a report, it keeps each new comment (its author's GitHub login and text, up to 4000 characters), the issue being closed (and why) or reopened, and its labels changing (not counting the configured `labels`). The reporter sees them on their report and as a count in the sidebar until they open it. Every comment on such an issue reaches its reporter, so keep discussion the reporter should not read elsewhere; a comment edited or deleted on GitHub later stays as it was first read. The token needs to read the repository's issues, which **Issues: read and write** covers. Reading the same change twice adds nothing, so a restart is safe.
+
 ## Announce reports in Slack
 
 Name a channel and the controller posts one message there for each report: its kind, its title (as plain text) and links to its GitHub issue and to the report in Tapas. With a repository set it waits until the issue is filed, so the message links it; without one it posts at once, linking Tapas.

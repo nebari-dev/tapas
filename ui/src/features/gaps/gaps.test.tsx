@@ -195,6 +195,34 @@ describe('Report a gap', () => {
     expect((await screen.findByRole('link', { name: 'issue #7' })).getAttribute('href')).toBe('https://github.com/acme/feedback/issues/7')
   })
 
+  it("counts the updates on the person's reports in the sidebar and under Needs your attention", async () => {
+    mockApi({ ...ON, 'GET /api/gaps/unseen': { body: [{ id: 'r1', title: 'Saving a job fails', updates: 2 }] }, 'GET /api/workspaces': { body: { items: [] } } })
+    renderApp('/apps')
+    expect(await screen.findByRole('link', { name: 'Report a gap, 2 waiting' })).toBeTruthy()
+    const item = await screen.findByRole('link', { name: /Saving a job fails/ })
+    expect(item.getAttribute('href')).toBe('/reports/r1')
+    expect(item.textContent).toContain('2 updates on its issue')
+  })
+
+  it('shows what happened on the issue and marks it seen for the reporter', async () => {
+    const withUpdates = {
+      ...bug,
+      reporter: { username: me.username, displayName: 'Alice' },
+      issue: { number: 7, url: 'https://github.com/acme/feedback/issues/7', state: 'closed' },
+      updates: [
+        { kind: 'comment', author: 'octo', text: 'Fixed in the next release', at: '2026-12-15T10:00:00Z', seen: false },
+        { kind: 'closed', text: 'completed', at: '2026-12-15T10:01:00Z', seen: false },
+        { kind: 'labels', text: 'fixed', at: '2026-12-15T10:01:00Z', seen: false },
+      ],
+    }
+    const api = mockApi({ ...ON, 'GET /api/gaps/r1': { body: withUpdates }, 'POST /api/gaps/r1/seen': { status: 204 } })
+    renderApp('/reports/r1')
+    expect(await screen.findByText('Fixed in the next release')).toBeTruthy()
+    expect(screen.getByText('Closed as completed')).toBeTruthy()
+    expect(screen.getByText('Labels: fixed')).toBeTruthy()
+    await waitFor(() => expect(api.count('POST', '/api/gaps/r1/seen')).toBe(1))
+  })
+
   it('says so on the form when Report a gap is off', async () => {
     mockApi({ 'GET /api/me': { body: me }, 'GET /api/gaps/status': { body: { enabled: false } } })
     renderApp('/report')

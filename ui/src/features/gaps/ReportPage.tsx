@@ -1,15 +1,64 @@
+import { useEffect } from 'react'
 import { Link, useParams } from 'react-router'
+import type { GapUpdate } from '../../api'
 import { Banner } from '../../components/Banner'
 import { Card } from '../../components/Card'
 import { problemText } from '../../lib/http'
 import { day, FIELDS, KIND_LABEL, kindOf } from './copy'
-import { useGapReport } from './queries'
+import { useMe } from '../../lib/queries'
+import { useGapReport, useMarkGapSeen } from './queries'
+
+/** One update of a report's issue, in words. */
+function updateText(u: GapUpdate): string {
+  switch (u.kind) {
+    case 'closed':
+      return u.text === 'not_planned' ? 'Closed as not planned' : 'Closed as completed'
+    case 'reopened':
+      return 'Reopened'
+    case 'labels':
+      return u.text ? `Labels: ${u.text}` : 'Labels removed'
+    default:
+      return u.text ?? ''
+  }
+}
+
+/** What happened on the report's issue, oldest first. */
+function Updates({ updates }: { updates: GapUpdate[] }) {
+  if (updates.length === 0) return null
+  return (
+    <section className="section" aria-labelledby="gap-updates-h">
+      <h2 id="gap-updates-h">Updates</h2>
+      <Card className="pad">
+        <ol className="gap-msgs">
+          {updates.map((u, i) => (
+            <li key={i} className="gap-msg">
+              <span className="gap-msg-who">
+                {u.kind === 'comment' ? `${u.author || 'Someone'} commented` : 'On GitHub'}, {day(u.at)}
+                {!u.seen && <span className="pill s-pending gap-new">New</span>}
+              </span>
+              <p className="gap-msg-text">{updateText(u)}</p>
+            </li>
+          ))}
+        </ol>
+      </Card>
+    </section>
+  )
+}
 
 /** One report the person sent, as they wrote it. */
 export function ReportPage() {
   const { id = '' } = useParams()
   const report = useGapReport(id)
   const r = report.data
+  // The reporter has seen the updates once the page shows them; a
+  // reviewer's visit marks nothing.
+  const me = useMe().data
+  const seen = useMarkGapSeen()
+  const mine = !!r?.reporter && r.reporter.username === me?.username
+  const unseen = (r?.updates ?? []).some((u) => !u.seen)
+  useEffect(() => {
+    if (mine && unseen) seen.mutate(id)
+  }, [mine, unseen, id])
   return (
     <>
       <p className="small">
@@ -74,6 +123,7 @@ export function ReportPage() {
               )}
             </Card>
           </section>
+          <Updates updates={r.updates ?? []} />
         </>
       )}
     </>

@@ -15,12 +15,16 @@ package gapsync
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
 	"os"
 	"regexp"
+	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -45,6 +49,9 @@ const (
 	requestTimeout = 30 * time.Second
 	// maxError is the most of a failure's text kept on the report.
 	maxError = 500
+	// maxPages is the most pages of 100 issues, and of 100 comments, read
+	// in one pass.
+	maxPages = 10
 )
 
 // Config wires the syncer.
@@ -67,7 +74,13 @@ type Config struct {
 }
 
 // Syncer files new reports as issues. Add it to the controller's manager.
-type Syncer struct{ cfg Config }
+type Syncer struct {
+	cfg Config
+	// since is when GitHub was last read for issue changes (leader only,
+	// so in memory); zero reads the last fileWithin. Reading again adds
+	// nothing twice.
+	since time.Time
+}
 
 // New returns the syncer.
 func New(cfg Config) *Syncer {
@@ -109,8 +122,173 @@ func (s *Syncer) Sync(ctx context.Context) error {
 	if err := s.file(ctx); err != nil {
 		return err
 	}
-	return s.announce(ctx)
+	if err := s.announce(ctx); err != nil {
+		return err
+	}
+	return s.follow(ctx)
 }
+
+// follow reads what changed on the repository's issues since the last
+// look (one page of up to 100 issues and one of comments, per pass) and
+// records, on the report each was filed for, its comments, its closing or
+// reopening and its labels (but the configured ones every issue gets).
+func (s *Syncer) follow(ctx context.Context) error {
+	g := s.cfg.GitHub
+	if g.Repository == "" {
+		return nil
+	}
+	now := s.cfg.Now()
+	since := s.since
+	if since.IsZero() {
+		since = now.Add(-fileWithin)
+	}
+	client, err := s.client()
+	if err != nil {
+		return err
+	}
+	owner, repo, _ := strings.Cut(g.Repository, "/")
+	// Every page, up to maxPages each: changes come oldest first, so what
+	// a capped read leaves out is read from where it stopped next time.
+	var issues []*github.Issue
+	iopts := &github.IssueListByRepoOptions{State: "all", Sort: "updated", Direction: "asc", Since: since, ListOptions: github.ListOptions{PerPage: 100}}
+	issuesDone := false
+	for range maxPages {
+		got, resp, err := client.Issues.ListByRepo(ctx, owner, repo, iopts)
+		if err != nil {
+			return fmt.Errorf("reading the issues of %s: %w", g.Repository, err)
+		}
+		issues = append(issues, got...)
+		if resp.NextPage == 0 {
+			issuesDone = true
+			break
+		}
+		iopts.ListOptions.Page = resp.NextPage
+	}
+	var comments []*github.IssueComment
+	co := &github.IssueListCommentsOptions{Sort: github.Ptr("updated"), Direction: github.Ptr("asc"), Since: &since, ListOptions: github.ListOptions{PerPage: 100}}
+	commentsDone := false
+	for range maxPages {
+		got, resp, err := client.Issues.ListComments(ctx, owner, repo, 0, co)
+		if err != nil {
+			return fmt.Errorf("reading the issue comments of %s: %w", g.Repository, err)
+		}
+		comments = append(comments, got...)
+		if resp.NextPage == 0 {
+			commentsDone = true
+			break
+		}
+		co.Page = resp.NextPage
+	}
+	byIssue := map[int64][]store.GapUpdate{}
+	for _, c := range comments {
+		n := issueNumber(c.GetIssueURL())
+		if n == 0 {
+			continue
+		}
+		byIssue[n] = append(byIssue[n], store.GapUpdate{
+			ID: newID(), Source: fmt.Sprintf("comment:%d", c.GetID()), Kind: "comment",
+			Author: c.GetUser().GetLogin(), Text: cappedText(c.GetBody()), At: c.GetCreatedAt().Time,
+		})
+	}
+	seen := map[int64]*github.Issue{}
+	for _, is := range issues {
+		if !is.IsPullRequest() {
+			seen[int64(is.GetNumber())] = is
+		}
+	}
+	for n := range byIssue {
+		if _, ok := seen[n]; !ok {
+			seen[n] = nil
+		}
+	}
+	for n, is := range seen {
+		r, err := s.cfg.Store.GapReports().ByIssue(ctx, g.Repository, n)
+		if errors.Is(err, store.ErrNotFound) {
+			continue
+		}
+		if err != nil {
+			return err
+		}
+		ups := byIssue[n]
+		state, labels := r.IssueState, r.IssueLabels
+		if is != nil {
+			state, labels = is.GetState(), s.ownLabels(is.Labels)
+			at := is.GetUpdatedAt().Time
+			if state != r.IssueState {
+				u := store.GapUpdate{ID: newID(), Source: "state:" + state + ":" + at.UTC().Format(time.RFC3339), Kind: "reopened", At: at}
+				if state == "closed" {
+					u.Kind, u.Text = "closed", is.GetStateReason()
+				}
+				ups = append(ups, u)
+			}
+			if !slices.Equal(labels, r.IssueLabels) {
+				ups = append(ups, store.GapUpdate{ID: newID(), Source: "labels:" + strings.Join(labels, ",") + ":" + at.UTC().Format(time.RFC3339),
+					Kind: "labels", Text: strings.Join(labels, ", "), At: at})
+			}
+		}
+		if _, err := s.cfg.Store.GapReports().Record(ctx, r.ID, state, labels, ups); err != nil {
+			return err
+		}
+	}
+	// Next time from a little before now, so a change made while GitHub
+	// was read is read again (recording it twice adds nothing); or, when a
+	// list was cut at maxPages, from the last change it held.
+	next := now.Add(-time.Minute)
+	if !issuesDone && len(issues) > 0 {
+		next = minTime(next, issues[len(issues)-1].GetUpdatedAt().Time)
+	}
+	if !commentsDone && len(comments) > 0 {
+		next = minTime(next, comments[len(comments)-1].GetUpdatedAt().Time)
+	}
+	s.since = next
+	return nil
+}
+
+func minTime(a, b time.Time) time.Time {
+	if b.Before(a) {
+		return b
+	}
+	return a
+}
+
+// ownLabels are the issue's label names, sorted, but the ones every issue
+// is filed with.
+func (s *Syncer) ownLabels(labels []*github.Label) []string {
+	out := []string{}
+	for _, l := range labels {
+		if n := l.GetName(); n != "" && !slices.Contains(s.cfg.GitHub.Labels, n) {
+			out = append(out, n)
+		}
+	}
+	slices.Sort(out)
+	return out
+}
+
+// issueNumber is the number at the end of a comment's issue_url; 0 when
+// there is none.
+func issueNumber(u string) int64 {
+	i := strings.LastIndex(u, "/issues/")
+	if i < 0 {
+		return 0
+	}
+	n, err := strconv.ParseInt(u[i+len("/issues/"):], 10, 64)
+	if err != nil {
+		return 0
+	}
+	return n
+}
+
+// maxUpdateText is the most of a comment kept, in characters.
+const maxUpdateText = 4000
+
+func cappedText(s string) string {
+	if r := []rune(s); len(r) > maxUpdateText {
+		return string(r[:maxUpdateText]) + "..."
+	}
+	return s
+}
+
+func newID() string { return strings.ToLower(rand.Text()) }
 
 // file files each report that waits for an issue.
 func (s *Syncer) file(ctx context.Context) error {

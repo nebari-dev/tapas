@@ -30,6 +30,10 @@ type GapReport struct {
 	IssueError  string
 	// SlackError is the last failure to announce it in Slack.
 	SlackError string
+	// IssueState (open or closed) and IssueLabels are its issue as last
+	// seen.
+	IssueState  string
+	IssueLabels []string
 }
 
 // gapReportKind names a report in the audit log.
@@ -133,6 +137,11 @@ func (g *GapReports) ListByReporter(ctx context.Context, reporter string) ([]Gap
 	if err != nil {
 		return nil, err
 	}
+	return gapReportsOf(rows)
+}
+
+// gapReportsOf is each row as a GapReport.
+func gapReportsOf(rows []sqlcgen.GapReport) ([]GapReport, error) {
 	out := make([]GapReport, 0, len(rows))
 	for _, r := range rows {
 		rep, err := gapReportOf(r)
@@ -149,9 +158,14 @@ func gapReportOf(r sqlcgen.GapReport) (GapReport, error) {
 	if err := json.Unmarshal([]byte(r.Details), &details); err != nil {
 		return GapReport{}, fmt.Errorf("decoding the details of gap report %s: %w", r.ID, err)
 	}
+	labels := []string{}
+	if err := json.Unmarshal([]byte(r.IssueLabels), &labels); err != nil {
+		return GapReport{}, fmt.Errorf("decoding the issue labels of gap report %s: %w", r.ID, err)
+	}
 	return GapReport{
 		ID: r.ID, Reporter: r.Reporter, Kind: r.Kind, Title: r.Title, Details: details, CreatedAt: r.CreatedAt.Time(),
 		Repository: r.IssueRepository, IssueNumber: r.IssueNumber, IssueURL: r.IssueUrl, IssueError: r.IssueError, SlackError: r.SlackError,
+		IssueState: r.IssueState, IssueLabels: labels,
 	}, nil
 }
 
@@ -165,15 +179,7 @@ func (g *GapReports) ToFile(ctx context.Context, repository string, since, retry
 	if err != nil {
 		return nil, err
 	}
-	out := make([]GapReport, 0, len(rows))
-	for _, r := range rows {
-		rep, err := gapReportOf(r)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, rep)
-	}
-	return out, nil
+	return gapReportsOf(rows)
 }
 
 // Issued records the issue report id was filed as. A report filed already
@@ -207,15 +213,7 @@ func (g *GapReports) ToAnnounce(ctx context.Context, since, retryBefore time.Tim
 	if err != nil {
 		return nil, err
 	}
-	out := make([]GapReport, 0, len(rows))
-	for _, r := range rows {
-		rep, err := gapReportOf(r)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, rep)
-	}
-	return out, nil
+	return gapReportsOf(rows)
 }
 
 // Announced records that report id was announced in Slack at at; one
@@ -346,5 +344,97 @@ func (g *GapReports) AuditRead(ctx context.Context, actor model.Actor, r GapRepo
 	}
 	return g.s.mutate(ctx, actor, func(*sqlcgen.Queries) (effect, error) {
 		return effect{audit: &auditRow{action: "gap_report.read", kind: gapReportKind, id: r.ID, owner: r.Reporter, detail: detail}}, nil
+	})
+}
+
+// GapUpdate is something that happened on a report's issue: Kind comment
+// (Author wrote Text), closed (Text the reason), reopened or labels (Text
+// the labels now). Source names what it came from, unique per report.
+type GapUpdate struct {
+	ID, ReportID, Source, Kind, Author, Text string
+	At                                       time.Time
+	// Seen is set once the reporter opened the report after it.
+	Seen bool
+}
+
+// GapUnseen is a reporter's report with Count updates they have not seen.
+type GapUnseen struct {
+	ReportID, Title string
+	Count           int
+}
+
+// ByIssue is the report filed as issue number of repository, or
+// ErrNotFound.
+func (g *GapReports) ByIssue(ctx context.Context, repository string, number int64) (GapReport, error) {
+	r, err := g.s.q.GetGapReportByIssue(ctx, sqlcgen.GetGapReportByIssueParams{IssueRepository: repository, IssueNumber: number})
+	if errors.Is(err, sql.ErrNoRows) {
+		return GapReport{}, ErrNotFound
+	}
+	if err != nil {
+		return GapReport{}, err
+	}
+	return gapReportOf(r)
+}
+
+// Record stores what was seen on report id's issue: its state and labels
+// now, and the updates whose source the report does not have yet, in one
+// transaction. It answers how many updates were added. Not audited: the
+// controller's own bookkeeping.
+func (g *GapReports) Record(ctx context.Context, id, state string, labels []string, updates []GapUpdate) (int, error) {
+	if labels == nil {
+		labels = []string{}
+	}
+	raw, err := json.Marshal(labels)
+	if err != nil {
+		return 0, err
+	}
+	added := 0
+	err = g.s.inTx(ctx, func(q *sqlcgen.Queries) error {
+		added = 0
+		for _, u := range updates {
+			n, err := q.InsertGapUpdate(ctx, sqlcgen.InsertGapUpdateParams{
+				ID: u.ID, ReportID: id, Source: u.Source, Kind: u.Kind, Author: u.Author, Text: u.Text, At: dbtime.From(u.At),
+			})
+			if err != nil {
+				return err
+			}
+			added += int(n)
+		}
+		return q.SetGapReportIssueSeen(ctx, sqlcgen.SetGapReportIssueSeenParams{IssueState: state, IssueLabels: string(raw), ID: id})
+	})
+	return added, err
+}
+
+// Updates lists what happened on report id's issue, oldest first.
+func (g *GapReports) Updates(ctx context.Context, reportID string) ([]GapUpdate, error) {
+	rows, err := g.s.q.ListGapUpdates(ctx, reportID)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]GapUpdate, 0, len(rows))
+	for _, r := range rows {
+		out = append(out, GapUpdate{ID: r.ID, ReportID: r.ReportID, Source: r.Source, Kind: r.Kind, Author: r.Author, Text: r.Text,
+			At: r.At.Time(), Seen: r.SeenAt.Valid})
+	}
+	return out, nil
+}
+
+// Unseen lists reporter's reports with updates they have not seen.
+func (g *GapReports) Unseen(ctx context.Context, reporter string) ([]GapUnseen, error) {
+	rows, err := g.s.q.ListUnseenGapUpdates(ctx, reporter)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]GapUnseen, 0, len(rows))
+	for _, r := range rows {
+		out = append(out, GapUnseen{ReportID: r.ID, Title: r.Title, Count: int(r.Updates)})
+	}
+	return out, nil
+}
+
+// MarkSeen marks report id's updates seen at at. Not audited.
+func (g *GapReports) MarkSeen(ctx context.Context, reportID string, at time.Time) error {
+	return g.s.inTx(ctx, func(q *sqlcgen.Queries) error {
+		return q.SetGapUpdatesSeen(ctx, sqlcgen.SetGapUpdatesSeenParams{SeenAt: nullTime(at), ReportID: reportID})
 	})
 }

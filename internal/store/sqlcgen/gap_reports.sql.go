@@ -119,7 +119,7 @@ func (q *Queries) GetGapFile(ctx context.Context, arg GetGapFileParams) (GapRepo
 }
 
 const getGapReport = `-- name: GetGapReport :one
-SELECT id, reporter, kind, title, details, created_at, issue_repository, issue_number, issue_url, issue_error, issue_tried_at, slack_posted_at, slack_error, slack_tried_at FROM gap_reports WHERE id = $1
+SELECT id, reporter, kind, title, details, created_at, issue_repository, issue_number, issue_url, issue_error, issue_tried_at, slack_posted_at, slack_error, slack_tried_at, issue_state, issue_labels FROM gap_reports WHERE id = $1
 `
 
 func (q *Queries) GetGapReport(ctx context.Context, id string) (GapReport, error) {
@@ -140,6 +140,41 @@ func (q *Queries) GetGapReport(ctx context.Context, id string) (GapReport, error
 		&i.SlackPostedAt,
 		&i.SlackError,
 		&i.SlackTriedAt,
+		&i.IssueState,
+		&i.IssueLabels,
+	)
+	return i, err
+}
+
+const getGapReportByIssue = `-- name: GetGapReportByIssue :one
+SELECT id, reporter, kind, title, details, created_at, issue_repository, issue_number, issue_url, issue_error, issue_tried_at, slack_posted_at, slack_error, slack_tried_at, issue_state, issue_labels FROM gap_reports WHERE issue_repository = $1 AND issue_number = $2
+`
+
+type GetGapReportByIssueParams struct {
+	IssueRepository string
+	IssueNumber     int64
+}
+
+func (q *Queries) GetGapReportByIssue(ctx context.Context, arg GetGapReportByIssueParams) (GapReport, error) {
+	row := q.db.QueryRowContext(ctx, getGapReportByIssue, arg.IssueRepository, arg.IssueNumber)
+	var i GapReport
+	err := row.Scan(
+		&i.ID,
+		&i.Reporter,
+		&i.Kind,
+		&i.Title,
+		&i.Details,
+		&i.CreatedAt,
+		&i.IssueRepository,
+		&i.IssueNumber,
+		&i.IssueUrl,
+		&i.IssueError,
+		&i.IssueTriedAt,
+		&i.SlackPostedAt,
+		&i.SlackError,
+		&i.SlackTriedAt,
+		&i.IssueState,
+		&i.IssueLabels,
 	)
 	return i, err
 }
@@ -225,6 +260,37 @@ func (q *Queries) InsertGapReport(ctx context.Context, arg InsertGapReportParams
 	return err
 }
 
+const insertGapUpdate = `-- name: InsertGapUpdate :execrows
+INSERT INTO gap_report_updates (id, report_id, source, kind, author, text, at) VALUES ($1, $2, $3, $4, $5, $6, $7)
+ON CONFLICT (report_id, source) DO NOTHING
+`
+
+type InsertGapUpdateParams struct {
+	ID       string
+	ReportID string
+	Source   string
+	Kind     string
+	Author   string
+	Text     string
+	At       dbtime.Time
+}
+
+func (q *Queries) InsertGapUpdate(ctx context.Context, arg InsertGapUpdateParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, insertGapUpdate,
+		arg.ID,
+		arg.ReportID,
+		arg.Source,
+		arg.Kind,
+		arg.Author,
+		arg.Text,
+		arg.At,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const listGapChats = `-- name: ListGapChats :many
 SELECT id, conversation, title, count, created_at FROM gap_report_chats WHERE report_id = $1 ORDER BY position
 `
@@ -308,7 +374,7 @@ func (q *Queries) ListGapFiles(ctx context.Context, reportID sql.NullString) ([]
 }
 
 const listGapReportsByReporter = `-- name: ListGapReportsByReporter :many
-SELECT id, reporter, kind, title, details, created_at, issue_repository, issue_number, issue_url, issue_error, issue_tried_at, slack_posted_at, slack_error, slack_tried_at FROM gap_reports WHERE reporter = $1 ORDER BY created_at DESC, id DESC
+SELECT id, reporter, kind, title, details, created_at, issue_repository, issue_number, issue_url, issue_error, issue_tried_at, slack_posted_at, slack_error, slack_tried_at, issue_state, issue_labels FROM gap_reports WHERE reporter = $1 ORDER BY created_at DESC, id DESC
 `
 
 func (q *Queries) ListGapReportsByReporter(ctx context.Context, reporter string) ([]GapReport, error) {
@@ -335,6 +401,8 @@ func (q *Queries) ListGapReportsByReporter(ctx context.Context, reporter string)
 			&i.SlackPostedAt,
 			&i.SlackError,
 			&i.SlackTriedAt,
+			&i.IssueState,
+			&i.IssueLabels,
 		); err != nil {
 			return nil, err
 		}
@@ -350,7 +418,7 @@ func (q *Queries) ListGapReportsByReporter(ctx context.Context, reporter string)
 }
 
 const listGapReportsToAnnounce = `-- name: ListGapReportsToAnnounce :many
-SELECT id, reporter, kind, title, details, created_at, issue_repository, issue_number, issue_url, issue_error, issue_tried_at, slack_posted_at, slack_error, slack_tried_at FROM gap_reports
+SELECT id, reporter, kind, title, details, created_at, issue_repository, issue_number, issue_url, issue_error, issue_tried_at, slack_posted_at, slack_error, slack_tried_at, issue_state, issue_labels FROM gap_reports
 WHERE slack_posted_at IS NULL AND created_at >= $1 AND (slack_tried_at IS NULL OR slack_tried_at < $2) AND issue_number >= $3
 ORDER BY created_at, id LIMIT $4
 `
@@ -391,6 +459,8 @@ func (q *Queries) ListGapReportsToAnnounce(ctx context.Context, arg ListGapRepor
 			&i.SlackPostedAt,
 			&i.SlackError,
 			&i.SlackTriedAt,
+			&i.IssueState,
+			&i.IssueLabels,
 		); err != nil {
 			return nil, err
 		}
@@ -406,7 +476,7 @@ func (q *Queries) ListGapReportsToAnnounce(ctx context.Context, arg ListGapRepor
 }
 
 const listGapReportsToFile = `-- name: ListGapReportsToFile :many
-SELECT id, reporter, kind, title, details, created_at, issue_repository, issue_number, issue_url, issue_error, issue_tried_at, slack_posted_at, slack_error, slack_tried_at FROM gap_reports
+SELECT id, reporter, kind, title, details, created_at, issue_repository, issue_number, issue_url, issue_error, issue_tried_at, slack_posted_at, slack_error, slack_tried_at, issue_state, issue_labels FROM gap_reports
 WHERE issue_repository = $1 AND issue_number = 0 AND created_at >= $2 AND (issue_tried_at IS NULL OR issue_tried_at < $3)
 ORDER BY created_at, id LIMIT $4
 `
@@ -447,7 +517,79 @@ func (q *Queries) ListGapReportsToFile(ctx context.Context, arg ListGapReportsTo
 			&i.SlackPostedAt,
 			&i.SlackError,
 			&i.SlackTriedAt,
+			&i.IssueState,
+			&i.IssueLabels,
 		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listGapUpdates = `-- name: ListGapUpdates :many
+SELECT id, report_id, source, kind, author, text, at, seen_at FROM gap_report_updates WHERE report_id = $1 ORDER BY at, id
+`
+
+func (q *Queries) ListGapUpdates(ctx context.Context, reportID string) ([]GapReportUpdate, error) {
+	rows, err := q.db.QueryContext(ctx, listGapUpdates, reportID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []GapReportUpdate
+	for rows.Next() {
+		var i GapReportUpdate
+		if err := rows.Scan(
+			&i.ID,
+			&i.ReportID,
+			&i.Source,
+			&i.Kind,
+			&i.Author,
+			&i.Text,
+			&i.At,
+			&i.SeenAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listUnseenGapUpdates = `-- name: ListUnseenGapUpdates :many
+SELECT r.id, r.title, count(*) AS updates FROM gap_report_updates u JOIN gap_reports r ON r.id = u.report_id
+WHERE r.reporter = $1 AND u.seen_at IS NULL GROUP BY r.id, r.title ORDER BY r.id
+`
+
+type ListUnseenGapUpdatesRow struct {
+	ID      string
+	Title   string
+	Updates int64
+}
+
+func (q *Queries) ListUnseenGapUpdates(ctx context.Context, reporter string) ([]ListUnseenGapUpdatesRow, error) {
+	rows, err := q.db.QueryContext(ctx, listUnseenGapUpdates, reporter)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListUnseenGapUpdatesRow
+	for rows.Next() {
+		var i ListUnseenGapUpdatesRow
+		if err := rows.Scan(&i.ID, &i.Title, &i.Updates); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -523,6 +665,35 @@ type SetGapReportIssueErrorParams struct {
 
 func (q *Queries) SetGapReportIssueError(ctx context.Context, arg SetGapReportIssueErrorParams) error {
 	_, err := q.db.ExecContext(ctx, setGapReportIssueError, arg.IssueError, arg.IssueTriedAt, arg.ID)
+	return err
+}
+
+const setGapReportIssueSeen = `-- name: SetGapReportIssueSeen :exec
+UPDATE gap_reports SET issue_state = $1, issue_labels = $2 WHERE id = $3
+`
+
+type SetGapReportIssueSeenParams struct {
+	IssueState  string
+	IssueLabels string
+	ID          string
+}
+
+func (q *Queries) SetGapReportIssueSeen(ctx context.Context, arg SetGapReportIssueSeenParams) error {
+	_, err := q.db.ExecContext(ctx, setGapReportIssueSeen, arg.IssueState, arg.IssueLabels, arg.ID)
+	return err
+}
+
+const setGapUpdatesSeen = `-- name: SetGapUpdatesSeen :exec
+UPDATE gap_report_updates SET seen_at = $1 WHERE report_id = $2 AND seen_at IS NULL
+`
+
+type SetGapUpdatesSeenParams struct {
+	SeenAt   dbtime.NullTime
+	ReportID string
+}
+
+func (q *Queries) SetGapUpdatesSeen(ctx context.Context, arg SetGapUpdatesSeenParams) error {
+	_, err := q.db.ExecContext(ctx, setGapUpdatesSeen, arg.SeenAt, arg.ReportID)
 	return err
 }
 

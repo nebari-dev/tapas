@@ -4,7 +4,7 @@ import { ReportChat } from './ReportChat'
 import { ReportGap } from './ReportGap'
 import { ReportPage } from './ReportPage'
 import { Reports } from './Reports'
-import { useGapsShown } from './queries'
+import { useGapsAttention, useGapsShown, useUnseenCount } from './queries'
 
 export const gapsFeature: FeatureModule = {
   id: 'gaps',
@@ -15,5 +15,6 @@ export const gapsFeature: FeatureModule = {
     { path: 'reports/:id', element: <ReportPage /> },
     { path: 'reports/:id/chats/:chat', element: <ReportChat /> },
   ],
-  nav: { to: '/report', label: 'Report a gap', icon: MessageSquareWarning, useShown: useGapsShown },
+  nav: { to: '/report', label: 'Report a gap', icon: MessageSquareWarning, useShown: useGapsShown, useCount: useUnseenCount },
+  useAttention: useGapsAttention,
 }
