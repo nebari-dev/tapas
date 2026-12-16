@@ -30,3 +30,9 @@ SELECT * FROM workflow_versions WHERE workflow_id = $1 AND version = $2;
 -- name: ListWorkflowVersions :many
 SELECT workflow_id, version, spec, source_name, notes, published_at FROM workflow_versions
 WHERE workflow_id = $1 ORDER BY version DESC;
+
+-- name: DeleteWorkflowVersions :exec
+DELETE FROM workflow_versions WHERE workflow_id = $1;
+
+-- name: DeleteWorkflow :execrows
+DELETE FROM workflows WHERE id = $1;

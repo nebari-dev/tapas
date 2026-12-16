@@ -42,6 +42,27 @@ func (q *Queries) AdvanceWorkflow(ctx context.Context, arg AdvanceWorkflowParams
 	return result.RowsAffected()
 }
 
+const deleteWorkflow = `-- name: DeleteWorkflow :execrows
+DELETE FROM workflows WHERE id = $1
+`
+
+func (q *Queries) DeleteWorkflow(ctx context.Context, id string) (int64, error) {
+	result, err := q.db.ExecContext(ctx, deleteWorkflow, id)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const deleteWorkflowVersions = `-- name: DeleteWorkflowVersions :exec
+DELETE FROM workflow_versions WHERE workflow_id = $1
+`
+
+func (q *Queries) DeleteWorkflowVersions(ctx context.Context, workflowID string) error {
+	_, err := q.db.ExecContext(ctx, deleteWorkflowVersions, workflowID)
+	return err
+}
+
 const getWorkflow = `-- name: GetWorkflow :one
 SELECT id, publisher, name, display_name, description, latest, created_at, updated_at FROM workflows WHERE id = $1
 `

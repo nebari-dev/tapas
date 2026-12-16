@@ -1052,7 +1052,8 @@ func IsAILimitsAdmin(p string) bool {
 // IsWorkflowChange is true for publishing a job as a workflow
 // (/api/jobs/<name>/publish), installing a copy of one
 // (/api/workflows/<id>/install) and moving a copy to another version
-// (/api/jobs/<name>/workflow-version), which only a person signed in in the
+// (/api/jobs/<name>/workflow-version), and withdrawing one
+// (DELETE /api/workflows/<id>), which only a person signed in in the
 // browser may do: sharing their code, and running someone else's as
 // themselves, is their own choice, never a token's. The path is cleaned
 // first, as IsPlanDecision does; OpenAPI path templates ({name}) match too.
@@ -1062,6 +1063,9 @@ func IsWorkflowChange(method, p string) bool {
 		return false
 	}
 	p = path.Clean("/" + p)
+	if rest, ok := strings.CutPrefix(p, "/api/workflows/"); ok && method == http.MethodDelete && rest != "" && !strings.Contains(rest, "/") {
+		return true
+	}
 	for prefix, verbs := range map[string][]string{"/api/jobs/": {"publish", "workflow-version"}, "/api/workflows/": {"install"}} {
 		rest, ok := strings.CutPrefix(p, prefix)
 		if !ok {

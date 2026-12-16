@@ -172,3 +172,33 @@ func TestInstallVersionReplacesWhatRunsAndDropsTheGrant(t *testing.T) {
 		t.Fatalf("stale version change: %v", err)
 	}
 }
+
+// Withdrawing a workflow removes it and every version; a copy installed
+// from it is a job of its own and stays.
+func TestDeleteWithdrawsEveryVersion(t *testing.T) {
+	t.Parallel()
+	s := storetest.New(t)
+	v, err := s.Workflows().Publish(ctx, alice, nightlyWorkflow(), publishedVersion("first"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	copied, err := s.Jobs().CreateWith(ctx, model.Actor{Person: "bob"}, newJob("bob", "copy"), store.JobExtras{Installed: &model.JobInstalled{Workflow: v.WorkflowID, Version: 1}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Workflows().Delete(ctx, alice, v.WorkflowID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Workflows().Version(ctx, v.WorkflowID, 1); !errors.Is(err, store.ErrNotFound) {
+		t.Fatalf("version after delete: %v", err)
+	}
+	if list, _ := s.Workflows().List(ctx); len(list) != 0 {
+		t.Fatalf("List = %+v", list)
+	}
+	if err := s.Workflows().Delete(ctx, alice, v.WorkflowID); !errors.Is(err, store.ErrNotFound) {
+		t.Fatalf("second delete: %v", err)
+	}
+	if j, err := s.Jobs().Get(ctx, copied.ID); err != nil || j.Installed == nil {
+		t.Fatalf("copy after delete: %+v, %v", j.Installed, err)
+	}
+}
