@@ -66,12 +66,16 @@ export function SharedWorkflows() {
       <nav className="crumbs" aria-label="Breadcrumbs">
         <Link to="/jobs">Workflows</Link> / Shared
       </nav>
-      <h1>Shared workflows</h1>
-      <p className="sub">Jobs your colleagues published. Your copy runs as you, and changes only when you move it to another version.</p>
+      <div className="page-top">
+        <div>
+          <h1>Shared workflows</h1>
+          <p>Jobs your colleagues published. Your copy runs as you, and changes only when you move it to another version.</p>
+        </div>
+      </div>
       {list.isError && <Banner tone="err" title={problemText(list.error)} />}
       {list.data === null && <Banner tone="info" title="Sharing workflows is not turned on on this install." />}
       {list.data && (
-        <section className="section">
+        <section className="section quiet">
           {list.data.length === 0 ? (
             <Card className="pad">
               <EmptyState title="Nothing shared yet" body="Publish one of your jobs from its page to share it." />
