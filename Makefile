@@ -13,7 +13,7 @@ SETUP_ENVTEST_VERSION := v0.25.2
 SQLC_VERSION := 1.31.1
 ENVTEST_K8S_VERSION := 1.37.0
 
-.PHONY: generate generate-sql rbac test test-db test-postgres envtest-path db-packages openapi local test-local docs docs-serve up dev-up reload down dev-down e2e e2e-quick e2e-full e2e-ai e2e-github e2e-executors e2e-person-models compose-up compose-down compose-e2e
+.PHONY: generate generate-sql rbac test test-db test-postgres envtest-path db-packages openapi local test-local docs docs-serve up dev-up reload down dev-down e2e e2e-quick e2e-full e2e-ai e2e-github e2e-executors e2e-person-models chat-eval compose-up compose-down compose-e2e
 
 # Deep copies for internal/model.
 generate: $(CONTROLLER_GEN)
@@ -170,6 +170,15 @@ e2e-person-models:
 	scripts/test/person-models-up.sh
 	KUBECONFIG=$(CURDIR)/.dev/person-models.kubeconfig TAPAS_E2E_PERSON_MODELS=1 \
 	  go test -tags e2e -count=1 -v -timeout 60m -run '^TestPersonModels$$' ./test/e2e/
+
+# Measure the chat on this checkout's cluster (test/chateval): a fixed set of
+# requests sent to pi through the chat API, with what each took, how much pi
+# said and whether what was asked for runs afterwards. It calls the model the
+# signed-in person's chat uses, so a run costs what those replies cost.
+#   make chat-eval                                      every scenario once
+#   make chat-eval ARGS="-only html-page -runs 3"       see go run ./test/chateval -h
+chat-eval:
+	go run ./test/chateval $(ARGS)
 
 # The live smoke test against github.com: previews on, no hermetic Git (its DNS
 # rule would catch github.com).
