@@ -733,7 +733,7 @@ Edit, pause and delete keep their existing callers (the owner's token; a platfor
 **Since:** 2026-12-15
 
 ### Table `gap_reports` and `store.GapReports`
-**Owner:** `internal/store` (`gap_reports.go`, migration `00048_gap_reports.sql`) · **Consumers:** `internal/gateway/gaps` (verified: `rg -n 'GapReports\(\)' internal`)
+**Owner:** `internal/store` (`gap_reports.go`, migration `00049_gap_reports.sql`) · **Consumers:** `internal/gateway/gaps` (verified: `rg -n 'GapReports\(\)' internal`)
 **Promises:** one row per report: `id`, `reporter` (the person's identity name, no foreign key), `kind`, `title`, `details` (a JSON object of the kind's fields that are set) and `created_at`. `Create` counts the reporter's rows created at or after `since` and inserts, under the reporter's write lock, so two at once never pass the cap; at the cap it is `store.ErrLimit` and nothing is written. It is audited as `gap_report.create` (kind `gap-report`, the report's id, the reporter as owner, detail `kind`). `Get` answers a row or `ErrNotFound`; `ListByReporter` answers the reporter's rows, newest first.
 **Since:** 2026-12-15
 
