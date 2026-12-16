@@ -238,6 +238,15 @@ type DeviceLogin struct {
 	ClientName string
 }
 
+type GapReport struct {
+	ID        string
+	Reporter  string
+	Kind      string
+	Title     string
+	Details   string
+	CreatedAt dbtime.Time
+}
+
 type Group struct {
 	Name string
 	Gid  int64

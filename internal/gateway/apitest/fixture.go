@@ -292,6 +292,8 @@ type Options struct {
 	PersonPack personmodels.Lister
 	// InternalHost is Config.InternalHost, the host pods call the gateway at.
 	InternalHost string
+	// GapReports is Config.GapReports (gapReports.enabled).
+	GapReports bool
 }
 
 // AgentTokensService is the one service a fixture's broker lists: Frames,
@@ -517,7 +519,7 @@ func New(t *testing.T, o Options, objs ...any) *Fixture {
 		TrustedAgents: !o.NoTrustedAgents, DeviceLoginOff: o.NoDeviceLogin, Connectors: conns,
 		ConnectorTokens: o.ConnectorTokens, ConnectorPolicy: checker, JobPolicy: jobRules, JobPlans: o.JobPlans, ConnectorHTTP: o.ConnectorHTTP, ConnectorVault: vlt, ConnectorSignIn: signInOf(signIn),
 		AppAddr: o.AppAddr, ChatOff: o.ChatOff, ChatStartOnHome: !o.NoChatStartOnHome, ChatUploadBytes: o.ChatUploadBytes, Activity: o.Activity,
-		AgentTokens: broker, JobModels: o.JobModels, Frames: o.Frames, InternalHost: o.InternalHost,
+		AgentTokens: broker, JobModels: o.JobModels, Frames: o.Frames, InternalHost: o.InternalHost, GapReports: o.GapReports,
 		PersonModels: personModels, PackAPI: packAPI,
 	})
 	return &Fixture{AI: live, Connectors: conns, Vault: vlt, ConnectorPolicy: connPolicy, T: t, Client: c, Db: db, People: people, Store: sessions, Tokens: tokens, Srv: srv, Revalidator: rv, AgentTokens: broker, PersonModels: personModels, secure: o.Urls.SecureCookies(o.Secure),

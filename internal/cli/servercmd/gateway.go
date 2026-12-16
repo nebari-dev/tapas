@@ -342,6 +342,7 @@ func (o *gatewayOptions) run(ctx context.Context, common *commonFlags, platform 
 		Frames:          platform.Frames,
 		Activity:        used,
 		ChatOff:         !platform.Chat.IsEnabled(),
+		GapReports:      platform.GapReports.Enabled,
 		ChatStartOnHome: platform.Chat.StartsOnHome(),
 		ChatUploadBytes: platform.Chat.UploadLimit(),
 	}, platform, sessionsKey, defaultAgentTokenRuns)

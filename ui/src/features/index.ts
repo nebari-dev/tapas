@@ -4,6 +4,7 @@ import { approvalsFeature } from './approvals'
 import { chatFeature } from './chat'
 import { deviceFeature } from './device'
 import { filesFeature } from './files'
+import { gapsFeature } from './gaps'
 import { homeFeature } from './home'
 import { jobsFeature } from './jobs'
 import { terminalFeature } from './terminal'
@@ -16,6 +17,8 @@ export interface NavEntry {
   useCount?: () => number
   /** Listed above Apps; the rest come after it. */
   first?: boolean
+  /** A hook: false hides the item, for a feature the platform may turn off. */
+  useShown?: () => boolean
 }
 
 /** One line of the Apps page's "Needs your attention", whichever feature it comes from. */
@@ -38,7 +41,7 @@ export interface FeatureModule {
 }
 
 /** Static: a feature exists in the UI when it is listed here. */
-export const features: FeatureModule[] = [homeFeature, chatFeature, jobsFeature, filesFeature, terminalFeature, approvalsFeature, deviceFeature]
+export const features: FeatureModule[] = [homeFeature, chatFeature, jobsFeature, filesFeature, terminalFeature, approvalsFeature, gapsFeature, deviceFeature]
 
 export function useFeatureAttention(): AttentionEntry[] {
   return features.flatMap((f) => f.useAttention?.() ?? [])

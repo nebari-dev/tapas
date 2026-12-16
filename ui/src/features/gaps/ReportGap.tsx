@@ -1,0 +1,127 @@
+import { Bug, Lightbulb } from 'lucide-react'
+import { useId, useState, type FormEvent } from 'react'
+import { Link, useNavigate, useSearchParams } from 'react-router'
+import type { GapReport } from '../../api'
+import { Banner } from '../../components/Banner'
+import { Button } from '../../components/Button'
+import { Card } from '../../components/Card'
+import { Segmented } from '../../components/Segmented'
+import { fieldErrors } from '../../lib/http'
+import { FIELDS, kindOf, type Kind } from './copy'
+import { useGapStatus, useSendGapReport } from './queries'
+
+const OFF = 'Reporting a gap is off on this platform.'
+
+function FieldError({ id, msg }: { id: string; msg?: string }) {
+  return msg ? (
+    <span id={id} className="errmsg">
+      {msg}
+    </span>
+  ) : null
+}
+
+/** One text field of the form, with its hint and the server's words when it refused it. */
+function TextField(props: { label: string; value: string; onChange: (v: string) => void; error?: string; hint?: string; rows?: number }) {
+  const id = useId()
+  const errId = useId()
+  const { label, value, onChange, error, hint, rows } = props
+  const Tag = rows ? 'textarea' : 'input'
+  return (
+    <div className="field">
+      <label htmlFor={id}>{label}</label>
+      <Tag
+        id={id}
+        className={`input${error ? ' err' : ''}`}
+        value={value}
+        rows={rows}
+        onChange={(e: { target: { value: string } }) => onChange(e.target.value)}
+        aria-invalid={error ? true : undefined}
+        aria-describedby={error ? errId : undefined}
+      />
+      {hint && <span className="hint">{hint}</span>}
+      <FieldError id={errId} msg={error} />
+    </div>
+  )
+}
+
+/** The Report a gap form: a bug or a feature request, sent to the team. /report?kind=feature opens on a feature request. */
+export function ReportGap() {
+  const [params] = useSearchParams()
+  const status = useGapStatus()
+  const send = useSendGapReport()
+  const navigate = useNavigate()
+  const [kind, setKind] = useState<Kind>(kindOf(params.get('kind')))
+  const [title, setTitle] = useState('')
+  const [text, setText] = useState<Record<string, string>>({})
+  const errs = send.isError ? fieldErrors(send.error) : { fields: {} as Record<string, string>, other: [] as string[] }
+  const own = new Set(['kind', 'title', ...FIELDS[kind].map((f) => f.name)])
+  const other = [...errs.other, ...Object.entries(errs.fields).filter(([f]) => !own.has(f)).map(([, m]) => m)]
+
+  const submit = (e: FormEvent) => {
+    e.preventDefault()
+    // An empty field is left out; the server names a required one that is.
+    const filled = FIELDS[kind].map((f) => [f.name, (text[f.name] ?? '').trim()]).filter(([, v]) => v)
+    const body: GapReport = { kind, title: title.trim(), ...Object.fromEntries(filled) }
+    send.mutate(body, { onSuccess: (r) => r && navigate(`/reports/${encodeURIComponent(r.id)}`) })
+  }
+
+  return (
+    <>
+      <div className="section-head page-head">
+        <h1 className="flush">Report a gap</h1>
+        <div className="right">
+          <Link to="/reports" className="btn">
+            Your reports
+          </Link>
+        </div>
+      </div>
+      <p className="sub">Tell the team about something that went wrong, or ask for something you need.</p>
+      {status.data?.enabled === false && (
+        <div className="section">
+          <Banner tone="info" title={OFF} />
+        </div>
+      )}
+      {status.data?.enabled && (
+        <section className="section">
+          <Card className="pad">
+            <form onSubmit={submit} noValidate>
+              {other.length > 0 && (
+                <div className="field">
+                  <Banner tone="err" title={other.join(' ')} />
+                </div>
+              )}
+              <div className="field">
+                <Segmented
+                  label="Kind of report"
+                  value={kind}
+                  onChange={setKind}
+                  options={[
+                    { value: 'bug', label: 'Bug', icon: Bug },
+                    { value: 'feature', label: 'Feature request', icon: Lightbulb },
+                  ]}
+                />
+              </div>
+              <TextField label="Title" value={title} onChange={setTitle} error={errs.fields.title} hint="One line the team will know it by." />
+              {FIELDS[kind].map((f) => (
+                <TextField
+                  key={f.name}
+                  label={f.label}
+                  rows={4}
+                  hint={f.hint}
+                  value={text[f.name] ?? ''}
+                  onChange={(v) => setText({ ...text, [f.name]: v })}
+                  error={errs.fields[f.name]}
+                />
+              ))}
+              <div className="row">
+                <Button type="submit" variant="primary" disabled={send.isPending}>
+                  Send report
+                </Button>
+              </div>
+            </form>
+          </Card>
+        </section>
+      )}
+    </>
+  )
+}

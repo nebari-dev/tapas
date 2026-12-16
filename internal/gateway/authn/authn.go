@@ -508,6 +508,7 @@ var sessionOnlyRoutes = []struct {
 	{IsJobConnectorsChange, reasons.MsgJobConnectorsSessionOnly},
 	{anyMethod(IsAILimitsAdmin), reasons.MsgAILimitsSessionOnly},
 	{anyMethod(IsCalendarRead), reasons.MsgCalendarSessionOnly},
+	{IsGapReportSend, reasons.MsgGapReportSessionOnly},
 }
 
 // anyMethod is the route matcher of match, which matches by path alone.
@@ -978,6 +979,12 @@ func IsFoldersChange(p string) bool { return isAppRoute(p, "folders") }
 func IsMemoryDelete(p string) bool {
 	id, ok := strings.CutPrefix(path.Clean("/"+p), "/api/memories/")
 	return ok && id != "" && !strings.Contains(id, "/")
+}
+
+// IsGapReportSend is true for a POST to /api/gaps, after path.Clean: only
+// the person, signed in in the browser, sends a report (Report a gap).
+func IsGapReportSend(method, p string) bool {
+	return method == http.MethodPost && path.Clean("/"+p) == "/api/gaps"
 }
 
 // IsCalendarRead is true for /api/calendar/events, which only a signed-in

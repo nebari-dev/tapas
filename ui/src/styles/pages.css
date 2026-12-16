@@ -1314,3 +1314,8 @@ form[aria-label="Chat models"]{display:grid;gap:16px}
 .quiet .sample-card b,.quiet .attn-name{font-weight:500}
 .quiet .rq h2{font-size:var(--fs-md);line-height:24px}
 .quiet .who{background:none}
+
+/* Report a gap: a sent report's fields, label over text as written. */
+.gap-fields{display:grid;gap:16px;margin:0}
+.gap-fields dt{font-weight:600}
+.gap-fields dd{margin:4px 0 0;white-space:pre-wrap;overflow-wrap:anywhere;color:var(--text-2)}
