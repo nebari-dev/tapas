@@ -189,7 +189,7 @@ Limits live in the pack, not in Tapas. Tapas shows them and, for admins, edits t
 
 - Turn limits on in the pack with `limits.enabled: true`. Off (the default), no limit is enforced and Tapas shows no limit.
 - A limit is a dollar amount per calendar month (UTC). A person's limit is their own entry, else the highest limit among their groups, else the default, else no limit. A limit of 0 allows nothing.
-- When a call is refused for being over the limit, the person gets a message saying so, with their spend, limit and reset date.
+- When a call is refused for being over the limit, the person gets a message saying so. Chat also shows their spend, limit and reset date.
 - Admins manage limits in the **Limits** section of **Settings > AI**, shown only in person mode and only when they are in the pack's limits admin group (`llm-usage-admins` by default, `limits.adminGroups` in the pack). Otherwise the pack's refusal is shown. Only a browser session can change limits: no API token can.
 - A 404 from the pack on the limits routes reads as "limits off". That is also what you see when `ai.person.keyManagerURL` has a wrong path, so check it when limits do not appear after you turned them on.
 - A 401 from the pack on the admin limits routes shows as a 503 and a logged warning, `ai.limits_unavailable`, carrying the status. With `keyManager.keycloak.pinClientAudience: true` set, the usual cause is Tapas's client missing from the pack's `auth.trustedClients`; without the pin the key manager does not check the audience, so a 401 means something else.
@@ -200,14 +200,23 @@ Limits live in the pack, not in Tapas. Tapas shows them and, for admins, edits t
 2. In Keycloak, add the model audience client and scope, and add Tapas's client with that audience to the pack's `auth.trustedClients`.
 3. Check every Tapas user is in a model group in the pack.
 4. Turn on person mode in Tapas. Restart chat and agent apps that were running, and again after each person's first sign-in if their chat missed the model list.
-5. Count the keys that have no creator subject, then give each service subject (such as mem0's client) an explicit person entry through the pack's limits API.
-6. Turn on `limits.enabled: true` in the pack, at the start of a calendar month (UTC), and never before step 4.
+5. Count the pack's live API keys that have no creator subject (keys minted before the pack recorded one):
+
+   ```bash
+   kubectl get configmap -A -l llm.nebari.dev/model-name -o json | jq '[.items[]
+     | select(.metadata.name | endswith("-api-key-metadata")) | (.data // {}) | to_entries[] | .value | fromjson
+     | select(.revokedAt == null and (.creatorSubject // "") == "") | .creator]'
+   ```
+
+   The pack matches such a key's spend to its creator by username. If the creator has never signed in to the key manager or Tapas, it matches no one, and no person's limit applies to the key. If the list is not empty, ask each creator listed to mint a new key and revoke the old one.
+6. Turn on `limits.enabled: true` in the pack, never before step 4. With no entries stored, nobody has a limit yet.
+7. Give each service subject (such as mem0's client) its own entry, then set the default and group limits, in the **Limits** section or through the pack's limits API. Spend from earlier in the month counts as soon as a limit applies.
 
 Never turn limits on while Tapas is still on the shared key. Every call then belongs to the key's owner, whose limit would cut everyone off.
 
 ### Memory
 
-With [memory](/admin/memory/) on, mem0 calls its model with its own service token, not the person's. That spend is billed to mem0's subject and does not count against the person's limit; give mem0 its own entry in step 5 above. Carrying the person's identity through mem0 is a follow-up.
+With [memory](/admin/memory/) on, mem0 calls its model with its own service token, not the person's. That spend is billed to mem0's subject and does not count against the person's limit; give mem0 its own entry in step 7 above. Carrying the person's identity through mem0 is a follow-up.
 
 ## Apps that call the model
 
