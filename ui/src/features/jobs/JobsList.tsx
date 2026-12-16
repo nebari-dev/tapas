@@ -15,6 +15,7 @@ import { chatWithPrompt } from '../chat/shell'
 import { describePrompt, DISCOVER, type DiscoverSection } from './discover'
 import { outcomeLabel, outcomeStatus, when } from './format'
 import { useJobs } from './queries'
+import { useWorkflows } from './sharing'
 import { DiscoverCard, FeaturedCard, JobCard, jobSchedule, SampleCard } from './WorkflowCard'
 import { WorkflowPreview } from './WorkflowPreview'
 
@@ -127,6 +128,7 @@ const JobCards = ({ jobs, waiting }: { jobs: JobView[]; waiting: Set<string> }) 
 /** The Workflows page: the person's jobs, and Discover, which has workflows to start from. A search looks in both. */
 export function JobsList() {
   const jobs = useJobs()
+  const sharing = useWorkflows().data
   const templates = useTemplates()
   const chat = useChatStatus().data?.enabled === true
   const waiting = useWaitingJobs()
@@ -161,6 +163,11 @@ export function JobsList() {
           <h1>Workflows</h1>
           <p>Things that run in the background and do work for you, on a schedule or whenever you ask.</p>
         </div>
+        {sharing && (
+          <Link className="btn" to="/jobs/shared">
+            Shared workflows
+          </Link>
+        )}
         <Link className="btn primary" to={newWorkflow(chat)}>
           <Plus size={16} aria-hidden="true" />
           New workflow
