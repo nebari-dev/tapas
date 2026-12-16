@@ -1,5 +1,6 @@
 import { MessageSquareWarning } from 'lucide-react'
 import type { FeatureModule } from '..'
+import { ReportChat } from './ReportChat'
 import { ReportGap } from './ReportGap'
 import { ReportPage } from './ReportPage'
 import { Reports } from './Reports'
@@ -12,6 +13,7 @@ export const gapsFeature: FeatureModule = {
     { path: 'report', element: <ReportGap /> },
     { path: 'reports', element: <Reports /> },
     { path: 'reports/:id', element: <ReportPage /> },
+    { path: 'reports/:id/chats/:chat', element: <ReportChat /> },
   ],
   nav: { to: '/report', label: 'Report a gap', icon: MessageSquareWarning, useShown: useGapsShown },
 }

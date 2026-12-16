@@ -69,6 +69,31 @@ func (q *Queries) DeleteStaleGapFiles(ctx context.Context, arg DeleteStaleGapFil
 	return err
 }
 
+const getGapChat = `-- name: GetGapChat :one
+SELECT id, report_id, conversation, title, messages, count, position, created_at FROM gap_report_chats WHERE report_id = $1 AND id = $2
+`
+
+type GetGapChatParams struct {
+	ReportID string
+	ID       string
+}
+
+func (q *Queries) GetGapChat(ctx context.Context, arg GetGapChatParams) (GapReportChat, error) {
+	row := q.db.QueryRowContext(ctx, getGapChat, arg.ReportID, arg.ID)
+	var i GapReportChat
+	err := row.Scan(
+		&i.ID,
+		&i.ReportID,
+		&i.Conversation,
+		&i.Title,
+		&i.Messages,
+		&i.Count,
+		&i.Position,
+		&i.CreatedAt,
+	)
+	return i, err
+}
+
 const getGapFile = `-- name: GetGapFile :one
 SELECT id, owner, report_id, name, content_type, data, created_at FROM gap_report_files WHERE report_id = $1 AND id = $2
 `
@@ -109,6 +134,35 @@ func (q *Queries) GetGapReport(ctx context.Context, id string) (GapReport, error
 		&i.CreatedAt,
 	)
 	return i, err
+}
+
+const insertGapChat = `-- name: InsertGapChat :exec
+INSERT INTO gap_report_chats (id, report_id, conversation, title, messages, count, position, created_at) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+`
+
+type InsertGapChatParams struct {
+	ID           string
+	ReportID     string
+	Conversation string
+	Title        string
+	Messages     string
+	Count        int64
+	Position     int64
+	CreatedAt    dbtime.Time
+}
+
+func (q *Queries) InsertGapChat(ctx context.Context, arg InsertGapChatParams) error {
+	_, err := q.db.ExecContext(ctx, insertGapChat,
+		arg.ID,
+		arg.ReportID,
+		arg.Conversation,
+		arg.Title,
+		arg.Messages,
+		arg.Count,
+		arg.Position,
+		arg.CreatedAt,
+	)
+	return err
 }
 
 const insertGapFile = `-- name: InsertGapFile :exec
@@ -159,6 +213,47 @@ func (q *Queries) InsertGapReport(ctx context.Context, arg InsertGapReportParams
 		arg.CreatedAt,
 	)
 	return err
+}
+
+const listGapChats = `-- name: ListGapChats :many
+SELECT id, conversation, title, count, created_at FROM gap_report_chats WHERE report_id = $1 ORDER BY position
+`
+
+type ListGapChatsRow struct {
+	ID           string
+	Conversation string
+	Title        string
+	Count        int64
+	CreatedAt    dbtime.Time
+}
+
+func (q *Queries) ListGapChats(ctx context.Context, reportID string) ([]ListGapChatsRow, error) {
+	rows, err := q.db.QueryContext(ctx, listGapChats, reportID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListGapChatsRow
+	for rows.Next() {
+		var i ListGapChatsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Conversation,
+			&i.Title,
+			&i.Count,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const listGapFiles = `-- name: ListGapFiles :many

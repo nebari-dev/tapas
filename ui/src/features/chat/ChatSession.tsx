@@ -30,6 +30,7 @@ import { useConnectorsOff } from './connectors'
 import { modelChanges, useChatModel } from './model'
 import { LimitNotice } from './LimitNotice'
 import { Reason, reasonOf, useChatApp, useListedTitle, useModelLimit } from './queries'
+import { useGapsShown } from '../gaps/queries'
 import { ChatHeader } from './ChatHeader'
 import { setChatTitle, titleOf } from './shell'
 import { ToolNotice, markOf } from './ToolCall'
@@ -323,8 +324,12 @@ function Parts({
   )
 }
 
-/** Under a finished reply: Copy, which copies its text and says "Copied" for a moment. */
-function ReplyActions({ message }: { message: UIMessage }) {
+/**
+ * Under a finished reply: Copy, which copies its text and says "Copied" for
+ * a moment, and, while Report a gap is on, a link to report one with this reply attached.
+ */
+function ReplyActions({ message, conversation }: { message: UIMessage; conversation: string }) {
+  const gaps = useGapsShown()
   const [copied, setCopied] = useState(false)
   useEffect(() => {
     if (!copied) return
@@ -338,6 +343,11 @@ function ReplyActions({ message }: { message: UIMessage }) {
       <button type="button" className="reply-action" onClick={() => void navigator.clipboard?.writeText(text).then(() => setCopied(true))}>
         {copied ? 'Copied' : 'Copy'}
       </button>
+      {gaps && (
+        <Link className="reply-action" aria-label="Report a gap about this reply" to={`/report?kind=bug&chat=${encodeURIComponent(conversation)}&message=${encodeURIComponent(message.id)}`}>
+          Report a gap
+        </Link>
+      )}
       <span role="status" className="sr-only">
         {copied ? 'Copied' : ''}
       </span>
@@ -603,7 +613,7 @@ export default function ChatSession({ id, first, onControls }: Props) {
                     <Parts message={m} streaming={streaming && m === last} newest={m === last} links={links} onFollowUp={controls.current.send} />
                   </MessageContent>
                   {said && <MemoryNote said={said} live={!saved.current.has(m.id)} replied={!(m === lastAsked && (streaming || m.id.startsWith('pending-')))} />}
-                  {m.role === 'assistant' && !(streaming && m === last) && <ReplyActions message={m} />}
+                  {m.role === 'assistant' && !(streaming && m === last) && <ReplyActions message={m} conversation={id} />}
                 </Message>
               )
             })}

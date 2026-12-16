@@ -247,6 +247,17 @@ type GapReport struct {
 	CreatedAt dbtime.Time
 }
 
+type GapReportChat struct {
+	ID           string
+	ReportID     string
+	Conversation string
+	Title        string
+	Messages     string
+	Count        int64
+	Position     int64
+	CreatedAt    dbtime.Time
+}
+
 type GapReportFile struct {
 	ID          string
 	Owner       string

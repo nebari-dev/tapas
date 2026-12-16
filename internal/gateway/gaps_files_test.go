@@ -163,3 +163,31 @@ func TestGapReportsRefuseASixthWaitingPictureBeforeDecodingIt(t *testing.T) {
 	}
 	wantCode(t, "a sixth, not even a picture", uploadShot(f, alice, "notes.txt", "just text"), http.StatusTooManyRequests)
 }
+
+// A page of an app, on another host of the same site, gets the reviewer's
+// cookie sent with an image or a script it loads: such a request reads no
+// report and writes no audit row in the reviewer's name.
+func TestGapReportsAreNotReadFromAnAppsPage(t *testing.T) {
+	f := gapFilesFixture(t)
+	r := alicesReport(t, f)
+	carol := f.Session("carol-0000", gapReviewers)
+	fromApp := map[string]string{"Sec-Fetch-Site": "same-site"}
+	for _, path := range []string{"/api/gaps/" + r.ID, "/api/gaps/" + r.ID + "/files/" + r.Files[0].ID} {
+		wantCode(t, path, f.DoWith("GET", path, "", carol, fromApp), http.StatusForbidden)
+	}
+	wantCode(t, "report without the UI's header", f.DoWith("GET", "/api/gaps/"+r.ID, "", carol, nil), http.StatusForbidden)
+	wantCode(t, "picture as the UI loads it", f.DoWith("GET", "/api/gaps/"+r.ID+"/files/"+r.Files[0].ID, "", carol, map[string]string{"Sec-Fetch-Site": "same-origin"}), http.StatusOK)
+	evs, err := f.Db.Audit().List(context.Background(), 100)
+	if err != nil {
+		t.Fatal(err)
+	}
+	reads := 0
+	for _, e := range evs {
+		if e.Action == "gap_report.read" {
+			reads++
+		}
+	}
+	if reads != 1 {
+		t.Fatalf("%d reads audited, want only the UI's", reads)
+	}
+}

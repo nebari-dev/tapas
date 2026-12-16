@@ -589,21 +589,38 @@ func (a *API) list(ctx context.Context, _ *struct{}) (*listOutput, error) {
 }
 
 func (a *API) get(ctx context.Context, in *idInput) (*historyOutput, error) {
+	h, err := a.History(ctx, in.ID)
+	if err != nil {
+		return nil, err
+	}
+	return &historyOutput{CacheControl: "no-store", Body: h}, nil
+}
+
+// conversationID is a conversation's id: a UUID in lower case.
+var conversationID = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
+
+// History is the caller's own conversation id, read back from their chat
+// app as GET /api/chat/conversations/{id} answers it. An id that is not a
+// conversation's is 422; its errors are that route's, as problems.
+func (a *API) History(ctx context.Context, id string) (ChatHistory, error) {
+	if !conversationID.MatchString(id) {
+		return ChatHistory{}, problem.New(http.StatusUnprocessableEntity, reasons.Msg(reasons.MsgInvalidRequest))
+	}
 	ctx, cancel := context.WithTimeout(ctx, callWait)
 	defer cancel()
 	t, err := a.chatApp(ctx)
 	if err != nil {
-		return nil, err
+		return ChatHistory{}, err
 	}
-	resp, err := a.call(ctx, t, http.MethodGet, "/v1/conversations/"+in.ID, nil)
+	resp, err := a.call(ctx, t, http.MethodGet, "/v1/conversations/"+id, nil)
 	if err != nil {
-		return nil, err
+		return ChatHistory{}, err
 	}
 	var h chatbridge.History
 	if err := decode(resp, &h); err != nil {
-		return nil, err
+		return ChatHistory{}, err
 	}
-	out := &historyOutput{CacheControl: "no-store", Body: ChatHistory{ID: in.ID, Messages: []ChatMessage{}, Replying: h.Replying}}
+	out := ChatHistory{ID: id, Messages: []ChatMessage{}, Replying: h.Replying}
 	for _, m := range h.Messages {
 		if m.Role != "user" && m.Role != "assistant" {
 			continue
@@ -631,7 +648,7 @@ func (a *API) get(ctx context.Context, in *idInput) (*historyOutput, error) {
 				CacheReadTokens: u.CacheRead, CacheWriteTokens: u.CacheWrite, TotalTokens: u.Total,
 			}}
 		}
-		out.Body.Messages = append(out.Body.Messages, cm)
+		out.Messages = append(out.Messages, cm)
 	}
 	return out, nil
 }

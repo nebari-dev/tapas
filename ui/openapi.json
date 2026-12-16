@@ -3377,6 +3377,87 @@
         ],
         "type": "object"
       },
+      "GapChatPick": {
+        "additionalProperties": false,
+        "properties": {
+          "conversation": {
+            "description": "The conversation's id",
+            "type": "string"
+          },
+          "messages": {
+            "description": "The ids of the messages to attach; none attaches them all",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 500,
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "title": {
+            "description": "What to call it in the report, at most 200 characters",
+            "type": "string"
+          },
+          "tools": {
+            "description": "Also attach what each tool was given and gave back (commands, file contents, connector answers)",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "conversation",
+          "title"
+        ],
+        "type": "object"
+      },
+      "GapChatSummary": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "messages": {
+            "description": "How many messages were attached",
+            "format": "int64",
+            "type": "integer"
+          },
+          "title": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "messages"
+        ],
+        "type": "object"
+      },
+      "GapChatView": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "messages": {
+            "items": {
+              "$ref": "#/components/schemas/ChatMessage"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "title": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "messages"
+        ],
+        "type": "object"
+      },
       "GapFileView": {
         "additionalProperties": false,
         "properties": {
@@ -3425,6 +3506,16 @@
       "GapReport": {
         "additionalProperties": false,
         "properties": {
+          "chats": {
+            "description": "Conversations of yours to attach, at most 3",
+            "items": {
+              "$ref": "#/components/schemas/GapChatPick"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
           "context": {
             "description": "Feature: anything else that helps",
             "type": "string"
@@ -3478,6 +3569,15 @@
       "GapReportView": {
         "additionalProperties": false,
         "properties": {
+          "chats": {
+            "items": {
+              "$ref": "#/components/schemas/GapChatSummary"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
           "context": {
             "type": "string"
           },
@@ -15945,6 +16045,99 @@
           }
         },
         "summary": "One report you sent",
+        "tags": [
+          "gaps"
+        ]
+      }
+    },
+    "/api/gaps/{id}/chats/{chat}": {
+      "get": {
+        "operationId": "getGapChat",
+        "parameters": [
+          {
+            "description": "The report's id",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "description": "The report's id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The chat's id",
+            "in": "path",
+            "name": "chat",
+            "required": true,
+            "schema": {
+              "description": "The chat's id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GapChatView"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "A chat attached to a report, as it was sent, for whoever may read the report",
         "tags": [
           "gaps"
         ]
