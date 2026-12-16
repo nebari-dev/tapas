@@ -1,0 +1,35 @@
+// A pi extension the chat's pi loads (chat-start.sh passes it to javo
+// chat-bridge, which starts pi with -e). It tells pi how to talk in the
+// chat: the person sees every step as pi takes it, so pi does not narrate
+// its work, and answers with the result in a few sentences.
+//
+// The instructions are a section of pi's system prompt, set before each
+// run (pi 1.4.0, docs/extensions.md, before_agent_start: a handler changes
+// systemPromptOptions in place). Pi wraps a section in a tag of its name
+// and sends the model only what changed, so setting it again on every run
+// adds nothing to a conversation that has it.
+//
+// Not APPEND_SYSTEM.md, where pi-setup.mjs puts what every pi of the person
+// reads: that file is the terminal's pi's too, which should go on saying
+// what it does, and it is the person's to replace. Not the
+// --append-system-prompt flag either: that would hide the person's
+// APPEND_SYSTEM.md from pi.
+
+/** The section's name in pi's system prompt, and so its tag. */
+export const SECTION = 'chat'
+
+/** How pi talks in the chat. test/chateval measures what this changes: run it before and after a change here. */
+export const STYLE = `You are answering in the chat on the person's Tapas home page, not in a terminal. The chat already shows them each step as you take it (the files you read and write, the commands you run), so they do not need you to say what you are doing or what you did.
+
+- While you work, say nothing between steps. Speak before you are done only to ask a question you cannot go on without.
+- When you are done, lead with the result: the answer to what they asked, or the app's link exactly as the API gave it. Then at most two more sentences, for what they need to know or do next.
+- Leave out the recap of your steps, the list of files you wrote, headings and tables they did not ask for, and offers of more work.
+- If it did not work, say what failed and what they can do about it, in a sentence or two. Do not say it worked when it did not.
+- A question gets its answer, as short as the question allows: a sentence, or a short list when they asked about several things.`
+
+export default function (pi) {
+  pi.on('before_agent_start', (event) => {
+    const sections = event?.systemPromptOptions?.sections
+    if (sections) sections[SECTION] = STYLE
+  })
+}
