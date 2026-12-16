@@ -6,7 +6,6 @@ import { useChat } from '@ai-sdk/react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { DefaultChatTransport, type UIMessage } from 'ai'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { COPIED_MS } from '../../components/CopyButton'
 import { ExternalLink, FileText } from 'lucide-react'
 import { Link } from 'react-router'
 import type { LinkSafetyConfig, LinkSafetyModalProps } from 'streamdown'
@@ -331,28 +330,6 @@ function Parts({
   )
 }
 
-/** Under a finished reply: Copy, which copies its text and says "Copied" for a moment. */
-function ReplyActions({ message }: { message: UIMessage }) {
-  const [copied, setCopied] = useState(false)
-  useEffect(() => {
-    if (!copied) return
-    const t = setTimeout(() => setCopied(false), COPIED_MS)
-    return () => clearTimeout(t)
-  }, [copied])
-  const text = textOf(message)
-  if (!text) return null
-  return (
-    <div className="reply-actions">
-      <button type="button" className="reply-action" onClick={() => void navigator.clipboard?.writeText(text).then(() => setCopied(true))}>
-        {copied ? 'Copied' : 'Copy'}
-      </button>
-      <span role="status" className="sr-only">
-        {copied ? 'Copied' : ''}
-      </span>
-    </div>
-  )
-}
-
 export default function ChatSession({ id, first, onControls }: Props) {
   const fresh = first !== undefined
   const app = useChatApp()
@@ -611,7 +588,6 @@ export default function ChatSession({ id, first, onControls }: Props) {
                     <Parts message={m} streaming={streaming && m === last} newest={m === last} links={links} onFollowUp={controls.current.send} />
                   </MessageContent>
                   {said && <MemoryNote said={said} live={!saved.current.has(m.id)} replied={!(m === lastAsked && (streaming || m.id.startsWith('pending-')))} />}
-                  {m.role === 'assistant' && !(streaming && m === last) && <ReplyActions message={m} />}
                 </Message>
               )
             })}

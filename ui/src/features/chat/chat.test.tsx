@@ -485,7 +485,8 @@ describe('The chat at /chat', () => {
     renderApp(`/chat/${CONV}`)
     expect(await screen.findByText('One file: app.py.')).toBeTruthy()
     expect((await log()).getByText('What is in this folder?')).toBeTruthy()
-    expect(screen.getByRole('button', { name: 'Copy' })).toBeTruthy()
+    // A reply has no Copy under it.
+    expect(screen.queryByRole('button', { name: 'Copy' })).toBeNull()
     expect(screen.queryByText('never shown')).toBeNull()
     // The reasoning and the tool call are one closed block, which says what was done.
     const work = screen.getByRole('button', { name: 'Thought and ran a command' })
