@@ -239,12 +239,17 @@ type DeviceLogin struct {
 }
 
 type GapReport struct {
-	ID        string
-	Reporter  string
-	Kind      string
-	Title     string
-	Details   string
-	CreatedAt dbtime.Time
+	ID              string
+	Reporter        string
+	Kind            string
+	Title           string
+	Details         string
+	CreatedAt       dbtime.Time
+	IssueRepository string
+	IssueNumber     int64
+	IssueUrl        string
+	IssueError      string
+	IssueTriedAt    dbtime.NullTime
 }
 
 type GapReportChat struct {

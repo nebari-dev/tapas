@@ -68,6 +68,9 @@ spec:
             {{- with include "javo.bucketMounts" . }}
             {{- . | nindent 12 }}
             {{- end }}
+            {{- with include "javo.gapReportsMounts" . }}
+            {{- . | nindent 12 }}
+            {{- end }}
       volumes:
         - name: tmp
           emptyDir: {}
@@ -77,6 +80,9 @@ spec:
           configMap: {name: javo-config}
         {{- include "javo.databaseVolumes" . | nindent 8 }}
         {{- with include "javo.bucketVolumes" . }}
+        {{- . | nindent 8 }}
+        {{- end }}
+        {{- with include "javo.gapReportsVolumes" . }}
         {{- . | nindent 8 }}
         {{- end }}
       {{- with .Values.nodeSelector }}

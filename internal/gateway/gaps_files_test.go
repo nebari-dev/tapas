@@ -191,3 +191,41 @@ func TestGapReportsAreNotReadFromAnAppsPage(t *testing.T) {
 		t.Fatalf("%d reads audited, want only the UI's", reads)
 	}
 }
+
+// The form says where reports go, and a filed report links its issue.
+func TestGapReportsSayWhereTheyAreFiled(t *testing.T) {
+	f := apitest.New(t, apitest.Options{GapReports: true, GapRepository: "acme/feedback"})
+	alice := f.LoginAlice()
+	st := apitest.Decode[struct {
+		Repository string `json:"repository"`
+	}](t, f.Do("GET", "/api/gaps/status", "", alice))
+	if st.Repository != "acme/feedback" {
+		t.Fatalf("status names %q", st.Repository)
+	}
+	w := f.Do("POST", "/api/gaps", bugReport, alice)
+	wantCode(t, "report", w, http.StatusCreated)
+	id := apitest.Decode[gapReportView](t, w).ID
+	if stored, err := f.Db.GapReports().Get(context.Background(), id); err != nil || stored.Repository != "acme/feedback" {
+		t.Fatalf("stored with repository %q, %v; want the one the form named", stored.Repository, err)
+	}
+	if err := f.Db.GapReports().Issued(context.Background(), id, 7, "https://github.com/acme/feedback/issues/7"); err != nil {
+		t.Fatal(err)
+	}
+	got := apitest.Decode[struct {
+		Issue *struct {
+			Number int    `json:"number"`
+			URL    string `json:"url"`
+		} `json:"issue"`
+	}](t, f.Do("GET", "/api/gaps/"+id, "", alice))
+	if got.Issue == nil || got.Issue.Number != 7 || got.Issue.URL != "https://github.com/acme/feedback/issues/7" {
+		t.Fatalf("issue %+v", got.Issue)
+	}
+	list := apitest.Decode[[]struct {
+		Issue *struct {
+			Number int `json:"number"`
+		} `json:"issue"`
+	}](t, f.Do("GET", "/api/gaps", "", alice))
+	if len(list) != 1 || list[0].Issue == nil || list[0].Issue.Number != 7 {
+		t.Fatalf("list %+v", list)
+	}
+}

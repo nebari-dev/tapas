@@ -20,6 +20,14 @@ type GapReport struct {
 	ID, Reporter, Kind, Title string
 	Details                   map[string]string
 	CreatedAt                 time.Time
+	// Repository is the GitHub repository (owner/name) the form named when
+	// it was sent, where it is filed; empty files it nowhere. IssueNumber
+	// and IssueURL are the issue it was filed as; 0 and empty until then.
+	// IssueError is the last failure to file it.
+	Repository  string
+	IssueNumber int64
+	IssueURL    string
+	IssueError  string
 }
 
 // gapReportKind names a report in the audit log.
@@ -72,6 +80,7 @@ func (g *GapReports) Create(ctx context.Context, actor model.Actor, r GapReport,
 		}
 		if err := q.InsertGapReport(ctx, sqlcgen.InsertGapReportParams{
 			ID: r.ID, Reporter: r.Reporter, Kind: r.Kind, Title: r.Title, Details: string(raw), CreatedAt: dbtime.From(r.CreatedAt),
+			IssueRepository: r.Repository,
 		}); err != nil {
 			return effect{}, err
 		}
@@ -138,7 +147,54 @@ func gapReportOf(r sqlcgen.GapReport) (GapReport, error) {
 	if err := json.Unmarshal([]byte(r.Details), &details); err != nil {
 		return GapReport{}, fmt.Errorf("decoding the details of gap report %s: %w", r.ID, err)
 	}
-	return GapReport{ID: r.ID, Reporter: r.Reporter, Kind: r.Kind, Title: r.Title, Details: details, CreatedAt: r.CreatedAt.Time()}, nil
+	return GapReport{
+		ID: r.ID, Reporter: r.Reporter, Kind: r.Kind, Title: r.Title, Details: details, CreatedAt: r.CreatedAt.Time(),
+		Repository: r.IssueRepository, IssueNumber: r.IssueNumber, IssueURL: r.IssueUrl, IssueError: r.IssueError,
+	}, nil
+}
+
+// ToFile lists at most limit reports for repository created at or after
+// since that are not filed as issues yet, oldest first, leaving out those
+// whose last try was at or after retryBefore.
+func (g *GapReports) ToFile(ctx context.Context, repository string, since, retryBefore time.Time, limit int) ([]GapReport, error) {
+	rows, err := g.s.q.ListGapReportsToFile(ctx, sqlcgen.ListGapReportsToFileParams{
+		IssueRepository: repository, CreatedAt: dbtime.From(since), IssueTriedAt: nullTime(retryBefore), Limit: int32(limit),
+	})
+	if err != nil {
+		return nil, err
+	}
+	out := make([]GapReport, 0, len(rows))
+	for _, r := range rows {
+		rep, err := gapReportOf(r)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, rep)
+	}
+	return out, nil
+}
+
+// Issued records the issue report id was filed as. A report filed already
+// is ErrConflict and keeps its issue. Not audited: the controller's own
+// bookkeeping.
+func (g *GapReports) Issued(ctx context.Context, id string, number int64, url string) error {
+	return g.s.inTx(ctx, func(q *sqlcgen.Queries) error {
+		n, err := q.SetGapReportIssue(ctx, sqlcgen.SetGapReportIssueParams{IssueNumber: number, IssueUrl: url, ID: id})
+		if err != nil {
+			return err
+		}
+		if n == 0 {
+			return ErrConflict
+		}
+		return nil
+	})
+}
+
+// IssueFailed records why filing report id failed, at at. Not audited.
+func (g *GapReports) IssueFailed(ctx context.Context, id, why string, at time.Time) error {
+	return g.s.inTx(ctx, func(q *sqlcgen.Queries) error {
+		return q.SetGapReportIssueError(ctx, sqlcgen.SetGapReportIssueErrorParams{IssueError: why, IssueTriedAt: nullTime(at), ID: id})
+	})
 }
 
 // GapFile is a picture attached to a report. Data is nil in a list; Size

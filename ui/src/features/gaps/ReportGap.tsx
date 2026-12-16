@@ -179,6 +179,14 @@ export function ReportGap() {
         </div>
       </div>
       <p className="sub">Tell the team about something that went wrong, or ask for something you need.</p>
+      {status.data?.enabled && status.data.repository && (
+        <div className="section">
+          <Banner
+            tone="info"
+            title={`What you write in this form is filed as an issue in the GitHub repository ${status.data.repository}. Your screenshots, chats, name and email stay here, for the team only.`}
+          />
+        </div>
+      )}
       {status.data?.enabled === false && (
         <div className="section">
           <Banner tone="info" title={OFF} />

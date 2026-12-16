@@ -98,6 +98,9 @@ type API struct {
 	// Roles say who is a platform admin, who also does.
 	Reviewers config.RoleBinding
 	Roles     config.Roles
+	// Repository is where reports are filed as issues (owner/name), told
+	// to the person on the form; empty files none.
+	Repository string
 	// People names a report's reporter to whoever reads it. Nil names no one.
 	People interface {
 		ByName(ctx context.Context, name string) (model.Person, error)
@@ -116,6 +119,14 @@ type API struct {
 // GapStatus is whether people may report gaps here.
 type GapStatus struct {
 	Enabled bool `json:"enabled" doc:"Report a gap is on"`
+	// Repository is where reports become GitHub issues; absent when none.
+	Repository string `json:"repository,omitempty" doc:"The GitHub repository (owner/name) reports are filed in as issues; the issue holds what you write in the form"`
+}
+
+// GapIssue is the GitHub issue a report was filed as.
+type GapIssue struct {
+	Number int64  `json:"number"`
+	URL    string `json:"url"`
 }
 
 // GapReport is what a person sends: a bug (happened, expected, steps) or a
@@ -194,6 +205,8 @@ type GapReportView struct {
 	Solution  string    `json:"solution,omitempty"`
 	Context   string    `json:"context,omitempty"`
 	CreatedAt time.Time `json:"createdAt"`
+	// Issue is the GitHub issue it was filed as; absent until then.
+	Issue *GapIssue `json:"issue,omitempty"`
 	// Files, Chats and Reporter are on one report's answer, not in a list.
 	Files    []GapFileView    `json:"files,omitempty"`
 	Chats    []GapChatSummary `json:"chats,omitempty"`
@@ -229,7 +242,11 @@ func (a *API) Register(api huma.API) {
 		if err := noAppTokens(ctx); err != nil {
 			return nil, err
 		}
-		return &struct{ Body GapStatus }{GapStatus{Enabled: !a.Off}}, nil
+		st := GapStatus{Enabled: !a.Off}
+		if st.Enabled {
+			st.Repository = a.Repository
+		}
+		return &struct{ Body GapStatus }{st}, nil
 	})
 
 	huma.Register(api, tagged(huma.Operation{
@@ -269,7 +286,8 @@ func (a *API) Register(api huma.API) {
 		}
 		// The store keeps milliseconds (now, above): the answer says what a
 		// read gives back.
-		row := store.GapReport{ID: strings.ToLower(rand.Text()), Reporter: authn.User(ctx).ID, Kind: r.Kind, Title: r.Title,
+		// Filed only in the repository this form named, if any.
+		row := store.GapReport{ID: strings.ToLower(rand.Text()), Reporter: authn.User(ctx).ID, Kind: r.Kind, Title: r.Title, Repository: a.Repository,
 			Details: detailsOf(&r), CreatedAt: now}
 		switch err := a.DB.GapReports().Create(ctx, authn.Actor(ctx), row, PerDay, now.Add(-24*time.Hour), store.GapAttachments{Files: r.Files, Chats: chats}); {
 		case errors.Is(err, store.ErrLimit):
@@ -671,8 +689,13 @@ func detailsOf(r *GapReport) map[string]string {
 
 func viewOf(r store.GapReport) GapReportView {
 	d := r.Details
+	var issue *GapIssue
+	if r.IssueNumber != 0 {
+		issue = &GapIssue{Number: r.IssueNumber, URL: r.IssueURL}
+	}
 	return GapReportView{
-		ID: r.ID, Kind: r.Kind, Title: r.Title, CreatedAt: r.CreatedAt,
+		Issue: issue,
+		ID:    r.ID, Kind: r.Kind, Title: r.Title, CreatedAt: r.CreatedAt,
 		Happened: d["happened"], Expected: d["expected"], Steps: d["steps"],
 		Problem: d["problem"], Solution: d["solution"], Context: d["context"],
 	}

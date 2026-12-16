@@ -1,7 +1,7 @@
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { location, mockApi, renderApp } from '../../test/api'
+import { go, location, mockApi, renderApp } from '../../test/api'
 import { me } from '../../test/fixtures'
 
 afterEach(() => vi.unstubAllGlobals())
@@ -178,6 +178,21 @@ describe('Report a gap', () => {
     const link = await screen.findByRole('link', { name: 'Export to CSV' })
     expect(link.getAttribute('href')).toBe('/reports/r2')
     expect(screen.getByRole('link', { name: 'Saving a job fails' }).getAttribute('href')).toBe('/reports/r1')
+  })
+
+  it('says what goes to GitHub, and links the issue a report was filed as', async () => {
+    mockApi({
+      'GET /api/me': { body: me },
+      'GET /api/gaps/status': { body: { enabled: true, repository: 'acme/feedback' } },
+      'GET /api/gaps': { body: [{ ...bug, issue: { number: 7, url: 'https://github.com/acme/feedback/issues/7' } }] },
+      'GET /api/gaps/r1': { body: { ...bug, issue: { number: 7, url: 'https://github.com/acme/feedback/issues/7' } } },
+    })
+    renderApp('/report')
+    expect(await screen.findByText(/filed as an issue in the GitHub repository acme\/feedback/)).toBeTruthy()
+    go('/reports')
+    expect((await screen.findByRole('link', { name: 'Issue #7' })).getAttribute('href')).toBe('https://github.com/acme/feedback/issues/7')
+    go('/reports/r1')
+    expect((await screen.findByRole('link', { name: 'issue #7' })).getAttribute('href')).toBe('https://github.com/acme/feedback/issues/7')
   })
 
   it('says so on the form when Report a gap is off', async () => {

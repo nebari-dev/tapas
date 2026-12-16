@@ -18,3 +18,28 @@ config:
 Reports, their screenshots and copies of the chats attached to them are kept in the database. A chat is copied from the reporter's own chat app when the report is sent (it must be running), only the messages they chose, without the model's reasoning and, unless they tick the box for it, without what tools were given and returned; at most 1 MB each and three per report. Each person lists only their own reports. A report, its screenshots, its chats and its reporter's name and email are read by the reporter and, signed in in the browser, by platform admins and members of `reviewers.groups`; no API token reads someone else's report, and no app's or job's token (a trusted agent's included) reads any report. A page of an app cannot make a reviewer's browser read one either.
 
 Sending a report is audited as `gap_report.create` (its kind and number of screenshots); each read by a reviewer or admin as `gap_report.read`. One person may send 20 reports in 24 hours. Screenshots are checked by their bytes, encoded again and kept at most 2560 pixels on their longest side; they count against `config.api.limits.thumbnailDecodes` with app pictures. An uploaded screenshot not sent with a report within a day is dropped.
+
+## Reports as GitHub issues
+
+Name a repository and the controller files each new report there as an issue, with the platform's own token (not the reporter's):
+
+```yaml
+controller:
+  gapReportsSecret: javo-gap-reports   # a Secret with key github-token
+config:
+  gapReports:
+    enabled: true
+    github:
+      repository: acme/product-feedback
+      labels: [from-tapas]
+```
+
+```sh
+kubectl -n javo-system create secret generic javo-gap-reports --from-file=github-token=./token
+```
+
+The token needs to create issues in that repository: a fine-grained personal access token with **Issues: read and write** on it alone is enough. The Secret is mounted only on the pod that runs the controller (with `database.engine=sqlite` that pod also runs the gateway), and the file is read again each time, so a new token is used without a restart. On GitHub Enterprise Server set `apiURL` to its REST address (`https://github.example.com/api/v3/`).
+
+An issue holds the report's title and what the reporter wrote under the form's headings, with mentions (`@name`) and references to other repositories' issues (`org/repo#12`) defused so nobody is notified, the configured labels, and links back to the report and to each chat in Tapas, chats by number. It never holds a chat's messages or title, a screenshot, or the reporter's name or email: those open in Tapas, signed in, for the reporter, platform admins and the reviewers. The form tells the reporter which repository their text goes to, and the report shows its issue once filed.
+
+The controller looks for new reports every 30 seconds, on the leader only. A report GitHub refuses (a bad token, a rate limit) is tried again five minutes later; the reason is logged. Only reports sent while this repository was set (the form named it to the reporter), in the last seven days, are filed: turning GitHub on, or changing the repository, files no older report anywhere.

@@ -44,6 +44,7 @@ export function Reports() {
                     <th scope="col">Report</th>
                     <th scope="col">Kind</th>
                     <th scope="col">Sent</th>
+                    <th scope="col">Issue</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -54,6 +55,15 @@ export function Reports() {
                       </th>
                       <td>{KIND_LABEL[kindOf(r.kind)]}</td>
                       <td>{day(r.createdAt)}</td>
+                      <td>
+                        {r.issue?.url ? (
+                          <a href={r.issue.url} target="_blank" rel="noreferrer">{`Issue #${r.issue.number}`}</a>
+                        ) : r.issue ? (
+                          `Issue #${r.issue.number}`
+                        ) : (
+                          <span className="faint">Not yet</span>
+                        )}
+                      </td>
                     </tr>
                   ))}
                 </tbody>

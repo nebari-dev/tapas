@@ -119,7 +119,7 @@ func (q *Queries) GetGapFile(ctx context.Context, arg GetGapFileParams) (GapRepo
 }
 
 const getGapReport = `-- name: GetGapReport :one
-SELECT id, reporter, kind, title, details, created_at FROM gap_reports WHERE id = $1
+SELECT id, reporter, kind, title, details, created_at, issue_repository, issue_number, issue_url, issue_error, issue_tried_at FROM gap_reports WHERE id = $1
 `
 
 func (q *Queries) GetGapReport(ctx context.Context, id string) (GapReport, error) {
@@ -132,6 +132,11 @@ func (q *Queries) GetGapReport(ctx context.Context, id string) (GapReport, error
 		&i.Title,
 		&i.Details,
 		&i.CreatedAt,
+		&i.IssueRepository,
+		&i.IssueNumber,
+		&i.IssueUrl,
+		&i.IssueError,
+		&i.IssueTriedAt,
 	)
 	return i, err
 }
@@ -191,16 +196,17 @@ func (q *Queries) InsertGapFile(ctx context.Context, arg InsertGapFileParams) er
 }
 
 const insertGapReport = `-- name: InsertGapReport :exec
-INSERT INTO gap_reports (id, reporter, kind, title, details, created_at) VALUES ($1, $2, $3, $4, $5, $6)
+INSERT INTO gap_reports (id, reporter, kind, title, details, created_at, issue_repository) VALUES ($1, $2, $3, $4, $5, $6, $7)
 `
 
 type InsertGapReportParams struct {
-	ID        string
-	Reporter  string
-	Kind      string
-	Title     string
-	Details   string
-	CreatedAt dbtime.Time
+	ID              string
+	Reporter        string
+	Kind            string
+	Title           string
+	Details         string
+	CreatedAt       dbtime.Time
+	IssueRepository string
 }
 
 func (q *Queries) InsertGapReport(ctx context.Context, arg InsertGapReportParams) error {
@@ -211,6 +217,7 @@ func (q *Queries) InsertGapReport(ctx context.Context, arg InsertGapReportParams
 		arg.Title,
 		arg.Details,
 		arg.CreatedAt,
+		arg.IssueRepository,
 	)
 	return err
 }
@@ -298,7 +305,7 @@ func (q *Queries) ListGapFiles(ctx context.Context, reportID sql.NullString) ([]
 }
 
 const listGapReportsByReporter = `-- name: ListGapReportsByReporter :many
-SELECT id, reporter, kind, title, details, created_at FROM gap_reports WHERE reporter = $1 ORDER BY created_at DESC, id DESC
+SELECT id, reporter, kind, title, details, created_at, issue_repository, issue_number, issue_url, issue_error, issue_tried_at FROM gap_reports WHERE reporter = $1 ORDER BY created_at DESC, id DESC
 `
 
 func (q *Queries) ListGapReportsByReporter(ctx context.Context, reporter string) ([]GapReport, error) {
@@ -317,6 +324,11 @@ func (q *Queries) ListGapReportsByReporter(ctx context.Context, reporter string)
 			&i.Title,
 			&i.Details,
 			&i.CreatedAt,
+			&i.IssueRepository,
+			&i.IssueNumber,
+			&i.IssueUrl,
+			&i.IssueError,
+			&i.IssueTriedAt,
 		); err != nil {
 			return nil, err
 		}
@@ -329,6 +341,92 @@ func (q *Queries) ListGapReportsByReporter(ctx context.Context, reporter string)
 		return nil, err
 	}
 	return items, nil
+}
+
+const listGapReportsToFile = `-- name: ListGapReportsToFile :many
+SELECT id, reporter, kind, title, details, created_at, issue_repository, issue_number, issue_url, issue_error, issue_tried_at FROM gap_reports
+WHERE issue_repository = $1 AND issue_number = 0 AND created_at >= $2 AND (issue_tried_at IS NULL OR issue_tried_at < $3)
+ORDER BY created_at, id LIMIT $4
+`
+
+type ListGapReportsToFileParams struct {
+	IssueRepository string
+	CreatedAt       dbtime.Time
+	IssueTriedAt    dbtime.NullTime
+	Limit           int32
+}
+
+func (q *Queries) ListGapReportsToFile(ctx context.Context, arg ListGapReportsToFileParams) ([]GapReport, error) {
+	rows, err := q.db.QueryContext(ctx, listGapReportsToFile,
+		arg.IssueRepository,
+		arg.CreatedAt,
+		arg.IssueTriedAt,
+		arg.Limit,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []GapReport
+	for rows.Next() {
+		var i GapReport
+		if err := rows.Scan(
+			&i.ID,
+			&i.Reporter,
+			&i.Kind,
+			&i.Title,
+			&i.Details,
+			&i.CreatedAt,
+			&i.IssueRepository,
+			&i.IssueNumber,
+			&i.IssueUrl,
+			&i.IssueError,
+			&i.IssueTriedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const setGapReportIssue = `-- name: SetGapReportIssue :execrows
+UPDATE gap_reports SET issue_number = $1, issue_url = $2, issue_error = '' WHERE id = $3 AND issue_number = 0
+`
+
+type SetGapReportIssueParams struct {
+	IssueNumber int64
+	IssueUrl    string
+	ID          string
+}
+
+func (q *Queries) SetGapReportIssue(ctx context.Context, arg SetGapReportIssueParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, setGapReportIssue, arg.IssueNumber, arg.IssueUrl, arg.ID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const setGapReportIssueError = `-- name: SetGapReportIssueError :exec
+UPDATE gap_reports SET issue_error = $1, issue_tried_at = $2 WHERE id = $3
+`
+
+type SetGapReportIssueErrorParams struct {
+	IssueError   string
+	IssueTriedAt dbtime.NullTime
+	ID           string
+}
+
+func (q *Queries) SetGapReportIssueError(ctx context.Context, arg SetGapReportIssueErrorParams) error {
+	_, err := q.db.ExecContext(ctx, setGapReportIssueError, arg.IssueError, arg.IssueTriedAt, arg.ID)
+	return err
 }
 
 const takeGapFile = `-- name: TakeGapFile :execrows

@@ -1,0 +1,220 @@
+// Package gapsync files gap reports (Report a gap) as issues in the GitHub
+// repository the admin configured, with the platform's token. It runs in
+// the controller on the leader only, looking for new reports every
+// Interval, so no report is filed twice by two replicas. A report is filed
+// once: the issue's number and address are stored on it; a failure is
+// stored too and tried again after retryAfter.
+//
+// An issue holds the report's own text and links back to the report and
+// its chats in Tapas. It never holds a chat's messages, a screenshot, or
+// the reporter's name or email: those stay behind Tapas's sign-in.
+package gapsync
+
+import (
+	"context"
+	"fmt"
+	"os"
+	"regexp"
+	"strings"
+	"time"
+
+	"github.com/google/go-github/v93/github"
+	"sigs.k8s.io/controller-runtime/pkg/log"
+
+	"github.com/nebari-dev/javo/internal/config"
+	"github.com/nebari-dev/javo/internal/store"
+)
+
+const (
+	// DefaultInterval is how often new reports are looked for.
+	DefaultInterval = 30 * time.Second
+	// fileWithin is how old a report may be and still be filed: turning
+	// GitHub on does not file every report ever sent.
+	fileWithin = 7 * 24 * time.Hour
+	// retryAfter is how long a report whose filing failed waits.
+	retryAfter = 5 * time.Minute
+	// batch is the most reports filed in one pass.
+	batch = 20
+	// requestTimeout bounds one call to GitHub.
+	requestTimeout = 30 * time.Second
+	// maxError is the most of a failure's text kept on the report.
+	maxError = 500
+)
+
+// Config wires the syncer.
+type Config struct {
+	Store *store.Store
+	// GitHub is gapReports.github; no Repository files nothing.
+	GitHub config.GapGitHubCfg
+	// PublicURL is where people reach Tapas, for the links in an issue.
+	PublicURL string
+	// Interval is how often to look; zero is DefaultInterval.
+	Interval time.Duration
+	// Now is the clock; nil is time.Now.
+	Now func() time.Time
+}
+
+// Syncer files new reports as issues. Add it to the controller's manager.
+type Syncer struct{ cfg Config }
+
+// New returns the syncer.
+func New(cfg Config) *Syncer {
+	if cfg.Interval <= 0 {
+		cfg.Interval = DefaultInterval
+	}
+	if cfg.Now == nil {
+		cfg.Now = time.Now
+	}
+	return &Syncer{cfg: cfg}
+}
+
+// NeedLeaderElection makes the manager run it on the leader only.
+func (*Syncer) NeedLeaderElection() bool { return true }
+
+// Start syncs every Interval until ctx ends (manager.Runnable).
+func (s *Syncer) Start(ctx context.Context) error {
+	tick := time.NewTicker(s.cfg.Interval)
+	defer tick.Stop()
+	for {
+		if err := s.Sync(ctx); err != nil && ctx.Err() == nil {
+			log.FromContext(ctx).Error(err, "filing gap reports")
+		}
+		select {
+		case <-ctx.Done():
+			return nil
+		case <-tick.C:
+		}
+	}
+}
+
+// Sync files each report that waits for an issue. A report GitHub refuses
+// records why and waits; an error of the database ends the pass.
+func (s *Syncer) Sync(ctx context.Context) error {
+	g := s.cfg.GitHub
+	if g.Repository == "" {
+		return nil
+	}
+	now := s.cfg.Now()
+	reports, err := s.cfg.Store.GapReports().ToFile(ctx, g.Repository, now.Add(-fileWithin), now.Add(-retryAfter), batch)
+	if err != nil || len(reports) == 0 {
+		return err
+	}
+	client, err := s.client()
+	if err != nil {
+		return err
+	}
+	owner, repo, _ := strings.Cut(g.Repository, "/")
+	for _, r := range reports {
+		body, err := s.body(ctx, r)
+		if err != nil {
+			return err
+		}
+		issue, _, err := client.Issues.Create(ctx, owner, repo, github.CreateIssueRequest{Title: defused(r.Title), Body: github.Ptr(body), Labels: g.Labels})
+		if err != nil {
+			log.FromContext(ctx).Error(err, "filing a gap report", "report", r.ID)
+			if err := s.cfg.Store.GapReports().IssueFailed(ctx, r.ID, capped(err.Error()), now); err != nil {
+				return err
+			}
+			continue
+		}
+		// The UI links the address: keep only an https one.
+		addr := issue.GetHTMLURL()
+		if !strings.HasPrefix(addr, "https://") {
+			addr = ""
+		}
+		if err := s.cfg.Store.GapReports().Issued(ctx, r.ID, int64(issue.GetNumber()), addr); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// client is a GitHub client with the token read from its file now, so a
+// rotated token is used at the next pass.
+func (s *Syncer) client() (*github.Client, error) {
+	b, err := os.ReadFile(s.cfg.GitHub.TokenFile)
+	if err != nil {
+		// The path is config; the error never holds the token.
+		return nil, fmt.Errorf("gapReports.github.tokenFile: %w", err)
+	}
+	opts := []github.ClientOptionsFunc{github.WithTimeout(requestTimeout), github.WithAuthToken(strings.TrimSpace(string(b)))}
+	if u := s.cfg.GitHub.APIURL; u != "" {
+		opts = append(opts, github.WithURLs(&u, nil))
+	}
+	client, err := github.NewClient(opts...)
+	if err != nil {
+		return nil, fmt.Errorf("gapReports.github: %w", err)
+	}
+	return client, nil
+}
+
+// headings are each kind's fields with their heading in an issue.
+var headings = map[string][][2]string{
+	"bug":     {{"happened", "What happened"}, {"expected", "What was expected"}, {"steps", "Steps to reproduce"}},
+	"feature": {{"problem", "The problem"}, {"solution", "Proposed solution"}, {"context", "More context"}},
+}
+
+var kindNames = map[string]string{"bug": "Bug report", "feature": "Feature request"}
+
+// body is the issue's text: the report's fields under headings, then
+// links back to it and its chats.
+func (s *Syncer) body(ctx context.Context, r store.GapReport) (string, error) {
+	files, err := s.cfg.Store.GapReports().Files(ctx, r.ID)
+	if err != nil {
+		return "", err
+	}
+	chats, err := s.cfg.Store.GapReports().Chats(ctx, r.ID)
+	if err != nil {
+		return "", err
+	}
+	var b strings.Builder
+	fmt.Fprintf(&b, "**%s** sent with Report a gap.\n", kindNames[r.Kind])
+	for _, h := range headings[r.Kind] {
+		if v := r.Details[h[0]]; v != "" {
+			fmt.Fprintf(&b, "\n### %s\n\n%s\n", h[1], defused(v))
+		}
+	}
+	link := strings.TrimSuffix(s.cfg.PublicURL, "/") + "/reports/" + r.ID
+	b.WriteString("\n### In Tapas\n\n")
+	fmt.Fprintf(&b, "- [The report](%s)", link)
+	if n := len(files); n > 0 {
+		fmt.Fprintf(&b, ", with %d %s", n, plural(n, "screenshot", "screenshots"))
+	}
+	b.WriteString("\n")
+	// Chats by number only: a chat's title is the start of a private
+	// message, which stays in Tapas.
+	for i, c := range chats {
+		fmt.Fprintf(&b, "- [Chat %d](%s/chats/%s), %d %s\n", i+1, link, c.ID, c.Count, plural(int(c.Count), "message", "messages"))
+	}
+	b.WriteString("\nThe report and what is attached open for the reporter, platform admins and the reviewers, signed in.\n")
+	return b.String(), nil
+}
+
+var (
+	// mention is an at sign that starts a word: @someone, @org/team.
+	mention = regexp.MustCompile(`@(\w)`)
+	// crossRef is a reference to another repository's issue: org/repo#12.
+	crossRef = regexp.MustCompile(`([\w.-]+/[\w.-]+)#(\d)`)
+)
+
+// defused is a reporter's text with a zero-width space after each
+// mention's at sign and each cross-repository reference's hash, so GitHub
+// neither notifies anyone the reporter named nor marks another issue as
+// mentioned, in the platform account's name.
+func defused(s string) string {
+	return crossRef.ReplaceAllString(mention.ReplaceAllString(s, "@​$1"), "$1#​$2")
+}
+
+func plural(n int, one, many string) string {
+	if n == 1 {
+		return one
+	}
+	return many
+}
+
+func capped(s string) string {
+	if len(s) > maxError {
+		return s[:maxError]
+	}
+	return s
+}

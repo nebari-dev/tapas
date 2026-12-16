@@ -18,6 +18,8 @@ What you attach is copied into the report when you send it: the team reads that 
 
 Give the report a one-line title and press **Send report**. The report's page shows what you sent; **Your reports** lists every report you sent, newest first.
 
+When your administrator has named a GitHub repository, the form says which: what you write in the form (the title and the text) is filed there as an issue, with a link back to your report. Your screenshots, chats, name and email are not put in the issue. Once filed, the report links its issue.
+
 The team that works on reports (your administrator's reviewers, and platform admins) can open your report, its screenshots and the chats you attached, with your name and email, so they can ask you about it. Nobody else can.
 
 The form has its own address, `/report` on your Tapas, so a link to it can be shared or pinned anywhere. `/report?kind=bug` and `/report?kind=feature` open it on that kind.

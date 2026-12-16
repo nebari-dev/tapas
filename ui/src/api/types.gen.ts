@@ -1378,6 +1378,11 @@ export type GapFileView = {
     size: number;
 };
 
+export type GapIssue = {
+    number: number;
+    url: string;
+};
+
 export type GapPerson = {
     displayName?: string;
     email?: string;
@@ -1435,6 +1440,7 @@ export type GapReportView = {
     files?: Array<GapFileView> | null;
     happened?: string;
     id: string;
+    issue?: GapIssue;
     /**
      * bug or feature
      */
@@ -1451,6 +1457,10 @@ export type GapStatus = {
      * Report a gap is on
      */
     enabled: boolean;
+    /**
+     * The GitHub repository (owner/name) reports are filed in as issues; the issue holds what you write in the form
+     */
+    repository?: string;
 };
 
 export type Group = {
