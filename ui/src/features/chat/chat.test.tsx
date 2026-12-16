@@ -530,7 +530,8 @@ describe('The chat at /chat', () => {
     expect(works).toHaveLength(1)
     expect(works[0].compareDocumentPosition(text) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     await userEvent.click(works[0])
-    expect(screen.getAllByRole('button', { name: /Thought\s*, done/ })).toHaveLength(2)
+    // Both times pi reasoned are one line.
+    expect(screen.getAllByRole('button', { name: /Thought\s*, done/ })).toHaveLength(1)
     await userEvent.click(screen.getByRole('button', { name: /Wrote app\.py/ }))
     expect((await screen.findByRole('region', { name: 'Contents of app.py' })).textContent).toContain('print("hi")')
   })
@@ -687,12 +688,12 @@ describe('The chat at /chat', () => {
     await userEvent.type(await composer(), 'Make an app{Enter}')
     await waitFor(() => expect(go).toBeTruthy())
     send({ type: 'start', messageId: 'm1' }, { type: 'start-step' }, { type: 'reasoning-start', id: 'r1' }, { type: 'reasoning-delta', id: 'r1', delta: 'Write the file first.' })
-    // Working: the block is open, and the step running now shows what pi writes.
+    // Working: the block is open, and the step running now is the box alone: "Thinking" once, with no line over it.
     const work = await screen.findByRole('button', { name: 'Working…' })
     expect(work.getAttribute('aria-expanded')).toBe('true')
-    await waitFor(() => expect(document.querySelector('.work-live-stream')?.textContent).toContain('Write the file first.'))
-    // The step running now is the box alone: "Thinking" once, with no line over it.
-    expect(document.querySelector('.work-live-title')?.textContent).toBe('Thinking, running')
+    await waitFor(() => expect(document.querySelector('.work-live-title')?.textContent).toBe('Thinking, running'))
+    // What pi thinks is not written out as it thinks it.
+    expect(document.querySelector('.work-live-stream')?.textContent).not.toContain('Write the file first.')
     expect(screen.queryByRole('button', { name: /Thinking/ })).toBeNull()
     send(
       { type: 'reasoning-end', id: 'r1' },
@@ -728,12 +729,9 @@ describe('The chat at /chat', () => {
     // The ring is beside the answer, closed.
     expect(screen.getByText('Made app.py.').closest('.reply-line')?.querySelector('.reply-mark')?.getAttribute('data-state')).toBe('done')
     expect(done.querySelector('.reply-mark')).toBeNull()
-    // Written on screen, the block stays open, so nothing the person reads moves when the reply ends.
-    expect(done.getAttribute('aria-expanded')).toBe('true')
-    await waitFor(() => expect(document.querySelector('.work-live')).toBeNull())
-    // The next message closes it.
-    await userEvent.type(await composer(), 'Thanks{Enter}')
+    // The work is over: the block closes, and the answer is what is left to read.
     await waitFor(() => expect(done.getAttribute('aria-expanded')).toBe('false'))
+    await waitFor(() => expect(document.querySelector('.work-live')).toBeNull())
   })
 
   it('stops at a call held open for approval, shows its card there, and starts a new block once the person decided', async () => {
