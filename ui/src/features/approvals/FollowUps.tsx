@@ -34,7 +34,7 @@ export function FollowUps() {
   const open = (q.data ?? []).filter((f) => f.state === 'open')
   const now = today()
   return (
-    <section className="section" aria-labelledby="follow-ups-h">
+    <section className="section quiet" aria-labelledby="follow-ups-h">
       <div className="section-head">
         <h2 id="follow-ups-h">Follow-ups</h2>
         <span className="sub">Work your meetings left someone to do. Once one is overdue, it is asked about above.</span>
