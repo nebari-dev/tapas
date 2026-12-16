@@ -76,6 +76,7 @@ func (g *fakeGitHub) filed() []map[string]any {
 type fixture struct {
 	db  *store.Store
 	gh  *fakeGitHub
+	cfg gapsync.Config
 	s   *gapsync.Syncer
 	now time.Time
 }
@@ -87,12 +88,13 @@ func newFixture(t *testing.T) *fixture {
 	if err := os.WriteFile(tok, []byte("ghp-test-token\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	f.s = gapsync.New(gapsync.Config{
+	f.cfg = gapsync.Config{
 		Store:     f.db,
 		GitHub:    config.GapGitHubCfg{Repository: "acme/feedback", APIURL: f.gh.srv.URL + "/", TokenFile: tok, Labels: []string{"from-tapas"}},
 		PublicURL: "https://tapas.example.com",
 		Now:       func() time.Time { return f.now },
-	})
+	}
+	f.s = gapsync.New(f.cfg)
 	return f
 }
 
@@ -219,5 +221,166 @@ func TestSyncFilesOnlyInTheRepositoryTheFormNamed(t *testing.T) {
 	}
 	if n := len(f.gh.filed()); n != 0 {
 		t.Fatalf("filed %d", n)
+	}
+}
+
+// fakeSlack answers POST /chat.postMessage and records each message's
+// channel and text; answer, when set, is its JSON answer instead of ok.
+type fakeSlack struct {
+	srv *httptest.Server
+
+	mu     sync.Mutex
+	posts  []map[string]string
+	auth   []string
+	answer string
+	// hang, when set, never answers.
+	hang bool
+}
+
+func newFakeSlack(t *testing.T) *fakeSlack {
+	s := &fakeSlack{}
+	s.srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost || r.URL.Path != "/chat.postMessage" {
+			http.NotFound(w, r)
+			return
+		}
+		var in map[string]any
+		_ = json.NewDecoder(r.Body).Decode(&in)
+		s.mu.Lock()
+		hang := s.hang
+		s.mu.Unlock()
+		if hang {
+			<-r.Context().Done()
+			return
+		}
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		w.Header().Set("Content-Type", "application/json")
+		if s.answer != "" {
+			io.WriteString(w, s.answer)
+			return
+		}
+		channel, _ := in["channel"].(string)
+		text, _ := in["text"].(string)
+		s.posts = append(s.posts, map[string]string{"channel": channel, "text": text})
+		s.auth = append(s.auth, strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer "))
+		io.WriteString(w, `{"ok":true,"channel":"C0123ABCD","ts":"1.2"}`)
+	}))
+	t.Cleanup(s.srv.Close)
+	return s
+}
+
+func (s *fakeSlack) posted() []map[string]string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return append([]map[string]string(nil), s.posts...)
+}
+
+func (f *fixture) withSlack(t *testing.T, github bool) *fakeSlack {
+	t.Helper()
+	sl := newFakeSlack(t)
+	tok := filepath.Join(t.TempDir(), "slack-bot-token")
+	if err := os.WriteFile(tok, []byte("xoxb-test-token\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cfg := f.cfg
+	cfg.Slack = config.GapSlackCfg{Channel: "C0123ABCD", BotTokenFile: tok, APIURL: sl.srv.URL + "/"}
+	cfg.RequestTimeout = 500 * time.Millisecond
+	if !github {
+		cfg.GitHub = config.GapGitHubCfg{}
+	}
+	f.s = gapsync.New(cfg)
+	return sl
+}
+
+// Once filed, a report is announced once in the channel, linking its issue
+// and the report in Tapas, with its title made plain text.
+func TestSyncAnnouncesAFiledReportOnce(t *testing.T) {
+	f := newFixture(t)
+	sl := f.withSlack(t, true)
+	r := store.GapReport{ID: "r1", Reporter: "alice", Kind: "bug", Title: "Save <!channel> & fail",
+		Details: map[string]string{"happened": "x", "expected": "y"}, CreatedAt: f.now, Repository: "acme/feedback"}
+	if err := f.db.GapReports().Create(ctx, model.Actor{Person: "alice"}, r, 10, f.now.Add(-time.Hour), store.GapAttachments{}); err != nil {
+		t.Fatal(err)
+	}
+	f.gh.status = http.StatusBadGateway
+	if err := f.s.Sync(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if n := len(sl.posted()); n != 0 {
+		t.Fatalf("announced %d before the issue was filed", n)
+	}
+	f.gh.mu.Lock()
+	f.gh.status = 0
+	f.gh.mu.Unlock()
+	f.now = f.now.Add(10 * time.Minute)
+	if err := f.s.Sync(ctx); err != nil {
+		t.Fatal(err)
+	}
+	got := sl.posted()
+	if len(got) != 1 || got[0]["channel"] != "C0123ABCD" || sl.auth[0] != "xoxb-test-token" {
+		t.Fatalf("posts %+v auth %v", got, sl.auth)
+	}
+	text := got[0]["text"]
+	for _, want := range []string{"New bug report", "Save &lt;!channel&gt; &amp; fail", "https://github.example.com/acme/feedback/issues/41", "https://tapas.example.com/reports/r1"} {
+		if !strings.Contains(text, want) {
+			t.Errorf("text lacks %q: %s", want, text)
+		}
+	}
+	if err := f.s.Sync(ctx); err != nil || len(sl.posted()) != 1 {
+		t.Fatalf("a second pass: %v, %d posts", err, len(sl.posted()))
+	}
+}
+
+// Without a repository a report is announced at once, linking Tapas; a
+// refusal from Slack is kept and tried again later.
+func TestSyncAnnouncesWithoutGitHubAndRetries(t *testing.T) {
+	f := newFixture(t)
+	sl := f.withSlack(t, false)
+	f.report(t, "r1", store.GapAttachments{})
+	sl.answer = `{"ok":false,"error":"not_in_channel"}`
+	if err := f.s.Sync(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if r, _ := f.db.GapReports().Get(ctx, "r1"); !strings.Contains(r.SlackError, "not_in_channel") || strings.Contains(r.SlackError, "xoxb") {
+		t.Fatalf("after a refusal %+v", r)
+	}
+	sl.mu.Lock()
+	sl.answer = ""
+	sl.mu.Unlock()
+	if err := f.s.Sync(ctx); err != nil || len(sl.posted()) != 0 {
+		t.Fatalf("tried again at once: %v, %d", err, len(sl.posted()))
+	}
+	f.now = f.now.Add(10 * time.Minute)
+	if err := f.s.Sync(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if got := sl.posted(); len(got) != 1 || !strings.Contains(got[0]["text"], "https://tapas.example.com/reports/r1") || strings.Contains(got[0]["text"], "github") {
+		t.Fatalf("posts %+v", got)
+	}
+	if n := len(f.gh.filed()); n != 0 {
+		t.Fatalf("filed %d issues without a repository", n)
+	}
+}
+
+// A Slack that never answers holds a pass up for the request timeout only:
+// the report records the failure and the rest of the loop goes on.
+func TestSyncGivesUpOnASlackThatDoesNotAnswer(t *testing.T) {
+	f := newFixture(t)
+	sl := f.withSlack(t, false)
+	sl.hang = true
+	f.report(t, "r1", store.GapAttachments{})
+	done := make(chan error, 1)
+	go func() { done <- f.s.Sync(ctx) }()
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("the pass waited on Slack")
+	}
+	if r, _ := f.db.GapReports().Get(ctx, "r1"); r.SlackError == "" {
+		t.Fatal("the failure was not recorded")
 	}
 }

@@ -281,10 +281,12 @@ controller:
   probePort: 8082
   # Name of a Secret in the release namespace with Report a gap's
   # credentials, for config.gapReports: key github-token (a token that may
-  # create issues in gapReports.github.repository and read them). Mounted
+  # create issues in gapReports.github.repository and read them) and key
+  # slack-bot-token (a Slack bot token, xoxb-, that may post in
+  # gapReports.slack.channel); either may be left out when unused. Mounted
   # only on the pod that runs the controller (with database.engine=sqlite
-  # that pod also runs the gateway); gapReports.github.tokenFile points at
-  # it unless set.
+  # that pod also runs the gateway); gapReports.github.tokenFile and
+  # gapReports.slack.botTokenFile point at them unless set.
   gapReportsSecret: ""
   resources:
     requests: {cpu: 50m, memory: 64Mi}
@@ -841,6 +843,14 @@ config:
       repository: ""
       apiURL: "" # empty is https://api.github.com
       labels: [] # put on every issue
+    # Each report is announced in this Slack channel (its id, C..., or
+    # name), once filed when github.repository is set, linking the issue and
+    # the report; with the bot token in controller.gapReportsSecret. The
+    # Slack app needs chat:write and to be in the channel. Empty announces
+    # none.
+    slack:
+      channel: ""
+      apiURL: "" # empty is https://slack.com/api/
   # Nebi environments: New app and New job offer the person's Nebi
   # environments, and the app or job runs in the one picked (its pixi.lock
   # is copied in at that moment and installed in the pod at each start).

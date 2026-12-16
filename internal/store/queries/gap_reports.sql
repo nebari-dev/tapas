@@ -50,3 +50,14 @@ UPDATE gap_reports SET issue_number = $1, issue_url = $2, issue_error = '' WHERE
 
 -- name: SetGapReportIssueError :exec
 UPDATE gap_reports SET issue_error = $1, issue_tried_at = $2 WHERE id = $3;
+
+-- name: ListGapReportsToAnnounce :many
+SELECT * FROM gap_reports
+WHERE slack_posted_at IS NULL AND created_at >= $1 AND (slack_tried_at IS NULL OR slack_tried_at < $2) AND issue_number >= $3
+ORDER BY created_at, id LIMIT $4;
+
+-- name: SetGapReportAnnounced :execrows
+UPDATE gap_reports SET slack_posted_at = $1, slack_error = '' WHERE id = $2 AND slack_posted_at IS NULL;
+
+-- name: SetGapReportAnnounceError :exec
+UPDATE gap_reports SET slack_error = $1, slack_tried_at = $2 WHERE id = $3;

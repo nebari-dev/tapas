@@ -119,7 +119,7 @@ func (q *Queries) GetGapFile(ctx context.Context, arg GetGapFileParams) (GapRepo
 }
 
 const getGapReport = `-- name: GetGapReport :one
-SELECT id, reporter, kind, title, details, created_at, issue_repository, issue_number, issue_url, issue_error, issue_tried_at FROM gap_reports WHERE id = $1
+SELECT id, reporter, kind, title, details, created_at, issue_repository, issue_number, issue_url, issue_error, issue_tried_at, slack_posted_at, slack_error, slack_tried_at FROM gap_reports WHERE id = $1
 `
 
 func (q *Queries) GetGapReport(ctx context.Context, id string) (GapReport, error) {
@@ -137,6 +137,9 @@ func (q *Queries) GetGapReport(ctx context.Context, id string) (GapReport, error
 		&i.IssueUrl,
 		&i.IssueError,
 		&i.IssueTriedAt,
+		&i.SlackPostedAt,
+		&i.SlackError,
+		&i.SlackTriedAt,
 	)
 	return i, err
 }
@@ -305,7 +308,7 @@ func (q *Queries) ListGapFiles(ctx context.Context, reportID sql.NullString) ([]
 }
 
 const listGapReportsByReporter = `-- name: ListGapReportsByReporter :many
-SELECT id, reporter, kind, title, details, created_at, issue_repository, issue_number, issue_url, issue_error, issue_tried_at FROM gap_reports WHERE reporter = $1 ORDER BY created_at DESC, id DESC
+SELECT id, reporter, kind, title, details, created_at, issue_repository, issue_number, issue_url, issue_error, issue_tried_at, slack_posted_at, slack_error, slack_tried_at FROM gap_reports WHERE reporter = $1 ORDER BY created_at DESC, id DESC
 `
 
 func (q *Queries) ListGapReportsByReporter(ctx context.Context, reporter string) ([]GapReport, error) {
@@ -329,6 +332,65 @@ func (q *Queries) ListGapReportsByReporter(ctx context.Context, reporter string)
 			&i.IssueUrl,
 			&i.IssueError,
 			&i.IssueTriedAt,
+			&i.SlackPostedAt,
+			&i.SlackError,
+			&i.SlackTriedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listGapReportsToAnnounce = `-- name: ListGapReportsToAnnounce :many
+SELECT id, reporter, kind, title, details, created_at, issue_repository, issue_number, issue_url, issue_error, issue_tried_at, slack_posted_at, slack_error, slack_tried_at FROM gap_reports
+WHERE slack_posted_at IS NULL AND created_at >= $1 AND (slack_tried_at IS NULL OR slack_tried_at < $2) AND issue_number >= $3
+ORDER BY created_at, id LIMIT $4
+`
+
+type ListGapReportsToAnnounceParams struct {
+	CreatedAt    dbtime.Time
+	SlackTriedAt dbtime.NullTime
+	IssueNumber  int64
+	Limit        int32
+}
+
+func (q *Queries) ListGapReportsToAnnounce(ctx context.Context, arg ListGapReportsToAnnounceParams) ([]GapReport, error) {
+	rows, err := q.db.QueryContext(ctx, listGapReportsToAnnounce,
+		arg.CreatedAt,
+		arg.SlackTriedAt,
+		arg.IssueNumber,
+		arg.Limit,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []GapReport
+	for rows.Next() {
+		var i GapReport
+		if err := rows.Scan(
+			&i.ID,
+			&i.Reporter,
+			&i.Kind,
+			&i.Title,
+			&i.Details,
+			&i.CreatedAt,
+			&i.IssueRepository,
+			&i.IssueNumber,
+			&i.IssueUrl,
+			&i.IssueError,
+			&i.IssueTriedAt,
+			&i.SlackPostedAt,
+			&i.SlackError,
+			&i.SlackTriedAt,
 		); err != nil {
 			return nil, err
 		}
@@ -344,7 +406,7 @@ func (q *Queries) ListGapReportsByReporter(ctx context.Context, reporter string)
 }
 
 const listGapReportsToFile = `-- name: ListGapReportsToFile :many
-SELECT id, reporter, kind, title, details, created_at, issue_repository, issue_number, issue_url, issue_error, issue_tried_at FROM gap_reports
+SELECT id, reporter, kind, title, details, created_at, issue_repository, issue_number, issue_url, issue_error, issue_tried_at, slack_posted_at, slack_error, slack_tried_at FROM gap_reports
 WHERE issue_repository = $1 AND issue_number = 0 AND created_at >= $2 AND (issue_tried_at IS NULL OR issue_tried_at < $3)
 ORDER BY created_at, id LIMIT $4
 `
@@ -382,6 +444,9 @@ func (q *Queries) ListGapReportsToFile(ctx context.Context, arg ListGapReportsTo
 			&i.IssueUrl,
 			&i.IssueError,
 			&i.IssueTriedAt,
+			&i.SlackPostedAt,
+			&i.SlackError,
+			&i.SlackTriedAt,
 		); err != nil {
 			return nil, err
 		}
@@ -394,6 +459,38 @@ func (q *Queries) ListGapReportsToFile(ctx context.Context, arg ListGapReportsTo
 		return nil, err
 	}
 	return items, nil
+}
+
+const setGapReportAnnounceError = `-- name: SetGapReportAnnounceError :exec
+UPDATE gap_reports SET slack_error = $1, slack_tried_at = $2 WHERE id = $3
+`
+
+type SetGapReportAnnounceErrorParams struct {
+	SlackError   string
+	SlackTriedAt dbtime.NullTime
+	ID           string
+}
+
+func (q *Queries) SetGapReportAnnounceError(ctx context.Context, arg SetGapReportAnnounceErrorParams) error {
+	_, err := q.db.ExecContext(ctx, setGapReportAnnounceError, arg.SlackError, arg.SlackTriedAt, arg.ID)
+	return err
+}
+
+const setGapReportAnnounced = `-- name: SetGapReportAnnounced :execrows
+UPDATE gap_reports SET slack_posted_at = $1, slack_error = '' WHERE id = $2 AND slack_posted_at IS NULL
+`
+
+type SetGapReportAnnouncedParams struct {
+	SlackPostedAt dbtime.NullTime
+	ID            string
+}
+
+func (q *Queries) SetGapReportAnnounced(ctx context.Context, arg SetGapReportAnnouncedParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, setGapReportAnnounced, arg.SlackPostedAt, arg.ID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
 }
 
 const setGapReportIssue = `-- name: SetGapReportIssue :execrows

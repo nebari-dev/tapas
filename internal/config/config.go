@@ -601,6 +601,22 @@ type GapReportsCfg struct {
 	// GitHub is the repository each report is filed in as an issue, by the
 	// controller with the platform's token. No repository files none.
 	GitHub GapGitHubCfg `json:"github"`
+	// Slack is the channel each report is announced in, once filed when
+	// GitHub is set. No channel announces none.
+	Slack GapSlackCfg `json:"slack"`
+}
+
+// GapSlackCfg is where and how reports are announced in Slack.
+type GapSlackCfg struct {
+	// Channel is the channel's id (C...) or name.
+	Channel string `json:"channel,omitempty"`
+	// BotTokenFile holds the Slack app's bot token (xoxb-), which may post
+	// in Channel (chat:write, and the app invited there). Required with
+	// Channel; read at each use.
+	BotTokenFile string `json:"botTokenFile,omitempty"`
+	// APIURL is Slack's Web API address, ending in a slash; empty is
+	// https://slack.com/api/.
+	APIURL string `json:"apiURL,omitempty"`
 }
 
 // GapGitHubCfg is where and how reports become GitHub issues.
@@ -1309,6 +1325,19 @@ func (p Platform) Validate() error {
 			bad("memory.apiKeySecret.namespace", "required with memory.enabled: the namespace of mem0's admin key Secret")
 		} else if msgs := validation.IsDNS1123Label(ns); len(msgs) > 0 {
 			bad("memory.apiKeySecret.namespace", "%q is not a valid namespace name: %s", ns, strings.Join(msgs, "; "))
+		}
+	}
+	if sl := p.GapReports.Slack; sl.Channel != "" {
+		if len(sl.Channel) > 80 || strings.ContainsFunc(sl.Channel, unicode.IsSpace) {
+			bad("gapReports.slack.channel", "%q is not a channel id or name", sl.Channel)
+		}
+		if !filepath.IsAbs(sl.BotTokenFile) {
+			bad("gapReports.slack.botTokenFile", "required with gapReports.slack.channel: the absolute path of a file holding the Slack app's bot token")
+		}
+		if sl.APIURL != "" {
+			if u, err := url.Parse(sl.APIURL); err != nil || u.Scheme != "https" || u.Host == "" || u.User != nil {
+				bad("gapReports.slack.apiURL", "must be an https address without a user name or password")
+			}
 		}
 	}
 	if g := p.GapReports.GitHub; g.Repository != "" {

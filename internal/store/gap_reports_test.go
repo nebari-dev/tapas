@@ -228,3 +228,57 @@ func TestGapReportsToFileAsIssues(t *testing.T) {
 		t.Fatalf("after r1 was filed %v, want [r2]", got)
 	}
 }
+
+// Reports wait to be announced in Slack: once each, a failed one not again
+// until its retry time, and, when issues are filed, only once filed.
+func TestGapReportsToAnnounce(t *testing.T) {
+	t.Parallel()
+	s := storetest.New(t)
+	at := time.Date(2026, 12, 15, 9, 0, 0, 0, time.UTC)
+	g := s.GapReports()
+	for _, r := range []store.GapReport{gapReport("r1", "alice", at), gapReport("r2", "bob", at.Add(time.Minute))} {
+		if err := g.Create(ctx, model.Actor{Person: r.Reporter}, r, 10, at.Add(-time.Hour), store.GapAttachments{}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	since := at.Add(-time.Hour)
+	ids := func(retryBefore time.Time, filedOnly bool) []string {
+		t.Helper()
+		list, err := g.ToAnnounce(ctx, since, retryBefore, filedOnly, 10)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var out []string
+		for _, r := range list {
+			out = append(out, r.ID)
+		}
+		return out
+	}
+	if got := ids(at, true); len(got) != 0 {
+		t.Fatalf("before any issue %v, want none", got)
+	}
+	if err := g.Issued(ctx, "r2", 7, "https://github.example.com/o/r/issues/7"); err != nil {
+		t.Fatal(err)
+	}
+	if got := ids(at, true); !reflect.DeepEqual(got, []string{"r2"}) {
+		t.Fatalf("filed only %v, want [r2]", got)
+	}
+	if got := ids(at, false); !reflect.DeepEqual(got, []string{"r1", "r2"}) {
+		t.Fatalf("all %v, want [r1 r2]", got)
+	}
+	if err := g.AnnounceFailed(ctx, "r1", "channel_not_found", at.Add(2*time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	if got := ids(at.Add(2*time.Minute), false); !reflect.DeepEqual(got, []string{"r2"}) {
+		t.Fatalf("right after r1 failed %v, want [r2]", got)
+	}
+	if err := g.Announced(ctx, "r2", at.Add(3*time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	if err := g.Announced(ctx, "r2", at.Add(4*time.Minute)); !errors.Is(err, store.ErrConflict) {
+		t.Fatalf("announcing r2 twice = %v, want ErrConflict", err)
+	}
+	if got := ids(at.Add(10*time.Minute), false); !reflect.DeepEqual(got, []string{"r1"}) {
+		t.Fatalf("later %v, want [r1]", got)
+	}
+}

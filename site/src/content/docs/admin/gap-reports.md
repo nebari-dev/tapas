@@ -35,7 +35,8 @@ config:
 ```
 
 ```sh
-kubectl -n javo-system create secret generic javo-gap-reports --from-file=github-token=./token
+kubectl -n javo-system create secret generic javo-gap-reports --from-file=github-token=./token \
+  --from-file=slack-bot-token=./slack-token   # only with gapReports.slack, below
 ```
 
 The token needs to create issues in that repository: a fine-grained personal access token with **Issues: read and write** on it alone is enough. The Secret is mounted only on the pod that runs the controller (with `database.engine=sqlite` that pod also runs the gateway), and the file is read again each time, so a new token is used without a restart. On GitHub Enterprise Server set `apiURL` to its REST address (`https://github.example.com/api/v3/`).
@@ -43,3 +44,16 @@ The token needs to create issues in that repository: a fine-grained personal acc
 An issue holds the report's title and what the reporter wrote under the form's headings, with mentions (`@name`) and references to other repositories' issues (`org/repo#12`) defused so nobody is notified, the configured labels, and links back to the report and to each chat in Tapas, chats by number. It never holds a chat's messages or title, a screenshot, or the reporter's name or email: those open in Tapas, signed in, for the reporter, platform admins and the reviewers. The form tells the reporter which repository their text goes to, and the report shows its issue once filed.
 
 The controller looks for new reports every 30 seconds, on the leader only. A report GitHub refuses (a bad token, a rate limit) is tried again five minutes later; the reason is logged. Only reports sent while this repository was set (the form named it to the reporter), in the last seven days, are filed: turning GitHub on, or changing the repository, files no older report anywhere.
+
+## Announce reports in Slack
+
+Name a channel and the controller posts one message there for each report: its kind, its title (as plain text) and links to its GitHub issue and to the report in Tapas. With a repository set it waits until the issue is filed, so the message links it; without one it posts at once, linking Tapas.
+
+```yaml
+config:
+  gapReports:
+    slack:
+      channel: C0123ABCD   # the channel's id, or its name
+```
+
+The bot token (`xoxb-`) is key `slack-bot-token` of `controller.gapReportsSecret`. The Slack app needs the `chat:write` scope and must be invited to the channel. If your platform already has a Slack app, its bot token can be used here too. As with issues, a message Slack refuses (`not_in_channel`, a bad token) is tried again five minutes later, and only reports from the last seven days are announced. The team can then reach the reporter, whose name and email the report shows them, in Slack.

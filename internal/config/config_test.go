@@ -1317,3 +1317,29 @@ func TestLoadChecksGapReportsGitHub(t *testing.T) {
 		})
 	}
 }
+
+// Reports are announced in one Slack channel with a bot token read from a
+// file; a channel without its token file is refused.
+func TestLoadChecksGapReportsSlack(t *testing.T) {
+	local := "auth:\n  local:\n    enabled: true\n"
+	sl := func(body string) string { return local + "gapReports:\n  enabled: true\n  slack:\n" + body }
+	p, err := load(t, sl("    channel: C0123ABCD\n    botTokenFile: /etc/javo-gap-reports/slack-bot-token\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s := p.GapReports.Slack; s.Channel != "C0123ABCD" || s.BotTokenFile != "/etc/javo-gap-reports/slack-bot-token" {
+		t.Fatalf("slack = %+v", s)
+	}
+	for name, body := range map[string]string{
+		"no token file":        "    channel: C0123ABCD\n",
+		"relative token file":  "    channel: C0123ABCD\n    botTokenFile: token\n",
+		"a channel with space": "    channel: \"dev team\"\n    botTokenFile: /t\n",
+		"api URL not https":    "    channel: C0123ABCD\n    botTokenFile: /t\n    apiURL: http://slack.example.com/api/\n",
+	} {
+		t.Run(name, func(t *testing.T) {
+			if _, err := load(t, sl(body)); err == nil || !strings.Contains(err.Error(), "gapReports.slack") {
+				t.Fatalf("load = %v, want an error naming gapReports.slack", err)
+			}
+		})
+	}
+}

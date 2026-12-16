@@ -28,6 +28,8 @@ type GapReport struct {
 	IssueNumber int64
 	IssueURL    string
 	IssueError  string
+	// SlackError is the last failure to announce it in Slack.
+	SlackError string
 }
 
 // gapReportKind names a report in the audit log.
@@ -149,7 +151,7 @@ func gapReportOf(r sqlcgen.GapReport) (GapReport, error) {
 	}
 	return GapReport{
 		ID: r.ID, Reporter: r.Reporter, Kind: r.Kind, Title: r.Title, Details: details, CreatedAt: r.CreatedAt.Time(),
-		Repository: r.IssueRepository, IssueNumber: r.IssueNumber, IssueURL: r.IssueUrl, IssueError: r.IssueError,
+		Repository: r.IssueRepository, IssueNumber: r.IssueNumber, IssueURL: r.IssueUrl, IssueError: r.IssueError, SlackError: r.SlackError,
 	}, nil
 }
 
@@ -187,6 +189,54 @@ func (g *GapReports) Issued(ctx context.Context, id string, number int64, url st
 			return ErrConflict
 		}
 		return nil
+	})
+}
+
+// ToAnnounce lists at most limit reports created at or after since that
+// are not announced in Slack yet, oldest first, leaving out those whose
+// last try was at or after retryBefore and, with filedOnly, those not filed
+// as an issue yet.
+func (g *GapReports) ToAnnounce(ctx context.Context, since, retryBefore time.Time, filedOnly bool, limit int) ([]GapReport, error) {
+	var least int64
+	if filedOnly {
+		least = 1
+	}
+	rows, err := g.s.q.ListGapReportsToAnnounce(ctx, sqlcgen.ListGapReportsToAnnounceParams{
+		CreatedAt: dbtime.From(since), SlackTriedAt: nullTime(retryBefore), IssueNumber: least, Limit: int32(limit),
+	})
+	if err != nil {
+		return nil, err
+	}
+	out := make([]GapReport, 0, len(rows))
+	for _, r := range rows {
+		rep, err := gapReportOf(r)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, rep)
+	}
+	return out, nil
+}
+
+// Announced records that report id was announced in Slack at at; one
+// announced already is ErrConflict. Not audited.
+func (g *GapReports) Announced(ctx context.Context, id string, at time.Time) error {
+	return g.s.inTx(ctx, func(q *sqlcgen.Queries) error {
+		n, err := q.SetGapReportAnnounced(ctx, sqlcgen.SetGapReportAnnouncedParams{SlackPostedAt: nullTime(at), ID: id})
+		if err != nil {
+			return err
+		}
+		if n == 0 {
+			return ErrConflict
+		}
+		return nil
+	})
+}
+
+// AnnounceFailed records why announcing report id failed, at at. Not audited.
+func (g *GapReports) AnnounceFailed(ctx context.Context, id, why string, at time.Time) error {
+	return g.s.inTx(ctx, func(q *sqlcgen.Queries) error {
+		return q.SetGapReportAnnounceError(ctx, sqlcgen.SetGapReportAnnounceErrorParams{SlackError: why, SlackTriedAt: nullTime(at), ID: id})
 	})
 }
 
