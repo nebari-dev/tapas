@@ -7319,11 +7319,20 @@
         "additionalProperties": false,
         "properties": {
           "author": {
-            "description": "The identity name of the person who wrote it",
+            "description": "The identity name of the person who wrote it; empty for the facilitator",
             "type": "string"
           },
           "createdAt": {
             "format": "date-time",
+            "type": "string"
+          },
+          "role": {
+            "description": "Who wrote it",
+            "enum": [
+              "starter",
+              "invitee",
+              "facilitator"
+            ],
             "type": "string"
           },
           "seq": {
@@ -7338,6 +7347,7 @@
         "required": [
           "seq",
           "author",
+          "role",
           "text",
           "createdAt"
         ],
@@ -7372,6 +7382,26 @@
         },
         "required": [
           "text"
+        ],
+        "type": "object"
+      },
+      "TalkPosted": {
+        "additionalProperties": false,
+        "properties": {
+          "message": {
+            "$ref": "#/components/schemas/TalkMessage"
+          },
+          "note": {
+            "description": "Why the facilitator did not reply",
+            "type": "string"
+          },
+          "reply": {
+            "$ref": "#/components/schemas/TalkMessage",
+            "description": "The facilitator's reply; absent when AI is off or the model could not answer"
+          }
+        },
+        "required": [
+          "message"
         ],
         "type": "object"
       },
@@ -18739,7 +18769,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/TalkMessage"
+                  "$ref": "#/components/schemas/TalkPosted"
                 }
               }
             },

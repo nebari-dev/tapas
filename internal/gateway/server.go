@@ -462,7 +462,11 @@ func NewServer(cfg Config) *Server {
 	adminAPI.Register(api)
 	(&templates.API{DB: cfg.Store, Roles: cfg.Roles, Run: run, Idle: cfg.IdleStop}).Register(api)
 	mountConnectors(api, cfg)
-	(&talks.API{DB: cfg.Store, People: cfg.People, On: cfg.Talks, Now: cfg.Now}).Register(api)
+	talksAPI := &talks.API{DB: cfg.Store, People: cfg.People, On: cfg.Talks, Now: cfg.Now}
+	if cfg.AI != nil {
+		talksAPI.Facilitator = cfg.AI
+	}
+	talksAPI.Register(api)
 	(&calendar.API{Reader: calendarReader(cb), CallerOf: pageCaller(cfg.Roles), PublicURL: cfg.MCP.PublicURL, Now: cfg.Now}).Register(api)
 	chatAddr := cfg.AppAddr
 	if chatAddr == nil && cfg.Executor != nil {
