@@ -1216,7 +1216,7 @@ const chatHistory = [
     ],
     metadata: { model: CHAT_MODELS[0] },
   },
-  // A reply that deployed an app: its answer links to it, and the app gets a row with Open under the answer.
+  // A reply that deployed an app: its answer links to it, and the link is drawn as a button.
   { id: 'u2', role: 'user', parts: [{ type: 'text', text: 'Deploy it as Plot explorer' }] },
   {
     id: 'a2',

@@ -33,7 +33,7 @@ import { Reason, reasonOf, useChatApp, useListedTitle, useModelLimit } from './q
 import { ChatHeader } from './ChatHeader'
 import { setChatTitle, titleOf } from './shell'
 import { ToolNotice, markOf } from './ToolCall'
-import { ReplyApps } from './ReplyApps'
+import { useAppLinks } from './AppLink'
 import { type WorkPart, WorkSteps, isStep } from './WorkSteps'
 import { type SentFile, filePart, folderOf, imagesOf, pathOf, pathsOf } from './uploads'
 
@@ -215,8 +215,8 @@ function ReplyMark({ state, live }: { state: MarkState; live: boolean }) {
  * answered with, which pi did not wait for) comes last, in the order the
  * calls were made.
  *
- * Last, under a finished answer, come the apps the reply made or changed,
- * each with a button that opens it (ReplyApps).
+ * A link to one of the person's apps, in what pi says, is drawn as a
+ * button (useAppLinks).
  */
 function Parts({
   message,
@@ -234,6 +234,7 @@ function Parts({
   onFollowUp: (text: string) => void
 }) {
   const parts = message.parts
+  const appLinks = useAppLinks()
   const first = parts.findIndex(isStep)
   const last = parts.map((p) => isStep(p)).lastIndexOf(true)
   /** Whether pi waited on this call for the person's decision. */
@@ -263,7 +264,7 @@ function Parts({
   }
   const work = (b: number) => parts.filter((p, i): p is WorkPart => blockOf(i) === b && (isStep(p) || (within(p, i) && p.type === 'text' && p.text.trim() !== '')))
   const say = (text: string) => (
-    <MessageResponse className="reply-text" plugins={{ code: tapasCode }} linkSafety={links}>
+    <MessageResponse className="reply-text" plugins={{ code: tapasCode }} linkSafety={links} components={appLinks}>
       {text}
     </MessageResponse>
   )
@@ -294,7 +295,7 @@ function Parts({
             ) : (
               <div key={key} className="reply-line">
                 {i === markAt && <ReplyMark state={mark} live={live.current && first >= 0} />}
-                <MessageResponse className="reply-text" plugins={{ code: tapasCode }} linkSafety={links}>
+                <MessageResponse className="reply-text" plugins={{ code: tapasCode }} linkSafety={links} components={appLinks}>
                   {p.text}
                 </MessageResponse>
               </div>
@@ -322,7 +323,6 @@ function Parts({
         }
       })}
       {parts.map((p) => p.type === 'dynamic-tool' && !isHeld(p) && <ToolNotice key={p.toolCallId} part={p} onFollowUp={onFollowUp} />)}
-      {assistant && !streaming && <ReplyApps parts={parts} answer={parts.map((p, i) => (p.type === 'text' && !within(p, i) ? p.text : '')).join('\n')} />}
       {message.role === 'user' && <MessageFiles message={message} />}
     </>
   )

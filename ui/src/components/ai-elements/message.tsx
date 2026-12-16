@@ -318,7 +318,8 @@ export const MessageResponse = memo(
       {...props}
     />
   ),
-  (prevProps, nextProps) => prevProps.children === nextProps.children
+  // Drawn again for new text, or for a new way to draw its parts (the chat's links to the person's apps).
+  (prevProps, nextProps) => prevProps.children === nextProps.children && prevProps.components === nextProps.components
 );
 
 MessageResponse.displayName = "MessageResponse";
