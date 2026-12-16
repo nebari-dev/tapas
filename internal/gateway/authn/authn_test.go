@@ -614,7 +614,10 @@ func TestIsGapReportSendCleansThePath(t *testing.T) {
 			t.Errorf("POST %q is not sending a report", p)
 		}
 	}
-	for _, c := range [][2]string{{"GET", "/api/gaps"}, {"POST", "/api/gaps/status"}, {"POST", "/api/gaps/r1"}, {"POST", "/api/gap"}} {
+	if !authn.IsGapReportSend("PUT", "/api/gaps//files") {
+		t.Error("PUT /api/gaps//files is not sending a picture")
+	}
+	for _, c := range [][2]string{{"GET", "/api/gaps"}, {"POST", "/api/gaps/status"}, {"POST", "/api/gaps/r1"}, {"POST", "/api/gap"}, {"GET", "/api/gaps/files"}, {"PUT", "/api/gaps/r1/files"}} {
 		if authn.IsGapReportSend(c[0], c[1]) {
 			t.Errorf("%s %q is sending a report", c[0], c[1])
 		}

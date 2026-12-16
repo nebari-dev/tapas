@@ -981,10 +981,12 @@ func IsMemoryDelete(p string) bool {
 	return ok && id != "" && !strings.Contains(id, "/")
 }
 
-// IsGapReportSend is true for a POST to /api/gaps, after path.Clean: only
-// the person, signed in in the browser, sends a report (Report a gap).
+// IsGapReportSend is true for a POST to /api/gaps and a PUT to
+// /api/gaps/files, after path.Clean: only the person, signed in in the
+// browser, sends a report or a picture for one (Report a gap).
 func IsGapReportSend(method, p string) bool {
-	return method == http.MethodPost && path.Clean("/"+p) == "/api/gaps"
+	p = path.Clean("/" + p)
+	return (method == http.MethodPost && p == "/api/gaps") || (method == http.MethodPut && p == "/api/gaps/files")
 }
 
 // IsCalendarRead is true for /api/calendar/events, which only a signed-in

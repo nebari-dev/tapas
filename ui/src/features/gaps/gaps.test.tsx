@@ -65,6 +65,39 @@ describe('Report a gap', () => {
     expect(api.calls.find((c) => c.method === 'POST')?.body).toEqual({ kind: 'feature', title: 'Export to CSV', problem: 'I copy rows by hand', solution: 'A CSV button' })
   })
 
+  it('uploads screenshots as they are picked and sends them with the report', async () => {
+    const api = mockApi({
+      ...ON,
+      'PUT /api/gaps/files': [
+        { status: 201, body: { id: 'f1', name: 'one.png', contentType: 'image/png', size: 10 } },
+        { status: 201, body: { id: 'f2', name: 'two.png', contentType: 'image/png', size: 10 } },
+      ],
+      'POST /api/gaps': { status: 201, body: bug },
+      'GET /api/gaps/r1': { body: bug },
+    })
+    renderApp('/report?kind=bug')
+    const png = (name: string) => new File(['png'], name, { type: 'image/png' })
+    await userEvent.upload(await screen.findByLabelText('Screenshots'), [png('one.png'), png('two.png')])
+    expect(await screen.findByText('two.png')).toBeTruthy()
+    await userEvent.click(screen.getByRole('button', { name: 'Remove one.png' }))
+    await userEvent.type(screen.getByLabelText('Title'), 'Saving fails')
+    await userEvent.type(screen.getByLabelText('What happened'), 'An error')
+    await userEvent.type(screen.getByLabelText('What you expected'), 'Saved')
+    await userEvent.click(screen.getByRole('button', { name: 'Send report' }))
+    await waitFor(() => expect(location()).toBe('/reports/r1'))
+    expect(api.calls.filter((c) => c.method === 'PUT').map((c) => c.path)).toEqual(['/api/gaps/files?name=one.png', '/api/gaps/files?name=two.png'])
+    expect((api.calls.find((c) => c.method === 'POST')?.body as { files?: string[] }).files).toEqual(['f2'])
+  })
+
+  it('shows the screenshots and, to a reviewer, who sent the report', async () => {
+    const withFiles = { ...bug, files: [{ id: 'f1', name: 'one.png', contentType: 'image/png', size: 10 }], reporter: { username: 'alice', displayName: 'Alice', email: 'alice@example.com' } }
+    mockApi({ ...ON, 'GET /api/gaps/r1': { body: withFiles } })
+    renderApp('/reports/r1')
+    const img = await screen.findByRole('img', { name: 'one.png' })
+    expect(img.getAttribute('src')).toBe('/api/gaps/r1/files/f1')
+    expect(screen.getByText(/Alice \(alice@example.com\)/)).toBeTruthy()
+  })
+
   it("shows the server's words next to the field it refused", async () => {
     mockApi({
       ...ON,

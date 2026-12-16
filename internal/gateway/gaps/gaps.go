@@ -1,6 +1,8 @@
 // Package gaps serves "Report a gap": a person reports a bug or asks for a
-// feature from inside Tapas, and reads back the reports they sent. A report
-// is its reporter's own: nobody else lists or reads it here.
+// feature from inside Tapas, with screenshots, and reads back the reports
+// they sent. A report is read by its reporter and, in the browser only, by
+// platform admins and the reviewer groups (the team that works on it); each
+// read by someone else is audited. Each person lists only their own.
 package gaps
 
 import (
@@ -8,16 +10,24 @@ import (
 	"crypto/rand"
 	"errors"
 	"net/http"
+	"slices"
+	"strconv"
 	"strings"
 	"time"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/danielgtaylor/huma/v2"
 
+	"github.com/nebari-dev/javo/internal/authz"
+	"github.com/nebari-dev/javo/internal/config"
 	"github.com/nebari-dev/javo/internal/gateway/authn"
 	"github.com/nebari-dev/javo/internal/gateway/problem"
+	"github.com/nebari-dev/javo/internal/gateway/ratelimit"
+	"github.com/nebari-dev/javo/internal/model"
 	"github.com/nebari-dev/javo/internal/reasons"
 	"github.com/nebari-dev/javo/internal/store"
+	"github.com/nebari-dev/javo/internal/thumbnail"
 )
 
 // Route is where the report routes live.
@@ -36,6 +46,18 @@ const (
 	MaxText = 10000
 	// PerDay is the most reports one person may send in 24 hours.
 	PerDay = 20
+	// MaxFiles is the most pictures one report may have, and the most that
+	// may wait for one person's next report.
+	MaxFiles = 5
+	// MaxFileBytes caps one uploaded picture; MaxFileSide is the longest
+	// side it is kept at.
+	MaxFileBytes = 8 << 20
+	MaxFileSide  = 2560
+	// fileWait is how long an uploaded picture waits for a report before
+	// the next upload drops it.
+	fileWait = 24 * time.Hour
+	// maxFileName is the most bytes of a picture's name that are kept.
+	maxFileName = 200
 )
 
 // field is one text field of a kind of report.
@@ -65,6 +87,16 @@ type API struct {
 	// Off is gapReports.enabled false: the status says so and every other
 	// route answers 404.
 	Off bool
+	// Reviewers are the groups who read every report (gapReports.reviewers);
+	// Roles say who is a platform admin, who also does.
+	Reviewers config.RoleBinding
+	Roles     config.Roles
+	// People names a report's reporter to whoever reads it. Nil names no one.
+	People interface {
+		ByName(ctx context.Context, name string) (model.Person, error)
+	}
+	// Decodes bounds how many uploaded pictures are decoded at once.
+	Decodes *ratelimit.Concurrent
 	// Now is the clock; nil is time.Now.
 	Now func() time.Time
 }
@@ -85,6 +117,23 @@ type GapReport struct {
 	Problem  string `json:"problem,omitempty" doc:"Feature: the problem it solves (required)"`
 	Solution string `json:"solution,omitempty" doc:"Feature: the solution you propose"`
 	Context  string `json:"context,omitempty" doc:"Feature: anything else that helps"`
+	// Files are pictures the caller uploaded for this report.
+	Files []string `json:"files,omitempty" maxItems:"5" doc:"Ids of pictures you uploaded with PUT /api/gaps/files"`
+}
+
+// GapFileView is a picture attached to a report.
+type GapFileView struct {
+	ID          string `json:"id"`
+	Name        string `json:"name"`
+	ContentType string `json:"contentType" doc:"image/png or image/jpeg"`
+	Size        int64  `json:"size" doc:"Bytes"`
+}
+
+// GapPerson names a report's reporter.
+type GapPerson struct {
+	Username    string `json:"username"`
+	DisplayName string `json:"displayName,omitempty"`
+	Email       string `json:"email,omitempty"`
 }
 
 // GapReportView is a stored report as its reporter reads it.
@@ -99,6 +148,19 @@ type GapReportView struct {
 	Solution  string    `json:"solution,omitempty"`
 	Context   string    `json:"context,omitempty"`
 	CreatedAt time.Time `json:"createdAt"`
+	// Files and Reporter are on one report's answer, not in a list.
+	Files    []GapFileView `json:"files,omitempty"`
+	Reporter *GapPerson    `json:"reporter,omitempty"`
+}
+
+type fileInput struct {
+	ID   string `path:"id" doc:"The report's id"`
+	File string `path:"file" doc:"The picture's id"`
+}
+
+type uploadInput struct {
+	Name    string `query:"name" maxLength:"255" doc:"The picture's file name, for display"`
+	RawBody []byte `contentType:"image/png" doc:"A PNG or JPEG image, at most 8 MB and 16 megapixels"`
 }
 
 type idInput struct {
@@ -142,17 +204,22 @@ func (a *API) Register(api huma.API) {
 		if err != nil {
 			return nil, err
 		}
+		if len(r.Files) > MaxFiles {
+			return nil, problem.FieldError("files", reasons.MsgGapFilesTooMany, MaxFiles)
+		}
 		// The store keeps milliseconds: the answer says what a read gives back.
 		now := a.now().Truncate(time.Millisecond)
 		row := store.GapReport{ID: strings.ToLower(rand.Text()), Reporter: authn.User(ctx).ID, Kind: r.Kind, Title: r.Title,
 			Details: detailsOf(&r), CreatedAt: now}
-		switch err := a.DB.GapReports().Create(ctx, authn.Actor(ctx), row, PerDay, now.Add(-24*time.Hour)); {
+		switch err := a.DB.GapReports().Create(ctx, authn.Actor(ctx), row, PerDay, now.Add(-24*time.Hour), r.Files...); {
 		case errors.Is(err, store.ErrLimit):
 			return nil, problem.New(http.StatusTooManyRequests, reasons.Msg(reasons.MsgGapReportTooMany, PerDay))
+		case errors.Is(err, store.ErrNotFound):
+			return nil, problem.FieldError("files", reasons.MsgGapFileUnknown)
 		case err != nil:
 			return nil, problem.Internal("gap_report.create_failed", err)
 		}
-		return &struct{ Body GapReportView }{viewOf(row)}, nil
+		return a.full(ctx, row)
 	})
 
 	huma.Register(api, tagged(huma.Operation{
@@ -187,15 +254,183 @@ func (a *API) Register(api huma.API) {
 		if a.Off {
 			return nil, off()
 		}
-		r, err := a.DB.GapReports().Get(ctx, in.ID)
-		switch {
-		case errors.Is(err, store.ErrNotFound) || (err == nil && r.Reporter != authn.User(ctx).ID):
-			return nil, problem.New(http.StatusNotFound, reasons.Msg(reasons.MsgGapReportNotFound))
-		case err != nil:
-			return nil, problem.Internal("gap_report.get_failed", err)
+		r, err := a.readable(ctx, in.ID, "")
+		if err != nil {
+			return nil, err
 		}
-		return &struct{ Body GapReportView }{viewOf(r)}, nil
+		return a.full(ctx, r)
 	})
+
+	huma.Register(api, tagged(huma.Operation{
+		OperationID: "uploadGapFile", Method: http.MethodPut, Path: Route + "/files",
+		Summary: "Upload a picture for the report you are about to send (browser session only)",
+		Description: "The image is checked by its bytes, decoded and encoded again, and shrunk to at most " +
+			"2560 pixels on its longest side. It waits for your next report (its files) for a day; at most 5 wait at once.",
+		DefaultStatus: http.StatusCreated,
+		Security:      authn.SessionOnly,
+		Errors:        []int{http.StatusRequestEntityTooLarge, http.StatusUnprocessableEntity, http.StatusTooManyRequests, http.StatusServiceUnavailable},
+		MaxBodyBytes:  MaxFileBytes,
+	}), func(ctx context.Context, in *uploadInput) (*struct{ Body GapFileView }, error) {
+		if authn.NoTokens(ctx) != nil {
+			return nil, problem.New(http.StatusForbidden, reasons.Msg(reasons.MsgGapReportSessionOnly))
+		}
+		if a.Off {
+			return nil, off()
+		}
+		// Checked again when it is stored; here so a person at the cap does
+		// not spend the decode places everyone shares.
+		owner := authn.User(ctx).ID
+		switch n, err := a.DB.GapReports().Waiting(ctx, owner, a.now().Add(-fileWait)); {
+		case err != nil:
+			return nil, problem.Internal("gap_report.waiting_failed", err)
+		case n >= MaxFiles:
+			return nil, problem.New(http.StatusTooManyRequests, reasons.Msg(reasons.MsgGapFilesWaiting, MaxFiles))
+		}
+		release, ok := a.Decodes.Acquire("")
+		if !ok {
+			return nil, problem.New(http.StatusServiceUnavailable, reasons.Msg(reasons.MsgThumbnailBusy)).WithHeader("Retry-After", "2")
+		}
+		data, typ, err := thumbnail.Reencode(in.RawBody, MaxFileBytes, MaxFileSide)
+		release()
+		switch {
+		case errors.Is(err, thumbnail.ErrTooLarge):
+			return nil, problem.New(http.StatusRequestEntityTooLarge, reasons.Msg(reasons.MsgGapFileTooLarge))
+		case errors.Is(err, thumbnail.ErrUnsupported):
+			return nil, problem.New(http.StatusUnprocessableEntity, reasons.Msg(reasons.MsgThumbnailNotImage))
+		case err != nil:
+			return nil, problem.Internal("gap_report.encode_failed", err)
+		}
+		now := a.now().Truncate(time.Millisecond)
+		f := store.GapFile{ID: strings.ToLower(rand.Text()), Owner: owner, Name: fileName(in.Name), ContentType: typ, Data: data, CreatedAt: now}
+		switch err := a.DB.GapReports().AddFile(ctx, f, MaxFiles, now.Add(-fileWait)); {
+		case errors.Is(err, store.ErrLimit):
+			return nil, problem.New(http.StatusTooManyRequests, reasons.Msg(reasons.MsgGapFilesWaiting, MaxFiles))
+		case err != nil:
+			return nil, problem.Internal("gap_report.upload_failed", err)
+		}
+		return &struct{ Body GapFileView }{GapFileView{ID: f.ID, Name: f.Name, ContentType: typ, Size: int64(len(data))}}, nil
+	})
+
+	huma.Register(api, tagged(huma.Operation{
+		OperationID: "getGapFile", Method: http.MethodGet, Path: Route + "/{id}/files/{file}",
+		Summary: "A picture of a report, for whoever may read the report",
+		Responses: map[string]*huma.Response{"200": {
+			Description: "The picture",
+			Content: map[string]*huma.MediaType{
+				"image/png":  {Schema: &huma.Schema{Type: "string", Format: "binary"}},
+				"image/jpeg": {Schema: &huma.Schema{Type: "string", Format: "binary"}},
+			},
+		}},
+	}), func(ctx context.Context, in *fileInput) (*huma.StreamResponse, error) {
+		if err := authn.NoAppTokens(ctx); err != nil {
+			return nil, err
+		}
+		if a.Off {
+			return nil, off()
+		}
+		if _, err := a.readable(ctx, in.ID, in.File); err != nil {
+			return nil, err
+		}
+		f, err := a.DB.GapReports().File(ctx, in.ID, in.File)
+		switch {
+		case errors.Is(err, store.ErrNotFound):
+			return nil, problem.New(http.StatusNotFound, reasons.Msg(reasons.MsgGapFileNotFound))
+		case err != nil:
+			return nil, problem.Internal("gap_report.file_failed", err)
+		}
+		return &huma.StreamResponse{Body: func(hc huma.Context) {
+			// Always a PNG or JPEG the gateway encoded; the headers keep a
+			// browser from reading it as anything else.
+			hc.SetHeader("Content-Type", f.ContentType)
+			hc.SetHeader("X-Content-Type-Options", "nosniff")
+			hc.SetHeader("Content-Disposition", "inline")
+			hc.SetHeader("Content-Security-Policy", fileSandbox)
+			hc.SetHeader("Cross-Origin-Resource-Policy", "same-origin")
+			hc.SetHeader("Cache-Control", "private, no-store")
+			hc.SetHeader("Content-Length", strconv.Itoa(len(f.Data)))
+			hc.SetStatus(http.StatusOK)
+			_, _ = hc.BodyWriter().Write(f.Data)
+		}}, nil
+	})
+}
+
+// fileSandbox lets a picture be nothing but an image.
+const fileSandbox = "default-src 'none'; img-src 'self'; sandbox"
+
+// readable is report id when the caller may read it: its reporter, or, in
+// a browser session, a platform admin or a member of a reviewer group,
+// whose read is audited (file names the picture read, if any). Anyone else
+// is told it does not exist. Without its audit row nobody else reads it.
+func (a *API) readable(ctx context.Context, id, file string) (store.GapReport, error) {
+	notFound := problem.New(http.StatusNotFound, reasons.Msg(reasons.MsgGapReportNotFound))
+	r, err := a.DB.GapReports().Get(ctx, id)
+	switch {
+	case errors.Is(err, store.ErrNotFound):
+		return r, notFound
+	case err != nil:
+		return r, problem.Internal("gap_report.get_failed", err)
+	}
+	p := authn.User(ctx)
+	if r.Reporter == p.ID {
+		return r, nil
+	}
+	if authn.NoTokens(ctx) != nil || !a.reviewer(p) {
+		return r, notFound
+	}
+	if err := a.DB.GapReports().AuditRead(ctx, authn.Actor(ctx), r, file); err != nil {
+		return r, problem.Internal("gap_report.audit_failed", err)
+	}
+	return r, nil
+}
+
+// reviewer is a platform admin or a member of a reviewer group.
+func (a *API) reviewer(p authz.Principal) bool {
+	if slices.Contains(authz.RolesOf(p, a.Roles), authz.RolePlatformAdmin) {
+		return true
+	}
+	return !p.MemberOnly && slices.ContainsFunc(p.Groups, func(g string) bool { return slices.Contains(a.Reviewers.Groups, g) })
+}
+
+// full is r with its pictures and its reporter, as one report's answer.
+func (a *API) full(ctx context.Context, r store.GapReport) (*struct{ Body GapReportView }, error) {
+	v := viewOf(r)
+	files, err := a.DB.GapReports().Files(ctx, r.ID)
+	if err != nil {
+		return nil, problem.Internal("gap_report.files_failed", err)
+	}
+	v.Files = make([]GapFileView, 0, len(files))
+	for _, f := range files {
+		v.Files = append(v.Files, GapFileView{ID: f.ID, Name: f.Name, ContentType: f.ContentType, Size: f.Size})
+	}
+	if a.People != nil {
+		if p, err := a.People.ByName(ctx, r.Reporter); err == nil {
+			v.Reporter = &GapPerson{Username: p.Username, DisplayName: p.DisplayName, Email: p.Email}
+		}
+	}
+	return &struct{ Body GapReportView }{v}, nil
+}
+
+// fileName is the last part of name, without control or formatting
+// characters, at most maxFileName bytes; "screenshot" when nothing is left.
+func fileName(name string) string {
+	if i := strings.LastIndexAny(name, `/\`); i >= 0 {
+		name = name[i+1:]
+	}
+	name = strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) || unicode.Is(unicode.Cf, r) {
+			return -1
+		}
+		return r
+	}, name)
+	name = strings.TrimSpace(name)
+	for len(name) > maxFileName {
+		_, size := utf8.DecodeLastRuneInString(name)
+		name = name[:len(name)-size]
+	}
+	if name == "" {
+		return "screenshot"
+	}
+	return name
 }
 
 func (a *API) now() time.Time {

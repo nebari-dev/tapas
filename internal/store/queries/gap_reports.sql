@@ -9,3 +9,24 @@ SELECT * FROM gap_reports WHERE reporter = $1 ORDER BY created_at DESC, id DESC;
 
 -- name: CountGapReportsSince :one
 SELECT count(*) FROM gap_reports WHERE reporter = $1 AND created_at >= $2;
+
+-- name: DeleteStaleGapFiles :exec
+DELETE FROM gap_report_files WHERE owner = $1 AND report_id IS NULL AND created_at < $2;
+
+-- name: CountWaitingGapFiles :one
+SELECT count(*) FROM gap_report_files WHERE owner = $1 AND report_id IS NULL;
+
+-- name: InsertGapFile :exec
+INSERT INTO gap_report_files (id, owner, name, content_type, data, created_at) VALUES ($1, $2, $3, $4, $5, $6);
+
+-- name: TakeGapFile :execrows
+UPDATE gap_report_files SET report_id = $1 WHERE id = $2 AND owner = $3 AND report_id IS NULL;
+
+-- name: ListGapFiles :many
+SELECT id, name, content_type, CAST(length(data) AS BIGINT) AS size, created_at FROM gap_report_files WHERE report_id = $1 ORDER BY created_at, id;
+
+-- name: GetGapFile :one
+SELECT * FROM gap_report_files WHERE report_id = $1 AND id = $2;
+
+-- name: CountFreshWaitingGapFiles :one
+SELECT count(*) FROM gap_report_files WHERE owner = $1 AND report_id IS NULL AND created_at >= $2;

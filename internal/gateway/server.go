@@ -256,9 +256,9 @@ type Config struct {
 	// AgentModel as its owner while its template allows it (modelAccess)
 	// and its owner turned it on (App.ModelAccess).
 	AppModels bool
-	// GapReports is gapReports.enabled: people report bugs and ask for
+	// GapReports is the gapReports section: people report bugs and ask for
 	// features at /api/gaps. Off, those routes answer 404.
-	GapReports bool
+	GapReports config.GapReportsCfg
 	// Memories serves a person's memories at /api/memories; nil registers the
 	// routes with memory off, so they answer 404 and say so.
 	Memories *memories.API
@@ -431,6 +431,8 @@ func NewServer(cfg Config) *Server {
 	}
 	limits := cfg.API.Limits.WithDefaults()
 	logStreams := streams.New(limits.StreamsPerPerson)
+	// One bound on decoding uploaded pictures: app cards and report screenshots.
+	decodes := ratelimit.NewConcurrent(limits.ThumbnailDecodes)
 	run := workspace.Platform{Exposure: cfg.Exposure, PublicHost: cfg.PublicHost, PixiImage: cfg.PixiImage, LockAgents: cfg.LockAgents}
 	cb := newConnectorBroker(cfg)
 	jobsAPI := &jobs.API{DB: cfg.Store, Namespaces: nss, Rules: sz, Runs: cfg.Runs, Homes: cfg.Homes, Engines: cfg.Engines, Environments: envs, Streams: logStreams}
@@ -444,13 +446,13 @@ func NewServer(cfg Config) *Server {
 		Now: now, URLs: cfg.URLs, CodeHosts: cfg.CodeHosts, Trust: trust, AppModels: cfg.AppModels,
 		Plans: cfg.Plans, AI: cfg.AI, AIFeatures: cfg.AIFeatures, AIIncludeOwners: cfg.AIIncludeOwners,
 		People: cfg.People, Sharing: cfg.Sharing, StaleAfter: cfg.StaleAfter,
-		Streams: logStreams, ThumbnailDecodes: limits.ThumbnailDecodes, Agent: cfg.Agent, Limit: limitOf(pack),
+		Streams: logStreams, Decodes: decodes, Agent: cfg.Agent, Limit: limitOf(pack),
 		ExtraActions: slices.Concat(connectorActions(cb, cfg.Roles, agentTokensOf(cfg)),
 			jobActions(cb, cfg.Roles, jobsAPI, runsOnKubernetes(cfg.Runs), cfg.JobPlans, ratelimit.NewBuckets())),
 	})
 	ws.Register(api)
 	(&secrets.API{DB: cfg.Store, Roles: cfg.Roles}).Register(api)
-	(&gaps.API{DB: cfg.Store, Off: !cfg.GapReports, Now: now}).Register(api)
+	(&gaps.API{DB: cfg.Store, Off: !cfg.GapReports.Enabled, Reviewers: cfg.GapReports.Reviewers, Roles: cfg.Roles, People: cfg.People, Decodes: decodes, Now: now}).Register(api)
 	if cfg.Memories != nil {
 		cfg.Memories.Register(api)
 	} else {

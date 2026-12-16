@@ -32,10 +32,12 @@ type GapReports struct{ s *Store }
 func (s *Store) GapReports() *GapReports { return &GapReports{s} }
 
 // Create stores r unless its reporter already has max reports created at or
-// after since, which is ErrLimit. The count and the insert run under the
-// reporter's write lock, so two at once cannot both pass. It is audited as
-// gap_report.create.
-func (g *GapReports) Create(ctx context.Context, actor model.Actor, r GapReport, max int, since time.Time) error {
+// after since, which is ErrLimit. It takes the files named, which must be
+// the reporter's own and wait for a report, else nothing is stored and the
+// answer is ErrNotFound. The count and the writes run under the reporter's
+// write lock, so two at once cannot both pass. It is audited as
+// gap_report.create, with the number of files.
+func (g *GapReports) Create(ctx context.Context, actor model.Actor, r GapReport, max int, since time.Time, files ...string) error {
 	details := r.Details
 	if details == nil {
 		details = map[string]string{}
@@ -57,8 +59,17 @@ func (g *GapReports) Create(ctx context.Context, actor model.Actor, r GapReport,
 		}); err != nil {
 			return effect{}, err
 		}
+		for _, id := range files {
+			n, err := q.TakeGapFile(ctx, sqlcgen.TakeGapFileParams{ReportID: sql.NullString{String: r.ID, Valid: true}, ID: id, Owner: r.Reporter})
+			if err != nil {
+				return effect{}, err
+			}
+			if n != 1 {
+				return effect{}, ErrNotFound
+			}
+		}
 		return effect{audit: &auditRow{action: "gap_report.create", kind: gapReportKind, id: r.ID, owner: r.Reporter,
-			detail: map[string]string{"kind": r.Kind}}}, nil
+			detail: map[string]any{"kind": r.Kind, "files": len(files)}}}, nil
 	})
 }
 
@@ -97,4 +108,80 @@ func gapReportOf(r sqlcgen.GapReport) (GapReport, error) {
 		return GapReport{}, fmt.Errorf("decoding the details of gap report %s: %w", r.ID, err)
 	}
 	return GapReport{ID: r.ID, Reporter: r.Reporter, Kind: r.Kind, Title: r.Title, Details: details, CreatedAt: r.CreatedAt.Time()}, nil
+}
+
+// GapFile is a picture attached to a report. Data is nil in a list; Size
+// is its length in bytes.
+type GapFile struct {
+	ID, Owner, Name, ContentType string
+	Data                         []byte
+	Size                         int64
+	CreatedAt                    time.Time
+}
+
+// AddFile stores f to wait for its owner's next report. First it drops the
+// owner's waiting files created before staleBefore; then, when max still
+// wait, it is ErrLimit and nothing is stored. Not audited: the report that
+// takes the file is.
+func (g *GapReports) AddFile(ctx context.Context, f GapFile, max int, staleBefore time.Time) error {
+	return g.s.mutatePerson(ctx, model.Actor{}, f.Owner, func(q *sqlcgen.Queries) (effect, error) {
+		if err := q.DeleteStaleGapFiles(ctx, sqlcgen.DeleteStaleGapFilesParams{Owner: f.Owner, CreatedAt: dbtime.From(staleBefore)}); err != nil {
+			return effect{}, err
+		}
+		n, err := q.CountWaitingGapFiles(ctx, f.Owner)
+		if err != nil {
+			return effect{}, err
+		}
+		if n >= int64(max) {
+			return effect{}, ErrLimit
+		}
+		return effect{}, q.InsertGapFile(ctx, sqlcgen.InsertGapFileParams{
+			ID: f.ID, Owner: f.Owner, Name: f.Name, ContentType: f.ContentType, Data: f.Data, CreatedAt: dbtime.From(f.CreatedAt),
+		})
+	})
+}
+
+// Waiting is how many of owner's files created at or after staleBefore wait
+// for a report: what AddFile would count.
+func (g *GapReports) Waiting(ctx context.Context, owner string, staleBefore time.Time) (int, error) {
+	n, err := g.s.q.CountFreshWaitingGapFiles(ctx, sqlcgen.CountFreshWaitingGapFilesParams{Owner: owner, CreatedAt: dbtime.From(staleBefore)})
+	return int(n), err
+}
+
+// Files lists the report's files, oldest first, without their bytes.
+func (g *GapReports) Files(ctx context.Context, reportID string) ([]GapFile, error) {
+	rows, err := g.s.q.ListGapFiles(ctx, sql.NullString{String: reportID, Valid: true})
+	if err != nil {
+		return nil, err
+	}
+	out := make([]GapFile, 0, len(rows))
+	for _, r := range rows {
+		out = append(out, GapFile{ID: r.ID, Name: r.Name, ContentType: r.ContentType, Size: r.Size, CreatedAt: r.CreatedAt.Time()})
+	}
+	return out, nil
+}
+
+// File returns one file of the report with its bytes, or ErrNotFound.
+func (g *GapReports) File(ctx context.Context, reportID, id string) (GapFile, error) {
+	r, err := g.s.q.GetGapFile(ctx, sqlcgen.GetGapFileParams{ReportID: sql.NullString{String: reportID, Valid: true}, ID: id})
+	if errors.Is(err, sql.ErrNoRows) {
+		return GapFile{}, ErrNotFound
+	}
+	if err != nil {
+		return GapFile{}, err
+	}
+	return GapFile{ID: r.ID, Owner: r.Owner, Name: r.Name, ContentType: r.ContentType, Data: r.Data, Size: int64(len(r.Data)), CreatedAt: r.CreatedAt.Time()}, nil
+}
+
+// AuditRead records that actor, who is not its reporter, read the report,
+// or its picture file when file is set: audited as gap_report.read.
+// Nothing else is written.
+func (g *GapReports) AuditRead(ctx context.Context, actor model.Actor, r GapReport, file string) error {
+	var detail any
+	if file != "" {
+		detail = map[string]string{"file": file}
+	}
+	return g.s.mutate(ctx, actor, func(*sqlcgen.Queries) (effect, error) {
+		return effect{audit: &auditRow{action: "gap_report.read", kind: gapReportKind, id: r.ID, owner: r.Reporter, detail: detail}}, nil
+	})
 }

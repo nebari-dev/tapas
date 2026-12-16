@@ -999,8 +999,9 @@ type Config struct {
 	// Streams caps each person's followed logs (app and step logs here,
 	// job run logs in the jobs API: one Limit for both).
 	Streams *streams.Limit
-	// ThumbnailDecodes is how many pictures are decoded at once.
-	ThumbnailDecodes int
+	// Decodes bounds how many uploaded pictures are decoded at once, shared
+	// with Report a gap's screenshots.
+	Decodes *ratelimit.Concurrent
 	// Run fills in what each app runs; its Exposure is the one above.
 	Run workspace.Platform
 	// Trust says whether owners may let their coding agents act without asking.
@@ -1025,7 +1026,7 @@ func New(c Config) *Workspaces {
 		idle: c.IdleStop, engine: c.Diagnose,
 		envs: c.Environments,
 		nebi: c.NebiTokens, idToken: c.IDToken,
-		previews: c.PreviewsEnabled, thumbnails: c.Thumbnails, decodes: ratelimit.NewConcurrent(c.ThumbnailDecodes), previewsCap: min(cmp.Or(c.PreviewsMaxPerApp, model.MaxPreviewMax), model.MaxPreviewMax), now: c.Now, urls: c.URLs, hosts: c.CodeHosts,
+		previews: c.PreviewsEnabled, thumbnails: c.Thumbnails, decodes: c.Decodes, previewsCap: min(cmp.Or(c.PreviewsMaxPerApp, model.MaxPreviewMax), model.MaxPreviewMax), now: c.Now, urls: c.URLs, hosts: c.CodeHosts,
 		cfg: c,
 	}
 	ws.actions = actions.NewCatalog(slices.Concat(ws.appActions(), ws.secretActions(), c.ExtraActions)...)

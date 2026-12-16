@@ -73,3 +73,72 @@ func TestGapReportsCreateRefusesOverTheReportersLimit(t *testing.T) {
 		t.Errorf("the refused report was stored: %v", err)
 	}
 }
+
+func gapFile(id, owner string, at time.Time) store.GapFile {
+	return store.GapFile{ID: id, Owner: owner, Name: id + ".png", ContentType: "image/png", Data: []byte("png " + id), CreatedAt: at}
+}
+
+// A file waits, unattached, until its owner's report takes it; a report
+// takes only its reporter's own waiting files, and each once.
+func TestGapReportsTakeTheReportersWaitingFiles(t *testing.T) {
+	t.Parallel()
+	s := storetest.New(t)
+	at := time.Date(2026, 12, 15, 9, 0, 0, 0, time.UTC)
+	g := s.GapReports()
+	for _, f := range []store.GapFile{gapFile("f1", "alice", at), gapFile("f2", "alice", at), gapFile("fb", "bob", at)} {
+		if err := g.AddFile(ctx, f, 5, at.Add(-time.Hour)); err != nil {
+			t.Fatalf("AddFile(%s) = %v", f.ID, err)
+		}
+	}
+	actor := model.Actor{Person: "alice"}
+	if err := g.Create(ctx, actor, gapReport("r1", "alice", at), 10, at.Add(-time.Hour), "f1", "fb"); !errors.Is(err, store.ErrNotFound) {
+		t.Fatalf("a report taking bob's file = %v, want ErrNotFound", err)
+	}
+	if _, err := g.Get(ctx, "r1"); !errors.Is(err, store.ErrNotFound) {
+		t.Fatalf("the refused report was stored: %v", err)
+	}
+	if err := g.Create(ctx, actor, gapReport("r1", "alice", at), 10, at.Add(-time.Hour), "f1", "f2"); err != nil {
+		t.Fatal(err)
+	}
+	if err := g.Create(ctx, actor, gapReport("r2", "alice", at), 10, at.Add(-time.Hour), "f1"); !errors.Is(err, store.ErrNotFound) {
+		t.Fatalf("a second report taking f1 = %v, want ErrNotFound", err)
+	}
+	files, err := g.Files(ctx, "r1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(files) != 2 || files[0].ID != "f1" || files[1].ID != "f2" || files[0].Size != int64(len("png f1")) || files[0].Data != nil {
+		t.Fatalf("Files = %+v, want f1 and f2 without their bytes", files)
+	}
+	f, err := g.File(ctx, "r1", "f2")
+	if err != nil || string(f.Data) != "png f2" || f.ContentType != "image/png" {
+		t.Fatalf("File = %+v, %v", f, err)
+	}
+	if _, err := g.File(ctx, "r2", "f2"); !errors.Is(err, store.ErrNotFound) {
+		t.Fatalf("File of another report = %v, want ErrNotFound", err)
+	}
+}
+
+// A person holds at most max waiting files; those older than staleBefore
+// are dropped first, so a form left half done frees its place.
+func TestGapReportsAddFileCapsAndDropsStaleWaitingFiles(t *testing.T) {
+	t.Parallel()
+	s := storetest.New(t)
+	at := time.Date(2026, 12, 15, 9, 0, 0, 0, time.UTC)
+	g := s.GapReports()
+	if err := g.AddFile(ctx, gapFile("old", "alice", at.Add(-2*time.Hour)), 2, at.Add(-3*time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	if err := g.AddFile(ctx, gapFile("f1", "alice", at), 2, at.Add(-3*time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	if err := g.AddFile(ctx, gapFile("f2", "alice", at), 2, at.Add(-3*time.Hour)); !errors.Is(err, store.ErrLimit) {
+		t.Fatalf("a third waiting file = %v, want ErrLimit", err)
+	}
+	if err := g.AddFile(ctx, gapFile("f2", "alice", at), 2, at.Add(-time.Hour)); err != nil {
+		t.Fatalf("with the old one stale = %v", err)
+	}
+	if err := g.Create(ctx, model.Actor{Person: "alice"}, gapReport("r1", "alice", at), 10, at.Add(-time.Hour), "old"); !errors.Is(err, store.ErrNotFound) {
+		t.Fatalf("the dropped file was still there: %v", err)
+	}
+}

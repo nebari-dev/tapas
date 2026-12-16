@@ -27,6 +27,7 @@ export function ReportPage() {
           </div>
           <p className="sub">
             {KIND_LABEL[kindOf(r.kind)]}, sent {day(r.createdAt)}
+            {r.reporter && ` by ${r.reporter.displayName || r.reporter.username}${r.reporter.email ? ` (${r.reporter.email})` : ''}`}
           </p>
           <section className="section">
             <Card className="pad">
@@ -40,6 +41,18 @@ export function ReportPage() {
                     </div>
                   ))}
               </dl>
+              {(r.files ?? []).length > 0 && (
+                <div className="gap-shots">
+                  {(r.files ?? []).map((f) => {
+                    const src = `/api/gaps/${encodeURIComponent(r.id)}/files/${encodeURIComponent(f.id)}`
+                    return (
+                      <a key={f.id} href={src} target="_blank" rel="noreferrer">
+                        <img src={src} alt={f.name} loading="lazy" />
+                      </a>
+                    )
+                  })}
+                </div>
+              )}
             </Card>
           </section>
         </>

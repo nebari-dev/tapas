@@ -68,7 +68,13 @@ var formats = []format{
 // it encoded afresh in the same format, shrunk to fit MaxSide, with its
 // content type.
 func Normalize(in []byte) (out []byte, contentType string, err error) {
-	if len(in) > MaxBytes {
+	return Reencode(in, MaxBytes, MaxSide)
+}
+
+// Reencode is Normalize with other caps: in may be at most maxBytes, and
+// the image is shrunk to fit maxSide.
+func Reencode(in []byte, maxBytes, maxSide int) (out []byte, contentType string, err error) {
+	if len(in) > maxBytes {
 		return nil, "", ErrTooLarge
 	}
 	var f *format
@@ -94,7 +100,7 @@ func Normalize(in []byte) (out []byte, contentType string, err error) {
 	if err != nil {
 		return nil, "", ErrUnsupported
 	}
-	out, err = f.encode(fit(img, MaxSide))
+	out, err = f.encode(fit(img, maxSide))
 	if err != nil {
 		return nil, "", err
 	}

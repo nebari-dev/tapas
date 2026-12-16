@@ -594,6 +594,10 @@ func (c ChatCfg) StartsOnHome() bool { return c.StartOnHome == nil || *c.StartOn
 // /api/gaps answer 404 and the UI offers no form.
 type GapReportsCfg struct {
 	Enabled bool `json:"enabled"`
+	// Reviewers are the groups who read every report and its attachments
+	// (the team that works on them), besides platform admins. Each such
+	// read is audited.
+	Reviewers RoleBinding `json:"reviewers"`
 }
 
 // AgentsCfg configures coding-agent apps (templates of category agents).
