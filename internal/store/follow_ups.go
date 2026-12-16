@@ -38,6 +38,9 @@ type FollowUp struct {
 	CreatedAt time.Time
 	// DoneAt is when it was marked done; zero while open.
 	DoneAt time.Time
+	// NudgePlan is the stored id of the last plan that nudged the person
+	// about it; "" none.
+	NudgePlan string
 }
 
 // FollowUps is the follow_ups table. Not audited: an item changes nothing
@@ -115,6 +118,42 @@ func (f *FollowUps) Delete(ctx context.Context, person, id string) error {
 	})
 }
 
+// ListOverdue is at most limit open items, of every person, due before day
+// (YYYY-MM-DD) and not looked at for a nudge since since, soonest due first.
+func (f *FollowUps) ListOverdue(ctx context.Context, day string, since time.Time, limit int) ([]FollowUp, error) {
+	rows, err := f.s.q.ListOverdueFollowUps(ctx, sqlcgen.ListOverdueFollowUpsParams{
+		Due: day, NudgedAt: dbtime.NullTime{Time: dbtime.From(since), Valid: true}, Limit: int32(min(limit, 1000)),
+	})
+	if err != nil {
+		return nil, err
+	}
+	out := make([]FollowUp, 0, len(rows))
+	for _, r := range rows {
+		out = append(out, followUpOf(r))
+	}
+	return out, nil
+}
+
+// ClaimNudge takes item id for a nudge at at, only while it is open and was
+// not looked at since since; false when it was (another replica took it).
+func (f *FollowUps) ClaimNudge(ctx context.Context, id string, at, since time.Time) (bool, error) {
+	n, err := f.s.q.ClaimFollowUpNudge(ctx, sqlcgen.ClaimFollowUpNudgeParams{
+		NudgedAt: dbtime.NullTime{Time: dbtime.From(at), Valid: true}, ID: id,
+		NudgedAt_2: dbtime.NullTime{Time: dbtime.From(since), Valid: true},
+	})
+	return n > 0, err
+}
+
+// SetNudgePlan records plan, a stored plan id, as the one nudging about id.
+func (f *FollowUps) SetNudgePlan(ctx context.Context, id, plan string) error {
+	return f.s.q.SetFollowUpNudgePlan(ctx, sqlcgen.SetFollowUpNudgePlanParams{NudgePlan: plan, ID: id})
+}
+
+// PruneDone deletes the items, of every person, done before before.
+func (f *FollowUps) PruneDone(ctx context.Context, before time.Time) (int64, error) {
+	return f.s.q.PruneDoneFollowUps(ctx, dbtime.NullTime{Time: dbtime.From(before), Valid: true})
+}
+
 // DeleteFor removes all of person's items; none is fine.
 func (f *FollowUps) DeleteFor(ctx context.Context, person string) error {
 	return f.s.inTx(ctx, func(q *sqlcgen.Queries) error { return q.DeleteFollowUpsFor(ctx, person) })
@@ -124,6 +163,7 @@ func followUpOf(r sqlcgen.FollowUp) FollowUp {
 	return FollowUp{
 		ID: r.ID, Person: r.Person, Title: r.Title, Owner: r.Owner, Due: r.Due, Meeting: r.Meeting,
 		MeetingID: r.MeetingID, AddedBy: r.AddedBy, State: r.State, CreatedAt: r.CreatedAt.Time(), DoneAt: timeOf(r.DoneAt),
+		NudgePlan: r.NudgePlan,
 	}
 }
 

@@ -250,6 +250,8 @@ type FollowUp struct {
 	State     string
 	CreatedAt dbtime.Time
 	DoneAt    dbtime.NullTime
+	NudgedAt  dbtime.NullTime
+	NudgePlan string
 }
 
 type Group struct {

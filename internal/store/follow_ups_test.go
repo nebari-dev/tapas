@@ -141,3 +141,72 @@ func TestFollowUpsDeleteOnlyOwn(t *testing.T) {
 		t.Fatalf("List = %+v, %v; want f-2 only", got, err)
 	}
 }
+
+// Overdue items are open ones due before the day given and not looked at
+// for a nudge since the time given; one claim of an item wins.
+func TestFollowUpsOverdueAndClaim(t *testing.T) {
+	t.Parallel()
+	s := storetest.New(t)
+	for _, f := range []store.FollowUp{
+		followUp("alice", "f-late", "Late", "2026-12-18"),
+		followUp("alice", "f-today", "Today", "2026-12-20"),
+		followUp("bob", "f-done", "Done", "2026-12-01"),
+	} {
+		if err := s.FollowUps().Create(ctx, f); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := s.FollowUps().Done(ctx, "bob", "f-done", time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Date(2026, 12, 20, 9, 0, 0, 0, time.UTC)
+	since := now.Add(-72 * time.Hour)
+	got, err := s.FollowUps().ListOverdue(ctx, "2026-12-20", since, 10)
+	if err != nil || len(got) != 1 || got[0].ID != "f-late" {
+		t.Fatalf("ListOverdue = %+v, %v; want f-late", got, err)
+	}
+	for i, want := range []bool{true, false} {
+		if ok, err := s.FollowUps().ClaimNudge(ctx, "f-late", now, since); err != nil || ok != want {
+			t.Fatalf("claim %d = %v, %v; want %v", i, ok, err, want)
+		}
+	}
+	if got, _ := s.FollowUps().ListOverdue(ctx, "2026-12-20", since, 10); len(got) != 0 {
+		t.Fatalf("a claimed item is still listed: %+v", got)
+	}
+	if err := s.FollowUps().SetNudgePlan(ctx, "f-late", "p-1"); err != nil {
+		t.Fatal(err)
+	}
+	if f, err := s.FollowUps().Get(ctx, "alice", "f-late"); err != nil || f.NudgePlan != "p-1" {
+		t.Fatalf("Get = %+v, %v; want nudge plan p-1", f, err)
+	}
+}
+
+// Items done before the time given are pruned; open ones and ones done
+// since stay.
+func TestFollowUpsPruneDone(t *testing.T) {
+	t.Parallel()
+	s := storetest.New(t)
+	for _, f := range []store.FollowUp{followUp("alice", "f-old", "A", "2026-12-01"), followUp("alice", "f-new", "B", "2026-12-01"), followUp("alice", "f-open", "C", "2026-12-01")} {
+		if err := s.FollowUps().Create(ctx, f); err != nil {
+			t.Fatal(err)
+		}
+	}
+	cut := time.Date(2026, 12, 10, 0, 0, 0, 0, time.UTC)
+	if err := s.FollowUps().Done(ctx, "alice", "f-old", cut.Add(-time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.FollowUps().Done(ctx, "alice", "f-new", cut.Add(time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	if n, err := s.FollowUps().PruneDone(ctx, cut); err != nil || n != 1 {
+		t.Fatalf("PruneDone = %d, %v; want 1", n, err)
+	}
+	var ids []string
+	got, _ := s.FollowUps().List(ctx, "alice")
+	for _, f := range got {
+		ids = append(ids, f.ID)
+	}
+	if want := []string{"f-open", "f-new"}; !slices.Equal(ids, want) {
+		t.Fatalf("List = %v, want %v", ids, want)
+	}
+}

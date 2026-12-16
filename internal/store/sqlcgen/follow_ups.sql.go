@@ -11,6 +11,27 @@ import (
 	"github.com/nebari-dev/javo/internal/store/dbtime"
 )
 
+const claimFollowUpNudge = `-- name: ClaimFollowUpNudge :execrows
+UPDATE follow_ups SET nudged_at = $1
+WHERE id = $2 AND state = 'open' AND (nudged_at IS NULL OR nudged_at < $3)
+`
+
+type ClaimFollowUpNudgeParams struct {
+	NudgedAt   dbtime.NullTime
+	ID         string
+	NudgedAt_2 dbtime.NullTime
+}
+
+// Takes the item for a nudge at $1, only while it is open and was not
+// looked at since $2; no row means another replica took it first.
+func (q *Queries) ClaimFollowUpNudge(ctx context.Context, arg ClaimFollowUpNudgeParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, claimFollowUpNudge, arg.NudgedAt, arg.ID, arg.NudgedAt_2)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const countOpenFollowUps = `-- name: CountOpenFollowUps :one
 SELECT COUNT(*) FROM follow_ups WHERE person = $1 AND state = 'open'
 `
@@ -70,7 +91,7 @@ func (q *Queries) FinishFollowUp(ctx context.Context, arg FinishFollowUpParams) 
 }
 
 const getFollowUp = `-- name: GetFollowUp :one
-SELECT id, person, title, owner, due, meeting, meeting_id, added_by, state, created_at, done_at FROM follow_ups WHERE person = $1 AND id = $2
+SELECT id, person, title, owner, due, meeting, meeting_id, added_by, state, created_at, done_at, nudged_at, nudge_plan FROM follow_ups WHERE person = $1 AND id = $2
 `
 
 type GetFollowUpParams struct {
@@ -93,6 +114,8 @@ func (q *Queries) GetFollowUp(ctx context.Context, arg GetFollowUpParams) (Follo
 		&i.State,
 		&i.CreatedAt,
 		&i.DoneAt,
+		&i.NudgedAt,
+		&i.NudgePlan,
 	)
 	return i, err
 }
@@ -132,7 +155,7 @@ func (q *Queries) InsertFollowUp(ctx context.Context, arg InsertFollowUpParams) 
 }
 
 const listFollowUps = `-- name: ListFollowUps :many
-SELECT id, person, title, owner, due, meeting, meeting_id, added_by, state, created_at, done_at FROM follow_ups WHERE person = $1
+SELECT id, person, title, owner, due, meeting, meeting_id, added_by, state, created_at, done_at, nudged_at, nudge_plan FROM follow_ups WHERE person = $1
 ORDER BY CASE WHEN state = 'open' THEN 0 ELSE 1 END, due, created_at, id
 `
 
@@ -158,6 +181,8 @@ func (q *Queries) ListFollowUps(ctx context.Context, person string) ([]FollowUp,
 			&i.State,
 			&i.CreatedAt,
 			&i.DoneAt,
+			&i.NudgedAt,
+			&i.NudgePlan,
 		); err != nil {
 			return nil, err
 		}
@@ -170,4 +195,82 @@ func (q *Queries) ListFollowUps(ctx context.Context, person string) ([]FollowUp,
 		return nil, err
 	}
 	return items, nil
+}
+
+const listOverdueFollowUps = `-- name: ListOverdueFollowUps :many
+SELECT id, person, title, owner, due, meeting, meeting_id, added_by, state, created_at, done_at, nudged_at, nudge_plan FROM follow_ups
+WHERE state = 'open' AND due < $1 AND (nudged_at IS NULL OR nudged_at < $2)
+ORDER BY due, id
+LIMIT $3
+`
+
+type ListOverdueFollowUpsParams struct {
+	Due      string
+	NudgedAt dbtime.NullTime
+	Limit    int32
+}
+
+// Open items due before $1 (a YYYY-MM-DD date) not looked at for a nudge
+// since $2, soonest due first.
+func (q *Queries) ListOverdueFollowUps(ctx context.Context, arg ListOverdueFollowUpsParams) ([]FollowUp, error) {
+	rows, err := q.db.QueryContext(ctx, listOverdueFollowUps, arg.Due, arg.NudgedAt, arg.Limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []FollowUp
+	for rows.Next() {
+		var i FollowUp
+		if err := rows.Scan(
+			&i.ID,
+			&i.Person,
+			&i.Title,
+			&i.Owner,
+			&i.Due,
+			&i.Meeting,
+			&i.MeetingID,
+			&i.AddedBy,
+			&i.State,
+			&i.CreatedAt,
+			&i.DoneAt,
+			&i.NudgedAt,
+			&i.NudgePlan,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const pruneDoneFollowUps = `-- name: PruneDoneFollowUps :execrows
+DELETE FROM follow_ups WHERE state = 'done' AND done_at < $1
+`
+
+func (q *Queries) PruneDoneFollowUps(ctx context.Context, doneAt dbtime.NullTime) (int64, error) {
+	result, err := q.db.ExecContext(ctx, pruneDoneFollowUps, doneAt)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const setFollowUpNudgePlan = `-- name: SetFollowUpNudgePlan :exec
+UPDATE follow_ups SET nudge_plan = $1 WHERE id = $2
+`
+
+type SetFollowUpNudgePlanParams struct {
+	NudgePlan string
+	ID        string
+}
+
+func (q *Queries) SetFollowUpNudgePlan(ctx context.Context, arg SetFollowUpNudgePlanParams) error {
+	_, err := q.db.ExecContext(ctx, setFollowUpNudgePlan, arg.NudgePlan, arg.ID)
+	return err
 }

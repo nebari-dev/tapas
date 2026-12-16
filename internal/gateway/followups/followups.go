@@ -16,6 +16,7 @@ import (
 
 	"github.com/nebari-dev/javo/internal/gateway/authn"
 	"github.com/nebari-dev/javo/internal/gateway/problem"
+	"github.com/nebari-dev/javo/internal/plans"
 	"github.com/nebari-dev/javo/internal/reasons"
 	"github.com/nebari-dev/javo/internal/store"
 )
@@ -28,7 +29,10 @@ const dateLayout = time.DateOnly
 // API is the follow-up routes. With Enabled false (followUps.enabled off)
 // every route answers 404 and says so.
 type API struct {
-	DB      *store.Store
+	DB *store.Store
+	// Plans is where an item's nudge waits; marking the item done
+	// withdraws it.
+	Plans   *plans.Service
 	Enabled bool
 	Now     func() time.Time
 }
@@ -146,6 +150,9 @@ func (a *API) Register(api huma.API) {
 		}
 		person := authn.User(ctx).ID
 		err := a.DB.FollowUps().Done(ctx, person, in.ID, a.now())
+		if err == nil {
+			a.withdrawNudge(ctx, person, in.ID)
+		}
 		if errors.Is(err, store.ErrNotFound) {
 			return nil, problem.New(http.StatusNotFound, reasons.Msg(reasons.MsgFollowUpNotFound))
 		}
@@ -167,7 +174,9 @@ func (a *API) Register(api huma.API) {
 		if err := a.personOnly(ctx); err != nil {
 			return nil, err
 		}
-		err := a.DB.FollowUps().Delete(ctx, authn.User(ctx).ID, in.ID)
+		person := authn.User(ctx).ID
+		a.withdrawNudge(ctx, person, in.ID)
+		err := a.DB.FollowUps().Delete(ctx, person, in.ID)
 		if errors.Is(err, store.ErrNotFound) {
 			return nil, problem.New(http.StatusNotFound, reasons.Msg(reasons.MsgFollowUpNotFound))
 		}
@@ -189,6 +198,16 @@ func (a *API) personOnly(ctx context.Context) error {
 		return problem.New(http.StatusForbidden, reasons.Msg(reasons.MsgFollowUpsListPersonOnly))
 	}
 	return nil
+}
+
+// withdrawNudge takes the nudge about person's item id out of their queue,
+// when one waits.
+func (a *API) withdrawNudge(ctx context.Context, person, id string) {
+	f, err := a.DB.FollowUps().Get(ctx, person, id)
+	if err != nil || f.NudgePlan == "" || a.Plans == nil {
+		return
+	}
+	withdraw(ctx, a.Plans, person, f.NudgePlan)
 }
 
 func (a *API) now() time.Time {
