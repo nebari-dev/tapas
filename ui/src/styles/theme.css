@@ -6,9 +6,9 @@
   --font-display:'Inter Tight','Inter',-apple-system,BlinkMacSystemFont,sans-serif;
   /* Type scale: the only place font sizes are set. The kit's text styles: Caption/S and Overline 11, Caption/M and Label/S 12,
      Body/M and Label/M 13, Body/L, Label/L and Heading/S 14, Heading/M 15 (--fs-heading), Heading/L 22, Display 26.
-     The Hub screens add 16 for row and card titles, 24 for Home's "Today" (Heading/XL), 32 for large titles, 36 for page headings
+     The Hub screens add 16 for row and card titles, 20 for the title of an empty page, 24 for Home's "Today" (Heading/XL), 32 for large titles, 36 for page headings
      and 64 for the greetings (Display/L): the chat's "How can I help?" and Home's "Good morning". */
-  --fs-3xs:11px; --fs-2xs:12px; --fs-xs:13px; --fs-sm:14px; --fs-heading:15px; --fs-md:16px; --fs-lg:22px; --fs-section:24px; --fs-xl:26px; --fs-2xl:32px; --fs-display:36px; --fs-hero:64px;
+  --fs-3xs:11px; --fs-2xs:12px; --fs-xs:13px; --fs-sm:14px; --fs-heading:15px; --fs-md:16px; --fs-title:20px; --fs-lg:22px; --fs-section:24px; --fs-xl:26px; --fs-2xl:32px; --fs-display:36px; --fs-hero:64px;
   /* Button sizes: the only place they are set. The kit's Button M is 36px tall with 12px sides, S is 28px with 8px sides. */
   --btn-h:36px; --btn-px:12px; --btn-min-w:64px; --btn-h-sm:28px; --btn-px-sm:8px; --btn-min-w-sm:48px;
   --font-mono:'Fira Code',ui-monospace,Menlo,monospace;
