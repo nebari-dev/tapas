@@ -15,7 +15,7 @@ A follow-up is a piece of work a meeting left someone to do, such as "open the P
 
 Ask pi in the chat to keep track of the work a meeting left, and it adds each piece to your list. Any agent with API access can add to your list the same way, and each item records which app, job or token added it. No app or job can read your list back, mark an item done or remove one, not even an agent you trust: an app may be shared, and the people it is shared with would otherwise see your meetings.
 
-Messages and emails about a meeting are not follow-ups. When pi drafts one, it sends it through the connector, so it waits in **Approvals** like any other change until you approve it.
+Messages and emails about a meeting are not follow-ups. When pi drafts one, it sends it through the connector, so it waits in **Approvals** like any other change until you approve it. With two or more routine requests waiting (connector calls not marked as impossible to undo, and follow-up questions), **Approve N routine requests** at the top of Approvals lists them with what each one sends and, once you confirm, approves each one in turn; a request that arrives while the list is open is not added to it. A message or email approved this way is sent as shown and cannot be called back. Anything else, such as giving an app a secret or a call that cannot be undone, is still decided on its own card.
 
 ## When one is overdue
 
