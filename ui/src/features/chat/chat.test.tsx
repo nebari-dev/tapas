@@ -485,7 +485,8 @@ describe('The chat at /chat', () => {
     renderApp(`/chat/${CONV}`)
     expect(await screen.findByText('One file: app.py.')).toBeTruthy()
     expect((await log()).getByText('What is in this folder?')).toBeTruthy()
-    expect(screen.getByRole('button', { name: 'Copy' })).toBeTruthy()
+    // A reply has no Copy under it.
+    expect(screen.queryByRole('button', { name: 'Copy' })).toBeNull()
     expect(screen.queryByText('never shown')).toBeNull()
     // The reasoning and the tool call are one closed block, which says what was done.
     const work = screen.getByRole('button', { name: 'Thought and ran a command' })
@@ -530,7 +531,8 @@ describe('The chat at /chat', () => {
     expect(works).toHaveLength(1)
     expect(works[0].compareDocumentPosition(text) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     await userEvent.click(works[0])
-    expect(screen.getAllByRole('button', { name: /Thought\s*, done/ })).toHaveLength(2)
+    // Both times pi reasoned are one line.
+    expect(screen.getAllByRole('button', { name: /Thought\s*, done/ })).toHaveLength(1)
     await userEvent.click(screen.getByRole('button', { name: /Wrote app\.py/ }))
     expect((await screen.findByRole('region', { name: 'Contents of app.py' })).textContent).toContain('print("hi")')
   })
@@ -687,12 +689,12 @@ describe('The chat at /chat', () => {
     await userEvent.type(await composer(), 'Make an app{Enter}')
     await waitFor(() => expect(go).toBeTruthy())
     send({ type: 'start', messageId: 'm1' }, { type: 'start-step' }, { type: 'reasoning-start', id: 'r1' }, { type: 'reasoning-delta', id: 'r1', delta: 'Write the file first.' })
-    // Working: the block is open, and the step running now shows what pi writes.
+    // Working: the block is open, and the step running now is the box alone: "Thinking" once, with no line over it.
     const work = await screen.findByRole('button', { name: 'Working…' })
     expect(work.getAttribute('aria-expanded')).toBe('true')
-    await waitFor(() => expect(document.querySelector('.work-live-stream')?.textContent).toContain('Write the file first.'))
-    // The step running now is the box alone: "Thinking" once, with no line over it.
-    expect(document.querySelector('.work-live-title')?.textContent).toBe('Thinking, running')
+    await waitFor(() => expect(document.querySelector('.work-live-title')?.textContent).toBe('Thinking, running'))
+    // What pi thinks is not written out as it thinks it.
+    expect(document.querySelector('.work-live-stream')?.textContent).not.toContain('Write the file first.')
     expect(screen.queryByRole('button', { name: /Thinking/ })).toBeNull()
     send(
       { type: 'reasoning-end', id: 'r1' },

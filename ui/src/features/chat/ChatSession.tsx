@@ -6,7 +6,6 @@ import { useChat } from '@ai-sdk/react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { DefaultChatTransport, type UIMessage } from 'ai'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { COPIED_MS } from '../../components/CopyButton'
 import { ExternalLink, FileText } from 'lucide-react'
 import { Link } from 'react-router'
 import type { LinkSafetyConfig, LinkSafetyModalProps } from 'streamdown'
@@ -33,6 +32,7 @@ import { Reason, reasonOf, useChatApp, useListedTitle, useModelLimit } from './q
 import { ChatHeader } from './ChatHeader'
 import { setChatTitle, titleOf } from './shell'
 import { ToolNotice, markOf } from './ToolCall'
+import { ReplyApps, useReplyApps, withoutLinks } from './ReplyApps'
 import { type WorkPart, WorkSteps, isStep } from './WorkSteps'
 import { type SentFile, filePart, folderOf, imagesOf, pathOf, pathsOf } from './uploads'
 
@@ -213,6 +213,10 @@ function ReplyMark({ state, live }: { state: MarkState; live: boolean }) {
  * the person (a policy notice, or the card of a change the call was only
  * answered with, which pi did not wait for) comes last, in the order the
  * calls were made.
+ *
+ * Last, under a finished answer, come the apps the reply made or changed,
+ * each a card with a button that opens it, and the answer is drawn without
+ * its links to them (ReplyApps).
  */
 function Parts({
   message,
@@ -276,6 +280,8 @@ function Parts({
   const markAt = streaming ? (saidWithin ? -1 : saidAt) : answerAt
   const markInBlock = streaming ? saidAt < 0 || saidWithin : answerAt < 0
   const mark: MarkState = streaming ? 'thinking' : 'done'
+  const isAnswer = (p: UIMessage['parts'][number], i: number) => assistant && p.type === 'text' && !within(p, i)
+  const apps = useReplyApps(parts, parts.map((p, i) => (isAnswer(p, i) && p.type === 'text' ? p.text : '')).join('\n'), !streaming)
   return (
     <>
       {parts.map((p, i) => {
@@ -291,7 +297,7 @@ function Parts({
               <div key={key} className="reply-line">
                 {i === markAt && <ReplyMark state={mark} live={live.current && first >= 0} />}
                 <MessageResponse className="reply-text" plugins={{ code: tapasCode }} linkSafety={links}>
-                  {p.text}
+                  {apps.length > 0 ? withoutLinks(p.text, apps) : p.text}
                 </MessageResponse>
               </div>
             )
@@ -318,30 +324,9 @@ function Parts({
         }
       })}
       {parts.map((p) => p.type === 'dynamic-tool' && !isHeld(p) && <ToolNotice key={p.toolCallId} part={p} onFollowUp={onFollowUp} />)}
+      <ReplyApps apps={apps} />
       {message.role === 'user' && <MessageFiles message={message} />}
     </>
-  )
-}
-
-/** Under a finished reply: Copy, which copies its text and says "Copied" for a moment. */
-function ReplyActions({ message }: { message: UIMessage }) {
-  const [copied, setCopied] = useState(false)
-  useEffect(() => {
-    if (!copied) return
-    const t = setTimeout(() => setCopied(false), COPIED_MS)
-    return () => clearTimeout(t)
-  }, [copied])
-  const text = textOf(message)
-  if (!text) return null
-  return (
-    <div className="reply-actions">
-      <button type="button" className="reply-action" onClick={() => void navigator.clipboard?.writeText(text).then(() => setCopied(true))}>
-        {copied ? 'Copied' : 'Copy'}
-      </button>
-      <span role="status" className="sr-only">
-        {copied ? 'Copied' : ''}
-      </span>
-    </div>
   )
 }
 
@@ -603,7 +588,6 @@ export default function ChatSession({ id, first, onControls }: Props) {
                     <Parts message={m} streaming={streaming && m === last} newest={m === last} links={links} onFollowUp={controls.current.send} />
                   </MessageContent>
                   {said && <MemoryNote said={said} live={!saved.current.has(m.id)} replied={!(m === lastAsked && (streaming || m.id.startsWith('pending-')))} />}
-                  {m.role === 'assistant' && !(streaming && m === last) && <ReplyActions message={m} />}
                 </Message>
               )
             })}
