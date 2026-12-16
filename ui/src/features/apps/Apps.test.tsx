@@ -137,7 +137,7 @@ describe('Apps', () => {
     await screen.findByRole('heading', { name: 'No apps yet' })
     const controls = screen.queryAllByRole('button', { name: 'New app' })
     expect(controls).toHaveLength(1)
-    expect(controls[0].closest('.page-head')).toBeTruthy()
+    expect(controls[0].closest('.page-top')).toBeTruthy()
   })
 
   it('shows an empty state that leads to creating the first app', async () => {
