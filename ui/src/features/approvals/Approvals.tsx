@@ -2,6 +2,7 @@ import { CircleAlert, CircleCheck, Power, ShieldCheck } from 'lucide-react'
 import { Card } from '../../components/Card'
 import { problemText } from '../../lib/http'
 import { ApprovalCard } from './ApprovalCard'
+import { FollowUps } from './FollowUps'
 import { Chips, useToast } from './parts'
 import { useInbox } from './useInbox'
 
@@ -59,6 +60,7 @@ export function Approvals() {
           <ApprovalCard key={p.id} plan={p} onDecided={onDecided} toast={toast.show} />
         ))}
       </div>
+      <FollowUps />
       {toast.node}
     </>
   )

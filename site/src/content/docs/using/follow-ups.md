@@ -7,6 +7,10 @@ sidebar:
 
 A follow-up is a piece of work a meeting left someone to do, such as "open the PR for the parser" or "write the design doc". Each one has a title, an owner (a name or an address, not necessarily someone on Tapas), a due date and the meeting it came from. Your list is yours alone. Your administrator turns follow-ups on for the install (`followUps.enabled`); until then they are not there.
 
+## Your list
+
+**Approvals** lists your open follow-ups under the requests waiting for you: each with its owner, its due date (marked **Overdue** once it has passed), the meeting it came from and what added it. **Done** marks one done and the bin removes it.
+
 ## Adding follow-ups
 
 Ask pi in the chat to keep track of the work a meeting left, and it adds each piece to your list. Any agent with API access can add to your list the same way, and each item records which app, job or token added it. No app or job can read your list back, mark an item done or remove one, not even an agent you trust: an app may be shared, and the people it is shared with would otherwise see your meetings.
