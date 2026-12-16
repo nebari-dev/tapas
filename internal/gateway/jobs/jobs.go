@@ -531,6 +531,15 @@ type newJob struct {
 // checkCreate is every check createFor makes of u creating a job from b,
 // and the job it would create; it writes nothing.
 func (s *API) checkCreate(ctx context.Context, u authz.Principal, b *jobBody) (*newJob, error) {
+	return s.checkCreateWith(ctx, u, b, s.fill)
+}
+
+// filler turns a create's body into the job's spec and template, with
+// every check of them.
+type filler func(context.Context, authz.Principal, *jobBody) (model.JobSpec, *model.Template, error)
+
+// checkCreateWith is checkCreate with fill making the spec.
+func (s *API) checkCreateWith(ctx context.Context, u authz.Principal, b *jobBody, fill filler) (*newJob, error) {
 	if d := authz.Decide(u, authz.RolesOf(u, s.Roles), authz.ActCreateJob, authz.Object{}); !d.Allowed {
 		return nil, problem.New(http.StatusForbidden, reasons.Msg(d.Code))
 	}
@@ -549,7 +558,7 @@ func (s *API) checkCreate(ctx context.Context, u authz.Principal, b *jobBody) (*
 		// The controller makes it right after the person's first sign-in.
 		return nil, problem.Reason(http.StatusServiceUnavailable, reasons.NamespacePending).WithHeader("Retry-After", "2")
 	}
-	spec, tpl, err := s.fill(ctx, u, b)
+	spec, tpl, err := fill(ctx, u, b)
 	if err != nil {
 		return nil, err
 	}
@@ -597,6 +606,70 @@ func (s *API) createError(err error, b *jobBody) error {
 	}
 	return s.saveError(err, b)
 }
+
+// InstallSpec checks spec, a workflow version's, as the spec of a job the
+// caller would run: the template is one they may use, gives runs no API
+// token, runs the spec's engine, and the spec keeps within it (the checks
+// the form's spec gets).
+// It answers the spec to store.
+func (s *API) InstallSpec(ctx context.Context, spec model.JobSpec) (model.JobSpec, *model.Template, error) {
+	tpl, err := templates.Usable(ctx, s.DB.Templates(), s.Roles, authn.User(ctx), spec.Template)
+	if err != nil {
+		return model.JobSpec{}, nil, err
+	}
+	// Someone else's code never gets a token that acts as the caller
+	// through the whole API.
+	if model.DefaultAPIAccess(tpl) != model.APIAccessNone {
+		return model.JobSpec{}, nil, problem.New(http.StatusUnprocessableEntity, reasons.Msg(reasons.MsgWorkflowAPIToken, tpl.Name))
+	}
+	if _, ok := s.engine(spec.Engine); !ok {
+		return model.JobSpec{}, nil, problem.FieldError("engine", reasons.MsgEngineNotInTemplate, tpl.Name, spec.Engine)
+	}
+	if err := jobs.ValidateFor(tpl, &spec); err != nil {
+		return model.JobSpec{}, nil, buildError(err, &spec)
+	}
+	return spec, tpl, nil
+}
+
+// CreateInstalled makes the caller's copy of a workflow version: a job of
+// theirs named after displayName that runs spec (checked by InstallSpec),
+// with the default size, no variables, no environment and no connector
+// grant, marked as installed from inst. place runs after every check and
+// before the job is stored, to put the job's file in the caller's home and
+// set its path; an error from it stores nothing.
+func (s *API) CreateInstalled(ctx context.Context, displayName string, spec model.JobSpec, inst model.JobInstalled,
+	place func(*model.Job) error) (JobDetail, error) {
+	u := authn.User(ctx)
+	b := &jobBody{DisplayName: displayName}
+	n, err := s.checkCreateWith(ctx, u, b, func(ctx context.Context, _ authz.Principal, _ *jobBody) (model.JobSpec, *model.Template, error) {
+		checked, tpl, err := s.InstallSpec(ctx, spec)
+		checked.DisplayName = displayName
+		return checked, tpl, err
+	})
+	if err != nil {
+		return JobDetail{}, err
+	}
+	if err := place(n.job); err != nil {
+		return JobDetail{}, err
+	}
+	created, err := s.DB.Jobs().CreateWith(ctx, authn.Actor(ctx), n.job, store.JobExtras{Installed: &inst})
+	if err := s.createError(err, b); err != nil {
+		return JobDetail{}, err
+	}
+	return s.Detail(ctx, &created)
+}
+
+// Detail is the job with its runs, as the job routes answer it.
+func (s *API) Detail(ctx context.Context, job *model.Job) (JobDetail, error) {
+	out, err := s.detail(ctx, job)
+	if err != nil {
+		return JobDetail{}, err
+	}
+	return out.Body, nil
+}
+
+// SaveError is the answer to a job write the store refused.
+func (s *API) SaveError(err error) error { return s.saveError(err, &jobBody{}) }
 
 // startSample makes the template's sample command job, run on demand. Its
 // name is the sample's title, then "<title> 2" and so on, unique per user.

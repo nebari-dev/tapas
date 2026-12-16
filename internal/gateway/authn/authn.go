@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"net/netip"
 	"path"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -1048,21 +1049,28 @@ func IsAILimitsAdmin(p string) bool {
 	return p == AILimitsAdminRoute || strings.HasPrefix(p, AILimitsAdminRoute+"/")
 }
 
-// IsWorkflowChange is true for publishing a job as a workflow,
-// POST /api/jobs/<name>/publish, which only a person signed in in the
-// browser may do: sharing their code with colleagues is their own choice,
-// never a token's. The path is cleaned first, as IsPlanDecision does;
-// OpenAPI path templates ({name}) match too.
+// IsWorkflowChange is true for publishing a job as a workflow
+// (/api/jobs/<name>/publish), installing a copy of one
+// (/api/workflows/<id>/install) and moving a copy to another version
+// (/api/jobs/<name>/workflow-version), which only a person signed in in the
+// browser may do: sharing their code, and running someone else's as
+// themselves, is their own choice, never a token's. The path is cleaned
+// first, as IsPlanDecision does; OpenAPI path templates ({name}) match too.
+// A read (GET or HEAD) is not a change.
 func IsWorkflowChange(method, p string) bool {
 	if method == http.MethodGet || method == http.MethodHead {
 		return false
 	}
-	rest, ok := strings.CutPrefix(path.Clean("/"+p), "/api/jobs/")
-	if !ok {
-		return false
+	p = path.Clean("/" + p)
+	for prefix, verbs := range map[string][]string{"/api/jobs/": {"publish", "workflow-version"}, "/api/workflows/": {"install"}} {
+		rest, ok := strings.CutPrefix(p, prefix)
+		if !ok {
+			continue
+		}
+		name, verb, ok := strings.Cut(rest, "/")
+		return ok && name != "" && slices.Contains(verbs, verb)
 	}
-	name, verb, ok := strings.Cut(rest, "/")
-	return ok && name != "" && verb == "publish"
+	return false
 }
 
 // IsJobConnectorsChange is true for a write to a job's call list,
