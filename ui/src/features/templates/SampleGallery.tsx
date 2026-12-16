@@ -54,7 +54,7 @@ export function SampleGallery({ templates }: { templates: Template[] }) {
 
   const rest = list.slice(SHOWN)
   return (
-    <section className="section" aria-labelledby={headId}>
+    <section className="section quiet" aria-labelledby={headId}>
       <div className="section-head">
         <PartTitle part="samples" id={headId}>
           Try a sample

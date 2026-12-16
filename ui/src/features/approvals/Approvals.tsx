@@ -7,6 +7,9 @@ import { Together } from './Together'
 import { Chips, useToast } from './parts'
 import { useInbox } from './useInbox'
 
+/** What the page is for, while nothing waits on it. */
+const ABOUT = 'What agents want to do with your apps, jobs and secrets. Nothing happens until you decide.'
+
 /** "2 requests need your decision. ..."; once every one shown is decided, says so. */
 function helper(waiting: number): string {
   if (waiting === 0) return 'All decided. Nothing else needs you.'
@@ -17,7 +20,7 @@ function helper(waiting: number): string {
 /** Nothing waits: what lands here, and the chips each request carries. */
 function Empty() {
   return (
-    <Card className="rq-empty">
+    <div className="rq-empty">
       <span className="agent" aria-hidden="true">
         <ShieldCheck size={22} />
       </span>
@@ -34,7 +37,7 @@ function Empty() {
           ]}
         />
       </div>
-    </Card>
+    </div>
   )
 }
 
@@ -44,10 +47,14 @@ export function Approvals() {
   const toast = useToast()
   return (
     <>
-      <h1>Approvals</h1>
-      {plans.length > 0 && <p className="sub">{helper(waiting)}</p>}
-      <Together plans={plans} onDecided={onDecided} />
-      <div className="section rq-stack">
+      <div className="page-top">
+        <div>
+          <h1>Approvals</h1>
+          <p>{plans.length > 0 ? helper(waiting) : ABOUT}</p>
+        </div>
+        <Together plans={plans} onDecided={onDecided} />
+      </div>
+      <div className="section quiet rq-stack">
         {q.isError && <Card className="empty">{problemText(q.error)}</Card>}
         {q.isPending && <div className="muted">Loading</div>}
         {q.isSuccess && plans.length === 0 && <Empty />}
