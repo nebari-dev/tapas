@@ -11,15 +11,17 @@ interface PeoplePickerProps {
   onPick: (pick: Picked) => void
   /** True while a change is being saved: the next pick must build on the saved list. */
   disabled?: boolean
+  /** Offers people only, not groups, under this label and hint (a talk is with one person). */
+  peopleOnly?: { label: string; hint: string }
 }
 
 /** Search the directory for people and the caller's own groups. Arrow keys and Enter pick, Escape closes. */
-export function PeoplePicker({ taken, onPick, disabled }: PeoplePickerProps) {
+export function PeoplePicker({ taken, onPick, disabled, peopleOnly }: PeoplePickerProps) {
   const [text, setText] = useState('')
   const dir = useDirectory(text)
   const items: Picked[] = [
     ...(dir.data?.people ?? []).map((p): Picked => ({ kind: 'user', id: p.id, label: p.displayName || p.email, email: p.email })),
-    ...(dir.data?.groups ?? []).map((g): Picked => ({ kind: 'group', value: g.value, label: g.value })),
+    ...(peopleOnly ? [] : (dir.data?.groups ?? [])).map((g): Picked => ({ kind: 'group', value: g.value, label: g.value })),
   ].filter((i) => !taken.includes(i.kind === 'user' ? i.id : i.value))
 
   const { isOpen, getInputProps, getMenuProps, getItemProps, getLabelProps, highlightedIndex } = useCombobox<Picked>({
@@ -37,9 +39,9 @@ export function PeoplePicker({ taken, onPick, disabled }: PeoplePickerProps) {
 
   return (
     <div className="field combo">
-      <label {...getLabelProps()}>Add people or groups</label>
-      <input {...getInputProps({ disabled })} className="input" placeholder="Name, email, or group" autoComplete="off" />
-      <span className="hint">Groups come from your sign-in provider. Changes apply within a minute.</span>
+      <label {...getLabelProps()}>{peopleOnly?.label ?? 'Add people or groups'}</label>
+      <input {...getInputProps({ disabled })} className="input" placeholder={peopleOnly ? 'Name or email' : 'Name, email, or group'} autoComplete="off" />
+      <span className="hint">{peopleOnly?.hint ?? 'Groups come from your sign-in provider. Changes apply within a minute.'}</span>
       <ul {...getMenuProps()} className="picker-menu" hidden={!isOpen || items.length === 0}>
         {isOpen &&
           items.map((item, index) => {
