@@ -1,5 +1,5 @@
 import cronstrue from 'cronstrue'
-import type { Engine, RunView, Template } from '../../api'
+import type { Engine, RunView, ScheduleView, Template } from '../../api'
 import type { Status } from '../../components/Pill'
 
 /** Whether the locale (the reader's when not given) tells time on a 12 hour clock. */
@@ -15,6 +15,42 @@ export function cronText(cron: string, locale?: string): string {
   } catch {
     return cron
   }
+}
+
+const DAYS = ['Sundays', 'Mondays', 'Tuesdays', 'Wednesdays', 'Thursdays', 'Fridays', 'Saturdays']
+const ORDINAL: Partial<Record<Intl.LDMLPluralRule, string>> = { one: 'st', two: 'nd', few: 'rd' }
+const ordinal = (n: number) => `${n}${ORDINAL[new Intl.PluralRules('en', { type: 'ordinal' }).select(n)] ?? 'th'}`
+
+/** The days of a cron schedule in words ("Every weekday", "Mondays and Thursdays", "Monthly on the 1st"); undefined for any it has no short words for. */
+function cronDays(dom: string, month: string, dow: string): string | undefined {
+  if (month !== '*') return undefined
+  if (dow === '*') {
+    if (dom === '*') return 'Every day'
+    return /^([1-9]|[12]\d|3[01])$/.test(dom) ? `Monthly on the ${ordinal(Number(dom))}` : undefined
+  }
+  if (dom !== '*') return undefined
+  if (dow === '1-5' || dow === '1,2,3,4,5') return 'Every weekday'
+  if (!/^[0-7](,[0-7])*$/.test(dow)) return undefined
+  return new Intl.ListFormat('en').format(dow.split(',').map((d) => DAYS[Number(d) % 7]))
+}
+
+/**
+ * A schedule in the few words a card has room for: "Every weekday at 7:30 AM",
+ * on the reader's clock. The zone is named only when it is not the reader's
+ * own. A schedule with no short words reads as cronText has it.
+ */
+export function scheduleText(
+  { cron, timeZone }: Pick<ScheduleView, 'cron' | 'timeZone'>,
+  locale?: string,
+  readerZone = Intl.DateTimeFormat().resolvedOptions().timeZone,
+): string {
+  const [minute = '', hour = '', dom = '', month = '', dow = ''] = cron.trim().split(/\s+/)
+  const days = cronDays(dom, month, dow)
+  const timed = /^[0-5]?\d$/.test(minute) && /^([01]?\d|2[0-3])$/.test(hour)
+  const time = new Date(Date.UTC(2000, 0, 1, Number(hour), Number(minute)))
+  const text =
+    days && timed ? `${days} at ${time.toLocaleTimeString(locale, { hour: 'numeric', minute: '2-digit', timeZone: 'UTC' })}` : cronText(cron, locale)
+  return timeZone === readerZone ? text : `${text} ${timeZone}`
 }
 
 function inZone(iso: string, timeZone: string, withDate: boolean): string {
