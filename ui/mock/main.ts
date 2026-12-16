@@ -1216,7 +1216,7 @@ const chatHistory = [
     ],
     metadata: { model: CHAT_MODELS[0] },
   },
-  // A reply that deployed an app: its answer links to it, and the link is drawn as a button.
+  // A reply that deployed an app: its answer ends with the link, which is drawn as a card with Open under the answer.
   { id: 'u2', role: 'user', parts: [{ type: 'text', text: 'Deploy it as Plot explorer' }] },
   {
     id: 'a2',
@@ -1224,7 +1224,7 @@ const chatHistory = [
     parts: [
       { type: 'step-start' },
       { type: 'dynamic-tool', toolName: 'bash', toolCallId: 'c5', state: 'output-available', input: { command: `javo-api POST /api/workspaces '{"displayName":"Plot explorer","template":"bokeh","file":"agents/plots/app.py"}'` }, output: { content: [{ type: 'text', text: '{"name":"plots","phase":"Pending"}' }] } },
-      { type: 'text', text: '[Plot explorer](/u/alice/plots/) is running. It stops after 60 minutes without use and starts again when you open it.', state: 'done' },
+      { type: 'text', text: 'Plot explorer is running. It stops after 60 minutes without use and starts again when you open it.\n\n[Plot explorer](/u/alice/plots/)', state: 'done' },
     ],
     metadata: { model: CHAT_MODELS[0] },
   },

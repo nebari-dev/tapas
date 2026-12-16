@@ -33,7 +33,7 @@ import { Reason, reasonOf, useChatApp, useListedTitle, useModelLimit } from './q
 import { ChatHeader } from './ChatHeader'
 import { setChatTitle, titleOf } from './shell'
 import { ToolNotice, markOf } from './ToolCall'
-import { useAppLinks } from './AppLink'
+import { ReplyApps, useReplyApps, withoutLinks } from './ReplyApps'
 import { type WorkPart, WorkSteps, isStep } from './WorkSteps'
 import { type SentFile, filePart, folderOf, imagesOf, pathOf, pathsOf } from './uploads'
 
@@ -215,8 +215,9 @@ function ReplyMark({ state, live }: { state: MarkState; live: boolean }) {
  * answered with, which pi did not wait for) comes last, in the order the
  * calls were made.
  *
- * A link to one of the person's apps, in what pi says, is drawn as a
- * button (useAppLinks).
+ * Last, under a finished answer, come the apps the reply made or changed,
+ * each a card with a button that opens it, and the answer is drawn without
+ * its links to them (ReplyApps).
  */
 function Parts({
   message,
@@ -234,7 +235,6 @@ function Parts({
   onFollowUp: (text: string) => void
 }) {
   const parts = message.parts
-  const appLinks = useAppLinks()
   const first = parts.findIndex(isStep)
   const last = parts.map((p) => isStep(p)).lastIndexOf(true)
   /** Whether pi waited on this call for the person's decision. */
@@ -264,7 +264,7 @@ function Parts({
   }
   const work = (b: number) => parts.filter((p, i): p is WorkPart => blockOf(i) === b && (isStep(p) || (within(p, i) && p.type === 'text' && p.text.trim() !== '')))
   const say = (text: string) => (
-    <MessageResponse className="reply-text" plugins={{ code: tapasCode }} linkSafety={links} components={appLinks}>
+    <MessageResponse className="reply-text" plugins={{ code: tapasCode }} linkSafety={links}>
       {text}
     </MessageResponse>
   )
@@ -281,6 +281,8 @@ function Parts({
   const markAt = streaming ? (saidWithin ? -1 : saidAt) : answerAt
   const markInBlock = streaming ? saidAt < 0 || saidWithin : answerAt < 0
   const mark: MarkState = streaming ? 'thinking' : 'done'
+  const isAnswer = (p: UIMessage['parts'][number], i: number) => assistant && p.type === 'text' && !within(p, i)
+  const apps = useReplyApps(parts, parts.map((p, i) => (isAnswer(p, i) && p.type === 'text' ? p.text : '')).join('\n'), !streaming)
   return (
     <>
       {parts.map((p, i) => {
@@ -295,8 +297,8 @@ function Parts({
             ) : (
               <div key={key} className="reply-line">
                 {i === markAt && <ReplyMark state={mark} live={live.current && first >= 0} />}
-                <MessageResponse className="reply-text" plugins={{ code: tapasCode }} linkSafety={links} components={appLinks}>
-                  {p.text}
+                <MessageResponse className="reply-text" plugins={{ code: tapasCode }} linkSafety={links}>
+                  {apps.length > 0 ? withoutLinks(p.text, apps) : p.text}
                 </MessageResponse>
               </div>
             )
@@ -323,6 +325,7 @@ function Parts({
         }
       })}
       {parts.map((p) => p.type === 'dynamic-tool' && !isHeld(p) && <ToolNotice key={p.toolCallId} part={p} onFollowUp={onFollowUp} />)}
+      <ReplyApps apps={apps} />
       {message.role === 'user' && <MessageFiles message={message} />}
     </>
   )

@@ -49,9 +49,10 @@ test('asks for no narration, a short answer that leads with the result, and the 
   for (const [what, re] of [
     ['that the person is in a chat, not a terminal', /chat[^.]*not in a terminal/i],
     ['no narration between steps', /say nothing between steps/i],
-    ['the result first', /lead with the result/i],
+    ['the result first', /start with the result/i],
     ["the app's link as the API gave it", /link exactly as the API gave it/i],
-    ['a limit on the length', /at most two more sentences/i],
+    ["the app's link last, on a line of its own", /end with[^.]*link[^.]*on a line of its own/i],
+    ['a limit on the length', /at most three sentences/i],
     ['no recap', /recap/i],
     ['the truth about a failure', /do not say it worked when it did not/i],
   ]) {
