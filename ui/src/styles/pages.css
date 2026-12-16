@@ -897,6 +897,12 @@ form[aria-label="Chat models"]{display:grid;gap:16px}
 /* The user's message: its paragraph sits in the bubble's padding, with no margin of its own. */
 .chat-log .is-user p{margin:0}
 /* Under a finished reply: small text actions. */
+.reply-apps{display:grid;gap:8px;margin:12px 0 0;padding:0;list-style:none}
+.reply-app{display:flex;align-items:center;gap:12px;min-width:0;padding:10px 12px;border:1px solid var(--border);border-radius:var(--radius-xl);background:var(--surface)}
+.reply-app-name{flex:0 1 auto;min-width:0;font-size:var(--fs-sm);font-weight:600;color:var(--text);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.reply-app .pill{margin-right:auto}
+.reply-app a.btn{flex:none;text-decoration:none}
+.reply-app a.btn.primary,.reply-app a.btn.primary:hover{color:var(--on-ink)}
 .reply-actions{display:flex;align-items:center;gap:2px;padding-top:4px;margin-left:-8px}
 /* Under a message that asked pi to remember something: whether it was saved */
 .msg-note{display:flex;align-items:center;gap:6px;align-self:flex-end;margin:0;font-size:var(--fs-xs);color:var(--text-3)}

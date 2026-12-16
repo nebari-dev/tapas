@@ -33,6 +33,7 @@ import { Reason, reasonOf, useChatApp, useListedTitle, useModelLimit } from './q
 import { ChatHeader } from './ChatHeader'
 import { setChatTitle, titleOf } from './shell'
 import { ToolNotice, markOf } from './ToolCall'
+import { ReplyApps } from './ReplyApps'
 import { type WorkPart, WorkSteps, isStep } from './WorkSteps'
 import { type SentFile, filePart, folderOf, imagesOf, pathOf, pathsOf } from './uploads'
 
@@ -213,6 +214,9 @@ function ReplyMark({ state, live }: { state: MarkState; live: boolean }) {
  * the person (a policy notice, or the card of a change the call was only
  * answered with, which pi did not wait for) comes last, in the order the
  * calls were made.
+ *
+ * Last, under a finished answer, come the apps the reply made or changed,
+ * each with a button that opens it (ReplyApps).
  */
 function Parts({
   message,
@@ -318,6 +322,7 @@ function Parts({
         }
       })}
       {parts.map((p) => p.type === 'dynamic-tool' && !isHeld(p) && <ToolNotice key={p.toolCallId} part={p} onFollowUp={onFollowUp} />)}
+      {assistant && !streaming && <ReplyApps parts={parts} answer={parts.map((p, i) => (p.type === 'text' && !within(p, i) ? p.text : '')).join('\n')} />}
       {message.role === 'user' && <MessageFiles message={message} />}
     </>
   )
