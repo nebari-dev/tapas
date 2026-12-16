@@ -22,11 +22,21 @@ A plain script runs as a command, for example `python report.py`, `Rscript repor
 
 Admins also see **Backups**, the template of the [backup and restore jobs](/admin/backups/).
 
+## The Workflows page
+
+Jobs are listed on the **Workflows** page. **Yours** has a card for each of your jobs: what it runs, when, and how its recent runs went. A card says **Failed to run** when the last run failed, and **Waiting for you** when an agent's plan for the job needs your approval.
+
+**Discover** has workflows to start from. Opening one starts a [chat](/using/chat/) with a prompt you can change before you send it; nothing is made until you do. The ready-made sample jobs are there too, and they are all it lists when chat is off.
+
+**New workflow** starts a chat too: pi asks what the workflow should do and builds it with you. When chat is off, it opens the form below.
+
+The search box looks through both tabs.
+
 ## Create a job
 
 <Steps>
 
-1. Open **Jobs** and press **New job**, or try one of the sample jobs.
+1. Press ⌘K (Ctrl+K) and choose **New job** to open the form, or pick one of the **Samples** under **Discover** on the Workflows page. When chat is off, **New workflow** opens the form as well.
 2. Pick a template, then under **What runs** choose **File** (and a kernel for notebooks) or **Command**.
 3. Add **parameters** if the job takes any (text, whole number, number or yes/no). Commands get them as environment variables `JAVO_PARAM_<NAME>`. Treat parameter values as untrusted input: never paste them into code (`python -c "...$JAVO_PARAM_X..."`). On a job that holds secrets, only you can run it with values other than the saved defaults.
 4. Add [environment variables and secrets](/using/secrets/), an [environment](/using/environments/) if your admin set up Nebi, and a **size**.
