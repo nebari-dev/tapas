@@ -462,6 +462,8 @@ const (
 	MsgTalkInviteeUnknown MessageCode = "TalkInviteeUnknown"
 	MsgTalkInviteeSelf    MessageCode = "TalkInviteeSelf"
 	MsgTooManyTalks       MessageCode = "TooManyTalks"
+	MsgTalkAgreed         MessageCode = "TalkAgreed"
+	MsgTalkStepsChanged   MessageCode = "TalkStepsChanged"
 	// Why the broker refused a job's connector call, kept as the run's
 	// refusal (job_run_refusals). Each takes the tool first.
 	MsgJobCallNotListed              MessageCode = "JobCallNotListed"
@@ -947,6 +949,8 @@ var messages = map[MessageCode]string{
 	MsgTalkInviteeUnknown:           "Nobody with that name has signed in here. Pick the person from the list.",
 	MsgTalkInviteeSelf:              "Invite someone other than yourself.",
 	MsgTooManyTalks:                 "You started many talks in a short time. Wait a few minutes before you start another.",
+	MsgTalkAgreed:                   "You both accepted the next steps, so this talk is closed. Start a new talk to go on.",
+	MsgTalkStepsChanged:             "These are not the newest next steps. Read the talk again and accept the ones it shows now.",
 
 	MsgJobCallNotListed:               "The call to %s was not made: it is not on the list of calls approved for this job.",
 	MsgJobCallGrantJobChanged:         "The call to %s was not made: what the job runs or its schedule changed after its calls were approved. Approve a new plan for the job to make its calls again.",

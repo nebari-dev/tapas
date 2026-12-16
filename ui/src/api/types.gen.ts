@@ -2854,6 +2854,10 @@ export type SuggestOutputBody = {
 };
 
 export type Talk = {
+    /**
+     * When both people accepted the same next steps; absent until then
+     */
+    agreedAt?: string;
     createdAt: string;
     id: string;
     /**
@@ -2864,11 +2868,19 @@ export type Talk = {
      * The person who started the talk
      */
     starter: TalkParty;
+    steps: TalkSteps;
     topic: string;
     /**
      * The time of the last message, or of the start
      */
     updatedAt: string;
+};
+
+export type TalkAccept = {
+    /**
+     * The proposal's rev, as the talk shows it
+     */
+    rev: number;
 };
 
 export type TalkDetail = {
@@ -2933,6 +2945,30 @@ export type TalkStart = {
      * What the talk is about, up to 200 characters
      */
     topic: string;
+};
+
+export type TalkStep = {
+    /**
+     * The date it is due, YYYY-MM-DD
+     */
+    due: string;
+    /**
+     * The one of the two people who does it
+     */
+    owner: TalkParty;
+    what: string;
+};
+
+export type TalkSteps = {
+    /**
+     * The identity names of the people who accepted this proposal
+     */
+    acceptedBy: Array<string> | null;
+    items: Array<TalkStep> | null;
+    /**
+     * Counts proposals from 1; 0 while none was made. Accept names it.
+     */
+    rev: number;
 };
 
 export type Template = {
@@ -8935,6 +8971,49 @@ export type GetTalkResponses = {
 
 export type GetTalkResponse = GetTalkResponses[keyof GetTalkResponses];
 
+export type AcceptTalkStepsData = {
+    body: TalkAccept;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/api/talks/{id}/accept';
+};
+
+export type AcceptTalkStepsErrors = {
+    /**
+     * Forbidden
+     */
+    403: ErrorModel;
+    /**
+     * Not Found
+     */
+    404: ErrorModel;
+    /**
+     * Conflict
+     */
+    409: ErrorModel;
+    /**
+     * Unprocessable Entity
+     */
+    422: ErrorModel;
+    /**
+     * Internal Server Error
+     */
+    500: ErrorModel;
+};
+
+export type AcceptTalkStepsError = AcceptTalkStepsErrors[keyof AcceptTalkStepsErrors];
+
+export type AcceptTalkStepsResponses = {
+    /**
+     * OK
+     */
+    200: Talk;
+};
+
+export type AcceptTalkStepsResponse = AcceptTalkStepsResponses[keyof AcceptTalkStepsResponses];
+
 export type PostTalkMessageData = {
     body: TalkPost;
     path: {
@@ -8953,6 +9032,10 @@ export type PostTalkMessageErrors = {
      * Not Found
      */
     404: ErrorModel;
+    /**
+     * Conflict
+     */
+    409: ErrorModel;
     /**
      * Unprocessable Entity
      */

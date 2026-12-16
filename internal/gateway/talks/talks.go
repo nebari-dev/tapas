@@ -11,6 +11,7 @@ package talks
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"net/http"
 	"strconv"
 	"strings"
@@ -83,6 +84,26 @@ type Talk struct {
 	Invitee   TalkParty `json:"invitee" doc:"The person they invited"`
 	CreatedAt time.Time `json:"createdAt"`
 	UpdatedAt time.Time `json:"updatedAt" doc:"The time of the last message, or of the start"`
+	// Steps is the facilitator's last proposal of next steps.
+	Steps TalkSteps `json:"steps"`
+	// AgreedAt is when both people accepted the same proposal; the talk then
+	// takes no more messages.
+	AgreedAt *time.Time `json:"agreedAt,omitempty" doc:"When both people accepted the same next steps; absent until then"`
+}
+
+// TalkSteps is the facilitator's last proposal of next steps and who
+// accepted it.
+type TalkSteps struct {
+	Rev        int64      `json:"rev" doc:"Counts proposals from 1; 0 while none was made. Accept names it."`
+	Items      []TalkStep `json:"items"`
+	AcceptedBy []string   `json:"acceptedBy" doc:"The identity names of the people who accepted this proposal"`
+}
+
+// TalkStep is one next step.
+type TalkStep struct {
+	What  string    `json:"what"`
+	Owner TalkParty `json:"owner" doc:"The one of the two people who does it"`
+	Due   string    `json:"due" doc:"The date it is due, YYYY-MM-DD"`
 }
 
 // TalkMessage is one message of a talk.
@@ -142,6 +163,16 @@ type postInput struct {
 	Body TalkPost
 }
 
+// TalkAccept names the proposal a person accepts.
+type TalkAccept struct {
+	Rev int64 `json:"rev" minimum:"1" doc:"The proposal's rev, as the talk shows it"`
+}
+
+type acceptInput struct {
+	ID   string `path:"id" maxLength:"36"`
+	Body TalkAccept
+}
+
 // TalkPosted is a message just added and the facilitator's reply to it.
 type TalkPosted struct {
 	Message TalkMessage `json:"message"`
@@ -175,8 +206,14 @@ func (a *API) Register(api huma.API) {
 	}, a.get)
 	huma.Register(api, huma.Operation{
 		OperationID: "postTalkMessage", Method: http.MethodPost, Path: Route + "/{id}/messages", DefaultStatus: http.StatusCreated,
-		Summary: "Add your message to a talk", Tags: tags, Security: authn.SessionOnly, Errors: append(errs, http.StatusUnprocessableEntity),
+		Summary: "Add your message to a talk", Tags: tags, Security: authn.SessionOnly, Errors: append(errs, http.StatusConflict, http.StatusUnprocessableEntity),
+		Description: "With AI on, the facilitator replies, and may propose next steps. An agreed talk takes no more messages (409).",
 	}, a.post)
+	huma.Register(api, huma.Operation{
+		OperationID: "acceptTalkSteps", Method: http.MethodPost, Path: Route + "/{id}/accept",
+		Summary: "Accept the next steps the facilitator proposed", Tags: tags, Security: authn.SessionOnly, Errors: append(errs, http.StatusConflict),
+		Description: "Once both people accept the same proposal the talk is agreed. 409 when rev is not the newest proposal or the talk is already agreed.",
+	}, a.accept)
 }
 
 // person is the caller, or the refusal: talks off, or an API token (also
@@ -199,6 +236,19 @@ func (a *API) now() time.Time {
 }
 
 func notFound() error { return problem.New(http.StatusNotFound, reasons.Msg(reasons.MsgTalkNotFound)) }
+
+// writeError is the answer to a store write's error.
+func writeError(err error, what string) error {
+	switch {
+	case errors.Is(err, store.ErrNotFound):
+		return notFound()
+	case errors.Is(err, store.ErrTalkAgreed):
+		return problem.New(http.StatusConflict, reasons.Msg(reasons.MsgTalkAgreed))
+	case errors.Is(err, store.ErrConflict):
+		return problem.New(http.StatusConflict, reasons.Msg(reasons.MsgTalkStepsChanged))
+	}
+	return problem.Internal(what, err)
+}
 
 func (a *API) list(ctx context.Context, _ *struct{}) (*listOutput, error) {
 	me, err := a.person(ctx)
@@ -284,11 +334,8 @@ func (a *API) post(ctx context.Context, in *postInput) (*postOutput, error) {
 		return nil, problem.FieldError("text", reasons.MsgInvalidRequest)
 	}
 	m, err := a.DB.Talks().Post(ctx, in.ID, me, text, a.now())
-	if errors.Is(err, store.ErrNotFound) {
-		return nil, notFound()
-	}
 	if err != nil {
-		return nil, problem.Internal("add a talk message", err)
+		return nil, writeError(err, "add a talk message")
 	}
 	t, err := a.DB.Talks().Get(ctx, in.ID, me)
 	if err != nil {
@@ -296,37 +343,61 @@ func (a *API) post(ctx context.Context, in *postInput) (*postOutput, error) {
 	}
 	out := &postOutput{Status: http.StatusCreated, Body: TalkPosted{Message: messageOf(t, m)}}
 	if a.Facilitator != nil {
-		out.Body.Reply, out.Body.Note, err = a.facilitate(ctx, t, me)
-		if err != nil {
-			return nil, err
-		}
+		out.Body.Reply, out.Body.Note = a.facilitate(ctx, t, me)
 	}
 	return out, nil
 }
 
 // facilitate asks the facilitator for its reply to the talk t as me sees
-// it, now ending with me's message, and adds it. The model gets the topic,
-// the two display names and the messages by role: no identity names.
-func (a *API) facilitate(ctx context.Context, t store.Talk, me string) (*TalkMessage, string, error) {
+// it, now ending with me's message, and adds it with the next steps it
+// proposes. The model gets the topic, the two display names and the
+// messages by role: no identity names. me's message is saved by then, so a
+// failure is the note that says why there is no reply, never an error.
+func (a *API) facilitate(ctx context.Context, t store.Talk, me string) (*TalkMessage, string) {
 	msgs, err := a.DB.Talks().Messages(ctx, t.ID, me)
 	if err != nil {
-		return nil, "", problem.Internal("read a talk's messages", err)
+		slog.Error("read a talk's messages", "err", err)
+		return nil, reasons.Msg(reasons.MsgServerError)
 	}
 	v := a.view(ctx, t, map[string]TalkParty{})
-	in := ai.Talk{Topic: t.Topic, Starter: v.Starter.DisplayName, Invitee: v.Invitee.DisplayName}
+	in := ai.Talk{Topic: t.Topic, Starter: v.Starter.DisplayName, Invitee: v.Invitee.DisplayName, Today: a.now().UTC().Format(time.DateOnly)}
 	for _, m := range msgs {
 		in.Messages = append(in.Messages, ai.TalkLine{Role: ai.TalkRole(roleOf(t, m.Author)), Text: m.Text})
 	}
 	res := a.Facilitator.Facilitate(ctx, me, in)
 	if res.Reply == "" {
-		return nil, res.Message, nil
+		return nil, res.Message
 	}
-	r, err := a.DB.Talks().Reply(ctx, t.ID, me, res.Reply, a.now())
-	if err != nil {
-		return nil, "", problem.Internal("add the facilitator's reply", err)
+	steps := make([]store.TalkStep, len(res.Steps))
+	for i, s := range res.Steps {
+		owner := t.Invitee
+		if s.Owner == ai.RoleStarter {
+			owner = t.Starter
+		}
+		steps[i] = store.TalkStep{What: s.What, Owner: owner, Due: s.Due}
+	}
+	r, err := a.DB.Talks().Reply(ctx, t.ID, me, res.Reply, steps, a.now())
+	switch {
+	case errors.Is(err, store.ErrTalkAgreed):
+		return nil, reasons.Msg(reasons.MsgTalkAgreed)
+	case err != nil:
+		slog.Error("add the facilitator's reply", "err", err)
+		return nil, reasons.Msg(reasons.MsgServerError)
 	}
 	reply := messageOf(t, r)
-	return &reply, "", nil
+	return &reply, ""
+}
+
+func (a *API) accept(ctx context.Context, in *acceptInput) (*talkOutput, error) {
+	me, err := a.person(ctx)
+	if err != nil {
+		return nil, err
+	}
+	t, err := a.DB.Talks().Accept(ctx, in.ID, me, in.Body.Rev, a.now())
+	if err != nil {
+		return nil, writeError(err, "accept next steps")
+	}
+	return &talkOutput{Status: http.StatusOK, Body: a.view(ctx, t, map[string]TalkParty{})}, nil
 }
 
 // view is t with its people's display names, looked up once per name in
@@ -343,7 +414,23 @@ func (a *API) view(ctx context.Context, t store.Talk, names map[string]TalkParty
 		names[name] = p
 		return p
 	}
-	return Talk{ID: t.ID, Topic: t.Topic, Starter: party(t.Starter), Invitee: party(t.Invitee), CreatedAt: t.CreatedAt, UpdatedAt: t.UpdatedAt}
+	out := Talk{ID: t.ID, Topic: t.Topic, Starter: party(t.Starter), Invitee: party(t.Invitee), CreatedAt: t.CreatedAt, UpdatedAt: t.UpdatedAt,
+		Steps: TalkSteps{Rev: t.StepsRev, Items: make([]TalkStep, len(t.Steps)), AcceptedBy: []string{}}}
+	for i, s := range t.Steps {
+		out.Steps.Items[i] = TalkStep{What: s.What, Owner: party(s.Owner), Due: s.Due}
+	}
+	for _, p := range []struct {
+		name string
+		rev  int64
+	}{{t.Starter, t.StarterAccepted}, {t.Invitee, t.InviteeAccepted}} {
+		if t.StepsRev > 0 && p.rev == t.StepsRev {
+			out.Steps.AcceptedBy = append(out.Steps.AcceptedBy, p.name)
+		}
+	}
+	if !t.AgreedAt.IsZero() {
+		out.AgreedAt = &t.AgreedAt
+	}
+	return out
 }
 
 func messageOf(t store.Talk, m store.TalkMessage) TalkMessage {

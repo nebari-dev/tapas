@@ -3,7 +3,9 @@ package store
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
+	"fmt"
 	"time"
 
 	"github.com/nebari-dev/javo/internal/store/dbtime"
@@ -20,7 +22,27 @@ type Talk struct {
 	CreatedAt time.Time
 	// UpdatedAt is the time of the last message, or CreatedAt.
 	UpdatedAt time.Time
+	// Steps is the last proposal of next steps; StepsRev counts proposals
+	// from 1 (0: none yet). StarterAccepted and InviteeAccepted are the
+	// proposal each person accepted. AgreedAt is set once both accepted
+	// the same one; the talk then takes no more messages or proposals.
+	Steps                            []TalkStep
+	StepsRev                         int64
+	StarterAccepted, InviteeAccepted int64
+	AgreedAt                         time.Time
 }
+
+// TalkStep is one next step: what to do, the person who owns it (a name)
+// and by when (YYYY-MM-DD).
+type TalkStep struct {
+	What  string `json:"what"`
+	Owner string `json:"owner"`
+	Due   string `json:"due"`
+}
+
+// ErrTalkAgreed is a write to a talk whose next steps both people
+// accepted.
+var ErrTalkAgreed = errors.New("store: the talk is agreed")
 
 // TalkMessage is one message of a talk; Seq counts from 1. Author is the
 // person's name, or "" for the facilitator's reply.
@@ -67,7 +89,7 @@ func (t *Talks) Get(ctx context.Context, id, person string) (Talk, error) {
 	if err != nil {
 		return Talk{}, err
 	}
-	return talkOf(r), nil
+	return talkOf(r)
 }
 
 // List returns the talks person started or was invited to, the one with
@@ -79,39 +101,52 @@ func (t *Talks) List(ctx context.Context, person string) ([]Talk, error) {
 	}
 	out := make([]Talk, len(rows))
 	for i, r := range rows {
-		out[i] = talkOf(r)
+		if out[i], err = talkOf(r); err != nil {
+			return nil, err
+		}
 	}
 	return out, nil
 }
 
 // Post adds person's message to the talk and returns it.
 func (t *Talks) Post(ctx context.Context, id, person, text string, at time.Time) (TalkMessage, error) {
-	return t.add(ctx, id, person, person, text, at)
+	return t.add(ctx, id, person, person, text, nil, at)
 }
 
 // Reply adds the facilitator's reply (no author) to the talk, for person,
-// who must be one of its two people, and returns it.
-func (t *Talks) Reply(ctx context.Context, id, person, text string, at time.Time) (TalkMessage, error) {
-	return t.add(ctx, id, person, "", text, at)
+// who must be one of its two people, and returns it. Steps, when there are
+// any, replace the proposed next steps in the same transaction, so the
+// newest proposal is always the one the newest reply that proposed carries.
+func (t *Talks) Reply(ctx context.Context, id, person, text string, steps []TalkStep, at time.Time) (TalkMessage, error) {
+	return t.add(ctx, id, person, "", text, steps, at)
 }
 
-// add adds a message by author to the talk as person sees it.
-func (t *Talks) add(ctx context.Context, id, person, author, text string, at time.Time) (TalkMessage, error) {
+// add adds a message by author to the talk as person sees it and, with
+// steps, proposes them.
+func (t *Talks) add(ctx context.Context, id, person, author, text string, steps []TalkStep, at time.Time) (TalkMessage, error) {
 	m := TalkMessage{Author: author, Text: text, CreatedAt: at}
-	err := t.s.inTx(ctx, func(q *sqlcgen.Queries) error {
+	raw, err := json.Marshal(steps)
+	if err != nil {
+		return TalkMessage{}, fmt.Errorf("encoding the steps: %w", err)
+	}
+	err = t.s.inTx(ctx, func(q *sqlcgen.Queries) error {
 		n, err := q.TouchTalk(ctx, sqlcgen.TouchTalkParams{UpdatedAt: dbtime.From(at), ID: id, Person: person})
 		if err != nil {
 			return err
 		}
 		if n == 0 {
-			return ErrNotFound
+			return t.whyNot(ctx, q, id, person)
 		}
 		if m.Seq, err = q.NextTalkSeq(ctx, id); err != nil {
 			return err
 		}
-		return q.InsertTalkMessage(ctx, sqlcgen.InsertTalkMessageParams{
+		if err := q.InsertTalkMessage(ctx, sqlcgen.InsertTalkMessageParams{
 			TalkID: id, Seq: m.Seq, Author: author, Body: text, CreatedAt: dbtime.From(at),
-		})
+		}); err != nil || len(steps) == 0 {
+			return err
+		}
+		_, err = q.ProposeTalkSteps(ctx, sqlcgen.ProposeTalkStepsParams{Steps: string(raw), ID: id, Person: person})
+		return err
 	})
 	if err != nil {
 		return TalkMessage{}, err
@@ -135,7 +170,58 @@ func (t *Talks) Messages(ctx context.Context, id, person string) ([]TalkMessage,
 	return out, nil
 }
 
-func talkOf(r sqlcgen.Talk) Talk {
-	return Talk{ID: r.ID, Topic: r.Topic, Starter: r.Starter, Invitee: r.Invitee,
-		CreatedAt: r.CreatedAt.Time(), UpdatedAt: r.UpdatedAt.Time()}
+// Accept records that person accepts proposal rev and, when the other
+// person accepted it too, agrees the talk at at. ErrConflict: rev is not
+// the talk's newest proposal.
+func (t *Talks) Accept(ctx context.Context, id, person string, rev int64, at time.Time) (Talk, error) {
+	var out Talk
+	err := t.s.inTx(ctx, func(q *sqlcgen.Queries) error {
+		n, err := q.AcceptTalkSteps(ctx, sqlcgen.AcceptTalkStepsParams{Person: person, ID: id, Rev: rev})
+		if err != nil {
+			return err
+		}
+		if n == 0 {
+			return t.whyNot(ctx, q, id, person)
+		}
+		if err := q.AgreeTalk(ctx, sqlcgen.AgreeTalkParams{AgreedAt: dbtime.NullTime{Time: dbtime.From(at), Valid: true}, ID: id}); err != nil {
+			return err
+		}
+		r, err := q.GetTalk(ctx, sqlcgen.GetTalkParams{ID: id, Person: person})
+		if err != nil {
+			return err
+		}
+		out, err = talkOf(r)
+		return err
+	})
+	return out, err
+}
+
+// whyNot is the error of a write to talk id that changed no row, read
+// after the write so a change the other person just committed is seen:
+// ErrNotFound for a talk person may not see, ErrTalkAgreed for an agreed
+// one, else ErrConflict (an Accept of a rev that is not the newest).
+func (t *Talks) whyNot(ctx context.Context, q *sqlcgen.Queries, id, person string) error {
+	r, err := q.GetTalk(ctx, sqlcgen.GetTalkParams{ID: id, Person: person})
+	switch {
+	case errors.Is(err, sql.ErrNoRows):
+		return ErrNotFound
+	case err != nil:
+		return err
+	case r.AgreedAt.Valid:
+		return ErrTalkAgreed
+	}
+	return ErrConflict
+}
+
+func talkOf(r sqlcgen.Talk) (Talk, error) {
+	out := Talk{ID: r.ID, Topic: r.Topic, Starter: r.Starter, Invitee: r.Invitee,
+		CreatedAt: r.CreatedAt.Time(), UpdatedAt: r.UpdatedAt.Time(),
+		StepsRev: r.StepsRev, StarterAccepted: r.StarterAccepted, InviteeAccepted: r.InviteeAccepted}
+	if r.AgreedAt.Valid {
+		out.AgreedAt = r.AgreedAt.Time.Time()
+	}
+	if err := json.Unmarshal([]byte(r.Steps), &out.Steps); err != nil {
+		return Talk{}, fmt.Errorf("decoding the steps of talk %s: %w", r.ID, err)
+	}
+	return out, nil
 }

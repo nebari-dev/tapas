@@ -7241,6 +7241,11 @@
       "Talk": {
         "additionalProperties": false,
         "properties": {
+          "agreedAt": {
+            "description": "When both people accepted the same next steps; absent until then",
+            "format": "date-time",
+            "type": "string"
+          },
           "createdAt": {
             "format": "date-time",
             "type": "string"
@@ -7255,6 +7260,9 @@
           "starter": {
             "$ref": "#/components/schemas/TalkParty",
             "description": "The person who started the talk"
+          },
+          "steps": {
+            "$ref": "#/components/schemas/TalkSteps"
           },
           "topic": {
             "type": "string"
@@ -7271,7 +7279,23 @@
           "starter",
           "invitee",
           "createdAt",
-          "updatedAt"
+          "updatedAt",
+          "steps"
+        ],
+        "type": "object"
+      },
+      "TalkAccept": {
+        "additionalProperties": false,
+        "properties": {
+          "rev": {
+            "description": "The proposal's rev, as the talk shows it",
+            "format": "int64",
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "rev"
         ],
         "type": "object"
       },
@@ -7424,6 +7448,63 @@
         "required": [
           "invitee",
           "topic"
+        ],
+        "type": "object"
+      },
+      "TalkStep": {
+        "additionalProperties": false,
+        "properties": {
+          "due": {
+            "description": "The date it is due, YYYY-MM-DD",
+            "type": "string"
+          },
+          "owner": {
+            "$ref": "#/components/schemas/TalkParty",
+            "description": "The one of the two people who does it"
+          },
+          "what": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "what",
+          "owner",
+          "due"
+        ],
+        "type": "object"
+      },
+      "TalkSteps": {
+        "additionalProperties": false,
+        "properties": {
+          "acceptedBy": {
+            "description": "The identity names of the people who accepted this proposal",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/TalkStep"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "rev": {
+            "description": "Counts proposals from 1; 0 while none was made. Accept names it.",
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "rev",
+          "items",
+          "acceptedBy"
         ],
         "type": "object"
       },
@@ -18740,8 +18821,107 @@
         ]
       }
     },
+    "/api/talks/{id}/accept": {
+      "post": {
+        "description": "Once both people accept the same proposal the talk is agreed. 409 when rev is not the newest proposal or the talk is already agreed.",
+        "operationId": "acceptTalkSteps",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "maxLength": 36,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TalkAccept"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Talk"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Accept the next steps the facilitator proposed",
+        "tags": [
+          "talks"
+        ]
+      }
+    },
     "/api/talks/{id}/messages": {
       "post": {
+        "description": "With AI on, the facilitator replies, and may propose next steps. An agreed talk takes no more messages (409).",
         "operationId": "postTalkMessage",
         "parameters": [
           {
@@ -18794,6 +18974,16 @@
               }
             },
             "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Conflict"
           },
           "422": {
             "content": {
