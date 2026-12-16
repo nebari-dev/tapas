@@ -93,6 +93,7 @@ const (
 	pmIssuerHost = "keycloak.keycloak.svc.cluster.local:8080"
 	pmIssuer     = "http://" + pmIssuerHost + "/realms/nebari"
 	pmPackNS     = "llm-operator-system"
+	pmChecker    = "llm-operator-limit-checker"
 	pmModel      = "mock/small"  // every llm-users member's
 	pmTeamModel  = "mock/team-a" // team-a's only
 	pmLimit      = "0.01"
@@ -584,15 +585,23 @@ func TestPersonModels(t *testing.T) {
 	om := openMeter{base: pmPortForward(t, "usage-openmeter", "usage-openmeter-api", 80), http: &http.Client{Timeout: time.Minute}}
 	keyManager := pmPortForward(t, pmPackNS, "llm-key-manager", 8080)
 
-	// Journey 11: Tapas and the limit checker run with no OTLP endpoint, so
-	// every check below passes without a collector. (The pack's own gateway
-	// tracing, from its kind-dev profile, is not part of this.)
-	for _, d := range [][2]string{{gatewayNS, "javo"}, {pmPackNS, "llm-operator-limit-checker"}} {
-		if v, ok := envOf(t, c, d[0], d[1], "OTEL_EXPORTER_OTLP_ENDPOINT"); ok && v != "" {
+	// Journey 11: by default Tapas and the limit checker run with no OTLP
+	// endpoint, so every check below passes without a collector. With
+	// TAPAS_E2E_PM_OTLP set (collector or unreachable) both must have an
+	// endpoint, set by hand before the run, and every check must still pass.
+	// (The pack's own gateway tracing, from its kind-dev profile, is not part
+	// of this.)
+	otlpMode := os.Getenv("TAPAS_E2E_PM_OTLP")
+	for _, d := range [][2]string{{gatewayNS, "javo"}, {pmPackNS, pmChecker}} {
+		v, _ := envOf(t, c, d[0], d[1], "OTEL_EXPORTER_OTLP_ENDPOINT")
+		switch {
+		case otlpMode == "" && v != "":
 			t.Fatalf("journey 11 runs with no OTLP endpoint, but %s/%s sets one", d[0], d[1])
+		case otlpMode != "" && v == "":
+			t.Fatalf("journey 11 (TAPAS_E2E_PM_OTLP=%s) needs an OTLP endpoint on %s/%s", otlpMode, d[0], d[1])
 		}
+		t.Logf("journey 11 (%q): %s/%s OTEL_EXPORTER_OTLP_ENDPOINT=%q", otlpMode, d[0], d[1], v)
 	}
-	t.Logf("journey 11: no OTEL_EXPORTER_OTLP_ENDPOINT on %s/javo or %s/llm-operator-limit-checker", gatewayNS, pmPackNS)
 
 	alice, bob := env.signIn(t, "alice"), env.signIn(t, "bob")
 	carol, dana := env.signIn(t, "carol"), env.signIn(t, "dana")
@@ -691,7 +700,8 @@ func TestPersonModels(t *testing.T) {
 	}
 
 	// Journey 4: a job's own token through the model proxy.
-	t.Run("job", func(t *testing.T) { pmJob(t, env, alice, om, start) })
+	var aliceJob string
+	t.Run("job", func(st *testing.T) { aliceJob = pmJob(st, t, env, alice, om, start) })
 
 	// Journey 8: limits change only for llm-usage-admins, through Tapas.
 	// carol is a Tapas admin (another admin route answers her) ...
@@ -791,6 +801,20 @@ func TestPersonModels(t *testing.T) {
 		t.Errorf("journey 6: bob's chat message: %d %.600s", code, stream)
 	}
 
+	// Journey 4, the limit half: alice's job, run again now she is over her
+	// limit, is refused like any other call of hers.
+	if aliceJob == "" {
+		t.Errorf("journey 4: no job from the job step to run over the limit")
+	} else {
+		run := startRun(t, alice.s, aliceJob)
+		resp, log := alice.s.do(http.MethodGet, "/api/jobs/"+aliceJob+"/runs/"+run+"/log", nil)
+		if resp.StatusCode != http.StatusOK || !strings.Contains(string(log), "model call: 429") || !strings.Contains(string(log), "spend_limit_exceeded") {
+			t.Errorf("journey 4: alice's job over her limit: log %d %.600s, want model call: 429 spend_limit_exceeded", resp.StatusCode, log)
+		} else {
+			t.Logf("journey 4: alice's job over her limit (run %s): %.300s", run, strings.TrimSpace(string(log)))
+		}
+	}
+
 	// Journey 7: Tapas explains the cut-off with the pack's numbers.
 	var lim struct {
 		Enabled  bool
@@ -809,6 +833,78 @@ func TestPersonModels(t *testing.T) {
 		errSpent != nil || errLimit != nil || spent < limit ||
 		lim.ResetsAt == nil || !lim.ResetsAt.Equal(nextMonth) {
 		t.Errorf("journey 7: alice's limit status %+v, want over, limit %s from person, spent at least the limit, resets %s", lim, pmLimit, nextMonth)
+	}
+
+	if os.Getenv("TAPAS_E2E_PM_OUTAGE") == "1" {
+		pmOutage(t, c, gw, alice, bob)
+	}
+}
+
+// pmOutage is journey 9 (TAPAS_E2E_PM_OUTAGE=1). With OpenMeter's API down
+// the checker keeps its last totals, so alice, over her limit, stays refused
+// and bob still gets through. With the checker itself down every call gets
+// through (failOpen). Both are put back however the checks end.
+func pmOutage(t *testing.T, c client.Client, gw *http.Client, alice, bob *person) {
+	const omNS, omAPI = "usage-openmeter", "usage-openmeter-api"
+	call := func(p *person) reply { return chatCompletion(t, gw, pmInternal, p.keycloakToken(t), pmModel) }
+
+	omWas := pmScale(t, c, omNS, omAPI, 0)
+	t.Cleanup(func() { pmScale(t, c, omNS, omAPI, omWas) })
+	// Past one spend refresh (limits.checker.spendRefresh, 30s), so at least
+	// one refresh has failed.
+	time.Sleep(45 * time.Second)
+	t.Logf("journey 9: %s/%s down since %s", omNS, omAPI, time.Now().UTC().Add(-45*time.Second).Format(time.RFC3339))
+	if r := call(alice); !r.refused() {
+		t.Errorf("journey 9: alice, over her limit, with OpenMeter down: %s, want 429", r)
+	} else {
+		t.Logf("journey 9: alice, over her limit, with OpenMeter down: %d x-llm-limit=%s", r.status, r.limit)
+	}
+	if r := call(bob); r.status != http.StatusOK {
+		t.Errorf("journey 9: bob, under his limit, with OpenMeter down: %s, want 200", r)
+	} else {
+		t.Logf("journey 9: bob, under his limit, with OpenMeter down: 200")
+	}
+
+	checkerWas := pmScale(t, c, pmPackNS, pmChecker, 0)
+	t.Cleanup(func() { pmScale(t, c, pmPackNS, pmChecker, checkerWas) })
+	t.Logf("journey 9: %s/%s down since %s", pmPackNS, pmChecker, time.Now().UTC().Format(time.RFC3339))
+	for _, p := range []*person{alice, bob} {
+		if r := call(p); r.status != http.StatusOK {
+			t.Errorf("journey 9: %s with the checker down: %s, want 200 (failOpen)", p.name, r)
+		} else {
+			t.Logf("journey 9: %s with the checker down: 200", p.name)
+		}
+	}
+}
+
+// pmScale sets a Deployment's replicas and waits until that many are ready,
+// or none are left for 0. It returns the replicas the Deployment had.
+func pmScale(t *testing.T, c client.Client, ns, name string, replicas int32) int32 {
+	t.Helper()
+	ctx := context.Background()
+	var d appsv1.Deployment
+	if err := c.Get(ctx, client.ObjectKey{Namespace: ns, Name: name}, &d); err != nil {
+		t.Fatalf("deployment %s/%s: %v", ns, name, err)
+	}
+	was := int32(1)
+	if d.Spec.Replicas != nil {
+		was = *d.Spec.Replicas
+	}
+	patch := client.MergeFrom(d.DeepCopy())
+	d.Spec.Replicas = &replicas
+	if err := c.Patch(ctx, &d, patch); err != nil {
+		t.Fatalf("scale %s/%s to %d: %v", ns, name, replicas, err)
+	}
+	for deadline := time.Now().Add(3 * time.Minute); ; time.Sleep(2 * time.Second) {
+		if err := c.Get(ctx, client.ObjectKey{Namespace: ns, Name: name}, &d); err != nil {
+			t.Fatalf("deployment %s/%s: %v", ns, name, err)
+		}
+		if (replicas == 0 && d.Status.Replicas == 0) || (replicas > 0 && d.Status.ReadyReplicas == replicas) {
+			return was
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("%s/%s did not reach %d replicas: %+v", ns, name, replicas, d.Status)
+		}
 	}
 }
 
@@ -891,8 +987,10 @@ func apiKey(t *testing.T, env pmEnv, keyManager string, p *person) string {
 
 // pmJob is journey 4: a job of a template with agentModel calls the model
 // proxy with its own token; the event carries surface job, the template's
-// agent and the job's id.
-func pmJob(t *testing.T, env pmEnv, p *person, om openMeter, start time.Time) {
+// agent and the job's id. It returns the job's name; the job and its
+// template are deleted when owner ends, so the job can run again once
+// alice is over her limit.
+func pmJob(t, owner *testing.T, env pmEnv, p *person, om openMeter, start time.Time) string {
 	const tpl, agent = "e2e-model-job", "e2e-job"
 	admin := env.signIn(t, "dana")
 	admin.s.json(http.MethodPut, "/api/templates/"+tpl, map[string]any{
@@ -902,20 +1000,26 @@ func pmJob(t *testing.T, env pmEnv, p *person, om openMeter, start time.Time) {
 		"defaultResources": map[string]string{"cpu": "250m", "memory": "512Mi"},
 		"jobs":             map[string]any{"engines": []string{"command"}},
 	}, http.StatusOK, nil)
-	t.Cleanup(func() { admin.s.do(http.MethodDelete, "/api/templates/"+tpl, nil) })
+	owner.Cleanup(func() { admin.s.do(http.MethodDelete, "/api/templates/"+tpl, nil) })
 
-	script := `import json, os, urllib.request
+	// A refusal prints its status and body, so journey 4's 429 half can read
+	// it from the run's log.
+	script := `import json, os, urllib.error, urllib.request
 base = os.environ.get("JAVO_API_URL") or os.environ["JAVO_URL"]
 req = urllib.request.Request(base.rstrip("/") + "/api/ai/openai/v1/chat/completions",
   data=json.dumps({"model": "` + pmModel + `", "messages": [{"role": "user", "content": "hello from a job"}]}).encode(),
   headers={"Authorization": "Bearer " + os.environ["JAVO_TOKEN"], "Content-Type": "application/json"})
-print("model call:", urllib.request.urlopen(req, timeout=60).status, flush=True)`
+try:
+  print("model call:", urllib.request.urlopen(req, timeout=60).status, flush=True)
+except urllib.error.HTTPError as e:
+  print("model call:", e.code, e.read().decode()[:300], flush=True)
+  raise SystemExit(1)`
 	var job struct{ Name string }
 	p.s.json(http.MethodPost, "/api/jobs", map[string]any{
 		"displayName": "e2e model job", "template": tpl, "engine": "command",
 		"command": "python -c '" + script + "'",
 	}, http.StatusCreated, &job)
-	t.Cleanup(func() { p.s.do(http.MethodDelete, "/api/jobs/"+job.Name, nil) })
+	owner.Cleanup(func() { p.s.do(http.MethodDelete, "/api/jobs/"+job.Name, nil) })
 	for deadline := time.Now().Add(time.Minute); ; {
 		resp, data := p.s.do(http.MethodPost, "/api/jobs/"+job.Name+"/run", nil)
 		if resp.StatusCode == http.StatusCreated {
@@ -938,4 +1042,5 @@ print("model call:", urllib.request.urlopen(req, timeout=60).status, flush=True)
 		t.Fatalf("journey 4: the job event's instance %q is not a job of %s's", ev.Data.Instance, p.name)
 	}
 	t.Logf("journey 4: the instance %s is the row id of %s's job %s (run %s)", ev.Data.Instance, p.name, job.Name, runs.Items[0].Name)
+	return job.Name
 }
