@@ -43,7 +43,7 @@
    * while it runs. The chat has its own view transition, so it is left out. */
   .main:not(.main-chat),
   .page-panel,
-  .tabs > [role=tabpanel] {
+  [role=tabpanel] {
     animation: motion-fade var(--duration-base) var(--ease-standard);
   }
 
@@ -51,6 +51,15 @@
   .tablist button,
   .subnav a {
     transition: color var(--duration-base) var(--ease-standard), border-color var(--duration-base) var(--ease-standard);
+  }
+
+  /* A workflow card's preview slides up as the card is hovered. */
+  .wf-card,
+  .wf-preview,
+  .wf-feat,
+  .wf-feat-art,
+  .wf-use {
+    transition: background-color var(--duration-base) var(--ease-standard), bottom var(--duration-base) var(--ease-emphasized), box-shadow var(--duration-base) var(--ease-standard), opacity var(--duration-base) var(--ease-standard);
   }
 
   /* Cards and tiles rise into place as a list first draws. */

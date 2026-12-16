@@ -29,19 +29,21 @@ export function Apps() {
   const none = !!apps.data && list.length === 0 && sharedCount === 0
   return (
     <>
-      <div className="section-head page-head">
-        <h1>Apps</h1>
-        <div className="right row">
-          <ShowFilter show={show} onChange={setShow} />
-          <ViewSwitch view={view} onChange={setView} />
-          <Button variant="primary" icon={Plus} className="new-app" onClick={() => navigate('/apps/new')}>
-            New app
-          </Button>
+      <div className="page-top">
+        <div>
+          <h1>Apps</h1>
+          <p>
+            {apps.data ? `${running} ${running === 1 ? 'app' : 'apps'} running. ` : ''}Stopped apps keep their settings and files.
+          </p>
         </div>
+        <Button variant="primary" icon={Plus} className="new-app" onClick={() => navigate('/apps/new')}>
+          New app
+        </Button>
       </div>
-      <p className="sub">
-        {apps.data ? `${running} ${running === 1 ? 'app' : 'apps'} running. ` : ''}Stopped apps keep their settings and files.
-      </p>
+      <div className="page-bar">
+        <ShowFilter show={show} onChange={setShow} />
+        <ViewSwitch view={view} onChange={setView} />
+      </div>
       <AttentionSection attention={attention} />
       {!!storage.data?.notices?.length && (
         <div className="section">
@@ -49,7 +51,7 @@ export function Apps() {
         </div>
       )}
       {none && samples}
-      <div className="section">
+      <div className="section quiet">
         {apps.isError && show !== 'shared' ? (
           <Banner tone="err" title={problemText(apps.error)} />
         ) : (
