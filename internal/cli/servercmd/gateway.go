@@ -331,6 +331,7 @@ func (o *gatewayOptions) run(ctx context.Context, common *commonFlags, platform 
 		ConnectorPolicy: conns.Policy,
 		JobPolicy:       conns.JobPolicy,
 		JobPlans:        platform.Connectors.Jobs.Enabled,
+		FollowUps:       platform.FollowUps.Enabled,
 		CallTrace:       callTrace,
 		ConnectorVault:  conns.Vault,
 		ConnectorSignIn: conns.SignIn,

@@ -909,6 +909,13 @@ config:
   #   jobs:
   #     enabled: true
 
+  # Meeting follow-ups: each person's list of work a meeting left someone to
+  # do, with an owner and a due date, at /api/follow-ups. Their agents may
+  # add to it; only the person reads it. Off by default (the routes answer
+  # 404).
+  # followUps:
+  #   enabled: true
+
 # The Secret holding the model API key (used only with config.ai.enabled). A
 # key a platform admin saves in Settings > AI is used in its place.
 ai:

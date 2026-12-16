@@ -303,6 +303,11 @@ const (
 
 	MsgMemoryDeleteSessionOnly MessageCode = "MemoryDeleteSessionOnly"
 
+	// Meeting follow-ups.
+	MsgFollowUpsOff            MessageCode = "FollowUpsOff"
+	MsgFollowUpNotFound        MessageCode = "FollowUpNotFound"
+	MsgFollowUpsListPersonOnly MessageCode = "FollowUpsListPersonOnly"
+
 	// Secrets.
 	MsgSecretNotFound         MessageCode = "SecretNotFound"
 	MsgSecretNameInvalid      MessageCode = "SecretNameInvalid"
@@ -534,6 +539,7 @@ const (
 	MsgLimitRunsPerPerson MessageCode = "LimitRunsPerPerson"
 	MsgLimitAPITokens     MessageCode = "LimitAPITokens"
 	MsgLimitPendingPlans  MessageCode = "LimitPendingPlans"
+	MsgLimitOpenFollowUps MessageCode = "LimitOpenFollowUps"
 )
 
 var messages = map[MessageCode]string{
@@ -797,6 +803,10 @@ var messages = map[MessageCode]string{
 
 	MsgMemoryDeleteSessionOnly: "Only you, signed in in the browser, can delete a memory. No API token can, not even an agent's own.",
 
+	MsgFollowUpsOff:            "Meeting follow-ups are off on this platform.",
+	MsgFollowUpNotFound:        "No follow-up with that id.",
+	MsgFollowUpsListPersonOnly: "An app's or job's own token can add a follow-up but cannot read or change the list. Only the person can.",
+
 	MsgSecretNotFound:         "No secret with that name.",
 	MsgSecretNameInvalid:      "Use a name of up to 100 letters, digits and underscores that does not start with a digit, such as OPENAI_API_KEY.",
 	MsgSecretNameTaken:        "You already have a secret with this name. Pick another name, or change that secret's value.",
@@ -994,6 +1004,7 @@ var messages = map[MessageCode]string{
 	MsgLimitRunsPerPerson: "You have %d job runs going, the most allowed at once. Wait for one to finish, or cancel one.",
 	MsgLimitAPITokens:     "You have %d API tokens, the most allowed. Revoke one you no longer use.",
 	MsgLimitPendingPlans:  "%d proposed changes are waiting for your approval, the most allowed. Approve or reject some first.",
+	MsgLimitOpenFollowUps: "You have %d open follow-ups, the most allowed. Mark some done first.",
 
 	// The model proxy, person mode.
 	MsgAIAccessUnavailable:  "Your AI access cannot be checked right now. Try again in a minute.",
