@@ -215,7 +215,8 @@
 .banner:not(:has(.b-text)){align-items:center}
 .banner:not(:has(.b-text)) .b-ico{margin-top:0}
 .banner.warn .b-ico{color:var(--warn)}.banner.err .b-ico{color:var(--err)}.banner.info .b-ico{color:var(--info)}.banner.ok .b-ico{color:var(--ok)}
-.banner .b-body{flex:1;min-width:0}
+/* An error may carry a long address: it wraps rather than widen the page. */
+.banner .b-body{flex:1;min-width:0;overflow-wrap:anywhere}
 .banner .b-title{font-weight:600}
 .b-actions{display:flex;gap:8px;flex:none}
 

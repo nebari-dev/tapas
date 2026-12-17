@@ -19,6 +19,7 @@ import { Button } from '../../components/Button'
 import { Card } from '../../components/Card'
 import { Confirm } from '../../components/Confirm'
 import { ModelLabel } from '../../components/ModelLogo'
+import { More } from '../../components/More'
 import { ApiError, problemText } from '../../lib/http'
 import { keys, useMe } from '../../lib/queries'
 import { StartSteps } from '../apps/AppDetail'
@@ -28,6 +29,7 @@ import { MemoryNote, rememberText } from './MemoryNote'
 import { useConnectorsOff } from './connectors'
 import { modelChanges, useChatModel } from './model'
 import { LimitNotice } from './LimitNotice'
+import { type ProviderFailure, providerFailure } from './providerError'
 import { Reason, reasonOf, useChatApp, useListedTitle, useModelLimit } from './queries'
 import { ChatHeader } from './ChatHeader'
 import { setChatTitle, titleOf } from './shell'
@@ -144,13 +146,14 @@ function useLinks(): LinkSafetyConfig {
 }
 
 /** A failed send or reply, in words a person can act on, and what trying again does. */
-export function failureOf(err: Error, reason: string | undefined): { text: string; label: string; action: 'follow' | 'reconnect' | 'retry' } {
+export function failureOf(err: Error, reason: string | undefined): Partial<ProviderFailure> & { text: string; label: string; action: 'follow' | 'reconnect' | 'retry' } {
   if (reason === Reason.Busy) return { text: errorWords(err), label: 'Follow the reply', action: 'follow' }
   // fetch's own failure: the browser lost the connection, the gateway never answered.
   if (err.name === 'TypeError') return { text: 'The connection to your chat app dropped.', label: 'Reconnect', action: 'reconnect' }
   // A refused request (too many replies at once, pi failed), or the reply's
-  // own error (the model refused, a rate limit, pi stopped): pi's words.
-  return { text: errorWords(err), label: 'Try again', action: 'retry' }
+  // own error (the model refused, a rate limit, pi stopped): pi's words,
+  // with the provider's JSON taken out of them.
+  return { text: errorWords(err), ...providerFailure(err.message), label: 'Try again', action: 'retry' }
 }
 
 /**
@@ -644,9 +647,18 @@ export default function ChatSession({ id, first, onControls }: Props) {
           )}
           {failure && !checking && !overLimit && (
             <Banner tone="err" title={failure.text}>
-              <Button size="sm" onClick={act}>
-                {failure.label}
-              </Button>
+              {failure.hint && <p className="tight">{failure.hint}</p>}
+              <span className="chat-actions">
+                <Button size="sm" onClick={act}>
+                  {failure.label}
+                </Button>
+                {failure.newChat && <Link to="/chat">Start a new chat</Link>}
+              </span>
+              {failure.details && (
+                <More closed="Show details" open="Hide details">
+                  <code className="small">{failure.details}</code>
+                </More>
+              )}
             </Banner>
           )}
         </ConversationContent>

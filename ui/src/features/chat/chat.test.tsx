@@ -1295,6 +1295,24 @@ describe('a conversation that goes wrong, or is reloaded mid-reply', () => {
     expect(calls.count('GET', '/api/ai/limit')).toBe(1)
   })
 
+  it('puts a provider\'s refusal in plain words, with the raw error behind Show details', async () => {
+    const raw = '402: {"message":"Prompt tokens limit exceeded: 79393 > 72382. To increase, visit https://openrouter.ai/keys/0123","code":402}'
+    api(running, {
+      [`GET /api/chat/conversations/${CONV}`]: conv([asked, answered]),
+      [`POST /api/chat/conversations/${CONV}/messages`]: sse({ type: 'start', messageId: 'm1' }, { type: 'error', errorText: raw }),
+      'GET /api/ai/limit': { body: { enabled: false } },
+    })
+    renderApp(`/chat/${CONV}`)
+    await (await log()).findByText('Small plates.')
+    await userEvent.type(await composer(), 'And churros?{Enter}')
+    const banner = (await screen.findByText(/too long for what is left/)).closest<HTMLElement>('.banner')!
+    expect(within(banner).getByRole('link', { name: 'Start a new chat' }).getAttribute('href')).toBe('/chat')
+    expect(within(banner).getByRole('button', { name: 'Try again' })).toBeTruthy()
+    expect(screen.queryByText(raw)).toBeNull()
+    await userEvent.click(within(banner).getByRole('button', { name: 'Show details' }))
+    expect(within(banner).getByText(raw)).toBeTruthy()
+  })
+
   it('names the action for each failure', () => {
     expect(failureOf(new TypeError('Failed to fetch'), undefined).action).toBe('reconnect')
     expect(failureOf(new Error('{"title":"A reply is still streaming."}'), 'ChatBusy')).toMatchObject({ action: 'follow', text: 'A reply is still streaming.' })
