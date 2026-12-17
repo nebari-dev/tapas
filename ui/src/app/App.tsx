@@ -13,6 +13,7 @@ import { Connections } from '../features/settings/Connections'
 import { PlatformAI, PlatformApps, PlatformConnectors, PlatformData, YourAgent } from '../features/settings/Groups'
 import { Secrets } from '../features/settings/Secrets'
 import { ApiTokens, Settings } from '../features/settings/Settings'
+import { AdminAudit } from '../features/settings/admin/AdminAudit'
 import { AdminPolicy } from '../features/settings/admin/AdminPolicies'
 import { Templates } from '../features/templates/Templates'
 
@@ -64,6 +65,7 @@ export function AppRoutes() {
             { path: 'connectors/policies/:id', element: <AdminPolicy /> },
             { path: 'apps', element: <PlatformApps /> },
             { path: 'data', element: <PlatformData /> },
+            { path: 'audit', element: <AdminAudit /> },
             // Pages that were merged into the ones above, for old links and bookmarks.
             { path: 'tokens', element: <Moved to="/settings/api" /> },
             { path: 'access', element: <Moved to="/settings/api" /> },
