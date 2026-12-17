@@ -1299,6 +1299,7 @@ form[aria-label="Chat models"]{display:grid;gap:16px}
 .home-app-bar .logo{flex:none}
 .home-app-bar .icon-btn{width:24px;height:24px;border-radius:var(--radius-sm)}
 .home-app-name{flex:1;min-width:0;margin:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:var(--fs-sm);font-weight:600;color:var(--text)}
+.home-app-owner{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:var(--fs-2xs);color:var(--text-2)}
 .home-app-frame{flex:1;min-height:0;width:100%;border:0;display:block;background:var(--surface)}
 .home-app-notice{flex:1;min-height:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;padding:20px;text-align:center}
 .home-app-notice p{margin:0;max-width:44ch;font-size:var(--fs-sm);line-height:20px;color:var(--text-2)}

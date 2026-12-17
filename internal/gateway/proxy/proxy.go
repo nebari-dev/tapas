@@ -667,9 +667,10 @@ func foreignOrigin(r *http.Request) bool {
 
 // framer is the origin of the web UI where it may frame apps (Home's app
 // block): only where every app has an origin of its own, so that a framed
-// app's page shares none with the web UI or with another app. Empty elsewhere.
+// app's page shares none with the web UI or with another app. Empty elsewhere,
+// and where the web UI's host is inside the apps' domain (home.EmbedSource).
 func (p *proxy) framer() string {
-	if p.appsShareOrigin() || p.cfg.URLs.UIHost == "" {
+	if p.appsShareOrigin() || p.cfg.URLs.UIHost == "" || p.cfg.URLs.UIInAppsDomain() {
 		return ""
 	}
 	return p.cfg.URLs.URLScheme() + "://" + p.cfg.URLs.UIHost

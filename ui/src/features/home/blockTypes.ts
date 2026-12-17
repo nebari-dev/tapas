@@ -196,7 +196,7 @@ export const BLOCK_TYPES: BlockType[] = [
     fields: [
       { key: 'app', label: 'App', kind: 'app' },
       { key: 'title', label: 'Title', kind: 'text', max: 60, hint: "Leave it empty for the app's name." },
-      { key: 'showTitle', label: 'Show the title', kind: 'switch', hint: 'The bar over the app, with a link that opens it in a new tab.' },
+      { key: 'showTitle', label: 'Show the title', kind: 'switch', hint: 'The bar over the app, with a link that opens it in a new tab. An app someone else shared always has it.' },
       { key: 'path', label: 'Opens at', kind: 'text', max: 200, placeholder: '/reports', hint: "A page of the app. Leave it empty for the app's first page." },
       {
         key: 'zoom',

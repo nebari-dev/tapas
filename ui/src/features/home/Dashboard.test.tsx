@@ -457,6 +457,40 @@ describe('Home as blocks', () => {
       expect((await screen.findByTitle('Sales forecast')).getAttribute('src')).toBe('https://forecast.apps.example.org/')
     })
 
+    describe('of an app someone else shared', () => {
+      const shared = { name: 'forecast', displayName: 'Sales forecast', template: 'panel', kind: 'panel', phase: 'Running', url: 'https://forecast.apps.example.org/', owner: { id: 'bob-1', displayName: 'Bob Ruiz' }, via: 'Restricted' }
+      const theirs = (settings: Record<string, unknown>) =>
+        api({ body: view([{ ...block, settings: { app: 'bob-1/forecast', title: '', showTitle: true, ...settings } }], true) }, { 'GET /api/shared': { body: { items: [shared] } } })
+
+      it('gives the frame no popups, downloads or clipboard', async () => {
+        theirs({})
+        renderApp('/')
+        const region = await screen.findByRole('region', { name: 'Sales forecast' })
+        await userEvent.click(await within(region).findByRole('button', { name: 'Show app' }))
+        const frame = await screen.findByTitle('Sales forecast')
+        expect(frame.getAttribute('sandbox')).toBe('allow-scripts allow-same-origin allow-forms')
+        expect(frame.hasAttribute('allow')).toBe(false)
+      })
+
+      it('always says whose it is, even with the title bar turned off', async () => {
+        theirs({ showTitle: false, title: 'Sign in' })
+        renderApp('/')
+        const region = await screen.findByRole('region', { name: 'Sign in' })
+        expect(await within(region).findByRole('heading', { name: 'Sign in' })).toBeTruthy()
+        expect(within(region).getByText('Shared by Bob Ruiz')).toBeTruthy()
+        await userEvent.click(within(region).getByRole('button', { name: 'Show app' }))
+        await screen.findByTitle('Sign in')
+        expect(within(region).getByText('Shared by Bob Ruiz')).toBeTruthy()
+      })
+    })
+
+    it('hides the title bar of your own app when it is turned off', async () => {
+      api({ body: view([{ ...block, settings: { ...block.settings, showTitle: false } }], true) }, {}, [sales])
+      renderApp('/')
+      await screen.findByTitle('Sales dashboard')
+      expect(screen.queryByRole('heading', { name: 'Sales dashboard' })).toBeNull()
+    })
+
     it('shows no frame while Home is arranged', async () => {
       api({ body: view([block], true) }, {}, [sales])
       renderApp('/')

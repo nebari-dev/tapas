@@ -204,6 +204,10 @@ function AppNotice({ app, children, action }: { app?: Pick<Workspace, 'thumbnail
   )
 }
 
+/** What a framed app may do: your own, and one someone else shared. Neither may move this page or open a modal dialog. */
+const OWN_SANDBOX = 'allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox allow-downloads'
+const SHARED_SANDBOX = 'allow-scripts allow-same-origin allow-forms'
+
 /** The app's address at one of its pages: path under the app's own address, never another site's. */
 function appPage(url: string, path: string): string {
   const to = path.trim().replace(/^\/+/, '')
@@ -303,19 +307,23 @@ function AppBlock({ settings, embed, editing }: { settings: Settings; embed: boo
         loading="lazy"
         // The app's own origin, with its scripts, forms and downloads, and no way to move this page.
         // No modal dialogs either: an alert from an app would stop Home until it is answered.
-        sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox allow-downloads"
+        // An app someone else shared gets less: it opens no window, saves no file and writes nothing to the clipboard.
+        sandbox={other ? SHARED_SANDBOX : OWN_SANDBOX}
         // The gateway lets the web UI frame an app by this page's origin; the web UI sends no Referer to other origins unless asked.
         referrerPolicy="origin"
-        allow="clipboard-write"
+        allow={other ? undefined : 'clipboard-write'}
       />
     )
   }
+  // Someone else's app could draw anything, a sign-in included, so its bar always shows and says whose it is.
+  const bar = settings.showTitle === true || !!other
   return (
-    <section className={`home-app${settings.showTitle ? '' : ' bare'}${Number(settings.zoom) !== 100 ? ' zoomed' : ''}`} aria-label={title}>
-      {settings.showTitle && (
+    <section className={`home-app${bar ? '' : ' bare'}${Number(settings.zoom) !== 100 ? ' zoomed' : ''}`} aria-label={title}>
+      {bar && (
         <header className="home-app-bar">
           {app && <KindLogo kind={app.kind} inline />}
           <h2 className="home-app-name">{title}</h2>
+          {other && <span className="home-app-owner">Shared by {other.owner.displayName || other.owner.id}</span>}
           {framed && (
             <button type="button" className="icon-btn sm" aria-label={`Reload ${title}`} title="Reload" onClick={() => setLoads((n) => n + 1)}>
               <RotateCw size={14} aria-hidden="true" />

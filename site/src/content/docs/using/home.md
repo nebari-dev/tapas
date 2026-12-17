@@ -69,5 +69,6 @@ An **App** block runs the app in the page, so a dashboard or a notebook sits bes
 - What an app on Home asks of its server counts as use. An app that keeps loading data while Home is open is not stopped for being idle.
 - Apps show inside Home only where your administrator gave every app an address of its own. Elsewhere the block links to the app, which opens in a new tab. See [App addresses](/admin/app-addresses/).
 - An app someone else shared with you does not load by itself. The block names who shared it and shows **Show app**. Your own apps load when Home opens.
+- A shared app's block always shows its title bar, with who shared it, even when you turn the title off. Inside Home a shared app cannot open new windows, download files or write to your clipboard. Open it in its own tab for those.
 - An app on Home cannot open dialog boxes or go full screen. Open it in its own tab for those.
 - Some apps refuse to be shown inside another page. The block stays empty for those. Open the app in its own tab with the arrow in the block's title bar.

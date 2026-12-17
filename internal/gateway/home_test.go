@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/nebari-dev/javo/internal/auth/token"
+	"github.com/nebari-dev/javo/internal/config"
 	"github.com/nebari-dev/javo/internal/gateway/apitest"
 	"github.com/nebari-dev/javo/internal/gateway/home"
 	"github.com/nebari-dev/javo/internal/model"
@@ -187,6 +188,12 @@ func TestHomeIsSavedWithAnAPIToken(t *testing.T) {
 	}
 }
 
+// URL settings that put the web UI inside the apps' domain, or on it.
+var (
+	uiInAppsDomain = func() config.URLs { u := subdomainURLs; u.UIHost = "hub." + appsHost; return u }()
+	uiIsAppsDomain = func() config.URLs { u := subdomainURLs; u.UIHost = appsHost; return u }()
+)
+
 // An app is framed on Home only where every app has an origin of its own:
 // there the web UI may frame the apps' hosts, and the view says so.
 func TestHomeFramesAppsOnlyWhereEachHasItsOwnOrigin(t *testing.T) {
@@ -202,6 +209,11 @@ func TestHomeFramesAppsOnlyWhereEachHasItsOwnOrigin(t *testing.T) {
 		"apps under the UI's host": {apitest.Options{UiDir: dir}, "example.com", false, "frame-src example.com/api/files/raw;"},
 		"each app on its own host": {apitest.Options{UiDir: dir, Urls: subdomainURLs}, uiHost, true,
 			"frame-src " + uiHost + "/api/files/raw https://*." + appsHost + ";"},
+		// An app could then be given the web UI's own host, so no app is framed.
+		"the UI's host inside the apps' domain": {apitest.Options{UiDir: dir, Urls: uiInAppsDomain}, "hub." + appsHost, false,
+			"frame-src hub." + appsHost + "/api/files/raw;"},
+		"the UI's host is the apps' domain": {apitest.Options{UiDir: dir, Urls: uiIsAppsDomain}, appsHost, false,
+			"frame-src " + appsHost + "/api/files/raw;"},
 	} {
 		f := apitest.New(t, tc.o)
 		r := httptest.NewRequest(http.MethodGet, "/", nil)

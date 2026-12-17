@@ -127,9 +127,11 @@ type API struct {
 // Content-Security-Policy: every host of the apps domain, when each app has
 // an origin of its own. Empty when apps share an origin with the web UI or
 // with each other: a page framed there could act as the person on the web
-// UI or on their other apps, so no app is framed.
+// UI or on their other apps, so no app is framed. Empty too when the web UI's
+// own host is the apps' domain or inside it: an app could then be given the
+// web UI's host, and the source would list the web UI itself.
 func EmbedSource(urls config.URLs, exp exposure.Backend) string {
-	if exp == nil || urls.AppsDomain == "" || exposure.SharesOrigin(exp) {
+	if exp == nil || urls.AppsDomain == "" || exposure.SharesOrigin(exp) || urls.UIInAppsDomain() {
 		return ""
 	}
 	return urls.URLScheme() + "://*." + urls.AppsDomain
