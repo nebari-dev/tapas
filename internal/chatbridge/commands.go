@@ -294,6 +294,13 @@ func (b *Bridge) builtin(c *conv, run *run, text string, do func(ctx context.Con
 	run.add(noteChunk(note), Chunk{"type": "finish", "finishReason": "stop"})
 }
 
+// nothingToCompact is what the chat says for each of pi's refusals that
+// mean there is nothing to do (pi 1.4.0, core/agent-session.js, compact).
+var nothingToCompact = map[string]string{
+	"Nothing to compact (session too small)": "This chat is still short, so there is nothing to compact yet.",
+	"Already compacted":                      "This chat is already compacted.",
+}
+
 // compact compacts conversation c, with instructions when not empty.
 func (b *Bridge) compact(c *conv, instructions string) func(context.Context) (string, error) {
 	return func(ctx context.Context) (string, error) {
@@ -306,6 +313,9 @@ func (b *Bridge) compact(c *conv, instructions string) func(context.Context) (st
 		resp, err := c.pi.request(ctx, cmd)
 		if err != nil {
 			return "", errors.New("Pi did not compact the conversation.")
+		}
+		if note := nothingToCompact[resp.Error]; !resp.Success && note != "" {
+			return note, nil
 		}
 		if !resp.Success {
 			return "", fmt.Errorf("Pi did not compact the conversation: %s", resp.Error)

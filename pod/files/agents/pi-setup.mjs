@@ -66,7 +66,7 @@ function wanted(env, limits) {
   }
   return {
     provider,
-    'settings.json': JSON.stringify({ defaultProvider: PROVIDER, defaultModel: env.JAVO_AGENT_MODEL }, null, 2) + '\n',
+    'settings.json': JSON.stringify({ defaultProvider: PROVIDER, defaultModel: env.JAVO_AGENT_MODEL, compaction: { keepRecentTokens: KEEP_RECENT } }, null, 2) + '\n',
   }
 }
 
@@ -84,6 +84,11 @@ function modelIds(env) {
 // thinking included; less when the provider says the model writes less.
 // The agent proxy caps a request at 32000 (agentproxy.DefaultMaxOutput).
 const MAX_ANSWER = 16384
+// KEEP_RECENT is about how many of the newest tokens pi keeps word for word
+// when it compacts a conversation; it summarizes the rest. Pi's own 20000
+// (pi 1.4.0, docs/compaction.md) is more than most chats hold, so /compact
+// found nothing to do in them and left a long one large.
+const KEEP_RECENT = 4000
 // UNKNOWN_CONTEXT is the context window pi is given for a model whose
 // provider does not say. Without one pi assumes 128000 (pi 1.4.0,
 // core/provider-composer.js), and pi-ai asks for at most that window less
@@ -249,7 +254,7 @@ function signedIn(dir) {
 // ourSettings is cur with pi's default model set to want's, while pi still
 // defaults to the javo provider (or names none); undefined when the person
 // picked another provider. pi adds keys of its own (lastChangelogVersion),
-// which are kept.
+// which are kept, and so is how the person has pi compact.
 function ourSettings(cur, want) {
   let s
   try {
@@ -258,7 +263,8 @@ function ourSettings(cur, want) {
     return undefined
   }
   if (s.defaultProvider !== undefined && s.defaultProvider !== PROVIDER) return undefined
-  return JSON.stringify({ ...s, ...JSON.parse(want) }, null, 2) + '\n'
+  const w = JSON.parse(want)
+  return JSON.stringify({ ...s, ...w, compaction: { ...w.compaction, ...s.compaction } }, null, 2) + '\n'
 }
 
 // nextSettings writes settings.json while it is pi-setup's (removes it when
