@@ -9,7 +9,7 @@ spec:
   # own. Access control is the javo-apps NetworkPolicy (helm value
   # networkPolicy.enabled) plus gateway authentication.
   displayName: Chat
-  description: Chat with the assistant
+  description: Chat assistant
   category: agents
   kind: chat
   agent: pi
