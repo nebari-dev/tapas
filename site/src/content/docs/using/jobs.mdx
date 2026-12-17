@@ -69,6 +69,7 @@ Each run writes to `~/jobs/<job>/<run>/` in your home folder:
 - `result.json`: the run's result.
 
 HTML files of your home open in the file viewer, in a sandboxed frame: their own inline scripts, styles and embedded (`data:`) images work, but they cannot load anything from the network, send anything to it, open windows or leave the frame, so a page that code left in your home cannot pose as a sign-in form and send what you type elsewhere. Opened directly, outside the viewer, an HTML or SVG file downloads instead. SVG pictures show as images. A report that loads its scripts from a CDN shows blank there; export it with its assets inlined (for example `jupyter nbconvert --embed-images`, or Plotly's `include_plotlyjs=True`), or download it.
+Markdown files (`.md`, `.markdown`) open rendered: headings, tables, lists, links and highlighted code blocks. **Show source** shows the text, and **Edit** opens it. Nothing in the file runs in the page: scripts, frames and forms are left out. Relative links and pictures (`./other.md`, `images/plot.png`) resolve against the file's folder in your home. A link to another site asks before it opens, and pictures from other sites are not loaded.
 
 ## Size, environment variables and secrets
 

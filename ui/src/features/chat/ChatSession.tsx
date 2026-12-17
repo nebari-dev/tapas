@@ -6,9 +6,9 @@ import { useChat } from '@ai-sdk/react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { DefaultChatTransport, type UIMessage } from 'ai'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { ExternalLink, FileText } from 'lucide-react'
+import { FileText } from 'lucide-react'
 import { Link } from 'react-router'
-import type { LinkSafetyConfig, LinkSafetyModalProps } from 'streamdown'
+import type { LinkSafetyConfig } from 'streamdown'
 import { getChatConversation, stopChatReply } from '../../api'
 import { Conversation, ConversationContent, ConversationScrollButton } from '@/components/ai-elements/conversation'
 import { Message, MessageContent, MessageResponse } from '@/components/ai-elements/message'
@@ -17,11 +17,11 @@ import { TooltipProvider } from '@/components/ui/tooltip'
 import { Banner } from '../../components/Banner'
 import { Button } from '../../components/Button'
 import { Card } from '../../components/Card'
-import { Confirm } from '../../components/Confirm'
+import { useLinkSafety } from '../../components/LinkSafety'
 import { ModelLabel } from '../../components/ModelLogo'
 import { More } from '../../components/More'
 import { ApiError, problemText } from '../../lib/http'
-import { keys, useMe } from '../../lib/queries'
+import { keys } from '../../lib/queries'
 import { StartSteps } from '../apps/AppDetail'
 import { ChatSkeleton } from './ChatSkeleton'
 import { tapasCode } from './highlight'
@@ -96,54 +96,8 @@ function errorWords(err: Error): string {
   }
 }
 
-/**
- * Whether a link in a reply goes to Tapas itself, such as an app pi just
- * started. Those open at once, in a new tab; any other address asks first.
- * An app's address (/u/<owner>/...) counts only when it is the person's own
- * app: another person's app on this host runs with the viewer's session.
- */
-export function ownAddress(href: string, me: string | undefined): boolean {
-  let url: URL
-  let path: string
-  try {
-    url = new URL(href, window.location.href)
-    // The gateway routes on the decoded path: /%75/bob/ is bob's app.
-    path = decodeURIComponent(url.pathname)
-  } catch {
-    return false
-  }
-  if (url.origin !== window.location.origin) return false
-  // An escaped slash or a dot segment once decoded is not a plain address.
-  if (/%2f|%5c/i.test(url.pathname) || /(^|\/)\.\.?(\/|$)/.test(path)) return false
-  if (!path.startsWith('/u/')) return true
-  return me !== undefined && path.split('/')[2] === me
-}
-
-/** Any other address asks first, in the app's own confirmation, which names where it goes. */
-function LinkConfirm({ isOpen, url, onConfirm, onClose }: LinkSafetyModalProps) {
-  if (!isOpen) return null
-  return (
-    <Confirm
-      title="Open this link?"
-      body="Pi wrote this link. Check where it goes before you open it in a new tab."
-      details={<code className="break-all">{url}</code>}
-      confirm="Open link"
-      icon={ExternalLink}
-      busy={false}
-      onConfirm={() => {
-        onConfirm()
-        onClose()
-      }}
-      onCancel={onClose}
-    />
-  )
-}
-
 /** How links in replies and reasoning open, for the signed-in person. */
-function useLinks(): LinkSafetyConfig {
-  const me = useMe().data?.id
-  return useMemo(() => ({ enabled: true, onLinkCheck: (href: string) => ownAddress(href, me), renderModal: (p: LinkSafetyModalProps) => <LinkConfirm {...p} /> }), [me])
-}
+const useLinks = () => useLinkSafety('Pi wrote this link. Check where it goes before you open it in a new tab.')
 
 /** A failed send or reply, in words a person can act on, and what trying again does. */
 export function failureOf(err: Error, reason: string | undefined): Partial<ProviderFailure> & { text: string; label: string; action: 'follow' | 'reconnect' | 'retry' } {
