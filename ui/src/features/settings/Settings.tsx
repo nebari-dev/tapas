@@ -332,15 +332,19 @@ const PLATFORM: { to: string; label: string; icon: Part }[] = [
   { to: 'data', label: 'Data', icon: 'database' },
 ]
 
+/** The audit page: for platform admins, and only while the server has it on (GET /api/info audit). */
+const AUDIT: { to: string; label: string; icon: Part } = { to: 'audit', label: 'Audit', icon: 'evidence' }
+
 /** Settings: your own pages, for platform admins the platform's after them, and About last. */
 export function Settings() {
   const admin = useIsAdmin()
+  const auditOn = !!useServerInfo().data?.audit
   const nav = useRef<HTMLElement>(null)
   const { pathname } = useLocation()
   // On a narrow screen the sections scroll sideways: keep the open one in view.
   useEffect(() => {
     nav.current?.querySelector('a.active')?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' })
-  }, [pathname, admin])
+  }, [pathname, admin, auditOn])
   return (
     <>
       <h1>Settings</h1>
@@ -352,7 +356,7 @@ export function Settings() {
           </NavLink>
         ))}
         {admin &&
-          PLATFORM.map((a) => (
+          (auditOn ? [...PLATFORM, AUDIT] : PLATFORM).map((a) => (
             <NavLink key={a.to} to={`/settings/${a.to}`}>
               <PartIcon part={a.icon} size={16} />
               {a.label}

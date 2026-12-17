@@ -1,4 +1,4 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   startWorkspace,
   adminBackUpEverythingNow,
@@ -34,6 +34,7 @@ import {
   deleteWorkspace,
   stopWorkspace,
   adminListAiLimits,
+  listAuditEvents,
   adminSetAiLimitDefault,
   adminSetAiLimitGroup,
   adminSetAiLimitPerson,
@@ -63,6 +64,7 @@ const keys = {
   connectors: ['admin', 'connectors'] as const,
   catalog: ['admin', 'connectors', 'catalog'] as const,
   policies: ['admin', 'connector-policies'] as const,
+  audit: (q: AuditQuery) => ['admin', 'audit', q] as const,
 }
 
 /** Whether the signed-in person is a platform admin (GET /api/me roles). */
@@ -471,5 +473,33 @@ export function useConnectorPolicies(enabled = true) {
 export function useTryConnectorPolicy() {
   return useMutation({
     mutationFn: async (body: PolicyTry) => (await adminTryConnectorPolicy({ body, throwOnError: true })).data,
+  })
+}
+
+/** What narrows the audit events; an empty text is no filter. from and to are RFC 3339. */
+export interface AuditQuery {
+  action: string
+  person: string
+  objectKind: string
+  objectId: string
+  result: '' | 'allowed' | 'refused'
+  from: string
+  to: string
+}
+
+/**
+ * Tapas's own audit events, newest first, a page at a time. Another filter is
+ * another cache entry, so it starts from the newest and shows nothing of the old one.
+ */
+export function useAuditEvents(q: AuditQuery, enabled: boolean) {
+  return useInfiniteQuery({
+    queryKey: keys.audit(q),
+    enabled,
+    initialPageParam: undefined as string | undefined,
+    queryFn: async ({ pageParam }) => {
+      const query = Object.fromEntries(Object.entries({ ...q, cursor: pageParam }).filter(([, v]) => v)) as NonNullable<Parameters<typeof listAuditEvents>[0]>['query']
+      return (await listAuditEvents({ query, throwOnError: true })).data
+    },
+    getNextPageParam: (last) => last.next,
   })
 }
