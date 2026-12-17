@@ -357,6 +357,25 @@ export type AskInputBody = {
     question: string;
 };
 
+export type AuditActor = {
+    /**
+     * The system component, for kind system
+     */
+    component?: string;
+    /**
+     * app: a coding agent its owner let act without asking
+     */
+    kind: 'person' | 'system' | 'app';
+    /**
+     * The person's identity name, or the app's object name
+     */
+    name?: string;
+    /**
+     * The person's subject at the configured identity provider, or their id in Tapas for a local account; absent when Tapas knows none, or could not look it up
+     */
+    subject?: string;
+};
+
 export type AuditEvent = {
     action: string;
     /**
@@ -378,8 +397,62 @@ export type AuditEvent = {
     via: string;
 };
 
+export type AuditLogEvent = {
+    action: string;
+    actor: AuditActor;
+    /**
+     * The application it happened in
+     */
+    app: string;
+    at: string;
+    id: string;
+    object: AuditObject;
+    result: 'allowed' | 'refused';
+    via: AuditVia;
+};
+
+export type AuditLogPage = {
+    items: Array<AuditLogEvent> | null;
+    /**
+     * Give it as cursor, with the same filters, for the next older events; absent when there are none
+     */
+    next?: string;
+    /**
+     * Where the events were read: tapas is Tapas's own audit log
+     */
+    source: 'tapas';
+};
+
+export type AuditObject = {
+    id?: string;
+    kind: string;
+    /**
+     * Never given for kind file; also absent when Tapas knows none, or could not look it up
+     */
+    name?: string;
+    /**
+     * The owner's identity name
+     */
+    ownerName?: string;
+    /**
+     * The owner's subject, as actor.subject; absent when Tapas knows none, or could not look it up
+     */
+    ownerSubject?: string;
+};
+
 export type AuditOutputBody = {
     items: Array<AuditEvent> | null;
+};
+
+export type AuditVia = {
+    /**
+     * Absent when the event does not say it in a way Tapas knows
+     */
+    kind?: 'session' | 'token' | 'system' | 'trusted';
+    /**
+     * The API token used, for kind token
+     */
+    tokenId?: string;
 };
 
 export type AuthorizeUrl = {
@@ -1388,6 +1461,10 @@ export type Info = {
      * The API docs page is served at /api/docs/
      */
     apiDocs: boolean;
+    /**
+     * The audit events are served at /api/audit/events (audit.page.enabled)
+     */
+    audit: boolean;
     /**
      * The full git commit the server was built from; absent when the build does not know it
      */
@@ -5633,6 +5710,93 @@ export type GetAiStatusResponses = {
 };
 
 export type GetAiStatusResponse = GetAiStatusResponses[keyof GetAiStatusResponses];
+
+export type ListAuditEventsData = {
+    body?: never;
+    path?: never;
+    query?: {
+        /**
+         * tapas, or left out: Tapas's own events, for platform admins. platform: every application's; nobody may read them here yet
+         */
+        scope?: 'tapas' | 'platform';
+        /**
+         * Only this application's events
+         */
+        app?: string;
+        /**
+         * Only this action, such as app.create
+         */
+        action?: string;
+        /**
+         * Only what the person with this identity name did
+         */
+        person?: string;
+        /**
+         * Only what the person with this subject did
+         */
+        subject?: string;
+        /**
+         * Only what was done to this kind of object
+         */
+        objectKind?: string;
+        /**
+         * Only what was done to the object with this id
+         */
+        objectId?: string;
+        result?: 'allowed' | 'refused';
+        /**
+         * Only events at this time or later, RFC 3339
+         */
+        from?: string;
+        /**
+         * Only events before this time, RFC 3339; not before from
+         */
+        to?: string;
+        /**
+         * next of the page before; left out, the newest events
+         */
+        cursor?: string;
+        /**
+         * The most events to answer
+         */
+        limit?: number;
+    };
+    url: '/api/audit/events';
+};
+
+export type ListAuditEventsErrors = {
+    /**
+     * Unauthorized
+     */
+    401: ErrorModel;
+    /**
+     * Forbidden
+     */
+    403: ErrorModel;
+    /**
+     * Not Found
+     */
+    404: ErrorModel;
+    /**
+     * Unprocessable Entity
+     */
+    422: ErrorModel;
+    /**
+     * Internal Server Error
+     */
+    500: ErrorModel;
+};
+
+export type ListAuditEventsError = ListAuditEventsErrors[keyof ListAuditEventsErrors];
+
+export type ListAuditEventsResponses = {
+    /**
+     * OK
+     */
+    200: AuditLogPage;
+};
+
+export type ListAuditEventsResponse = ListAuditEventsResponses[keyof ListAuditEventsResponses];
 
 export type RevokeAgentAccessData = {
     body?: never;

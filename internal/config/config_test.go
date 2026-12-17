@@ -282,6 +282,36 @@ func TestLoadReadsAPITokensAndDocs(t *testing.T) {
 	}
 }
 
+func TestAuditPageIsOffUnlessTurnedOn(t *testing.T) {
+	const base = "auth:\n  local:\n    enabled: true\n"
+	for _, tc := range []struct {
+		name, yaml string
+		want       bool
+		err        string
+	}{
+		{"no audit section", base, false, ""},
+		{"turned off", base + "audit:\n  page:\n    enabled: false\n", false, ""},
+		{"turned on", base + "audit:\n  page:\n    enabled: true\n", true, ""},
+		{"a key that is not there", base + "audit:\n  pages:\n    enabled: true\n", false, "pages"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			p, err := load(t, tc.yaml)
+			if tc.err != "" {
+				if err == nil || !strings.Contains(err.Error(), tc.err) {
+					t.Fatalf("err = %v, want one naming %s", err, tc.err)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := p.Audit.Page.Enabled; got != tc.want {
+				t.Errorf("audit.page.enabled = %v, want %v", got, tc.want)
+			}
+		})
+	}
+}
+
 // Chat is on unless chat.enabled is false.
 func TestChatIsOnUnlessTurnedOff(t *testing.T) {
 	for yaml, want := range map[string]bool{

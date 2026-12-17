@@ -292,6 +292,10 @@ type Options struct {
 	PersonPack personmodels.Lister
 	// InternalHost is Config.InternalHost, the host pods call the gateway at.
 	InternalHost string
+	// AuditPage is audit.page.enabled (Config.AuditPage).
+	AuditPage bool
+	// OIDCIssuer is Config.OIDCIssuer (auth.oidc.issuer).
+	OIDCIssuer string
 }
 
 // AgentTokensService is the one service a fixture's broker lists: Frames,
@@ -518,7 +522,7 @@ func New(t *testing.T, o Options, objs ...any) *Fixture {
 		ConnectorTokens: o.ConnectorTokens, ConnectorPolicy: checker, JobPolicy: jobRules, JobPlans: o.JobPlans, ConnectorHTTP: o.ConnectorHTTP, ConnectorVault: vlt, ConnectorSignIn: signInOf(signIn),
 		AppAddr: o.AppAddr, ChatOff: o.ChatOff, ChatStartOnHome: !o.NoChatStartOnHome, ChatUploadBytes: o.ChatUploadBytes, Activity: o.Activity,
 		AgentTokens: broker, JobModels: o.JobModels, Frames: o.Frames, InternalHost: o.InternalHost,
-		PersonModels: personModels, PackAPI: packAPI,
+		PersonModels: personModels, PackAPI: packAPI, AuditPage: o.AuditPage, OIDCIssuer: o.OIDCIssuer,
 	})
 	return &Fixture{AI: live, Connectors: conns, Vault: vlt, ConnectorPolicy: connPolicy, T: t, Client: c, Db: db, People: people, Store: sessions, Tokens: tokens, Srv: srv, Revalidator: rv, AgentTokens: broker, PersonModels: personModels, secure: o.Urls.SecureCookies(o.Secure),
 		o: o, roles: roles, placement: pl, groupsMaxAge: api.Tokens.GroupsMaxAge.Duration}
