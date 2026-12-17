@@ -1,0 +1,997 @@
+# Nebari audit logging Implementation Plan
+
+> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+
+**Goal:** Auditors read who did what across Nebari's applications on one page in Tapas, from a store no application can change, and an install without that store gets the same page over Tapas's own events.
+
+**Architecture:** Tapas translates its `audit_events` rows into a shared allowlisted format and one gateway replica at a time posts them over OTLP to lgtm-pack's own audit collector, which writes them to a second Loki that holds nothing else. Tapas reads them back through one Envoy gateway route that checks the person's Keycloak group, using that person's own token. Export state lives on `audit_events`, so an outage only delays events.
+
+**Tech Stack:** Tapas: Go (module `github.com/nebari-dev/javo`), goose and sqlc on SQLite and Postgres, huma, OpenTelemetry Go v1.47.0, `go.opentelemetry.io/proto/otlp` v1.11.1, React with TanStack Query and vitest, Astro docs. lgtm-pack: Helm, Loki chart 6.53.0 (Loki 3.6.5), OpenTelemetry Collector, Envoy Gateway v1.9.1.
+
+**Spec:** `docs/superpowers/specs/2026-12-16-nebari-audit-logging-design.md`. Executors read it beside this plan. Where a task says "the spec's types", "signatures" or "test row X", the blocks "Data models and types" and "Method signatures" and the table "Test approach and seams" are the exact source. A contract's behaviour is the bold paragraph with its name under "Component contracts". `Qn`, `Fn` and `2Fn` are rows of the spec's question and review tables.
+
+**Delivery:** epic nebari-dev/tapas#351. Before Slice 1, draft one sub-issue per slice in the repo it changes, show the text to the user once, create them after approval, add them to org project 24 and assign the user. #350 is covered by Slices 4 and 5. Each slice's PR closes its issue.
+
+## Journeys
+
+Copied verbatim from the spec.
+
+| # | Item | Proof | Check method | Evidence |
+|---|------|-------|--------------|----------|
+| 1 | An auditor sees Tapas and Keycloak events in one list, newest first | A member of the auditor group creates an app in Tapas after signing in through Keycloak; the Audit page lists both events, the app event above the sign-in | narrated: screenshot of the page on the Nebari deployment, with the two event IDs | |
+| 2 | The auditor can filter by app, action, person, object, result and date, and page back to the oldest event kept | Each filter returns only matching events, and paging from the newest reaches the oldest stored event with none skipped or repeated | automated: API test over a seeded store with more events than one page, one case per filter, plus a UI test of the filters; narrated: in the first slice, a filter that matches two events ten months back, timed through the route over a realistic year of events | |
+| 3 | Expanding an event shows who, how, what it was done to and the result | The expanded row shows the person's current name, session, token or system, the object, and allowed or refused | automated: UI test for a session, a token and a system event | |
+| 4 | A Tapas admin outside the auditor group sees Tapas's own events and no other app's | The page shows only Tapas events, and the audit route answers 403 to that person's token | narrated: screenshot, and a curl transcript against the route on the Nebari deployment | |
+| 5 | An ordinary signed-in user cannot read audit events through Tapas, the audit route or Grafana | The Tapas API answers 403, the audit route answers 403, and Grafana, also as a Grafana Admin, cannot reach the audit Loki | narrated: three transcripts with an ordinary user's credentials on the Nebari deployment | |
+| 6 | Someone in control of an app's pod cannot change or delete audit events already sent, or reach the audit Loki directly | From a shell in the Tapas pod, requests to the audit Loki's query, push and delete APIs fail to connect; a delete request sent from a permitted pod is refused; an event sent again with the same ID and time but a different actor is shown beside the original, both marked as conflicting, and an exact resend is shown once | narrated: transcripts of each request, and the event still readable afterwards; automated: the conflicting and the exact resend cases in the audit route client's tests | |
+| 7 | With Loki down for an hour, people keep working and every Tapas and Keycloak event appears afterwards, once each | Actions in Tapas succeed during the outage; afterwards the IDs in the audit Loki for that hour equal the IDs in `audit_events`, with no duplicates shown | automated: integration test with a Loki stand-in that refuses the connection, answers 500, then accepts; narrated once on the Nebari deployment, for Keycloak events once that source is on | |
+| 8 | Audit events outlive ordinary logs and are kept for 1 year | The audit Loki's effective retention is 1 year and the shared Loki's is its own shorter value; an audit event older than the ordinary retention is still returned | narrated: the effective limits of both Lokis, and the query result | |
+| 9 | Another app becomes a source by following the written format, with no change to Tapas | An event in the format that a test pod in an allowlisted namespace sends over OTLP appears on the Audit page under its own app name, on an unchanged Tapas build; the same event sent or printed by a person's app in Tapas does not appear | narrated: the pod's manifest and a screenshot | |
+| 10 | An operator sees in Grafana when audit events have stopped arriving | Blocking the export makes the lag or failure signal visible in Grafana within 10 minutes | narrated: screenshot before and after | |
+| 11 | A Tapas install without Loki has a working Audit page with its own events | A default install with no audit route configured lists, filters and pages its own events | automated: API and UI tests with no audit route configured | |
+| 12 | No audit event carries personal information beyond the subject ID and the sign-in IP address, or any secret or conversation content | Exported events contain only allowlisted fields; a run that uses marker strings as username (a Keycloak account and a local one), email, file path, app name, secret name, chat message, chat title, attachment name, tool argument, tool result and the name of a tool that does not exist finds none of them in the audit Loki | automated: a test that fails on any field outside the allowlist, and the marker test over every audited action; narrated once on the Nebari deployment for Keycloak events | |
+
+## Global Constraints
+
+- This plan works for any Nebari deployment. "The deployment repo" is the GitOps repo of the one being set up, and its own settings stay there. Evidence from a deployment is pasted here without hostnames or anything that identifies a person.
+- Reading a deployment is free. Every change to its repo, its cluster or its infrastructure needs the user's go-ahead first, each time.
+- Defaults leave an install as it is today: `audit.export.enabled`, `audit.page.enabled` (Tapas) and `audit.enabled` (lgtm-pack) are false.
+- An outage of Loki, a collector or the gateway route never blocks or fails a person's action. A write only inserts its audit row.
+- The exported format is an allowlist with no free text. `action`, `outcome`, `actor.component` and `object.kind` match `[a-z0-9_.]{1,64}`; `operation` matches `[A-Za-z0-9_.-]{1,128}`; `actor.subject`, `via.token_id`, `object.id` and `object.owner_subject` match `[A-Za-z0-9._:/-]{1,128}`. A value that fails is exported empty, never truncated.
+- No bearer, event field value, subject, username, path or response body is ever logged, put in an error, or pasted as evidence.
+- Only HTTP 400 is a final refusal. Batch 200, tick 5s, sender timeout 15s, lease 60s renewed before every send, stop after 3 refusals in a row.
+- Audit export reads no `OTEL_*` variable. The health metrics follow `OTEL_*` as everything else does, and do nothing with no meter provider.
+- Migrations are additive until Slice 21. Take the next free number on the day; `00039` is the last one on `main` as this is written.
+- Words a person reads come from `internal/reasons`. Go tests are table driven. Errors wrap with `%w`. `internal/audit` imports only the standard library.
+- A slice that changes an HTTP operation runs `make openapi` and `cd ui && pnpm gen:api` and commits both results. A slice that changes SQL runs `make generate-sql`.
+- Every Tapas slice ends with `make test`, `make test-local` and `go vet ./...` passing; a UI slice also with `cd ui && pnpm typecheck && pnpm test`. Every lgtm-pack slice ends with `bash chart/tests/assert-rendering.sh` passing.
+- The one new Go dependency is `go.opentelemetry.io/proto/otlp`, which moves from indirect to direct. No new npm dependency.
+- Tasks have no commit step: implementers do not commit. The controller commits at the Checkpoint, after the fresh-eyes review and the user's answer. No AI attribution, no em dashes.
+
+## Review Focus
+
+1. **Two events in the same millisecond, across a page boundary.** Listed once each, none skipped, in both the local table and the route's client. (Tasks 5 and 24.)
+2. **The clock moves back, or a row is written late.** A row whose `at` is older than rows already sent still waits and is sent; `Pending` selects by state, not by a position. (Task 10.)
+3. **A filter value with LogQL characters** (`"`, `` ` ``, `{`, `|`, a newline). 422, and no request reaches the route. (Tasks 6 and 24.)
+4. **A person whose Keycloak account was deleted and made again under the same username.** Old events keep the old subject and are not shown under the new person's name. (Task 25.)
+5. **`discard --waiting-before` with a time in the future or without a zone.** A future time is refused, since it would also discard events that have just happened; a time without a zone is a usage error. (Task 16.)
+
+---
+
+## Slice Map
+| # | Slice | Repos | PRs | Depends on | Journeys |
+|---|---|---|---|---|---|
+| 1 | Assumption tests (hard gate) | tapas | tapas#1 | - | none (rationale: checks only; a failed check changes the spec before anything is built) |
+| 2 | Tapas: approved patterns and contracts as they are today | tapas | tapas#2 | Slice 1 | none (rationale: documents what exists) |
+| 3 | Tapas: new audit rows carry no file path | tapas | tapas#3 | Slice 2 | 12 |
+| 4 | Tapas: filters and paging over its own events | tapas | tapas#4 | Slice 2 | 2, 11 |
+| 5 | Tapas UI: the Audit page | tapas | tapas#5 | Slice 4 | 2, 3, 11 |
+| 6 | Tapas: the audit event format | tapas | tapas#6 | Slice 2 | 9, 12 |
+| 7 | Tapas: export state on the audit table | tapas | tapas#7 | Slice 4, Slice 6 | 7 |
+| 8 | Tapas: exporter, sender and health metrics | tapas | tapas#8 | Slice 7 | 7, 10 |
+| 9 | Tapas: turn export on by config | tapas | tapas#9 | Slice 8 | 7, 10 |
+| 10 | Tapas: `javo audit set-aside` | tapas | tapas#10 | Slice 9 | 7, 10 |
+| 11 | lgtm-pack: a Loki for audit events only | lgtm-pack | lgtm-pack#11 | Slice 1 | 5, 6, 8 |
+| 12 | lgtm-pack: the audit collector | lgtm-pack | lgtm-pack#12 | Slice 6, Slice 11 | 6, 7, 9 |
+| 13 | lgtm-pack: the audit route | lgtm-pack | lgtm-pack#13 | Slice 11 | 4, 5 |
+| 14 | lgtm-pack: audit panel and alert | lgtm-pack | lgtm-pack#14 | Slice 8, Slice 12 | 10 |
+| 15 | lgtm-pack: Keycloak as a source | lgtm-pack | lgtm-pack#15 | Slice 12 | 1, 7, 12 |
+| 16 | Tapas: a client for the audit route | tapas | tapas#16 | Slice 4, Slice 6, Slice 9 | 2, 6 |
+| 17 | Tapas: the API reads the audit store | tapas | tapas#17 | Slice 9, Slice 16 | 2, 4 |
+| 18 | Tapas UI: the page for auditors | tapas | tapas#18 | Slice 5, Slice 17 | 2, 3, 4, 6 |
+| 19 | Deployment: storage, Keycloak group and the audit audience | deployment repo | deployment#19 | Slice 11, Slice 13 | none (rationale: prerequisites; nothing reads them yet) |
+| 20 | Deployment: dark deploy, turn on, walk the journeys | deployment repo | deployment#20 | Slice 3, Slice 10, Slice 14, Slice 18, Slice 19 | 2, 3, 4, 5, 6, 7, 8, 9, 10, 12 |
+| 21 | Tapas: blank the file paths in old audit rows | tapas | tapas#21 | Slice 20 | 12 |
+| 22 | Deployment: Keycloak events on | deployment repo | deployment#22 | Slice 15, Slice 20 | 1, 7, 12 |
+| 23 | Tapas: the Audit page on by default | tapas | tapas#23 | Slice 20 | 11 |
+| 24 | Tapas: remove the page flag and the old audit route | tapas | tapas#24 | Slice 23 | 11 |
+
+Parallel streams once Slice 1 has passed, each in its own worktree:
+
+- Tapas page: 2, 3, 4, 5
+- Tapas export: 6, 7, 8, 9, 10 (after 2)
+- lgtm-pack: 11, 12, 13, 14, 15 (12 takes the test events from 6)
+- Tapas reading the store: 16, 17, 18 (after 5 and 9)
+- Deployment: 19 to 22, then 23 and 24
+
+Slices merge as they are reviewed: every one is dark at its defaults. Slice 22 waits for nebari-dev/lgtm-pack#41 and nebari-dev/nebari-infrastructure-core#819. Slices 23 and 24 do not wait for it.
+
+---
+
+## Slice 1: Assumption tests (hard gate)
+**Goal:** Every assumption the design rests on has an observed answer, and the starting values are settled, before any product code is written.
+**Repos / branches:** tapas: `spec/nebari-audit-logging` (base: main)
+**PRs:** tapas#1 "Audit logging: spec, plan and assumption checks"
+**Depends on:** -
+**Contracts touched:** none
+**Docs updated:** none
+**Advances journeys:** none (rationale: checks only; a failed check changes the spec before anything is built)
+**Flag:** n/a (rationale: no product code)
+**Validation:**
+| Step | Command / action | Expected |
+|---|---|---|
+| evidence | read `**Evidence:**` under this slice | every check C1 to C13 has its command, trimmed output, and pass or fail |
+| gate | the user reads the results | the user says go; any failure is settled in the spec first |
+
+Checks run from throwaway files in a scratch folder. Nothing from them is committed but the evidence. Images: `grafana/loki:3.6.5` and one pinned tag of `otel/opentelemetry-collector-k8s`, recorded in C5 and used by every later slice.
+
+### Task 1: Loki and collector, on this machine
+**Rating:** complex
+
+**Files:**
+- Modify: this plan (evidence), the spec's Design Risks and starting values if an answer differs
+
+**Interfaces:**
+- Produces: the collector image tag; the exact Loki settings for Slice 11; the collector building blocks for Slice 12; the settled window, budget and out-of-order values for Slices 11, 13 and 16
+
+- [ ] **C1 (Q44), Loki as configured:** run Loki 3.6.5 in Docker with retention 8760h, deletion off, old-sample age and query length over 366 days. Push an event stamped 11 months back, call `POST /loki/api/v1/delete`, query a 366 day range, read `/config`. Expected: stored, delete refused, query accepted, values as set.
+- [ ] **C2 (2F1), what Loki calls a duplicate:** push the same time and body twice; the same time with another body; the same time and body with other structured metadata. Expected: 1 entry, then 2, then record what comes back. A changed event must never replace the first.
+- [ ] **C3 (Q14), labels:** push one OTLP record with only `app` indexed. Expected: `app` is the only stream label and every `audit_*` field comes back with the entry from `query_range`.
+- [ ] **C4 (2F2, Q54, Q62), late entries:** with the out-of-order window at 24h, push a newest entry, then entries 1h, 12h and 2 days older; then to an empty stream, entries from 11 months back to now, oldest first. Expected: 1h and 12h stored, 2 days answered 400, the whole backlog stored. Record memory.
+- [ ] **C5 (Q45, Q49, F2), status codes:** a collector with no batching and no sending queue, its exporter pointed in turn at a closed port, a stand-in answering 500, one answering 503, and Loki refusing an old entry. Expected at the sender: never 400 for the first three, 400 for the last.
+- [ ] **C6 (2F1), the body:** a transform that writes `id`, a space and the SHA-256 of the fields in format order. Expected: the same for the same event whatever body was sent, and different when any one field changes or moves to a neighbouring field.
+- [ ] **C7 (F3), rejects:** one event that breaks a rule and one that does not, in one request. Find the configuration that answers 2xx, stores only the good one, counts the bad one by `app` and rule, and logs one line with both and no value. Try one filter processor per rule named for it (its own metric carries the name) and a routing connector to a debug exporter named for it at basic verbosity. Record the one that works.
+- [ ] **C8 (2F9), the hand-built request:** post one OTLP/HTTP request built with `go.opentelemetry.io/proto/otlp` v1.11.1 types to that image, and read the entry back from Loki.
+- [ ] **C9 (2F4), a year of events:** ask the user for the deployment's daily count of `audit_events` rows (one read-only count), generate 12 times that per month plus sign-ins, load it, and time a filter with two matches ten months back: per 30 day window, and end to end. Expected: each window under 10s. If not, shorten the window and record the new value.
+
+### Task 2: Gateway, network policy and token exchange
+**Rating:** complex
+
+**Files:**
+- Modify: this plan (evidence)
+
+**Interfaces:**
+- Produces: the working `SecurityPolicy` and `HTTPRoute` shapes for Slice 13; the Keycloak client and scope settings for Slice 19
+
+- [ ] **C10 (Q42, 2F4), the route, in kind with Envoy Gateway v1.9.1:** an HTTPRoute and SecurityPolicy in front of an echo backend, with a local Keycloak. Call with a token in the group (as `auditors` and as `/auditors`), one outside it, none, a wrong audience, another path, another method, and a backend that sleeps past the timeout. Expected: 200, 200, 403, 401, 401, 404, 404, 504.
+- [ ] **C11 (Q43), token exchange:** in a scratch copy of `deploy/dev/keycloak/realm-javo.json`, add client `audit` (every flow off) and the optional scope `audit-audience` (audience mapper and groups mapper). Exchange once as Tapas's broker does. Expected: the token's `aud` holds `audit` and it carries `groups`. Paste decoded claim names only, never a token.
+- [ ] **C12 (F7), the migration's cost:** generate databases with the deployment's number of `audit_events` rows, on SQLite and on Postgres. Run Slice 7's migration text, then `EXPLAIN` the waiting and set-aside queries and time marking 200 rows sent. Expected: both partial indexes used. Record the migration's time. (Generated rows replace the spec's copy of a real database, which would put people's data on this machine.)
+- [ ] **C13 (Q41, F5), network policy, on the deployment. Ask first:** show the user the two scratch namespaces, the two-port pod and the policies, and wait for approval. Then `curl -m 5` all four pairs of namespace and port, and from Tapas's gateway pod to a pod behind a deny-all policy. Expected: only the two admitted pairs connect. Delete everything and show that it is gone.
+
+**Checkpoint (controller, after the last task; implementers ignore):** run validation, paste evidence, open PR(s), STOP for go-ahead.
+
+## Slice 2: Tapas: approved patterns and contracts as they are today
+**Goal:** The patterns and contracts approved in the spec are written down before anything changes them.
+**Repos / branches:** tapas: `audit/02-registries` (base: main)
+**PRs:** tapas#2 "Docs: audit contracts and patterns as they are today"
+**Depends on:** Slice 1
+**Contracts touched:** none
+**Docs updated:** `docs/architecture/contracts.md` (Table `audit_events`, `store.AuditEvent`, `Audit.Append`, `Audit.List`; Audit rows of kind `file` (`file.read`, `file.save`, `file.create`, `file.upload`) (implicit); Detail of a connector call's audit row (`callDetail`) gains `tool_offered` (implicit); `GET /api/admin/audit`; `GET /api/info` `Info` gains `audit`), `docs/architecture/patterns.md` (Another application's API is called with the signed-in person's own broker token, through a small client that follows no redirect and never logs the bearer; a request that is not a browser session is `authn.ErrNoSession`; A value built from a verified caller is kept only when it is at most 128 characters of `[A-Za-z0-9._:/-]`, else it is left empty; A `javo` command opens the database through `dbflag.Opener`, with no platform config unless it takes `--config`, and its audited writes carry the actor `system:cli`)
+**Advances journeys:** none (rationale: documents what exists)
+**Flag:** n/a (rationale: docs only)
+**Validation:**
+| Step | Command / action | Expected |
+|---|---|---|
+| claims | run each `Verified by` command of the five contracts | the consumers named in the new entries |
+| docs | `git diff --stat` | only the two files under `docs/architecture/` |
+
+### Task 3: Write the five contracts and three patterns
+**Rating:** routine
+
+**Files:**
+- Modify: `docs/architecture/contracts.md`, `docs/architecture/patterns.md`
+
+- [ ] **Step 1:** Add one `### <name>` entry per contract in the file's own form (Owner, Consumers with the command, Promises, Errors, Since), describing today's behaviour: file rows still carry a path, `callDetail` has no `tool_offered`, `Info` has no `audit`.
+- [ ] **Step 2:** Add the three patterns, each with its source and `**Confirmed:** 2026-12-17` with the spec's path.
+- [ ] **Step 3:** Run each `Verified by` command and compare it with the entry.
+
+**Checkpoint (controller, after the last task; implementers ignore):** run validation, paste evidence, open PR(s), STOP for go-ahead.
+
+## Slice 3: Tapas: new audit rows carry no file path
+**Goal:** Reading, saving or uploading a file no longer writes its path to the audit table.
+**Repos / branches:** tapas: `audit/03-no-paths` (base: main)
+**PRs:** tapas#3 "Keep file paths out of audit rows"
+**Depends on:** Slice 2
+**Contracts touched:** Audit rows of kind `file` (`file.read`, `file.save`, `file.create`, `file.upload`) (implicit)
+**Docs updated:** `docs/architecture/contracts.md`
+**Advances journeys:** 12
+**Flag:** n/a (rationale: a privacy fix to rows every install writes; it adds no entry point)
+**Validation:**
+| Step | Command / action | Expected |
+|---|---|---|
+| tests | `go test ./internal/gateway/storage/... ./internal/gateway/chat/...` | pass |
+| no path | `grep -rn 'ObjectName: rel\|ObjectName: dir' internal/gateway` | no output |
+
+### Task 4: File and chat upload rows
+**Rating:** routine
+
+**Files:**
+- Modify: `internal/gateway/storage/files.go:473-485`, `internal/gateway/storage/archive.go:119`, `internal/gateway/chat/uploads.go:184`, `:258-271`
+- Test: `internal/gateway/storage/save_test.go`, `internal/gateway/storage/archive_test.go`, the chat upload tests
+
+**Interfaces:**
+- Produces: rows of kind `file` with an empty `ObjectName`; for a chat upload, `ObjectID` is the conversation's ID
+
+- [ ] **Step 1:** `save_test.go:100` and `:254` assert the path in `ObjectName`. That is the behaviour the spec changes (Q7), so change those two expectations to `""` and name them in the PR. Change no other assertion.
+- [ ] **Step 2:** Add a table test over `file.read`, `file.save`, `file.create`, archive `file.upload` and chat `file.upload` with the marker `marker-4711` in the folder and file name. Assert `ObjectName == ""`, `bytes` is kept, and the marker is in no column of the row. For chat, assert `ObjectID` is the conversation's ID.
+- [ ] **Step 3:** Run `go test ./internal/gateway/storage/... ./internal/gateway/chat/...`. Expected: FAIL on `ObjectName`.
+- [ ] **Step 4:** Change the signatures to `func (s *API) audit(ctx context.Context, action, ns string, size int)` and `func (a *API) audit(ctx context.Context, conversation, ns string, size int64)`. Drop `path` from the storage failure log line too.
+- [ ] **Step 5:** Run the same tests. Expected: PASS. Update the two contract entries (file rows, and the `file.upload` sentence of the chat uploads entry, Q39).
+
+**Checkpoint (controller, after the last task; implementers ignore):** run validation, paste evidence, open PR(s), STOP for go-ahead.
+
+## Slice 4: Tapas: filters and paging over its own events
+**Goal:** With the page flag on, a Tapas admin can filter Tapas's own events and page back to the oldest one over the API.
+**Repos / branches:** tapas: `audit/04-local-api` (base: main)
+**PRs:** tapas#4 "Audit events API over the local table"
+**Depends on:** Slice 2
+**Contracts touched:** Table `audit_events`, `store.AuditEvent`, `Audit.Append`, `Audit.List`, `GET /api/audit/events`, `GET /api/info` `Info` gains `audit`, Config section `audit`, Chart values `config.audit.*`
+**Docs updated:** `docs/architecture/contracts.md`
+**Advances journeys:** 2, 11
+**Flag:** introduces audit.page.enabled
+**Validation:**
+| Step | Command / action | Expected |
+|---|---|---|
+| store | `JAVO_TEST_DB=sqlite go test ./internal/store/... -run Audit` and `make test-postgres` | pass on both engines |
+| api | `go test ./internal/gateway/audit/... ./internal/gateway/... -run Audit` | pass |
+| flag-off | `go test ./internal/gateway/audit/... -run 'Audit.*/page_off'` | 404 `AuditPageOff`, `info.audit` false, `GET /api/admin/audit` answers as before |
+
+### Task 5: `Audit.Page`
+**Rating:** complex
+
+**Files:**
+- Create: `internal/store/migrations/<next>_audit_page.sql` (index `audit_events_at_id ON audit_events (at, id)`)
+- Modify: `internal/store/audit.go`, `internal/store/queries/audit.sql`
+- Test: `internal/store/audit_test.go`
+
+**Interfaces:**
+- Produces: `AuditFilter`, `AuditCursor` and `func (a *Audit) Page(ctx context.Context, f AuditFilter, after AuditCursor, limit int) ([]AuditEvent, error)`, as the spec's types and signatures give them. A zero cursor means from the newest.
+
+- [ ] **Step 1:** Write `TestAuditPage`: seed 450 events, 5 of them in one millisecond placed across a page boundary. Page by 50 and assert that all 450 IDs come back once each, in `(at, id)` descending order. One case per filter field, one with every field set, and one that matches nothing. `From` is inclusive and `To` is exclusive.
+- [ ] **Step 2:** Run `JAVO_TEST_DB=sqlite go test ./internal/store/ -run TestAuditPage`. Expected: FAIL, `Page` undefined.
+- [ ] **Step 3:** Add the query with every filter optional (the pattern of an existing optional filter in `internal/store/queries`), run `make generate-sql`, implement `Page`.
+- [ ] **Step 4:** Run on SQLite and with `make test-postgres`. Expected: PASS.
+
+### Task 6: Config, `GET /api/audit/events` for `scope=tapas`, and `info.audit`
+**Rating:** complex
+
+**Files:**
+- Create: `internal/gateway/audit/audit.go`, `internal/gateway/audit/audit_test.go`
+- Modify: `internal/config/config.go` (`AuditCfg`, the `Page` part), `internal/gateway/server.go`, `internal/gateway/authn/tokens.go:53-61`, `:220`, `internal/reasons/messages.go`, `deploy/helm/javo/values.yaml`, `ui/openapi.json`, `ui/src/api/`
+
+**Interfaces:**
+- Consumes: `Audit.Page` (Task 5)
+- Produces: `audit.API` with `Enabled`, `Roles`, `Rows`, `Names`, `Now` (the other fields come in Slices 9 and 17), JSON types `AuditEvent`, `AuditActor`, `AuditVia`, `AuditObject`; `Info.Audit bool`; messages `MsgAuditPageOff`, `MsgAuditNotAllowed`; `Names` as in the spec, with `auditNames` over `People` and the store
+
+- [ ] **Step 1:** Write table tests for the handler over a real SQLite store: off answers 404 `AuditPageOff`; an admin session and an admin API token get `source: tapas`; a member gets 403 `AuditNotAllowed`; each filter; a cursor round trip; 422 for a bad cursor, for `from` after `to`, and for a filter value holding `"`, `` ` ``, `{`, `|` or a newline; kind `file` never returns a name even for an old row that has a path; `limit` 1 to 200, default 50.
+- [ ] **Step 2:** Run `go test ./internal/gateway/audit/...`. Expected: FAIL, package has no API.
+- [ ] **Step 3:** Implement. The handler asks `authz.Decide` for `ActAdminConsole` itself (approved Deviation). `scope=platform` answers 403 `AuditNotAllowed` until Slice 17, and an absent scope means `tapas`. The cursor is base64url of `at` and `id`; check it on the way in.
+- [ ] **Step 4:** Add the config key, `config.audit.page.enabled: false` in the chart, and `Info.Audit`. Run `make openapi` and `cd ui && pnpm gen:api`.
+- [ ] **Step 5:** Run the Validation rows. Expected: pass. Write the contract entries.
+
+**Checkpoint (controller, after the last task; implementers ignore):** run validation, paste evidence, open PR(s), STOP for go-ahead.
+
+## Slice 5: Tapas UI: the Audit page
+**Goal:** A Tapas admin reads, filters and expands Tapas's own events in Settings.
+**Repos / branches:** tapas: `audit/05-page` (base: audit/04-local-api)
+**PRs:** tapas#5 "Audit page for platform admins" (closes #350)
+**Depends on:** Slice 4
+**Contracts touched:** none
+**Docs updated:** `site/src/content/docs/admin/audit.md`
+**Advances journeys:** 2, 3, 11
+**Flag:** behind audit.page.enabled
+**Validation:**
+| Step | Command / action | Expected |
+|---|---|---|
+| ui | `cd ui && pnpm typecheck && pnpm test` | pass |
+| flag-off | `cd ui && pnpm test AdminAudit -t 'page off'` | no Audit entry with `info.audit` false, and `/settings/audit` says the page is off |
+| look | run the dev install with the page on, as an admin | screenshots of the list, a filter, and an expanded session, token and system event |
+
+### Task 7: `AdminAudit` with filters, table and rows
+**Rating:** routine
+
+**Files:**
+- Create: `ui/src/features/settings/admin/AdminAudit.tsx`, `ui/src/features/settings/admin/AdminAudit.test.tsx`, `site/src/content/docs/admin/audit.md`
+- Modify: `ui/src/features/settings/admin/queries.ts`, `ui/src/features/settings/SettingsPage.tsx`, `ui/src/app/App.tsx` (route `settings/audit`)
+
+**Interfaces:**
+- Consumes: `listAuditEvents` and `serverInfo` from the generated client
+- Produces: `AuditFilters` (`value`, `onChange`), `AuditTable` (`items`, `onMore`), `AuditRow` (`event`), `AuditNotice` (Slice 18 gives it its content)
+
+- [ ] **Step 1:** Update #350 first if the user agrees: its text still describes the raw `detail` in an expanded row and an admin-only route. Show the new text before posting it.
+- [ ] **Step 2:** Write tests with the generated client mocked: each filter reaches the query; changing a filter starts from the newest; more is offered while `next` is set, also after an empty page; the expanded row for a session, a token and a system event shows who, how, the object, and allowed or refused; an object with no name shows its ID; loading, empty and error states.
+- [ ] **Step 3:** Run `cd ui && pnpm test AdminAudit`. Expected: FAIL.
+- [ ] **Step 4:** Implement in the style of `AdminLimits.tsx`, with `useInfiniteQuery` over `cursor` and `searchDirectory` for the person filter. Every control has a label and works from the keyboard.
+- [ ] **Step 5:** Run the tests. Expected: PASS. Write the admin doc page: what is recorded, what is not, and how to turn the page on.
+
+**Checkpoint (controller, after the last task; implementers ignore):** run validation, paste evidence, open PR(s), STOP for go-ahead.
+
+## Slice 6: Tapas: the audit event format
+**Goal:** The shared format exists as code, as test events and as a page another application can follow, and every Tapas action translates to it without personal information.
+**Repos / branches:** tapas: `audit/06-format` (base: main)
+**PRs:** tapas#6 "Audit event format v1"
+**Depends on:** Slice 2
+**Contracts touched:** Audit event format v1, Format v1 test events (`internal/audit/testdata/format-v1.json`), Detail of a connector call's audit row (`callDetail`) gains `tool_offered` (implicit)
+**Docs updated:** `docs/architecture/contracts.md`, `site/src/content/docs/reference/audit-events.md`
+**Advances journeys:** 9, 12
+**Flag:** n/a (rationale: nothing calls the translation yet; the broker's extra detail key is inert)
+**Validation:**
+| Step | Command / action | Expected |
+|---|---|---|
+| format | `go test ./internal/audit/...` | pass |
+| broker | `go test ./internal/connectors/broker/...` | pass |
+| coverage | `make test` | no test writes an action the translation does not know |
+
+### Task 8: `Event`, `Validate` and the test events
+**Rating:** complex
+
+**Files:**
+- Create: `internal/audit/event.go`, `internal/audit/event_test.go`, `internal/audit/testdata/format-v1.json`, `site/src/content/docs/reference/audit-events.md`
+
+**Interfaces:**
+- Produces: `const Version = 1`, `type Event`, `func (e Event) Validate() error`, as the spec's types give them. A failure names its rule, for example `audit: rule action.pattern`, and never the value. `format-v1.json` is `[{"name", "valid", "rule", "event"}]`.
+
+- [ ] **Step 1:** Write the test events: at least one valid event per `actor.kind` and one for a connector call with `operation: "notion-search"`; at least one invalid event per rule, with lengths at the limit and one over, an uppercase `action`, `actor.component` on a person, a bad IP, and a negative count.
+- [ ] **Step 2:** Write `TestFormatEvents` (`Validate` gives the file's answer and rule for every event) and `TestEveryRuleHasAnEvent`. Run `go test ./internal/audit/`. Expected: FAIL.
+- [ ] **Step 3:** Implement. Run again. Expected: PASS.
+- [ ] **Step 4:** Write the reference page: the fields, the patterns, the OTLP mapping (`audit.<field>` attributes, the timestamp, and the body being written by the collector), what is never allowed in a field, how to check events against the test events, and that a source needs its own entry and port in lgtm-pack.
+
+### Task 9: `Translate`, and the broker says whether a tool was offered
+**Rating:** complex
+
+**Files:**
+- Create: `internal/audit/translate.go`, `internal/audit/translate_test.go`
+- Modify: `internal/connectors/broker/record.go:48-75`, `:155-176`, `internal/store/storetest/storetest.go`
+- Test: `internal/connectors/broker/audit_test.go`
+
+**Interfaces:**
+- Consumes: `Event` (Task 8)
+- Produces: `type Row`, `func Translate(r Row) Event`, `func Actions() []string`; `callDetail.ToolOffered bool` with JSON key `tool_offered,omitempty`, true when `c.listed != nil` (the broker found the name in the connector's own list)
+
+- [ ] **Step 1:** Broker tests: `tool_offered` is true for a listed tool whether the call succeeds, fails or is refused by policy. It is absent for a name the connector does not list, a tool that is off, and a call refused before its tools were read. Run, expect FAIL, implement, expect PASS. Existing expectations on the whole detail string gain the key; name them in the PR.
+- [ ] **Step 2:** Translation tests, one case per action in `Actions()`, plus: a local account exports `people.id`; kind `account` exports that ID or nothing, never the name; a system actor names its component; template, connector and group export their name as `object.id`; every other kind exports no name; `operation` only with `tool_offered`.
+- [ ] **Step 3:** The marker test of journey 12: every action, with a marker in each `Row` field that can hold a person's words (actor name, object name, every `Detail` key, an unoffered tool's name). No marker appears in the event's JSON except where the spec's Deviations allow it.
+- [ ] **Step 4:** Implement with one per-action table. An action not in the table still translates, with no `outcome`, `count`, `bytes` or `operation`.
+- [ ] **Step 5:** In `storetest.Open`'s cleanup, before the store closes, read the distinct `action` values of `audit_events` and fail the test on one that is not in `audit.Actions()`. Actions made up by tests (`app.open` in one, `connector-call` in another) go in a short list in `storetest`. This checks every write the test suite makes, so run `make test` and add what it finds.
+
+**Checkpoint (controller, after the last task; implementers ignore):** run validation, paste evidence, open PR(s), STOP for go-ahead.
+
+## Slice 7: Tapas: export state on the audit table
+**Goal:** Every new audit row waits for export whoever wrote it, and the store can lease, list, mark and set aside rows on both engines.
+**Repos / branches:** tapas: `audit/07-export-state` (base: audit/06-format)
+**PRs:** tapas#7 "Export state for audit rows"
+**Depends on:** Slice 4, Slice 6
+**Contracts touched:** Export state on `audit_events` (`export_state`, `export_failed_at`, `export_failure`, `actor_app_id`), table `audit_export_lease`, `store.AuditExport`, Table `audit_events`, `store.AuditEvent`, `Audit.Append`, `Audit.List`
+**Docs updated:** `docs/architecture/contracts.md`
+**Advances journeys:** 7
+**Flag:** n/a (rationale: an additive migration and store methods nothing calls yet)
+**Validation:**
+| Step | Command / action | Expected |
+|---|---|---|
+| both engines | `JAVO_TEST_DB=sqlite go test ./internal/store/...` and `make test-postgres` | pass |
+| additive | migrate a database from `main`, then run `main`'s store tests against it | pass |
+
+### Task 10: Migration, lease and queue
+**Rating:** complex
+
+**Files:**
+- Create: `internal/store/migrations/<next>_audit_export.sql`, `internal/store/queries/audit_export.sql`, `internal/store/audit_export.go`, `internal/store/audit_export_test.go`
+- Modify: `internal/store/queries/audit.sql` (`actor_app_id`), `internal/store/audit.go`, `internal/store/write.go` (record the app ID; the unaudited-writes comment)
+
+**Interfaces:**
+- Consumes: `audit.Row`, `audit.Stats`
+- Produces: `func (s *Store) AuditExport() *AuditExport` with `Lease`, `Pending`, `Newest`, `Sent`, `SetAside` and `Stats`, as the spec's signatures give them; it satisfies `audit.Queue` (Slice 8). The SQL is the spec's block without `audit_events_at_id`, which Slice 4 added.
+
+- [ ] **Step 1:** Write the tests of the spec's test row "Export state" (all of its cases, on both engines), plus: a row whose `at` is older than rows already sent is returned by `Pending`; two holders racing for the lease, exactly one wins; `Lease` by the holder renews it; `Sent` with 200 IDs is one statement; `Sent` and `SetAside` on a row that is no longer waiting change neither the row nor the count; an `EXPLAIN` on each engine names the two partial indexes.
+- [ ] **Step 2:** Run on SQLite. Expected: FAIL.
+- [ ] **Step 3:** Write the migration and the queries with `export_state = 0` and `= 1` as literals. Write `Lease` by hand with `nowMillisSQL`, as `OfflineTokens.Lease` is. Resolve identifiers in `Pending` and `Newest` as the spec's "Tapas's translation" says.
+- [ ] **Step 4:** Run on both engines. Expected: PASS. Write the contract entries.
+
+**Checkpoint (controller, after the last task; implementers ignore):** run validation, paste evidence, open PR(s), STOP for go-ahead.
+
+## Slice 8: Tapas: exporter, sender and health metrics
+**Goal:** Waiting rows reach an OTLP receiver once each and in order, through outages, refusals and a lost lease.
+**Repos / branches:** tapas: `audit/08-exporter` (base: audit/07-export-state)
+**PRs:** tapas#8 "Audit exporter and OTLP sender"
+**Depends on:** Slice 7
+**Contracts touched:** Tapas audit export over OTLP/HTTP logs, Metrics `tapas.audit.export.pending`, `tapas.audit.export.oldest_age`, `tapas.audit.export.failures`, `tapas.audit.export.set_aside`, `tapas.audit.read.refusals`, Log events `audit.export_failed`, `audit.export_set_aside`, `audit.export_halted`, `audit.read_failed`
+**Docs updated:** `docs/architecture/contracts.md`
+**Advances journeys:** 7, 10
+**Flag:** n/a (rationale: not started anywhere; Slice 9 wires it behind its flag)
+**Validation:**
+| Step | Command / action | Expected |
+|---|---|---|
+| exporter | `go test -race ./internal/audit/... ./internal/telemetry/...` | pass |
+| wiring | `grep -rn 'audit.Exporter{\|NewAuditSender(' internal --include='*.go' --exclude='*_test.go'` | only definitions, no caller |
+
+### Task 11: `Exporter.Flush` and `Run`
+**Rating:** complex
+
+**Files:**
+- Create: `internal/audit/export.go`, `internal/audit/export_test.go`
+
+**Interfaces:**
+- Consumes: `store.AuditExport` (Task 10) through `audit.Queue`
+- Produces: `Exporter`, `Queue`, `Sender`, `Meter`, `Stats`, `ErrRefused`, `Run`, `Flush`, as the spec's types and signatures give them
+
+- [ ] **Step 1:** Write the cases of the spec's test row "Sender" against a real SQLite `audit_events` and a fake `Sender`. Add: the oldest row is probed first and, when it is accepted, the newest is never sent ahead (Q73); with the oldest refused and the newest accepted, every refused row ends set aside; with both refused, nothing more is set aside.
+- [ ] **Step 2:** Run `go test ./internal/audit/ -run TestExporter`. Expected: FAIL.
+- [ ] **Step 3:** Implement the loop in the order of the spec's call stack "export loop". `Run` follows `RunJanitor`: one `Flush` per tick, and it stops with the context. A panic-free loop: an error from the store is logged and the next tick tries again.
+- [ ] **Step 4:** Run with `-race`. Expected: PASS. Then run journey 7's automated test: 50 writes while the sender refuses the connection and then answers 500 all succeed, and afterwards the receiver holds exactly their IDs.
+
+### Task 12: `AuditSender` and the metrics
+**Rating:** complex
+
+**Files:**
+- Create: `internal/telemetry/auditlogs.go`, `internal/telemetry/auditlogs_test.go`, `internal/telemetry/audit.go`, `internal/telemetry/audit_test.go`
+- Modify: `go.mod` (`go.opentelemetry.io/proto/otlp` becomes direct)
+
+**Interfaces:**
+- Consumes: `audit.Event`, `audit.ErrRefused`, `audit.Stats`
+- Produces: `func NewAuditSender(url string) (*AuditSender, error)`, `Send`; `func NewAuditExport() *AuditExport` with `Waiting`, `Failed`, `ReadRefused`
+
+- [ ] **Step 1:** Before writing it, show the user the OTLP request and partial-success types in the proto module at v1.11.1, with file and line.
+- [ ] **Step 2:** Write the cases of the test rows "OTLP wire" and "Meter". Add: a redirect is not followed, an answer body over 64 KiB is not read further, and no error text holds the URL's query or a response body.
+- [ ] **Step 3:** Run `go test ./internal/telemetry/ -run Audit`. Expected: FAIL. Implement with an `http.Client` of its own: 15 second timeout, its own transport, no environment read but the standard proxy variables. Expected: PASS.
+
+**Checkpoint (controller, after the last task; implementers ignore):** run validation, paste evidence, open PR(s), STOP for go-ahead.
+
+## Slice 9: Tapas: turn export on by config
+**Goal:** An operator turns export on with two config keys, and the switch itself is an audited event.
+**Repos / branches:** tapas: `audit/09-wiring` (base: audit/08-exporter)
+**PRs:** tapas#9 "Audit export behind audit.export.enabled"
+**Depends on:** Slice 8
+**Contracts touched:** Config section `audit`, Chart values `config.audit.*`, Audit actions `audit.export.enabled` and `audit.export.disabled`
+**Docs updated:** `docs/architecture/contracts.md`, `site/src/content/docs/admin/audit.md`, `site/src/content/docs/admin/configuration.md`
+**Advances journeys:** 7, 10
+**Flag:** introduces audit.export.enabled
+**Validation:**
+| Step | Command / action | Expected |
+|---|---|---|
+| wiring | `go test ./internal/config/... ./internal/cli/... ./internal/store/... -run Audit` | pass |
+| flag-off | `go test ./internal/cli/wiring/... -run 'Audit/export_off'` | `Exporter` is nil, a listening receiver gets nothing, no switch row is written |
+
+### Task 13: `AuditExport.Switch`
+**Rating:** complex
+
+**Files:**
+- Modify: `internal/store/audit_export.go`, `internal/store/audit_export_test.go`, `internal/audit/translate.go`
+
+**Interfaces:**
+- Produces: `func (x *AuditExport) Switch(ctx context.Context, on bool) error`
+
+- [ ] **Step 1:** Write the cases of the test row "The switch" on both engines, plus two replicas calling `Switch(true)` at once: one row.
+- [ ] **Step 2:** Run. Expected: FAIL. Implement with the read and the write in one transaction; on Postgres take the lease row's lock first so that two replicas cannot both read "off". Expected: PASS.
+
+### Task 14: Config, chart and the running loop
+**Rating:** complex
+
+**Files:**
+- Modify: `internal/config/config.go`, `internal/cli/wiring/wiring.go`, `internal/cli/servercmd/gateway.go`, `internal/gateway/audit/audit.go` (`Waiting`), `deploy/helm/javo/values.yaml`, the two docs pages
+- Test: `internal/config/config_test.go`, `internal/cli/wiring/`
+
+**Interfaces:**
+- Consumes: Tasks 11 to 13
+- Produces: `AuditCfg.Export{Enabled, URL}`; `func Audit(ctx context.Context, p config.Platform, db *store.Store) (AuditParts, error)`, with `Read` nil until Slice 16
+
+- [ ] **Step 1:** Config tests: export on with an empty URL, `ftp://`, no host, a user, a query or a fragment each fails naming `audit.export.url`; with export off a bad URL loads.
+- [ ] **Step 2:** Wiring tests for on and off, as in the Validation table. Run. Expected: FAIL.
+- [ ] **Step 3:** Implement. Start `go parts.Exporter.Run(ctx, 5*time.Second)` beside the janitors, only when it is not nil. The controller wires nothing.
+- [ ] **Step 4:** Run the Validation rows. Expected: pass. Document both keys, what waits while export is off, and how to turn it on after a long time.
+
+**Checkpoint (controller, after the last task; implementers ignore):** run validation, paste evidence, open PR(s), STOP for go-ahead.
+
+## Slice 10: Tapas: `javo audit set-aside`
+**Goal:** An operator can see, retry and discard refused events, and clear an old backlog, and each of those is audited.
+**Repos / branches:** tapas: `audit/10-set-aside` (base: audit/09-wiring)
+**PRs:** tapas#10 "javo audit set-aside"
+**Depends on:** Slice 9
+**Contracts touched:** `javo audit set-aside list`, `retry`, `discard` (and `discard --waiting-before`); audit actions `audit.set_aside.retry`, `audit.set_aside.discard` and `audit.waiting.discard`, Export state on `audit_events` (`export_state`, `export_failed_at`, `export_failure`, `actor_app_id`), table `audit_export_lease`, `store.AuditExport`
+**Docs updated:** `docs/architecture/contracts.md`, `site/src/content/docs/admin/audit.md`, `site/src/content/docs/reference/cli.md`
+**Advances journeys:** 7, 10
+**Flag:** behind audit.export.enabled
+**Validation:**
+| Step | Command / action | Expected |
+|---|---|---|
+| command | `go test ./internal/cli/auditcmd/... ./internal/store/... -run Audit` | pass |
+| flag-off | `go test ./internal/cli/auditcmd/... -run 'SetAside/export_off'` | `list` is empty on a default install, and every subcommand sends nothing |
+
+### Task 15: Store methods
+**Rating:** complex
+
+**Files:**
+- Modify: `internal/store/audit_export.go`, `internal/store/queries/audit_export.sql`, `internal/store/audit_export_test.go`, `internal/audit/translate.go`
+
+**Interfaces:**
+- Produces: `SetAsideList`, `Retry`, `Discard`, `DiscardWaitingBefore` and `type SetAside`, as the spec's signatures give them
+
+- [ ] **Step 1:** Write the store half of the test row "Set-aside command" on both engines: states, the audit row each writes, the refusal count back to 0, `ErrNotFound` for a waiting, sent or unknown ID, and no `audit_events` row deleted.
+- [ ] **Step 2:** Run, expect FAIL; implement through `mutate`; run, expect PASS.
+
+### Task 16: The command
+**Rating:** routine
+
+**Files:**
+- Create: `internal/cli/auditcmd/auditcmd.go`, `internal/cli/auditcmd/auditcmd_test.go`
+- Modify: `internal/cli/cli.go`, the two docs pages
+
+**Interfaces:**
+- Consumes: Task 15, `dbflag.Opener`
+- Produces: `func New(openStore dbflag.Opener) *cobra.Command`
+
+- [ ] **Step 1:** Write tests with `clitest.Opener`: `list` as a table and with `--output json`; `retry` and `discard` by ID and with `--all`; confirmation and `--yes`; an unknown ID is reported, the others are done, and the exit code is non-zero; `discard --waiting-before` shows the number first, refuses a future time and a time without a zone, and cannot be combined with IDs or `--all`.
+- [ ] **Step 2:** Run, expect FAIL; implement in the style of `usercmd`; run, expect PASS.
+- [ ] **Step 3:** Document it with the runbook: what the alert means, how to find the cause, when to retry, and that a retry more than the out-of-order window behind the newest event will be refused again.
+
+**Checkpoint (controller, after the last task; implementers ignore):** run validation, paste evidence, open PR(s), STOP for go-ahead.
+
+## Slice 11: lgtm-pack: a Loki for audit events only
+**Goal:** With `audit.enabled`, the chart deploys a second Loki that keeps events for a year, cannot delete on request, and shares nothing with the first one.
+**Repos / branches:** lgtm-pack: `audit/11-loki` (base: main)
+**PRs:** lgtm-pack#11 "Audit Loki behind audit.enabled"
+**Depends on:** Slice 1
+**Contracts touched:** lgtm-pack values `audit.*` and the audit Loki
+**Docs updated:** `docs/architecture/contracts.md` (The shared Loki, Promtail, the override of NIC's collector and Grafana's data sources), `docs/architecture/patterns.md` (lgtm-pack: the pack never writes a resource NIC owns; what it adds beside NIC's collector is a separate object in the collector's namespace; lgtm-pack: an optional part of the chart is behind a values key that renders nothing when false)
+**Advances journeys:** 5, 6, 8
+**Flag:** introduces audit.enabled
+**Validation:**
+| Step | Command / action | Expected |
+|---|---|---|
+| render | `helm dependency update chart && bash chart/tests/assert-rendering.sh` | pass |
+| flag-off | `diff <(helm template t ../lgtm-pack-main/chart) <(helm template t chart)`, with a worktree of `main` at `../lgtm-pack-main` | no difference at the defaults |
+| run | install in kind with `audit.enabled`, push one entry, call the delete API, read `/config` | stored; delete refused; retention 8760h |
+
+### Task 17: The aliased Loki, its settings and its network policy
+**Rating:** complex
+
+**Files:**
+- Modify: `chart/Chart.yaml` (Loki 6.53.0 again, alias `auditLoki`, condition `audit.enabled`), `chart/values.yaml`, `chart/templates/_helpers.tpl`, `chart/tests/assert-rendering.sh`
+- Create: `chart/templates/audit/loki-networkpolicy.yaml`, `docs/architecture/contracts.md`, `docs/architecture/patterns.md`, `AGENTS.md` (the pointer)
+
+**Interfaces:**
+- Consumes: the Loki settings from C1 to C4
+- Produces: values `audit.enabled`, `audit.loki.outOfOrderWindow`, the `auditLoki` subchart values with `nameOverride: audit-loki`; helper `nebari-lgtm-pack.audit.lokiURL`
+
+- [ ] **Step 1:** Confirm in the pinned chart's source how a subchart takes its values under an alias, and say which keys `audit.loki.*` can feed and which an operator sets under `auditLoki`. The spec names them `audit.loki` (storage, retention); if the chart cannot map them, record it in `## Deviations` and ask.
+- [ ] **Step 2:** Add assertions: off renders nothing new; on renders the second Loki; no two objects share kind, namespace and name; no Service of one Loki selects the other's pods; no canary or chart-test object of the audit Loki; a persistent volume, and the render fails with a message when persistence is off; the out-of-order window, retention, deletion mode, old-sample age and query length as set; the shared Loki, Promtail, data sources and NIC override are byte for byte the same on and off. Run. Expected: ASSERT FAIL.
+- [ ] **Step 3:** Implement. The policy admits only the audit collector (write) and the gateway's proxy (read); both selectors are values with defaults.
+- [ ] **Step 4:** Run the Validation rows. Expected: pass. Write the two registry files for what exists plus this slice.
+
+**Checkpoint (controller, after the last task; implementers ignore):** run validation, paste evidence, open PR(s), STOP for go-ahead.
+
+## Slice 12: lgtm-pack: the audit collector
+**Goal:** An application listed as a source can send events in the format and nothing else, under a name it cannot choose, and gets the store's own answer back.
+**Repos / branches:** lgtm-pack: `audit/12-collector` (base: audit/11-loki)
+**PRs:** lgtm-pack#12 "Audit collector with one port per source"
+**Depends on:** Slice 6, Slice 11
+**Contracts touched:** lgtm-pack audit collector: one OTLP receiver port per source with `app` a constant of the port, the record of what it rejects, Keycloak translation
+**Docs updated:** `docs/architecture/contracts.md`
+**Advances journeys:** 6, 7, 9
+**Flag:** behind audit.enabled
+**Validation:**
+| Step | Command / action | Expected |
+|---|---|---|
+| render | `bash chart/tests/assert-rendering.sh` | pass |
+| collector | `bash chart/tests/audit-collector.sh` | every test event gets the file's answer; the status and body cases pass |
+| flag-off | `helm template t chart \| grep -c audit` | 0 |
+
+### Task 18: Sources, pipelines and policy
+**Rating:** complex
+
+**Files:**
+- Create: `chart/templates/audit/collector.yaml`, `chart/templates/audit/collector-networkpolicy.yaml`
+- Modify: `chart/values.yaml`, `chart/tests/assert-rendering.sh`
+
+**Interfaces:**
+- Consumes: the image and the building blocks from C5 to C7
+- Produces: `audit.sources: [{namespace, app, format, port}]`; per source `otlp/<app>`, the pipeline `logs/<app>`, a Service port, and one policy rule
+
+- [ ] **Step 1:** Assertions: a source gets its own port, pipeline and rule, with `app` a constant; two sources on one port fail the render; an `app` or namespace that is not a DNS label, or a repeated `app`, fails it; no batch processor, no sending queue and no pod log mount with only `v1` sources; the pod runs as non-root with a read-only root. Run. Expected: ASSERT FAIL.
+- [ ] **Step 2:** Implement the DaemonSet, Service, ConfigMap and policy. Rules are written once in a named template and included for each source. Expected: assertions pass.
+
+### Task 19: The collector against the format's test events
+**Rating:** complex
+
+**Files:**
+- Create: `chart/tests/audit/format-v1.json` (copy, with the tapas commit in `chart/tests/audit/README.md`), `chart/tests/audit-collector.sh`
+- Modify: `.github/workflows/test.yaml`
+
+**Interfaces:**
+- Consumes: Slice 6's merged `internal/audit/testdata/format-v1.json`
+
+- [ ] **Step 1:** The script renders the config, runs the pinned image with it in Docker beside a Loki stand-in and then a real Loki, and posts every test event. Cases, from the test rows "Format test events" and "Collector to Loki": the file's answer for each event; rejects counted and logged with `app` and rule and no value; an unknown attribute and a sent `app` are dropped; the stored body is the ID and hash whatever body was sent; the same event twice is one entry; one changed field is two; a stand-in answering 500 and a closed port never give the sender a 400; a 400 does.
+- [ ] **Step 2:** Run it. Expected: FAIL on whatever Task 18 left out. Fix the config until it passes.
+- [ ] **Step 3:** Add it to CI, and a check that fails with a clear message when the copy's hash differs from the one recorded in the README.
+
+**Checkpoint (controller, after the last task; implementers ignore):** run validation, paste evidence, open PR(s), STOP for go-ahead.
+
+## Slice 13: lgtm-pack: the audit route
+**Goal:** The only way to read the audit Loki from outside is one path, with a token that names the auditor group.
+**Repos / branches:** lgtm-pack: `audit/13-route` (base: audit/12-collector)
+**PRs:** lgtm-pack#13 "Audit route with a group check"
+**Depends on:** Slice 11
+**Contracts touched:** lgtm-pack audit route (HTTPRoute and SecurityPolicy)
+**Docs updated:** `docs/architecture/contracts.md`
+**Advances journeys:** 4, 5
+**Flag:** behind audit.enabled
+**Validation:**
+| Step | Command / action | Expected |
+|---|---|---|
+| render | `bash chart/tests/assert-rendering.sh` | pass |
+| route | C10's calls against the rendered route, in kind | 200, 200, 403, 401, 401, 404, 404, 504 |
+| flag-off | `helm template t chart \| grep -cE 'kind: (HTTPRoute\|SecurityPolicy)'` | the same number as on main |
+
+### Task 20: HTTPRoute and SecurityPolicy
+**Rating:** complex
+
+**Files:**
+- Create: `chart/templates/audit/route.yaml`
+- Modify: `chart/values.yaml`, `chart/tests/assert-rendering.sh`
+
+**Interfaces:**
+- Produces: `audit.route.{hostname, issuer, audience, groups, timeout, parentRef}`; `groups` defaults to `[auditors, /auditors]`, `timeout` to `30s`, `audience` to `audit`
+
+- [ ] **Step 1:** Assertions: exact path and `GET` only; the JWT provider has issuer and audience; authorization denies by default; the timeout is set; with `audit.enabled`, an empty `hostname`, `issuer` or `groups` fails the render, so a route without its check can never be deployed; an empty hostname with no `audit.route` at all renders no route. Run. Expected: ASSERT FAIL.
+- [ ] **Step 2:** Implement with C10's shapes. Run the assertions and the kind calls. Expected: pass.
+
+**Checkpoint (controller, after the last task; implementers ignore):** run validation, paste evidence, open PR(s), STOP for go-ahead.
+
+## Slice 14: lgtm-pack: audit panel and alert
+**Goal:** An operator sees in Grafana when events stop arriving, are set aside, or are dropped.
+**Repos / branches:** lgtm-pack: `audit/14-panel` (base: audit/12-collector)
+**PRs:** lgtm-pack#14 "Audit export panel and alert"
+**Depends on:** Slice 8, Slice 12
+**Contracts touched:** lgtm-pack audit panel and alert
+**Docs updated:** `docs/architecture/contracts.md`
+**Advances journeys:** 10
+**Flag:** behind audit.enabled
+**Validation:**
+| Step | Command / action | Expected |
+|---|---|---|
+| render | `bash chart/tests/assert-rendering.sh` | pass |
+| queries | load the dashboard in a local Grafana with the metrics present | every panel shows data, no query error |
+| flag-off | `helm template t chart \| grep -c tapas_audit` | 0 |
+
+### Task 21: Dashboard and alert rules
+**Rating:** routine
+
+**Files:**
+- Create: `chart/dashboards-audit/nebari-audit.json`
+- Modify: `chart/templates/grafana-dashboards.yaml`, `chart/values.yaml`, `chart/tests/assert-rendering.sh`
+
+**Interfaces:**
+- Consumes: the five `tapas.audit.*` metrics (check their names as Mimir stores them) and the collector's reject and failed-send counts from C7
+
+- [ ] **Step 1:** Assertions: the dashboard and rules render only with `audit.enabled` (it is in its own folder because the template loads everything in `dashboards/`), and the dashboard has no Loki audit data source.
+- [ ] **Step 2:** Panels: rows waiting, age of the oldest, failed sends, set aside, refused reads, rejects by app and rule. Alerts: oldest waiting over 5 minutes for 5 minutes, so journey 10's 10 minutes hold; set aside above 0; any reject. Each alert's text says what to run (`javo audit set-aside list`).
+- [ ] **Step 3:** Run the Validation rows. Expected: pass.
+
+**Checkpoint (controller, after the last task; implementers ignore):** run validation, paste evidence, open PR(s), STOP for go-ahead.
+
+## Slice 15: lgtm-pack: Keycloak as a source
+**Goal:** With a Keycloak source listed, sign-ins, failed sign-ins, sign-outs and admin changes are stored as events without a username or email.
+**Repos / branches:** lgtm-pack: `audit/15-keycloak` (base: audit/12-collector)
+**PRs:** lgtm-pack#15 "Keycloak events in the audit store"
+**Depends on:** Slice 12
+**Contracts touched:** lgtm-pack audit collector: one OTLP receiver port per source with `app` a constant of the port, the record of what it rejects, Keycloak translation, Keycloak event log lines (user and admin events)
+**Docs updated:** `docs/architecture/contracts.md`
+**Advances journeys:** 1, 7, 12
+**Flag:** behind audit.enabled
+**Validation:**
+| Step | Command / action | Expected |
+|---|---|---|
+| translation | `bash chart/tests/audit-keycloak.sh` | pass |
+| flag-off | `bash chart/tests/assert-rendering.sh` | with no `format: keycloak` source: no pod log mount, no host path, no log reader |
+
+### Task 22: Log reader, translation and delivery
+**Rating:** complex
+
+**Files:**
+- Create: `chart/tests/audit-keycloak.sh`, `chart/tests/audit/keycloak-lines.txt` (made-up people only)
+- Modify: `chart/templates/audit/collector.yaml`, `chart/tests/assert-rendering.sh`, `.github/workflows/test.yaml`
+
+**Interfaces:**
+- Consumes: Keycloak's event log lines as nebari-dev/nebari-infrastructure-core#819 will ship them. If that is not merged, take them from the Keycloak version it names with its event logger on, and compare again in Slice 22
+
+- [ ] **Step 1:** Capture real lines from a local Keycloak: sign-in, failed sign-in (with a username that does not exist), sign-out, adding a person to a group and removing them. Replace names and emails with markers.
+- [ ] **Step 2:** Write the script's cases: each line gives the action, subject, object, IP and outcome the spec names; no marker is stored; a line that is not an event is ignored; a pod in another namespace printing the same line is not read; while the stand-in refuses the connection or answers 503 for longer than the exporter's default retry limit, nothing is lost; after a collector restart nothing is repeated or skipped; a 500 or 400 drops that line, counts it, and the next ones are stored.
+- [ ] **Step 3:** Run. Expected: FAIL. Implement the log reader for that namespace's path only, the position store on a host path, the translation and the unlimited retry. Expected: PASS.
+- [ ] **Step 4:** Add an alert on dropped Keycloak lines beside Slice 14's.
+
+**Checkpoint (controller, after the last task; implementers ignore):** run validation, paste evidence, open PR(s), STOP for go-ahead.
+
+## Slice 16: Tapas: a client for the audit route
+**Goal:** Tapas can read the audit store through the route, a window at a time, without hiding a changed event.
+**Repos / branches:** tapas: `audit/16-lokiread` (base: main)
+**PRs:** tapas#16 "Client for the audit route"
+**Depends on:** Slice 4, Slice 6, Slice 9
+**Contracts touched:** `authn.AuditRequest` (a sixth constructor of `agenttoken.Request`), Config section `audit`
+**Docs updated:** `docs/architecture/contracts.md`
+**Advances journeys:** 2, 6
+**Flag:** behind audit.page.enabled
+**Validation:**
+| Step | Command / action | Expected |
+|---|---|---|
+| client | `go test ./internal/audit/lokiread/... ./internal/gateway/authn/... ./internal/config/... -run 'Audit\|Client'` | pass |
+| flag-off | `grep -rn 'lokiread\.' internal --include='*.go' --exclude='*_test.go' --exclude-dir=lokiread` | only `wiring.go`, which builds no client without `audit.read.url` |
+
+### Task 23: `authn.AuditRequest` and the read config
+**Rating:** complex
+
+**Files:**
+- Modify: `internal/gateway/authn/agentaccess.go`, `internal/config/config.go`, `internal/cli/wiring/wiring.go`, `deploy/helm/javo/values.yaml`
+- Test: beside each
+
+**Interfaces:**
+- Produces: `func AuditRequest(ctx context.Context, service string) (agenttoken.Request, error)`; `AuditCfg.Read{URL, Service}`, with `Service` defaulting to `audit`
+
+- [ ] **Step 1:** Tests: a browser session gives kind `session` and scope `read-write`; an app token, job token, personal token and no person each give `ErrNoSession`. Config: `audit.read.url` with a bad form, with `agentTokens.enabled` false, or with no service of that name fails naming the key; empty checks nothing.
+- [ ] **Step 2:** Run, expect FAIL; implement as `ApprovalRequest` is; run, expect PASS.
+
+### Task 24: `lokiread.Client`
+**Rating:** complex
+
+**Files:**
+- Create: `internal/audit/lokiread/lokiread.go`, `internal/audit/lokiread/lokiread_test.go`
+
+**Interfaces:**
+- Consumes: `audit.Event`
+- Produces: `Client`, `Query`, `Cursor`, `Item`, `Page`, `Events`, `Admitted`, `ErrForbidden`, `ErrUnauthorized`, `ErrTimeout`, `ErrUnavailable`, as the spec's types and signatures give them
+
+- [ ] **Step 1:** Write the cases of the test row "Audit route client" against an `httptest` Loki stand-in that filters by time range and limit. Add: 5 events in one millisecond across a page boundary come back once each; the exact LogQL for each filter and for all together; a filter value that breaks the format's pattern returns an error before any request; a redirect is not followed; the answer is capped at 4 MiB; an entry that does not parse is skipped and counted, and the page still returns.
+- [ ] **Step 2:** Run `go test ./internal/audit/lokiread/`. Expected: FAIL.
+- [ ] **Step 3:** Implement. Only `app` goes in the stream selector; every other filter is a structured metadata match with the value quoted by `strconv.Quote`. `Window` and `Budget` take the values C9 settled. `Admitted` asks for `limit=1` over one second.
+- [ ] **Step 4:** Run with `-race`. Expected: PASS.
+
+**Checkpoint (controller, after the last task; implementers ignore):** run validation, paste evidence, open PR(s), STOP for go-ahead.
+
+## Slice 17: Tapas: the API reads the audit store
+**Goal:** An auditor gets events of every application from the API, and a Tapas admin who is not one still gets Tapas's own.
+**Repos / branches:** tapas: `audit/17-platform-read` (base: audit/16-lokiread)
+**PRs:** tapas#17 "Audit events API over the audit route"
+**Depends on:** Slice 9, Slice 16
+**Contracts touched:** `GET /api/audit/events`, `GET /api/audit/access`
+**Docs updated:** `docs/architecture/contracts.md`
+**Advances journeys:** 2, 4
+**Flag:** behind audit.page.enabled
+**Validation:**
+| Step | Command / action | Expected |
+|---|---|---|
+| api | `go test ./internal/gateway/audit/... ./internal/gateway/... -run Audit` | pass |
+| flag-off | `go test ./internal/gateway/audit/... -run 'Audit.*/page_off'` | both operations answer 404 and nothing is asked of the route |
+
+### Task 25: `auditReader` and `scope=platform`
+**Rating:** complex
+
+**Files:**
+- Create: `internal/gateway/audit_reader.go`, `internal/gateway/audit_reader_test.go`
+- Modify: `internal/gateway/audit/audit.go`, `internal/gateway/server.go`, `internal/reasons/messages.go`
+
+**Interfaces:**
+- Consumes: Tasks 23 and 24, `agenttoken.Broker.Token`
+- Produces: `audit.Platform`; `func newAuditReader(cfg Config) audit.Platform`, nil with no `audit.read.url`; messages `MsgAuditSignInAgain`, `MsgAuditPlatformSessionOnly`, `MsgAuditRouteTimeout`, `MsgAuditRouteFailed`
+
+- [ ] **Step 1:** Write the cases of the test row "Platform read" for the events operation: what each person gets when the route answers, refuses, times out or fails, and when the broker has no token, with the exact status, code and `notice` of the spec; `scope=platform` with an API token is 403; `pending`, `oldestPending` and `setAside` come with `source: platform`; each refusal is counted once by outcome. Names: by subject for every app, by `people.id` for `app` `tapas`, an unknown subject shows its ID, and an old subject is not given the name of a new person with the same username.
+- [ ] **Step 2:** Run, expect FAIL; implement in the order of the spec's call stack; run, expect PASS. Run `make openapi` and `pnpm gen:api`.
+
+### Task 26: `GET /api/audit/access`
+**Rating:** complex
+
+**Files:**
+- Modify: `internal/gateway/audit/audit.go`, `internal/gateway/audit_reader.go` and their tests
+
+**Interfaces:**
+- Produces: `AuditAccess{Show, Reason}`; `Platform.Admitted` kept per person for 5 minutes, with only an answer kept
+
+- [ ] **Step 1:** Write the access cases of the test row "Platform read", plus: the cache is keyed by person, holds a bounded number of people, and drops expired ones; two calls at once for one person make one request.
+- [ ] **Step 2:** Run, expect FAIL; implement; run with `-race`, expect PASS.
+
+**Checkpoint (controller, after the last task; implementers ignore):** run validation, paste evidence, open PR(s), STOP for go-ahead.
+
+## Slice 18: Tapas UI: the page for auditors
+**Goal:** An auditor finds the page and understands what it shows when events are late, changed, slow to search or out of reach.
+**Repos / branches:** tapas: `audit/18-auditor-page` (base: audit/17-platform-read)
+**PRs:** tapas#18 "Audit page over every application"
+**Depends on:** Slice 5, Slice 17
+**Contracts touched:** none
+**Docs updated:** `site/src/content/docs/admin/audit.md`
+**Advances journeys:** 2, 3, 4, 6
+**Flag:** behind audit.page.enabled
+**Validation:**
+| Step | Command / action | Expected |
+|---|---|---|
+| ui | `cd ui && pnpm typecheck && pnpm test` | pass |
+| flag-off | `cd ui && pnpm test AdminAudit -t 'page off'` | no entry, and `getAuditAccess` is never called |
+
+### Task 27: Entry, notices and conflict marks
+**Rating:** routine
+
+**Files:**
+- Modify: `ui/src/features/settings/SettingsPage.tsx`, `ui/src/features/settings/admin/AdminAudit.tsx`, `ui/src/features/settings/admin/AdminAudit.test.tsx`, `ui/src/features/settings/admin/queries.ts`
+
+**Interfaces:**
+- Consumes: `getAuditAccess`, and `source`, `notice`, `searchedTo`, `conflict` from the events answer
+
+- [ ] **Step 1:** Write the rest of the test row "UI", plus: a person who is no admin and is admitted sees the entry and no other admin page; the entry is hidden for each other reason; opened directly, the page shows that reason's message; an empty page with `next` says how far the search got and offers to keep looking; two versions of an event are marked across two pages; the app filter and the `operation` line.
+- [ ] **Step 2:** Run, expect FAIL; implement; run, expect PASS. Take screenshots of each notice for the PR.
+- [ ] **Step 3:** Extend the admin doc: who is an auditor, what `conflict` means and the honest case that also causes it, and the limits named in the spec.
+
+**Checkpoint (controller, after the last task; implementers ignore):** run validation, paste evidence, open PR(s), STOP for go-ahead.
+
+## Slice 19: Deployment: storage, Keycloak group and the audit audience
+**Goal:** The deployment has the bucket, the identity, the auditor group and the token audience that audit logging needs, with nothing using them.
+**Repos / branches:** deployment repo: `audit/19-prerequisites` (base: main)
+**PRs:** deployment#19 "Audit logging prerequisites"
+**Depends on:** Slice 11, Slice 13
+**Contracts touched:** Keycloak group `auditors`, client `audit`, client scope `audit-audience`, Object storage and the identity that may use it gain the audit Loki's, Audit audience (`agentTokens.services[audit]`, `audit.read.service`, the route's `audience`)
+**Docs updated:** `docs/architecture/contracts.md` and the patterns document of the deployment repo (deployment repo: Keycloak objects the packs need are made by its setup script, each looked up before it is created, printing no secret)
+**Advances journeys:** none (rationale: prerequisites; nothing reads them yet)
+**Flag:** n/a (rationale: no audit component is deployed and no flag is set)
+**Validation:**
+| Step | Command / action | Expected |
+|---|---|---|
+| plan | the infrastructure plan, read by the user before it is applied | adds the bucket and the identity, changes and destroys nothing |
+| token | C11's exchange against the deployment's Keycloak, by the user | `aud` holds `audit`, `groups` present; claim names only are recorded |
+| unchanged | sign in to Tapas and use an agent | works as before |
+
+### Task 28: Prerequisites
+**Rating:** complex
+
+**Files:**
+- Modify: in the deployment repo: the infrastructure, the Keycloak setup, Tapas's values (`agentTokens.services`), its contracts
+
+- [ ] **Step 1:** Read what the deployment has today and compare it with what the plan expects. Report differences before changing anything.
+- [ ] **Step 2:** Write the changes: the bucket and identity named after the audit Loki's ServiceAccount; group `auditors`; client `audit` with every flow off; scope `audit-audience`, Optional and never Default; the `audit` service. Each Keycloak object is looked up before it is created.
+- [ ] **Step 3:** Show the diff and the infrastructure plan. **STOP** for the user's go-ahead. The user applies the infrastructure and chooses who is in `auditors`.
+- [ ] **Step 4:** Run the Validation rows with the user. Roll back by reverting the PR; the bucket is empty.
+
+**Checkpoint (controller, after the last task; implementers ignore):** run validation, paste evidence, open PR(s), STOP for go-ahead.
+
+## Slice 20: Deployment: dark deploy, turn on, walk the journeys
+**Goal:** Auditors on a real deployment read Tapas's events from the audit store, and an outage loses none.
+**Repos / branches:** deployment repo: `audit/20-turn-on` (base: main)
+**PRs:** deployment#20 "Turn on audit logging"
+**Depends on:** Slice 3, Slice 10, Slice 14, Slice 18, Slice 19
+**Contracts touched:** Audit export address (`config.audit.export.url` in Tapas's values; the `port` of Tapas's entry in `audit.sources` in lgtm-pack's values)
+**Docs updated:** `docs/architecture/contracts.md` and the runbook of the deployment repo
+**Advances journeys:** 2, 3, 4, 5, 6, 7, 8, 9, 10, 12
+**Flag:** dark audit.page.enabled, dark audit.export.enabled, dark audit.enabled, flips audit.enabled, flips audit.export.enabled
+**Validation:**
+| Step | Command / action | Expected |
+|---|---|---|
+| flag-off | deploy the releases with every flag off | no new pod, route or policy; no Audit entry; both operations 404; the shared Loki, Grafana and sign-in work as before |
+| flag-on | turn on one step at a time, as below | each step's check passes before the next |
+| journeys | journeys 4, 5, 6, 7, 8, 9, 10 and 12 as their Check method says | evidence in the Journeys table, with people's names and hostnames removed |
+
+"Flips" means the two permanent install options stay on in this deployment. Their chart defaults stay off (Q59).
+
+### Task 29: Deploy dark, then turn on
+**Rating:** complex
+
+**Files:**
+- Modify: in the deployment repo: both values files, the runbook
+
+- [ ] **Step 1:** Show the user the whole sequence and its rollback. Each step below needs its own go-ahead.
+- [ ] **Step 2:** Deploy the new Tapas and lgtm-pack releases with every flag off. Record the migration's time against C12. Run the flag-off row.
+- [ ] **Step 3:** lgtm-pack `audit.enabled`, with Tapas's source and port. Check: Loki ready, its volume bound, `/config` as C1, only the audit collector and the gateway connect.
+- [ ] **Step 4:** Tapas `audit.export.enabled` and its URL. Check: the waiting count falls to 0, nothing is set aside, and the backlog since the migration is stored.
+- [ ] **Step 5:** Tapas `audit.page.enabled` and `audit.read.url`. Check: an auditor, a Tapas admin who is not one, and an ordinary user each see what they should.
+- [ ] **Step 6:** Rollback is the flags in reverse. Turning export off loses nothing: rows wait.
+
+### Task 30: Walk the journeys
+**Rating:** complex
+
+**Files:**
+- Modify: this plan (Evidence column)
+
+- [ ] **Step 1:** Run journeys 4, 5, 6, 8 and 9 as written. Journey 9 uses a test pod in a scratch namespace listed as a source, and is removed afterwards.
+- [ ] **Step 2:** Journeys 7 and 10 together, at a time the user picks: scale the audit Loki to 0 for an hour while people work. The alert shows within 10 minutes. Afterwards the IDs for that hour match, once each.
+- [ ] **Step 3:** Journey 12's marker run with a test account, then search the audit store for every marker.
+- [ ] **Step 4:** Report each row as passed, failed or not run. A failed row stops the slice.
+
+**Checkpoint (controller, after the last task; implementers ignore):** run validation, paste evidence, open PR(s), STOP for go-ahead.
+
+## Slice 21: Tapas: blank the file paths in old audit rows
+**Goal:** No audit row holds a file path, however old.
+**Repos / branches:** tapas: `audit/21-blank-paths` (base: main)
+**PRs:** tapas#21 "Blank file paths in existing audit rows"
+**Depends on:** Slice 20
+**Contracts touched:** Audit rows of kind `file` (`file.read`, `file.save`, `file.create`, `file.upload`) (implicit)
+**Docs updated:** `docs/architecture/contracts.md`, `site/src/content/docs/admin/upgrades.mdx`
+**Advances journeys:** 12
+**Flag:** n/a (rationale: a one-time data change, accepted by the user in Q7)
+**Validation:**
+| Step | Command / action | Expected |
+|---|---|---|
+| both engines | `JAVO_TEST_DB=sqlite go test ./internal/store/... -run Migrat` and `make test-postgres` | pass |
+| deployment | after the upgrade, count rows of kind `file` with a name | 0 |
+
+### Task 31: The migration
+**Rating:** complex
+
+**Files:**
+- Create: `internal/store/migrations/<next>_audit_blank_paths.sql`
+- Test: the store's migration tests
+
+- [ ] **Step 1:** Test: rows of kind `file` from before lose `object_name` and keep every other column, export state included; rows of other kinds are unchanged; running on an empty table works.
+- [ ] **Step 2:** Write `UPDATE audit_events SET object_name = '' WHERE object_kind = 'file' AND object_name <> ''`. The down step does nothing and says so, because the paths are gone. Run. Expected: PASS.
+- [ ] **Step 3:** Say in the upgrade notes that it cannot be undone and that database backups from before still hold the paths.
+- [ ] **Step 4:** **STOP.** Ask the user before this merges and again before it reaches the deployment.
+
+**Checkpoint (controller, after the last task; implementers ignore):** run validation, paste evidence, open PR(s), STOP for go-ahead.
+
+## Slice 22: Deployment: Keycloak events on
+**Goal:** Auditors see sign-ins and Keycloak admin changes beside Tapas's events.
+**Repos / branches:** deployment repo: `audit/22-keycloak` (base: main)
+**PRs:** deployment#22 "Keycloak events in the audit store"
+**Depends on:** Slice 15, Slice 20
+**Contracts touched:** Keycloak event log lines (user and admin events)
+**Docs updated:** `docs/architecture/contracts.md` of the deployment repo
+**Advances journeys:** 1, 7, 12
+**Flag:** n/a (rationale: Keycloak is on by being listed as a source, Q69)
+**Validation:**
+| Step | Command / action | Expected |
+|---|---|---|
+| blocked by | nebari-dev/lgtm-pack#41 and nebari-dev/nebari-infrastructure-core#819 | both released and deployed |
+| journeys | journey 1, and the Keycloak halves of 7 and 12 | evidence in the Journeys table |
+
+### Task 32: List Keycloak as a source
+**Rating:** complex
+
+**Files:**
+- Modify: in the deployment repo: lgtm-pack's values
+
+- [ ] **Step 1:** Confirm that Grafana sign-in is restricted on the deployment. If it is not, stop: raw Keycloak lines with emails and IP addresses also reach the shared Loki (decision 12).
+- [ ] **Step 2:** Compare the released event lines with `chart/tests/audit/keycloak-lines.txt`. A difference goes back to lgtm-pack as a fix first.
+- [ ] **Step 3:** Show the change, get the go-ahead, deploy, run the Validation rows.
+
+**Checkpoint (controller, after the last task; implementers ignore):** run validation, paste evidence, open PR(s), STOP for go-ahead.
+
+## Slice 23: Tapas: the Audit page on by default
+**Goal:** Every install shows its admins the Audit page without setting anything.
+**Repos / branches:** tapas: `audit/23-page-default` (base: main)
+**PRs:** tapas#23 "Audit page on by default"
+**Depends on:** Slice 20
+**Contracts touched:** Config section `audit`, Chart values `config.audit.*`
+**Docs updated:** `docs/architecture/contracts.md`, `site/src/content/docs/admin/audit.md`, `site/src/content/docs/admin/upgrades.mdx`
+**Advances journeys:** 11
+**Flag:** flips audit.page.enabled
+**Validation:**
+| Step | Command / action | Expected |
+|---|---|---|
+| default | a default install with no audit config | an admin lists, filters and pages Tapas's own events (journey 11) |
+| off | the same with `audit.page.enabled: false` | as Slice 4's flag-off row |
+
+### Task 33: Flip the default
+**Rating:** routine
+
+**Files:**
+- Modify: `internal/config/config.go`, `deploy/helm/javo/values.yaml`, the docs; tests that assert the default
+
+- [ ] **Step 1:** Change the default's test first: an unset key is on, an explicit `false` is off. `Enabled` must tell unset from false, so follow how the config already does that for another default-on key. Run, expect FAIL; implement; run, expect PASS.
+- [ ] **Step 2:** Announce in the upgrade notes that `GET /api/admin/audit` goes in the next release, with the replacement `GET /api/audit/events?scope=tapas`, which takes the same API tokens.
+
+**Checkpoint (controller, after the last task; implementers ignore):** run validation, paste evidence, open PR(s), STOP for go-ahead.
+
+## Slice 24: Tapas: remove the page flag and the old audit route
+**Goal:** There is one audit API and no temporary flag.
+**Repos / branches:** tapas: `audit/24-cleanup` (base: main)
+**PRs:** tapas#24 "Remove the audit page flag and GET /api/admin/audit"
+**Depends on:** Slice 23
+**Contracts touched:** `GET /api/admin/audit`, Config section `audit`, Chart values `config.audit.*`, `GET /api/info` `Info` gains `audit`
+**Docs updated:** `docs/architecture/contracts.md`, `site/src/content/docs/admin/audit.md`, `site/src/content/docs/admin/upgrades.mdx`
+**Advances journeys:** 11
+**Flag:** removes audit.page.enabled
+**Validation:**
+| Step | Command / action | Expected |
+|---|---|---|
+| gone | `grep -rn 'adminAuditLog\|AuditPageOff\|page.enabled' internal ui/src deploy site/src` | no output |
+| all | `make test && make test-local && cd ui && pnpm typecheck && pnpm test` | pass |
+
+### Task 34: Remove both
+**Rating:** routine
+
+**Files:**
+- Delete: `internal/gateway/admin/audit.go` and its tests
+- Modify: `internal/store/audit.go` (`List` and its query, when nothing else uses it), `internal/config/config.go`, `internal/gateway/audit/audit.go`, `internal/gateway/authn/tokens.go` (`Info.Audit`), `internal/reasons/messages.go`, the UI's use of `info.audit`, the chart, the docs
+
+- [ ] **Step 1:** Ask the user whether a script or another tool still calls `GET /api/admin/audit`, and wait for a release to have carried Slice 23's notice.
+- [ ] **Step 2:** Check that a config file that still has `audit.page` loads or fails as removed keys do today, and say which in the upgrade notes.
+- [ ] **Step 3:** Remove, regenerate the client, run the Validation rows. Expected: pass.
+- [ ] **Step 4:** Walk every row of the Journeys table with fresh evidence, or the user's waiver, before the epic is called done.
+
+**Checkpoint (controller, after the last task; implementers ignore):** run validation, paste evidence, open PR(s), STOP for go-ahead.
+
+## Deviations
+| Slice | Task | Spec or plan said | What was built | Reason | User approved |
+|---|---|---|---|---|---|
