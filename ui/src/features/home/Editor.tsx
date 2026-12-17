@@ -2,8 +2,8 @@
 // the page while they do, the list they add a block from, and the panel at
 // the right with a block's settings. Every change shows on the page at once;
 // nothing is kept until Save.
-import { Copy, Plus, Redo2, RotateCcw, Trash2, Undo2, X } from 'lucide-react'
-import { type ReactNode, useEffect, useId, useRef } from 'react'
+import { Copy, FolderOpen, Plus, Redo2, RotateCcw, Trash2, Undo2, X } from 'lucide-react'
+import { type ReactNode, useEffect, useId, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { Button } from '../../components/Button'
 import { Select } from '../../components/Select'
@@ -11,8 +11,11 @@ import { Switch } from '../../components/Switch'
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '../../components/ui/dialog'
 import { problemText } from '../../lib/http'
 import { useShared, useWorkspaces } from '../../lib/queries'
+import { HomePicker } from '../files/HomePicker'
+import { useJobs } from '../jobs/queries'
 import { COLUMNS } from './grid/layout'
-import { type BlockType, type Field, type Settings, type SettingValue, settingsOf } from './blockTypes'
+import { type BlockType, COMMON_FIELDS, type Field, type Settings, type SettingValue, settingsOf } from './blockTypes'
+import { type HomePage, MAX_PAGE_NAME, MAX_PAGES } from './layout'
 
 export function EditBar(props: {
   canUndo: boolean
@@ -115,6 +118,68 @@ function AppChoice({ id, value, onChange }: { id: string; value: string; onChang
   )
 }
 
+/** The person's workflows, to pick one for a block. */
+function WorkflowChoice({ id, value, onChange }: { id: string; value: string; onChange: (v: string) => void }) {
+  const jobs = useJobs().data ?? []
+  return (
+    <Select id={id} value={value} onValueChange={onChange}>
+      <option value="">Choose a workflow</option>
+      {value !== '' && !jobs.some((j) => j.name === value) && <option value={value}>{value} (not found)</option>}
+      {jobs.map((j) => (
+        <option key={j.name} value={j.name}>
+          {j.displayName || j.name}
+        </option>
+      ))}
+    </Select>
+  )
+}
+
+/** Some of the person's own apps, ticked; kept as their names joined by commas. */
+function AppsChoice({ label, value, onChange }: { label: string; value: string; onChange: (v: string) => void }) {
+  const mine = (useWorkspaces().data ?? []).filter((a) => a.kind !== 'chat' && !a.previewOf)
+  const on = value.split(',').filter(Boolean)
+  if (mine.length === 0) return <p className="hint">You have no apps yet.</p>
+  return (
+    <ul className="home-set-apps" aria-label={label}>
+      {mine.map((a) => (
+        <li key={a.name}>
+          <label>
+            <input type="checkbox" checked={on.includes(a.name)} onChange={(e) => onChange((e.target.checked ? [...on, a.name] : on.filter((n) => n !== a.name)).join(','))} />
+            {a.displayName || a.name}
+          </label>
+        </li>
+      ))}
+    </ul>
+  )
+}
+
+/** A path in the home folder: typed, or picked from the folder's tree. */
+function FileChoice({ id, field, value, onChange }: { id: string; field: Extract<Field, { kind: 'file' }>; value: string; onChange: (v: string) => void }) {
+  const [picking, setPicking] = useState(false)
+  return (
+    <div className="home-set-file">
+      <input id={id} className="input" type="text" maxLength={400} placeholder={field.placeholder} value={value} onChange={(e) => onChange(e.target.value)} />
+      <Button size="sm" icon={FolderOpen} onClick={() => setPicking(true)}>
+        Choose
+      </Button>
+      {picking &&
+        createPortal(
+          <HomePicker
+            extensions={field.extensions}
+            acceptReason={field.folder ? '' : 'Home shows pictures of these kinds'}
+            folders={field.folder}
+            onChoose={(path) => {
+              onChange(path)
+              setPicking(false)
+            }}
+            onClose={() => setPicking(false)}
+          />,
+          document.body,
+        )}
+    </div>
+  )
+}
+
 function FieldRow({ field, value, onChange }: { field: Field; value: SettingValue; onChange: (v: SettingValue) => void }) {
   const id = useId()
   const hint = field.hint && <span className="hint">{field.hint}</span>
@@ -122,6 +187,15 @@ function FieldRow({ field, value, onChange }: { field: Field; value: SettingValu
     return (
       <div className="field">
         <Switch label={field.label} checked={value === true} onChange={onChange} />
+        {hint}
+      </div>
+    )
+  }
+  if (field.kind === 'apps') {
+    return (
+      <div className="field">
+        <span className="home-set-label">{field.label}</span>
+        <AppsChoice label={field.label} value={String(value)} onChange={onChange} />
         {hint}
       </div>
     )
@@ -152,11 +226,81 @@ function FieldRow({ field, value, onChange }: { field: Field; value: SettingValu
         <textarea id={id} className="input home-set-text" rows={6} maxLength={field.max} placeholder={field.placeholder} value={String(value)} onChange={(e) => onChange(e.target.value)} />
       ) : field.kind === 'text' ? (
         <input id={id} className="input" type="text" maxLength={field.max} placeholder={field.placeholder} value={String(value)} onChange={(e) => onChange(e.target.value)} />
+      ) : field.kind === 'workflow' ? (
+        <WorkflowChoice id={id} value={String(value)} onChange={onChange} />
+      ) : field.kind === 'file' ? (
+        <FileChoice id={id} field={field} value={String(value)} onChange={onChange} />
       ) : (
         <AppChoice id={id} value={String(value)} onChange={onChange} />
       )}
       {hint}
     </div>
+  )
+}
+
+/**
+ * Home's pages, as tabs. Reading Home, each is a link, and they show only
+ * when there is more than one. Arranging it, the open page's tab is a field
+ * to name it, with a button to remove it, and a page can be added.
+ */
+export function PageTabs({
+  pages,
+  current,
+  editing,
+  hrefOf,
+  onOpen,
+  onRename,
+  onRemove,
+  onAdd,
+}: {
+  pages: HomePage[]
+  current: string
+  editing: boolean
+  hrefOf: (id: string) => string
+  onOpen: (id: string) => void
+  onRename: (name: string) => void
+  onRemove: () => void
+  onAdd: () => void
+}) {
+  return (
+    <nav className="home-pages" aria-label="Home pages">
+      <ul>
+        {pages.map((p) => {
+          const on = p.id === current
+          return (
+            <li key={p.id} className={on ? 'on' : undefined}>
+              {editing && on ? (
+                <>
+                  <input className="home-page-name" aria-label="Page name" maxLength={MAX_PAGE_NAME} size={Math.max(p.name.length, 4)} value={p.name} onChange={(e) => onRename(e.target.value)} />
+                  {pages.length > 1 && (
+                    <button type="button" className="home-cell-btn danger" aria-label={`Remove the page ${p.name}`} title="Remove this page" onClick={onRemove}>
+                      <Trash2 size={14} aria-hidden="true" />
+                    </button>
+                  )}
+                </>
+              ) : (
+                <a
+                  href={hrefOf(p.id)}
+                  aria-current={on ? 'page' : undefined}
+                  onClick={(e) => {
+                    if (e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return
+                    e.preventDefault()
+                    onOpen(p.id)
+                  }}
+                >
+                  {p.name}
+                </a>
+              )}
+            </li>
+          )
+        })}
+      </ul>
+      {editing && (
+        <Button size="sm" variant="ghost" icon={Plus} disabled={pages.length >= MAX_PAGES} onClick={onAdd}>
+          Add page
+        </Button>
+      )}
+    </nav>
   )
 }
 
@@ -236,6 +380,11 @@ export function BlockSettings({
       <div className="home-panel-body" key={block.id}>
         <Part title="Settings">
           {shown.map((f) => (
+            <FieldRow key={f.key} field={f} value={s[f.key]} onChange={(v) => onChange({ ...s, [f.key]: v }, f.key)} />
+          ))}
+        </Part>
+        <Part title="Appearance">
+          {COMMON_FIELDS.map((f) => (
             <FieldRow key={f.key} field={f} value={s[f.key]} onChange={(v) => onChange({ ...s, [f.key]: v }, f.key)} />
           ))}
         </Part>

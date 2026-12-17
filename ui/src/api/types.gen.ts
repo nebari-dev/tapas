@@ -1393,13 +1393,28 @@ export type HomeBlock = {
 
 export type HomeLayout = {
     /**
-     * The blocks, at most 24
+     * The pages, at least one and at most 8
      */
-    blocks: Array<HomeBlock>;
+    pages: Array<HomePage>;
     /**
      * The layout's version: 1
      */
     version: number;
+};
+
+export type HomePage = {
+    /**
+     * The page's blocks, at most 24
+     */
+    blocks: Array<HomeBlock>;
+    /**
+     * Names the page within the layout
+     */
+    id: string;
+    /**
+     * What the person calls the page
+     */
+    name: string;
 };
 
 export type HomeView = {

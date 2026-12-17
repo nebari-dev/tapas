@@ -27,9 +27,15 @@ type homeBlock struct {
 	Settings map[string]any `json:"settings,omitempty"`
 }
 
+type homePage struct {
+	ID     string      `json:"id"`
+	Name   string      `json:"name"`
+	Blocks []homeBlock `json:"blocks"`
+}
+
 type homeLayout struct {
-	Version int         `json:"version"`
-	Blocks  []homeBlock `json:"blocks"`
+	Version int        `json:"version"`
+	Pages   []homePage `json:"pages"`
 }
 
 type homeView struct {
@@ -43,7 +49,11 @@ func layoutOf(blocks ...homeBlock) string {
 	if blocks == nil {
 		blocks = []homeBlock{}
 	}
-	raw, _ := json.Marshal(homeLayout{Version: 1, Blocks: blocks})
+	return pagesOf(homePage{ID: "home", Name: "Home", Blocks: blocks})
+}
+
+func pagesOf(pages ...homePage) string {
+	raw, _ := json.Marshal(homeLayout{Version: 1, Pages: pages})
 	return string(raw)
 }
 
@@ -77,13 +87,13 @@ func TestHomeSaveAndReset(t *testing.T) {
 		"PUT answered":        apitest.Decode[homeView](t, w),
 		"after a save, GET =": apitest.Decode[homeView](t, f.Do(http.MethodGet, "/api/home", "", alice)),
 	} {
-		if !got.Custom || got.Rev != 1 || got.Layout == nil || len(got.Layout.Blocks) != 2 {
+		if !got.Custom || got.Rev != 1 || got.Layout == nil || len(got.Layout.Pages) != 1 || len(got.Layout.Pages[0].Blocks) != 2 {
 			t.Fatalf("%s %+v", what, got)
 		}
-		if b := got.Layout.Blocks[1]; b.ID != "app-1" || b.Type != "app" || b.X != 0 || b.Y != 7 || b.W != 6 || b.H != 8 || b.Settings["app"] != "plots" {
+		if b := got.Layout.Pages[0].Blocks[1]; b.ID != "app-1" || b.Type != "app" || b.X != 0 || b.Y != 7 || b.W != 6 || b.H != 8 || b.Settings["app"] != "plots" {
 			t.Errorf("%s block %+v, want it as saved", what, b)
 		}
-		if b := got.Layout.Blocks[0]; b.Settings["animate"] != false {
+		if b := got.Layout.Pages[0].Blocks[0]; b.Settings["animate"] != false {
 			t.Errorf("%s hero settings %+v, want them as saved", what, b.Settings)
 		}
 	}
@@ -92,6 +102,11 @@ func TestHomeSaveAndReset(t *testing.T) {
 	}
 	if got := apitest.Decode[homeView](t, f.Do(http.MethodGet, "/api/home", "", bob)); got.Custom {
 		t.Errorf("bob's home changed with alice's")
+	}
+	// Two pages, each with blocks of its own: a block's name need only be its own on its page.
+	two := pagesOf(homePage{ID: "home", Name: "Home", Blocks: []homeBlock{heroBlock}}, homePage{ID: "ops", Name: "Operations", Blocks: []homeBlock{heroBlock, appBlock}})
+	if got := apitest.Decode[homeView](t, f.Do(http.MethodPut, "/api/home", two, alice)); got.Layout == nil || len(got.Layout.Pages) != 2 || got.Layout.Pages[1].Name != "Operations" || len(got.Layout.Pages[1].Blocks) != 2 {
+		t.Errorf("two pages came back as %+v", got.Layout)
 	}
 	// A layout with no blocks is a layout: an empty Home is the person's to choose.
 	if w := f.Do(http.MethodPut, "/api/home", layoutOf(), alice); w.Code != http.StatusOK {
@@ -121,12 +136,22 @@ func TestHomeRefusesALayoutThatDoesNotFit(t *testing.T) {
 	for i := range many {
 		many[i] = homeBlock{ID: fmt.Sprintf("b%d", i), Type: "updates", Y: i, W: 12, H: 1}
 	}
+	manyPages := make([]homePage, home.MaxPages+1)
+	for i := range manyPages {
+		manyPages[i] = homePage{ID: fmt.Sprintf("p%d", i), Name: "Page", Blocks: []homeBlock{}}
+	}
 	for name, tc := range map[string]struct {
 		body string
 		want int
 	}{
-		"another version":               {`{"version":2,"blocks":[]}`, http.StatusUnprocessableEntity},
-		"no blocks field":               {`{"version":1}`, http.StatusUnprocessableEntity},
+		"another version":               {`{"version":2,"pages":[{"id":"home","name":"Home","blocks":[]}]}`, http.StatusUnprocessableEntity},
+		"no pages field":                {`{"version":1}`, http.StatusUnprocessableEntity},
+		"no pages":                      {pagesOf(), http.StatusUnprocessableEntity},
+		"blocks and no pages":           {`{"version":1,"blocks":[]}`, http.StatusUnprocessableEntity},
+		"a page with no blocks field":   {`{"version":1,"pages":[{"id":"home","name":"Home"}]}`, http.StatusUnprocessableEntity},
+		"a page with no name":           {pagesOf(homePage{ID: "home", Blocks: []homeBlock{}}), http.StatusUnprocessableEntity},
+		"two pages with one id":         {pagesOf(homePage{ID: "a", Name: "A", Blocks: []homeBlock{}}, homePage{ID: "a", Name: "B", Blocks: []homeBlock{}}), http.StatusUnprocessableEntity},
+		"more pages than a layout has":  {pagesOf(manyPages...), http.StatusUnprocessableEntity},
 		"two blocks with one id":        {layoutOf(heroBlock, heroBlock), http.StatusUnprocessableEntity},
 		"a block past the last column":  {with(func(b *homeBlock) { b.X, b.W = 6, 7 }), http.StatusUnprocessableEntity},
 		"a block with no width":         {with(func(b *homeBlock) { b.W = 0 }), http.StatusUnprocessableEntity},
@@ -194,5 +219,20 @@ func TestHomeFramesAppsOnlyWhereEachHasItsOwnOrigin(t *testing.T) {
 		if got := apitest.Decode[homeView](t, w); got.EmbedApps != tc.embed {
 			t.Errorf("%s: embedApps %v, want %v (%d %s)", name, got.EmbedApps, tc.embed, w.Code, w.Body)
 		}
+	}
+}
+
+// A layout saved before Home had pages holds its blocks alone. It reads as one page.
+func TestHomeReadsALayoutSavedBeforePages(t *testing.T) {
+	t.Parallel()
+	f := apitest.New(t, apitest.Options{})
+	alice := f.LoginAlice()
+	old := `{"version":1,"blocks":[{"id":"hero","type":"hero","x":0,"y":0,"w":12,"h":7}]}`
+	if _, err := f.Db.HomeLayouts().Put(context.Background(), model.Actor{Person: apitest.LocalAlice()}, apitest.LocalAlice(), old); err != nil {
+		t.Fatal(err)
+	}
+	got := apitest.Decode[homeView](t, f.Do(http.MethodGet, "/api/home", "", alice))
+	if !got.Custom || got.Layout == nil || len(got.Layout.Pages) != 1 || got.Layout.Pages[0].ID != "home" || len(got.Layout.Pages[0].Blocks) != 1 {
+		t.Errorf("an old layout reads as %+v, want one page with its block", got.Layout)
 	}
 }

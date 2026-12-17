@@ -55,6 +55,8 @@ export interface GridProps<T extends Placed> {
   onRemove: (id: string) => void
   /** A block just added: it pops in and is scrolled to. */
   fresh?: string
+  /** A class of the block's own on its cell, for how it is set to look. */
+  classOf?: (block: T) => string
   /** The block whose settings are open, drawn as the one picked. */
   selected?: string
   /** Called with whether the blocks are stacked, when that changes. */
@@ -69,7 +71,7 @@ const sameRect = (a: Rect, b: Rect) => a.x === b.x && a.y === b.y && a.w === b.w
 const EDGE = 72
 const SPEED = 14
 
-export function Grid<T extends Placed>({ blocks, editing, nameOf, limitsOf, render, onChange, onSettings, onRemove, fresh, selected, onStacked }: GridProps<T>) {
+export function Grid<T extends Placed>({ blocks, editing, nameOf, limitsOf, render, onChange, onSettings, onRemove, fresh, selected, classOf, onStacked }: GridProps<T>) {
   const box = useRef<HTMLDivElement>(null)
   const [width, setWidth] = useState(0)
   const [drag, setDragState] = useState<Drag<T>>()
@@ -212,7 +214,7 @@ export function Grid<T extends Placed>({ blocks, editing, nameOf, limitsOf, rend
     return (
       <div ref={box} className="home-grid stacked">
         {ordered.map((b) => (
-          <div key={b.id} className="home-cell" data-block={b.id} style={{ '--cell-h': `${gridHeight(b.h, m)}px` } as CSSProperties}>
+          <div key={b.id} className={`home-cell ${classOf?.(b) ?? ''}`} data-block={b.id} style={{ '--cell-h': `${gridHeight(b.h, m)}px` } as CSSProperties}>
             <div className="home-cell-body">{render(b)}</div>
           </div>
         ))}
@@ -233,7 +235,7 @@ export function Grid<T extends Placed>({ blocks, editing, nameOf, limitsOf, rend
         return (
           <div
             key={block.id}
-            className={`home-cell${mine ? (drag.edge ? ' sizing' : ' dragging') : ''}${fresh === block.id ? ' fresh' : ''}${selected === block.id ? ' selected' : ''}`}
+            className={`home-cell${mine ? (drag.edge ? ' sizing' : ' dragging') : ''}${fresh === block.id ? ' fresh' : ''}${selected === block.id ? ' selected' : ''} ${classOf?.(block) ?? ''}`}
             data-block={block.id}
             style={boxStyle(px)}
           >

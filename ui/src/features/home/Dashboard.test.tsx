@@ -1,11 +1,11 @@
 import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import type { HomeBlock, HomeLayout, Workspace } from '../../api'
+import type { HomeBlock, HomeLayout, HomePage, Workspace } from '../../api'
 import { mockApi, renderApp } from '../../test/api'
 import { allReady, me, ws } from '../../test/fixtures'
 
-const view = (blocks?: HomeBlock[], embedApps = false) => ({ custom: !!blocks, rev: blocks ? 1 : 0, embedApps, ...(blocks ? { layout: { version: 1, blocks } } : {}) })
+const view = (blocks?: HomeBlock[], embedApps = false) => ({ custom: !!blocks, rev: blocks ? 1 : 0, embedApps, ...(blocks ? { layout: { version: 1, pages: [{ id: 'home', name: 'Home', blocks }] } } : {}) })
 
 function api(home: unknown, more: Record<string, unknown> = {}, apps: Workspace[] = []) {
   return mockApi({
@@ -70,7 +70,7 @@ describe('Home as blocks', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Remove Note' }))
     await userEvent.click(screen.getByRole('button', { name: 'Save' }))
     await waitFor(() => expect(saved(calls)).toBeTruthy())
-    expect(saved(calls).blocks).toEqual([{ id: 'x', type: 'from-the-future', x: 0, y: 0, w: 6, h: 3, settings: { depth: 3 } }])
+    expect(saved(calls).pages[0].blocks).toEqual([{ id: 'x', type: 'from-the-future', x: 0, y: 0, w: 6, h: 3, settings: { depth: 3 } }])
   })
 
   it('adds a block under the others and saves the layout', async () => {
@@ -85,7 +85,8 @@ describe('Home as blocks', () => {
     await userEvent.click(within(dialog).getByRole('button', { name: /^Note/ }))
     await userEvent.click(within(bar).getByRole('button', { name: 'Save' }))
     await waitFor(() => expect(saved(calls)).toBeTruthy())
-    const { version, blocks } = saved(calls)
+    const { version, pages } = saved(calls)
+    const blocks = pages[0].blocks
     expect(version).toBe(1)
     expect(blocks.map((b) => b.type)).toEqual(['hero', 'today', 'updates', 'recent-apps', 'note'])
     const added = blocks[4]
@@ -107,7 +108,7 @@ describe('Home as blocks', () => {
     await userEvent.click(within(bar).getByRole('button', { name: 'Undo' }))
     await userEvent.click(within(bar).getByRole('button', { name: 'Save' }))
     await waitFor(() => expect(saved(calls)).toBeTruthy())
-    const byId = Object.fromEntries(saved(calls).blocks.map((b) => [b.id, b]))
+    const byId = Object.fromEntries(saved(calls).pages[0].blocks.map((b) => [b.id, b]))
     expect(byId.note).toMatchObject({ x: 1, y: 0, w: 5, h: 4 })
     // The block under it keeps clear of it.
     expect(byId['note-2'].y).toBe(4)
@@ -129,7 +130,7 @@ describe('Home as blocks', () => {
     expect(screen.queryByRole('complementary', { name: 'Note settings' })).toBeNull()
     await userEvent.click(screen.getByRole('button', { name: 'Save' }))
     await waitFor(() => expect(saved(calls)).toBeTruthy())
-    expect(saved(calls).blocks[0].settings).toMatchObject({ title: 'Offsite' })
+    expect(saved(calls).pages[0].blocks[0].settings).toMatchObject({ title: 'Offsite' })
   })
 
   it('undoes what was typed in one setting in one step', async () => {
@@ -182,7 +183,7 @@ describe('Home as blocks', () => {
     fireEvent.change(within(panel).getByLabelText('Height'), { target: { value: '1' } })
     await userEvent.click(screen.getByRole('button', { name: 'Save' }))
     await waitFor(() => expect(saved(calls)).toBeTruthy())
-    const byId = Object.fromEntries(saved(calls).blocks.map((b) => [b.id, b]))
+    const byId = Object.fromEntries(saved(calls).pages[0].blocks.map((b) => [b.id, b]))
     // A note is at least two rows.
     expect(byId.note).toMatchObject({ x: 0, y: 0, w: 6, h: 2 })
     // The block beside it gives way.
@@ -256,6 +257,117 @@ describe('Home as blocks', () => {
     expect(await titles()).toEqual(['Daily brief'])
     // A Today of workflows alone asks nothing of the calendar.
     expect(calls.calls.some((c) => c.path === '/api/calendar/events')).toBe(false)
+  })
+
+  const paged = (pages: HomePage[]) => ({ custom: true, rev: 1, embedApps: false, layout: { version: 1, pages } })
+
+  it('shows no tabs for one page, and a tab for each of several, the first open', async () => {
+    api({ body: view([note()]) })
+    const one = renderApp('/')
+    await screen.findByRole('region', { name: 'Week 51' })
+    expect(screen.queryByRole('navigation', { name: 'Home pages' })).toBeNull()
+    one.unmount()
+    api({ body: paged([{ id: 'home', name: 'Home', blocks: [note()] }, { id: 'ops', name: 'Operations', blocks: [note({ settings: { title: 'On call', text: 'x' } })] }]) })
+    renderApp('/')
+    const tabs = await screen.findByRole('navigation', { name: 'Home pages' })
+    expect(within(tabs).getByRole('link', { name: 'Home' }).getAttribute('aria-current')).toBe('page')
+    expect(screen.getByRole('region', { name: 'Week 51' })).toBeTruthy()
+    await userEvent.click(within(tabs).getByRole('link', { name: 'Operations' }))
+    expect(await screen.findByRole('region', { name: 'On call' })).toBeTruthy()
+    expect(screen.queryByRole('region', { name: 'Week 51' })).toBeNull()
+  })
+
+  it('opens the page the address names', async () => {
+    api({ body: paged([{ id: 'home', name: 'Home', blocks: [note()] }, { id: 'ops', name: 'Operations', blocks: [note({ settings: { title: 'On call', text: 'x' } })] }]) })
+    renderApp('/?page=ops')
+    expect(await screen.findByRole('region', { name: 'On call' })).toBeTruthy()
+  })
+
+  it('adds a page, names it, fills it and saves it with the others', async () => {
+    const calls = api({ body: view([note()]) }, { 'PUT /api/home': { body: view([note()]) } })
+    renderApp('/')
+    await customize()
+    await userEvent.click(screen.getByRole('button', { name: 'Add page' }))
+    const name = screen.getByRole('textbox', { name: 'Page name' })
+    await userEvent.clear(name)
+    await userEvent.type(name, 'Operations')
+    expect(screen.getByText('This page is empty. Add a block to it.')).toBeTruthy()
+    await userEvent.click(screen.getByRole('button', { name: 'Add block' }))
+    await userEvent.click(within(await screen.findByRole('dialog', { name: 'Add a block' })).getByRole('button', { name: /^Links/ }))
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(saved(calls)).toBeTruthy())
+    expect(saved(calls).pages.map((p) => [p.id, p.name, p.blocks.map((b) => b.type)])).toEqual([
+      ['home', 'Home', ['note']],
+      ['page-2', 'Operations', ['links']],
+    ])
+  })
+
+  it('removes a page while arranging, and never the last one', async () => {
+    const calls = api({ body: paged([{ id: 'home', name: 'Home', blocks: [note()] }, { id: 'ops', name: 'Operations', blocks: [] }]) }, { 'PUT /api/home': { body: view([note()]) } })
+    renderApp('/?page=ops')
+    await customize()
+    await userEvent.click(screen.getByRole('button', { name: 'Remove the page Operations' }))
+    // The first page opens in its place, and it cannot be removed.
+    expect(screen.getByRole('textbox', { name: 'Page name' })).toHaveProperty('value', 'Home')
+    expect(screen.queryByRole('button', { name: /^Remove the page/ })).toBeNull()
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(saved(calls)).toBeTruthy())
+    expect(saved(calls).pages.map((p) => p.id)).toEqual(['home'])
+  })
+
+  it('draws the blocks a person adds: links, an image, approvals to decide, storage and a workflow result', async () => {
+    const block = (type: string, y: number, settings: object): HomeBlock => ({ id: type, type, x: 0, y, w: 6, h: 6, settings: settings as HomeBlock['settings'] })
+    api(
+      {
+        body: view([
+          block('links', 0, { links: 'Wiki https://wiki.example.org\nnot a link\nhttps://status.example.org\nBad javascript:alert(1)' }),
+          block('image', 6, { path: 'pictures/team.png', alt: 'The team', showTitle: false }),
+          block('approvals', 12, {}),
+          block('storage', 18, {}),
+          block('workflow-result', 24, { workflow: 'brief' }),
+          block('chats', 30, {}),
+        ]),
+      },
+      {
+        'GET /api/plans': { body: [] },
+        'GET /api/storage': { body: { notices: [], folders: [], scratchPaths: [], mode: 'perUser', modeLabel: 'Your own disk', size: 10 * 2 ** 30, sizeEnforced: true, used: 4 * 2 ** 30 } },
+        'GET /api/jobs': {
+          body: { items: [{ name: 'brief', displayName: 'Daily brief', engine: 'papermill', source: '', template: 't', phase: 'Ready', recent: [], nextRuns: [], lastRun: { id: 'r1', trigger: 'schedule', outcome: 'Succeeded', outputs: ['runs/brief/out.html'] } }] },
+        },
+      },
+    )
+    renderApp('/')
+    const links = within(await screen.findByRole('region', { name: 'Links' })).getAllByRole('link')
+    // Only http and https addresses are links; one with no name is called by its host.
+    expect(links.map((a) => [a.textContent, a.getAttribute('href')])).toEqual([
+      ['Wiki', 'https://wiki.example.org'],
+      ['status.example.org', 'https://status.example.org'],
+    ])
+    expect(screen.getByRole('img', { name: 'The team' }).getAttribute('src')).toBe('/api/files/raw?path=pictures%2Fteam.png')
+    expect(await within(screen.getByRole('region', { name: 'Approvals' })).findByText('Nothing waits for your approval.')).toBeTruthy()
+    const meter = await screen.findByRole('meter', { name: 'Storage used' })
+    expect(meter.getAttribute('aria-valuenow')).toBe('40')
+    // A page a workflow made runs in a frame that cannot reach this page.
+    const frame = await waitFor(() => {
+      const el = document.querySelector<HTMLIFrameElement>('.home-result-frame')
+      if (!el) throw new Error('no frame yet')
+      return el
+    })
+    expect(frame.getAttribute('sandbox')).toBe('allow-scripts')
+    expect(frame.getAttribute('src')).toBe('/api/files/raw?path=runs%2Fbrief%2Fout.html')
+    expect(within(screen.getByRole('region', { name: 'Recent chats' })).getByText('The chat is not turned on here.')).toBeTruthy()
+  })
+
+  it('opens an app block at the page it is set to, never at another site', async () => {
+    const app = ws('sales', 'Sales dashboard', 'Running', allReady(), { url: 'https://sales.apps.example.com' })
+    const block = (path: string): HomeBlock => ({ id: 'app', type: 'app', x: 0, y: 0, w: 6, h: 10, settings: { app: 'sales', path } })
+    api({ body: view([block('/reports')], true) }, {}, [app])
+    const first = renderApp('/')
+    expect((await screen.findByTitle('Sales dashboard')).getAttribute('src')).toBe('https://sales.apps.example.com/reports')
+    first.unmount()
+    api({ body: view([block('https://evil.example.org/')], true) }, {}, [app])
+    renderApp('/')
+    expect((await screen.findByTitle('Sales dashboard')).getAttribute('src')).toBe('https://sales.apps.example.com')
   })
 
   it('leaves the saved layout alone on Cancel', async () => {

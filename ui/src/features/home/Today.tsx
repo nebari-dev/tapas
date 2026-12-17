@@ -384,6 +384,7 @@ export function Today({
   content = 'both',
   title = 'Today',
   showTitle = true,
+  declined = true,
 }: {
   now: Date
   layout?: TodayLayout
@@ -391,6 +392,8 @@ export function Today({
   content?: TodayContent
   title?: string
   showTitle?: boolean
+  /** Whether meetings the person declined are listed. */
+  declined?: boolean
 }) {
   const jobs = useJobs()
   const runs = content !== 'events'
@@ -401,7 +404,8 @@ export function Today({
   const chat = useChatStatus().data?.enabled === true
   // A calendar that cannot be read leaves the list to workflow runs.
   const calendar = cal.data?.state === 'ok' ? cal.data : undefined
-  const items = dayItems(runs ? (jobs.data ?? []) : [], now, calendar?.events ?? [])
+  const events = (calendar?.events ?? []).filter((e) => declined || e.rsvp !== 'declined')
+  const items = dayItems(runs ? (jobs.data ?? []) : [], now, events)
   const navigate = useNavigate()
   const list = useRef<HTMLUListElement>(null)
   // A clicked row stays in the pane; a hovered one shows there until the pointer leaves the list.

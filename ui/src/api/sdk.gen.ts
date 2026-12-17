@@ -1390,7 +1390,7 @@ export const getHome = <ThrowOnError extends boolean = false>(options?: Options<
 /**
  * Save your Home
  *
- * Replaces your layout: the blocks of Home, where each sits on a grid of 12 columns, and each one's settings.
+ * Replaces your layout: the pages of Home, the blocks of each, where each block sits on a grid of 12 columns, and each one's settings.
  */
 export const setHome = <ThrowOnError extends boolean = false>(options: Options<SetHomeData, ThrowOnError>): RequestResult<SetHomeResponses, SetHomeErrors, ThrowOnError> => (options.client ?? client).put<SetHomeResponses, SetHomeErrors, ThrowOnError>({
     security: [{

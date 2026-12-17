@@ -33,7 +33,9 @@ const (
 	Route = "/api/home"
 	// Columns is how many columns the grid has.
 	Columns = 12
-	// MaxBlocks is the most blocks a layout may hold.
+	// MaxPages is the most pages a layout may hold.
+	MaxPages = 8
+	// MaxBlocks is the most blocks a page may hold.
 	MaxBlocks = 24
 	// MaxRows is the most rows a block may be tall, and the lowest row one may start at.
 	MaxRows = 400
@@ -55,28 +57,56 @@ type HomeBlock struct {
 	Settings map[string]any `json:"settings,omitempty" doc:"The block's own settings, at most 2 KiB as JSON"`
 }
 
-// HomeLayout is an arrangement of Home.
+// HomePage is one page of Home: a grid of blocks with a name the person gave it.
+type HomePage struct {
+	ID     string      `json:"id" minLength:"1" maxLength:"32" pattern:"^[A-Za-z0-9_-]+$" doc:"Names the page within the layout"`
+	Name   string      `json:"name" minLength:"1" maxLength:"40" doc:"What the person calls the page"`
+	Blocks []HomeBlock `json:"blocks" maxItems:"24" nullable:"false" doc:"The page's blocks, at most 24"`
+}
+
+// HomeLayout is an arrangement of Home: one page or more, the first the one Home opens on.
 type HomeLayout struct {
-	Version int         `json:"version" minimum:"1" maximum:"1" doc:"The layout's version: 1"`
-	Blocks  []HomeBlock `json:"blocks" maxItems:"24" nullable:"false" doc:"The blocks, at most 24"`
+	Version int        `json:"version" minimum:"1" maximum:"1" doc:"The layout's version: 1"`
+	Pages   []HomePage `json:"pages" minItems:"1" maxItems:"8" nullable:"false" doc:"The pages, at least one and at most 8"`
 }
 
 // check answers what is wrong with l that the schema does not say.
 func (l HomeLayout) check() error {
-	seen := map[string]bool{}
-	for _, b := range l.Blocks {
-		if seen[b.ID] {
-			return problem.FieldError("blocks", reasons.MsgHomeLayoutInvalid)
+	pages := map[string]bool{}
+	for _, p := range l.Pages {
+		if pages[p.ID] {
+			return problem.FieldError("pages", reasons.MsgHomeLayoutInvalid)
 		}
-		seen[b.ID] = true
-		if b.X+b.W > Columns {
-			return problem.FieldError("blocks", reasons.MsgHomeLayoutInvalid)
-		}
-		if raw, err := json.Marshal(b.Settings); err != nil || len(raw) > MaxSettingsBytes {
-			return problem.FieldError("blocks", reasons.MsgHomeLayoutInvalid)
+		pages[p.ID] = true
+		seen := map[string]bool{}
+		for _, b := range p.Blocks {
+			if seen[b.ID] {
+				return problem.FieldError("pages", reasons.MsgHomeLayoutInvalid)
+			}
+			seen[b.ID] = true
+			if b.X+b.W > Columns {
+				return problem.FieldError("pages", reasons.MsgHomeLayoutInvalid)
+			}
+			if raw, err := json.Marshal(b.Settings); err != nil || len(raw) > MaxSettingsBytes {
+				return problem.FieldError("pages", reasons.MsgHomeLayoutInvalid)
+			}
 		}
 	}
 	return nil
+}
+
+// stored is a layout as a row holds it. One saved before Home had pages
+// holds its blocks alone, and reads as a layout of one page.
+type stored struct {
+	HomeLayout
+	Blocks []HomeBlock `json:"blocks"`
+}
+
+func (s stored) layout() HomeLayout {
+	if len(s.Pages) == 0 && s.Blocks != nil {
+		s.Pages = []HomePage{{ID: "home", Name: "Home", Blocks: s.Blocks}}
+	}
+	return s.HomeLayout
 }
 
 // Layouts is the store of saved layouts; *store.HomeLayouts satisfies it.
@@ -135,8 +165,12 @@ func (a *API) view(ctx context.Context, owner string) (HomeView, error) {
 // an error the person could do nothing about but reset.
 func (a *API) viewOf(l store.HomeLayout) HomeView {
 	v := HomeView{EmbedApps: a.EmbedApps}
-	var layout HomeLayout
-	if err := json.Unmarshal([]byte(l.Layout), &layout); err != nil || layout.Version != Version {
+	var kept stored
+	if err := json.Unmarshal([]byte(l.Layout), &kept); err != nil || kept.Version != Version {
+		return v
+	}
+	layout := kept.layout()
+	if len(layout.Pages) == 0 {
 		return v
 	}
 	at := l.UpdatedAt
@@ -167,8 +201,8 @@ func (a *API) Register(api huma.API) {
 	huma.Register(api, tagged(huma.Operation{
 		OperationID: "setHome", Method: http.MethodPut, Path: Route,
 		Summary:      "Save your Home",
-		Description:  "Replaces your layout: the blocks of Home, where each sits on a grid of 12 columns, and each one's settings.",
-		MaxBodyBytes: 64 << 10,
+		Description:  "Replaces your layout: the pages of Home, the blocks of each, where each block sits on a grid of 12 columns, and each one's settings.",
+		MaxBodyBytes: 512 << 10,
 		Errors:       []int{http.StatusUnprocessableEntity, http.StatusRequestEntityTooLarge},
 	}), func(ctx context.Context, in *saveInput) (*viewOutput, error) {
 		if err := in.Body.check(); err != nil {

@@ -56,12 +56,12 @@ function useSummary(now: Date): string | undefined {
 export type HeroGraphic = 'auto' | 'scene' | 'image' | 'none'
 
 /** An image of the person's own, from their home folder; nothing when it does not load. */
-function HeroImage({ path }: { path: string }) {
+function HeroImage({ path, fit }: { path: string; fit: string }) {
   const [failed, setFailed] = useState<string>()
   if (!path.trim() || failed === path) return null
   return (
     <div className="hero-art image">
-      <img src={`/api/files/raw?path=${encodeURIComponent(path.trim().replace(/^~?\//, ''))}`} alt="" decoding="async" onError={() => setFailed(path)} />
+      <img src={`/api/files/raw?path=${encodeURIComponent(path.trim().replace(/^~?\//, ''))}`} alt="" decoding="async" style={fit === 'contain' ? { objectFit: 'contain' } : undefined} onError={() => setFailed(path)} />
     </div>
   )
 }
@@ -83,6 +83,7 @@ export function Hero({
   summary: line = true,
   greeting: words = '',
   name = true,
+  fit = 'cover',
 }: {
   now: Date
   animate?: boolean
@@ -97,6 +98,8 @@ export function Hero({
   greeting?: string
   /** Whether the person's first name follows the greeting. */
   name?: boolean
+  /** How the person's image fills its space: cover or contain. */
+  fit?: string
 }) {
   const first = useMe().data?.displayName?.split(' ')[0]
   const { time, scene: timed } = heroScene(now)
@@ -124,7 +127,7 @@ export function Hero({
         {line && <p className="hero-summary">{summary}</p>}
       </div>
       {drawn && <div className="hero-art">{svg && <Brushed key={scene} svg={svg} seconds={animate ? DRAW_SECONDS : 0} />}</div>}
-      {graphic === 'image' && <HeroImage path={image} />}
+      {graphic === 'image' && <HeroImage path={image} fit={fit} />}
     </header>
   )
 }

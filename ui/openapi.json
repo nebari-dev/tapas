@@ -3534,12 +3534,13 @@
       "HomeLayout": {
         "additionalProperties": false,
         "properties": {
-          "blocks": {
-            "description": "The blocks, at most 24",
+          "pages": {
+            "description": "The pages, at least one and at most 8",
             "items": {
-              "$ref": "#/components/schemas/HomeBlock"
+              "$ref": "#/components/schemas/HomePage"
             },
-            "maxItems": 24,
+            "maxItems": 8,
+            "minItems": 1,
             "type": "array"
           },
           "version": {
@@ -3552,6 +3553,38 @@
         },
         "required": [
           "version",
+          "pages"
+        ],
+        "type": "object"
+      },
+      "HomePage": {
+        "additionalProperties": false,
+        "properties": {
+          "blocks": {
+            "description": "The page's blocks, at most 24",
+            "items": {
+              "$ref": "#/components/schemas/HomeBlock"
+            },
+            "maxItems": 24,
+            "type": "array"
+          },
+          "id": {
+            "description": "Names the page within the layout",
+            "maxLength": 32,
+            "minLength": 1,
+            "pattern": "^[A-Za-z0-9_-]+$",
+            "type": "string"
+          },
+          "name": {
+            "description": "What the person calls the page",
+            "maxLength": 40,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
           "blocks"
         ],
         "type": "object"
@@ -15557,7 +15590,7 @@
         ]
       },
       "put": {
-        "description": "Replaces your layout: the blocks of Home, where each sits on a grid of 12 columns, and each one's settings.",
+        "description": "Replaces your layout: the pages of Home, the blocks of each, where each block sits on a grid of 12 columns, and each one's settings.",
         "operationId": "setHome",
         "requestBody": {
           "content": {

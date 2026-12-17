@@ -2,19 +2,25 @@
 // settings how (blockTypes.ts). Every block is the web UI's own and is drawn
 // here, in the page; only the app block shows something from elsewhere, an
 // app in a frame.
-import { ArrowUpRight, ExternalLink, FolderOpen, MessageSquare, Play, Plus, RotateCw, ShieldCheck, Terminal, Workflow, type LucideIcon } from 'lucide-react'
+import { ArrowUpRight, ExternalLink, File, Folder, FolderOpen, MessageSquare, Play, Plus, RotateCw, ShieldCheck, Terminal, Workflow, type LucideIcon } from 'lucide-react'
 import { type CSSProperties, type FormEvent, type ReactNode, useEffect, useState } from 'react'
 import { Link, useNavigate } from 'react-router'
-import type { Workspace } from '../../api'
+import { useQuery } from '@tanstack/react-query'
+import { getStorage, type Plan, type SharedApp, type Workspace } from '../../api'
 import { Button } from '../../components/Button'
 import { KindLogo } from '../../components/KindLogo'
 import { StatusIcon } from '../../components/Pill'
+import { fileViewUrl, formatSize, isHtmlPage, openFileUrl, rawFileUrl } from '../../lib/files'
 import { problemText } from '../../lib/http'
-import { useShared, useStartStop, useWorkspaces } from '../../lib/queries'
+import { useHomeFolder, useShared, useStartStop, useWorkspaces } from '../../lib/queries'
+import { askedLine } from '../approvals/copy'
+import { Actions, Result, useDecision } from '../approvals/parts'
+import { useInbox } from '../approvals/useInbox'
 import { usePicture } from '../apps/CardThumb'
 import { heldStep, openLink, pillStatus, stopNote } from '../apps/status'
-import { useChatStatus } from '../chat/queries'
+import { useChatConversations, useChatStatus } from '../chat/queries'
 import { chatWithPrompt } from '../chat/shell'
+import { fileKind } from '../files/fileKind'
 import { isRunning, useJobs } from '../jobs/queries'
 import { jobSchedule } from '../jobs/WorkflowCard'
 import { blockType, settingsOf, type Settings } from './blockTypes'
@@ -82,15 +88,48 @@ function RecentApp({ app }: { app: Workspace }) {
   )
 }
 
-function RecentApps({ title, showTitle, show, perRow, rows }: { title: string; showTitle: boolean; show: string; perRow: number; rows: number }) {
+/** An app someone shared, as a tile: it opens in a new tab, and says whose it is. */
+function SharedTile({ app }: { app: SharedApp }) {
+  const name = app.displayName || app.name
+  const body = (
+    <>
+      <AppPicture app={app} />
+      <span className="home-tile-body">
+        <span className="home-tile-head">
+          <span className="home-tile-name">{name}</span>
+          <StatusIcon status={pillStatus(app.phase)} />
+        </span>
+        <span className="home-tile-meta">Shared by {app.owner.displayName || app.owner.id}</span>
+      </span>
+    </>
+  )
+  return app.phase === 'Running' && app.url ? (
+    <a className="home-tile" href={app.url} target="_blank" rel="noopener" aria-label={`Open ${name} in a new tab`}>
+      {body}
+    </a>
+  ) : (
+    <Link className="home-tile" to="/apps">
+      {body}
+    </Link>
+  )
+}
+
+function RecentApps({ title, showTitle, show, shared, pinned, perRow, rows }: { title: string; showTitle: boolean; show: string; shared: boolean; pinned: string; perRow: number; rows: number }) {
   const apps = useWorkspaces().data
+  const others = useShared().data?.items
   const cols = { '--recent-cols': perRow } as CSSProperties
   let body: ReactNode
   if (!apps) body = <div className="home-recent-grid" aria-busy="true" style={cols} />
   else {
-    const recent = recentApps(show === 'running' ? apps.filter((a) => a.phase === 'Running') : apps, perRow * rows)
+    const count = perRow * rows
+    const pins = pinned.split(',').filter(Boolean)
+    // The pinned apps first, as the person ticked them, then the rest by use.
+    const first = apps.filter((a) => pins.includes(a.name))
+    const rest = recentApps((show === 'running' ? apps.filter((a) => a.phase === 'Running') : apps).filter((a) => !pins.includes(a.name)), count)
+    const recent = [...first, ...rest].slice(0, count)
+    const theirs = shared ? (others ?? []).filter((a) => show !== 'running' || a.phase === 'Running').slice(0, count - recent.length) : []
     body =
-      recent.length === 0 ? (
+      recent.length + theirs.length === 0 ? (
         <p className="home-empty">
           {show === 'running' && apps.length > 0 ? (
             'No app is running.'
@@ -105,6 +144,11 @@ function RecentApps({ title, showTitle, show, perRow, rows }: { title: string; s
           {recent.map((app) => (
             <li key={app.name}>
               <RecentApp app={app} />
+            </li>
+          ))}
+          {theirs.map((app) => (
+            <li key={`${app.owner.id}/${app.name}`}>
+              <SharedTile app={app} />
             </li>
           ))}
         </ul>
@@ -158,6 +202,13 @@ function AppNotice({ app, children, action }: { app?: Pick<Workspace, 'thumbnail
       {action}
     </div>
   )
+}
+
+/** The app's address at one of its pages: path under the app's own address, never another site's. */
+function appPage(url: string, path: string): string {
+  const to = path.trim().replace(/^\/+/, '')
+  if (!to || /^[a-z][a-z0-9+.-]*:/i.test(to)) return url
+  return url.replace(/\/?$/, '/') + to
 }
 
 /**
@@ -239,12 +290,16 @@ function AppBlock({ settings, embed, editing }: { settings: Settings; embed: boo
     )
   } else if (editing) body = <AppNotice app={app}>{title} shows here when you are done arranging.</AppNotice>
   else {
+    const zoom = (Number(settings.zoom) || 100) / 100
+    // A smaller app is drawn larger than its space and scaled into it, so it fills the block.
+    const scaled: CSSProperties | undefined = zoom === 1 ? undefined : { width: `${100 / zoom}%`, height: `${100 / zoom}%`, flex: 'none', transform: `scale(${zoom})`, transformOrigin: '0 0' }
     body = (
       <iframe
         key={loads}
         className="home-app-frame"
+        style={scaled}
         title={title}
-        src={app.url}
+        src={appPage(app.url, String(settings.path))}
         loading="lazy"
         // The app's own origin, with its scripts, forms and downloads, and no way to move this page.
         // No modal dialogs either: an alert from an app would stop Home until it is answered.
@@ -256,7 +311,7 @@ function AppBlock({ settings, embed, editing }: { settings: Settings; embed: boo
     )
   }
   return (
-    <section className={`home-app${settings.showTitle ? '' : ' bare'}`} aria-label={title}>
+    <section className={`home-app${settings.showTitle ? '' : ' bare'}${Number(settings.zoom) !== 100 ? ' zoomed' : ''}`} aria-label={title}>
       {settings.showTitle && (
         <header className="home-app-bar">
           {app && <KindLogo kind={app.kind} inline />}
@@ -267,7 +322,7 @@ function AppBlock({ settings, embed, editing }: { settings: Settings; embed: boo
             </button>
           )}
           {running && (
-            <a className="icon-btn sm" href={app.url} target="_blank" rel="noopener" aria-label={`Open ${title} in a new tab`} title="Open in a new tab">
+            <a className="icon-btn sm" href={appPage(app.url, String(settings.path))} target="_blank" rel="noopener" aria-label={`Open ${title} in a new tab`} title="Open in a new tab">
               <ArrowUpRight size={14} aria-hidden="true" />
             </a>
           )}
@@ -409,6 +464,270 @@ function NoteBlock({ settings }: { settings: Settings }) {
   )
 }
 
+const viewAll = (to: string) => (
+  <Link className="home-all" to={to}>
+    View all
+  </Link>
+)
+
+/** The person's latest conversations with pi. Their chat app lists them, so it must run. */
+function ChatsBlock({ settings }: { settings: Settings }) {
+  const chat = useChatStatus().data
+  const list = useChatConversations(chat?.enabled === true)
+  const shown = (list.data ?? []).slice(0, Number(settings.count))
+  return (
+    <Titled title={String(settings.title) || 'Recent chats'} show={settings.showTitle === true} action={viewAll('/chat')}>
+      {chat && !chat.enabled ? (
+        <p className="home-empty">The chat is not turned on here.</p>
+      ) : list.isError ? (
+        <p className="home-empty">Your chats show here once pi is ready.</p>
+      ) : !list.data ? (
+        <div className="home-list" aria-busy="true" />
+      ) : shown.length === 0 ? (
+        <p className="home-empty">
+          No chats yet. <Link to="/chat">Start one</Link>.
+        </p>
+      ) : (
+        <ul className="home-list">
+          {shown.map((c) => (
+            <li key={c.id}>
+              <Link className="home-row" to={`/chat/${encodeURIComponent(c.id)}`}>
+                <span className="home-row-name">{c.title || 'New chat'}</span>
+                <span className="home-row-meta">{usedLabel(c.updatedAt)}</span>
+              </Link>
+            </li>
+          ))}
+        </ul>
+      )}
+    </Titled>
+  )
+}
+
+/** One folder of the person's home. A file opens in a new tab, a folder in Files. */
+function FilesBlock({ settings, editing }: { settings: Settings; editing: boolean }) {
+  const folder = String(settings.folder).trim().replace(/^~?\/+|\/+$/g, '')
+  const read = useHomeFolder(folder, !editing)
+  const page = `/files${folder ? `?path=${encodeURIComponent(folder)}` : ''}`
+  const entries = read.data?.kind === 'listed' ? read.data.folder.entries.filter((e) => !e.name.startsWith('.')) : undefined
+  const shown = [...(entries ?? [])]
+    .sort((a, b) => (settings.sort === 'name' ? a.name.localeCompare(b.name) : Date.parse(b.modified) - Date.parse(a.modified)))
+    .slice(0, Number(settings.count))
+  return (
+    <Titled title={String(settings.title) || 'Files'} show={settings.showTitle === true} action={viewAll(page)}>
+      {editing ? (
+        <p className="home-empty">{folder ? `The folder ${folder} lists here when you are done arranging.` : 'Your home folder lists here when you are done arranging.'}</p>
+      ) : read.isError ? (
+        <p className="home-empty">{problemText(read.error)}</p>
+      ) : !entries ? (
+        <div className="home-list" aria-busy="true" />
+      ) : shown.length === 0 ? (
+        <p className="home-empty">This folder is empty.</p>
+      ) : (
+        <ul className="home-list">
+          {shown.map((e) => {
+            const path = folder ? `${folder}/${e.name}` : e.name
+            const inside = (
+              <>
+                {e.kind === 'folder' ? <Folder size={16} aria-hidden="true" /> : <File size={16} aria-hidden="true" />}
+                <span className="home-row-name">{e.name}</span>
+                <span className="home-row-meta">{e.kind === 'folder' ? 'Folder' : `${formatSize(e.size)} · ${usedLabel(e.modified)}`}</span>
+              </>
+            )
+            return (
+              <li key={e.name}>
+                {e.kind === 'folder' ? (
+                  <Link className="home-row" to={`/files?path=${encodeURIComponent(path)}`}>
+                    {inside}
+                  </Link>
+                ) : (
+                  <Link className="home-row" to={fileViewUrl(path)}>
+                    {inside}
+                  </Link>
+                )}
+              </li>
+            )
+          })}
+        </ul>
+      )}
+    </Titled>
+  )
+}
+
+/** One request, to decide here: who asked and what, the two buttons, then what became of it. */
+function ApprovalRow({ plan, onDecided, editing }: { plan: Plan; onDecided: (p: Plan) => void; editing: boolean }) {
+  const d = useDecision(plan, { onDecided })
+  return (
+    <li className="home-approval">
+      <p className="home-approval-q">{d.r.question}</p>
+      <p className="home-approval-by">{askedLine(plan)}</p>
+      {d.decided ? (
+        <Result d={d} />
+      ) : (
+        <div className="home-approval-acts">
+          <Actions d={editing ? { ...d, busy: true } : d} />
+          <Link className="home-all" to={`/approvals/${encodeURIComponent(plan.id)}`}>
+            Details
+          </Link>
+        </div>
+      )}
+      {d.confirm}
+    </li>
+  )
+}
+
+/** What the person's agents wait on, the oldest first, each approved or declined in place. */
+function ApprovalsBlock({ settings, editing }: { settings: Settings; editing: boolean }) {
+  const { q, plans, onDecided, waiting } = useInbox()
+  const shown = plans.slice(0, Number(settings.count))
+  return (
+    <Titled title={String(settings.title) || 'Approvals'} show={settings.showTitle === true} action={viewAll('/approvals')}>
+      {q.isError ? (
+        <p className="home-empty">{problemText(q.error)}</p>
+      ) : !q.data ? (
+        <div className="home-list" aria-busy="true" />
+      ) : shown.length === 0 ? (
+        <p className="home-empty">Nothing waits for your approval.</p>
+      ) : (
+        <>
+          <ul className="home-approvals">
+            {shown.map((p) => (
+              <ApprovalRow key={p.id} plan={p} onDecided={onDecided} editing={editing} />
+            ))}
+          </ul>
+          {waiting > shown.length && <p className="home-row-meta">{waiting - shown.length} more wait on the Approvals page.</p>}
+        </>
+      )}
+    </Titled>
+  )
+}
+
+/** What one workflow's last run made. A picture shows, a page shows in a frame that cannot reach the network, and any other file is a link. */
+function WorkflowResultBlock({ settings, editing }: { settings: Settings; editing: boolean }) {
+  const name = String(settings.workflow)
+  const jobs = useJobs()
+  const job = jobs.data?.find((j) => j.name === name)
+  const title = String(settings.title).trim() || job?.displayName || job?.name || 'Workflow result'
+  const outputs = job?.lastRun?.outputs ?? []
+  // The gateway lists the page first; else the first picture, else the first file.
+  const output = outputs.find(isHtmlPage) ?? outputs.find((o) => fileKind(o) === 'image') ?? outputs[0]
+  const file = output?.split('/').pop()
+  let body: ReactNode
+  if (!name) body = <p className="home-empty">Choose a workflow in this block's settings.</p>
+  else if (!jobs.data) body = <div className="home-list" aria-busy="true" />
+  else if (!job) body = <p className="home-empty">This workflow is gone. Choose another in this block's settings.</p>
+  else if (!output) body = <p className="home-empty">{job.lastRun ? 'The last run made no file.' : 'This workflow has not run yet.'}</p>
+  else if (editing) body = <p className="home-empty">{file} shows here when you are done arranging.</p>
+  else if (isHtmlPage(output)) body = <iframe className="home-result-frame" sandbox="allow-scripts" src={rawFileUrl(output)} title={title} loading="lazy" />
+  else if (fileKind(output) === 'image') body = <img className="home-result-img" src={rawFileUrl(output)} alt={`${title}: ${file}`} loading="lazy" />
+  else {
+    body = (
+      <p className="home-empty">
+        The last run made <a href={openFileUrl(output)}>{file}</a>.
+      </p>
+    )
+  }
+  return (
+    <Titled title={title} show={settings.showTitle === true} action={job && viewAll(`/jobs/${encodeURIComponent(job.name)}`)}>
+      {body}
+    </Titled>
+  )
+}
+
+/** The person's own links: on each line a name, then an address. Only http and https addresses become links. */
+export function parseLinks(text: string): { name: string; href: string }[] {
+  return text
+    .split('\n')
+    .map((line) => {
+      const at = line.search(/https?:\/\/\S+\s*$/)
+      if (at < 0) return undefined
+      const href = line.slice(at).trim()
+      let host = href
+      try {
+        host = new URL(href).host
+      } catch {
+        return undefined
+      }
+      return { name: line.slice(0, at).trim().replace(/[|:,-]+$/, '').trim() || host, href }
+    })
+    .filter((l) => l !== undefined)
+}
+
+function LinksBlock({ settings }: { settings: Settings }) {
+  const links = parseLinks(String(settings.links))
+  return (
+    <Titled title={String(settings.title) || 'Links'} show={settings.showTitle === true}>
+      {links.length === 0 ? (
+        <p className="home-empty">Add links in this block's settings.</p>
+      ) : (
+        <ul className="home-shortcuts">
+          {links.map((l, i) => (
+            <li key={i}>
+              <a className="home-shortcut" href={l.href} target="_blank" rel="noopener noreferrer">
+                <ExternalLink size={16} aria-hidden="true" />
+                {l.name}
+              </a>
+            </li>
+          ))}
+        </ul>
+      )}
+    </Titled>
+  )
+}
+
+/** A picture from the person's home folder. */
+function ImageBlock({ settings }: { settings: Settings }) {
+  const path = String(settings.path).trim().replace(/^~?\/+/, '')
+  const [failed, setFailed] = useState<string>()
+  return (
+    <Titled title={String(settings.title) || 'Image'} show={settings.showTitle === true} label={String(settings.title) || 'Image'}>
+      {!path ? (
+        <p className="home-empty">Choose a picture in this block's settings.</p>
+      ) : failed === path ? (
+        <p className="home-empty">This picture could not be shown.</p>
+      ) : (
+        <img className={`home-image ${String(settings.fit)}`} src={rawFileUrl(path)} alt={String(settings.alt)} decoding="async" onError={() => setFailed(path)} />
+      )}
+    </Titled>
+  )
+}
+
+/** How much of the home folder is used, where the platform limits and measures it. */
+function StorageBlock({ settings, editing }: { settings: Settings; editing: boolean }) {
+  // Measuring starts the person's file pod, so it is asked once in a while and not while arranging.
+  const q = useQuery({
+    queryKey: ['storage', 'usage'],
+    queryFn: async () => (await getStorage({ query: { usage: true }, throwOnError: true })).data,
+    staleTime: 5 * 60_000,
+    retry: false,
+    enabled: !editing,
+  })
+  const d = q.data
+  const part = d && d.size > 0 && d.used !== undefined ? Math.min(100, Math.round((d.used / d.size) * 100)) : undefined
+  return (
+    <Titled title={String(settings.title) || 'Storage'} show={settings.showTitle === true} action={viewAll('/files')}>
+      {editing ? (
+        <p className="home-empty">Your storage shows here when you are done arranging.</p>
+      ) : q.isError ? (
+        <p className="home-empty">{problemText(q.error)}</p>
+      ) : !d ? (
+        <div className="home-list" aria-busy="true" />
+      ) : part === undefined || d.used === undefined ? (
+        <p className="home-empty">{d.size > 0 ? `Your home folder holds ${formatSize(d.size)}. ` : ''}What is used is not measured here.</p>
+      ) : (
+        <div className="home-storage">
+          <p className="home-storage-n">
+            <b>{formatSize(d.used)}</b> of {formatSize(d.size)} used
+          </p>
+          <div className={`home-meter${part >= 90 ? ' full' : ''}`} role="meter" aria-label="Storage used" aria-valuemin={0} aria-valuemax={100} aria-valuenow={part} aria-valuetext={`${part}%`}>
+            <span style={{ width: `${part}%` }} />
+          </div>
+          <p className="home-row-meta">{d.modeLabel}</p>
+        </div>
+      )}
+    </Titled>
+  )
+}
+
 /** What a block draws. A type this web UI does not know says so, and keeps its place. */
 export function BlockBody({ block, now, embed, editing }: { block: HomeBlock } & BlockContext) {
   const def = blockType(block.type)
@@ -422,14 +741,14 @@ export function BlockBody({ block, now, embed, editing }: { block: HomeBlock } &
   const s = settingsOf(def, block.settings)
   switch (block.type) {
     case 'hero':
-      return <Hero now={now} animate={s.animate === true && !editing} graphic={s.graphic as HeroGraphic} scene={String(s.scene)} image={String(s.image)} date={s.date === true} summary={s.summary === true} greeting={String(s.greeting)} name={s.name === true} />
+      return <Hero now={now} animate={s.animate === true && !editing} graphic={s.graphic as HeroGraphic} scene={String(s.scene)} image={String(s.image)} fit={String(s.fit)} date={s.date === true} summary={s.summary === true} greeting={String(s.greeting)} name={s.name === true} />
     case 'today':
-      return <Today now={now} layout={s.layout as TodayLayout} week={s.week === true} content={s.content as TodayContent} title={String(s.title)} showTitle={s.showTitle === true} />
+      return <Today now={now} layout={s.layout as TodayLayout} week={s.week === true} content={s.content as TodayContent} declined={s.declined === true} title={String(s.title)} showTitle={s.showTitle === true} />
     case 'updates':
       // Home leaves the block out while nothing waits (Home.tsx); arranging, it holds its place and says so.
       return <Updates title={String(s.title)} showTitle={s.showTitle === true} count={Number(s.count)} columns={Number(s.columns)} empty={editing ? 'Nothing waits on you. This block shows when something does.' : undefined} />
     case 'recent-apps':
-      return <RecentApps title={String(s.title)} showTitle={s.showTitle === true} show={String(s.show)} perRow={Number(s.perRow)} rows={Number(s.rows)} />
+      return <RecentApps title={String(s.title)} showTitle={s.showTitle === true} shared={s.shared === true} pinned={String(s.pinned)} show={String(s.show)} perRow={Number(s.perRow)} rows={Number(s.rows)} />
     case 'app':
       return <AppBlock settings={s} embed={embed} editing={editing} />
     case 'workflows':
@@ -440,6 +759,20 @@ export function BlockBody({ block, now, embed, editing }: { block: HomeBlock } &
       return <AskBlock settings={s} />
     case 'note':
       return <NoteBlock settings={s} />
+    case 'chats':
+      return <ChatsBlock settings={s} />
+    case 'files':
+      return <FilesBlock settings={s} editing={editing} />
+    case 'approvals':
+      return <ApprovalsBlock settings={s} editing={editing} />
+    case 'workflow-result':
+      return <WorkflowResultBlock settings={s} editing={editing} />
+    case 'links':
+      return <LinksBlock settings={s} />
+    case 'image':
+      return <ImageBlock settings={s} />
+    case 'storage':
+      return <StorageBlock settings={s} editing={editing} />
     default:
       return null
   }

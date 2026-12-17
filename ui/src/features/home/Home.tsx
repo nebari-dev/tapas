@@ -3,20 +3,21 @@
 // apps. A person arranges their own: they move and resize the blocks, set
 // each one, add others (an app of theirs running in the page, their
 // workflows, shortcuts, a note, a box to ask pi) and remove what they do not
-// want. The arrangement is theirs alone, kept by the gateway (GET /api/home),
-// and Reset brings the standard one back.
+// want. Home can have more than one page, each a grid of its own, shown as
+// tabs; ?page= says which is open. The arrangement is theirs alone, kept by
+// the gateway (GET /api/home), and Reset brings the standard one back.
 import { LayoutDashboard, RotateCcw } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Button } from '../../components/Button'
+import { useSearchParams } from 'react-router'
 import { Confirm } from '../../components/Confirm'
 import { useStartChatInBackground } from '../chat/queries'
-import { blockType } from './blockTypes'
+import { blockType, settingsOf } from './blockTypes'
 import { BlockBody } from './blocks'
 import { ChatSetup } from './ChatSetup'
-import { AddBlock, BlockSettings, EditBar } from './Editor'
+import { AddBlock, BlockSettings, EditBar, PageTabs } from './Editor'
 import { Grid } from './grid/Grid'
 import { COLUMNS, compact, place, remove } from './grid/layout'
-import { addable, fromSaved, type HomeBlock, sameLayout, standardLayout, toSaved, withCopy, withNew } from './layout'
+import { addable, type HomeBlock, type HomePage, pagesFromSaved, samePages, standardPages, toSaved, withCopy, withNew, withPage } from './layout'
 import { useHome, useResetHome, useSaveHome } from './queries'
 import { nextHeroChange } from './scene'
 import { useUpdates } from './Updates'
@@ -41,11 +42,21 @@ const FREE = { minW: 1, minH: 1 }
 const nameOf = (b: HomeBlock) => blockType(b.type)?.name ?? 'Block'
 const limitsOf = (b: HomeBlock) => blockType(b.type)?.limits ?? FREE
 
-/** The layout being arranged, with every step taken, so each can be taken back. */
+/** How a block is set to look, as a class on its cell. */
+const classOf = (b: HomeBlock) => {
+  const def = blockType(b.type)
+  const card = def ? settingsOf(def, b.settings).card : 'none'
+  return card === 'none' ? '' : `card-${card}`
+}
+
+/** The pages being arranged, with every step taken, so each can be taken back. */
 interface Draft {
-  steps: HomeBlock[][]
+  steps: HomePage[][]
   at: number
 }
+
+/** The search parameter that says which page of Home is open; absent for the first. */
+const PAGE = 'page'
 
 export function Home() {
   // A stopped chat app starts now, so pi is ready and the conversations list.
@@ -54,7 +65,8 @@ export function Home() {
   const home = useHome()
   const save = useSaveHome()
   const reset = useResetHome()
-  const saved = useMemo(() => (home.data?.layout ? fromSaved(home.data.layout) : standardLayout()), [home.data])
+  const saved = useMemo(() => (home.data?.layout ? pagesFromSaved(home.data.layout) : standardPages()), [home.data])
+  const [params, setParams] = useSearchParams()
 
   const [draft, setDraft] = useState<Draft>()
   const [stacked, setStacked] = useState(false)
@@ -62,22 +74,42 @@ export function Home() {
   const [setting, setSetting] = useState<string>()
   const [fresh, setFresh] = useState<string>()
   const [asking, setAsking] = useState(false)
-  const customize = useRef<HTMLButtonElement>(null)
   // The block and setting that made the last step, so that typing in one setting is one step. Any other change clears it.
   const settingStep = useRef<string | undefined>(undefined)
 
   const editing = draft !== undefined && !stacked
-  const blocks = draft ? draft.steps[draft.at] : saved
+  const pages = draft ? draft.steps[draft.at] : saved
+  // A page that is gone (removed, or another person's link) opens the first.
+  const page = pages.find((p) => p.id === params.get(PAGE)) ?? pages[0]
+  const pageId = page.id
+  const blocks = page.blocks
+  const hrefOf = (id: string) => (id === pages[0].id ? '/' : `/?${PAGE}=${encodeURIComponent(id)}`)
+  const open = (id: string) => {
+    setSetting(undefined)
+    setFresh(undefined)
+    setParams(
+      (now) => {
+        const next = new URLSearchParams(now)
+        if (id === pages[0].id) next.delete(PAGE)
+        else next.set(PAGE, id)
+        return next
+      },
+      { replace: true },
+    )
+  }
   // With nothing waiting, New updates is left out and the blocks under it rise, as the section always has been.
   // While Home is arranged it keeps its place, so it can be moved and set.
   const quiet = useUpdates().length === 0
   const drawn = useMemo(() => (editing || !quiet ? blocks : compact(blocks.filter((b) => b.type !== 'updates'))), [blocks, editing, quiet])
-  const change = useCallback((next: HomeBlock[]) => {
+  /** A step: the pages as they are next. */
+  const commit = useCallback((next: (pages: HomePage[]) => HomePage[]) => {
     settingStep.current = undefined
-    setDraft((d) => d && { steps: [...d.steps.slice(0, d.at + 1), next], at: d.at + 1 })
+    setDraft((d) => d && { steps: [...d.steps.slice(0, d.at + 1), next(d.steps[d.at])], at: d.at + 1 })
   }, [])
-  // Typing in a block's settings is one step, however many letters it took.
-  const amend = useCallback((next: HomeBlock[]) => setDraft((d) => d && { steps: [...d.steps.slice(0, d.at), next], at: d.at }), [])
+  // Typing in one setting, or in a page's name, is one step, however many letters it took.
+  const amend = useCallback((next: (pages: HomePage[]) => HomePage[]) => setDraft((d) => d && { steps: [...d.steps.slice(0, d.at), next(d.steps[d.at])], at: d.at }), [])
+  const onPage = useCallback((next: HomeBlock[]) => (all: HomePage[]) => all.map((p) => (p.id === pageId ? { ...p, blocks: next } : p)), [pageId])
+  const change = useCallback((next: HomeBlock[]) => commit(onPage(next)), [commit, onPage])
   const leave = () => {
     setDraft(undefined)
     setAdding(false)
@@ -120,13 +152,13 @@ export function Home() {
   const inSettings = blocks.find((b) => b.id === setting)
   const def = inSettings && blockType(inSettings.type)
   const panel = editing && inSettings !== undefined && def !== undefined
-  /** A change from the panel: a step of its own, or more of the last one while the same setting is typed in. */
-  const set = (key: string, next: HomeBlock[]) => {
-    const step = `${setting}:${key}`
+  /** A change that is typed: a step of its own, or more of the last one while the same thing is typed in. */
+  const typed = (step: string, next: (pages: HomePage[]) => HomePage[]) => {
     if (settingStep.current === step) amend(next)
-    else change(next)
+    else commit(next)
     settingStep.current = step
   }
+  const set = (key: string, next: HomeBlock[]) => typed(`${pageId}:${setting}:${key}`, onPage(next))
   const closePanel = () => {
     setSetting(undefined)
     // Back to the button that opened it.
@@ -136,6 +168,7 @@ export function Home() {
     if (id === setting) setSetting(undefined)
     change(remove(blocks, id))
   }
+  const tabs = pages.length > 1 || editing
   return (
     <div className={`home${editing ? ' arranging' : ''}${panel ? ' with-panel' : ''}`}>
       {editing && (
@@ -144,7 +177,7 @@ export function Home() {
           canRedo={canRedo}
           canAdd={addable(blocks).length > 0}
           custom={custom}
-          changed={!sameLayout(blocks, saved)}
+          changed={!samePages(pages, saved)}
           saving={save.isPending}
           error={save.isError ? save.error : undefined}
           onUndo={undo}
@@ -152,30 +185,54 @@ export function Home() {
           onAdd={() => setAdding(true)}
           onReset={() => setAsking(true)}
           onCancel={leave}
-          onSave={() => save.mutate(toSaved(blocks), { onSuccess: leave })}
+          onSave={() => save.mutate(toSaved(pages), { onSuccess: leave })}
         />
       )}
       {!editing && <ChatSetup />}
+      {(tabs || !stacked) && (
+        <div className={`home-top${tabs ? '' : ' float'}`}>
+          {tabs && (
+            <PageTabs
+              pages={pages}
+              current={pageId}
+              editing={editing}
+              hrefOf={hrefOf}
+              onOpen={open}
+              onRename={(name) => typed(`${pageId}:name`, (all) => all.map((p) => (p.id === pageId ? { ...p, name } : p)))}
+              onRemove={() => {
+                setSetting(undefined)
+                commit((all) => all.filter((p) => p.id !== pageId))
+              }}
+              onAdd={() => {
+                const next = withPage(pages)
+                if (!next) return
+                commit(() => next.pages)
+                open(next.id)
+              }}
+            />
+          )}
+          {!editing && !stacked && (
+            <button type="button" className="icon-btn home-customize" aria-label="Customize" title="Customize Home" onClick={() => setDraft({ steps: [saved], at: 0 })}>
+              <LayoutDashboard size={16} aria-hidden="true" />
+            </button>
+          )}
+        </div>
+      )}
       <Grid
         blocks={drawn}
         editing={editing}
         nameOf={nameOf}
         limitsOf={limitsOf}
+        classOf={classOf}
         fresh={fresh}
+        selected={panel ? setting : undefined}
         onStacked={setStacked}
         onChange={change}
-        selected={panel ? setting : undefined}
-        onSettings={(id) => setSetting((open) => (open === id ? undefined : id))}
+        onSettings={(id) => setSetting((was) => (was === id ? undefined : id))}
         onRemove={drop}
         render={(block) => <BlockBody block={block} now={now} embed={home.data?.embedApps === true} editing={editing} />}
       />
-      {!editing && !stacked && (
-        <footer className="home-tools">
-          <Button ref={customize} size="sm" variant="ghost" icon={LayoutDashboard} onClick={() => setDraft({ steps: [saved], at: 0 })}>
-            Customize
-          </Button>
-        </footer>
-      )}
+      {drawn.length === 0 && <p className="home-empty home-blank">{editing ? 'This page is empty. Add a block to it.' : 'This page is empty. Customize Home to add blocks to it.'}</p>}
       {editing && adding && (
         <AddBlock
           types={addable(blocks)}
@@ -217,7 +274,7 @@ export function Home() {
       {asking && (
         <Confirm
           title="Reset Home to the default?"
-          body="Your arrangement is removed and the standard Home comes back. Your apps, workflows and files are not touched."
+          body="Your arrangement, with every page of it, is removed and the standard Home comes back. Your apps, workflows and files are not touched."
           confirm="Reset"
           icon={RotateCcw}
           danger
