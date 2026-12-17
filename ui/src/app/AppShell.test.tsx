@@ -22,6 +22,7 @@ function setup(path = '/', who: object = me, info: object = { apiDocs: false, ve
           <Route path="apps/new" element={<p>New app placeholder</p>} />
           <Route path="apps" element={<p>Apps placeholder</p>} />
           <Route path="shared" element={<p>Shared placeholder</p>} />
+          <Route path="files" element={<p>Files placeholder</p>} />
           <Route path="settings" element={<p>Settings placeholder</p>} />
         </Route>
       </Routes>
@@ -297,11 +298,17 @@ describe('AppShell', () => {
     expect(account.textContent).toContain('alice')
   })
 
-  it('puts Home and Search first, then a divider, then Workflows, Apps and Approvals', () => {
+  it('puts Home and Search first, then a divider, then Workflows, Apps, Approvals and Files', () => {
     setup('/apps')
     const nav = screen.getByRole('navigation', { name: 'Main' })
     const order = [...nav.querySelectorAll('a, button, hr')].map((el) => el.getAttribute('aria-label') ?? el.tagName)
-    expect(order).toEqual(['Home', 'Search', 'HR', 'Workflows', 'Apps', 'Approvals'])
+    expect(order).toEqual(['Home', 'Search', 'HR', 'Workflows', 'Apps', 'Approvals', 'Files'])
+  })
+
+  it('links to the Files page from the navigation', async () => {
+    setup('/apps')
+    await userEvent.click(within(screen.getByRole('navigation', { name: 'Main' })).getByRole('link', { name: 'Files' }))
+    expect(screen.getByText('Files placeholder')).toBeTruthy()
   })
 
   it('opens the search palette from the sidebar and shows its shortcut', async () => {
@@ -323,6 +330,8 @@ describe('AppShell', () => {
     expect(pageName('/')).toBe('Home')
     expect(pageName('/jobs/nightly/edit')).toBe('Workflows')
     expect(pageName('/chat/abc')).toBe('Chat')
+    expect(pageName('/files/view')).toBe('Files')
+    expect(pageName('/terminal')).toBe('Terminal')
     expect(pageName('/settings/memories')).toBe('Settings')
   })
 })
