@@ -1969,4 +1969,47 @@ describe('Slash commands in the composer', () => {
     expect(await again.findByText('Compacted the conversation.')).toBeTruthy()
     expect(again.getByText('/compact keep the plan')).toBeTruthy()
   })
+
+  it('says so when a reply ends with no answer, and again once the conversation is loaded again', async () => {
+    const note = 'The model ended its turn without writing an answer. Send your message again. If this chat is long, type /compact first to shorten it.'
+    api(running, { [`GET /api/chat/conversations/${CONV}`]: { body: { id: CONV, messages: [{ id: 'u1', role: 'user', parts: [{ type: 'text', text: 'hi' }] }] } } })
+    const fetchMock = globalThis.fetch
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const req = input instanceof Request ? input : new Request(new URL(String(input), window.location.origin), init)
+      if (req.method === 'POST' && new URL(req.url).pathname.endsWith('/messages')) {
+        const r = sse(
+          { type: 'start', messageId: 'r1' },
+          { type: 'start-step' },
+          { type: 'reasoning-start', id: 'r1-1-reasoning0' },
+          { type: 'reasoning-delta', id: 'r1-1-reasoning0', delta: 'I should write the report.' },
+          { type: 'reasoning-end', id: 'r1-1-reasoning0' },
+          { type: 'finish-step' },
+          { type: 'data-no-answer', data: { note } },
+          { type: 'finish', finishReason: 'stop' },
+        )
+        return new Response(r.body as string, { headers: r.headers })
+      }
+      return fetchMock(req)
+    }) as typeof fetch
+    renderApp(`/chat/${CONV}`)
+    await (await log()).findByText('hi')
+    await userEvent.type(await composer(), 'Write the report.')
+    await userEvent.keyboard('{Enter}')
+    expect(await (await log()).findByText(note)).toBeTruthy()
+    cleanup()
+
+    api(running, {
+      [`GET /api/chat/conversations/${CONV}`]: {
+        body: {
+          id: CONV,
+          messages: [
+            { id: 'u1', role: 'user', parts: [{ type: 'text', text: 'Write the report.' }] },
+            { id: 'r1', role: 'assistant', parts: [{ type: 'step-start' }, { type: 'reasoning', text: 'I should write the report.', state: 'done' }, { type: 'data-no-answer', data: { note } }] },
+          ],
+        },
+      },
+    })
+    renderApp(`/chat/${CONV}`)
+    expect(await (await log()).findByText(note)).toBeTruthy()
+  })
 })

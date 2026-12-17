@@ -75,6 +75,7 @@ var chunkFields = map[string]struct{ required, optional []string }{
 	"error":                 {[]string{"errorText"}, nil},
 	"finish":                {nil, []string{"finishReason", "messageMetadata"}},
 	"message-metadata":      {[]string{"messageMetadata"}, nil},
+	NoAnswerPart:            {[]string{"data"}, nil},
 }
 
 // checkStream fails t unless chunks are one valid reply: start first and
@@ -699,5 +700,205 @@ func TestReplyNamesItsModel(t *testing.T) {
 	}
 	if got := chunks[len(chunks)-1]["messageMetadata"].(Metadata).Model; got != "moonshotai/kimi-k3" {
 		t.Errorf("the finish names model %q", got)
+	}
+}
+
+// Two replies seen on a live install that ended with no answer, and nothing
+// in the chat to say so, as pi 1.4.0 sends them: a model given room for 1
+// token of answer (it stopped on length with nothing written), and a
+// reasoning model that ended its turn having only thought.
+var noAnswerReplies = map[string][]string{
+	"length": {
+		`{"type":"agent_start"}`,
+		`{"type":"turn_start"}`,
+		`{"type":"message_start","message":{"role":"assistant","content":[],"model":"vendor/model","stopReason":"stop"}}`,
+		`{"type":"message_end","message":{"role":"assistant","content":[],"model":"vendor/model","stopReason":"length","usage":{"input":123506,"output":1,"totalTokens":123507}}}`,
+		`{"type":"turn_end","message":{"role":"assistant","content":[],"stopReason":"length"},"toolResults":[]}`,
+		`{"type":"agent_end","messages":[]}`,
+		`{"type":"agent_settled","aborted":false}`,
+	},
+	"thinking only": {
+		`{"type":"agent_start"}`,
+		`{"type":"turn_start"}`,
+		`{"type":"message_start","message":{"role":"assistant","content":[],"model":"vendor/model","stopReason":"stop"}}`,
+		`{"type":"message_update","message":{"role":"assistant"},"assistantMessageEvent":{"type":"thinking_start","contentIndex":0}}`,
+		`{"type":"message_update","message":{"role":"assistant"},"assistantMessageEvent":{"type":"thinking_delta","contentIndex":0,"delta":"The person wants the report. I should write it."}}`,
+		`{"type":"message_update","message":{"role":"assistant"},"assistantMessageEvent":{"type":"thinking_end","contentIndex":0}}`,
+		`{"type":"message_end","message":{"role":"assistant","content":[{"type":"thinking","thinking":"The person wants the report. I should write it."}],"model":"vendor/model","stopReason":"stop","usage":{"input":40000,"output":12,"totalTokens":40012}}}`,
+		`{"type":"turn_end","message":{"role":"assistant","content":[{"type":"thinking","thinking":"The person wants the report. I should write it."}],"stopReason":"stop"},"toolResults":[]}`,
+		`{"type":"agent_end","messages":[]}`,
+		`{"type":"agent_settled","aborted":false}`,
+	},
+}
+
+func translate(t *testing.T, in []string) []Chunk {
+	t.Helper()
+	tr := NewTranslator("r1")
+	var chunks []Chunk
+	for _, l := range in {
+		chunks = append(chunks, tr.Event([]byte(l))...)
+	}
+	checkStream(t, chunks)
+	return chunks
+}
+
+// noteOfReply is the note of the reply's no-answer part, or "".
+func noteOfReply(t *testing.T, parts []map[string]any) string {
+	t.Helper()
+	var notes []string
+	for _, p := range parts {
+		if p["type"] != NoAnswerPart {
+			continue
+		}
+		d, _ := p["data"].(map[string]any)
+		n, _ := d["note"].(string)
+		notes = append(notes, n)
+	}
+	if len(notes) > 1 {
+		t.Fatalf("%d no-answer notes", len(notes))
+	}
+	if len(notes) == 0 {
+		return ""
+	}
+	if notes[0] == "" {
+		t.Fatal("a no-answer part with no note")
+	}
+	return notes[0]
+}
+
+func chunkParts(chunks []Chunk) []map[string]any {
+	var out []map[string]any
+	for _, c := range chunks {
+		out = append(out, c)
+	}
+	return out
+}
+
+// A reply that ends with no answer says so before its finish, with what to
+// do; one cut off on length also says a long chat can be compacted.
+func TestAReplyWithNoAnswerSaysSo(t *testing.T) {
+	notes := map[string]string{}
+	for name, in := range noAnswerReplies {
+		t.Run(name, func(t *testing.T) {
+			chunks := translate(t, in)
+			note := noteOfReply(t, chunkParts(chunks))
+			if note == "" || !strings.Contains(note, "again") || !strings.Contains(note, "/compact") {
+				t.Fatalf("note %q", note)
+			}
+			if chunks[len(chunks)-2]["type"] != NoAnswerPart {
+				t.Errorf("the note is not just before the finish: %v", chunks[len(chunks)-2])
+			}
+			notes[name] = note
+		})
+	}
+	if notes["length"] == notes["thinking only"] {
+		t.Errorf("both say %q", notes["length"])
+	}
+}
+
+// A reply that answered, one the person stopped and one that failed say
+// nothing more; nor does a reply whose answer came in a text block after
+// its thinking.
+func TestAReplyWithAnAnswerHasNoNote(t *testing.T) {
+	answered := []string{
+		`{"type":"agent_start"}`,
+		`{"type":"turn_start"}`,
+		`{"type":"message_start","message":{"role":"assistant","content":[]}}`,
+		`{"type":"message_update","message":{"role":"assistant"},"assistantMessageEvent":{"type":"text_delta","contentIndex":1,"delta":"Here it is."}}`,
+		`{"type":"message_end","message":{"role":"assistant","content":[{"type":"thinking","thinking":"ok"},{"type":"text","text":"Here it is."}],"stopReason":"stop"}}`,
+		`{"type":"turn_end"}`,
+		`{"type":"agent_settled","aborted":false}`,
+	}
+	stopped := []string{
+		`{"type":"agent_start"}`,
+		`{"type":"message_start","message":{"role":"assistant","content":[]}}`,
+		`{"type":"message_end","message":{"role":"assistant","content":[{"type":"thinking","thinking":"hm"}],"stopReason":"aborted"}}`,
+		`{"type":"agent_settled","aborted":true}`,
+	}
+	failed := []string{
+		`{"type":"agent_start"}`,
+		`{"type":"message_start","message":{"role":"assistant","content":[]}}`,
+		`{"type":"message_end","message":{"role":"assistant","content":[],"stopReason":"error","errorMessage":"402 Payment Required"}}`,
+		`{"type":"agent_settled","aborted":false}`,
+	}
+	for name, in := range map[string][]string{"answered": answered, "stopped": stopped, "failed": failed} {
+		if note := noteOfReply(t, chunkParts(translate(t, in))); note != "" {
+			t.Errorf("%s: note %q", name, note)
+		}
+	}
+}
+
+// piMessages are the messages of a reply's lines, as get_messages gives
+// them back: the person's prompt, then each message_end's message.
+func piMessages(t *testing.T, prompt string, in []string) []json.RawMessage {
+	t.Helper()
+	out := []json.RawMessage{json.RawMessage(`{"role":"user","content":[{"type":"text","text":` + encode(t, prompt) + `}]}`)}
+	for _, l := range in {
+		var e struct {
+			Type    string          `json:"type"`
+			Message json.RawMessage `json:"message"`
+		}
+		if err := json.Unmarshal([]byte(l), &e); err != nil {
+			t.Fatal(err)
+		}
+		if e.Type == "message_end" {
+			out = append(out, e.Message)
+		}
+	}
+	return out
+}
+
+// A saved conversation shows the same note on a reply that ended with no
+// answer, when it is read back, and none on the others.
+func TestHistoryKeepsTheNoAnswerNote(t *testing.T) {
+	for name, in := range noAnswerReplies {
+		t.Run(name, func(t *testing.T) {
+			var pi []json.RawMessage
+			pi = append(pi, piMessages(t, "Write the report.", in)...)
+			// A later reply that answered: only the first has the note.
+			pi = append(pi, json.RawMessage(`{"role":"user","content":"Again."}`),
+				json.RawMessage(`{"role":"assistant","content":[{"type":"text","text":"Here it is."}],"stopReason":"stop"}`))
+			msgs := Messages(pi)
+			if len(msgs) != 4 {
+				t.Fatalf("messages %v", msgs)
+			}
+			var live []map[string]any
+			for _, c := range translate(t, in) {
+				if c["type"] == NoAnswerPart {
+					live = append(live, c)
+				}
+			}
+			parts := func(m Message) []map[string]any {
+				var out []map[string]any
+				for _, p := range m.Parts {
+					out = append(out, p)
+				}
+				return out
+			}
+			if got, want := noteOfReply(t, parts(msgs[1])), noteOfReply(t, live); got == "" || got != want {
+				t.Errorf("read back %q, streamed %q", got, want)
+			}
+			if p := msgs[1].Parts[len(msgs[1].Parts)-1]; p["type"] != NoAnswerPart {
+				t.Errorf("the note is not the reply's last part: %v", msgs[1].Parts)
+			}
+			if note := noteOfReply(t, parts(msgs[3])); note != "" {
+				t.Errorf("the answered reply has a note: %q", note)
+			}
+		})
+	}
+	// The last model call decides: a reply that said something, called a
+	// tool, then only thought, still has no answer.
+	msgs := Messages([]json.RawMessage{
+		json.RawMessage(`{"role":"user","content":"Write the report."}`),
+		json.RawMessage(`{"role":"assistant","content":[{"type":"text","text":"Reading the data."},{"type":"toolCall","id":"c1","name":"read","arguments":{}}],"stopReason":"toolUse"}`),
+		json.RawMessage(`{"role":"toolResult","toolCallId":"c1","toolName":"read","content":[{"type":"text","text":"rows"}]}`),
+		json.RawMessage(`{"role":"assistant","content":[{"type":"thinking","thinking":"Now write it."},{"type":"text","text":"  "}],"stopReason":"stop"}`),
+	})
+	var parts []map[string]any
+	for _, p := range msgs[1].Parts {
+		parts = append(parts, p)
+	}
+	if noteOfReply(t, parts) == "" {
+		t.Errorf("no note: %v", msgs[1].Parts)
 	}
 }

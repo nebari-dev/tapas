@@ -69,9 +69,13 @@ function textOf(m: UIMessage | undefined): string {
   return (m?.parts ?? []).flatMap((p) => (p.type === 'text' ? [p.text] : [])).join('')
 }
 
-/** What a command with no reply did (the chat bridge's data-command part), or undefined. */
-export function commandNoteOf(p: UIMessage['parts'][number]): string | undefined {
-  if (p.type !== 'data-command') return undefined
+/**
+ * What a part that only says something says, or undefined: what a command
+ * with no reply did (the chat bridge's data-command part), or that a reply
+ * ended with no answer and what to do (data-no-answer).
+ */
+export function noteOf(p: UIMessage['parts'][number]): string | undefined {
+  if (p.type !== 'data-command' && p.type !== 'data-no-answer') return undefined
   const note = (p.data as { note?: unknown } | undefined)?.note
   return typeof note === 'string' && note !== '' ? note : undefined
 }
@@ -310,10 +314,11 @@ function Parts({
             const card = held.includes(i) && p.type === 'dynamic-tool' && <ToolNotice key={`${p.toolCallId}-notice`} part={p} onFollowUp={onFollowUp} />
             return block || card ? [block, card] : null
           }
-          case 'data-command': {
-            const note = commandNoteOf(p)
+          case 'data-command':
+          case 'data-no-answer': {
+            const note = noteOf(p)
             return note ? (
-              <p key={key} className="msg-note command-note">
+              <p key={key} className={p.type === 'data-command' ? 'msg-note command-note' : 'msg-note no-answer-note'}>
                 {note}
               </p>
             ) : null
@@ -561,7 +566,7 @@ export default function ChatSession({ id, first, onControls }: Props) {
     if (streaming || !lastReply || lastReply.id === announced.current) return
     announced.current = lastReply.id
     const text = textOf(lastReply)
-    const note = lastReply.parts.map(commandNoteOf).find(Boolean)
+    const note = lastReply.parts.map(noteOf).find(Boolean)
     setSaid(text ? `pi replied: ${text.slice(0, 300)}` : (note ?? 'pi replied.'))
   }, [streaming, lastReply])
 
