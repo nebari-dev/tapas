@@ -1378,6 +1378,14 @@ window.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
       return new Response(`data: ${JSON.stringify({ type: 'start', messageId: `m${Date.now()}` })}\n\ndata: ${JSON.stringify({ type: 'error', errorText: '429 You have reached your spending limit for this month.' })}\n\n`, {
         headers: { 'Content-Type': 'text/event-stream' },
       })
+    // The provider's own limit: its JSON reaches the reply's error as it came.
+    if (params.get('limit') === 'provider') {
+      const url = `https://openrouter.ai/workspaces/acme/keys/${'0123456789abcdef'.repeat(4)}`
+      const body = { message: `Prompt tokens limit exceeded: 79393 > 72382. To increase, visit ${url} and adjust the key's monthly limit`, code: 402, metadata: { limit_source: 'openrouter_key_limit', manage_url: url } }
+      return new Response(`data: ${JSON.stringify({ type: 'start', messageId: `m${Date.now()}` })}\n\ndata: ${JSON.stringify({ type: 'error', errorText: `402: ${JSON.stringify(body)}` })}\n\n`, {
+        headers: { 'Content-Type': 'text/event-stream' },
+      })
+    }
     return chatReply(sent.model ?? CHAT_MODELS[0])
   }
   // Every app is shared with the people added, and a change is kept while the page is open.

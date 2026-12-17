@@ -919,6 +919,7 @@ form[aria-label="Chat models"]{display:grid;gap:16px}
 .slash-description{font-size:var(--fs-2xs);line-height:18px;color:var(--text-2);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .chat-start{padding:16px;display:grid;gap:12px}
 .chat-actions{display:flex;flex-wrap:wrap;align-items:center;gap:12px}
+.banner .chat-actions{margin-top:12px}
 /* On phones the menu button sits in the corner: room for it above the chat. */
 /* Past conversations: a sheet at the right edge, over a dimmed page. */
 .chat-history{top:0;bottom:0;left:auto;right:0;translate:none;width:min(380px,100vw);max-width:none;height:100dvh;border-radius:0;
