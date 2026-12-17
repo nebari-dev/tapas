@@ -285,8 +285,23 @@ test('what pi writes on its own first start (an empty auth.json, its changelog m
   const s = read(h, 'settings.json')
   writeFileSync(join(h, '.pi/agent/settings.json'), JSON.stringify({ ...s, lastChangelogVersion: '1.4.0' }))
   configure({ ...platform(h), JAVO_AGENT_MODEL: 'other/model' })
-  assert.deepEqual(read(h, 'settings.json'), { defaultProvider: 'javo', defaultModel: 'other/model', lastChangelogVersion: '1.4.0' })
+  assert.deepEqual(read(h, 'settings.json'), { defaultProvider: 'javo', defaultModel: 'other/model', compaction: { keepRecentTokens: 4000 }, lastChangelogVersion: '1.4.0' })
   assert.deepEqual(read(h, 'models.json').providers.javo.models.map((m) => m.id), ['other/model'])
+})
+
+test('pi keeps less than its own 20000 recent tokens when it compacts, unless the person says how', () => {
+  const h = home()
+  configure(platform(h))
+  const s = read(h, 'settings.json')
+  assert.deepEqual(s.compaction, { keepRecentTokens: 4000 })
+  // A settings file from before this, which pi has since written to, gets it too.
+  const { compaction: _, ...old } = s
+  plant(h, 'settings.json', { ...old, theme: 'dark' })
+  configure(platform(h))
+  assert.deepEqual(read(h, 'settings.json').compaction, { keepRecentTokens: 4000 })
+  plant(h, 'settings.json', { ...s, compaction: { enabled: false, keepRecentTokens: 9000 } })
+  configure(platform(h))
+  assert.deepEqual(read(h, 'settings.json').compaction, { enabled: false, keepRecentTokens: 9000 })
 })
 
 test('the first prompt runs on the first start of the app only', () => {
