@@ -124,14 +124,14 @@ Checks run from throwaway files in a scratch folder. Nothing from them is commit
 **Interfaces:**
 - Produces: the collector image tag; the exact Loki settings for Slice 11; the collector building blocks for Slice 12; the settled window, budget and out-of-order values for Slices 11, 13 and 16
 
-- [ ] **C1 (Q44), Loki as configured:** run Loki 3.6.5 in Docker with retention 8760h, deletion off, old-sample age and query length over 366 days. Push an event stamped 11 months back, call `POST /loki/api/v1/delete`, query a 366 day range, read `/config`. Expected: stored, delete refused, query accepted, values as set.
-- [ ] **C2 (2F1), what Loki calls a duplicate:** push the same time and body twice; the same time with another body; the same time and body with other structured metadata. Expected: 1 entry, then 2, then record what comes back. A changed event must never replace the first.
-- [ ] **C3 (Q14), labels:** push one OTLP record with only `app` indexed. Expected: `app` is the only stream label and every `audit_*` field comes back with the entry from `query_range`.
-- [ ] **C4 (2F2, Q54, Q62), late entries:** with the out-of-order window at 24h, push a newest entry, then entries 1h, 12h and 2 days older; then to an empty stream, entries from 11 months back to now, oldest first. Expected: 1h and 12h stored, 2 days answered 400, the whole backlog stored. Record memory.
-- [ ] **C5 (Q45, Q49, F2), status codes:** a collector with no batching and no sending queue, its exporter pointed in turn at a closed port, a stand-in answering 500, one answering 503, and Loki refusing an old entry. Expected at the sender: never 400 for the first three, 400 for the last.
-- [ ] **C6 (2F1), the body:** a transform that writes `id`, a space and the SHA-256 of the fields in format order. Expected: the same for the same event whatever body was sent, and different when any one field changes or moves to a neighbouring field.
-- [ ] **C7 (F3), rejects:** one event that breaks a rule and one that does not, in one request. Find the configuration that answers 2xx, stores only the good one, counts the bad one by `app` and rule, and logs one line with both and no value. Try one filter processor per rule named for it (its own metric carries the name) and a routing connector to a debug exporter named for it at basic verbosity. Record the one that works.
-- [ ] **C8 (2F9), the hand-built request:** post one OTLP/HTTP request built with `go.opentelemetry.io/proto/otlp` v1.11.1 types to that image, and read the entry back from Loki.
+- [x] **C1 (Q44), Loki as configured:** run Loki 3.6.5 in Docker with retention 8760h, deletion off, old-sample age and query length over 366 days. Push an event stamped 11 months back, call `POST /loki/api/v1/delete`, query a 366 day range, read `/config`. Expected: stored, delete refused, query accepted, values as set.
+- [x] **C2 (2F1), what Loki calls a duplicate:** push the same time and body twice; the same time with another body; the same time and body with other structured metadata. Expected: 1 entry, then 2, then record what comes back. A changed event must never replace the first.
+- [x] **C3 (Q14), labels:** push one OTLP record with only `app` indexed. Expected: `app` is the only stream label and every `audit_*` field comes back with the entry from `query_range`.
+- [x] **C4 (2F2, Q54, Q62), late entries:** with the out-of-order window at 24h, push a newest entry, then entries 1h, 12h and 2 days older; then to an empty stream, entries from 11 months back to now, oldest first. Expected: 1h and 12h stored, 2 days answered 400, the whole backlog stored. Record memory.
+- [x] **C5 (Q45, Q49, F2), status codes:** a collector with no batching and no sending queue, its exporter pointed in turn at a closed port, a stand-in answering 500, one answering 503, and Loki refusing an old entry. Expected at the sender: never 400 for the first three, 400 for the last.
+- [x] **C6 (2F1), the body:** a transform that writes `id`, a space and the SHA-256 of the fields in format order. Expected: the same for the same event whatever body was sent, and different when any one field changes or moves to a neighbouring field.
+- [x] **C7 (F3), rejects:** one event that breaks a rule and one that does not, in one request. Find the configuration that answers 2xx, stores only the good one, counts the bad one by `app` and rule, and logs one line with both and no value. Try one filter processor per rule named for it (its own metric carries the name) and a routing connector to a debug exporter named for it at basic verbosity. Record the one that works.
+- [x] **C8 (2F9), the hand-built request:** post one OTLP/HTTP request built with `go.opentelemetry.io/proto/otlp` v1.11.1 types to that image, and read the entry back from Loki.
 - [ ] **C9 (2F4), a year of events:** ask the user for the deployment's daily count of `audit_events` rows (one read-only count), generate 12 times that per month plus sign-ins, load it, and time a filter with two matches ten months back: per 30 day window, and end to end. Expected: each window under 10s. If not, shorten the window and record the new value.
 
 ### Task 2: Gateway, network policy and token exchange
@@ -143,10 +143,43 @@ Checks run from throwaway files in a scratch folder. Nothing from them is commit
 **Interfaces:**
 - Produces: the working `SecurityPolicy` and `HTTPRoute` shapes for Slice 13; the Keycloak client and scope settings for Slice 19
 
-- [ ] **C10 (Q42, 2F4), the route, in kind with Envoy Gateway v1.9.1:** an HTTPRoute and SecurityPolicy in front of an echo backend, with a local Keycloak. Call with a token in the group (as `auditors` and as `/auditors`), one outside it, none, a wrong audience, another path, another method, and a backend that sleeps past the timeout. Expected: 200, 200, 403, 401, 401, 404, 404, 504.
-- [ ] **C11 (Q43), token exchange:** in a scratch copy of `deploy/dev/keycloak/realm-javo.json`, add client `audit` (every flow off) and the optional scope `audit-audience` (audience mapper and groups mapper). Exchange once as Tapas's broker does. Expected: the token's `aud` holds `audit` and it carries `groups`. Paste decoded claim names only, never a token.
-- [ ] **C12 (F7), the migration's cost:** generate databases with the deployment's number of `audit_events` rows, on SQLite and on Postgres. Run Slice 7's migration text, then `EXPLAIN` the waiting and set-aside queries and time marking 200 rows sent. Expected: both partial indexes used. Record the migration's time. (Generated rows replace the spec's copy of a real database, which would put people's data on this machine.)
-- [ ] **C13 (Q41, F5), network policy, on the deployment. Ask first:** show the user the two scratch namespaces, the two-port pod and the policies, and wait for approval. Then `curl -m 5` all four pairs of namespace and port, and from Tapas's gateway pod to a pod behind a deny-all policy. Expected: only the two admitted pairs connect. Delete everything and show that it is gone.
+- [x] **C10 (Q42, 2F4), the route, in kind with Envoy Gateway v1.9.1:** an HTTPRoute and SecurityPolicy in front of an echo backend, with a local Keycloak. Call with a token in the group (as `auditors` and as `/auditors`), one outside it, none, a wrong audience, another path, another method, and a backend that sleeps past the timeout. Expected: 200, 200, 403, 401, 401, 404, 404, 504.
+- [x] **C11 (Q43), token exchange:** in a scratch copy of `deploy/dev/keycloak/realm-javo.json`, add client `audit` (every flow off) and the optional scope `audit-audience` (audience mapper and groups mapper). Exchange once as Tapas's broker does. Expected: the token's `aud` holds `audit` and it carries `groups`. Paste decoded claim names only, never a token.
+- [x] **C12 (F7), the migration's cost:** generate databases with the deployment's number of `audit_events` rows, on SQLite and on Postgres. Run Slice 7's migration text, then `EXPLAIN` the waiting and set-aside queries and time marking 200 rows sent. Expected: both partial indexes used. Record the migration's time. (Generated rows replace the spec's copy of a real database, which would put people's data on this machine.)
+- [x] **C13 (Q41, F5), network policy, on the deployment. Ask first:** show the user the two scratch namespaces, the two-port pod and the policies, and wait for approval. Then `curl -m 5` all four pairs of namespace and port, and from Tapas's gateway pod to a pod behind a deny-all policy. Expected: only the two admitted pairs connect. Delete everything and show that it is gone.
+
+**Evidence:** run on 2026-12-17 with generated data only. C13 ran on the deployment, everything else on one machine. Images: `grafana/loki:3.6.5`, `otel/opentelemetry-collector-k8s:0.167.0`, `envoyproxy/gateway-helm` v1.9.1, Keycloak 26.8.1-0 (the dev digest), `postgres:17-alpine`.
+
+| Check | Observed | Result |
+|---|---|---|
+| C1 | 11 months old: 204, and found by a 366 day query. 13 months old: 400. `POST /loki/api/v1/delete`: 403 "deletion is not available for this tenant". `/config` shows the values as set | pass, with the settings below |
+| C2 | Exact repeat: 1 entry. Other body: 2. Same body with other metadata: the second is dropped and the first kept. Exact repeat after a flush: 2 entries | pass; the reader must drop exact repeats, as Q22 says |
+| C3 | `series` answers `{"app":"tapas"}` only. Every `audit_*` field comes back with the entry. A sender's own `app` is overwritten | pass, with the settings below |
+| C4 | 1h, 12h and 23h late: stored. 25h and 48h late: 400 "entry too far behind". Backlog of 1,336 events over 11 months, oldest first: all stored, all readable within 26 s. Loki used 79 MiB | pass; see difference 2 |
+| C5 | Closed port 503, 500 gives 500, 502, 503 and 504 give 503, 429 gives 429, 401 gives 401, 404 gives 404, 413 gives 500, 400 gives 400. A real Loki refusing an old entry: 400. In a batch with one refused entry the answer is 400 and the good ones are stored | pass |
+| C6 | 14 one-field changes and the original gave 15 different bodies, the same value in a neighbouring field included. A resend with another body text stayed 1 entry | pass |
+| C7 | One good and 18 bad events in one request: 200, the good one stored, each of the 18 rules counted once. The log line names source and rule; a marker put in a bad value is not in the log. Lists, maps, bytes, doubles and booleans in a field are rejected without an error; an empty value in an optional field passes | pass, with a routing connector |
+| C8 | A request built with `go.opentelemetry.io/proto/otlp` v1.11.1: 200, 0 rejected, read back from Loki | pass |
+| C9 | Two matches ten months back, Loki limited to 2 CPU and 2 GiB, slowest 30 day window and whole year: 365,000 events 0.99 s and 8.6 s; 1,825,000 events 1.52 s and 12.9 s | window and budget hold up to 5,000 events a day; open until the deployment's daily count is known |
+| C10 | `/auditors` 200, `auditors` 200, outside the group 403, no token 401, changed signature 401, wrong audience 403, other paths 404, other methods 404, a 20 s answer 200, a 40 s answer 504 after 30.0 s | one difference, see 1 |
+| C11 | Offline token, refresh, exchange: `aud` is `audit` and `groups` is there, also when only the scope has the groups mapper. Lifetime 300 s. Without the scope Keycloak answers 400 "Requested audience not available" | pass; a password grant in the scratch realm stood in for the browser sign-in |
+| C12 | 1,000,000 rows, a round number because the deployment's own count is not known yet: migration 1.6 s on SQLite, 11 s on Postgres. Both engines use both partial indexes. Marking 200 rows sent: 0.4 ms and 16 ms | pass |
+| C13 | On the deployment, with the user's approval. Before the policies all pairs connect. After: namespace a reaches port 4318 and not 4319, namespace b 4319 and not 4318, by Service and by pod IP. Tapas's gateway pod, on another node, reaches an open pod and not one behind deny-all. Across 3 restarts of the two-port pod the forbidden port answered 5 of the requests sent several times a second. Both namespaces were deleted and Tapas did not restart | pass; see difference 4 |
+
+Differences from what the spec expected:
+
+1. A token for another audience is answered 403 ("Audiences in Jwt are not allowed"), not 401. Tapas reads 403 as "not an auditor", so when Tapas and lgtm-pack name different audiences, auditors are told they are not auditors.
+2. An event that arrives more than 48h late can't be read until Loki flushes its chunk, 30 minutes by default (47h late: readable at once; 49h late: only after a flush). With `chunk_idle_period: 1m` it took 70 s. No event was lost. Loki only asks its in-memory part about the last `max_chunk_age` (derived `query_store_max_look_back_period: 48h41m`).
+3. With Loki's default `split_queries_by_interval: 1h`, a one year query on an almost empty store took 18.6 to 30.0 s, and once the connection was dropped. With 24h it took 1.0 to 2.2 s, also when it was the only setting changed.
+4. A pod that has just started accepts every connection for a moment, until the network plugin applies its policies (Amazon VPC CNI in its standard mode, as its documentation says). An audit Loki or collector that restarts is open for that moment.
+
+Differences 1 to 3 are settled in the spec as Q75 to Q77. Difference 4 is settled as Q78: the audit Loki and collector wait before they listen. The wait is not tested yet; Slices 11 and 12 do that.
+
+Settings for Slice 11 beyond the spec's: `ingester.max_chunk_age: 48h` (the late window is half of it), `querier.query_ingesters_within: 0`, and under `limits_config`: `split_queries_by_interval: 24h`, `discover_service_name: []` and `discover_log_levels: false` (without them Loki adds a `service_name` label and a `detected_level` field), `reject_old_samples_max_age: 8784h`, `max_query_length: 8800h`, `otlp_config.resource_attributes` with `ignore_defaults: true` and `app` as the only `index_label`. The load test also raised the ingestion limits, which normal use does not need.
+
+Building blocks for Slice 12: per source, an `otlp` receiver, a `transform` that keeps only the `audit.*` fields and sets `app`, and a `routing` connector with one `log` condition per rule, each to a `debug/<app>.<rule>` exporter at `basic` verbosity. The count is `otelcol_exporter_sent_log_records` of that exporter. The default route goes through a `transform` that writes the body to `otlp_http` with `sending_queue` and `retry_on_failure` off. The first `transform` must also clear `trace_id`, `span_id`, `flags`, `observed_time_unix_nano`, severity and scope, because Loki stores those as fields.
+
+Shapes for Slice 13: HTTPRoute match `{path: {type: Exact}, method: GET}` with `timeouts.request`; SecurityPolicy with `jwt.providers[].{issuer, audiences, remoteJWKS.uri}` and `authorization.defaultAction: Deny` plus one `Allow` rule on claim `groups`, `valueType: StringArray`. `//loki/api/v1/query_range` and a percent-encoded spelling of the same path are also forwarded; `../` to another path is 404. The route forwards the person's token to Loki.
 
 **Checkpoint (controller, after the last task; implementers ignore):** run validation, paste evidence, open PR(s), STOP for go-ahead.
 
@@ -511,7 +544,7 @@ Checks run from throwaway files in a scratch folder. Nothing from them is commit
 
 - [ ] **Step 1:** Write tests with `clitest.Opener`: `list` as a table and with `--output json`; `retry` and `discard` by ID and with `--all`; confirmation and `--yes`; an unknown ID is reported, the others are done, and the exit code is non-zero; `discard --waiting-before` shows the number first, refuses a future time and a time without a zone, and cannot be combined with IDs or `--all`.
 - [ ] **Step 2:** Run, expect FAIL; implement in the style of `usercmd`; run, expect PASS.
-- [ ] **Step 3:** Document it with the runbook: what the alert means, how to find the cause, when to retry, and that a retry more than the out-of-order window behind the newest event will be refused again.
+- [ ] **Step 3:** Document it with the runbook: what the alert means, how to find the cause, when to retry, and that a retry more than the out-of-order window behind the newest event will be refused again. Say too that an event more than 48h late can take about 30 minutes to become readable, and is not lost (Q76).
 
 **Checkpoint (controller, after the last task; implementers ignore):** run validation, paste evidence, open PR(s), STOP for go-ahead.
 
@@ -528,6 +561,7 @@ Checks run from throwaway files in a scratch folder. Nothing from them is commit
 | Step | Command / action | Expected |
 |---|---|---|
 | render | `helm dependency update chart && bash chart/tests/assert-rendering.sh` | pass |
+| startup | on a cluster whose network plugin applies policies late (ask first), in a scratch namespace: restart the pod while a pod the policy refuses keeps trying its port | never connected |
 | flag-off | `diff <(helm template t ../lgtm-pack-main/chart) <(helm template t chart)`, with a worktree of `main` at `../lgtm-pack-main` | no difference at the defaults |
 | run | install in kind with `audit.enabled`, push one entry, call the delete API, read `/config` | stored; delete refused; retention 8760h |
 
@@ -543,7 +577,7 @@ Checks run from throwaway files in a scratch folder. Nothing from them is commit
 - Produces: values `audit.enabled`, `audit.loki.outOfOrderWindow`, the `auditLoki` subchart values with `nameOverride: audit-loki`; helper `nebari-lgtm-pack.audit.lokiURL`
 
 - [ ] **Step 1:** Confirm in the pinned chart's source how a subchart takes its values under an alias, and say which keys `audit.loki.*` can feed and which an operator sets under `auditLoki`. The spec names them `audit.loki` (storage, retention); if the chart cannot map them, record it in `## Deviations` and ask.
-- [ ] **Step 2:** Add assertions: off renders nothing new; on renders the second Loki; no two objects share kind, namespace and name; no Service of one Loki selects the other's pods; no canary or chart-test object of the audit Loki; a persistent volume, and the render fails with a message when persistence is off; the out-of-order window, retention, deletion mode, old-sample age and query length as set; the shared Loki, Promtail, data sources and NIC override are byte for byte the same on and off. Run. Expected: ASSERT FAIL.
+- [ ] **Step 2:** Add assertions: off renders nothing new; on renders the second Loki; no two objects share kind, namespace and name; no Service of one Loki selects the other's pods; no canary or chart-test object of the audit Loki; a persistent volume, and the render fails with a message when persistence is off; the out-of-order window, retention, deletion mode, old-sample age, query length and `split_queries_by_interval: 24h` (Q77) as set; the init container that waits before Loki listens (Q78); the shared Loki, Promtail, data sources and NIC override are byte for byte the same on and off. Run. Expected: ASSERT FAIL.
 - [ ] **Step 3:** Implement. The policy admits only the audit collector (write) and the gateway's proxy (read); both selectors are values with defaults.
 - [ ] **Step 4:** Run the Validation rows. Expected: pass. Write the two registry files for what exists plus this slice.
 
@@ -563,6 +597,7 @@ Checks run from throwaway files in a scratch folder. Nothing from them is commit
 |---|---|---|
 | render | `bash chart/tests/assert-rendering.sh` | pass |
 | collector | `bash chart/tests/audit-collector.sh` | every test event gets the file's answer; the status and body cases pass |
+| startup | on a cluster whose network plugin applies policies late (ask first), in a scratch namespace: restart the pod while a pod the policy refuses keeps trying its port | never connected |
 | flag-off | `helm template t chart \| grep -c audit` | 0 |
 
 ### Task 18: Sources, pipelines and policy
@@ -576,7 +611,7 @@ Checks run from throwaway files in a scratch folder. Nothing from them is commit
 - Consumes: the image and the building blocks from C5 to C7
 - Produces: `audit.sources: [{namespace, app, format, port}]`; per source `otlp/<app>`, the pipeline `logs/<app>`, a Service port, and one policy rule
 
-- [ ] **Step 1:** Assertions: a source gets its own port, pipeline and rule, with `app` a constant; two sources on one port fail the render; an `app` or namespace that is not a DNS label, or a repeated `app`, fails it; no batch processor, no sending queue and no pod log mount with only `v1` sources; the pod runs as non-root with a read-only root. Run. Expected: ASSERT FAIL.
+- [ ] **Step 1:** Assertions: a source gets its own port, pipeline and rule, with `app` a constant; two sources on one port fail the render; an `app` or namespace that is not a DNS label, or a repeated `app`, fails it; no batch processor, no sending queue and no pod log mount with only `v1` sources; the init container that waits before the collector listens (Q78); the pod runs as non-root with a read-only root. Run. Expected: ASSERT FAIL.
 - [ ] **Step 2:** Implement the DaemonSet, Service, ConfigMap and policy. Rules are written once in a named template and included for each source. Expected: assertions pass.
 
 ### Task 19: The collector against the format's test events
@@ -608,7 +643,7 @@ Checks run from throwaway files in a scratch folder. Nothing from them is commit
 | Step | Command / action | Expected |
 |---|---|---|
 | render | `bash chart/tests/assert-rendering.sh` | pass |
-| route | C10's calls against the rendered route, in kind | 200, 200, 403, 401, 401, 404, 404, 504 |
+| route | C10's calls against the rendered route, in kind | 200, 200, 403, 401, 403, 404, 404, 504 |
 | flag-off | `helm template t chart \| grep -cE 'kind: (HTTPRoute\|SecurityPolicy)'` | the same number as on main |
 
 ### Task 20: HTTPRoute and SecurityPolicy
@@ -622,7 +657,7 @@ Checks run from throwaway files in a scratch folder. Nothing from them is commit
 - Produces: `audit.route.{hostname, issuer, audience, groups, timeout, parentRef}`; `groups` defaults to `[auditors, /auditors]`, `timeout` to `30s`, `audience` to `audit`
 
 - [ ] **Step 1:** Assertions: exact path and `GET` only; the JWT provider has issuer and audience; authorization denies by default; the timeout is set; with `audit.enabled`, an empty `hostname`, `issuer` or `groups` fails the render, so a route without its check can never be deployed; an empty hostname with no `audit.route` at all renders no route. Run. Expected: ASSERT FAIL.
-- [ ] **Step 2:** Implement with C10's shapes. Run the assertions and the kind calls. Expected: pass.
+- [ ] **Step 2:** Implement with C10's shapes. Run the assertions and the kind calls. Expected: pass. In the setup documentation, say that an auditor who is told they are not one should first have the two audience values compared (Q75).
 
 **Checkpoint (controller, after the last task; implementers ignore):** run validation, paste evidence, open PR(s), STOP for go-ahead.
 
