@@ -809,6 +809,36 @@
         ],
         "type": "object"
       },
+      "AuditActor": {
+        "additionalProperties": false,
+        "properties": {
+          "component": {
+            "description": "The system component, for kind system",
+            "type": "string"
+          },
+          "kind": {
+            "description": "app: a coding agent its owner let act without asking",
+            "enum": [
+              "person",
+              "system",
+              "app"
+            ],
+            "type": "string"
+          },
+          "name": {
+            "description": "The person's identity name, or the app's object name",
+            "type": "string"
+          },
+          "subject": {
+            "description": "The person's subject at the configured identity provider, or their id in Tapas for a local account; absent when Tapas knows none, or could not look it up",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind"
+        ],
+        "type": "object"
+      },
       "AuditEvent": {
         "additionalProperties": false,
         "properties": {
@@ -862,6 +892,109 @@
         ],
         "type": "object"
       },
+      "AuditLogEvent": {
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "type": "string"
+          },
+          "actor": {
+            "$ref": "#/components/schemas/AuditActor"
+          },
+          "app": {
+            "description": "The application it happened in",
+            "type": "string"
+          },
+          "at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "object": {
+            "$ref": "#/components/schemas/AuditObject"
+          },
+          "result": {
+            "enum": [
+              "allowed",
+              "refused"
+            ],
+            "type": "string"
+          },
+          "via": {
+            "$ref": "#/components/schemas/AuditVia"
+          }
+        },
+        "required": [
+          "id",
+          "at",
+          "app",
+          "action",
+          "result",
+          "actor",
+          "via",
+          "object"
+        ],
+        "type": "object"
+      },
+      "AuditLogPage": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/AuditLogEvent"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "next": {
+            "description": "Give it as cursor, with the same filters, for the next older events; absent when there are none",
+            "type": "string"
+          },
+          "source": {
+            "description": "Where the events were read: tapas is Tapas's own audit log",
+            "enum": [
+              "tapas"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "items",
+          "source"
+        ],
+        "type": "object"
+      },
+      "AuditObject": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "name": {
+            "description": "Never given for kind file; also absent when Tapas knows none, or could not look it up",
+            "type": "string"
+          },
+          "ownerName": {
+            "description": "The owner's identity name",
+            "type": "string"
+          },
+          "ownerSubject": {
+            "description": "The owner's subject, as actor.subject; absent when Tapas knows none, or could not look it up",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind"
+        ],
+        "type": "object"
+      },
       "AuditOutputBody": {
         "additionalProperties": false,
         "properties": {
@@ -878,6 +1011,26 @@
         "required": [
           "items"
         ],
+        "type": "object"
+      },
+      "AuditVia": {
+        "additionalProperties": false,
+        "properties": {
+          "kind": {
+            "description": "Absent when the event does not say it in a way Tapas knows",
+            "enum": [
+              "session",
+              "token",
+              "system",
+              "trusted"
+            ],
+            "type": "string"
+          },
+          "tokenId": {
+            "description": "The API token used, for kind token",
+            "type": "string"
+          }
+        },
         "type": "object"
       },
       "AuthorizeURL": {
@@ -3541,6 +3694,10 @@
             "description": "The API docs page is served at /api/docs/",
             "type": "boolean"
           },
+          "audit": {
+            "description": "The audit events are served at /api/audit/events (audit.page.enabled)",
+            "type": "boolean"
+          },
           "commit": {
             "description": "The full git commit the server was built from; absent when the build does not know it",
             "type": "string"
@@ -3558,7 +3715,8 @@
         "required": [
           "apiDocs",
           "tokenMaxDays",
-          "version"
+          "version",
+          "audit"
         ],
         "type": "object"
       },
@@ -12349,6 +12507,212 @@
         "summary": "Which AI features are on",
         "tags": [
           "ai"
+        ]
+      }
+    },
+    "/api/audit/events": {
+      "get": {
+        "description": "Who did what in Tapas, with filters, and paging back to the oldest event. An API token may be used as on the admin routes: only an admin token reads them. 404 while audit.page.enabled is off.",
+        "operationId": "listAuditEvents",
+        "parameters": [
+          {
+            "description": "tapas, or left out: Tapas's own events, for platform admins. platform: every application's; nobody may read them here yet",
+            "explode": false,
+            "in": "query",
+            "name": "scope",
+            "schema": {
+              "description": "tapas, or left out: Tapas's own events, for platform admins. platform: every application's; nobody may read them here yet",
+              "enum": [
+                "tapas",
+                "platform"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only this application's events",
+            "explode": false,
+            "in": "query",
+            "name": "app",
+            "schema": {
+              "description": "Only this application's events",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only this action, such as app.create",
+            "explode": false,
+            "in": "query",
+            "name": "action",
+            "schema": {
+              "description": "Only this action, such as app.create",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only what the person with this identity name did",
+            "explode": false,
+            "in": "query",
+            "name": "person",
+            "schema": {
+              "description": "Only what the person with this identity name did",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only what the person with this subject did",
+            "explode": false,
+            "in": "query",
+            "name": "subject",
+            "schema": {
+              "description": "Only what the person with this subject did",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only what was done to this kind of object",
+            "explode": false,
+            "in": "query",
+            "name": "objectKind",
+            "schema": {
+              "description": "Only what was done to this kind of object",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only what was done to the object with this id",
+            "explode": false,
+            "in": "query",
+            "name": "objectId",
+            "schema": {
+              "description": "Only what was done to the object with this id",
+              "type": "string"
+            }
+          },
+          {
+            "explode": false,
+            "in": "query",
+            "name": "result",
+            "schema": {
+              "enum": [
+                "allowed",
+                "refused"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only events at this time or later, RFC 3339",
+            "explode": false,
+            "in": "query",
+            "name": "from",
+            "schema": {
+              "description": "Only events at this time or later, RFC 3339",
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only events before this time, RFC 3339; not before from",
+            "explode": false,
+            "in": "query",
+            "name": "to",
+            "schema": {
+              "description": "Only events before this time, RFC 3339; not before from",
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          {
+            "description": "next of the page before; left out, the newest events",
+            "explode": false,
+            "in": "query",
+            "name": "cursor",
+            "schema": {
+              "description": "next of the page before; left out, the newest events",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The most events to answer",
+            "explode": false,
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "default": 50,
+              "description": "The most events to answer",
+              "format": "int64",
+              "maximum": 200,
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuditLogPage"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Audit events, newest first (platform admins)",
+        "tags": [
+          "audit"
         ]
       }
     },

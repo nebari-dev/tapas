@@ -90,6 +90,37 @@ func TestConfigValuesReachTheConfigFile(t *testing.T) {
 	}
 }
 
+// The audit page is off in a default install, and the value turns it on.
+func TestAuditPageValueReachesTheConfigFile(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name string
+		args []string
+		want bool
+	}{
+		{"default", nil, false},
+		{"turned on", []string{"--set", "config.audit.page.enabled=true"}, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			out, err := render(t, tc.args...)
+			if err != nil {
+				t.Fatalf("render: %v\n%s", err, out)
+			}
+			path := filepath.Join(t.TempDir(), "config.yaml")
+			if err := os.WriteFile(path, []byte(platformConfigMap(t, out).Data["config.yaml"]), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			p, err := config.Load(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := p.Audit.Page.Enabled; got != tc.want {
+				t.Errorf("audit.page.enabled = %v, want %v", got, tc.want)
+			}
+		})
+	}
+}
+
 // A config change must roll every Deployment that runs a component, and each
 // must read the file.
 func TestConfigIsMountedAndRollsTheDeployments(t *testing.T) {
