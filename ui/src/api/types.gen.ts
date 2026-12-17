@@ -2853,6 +2853,72 @@ export type SuggestOutputBody = {
     suggestions: Array<string> | null;
 };
 
+export type Talk = {
+    createdAt: string;
+    id: string;
+    /**
+     * The person they invited
+     */
+    invitee: TalkParty;
+    /**
+     * The person who started the talk
+     */
+    starter: TalkParty;
+    topic: string;
+    /**
+     * The time of the last message, or of the start
+     */
+    updatedAt: string;
+};
+
+export type TalkDetail = {
+    messages: Array<TalkMessage> | null;
+    talk: Talk;
+};
+
+export type TalkList = {
+    items: Array<Talk> | null;
+};
+
+export type TalkMessage = {
+    /**
+     * The identity name of the person who wrote it
+     */
+    author: string;
+    createdAt: string;
+    /**
+     * The message's place in the talk, from 1
+     */
+    seq: number;
+    text: string;
+};
+
+export type TalkParty = {
+    displayName: string;
+    /**
+     * The person's identity name
+     */
+    id: string;
+};
+
+export type TalkPost = {
+    /**
+     * The message, up to 8000 characters
+     */
+    text: string;
+};
+
+export type TalkStart = {
+    /**
+     * The identity name of the person to invite, as the sharing directory gives it
+     */
+    invitee: string;
+    /**
+     * What the talk is about, up to 200 characters
+     */
+    topic: string;
+};
+
 export type Template = {
     apiAccessDefault: 'None' | 'Read' | 'ReadWrite';
     appLogin: 'Enabled' | 'Disabled';
@@ -8739,6 +8805,158 @@ export type PreviewPlacementResponses = {
 };
 
 export type PreviewPlacementResponse = PreviewPlacementResponses[keyof PreviewPlacementResponses];
+
+export type ListTalksData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/talks';
+};
+
+export type ListTalksErrors = {
+    /**
+     * Forbidden
+     */
+    403: ErrorModel;
+    /**
+     * Not Found
+     */
+    404: ErrorModel;
+    /**
+     * Internal Server Error
+     */
+    500: ErrorModel;
+};
+
+export type ListTalksError = ListTalksErrors[keyof ListTalksErrors];
+
+export type ListTalksResponses = {
+    /**
+     * OK
+     */
+    200: TalkList;
+};
+
+export type ListTalksResponse = ListTalksResponses[keyof ListTalksResponses];
+
+export type StartTalkData = {
+    body: TalkStart;
+    path?: never;
+    query?: never;
+    url: '/api/talks';
+};
+
+export type StartTalkErrors = {
+    /**
+     * Forbidden
+     */
+    403: ErrorModel;
+    /**
+     * Not Found
+     */
+    404: ErrorModel;
+    /**
+     * Unprocessable Entity
+     */
+    422: ErrorModel;
+    /**
+     * Too Many Requests
+     */
+    429: ErrorModel;
+    /**
+     * Internal Server Error
+     */
+    500: ErrorModel;
+};
+
+export type StartTalkError = StartTalkErrors[keyof StartTalkErrors];
+
+export type StartTalkResponses = {
+    /**
+     * Created
+     */
+    201: Talk;
+};
+
+export type StartTalkResponse = StartTalkResponses[keyof StartTalkResponses];
+
+export type GetTalkData = {
+    body?: never;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/api/talks/{id}';
+};
+
+export type GetTalkErrors = {
+    /**
+     * Forbidden
+     */
+    403: ErrorModel;
+    /**
+     * Not Found
+     */
+    404: ErrorModel;
+    /**
+     * Unprocessable Entity
+     */
+    422: ErrorModel;
+    /**
+     * Internal Server Error
+     */
+    500: ErrorModel;
+};
+
+export type GetTalkError = GetTalkErrors[keyof GetTalkErrors];
+
+export type GetTalkResponses = {
+    /**
+     * OK
+     */
+    200: TalkDetail;
+};
+
+export type GetTalkResponse = GetTalkResponses[keyof GetTalkResponses];
+
+export type PostTalkMessageData = {
+    body: TalkPost;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/api/talks/{id}/messages';
+};
+
+export type PostTalkMessageErrors = {
+    /**
+     * Forbidden
+     */
+    403: ErrorModel;
+    /**
+     * Not Found
+     */
+    404: ErrorModel;
+    /**
+     * Unprocessable Entity
+     */
+    422: ErrorModel;
+    /**
+     * Internal Server Error
+     */
+    500: ErrorModel;
+};
+
+export type PostTalkMessageError = PostTalkMessageErrors[keyof PostTalkMessageErrors];
+
+export type PostTalkMessageResponses = {
+    /**
+     * Created
+     */
+    201: TalkMessage;
+};
+
+export type PostTalkMessageResponse = PostTalkMessageResponses[keyof PostTalkMessageResponses];
 
 export type ListTemplatesData = {
     body?: never;
