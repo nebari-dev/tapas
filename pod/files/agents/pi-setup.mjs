@@ -6,7 +6,8 @@
 //                             JAVO_AGENT_MODEL, JAVO_AGENT_BASE_URL) and at
 //                             the other models the admin allows
 //                             (JAVO_AGENT_MODELS), saying which take images
-//                             (JAVO_AGENT_IMAGE_MODELS)
+//                             (JAVO_AGENT_IMAGE_MODELS) and how long each
+//                             one's context and answers may be (modelLimits)
 //   pi-setup.mjs first-start  exit 0 the first time this app starts with its
 //                             first prompt (JAVO_AGENT_PROMPT), 1 after
 //
@@ -47,8 +48,9 @@ function readText(p) {
   }
 }
 
-// The files pi should have for env, or null for none.
-function wanted(env) {
+// The files pi should have for env, or null for none. limits is what
+// modelLimits read.
+function wanted(env, limits) {
   const mode = env.JAVO_AGENT_MODE
   if ((mode !== 'platform' && mode !== 'own') || !env.JAVO_AGENT_MODEL || !env.JAVO_AGENT_BASE_URL) return null
   const images = new Set(env.JAVO_AGENT_MODE === 'platform' ? names(env.JAVO_AGENT_IMAGE_MODELS) : [])
@@ -57,7 +59,7 @@ function wanted(env) {
     baseUrl: env.JAVO_AGENT_BASE_URL,
     api: 'openai-completions',
     apiKey: behindHelper(env.JAVO_AGENT_BASE_URL) || !env[KEY] ? HELPER_KEY : `$${KEY}`,
-    models: modelIds(env).map((id) => ({ id, name: id, maxTokens: 16384, ...(images.has(id) ? IMAGE_INPUT : {}) })),
+    models: modelIds(env).map((id) => ({ id, name: id, ...tokenLimits(limits[id]), ...(images.has(id) ? IMAGE_INPUT : {}) })),
     // Behind the helper pi cannot tell the provider from the address, so it
     // sends only what every OpenAI-compatible server takes.
     compat: { supportsStore: false, supportsDeveloperRole: false, supportsReasoningEffort: false, maxTokensField: 'max_tokens' },
@@ -76,6 +78,60 @@ function wanted(env) {
 function modelIds(env) {
   const more = env.JAVO_AGENT_MODE === 'platform' ? names(env.JAVO_AGENT_MODELS) : []
   return [...new Set([env.JAVO_AGENT_MODEL, ...more])]
+}
+
+// MAX_ANSWER is the most tokens pi asks a model to write in one answer, its
+// thinking included; less when the provider says the model writes less.
+// The agent proxy caps a request at 32000 (agentproxy.DefaultMaxOutput).
+const MAX_ANSWER = 16384
+// UNKNOWN_CONTEXT is the context window pi is given for a model whose
+// provider does not say. Without one pi assumes 128000 (pi 1.4.0,
+// core/provider-composer.js), and pi-ai asks for at most that window less
+// the conversation less 4096 tokens of answer (api/simple-options.js,
+// clampMaxTokensToContext): a long conversation on a model with a larger
+// window got room for 1 token, and pi never compacted it. With this window
+// pi always asks for a whole answer and leaves it to the provider to say
+// the conversation is too long, which pi answers by compacting it and
+// trying again (core/agent-session.js, isContextOverflow).
+const UNKNOWN_CONTEXT = 1000000
+
+// tokenLimits are a model's contextWindow and maxTokens in models.json.
+function tokenLimits(l) {
+  return { contextWindow: l?.context || UNKNOWN_CONTEXT, maxTokens: Math.min(MAX_ANSWER, l?.maxOutput || MAX_ANSWER) }
+}
+
+// LIMITS_WAIT is the longest pi-setup waits for the model list.
+const LIMITS_WAIT = 10000
+
+const count = (n) => (Number.isSafeInteger(n) && n > 0 ? n : undefined)
+
+// modelLimits reads, from the model endpoint's GET /models, each model's
+// context window (context_length) and longest answer
+// (top_provider.max_completion_tokens), as OpenRouter lists them and Tapas's
+// agent proxy passes them on from the admin's provider. It is
+// {id: {context?, maxOutput?}} with the models that say either; anything
+// it cannot read, or an answer slower than timeoutMs, is none. Behind the
+// helper the helper adds the key; without one (javo local) the key in
+// pi's environment goes with the request, to the address pi sends it to.
+export async function modelLimits(env, { timeoutMs = LIMITS_WAIT } = {}) {
+  const base = env.JAVO_AGENT_BASE_URL
+  if (!base || (env.JAVO_AGENT_MODE !== 'platform' && env.JAVO_AGENT_MODE !== 'own')) return {}
+  const headers = !behindHelper(base) && env[KEY] ? { authorization: `Bearer ${env[KEY]}` } : {}
+  let body
+  try {
+    const res = await fetch(base.replace(/\/+$/, '') + '/models', { headers, signal: AbortSignal.timeout(timeoutMs) })
+    if (!res.ok) return {}
+    body = await res.json()
+  } catch {
+    return {}
+  }
+  const out = {}
+  for (const m of Array.isArray(body?.data) ? body.data : []) {
+    if (!isObject(m) || typeof m.id !== 'string') continue
+    const l = { context: count(m.context_length), maxOutput: count(m.top_provider?.max_completion_tokens) }
+    if (l.context || l.maxOutput) out[m.id] = Object.fromEntries(Object.entries(l).filter(([, v]) => v))
+  }
+  return out
 }
 
 // names reads a JSON array of model names; anything else is none.
@@ -317,9 +373,11 @@ export function ownMcp(dir, tapas, hold) {
   if (content !== cur) writePrivate(dir, path, content)
 }
 
-export function configure(env) {
+// configure writes pi's files for env; limits is what modelLimits read for
+// it, none by default.
+export function configure(env, limits = {}) {
   const dir = agentDir(env)
-  const want = wanted(env)
+  const want = wanted(env, limits)
   if (want) ownAuth(dir)
   const signed = signedIn(dir)
   let managed = {}
@@ -386,7 +444,7 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
       process.stdout.write(themeArgs(process.env).join(' ') + '\n')
       process.exit(0)
     }
-    configure(process.env)
+    configure(process.env, await modelLimits(process.env))
   } catch (err) {
     process.stderr.write(`javo: could not set up pi's model (${err.message}); use /login in pi instead.\n`)
     process.exit(process.argv[2] === 'first-start' ? 1 : 0)

@@ -699,3 +699,31 @@ func TestAgentModelGetsMemoryOnlyWhenOn(t *testing.T) {
 		})
 	}
 }
+
+// The agent model proxy's model list carries the token limits the
+// provider's own listing says (aisettings.Live.ProviderModels), so a coding
+// agent sizes its requests by each model's real context window.
+func TestAgentModelListsTheProvidersTokenLimits(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/v1/models" {
+			http.NotFound(w, r)
+			return
+		}
+		w.Write([]byte(`{"data":[{"id":"m","context_length":1000000,"top_provider":{"max_completion_tokens":64000}}]}`))
+	}))
+	t.Cleanup(srv.Close)
+	key, err := secrets.NewKey()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var reg provider.Registry
+	reg.Register("openai", func(provider.Config) (provider.Provider, error) { return aitest.New(), nil })
+	cfg := config.AICfg{Enabled: true, Provider: "openai", Model: "m", BaseURL: srv.URL + "/v1"}
+	p := AgentModel(context.Background(), cfg, aiSettings(cfg, "a-key", storetest.New(t), key, &reg), nil, nil, time.Second)
+	if p == nil || p.Limits == nil {
+		t.Fatal("the proxy has no limits")
+	}
+	if got := p.Limits(context.Background())["m"]; got != (agentproxy.Limits{Context: 1000000, MaxOutput: 64000}) {
+		t.Fatalf("limits of m: %+v", got)
+	}
+}
