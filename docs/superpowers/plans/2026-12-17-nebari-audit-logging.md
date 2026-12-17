@@ -66,7 +66,7 @@ Copied verbatim from the spec.
 | 3 | Tapas: new audit rows carry no file path | tapas | tapas#3 | Slice 2 | 12 |
 | 4 | Tapas: filters and paging over its own events | tapas | tapas#4 | Slice 2 | 2, 11 |
 | 5 | Tapas UI: the Audit page | tapas | tapas#5 | Slice 4 | 2, 3, 11 |
-| 6 | Tapas: the audit event format | tapas | tapas#6 | Slice 2 | 9, 12 |
+| 6 | Tapas: the audit event format | tapas | tapas#6 | Slice 4 | 9, 12 |
 | 7 | Tapas: export state on the audit table | tapas | tapas#7 | Slice 4, Slice 6 | 7 |
 | 8 | Tapas: exporter, sender and health metrics | tapas | tapas#8 | Slice 7 | 7, 10 |
 | 9 | Tapas: turn export on by config | tapas | tapas#9 | Slice 8 | 7, 10 |
@@ -89,7 +89,7 @@ Copied verbatim from the spec.
 Parallel streams once Slice 1 has passed, each in its own worktree:
 
 - Tapas page: 2, 3, 4, 5
-- Tapas export: 6, 7, 8, 9, 10 (after 2)
+- Tapas export: 6, 7, 8, 9, 10 (after 4)
 - lgtm-pack: 11, 12, 13, 14, 15 (12 takes the test events from 6)
 - Tapas reading the store: 16, 17, 18 (after 5 and 9)
 - Deployment: 19 to 22, then 23 and 24
@@ -259,7 +259,7 @@ Shapes for Slice 13: HTTPRoute match `{path: {type: Exact}, method: GET}` with `
 
 ## Slice 4: Tapas: filters and paging over its own events
 **Goal:** With the page flag on, a Tapas admin can filter Tapas's own events and page back to the oldest one over the API.
-**Repos / branches:** tapas: `audit/04-local-api` (base: main)
+**Repos / branches:** tapas: `audit/04-local-api` (base: audit/03-no-paths)
 **PRs:** tapas#4 "Audit events API over the local table"
 **Depends on:** Slice 2
 **Contracts touched:** Table `audit_events`, `store.AuditEvent`, `Audit.Append`, `Audit.List`, `GET /api/audit/events`, `GET /api/info` `Info` gains `audit`, Config section `audit`, Chart values `config.audit.*`
@@ -306,6 +306,26 @@ Shapes for Slice 13: HTTPRoute match `{path: {type: Exact}, method: GET}` with `
 - [ ] **Step 4:** Add the config key, `config.audit.page.enabled: false` in the chart, and `Info.Audit`. Run `make openapi` and `cd ui && pnpm gen:api`.
 - [ ] **Step 5:** Run the Validation rows. Expected: pass. Write the contract entries.
 
+**Evidence:** run on 2026-12-17.
+
+| Step | Observed | Result |
+|---|---|---|
+| store | the SQLite run and `make test-postgres` exit 0: 450 events page back to the oldest once each, also when new events arrive between pages | pass |
+| api | every package `ok` | pass |
+| flag-off | `ok`, 19 passing cases: 404 `AuditPageOff` for every caller who reaches the route, `info.audit` false, `GET /api/admin/audit` as before | pass |
+| full suites | `make test`, `make test-local`, `go vet ./...` and `pnpm typecheck` exit 0 | pass |
+
+`pnpm test` is not a Validation row of this slice, which changes only generated client code in `ui/`. Run plainly on a busy machine it failed 38 of 1421 tests, and 33 on Slice 3, which has no such change. The failures are timeouts and elements not found in time. With `--maxWorkers=4` the last full run on this slice failed 1 test, a chat test about reconnecting; Slice 3 passed its one such run. The three test files that had failed in an earlier limited run were then run six times on each slice, alternating, and passed every time.
+
+**Checkpoint review:** `fable-reviewer`, 2026-12-17: no blocking finding, four minor.
+
+| # | Finding | What we do |
+|---|---|---|
+| C1 | `object.name` is shown for every kind but `file`, so an `account` event shows the local username | As it is: the same admins already see it in `GET /api/admin/audit`, and the export leaves it out |
+| C2 | Six item fields of the spec are absent, and a Deviations row said otherwise | Row corrected; see the Slice 4 rows in Deviations |
+| C3 | Building the index holds up audited writes on Postgres during the upgrade | Said in the PR |
+| C4 | `audit_events_at` is redundant next to the new index | Follow-up, not in this slice |
+
 **Checkpoint (controller, after the last task; implementers ignore):** run validation, paste evidence, open PR(s), STOP for go-ahead.
 
 ## Slice 5: Tapas UI: the Audit page
@@ -344,19 +364,20 @@ Shapes for Slice 13: HTTPRoute match `{path: {type: Exact}, method: GET}` with `
 **Checkpoint (controller, after the last task; implementers ignore):** run validation, paste evidence, open PR(s), STOP for go-ahead.
 
 ## Slice 6: Tapas: the audit event format
-**Goal:** The shared format exists as code, as test events and as a page another application can follow, and every Tapas action translates to it without personal information.
+**Goal:** The shared format exists as code, as test events and as a page another application can follow, and every Tapas action translates to it without personal information. Tapas's own events in the API gain the outcome, tool name, count and size the translation finds safe to show.
 **Repos / branches:** tapas: `audit/06-format` (base: main)
 **PRs:** tapas#6 "Audit event format v1"
-**Depends on:** Slice 2
-**Contracts touched:** Audit event format v1, Format v1 test events (`internal/audit/testdata/format-v1.json`), Detail of a connector call's audit row (`callDetail`) gains `tool_offered` (implicit)
+**Depends on:** Slice 4
+**Contracts touched:** Audit event format v1, Format v1 test events (`internal/audit/testdata/format-v1.json`), Detail of a connector call's audit row (`callDetail`) gains `tool_offered` (implicit), `GET /api/audit/events`
 **Docs updated:** `docs/architecture/contracts.md`, `site/src/content/docs/reference/audit-events.md`
 **Advances journeys:** 9, 12
-**Flag:** n/a (rationale: nothing calls the translation yet; the broker's extra detail key is inert)
+**Flag:** behind audit.page.enabled
 **Validation:**
 | Step | Command / action | Expected |
 |---|---|---|
 | format | `go test ./internal/audit/...` | pass |
 | broker | `go test ./internal/connectors/broker/...` | pass |
+| flag-off | `go test ./internal/gateway/audit/... -run 'Audit.*/page_off'` | the route answers 404 `AuditPageOff` as before |
 | coverage | `make test` | no test writes an action the translation does not know |
 
 ### Task 8: `Event`, `Validate` and the test events
@@ -390,6 +411,7 @@ Shapes for Slice 13: HTTPRoute match `{path: {type: Exact}, method: GET}` with `
 - [ ] **Step 3:** The marker test of journey 12: every action, with a marker in each `Row` field that can hold a person's words (actor name, object name, every `Detail` key, an unoffered tool's name). No marker appears in the event's JSON except where the spec's Deviations allow it.
 - [ ] **Step 4:** Implement with one per-action table. An action not in the table still translates, with no `outcome`, `count`, `bytes` or `operation`.
 - [ ] **Step 5:** In `storetest.Open`'s cleanup, before the store closes, read the distinct `action` values of `audit_events` and fail the test on one that is not in `audit.Actions()`. Actions made up by tests (`app.open` in one, `connector-call` in another) go in a short list in `storetest`. This checks every write the test suite makes, so run `make test` and add what it finds.
+- [ ] **Step 6:** Give the items of `GET /api/audit/events` `outcome`, `operation`, `count` and `bytes` from `Translate`, each left out when empty; `detail` itself is still never shown. Tests first: one connector call with an offered tool, one with an unoffered name (no `operation`), one file row (`bytes`). Run `make openapi` and `cd ui && pnpm gen:api`, and update the route's contract entry.
 
 **Checkpoint (controller, after the last task; implementers ignore):** run validation, paste evidence, open PR(s), STOP for go-ahead.
 
@@ -1045,3 +1067,12 @@ Shapes for Slice 13: HTTPRoute match `{path: {type: Exact}, method: GET}` with `
 | Slice | Task | Spec or plan said | What was built | Reason | User approved |
 |---|---|---|---|---|---|
 | 3 | 4 | Two existing test expectations change, both in `save_test.go` | Four change: also one in `archive_test.go` and one in `internal/gateway/chat_upload_test.go` | All four asserted the path the spec removes; the plan had missed two | yes, 2026-12-17 |
+| 4 | 6 | JSON types named `AuditEvent` and so on | `AuditLogEvent` and `AuditLogPage`; `AuditActor`, `AuditVia` and `AuditObject` as planned | The admin route already has a type of that name, and two types of one name share one schema in the API document | yes, 2026-12-17 |
+| 4 | 6 | The handler asks `authz.Decide` | The operation's own middleware asks it, before the query is checked | Otherwise a bad filter would answer 422 with the page off, or to someone who may not read events | yes, 2026-12-17 |
+| 4 | 6 | `Names.Person` answers a name and whether there is one | It also answers an error, which is a 500 | A failed lookup read as "this person did nothing" | yes, 2026-12-17 |
+| 4 | 6 | A filter matches the format's pattern | `action` also takes capitals | Decided plans are recorded as `ActionApplied`, `ActionRejected` and `ActionFailed`. What the export calls them is open for Slice 6 | yes, 2026-12-17 |
+| 4 | 6 | No new gateway setting named | `gateway.Config.OIDCIssuer`, filled from `auth.oidc.issuer` | A subject is only a person's at one issuer | yes, 2026-12-17 |
+| 4 | 6 | An item has `outcome`, `operation`, `conflict`, `count`, `bytes` and `sourceIp` | Left out for now; no task added them for Tapas's own events. Slice 6 now adds `outcome`, `operation`, `count` and `bytes` (Task 9, Step 6), since it decides which are safe to show | They come from the per-action table of Slice 6; the other two exist only for events read from the audit store | yes, 2026-12-17 |
+| 4 | 6 | Two new messages | Six: also `AuditFilterInvalid`, `AuditQueryInvalid`, `AuditRangeInvalid` and `AuditCursorInvalid` | Each refusal says what to correct | yes, 2026-12-17 |
+| 4 | 6 | 422 for a bad cursor, range or filter value | Also for a query that cannot be read whole: broken encoding, `;`, a parameter given twice | A filter with broken encoding was dropped without a word and everyone's events came back | yes, 2026-12-17 |
+| 4 | 6 | `auditNames` looks up local accounts through `People.ByID` | It asks the store's `People` | The gateway's `People` interface has no `ByID` | yes, 2026-12-17 |
