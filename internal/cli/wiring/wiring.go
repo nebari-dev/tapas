@@ -476,11 +476,29 @@ func AgentModel(ctx context.Context, c config.AICfg, live *aisettings.Live, mem 
 	p := &agentproxy.Proxy{
 		Upstream: live.Upstream, MaxRequestBytes: c.Agent.MaxRequestBytes,
 		Memory: mem, Recall: cache, RecallTimeout: recallTimeout,
+		Limits: func(ctx context.Context) map[string]agentproxy.Limits { return providerLimits(ctx, live) },
 	}
 	if c.PersonMode() {
 		p.Calls = telemetry.NewModelCalls()
 	}
 	return p
+}
+
+// providerLimits is the token limits the provider in force lists for its
+// models; none while it cannot list them.
+func providerLimits(ctx context.Context, live *aisettings.Live) map[string]agentproxy.Limits {
+	list, err := live.ProviderModels(ctx)
+	if err != nil {
+		slog.Debug("the provider's model limits are unknown", "err", err)
+		return nil
+	}
+	out := make(map[string]agentproxy.Limits, len(list))
+	for _, m := range list {
+		if m.Context > 0 || m.MaxOutput > 0 {
+			out[m.ID] = agentproxy.Limits{Context: m.Context, MaxOutput: m.MaxOutput}
+		}
+	}
+	return out
 }
 
 // JobAccess is the only place the job reconciler's access rule is chosen:
