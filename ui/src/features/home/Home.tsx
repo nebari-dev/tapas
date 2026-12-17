@@ -1,100 +1,25 @@
-// Home: the person's daily brief. A header that greets them by first name
-// under an illustration for the time of day and the weekday, "Today" with the
-// day's workflow runs, new updates (what waits on the person) and their apps,
-// running ones first, then the most recently used. The chat app is left out of
-// them: pi has its own place. A person who may chat but has no chat app yet is
-// offered to create it. Meetings and the weather come later: they need data
-// the gateway does not serve yet.
-import { type ReactNode, useEffect, useState } from 'react'
-import { Link } from 'react-router'
-import type { Workspace } from '../../api'
-import { KindLogo } from '../../components/KindLogo'
-import { StatusIcon } from '../../components/Pill'
-import { useWorkspaces } from '../../lib/queries'
-import { usePicture } from '../apps/CardThumb'
-import { heldStep, openLink, pillStatus, stopNote } from '../apps/status'
+// Home: the person's first page, as blocks on a grid. Everyone starts with
+// the standard arrangement: the greeting, today, new updates and recent
+// apps. A person arranges their own: they move and resize the blocks, set
+// each one, add others (an app of theirs running in the page, their
+// workflows, shortcuts, a note, a box to ask pi) and remove what they do not
+// want. The arrangement is theirs alone, kept by the gateway (GET /api/home),
+// and Reset brings the standard one back.
+import { LayoutDashboard, RotateCcw } from 'lucide-react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { Button } from '../../components/Button'
+import { Confirm } from '../../components/Confirm'
 import { useStartChatInBackground } from '../chat/queries'
+import { blockType } from './blockTypes'
+import { BlockBody } from './blocks'
 import { ChatSetup } from './ChatSetup'
-import { Hero } from './Hero'
+import { AddBlock, BlockSettings, EditBar } from './Editor'
+import { Grid } from './grid/Grid'
+import { compact, remove } from './grid/layout'
+import { addable, fromSaved, type HomeBlock, sameLayout, standardLayout, toSaved, withNew } from './layout'
+import { useHome, useResetHome, useSaveHome } from './queries'
 import { nextHeroChange } from './scene'
-import { recentApps, usedLabel } from './recent'
-import { Today } from './Today'
-import { Updates } from './Updates'
-
-/** The app's picture when it has one that loads, framed like a screen; else its kind's logo. */
-function AppPicture({ app }: { app: Workspace }) {
-  const [url, fail] = usePicture(app.thumbnail)
-  return (
-    <div className={url ? 'home-tile-pic shot' : 'home-tile-pic'} aria-hidden="true">
-      {url ? (
-        <img className="home-tile-shot" src={url} alt="" loading="lazy" decoding="async" onError={fail} />
-      ) : (
-        <KindLogo kind={app.kind} big />
-      )}
-    </div>
-  )
-}
-
-/**
- * One recent app. A running app opens in a new tab. Any other app goes to its
- * page, where its state is explained and a stopped app can be started: a
- * click never starts one, since that takes a machine, and a refused start
- * shows its reason there. The tile shows the app's state, as its card on
- * Apps does, and why the platform stopped it.
- */
-function RecentApp({ app }: { app: Workspace }) {
-  const page = `/apps/${encodeURIComponent(app.name)}`
-  const name = app.displayName || app.name
-  const stopped = stopNote(app) ?? heldStep(app)?.title
-  const body: ReactNode = (
-    <>
-      <AppPicture app={app} />
-      <span className="home-tile-body">
-        <span className="home-tile-head">
-          <span className="home-tile-name">{name}</span>
-          <StatusIcon status={pillStatus(app.phase)} />
-        </span>
-        <span className="home-tile-meta">{usedLabel(app.lastActiveAt)}</span>
-        {stopped && <span className="home-tile-note">{stopped}</span>}
-      </span>
-    </>
-  )
-  const open = openLink(app)
-  if (open) {
-    return (
-      <a className="home-tile" href={open} target="_blank" rel="noopener" aria-label={`Open ${name} in a new tab`}>
-        {body}
-      </a>
-    )
-  }
-  return (
-    <Link className="home-tile" to={page} aria-label={app.phase === 'Stopped' ? `${name}, stopped` : undefined}>
-      {body}
-    </Link>
-  )
-}
-
-function RecentApps() {
-  const apps = useWorkspaces().data
-  if (!apps) return <div className="home-recent-grid" aria-busy="true" />
-  const recent = recentApps(apps)
-  if (recent.length === 0) {
-    return (
-      <p className="home-empty">
-        No apps yet. <Link to="/apps/new">Make your first app</Link>.
-      </p>
-    )
-  }
-  return (
-    <ul className="home-recent-grid">
-      {recent.map((app) => (
-        <li key={app.name}>
-          <RecentApp app={app} />
-        </li>
-      ))}
-    </ul>
-  )
-}
+import { useUpdates } from './Updates'
 
 /**
  * The time Home is drawn for. It moves on when the header's part of the day
@@ -112,27 +37,170 @@ function useNow(): Date {
   return now
 }
 
+const FREE = { minW: 1, minH: 1 }
+const nameOf = (b: HomeBlock) => blockType(b.type)?.name ?? 'Block'
+const limitsOf = (b: HomeBlock) => blockType(b.type)?.limits ?? FREE
+
+/** The layout being arranged, with every step taken, so each can be taken back. */
+interface Draft {
+  steps: HomeBlock[][]
+  at: number
+}
+
 export function Home() {
   // A stopped chat app starts now, so pi is ready and the conversations list.
   useStartChatInBackground(true)
   const now = useNow()
+  const home = useHome()
+  const save = useSaveHome()
+  const reset = useResetHome()
+  const saved = useMemo(() => (home.data?.layout ? fromSaved(home.data.layout) : standardLayout()), [home.data])
+
+  const [draft, setDraft] = useState<Draft>()
+  const [stacked, setStacked] = useState(false)
+  const [adding, setAdding] = useState(false)
+  const [setting, setSetting] = useState<string>()
+  const [fresh, setFresh] = useState<string>()
+  const [asking, setAsking] = useState(false)
+  const customize = useRef<HTMLButtonElement>(null)
+  // The block whose settings last made a step, while its dialog stays open.
+  const settingStep = useRef<string | undefined>(undefined)
+
+  const editing = draft !== undefined && !stacked
+  const blocks = draft ? draft.steps[draft.at] : saved
+  // With nothing waiting, New updates is left out and the blocks under it rise, as the section always has been.
+  // While Home is arranged it keeps its place, so it can be moved and set.
+  const quiet = useUpdates().length === 0
+  const drawn = useMemo(() => (editing || !quiet ? blocks : compact(blocks.filter((b) => b.type !== 'updates'))), [blocks, editing, quiet])
+  const change = useCallback((next: HomeBlock[]) => setDraft((d) => d && { steps: [...d.steps.slice(0, d.at + 1), next], at: d.at + 1 }), [])
+  // Typing in a block's settings is one step, however many letters it took.
+  const amend = useCallback((next: HomeBlock[]) => setDraft((d) => d && { steps: [...d.steps.slice(0, d.at), next], at: d.at }), [])
+  const leave = () => {
+    setDraft(undefined)
+    setAdding(false)
+    setSetting(undefined)
+    setFresh(undefined)
+    save.reset()
+    reset.reset()
+  }
+
+  const canUndo = !!draft && draft.at > 0
+  const canRedo = !!draft && draft.at < draft.steps.length - 1
+  const undo = useCallback(() => setDraft((d) => d && { ...d, at: Math.max(0, d.at - 1) }), [])
+  const redo = useCallback(() => setDraft((d) => d && { ...d, at: Math.min(d.steps.length - 1, d.at + 1) }), [])
+  const overlay = adding || setting !== undefined || asking
+  useEffect(() => {
+    if (!editing || overlay) return
+    const onKey = (e: KeyboardEvent) => {
+      if (!(e.metaKey || e.ctrlKey) || e.key.toLowerCase() !== 'z') return
+      const el = e.target as HTMLElement | null
+      if (el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.isContentEditable)) return
+      e.preventDefault()
+      if (e.shiftKey) redo()
+      else undo()
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [editing, overlay, undo, redo])
+
+  // Nothing is drawn until the layout is known, so the standard one never flashes before a person's own.
+  if (home.isPending) return <div className="home" aria-busy="true" />
+
+  const custom = home.data?.custom === true
+  const inSettings = blocks.find((b) => b.id === setting)
+  const def = inSettings && blockType(inSettings.type)
   return (
-    <div className="home">
-      <Hero now={now} />
-      <ChatSetup />
-      <Today now={now} />
-      <Updates />
-      <section className="home-apps home-sec" aria-labelledby="home-recent-h">
-        <div className="home-sec-head">
-          <h2 id="home-recent-h" className="home-sec-h">
-            Recent apps
-          </h2>
-          <Link className="home-all" to="/apps">
-            View all
-          </Link>
-        </div>
-        <RecentApps />
-      </section>
+    <div className={`home${editing ? ' arranging' : ''}`}>
+      {editing && (
+        <EditBar
+          canUndo={canUndo}
+          canRedo={canRedo}
+          canAdd={addable(blocks).length > 0}
+          custom={custom}
+          changed={!sameLayout(blocks, saved)}
+          saving={save.isPending}
+          error={save.isError ? save.error : undefined}
+          onUndo={undo}
+          onRedo={redo}
+          onAdd={() => setAdding(true)}
+          onReset={() => setAsking(true)}
+          onCancel={leave}
+          onSave={() => save.mutate(toSaved(blocks), { onSuccess: leave })}
+        />
+      )}
+      {!editing && <ChatSetup />}
+      <Grid
+        blocks={drawn}
+        editing={editing}
+        nameOf={nameOf}
+        limitsOf={limitsOf}
+        fresh={fresh}
+        onStacked={setStacked}
+        onChange={change}
+        onSettings={setSetting}
+        onRemove={(id) => change(remove(blocks, id))}
+        render={(block) => <BlockBody block={block} now={now} embed={home.data?.embedApps === true} editing={editing} />}
+      />
+      {!editing && !stacked && (
+        <footer className="home-tools">
+          <Button ref={customize} size="sm" variant="ghost" icon={LayoutDashboard} onClick={() => setDraft({ steps: [saved], at: 0 })}>
+            Customize
+          </Button>
+        </footer>
+      )}
+      {editing && adding && (
+        <AddBlock
+          types={addable(blocks)}
+          onClose={() => setAdding(false)}
+          onAdd={(type) => {
+            const next = withNew(blocks, type)
+            setAdding(false)
+            if (!next) return
+            change(next.blocks)
+            setFresh(next.id)
+          }}
+        />
+      )}
+      {editing && inSettings && def && (
+        <BlockSettings
+          def={def}
+          settings={inSettings.settings}
+          onClose={() => {
+            setSetting(undefined)
+            settingStep.current = undefined
+          }}
+          onChange={(settings) => {
+            const next = blocks.map((b) => (b.id === inSettings.id ? { ...b, settings } : b))
+            // The first change in an open dialog is a new step; the rest amend it.
+            if (settingStep.current === inSettings.id) amend(next)
+            else change(next)
+            settingStep.current = inSettings.id
+          }}
+        />
+      )}
+      {asking && (
+        <Confirm
+          title="Reset Home to the default?"
+          body="Your arrangement is removed and the standard Home comes back. Your apps, workflows and files are not touched."
+          confirm="Reset"
+          icon={RotateCcw}
+          danger
+          busy={reset.isPending}
+          error={reset.isError ? reset.error : undefined}
+          onConfirm={() =>
+            reset.mutate(undefined, {
+              onSuccess: () => {
+                setAsking(false)
+                leave()
+              },
+            })
+          }
+          onCancel={() => {
+            setAsking(false)
+            reset.reset()
+          }}
+        />
+      )}
     </div>
   )
 }

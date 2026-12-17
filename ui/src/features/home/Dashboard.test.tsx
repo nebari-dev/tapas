@@ -1,0 +1,228 @@
+import { fireEvent, screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import type { HomeBlock, HomeLayout, Workspace } from '../../api'
+import { mockApi, renderApp } from '../../test/api'
+import { allReady, me, ws } from '../../test/fixtures'
+
+const view = (blocks?: HomeBlock[], embedApps = false) => ({ custom: !!blocks, rev: blocks ? 1 : 0, embedApps, ...(blocks ? { layout: { version: 1, blocks } } : {}) })
+
+function api(home: unknown, more: Record<string, unknown> = {}, apps: Workspace[] = []) {
+  return mockApi({
+    'GET /api/me': { body: me },
+    'GET /api/jobs': { body: { items: [] } },
+    'GET /api/workspaces': { body: { items: apps } },
+    'GET /api/shared': { body: { items: [] } },
+    'GET /api/storage': { body: { notices: [] } },
+    'GET /api/chat/status': { body: { enabled: false } },
+    'GET /api/home': home as object,
+    ...(more as object),
+  })
+}
+
+const note = (over: Partial<HomeBlock> = {}): HomeBlock => ({ id: 'note', type: 'note', x: 0, y: 0, w: 4, h: 4, settings: { title: 'Week 51', text: 'Ship the dashboard. See https://example.org/plan now.' }, ...over })
+
+/** The grid measures its own width; jsdom lays nothing out, so the tests say how wide the page is. */
+function pageWidth(px: number) {
+  Object.defineProperty(HTMLElement.prototype, 'clientWidth', { configurable: true, get: () => px })
+}
+
+const saved = (api: ReturnType<typeof mockApi>) => api.calls.filter((c) => c.method === 'PUT' && c.path === '/api/home').at(-1)?.body as HomeLayout
+
+async function customize() {
+  await userEvent.click(await screen.findByRole('button', { name: 'Customize' }))
+  return screen.getByRole('toolbar', { name: 'Arrange Home' })
+}
+
+describe('Home as blocks', () => {
+  beforeEach(() => pageWidth(1200))
+  afterEach(() => {
+    delete (HTMLElement.prototype as { clientWidth?: number }).clientWidth
+  })
+
+  it('draws the standard blocks when the person saved no layout', async () => {
+    api({ body: view() })
+    renderApp('/')
+    expect(await screen.findByRole('region', { name: 'Recent apps' })).toBeTruthy()
+    expect(screen.getByRole('region', { name: 'Today' })).toBeTruthy()
+    expect(screen.getByRole('heading', { level: 1 })).toBeTruthy()
+  })
+
+  it('draws the standard blocks when the layout cannot be read', async () => {
+    api({ status: 500, body: { title: 'The server failed.' } })
+    renderApp('/')
+    expect(await screen.findByRole('region', { name: 'Recent apps' })).toBeTruthy()
+  })
+
+  it("draws the person's own layout, and only the blocks in it", async () => {
+    api({ body: view([note()]) })
+    renderApp('/')
+    const block = await screen.findByRole('region', { name: 'Week 51' })
+    expect(within(block).getByRole('link', { name: 'https://example.org/plan' }).getAttribute('target')).toBe('_blank')
+    expect(screen.queryByRole('region', { name: 'Recent apps' })).toBeNull()
+  })
+
+  it('keeps a block of a type it does not know, and saves it as it was', async () => {
+    const calls = api({ body: view([note(), { id: 'x', type: 'from-the-future', x: 0, y: 4, w: 6, h: 3, settings: { depth: 3 } }]) }, { 'PUT /api/home': { body: view([note()]) } })
+    renderApp('/')
+    expect(await screen.findByRole('region', { name: 'Block not available' })).toBeTruthy()
+    await customize()
+    await userEvent.click(screen.getByRole('button', { name: 'Remove Note' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(saved(calls)).toBeTruthy())
+    expect(saved(calls).blocks).toEqual([{ id: 'x', type: 'from-the-future', x: 0, y: 0, w: 6, h: 3, settings: { depth: 3 } }])
+  })
+
+  it('adds a block under the others and saves the layout', async () => {
+    const calls = api({ body: view() }, { 'PUT /api/home': { body: view([note()]) } })
+    renderApp('/')
+    const bar = await customize()
+    expect((within(bar).getByRole('button', { name: 'Save' }) as HTMLButtonElement).disabled).toBe(true)
+    await userEvent.click(within(bar).getByRole('button', { name: 'Add block' }))
+    const dialog = await screen.findByRole('dialog', { name: 'Add a block' })
+    // Home holds one greeting; a note can be added any number of times.
+    expect(within(dialog).queryByRole('button', { name: /^Greeting/ })).toBeNull()
+    await userEvent.click(within(dialog).getByRole('button', { name: /^Note/ }))
+    await userEvent.click(within(bar).getByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(saved(calls)).toBeTruthy())
+    const { version, blocks } = saved(calls)
+    expect(version).toBe(1)
+    expect(blocks.map((b) => b.type)).toEqual(['hero', 'today', 'updates', 'recent-apps', 'note'])
+    const added = blocks[4]
+    expect(added.y).toBe(Math.max(...blocks.slice(0, 4).map((b) => b.y + b.h)))
+    // Saved: the bar is gone and Home is live again.
+    await waitFor(() => expect(screen.queryByRole('toolbar', { name: 'Arrange Home' })).toBeNull())
+  })
+
+  it('moves and resizes a block with the keyboard, and takes a step back with Undo', async () => {
+    const calls = api({ body: view([note(), note({ id: 'note-2', y: 4, settings: { title: 'Second', text: '' } })]) }, { 'PUT /api/home': { body: view([note()]) } })
+    renderApp('/')
+    const bar = await customize()
+    const first = screen.getAllByRole('button', { name: 'Move Note' })[0]
+    first.focus()
+    fireEvent.keyDown(first, { key: 'ArrowRight' })
+    fireEvent.keyDown(first, { key: 'ArrowRight', shiftKey: true })
+    fireEvent.keyDown(first, { key: 'ArrowDown', shiftKey: true })
+    expect(document.querySelector('.home-grid [role="status"]')?.textContent).toBe('Note: column 2, row 1, 5 wide, 5 tall.')
+    await userEvent.click(within(bar).getByRole('button', { name: 'Undo' }))
+    await userEvent.click(within(bar).getByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(saved(calls)).toBeTruthy())
+    const byId = Object.fromEntries(saved(calls).blocks.map((b) => [b.id, b]))
+    expect(byId.note).toMatchObject({ x: 1, y: 0, w: 5, h: 4 })
+    // The block under it keeps clear of it.
+    expect(byId['note-2'].y).toBe(4)
+  })
+
+  it("changes a block's settings, shown at once and saved with the layout", async () => {
+    const calls = api({ body: view([note()]) }, { 'PUT /api/home': { body: view([note()]) } })
+    renderApp('/')
+    await customize()
+    await userEvent.click(screen.getByRole('button', { name: 'Note settings' }))
+    const dialog = await screen.findByRole('dialog', { name: 'Note' })
+    const title = within(dialog).getByLabelText('Title')
+    await userEvent.clear(title)
+    await userEvent.type(title, 'Offsite')
+    expect(screen.getByRole('region', { name: 'Offsite', hidden: true })).toBeTruthy()
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Done' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(saved(calls)).toBeTruthy())
+    expect(saved(calls).blocks[0].settings).toMatchObject({ title: 'Offsite' })
+  })
+
+  it('shows a setting only while the one it depends on calls for it', async () => {
+    api({ body: view() })
+    renderApp('/')
+    await customize()
+    await userEvent.click(screen.getByRole('button', { name: 'Greeting settings' }))
+    const dialog = await screen.findByRole('dialog', { name: 'Greeting' })
+    expect(within(dialog).getByText('Graphic')).toBeTruthy()
+    expect(within(dialog).queryByText('Drawing')).toBeNull()
+    expect(within(dialog).queryByText('Image')).toBeNull()
+  })
+
+  it('leaves the saved layout alone on Cancel', async () => {
+    const calls = api({ body: view([note()]) })
+    renderApp('/')
+    const bar = await customize()
+    await userEvent.click(screen.getByRole('button', { name: 'Remove Note' }))
+    expect(screen.queryByRole('region', { name: 'Week 51', hidden: true })).toBeNull()
+    await userEvent.click(within(bar).getByRole('button', { name: 'Cancel' }))
+    expect(await screen.findByRole('region', { name: 'Week 51' })).toBeTruthy()
+    expect(calls.count('PUT', '/api/home')).toBe(0)
+  })
+
+  it('resets to the standard Home after asking', async () => {
+    const calls = api([{ body: view([note()]) }, { body: view() }], { 'DELETE /api/home': { status: 204 } })
+    renderApp('/')
+    const bar = await customize()
+    await userEvent.click(within(bar).getByRole('button', { name: 'Reset to default' }))
+    expect(calls.count('DELETE', '/api/home')).toBe(0)
+    await userEvent.click(await screen.findByRole('button', { name: 'Reset' }))
+    expect(await screen.findByRole('region', { name: 'Recent apps' })).toBeTruthy()
+    expect(calls.count('DELETE', '/api/home')).toBe(1)
+    expect(screen.queryByRole('region', { name: 'Week 51' })).toBeNull()
+  })
+
+  it('says why a layout was not saved, and keeps it to try again', async () => {
+    api({ body: view([note()]) }, { 'PUT /api/home': { status: 422, body: { title: 'That layout does not fit the grid.' } } })
+    renderApp('/')
+    const bar = await customize()
+    await userEvent.click(screen.getByRole('button', { name: 'Remove Note' }))
+    await userEvent.click(within(bar).getByRole('button', { name: 'Save' }))
+    expect(await within(bar).findByText('That layout does not fit the grid.')).toBeTruthy()
+  })
+
+  describe('an app block', () => {
+    const sales = ws('sales', 'Sales dashboard', 'Running', allReady(), { url: 'https://sales.apps.example.org/' })
+    const block: HomeBlock = { id: 'app', type: 'app', x: 0, y: 0, w: 6, h: 10, settings: { app: 'sales', title: true } }
+
+    it('frames the app where every app has an address of its own, unable to move the page', async () => {
+      api({ body: view([block], true) }, {}, [sales])
+      renderApp('/')
+      const frame = (await screen.findByTitle('Sales dashboard')) as HTMLIFrameElement
+      expect(frame.tagName).toBe('IFRAME')
+      expect(frame.getAttribute('src')).toBe('https://sales.apps.example.org/')
+      expect(frame.getAttribute('referrerpolicy')).toBe('origin')
+      const sandbox = frame.getAttribute('sandbox') ?? ''
+      expect(sandbox).toContain('allow-scripts')
+      expect(sandbox).not.toContain('allow-top-navigation')
+      expect(screen.getByRole('link', { name: 'Open Sales dashboard in a new tab' }).getAttribute('href')).toBe('https://sales.apps.example.org/')
+    })
+
+    it('links to the app, in no frame, where apps share an address', async () => {
+      api({ body: view([block], false) }, {}, [sales])
+      renderApp('/')
+      const region = await screen.findByRole('region', { name: 'Sales dashboard' })
+      expect(await within(region).findByRole('link', { name: 'Open' })).toBeTruthy()
+      expect(document.querySelector('iframe')).toBeNull()
+    })
+
+    it('starts nothing by itself: a stopped app says so and offers Start', async () => {
+      const calls = api({ body: view([block], true) }, { 'POST /api/workspaces/sales/start': { body: { ...sales, phase: 'Starting' } } }, [{ ...sales, phase: 'Stopped' }])
+      renderApp('/')
+      const region = await screen.findByRole('region', { name: 'Sales dashboard' })
+      expect(await within(region).findByText('Sales dashboard is stopped.')).toBeTruthy()
+      expect(document.querySelector('iframe')).toBeNull()
+      expect(calls.count('POST', '/api/workspaces/sales/start')).toBe(0)
+      await userEvent.click(within(region).getByRole('button', { name: 'Start' }))
+      await waitFor(() => expect(calls.count('POST', '/api/workspaces/sales/start')).toBe(1))
+    })
+
+    it('shows no frame while Home is arranged', async () => {
+      api({ body: view([block], true) }, {}, [sales])
+      renderApp('/')
+      await screen.findByTitle('Sales dashboard')
+      await customize()
+      expect(document.querySelector('iframe')).toBeNull()
+    })
+  })
+
+  it('stacks the blocks on a narrow page, where Home is not arranged', async () => {
+    pageWidth(600)
+    api({ body: view([note({ y: 5 }), note({ id: 'top', y: 0, settings: { title: 'Top', text: 'x' } })]) })
+    renderApp('/')
+    await screen.findByRole('region', { name: 'Week 51' })
+    expect(screen.getAllByRole('region').map((r) => r.getAttribute('aria-label')).filter(Boolean)).toEqual(['Top', 'Week 51'])
+    expect(screen.queryByRole('button', { name: 'Customize' })).toBeNull()
+  })
+})

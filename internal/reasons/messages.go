@@ -71,6 +71,7 @@ const (
 	MsgFolderNotFound        MessageCode = "FolderNotFound"
 	MsgFolderListFailed      MessageCode = "FolderListFailed"
 	MsgFileNotFound          MessageCode = "FileNotFound"
+	MsgHomeLayoutInvalid     MessageCode = "HomeLayoutInvalid"
 	// Saving a file from the editor (PUT /api/files/raw).
 	MsgFileChanged        MessageCode = "FileChanged"
 	MsgFileExists         MessageCode = "FileExists"
@@ -593,6 +594,7 @@ var messages = map[MessageCode]string{
 	MsgFolderNotFound:            "That folder does not exist",
 	MsgFolderListFailed:          "Your home folder could not be listed",
 	MsgFileNotFound:              "That file does not exist",
+	MsgHomeLayoutInvalid:         "This layout cannot be saved: two blocks share a name, a block reaches past the last column, or a block's settings are too long.",
 	MsgFileChanged:               "This file changed since you opened it. Reload it to see the new version, then make your edit again.",
 	MsgFileExists:                "A file or folder of that name is already here. Pick another name.",
 	MsgFileNotText:               "Only text files can be edited here.",

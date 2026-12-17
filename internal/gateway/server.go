@@ -52,6 +52,7 @@ import (
 	"github.com/nebari-dev/javo/internal/gateway/clusterview"
 	gwconnectors "github.com/nebari-dev/javo/internal/gateway/connectors"
 	"github.com/nebari-dev/javo/internal/gateway/environments"
+	"github.com/nebari-dev/javo/internal/gateway/home"
 	"github.com/nebari-dev/javo/internal/gateway/hooks"
 	"github.com/nebari-dev/javo/internal/gateway/jobs"
 	"github.com/nebari-dev/javo/internal/gateway/memories"
@@ -446,6 +447,7 @@ func NewServer(cfg Config) *Server {
 	})
 	ws.Register(api)
 	(&secrets.API{DB: cfg.Store, Roles: cfg.Roles}).Register(api)
+	(&home.API{Layouts: cfg.Store.HomeLayouts(), EmbedApps: home.EmbedSource(cfg.URLs, cfg.Exposure) != ""}).Register(api)
 	if cfg.Memories != nil {
 		cfg.Memories.Register(api)
 	} else {
@@ -554,7 +556,7 @@ func NewServer(cfg Config) *Server {
 		ui = http.Dir(cfg.UIDir)
 	}
 	if ui != nil {
-		mux.Handle("/", uiHandler(ui, cfg.Branding.ImageOrigins()))
+		mux.Handle("/", uiHandler(ui, cfg.Branding.ImageOrigins(), home.EmbedSource(cfg.URLs, cfg.Exposure)))
 	}
 	// App requests on the UI host (/u/) carry the app's own uploads; only
 	// the platform's routes get the body deadline.

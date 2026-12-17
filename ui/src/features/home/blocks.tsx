@@ -1,0 +1,413 @@
+// What each of Home's blocks draws. The block's type says which, and its
+// settings how (blockTypes.ts). Every block is the web UI's own and is drawn
+// here, in the page; only the app block shows something from elsewhere, an
+// app in a frame.
+import { ArrowUpRight, ExternalLink, FolderOpen, MessageSquare, Play, Plus, RotateCw, ShieldCheck, Terminal, Workflow, type LucideIcon } from 'lucide-react'
+import { type CSSProperties, type FormEvent, type ReactNode, useState } from 'react'
+import { Link, useNavigate } from 'react-router'
+import type { Workspace } from '../../api'
+import { Button } from '../../components/Button'
+import { KindLogo } from '../../components/KindLogo'
+import { StatusIcon } from '../../components/Pill'
+import { problemText } from '../../lib/http'
+import { useShared, useStartStop, useWorkspaces } from '../../lib/queries'
+import { usePicture } from '../apps/CardThumb'
+import { heldStep, openLink, pillStatus, stopNote } from '../apps/status'
+import { useChatStatus } from '../chat/queries'
+import { chatWithPrompt } from '../chat/shell'
+import { isRunning, useJobs } from '../jobs/queries'
+import { jobSchedule } from '../jobs/WorkflowCard'
+import { blockType, settingsOf, type Settings } from './blockTypes'
+import { Hero, type HeroGraphic } from './Hero'
+import type { HomeBlock } from './layout'
+import { recentApps, usedLabel } from './recent'
+import { Today, type TodayLayout } from './Today'
+import { Updates } from './Updates'
+
+/** What a block is drawn with besides its settings. */
+export interface BlockContext {
+  now: Date
+  /** Whether an app block may show its app in a frame (HomeView.embedApps). */
+  embed: boolean
+  /** Whether Home is being arranged: blocks draw, but nothing in them is live. */
+  editing: boolean
+}
+
+/** The app's picture when it has one that loads, framed like a screen; else its kind's logo. */
+function AppPicture({ app }: { app: Pick<Workspace, 'thumbnail' | 'kind'> }) {
+  const [url, fail] = usePicture(app.thumbnail)
+  return (
+    <div className={url ? 'home-tile-pic shot' : 'home-tile-pic'} aria-hidden="true">
+      {url ? <img className="home-tile-shot" src={url} alt="" loading="lazy" decoding="async" onError={fail} /> : <KindLogo kind={app.kind} big />}
+    </div>
+  )
+}
+
+/**
+ * One recent app. A running app opens in a new tab. Any other app goes to its
+ * page, where its state is explained and a stopped app can be started: a
+ * click never starts one, since that takes a machine, and a refused start
+ * shows its reason there. The tile shows the app's state, as its card on
+ * Apps does, and why the platform stopped it.
+ */
+function RecentApp({ app }: { app: Workspace }) {
+  const page = `/apps/${encodeURIComponent(app.name)}`
+  const name = app.displayName || app.name
+  const stopped = stopNote(app) ?? heldStep(app)?.title
+  const body: ReactNode = (
+    <>
+      <AppPicture app={app} />
+      <span className="home-tile-body">
+        <span className="home-tile-head">
+          <span className="home-tile-name">{name}</span>
+          <StatusIcon status={pillStatus(app.phase)} />
+        </span>
+        <span className="home-tile-meta">{usedLabel(app.lastActiveAt)}</span>
+        {stopped && <span className="home-tile-note">{stopped}</span>}
+      </span>
+    </>
+  )
+  const open = openLink(app)
+  if (open) {
+    return (
+      <a className="home-tile" href={open} target="_blank" rel="noopener" aria-label={`Open ${name} in a new tab`}>
+        {body}
+      </a>
+    )
+  }
+  return (
+    <Link className="home-tile" to={page} aria-label={app.phase === 'Stopped' ? `${name}, stopped` : undefined}>
+      {body}
+    </Link>
+  )
+}
+
+function RecentApps({ perRow, rows }: { perRow: number; rows: number }) {
+  const apps = useWorkspaces().data
+  const cols = { '--recent-cols': perRow } as CSSProperties
+  let body: ReactNode
+  if (!apps) body = <div className="home-recent-grid" aria-busy="true" style={cols} />
+  else {
+    const recent = recentApps(apps, perRow * rows)
+    body =
+      recent.length === 0 ? (
+        <p className="home-empty">
+          No apps yet. <Link to="/apps/new">Make your first app</Link>.
+        </p>
+      ) : (
+        <ul className="home-recent-grid" style={cols}>
+          {recent.map((app) => (
+            <li key={app.name}>
+              <RecentApp app={app} />
+            </li>
+          ))}
+        </ul>
+      )
+  }
+  return (
+    <section className="home-apps home-sec" aria-labelledby="home-recent-h">
+      <div className="home-sec-head">
+        <h2 id="home-recent-h" className="home-sec-h">
+          Recent apps
+        </h2>
+        <Link className="home-all" to="/apps">
+          View all
+        </Link>
+      </div>
+      {body}
+    </section>
+  )
+}
+
+/** A block with a title of its own over what it holds. */
+function Titled({ title, action, children, label }: { title: string; action?: ReactNode; children: ReactNode; label?: string }) {
+  return (
+    <section className="home-sec home-block-sec" aria-label={label ?? title}>
+      <div className="home-sec-head">
+        <h2 className="home-sec-h">{title}</h2>
+        {action}
+      </div>
+      {children}
+    </section>
+  )
+}
+
+/** The app a block names: one of the person's own, or one shared with them. */
+function useBlockApp(name: string) {
+  const mine = useWorkspaces()
+  const shared = useShared()
+  const own = mine.data?.find((a) => a.name === name)
+  const other = own ? undefined : shared.data?.items?.find((a) => `${a.owner.id}/${a.name}` === name)
+  return { own, other, loading: mine.isPending || (!own && shared.isPending) }
+}
+
+/** What an app block says in place of the app, with one thing to do about it. */
+function AppNotice({ app, children, action }: { app?: Pick<Workspace, 'thumbnail' | 'kind'>; children: ReactNode; action?: ReactNode }) {
+  return (
+    <div className="home-app-notice">
+      {app && <AppPicture app={app} />}
+      <p>{children}</p>
+      {action}
+    </div>
+  )
+}
+
+/**
+ * An app inside Home. The app runs in a frame on its own address, where the
+ * gateway serves each app on one (embed): a page of the app then shares no
+ * origin with the web UI or with another app, and the frame cannot move this
+ * page elsewhere. Where apps share an address the block links to the app
+ * instead. An app that is not running says so, and the person's own can be
+ * started here; nothing starts by itself.
+ */
+function AppBlock({ settings, embed, editing }: { settings: Settings; embed: boolean; editing: boolean }) {
+  const name = String(settings.app)
+  const { own, other, loading } = useBlockApp(name)
+  const app = own ?? other
+  const act = useStartStop(own?.name ?? '')
+  const [loads, setLoads] = useState(0)
+  const title = app?.displayName || app?.name || 'App'
+  const running = app?.phase === 'Running' && !!app.url
+  let body: ReactNode
+  if (!name) body = <AppNotice>Choose an app in this block's settings.</AppNotice>
+  else if (loading) body = <div className="home-app-frame" aria-busy="true" />
+  else if (!app) body = <AppNotice>This app is gone, or is no longer shared with you. Choose another in this block's settings.</AppNotice>
+  else if (!running) {
+    body = (
+      <AppNotice
+        app={app}
+        action={
+          own?.phase === 'Stopped' ? (
+            <Button size="sm" variant="primary" icon={Play} disabled={act.isPending || editing} onClick={() => act.mutate('start')}>
+              Start
+            </Button>
+          ) : own ? (
+            <Link className="btn sm" to={`/apps/${encodeURIComponent(own.name)}`}>
+              View app
+            </Link>
+          ) : undefined
+        }
+      >
+        {app.phase === 'Stopped' ? `${title} is stopped.` : app.phase === 'Failed' ? `${title} did not start.` : `${title} is starting…`}
+        {act.isError && <span className="errmsg"> {problemText(act.error)}</span>}
+      </AppNotice>
+    )
+  } else if (!embed) {
+    body = (
+      <AppNotice
+        app={app}
+        action={
+          <a className="btn sm primary" href={app.url} target="_blank" rel="noopener">
+            <ExternalLink size={16} aria-hidden="true" />
+            Open
+          </a>
+        }
+      >
+        {title} opens in its own tab. Apps show inside Home where each app has an address of its own, which an administrator sets.
+      </AppNotice>
+    )
+  } else if (editing) body = <AppNotice app={app}>{title} shows here when you are done arranging.</AppNotice>
+  else {
+    body = (
+      <iframe
+        key={loads}
+        className="home-app-frame"
+        title={title}
+        src={app.url}
+        loading="lazy"
+        // The app's own origin, with its scripts, forms and downloads, and no way to move this page.
+        sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox allow-downloads allow-modals"
+        // The gateway lets the web UI frame an app by this page's origin; the web UI sends no Referer to other origins unless asked.
+        referrerPolicy="origin"
+        allow="clipboard-write; fullscreen"
+      />
+    )
+  }
+  return (
+    <section className={`home-app${settings.title ? '' : ' bare'}`} aria-label={title}>
+      {settings.title && (
+        <header className="home-app-bar">
+          {app && <KindLogo kind={app.kind} />}
+          <h2 className="home-app-name">{title}</h2>
+          {running && embed && !editing && (
+            <button type="button" className="icon-btn sm" aria-label={`Reload ${title}`} title="Reload" onClick={() => setLoads((n) => n + 1)}>
+              <RotateCw size={14} aria-hidden="true" />
+            </button>
+          )}
+          {running && (
+            <a className="icon-btn sm" href={app.url} target="_blank" rel="noopener" aria-label={`Open ${title} in a new tab`} title="Open in a new tab">
+              <ArrowUpRight size={14} aria-hidden="true" />
+            </a>
+          )}
+        </header>
+      )}
+      {body}
+    </section>
+  )
+}
+
+function WorkflowsBlock({ settings }: { settings: Settings }) {
+  const jobs = useJobs().data
+  const shown = (jobs ?? [])
+    .filter((j) => (settings.show === 'failed' ? !!j.problem : settings.show === 'scheduled' ? !!j.schedule : true))
+    // What needs a look first, then what runs now.
+    .sort((a, b) => Number(!!b.problem) - Number(!!a.problem) || Number(isRunning(b.lastRun)) - Number(isRunning(a.lastRun)))
+    .slice(0, Number(settings.count))
+  return (
+    <Titled
+      title="Workflows"
+      action={
+        <Link className="home-all" to="/jobs">
+          View all
+        </Link>
+      }
+    >
+      {!jobs ? (
+        <div className="home-list" aria-busy="true" />
+      ) : shown.length === 0 ? (
+        <p className="home-empty">{settings.show === 'failed' ? 'No workflow needs a look.' : 'No workflows yet.'}</p>
+      ) : (
+        <ul className="home-list">
+          {shown.map((j) => (
+            <li key={j.name}>
+              <Link className="home-row" to={`/jobs/${encodeURIComponent(j.name)}`}>
+                <span className="home-row-name">{j.displayName || j.name}</span>
+                <span className="home-row-meta">{jobSchedule(j)}</span>
+                {j.problem ? <span className="today-row-pill">Failed</span> : isRunning(j.lastRun) ? <span className="today-row-status">Running</span> : null}
+              </Link>
+            </li>
+          ))}
+        </ul>
+      )}
+    </Titled>
+  )
+}
+
+const SHORTCUTS: { key: string; label: string; to: string; icon: LucideIcon; chat?: boolean }[] = [
+  { key: 'newApp', label: 'New app', to: '/apps/new', icon: Plus },
+  { key: 'newWorkflow', label: 'New workflow', to: '/jobs/new', icon: Workflow },
+  { key: 'chat', label: 'New chat', to: '/chat', icon: MessageSquare, chat: true },
+  { key: 'files', label: 'Files', to: '/files', icon: FolderOpen },
+  { key: 'approvals', label: 'Approvals', to: '/approvals', icon: ShieldCheck },
+  { key: 'terminal', label: 'Terminal', to: '/terminal', icon: Terminal },
+]
+
+function ShortcutsBlock({ settings }: { settings: Settings }) {
+  const chat = useChatStatus().data?.enabled === true
+  const shown = SHORTCUTS.filter((s) => settings[s.key] && (!s.chat || chat))
+  return (
+    <Titled title="Shortcuts">
+      {shown.length === 0 ? (
+        <p className="home-empty">Turn shortcuts on in this block's settings.</p>
+      ) : (
+        <ul className="home-shortcuts">
+          {shown.map(({ key, label, to, icon: Icon }) => (
+            <li key={key}>
+              <Link className="home-shortcut" to={to}>
+                <Icon size={18} aria-hidden="true" />
+                {label}
+              </Link>
+            </li>
+          ))}
+        </ul>
+      )}
+    </Titled>
+  )
+}
+
+/** A box that takes a first message to the chat, where it is sent. */
+function AskBlock({ settings }: { settings: Settings }) {
+  const chat = useChatStatus().data
+  const navigate = useNavigate()
+  const [text, setText] = useState('')
+  const title = String(settings.title) || 'Ask pi'
+  const submit = (e: FormEvent) => {
+    e.preventDefault()
+    void navigate(text.trim() ? chatWithPrompt(text.trim()) : '/chat')
+  }
+  return (
+    <Titled title={title}>
+      {chat && !chat.enabled ? (
+        <p className="home-empty">The chat is not turned on here.</p>
+      ) : (
+        <form className="home-ask" onSubmit={submit}>
+          <textarea
+            className="input home-ask-box"
+            aria-label={title}
+            placeholder={String(settings.placeholder)}
+            value={text}
+            onChange={(e) => setText(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) submit(e)
+            }}
+          />
+          <Button type="submit" size="sm" variant="primary" icon={MessageSquare}>
+            Open in chat
+          </Button>
+        </form>
+      )}
+    </Titled>
+  )
+}
+
+const ADDRESS = /(https?:\/\/[^\s<>"']+[^\s<>"'.,;:!?)\]])/g
+
+/** The person's own lines, as text. An address in them is a link that opens in a new tab. */
+function NoteBlock({ settings }: { settings: Settings }) {
+  const text = String(settings.text)
+  return (
+    <Titled title={String(settings.title) || 'Note'}>
+      {text.trim() === '' ? (
+        <p className="home-empty">Write this note in the block's settings.</p>
+      ) : (
+        <p className="home-note">
+          {text.split(ADDRESS).map((part, i) =>
+            i % 2 === 1 ? (
+              <a key={i} href={part} target="_blank" rel="noopener noreferrer">
+                {part}
+              </a>
+            ) : (
+              part
+            ),
+          )}
+        </p>
+      )}
+    </Titled>
+  )
+}
+
+/** What a block draws. A type this web UI does not know says so, and keeps its place. */
+export function BlockBody({ block, now, embed, editing }: { block: HomeBlock } & BlockContext) {
+  const def = blockType(block.type)
+  if (!def) {
+    return (
+      <Titled title="Block not available" label="Block not available">
+        <p className="home-empty">This block was made by a newer version of Tapas. It is kept, and shows again after an update.</p>
+      </Titled>
+    )
+  }
+  const s = settingsOf(def, block.settings)
+  switch (block.type) {
+    case 'hero':
+      return <Hero now={now} animate={s.animate === true && !editing} graphic={s.graphic as HeroGraphic} scene={String(s.scene)} image={String(s.image)} />
+    case 'today':
+      return <Today now={now} layout={s.layout as TodayLayout} week={s.week === true} />
+    case 'updates':
+      // Home leaves the block out while nothing waits (Home.tsx); arranging, it holds its place and says so.
+      return <Updates count={Number(s.count)} columns={Number(s.columns)} empty={editing ? 'Nothing waits on you. This block shows when something does.' : undefined} />
+    case 'recent-apps':
+      return <RecentApps perRow={Number(s.perRow)} rows={Number(s.rows)} />
+    case 'app':
+      return <AppBlock settings={s} embed={embed} editing={editing} />
+    case 'workflows':
+      return <WorkflowsBlock settings={s} />
+    case 'shortcuts':
+      return <ShortcutsBlock settings={s} />
+    case 'ask':
+      return <AskBlock settings={s} />
+    case 'note':
+      return <NoteBlock settings={s} />
+    default:
+      return null
+  }
+}

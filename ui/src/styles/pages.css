@@ -969,7 +969,7 @@ form[aria-label="Chat models"]{display:grid;gap:16px}
 /* Home: the daily brief. The animated mark and the greeting with the date,
  * then the person's recent apps. Sizes follow the Intelligence Hub "Sidebar
  * expanded" Home frame. */
-.home{padding-top:16px;display:flex;flex-direction:column;gap:88px}
+.home{padding-top:16px;display:flex;flex-direction:column;gap:24px}
 /* Home's header: a card in the ground of its part of the day, the words on the left and the day's brushed illustration bleeding off the right.
    The evening's ground is navy in both themes, so its words take the light colours there. */
 .hero{--hero-bg:var(--hero-morning);position:relative;display:flex;align-items:center;min-height:312px;overflow:hidden;border:1px solid var(--border-subtle);border-radius:var(--radius-xl);background:var(--hero-bg)}
@@ -1056,7 +1056,8 @@ form[aria-label="Chat models"]{display:grid;gap:16px}
 .today-skeleton-meta{width:96px;height:12px;margin:2px 0}
 .today-skeleton-line{height:14px;margin:5px 0}
 @media (prefers-reduced-motion:reduce){.today-skeleton,.today-skeleton .today-list,.today-skeleton-pane{animation:none}}
-.updates-list{list-style:none;margin:0;padding:12px 0 0;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:24px 40px}
+.updates-list{list-style:none;margin:0;padding:12px 0 0;display:grid;grid-template-columns:repeat(var(--updates-cols,3),minmax(0,1fr));gap:24px 40px}
+.updates-list[hidden]{display:none}
 .update{display:flex;gap:16px;min-width:0}
 .update-num{flex:none;font-size:var(--fs-3xs);line-height:16px;color:var(--text-3)}
 .update-main{flex:1;min-width:0;display:flex;flex-direction:column;align-items:flex-start;gap:6px}
@@ -1068,7 +1069,7 @@ form[aria-label="Chat models"]{display:grid;gap:16px}
 .home-sec-h{margin:0;font-weight:600;font-size:var(--fs-sm);line-height:20px;color:var(--text)}
 .home-all{font-size:var(--fs-3xs);line-height:16px;color:var(--accent-text);text-decoration:none}
 .home-all:hover{text-decoration:underline}
-.home-recent-grid{list-style:none;margin:0;padding:12px 0 0;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:24px 40px}
+.home-recent-grid{list-style:none;margin:0;padding:12px 0 0;display:grid;grid-template-columns:repeat(var(--recent-cols,3),minmax(0,1fr));gap:24px 40px}
 .home-recent-grid[aria-busy="true"]{min-height:180px}
 .home-empty{margin:0;color:var(--text-2)}
 /* An app tile has no card of its own: a soft panel holds the app's picture, and its name and when it was used sit under it. */
@@ -1085,33 +1086,163 @@ form[aria-label="Chat models"]{display:grid;gap:16px}
 .home-tile-name{font-size:var(--fs-heading);line-height:22px;font-weight:600;color:var(--text);overflow-wrap:anywhere}
 .home-tile-meta{font-size:var(--fs-3xs);line-height:16px;text-transform:uppercase;color:var(--text-2)}
 .home-tile-note{font-size:var(--fs-xs);line-height:18px;color:var(--text-2);overflow-wrap:anywhere}
-@media (max-width:1100px){
-  .home{gap:56px}
-  .home-recent-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
-  .today-body{grid-template-columns:minmax(0,1fr);gap:24px}
+/* Home's blocks follow the width of the cell they are in, not the window's: a block a person made half as wide lays out as it would on a narrow page. */
+@container cell (max-width:838px){
+  .home-recent-grid{grid-template-columns:repeat(min(2,var(--recent-cols,3)),minmax(0,1fr))}
+  .today[data-layout] .today-body{grid-template-columns:minmax(0,1fr);grid-template-rows:auto;gap:24px}
   .updates-list{grid-template-columns:minmax(0,1fr)}
   /* Too narrow for the words beside the drawing: the header stacks, the words over a strip of the drawing. */
-  .hero{flex-direction:column;align-items:stretch;min-height:0}
+  .hero{flex-direction:column;align-items:stretch}
   .hero-text{width:100%;padding:32px 32px 8px}
   /* The drawing keeps its shape and shrinks with the header, so none of it is cut off. */
-  .hero-art{position:relative;inset:auto;align-self:flex-end;width:min(100%,423px);height:auto;aspect-ratio:423/312}
+  .hero-art{position:relative;inset:auto;align-self:flex-end;flex:1;min-height:0;width:min(100%,423px);height:auto;aspect-ratio:423/312}
   .hero-art .brushed{width:calc(100% * 588 / 423);height:100%}
   .hero-art svg{width:100%;height:100%}
   .hero-art::after{width:33%}
+  .hero-art.image{width:100%;aspect-ratio:auto;min-height:96px}
+  .home-shortcuts{grid-template-columns:repeat(auto-fill,minmax(120px,1fr))}
 }
-@media (max-width:760px){
-  .home{gap:40px;padding-top:16px}
+@container cell (max-width:560px){
   .hero-text{padding:24px 20px 8px}
   .hero-title{gap:0 10px;font-size:var(--fs-display);line-height:44px;letter-spacing:-.02em}
   .today-detail{padding-left:16px}
+  .today-head{gap:8px}
+}
+@container cell (max-width:472px){.home-recent-grid{grid-template-columns:minmax(0,1fr)}}
+@media (max-width:760px){
+  .home{padding-top:16px}
   /* The top bar names the page; a new chat's mark steps back. */
   .chat-empty{gap:24px}
   .chat-mark{height:72px}
   .chat-mark .hub-mark{width:64px;height:64px}
   .chat-empty .chat-dock{gap:24px}
 }
-@media (max-width:480px){.home-recent-grid{grid-template-columns:minmax(0,1fr)}}
 @media (prefers-reduced-motion:reduce){.home-tile-pic,.today-row{transition:none}}
+/* Home's grid (features/home/grid). A cell is placed with a transform and sized in pixels, so a change of layout glides.
+   Cells move only while Home is arranged: a window that changes width redraws them where they belong at once. */
+.home-grid{position:relative;--move:320ms var(--ease-emphasized)}
+.home-cell{position:absolute;top:0;left:0;min-width:0;container:cell/inline-size}
+.home-cell-body{height:100%;overflow:hidden auto;border-radius:var(--radius-xl);scrollbar-width:thin}
+.home-cell-body>*{min-height:100%}
+/* Each block fills its cell: the header to its edges, and Today's list as tall as the cell leaves it. */
+.home-cell .hero{height:100%;min-height:0}
+.home-cell .today{height:100%}
+.home-cell .today-body{flex:1;min-height:0;grid-template-rows:minmax(0,1fr)}
+.home-cell .today-list{max-height:100%;align-self:stretch}
+.today[data-layout="stacked"] .today-body{grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr) auto;gap:20px}
+.today[data-layout="list"] .today-body{grid-template-columns:minmax(0,1fr)}
+.today[data-layout="list"] .today-side:empty{display:none}
+.hero.still .hero-text,.hero.still .brushed path[stroke-linecap]{animation:none}
+.hero.no-art .hero-text{width:100%;padding-right:40px}
+.hero-art.image{width:min(46%,520px)}
+.hero-art.image img{display:block;width:100%;height:100%;object-fit:cover}
+/* Stacked, on a narrow page: one column in reading order, each block as tall as it is. An app keeps the height it was given. */
+.home-grid.stacked{display:flex;flex-direction:column;gap:40px}
+.home-grid.stacked .home-cell{position:static}
+.home-grid.stacked .home-cell-body{height:auto;overflow:visible}
+.home-grid.stacked .home-cell-body>*{min-height:0}
+.home-grid.stacked .home-cell .hero{height:auto;min-height:0}
+.home-grid.stacked .home-cell .today-list{max-height:calc(4 * var(--row-h) + 4 * var(--row-gap) + 36px + 8px)}
+.home-grid.stacked .home-cell:has(.home-app) .home-cell-body{height:min(var(--cell-h),80vh)}
+
+/* Arranging. The columns show behind the blocks, every block is outlined and takes the pointer anywhere on its face, and blocks glide to where the layout puts them. */
+.home-grid.editing{transition:height var(--move);margin-bottom:96px}
+.home-grid.editing::before{content:"";position:absolute;inset:-12px 0;border-radius:var(--radius-lg);pointer-events:none;
+  background:repeating-linear-gradient(90deg,color-mix(in srgb,var(--accent) 5%,transparent) 0 var(--col),transparent var(--col) calc(var(--col) + var(--gap)));animation:motion-fade var(--duration-slow) var(--ease-standard)}
+.home-grid.editing .home-cell{transition:transform var(--move),width var(--move),height var(--move)}
+.home-grid.editing .home-cell-body{outline:1px solid var(--border);outline-offset:7px;transition:outline-color var(--duration-base) var(--ease-standard),box-shadow var(--duration-base) var(--ease-standard),transform var(--duration-base) var(--ease-emphasized),opacity var(--duration-base) var(--ease-standard)}
+.home-grid.editing .home-cell:hover .home-cell-body,.home-grid.editing .home-cell:focus-within .home-cell-body{outline-color:var(--accent)}
+.home-cell-grab{position:absolute;inset:-8px;z-index:1;margin:0;padding:0;border:0;border-radius:var(--radius-xl);background:transparent;cursor:grab;touch-action:none}
+.home-cell-grab:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
+.home-cell-bar{position:absolute;z-index:3;top:8px;right:8px;display:flex;align-items:center;gap:2px;padding:3px;border:1px solid var(--border);border-radius:var(--radius-lg);background:var(--surface);box-shadow:var(--shadow-md);animation:motion-pop var(--duration-slow) var(--ease-emphasized) backwards}
+.home-cell-name{display:inline-flex;align-items:center;gap:4px;padding:0 8px 0 4px;font-size:var(--fs-xs);line-height:24px;font-weight:600;color:var(--text);white-space:nowrap;pointer-events:none}
+.home-cell-name svg{color:var(--text-3)}
+.home-cell-btn{display:inline-grid;place-items:center;width:26px;height:26px;padding:0;border:0;border-radius:var(--radius-sm);background:transparent;color:var(--text-2);cursor:pointer}
+.home-cell-btn:hover{background:var(--hover);color:var(--text)}
+.home-cell-btn.danger:hover{background:var(--err-soft);color:var(--err)}
+.home-cell-btn:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+/* The edges a block is resized by: the right, the bottom, and the corner between them, which shows a mark. */
+.home-cell-size{position:absolute;z-index:2;touch-action:none}
+.home-cell-size.e{top:12px;bottom:20px;right:-16px;width:16px;cursor:ew-resize}
+.home-cell-size.s{left:12px;right:20px;bottom:-16px;height:16px;cursor:ns-resize}
+.home-cell-size.se{right:-14px;bottom:-14px;width:26px;height:26px;cursor:nwse-resize}
+.home-cell-size.se::after{content:"";position:absolute;right:10px;bottom:10px;width:10px;height:10px;border:solid var(--text-3);border-width:0 2px 2px 0;border-radius:0 0 4px 0;transition:border-color var(--duration-fast) var(--ease-standard),transform var(--duration-base) var(--ease-emphasized)}
+.home-cell-size.e::after,.home-cell-size.s::after{content:"";position:absolute;border-radius:var(--radius-full);background:var(--accent);opacity:0;transition:opacity var(--duration-fast) var(--ease-standard)}
+.home-cell-size.e::after{top:calc(50% - 16px);left:6px;width:4px;height:32px}
+.home-cell-size.s::after{left:calc(50% - 16px);top:6px;height:4px;width:32px}
+.home-cell-size:hover::after,.home-cell.sizing .home-cell-size::after{opacity:1}
+.home-cell-size.se:hover::after,.home-cell.sizing .home-cell-size.se::after{border-color:var(--accent);transform:translate(2px,2px)}
+/* A held block follows the pointer with no easing, lifted over the rest. */
+.home-grid.editing .home-cell.dragging,.home-grid.editing .home-cell.sizing{z-index:5;transition:none}
+.home-cell.dragging .home-cell-grab{cursor:grabbing}
+.home-grid.editing .home-cell.dragging .home-cell-body{transform:scale(1.012);opacity:.96;background:var(--bg);outline-color:var(--accent);box-shadow:0 0 0 8px var(--bg),var(--shadow-lg),0 24px 48px -12px rgba(5,15,64,.22)}
+.home-grid.editing .home-cell.sizing .home-cell-body{outline-color:var(--accent)}
+.home-grid.holding{user-select:none}
+.home-grid.holding .home-cell:not(.dragging):not(.sizing) .home-cell-bar{opacity:0;transition:opacity var(--duration-fast) var(--ease-standard)}
+/* Where the held block lands. */
+.home-drop{position:absolute;top:0;left:0;border:2px dashed color-mix(in srgb,var(--accent) 55%,transparent);border-radius:var(--radius-xl);background:color-mix(in srgb,var(--accent) 9%,transparent);transition:transform 180ms var(--ease-emphasized),width 180ms var(--ease-emphasized),height 180ms var(--ease-emphasized);animation:motion-fade var(--duration-base) var(--ease-standard)}
+.home-cell-dims{position:absolute;z-index:4;right:12px;bottom:12px;padding:2px 8px;border-radius:var(--radius-full);background:var(--accent);color:var(--on-ink);font-size:var(--fs-2xs);line-height:18px;font-weight:600;font-variant-numeric:tabular-nums;pointer-events:none}
+.home-cell.fresh .home-cell-body{animation:home-pop 480ms var(--ease-emphasized) backwards}
+@keyframes home-pop{from{opacity:0;transform:scale(.94) translateY(12px)}}
+@keyframes home-bar-in{from{opacity:0;transform:translateY(-12px)}}
+/* The bar over Home while it is arranged: it stays at the top of the window. */
+.home-editbar{position:sticky;top:12px;z-index:15;margin:-4px 0 4px;animation:home-bar-in var(--duration-slow) var(--ease-emphasized) backwards}
+.home-editbar-in{display:flex;align-items:center;flex-wrap:wrap;gap:6px;padding:8px 8px 8px 16px;border:1px solid var(--border);border-radius:var(--radius-2xl);background:color-mix(in srgb,var(--surface) 88%,transparent);-webkit-backdrop-filter:blur(14px) saturate(1.2);backdrop-filter:blur(14px) saturate(1.2);box-shadow:var(--shadow-lg)}
+.home-editbar-title{font-size:var(--fs-sm);font-weight:600;color:var(--text)}
+.home-editbar-hint{font-size:var(--fs-xs);color:var(--text-2)}
+.home-editbar-gap{flex:1}
+.home-tools{display:flex;justify-content:flex-end;padding-top:8px;border-top:1px solid var(--border-subtle)}
+/* Adding a block, and a block's settings. */
+.home-add{max-width:560px}
+.home-settings{max-width:440px}
+.home-dialog-title{margin:0;font-size:var(--fs-md);font-weight:600;color:var(--text)}
+.home-dialog-about{margin:-8px 0 0;font-size:var(--fs-sm);line-height:20px;color:var(--text-2)}
+.home-dialog-foot{display:flex;justify-content:flex-end}
+.home-add-list{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:4px;max-height:min(60vh,520px);overflow:auto}
+.home-add-item{width:100%;display:flex;align-items:flex-start;gap:12px;padding:10px 12px;border:1px solid transparent;border-radius:var(--radius-lg);background:transparent;color:inherit;font:inherit;text-align:left;cursor:pointer;transition:background-color var(--duration-fast) var(--ease-standard),transform var(--duration-fast) var(--ease-standard)}
+.home-add-item:hover{background:var(--hover);border-color:var(--border-subtle)}
+.home-add-item:active{transform:scale(.99)}
+.home-add-item:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+.home-add-icon{flex:none;display:grid;place-items:center;width:36px;height:36px;border-radius:var(--radius-md);background:var(--accent-soft);color:var(--accent-text)}
+.home-add-text{display:flex;flex-direction:column;gap:2px;min-width:0}
+.home-add-name{font-size:var(--fs-sm);font-weight:600;color:var(--text)}
+.home-add-about{font-size:var(--fs-xs);line-height:18px;color:var(--text-2)}
+.home-settings-fields{display:flex;flex-direction:column;max-height:min(60vh,520px);overflow:auto;padding:2px}
+.home-settings-fields .field:last-child{margin-bottom:0}
+.home-set-number{width:96px}
+.home-set-text{min-height:120px;resize:vertical}
+/* The blocks Home has besides its first four. */
+.home-block-sec{height:100%}
+.home-list{list-style:none;margin:0;padding:6px 0 0;display:flex;flex-direction:column}
+.home-list[aria-busy="true"]{min-height:96px}
+.home-row{display:flex;align-items:center;gap:12px;padding:10px 8px;margin:0 -8px;border-radius:var(--radius-md);color:inherit;text-decoration:none}
+.home-row:hover{background:var(--idle-soft)}
+.home-row:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+.home-row-name{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:var(--fs-heading);font-weight:600;color:var(--text)}
+.home-row-meta{flex:none;font-size:var(--fs-xs);color:var(--text-2)}
+.home-shortcuts{list-style:none;margin:0;padding:8px 0 0;display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px}
+.home-shortcut{display:flex;align-items:center;gap:10px;padding:12px 14px;border:1px solid var(--border);border-radius:var(--radius-lg);background:var(--surface);color:var(--text);font-size:var(--fs-sm);font-weight:500;text-decoration:none;transition:border-color var(--duration-fast) var(--ease-standard),box-shadow var(--duration-fast) var(--ease-standard),transform var(--duration-fast) var(--ease-standard)}
+.home-shortcut svg{color:var(--accent-text)}
+.home-shortcut:hover{border-color:var(--border-strong);box-shadow:var(--shadow-md);transform:translateY(-1px)}
+.home-shortcut:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.home-ask{flex:1;min-height:0;display:flex;flex-direction:column;align-items:flex-end;gap:10px;padding-top:6px}
+.home-ask-box{flex:1;width:100%;min-height:56px;resize:none}
+.home-note{margin:0;padding-top:6px;white-space:pre-wrap;overflow-wrap:anywhere;font-size:var(--fs-sm);line-height:22px;color:var(--text-body)}
+/* An app in Home: its bar, and the app filling the rest of the cell. */
+.home-app{height:100%;display:flex;flex-direction:column;border:1px solid var(--border);border-radius:var(--radius-xl);background:var(--surface);overflow:hidden}
+.home-app-bar{flex:none;display:flex;align-items:center;gap:8px;height:40px;padding:0 6px 0 12px;border-bottom:1px solid var(--border-subtle)}
+.home-app-bar .kind-logo{flex:none;width:18px;height:18px}
+.home-app-name{flex:1;min-width:0;margin:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:var(--fs-sm);font-weight:600;color:var(--text)}
+.home-app-frame{flex:1;min-height:0;width:100%;border:0;display:block;background:var(--surface)}
+.home-app-notice{flex:1;min-height:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;padding:20px;text-align:center}
+.home-app-notice p{margin:0;max-width:44ch;font-size:var(--fs-sm);line-height:20px;color:var(--text-2)}
+.home-app-notice .home-tile-pic{width:min(220px,100%);height:96px}
+@media (prefers-reduced-motion:reduce){
+  .home-grid.editing,.home-grid.editing .home-cell,.home-grid.editing .home-cell-body,.home-drop,.home-shortcut,.home-add-item{transition:none}
+  .home-cell.fresh .home-cell-body,.home-editbar,.home-cell-bar,.home-grid.editing::before,.home-drop{animation:none}
+  .home-grid.editing .home-cell.dragging .home-cell-body{transform:none}
+}
+
 
 /* Settings > Policies: the connector policy rules, one rule's flow, and trying a call. */
 .policy-effect{display:inline-block;font-size:var(--fs-2xs);font-weight:600;line-height:1;padding:5px 9px;border-radius:var(--radius-full);white-space:nowrap;color:var(--text)}

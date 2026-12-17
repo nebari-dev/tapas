@@ -362,7 +362,11 @@ function connectionsPath(url: string): string {
   }
 }
 
-export function Today({ now }: { now: Date }) {
+/** How Today lays out the day: the list beside what it says of one item, over it, or alone. */
+export type TodayLayout = 'split' | 'stacked' | 'list'
+
+/** week false leaves out the strip of this week's days. */
+export function Today({ now, layout = 'split', week = true }: { now: Date; layout?: TodayLayout; week?: boolean }) {
   const jobs = useJobs()
   const cal = useCalendarDay(now)
   const chat = useChatStatus().data?.enabled === true
@@ -436,7 +440,7 @@ export function Today({ now }: { now: Date }) {
   // A list that cannot load says nothing here: the Workflows page says why.
   if (jobs.isError && !jobs.data) return null
   return (
-    <section className="today home-sec" aria-labelledby="today-h">
+    <section className="today home-sec" data-layout={layout} aria-labelledby="today-h">
       <div className="today-head">
         <div className="today-title">
           <h2 id="today-h" className="today-h">
@@ -446,7 +450,7 @@ export function Today({ now }: { now: Date }) {
             {now.toLocaleDateString(undefined, { weekday: 'long' })} {now.getDate()}
           </time>
         </div>
-        <WeekStrip now={now} />
+        {week && <WeekStrip now={now} />}
       </div>
       {!jobs.data || cal.isPending ? (
         <TodaySkeleton />
@@ -473,7 +477,7 @@ export function Today({ now }: { now: Date }) {
             ))}
           </ul>
           <div className="today-side">
-            {shown && <Detail item={shown} chat={chat} source={calendar?.connector} now={now} />}
+            {shown && layout !== 'list' && <Detail item={shown} chat={chat} source={calendar?.connector} now={now} />}
             {calendar?.incomplete && <p className="today-note">Some of today's calendar could not be shown.</p>}
           </div>
         </div>
