@@ -3,6 +3,7 @@ package gateway_test
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -18,6 +19,7 @@ import (
 	"github.com/nebari-dev/javo/internal/gateway/gatewaytest"
 	"github.com/nebari-dev/javo/internal/model"
 	"github.com/nebari-dev/javo/internal/reasons"
+	"github.com/nebari-dev/javo/internal/store"
 	"github.com/nebari-dev/javo/internal/workload"
 )
 
@@ -82,8 +84,8 @@ func TestChatUploadSavesTheFileInTheConversationsFolder(t *testing.T) {
 	for _, e := range evs {
 		if e.Action == "file.upload" {
 			found = true
-			if e.ObjectName != dir || strings.Contains(string(e.Detail), "sales") {
-				t.Errorf("audit names %q %s", e.ObjectName, e.Detail)
+			if e.ObjectName != "" || e.ObjectID != chatConv || strings.Contains(string(e.Detail), "sales") {
+				t.Errorf("audit names %q, id %q, %s", e.ObjectName, e.ObjectID, e.Detail)
 			}
 		}
 	}
@@ -343,4 +345,42 @@ func mustJSON(v any) string {
 func itoa(n int64) string {
 	b, _ := json.Marshal(n)
 	return string(b)
+}
+
+// An upload is audited by conversation, not by the file or its folder.
+func TestChatUploadAuditRowCarriesNoPath(t *testing.T) {
+	const marker = "marker-4711"
+	tests := []struct {
+		name, file string
+	}{
+		{"marker in the file name", marker + ".csv"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			f, _ := uploadFixture(t, &apitest.StubFilesLister{}, nil)
+			if w := upload(f, f.LoginAlice(), chatConv, tt.file, "a,b\n", 4); w.Code != http.StatusCreated {
+				t.Fatalf("upload: %d %s", w.Code, w.Body)
+			}
+			evs, err := f.Db.Audit().List(context.Background(), 50)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var got []store.AuditEvent
+			for _, e := range evs {
+				if e.Action == "file.upload" {
+					got = append(got, e)
+				}
+			}
+			if len(got) != 1 {
+				t.Fatalf("audit = %+v", evs)
+			}
+			e := got[0]
+			if e.ObjectName != "" || e.ObjectID != chatConv || string(e.Detail) != `{"bytes":4}` {
+				t.Errorf("row = %+v %s", e, e.Detail)
+			}
+			if row := fmt.Sprintf("%+v %s", e, e.Detail); strings.Contains(row, marker) || strings.Contains(row, "chat-uploads") {
+				t.Errorf("the row holds a path: %s", row)
+			}
+		})
+	}
 }
