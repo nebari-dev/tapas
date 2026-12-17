@@ -204,9 +204,16 @@ Shapes for Slice 13: HTTPRoute match `{path: {type: Exact}, method: GET}` with `
 **Files:**
 - Modify: `docs/architecture/contracts.md`, `docs/architecture/patterns.md`
 
-- [ ] **Step 1:** Add one `### <name>` entry per contract in the file's own form (Owner, Consumers with the command, Promises, Errors, Since), describing today's behaviour: file rows still carry a path, `callDetail` has no `tool_offered`, `Info` has no `audit`.
-- [ ] **Step 2:** Add the three patterns, each with its source and `**Confirmed:** 2026-12-17` with the spec's path.
-- [ ] **Step 3:** Run each `Verified by` command and compare it with the entry.
+- [x] **Step 1:** Add one `### <name>` entry per contract in the file's own form (Owner, Consumers with the command, Promises, Errors, Since), describing today's behaviour: file rows still carry a path, `callDetail` has no `tool_offered`, `Info` has no `audit`.
+- [x] **Step 2:** Add the three patterns, each with its source and `**Confirmed:** 2026-12-17` with the spec's path.
+- [x] **Step 3:** Run each `Verified by` command and compare it with the entry.
+
+**Evidence:** run on 2026-12-17 against main at `466336ac`.
+
+| Step | Observed | Result |
+|---|---|---|
+| claims | `Audit()\.`: 6 `Append` callers and 1 `List` caller, and the broker's `appendRow` beside them as the entry says. File rows: 4 calls. `callDetail`: only `record.go`. `admin/audit`: the generated client and one docs page. `serverInfo`: the generated client and `queries.ts` | pass; the spec said 5 `Append` callers and is corrected |
+| docs | `contracts.md` and `patterns.md` under `docs/architecture/`, nothing else | pass |
 
 **Checkpoint (controller, after the last task; implementers ignore):** run validation, paste evidence, open PR(s), STOP for go-ahead.
 
