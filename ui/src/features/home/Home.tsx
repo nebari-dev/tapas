@@ -15,8 +15,8 @@ import { BlockBody } from './blocks'
 import { ChatSetup } from './ChatSetup'
 import { AddBlock, BlockSettings, EditBar } from './Editor'
 import { Grid } from './grid/Grid'
-import { compact, remove } from './grid/layout'
-import { addable, fromSaved, type HomeBlock, sameLayout, standardLayout, toSaved, withNew } from './layout'
+import { COLUMNS, compact, place, remove } from './grid/layout'
+import { addable, fromSaved, type HomeBlock, sameLayout, standardLayout, toSaved, withCopy, withNew } from './layout'
 import { useHome, useResetHome, useSaveHome } from './queries'
 import { nextHeroChange } from './scene'
 import { useUpdates } from './Updates'
@@ -63,7 +63,7 @@ export function Home() {
   const [fresh, setFresh] = useState<string>()
   const [asking, setAsking] = useState(false)
   const customize = useRef<HTMLButtonElement>(null)
-  // The block whose settings last made a step, while its dialog stays open.
+  // The block and setting that made the last step, so that typing in one setting is one step. Any other change clears it.
   const settingStep = useRef<string | undefined>(undefined)
 
   const editing = draft !== undefined && !stacked
@@ -72,7 +72,10 @@ export function Home() {
   // While Home is arranged it keeps its place, so it can be moved and set.
   const quiet = useUpdates().length === 0
   const drawn = useMemo(() => (editing || !quiet ? blocks : compact(blocks.filter((b) => b.type !== 'updates'))), [blocks, editing, quiet])
-  const change = useCallback((next: HomeBlock[]) => setDraft((d) => d && { steps: [...d.steps.slice(0, d.at + 1), next], at: d.at + 1 }), [])
+  const change = useCallback((next: HomeBlock[]) => {
+    settingStep.current = undefined
+    setDraft((d) => d && { steps: [...d.steps.slice(0, d.at + 1), next], at: d.at + 1 })
+  }, [])
   // Typing in a block's settings is one step, however many letters it took.
   const amend = useCallback((next: HomeBlock[]) => setDraft((d) => d && { steps: [...d.steps.slice(0, d.at), next], at: d.at }), [])
   const leave = () => {
@@ -86,9 +89,16 @@ export function Home() {
 
   const canUndo = !!draft && draft.at > 0
   const canRedo = !!draft && draft.at < draft.steps.length - 1
-  const undo = useCallback(() => setDraft((d) => d && { ...d, at: Math.max(0, d.at - 1) }), [])
-  const redo = useCallback(() => setDraft((d) => d && { ...d, at: Math.min(d.steps.length - 1, d.at + 1) }), [])
-  const overlay = adding || setting !== undefined || asking
+  const undo = useCallback(() => {
+    settingStep.current = undefined
+    setDraft((d) => d && { ...d, at: Math.max(0, d.at - 1) })
+  }, [])
+  const redo = useCallback(() => {
+    settingStep.current = undefined
+    setDraft((d) => d && { ...d, at: Math.min(d.steps.length - 1, d.at + 1) })
+  }, [])
+  // The settings panel is no overlay: the page stays in use beside it.
+  const overlay = adding || asking
   useEffect(() => {
     if (!editing || overlay) return
     const onKey = (e: KeyboardEvent) => {
@@ -109,8 +119,25 @@ export function Home() {
   const custom = home.data?.custom === true
   const inSettings = blocks.find((b) => b.id === setting)
   const def = inSettings && blockType(inSettings.type)
+  const panel = editing && inSettings !== undefined && def !== undefined
+  /** A change from the panel: a step of its own, or more of the last one while the same setting is typed in. */
+  const set = (key: string, next: HomeBlock[]) => {
+    const step = `${setting}:${key}`
+    if (settingStep.current === step) amend(next)
+    else change(next)
+    settingStep.current = step
+  }
+  const closePanel = () => {
+    setSetting(undefined)
+    // Back to the button that opened it.
+    if (setting) document.querySelector<HTMLElement>(`[data-block="${CSS.escape(setting)}"] .home-cell-btn`)?.focus()
+  }
+  const drop = (id: string) => {
+    if (id === setting) setSetting(undefined)
+    change(remove(blocks, id))
+  }
   return (
-    <div className={`home${editing ? ' arranging' : ''}`}>
+    <div className={`home${editing ? ' arranging' : ''}${panel ? ' with-panel' : ''}`}>
       {editing && (
         <EditBar
           canUndo={canUndo}
@@ -137,8 +164,9 @@ export function Home() {
         fresh={fresh}
         onStacked={setStacked}
         onChange={change}
-        onSettings={setSetting}
-        onRemove={(id) => change(remove(blocks, id))}
+        selected={panel ? setting : undefined}
+        onSettings={(id) => setSetting((open) => (open === id ? undefined : id))}
+        onRemove={drop}
         render={(block) => <BlockBody block={block} now={now} embed={home.data?.embedApps === true} editing={editing} />}
       />
       {!editing && !stacked && (
@@ -161,21 +189,29 @@ export function Home() {
           }}
         />
       )}
-      {editing && inSettings && def && (
+      {panel && (
         <BlockSettings
           def={def}
-          settings={inSettings.settings}
-          onClose={() => {
-            setSetting(undefined)
-            settingStep.current = undefined
-          }}
-          onChange={(settings) => {
-            const next = blocks.map((b) => (b.id === inSettings.id ? { ...b, settings } : b))
-            // The first change in an open dialog is a new step; the rest amend it.
-            if (settingStep.current === inSettings.id) amend(next)
-            else change(next)
-            settingStep.current = inSettings.id
-          }}
+          block={inSettings}
+          onClose={closePanel}
+          onChange={(settings, key) =>
+            set(
+              key,
+              blocks.map((b) => (b.id === inSettings.id ? { ...b, settings } : b)),
+            )
+          }
+          onSize={(size, key) => set(key, place(blocks, inSettings.id, { ...inSettings, ...size, x: Math.min(inSettings.x, COLUMNS - size.w) }, def.limits))}
+          onDuplicate={
+            withCopy(blocks, inSettings.id) &&
+            (() => {
+              const next = withCopy(blocks, inSettings.id)
+              if (!next) return
+              change(next.blocks)
+              setFresh(next.id)
+              setSetting(next.id)
+            })
+          }
+          onRemove={() => drop(inSettings.id)}
         />
       )}
       {asking && (

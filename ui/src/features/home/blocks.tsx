@@ -3,7 +3,7 @@
 // here, in the page; only the app block shows something from elsewhere, an
 // app in a frame.
 import { ArrowUpRight, ExternalLink, FolderOpen, MessageSquare, Play, Plus, RotateCw, ShieldCheck, Terminal, Workflow, type LucideIcon } from 'lucide-react'
-import { type CSSProperties, type FormEvent, type ReactNode, useState } from 'react'
+import { type CSSProperties, type FormEvent, type ReactNode, useEffect, useState } from 'react'
 import { Link, useNavigate } from 'react-router'
 import type { Workspace } from '../../api'
 import { Button } from '../../components/Button'
@@ -82,17 +82,23 @@ function RecentApp({ app }: { app: Workspace }) {
   )
 }
 
-function RecentApps({ perRow, rows }: { perRow: number; rows: number }) {
+function RecentApps({ title, show, perRow, rows }: { title: string; show: string; perRow: number; rows: number }) {
   const apps = useWorkspaces().data
   const cols = { '--recent-cols': perRow } as CSSProperties
   let body: ReactNode
   if (!apps) body = <div className="home-recent-grid" aria-busy="true" style={cols} />
   else {
-    const recent = recentApps(apps, perRow * rows)
+    const recent = recentApps(show === 'running' ? apps.filter((a) => a.phase === 'Running') : apps, perRow * rows)
     body =
       recent.length === 0 ? (
         <p className="home-empty">
-          No apps yet. <Link to="/apps/new">Make your first app</Link>.
+          {show === 'running' && apps.length > 0 ? (
+            'No app is running.'
+          ) : (
+            <>
+              No apps yet. <Link to="/apps/new">Make your first app</Link>.
+            </>
+          )}
         </p>
       ) : (
         <ul className="home-recent-grid" style={cols}>
@@ -108,7 +114,7 @@ function RecentApps({ perRow, rows }: { perRow: number; rows: number }) {
     <section className="home-apps home-sec" aria-labelledby="home-recent-h">
       <div className="home-sec-head">
         <h2 id="home-recent-h" className="home-sec-h">
-          Recent apps
+          {title || 'Recent apps'}
         </h2>
         <Link className="home-all" to="/apps">
           View all
@@ -170,6 +176,14 @@ function AppBlock({ settings, embed, editing }: { settings: Settings; embed: boo
   const [shown, setShown] = useState<string>()
   const title = app?.displayName || app?.name || 'App'
   const running = app?.phase === 'Running' && !!app.url
+  // An app that shows figures and does not update itself is loaded again on the minutes the person set.
+  const minutes = Number(settings.refresh) || 0
+  const framed = running && embed && !editing && (!other || shown === name)
+  useEffect(() => {
+    if (!framed || minutes <= 0) return
+    const timer = window.setInterval(() => document.visibilityState === 'visible' && setLoads((n) => n + 1), minutes * 60_000)
+    return () => window.clearInterval(timer)
+  }, [framed, minutes])
   let body: ReactNode
   if (!name) body = <AppNotice>Choose an app in this block's settings.</AppNotice>
   else if (loading) body = <div className="home-app-frame" aria-busy="true" />
@@ -245,7 +259,7 @@ function AppBlock({ settings, embed, editing }: { settings: Settings; embed: boo
         <header className="home-app-bar">
           {app && <KindLogo kind={app.kind} />}
           <h2 className="home-app-name">{title}</h2>
-          {running && embed && !editing && (!other || shown === name) && (
+          {framed && (
             <button type="button" className="icon-btn sm" aria-label={`Reload ${title}`} title="Reload" onClick={() => setLoads((n) => n + 1)}>
               <RotateCw size={14} aria-hidden="true" />
             </button>
@@ -271,7 +285,7 @@ function WorkflowsBlock({ settings }: { settings: Settings }) {
     .slice(0, Number(settings.count))
   return (
     <Titled
-      title="Workflows"
+      title={String(settings.title) || 'Workflows'}
       action={
         <Link className="home-all" to="/jobs">
           View all
@@ -312,7 +326,7 @@ function ShortcutsBlock({ settings }: { settings: Settings }) {
   const chat = useChatStatus().data?.enabled === true
   const shown = SHORTCUTS.filter((s) => settings[s.key] && (!s.chat || chat))
   return (
-    <Titled title="Shortcuts">
+    <Titled title={String(settings.title) || 'Shortcuts'}>
       {shown.length === 0 ? (
         <p className="home-empty">Turn shortcuts on in this block's settings.</p>
       ) : (
@@ -376,7 +390,7 @@ function NoteBlock({ settings }: { settings: Settings }) {
       {text.trim() === '' ? (
         <p className="home-empty">Write this note in the block's settings.</p>
       ) : (
-        <p className="home-note">
+        <p className={`home-note ${String(settings.size)}`}>
           {text.split(ADDRESS).map((part, i) =>
             i % 2 === 1 ? (
               <a key={i} href={part} target="_blank" rel="noopener noreferrer">
@@ -405,14 +419,14 @@ export function BlockBody({ block, now, embed, editing }: { block: HomeBlock } &
   const s = settingsOf(def, block.settings)
   switch (block.type) {
     case 'hero':
-      return <Hero now={now} animate={s.animate === true && !editing} graphic={s.graphic as HeroGraphic} scene={String(s.scene)} image={String(s.image)} />
+      return <Hero now={now} animate={s.animate === true && !editing} graphic={s.graphic as HeroGraphic} scene={String(s.scene)} image={String(s.image)} date={s.date === true} summary={s.summary === true} />
     case 'today':
       return <Today now={now} layout={s.layout as TodayLayout} week={s.week === true} />
     case 'updates':
       // Home leaves the block out while nothing waits (Home.tsx); arranging, it holds its place and says so.
       return <Updates count={Number(s.count)} columns={Number(s.columns)} empty={editing ? 'Nothing waits on you. This block shows when something does.' : undefined} />
     case 'recent-apps':
-      return <RecentApps perRow={Number(s.perRow)} rows={Number(s.rows)} />
+      return <RecentApps title={String(s.title)} show={String(s.show)} perRow={Number(s.perRow)} rows={Number(s.rows)} />
     case 'app':
       return <AppBlock settings={s} embed={embed} editing={editing} />
     case 'workflows':

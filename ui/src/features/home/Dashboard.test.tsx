@@ -113,20 +113,36 @@ describe('Home as blocks', () => {
     expect(byId['note-2'].y).toBe(4)
   })
 
-  it("changes a block's settings, shown at once and saved with the layout", async () => {
+  it("changes a block's settings in a panel beside the page, shown at once and saved with the layout", async () => {
     const calls = api({ body: view([note()]) }, { 'PUT /api/home': { body: view([note()]) } })
     renderApp('/')
     await customize()
     await userEvent.click(screen.getByRole('button', { name: 'Note settings' }))
-    const dialog = await screen.findByRole('dialog', { name: 'Note' })
-    const title = within(dialog).getByLabelText('Title')
+    const panel = await screen.findByRole('complementary', { name: 'Note settings' })
+    // A panel, not a dialog: the page beside it stays in use.
+    expect(screen.queryByRole('dialog')).toBeNull()
+    const title = within(panel).getByLabelText('Title')
     await userEvent.clear(title)
     await userEvent.type(title, 'Offsite')
     expect(screen.getByRole('region', { name: 'Offsite', hidden: true })).toBeTruthy()
-    await userEvent.click(within(dialog).getByRole('button', { name: 'Done' }))
+    await userEvent.click(within(panel).getByRole('button', { name: 'Close settings' }))
+    expect(screen.queryByRole('complementary', { name: 'Note settings' })).toBeNull()
     await userEvent.click(screen.getByRole('button', { name: 'Save' }))
     await waitFor(() => expect(saved(calls)).toBeTruthy())
     expect(saved(calls).blocks[0].settings).toMatchObject({ title: 'Offsite' })
+  })
+
+  it('undoes what was typed in one setting in one step', async () => {
+    api({ body: view([note()]) })
+    renderApp('/')
+    await customize()
+    await userEvent.click(screen.getByRole('button', { name: 'Note settings' }))
+    const panel = await screen.findByRole('complementary', { name: 'Note settings' })
+    await userEvent.type(within(panel).getByLabelText('Title'), ' 52')
+    expect(screen.getByRole('region', { name: 'Week 51 52', hidden: true })).toBeTruthy()
+    await userEvent.click(screen.getByRole('button', { name: 'Undo' }))
+    expect(screen.getByRole('region', { name: 'Week 51', hidden: true })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Undo' })).toHaveProperty('disabled', true)
   })
 
   it('shows a setting only while the one it depends on calls for it', async () => {
@@ -134,10 +150,60 @@ describe('Home as blocks', () => {
     renderApp('/')
     await customize()
     await userEvent.click(screen.getByRole('button', { name: 'Greeting settings' }))
-    const dialog = await screen.findByRole('dialog', { name: 'Greeting' })
-    expect(within(dialog).getByText('Graphic')).toBeTruthy()
-    expect(within(dialog).queryByText('Drawing')).toBeNull()
-    expect(within(dialog).queryByText('Image')).toBeNull()
+    const panel = await screen.findByRole('complementary', { name: 'Greeting settings' })
+    expect(within(panel).getByText('Graphic')).toBeTruthy()
+    expect(within(panel).queryByText('Drawing')).toBeNull()
+    expect(within(panel).queryByText('Image')).toBeNull()
+  })
+
+  it("turns the panel to another block's settings, and closes it with Escape", async () => {
+    api({ body: view() })
+    renderApp('/')
+    await customize()
+    await userEvent.click(screen.getByRole('button', { name: 'Greeting settings' }))
+    await screen.findByRole('complementary', { name: 'Greeting settings' })
+    await userEvent.click(screen.getByRole('button', { name: 'Today settings' }))
+    const panel = await screen.findByRole('complementary', { name: 'Today settings' })
+    expect(screen.queryByRole('complementary', { name: 'Greeting settings' })).toBeNull()
+    expect(screen.getByRole('button', { name: 'Today settings' }).getAttribute('aria-expanded')).toBe('true')
+    await userEvent.type(panel, '{Escape}')
+    expect(screen.queryByRole('complementary', { name: / settings$/ })).toBeNull()
+    // Home is still being arranged.
+    expect(screen.getByRole('button', { name: 'Save' })).toBeTruthy()
+  })
+
+  it("sets a block's size from the panel, within its limits", async () => {
+    const calls = api({ body: view([note(), note({ id: 'note-2', x: 4, settings: { title: 'Second', text: '' } })]) }, { 'PUT /api/home': { body: view([note()]) } })
+    renderApp('/')
+    await customize()
+    await userEvent.click(screen.getAllByRole('button', { name: 'Note settings' })[0])
+    const panel = await screen.findByRole('complementary', { name: 'Note settings' })
+    fireEvent.change(within(panel).getByLabelText('Width'), { target: { value: '6' } })
+    fireEvent.change(within(panel).getByLabelText('Height'), { target: { value: '1' } })
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(saved(calls)).toBeTruthy())
+    const byId = Object.fromEntries(saved(calls).blocks.map((b) => [b.id, b]))
+    // A note is at least two rows.
+    expect(byId.note).toMatchObject({ x: 0, y: 0, w: 6, h: 2 })
+    // The block beside it gives way.
+    expect(byId['note-2']).toMatchObject({ x: 4, y: 2 })
+  })
+
+  it('duplicates a block with its settings, and removes one, from the panel', async () => {
+    api({ body: view([note()]) })
+    renderApp('/')
+    await customize()
+    await userEvent.click(screen.getByRole('button', { name: 'Note settings' }))
+    let panel = await screen.findByRole('complementary', { name: 'Note settings' })
+    await userEvent.click(within(panel).getByRole('button', { name: 'Duplicate' }))
+    expect(screen.getAllByRole('region', { name: 'Week 51', hidden: true })).toHaveLength(2)
+    // The panel is on the copy now.
+    panel = screen.getByRole('complementary', { name: 'Note settings' })
+    await userEvent.click(within(panel).getByRole('button', { name: 'Remove' }))
+    expect(screen.queryByRole('complementary', { name: / settings$/ })).toBeNull()
+    expect(screen.getAllByRole('region', { name: 'Week 51', hidden: true })).toHaveLength(1)
+    // Home is as it was saved, so there is nothing to save.
+    expect(screen.getByRole('button', { name: 'Save' })).toHaveProperty('disabled', true)
   })
 
   it('leaves the saved layout alone on Cancel', async () => {

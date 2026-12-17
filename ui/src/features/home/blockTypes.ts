@@ -51,7 +51,7 @@ export const BLOCK_TYPES: BlockType[] = [
     icon: Sparkles,
     size: { w: 12, h: 7 },
     limits: { minW: 5, minH: 4, maxH: 10 },
-    defaults: { graphic: 'auto', scene: 'city', image: '', animate: true },
+    defaults: { graphic: 'auto', scene: 'city', image: '', animate: true, date: true, summary: true },
     fields: [
       {
         key: 'graphic',
@@ -75,6 +75,8 @@ export const BLOCK_TYPES: BlockType[] = [
         when: { key: 'graphic', is: 'image' },
       },
       { key: 'animate', label: 'Animate', kind: 'switch', hint: 'The drawing paints in and the greeting rises when Home opens.' },
+      { key: 'date', label: 'Show the date', kind: 'switch' },
+      { key: 'summary', label: 'Show the line on your day', kind: 'switch', hint: 'What waits on you and what runs next.' },
     ],
   },
   {
@@ -119,8 +121,18 @@ export const BLOCK_TYPES: BlockType[] = [
     icon: LayoutGrid,
     size: { w: 12, h: 6 },
     limits: { minW: 3, minH: 5 },
-    defaults: { perRow: 3, rows: 1 },
+    defaults: { title: 'Recent apps', show: 'all', perRow: 3, rows: 1 },
     fields: [
+      { key: 'title', label: 'Title', kind: 'text', max: 60 },
+      {
+        key: 'show',
+        label: 'Show',
+        kind: 'choice',
+        options: [
+          { value: 'all', label: 'All apps' },
+          { value: 'running', label: 'Running ones' },
+        ],
+      },
       { key: 'perRow', label: 'Cards per row', kind: 'number', min: 1, max: 6 },
       { key: 'rows', label: 'Rows', kind: 'number', min: 1, max: 4 },
     ],
@@ -132,10 +144,22 @@ export const BLOCK_TYPES: BlockType[] = [
     icon: AppWindow,
     size: { w: 6, h: 10 },
     limits: { minW: 3, minH: 5 },
-    defaults: { app: '', title: true },
+    defaults: { app: '', title: true, refresh: 'never' },
     fields: [
       { key: 'app', label: 'App', kind: 'app' },
       { key: 'title', label: 'Show the title bar', kind: 'switch', hint: "The app's name, with a link that opens it in a new tab." },
+      {
+        key: 'refresh',
+        label: 'Reload',
+        kind: 'choice',
+        options: [
+          { value: 'never', label: 'Never' },
+          { value: '1', label: 'Every minute' },
+          { value: '5', label: 'Every 5 minutes' },
+          { value: '15', label: 'Every 15 minutes' },
+        ],
+        hint: 'For an app that shows figures and does not update itself. What you typed into it is lost at each reload.',
+      },
     ],
     many: true,
   },
@@ -146,8 +170,9 @@ export const BLOCK_TYPES: BlockType[] = [
     icon: Workflow,
     size: { w: 6, h: 7 },
     limits: { minW: 3, minH: 4 },
-    defaults: { show: 'all', count: 5 },
+    defaults: { title: 'Workflows', show: 'all', count: 5 },
     fields: [
+      { key: 'title', label: 'Title', kind: 'text', max: 60 },
       {
         key: 'show',
         label: 'Show',
@@ -181,8 +206,9 @@ export const BLOCK_TYPES: BlockType[] = [
     icon: Zap,
     size: { w: 6, h: 4 },
     limits: { minW: 2, minH: 2, maxH: 8 },
-    defaults: { newApp: true, newWorkflow: true, chat: true, files: true, approvals: false, terminal: false },
+    defaults: { title: 'Shortcuts', newApp: true, newWorkflow: true, chat: true, files: true, approvals: false, terminal: false },
     fields: [
+      { key: 'title', label: 'Title', kind: 'text', max: 60 },
       { key: 'newApp', label: 'New app', kind: 'switch' },
       { key: 'newWorkflow', label: 'New workflow', kind: 'switch' },
       { key: 'chat', label: 'New chat', kind: 'switch' },
@@ -199,10 +225,20 @@ export const BLOCK_TYPES: BlockType[] = [
     icon: StickyNote,
     size: { w: 4, h: 4 },
     limits: { minW: 2, minH: 2 },
-    defaults: { title: 'Note', text: '' },
+    defaults: { title: 'Note', text: '', size: 'normal' },
     fields: [
       { key: 'title', label: 'Title', kind: 'text', max: 60 },
       { key: 'text', label: 'Text', kind: 'longtext', max: 1500, placeholder: 'Write anything. Addresses become links.' },
+      {
+        key: 'size',
+        label: 'Text size',
+        kind: 'choice',
+        options: [
+          { value: 'small', label: 'Small' },
+          { value: 'normal', label: 'Normal' },
+          { value: 'large', label: 'Large' },
+        ],
+      },
     ],
     many: true,
   },

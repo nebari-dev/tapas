@@ -1,15 +1,17 @@
 // What a person arranges Home with, besides the grid itself: the bar over
-// the page while they do, the list they add a block from, and a block's
-// settings. Every change shows on the page behind at once; nothing is kept
-// until Save.
-import { Plus, Redo2, RotateCcw, Undo2 } from 'lucide-react'
-import { useId } from 'react'
+// the page while they do, the list they add a block from, and the panel at
+// the right with a block's settings. Every change shows on the page at once;
+// nothing is kept until Save.
+import { Copy, Plus, Redo2, RotateCcw, Trash2, Undo2, X } from 'lucide-react'
+import { type ReactNode, useEffect, useId, useRef } from 'react'
+import { createPortal } from 'react-dom'
 import { Button } from '../../components/Button'
 import { Select } from '../../components/Select'
 import { Switch } from '../../components/Switch'
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '../../components/ui/dialog'
 import { problemText } from '../../lib/http'
 import { useShared, useWorkspaces } from '../../lib/queries'
+import { COLUMNS } from './grid/layout'
 import { type BlockType, type Field, type Settings, type SettingValue, settingsOf } from './blockTypes'
 
 export function EditBar(props: {
@@ -158,26 +160,113 @@ function FieldRow({ field, value, onChange }: { field: Field; value: SettingValu
   )
 }
 
-/** One block's settings. Each change is applied as it is made, so the block behind shows it. */
-export function BlockSettings({ def, settings, onChange, onClose }: { def: BlockType; settings: Settings; onChange: (s: Settings) => void; onClose: () => void }) {
-  const s = settingsOf(def, settings)
-  const shown = def.fields.filter((f) => !f.when || s[f.when.key] === f.when.is)
+/** A part of the panel, under a heading of its own. */
+function Part({ title, children }: { title: string; children: ReactNode }) {
+  const id = useId()
   return (
-    <Dialog open onOpenChange={(open) => !open && onClose()}>
-      <DialogContent className="home-settings">
-        <DialogTitle className="home-dialog-title">{def.name}</DialogTitle>
-        <DialogDescription className="home-dialog-about">{def.about}</DialogDescription>
-        <div className="home-settings-fields">
+    <section className="home-panel-part" aria-labelledby={id}>
+      <h3 id={id} className="home-panel-h">
+        {title}
+      </h3>
+      {children}
+    </section>
+  )
+}
+
+/** The most rows the panel offers for a block with no limit of its own. */
+const TALLEST = 40
+
+/**
+ * One block's settings, in a panel at the right edge of the window. The page
+ * stays in use beside it: a block can still be moved, and another block's
+ * settings open in its place. Each change is applied as it is made, so the
+ * block shows it. key says which setting changed, so that typing in one is
+ * one step to undo.
+ */
+export function BlockSettings({
+  def,
+  block,
+  onChange,
+  onSize,
+  onDuplicate,
+  onRemove,
+  onClose,
+}: {
+  def: BlockType
+  block: { id: string; w: number; h: number; settings: Settings }
+  onChange: (s: Settings, key: string) => void
+  onSize: (size: { w: number; h: number }, key: string) => void
+  /** Absent where Home may hold one block of this type, or holds all it can. */
+  onDuplicate?: () => void
+  onRemove: () => void
+  onClose: () => void
+}) {
+  const s = settingsOf(def, block.settings)
+  const shown = def.fields.filter((f) => !f.when || s[f.when.key] === f.when.is)
+  const panel = useRef<HTMLElement>(null)
+  // The panel takes the focus when it opens and when it turns to another block.
+  useEffect(() => panel.current?.focus({ preventScroll: true }), [block.id])
+  const Icon = def.icon
+  const title = `${def.name} settings`
+  return createPortal(
+    <aside
+      ref={panel}
+      className="home-panel"
+      aria-label={title}
+      tabIndex={-1}
+      onKeyDown={(e) => {
+        if (e.key !== 'Escape' || e.defaultPrevented) return
+        e.stopPropagation()
+        onClose()
+      }}
+    >
+      <header className="home-panel-head">
+        <span className="home-add-icon" aria-hidden="true">
+          <Icon size={18} />
+        </span>
+        <div className="home-panel-title">
+          <h2>{def.name}</h2>
+          <p>{def.about}</p>
+        </div>
+        <button type="button" className="icon-btn" aria-label="Close settings" title="Close" onClick={onClose}>
+          <X size={16} aria-hidden="true" />
+        </button>
+      </header>
+      {/* Keyed by the block, so a field never shows what was typed for another. */}
+      <div className="home-panel-body" key={block.id}>
+        <Part title="Settings">
           {shown.map((f) => (
-            <FieldRow key={f.key} field={f} value={s[f.key]} onChange={(v) => onChange({ ...s, [f.key]: v })} />
+            <FieldRow key={f.key} field={f} value={s[f.key]} onChange={(v) => onChange({ ...s, [f.key]: v }, f.key)} />
           ))}
-        </div>
-        <div className="home-dialog-foot">
-          <Button variant="primary" size="sm" onClick={onClose}>
-            Done
-          </Button>
-        </div>
-      </DialogContent>
-    </Dialog>
+        </Part>
+        <Part title="Size">
+          <div className="home-panel-pair">
+            <FieldRow
+              field={{ key: 'w', label: 'Width', kind: 'number', min: def.limits.minW, max: COLUMNS, hint: `Columns, of ${COLUMNS}` }}
+              value={block.w}
+              onChange={(v) => onSize({ w: Number(v), h: block.h }, 'w')}
+            />
+            <FieldRow
+              field={{ key: 'h', label: 'Height', kind: 'number', min: def.limits.minH, max: def.limits.maxH ?? TALLEST, hint: 'Rows' }}
+              value={block.h}
+              onChange={(v) => onSize({ w: block.w, h: Number(v) }, 'h')}
+            />
+          </div>
+        </Part>
+        <Part title="Block">
+          <div className="home-panel-acts">
+            {onDuplicate && (
+              <Button size="sm" icon={Copy} onClick={onDuplicate}>
+                Duplicate
+              </Button>
+            )}
+            <Button size="sm" variant="ghost" icon={Trash2} onClick={onRemove}>
+              Remove
+            </Button>
+          </div>
+        </Part>
+      </div>
+    </aside>,
+    document.body,
   )
 }

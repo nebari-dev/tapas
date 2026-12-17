@@ -79,3 +79,13 @@ export function withNew(blocks: HomeBlock[], type: string): { blocks: HomeBlock[
   while (blocks.some((b) => b.id === id)) id = `${type}-${++n}`
   return { blocks: append(blocks, { id, type, x: 0, y: 0, ...def.size, settings: { ...def.defaults } }), id }
 }
+
+/** The layout with a copy of block id under the rest, set as it is, and the copy's id. */
+export function withCopy(blocks: HomeBlock[], id: string): { blocks: HomeBlock[]; id: string } | undefined {
+  const from = blocks.find((b) => b.id === id)
+  if (!from || !blockType(from.type)?.many || blocks.length >= MAX_BLOCKS) return undefined
+  let n = 1
+  let copy = from.type
+  while (blocks.some((b) => b.id === copy)) copy = `${from.type}-${++n}`
+  return { blocks: append(blocks, { ...from, id: copy, settings: { ...from.settings } }), id: copy }
+}

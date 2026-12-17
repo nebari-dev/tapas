@@ -73,7 +73,25 @@ function HeroImage({ path }: { path: string }) {
  * shows a drawing as drawn, with nothing painting in and no rise of the
  * greeting.
  */
-export function Hero({ now, animate = true, graphic = 'auto', scene: chosen, image = '' }: { now: Date; animate?: boolean; graphic?: HeroGraphic; scene?: string; image?: string }) {
+export function Hero({
+  now,
+  animate = true,
+  graphic = 'auto',
+  scene: chosen,
+  image = '',
+  date = true,
+  summary: line = true,
+}: {
+  now: Date
+  animate?: boolean
+  graphic?: HeroGraphic
+  scene?: string
+  image?: string
+  /** Whether the date shows over the greeting. */
+  date?: boolean
+  /** Whether the line on the day shows under it. */
+  summary?: boolean
+}) {
   const first = useMe().data?.displayName?.split(' ')[0]
   const { time, scene: timed } = heroScene(now)
   const scene = graphic === 'scene' && (SCENE_NAMES as readonly string[]).includes(chosen ?? '') ? (chosen as Scene) : timed
@@ -83,9 +101,11 @@ export function Hero({ now, animate = true, graphic = 'auto', scene: chosen, ima
   return (
     <header className={`hero${animate ? '' : ' still'}${graphic === 'none' ? ' no-art' : ''}`} data-time={time} data-scene={drawn ? scene : undefined}>
       <div className="hero-text">
-        <time className="hero-date" dateTime={`${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`}>
-          {heroDate(now)}
-        </time>
+        {date && (
+          <time className="hero-date" dateTime={`${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`}>
+            {heroDate(now)}
+          </time>
+        )}
         <h1 className="hero-title">
           <span className="hero-greet">{greeting(now)}</span>
           {first && (
@@ -95,7 +115,7 @@ export function Hero({ now, animate = true, graphic = 'auto', scene: chosen, ima
             </>
           )}
         </h1>
-        <p className="hero-summary">{summary}</p>
+        {line && <p className="hero-summary">{summary}</p>}
       </div>
       {drawn && <div className="hero-art">{svg && <Brushed key={scene} svg={svg} seconds={animate ? DRAW_SECONDS : 0} />}</div>}
       {graphic === 'image' && <HeroImage path={image} />}

@@ -13,7 +13,7 @@ Select **Customize** at the bottom of Home. Then:
 
 - **Move a block** by dragging it. The other blocks make room as you go, and a dashed outline shows where it lands.
 - **Resize a block** by pulling its right edge, its bottom edge or its bottom-right corner.
-- **Set a block** with the settings button on the block.
+- **Set a block** with the settings button on the block. Its settings open in a panel at the right of the window. Home stays in use beside it, so each change shows on the block as you make it, and you can still move blocks. The panel also sets the block's width and height in numbers, duplicates a block that Home can hold more than one of, and removes it. Close it with its close button or `Esc`.
 - **Remove a block** with the trash button. You can add it back later.
 - **Add a block** with **Add block**. It is added under the others.
 
@@ -29,15 +29,15 @@ On a narrow screen, such as a phone, the blocks stack in one column in reading o
 
 | Block | What it shows | Settings |
 |---|---|---|
-| **Greeting** | The date, a greeting, a line on your day and a graphic. | The graphic: a drawing for the time of day, one drawing always, an image from your files, or none. Whether it animates. |
+| **Greeting** | The date, a greeting, a line on your day and a graphic. | The graphic: a drawing for the time of day, one drawing always, an image from your files, or none. Whether it animates. Whether the date and the line on your day show. |
 | **Today** | Today's workflow runs and meetings. | Layout: list and details side by side, details under the list, or list only. Whether the week shows. |
 | **New updates** | What waits on you. It is left out while nothing does. | How many updates show, and how many sit side by side. |
-| **Recent apps** | Your apps, running ones first. | Cards per row and rows. |
-| **App** | One of your apps, or one shared with you, running inside Home. | Which app. Whether its title bar shows. |
-| **Workflows** | Your workflows and when each runs. | All, scheduled only, or those that need a look. How many show. |
+| **Recent apps** | Your apps, running ones first. | Title. All apps or running ones only. Cards per row and rows. |
+| **App** | One of your apps, or one shared with you, running inside Home. | Which app. Whether its title bar shows. Whether it reloads every 1, 5 or 15 minutes. |
+| **Workflows** | Your workflows and when each runs. | Title. All, scheduled only, or those that need a look. How many show. |
 | **Ask pi** | A box that starts a chat. | Title and hint. |
-| **Shortcuts** | Buttons to the pages you start from. | Which buttons show. |
-| **Note** | A few lines of your own. Addresses become links. | Title and text. |
+| **Shortcuts** | Buttons to the pages you start from. | Title. Which buttons show. |
+| **Note** | A few lines of your own. Addresses become links. | Title, text and text size. |
 
 A block keeps the size you give it. When its content is taller, the block scrolls.
 

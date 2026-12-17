@@ -55,6 +55,8 @@ export interface GridProps<T extends Placed> {
   onRemove: (id: string) => void
   /** A block just added: it pops in and is scrolled to. */
   fresh?: string
+  /** The block whose settings are open, drawn as the one picked. */
+  selected?: string
   /** Called with whether the blocks are stacked, when that changes. */
   onStacked?: (stacked: boolean) => void
 }
@@ -67,7 +69,7 @@ const sameRect = (a: Rect, b: Rect) => a.x === b.x && a.y === b.y && a.w === b.w
 const EDGE = 72
 const SPEED = 14
 
-export function Grid<T extends Placed>({ blocks, editing, nameOf, limitsOf, render, onChange, onSettings, onRemove, fresh, onStacked }: GridProps<T>) {
+export function Grid<T extends Placed>({ blocks, editing, nameOf, limitsOf, render, onChange, onSettings, onRemove, fresh, selected, onStacked }: GridProps<T>) {
   const box = useRef<HTMLDivElement>(null)
   const [width, setWidth] = useState(0)
   const [drag, setDragState] = useState<Drag<T>>()
@@ -231,7 +233,7 @@ export function Grid<T extends Placed>({ blocks, editing, nameOf, limitsOf, rend
         return (
           <div
             key={block.id}
-            className={`home-cell${mine ? (drag.edge ? ' sizing' : ' dragging') : ''}${fresh === block.id ? ' fresh' : ''}`}
+            className={`home-cell${mine ? (drag.edge ? ' sizing' : ' dragging') : ''}${fresh === block.id ? ' fresh' : ''}${selected === block.id ? ' selected' : ''}`}
             data-block={block.id}
             style={boxStyle(px)}
           >
@@ -257,7 +259,7 @@ export function Grid<T extends Placed>({ blocks, editing, nameOf, limitsOf, rend
                     <GripVertical size={14} aria-hidden="true" />
                     {name}
                   </span>
-                  <button type="button" className="home-cell-btn" aria-label={`${name} settings`} title="Settings" onClick={() => onSettings(block.id)}>
+                  <button type="button" className="home-cell-btn" aria-label={`${name} settings`} aria-expanded={selected === block.id} title="Settings" onClick={() => onSettings(block.id)}>
                     <Settings2 size={14} aria-hidden="true" />
                   </button>
                   <button type="button" className="home-cell-btn danger" aria-label={`Remove ${name}`} title="Remove" onClick={() => onRemove(block.id)}>
