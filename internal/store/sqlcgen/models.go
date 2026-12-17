@@ -253,6 +253,13 @@ type Home struct {
 	CreatedAt dbtime.Time
 }
 
+type HomeLayout struct {
+	Owner     string
+	Layout    string
+	Rev       int64
+	UpdatedAt dbtime.Time
+}
+
 type IDCounter struct {
 	Name string
 	Next int64

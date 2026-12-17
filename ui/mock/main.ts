@@ -691,6 +691,9 @@ const papermillDone = [
 // ?files=starting|busy|stale shows the picker's waiting, failure and updating states.
 const filesMode = new URLSearchParams(window.location.search).get('files')
 // ?empty=1 shows a user with no apps.
+// ?embed=1: every app has an address of its own, and the web UI may frame it (HomeView.embedApps).
+const embedApps = new URLSearchParams(window.location.search).get('embed') === '1'
+if (embedApps) for (const a of apps) if (a.url) a.url = `/sample-app.html?app=${encodeURIComponent(a.displayName || a.name)}`
 const listed = new URLSearchParams(window.location.search).get('empty') === '1' ? [] : apps
 
 // alice's API tokens; ?tokens=none shows the empty list, ?docs=0 hides the API docs link.
@@ -1562,6 +1565,26 @@ window.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
   }
   if (key === 'GET /api/sizes') return reply(200, { items: singleNodeSizes, custom: allowance })
   if (key === 'GET /api/idle-stop') return reply(200, idlePolicy)
+  // Home's layout, kept for the tab. ?embed=1 is a gateway that serves every app on an address of its own,
+  // so an app block frames its app; the running apps then answer from mock/public/sample-app.html.
+  if (url.pathname === '/api/home') {
+    const HOME_KEY = 'mock-home'
+    const stored = window.sessionStorage.getItem(HOME_KEY)
+    const view = (raw: string | null) => {
+      const kept = raw ? (JSON.parse(raw) as { rev: number; layout: unknown }) : undefined
+      return { custom: !!kept, rev: kept?.rev ?? 0, layout: kept?.layout, updatedAt: kept ? new Date().toISOString() : undefined, embedApps: embedApps }
+    }
+    if (req.method === 'GET') return aiParams.get('home') === 'down' ? reply(500, { title: 'The server failed.' }) : reply(200, view(stored))
+    if (req.method === 'DELETE') {
+      window.sessionStorage.removeItem(HOME_KEY)
+      return reply(204, null)
+    }
+    if (req.method === 'PUT') {
+      const next = JSON.stringify({ rev: (stored ? (JSON.parse(stored) as { rev: number }).rev : 0) + 1, layout: await req.json() })
+      window.sessionStorage.setItem(HOME_KEY, next)
+      return reply(200, view(next))
+    }
+  }
   if (key === 'GET /api/shared')
     return reply(200, {
       empty: 'Nothing has been shared with you yet.',

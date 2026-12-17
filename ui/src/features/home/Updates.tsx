@@ -1,6 +1,7 @@
 // Home's "New updates": the first few things that need the person (apps
 // that failed or are stuck, workflows whose last run failed, approvals
 // waiting), numbered, each leading to where it is handled.
+import type { CSSProperties } from 'react'
 import { Link } from 'react-router'
 import type { AttentionEntry } from '..'
 import { useAttention } from '../apps/Attention'
@@ -36,15 +37,20 @@ export function useUpdates(): AttentionEntry[] {
   return [...usePlanUpdates(), ...useAttention()]
 }
 
-export function Updates() {
-  const items = useUpdates().slice(0, SHOWN)
-  if (items.length === 0) return null
+/**
+ * count is how many updates show, and columns how many sit side by side.
+ * With nothing waiting it draws nothing, unless empty is given to say so.
+ */
+export function Updates({ count = SHOWN, columns = 3, empty, title = 'New updates', showTitle = true }: { count?: number; columns?: number; empty?: string; title?: string; showTitle?: boolean }) {
+  const items = useUpdates().slice(0, count)
+  if (items.length === 0 && !empty) return null
   return (
-    <section className="updates home-sec" aria-labelledby="updates-h">
-      <h2 id="updates-h" className="home-sec-h">
-        New updates
+    <section className="updates home-sec" aria-labelledby="updates-h" style={{ '--updates-cols': columns } as CSSProperties}>
+      <h2 id="updates-h" className={showTitle ? 'home-sec-h' : 'sr-only'}>
+        {title || 'New updates'}
       </h2>
-      <ol className="updates-list">
+      {items.length === 0 && <p className="home-empty">{empty}</p>}
+      <ol className="updates-list" hidden={items.length === 0}>
         {items.map((item, i) => (
           <li key={item.key} className="update">
             <span className="update-num" aria-hidden="true">
