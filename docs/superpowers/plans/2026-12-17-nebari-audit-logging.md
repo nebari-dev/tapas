@@ -219,7 +219,7 @@ Shapes for Slice 13: HTTPRoute match `{path: {type: Exact}, method: GET}` with `
 
 ## Slice 3: Tapas: new audit rows carry no file path
 **Goal:** Reading, saving or uploading a file no longer writes its path to the audit table.
-**Repos / branches:** tapas: `audit/03-no-paths` (base: main)
+**Repos / branches:** tapas: `audit/03-no-paths` (base: audit/02-registries)
 **PRs:** tapas#3 "Keep file paths out of audit rows"
 **Depends on:** Slice 2
 **Contracts touched:** Audit rows of kind `file` (`file.read`, `file.save`, `file.create`, `file.upload`) (implicit)
@@ -242,11 +242,18 @@ Shapes for Slice 13: HTTPRoute match `{path: {type: Exact}, method: GET}` with `
 **Interfaces:**
 - Produces: rows of kind `file` with an empty `ObjectName`; for a chat upload, `ObjectID` is the conversation's ID
 
-- [ ] **Step 1:** `save_test.go:100` and `:254` assert the path in `ObjectName`. That is the behaviour the spec changes (Q7), so change those two expectations to `""` and name them in the PR. Change no other assertion.
-- [ ] **Step 2:** Add a table test over `file.read`, `file.save`, `file.create`, archive `file.upload` and chat `file.upload` with the marker `marker-4711` in the folder and file name. Assert `ObjectName == ""`, `bytes` is kept, and the marker is in no column of the row. For chat, assert `ObjectID` is the conversation's ID.
-- [ ] **Step 3:** Run `go test ./internal/gateway/storage/... ./internal/gateway/chat/...`. Expected: FAIL on `ObjectName`.
-- [ ] **Step 4:** Change the signatures to `func (s *API) audit(ctx context.Context, action, ns string, size int)` and `func (a *API) audit(ctx context.Context, conversation, ns string, size int64)`. Drop `path` from the storage failure log line too.
-- [ ] **Step 5:** Run the same tests. Expected: PASS. Update the two contract entries (file rows, and the `file.upload` sentence of the chat uploads entry, Q39).
+- [x] **Step 1:** `save_test.go:100` and `:254` assert the path in `ObjectName`. That is the behaviour the spec changes (Q7), so change those two expectations to `""` and name them in the PR. Change no other assertion.
+- [x] **Step 2:** Add a table test over `file.read`, `file.save`, `file.create`, archive `file.upload` and chat `file.upload` with the marker `marker-4711` in the folder and file name. Assert `ObjectName == ""`, `bytes` is kept, and the marker is in no column of the row. For chat, assert `ObjectID` is the conversation's ID.
+- [x] **Step 3:** Run `go test ./internal/gateway/storage/... ./internal/gateway/chat/...`. Expected: FAIL on `ObjectName`.
+- [x] **Step 4:** Change the signatures to `func (s *API) audit(ctx context.Context, action, ns string, size int)` and `func (a *API) audit(ctx context.Context, conversation, ns string, size int64)`. Drop `path` from the storage failure log line too.
+- [x] **Step 5:** Run the same tests. Expected: PASS. Update the two contract entries (file rows, and the `file.upload` sentence of the chat uploads entry, Q39).
+
+**Evidence:** run on 2026-12-17.
+
+| Step | Observed | Result |
+|---|---|---|
+| tests | `make test`, `make test-local` and `go vet ./...` exit 0. Before the change the new tests failed on `ObjectName` for all five kinds of row | pass |
+| no path | the grep prints nothing | pass |
 
 **Checkpoint (controller, after the last task; implementers ignore):** run validation, paste evidence, open PR(s), STOP for go-ahead.
 
@@ -1037,3 +1044,4 @@ Shapes for Slice 13: HTTPRoute match `{path: {type: Exact}, method: GET}` with `
 ## Deviations
 | Slice | Task | Spec or plan said | What was built | Reason | User approved |
 |---|---|---|---|---|---|
+| 3 | 4 | Two existing test expectations change, both in `save_test.go` | Four change: also one in `archive_test.go` and one in `internal/gateway/chat_upload_test.go` | All four asserted the path the spec removes; the plan had missed two | yes, 2026-12-17 |
