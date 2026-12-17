@@ -147,6 +147,17 @@ describe('Palette', () => {
     expect(await within(dialog).findByText('No matches for “api docs”')).toBeTruthy()
   })
 
+  it('lists Files and Terminal under Go to, and each opens its page', async () => {
+    api()
+    renderApp('/templates')
+    let dialog = await search('files')
+    await userEvent.click(await within(within(dialog).getByRole('group', { name: 'Go to' })).findByRole('option', { name: 'Files' }))
+    await waitFor(() => expect(location()).toBe('/files'))
+    dialog = await search('terminal')
+    await userEvent.click(await within(within(dialog).getByRole('group', { name: 'Go to' })).findByRole('option', { name: 'Terminal' }))
+    await waitFor(() => expect(location()).toBe('/terminal'))
+  })
+
   it('offers New job and New API token as actions', async () => {
     api()
     renderApp('/templates')
