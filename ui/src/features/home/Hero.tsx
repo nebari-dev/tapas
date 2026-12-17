@@ -81,6 +81,8 @@ export function Hero({
   image = '',
   date = true,
   summary: line = true,
+  greeting: words = '',
+  name = true,
 }: {
   now: Date
   animate?: boolean
@@ -91,6 +93,10 @@ export function Hero({
   date?: boolean
   /** Whether the line on the day shows under it. */
   summary?: boolean
+  /** The person's own greeting; empty for one by the time of day. */
+  greeting?: string
+  /** Whether the person's first name follows the greeting. */
+  name?: boolean
 }) {
   const first = useMe().data?.displayName?.split(' ')[0]
   const { time, scene: timed } = heroScene(now)
@@ -107,8 +113,8 @@ export function Hero({
           </time>
         )}
         <h1 className="hero-title">
-          <span className="hero-greet">{greeting(now)}</span>
-          {first && (
+          <span className="hero-greet">{words.trim() || greeting(now)}</span>
+          {name && first && (
             <>
               {' '}
               <span className="hero-name">{first}</span>

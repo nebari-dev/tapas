@@ -29,15 +29,17 @@ On a narrow screen, such as a phone, the blocks stack in one column in reading o
 
 | Block | What it shows | Settings |
 |---|---|---|
-| **Greeting** | The date, a greeting, a line on your day and a graphic. | The graphic: a drawing for the time of day, one drawing always, an image from your files, or none. Whether it animates. Whether the date and the line on your day show. |
-| **Today** | Today's workflow runs and meetings. | Layout: list and details side by side, details under the list, or list only. Whether the week shows. |
+| **Greeting** | The date, a greeting, a line on your day and a graphic. | The greeting, in your own words or by the time of day, and whether your first name follows it. The graphic: a drawing for the time of day, one drawing always, an image from your files, or none. Whether it animates. Whether the date and the line on your day show. |
+| **Today** | Today's workflow runs and meetings. | What it lists: workflows, calendar events, or both. Layout: list and details side by side, details under the list, or list only. Whether the week shows. |
 | **New updates** | What waits on you. It is left out while nothing does. | How many updates show, and how many sit side by side. |
-| **Recent apps** | Your apps, running ones first. | Title. All apps or running ones only. Cards per row and rows. |
-| **App** | One of your apps, or one shared with you, running inside Home. | Which app. Whether its title bar shows. Whether it reloads every 1, 5 or 15 minutes. |
-| **Workflows** | Your workflows and when each runs. | Title. All, scheduled only, or those that need a look. How many show. |
-| **Ask pi** | A box that starts a chat. | Title and hint. |
-| **Shortcuts** | Buttons to the pages you start from. | Title. Which buttons show. |
-| **Note** | A few lines of your own. Addresses become links. | Title, text and text size. |
+| **Recent apps** | Your apps, running ones first. | All apps or running ones only. Cards per row and rows. |
+| **App** | One of your apps, or one shared with you, running inside Home. | Which app. Whether it reloads every 1, 5 or 15 minutes. |
+| **Workflows** | Your workflows and when each runs. | All, scheduled only, or those that need a look. How many show. |
+| **Ask pi** | A box that starts a chat. | The hint in the box. |
+| **Shortcuts** | Buttons to the pages you start from. | Which buttons show. |
+| **Note** | A few lines of your own. Addresses become links. | Text and text size. |
+
+Every block but the Greeting has a title you can change and can hide. An App block's title is the app's name until you give it another.
 
 A block keeps the size you give it. When its content is taller, the block scrolls.
 

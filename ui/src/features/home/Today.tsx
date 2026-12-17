@@ -339,10 +339,18 @@ function TodaySkeleton() {
 }
 
 /** What Home says when the day has nothing on it, for a person with a calendar and one without. */
-function Empty({ calendar, connectUrl }: { calendar: boolean; connectUrl?: string }) {
+function Empty({ runs, calendar, connectUrl }: { runs: boolean; calendar: boolean; connectUrl?: string }) {
   return (
     <p className="today-empty">
-      {calendar ? 'Nothing on your calendar and no workflows run today.' : 'No workflows run today.'} <Link to="/jobs">See your workflows</Link>.
+      {runs ? (
+        <>
+          {calendar ? 'Nothing on your calendar and no workflows run today.' : 'No workflows run today.'} <Link to="/jobs">See your workflows</Link>.
+        </>
+      ) : calendar ? (
+        'Nothing on your calendar today.'
+      ) : connectUrl ? null : (
+        'Your calendar could not be shown.'
+      )}
       {connectUrl && (
         <>
           {' '}
@@ -365,14 +373,35 @@ function connectionsPath(url: string): string {
 /** How Today lays out the day: the list beside what it says of one item, over it, or alone. */
 export type TodayLayout = 'split' | 'stacked' | 'list'
 
-/** week false leaves out the strip of this week's days. */
-export function Today({ now, layout = 'split', week = true }: { now: Date; layout?: TodayLayout; week?: boolean }) {
+/** What Today lists: the day's workflow runs, the calendar's events, or both. */
+export type TodayContent = 'both' | 'events' | 'workflows'
+
+/** week false leaves out the strip of this week's days; showTitle false, the title and the date beside it. */
+export function Today({
+  now,
+  layout = 'split',
+  week = true,
+  content = 'both',
+  title = 'Today',
+  showTitle = true,
+}: {
+  now: Date
+  layout?: TodayLayout
+  week?: boolean
+  content?: TodayContent
+  title?: string
+  showTitle?: boolean
+}) {
   const jobs = useJobs()
-  const cal = useCalendarDay(now)
+  const runs = content !== 'events'
+  const meetings = content !== 'workflows'
+  const calDay = useCalendarDay(now, meetings)
+  // A Today of workflows alone waits on no calendar and says nothing of one.
+  const cal = meetings ? calDay : { data: undefined, isPending: false }
   const chat = useChatStatus().data?.enabled === true
   // A calendar that cannot be read leaves the list to workflow runs.
   const calendar = cal.data?.state === 'ok' ? cal.data : undefined
-  const items = dayItems(jobs.data ?? [], now, calendar?.events ?? [])
+  const items = dayItems(runs ? (jobs.data ?? []) : [], now, calendar?.events ?? [])
   const navigate = useNavigate()
   const list = useRef<HTMLUListElement>(null)
   // A clicked row stays in the pane; a hovered one shows there until the pointer leaves the list.
@@ -438,24 +467,30 @@ export function Today({ now, layout = 'split', week = true }: { now: Date; layou
     }
   }
   // A list that cannot load says nothing here: the Workflows page says why.
-  if (jobs.isError && !jobs.data) return null
+  if (runs && jobs.isError && !jobs.data) return null
   return (
     <section className="today home-sec" data-layout={layout} aria-labelledby="today-h">
-      <div className="today-head">
-        <div className="today-title">
-          <h2 id="today-h" className="today-h">
-            Today
-          </h2>
-          <time className="today-date" dateTime={now.toISOString().slice(0, 10)}>
-            {now.toLocaleDateString(undefined, { weekday: 'long' })} {now.getDate()}
-          </time>
+      {showTitle || week ? (
+        <div className="today-head">
+          <div className={showTitle ? 'today-title' : 'sr-only'}>
+            <h2 id="today-h" className="today-h">
+              {title || 'Today'}
+            </h2>
+            <time className="today-date" dateTime={now.toISOString().slice(0, 10)}>
+              {now.toLocaleDateString(undefined, { weekday: 'long' })} {now.getDate()}
+            </time>
+          </div>
+          {week && <WeekStrip now={now} />}
         </div>
-        {week && <WeekStrip now={now} />}
-      </div>
-      {!jobs.data || cal.isPending ? (
+      ) : (
+        <h2 id="today-h" className="sr-only">
+          {title || 'Today'}
+        </h2>
+      )}
+      {(runs && !jobs.data) || cal.isPending ? (
         <TodaySkeleton />
       ) : items.length === 0 ? (
-        <Empty calendar={!!calendar} connectUrl={cal.data?.state === 'not_connected' ? cal.data.connectUrl : undefined} />
+        <Empty runs={runs} calendar={!!calendar} connectUrl={cal.data?.state === 'not_connected' ? cal.data.connectUrl : undefined} />
       ) : (
         <div className="today-body">
           <ul

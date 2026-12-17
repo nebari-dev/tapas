@@ -21,7 +21,7 @@ import { blockType, settingsOf, type Settings } from './blockTypes'
 import { Hero, type HeroGraphic } from './Hero'
 import type { HomeBlock } from './layout'
 import { recentApps, usedLabel } from './recent'
-import { Today, type TodayLayout } from './Today'
+import { Today, type TodayContent, type TodayLayout } from './Today'
 import { Updates } from './Updates'
 
 /** What a block is drawn with besides its settings. */
@@ -82,7 +82,7 @@ function RecentApp({ app }: { app: Workspace }) {
   )
 }
 
-function RecentApps({ title, show, perRow, rows }: { title: string; show: string; perRow: number; rows: number }) {
+function RecentApps({ title, showTitle, show, perRow, rows }: { title: string; showTitle: boolean; show: string; perRow: number; rows: number }) {
   const apps = useWorkspaces().data
   const cols = { '--recent-cols': perRow } as CSSProperties
   let body: ReactNode
@@ -112,7 +112,7 @@ function RecentApps({ title, show, perRow, rows }: { title: string; show: string
   }
   return (
     <section className="home-apps home-sec" aria-labelledby="home-recent-h">
-      <div className="home-sec-head">
+      <div className={showTitle ? 'home-sec-head' : 'sr-only'}>
         <h2 id="home-recent-h" className="home-sec-h">
           {title || 'Recent apps'}
         </h2>
@@ -126,13 +126,15 @@ function RecentApps({ title, show, perRow, rows }: { title: string; show: string
 }
 
 /** A block with a title of its own over what it holds. */
-function Titled({ title, action, children, label }: { title: string; action?: ReactNode; children: ReactNode; label?: string }) {
+function Titled({ title, show = true, action, children, label }: { title: string; show?: boolean; action?: ReactNode; children: ReactNode; label?: string }) {
   return (
     <section className="home-sec home-block-sec" aria-label={label ?? title}>
-      <div className="home-sec-head">
-        <h2 className="home-sec-h">{title}</h2>
-        {action}
-      </div>
+      {show && (
+        <div className="home-sec-head">
+          <h2 className="home-sec-h">{title}</h2>
+          {action}
+        </div>
+      )}
       {children}
     </section>
   )
@@ -174,7 +176,7 @@ function AppBlock({ settings, embed, editing }: { settings: Settings; embed: boo
   const [loads, setLoads] = useState(0)
   // An app someone else shared runs their code as it loads, so it loads when the person asks, each time Home opens.
   const [shown, setShown] = useState<string>()
-  const title = app?.displayName || app?.name || 'App'
+  const title = String(settings.title).trim() || app?.displayName || app?.name || 'App'
   const running = app?.phase === 'Running' && !!app.url
   // An app that shows figures and does not update itself is loaded again on the minutes the person set.
   const minutes = Number(settings.refresh) || 0
@@ -254,10 +256,10 @@ function AppBlock({ settings, embed, editing }: { settings: Settings; embed: boo
     )
   }
   return (
-    <section className={`home-app${settings.title ? '' : ' bare'}`} aria-label={title}>
-      {settings.title && (
+    <section className={`home-app${settings.showTitle ? '' : ' bare'}`} aria-label={title}>
+      {settings.showTitle && (
         <header className="home-app-bar">
-          {app && <KindLogo kind={app.kind} />}
+          {app && <KindLogo kind={app.kind} inline />}
           <h2 className="home-app-name">{title}</h2>
           {framed && (
             <button type="button" className="icon-btn sm" aria-label={`Reload ${title}`} title="Reload" onClick={() => setLoads((n) => n + 1)}>
@@ -286,6 +288,7 @@ function WorkflowsBlock({ settings }: { settings: Settings }) {
   return (
     <Titled
       title={String(settings.title) || 'Workflows'}
+      show={settings.showTitle === true}
       action={
         <Link className="home-all" to="/jobs">
           View all
@@ -326,7 +329,7 @@ function ShortcutsBlock({ settings }: { settings: Settings }) {
   const chat = useChatStatus().data?.enabled === true
   const shown = SHORTCUTS.filter((s) => settings[s.key] && (!s.chat || chat))
   return (
-    <Titled title={String(settings.title) || 'Shortcuts'}>
+    <Titled title={String(settings.title) || 'Shortcuts'} show={settings.showTitle === true}>
       {shown.length === 0 ? (
         <p className="home-empty">Turn shortcuts on in this block's settings.</p>
       ) : (
@@ -356,7 +359,7 @@ function AskBlock({ settings }: { settings: Settings }) {
     void navigate(text.trim() ? chatWithPrompt(text.trim()) : '/chat')
   }
   return (
-    <Titled title={title}>
+    <Titled title={title} show={settings.showTitle === true}>
       {chat && !chat.enabled ? (
         <p className="home-empty">The chat is not turned on here.</p>
       ) : (
@@ -386,7 +389,7 @@ const ADDRESS = /(https?:\/\/[^\s<>"']+[^\s<>"'.,;:!?)\]])/g
 function NoteBlock({ settings }: { settings: Settings }) {
   const text = String(settings.text)
   return (
-    <Titled title={String(settings.title) || 'Note'}>
+    <Titled title={String(settings.title) || 'Note'} show={settings.showTitle === true}>
       {text.trim() === '' ? (
         <p className="home-empty">Write this note in the block's settings.</p>
       ) : (
@@ -419,14 +422,14 @@ export function BlockBody({ block, now, embed, editing }: { block: HomeBlock } &
   const s = settingsOf(def, block.settings)
   switch (block.type) {
     case 'hero':
-      return <Hero now={now} animate={s.animate === true && !editing} graphic={s.graphic as HeroGraphic} scene={String(s.scene)} image={String(s.image)} date={s.date === true} summary={s.summary === true} />
+      return <Hero now={now} animate={s.animate === true && !editing} graphic={s.graphic as HeroGraphic} scene={String(s.scene)} image={String(s.image)} date={s.date === true} summary={s.summary === true} greeting={String(s.greeting)} name={s.name === true} />
     case 'today':
-      return <Today now={now} layout={s.layout as TodayLayout} week={s.week === true} />
+      return <Today now={now} layout={s.layout as TodayLayout} week={s.week === true} content={s.content as TodayContent} title={String(s.title)} showTitle={s.showTitle === true} />
     case 'updates':
       // Home leaves the block out while nothing waits (Home.tsx); arranging, it holds its place and says so.
-      return <Updates count={Number(s.count)} columns={Number(s.columns)} empty={editing ? 'Nothing waits on you. This block shows when something does.' : undefined} />
+      return <Updates title={String(s.title)} showTitle={s.showTitle === true} count={Number(s.count)} columns={Number(s.columns)} empty={editing ? 'Nothing waits on you. This block shows when something does.' : undefined} />
     case 'recent-apps':
-      return <RecentApps title={String(s.title)} show={String(s.show)} perRow={Number(s.perRow)} rows={Number(s.rows)} />
+      return <RecentApps title={String(s.title)} showTitle={s.showTitle === true} show={String(s.show)} perRow={Number(s.perRow)} rows={Number(s.rows)} />
     case 'app':
       return <AppBlock settings={s} embed={embed} editing={editing} />
     case 'workflows':

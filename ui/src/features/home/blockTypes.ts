@@ -51,8 +51,10 @@ export const BLOCK_TYPES: BlockType[] = [
     icon: Sparkles,
     size: { w: 12, h: 7 },
     limits: { minW: 5, minH: 4, maxH: 10 },
-    defaults: { graphic: 'auto', scene: 'city', image: '', animate: true, date: true, summary: true },
+    defaults: { greeting: '', name: true, graphic: 'auto', scene: 'city', image: '', animate: true, date: true, summary: true },
     fields: [
+      { key: 'greeting', label: 'Greeting', kind: 'text', max: 60, placeholder: 'Good morning', hint: 'Leave it empty for a greeting by the time of day.' },
+      { key: 'name', label: 'Add your first name', kind: 'switch' },
       {
         key: 'graphic',
         label: 'Graphic',
@@ -86,8 +88,20 @@ export const BLOCK_TYPES: BlockType[] = [
     icon: CalendarDays,
     size: { w: 12, h: 11 },
     limits: { minW: 4, minH: 6 },
-    defaults: { layout: 'split', week: true },
+    defaults: { title: 'Today', showTitle: true, content: 'both', layout: 'split', week: true },
     fields: [
+      { key: 'title', label: 'Title', kind: 'text', max: 60 },
+      { key: 'showTitle', label: 'Show the title', kind: 'switch' },
+      {
+        key: 'content',
+        label: 'Show',
+        kind: 'choice',
+        options: [
+          { value: 'both', label: 'Workflows and calendar events' },
+          { value: 'events', label: 'Calendar events' },
+          { value: 'workflows', label: 'Workflows' },
+        ],
+      },
       {
         key: 'layout',
         label: 'Layout',
@@ -108,8 +122,10 @@ export const BLOCK_TYPES: BlockType[] = [
     icon: Bell,
     size: { w: 12, h: 4 },
     limits: { minW: 3, minH: 3 },
-    defaults: { count: 3, columns: 3 },
+    defaults: { title: 'New updates', showTitle: true, count: 3, columns: 3 },
     fields: [
+      { key: 'title', label: 'Title', kind: 'text', max: 60 },
+      { key: 'showTitle', label: 'Show the title', kind: 'switch' },
       { key: 'count', label: 'Updates shown', kind: 'number', min: 1, max: 12 },
       { key: 'columns', label: 'Side by side', kind: 'number', min: 1, max: 4 },
     ],
@@ -121,9 +137,10 @@ export const BLOCK_TYPES: BlockType[] = [
     icon: LayoutGrid,
     size: { w: 12, h: 6 },
     limits: { minW: 3, minH: 5 },
-    defaults: { title: 'Recent apps', show: 'all', perRow: 3, rows: 1 },
+    defaults: { title: 'Recent apps', showTitle: true, show: 'all', perRow: 3, rows: 1 },
     fields: [
       { key: 'title', label: 'Title', kind: 'text', max: 60 },
+      { key: 'showTitle', label: 'Show the title', kind: 'switch' },
       {
         key: 'show',
         label: 'Show',
@@ -144,10 +161,11 @@ export const BLOCK_TYPES: BlockType[] = [
     icon: AppWindow,
     size: { w: 6, h: 10 },
     limits: { minW: 3, minH: 5 },
-    defaults: { app: '', title: true, refresh: 'never' },
+    defaults: { app: '', title: '', showTitle: true, refresh: 'never' },
     fields: [
       { key: 'app', label: 'App', kind: 'app' },
-      { key: 'title', label: 'Show the title bar', kind: 'switch', hint: "The app's name, with a link that opens it in a new tab." },
+      { key: 'title', label: 'Title', kind: 'text', max: 60, hint: "Leave it empty for the app's name." },
+      { key: 'showTitle', label: 'Show the title', kind: 'switch', hint: 'The bar over the app, with a link that opens it in a new tab.' },
       {
         key: 'refresh',
         label: 'Reload',
@@ -170,9 +188,10 @@ export const BLOCK_TYPES: BlockType[] = [
     icon: Workflow,
     size: { w: 6, h: 7 },
     limits: { minW: 3, minH: 4 },
-    defaults: { title: 'Workflows', show: 'all', count: 5 },
+    defaults: { title: 'Workflows', showTitle: true, show: 'all', count: 5 },
     fields: [
       { key: 'title', label: 'Title', kind: 'text', max: 60 },
+      { key: 'showTitle', label: 'Show the title', kind: 'switch' },
       {
         key: 'show',
         label: 'Show',
@@ -193,9 +212,10 @@ export const BLOCK_TYPES: BlockType[] = [
     icon: MessageSquare,
     size: { w: 6, h: 4 },
     limits: { minW: 3, minH: 3, maxH: 8 },
-    defaults: { title: 'Ask pi', placeholder: 'What do you want to build or know?' },
+    defaults: { title: 'Ask pi', showTitle: true, placeholder: 'What do you want to build or know?' },
     fields: [
       { key: 'title', label: 'Title', kind: 'text', max: 60 },
+      { key: 'showTitle', label: 'Show the title', kind: 'switch' },
       { key: 'placeholder', label: 'Hint in the box', kind: 'text', max: 120 },
     ],
   },
@@ -206,9 +226,10 @@ export const BLOCK_TYPES: BlockType[] = [
     icon: Zap,
     size: { w: 6, h: 4 },
     limits: { minW: 2, minH: 2, maxH: 8 },
-    defaults: { title: 'Shortcuts', newApp: true, newWorkflow: true, chat: true, files: true, approvals: false, terminal: false },
+    defaults: { title: 'Shortcuts', showTitle: true, newApp: true, newWorkflow: true, chat: true, files: true, approvals: false, terminal: false },
     fields: [
       { key: 'title', label: 'Title', kind: 'text', max: 60 },
+      { key: 'showTitle', label: 'Show the title', kind: 'switch' },
       { key: 'newApp', label: 'New app', kind: 'switch' },
       { key: 'newWorkflow', label: 'New workflow', kind: 'switch' },
       { key: 'chat', label: 'New chat', kind: 'switch' },
@@ -225,9 +246,10 @@ export const BLOCK_TYPES: BlockType[] = [
     icon: StickyNote,
     size: { w: 4, h: 4 },
     limits: { minW: 2, minH: 2 },
-    defaults: { title: 'Note', text: '', size: 'normal' },
+    defaults: { title: 'Note', showTitle: true, text: '', size: 'normal' },
     fields: [
       { key: 'title', label: 'Title', kind: 'text', max: 60 },
+      { key: 'showTitle', label: 'Show the title', kind: 'switch' },
       { key: 'text', label: 'Text', kind: 'longtext', max: 1500, placeholder: 'Write anything. Addresses become links.' },
       {
         key: 'size',

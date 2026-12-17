@@ -206,6 +206,58 @@ describe('Home as blocks', () => {
     expect(screen.getByRole('button', { name: 'Save' })).toHaveProperty('disabled', true)
   })
 
+  it("greets with the person's own words, and without their name when that is off", async () => {
+    api({ body: view([{ id: 'hero', type: 'hero', x: 0, y: 0, w: 12, h: 7, settings: { greeting: 'Welcome back', name: false } }]) })
+    renderApp('/')
+    expect((await screen.findByRole('heading', { level: 1 })).textContent).toBe('Welcome back')
+  })
+
+  it('names a block as the person titled it, and hides the title when that is off', async () => {
+    api({
+      body: view([
+        note({ settings: { title: 'Plans', text: 'x', showTitle: false } }),
+        { id: 'recent-apps', type: 'recent-apps', x: 0, y: 4, w: 12, h: 6, settings: { title: 'My tools' } },
+        { id: 'today', type: 'today', x: 0, y: 10, w: 12, h: 11, settings: { title: 'My day', showTitle: false, week: false } },
+      ]),
+    })
+    renderApp('/')
+    // The block keeps its name for a screen reader; nothing shows it.
+    const plans = await screen.findByRole('region', { name: 'Plans' })
+    expect(within(plans).queryByRole('heading')).toBeNull()
+    expect(screen.getByRole('heading', { name: 'My tools' }).className).toBe('home-sec-h')
+    expect(screen.getByRole('heading', { name: 'My day' }).className).toBe('sr-only')
+  })
+
+  it('lists only calendar events, or only workflows, as Today is set', async () => {
+    const at = (h: number, m: number) => {
+      const d = new Date()
+      d.setHours(h, m, 0, 0)
+      return d.toISOString()
+    }
+    const day = {
+      'GET /api/jobs': {
+        body: { items: [{ name: 'brief', displayName: 'Daily brief', engine: 'papermill', source: '', template: 't', phase: 'Ready', recent: [], nextRuns: [], lastRun: { id: 'r1', trigger: 'schedule', outcome: 'Succeeded', scheduledTime: at(0, 2), outputs: [] } }] },
+      },
+      'GET /api/calendar/events': {
+        body: { state: 'ok', connector: 'Google Calendar', incomplete: false, withheld: [], unasked: [], events: [{ id: 's', title: 'Standup', start: at(0, 0), end: at(0, 1), allDay: false, rsvp: 'going', attendees: [], attendeeCount: 0 }] },
+      },
+    }
+    const today = (content: string): HomeBlock => ({ id: 'today', type: 'today', x: 0, y: 0, w: 12, h: 11, settings: { content } })
+    const titles = async () => {
+      const list = await screen.findByRole('list', { name: "Today's schedule" })
+      return within(list).getAllByRole('button').map((r) => r.querySelector('.today-row-title')?.textContent)
+    }
+    api({ body: view([today('events')]) }, day)
+    const first = renderApp('/')
+    expect(await titles()).toEqual(['Standup'])
+    first.unmount()
+    const calls = api({ body: view([today('workflows')]) }, day)
+    renderApp('/')
+    expect(await titles()).toEqual(['Daily brief'])
+    // A Today of workflows alone asks nothing of the calendar.
+    expect(calls.calls.some((c) => c.path === '/api/calendar/events')).toBe(false)
+  })
+
   it('leaves the saved layout alone on Cancel', async () => {
     const calls = api({ body: view([note()]) })
     renderApp('/')
@@ -240,7 +292,7 @@ describe('Home as blocks', () => {
 
   describe('an app block', () => {
     const sales = ws('sales', 'Sales dashboard', 'Running', allReady(), { url: 'https://sales.apps.example.org/' })
-    const block: HomeBlock = { id: 'app', type: 'app', x: 0, y: 0, w: 6, h: 10, settings: { app: 'sales', title: true } }
+    const block: HomeBlock = { id: 'app', type: 'app', x: 0, y: 0, w: 6, h: 10, settings: { app: 'sales', title: '', showTitle: true } }
 
     it('frames the app where every app has an address of its own, unable to move the page', async () => {
       api({ body: view([block], true) }, {}, [sales])
@@ -284,7 +336,7 @@ describe('Home as blocks', () => {
 
     it("loads an app someone else shared only when the person asks", async () => {
       const shared = { name: 'forecast', displayName: 'Sales forecast', template: 'panel', kind: 'panel', phase: 'Running', url: 'https://forecast.apps.example.org/', owner: { id: 'bob-1', displayName: 'Bob Ruiz' }, via: 'Restricted' }
-      api({ body: view([{ ...block, settings: { app: 'bob-1/forecast', title: true } }], true) }, { 'GET /api/shared': { body: { items: [shared] } } })
+      api({ body: view([{ ...block, settings: { app: 'bob-1/forecast', title: '', showTitle: true } }], true) }, { 'GET /api/shared': { body: { items: [shared] } } })
       renderApp('/')
       const region = await screen.findByRole('region', { name: 'Sales forecast' })
       expect(await within(region).findByText(/shared with you by Bob Ruiz/)).toBeTruthy()
