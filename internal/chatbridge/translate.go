@@ -3,6 +3,7 @@ package chatbridge
 import (
 	"encoding/json"
 	"fmt"
+	"strings"
 )
 
 // Chunk is one record of an AI SDK UI message stream (protocol v1), the
@@ -163,12 +164,15 @@ type Translator struct {
 	tools map[string]string
 	// held are the marks of the Tapas calls held open for approval, by
 	// pi's tool call id.
-	held    map[string]map[string]any
-	usage   Usage
-	model   string
-	stop    string
-	started bool
-	done    bool
+	held  map[string]map[string]any
+	usage Usage
+	model string
+	stop  string
+	// noAnswer is the note for the last model call when it wrote no
+	// answer (noAnswerNote).
+	noAnswer string
+	started  bool
+	done     bool
 }
 
 // NewTranslator translates one reply, whose UI message has the id
@@ -241,6 +245,7 @@ func (t *Translator) Event(line []byte) []Chunk {
 			t.model = e.Message.Model
 		}
 		t.stop = e.Message.StopReason
+		t.noAnswer = noAnswerNote(e.Message.StopReason, e.Message.Content)
 		if e.Message.StopReason == "error" {
 			msg := e.Message.ErrorMessage
 			if msg == "" {
@@ -299,11 +304,54 @@ func (t *Translator) Event(line []byte) []Chunk {
 		reason := finishReason(t.stop)
 		if e.Aborted {
 			reason = "interrupted"
+		} else if t.noAnswer != "" {
+			emit(noAnswerChunk(t.noAnswer))
 		}
 		emit(Chunk{"type": "finish", "finishReason": reason, "messageMetadata": Metadata{Usage: t.usage, Model: t.model}})
 		t.done = true
 	}
 	return out
+}
+
+// NoAnswerPart is the type of the part, and of the stream chunk, that ends
+// a reply whose last model call wrote no answer: {"type": NoAnswerPart,
+// "data": {"note": ...}}, the note saying what happened and what to do.
+const NoAnswerPart = "data-no-answer"
+
+// The notes of a reply whose last model call wrote no answer, so the
+// person is not left with a reply that just ends.
+const (
+	// noAnswerLength: the model hit its output limit, which pi sets lower
+	// as the conversation fills the context window (to 1 token, at worst).
+	noAnswerLength = "The model stopped before it finished answering: it ran out of room for its answer. " +
+		"Send your message again. If this chat is long, type /compact first to shorten it."
+	// noAnswerEmpty: the model ended its turn with no text, such as a
+	// reasoning model that only thought.
+	noAnswerEmpty = "The model ended its turn without writing an answer. " +
+		"Send your message again. If this chat is long, type /compact first to shorten it."
+)
+
+// noAnswerNote is the note for a model call that ended for stop with the
+// content it wrote, or "" when it answered: a call stopped on length, or
+// one that ended its turn with no text that is not blank. A tool call ends
+// on toolUse, and a failed or stopped call says so in its own way.
+func noAnswerNote(stop string, content json.RawMessage) string {
+	switch stop {
+	case "length":
+		return noAnswerLength
+	case "stop":
+		for _, b := range blocks(content) {
+			if b.Type == "text" && strings.TrimSpace(b.Text) != "" {
+				return ""
+			}
+		}
+		return noAnswerEmpty
+	}
+	return ""
+}
+
+func noAnswerChunk(note string) Chunk {
+	return Chunk{"type": NoAnswerPart, "data": map[string]any{"note": note}}
 }
 
 // Fail ends a reply pi did not finish (it exited, or could not be reached):

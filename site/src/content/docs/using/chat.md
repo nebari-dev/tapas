@@ -86,6 +86,8 @@ Each failure says what happened, with a button to act on it:
 - **The connection dropped**: **Reconnect** shows what pi saved, and follows the reply if it is still streaming.
 - **Your chat app did not start**: **Try again** starts it again, and **Open your chat app** shows its start steps and logs.
 
+A reply can also end with no answer: the model ran out of room for its answer, or ended its turn having only thought. The reply then ends with a note that says so. Send your message again; if the chat is long, type `/compact` first so the model has room. The note stays when you reopen the conversation.
+
 ## When Home is not a chat
 
 - Pi needs a model. With none from your admin and no key of your own, Home says so and links to **Settings > Your agent**, where you can store an OpenAI-compatible address, model and key.
