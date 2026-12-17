@@ -50,4 +50,6 @@ An **App** block runs the app in the page, so a dashboard or a notebook sits bes
 - The app must be running. A stopped app shows **Start**. Nothing starts by itself.
 - What an app on Home asks of its server counts as use. An app that keeps loading data while Home is open is not stopped for being idle.
 - Apps show inside Home only where your administrator gave every app an address of its own. Elsewhere the block links to the app, which opens in a new tab. See [App addresses](/admin/app-addresses/).
+- An app someone else shared with you does not load by itself. The block names who shared it and shows **Show app**. Your own apps load when Home opens.
+- An app on Home cannot open dialog boxes or go full screen. Open it in its own tab for those.
 - Some apps refuse to be shown inside another page. The block stays empty for those. Open the app in its own tab with the arrow in the block's title bar.

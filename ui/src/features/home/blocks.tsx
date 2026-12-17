@@ -166,6 +166,8 @@ function AppBlock({ settings, embed, editing }: { settings: Settings; embed: boo
   const app = own ?? other
   const act = useStartStop(own?.name ?? '')
   const [loads, setLoads] = useState(0)
+  // An app someone else shared runs their code as it loads, so it loads when the person asks, each time Home opens.
+  const [shown, setShown] = useState<string>()
   const title = app?.displayName || app?.name || 'App'
   const running = app?.phase === 'Running' && !!app.url
   let body: ReactNode
@@ -206,6 +208,19 @@ function AppBlock({ settings, embed, editing }: { settings: Settings; embed: boo
         {title} opens in its own tab. Apps show inside Home where each app has an address of its own, which an administrator sets.
       </AppNotice>
     )
+  } else if (other && shown !== name && !editing) {
+    body = (
+      <AppNotice
+        app={app}
+        action={
+          <Button size="sm" variant="primary" icon={Play} onClick={() => setShown(name)}>
+            Show app
+          </Button>
+        }
+      >
+        {title} is shared with you by {other.owner.displayName || other.owner.id}. It runs here when you show it.
+      </AppNotice>
+    )
   } else if (editing) body = <AppNotice app={app}>{title} shows here when you are done arranging.</AppNotice>
   else {
     body = (
@@ -216,10 +231,11 @@ function AppBlock({ settings, embed, editing }: { settings: Settings; embed: boo
         src={app.url}
         loading="lazy"
         // The app's own origin, with its scripts, forms and downloads, and no way to move this page.
-        sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox allow-downloads allow-modals"
+        // No modal dialogs either: an alert from an app would stop Home until it is answered.
+        sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox allow-downloads"
         // The gateway lets the web UI frame an app by this page's origin; the web UI sends no Referer to other origins unless asked.
         referrerPolicy="origin"
-        allow="clipboard-write; fullscreen"
+        allow="clipboard-write"
       />
     )
   }
@@ -229,7 +245,7 @@ function AppBlock({ settings, embed, editing }: { settings: Settings; embed: boo
         <header className="home-app-bar">
           {app && <KindLogo kind={app.kind} />}
           <h2 className="home-app-name">{title}</h2>
-          {running && embed && !editing && (
+          {running && embed && !editing && (!other || shown === name) && (
             <button type="button" className="icon-btn sm" aria-label={`Reload ${title}`} title="Reload" onClick={() => setLoads((n) => n + 1)}>
               <RotateCw size={14} aria-hidden="true" />
             </button>

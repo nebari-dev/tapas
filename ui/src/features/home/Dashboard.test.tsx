@@ -208,6 +208,25 @@ describe('Home as blocks', () => {
       await waitFor(() => expect(calls.count('POST', '/api/workspaces/sales/start')).toBe(1))
     })
 
+    it('asks for no modal dialogs or fullscreen in the frame', async () => {
+      api({ body: view([block], true) }, {}, [sales])
+      renderApp('/')
+      const frame = await screen.findByTitle('Sales dashboard')
+      expect(frame.getAttribute('sandbox')).not.toContain('allow-modals')
+      expect(frame.getAttribute('allow')).toBe('clipboard-write')
+    })
+
+    it("loads an app someone else shared only when the person asks", async () => {
+      const shared = { name: 'forecast', displayName: 'Sales forecast', template: 'panel', kind: 'panel', phase: 'Running', url: 'https://forecast.apps.example.org/', owner: { id: 'bob-1', displayName: 'Bob Ruiz' }, via: 'Restricted' }
+      api({ body: view([{ ...block, settings: { app: 'bob-1/forecast', title: true } }], true) }, { 'GET /api/shared': { body: { items: [shared] } } })
+      renderApp('/')
+      const region = await screen.findByRole('region', { name: 'Sales forecast' })
+      expect(await within(region).findByText(/shared with you by Bob Ruiz/)).toBeTruthy()
+      expect(document.querySelector('iframe')).toBeNull()
+      await userEvent.click(within(region).getByRole('button', { name: 'Show app' }))
+      expect((await screen.findByTitle('Sales forecast')).getAttribute('src')).toBe('https://forecast.apps.example.org/')
+    })
+
     it('shows no frame while Home is arranged', async () => {
       api({ body: view([block], true) }, {}, [sales])
       renderApp('/')
