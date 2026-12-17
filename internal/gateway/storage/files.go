@@ -336,7 +336,7 @@ func registerRawFile(api huma.API, lister Homes, nss *namespaces.Finder, st *API
 		if err != nil {
 			return nil, HomeError(err, user, "open home file", rel, reasons.MsgFileNotFound, reasons.MsgServerError)
 		}
-		st.audit(ctx, "file.read", rel, ns, int(info.Size))
+		st.audit(ctx, "file.read", ns, int(info.Size))
 		typ, inline := rawTypes[strings.ToLower(path.Ext(info.Name))]
 		return &huma.StreamResponse{Body: func(hc huma.Context) {
 			defer body.Close()
@@ -457,7 +457,7 @@ func registerSaveFile(api huma.API, lister Homes, nss *namespaces.Finder, st *AP
 		if create {
 			action, status = "file.create", http.StatusCreated
 		}
-		st.audit(ctx, action, rel, ns, len(in.RawBody))
+		st.audit(ctx, action, ns, len(in.RawBody))
 		tag := etag(info)
 		return &saveOutput{Status: status, ETag: tag, Body: SavedFile{Path: rel, Size: info.Size, Modified: info.ModTime, ETag: tag}}, nil
 	})
@@ -467,18 +467,18 @@ func registerSaveFile(api huma.API, lister Homes, nss *namespaces.Finder, st *AP
 	api.OpenAPI().Paths["/api/files/raw"].Put.RequestBody.Required = false
 }
 
-// audit records that the caller read or wrote the file rel of their home.
-// The call has already happened, so a failure to record it is logged, not
-// answered.
-func (s *API) audit(ctx context.Context, action, rel, ns string, size int) {
+// audit records that the caller read or wrote a file of their home, and how
+// many bytes: the file's path is not recorded. The call has already
+// happened, so a failure to record it is logged, not answered.
+func (s *API) audit(ctx context.Context, action, ns string, size int) {
 	who, via := store.ActorStrings(authn.Actor(ctx))
 	detail, _ := json.Marshal(map[string]int{"bytes": size})
 	err := s.DB.Audit().Append(ctx, store.AuditEvent{
-		Actor: who, Via: via, Action: action, ObjectKind: "file", ObjectName: rel,
+		Actor: who, Via: via, Action: action, ObjectKind: "file",
 		ObjectNamespace: ns, ObjectOwner: who, Allowed: true, Detail: detail,
 	})
 	if err != nil {
-		slog.Error("audit file "+action, "user", who, "path", rel, "err", err)
+		slog.Error("audit file "+action, "user", who, "err", err)
 	}
 }
 
