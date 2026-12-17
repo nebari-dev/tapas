@@ -76,6 +76,10 @@ The chat app shows in Apps like any other app, with no **Open**: it has no page 
 
 It stops when unused like your other apps. A reply that is streaming counts as use, however long it takes and whether or not a page shows it, so the app never stops in the middle of one. When it has stopped, the next message starts it again and is sent once it runs, and **Conversations** offers to start it. Each conversation is a pi session in `~/.pi/agent/chat-sessions`, apart from the terminal's, and pi works in the starter project's folder. Pi runs its tool calls without asking, as it does in the terminal.
 
+## Meetings on Home
+
+With your Google Calendar connected, **Today** on Home lists your meetings. A meeting to come has **Prep me**, which asks pi to get you ready for it. A meeting that is over has **Review follow-up**; when Google Meet attached its transcript to the event, the meeting links to the **Transcript** and has **Draft follow-ups** instead. That asks pi to read the transcript with your Google Drive connector, draft the messages and emails the meeting calls for (each waits in **Approvals** until you approve it), and add work someone owns to your follow-ups with an owner and a due date. Tapas finds the transcript by its title, as Meet names it in English.
+
 ## When something goes wrong
 
 Each failure says what happened, with a button to act on it:

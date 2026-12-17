@@ -1397,6 +1397,10 @@
           "title": {
             "description": "The event's title; empty when it has none",
             "type": "string"
+          },
+          "transcript": {
+            "$ref": "#/components/schemas/Transcript",
+            "description": "The Google Meet transcript attached to the event, when there is one"
           }
         },
         "required": [
@@ -7660,6 +7664,27 @@
           "hours",
           "people",
           "runningNow"
+        ],
+        "type": "object"
+      },
+      "Transcript": {
+        "additionalProperties": false,
+        "properties": {
+          "fileId": {
+            "description": "The Google Drive file id of the transcript",
+            "type": "string"
+          },
+          "link": {
+            "description": "The transcript in Google Docs",
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "title",
+          "fileId"
         ],
         "type": "object"
       },

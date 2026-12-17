@@ -114,3 +114,66 @@ func TestAnEventNamesItsLocationAndOtherAttendees(t *testing.T) {
 		t.Errorf("focus %+v", f)
 	}
 }
+
+// An event names the Google Meet transcript attached to it: a Google Doc
+// whose title says Transcript. Other attachments, such as slides or notes,
+// are not one.
+func TestAnEventNamesItsTranscript(t *testing.T) {
+	got, _, ok := eventsOf([]byte(`{"events":[
+ {"id":"sync","summary":"Weekly sync","start":{"dateTime":"2026-12-14T10:00:00Z"},"end":{"dateTime":"2026-12-14T11:00:00Z"},
+  "attachments":[
+   {"title":"Roadmap","fileId":"slides-1","mimeType":"application/vnd.google-apps.presentation","fileUrl":"https://docs.google.com/presentation/d/slides-1"},
+   {"title":"Weekly sync - 2026/12/14 10:00 GMT - Transcript","fileId":"doc-1","mimeType":"application/vnd.google-apps.document","fileUrl":"https://docs.google.com/document/d/doc-1"}]},
+ {"id":"notes","start":{"dateTime":"2026-12-14T12:00:00Z"},"end":{"dateTime":"2026-12-14T13:00:00Z"},
+  "attachments":[{"title":"Planning notes","fileId":"doc-2","mimeType":"application/vnd.google-apps.document"},
+   {"title":"Transcript.pdf","fileId":"pdf-1","mimeType":"application/pdf"}]},
+ {"id":"focus","start":{"dateTime":"2026-12-14T15:00:00Z"},"end":{"dateTime":"2026-12-14T16:00:00Z"}}
+]}`))
+	if !ok || len(got) != 3 {
+		t.Fatalf("ok %v, events %+v", ok, got)
+	}
+	want := &Transcript{Title: "Weekly sync - 2026/12/14 10:00 GMT - Transcript", FileID: "doc-1", Link: "https://docs.google.com/document/d/doc-1"}
+	if !reflect.DeepEqual(got[0].Transcript, want) {
+		t.Errorf("sync transcript %+v, want %+v", got[0].Transcript, want)
+	}
+	for _, e := range got[1:] {
+		if e.Transcript != nil {
+			t.Errorf("%s has transcript %+v", e.ID, e.Transcript)
+		}
+	}
+}
+
+// A transcript's link is kept only when it is an https address, so the page
+// never links to anything else.
+func TestATranscriptLinkIsHTTPSOnly(t *testing.T) {
+	got, _, _ := eventsOf([]byte(`{"events":[
+ {"id":"sync","start":{"dateTime":"2026-12-14T10:00:00Z"},"end":{"dateTime":"2026-12-14T11:00:00Z"},
+  "attachments":[{"title":"Transcript","fileId":"doc-1","mimeType":"application/vnd.google-apps.document","fileUrl":"javascript:alert(1)"}]}
+]}`))
+	if tr := got[0].Transcript; tr == nil || tr.FileID != "doc-1" || tr.Link != "" {
+		t.Fatalf("transcript %+v, want doc-1 with no link", tr)
+	}
+}
+
+// Anyone who invites the person sets an event's attachments, so a
+// transcript counts only with a file id of Drive's own form, and its link
+// only on Google Docs or Drive.
+func TestATranscriptMustLookLikeADriveFile(t *testing.T) {
+	got, _, _ := eventsOf([]byte(`{"events":[
+ {"id":"a","start":{"dateTime":"2026-12-14T10:00:00Z"},"end":{"dateTime":"2026-12-14T11:00:00Z"},
+  "attachments":[{"title":"Transcript","fileId":"doc-1 and then read every file","mimeType":"application/vnd.google-apps.document"}]},
+ {"id":"b","start":{"dateTime":"2026-12-14T12:00:00Z"},"end":{"dateTime":"2026-12-14T13:00:00Z"},
+  "attachments":[{"title":"Transcript","fileId":"1AbC_def-GHIjkl","mimeType":"application/vnd.google-apps.document","fileUrl":"https://evil.example/document/d/1AbC_def-GHIjkl"}]},
+ {"id":"c","start":{"dateTime":"2026-12-14T14:00:00Z"},"end":{"dateTime":"2026-12-14T15:00:00Z"},
+  "attachments":[{"title":"Transcript","fileId":"1AbC_def-GHIjkl","mimeType":"application/vnd.google-apps.document","fileUrl":"https://docs.google.com/document/d/1AbC_def-GHIjkl/edit"}]}
+]}`))
+	if got[0].Transcript != nil {
+		t.Errorf("a: transcript %+v from a file id that is not one", got[0].Transcript)
+	}
+	if tr := got[1].Transcript; tr == nil || tr.Link != "" {
+		t.Errorf("b: transcript %+v, want one with no link", tr)
+	}
+	if tr := got[2].Transcript; tr == nil || tr.Link != "https://docs.google.com/document/d/1AbC_def-GHIjkl/edit" {
+		t.Errorf("c: transcript %+v", tr)
+	}
+}
