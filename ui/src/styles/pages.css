@@ -1145,10 +1145,12 @@ form[aria-label="Chat models"]{display:grid;gap:16px}
 .home-grid.stacked .home-cell .today-list{max-height:calc(4 * var(--row-h) + 4 * var(--row-gap) + 36px + 8px)}
 .home-grid.stacked .home-cell:has(.home-app) .home-cell-body{height:min(var(--cell-h),80vh)}
 
-/* Arranging. The columns show behind the blocks, every block is outlined and takes the pointer anywhere on its face, and blocks glide to where the layout puts them. */
+/* Arranging. Every block is outlined and takes the pointer anywhere on its face, and blocks glide to where the layout puts them. */
 .home-grid.editing{transition:height var(--move);margin-bottom:96px}
 .home-grid.editing::before{content:"";position:absolute;inset:-12px 0;border-radius:var(--radius-lg);pointer-events:none;
-  background:repeating-linear-gradient(90deg,color-mix(in srgb,var(--accent) 5%,transparent) 0 var(--col),transparent var(--col) calc(var(--col) + var(--gap)));animation:motion-fade var(--duration-slow) var(--ease-standard)}
+  background:repeating-linear-gradient(90deg,color-mix(in srgb,var(--accent) 5%,transparent) 0 var(--col),transparent var(--col) calc(var(--col) + var(--gap)));opacity:0;transition:opacity var(--duration-base) var(--ease-standard)}
+/* The columns show only while a block is in hand, when they say where it will snap. */
+.home-grid.editing.holding::before{opacity:1}
 .home-grid.editing .home-cell{transition:transform var(--move),width var(--move),height var(--move)}
 .home-grid.editing .home-cell-body{outline:1px solid var(--border);outline-offset:7px;transition:outline-color var(--duration-base) var(--ease-standard),box-shadow var(--duration-base) var(--ease-standard),transform var(--duration-base) var(--ease-emphasized),opacity var(--duration-base) var(--ease-standard)}
 .home-grid.editing .home-cell:hover .home-cell-body,.home-grid.editing .home-cell:focus-within .home-cell-body{outline-color:var(--accent)}
@@ -1239,7 +1241,8 @@ form[aria-label="Chat models"]{display:grid;gap:16px}
 .home-app-notice .home-tile-pic{width:min(220px,100%);height:96px}
 @media (prefers-reduced-motion:reduce){
   .home-grid.editing,.home-grid.editing .home-cell,.home-grid.editing .home-cell-body,.home-drop,.home-shortcut,.home-add-item{transition:none}
-  .home-cell.fresh .home-cell-body,.home-editbar,.home-cell-bar,.home-grid.editing::before,.home-drop{animation:none}
+  .home-cell.fresh .home-cell-body,.home-editbar,.home-cell-bar,.home-drop{animation:none}
+  .home-grid.editing::before{transition:none}
   .home-grid.editing .home-cell.dragging .home-cell-body{transform:none}
 }
 
