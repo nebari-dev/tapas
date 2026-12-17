@@ -361,11 +361,22 @@ Shapes for Slice 13: HTTPRoute match `{path: {type: Exact}, method: GET}` with `
 - [ ] **Step 4:** Implement in the style of `AdminLimits.tsx`, with `useInfiniteQuery` over `cursor` and `searchDirectory` for the person filter. Every control has a label and works from the keyboard.
 - [ ] **Step 5:** Run the tests. Expected: PASS. Write the admin doc page: what is recorded, what is not, and how to turn the page on.
 
+**Evidence:** run on 2026-12-17.
+
+| Step | Observed | Result |
+|---|---|---|
+| ui | `pnpm typecheck` exits 0; `pnpm test --maxWorkers=4`: 125 files, 1459 tests pass | pass |
+| flag-off | 3 tests pass. In a browser on an unmodified build: no Audit entry, `/settings/audit` says the page is off and asks for no events, the route answers 404 | pass |
+| look | a local install with the page on, as an admin, over its own events and made-up rows: paging reached the oldest of 102; the action, result, person and date filters returned only matching events; a session, a token and a system event were expanded; an old file row's path was not shown; no sideways scrolling at 390 pixels | pass, screenshots taken |
+| docs | `make docs` builds | pass |
+
+The browser check found what the tests did not: words broken mid-word, a table wider than the page, and a person filter whose box and applied filter could differ. All are fixed and checked again in the browser. The person filter's faults do not show up under jsdom, so its tests describe the behaviour but would not have caught them.
+
 **Checkpoint (controller, after the last task; implementers ignore):** run validation, paste evidence, open PR(s), STOP for go-ahead.
 
 ## Slice 6: Tapas: the audit event format
 **Goal:** The shared format exists as code, as test events and as a page another application can follow, and every Tapas action translates to it without personal information. Tapas's own events in the API gain the outcome, tool name, count and size the translation finds safe to show.
-**Repos / branches:** tapas: `audit/06-format` (base: main)
+**Repos / branches:** tapas: `audit/06-format` (base: audit/05-page)
 **PRs:** tapas#6 "Audit event format v1"
 **Depends on:** Slice 4
 **Contracts touched:** Audit event format v1, Format v1 test events (`internal/audit/testdata/format-v1.json`), Detail of a connector call's audit row (`callDetail`) gains `tool_offered` (implicit), `GET /api/audit/events`
@@ -1076,3 +1087,5 @@ Shapes for Slice 13: HTTPRoute match `{path: {type: Exact}, method: GET}` with `
 | 4 | 6 | Two new messages | Six: also `AuditFilterInvalid`, `AuditQueryInvalid`, `AuditRangeInvalid` and `AuditCursorInvalid` | Each refusal says what to correct | yes, 2026-12-17 |
 | 4 | 6 | 422 for a bad cursor, range or filter value | Also for a query that cannot be read whole: broken encoding, `;`, a parameter given twice | A filter with broken encoding was dropped without a word and everyone's events came back | yes, 2026-12-17 |
 | 4 | 6 | `auditNames` looks up local accounts through `People.ByID` | It asks the store's `People` | The gateway's `People` interface has no `ByID` | yes, 2026-12-17 |
+| 5 | 7 | The entry goes in `SettingsPage.tsx` | It is in `Settings.tsx` | That is where the list of settings pages is | yes, 2026-12-17 |
+| 5 | 7 | A filter by app | Not in this slice; Task 27 adds it | Only Tapas's own events can be read until Slice 17 | yes, 2026-12-17 |
