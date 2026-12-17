@@ -113,7 +113,7 @@ func TestACompactionThatFailsSaysWhy(t *testing.T) {
 	_, srv := newBridge(t, f, nil)
 
 	chunks := sendCommand(t, srv.URL, "/compact")
-	if len(chunks) < 2 || chunks[len(chunks)-2]["errorText"] != "Pi did not compact the conversation: Summarization failed: 500" {
+	if len(chunks) < 2 || chunks[len(chunks)-2]["errorText"] != "The chat did not compact the conversation: Summarization failed: 500" {
 		t.Errorf("chunks %v", chunks)
 	}
 	if !slices.Equal(f.compacts, []string{""}) {

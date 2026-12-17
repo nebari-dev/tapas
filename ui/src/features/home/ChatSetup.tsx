@@ -58,14 +58,14 @@ export function ChatSetup() {
     <Banner
       tone="info"
       className="home-chat-setup"
-      title="Set up your chat with pi"
+      title="Set up your chat"
       actions={
         <Button size="sm" variant="primary" onClick={() => void app.ensure({ create: true })}>
           Create chat app
         </Button>
       }
     >
-      Pi runs in an app of your own. Create it now so it is ready when you ask.
+      The chat runs in an app of your own. Create it now so it is ready when you ask.
     </Banner>
   )
 }

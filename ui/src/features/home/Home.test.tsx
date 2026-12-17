@@ -93,12 +93,12 @@ describe('Home', () => {
   it('offers to create the chat app for a person who has none, and follows it until it runs', async () => {
     const calls = chatApi(undefined)
     renderApp('/')
-    const setup = (await screen.findByText('Set up your chat with pi')).closest('.banner') as HTMLElement
+    const setup = (await screen.findByText('Set up your chat')).closest('.banner') as HTMLElement
     await userEvent.click(within(setup).getByRole('button', { name: 'Create chat app' }))
     expect(await screen.findByText('Your chat app is ready', {}, { timeout: 8000 })).toBeTruthy()
     expect(screen.getByRole('link', { name: 'Start a chat' }).getAttribute('href')).toBe('/chat')
     expect(calls.count('POST', '/api/workspaces')).toBe(1)
-    expect(calls.calls.find((c) => c.method === 'POST' && c.path === '/api/workspaces')?.body).toEqual({ displayName: 'pi chat', template: 'chat', sample: true })
+    expect(calls.calls.find((c) => c.method === 'POST' && c.path === '/api/workspaces')?.body).toEqual({ displayName: 'Chat', template: 'chat', sample: true })
   }, 10_000)
 
   it('offers no chat app to create to a person who has one, or when pi has no model', async () => {
@@ -106,13 +106,13 @@ describe('Home', () => {
     const { unmount } = renderApp('/')
     await screen.findByRole('region', { name: 'Recent apps' })
     await new Promise((r) => setTimeout(r, 20))
-    expect(screen.queryByText('Set up your chat with pi')).toBeNull()
+    expect(screen.queryByText('Set up your chat')).toBeNull()
     unmount()
     chatApi(undefined, true, 'login')
     renderApp('/')
     await screen.findByRole('region', { name: 'Recent apps' })
     await new Promise((r) => setTimeout(r, 20))
-    expect(screen.queryByText('Set up your chat with pi')).toBeNull()
+    expect(screen.queryByText('Set up your chat')).toBeNull()
   })
 
   it('starts nothing when an admin turned the start on Home off', async () => {
@@ -448,8 +448,8 @@ describe('Home', () => {
     expect(within(recent).queryByText('pi chat')).toBeNull()
     const tiles = Array.from(recent.querySelectorAll('.home-tile'))
     expect(tiles.map((a) => a.textContent)).toEqual([
-      expect.stringMatching(/Sales dashboard(Today|Yesterday)/),
-      expect.stringMatching(/Fresh appNot opened yet/),
+      expect.stringMatching(/Sales dashboardRunning(Today|Yesterday)/),
+      expect.stringMatching(/Fresh appRunningNot opened yet/),
       expect.stringContaining('Lab'),
     ])
     await userEvent.click(within(recent).getByRole('link', { name: 'View all' }))

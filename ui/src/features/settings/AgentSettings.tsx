@@ -12,7 +12,7 @@ function inEffect(mode: string, model?: string): ReactNode {
   const mark = model ? <ModelLogo model={model} /> : null
   if (mode === 'platform') return <>{mark} {`${model || 'A model'}, set by your admin. Pick among the models they allow in the chat.`}</>
   if (mode === 'own') return <>{mark} {`${model || 'Your model'}, on your own key.`}</>
-  return 'No model yet. Add your own OpenAI-compatible address, model and key below, or sign in inside the agent (pi: /login).'
+  return 'No model yet. Add your own OpenAI-compatible address, model and key below, or sign in inside the agent with /login.'
 }
 
 function keyHint(last4: string | undefined, moved: boolean): string {

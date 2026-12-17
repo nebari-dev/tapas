@@ -54,6 +54,7 @@ export function AppCard({ ws }: { ws: Workspace }) {
           <Link to={`/apps/${encodeURIComponent(ws.name)}`} className="acard-link">
             <h3>{ws.displayName}</h3>
           </Link>
+          <StatusIcon status={pillStatus(ws.phase)} />
           {/* An agent app says what it was asked to build instead of its type. */}
           <PromptLine prompt={ws.agentPrompt} className="acard-sub" />
           <div className="acard-sub">
@@ -61,7 +62,6 @@ export function AppCard({ ws }: { ws: Workspace }) {
           </div>
           {specs && <div className="acard-sub">{specs}</div>}
         </div>
-        <StatusIcon status={pillStatus(ws.phase)} />
       </div>
       <TrustBadge ws={ws} />
       {problem ? (
