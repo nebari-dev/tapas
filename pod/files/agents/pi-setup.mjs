@@ -90,7 +90,7 @@ const MAX_ANSWER = 16384
 // found nothing to do in them and left a long one large.
 const KEEP_RECENT = 4000
 // UNKNOWN_CONTEXT is the context window pi is given for a model whose
-// provider does not say. Without one pi assumes 128000 (pi 1.4.0,
+// window neither the admin (ai.agent.limits) nor the provider's list says. Without one pi assumes 128000 (pi 1.4.0,
 // core/provider-composer.js), and pi-ai asks for at most that window less
 // the conversation less 4096 tokens of answer (api/simple-options.js,
 // clampMaxTokensToContext): a long conversation on a model with a larger
