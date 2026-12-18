@@ -63,8 +63,9 @@ type publishJobInput struct {
 
 type publishFolderInput struct {
 	Body struct {
-		Folder string `json:"folder" minLength:"1" maxLength:"4096" doc:"The workflow folder, relative to your home"`
-		publishBody
+		Folder  string `json:"folder" minLength:"1" maxLength:"4096" doc:"The workflow folder, relative to your home"`
+		Changes string `json:"changes,omitempty" maxLength:"2000" doc:"What this version changes"`
+		Plan    string `json:"plan,omitempty" maxLength:"128" doc:"The plan of the preview you reviewed (publish-preview): only exactly those files go out, else 409"`
 	}
 }
 
@@ -109,7 +110,7 @@ func (a *API) publishFolder(ctx context.Context, in *publishFolderInput) (*publi
 	if err != nil {
 		return nil, err
 	}
-	return a.publish(ctx, folder, in.Body.publishBody)
+	return a.publish(ctx, folder, publishBody{Changes: in.Body.Changes, Plan: in.Body.Plan})
 }
 
 // jobFolder is the folder the caller's own job name publishes: the one

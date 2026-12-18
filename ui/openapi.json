@@ -5995,10 +5995,20 @@
       "PublishFolderInputBody": {
         "additionalProperties": false,
         "properties": {
+          "changes": {
+            "description": "What this version changes",
+            "maxLength": 2000,
+            "type": "string"
+          },
           "folder": {
             "description": "The workflow folder, relative to your home",
             "maxLength": 4096,
             "minLength": 1,
+            "type": "string"
+          },
+          "plan": {
+            "description": "The plan of the preview you reviewed (publish-preview): only exactly those files go out, else 409",
+            "maxLength": 128,
             "type": "string"
           }
         },

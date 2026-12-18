@@ -155,8 +155,8 @@ func TestOnlyTheOwnerInTheBrowserPublishes(t *testing.T) {
 func TestPublishAFolder(t *testing.T) {
 	t.Parallel()
 	f, reg, _, _ := published(t)
-	w := f.Do("POST", "/api/workflows/publish", `{"folder":"flows/sales"}`, f.Session(apitest.AliceID))
-	if w.Code != http.StatusCreated || reg.Count() != 1 {
+	w := f.Do("POST", "/api/workflows/publish", `{"folder":"flows/sales","changes":"First cut"}`, f.Session(apitest.AliceID))
+	if w.Code != http.StatusCreated || reg.Count() != 1 || apitest.Decode[publishedJSON](t, w).Version.Changes != "First cut" {
 		t.Fatalf("publish folder: %d %s", w.Code, w.Body)
 	}
 	if w := f.Do("POST", "/api/workflows/publish", `{"folder":"../bob"}`, f.Session(apitest.AliceID)); w.Code != http.StatusUnprocessableEntity && w.Code != http.StatusBadRequest {

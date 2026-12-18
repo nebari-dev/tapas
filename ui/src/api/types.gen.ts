@@ -2383,9 +2383,17 @@ export type PublishBody = {
 
 export type PublishFolderInputBody = {
     /**
+     * What this version changes
+     */
+    changes?: string;
+    /**
      * The workflow folder, relative to your home
      */
     folder: string;
+    /**
+     * The plan of the preview you reviewed (publish-preview): only exactly those files go out, else 409
+     */
+    plan?: string;
 };
 
 export type Published = {
