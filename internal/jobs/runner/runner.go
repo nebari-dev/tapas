@@ -195,10 +195,16 @@ func Run(ctx context.Context, cfg Config, s Spec) int {
 	for _, p := range s.Params {
 		run.Params[p.Name] = p.Value
 	}
-	if s.Source != "" {
-		if !filepath.IsLocal(s.Source) {
-			return finish(string(reasons.SourceMissing), s.Source+" was not found in your home folder")
+	switch {
+	case s.Source != "" && !filepath.IsLocal(s.Source):
+		return finish(string(reasons.SourceMissing), s.Source+" was not found in your home folder")
+	case s.Source != "" && engine.RunsFolder(eng):
+		// A folder runs in place: nothing is copied.
+		run.Source = filepath.Join(cfg.Home, s.Source)
+		if fi, err := os.Stat(run.Source); err != nil || !fi.IsDir() {
+			return finish(string(reasons.SourceMissing), "The folder "+s.Source+" was not found in your home folder")
 		}
+	case s.Source != "":
 		run.Source = filepath.Join(runDir, "input"+filepath.Ext(s.Source))
 		if err := CopyFile(filepath.Join(cfg.Home, s.Source), run.Source, 0o644); err != nil {
 			if os.IsNotExist(err) {

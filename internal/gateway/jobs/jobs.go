@@ -944,6 +944,10 @@ func (s *API) formSpec(b *jobBody, tpl *model.Template) (model.JobSpec, []proble
 		if f != nil {
 			errs = append(errs, *f)
 		}
+	} else if spec.Engine == model.EngineWorkflow {
+		// The folder's one pixi task, by name: model.JobSpec.Validate
+		// refuses anything but a task name.
+		spec.Command = []string{strings.TrimSpace(b.Command)}
 	} else if b.Command != "" {
 		bad("command", reasons.MsgJobCommandNotTaken)
 	}

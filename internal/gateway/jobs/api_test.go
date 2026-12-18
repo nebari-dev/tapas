@@ -570,7 +570,7 @@ func TestEnginesComeFromTheRegistry(t *testing.T) {
 			t.Errorf("engine %+v", e)
 		}
 	}
-	if strings.Join(ids, ",") != "bash,command,marimo,papermill" {
+	if strings.Join(ids, ",") != "bash,command,marimo,papermill,workflow" {
 		t.Errorf("ids %v", ids)
 	}
 	b, _ := json.Marshal(got.Items)
@@ -599,7 +599,7 @@ func TestTemplatesShowJobSettingsBasePathAndAppLogin(t *testing.T) {
 	}
 	lab, plain := got.Items[byName["lab"]], got.Items[byName["plain"]]
 	if lab.BasePath != "Strip" || lab.AppLogin != "Disabled" || lab.Jobs == nil || lab.Jobs.MaxTimeout != "6h0m0s" ||
-		strings.Join(lab.Jobs.Engines, ",") != "papermill,marimo,command" || strings.Join(lab.Jobs.Kernels, ",") != "python3" {
+		strings.Join(lab.Jobs.Engines, ",") != "papermill,marimo,command,workflow" || strings.Join(lab.Jobs.Kernels, ",") != "python3" {
 		t.Errorf("lab %+v", lab)
 	}
 	if plain.Jobs != nil {

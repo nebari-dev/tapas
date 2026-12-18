@@ -44,6 +44,8 @@ The search box looks through both tabs.
 
 </Steps>
 
+A job can also run one [pixi task](https://pixi.sh/latest/workspace/advanced_tasks/) of a folder in your home, in any language pixi installs: engine `workflow` in the API (`POST /api/jobs`), with `source` the folder and `command` the task's name, on a template that offers it (Python, R and Julia jobs do). The folder needs its `pixi.toml` and `pixi.lock`. Before each run Tapas installs that lockfile in the folder as it is, without solving, then runs `pixi run --frozen <task>` there, so the run itself fetches no package. Inputs reach the task as `JAVO_PARAM_<NAME>`, and files it writes to the folder `JAVO_OUTPUT_DIR` names are the run's outputs. Shared workflows run this way.
+
 ## Schedules
 
 The schedule builder offers every minute, every few minutes, hourly, daily, weekly (pick the days), monthly, or a custom cron expression. Pick a **time zone**: it defaults to your browser's, and the builder previews the next run times and warns about daylight-saving changes (or lets you use UTC). A schedule may run at most once a minute: a custom expression such as `@every 30s` is refused.
