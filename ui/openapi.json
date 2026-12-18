@@ -2100,7 +2100,7 @@
             "additionalProperties": {
               "type": "string"
             },
-            "description": "Tool name to read, write or off; a tool not listed is a write",
+            "description": "Tool name to read, write or off; a tool not listed is a read for an agent when its server says it only reads, and a write otherwise",
             "type": "object"
           },
           "url": {

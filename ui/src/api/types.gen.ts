@@ -836,7 +836,7 @@ export type ConnectorInput = {
      */
     slug?: string;
     /**
-     * Tool name to read, write or off; a tool not listed is a write
+     * Tool name to read, write or off; a tool not listed is a read for an agent when its server says it only reads, and a write otherwise
      */
     toolModes?: {
         [key: string]: string;

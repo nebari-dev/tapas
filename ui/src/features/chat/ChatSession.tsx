@@ -25,6 +25,7 @@ import { keys } from '../../lib/queries'
 import { StartSteps } from '../apps/AppDetail'
 import { ChatSkeleton } from './ChatSkeleton'
 import { tapasCode } from './highlight'
+import { replyRemarkPlugins } from './lineBreaks'
 import { MemoryNote, rememberText } from './MemoryNote'
 import { useConnectorsOff } from './connectors'
 import { modelChanges, useChatModel } from './model'
@@ -224,7 +225,7 @@ function Parts({
   }
   const work = (b: number) => parts.filter((p, i): p is WorkPart => blockOf(i) === b && (isStep(p) || (within(p, i) && p.type === 'text' && p.text.trim() !== '')))
   const say = (text: string) => (
-    <MessageResponse className="reply-text" plugins={{ code: tapasCode }} linkSafety={links}>
+    <MessageResponse className="reply-text" plugins={{ code: tapasCode }} remarkPlugins={replyRemarkPlugins} linkSafety={links}>
       {text}
     </MessageResponse>
   )
@@ -257,7 +258,7 @@ function Parts({
             ) : (
               <div key={key} className="reply-line">
                 {i === markAt && <ReplyMark state={mark} live={live.current && first >= 0} />}
-                <MessageResponse className="reply-text" plugins={{ code: tapasCode }} linkSafety={links}>
+                <MessageResponse className="reply-text" plugins={{ code: tapasCode }} remarkPlugins={replyRemarkPlugins} linkSafety={links}>
                   {apps.length > 0 ? withoutLinks(p.text, apps) : p.text}
                 </MessageResponse>
               </div>
