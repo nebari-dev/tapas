@@ -46,6 +46,8 @@ Tapas pulls the version by its digest, checks every file against it, and writes 
 
 A template whose runs get an API token is refused for a copy: someone else's code would act as you through all of Tapas.
 
+Each run of your copy has its own page, as any job's run does ([Runs, logs and outputs](/using/jobs/#runs-logs-and-outputs)): **Run now** opens it, and it shows the pixi task it ran (`pixi run --frozen <task>`), how long installing the workflow's packages and each other step took, every connector call it made and why it was let through or refused, and its output. Only you see your copy's runs, and a platform admin as for any job; the publisher never does.
+
 ## Move to another version
 
 A new version never reaches your copy by itself. Read what changed first (`GET /api/workflows/{id}/versions/{new}/changes?from={yours}`: files added, removed and changed, access added or dropped, new inputs), then move: `PUT /api/jobs/{name}/workflow-version` with `{"version": N}`, newer or older. The version's files go to their own folder; your copy keeps its name, schedule, size, plain variables and input values, and a new input gets its default. Its secrets and approved connector calls are removed, so you give the new code its credentials again.

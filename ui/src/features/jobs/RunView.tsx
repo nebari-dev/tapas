@@ -10,8 +10,12 @@ import { runMessage } from './runMessage'
 /** After this long with nothing new, the run's page says so beside what it waits on. */
 export const QUIET_MS = 20_000
 
-/** What the run runs, as one line: its command, or its engine and file. */
+/**
+ * What the run runs, as one line: its command; for a shared workflow (engine
+ * workflow) the pixi task it runs in its folder; else its engine and file.
+ */
 export function commandOf(job: Pick<JobDetail, 'command' | 'engine' | 'source'>): string {
+  if (job.engine === 'workflow' && job.command) return `pixi run --frozen ${job.command}`
   return job.command || [job.engine, job.source].filter(Boolean).join(' ')
 }
 
