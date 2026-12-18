@@ -22,6 +22,7 @@ import (
 	"github.com/nebari-dev/javo/internal/jobs/engine"
 	"github.com/nebari-dev/javo/internal/jobs/engines/command"
 	"github.com/nebari-dev/javo/internal/jobs/engines/papermill"
+	"github.com/nebari-dev/javo/internal/jobs/engines/workflow"
 	"github.com/nebari-dev/javo/internal/jobs/runner"
 	jobstatus "github.com/nebari-dev/javo/internal/jobs/status"
 	"github.com/nebari-dev/javo/internal/workload"
@@ -594,5 +595,39 @@ func TestCopyFileCreatesWithGivenMode(t *testing.T) {
 	info, _ := os.Stat(dst)
 	if string(b) != "hi" || info.Mode().Perm() != 0o755 {
 		t.Errorf("content %q mode %v", b, info.Mode().Perm())
+	}
+}
+
+// A workflow folder is copied whole into the run folder and runs there, so
+// editing the folder during a run changes nothing; its .pixi environment
+// and .git history are left behind, and a link is not followed.
+func TestAWorkflowFolderRunsFromItsCopy(t *testing.T) {
+	h := newHarness(t)
+	h.write(t, "workflows/digest/workflow.yaml", "kind: script\nrun: [python, scripts/digest.py]\ntriggers: [manual]\n")
+	h.write(t, "workflows/digest/scripts/digest.py", "print(1)\n")
+	h.write(t, "workflows/digest/.pixi/envs/default/bin/python", "x")
+	h.write(t, "workflows/digest/.git/HEAD", "ref")
+	h.write(t, "secret.txt", "s")
+	if err := os.Symlink(filepath.Join(h.home, "secret.txt"), filepath.Join(h.home, "workflows/digest/link.txt")); err != nil {
+		t.Fatal(err)
+	}
+	h.exec = func(int, []string, string, io.Writer) (int, error) { return 0, nil }
+	cfg := h.cfg(t, "r")
+	cfg.Registry.Register(workflow.New())
+	if code := runner.Run(t.Context(), cfg, runner.Spec{Definition: "d", Engine: "workflow", Source: "workflows/digest"}); code != runner.ExitOK {
+		m, _ := h.termination(t)
+		t.Fatalf("exit = %d, %+v", code, m)
+	}
+	copyDir := filepath.Join(h.home, "jobs", "d", "r", "workflow")
+	if b, _ := os.ReadFile(filepath.Join(copyDir, "scripts", "digest.py")); string(b) != "print(1)\n" {
+		t.Fatalf("copied script = %q", b)
+	}
+	for _, gone := range []string{".pixi", ".git", "link.txt"} {
+		if _, err := os.Lstat(filepath.Join(copyDir, gone)); !os.IsNotExist(err) {
+			t.Fatalf("%s was copied: %v", gone, err)
+		}
+	}
+	if c := h.calls[0]; c.dir != copyDir || strings.Join(c.argv, " ") != "python scripts/digest.py" {
+		t.Fatalf("ran %q in %s", c.argv, c.dir)
 	}
 }

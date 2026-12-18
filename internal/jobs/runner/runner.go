@@ -189,7 +189,7 @@ func Run(ctx context.Context, cfg Config, s Spec) int {
 	}
 
 	run := engine.Run{
-		RunDir: runDir, Home: cfg.Home, Kernel: s.Kernel, Command: s.Command, CellTimeout: s.CellTimeout,
+		RunDir: runDir, Home: cfg.Home, Kernel: s.Kernel, Command: s.Command, CellTimeout: s.CellTimeout, Agent: s.Agent,
 		ParamsFile: filepath.Join(runDir, "params.yaml"), Params: map[string]string{},
 	}
 	for _, p := range s.Params {
@@ -199,8 +199,12 @@ func Run(ctx context.Context, cfg Config, s Spec) int {
 		if !filepath.IsLocal(s.Source) {
 			return finish(string(reasons.SourceMissing), s.Source+" was not found in your home folder")
 		}
+		copySource := func(src, dst string) error { return CopyFile(src, dst, 0o644) }
 		run.Source = filepath.Join(runDir, "input"+filepath.Ext(s.Source))
-		if err := CopyFile(filepath.Join(cfg.Home, s.Source), run.Source, 0o644); err != nil {
+		if engine.RunsFolder(eng) {
+			copySource, run.Source = CopyFolder, filepath.Join(runDir, workflowFolder)
+		}
+		if err := copySource(filepath.Join(cfg.Home, s.Source), run.Source); err != nil {
 			if os.IsNotExist(err) {
 				return finish(string(reasons.SourceMissing), s.Source+" was not found in your home folder")
 			}

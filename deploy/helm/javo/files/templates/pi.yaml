@@ -91,6 +91,11 @@ spec:
   # It gets the admin's agent model (or the person's own key) and the first
   # prompt of "Build with pi" in the search bar.
   agentModel: true
+  # Agent workflows: a job running a workflow folder whose workflow.yaml has
+  # kind agent runs pi once, without a terminal (pi -p), on the folder's
+  # prompt, in the folder's own pixi environment, which must have pi.
+  jobs:
+    engines: [workflow]
   # With Frames on (config frames.enabled) it gets the organization's Frames
   # through a read-only MCP server at the helper's address.
   agentFrames: true

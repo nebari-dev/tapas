@@ -76,6 +76,7 @@ import (
 	"github.com/nebari-dev/javo/internal/storage/podstorage"
 	"github.com/nebari-dev/javo/internal/store"
 	"github.com/nebari-dev/javo/internal/telemetry"
+	"github.com/nebari-dev/javo/internal/workflowbundle"
 	"github.com/nebari-dev/javo/internal/workload"
 )
 
@@ -279,9 +280,12 @@ type Config struct {
 	// owners approve, plans for jobs that call connectors (Q88). False
 	// refuses both; jobs approved already keep running.
 	JobPlans bool
-	// Workflows is workflows.enabled: owners may publish jobs and
-	// colleagues read them. False answers 404 on every workflow route.
+	// Workflows is workflows.enabled: owners may publish workflow folders
+	// and colleagues read them. False answers 404 on every workflow route.
 	Workflows bool
+	// WorkflowRegistry is the OCI registry published workflows are pushed
+	// to (workflows.registry).
+	WorkflowRegistry workflowbundle.Registry
 	// JobPolicy decides a job's connector calls by the job's own rules; nil
 	// (a binary built with the tag local, or connectors off) denies every
 	// job call that has rules.
@@ -497,7 +501,7 @@ func NewServer(cfg Config) *Server {
 		}).Register(api)
 	}
 	jobsAPI.Register(api)
-	(&workflows.API{DB: cfg.Store, Roles: cfg.Roles, Homes: cfg.Homes, Enabled: cfg.Workflows}).Register(api)
+	(&workflows.API{DB: cfg.Store, Roles: cfg.Roles, Homes: cfg.Homes, Enabled: cfg.Workflows, Registry: cfg.WorkflowRegistry}).Register(api)
 
 	if cfg.CodeHosts != nil {
 		mux.Handle("POST "+hooks.Route, &hooks.Receiver{

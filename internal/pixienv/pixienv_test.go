@@ -997,3 +997,23 @@ func TestTheInstallKeepsPixisRetryWarnings(t *testing.T) {
 		}
 	}
 }
+
+// A workflow folder in the home brings its own environment: its pixi.toml
+// and pixi.lock install with no template environment behind them, and a
+// folder without them fails the run saying so.
+func TestAWorkflowFolderInstallsItsOwnLockfile(t *testing.T) {
+	m := newMachine(t)
+	folder := Source{Folder: podspec.HomeDir + "/workflows/digest"}
+	if _, err := m.step(folder); err == nil {
+		t.Fatal("a workflow folder without pixi.lock installed")
+	}
+	want := "The workflow folder workflows/digest has no pixi.toml and pixi.lock. Add them (pixi init, then pixi add), then run it again."
+	if got := m.read(filepath.Join(m.root, "termination-log")); got != want {
+		t.Fatalf("termination message %q, want %q", got, want)
+	}
+	m.write(filepath.Join(m.home, "workflows/digest/pixi.toml"), "[workspace]\n", 0o644)
+	m.write(filepath.Join(m.home, "workflows/digest/pixi.lock"), "digest-lock", 0o644)
+	if got := m.read(filepath.Join(m.run(folder), "pixi.lock")); got != "digest-lock" {
+		t.Fatalf("installed %q, want the folder's lockfile", got)
+	}
+}

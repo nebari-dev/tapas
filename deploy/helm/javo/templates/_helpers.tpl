@@ -537,3 +537,24 @@ and the gateway reads the rules again when the mount changes. */}}
   configMap: {name: {{ . }}, optional: true}
 {{- end -}}
 {{- end -}}
+
+{{/*
+The workflow registry's credentials (workflowRegistry.authSecret, a
+kubernetes.io/dockerconfigjson Secret): its config.json at
+/etc/javo-workflow-registry, which config.workflows.registry.authFile names
+(config.yaml). Empty without the Secret.
+*/}}
+{{- define "javo.workflowRegistryMount" -}}
+{{- if .Values.workflowRegistry.authSecret -}}
+- {name: workflow-registry, mountPath: /etc/javo-workflow-registry, readOnly: true}
+{{- end -}}
+{{- end -}}
+
+{{- define "javo.workflowRegistryVolume" -}}
+{{- with .Values.workflowRegistry.authSecret -}}
+- name: workflow-registry
+  secret:
+    secretName: {{ . }}
+    items: [{key: .dockerconfigjson, path: config.json}]
+{{- end -}}
+{{- end -}}

@@ -2342,10 +2342,6 @@ export type ProviderModelsOutputBody = {
 
 export type PublishInputBody = {
     /**
-     * What the workflow does; replaces the one shown so far
-     */
-    description?: string;
-    /**
      * What this version changes
      */
     notes?: string;
@@ -3152,36 +3148,56 @@ export type Workflow = {
     publisher: string;
     updatedAt: string;
     /**
-     * Every version, newest first, without its file
+     * Every version, newest first
      */
     versions?: Array<WorkflowVersionView> | null;
 };
 
-export type WorkflowSchedule = {
-    cron: string;
-    timeZone: string;
+export type WorkflowFile = {
+    path: string;
+    size: number;
 };
 
 export type WorkflowVersionView = {
-    command?: Array<string> | null;
-    engine: string;
-    kernel?: string;
+    /**
+     * The connector calls it asks for; installing grants none
+     */
+    connectors?: Array<string> | null;
+    /**
+     * The version's manifest digest
+     */
+    digest: string;
+    files: Array<WorkflowFile> | null;
+    inputs?: Array<JobParameter> | null;
+    /**
+     * script runs fixed code; agent gives the template's coding agent a prompt
+     */
+    kind: 'script' | 'agent';
+    model?: boolean;
     notes: string;
-    parameters?: Array<JobParameter> | null;
+    /**
+     * An agent workflow's task
+     */
+    prompt?: string;
     publishedAt: string;
     /**
-     * The publisher's schedule; an installed copy starts with it paused
+     * repository@digest: what every install pulls
      */
-    schedule?: WorkflowSchedule;
+    ref: string;
     /**
-     * The file's content, on GET of one version
+     * A script workflow's command
      */
-    source?: string;
+    run?: Array<string> | null;
+    size: number;
     /**
-     * The file the version runs; empty for a command
+     * Its SKILL.md, on GET of one version
      */
-    sourceName?: string;
+    skill?: string;
+    /**
+     * The template the publisher ran it with
+     */
     template: string;
+    triggers: Array<string> | null;
     version: number;
 };
 

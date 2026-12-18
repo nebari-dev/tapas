@@ -558,6 +558,26 @@ type ConnectorJobsCfg struct {
 // the routes answer 404, saying so.
 type WorkflowsCfg struct {
 	Enabled bool `json:"enabled"`
+	// Registry is the OCI registry published workflows are pushed to and
+	// installed copies are pulled from; workflows.enabled needs it.
+	Registry WorkflowRegistryCfg `json:"registry"`
+}
+
+// workflowRepository is an OCI repository name with its registry host.
+var workflowRepository = regexp.MustCompile(`^[a-z0-9.-]+(:[0-9]+)?(/[a-z0-9]+([._-][a-z0-9]+)*)+$`)
+
+// WorkflowRegistryCfg is where published workflows go: each workflow is
+// the repository <repository>/<publisher>/<name>, one Nebi bundle per
+// version, pulled by its digest.
+type WorkflowRegistryCfg struct {
+	// Repository is host[:port]/path, such as ghcr.io/example/tapas-workflows.
+	Repository string `json:"repository,omitempty"`
+	// AuthFile is a Docker config.json (a kubernetes.io/dockerconfigjson
+	// Secret's .dockerconfigjson) with credentials that may push to and
+	// pull from Repository; empty for a registry that needs none.
+	AuthFile string `json:"authFile,omitempty"`
+	// PlainHTTP talks to the registry without TLS: development only.
+	PlainHTTP bool `json:"plainHTTP,omitempty"`
 }
 
 // ConnectorPolicyCfg says where the connector policy's rules are.
@@ -1199,6 +1219,9 @@ func (p Platform) Validate() error {
 		if d.Duration <= 0 {
 			bad(key, "%s must be positive", d.Duration)
 		}
+	}
+	if w := p.Workflows; w.Enabled && !workflowRepository.MatchString(w.Registry.Repository) {
+		bad("workflows.registry.repository", "%q is not host[:port]/path in lowercase: workflows.enabled needs a registry to push to", w.Registry.Repository)
 	}
 	positive("sessions.ttl", p.Sessions.TTL)
 	positive("sessions.sweepEvery", p.Sessions.SweepEvery)

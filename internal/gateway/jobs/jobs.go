@@ -37,6 +37,7 @@ import (
 	"github.com/nebari-dev/javo/internal/gateway/streams"
 	"github.com/nebari-dev/javo/internal/gateway/templates"
 	"github.com/nebari-dev/javo/internal/jobs/engine"
+	"github.com/nebari-dev/javo/internal/jobs/engines/workflow"
 	"github.com/nebari-dev/javo/internal/jobs/schedule"
 	"github.com/nebari-dev/javo/internal/model"
 	"github.com/nebari-dev/javo/internal/naming"
@@ -569,6 +570,9 @@ func (s *API) checkCreate(ctx context.Context, u authz.Principal, b *jobBody) (*
 	job.Spec.Env = plain
 	if err := envvars.AgentCreate(ctx, nil, job, tpl, len(bindings) > 0); err != nil {
 		return nil, err
+	}
+	if b.Engine == workflow.ID && b.Environment != nil {
+		return nil, problem.Fields(problem.Field{Name: "environment", Msg: reasons.Msg(reasons.MsgWorkflowEnvironment)})
 	}
 	env, files, err := s.Environments.Pick(ctx, b.Environment)
 	if err != nil {

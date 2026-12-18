@@ -6,9 +6,11 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	pathpkg "path"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -39,6 +41,9 @@ type StubFilesLister struct {
 	Opened  []string
 	// Body, when set, replaces the content reader.
 	Body io.ReadCloser
+	// Tree, when set, is the home's files by path: List and Open answer
+	// from it, a folder being any prefix of a path.
+	Tree map[string]string
 	// ModTime is the opened file's modification time.
 	ModTime time.Time
 
@@ -125,6 +130,13 @@ func (f *StubFilesLister) Open(_ context.Context, userID, path string) (io.ReadC
 	if f.Err != nil {
 		return nil, files.FileInfo{}, f.Err
 	}
+	if f.Tree != nil {
+		body, ok := f.Tree[path]
+		if !ok {
+			return nil, files.FileInfo{}, files.ErrNotFound
+		}
+		return io.NopCloser(strings.NewReader(body)), files.FileInfo{Name: pathpkg.Base(path), Size: int64(len(body))}, nil
+	}
 	size := f.Size
 	if size == 0 {
 		size = int64(len(f.Content))
@@ -158,7 +170,35 @@ func (f *StubFilesLister) List(_ context.Context, userID, path string) (files.Li
 		f.StartingFor--
 		return files.Listing{}, files.ErrHomeStarting
 	}
+	if f.Tree != nil {
+		return f.treeListing(path)
+	}
 	return files.Listing{Entries: f.Entries, Truncated: f.Truncated}, f.Err
+}
+
+// treeListing is the folder dir of Tree, its entries sorted by name.
+func (f *StubFilesLister) treeListing(dir string) (files.Listing, error) {
+	prefix := strings.TrimSuffix(dir, "/") + "/"
+	if dir == "" {
+		prefix = ""
+	}
+	seen := map[string]files.Entry{}
+	for p, body := range f.Tree {
+		rest, ok := strings.CutPrefix(p, prefix)
+		if !ok {
+			continue
+		}
+		name, _, isDir := strings.Cut(rest, "/")
+		seen[name] = files.Entry{Name: name, IsDir: isDir, Size: map[bool]int64{false: int64(len(body))}[isDir]}
+	}
+	if len(seen) == 0 {
+		return files.Listing{}, files.ErrNotFound
+	}
+	var out files.Listing
+	for _, name := range slices.Sorted(maps.Keys(seen)) {
+		out.Entries = append(out.Entries, seen[name])
+	}
+	return out, nil
 }
 
 func (f *StubFilesLister) ListGroup(_ context.Context, userID, dir, path string) (files.Listing, error) {

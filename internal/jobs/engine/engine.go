@@ -18,6 +18,7 @@ type Run struct {
 	Home        string            // absolute home folder
 	Kernel      string            // papermill only
 	Command     []string          // command engine only
+	Agent       string            // the template's coding agent, for a workflow folder run by one
 	ParamsFile  string            // YAML written by the runner
 	Params      map[string]string // typed values as strings, for engines that take argv
 	CellTimeout time.Duration
@@ -54,10 +55,26 @@ type HomeRunner interface {
 	RunsInHome() bool
 }
 
+// FolderRunner is an engine whose source is a folder, not a file: the
+// runner copies the whole folder into the run folder (Run.Source is that
+// copy) and the steps run in it.
+type FolderRunner interface {
+	RunsFolder() bool
+}
+
+// RunsFolder says whether e's source is a folder.
+func RunsFolder(e Engine) bool {
+	f, ok := e.(FolderRunner)
+	return ok && f.RunsFolder()
+}
+
 // WorkDir is where r's steps run with engine e.
 func WorkDir(e Engine, r Run) string {
 	if h, ok := e.(HomeRunner); ok && h.RunsInHome() {
 		return r.Home
+	}
+	if RunsFolder(e) {
+		return r.Source
 	}
 	return r.RunDir
 }
