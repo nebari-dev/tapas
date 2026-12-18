@@ -46,7 +46,19 @@ export const mailerV2: VersionDetail = {
     triggers: [{ kind: 'schedule', cron: '0 8 * * 1', timeZone: 'Europe/London' }],
     access: {
       calls: [{ connector: 'gmail', connectorName: 'Gmail', tool: 'gmail__send_message', mode: 'write' }],
-      rules: [{ template: 'recipient-is-owner', tool: 'gmail__send_message', params: { tool: 'gmail__send_message' } }],
+      rules: [
+        {
+          template: 'recipient-is-owner',
+          tool: 'gmail__send_message',
+          params: { tool: 'gmail__send_message' },
+          title: 'Mail goes only to you',
+          description: 'gmail__send_message may send only to your own verified address.',
+        },
+      ],
+      examples: [
+        { title: 'Mail to you', tool: 'gmail__send_message', arguments: { to: ['alice@example.com'] }, calls: 1, expect: 'allowed' },
+        { title: 'Mail to someone else', tool: 'gmail__send_message', arguments: { to: ['bob@example.com'] }, calls: 1, expect: 'denied' },
+      ],
     },
     inputs: [
       { name: 'region', type: 'string', description: 'Which region to sum.', default: 'emea' },
@@ -88,7 +100,8 @@ export const changes: Changes = {
   accessAdded: {
     calls: [{ connector: 'gdrive', connectorName: 'Google Drive', tool: 'gdrive__read_file', mode: 'read' }],
     rules: [],
+    examples: [],
   },
-  accessRemoved: { calls: [], rules: [] },
+  accessRemoved: { calls: [], rules: [], examples: [] },
   inputsAdded: [{ name: 'recipient', type: 'string', description: 'Who gets the mail.' }],
 }
