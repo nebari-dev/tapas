@@ -53,6 +53,16 @@ database:
     # least that of the server.
     image: postgres:17.11-alpine@sha256:266d3c257594e195b309ae9d1805e54c788f1d7b375f56bf6c367aac6c917e7b
 
+# The account Tapas pushes shared workflows with, to the registry in
+# config.workflows.registry.url (site/src/content/docs/admin/workflows.md).
+# A Secret in the release namespace; mounted on the gateway only. Leave it
+# empty for a registry that takes anonymous pushes (test registries).
+workflowsRegistry:
+  existingSecret: ""
+  keys:
+    username: username
+    password: password
+
 # Backups to an S3-compatible bucket (AWS S3, MinIO, Backblaze B2,
 # Cloudflare R2; site/src/content/docs/admin/backups.mdx). Off by default; when off nothing
 # changes. When on, every database backup above is also copied to the bucket
