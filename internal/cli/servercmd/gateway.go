@@ -302,6 +302,7 @@ func (o *gatewayOptions) run(ctx context.Context, common *commonFlags, platform 
 		Executor:          workloads,
 		Runs:              on.runs,
 		PreviewsEnabled:   platform.Source.Previews.Enabled,
+		Collaboration:     platform.Source.Collaboration.Enabled,
 		Thumbnails:        platform.Thumbnails.Enabled,
 		PreviewsMaxPerApp: platform.Source.Previews.MaxPerApp,
 		CodeHosts:         wiring.CodeHosts(platform),

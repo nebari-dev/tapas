@@ -80,6 +80,9 @@ func (s *Workspaces) mayTurnModelAccessOn(ctx context.Context, app *model.App) e
 	case err != nil:
 		return problem.Internal("read template", err)
 	}
+	if len(app.Collaborators) > 0 {
+		return problem.FieldError("modelAccess", reasons.MsgCollaborationModelAccess)
+	}
 	if !s.modelAccessAllowed(app, &t) {
 		return problem.FieldError("modelAccess", reasons.MsgModelAccessNotAllowed)
 	}

@@ -1201,3 +1201,17 @@ func TestShippedTemplatesNameTheirAgent(t *testing.T) {
 		})
 	}
 }
+
+// An app with collaborators runs their code, so it never calls the API as
+// its owner, whatever it or its template asks for.
+func TestAppWithCollaboratorsHasNoAPIAccess(t *testing.T) {
+	tpl := &model.Template{Spec: model.TemplateSpec{APIToken: true}}
+	app := &model.App{APIAccess: model.APIAccessReadWrite, Source: &model.Source{URL: "https://github.com/example-org/site"}}
+	if got := model.APIAccessOf(app, tpl); got != model.APIAccessReadWrite {
+		t.Fatalf("alone: %s", got)
+	}
+	app.Collaborators = []string{"bob"}
+	if got := model.APIAccessOf(app, tpl); got != model.APIAccessNone {
+		t.Fatalf("with a collaborator: %s", got)
+	}
+}

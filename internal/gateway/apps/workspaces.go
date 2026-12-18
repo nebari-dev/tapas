@@ -982,8 +982,10 @@ type Config struct {
 	Environments  *environments.API
 	NebiTokens    *nebi.Tokens
 	// IDToken is the request's session ID token (authn.Authenticator.IDToken).
-	IDToken           func(context.Context) (string, error)
-	PreviewsEnabled   bool
+	IDToken         func(context.Context) (string, error)
+	PreviewsEnabled bool
+	// Collaboration is gateway.Config.Collaboration.
+	Collaboration     bool
 	Thumbnails        bool
 	PreviewsMaxPerApp int32
 	Now               func() time.Time

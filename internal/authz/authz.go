@@ -103,6 +103,10 @@ const (
 	// platform admin gets none from admin rights: admins configure
 	// connectors, groups grant their use.
 	ActUseConnector Action = "UseConnector"
+	// Collaboration on an app that runs from a repository (model.App.Collaborators).
+	ActChangeCode          Action = "ChangeCode"          // see the app's changes, propose one on a branch
+	ActManageCollaborators Action = "ManageCollaborators" // see who collaborates, take them away (adding is WidenSharing's)
+	ActMergeChange         Action = "MergeChange"         // merge a change into the live app
 )
 
 // Object is what the action is about. Which fields matter depends on the action.
@@ -185,6 +189,33 @@ func Decide(p Principal, roles []Role, act Action, obj Object) Decision {
 			return deny(reasons.MsgAppNotFound)
 		}
 		return deny(reasons.MsgShareNotAllowed)
+	case ActChangeCode:
+		if d := ownerOrAdmin(p, admin, obj.App); d.Allowed {
+			return d
+		}
+		if isCollaborator(p, obj.App) {
+			return allow("collaborator")
+		}
+		return refuseKnown(p, admin, obj, reasons.MsgCollaboratorsOnly)
+	case ActManageCollaborators:
+		if d := ownerOrAdmin(p, admin, obj.App); d.Allowed {
+			return d
+		}
+		if isCollaborator(p, obj.App) {
+			return deny(reasons.MsgCollaboratorsOwnerOnly)
+		}
+		return refuseKnown(p, admin, obj, reasons.MsgCollaboratorsOwnerOnly)
+	case ActMergeChange:
+		if d := ownerOrAdmin(p, admin, obj.App); d.Allowed {
+			return d
+		}
+		if isCollaborator(p, obj.App) {
+			if obj.App.CollaboratorsMerge {
+				return allow("collaborator")
+			}
+			return deny(reasons.MsgMergeNeedsOwner)
+		}
+		return refuseKnown(p, admin, obj, reasons.MsgCollaboratorsOnly)
 	case ActWidenSharing:
 		// Not a platform admin: sharing an app with themselves would open
 		// one that openApp keeps from them.
@@ -309,6 +340,21 @@ func isOwner(p Principal, a *model.App) bool {
 	return signedIn(p) && p.ID == a.Owner
 }
 
+// isCollaborator is true when p is one of the collaborators of a, an app
+// that is not a preview (a preview is changed through its parent).
+func isCollaborator(p Principal, a *model.App) bool {
+	return a != nil && a.ParentID == "" && signedIn(p) && slices.Contains(a.Collaborators, p.ID)
+}
+
+// refuseKnown denies with code someone who can open the app, and with "not
+// found" anyone else, who must not learn that it exists.
+func refuseKnown(p Principal, admin bool, obj Object, code reasons.MessageCode) Decision {
+	if !openApp(p, admin, obj).Allowed {
+		return deny(reasons.MsgAppNotFound)
+	}
+	return deny(code)
+}
+
 // openApp lets the owner in, then whoever the app is shared with, then a
 // platform admin unless the app runs code as its owner (ownerRunsCode).
 func openApp(p Principal, admin bool, obj Object) Decision {
@@ -361,6 +407,12 @@ func sharedWithOrParent(p Principal, obj Object) Decision {
 // sharedWith answers whether a's sharing, within the template's cap, lets p
 // open it.
 func sharedWith(p Principal, a *model.App, t *model.Template) Decision {
+	// A collaborator opens the app as one of the people it is shared with
+	// by name, whatever its own level, as far as its template lets such
+	// people in; never an app whose opener runs code as the owner.
+	if isCollaborator(p, a) && rank(model.MaxSharing(t)) >= model.AccessRank(model.AccessRestricted) && !model.RunsAnyCode(t) {
+		return allow("collaborator")
+	}
 	s := a.Sharing
 	// The lower of the app's level and the template's cap wins. A missing
 	// template or an unset or unknown level caps at Private.

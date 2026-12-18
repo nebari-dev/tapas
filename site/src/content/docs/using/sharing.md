@@ -5,7 +5,7 @@ sidebar:
   order: 3
 ---
 
-Open an app's **Sharing** tab to choose who else can open it. Only the owner changes sharing.
+Open an app's **Sharing** tab to choose who else can open it. Only the owner changes sharing. To let people change an app's code too, make them [collaborators](/using/collaborators/).
 
 | Level | Who can open the app |
 |---|---|

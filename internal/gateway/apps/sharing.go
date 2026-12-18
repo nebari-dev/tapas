@@ -153,8 +153,8 @@ type SharedApp struct {
 	Phase       string `json:"phase"`
 	URL         string `json:"url"`
 	Owner       Owner  `json:"owner"`
-	// Via is what granted access: "user", "group:<value>", "signed-in" or
-	// "public".
+	// Via is what granted access: "user", "collaborator", "group:<value>",
+	// "signed-in" or "public".
 	Via string `json:"via"`
 	// Thumbnail is the app's picture; absent when thumbnails are off.
 	Thumbnail *Thumbnail `json:"thumbnail,omitempty"`
@@ -202,6 +202,7 @@ func (s *sharing) register(api huma.API) {
 		OperationID: "listShared", Method: http.MethodGet, Path: "/api/shared",
 		Summary: "Apps other people shared with the user",
 	}), s.shared)
+	s.registerCollaborators(api)
 }
 
 // template reads the app's template; nil when it is gone.
@@ -446,5 +447,5 @@ func (s *sharing) shared(ctx context.Context, in *previewsInput) (*sharedOutput,
 // sharedVia is true when an open decision came from the app's sharing, not
 // from being its owner or an admin.
 func sharedVia(via string) bool {
-	return via == "user" || via == "signed-in" || via == "public" || strings.HasPrefix(via, "group:")
+	return via == "user" || via == "collaborator" || via == "signed-in" || via == "public" || strings.HasPrefix(via, "group:")
 }

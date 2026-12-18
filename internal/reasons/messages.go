@@ -122,6 +122,19 @@ const (
 	MsgShareTooOpen               MessageCode = "ShareTooOpen"       // arg: highest allowed level in plain words
 	MsgShareTargetUnknown         MessageCode = "ShareTargetUnknown" // arg: the name that matched nobody
 	MsgShareNeedsAppsHost         MessageCode = "ShareNeedsAppsHost"
+	MsgCollaboratorsOnly          MessageCode = "CollaboratorsOnly"
+	MsgCollaboratorsOwnerOnly     MessageCode = "CollaboratorsOwnerOnly"
+	MsgMergeNeedsOwner            MessageCode = "MergeNeedsOwner"
+	MsgCollaborationOff           MessageCode = "CollaborationOff"
+	MsgCollaborationNeedsGitHub   MessageCode = "CollaborationNeedsGitHub"
+	MsgCollaborationTemplate      MessageCode = "CollaborationTemplate"
+	MsgCollaborationAPIAccess     MessageCode = "CollaborationAPIAccess"
+	MsgCollaborationModelAccess   MessageCode = "CollaborationModelAccess"
+	MsgCollaboratorIsOwner        MessageCode = "CollaboratorIsOwner"
+	MsgCollaboratorsAddOwner      MessageCode = "CollaboratorsAddOwner"
+	MsgCollaboratorsTooMany       MessageCode = "CollaboratorsTooMany" // arg: the most allowed
+	MsgCollaboratorsMergeRisk     MessageCode = "CollaboratorsMergeRisk"
+	MsgCollaboratorsNoHome        MessageCode = "CollaboratorsNoHome"
 	MsgShareExposesCode           MessageCode = "ShareExposesCode" // what sharing an app that runs any code hands its viewers
 	MsgShareExposesApp            MessageCode = "ShareExposesApp"  // ... an app that runs its own code
 	MsgShareExposesSite           MessageCode = "ShareExposesSite" // ... a static site
@@ -660,6 +673,19 @@ var messages = map[MessageCode]string{
 	MsgShareTargetUnknown:         "Nobody is called %q. Check the spelling.",
 	MsgTicketExpired:              "That link expired. Open the app again.",
 	MsgShareNeedsAppsHost:         "Sharing needs apps served on a separate host from this page, so a shared app cannot act as you here. Ask an admin to set one up.",
+	MsgCollaboratorsOnly:          "Only the app's owner and its collaborators can change its code.",
+	MsgCollaboratorsOwnerOnly:     "Only the owner can change who collaborates on an app.",
+	MsgMergeNeedsOwner:            "The owner merges changes to this app. Ask them to merge it, or to let collaborators merge.",
+	MsgCollaborationOff:           "Collaborators are not turned on for this platform.",
+	MsgCollaborationNeedsGitHub:   "Collaborators need an app that runs from a repository on github.com.",
+	MsgCollaborationTemplate:      "Apps of this kind cannot have collaborators: whoever opens them could run code as you.",
+	MsgCollaborationAPIAccess:     "An app with collaborators has no API access: their code would call the API as you. Set API access to None first.",
+	MsgCollaborationModelAccess:   "An app with collaborators cannot use models as you: their code would spend as you. Turn model access off first.",
+	MsgCollaboratorIsOwner:        "You own this app; you cannot be its collaborator.",
+	MsgCollaboratorsAddOwner:      "Only the owner adds collaborators or lets them merge.",
+	MsgCollaboratorsTooMany:       "An app has at most %d collaborators.",
+	MsgCollaboratorsMergeRisk:     "Merged code runs as this app, with its secrets. Letting collaborators merge lets them reach those secrets without you reviewing the change.",
+	MsgCollaboratorsNoHome:        "While an app has collaborators it runs without your home folder and shared folders: their code never sees your files.",
 	MsgAccessPrivate:              "no one but you",
 	MsgAccessRestricted:           "chosen people and groups",
 	MsgAccessSignedIn:             "everyone who signs in",

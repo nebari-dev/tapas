@@ -278,7 +278,7 @@ func (p places) appFolder(ws *model.App) string {
 // them (a person leaving a group, an app shared, a new template image)
 // replaces the pod.
 func LayoutFingerprint(app *model.App, t *model.Template, layout podstorage.Layout) string {
-	if app.ParentID != "" {
+	if WithoutOwnerFiles(app) {
 		layout = layout.WithoutFolders()
 	}
 	if Shared(app) {
@@ -302,8 +302,20 @@ func LayoutFingerprint(app *model.App, t *model.Template, layout podstorage.Layo
 		s.Kind, s.Image, s.Environment, s.ServesKernels, s.PodFiles, s.Port, s.Command, s.Args, s.UserCommand,
 		s.UserImage, s.FromRepo, s.Build, s.ReadinessPath, s.Activity, s.Resources, s.Sample, s.BasePath, s.AppLogin,
 	})
+	if len(app.Collaborators) > 0 {
+		// Its home is a scratch folder, which the mounts above do not show.
+		// Apps without collaborators keep the fingerprint they had.
+		b = append(b, "\x00without the owner's home"...)
+	}
 	sum := sha256.Sum256(b)
 	return hex.EncodeToString(sum[:8])
+}
+
+// WithoutOwnerFiles is whether app runs without its owner's home and shared
+// folders: a preview runs a pull request the owner has not necessarily read,
+// and an app with collaborators runs code they wrote.
+func WithoutOwnerFiles(app *model.App) bool {
+	return app.ParentID != "" || len(app.Collaborators) > 0
 }
 
 // Shared is whether people other than ws's owner may open it. Their use of

@@ -78,8 +78,12 @@ func APIAccessRank(access string) int {
 // APIAccessOf is the API access app a from template t has: its own APIAccess,
 // or when empty the template's default, capped at the template's
 // MaxAPIAccess. The gateway and the controller both ask it, so a lowered cap
-// takes effect everywhere.
+// takes effect everywhere. An app with collaborators has None.
 func APIAccessOf(a *App, t *Template) string {
+	// Collaborators' code would call the API as the owner.
+	if len(a.Collaborators) > 0 {
+		return APIAccessNone
+	}
 	want := a.APIAccess
 	if want == "" {
 		want = DefaultAPIAccess(t)
@@ -318,6 +322,17 @@ type App struct {
 	Paused      bool
 	// Sharing is who besides the owner may open the app.
 	Sharing Sharing
+	// Collaborators are the people (identity names) besides the owner who may
+	// change the app's code: they work on branches of its repository and the
+	// owner, or they when CollaboratorsMerge allows, merge their changes. They
+	// open the app as a person it is shared with does, and get nothing else of
+	// the owner's: not its settings, sharing or secrets. Only an app that runs
+	// from a repository has them, and while it has any it runs without the
+	// owner's home folder and shared folders.
+	Collaborators []string
+	// CollaboratorsMerge lets every collaborator merge a change into the live
+	// app; off, a change needs the owner (or a platform admin) to merge it.
+	CollaboratorsMerge bool
 	// RestartRequestedAt is set by the gateway to ask the controller to
 	// restart the app.
 	RestartRequestedAt time.Time
@@ -361,6 +376,10 @@ func (a *App) ApplyDefaults() {
 	if !a.Paused {
 		a.StoppedIdleAfter, a.StoppedByAdmin = 0, false
 	}
+	// Nobody is left to merge.
+	if len(a.Collaborators) == 0 {
+		a.CollaboratorsMerge = false
+	}
 	if a.Source != nil && a.Source.Previews != nil && a.Source.Previews.Max == 0 {
 		a.Source.Previews.Max = DefaultPreviewMax
 	}
@@ -389,6 +408,7 @@ func (a *App) Validate() error {
 		v.add("spec.idleStopMinutes", "idleStopMinutes must not be negative")
 	}
 	a.Sharing.validate(&v, "spec.sharing")
+	a.validateCollaborators(&v)
 	if a.Source != nil {
 		a.Source.validate(&v, "spec.source")
 	}
@@ -433,6 +453,35 @@ func (a *App) ValidateUpdate(old *App) error {
 		v.add("spec.pullNumber", "pullNumber is immutable")
 	}
 	return v.merge(a.Validate())
+}
+
+// MaxCollaborators is the most collaborators one app may have.
+const MaxCollaborators = 50
+
+// validateCollaborators: only an app from a repository, never a preview, has
+// collaborators, its owner is never one of them, and none is listed twice.
+func (a *App) validateCollaborators(v *validator) {
+	field := "spec.collaborators"
+	if len(a.Collaborators) == 0 {
+		return
+	}
+	switch {
+	case a.Source == nil:
+		v.add(field, "only an app that runs from a repository has collaborators")
+	case a.ParentID != "":
+		v.add(field, "a preview has no collaborators")
+	}
+	v.maxItems(field, len(a.Collaborators), MaxCollaborators)
+	seen := map[string]bool{}
+	for _, c := range a.Collaborators {
+		switch {
+		case c == "" || c == a.Owner:
+			v.add(field, "the owner is not a collaborator")
+		case seen[c]:
+			v.add(field, "a collaborator is listed twice")
+		}
+		seen[c] = true
+	}
 }
 
 func (s Sharing) validate(v *validator, field string) {

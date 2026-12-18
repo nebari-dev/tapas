@@ -750,6 +750,16 @@ type SourceCfg struct {
 	GitConfig string `json:"gitConfig,omitempty"`
 	// Previews configures one preview app per open pull request.
 	Previews PreviewsCfg `json:"previews"`
+	// Collaboration lets owners add collaborators to their apps that run
+	// from a GitHub repository; off by default.
+	Collaboration CollaborationCfg `json:"collaboration"`
+}
+
+// CollaborationCfg configures collaborators on apps (source.collaboration).
+// While Enabled is false nobody can add a collaborator; ones added before
+// keep their role until the owner takes them away.
+type CollaborationCfg struct {
+	Enabled bool `json:"enabled"`
 }
 
 // Defaults and limits of source.previews.

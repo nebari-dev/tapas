@@ -69,6 +69,10 @@ func (s *Workspaces) registerAPIAccess(api huma.API) {
 		// The token acts as the owner, so only they give the app more of it.
 		raised := *app
 		raised.APIAccess = in.Body.APIAccess
+		// Collaborators' code would call the API as the owner.
+		if len(app.Collaborators) > 0 && in.Body.APIAccess != model.APIAccessNone {
+			return nil, problem.FieldError("apiAccess", reasons.MsgCollaborationAPIAccess)
+		}
 		if model.APIAccessRank(model.APIAccessOf(&raised, &t)) > model.APIAccessRank(model.APIAccessOf(app, &t)) {
 			u := authn.User(ctx)
 			if err := envvars.OwnerOnly(ctx, u, s.rolesOf(u), authz.Object{App: app}); err != nil {

@@ -413,6 +413,10 @@ source:
       # hourly request limit); the chart does not mount it. Use a token with
       # public-repo read access only. Empty means anonymous.
       tokenFile: ""
+  # Collaborators on apps from a GitHub repository: people besides the owner
+  # who change the app's code on branches. Off until enabled.
+  collaboration:
+    enabled: false
 
 # What Tapas tells about itself.
 telemetry:
