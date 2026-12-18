@@ -105,15 +105,15 @@ describe('Publishing', () => {
   it('publishes the files it previewed: the preview\'s plan goes with it', async () => {
     const api = base({
       'GET /api/jobs/weekly-report': { body: weeklyDetail },
-      'GET /api/jobs/weekly-report/publish-preview': { body: { name: 'weekly-mailer', description: 'Mails the week.', files: [], left: [], tag: 'sha-0123456789ab', plan: 'plan-1' } },
+      'GET /api/jobs/weekly-report/publish-preview': { body: { name: 'weekly-mailer', description: 'Mails the week.', files: [], left: [], tag: 'sha-0123456789ab', plan: 'plan-1', latest: 1 } },
       'POST /api/jobs/weekly-report/publish': { status: 201, body: { workflow, version: versions[0] } },
     })
     renderApp('/jobs/weekly-report')
     await userEvent.click(await screen.findByRole('button', { name: 'Publish' }))
     const d = await screen.findByRole('alertdialog')
-    await within(d).findByRole('list', { name: 'Files that go out' })
+    await within(d).findByLabelText('What changed')
     await userEvent.click(within(d).getByRole('button', { name: 'Publish' }))
     await waitFor(() => expect(api.count('POST', '/api/jobs/weekly-report/publish')).toBe(1))
-    expect(api.calls.find((c) => c.method === 'POST')?.body).toEqual({ changes: '', plan: 'plan-1' })
+    expect(api.calls.find((c) => c.method === 'POST')?.body).toEqual({ plan: 'plan-1' })
   })
 })

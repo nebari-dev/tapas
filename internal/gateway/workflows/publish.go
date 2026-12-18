@@ -56,6 +56,10 @@ type publishBody struct {
 	Changes string `json:"changes,omitempty" maxLength:"2000" doc:"What this version changes"`
 	Plan    string `json:"plan,omitempty" maxLength:"128" doc:"The plan of the preview you reviewed (publish-preview): only exactly those files go out, else 409"`
 	Tag     string `json:"tag,omitempty" maxLength:"64" doc:"The tag of the preview you reviewed: a folder whose files now make another tag is refused (409)"`
+	// Description is what the workflow does in the publisher's words.
+	Description string `json:"description,omitempty" maxLength:"1024" doc:"What the workflow does, shown in the list of shared workflows; default SKILL.md's description"`
+	// Reviewed is the job version whose runs the owner checked.
+	Reviewed int64 `json:"reviewed,omitempty" minimum:"1" doc:"For a job a coding agent made or last changed (publish-preview's agentMade): the preview's jobVersion, saying you checked what the job runs, sent with the preview's plan. Once the version is published, the agent's mark comes off the job, as saving it yourself would, audited as job.review; without both the publish is refused (422), and a job changed since is 409. Ignored for any other job."`
 }
 
 type publishJobInput struct {
@@ -65,10 +69,11 @@ type publishJobInput struct {
 
 type publishFolderInput struct {
 	Body struct {
-		Folder  string `json:"folder" minLength:"1" maxLength:"4096" doc:"The workflow folder, relative to your home"`
-		Changes string `json:"changes,omitempty" maxLength:"2000" doc:"What this version changes"`
-		Plan    string `json:"plan,omitempty" maxLength:"128" doc:"The plan of the preview you reviewed (publish-preview): only exactly those files go out, else 409"`
-		Tag     string `json:"tag,omitempty" maxLength:"64" doc:"The tag of the preview you reviewed: a folder whose files now make another tag is refused (409)"`
+		Folder      string `json:"folder" minLength:"1" maxLength:"4096" doc:"The workflow folder, relative to your home"`
+		Changes     string `json:"changes,omitempty" maxLength:"2000" doc:"What this version changes"`
+		Plan        string `json:"plan,omitempty" maxLength:"128" doc:"The plan of the preview you reviewed (publish-preview): only exactly those files go out, else 409"`
+		Tag         string `json:"tag,omitempty" maxLength:"64" doc:"The tag of the preview you reviewed: a folder whose files now make another tag is refused (409)"`
+		Description string `json:"description,omitempty" maxLength:"1024" doc:"What the workflow does, shown in the list of shared workflows; default SKILL.md's description"`
 	}
 }
 
@@ -98,11 +103,31 @@ func (a *API) publishJob(ctx context.Context, in *publishJobInput) (*publishedOu
 	if err := a.publisher(ctx); err != nil {
 		return nil, err
 	}
-	folder, err := a.jobFolder(ctx, in.Name)
+	job, folder, err := a.jobFolder(ctx, in.Name)
 	if err != nil {
 		return nil, err
 	}
-	return a.publish(ctx, folder, in.Body)
+	if job.MadeBy == "" {
+		return a.publish(ctx, folder, in.Body, nil)
+	}
+	// The owner's word that they checked what the job runs, tied to the
+	// files they were shown (the preview's plan) and to the job's version
+	// then: a job changed since is refused before anything is pushed.
+	if in.Body.Reviewed == 0 || in.Body.Plan == "" {
+		return nil, problem.New(http.StatusUnprocessableEntity, reasons.Msg(reasons.MsgWorkflowAgentMade))
+	}
+	if in.Body.Reviewed != job.Version {
+		return nil, problem.New(http.StatusConflict, reasons.Msg(reasons.MsgWorkflowJobChanged))
+	}
+	// The review is recorded only once the version is, so a publish refused
+	// or failed on the way leaves the agent's mark on. A job changed in the
+	// moment between the check above and here keeps its mark: the version
+	// is published (the files the owner saw), the job's limits stay.
+	return a.publish(ctx, folder, in.Body, func() {
+		if _, err := a.DB.Jobs().Review(ctx, authn.Actor(ctx), job.ID, in.Body.Reviewed); err != nil {
+			slog.Warn("record job review after publish; the job keeps its agent's mark", "job", job.ID, "err", err)
+		}
+	})
 }
 
 func (a *API) publishFolder(ctx context.Context, in *publishFolderInput) (*publishedOutput, error) {
@@ -113,23 +138,21 @@ func (a *API) publishFolder(ctx context.Context, in *publishFolderInput) (*publi
 	if err != nil {
 		return nil, err
 	}
-	return a.publish(ctx, folder, publishBody{Changes: in.Body.Changes, Plan: in.Body.Plan, Tag: in.Body.Tag})
+	return a.publish(ctx, folder, publishBody{Changes: in.Body.Changes, Plan: in.Body.Plan, Tag: in.Body.Tag, Description: in.Body.Description}, nil)
 }
 
-// jobFolder is the folder the caller's own job name publishes: the one
-// holding its file, or its folder for a workflow job. A job a coding agent
-// made and the backup job are refused, and so is a file at the top of the
-// home: the home itself is never published.
-func (a *API) jobFolder(ctx context.Context, name string) (string, error) {
+// jobFolder is the caller's own job name and the folder it publishes: the
+// one holding its file, or its folder for a workflow job. The backup job is
+// refused, and so is a job with no file or a file at the top of the home:
+// the home itself is never published. A job a coding agent made is the
+// caller's to check (publishJob).
+func (a *API) jobFolder(ctx context.Context, name string) (model.Job, string, error) {
 	job, err := a.ownJob(ctx, name)
 	if err != nil {
-		return "", err
+		return model.Job{}, "", err
 	}
-	switch {
-	case job.MadeBy != "":
-		return "", problem.New(http.StatusUnprocessableEntity, reasons.Msg(reasons.MsgWorkflowAgentMade))
-	case job.Spec.Template == model.BackupTemplate:
-		return "", problem.New(http.StatusUnprocessableEntity, reasons.Msg(reasons.MsgWorkflowBackup))
+	if job.Spec.Template == model.BackupTemplate {
+		return model.Job{}, "", problem.New(http.StatusUnprocessableEntity, reasons.Msg(reasons.MsgWorkflowBackup))
 	}
 	folder := path.Dir(job.Spec.Source.Path)
 	if job.Spec.Engine == "workflow" { // a job that runs a workflow folder in place
@@ -137,9 +160,9 @@ func (a *API) jobFolder(ctx context.Context, name string) (string, error) {
 		folder = job.Spec.Source.Path
 	}
 	if job.Spec.Source.Path == "" || folder == "." {
-		return "", problem.New(http.StatusUnprocessableEntity, reasons.Msg(reasons.MsgWorkflowNotAFolder))
+		return model.Job{}, "", problem.New(http.StatusUnprocessableEntity, reasons.Msg(reasons.MsgWorkflowNotAFolder))
 	}
-	return folder, nil
+	return job, folder, nil
 }
 
 // homeFolder is a folder the caller names, inside their home.
@@ -178,8 +201,9 @@ func repository(publisher, name string) string { return publisher + "." + name }
 
 // publish pushes the caller's folder and records it as the next version.
 // The push comes first: a push whose recording fails leaves a bundle no
-// version names, never a version without its bundle.
-func (a *API) publish(ctx context.Context, folder string, b publishBody) (*publishedOutput, error) {
+// version names, never a version without its bundle. recorded, when set,
+// runs once the version is recorded.
+func (a *API) publish(ctx context.Context, folder string, b publishBody, recorded func()) (*publishedOutput, error) {
 	u := authn.User(ctx)
 	fsys := publishFS{files.HomeFS(ctx, a.Homes, u.ID, folder)}
 	contents, err := workflow.Read(fsys)
@@ -187,14 +211,24 @@ func (a *API) publish(ctx context.Context, folder string, b publishBody) (*publi
 		return nil, folderError(err)
 	}
 	repo := repository(u.ID, contents.Name)
-	if b.Tag != "" {
-		// The tag is nebi's hash of the files: checked before anything
-		// leaves, so a folder changed since its preview sends nothing.
+	w := model.Workflow{Publisher: u.ID, Name: contents.Name, Description: contents.Description}
+	if b.Description != "" {
+		// Given, it must say something: blank is refused, not SKILL.md's.
+		w.Description = strings.TrimSpace(b.Description)
+	}
+	if err := w.Validate(); err != nil {
+		return nil, problem.Invalid(err)
+	}
+	if b.Tag != "" || b.Plan != "" {
+		// The tag is nebi's hash of the files and the plan names them:
+		// checked before anything leaves, so a folder changed since its
+		// preview sends nothing. PublishPlan checks the plan again as it
+		// pushes.
 		p, err := oci.Preview(fsys, oci.DefaultLimits)
 		if err != nil {
 			return nil, folderError(err)
 		}
-		if p.Tag != b.Tag {
+		if b.Tag != "" && p.Tag != b.Tag || b.Plan != "" && p.ID != b.Plan {
 			return nil, problem.New(http.StatusConflict, reasons.Msg(reasons.MsgWorkflowChangedSincePreview))
 		}
 	}
@@ -215,7 +249,6 @@ func (a *API) publish(ctx context.Context, folder string, b publishBody) (*publi
 		slog.Error("push workflow bundle", "workflow", contents.Name, "err", err)
 		return nil, problem.New(http.StatusBadGateway, reasons.Msg(reasons.MsgWorkflowPushFailed))
 	}
-	w := model.Workflow{Publisher: u.ID, Name: contents.Name, Description: contents.Description}
 	v, err := a.DB.Workflows().Publish(ctx, authn.Actor(ctx), w,
 		model.WorkflowVersion{Repository: m.Ref.Repository, Digest: m.Ref.Digest, Tag: m.Ref.Tag, Changes: changes})
 	var invalid *model.ValidationError
@@ -228,6 +261,9 @@ func (a *API) publish(ctx context.Context, folder string, b publishBody) (*publi
 		return nil, problem.Invalid(err)
 	case err != nil:
 		return nil, problem.Internal("record workflow version", err)
+	}
+	if recorded != nil {
+		recorded()
 	}
 	saved, err := a.DB.Workflows().Get(ctx, v.WorkflowID)
 	if err != nil {

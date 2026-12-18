@@ -7,7 +7,7 @@ import { textFiles, versions, workflow } from './fixtures'
 
 afterEach(() => vi.unstubAllGlobals())
 
-const preview = { name: 'sales-digest', description: 'Sums sales by region.', tag: 'sha-0123456789ab', plan: 'plan-1', files: textFiles.map(({ path, size, digest }) => ({ path, size, digest })), left: ['.git/config'] }
+const preview = { name: 'sales-digest', description: 'Sums sales by region.', tag: 'sha-0123456789ab', plan: 'plan-1', files: textFiles.map(({ path, size, digest }) => ({ path, size, digest })), left: ['.git/config'], latest: 0 }
 
 function open(extra: Record<string, Reply | Reply[]> = {}) {
   const api = mockApi({
@@ -33,7 +33,7 @@ async function read(d: HTMLElement, folder: string) {
 }
 
 describe('Publishing a folder that is not a job', () => {
-  it('shows what goes out of the folder, then publishes it with what changed and the plan of what it showed', async () => {
+  it('shows what goes out of the folder, then publishes it with what it does and the plan of what it showed', async () => {
     const api = open({
       'POST /api/workflows/publish': { status: 201, body: { workflow: { ...workflow, name: 'sales-digest', latest: 3 }, version: { ...versions[0], version: 3 } } },
     })
@@ -41,27 +41,27 @@ describe('Publishing a folder that is not a job', () => {
     const publish = within(d).getByRole('button', { name: 'Publish' }) as HTMLButtonElement
     expect(publish.disabled).toBe(true)
     await read(d, 'flows/sales')
-    expect(await within(d).findByText('Sums sales by region.')).toBeTruthy()
+    expect(await within(d).findByLabelText('What does it do?')).toBeTruthy()
     expect(within(d).getByText('sales-digest')).toBeTruthy()
     expect(within(within(d).getByRole('list', { name: 'Files that go out' })).getAllByRole('listitem')).toHaveLength(textFiles.length)
     expect(within(d).getByRole('list', { name: 'Left out' }).textContent).toContain('.git/config')
     expect(api.calls.find((c) => c.path === '/api/workflows/publish-preview')?.body).toEqual({ folder: 'flows/sales' })
-    await userEvent.type(within(d).getByLabelText('What changed'), 'First version')
+    expect((within(d).getByLabelText('What does it do?') as HTMLInputElement).value).toBe('Sums sales by region.')
     await userEvent.click(publish)
     expect(await screen.findByText('Published sales-digest as version 3.')).toBeTruthy()
-    expect(api.calls.find((c) => c.method === 'POST' && c.path === '/api/workflows/publish')?.body).toEqual({ folder: 'flows/sales', changes: 'First version', plan: 'plan-1' })
+    expect(api.calls.find((c) => c.method === 'POST' && c.path === '/api/workflows/publish')?.body).toEqual({ folder: 'flows/sales', description: 'Sums sales by region.', plan: 'plan-1' })
   })
 
   it('needs the folder read again after it is changed', async () => {
     const api = open()
     const d = await dialog()
     await read(d, 'flows/sales')
-    await within(d).findByText('Sums sales by region.')
+    await within(d).findByLabelText('What does it do?')
     const publish = within(d).getByRole('button', { name: 'Publish' }) as HTMLButtonElement
     expect(publish.disabled).toBe(false)
     await userEvent.type(within(d).getByLabelText('Folder'), '-old')
     expect(publish.disabled).toBe(true)
-    expect(within(d).queryByText('Sums sales by region.')).toBeNull()
+    expect(within(d).queryByLabelText('What does it do?')).toBeNull()
     await userEvent.click(within(d).getByRole('button', { name: 'Read the folder' }))
     await waitFor(() => expect(publish.disabled).toBe(false))
     expect(api.calls.filter((c) => c.path === '/api/workflows/publish-preview').map((c) => c.body)).toEqual([{ folder: 'flows/sales' }, { folder: 'flows/sales-old' }])
@@ -86,7 +86,7 @@ describe('Publishing a folder that is not a job', () => {
     expect(await within(d).findByText('flows/nope has no SKILL.md.')).toBeTruthy()
     await userEvent.clear(within(d).getByLabelText('Folder'))
     await read(d, 'flows/sales')
-    await within(d).findByText('Sums sales by region.')
+    await within(d).findByLabelText('What does it do?')
     await userEvent.click(within(d).getByRole('button', { name: 'Publish' }))
     expect(await within(d).findByText('Nothing changed since version 2.')).toBeTruthy()
   })

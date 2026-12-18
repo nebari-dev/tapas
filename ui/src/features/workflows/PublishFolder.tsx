@@ -6,7 +6,7 @@ import { Confirm } from '../../components/Confirm'
 import { visibleText } from '../../lib/visibleText'
 import { HomePicker } from '../files/HomePicker'
 import { workflowsApi } from './api'
-import { previewReady, PUBLISH_NOTICE, PublishDetails } from './PublishDetails'
+import { EMPTY_FORM, publishBlocked, publishBody, PUBLISH_NOTICE, PublishDetails, type PublishForm } from './PublishDetails'
 import { workflowKeys } from './queries'
 
 /**
@@ -21,7 +21,7 @@ export function PublishFolder() {
   const [picking, setPicking] = useState(false)
   const [folder, setFolder] = useState('')
   const [read, setRead] = useState('')
-  const [changes, setChanges] = useState('')
+  const [form, setForm] = useState<PublishForm>(EMPTY_FORM)
   const folderId = useId()
   const preview = useQuery({
     queryKey: ['workflows', 'folder-preview', read],
@@ -32,12 +32,17 @@ export function PublishFolder() {
   })
   const current = read !== '' && read === folder.trim() ? preview : undefined
   const publish = useMutation({
-    mutationFn: (plan: string) => workflowsApi.publishFolder({ folder: read, changes, plan }),
+    mutationFn: (body: ReturnType<typeof publishBody>) => workflowsApi.publishFolder({ folder: read, ...body }),
     onSuccess: () => {
       setOpen(false)
       void qc.invalidateQueries({ queryKey: workflowKeys.all })
     },
   })
+  // What the person filled in belongs to the folder read: another starts afresh.
+  const readFolder = (p: string) => {
+    setRead(p)
+    setForm(EMPTY_FORM)
+  }
   const close = () => {
     publish.reset()
     setOpen(false)
@@ -61,7 +66,7 @@ export function PublishFolder() {
           acceptReason="A workflow is a folder"
           onChoose={(p) => {
             setFolder(p)
-            setRead(p)
+            readFolder(p)
             setPicking(false)
           }}
           onClose={() => setPicking(false)}
@@ -80,20 +85,21 @@ export function PublishFolder() {
                   <Button size="sm" icon={FolderOpen} onClick={() => setPicking(true)}>
                     Choose
                   </Button>
-                  <Button size="sm" disabled={folder.trim() === ''} onClick={() => setRead(folder.trim())}>
+                  <Button size="sm" disabled={folder.trim() === ''} onClick={() => readFolder(folder.trim())}>
                     Read the folder
                   </Button>
                 </div>
                 <span className="muted small">In your home folder, holding SKILL.md, workflow.yaml, pixi.toml and pixi.lock.</span>
               </div>
-              <PublishDetails preview={current} changes={changes} onChanges={setChanges} />
+              <PublishDetails preview={current} form={form} onForm={setForm} />
             </>
           }
           confirm="Publish"
           icon={Share2}
-          busy={publish.isPending || !previewReady(current)}
+          busy={publish.isPending}
+          blocked={publishBlocked(current, form)}
           error={publish.error}
-          onConfirm={() => current?.data && publish.mutate(current.data.plan)}
+          onConfirm={() => current?.data && publish.mutate(publishBody(current.data, form))}
           onCancel={close}
         />
       )}

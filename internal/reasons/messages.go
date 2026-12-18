@@ -526,6 +526,7 @@ const (
 	MsgWorkflowPushFailed           MessageCode = "WorkflowPushFailed"
 	MsgWorkflowPublishing           MessageCode = "WorkflowPublishing"
 	MsgWorkflowChangedSincePreview  MessageCode = "WorkflowChangedSincePreview"
+	MsgWorkflowJobChanged           MessageCode = "WorkflowJobChanged"
 	MsgWorkflowBusy                 MessageCode = "WorkflowBusy"
 	MsgWorkflowBundleUnreadable     MessageCode = "WorkflowBundleUnreadable"
 	MsgWorkflowNoTemplate           MessageCode = "WorkflowNoTemplate"
@@ -1010,7 +1011,7 @@ var messages = map[MessageCode]string{
 	MsgWorkflowNotFound:                   "No workflow or version with that id.",
 	MsgWorkflowNoRegistry:                 "No registry is set up for workflows on this install (workflows.registry in the platform config). Ask an admin.",
 	MsgWorkflowNotAFolder:                 "This job runs no file, so it has no folder to publish. Publish a workflow folder instead.",
-	MsgWorkflowAgentMade:                  "A job a coding agent made or last changed cannot be published. Check what it runs, save it yourself, then publish it.",
+	MsgWorkflowAgentMade:                  "A coding agent made or last changed this job. Check what it runs, then publish it saying you checked.",
 	MsgWorkflowBackup:                     "The backup job cannot be published.",
 	MsgWorkflowFolderInvalid:              "The folder is not a workflow folder: %s",
 	MsgWorkflowCredentialFile:             "The folder holds %s, a file that usually holds credentials, so it is not published. Move it out of the folder, or list it in .gitignore, then publish again.",
@@ -1030,6 +1031,7 @@ var messages = map[MessageCode]string{
 	MsgWorkflowDigestChanged:              "This version is not the one you reviewed: its digest differs. Review it again, then try again.",
 	MsgWorkflowPublishing:                 "Another version of this workflow was being published at the same time. Look at its versions, then publish again if yours is still new.",
 	MsgWorkflowChangedSincePreview:        "The folder changed since you reviewed it, so nothing was published. Review it again, then publish.",
+	MsgWorkflowJobChanged:                 "The job changed since you checked it, so nothing was published. Check it again, then publish.",
 	MsgJobConnectorsOwnerOnly:             "Only the job's owner can remove its connector calls.",
 	MsgJobRunValuesOwnerSession:           "Only the job's owner, signed in in the browser, can run a job that calls connectors with other parameter values. No API token can, not even an agent's own. Run it with its saved values, or ask the owner.",
 

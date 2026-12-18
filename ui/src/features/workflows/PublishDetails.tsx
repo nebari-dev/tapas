@@ -1,32 +1,71 @@
 import type { UseQueryResult } from '@tanstack/react-query'
 import { useId } from 'react'
+import { formatSize } from '../../lib/files'
 import { problemText } from '../../lib/http'
 import { visibleText } from '../../lib/visibleText'
-import { formatSize } from '../../lib/files'
 import type { Preview } from './api'
 
-/** What the person publishing reads before any folder goes out. */
-export const PUBLISH_NOTICE =
-  "Everyone who can make workflows can read the files below and install their own copy, which runs as them. A version holds the folder's files as they are now (notebooks without their outputs), never its secrets, variables, outputs or connector approvals, and it never changes."
+/** The one line the person publishing reads first; WHAT_IS_SHARED has the rest. */
+export const PUBLISH_NOTICE = 'Colleagues can install their own copy, which runs as them. Secrets and settings are never shared.'
 
-/** Publish waits until the preview has answered and is not reading again: its plan sends only what was shown. */
-export function previewReady(preview: UseQueryResult<Preview> | undefined): boolean {
-  return !!preview?.data && !preview.isFetching
+const WHAT_IS_SHARED =
+  "Everyone who can make workflows can read the files listed here and install their own copy, which runs as them: their account, their connected accounts and their model allowance. A version holds the folder's files as they are now (notebooks without their outputs), never its secrets, variables, outputs or connector approvals, and it never changes."
+
+/** What the person publishing fills in. description is null until they edit it: SKILL.md's stands in. */
+export interface PublishForm {
+  description: string | null
+  changes: string
+  checked: boolean
+}
+
+export const EMPTY_FORM: PublishForm = { description: null, changes: '', checked: false }
+
+const isFirst = (p: Preview) => !(p.latest > 0)
+const descriptionOf = (p: Preview, form: PublishForm) => form.description ?? p.description
+
+/** Why Publish is off, shown next to it; undefined when it is on. */
+export function publishBlocked(preview: UseQueryResult<Preview> | undefined, form: PublishForm): string | undefined {
+  if (!preview) return 'Read the folder first.'
+  if (preview.isError) return problemText(preview.error)
+  const p = preview.data
+  if (!p || preview.isFetching) return 'Reading the folder'
+  if (isFirst(p) && descriptionOf(p, form).trim() === '') return 'Say what it does.'
+  if (p.agentMade && !form.checked) return 'Tick that you checked what this runs.'
+  return undefined
 }
 
 /**
- * The dialog's body: the name and description SKILL.md gives, the files that
- * go out (by path and size: they are the owner's own), what is left out, and
- * what changed in the owner's words. A folder the server refuses (one with
- * files that look like credentials, say) shows the server's words instead.
+ * What a publish sends: the plan of the files shown; for a first version,
+ * what it does; from version 2 on, what changed; for a job a coding agent
+ * made, the version of it the person checked.
  */
-export function PublishDetails({ preview, changes, onChanges }: { preview?: UseQueryResult<Preview>; changes: string; onChanges: (v: string) => void }) {
-  const changesId = useId()
+export function publishBody(p: Preview, form: PublishForm): { plan: string; description?: string; changes?: string; reviewed?: number } {
+  return {
+    plan: p.plan,
+    ...(isFirst(p) ? { description: descriptionOf(p, form).trim() } : form.changes.trim() ? { changes: form.changes.trim() } : {}),
+    ...(p.agentMade && p.jobVersion ? { reviewed: p.jobVersion } : {}),
+  }
+}
+
+/**
+ * The dialog's body: what is shared, the workflow's name, what it does (a
+ * field for a first version, filled in from SKILL.md) or what changed, the
+ * files that go out (collapsed; by path and size, as they are the owner's
+ * own) and those left out, and for a job a coding agent made the owner's
+ * word that they checked what it runs. A folder the server refuses shows
+ * the server's words next to Publish (publishBlocked).
+ */
+export function PublishDetails({ preview, form, onForm }: { preview?: UseQueryResult<Preview>; form: PublishForm; onForm: (f: PublishForm) => void }) {
+  const ids = { description: useId(), changes: useId() }
   const p = preview?.data
+  const files = p?.files ?? []
+  const left = p?.left ?? []
   return (
     <>
-      {preview?.isError && <span className="errmsg">{problemText(preview.error)}</span>}
-      {preview && !p && !preview.isError && <span className="muted">Reading the folder</span>}
+      <details className="small">
+        <summary>What is shared?</summary>
+        <p className="tight muted">{WHAT_IS_SHARED}</p>
+      </details>
       {p && (
         <>
           <dl className="values" role="group" aria-label="From SKILL.md">
@@ -34,35 +73,56 @@ export function PublishDetails({ preview, changes, onChanges }: { preview?: UseQ
               <dt>Name</dt>
               <dd>{visibleText(p.name)}</dd>
             </div>
-            <div>
-              <dt>What it does</dt>
-              <dd>{visibleText(p.description)}</dd>
-            </div>
+            {!isFirst(p) && (
+              <div>
+                <dt>What it does</dt>
+                <dd>{visibleText(p.description)}</dd>
+              </div>
+            )}
           </dl>
-          <span className="muted small">Files that go out, as they are now</span>
-          <ul className="plain small" aria-label="Files that go out">
-            {(p.files ?? []).map((f) => (
-              <li key={f.path}>
-                <code>{visibleText(f.path)}</code> <span className="muted">{formatSize(f.size)}</span>
-              </li>
-            ))}
-          </ul>
-          {(p.left ?? []).length > 0 && (
-            <>
-              <span className="muted small">Left out (.git, ignored files and pixi.toml's exclude list)</span>
-              <ul className="plain muted small" aria-label="Left out">
-                {(p.left ?? []).map((f) => (
-                  <li key={f}>{visibleText(f)}</li>
-                ))}
-              </ul>
-            </>
+          {isFirst(p) ? (
+            <div className="field">
+              <label htmlFor={ids.description}>What does it do?</label>
+              <input id={ids.description} value={descriptionOf(p, form)} maxLength={1024} onChange={(e) => onForm({ ...form, description: e.target.value })} />
+            </div>
+          ) : (
+            <div className="field">
+              <label htmlFor={ids.changes}>What changed</label>
+              <input id={ids.changes} value={form.changes} maxLength={2000} onChange={(e) => onForm({ ...form, changes: e.target.value })} />
+            </div>
+          )}
+          <details className="small">
+            <summary>{files.length === 1 ? '1 file goes out' : `${files.length} files go out`}</summary>
+            <div className="publish-files">
+            <ul className="plain" aria-label="Files that go out">
+              {files.map((f) => (
+                <li key={f.path}>
+                  <code>{visibleText(f.path)}</code> <span className="muted">{formatSize(f.size)}</span>
+                </li>
+              ))}
+            </ul>
+            {left.length > 0 && (
+              <>
+                <span className="muted">Left out (.git, ignored files and pixi.toml's exclude list)</span>
+                <ul className="plain muted" aria-label="Left out">
+                  {left.map((f) => (
+                    <li key={f}>{visibleText(f)}</li>
+                  ))}
+                </ul>
+              </>
+            )}
+            </div>
+          </details>
+          {p.agentMade && (
+            <div className="stack">
+              <label className="publish-check">
+                <input type="checkbox" checked={form.checked} onChange={(e) => onForm({ ...form, checked: e.target.checked })} />I checked what this runs
+              </label>
+              <span className="muted small">A coding agent made or last changed this job. Publishing records that you checked it, as saving it yourself would: its agent limits come off, and from then on it runs with your full access.</span>
+            </div>
           )}
         </>
       )}
-      <div className="field">
-        <label htmlFor={changesId}>What changed</label>
-        <input id={changesId} value={changes} maxLength={2000} onChange={(e) => onChanges(e.target.value)} />
-      </div>
     </>
   )
 }

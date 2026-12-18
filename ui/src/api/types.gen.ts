@@ -2316,10 +2316,22 @@ export type PollDeviceLoginRequest = {
 
 export type Preview = {
     /**
+     * For a job: a coding agent made it or last changed what it runs, so publishing it needs reviewed
+     */
+    agentMade?: boolean;
+    /**
      * SKILL.md's description
      */
     description: string;
     files: Array<PreviewFile> | null;
+    /**
+     * For a job: its version as read; publish sends it as reviewed for a job a coding agent made
+     */
+    jobVersion?: number;
+    /**
+     * Your workflow of this name's newest version; 0 when this publish would be its first
+     */
+    latest: number;
     /**
      * Paths of the folder that would not go out: what .gitignore and [tool.nebi.bundle] leave out, and .git and .pixi (shown as <name>/)
      */
@@ -2503,9 +2515,17 @@ export type PublishBody = {
      */
     changes?: string;
     /**
+     * What the workflow does, shown in the list of shared workflows; default SKILL.md's description
+     */
+    description?: string;
+    /**
      * The plan of the preview you reviewed (publish-preview): only exactly those files go out, else 409
      */
     plan?: string;
+    /**
+     * For a job a coding agent made or last changed (publish-preview's agentMade): the preview's jobVersion, saying you checked what the job runs, sent with the preview's plan. Once the version is published, the agent's mark comes off the job, as saving it yourself would, audited as job.review; without both the publish is refused (422), and a job changed since is 409. Ignored for any other job.
+     */
+    reviewed?: number;
     /**
      * The tag of the preview you reviewed: a folder whose files now make another tag is refused (409)
      */
@@ -2517,6 +2537,10 @@ export type PublishFolderInputBody = {
      * What this version changes
      */
     changes?: string;
+    /**
+     * What the workflow does, shown in the list of shared workflows; default SKILL.md's description
+     */
+    description?: string;
     /**
      * The workflow folder, relative to your home
      */

@@ -711,4 +711,9 @@ button.tree-twist:hover{background:var(--hover);color:var(--text)}
 .bundle-file{display:flex;align-items:center;gap:8px;width:100%;min-width:0;padding:6px 10px;border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--surface-2);color:inherit;font:inherit;text-align:left;cursor:pointer}
 .bundle-file code{flex:1;min-width:0;overflow-wrap:anywhere}
 .bundle-file[aria-expanded="true"]{border-color:var(--accent)}
+/* The publish dialog: the files going out scroll within the dialog, which never grows past the screen; the review tick reads left to right. */
+.publish-files{max-height:min(16rem,40vh);overflow:auto;display:grid;gap:4px;margin-top:6px}
+.confirm:has(.publish-files){max-height:calc(100dvh - 12vh - 16px);overflow-y:auto}
+.publish-files code{overflow-wrap:anywhere}
+.publish-check{display:flex;align-items:center;gap:8px;font-weight:500}
 .bundle-text{max-height:24rem;overflow:auto;margin-top:4px}
