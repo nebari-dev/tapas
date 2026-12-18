@@ -74,3 +74,20 @@ describe('a run of a workflow, shown as the chat shows a reply', () => {
     expect(within(document.querySelector('.crumbs') as HTMLElement).getByRole('link', { name: 'Morning PR summary' })).toBeTruthy()
   })
 })
+
+describe('a run of an installed shared workflow', () => {
+  it('shows its pixi task as the command it ran, to the person who installed it', async () => {
+    const installed = { ...morningJob, name: 'weekly-mailer', displayName: 'Weekly mailer', engine: 'workflow', source: 'Workflows/weekly-mailer/v2', command: 'send-mail', installed: { workflow: 'w-1', version: 2 } }
+    const run = '/api/jobs/weekly-mailer/runs/r-7'
+    open(morningActivity, {
+      'GET /api/jobs/weekly-mailer': { body: installed },
+      [`GET ${run}/activity`]: { body: morningActivity },
+      [`GET ${run}/log`]: { body: 'sent 1 mail\n' },
+      [`GET ${run}/agent`]: { body: { messages: [] } },
+    })
+    renderApp('/jobs/weekly-mailer/runs/r-7')
+    expect(await screen.findByText('Worked for 2m 43s', {}, { timeout: 5000 })).toBeTruthy()
+    expect(screen.getByText('Ran pixi run --frozen send-mail')).toBeTruthy()
+    expect(screen.getByText(/sent 1 mail/)).toBeTruthy()
+  })
+})
