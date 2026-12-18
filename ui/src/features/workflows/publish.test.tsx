@@ -11,7 +11,8 @@ const preview = {
   name: 'weekly-mailer',
   description: 'Mails the week by region.',
   tag: 'sha-0123456789ab',
-  files: mailerV2.files,
+  plan: 'plan-1',
+  files: (mailerV2.files ?? []).map(({ path, size, digest }) => ({ path, size, digest })),
   left: ['.pixi/envs/default/bin/python', 'outputs/report.html'],
 }
 
@@ -38,7 +39,9 @@ describe('Publishing a workflow', () => {
     renderApp('/jobs/weekly-report')
     const d = await dialog()
     const going = await within(d).findByRole('list', { name: 'Files that go out' })
-    expect(within(going).getAllByRole('listitem')).toHaveLength(mailerV2.files?.length ?? 0)
+    expect(within(going).getAllByRole('listitem').map((li) => li.querySelector('code')?.textContent)).toEqual(preview.files.map((f) => f.path))
+    // The owner's own files, listed by path and size: the preview sends no text to open.
+    expect(within(going).queryByRole('button')).toBeNull()
     const left = within(d).getByRole('list', { name: 'Left out' })
     expect(within(left).getAllByRole('listitem').map((li) => li.textContent)).toEqual(preview.left)
     expect(within(d).getByText(/never its secrets, variables, outputs or connector approvals/)).toBeTruthy()
@@ -57,15 +60,14 @@ describe('Publishing a workflow', () => {
     await userEvent.type(within(d).getByLabelText('What changed'), 'Adds a recipient')
     await userEvent.click(within(d).getByRole('button', { name: 'Publish' }))
     expect(await screen.findByText('Published as version 3.')).toBeTruthy()
-    expect(api.calls.find((c) => c.method === 'POST' && c.path === '/api/jobs/weekly-report/publish')?.body).toEqual({ changes: 'Adds a recipient', tag: 'sha-0123456789ab' })
+    expect(api.calls.find((c) => c.method === 'POST' && c.path === '/api/jobs/weekly-report/publish')?.body).toEqual({ changes: 'Adds a recipient', plan: 'plan-1' })
   })
 
-  it('will not publish a folder with files that look like credentials', async () => {
-    const api = open({ 'GET /api/jobs/weekly-report/publish-preview': { body: { ...preview, refused: ['.env'] } } })
+  it('will not publish a folder the server refuses, such as one with files that look like credentials', async () => {
+    const api = open({ 'GET /api/jobs/weekly-report/publish-preview': { status: 422, body: { title: '.env usually holds credentials' } } })
     renderApp('/jobs/weekly-report')
     const d = await dialog()
-    const refused = await within(d).findByRole('list', { name: 'Looks like credentials' })
-    expect(refused.textContent).toContain('.env')
+    expect(await within(d).findByText('.env usually holds credentials')).toBeTruthy()
     expect((within(d).getByRole('button', { name: 'Publish' }) as HTMLButtonElement).disabled).toBe(true)
     expect(api.count('POST', '/api/jobs/weekly-report/publish')).toBe(0)
   })

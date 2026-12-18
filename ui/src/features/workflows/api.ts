@@ -1,21 +1,22 @@
-// The shared-workflow API (nebari-dev/tapas#319). Reads and publish go through
-// the generated SDK. Install, move, withdraw and the publish previews are not
-// in ui/openapi.json yet (part C writes them next); their calls below are
-// hand-written in the shapes agreed on #319 and move to the SDK when they land.
+// The shared-workflow API (nebari-dev/tapas#319), through the generated SDK.
 import {
+  deleteWorkflow,
   getWorkflow,
   getWorkflowChanges,
   getWorkflowVersion,
+  installWorkflow,
   listWorkflows,
+  previewFolderPublish,
+  previewJobPublish,
   publishFolder,
   publishJob,
+  setJobWorkflowVersion,
   type AccessView,
   type Changes,
   type FileView,
-  type JobDetail,
-  type JobScheduleBody,
-  type PublishBody,
-  type PublishFolderInputBody,
+  type InstallInputBody,
+  type Preview,
+  type PreviewFile,
   type Published,
   type VersionDetail,
   type VersionView,
@@ -24,49 +25,9 @@ import {
   type WorkflowTrigger,
   type WorkflowView,
 } from '../../api'
-import { client } from '../../api/client.gen'
 import type { GrantCall, GrantRule } from '../approvals/JobConnectorsPlan'
 
-export type { AccessView, Changes, FileView, Published, VersionDetail, VersionView, WorkflowDetail, WorkflowInput, WorkflowTrigger, WorkflowView }
-
-/** What installing or moving made: the job, and the plan its connector calls wait on. */
-export interface Installed {
-  job: JobDetail
-  plan?: { id: string }
-}
-
-export interface InstallBody {
-  version: number
-  /** The digest of the version reviewed; the server refuses when the version is not that digest. */
-  digest: string
-  /** The installer's own schedule; null runs it only on demand. */
-  schedule: Pick<JobScheduleBody, 'cron' | 'timeZone'> | null
-  inputs: Record<string, string>
-}
-
-/** A move to another version: the one reviewed, by digest, and values for the inputs it adds. */
-export interface MoveBody {
-  version: number
-  digest: string
-  inputs?: Record<string, string>
-}
-
-/** What publishing a job would send: SKILL.md's name and description, the files, the paths left out, and nebi's tag of those files. */
-export interface PublishPreview {
-  name: string
-  description: string
-  /** nebi's bundle tag (sha-<12 hex>) of these files; publish sends it back so the server publishes only what was shown. */
-  tag: string
-  files: FileView[]
-  left: string[]
-  refused?: string[]
-}
-
-/** Where an installed copy came from: the job's installed field. */
-export interface InstalledFrom {
-  workflow: string
-  version: number
-}
+export type { AccessView, Changes, FileView, InstallInputBody, Preview, PreviewFile, Published, VersionDetail, VersionView, WorkflowDetail, WorkflowInput, WorkflowTrigger, WorkflowView }
 
 /** A path segment; "." and ".." are refused, as encodeURIComponent leaves them as they are. */
 function enc(segment: string): string {
@@ -74,29 +35,21 @@ function enc(segment: string): string {
   return encodeURIComponent(segment)
 }
 
-// For the routes not in the API document yet; see the note at the top.
-async function call<T>(method: 'GET' | 'POST' | 'PUT' | 'DELETE', url: string, body?: unknown): Promise<T> {
-  const opts = { url, throwOnError: true as const, ...(body === undefined ? {} : { body, headers: { 'Content-Type': 'application/json' } }) }
-  const res =
-    method === 'GET' ? await client.get(opts) : method === 'POST' ? await client.post(opts) : method === 'PUT' ? await client.put(opts) : await client.delete(opts)
-  return res.data as T
-}
-
 export const workflowsApi = {
   list: async () => (await listWorkflows({ throwOnError: true })).data.items ?? [],
   get: async (id: string) => (await getWorkflow({ path: { id: enc(id) }, throwOnError: true })).data,
   version: async (id: string, version: number) => (await getWorkflowVersion({ path: { id: enc(id), version }, throwOnError: true })).data,
   changes: async (id: string, version: number, from: number) => (await getWorkflowChanges({ path: { id: enc(id), version }, query: { from }, throwOnError: true })).data,
-  // tag is the preview's; the publish body takes it once the preview route lands (asked of part C on #319).
-  publish: async (job: string, body: { changes: string; tag: string }) => (await publishJob({ path: { name: job }, body: body as PublishBody, throwOnError: true })).data,
-  install: (id: string, body: InstallBody) => call<Installed>('POST', `/api/workflows/${enc(id)}/install`, body),
-  move: (job: string, body: MoveBody) => call<Installed>('PUT', `/api/jobs/${enc(job)}/workflow-version`, body),
-  withdraw: (id: string) => call<unknown>('DELETE', `/api/workflows/${enc(id)}`),
-  publishPreview: (job: string) => call<PublishPreview>('GET', `/api/jobs/${enc(job)}/publish-preview`),
-  folderPreview: (folder: string) => call<PublishPreview>('POST', '/api/workflows/publish-preview', { folder }),
-  // tag as for publish above.
-  publishFolder: async (body: { folder: string; changes: string; tag: string }) =>
-    (await publishFolder({ body: body as PublishFolderInputBody, throwOnError: true })).data,
+  /** plan is the preview's: only the files it listed go out, else the server refuses. */
+  publish: async (job: string, body: { changes: string; plan: string }) => (await publishJob({ path: { name: enc(job) }, body, throwOnError: true })).data,
+  publishFolder: async (body: { folder: string; changes: string; plan: string }) => (await publishFolder({ body, throwOnError: true })).data,
+  publishPreview: async (job: string) => (await previewJobPublish({ path: { name: enc(job) }, throwOnError: true })).data,
+  folderPreview: async (folder: string) => (await previewFolderPublish({ body: { folder }, throwOnError: true })).data,
+  install: async (id: string, body: InstallInputBody) => (await installWorkflow({ path: { id: enc(id) }, body, throwOnError: true })).data,
+  move: async (job: string, version: number) => (await setJobWorkflowVersion({ path: { name: enc(job) }, body: { version }, throwOnError: true })).data,
+  withdraw: async (id: string) => {
+    await deleteWorkflow({ path: { id: enc(id) }, throwOnError: true })
+  },
 }
 
 /** A list the API may answer as null, as an empty one. */

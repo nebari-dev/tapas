@@ -7,7 +7,7 @@ import { textFiles, versions, workflow } from './fixtures'
 
 afterEach(() => vi.unstubAllGlobals())
 
-const preview = { name: 'sales-digest', description: 'Sums sales by region.', tag: 'sha-0123456789ab', files: textFiles, left: ['.git/config'] }
+const preview = { name: 'sales-digest', description: 'Sums sales by region.', tag: 'sha-0123456789ab', plan: 'plan-1', files: textFiles.map(({ path, size, digest }) => ({ path, size, digest })), left: ['.git/config'] }
 
 function open(extra: Record<string, Reply | Reply[]> = {}) {
   const api = mockApi({
@@ -33,7 +33,7 @@ async function read(d: HTMLElement, folder: string) {
 }
 
 describe('Publishing a folder that is not a job', () => {
-  it('shows what goes out of the folder, then publishes it with what changed and the tag it showed', async () => {
+  it('shows what goes out of the folder, then publishes it with what changed and the plan of what it showed', async () => {
     const api = open({
       'POST /api/workflows/publish': { status: 201, body: { workflow: { ...workflow, name: 'sales-digest', latest: 3 }, version: { ...versions[0], version: 3 } } },
     })
@@ -49,7 +49,7 @@ describe('Publishing a folder that is not a job', () => {
     await userEvent.type(within(d).getByLabelText('What changed'), 'First version')
     await userEvent.click(publish)
     expect(await screen.findByText('Published sales-digest as version 3.')).toBeTruthy()
-    expect(api.calls.find((c) => c.method === 'POST' && c.path === '/api/workflows/publish')?.body).toEqual({ folder: 'flows/sales', changes: 'First version', tag: 'sha-0123456789ab' })
+    expect(api.calls.find((c) => c.method === 'POST' && c.path === '/api/workflows/publish')?.body).toEqual({ folder: 'flows/sales', changes: 'First version', plan: 'plan-1' })
   })
 
   it('needs the folder read again after it is changed', async () => {
@@ -68,10 +68,10 @@ describe('Publishing a folder that is not a job', () => {
   })
 
   it('will not publish a folder holding files that look like credentials', async () => {
-    const api = open({ 'POST /api/workflows/publish-preview': { body: { ...preview, refused: ['.env'] } } })
+    const api = open({ 'POST /api/workflows/publish-preview': { status: 422, body: { title: '.env usually holds credentials' } } })
     const d = await dialog()
     await read(d, 'flows/sales')
-    expect((await within(d).findByRole('list', { name: 'Looks like credentials' })).textContent).toContain('.env')
+    expect(await within(d).findByText('.env usually holds credentials')).toBeTruthy()
     expect((within(d).getByRole('button', { name: 'Publish' }) as HTMLButtonElement).disabled).toBe(true)
     expect(api.count('POST', '/api/workflows/publish')).toBe(0)
   })

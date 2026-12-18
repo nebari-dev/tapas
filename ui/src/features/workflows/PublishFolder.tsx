@@ -13,7 +13,7 @@ import { workflowKeys } from './queries'
  * Publish a folder of the person's home that no job runs from. The folder is
  * read first (SKILL.md's name and description, what goes out, what is left
  * out); Publish waits for that, and a changed folder path must be read again,
- * so what goes out is the folder that was shown, by its tag.
+ * so what goes out is the folder that was shown, by its plan.
  */
 export function PublishFolder() {
   const qc = useQueryClient()
@@ -32,7 +32,7 @@ export function PublishFolder() {
   })
   const current = read !== '' && read === folder.trim() ? preview : undefined
   const publish = useMutation({
-    mutationFn: (tag: string) => workflowsApi.publishFolder({ folder: read, changes, tag }),
+    mutationFn: (plan: string) => workflowsApi.publishFolder({ folder: read, changes, plan }),
     onSuccess: () => {
       setOpen(false)
       void qc.invalidateQueries({ queryKey: workflowKeys.all })
@@ -93,7 +93,7 @@ export function PublishFolder() {
           icon={Share2}
           busy={publish.isPending || !previewReady(current)}
           error={publish.error}
-          onConfirm={() => current?.data && publish.mutate(current.data.tag)}
+          onConfirm={() => current?.data && publish.mutate(current.data.plan)}
           onCancel={close}
         />
       )}

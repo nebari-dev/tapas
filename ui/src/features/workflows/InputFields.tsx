@@ -11,7 +11,7 @@ export function startingInputs(inputs: WorkflowInput[]): Record<string, string> 
 const required = (i: WorkflowInput): boolean => !i.default
 
 /** "report_day" as "Report day": the input's name, read as a label. */
-function labelOf(i: WorkflowInput): string {
+export function labelOf(i: WorkflowInput): string {
   const words = i.name.replace(/[_-]+/g, ' ').trim()
   return words.charAt(0).toUpperCase() + words.slice(1)
 }

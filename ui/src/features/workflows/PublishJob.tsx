@@ -18,7 +18,7 @@ export function PublishJob({ job }: { job: JobDetail }) {
   // Read again each time the dialog opens: the folder may have changed since.
   const preview = useQuery({ queryKey: ['jobs', job.name, 'publish-preview'], enabled: open, staleTime: 0, queryFn: () => workflowsApi.publishPreview(job.name) })
   const publish = useMutation({
-    mutationFn: (tag: string) => workflowsApi.publish(job.name, { changes, tag }),
+    mutationFn: (plan: string) => workflowsApi.publish(job.name, { changes, plan }),
     onSuccess: () => {
       setOpen(false)
       void qc.invalidateQueries({ queryKey: workflowKeys.all })
@@ -40,7 +40,7 @@ export function PublishJob({ job }: { job: JobDetail }) {
           icon={Share2}
           busy={publish.isPending || !previewReady(preview)}
           error={publish.error}
-          onConfirm={() => preview.data && publish.mutate(preview.data.tag)}
+          onConfirm={() => preview.data && publish.mutate(preview.data.plan)}
           onCancel={() => {
             publish.reset()
             setOpen(false)

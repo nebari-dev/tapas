@@ -89,5 +89,6 @@ export const changes: Changes = {
     calls: [{ connector: 'gdrive', connectorName: 'Google Drive', tool: 'gdrive__read_file', mode: 'read' }],
     rules: [],
   },
+  accessRemoved: { calls: [], rules: [] },
   inputsAdded: [{ name: 'recipient', type: 'string', description: 'Who gets the mail.' }],
 }

@@ -1,17 +1,16 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { RefreshCw } from 'lucide-react'
 import { useId, useState, type ReactNode } from 'react'
-import { useNavigate } from 'react-router'
-import type { JobDetail } from '../../api'
+import type { InstalledView, JobDetail } from '../../api'
 import { Button } from '../../components/Button'
 import { Card } from '../../components/Card'
 import { Select } from '../../components/Select'
 import { ApiError, problemText } from '../../lib/http'
 import { visibleText } from '../../lib/visibleText'
 import { ConnectorGrant } from '../approvals/JobConnectorsPlan'
-import { grantOf, list, workflowsApi, type InstalledFrom as From, type MoveBody, type WorkflowDetail } from './api'
+import { grantOf, list, workflowsApi, type WorkflowDetail, type WorkflowInput } from './api'
 import { BundleFiles } from './BundleFiles'
-import { InputFields, missingAny, startingInputs } from './InputFields'
+import { labelOf } from './InputFields'
 import { useWorkflow, useWorkflowVersion } from './queries'
 
 /** A part of the card with a heading that names it as a region. */
@@ -30,40 +29,26 @@ function Part({ title, children }: { title: string; children: ReactNode }) {
 /**
  * A move from the copy's version to another: what changes (each file, those
  * added or changed readable as they are in the target version), the connector
- * calls the installer has not approved yet, fields for the inputs it adds, and
- * the move itself, offered only once all of that has loaded. The move names
- * the target by the digest the catalogue listed for it.
+ * calls it adds, the value each input it adds starts with, and the move
+ * itself, offered only once all of that has loaded.
  */
 function MoveTo({ job, workflow, from, to }: { job: JobDetail; workflow: WorkflowDetail; from: number; to: number }) {
   const id = workflow.id
   const changes = useQuery({ queryKey: ['workflows', id, 'versions', to, 'changes', from], queryFn: () => workflowsApi.changes(id, to, from) })
   const target = useWorkflowVersion(id, to)
-  const [values, setValues] = useState<Record<string, string> | null>(null)
-  const [checked, setChecked] = useState(false)
   const qc = useQueryClient()
-  const navigate = useNavigate()
   const move = useMutation({
-    mutationFn: (body: MoveBody) => workflowsApi.move(job.name, body),
-    onSuccess: ({ job: saved, plan }) => {
-      qc.setQueryData(['jobs', job.name], saved)
-      if (plan) navigate(`/plans/${encodeURIComponent(plan.id)}`)
-    },
+    mutationFn: () => workflowsApi.move(job.name, to),
+    onSuccess: (saved) => qc.setQueryData(['jobs', job.name], saved),
   })
   const c = changes.data
   const err = changes.error ?? target.error
   if (err) return <span className="errmsg">{problemText(err)}</span>
   if (!c || !target.data) return <span className="muted">Reading what changed</span>
-  const digest = target.data.digest
   const added = list(c.inputsAdded)
   const files = list(c.files)
-  const inputs = values ?? startingInputs(added)
   const readable = new Set(files.filter((f) => f.change !== 'removed').map((f) => f.path))
   const grant = grantOf(c.accessAdded)
-  const submit = () => {
-    setChecked(true)
-    if (missingAny(added, inputs)) return
-    move.mutate({ version: to, digest, ...(added.length > 0 ? { inputs } : {}) })
-  }
   return (
     <div className="stack">
       {files.length === 0 ? (
@@ -86,20 +71,25 @@ function MoveTo({ job, workflow, from, to }: { job: JobDetail; workflow: Workflo
             <div className="jc">
               <ConnectorGrant calls={grant.calls} rules={grant.rules} examples={[]} />
             </div>
-            <p className="tight muted">After the move you approve them again, in a new plan. Until then its connector calls fail.</p>
+            <p className="tight muted">Your copy makes none of these calls until a plan for them is approved.</p>
           </>
         )}
       </Part>
       {added.length > 0 && (
         <Part title="New inputs">
-          <InputFields inputs={added} values={inputs} onChange={setValues} checked={checked} />
+          <ul className="plain small">
+            {added.map((i, n) => (
+              <li key={`${n}-${i.name}`}>{startsAs(i)}</li>
+            ))}
+          </ul>
         </Part>
       )}
       <p className="tight muted small">
         Your schedule and inputs stay. The next run uses version {to}; the files of version {from} stay in your home folder.
       </p>
+      <p className="tight">Moving removes your copy's secrets and the connector calls approved for it: give the new code its credentials again.</p>
       <div className="row wrap">
-        <Button icon={RefreshCw} disabled={move.isPending} onClick={submit}>
+        <Button icon={RefreshCw} disabled={move.isPending} onClick={() => move.mutate()}>
           {`Move to version ${to}`}
         </Button>
       </div>
@@ -108,7 +98,13 @@ function MoveTo({ job, workflow, from, to }: { job: JobDetail; workflow: Workflo
   )
 }
 
-function Picker({ job, from, workflow }: { job: JobDetail; from: From; workflow: WorkflowDetail }) {
+/** An input a version adds, with the value the copy starts with: the publisher's default, as the move keeps no value for it. */
+function startsAs(i: WorkflowInput): string {
+  const name = visibleText(labelOf(i))
+  return i.default ? `${name} starts as ${visibleText(i.default)}` : `${name} starts empty`
+}
+
+function Picker({ job, from, workflow }: { job: JobDetail; from: InstalledView; workflow: WorkflowDetail }) {
   const [picked, setPicked] = useState<number | null>(null)
   const selectId = useId()
   const choice = picked ?? from.version
@@ -131,7 +127,7 @@ function Picker({ job, from, workflow }: { job: JobDetail; from: From; workflow:
 
 /** On an installed copy's page: where it came from, and a move to another version, newer or older. */
 export function InstalledFrom({ job }: { job: JobDetail }) {
-  const from = (job as JobDetail & { installed?: From }).installed
+  const from = job.installed
   const workflow = useWorkflow(from?.workflow ?? '')
   const titleId = useId()
   if (!from) return null

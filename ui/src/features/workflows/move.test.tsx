@@ -45,37 +45,24 @@ describe('An installed copy', () => {
     expect(within(card).getByText('print("mail the week")')).toBeTruthy()
     const access = within(card).getByRole('region', { name: 'New connector calls' })
     expect(within(access).getByText('read_file')).toBeTruthy()
-    expect(within(access).getByText(/you approve them again/)).toBeTruthy()
-    expect(within(within(card).getByRole('region', { name: 'New inputs' })).getByLabelText('Recipient')).toBeTruthy()
+    expect(within(access).getByText(/Your copy makes none of these calls until a plan for them is approved/)).toBeTruthy()
+    expect(within(within(card).getByRole('region', { name: 'New inputs' })).getByText('Recipient starts empty')).toBeTruthy()
     expect(within(card).getByText(/Your schedule and inputs stay/)).toBeTruthy()
     expect(api.calls.find((c) => c.path.startsWith('/api/workflows/w-1/versions/2/changes'))?.path).toBe('/api/workflows/w-1/versions/2/changes?from=1')
   })
 
-  it('moves to the picked version and opens the plan when it needs new access', async () => {
+  it('says the move drops the copy\'s secrets and approved calls, then moves and stays on the page', async () => {
     const api = open(onV1, {
-      'PUT /api/jobs/weekly-mailer/workflow-version': { body: { job: installedJob, plan: { id: 'p-10' } } },
-      'GET /api/plans/p-10': { status: 404, body: { title: 'gone' } },
-    })
-    renderApp('/jobs/weekly-mailer')
-    const card = await screen.findByRole('region', { name: 'Installed workflow' })
-    await choose(await within(card).findByLabelText('Version'), 'Version 2: Adds a recipient')
-    await userEvent.type(await within(card).findByLabelText('Recipient'), 'team@example.com')
-    await userEvent.click(within(card).getByRole('button', { name: 'Move to version 2' }))
-    await waitFor(() => expect(location()).toBe('/plans/p-10'))
-    expect(api.calls.find((c) => c.method === 'PUT')?.body).toEqual({ version: 2, digest: mailerV2.digest, inputs: { recipient: 'team@example.com' } })
-  })
-
-  it('stays on the page with the moved copy when no new access is needed', async () => {
-    open(onV1, {
       'GET /api/workflows/w-1/versions/2/changes': { body: { ...changes, accessAdded: { calls: [], rules: [] } } },
-      'PUT /api/jobs/weekly-mailer/workflow-version': { body: { job: installedJob } },
+      'PUT /api/jobs/weekly-mailer/workflow-version': { body: installedJob },
     })
     renderApp('/jobs/weekly-mailer')
     const card = await screen.findByRole('region', { name: 'Installed workflow' })
     await choose(await within(card).findByLabelText('Version'), 'Version 2: Adds a recipient')
     expect(await within(card).findByText('No new connector calls.')).toBeTruthy()
-    await userEvent.type(within(card).getByLabelText('Recipient'), 'team@example.com')
+    expect(within(card).getByText(/Moving removes your copy's secrets and the connector calls approved for it/)).toBeTruthy()
     await userEvent.click(within(card).getByRole('button', { name: 'Move to version 2' }))
+    await waitFor(() => expect(api.calls.find((c) => c.method === 'PUT')?.body).toEqual({ version: 2 }))
     expect(await within(card).findByText(/weekly-mailer, version 2, published by bob/)).toBeTruthy()
     expect(location()).toBe('/jobs/weekly-mailer')
   })

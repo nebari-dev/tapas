@@ -66,17 +66,17 @@ describe('Installing a shared workflow', () => {
     const calls = within(within(access).getByRole('list', { name: 'Calls it may make' })).getAllByRole('listitem')
     expect(calls[0].textContent).toContain('send_message')
     expect(calls[0].textContent).toContain('Writes')
-    expect(within(access).getByText(/You approve these calls after installing/)).toBeTruthy()
+    expect(within(access).getByText(/Your copy makes none of these calls until a plan for them is approved/)).toBeTruthy()
     const missing = await within(access).findByRole('list', { name: 'Accounts to connect' })
     expect(missing.textContent).toContain('Gmail')
     await userEvent.click(within(missing).getByRole('button', { name: 'Connect Gmail' }))
     await waitFor(() => expect(assign).toHaveBeenCalledWith('https://accounts.example.com/authorize'))
   })
 
-  it('takes the inputs and the installer\'s own schedule, then opens the plan to approve', async () => {
+  it('takes the inputs and the installer\'s own schedule, then opens the paused copy', async () => {
     const api = base({
-      'POST /api/workflows/w-1/install': { status: 201, body: { job: installedJob, plan: { id: 'p-9' } } },
-      'GET /api/plans/p-9': { status: 404, body: { title: 'gone' } },
+      'POST /api/workflows/w-1/install': { status: 201, body: { job: installedJob } },
+      'GET /api/jobs/weekly-mailer': { body: installedJob },
     })
     renderApp('/workflows/shared/w-1')
     const inputs = await screen.findByRole('region', { name: 'Inputs' })
@@ -95,10 +95,9 @@ describe('Installing a shared workflow', () => {
     expect(api.count('POST', '/api/workflows/w-1/install')).toBe(0)
     await userEvent.type(within(inputs).getByLabelText('Recipient'), 'team@example.com')
     await userEvent.click(install)
-    await waitFor(() => expect(location()).toBe('/plans/p-9'))
+    await waitFor(() => expect(location()).toBe('/jobs/weekly-mailer'))
     expect(api.calls.find((c) => c.method === 'POST' && c.path === '/api/workflows/w-1/install')?.body).toEqual({
       version: 2,
-      digest: mailerV2.digest,
       schedule: { cron: '0 8 * * 1', timeZone: 'Europe/London' },
       inputs: { region: 'apac', recipient: 'team@example.com' },
     })
@@ -119,14 +118,14 @@ describe('Installing a shared workflow', () => {
 
   it('installs to run only on demand when the installer turns the schedule off', async () => {
     const api = base({
-      'POST /api/workflows/w-1/install': { status: 201, body: { job: installedJob, plan: { id: 'p-9' } } },
-      'GET /api/plans/p-9': { status: 404, body: { title: 'gone' } },
+      'POST /api/workflows/w-1/install': { status: 201, body: { job: installedJob } },
+      'GET /api/jobs/weekly-mailer': { body: installedJob },
     })
     renderApp('/workflows/shared/w-1')
     await userEvent.type(await screen.findByLabelText('Recipient'), 'team@example.com')
     await userEvent.click(screen.getByRole('checkbox', { name: 'On a schedule' }))
     await userEvent.click(screen.getByRole('button', { name: 'Install version 2' }))
     await waitFor(() => expect(api.count('POST', '/api/workflows/w-1/install')).toBe(1))
-    expect(api.calls.find((c) => c.path === '/api/workflows/w-1/install')?.body).toMatchObject({ schedule: null })
+    expect(api.calls.find((c) => c.path === '/api/workflows/w-1/install')?.body).not.toHaveProperty('schedule')
   })
 })

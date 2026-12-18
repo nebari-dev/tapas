@@ -14,7 +14,7 @@ import { cronText, whenUtc } from '../jobs/format'
 import { ScheduleBuilder } from '../jobs/ScheduleBuilder'
 import { fromCron, toCron, type Schedule } from '../jobs/schedule'
 import { localZone, zoneChoices } from '../jobs/zones'
-import { grantOf, list, suggestedSchedule, workflowsApi, type AccessView, type FileView, type InstallBody, type VersionDetail } from './api'
+import { grantOf, list, suggestedSchedule, workflowsApi, type AccessView, type FileView, type InstallInputBody, type VersionDetail } from './api'
 import { BundleFiles } from './BundleFiles'
 import { InputFields, missingAny, startingInputs } from './InputFields'
 import { useWorkflow, useWorkflowVersion } from './queries'
@@ -78,17 +78,18 @@ function InstallForm({ id, version, blocked }: { id: string; version: VersionDet
   const qc = useQueryClient()
   const navigate = useNavigate()
   const install = useMutation({
-    mutationFn: (body: InstallBody) => workflowsApi.install(id, body),
-    onSuccess: ({ job, plan }) => {
+    mutationFn: (body: InstallInputBody) => workflowsApi.install(id, body),
+    onSuccess: ({ job }) => {
       qc.setQueryData(['jobs', job.name], job)
       void qc.invalidateQueries({ queryKey: ['jobs'], exact: true })
-      navigate(plan ? `/plans/${encodeURIComponent(plan.id)}` : `/jobs/${encodeURIComponent(job.name)}`)
+      navigate(`/jobs/${encodeURIComponent(job.name)}`)
     },
   })
   const submit = () => {
     setChecked(true)
     if (missingAny(inputs, values)) return
-    install.mutate({ version: version.version, digest: version.digest, inputs: values, schedule: scheduled ? { cron: toCron(sched), timeZone: zone } : null })
+    // With no schedule the copy runs only when its owner asks.
+    install.mutate({ version: version.version, inputs: values, ...(scheduled ? { schedule: { cron: toCron(sched), timeZone: zone } } : {}) })
   }
   return (
     <>
@@ -146,11 +147,12 @@ function Unreadable({ files, accepted, onAccept }: { files: FileView[]; accepted
  * Before installing a colleague's workflow: every file it brings, the
  * connector calls it needs and the accounts to connect for them, the inputs
  * to fill in and the installer's own schedule. Installing makes a paused job
- * of the installer's and opens the plan for its connector calls.
+ * of the installer's, which makes no connector calls until a plan for them
+ * is approved.
  *
  * The version is the one the link named (?version=), else the newest when the
  * page first loaded: a version published while the page is open never
- * replaces the one being read, and the install names it by digest.
+ * replaces the one being read, and the install names that version.
  */
 export function InstallWorkflow() {
   const { id = '' } = useParams()
@@ -208,7 +210,7 @@ export function InstallWorkflow() {
                 <div className="jc">
                   <ConnectorGrant calls={grant.calls} rules={grant.rules} examples={[]} />
                 </div>
-                <p className="tight muted">You approve these calls after installing, as for any workflow of yours. Until then its calls fail.</p>
+                <p className="tight muted">Your copy makes none of these calls until a plan for them is approved, as for any workflow of yours.</p>
                 <MissingAccounts access={v.workflow.access} />
               </>
             )}

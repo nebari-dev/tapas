@@ -31,7 +31,7 @@ function base(extra: Record<string, Reply | Reply[]> = {}) {
 }
 
 describe('Install review', () => {
-  it('installs the version the list linked to, with its digest, even when a newer one is out', async () => {
+  it('installs the version the list linked to, even when a newer one is out', async () => {
     const api = base({ 'POST /api/workflows/w-1/install': { status: 201, body: { job: installedJob } }, 'GET /api/jobs/weekly-mailer': { body: installedJob } })
     renderApp('/workflows/shared')
     const row = (await screen.findByText('weekly-mailer')).closest('li') as HTMLElement
@@ -40,7 +40,7 @@ describe('Install review', () => {
     await userEvent.type(await screen.findByLabelText('Recipient'), 'team@example.com')
     await userEvent.click(screen.getByRole('button', { name: 'Install version 1' }))
     await waitFor(() => expect(api.count('POST', '/api/workflows/w-1/install')).toBe(1))
-    expect(api.calls.find((c) => c.method === 'POST')?.body).toMatchObject({ version: 1, digest: versions[1].digest })
+    expect(api.calls.find((c) => c.method === 'POST')?.body).toMatchObject({ version: 1 })
   })
 
   it('shows hidden characters in what the publisher wrote', async () => {
@@ -82,30 +82,30 @@ describe('Moving a copy', () => {
     expect(await within(card).findByRole('button', { name: 'Move to version 2' })).toBeTruthy()
   })
 
-  it('asks for the inputs the new version adds, showing their defaults, and sends them with the digest', async () => {
+  it('shows the value each input the new version adds starts with, and sends only the version', async () => {
     const api = base({
       'GET /api/jobs/weekly-mailer': { body: onV1 },
-      'GET /api/workflows/w-1/versions/2/changes': { body: { ...changes, accessAdded: { calls: [], rules: [] }, inputsAdded: [{ name: 'recipient', type: 'string', default: 'bob@example.com' }] } },
-      'PUT /api/jobs/weekly-mailer/workflow-version': { body: { job: installedJob } },
+      'GET /api/workflows/w-1/versions/2/changes': {
+        body: { ...changes, accessAdded: { calls: [], rules: [] }, inputsAdded: [{ name: 'recipient', type: 'string', default: 'bob@example.com' }, { name: 'cc', type: 'string' }] },
+      },
+      'PUT /api/jobs/weekly-mailer/workflow-version': { body: installedJob },
     })
     renderApp('/jobs/weekly-mailer')
     const card = await screen.findByRole('region', { name: 'Installed workflow' })
     await choose(await within(card).findByLabelText('Version'), 'Version 2: Adds a recipient')
-    const input = (await within(card).findByLabelText('Recipient')) as HTMLInputElement
-    expect(input.value).toBe('bob@example.com')
-    await userEvent.clear(input)
-    await userEvent.type(input, 'alice@example.com')
+    const added = within(await within(card).findByRole('region', { name: 'New inputs' })).getAllByRole('listitem')
+    expect(added.map((li) => li.textContent)).toEqual(['Recipient starts as bob@example.com', 'Cc starts empty'])
     await userEvent.click(within(card).getByRole('button', { name: 'Move to version 2' }))
     await waitFor(() => expect(api.count('PUT', '/api/jobs/weekly-mailer/workflow-version')).toBe(1))
-    expect(api.calls.find((c) => c.method === 'PUT')?.body).toEqual({ version: 2, digest: versions[0].digest, inputs: { recipient: 'alice@example.com' } })
+    expect(api.calls.find((c) => c.method === 'PUT')?.body).toEqual({ version: 2 })
   })
 })
 
 describe('Publishing', () => {
-  it('publishes the files it previewed: the preview\'s tag goes with it', async () => {
+  it('publishes the files it previewed: the preview\'s plan goes with it', async () => {
     const api = base({
       'GET /api/jobs/weekly-report': { body: weeklyDetail },
-      'GET /api/jobs/weekly-report/publish-preview': { body: { name: 'weekly-mailer', description: 'Mails the week.', files: textOnly, left: [], tag: 'sha-0123456789ab' } },
+      'GET /api/jobs/weekly-report/publish-preview': { body: { name: 'weekly-mailer', description: 'Mails the week.', files: [], left: [], tag: 'sha-0123456789ab', plan: 'plan-1' } },
       'POST /api/jobs/weekly-report/publish': { status: 201, body: { workflow, version: versions[0] } },
     })
     renderApp('/jobs/weekly-report')
@@ -114,6 +114,6 @@ describe('Publishing', () => {
     await within(d).findByRole('list', { name: 'Files that go out' })
     await userEvent.click(within(d).getByRole('button', { name: 'Publish' }))
     await waitFor(() => expect(api.count('POST', '/api/jobs/weekly-report/publish')).toBe(1))
-    expect(api.calls.find((c) => c.method === 'POST')?.body).toMatchObject({ tag: 'sha-0123456789ab' })
+    expect(api.calls.find((c) => c.method === 'POST')?.body).toEqual({ changes: '', plan: 'plan-1' })
   })
 })
