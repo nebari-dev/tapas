@@ -443,7 +443,11 @@ export default function ChatSession({ id, first, onControls }: Props) {
     const [next, ...rest] = pending
     sending.current = true
     setPending(rest)
-    void sendMessage({ text: next.text, ...(next.files.length > 0 ? { files: next.files.map(filePart) } : {}) }).finally(() => {
+    // A whole message, not text and files: useChat adds it at once, in the
+    // render that takes it off pending, so it does not blink out and back.
+    // Its files go first, as useChat puts them.
+    const message: UIMessage = { id: crypto.randomUUID(), role: 'user', parts: [...next.files.map(filePart), { type: 'text', text: next.text }] }
+    void sendMessage(message).finally(() => {
       sending.current = false
       setDone((n) => n + 1)
     })
@@ -563,10 +567,12 @@ export default function ChatSession({ id, first, onControls }: Props) {
         <ConversationContent className="chat-column">
           {shown
             .filter((m) => m.role === 'user' || m.role === 'assistant')
-            .map((m) => {
+            .map((m, i) => {
               const said = m.role === 'user' ? rememberText(textOf(m)) : undefined
               return (
-                <Message key={m.id} from={m.role as 'user' | 'assistant'} className={saved.current.has(m.id) ? 'chat-saved' : undefined}>
+                // A reply is keyed by where it is: the block drawn while pi is
+                // asked becomes the reply pi writes, rather than being replaced.
+                <Message key={m.role === 'assistant' ? `reply-${i}` : m.id} from={m.role as 'user' | 'assistant'} className={saved.current.has(m.id) ? 'chat-saved' : undefined}>
                   {changed.has(m.id) && <p className="msg-note model-note">Answered by <ModelLabel model={changed.get(m.id) ?? ''} /></p>}
                   <MessageContent>
                     <Parts message={m} streaming={(streaming || awaited) && m === last} newest={m === last} links={links} onFollowUp={controls.current.send} />

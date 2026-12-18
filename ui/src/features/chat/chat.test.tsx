@@ -481,6 +481,36 @@ describe('The chat at /chat', () => {
     await waitFor(async () => expect((await log()).getAllByRole('button', { name: 'Working…' })).toHaveLength(1), { timeout: 3000 })
   })
 
+  it('keeps the sent message and the working reply on screen, without a gap, until pi writes', async () => {
+    api({ enabled: true, template: 'chat', app: { name: 'pi-chat', phase: 'Running' } })
+    const enc = new TextEncoder()
+    let push: (o: object) => void = () => {}
+    const body = new ReadableStream<Uint8Array>({ start: (c) => void (push = (o) => c.enqueue(enc.encode(`data: ${JSON.stringify(o)}\n\n`))) })
+    holdMessages(async () => new Response(body, { headers: { 'Content-Type': 'text/event-stream', 'X-Vercel-Ai-Ui-Message-Stream': 'v1' } }))
+    // What is on screen after each change: the sent message, and the working block (the same element, or a new one).
+    const seen: string[] = []
+    let block: Element | null = null
+    const watch = new MutationObserver(() => {
+      const asked = [...document.querySelectorAll('.chat-log p')].some((p) => p.textContent === 'Hello')
+      const now = document.querySelector('.chat-log [data-working]')
+      const state = `${asked ? 'asked' : '-'} ${now ? (block && now !== block ? 'new block' : 'working') : '-'}`
+      block = now
+      if (seen.at(-1) !== state) seen.push(state)
+    })
+    watch.observe(document.body, { subtree: true, childList: true, attributes: true })
+    renderApp('/chat')
+    await userEvent.type(await composer(), 'Hello{Enter}')
+    await (await log()).findByRole('button', { name: 'Working…' })
+    // The chat app answers: the reply starts, still with nothing said.
+    push({ type: 'start', messageId: 'm1' })
+    push({ type: 'start-step' })
+    push({ type: 'text-start', id: 't1' })
+    push({ type: 'text-delta', id: 't1', delta: 'Hi there' })
+    expect(await screen.findByText('Hi there')).toBeTruthy()
+    watch.disconnect()
+    expect(seen).toEqual(['- -', 'asked working', 'asked -'])
+  })
+
   it('stops a streaming reply, then takes a new message', async () => {
     let close: () => void = () => {}
     const body = new ReadableStream<Uint8Array>({
