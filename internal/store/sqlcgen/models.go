@@ -487,6 +487,29 @@ type UsageInterval struct {
 	StoppedAt dbtime.NullTime
 }
 
+type Workflow struct {
+	ID          string
+	Publisher   string
+	Name        string
+	DisplayName string
+	Description string
+	Latest      int64
+	CreatedAt   dbtime.Time
+	UpdatedAt   dbtime.Time
+}
+
+type WorkflowVersion struct {
+	WorkflowID    string
+	Version       int64
+	Repository    string
+	Digest        string
+	Template      string
+	Content       string
+	ContentDigest string
+	Notes         string
+	PublishedAt   dbtime.Time
+}
+
 type WorkloadBundle struct {
 	Namespace  string
 	Name       string
