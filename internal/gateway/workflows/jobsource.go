@@ -89,6 +89,10 @@ func (a *API) jobSource(ctx context.Context, name, chosen string) (jobSource, er
 			info, err := fs.Stat(home, p)
 			return err == nil && info.Mode().IsRegular()
 		})
+		if err := ctx.Err(); err != nil {
+			// The home did not answer in time: say so, not that no script was found.
+			return jobSource{}, folderProblem(err)
+		}
 		src.folder = path.Dir(src.script)
 		if src.script == "" && job.Spec.Source.Path != "" {
 			src.folder = path.Dir(job.Spec.Source.Path)

@@ -530,6 +530,7 @@ const (
 	MsgWorkflowScriptElsewhere      MessageCode = "WorkflowScriptElsewhere"
 	MsgWorkflowNoEnvironment        MessageCode = "WorkflowNoEnvironment"
 	MsgWorkflowHoldsSecret          MessageCode = "WorkflowHoldsSecret"
+	MsgWorkflowFolderSlow           MessageCode = "WorkflowFolderSlow"
 	MsgWorkflowBusy                 MessageCode = "WorkflowBusy"
 	MsgWorkflowBundleUnreadable     MessageCode = "WorkflowBundleUnreadable"
 	MsgWorkflowNoTemplate           MessageCode = "WorkflowNoTemplate"
@@ -1015,6 +1016,7 @@ var messages = map[MessageCode]string{
 	MsgWorkflowNoRegistry:                 "No registry is set up for workflows on this install (workflows.registry in the platform config). Ask an admin.",
 	MsgWorkflowNotAFolder:                 "No script of this job was found in a folder of your home. Choose the folder to publish.",
 	MsgWorkflowScriptElsewhere:            "The job runs %s, which is not in %s. Choose the folder that holds it.",
+	MsgWorkflowFolderSlow:                 "Reading the folder took longer than 20 seconds, so it was stopped. A folder with many files is slow to read: leave large folders out with .gitignore or [tool.nebi.bundle] exclude in pixi.toml, or choose a smaller folder.",
 	MsgWorkflowHoldsSecret:                "%s, written from the job, holds the value of your secret %s, so nothing was published. Give the job the secret as a variable and read it there instead of writing the value in the job's command, then publish.",
 	MsgWorkflowNoEnvironment:              "The job runs in no pixi environment that can be published with it. Choose a folder that has a pixi.toml and pixi.lock.",
 	MsgWorkflowAgentMade:                  "A coding agent made or last changed this job. Check what it runs, then publish it saying you checked.",

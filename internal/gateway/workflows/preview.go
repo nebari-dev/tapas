@@ -5,7 +5,7 @@ import (
 	"errors"
 	"io/fs"
 	"net/http"
-	"slices"
+	"time"
 
 	"github.com/danielgtaylor/huma/v2"
 
@@ -77,6 +77,8 @@ func (a *API) previewJob(ctx context.Context, in *previewJobInput) (*struct{ Bod
 	if err := a.publisher(ctx); err != nil {
 		return nil, err
 	}
+	ctx, cancel := a.reading(ctx)
+	defer cancel()
 	src, err := a.jobSource(ctx, in.Name, in.Folder)
 	if err != nil {
 		return nil, err
@@ -102,6 +104,8 @@ func (a *API) previewFolder(ctx context.Context, in *previewFolderInput) (*struc
 	if err := a.publisher(ctx); err != nil {
 		return nil, err
 	}
+	ctx, cancel := a.reading(ctx)
+	defer cancel()
 	folder, err := homeFolder(in.Body.Folder)
 	if err != nil {
 		return nil, err
@@ -142,22 +146,21 @@ func (a *API) preview(ctx context.Context, fsys fs.FS, folder string, made map[s
 		}
 		out.Files = append(out.Files, pf)
 	}
-	// Folders nebi never walks are listed whole, not read.
-	err = fs.WalkDir(fsys, ".", func(path string, d fs.DirEntry, err error) error {
-		switch {
-		case err != nil:
-			return err
-		case d.IsDir() && (d.Name() == ".git" || d.Name() == ".pixi"):
-			out.Left = append(out.Left, path+"/")
-			return fs.SkipDir
-		case !d.IsDir() && !kept[path]:
-			out.Left = append(out.Left, path)
-		}
-		return nil
-	})
-	if err != nil {
-		return nil, folderError(err)
-	}
-	slices.Sort(out.Left)
+	// What the walk left out, a pruned folder as <name>/: never entered.
+	out.Left = append(out.Left, p.Left...)
 	return &struct{ Body Preview }{Body: out}, nil
+}
+
+// DefaultReadTimeout bounds reading a folder for a preview when
+// Options.ReadTimeout is 0: a listing of the home that does not answer
+// ends the preview with WorkflowFolderSlow rather than leaving it pending.
+const DefaultReadTimeout = 20 * time.Second
+
+// reading is ctx bounded by the read timeout.
+func (a *API) reading(ctx context.Context) (context.Context, context.CancelFunc) {
+	d := a.ReadTimeout
+	if d <= 0 {
+		d = DefaultReadTimeout
+	}
+	return context.WithTimeout(ctx, d)
 }

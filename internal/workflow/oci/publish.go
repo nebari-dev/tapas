@@ -25,6 +25,8 @@ type Plan struct {
 	ID    string
 	Tag   string
 	Files []File
+	// Left is what the walk left out, a pruned folder as <name>/.
+	Left []string
 }
 
 // Preview lists the files Publish would push from src, with their digests,
@@ -43,11 +45,10 @@ func plan(src fs.FS, limits Limits) (Plan, [2][]byte, error) {
 	if err != nil {
 		return Plan{}, core, err
 	}
-	f, err := readFilters(toml)
-	if err != nil {
+	if _, err := readFilters(toml); err != nil {
 		return Plan{}, core, err
 	}
-	entries, err := walk(src, f, limits)
+	entries, left, err := walk(src, limits)
 	if err != nil {
 		return Plan{}, core, err
 	}
@@ -86,7 +87,7 @@ func plan(src fs.FS, limits Limits) (Plan, [2][]byte, error) {
 		{Path: "pixi.lock", Size: int64(len(core[1])), Digest: digest.FromBytes(core[1]).String()},
 	}
 	files = append(files, assets...)
-	return Plan{ID: planID(files), Tag: tagOf(core[0], core[1], assets), Files: files}, core, nil
+	return Plan{ID: planID(files), Tag: tagOf(core[0], core[1], assets), Files: files, Left: left}, core, nil
 }
 
 // planID is a SHA-256 over each file's path and digest, in order. Unlike

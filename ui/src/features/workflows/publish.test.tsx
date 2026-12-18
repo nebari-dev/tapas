@@ -252,6 +252,24 @@ describe('Publishing a workflow', () => {
     expect(publishButton(d).disabled).toBe(false)
   })
 
+  it('counts the seconds while it reads a slow folder, then shows why it stopped', async () => {
+    let release = () => {}
+    const held = new Promise<void>((r) => (release = r))
+    open({
+      'GET /api/jobs/weekly-report/publish-preview': {
+        status: 422,
+        body: { title: 'Reading the folder took longer than 20 seconds, so it was stopped.' },
+        hold: held,
+      },
+    })
+    renderApp('/jobs/weekly-report')
+    const d = await dialog()
+    expect(await within(d).findByText('Reading the folder (1 s)', {}, { timeout: 3000 })).toBeTruthy()
+    release()
+    expect(await within(d).findByText(/took longer than 20 seconds/)).toBeTruthy()
+    expect(within(d).getByRole('button', { name: 'Choose a folder' })).toBeTruthy()
+  })
+
   it('is not offered while sharing is off', async () => {
     open({ 'GET /api/workflows': { status: 404, body: { title: 'off' } } })
     renderApp('/jobs/weekly-report')

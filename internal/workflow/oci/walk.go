@@ -16,6 +16,7 @@ import (
 	"path"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/bmatcuk/doublestar/v4"
 	"github.com/pelletier/go-toml/v2"
@@ -193,45 +194,114 @@ func (g gitignores) ignored(p string, isDir bool) bool {
 	return out
 }
 
-// walk lists the files of src a bundle carries, sorted by path: every
-// regular file except .git and .pixi, the include filter, every
-// .gitignore and the exclude filter, plus pixi.toml and pixi.lock always.
-// Links, devices and pipes are left out, never followed. It stops with
-// ErrTooLarge as soon as the files pass limits.
-func walk(src fs.FS, f filters, limits Limits) ([]entry, error) {
-	ignores := gitignores{}
-	if err := ignores.load(src, "."); err != nil {
+// Pruner decides, as a walk goes down a folder, what a bundle leaves out,
+// so a walk never enters a folder whose files would all be left out: .git
+// and .pixi, a folder a .gitignore ignores, and one a [tool.nebi.bundle]
+// exclude glob ending in /** covers. It reads each folder's .gitignore as
+// the walk enters it. Every walk of a folder to publish (the bundle's,
+// workflow.Read's) prunes with it, so none lists what is left out.
+type Pruner struct {
+	src     fs.FS
+	f       filters
+	ignores gitignores
+}
+
+// NewPruner is the pruner of src: its pixi.toml's filters, if it has one,
+// and its top .gitignore.
+func NewPruner(src fs.FS) (*Pruner, error) {
+	pr := &Pruner{src: src, ignores: gitignores{}}
+	b, err := fs.ReadFile(src, "pixi.toml")
+	switch {
+	case err == nil:
+		if pr.f, err = readFilters(b); err != nil {
+			return nil, err
+		}
+	case !errors.Is(err, fs.ErrNotExist):
 		return nil, err
 	}
-	var out []entry
+	if err := pr.ignores.load(src, "."); err != nil {
+		return nil, err
+	}
+	return pr, nil
+}
+
+// SkipDir reports whether the walk leaves folder p (not ".") out without
+// entering it; otherwise it reads p's .gitignore for what is below.
+func (pr *Pruner) SkipDir(p string) (bool, error) {
+	if dropped[path.Base(p)] || pr.ignores.ignored(p, true) || pr.excludesAll(p) {
+		return true, nil
+	}
+	return false, pr.ignores.load(pr.src, p)
+}
+
+// Keeps reports whether the file p, in a folder the walk entered, goes
+// into the bundle (when it is a regular file): pixi.toml and pixi.lock
+// always; another file unless .git or .pixi names it, the include filter
+// leaves it out, or a .gitignore or the exclude filter does.
+func (pr *Pruner) Keeps(p string) bool {
+	if p == "pixi.toml" || p == "pixi.lock" {
+		return true
+	}
+	return !dropped[path.Base(p)] && !(len(pr.f.include) > 0 && !matchAny(pr.f.include, p)) &&
+		!pr.ignores.ignored(p, false) && !matchAny(pr.f.exclude, p)
+}
+
+// excludesAll reports whether an exclude glob covers every path below
+// folder p: one ending in /** whose rest matches p. Only such a glob is
+// pruned on, so a pruned folder holds nothing the files' own matching
+// (matchAny) would keep.
+func (pr *Pruner) excludesAll(p string) bool {
+	for _, g := range pr.f.exclude {
+		if base, ok := strings.CutSuffix(g, "/**"); ok {
+			if m, _ := doublestar.Match(base, p); m {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// walk lists the files of src a bundle carries, sorted by path: every
+// regular file the pruner keeps, links, devices and pipes left out, never
+// followed; and what it leaves out (left), a pruned folder as <name>/ and
+// never entered. It stops with ErrTooLarge as soon as the files, or the
+// folders entered, pass limits, and with ErrTooSlow once it has taken
+// limits.Walk.
+func walk(src fs.FS, limits Limits) (out []entry, left []string, err error) {
+	pr, err := NewPruner(src)
+	if err != nil {
+		return nil, nil, err
+	}
+	start := time.Now()
 	var total int64
-	err := fs.WalkDir(src, ".", func(p string, d fs.DirEntry, err error) error {
+	folders := 0
+	err = fs.WalkDir(src, ".", func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
+		}
+		if limits.Walk > 0 && time.Since(start) > limits.Walk {
+			return fmt.Errorf("%w: reading the folder took longer than %s", ErrTooSlow, limits.Walk)
 		}
 		if p == "." {
 			return nil
 		}
-		if dropped[d.Name()] {
-			if d.IsDir() {
-				return fs.SkipDir
-			}
-			return nil
-		}
 		if d.IsDir() {
-			if ignores.ignored(p, true) {
+			skip, err := pr.SkipDir(p)
+			switch {
+			case err != nil:
+				return err
+			case skip:
+				left = append(left, p+"/")
 				return fs.SkipDir
 			}
-			return ignores.load(src, p)
-		}
-		if !d.Type().IsRegular() {
+			if folders++; folders > limits.Files {
+				return fmt.Errorf("%w: more than %d folders", ErrTooLarge, limits.Files)
+			}
 			return nil
 		}
-		if p != "pixi.toml" && p != "pixi.lock" {
-			if len(f.include) > 0 && !matchAny(f.include, p) ||
-				ignores.ignored(p, false) || matchAny(f.exclude, p) {
-				return nil
-			}
+		if !d.Type().IsRegular() || !pr.Keeps(p) {
+			left = append(left, p)
+			return nil
 		}
 		info, err := d.Info()
 		if err != nil {
@@ -250,8 +320,9 @@ func walk(src fs.FS, f filters, limits Limits) ([]entry, error) {
 		return nil
 	})
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].path < out[j].path })
-	return out, nil
+	sort.Strings(left)
+	return out, left, nil
 }

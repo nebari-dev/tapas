@@ -16,6 +16,7 @@ import (
 	"io/fs"
 	"net/http"
 	"sync"
+	"time"
 
 	"github.com/danielgtaylor/huma/v2"
 
@@ -66,6 +67,9 @@ type Options struct {
 	// publish writes from a job (secrets.Lookout); nil looks for none and
 	// says so.
 	Fingerprints *secrets.Fingerprinter
+	// ReadTimeout bounds reading a folder for a preview, its listings
+	// included; 0 is DefaultReadTimeout.
+	ReadTimeout time.Duration
 }
 
 // API serves the workflow routes.

@@ -20,6 +20,11 @@ import (
 type MemHomes struct {
 	Mu    sync.Mutex
 	Files map[string]string
+	// Listed is every folder List was asked for, "<person>/<dir>", in order.
+	Listed []string
+	// BeforeList, when set, runs before each List (outside Mu): a test
+	// makes a listing slow with it, or fails it.
+	BeforeList func(ctx context.Context, dir string) error
 }
 
 // NewMemHomes is homes holding files, keyed "<person>/<path>".
@@ -53,9 +58,15 @@ func (m *MemHomes) Under(person, dir string) map[string]string {
 	return out
 }
 
-func (m *MemHomes) List(_ context.Context, userID, dir string) (files.Listing, error) {
+func (m *MemHomes) List(ctx context.Context, userID, dir string) (files.Listing, error) {
+	if m.BeforeList != nil {
+		if err := m.BeforeList(ctx, dir); err != nil {
+			return files.Listing{}, err
+		}
+	}
 	m.Mu.Lock()
 	defer m.Mu.Unlock()
+	m.Listed = append(m.Listed, userID+"/"+dir)
 	prefix := userID + "/"
 	if dir != "" {
 		prefix += dir + "/"
