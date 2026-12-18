@@ -114,8 +114,9 @@ export function runMessage({ activity, command, log, agent = [] }: RunInputs): {
   let took: number | undefined
   if (ended && !going) {
     took = ms(ended.at) - ms(steps[0].at)
-    const out = tail(log)
-    parts.push({ type: 'text', state: 'done', text: `${ended.text}.${out ? `\n\n${fenced(out)}` : ''}` })
+    // What the run or the platform said is fenced, so it shows as text.
+    const said = [ended.detail, tail(log)].filter((t): t is string => !!t).map(fenced)
+    parts.push({ type: 'text', state: 'done', text: [`${ended.text}.`, ...said].join('\n\n') })
   }
   return { message: { id: run.id, role: 'assistant', parts }, took }
 }

@@ -50,6 +50,13 @@ describe('a run as a chat reply', () => {
     expect(took).toBeUndefined()
   })
 
+  it('says why a failed run failed in its own words, as text, before its output', () => {
+    const steps = morningActivity.steps!.slice(0, -1)
+    const failed = { ...morningActivity, steps: [...steps, { id: 'ended', kind: 'stage' as const, stage: 'failed' as const, at: steps.at(-1)!.at, text: 'Failed in 2m 43s: The command failed', detail: 'exit 2: <b>```</b>', problem: true }] }
+    const { message } = runMessage({ activity: failed, command: MORNING_COMMAND, log: 'boom\n' })
+    expect(message.parts.at(-1)).toEqual({ type: 'text', state: 'done', text: 'Failed in 2m 43s: The command failed.\n\n````text\nexit 2: <b>```</b>\n````\n\n```text\nboom\n```' })
+  })
+
   it('shows a refused call as blocked, with the words it was answered with', () => {
     const refused = {
       ...morningActivity.steps![10],
