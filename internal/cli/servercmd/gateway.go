@@ -340,7 +340,7 @@ func (o *gatewayOptions) run(ctx context.Context, common *commonFlags, platform 
 		JobPlans:        platform.Connectors.Jobs.Enabled,
 		// The catalogue comes with the store's catalogue (#319); until
 		// then publishing answers 503.
-		Workflows:       workflows.Options{Enabled: platform.Workflows.Enabled, Bundles: workflowBundles, Environments: os.DirFS(path.Join(podfiles.ImageDir, "envs"))},
+		Workflows:       workflows.Options{Enabled: platform.Workflows.Enabled, Bundles: workflowBundles, Environments: os.DirFS(path.Join(podfiles.ImageDir, "envs")), Fingerprints: fp},
 		CallTrace:       callTrace,
 		ConnectorVault:  conns.Vault,
 		ConnectorSignIn: conns.SignIn,

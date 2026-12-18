@@ -2388,6 +2388,28 @@
         ],
         "type": "object"
       },
+      "CredentialWarning": {
+        "additionalProperties": false,
+        "properties": {
+          "kind": {
+            "description": "What it looks like, such as password= or GitHub token (ghp_...); never the value",
+            "type": "string"
+          },
+          "line": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "path": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "path",
+          "line",
+          "kind"
+        ],
+        "type": "object"
+      },
       "CustomAllowance": {
         "additionalProperties": false,
         "properties": {
@@ -5881,9 +5903,33 @@
             "description": "For a command job: the script its command runs, found in your home",
             "type": "string"
           },
+          "secrets": {
+            "description": "Your secret values in the files Tapas writes from the job: publishing is refused until they move into secrets the job reads",
+            "items": {
+              "$ref": "#/components/schemas/SecretFound"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "secretsUnchecked": {
+            "description": "Some of your secret values could not be looked for yet",
+            "type": "boolean"
+          },
           "tag": {
             "description": "The content tag the version would get",
             "type": "string"
+          },
+          "warnings": {
+            "description": "Words of those files that look like credentials; they do not stop the publish",
+            "items": {
+              "$ref": "#/components/schemas/CredentialWarning"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
           }
         },
         "required": [
@@ -7256,6 +7302,24 @@
         "required": [
           "name",
           "value"
+        ],
+        "type": "object"
+      },
+      "SecretFound": {
+        "additionalProperties": false,
+        "properties": {
+          "path": {
+            "description": "The file Tapas writes from the job that holds it",
+            "type": "string"
+          },
+          "secret": {
+            "description": "The name of your secret whose value it holds; the value is never shown",
+            "type": "string"
+          }
+        },
+        "required": [
+          "path",
+          "secret"
         ],
         "type": "object"
       },

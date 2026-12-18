@@ -224,6 +224,29 @@ describe('Publishing a workflow', () => {
     expect(await screen.findByRole('alertdialog', { name: `Publish ${weeklyDetail.displayName}?` })).toBeTruthy()
   })
 
+  it('refuses to publish a value of the owner\'s secrets, saying which file and secret, and warns of words that look like credentials', async () => {
+    open({
+      'GET /api/jobs/weekly-report/publish-preview': {
+        body: { ...commandPreview, secrets: [{ path: 'pixi.toml', secret: 'GITHUB_TOKEN' }], warnings: [{ path: 'pixi.toml', line: 9, kind: 'password=' }] },
+      },
+    })
+    renderApp('/jobs/weekly-report')
+    const d = await dialog()
+    expect(await within(d).findByText(/pixi\.toml holds the value of your secret GITHUB_TOKEN/)).toBeTruthy()
+    expect(publishButton(d).disabled).toBe(true)
+    const warned = within(d).getByRole('list', { name: 'Looks like a credential' })
+    expect(warned.textContent).toContain('pixi.toml, line 9: password=')
+  })
+
+  it('publishes with words that only look like credentials, after showing them', async () => {
+    open({ 'GET /api/jobs/weekly-report/publish-preview': { body: { ...commandPreview, warnings: [{ path: 'pixi.toml', line: 9, kind: 'GitHub token (ghp_...)' }], secretsUnchecked: true } } })
+    renderApp('/jobs/weekly-report')
+    const d = await dialog()
+    expect((await within(d).findByRole('list', { name: 'Looks like a credential' })).textContent).toContain('GitHub token (ghp_...)')
+    expect(within(d).getByText(/could not check every one of your secrets/)).toBeTruthy()
+    expect(publishButton(d).disabled).toBe(false)
+  })
+
   it('is not offered while sharing is off', async () => {
     open({ 'GET /api/workflows': { status: 404, body: { title: 'off' } } })
     renderApp('/jobs/weekly-report')

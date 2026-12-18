@@ -83,8 +83,6 @@ func (a *API) jobSource(ctx context.Context, name, chosen string) (jobSource, er
 	switch {
 	case job.Spec.Engine == model.EngineWorkflow:
 		src.folder = job.Spec.Source.Path
-	case job.Spec.Source.Path != "":
-		src.folder = path.Dir(job.Spec.Source.Path)
 	case job.Spec.Engine == "command":
 		home := files.HomeFS(ctx, a.Homes, authn.User(ctx).ID, ".")
 		_, src.script = scriptOf(job.Spec.Command, func(p string) bool {
@@ -92,6 +90,11 @@ func (a *API) jobSource(ctx context.Context, name, chosen string) (jobSource, er
 			return err == nil && info.Mode().IsRegular()
 		})
 		src.folder = path.Dir(src.script)
+		if src.script == "" && job.Spec.Source.Path != "" {
+			src.folder = path.Dir(job.Spec.Source.Path)
+		}
+	case job.Spec.Source.Path != "":
+		src.folder = path.Dir(job.Spec.Source.Path)
 	}
 	if chosen != "" {
 		if src.folder, err = homeFolder(chosen); err != nil {
@@ -109,7 +112,7 @@ func (a *API) jobSource(ctx context.Context, name, chosen string) (jobSource, er
 // it is: generated holds their paths, for the preview to mark.
 func (a *API) fsys(ctx context.Context, src jobSource) (fs.FS, map[string]bool, error) {
 	base := publishFS{files.HomeFS(ctx, a.Homes, authn.User(ctx).ID, src.folder)}
-	if src.job.Spec.Engine != "command" {
+	if !runsTask[src.job.Spec.Engine] {
 		return base, nil, nil
 	}
 	has := map[string]bool{}
@@ -151,7 +154,7 @@ func (a *API) generate(ctx context.Context, src jobSource, base fs.FS, has map[s
 	if has[workflow.SpecFile] {
 		return gen, nil
 	}
-	task, err := taskCommand(job.Spec.Command, src.script, src.folder)
+	task, err := taskOf(src)
 	if err != nil {
 		return nil, err
 	}
@@ -216,6 +219,39 @@ func (a *API) environmentOf(ctx context.Context, job model.Job) (model.Environme
 		return model.EnvironmentFiles{}, none
 	}
 	return model.EnvironmentFiles{Manifest: string(manifest), Lock: string(lock)}, nil
+}
+
+// runsTask is the engines whose jobs Tapas can write a pixi task for.
+var runsTask = map[string]bool{"command": true, "papermill": true, "marimo": true, "quarto": true}
+
+// taskOf is the pixi task that runs src's job from its folder as the job's
+// engine runs it (internal/jobs/engines), writing what it makes to the
+// run's output folder ($JAVO_OUTPUT_DIR, the workflow engine's) and taking
+// its parameters from $JAVO_PARAMS_FILE: a command job's command, or its
+// file run by papermill (then rendered to HTML), marimo or Quarto.
+func taskOf(src jobSource) (string, error) {
+	spec := src.job.Spec
+	if spec.Engine == "command" {
+		return taskCommand(spec.Command, src.script, src.folder)
+	}
+	rel, ok := strings.CutPrefix(spec.Source.Path, src.folder+"/")
+	if !ok {
+		return "", problem.New(http.StatusUnprocessableEntity, reasons.Msg(reasons.MsgWorkflowScriptElsewhere, spec.Source.Path, src.folder))
+	}
+	file := shellWord(rel)
+	switch spec.Engine {
+	case "papermill":
+		kernel := spec.Kernel
+		if kernel == "" {
+			kernel = "python3"
+		}
+		out := `"$JAVO_OUTPUT_DIR/output.ipynb"`
+		return "papermill " + file + " " + out + " -k " + shellWord(kernel) + ` -f "$JAVO_PARAMS_FILE" --log-output && jupyter nbconvert --to html ` + out, nil
+	case "marimo":
+		return "marimo export html " + file + ` -o "$JAVO_OUTPUT_DIR/output.html"`, nil
+	default: // quarto
+		return "quarto render " + file + ` --execute --output-dir "$JAVO_OUTPUT_DIR" --execute-params "$JAVO_PARAMS_FILE"`, nil
+	}
 }
 
 // taskCommand is the job's command as a pixi task run in folder: the

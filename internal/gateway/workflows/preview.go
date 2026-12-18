@@ -39,6 +39,10 @@ type Preview struct {
 	JobVersion  int64         `json:"jobVersion,omitempty" doc:"For a job: its version as read; publish sends it as reviewed for a job a coding agent made"`
 	Folder      string        `json:"folder" doc:"The folder read, relative to your home; publish a job with it"`
 	Script      string        `json:"script,omitempty" doc:"For a command job: the script its command runs, found in your home"`
+	// What the files Tapas writes from the job hold (inspect).
+	Secrets          []SecretFound       `json:"secrets,omitempty" doc:"Your secret values in the files Tapas writes from the job: publishing is refused until they move into secrets the job reads"`
+	Warnings         []CredentialWarning `json:"warnings,omitempty" doc:"Words of those files that look like credentials; they do not stop the publish"`
+	SecretsUnchecked bool                `json:"secretsUnchecked,omitempty" doc:"Some of your secret values could not be looked for yet"`
 }
 
 type previewJobInput struct {
@@ -86,6 +90,11 @@ func (a *API) previewJob(ctx context.Context, in *previewJobInput) (*struct{ Bod
 		return nil, err
 	}
 	out.Body.AgentMade, out.Body.JobVersion, out.Body.Script = src.job.MadeBy != "", src.job.Version, src.script
+	found, err := a.inspect(ctx, fsys, made)
+	if err != nil {
+		return nil, err
+	}
+	out.Body.Secrets, out.Body.Warnings, out.Body.SecretsUnchecked = found.secrets, found.warnings, found.unchecked
 	return out, nil
 }
 

@@ -109,8 +109,15 @@ func (a *API) publishJob(ctx context.Context, in *publishJobInput) (*publishedOu
 	if err != nil {
 		return nil, err
 	}
-	fsys, _, err := a.fsys(ctx, src)
+	fsys, made, err := a.fsys(ctx, src)
 	if err != nil {
+		return nil, err
+	}
+	found, err := a.inspect(ctx, fsys, made)
+	if err != nil {
+		return nil, err
+	}
+	if err := refuseSecrets(found.secrets); err != nil {
 		return nil, err
 	}
 	job := src.job
