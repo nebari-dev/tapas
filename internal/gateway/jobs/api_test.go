@@ -46,6 +46,7 @@ func TestOtherUsersJobIsNotFound(t *testing.T) {
 		{"POST", "/api/jobs/nightly-sales/resume"},
 		{"POST", "/api/jobs/nightly-sales/runs/r1/cancel"},
 		{"GET", "/api/jobs/nightly-sales/runs/r1/log"},
+		{"GET", "/api/jobs/nightly-sales/runs/r1/activity"},
 		{"DELETE", "/api/jobs/nightly-sales"},
 	} {
 		w := f.Do(p.method, p.path, "", f.Session(apitest.BobID))

@@ -6631,6 +6631,48 @@
         ],
         "type": "object"
       },
+      "RunActivity": {
+        "additionalProperties": false,
+        "properties": {
+          "cursor": {
+            "description": "Pass it back as cursor to get only the steps that came since",
+            "type": "string"
+          },
+          "done": {
+            "description": "The run has ended: nothing more will happen",
+            "type": "boolean"
+          },
+          "reset": {
+            "description": "Steps replace every step the client has, rather than following them",
+            "type": "boolean"
+          },
+          "run": {
+            "$ref": "#/components/schemas/RunView"
+          },
+          "steps": {
+            "description": "Oldest first: every step when reset is true, else the ones after those the cursor names",
+            "items": {
+              "$ref": "#/components/schemas/RunStep"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "waitingOn": {
+            "description": "While the run goes: what it waits on now, in plain words",
+            "type": "string"
+          }
+        },
+        "required": [
+          "run",
+          "steps",
+          "reset",
+          "cursor",
+          "done"
+        ],
+        "type": "object"
+      },
       "RunNowInputBody": {
         "additionalProperties": false,
         "properties": {
@@ -6686,6 +6728,58 @@
           "job",
           "owner",
           "runId"
+        ],
+        "type": "object"
+      },
+      "RunStep": {
+        "additionalProperties": false,
+        "properties": {
+          "at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "detail": {
+            "description": "The platform's or the run's own words for it: untrusted plain text, never markup",
+            "type": "string"
+          },
+          "id": {
+            "description": "Names the step the same way on every read",
+            "type": "string"
+          },
+          "problem": {
+            "description": "Something went wrong here, even if the run went on",
+            "type": "boolean"
+          },
+          "stage": {
+            "description": "What the run was doing",
+            "enum": [
+              "queued",
+              "waiting",
+              "starting",
+              "pulling",
+              "installing",
+              "running",
+              "finished",
+              "failed",
+              "stopped"
+            ],
+            "type": "string"
+          },
+          "text": {
+            "description": "What happened, in plain words",
+            "type": "string"
+          },
+          "until": {
+            "description": "When the step ended; absent for a moment, or a step still going",
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "stage",
+          "at",
+          "text"
         ],
         "type": "object"
       },
@@ -17525,6 +17619,110 @@
           }
         },
         "summary": "Run a job now",
+        "tags": [
+          "jobs"
+        ]
+      }
+    },
+    "/api/jobs/{name}/runs/{run}/activity": {
+      "get": {
+        "description": "Ask again with the cursor of the last answer while the run goes (done is false) to get only the steps that came since. Kubernetes events and pod states are kept by the cluster for about an hour; after that a run shows what its own record keeps.",
+        "operationId": "getJobRunActivity",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "maxLength": 63,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Identity name of the job's owner; default the caller",
+            "explode": false,
+            "in": "query",
+            "name": "owner",
+            "schema": {
+              "description": "Identity name of the job's owner; default the caller",
+              "maxLength": 253,
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "run",
+            "required": true,
+            "schema": {
+              "maxLength": 253,
+              "type": "string"
+            }
+          },
+          {
+            "description": "The cursor of the last read; empty for every step",
+            "explode": false,
+            "in": "query",
+            "name": "cursor",
+            "schema": {
+              "description": "The cursor of the last read; empty for every step",
+              "maxLength": 64,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RunActivity"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "What a run did so far: each step with its time, and what it waits on now",
         "tags": [
           "jobs"
         ]

@@ -268,6 +268,12 @@ func (s *API) Register(api huma.API) {
 		OperationID: "cancelJobRun", Method: http.MethodPost, Path: "/api/jobs/{name}/runs/{run}/cancel",
 		Summary: "Cancel a run that is still going", Errors: []int{http.StatusNotFound},
 	}), s.cancel)
+	huma.Register(api, tagged(huma.Operation{
+		OperationID: "getJobRunActivity", Method: http.MethodGet, Path: "/api/jobs/{name}/runs/{run}/activity",
+		Summary:     "What a run did so far: each step with its time, and what it waits on now",
+		Description: "Ask again with the cursor of the last answer while the run goes (done is false) to get only the steps that came since. Kubernetes events and pod states are kept by the cluster for about an hour; after that a run shows what its own record keeps.",
+		Errors:      []int{http.StatusNotFound},
+	}), s.activity)
 	huma.Register(api, s.Streams.Op(api, tagged(huma.Operation{
 		OperationID: "getJobRunLog", Method: http.MethodGet, Path: "/api/jobs/{name}/runs/{run}/log",
 		Summary: "A run's log as plain text, followed live while the run is going",
