@@ -21,7 +21,7 @@ import { useLinkSafety } from '../../components/LinkSafety'
 import { ModelLabel } from '../../components/ModelLogo'
 import { More } from '../../components/More'
 import { ApiError, problemText } from '../../lib/http'
-import { keys } from '../../lib/queries'
+import { keys, useMe } from '../../lib/queries'
 import { StartSteps } from '../apps/AppDetail'
 import { ChatSkeleton } from './ChatSkeleton'
 import { tapasCode } from './highlight'
@@ -34,6 +34,7 @@ import { type ProviderFailure, providerFailure } from './providerError'
 import { Reason, reasonOf, useChatApp, useListedTitle, useModelLimit } from './queries'
 import { ChatHeader } from './ChatHeader'
 import { setChatTitle, titleOf } from './shell'
+import { type SeenTiming, hasOutput, timingOf, timingSteps } from './timing'
 import { ToolNotice, markOf } from './ToolCall'
 import { ReplyApps, useReplyApps, withoutLinks } from './ReplyApps'
 import { type WorkPart, WorkSteps, isStep } from './WorkSteps'
@@ -52,6 +53,8 @@ const AWAITED = 'awaited-reply'
 export interface Outgoing {
   text: string
   files: SentFile[]
+  /** When Send was pressed (performance.now()), for the reply's timing. */
+  at?: number
 }
 
 /** What the composer, which Home owns, needs from the conversation. */
@@ -309,6 +312,30 @@ export function Parts({
   )
 }
 
+/**
+ * How long a reply took to start, step by step, under it: closed until
+ * asked. Only for a reply that has a timing (one written while the page is
+ * open), and only platform admins see it.
+ */
+function TimingNote({ message, seen }: { message: UIMessage; seen: SeenTiming | undefined }) {
+  const timing = timingOf(message)
+  if (!timing) return null
+  return (
+    <div className="msg-note timing-note">
+      <More closed="Show timing" open="Hide timing">
+        <dl className="timing-steps">
+          {timingSteps(timing, seen).map((s) => (
+            <div key={s.label}>
+              <dt>{s.label}</dt>
+              <dd>{s.value}</dd>
+            </div>
+          ))}
+        </dl>
+      </More>
+    </div>
+  )
+}
+
 export default function ChatSession({ id, first, onControls }: Props) {
   const fresh = first !== undefined
   const app = useChatApp()
@@ -437,6 +464,9 @@ export default function ChatSession({ id, first, onControls }: Props) {
   // here; one sent after a failed start waits behind it, and both go.
   const [pending, setPending] = useState<Outgoing[]>(first === undefined ? [] : [first])
   const sending = useRef(false)
+  // When the message now replied to was sent, and what the browser saw of each reply since, by its id.
+  const sentAt = useRef<number>(undefined)
+  const seen = useRef(new Map<string, SeenTiming>())
   const [done, setDone] = useState(0)
   useEffect(() => {
     if (pending.length === 0 || !ready || !loaded || sending.current || status === 'submitted' || status === 'streaming') return
@@ -447,6 +477,7 @@ export default function ChatSession({ id, first, onControls }: Props) {
     // render that takes it off pending, so it does not blink out and back.
     // Its files go first, as useChat puts them.
     const message: UIMessage = { id: crypto.randomUUID(), role: 'user', parts: [...next.files.map(filePart), { type: 'text', text: next.text }] }
+    sentAt.current = next.at ?? performance.now()
     void sendMessage(message).finally(() => {
       sending.current = false
       setDone((n) => n + 1)
@@ -465,6 +496,21 @@ export default function ChatSession({ id, first, onControls }: Props) {
     setReconnecting(true)
     void reconnect().finally(() => setReconnecting(false))
   }, [dropped, reconnect])
+
+  // What the browser sees of the reply to the message just sent: its first
+  // chunk, and its first output, from pressing Send.
+  useEffect(() => {
+    const at = sentAt.current
+    const reply = messages.at(-1)
+    if (at === undefined || reply?.role !== 'assistant') return
+    const now = performance.now() - at
+    const got = seen.current.get(reply.id) ?? { firstChunk: now }
+    if (got.firstOutput === undefined && hasOutput(reply)) got.firstOutput = now
+    seen.current.set(reply.id, got)
+    if (status === 'ready' || status === 'error') sentAt.current = undefined
+  }, [messages, status])
+  // Platform admins see how long each reply took to start.
+  const admin = !!useMe().data?.roles?.includes('platform-admin')
 
   const failed = app.state.phase === 'failed'
   const streaming = status === 'submitted' || status === 'streaming'
@@ -493,7 +539,7 @@ export default function ChatSession({ id, first, onControls }: Props) {
     streaming,
     send: (text, files = []) => {
       triedReconnect.current = false
-      setPending((p) => [...p, { text, files }])
+      setPending((p) => [...p, { text, files, at: performance.now() }])
       // A chat app that stopped since is started again when the send is refused (see above).
       if (failed) void app.ensure({ create: true })
     },
@@ -577,6 +623,7 @@ export default function ChatSession({ id, first, onControls }: Props) {
                   <MessageContent>
                     <Parts message={m} streaming={(streaming || awaited) && m === last} newest={m === last} links={links} onFollowUp={controls.current.send} />
                   </MessageContent>
+                  {admin && m.role === 'assistant' && !(streaming && m === last) && <TimingNote message={m} seen={seen.current.get(m.id)} />}
                   {said && <MemoryNote said={said} live={!saved.current.has(m.id)} replied={!(m === lastAsked && (streaming || m.id.startsWith('pending-')))} />}
                 </Message>
               )

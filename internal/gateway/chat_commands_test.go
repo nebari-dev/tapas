@@ -105,8 +105,8 @@ func TestChatPassesOnACommandsNote(t *testing.T) {
 		`data: {"finishReason":"stop","type":"finish"}`,
 		`data: [DONE]`,
 	}, "\n\n") + "\n\n"
-	if w.Code != http.StatusOK || w.Body.String() != want {
-		t.Errorf("stream %d:\n%s\nwant:\n%s", w.Code, w.Body, want)
+	if got := withoutTiming(w.Body.String()); w.Code != http.StatusOK || got != want {
+		t.Errorf("stream %d:\n%s\nwant:\n%s", w.Code, got, want)
 	}
 
 	alice.history = `{"id":"` + chatConv + `","messages":[
@@ -144,8 +144,8 @@ func TestChatPassesOnANoAnswerNote(t *testing.T) {
 		`data: {"finishReason":"length","type":"finish"}`,
 		`data: [DONE]`,
 	}, "\n\n") + "\n\n"
-	if w.Code != http.StatusOK || w.Body.String() != want {
-		t.Errorf("stream %d:\n%s\nwant:\n%s", w.Code, w.Body, want)
+	if got := withoutTiming(w.Body.String()); w.Code != http.StatusOK || got != want {
+		t.Errorf("stream %d:\n%s\nwant:\n%s", w.Code, got, want)
 	}
 
 	alice.history = `{"id":"` + chatConv + `","messages":[

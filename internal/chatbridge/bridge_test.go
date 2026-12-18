@@ -1263,3 +1263,52 @@ func TestBadConnectorsOffIsRefused(t *testing.T) {
 		t.Error("pi was started for a refused message")
 	}
 }
+
+// finishTiming is the timing on a reply's finish chunk, nil when it has none.
+func finishTiming(t *testing.T, chunks []Chunk) map[string]any {
+	t.Helper()
+	last := chunks[len(chunks)-1]
+	if last["type"] != "finish" {
+		t.Fatalf("the stream did not end with finish: %v", last)
+	}
+	md, _ := last["messageMetadata"].(map[string]any)
+	timing, _ := md["timing"].(map[string]any)
+	return timing
+}
+
+func TestAReplySaysHowLongItTookToStart(t *testing.T) {
+	var logs bytes.Buffer
+	f := &fakePi{t: t, sessions: t.TempDir(), reply: recordedReply(t, "reply-with-tool.jsonl")}
+	_, srv := newBridge(t, f, &logs)
+
+	send := func() map[string]any {
+		resp := post(t, srv.URL+"/v1/conversations/"+convID+"/messages", `{"text":"Write a file hello.py (marker-91c2)"}`)
+		defer resp.Body.Close()
+		chunks, _ := readStream(t, resp.Body)
+		return finishTiming(t, chunks)
+	}
+	steps := []string{"pi", "setup", "prompt", "model"}
+	first := send()
+	if first == nil {
+		t.Fatal("the reply's finish has no timing")
+	}
+	for _, k := range steps {
+		if ms, ok := first[k].(float64); !ok || ms < 0 {
+			t.Errorf("timing %s = %v, want milliseconds", k, first[k])
+		}
+	}
+	if first["started"] != true {
+		t.Errorf("the first message started pi, but the timing says %v", first["started"])
+	}
+	// The next message finds pi running.
+	if next := send(); next == nil || next["started"] != nil {
+		t.Errorf("the second message's timing %v says pi started", next)
+	}
+	// Each reply's timing is in the log, by conversation, without the prompt.
+	if n := strings.Count(logs.String(), `msg="reply timing" conversation=`+convID); n != 2 {
+		t.Errorf("the log has %d reply timings, want 2:\n%s", n, logs.String())
+	}
+	if strings.Contains(logs.String(), "marker-91c2") {
+		t.Errorf("the log has the prompt:\n%s", logs.String())
+	}
+}

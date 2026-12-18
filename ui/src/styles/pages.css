@@ -919,6 +919,10 @@ form[aria-label="Chat models"]{display:grid;gap:16px}
 /* Under a message that asked pi to remember something: whether it was saved */
 .msg-note{display:flex;align-items:center;gap:6px;align-self:flex-end;margin:0;font-size:var(--fs-xs);color:var(--text-3)}
 .msg-note.model-note{align-self:flex-start}
+.msg-note.timing-note{align-self:flex-start;display:block}
+.timing-steps{display:grid;grid-template-columns:max-content max-content;column-gap:16px;row-gap:2px;margin:6px 0 0}
+.timing-steps>div{display:contents}
+.timing-steps dd{margin:0;text-align:right;font-variant-numeric:tabular-nums;color:var(--text-2)}
 /* What a slash command with no reply did. */
 .msg-note.command-note{align-self:flex-start;padding:4px 10px;border:1px solid var(--border);border-radius:var(--radius-sm);color:var(--text-2)}
 /* A reply that ended with no answer: what happened and what to do. */

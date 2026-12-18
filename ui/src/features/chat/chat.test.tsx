@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { AgentStatus, ChatStatus } from '../../api'
 import { go, location, mockApi, renderApp, type Reply } from '../../test/api'
-import { allReady, me, plan, stepsAt, templates, ws } from '../../test/fixtures'
+import { adminMe, allReady, me, plan, stepsAt, templates, ws } from '../../test/fixtures'
 import { FakeXHR } from '../../test/xhr'
 import { ownAddress } from '../../components/LinkSafety'
 import { failureOf } from './ChatSession'
@@ -509,6 +509,38 @@ describe('The chat at /chat', () => {
     expect(await screen.findByText('Hi there')).toBeTruthy()
     watch.disconnect()
     expect(seen).toEqual(['- -', 'asked working', 'asked -'])
+  })
+
+  it('shows a platform admin how long a reply took to start, and no one else', async () => {
+    const timed = () =>
+      sse(
+        { type: 'start', messageId: 'm1' },
+        { type: 'text-start', id: 't1' },
+        { type: 'text-delta', id: 't1', delta: 'Hi there' },
+        { type: 'text-end', id: 't1' },
+        { type: 'finish', finishReason: 'stop', messageMetadata: { timing: { started: true, app: 3, chatApp: 3200, pi: 3000, setup: 150, prompt: 40, model: 900 } } },
+      )
+    for (const who of [adminMe, me]) {
+      api({ enabled: true, template: 'chat', app: { name: 'pi-chat', phase: 'Running' } }, { 'GET /api/me': { body: who } })
+      holdMessages(async () => {
+        const r = timed()
+        return new Response(r.body as string, { headers: r.headers })
+      })
+      renderApp('/chat')
+      await userEvent.type(await composer(), 'Hello{Enter}')
+      const conversation = await log()
+      await conversation.findByText('Hi there', {}, { timeout: 3000 })
+      if (who === adminMe) {
+        await userEvent.click(await conversation.findByRole('button', { name: 'Show timing' }))
+        expect(conversation.getByText('Starting pi')).toBeTruthy()
+        expect(conversation.getByText('3.0 s')).toBeTruthy()
+        expect(conversation.getByText('First output, from pressing Send')).toBeTruthy()
+      } else {
+        await waitFor(() => expect(screen.queryByRole('button', { name: 'Send' })).toBeTruthy())
+        expect(conversation.queryByRole('button', { name: 'Show timing' })).toBeNull()
+      }
+      cleanup()
+    }
   })
 
   it('stops a streaming reply, then takes a new message', async () => {

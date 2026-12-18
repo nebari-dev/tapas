@@ -206,6 +206,10 @@ type conv struct {
 	// last given them; "" for none, as a pi just started has it. Only the
 	// request that holds run reads and writes it.
 	off string
+	// fresh is set until the first message to the pi acquire started: that
+	// message's timing says it started pi. Only the request that holds run
+	// reads and writes it.
+	fresh bool
 }
 
 // run is one reply: the stream's chunks, kept until it ends so that a
@@ -357,7 +361,7 @@ func (b *Bridge) acquire(ctx context.Context, id string, create bool) (*conv, er
 	if err != nil {
 		return nil, err
 	}
-	c := &conv{pi: p, refs: 1, used: b.cfg.Now()}
+	c := &conv{pi: p, refs: 1, used: b.cfg.Now(), fresh: true}
 	b.convs[id] = c
 	return c, nil
 }
@@ -864,6 +868,7 @@ func (b *Bridge) stop(w http.ResponseWriter, r *http.Request) {
 const maxBody = 6 * MaxMessage
 
 func (b *Bridge) send(w http.ResponseWriter, r *http.Request) {
+	took := stopwatch(b.cfg.Now)
 	// A page can post text/plain without asking first; only JSON is taken.
 	if ct, _, _ := strings.Cut(r.Header.Get("Content-Type"), ";"); strings.TrimSpace(ct) != "application/json" {
 		writeError(w, http.StatusUnsupportedMediaType, CodeBadRequest, "The body must be JSON with the message's text.")
@@ -903,6 +908,7 @@ func (b *Bridge) send(w http.ResponseWriter, r *http.Request) {
 	// Where the prompt will sit, so history read during the reply finds it
 	// and not an earlier message with the same text.
 	base, size := b.count(r.Context(), c)
+	timing := &Timing{Pi: took()}
 	b.mu.Lock()
 	if c.run != nil {
 		b.mu.Unlock()
@@ -913,6 +919,7 @@ func (b *Bridge) send(w http.ResponseWriter, r *http.Request) {
 	run := newRun(body.Text)
 	run.base = base
 	c.run = run
+	timing.Started, c.fresh = c.fresh, false
 	b.mu.Unlock()
 	// The run, once it starts, ends the hold and clears itself; until then
 	// a refusal does.
@@ -981,6 +988,7 @@ func (b *Bridge) send(w http.ResponseWriter, r *http.Request) {
 		cancel()
 	}
 	sentAt := b.cfg.Now().UnixMilli()
+	timing.Setup = took()
 
 	sub := c.pi.subscribe()
 	if sub == nil {
@@ -1048,8 +1056,9 @@ wait:
 	case !handled && (source == "prompt" || source == "skill"):
 		rec = &Record{Text: body.Text, Typed: true, At: sentAt}
 	}
+	timing.Prompt = took()
 	started = true
-	go b.drive(id, c, run, sub, early, handled, rec)
+	go b.drive(id, c, run, sub, early, handled, rec, timing)
 	streamHeaders(w)
 	run.follow(r.Context(), w)
 }
@@ -1058,10 +1067,28 @@ wait:
 // pi exits, then ends the run and the hold on c. It goes on whoever is
 // following, so a browser that leaves does not end pi's run. rec, when not
 // nil, is the command the message was, kept in the saved conversation.
-func (b *Bridge) drive(id string, c *conv, run *run, sub *subscription, early [][]byte, handled bool, rec *Record) {
+//
+// timing is the steps before the prompt was taken; drive adds the model's
+// first output, puts it on the reply's finish and logs it.
+func (b *Bridge) drive(id string, c *conv, run *run, sub *subscription, early [][]byte, handled bool, rec *Record, timing *Timing) {
 	defer b.finish(c, run)
 	defer c.pi.unsubscribe(sub)
 	tr := NewTranslator(newID())
+	timing.Model = -1
+	tr.Timing = timing
+	untilOutput := stopwatch(b.cfg.Now)
+	// add passes chunks on, noting when the first that shows the person
+	// something comes.
+	add := func(chunks []Chunk) {
+		if timing.Model < 0 && slices.ContainsFunc(chunks, isOutput) {
+			timing.Model = untilOutput()
+		}
+		run.add(chunks...)
+	}
+	defer func() {
+		b.cfg.Log.Info("reply timing", "conversation", id, "started", timing.Started, "pi_ms", timing.Pi,
+			"setup_ms", timing.Setup, "prompt_ms", timing.Prompt, "model_ms", timing.Model)
+	}()
 	if handled {
 		// An extension command took the message: no run starts. Its note
 		// says what ran.
@@ -1079,16 +1106,38 @@ func (b *Bridge) drive(id string, c *conv, run *run, sub *subscription, early []
 		go b.record(context.Background(), c, *rec)
 	}
 	for _, ev := range early {
-		run.add(tr.Event(ev)...)
+		add(tr.Event(ev))
 	}
 	for !tr.Done() {
 		ev, ok := <-sub.events
 		if !ok {
 			b.cfg.Log.Warn("pi exited during a reply", "conversation", id)
-			run.add(tr.Fail("The chat stopped before the reply was finished.")...)
+			add(tr.Fail("The chat stopped before the reply was finished."))
 			return
 		}
-		run.add(tr.Event(ev)...)
+		add(tr.Event(ev))
+	}
+}
+
+// isOutput reports whether c shows the person something of the reply: text,
+// reasoning or a tool call.
+func isOutput(c Chunk) bool {
+	switch c["type"] {
+	case "text-delta", "reasoning-delta", "tool-input-start":
+		return true
+	}
+	return false
+}
+
+// stopwatch returns a function that answers the milliseconds since it last
+// answered, or since stopwatch was called.
+func stopwatch(now func() time.Time) func() int64 {
+	last := now()
+	return func() int64 {
+		t := now()
+		d := t.Sub(last).Milliseconds()
+		last = t
+		return d
 	}
 }
 

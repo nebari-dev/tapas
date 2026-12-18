@@ -320,7 +320,7 @@ export function ChatHome() {
     noteStarted(qc, next, titleOf(text))
     withTransition(() => {
       setControls(undefined)
-      setFirst({ id: next, text, files })
+      setFirst({ id: next, text, files, at: performance.now() })
       navigate(`/chat/${next}`)
     })
   }
@@ -337,7 +337,7 @@ export function ChatHome() {
               </>
             }
           >
-            <ChatSession key={id} id={id} first={first?.id === id ? { text: first.text, files: first.files } : undefined} onControls={onControls} />
+            <ChatSession key={id} id={id} first={first?.id === id ? { text: first.text, files: first.files, at: first.at } : undefined} onControls={onControls} />
           </Suspense>
         ) : (
           <div className="chat-intro">
