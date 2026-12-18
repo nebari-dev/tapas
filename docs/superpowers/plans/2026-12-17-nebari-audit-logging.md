@@ -584,6 +584,16 @@ The browser check found what the tests did not: words broken mid-word, a table w
 
 **Checkpoint (controller, after the last task; implementers ignore):** run validation, paste evidence, open PR(s), STOP for go-ahead.
 
+**Evidence:** run on 2026-12-18.
+
+| Step | Result | Status |
+|---|---|---|
+| wiring | `go test ./internal/config/... ./internal/cli/... ./internal/store/... -run Audit`: config, wiring and store ok | pass |
+| flag-off | `go test ./internal/cli/wiring/... -run 'Audit/export_off'`: `Exporter` is nil, the listening receiver gets 0 requests, no switch row is written; with no host name it still starts | pass |
+| suite | `make test` (Postgres and SQLite, `test/helm` included): exit 0, 182 packages ok; `make test-local` exit 0; `go vet ./...` clean; `make docs` exit 0 | pass |
+
+**Checkpoint review:** no blocking findings. C1, an export URL with a port and no host (`http://:4319/v1/logs`) passed the config check: fixed with `u.Hostname()` and a test row; the Slice 8 sender keeps its own `u.Host` check, which config now catches first. C2, the newest switch row is judged by each replica's clock, so skew can write one extra switch row: accepted (user, 2026-12-18). C3, a gateway on the old value that restarts mid-rollout writes the old value's event again: accepted, and the admin page says so (user, 2026-12-18). The task reviews' notes: no test covers the gateway's nil guard on the exporter (the wiring test proves `Exporter` is nil); a default-off gateway does one indexed read at every start, and a database error there stops the start, as other startup database work does.
+
 ## Slice 10: Tapas: `javo audit set-aside`
 **Goal:** An operator can see, retry and discard refused events, and clear an old backlog, and each of those is audited.
 **Repos / branches:** tapas: `audit/10-set-aside` (base: audit/09-wiring)
@@ -624,7 +634,7 @@ The browser check found what the tests did not: words broken mid-word, a table w
 
 - [ ] **Step 1:** Write tests with `clitest.Opener`: `list` as a table and with `--output json`; `retry` and `discard` by ID and with `--all`; confirmation and `--yes`; an unknown ID is reported, the others are done, and the exit code is non-zero; `discard --waiting-before` shows the number first, refuses a future time and a time without a zone, and cannot be combined with IDs or `--all`.
 - [ ] **Step 2:** Run, expect FAIL; implement in the style of `usercmd`; run, expect PASS.
-- [ ] **Step 3:** Document it with the runbook: what the alert means, how to find the cause, when to retry, and that a retry more than the out-of-order window behind the newest event will be refused again. Say too that an event more than 48h late can take about 30 minutes to become readable, and is not lost (Q76).
+- [ ] **Step 3:** Document it with the runbook: what the alert means, how to find the cause, when to retry, and that a retry more than the out-of-order window behind the newest event will be refused again. Say too that an event more than 48h late can take about 30 minutes to become readable, and is not lost (Q76). Remove the sentence in `site/src/content/docs/admin/audit.md` that says the `javo audit set-aside` commands are not in this version yet, and make `discard --waiting-before` behave as that page already describes it (a count, then a confirmation) (Slice 9 checkpoint).
 
 **Checkpoint (controller, after the last task; implementers ignore):** run validation, paste evidence, open PR(s), STOP for go-ahead.
 
@@ -878,6 +888,7 @@ The browser check found what the tests did not: words broken mid-word, a table w
 - Produces: `audit.Platform`; `func newAuditReader(cfg Config) audit.Platform`, nil with no `audit.read.url`; messages `MsgAuditSignInAgain`, `MsgAuditPlatformSessionOnly`, `MsgAuditRouteTimeout`, `MsgAuditRouteFailed`
 
 - [ ] **Step 1:** Write the cases of the test row "Platform read" for the events operation: what each person gets when the route answers, refuses, times out or fails, and when the broker has no token, with the exact status, code and `notice` of the spec; `scope=platform` with an API token is 403; `pending`, `oldestPending` and `setAside` come with `source: platform`; each refusal is counted once by outcome. Names: by subject for every app, by `people.id` for `app` `tapas`, an unknown subject shows its ID, and an old subject is not given the name of a new person with the same username.
+- [ ] **Step 1b:** Add the field `Waiting func(context.Context) (audit.Stats, error)` to `audit.API` in `internal/gateway/audit/audit.go` and wire it in `internal/gateway/server.go` to `db.AuditExport().Stats`, as the spec's DI tree gives it; `pending`, `oldestPending` and `setAside` come from it. Slice 9 left it out, since the API had no use for it yet (Deviations, Slice 9).
 - [ ] **Step 2:** Run, expect FAIL; implement in the order of the spec's call stack; run, expect PASS. Run `make openapi` and `pnpm gen:api`.
 
 ### Task 26: `GET /api/audit/access`
@@ -1138,3 +1149,9 @@ The browser check found what the tests did not: words broken mid-word, a table w
 | 8 | 11 | `Sent` runs in the tick's context | Detached from cancellation, bounded at 5s | An accepted batch is marked sent during a shutdown, so it is not sent again | yes, 2026-12-18 |
 | 8 | 11 | `audit.export_halted` names no fields | `id`, `status`, and `newest_id` after a second probe | An operator needs the row to look at; IDs are not event values | yes, 2026-12-18 |
 | 8 | 12 | A 2xx means the audit Loki has the batch; only rejected records make it a failure | A 2xx whose answer is not empty and not protobuf is sent again | Only an OTLP answer can say the records were stored | yes, 2026-12-18 |
+| 9 | 13 | `Switch` reads and writes in one transaction | Reads first outside any transaction and returns when nothing changed; only a change takes the lock and reads again inside the transaction | An unchanged start, the usual case, takes no lock; the outcome is the same | yes, 2026-12-18 |
+| 9 | 13 | No migration in this slice | `00042_audit_switch_index.sql`, a partial index on `audit_events (at, id)` for the two switch actions | Without it the newest switch row is a scan of `audit_events` at every gateway start | yes, 2026-12-18 |
+| 9 | 14 | `internal/gateway/audit/audit.go` gets `Waiting` | Not added: `audit.API` has no use for it until `pending`, `oldestPending` and `setAside` are answered; Slice 17's Task 25 adds it | A field nothing reads | yes, 2026-12-18 |
+| 9 | 14 | `AuditParts` holds `Exporter`, `Read` and `Service` | Only `Exporter` | The other two have no type yet; the slices that build them add them | yes, 2026-12-18 |
+| 9 | 14 | The holder is the pod name | The host name (the pod's name on Kubernetes), refused when empty or unreadable; the admin page says replicas need distinct host names | Nothing in the gateway learns its pod name today | yes, 2026-12-18 |
+| 9 | 14 | (not asked) | `TestAuditExportValuesReachTheConfigFile` in `test/helm` | The chart values are a contract of this slice | yes, 2026-12-18 |
