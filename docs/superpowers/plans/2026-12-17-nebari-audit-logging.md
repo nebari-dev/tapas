@@ -528,6 +528,15 @@ The browser check found what the tests did not: words broken mid-word, a table w
 - [ ] **Step 2:** Write the cases of the test rows "OTLP wire" and "Meter". Add: a redirect is not followed, an answer body over 64 KiB is not read further, and no error text holds the URL's query or a response body.
 - [ ] **Step 3:** Run `go test ./internal/telemetry/ -run Audit`. Expected: FAIL. Implement with an `http.Client` of its own: 15 second timeout, its own transport, no environment read but the standard proxy variables. Expected: PASS.
 
+**Evidence:** run on 2026-12-18.
+
+| Step | Observed | Result |
+|---|---|---|
+| exporter | `go test -race ./internal/audit/... ./internal/telemetry/...` passes, journey 7's test included: 50 writes through a refused connection and then 500s all succeed, and the receiver holds exactly their IDs, in order, once each. `make test` (182 packages, no failures), `make test-local` and `go vet ./...` pass | pass |
+| wiring | the grep finds only the definition `internal/telemetry/auditlogs.go:45` | pass |
+
+**Checkpoint review:** one blocking finding, fixed: `docs/architecture/contracts.md` had no entry for the wire, the metrics or the log events. Fixed too: a send cut short by a shutdown no longer counts as a failure. Decided by the user, 2026-12-18: with a backlog of events the audit Loki refuses for good and no new event, the second probe is refused too and export stays stopped until an operator runs `discard --waiting-before` or new events arrive; accepted, and Slice 9's admin docs say so beside the alert. A 2xx whose answer is not empty and not protobuf is sent again, not counted as stored (a wrong URL or a proxy answering 200 must not mark events sent). Carried to Slice 9: wiring refuses an empty holder and sets `Batch`, `MaxRefused` and `LeaseFor`, since zero values fail quietly.
+
 **Checkpoint (controller, after the last task; implementers ignore):** run validation, paste evidence, open PR(s), STOP for go-ahead.
 
 ## Slice 9: Tapas: turn export on by config
@@ -569,9 +578,9 @@ The browser check found what the tests did not: words broken mid-word, a table w
 - Produces: `AuditCfg.Export{Enabled, URL}`; `func Audit(ctx context.Context, p config.Platform, db *store.Store) (AuditParts, error)`, with `Read` nil until Slice 16
 
 - [ ] **Step 1:** Config tests: export on with an empty URL, `ftp://`, no host, a user, a query or a fragment each fails naming `audit.export.url`; with export off a bad URL loads.
-- [ ] **Step 2:** Wiring tests for on and off, as in the Validation table, and one where the replica's lease holder name is empty: wiring refuses it with export on, since `AuditExport.Lease` gives every empty holder the lease (Slice 7 checkpoint). Run. Expected: FAIL.
+- [ ] **Step 2:** Wiring tests for on and off, as in the Validation table, and one where the replica's lease holder name is empty: wiring refuses it with export on, since `AuditExport.Lease` gives every empty holder the lease (Slice 7 checkpoint). The exporter it builds has `Batch` 200, `MaxRefused` 3 and `LeaseFor` 60s, each asserted, since a zero value fails quietly (Slice 8 checkpoint). Run. Expected: FAIL.
 - [ ] **Step 3:** Implement. Start `go parts.Exporter.Run(ctx, 5*time.Second)` beside the janitors, only when it is not nil. The controller wires nothing.
-- [ ] **Step 4:** Run the Validation rows. Expected: pass. Document both keys, what waits while export is off, and how to turn it on after a long time.
+- [ ] **Step 4:** Run the Validation rows. Expected: pass. Document both keys, what waits while export is off, and how to turn it on after a long time. Beside the alert, say that a backlog the audit Loki refuses for good can keep export stopped when no new event arrives, and that `javo audit set-aside discard --waiting-before` clears it.
 
 **Checkpoint (controller, after the last task; implementers ignore):** run validation, paste evidence, open PR(s), STOP for go-ahead.
 
@@ -1122,3 +1131,10 @@ The browser check found what the tests did not: words broken mid-word, a table w
 | 6 | 9 | `storetest` checks the actions before the store closes | After it closes | One connection fewer on Postgres | yes, 2026-12-18 |
 | 7 | 10 | `PlanAuditor.PlanAudit` takes the request's context and looks the connector up by its short name; `plans.go` changes | Signature unchanged. `PlanAudit` reads the connector's ID that `Plan` pinned in the stored proposal, and the job's ID from the job's pin | Names the exact connector or job the person decided on; a lookup by name when it is decided could find another one made under the same name | yes, 2026-12-18 |
 | 7 | 10 | `InsertAudit` gains `actor_app_id`; `audit.Stats` in `internal/audit/export.go` | `InsertAudit` is unchanged; `SetAuditActorApp`, in the same transaction, records the app's ID on a trusted agent's row. `Stats` is in `internal/audit/stats.go` | With the column in the insert, three backup tests that run today's store on a schema from before 00041 failed. `export.go` comes with Slice 8 | yes, 2026-12-18 |
+| 8 | 11 | `Sender` answers `ErrRefused` or any other error | Any other failure wraps a new `audit.SendError{Status}`; the exporter logs only that status | The sender's error text can hold what the pipeline answered, which can hold event values | yes, 2026-12-18 |
+| 8 | 11 | Files `export.go` and `export_test.go` | Also `Makefile`: `./internal/audit/...` in `DB_PACKAGES` | Its tests use a real store, so `make test-db` runs them | yes, 2026-12-18 |
+| 8 | 12 | `go.opentelemetry.io/proto/otlp` is the one dependency that becomes direct | `google.golang.org/protobuf`, same version, also becomes direct | The proto module has only the types; encoding comes from that module. No new module, `go.sum` unchanged | yes, 2026-12-18 |
+| 8 | 11 | The probe sends the oldest waiting row alone | Invalid rows ahead of it, at most a batch a tick, are set aside first; an invalid newest row ends the tick as halted | A probe can only send an event that passes `Validate` | yes, 2026-12-18 |
+| 8 | 11 | `Sent` runs in the tick's context | Detached from cancellation, bounded at 5s | An accepted batch is marked sent during a shutdown, so it is not sent again | yes, 2026-12-18 |
+| 8 | 11 | `audit.export_halted` names no fields | `id`, `status`, and `newest_id` after a second probe | An operator needs the row to look at; IDs are not event values | yes, 2026-12-18 |
+| 8 | 12 | A 2xx means the audit Loki has the batch; only rejected records make it a failure | A 2xx whose answer is not empty and not protobuf is sent again | Only an OTLP answer can say the records were stored | yes, 2026-12-18 |
