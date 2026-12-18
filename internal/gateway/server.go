@@ -497,7 +497,7 @@ func NewServer(cfg Config) *Server {
 		}).Register(api)
 	}
 	jobsAPI.Register(api)
-	wf := &workflows.API{DB: cfg.Store, Roles: cfg.Roles, Homes: cfg.Homes, Options: cfg.Workflows}
+	wf := &workflows.API{DB: cfg.Store, Roles: cfg.Roles, Homes: cfg.Homes, Jobs: jobsAPI, Options: cfg.Workflows}
 	if cfg.Connectors != nil {
 		wf.Connectors = cfg.Connectors
 	}
