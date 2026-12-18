@@ -159,9 +159,6 @@
   .chat-column > .banner {
     animation: motion-rise var(--duration-slow) var(--ease-emphasized);
   }
-  .reply-actions {
-    animation: motion-fade var(--duration-base) var(--ease-standard);
-  }
   .composer-send {
     transition: scale var(--duration-fast) var(--ease-standard), background-color var(--duration-base) var(--ease-standard), color var(--duration-base) var(--ease-standard);
   }

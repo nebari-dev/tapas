@@ -2100,7 +2100,7 @@
             "additionalProperties": {
               "type": "string"
             },
-            "description": "Tool name to read, write or off; a tool not listed is a write",
+            "description": "Tool name to read, write or off; a tool not listed is a read for an agent when its server says it only reads, and a write otherwise",
             "type": "object"
           },
           "url": {
@@ -4150,6 +4150,52 @@
             "type": "string"
           }
         },
+        "type": "object"
+      },
+      "JobRuns": {
+        "additionalProperties": false,
+        "properties": {
+          "job": {
+            "description": "The job's short name",
+            "type": "string"
+          },
+          "moreScheduled": {
+            "description": "true when the range holds more times than scheduled lists",
+            "type": "boolean"
+          },
+          "runs": {
+            "description": "The runs whose time (scheduled, else started, else requested) is in the range, newest first",
+            "items": {
+              "$ref": "#/components/schemas/RunView"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "runsFrom": {
+            "description": "Set when older runs were pruned and the range starts before the oldest kept: the time of that run. Runs before it are not listed",
+            "format": "date-time",
+            "type": "string"
+          },
+          "scheduled": {
+            "description": "Times its schedule runs it after now and in the range, RFC 3339 UTC, in order; none while paused",
+            "items": {
+              "format": "date-time",
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "job",
+          "runs",
+          "scheduled",
+          "moreScheduled"
+        ],
         "type": "object"
       },
       "JobScheduleBody": {
@@ -6225,6 +6271,25 @@
           "trigger",
           "outcome",
           "outputs"
+        ],
+        "type": "object"
+      },
+      "RunsRangeOutputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "description": "Each of your jobs, newest first",
+            "items": {
+              "$ref": "#/components/schemas/JobRuns"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "items"
         ],
         "type": "object"
       },
@@ -15423,6 +15488,84 @@
         "summary": "Which optional parts of the server are on, and which build it is",
         "tags": [
           "auth"
+        ]
+      }
+    },
+    "/api/job-runs": {
+      "get": {
+        "description": "The runs listed are those still kept: a job keeps its newest history.keepRuns finished runs, and says from when in runsFrom.",
+        "operationId": "listJobRuns",
+        "parameters": [
+          {
+            "description": "Start of the range, RFC 3339",
+            "explode": false,
+            "in": "query",
+            "name": "from",
+            "required": true,
+            "schema": {
+              "description": "Start of the range, RFC 3339",
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          {
+            "description": "End of the range, RFC 3339; after from, and at most 7 days after it",
+            "explode": false,
+            "in": "query",
+            "name": "to",
+            "required": true,
+            "schema": {
+              "description": "End of the range, RFC 3339; after from, and at most 7 days after it",
+              "format": "date-time",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RunsRangeOutputBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Your jobs' runs in a range, and the times they are still to run in it",
+        "tags": [
+          "jobs"
         ]
       }
     },

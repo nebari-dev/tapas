@@ -1,4 +1,4 @@
-import { act, fireEvent, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { location, mockApi, renderApp, type Call } from '../../test/api'
@@ -171,6 +171,100 @@ describe('the file view', () => {
     renderApp('/files/view?path=r/a.html')
     await screen.findByRole('region', { name: 'Contents of a.html' })
     expect(screen.getByRole('link', { name: 'Show page' }).getAttribute('href')).toBe('/files/view?path=r%2Fa.html&show=page')
+  })
+
+  it('shows a Markdown file rendered, with a switch to its source and back', async () => {
+    mockApi({ 'GET /api/me': ME, 'GET /api/files/raw': text('# Plan\n\n| Step | Owner |\n| --- | --- |\n| Ship | Alice |\n\n- one\n- two\n\n```python\nprint(1)\n```\n') })
+    renderApp('/files/view?path=notes/plan.md')
+    const doc = await screen.findByRole('article', { name: 'plan.md' })
+    expect(await within(doc).findByRole('heading', { name: 'Plan' })).toBeTruthy()
+    expect(within(doc).getByRole('cell', { name: 'Alice' })).toBeTruthy()
+    expect(within(doc).getAllByRole('listitem').map((li) => li.textContent)).toEqual(['one', 'two'])
+    expect(doc.textContent).toContain('print(1)')
+    expect(doc.textContent).not.toContain('# Plan')
+    expect(screen.queryByRole('region', { name: 'Contents of plan.md' })).toBeNull()
+
+    await userEvent.click(screen.getByRole('link', { name: 'Show source' }))
+    expect(location()).toBe('/files/view?path=notes%2Fplan.md&show=source')
+    expect((await screen.findByRole('region', { name: 'Contents of plan.md' })).textContent).toContain('# Plan')
+    expect(screen.queryByRole('article')).toBeNull()
+
+    await userEvent.click(screen.getByRole('link', { name: 'Show rendered' }))
+    expect(location()).toBe('/files/view?path=notes%2Fplan.md')
+    expect(await screen.findByRole('article', { name: 'plan.md' })).toBeTruthy()
+  })
+
+  it('renders a .markdown file too, and offers no rendered view for other text', async () => {
+    mockApi({ 'GET /api/me': ME, 'GET /api/files/raw': text('# Notes\n') })
+    const first = renderApp('/files/view?path=NOTES.MARKDOWN')
+    expect(await screen.findByRole('article', { name: 'NOTES.MARKDOWN' })).toBeTruthy()
+    first.unmount()
+    renderApp('/files/view?path=notes/a.py')
+    await screen.findByRole('region', { name: 'Contents of a.py' })
+    expect(screen.queryByRole('link', { name: /^Show/ })).toBeNull()
+  })
+
+  it('opens the source of a Markdown file to edit it, and shows the saved text rendered', async () => {
+    mockApi({ 'GET /api/me': ME, 'GET /api/files/raw': text('# Plan\n'), 'PUT /api/files/raw': saved(6, '"6-2"') })
+    renderApp('/files/view?path=notes/plan.md')
+    await screen.findByRole('article', { name: 'plan.md' })
+    const editor = await openEditor()
+    expect(editor.value).toBe('# Plan\n')
+    expect(screen.queryByRole('article')).toBeNull()
+    fireEvent.input(editor, { target: { value: '# Done\n' } })
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+    const doc = await screen.findByRole('article', { name: 'plan.md' })
+    expect(await within(doc).findByRole('heading', { name: 'Done' })).toBeTruthy()
+  })
+
+  it('runs no script and keeps no handler or frame from a Markdown file', async () => {
+    const md = [
+      '# Report',
+      '<script>window.pwned = 1</script>',
+      '<img src="x.png" onerror="window.pwned = 1" alt="pic">',
+      '<iframe src="https://example.com/"></iframe>',
+      '<a href="javascript:window.pwned = 1">click</a>',
+      '[also](javascript:window.pwned=1)',
+      '<form action="https://example.com/"><input name="password"></form>',
+      '<b style="position:fixed">bold</b>',
+    ].join('\n\n')
+    mockApi({ 'GET /api/me': ME, 'GET /api/files/raw': text(md) })
+    renderApp('/files/view?path=notes/report.md')
+    const doc = await screen.findByRole('article', { name: 'report.md' })
+    await within(doc).findByRole('heading', { name: 'Report' })
+    expect(doc.querySelector('script, iframe, form, object, embed')).toBeNull()
+    // What is left of a field is a task list's checkbox, which takes no input.
+    expect([...doc.querySelectorAll('input')].filter((i) => i.type !== 'checkbox' || !i.disabled)).toEqual([])
+    expect(doc.querySelector('[onerror], [style*="fixed"]')).toBeNull()
+    expect([...doc.querySelectorAll('a')].filter((a) => /^\s*javascript:/i.test(a.getAttribute('href') ?? ''))).toEqual([])
+    expect((window as unknown as { pwned?: number }).pwned).toBeUndefined()
+  })
+
+  it('resolves links and pictures of a Markdown file against its folder, and loads no picture from elsewhere', async () => {
+    const md = '[Next](./other.md) and [the data](../data/)\n\n![Plot](images/plot%201.png)\n\n![Remote](https://example.com/t.png)\n\n<img src="https://example.com/raw.png" alt="Raw">\n'
+    mockApi({ 'GET /api/me': ME, 'GET /api/files/raw': text(md) })
+    renderApp('/files/view?path=docs/guide/readme.md')
+    const doc = await screen.findByRole('article', { name: 'readme.md' })
+    const plot = (await within(doc).findByRole('img', { name: 'Plot' })) as HTMLImageElement
+    expect(plot.getAttribute('src')).toBe('/api/files/raw?path=docs%2Fguide%2Fimages%2Fplot%201.png')
+    expect([...doc.querySelectorAll('img')].filter((i) => (i.getAttribute('src') ?? '').includes('example.com'))).toEqual([])
+    expect(within(doc).getByRole('link', { name: 'the data' }).getAttribute('href')).toBe('/files?path=docs%2Fdata')
+    // A link to a home file opens in this tab, in the file view.
+    await userEvent.click(within(doc).getByRole('link', { name: 'Next' }))
+    expect(location()).toBe('/files/view?path=docs%2Fguide%2Fother.md')
+  })
+
+  it('asks before opening a link in a Markdown file that goes to another site', async () => {
+    const open = vi.spyOn(window, 'open').mockReturnValue(null)
+    mockApi({ 'GET /api/me': ME, 'GET /api/files/raw': text('[the docs](https://example.com/docs)\n') })
+    renderApp('/files/view?path=notes/links.md')
+    const doc = await screen.findByRole('article', { name: 'links.md' })
+    await userEvent.click(await within(doc).findByRole('button', { name: 'the docs' }))
+    const ask = await screen.findByRole('alertdialog', { name: 'Open this link?' })
+    expect(within(ask).getByText('https://example.com/docs')).toBeTruthy()
+    expect(open).not.toHaveBeenCalled()
+    await userEvent.click(within(ask).getByRole('button', { name: 'Open link' }))
+    expect(open).toHaveBeenCalledWith('https://example.com/docs', '_blank', 'noreferrer')
   })
 
   it('goes up to the folder from its breadcrumbs', async () => {

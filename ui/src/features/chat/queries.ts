@@ -29,7 +29,7 @@ export function newConversationId(): string {
 }
 
 /** The display name of the chat app Home creates. */
-export const CHAT_APP_NAME = 'pi chat'
+export const CHAT_APP_NAME = 'Chat'
 
 /** What preparing the chat app found or did. */
 export type Prepared =

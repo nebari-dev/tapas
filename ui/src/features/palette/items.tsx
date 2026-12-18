@@ -1,4 +1,4 @@
-import { BookOpen, CircleStop, ExternalLink, Monitor, Moon, Play, Plus, Sun, type LucideIcon } from 'lucide-react'
+import { BookOpen, CircleStop, ExternalLink, Monitor, Moon, Play, Plus, SquareTerminal, Sun, type LucideIcon } from 'lucide-react'
 import { useState } from 'react'
 import { useNavigate } from 'react-router'
 import type { SharedApp, Template, Workspace } from '../../api'
@@ -160,6 +160,8 @@ export function usePaletteSections(): PaletteSection[] {
     page('apps', 'Apps', PART_ICONS.apps, '/apps'),
     page('templates', 'Templates', PART_ICONS.templates, '/templates'),
     ...features.flatMap((f) => (f.nav ? [page(f.id, f.nav.label, f.nav.icon, f.nav.to)] : [])),
+    // Pages with no sidebar item are listed by hand, or nothing would lead to them.
+    page('terminal', 'Terminal', SquareTerminal, '/terminal'),
     page('settings', 'Settings', PART_ICONS.settings, '/settings'),
     { ...page('memories', 'Memories', PART_ICONS.memories, '/settings/agent'), keywords: ['remember', 'memory', 'agent', 'model', 'key'] },
   ]

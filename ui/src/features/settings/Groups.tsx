@@ -28,7 +28,7 @@ export function YourAgent() {
   return (
     <SettingsPage
       label="Your agent"
-      intro="Pi in the chat and the coding agents in your apps share these: what they remember about you, the model they use, and whether they act for you elsewhere."
+      intro="The chat and the coding agents in your apps share these: what they remember about you, the model they use, and whether they act for you elsewhere."
     >
       <Memories />
       <AgentSettings />

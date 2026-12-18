@@ -76,7 +76,7 @@ export default function ChatHistory() {
       </DialogTrigger>
       <DialogContent className="chat-history">
         <DialogTitle className="chat-history-title">Conversations</DialogTitle>
-        <DialogDescription className="sr-only">Your past conversations with pi, the most recent first.</DialogDescription>
+        <DialogDescription className="sr-only">Your past conversations, the most recent first.</DialogDescription>
         {body}
       </DialogContent>
     </Dialog>

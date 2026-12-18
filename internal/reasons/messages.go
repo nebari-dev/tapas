@@ -95,6 +95,7 @@ const (
 
 	MsgJobNotFound                MessageCode = "JobNotFound"
 	MsgRunNotFound                MessageCode = "RunNotFound"
+	MsgJobRunsRange               MessageCode = "JobRunsRange"
 	MsgCronInvalid                MessageCode = "CronInvalid"     // arg: sanitized field detail
 	MsgTimeZoneInvalid            MessageCode = "TimeZoneInvalid" // arg: zone
 	MsgTimeZoneRequired           MessageCode = "TimeZoneRequired"
@@ -615,6 +616,7 @@ var messages = map[MessageCode]string{
 
 	MsgJobNotFound:                "No job with that name.",
 	MsgRunNotFound:                "No run with that id.",
+	MsgJobRunsRange:               "Give from and to as RFC 3339 times, with to after from and at most 7 days after it.",
 	MsgCronInvalid:                "This schedule is not valid: %s",
 	MsgTimeZoneInvalid:            "%s is not a time zone. Use a name like Europe/Berlin.",
 	MsgTimeZoneRequired:           "Pick a time zone for this schedule.",
@@ -854,7 +856,7 @@ var messages = map[MessageCode]string{
 	MsgFilesNotForAppTokens:   "An app's or job's own API token cannot read or change files through the API. The app or job reads and writes its owner's home folder directly, as far as it is let into it.",
 	MsgChatNotForAppTokens:    "An app's or job's own API token cannot use chat. Chat is for the person, in the browser or with a personal API token.",
 	MsgChatOff:                "Chat is turned off on this platform.",
-	MsgChatNoApp:              "You have no chat app. Create one from the pi chat template, then try again.",
+	MsgChatNoApp:              "You have no chat app. Open Home to create one, then try again.",
 	MsgChatNotRunning:         "Your chat app is not running. Start it, then try again.",
 	MsgChatUnavailable:        "Your chat app did not answer. Try again in a moment.",
 	MsgChatAppOutdated:        "Your chat app started before Tapas was updated and cannot do this yet. Stop and start it in Apps, then try again.",
@@ -871,17 +873,17 @@ var messages = map[MessageCode]string{
 	MsgChatUploadFolderBad:    "chat-uploads in your home folder is not a folder Tapas can write to. Rename it in Files, then try again.",
 	MsgChatFileInvalid:        "Name each file by its path in your home folder, such as data/sales.csv, on one line.",
 	MsgChatImageInvalid:       "Send at most 4 images, each one of the message's files and a PNG, JPEG, GIF or WebP image.",
-	MsgChatTextNotRead:        "The text was not read now. Pi can still open the file.",
+	MsgChatTextNotRead:        "The text was not read now. The chat can still open the file.",
 	MsgAIModelsNoAgents:       "The coding agents and the chat have no models here: they need an OpenAI-compatible provider with ai.agent on.",
 	MsgAIModelsModel:          "Give a model id of at most 200 characters, without spaces at either end or line breaks.",
 	MsgAIModelsTooMany:        "Allow at most 50 models.",
 	MsgAIModelsImages:         "A model that takes images must be one of the models allowed.",
 	MsgAIModelsNoList:         "The provider did not list its models. Type a model id instead.",
-	MsgChatTextAppOutdated:    "The text was not read: restart the chat app so it reads documents. Pi can still open the file.",
+	MsgChatTextAppOutdated:    "The text was not read: restart the chat app so it reads documents. The chat can still open the file.",
 	MsgChatCommandReserved:    "Commands that start with /javo- are Tapas's own and cannot be typed.",
 	MsgChatTitleInvalid:       "Give the conversation a title after /name, of at most %d characters.",
 	MsgChatFramesOff:          "Frames are not available in your chat.",
-	MsgChatImageTooLarge:      "This image is larger than 5 MiB, the most the model can see. Send it without showing it to the model, and pi gets it by path.",
+	MsgChatImageTooLarge:      "This image is larger than 5 MiB, the most the model can see. Send it without showing it to the model, and the chat can still open it as a file.",
 	MsgChatImagesNoRoom:       "This conversation has no room for more images: the model gets the whole conversation, images too, with each message. Start a new chat to send them, or send them without showing them to the model.",
 	MsgChatNoImages:           "This conversation's model takes text only. Choose a model that takes images, or send the files without showing them to the model. If your admin allowed images for this model since your chat app started, stop and start it in Apps.",
 	MsgWorkloadTokenReadOnly:  "An app's or job's own API token can read, start, stop and run, but cannot change files or create or change apps and jobs. Use the browser, or a personal token from Settings.",

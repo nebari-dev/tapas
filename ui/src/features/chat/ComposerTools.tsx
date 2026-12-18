@@ -199,7 +199,7 @@ export function MemoryChip() {
       </DropdownMenuTrigger>
       <DropdownMenuContent align="start" className="composer-menu">
         <DropdownMenuGroup>
-          <DropdownMenuLabel>{n === 0 ? 'Nothing remembered yet' : `Pi remembers ${n} ${n === 1 ? 'thing' : 'things'} about you`}</DropdownMenuLabel>
+          <DropdownMenuLabel>{n === 0 ? 'Nothing remembered yet' : `The chat remembers ${n} ${n === 1 ? 'thing' : 'things'} about you`}</DropdownMenuLabel>
           <DropdownMenuItem onClick={remember}>Remember something</DropdownMenuItem>
         </DropdownMenuGroup>
         <DropdownMenuSeparator />

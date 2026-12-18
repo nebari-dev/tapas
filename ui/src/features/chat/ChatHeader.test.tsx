@@ -18,7 +18,7 @@ afterEach(() => {
 
 describe('the chat header', () => {
   it('writes the conversation as Markdown: the title, then what each side said', () => {
-    expect(toMarkdown('Which tapas?', messages)).toBe('# Which tapas?\n\n**You**\n\nWhich tapas?\n\n**Pi**\n\nSmall plates.\n')
+    expect(toMarkdown('Which tapas?', messages)).toBe('# Which tapas?\n\n**You**\n\nWhich tapas?\n\n**PowerShift**\n\nSmall plates.\n')
   })
 
   it("names the file after the conversation's title", () => {
@@ -46,6 +46,6 @@ describe('the chat header', () => {
     expect(button.disabled).toBe(false)
     await userEvent.click(button)
     expect(name).toBe('which-tapas.md')
-    expect(await saved?.text()).toContain('**Pi**\n\nSmall plates.')
+    expect(await saved?.text()).toContain('**PowerShift**\n\nSmall plates.')
   })
 })
