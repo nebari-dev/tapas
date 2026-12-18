@@ -1,6 +1,6 @@
 import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { Workspace } from '../../api'
 import { location, mockApi, renderApp } from '../../test/api'
 import { allReady, me, plan, stepsAt, stoppedIdle, ws } from '../../test/fixtures'
@@ -61,6 +61,18 @@ function chatApi(phase: string | undefined, startOnHome = true, agentMode = 'pla
 }
 
 describe('Home', () => {
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  // The schedule tests place meetings by the clock: run them at noon, so none crosses midnight. Only Date is faked, so the page's timers still run.
+  const atNoon = () => {
+    const noon = new Date()
+    noon.setHours(12, 0, 0, 0)
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(noon)
+  }
+
   it('starts a stopped chat app in the background, and lists the conversations once it runs', async () => {
     const calls = chatApi('Stopped')
     renderApp('/')
@@ -275,6 +287,7 @@ describe('Home', () => {
   })
 
   it('lists meetings beside runs by time, with their answers, clashes and both next meetings', async () => {
+    atNoon()
     const at = (h: number, m = 0) => {
       const d = new Date()
       d.setHours(h, m, 0, 0)
@@ -336,6 +349,7 @@ describe('Home', () => {
   })
 
   it('opens on the next meeting, says a meeting just finished, and shows the connectors a workflow uses', async () => {
+    atNoon()
     const at = (min: number) => new Date(Date.now() + min * 60_000).toISOString()
     const ev = (id: string, title: string, from: number, to: number) => ({ id, title, start: at(from), end: at(to), allDay: false, rsvp: 'going', attendees: [], attendeeCount: 0 })
     api([], true, {
