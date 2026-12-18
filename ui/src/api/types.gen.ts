@@ -765,6 +765,29 @@ export type ClusterRow = {
     value: number;
 };
 
+export type CollaboratorsInputBody = {
+    /**
+     * Let every collaborator merge a change into the live app
+     */
+    collaboratorsMayMerge: boolean;
+    /**
+     * Identity names of the collaborators: the whole list
+     */
+    users: Array<string> | null;
+};
+
+export type CollaboratorsView = {
+    canAdd: boolean;
+    canManage: boolean;
+    canMerge: boolean;
+    collaborators: Array<Person> | null;
+    collaboratorsMayMerge: boolean;
+    enabled: boolean;
+    mergeRisk: string;
+    noHome: string;
+    refusal?: string;
+};
+
 export type CommandInputBody = {
     text: string;
 };
@@ -9602,6 +9625,106 @@ export type SetWorkspaceApiAccessResponses = {
 };
 
 export type SetWorkspaceApiAccessResponse = SetWorkspaceApiAccessResponses[keyof SetWorkspaceApiAccessResponses];
+
+export type GetCollaboratorsData = {
+    body?: never;
+    path: {
+        name: string;
+    };
+    query?: {
+        /**
+         * Identity name of the app's owner; default the caller
+         */
+        owner?: string;
+    };
+    url: '/api/workspaces/{name}/collaborators';
+};
+
+export type GetCollaboratorsErrors = {
+    /**
+     * Unauthorized
+     */
+    401: ErrorModel;
+    /**
+     * Forbidden
+     */
+    403: ErrorModel;
+    /**
+     * Not Found
+     */
+    404: ErrorModel;
+    /**
+     * Unprocessable Entity
+     */
+    422: ErrorModel;
+    /**
+     * Internal Server Error
+     */
+    500: ErrorModel;
+};
+
+export type GetCollaboratorsError = GetCollaboratorsErrors[keyof GetCollaboratorsErrors];
+
+export type GetCollaboratorsResponses = {
+    /**
+     * OK
+     */
+    200: CollaboratorsView;
+};
+
+export type GetCollaboratorsResponse = GetCollaboratorsResponses[keyof GetCollaboratorsResponses];
+
+export type SetCollaboratorsData = {
+    body: CollaboratorsInputBody;
+    path: {
+        name: string;
+    };
+    query?: {
+        /**
+         * Identity name of the app's owner; default the caller
+         */
+        owner?: string;
+    };
+    url: '/api/workspaces/{name}/collaborators';
+};
+
+export type SetCollaboratorsErrors = {
+    /**
+     * Unauthorized
+     */
+    401: ErrorModel;
+    /**
+     * Forbidden
+     */
+    403: ErrorModel;
+    /**
+     * Not Found
+     */
+    404: ErrorModel;
+    /**
+     * Conflict
+     */
+    409: ErrorModel;
+    /**
+     * Unprocessable Entity
+     */
+    422: ErrorModel;
+    /**
+     * Internal Server Error
+     */
+    500: ErrorModel;
+};
+
+export type SetCollaboratorsError = SetCollaboratorsErrors[keyof SetCollaboratorsErrors];
+
+export type SetCollaboratorsResponses = {
+    /**
+     * OK
+     */
+    200: CollaboratorsView;
+};
+
+export type SetCollaboratorsResponse = SetCollaboratorsResponses[keyof SetCollaboratorsResponses];
 
 export type GetDiagnosisData = {
     body?: never;
