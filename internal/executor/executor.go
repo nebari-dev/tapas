@@ -57,3 +57,13 @@ type LogOptions struct {
 	// MaxBytes ends the stream after that many bytes; zero is no limit.
 	MaxBytes int64
 }
+
+// RunMoments is an Executor of runs that can say what happened to a run
+// so far, for the run's activity (internal/gateway/jobs). An executor that
+// is not one shows only what the run's row records.
+type RunMoments interface {
+	// Moments is what happened to the run's attempts, oldest first, read
+	// without changing anything; none once the platform has let go of the
+	// run.
+	Moments(ctx context.Context, ref workload.Ref) ([]workload.Moment, error)
+}

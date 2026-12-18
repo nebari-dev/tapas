@@ -372,3 +372,26 @@ func disown(obj client.Object, uid apitypes.UID) bool {
 	obj.SetOwnerReferences(kept)
 	return len(kept) != len(refs)
 }
+
+var _ executor.RunMoments = Runs{}
+
+// Moments reads the pod of each of the run's attempts and the events about
+// them, and says what happened (RunMoments). It only reads, so the gateway
+// can call it.
+func (r Runs) Moments(ctx context.Context, ref workload.Ref) ([]workload.Moment, error) {
+	var pods corev1.PodList
+	if err := r.e.Client.List(ctx, &pods, client.InNamespace(ref.Namespace), client.MatchingLabels{
+		LabelJobName: ref.Name, model.LabelOwner: ref.Owner, model.LabelJob: ref.ID,
+	}); err != nil {
+		return nil, err
+	}
+	seen := SeenRun{Pods: pods.Items}
+	for _, p := range pods.Items {
+		var evs corev1.EventList
+		if err := r.e.Client.List(ctx, &evs, client.InNamespace(p.Namespace), client.MatchingFields{indexEventPod: p.Name}); err != nil {
+			return nil, err
+		}
+		seen.Events = append(seen.Events, evs.Items...)
+	}
+	return RunMoments(seen), nil
+}

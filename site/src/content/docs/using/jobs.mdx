@@ -64,6 +64,8 @@ On the job page, **Pause schedule** and **Resume schedule** stop and restart sch
 
 The job page lists each run with when it started, its outcome, how long it took and its output. A run's log is followed live while it runs, then read from its folder. A running run can be cancelled. After a failure, **Re-run with same inputs** starts it again, and **Open executed notebook** opens the notebook as it ran, with its outputs.
 
+A run's activity says what it did, with the time of each step: when it was asked for, waiting for a machine with room, downloading its image, installing its packages, running its command, and how it ended and why. Warnings the cluster gives along the way (a retry, a back-off, running out of memory) are in it too, in plain words with the cluster's own message beside them. While the run goes it also says what it waits on now. The cluster keeps these details for about an hour; after that a run shows when it was asked for, started and ended. Scripts read the same through `GET /api/jobs/<job>/runs/<run>/activity`: ask again with the `cursor` of the last answer to get only what is new.
+
 Each run writes to `~/jobs/<job>/<run>/` in your home folder:
 
 - `run.log`: the run's log.

@@ -2698,6 +2698,30 @@ export type RuleView = {
     tool: string;
 };
 
+export type RunActivity = {
+    /**
+     * Pass it back as cursor to get only the steps that came since
+     */
+    cursor: string;
+    /**
+     * The run has ended: nothing more will happen
+     */
+    done: boolean;
+    /**
+     * Steps replace every step the client has, rather than following them
+     */
+    reset: boolean;
+    run: RunView;
+    /**
+     * Oldest first: every step when reset is true, else the ones after those the cursor names
+     */
+    steps: Array<RunStep> | null;
+    /**
+     * While the run goes: what it waits on now, in plain words
+     */
+    waitingOn?: string;
+};
+
 export type RunNowInputBody = {
     /**
      * Values for this run, by parameter name
@@ -2723,6 +2747,34 @@ export type RunRequestOutputBody = {
     job: string;
     owner: string;
     runId: string;
+};
+
+export type RunStep = {
+    at: string;
+    /**
+     * The platform's or the run's own words for it: untrusted plain text, never markup
+     */
+    detail?: string;
+    /**
+     * Names the step the same way on every read
+     */
+    id: string;
+    /**
+     * Something went wrong here, even if the run went on
+     */
+    problem?: boolean;
+    /**
+     * What the run was doing
+     */
+    stage: 'queued' | 'waiting' | 'starting' | 'pulling' | 'installing' | 'running' | 'finished' | 'failed' | 'stopped';
+    /**
+     * What happened, in plain words
+     */
+    text: string;
+    /**
+     * When the step ended; absent for a moment, or a step still going
+     */
+    until?: string;
 };
 
 export type RunView = {
@@ -8284,6 +8336,55 @@ export type RunJobResponses = {
 };
 
 export type RunJobResponse = RunJobResponses[keyof RunJobResponses];
+
+export type GetJobRunActivityData = {
+    body?: never;
+    path: {
+        name: string;
+        run: string;
+    };
+    query?: {
+        /**
+         * Identity name of the job's owner; default the caller
+         */
+        owner?: string;
+        /**
+         * The cursor of the last read; empty for every step
+         */
+        cursor?: string;
+    };
+    url: '/api/jobs/{name}/runs/{run}/activity';
+};
+
+export type GetJobRunActivityErrors = {
+    /**
+     * Unauthorized
+     */
+    401: ErrorModel;
+    /**
+     * Not Found
+     */
+    404: ErrorModel;
+    /**
+     * Unprocessable Entity
+     */
+    422: ErrorModel;
+    /**
+     * Internal Server Error
+     */
+    500: ErrorModel;
+};
+
+export type GetJobRunActivityError = GetJobRunActivityErrors[keyof GetJobRunActivityErrors];
+
+export type GetJobRunActivityResponses = {
+    /**
+     * OK
+     */
+    200: RunActivity;
+};
+
+export type GetJobRunActivityResponse = GetJobRunActivityResponses[keyof GetJobRunActivityResponses];
 
 export type CancelJobRunData = {
     body?: never;
