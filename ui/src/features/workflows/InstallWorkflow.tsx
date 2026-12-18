@@ -118,7 +118,7 @@ function InstallForm({ id, version }: { id: string; version: WorkflowVersion }) 
         <Part title="When it runs">
           {suggested && (
             <p className="tight muted">
-              The publisher runs it {cronText(suggested.cron).toLowerCase()} ({suggested.timeZone}). Pick your own; it starts paused until you resume it.
+              The publisher's schedule: {cronText(suggested.cron)} ({suggested.timeZone}). Pick your own; it starts paused until you resume it.
             </p>
           )}
           <label className="row">
