@@ -645,6 +645,49 @@ export type Change = {
     to: string;
 };
 
+export type ChangePreview = {
+    name: string;
+    owner: string;
+    url: string;
+};
+
+export type ChangeRepository = {
+    file: string;
+    path: string;
+    /**
+     * The branch the app runs from; empty is the repository's default branch
+     */
+    ref: string;
+    url: string;
+};
+
+export type ChangeView = {
+    /**
+     * Who proposed it
+     */
+    author: Owner;
+    body: string;
+    branch: string;
+    createdAt: string;
+    headSha: string;
+    id: string;
+    mergeCommit?: string;
+    mergeRequestedBy?: Owner;
+    mergedBy?: Owner;
+    message?: string;
+    preview?: ChangePreview;
+    pullNumber: number;
+    pullURL: string;
+    state: 'Requested' | 'Open' | 'Failed' | 'Merging' | 'Merged' | 'Conflict';
+    title: string;
+    updatedAt: string;
+};
+
+export type ChangesOutputBody = {
+    items: Array<ChangeView> | null;
+    repository: ChangeRepository;
+};
+
 export type ChatAppState = {
     /**
      * The app's short name, as in /api/workspaces/{name}
@@ -1886,6 +1929,18 @@ export type MyTool = {
      * The tool's name on Tapas's MCP endpoint: slug__tool
      */
     name: string;
+};
+
+export type NewChangeInputBody = {
+    /**
+     * What the change does, for whoever reviews it
+     */
+    body?: string;
+    /**
+     * The branch of the app's repository the change was pushed to
+     */
+    branch: string;
+    title: string;
 };
 
 export type NewFoldersOutputBody = {
@@ -9625,6 +9680,106 @@ export type SetWorkspaceApiAccessResponses = {
 };
 
 export type SetWorkspaceApiAccessResponse = SetWorkspaceApiAccessResponses[keyof SetWorkspaceApiAccessResponses];
+
+export type ListWorkspaceChangesData = {
+    body?: never;
+    path: {
+        name: string;
+    };
+    query?: {
+        /**
+         * Identity name of the app's owner; default the caller
+         */
+        owner?: string;
+    };
+    url: '/api/workspaces/{name}/changes';
+};
+
+export type ListWorkspaceChangesErrors = {
+    /**
+     * Unauthorized
+     */
+    401: ErrorModel;
+    /**
+     * Forbidden
+     */
+    403: ErrorModel;
+    /**
+     * Not Found
+     */
+    404: ErrorModel;
+    /**
+     * Unprocessable Entity
+     */
+    422: ErrorModel;
+    /**
+     * Internal Server Error
+     */
+    500: ErrorModel;
+};
+
+export type ListWorkspaceChangesError = ListWorkspaceChangesErrors[keyof ListWorkspaceChangesErrors];
+
+export type ListWorkspaceChangesResponses = {
+    /**
+     * OK
+     */
+    200: ChangesOutputBody;
+};
+
+export type ListWorkspaceChangesResponse = ListWorkspaceChangesResponses[keyof ListWorkspaceChangesResponses];
+
+export type CreateWorkspaceChangeData = {
+    body: NewChangeInputBody;
+    path: {
+        name: string;
+    };
+    query?: {
+        /**
+         * Identity name of the app's owner; default the caller
+         */
+        owner?: string;
+    };
+    url: '/api/workspaces/{name}/changes';
+};
+
+export type CreateWorkspaceChangeErrors = {
+    /**
+     * Unauthorized
+     */
+    401: ErrorModel;
+    /**
+     * Forbidden
+     */
+    403: ErrorModel;
+    /**
+     * Not Found
+     */
+    404: ErrorModel;
+    /**
+     * Conflict
+     */
+    409: ErrorModel;
+    /**
+     * Unprocessable Entity
+     */
+    422: ErrorModel;
+    /**
+     * Internal Server Error
+     */
+    500: ErrorModel;
+};
+
+export type CreateWorkspaceChangeError = CreateWorkspaceChangeErrors[keyof CreateWorkspaceChangeErrors];
+
+export type CreateWorkspaceChangeResponses = {
+    /**
+     * Accepted
+     */
+    202: ChangeView;
+};
+
+export type CreateWorkspaceChangeResponse = CreateWorkspaceChangeResponses[keyof CreateWorkspaceChangeResponses];
 
 export type GetCollaboratorsData = {
     body?: never;
