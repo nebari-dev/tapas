@@ -20,6 +20,8 @@ import (
 	"github.com/nebari-dev/javo/internal/gateway/problem"
 	"github.com/nebari-dev/javo/internal/model"
 	"github.com/nebari-dev/javo/internal/reasons"
+	"github.com/nebari-dev/javo/internal/workflow"
+	"github.com/nebari-dev/javo/internal/workflow/oci"
 )
 
 // WorkflowView is a published workflow as the API shows it.
@@ -133,11 +135,18 @@ func (a *API) publisher(ctx context.Context) error {
 	switch {
 	case a.Bundles == nil:
 		return problem.New(http.StatusServiceUnavailable, reasons.Msg(reasons.MsgWorkflowNoRegistry))
-	case a.Catalogue == nil || a.Read == nil || a.Homes == nil:
+	case a.Catalogue == nil || a.Homes == nil:
 		return problem.Unavailable()
 	}
 	return nil
 }
+
+// repository is the registry repository of publisher's workflow name, under
+// the registry's namespace: one path segment, as registries such as Quay
+// allow no deeper nesting. A publisher (an identity name) and a workflow
+// name are lowercase letters, digits and dashes, so the dot between them
+// cannot be part of either.
+func repository(publisher, name string) string { return publisher + "." + name }
 
 // publish pushes the caller's folder and records it as the next version.
 // The push comes first: a push whose recording fails leaves a bundle no
@@ -145,11 +154,11 @@ func (a *API) publisher(ctx context.Context) error {
 func (a *API) publish(ctx context.Context, folder, changes string) (*publishedOutput, error) {
 	u := authn.User(ctx)
 	fsys := publishFS{files.HomeFS(ctx, a.Homes, u.ID, folder)}
-	contents, err := a.Read(fsys)
+	contents, err := workflow.Read(fsys)
 	if err != nil {
 		return nil, folderError(err)
 	}
-	ref, err := a.Bundles.Publish(ctx, u.ID+"--"+contents.Name, fsys)
+	m, err := a.Bundles.Publish(ctx, repository(u.ID, contents.Name), fsys)
 	if err != nil {
 		if p := folderProblem(err); p != nil {
 			return nil, p
@@ -158,7 +167,7 @@ func (a *API) publish(ctx context.Context, folder, changes string) (*publishedOu
 		return nil, problem.New(http.StatusBadGateway, reasons.Msg(reasons.MsgWorkflowPushFailed))
 	}
 	w := Workflow{Publisher: u.ID, Name: contents.Name, Description: contents.Description}
-	v, err := a.Catalogue.Publish(ctx, authn.Actor(ctx), w, Version{Repository: ref.Repository, Digest: ref.Digest, Tag: ref.Tag, Changes: changes})
+	v, err := a.Catalogue.Publish(ctx, authn.Actor(ctx), w, Version{Repository: m.Ref.Repository, Digest: m.Ref.Digest, Tag: m.Ref.Tag, Changes: changes})
 	switch {
 	case errors.Is(err, ErrUnchanged):
 		return nil, problem.New(http.StatusConflict, reasons.Msg(reasons.MsgWorkflowUnchanged))
@@ -193,8 +202,10 @@ func folderProblem(err error) error {
 		return problem.New(http.StatusUnprocessableEntity, reasons.Msg(reasons.MsgWorkflowNotebook, nb.path))
 	case errors.Is(err, files.ErrHomeStarting):
 		return problem.Unavailable()
-	case errors.Is(err, files.ErrFolderTooLarge):
-		return problem.New(http.StatusUnprocessableEntity, reasons.Msg(reasons.MsgWorkflowFolderInvalid, "it holds too many files"))
+	case errors.Is(err, files.ErrFolderTooLarge), errors.Is(err, files.ErrTooLarge), errors.Is(err, oci.ErrTooLarge):
+		return problem.New(http.StatusUnprocessableEntity, reasons.Msg(reasons.MsgWorkflowFolderInvalid, "it holds too many files, or too large ones"))
+	case errors.Is(err, oci.ErrInvalid):
+		return problem.New(http.StatusUnprocessableEntity, reasons.Msg(reasons.MsgWorkflowFolderInvalid, err.Error()))
 	case errors.Is(err, fs.ErrNotExist):
 		return problem.New(http.StatusUnprocessableEntity, reasons.Msg(reasons.MsgWorkflowFolderInvalid, "it is not in your home"))
 	}

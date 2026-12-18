@@ -33,7 +33,7 @@ func published(t *testing.T) (*apitest.Fixture, *workflowstest.Registry, *workfl
 	}
 	homes := apitest.NewMemHomes(home)
 	reg, cat := workflowstest.NewRegistry(), workflowstest.NewCatalogue()
-	o := apitest.Options{Homes: homes, Workflows: workflows.Options{Enabled: true, Bundles: reg, Catalogue: cat, Read: workflowstest.Read}}
+	o := apitest.Options{Homes: homes, Workflows: workflows.Options{Enabled: true, Bundles: reg, Catalogue: cat}}
 	o.People = []apitest.TestPerson{apitest.SignedIn("alice", time.Time{}), apitest.SignedIn("bob", time.Time{})}
 	f := apitest.JobFixture(t, o)
 	job := `{"displayName":"Sales","template":"lab","engine":"papermill","source":"flows/sales/report.ipynb"}`
