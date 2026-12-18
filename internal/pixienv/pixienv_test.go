@@ -1041,3 +1041,17 @@ func TestAWorkflowFolderWithoutItsLockfileFailsThePlainWay(t *testing.T) {
 		t.Errorf("installed %v", m.installs())
 	}
 }
+
+// A workflow folder is installed without the mirror's credentials: its
+// lockfile is a colleague's, and a source package in it runs its build
+// code during the install.
+func TestAWorkflowFolderInstallsWithoutTheMirrorsCredentials(t *testing.T) {
+	o := Options{Mirror: Mirror{URL: testMirror, AuthSecret: "mirror-auth"}}
+	spec := mirrorPod(t, Source{Folder: "Workflows/sales/v1"}, o)
+	if v := volumeNamed(spec, MirrorAuthVolume); v != nil {
+		t.Errorf("volume %+v", v)
+	}
+	if got, set := envOf(installStep(t, spec), MirrorAuthEnv); set {
+		t.Errorf("%s = %q", MirrorAuthEnv, got)
+	}
+}
