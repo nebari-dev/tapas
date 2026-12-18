@@ -42,7 +42,6 @@ describe('Publishing a folder that is not a job', () => {
     expect(publish.disabled).toBe(true)
     await read(d, 'flows/sales')
     expect(await within(d).findByLabelText('What does it do?')).toBeTruthy()
-    expect(within(d).getByText('sales-digest')).toBeTruthy()
     expect(within(within(d).getByRole('list', { name: 'Files that go out' })).getAllByRole('listitem')).toHaveLength(textFiles.length)
     expect(within(d).getByRole('list', { name: 'Left out' }).textContent).toContain('.git/config')
     expect(api.calls.find((c) => c.path === '/api/workflows/publish-preview')?.body).toEqual({ folder: 'flows/sales' })

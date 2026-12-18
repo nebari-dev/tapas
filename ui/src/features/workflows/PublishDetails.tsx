@@ -8,6 +8,10 @@ import type { Preview } from './api'
 /** The one line the person publishing reads first; WHAT_IS_SHARED has the rest. */
 export const PUBLISH_NOTICE = 'Colleagues can install their own copy, which runs as them. Secrets and settings are never shared.'
 
+// What ticking I checked what this runs means, for a job a coding agent made.
+const AGENT_MADE =
+  'A coding agent made or last changed this job. Publishing records that you checked it, as saving it yourself would: its agent limits come off, and from then on it runs with your full access.'
+
 // At most two lines in the dialog.
 const WHAT_IS_SHARED = 'Everyone who can make workflows can read these files. Never your secrets, variables, outputs or approvals.'
 
@@ -138,21 +142,18 @@ export function PublishDetails({
       <details className="small">
         <summary>What is shared?</summary>
         <p className="tight muted">{WHAT_IS_SHARED}</p>
+        {p?.agentMade && <p className="tight muted">{AGENT_MADE}</p>}
       </details>
       {p && (
         <>
-          <dl className="values" role="group" aria-label="From SKILL.md">
-            <div>
-              <dt>Name</dt>
-              <dd>{visibleText(p.name)}</dd>
-            </div>
-            {!isFirst(p) && (
+          {!isFirst(p) && (
+            <dl className="values" role="group" aria-label="From SKILL.md">
               <div>
                 <dt>What it does</dt>
                 <dd>{visibleText(p.description)}</dd>
               </div>
-            )}
-          </dl>
+            </dl>
+          )}
           {isFirst(p) ? (
             <div className="field">
               <label htmlFor={ids.description}>What does it do?</label>
@@ -182,7 +183,7 @@ export function PublishDetails({
               <label className="publish-check">
                 <input type="checkbox" checked={form.checked} onChange={(e) => onForm({ ...form, checked: e.target.checked })} />I checked what this runs
               </label>
-              <span className="muted small">A coding agent made or last changed this job. Publishing records that you checked it, as saving it yourself would: its agent limits come off, and from then on it runs with your full access.</span>
+              <span className="muted small">Publishing marks this job as checked by you.</span>
             </div>
           )}
         </>

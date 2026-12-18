@@ -1962,7 +1962,7 @@ window.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
     if (req.method === 'PUT' && key.endsWith('/workflow-version')) return reply(200, wf.installedJob)
   }
   // The owner's command job on PowerShift, which a coding agent made: /jobs/morning-pr-summary.
-  if (key === 'GET /api/jobs/morning-pr-summary') return reply(200, { ...printTimeDetail, name: 'morning-pr-summary', displayName: 'Morning PR summary', command: 'python samples/chat/pr-summary/run.py', agentMade: true, schedule: { cron: '0 8 * * 1-5', timeZone: 'Europe/London', paused: false, concurrency: 'Forbid' } })
+  if (key === 'GET /api/jobs/morning-pr-summary') return reply(200, { ...printTimeDetail, name: 'morning-pr-summary', displayName: 'Morning PR summary', command: 'python samples/chat/pr-summary/run.py', agentMade: true, nextRuns: ['2026-12-21T08:00:00Z'], schedule: { cron: '0 8 * * 1-5', timeZone: 'Europe/London', paused: false, concurrency: 'Forbid' } })
   if (key === 'GET /api/jobs/weekly-mailer') return reply(200, { ...wf.installedJob, installed: { workflow: 'w-1', version: 1 } })
   if (key === 'POST /api/jobs') return reply(201, printTimeDetail)
   // ?jobs=none: no workflows, for Home's empty "Today".

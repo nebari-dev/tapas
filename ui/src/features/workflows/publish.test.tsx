@@ -125,6 +125,10 @@ describe('Publishing a workflow', () => {
     renderApp('/jobs/weekly-report')
     const d = await dialog()
     const checked = await within(d).findByRole('checkbox', { name: 'I checked what this runs' })
+    // One line under the box; what it means is behind What is shared?.
+    expect(within(d).getByText('Publishing marks this job as checked by you.')).toBeTruthy()
+    const shared = within(d).getByText('What is shared?').closest('details') as HTMLDetailsElement
+    expect(within(shared).getByText(/its agent limits come off/)).toBeTruthy()
     expect(publishButton(d).disabled).toBe(true)
     expect(within(d).getByText('Tick that you checked what this runs.')).toBeTruthy()
     await userEvent.click(checked)
@@ -181,6 +185,9 @@ describe('Publishing a workflow', () => {
     renderApp('/jobs/weekly-report')
     const d = await dialog()
     const summary = await within(d).findByText('Publishing samples/chat/pr-summary (6 files)')
+    // The workflow's name says nothing the person needs: no Name row.
+    expect(within(d).queryByText('Name')).toBeNull()
+    expect(within(d).queryByText('morning-pr-summary')).toBeNull()
     expect(within(d).queryByLabelText('Folder')).toBeNull()
     expect(within(d).queryByRole('button', { name: 'Read the folder' })).toBeNull()
     expect(within(d).getByRole('button', { name: 'Change' })).toBeTruthy()
