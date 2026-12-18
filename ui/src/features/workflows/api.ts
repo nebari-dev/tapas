@@ -107,20 +107,6 @@ export interface Published {
   version: VersionSummary
 }
 
-/** How one version differs from the one a copy runs: its files, and what the installer has not approved or filled in yet. */
-export interface VersionChanges {
-  files: { path: string; change: 'added' | 'removed' | 'changed' }[]
-  /** Connector calls and rules the installer has not approved yet. */
-  accessAdded: Pick<Access, 'calls' | 'rules'>
-  inputsAdded: WorkflowInput[]
-}
-
-/** Where an installed copy came from: the job's installed field. */
-export interface InstalledFrom {
-  workflow: string
-  version: number
-}
-
 async function call<T>(method: 'GET' | 'POST' | 'PUT' | 'DELETE', url: string, body?: unknown): Promise<T> {
   const opts = { url, throwOnError: true as const, ...(body === undefined ? {} : { body, headers: { 'Content-Type': 'application/json' } }) }
   const res =
@@ -135,9 +121,6 @@ export const workflowsApi = {
   get: (id: string) => call<WorkflowDetail>('GET', `/api/workflows/${enc(id)}`),
   version: (id: string, version: number) => call<WorkflowVersion>('GET', `/api/workflows/${enc(id)}/versions/${version}`),
   install: (id: string, body: InstallBody) => call<Installed>('POST', `/api/workflows/${enc(id)}/install`, body),
-  changes: (id: string, version: number, from: number) => call<VersionChanges>('GET', `/api/workflows/${enc(id)}/versions/${version}/changes?from=${from}`),
-  move: (job: string, version: number) => call<Installed>('PUT', `/api/jobs/${enc(job)}/workflow-version`, { version }),
-  withdraw: (id: string) => call<unknown>('DELETE', `/api/workflows/${enc(id)}`),
   publishPreview: (job: string) => call<PublishPreview>('GET', `/api/jobs/${enc(job)}/publish-preview`),
   publish: (job: string, body: PublishBody) => call<Published>('POST', `/api/jobs/${enc(job)}/publish`, body),
 }

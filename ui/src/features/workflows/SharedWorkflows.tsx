@@ -1,49 +1,14 @@
-import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { Trash2 } from 'lucide-react'
-import { useState } from 'react'
 import { Link } from 'react-router'
-import { Button } from '../../components/Button'
-import { Confirm } from '../../components/Confirm'
-import { useMe } from '../../lib/queries'
-import { workflowsApi, type Workflow } from './api'
 import { Banner } from '../../components/Banner'
 import { Card } from '../../components/Card'
 import { EmptyState } from '../../components/EmptyState'
 import { problemText } from '../../lib/http'
 import { whenUtc } from '../jobs/format'
-import { useWorkflows, workflowKeys } from './queries'
-
-/** The question before a workflow is withdrawn, with every version. */
-function ConfirmWithdraw({ workflow, onDone }: { workflow: Workflow; onDone: () => void }) {
-  const qc = useQueryClient()
-  const withdraw = useMutation({
-    mutationFn: () => workflowsApi.withdraw(workflow.id),
-    onSuccess: () => {
-      void qc.invalidateQueries({ queryKey: workflowKeys.all })
-      onDone()
-    },
-  })
-  return (
-    <Confirm
-      title={`Withdraw ${workflow.displayName}?`}
-      body="Nobody can read or install it any more, and every version leaves the catalogue. Copies already installed stay their owners' workflows and keep running the version they have."
-      confirm="Withdraw"
-      icon={Trash2}
-      danger
-      busy={withdraw.isPending}
-      error={withdraw.error}
-      onConfirm={() => withdraw.mutate()}
-      onCancel={onDone}
-    />
-  )
-}
+import { useWorkflows } from './queries'
 
 /** The page of workflows colleagues published, each opened to review before installing. */
 export function SharedWorkflows() {
   const list = useWorkflows()
-  const me = useMe().data
-  const admin = me?.roles?.includes('platform-admin') ?? false
-  const [withdrawing, setWithdrawing] = useState<Workflow | null>(null)
   return (
     <>
       <nav className="crumbs" aria-label="Breadcrumbs">
@@ -77,18 +42,12 @@ export function SharedWorkflows() {
                   <Link className="btn" to={`/workflows/shared/${encodeURIComponent(w.id)}`}>
                     Review and install
                   </Link>
-                  {(w.publisher === me?.id || admin) && (
-                    <Button variant="ghost" icon={Trash2} onClick={() => setWithdrawing(w)}>
-                      Withdraw
-                    </Button>
-                  )}
                 </li>
               ))}
             </ul>
           )}
         </section>
       )}
-      {withdrawing && <ConfirmWithdraw workflow={withdrawing} onDone={() => setWithdrawing(null)} />}
     </>
   )
 }

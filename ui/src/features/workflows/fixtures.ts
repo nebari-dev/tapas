@@ -1,7 +1,7 @@
 // Canned API answers for the shared-workflow tests and the mock server.
 import { weeklyDetail } from '../../test/fixtures'
 import type { MyConnector } from '../../api'
-import type { VersionChanges, Workflow, WorkflowDetail, WorkflowVersion } from './api'
+import type { Workflow, WorkflowDetail, WorkflowVersion } from './api'
 
 export const workflow: Workflow = {
   id: 'w-1',
@@ -71,18 +71,4 @@ export const installedJob = {
   runs: [],
   lastRun: undefined,
   installed: { workflow: 'w-1', version: 2 },
-}
-
-/** How version 2 differs from version 1, as the changes route answers it. */
-export const changes: VersionChanges = {
-  files: [
-    { path: 'scripts/mail.py', change: 'changed' },
-    { path: 'scripts/old.py', change: 'removed' },
-    { path: 'templates/mail.html', change: 'added' },
-  ],
-  accessAdded: {
-    calls: [{ connector: 'gdrive', connectorName: 'Google Drive', tool: 'gdrive__read_file', mode: 'read' }],
-    rules: [],
-  },
-  inputsAdded: [{ name: 'recipient', label: 'Recipient', description: 'Who gets the mail.' }],
 }

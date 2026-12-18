@@ -26,7 +26,6 @@ import { NextRun } from './JobsList'
 import { isRunning, useDeleteJob, useEngines, useJob, useJobActions, useRemoveJobConnectors, useRunJob, useSetJobEnv, useSetJobSize } from './queries'
 import { RunLog } from './RunLog'
 import type { SizeChoice } from '../../lib/sizes'
-import { InstalledFrom } from '../workflows/InstalledFrom'
 import { PublishJob } from '../workflows/PublishJob'
 
 const basename = (p: string) => p.split('/').pop() ?? p
@@ -474,7 +473,6 @@ export function JobDetail() {
           </div>
           <Details job={job} size={{ picked: pickedSize, setPicked: setPickedSize, reveal: revealSize }} />
         </div>
-        <InstalledFrom job={job} />
         {job.connectors && <Connectors job={job} grant={job.connectors} />}
       </div>
     </>
