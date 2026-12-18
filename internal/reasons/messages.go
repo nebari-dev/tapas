@@ -139,6 +139,8 @@ const (
 	MsgChangeBranchInvalid        MessageCode = "ChangeBranchInvalid"
 	MsgChangeTitleRequired        MessageCode = "ChangeTitleRequired"
 	MsgChangeNotFound             MessageCode = "ChangeNotFound"
+	MsgChangeHeadMoved            MessageCode = "ChangeHeadMoved"
+	MsgChangeNotMergeable         MessageCode = "ChangeNotMergeable"
 	MsgShareExposesCode           MessageCode = "ShareExposesCode" // what sharing an app that runs any code hands its viewers
 	MsgShareExposesApp            MessageCode = "ShareExposesApp"  // ... an app that runs its own code
 	MsgShareExposesSite           MessageCode = "ShareExposesSite" // ... a static site
@@ -694,6 +696,8 @@ var messages = map[MessageCode]string{
 	MsgChangeBranchInvalid:        "Name the branch you pushed: one git accepts, other than the one the app runs from.",
 	MsgChangeTitleRequired:        "Give the change a title.",
 	MsgChangeNotFound:             "No such change of this app.",
+	MsgChangeHeadMoved:            "The change has new commits since you looked at it. Look at them, then merge again.",
+	MsgChangeNotMergeable:         "This change cannot be merged now: it is not open, or a merge of it is already under way.",
 	MsgAccessPrivate:              "no one but you",
 	MsgAccessRestricted:           "chosen people and groups",
 	MsgAccessSignedIn:             "everyone who signs in",

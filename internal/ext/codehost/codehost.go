@@ -55,6 +55,17 @@ type PullOpener interface {
 	OpenPull(ctx context.Context, repoURL, token string, pr NewPull) (PullRequest, error)
 }
 
+// PullMerger is a Host that merges pull requests, for the changes an app's
+// owner (or a collaborator they allow) merges into the live app. token is
+// the app's repository token and is required.
+type PullMerger interface {
+	// MergePull merges pull request number with a merge commit titled
+	// title, only while its head is headSHA, and returns the merge commit.
+	// A head that moved, or a merge the host cannot make (a conflict),
+	// wraps ErrRefused: nothing is forced.
+	MergePull(ctx context.Context, repoURL, token string, number int32, headSHA, title string) (commit string, err error)
+}
+
 // MaxPulls is the most pull requests one OpenPulls call reads.
 const MaxPulls = 100
 

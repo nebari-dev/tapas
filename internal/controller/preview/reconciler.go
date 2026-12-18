@@ -142,16 +142,27 @@ func (r *Reconciler) Reconcile(ctx context.Context, req reconcile.Request) (reco
 	if parent.ParentID != "" {
 		return reconcile.Result{}, nil
 	}
-	// Changes are opened whether or not the app has previews.
-	if parent.DeletedAt.IsZero() && parent.Source != nil {
+	// Changes are opened, merged and followed whether or not the app has
+	// previews.
+	live := parent.DeletedAt.IsZero() && parent.Source != nil
+	if live {
 		if err := r.openChanges(ctx, &parent); err != nil {
 			return reconcile.Result{}, err
 		}
+		if err := r.mergeChanges(ctx, &parent); err != nil {
+			return reconcile.Result{}, err
+		}
 	}
-	if !r.Enabled || !parent.DeletedAt.IsZero() || parent.Source == nil || parent.Source.Previews == nil || !parent.Source.Previews.Enabled {
-		return reconcile.Result{}, r.removeAll(ctx, &parent)
+	if !r.Enabled || !live || parent.Source.Previews == nil || !parent.Source.Previews.Enabled {
+		if err := r.removeAll(ctx, &parent); err != nil {
+			return reconcile.Result{}, err
+		}
+		if open, err := r.hasOpenChanges(ctx, &parent); err != nil || !live || !open {
+			return reconcile.Result{}, err
+		}
+		return r.sync(ctx, &parent, false)
 	}
-	return r.sync(ctx, &parent)
+	return r.sync(ctx, &parent, true)
 }
 
 // removeAll marks every live preview of the app deleted. When that removed
@@ -187,9 +198,15 @@ func (r *Reconciler) host(repoURL string) codehost.Host {
 	return r.Hosts[i]
 }
 
-func (r *Reconciler) sync(ctx context.Context, parent *model.App) (reconcile.Result, error) {
+// sync looks at the open pull requests of parent (the host's answer is
+// kept for a poll interval) and follows its changes with them; with
+// previews it also makes the previews match and records what it found.
+func (r *Reconciler) sync(ctx context.Context, parent *model.App, previews bool) (reconcile.Result, error) {
 	host := r.host(parent.Source.URL)
 	if host == nil {
+		if !previews {
+			return reconcile.Result{}, nil
+		}
 		return reconcile.Result{RequeueAfter: r.PollInterval}, r.record(ctx, parent, model.PreviewSync{
 			Reason: string(reasons.PreviewsUnavailable), Message: "no code host serves " + parent.Source.URL,
 		}, r.Now())
@@ -208,7 +225,7 @@ func (r *Reconciler) sync(ctx context.Context, parent *model.App) (reconcile.Res
 		if a.err != nil {
 			return reconcile.Result{RequeueAfter: a.until.Sub(now)}, nil
 		}
-		return r.apply(ctx, parent, a.pulls, a.at, a.until.Sub(now))
+		return r.applyOrTrack(ctx, parent, previews, a.pulls, a.at, a.until.Sub(now))
 	}
 
 	pulls, err := host.OpenPulls(ctx, parent.Source.URL, token)
@@ -219,7 +236,10 @@ func (r *Reconciler) sync(ctx context.Context, parent *model.App) (reconcile.Res
 	}
 	r.remember(parent.ID, a)
 	if err == nil {
-		return r.apply(ctx, parent, pulls, now, r.PollInterval)
+		return r.applyOrTrack(ctx, parent, previews, pulls, now, r.PollInterval)
+	}
+	if !previews {
+		return reconcile.Result{RequeueAfter: a.until.Sub(now)}, nil
 	}
 	failed := model.PreviewSync{Reason: string(failure(err)), Message: cut(err.Error())}
 	if a.limited {
@@ -266,6 +286,18 @@ func (r *Reconciler) forget(id string) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	delete(r.answers, id)
+}
+
+// applyOrTrack follows parent's changes with pulls and, with previews,
+// makes the previews match them.
+func (r *Reconciler) applyOrTrack(ctx context.Context, parent *model.App, previews bool, pulls []codehost.PullRequest, at time.Time, next time.Duration) (reconcile.Result, error) {
+	if err := r.trackChanges(ctx, parent, pulls); err != nil {
+		return reconcile.Result{}, err
+	}
+	if !previews {
+		return reconcile.Result{RequeueAfter: next}, nil
+	}
+	return r.apply(ctx, parent, pulls, at, next)
 }
 
 // apply makes the previews match pulls, the host's answer at at: the newest

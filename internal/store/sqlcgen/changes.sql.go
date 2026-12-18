@@ -192,6 +192,74 @@ func (q *Queries) ListAppChangesInState(ctx context.Context, arg ListAppChangesI
 	return items, nil
 }
 
+const requestAppChangeMerge = `-- name: RequestAppChangeMerge :execrows
+UPDATE app_changes SET state = 'Merging', merge_requested_by = $1, merge_via = $2, merge_head = $3, message = '', updated_at = $4
+WHERE id = $5 AND state IN ('Open', 'Conflict')
+`
+
+type RequestAppChangeMergeParams struct {
+	MergeRequestedBy string
+	MergeVia         string
+	MergeHead        string
+	UpdatedAt        dbtime.Time
+	ID               string
+}
+
+// Someone allowed to merge asked to, at the head they saw; only an open
+// change or one whose merge was refused.
+func (q *Queries) RequestAppChangeMerge(ctx context.Context, arg RequestAppChangeMergeParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, requestAppChangeMerge,
+		arg.MergeRequestedBy,
+		arg.MergeVia,
+		arg.MergeHead,
+		arg.UpdatedAt,
+		arg.ID,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const setAppChangeClosed = `-- name: SetAppChangeClosed :execrows
+UPDATE app_changes SET state = 'Closed', updated_at = $1
+WHERE id = $2 AND state IN ('Open', 'Conflict')
+`
+
+type SetAppChangeClosedParams struct {
+	UpdatedAt dbtime.Time
+	ID        string
+}
+
+// The pull request is no longer open on the code host: closed or merged there.
+func (q *Queries) SetAppChangeClosed(ctx context.Context, arg SetAppChangeClosedParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, setAppChangeClosed, arg.UpdatedAt, arg.ID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const setAppChangeConflict = `-- name: SetAppChangeConflict :execrows
+UPDATE app_changes SET state = 'Conflict', message = $1, updated_at = $2
+WHERE id = $3 AND state = 'Merging'
+`
+
+type SetAppChangeConflictParams struct {
+	Message   string
+	UpdatedAt dbtime.Time
+	ID        string
+}
+
+// The code host refused the merge; it may be asked again.
+func (q *Queries) SetAppChangeConflict(ctx context.Context, arg SetAppChangeConflictParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, setAppChangeConflict, arg.Message, arg.UpdatedAt, arg.ID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const setAppChangeFailed = `-- name: SetAppChangeFailed :execrows
 UPDATE app_changes SET state = 'Failed', message = $1, updated_at = $2
 WHERE id = $3 AND state = $4
@@ -212,6 +280,46 @@ func (q *Queries) SetAppChangeFailed(ctx context.Context, arg SetAppChangeFailed
 		arg.ID,
 		arg.State,
 	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const setAppChangeHead = `-- name: SetAppChangeHead :execrows
+UPDATE app_changes SET head_sha = $1, updated_at = $2
+WHERE id = $3 AND state IN ('Open', 'Conflict') AND head_sha <> $1
+`
+
+type SetAppChangeHeadParams struct {
+	HeadSha   string
+	UpdatedAt dbtime.Time
+	ID        string
+}
+
+// The pull request's head moved (new commits pushed to the branch).
+func (q *Queries) SetAppChangeHead(ctx context.Context, arg SetAppChangeHeadParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, setAppChangeHead, arg.HeadSha, arg.UpdatedAt, arg.ID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const setAppChangeMerged = `-- name: SetAppChangeMerged :execrows
+UPDATE app_changes SET state = 'Merged', merged_by = merge_requested_by, merge_commit = $1, updated_at = $2
+WHERE id = $3 AND state = 'Merging'
+`
+
+type SetAppChangeMergedParams struct {
+	MergeCommit string
+	UpdatedAt   dbtime.Time
+	ID          string
+}
+
+// The controller merged it: who asked is who merged.
+func (q *Queries) SetAppChangeMerged(ctx context.Context, arg SetAppChangeMergedParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, setAppChangeMerged, arg.MergeCommit, arg.UpdatedAt, arg.ID)
 	if err != nil {
 		return 0, err
 	}

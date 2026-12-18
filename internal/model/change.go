@@ -7,6 +7,7 @@ import "time"
 // open. Failed: the controller could not go on (Message says why). Merging:
 // someone allowed to asked to merge it. Merged: merged into the branch the
 // app runs from. Conflict: the merge was refused (Message says why).
+// Closed: the pull request was closed, or merged, on the code host itself.
 const (
 	ChangeRequested = "Requested"
 	ChangeOpen      = "Open"
@@ -14,6 +15,7 @@ const (
 	ChangeMerging   = "Merging"
 	ChangeMerged    = "Merged"
 	ChangeConflict  = "Conflict"
+	ChangeClosed    = "Closed"
 )
 
 // Limits of an AppChange.
@@ -52,7 +54,7 @@ type AppChange struct {
 	UpdatedAt   time.Time
 }
 
-// Live is whether the change still goes on: neither merged nor failed.
+// Live is whether the change still goes on: not merged, failed or closed.
 func (c AppChange) Live() bool {
 	return c.State == ChangeRequested || c.State == ChangeOpen || c.State == ChangeMerging || c.State == ChangeConflict
 }

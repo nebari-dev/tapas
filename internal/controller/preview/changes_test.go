@@ -153,3 +153,107 @@ func TestCollaboratorsPreviewRunsAsThem(t *testing.T) {
 func requestFor(id string) reconcile.Request {
 	return reconcile.Request{NamespacedName: types.NamespacedName{Name: id}}
 }
+
+// mergingHost is openingHost that also merges, or refuses to.
+type mergingHost struct {
+	*openingHost
+	merged []string
+	refuse error
+}
+
+func (h *mergingHost) MergePull(_ context.Context, _, token string, number int32, head, title string) (string, error) {
+	if h.refuse != nil {
+		return "", h.refuse
+	}
+	h.merged = append(h.merged, fmt.Sprintf("%d@%s %q token=%s", number, head, title, token))
+	return "merge" + head, nil
+}
+
+// openedChange is bob's change, opened by the reconciler as pull request
+// 101 at head1, with a host that merges.
+func openedChange(t *testing.T, mayMerge bool) (*fixture, *mergingHost, model.AppChange) {
+	t.Helper()
+	f, opening := collabFixture(t, model.Previews{})
+	host := &mergingHost{openingHost: opening}
+	f.rec.Hosts = []codehost.Host{host}
+	if mayMerge {
+		app, err := f.db.Apps().SetCollaborators(bg, alice, f.app.ID, f.app.Version, []string{"bob"}, true)
+		if err != nil {
+			t.Fatal(err)
+		}
+		f.app = app
+	}
+	c := f.request("bob", "bob/dark")
+	f.sync()
+	return f, host, f.change(c.ID)
+}
+
+// A merge someone allowed asked for is made at the head they saw, with the
+// change's title, and the live app restarts on the merged code.
+func TestRequestedMergeIsMadeAndTheAppRedeploys(t *testing.T) {
+	f, host, c := openedChange(t, false)
+	if err := f.db.AppChanges().RequestMerge(bg, alice, c.ID, "owner", "head1"); err != nil {
+		t.Fatal(err)
+	}
+	before, _ := f.db.Apps().Get(bg, f.app.ID)
+	f.sync()
+	if len(host.merged) != 1 || host.merged[0] != `101@head1 "Change on bob/dark (#101)" token=` {
+		t.Fatalf("merged %v", host.merged)
+	}
+	if got := f.change(c.ID); got.State != model.ChangeMerged || got.MergedBy != "alice" || got.MergeCommit != "mergehead1" {
+		t.Fatalf("change %+v", got)
+	}
+	if after, _ := f.db.Apps().Get(bg, f.app.ID); !after.RestartRequestedAt.After(before.RestartRequestedAt) {
+		t.Fatal("the live app was not asked to restart")
+	}
+}
+
+// A refused merge (a conflict, a head that moved) is never forced: the
+// change shows why.
+func TestRefusedMergeIsAConflict(t *testing.T) {
+	f, host, c := openedChange(t, false)
+	host.refuse = fmt.Errorf("%w: Pull Request is not mergeable", codehost.ErrRefused)
+	if err := f.db.AppChanges().RequestMerge(bg, alice, c.ID, "owner", "head1"); err != nil {
+		t.Fatal(err)
+	}
+	f.sync()
+	if got := f.change(c.ID); got.State != model.ChangeConflict || got.Message == "" {
+		t.Fatalf("change %+v", got)
+	}
+}
+
+// A collaborator's merge is checked again when it is made: once the owner
+// stops collaborators merging, or drops the collaborator, it is not made.
+func TestCollaboratorsMergeIsCheckedAgain(t *testing.T) {
+	f, host, c := openedChange(t, true)
+	if err := f.db.AppChanges().RequestMerge(bg, model.Actor{Person: "bob"}, c.ID, "collaborator", "head1"); err != nil {
+		t.Fatal(err)
+	}
+	app, err := f.db.Apps().SetCollaborators(bg, alice, f.app.ID, f.app.Version, []string{"bob"}, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.app = app
+	f.sync()
+	if got := f.change(c.ID); got.State != model.ChangeConflict || len(host.merged) != 0 {
+		t.Fatalf("change %+v merged %v", got, host.merged)
+	}
+}
+
+// New commits on the branch move the change's head, which a merger then
+// merges at; a pull request no longer open on the host closes the change.
+func TestChangeFollowsItsPullRequest(t *testing.T) {
+	f, host, c := openedChange(t, false)
+	host.fakeHost.set(pr(101, "head2"))
+	f.later()
+	f.sync()
+	if got := f.change(c.ID); got.HeadSHA != "head2" || got.State != model.ChangeOpen {
+		t.Fatalf("after a push %+v", got)
+	}
+	host.fakeHost.set()
+	f.later()
+	f.sync()
+	if got := f.change(c.ID); got.State != model.ChangeClosed {
+		t.Fatalf("after the pull request closed %+v", got)
+	}
+}

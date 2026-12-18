@@ -1,5 +1,5 @@
 // Package codehostgithub is the code host for repositories on github.com: it
-// lists and opens pull requests through google/go-github and checks webhook
+// lists, opens and merges pull requests through google/go-github and checks webhook
 // signatures with its ValidatePayload.
 package codehostgithub
 
@@ -139,6 +139,33 @@ func (h *Host) OpenPull(ctx context.Context, repoURL, token string, pr codehost.
 		return codehost.PullRequest{}, classify(err)
 	}
 	return pullOf(created), nil
+}
+
+// MergePull implements codehost.PullMerger with the app's token only: a merge
+// commit, so the author's own commits keep their author, at the head the
+// merger saw.
+func (h *Host) MergePull(ctx context.Context, repoURL, token string, number int32, headSHA, title string) (string, error) {
+	owner, repo, ok := model.GitHubRepo(repoURL)
+	if !ok {
+		return "", errors.New("not a repository on github.com")
+	}
+	if token == "" {
+		return "", fmt.Errorf("%w: merging a pull request needs the app's repository token", codehost.ErrAuth)
+	}
+	client, err := h.client(token)
+	if err != nil {
+		return "", err
+	}
+	res, _, err := client.PullRequests.Merge(ctx, owner, repo, int(number), "", &github.PullRequestOptions{
+		CommitTitle: title, SHA: headSHA, MergeMethod: "merge",
+	})
+	if err != nil {
+		return "", classify(err)
+	}
+	if !res.GetMerged() {
+		return "", fmt.Errorf("%w: %s", codehost.ErrRefused, res.GetMessage())
+	}
+	return res.GetSHA(), nil
 }
 
 func pullOf(pr *github.PullRequest) codehost.PullRequest {

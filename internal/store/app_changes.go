@@ -149,3 +149,106 @@ func changeOf(r sqlcgen.AppChange) model.AppChange {
 		CreatedAt: r.CreatedAt.Time(), UpdatedAt: r.UpdatedAt.Time(),
 	}
 }
+
+// RequestMerge records that actor, allowed to merge by via ("owner",
+// "platform-admin" or "collaborator", authz's Decision.Via), asks to merge
+// the change at head, the head they saw. Only an Open change, or one whose
+// merge was refused, moves to Merging; any other is ErrConflict, a missing
+// one ErrNotFound. It is audited as app.change.merge_request.
+func (c *AppChanges) RequestMerge(ctx context.Context, actor model.Actor, id, via, head string) error {
+	return c.s.mutate(ctx, actor, func(q *sqlcgen.Queries) (effect, error) {
+		row, app, err := changeAndApp(ctx, q, id)
+		if err != nil {
+			return effect{}, err
+		}
+		n, err := q.RequestAppChangeMerge(ctx, sqlcgen.RequestAppChangeMergeParams{
+			MergeRequestedBy: actor.Person, MergeVia: via, MergeHead: head, UpdatedAt: dbtime.From(now()), ID: id,
+		})
+		if err != nil {
+			return effect{}, err
+		}
+		if n == 0 {
+			return effect{}, ErrConflict
+		}
+		eff := appKind.effect("app.change.merge_request", app, Change{Table: tableAppChanges, ID: app.ID})
+		eff.audit.detail = map[string]any{"change": id, "author": row.Author, "pull": row.PullNumber, "head": head, "via": via}
+		return eff, nil
+	})
+}
+
+// Merged records that the controller merged a Merging change at commit:
+// who asked to merge it merged it. In the same transaction it asks the live
+// app to restart, which clones the merged code (a spec write: the version
+// goes up), and audits app.change.merged with the author and the merger.
+// A change in another state is ErrConflict.
+func (c *AppChanges) Merged(ctx context.Context, id, commit string) error {
+	return c.s.mutate(ctx, systemController, func(q *sqlcgen.Queries) (effect, error) {
+		row, app, err := changeAndApp(ctx, q, id)
+		if err != nil {
+			return effect{}, err
+		}
+		n, err := q.SetAppChangeMerged(ctx, sqlcgen.SetAppChangeMergedParams{MergeCommit: commit, UpdatedAt: dbtime.From(now()), ID: id})
+		if err != nil {
+			return effect{}, err
+		}
+		if n == 0 {
+			return effect{}, ErrConflict
+		}
+		eff := appKind.effect("app.change.merged", app, Change{Table: tableAppChanges, ID: app.ID})
+		eff.audit.detail = map[string]any{
+			"change": id, "author": row.Author, "mergedBy": row.MergeRequestedBy, "pull": row.PullNumber, "commit": commit,
+		}
+		if !app.DeletedAt.IsZero() {
+			return eff, nil
+		}
+		app.RestartRequestedAt = now()
+		if n, err := appKind.writeSpec(ctx, q, app.ID, app.Version, &app); err != nil || n == 0 {
+			if err == nil {
+				err = ErrConflict
+			}
+			return effect{}, err
+		}
+		eff.changes = append(eff.changes, Change{Table: appKind.table, ID: app.ID})
+		return eff, nil
+	})
+}
+
+// Conflicted records why the code host refused to merge a Merging change.
+// A change in another state is ErrConflict.
+func (c *AppChanges) Conflicted(ctx context.Context, id, message string) error {
+	if r := []rune(message); len(r) > model.MaxChangeMessage {
+		message = string(r[:model.MaxChangeMessage])
+	}
+	return c.controllerWrite(ctx, id, func(q *sqlcgen.Queries) (int64, error) {
+		return q.SetAppChangeConflict(ctx, sqlcgen.SetAppChangeConflictParams{Message: message, UpdatedAt: dbtime.From(now()), ID: id})
+	})
+}
+
+// MovedHead records the new head of an Open (or Conflict) change's pull
+// request. The same head, or a change in another state, is ErrConflict.
+func (c *AppChanges) MovedHead(ctx context.Context, id, head string) error {
+	return c.controllerWrite(ctx, id, func(q *sqlcgen.Queries) (int64, error) {
+		return q.SetAppChangeHead(ctx, sqlcgen.SetAppChangeHeadParams{HeadSha: head, UpdatedAt: dbtime.From(now()), ID: id})
+	})
+}
+
+// Closed records that an Open (or Conflict) change's pull request is no
+// longer open on the code host. A change in another state is ErrConflict.
+func (c *AppChanges) Closed(ctx context.Context, id string) error {
+	return c.controllerWrite(ctx, id, func(q *sqlcgen.Queries) (int64, error) {
+		return q.SetAppChangeClosed(ctx, sqlcgen.SetAppChangeClosedParams{UpdatedAt: dbtime.From(now()), ID: id})
+	})
+}
+
+// changeAndApp reads a change and its app (which may be marked deleted).
+func changeAndApp(ctx context.Context, q *sqlcgen.Queries, id string) (sqlcgen.AppChange, model.App, error) {
+	row, err := q.GetAppChange(ctx, id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return row, model.App{}, ErrNotFound
+	}
+	if err != nil {
+		return row, model.App{}, err
+	}
+	app, err := readApp(ctx, q, row.AppID)
+	return row, app, err
+}

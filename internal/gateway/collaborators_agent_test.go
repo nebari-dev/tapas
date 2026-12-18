@@ -21,3 +21,15 @@ func TestTrustedAgentDoesNotChangeCollaborators(t *testing.T) {
 		t.Fatalf("refused for another reason: %s", w.Body)
 	}
 }
+
+// Merging deploys code that runs with the app's secrets: no app's token
+// merges, not even a coding agent's its owner trusts.
+func TestTrustedAgentDoesNotMerge(t *testing.T) {
+	f := newTrustFixture(t, apitest.Options{Collaboration: true})
+	f.trust(f.alice, 8)
+	w := f.agent("POST", "/api/workspaces/plain/changes/any/merge", `{"head":"abc"}`)
+	wantCode(t, "trusted agent", w, http.StatusForbidden)
+	if !strings.Contains(w.Body.String(), reasons.Msg(reasons.MsgAgentBrowserOnly)) {
+		t.Fatalf("refused for another reason: %s", w.Body)
+	}
+}

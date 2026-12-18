@@ -271,7 +271,10 @@ secrets or files; its code is all you work on.
    person that link and `pullURL`. `Failed` has the reason in `message`.
 4. To update the change, push more commits to the same branch: the preview
    follows them. The owner merges it (or the person, if the owner lets
-   collaborators merge); the live app changes only then.
+   collaborators merge) in the browser; you never merge. The live app
+   changes only then. A `Conflict` state means the branches conflict:
+   merge the branch the app runs from into yours, fix the conflicts, push,
+   and tell the person to merge again.
 
 ## Give a new app its card picture
 

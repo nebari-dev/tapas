@@ -27,3 +27,29 @@ WHERE id = $4 AND state = 'Requested';
 -- name: SetAppChangeFailed :execrows
 UPDATE app_changes SET state = 'Failed', message = $1, updated_at = $2
 WHERE id = $3 AND state = $4;
+
+-- Someone allowed to merge asked to, at the head they saw; only an open
+-- change or one whose merge was refused.
+-- name: RequestAppChangeMerge :execrows
+UPDATE app_changes SET state = 'Merging', merge_requested_by = $1, merge_via = $2, merge_head = $3, message = '', updated_at = $4
+WHERE id = $5 AND state IN ('Open', 'Conflict');
+
+-- The controller merged it: who asked is who merged.
+-- name: SetAppChangeMerged :execrows
+UPDATE app_changes SET state = 'Merged', merged_by = merge_requested_by, merge_commit = $1, updated_at = $2
+WHERE id = $3 AND state = 'Merging';
+
+-- The code host refused the merge; it may be asked again.
+-- name: SetAppChangeConflict :execrows
+UPDATE app_changes SET state = 'Conflict', message = $1, updated_at = $2
+WHERE id = $3 AND state = 'Merging';
+
+-- The pull request's head moved (new commits pushed to the branch).
+-- name: SetAppChangeHead :execrows
+UPDATE app_changes SET head_sha = $1, updated_at = $2
+WHERE id = $3 AND state IN ('Open', 'Conflict') AND head_sha <> $1;
+
+-- The pull request is no longer open on the code host: closed or merged there.
+-- name: SetAppChangeClosed :execrows
+UPDATE app_changes SET state = 'Closed', updated_at = $1
+WHERE id = $2 AND state IN ('Open', 'Conflict');

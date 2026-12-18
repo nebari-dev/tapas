@@ -28,7 +28,7 @@ type ChangeView struct {
 	Branch string `json:"branch"`
 	Title  string `json:"title"`
 	Body   string `json:"body"`
-	State  string `json:"state" enum:"Requested,Open,Failed,Merging,Merged,Conflict"`
+	State  string `json:"state" enum:"Requested,Open,Failed,Merging,Merged,Conflict,Closed"`
 	// PullNumber and PullURL are the pull request; 0 and empty until opened.
 	PullNumber int32  `json:"pullNumber"`
 	PullURL    string `json:"pullURL"`
@@ -127,6 +127,7 @@ func (s *sharing) registerChanges(api huma.API) {
 		DefaultStatus: http.StatusAccepted,
 		Errors:        []int{http.StatusConflict, http.StatusUnprocessableEntity},
 	}), s.createChange)
+	s.registerMerge(api)
 }
 
 // createChange stores the change for the controller to open. The caller's
@@ -229,4 +230,76 @@ func (s *sharing) owner(ctx context.Context, id string) (Owner, error) {
 		return Owner{}, problem.Internal("read identity", err)
 	}
 	return out, nil
+}
+
+type mergeInput struct {
+	Name  string `path:"name" maxLength:"63"`
+	ID    string `path:"id" maxLength:"64"`
+	Owner string `query:"owner" maxLength:"253" doc:"Identity name of the app's owner; default the caller"`
+	Body  struct {
+		Head string `json:"head" maxLength:"64" doc:"The head commit you looked at (the change's headSha): the merge is made only at it"`
+	}
+}
+
+func (s *sharing) registerMerge(api huma.API) {
+	huma.Register(api, huma.Operation{
+		OperationID: "mergeWorkspaceChange", Method: http.MethodPost, Path: "/api/workspaces/{name}/changes/{id}/merge",
+		Summary: "Merge a change into the branch the app runs from; the live app then restarts on it",
+		Description: "The owner, a platform admin, or a collaborator while the owner lets collaborators merge, in the " +
+			"browser or with a personal token. The merge is made at the head you looked at; a head that moved, or a " +
+			"merge the code host refuses, is shown on the change and nothing is forced.",
+		Tags: []string{"collaborators"}, DefaultStatus: http.StatusAccepted,
+		Errors: []int{http.StatusUnauthorized, http.StatusForbidden, http.StatusNotFound, http.StatusConflict},
+	}, s.merge)
+}
+
+// merge asks the controller to merge a change. Merging deploys code that
+// runs as the app, with its secrets: a person decides it, never an app's
+// own token (a trusted coding agent's included).
+func (s *sharing) merge(ctx context.Context, in *mergeInput) (*changeOutput, error) {
+	if authn.ViaAppToken(ctx) {
+		return nil, problem.New(http.StatusForbidden, reasons.Msg(reasons.MsgAgentBrowserOnly))
+	}
+	app, err := s.decided(ctx, &nameInput{Name: in.Name, Owner: in.Owner}, authz.ActMergeChange)
+	if err != nil {
+		return nil, err
+	}
+	if err := s.mayChange(app); err != nil {
+		return nil, err
+	}
+	c, err := s.ws.db.AppChanges().Get(ctx, in.ID)
+	switch {
+	case errors.Is(err, store.ErrNotFound) || err == nil && c.AppID != app.ID:
+		return nil, problem.New(http.StatusNotFound, reasons.Msg(reasons.MsgChangeNotFound))
+	case err != nil:
+		return nil, problem.Internal("read the change", err)
+	}
+	if c.State != model.ChangeOpen && c.State != model.ChangeConflict {
+		return nil, problem.New(http.StatusConflict, reasons.Msg(reasons.MsgChangeNotMergeable))
+	}
+	if head := strings.TrimSpace(in.Body.Head); head == "" || head != c.HeadSHA {
+		return nil, problem.New(http.StatusConflict, reasons.Msg(reasons.MsgChangeHeadMoved))
+	}
+	p := authn.User(ctx)
+	via := authz.Decide(p, authz.RolesOf(p, s.roles), authz.ActMergeChange, authz.Object{App: app}).Via
+	switch err := s.ws.db.AppChanges().RequestMerge(ctx, authn.Actor(ctx), c.ID, via, c.HeadSHA); {
+	case errors.Is(err, store.ErrConflict):
+		return nil, problem.New(http.StatusConflict, reasons.Msg(reasons.MsgChangeNotMergeable))
+	case errors.Is(err, store.ErrNotFound):
+		return nil, problem.New(http.StatusNotFound, reasons.Msg(reasons.MsgChangeNotFound))
+	case err != nil:
+		return nil, problem.Internal("ask for the merge", err)
+	}
+	if c, err = s.ws.db.AppChanges().Get(ctx, c.ID); err != nil {
+		return nil, problem.Internal("read the change", err)
+	}
+	kids, err := s.ws.db.Previews().Children(ctx, app.ID)
+	if err != nil {
+		return nil, problem.Internal("list previews", err)
+	}
+	v, err := s.changeView(ctx, app, kids, c)
+	if err != nil {
+		return nil, err
+	}
+	return &changeOutput{Body: v}, nil
 }

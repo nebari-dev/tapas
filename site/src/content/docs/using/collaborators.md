@@ -46,6 +46,22 @@ A collaborator, or the owner, changes the app on a branch of its repository, nev
 
 The app's repository token needs to open pull requests (for a fine-grained GitHub token: **Pull requests: Read and write**, besides **Contents: Read**).
 
+## Merge a change
+
+Merging a change updates the live app: Tapas merges the pull request into the branch the app runs from (a merge commit, so each commit keeps its author) and restarts the app, which clones the merged code.
+
+- **You (the owner)**, or a platform admin, merge any change. Turn on **Collaborators may merge** to let every collaborator merge too.
+- Merge with `POST /api/workspaces/<app>/changes/<id>/merge` and `{"head":"<headSha>"}`: the commit you looked at. Tapas merges at that commit only. If someone pushed since, the merge is refused with "The change has new commits since you looked at it", so nobody merges code they have not seen.
+- If the branches conflict, GitHub refuses the merge and the change shows **Conflict** with GitHub's words. Nothing is forced or overwritten: update the branch (merge or rebase it on the app's branch, then push) and merge again.
+- Only a person merges, in the browser or with a personal token; no app's own token can, not even a coding agent you trust.
+- A collaborator's right to merge is checked again when the merge is made: taking them away, or turning **Collaborators may merge** off, stops a merge they asked for.
+
+A pull request closed or merged on GitHub itself shows as **Closed**. Merging there does not restart the live app; use **Redeploy** on the app page.
+
+## Who changed what
+
+Every change records who proposed it, who asked to merge it and who merged it, with its pull request and merge commit (`GET /api/workspaces/<app>/changes`). The audit log has the same: `app.change.request` (by the author), `app.change.merge_request` (by whoever asked) and `app.change.merged` (by Tapas, naming the author and the merger).
+
 ## What collaborators never get
 
 - **Your home folder and shared folders.** While an app has collaborators it runs without them, as a preview does: it gets an empty folder at the home path, so code a collaborator wrote never sees your files. Adding the first collaborator restarts the app.

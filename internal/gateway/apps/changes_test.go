@@ -134,3 +134,91 @@ func TestCollaboratorsAgentProposesAChange(t *testing.T) {
 		t.Fatalf("carol's agent: %d %s", w.Code, w.Body)
 	}
 }
+
+// openBobsChange is bob's change of alice's app, its pull request 7 open at
+// head "head7".
+func openBobsChange(t *testing.T, f *apitest.Fixture) changeJSON {
+	t.Helper()
+	w := f.Do("POST", changesPath+apitest.AliceID, `{"branch":"bob/dark","title":"Dark mode"}`, f.Session(apitest.BobID))
+	if w.Code != http.StatusAccepted {
+		t.Fatalf("propose: %d %s", w.Code, w.Body)
+	}
+	c := apitest.Decode[changeJSON](t, w)
+	if err := f.Db.AppChanges().Opened(context.Background(), c.ID, 7, "head7"); err != nil {
+		t.Fatal(err)
+	}
+	return c
+}
+
+func mergePath(c changeJSON) string {
+	return "/api/workspaces/site/changes/" + c.ID + "/merge?owner=" + apitest.AliceID
+}
+
+// The owner merges a collaborator's change at the head they saw; the
+// change then waits for the controller, with who asked recorded.
+func TestOwnerMergesAChange(t *testing.T) {
+	t.Parallel()
+	f := withBob(t)
+	c := openBobsChange(t, f)
+	w := f.Do("POST", mergePath(c), `{"head":"head7"}`, f.Session(apitest.AliceID))
+	if w.Code != http.StatusAccepted {
+		t.Fatalf("merge: %d %s", w.Code, w.Body)
+	}
+	got := apitest.Decode[struct {
+		State            string
+		MergeRequestedBy struct{ ID string }
+	}](t, w)
+	if got.State != model.ChangeMerging || got.MergeRequestedBy.ID != apitest.AliceID {
+		t.Fatalf("change %+v", got)
+	}
+	if w := f.Do("POST", mergePath(c), `{"head":"head7"}`, f.Session(apitest.AliceID)); w.Code != http.StatusConflict {
+		t.Fatalf("merge while merging: %d %s", w.Code, w.Body)
+	}
+}
+
+// A collaborator merges only when the owner lets collaborators merge; a
+// viewer never; an app's own token never, a trusted agent's included.
+func TestWhoMergesAChange(t *testing.T) {
+	t.Parallel()
+	f := withBob(t)
+	c := openBobsChange(t, f)
+	w := f.Do("POST", mergePath(c), `{"head":"head7"}`, f.Session(apitest.BobID))
+	if w.Code != http.StatusForbidden || !strings.Contains(w.Body.String(), reasons.Msg(reasons.MsgMergeNeedsOwner)) {
+		t.Fatalf("bob without leave: %d %s", w.Code, w.Body)
+	}
+	if w := f.Do("POST", mergePath(c), `{"head":"head7"}`, f.Session(apitest.CarolID)); w.Code != http.StatusForbidden {
+		t.Fatalf("carol: %d %s", w.Code, w.Body)
+	}
+	if w := f.Do("POST", mergePath(c), `{"head":"head7"}`, f.Session(apitest.DaveID)); w.Code != http.StatusNotFound {
+		t.Fatalf("dave: %d %s", w.Code, w.Body)
+	}
+	if code, body := setCollaborators(f, apitest.AliceID, []string{apitest.BobID}, true); code != http.StatusOK {
+		t.Fatalf("let bob merge: %d %s", code, body)
+	}
+	if w := f.Do("POST", mergePath(c), `{"head":"head7"}`, f.Session(apitest.BobID)); w.Code != http.StatusAccepted {
+		t.Fatalf("bob with leave: %d %s", w.Code, w.Body)
+	}
+	if got, _ := f.Db.AppChanges().Get(context.Background(), c.ID); got.MergeRequestedBy != apitest.BobID || got.MergeVia != "collaborator" {
+		t.Fatalf("stored %+v", got)
+	}
+}
+
+// A merge is of what the merger saw: a head that moved since, a change not
+// yet open, and another app's change are refused.
+func TestMergeRefusals(t *testing.T) {
+	t.Parallel()
+	f := withBob(t)
+	c := openBobsChange(t, f)
+	alice := f.Session(apitest.AliceID)
+	w := f.Do("POST", mergePath(c), `{"head":"older"}`, alice)
+	if w.Code != http.StatusConflict || !strings.Contains(w.Body.String(), reasons.Msg(reasons.MsgChangeHeadMoved)) {
+		t.Fatalf("moved head: %d %s", w.Code, w.Body)
+	}
+	pending := apitest.Decode[changeJSON](t, f.Do("POST", changesPath+apitest.AliceID, `{"branch":"bob/other","title":"Other"}`, f.Session(apitest.BobID)))
+	if w := f.Do("POST", mergePath(pending), `{"head":""}`, alice); w.Code != http.StatusConflict {
+		t.Fatalf("not open yet: %d %s", w.Code, w.Body)
+	}
+	if w := f.Do("POST", "/api/workspaces/site/changes/nope/merge", `{"head":"head7"}`, alice); w.Code != http.StatusNotFound {
+		t.Fatalf("unknown change: %d %s", w.Code, w.Body)
+	}
+}
