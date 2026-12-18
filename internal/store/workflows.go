@@ -169,6 +169,29 @@ func (w *Workflows) Withdraw(ctx context.Context, actor model.Actor, id string) 
 	})
 }
 
+// WithdrawFor withdraws every workflow publisher published, each as
+// Withdraw does (its own transaction and workflow.withdraw audit row), and
+// answers how many it withdrew. A workflow withdrawn meanwhile is skipped,
+// so a rerun after a failure finishes the rest. Installed copies are
+// untouched.
+func (w *Workflows) WithdrawFor(ctx context.Context, actor model.Actor, publisher string) (int, error) {
+	rows, err := w.s.q.ListWorkflowsByPublisher(ctx, publisher)
+	if err != nil {
+		return 0, err
+	}
+	n := 0
+	for _, r := range rows {
+		switch err := w.Withdraw(ctx, actor, r.ID); {
+		case errors.Is(err, ErrNotFound):
+		case err != nil:
+			return n, err
+		default:
+			n++
+		}
+	}
+	return n, nil
+}
+
 func versionOf(r sqlcgen.WorkflowVersion) model.WorkflowVersion {
 	return model.WorkflowVersion{
 		WorkflowID: r.WorkflowID, Version: r.Version, Repository: r.Repository, Digest: r.Digest, Tag: r.Tag,

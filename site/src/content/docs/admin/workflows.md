@@ -39,3 +39,7 @@ A version is a colleague's code that will run as the person who installs it, so:
 - A version never changes: publishing the same files again gives the same digest, so its tag never moves to other content.
 
 The registry itself holds the files: back it up as you back up the database, or published versions are lost with it. Deleting a repository in the registry breaks installing its versions; copies already installed keep their files.
+
+## When a person is removed
+
+`javo user remove` withdraws every workflow the person published: it leaves the list of shared workflows with all its versions, and each withdraw is in the audit log (`workflow.withdraw`, by `system:cli`). Copies other people installed keep their files and keep running. The bundles stay in the registry; delete their repositories there if they must go too.

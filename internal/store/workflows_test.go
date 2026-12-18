@@ -201,3 +201,58 @@ func TestWorkflowWithdrawRemovesItAndItsVersions(t *testing.T) {
 		t.Fatalf("publish after withdraw = %+v, %v, want a new workflow at version 1", again, err)
 	}
 }
+
+// WithdrawFor withdraws every workflow one publisher published, each
+// audited as a withdraw, and leaves everyone else's.
+func TestWorkflowWithdrawForRemovesOnlyThePublishersWorkflows(t *testing.T) {
+	t.Parallel()
+	s := storetest.New(t)
+	other := weeklyReport()
+	other.Name = "daily-digest"
+	var alices []string
+	for _, w := range []model.Workflow{weeklyReport(), other} {
+		v, err := s.Workflows().Publish(ctx, alice, w, pushed("1", "a"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		alices = append(alices, v.WorkflowID)
+	}
+	bobs := weeklyReport()
+	bobs.Publisher = "bob"
+	b, err := s.Workflows().Publish(ctx, model.Actor{Person: "bob"}, bobs, pushed("1", "a"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	n, err := s.Workflows().WithdrawFor(ctx, model.Actor{System: model.SystemCLI}, "alice")
+	if err != nil || n != 2 {
+		t.Fatalf("WithdrawFor = %d, %v, want 2", n, err)
+	}
+	for _, id := range alices {
+		if _, err := s.Workflows().Get(ctx, id); !errors.Is(err, store.ErrNotFound) {
+			t.Errorf("alice's %s after WithdrawFor: %v, want ErrNotFound", id, err)
+		}
+		if vs, err := s.Workflows().Versions(ctx, id); err != nil || len(vs) != 0 {
+			t.Errorf("alice's %s versions = %+v, %v, want none", id, vs, err)
+		}
+	}
+	if list, err := s.Workflows().List(ctx); err != nil || len(list) != 1 || list[0].ID != b.WorkflowID {
+		t.Fatalf("List = %+v, %v, want only bob's", list, err)
+	}
+	events, err := s.Audit().List(ctx, 50)
+	if err != nil {
+		t.Fatal(err)
+	}
+	withdrawn := map[string]bool{}
+	for _, e := range events {
+		if e.Action == "workflow.withdraw" && e.ObjectOwner == "alice" {
+			withdrawn[e.ObjectID] = true
+		}
+	}
+	if !withdrawn[alices[0]] || !withdrawn[alices[1]] || len(withdrawn) != 2 {
+		t.Fatalf("withdraw audits for %v, want one per workflow of alice's %v", withdrawn, alices)
+	}
+	if n, err := s.Workflows().WithdrawFor(ctx, model.Actor{System: model.SystemCLI}, "alice"); err != nil || n != 0 {
+		t.Fatalf("second WithdrawFor = %d, %v, want 0, nil", n, err)
+	}
+}
