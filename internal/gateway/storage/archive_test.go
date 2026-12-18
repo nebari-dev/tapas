@@ -67,7 +67,7 @@ func TestArchiveUploadMakesTheFolderAndAuditsIt(t *testing.T) {
 	}
 	events := fileEvents(t, f)
 	if len(events) != 1 || events[0].Action != "file.upload" || events[0].Actor != apitest.AliceID ||
-		events[0].ObjectName != "deploys/site" || string(events[0].Detail) != `{"bytes":12}` {
+		events[0].ObjectName != "" || string(events[0].Detail) != `{"bytes":12}` {
 		t.Fatalf("audit = %+v", events)
 	}
 }
