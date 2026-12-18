@@ -21,6 +21,7 @@ import (
 	"github.com/nebari-dev/javo/internal/connectors/client"
 	"github.com/nebari-dev/javo/internal/connectors/connectorstest"
 	"github.com/nebari-dev/javo/internal/connectors/policy"
+	"github.com/nebari-dev/javo/internal/connectors/registry"
 	"github.com/nebari-dev/javo/internal/model"
 	"github.com/nebari-dev/javo/internal/plans"
 	"github.com/nebari-dev/javo/internal/reasons"
@@ -91,39 +92,39 @@ func TestEachOutcomeWritesOneRow(t *testing.T) {
 		noID    bool
 	}{
 		{name: "ok", caller: alice(), tool: "fake__echo", args: `{"text":"hi"}`, allowed: true,
-			detail: map[string]any{"tool": "echo", "mode": "read", "outcome": "ok", "policy": "allow"}},
+			detail: map[string]any{"tool": "echo", "tool_offered": true, "mode": "read", "outcome": "ok", "policy": "allow"}},
 		{name: "agent", caller: agent, tool: "fake__echo", args: `{}`, allowed: true,
-			detail: map[string]any{"tool": "echo", "mode": "read", "outcome": "ok", "policy": "allow", "agent": "helper-1"}},
+			detail: map[string]any{"tool": "echo", "tool_offered": true, "mode": "read", "outcome": "ok", "policy": "allow", "agent": "helper-1"}},
 		{name: "tool_error", caller: alice(), tool: "fake__echo", args: `[1]`, allowed: true,
-			detail: map[string]any{"tool": "echo", "mode": "read", "outcome": "tool_error"}},
+			detail: map[string]any{"tool": "echo", "tool_offered": true, "mode": "read", "outcome": "tool_error"}},
 		{name: "proposed", caller: proposing(writer()), tool: "fake__post", args: `{}`, allowed: true,
-			detail: map[string]any{"tool": "post", "mode": "write", "outcome": "proposed", "policy": "allow", "plan": plans.StoredID("h-1")}},
+			detail: map[string]any{"tool": "post", "tool_offered": true, "mode": "write", "outcome": "proposed", "policy": "allow", "plan": plans.StoredID("h-1")}},
 		{name: "read token proposing", caller: proposing(alice()), tool: "fake__post", args: `{}`, allowed: false,
-			detail: map[string]any{"tool": "post", "mode": "write", "outcome": "denied_token"}},
+			detail: map[string]any{"tool": "post", "tool_offered": true, "mode": "write", "outcome": "denied_token"}},
 		{name: "policy denies proposing", o: options{policy: &phased{deny: policy.PhasePropose}}, caller: proposing(writer()), tool: "fake__post", args: `{}`, allowed: false,
-			detail: map[string]any{"tool": "post", "mode": "write", "outcome": "denied_policy", "policy": "deny"}},
+			detail: map[string]any{"tool": "post", "tool_offered": true, "mode": "write", "outcome": "denied_policy", "policy": "deny"}},
 		{name: "denied_token", caller: app, tool: "fake__echo", args: `{}`, allowed: false, noID: true,
 			detail: map[string]any{"tool": "echo", "outcome": "denied_token", "agent": "helper-1"}},
 		{name: "denied_authz", caller: bob, tool: "fake__echo", args: `{}`, allowed: false,
 			detail: map[string]any{"tool": "echo", "outcome": "denied_authz"}},
 		{name: "rules and revision", o: options{policy: decided{policy.Decision{Effect: policy.Allow, Rules: []string{}, Revision: "rev-1"}}}, caller: alice(), tool: "fake__echo", args: `{}`, allowed: true,
-			detail: map[string]any{"tool": "echo", "mode": "read", "outcome": "ok", "policy": "allow", "policyRevision": "rev-1"}},
+			detail: map[string]any{"tool": "echo", "tool_offered": true, "mode": "read", "outcome": "ok", "policy": "allow", "policyRevision": "rev-1"}},
 		{name: "denying rules", o: options{policy: decided{policy.Decision{Effect: policy.Deny, Reason: "No.", Rules: []string{"A", "B"}, Revision: "rev-2"}}}, caller: alice(), tool: "fake__echo", args: `{}`, allowed: false,
-			detail: map[string]any{"tool": "echo", "mode": "read", "outcome": "denied_policy", "policy": "deny", "policyRules": []any{"A", "B"}, "policyRevision": "rev-2"}},
+			detail: map[string]any{"tool": "echo", "tool_offered": true, "mode": "read", "outcome": "denied_policy", "policy": "deny", "policyRules": []any{"A", "B"}, "policyRevision": "rev-2"}},
 		{name: "rules asking approval of a plan", o: options{policy: decided{policy.Decision{Effect: policy.RequireApproval, Rules: []string{"Held"}, Revision: "rev-3"}}}, caller: proposing(writer()), tool: "fake__post", args: `{}`, allowed: true,
-			detail: map[string]any{"tool": "post", "mode": "write", "outcome": "proposed", "policy": "require_approval", "policyRules": []any{"Held"}, "policyRevision": "rev-3", "plan": plans.StoredID("h-1")}},
+			detail: map[string]any{"tool": "post", "tool_offered": true, "mode": "write", "outcome": "proposed", "policy": "require_approval", "policyRules": []any{"Held"}, "policyRevision": "rev-3", "plan": plans.StoredID("h-1")}},
 		{name: "rules denying a plan", o: options{policy: decided{policy.Decision{Effect: policy.Deny, Reason: "No.", Rules: []string{"Never"}, Revision: "rev-4"}}}, caller: proposing(writer()), tool: "fake__post", args: `{}`, allowed: false,
-			detail: map[string]any{"tool": "post", "mode": "write", "outcome": "denied_policy", "policy": "deny", "policyRules": []any{"Never"}, "policyRevision": "rev-4"}},
+			detail: map[string]any{"tool": "post", "tool_offered": true, "mode": "write", "outcome": "denied_policy", "policy": "deny", "policyRules": []any{"Never"}, "policyRevision": "rev-4"}},
 		{name: "read held for approval", o: options{policy: decidedAt{policy.PhaseRead: {Effect: policy.RequireApproval, Rules: []string{"Held reads"}, Revision: "rev-5"}}}, caller: proposing(writer()), tool: "fake__echo", args: `{}`, allowed: true,
-			detail: map[string]any{"tool": "echo", "mode": "write", "outcome": "proposed", "policy": "require_approval", "policyRules": []any{"Held reads"}, "policyRevision": "rev-5", "plan": plans.StoredID("h-1")}},
+			detail: map[string]any{"tool": "echo", "tool_offered": true, "mode": "write", "outcome": "proposed", "policy": "require_approval", "policyRules": []any{"Held reads"}, "policyRevision": "rev-5", "plan": plans.StoredID("h-1")}},
 		{name: "denied_policy", o: options{policy: denyAll{&seen}}, caller: alice(), tool: "fake__echo", args: `{}`, allowed: false,
-			detail: map[string]any{"tool": "echo", "mode": "read", "outcome": "denied_policy", "policy": "deny"}},
+			detail: map[string]any{"tool": "echo", "tool_offered": true, "mode": "read", "outcome": "denied_policy", "policy": "deny"}},
 		{name: "not_connected", o: options{tokens: connectorstest.StaticToken("")}, caller: alice(), tool: "fake__echo", args: `{}`, allowed: true,
 			detail: map[string]any{"tool": "echo", "outcome": "not_connected"}},
 		{name: "upstream_error", o: options{forwarder: &failingCall{err: client.ErrUpstream}}, caller: alice(), tool: "fake__echo", args: `{}`, allowed: true,
-			detail: map[string]any{"tool": "echo", "mode": "read", "outcome": "upstream_error", "policy": "allow"}},
+			detail: map[string]any{"tool": "echo", "tool_offered": true, "mode": "read", "outcome": "upstream_error", "policy": "allow"}},
 		{name: "timeout", o: options{forwarder: &failingCall{err: client.ErrTimeout}}, caller: alice(), tool: "fake__echo", args: `{}`, allowed: true,
-			detail: map[string]any{"tool": "echo", "mode": "read", "outcome": "timeout", "policy": "allow"}},
+			detail: map[string]any{"tool": "echo", "tool_offered": true, "mode": "read", "outcome": "timeout", "policy": "allow"}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -164,6 +165,66 @@ func TestEachOutcomeWritesOneRow(t *testing.T) {
 			}
 			if !reflect.DeepEqual(got, want) {
 				t.Errorf("detail\n got %v\nwant %v", got, want)
+			}
+		})
+	}
+}
+
+// The row says whether the tool is one the connector offers: an agent can
+// ask for any name, so a name on a row is only a tool's when it does. The
+// key is left out, not false, for every other call.
+func TestARowSaysWhetherTheToolIsOffered(t *testing.T) {
+	t.Parallel()
+	bob := alice()
+	bob.Principal = authz.Principal{ID: "bob", Groups: []string{"support"}}
+	for _, tc := range []struct {
+		name    string
+		o       options
+		caller  connectors.Caller
+		tool    string
+		off     bool // the admin turned echo off
+		page    bool // a page of Tapas reads, in place of an agent's call
+		outcome string
+		offered bool
+	}{
+		{name: "a listed tool that succeeds", tool: "fake__echo", outcome: "ok", offered: true},
+		{name: "a listed tool that fails", o: options{forwarder: &failingCall{err: client.ErrUpstream}}, tool: "fake__echo", outcome: "upstream_error", offered: true},
+		{name: "a listed tool the policy refuses", o: options{policy: decided{policy.Decision{Effect: policy.Deny}}}, tool: "fake__echo", outcome: "denied_policy", offered: true},
+		{name: "a listed write tool a page may not read", caller: aliceOnHome(), tool: "fake__post", page: true, outcome: "denied_authz", offered: true},
+		{name: "a name the connector does not list", tool: "fake__jane_doe_salary", outcome: "denied_authz"},
+		{name: "a name on no connector", tool: "nosuch__echo", outcome: "denied_authz"},
+		{name: "a tool that is off", tool: "fake__echo", off: true, outcome: "denied_authz"},
+		{name: "a person the connector is not for", caller: bob, tool: "fake__echo", outcome: "denied_authz"},
+		{name: "a person not connected", o: options{tokens: connectorstest.StaticToken("")}, tool: "fake__echo", outcome: "not_connected"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			f := newFixture(t, tc.o)
+			if tc.off {
+				if _, err := f.reg.Update(ctx, admin, f.conn.ID, registry.Input{
+					Slug: "fake", Name: "Fake", URL: f.fake.URL, Enabled: true, Rev: f.conn.Rev,
+					AllowedGroups: []string{"sales"}, ToolModes: map[string]connectors.ToolMode{"echo": connectors.ToolOff},
+				}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			c := tc.caller
+			if c.Principal.ID == "" {
+				c = alice()
+			}
+			if tc.page {
+				f.b.Read(ctx, c, tc.tool, json.RawMessage(`{}`))
+			} else {
+				call(t, f, c, tc.tool, `{}`)
+			}
+			rows := callRows(t, f.db)
+			var d map[string]any
+			if len(rows) != 1 || json.Unmarshal(rows[0].Detail, &d) != nil || d["outcome"] != tc.outcome {
+				t.Fatalf("rows %+v, want one with outcome %s", rows, tc.outcome)
+			}
+			got, there := d["tool_offered"]
+			if there != tc.offered || there && got != true {
+				t.Errorf("tool_offered = %v (there: %v), want it true or left out: %v", got, there, tc.offered)
 			}
 		})
 	}
@@ -237,7 +298,8 @@ func TestAPlanNotStoredIsNotAuditedAsProposed(t *testing.T) {
 }
 
 // An interactive call's audit detail is byte for byte what it was before
-// jobs could make calls: no job, run, jobPolicy or jobPolicyRules (golden).
+// jobs could make calls, but for tool_offered: no job, run, jobPolicy or
+// jobPolicyRules (golden).
 func TestAnInteractiveCallsAuditDetailIsUnchanged(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
@@ -245,9 +307,9 @@ func TestAnInteractiveCallsAuditDetailIsUnchanged(t *testing.T) {
 		o    options
 		want string
 	}{
-		{name: "an allowed read", want: `{"tool":"echo","mode":"read","outcome":"ok","agent":"","client":"claude-code","policy":"allow","ms":412}`},
+		{name: "an allowed read", want: `{"tool":"echo","tool_offered":true,"mode":"read","outcome":"ok","agent":"","client":"claude-code","policy":"allow","ms":412}`},
 		{name: "a read the rules deny", o: options{policy: decided{policy.Decision{Effect: policy.Deny, Reason: "No.", Rules: []string{"A"}, Revision: "rev-2"}}},
-			want: `{"tool":"echo","mode":"read","outcome":"denied_policy","agent":"","client":"claude-code","policy":"deny","policyRules":["A"],"policyRevision":"rev-2","ms":412}`},
+			want: `{"tool":"echo","tool_offered":true,"mode":"read","outcome":"denied_policy","agent":"","client":"claude-code","policy":"deny","policyRules":["A"],"policyRevision":"rev-2","ms":412}`},
 		{name: "a read of a person not connected", o: options{tokens: connectorstest.StaticToken("")},
 			want: `{"tool":"echo","mode":"","outcome":"not_connected","agent":"","client":"claude-code","policy":"","ms":412}`},
 	} {

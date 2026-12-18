@@ -97,11 +97,16 @@ func (f fixture) read(query url.Values) page {
 
 func wantProblem(t *testing.T, w *httptest.ResponseRecorder, status int, code reasons.MessageCode) {
 	t.Helper()
+	wantProblemTitle(t, w, status, reasons.Msg(code))
+}
+
+func wantProblemTitle(t *testing.T, w *httptest.ResponseRecorder, status int, title string) {
+	t.Helper()
 	if w.Code != status {
 		t.Fatalf("status %d %s, want %d", w.Code, w.Body, status)
 	}
-	if got := apitest.Decode[apitest.Problem](t, w).Title; got != reasons.Msg(code) {
-		t.Fatalf("title %q, want %q", got, reasons.Msg(code))
+	if got := apitest.Decode[apitest.Problem](t, w).Title; got != title {
+		t.Fatalf("title %q, want %q", got, title)
 	}
 }
 
@@ -633,21 +638,86 @@ func TestAuditPageLeavesTheAdminAuditLogAsItWas(t *testing.T) {
 	}
 }
 
-// The actions a decided plan is recorded with have capitals, unlike every
-// other.
+// What a row's detail gives an item: how it ended, the tool of a connector
+// call, and a number. The rest of the detail is never shown, nor the name
+// of a tool the connector does not offer.
+func TestAuditEventItemsShowWhatTheFormatTakesFromADetail(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, true)
+	keys := []string{"outcome", "operation", "count", "bytes"}
+	for i, tc := range []struct {
+		name, action, kind, detail string
+		want                       map[string]any
+	}{
+		{"a call of an offered tool", "connector.call", "connector",
+			`{"tool":"notion-search","tool_offered":true,"mode":"read","outcome":"ok","client":"MARKER","policy":"allow","ms":412}`,
+			map[string]any{"outcome": "ok", "operation": "notion-search"}},
+		{"a call of a name the connector does not offer", "connector.call", "connector",
+			`{"tool":"MARKER","mode":"write","outcome":"denied_authz","client":"claude-code","policy":"","ms":4}`,
+			map[string]any{"outcome": "denied_authz"}},
+		{"a call from before rows said whether a tool is offered", "connector.call", "connector",
+			`{"tool":"MARKER","mode":"read","outcome":"ok"}`, map[string]any{"outcome": "ok"}},
+		{"a file", "file.read", "file", `{"bytes":512}`, map[string]any{"bytes": 512.0}},
+		{"an empty file", "file.save", "file", `{"bytes":0}`, map[string]any{"bytes": 0.0}},
+		{"a number of things", "secret.delete_all", "secret", `{"count":3}`, map[string]any{"count": 3.0}},
+		{"a failed plan", "ActionFailed", "app", `{"error":"MARKER","summary":"MARKER"}`, map[string]any{}},
+		{"an action with nothing more to say", "app.create", "app", `{"outcome":"ok","count":1}`, map[string]any{}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			at := t0.Add(time.Duration(i) * time.Second)
+			f.append(store.AuditEvent{ID: fmt.Sprintf("d%d", i), At: at, Actor: "alice", Via: "session", Action: tc.action,
+				ObjectKind: tc.kind, Allowed: true, Detail: json.RawMessage(tc.detail)})
+			items := f.read(url.Values{"limit": {"1"}, "to": {at.Add(time.Second).Format(time.RFC3339)}}).Items
+			if len(items) != 1 {
+				t.Fatalf("items %v, want one", items)
+			}
+			got := map[string]any{}
+			for _, k := range keys {
+				if v, ok := items[0][k]; ok {
+					got[k] = v
+				}
+			}
+			if !reflect.DeepEqual(got, tc.want) {
+				t.Errorf("got %v, want %v", got, tc.want)
+			}
+			if strings.Contains(fmt.Sprint(items[0]), "MARKER") {
+				t.Errorf("the item shows the rest of the detail: %v", items[0])
+			}
+		})
+	}
+}
+
+// A decided plan has the format's name for its action, in an item and in
+// the filter; its row, and what GET /api/admin/audit answers, keep the name
+// it was stored with, which the filter refuses.
 func TestAuditEventsFilterByTheActionOfADecidedPlan(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, true)
-	actions := []string{"ActionApplied", "ActionRejected", "ActionFailed"}
-	for _, a := range actions {
-		f.append(store.AuditEvent{ID: "row-" + a, At: t0, Actor: "alice", Via: "session", Action: a, ObjectKind: "plan", Allowed: true})
+	plans := []struct{ stored, name string }{
+		{"ActionApplied", "plan.applied"}, {"ActionRejected", "plan.rejected"}, {"ActionFailed", "plan.failed"},
 	}
-	for _, a := range actions {
-		t.Run(a, func(t *testing.T) {
-			if got := f.read(url.Values{"action": {a}}).ids(); !slices.Equal(got, []string{"row-" + a}) {
-				t.Errorf("ids %v, want the row of %s", got, a)
+	for _, p := range plans {
+		f.append(store.AuditEvent{ID: "row-" + p.stored, At: t0, Actor: "alice", Via: "session", Action: p.stored, ObjectKind: "plan", Allowed: true})
+	}
+	for _, p := range plans {
+		t.Run(p.name, func(t *testing.T) {
+			got := f.read(url.Values{"action": {p.name}})
+			if !slices.Equal(got.ids(), []string{"row-" + p.stored}) || got.Items[0]["action"] != p.name {
+				t.Errorf("items %v, want the row of %s, named %s", got.Items, p.stored, p.name)
 			}
+			wantProblemTitle(t, f.Do(http.MethodGet, eventsRoute+"?action="+p.stored, "", f.admin),
+				http.StatusUnprocessableEntity, reasons.Msg(reasons.MsgAuditFilterInvalid, "action"))
 		})
+	}
+	stored := []string{}
+	for _, it := range apitest.Decode[page](t, f.Do(http.MethodGet, adminRoute+"?limit=1000", "", f.admin)).Items {
+		if it["objectKind"] == "plan" {
+			stored = append(stored, it["action"].(string))
+		}
+	}
+	slices.Sort(stored)
+	if want := []string{"ActionApplied", "ActionFailed", "ActionRejected"}; !slices.Equal(stored, want) {
+		t.Errorf("the admin audit log has %v, want %v", stored, want)
 	}
 }
 

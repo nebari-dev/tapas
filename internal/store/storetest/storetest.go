@@ -119,6 +119,8 @@ func Config(t testing.TB) store.Config {
 var configs sync.Map // *store.Store -> store.Config
 
 // Open opens (without migrating) a store on cfg and closes it with the test.
+// Then it checks the audit actions the test wrote (checkActions): with the
+// store closed the check's connection is not one more on the server.
 func Open(t testing.TB, cfg store.Config) *store.Store {
 	t.Helper()
 	s, err := store.Open(context.Background(), cfg)
@@ -126,7 +128,7 @@ func Open(t testing.TB, cfg store.Config) *store.Store {
 		t.Fatal(err)
 	}
 	configs.Store(s, cfg)
-	t.Cleanup(func() { configs.Delete(s); _ = s.Close() })
+	t.Cleanup(func() { configs.Delete(s); _ = s.Close(); checkActions(t, cfg) })
 	return s
 }
 

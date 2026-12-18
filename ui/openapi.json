@@ -1052,6 +1052,7 @@
         "additionalProperties": false,
         "properties": {
           "action": {
+            "description": "Its name in the audit event format: plan.applied, plan.rejected or plan.failed for a decided plan",
             "type": "string"
           },
           "actor": {
@@ -1065,11 +1066,29 @@
             "format": "date-time",
             "type": "string"
           },
+          "bytes": {
+            "description": "How many bytes it was about",
+            "format": "int64",
+            "type": "integer"
+          },
+          "count": {
+            "description": "How many things it was about",
+            "format": "int64",
+            "type": "integer"
+          },
           "id": {
             "type": "string"
           },
           "object": {
             "$ref": "#/components/schemas/AuditObject"
+          },
+          "operation": {
+            "description": "For a connector call, the tool that was called; absent when the connector does not offer it, and for calls recorded before Tapas noted that",
+            "type": "string"
+          },
+          "outcome": {
+            "description": "How it ended, as a fixed word such as ok",
+            "type": "string"
           },
           "result": {
             "enum": [
