@@ -85,7 +85,7 @@ describe('Installing a shared workflow', () => {
     await userEvent.type(region, 'apac')
     // The author's schedule is shown as a suggestion the installer can change.
     const when = screen.getByRole('region', { name: 'When it runs' })
-    expect(within(when).getByText(/The publisher runs it/)).toBeTruthy()
+    expect(within(when).getByText('The publisher\'s schedule: At 08:00 AM, only on Monday (Europe/London). Pick your own; it starts paused until you resume it.')).toBeTruthy()
     const install = screen.getByRole('button', { name: 'Install version 2' })
     // Required inputs must be filled first.
     await userEvent.clear(within(inputs).getByLabelText('Recipient'))
