@@ -62,6 +62,29 @@ func TestModeOfAToolMissingFromTheMapIsWrite(t *testing.T) {
 	}
 }
 
+// An agent's call takes a tool the admin never set from the connector's
+// readOnlyHint; a mode the admin set, or a stored one Tapas does not know,
+// wins over it (openteams-ai/powershift#12).
+func TestAgentModeOfFollowsTheConnectorOnlyForAnUnsetTool(t *testing.T) {
+	modes := map[string]connectors.ToolMode{"echo": connectors.ToolRead, "post": connectors.ToolWrite, "drop": connectors.ToolOff, "odd": "maybe"}
+	for _, c := range []struct {
+		tool     string
+		readOnly bool
+		want     connectors.ToolMode
+	}{
+		{"get_me", true, connectors.ToolRead},
+		{"get_me", false, connectors.ToolWrite},
+		{"echo", false, connectors.ToolRead},
+		{"post", true, connectors.ToolWrite},
+		{"drop", true, connectors.ToolOff},
+		{"odd", true, connectors.ToolWrite},
+	} {
+		if got := connectors.AgentModeOf(modes, c.tool, c.readOnly); got != c.want {
+			t.Errorf("AgentModeOf(%q, %v) = %q, want %q", c.tool, c.readOnly, got, c.want)
+		}
+	}
+}
+
 func TestCheckURL(t *testing.T) {
 	internal := []string{"mcp.tapas.svc", "Slack-MCP.Example.org"}
 	for raw, ok := range map[string]bool{

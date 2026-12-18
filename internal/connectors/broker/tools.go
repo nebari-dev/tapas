@@ -101,10 +101,14 @@ func (b *Broker) toolsOf(ctx context.Context, caller connectors.Caller, conn con
 }
 
 // offered is t as Tapas offers it, or nil when it is off, its joined name
-// is too long, or keep is set and does not keep it. A job's write (keep
+// is too long, or keep is set and does not keep it. An agent (keep nil) is
+// offered t in the mode its call resolves to (connectors.AgentModeOf). A job's write (keep
 // set) runs under the job's approved plan, so it is not said to propose.
 func offered(conn connectors.Connector, t *sdk.Tool, keep keepFunc) *sdk.Tool {
 	mode := connectors.ModeOf(conn.ToolModes, t.Name)
+	if keep == nil {
+		mode = connectors.AgentModeOf(conn.ToolModes, t.Name, readOnly(t))
+	}
 	if mode == connectors.ToolOff {
 		return nil
 	}

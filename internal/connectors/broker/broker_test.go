@@ -599,3 +599,39 @@ func TestACallUsesTheCallersOwnConnection(t *testing.T) {
 		}
 	}
 }
+
+// A tool the admin never set runs at once for an agent when the connector
+// says it only reads, as GitHub's get_me on a connector enabled before the
+// catalogue named it (openteams-ai/powershift#12). One the admin set to
+// write still becomes a plan.
+func TestAnUnsetToolThatOnlyReadsRunsAtOnce(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, options{})
+	f.fake.AddTool("get_me", false)
+	f.fake.AddTool("whoami", false)
+	in := registry.Input{
+		Slug: "fake", Name: "Fake", URL: f.fake.URL, Enabled: true, Rev: f.conn.Rev,
+		AllowedGroups: []string{"sales"}, ToolModes: map[string]connectors.ToolMode{"echo": connectors.ToolRead, "whoami": connectors.ToolWrite},
+	}
+	if _, err := f.reg.Update(ctx, admin, f.conn.ID, in); err != nil {
+		t.Fatal(err)
+	}
+	tools := names(f.b.Tools(ctx, alice()))
+	if me := tools["fake__get_me"]; me == nil || !me.Annotations.ReadOnlyHint || strings.Contains(me.Description, "Proposes the change only") {
+		t.Fatalf("get_me offered as %+v", me)
+	}
+	if who := tools["fake__whoami"]; who == nil || who.Annotations.ReadOnlyHint {
+		t.Fatalf("whoami offered as %+v", who)
+	}
+	if res := call(t, f, alice(), "fake__get_me", `{"x":1}`); res.IsError || text(t, res) != `{"x":1}` {
+		t.Fatalf("get_me %+v", res)
+	}
+	c := proposing(writer())
+	c.Propose = planWith(f)
+	if res := call(t, f, c, "fake__whoami", `{}`); res.IsError || !strings.Contains(text(t, res), "awaiting_approval") {
+		t.Fatalf("whoami %+v", res)
+	}
+	if calls := f.fake.Calls(); len(calls) != 1 || calls[0].Tool != "get_me" {
+		t.Fatalf("calls %+v", calls)
+	}
+}

@@ -104,7 +104,7 @@ func (a *CallAction) Plan(ctx context.Context, p actions.Proposal) (actions.Plan
 			Params: map[string]string{argumentsParam: args.String(), connectorParam: c.conn.ID, urlParam: c.conn.URL, agentParam: string(agent)},
 		},
 		TargetName: c.conn.Name, Summary: c.conn.Name + ": " + c.tool, Changes: changes,
-		Destructive: destructive(c.mode, c.listed),
+		Destructive: destructive(c.listed),
 	}, nil
 }
 
@@ -163,20 +163,26 @@ func (a *CallAction) newCall(ctx context.Context, ph phase, p actions.Proposal) 
 	}
 }
 
-// destructive reads t's hints as the MCP spec defines them, with the
-// admin's mode first: a tool set to write is never taken as read-only on
-// the connector's word, so only an explicit destructiveHint false clears it.
-// The hints come from the connector, so a missing one errs towards asking
-// again.
-func destructive(mode connectors.ToolMode, t *sdk.Tool) bool {
+// destructive reads t's hints as the MCP spec defines them: a tool that
+// says it only reads changes nothing, so nothing is left to undo, and
+// destructiveHint means something only for one that does not. The card
+// says so and nothing more: a tool the admin set to write still waits for
+// approval (openteams-ai/powershift#12). A missing hint errs towards
+// "can't be undone".
+func destructive(t *sdk.Tool) bool {
 	a := t.Annotations
 	if a == nil {
 		return true
 	}
-	if mode == connectors.ToolRead && a.ReadOnlyHint {
+	if a.ReadOnlyHint {
 		return false
 	}
 	return a.DestructiveHint == nil || *a.DestructiveHint
+}
+
+// readOnly is t's readOnlyHint, false when it has none.
+func readOnly(t *sdk.Tool) bool {
+	return t.Annotations != nil && t.Annotations.ReadOnlyHint
 }
 
 // changesOf is one change per top-level field of the object args, its value
