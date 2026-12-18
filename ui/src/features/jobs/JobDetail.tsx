@@ -26,7 +26,6 @@ import { NextRun } from './JobsList'
 import { isRunning, useDeleteJob, useEngines, useJob, useJobActions, useRemoveJobConnectors, useRunJob, useSetJobEnv, useSetJobSize } from './queries'
 import { RunLog } from './RunLog'
 import type { SizeChoice } from '../../lib/sizes'
-import { PublishJob } from '../workflows/PublishJob'
 
 const basename = (p: string) => p.split('/').pop() ?? p
 // Engines whose HTML output is the executed notebook.
@@ -338,7 +337,6 @@ export function JobDetail() {
               <Pencil size={16} aria-hidden="true" />
               Edit
             </Link>
-            <PublishJob job={job} />
             <Button ref={deleteBtn} variant="ghost" icon={Trash2} onClick={() => setConfirmDelete(true)}>
               Delete
             </Button>

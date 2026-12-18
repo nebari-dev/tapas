@@ -89,24 +89,6 @@ export interface InstallBody {
   inputs: Record<string, string>
 }
 
-/** What publishing a job would send: the files that go out, the paths left out, and files refused as credentials. */
-export interface PublishPreview {
-  files: BundleFile[]
-  left: string[]
-  refused?: string[]
-}
-
-export interface PublishBody {
-  description: string
-  notes: string
-}
-
-/** The workflow after publishing, and the version just made. */
-export interface Published {
-  workflow: Workflow
-  version: VersionSummary
-}
-
 async function call<T>(method: 'GET' | 'POST' | 'PUT' | 'DELETE', url: string, body?: unknown): Promise<T> {
   const opts = { url, throwOnError: true as const, ...(body === undefined ? {} : { body, headers: { 'Content-Type': 'application/json' } }) }
   const res =
@@ -121,6 +103,4 @@ export const workflowsApi = {
   get: (id: string) => call<WorkflowDetail>('GET', `/api/workflows/${enc(id)}`),
   version: (id: string, version: number) => call<WorkflowVersion>('GET', `/api/workflows/${enc(id)}/versions/${version}`),
   install: (id: string, body: InstallBody) => call<Installed>('POST', `/api/workflows/${enc(id)}/install`, body),
-  publishPreview: (job: string) => call<PublishPreview>('GET', `/api/jobs/${enc(job)}/publish-preview`),
-  publish: (job: string, body: PublishBody) => call<Published>('POST', `/api/jobs/${enc(job)}/publish`, body),
 }

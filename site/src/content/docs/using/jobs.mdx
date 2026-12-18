@@ -126,8 +126,6 @@ When your admin has set up notifications, a failed run sends a notice to the rec
 
 When your admin has turned sharing on (`workflows.enabled`), colleagues can publish workflows and you can install your own copy of one. A published version is a bundle of files (its `SKILL.md`, its scripts and assets, its `pixi.toml` and `pixi.lock`, and a `workflow.yaml` that says what runs) kept in a container registry and pinned by its digest, so a version never changes after it is published.
 
-**Publish.** On a workflow's page, choose **Publish**. Before you confirm, Tapas shows every file that goes out, as it is now, and the paths it leaves out (`.git`, files your `.gitignore` ignores, and the `exclude` list under `[tool.nebi.bundle]` in `pixi.toml`). Notebooks go out without their outputs. A version never holds the workflow's secrets, variables, outputs or connector approvals. A folder with files that look like credentials (such as `.env` or a private key) is refused: move them out or exclude them, then publish. Say what the workflow does and what changed, and confirm: the page says which version it became. Publishing the same files again makes no new version. Everyone who can make workflows can read a published version, files included, so publish nothing you would not show them.
-
 **Install.** On **Workflows**, choose **Shared workflows**, then **Review and install** on one. Before you install, the page shows:
 
 - every file the version brings, each opened in place to read it, and the digest it is pinned to;
