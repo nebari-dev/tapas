@@ -25,6 +25,7 @@ import (
 	"github.com/nebari-dev/javo/internal/model"
 	"github.com/nebari-dev/javo/internal/reasons"
 	"github.com/nebari-dev/javo/internal/store"
+	"github.com/nebari-dev/javo/internal/workflow/oci"
 )
 
 // Workflow is one published workflow in the catalogue. Name is the
@@ -62,32 +63,22 @@ type Catalogue interface {
 	Get(ctx context.Context, id string) (Workflow, error)
 }
 
-// Ref is a pushed bundle.
-type Ref struct{ Repository, Digest, Tag string }
-
-// Bundles pushes and pulls workflow bundles in the registry configured for
-// workflows.
+// Bundles pushes workflow bundles to the registry configured for
+// workflows: what the routes use of oci.Client.
 type Bundles interface {
-	// Publish pushes the files of fsys, chosen and laid out as Nebi
-	// does, as a bundle in the repository repo.
-	Publish(ctx context.Context, repo string, fsys fs.FS) (Ref, error)
-}
-
-// Contents is what a workflow folder says about itself.
-type Contents struct {
-	// Name and Description are SKILL.md's.
-	Name, Description string
+	// Publish pushes the files of src, chosen as nebi publish chooses
+	// them, as a bundle in the repository repo; the same files again
+	// answer the version already there.
+	Publish(ctx context.Context, repo string, src fs.FS) (oci.Manifest, error)
 }
 
 // Options are the platform's: workflows.enabled and what serves the
-// catalogue, the registry and the folder check. A nil Catalogue or
-// Bundles answers 503 on the routes that need it.
+// catalogue and the registry. A nil Catalogue or Bundles answers 503 on
+// the routes that need it.
 type Options struct {
 	Enabled   bool
 	Catalogue Catalogue
 	Bundles   Bundles
-	// Read checks a workflow folder and says what it holds.
-	Read func(fs.FS) (Contents, error)
 }
 
 // API serves the workflow routes.

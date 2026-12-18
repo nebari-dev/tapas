@@ -1,23 +1,22 @@
-// Package workflowstest has in-memory stand-ins for the registry and the
-// catalogue the workflow routes use, until the OCI layer and the store's
-// catalogue land (#319, parts A and B).
+// Package workflowstest has an in-memory registry for the workflow routes'
+// tests, and a stand-in for the catalogue until the store's lands (#319,
+// part A).
 package workflowstest
 
 import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
-	"errors"
 	"io/fs"
 	"sort"
 	"strconv"
-	"strings"
 	"sync"
 	"time"
 
 	"github.com/nebari-dev/javo/internal/gateway/workflows"
 	"github.com/nebari-dev/javo/internal/model"
 	"github.com/nebari-dev/javo/internal/store"
+	"github.com/nebari-dev/javo/internal/workflow/oci"
 )
 
 // Registry keeps pushed bundles in memory: each is its files by path.
@@ -30,7 +29,7 @@ func NewRegistry() *Registry { return &Registry{bundles: map[string]map[string]s
 
 // Publish reads every file of fsys, as a push does, and keeps them under a
 // digest of their paths and contents.
-func (r *Registry) Publish(_ context.Context, repo string, fsys fs.FS) (workflows.Ref, error) {
+func (r *Registry) Publish(_ context.Context, repo string, fsys fs.FS) (oci.Manifest, error) {
 	files := map[string]string{}
 	err := fs.WalkDir(fsys, ".", func(p string, d fs.DirEntry, err error) error {
 		if err != nil || d.IsDir() {
@@ -41,7 +40,7 @@ func (r *Registry) Publish(_ context.Context, repo string, fsys fs.FS) (workflow
 		return err
 	})
 	if err != nil {
-		return workflows.Ref{}, err
+		return oci.Manifest{}, err
 	}
 	paths := make([]string, 0, len(files))
 	for p := range files {
@@ -53,11 +52,11 @@ func (r *Registry) Publish(_ context.Context, repo string, fsys fs.FS) (workflow
 		h.Write([]byte(p + "\x00" + strconv.Itoa(len(files[p])) + "\x00" + files[p]))
 	}
 	sum := hex.EncodeToString(h.Sum(nil))
-	ref := workflows.Ref{Repository: "registry.example.com/workflows/" + repo, Digest: "sha256:" + sum, Tag: "sha-" + sum[:12]}
+	ref := oci.Ref{Repository: "registry.example.com/workflows/" + repo, Digest: "sha256:" + sum, Tag: "sha-" + sum[:12]}
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	r.bundles[ref.Repository+"@"+ref.Digest] = files
-	return ref, nil
+	r.bundles[ref.String()] = files
+	return oci.Manifest{Ref: ref}, nil
 }
 
 // Pushed is the files of the bundle repo@digest; nil when none was pushed.
@@ -126,32 +125,4 @@ func (c *Catalogue) Versions(id string) []workflows.Version {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	return append([]workflows.Version(nil), c.versions[id]...)
-}
-
-// Read is a stand-in for the folder check (part A): SKILL.md's front
-// matter gives the name and description, and workflow.yaml, pixi.toml and
-// pixi.lock must be there.
-func Read(fsys fs.FS) (workflows.Contents, error) {
-	for _, p := range []string{"workflow.yaml", "pixi.toml", "pixi.lock"} {
-		if _, err := fs.Stat(fsys, p); err != nil {
-			return workflows.Contents{}, errors.New("the folder has no " + p)
-		}
-	}
-	skill, err := fs.ReadFile(fsys, "SKILL.md")
-	if err != nil {
-		return workflows.Contents{}, errors.New("the folder has no SKILL.md")
-	}
-	var out workflows.Contents
-	for _, line := range strings.Split(string(skill), "\n") {
-		if v, ok := strings.CutPrefix(line, "name: "); ok {
-			out.Name = v
-		}
-		if v, ok := strings.CutPrefix(line, "description: "); ok {
-			out.Description = v
-		}
-	}
-	if out.Name == "" {
-		return workflows.Contents{}, errors.New("SKILL.md has no name")
-	}
-	return out, nil
 }
