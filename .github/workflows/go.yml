@@ -162,8 +162,8 @@ jobs:
       - *setup-go
       - *week
       - *restore
-      # The envtest binaries (kube-apiserver, etcd) and restic: saved from
-      # main only (one shard), read by every ref.
+      # The envtest binaries (kube-apiserver, etcd), restic and nebi: saved
+      # from main only (one shard), read by every ref.
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         id: test-bins
         with:
@@ -171,7 +171,8 @@ jobs:
             bin/k8s
             bin/setup-envtest
             bin/restic
-          key: test-bins-${{ runner.os }}-${{ hashFiles('Makefile', 'scripts/build/fetch-restic.sh') }}
+            bin/nebi
+          key: test-bins-${{ runner.os }}-${{ hashFiles('Makefile', 'scripts/build/fetch-restic.sh', 'scripts/build/fetch-nebi.sh') }}
       # go vet runs in its own job (all of its checks), so go test skips
       # its subset here.
       - name: Test
@@ -180,10 +181,12 @@ jobs:
           SHARD: ${{ matrix.shard }}
           OF: ${{ matrix.of }}
         run: |
-          # The key names fetch-restic.sh's hash, so a cached restic is current.
+          # The key names the fetch scripts' hashes, so a cached restic or nebi is current.
           [ -x "$PWD/bin/restic" ] || make "$PWD/bin/restic"
+          [ -x "$PWD/bin/nebi" ] || make "$PWD/bin/nebi"
           export KUBEBUILDER_ASSETS="$(make -s envtest-path)"
           export JAVO_TEST_RESTIC="$PWD/bin/restic"
+          export JAVO_TEST_NEBI="$PWD/bin/nebi"
           if [ "$DB" = postgres ]; then
             scripts/test/postgres-test.sh env JAVO_TEST_DB=postgres scripts/test/shard.sh "$SHARD" "$OF" $(make -s db-packages) -- -vet=off
           else
