@@ -20,6 +20,7 @@ Usage:
   javo [command]
 
 Available Commands:
+  audit           Work with audit events that export did not send
   backup          Backups in the S3-compatible bucket: database copies and home folders
   clear-execstack Clear the executable-stack request of the shared libraries under DIR (used by the environment install step)
   completion      Generate the autocompletion script for the specified shell
@@ -43,6 +44,110 @@ Flags:
   -h, --help   help for javo
 
 Use "javo [command] --help" for more information about a command.
+```
+
+## javo audit
+
+```text
+Work with audit events that export did not send
+
+Usage:
+  javo audit [command]
+
+Available Commands:
+  set-aside   List, retry or discard the audit events export set aside
+
+Flags:
+      --database-dsn-file string   file holding the Postgres connection string
+      --database-engine string     database engine: sqlite or postgres (default "sqlite")
+      --database-path string       SQLite database file (default "/var/lib/javo/javo.db")
+  -h, --help                       help for audit
+
+Use "javo audit [command] --help" for more information about a command.
+```
+
+## javo audit set-aside
+
+```text
+List, retry or discard the audit events export set aside
+
+Usage:
+  javo audit set-aside [command]
+
+Available Commands:
+  discard     Mark set-aside events, or old waiting events, not for export
+  list        List the audit events export set aside, the first set aside first
+  retry       Make set-aside events wait again, so export sends them
+
+Flags:
+  -h, --help   help for set-aside
+
+Global Flags:
+      --database-dsn-file string   file holding the Postgres connection string
+      --database-engine string     database engine: sqlite or postgres (default "sqlite")
+      --database-path string       SQLite database file (default "/var/lib/javo/javo.db")
+
+Use "javo audit set-aside [command] --help" for more information about a command.
+```
+
+## javo audit set-aside discard
+
+```text
+Marks each named set-aside event (or all of them with --all) not for export, which clears the alert. The events stay in Tapas's database and on the Audit page; they are never sent. An ID that is not set aside is reported and the exit code is non-zero; the others are still done.
+
+--waiting-before takes no ID: it says how many waiting events are older than the time (RFC 3339, with a zone, such as 2026-01-01T00:00:00Z, and not in the future), asks to confirm, and marks them not for export. Use it for a backlog the audit log will no longer take, such as before turning export on after a long time.
+
+Without --yes it asks to confirm. Each discard is itself audited.
+
+Usage:
+  javo audit set-aside discard <id>... | --all | --waiting-before <RFC 3339 time> [flags]
+
+Flags:
+      --all                     discard every set-aside event
+  -h, --help                    help for discard
+      --waiting-before string   discard the waiting events older than this RFC 3339 time (with a zone, not in the future) instead of set-aside ones
+      --yes                     do not ask to confirm
+
+Global Flags:
+      --database-dsn-file string   file holding the Postgres connection string
+      --database-engine string     database engine: sqlite or postgres (default "sqlite")
+      --database-path string       SQLite database file (default "/var/lib/javo/javo.db")
+```
+
+## javo audit set-aside list
+
+```text
+Lists the events export set aside: the audit log refused them for good, or they broke a rule of the audit event format. Each shows its ID, its own time (EVENT TIME), its action, when it was set aside and why (the status or the rule's name). They are shown in the order they were set aside, the first set aside first, not by event time; at most 1000 are shown. --output json prints them as a JSON list for scripts. It shows nothing when export is off and nothing was set aside.
+
+Usage:
+  javo audit set-aside list [--output table|json] [flags]
+
+Flags:
+  -h, --help            help for list
+  -o, --output string   table or json (default "table")
+
+Global Flags:
+      --database-dsn-file string   file holding the Postgres connection string
+      --database-engine string     database engine: sqlite or postgres (default "sqlite")
+      --database-path string       SQLite database file (default "/var/lib/javo/javo.db")
+```
+
+## javo audit set-aside retry
+
+```text
+Makes each named set-aside event (or all of them with --all) wait again. Export sends it at its next tick, in the order of the event's own time, and sets it aside again if the audit log refuses it again. The audit log refuses an event that is behind its newest event from Tapas by more than its out-of-order window, so retrying an event older than that fails again; discard it instead. An ID that is not set aside is reported and the exit code is non-zero; the others are still done. Each retry is itself audited.
+
+Usage:
+  javo audit set-aside retry <id>... | --all [flags]
+
+Flags:
+      --all    retry every set-aside event
+  -h, --help   help for retry
+
+Global Flags:
+      --database-dsn-file string   file holding the Postgres connection string
+      --database-engine string     database engine: sqlite or postgres (default "sqlite")
+      --database-path string       SQLite database file (default "/var/lib/javo/javo.db")
 ```
 
 ## javo backup

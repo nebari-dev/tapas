@@ -199,6 +199,52 @@ func (q *Queries) AuditExportSetAsideCount(ctx context.Context) (int64, error) {
 	return count, err
 }
 
+const auditExportSetAsideList = `-- name: AuditExportSetAsideList :many
+SELECT id, at, action, export_failed_at, export_failure FROM audit_events
+WHERE export_state = 1
+ORDER BY export_failed_at, id
+LIMIT $1
+`
+
+type AuditExportSetAsideListRow struct {
+	ID             string
+	At             dbtime.Time
+	Action         string
+	ExportFailedAt dbtime.Time
+	ExportFailure  string
+}
+
+// The set-aside rows in the order they were set aside, by the partial
+// index audit_events_set_aside on (export_failed_at, id).
+func (q *Queries) AuditExportSetAsideList(ctx context.Context, limit int32) ([]AuditExportSetAsideListRow, error) {
+	rows, err := q.db.QueryContext(ctx, auditExportSetAsideList, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []AuditExportSetAsideListRow
+	for rows.Next() {
+		var i AuditExportSetAsideListRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.At,
+			&i.Action,
+			&i.ExportFailedAt,
+			&i.ExportFailure,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const auditExportSwitchNewest = `-- name: AuditExportSwitchNewest :many
 SELECT action FROM audit_events
 WHERE action IN ('audit.export.enabled', 'audit.export.disabled')
@@ -249,6 +295,47 @@ func (q *Queries) AuditExportWaitingStats(ctx context.Context) (AuditExportWaiti
 	return i, err
 }
 
+const countWaitingAuditEventsBefore = `-- name: CountWaitingAuditEventsBefore :one
+SELECT COUNT(*) FROM audit_events WHERE export_state = 0 AND at < $1
+`
+
+// How many rows DiscardWaitingAuditEvents would mark, by the same index.
+func (q *Queries) CountWaitingAuditEventsBefore(ctx context.Context, at dbtime.Time) (int64, error) {
+	row := q.db.QueryRowContext(ctx, countWaitingAuditEventsBefore, at)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
+const discardAuditEvent = `-- name: DiscardAuditEvent :execrows
+UPDATE audit_events SET export_state = 3
+WHERE id = $1 AND export_state = 1
+`
+
+// Marks a set-aside row not for export; its failure stays.
+func (q *Queries) DiscardAuditEvent(ctx context.Context, id string) (int64, error) {
+	result, err := q.db.ExecContext(ctx, discardAuditEvent, id)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const discardWaitingAuditEvents = `-- name: DiscardWaitingAuditEvents :execrows
+UPDATE audit_events SET export_state = 3
+WHERE export_state = 0 AND at < $1
+`
+
+// Marks the rows waiting from before $1 not for export, by the partial
+// index audit_events_waiting on (at, id).
+func (q *Queries) DiscardWaitingAuditEvents(ctx context.Context, at dbtime.Time) (int64, error) {
+	result, err := q.db.ExecContext(ctx, discardWaitingAuditEvents, at)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const resetAuditExportRefused = `-- name: ResetAuditExportRefused :exec
 UPDATE audit_export_lease SET refused = 0 WHERE name = 'export'
 `
@@ -256,6 +343,20 @@ UPDATE audit_export_lease SET refused = 0 WHERE name = 'export'
 func (q *Queries) ResetAuditExportRefused(ctx context.Context) error {
 	_, err := q.db.ExecContext(ctx, resetAuditExportRefused)
 	return err
+}
+
+const retryAuditEvent = `-- name: RetryAuditEvent :execrows
+UPDATE audit_events SET export_state = 0, export_failed_at = 0, export_failure = ''
+WHERE id = $1 AND export_state = 1
+`
+
+// Makes a set-aside row wait again, without its failure.
+func (q *Queries) RetryAuditEvent(ctx context.Context, id string) (int64, error) {
+	result, err := q.db.ExecContext(ctx, retryAuditEvent, id)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
 }
 
 const setAsideAuditEvent = `-- name: SetAsideAuditEvent :execrows
