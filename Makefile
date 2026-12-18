@@ -6,6 +6,9 @@ SQLC := $(LOCALBIN)/sqlc
 # restic for the backup tests: the release binary the image carries (scripts/build/fetch-restic.sh).
 RESTIC := $(LOCALBIN)/restic
 export JAVO_TEST_RESTIC := $(RESTIC)
+# nebi for the workflow bundle tests: the release the image carries (scripts/build/fetch-nebi.sh).
+NEBI := $(LOCALBIN)/nebi
+export JAVO_TEST_NEBI := $(NEBI)
 
 CONTROLLER_TOOLS_VERSION := v0.23.0
 SETUP_ENVTEST_VERSION := v0.25.2
@@ -47,7 +50,7 @@ test-postgres: $(SETUP_ENVTEST) $(RESTIC)
 	KUBEBUILDER_ASSETS="$$($(SETUP_ENVTEST) use $(ENVTEST_K8S_VERSION) --bin-dir $(LOCALBIN)/k8s -p path)" scripts/test/postgres-test.sh env JAVO_TEST_DB=postgres go test -count=1 $(PG_PACKAGES)
 
 # Everything on SQLite (the default engine), then the engine-specific packages on Postgres.
-test: $(SETUP_ENVTEST) $(RESTIC) test-postgres
+test: $(SETUP_ENVTEST) $(RESTIC) $(NEBI) test-postgres
 	KUBEBUILDER_ASSETS="$$($(SETUP_ENVTEST) use $(ENVTEST_K8S_VERSION) --bin-dir $(LOCALBIN)/k8s -p path)" go test ./...
 
 # The KUBEBUILDER_ASSETS path for the envtest binaries, downloading them if needed (CI).
@@ -237,6 +240,9 @@ $(SQLC): scripts/build/fetch-sqlc.sh
 
 $(RESTIC): scripts/build/fetch-restic.sh
 	scripts/build/fetch-restic.sh $(RESTIC)
+
+$(NEBI): scripts/build/fetch-nebi.sh
+	scripts/build/fetch-nebi.sh $(NEBI)
 
 $(SETUP_ENVTEST):
 	GOBIN=$(LOCALBIN) go install sigs.k8s.io/controller-runtime/tools/setup-envtest@$(SETUP_ENVTEST_VERSION)
