@@ -31,8 +31,6 @@ concurrency:
 env:
   IMAGE: ghcr.io/nebari-dev/tapas
   QUAY_IMAGE: quay.io/nebari/tapas
-  GO_VERSION: go1.26.12
-  GO_SHA256: 625e6b3f7170876645a980a9c5813c1bba8b3182ba2d06f002b8dcbb599b9f1f
   # Go's caches in memory: restoring them wrote about 2.5 GB to the
   # runner's disk, and the writes slowed everything after it (unpacking the
   # BuildKit image took up to 20 s).
@@ -76,14 +74,9 @@ jobs:
         run: scripts/build/background.sh start buildkit-pull docker pull "$BUILDKIT_IMAGE"
 
       # Installed while the Go cache restores.
+      # Go as go.mod's toolchain line names it (scripts/build/install-go.sh).
       - name: Start installing Go
-        run: |
-          scripts/build/background.sh start go-install sh -euc '
-            curl -fsSLo "$RUNNER_TEMP/go.tgz" "https://dl.google.com/go/$GO_VERSION.linux-amd64.tar.gz"
-            echo "$GO_SHA256  $RUNNER_TEMP/go.tgz" | sha256sum -c -
-            tar -xzf "$RUNNER_TEMP/go.tgz" -C "$RUNNER_TEMP"'
-          echo "$RUNNER_TEMP/go/bin" >> "$GITHUB_PATH"
-          echo "GOTOOLCHAIN=local" >> "$GITHUB_ENV"
+        run: scripts/build/background.sh start go-install scripts/build/install-go.sh "$RUNNER_TEMP/go"
 
       - name: Tags
         id: tags
@@ -107,13 +100,16 @@ jobs:
           path: |
             /dev/shm/go-build
             /dev/shm/go-mod/cache/download
-          key: go-image-amd64-shm-${{ runner.os }}-${{ env.GO_VERSION }}-${{ hashFiles('go.mod', 'go.sum') }}-${{ github.sha }}
+          key: go-image-amd64-shm-${{ runner.os }}-${{ hashFiles('go.mod', 'go.sum') }}-${{ github.sha }}
           restore-keys: |
-            go-image-amd64-shm-${{ runner.os }}-${{ env.GO_VERSION }}-${{ hashFiles('go.mod', 'go.sum') }}-
-            go-image-amd64-shm-${{ runner.os }}-${{ env.GO_VERSION }}-
+            go-image-amd64-shm-${{ runner.os }}-${{ hashFiles('go.mod', 'go.sum') }}-
+            go-image-amd64-shm-${{ runner.os }}-
 
       - name: Wait for Go
-        run: scripts/build/background.sh wait go-install
+        run: |
+          scripts/build/background.sh wait go-install
+          echo "$(cat "$RUNNER_TEMP/go/goroot")/bin" >> "$GITHUB_PATH"
+          echo "GOTOOLCHAIN=local" >> "$GITHUB_ENV"
 
       # A run that saves the cache first keeps only what its build reads:
       # a cache restored from another key would otherwise grow with every
@@ -269,7 +265,7 @@ jobs:
       - name: Delete the caches this commit's replace
         env:
           GH_TOKEN: ${{ github.token }}
-          KEY: go-image-amd64-shm-${{ runner.os }}-${{ env.GO_VERSION }}-${{ hashFiles('go.mod', 'go.sum') }}-${{ github.sha }}
+          KEY: go-image-amd64-shm-${{ runner.os }}-${{ hashFiles('go.mod', 'go.sum') }}-${{ github.sha }}
         run: scripts/build/prune-caches.sh "go-image-amd64-shm-$RUNNER_OS-" "$KEY"
 
   quay:
