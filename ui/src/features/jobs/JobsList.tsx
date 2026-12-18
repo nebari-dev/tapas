@@ -1,4 +1,4 @@
-import { Clock, Plus, Search, X } from 'lucide-react'
+import { Clock, Plus, Search, Share2, X } from 'lucide-react'
 import { useId, useRef, useState, type ReactNode } from 'react'
 import { Link, useSearchParams } from 'react-router'
 import type { JobView, Template } from '../../api'
@@ -17,6 +17,7 @@ import { outcomeLabel, outcomeStatus, when } from './format'
 import { useJobs } from './queries'
 import { DiscoverCard, FeaturedCard, JobCard, jobSchedule, SampleCard } from './WorkflowCard'
 import { WorkflowPreview } from './WorkflowPreview'
+import { useSharingOn } from '../workflows/queries'
 
 export function LastRunPill({ job }: { job: Pick<JobView, 'lastRun'> }) {
   const r = job.lastRun
@@ -129,6 +130,7 @@ export function JobsList() {
   const jobs = useJobs()
   const templates = useTemplates()
   const chat = useChatStatus().data?.enabled === true
+  const sharing = useSharingOn()
   const waiting = useWaitingJobs()
   const [params, setParams] = useSearchParams()
   const [query, setQuery] = useState('')
@@ -161,6 +163,12 @@ export function JobsList() {
           <h1>Workflows</h1>
           <p>Things that run in the background and do work for you, on a schedule or whenever you ask.</p>
         </div>
+        {sharing && (
+          <Link className="btn" to="/workflows/shared">
+            <Share2 size={16} aria-hidden="true" />
+            Shared workflows
+          </Link>
+        )}
         <Link className="btn primary" to={newWorkflow(chat)}>
           <Plus size={16} aria-hidden="true" />
           New workflow
