@@ -1451,6 +1451,43 @@ export type Info = {
     version: string;
 };
 
+export type InstallInputBody = {
+    /**
+     * Your copy's name; default the workflow's
+     */
+    displayName?: string;
+    /**
+     * Values of the workflow's inputs, by name; one left out keeps the workflow's default
+     */
+    inputs?: {
+        [key: string]: string;
+    };
+    /**
+     * When your copy runs, your choice (the publisher's is a suggestion); null or absent runs it only when you ask. It starts paused.
+     */
+    schedule?: ScheduleBody;
+    /**
+     * The template your copy runs on; default one you may use that runs workflows
+     */
+    template?: string;
+    /**
+     * The version to install; default the newest
+     */
+    version?: number;
+};
+
+export type Installed = {
+    job: JobDetail;
+};
+
+export type InstalledView = {
+    version: number;
+    /**
+     * The workflow's id
+     */
+    workflow: string;
+};
+
 export type Item = {
     value: string;
 };
@@ -1550,6 +1587,10 @@ export type JobDetail = {
     engine: string;
     env: Array<EnvVar> | null;
     environment?: EnvironmentView;
+    /**
+     * The shared workflow version this job is an installed copy of; absent for a job its owner made
+     */
+    installed?: InstalledView;
     kernel?: string;
     lastRun?: RunView;
     name: string;
@@ -1866,6 +1907,13 @@ export type ModelAccessInputBody = {
      * Let the app call the model endpoint with its own token, as you. Anyone the app is shared with can make it spend as you.
      */
     modelAccess: boolean;
+};
+
+export type MoveInputBody = {
+    /**
+     * The version to run from now on, newer or older
+     */
+    version: number;
 };
 
 export type MyConnector = {
@@ -2681,6 +2729,11 @@ export type SavedFile = {
     modified: string;
     path: string;
     size: number;
+};
+
+export type ScheduleBody = {
+    cron: string;
+    timeZone: string;
 };
 
 export type ScheduleView = {
@@ -3507,6 +3560,10 @@ export type EnvVarWritable = {
     value?: string;
 };
 
+export type InstalledWritable = {
+    job: JobDetailWritable;
+};
+
 export type JobBodyWritable = {
     /**
      * Command line, for engine command only: split into words like a shell but run without one, with {{.Home}} filled in; it runs in the home folder and gets each parameter as environment variable JAVO_PARAM_<NAME>
@@ -3566,6 +3623,10 @@ export type JobDetailWritable = {
     engine: string;
     env: Array<EnvVarWritable> | null;
     environment?: EnvironmentView;
+    /**
+     * The shared workflow version this job is an installed copy of; absent for a job its owner made
+     */
+    installed?: InstalledView;
     kernel?: string;
     lastRun?: RunView;
     name: string;
@@ -8304,6 +8365,61 @@ export type SetJobSizeResponses = {
 
 export type SetJobSizeResponse = SetJobSizeResponses[keyof SetJobSizeResponses];
 
+export type SetJobWorkflowVersionData = {
+    body: MoveInputBody;
+    path: {
+        name: string;
+    };
+    query?: never;
+    url: '/api/jobs/{name}/workflow-version';
+};
+
+export type SetJobWorkflowVersionErrors = {
+    /**
+     * Unauthorized
+     */
+    401: ErrorModel;
+    /**
+     * Forbidden
+     */
+    403: ErrorModel;
+    /**
+     * Not Found
+     */
+    404: ErrorModel;
+    /**
+     * Conflict
+     */
+    409: ErrorModel;
+    /**
+     * Unprocessable Entity
+     */
+    422: ErrorModel;
+    /**
+     * Internal Server Error
+     */
+    500: ErrorModel;
+    /**
+     * Bad Gateway
+     */
+    502: ErrorModel;
+    /**
+     * Service Unavailable
+     */
+    503: ErrorModel;
+};
+
+export type SetJobWorkflowVersionError = SetJobWorkflowVersionErrors[keyof SetJobWorkflowVersionErrors];
+
+export type SetJobWorkflowVersionResponses = {
+    /**
+     * OK
+     */
+    200: JobDetail;
+};
+
+export type SetJobWorkflowVersionResponse = SetJobWorkflowVersionResponses[keyof SetJobWorkflowVersionResponses];
+
 export type MeData = {
     body?: never;
     path?: never;
@@ -9535,6 +9651,49 @@ export type PreviewFolderPublishResponses = {
 
 export type PreviewFolderPublishResponse = PreviewFolderPublishResponses[keyof PreviewFolderPublishResponses];
 
+export type DeleteWorkflowData = {
+    body?: never;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/api/workflows/{id}';
+};
+
+export type DeleteWorkflowErrors = {
+    /**
+     * Unauthorized
+     */
+    401: ErrorModel;
+    /**
+     * Forbidden
+     */
+    403: ErrorModel;
+    /**
+     * Not Found
+     */
+    404: ErrorModel;
+    /**
+     * Unprocessable Entity
+     */
+    422: ErrorModel;
+    /**
+     * Internal Server Error
+     */
+    500: ErrorModel;
+};
+
+export type DeleteWorkflowError = DeleteWorkflowErrors[keyof DeleteWorkflowErrors];
+
+export type DeleteWorkflowResponses = {
+    /**
+     * No Content
+     */
+    204: void;
+};
+
+export type DeleteWorkflowResponse = DeleteWorkflowResponses[keyof DeleteWorkflowResponses];
+
 export type GetWorkflowData = {
     body?: never;
     path: {
@@ -9585,6 +9744,61 @@ export type GetWorkflowResponses = {
 };
 
 export type GetWorkflowResponse = GetWorkflowResponses[keyof GetWorkflowResponses];
+
+export type InstallWorkflowData = {
+    body?: InstallInputBody;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/api/workflows/{id}/install';
+};
+
+export type InstallWorkflowErrors = {
+    /**
+     * Unauthorized
+     */
+    401: ErrorModel;
+    /**
+     * Forbidden
+     */
+    403: ErrorModel;
+    /**
+     * Not Found
+     */
+    404: ErrorModel;
+    /**
+     * Conflict
+     */
+    409: ErrorModel;
+    /**
+     * Unprocessable Entity
+     */
+    422: ErrorModel;
+    /**
+     * Internal Server Error
+     */
+    500: ErrorModel;
+    /**
+     * Bad Gateway
+     */
+    502: ErrorModel;
+    /**
+     * Service Unavailable
+     */
+    503: ErrorModel;
+};
+
+export type InstallWorkflowError = InstallWorkflowErrors[keyof InstallWorkflowErrors];
+
+export type InstallWorkflowResponses = {
+    /**
+     * Created
+     */
+    201: Installed;
+};
+
+export type InstallWorkflowResponse = InstallWorkflowResponses[keyof InstallWorkflowResponses];
 
 export type GetWorkflowVersionData = {
     body?: never;

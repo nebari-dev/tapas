@@ -21,6 +21,7 @@ import (
 	"github.com/nebari-dev/javo/internal/authz"
 	"github.com/nebari-dev/javo/internal/config"
 	"github.com/nebari-dev/javo/internal/gateway/authn"
+	"github.com/nebari-dev/javo/internal/gateway/jobs"
 	"github.com/nebari-dev/javo/internal/gateway/problem"
 	"github.com/nebari-dev/javo/internal/gateway/storage"
 	"github.com/nebari-dev/javo/internal/model"
@@ -63,6 +64,8 @@ type API struct {
 	// Connectors names the connectors a workflow's calls go to; nil
 	// leaves them unnamed.
 	Connectors Connectors
+	// Jobs makes the installed copies, with the jobs routes' checks.
+	Jobs *jobs.API
 	Options
 }
 
@@ -71,6 +74,9 @@ func (a *API) Register(api huma.API) {
 	a.registerPublish(api)
 	a.registerPreview(api)
 	a.registerRead(api)
+	a.registerInstall(api)
+	a.registerWithdraw(api)
+	a.registerMove(api)
 }
 
 func tagged(op huma.Operation) huma.Operation {
