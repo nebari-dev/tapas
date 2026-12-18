@@ -355,6 +355,10 @@ func (s *JobSpec) Validate() error {
 		if len(s.Command) != 1 {
 			v.add("spec.command", "engine bash takes one script")
 		}
+	case s.Engine == EngineWorkflow:
+		if len(s.Command) != 1 || !pixiTask.MatchString(s.Command[0]) {
+			v.add("spec.command", "engine workflow takes one pixi task name")
+		}
 	case (s.Engine == "command") != (len(s.Command) > 0):
 		v.add("spec.command", "command is required for engine command and not allowed otherwise")
 	}

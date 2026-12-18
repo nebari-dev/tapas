@@ -22,6 +22,7 @@ import (
 	"github.com/nebari-dev/javo/internal/jobs/engine"
 	"github.com/nebari-dev/javo/internal/jobs/engines/command"
 	"github.com/nebari-dev/javo/internal/jobs/engines/papermill"
+	"github.com/nebari-dev/javo/internal/jobs/engines/workflow"
 	"github.com/nebari-dev/javo/internal/jobs/runner"
 	jobstatus "github.com/nebari-dev/javo/internal/jobs/status"
 	"github.com/nebari-dev/javo/internal/workload"
@@ -594,5 +595,43 @@ func TestCopyFileCreatesWithGivenMode(t *testing.T) {
 	info, _ := os.Stat(dst)
 	if string(b) != "hi" || info.Mode().Perm() != 0o755 {
 		t.Errorf("content %q mode %v", b, info.Mode().Perm())
+	}
+}
+
+// A workflow runs its folder in place: nothing is copied into the run
+// folder, and the task starts in the folder itself.
+func TestAWorkflowRunsItsFolderInPlace(t *testing.T) {
+	h := newHarness(t)
+	h.write(t, "Workflows/sales/v1/pixi.toml", "[tasks]\nreport = \"python r.py\"\n")
+	h.exec = func(int, []string, string, io.Writer) (int, error) { return 0, nil }
+	cfg := h.cfg(t, "r")
+	cfg.Registry.Register(workflow.New())
+	code := runner.Run(t.Context(), cfg, runner.Spec{Definition: "d", Engine: "workflow", Source: "Workflows/sales/v1", Command: []string{"report"}})
+	folder := filepath.Join(h.home, "Workflows", "sales", "v1")
+	if code != runner.ExitOK || len(h.calls) != 1 || h.calls[0].dir != folder {
+		t.Fatalf("exit %d, calls %+v, want one in %s", code, h.calls, folder)
+	}
+	if !slices.Contains(h.calls[0].argv, filepath.Join(folder, "pixi.toml")) {
+		t.Errorf("argv %q does not name the folder's pixi.toml", h.calls[0].argv)
+	}
+	if got := names(t, filepath.Join(h.home, "jobs", "d", "r")); !slices.Equal(got, []string{"params.yaml", "result.json", "run.log"}) {
+		t.Errorf("run folder = %v", got)
+	}
+}
+
+// A workflow folder that is gone, or a source that is a file, is missing.
+func TestAWorkflowWithoutItsFolderIsSourceMissing(t *testing.T) {
+	h := newHarness(t)
+	h.write(t, "Workflows/sales/v1", "a file, not a folder")
+	h.exec = func(int, []string, string, io.Writer) (int, error) { return 0, nil }
+	for _, src := range []string{"Workflows/none/v1", "Workflows/sales/v1", "../outside"} {
+		cfg := h.cfg(t, "r")
+		cfg.Registry.Register(workflow.New())
+		if code := runner.Run(t.Context(), cfg, runner.Spec{Definition: "d", Engine: "workflow", Source: src, Command: []string{"report"}}); code != runner.ExitSourceMissing {
+			t.Errorf("source %s: exit %d, want SourceMissing", src, code)
+		}
+	}
+	if len(h.calls) != 0 {
+		t.Errorf("ran %+v", h.calls)
 	}
 }

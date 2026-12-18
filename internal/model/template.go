@@ -411,7 +411,14 @@ const (
 	ActivityJupyter = "Jupyter"
 )
 
-var jobEngines = []string{"papermill", "marimo", "quarto", "command", "bash"}
+var jobEngines = []string{"papermill", "marimo", "quarto", "command", "bash", EngineWorkflow}
+
+// EngineWorkflow runs one pixi task of a workflow folder of the home, in
+// place (#319): Source.Path is the folder and Command its one task name.
+const EngineWorkflow = "workflow"
+
+// pixiTask is a pixi task name: never a command line or a flag.
+var pixiTask = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9_.:-]{0,63}$`)
 
 // forbiddenProxyHeaders may not be set through a template: they carry the
 // caller's credentials or identity.
