@@ -31,6 +31,7 @@ import { More, MoreToggle } from '../../components/More'
 import { Pill } from '../../components/Pill'
 import { choiceOf, SizeSetting } from '../sizes/SizeSetting'
 import { SharingPanel } from '../sharing/SharingPanel'
+import { CollaboratorsPanel } from '../collab/CollaboratorsPanel'
 import { Tabs } from '../../components/Tabs'
 import { ThumbnailCard } from './ThumbnailCard'
 import { Uptime } from './Uptime'
@@ -798,6 +799,9 @@ export function AppDetail() {
             tabs={[
               { id: 'overview', label: 'Overview', icon: 'overview', panel: overview },
               { id: 'sharing', label: 'Sharing', icon: 'sharing', panel: <SharingPanel ws={ws} /> },
+              ...(ws.source
+                ? [{ id: 'collaborators', label: 'Collaborators', icon: 'collaborators' as const, panel: <CollaboratorsPanel name={ws.name} /> }]
+                : []),
             ]}
           />
         ) : (

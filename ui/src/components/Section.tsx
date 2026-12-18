@@ -19,6 +19,7 @@ import {
   FolderLock,
   Folders,
   Gauge,
+  GitBranch,
   GitPullRequest,
   HardDrive,
   Home,
@@ -72,6 +73,7 @@ export const PART_ICONS = {
   // An app's page.
   overview: LayoutDashboard,
   sharing: Users,
+  collaborators: GitBranch,
   private: Lock,
   // Settings and admin.
   about: Info,

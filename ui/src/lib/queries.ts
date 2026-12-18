@@ -23,6 +23,9 @@ import {
   getStorage,
   deleteWorkspaceSourceToken,
   getSharing,
+  getCollaborators,
+  listWorkspaceChanges,
+  mergeWorkspaceChange,
   getWorkspace,
   getWorkspaceLogs,
   streamWorkspaceStepLog,
@@ -60,6 +63,7 @@ import {
   revokeAgentAccess,
   serverInfo,
   setSharing,
+  setCollaborators,
   startWorkspace,
   stopWorkspace,
   type EnvVar,
@@ -76,6 +80,7 @@ import {
   type MyConnector,
   type PreviewsBody,
   type SharingInputBody,
+  type CollaboratorsInputBody,
   type TokenBody,
   type TemplateListOutputBody,
   type TokenView,
@@ -111,6 +116,8 @@ export const keys = {
   reason: (code: string) => ['reasons', code] as const,
   shared: ['shared'] as const,
   sharing: (name: string) => ['workspaces', name, 'sharing'] as const,
+  collaborators: (name: string, owner: string) => ['workspaces', name, owner, 'collaborators'] as const,
+  changes: (name: string, owner: string) => ['workspaces', name, owner, 'changes'] as const,
   directory: (q: string) => ['directory', q] as const,
   agentAccess: ['agent-access'] as const,
   files: (place: string, path: string) => ['files', place, path] as const,
@@ -622,6 +629,41 @@ export function useSetSharing(name: string) {
   return useMutation({
     mutationFn: async (body: SharingInputBody) => (await setSharing({ path: { name }, body, throwOnError: true })).data,
     onSuccess: (view) => qc.setQueryData(keys.sharing(name), view),
+  })
+}
+
+/** Who collaborates on an app; owner is empty for the caller's own app. */
+export function useCollaborators(name: string, owner = '') {
+  return useQuery({
+    queryKey: keys.collaborators(name, owner),
+    queryFn: async () => (await getCollaborators({ path: { name }, query: owner ? { owner } : undefined, throwOnError: true })).data,
+  })
+}
+
+export function useSetCollaborators(name: string, owner = '') {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: async (body: CollaboratorsInputBody) =>
+      (await setCollaborators({ path: { name }, query: owner ? { owner } : undefined, body, throwOnError: true })).data,
+    onSuccess: (view) => qc.setQueryData(keys.collaborators(name, owner), view),
+  })
+}
+
+/** The changes proposed to an app's code; looked at again every few seconds while one is on its way. */
+export function useChanges(name: string, owner = '') {
+  return useQuery({
+    queryKey: keys.changes(name, owner),
+    queryFn: async () => (await listWorkspaceChanges({ path: { name }, query: owner ? { owner } : undefined, throwOnError: true })).data,
+    refetchInterval: (q) => (q.state.data?.items?.some((c) => c.state === 'Requested' || c.state === 'Merging') ? 3000 : false),
+  })
+}
+
+export function useMergeChange(name: string, owner = '') {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: async ({ id, head }: { id: string; head: string }) =>
+      (await mergeWorkspaceChange({ path: { name, id }, query: owner ? { owner } : undefined, body: { head }, throwOnError: true })).data,
+    onSuccess: () => qc.invalidateQueries({ queryKey: keys.changes(name, owner) }),
   })
 }
 

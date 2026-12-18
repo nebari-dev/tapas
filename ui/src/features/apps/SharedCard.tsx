@@ -1,3 +1,4 @@
+import { Link } from 'react-router'
 import type { SharedApp } from '../../api'
 import { useTemplateName } from '../../lib/queries'
 import { appLink, pillStatus } from './status'
@@ -51,6 +52,24 @@ export function SharedCard({ app }: { app: SharedApp }) {
         </div>
       </div>
     )
+  if (app.via === 'collaborator')
+    return (
+      <div className="card acard">
+        {body}
+        <div className="acard-foot">
+          <div className="acard-actions">
+            {href && (
+              <a className="btn sm" href={href} target="_blank" rel="noopener">
+                Open
+              </a>
+            )}
+            <Link className="btn sm" to={`/collab/${encodeURIComponent(app.owner.id)}/${encodeURIComponent(app.name)}`}>
+              Changes
+            </Link>
+          </div>
+        </div>
+      </div>
+    )
   return href ? (
     <a href={href} className="card acard" target="_blank" rel="noopener">
       {body}
@@ -65,5 +84,6 @@ export function sharedHow(via: string): string {
   if (via.startsWith('group:')) return `Shared with your group ${via.slice('group:'.length).split('/').pop()}`
   if (via === 'signed-in') return 'Shared with everyone signed in'
   if (via === 'public') return 'Anyone with the link'
+  if (via === 'collaborator') return 'You collaborate on it'
   return 'Shared with you'
 }
