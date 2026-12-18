@@ -59,6 +59,11 @@ func TestWorkflowsRegistryAccountIsMountedWhereTheConfigSays(t *testing.T) {
 		if !slices.Equal(paths, []string{"password", "username"}) {
 			t.Errorf("%s: the Secret's files are %v, want password and username", engine, paths)
 		}
+		// The gateway pod may have no fsGroup (an admission policy says
+		// so), so the kubelet's root-owned files must be readable by all.
+		if s.DefaultMode == nil || *s.DefaultMode&0o004 == 0 {
+			t.Errorf("%s: the Secret's mode does not let the gateway's user read the account", engine)
+		}
 		if engine == "postgres" && hasVolumeFromSecret(deploymentOf(t, out, engine, "controller"), "workflows-robot") {
 			t.Errorf("the controller mounts the workflows registry account")
 		}
@@ -68,7 +73,8 @@ func TestWorkflowsRegistryAccountIsMountedWhereTheConfigSays(t *testing.T) {
 func TestWorkflowsRegistryWithoutASecretIsAnonymous(t *testing.T) {
 	t.Parallel()
 	out, err := render(t, append(slices.Clone(engineArgs("postgres")),
-		"--set", "config.workflows.registry.url=http://registry.registry.svc:5000")...)
+		"--set", "config.workflows.registry.url=http://registry.registry.svc:5000",
+		"--set", "config.workflows.registry.insecure=true")...)
 	if err != nil {
 		t.Fatalf("%v\n%s", err, out)
 	}

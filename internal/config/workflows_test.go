@@ -26,7 +26,7 @@ func TestWorkflowsRegistryReadsTheAddressAndTheMountedCredentials(t *testing.T) 
 }
 
 func TestWorkflowsRegistryWithoutCredentialsIsAnonymous(t *testing.T) {
-	p, err := load(t, "auth:\n  local:\n    enabled: true\nworkflows:\n  enabled: true\n  registry:\n    url: http://registry.registry.svc:5000\n    credentialsDir: "+t.TempDir()+"\n")
+	p, err := load(t, "auth:\n  local:\n    enabled: true\nworkflows:\n  enabled: true\n  registry:\n    url: http://registry.registry.svc:5000\n    insecure: true\n    credentialsDir: "+t.TempDir()+"\n")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -58,6 +58,7 @@ func TestWorkflowsRegistryRefusesABadAddress(t *testing.T) {
 		"https://registry.example.com/tapas?x=1",      // a query means nothing to a registry
 		"https://registry.example.com/Tapas",          // OCI repository names are lower case
 		"https://registry.example.com/tapas/../other", // not a clean namespace
+		"http://registry.example.com/tapas",           // plain http without insecure: true
 	} {
 		_, err := load(t, "auth:\n  local:\n    enabled: true\nworkflows:\n  registry:\n    url: "+u+"\n")
 		if err == nil || !strings.Contains(err.Error(), "workflows.registry.url") {

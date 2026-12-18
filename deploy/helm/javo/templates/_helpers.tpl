@@ -556,7 +556,9 @@ says by default. */}}
 - name: workflows-registry
   secret:
     secretName: {{ . }}
-    defaultMode: 0400
+    # Readable by all: the gateway pod has no fsGroup (admission policy),
+    # and only the gateway container mounts it.
+    defaultMode: 0444
     items:
       - {key: {{ $.Values.workflowsRegistry.keys.username }}, path: username}
       - {key: {{ $.Values.workflowsRegistry.keys.password }}, path: password}

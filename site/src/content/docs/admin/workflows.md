@@ -19,7 +19,7 @@ workflowsRegistry:
   existingSecret: workflows-robot               # keys username and password
 ```
 
-- `config.workflows.registry.url`: the registry's address, `https://`, with an optional namespace path in lower case. `http://` is for a test registry only: the account and the files then cross the network in the clear.
+- `config.workflows.registry.url`: the registry's address, `https://`, with an optional namespace path in lower case. `http://` is for a test registry only and needs `config.workflows.registry.insecure: true` as well: the account and the files then cross the network in the clear.
 - `workflowsRegistry.existingSecret`: a Secret in the release namespace with the account Tapas pushes and pulls with (keys `username` and `password`; rename them with `workflowsRegistry.keys`). It is mounted on the gateway only, at `/etc/javo-workflows/registry` (`config.workflows.registry.credentialsDir`). Without it the registry is used anonymously. The gateway reads it when it starts: restart the gateway after changing the Secret.
 
 The account needs to push to and pull from repositories under the namespace, and nothing else: use a robot or service account made for Tapas, not a person's. Each workflow is a repository named after its publisher and its name; make new repositories private if the registry would otherwise make them public.
