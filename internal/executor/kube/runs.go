@@ -198,8 +198,16 @@ func (r Runs) Observe(ctx context.Context, ref workload.Ref) (*workload.State, e
 		return nil, err
 	}
 	seen := SeenRun{Job: job}
-	var pods corev1.PodList
-	if err := r.e.Client.List(ctx, &pods, client.InNamespace(job.Namespace), client.MatchingLabels{LabelJobName: job.Name}); err != nil {
+	// The pods of a finished run are read live: the cache can show the Job
+	// finished before the pod status that says how (each comes on its own
+	// watch), and what is read now is recorded for good. The jobs
+	// controller observes a run until it records it as over, so that is
+	// about one live read per run.
+	pods, from := corev1.PodList{}, client.Reader(r.e.Client)
+	if finished(job) {
+		from = r.e.Reader
+	}
+	if err := from.List(ctx, &pods, client.InNamespace(job.Namespace), client.MatchingLabels{LabelJobName: job.Name}); err != nil {
 		return nil, err
 	}
 	seen.Pods = pods.Items
