@@ -45,7 +45,7 @@ func TestWorkflowBundlesPushWithTheMountedAccount(t *testing.T) {
 	os.WriteFile(filepath.Join(creds, "username"), []byte("robot\n"), 0o400)
 	os.WriteFile(filepath.Join(creds, "password"), []byte("s3cret\n"), 0o400)
 	p := config.Platform{Workflows: config.WorkflowsCfg{Enabled: true, Registry: config.WorkflowRegistryCfg{
-		URL: (&url.URL{Scheme: "http", Host: host, Path: "/tapas"}).String(), CredentialsDir: creds,
+		URL: (&url.URL{Scheme: "http", Host: host, Path: "/tapas"}).String(), Insecure: true, CredentialsDir: creds,
 	}}}
 
 	b, err := WorkflowBundles(p)

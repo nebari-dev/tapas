@@ -578,8 +578,10 @@ type WorkflowsCfg struct {
 type WorkflowRegistryCfg struct {
 	// URL is the registry's address with an optional namespace every
 	// workflow repository goes under, such as
-	// https://registry.example.com/tapas. http is for test registries.
-	URL string `json:"url,omitempty"`
+	// https://registry.example.com/tapas. An http address also needs
+	// Insecure: the account and the files then cross the network in clear.
+	URL      string `json:"url,omitempty"`
+	Insecure bool   `json:"insecure,omitempty"`
 	// CredentialsDir holds the files username and password, mounted from
 	// a Secret by the chart; without them the registry is used anonymously.
 	CredentialsDir string `json:"credentialsDir,omitempty"`
@@ -612,6 +614,8 @@ func (c WorkflowRegistryCfg) endpoint() (host, namespace string, plainHTTP bool,
 	switch {
 	case perr != nil || u.Scheme != "http" && u.Scheme != "https":
 		return "", "", false, errors.New("must be an http or https address")
+	case u.Scheme == "http" && !c.Insecure:
+		return "", "", false, errors.New("is plain http: set workflows.registry.insecure to send the account and files in clear (test registries only)")
 	case u.User != nil:
 		return "", "", false, errors.New("must not carry a user name or password: they come from the credentials Secret")
 	case u.Host == "":
