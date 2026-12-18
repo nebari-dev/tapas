@@ -42,6 +42,12 @@ import { type SentFile, filePart, folderOf, imagesOf, pathOf, pathsOf } from './
 /** How long after a reply the memory list is read once more: learning runs after the reply, in the background. */
 const MEMORY_LEARN_MS = 30_000
 
+/** How old the chat app's cached status may be when a conversation opens: Home read it moments ago. */
+const STATUS_FRESH_MS = 5_000
+
+/** The id of the reply drawn while a message waits for the chat app to answer. */
+const AWAITED = 'awaited-reply'
+
 /** A message on its way: its text, and the files of the home folder that go with it. */
 export interface Outgoing {
   text: string
@@ -250,6 +256,10 @@ export function Parts({
   const mark: MarkState = streaming ? 'thinking' : 'done'
   const isAnswer = (p: UIMessage['parts'][number], i: number) => assistant && p.type === 'text' && !within(p, i)
   const apps = useReplyApps(parts, parts.map((p, i) => (isAnswer(p, i) && p.type === 'text' ? p.text : '')).join('\n'), !streaming)
+  // A reply that has said nothing yet, not even a step, is a block that says pi works.
+  if (assistant && streaming && !parts.some((p) => isStep(p) || (p.type === 'text' && p.text.trim() !== '') || noteOf(p) !== undefined)) {
+    return <WorkSteps id={message.id} parts={[]} streaming newest={newest} mark="thinking" links={links} say={say} />
+  }
   return (
     <>
       {parts.map((p, i) => {
@@ -349,7 +359,7 @@ export default function ChatSession({ id, first, onControls }: Props) {
   useEffect(() => {
     if (asked.current) return
     asked.current = true
-    void app.ensure({ create: fresh })
+    void app.ensure({ create: fresh, maxAge: STATUS_FRESH_MS })
   }, [app, fresh])
 
   // Read each time the conversation opens: useChat starts empty on every
@@ -535,7 +545,12 @@ export default function ChatSession({ id, first, onControls }: Props) {
   }, [streaming, lastReply])
 
   // Waiting messages are shown as they will be.
-  const shown: UIMessage[] = [...messages, ...pending.map((m, i): UIMessage => ({ id: `pending-${i}`, role: 'user', parts: [{ type: 'text', text: m.text }, ...m.files.map(filePart)] }))]
+  const queued: UIMessage[] = [...messages, ...pending.map((m, i): UIMessage => ({ id: `pending-${i}`, role: 'user', parts: [{ type: 'text', text: m.text }, ...m.files.map(filePart)] }))]
+  // From the moment a message is sent the reply shows pi works, before the
+  // chat app answers: not while the app starts, which says so itself, or
+  // when the send failed.
+  const awaited = queued.at(-1)?.role === 'user' && (status === 'submitted' || (loaded && pending.length > 0)) && !failed && app.state.phase !== 'starting' && !error && !restarting && !reconnecting
+  const shown: UIMessage[] = awaited ? [...queued, { id: AWAITED, role: 'assistant', parts: [] }] : queued
   const last = shown.at(-1)
   const lastAsked = [...shown].reverse().find((m) => m.role === 'user')
   const changed = modelChanges(shown)
@@ -554,7 +569,7 @@ export default function ChatSession({ id, first, onControls }: Props) {
                 <Message key={m.id} from={m.role as 'user' | 'assistant'} className={saved.current.has(m.id) ? 'chat-saved' : undefined}>
                   {changed.has(m.id) && <p className="msg-note model-note">Answered by <ModelLabel model={changed.get(m.id) ?? ''} /></p>}
                   <MessageContent>
-                    <Parts message={m} streaming={streaming && m === last} newest={m === last} links={links} onFollowUp={controls.current.send} />
+                    <Parts message={m} streaming={(streaming || awaited) && m === last} newest={m === last} links={links} onFollowUp={controls.current.send} />
                   </MessageContent>
                   {said && <MemoryNote said={said} live={!saved.current.has(m.id)} replied={!(m === lastAsked && (streaming || m.id.startsWith('pending-')))} />}
                 </Message>
