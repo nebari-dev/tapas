@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"math"
+	"strings"
 	"time"
 
 	"github.com/nebari-dev/javo/internal/store/dbtime"
@@ -37,7 +38,8 @@ type Audit struct{ s *Store }
 // Audit returns the audit log.
 func (s *Store) Audit() *Audit { return &Audit{s} }
 
-// Append records an event. A zero ID and At are filled in.
+// Append records an event. A zero ID and At are filled in. A trusted agent's
+// row records its app's ID, as recordAudit does.
 func (a *Audit) Append(ctx context.Context, e AuditEvent) error {
 	if e.ID == "" {
 		e.ID = newID()
@@ -49,12 +51,23 @@ func (a *Audit) Append(ctx context.Context, e AuditEvent) error {
 	if detail == "" {
 		detail = "{}"
 	}
+	// A trusted agent's row names its app as ActorStrings writes it; an actor
+	// without the prefix names no app.
+	var app string
+	if e.Via == "trusted" {
+		if a, ok := strings.CutPrefix(e.Actor, "app:"); ok {
+			app = a
+		}
+	}
 	return a.s.inTx(ctx, func(q *sqlcgen.Queries) error {
-		return q.InsertAudit(ctx, sqlcgen.InsertAuditParams{
+		if err := q.InsertAudit(ctx, sqlcgen.InsertAuditParams{
 			ID: e.ID, At: dbtime.From(e.At), Actor: e.Actor, Via: e.Via, Action: e.Action,
 			ObjectKind: e.ObjectKind, ObjectName: e.ObjectName, ObjectID: e.ObjectID, ObjectNamespace: e.ObjectNamespace,
 			ObjectOwner: e.ObjectOwner, Allowed: e.Allowed, Detail: detail,
-		})
+		}); err != nil {
+			return err
+		}
+		return setActorApp(ctx, q, e.ID, app)
 	})
 }
 

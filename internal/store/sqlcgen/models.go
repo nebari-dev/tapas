@@ -158,6 +158,17 @@ type AuditEvent struct {
 	ObjectOwner     string
 	Allowed         bool
 	Detail          string
+	ExportState     int16
+	ExportFailedAt  dbtime.Time
+	ExportFailure   string
+	ActorAppID      string
+}
+
+type AuditExportLease struct {
+	Name    string
+	Holder  string
+	Until   int64
+	Refused int32
 }
 
 type ClusterFact struct {
