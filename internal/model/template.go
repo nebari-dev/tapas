@@ -417,9 +417,6 @@ var jobEngines = []string{"papermill", "marimo", "quarto", "command", "bash", En
 // place (#319): Source.Path is the folder and Command its one task name.
 const EngineWorkflow = "workflow"
 
-// pixiTask is a pixi task name: never a command line or a flag.
-var pixiTask = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9_.:-]{0,63}$`)
-
 // forbiddenProxyHeaders may not be set through a template: they carry the
 // caller's credentials or identity.
 var forbiddenProxyHeaders = []string{"authorization", "cookie", "host", "x-forwarded-for"}

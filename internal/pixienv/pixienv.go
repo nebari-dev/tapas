@@ -200,32 +200,6 @@ install() {
     fi
     touch .ready' sh "$dir" "$1"
 }
-if [ -n "${JAVO_ENV_FOLDER:-}" ]; then
-  if [ ! -f "$JAVO_ENV_FOLDER/pixi.toml" ] || [ ! -f "$JAVO_ENV_FOLDER/pixi.lock" ]; then
-    msg="The workflow folder $JAVO_ENV_FOLDER_NAME has no pixi.toml and pixi.lock. Install the workflow again, or move it to another version."
-    printf '%s' "$msg" > "$log"
-    echo "$msg" >&2
-    exit 1
-  fi
-  echo "Installing the pixi.lock of $JAVO_ENV_FOLDER_NAME in place"
-  mkdir -p "$JAVO_ENV_ROOT"
-  flock "$JAVO_ENV_ROOT/workflows.lock" sh -c '
-    set -eu
-    cd "$1"
-    (
-      if [ -n "${` + MirrorAuthEnv + `:-}" ]; then export RATTLER_AUTH_FILE="$` + MirrorAuthEnv + `"; fi
-      RUST_LOG=` + installLog + ` exec pixi install --frozen
-    )
-    "$JAVO_TOOL" clear-execstack "$1/.pixi/envs/default"' sh "$JAVO_ENV_FOLDER"
-  mkdir -p "$JAVO_ENV_DIR/bin"
-  cp "$(command -v pixi)" "$JAVO_ENV_DIR/bin/pixi"
-  chmod 0755 "$JAVO_ENV_DIR/bin/pixi"
-  printf 'export PATH="%s/bin:$PATH"\n' "$JAVO_ENV_DIR" > "$JAVO_ENV_DIR/` + ActivateFile + `"
-  if [ -n "${TAPAS_TRUST_FILE:-}" ]; then
-    printf 'if [ -z "${SSL_CERT_FILE:-}" ] && [ -f "%s" ]; then export SSL_CERT_FILE="%s"; fi\n' "$TAPAS_TRUST_FILE" "$TAPAS_TRUST_FILE" >> "$JAVO_ENV_DIR/` + ActivateFile + `"
-  fi
-  exit 0
-fi
 picked=
 if [ -n "${JAVO_PIXI_LOCK:-}" ]; then
   picked=$(mktemp -d)
@@ -264,6 +238,39 @@ if [ -n "$picked" ] && [ -n "${JAVO_ENV_BESIDE:-}" ]; then
   printf '. %s/activate.sh\n' "$dir" > "$JAVO_ENV_DIR/` + EnvsDir + `/$JAVO_ENV_SLUG"
   "$JAVO_TOOL" env-kernels --prefix "$dir/.pixi/envs/default" --activate "$dir/activate.sh" --name "$JAVO_ENV_NAME" --to "$JAVO_ENV_DIR/` + KernelsDir + `" --notice "$log"
   printf 'export JUPYTER_PATH="%s${JUPYTER_PATH:+:$JUPYTER_PATH}"\n' "$JAVO_ENV_DIR/` + KernelsDir + `" >> "$JAVO_ENV_DIR/` + ActivateFile + `"
+fi`
+
+// folderScript installs a workflow folder's own pixi.lock in place
+// (Source.Folder) and gives the app pixi itself, first on its PATH: pixi
+// run --frozen in the folder then activates the environment and fetches
+// nothing. It is its own script so every other pod keeps its spec.
+var folderScript = `set -eu
+log=${JAVO_TERMINATION_LOG:-/dev/termination-log}
+if [ -n "${TAPAS_TRUST_FILE:-}" ] && [ -f "$TAPAS_TRUST_FILE" ] && [ -z "${SSL_CERT_FILE:-}" ]; then
+  export SSL_CERT_FILE="$TAPAS_TRUST_FILE"
+fi
+if [ ! -f "$JAVO_ENV_FOLDER/pixi.toml" ] || [ ! -f "$JAVO_ENV_FOLDER/pixi.lock" ]; then
+  msg="The workflow folder $JAVO_ENV_FOLDER_NAME has no pixi.toml and pixi.lock. Install the workflow again, or move it to another version."
+  printf '%s' "$msg" > "$log"
+  echo "$msg" >&2
+  exit 1
+fi
+echo "Installing the pixi.lock of $JAVO_ENV_FOLDER_NAME in place"
+mkdir -p "$JAVO_ENV_ROOT"
+flock "$JAVO_ENV_ROOT/workflows.lock" sh -c '
+  set -eu
+  cd "$1"
+  (
+    if [ -n "${` + MirrorAuthEnv + `:-}" ]; then export RATTLER_AUTH_FILE="$` + MirrorAuthEnv + `"; fi
+    RUST_LOG=` + installLog + ` exec pixi install --frozen
+  )
+  "$JAVO_TOOL" clear-execstack "$1/.pixi/envs/default"' sh "$JAVO_ENV_FOLDER"
+mkdir -p "$JAVO_ENV_DIR/bin"
+cp "$(command -v pixi)" "$JAVO_ENV_DIR/bin/pixi"
+chmod 0755 "$JAVO_ENV_DIR/bin/pixi"
+printf 'export PATH="%s/bin:$PATH"\n' "$JAVO_ENV_DIR" > "$JAVO_ENV_DIR/` + ActivateFile + `"
+if [ -n "${TAPAS_TRUST_FILE:-}" ]; then
+  printf 'if [ -z "${SSL_CERT_FILE:-}" ] && [ -f "%s" ]; then export SSL_CERT_FILE="%s"; fi\n' "$TAPAS_TRUST_FILE" "$TAPAS_TRUST_FILE" >> "$JAVO_ENV_DIR/` + ActivateFile + `"
 fi`
 
 // Add makes s's main unit run in the environment src names, installed by a
@@ -479,9 +486,13 @@ func addAt(s *workload.Spec, image string, toolsImage podspec.Image, src Source,
 			env = append(env, workload.Env{Name: MirrorAuthEnv, Value: path.Join(MirrorAuthDir, MirrorAuthKey)})
 		}
 	}
+	run := script
+	if src.Folder != "" {
+		run = folderScript
+	}
 	s.Steps = append(s.Steps, tools, workload.Unit{
 		Name: InstallContainer, Image: image,
-		Command: []string{"sh", "-c", script}, Env: env, Mounts: mounts,
+		Command: []string{"sh", "-c", run}, Env: env, Mounts: mounts,
 	})
 	s.Pull(toolsImage.PullSecrets)
 	mount.ReadOnly = true
