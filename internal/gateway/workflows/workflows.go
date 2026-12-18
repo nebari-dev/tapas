@@ -4,16 +4,17 @@
 // them. Every route answers 404 unless workflows.enabled.
 //
 // The catalogue (which workflows and versions exist, each version a
-// reference pinned by digest) and the registry (the bundles themselves)
-// are interfaces here: the store and the OCI layer implement them.
+// reference pinned by digest) is the store's (store.Workflows); the
+// bundles themselves are in the registry, reached through Bundles
+// (oci.Client in production).
 package workflows
 
 import (
 	"context"
 	"errors"
+	"io"
 	"io/fs"
 	"net/http"
-	"time"
 
 	"github.com/danielgtaylor/huma/v2"
 
@@ -28,42 +29,7 @@ import (
 	"github.com/nebari-dev/javo/internal/workflow/oci"
 )
 
-// Workflow is one published workflow in the catalogue. Name is the
-// SKILL.md name, unique per publisher.
-type Workflow struct {
-	ID, Publisher, Name, Description string
-	Latest                           int64
-	CreatedAt, UpdatedAt             time.Time
-}
-
-// Version is one published version: the bundle at Repository, pinned by
-// Digest (the manifest's), and what changed since the one before.
-type Version struct {
-	WorkflowID                       string
-	Version                          int64
-	Repository, Digest, Tag, Changes string
-	PublishedAt                      time.Time
-}
-
-// Ref is the reference a version installs from: Repository@Digest.
-func (v Version) Ref() string { return v.Repository + "@" + v.Digest }
-
-// ErrUnchanged is the catalogue's answer to a version whose digest is the
-// latest version's.
-var ErrUnchanged = errors.New("workflows: same files as the latest version")
-
-// Catalogue keeps the published workflows and their versions, never their
-// files.
-type Catalogue interface {
-	// Publish records v as the next version of the publisher's workflow
-	// w.Name, making the workflow on its first version; ErrUnchanged when
-	// v's digest is the latest's.
-	Publish(ctx context.Context, actor model.Actor, w Workflow, v Version) (Version, error)
-	// Get is one workflow; store.ErrNotFound when there is none.
-	Get(ctx context.Context, id string) (Workflow, error)
-}
-
-// Bundles pushes workflow bundles to the registry configured for
+// Bundles pushes and pulls workflow bundles in the registry configured for
 // workflows: what the routes use of oci.Client.
 type Bundles interface {
 	// Publish pushes the files of src, chosen as nebi publish chooses
@@ -73,15 +39,20 @@ type Bundles interface {
 	// PublishPlan is Publish of exactly the files a Preview named id;
 	// oci.ErrChanged when src no longer holds them.
 	PublishPlan(ctx context.Context, repo string, src fs.FS, id string) (oci.Manifest, error)
+	// Inspect lists the files of the bundle ref, pinned by digest.
+	Inspect(ctx context.Context, ref oci.Ref) (oci.Manifest, error)
+	// ReadFile is one file of the bundle, at most limit bytes.
+	ReadFile(ctx context.Context, ref oci.Ref, path string, limit int64) ([]byte, error)
+	// Archive writes the bundle's files, each checked against its digest,
+	// as a gzipped tar; on an error what it wrote must be thrown away.
+	Archive(ctx context.Context, ref oci.Ref, w io.Writer) (oci.Manifest, error)
 }
 
-// Options are the platform's: workflows.enabled and what serves the
-// catalogue and the registry. A nil Catalogue or Bundles answers 503 on
-// the routes that need it.
+// Options are the platform's: workflows.enabled and the registry. A nil
+// Bundles answers 503 on the routes that need the registry.
 type Options struct {
-	Enabled   bool
-	Catalogue Catalogue
-	Bundles   Bundles
+	Enabled bool
+	Bundles Bundles
 }
 
 // API serves the workflow routes.
