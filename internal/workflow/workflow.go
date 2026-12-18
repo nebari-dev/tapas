@@ -21,7 +21,6 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
-	"regexp"
 	"sort"
 
 	"github.com/pelletier/go-toml/v2"
@@ -148,10 +147,6 @@ func readFile(fsys fs.FS, p string, keep bool) (File, []byte, error) {
 	return File{Path: p, Size: n, SHA256: hex.EncodeToString(h.Sum(nil))}, content.Bytes(), nil
 }
 
-// skillName is the open skill format's rule for a name: 1 to 64 lowercase
-// letters, digits and hyphens, no hyphen at either end or two in a row.
-var skillName = regexp.MustCompile(`^[a-z0-9]+(-[a-z0-9]+)*$`)
-
 // frontMatter is SKILL.md's name and description. Other front matter
 // fields of the format (license, compatibility, metadata, allowed-tools)
 // are allowed and not read.
@@ -184,7 +179,7 @@ func frontMatter(b []byte) (name, description string, err error) {
 			return "", "", fmt.Errorf("front matter: %s must be text", k)
 		}
 	}
-	if len(fm.Name) > 64 || !skillName.MatchString(fm.Name) {
+	if !model.ValidWorkflowName(fm.Name) {
 		return "", "", fmt.Errorf("name %q must be 1 to 64 lowercase letters, digits and single hyphens, not starting or ending with one", fm.Name)
 	}
 	if fm.Description == "" || len([]rune(fm.Description)) > 1024 {
