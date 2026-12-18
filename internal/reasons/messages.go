@@ -527,6 +527,7 @@ const (
 	MsgWorkflowPublishing          MessageCode = "WorkflowPublishing"
 	MsgWorkflowChangedSincePreview MessageCode = "WorkflowChangedSincePreview"
 	MsgWorkflowBusy                MessageCode = "WorkflowBusy"
+	MsgWorkflowBundleUnreadable    MessageCode = "WorkflowBundleUnreadable"
 	// MsgJobRunValuesOwnerSession: a run with other parameter values of a
 	// job with a connector grant, by anyone but its owner in the browser
 	// (Q89).
@@ -1006,9 +1007,9 @@ var messages = map[MessageCode]string{
 	MsgWorkflowUnchanged:                  "Nothing changed since the latest version: its files are the same.",
 	MsgWorkflowNotebook:                   "The notebook %s could not be read as a notebook, so its outputs cannot be left out. Fix or remove it, then publish again.",
 	MsgWorkflowBusy:                       "Tapas is fetching other workflows right now. Try again in a few seconds.",
+	MsgWorkflowBundleUnreadable:           "This version could not be read from the workflows registry. Try again in a moment; if it keeps failing, ask an admin to check the registry.",
 	MsgWorkflowPublishing:                 "Another version of this workflow was being published at the same time. Look at its versions, then publish again if yours is still new.",
 	MsgWorkflowChangedSincePreview:        "The folder changed since you reviewed it, so nothing was published. Review it again, then publish.",
-	MsgWorkflowPushFailed:                 "The workflow could not be sent to the registry. Try again in a moment; if it keeps failing, ask an admin to check workflows.registry.",
 	MsgJobConnectorsOwnerOnly:             "Only the job's owner can remove its connector calls.",
 	MsgJobRunValuesOwnerSession:           "Only the job's owner, signed in in the browser, can run a job that calls connectors with other parameter values. No API token can, not even an agent's own. Run it with its saved values, or ask the owner.",
 

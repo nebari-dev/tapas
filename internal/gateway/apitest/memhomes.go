@@ -186,5 +186,12 @@ func (m *MemHomes) RemoveFolder(_ context.Context, userID, p string) error {
 	return nil
 }
 
+// RemoveFile deletes person's file p.
+func (m *MemHomes) RemoveFile(person, p string) {
+	m.Mu.Lock()
+	defer m.Mu.Unlock()
+	delete(m.Files, person+"/"+p)
+}
+
 func (m *MemHomes) Release(context.Context, string) error { return nil }
 func (m *MemHomes) Touch(string)                          {}

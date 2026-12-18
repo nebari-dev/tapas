@@ -60,6 +60,9 @@ type API struct {
 	DB    *store.Store
 	Roles config.Roles
 	Homes storage.Homes
+	// Connectors names the connectors a workflow's calls go to; nil
+	// leaves them unnamed.
+	Connectors Connectors
 	Options
 }
 
@@ -67,6 +70,7 @@ type API struct {
 func (a *API) Register(api huma.API) {
 	a.registerPublish(api)
 	a.registerPreview(api)
+	a.registerRead(api)
 }
 
 func tagged(op huma.Operation) huma.Operation {
