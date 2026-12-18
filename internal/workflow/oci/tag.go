@@ -1,4 +1,4 @@
-package bundle
+package oci
 
 import (
 	"crypto/sha256"

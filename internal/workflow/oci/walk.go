@@ -1,4 +1,4 @@
-package bundle
+package oci
 
 // The folder walk is ported from nebi internal/oci/walker.go and
 // bundleconfig.go at v0.16 (07d490b5e69d6011965f4044c32693453954d212),

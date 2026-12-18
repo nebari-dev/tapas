@@ -1,4 +1,4 @@
-// Package bundle publishes and pulls a shared workflow's files as a nebi
+// Package oci publishes and pulls a shared workflow's files as a nebi
 // bundle in an OCI registry.
 //
 // The format is nebi's (internal/oci at release 0.16), unchanged: an OCI
@@ -14,7 +14,7 @@
 // checked against the digest and size its manifest names, and a manifest
 // with an unsafe path, an unknown layer or more than Limits is refused
 // before any file is fetched.
-package bundle
+package oci
 
 import (
 	"errors"

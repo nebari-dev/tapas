@@ -405,7 +405,7 @@ Transitive audit: `govulncheck@v1.9.0 ./...`: 0 vulnerabilities in called code; 
 
 ### Shared workflow bundles (checked 2026-12-18)
 
-`internal/workflows/bundle` pushes and pulls a shared workflow as a nebi bundle in an OCI registry. Exact pins, each queried on OSV (`/v1/query`, ecosystem Go): clean. Go modules run no install scripts. The proxy `Origin` hash of each version equals its GitHub tag's commit. Module paths match the repositories named.
+`internal/workflow/oci` pushes and pulls a shared workflow as a nebi bundle in an OCI registry. Exact pins, each queried on OSV (`/v1/query`, ecosystem Go): clean. Go modules run no install scripts. The proxy `Origin` hash of each version equals its GitHub tag's commit. Module paths match the repositories named.
 
 | Dependency | Version | Released | Maintainers / source | Notes |
 |---|---|---|---|---|

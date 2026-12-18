@@ -1,4 +1,4 @@
-package bundle_test
+package oci_test
 
 import (
 	"archive/tar"
@@ -17,7 +17,7 @@ import (
 
 	"github.com/google/go-containerregistry/pkg/registry"
 
-	"github.com/nebari-dev/javo/internal/workflows/bundle"
+	"github.com/nebari-dev/javo/internal/workflow/oci"
 )
 
 // startRegistry serves an in-memory OCI registry for the test and returns
@@ -116,7 +116,7 @@ func TestPublishedBundleArchivesTheFolderByteForByte(t *testing.T) {
 	if err := os.Symlink("/etc/passwd", filepath.Join(dir, "passwd")); err != nil {
 		t.Fatal(err)
 	}
-	c := bundle.New(bundle.Registry{Host: host, Namespace: "tapas", PlainHTTP: true}, bundle.DefaultLimits)
+	c := oci.New(oci.Registry{Host: host, Namespace: "tapas", PlainHTTP: true}, oci.DefaultLimits)
 
 	published, err := c.Publish(ctx, "workflows/report", folder(t, dir).FS())
 	if err != nil {
@@ -171,7 +171,7 @@ func TestPublishedBundleArchivesTheFolderByteForByte(t *testing.T) {
 func TestPublishingTheSameFilesKeepsTheDigestAndAChangeMakesANewOne(t *testing.T) {
 	ctx := context.Background()
 	host := startRegistry(t)
-	c := bundle.New(bundle.Registry{Host: host, PlainHTTP: true}, bundle.DefaultLimits)
+	c := oci.New(oci.Registry{Host: host, PlainHTTP: true}, oci.DefaultLimits)
 	files := workflowFolder()
 
 	first, err := c.Publish(ctx, "report", folder(t, writeTree(t, files)).FS())
@@ -198,7 +198,7 @@ func TestPublishingTheSameFilesKeepsTheDigestAndAChangeMakesANewOne(t *testing.T
 	if _, err := c.Inspect(ctx, first.Ref); err != nil {
 		t.Fatalf("inspect the first version: %v", err)
 	}
-	d := bundle.Diff(first, changed)
+	d := oci.Diff(first, changed)
 	if len(d.Changed) != 1 || d.Changed[0].Path != "scripts/report.py" || len(d.Added) != 0 || len(d.Removed) != 0 {
 		t.Fatalf("diff = %+v, want only scripts/report.py changed", d)
 	}
@@ -211,13 +211,13 @@ func TestPublishRefusesAFolderOverItsLimits(t *testing.T) {
 	files["data/big.bin"] = strings.Repeat("x", 2048)
 	dir := writeTree(t, files)
 
-	for name, limits := range map[string]bundle.Limits{
+	for name, limits := range map[string]oci.Limits{
 		"one file too large": {Files: 100, FileBytes: 1024, TotalBytes: 1 << 20},
 		"too many files":     {Files: 3, FileBytes: 1 << 20, TotalBytes: 1 << 20},
 		"too many bytes":     {Files: 100, FileBytes: 1 << 20, TotalBytes: 2000},
 	} {
-		c := bundle.New(bundle.Registry{Host: host, PlainHTTP: true}, limits)
-		if _, err := c.Publish(ctx, "big", folder(t, dir).FS()); !errors.Is(err, bundle.ErrTooLarge) {
+		c := oci.New(oci.Registry{Host: host, PlainHTTP: true}, limits)
+		if _, err := c.Publish(ctx, "big", folder(t, dir).FS()); !errors.Is(err, oci.ErrTooLarge) {
 			t.Errorf("%s: publish err = %v, want ErrTooLarge", name, err)
 		}
 	}
@@ -225,16 +225,16 @@ func TestPublishRefusesAFolderOverItsLimits(t *testing.T) {
 
 func TestPublishNeedsPixiFiles(t *testing.T) {
 	host := startRegistry(t)
-	c := bundle.New(bundle.Registry{Host: host, PlainHTTP: true}, bundle.DefaultLimits)
+	c := oci.New(oci.Registry{Host: host, PlainHTTP: true}, oci.DefaultLimits)
 	dir := writeTree(t, map[string]string{"pixi.toml": pixiToml, "SKILL.md": "x"})
-	if _, err := c.Publish(context.Background(), "nolock", folder(t, dir).FS()); !errors.Is(err, bundle.ErrInvalid) {
+	if _, err := c.Publish(context.Background(), "nolock", folder(t, dir).FS()); !errors.Is(err, oci.ErrInvalid) {
 		t.Fatalf("publish without pixi.lock: err = %v, want ErrInvalid", err)
 	}
 }
 
 func TestPreviewListsWhatPublishWouldSend(t *testing.T) {
 	dir := writeTree(t, workflowFolder())
-	p, err := bundle.Preview(folder(t, dir).FS(), bundle.DefaultLimits)
+	p, err := oci.Preview(folder(t, dir).FS(), oci.DefaultLimits)
 	if err != nil {
 		t.Fatal(err)
 	}

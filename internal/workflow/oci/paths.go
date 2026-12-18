@@ -1,4 +1,4 @@
-package bundle
+package oci
 
 // Ported from nebi internal/oci/pathsafety.go at v0.16
 // (07d490b5e69d6011965f4044c32693453954d212), Apache-2.0, so a bundle

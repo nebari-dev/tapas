@@ -1,4 +1,4 @@
-package bundle_test
+package oci_test
 
 import (
 	"bytes"
@@ -16,7 +16,7 @@ import (
 	"github.com/opencontainers/go-digest"
 	ocispec "github.com/opencontainers/image-spec/specs-go/v1"
 
-	"github.com/nebari-dev/javo/internal/workflows/bundle"
+	"github.com/nebari-dev/javo/internal/workflow/oci"
 )
 
 // fakeRegistry serves manifests and blobs from maps, whatever they hold,
@@ -76,7 +76,7 @@ type layer struct {
 }
 
 // serve puts a manifest of layers in f and returns its ref in host/repo.
-func (f *fakeRegistry) serve(t *testing.T, host string, configType string, layers []layer) bundle.Ref {
+func (f *fakeRegistry) serve(t *testing.T, host string, configType string, layers []layer) oci.Ref {
 	t.Helper()
 	cfg := []byte("{}")
 	f.blobs[digest.FromBytes(cfg).String()] = cfg
@@ -105,7 +105,7 @@ func (f *fakeRegistry) serve(t *testing.T, host string, configType string, layer
 	}
 	md := digest.FromBytes(b)
 	f.manifests[md.String()] = b
-	return bundle.Ref{Repository: host + "/report", Digest: md.String()}
+	return oci.Ref{Repository: host + "/report", Digest: md.String()}
 }
 
 func startFake(t *testing.T) (*fakeRegistry, string) {
@@ -123,60 +123,60 @@ func honest(title, mediaType, body string) layer {
 
 func core() []layer {
 	return []layer{
-		honest("pixi.toml", bundle.MediaTypePixiToml, pixiToml),
-		honest("pixi.lock", bundle.MediaTypePixiLock, "version: 6\n"),
+		honest("pixi.toml", oci.MediaTypePixiToml, pixiToml),
+		honest("pixi.lock", oci.MediaTypePixiLock, "version: 6\n"),
 	}
 }
 
 func TestPullRefusesABlobThatIsNotWhatTheManifestNames(t *testing.T) {
 	f, host := startFake(t)
-	ref := f.serve(t, host, bundle.MediaTypeConfig, append(core(),
-		layer{mediaType: bundle.MediaTypeAsset, title: "run.sh", claimed: "echo hi\n", served: "rm -rf /", size: -1}))
-	c := bundle.New(bundle.Registry{Host: host, PlainHTTP: true}, bundle.DefaultLimits)
+	ref := f.serve(t, host, oci.MediaTypeConfig, append(core(),
+		layer{mediaType: oci.MediaTypeAsset, title: "run.sh", claimed: "echo hi\n", served: "rm -rf /", size: -1}))
+	c := oci.New(oci.Registry{Host: host, PlainHTTP: true}, oci.DefaultLimits)
 
-	if _, err := c.Archive(context.Background(), ref, &bytes.Buffer{}); !errors.Is(err, bundle.ErrDigest) {
+	if _, err := c.Archive(context.Background(), ref, &bytes.Buffer{}); !errors.Is(err, oci.ErrDigest) {
 		t.Fatalf("archive of a swapped blob: err = %v, want ErrDigest", err)
 	}
-	if _, err := c.ReadFile(context.Background(), ref, "run.sh", 1<<10); !errors.Is(err, bundle.ErrDigest) {
+	if _, err := c.ReadFile(context.Background(), ref, "run.sh", 1<<10); !errors.Is(err, oci.ErrDigest) {
 		t.Fatalf("read of a swapped blob: err = %v, want ErrDigest", err)
 	}
 }
 
 func TestPullRefusesAManifestThatIsNotTheDigestAsked(t *testing.T) {
 	f, host := startFake(t)
-	ref := f.serve(t, host, bundle.MediaTypeConfig, core())
-	other := f.serve(t, host, bundle.MediaTypeConfig, append(core(), honest("x.py", bundle.MediaTypeAsset, "x")))
+	ref := f.serve(t, host, oci.MediaTypeConfig, core())
+	other := f.serve(t, host, oci.MediaTypeConfig, append(core(), honest("x.py", oci.MediaTypeAsset, "x")))
 	// The registry answers the first digest with the second manifest.
 	f.manifests[ref.Digest] = f.manifests[other.Digest]
-	c := bundle.New(bundle.Registry{Host: host, PlainHTTP: true}, bundle.DefaultLimits)
+	c := oci.New(oci.Registry{Host: host, PlainHTTP: true}, oci.DefaultLimits)
 
-	if _, err := c.Inspect(context.Background(), ref); !errors.Is(err, bundle.ErrDigest) {
+	if _, err := c.Inspect(context.Background(), ref); !errors.Is(err, oci.ErrDigest) {
 		t.Fatalf("inspect: err = %v, want ErrDigest", err)
 	}
 }
 
 func TestPullRefusesUnsafeBundlesBeforeFetchingAnyFile(t *testing.T) {
-	asset := func(title string) []layer { return append(core(), honest(title, bundle.MediaTypeAsset, "x")) }
+	asset := func(title string) []layer { return append(core(), honest(title, oci.MediaTypeAsset, "x")) }
 	cases := map[string]struct {
 		config string
 		layers []layer
 	}{
-		"parent segment":       {bundle.MediaTypeConfig, asset("../.bashrc")},
-		"inner parent segment": {bundle.MediaTypeConfig, asset("a/../../b")},
-		"absolute":             {bundle.MediaTypeConfig, asset("/etc/cron.d/x")},
-		"backslash":            {bundle.MediaTypeConfig, asset(`..\x`)},
-		"control char":         {bundle.MediaTypeConfig, asset("a\x00b")},
-		"empty title":          {bundle.MediaTypeConfig, asset("")},
-		"shadows pixi.toml":    {bundle.MediaTypeConfig, asset("Pixi.toml")},
-		"case collision": {bundle.MediaTypeConfig, append(core(),
-			honest("README.md", bundle.MediaTypeAsset, "a"), honest("readme.md", bundle.MediaTypeAsset, "b"))},
-		"unknown layer type": {bundle.MediaTypeConfig, append(core(),
+		"parent segment":       {oci.MediaTypeConfig, asset("../.bashrc")},
+		"inner parent segment": {oci.MediaTypeConfig, asset("a/../../b")},
+		"absolute":             {oci.MediaTypeConfig, asset("/etc/cron.d/x")},
+		"backslash":            {oci.MediaTypeConfig, asset(`..\x`)},
+		"control char":         {oci.MediaTypeConfig, asset("a\x00b")},
+		"empty title":          {oci.MediaTypeConfig, asset("")},
+		"shadows pixi.toml":    {oci.MediaTypeConfig, asset("Pixi.toml")},
+		"case collision": {oci.MediaTypeConfig, append(core(),
+			honest("README.md", oci.MediaTypeAsset, "a"), honest("readme.md", oci.MediaTypeAsset, "b"))},
+		"unknown layer type": {oci.MediaTypeConfig, append(core(),
 			honest("x", "application/vnd.oci.image.layer.v1.tar+gzip", "x"))},
 		"not a nebi bundle": {"application/vnd.oci.image.config.v1+json", core()},
-		"no pixi.lock":      {bundle.MediaTypeConfig, core()[:1]},
-		"two pixi.toml":     {bundle.MediaTypeConfig, append(core(), core()[0])},
-		"negative size": {bundle.MediaTypeConfig, append(core(),
-			layer{mediaType: bundle.MediaTypeAsset, title: "x", claimed: "x", served: "x", size: -5})},
+		"no pixi.lock":      {oci.MediaTypeConfig, core()[:1]},
+		"two pixi.toml":     {oci.MediaTypeConfig, append(core(), core()[0])},
+		"negative size": {oci.MediaTypeConfig, append(core(),
+			layer{mediaType: oci.MediaTypeAsset, title: "x", claimed: "x", served: "x", size: -5})},
 	}
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -192,9 +192,9 @@ func TestPullRefusesUnsafeBundlesBeforeFetchingAnyFile(t *testing.T) {
 				ref.Digest = digest.FromBytes(b).String()
 				f.manifests[ref.Digest] = b
 			}
-			c := bundle.New(bundle.Registry{Host: host, PlainHTTP: true}, bundle.DefaultLimits)
+			c := oci.New(oci.Registry{Host: host, PlainHTTP: true}, oci.DefaultLimits)
 			_, err := c.Archive(context.Background(), ref, &bytes.Buffer{})
-			if !errors.Is(err, bundle.ErrInvalid) {
+			if !errors.Is(err, oci.ErrInvalid) {
 				t.Fatalf("err = %v, want ErrInvalid", err)
 			}
 			if n := f.blobGets.Load(); n != 0 {
@@ -206,28 +206,28 @@ func TestPullRefusesUnsafeBundlesBeforeFetchingAnyFile(t *testing.T) {
 
 func TestPullRefusesABundleOverTheLimitsBeforeFetchingAnyFile(t *testing.T) {
 	cases := map[string]struct {
-		limits bundle.Limits
+		limits oci.Limits
 		layers []layer
 	}{
 		"file too large": {
-			bundle.Limits{Files: 10, FileBytes: 100, TotalBytes: 1 << 20},
-			append(core(), honest("big", bundle.MediaTypeAsset, strings.Repeat("x", 101))),
+			oci.Limits{Files: 10, FileBytes: 100, TotalBytes: 1 << 20},
+			append(core(), honest("big", oci.MediaTypeAsset, strings.Repeat("x", 101))),
 		},
 		"too many files": {
-			bundle.Limits{Files: 2, FileBytes: 1 << 20, TotalBytes: 1 << 20},
-			append(core(), honest("a", bundle.MediaTypeAsset, "a")),
+			oci.Limits{Files: 2, FileBytes: 1 << 20, TotalBytes: 1 << 20},
+			append(core(), honest("a", oci.MediaTypeAsset, "a")),
 		},
 		"too many bytes": {
-			bundle.Limits{Files: 10, FileBytes: 1 << 20, TotalBytes: 150},
-			append(core(), honest("a", bundle.MediaTypeAsset, strings.Repeat("x", 100))),
+			oci.Limits{Files: 10, FileBytes: 1 << 20, TotalBytes: 150},
+			append(core(), honest("a", oci.MediaTypeAsset, strings.Repeat("x", 100))),
 		},
 	}
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
 			f, host := startFake(t)
-			ref := f.serve(t, host, bundle.MediaTypeConfig, tc.layers)
-			c := bundle.New(bundle.Registry{Host: host, PlainHTTP: true}, tc.limits)
-			if _, err := c.Archive(context.Background(), ref, &bytes.Buffer{}); !errors.Is(err, bundle.ErrTooLarge) {
+			ref := f.serve(t, host, oci.MediaTypeConfig, tc.layers)
+			c := oci.New(oci.Registry{Host: host, PlainHTTP: true}, tc.limits)
+			if _, err := c.Archive(context.Background(), ref, &bytes.Buffer{}); !errors.Is(err, oci.ErrTooLarge) {
 				t.Fatalf("err = %v, want ErrTooLarge", err)
 			}
 			if n := f.blobGets.Load(); n != 0 {
@@ -239,26 +239,26 @@ func TestPullRefusesABundleOverTheLimitsBeforeFetchingAnyFile(t *testing.T) {
 
 func TestPullRefusesABlobLongerThanItsDescriptor(t *testing.T) {
 	f, host := startFake(t)
-	ref := f.serve(t, host, bundle.MediaTypeConfig, append(core(),
-		layer{mediaType: bundle.MediaTypeAsset, title: "a", claimed: "a", served: "a" + strings.Repeat("x", 1<<20), size: -1}))
-	c := bundle.New(bundle.Registry{Host: host, PlainHTTP: true}, bundle.DefaultLimits)
-	if _, err := c.Archive(context.Background(), ref, &bytes.Buffer{}); !errors.Is(err, bundle.ErrDigest) {
+	ref := f.serve(t, host, oci.MediaTypeConfig, append(core(),
+		layer{mediaType: oci.MediaTypeAsset, title: "a", claimed: "a", served: "a" + strings.Repeat("x", 1<<20), size: -1}))
+	c := oci.New(oci.Registry{Host: host, PlainHTTP: true}, oci.DefaultLimits)
+	if _, err := c.Archive(context.Background(), ref, &bytes.Buffer{}); !errors.Is(err, oci.ErrDigest) {
 		t.Fatalf("err = %v, want ErrDigest", err)
 	}
 }
 
 func TestPullOnlyTalksToTheConfiguredRegistry(t *testing.T) {
 	f, host := startFake(t)
-	ref := f.serve(t, host, bundle.MediaTypeConfig, core())
+	ref := f.serve(t, host, oci.MediaTypeConfig, core())
 	_, configured := startFake(t)
-	c := bundle.New(bundle.Registry{Host: configured, Namespace: "tapas", PlainHTTP: true, Username: "robot", Password: "secret"}, bundle.DefaultLimits)
+	c := oci.New(oci.Registry{Host: configured, Namespace: "tapas", PlainHTTP: true, Username: "robot", Password: "secret"}, oci.DefaultLimits)
 
-	if _, err := c.Inspect(context.Background(), ref); !errors.Is(err, bundle.ErrOtherRegistry) {
+	if _, err := c.Inspect(context.Background(), ref); !errors.Is(err, oci.ErrOtherRegistry) {
 		t.Fatalf("inspect of a ref on another host: err = %v, want ErrOtherRegistry", err)
 	}
 	// Same host, outside the namespace.
-	outside := bundle.Ref{Repository: configured + "/elsewhere/report", Digest: ref.Digest}
-	if _, err := c.Inspect(context.Background(), outside); !errors.Is(err, bundle.ErrOtherRegistry) {
+	outside := oci.Ref{Repository: configured + "/elsewhere/report", Digest: ref.Digest}
+	if _, err := c.Inspect(context.Background(), outside); !errors.Is(err, oci.ErrOtherRegistry) {
 		t.Fatalf("inspect outside the namespace: err = %v, want ErrOtherRegistry", err)
 	}
 	if n := f.hits.Load(); n != 0 {
@@ -267,11 +267,11 @@ func TestPullOnlyTalksToTheConfiguredRegistry(t *testing.T) {
 }
 
 func TestParseRefNeedsADigest(t *testing.T) {
-	if _, err := bundle.ParseRef("registry.example.com/tapas/report:sha-0123456789ab"); err == nil {
+	if _, err := oci.ParseRef("registry.example.com/tapas/report:sha-0123456789ab"); err == nil {
 		t.Fatal("a ref by tag parsed; versions are pinned by digest")
 	}
 	s := "registry.example.com/tapas/report@sha256:" + strings.Repeat("a", 64)
-	r, err := bundle.ParseRef(s)
+	r, err := oci.ParseRef(s)
 	if err != nil || r.String() != s {
 		t.Fatalf("ParseRef(%q) = %q, %v", s, r, err)
 	}
