@@ -1,8 +1,11 @@
 -- +goose Up
--- Workflows: jobs their publishers shared (jobs.sharing.enabled). A row of
--- workflow_versions is one published version and is never updated or
--- deleted on its own: spec is the job spec a copy runs (JSON, with no
--- variables), source the one file it runs and source_name that file's name.
+-- Workflows: workflow folders their publishers shared (workflows.enabled).
+-- A row of workflow_versions is one published version and is never updated
+-- or deleted on its own. The folder is in an OCI registry, not here:
+-- repository is where it was pushed and digest its manifest digest, which
+-- every install pulls by. content is what the folder holds (JSON: SKILL.md
+-- name and description, workflow.yaml, file list) and content_digest its
+-- files' hash, the same for the same files. template is the publisher's.
 -- latest is the newest version. Times are Unix milliseconds.
 CREATE TABLE workflows (
     id           TEXT PRIMARY KEY,
@@ -17,13 +20,15 @@ CREATE TABLE workflows (
 );
 
 CREATE TABLE workflow_versions (
-    workflow_id  TEXT NOT NULL REFERENCES workflows (id) ON DELETE CASCADE,
-    version      BIGINT NOT NULL,
-    spec         TEXT NOT NULL,
-    source_name  TEXT NOT NULL,
-    source       BYTEA NOT NULL,
-    notes        TEXT NOT NULL,
-    published_at BIGINT NOT NULL,
+    workflow_id    TEXT NOT NULL REFERENCES workflows (id) ON DELETE CASCADE,
+    version        BIGINT NOT NULL,
+    repository     TEXT NOT NULL,
+    digest         TEXT NOT NULL,
+    template       TEXT NOT NULL,
+    content        TEXT NOT NULL,
+    content_digest TEXT NOT NULL,
+    notes          TEXT NOT NULL,
+    published_at   BIGINT NOT NULL,
     PRIMARY KEY (workflow_id, version)
 );
 

@@ -88,7 +88,7 @@ func (q *Queries) GetWorkflowByPublisherName(ctx context.Context, arg GetWorkflo
 }
 
 const getWorkflowVersion = `-- name: GetWorkflowVersion :one
-SELECT workflow_id, version, spec, source_name, source, notes, published_at FROM workflow_versions WHERE workflow_id = $1 AND version = $2
+SELECT workflow_id, version, repository, digest, template, content, content_digest, notes, published_at FROM workflow_versions WHERE workflow_id = $1 AND version = $2
 `
 
 type GetWorkflowVersionParams struct {
@@ -102,9 +102,11 @@ func (q *Queries) GetWorkflowVersion(ctx context.Context, arg GetWorkflowVersion
 	err := row.Scan(
 		&i.WorkflowID,
 		&i.Version,
-		&i.Spec,
-		&i.SourceName,
-		&i.Source,
+		&i.Repository,
+		&i.Digest,
+		&i.Template,
+		&i.Content,
+		&i.ContentDigest,
 		&i.Notes,
 		&i.PublishedAt,
 	)
@@ -142,27 +144,31 @@ func (q *Queries) InsertWorkflow(ctx context.Context, arg InsertWorkflowParams) 
 }
 
 const insertWorkflowVersion = `-- name: InsertWorkflowVersion :exec
-INSERT INTO workflow_versions (workflow_id, version, spec, source_name, source, notes, published_at)
-VALUES ($1, $2, $3, $4, $5, $6, $7)
+INSERT INTO workflow_versions (workflow_id, version, repository, digest, template, content, content_digest, notes, published_at)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
 `
 
 type InsertWorkflowVersionParams struct {
-	WorkflowID  string
-	Version     int64
-	Spec        string
-	SourceName  string
-	Source      []byte
-	Notes       string
-	PublishedAt dbtime.Time
+	WorkflowID    string
+	Version       int64
+	Repository    string
+	Digest        string
+	Template      string
+	Content       string
+	ContentDigest string
+	Notes         string
+	PublishedAt   dbtime.Time
 }
 
 func (q *Queries) InsertWorkflowVersion(ctx context.Context, arg InsertWorkflowVersionParams) error {
 	_, err := q.db.ExecContext(ctx, insertWorkflowVersion,
 		arg.WorkflowID,
 		arg.Version,
-		arg.Spec,
-		arg.SourceName,
-		arg.Source,
+		arg.Repository,
+		arg.Digest,
+		arg.Template,
+		arg.Content,
+		arg.ContentDigest,
 		arg.Notes,
 		arg.PublishedAt,
 	)
@@ -170,34 +176,27 @@ func (q *Queries) InsertWorkflowVersion(ctx context.Context, arg InsertWorkflowV
 }
 
 const listWorkflowVersions = `-- name: ListWorkflowVersions :many
-SELECT workflow_id, version, spec, source_name, notes, published_at FROM workflow_versions
-WHERE workflow_id = $1 ORDER BY version DESC
+SELECT workflow_id, version, repository, digest, template, content, content_digest, notes, published_at FROM workflow_versions WHERE workflow_id = $1 ORDER BY version DESC
 `
 
-type ListWorkflowVersionsRow struct {
-	WorkflowID  string
-	Version     int64
-	Spec        string
-	SourceName  string
-	Notes       string
-	PublishedAt dbtime.Time
-}
-
-// A workflow's versions without their source, newest first.
-func (q *Queries) ListWorkflowVersions(ctx context.Context, workflowID string) ([]ListWorkflowVersionsRow, error) {
+// A workflow's versions, newest first.
+func (q *Queries) ListWorkflowVersions(ctx context.Context, workflowID string) ([]WorkflowVersion, error) {
 	rows, err := q.db.QueryContext(ctx, listWorkflowVersions, workflowID)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var items []ListWorkflowVersionsRow
+	var items []WorkflowVersion
 	for rows.Next() {
-		var i ListWorkflowVersionsRow
+		var i WorkflowVersion
 		if err := rows.Scan(
 			&i.WorkflowID,
 			&i.Version,
-			&i.Spec,
-			&i.SourceName,
+			&i.Repository,
+			&i.Digest,
+			&i.Template,
+			&i.Content,
+			&i.ContentDigest,
 			&i.Notes,
 			&i.PublishedAt,
 		); err != nil {
