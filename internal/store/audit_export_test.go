@@ -631,6 +631,7 @@ func TestAuditExportQueriesUseThePartialIndexes(t *testing.T) {
 		{"AuditExportNewest", []any{model.LocalIssuer}, "audit_events_waiting"},
 		{"AuditExportWaitingStats", nil, "audit_events_waiting"},
 		{"AuditExportSetAsideCount", nil, "audit_events_set_aside"},
+		{"AuditExportSwitchNewest", nil, "audit_events_switch"},
 	}
 	s := storetest.New(t)
 	for _, tt := range tests {
@@ -687,4 +688,284 @@ func explain(t *testing.T, s *store.Store, query string, args ...any) string {
 		t.Fatal(err)
 	}
 	return plan.String()
+}
+
+// switchRow is one audit row of the switch, read straight from the table.
+type switchRow struct {
+	actor, via, action, kind, name string
+}
+
+// switchRows answers the rows of the switch, oldest first.
+func switchRows(t *testing.T, s *store.Store) []switchRow {
+	t.Helper()
+	rows, err := s.DB().QueryContext(ctx, "SELECT actor, via, action, object_kind, object_name FROM audit_events"+
+		" WHERE action IN ('audit.export.enabled', 'audit.export.disabled') ORDER BY at, id")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	var out []switchRow
+	for rows.Next() {
+		var r switchRow
+		if err := rows.Scan(&r.actor, &r.via, &r.action, &r.kind, &r.name); err != nil {
+			t.Fatal(err)
+		}
+		out = append(out, r)
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatal(err)
+	}
+	return out
+}
+
+// The switch writes a row only when export changes from what the newest
+// switch row says, none being off: off to on and on to off each write one,
+// a restart writes none, and a default install that never turns export on
+// writes neither.
+func TestAuditExportSwitch(t *testing.T) {
+	t.Parallel()
+	enabled := switchRow{actor: model.SystemGateway, via: "system", action: "audit.export.enabled", kind: "settings", name: "audit.export"}
+	disabled := switchRow{actor: model.SystemGateway, via: "system", action: "audit.export.disabled", kind: "settings", name: "audit.export"}
+	tests := []struct {
+		name  string
+		calls []bool
+		want  []switchRow
+	}{
+		{name: "a default install writes neither row", calls: []bool{false, false}},
+		{name: "off to on writes one row", calls: []bool{true}, want: []switchRow{enabled}},
+		{name: "a restart with export on writes none", calls: []bool{true, true, true}, want: []switchRow{enabled}},
+		{name: "on to off writes one row", calls: []bool{true, false}, want: []switchRow{enabled, disabled}},
+		{name: "a restart with export off writes none", calls: []bool{true, false, false}, want: []switchRow{enabled, disabled}},
+		{name: "off to on again writes one row", calls: []bool{true, false, true}, want: []switchRow{enabled, disabled, enabled}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			s := storetest.New(t)
+			for _, on := range tt.calls {
+				if err := s.AuditExport().Switch(ctx, on); err != nil {
+					t.Fatalf("Switch(%v): %v", on, err)
+				}
+			}
+			if got := switchRows(t, s); !slices.Equal(got, tt.want) {
+				t.Errorf("switch rows = %+v, want %+v", got, tt.want)
+			}
+		})
+	}
+}
+
+// The switch changes no other row: the lease, its refusals in a row and the
+// export state of the rows that exist are as they were.
+func TestAuditExportSwitchChangesNoOtherRow(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name  string
+		lease bool
+	}{
+		{name: "with a lease row", lease: true},
+		{name: "with no lease row"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			s := storetest.New(t)
+			drainExport(t, s)
+			waiting := appendAt(t, s, "w1", t0)
+			aside := appendAt(t, s, "a1", t0.Add(time.Second))
+			storetest.Exec(t, s, "UPDATE audit_events SET export_state = 1, export_failed_at = 5, export_failure = 'earlier' WHERE id = 'a1'")
+			if tt.lease {
+				storetest.Exec(t, s, "INSERT INTO audit_export_lease (name, holder, until, refused) VALUES ('export', 'pod-a', 1234, 2)")
+			}
+			if err := s.AuditExport().Switch(ctx, true); err != nil {
+				t.Fatal(err)
+			}
+			if got := readExport(t, s, waiting); got != (exportRow{state: stateWaiting}) {
+				t.Errorf("w1 export columns = %+v, want waiting", got)
+			}
+			if got := readExport(t, s, aside); got != (exportRow{state: stateSetAside, failedAt: 5, failure: "earlier"}) {
+				t.Errorf("a1 export columns = %+v, want set aside as it was", got)
+			}
+			st := stats(t, s)
+			if tt.lease {
+				if holder, until := leaseRow(t, s); holder != "pod-a" || until != 1234 {
+					t.Errorf("lease = %s until %d, want pod-a until 1234", holder, until)
+				}
+				if st.Refused != 2 {
+					t.Errorf("refusals in a row = %d, want 2", st.Refused)
+				}
+			} else if st.Refused != 0 {
+				t.Errorf("refusals in a row = %d, want 0", st.Refused)
+			}
+			// The lease is still free for a holder to take: pod-a's ran out.
+			if took, err := s.AuditExport().Lease(ctx, "pod-b", time.Minute); err != nil || !took {
+				t.Errorf("Lease = %v, %v, want true", took, err)
+			}
+		})
+	}
+}
+
+// Replicas that start at once with export on write one row between them,
+// whether or not the lease row exists yet.
+func TestAuditExportSwitchReplicas(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name  string
+		lease bool
+	}{
+		{name: "with a lease row", lease: true},
+		{name: "with no lease row"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			s := storetest.New(t)
+			if tt.lease {
+				storetest.Exec(t, s, "INSERT INTO audit_export_lease (name, holder, until, refused) VALUES ('export', 'pod-a', 1234, 0)")
+			}
+			const replicas = 8
+			var wg sync.WaitGroup
+			errs := make([]error, replicas)
+			start := make(chan struct{})
+			for i := range replicas {
+				wg.Add(1)
+				go func() {
+					defer wg.Done()
+					<-start
+					errs[i] = s.AuditExport().Switch(ctx, true)
+				}()
+			}
+			close(start)
+			wg.Wait()
+			for i, err := range errs {
+				if err != nil {
+					t.Errorf("replica %d: %v", i, err)
+				}
+			}
+			if got := switchRows(t, s); len(got) != 1 || got[0].action != "audit.export.enabled" {
+				t.Errorf("switch rows = %+v, want one audit.export.enabled", got)
+			}
+		})
+	}
+}
+
+// Rows written while export was off, by the gateway and by a javo command,
+// wait and are sent oldest first once it is on, with both switch rows in
+// their place (Q62). Each translates to a valid event; the switch rows are
+// the gateway's, about the setting audit.export.
+func TestAuditExportSwitchBacklog(t *testing.T) {
+	t.Parallel()
+	s := storetest.New(t)
+	drainExport(t, s)
+	x := s.AuditExport()
+	sw := func(on bool) {
+		t.Helper()
+		if err := x.Switch(ctx, on); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var want []string
+	sw(true)
+	want = append(want, newestID(t, s))
+	createApp(t, s, "alice", "on-before")
+	want = append(want, newestID(t, s))
+	sw(false)
+	want = append(want, newestID(t, s))
+	createApp(t, s, "alice", "while-off")
+	want = append(want, newestID(t, s))
+	if err := s.LocalAccounts().Put(ctx, model.Actor{System: model.SystemCLI}, store.LocalAccount{Username: "newcomer", Hash: "h"}); err != nil {
+		t.Fatal(err)
+	}
+	want = append(want, newestID(t, s))
+	sw(true)
+	want = append(want, newestID(t, s))
+
+	rows, err := x.Pending(ctx, 100)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, r := range rows {
+		got = append(got, r.ID)
+	}
+	if !slices.Equal(got, want) {
+		t.Fatalf("Pending = %v, want %v", got, want)
+	}
+	for i, action := range map[int]string{0: "audit.export.enabled", 2: "audit.export.disabled", 5: "audit.export.enabled"} {
+		e := audit.Translate(rows[i])
+		if err := e.Validate(); err != nil {
+			t.Errorf("row %d: Validate: %v", i, err)
+		}
+		if e.Action != action || e.ActorKind != "system" || e.ActorComponent != "gateway" || e.ViaKind != "system" ||
+			e.ObjectKind != "settings" || e.ObjectID != "audit.export" {
+			t.Errorf("row %d: event = %+v, want %s by the gateway on settings audit.export", i, e, action)
+		}
+	}
+}
+
+// leaseRows answers how many rows audit_export_lease has.
+func leaseRows(t *testing.T, s *store.Store) int {
+	t.Helper()
+	var n int
+	if err := s.DB().QueryRowContext(ctx, "SELECT COUNT(*) FROM audit_export_lease").Scan(&n); err != nil {
+		t.Fatal(err)
+	}
+	return n
+}
+
+// A Switch that changes nothing takes no lock and writes nothing: a
+// never-switched install that keeps export off creates no lease row, and a
+// restart with export on leaves the lease row as it was, not even its
+// refusals rewritten. A Switch that changes export on Postgres may create
+// the lease row it locks.
+func TestAuditExportSwitchUnchangedWritesNothing(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name    string
+		before  []bool
+		on      bool
+		noLease bool // no lease row before or after
+	}{
+		{name: "a never-switched install keeping export off", on: false, noLease: true},
+		{name: "a restart with export off", before: []bool{true, false}, on: false},
+		{name: "a restart with export on", before: []bool{true}, on: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			s := storetest.New(t)
+			for _, on := range tt.before {
+				if err := s.AuditExport().Switch(ctx, on); err != nil {
+					t.Fatal(err)
+				}
+			}
+			leaseBefore := leaseRows(t, s)
+			rowsBefore := len(switchRows(t, s))
+			// Hold SQLite's write lock, or the lease row's lock on Postgres,
+			// for the whole call: a Switch that writes would wait for it and
+			// fail with the context's deadline.
+			tx, err := s.DB().BeginTx(ctx, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() { _ = tx.Rollback() }()
+			if _, err := tx.ExecContext(ctx, "INSERT INTO audit_export_lease (name, holder, until, refused) VALUES ('export', 'pod-a', 1234, 0)"+
+				" ON CONFLICT (name) DO UPDATE SET refused = audit_export_lease.refused"); err != nil {
+				t.Fatal(err)
+			}
+			short, cancel := context.WithTimeout(ctx, 2*time.Second)
+			defer cancel()
+			if err := s.AuditExport().Switch(short, tt.on); err != nil {
+				t.Fatalf("Switch(%v) with the lock held elsewhere: %v", tt.on, err)
+			}
+			if err := tx.Rollback(); err != nil {
+				t.Fatal(err)
+			}
+			if got := len(switchRows(t, s)); got != rowsBefore {
+				t.Errorf("switch rows = %d, want %d", got, rowsBefore)
+			}
+			if got := leaseRows(t, s); got != leaseBefore || (tt.noLease && got != 0) {
+				t.Errorf("lease rows = %d, want %d (none: %v)", got, leaseBefore, tt.noLease)
+			}
+		})
+	}
 }

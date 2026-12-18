@@ -137,6 +137,35 @@ type AuditCfg struct {
 		// audit is on.
 		Enabled bool `json:"enabled"`
 	} `json:"page"`
+	// Export sends Tapas's audit events to the audit pipeline.
+	Export AuditExportCfg `json:"export"`
+}
+
+// AuditExportCfg is audit.export. Off, no sender is built, no loop runs and
+// nothing is sent; events still wait on their rows and are sent, oldest
+// first, once it is turned on.
+type AuditExportCfg struct {
+	Enabled bool `json:"enabled"`
+	// URL is the full address of Tapas's receiver on the audit collector,
+	// path included, such as http://<collector>:<port>/v1/logs. It is
+	// checked and used only while Enabled; no OTEL_* variable is read for
+	// it.
+	URL string `json:"url"`
+}
+
+// validate checks the URL only with export on. No message repeats it: it
+// may hold a credential.
+func (c AuditExportCfg) validate(bad func(key, format string, a ...any)) {
+	if !c.Enabled {
+		return
+	}
+	if u, err := url.Parse(c.URL); c.URL == "" || err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Hostname() == "" {
+		bad("audit.export.url", "enabled needs the http or https address of Tapas's receiver on the audit collector, with a host (the value is not shown: it may hold a credential)")
+	} else if u.User != nil {
+		bad("audit.export.url", "must not carry a user name or password (the value is not shown)")
+	} else if strings.ContainsAny(c.URL, "?#") {
+		bad("audit.export.url", "must be the receiver's address only, without a query or fragment (the value is not shown: it may hold a token)")
+	}
 }
 
 // DefaultAgentTokenScope is the scope an exchange asks for when a service
@@ -1470,6 +1499,7 @@ func (p Platform) Validate() error {
 	p.Branding.validate(bad)
 	p.Limits.validate(bad)
 	p.AgentTokens.validate(p.Auth.OIDC, bad)
+	p.Audit.Export.validate(bad)
 	p.validateExecutor(bad)
 	if p.Limits.Namespace.IsSet() && p.Namespaces.Mode == "shared" {
 		bad("limits.namespace", "only applies when namespaces.mode is per-user or per-team: in the shared namespace one quota would cap everyone together")

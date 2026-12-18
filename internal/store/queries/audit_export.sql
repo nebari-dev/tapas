@@ -54,3 +54,12 @@ SELECT COUNT(*) FROM audit_events WHERE export_state = 1;
 
 -- name: AuditExportRefused :one
 SELECT CAST(COALESCE(MAX(refused), 0) AS BIGINT) FROM audit_export_lease WHERE name = 'export';
+
+-- The action of the newest row of the switch (AuditExport.Switch); none
+-- when export was never switched. The WHERE repeats the predicate of the
+-- partial index audit_events_switch (00042) exactly, so both engines use it.
+-- name: AuditExportSwitchNewest :many
+SELECT action FROM audit_events
+WHERE action IN ('audit.export.enabled', 'audit.export.disabled')
+ORDER BY at DESC, id DESC
+LIMIT 1;

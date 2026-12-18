@@ -218,6 +218,15 @@ func (o *gatewayOptions) run(ctx context.Context, common *commonFlags, platform 
 	go sessions.RunJanitor(ctx, platform.Sessions.SweepEvery.Duration)
 	go tokens.RunJanitor(ctx, platform.Sessions.SweepEvery.Duration, apps.AppTokenWanted(db))
 	go authn.RunDeviceJanitor(ctx, db, platform.Sessions.SweepEvery.Duration)
+	// The audit export switch is recorded by every replica at start; the
+	// loop runs only with audit.export.enabled.
+	auditParts, err := wiring.Audit(ctx, platform, db)
+	if err != nil {
+		return err
+	}
+	if auditParts.Exporter != nil {
+		go auditParts.Exporter.Run(ctx, auditExportEvery)
+	}
 	var outageGrace time.Duration
 	var issuer string
 	if oidc := platform.Auth.OIDC; oidc != nil {
@@ -373,6 +382,10 @@ func (o *gatewayOptions) run(ctx context.Context, common *commonFlags, platform 
 	}
 	return serve(ctx, o.listen, own.listener, telemetry.Handler(handler))
 }
+
+// auditExportEvery is how often the audit export loop sends the waiting
+// rows.
+const auditExportEvery = 5 * time.Second
 
 // probeFrames checks Frames beside start when Frames is on: frames.ready or
 // frames.unreachable. It never holds start: the check runs on its own, and
