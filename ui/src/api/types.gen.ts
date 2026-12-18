@@ -366,6 +366,11 @@ export type AskInputBody = {
     question: string;
 };
 
+export type Asked = {
+    name: string;
+    value: string;
+};
+
 export type AuditEvent = {
     action: string;
     /**
@@ -2722,6 +2727,51 @@ export type RunActivity = {
     waitingOn?: string;
 };
 
+export type RunAgent = {
+    /**
+     * Each pi session saved in the run folder's agent folder, in the order of their files, as the chat shows a conversation; empty for a run with none
+     */
+    messages: Array<RunMessage> | null;
+};
+
+export type RunCallView = {
+    /**
+     * False for a call Tapas refused
+     */
+    allowed: boolean;
+    /**
+     * A short summary of the call's arguments: only those that say what it is about (recipient, subject, repository, search), never a body, a file or a credential; untrusted plain text
+     */
+    asked: Array<Asked> | null;
+    /**
+     * The connector's name on this install: the part of tool before __
+     */
+    connector: string;
+    /**
+     * How the call ended, as its audit row says: ok, tool_error, upstream_error, timeout, or a denied_ outcome
+     */
+    outcome: string;
+    /**
+     * Why the call was allowed (the job's rules that guard the tool, as worded when approved) or refused (the words it was answered with); plain text
+     */
+    rule: string;
+    /**
+     * The call's full name, <connector>__<tool>, as the run called it
+     */
+    tool: string;
+};
+
+export type RunMessage = {
+    id: string;
+    /**
+     * The AI SDK's message parts: text, reasoning, step-start and dynamic-tool, as the chat's history has them; untrusted text
+     */
+    parts: Array<{
+        [key: string]: unknown;
+    }> | null;
+    role: 'user' | 'assistant';
+};
+
 export type RunNowInputBody = {
     /**
      * Values for this run, by parameter name
@@ -2751,6 +2801,7 @@ export type RunRequestOutputBody = {
 
 export type RunStep = {
     at: string;
+    call?: RunCallView;
     /**
      * The platform's or the run's own words for it: untrusted plain text, never markup
      */
@@ -2759,6 +2810,10 @@ export type RunStep = {
      * Names the step the same way on every read
      */
     id: string;
+    /**
+     * stage: a step of the run's own; call: a connector call it made (see call)
+     */
+    kind: 'stage' | 'call';
     /**
      * Something went wrong here, even if the run went on
      */
@@ -8385,6 +8440,51 @@ export type GetJobRunActivityResponses = {
 };
 
 export type GetJobRunActivityResponse = GetJobRunActivityResponses[keyof GetJobRunActivityResponses];
+
+export type GetJobRunAgentData = {
+    body?: never;
+    path: {
+        name: string;
+        run: string;
+    };
+    query?: {
+        /**
+         * Identity name of the job's owner; default the caller
+         */
+        owner?: string;
+    };
+    url: '/api/jobs/{name}/runs/{run}/agent';
+};
+
+export type GetJobRunAgentErrors = {
+    /**
+     * Unauthorized
+     */
+    401: ErrorModel;
+    /**
+     * Not Found
+     */
+    404: ErrorModel;
+    /**
+     * Unprocessable Entity
+     */
+    422: ErrorModel;
+    /**
+     * Internal Server Error
+     */
+    500: ErrorModel;
+};
+
+export type GetJobRunAgentError = GetJobRunAgentErrors[keyof GetJobRunAgentErrors];
+
+export type GetJobRunAgentResponses = {
+    /**
+     * OK
+     */
+    200: RunAgent;
+};
+
+export type GetJobRunAgentResponse = GetJobRunAgentResponses[keyof GetJobRunAgentResponses];
 
 export type CancelJobRunData = {
     body?: never;

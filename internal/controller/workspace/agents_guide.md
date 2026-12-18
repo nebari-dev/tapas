@@ -294,6 +294,7 @@ javo-api /api/engines                   # what each engine runs (papermill, comm
 javo-api POST /api/jobs '{"displayName":"<Title>","template":"jobs-python","engine":"command","command":"python agents/<short-name>/run.py","schedule":{"cron":"0 7 * * *","timeZone":"Europe/London"}}'
 javo-api POST /api/jobs/NAME/run '{}'   # run it now
 javo-api /api/jobs/NAME                 # .runs[]; a run's log is /api/jobs/NAME/runs/RUN/log
+javo-api /api/jobs/NAME/runs/RUN/activity   # what the run did: each step with its time, its connector calls, what it waits on
 javo-api POST /api/jobs/NAME/pause      # pause a schedule; /resume starts it again
 ```
 
@@ -303,6 +304,10 @@ in the home) with an engine such as `papermill`. Change a job with
 `PUT /api/jobs/NAME` (the whole job), its size with `PUT /api/jobs/NAME/size`
 and its plain environment with `PUT /api/jobs/NAME/env`. Tapas can notify
 about failed runs where the admin set that up; it does not send email.
+
+Every step of a run gets the run folder as `JAVO_RUN_DIR`. A step that runs
+pi keeps its session there with `pi --session-dir "$JAVO_RUN_DIR/agent"`, and
+the run's page then shows what pi did as the chat shows a reply.
 
 ## Secrets an app needs
 

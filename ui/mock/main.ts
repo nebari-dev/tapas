@@ -48,6 +48,7 @@ import {
   ws,
 } from '../src/test/fixtures'
 import * as wf from '../src/features/workflows/fixtures'
+import * as morning from '../src/features/jobs/runFixtures'
 
 // Today's meetings, relative to the clock, as the calendar route serves them:
 // one over, two that clash at the next hour, a maybe, a declined one and an
@@ -1967,6 +1968,11 @@ window.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
     Object.assign(weekly, { size: body.size ?? '', resources: body.resources })
     return reply(200, weekly)
   }
+  // The Morning PR summary: its run as the chat shows a reply (/jobs/morning-pr-summary/runs/r-7), and ?run=going for one still going.
+  if (key === `GET /api/jobs/${morning.MORNING_JOB}`) return reply(200, morning.morningJob)
+  if (key === `GET /api/jobs/${morning.MORNING_JOB}/runs/${morning.MORNING_RUN}/activity`) return reply(200, aiParams.get('run') === 'going' ? morning.morningGoing : morning.morningActivity)
+  if (key === `GET /api/jobs/${morning.MORNING_JOB}/runs/${morning.MORNING_RUN}/agent`) return reply(200, { messages: [] })
+  if (key === `GET /api/jobs/${morning.MORNING_JOB}/runs/${morning.MORNING_RUN}/log`) return new Response(aiParams.get('run') === 'going' ? 'review requests: 39\n' : morning.MORNING_LOG, { headers: { 'Content-Type': 'text/plain', 'X-Log-Source': aiParams.get('run') === 'going' ? 'live' : 'saved' } })
   if (key === 'GET /api/jobs/print-the-time') return reply(200, printTimeDetail)
   if (key === 'POST /api/jobs/print-the-time/run') return reply(201, { ...weeklyDetail.runs[1], id: 'run-1', outcome: 'Running' })
   if (key === 'POST /api/jobs/weekly-report/run') return reply(201, { ...weeklyDetail.runs[1], id: 'run-4', outcome: 'Running' })

@@ -848,6 +848,22 @@
         ],
         "type": "object"
       },
+      "Asked": {
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "value": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "value"
+        ],
+        "type": "object"
+      },
       "AuditEvent": {
         "additionalProperties": false,
         "properties": {
@@ -6704,6 +6720,101 @@
         ],
         "type": "object"
       },
+      "RunAgent": {
+        "additionalProperties": false,
+        "properties": {
+          "messages": {
+            "description": "Each pi session saved in the run folder's agent folder, in the order of their files, as the chat shows a conversation; empty for a run with none",
+            "items": {
+              "$ref": "#/components/schemas/RunMessage"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "messages"
+        ],
+        "type": "object"
+      },
+      "RunCallView": {
+        "additionalProperties": false,
+        "properties": {
+          "allowed": {
+            "description": "False for a call Tapas refused",
+            "type": "boolean"
+          },
+          "asked": {
+            "description": "A short summary of the call's arguments: only those that say what it is about (recipient, subject, repository, search), never a body, a file or a credential; untrusted plain text",
+            "items": {
+              "$ref": "#/components/schemas/Asked"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "connector": {
+            "description": "The connector's name on this install: the part of tool before __",
+            "type": "string"
+          },
+          "outcome": {
+            "description": "How the call ended, as its audit row says: ok, tool_error, upstream_error, timeout, or a denied_ outcome",
+            "type": "string"
+          },
+          "rule": {
+            "description": "Why the call was allowed (the job's rules that guard the tool, as worded when approved) or refused (the words it was answered with); plain text",
+            "type": "string"
+          },
+          "tool": {
+            "description": "The call's full name, \u003cconnector\u003e__\u003ctool\u003e, as the run called it",
+            "type": "string"
+          }
+        },
+        "required": [
+          "tool",
+          "connector",
+          "allowed",
+          "outcome",
+          "rule",
+          "asked"
+        ],
+        "type": "object"
+      },
+      "RunMessage": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "parts": {
+            "description": "The AI SDK's message parts: text, reasoning, step-start and dynamic-tool, as the chat's history has them; untrusted text",
+            "items": {
+              "additionalProperties": {},
+              "type": "object"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "role": {
+            "enum": [
+              "user",
+              "assistant"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "role",
+          "parts"
+        ],
+        "type": "object"
+      },
       "RunNowInputBody": {
         "additionalProperties": false,
         "properties": {
@@ -6769,12 +6880,23 @@
             "format": "date-time",
             "type": "string"
           },
+          "call": {
+            "$ref": "#/components/schemas/RunCallView"
+          },
           "detail": {
             "description": "The platform's or the run's own words for it: untrusted plain text, never markup",
             "type": "string"
           },
           "id": {
             "description": "Names the step the same way on every read",
+            "type": "string"
+          },
+          "kind": {
+            "description": "stage: a step of the run's own; call: a connector call it made (see call)",
+            "enum": [
+              "stage",
+              "call"
+            ],
             "type": "string"
           },
           "problem": {
@@ -6808,6 +6930,7 @@
         },
         "required": [
           "id",
+          "kind",
           "stage",
           "at",
           "text"
@@ -17754,6 +17877,99 @@
           }
         },
         "summary": "What a run did so far: each step with its time, and what it waits on now",
+        "tags": [
+          "jobs"
+        ]
+      }
+    },
+    "/api/jobs/{name}/runs/{run}/agent": {
+      "get": {
+        "description": "An agent step that saves its pi session in the run folder's agent folder (pi --session-dir \"$JAVO_RUN_DIR/agent\") is shown here, read again while the run goes.",
+        "operationId": "getJobRunAgent",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "maxLength": 63,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Identity name of the job's owner; default the caller",
+            "explode": false,
+            "in": "query",
+            "name": "owner",
+            "schema": {
+              "description": "Identity name of the job's owner; default the caller",
+              "maxLength": 253,
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "run",
+            "required": true,
+            "schema": {
+              "maxLength": 253,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RunAgent"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "What a run's agent steps said and did, as the chat shows a conversation",
         "tags": [
           "jobs"
         ]

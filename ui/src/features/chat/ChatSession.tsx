@@ -180,20 +180,26 @@ function ReplyMark({ state, live }: { state: MarkState; live: boolean }) {
  * each a card with a button that opens it, and the answer is drawn without
  * its links to them (ReplyApps).
  */
-function Parts({
+export function Parts({
   message,
   streaming,
   newest,
   links,
   onFollowUp,
+  took,
+  open,
 }: {
   message: UIMessage
   streaming: boolean
   /** The message is the conversation's last: its newest block stays open once done. */
   newest: boolean
   links: LinkSafetyConfig
-  /** Sends what the person decided in an approval card, so pi goes on. */
-  onFollowUp: (text: string) => void
+  /** Sends what the person decided in an approval card, so pi goes on; a workflow run's reply has nobody to tell. */
+  onFollowUp?: (text: string) => void
+  /** How long the reply's work took, for its header, when known otherwise than by watching it (a workflow run). */
+  took?: number
+  /** Its blocks of steps start open (a workflow run). */
+  open?: boolean
 }) {
   const parts = message.parts
   const first = parts.findIndex(isStep)
@@ -268,7 +274,7 @@ function Parts({
             const b = blockOf(i)
             // The first block keeps the reply's own id, as when it was the only one.
             const id = b === 0 ? message.id : `${message.id}-${b}`
-            const block = i === blocks[b].first && <WorkSteps key={`${id}-steps`} id={id} parts={work(b)} streaming={streaming && b === current} answering={answering} newest={newest && b === current} mark={markInBlock && b === current ? mark : undefined} said={saidAt >= 0} links={links} say={say} />
+            const block = i === blocks[b].first && <WorkSteps key={`${id}-steps`} id={id} parts={work(b)} streaming={streaming && b === current} answering={answering} newest={newest && b === current} mark={markInBlock && b === current ? mark : undefined} said={saidAt >= 0} links={links} say={say} took={took} open={open} />
             const card = held.includes(i) && p.type === 'dynamic-tool' && <ToolNotice key={`${p.toolCallId}-notice`} part={p} onFollowUp={onFollowUp} />
             return block || card ? [block, card] : null
           }

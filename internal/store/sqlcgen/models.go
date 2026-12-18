@@ -311,6 +311,19 @@ type JobRunCall struct {
 	Calls int64
 }
 
+type JobRunCallLog struct {
+	ID      string
+	JobID   string
+	RunID   string
+	Attempt string
+	At      dbtime.Time
+	Tool    string
+	Outcome string
+	Allowed bool
+	Message string
+	Asked   string
+}
+
 type JobRunRefusal struct {
 	ID      string
 	JobID   string

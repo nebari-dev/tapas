@@ -268,6 +268,36 @@ type RunRefusal struct {
 	Message               string
 }
 
+// MaxRunCallEntries is how many connector calls a run's call log keeps:
+// later ones are in the audit log only.
+const MaxRunCallEntries = 200
+
+// RunCallEntry is one connector call a run made, allowed or refused, as the
+// run's activity shows it to its owner.
+type RunCallEntry struct {
+	JobID, RunID, Attempt string
+	At                    time.Time
+	Tool                  string // <slug>__<tool>, as the run called it
+	// Outcome is how the call ended, as its connector.call audit row says
+	// (ok, tool_error, denied_policy, ...); Allowed is false for a call
+	// Tapas refused.
+	Outcome string
+	Allowed bool
+	// Message is the text a refused call was answered with; empty for
+	// any other call.
+	Message string
+	// Asked is a short summary of the call's arguments: only arguments
+	// that name what the call is about (a repository, a recipient, a
+	// subject), never a body, a file or a credential.
+	Asked []Asked
+}
+
+// Asked is one argument of a call as its summary shows it.
+type Asked struct {
+	Name  string `json:"name"`
+	Value string `json:"value"`
+}
+
 // Run is the record of one run, kept after its Kubernetes Job is gone.
 type Run struct {
 	ID    string

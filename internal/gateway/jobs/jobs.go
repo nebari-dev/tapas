@@ -268,6 +268,7 @@ func (s *API) Register(api huma.API) {
 		OperationID: "cancelJobRun", Method: http.MethodPost, Path: "/api/jobs/{name}/runs/{run}/cancel",
 		Summary: "Cancel a run that is still going", Errors: []int{http.StatusNotFound},
 	}), s.cancel)
+	s.registerAgent(api, tagged)
 	huma.Register(api, tagged(huma.Operation{
 		OperationID: "getJobRunActivity", Method: http.MethodGet, Path: "/api/jobs/{name}/runs/{run}/activity",
 		Summary:     "What a run did so far: each step with its time, and what it waits on now",
@@ -1392,6 +1393,11 @@ func (s *API) log(ctx context.Context, in *runInput) (*huma.StreamResponse, erro
 	}}, nil
 }
 
+// problemTooLarge is a file of the run too large to read.
+func problemTooLarge() error {
+	return problem.New(http.StatusRequestEntityTooLarge, reasons.Msg(reasons.MsgOutputTooLarge))
+}
+
 // The run log response says whether the text is the pod's live log or the saved copy.
 const (
 	logSourceHeader = "X-Log-Source"
@@ -1418,7 +1424,7 @@ func (s *API) savedLog(ctx context.Context, job *model.Job, k8sJob string) (io.R
 	case errors.Is(err, files.ErrNotFound):
 		return nil, gone
 	case errors.Is(err, files.ErrTooLarge):
-		return nil, problem.New(http.StatusRequestEntityTooLarge, reasons.Msg(reasons.MsgOutputTooLarge))
+		return nil, problemTooLarge()
 	case err != nil:
 		return nil, storage.HomeError(err, job.Owner, "open saved run log", rel, reasons.MsgLogsGone, reasons.MsgServerError)
 	}

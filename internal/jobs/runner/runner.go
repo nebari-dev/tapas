@@ -78,6 +78,14 @@ func DefaultExec(ctx context.Context, argv []string, dir string, env []string, o
 // pod's environment as the pod's user.
 const PodUserScript = "/opt/javo/pod-user.sh"
 
+// RunDirEnv names the run folder for every step of a run.
+const RunDirEnv = "JAVO_RUN_DIR"
+
+// AgentDir is the folder of the run folder where an agent step keeps its
+// pi session (pi --session-dir "$JAVO_RUN_DIR/agent"): the run's page shows
+// each session saved there as the chat shows a conversation.
+const AgentDir = "agent"
+
 // RunsDir is the folder of the home the runs are kept in: each in
 // RunsDir/<job>/<run id>, with its log and results.
 const RunsDir = "jobs"
@@ -221,7 +229,9 @@ func Run(ctx context.Context, cfg Config, s Spec) int {
 	if err != nil {
 		return finish(string(reasons.CommandFailed), err.Error())
 	}
-	env := append(os.Environ(), eng.Env(run)...)
+	// JAVO_RUN_DIR is the run folder: an agent step keeps its session
+	// there (RunDirEnv) for the run's page to show.
+	env := append(append(os.Environ(), RunDirEnv+"="+runDir), eng.Env(run)...)
 	dir := engine.WorkDir(eng, run)
 	var failReason, failMessage string
 	for i, argv := range steps {
