@@ -18,6 +18,7 @@ var writtenKinds = map[string][]string{
 	"agents.policy.update": {"settings"}, "ai.models.reset": {"settings"}, "ai.models.update": {"settings"},
 	"ai.settings.reset": {"settings"}, "ai.settings.update": {"settings"},
 	"audit.export.disabled": {"settings"}, "audit.export.enabled": {"settings"},
+	"audit.set_aside.discard": {"audit_event"}, "audit.set_aside.retry": {"audit_event"}, "audit.waiting.discard": {"audit_event"},
 	"session.create": {"person"}, "session.delete": {"person"}, "session.delete_for": {"person"},
 	"token.delete_for": {"person"}, "token.revoke_for_app": {"app"},
 }
@@ -31,7 +32,7 @@ func kindsOf(action string) []string {
 }
 
 // allKinds is every object kind Tapas writes, and one it does not.
-var allKinds = []string{"account", "app", "backup", "connector", "device", "file", "folder", "group", "home", "job", "person",
+var allKinds = []string{"account", "app", "audit_event", "backup", "connector", "device", "file", "folder", "group", "home", "job", "person",
 	"restore", "secret", "settings", "storage", "template", "token", "unheard_of"}
 
 var allVias = []string{"session", "token:t-1", "system", "trusted"}
@@ -92,6 +93,9 @@ func TestTranslateEveryAction(t *testing.T) {
 		"token.delete_for":     {detail: `{"tokens":2}`, count: n(2)},
 		"token.revoke_for_app": {detail: `{"tokens":1}`, count: n(1)},
 
+		// The number of waiting events an operator discarded.
+		"audit.waiting.discard": {detail: `{"count":12}`, count: n(12)},
+
 		// A gid is no number of things, a size is no number of bytes the
 		// action was about, and a backup counts homes and folders apart.
 		"backup.run":   {detail: `{"homes":3,"folders":2}`},
@@ -104,7 +108,7 @@ func TestTranslateEveryAction(t *testing.T) {
 		"app.admin_open", "app.create", "app.delete", "app.git_token_adopt", "app.git_token_remove", "app.git_token_set",
 		"app.preview_hook_set", "app.purge", "app.set_env", "app.stop_idle", "app.thumbnail_remove", "app.thumbnail_set",
 		"app.token_revoked", "app.trust.expire", "app.trust.off", "app.trust.on", "app.update",
-		"audit.export.disabled", "audit.export.enabled",
+		"audit.export.disabled", "audit.export.enabled", "audit.set_aside.discard", "audit.set_aside.retry",
 		"connector.connect", "connector.create", "connector.delete", "connector.update", "device.approve", "device.deny",
 		"folder.create", "folder.delete", "home.adopt", "home.delete", "home.restore",
 		"job.cancel", "job.connectors.remove", "job.create", "job.delete", "job.purge", "job.run", "job.set_env", "job.update",
@@ -237,10 +241,11 @@ func TestTranslateWhoAndWhat(t *testing.T) {
 		{"the audit export setting", base("settings", func(r *Row) { r.ObjectID, r.ObjectName = "", "audit.export" }), person, "audit.export"},
 		{"the storage setting", base("storage", func(r *Row) { r.ObjectID, r.ObjectName = "", "requests" }), person, "requests"},
 		{"a setting that is none of Tapas's", base("settings", func(r *Row) { r.ObjectID = "" }), person, ""},
+		{"an audit event is its id", base("audit_event", func(r *Row) { r.ObjectID = "0190-event-id" }), person, "0190-event-id"},
 		{"an id that is no id", base("app", func(r *Row) { r.ObjectID = "my app" }), person, ""},
 		{"an id that is too long", base("app", func(r *Row) { r.ObjectID = strings.Repeat("a", 129) }), person, ""},
 	}
-	for _, kind := range []string{"app", "backup", "device", "file", "folder", "home", "job", "restore", "secret", "token", "unheard_of"} {
+	for _, kind := range []string{"app", "audit_event", "backup", "device", "file", "folder", "home", "job", "restore", "secret", "token", "unheard_of"} {
 		tests = append(tests, struct {
 			name string
 			row  Row
