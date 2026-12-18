@@ -41,6 +41,21 @@ function answerMessages(text: (n: number) => string, history?: (id: string) => o
   return sent
 }
 
+/** Answers every message POST, to whatever conversation id the browser picked, with answer; records the bodies sent. */
+function holdMessages(answer: () => Promise<Response>) {
+  const sent: unknown[] = []
+  const fetchMock = globalThis.fetch as unknown as (input: Request) => Promise<Response>
+  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const req = input instanceof Request ? input : new Request(new URL(String(input), window.location.origin), init)
+    if (req.method === 'POST' && /\/api\/chat\/conversations\/[^/]+\/messages$/.test(new URL(req.url).pathname)) {
+      sent.push(await req.json())
+      return answer()
+    }
+    return fetchMock(req)
+  }) as typeof fetch
+  return sent
+}
+
 /** Server-sent events of a reply, as the gateway passes them on. */
 function sse(...chunks: object[]): Reply {
   const body = chunks.map((c) => `data: ${JSON.stringify(c)}\n\n`).join('') + 'data: [DONE]\n\n'
@@ -438,6 +453,62 @@ describe('The chat at /chat', () => {
     expect(await screen.findByRole('list', { name: 'Startup steps' })).toBeTruthy()
     expect(calls.count('POST', '/api/workspaces/pi-chat/start')).toBe(1)
     expect(calls.count('POST', '/api/workspaces')).toBe(0)
+  })
+
+  it('shows the reply working as soon as a message is sent, before the chat app answers', async () => {
+    const calls = api({ enabled: true, template: 'chat', app: { name: 'pi-chat', phase: 'Running' } })
+    // The chat app has not answered yet.
+    const sent = holdMessages(() => new Promise<Response>(() => {}))
+    renderApp('/chat')
+    await userEvent.type(await composer(), 'Hello{Enter}')
+    const working = await (await log()).findByRole('button', { name: 'Working…' })
+    expect(working.closest('[data-working]')).toBeTruthy()
+    await waitFor(() => expect(sent.length).toBe(1), { timeout: 3000 })
+    // The status read just now said the app runs: the message does not wait on another.
+    expect(calls.count('GET', '/api/chat/status')).toBe(1)
+  })
+
+  it('shows the reply working once it started, until pi says something', async () => {
+    const started = new ReadableStream<Uint8Array>({
+      start(c) {
+        c.enqueue(new TextEncoder().encode(`data: ${JSON.stringify({ type: 'start', messageId: 'm1' })}\n\ndata: ${JSON.stringify({ type: 'start-step' })}\n\n`))
+      },
+    })
+    api({ enabled: true, template: 'chat', app: { name: 'pi-chat', phase: 'Running' } })
+    holdMessages(async () => new Response(started, { headers: { 'Content-Type': 'text/event-stream', 'X-Vercel-Ai-Ui-Message-Stream': 'v1' } }))
+    renderApp('/chat')
+    await userEvent.type(await composer(), 'Hello{Enter}')
+    await waitFor(async () => expect((await log()).getAllByRole('button', { name: 'Working…' })).toHaveLength(1), { timeout: 3000 })
+  })
+
+  it('keeps the sent message and the working reply on screen, without a gap, until pi writes', async () => {
+    api({ enabled: true, template: 'chat', app: { name: 'pi-chat', phase: 'Running' } })
+    const enc = new TextEncoder()
+    let push: (o: object) => void = () => {}
+    const body = new ReadableStream<Uint8Array>({ start: (c) => void (push = (o) => c.enqueue(enc.encode(`data: ${JSON.stringify(o)}\n\n`))) })
+    holdMessages(async () => new Response(body, { headers: { 'Content-Type': 'text/event-stream', 'X-Vercel-Ai-Ui-Message-Stream': 'v1' } }))
+    // What is on screen after each change: the sent message, and the working block (the same element, or a new one).
+    const seen: string[] = []
+    let block: Element | null = null
+    const watch = new MutationObserver(() => {
+      const asked = [...document.querySelectorAll('.chat-log p')].some((p) => p.textContent === 'Hello')
+      const now = document.querySelector('.chat-log [data-working]')
+      const state = `${asked ? 'asked' : '-'} ${now ? (block && now !== block ? 'new block' : 'working') : '-'}`
+      block = now
+      if (seen.at(-1) !== state) seen.push(state)
+    })
+    watch.observe(document.body, { subtree: true, childList: true, attributes: true })
+    renderApp('/chat')
+    await userEvent.type(await composer(), 'Hello{Enter}')
+    await (await log()).findByRole('button', { name: 'Working…' })
+    // The chat app answers: the reply starts, still with nothing said.
+    push({ type: 'start', messageId: 'm1' })
+    push({ type: 'start-step' })
+    push({ type: 'text-start', id: 't1' })
+    push({ type: 'text-delta', id: 't1', delta: 'Hi there' })
+    expect(await screen.findByText('Hi there')).toBeTruthy()
+    watch.disconnect()
+    expect(seen).toEqual(['- -', 'asked working', 'asked -'])
   })
 
   it('stops a streaming reply, then takes a new message', async () => {
