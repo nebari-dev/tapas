@@ -6,9 +6,10 @@
 // (model.WorkflowSpec: the pixi task that runs, its triggers, inputs and
 // access list), pixi.toml with that task, pixi.lock, and any scripts,
 // templates and assets the task uses. Read checks a folder and says what it
-// holds; Compare says what changed between two versions. Moving files to and
-// from a registry is not this package's: it reads a folder already on disk
-// or in memory.
+// holds; NewAccess says what access a newer version asks for that an older
+// did not. Moving files to and from a registry, and which files changed
+// between two versions, are the bundle package's: this one reads a folder
+// already on disk or in memory.
 package workflow
 
 import (
@@ -202,64 +203,32 @@ func hasTask(b []byte, task string) error {
 	return nil
 }
 
-// Changes is what differs from one version of a workflow to another: files
-// added, removed and changed (paths, sorted), and the access the newer
-// version asks for that the older did not: calls, and rules by template
-// and parameters. A person moving their copy approves the new access
-// again; access that only shrinks needs no new approval.
-type Changes struct {
-	Added    []string             `json:"added,omitempty"`
-	Removed  []string             `json:"removed,omitempty"`
-	Changed  []string             `json:"changed,omitempty"`
-	NewCalls []string             `json:"newCalls,omitempty"`
-	NewRules []model.WorkflowRule `json:"newRules,omitempty"`
-}
-
-// NewAccess reports whether the newer version asks for any call or rule
-// the older did not.
-func (c Changes) NewAccess() bool { return len(c.NewCalls) > 0 || len(c.NewRules) > 0 }
-
-// Compare says what changed from old to next.
-func Compare(old, next Contents) Changes {
-	var ch Changes
-	before := map[string]string{}
-	for _, f := range old.Files {
-		before[f.Path] = f.SHA256
-	}
-	for _, f := range next.Files {
-		sum, ok := before[f.Path]
-		switch {
-		case !ok:
-			ch.Added = append(ch.Added, f.Path)
-		case sum != f.SHA256:
-			ch.Changed = append(ch.Changed, f.Path)
-		}
-		delete(before, f.Path)
-	}
-	for p := range before {
-		ch.Removed = append(ch.Removed, p)
-	}
-	sort.Strings(ch.Removed)
-
+// NewAccess is the access next asks for that old did not: calls, and rules
+// by template and parameters (whatever their key order). A person moving
+// their copy from old to next approves it before next runs with it; access
+// that only shrinks is no new access, and an empty answer needs no new
+// approval.
+func NewAccess(old, next Spec) model.WorkflowAccess {
+	var a model.WorkflowAccess
 	calls := map[string]bool{}
-	for _, c := range old.Spec.Access.Calls {
+	for _, c := range old.Access.Calls {
 		calls[c] = true
 	}
-	for _, c := range next.Spec.Access.Calls {
+	for _, c := range next.Access.Calls {
 		if !calls[c] {
-			ch.NewCalls = append(ch.NewCalls, c)
+			a.Calls = append(a.Calls, c)
 		}
 	}
 	rules := map[string]bool{}
-	for _, r := range old.Spec.Access.Rules {
+	for _, r := range old.Access.Rules {
 		rules[ruleKey(r)] = true
 	}
-	for _, r := range next.Spec.Access.Rules {
+	for _, r := range next.Access.Rules {
 		if !rules[ruleKey(r)] {
-			ch.NewRules = append(ch.NewRules, r)
+			a.Rules = append(a.Rules, r)
 		}
 	}
-	return ch
+	return a
 }
 
 // ruleKey is a rule's template and its parameters in a canonical form, so

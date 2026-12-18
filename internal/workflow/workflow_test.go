@@ -11,6 +11,7 @@ import (
 	"testing"
 	"testing/fstest"
 
+	"github.com/nebari-dev/javo/internal/model"
 	"github.com/nebari-dev/javo/internal/workflow"
 )
 
@@ -169,56 +170,46 @@ func TestReadSaysWhatAWorkflowFolderHolds(t *testing.T) {
 	}
 }
 
-func TestCompareSaysWhichFilesChangedAndWhatNewAccessNeedsApproval(t *testing.T) {
-	old, err := workflow.Read(folder())
+func parse(t *testing.T, spec string) workflow.Spec {
+	t.Helper()
+	s, err := model.ParseWorkflowSpec([]byte(spec))
 	if err != nil {
 		t.Fatal(err)
 	}
-	f := folder()
-	f["report.py"] = &fstest.MapFile{Data: []byte("print('hello, team')\n")}
-	delete(f, "templates/issue.md.j2")
-	f["templates/summary.md.j2"] = &fstest.MapFile{Data: []byte("{{ summary }}\n")}
-	f["workflow.yaml"] = &fstest.MapFile{Data: []byte(`task: report
+	return s
+}
+
+func TestNewAccessIsWhatANewerVersionAsksForThatTheOlderDidNot(t *testing.T) {
+	old := parse(t, spec)
+	next := parse(t, `task: report
 triggers: [{kind: schedule}]
 access:
   calls: [github__list_issues, slack__post_message]
   rules:
     - template: allow-channel
       params: {tool: slack__post_message, channel: reports}
-`)}
-	next, err := workflow.Read(f)
-	if err != nil {
-		t.Fatal(err)
+`)
+	a := workflow.NewAccess(old, next)
+	if strings.Join(a.Calls, ",") != "slack__post_message" {
+		t.Errorf("new calls = %v", a.Calls)
 	}
-	ch := workflow.Compare(old, next)
-	if strings.Join(ch.Added, ",") != "templates/summary.md.j2" ||
-		strings.Join(ch.Removed, ",") != "templates/issue.md.j2" ||
-		strings.Join(ch.Changed, ",") != "report.py,workflow.yaml" {
-		t.Errorf("files: added %v, removed %v, changed %v", ch.Added, ch.Removed, ch.Changed)
-	}
-	if strings.Join(ch.NewCalls, ",") != "slack__post_message" {
-		t.Errorf("new calls = %v", ch.NewCalls)
-	}
-	if len(ch.NewRules) != 1 || ch.NewRules[0].Template != "allow-channel" {
-		t.Errorf("new rules = %+v", ch.NewRules)
-	}
-	if !ch.NewAccess() {
-		t.Error("NewAccess = false, want true")
+	if len(a.Rules) != 1 || a.Rules[0].Template != "allow-channel" {
+		t.Errorf("new rules = %+v", a.Rules)
 	}
 }
 
-func TestCompareFindsNoNewAccessWhenAccessOnlyShrinks(t *testing.T) {
-	old, err := workflow.Read(folder())
-	if err != nil {
-		t.Fatal(err)
+func TestNewAccessFindsNoneWhenAccessOnlyShrinks(t *testing.T) {
+	a := workflow.NewAccess(parse(t, spec), parse(t, "task: report\ntriggers: [{kind: schedule}]\n"))
+	if len(a.Calls) != 0 || len(a.Rules) != 0 {
+		t.Errorf("NewAccess = %+v, want none", a)
 	}
-	f := folder()
-	f["workflow.yaml"] = &fstest.MapFile{Data: []byte("task: report\ntriggers: [{kind: schedule}]\n")}
-	next, err := workflow.Read(f)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if ch := workflow.Compare(old, next); ch.NewAccess() {
-		t.Errorf("Compare = %+v, want no new access", ch)
+}
+
+func TestNewAccessTakesTheSameRuleWrittenInAnotherOrderAsNotNew(t *testing.T) {
+	a := workflow.NewAccess(
+		parse(t, "task: report\ntriggers: [{kind: schedule}]\naccess:\n  calls: [slack__post_message]\n  rules:\n    - template: allow-channel\n      params: {tool: slack__post_message, channel: reports}\n"),
+		parse(t, "task: report\ntriggers: [{kind: schedule}]\naccess:\n  calls: [slack__post_message]\n  rules:\n    - template: allow-channel\n      params: {channel: reports, tool: slack__post_message}\n"))
+	if len(a.Rules) != 0 {
+		t.Errorf("new rules = %+v, want none", a.Rules)
 	}
 }
