@@ -121,16 +121,3 @@ A job acts as you only while your last sign-in to Tapas is recent: by default no
 ## Failure notices
 
 When your admin has set up notifications, a failed run sends a notice to the recipients the admin configured and to the job owner's verified email. The job page shows what the job notifies on. The notice carries at most the first 500 characters of the failure message, with mentions and links made inactive. A job that keeps failing sends at most one notice every 5 minutes.
-
-## Share a workflow
-
-When your admin has turned sharing on (`workflows.enabled`), colleagues can publish workflows and you can install your own copy of one. A published version is a bundle of files (its `SKILL.md`, its scripts and assets, its `pixi.toml` and `pixi.lock`, and a `workflow.yaml` that says what runs) kept in a container registry and pinned by its digest, so a version never changes after it is published.
-
-**Install.** On **Workflows**, choose **Shared workflows**, then **Review and install** on one. Before you install, the page shows:
-
-- every file the version brings, each opened in place to read it, and the digest it is pinned to;
-- the connector calls it needs, with the rules Tapas enforces on them, and a **Connect** button for each account of yours it needs that is not connected yet;
-- the inputs to fill in (required ones must be filled);
-- when it runs: the publisher's schedule is only a suggestion; pick your own, or run it only when you ask.
-
-Your copy is a workflow of yours and runs as you: your account, your connected accounts and your model allowance. Its code can read and change your home folder, so read its files first. Nothing of the publisher's comes with it: no secrets, variables, outputs or approved connector calls. Its files are written to your home folder under `Workflows/<name>/v<version>/`, and its schedule starts paused. When it makes connector calls, installing opens the plan for them: approve it as for any workflow of yours. Until you do, its calls fail.
