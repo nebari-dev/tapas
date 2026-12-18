@@ -1,9 +1,12 @@
 package model
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
+	"reflect"
 	"regexp"
+	"strings"
 
 	"sigs.k8s.io/yaml"
 )
@@ -63,10 +66,65 @@ type WorkflowRule struct {
 // is an error, so a misspelt key is never silently dropped.
 func ParseWorkflowSpec(b []byte) (WorkflowSpec, error) {
 	var s WorkflowSpec
-	if err := yaml.UnmarshalStrict(b, &s); err != nil {
+	j, err := yaml.YAMLToJSONStrict(b)
+	if err == nil {
+		err = exactKeys(j, reflect.TypeOf(s), "")
+	}
+	if err == nil {
+		d := json.NewDecoder(bytes.NewReader(j))
+		d.DisallowUnknownFields()
+		err = d.Decode(&s)
+	}
+	if err != nil {
 		return WorkflowSpec{}, fmt.Errorf("%s: %w", WorkflowSpecFile, err)
 	}
 	return s, s.Validate()
+}
+
+// exactKeys refuses a key of the JSON document j that is not spelt exactly
+// as a field of t names it: encoding/json would match "TASK" to task.
+// Values of type json.RawMessage (a rule's params) are not looked into.
+func exactKeys(j []byte, t reflect.Type, at string) error {
+	if t == reflect.TypeOf(json.RawMessage{}) {
+		return nil
+	}
+	switch t.Kind() {
+	case reflect.Slice:
+		var items []json.RawMessage
+		if json.Unmarshal(j, &items) != nil {
+			return nil // the decode reports the wrong type
+		}
+		for i, item := range items {
+			if err := exactKeys(item, t.Elem(), fmt.Sprintf("%s[%d]", at, i)); err != nil {
+				return err
+			}
+		}
+	case reflect.Struct:
+		var fields map[string]json.RawMessage
+		if json.Unmarshal(j, &fields) != nil {
+			return nil
+		}
+		for k, v := range fields {
+			f, ok := fieldByTag(t, k)
+			if !ok {
+				return fmt.Errorf("unknown field %q", strings.TrimPrefix(at+"."+k, "."))
+			}
+			if err := exactKeys(v, f.Type, strings.TrimPrefix(at+"."+k, ".")); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+func fieldByTag(t reflect.Type, key string) (reflect.StructField, bool) {
+	for i := range t.NumField() {
+		f := t.Field(i)
+		if name, _, _ := strings.Cut(f.Tag.Get("json"), ","); name == key {
+			return f, true
+		}
+	}
+	return reflect.StructField{}, false
 }
 
 // WorkflowTriggerSchedule is the one trigger kind supported so far; event
@@ -112,6 +170,19 @@ func (s *WorkflowSpec) Validate() error {
 	return v.err()
 }
 
+// VisibleText reports whether s holds only what a person can see
+// (PrintableText leaves it as it is): no control, format (zero-width,
+// bidirectional), private-use or unassigned characters. A workflow's text
+// is shown to the people who install it, so it must not hide or reorder
+// anything.
+func VisibleText(s string) bool { return PrintableText(s) == s }
+
+func (v *validator) visible(field, s string) {
+	if !VisibleText(s) {
+		v.add(field, "must be visible text: no control, format, bidirectional or private-use characters")
+	}
+}
+
 // Parameters is the inputs as the parameters of the job an install makes.
 func (s *WorkflowSpec) Parameters() []JobParameter {
 	params := make([]JobParameter, len(s.Inputs))
@@ -129,6 +200,7 @@ func (s *WorkflowSpec) validateInputs(v *validator) {
 		}
 		seen[in.Name] = true
 		v.maxLen(indexed("inputs", i)+".description", in.Description, 500)
+		v.visible(indexed("inputs", i)+".description", in.Description)
 	}
 	validateParameters(v, "inputs", s.Parameters())
 }

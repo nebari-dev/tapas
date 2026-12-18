@@ -85,6 +85,7 @@ func TestParseWorkflowSpecChecksInputsAndAccess(t *testing.T) {
 		{"a default that is not its type", "inputs", "\n  - name: days\n    type: integer\n    default: seven", "inputs[0].default", "integer"},
 		{"an input named twice", "inputs", "\n  - name: repo\n    type: string\n  - name: repo\n    type: string", "inputs[1].name", "more than once"},
 		{"a long description", "inputs", "\n  - name: repo\n    type: string\n    description: " + strings.Repeat("x", 501), "inputs[0].description", "500"},
+		{"a description with a hidden right-to-left override", "inputs", "\n  - name: repo\n    type: string\n    description: \"ok \u202egnp.exe\"", "inputs[0].description", "visible"},
 		{"a call not named <connector>__<tool>", "access", "\n  calls: [list_issues]", "access.calls[0]", "<connector>__<tool>"},
 		{"a call listed twice", "access", "\n  calls: [github__list_issues, github__list_issues]", "access.calls[1]", "more than once"},
 		{"more calls than a job may make", "access", "\n  calls: [" + calls(17) + "]", "access.calls", "at most 16"},
@@ -120,6 +121,21 @@ func TestParseWorkflowSpecTakesAScheduleWithoutASuggestedTime(t *testing.T) {
 	valid(t, err)
 	if s.Triggers[0].Cron != "" {
 		t.Errorf("cron = %q, want none", s.Triggers[0].Cron)
+	}
+}
+
+// Keys match exactly: "TASK" or "Calls" is not the field another reader of
+// workflow.yaml would see, so a spec may not hide one behind it.
+func TestParseWorkflowSpecRefusesAKeyInAnotherCase(t *testing.T) {
+	for _, doc := range []string{
+		"TASK: report\ntriggers: [{kind: schedule}]\n",
+		"task: report\ntriggers: [{KIND: schedule}]\n",
+		"task: report\ntriggers: [{kind: schedule}]\naccess:\n  Calls: [github__delete_repo]\n",
+		"task: report\ntask: publish\ntriggers: [{kind: schedule}]\n",
+	} {
+		if _, err := model.ParseWorkflowSpec([]byte(doc)); err == nil {
+			t.Errorf("ParseWorkflowSpec(%q) took it", doc)
+		}
 	}
 }
 

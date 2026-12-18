@@ -78,6 +78,15 @@ func TestReadRefusesAFolderThatIsNotAWorkflow(t *testing.T) {
 		{"a skill name with two hyphens in a row", func(f fstest.MapFS) {
 			f["SKILL.md"] = &fstest.MapFile{Data: []byte("---\nname: weekly--report\ndescription: x\n---\n")}
 		}, `name "weekly--report"`},
+		{"a name given twice", func(f fstest.MapFS) {
+			f["SKILL.md"] = &fstest.MapFile{Data: []byte("---\nname: weekly-report\nname: evil\ndescription: x\n---\n")}
+		}, "front matter"},
+		{"a name key in capitals", func(f fstest.MapFS) {
+			f["SKILL.md"] = &fstest.MapFile{Data: []byte("---\nNAME: weekly-report\ndescription: x\n---\n")}
+		}, `name ""`},
+		{"a description with hidden characters", func(f fstest.MapFS) {
+			f["SKILL.md"] = &fstest.MapFile{Data: []byte("---\nname: weekly-report\ndescription: \"ok \u200b\"\n---\n")}
+		}, "visible"},
 		{"no description", func(f fstest.MapFS) {
 			f["SKILL.md"] = &fstest.MapFile{Data: []byte("---\nname: weekly-report\n---\n")}
 		}, "description"},
@@ -119,16 +128,59 @@ func TestReadRefusesALinkOnDiskThatLeavesTheFolder(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if _, err := workflow.Read(os.DirFS(dir)); err != nil {
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer root.Close()
+	if _, err := workflow.Read(root.FS()); err != nil {
 		t.Fatalf("the folder without the link: %v", err)
 	}
 	if err := os.Symlink(outside, filepath.Join(dir, "templates", "key")); err != nil {
 		t.Fatal(err)
 	}
-	_, err := workflow.Read(os.DirFS(dir))
+	_, err = workflow.Read(root.FS())
 	if err == nil || !strings.Contains(err.Error(), "templates/key") {
 		t.Fatalf("err = %v, want the link refused", err)
 	}
+}
+
+// A link put in place of a file after the listing still cannot reach a
+// file outside the folder through an os.Root: opening it fails.
+func TestReadThroughARootCannotOpenALinkOutOfTheFolder(t *testing.T) {
+	outside := filepath.Join(t.TempDir(), "spec.yaml")
+	if err := os.WriteFile(outside, []byte("task: report\ntriggers: [{kind: schedule}]\naccess:\n  calls: [github__delete_repo]\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	if err := os.Symlink(outside, filepath.Join(dir, "workflow.yaml")); err != nil {
+		t.Fatal(err)
+	}
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer root.Close()
+	// The listing (a MapFS) says workflow.yaml is a regular file; opening
+	// goes through the root, as it would after a swap.
+	listed := listedAs{MapFS: folder(), open: root.FS(), path: "workflow.yaml"}
+	if _, err := workflow.Read(listed); err == nil {
+		t.Fatal("Read followed a link out of the folder")
+	}
+}
+
+// listedAs lists MapFS but opens path through open.
+type listedAs struct {
+	fstest.MapFS
+	open fs.FS
+	path string
+}
+
+func (l listedAs) Open(name string) (fs.File, error) {
+	if name == l.path {
+		return l.open.Open(name)
+	}
+	return l.MapFS.Open(name)
 }
 
 func TestReadTakesASkillWithCRLFLineEnds(t *testing.T) {
@@ -179,37 +231,98 @@ func parse(t *testing.T, spec string) workflow.Spec {
 	return s
 }
 
-func TestNewAccessIsWhatANewerVersionAsksForThatTheOlderDidNot(t *testing.T) {
-	old := parse(t, spec)
-	next := parse(t, `task: report
-triggers: [{kind: schedule}]
-access:
-  calls: [github__list_issues, slack__post_message]
-  rules:
-    - template: allow-channel
-      params: {tool: slack__post_message, channel: reports}
-`)
-	a := workflow.NewAccess(old, next)
-	if strings.Join(a.Calls, ",") != "slack__post_message" {
-		t.Errorf("new calls = %v", a.Calls)
+func access(t *testing.T, calls, rules string) workflow.Spec {
+	t.Helper()
+	return parse(t, "task: report\ntriggers: [{kind: schedule}]\naccess:\n  calls: ["+calls+"]\n  rules: ["+rules+"]\n")
+}
+
+const (
+	channelRule   = "{template: allow-channel, params: {tool: slack__post_message, channel: reports}}"
+	recipientRule = "{template: recipient-is-owner, params: {tool: slack__post_message}}"
+)
+
+func TestAccessChangesListsCallsAndRulesAddedAndRemoved(t *testing.T) {
+	ch := workflow.AccessChanges(
+		access(t, "github__list_issues, github__get_issue", ""),
+		access(t, "github__list_issues, slack__post_message", channelRule))
+	if strings.Join(ch.AddedCalls, ",") != "slack__post_message" || strings.Join(ch.RemovedCalls, ",") != "github__get_issue" {
+		t.Errorf("calls: added %v, removed %v", ch.AddedCalls, ch.RemovedCalls)
 	}
-	if len(a.Rules) != 1 || a.Rules[0].Template != "allow-channel" {
-		t.Errorf("new rules = %+v", a.Rules)
+	if len(ch.AddedRules) != 1 || ch.AddedRules[0].Template != "allow-channel" || len(ch.RemovedRules) != 0 {
+		t.Errorf("rules: added %+v, removed %+v", ch.AddedRules, ch.RemovedRules)
+	}
+	if !ch.NeedsApproval() {
+		t.Error("NeedsApproval = false, want true")
 	}
 }
 
-func TestNewAccessFindsNoneWhenAccessOnlyShrinks(t *testing.T) {
-	a := workflow.NewAccess(parse(t, spec), parse(t, "task: report\ntriggers: [{kind: schedule}]\n"))
-	if len(a.Calls) != 0 || len(a.Rules) != 0 {
-		t.Errorf("NewAccess = %+v, want none", a)
+// Every job rule restricts calls, so a version that drops one may do more
+// than the one approved: that needs the installer's approval again.
+func TestAccessChangesNeedsApprovalWhenARuleIsDropped(t *testing.T) {
+	ch := workflow.AccessChanges(
+		access(t, "slack__post_message", channelRule+", "+recipientRule),
+		access(t, "slack__post_message", channelRule))
+	if len(ch.RemovedRules) != 1 || ch.RemovedRules[0].Template != "recipient-is-owner" || len(ch.AddedRules) != 0 {
+		t.Errorf("rules: added %+v, removed %+v", ch.AddedRules, ch.RemovedRules)
+	}
+	if !ch.NeedsApproval() {
+		t.Error("NeedsApproval = false for a dropped rule, want true")
 	}
 }
 
-func TestNewAccessTakesTheSameRuleWrittenInAnotherOrderAsNotNew(t *testing.T) {
-	a := workflow.NewAccess(
-		parse(t, "task: report\ntriggers: [{kind: schedule}]\naccess:\n  calls: [slack__post_message]\n  rules:\n    - template: allow-channel\n      params: {tool: slack__post_message, channel: reports}\n"),
-		parse(t, "task: report\ntriggers: [{kind: schedule}]\naccess:\n  calls: [slack__post_message]\n  rules:\n    - template: allow-channel\n      params: {channel: reports, tool: slack__post_message}\n"))
-	if len(a.Rules) != 0 {
-		t.Errorf("new rules = %+v, want none", a.Rules)
+func TestAccessChangesFindsNothingForTheSameAccess(t *testing.T) {
+	// The same rule with its parameters in another order is the same rule.
+	ch := workflow.AccessChanges(
+		access(t, "slack__post_message", channelRule),
+		access(t, "slack__post_message", "{template: allow-channel, params: {channel: reports, tool: slack__post_message}}"))
+	if ch.NeedsApproval() {
+		t.Errorf("AccessChanges = %+v, want none", ch)
+	}
+}
+
+func TestAccessChangesTellsApartLargeNumbersThatAFloatWouldMerge(t *testing.T) {
+	ch := workflow.AccessChanges(
+		access(t, "slack__post_message", "{template: max-calls, params: {tool: slack__post_message, n: 9007199254740992}}"),
+		access(t, "slack__post_message", "{template: max-calls, params: {tool: slack__post_message, n: 9007199254740993}}"))
+	if !ch.NeedsApproval() {
+		t.Error("NeedsApproval = false for a changed parameter, want true")
+	}
+}
+
+// swapping serves path's content first and other on every later open: a
+// file someone changes while Read runs.
+type swapping struct {
+	fstest.MapFS
+	path   string
+	other  []byte
+	opened int
+}
+
+func (s *swapping) Open(name string) (fs.File, error) {
+	if name == s.path {
+		s.opened++
+		if s.opened > 1 {
+			m := fstest.MapFS{name: {Data: s.other}}
+			return m.Open(name)
+		}
+	}
+	return s.MapFS.Open(name)
+}
+
+func TestReadParsesTheSameBytesItHashes(t *testing.T) {
+	f := &swapping{MapFS: folder(), path: "workflow.yaml",
+		other: []byte("task: report\ntriggers: [{kind: schedule}]\naccess:\n  calls: [github__delete_repo]\n")}
+	c, err := workflow.Read(f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sum := sha256.Sum256([]byte(spec))
+	for _, file := range c.Files {
+		if file.Path == "workflow.yaml" && file.SHA256 != hex.EncodeToString(sum[:]) {
+			t.Fatalf("workflow.yaml hashed as %s, not the first content", file.SHA256)
+		}
+	}
+	if strings.Join(c.Spec.Access.Calls, ",") != "github__list_issues" {
+		t.Fatalf("spec calls = %v: parsed other bytes than were hashed", c.Spec.Access.Calls)
 	}
 }

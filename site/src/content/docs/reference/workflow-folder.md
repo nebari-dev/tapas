@@ -17,7 +17,7 @@ A shared workflow is a folder. Each published version is the whole folder, store
 | `pixi.lock` | The locked environment. Every package a run needs comes from here, so a run fetches nothing else. |
 | Anything else | Scripts, templates and assets the task uses, in any language pixi can install. |
 
-`SKILL.md`'s `name` is the workflow's name: 1 to 64 lowercase letters, digits and single hyphens, not starting or ending with a hyphen. Its `description` is 1 to 1024 characters. Other front matter fields of the format (`license`, `compatibility`, `metadata`, `allowed-tools`) are allowed.
+`SKILL.md`'s `name` is the workflow's name: 1 to 64 lowercase letters, digits and single hyphens, not starting or ending with a hyphen. Its `description` is 1 to 1024 characters of visible text: no zero-width, bidirectional or other hidden characters, since it is shown to the people who install it. Each key once, spelt exactly. Other front matter fields of the format (`license`, `compatibility`, `metadata`, `allowed-tools`) are allowed.
 
 Every file must be a regular file. A folder with a link in it, wherever the link points, is refused.
 
@@ -51,6 +51,6 @@ access:
 | `access.calls` | The connector calls the workflow needs, each `<connector>__<tool>`, once, at most 16. |
 | `access.rules` | Job rules guarding those calls, at most 16: a built-in rule `template` and its `params`, whose `tool` names one of `access.calls`. |
 
-A field the format does not have is an error, so a misspelt key is never dropped silently.
+A field the format does not have, a key given twice or a key in another case (`TASK`) is an error, so a misspelt key is never dropped silently. Input descriptions are visible text, as for `SKILL.md`.
 
-`access` is a request, in the same shape a job-connectors plan proposes. Nothing in it is granted until the person who installs the workflow approves it for their own copy, and a newer version that asks for more needs their approval again. A workflow never carries its author's secrets, variables, run outputs or connector approvals.
+`access` is a request, in the same shape a job-connectors plan proposes. Nothing in it is granted until the person who installs the workflow approves it for their own copy, and a newer version whose access differs in any way (a call or rule added, or a rule dropped, since every rule restricts calls) needs their approval again. A workflow never carries its author's secrets, variables, run outputs or connector approvals.

@@ -6,8 +6,8 @@
 // (model.WorkflowSpec: the pixi task that runs, its triggers, inputs and
 // access list), pixi.toml with that task, pixi.lock, and any scripts,
 // templates and assets the task uses. Read checks a folder and says what it
-// holds; NewAccess says what access a newer version asks for that an older
-// did not. Moving files to and from a registry, and which files changed
+// holds; AccessChanges says how a newer version's access differs from an
+// older's. Moving files to and from a registry, and which files changed
 // between two versions, are the bundle package's: this one reads a folder
 // already on disk or in memory.
 package workflow
@@ -64,9 +64,13 @@ type Contents struct {
 
 // Read checks that fsys is a workflow folder and says what it holds. Every
 // file must be a regular file: a link or any other kind of file is refused,
-// wherever it points.
+// wherever it points. Each file is opened once, so the files Read parses
+// are the bytes it hashed. On disk, pass an os.Root's FS: os.DirFS follows
+// a link that someone puts in place of a file between the listing and the
+// open, and os.Root refuses one that leaves the folder.
 func Read(fsys fs.FS) (Contents, error) {
 	var c Contents
+	parsed := map[string][]byte{SkillFile: nil, SpecFile: nil, PixiToml: nil}
 	err := fs.WalkDir(fsys, ".", func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
@@ -77,9 +81,13 @@ func Read(fsys fs.FS) (Contents, error) {
 		if !d.Type().IsRegular() {
 			return fmt.Errorf("%s: a workflow folder holds only regular files, not links or special files", p)
 		}
-		f, err := hashFile(fsys, p)
+		_, parse := parsed[p]
+		f, b, err := readFile(fsys, p, parse)
 		if err != nil {
 			return err
+		}
+		if parse {
+			parsed[p] = b
 		}
 		c.Files = append(c.Files, f)
 		return nil
@@ -98,58 +106,46 @@ func Read(fsys fs.FS) (Contents, error) {
 			return Contents{}, fmt.Errorf("a workflow folder has %s at its root", p)
 		}
 	}
-	skill, err := readParsed(fsys, SkillFile)
-	if err != nil {
-		return Contents{}, err
-	}
-	if c.Name, c.Description, err = frontMatter(skill); err != nil {
+	if c.Name, c.Description, err = frontMatter(parsed[SkillFile]); err != nil {
 		return Contents{}, fmt.Errorf("%s: %w", SkillFile, err)
 	}
-	spec, err := readParsed(fsys, SpecFile)
-	if err != nil {
+	if c.Spec, err = model.ParseWorkflowSpec(parsed[SpecFile]); err != nil {
 		return Contents{}, err
 	}
-	if c.Spec, err = model.ParseWorkflowSpec(spec); err != nil {
-		return Contents{}, err
-	}
-	pixi, err := readParsed(fsys, PixiToml)
-	if err != nil {
-		return Contents{}, err
-	}
-	if err := hasTask(pixi, c.Spec.Task); err != nil {
+	if err := hasTask(parsed[PixiToml], c.Spec.Task); err != nil {
 		return Contents{}, fmt.Errorf("%s: %w", PixiToml, err)
 	}
 	return c, nil
 }
 
-func hashFile(fsys fs.FS, p string) (File, error) {
+// readFile hashes the file at p, and with keep also answers its content,
+// refusing one over maxParsed. It checks the opened file is a regular one,
+// so a special file put in place after the listing is refused too.
+func readFile(fsys fs.FS, p string, keep bool) (File, []byte, error) {
 	r, err := fsys.Open(p)
 	if err != nil {
-		return File{}, err
+		return File{}, nil, err
 	}
 	defer r.Close()
+	if info, err := r.Stat(); err != nil || !info.Mode().IsRegular() {
+		return File{}, nil, fmt.Errorf("%s: a workflow folder holds only regular files, not links or special files", p)
+	}
 	h := sha256.New()
-	n, err := io.Copy(h, r)
+	var content bytes.Buffer
+	w := io.Writer(h)
+	src := io.Reader(r)
+	if keep {
+		w = io.MultiWriter(h, &content)
+		src = io.LimitReader(r, maxParsed+1)
+	}
+	n, err := io.Copy(w, src)
 	if err != nil {
-		return File{}, fmt.Errorf("%s: %w", p, err)
+		return File{}, nil, fmt.Errorf("%s: %w", p, err)
 	}
-	return File{Path: p, Size: n, SHA256: hex.EncodeToString(h.Sum(nil))}, nil
-}
-
-func readParsed(fsys fs.FS, p string) ([]byte, error) {
-	r, err := fsys.Open(p)
-	if err != nil {
-		return nil, err
+	if keep && n > maxParsed {
+		return File{}, nil, fmt.Errorf("%s: larger than %d bytes", p, maxParsed)
 	}
-	defer r.Close()
-	b, err := io.ReadAll(io.LimitReader(r, maxParsed+1))
-	if err != nil {
-		return nil, fmt.Errorf("%s: %w", p, err)
-	}
-	if len(b) > maxParsed {
-		return nil, fmt.Errorf("%s: larger than %d bytes", p, maxParsed)
-	}
-	return b, nil
+	return File{Path: p, Size: n, SHA256: hex.EncodeToString(h.Sum(nil))}, content.Bytes(), nil
 }
 
 // skillName is the open skill format's rule for a name: 1 to 64 lowercase
@@ -172,18 +168,30 @@ func frontMatter(b []byte) (name, description string, err error) {
 	if !ok {
 		return "", "", errors.New("front matter has no closing --- line")
 	}
-	var fm struct {
-		Name        string `json:"name"`
-		Description string `json:"description"`
-	}
-	if err := yaml.Unmarshal(head, &fm); err != nil {
+	// A key given twice is refused, and keys match exactly: another reader
+	// of SKILL.md must not see another name than Tapas does.
+	j, err := yaml.YAMLToJSONStrict(head)
+	if err != nil {
 		return "", "", fmt.Errorf("front matter: %w", err)
+	}
+	var keys map[string]json.RawMessage
+	if err := json.Unmarshal(j, &keys); err != nil {
+		return "", "", fmt.Errorf("front matter: %w", err)
+	}
+	var fm struct{ Name, Description string }
+	for k, dst := range map[string]*string{"name": &fm.Name, "description": &fm.Description} {
+		if raw, ok := keys[k]; ok && json.Unmarshal(raw, dst) != nil {
+			return "", "", fmt.Errorf("front matter: %s must be text", k)
+		}
 	}
 	if len(fm.Name) > 64 || !skillName.MatchString(fm.Name) {
 		return "", "", fmt.Errorf("name %q must be 1 to 64 lowercase letters, digits and single hyphens, not starting or ending with one", fm.Name)
 	}
 	if fm.Description == "" || len([]rune(fm.Description)) > 1024 {
 		return "", "", errors.New("description must be 1 to 1024 characters")
+	}
+	if !model.VisibleText(fm.Description) {
+		return "", "", errors.New("description must be visible text: no control, format, bidirectional or private-use characters")
 	}
 	return fm.Name, fm.Description, nil
 }
@@ -203,41 +211,66 @@ func hasTask(b []byte, task string) error {
 	return nil
 }
 
-// NewAccess is the access next asks for that old did not: calls, and rules
-// by template and parameters (whatever their key order). A person moving
-// their copy from old to next approves it before next runs with it; access
-// that only shrinks is no new access, and an empty answer needs no new
-// approval.
-func NewAccess(old, next Spec) model.WorkflowAccess {
-	var a model.WorkflowAccess
-	calls := map[string]bool{}
-	for _, c := range old.Access.Calls {
-		calls[c] = true
+// AccessChange is how the access next asks for differs from old's: calls
+// and rules (by template and parameters, whatever their key order) added
+// and removed.
+type AccessChange struct {
+	AddedCalls   []string             `json:"addedCalls,omitempty"`
+	RemovedCalls []string             `json:"removedCalls,omitempty"`
+	AddedRules   []model.WorkflowRule `json:"addedRules,omitempty"`
+	RemovedRules []model.WorkflowRule `json:"removedRules,omitempty"`
+}
+
+// NeedsApproval reports whether the access differs at all. A person moving
+// their copy approves it again before the new version runs: an added call
+// is new reach, and since every job rule restricts calls, a removed rule
+// is too. Any difference counts, so a grant always matches its spec.
+func (c AccessChange) NeedsApproval() bool {
+	return len(c.AddedCalls)+len(c.RemovedCalls)+len(c.AddedRules)+len(c.RemovedRules) > 0
+}
+
+// AccessChanges says how next's access differs from old's.
+func AccessChanges(old, next Spec) AccessChange {
+	var ch AccessChange
+	ch.AddedCalls, ch.RemovedCalls = difference(old.Access.Calls, next.Access.Calls, func(c string) string { return c })
+	ch.AddedRules, ch.RemovedRules = difference(old.Access.Rules, next.Access.Rules, ruleKey)
+	return ch
+}
+
+// difference is what next has that old has not, and what old has that next
+// has not, each in its list's order, items compared by key.
+func difference[T any](old, next []T, key func(T) string) (added, removed []T) {
+	in := func(list []T) map[string]bool {
+		m := map[string]bool{}
+		for _, x := range list {
+			m[key(x)] = true
+		}
+		return m
 	}
-	for _, c := range next.Access.Calls {
-		if !calls[c] {
-			a.Calls = append(a.Calls, c)
+	before, after := in(old), in(next)
+	for _, x := range next {
+		if !before[key(x)] {
+			added = append(added, x)
 		}
 	}
-	rules := map[string]bool{}
-	for _, r := range old.Access.Rules {
-		rules[ruleKey(r)] = true
-	}
-	for _, r := range next.Access.Rules {
-		if !rules[ruleKey(r)] {
-			a.Rules = append(a.Rules, r)
+	for _, x := range old {
+		if !after[key(x)] {
+			removed = append(removed, x)
 		}
 	}
-	return a
+	return added, removed
 }
 
 // ruleKey is a rule's template and its parameters in a canonical form, so
 // the same parameters written in another order or spacing are the same
-// rule.
+// rule. Numbers keep their digits, so two that a float64 would round to
+// one stay apart.
 func ruleKey(r model.WorkflowRule) string {
 	var v any
 	params := string(r.Params)
-	if json.Unmarshal(r.Params, &v) == nil {
+	d := json.NewDecoder(bytes.NewReader(r.Params))
+	d.UseNumber()
+	if d.Decode(&v) == nil {
 		if b, err := json.Marshal(v); err == nil {
 			params = string(b)
 		}
