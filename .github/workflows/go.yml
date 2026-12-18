@@ -29,14 +29,22 @@ concurrency:
   group: go-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
-# Each job reads one of two Go caches (Go's build cache and the module
+# Go's caches live in memory: restoring them to the runner's disk was
+# slower, and the writes slowed the steps after it.
+env:
+  GOCACHE: /dev/shm/go-build
+  GOMODCACHE: /dev/shm/go-mod
+
+# Each job reads one of three Go caches (Go's build cache and the module
 # downloads it used), each holding only what its jobs compile:
 #   go-test   the linux/amd64 packages the tests and go vet compile
+#   go-local  the same, built with the tag local (make test-local)
 #   go-cross  javo for linux/amd64 and linux/arm64
-# One job saves each, on main only, at most once a week per go.mod and
-# go.sum (the key's last part is the ISO week), trimmed to what that run
-# used; every branch, pull request and tag reads main's. A weekly key
-# keeps one entry per cache in the repository's 10 GB, not one per commit.
+# One job saves each on every push to main, under a key that ends in the
+# commit, trimmed to what that run used; every branch, pull request and tag
+# reads main's newest, so a run compiles only what changed since then. The
+# entries main saved before are deleted once the new one is saved
+# (prune-caches), which keeps one entry per cache in the repository's 10 GB.
 jobs:
   # Compiles javo for both architectures the image ships; saves go-cross.
   go:
@@ -57,29 +65,31 @@ jobs:
           curl -fsSL -H "Authorization: Bearer $GH_TOKEN" \
             "https://api.github.com/repos/$GITHUB_REPOSITORY/tarball/$GITHUB_SHA" |
             tar -xz --strip-components=1
-      - &setup-go
-        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
-        with:
-          go-version-file: go.mod
-          cache: false
-      - &week
-        name: Cache week
-        id: week
-        run: echo "week=$(date -u +%G-W%V)" >> "$GITHUB_OUTPUT"
+      # Go as go.mod's toolchain line names it, installed while the cache
+      # restores (setup-go took 7 to 10 s before the restore began).
+      - &start-go
+        name: Start installing Go
+        run: scripts/build/background.sh start go-install scripts/build/install-go.sh "$RUNNER_TEMP/go"
       - &restore
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         id: cache
         with:
           path: |
-            ~/.cache/go-build
-            ~/go/pkg/mod/cache/download
-          key: ${{ env.GO_CACHE }}-${{ runner.os }}-${{ hashFiles('go.mod', 'go.sum') }}-${{ steps.week.outputs.week }}
+            /dev/shm/go-build
+            /dev/shm/go-mod/cache/download
+          key: ${{ env.GO_CACHE }}-${{ runner.os }}-${{ hashFiles('go.mod', 'go.sum') }}-${{ github.sha }}
           restore-keys: |
             ${{ env.GO_CACHE }}-${{ runner.os }}-${{ hashFiles('go.mod', 'go.sum') }}-
             ${{ env.GO_CACHE }}-${{ runner.os }}-
+      - &wait-go
+        name: Wait for Go
+        run: |
+          scripts/build/background.sh wait go-install
+          echo "$(cat "$RUNNER_TEMP/go/goroot")/bin" >> "$GITHUB_PATH"
+          echo "GOTOOLCHAIN=local" >> "$GITHUB_ENV"
       - &trim-start
         name: Mark the cache to keep only what this run uses
-        if: github.ref == 'refs/heads/main' && steps.cache.outputs.cache-hit != 'true'
+        if: (github.ref == 'refs/heads/main' || github.event_name == 'pull_request') && steps.cache.outputs.cache-hit != 'true'
         run: |
           # Modules of another go.mod/go.sum: download only what this one needs.
           case "$MATCHED_KEY" in
@@ -93,15 +103,15 @@ jobs:
       - run: scripts/build/cross-build-javo.sh "$RUNNER_TEMP/javo-bin"
       - &trim-finish
         name: Trim the cache to what this run used
-        if: github.ref == 'refs/heads/main' && steps.cache.outputs.cache-hit != 'true'
+        if: (github.ref == 'refs/heads/main' || github.event_name == 'pull_request') && steps.cache.outputs.cache-hit != 'true'
         run: scripts/build/go-cache-trim.sh finish "$RUNNER_TEMP/go-cache.marker"
       - &save
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        if: github.ref == 'refs/heads/main' && steps.cache.outputs.cache-hit != 'true'
+        if: (github.ref == 'refs/heads/main' || github.event_name == 'pull_request') && steps.cache.outputs.cache-hit != 'true'
         with:
           path: |
-            ~/.cache/go-build
-            ~/go/pkg/mod/cache/download
+            /dev/shm/go-build
+            /dev/shm/go-mod/cache/download
           key: ${{ steps.cache.outputs.cache-primary-key }}
 
   # go vet on every package (test files included); saves go-test, since vet
@@ -113,9 +123,9 @@ jobs:
       GO_CACHE: go-test
     steps:
       - *source
-      - *setup-go
-      - *week
+      - *start-go
       - *restore
+      - *wait-go
       - *trim-start
       - run: go vet ./...
       - run: go vet -tags mem0 ./internal/memory/
@@ -126,19 +136,22 @@ jobs:
   # binary of `javo local`), which no other job does: every package builds
   # and passes go vet with the tag, the packages with a file of the tag
   # pass their tests, and the binary leaves out what keeps it small
-  # (test/localbuild). Reads go-test, which holds every package the tag
-  # does not change.
+  # (test/localbuild). Saves go-local: the tag changes most of javo's own
+  # packages, which go-test holds only as built without it.
   local:
     name: Go local build
     runs-on: ubuntu-24.04
     env:
-      GO_CACHE: go-test
+      GO_CACHE: go-local
     steps:
       - *source
-      - *setup-go
-      - *week
+      - *start-go
       - *restore
+      - *wait-go
+      - *trim-start
       - run: make test-local
+      - *trim-finish
+      - *save
 
   go-test:
     name: Go tests (${{ matrix.db }} ${{ matrix.shard }}/${{ matrix.of }})
@@ -159,9 +172,9 @@ jobs:
       GO_CACHE: go-test
     steps:
       - *source
-      - *setup-go
-      - *week
+      - *start-go
       - *restore
+      - *wait-go
       # The envtest binaries (kube-apiserver, etcd), restic and nebi: saved
       # from main only (one shard), read by every ref.
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -209,7 +222,29 @@ jobs:
       GO_CACHE: go-test
     steps:
       - *source
-      - *setup-go
-      - *week
+      - *start-go
       - *restore
+      - *wait-go
       - run: go run golang.org/x/vuln/cmd/govulncheck@v1.9.0 ./...
+
+  # Deletes the entries of the three Go caches that main saved before this
+  # commit's (scripts/build/prune-caches.sh). A job of its own, as the only
+  # one with actions: write; it runs none of the repository's Go code.
+  prune-caches:
+    name: Prune Go caches
+    needs: [go, vet, local]
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      actions: write
+    steps:
+      - *source
+      - name: Delete the caches this commit's replace
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SUMS: ${{ hashFiles('go.mod', 'go.sum') }}
+        run: |
+          for c in go-cross go-test go-local; do
+            scripts/build/prune-caches.sh "$c-$RUNNER_OS-" "$c-$RUNNER_OS-$SUMS-$GITHUB_SHA"
+          done
