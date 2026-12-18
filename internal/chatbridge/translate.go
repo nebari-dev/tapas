@@ -329,23 +329,39 @@ const (
 	// reasoning model that only thought.
 	noAnswerEmpty = "The model ended its turn without writing an answer. " +
 		"Send your message again. If this chat is long, type /compact first to shorten it."
+	// noAnswerNoCall: the model said it would call a tool (finish_reason
+	// tool_calls, which pi records as toolUse) but sent no call, so pi had
+	// nothing to run and the reply ended while the work was unfinished.
+	noAnswerNoCall = "The model stopped partway: it was about to use a tool but did not send the call. " +
+		`Send "go on" to let it pick up where it stopped, or send your message again.`
 )
 
 // noAnswerNote is the note for a model call that ended for stop with the
-// content it wrote, or "" when it answered: a call stopped on length, or
-// one that ended its turn with no text that is not blank. A tool call ends
-// on toolUse, and a failed or stopped call says so in its own way.
+// content it wrote, or "" when it answered: a call stopped on length, one
+// that ended its turn with no text that is not blank, or one that ended on
+// toolUse with no tool call in it. A call that made a tool call ends for
+// that call, and a failed or stopped call says so in its own way.
 func noAnswerNote(stop string, content json.RawMessage) string {
+	var text, call bool
+	for _, b := range blocks(content) {
+		switch {
+		case b.Type == "text" && strings.TrimSpace(b.Text) != "":
+			text = true
+		case b.Type == "toolCall":
+			call = true
+		}
+	}
 	switch stop {
 	case "length":
 		return noAnswerLength
 	case "stop":
-		for _, b := range blocks(content) {
-			if b.Type == "text" && strings.TrimSpace(b.Text) != "" {
-				return ""
-			}
+		if !text {
+			return noAnswerEmpty
 		}
-		return noAnswerEmpty
+	case "toolUse":
+		if !call {
+			return noAnswerNoCall
+		}
 	}
 	return ""
 }
