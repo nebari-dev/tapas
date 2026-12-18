@@ -43,6 +43,7 @@ export interface BundleFile {
 /** Something the installer fills in; it reaches the run as a parameter. */
 export interface WorkflowInput {
   name: string
+  type?: 'string' | 'integer' | 'number' | 'boolean'
   label?: string
   description?: string
   required?: boolean
@@ -83,7 +84,8 @@ export interface Installed {
 
 export interface InstallBody {
   version: number
-  schedule?: Pick<JobScheduleBody, 'cron' | 'timeZone'>
+  /** The installer's own schedule; null runs it only on demand. */
+  schedule: Pick<JobScheduleBody, 'cron' | 'timeZone'> | null
   inputs: Record<string, string>
 }
 

@@ -114,4 +114,17 @@ describe('Installing a shared workflow', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Install version 2' }))
     await waitFor(() => expect(location()).toBe('/jobs/weekly-mailer'))
   })
+
+  it('installs to run only on demand when the installer turns the schedule off', async () => {
+    const api = base({
+      'POST /api/workflows/w-1/install': { status: 201, body: { job: installedJob, plan: { id: 'p-9' } } },
+      'GET /api/plans/p-9': { status: 404, body: { title: 'gone' } },
+    })
+    renderApp('/workflows/shared/w-1')
+    await userEvent.type(await screen.findByLabelText('Recipient'), 'team@example.com')
+    await userEvent.click(screen.getByRole('checkbox', { name: 'On a schedule' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Install version 2' }))
+    await waitFor(() => expect(api.count('POST', '/api/workflows/w-1/install')).toBe(1))
+    expect(api.calls.find((c) => c.path === '/api/workflows/w-1/install')?.body).toMatchObject({ schedule: null })
+  })
 })

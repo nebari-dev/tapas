@@ -94,7 +94,7 @@ function InstallForm({ id, version }: { id: string; version: WorkflowVersion }) 
   const submit = () => {
     setChecked(true)
     if (spec.inputs.some(missing)) return
-    install.mutate({ version: version.version, inputs: values, ...(scheduled ? { schedule: { cron: toCron(sched), timeZone: zone } } : {}) })
+    install.mutate({ version: version.version, inputs: values, schedule: scheduled ? { cron: toCron(sched), timeZone: zone } : null })
   }
   return (
     <>
