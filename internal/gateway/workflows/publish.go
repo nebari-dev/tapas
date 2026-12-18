@@ -236,7 +236,7 @@ func folderProblem(err error) error {
 	case errors.As(err, &nb):
 		return problem.New(http.StatusUnprocessableEntity, reasons.Msg(reasons.MsgWorkflowNotebook, nb.path))
 	case errors.Is(err, files.ErrHomeStarting):
-		return problem.Unavailable()
+		return homeStarting()
 	case errors.Is(err, files.ErrFolderTooLarge), errors.Is(err, files.ErrTooLarge), errors.Is(err, oci.ErrTooLarge):
 		return problem.New(http.StatusUnprocessableEntity, reasons.Msg(reasons.MsgWorkflowFolderInvalid, "it holds too many files, or too large ones"))
 	case errors.Is(err, oci.ErrInvalid):
@@ -275,7 +275,7 @@ func (p publishFS) Open(name string) (fs.File, error) {
 		return nil, &fs.PathError{Op: "open", Path: name, Err: &credentialError{path: name}}
 	}
 	f, err := p.fsys.Open(name)
-	if err != nil || path.Ext(name) != ".ipynb" {
+	if err != nil || !isNotebook(name) {
 		return f, err
 	}
 	defer f.Close()
@@ -298,7 +298,7 @@ func (p publishFS) Open(name string) (fs.File, error) {
 func (p publishFS) ReadDir(name string) ([]fs.DirEntry, error) {
 	entries, err := fs.ReadDir(p.fsys, name)
 	for i, e := range entries {
-		if !e.IsDir() && path.Ext(e.Name()) == ".ipynb" {
+		if !e.IsDir() && isNotebook(e.Name()) {
 			entries[i] = notebookEntry{DirEntry: e, fsys: p, path: path.Join(name, e.Name())}
 		}
 	}
@@ -346,23 +346,32 @@ func credentialFile(p string) bool {
 	case ".env.example", ".env.sample", ".env.template", ".env.dist":
 		return false
 	case ".env", ".netrc", "_netrc", ".pgpass", ".pypirc", ".npmrc", ".git-credentials", ".dockercfg",
-		"id_rsa", "id_dsa", "id_ecdsa", "id_ed25519", "credentials.json", "client_secret.json":
+		"id_rsa", "id_dsa", "id_ecdsa", "id_ed25519", "credentials.json", "client_secret.json",
+		".renviron", "token.json", "token.pickle", ".s3cfg", ".boto", "rclone.conf", "secrets.toml",
+		".databrickscfg", "service-account.json", "service_account.json":
 		return true
 	}
 	if strings.HasPrefix(base, ".env.") {
 		return true
 	}
 	switch path.Ext(base) {
-	case ".pem", ".key", ".p12", ".pfx", ".jks", ".keystore", ".kdbx":
+	case ".pem", ".key", ".p12", ".pfx", ".jks", ".keystore", ".kdbx", ".ppk":
 		return true
+	}
+	for _, dir := range strings.Split(path.Dir(p), "/") {
+		if dir == ".ssh" || dir == ".gnupg" {
+			// Everything in these folders is a key, or says where one opens.
+			return true
+		}
 	}
 	dir := path.Base(path.Dir(p))
 	return dir == ".aws" && base == "credentials" || dir == ".docker" && base == "config.json" || dir == ".kube" && base == "config"
 }
 
 // withoutOutputs is the notebook nb with every code cell's outputs and
-// execution count cleared: a run's outputs may hold data or printed tokens
-// of the publisher's. The code and every other field are kept.
+// execution count cleared, every cell's attachments removed, and the
+// notebook's saved widget state removed: each may hold data or printed
+// tokens of the publisher's. The code and every other field are kept.
 func withoutOutputs(nb []byte) ([]byte, error) {
 	var doc map[string]json.RawMessage
 	if err := json.Unmarshal(nb, &doc); err != nil {
@@ -373,6 +382,7 @@ func withoutOutputs(nb []byte) ([]byte, error) {
 		return nil, err
 	}
 	for _, c := range cells {
+		delete(c, "attachments")
 		if string(c["cell_type"]) == `"code"` {
 			c["outputs"], c["execution_count"] = json.RawMessage(`[]`), json.RawMessage(`null`)
 		}
@@ -382,5 +392,19 @@ func withoutOutputs(nb []byte) ([]byte, error) {
 		return nil, err
 	}
 	doc["cells"] = b
+	if meta, ok := doc["metadata"]; ok {
+		var m map[string]json.RawMessage
+		if err := json.Unmarshal(meta, &m); err != nil {
+			return nil, err
+		}
+		delete(m, "widgets")
+		if doc["metadata"], err = json.Marshal(m); err != nil {
+			return nil, err
+		}
+	}
 	return json.Marshal(doc)
 }
+
+// isNotebook says whether the file at p is a Jupyter notebook, whatever the
+// case of its extension.
+func isNotebook(p string) bool { return strings.EqualFold(path.Ext(p), ".ipynb") }

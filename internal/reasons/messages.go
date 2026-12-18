@@ -525,6 +525,7 @@ const (
 	MsgWorkflowNotebook            MessageCode = "WorkflowNotebook" // arg: the file's path
 	MsgWorkflowPushFailed          MessageCode = "WorkflowPushFailed"
 	MsgWorkflowChangedSincePreview MessageCode = "WorkflowChangedSincePreview"
+	MsgWorkflowBusy                MessageCode = "WorkflowBusy"
 	// MsgJobRunValuesOwnerSession: a run with other parameter values of a
 	// job with a connector grant, by anyone but its owner in the browser
 	// (Q89).
@@ -1003,6 +1004,7 @@ var messages = map[MessageCode]string{
 	MsgWorkflowCredentialFile:             "The folder holds %s, a file that usually holds credentials, so it is not published. Move it out of the folder, or list it in .gitignore, then publish again.",
 	MsgWorkflowUnchanged:                  "Nothing changed since the latest version: its files are the same.",
 	MsgWorkflowNotebook:                   "The notebook %s could not be read as a notebook, so its outputs cannot be left out. Fix or remove it, then publish again.",
+	MsgWorkflowBusy:                       "Tapas is fetching other workflows right now. Try again in a few seconds.",
 	MsgWorkflowChangedSincePreview:        "The folder changed since you reviewed it, so nothing was published. Review it again, then publish.",
 	MsgWorkflowPushFailed:                 "The workflow could not be sent to the registry. Try again in a moment; if it keeps failing, ask an admin to check workflows.registry.",
 	MsgJobConnectorsOwnerOnly:             "Only the job's owner can remove its connector calls.",

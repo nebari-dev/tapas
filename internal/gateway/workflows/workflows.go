@@ -150,3 +150,15 @@ func (a *API) ownJob(ctx context.Context, name string) (model.Job, error) {
 	}
 	return job, nil
 }
+
+// homeStarting is the answer while the person's file pod starts: try again
+// in a moment, as the files routes say.
+func homeStarting() error {
+	return problem.Reason(http.StatusServiceUnavailable, reasons.HomeStarting).WithHeader("Retry-After", "2")
+}
+
+// busy is the answer while this gateway pulls as many bundles as it may at
+// once.
+func busy() error {
+	return problem.New(http.StatusServiceUnavailable, reasons.Msg(reasons.MsgWorkflowBusy)).WithHeader("Retry-After", "5")
+}
