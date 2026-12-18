@@ -1941,7 +1941,7 @@ window.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
     if (key === 'GET /api/workflows/w-1/versions/2/changes') return reply(200, wf.changes)
     if (key === 'POST /api/workflows/w-1/install') return reply(201, { job: wf.installedJob })
     if (key === 'DELETE /api/workflows/w-1') return reply(204, null)
-    if (key.endsWith('/publish-preview')) return reply(200, { tag: 'sha-0123456789ab', files: wf.mailerV2.files, left: ['.pixi/envs/default/bin/python', 'outputs/report.html'] })
+    if (key.endsWith('/publish-preview')) return reply(200, { name: 'weekly-mailer', description: 'Mails the week by region.', tag: 'sha-0123456789ab', files: wf.mailerV2.files, left: ['.pixi/envs/default/bin/python', 'outputs/report.html'] })
     if (req.method === 'POST' && key.endsWith('/publish')) return reply(201, { workflow: { ...wf.workflow, latest: 3 }, version: { ...wf.mailer.versions[0], version: 3 } })
     if (req.method === 'PUT' && key.endsWith('/workflow-version')) return reply(200, { job: wf.installedJob })
   }

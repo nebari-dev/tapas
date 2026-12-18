@@ -26,7 +26,7 @@ function ConfirmWithdraw({ workflow, onDone }: { workflow: Workflow; onDone: () 
   })
   return (
     <Confirm
-      title={`Withdraw ${visibleText(workflow.displayName)}?`}
+      title={`Withdraw ${visibleText(workflow.name)}?`}
       body="Nobody can read or install it any more, and every version leaves the catalogue. Copies already installed stay their owners' workflows and keep running the version they have."
       confirm="Withdraw"
       icon={Trash2}
@@ -69,7 +69,7 @@ export function SharedWorkflows() {
               {list.data.map((w) => (
                 <li key={w.id} className="card pad row wrap">
                   <div className="grow">
-                    <b>{visibleText(w.displayName)}</b>
+                    <b>{visibleText(w.name)}</b>
                     {w.description && <p className="tight">{visibleText(w.description)}</p>}
                     <span className="muted small">
                       Version {w.latest}, published by {visibleText(w.publisher)} on {whenUtc(w.updatedAt)}

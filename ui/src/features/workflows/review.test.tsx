@@ -34,7 +34,7 @@ describe('Install review', () => {
   it('installs the version the list linked to, with its digest, even when a newer one is out', async () => {
     const api = base({ 'POST /api/workflows/w-1/install': { status: 201, body: { job: installedJob } }, 'GET /api/jobs/weekly-mailer': { body: installedJob } })
     renderApp('/workflows/shared')
-    const row = (await screen.findByText('Weekly mailer')).closest('li') as HTMLElement
+    const row = (await screen.findByText('weekly-mailer')).closest('li') as HTMLElement
     expect(within(row).getByRole('link', { name: 'Review and install' }).getAttribute('href')).toBe('/workflows/shared/w-1?version=2')
     renderApp('/workflows/shared/w-1?version=1')
     await userEvent.type(await screen.findByLabelText('Recipient'), 'team@example.com')
@@ -45,11 +45,11 @@ describe('Install review', () => {
 
   it('shows hidden characters in what the publisher wrote', async () => {
     base({
-      'GET /api/workflows': { body: { items: [{ ...workflow, displayName: `Weekly ${RLO}reliam` }] } },
-      'GET /api/workflows/w-1': { body: { ...mailer, displayName: `Weekly ${RLO}reliam`, description: `Sums${RLO}` } },
+      'GET /api/workflows': { body: { items: [{ ...workflow, name: `weekly-${RLO}reliam` }] } },
+      'GET /api/workflows/w-1': { body: { ...mailer, name: `weekly-${RLO}reliam`, description: `Sums${RLO}` } },
     })
     renderApp('/workflows/shared/w-1?version=2')
-    expect(await screen.findByRole('heading', { name: 'Install Weekly \\u202ereliam' })).toBeTruthy()
+    expect(await screen.findByRole('heading', { name: 'Install weekly-\\u202ereliam' })).toBeTruthy()
     expect(screen.getByText('Sums\\u202e')).toBeTruthy()
   })
 
@@ -105,7 +105,7 @@ describe('Publishing', () => {
   it('publishes the files it previewed: the preview\'s tag goes with it', async () => {
     const api = base({
       'GET /api/jobs/weekly-report': { body: weeklyDetail },
-      'GET /api/jobs/weekly-report/publish-preview': { body: { files: textOnly, left: [], tag: 'sha-0123456789ab' } },
+      'GET /api/jobs/weekly-report/publish-preview': { body: { name: 'weekly-mailer', description: 'Mails the week.', files: textOnly, left: [], tag: 'sha-0123456789ab' } },
       'POST /api/jobs/weekly-report/publish': { status: 201, body: { workflow, version: mailer.versions[0] } },
     })
     renderApp('/jobs/weekly-report')

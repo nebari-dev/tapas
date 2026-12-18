@@ -10,16 +10,9 @@ import { workflowsApi, type PublishPreview } from './api'
 import { BundleFiles } from './BundleFiles'
 import { useSharingOn, workflowKeys } from './queries'
 
-/** The dialog's body: what goes out, what is left out, what is refused, and the two texts the owner writes. */
-function PublishDetails(props: {
-  preview: UseQueryResult<PublishPreview>
-  description: string
-  notes: string
-  onDescription: (v: string) => void
-  onNotes: (v: string) => void
-}) {
-  const { preview, description, notes, onDescription, onNotes } = props
-  const ids = { description: useId(), notes: useId() }
+/** The dialog's body: the workflow SKILL.md names, what goes out, what is left out, what is refused, and what changed in the owner's words. */
+function PublishDetails({ preview, changes, onChanges }: { preview: UseQueryResult<PublishPreview>; changes: string; onChanges: (v: string) => void }) {
+  const changesId = useId()
   const p = preview.data
   return (
     <>
@@ -39,6 +32,16 @@ function PublishDetails(props: {
       )}
       {p && (
         <>
+          <dl className="values" role="group" aria-label="From SKILL.md">
+            <div>
+              <dt>Name</dt>
+              <dd>{visibleText(p.name)}</dd>
+            </div>
+            <div>
+              <dt>What it does</dt>
+              <dd>{visibleText(p.description)}</dd>
+            </div>
+          </dl>
           <span className="muted small">Files that go out, as they are now</span>
           <BundleFiles files={p.files} label="Files that go out" />
           {p.left.length > 0 && (
@@ -54,12 +57,8 @@ function PublishDetails(props: {
         </>
       )}
       <div className="field">
-        <label htmlFor={ids.description}>What it does</label>
-        <textarea id={ids.description} value={description} maxLength={2000} onChange={(e) => onDescription(e.target.value)} />
-      </div>
-      <div className="field">
-        <label htmlFor={ids.notes}>What changed</label>
-        <input id={ids.notes} value={notes} maxLength={2000} onChange={(e) => onNotes(e.target.value)} />
+        <label htmlFor={changesId}>What changed</label>
+        <input id={changesId} value={changes} maxLength={2000} onChange={(e) => onChanges(e.target.value)} />
       </div>
     </>
   )
@@ -70,12 +69,11 @@ export function PublishJob({ job }: { job: JobDetail }) {
   const sharing = useSharingOn()
   const qc = useQueryClient()
   const [open, setOpen] = useState(false)
-  const [description, setDescription] = useState('')
-  const [notes, setNotes] = useState('')
+  const [changes, setChanges] = useState('')
   // Read again each time the dialog opens: the folder may have changed since.
   const preview = useQuery({ queryKey: ['jobs', job.name, 'publish-preview'], enabled: open, staleTime: 0, queryFn: () => workflowsApi.publishPreview(job.name) })
   const publish = useMutation({
-    mutationFn: (tag: string) => workflowsApi.publish(job.name, { description, notes, tag }),
+    mutationFn: (tag: string) => workflowsApi.publish(job.name, { changes, tag }),
     onSuccess: () => {
       setOpen(false)
       void qc.invalidateQueries({ queryKey: workflowKeys.all })
@@ -93,7 +91,7 @@ export function PublishJob({ job }: { job: JobDetail }) {
         <Confirm
           title={`Publish ${visibleText(job.displayName)}?`}
           body="Everyone who can make workflows can read the files below and install their own copy, which runs as them. A version holds the folder's files as they are now (notebooks without their outputs), never its secrets, variables, outputs or connector approvals, and it never changes."
-          details={<PublishDetails preview={preview} description={description} notes={notes} onDescription={setDescription} onNotes={setNotes} />}
+          details={<PublishDetails preview={preview} changes={changes} onChanges={setChanges} />}
           confirm="Publish"
           icon={Share2}
           busy={publish.isPending || !preview.data || preview.isFetching || refused}

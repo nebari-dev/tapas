@@ -7,8 +7,9 @@ import type { JobDetail, JobPlanCall, JobPlanExample, JobPlanRule, JobScheduleBo
 /** A published workflow, as the catalogue lists it. */
 export interface Workflow {
   id: string
+  /** SKILL.md's name, unique per publisher. */
   name: string
-  displayName: string
+  /** SKILL.md's description. */
   description: string
   /** Identity name of the person who published it. */
   publisher: string
@@ -20,11 +21,16 @@ export interface Workflow {
 /** One immutable version: a nebi bundle pinned by digest. */
 export interface VersionSummary {
   version: number
-  /** The OCI reference, pinned by digest. */
-  ref: string
+  /** The OCI repository of the bundle. */
+  repository: string
+  /** The manifest digest every install pulls by. */
   digest: string
-  /** What changed, in the publisher's words. */
-  notes: string
+  /** nebi's content tag, sha-<12 hex>. */
+  tag: string
+  /** repository@digest */
+  ref: string
+  /** What changed since the version before, in the publisher's words. */
+  changes: string
   publishedAt: string
 }
 
@@ -93,6 +99,9 @@ export interface InstallBody {
 
 /** What publishing a job would send: the files that go out, the paths left out, and files refused as credentials. */
 export interface PublishPreview {
+  /** SKILL.md's name and description: the workflow this folder publishes a version of. */
+  name: string
+  description: string
   /** nebi's bundle tag (sha-<12 hex>) of these files; publish sends it back so the server publishes only what was shown. */
   tag: string
   files: BundleFile[]
@@ -101,8 +110,8 @@ export interface PublishPreview {
 }
 
 export interface PublishBody {
-  description: string
-  notes: string
+  /** What this version changes. */
+  changes: string
   tag: string
 }
 

@@ -8,6 +8,9 @@ import { mailer, mailerV2, workflow } from './fixtures'
 afterEach(() => vi.unstubAllGlobals())
 
 const preview = {
+  name: 'weekly-mailer',
+  description: 'Mails the week by region.',
+  tag: 'sha-0123456789ab',
   files: mailerV2.files,
   left: ['.pixi/envs/default/bin/python', 'outputs/report.html'],
 }
@@ -41,21 +44,20 @@ describe('Publishing a workflow', () => {
     expect(within(d).getByText(/never its secrets, variables, outputs or connector approvals/)).toBeTruthy()
   })
 
-  it('sends what it does and what changed, then says which version it became', async () => {
+  it('shows the name and description SKILL.md gives it, sends what changed, then says which version it became', async () => {
     const api = open({
       'POST /api/jobs/weekly-report/publish': { status: 201, body: { workflow: { ...workflow, latest: 3 }, version: { ...mailer.versions[0], version: 3 } } },
     })
     renderApp('/jobs/weekly-report')
     const d = await dialog()
     await within(d).findByRole('list', { name: 'Files that go out' })
-    await userEvent.type(within(d).getByLabelText('What it does'), 'Mails the week.')
+    expect(within(d).getByText('weekly-mailer')).toBeTruthy()
+    expect(within(d).getByText('Mails the week by region.')).toBeTruthy()
+    expect(within(d).queryByLabelText('What it does')).toBeNull()
     await userEvent.type(within(d).getByLabelText('What changed'), 'Adds a recipient')
     await userEvent.click(within(d).getByRole('button', { name: 'Publish' }))
     expect(await screen.findByText('Published as version 3.')).toBeTruthy()
-    expect(api.calls.find((c) => c.method === 'POST' && c.path === '/api/jobs/weekly-report/publish')?.body).toEqual({
-      description: 'Mails the week.',
-      notes: 'Adds a recipient',
-    })
+    expect(api.calls.find((c) => c.method === 'POST' && c.path === '/api/jobs/weekly-report/publish')?.body).toEqual({ changes: 'Adds a recipient', tag: 'sha-0123456789ab' })
   })
 
   it('will not publish a folder with files that look like credentials', async () => {

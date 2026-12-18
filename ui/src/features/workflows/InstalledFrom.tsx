@@ -117,7 +117,7 @@ function Picker({ job, from, workflow }: { job: JobDetail; from: From; workflow:
         <Select id={selectId} value={String(choice)} onValueChange={(v) => setPicked(Number(v))}>
           {workflow.versions.map((v) => (
             <option key={v.version} value={String(v.version)}>
-              {visibleText(v.notes ? `Version ${v.version}: ${v.notes}` : `Version ${v.version}`)}
+              {visibleText(v.changes ? `Version ${v.version}: ${v.changes}` : `Version ${v.version}`)}
             </option>
           ))}
         </Select>
@@ -148,7 +148,7 @@ export function InstalledFrom({ job }: { job: JobDetail }) {
       {w && (
         <>
           <p className="tight">
-            {visibleText(w.displayName)}, version {from.version}, published by {visibleText(w.publisher)}. It runs as you, and changes only when you move it to another version.
+            {visibleText(w.name)}, version {from.version}, published by {visibleText(w.publisher)}. It runs as you, and changes only when you move it to another version.
           </p>
           {w.latest > from.version && <p className="tight">Version {w.latest} is out.</p>}
           <Picker key={`${job.name}-${from.version}`} job={job} from={from} workflow={w} />

@@ -168,18 +168,18 @@ export function InstallWorkflow() {
   return (
     <>
       <nav className="crumbs" aria-label="Breadcrumbs">
-        <Link to="/jobs">Workflows</Link> / <Link to="/workflows/shared">Shared</Link> / {w ? visibleText(w.displayName) : id}
+        <Link to="/jobs">Workflows</Link> / <Link to="/workflows/shared">Shared</Link> / {w ? visibleText(w.name) : id}
       </nav>
       {err && <Banner tone="err" title={problemText(err)} />}
       {w && (
         <div className="page-top">
           <div>
-            <h1>Install {visibleText(w.displayName)}</h1>
+            <h1>Install {visibleText(w.name)}</h1>
             {w.description && <p>{visibleText(w.description)}</p>}
             {v && (
               <p className="muted small">
                 Version {v.version}, published by {visibleText(w.publisher)} on {whenUtc(v.publishedAt)}.{w.latest > v.version && ` Version ${w.latest} is the newest.`}
-                {summary?.notes && ` What changed: ${visibleText(summary.notes)}`}
+                {summary?.changes && ` What changed: ${visibleText(summary.changes)}`}
               </p>
             )}
           </div>

@@ -6,7 +6,6 @@ import type { VersionChanges, Workflow, WorkflowDetail, WorkflowVersion } from '
 export const workflow: Workflow = {
   id: 'w-1',
   name: 'weekly-mailer',
-  displayName: 'Weekly mailer',
   description: 'Mails the week by region.',
   publisher: 'bob',
   latest: 2,
@@ -14,13 +13,14 @@ export const workflow: Workflow = {
 }
 
 const digest2 = 'sha256:2222222222222222222222222222222222222222222222222222222222222222'
+const repo = 'registry.example.com/workflows/bob--weekly-mailer'
 const digest1 = 'sha256:1111111111111111111111111111111111111111111111111111111111111111'
 
 export const mailer: WorkflowDetail = {
   ...workflow,
   versions: [
-    { version: 2, ref: `registry.example.com/workflows/weekly-mailer@${digest2}`, digest: digest2, notes: 'Adds a recipient', publishedAt: '2026-12-10T09:00:00Z' },
-    { version: 1, ref: `registry.example.com/workflows/weekly-mailer@${digest1}`, digest: digest1, notes: '', publishedAt: '2026-12-01T09:00:00Z' },
+    { version: 2, repository: repo, digest: digest2, tag: 'sha-222222222222', ref: `${repo}@${digest2}`, changes: 'Adds a recipient', publishedAt: '2026-12-10T09:00:00Z' },
+    { version: 1, repository: repo, digest: digest1, tag: 'sha-111111111111', ref: `${repo}@${digest1}`, changes: '', publishedAt: '2026-12-01T09:00:00Z' },
   ],
 }
 

@@ -29,7 +29,7 @@ describe('An installed copy', () => {
     open(onV1)
     renderApp('/jobs/weekly-mailer')
     const card = await screen.findByRole('region', { name: 'Installed workflow' })
-    expect(await within(card).findByText(/Weekly mailer, version 1, published by bob/)).toBeTruthy()
+    expect(await within(card).findByText(/weekly-mailer, version 1, published by bob/)).toBeTruthy()
     expect(within(card).getByText('Version 2 is out.')).toBeTruthy()
   })
 
@@ -76,7 +76,7 @@ describe('An installed copy', () => {
     expect(await within(card).findByText('No new connector calls.')).toBeTruthy()
     await userEvent.type(within(card).getByLabelText('Recipient'), 'team@example.com')
     await userEvent.click(within(card).getByRole('button', { name: 'Move to version 2' }))
-    expect(await within(card).findByText(/Weekly mailer, version 2, published by bob/)).toBeTruthy()
+    expect(await within(card).findByText(/weekly-mailer, version 2, published by bob/)).toBeTruthy()
     expect(location()).toBe('/jobs/weekly-mailer')
   })
 
@@ -95,9 +95,9 @@ describe('Withdrawing a workflow', () => {
       'DELETE /api/workflows/w-1': { status: 204 },
     })
     renderApp('/workflows/shared')
-    const row = (await screen.findByText('Weekly mailer')).closest('li') as HTMLElement
+    const row = (await screen.findByText('weekly-mailer')).closest('li') as HTMLElement
     await userEvent.click(within(row).getByRole('button', { name: 'Withdraw' }))
-    const dialog = await screen.findByRole('alertdialog', { name: 'Withdraw Weekly mailer?' })
+    const dialog = await screen.findByRole('alertdialog', { name: 'Withdraw weekly-mailer?' })
     expect(within(dialog).getByText(/Copies already installed stay/)).toBeTruthy()
     await userEvent.click(within(dialog).getByRole('button', { name: 'Withdraw' }))
     await waitFor(() => expect(api.count('DELETE', '/api/workflows/w-1')).toBe(1))
@@ -106,7 +106,7 @@ describe('Withdrawing a workflow', () => {
   it('offers no Withdraw on what others published', async () => {
     open(onV1)
     renderApp('/workflows/shared')
-    const row = (await screen.findByText('Weekly mailer')).closest('li') as HTMLElement
+    const row = (await screen.findByText('weekly-mailer')).closest('li') as HTMLElement
     expect(within(row).queryByRole('button', { name: 'Withdraw' })).toBeNull()
   })
 })

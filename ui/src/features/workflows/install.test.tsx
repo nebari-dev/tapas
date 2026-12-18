@@ -26,11 +26,11 @@ describe('Shared workflows', () => {
     base()
     renderApp('/jobs')
     await userEvent.click(await screen.findByRole('link', { name: 'Shared workflows' }))
-    const row = (await screen.findByText('Weekly mailer')).closest('li') as HTMLElement
+    const row = (await screen.findByText('weekly-mailer')).closest('li') as HTMLElement
     expect(within(row).getByText('Mails the week by region.')).toBeTruthy()
     expect(within(row).getByText(/Version 2, published by bob/)).toBeTruthy()
     await userEvent.click(within(row).getByRole('link', { name: 'Review and install' }))
-    expect(await screen.findByRole('heading', { name: 'Install Weekly mailer' })).toBeTruthy()
+    expect(await screen.findByRole('heading', { name: 'Install weekly-mailer' })).toBeTruthy()
     expect(location()).toBe('/workflows/shared/w-1?version=2')
   })
 
