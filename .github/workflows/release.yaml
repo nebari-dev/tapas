@@ -139,12 +139,24 @@ jobs:
           username: ${{ secrets.QUAY_USERNAME }}
           password: ${{ secrets.QUAY_TOKEN }}
 
+      # cosign v3.0.6, the release this installer version pins by sha256.
+      - uses: sigstore/cosign-installer@6f9f17788090df1f26f669e9d70d6ae9567deba6 # v4.1.2
+
+      - name: Install helm
+        run: |
+          curl -fsSLo "$RUNNER_TEMP/helm.tgz" "https://get.helm.sh/helm-$HELM_VERSION-linux-amd64.tar.gz"
+          echo "$HELM_SHA256  $RUNNER_TEMP/helm.tgz" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/helm.tgz" -C "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP/linux-amd64" >> "$GITHUB_PATH"
+
       # Every stage that runs a command runs on this runner's platform; the
       # two architectures differ only in the files copied in. No layer cache
       # is read or written: every stage is built for this release.
       # The index carries BuildKit's provenance (mode=max: the full build
       # definition) and an SPDX SBOM for each platform. JAVO_VERSION names
-      # the tag in the image, for javo to report (internal/buildinfo).
+      # the tag in the image, for javo to report (internal/buildinfo). gzip
+      # at level 1: javo's layer (176 MB) compresses in about 5 s instead
+      # of 13 s, for a layer 15% larger.
       - name: Build and push the image
         id: image
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
@@ -153,25 +165,16 @@ jobs:
           build-contexts: javo-bin=${{ runner.temp }}/javo-bin
           build-args: JAVO_VERSION=${{ github.ref_name }}
           platforms: linux/amd64,linux/arm64
-          push: true
+          outputs: type=registry,compression=gzip,compression-level=1
           provenance: mode=max
           attests: type=sbom,generator=${{ env.SBOM_GENERATOR }}
           tags: ${{ env.IMAGE }}:${{ steps.version.outputs.version }}
 
-      # cosign v3.0.6, the release this installer version pins by sha256.
-      - uses: sigstore/cosign-installer@6f9f17788090df1f26f669e9d70d6ae9567deba6 # v4.1.2
-
-      - name: Sign the image
+      # Signed while the chart is packaged and pushed; waited for below.
+      - name: Start signing the image
         env:
           DIGEST: ${{ steps.image.outputs.digest }}
-        run: cosign sign --yes "$IMAGE@$DIGEST"
-
-      - name: Install helm
-        run: |
-          curl -fsSLo "$RUNNER_TEMP/helm.tgz" "https://get.helm.sh/helm-$HELM_VERSION-linux-amd64.tar.gz"
-          echo "$HELM_SHA256  $RUNNER_TEMP/helm.tgz" | sha256sum -c -
-          tar -xzf "$RUNNER_TEMP/helm.tgz" -C "$RUNNER_TEMP"
-          echo "$RUNNER_TEMP/linux-amd64" >> "$GITHUB_PATH"
+        run: scripts/build/background.sh start sign-image cosign sign --yes "$IMAGE@$DIGEST"
 
       - name: Set the chart's version and image
         env:
@@ -198,6 +201,9 @@ jobs:
           fi
           cosign sign --yes "${CHARTS#oci://}/javo@$digest"
 
+      - name: Wait for the image's signature
+        run: scripts/build/background.sh wait sign-image
+
   # The dry run's image: built as the release builds it, pushed nowhere and
   # signed by no one. No environment, no secrets.
   dry-run:
@@ -221,7 +227,8 @@ jobs:
           context: .
           build-contexts: javo-bin=${{ runner.temp }}/javo-bin
           platforms: linux/amd64,linux/arm64
-          push: false
+          # Compressed as the release does, into a file of the runner.
+          outputs: type=oci,dest=${{ runner.temp }}/image.tar,compression=gzip,compression-level=1
           provenance: mode=max
           attests: type=sbom,generator=${{ env.SBOM_GENERATOR }}
           tags: ${{ env.IMAGE }}:dry-run

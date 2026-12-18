@@ -76,8 +76,9 @@ FROM restic/restic:0.19.1@sha256:136600b6ff6843d61d355f7f71f460a166429f35de6fd11
 # The nebi 0.16 CLI (copied into pods of apps with Nebi access): the upstream
 # release tarballs, checked against the sha256 in the release's checksums.txt
 # (DEPENDENCIES.md). Both are fetched on the build machine; the one for the
-# image's architecture is unpacked.
-FROM --platform=$BUILDPLATFORM golang:1.26.12-bookworm@sha256:3b99e9aac875be108f84977411858dff8155b1ee26f154a4c025139f7b3353ff AS nebi
+# image's architecture is unpacked, in the node image the UI stages pull
+# anyway (the golang image is ten times its size, for tar alone).
+FROM --platform=$BUILDPLATFORM node:22.23.4-bookworm-slim@sha256:4b150b48b4116e2a22f2c39cc27025fbf4f153e2078fd3b14d159fdb5c7279da AS nebi
 ARG TARGETARCH
 ADD --checksum=sha256:f23f55f3ab7f58d7c6a9b94d3db836406320f4763d91aecffc330f83967b4567 \
     https://github.com/nebari-dev/nebi/releases/download/v0.16/nebi_0.16_linux_x86_64.tar.gz /dl/nebi-amd64.tar.gz
