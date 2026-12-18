@@ -4897,6 +4897,21 @@
         ],
         "type": "object"
       },
+      "MoveInputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "version": {
+            "description": "The version to run from now on, newer or older",
+            "format": "int64",
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "version"
+        ],
+        "type": "object"
+      },
       "MyConnector": {
         "additionalProperties": false,
         "properties": {
@@ -17759,6 +17774,134 @@
         "summary": "Change the size or custom amount a job's runs get (from the next run on)",
         "tags": [
           "jobs"
+        ]
+      }
+    },
+    "/api/jobs/{name}/workflow-version": {
+      "put": {
+        "description": "The version's files go to their own folder, Workflows/\u003cname\u003e/v\u003cN\u003e/ (a folder already there is kept as it is), and from the next run on the job runs that version's task there. Its name, schedule, size, plain variables and input values stay; an input the version adds gets its default. Its secrets and any connector calls approved for it are removed, so you give the new code its credentials again. Read what changes first: GET /api/workflows/{id}/versions/{version}/changes?from=\u003ccurrent\u003e.",
+        "operationId": "setJobWorkflowVersion",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "maxLength": 63,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MoveInputBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobDetail"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "502": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Bad Gateway"
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Move your installed copy to another version of its workflow, newer or older (browser session only)",
+        "tags": [
+          "workflows"
         ]
       }
     },

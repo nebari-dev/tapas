@@ -2,10 +2,12 @@ package jobs
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"slices"
 
 	"github.com/nebari-dev/javo/internal/authz"
+	"github.com/nebari-dev/javo/internal/controller/jobs"
 	"github.com/nebari-dev/javo/internal/gateway/authn"
 	"github.com/nebari-dev/javo/internal/gateway/problem"
 	"github.com/nebari-dev/javo/internal/gateway/templates"
@@ -97,6 +99,48 @@ func (s *API) CreateInstalled(ctx context.Context, in Installing, inst model.Job
 		return JobDetail{}, err
 	}
 	out, err := s.detail(ctx, &created)
+	if err != nil {
+		return JobDetail{}, err
+	}
+	return out.Body, nil
+}
+
+// MoveInstalled moves the caller's installed copy job to another version:
+// it runs task in folder with params from the next run on, keeping its
+// name, template, schedule, size, plain variables and notifications; its
+// secrets and connector grant are taken off (store.InstallVersion). The
+// moved spec gets the checks a job's spec gets on its template, which must
+// still give runs no API token. place runs after every check, before the
+// job is stored; when storing then fails, undo runs.
+func (s *API) MoveInstalled(ctx context.Context, job model.Job, inst model.JobInstalled, folder, task string, params []model.JobParameter,
+	place func() error, undo func()) (JobDetail, error) {
+	tpl, err := templates.Usable(ctx, s.DB.Templates(), s.Roles, authn.User(ctx), job.Spec.Template)
+	if err != nil {
+		return JobDetail{}, err
+	}
+	if model.DefaultAPIAccess(tpl) != model.APIAccessNone {
+		return JobDetail{}, problem.New(http.StatusUnprocessableEntity, reasons.Msg(reasons.MsgWorkflowAPIToken, tpl.Name))
+	}
+	next := job.Spec
+	next.Engine, next.Source.Path, next.Command, next.Parameters = model.EngineWorkflow, folder, []string{task}, params
+	if err := jobs.ValidateFor(tpl, &next); err != nil {
+		return JobDetail{}, buildError(err, &next)
+	}
+	if err := place(); err != nil {
+		return JobDetail{}, err
+	}
+	saved, err := s.DB.Jobs().InstallVersion(ctx, authn.Actor(ctx), job.ID, job.Version, inst, func(j *model.Job) error {
+		j.Spec = next
+		return nil
+	})
+	if err != nil {
+		undo()
+		if errors.Is(err, store.ErrConflict) {
+			return JobDetail{}, problem.New(http.StatusConflict, reasons.Msg(reasons.MsgJobChanged))
+		}
+		return JobDetail{}, s.saveError(err, &jobBody{})
+	}
+	out, err := s.detail(ctx, &saved)
 	if err != nil {
 		return JobDetail{}, err
 	}

@@ -1909,6 +1909,13 @@ export type ModelAccessInputBody = {
     modelAccess: boolean;
 };
 
+export type MoveInputBody = {
+    /**
+     * The version to run from now on, newer or older
+     */
+    version: number;
+};
+
 export type MyConnector = {
     /**
      * The catalogue entry it was made from, for its vendor's logo; empty for a custom one
@@ -8357,6 +8364,61 @@ export type SetJobSizeResponses = {
 };
 
 export type SetJobSizeResponse = SetJobSizeResponses[keyof SetJobSizeResponses];
+
+export type SetJobWorkflowVersionData = {
+    body: MoveInputBody;
+    path: {
+        name: string;
+    };
+    query?: never;
+    url: '/api/jobs/{name}/workflow-version';
+};
+
+export type SetJobWorkflowVersionErrors = {
+    /**
+     * Unauthorized
+     */
+    401: ErrorModel;
+    /**
+     * Forbidden
+     */
+    403: ErrorModel;
+    /**
+     * Not Found
+     */
+    404: ErrorModel;
+    /**
+     * Conflict
+     */
+    409: ErrorModel;
+    /**
+     * Unprocessable Entity
+     */
+    422: ErrorModel;
+    /**
+     * Internal Server Error
+     */
+    500: ErrorModel;
+    /**
+     * Bad Gateway
+     */
+    502: ErrorModel;
+    /**
+     * Service Unavailable
+     */
+    503: ErrorModel;
+};
+
+export type SetJobWorkflowVersionError = SetJobWorkflowVersionErrors[keyof SetJobWorkflowVersionErrors];
+
+export type SetJobWorkflowVersionResponses = {
+    /**
+     * OK
+     */
+    200: JobDetail;
+};
+
+export type SetJobWorkflowVersionResponse = SetJobWorkflowVersionResponses[keyof SetJobWorkflowVersionResponses];
 
 export type MeData = {
     body?: never;

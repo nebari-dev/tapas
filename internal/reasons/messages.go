@@ -533,6 +533,7 @@ const (
 	MsgWorkflowInstalledAt         MessageCode = "WorkflowInstalledAt" // arg: the folder
 	MsgWorkflowNoSpace             MessageCode = "WorkflowNoSpace"
 	MsgWorkflowInputUnknown        MessageCode = "WorkflowInputUnknown" // arg: the input's name
+	MsgJobNotInstalled             MessageCode = "JobNotInstalled"
 	// MsgJobRunValuesOwnerSession: a run with other parameter values of a
 	// job with a connector grant, by anyone but its owner in the browser
 	// (Q89).
@@ -1013,6 +1014,7 @@ var messages = map[MessageCode]string{
 	MsgWorkflowNotebook:                   "The notebook %s could not be read as a notebook, so its outputs cannot be left out. Fix or remove it, then publish again.",
 	MsgWorkflowBusy:                       "Tapas is fetching other workflows right now. Try again in a few seconds.",
 	MsgWorkflowBundleUnreadable:           "This version could not be read from the workflows registry. Try again in a moment; if it keeps failing, ask an admin to check the registry.",
+	MsgJobNotInstalled:                    "This job was not installed from a shared workflow, so it has no versions to move between.",
 	MsgWorkflowNoTemplate:                 "No template you may use runs workflows (engine workflow) without giving runs an API token. Ask an admin.",
 	MsgWorkflowAPIToken:                   "The template %q gives each run an API token that acts as you, so someone else's code would act as you through all of Tapas. Pick a template whose runs get none.",
 	MsgWorkflowInstalledAt:                "This version is already in your home folder at %s. Run or change the workflow installed there, or delete that folder to install it again.",

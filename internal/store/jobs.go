@@ -250,6 +250,28 @@ func (j *Jobs) UpdateSpec(ctx context.Context, actor model.Actor, id string, ver
 	})
 }
 
+// InstallVersion moves an installed copy to the workflow version inst: fn
+// gives the job that version's spec, and in the same write the job's mark
+// becomes inst and its connector grant and secret bindings are taken off,
+// so the owner gives the new version's code its credentials again.
+// ErrConflict when the job moved from version; audited as
+// job.workflow_version.
+func (j *Jobs) InstallVersion(ctx context.Context, actor model.Actor, id string, version int64, inst model.JobInstalled, fn func(*model.Job) error) (model.Job, error) {
+	return jobKind.updateWith(ctx, j.s, actor, "job.workflow_version", id, version, func(job *model.Job) error {
+		if err := fn(job); err != nil {
+			return err
+		}
+		mark := inst
+		job.Installed, job.Connectors = &mark, nil
+		return nil
+	}, func(q *sqlcgen.Queries, _ *model.Job) (any, error) {
+		if err := q.DeleteJobSecrets(ctx, id); err != nil {
+			return nil, err
+		}
+		return map[string]any{"workflow": inst.Workflow, "version": inst.Version}, nil
+	})
+}
+
 // cloneConnectors is a copy of c that shares nothing with it.
 func cloneConnectors(c *model.JobConnectors) (*model.JobConnectors, error) {
 	if c == nil {

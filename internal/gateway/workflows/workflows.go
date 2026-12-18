@@ -76,6 +76,7 @@ func (a *API) Register(api huma.API) {
 	a.registerRead(api)
 	a.registerInstall(api)
 	a.registerWithdraw(api)
+	a.registerMove(api)
 }
 
 func tagged(op huma.Operation) huma.Operation {
