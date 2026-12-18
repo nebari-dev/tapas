@@ -151,5 +151,9 @@ COPY --from=javo-bin /linux_${TARGETARCH}/javo-sandbox /opt/javo-files/bin/javo-
 # cached, and a build from a layer cache adds this one without fetching
 # them or the stages they copy from.
 COPY --link --from=javo-bin /linux_${TARGETARCH}/javo /javo
+# The release tag, for javo to report when it was not linked in: the release
+# compiles javo before the tag exists (internal/buildinfo).
+ARG JAVO_VERSION=
+ENV JAVO_VERSION=${JAVO_VERSION}
 USER 65532:65532
 ENTRYPOINT ["/javo"]
