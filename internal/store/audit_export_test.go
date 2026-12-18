@@ -3,6 +3,8 @@ package store_test
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"reflect"
@@ -631,6 +633,9 @@ func TestAuditExportQueriesUseThePartialIndexes(t *testing.T) {
 		{"AuditExportNewest", []any{model.LocalIssuer}, "audit_events_waiting"},
 		{"AuditExportWaitingStats", nil, "audit_events_waiting"},
 		{"AuditExportSetAsideCount", nil, "audit_events_set_aside"},
+		{"AuditExportSetAsideList", []any{100}, "audit_events_set_aside"},
+		{"CountWaitingAuditEventsBefore", []any{t0.UnixMilli()}, "audit_events_waiting"},
+		{"DiscardWaitingAuditEvents", []any{t0.UnixMilli()}, "audit_events_waiting"},
 		{"AuditExportSwitchNewest", nil, "audit_events_switch"},
 	}
 	s := storetest.New(t)
@@ -965,6 +970,327 @@ func TestAuditExportSwitchUnchangedWritesNothing(t *testing.T) {
 			}
 			if got := leaseRows(t, s); got != leaseBefore || (tt.noLease && got != 0) {
 				t.Errorf("lease rows = %d, want %d (none: %v)", got, leaseBefore, tt.noLease)
+			}
+		})
+	}
+}
+
+// operatorRow is one audit row an operator's command wrote, read straight
+// from the table.
+type operatorRow struct {
+	actor, via, kind, id, name string
+	detail                     map[string]any
+	state                      int
+}
+
+// operatorRows answers the rows of action, oldest first.
+func operatorRows(t *testing.T, s *store.Store, action string) []operatorRow {
+	t.Helper()
+	rows, err := s.DB().QueryContext(ctx, "SELECT actor, via, object_kind, object_id, object_name, detail, export_state FROM audit_events"+
+		" WHERE action = $1 ORDER BY at, id", action)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	var out []operatorRow
+	for rows.Next() {
+		var r operatorRow
+		var detail string
+		if err := rows.Scan(&r.actor, &r.via, &r.kind, &r.id, &r.name, &detail, &r.state); err != nil {
+			t.Fatal(err)
+		}
+		if err := json.Unmarshal([]byte(detail), &r.detail); err != nil {
+			t.Fatalf("detail %q: %v", detail, err)
+		}
+		out = append(out, r)
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatal(err)
+	}
+	return out
+}
+
+func auditRowCount(t *testing.T, s *store.Store) int {
+	t.Helper()
+	var n int
+	if err := s.DB().QueryRowContext(ctx, "SELECT COUNT(*) FROM audit_events").Scan(&n); err != nil {
+		t.Fatal(err)
+	}
+	return n
+}
+
+// setAsideFixture is a store with the rows w1 waiting, a1 set aside (failed
+// at 5 for "earlier"), a2 set aside (failed at 3 for "400"), s1 sent and d1
+// not for export, nothing else waiting, and refused at 2.
+func setAsideFixture(t *testing.T) *store.Store {
+	t.Helper()
+	s := storetest.New(t)
+	drainExport(t, s)
+	appendAt(t, s, "w1", t0)
+	appendAt(t, s, "a1", t0.Add(time.Minute))
+	appendAt(t, s, "a2", t0.Add(2*time.Minute))
+	appendAt(t, s, "s1", t0)
+	appendAt(t, s, "d1", t0)
+	storetest.Exec(t, s, "UPDATE audit_events SET export_state = 1, export_failed_at = 5, export_failure = 'earlier' WHERE id = 'a1'")
+	storetest.Exec(t, s, "UPDATE audit_events SET export_state = 1, export_failed_at = 3, export_failure = '400' WHERE id = 'a2'")
+	storetest.Exec(t, s, "UPDATE audit_events SET export_state = 2 WHERE id = 's1'")
+	storetest.Exec(t, s, "UPDATE audit_events SET export_state = 3 WHERE id = 'd1'")
+	storetest.Exec(t, s, "INSERT INTO audit_export_lease (name, holder, until, refused) VALUES ('export', '', 0, 2)")
+	return s
+}
+
+// SetAsideList answers the set-aside rows only, in the order they were set
+// aside, at most limit, each with what the operator needs to decide.
+func TestAuditExportSetAsideList(t *testing.T) {
+	t.Parallel()
+	a2 := store.SetAside{ID: "a2", At: t0.Add(2 * time.Minute), Action: "app.create", FailedAt: time.UnixMilli(3).UTC(), Failure: "400"}
+	a1 := store.SetAside{ID: "a1", At: t0.Add(time.Minute), Action: "app.create", FailedAt: time.UnixMilli(5).UTC(), Failure: "earlier"}
+	tests := []struct {
+		name  string
+		limit int
+		want  []store.SetAside
+	}{
+		{"all of them, the first set aside first", 100, []store.SetAside{a2, a1}},
+		{"at most limit", 1, []store.SetAside{a2}},
+	}
+	s := setAsideFixture(t)
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := s.AuditExport().SetAsideList(ctx, tt.limit)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !reflect.DeepEqual(got, tt.want) {
+				t.Errorf("SetAsideList(%d) =\n %+v\nwant\n %+v", tt.limit, got, tt.want)
+			}
+		})
+	}
+	t.Run("none set aside", func(t *testing.T) {
+		s := storetest.New(t)
+		got, err := s.AuditExport().SetAsideList(ctx, 100)
+		if err != nil || len(got) != 0 {
+			t.Errorf("SetAsideList of none = %+v, %v", got, err)
+		}
+	})
+}
+
+// Retry makes a set-aside row wait again and clears its failure; Discard
+// marks it not for export and keeps its failure. Each writes its own audit
+// row about the event, returns the refusals in a row to 0, and answers
+// ErrNotFound, changing nothing, for an ID that is not set aside. No row
+// is deleted.
+func TestAuditExportRetryAndDiscard(t *testing.T) {
+	t.Parallel()
+	cli := model.Actor{System: model.SystemCLI}
+	type op func(x *store.AuditExport, id string) error
+	retry := op(func(x *store.AuditExport, id string) error { return x.Retry(ctx, cli, id) })
+	discard := op(func(x *store.AuditExport, id string) error { return x.Discard(ctx, cli, id) })
+	type answerCase struct {
+		name    string
+		do      op
+		action  string
+		id      string
+		want    exportRow // of id, when it is found
+		wantErr error
+	}
+	tests := []answerCase{
+		{name: "Retry makes a set-aside row wait again", do: retry, action: "audit.set_aside.retry", id: "a1",
+			want: exportRow{state: stateWaiting}},
+		{name: "Discard marks a set-aside row not for export and keeps its failure", do: discard, action: "audit.set_aside.discard", id: "a1",
+			want: exportRow{state: stateNotSent, failedAt: 5, failure: "earlier"}},
+	}
+	// Waiting, sent, not for export and unknown.
+	for _, id := range []string{"w1", "s1", "d1", "missing"} {
+		tests = append(tests,
+			answerCase{name: "Retry of " + id, do: retry, action: "audit.set_aside.retry", id: id, wantErr: store.ErrNotFound},
+			answerCase{name: "Discard of " + id, do: discard, action: "audit.set_aside.discard", id: id, wantErr: store.ErrNotFound},
+		)
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			s := setAsideFixture(t)
+			before := map[string]exportRow{}
+			for _, id := range []string{"w1", "a1", "a2", "s1", "d1"} {
+				before[id] = readExport(t, s, id)
+			}
+			count := auditRowCount(t, s)
+			err := tt.do(s.AuditExport(), tt.id)
+			if !errors.Is(err, tt.wantErr) {
+				t.Fatalf("err = %v, want %v", err, tt.wantErr)
+			}
+			rows := operatorRows(t, s, tt.action)
+			if tt.wantErr != nil {
+				for id, was := range before {
+					if got := readExport(t, s, id); got != was {
+						t.Errorf("%s: export %+v, want it unchanged, %+v", id, got, was)
+					}
+				}
+				if st := stats(t, s); st.Refused != 2 {
+					t.Errorf("refused in a row = %d, want 2, unchanged", st.Refused)
+				}
+				if len(rows) != 0 || auditRowCount(t, s) != count {
+					t.Errorf("audit rows %+v, %d rows; want none written, %d rows", rows, auditRowCount(t, s), count)
+				}
+				return
+			}
+			if got := readExport(t, s, tt.id); got != tt.want {
+				t.Errorf("%s: export %+v, want %+v", tt.id, got, tt.want)
+			}
+			for id, was := range before {
+				if got := readExport(t, s, id); id != tt.id && got != was {
+					t.Errorf("%s: export %+v, want it unchanged, %+v", id, got, was)
+				}
+			}
+			if st := stats(t, s); st.Refused != 0 {
+				t.Errorf("refused in a row = %d, want 0", st.Refused)
+			}
+			want := []operatorRow{{actor: model.SystemCLI, via: "system", kind: "audit_event", id: tt.id, detail: map[string]any{}, state: stateWaiting}}
+			if !reflect.DeepEqual(rows, want) {
+				t.Errorf("audit rows %+v, want %+v", rows, want)
+			}
+			if got := auditRowCount(t, s); got != count+1 {
+				t.Errorf("%d audit rows, want %d: the one written and none deleted", got, count+1)
+			}
+		})
+	}
+}
+
+// DiscardWaitingBefore marks not for export only the rows waiting from
+// before the time, answers how many, returns the refusals in a row to 0 and
+// writes one audit row with the number, which itself waits to be exported.
+// Set-aside, sent and newer rows keep their state, and no row is deleted.
+func TestAuditExportDiscardWaitingBefore(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name      string
+		before    time.Time
+		want      int64
+		discarded []string
+	}{
+		{"the rows waiting from before the time", t0, 3, []string{"old1", "old2", "at"}},
+		{"a row at the time is not before it", t0.Add(-time.Hour), 1, []string{"old1"}},
+		{"none before the time", t0.Add(-2 * time.Hour), 0, nil},
+		{"a time after now leaves the command's own row waiting", time.Now().Add(time.Hour), 5, []string{"old1", "old2", "at", "w1", "new"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			s := setAsideFixture(t)
+			appendAt(t, s, "old1", t0.Add(-90*time.Minute))
+			appendAt(t, s, "old2", t0.Add(-time.Minute))
+			appendAt(t, s, "at", t0.Add(-time.Hour))
+			appendAt(t, s, "new", t0.Add(time.Minute))
+			ids := []string{"old1", "old2", "at", "w1", "new", "a1", "a2", "s1", "d1"}
+			before := map[string]exportRow{}
+			for _, id := range ids {
+				before[id] = readExport(t, s, id)
+			}
+			count := auditRowCount(t, s)
+			n, err := s.AuditExport().DiscardWaitingBefore(ctx, model.Actor{System: model.SystemCLI}, tt.before)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if n != tt.want {
+				t.Errorf("discarded %d, want %d", n, tt.want)
+			}
+			for _, id := range ids {
+				want := before[id]
+				if slices.Contains(tt.discarded, id) {
+					want.state = stateNotSent
+				}
+				if got := readExport(t, s, id); got != want {
+					t.Errorf("%s: export %+v, want %+v", id, got, want)
+				}
+			}
+			if st := stats(t, s); st.Refused != 0 {
+				t.Errorf("refused in a row = %d, want 0", st.Refused)
+			}
+			want := []operatorRow{{actor: model.SystemCLI, via: "system", kind: "audit_event", detail: map[string]any{"count": float64(tt.want)}, state: stateWaiting}}
+			if rows := operatorRows(t, s, "audit.waiting.discard"); !reflect.DeepEqual(rows, want) {
+				t.Errorf("audit rows %+v, want %+v", rows, want)
+			}
+			if got := auditRowCount(t, s); got != count+1 {
+				t.Errorf("%d audit rows, want %d: the one written and none deleted", got, count+1)
+			}
+		})
+	}
+}
+
+// With no lease row yet (export never ran), Retry, Discard and
+// DiscardWaitingBefore still succeed, the refusals in a row read 0, and no
+// lease row is created.
+func TestAuditExportAnswersWithoutALeaseRow(t *testing.T) {
+	t.Parallel()
+	cli := model.Actor{System: model.SystemCLI}
+	tests := []struct {
+		name string
+		do   func(x *store.AuditExport) error
+	}{
+		{"Retry", func(x *store.AuditExport) error { return x.Retry(ctx, cli, "a1") }},
+		{"Discard", func(x *store.AuditExport) error { return x.Discard(ctx, cli, "a1") }},
+		{"DiscardWaitingBefore", func(x *store.AuditExport) error {
+			_, err := x.DiscardWaitingBefore(ctx, cli, t0.Add(time.Minute))
+			return err
+		}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			s := storetest.New(t)
+			drainExport(t, s)
+			appendAt(t, s, "w1", t0)
+			appendAt(t, s, "a1", t0)
+			storetest.Exec(t, s, "UPDATE audit_events SET export_state = 1, export_failed_at = 5, export_failure = '400' WHERE id = 'a1'")
+			if n := leaseRows(t, s); n != 0 {
+				t.Fatalf("%d lease rows before, want none", n)
+			}
+			if err := tt.do(s.AuditExport()); err != nil {
+				t.Fatal(err)
+			}
+			if st := stats(t, s); st.Refused != 0 {
+				t.Errorf("refused in a row = %d, want 0", st.Refused)
+			}
+			if n := leaseRows(t, s); n != 0 {
+				t.Errorf("%d lease rows, want none created", n)
+			}
+		})
+	}
+}
+
+// WaitingBefore counts the rows DiscardWaitingBefore would mark and changes
+// nothing.
+func TestAuditExportWaitingBefore(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name   string
+		before time.Time
+		want   int64
+	}{
+		{"the rows waiting from before the time", t0, 3},
+		{"a row at the time is not before it", t0.Add(-time.Hour), 1},
+		{"none before the time", t0.Add(-2 * time.Hour), 0},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			s := setAsideFixture(t)
+			appendAt(t, s, "old1", t0.Add(-90*time.Minute))
+			appendAt(t, s, "old2", t0.Add(-time.Minute))
+			appendAt(t, s, "at", t0.Add(-time.Hour))
+			count := auditRowCount(t, s)
+			got, err := s.AuditExport().WaitingBefore(ctx, tt.before)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got != tt.want {
+				t.Errorf("counted %d, want %d", got, tt.want)
+			}
+			if n := auditRowCount(t, s); n != count {
+				t.Errorf("%d audit rows, want %d: counting writes nothing", n, count)
+			}
+			if st := stats(t, s); st.SetAside != 2 {
+				t.Errorf("set aside = %d, want it unchanged", st.SetAside)
 			}
 		})
 	}

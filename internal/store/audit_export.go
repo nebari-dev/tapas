@@ -18,9 +18,11 @@ import (
 // AuditExport is the export state of the audit rows and the lease that
 // lets one gateway replica send them. A row waits from the moment it is
 // written, whoever writes it, by the default of export_state; nothing here
-// deletes a row. Lease, Sent and SetAside are not audited. The queries
+// deletes a row. Lease, Sent and SetAside are not audited; an operator's
+// Retry, Discard and DiscardWaitingBefore are. The queries
 // (queries/audit_export.sql) write export_state as a literal (0 waiting, 1
-// set aside, 2 sent), so both engines use the partial indexes.
+// set aside, 2 sent, 3 not for export), so both engines use the partial
+// indexes.
 type AuditExport struct{ s *Store }
 
 // AuditExport returns the audit rows' export state.
@@ -199,6 +201,114 @@ func (x *AuditExport) Stats(ctx context.Context) (audit.Stats, error) {
 	}
 	st.Refused = int(refused)
 	return st, nil
+}
+
+// SetAside is a row export set aside, as an operator sees it before
+// retrying or discarding it.
+type SetAside struct {
+	ID       string
+	At       time.Time
+	Action   string
+	FailedAt time.Time
+	Failure  string // the status or the rule's name, never a response body
+}
+
+// SetAsideList answers at most limit set-aside rows, the first set aside
+// first.
+func (x *AuditExport) SetAsideList(ctx context.Context, limit int) ([]SetAside, error) {
+	rows, err := x.s.q.AuditExportSetAsideList(ctx, int32(limit))
+	if err != nil {
+		return nil, fmt.Errorf("audit export set-aside list: %w", err)
+	}
+	out := make([]SetAside, len(rows))
+	for i, r := range rows {
+		out[i] = SetAside{ID: r.ID, At: r.At.Time(), Action: r.Action, FailedAt: r.ExportFailedAt.Time(), Failure: r.ExportFailure}
+	}
+	return out, nil
+}
+
+// The actions of an operator's answer to rows export set aside or left
+// waiting, and the object kind they are about.
+const (
+	actionSetAsideRetry   = "audit.set_aside.retry"
+	actionSetAsideDiscard = "audit.set_aside.discard"
+	actionWaitingDiscard  = "audit.waiting.discard"
+	auditEventKind        = "audit_event"
+)
+
+// Retry makes the set-aside row id wait again and clears its failure, so
+// export sends it in its place by its own time. It returns the refusals in
+// a row to 0 and writes the audit row audit.set_aside.retry about the
+// event, in one transaction. ErrNotFound when id is not set aside: one
+// waiting, sent, not for export or unknown is left as it is.
+func (x *AuditExport) Retry(ctx context.Context, actor model.Actor, id string) error {
+	if err := x.answer(ctx, actor, id, actionSetAsideRetry, func(q *sqlcgen.Queries) (int64, error) { return q.RetryAuditEvent(ctx, id) }); err != nil {
+		return fmt.Errorf("audit export retry: %w", err)
+	}
+	return nil
+}
+
+// Discard marks the set-aside row id not for export and keeps its failure;
+// the row stays in audit_events. Otherwise as Retry, with the audit row
+// audit.set_aside.discard.
+func (x *AuditExport) Discard(ctx context.Context, actor model.Actor, id string) error {
+	if err := x.answer(ctx, actor, id, actionSetAsideDiscard, func(q *sqlcgen.Queries) (int64, error) { return q.DiscardAuditEvent(ctx, id) }); err != nil {
+		return fmt.Errorf("audit export discard: %w", err)
+	}
+	return nil
+}
+
+// answer is Retry's and Discard's transaction: change, which changes only
+// a set-aside row and answers how many it changed, then the refusals in a
+// row back to 0 and the audit row action about the event id.
+func (x *AuditExport) answer(ctx context.Context, actor model.Actor, id, action string, change func(*sqlcgen.Queries) (int64, error)) error {
+	return x.s.mutate(ctx, actor, func(q *sqlcgen.Queries) (effect, error) {
+		n, err := change(q)
+		if err != nil {
+			return effect{}, err
+		}
+		if n == 0 {
+			return effect{}, ErrNotFound
+		}
+		if err := q.ResetAuditExportRefused(ctx); err != nil {
+			return effect{}, err
+		}
+		return effect{audit: &auditRow{action: action, kind: auditEventKind, id: id}}, nil
+	})
+}
+
+// WaitingBefore answers how many rows wait with a time earlier than before:
+// the rows DiscardWaitingBefore would mark now. It changes nothing.
+func (x *AuditExport) WaitingBefore(ctx context.Context, before time.Time) (int64, error) {
+	n, err := x.s.q.CountWaitingAuditEventsBefore(ctx, dbtime.From(before))
+	if err != nil {
+		return 0, fmt.Errorf("audit export count waiting: %w", err)
+	}
+	return n, nil
+}
+
+// DiscardWaitingBefore marks not for export every waiting row whose time is
+// earlier than the given time, for a backlog the pipeline will no longer take, and answers how
+// many. It returns the refusals in a row to 0 and writes one audit row,
+// audit.waiting.discard, with the number as its count, in one transaction,
+// also when the number is 0. That row is written after the mark, so it
+// waits and is exported like any other. The rows stay in audit_events.
+func (x *AuditExport) DiscardWaitingBefore(ctx context.Context, actor model.Actor, before time.Time) (int64, error) {
+	var n int64
+	err := x.s.mutate(ctx, actor, func(q *sqlcgen.Queries) (effect, error) {
+		var err error
+		if n, err = q.DiscardWaitingAuditEvents(ctx, dbtime.From(before)); err != nil {
+			return effect{}, err
+		}
+		if err := q.ResetAuditExportRefused(ctx); err != nil {
+			return effect{}, err
+		}
+		return effect{audit: &auditRow{action: actionWaitingDiscard, kind: auditEventKind, detail: map[string]int64{"count": n}}}, nil
+	})
+	if err != nil {
+		return 0, fmt.Errorf("audit export discard waiting: %w", err)
+	}
+	return n, nil
 }
 
 // The actions of the switch, and the setting they name.
