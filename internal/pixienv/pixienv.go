@@ -474,7 +474,10 @@ func addAt(s *workload.Spec, image string, toolsImage podspec.Image, src Source,
 			appMounts = append(appMounts, trust)
 			env = append(env, workload.Env{Name: "TAPAS_TRUST_FILE", Value: path.Join(TrustDir, o.Mirror.Key)})
 		}
-		if o.Mirror.AuthSecret != "" {
+		// A workflow folder's lockfile is a colleague's, and a source
+		// package in it runs its build code during the install: it never
+		// gets the mirror's credentials, which are the platform's.
+		if o.Mirror.AuthSecret != "" && src.Folder == "" {
 			// The install step only: the person's own code runs in the
 			// app. Required, so a pod waits for the Secret instead of
 			// installing without it. World-readable because pods run as
