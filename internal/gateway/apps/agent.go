@@ -31,7 +31,8 @@ type AgentConfig struct {
 	Model func(ctx context.Context) string
 	// More is the other models the admin allows (ai.agent.models).
 	More []string
-	// Images is the agent models that take images (ai.agent.imageModels).
+	// Images is the agent models that take images (ai.agent.imageModels);
+	// in person mode, those of a person's models on it take images.
 	Images []string
 	// Set, when set, is the agent models in force read per request (the
 	// AI settings, with the models saved on Settings > AI): it takes
@@ -244,6 +245,9 @@ func (s *Workspaces) agentStatus(ctx context.Context) (AgentStatus, error) {
 		st.Mode = model.AgentModeLogin
 		if def != "" {
 			st.Mode, st.Model, st.Models = model.AgentModePlatform, def, models
+			// The key manager does not say which models take images:
+			// ai.agent.imageModels does.
+			st.ImageModels = model.AgentImageModels(models, c.Images)
 		}
 		if own, err := s.db.AgentSettings().Get(ctx, u.ID); err == nil {
 			st.KeyLast4 = own.KeyLast4
