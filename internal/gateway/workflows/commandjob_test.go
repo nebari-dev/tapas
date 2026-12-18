@@ -13,6 +13,7 @@ import (
 	"github.com/nebari-dev/javo/internal/gateway/gatewaytest"
 	"github.com/nebari-dev/javo/internal/gateway/workflows"
 	"github.com/nebari-dev/javo/internal/gateway/workflows/workflowstest"
+	"github.com/nebari-dev/javo/internal/jobs/engines/quarto"
 	"github.com/nebari-dev/javo/internal/model"
 )
 
@@ -43,12 +44,24 @@ func (p commandPreviewJSON) file(path string) (generated bool, text string, ok b
 // owner made it on PowerShift: `python samples/chat/pr-summary/run.py` on
 // weekdays at 08:00, in a template whose runs get the bundled environment
 // jobs-python. Her home holds only the script and a README beside it.
-func commandJob(t *testing.T, command string) (*apitest.Fixture, *workflowstest.Registry, *apitest.MemHomes) {
+func commandJob(t *testing.T, command string, tweak ...func(*apitest.Options)) (*apitest.Fixture, *workflowstest.Registry, *apitest.MemHomes) {
+	t.Helper()
+	job := fmt.Sprintf(`{"displayName":"Morning PR summary","template":"jobs","engine":"command","command":%q,"schedule":{"cron":"0 8 * * 1-5","timeZone":"Europe/London"}}`, command)
+	return jobsFixture(t, job, tweak...)
+}
+
+// jobsFixture is alice's home (the script's folder, a folder of reports
+// in notebook, marimo and Quarto form, and notes) on a gateway with
+// sharing on and the jobs template, with the job made from body.
+func jobsFixture(t *testing.T, body string, tweak ...func(*apitest.Options)) (*apitest.Fixture, *workflowstest.Registry, *apitest.MemHomes) {
 	t.Helper()
 	homes := apitest.NewMemHomes(map[string]string{
 		apitest.AliceID + "/samples/chat/pr-summary/run.py":    "print('pull requests opened yesterday')\n",
 		apitest.AliceID + "/samples/chat/pr-summary/README.md": "Sums up yesterday's pull requests.\n",
 		apitest.AliceID + "/notes/todo.md":                     "nothing\n",
+		apitest.AliceID + "/flows/report/report.ipynb":         `{"cells":[],"metadata":{},"nbformat":4,"nbformat_minor":5}`,
+		apitest.AliceID + "/flows/report/report.py":            "import marimo\napp = marimo.App()\n",
+		apitest.AliceID + "/flows/report/report.qmd":           "---\ntitle: Report\n---\n",
 	})
 	reg := workflowstest.NewRegistry()
 	envs := fstest.MapFS{
@@ -57,12 +70,18 @@ func commandJob(t *testing.T, command string) (*apitest.Fixture, *workflowstest.
 	}
 	o := apitest.Options{Homes: homes, Workflows: workflows.Options{Enabled: true, Bundles: reg, Environments: envs}}
 	o.People = []apitest.TestPerson{apitest.SignedIn("alice", time.Time{})}
+	for _, fn := range tweak {
+		fn(&o)
+	}
 	tpl := gatewaytest.Template("jobs", "jupyterlab")
 	tpl.Spec.Environment = "jobs-python"
-	tpl.Spec.Jobs = &model.TemplateJobs{Engines: []string{"command"}}
-	f := apitest.JobFixture(t, o, tpl)
-	job := fmt.Sprintf(`{"displayName":"Morning PR summary","template":"jobs","engine":"command","command":%q,"schedule":{"cron":"0 8 * * 1-5","timeZone":"Europe/London"}}`, command)
-	if w := f.Do("POST", "/api/jobs", job, f.Session(apitest.AliceID)); w.Code != http.StatusCreated {
+	tpl.Spec.Jobs = &model.TemplateJobs{Engines: []string{"command", "papermill", "marimo", "quarto"}, Kernels: []string{"python3"}}
+	// The test engines, and Quarto.
+	reg2 := apitest.TestEngines()
+	reg2.Register(quarto.New())
+	o.Engines = reg2
+	f := apitest.New(t, o, apitest.JobTemplateObj(), tpl)
+	if w := f.Do("POST", "/api/jobs", body, f.Session(apitest.AliceID)); w.Code != http.StatusCreated {
 		t.Fatalf("create job: %d %s", w.Code, w.Body)
 	}
 	return f, reg, homes

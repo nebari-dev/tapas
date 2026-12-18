@@ -975,6 +975,15 @@ export type CreatedToken = {
     token: string;
 };
 
+export type CredentialWarning = {
+    /**
+     * What it looks like, such as password= or GitHub token (ghp_...); never the value
+     */
+    kind: string;
+    line: number;
+    path: string;
+};
+
 export type CustomAllowance = {
     /**
      * The caller may ask for a custom amount
@@ -2358,9 +2367,21 @@ export type Preview = {
      */
     script?: string;
     /**
+     * Your secret values in the files Tapas writes from the job: publishing is refused until they move into secrets the job reads
+     */
+    secrets?: Array<SecretFound> | null;
+    /**
+     * Some of your secret values could not be looked for yet
+     */
+    secretsUnchecked?: boolean;
+    /**
      * The content tag the version would get
      */
     tag: string;
+    /**
+     * Words of those files that look like credentials; they do not stop the publish
+     */
+    warnings?: Array<CredentialWarning> | null;
 };
 
 export type PreviewFile = {
@@ -2962,6 +2983,17 @@ export type SecretCreateInputBody = {
      * Write-only: stored encrypted and never shown again
      */
     value: string;
+};
+
+export type SecretFound = {
+    /**
+     * The file Tapas writes from the job that holds it
+     */
+    path: string;
+    /**
+     * The name of your secret whose value it holds; the value is never shown
+     */
+    secret: string;
 };
 
 export type SecretJobView = {

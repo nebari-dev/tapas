@@ -29,6 +29,8 @@ export function publishBlocked(preview: UseQueryResult<Preview> | undefined, for
   if (preview.isError) return problemText(preview.error)
   const p = preview.data
   if (!p || preview.isFetching) return 'Reading the folder'
+  const held = p.secrets?.[0]
+  if (held) return `${held.path} holds the value of your secret ${held.secret}. Give the job the secret as a variable and read it there instead of writing the value in its command, then publish.`
   if (isFirst(p) && descriptionOf(p, form).trim() === '') return 'Say what it does.'
   if (p.agentMade && !form.checked) return 'Tick that you checked what this runs.'
   return undefined
@@ -93,6 +95,19 @@ export function PublishDetails({ preview, form, onForm }: { preview?: UseQueryRe
               <input id={ids.changes} value={form.changes} maxLength={2000} onChange={(e) => onForm({ ...form, changes: e.target.value })} />
             </div>
           )}
+          {(p.warnings ?? []).length > 0 && (
+            <div className="stack">
+              <span className="errmsg">These look like credentials. If they are, move them into secrets the job reads, then publish.</span>
+              <ul className="plain small" aria-label="Looks like a credential">
+                {(p.warnings ?? []).map((w, n) => (
+                  <li key={`${n}-${w.path}-${w.line}`}>
+                    {visibleText(w.path)}, line {w.line}: {visibleText(w.kind)}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+          {p.secretsUnchecked && <span className="muted small">Tapas could not check every one of your secrets against these files yet.</span>}
           {made > 0 && (
             <span className="muted small">
               Tapas adds the {made === 1 ? 'workflow file' : `${made} workflow files`} this folder lacks, written from the job, to the version. Your folder is not changed.

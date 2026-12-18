@@ -530,6 +530,7 @@ const (
 	MsgWorkflowScriptElsewhere      MessageCode = "WorkflowScriptElsewhere"
 	MsgWorkflowNoTask               MessageCode = "WorkflowNoTask"
 	MsgWorkflowNoEnvironment        MessageCode = "WorkflowNoEnvironment"
+	MsgWorkflowHoldsSecret          MessageCode = "WorkflowHoldsSecret"
 	MsgWorkflowBusy                 MessageCode = "WorkflowBusy"
 	MsgWorkflowBundleUnreadable     MessageCode = "WorkflowBundleUnreadable"
 	MsgWorkflowNoTemplate           MessageCode = "WorkflowNoTemplate"
@@ -1016,6 +1017,7 @@ var messages = map[MessageCode]string{
 	MsgWorkflowNotAFolder:                 "Tapas found no script of this job in a folder of your home. Choose the folder to publish.",
 	MsgWorkflowScriptElsewhere:            "The job runs %s, which is not in %s. Choose the folder that holds it.",
 	MsgWorkflowNoTask:                     "The folder's pixi.toml has no task that runs %s. Add one under [tasks], or add a workflow.yaml, then publish.",
+	MsgWorkflowHoldsSecret:                "%s, written from the job, holds the value of your secret %s, so nothing was published. Give the job the secret as a variable and read it there instead of writing the value in the job's command, then publish.",
 	MsgWorkflowNoEnvironment:              "The job runs in no pixi environment Tapas can publish with it. Add a pixi.toml and pixi.lock to the folder (pixi init, then pixi add), then publish.",
 	MsgWorkflowAgentMade:                  "A coding agent made or last changed this job. Check what it runs, then publish it saying you checked.",
 	MsgWorkflowBackup:                     "The backup job cannot be published.",

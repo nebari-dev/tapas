@@ -28,6 +28,7 @@ import (
 	"github.com/nebari-dev/javo/internal/gateway/storage"
 	"github.com/nebari-dev/javo/internal/model"
 	"github.com/nebari-dev/javo/internal/reasons"
+	"github.com/nebari-dev/javo/internal/secrets"
 	"github.com/nebari-dev/javo/internal/store"
 	"github.com/nebari-dev/javo/internal/workflow/oci"
 )
@@ -61,6 +62,10 @@ type Options struct {
 	// pixi.lock (podfiles.ImageDir/envs): a command job's folder publishes
 	// with its template's when it has none of its own. Nil offers none.
 	Environments fs.FS
+	// Fingerprints finds the publisher's secret values in the files a
+	// publish writes from a job (secrets.Lookout); nil looks for none and
+	// says so.
+	Fingerprints *secrets.Fingerprinter
 }
 
 // API serves the workflow routes.
