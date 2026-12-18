@@ -6,6 +6,7 @@ package wiring
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -476,7 +477,7 @@ func AgentModel(ctx context.Context, c config.AICfg, live *aisettings.Live, mem 
 	p := &agentproxy.Proxy{
 		Upstream: live.Upstream, MaxRequestBytes: c.Agent.MaxRequestBytes,
 		Memory: mem, Recall: cache, RecallTimeout: recallTimeout,
-		Limits: func(ctx context.Context) map[string]agentproxy.Limits { return providerLimits(ctx, live) },
+		Limits: func(ctx context.Context) map[string]agentproxy.Limits { return modelLimits(ctx, live, c.Agent.Limits) },
 	}
 	if c.PersonMode() {
 		p.Calls = telemetry.NewModelCalls()
@@ -484,19 +485,23 @@ func AgentModel(ctx context.Context, c config.AICfg, live *aisettings.Live, mem 
 	return p
 }
 
-// providerLimits is the token limits the provider in force lists for its
-// models; none while it cannot list them.
-func providerLimits(ctx context.Context, live *aisettings.Live) map[string]agentproxy.Limits {
-	list, err := live.ProviderModels(ctx)
-	if err != nil {
+// modelLimits is the token limits of the agents' models: each the admin
+// sets (ai.agent.limits), else what the provider in force lists. The
+// admin's hold while the provider cannot list its models.
+func modelLimits(ctx context.Context, live *aisettings.Live, admin map[string]config.ModelLimits) map[string]agentproxy.Limits {
+	out := map[string]agentproxy.Limits{}
+	if list, err := live.ProviderModels(ctx); err != nil {
 		slog.Debug("the provider's model limits are unknown", "err", err)
-		return nil
-	}
-	out := make(map[string]agentproxy.Limits, len(list))
-	for _, m := range list {
-		if m.Context > 0 || m.MaxOutput > 0 {
-			out[m.ID] = agentproxy.Limits{Context: m.Context, MaxOutput: m.MaxOutput}
+	} else {
+		for _, m := range list {
+			if m.Context > 0 || m.MaxOutput > 0 {
+				out[m.ID] = agentproxy.Limits{Context: m.Context, MaxOutput: m.MaxOutput}
+			}
 		}
+	}
+	for id, a := range admin {
+		l := out[id]
+		out[id] = agentproxy.Limits{Context: cmp.Or(a.ContextWindow, l.Context), MaxOutput: cmp.Or(a.MaxOutput, l.MaxOutput)}
 	}
 	return out
 }

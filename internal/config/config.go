@@ -5,6 +5,7 @@ package config
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -483,7 +484,22 @@ type AIAgentCfg struct {
 	Apps bool `json:"apps,omitempty"`
 	// MaxRequestBytes caps one request body; default 8 MiB.
 	MaxRequestBytes int64 `json:"maxRequestBytes,omitempty"`
+	// Limits are token limits the admin sets per model id. pi sizes its
+	// answers and compacts by them; each one set is used in place of what
+	// the provider's model list says.
+	Limits map[string]ModelLimits `json:"limits,omitempty"`
 }
+
+// ModelLimits is a model's context window and longest answer in tokens; 0
+// is not set.
+type ModelLimits struct {
+	ContextWindow int `json:"contextWindow,omitempty"`
+	MaxOutput     int `json:"maxOutput,omitempty"`
+}
+
+// MaxContextWindow is the largest context window ai.agent.limits takes,
+// above any model's.
+const MaxContextWindow = 10_000_000
 
 // AgentModel is the model coding agents get through the gateway, or "" when
 // that is off: AI off, the agent turned off, or a provider that is not
@@ -1239,6 +1255,21 @@ func (p Platform) Validate() error {
 	}
 	if p.AI.Enabled && (p.AI.Provider == "" || p.AI.Model == "") {
 		bad("ai", "enabled needs ai.provider and ai.model")
+	}
+	for _, id := range slices.Sorted(maps.Keys(p.AI.Agent.Limits)) {
+		l, key := p.AI.Agent.Limits[id], fmt.Sprintf("ai.agent.limits[%s]", id)
+		switch {
+		case id == "" || strings.TrimSpace(id) != id || strings.ContainsFunc(id, unicode.IsControl):
+			bad(key, "is not a model id")
+		case l == (ModelLimits{}):
+			bad(key, "sets neither contextWindow nor maxOutput")
+		}
+		if l.ContextWindow < 0 || l.ContextWindow > MaxContextWindow {
+			bad(key+".contextWindow", "%d must be from 1 to %d tokens", l.ContextWindow, MaxContextWindow)
+		}
+		if l.MaxOutput < 0 || l.MaxOutput > MaxContextWindow || (l.ContextWindow > 0 && l.MaxOutput > l.ContextWindow) {
+			bad(key+".maxOutput", "%d must be from 1 token to the context window", l.MaxOutput)
+		}
 	}
 	if n := p.Nebi; n.Enabled {
 		if u, err := url.Parse(n.URL); n.URL == "" || err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" {

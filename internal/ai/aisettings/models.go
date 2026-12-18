@@ -1,6 +1,7 @@
 package aisettings
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -130,11 +131,17 @@ type listing struct {
 // ErrNoAgents is the answer of ProviderModels while agents have no model.
 var ErrNoAgents = errors.New("the coding agents have no endpoint")
 
+// llamaCpp is the owned_by of a model a llama.cpp server lists.
+const llamaCpp = "llamacpp"
+
 // ProviderModels is the models the provider in force lists at /models,
 // read with the key in force and the agents' client, and kept for a while.
 // OpenRouter says which take images in architecture.input_modalities, and
 // the token limits in context_length and top_provider.max_completion_tokens;
-// a provider that does not say leaves Images nil and the limits 0.
+// a provider that does not say leaves Images nil and the limits 0. A
+// llama.cpp server's context is meta.n_ctx, the window it serves a request
+// with, when it lists one: its context_length is the window the model was
+// trained with, which can be larger.
 func (l *Live) ProviderModels(ctx context.Context) ([]ProviderModel, error) {
 	st, err := l.load(ctx)
 	if err != nil {
@@ -177,6 +184,10 @@ func (l *Live) ProviderModels(ctx context.Context) ([]ProviderModel, error) {
 			TopProvider *struct {
 				MaxOutput *float64 `json:"max_completion_tokens"`
 			} `json:"top_provider"`
+			OwnedBy string `json:"owned_by"`
+			Meta    *struct {
+				Context *float64 `json:"n_ctx"`
+			} `json:"meta"`
 		} `json:"data"`
 	}
 	if err := json.NewDecoder(io.LimitReader(resp.Body, maxListBytes)).Decode(&body); err != nil {
@@ -188,6 +199,9 @@ func (l *Live) ProviderModels(ctx context.Context) ([]ProviderModel, error) {
 			continue
 		}
 		m := ProviderModel{ID: d.ID, Context: tokens(d.Context)}
+		if d.OwnedBy == llamaCpp && d.Meta != nil {
+			m.Context = cmp.Or(tokens(d.Meta.Context), m.Context)
+		}
 		if d.TopProvider != nil {
 			m.MaxOutput = tokens(d.TopProvider.MaxOutput)
 		}
