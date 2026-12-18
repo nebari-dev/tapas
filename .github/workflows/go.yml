@@ -89,7 +89,7 @@ jobs:
           echo "GOTOOLCHAIN=local" >> "$GITHUB_ENV"
       - &trim-start
         name: Mark the cache to keep only what this run uses
-        if: github.ref == 'refs/heads/main' && steps.cache.outputs.cache-hit != 'true'
+        if: (github.ref == 'refs/heads/main' || github.event_name == 'pull_request') && steps.cache.outputs.cache-hit != 'true'
         run: |
           # Modules of another go.mod/go.sum: download only what this one needs.
           case "$MATCHED_KEY" in
@@ -103,11 +103,11 @@ jobs:
       - run: scripts/build/cross-build-javo.sh "$RUNNER_TEMP/javo-bin"
       - &trim-finish
         name: Trim the cache to what this run used
-        if: github.ref == 'refs/heads/main' && steps.cache.outputs.cache-hit != 'true'
+        if: (github.ref == 'refs/heads/main' || github.event_name == 'pull_request') && steps.cache.outputs.cache-hit != 'true'
         run: scripts/build/go-cache-trim.sh finish "$RUNNER_TEMP/go-cache.marker"
       - &save
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        if: github.ref == 'refs/heads/main' && steps.cache.outputs.cache-hit != 'true'
+        if: (github.ref == 'refs/heads/main' || github.event_name == 'pull_request') && steps.cache.outputs.cache-hit != 'true'
         with:
           path: |
             /dev/shm/go-build
