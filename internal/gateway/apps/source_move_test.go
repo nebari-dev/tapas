@@ -120,3 +120,17 @@ func TestMoveTakesTheTokenFromASecret(t *testing.T) {
 func containsMsg(body string, code reasons.MessageCode) bool {
 	return strings.Contains(body, reasons.Msg(code))
 }
+
+// What an app runs from is its owner's to change: a platform admin, who
+// manages every app, still cannot point someone's app at other code.
+func TestAdminCannotMoveSomeoneElsesApp(t *testing.T) {
+	t.Parallel()
+	f := apitest.New(t, apitest.Options{}, append(apitest.RepoTemplates(), homeApp())...)
+	w := f.Do("PUT", "/api/workspaces/report/source?owner="+apitest.AliceID, moveBody, f.Session(apitest.DaveID, "javo-admins"))
+	if w.Code != http.StatusForbidden || !containsMsg(w.Body.String(), reasons.MsgRewriteOwnerOnly) {
+		t.Fatalf("admin: %d %s", w.Code, w.Body)
+	}
+	if app := f.GetWorkspace(apitest.AliceID, "report"); app.Source != nil {
+		t.Fatalf("moved: %+v", app.Source)
+	}
+}

@@ -80,8 +80,14 @@ func (s *Workspaces) moveSource(ctx context.Context, in *moveSourceInput) (*work
 	if !(file == "" && t.Spec.Build != nil) && !templates.OpensFile(file, t.Spec.FileExtensions) {
 		return nil, problem.FieldError("file", reasons.MsgFileWrongType, strings.Join(t.Spec.FileExtensions, ", "))
 	}
+	u := authn.User(ctx)
+	// What the app runs is its owner's to change: never a platform admin's,
+	// never an app's token but a coding agent's on its own app that holds
+	// no credentials.
+	if err := envvars.MayChangeCode(ctx, u, s.rolesOf(u), authz.Object{App: app}); err != nil {
+		return nil, err
+	}
 	if b.TokenSecret != "" {
-		u := authn.User(ctx)
 		if _, err := checkGitTokenSecret(ctx, s.db, u, s.rolesOf(u), app, b.TokenSecret, "tokenSecret"); err != nil {
 			return nil, err
 		}
