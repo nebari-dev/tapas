@@ -4,24 +4,11 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { location, mockApi, renderApp, type Reply } from '../../test/api'
 import { engines, me } from '../../test/fixtures'
 import { choose } from '../../test/select'
-import { installedJob, mailer, mailerV2, workflow } from './fixtures'
+import { changes, installedJob, mailer, mailerV2, workflow } from './fixtures'
 
 afterEach(() => vi.unstubAllGlobals())
 
 const onV1 = { ...installedJob, installed: { workflow: 'w-1', version: 1 } }
-
-const changes = {
-  files: [
-    { path: 'scripts/mail.py', change: 'changed' },
-    { path: 'scripts/old.py', change: 'removed' },
-    { path: 'templates/mail.html', change: 'added' },
-  ],
-  accessAdded: {
-    calls: [{ connector: 'gdrive', connectorName: 'Google Drive', tool: 'gdrive__read_file', mode: 'read' }],
-    rules: [],
-  },
-  inputsAdded: [{ name: 'recipient', label: 'Recipient', description: 'Who gets the mail.' }],
-}
 
 function open(job: unknown, extra: Record<string, Reply | Reply[]> = {}, user: unknown = me) {
   return mockApi({
