@@ -71,6 +71,20 @@ function todayMeetings() {
   ].map((e) => (e.id === 'standup' ? { ...e, end: at(now - 1, 15) } : e))
 }
 
+// Meetings on another day of the week, from its midnight, so a day picked on Home has rows.
+function otherDayMeetings(day: Date) {
+  const at = (h: number) => new Date(day.getFullYear(), day.getMonth(), day.getDate(), h).toISOString()
+  const n = day.getDate()
+  const meet = (id: string, title: string, h: number, over: object = {}) => ({
+    id: `${id}-${n}`, title, start: at(h), end: at(h + 1), allDay: false, rsvp: 'going', link: `https://calendar.google.com/calendar/event?eid=${id}`, attendees: [], attendeeCount: 0, ...over,
+  })
+  return [
+    meet('standup', 'Standup', 9, { attendees: ['Bob Ruiz', 'Carol Diaz', 'Dev Patel'], attendeeCount: 3 }),
+    ...(n % 2 ? [meet('design', 'Design review', 11, { attendees: ['Carol Diaz'], attendeeCount: 4 })] : [meet('one-on-one', '1:1 with Bob', 13, { attendees: ['Bob Ruiz'], attendeeCount: 1 })]),
+    meet('planning', 'Sprint planning', 15, { rsvp: 'maybe', attendeeCount: 8 }),
+  ]
+}
+
 // Workflows that run today, relative to the clock, so Home's "Today" has rows.
 function todayJobs() {
   const hour = (h: number) => {
@@ -1895,7 +1909,10 @@ window.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
     const empty = { events: [], incomplete: false, withheld: [], unasked: [] }
     if (cal === 'none') return reply(200, { ...empty, state: 'not_connected', connector: 'Google Calendar', connectUrl: `${url.origin}/settings/connections`, message: 'Connect Google Calendar to read it.' })
     if (cal === 'off') return reply(200, { ...empty, state: 'off', message: 'There is no calendar to read.' })
-    return reply(200, { ...empty, state: 'ok', connector: 'Google Calendar', events: todayMeetings() })
+    // Today has its own meetings; another day of the week has a few of its own, so picking it shows them.
+    const from = new Date(url.searchParams.get('from') ?? Date.now())
+    const events = from.toDateString() === new Date(new Date().setHours(0, 0, 0, 0)).toDateString() ? todayMeetings() : otherDayMeetings(from)
+    return reply(200, { ...empty, state: 'ok', connector: 'Google Calendar', events })
   }
   if (key === 'POST /api/jobs') return reply(201, printTimeDetail)
   // ?jobs=none: no workflows, for Home's empty "Today".
