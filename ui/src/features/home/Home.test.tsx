@@ -390,6 +390,71 @@ describe('Home', () => {
     expect(within(logos).getAllByRole('listitem').map((li) => li.getAttribute('title'))).toEqual(['Gmail', 'Google Calendar'])
   })
 
+  it('shows another day of the week when it is clicked, and today again from today', async () => {
+    // Wednesday, December 16, 2026, at noon: the strip is Monday 14 to Friday 18.
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date(2026, 11, 16, 12))
+    const at = (d: number, h: number) => new Date(2026, 11, d, h).toISOString()
+    const ev = (id: string, title: string, d: number, h: number) => ({ id, title, start: at(d, h), end: at(d, h + 1), allDay: false, rsvp: 'going', attendees: [], attendeeCount: 0 })
+    const calls = api([], true, {
+      'GET /api/jobs': {
+        body: {
+          items: [
+            { name: 'brief', displayName: 'Daily brief', engine: 'papermill', source: '', template: 't', phase: 'Ready', recent: [], nextRuns: [at(17, 9)], schedule: { cron: '0 9 * * *', timeZone: 'UTC', concurrency: 'Forbid', paused: false }, lastRun: { id: 'r1', trigger: 'schedule', outcome: 'Succeeded', scheduledTime: at(14, 9), outputs: [] } },
+          ],
+        },
+      },
+      'GET /api/calendar/events': { body: { state: 'ok', connector: 'Google Calendar', incomplete: false, withheld: [], unasked: [], events: [ev('retro', 'Retro', 14, 15), ev('plan', 'Planning', 17, 10), ev('lunch', 'Lunch', 16, 13)] } },
+    })
+    renderApp('/')
+    const week = await screen.findByRole('list', { name: 'This week' })
+    const day = (d: number) => within(week).getByRole('link', { name: new RegExp(new Date(2026, 11, d).toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' })) })
+    expect(day(16).getAttribute('aria-current')).toBe('date')
+    expect(day(16).getAttribute('href')).toBe('/')
+    // Home opens on today without motion; a day picked after slides in from its side of the week.
+    await screen.findByText(/meeting|Meeting/, { selector: '.today-row-meta' })
+    expect(document.querySelector('.today-in')).toBeNull()
+
+    // Tomorrow: its meeting and the run to come, none of them Next, and a prompt about tomorrow.
+    await userEvent.click(day(17))
+    expect(location()).toBe('/?day=2026-12-17')
+    const tomorrow = await screen.findByRole('region', { name: 'Tomorrow' })
+    expect(day(17).getAttribute('aria-current')).toBe('date')
+    expect(day(16).getAttribute('aria-current')).toBeNull()
+    const rows = within(await within(tomorrow).findByRole('list', { name: "Tomorrow's schedule" })).getAllByRole('button')
+    expect(rows.map((r) => r.querySelector('.today-row-title')?.textContent)).toEqual(['Daily brief', 'Planning'])
+    expect(within(tomorrow).queryByText('Next')).toBeNull()
+    expect(tomorrow.querySelector('.today-body.today-in')?.getAttribute('data-dir')).toBe('later')
+    expect(within(tomorrow).getByText('Tomorrow', { selector: '.today-detail-eyebrow' })).toBeTruthy()
+    expect(decodeURIComponent(within(tomorrow).getByRole('link', { name: 'Prep me' }).getAttribute('href') ?? '')).toMatch(/"Planning" meeting at .+ tomorrow\./)
+    expect(calls.calls.some((c) => c.path.startsWith('/api/calendar/events') && new URL(c.path, 'http://x').searchParams.get('from') === new Date(2026, 11, 17).toISOString())).toBe(true)
+
+    // Monday: the run that failed then and the meeting that is over.
+    await userEvent.click(day(14))
+    expect(location()).toBe('/?day=2026-12-14')
+    const monday = await screen.findByRole('region', { name: new Date(2026, 11, 14).toLocaleDateString(undefined, { weekday: 'long' }) })
+    const past = within(await within(monday).findByRole('list', { name: /schedule$/ })).getAllByRole('button')
+    expect(past.map((r) => r.querySelector('.today-row-title')?.textContent)).toEqual(['Daily brief', 'Retro'])
+    expect(monday.querySelector('.today-body.today-in')?.getAttribute('data-dir')).toBe('earlier')
+    await userEvent.click(past[0])
+    expect(within(monday).getByRole('link', { name: 'Read the run' }).getAttribute('href')).toBe('/jobs/brief')
+    await userEvent.click(past[1])
+    expect(decodeURIComponent(within(monday).getByRole('link', { name: 'Review follow-up' }).getAttribute('href') ?? '')).toMatch(/"Retro" meeting at .+ on \w+day\./)
+
+    // Today's day leads back to today.
+    await userEvent.click(day(16))
+    expect(location()).toBe('/')
+    expect(await screen.findByRole('region', { name: 'Today' })).toBeTruthy()
+  })
+
+  it('shows today for a day that is not in this week', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date(2026, 11, 16, 12))
+    api([])
+    renderApp('/?day=2026-12-21')
+    expect(await screen.findByRole('region', { name: 'Today' })).toBeTruthy()
+  })
+
   it('holds the shape of the day while the calendar loads, then shows the day in its place', async () => {
     let answer = () => {}
     const hold = new Promise<void>((r) => (answer = r))

@@ -999,7 +999,12 @@ form[aria-label="Chat models"]{display:grid;gap:16px}
 .today-h{margin:0;font-weight:500;font-size:var(--fs-section);line-height:32px;color:var(--text)}
 .today-date{font-size:var(--fs-3xs);line-height:16px;font-weight:600;letter-spacing:.66px;text-transform:uppercase;color:var(--text-2)}
 .today-week{list-style:none;margin:0;padding:8px;display:flex;gap:4px}
-.today-week li{position:relative;width:44px;height:50px;padding:6px 0;display:flex;flex-direction:column;align-items:center;gap:2px;border-radius:var(--radius-lg)}
+.today-week li{display:flex}
+/* Each day is a link to itself: it lights up under the pointer, and the day shown, when it is not today, sits on a card like a chosen row. */
+.today-week-link{position:relative;width:44px;height:50px;padding:6px 0;display:flex;flex-direction:column;align-items:center;gap:2px;border:1px solid transparent;border-radius:var(--radius-lg);color:inherit;text-decoration:none;transition:background var(--duration-fast) var(--ease-standard),border-color var(--duration-fast) var(--ease-standard)}
+.today-week-link:hover{background:var(--idle-soft)}
+.today-week-link:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.today-week li:not(.on) .today-week-link.shown{background:var(--surface);border-color:var(--border);box-shadow:var(--shadow)}
 .today-week-day{font-size:var(--fs-3xs);line-height:16px;color:var(--text-2)}
 .today-week-num{font-size:var(--fs-sm);line-height:20px;font-weight:500;color:var(--text)}
 /* Today wears the brushed ring, which is drawn larger than the day it circles. */
@@ -1063,6 +1068,13 @@ form[aria-label="Chat models"]{display:grid;gap:16px}
 .today-skeleton-meta{width:96px;height:12px;margin:2px 0}
 .today-skeleton-line{height:14px;margin:5px 0}
 @media (prefers-reduced-motion:reduce){.today-skeleton,.today-skeleton .today-list,.today-skeleton-pane{animation:none}}
+/* A day picked in the week strip comes in from its side of the week: its rows one after another, then its pane. With reduced motion it only fades. */
+.today-in{--from:12px}
+.today-in[data-dir=earlier]{--from:-12px}
+.today-in .today-list>li{animation:today-row-in var(--duration-slow) var(--ease-emphasized) calc(var(--i,0) * 30ms) both}
+.today-in .today-side,.today-empty-wrap.today-in{animation:today-row-in var(--duration-slow) var(--ease-emphasized) 90ms both}
+@keyframes today-row-in{from{opacity:0;transform:translateX(var(--from))}}
+@media (prefers-reduced-motion:reduce){.today-in .today-list>li,.today-in .today-side,.today-empty-wrap.today-in{animation:work-fade var(--duration-base) var(--ease-standard) both}}
 .updates-list{list-style:none;margin:0;padding:12px 0 0;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:24px 40px}
 .update{display:flex;gap:16px;min-width:0}
 .update-num{flex:none;font-size:var(--fs-3xs);line-height:16px;color:var(--text-3)}
