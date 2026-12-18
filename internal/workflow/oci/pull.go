@@ -10,6 +10,9 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
+	"path/filepath"
+	"strconv"
 
 	"github.com/opencontainers/go-digest"
 	ocispec "github.com/opencontainers/image-spec/specs-go/v1"
@@ -31,6 +34,8 @@ type pulled struct {
 // types, every path is safe, and the files are within Limits. No file is
 // fetched.
 func (c *Client) Inspect(ctx context.Context, ref Ref) (Manifest, error) {
+	ctx, cancel := c.bounded(ctx)
+	defer cancel()
 	p, err := c.resolve(ctx, ref)
 	if err != nil {
 		return Manifest{}, err
@@ -140,6 +145,8 @@ func (c *Client) classify(layers []ocispec.Descriptor) ([]ocispec.Descriptor, er
 // it is at most limit bytes: for showing SKILL.md or workflow.yaml before
 // an install.
 func (c *Client) ReadFile(ctx context.Context, ref Ref, path string, limit int64) ([]byte, error) {
+	ctx, cancel := c.bounded(ctx)
+	defer cancel()
 	p, err := c.resolve(ctx, ref)
 	if err != nil {
 		return nil, err
@@ -163,15 +170,27 @@ func (c *Client) ReadFile(ctx context.Context, ref Ref, path string, limit int64
 var errNoFile = errors.New("no such file in the bundle")
 
 // Archive writes the files of ref to w as a gzipped tar of plain files
-// (mode 0644; nebi's format keeps no modes), each checked against its
-// digest, for Homes.Unpack. It fetches nothing before Inspect's checks
-// pass. On an error w holds a partial archive that must be thrown away:
-// a file whose digest does not match has already been written to it, and
-// the archive has no end, so Unpack refuses it.
+// (mode 0644; nebi's format keeps no modes), for Homes.Unpack. It fetches
+// nothing before Inspect's checks pass, and writes nothing to w before
+// every file is fetched and checked against its digest: the files wait in
+// a temporary folder (at most Limits.TotalBytes), deleted on return. On an
+// error w holds nothing, or an archive cut short if writing to w failed.
 func (c *Client) Archive(ctx context.Context, ref Ref, w io.Writer) (Manifest, error) {
+	ctx, cancel := c.bounded(ctx)
+	defer cancel()
 	p, err := c.resolve(ctx, ref)
 	if err != nil {
 		return Manifest{}, err
+	}
+	spool, err := os.MkdirTemp("", "tapas-bundle-")
+	if err != nil {
+		return Manifest{}, err
+	}
+	defer os.RemoveAll(spool)
+	for i := range p.m.Files {
+		if err := fetchTo(ctx, p.repo, p.layers[i], filepath.Join(spool, strconv.Itoa(i))); err != nil {
+			return Manifest{}, err
+		}
 	}
 	zw := gzip.NewWriter(w)
 	tw := tar.NewWriter(zw)
@@ -180,7 +199,7 @@ func (c *Client) Archive(ctx context.Context, ref Ref, w io.Writer) (Manifest, e
 		if err := tw.WriteHeader(h); err != nil {
 			return Manifest{}, err
 		}
-		if err := copyBlob(ctx, p.repo, p.layers[i], tw); err != nil {
+		if err := copyFile(tw, filepath.Join(spool, strconv.Itoa(i)), f.Size); err != nil {
 			return Manifest{}, err
 		}
 	}
@@ -193,9 +212,36 @@ func (c *Client) Archive(ctx context.Context, ref Ref, w io.Writer) (Manifest, e
 	return p.m, nil
 }
 
+// fetchTo writes the blob d, checked, to a new file at name.
+func fetchTo(ctx context.Context, r *remote.Repository, d ocispec.Descriptor, name string) error {
+	f, err := os.OpenFile(name, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	if err != nil {
+		return err
+	}
+	if err := copyBlob(ctx, r, d, f); err != nil {
+		f.Close()
+		return err
+	}
+	return f.Close()
+}
+
+// copyFile copies exactly size bytes of the file name to w.
+func copyFile(w io.Writer, name string, size int64) error {
+	f, err := os.Open(name)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	if _, err := io.CopyN(w, f, size); err != nil {
+		return err
+	}
+	return nil
+}
+
 // copyBlob copies the blob d to w and fails with ErrDigest when the
-// registry serves other bytes, fewer or more than d names. An empty blob is
-// not fetched (some registries refuse to serve it).
+// registry serves other bytes or fewer than d names; bytes past d's size
+// are never read. What it wrote to w is checked only once it returns nil.
+// An empty blob is not fetched (some registries refuse to serve it).
 func copyBlob(ctx context.Context, r *remote.Repository, d ocispec.Descriptor, w io.Writer) error {
 	title := d.Annotations[ocispec.AnnotationTitle]
 	if d.Size == 0 {
@@ -216,9 +262,6 @@ func copyBlob(ctx context.Context, r *remote.Repository, d ocispec.Descriptor, w
 	}
 	if n != d.Size {
 		return fmt.Errorf("%w: %s ended after %d of %d bytes", ErrDigest, title, n, d.Size)
-	}
-	if extra, _ := io.CopyN(io.Discard, rc, 1); extra > 0 {
-		return fmt.Errorf("%w: %s is longer than %d bytes", ErrDigest, title, d.Size)
 	}
 	if digest.NewDigest(digest.SHA256, h) != d.Digest {
 		return fmt.Errorf("%w: %s", ErrDigest, title)

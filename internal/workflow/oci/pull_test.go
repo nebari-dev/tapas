@@ -26,6 +26,10 @@ type fakeRegistry struct {
 	blobs     map[string][]byte // by digest
 	blobGets  atomic.Int32
 	hits      atomic.Int32
+	// stall sends half of each blob, then nothing until the client leaves.
+	stall bool
+	// redirect sends every blob request there instead.
+	redirect string
 }
 
 func (f *fakeRegistry) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -56,9 +60,19 @@ func (f *fakeRegistry) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			http.NotFound(w, r)
 			return
 		}
+		if f.redirect != "" {
+			http.Redirect(w, r, f.redirect, http.StatusTemporaryRedirect)
+			return
+		}
 		// No Content-Length, as a registry that streams: the client's
 		// own checks must catch a blob of the wrong size.
 		w.(http.Flusher).Flush()
+		if f.stall {
+			w.Write(b[:len(b)/2])
+			w.(http.Flusher).Flush()
+			<-r.Context().Done()
+			return
+		}
 		w.Write(b)
 	default:
 		http.NotFound(w, r)
@@ -175,6 +189,14 @@ func TestPullRefusesUnsafeBundlesBeforeFetchingAnyFile(t *testing.T) {
 		"not a nebi bundle": {"application/vnd.oci.image.config.v1+json", core()},
 		"no pixi.lock":      {oci.MediaTypeConfig, core()[:1]},
 		"two pixi.toml":     {oci.MediaTypeConfig, append(core(), core()[0])},
+		// What git or pixi would run from: publish never sends these.
+		"git config":       {oci.MediaTypeConfig, asset(".git/config")},
+		"nested git hook":  {oci.MediaTypeConfig, asset("vendor/lib/.git/hooks/post-checkout")},
+		"git in any case":  {oci.MediaTypeConfig, asset(".GIT/config")},
+		"pixi environment": {oci.MediaTypeConfig, asset(".pixi/envs/default/bin/python")},
+		// A name that reads backwards in a review: run<RLO>hs.txt
+		"bidi override": {oci.MediaTypeConfig, asset("run\u202ehs.txt")},
+		"zero width":    {oci.MediaTypeConfig, asset("run\u200b.sh")},
 		"negative size": {oci.MediaTypeConfig, append(core(),
 			layer{mediaType: oci.MediaTypeAsset, title: "x", claimed: "x", served: "x", size: -5})},
 	}
@@ -237,10 +259,27 @@ func TestPullRefusesABundleOverTheLimitsBeforeFetchingAnyFile(t *testing.T) {
 	}
 }
 
-func TestPullRefusesABlobLongerThanItsDescriptor(t *testing.T) {
+// A registry that sends more than a blob's size gets only the size read:
+// those bytes are checked, the rest never reach the archive.
+func TestPullTakesOnlyTheBytesTheDescriptorNames(t *testing.T) {
 	f, host := startFake(t)
 	ref := f.serve(t, host, oci.MediaTypeConfig, append(core(),
 		layer{mediaType: oci.MediaTypeAsset, title: "a", claimed: "a", served: "a" + strings.Repeat("x", 1<<20), size: -1}))
+	c := oci.New(oci.Registry{Host: host, PlainHTTP: true}, oci.DefaultLimits)
+	var buf bytes.Buffer
+	if _, err := c.Archive(context.Background(), ref, &buf); err != nil {
+		t.Fatal(err)
+	}
+	if got := untar(t, buf.Bytes())["a"]; got != "a" {
+		t.Fatalf("a = %d bytes, want the 1 its descriptor names", len(got))
+	}
+}
+
+// A shorter blob is cut short, whatever its first bytes.
+func TestPullRefusesABlobShorterThanItsDescriptor(t *testing.T) {
+	f, host := startFake(t)
+	ref := f.serve(t, host, oci.MediaTypeConfig, append(core(),
+		layer{mediaType: oci.MediaTypeAsset, title: "a", claimed: "abc", served: "ab", size: -1}))
 	c := oci.New(oci.Registry{Host: host, PlainHTTP: true}, oci.DefaultLimits)
 	if _, err := c.Archive(context.Background(), ref, &bytes.Buffer{}); !errors.Is(err, oci.ErrDigest) {
 		t.Fatalf("err = %v, want ErrDigest", err)

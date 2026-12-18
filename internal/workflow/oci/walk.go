@@ -3,13 +3,15 @@ package oci
 // The folder walk is ported from nebi internal/oci/walker.go and
 // bundleconfig.go at v0.16 (07d490b5e69d6011965f4044c32693453954d212),
 // Apache-2.0: the same folder gives the same files, so the same tag, as
-// `nebi publish`.
+// `nebi publish`, unless it has a .gitignore below its top or one that starts
+// with a byte order mark (see gitignores).
 
 import (
 	"bufio"
 	"bytes"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"path"
 	"sort"
@@ -70,7 +72,11 @@ type ignoreRule struct {
 
 func parseGitignore(b []byte) []ignoreRule {
 	var rules []ignoreRule
+	// Git skips a byte order mark; nebi does not, and so misses the first rule.
+	b = bytes.TrimPrefix(b, []byte("\xef\xbb\xbf"))
 	sc := bufio.NewScanner(bytes.NewReader(b))
+	// No line can be longer than the file, so none is dropped as too long.
+	sc.Buffer(make([]byte, 0, 4096), maxGitignoreBytes+1)
 	for sc.Scan() {
 		line := strings.TrimSpace(sc.Text())
 		if line == "" || strings.HasPrefix(line, "#") {
@@ -92,19 +98,6 @@ func parseGitignore(b []byte) []ignoreRule {
 		rules = append(rules, r)
 	}
 	return rules
-}
-
-func ignored(rules []ignoreRule, p string, isDir bool) bool {
-	out := false
-	for _, r := range rules {
-		if r.dirOnly && !isDir {
-			continue
-		}
-		if r.matches(p) {
-			out = !r.negate
-		}
-	}
-	return out
 }
 
 func (r ignoreRule) matches(p string) bool {
@@ -140,20 +133,79 @@ type entry struct {
 	size int64
 }
 
+// gitignores holds the rules of each folder's .gitignore, by folder ("" is
+// the top). Beyond nebi, which reads only the top one: a file a publisher
+// ignores in a subfolder must not be published either. A folder with no
+// .gitignore below its top gets the same files, and tag, as nebi gives it.
+type gitignores map[string][]ignoreRule
+
+// maxGitignoreBytes bounds one .gitignore read.
+const maxGitignoreBytes = 1 << 20
+
+// load reads the .gitignore of folder dir of src, if there is one.
+func (g gitignores) load(src fs.FS, dir string) error {
+	name := path.Join(dir, ".gitignore")
+	f, err := src.Open(name)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("read %s: %w", name, err)
+	}
+	defer f.Close()
+	b, err := io.ReadAll(io.LimitReader(f, maxGitignoreBytes+1))
+	if err != nil {
+		return fmt.Errorf("read %s: %w", name, err)
+	}
+	if len(b) > maxGitignoreBytes {
+		return fmt.Errorf("%w: %s is over %d bytes", ErrTooLarge, name, maxGitignoreBytes)
+	}
+	if rules := parseGitignore(b); len(rules) > 0 {
+		key := dir
+		if key == "." {
+			key = ""
+		}
+		g[key] = rules
+	}
+	return nil
+}
+
+// ignored reports whether p is ignored: the rules of each folder above it,
+// the top first, each relative to its folder, a later match winning.
+func (g gitignores) ignored(p string, isDir bool) bool {
+	out := false
+	apply := func(dir, rel string) {
+		for _, r := range g[dir] {
+			if r.dirOnly && !isDir {
+				continue
+			}
+			if r.matches(rel) {
+				out = !r.negate
+			}
+		}
+	}
+	apply("", p)
+	for i := 0; i < len(p); i++ {
+		if p[i] == '/' {
+			apply(p[:i], p[i+1:])
+		}
+	}
+	return out
+}
+
 // walk lists the files of src a bundle carries, sorted by path: every
-// regular file except .git and .pixi, the include filter, the top
+// regular file except .git and .pixi, the include filter, every
 // .gitignore and the exclude filter, plus pixi.toml and pixi.lock always.
 // Links, devices and pipes are left out, never followed. It stops with
 // ErrTooLarge as soon as the files pass limits.
 func walk(src fs.FS, f filters, limits Limits) ([]entry, error) {
-	gi, err := fs.ReadFile(src, ".gitignore")
-	if err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return nil, fmt.Errorf("read .gitignore: %w", err)
+	ignores := gitignores{}
+	if err := ignores.load(src, "."); err != nil {
+		return nil, err
 	}
-	rules := parseGitignore(gi)
 	var out []entry
 	var total int64
-	err = fs.WalkDir(src, ".", func(p string, d fs.DirEntry, err error) error {
+	err := fs.WalkDir(src, ".", func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}
@@ -167,17 +219,17 @@ func walk(src fs.FS, f filters, limits Limits) ([]entry, error) {
 			return nil
 		}
 		if d.IsDir() {
-			if ignored(rules, p, true) {
+			if ignores.ignored(p, true) {
 				return fs.SkipDir
 			}
-			return nil
+			return ignores.load(src, p)
 		}
 		if !d.Type().IsRegular() {
 			return nil
 		}
 		if p != "pixi.toml" && p != "pixi.lock" {
 			if len(f.include) > 0 && !matchAny(f.include, p) ||
-				ignored(rules, p, false) || matchAny(f.exclude, p) {
+				ignores.ignored(p, false) || matchAny(f.exclude, p) {
 				return nil
 			}
 		}

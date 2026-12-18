@@ -17,10 +17,15 @@
 package oci
 
 import (
+	"context"
 	"errors"
 	"fmt"
+	"net"
+	"net/http"
 	"strings"
+	"time"
 
+	"github.com/nebari-dev/javo/internal/httpx"
 	"github.com/opencontainers/go-digest"
 	"oras.land/oras-go/v2/registry"
 	"oras.land/oras-go/v2/registry/remote"
@@ -48,6 +53,9 @@ var (
 	// ErrOtherRegistry means a reference is not in the configured
 	// registry and namespace; nothing is sent to it.
 	ErrOtherRegistry = errors.New("bundle: reference outside the configured registry")
+	// ErrChanged means the folder's files are no longer the ones a Preview
+	// listed: nothing was published.
+	ErrChanged = errors.New("bundle: the folder changed since it was previewed")
 )
 
 // Registry is where bundles go: Host (with port, no scheme), an optional
@@ -78,8 +86,9 @@ type Limits struct {
 }
 
 // DefaultLimits leave room for vendored dependencies while keeping a
-// bundle small enough to unpack into a home in one go.
-var DefaultLimits = Limits{Files: 2000, FileBytes: 64 << 20, TotalBytes: 128 << 20}
+// bundle small enough to unpack into a home in one go. A file is at most
+// 50 MiB, the largest a home's file pod opens (files.MaxOpenBytes).
+var DefaultLimits = Limits{Files: 2000, FileBytes: 50 << 20, TotalBytes: 128 << 20}
 
 // Ref names one published version: its repository (host/namespace/repo),
 // the digest of its manifest, and the tag it was pushed under (for people;
@@ -123,30 +132,77 @@ type Manifest struct {
 
 // Client publishes to and pulls from one Registry within Limits.
 type Client struct {
-	reg    Registry
-	limits Limits
-	http   *auth.Client
+	reg     Registry
+	limits  Limits
+	http    *auth.Client
+	timeout time.Duration
 }
 
-// New returns a Client for reg.
+// DefaultTimeout bounds one Publish, Inspect, ReadFile or Archive.
+const DefaultTimeout = 10 * time.Minute
+
+// New returns a Client for reg. Its requests go to reg's host, over http
+// only when PlainHTTP says so; a redirect (to the registry's blob storage)
+// is followed only over https to a public address, so a registry cannot
+// have the gateway call a service inside the cluster for it. The account
+// is sent to reg's host only.
 func New(reg Registry, limits Limits) *Client {
-	c := &auth.Client{Client: retry.DefaultClient, Cache: auth.NewCache()}
+	host := reg.Host
+	if h, _, err := net.SplitHostPort(reg.Host); err == nil {
+		host = h
+	}
+	g := httpx.Guard{PublicOnly: true, Internal: []string{host}}
+	t := g.Transport()
+	t.ResponseHeaderTimeout = 30 * time.Second
+	hc := &http.Client{
+		Transport: retry.NewTransport(schemeCheck{registry: reg.Host, plain: reg.PlainHTTP, next: t}),
+		CheckRedirect: func(_ *http.Request, via []*http.Request) error {
+			if len(via) >= 5 {
+				return errors.New("bundle: too many redirects")
+			}
+			return nil
+		},
+	}
+	c := &auth.Client{Client: hc, Cache: auth.NewCache()}
 	if reg.Username != "" || reg.Password != "" {
 		c.Credential = auth.StaticCredential(reg.Host, auth.Credential{Username: reg.Username, Password: reg.Password})
 	}
-	return &Client{reg: reg, limits: limits, http: c}
+	return &Client{reg: reg, limits: limits, http: c, timeout: DefaultTimeout}
+}
+
+// schemeCheck refuses plain http except to the registry itself when it is
+// configured so.
+type schemeCheck struct {
+	registry string
+	plain    bool
+	next     http.RoundTripper
+}
+
+func (s schemeCheck) RoundTrip(r *http.Request) (*http.Response, error) {
+	if r.URL.Scheme != "https" && !(s.plain && r.URL.Host == s.registry) {
+		if r.Body != nil {
+			r.Body.Close()
+		}
+		return nil, fmt.Errorf("bundle: refused plain http to %s", r.URL.Host)
+	}
+	return s.next.RoundTrip(r)
+}
+
+// bounded is ctx with the client's deadline.
+func (c *Client) bounded(ctx context.Context) (context.Context, context.CancelFunc) {
+	return context.WithTimeout(ctx, c.timeout)
 }
 
 // repository opens the repository full (host/namespace/name), which must be
-// under the configured registry and namespace.
+// under the configured registry and namespace and name no tag or digest.
 func (c *Client) repository(full string) (*remote.Repository, error) {
 	base := c.reg.base()
 	if !strings.HasPrefix(full, base+"/") {
 		return nil, fmt.Errorf("%w: %s is not under %s", ErrOtherRegistry, full, base)
 	}
 	repo, err := remote.NewRepository(full)
-	if err != nil {
-		return nil, fmt.Errorf("%w: repository %q: %v", ErrInvalid, full, err)
+	if err != nil || repo.Reference.Reference != "" {
+		return nil, fmt.Errorf("%w: repository %q", ErrInvalid, full)
 	}
 	if repo.Reference.Registry != c.reg.Host {
 		return nil, fmt.Errorf("%w: %s is not on %s", ErrOtherRegistry, full, c.reg.Host)

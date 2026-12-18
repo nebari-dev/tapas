@@ -9,7 +9,6 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
-	"time"
 
 	"github.com/opencontainers/go-digest"
 	"github.com/opencontainers/image-spec/specs-go"
@@ -20,7 +19,10 @@ import (
 )
 
 // Plan is what Publish would push for a folder: the tag and the files.
+// ID names exactly those files (a SHA-256 over every path and digest):
+// hand it to PublishPlan so what goes out is what a person reviewed.
 type Plan struct {
+	ID    string
 	Tag   string
 	Files []File
 }
@@ -83,7 +85,21 @@ func plan(src fs.FS, limits Limits) (Plan, [2][]byte, error) {
 		{Path: "pixi.toml", Size: int64(len(core[0])), Digest: digest.FromBytes(core[0]).String()},
 		{Path: "pixi.lock", Size: int64(len(core[1])), Digest: digest.FromBytes(core[1]).String()},
 	}
-	return Plan{Tag: tagOf(core[0], core[1], assets), Files: append(files, assets...)}, core, nil
+	files = append(files, assets...)
+	return Plan{ID: planID(files), Tag: tagOf(core[0], core[1], assets), Files: files}, core, nil
+}
+
+// planID is a SHA-256 over each file's path and digest, in order. Unlike
+// the tag, no two lists of files share it by moving text between files.
+func planID(files []File) string {
+	h := sha256.New()
+	for _, f := range files {
+		h.Write([]byte(f.Path))
+		h.Write([]byte{0})
+		h.Write([]byte(f.Digest))
+		h.Write([]byte{0})
+	}
+	return digest.NewDigest(digest.SHA256, h).String()
 }
 
 // readCapped reads the file name of src, at most limit bytes.
@@ -134,9 +150,28 @@ func hashFile(src fs.FS, name string, size int64) (int64, string, error) {
 // out; pixi.toml and pixi.lock are required. Publishing the same files
 // again returns the version already there, so its tag never moves.
 func (c *Client) Publish(ctx context.Context, repo string, src fs.FS) (Manifest, error) {
+	return c.publish(ctx, repo, src, "")
+}
+
+// PublishPlan is Publish of the files a Preview listed as id: when the
+// folder holds other files now, it publishes nothing and answers
+// ErrChanged.
+func (c *Client) PublishPlan(ctx context.Context, repo string, src fs.FS, id string) (Manifest, error) {
+	if id == "" {
+		return Manifest{}, fmt.Errorf("%w: no plan named", ErrChanged)
+	}
+	return c.publish(ctx, repo, src, id)
+}
+
+func (c *Client) publish(ctx context.Context, repo string, src fs.FS, wantID string) (Manifest, error) {
+	ctx, cancel := c.bounded(ctx)
+	defer cancel()
 	p, core, err := plan(src, c.limits)
 	if err != nil {
 		return Manifest{}, err
+	}
+	if wantID != "" && p.ID != wantID {
+		return Manifest{}, ErrChanged
 	}
 	full := c.reg.base() + "/" + repo
 	r, err := c.repository(full)
@@ -192,8 +227,10 @@ func (c *Client) Publish(ctx context.Context, repo string, src fs.FS) (Manifest,
 		Config:    configDesc,
 		Layers:    layers,
 		Annotations: map[string]string{
+			// No creation time, unlike nebi: the same files always make the
+			// same manifest, so two publishes racing for one tag cannot
+			// leave it on another digest than the one recorded.
 			ocispec.AnnotationDescription: full + ":" + p.Tag,
-			ocispec.AnnotationCreated:     time.Now().UTC().Format(time.RFC3339),
 		},
 	}
 	body, err := json.Marshal(manifest)

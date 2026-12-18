@@ -9,6 +9,7 @@ import (
 	"path"
 	"regexp"
 	"strings"
+	"unicode"
 
 	"golang.org/x/text/unicode/norm"
 )
@@ -38,6 +39,11 @@ func checkAssetPath(p string) error {
 	if controlChar.MatchString(p) {
 		return fmt.Errorf("contains a control character")
 	}
+	// Beyond nebi: invisible format characters (bidi overrides, zero
+	// widths) make a name read as another in a review.
+	if strings.IndexFunc(p, func(r rune) bool { return unicode.In(r, unicode.Cf, unicode.Zl, unicode.Zp) }) >= 0 {
+		return fmt.Errorf("contains an invisible format character")
+	}
 	if len(p) >= 2 && p[1] == ':' || strings.HasPrefix(p, "/") || strings.HasPrefix(p, `\`) {
 		return fmt.Errorf("absolute path")
 	}
@@ -51,6 +57,11 @@ func checkAssetPath(p string) error {
 		switch {
 		case seg == "" || seg == "." || seg == "..":
 			return fmt.Errorf("segment %q", seg)
+		case dropped[foldPath(seg)]:
+			// Beyond nebi, which never publishes them: git runs what a
+			// .git folder says (hooks, core.fsmonitor), and .pixi holds
+			// programs that pixi.lock does not list.
+			return fmt.Errorf("segment %q is a folder a bundle never carries", seg)
 		case strings.HasSuffix(seg, ".") || strings.HasSuffix(seg, " "):
 			return fmt.Errorf("segment %q ends with a dot or a space", seg)
 		case strings.ContainsAny(seg, windowsInvalidChars):
