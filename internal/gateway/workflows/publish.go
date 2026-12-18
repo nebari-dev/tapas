@@ -45,8 +45,8 @@ type VersionView struct {
 
 // Published is the answer to a publish: the workflow and its new version.
 type Published struct {
-	WorkflowView
-	Version VersionView `json:"version"`
+	Workflow WorkflowView `json:"workflow"`
+	Version  VersionView  `json:"version"`
 }
 
 type publishBody struct {
@@ -169,7 +169,7 @@ func (a *API) publish(ctx context.Context, folder, changes string) (*publishedOu
 	if err != nil {
 		return nil, problem.Internal("read workflow", err)
 	}
-	return &publishedOutput{Body: Published{WorkflowView: view(saved), Version: versionView(v)}}, nil
+	return &publishedOutput{Body: Published{Workflow: view(saved), Version: versionView(v)}}, nil
 }
 
 // folderError is the answer to a folder that cannot be read or is not a

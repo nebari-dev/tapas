@@ -20,7 +20,7 @@ A workflow is a folder you publish so colleagues can run their own copy of it. E
 
 Publish from a job (its **Publish** action, or `POST /api/jobs/{name}/publish`): Tapas publishes the folder that holds the job's file. Or name a folder of your home with `POST /api/workflows/publish` and `{"folder": "flows/sales"}`. Only you, signed in in the browser, can publish; no API token can, not even your own.
 
-Every file of the folder goes to the workflows registry as a [Nebi](https://github.com/nebari-dev/nebi) bundle, except `.git` and what the folder's `.gitignore` leaves out. Notebooks go without their outputs. Your job's variables, secrets and connector approvals are never part of it.
+Every file of the folder goes to the workflows registry as a [Nebi](https://github.com/nebari-dev/nebi) bundle, except `.git` and what the folder's `.gitignore` leaves out. Notebooks go without their outputs. Symbolic links are left out, never followed. Your job's variables, secrets and connector approvals are never part of it.
 
 Tapas refuses to publish a folder that holds a file which usually holds credentials, such as `.env`, a private key (`id_rsa`, `*.pem`, `*.key`) or `.netrc`, and says which one. Move it out of the folder, or list it in `.gitignore`, then publish again.
 

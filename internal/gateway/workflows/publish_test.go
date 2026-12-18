@@ -49,12 +49,18 @@ type workflowJSON struct {
 	Description string `json:"description"`
 	Publisher   string `json:"publisher"`
 	Latest      int64  `json:"latest"`
-	Version     struct {
-		Version    int64  `json:"version"`
-		Repository string `json:"repository"`
-		Digest     string `json:"digest"`
-		Changes    string `json:"changes"`
-	} `json:"version"`
+}
+
+type versionJSON struct {
+	Version    int64  `json:"version"`
+	Repository string `json:"repository"`
+	Digest     string `json:"digest"`
+	Changes    string `json:"changes"`
+}
+
+type publishedJSON struct {
+	Workflow workflowJSON `json:"workflow"`
+	Version  versionJSON  `json:"version"`
 }
 
 // The owner publishes the folder their job runs from: every file goes to
@@ -67,9 +73,13 @@ func TestPublishPushesTheJobsFolderAndRecordsTheVersion(t *testing.T) {
 	if w.Code != http.StatusCreated {
 		t.Fatalf("publish: %d %s", w.Code, w.Body)
 	}
-	got := apitest.Decode[workflowJSON](t, w)
+	pub := apitest.Decode[publishedJSON](t, w)
+	got := struct {
+		workflowJSON
+		Version versionJSON
+	}{pub.Workflow, pub.Version}
 	if got.Name != "sales-report" || got.Description != "Sums the day's sales." || got.Publisher != apitest.AliceID || got.Latest != 1 {
-		t.Fatalf("published %+v", got)
+		t.Fatalf("published %+v", pub)
 	}
 	pushed := reg.Pushed(got.Version.Repository, got.Version.Digest)
 	if pushed == nil || got.Version.Changes != "First cut" {

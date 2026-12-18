@@ -5924,42 +5924,16 @@
       "Published": {
         "additionalProperties": false,
         "properties": {
-          "description": {
-            "description": "SKILL.md's description",
-            "type": "string"
-          },
-          "id": {
-            "type": "string"
-          },
-          "latest": {
-            "description": "The newest version",
-            "format": "int64",
-            "type": "integer"
-          },
-          "name": {
-            "description": "SKILL.md's name, unique per publisher",
-            "type": "string"
-          },
-          "publisher": {
-            "description": "Identity name of the person who published it",
-            "type": "string"
-          },
-          "updatedAt": {
-            "format": "date-time",
-            "type": "string"
-          },
           "version": {
             "$ref": "#/components/schemas/VersionView"
+          },
+          "workflow": {
+            "$ref": "#/components/schemas/WorkflowView"
           }
         },
         "required": [
-          "version",
-          "id",
-          "name",
-          "description",
-          "publisher",
-          "latest",
-          "updatedAt"
+          "workflow",
+          "version"
         ],
         "type": "object"
       },
@@ -8085,6 +8059,44 @@
           "url",
           "secret",
           "notice"
+        ],
+        "type": "object"
+      },
+      "WorkflowView": {
+        "additionalProperties": false,
+        "properties": {
+          "description": {
+            "description": "SKILL.md's description",
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "latest": {
+            "description": "The newest version",
+            "format": "int64",
+            "type": "integer"
+          },
+          "name": {
+            "description": "SKILL.md's name, unique per publisher",
+            "type": "string"
+          },
+          "publisher": {
+            "description": "Identity name of the person who published it",
+            "type": "string"
+          },
+          "updatedAt": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "description",
+          "publisher",
+          "latest",
+          "updatedAt"
         ],
         "type": "object"
       },

@@ -2349,25 +2349,8 @@ export type PublishFolderInputBody = {
 };
 
 export type Published = {
-    /**
-     * SKILL.md's description
-     */
-    description: string;
-    id: string;
-    /**
-     * The newest version
-     */
-    latest: number;
-    /**
-     * SKILL.md's name, unique per publisher
-     */
-    name: string;
-    /**
-     * Identity name of the person who published it
-     */
-    publisher: string;
-    updatedAt: string;
     version: VersionView;
+    workflow: WorkflowView;
 };
 
 export type PutLimitDefaultInputBody = {
@@ -3176,6 +3159,27 @@ export type WebhookOutputBody = {
      * Where the code host delivers
      */
     url: string;
+};
+
+export type WorkflowView = {
+    /**
+     * SKILL.md's description
+     */
+    description: string;
+    id: string;
+    /**
+     * The newest version
+     */
+    latest: number;
+    /**
+     * SKILL.md's name, unique per publisher
+     */
+    name: string;
+    /**
+     * Identity name of the person who published it
+     */
+    publisher: string;
+    updatedAt: string;
 };
 
 export type Workspace = {
