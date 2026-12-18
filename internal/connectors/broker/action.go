@@ -50,10 +50,12 @@ type CallAction struct {
 }
 
 // PlanAudit names what a plan of p acts on in the audit log: the connector
-// by its short name, and the tool in the detail.
+// by its short name and by the ID Plan found for that name and pinned in
+// the plan (connectorParam), and the tool in the detail. A plan with no
+// pinned ID names no connector that was found, and records no ID.
 func (a *CallAction) PlanAudit(p actions.Proposal) plans.Audit {
 	slug, tool, _ := connectors.SplitTool(p.Target)
-	return plans.Audit{Kind: "connector", Name: slug, Owner: p.Owner, Detail: map[string]string{"tool": tool}}
+	return plans.Audit{Kind: "connector", Name: slug, ID: p.Params[connectorParam], Owner: p.Owner, Detail: map[string]string{"tool": tool}}
 }
 
 func (a *CallAction) Info() actions.Info {

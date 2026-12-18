@@ -13,6 +13,7 @@ import (
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/nebari-dev/javo/internal/actions"
+	"github.com/nebari-dev/javo/internal/audit"
 	"github.com/nebari-dev/javo/internal/auth/token"
 	"github.com/nebari-dev/javo/internal/authz"
 	"github.com/nebari-dev/javo/internal/connectors"
@@ -513,5 +514,42 @@ func TestOnlyAnApprovedCallIsMarkedApproved(t *testing.T) {
 	}
 	if len(rec.seen) != 2 || rec.seen[0].Approved || !rec.seen[1].Approved {
 		t.Fatalf("targets %+v", rec.seen)
+	}
+}
+
+// A decided plan about a connector records the connector's ID, found by its
+// short name when the call was proposed, and its exported event has the
+// short name as object.id; a plan with no pinned connector (Plan refuses a
+// connector that does not exist, so none is pinned) records no ID and
+// exports no object.id.
+func TestAConnectorCallPlanIsAuditedWithTheConnectorsID(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, options{})
+	pl, err := as(f, writer()).Plan(ctx, proposal(`{"text": "hello"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name   string
+		p      actions.Proposal
+		wantID string
+		export string
+	}{
+		{"a planned call", pl.Proposal, f.conn.ID, "fake"},
+		{"a plan with no pinned connector", actions.Proposal{Action: actions.ConnectorCall, Target: "ghost__post", Owner: "alice"}, "", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			got := f.b.Action(func(context.Context) connectors.Caller { return owner() }).PlanAudit(tc.p)
+			slug, tool, _ := connectors.SplitTool(tc.p.Target)
+			if got.Kind != "connector" || got.Name != slug || got.ID != tc.wantID || got.Owner != "alice" || got.Detail["tool"] != tool {
+				t.Errorf("audit %+v, want connector %s with ID %q", got, slug, tc.wantID)
+			}
+			ev := audit.Translate(audit.Row{ID: "e1", Action: "ActionApplied", At: time.Now(), Allowed: true, Via: "session",
+				ObjectKind: got.Kind, ObjectName: got.Name, ObjectID: got.ID})
+			if ev.ObjectID != tc.export {
+				t.Errorf("exported object.id %q, want %q", ev.ObjectID, tc.export)
+			}
+		})
 	}
 }
