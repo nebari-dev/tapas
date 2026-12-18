@@ -32,7 +32,8 @@ var WorkloadTokenWrites = []string{
 
 // AgentDeployWrites are the operations a coding agent's token
 // (ViaAgentToken) may call besides WorkloadTokenWrites: creating, changing
-// and deleting its owner's apps and jobs, and setting an app's card picture
+// and deleting its owner's apps and jobs, moving an app from the home folder
+// to a repository it pushed the app's folder to, and setting an app's card picture
 // (where thumbnails are on; the gateway stores only the pixels it encodes
 // again). Each handler refuses it on an app
 // or job that holds a secret, an API token or a Nebi token, and refuses to
@@ -40,7 +41,7 @@ var WorkloadTokenWrites = []string{
 // access, secrets and tokens stay off this list.
 var AgentDeployWrites = []string{
 	"createWorkspace", "deleteWorkspace", "setWorkspaceLaunch", "setWorkspaceSize", "setWorkspaceEnv", "setWorkspaceIdleStop",
-	"setWorkspaceThumbnail",
+	"setWorkspaceThumbnail", "setWorkspaceSource",
 	"createJob", "updateJob", "deleteJob", "setJobSize", "setJobEnv",
 }
 

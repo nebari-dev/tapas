@@ -53,6 +53,16 @@ Templates that run your code ask **Where is the code?**
 
 Apps from a GitHub repository can have a [preview for every pull request](/using/previews/). An app from Git can bring its own `pixi.toml` and `pixi.lock`: see [Environments](/using/environments/).
 
+### Move an app to a repository
+
+An app that runs from your home folder can move to a Git repository, for example so that other people can work on it. Push the app's folder to the repository first (your coding agent can do it when you ask; it never creates a repository for you), then move the app with `PUT /api/workspaces/<app>/source`:
+
+```json
+{"url": "https://github.com/example-org/report", "ref": "main"}
+```
+
+The file the app opens keeps its name, now at the top of the repository; add `file`, and `path` for a folder inside the repository, when the layout differs. `tokenSecret` names one of your secrets for a private repository. The app restarts and from then on clones the repository at every start: files in its old home folder stay where they are but are no longer read. The same checks as creating an app from a repository apply, and an app that already runs from a repository cannot move again.
+
 ## Size
 
 Pick one of the sizes your admin defined. A size sets the CPU and memory the app gets (and GPUs, for GPU sizes). Some sizes may be limited to certain groups, and some people may type a custom CPU and memory amount instead. A size bigger than every machine in the cluster shows disabled.

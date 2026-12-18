@@ -231,6 +231,41 @@ environment, pulling an image). When `phase` is `Failed` or a step stays
 Fix it with the calls above, restart, and check again. To fix an app the
 person names, find it in `GET /api/workspaces` and do the same.
 
+## Move an app to a repository
+
+An app that runs from the home folder can move to a Git repository on
+GitHub, so that other people can change it on branches (the owner adds them
+as collaborators in the browser). Do it only when the person asks.
+
+1. Ask the person for the repository: an empty one they made on GitHub, by
+   its `https://github.com/<org>/<repo>` address. Never create one for them.
+2. Push the app's folder (the folder that holds its `file`) with the
+   owner's SSH key. Write a `.gitignore` first: credentials, `.env` files,
+   data and caches never go into the repository.
+
+   ```sh
+   cd ~/agents/<short-name>
+   git init -b main && git add . && git commit -m "First version"
+   git remote add origin git@github.com:<org>/<repo>.git && git push -u origin main
+   ```
+
+3. Move the app:
+
+   ```sh
+   javo-api PUT /api/workspaces/NAME/source '{"url":"https://github.com/<org>/<repo>","ref":"main"}'
+   ```
+
+   `file` defaults to the name of the file the app opens now, at the top of
+   the repository; add `"file"` (and `"path"` for a folder inside the
+   repository) when the layout differs. The app restarts and runs from a
+   fresh clone at every start; files it wrote in its folder stay in the home
+   and are no longer read. A private repository needs a token from one of
+   the person's secrets: ask them to add it on the app's page. An app that
+   already runs from a repository answers 409.
+4. If you are locked in (`ls ~` fails), an app you move does not start
+   (`AgentLockUnavailable`): push the folder, then ask the person to make
+   the call above with a personal token.
+
 ## Give a new app its card picture
 
 When an app you created is `Running` and its view has a `thumbnail` field

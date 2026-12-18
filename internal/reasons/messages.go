@@ -290,6 +290,7 @@ const (
 	MsgPreviewForksWarning  MessageCode = "PreviewForksWarning"
 	MsgTemplateNeedsRepo    MessageCode = "TemplateNeedsRepo"
 	MsgTemplateNoRepo       MessageCode = "TemplateNoRepo"
+	MsgAlreadyFromRepo      MessageCode = "AlreadyFromRepo"
 	MsgWebhookSecretOnce    MessageCode = "WebhookSecretOnce"
 	MsgPreviewManaged       MessageCode = "PreviewManaged"
 	MsgNothingToRedeploy    MessageCode = "NothingToRedeploy"
@@ -795,6 +796,7 @@ var messages = map[MessageCode]string{
 	MsgGitURLHasCredentials: "Take the user name and password out of the address. A private repository takes a token instead.",
 	MsgSourcePathInvalid:    "Use a folder inside the repository, such as web or docs/site. It cannot start with / or contain ..",
 	MsgPreviewsNeedGitHub:   "Previews work with repositories on github.com only.",
+	MsgAlreadyFromRepo:      "This app already runs from a repository.",
 	MsgPreviewsTooMany:      "Pick a number of previews from 1 to %d.",
 	MsgPreviewForksWarning:  "A pull request from a fork runs code you have not reviewed. It gets no home folder and no token, but it can still use the network. Turn this on only if you trust everyone who can open pull requests.",
 	MsgTemplateNeedsRepo:    "This kind of app runs from a Git repository. Add the repository address.",

@@ -327,6 +327,7 @@ func (s *Workspaces) hookURL(hostID, hookID string) string {
 
 func (s *Workspaces) registerSource(api huma.API) {
 	errs := []int{http.StatusUnauthorized, http.StatusNotFound, http.StatusConflict, http.StatusUnprocessableEntity}
+	s.registerMoveSource(api)
 	huma.Register(api, huma.Operation{
 		OperationID: "setWorkspaceSourceToken", Method: http.MethodPut, Path: "/api/workspaces/{name}/source/token",
 		Summary:       "Take the access token of the app's private repository from one of your secrets (the app restarts)",

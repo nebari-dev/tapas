@@ -1815,6 +1815,29 @@ export type ModelAccessInputBody = {
     modelAccess: boolean;
 };
 
+export type MoveSourceInputBody = {
+    /**
+     * The file the template opens, relative to path; absent keeps the name of the file the app opens now
+     */
+    file?: string;
+    /**
+     * Folder inside the repository; empty means its root
+     */
+    path?: string;
+    /**
+     * Branch, tag or commit; empty means the repository's default branch
+     */
+    ref?: string;
+    /**
+     * The name of one of your secrets that holds the access token of a private repository
+     */
+    tokenSecret?: string;
+    /**
+     * https address of the repository the app's folder was pushed to, such as https://github.com/example-org/report
+     */
+    url: string;
+};
+
 export type MyConnector = {
     /**
      * The catalogue entry it was made from, for its vendor's logo; empty for a custom one
@@ -10490,6 +10513,58 @@ export type SetWorkspaceSizeResponses = {
 };
 
 export type SetWorkspaceSizeResponse = SetWorkspaceSizeResponses[keyof SetWorkspaceSizeResponses];
+
+export type SetWorkspaceSourceData = {
+    body: MoveSourceInputBody;
+    path: {
+        name: string;
+    };
+    query?: {
+        /**
+         * Identity name of the app's owner; default the caller
+         */
+        owner?: string;
+    };
+    url: '/api/workspaces/{name}/source';
+};
+
+export type SetWorkspaceSourceErrors = {
+    /**
+     * Unauthorized
+     */
+    401: ErrorModel;
+    /**
+     * Forbidden
+     */
+    403: ErrorModel;
+    /**
+     * Not Found
+     */
+    404: ErrorModel;
+    /**
+     * Conflict
+     */
+    409: ErrorModel;
+    /**
+     * Unprocessable Entity
+     */
+    422: ErrorModel;
+    /**
+     * Internal Server Error
+     */
+    500: ErrorModel;
+};
+
+export type SetWorkspaceSourceError = SetWorkspaceSourceErrors[keyof SetWorkspaceSourceErrors];
+
+export type SetWorkspaceSourceResponses = {
+    /**
+     * OK
+     */
+    200: Workspace;
+};
+
+export type SetWorkspaceSourceResponse = SetWorkspaceSourceResponses[keyof SetWorkspaceSourceResponses];
 
 export type DeleteWorkspaceSourceTokenData = {
     body?: never;
