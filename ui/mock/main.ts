@@ -71,6 +71,20 @@ function todayMeetings() {
   ].map((e) => (e.id === 'standup' ? { ...e, end: at(now - 1, 15) } : e))
 }
 
+// Meetings on another day of the week, from its midnight, so a day picked on Home has rows.
+function otherDayMeetings(day: Date) {
+  const at = (h: number) => new Date(day.getFullYear(), day.getMonth(), day.getDate(), h).toISOString()
+  const n = day.getDate()
+  const meet = (id: string, title: string, h: number, over: object = {}) => ({
+    id: `${id}-${n}`, title, start: at(h), end: at(h + 1), allDay: false, rsvp: 'going', link: `https://calendar.google.com/calendar/event?eid=${id}`, attendees: [], attendeeCount: 0, ...over,
+  })
+  return [
+    meet('standup', 'Standup', 9, { attendees: ['Bob Ruiz', 'Carol Diaz', 'Dev Patel'], attendeeCount: 3 }),
+    ...(n % 2 ? [meet('design', 'Design review', 11, { attendees: ['Carol Diaz'], attendeeCount: 4 })] : [meet('one-on-one', '1:1 with Bob', 13, { attendees: ['Bob Ruiz'], attendeeCount: 1 })]),
+    meet('planning', 'Sprint planning', 15, { rsvp: 'maybe', attendeeCount: 8 }),
+  ]
+}
+
 // Workflows that run today, relative to the clock, so Home's "Today" has rows.
 function todayJobs() {
   const hour = (h: number) => {
@@ -1089,7 +1103,7 @@ const decidedPlans = new Set<string>()
 // The change pi asked for in the saved conversation: a Notion page, held for the person to approve in the chat.
 const chatPlan = () =>
   plan({
-    id: 'chat1', source: 'mcp:pi', requestedBy: { app: 'pi-chat', appName: 'pi chat', appKind: 'chat' }, createdAt: minutesAgo(1),
+    id: 'chat1', source: 'mcp:pi', requestedBy: { app: 'pi-chat', appName: 'Chat', appKind: 'chat' }, createdAt: minutesAgo(1),
     state: decidedPlans.has('chat1') ? 'applied' : 'pending',
     planned: { action: 'connector-call', target: 'notion__notion-create-pages', targetName: 'Notion', params: { arguments: '{"title":"Sales by month"}' }, destructive: false,
       summary: 'Notion: notion-create-pages', changes: [{ field: 'title', from: '', to: '"Sales by month"' }] },
@@ -1213,6 +1227,18 @@ const chatHistory = [
         output: { content: [{ type: 'text', text: 'Held for approval.' }] }, toolMetadata: { tapas: { kind: 'approval', planId: 'chat1' } },
       },
       { type: 'text', text: CHAT_MARKDOWN, state: 'done' },
+    ],
+    metadata: { model: CHAT_MODELS[0] },
+  },
+  // A reply that deployed an app: its answer ends with the link, which is drawn as a card with Open under the answer.
+  { id: 'u2', role: 'user', parts: [{ type: 'text', text: 'Deploy it as Plot explorer' }] },
+  {
+    id: 'a2',
+    role: 'assistant',
+    parts: [
+      { type: 'step-start' },
+      { type: 'dynamic-tool', toolName: 'bash', toolCallId: 'c5', state: 'output-available', input: { command: `javo-api POST /api/workspaces '{"displayName":"Plot explorer","template":"bokeh","file":"agents/plots/app.py"}'` }, output: { content: [{ type: 'text', text: '{"name":"plots","phase":"Pending"}' }] } },
+      { type: 'text', text: 'Plot explorer is running. It stops after 60 minutes without use and starts again when you open it.\n\n[Plot explorer](/u/alice/plots/)', state: 'done' },
     ],
     metadata: { model: CHAT_MODELS[0] },
   },
@@ -1366,6 +1392,14 @@ window.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
       return new Response(`data: ${JSON.stringify({ type: 'start', messageId: `m${Date.now()}` })}\n\ndata: ${JSON.stringify({ type: 'error', errorText: '429 You have reached your spending limit for this month.' })}\n\n`, {
         headers: { 'Content-Type': 'text/event-stream' },
       })
+    // The provider's own limit: its JSON reaches the reply's error as it came.
+    if (params.get('limit') === 'provider') {
+      const url = `https://openrouter.ai/workspaces/acme/keys/${'0123456789abcdef'.repeat(4)}`
+      const body = { message: `Prompt tokens limit exceeded: 79393 > 72382. To increase, visit ${url} and adjust the key's monthly limit`, code: 402, metadata: { limit_source: 'openrouter_key_limit', manage_url: url } }
+      return new Response(`data: ${JSON.stringify({ type: 'start', messageId: `m${Date.now()}` })}\n\ndata: ${JSON.stringify({ type: 'error', errorText: `402: ${JSON.stringify(body)}` })}\n\n`, {
+        headers: { 'Content-Type': 'text/event-stream' },
+      })
+    }
     return chatReply(sent.model ?? CHAT_MODELS[0])
   }
   // Every app is shared with the people added, and a change is kept while the page is open.
@@ -1875,7 +1909,26 @@ window.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
     const empty = { events: [], incomplete: false, withheld: [], unasked: [] }
     if (cal === 'none') return reply(200, { ...empty, state: 'not_connected', connector: 'Google Calendar', connectUrl: `${url.origin}/settings/connections`, message: 'Connect Google Calendar to read it.' })
     if (cal === 'off') return reply(200, { ...empty, state: 'off', message: 'There is no calendar to read.' })
-    return reply(200, { ...empty, state: 'ok', connector: 'Google Calendar', events: todayMeetings() })
+    // Today has its own meetings; another day of the week has a few of its own, so picking it shows them.
+    const from = new Date(url.searchParams.get('from') ?? Date.now())
+    const events = from.toDateString() === new Date(new Date().setHours(0, 0, 0, 0)).toDateString() ? todayMeetings() : otherDayMeetings(from)
+    return reply(200, { ...empty, state: 'ok', connector: 'Google Calendar', events })
+  }
+  // Another day's runs for Home: each of today's workflows ran at its hour on a day gone by (one failed on odd days) and runs then on a day to come.
+  if (key === 'GET /api/job-runs') {
+    const from = new Date(url.searchParams.get('from') ?? Date.now())
+    const past = from.getTime() < new Date().setHours(0, 0, 0, 0)
+    const items = todayJobs().map((j, i) => {
+      const at = new Date(from.getFullYear(), from.getMonth(), from.getDate(), 7 + 3 * i).toISOString()
+      const outcome = i === 1 && from.getDate() % 2 ? 'Failed' : 'Succeeded'
+      return {
+        job: j.name,
+        runs: past ? [{ id: `${j.name}-${from.getDate()}`, trigger: 'schedule', outcome, scheduledTime: at, startTime: at, finishTime: at, outputs: [] }] : [],
+        scheduled: past ? [] : [at],
+        moreScheduled: false,
+      }
+    })
+    return reply(200, { items })
   }
   if (key === 'POST /api/jobs') return reply(201, printTimeDetail)
   // ?jobs=none: no workflows, for Home's empty "Today".

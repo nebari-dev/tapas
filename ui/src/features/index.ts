@@ -37,8 +37,8 @@ export interface FeatureModule {
   useAttention?: () => AttentionEntry[]
 }
 
-/** Static: a feature exists in the UI when it is listed here. */
-export const features: FeatureModule[] = [homeFeature, chatFeature, jobsFeature, filesFeature, terminalFeature, approvalsFeature, deviceFeature]
+/** Static: a feature exists in the UI when it is listed here. The sidebar shows their nav entries in this order. */
+export const features: FeatureModule[] = [homeFeature, chatFeature, jobsFeature, approvalsFeature, filesFeature, terminalFeature, deviceFeature]
 
 export function useFeatureAttention(): AttentionEntry[] {
   return features.flatMap((f) => f.useAttention?.() ?? [])

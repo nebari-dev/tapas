@@ -1,17 +1,13 @@
 package model
 
 import (
-	"fmt"
-	"path"
+	"regexp"
 	"time"
 )
 
-// MaxWorkflowSource is the largest source file a published version holds.
-const MaxWorkflowSource = 1 << 20
-
-// Workflow is a job its publisher shared: colleagues install their own copy
-// of one of its versions. Name is the publisher's job name it was published
-// from, unique per publisher. Latest is its newest version.
+// Workflow is a workflow folder its publisher shared: colleagues install
+// their own copy of one of its versions. Name is the folder's SKILL.md name,
+// unique per publisher. Latest is its newest version.
 type Workflow struct {
 	ID          string
 	Publisher   string
@@ -23,20 +19,44 @@ type Workflow struct {
 	UpdatedAt   time.Time
 }
 
+// WorkflowFile is one file of a workflow folder: its path in the folder and
+// its size.
+type WorkflowFile struct {
+	Path string `json:"path"`
+	Size int64  `json:"size"`
+}
+
+// WorkflowContent is what a workflow folder holds: its SKILL.md's name and
+// description, its workflow.yaml, its files and their total size.
+// ContentDigest (sha256:...) is the same for the same files, whatever
+// registry or tag they were pushed to.
+type WorkflowContent struct {
+	Name          string           `json:"name"`
+	Description   string           `json:"description"`
+	Manifest      WorkflowManifest `json:"manifest"`
+	Files         []WorkflowFile   `json:"files"`
+	Size          int64            `json:"size"`
+	ContentDigest string           `json:"contentDigest"`
+}
+
 // WorkflowVersion is one published version of a workflow. It never changes
-// once stored. Spec is what a copy's runs execute; it holds none of the
-// publisher's variables (Env) and no environment. Source is the content of
-// the file Spec.Source.Path names, SourceName its file name; both empty for
-// a job that runs a command with no file.
+// once stored. The folder itself is in an OCI registry: Repository is where
+// it was pushed and Digest its manifest digest, by which every install pulls
+// it. Template is the template the publisher ran it with, a suggestion for
+// installers.
 type WorkflowVersion struct {
 	WorkflowID  string
 	Version     int64
-	Spec        JobSpec
-	SourceName  string
-	Source      []byte
+	Repository  string
+	Digest      string
+	Template    string
+	Content     WorkflowContent
 	Notes       string
 	PublishedAt time.Time
 }
+
+// Ref is the version's pull reference: repository@digest.
+func (wv *WorkflowVersion) Ref() string { return wv.Repository + "@" + wv.Digest }
 
 // Validate checks the workflow's own fields.
 func (w *Workflow) Validate() error {
@@ -52,27 +72,30 @@ func (w *Workflow) Validate() error {
 	return v.err()
 }
 
-// Validate checks what every stored version satisfies: a valid spec with no
-// variables and no environment, and a source file name with no folder and
-// a source of at most MaxWorkflowSource bytes, given together.
+var (
+	sha256Digest = regexp.MustCompile(`^sha256:[0-9a-f]{64}$`)
+	// ociRepository is host[:port]/path, lowercase as the distribution
+	// spec names repositories.
+	ociRepository = regexp.MustCompile(`^[a-z0-9.-]+(:[0-9]+)?(/[a-z0-9]+([._-][a-z0-9]+)*)+$`)
+)
+
+// Validate checks what every stored version satisfies: a repository, a
+// sha256 manifest digest, a template, and content with a valid manifest.
 func (wv *WorkflowVersion) Validate() error {
 	var v validator
-	if len(wv.Spec.Env) > 0 {
-		v.add("spec.env", "a published version holds no variables")
+	if !ociRepository.MatchString(wv.Repository) {
+		v.add("repository", "repository is a registry host and a path")
 	}
-	if wv.Spec.Environment != nil {
-		v.add("spec.environment", "a published version holds no environment")
+	v.maxLen("repository", wv.Repository, 255)
+	if !sha256Digest.MatchString(wv.Digest) {
+		v.add("digest", "digest is sha256:<64 hex>")
 	}
-	if wv.SourceName != "" && (path.Base(wv.SourceName) != wv.SourceName || wv.SourceName == "." || wv.SourceName == "..") {
-		v.add("sourceName", "sourceName is a file name, with no folder")
+	if !sha256Digest.MatchString(wv.Content.ContentDigest) {
+		v.add("content.contentDigest", "contentDigest is sha256:<64 hex>")
 	}
-	v.maxLen("sourceName", wv.SourceName, 255)
-	if len(wv.Source) > MaxWorkflowSource {
-		v.add("source", fmt.Sprintf("source must be at most %d bytes", MaxWorkflowSource))
-	}
-	if (wv.SourceName == "") != (wv.Spec.Source.Path == "") {
-		v.add("sourceName", "sourceName is set exactly when spec.source.path is")
+	if wv.Template == "" {
+		v.add("template", "template is required")
 	}
 	v.maxLen("notes", wv.Notes, 2000)
-	return v.merge(wv.Spec.Validate())
+	return v.merge(wv.Content.Manifest.Validate())
 }

@@ -6,10 +6,9 @@ import { useChat } from '@ai-sdk/react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { DefaultChatTransport, type UIMessage } from 'ai'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { COPIED_MS } from '../../components/CopyButton'
-import { ExternalLink, FileText } from 'lucide-react'
+import { FileText } from 'lucide-react'
 import { Link } from 'react-router'
-import type { LinkSafetyConfig, LinkSafetyModalProps } from 'streamdown'
+import type { LinkSafetyConfig } from 'streamdown'
 import { getChatConversation, stopChatReply } from '../../api'
 import { Conversation, ConversationContent, ConversationScrollButton } from '@/components/ai-elements/conversation'
 import { Message, MessageContent, MessageResponse } from '@/components/ai-elements/message'
@@ -18,21 +17,25 @@ import { TooltipProvider } from '@/components/ui/tooltip'
 import { Banner } from '../../components/Banner'
 import { Button } from '../../components/Button'
 import { Card } from '../../components/Card'
-import { Confirm } from '../../components/Confirm'
+import { useLinkSafety } from '../../components/LinkSafety'
 import { ModelLabel } from '../../components/ModelLogo'
+import { More } from '../../components/More'
 import { ApiError, problemText } from '../../lib/http'
-import { keys, useMe } from '../../lib/queries'
+import { keys } from '../../lib/queries'
 import { StartSteps } from '../apps/AppDetail'
 import { ChatSkeleton } from './ChatSkeleton'
 import { tapasCode } from './highlight'
+import { replyRemarkPlugins } from './lineBreaks'
 import { MemoryNote, rememberText } from './MemoryNote'
 import { useConnectorsOff } from './connectors'
 import { modelChanges, useChatModel } from './model'
 import { LimitNotice } from './LimitNotice'
+import { type ProviderFailure, providerFailure } from './providerError'
 import { Reason, reasonOf, useChatApp, useListedTitle, useModelLimit } from './queries'
 import { ChatHeader } from './ChatHeader'
 import { setChatTitle, titleOf } from './shell'
 import { ToolNotice, markOf } from './ToolCall'
+import { ReplyApps, useReplyApps, withoutLinks } from './ReplyApps'
 import { type WorkPart, WorkSteps, isStep } from './WorkSteps'
 import { type SentFile, filePart, folderOf, imagesOf, pathOf, pathsOf } from './uploads'
 
@@ -69,9 +72,13 @@ function textOf(m: UIMessage | undefined): string {
   return (m?.parts ?? []).flatMap((p) => (p.type === 'text' ? [p.text] : [])).join('')
 }
 
-/** What a command with no reply did (the chat bridge's data-command part), or undefined. */
-export function commandNoteOf(p: UIMessage['parts'][number]): string | undefined {
-  if (p.type !== 'data-command') return undefined
+/**
+ * What a part that only says something says, or undefined: what a command
+ * with no reply did (the chat bridge's data-command part), or that a reply
+ * ended with no answer and what to do (data-no-answer).
+ */
+export function noteOf(p: UIMessage['parts'][number]): string | undefined {
+  if (p.type !== 'data-command' && p.type !== 'data-no-answer') return undefined
   const note = (p.data as { note?: unknown } | undefined)?.note
   return typeof note === 'string' && note !== '' ? note : undefined
 }
@@ -90,63 +97,18 @@ function errorWords(err: Error): string {
   }
 }
 
-/**
- * Whether a link in a reply goes to Tapas itself, such as an app pi just
- * started. Those open at once, in a new tab; any other address asks first.
- * An app's address (/u/<owner>/...) counts only when it is the person's own
- * app: another person's app on this host runs with the viewer's session.
- */
-export function ownAddress(href: string, me: string | undefined): boolean {
-  let url: URL
-  let path: string
-  try {
-    url = new URL(href, window.location.href)
-    // The gateway routes on the decoded path: /%75/bob/ is bob's app.
-    path = decodeURIComponent(url.pathname)
-  } catch {
-    return false
-  }
-  if (url.origin !== window.location.origin) return false
-  // An escaped slash or a dot segment once decoded is not a plain address.
-  if (/%2f|%5c/i.test(url.pathname) || /(^|\/)\.\.?(\/|$)/.test(path)) return false
-  if (!path.startsWith('/u/')) return true
-  return me !== undefined && path.split('/')[2] === me
-}
-
-/** Any other address asks first, in the app's own confirmation, which names where it goes. */
-function LinkConfirm({ isOpen, url, onConfirm, onClose }: LinkSafetyModalProps) {
-  if (!isOpen) return null
-  return (
-    <Confirm
-      title="Open this link?"
-      body="Pi wrote this link. Check where it goes before you open it in a new tab."
-      details={<code className="break-all">{url}</code>}
-      confirm="Open link"
-      icon={ExternalLink}
-      busy={false}
-      onConfirm={() => {
-        onConfirm()
-        onClose()
-      }}
-      onCancel={onClose}
-    />
-  )
-}
-
 /** How links in replies and reasoning open, for the signed-in person. */
-function useLinks(): LinkSafetyConfig {
-  const me = useMe().data?.id
-  return useMemo(() => ({ enabled: true, onLinkCheck: (href: string) => ownAddress(href, me), renderModal: (p: LinkSafetyModalProps) => <LinkConfirm {...p} /> }), [me])
-}
+const useLinks = () => useLinkSafety('The chat wrote this link. Check where it goes before you open it in a new tab.')
 
 /** A failed send or reply, in words a person can act on, and what trying again does. */
-export function failureOf(err: Error, reason: string | undefined): { text: string; label: string; action: 'follow' | 'reconnect' | 'retry' } {
+export function failureOf(err: Error, reason: string | undefined): Partial<ProviderFailure> & { text: string; label: string; action: 'follow' | 'reconnect' | 'retry' } {
   if (reason === Reason.Busy) return { text: errorWords(err), label: 'Follow the reply', action: 'follow' }
   // fetch's own failure: the browser lost the connection, the gateway never answered.
   if (err.name === 'TypeError') return { text: 'The connection to your chat app dropped.', label: 'Reconnect', action: 'reconnect' }
   // A refused request (too many replies at once, pi failed), or the reply's
-  // own error (the model refused, a rate limit, pi stopped): pi's words.
-  return { text: errorWords(err), label: 'Try again', action: 'retry' }
+  // own error (the model refused, a rate limit, pi stopped): pi's words,
+  // with the provider's JSON taken out of them.
+  return { text: errorWords(err), ...providerFailure(err.message), label: 'Try again', action: 'retry' }
 }
 
 /**
@@ -213,6 +175,10 @@ function ReplyMark({ state, live }: { state: MarkState; live: boolean }) {
  * the person (a policy notice, or the card of a change the call was only
  * answered with, which pi did not wait for) comes last, in the order the
  * calls were made.
+ *
+ * Last, under a finished answer, come the apps the reply made or changed,
+ * each a card with a button that opens it, and the answer is drawn without
+ * its links to them (ReplyApps).
  */
 function Parts({
   message,
@@ -259,7 +225,7 @@ function Parts({
   }
   const work = (b: number) => parts.filter((p, i): p is WorkPart => blockOf(i) === b && (isStep(p) || (within(p, i) && p.type === 'text' && p.text.trim() !== '')))
   const say = (text: string) => (
-    <MessageResponse className="reply-text" plugins={{ code: tapasCode }} linkSafety={links}>
+    <MessageResponse className="reply-text" plugins={{ code: tapasCode }} remarkPlugins={replyRemarkPlugins} linkSafety={links}>
       {text}
     </MessageResponse>
   )
@@ -276,6 +242,8 @@ function Parts({
   const markAt = streaming ? (saidWithin ? -1 : saidAt) : answerAt
   const markInBlock = streaming ? saidAt < 0 || saidWithin : answerAt < 0
   const mark: MarkState = streaming ? 'thinking' : 'done'
+  const isAnswer = (p: UIMessage['parts'][number], i: number) => assistant && p.type === 'text' && !within(p, i)
+  const apps = useReplyApps(parts, parts.map((p, i) => (isAnswer(p, i) && p.type === 'text' ? p.text : '')).join('\n'), !streaming)
   return (
     <>
       {parts.map((p, i) => {
@@ -290,8 +258,8 @@ function Parts({
             ) : (
               <div key={key} className="reply-line">
                 {i === markAt && <ReplyMark state={mark} live={live.current && first >= 0} />}
-                <MessageResponse className="reply-text" plugins={{ code: tapasCode }} linkSafety={links}>
-                  {p.text}
+                <MessageResponse className="reply-text" plugins={{ code: tapasCode }} remarkPlugins={replyRemarkPlugins} linkSafety={links}>
+                  {apps.length > 0 ? withoutLinks(p.text, apps) : p.text}
                 </MessageResponse>
               </div>
             )
@@ -304,10 +272,11 @@ function Parts({
             const card = held.includes(i) && p.type === 'dynamic-tool' && <ToolNotice key={`${p.toolCallId}-notice`} part={p} onFollowUp={onFollowUp} />
             return block || card ? [block, card] : null
           }
-          case 'data-command': {
-            const note = commandNoteOf(p)
+          case 'data-command':
+          case 'data-no-answer': {
+            const note = noteOf(p)
             return note ? (
-              <p key={key} className="msg-note command-note">
+              <p key={key} className={p.type === 'data-command' ? 'msg-note command-note' : 'msg-note no-answer-note'}>
                 {note}
               </p>
             ) : null
@@ -318,30 +287,9 @@ function Parts({
         }
       })}
       {parts.map((p) => p.type === 'dynamic-tool' && !isHeld(p) && <ToolNotice key={p.toolCallId} part={p} onFollowUp={onFollowUp} />)}
+      <ReplyApps apps={apps} />
       {message.role === 'user' && <MessageFiles message={message} />}
     </>
-  )
-}
-
-/** Under a finished reply: Copy, which copies its text and says "Copied" for a moment. */
-function ReplyActions({ message }: { message: UIMessage }) {
-  const [copied, setCopied] = useState(false)
-  useEffect(() => {
-    if (!copied) return
-    const t = setTimeout(() => setCopied(false), COPIED_MS)
-    return () => clearTimeout(t)
-  }, [copied])
-  const text = textOf(message)
-  if (!text) return null
-  return (
-    <div className="reply-actions">
-      <button type="button" className="reply-action" onClick={() => void navigator.clipboard?.writeText(text).then(() => setCopied(true))}>
-        {copied ? 'Copied' : 'Copy'}
-      </button>
-      <span role="status" className="sr-only">
-        {copied ? 'Copied' : ''}
-      </span>
-    </div>
   )
 }
 
@@ -576,8 +524,8 @@ export default function ChatSession({ id, first, onControls }: Props) {
     if (streaming || !lastReply || lastReply.id === announced.current) return
     announced.current = lastReply.id
     const text = textOf(lastReply)
-    const note = lastReply.parts.map(commandNoteOf).find(Boolean)
-    setSaid(text ? `pi replied: ${text.slice(0, 300)}` : (note ?? 'pi replied.'))
+    const note = lastReply.parts.map(noteOf).find(Boolean)
+    setSaid(text ? `The chat replied: ${text.slice(0, 300)}` : (note ?? 'The chat replied.'))
   }, [streaming, lastReply])
 
   // Waiting messages are shown as they will be.
@@ -603,7 +551,6 @@ export default function ChatSession({ id, first, onControls }: Props) {
                     <Parts message={m} streaming={streaming && m === last} newest={m === last} links={links} onFollowUp={controls.current.send} />
                   </MessageContent>
                   {said && <MemoryNote said={said} live={!saved.current.has(m.id)} replied={!(m === lastAsked && (streaming || m.id.startsWith('pending-')))} />}
-                  {m.role === 'assistant' && !(streaming && m === last) && <ReplyActions message={m} />}
                 </Message>
               )
             })}
@@ -655,9 +602,18 @@ export default function ChatSession({ id, first, onControls }: Props) {
           )}
           {failure && !checking && !overLimit && (
             <Banner tone="err" title={failure.text}>
-              <Button size="sm" onClick={act}>
-                {failure.label}
-              </Button>
+              {failure.hint && <p className="tight">{failure.hint}</p>}
+              <span className="chat-actions">
+                <Button size="sm" onClick={act}>
+                  {failure.label}
+                </Button>
+                {failure.newChat && <Link to="/chat">Start a new chat</Link>}
+              </span>
+              {failure.details && (
+                <More closed="Show details" open="Hide details">
+                  <code className="small">{failure.details}</code>
+                </More>
+              )}
             </Banner>
           )}
         </ConversationContent>

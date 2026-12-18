@@ -82,16 +82,16 @@ config:
       maxRequestBytes: 8388608
 ```
 
-- The gateway serves `/api/ai/openai/v1/chat/completions` (streamed answers too) and `/api/ai/openai/v1/models`. Only the own API token of an app whose template sets `agentModel`, or of an app with [model access](#apps-that-call-the-model), may call it: not personal tokens, not other apps, not the browser. It forwards with the key from `ai.apiKeySecret`, which never enters a pod, on the agent model. Only the OpenAI chat completions fields an agent needs go to the provider (messages, model, stream, sampling, stop, tools, tool_choice, response_format, seed, user and the output limit); others, such as `n` or a provider's routing and plugin fields, are dropped. The output limit is at most 32000 tokens, and 32000 when the request names none. Taking the template away from the app's owner takes the endpoint and the deploy rights away from the app at once. `dailyTokensPerUser` does not apply to it: cap the spend at the provider (such as a credit limit on the OpenRouter key). Prompts and answers are never logged; each call logs the person, the model and the token counts.
+- The gateway serves `/api/ai/openai/v1/chat/completions` (streamed answers too) and `/api/ai/openai/v1/models`. Only the own API token of an app whose template sets `agentModel`, or of an app with [model access](#apps-that-call-the-model), may call it: not personal tokens, not other apps, not the browser. It forwards with the key from `ai.apiKeySecret`, which never enters a pod, on the agent model. Only the OpenAI chat completions fields an agent needs go to the provider (messages, model, stream, sampling, stop, tools, tool_choice, response_format, seed, user and the output limit); others, such as `n` or a provider's routing and plugin fields, are dropped. The output limit is at most 32000 tokens, and 32000 when the request names none. `/models` also gives each model's context window and longest answer (`context_length`, `top_provider.max_completion_tokens`) when the provider's own list says them, as OpenRouter's does; the pi template reads them when the app starts, so pi sizes its answers and compacts a long conversation by the model's real window. A provider that does not say them leaves pi assuming a window of a million tokens, so pi compacts only when the provider answers that the conversation is too long. Taking the template away from the app's owner takes the endpoint and the deploy rights away from the app at once. `dailyTokensPerUser` does not apply to it: cap the spend at the provider (such as a credit limit on the OpenRouter key). Prompts and answers are never logged; each call logs the person, the model and the token counts.
 - While the agent model is on, New app's **Describe it** box suggests whole descriptions as the person types (after a short pause, from three characters), like a search box. Each suggestion call goes to the agent model with the person's templates and the names at the top of their home folder (names only, at most 40, never file contents), asks for a short answer (at most 600 output tokens) and waits at most 10 seconds. Unlike the agent's own calls, it counts against `dailyTokensPerUser`. A model that fails or an allowance that is used up shows no suggestions. Characters a person cannot see (zero-width, bidirectional, tag and other format or control characters) are taken out of each suggestion and of the first prompt an agent gets. The typed text is never logged; each call logs one `ai.call` line with `feature=suggest`, the person and the token counts.
 - List in `imageModels` the agent models that take images, such as `anthropic/claude-sonnet-5.5`. The chat then shows such a model up to 4 images of a message, of at most 5 MiB each; pi resizes each to at most 1568 pixels a side and 1 MiB. Other models, and a person's own model, get the files by path, and the composer says so. A conversation's images go to the model with every message, so they count toward `maxRequestBytes`: when a message's images would not fit, the chat says to start a new one. Pi's `read` tool also shows such a model an image file it opens. A model wrongly listed gets images it cannot read, and its provider's error shows in the reply. A change applies when an agent app restarts.
 - `provider: anthropic` does not serve agents: requests pass through in the OpenAI format. Use an OpenAI-compatible endpoint (OpenRouter serves Anthropic models).
 - Without an agent model, each person may store their own OpenAI-compatible address, model and key in **Settings > Your agent**. The key is sealed like a secret (`JAVO_AGENT_KEY`), shown again only by its last four characters, kept only while the address stays on the same server (another scheme, host or port needs the key again), and given only to that person's coding-agent apps, which are never shared (a template with `agentModel` needs `maxSharing: Private`). In a coding-agent app (a template of category `agents`) neither this key nor the app's API token is in the agent's container: a helper sidecar of the app (`javo agent-helper`) holds them, and the agent's model calls (to `http://127.0.0.1:7690/model`) and `javo-api` calls (on the socket `/run/javo-agent/api.sock`) go through it, which adds the key or the token and reaches only the model's address, and the Tapas API, its MCP endpoint included (`http://127.0.0.1:7690/mcp`, which Claude Code finds in `JAVO_MCP_URL`, set only while `mcp.enabled` is on), where the agent reaches its owner's connectors and, with Frames on, the organization's [Frames](/admin/frames/). On every start the pi template rewrites the `javo` provider in pi's `models.json` and drops any other provider's or stored credential's reference to `JAVO_AGENT_KEY`, so a planted file cannot send the key to another server; other providers the person added are kept. With neither, pi asks the person to sign in (`/login`). A change applies when the agent app restarts.
 - A coding agent's app token (templates with `agentDeploy`) may create, change, restart and delete its owner's apps and jobs that hold no secret, API token, Nebi token or model key, and set such an app's card picture where [thumbnails](/admin/thumbnails/) are on. Secrets, API access, sharing and anything on an app or job that holds a secret are refused; the agent asks the person or proposes a plan.
 
-The pi chat template (`chat`) gets the model the same way as the pi template, with the same helper sidecar. See [How chat reaches pi](/architecture/#how-chat-reaches-pi).
+The chat template (`chat`) gets the model the same way as the pi template, with the same helper sidecar. See [How chat reaches pi](/architecture/#how-chat-reaches-pi).
 
-Home is a [chat with pi](/using/chat/) for everyone who may use the pi chat template, on by default. Home creates a person's chat app on their first message; the template is `hidden`, so it is not offered in New app or the template list. Limit who chats with the template's allowed users and groups, or turn chat off for everyone, which makes Home the Apps page. `GET /api/chat/status` then answers `enabled: false`, and every other `/api/chat` route answers 404:
+Home is a [chat with pi](/using/chat/) for everyone who may use the chat template, on by default. Home creates a person's chat app on their first message; the template is `hidden`, so it is not offered in New app or the template list. Limit who chats with the template's allowed users and groups, or turn chat off for everyone, which makes Home the Apps page. `GET /api/chat/status` then answers `enabled: false`, and every other `/api/chat` route answers 404:
 
 ```yaml
 config:
@@ -123,6 +123,104 @@ What chat needs from you:
 
 - **Idle stop as you like it.** The chat app stops when unused like other apps ([Stop when idle](/admin/idle-stop/)), after 4 hours by default (the chat template's `defaultIdleStopMinutes`). A reply that is streaming counts as use, so it is never stopped in the middle of one, and the next message starts it again. Conversations are pi's session files in the person's home folder, so they outlast a stop, and deleting the app.
 
+## Per-person model access
+
+By default every AI call uses the one key in `ai.apiKeySecret`, so the provider bill is one number. Person mode (`ai.identity: person`) gives each person their own access through the [llm-serving pack](https://github.com/nebari-dev/llm-serving-pack): every model call goes out with a token for that person, the pack tags it with who, what and where, and the pack can enforce a monthly spend limit per person. Shared mode stays the default and behaves as before.
+
+What changes for people:
+
+- **Models.** Each person sees and uses only the models the pack's key manager lists for them (`GET /api/models`, from their Keycloak groups). The list replaces `ai.agent.models`. Chat and coding agents offer those models, and a request for any other model is refused with 403.
+- **Spend.** The pack counts every call a person makes, from every surface (chat, apps, jobs, platform features), against their monthly limit. A person over their limit gets a clear message and the call is not made. Once a person reaches their limit, chat shows their spend, the limit and when it resets; nothing shows a person their spend before that. A person an admin blocked, or a provider outage, shows its reason in chat.
+- **Sign-in.** A person with no usable stored sign-in, or whose AI access an admin turned off, gets "Your AI access is off. Sign in again to turn it back on." or a message saying an admin turned it off.
+- **Agent access covers all AI.** In person mode the agent access switch (the person's own, in **Settings > Your agent** under **AI acting for you**, and the admin's switch for a person in **Settings > AI** under **AI access**) means no AI acts under that person's identity: no Frames, no agents, no chat and no platform features such as Explain more or Ask AI. In shared mode it governs the broker's tokens only, so Frames calls and agents acting for the person stop, and chat and the platform features keep using the shared key.
+
+What person mode turns off:
+
+- `ai.dailyTokensPerUser` is ignored. The pack's spend limit replaces it.
+- The admin's key and people's own keys (**Settings > Your agent**) are never sent. In **Settings > AI** an admin can change only the model; the address stays `ai.baseURL` and no key can be saved.
+- `ai.agent.models` is ignored in favour of each person's list.
+- There is no provider self-test at start: there is no key to test and no person to call as.
+
+### What you need first
+
+Do not turn person mode on until these are in place. Each is in the pack or in Keycloak, not in Tapas:
+
+- The llm-serving pack with its key manager and an OpenAI-compatible endpoint that accepts person tokens. `ai.baseURL` is that endpoint's internal address (the gateway's `llm-internal.<domain>` listener).
+- A Keycloak audience for the model endpoint, set up as in [Agent tokens](/admin/agent-tokens/#set-up-keycloak): a client for the audience, an optional audience scope on Tapas's client, and a service in `agentTokens.services` whose `scope` includes it. The key manager must accept the same audience, because Tapas uses this one service for both the model endpoint and the key manager.
+- `agentTokens.enabled: true` and every Tapas user in a model group in the pack, so each has at least one model.
+- `keyManager.keycloak.pinClientAudience: true` in the pack, which needs the pack's frontend on. Without it the key manager accepts any valid token in the realm, `/api/keys` included, so a person's token could mint permanent API keys.
+- For limits and for splitting spend by surface and agent: `usage.enabled: true` with an OpenMeter, and `openmeter.meters.tagDimensions: true`. `tagDimensions` is one way: turning it back off leaves OpenMeter's API unable to start until each meter's old grouping is restored by hand. Read the pack's "Meters on upgrade" section in its Usage docs before the upgrade.
+- Tapas's own Keycloak client in the pack's `auth.trustedClients`, with the model audience, so the pack believes the usage tags Tapas sets.
+- The pack's access log carrying the five usage fields (`auth_client`, `auth_audience`, `usage_surface`, `usage_agent`, `usage_instance`), so spend can be split by surface and agent (this also needs `usage.enabled` and `tagDimensions`, above).
+
+### Configure it
+
+```yaml
+config:
+  agentTokens:
+    enabled: true
+    services:
+      - name: llm
+        audience: llm                          # the model audience client id
+        scope: openid email llm-audience
+        minTokenScope: read-write
+  ai:
+    enabled: true
+    provider: openai                           # required in person mode
+    baseURL: https://llm-internal.example.com/v1   # placeholder: the pack's internal endpoint
+    model: claude-sonnet-5-5                   # platform AI features, see below
+    agent:
+      imageModels: [anthropic/claude-opus-5.5]   # placeholder: the models in the pack that take images
+    identity: person
+    person:
+      service: llm                             # the agentTokens.services entry above
+      keyManagerURL: http://nebari-llm-serving-key-manager.nebari-llm-serving-system.svc:8080   # placeholder: <fullname>-key-manager in the pack's namespace, port 8080
+      hiddenModels: []                         # exact ids never offered, such as an embeddings model
+```
+
+The config does not load, naming the key, when `ai.provider` is not `openai`, `ai.baseURL` is empty, `agentTokens.enabled` is false, no `agentTokens.services` entry is named by `ai.person.service`, or `ai.person.keyManagerURL` is not an http or https address with a host, or carries a user name, password, query or fragment.
+
+- `ai.person.hiddenModels` lists exact model ids (no case folding) that are never offered in chat or to agents and never picked as a default, even when the pack lists them for the person. A request that names one is refused with 403.
+- The platform's AI features (Explain more, Describe it, Ask AI and the admin's question) use the coding agents' model (`ai.agent.model`, else `ai.model`), or `ai.model` when `ai.agent.enabled` is false. If that model is not in the person's list, their first listed model is used. Coding agents and chat follow `ai.agent.enabled`: with it false, agent status and agent pods are in `login` mode (no model).
+- A person with no allowed model (an empty list, or every id hidden) is in `login` mode too.
+- The key manager does not say which models take images, so list them in `ai.agent.imageModels`, such as `anthropic/claude-opus-5.5`. Those of a person's models on that list see a message's images in chat, as in shared mode; with the list empty no model sees images. A chat app gets a change when it restarts.
+- The pack's model list for a person is read from the key manager and kept for a short time. On a person's first sign-in, a chat pod that is already starting may miss their list. Pods that were running when you switched person mode on keep their old settings. Restart those apps after the first sign-in or after the switch.
+
+### Limits
+
+Limits live in the pack, not in Tapas. Tapas shows them and, for admins, edits them through the pack's limits API with the admin's own token, so the pack decides who may.
+
+- Turn limits on in the pack with `limits.enabled: true`. Off (the default), no limit is enforced and Tapas shows no limit.
+- A limit is a dollar amount per calendar month (UTC). A person's limit is their own entry, else the highest limit among their groups, else the default, else no limit. A limit of 0 allows nothing.
+- When a call is refused for being over the limit, the person gets a message saying so. Chat also shows their spend, limit and reset date.
+- Admins manage limits in the **Limits** section of **Settings > AI**, shown only in person mode and only when they are in the pack's limits admin group (`llm-usage-admins` by default, `limits.adminGroups` in the pack). Otherwise the pack's refusal is shown. Only a browser session can change limits: no API token can.
+- A 404 from the pack on the limits routes reads as "limits off". That is also what you see when `ai.person.keyManagerURL` has a wrong path, so check it when limits do not appear after you turned them on.
+- A 401 from the pack on the admin limits routes shows as a 503 and a logged warning, `ai.limits_unavailable`, carrying the status. With `keyManager.keycloak.pinClientAudience: true` set, the usual cause is Tapas's client missing from the pack's `auth.trustedClients`; without the pin the key manager does not check the audience, so a 401 means something else.
+
+### Roll it out in this order
+
+1. Upgrade the pack with limits still off: turn on `usage.enabled`, `openmeter.meters.tagDimensions` and `keyManager.keycloak.pinClientAudience`, and add the five usage fields to its access log.
+2. In Keycloak, add the model audience client and scope, and add Tapas's client with that audience to the pack's `auth.trustedClients`.
+3. Check every Tapas user is in a model group in the pack.
+4. Turn on person mode in Tapas. Restart chat and agent apps that were running, and again after each person's first sign-in if their chat missed the model list.
+5. Count the pack's live API keys that have no creator subject (keys minted before the pack recorded one):
+
+   ```bash
+   kubectl get configmap -A -l llm.nebari.dev/model-name -o json | jq '[.items[]
+     | select(.metadata.name | endswith("-api-key-metadata")) | (.data // {}) | to_entries[] | .value | fromjson
+     | select(.revokedAt == null and (.creatorSubject // "") == "") | .creator]'
+   ```
+
+   The pack matches such a key's spend to its creator by username. If the creator has never signed in to the key manager or Tapas, it matches no one, and no person's limit applies to the key. If the list is not empty, ask each creator listed to mint a new key and revoke the old one.
+6. Turn on `limits.enabled: true` in the pack, never before step 4. With no entries stored, nobody has a limit yet.
+7. Give each service subject (such as mem0's client) its own entry, then set the default and group limits, in the **Limits** section or through the pack's limits API. Spend from earlier in the month counts as soon as a limit applies.
+
+Never turn limits on while Tapas is still on the shared key. Every call then belongs to the key's owner, whose limit would cut everyone off.
+
+### Memory
+
+With [memory](/admin/memory/) on, mem0 calls its model with its own service token, not the person's. That spend is billed to mem0's subject and does not count against the person's limit; give mem0 its own entry in step 7 above. Carrying the person's identity through mem0 is a follow-up.
+
 ## Apps that call the model
 
 A regular app (a form, an approvals flow, a dashboard) can call the same endpoint with its own token, to run an AI step without a model server or a key of its own. Three switches must all be on:
@@ -137,7 +235,7 @@ config:
 - The template sets `modelAccess: true` (it needs `apiToken`). Leave it off on templates whose apps should never spend on the model.
 - The app's owner turns **Model access** on for the app on its page, or with `PUT /api/workspaces/{name}/model-access`. Only the owner may turn it on, in the browser or with a personal token, never with an app's own token (not even a coding agent's the owner trusts); anyone who may manage the app, an admin included, may turn it off. While it is on, an app's own token (a trusted coding agent's too) cannot share the app with more people; the owner does that in the browser or with a personal token. The app's API access must be **Read and write**, because a model call is a `POST`.
 - The app calls `$JAVO_URL/api/ai/openai/v1/chat/completions` (and `/models`) with `JAVO_TOKEN`, as any OpenAI client does with that base URL. It gets the same models, request size cap, output cap and audit line as a coding agent, and the key stays in the gateway.
-- The calls are the owner's, whoever uses the app: a shared app's visitors spend as its owner. The app page says so. A public app (anyone with the link) gets no model access, also when it is made public after the switch was turned on. Until per-person spend limits arrive, all of it is spent on the key above: cap it at the provider. None of the owner's memories are added to an app's calls, and nothing is learned from them.
+- The calls are the owner's, whoever uses the app: a shared app's visitors spend as its owner. The app page says so. A public app (anyone with the link) gets no model access, also when it is made public after the switch was turned on. In shared mode all of it is spent on the key above, so cap it at the provider. In [person mode](#per-person-model-access) each call goes out with the owner's own token, tagged surface `app` and the app as instance, from the owner's model list, and counts against the owner's spend limit. None of the owner's memories are added to an app's calls, and nothing is learned from them.
 - Turning any switch off stops the app's next call; nothing restarts.
 
 ## Agents that act without asking

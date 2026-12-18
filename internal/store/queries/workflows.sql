@@ -20,13 +20,12 @@ WHERE id = $5 AND latest = $6;
 SELECT * FROM workflows WHERE latest > 0 ORDER BY updated_at DESC, id;
 
 -- name: InsertWorkflowVersion :exec
-INSERT INTO workflow_versions (workflow_id, version, spec, source_name, source, notes, published_at)
-VALUES ($1, $2, $3, $4, $5, $6, $7);
+INSERT INTO workflow_versions (workflow_id, version, repository, digest, template, content, content_digest, notes, published_at)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9);
 
 -- name: GetWorkflowVersion :one
 SELECT * FROM workflow_versions WHERE workflow_id = $1 AND version = $2;
 
--- A workflow's versions without their source, newest first.
+-- A workflow's versions, newest first.
 -- name: ListWorkflowVersions :many
-SELECT workflow_id, version, spec, source_name, notes, published_at FROM workflow_versions
-WHERE workflow_id = $1 ORDER BY version DESC;
+SELECT * FROM workflow_versions WHERE workflow_id = $1 ORDER BY version DESC;

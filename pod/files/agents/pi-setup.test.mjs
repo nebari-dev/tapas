@@ -3,7 +3,8 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
-import { configure, firstStart, themeArgs, ownMcp } from './pi-setup.mjs'
+import { createServer } from 'node:http'
+import { configure, firstStart, modelLimits, themeArgs, ownMcp } from './pi-setup.mjs'
 
 const home = () => mkdtempSync(join(tmpdir(), 'pi-setup-'))
 // The agent's container has the helper's address and no key: the helper
@@ -62,11 +63,12 @@ test('tells pi which of its models take images', () => {
   configure({ ...platform(h), JAVO_AGENT_MODELS: '["fast/model","strong/model"]', JAVO_AGENT_IMAGE_MODELS: '["strong/model","anthropic/claude-sonnet-5.5","other/model",3]' })
   const models = read(h, 'models.json').providers.javo.models
   const vision = { input: ['text', 'image'], inputLimits: { images: { resize: { maxWidth: 1568, maxHeight: 1568, maxBytes: 1048576 } } } }
-  assert.deepEqual(models, [
-    { id: 'anthropic/claude-sonnet-5.5', name: 'anthropic/claude-sonnet-5.5', maxTokens: 16384, ...vision },
+  const pick = ({ id, input, inputLimits }) => ({ id, ...(input ? { input, inputLimits } : {}) })
+  assert.deepEqual(models.map(pick), [
+    { id: 'anthropic/claude-sonnet-5.5', ...vision },
     // A model the admin did not mark takes text only, pi's default.
-    { id: 'fast/model', name: 'fast/model', maxTokens: 16384 },
-    { id: 'strong/model', name: 'strong/model', maxTokens: 16384, ...vision },
+    { id: 'fast/model' },
+    { id: 'strong/model', ...vision },
   ])
   // A list that is not JSON marks none, and a person's own model is never marked.
   configure({ ...platform(h), JAVO_AGENT_IMAGE_MODELS: 'anthropic/claude-sonnet-5.5' })
@@ -74,6 +76,76 @@ test('tells pi which of its models take images', () => {
   const own = home()
   configure({ HOME: own, JAVO_AGENT_MODE: 'own', JAVO_AGENT_MODEL: 'm', JAVO_AGENT_BASE_URL: HELPER, JAVO_AGENT_IMAGE_MODELS: '["m"]' })
   assert.equal(read(own, 'models.json').providers.javo.models[0].input, undefined)
+})
+
+// pi-ai (1.4.0, api/simple-options.js clampMaxTokensToContext) asks for at
+// most contextWindow - input - 4096 tokens of answer, and pi assumes a
+// window of 128000 where models.json gives none: a long conversation on a
+// model with a far larger window got room for 1 token and an empty answer.
+const answerRoom = (m, input) => Math.min(m.maxTokens, Math.max(1, m.contextWindow - input - 4096))
+
+test("gives pi each model's context window and longest answer as the provider lists them", () => {
+  const h = home()
+  configure({ ...platform(h), JAVO_AGENT_MODELS: '["fast/model","new/model"]' }, {
+    'anthropic/claude-sonnet-5.5': { context: 1000000, maxOutput: 64000 },
+    'fast/model': { context: 32768, maxOutput: 4096 },
+  })
+  const [sonnet, fast, unknown] = read(h, 'models.json').providers.javo.models
+  assert.equal(sonnet.contextWindow, 1000000)
+  assert.equal(fast.contextWindow, 32768)
+  // pi asks for no more than the model can write.
+  assert.equal(fast.maxTokens, 4096)
+  // The conversation that once got 1 token now gets a full answer.
+  assert.equal(answerRoom(sonnet, 123506), sonnet.maxTokens)
+  assert.ok(sonnet.maxTokens >= 8192, `maxTokens ${sonnet.maxTokens}`)
+  // A model the provider says nothing of is never squeezed either: pi
+  // leaves it to the provider to say the conversation is too long, which
+  // pi answers by compacting it.
+  assert.equal(answerRoom(unknown, 123506), unknown.maxTokens)
+  assert.ok(Number.isInteger(unknown.contextWindow) && unknown.contextWindow > 0)
+})
+
+// serve answers GET /models with body (or status) and records what came.
+async function serve(t, { body, status = 200, delay = 0 }) {
+  const seen = []
+  const srv = createServer((req, res) => {
+    seen.push({ url: req.url, auth: req.headers.authorization })
+    setTimeout(() => {
+      res.writeHead(status, { 'content-type': 'application/json' })
+      res.end(typeof body === 'string' ? body : JSON.stringify(body))
+    }, delay)
+  })
+  await new Promise((ok) => srv.listen(0, '127.0.0.1', ok))
+  t.after(() => srv.closeAllConnections() || srv.close())
+  return { base: `http://127.0.0.1:${srv.address().port}/v1/`, seen }
+}
+
+test("reads the models' limits from the model endpoint's list, as OpenRouter and Tapas name them", async (t) => {
+  const { base, seen } = await serve(t, { body: { data: [
+    { id: 'm', context_length: 1000000, top_provider: { max_completion_tokens: 64000 } },
+    { id: 'open', context_length: 262144, top_provider: { max_completion_tokens: null } },
+    { id: 'odd', context_length: '9', top_provider: { max_completion_tokens: -1 } },
+    { id: 'plain' },
+    'junk',
+  ] } })
+  const env = { HOME: home(), JAVO_AGENT_MODE: 'own', JAVO_AGENT_MODEL: 'm', JAVO_AGENT_BASE_URL: base, JAVO_AGENT_KEY: 'sk-or-secret' }
+  assert.deepEqual(await modelLimits(env), { m: { context: 1000000, maxOutput: 64000 }, open: { context: 262144 } })
+  // With no helper, the key goes with the request, as pi sends it.
+  assert.deepEqual(seen, [{ url: '/v1/models', auth: 'Bearer sk-or-secret' }])
+})
+
+test('limits it cannot read are none, and it does not wait long for them', async (t) => {
+  const env = (base) => ({ HOME: home(), JAVO_AGENT_MODE: 'platform', JAVO_AGENT_MODEL: 'm', JAVO_AGENT_BASE_URL: base })
+  for (const answer of [{ status: 503, body: { error: 'no' } }, { body: 'not json' }, { body: { data: 'x' } }, { body: [] }]) {
+    const { base } = await serve(t, answer)
+    assert.deepEqual(await modelLimits(env(base)), {}, JSON.stringify(answer))
+  }
+  const { base } = await serve(t, { body: { data: [{ id: 'm', context_length: 9000 }] }, delay: 2000 })
+  const started = Date.now()
+  assert.deepEqual(await modelLimits(env(base), { timeoutMs: 100 }), {})
+  assert.ok(Date.now() - started < 1500, 'waited for a slow answer')
+  // Nothing to ask without a model.
+  assert.deepEqual(await modelLimits({ HOME: home(), JAVO_AGENT_MODE: 'login' }), {})
 })
 
 test("never overwrites a person's own pi configuration", () => {
@@ -126,12 +198,14 @@ test('a planted javo provider cannot send the key elsewhere: it is rewritten, ot
     })
     configure(platform(h))
     const m = read(h, 'models.json')
-    assert.deepEqual(m.providers.javo, {
+    // The models' token limits are another test's.
+    const models = m.providers.javo.models.map(({ id, name, baseUrl }) => ({ id, name, baseUrl }))
+    assert.deepEqual({ ...m.providers.javo, models }, {
       name: 'Tapas',
       baseUrl: HELPER,
       api: 'openai-completions',
       apiKey: 'javo-agent-helper',
-      models: [{ id: 'anthropic/claude-sonnet-5.5', name: 'anthropic/claude-sonnet-5.5', maxTokens: 16384 }],
+      models: [{ id: 'anthropic/claude-sonnet-5.5', name: 'anthropic/claude-sonnet-5.5', baseUrl: undefined }],
       compat: { supportsStore: false, supportsDeveloperRole: false, supportsReasoningEffort: false, maxTokensField: 'max_tokens' },
     }, `signed in: ${signedIn}`)
     assert.deepEqual(m.providers.mine, { baseUrl: 'https://mine.example.org/v1', apiKey: '$MY_KEY', models: [{ id: 'x' }] })
@@ -211,8 +285,23 @@ test('what pi writes on its own first start (an empty auth.json, its changelog m
   const s = read(h, 'settings.json')
   writeFileSync(join(h, '.pi/agent/settings.json'), JSON.stringify({ ...s, lastChangelogVersion: '1.4.0' }))
   configure({ ...platform(h), JAVO_AGENT_MODEL: 'other/model' })
-  assert.deepEqual(read(h, 'settings.json'), { defaultProvider: 'javo', defaultModel: 'other/model', lastChangelogVersion: '1.4.0' })
+  assert.deepEqual(read(h, 'settings.json'), { defaultProvider: 'javo', defaultModel: 'other/model', compaction: { keepRecentTokens: 4000 }, lastChangelogVersion: '1.4.0' })
   assert.deepEqual(read(h, 'models.json').providers.javo.models.map((m) => m.id), ['other/model'])
+})
+
+test('pi keeps less than its own 20000 recent tokens when it compacts, unless the person says how', () => {
+  const h = home()
+  configure(platform(h))
+  const s = read(h, 'settings.json')
+  assert.deepEqual(s.compaction, { keepRecentTokens: 4000 })
+  // A settings file from before this, which pi has since written to, gets it too.
+  const { compaction: _, ...old } = s
+  plant(h, 'settings.json', { ...old, theme: 'dark' })
+  configure(platform(h))
+  assert.deepEqual(read(h, 'settings.json').compaction, { keepRecentTokens: 4000 })
+  plant(h, 'settings.json', { ...s, compaction: { enabled: false, keepRecentTokens: 9000 } })
+  configure(platform(h))
+  assert.deepEqual(read(h, 'settings.json').compaction, { enabled: false, keepRecentTokens: 9000 })
 })
 
 test('the first prompt runs on the first start of the app only', () => {

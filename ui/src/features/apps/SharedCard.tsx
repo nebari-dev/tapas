@@ -29,6 +29,7 @@ export function SharedCard({ app }: { app: SharedApp }) {
           ) : (
             title
           )}
+          <StatusIcon status={pillStatus(app.phase)} />
           <PromptLine prompt={app.agentPrompt} className="acard-sub" />
           <div className="acard-sub">
             {!app.agentPrompt && <>{template} · </>}
@@ -36,7 +37,6 @@ export function SharedCard({ app }: { app: SharedApp }) {
           </div>
           <div className="acard-sub">{sharedHow(app.via)}</div>
         </div>
-        <StatusIcon status={pillStatus(app.phase)} />
       </div>
     </>
   )

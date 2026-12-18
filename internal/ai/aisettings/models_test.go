@@ -139,6 +139,37 @@ func TestProviderModelsSayWhichTakeImages(t *testing.T) {
 	}
 }
 
+// OpenRouter's context_length and top_provider.max_completion_tokens say a
+// model's context window and longest answer; a model that says nothing, or
+// null, or a number that is no count of tokens, leaves them unknown (0).
+func TestProviderModelsSayTheirTokenLimits(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Write([]byte(`{"data":[
+			{"id":"vendor/long","context_length":1000000,"top_provider":{"context_length":1000000,"max_completion_tokens":64000}},
+			{"id":"vendor/open","context_length":262144,"top_provider":{"max_completion_tokens":null}},
+			{"id":"vendor/odd","context_length":-5,"top_provider":{"max_completion_tokens":0}},
+			{"id":"local/plain"}]}`))
+	}))
+	t.Cleanup(srv.Close)
+	c := helm()
+	c.BaseURL = srv.URL
+	l, _, _ := newLive(t, c)
+	got, err := l.ProviderModels(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	type limits struct{ context, output int }
+	want := map[string]limits{"vendor/long": {1000000, 64000}, "vendor/open": {262144, 0}, "vendor/odd": {}, "local/plain": {}}
+	if len(got) != len(want) {
+		t.Fatalf("models %+v", got)
+	}
+	for _, m := range got {
+		if w := want[m.ID]; m.Context != w.context || m.MaxOutput != w.output {
+			t.Errorf("%s: context %d, output %d; want %+v", m.ID, m.Context, m.MaxOutput, w)
+		}
+	}
+}
+
 // A provider that does not list its models is an error, not an empty list.
 func TestProviderModelsError(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {

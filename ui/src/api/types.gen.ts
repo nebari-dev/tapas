@@ -836,7 +836,7 @@ export type ConnectorInput = {
      */
     slug?: string;
     /**
-     * Tool name to read, write or off; a tool not listed is a write
+     * Tool name to read, write or off; a tool not listed is a read for an agent when its server says it only reads, and a write otherwise
      */
     toolModes?: {
         [key: string]: string;
@@ -1618,6 +1618,29 @@ export type JobRunBody = {
     cellTimeout?: string;
     retries?: number;
     timeout?: string;
+};
+
+export type JobRuns = {
+    /**
+     * The job's short name
+     */
+    job: string;
+    /**
+     * true when the range holds more times than scheduled lists
+     */
+    moreScheduled: boolean;
+    /**
+     * The runs whose time (scheduled, else started, else requested) is in the range, newest first
+     */
+    runs: Array<RunView> | null;
+    /**
+     * Set when older runs were pruned and the range starts before the oldest kept: the time of that run. Runs before it are not listed
+     */
+    runsFrom?: string;
+    /**
+     * Times its schedule runs it after now and in the range, RFC 3339 UTC, in order; none while paused
+     */
+    scheduled: Array<string> | null;
 };
 
 export type JobScheduleBody = {
@@ -2499,6 +2522,13 @@ export type RunView = {
     startTime?: string;
     title?: string;
     trigger: 'schedule' | 'manual';
+};
+
+export type RunsRangeOutputBody = {
+    /**
+     * Each of your jobs, newest first
+     */
+    items: Array<JobRuns> | null;
 };
 
 export type SavedConnector = {
@@ -7301,6 +7331,48 @@ export type ServerInfoResponses = {
 };
 
 export type ServerInfoResponse = ServerInfoResponses[keyof ServerInfoResponses];
+
+export type ListJobRunsData = {
+    body?: never;
+    path?: never;
+    query: {
+        /**
+         * Start of the range, RFC 3339
+         */
+        from: string;
+        /**
+         * End of the range, RFC 3339; after from, and at most 7 days after it
+         */
+        to: string;
+    };
+    url: '/api/job-runs';
+};
+
+export type ListJobRunsErrors = {
+    /**
+     * Unauthorized
+     */
+    401: ErrorModel;
+    /**
+     * Unprocessable Entity
+     */
+    422: ErrorModel;
+    /**
+     * Internal Server Error
+     */
+    500: ErrorModel;
+};
+
+export type ListJobRunsError = ListJobRunsErrors[keyof ListJobRunsErrors];
+
+export type ListJobRunsResponses = {
+    /**
+     * OK
+     */
+    200: RunsRangeOutputBody;
+};
+
+export type ListJobRunsResponse = ListJobRunsResponses[keyof ListJobRunsResponses];
 
 export type StartJobSampleData = {
     body?: never;

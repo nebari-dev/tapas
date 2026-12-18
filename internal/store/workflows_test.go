@@ -10,11 +10,19 @@ import (
 	"github.com/nebari-dev/javo/internal/store/storetest"
 )
 
-func publishedVersion(source string) model.WorkflowVersion {
+// publishedVersion is a version whose folder has the given content
+// digest, pushed as manifest digest manifest.
+func publishedVersion(content, manifest string) model.WorkflowVersion {
 	return model.WorkflowVersion{
-		Spec:       newJob("alice", "nightly").Spec,
-		SourceName: "nightly.ipynb",
-		Source:     []byte(source),
+		Repository: "registry.example/tapas/alice/nightly",
+		Digest:     "sha256:" + strings.Repeat(manifest, 64),
+		Template:   "jupyterlab",
+		Content: model.WorkflowContent{
+			Name: "nightly", Description: "Sums the day's sales.",
+			Manifest:      model.WorkflowManifest{Kind: model.WorkflowScript, Run: []string{"python", "sum.py"}, Triggers: []string{"schedule"}},
+			Files:         []model.WorkflowFile{{Path: "sum.py", Size: 10}},
+			ContentDigest: "sha256:" + strings.Repeat(content, 64),
+		},
 	}
 }
 
@@ -27,7 +35,7 @@ func nightlyWorkflow() model.Workflow {
 func TestPublishAddsVersionsAndKeepsEarlierOnes(t *testing.T) {
 	t.Parallel()
 	s := storetest.New(t)
-	v1, err := s.Workflows().Publish(ctx, alice, nightlyWorkflow(), publishedVersion("first"))
+	v1, err := s.Workflows().Publish(ctx, alice, nightlyWorkflow(), publishedVersion("1", "a"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -36,7 +44,7 @@ func TestPublishAddsVersionsAndKeepsEarlierOnes(t *testing.T) {
 	}
 	next := nightlyWorkflow()
 	next.Description = "Sums the day's sales by region."
-	v2, err := s.Workflows().Publish(ctx, alice, next, publishedVersion("second"))
+	v2, err := s.Workflows().Publish(ctx, alice, next, publishedVersion("2", "b"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -44,7 +52,7 @@ func TestPublishAddsVersionsAndKeepsEarlierOnes(t *testing.T) {
 		t.Fatalf("second publish = %+v, want version 2 of %s", v2, v1.WorkflowID)
 	}
 	got, err := s.Workflows().Version(ctx, v1.WorkflowID, 1)
-	if err != nil || string(got.Source) != "first" || got.Spec.Source.Path != "nightly.ipynb" {
+	if err != nil || got.Digest != publishedVersion("1", "a").Digest || got.Content.Manifest.Run[1] != "sum.py" || got.Template != "jupyterlab" {
 		t.Fatalf("version 1 after publishing 2 = %+v, %v", got, err)
 	}
 	w, err := s.Workflows().Get(ctx, v1.WorkflowID)
@@ -64,13 +72,13 @@ func TestPublishAddsVersionsAndKeepsEarlierOnes(t *testing.T) {
 func TestPublishersHaveTheirOwnWorkflows(t *testing.T) {
 	t.Parallel()
 	s := storetest.New(t)
-	a, err := s.Workflows().Publish(ctx, alice, nightlyWorkflow(), publishedVersion("alice's"))
+	a, err := s.Workflows().Publish(ctx, alice, nightlyWorkflow(), publishedVersion("1", "a"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	bobs := nightlyWorkflow()
 	bobs.Publisher = "bob"
-	b, err := s.Workflows().Publish(ctx, model.Actor{Person: "bob"}, bobs, publishedVersion("bob's"))
+	b, err := s.Workflows().Publish(ctx, model.Actor{Person: "bob"}, bobs, publishedVersion("1", "a"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -83,28 +91,44 @@ func TestPublishersHaveTheirOwnWorkflows(t *testing.T) {
 	}
 }
 
-// A version that would carry the publisher's variables or a source over
-// the limit is refused, and nothing is stored.
+// Publishing the same files as the latest version adds nothing: the
+// version would be the same.
+func TestPublishRefusesTheSameFilesAsTheLatest(t *testing.T) {
+	t.Parallel()
+	s := storetest.New(t)
+	if _, err := s.Workflows().Publish(ctx, alice, nightlyWorkflow(), publishedVersion("1", "a")); err != nil {
+		t.Fatal(err)
+	}
+	// Pushed again: the same files under another manifest digest.
+	if _, err := s.Workflows().Publish(ctx, alice, nightlyWorkflow(), publishedVersion("1", "b")); !errors.Is(err, store.ErrUnchanged) {
+		t.Fatalf("Publish of the same files = %v, want ErrUnchanged", err)
+	}
+	latest, err := s.Workflows().Latest(ctx, "alice", "nightly")
+	if err != nil || latest.Version != 1 || latest.Content.ContentDigest != publishedVersion("1", "a").Content.ContentDigest {
+		t.Fatalf("Latest = %+v, %v", latest, err)
+	}
+	if _, err := s.Workflows().Latest(ctx, "alice", "weekly"); !errors.Is(err, store.ErrNotFound) {
+		t.Fatalf("Latest of none = %v", err)
+	}
+}
+
+// A version that is not pinned to a digest in a registry, or whose
+// manifest is invalid, is refused, and nothing is stored.
 func TestPublishRefusesWhatAVersionMayNotHold(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
 		name string
 		edit func(*model.WorkflowVersion)
 	}{
-		{"plain variables", func(v *model.WorkflowVersion) { v.Spec.Env = []model.EnvVar{{Name: "REGION", Value: "eu"}} }},
-		{"an environment", func(v *model.WorkflowVersion) {
-			v.Spec.Environment = &model.Environment{Source: "nebi", ID: "e1", Digest: "d"}
-		}},
-		{"a source over the limit", func(v *model.WorkflowVersion) {
-			v.Source = []byte(strings.Repeat("x", model.MaxWorkflowSource+1))
-		}},
-		{"an invalid spec", func(v *model.WorkflowVersion) { v.Spec.Engine = "" }},
-		{"a source name with a folder", func(v *model.WorkflowVersion) { v.SourceName = "reports/nightly.ipynb" }},
+		{"a tag instead of a digest", func(v *model.WorkflowVersion) { v.Digest = "v1" }},
+		{"no repository", func(v *model.WorkflowVersion) { v.Repository = "" }},
+		{"no template", func(v *model.WorkflowVersion) { v.Template = "" }},
+		{"an invalid manifest", func(v *model.WorkflowVersion) { v.Content.Manifest.Kind = "dag" }},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			s := storetest.New(t)
-			v := publishedVersion("x")
+			v := publishedVersion("1", "a")
 			tc.edit(&v)
 			var verr *model.ValidationError
 			if _, err := s.Workflows().Publish(ctx, alice, nightlyWorkflow(), v); !errors.As(err, &verr) {

@@ -13,7 +13,7 @@ SETUP_ENVTEST_VERSION := v0.25.2
 SQLC_VERSION := 1.31.1
 ENVTEST_K8S_VERSION := 1.37.0
 
-.PHONY: generate generate-sql rbac test test-db test-postgres envtest-path db-packages openapi local test-local docs docs-serve up dev-up reload down dev-down e2e e2e-quick e2e-full e2e-ai e2e-github e2e-executors compose-up compose-down compose-e2e
+.PHONY: generate generate-sql rbac test test-db test-postgres envtest-path db-packages openapi local test-local docs docs-serve up dev-up reload down dev-down e2e e2e-quick e2e-full e2e-ai e2e-github e2e-executors e2e-person-models chat-eval compose-up compose-down compose-e2e
 
 # Deep copies for internal/model.
 generate: $(CONTROLLER_GEN)
@@ -160,6 +160,25 @@ e2e e2e-full:
 	$(E2E_ENV) JAVO_E2E_KEYCLOAK=1 $(E2E_TEST) -timeout 40m ./test/e2e/
 	$(E2E_ENV) JAVO_E2E_KEYCLOAK=1 JAVO_E2E_NAMESPACE_MODES=1 $(E2E_TEST) -timeout 15m -run TestNamespaceModes ./test/e2e/
 	$(E2E_ENV) JAVO_E2E_KEYCLOAK=1 TAPAS_E2E_NODE_ENVS=1 $(E2E_TEST) -timeout 20m -run TestNodeEnvironments ./test/e2e/
+
+# Person mode against the llm-serving pack (test/e2e/person_models_test.go):
+# one kind cluster (PM_CLUSTER, default tapas-pm) with the pack's kind-dev
+# profile and Tapas in person mode, made by scripts/test/person-models-up.sh
+# from the pack checkout PACK_DIR (default ../llm-serving-pack). Its own
+# kubeconfig and host ports; delete it with kind delete cluster --name tapas-pm.
+e2e-person-models:
+	scripts/test/person-models-up.sh
+	KUBECONFIG=$(CURDIR)/.dev/person-models.kubeconfig TAPAS_E2E_PERSON_MODELS=1 \
+	  go test -tags e2e -count=1 -v -timeout 60m -run '^TestPersonModels$$' ./test/e2e/
+
+# Measure the chat on this checkout's cluster (test/chateval): a fixed set of
+# requests sent to pi through the chat API, with what each took, how much pi
+# said and whether what was asked for runs afterwards. It calls the model the
+# signed-in person's chat uses, so a run costs what those replies cost.
+#   make chat-eval                                      every scenario once
+#   make chat-eval ARGS="-only html-page -runs 3"       see go run ./test/chateval -h
+chat-eval:
+	go run ./test/chateval $(ARGS)
 
 # The live smoke test against github.com: previews on, no hermetic Git (its DNS
 # rule would catch github.com).
