@@ -30,6 +30,7 @@ import { ChatSkeleton } from './ChatSkeleton'
 import { conversationsKey, newConversationId, noteStarted, useChatStatus, useWarmChatApp } from './queries'
 import { AttachButton, Attachments, ConnectorsChip, MemoryChip, ModelChip, VoiceButton } from './ComposerTools'
 import { pickChatModel, useModelSeesImages } from './model'
+import { setShowTiming } from './timing'
 import { outcomeOf, useCommandContext, type Outcome } from './commands'
 import { useSlashMenu } from './SlashMenu'
 import { type ComposerFiles, type SentFile, useComposerFiles, withImages } from './uploads'
@@ -305,6 +306,7 @@ export function ChatHome() {
   const command = (o: Extract<Outcome, { note: string }>) => {
     setCommandNote(o.note)
     if (o.model) pickChatModel(o.model)
+    if (o.timing !== undefined) setShowTiming(o.timing)
     if (o.newChat && id) withTransition(() => navigate('/chat'))
   }
 

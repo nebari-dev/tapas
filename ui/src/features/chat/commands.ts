@@ -1,9 +1,9 @@
 // Slash commands in the chat's composer. Typing / at the start of a message
 // opens a menu of them: the chat's own (/new and its alias /clear, /compact,
-// /model, /name, /remember) and pi's prompt templates, skills and extension
+// /model, /name, /remember, /timing) and pi's prompt templates, skills and extension
 // commands in the person's chat app (GET /api/chat/commands), which lists
-// /frames and /frame where the chat reaches Frames. /new, /clear, /model and
-// /remember run in the browser; every other command goes to the chat app as
+// /frames and /frame where the chat reaches Frames. /new, /clear, /model,
+// /remember and /timing run in the browser; every other command goes to the chat app as
 // the message, and the bridge runs /compact and /name (internal/chatbridge).
 import { useQuery } from '@tanstack/react-query'
 import { listChatCommands } from '../../api'
@@ -11,6 +11,7 @@ import { useMemories } from '../../lib/queries'
 import { useAgentStatus } from '../ai/ai'
 import { useChatModel } from './model'
 import { useChatStatus } from './queries'
+import { useShowTiming } from './timing'
 
 export interface SlashCommand {
   name: string
@@ -31,6 +32,7 @@ export const CHAT_COMMANDS: SlashCommand[] = [
   { name: 'model', description: 'Pick the model that answers', hint: '<model>', source: 'chat' },
   { name: 'name', description: 'Rename this conversation', hint: '<title>', source: 'chat' },
   { name: 'remember', description: 'Save something to your memory', hint: '<what to remember>', source: 'chat' },
+  { name: 'timing', description: 'Show or hide how long each reply took to start', source: 'chat', bare: true },
 ]
 
 /** What the chat can do now, which decides the commands it lists and how they run. */
@@ -41,6 +43,8 @@ export interface CommandContext {
   models: string[]
   /** Memory is on for the person: /remember saves to it. */
   memory: boolean
+  /** Replies say how long they took to start (/timing), in this browser. */
+  timing: boolean
 }
 
 /** The chat's own commands that apply in ctx. */
@@ -86,7 +90,7 @@ export type Outcome =
   /** The text goes to the chat app as the message. */
   | { send: string }
   /** It runs here. note says what happened; keep leaves the text in the composer to fix. */
-  | { note: string; keep?: boolean; newChat?: boolean; model?: string }
+  | { note: string; keep?: boolean; newChat?: boolean; model?: string; timing?: boolean }
 
 /** What sending text does in ctx. Any text that is not one of the chat's own commands is sent as it is. */
 export function outcomeOf(text: string, ctx: CommandContext): Outcome {
@@ -112,6 +116,13 @@ export function outcomeOf(text: string, ctx: CommandContext): Outcome {
       if (!args) return { note: 'Write what to remember after /remember.', keep: true }
       // The gateway saves a message that starts so (internal/ai/agentproxy).
       return { send: `remember: ${args}` }
+    case 'timing': {
+      const on = args === '' ? !ctx.timing : args.toLowerCase() === 'on' ? true : args.toLowerCase() === 'off' ? false : undefined
+      if (on === undefined) return { note: 'Type /timing, /timing on or /timing off.', keep: true }
+      return on
+        ? { note: 'Each reply now says how long it took to start, under it. Type /timing again to hide it.', timing: true }
+        : { note: 'Replies no longer say how long they took to start.', timing: false }
+    }
     case 'compact':
       if (!ctx.open) return { note: 'There is no conversation to compact yet.', keep: true }
       return { send: text }
@@ -142,7 +153,8 @@ export function useCommandContext(open: boolean): CommandContext {
   const models = useChatModel().choices
   const mode = useAgentStatus().data?.mode
   const memories = useMemories()
-  return { open, models, memory: mode === 'platform' && memories.data !== undefined }
+  const timing = useShowTiming()
+  return { open, models, memory: mode === 'platform' && memories.data !== undefined, timing }
 }
 
 /** Every command the menu offers in ctx: the chat's own first, then pi's, each name once. */

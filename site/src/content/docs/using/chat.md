@@ -27,6 +27,7 @@ Type `/` at the start of a message to see the commands you can run. The list nar
 - `/name <title>` renames the conversation. The sidebar and the header show the new title.
 - `/model <model>` picks the model that answers from your next message, where your admin allows more than one. After `/model` and a space, the list shows the models.
 - `/remember <what>` saves something to your memory, as a message that starts with `remember:` does, where memory is on.
+- `/timing` shows, under each reply you get from then on, how long it took to start: finding your chat app, starting or reaching pi, setting the model and connectors, pi taking the message, and the model's first output. Type it again to hide it, or use `/timing on` and `/timing off`. It is off by default, this browser keeps your choice, and reopened conversations do not have it.
 - `/frames` lists the Frames you may read, and `/frame <name>` reads one into the conversation, so pi keeps it in mind. Both are there only where Frames is on. To create or change a Frame, ask pi in plain words: the change waits for your approval.
 
 The list also has pi's own commands in your chat app: prompt templates you saved in `~/.pi/agent/prompts`, skills, and commands of pi extensions. A command that has no reply, such as `/compact` or `/name`, shows a short note of what it did. A reopened conversation shows each command as you typed it.

@@ -1,9 +1,36 @@
-// How long a reply took to start, step by step, for platform admins: the
-// chat app's steps and the gateway's come on the reply's finish
-// (metadata.timing, docs/architecture/contracts.md), and the browser adds
-// what it saw, from pressing Send. Only replies written while the page is
-// open have it: a saved reply does not keep it.
+// How long a reply took to start, step by step: the chat app's steps and
+// the gateway's come on the reply's finish (metadata.timing,
+// docs/architecture/contracts.md), and the browser adds what it saw, from
+// pressing Send. Only replies written while the page is open have it: a
+// saved reply does not keep it. It shows only once /timing turns it on,
+// which this browser keeps.
+import { useSyncExternalStore } from 'react'
 import type { UIMessage } from 'ai'
+import { readStored, writeStored } from '../../lib/storage'
+
+const KEY = 'tapas-chat-timing'
+
+let shown = readStored(KEY) === 'on'
+const watchers = new Set<() => void>()
+
+function watch(fn: () => void) {
+  watchers.add(fn)
+  return () => {
+    watchers.delete(fn)
+  }
+}
+
+/** Show or hide the timing under replies (/timing), in this browser. */
+export function setShowTiming(on: boolean) {
+  shown = on
+  writeStored(KEY, on ? 'on' : 'off')
+  for (const fn of watchers) fn()
+}
+
+/** Whether replies say how long they took to start. Off until /timing turns it on. */
+export function useShowTiming(): boolean {
+  return useSyncExternalStore(watch, () => shown)
+}
 
 /** The steps the chat app and the gateway measured, in milliseconds. */
 export interface ReplyTiming {

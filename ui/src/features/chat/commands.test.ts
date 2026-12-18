@@ -1,15 +1,15 @@
 import { describe, expect, it } from 'vitest'
 import { allCommands, CHAT_COMMANDS, chatCommands, matchCommands, matchModels, menuQuery, outcomeOf, type CommandContext, type SlashCommand } from './commands'
 
-const full: CommandContext = { open: true, models: ['anthropic/claude-sonnet', 'openai/gpt-5'], memory: true }
-const bare: CommandContext = { open: false, models: ['one/model'], memory: false }
+const full: CommandContext = { open: true, models: ['anthropic/claude-sonnet', 'openai/gpt-5'], memory: true, timing: false }
+const bare: CommandContext = { open: false, models: ['one/model'], memory: false, timing: false }
 const names = (cs: SlashCommand[]) => cs.map((c) => c.name)
 
 describe('the commands the menu lists', () => {
   it("lists the chat's own that apply now", () => {
-    expect(names(chatCommands(full))).toEqual(['new', 'clear', 'compact', 'model', 'name', 'remember'])
+    expect(names(chatCommands(full))).toEqual(['new', 'clear', 'compact', 'model', 'name', 'remember', 'timing'])
     // No conversation, one model, memory off.
-    expect(names(chatCommands(bare))).toEqual(['new', 'clear'])
+    expect(names(chatCommands(bare))).toEqual(['new', 'clear', 'timing'])
   })
 
   it("adds pi's after them, never a name the chat has or a javo- command", () => {
@@ -23,7 +23,7 @@ describe('the commands the menu lists', () => {
 
   it('finds /clear by what is typed, names that start with it first', () => {
     expect(names(matchCommands(CHAT_COMMANDS, 'cl'))).toEqual(['clear'])
-    expect(names(matchCommands(CHAT_COMMANDS, 'm'))).toEqual(['model', 'compact', 'name', 'remember'])
+    expect(names(matchCommands(CHAT_COMMANDS, 'm'))).toEqual(['model', 'compact', 'name', 'remember', 'timing'])
     expect(names(matchCommands(CHAT_COMMANDS, ''))).toEqual(names(CHAT_COMMANDS))
   })
 
@@ -80,5 +80,15 @@ describe('what sending a command does', () => {
     expect(outcomeOf('/frame Roadmap', full)).toEqual({ send: '/frame Roadmap' })
     expect(outcomeOf('/usr/bin is missing', full)).toEqual({ send: '/usr/bin is missing' })
     expect(outcomeOf('hello', full)).toEqual({ send: 'hello' })
+  })
+})
+
+describe('/timing', () => {
+  it('turns the timing under replies on and off, in this browser', () => {
+    expect(outcomeOf('/timing', full)).toEqual({ note: 'Each reply now says how long it took to start, under it. Type /timing again to hide it.', timing: true })
+    expect(outcomeOf('/timing', { ...full, timing: true })).toEqual({ note: 'Replies no longer say how long they took to start.', timing: false })
+    expect(outcomeOf('/timing on', { ...full, timing: true })).toMatchObject({ timing: true })
+    expect(outcomeOf('/TIMING off', full)).toMatchObject({ timing: false })
+    expect(outcomeOf('/timing later', full)).toEqual({ note: 'Type /timing, /timing on or /timing off.', keep: true })
   })
 })

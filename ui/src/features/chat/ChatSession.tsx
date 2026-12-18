@@ -21,7 +21,7 @@ import { useLinkSafety } from '../../components/LinkSafety'
 import { ModelLabel } from '../../components/ModelLogo'
 import { More } from '../../components/More'
 import { ApiError, problemText } from '../../lib/http'
-import { keys, useMe } from '../../lib/queries'
+import { keys } from '../../lib/queries'
 import { StartSteps } from '../apps/AppDetail'
 import { ChatSkeleton } from './ChatSkeleton'
 import { tapasCode } from './highlight'
@@ -34,7 +34,7 @@ import { type ProviderFailure, providerFailure } from './providerError'
 import { Reason, reasonOf, useChatApp, useListedTitle, useModelLimit } from './queries'
 import { ChatHeader } from './ChatHeader'
 import { setChatTitle, titleOf } from './shell'
-import { type SeenTiming, hasOutput, timingOf, timingSteps } from './timing'
+import { type SeenTiming, hasOutput, timingOf, timingSteps, useShowTiming } from './timing'
 import { ToolNotice, markOf } from './ToolCall'
 import { ReplyApps, useReplyApps, withoutLinks } from './ReplyApps'
 import { type WorkPart, WorkSteps, isStep } from './WorkSteps'
@@ -315,7 +315,7 @@ export function Parts({
 /**
  * How long a reply took to start, step by step, under it: closed until
  * asked. Only for a reply that has a timing (one written while the page is
- * open), and only platform admins see it.
+ * open), and only once /timing turns it on.
  */
 function TimingNote({ message, seen }: { message: UIMessage; seen: SeenTiming | undefined }) {
   const timing = timingOf(message)
@@ -509,8 +509,8 @@ export default function ChatSession({ id, first, onControls }: Props) {
     seen.current.set(reply.id, got)
     if (status === 'ready' || status === 'error') sentAt.current = undefined
   }, [messages, status])
-  // Platform admins see how long each reply took to start.
-  const admin = !!useMe().data?.roles?.includes('platform-admin')
+  // Replies say how long they took to start once /timing turns it on.
+  const showTiming = useShowTiming()
 
   const failed = app.state.phase === 'failed'
   const streaming = status === 'submitted' || status === 'streaming'
@@ -623,7 +623,7 @@ export default function ChatSession({ id, first, onControls }: Props) {
                   <MessageContent>
                     <Parts message={m} streaming={(streaming || awaited) && m === last} newest={m === last} links={links} onFollowUp={controls.current.send} />
                   </MessageContent>
-                  {admin && m.role === 'assistant' && !(streaming && m === last) && <TimingNote message={m} seen={seen.current.get(m.id)} />}
+                  {showTiming && m.role === 'assistant' && !(streaming && m === last) && <TimingNote message={m} seen={seen.current.get(m.id)} />}
                   {said && <MemoryNote said={said} live={!saved.current.has(m.id)} replied={!(m === lastAsked && (streaming || m.id.startsWith('pending-')))} />}
                 </Message>
               )
