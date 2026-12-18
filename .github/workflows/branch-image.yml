@@ -147,6 +147,20 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ github.token }}
 
+      # Every stage but the javo binaries (the Dockerfile's base), while javo
+      # compiles: the build below then finds them in this builder and only
+      # adds javo. Its layers are kept in the Actions cache: main writes
+      # them, every branch reads main's (test/workflows). javo's own layer,
+      # new with every commit, is not cached: no later build could use it.
+      - name: Build the image but javo
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          target: base
+          platforms: linux/amd64
+          cache-from: type=gha,scope=branch-image
+          cache-to: ${{ github.ref == 'refs/heads/main' && 'type=gha,mode=max,scope=branch-image,ignore-error=true' || '' }}
+
       - name: Wait for javo
         run: scripts/build/background.sh wait javo
 
@@ -173,10 +187,6 @@ jobs:
           tags: |
             ${{ env.IMAGE }}:${{ steps.tags.outputs.commit }}
             ${{ env.IMAGE }}:${{ steps.tags.outputs.branch }}
-          # Layers of every stage kept in the Actions cache: main writes
-          # them, every branch reads main's (test/workflows).
-          cache-from: type=gha,scope=branch-image
-          cache-to: ${{ github.ref == 'refs/heads/main' && 'type=gha,mode=max,scope=branch-image,ignore-error=true' || '' }}
 
       - name: Install helm
         run: |
