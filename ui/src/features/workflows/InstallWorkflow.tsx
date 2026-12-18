@@ -208,7 +208,7 @@ export function InstallWorkflow() {
             ) : (
               <>
                 <div className="jc">
-                  <ConnectorGrant calls={grant.calls} rules={grant.rules} examples={[]} />
+                  <ConnectorGrant calls={grant.calls} rules={grant.rules} examples={grant.examples} />
                 </div>
                 <p className="tight muted">Your copy makes none of these calls until a plan for them is approved, as for any workflow of yours.</p>
                 <MissingAccounts access={v.workflow.access} />

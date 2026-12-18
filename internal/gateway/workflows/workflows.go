@@ -15,11 +15,13 @@ import (
 	"io"
 	"io/fs"
 	"net/http"
+	"sync"
 
 	"github.com/danielgtaylor/huma/v2"
 
 	"github.com/nebari-dev/javo/internal/authz"
 	"github.com/nebari-dev/javo/internal/config"
+	"github.com/nebari-dev/javo/internal/connectors/policy"
 	"github.com/nebari-dev/javo/internal/gateway/authn"
 	"github.com/nebari-dev/javo/internal/gateway/jobs"
 	"github.com/nebari-dev/javo/internal/gateway/problem"
@@ -64,9 +66,16 @@ type API struct {
 	// Connectors names the connectors a workflow's calls go to; nil
 	// leaves them unnamed.
 	Connectors Connectors
+	// JobPolicy words a workflow's job rules in Tapas's words and makes
+	// their examples; nil leaves rules unworded, with a problem saying so.
+	JobPolicy policy.JobChecker
 	// Jobs makes the installed copies, with the jobs routes' checks.
 	Jobs *jobs.API
 	Options
+
+	// archives holds a slot per bundle being pulled (slots).
+	slotsOnce sync.Once
+	archives  chan struct{}
 }
 
 // Register adds the workflow routes.

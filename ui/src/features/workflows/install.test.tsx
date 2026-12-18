@@ -73,6 +73,23 @@ describe('Installing a shared workflow', () => {
     await waitFor(() => expect(assign).toHaveBeenCalledWith('https://accounts.example.com/authorize'))
   })
 
+  it("shows each rule in Tapas's words, with the examples Tapas made up, and a rule it could not word by its template", async () => {
+    const access = mailerV2.workflow.access
+    const unworded = { template: 'repo-in-orgs', tool: 'gmail__send_message', params: { orgs: ['Only to you'] }, problem: 'This install has no connector for gmail__send_message.' }
+    base({
+      'GET /api/workflows/w-1/versions/2': {
+        body: { ...mailerV2, files: textFiles, workflow: { ...mailerV2.workflow, access: { ...access, rules: [...(access.rules ?? []), unworded] } } },
+      },
+    })
+    renderApp('/workflows/shared/w-1')
+    const region = await screen.findByRole('region', { name: 'Connector calls it needs' })
+    expect(within(region).getByText('Mail goes only to you')).toBeTruthy()
+    expect(within(region).getByText('Mail to someone else')).toBeTruthy()
+    expect(within(region).getByText(/no connector for gmail__send_message/)).toBeTruthy()
+    // The publisher's parameters never stand in for a rule's words.
+    expect(within(region).queryByText('Only to you')).toBeNull()
+  })
+
   it('takes the inputs and the installer\'s own schedule, then opens the paused copy', async () => {
     const api = base({
       'POST /api/workflows/w-1/install': { status: 201, body: { job: installedJob } },

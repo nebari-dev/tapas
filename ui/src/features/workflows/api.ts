@@ -25,7 +25,7 @@ import {
   type WorkflowTrigger,
   type WorkflowView,
 } from '../../api'
-import type { GrantCall, GrantRule } from '../approvals/JobConnectorsPlan'
+import type { GrantCall, GrantExample, GrantRule } from '../approvals/JobConnectorsPlan'
 
 export type { AccessView, Changes, FileView, InstallInputBody, Preview, PreviewFile, Published, VersionDetail, VersionView, WorkflowDetail, WorkflowInput, WorkflowTrigger, WorkflowView }
 
@@ -59,14 +59,25 @@ export function list<T>(items: T[] | null | undefined): T[] {
 
 /**
  * A version's access list in the shape the job-connectors plan card shows.
- * A call with no known mode counts as a write. A rule is shown as its
- * template and parameters: the API sends no words for it, and words the
- * publisher wrote would be theirs, not Tapas's.
+ * A call with no known mode counts as a write. A rule's title and
+ * description are Tapas's words for its template and parameters, as the
+ * server worded them; a rule it could not word shows its template, with
+ * Tapas's reason, never words of the publisher's. The examples are the
+ * calls Tapas made up for the rules.
  */
-export function grantOf(access: Pick<AccessView, 'calls' | 'rules'>): { calls: GrantCall[]; rules: GrantRule[] } {
+export function grantOf(access: Pick<AccessView, 'calls' | 'rules'> & Partial<Pick<AccessView, 'examples'>>): {
+  calls: GrantCall[]
+  rules: GrantRule[]
+  examples: GrantExample[]
+} {
   return {
     calls: list(access.calls).map((c) => ({ tool: c.tool, mode: c.mode === 'read' ? 'read' : 'write', connectorName: c.connectorName })),
-    rules: list(access.rules).map((r) => ({ title: r.template, description: JSON.stringify(r.params ?? {}), template: r.template, tool: r.tool })),
+    rules: list(access.rules).map((r) =>
+      r.title
+        ? { title: r.title, description: r.description ?? '', template: r.template, tool: r.tool }
+        : { title: r.template, description: r.problem ?? '', template: r.template, tool: r.tool },
+    ),
+    examples: list(access.examples).map((e) => ({ title: e.title, tool: e.tool, arguments: e.arguments, expect: e.expect })),
   }
 }
 

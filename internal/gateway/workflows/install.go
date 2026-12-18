@@ -20,9 +20,15 @@ import (
 	"github.com/nebari-dev/javo/internal/reasons"
 )
 
-// archiveSlots bounds the installs and moves pulling a bundle at once, in
-// this gateway: another is 503 until one ends.
-var archiveSlots = make(chan struct{}, 4)
+// archiveSlots is how many installs and moves may pull a bundle at once,
+// in this gateway: another is 503 until one ends.
+const archiveSlots = 4
+
+// slots is the API's archive slots, made on first use.
+func (a *API) slots() chan struct{} {
+	a.slotsOnce.Do(func() { a.archives = make(chan struct{}, archiveSlots) })
+	return a.archives
+}
 
 // InstallsFolder is the folder of a home that installed workflows go to,
 // one folder per workflow and version: Workflows/<name>/v<N>.
@@ -63,14 +69,15 @@ type ScheduleBody struct {
 }
 
 type installInput struct {
-	ID string `path:"id" maxLength:"64"`
+	ID string `path:"id" pattern:"^[A-Za-z0-9-]{1,64}$" doc:"The workflow's id"`
 	// A pointer makes the body optional.
 	Body *struct {
 		Version     int64             `json:"version,omitempty" minimum:"1" doc:"The version to install; default the newest"`
 		DisplayName string            `json:"displayName,omitempty" maxLength:"100" doc:"Your copy's name; default the workflow's"`
 		Template    string            `json:"template,omitempty" maxLength:"253" doc:"The template your copy runs on; default one you may use that runs workflows"`
 		Schedule    *ScheduleBody     `json:"schedule,omitempty" doc:"When your copy runs, your choice (the publisher's is a suggestion); null or absent runs it only when you ask. It starts paused."`
-		Inputs      map[string]string `json:"inputs,omitempty" maxProperties:"32" doc:"Values of the workflow's inputs, by name; one left out keeps the workflow's default"`
+		Inputs      map[string]string `json:"inputs,omitempty" maxProperties:"32" doc:"Values of the workflow's inputs, by name; one left out keeps the workflow's default, and one without a default must be given"`
+		Digest      string            `json:"digest,omitempty" maxLength:"128" doc:"The digest of the version you reviewed; a version with another is refused (409)"`
 	}
 }
 
@@ -123,6 +130,7 @@ func (a *API) install(ctx context.Context, in *installInput) (*struct{ Body Inst
 	version, display, template := w.Latest, w.Name, ""
 	var schedule *model.JobSchedule
 	var inputs map[string]string
+	digest := ""
 	if b := in.Body; b != nil {
 		if b.Version != 0 {
 			version = b.Version
@@ -133,17 +141,20 @@ func (a *API) install(ctx context.Context, in *installInput) (*struct{ Body Inst
 		if b.Schedule != nil {
 			schedule = &model.JobSchedule{Cron: b.Schedule.Cron, TimeZone: b.Schedule.TimeZone}
 		}
-		template, inputs = b.Template, b.Inputs
+		template, inputs, digest = b.Template, b.Inputs, b.Digest
 	}
 	v, err := a.versionOf(ctx, w.ID, version)
 	if err != nil {
+		return nil, err
+	}
+	if err := pinned(v, digest); err != nil {
 		return nil, err
 	}
 	bun, err := a.read(ctx, v)
 	if err != nil {
 		return nil, err
 	}
-	params, err := withInputs(bun.spec, inputs)
+	params, err := withInputs(bun.spec.Parameters(), inputs)
 	if err != nil {
 		return nil, err
 	}
@@ -170,8 +181,7 @@ func (a *API) install(ctx context.Context, in *installInput) (*struct{ Body Inst
 // the installer's value when they gave one; a value for an input the
 // workflow does not have is refused. Values are checked against their
 // types with the job.
-func withInputs(spec model.WorkflowSpec, values map[string]string) ([]model.JobParameter, error) {
-	params := spec.Parameters()
+func withInputs(params []model.JobParameter, values map[string]string) ([]model.JobParameter, error) {
 	for name, value := range values {
 		i := -1
 		for j, p := range params {
@@ -184,7 +194,22 @@ func withInputs(spec model.WorkflowSpec, values map[string]string) ([]model.JobP
 		}
 		params[i].Default = value
 	}
+	// An input workflow.yaml gives no default is one the person must fill.
+	for _, p := range params {
+		if p.Default == "" {
+			return nil, problem.FieldError("inputs."+p.Name, reasons.MsgWorkflowInputRequired, p.Name)
+		}
+	}
 	return params, nil
+}
+
+// pinned refuses a version other than the one the person reviewed, when
+// they name its digest.
+func pinned(v model.WorkflowVersion, digest string) error {
+	if digest != "" && digest != v.Digest {
+		return problem.New(http.StatusConflict, reasons.Msg(reasons.MsgWorkflowDigestChanged))
+	}
+	return nil
 }
 
 // unpack writes the bundle's files, as the registry serves them and each
@@ -195,8 +220,8 @@ func (a *API) unpack(ctx context.Context, person, dir string, b bundle) error {
 	// Each archive holds up to a bundle's size on the gateway's disk
 	// while it is checked: a few at once, for everyone.
 	select {
-	case archiveSlots <- struct{}{}:
-		defer func() { <-archiveSlots }()
+	case a.slots() <- struct{}{}:
+		defer func() { <-a.slots() }()
 	default:
 		return busy()
 	}

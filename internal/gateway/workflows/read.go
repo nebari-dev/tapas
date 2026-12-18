@@ -12,6 +12,8 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 
 	"github.com/nebari-dev/javo/internal/connectors"
+	"github.com/nebari-dev/javo/internal/connectors/policy"
+	"github.com/nebari-dev/javo/internal/gateway/authn"
 	"github.com/nebari-dev/javo/internal/gateway/problem"
 	"github.com/nebari-dev/javo/internal/model"
 	"github.com/nebari-dev/javo/internal/reasons"
@@ -65,13 +67,29 @@ type CallView struct {
 type RuleView struct {
 	Template string          `json:"template"`
 	Tool     string          `json:"tool" doc:"The call it guards"`
-	Params   json.RawMessage `json:"params"`
+	Params   json.RawMessage `json:"params" doc:"The publisher's parameters, as data"`
+	// Title and Description are Tapas's words for the template and its
+	// parameters, as a job-connectors plan shows them; never text from
+	// workflow.yaml.
+	Title       string `json:"title,omitempty" doc:"Tapas's words for the rule; empty when it cannot be worded here (see problem)"`
+	Description string `json:"description,omitempty"`
+	Problem     string `json:"problem,omitempty" doc:"Why Tapas cannot word or check this rule on this install"`
+}
+
+// ExampleView is a call Tapas made up to show what the rules decide.
+type ExampleView struct {
+	Title     string          `json:"title"`
+	Tool      string          `json:"tool"`
+	Arguments json.RawMessage `json:"arguments"`
+	Calls     int             `json:"calls"`
+	Expect    string          `json:"expect" enum:"allowed,denied"`
 }
 
 // AccessView is the connector calls and job rules a workflow asks for.
 type AccessView struct {
-	Calls []CallView `json:"calls"`
-	Rules []RuleView `json:"rules"`
+	Calls    []CallView    `json:"calls"`
+	Rules    []RuleView    `json:"rules"`
+	Examples []ExampleView `json:"examples" doc:"Calls Tapas made up for the rules, for the person reading"`
 }
 
 // SpecView is what workflow.yaml says: the pixi task a run starts, the
@@ -109,16 +127,16 @@ type Changes struct {
 }
 
 type idInput struct {
-	ID string `path:"id" maxLength:"64"`
+	ID string `path:"id" pattern:"^[A-Za-z0-9-]{1,64}$" doc:"The workflow's id"`
 }
 
 type versionInput struct {
-	ID      string `path:"id" maxLength:"64"`
+	ID      string `path:"id" pattern:"^[A-Za-z0-9-]{1,64}$" doc:"The workflow's id"`
 	Version int64  `path:"version" minimum:"1"`
 }
 
 type changesInput struct {
-	ID      string `path:"id" maxLength:"64"`
+	ID      string `path:"id" pattern:"^[A-Za-z0-9-]{1,64}$" doc:"The workflow's id"`
 	Version int64  `path:"version" minimum:"1"`
 	From    int64  `query:"from" minimum:"1" required:"true" doc:"The version to compare with"`
 }
@@ -359,23 +377,64 @@ func (a *API) specView(ctx context.Context, s model.WorkflowSpec) SpecView {
 // accessView names each call's connector and mode as this install has
 // them; a connector it lacks is left unnamed.
 func (a *API) accessView(ctx context.Context, acc model.WorkflowAccess) AccessView {
-	out := AccessView{Calls: []CallView{}, Rules: []RuleView{}}
+	out := AccessView{Calls: []CallView{}, Rules: []RuleView{}, Examples: []ExampleView{}}
+	catalog := map[string]string{} // call -> the stored connector's catalogue id
 	for _, call := range acc.Calls {
 		slug, tool, _ := strings.Cut(call, "__")
 		cv := CallView{Connector: slug, Tool: call}
 		if a.Connectors != nil {
 			if c, err := a.Connectors.BySlug(ctx, slug); err == nil {
 				cv.ConnectorName, cv.Mode = c.Name, string(connectors.ModeOf(c.ToolModes, tool))
+				catalog[call] = c.CatalogID
 			}
 		}
 		out.Calls = append(out.Calls, cv)
 	}
+	var uses []policy.JobRuleUse
 	for _, r := range acc.Rules {
 		var p struct {
 			Tool string `json:"tool"`
 		}
 		_ = json.Unmarshal(r.Params, &p)
-		out.Rules = append(out.Rules, RuleView{Template: r.Template, Tool: p.Tool, Params: r.Params})
+		rv := RuleView{Template: r.Template, Tool: p.Tool, Params: r.Params}
+		rv.Title, rv.Description, rv.Problem = a.wordRule(ctx, r, p.Tool, catalog)
+		out.Rules = append(out.Rules, rv)
+		uses = append(uses, policy.JobRuleUse{Template: r.Template, Params: r.Params})
+	}
+	if len(uses) > 0 && a.JobPolicy != nil {
+		if exs, err := a.JobPolicy.Derive(ctx, uses, authn.User(ctx).Email); err == nil {
+			for _, ex := range exs {
+				expect := "allowed"
+				if ex.Denied {
+					expect = "denied"
+				}
+				out.Examples = append(out.Examples, ExampleView{Title: ex.Title, Tool: ex.Tool, Arguments: ex.Arguments, Calls: ex.Calls, Expect: expect})
+			}
+		}
 	}
 	return out
+}
+
+// wordRule is Tapas's title and description of the rule r, worded by the
+// job rules from its template and parameters as a job-connectors plan
+// words it, or why it cannot be: no job rules here, a connector this
+// install lacks, or a rule the template refuses. The tool's arguments are
+// checked against the template when the plan is proposed, not here.
+func (a *API) wordRule(ctx context.Context, r model.WorkflowRule, tool string, catalog map[string]string) (title, description, problem string) {
+	if a.JobPolicy == nil {
+		return "", "", reasons.Msg(reasons.MsgWorkflowRulesOff)
+	}
+	cat, ok := catalog[tool]
+	if !ok {
+		return "", "", reasons.Msg(reasons.MsgWorkflowRuleConnectorMissing, tool)
+	}
+	rules, err := a.JobPolicy.Describe(ctx, []policy.JobRuleUse{{Template: r.Template, Params: r.Params}},
+		[]policy.UsedTool{{Catalog: cat, Tool: tool, Schema: json.RawMessage(`{"type":"object"}`)}})
+	if err != nil || len(rules) != 1 {
+		if err == nil {
+			err = errors.New("the job rules worded no rule")
+		}
+		return "", "", err.Error()
+	}
+	return rules[0].Title, rules[0].Description, ""
 }

@@ -501,6 +501,9 @@ func NewServer(cfg Config) *Server {
 	if cfg.Connectors != nil {
 		wf.Connectors = cfg.Connectors
 	}
+	if cfg.JobPolicy != nil {
+		wf.JobPolicy = cfg.JobPolicy
+	}
 	wf.Register(api)
 
 	if cfg.CodeHosts != nil {

@@ -263,6 +263,16 @@
               "null"
             ]
           },
+          "examples": {
+            "description": "Calls Tapas made up for the rules, for the person reading",
+            "items": {
+              "$ref": "#/components/schemas/ExampleView"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
           "rules": {
             "items": {
               "$ref": "#/components/schemas/RuleView"
@@ -275,7 +285,8 @@
         },
         "required": [
           "calls",
-          "rules"
+          "rules",
+          "examples"
         ],
         "type": "object"
       },
@@ -3172,6 +3183,37 @@
         ],
         "type": "object"
       },
+      "ExampleView": {
+        "additionalProperties": false,
+        "properties": {
+          "arguments": {},
+          "calls": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "expect": {
+            "enum": [
+              "allowed",
+              "denied"
+            ],
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "tool": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "title",
+          "tool",
+          "arguments",
+          "calls",
+          "expect"
+        ],
+        "type": "object"
+      },
       "ExplainInputBody": {
         "additionalProperties": false,
         "properties": {
@@ -3702,6 +3744,11 @@
       "InstallInputBody": {
         "additionalProperties": false,
         "properties": {
+          "digest": {
+            "description": "The digest of the version you reviewed; a version with another is refused (409)",
+            "maxLength": 128,
+            "type": "string"
+          },
           "displayName": {
             "description": "Your copy's name; default the workflow's",
             "maxLength": 100,
@@ -3711,7 +3758,7 @@
             "additionalProperties": {
               "type": "string"
             },
-            "description": "Values of the workflow's inputs, by name; one left out keeps the workflow's default",
+            "description": "Values of the workflow's inputs, by name; one left out keeps the workflow's default, and one without a default must be given",
             "maxProperties": 32,
             "type": "object"
           },
@@ -4900,6 +4947,19 @@
       "MoveInputBody": {
         "additionalProperties": false,
         "properties": {
+          "digest": {
+            "description": "The digest of the version you reviewed; a version with another is refused (409)",
+            "maxLength": 128,
+            "type": "string"
+          },
+          "inputs": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Values for the version's inputs, by name, such as the ones it adds; one left out keeps your value, else the version's default",
+            "maxProperties": 32,
+            "type": "object"
+          },
           "version": {
             "description": "The version to run from now on, newer or older",
             "format": "int64",
@@ -6226,6 +6286,11 @@
             "description": "The plan of the preview you reviewed (publish-preview): only exactly those files go out, else 409",
             "maxLength": 128,
             "type": "string"
+          },
+          "tag": {
+            "description": "The tag of the preview you reviewed: a folder whose files now make another tag is refused (409)",
+            "maxLength": 64,
+            "type": "string"
           }
         },
         "type": "object"
@@ -6247,6 +6312,11 @@
           "plan": {
             "description": "The plan of the preview you reviewed (publish-preview): only exactly those files go out, else 409",
             "maxLength": 128,
+            "type": "string"
+          },
+          "tag": {
+            "description": "The tag of the preview you reviewed: a folder whose files now make another tag is refused (409)",
+            "maxLength": 64,
             "type": "string"
           }
         },
@@ -6532,8 +6602,21 @@
       "RuleView": {
         "additionalProperties": false,
         "properties": {
-          "params": {},
+          "description": {
+            "type": "string"
+          },
+          "params": {
+            "description": "The publisher's parameters, as data"
+          },
+          "problem": {
+            "description": "Why Tapas cannot word or check this rule on this install",
+            "type": "string"
+          },
           "template": {
+            "type": "string"
+          },
+          "title": {
+            "description": "Tapas's words for the rule; empty when it cannot be worded here (see problem)",
             "type": "string"
           },
           "tool": {
@@ -17779,7 +17862,7 @@
     },
     "/api/jobs/{name}/workflow-version": {
       "put": {
-        "description": "The version's files go to their own folder, Workflows/\u003cname\u003e/v\u003cN\u003e/ (a folder already there is kept as it is), and from the next run on the job runs that version's task there. Its name, schedule, size, plain variables and input values stay; an input the version adds gets its default. Its secrets and any connector calls approved for it are removed, so you give the new code its credentials again. Read what changes first: GET /api/workflows/{id}/versions/{version}/changes?from=\u003ccurrent\u003e.",
+        "description": "The version's files go to a folder of their own, Workflows/\u003cname\u003e/v\u003cN\u003e/ or, when that is taken, v\u003cN\u003e-\u003ctag digits\u003e (never one already there), and from the next run on the job runs that version's task there. Its name, schedule, size, plain variables and input values stay; an input the version adds gets the value in inputs, else its default (one without a default must be given). digest pins the version you reviewed. Its secrets and any connector calls approved for it are removed, so you give the new code its credentials again. Read what changes first: GET /api/workflows/{id}/versions/{version}/changes?from=\u003ccurrent\u003e.",
         "operationId": "setJobWorkflowVersion",
         "parameters": [
           {
@@ -20231,11 +20314,13 @@
         "operationId": "deleteWorkflow",
         "parameters": [
           {
+            "description": "The workflow's id",
             "in": "path",
             "name": "id",
             "required": true,
             "schema": {
-              "maxLength": 64,
+              "description": "The workflow's id",
+              "pattern": "^[A-Za-z0-9-]{1,64}$",
               "type": "string"
             }
           }
@@ -20309,11 +20394,13 @@
         "operationId": "getWorkflow",
         "parameters": [
           {
+            "description": "The workflow's id",
             "in": "path",
             "name": "id",
             "required": true,
             "schema": {
-              "maxLength": 64,
+              "description": "The workflow's id",
+              "pattern": "^[A-Za-z0-9-]{1,64}$",
               "type": "string"
             }
           }
@@ -20412,11 +20499,13 @@
         "operationId": "installWorkflow",
         "parameters": [
           {
+            "description": "The workflow's id",
             "in": "path",
             "name": "id",
             "required": true,
             "schema": {
-              "maxLength": 64,
+              "description": "The workflow's id",
+              "pattern": "^[A-Za-z0-9-]{1,64}$",
               "type": "string"
             }
           }
@@ -20539,11 +20628,13 @@
         "operationId": "getWorkflowVersion",
         "parameters": [
           {
+            "description": "The workflow's id",
             "in": "path",
             "name": "id",
             "required": true,
             "schema": {
-              "maxLength": 64,
+              "description": "The workflow's id",
+              "pattern": "^[A-Za-z0-9-]{1,64}$",
               "type": "string"
             }
           },
@@ -20651,11 +20742,13 @@
         "operationId": "getWorkflowChanges",
         "parameters": [
           {
+            "description": "The workflow's id",
             "in": "path",
             "name": "id",
             "required": true,
             "schema": {
-              "maxLength": 64,
+              "description": "The workflow's id",
+              "pattern": "^[A-Za-z0-9-]{1,64}$",
               "type": "string"
             }
           },
