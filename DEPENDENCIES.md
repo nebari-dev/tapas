@@ -403,6 +403,20 @@ Transitive audit: `govulncheck@v1.9.0 ./...`: 0 vulnerabilities in called code o
 
 Transitive audit: `govulncheck@v1.9.0 ./...`: 0 vulnerabilities in called code; the one module-level finding is GO-2026-5932 in golang.org/x/crypto, unreachable, as before.
 
+### Shared workflow bundles (checked 2026-12-18)
+
+`internal/workflows/bundle` pushes and pulls a shared workflow as a nebi bundle in an OCI registry. Exact pins, each queried on OSV (`/v1/query`, ecosystem Go): clean. Go modules run no install scripts. The proxy `Origin` hash of each version equals its GitHub tag's commit. Module paths match the repositories named.
+
+| Dependency | Version | Released | Maintainers / source | Notes |
+|---|---|---|---|---|
+| oras.land/oras-go/v2 | v2.7.0 | 2026-10-23 | oras-project/oras-go (CNCF ORAS project, 307 stars, not archived); top contributors Wwwsylvia, shizhMSFT, jdolitsky; release published by the project's release workflow; tag commit 5c014068 | The OCI client nebi uses (nebi pins v2.6.2). Previous releases v2.6.2 (07-10), v2.6.3 (10-12), v2.6.4 (10-16), steady. v2.7.1 (2026-12-08) is under 14 days old, so not taken. Requires only image-spec, go-digest and x/sync, all already in the tree. |
+| github.com/bmatcuk/doublestar/v4 | v4.10.7 | 2026-11-22 | bmatcuk/doublestar (732 stars, not archived), author and releaser bmatcuk; annotated tag by Bob Matcuk on commit 1c586346 | The glob matcher nebi uses for `[tool.nebi.bundle]` and `.gitignore`, so a folder bundles the same files as `nebi publish`. v4.10.5, v4.10.6 and v4.10.7 came the same day: the maintainer merging three outside fixes (GlobWalk sibling skip, Windows character classes, empty final alternative), each with release notes; the diff from v4.10.4 (matching code in `match.go`, `validate.go`, `glob.go`, `globwalk.go`, and tests) was read and is matching logic only, no I/O. |
+| github.com/google/go-containerregistry | v0.22.1 | 2026-09-04 | google/go-containerregistry (4.2k stars, not archived); top contributors jonjohnsonjr, imjasonh, mattmoor; release by Subserial; tag commit 8a72a424 | Tests only: `pkg/registry`, an in-memory registry, as in nebi's tests. Not in any binary. Adds no indirect module. |
+| github.com/opencontainers/image-spec | v1.1.1 | 2025-02-24 | opencontainers/image-spec (OCI) | OCI manifest types; required by oras-go. |
+| github.com/opencontainers/go-digest, github.com/pelletier/go-toml/v2, golang.org/x/sync | v1.0.0, v2.4.3, v0.25.0 | | rows above | Were indirect at the same versions; now direct (digests, reading `[tool.nebi.bundle]` from pixi.toml, parallel pushes). |
+
+Transitive audit: no indirect module added. `govulncheck@v1.9.0 ./internal/workflows/...` with Go 1.26.12 runs in CI (`Go vulnerabilities`).
+
 ### Documentation site (site/)
 
 Checked 2026-11-02. Build-time only (the static site in `site/`), never shipped in an image. Exact pins in `site/package.json`, installed from `site/pnpm-lock.yaml` with pnpm 10.34.7 (Build tools above) and lifecycle scripts off (`site/.npmrc`). `site/.npmrc` also sets `minimum-release-age` to 7 days, so pnpm resolves no version (direct or transitive) published in the last week; `@nebari/starlight` is the one exception, checked by hand below.
