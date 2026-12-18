@@ -173,3 +173,28 @@ func TestScheduleFasterThanAMinuteIsRefused(t *testing.T) {
 		}
 	}
 }
+
+func TestBetweenListsTheRunsInARangeUpToALimit(t *testing.T) {
+	from, to := at(t, "2026-12-17T10:00:00Z"), at(t, "2026-12-17T14:00:00Z")
+	// After from, before to: 11, 12 and 13, in UTC.
+	got, more, err := Between("0 * * * *", "UTC", from, to, 10)
+	if err != nil || more {
+		t.Fatalf("Between: %v more %v", err, more)
+	}
+	want := []time.Time{at(t, "2026-12-17T11:00:00Z"), at(t, "2026-12-17T12:00:00Z"), at(t, "2026-12-17T13:00:00Z")}
+	if !slices.EqualFunc(got, want, time.Time.Equal) {
+		t.Errorf("Between = %v, want %v", got, want)
+	}
+	// Past the limit it stops, and says there are more.
+	got, more, err = Between("*/5 * * * *", "UTC", from, to, 4)
+	if err != nil || !more || len(got) != 4 || !got[0].Equal(at(t, "2026-12-17T10:05:00Z")) {
+		t.Errorf("Between every 5 minutes, limit 4 = %v more %v err %v", got, more, err)
+	}
+	// Exactly the limit is not more.
+	if got, more, _ := Between("0 11,12 * * *", "UTC", from, to, 2); more || len(got) != 2 {
+		t.Errorf("Between at the limit = %v more %v", got, more)
+	}
+	if _, _, err := Between("0 25 * * *", "UTC", from, to, 1); !errors.Is(err, ErrCronInvalid) {
+		t.Errorf("bad cron: err = %v, want ErrCronInvalid", err)
+	}
+}

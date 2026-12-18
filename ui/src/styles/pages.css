@@ -1056,6 +1056,7 @@ form[aria-label="Chat models"]{display:grid;gap:16px}
 .today-detail-body{margin:-2px 0 0;font-size:var(--fs-sm);line-height:24px;color:var(--text-3)}
 .today-detail-actions{display:flex;flex-wrap:wrap;gap:8px;padding-top:8px}
 .today-empty{margin:0;color:var(--text-2)}
+.today-empty-wrap{display:flex;flex-direction:column;gap:8px}
 /* The day's stand-in while it loads: rows and pane lines at their real sizes, pulsing as the chat's skeleton does. */
 .today-skeleton{animation:work-fade var(--duration-base) var(--ease-standard) 150ms both}
 .today-skeleton .today-list,.today-skeleton-pane{animation:chat-skeleton 1.4s ease-in-out infinite}

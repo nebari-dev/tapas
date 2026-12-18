@@ -95,6 +95,7 @@ const (
 
 	MsgJobNotFound                MessageCode = "JobNotFound"
 	MsgRunNotFound                MessageCode = "RunNotFound"
+	MsgJobRunsRange               MessageCode = "JobRunsRange"
 	MsgCronInvalid                MessageCode = "CronInvalid"     // arg: sanitized field detail
 	MsgTimeZoneInvalid            MessageCode = "TimeZoneInvalid" // arg: zone
 	MsgTimeZoneRequired           MessageCode = "TimeZoneRequired"
@@ -615,6 +616,7 @@ var messages = map[MessageCode]string{
 
 	MsgJobNotFound:                "No job with that name.",
 	MsgRunNotFound:                "No run with that id.",
+	MsgJobRunsRange:               "Give from and to as RFC 3339 times, with to after from and at most 7 days after it.",
 	MsgCronInvalid:                "This schedule is not valid: %s",
 	MsgTimeZoneInvalid:            "%s is not a time zone. Use a name like Europe/Berlin.",
 	MsgTimeZoneRequired:           "Pick a time zone for this schedule.",

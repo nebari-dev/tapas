@@ -1914,6 +1914,22 @@ window.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
     const events = from.toDateString() === new Date(new Date().setHours(0, 0, 0, 0)).toDateString() ? todayMeetings() : otherDayMeetings(from)
     return reply(200, { ...empty, state: 'ok', connector: 'Google Calendar', events })
   }
+  // Another day's runs for Home: each of today's workflows ran at its hour on a day gone by (one failed on odd days) and runs then on a day to come.
+  if (key === 'GET /api/job-runs') {
+    const from = new Date(url.searchParams.get('from') ?? Date.now())
+    const past = from.getTime() < new Date().setHours(0, 0, 0, 0)
+    const items = todayJobs().map((j, i) => {
+      const at = new Date(from.getFullYear(), from.getMonth(), from.getDate(), 7 + 3 * i).toISOString()
+      const outcome = i === 1 && from.getDate() % 2 ? 'Failed' : 'Succeeded'
+      return {
+        job: j.name,
+        runs: past ? [{ id: `${j.name}-${from.getDate()}`, trigger: 'schedule', outcome, scheduledTime: at, startTime: at, finishTime: at, outputs: [] }] : [],
+        scheduled: past ? [] : [at],
+        moreScheduled: false,
+      }
+    })
+    return reply(200, { items })
+  }
   if (key === 'POST /api/jobs') return reply(201, printTimeDetail)
   // ?jobs=none: no workflows, for Home's empty "Today".
   if (key === 'GET /api/jobs') return reply(200, { items: aiParams.get('jobs') === 'none' ? [] : [weeklyView, printTimeDetail, ...Object.values(grantJobs), ...todayJobs()] })

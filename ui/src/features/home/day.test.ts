@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import type { CalendarEvent, JobView, RunView } from '../../api'
-import { dayItems, dayKey, dayName, dayWords, firstSelected, pickDay, scrollToShow, STATUS_LABEL, weekDays } from './day'
+import type { CalendarEvent, JobRuns, JobView, RunView } from '../../api'
+import { dayItems, dayKey, dayName, dayWords, firstSelected, olderRunsGone, pickDay, scrollToShow, STATUS_LABEL, weekDays } from './day'
 
 // Thursday, December 3, 2026, at 10:00 local time.
 const now = new Date(2026, 11, 3, 10, 0)
@@ -157,6 +157,37 @@ describe('dayItems on another day of the week', () => {
       ['sync', 'later'],
     ])
     expect(firstSelected(items)?.key).toBe('meeting:plan')
+  })
+})
+
+describe('dayItems on another day, from the runs of that day', () => {
+  const hourly = job('hourly', { schedule: { cron: '0 * * * *', timeZone: 'UTC', concurrency: 'Forbid', paused: false }, nextRuns: [at(3, 11), at(3, 12), at(3, 13)] })
+  const ranges = (over: Partial<JobRuns>): JobRuns[] => [{ job: 'hourly', runs: [], scheduled: [], moreScheduled: false, ...over }]
+
+  it('shows a job that runs often once on a day to come: at its first time that day', () => {
+    const scheduled = [at(4, 0), at(4, 1), at(4, 2)]
+    const items = dayItems([hourly], now, [], new Date(2026, 11, 4), ranges({ scheduled }))
+    expect(items.map((i) => [i.key, i.status, i.at.getHours()])).toEqual([['hourly:next', 'later', 0]])
+  })
+
+  it('shows a job once on a day gone by: its last run that day, as it went', () => {
+    const runs = [run({ id: 'r9', outcome: 'Failed', scheduledTime: at(2, 22) }), run({ id: 'r8', scheduledTime: at(2, 21) })]
+    const items = dayItems([hourly], now, [], new Date(2026, 11, 2), ranges({ runs }))
+    expect(items.map((i) => [i.key, i.status, i.at.getHours()])).toEqual([['hourly:r9', 'failed', 22]])
+  })
+
+  it('leaves out a job the range does not list', () => {
+    expect(dayItems([hourly, job('gone')], now, [], new Date(2026, 11, 4), ranges({ scheduled: [at(4, 9)] })).map((i) => i.key)).toEqual(['hourly:next'])
+  })
+})
+
+describe('olderRunsGone', () => {
+  it('is true when a job no longer keeps runs from the start of the day', () => {
+    const day = new Date(2026, 11, 1)
+    const r = (runsFrom?: string): JobRuns => ({ job: 'j', runs: [], scheduled: [], moreScheduled: false, runsFrom })
+    expect(olderRunsGone([r(), r(at(1, 6))], day)).toBe(true)
+    expect(olderRunsGone([r(), r(new Date(2026, 10, 30, 6).toISOString())], day)).toBe(false)
+    expect(olderRunsGone([], day)).toBe(false)
   })
 })
 
