@@ -45,6 +45,7 @@ Copied verbatim from the spec.
 - Words a person reads come from `internal/reasons`. Go tests are table driven. Errors wrap with `%w`. `internal/audit` imports only the standard library.
 - A slice that changes an HTTP operation runs `make openapi` and `cd ui && pnpm gen:api` and commits both results. A slice that changes SQL runs `make generate-sql`.
 - Every Tapas slice ends with `make test`, `make test-local` and `go vet ./...` passing; a UI slice also with `cd ui && pnpm typecheck && pnpm test`. Every lgtm-pack slice ends with `bash chart/tests/assert-rendering.sh` passing.
+- lgtm-pack slices build on 0.3.1 or later. Since 0.3.1 no role the chart renders may read Secrets or reach them (`nodes/proxy`, `pods/exec`, tokens, write verbs, wildcards), Grafana's sidecars watch ConfigMaps only, Loki's rules sidecar is off, and `rbac.defaultsLoaded` refuses `helm upgrade --reuse-values` from 0.3.0 or earlier. Since 0.3.0 Grafana's admin password is generated: a test reads it from its Secret, never `admin/admin`.
 - The one new Go dependency is `go.opentelemetry.io/proto/otlp`, which moves from indirect to direct. No new npm dependency.
 - Tasks have no commit step: implementers do not commit. The controller commits at the Checkpoint, after the fresh-eyes review and the user's answer. No AI attribution, no em dashes.
 
@@ -423,6 +424,18 @@ The browser check found what the tests did not: words broken mid-word, a table w
 - [ ] **Step 4:** Implement with one per-action table. An action not in the table still translates, with no `outcome`, `count`, `bytes` or `operation`.
 - [ ] **Step 5:** In `storetest.Open`'s cleanup, before the store closes, read the distinct `action` values of `audit_events` and fail the test on one that is not in `audit.Actions()`. Actions made up by tests (`app.open` in one, `connector-call` in another) go in a short list in `storetest`. This checks every write the test suite makes, so run `make test` and add what it finds.
 - [ ] **Step 6:** Give the items of `GET /api/audit/events` `outcome`, `operation`, `count` and `bytes` from `Translate`, each left out when empty; `detail` itself is still never shown. Tests first: one connector call with an offered tool, one with an unoffered name (no `operation`), one file row (`bytes`). Run `make openapi` and `cd ui && pnpm gen:api`, and update the route's contract entry.
+- [ ] **Step 7:** Decided plans are named `plan.applied`, `plan.rejected` and `plan.failed` in the format, in the items of `GET /api/audit/events` and in its `action` filter, for old rows too. The stored rows keep `ActionApplied`, `ActionRejected` and `ActionFailed`, and so does `GET /api/admin/audit`. One table holds both names, for translating and for filtering. The `action` filter goes back to the format's own pattern, so the stored names are refused. Change `TestAuditEventsFilterByTheActionOfADecidedPlan` to the new names (approved by the user, 2026-12-17), the route's contract entry, and the sentence about these actions in `site/src/content/docs/admin/audit.md`.
+
+**Evidence:** run on 2026-12-17.
+
+| Step | Observed | Result |
+|---|---|---|
+| format | `go test ./internal/audit/...` passes: 180 test events (18 valid, 162 not), at least one for each of the 19 rules, and the marker test over every action | pass |
+| broker | `go test ./internal/connectors/broker/...` passes | pass |
+| flag-off | the `page_off` cases pass: 404 `AuditPageOff` as before | pass |
+| coverage | `make test` exits 0, the Postgres pass included; no action is unknown | pass |
+
+**Checkpoint review:** no critical or major finding, none that blocks. Minor: a decided plan about a connector or a job exports no `object.id` (in Deviations below); the `storetest` check only logs when it cannot run (left as it is, since some tests break their database on purpose); Slice 9 must add `audit.export` to the setting names in `internal/audit/translate.go`, or its switch events export an empty `object.id`.
 
 **Checkpoint (controller, after the last task; implementers ignore):** run validation, paste evidence, open PR(s), STOP for go-ahead.
 
@@ -431,7 +444,7 @@ The browser check found what the tests did not: words broken mid-word, a table w
 **Repos / branches:** tapas: `audit/07-export-state` (base: audit/06-format)
 **PRs:** tapas#7 "Export state for audit rows"
 **Depends on:** Slice 4, Slice 6
-**Contracts touched:** Export state on `audit_events` (`export_state`, `export_failed_at`, `export_failure`, `actor_app_id`), table `audit_export_lease`, `store.AuditExport`, Table `audit_events`, `store.AuditEvent`, `Audit.Append`, `Audit.List`
+**Contracts touched:** Export state on `audit_events` (`export_state`, `export_failed_at`, `export_failure`, `actor_app_id`), table `audit_export_lease`, `store.AuditExport`, Table `audit_events`, `store.AuditEvent`, `Audit.Append`, `Audit.List`; the object ID of a decided plan's row and of `token.revoke_for_app`'s (Deviations, Slice 6)
 **Docs updated:** `docs/architecture/contracts.md`
 **Advances journeys:** 7
 **Flag:** n/a (rationale: an additive migration and store methods nothing calls yet)
@@ -447,6 +460,7 @@ The browser check found what the tests did not: words broken mid-word, a table w
 **Files:**
 - Create: `internal/store/migrations/<next>_audit_export.sql`, `internal/store/queries/audit_export.sql`, `internal/store/audit_export.go`, `internal/store/audit_export_test.go`
 - Modify: `internal/store/queries/audit.sql` (`actor_app_id`), `internal/store/audit.go`, `internal/store/write.go` (record the app ID; the unaudited-writes comment)
+- Modify (Step 5): `internal/connectors/broker/action.go` and `jobaction.go` (`PlanAudit`), `internal/gateway/apps/plans.go` (`PlanAuditor`), `internal/store/tokens.go` (`RevokeForApp`), and their tests
 
 **Interfaces:**
 - Consumes: `audit.Row`, `audit.Stats`
@@ -456,6 +470,7 @@ The browser check found what the tests did not: words broken mid-word, a table w
 - [ ] **Step 2:** Run on SQLite. Expected: FAIL.
 - [ ] **Step 3:** Write the migration and the queries with `export_state = 0` and `= 1` as literals. Write `Lease` by hand with `nowMillisSQL`, as `OfflineTokens.Lease` is. Resolve identifiers in `Pending` and `Newest` as the spec's "Tapas's translation" says.
 - [ ] **Step 4:** Run on both engines. Expected: PASS. Write the contract entries.
+- [ ] **Step 5:** Have every row that names a connector, a job or an app record its ID, so Translate can export an `object.id` (Deviations, Slice 6). A decided plan about a connector records the connector's ID, looked up by its short name when the plan is proposed; about a job, the job's ID when the job exists (a plan that makes a job records none). `PlanAuditor.PlanAudit` takes the request's context for the lookup. `token.revoke_for_app` records the app's ID as the object's ID. Tests first, one per writer: the row has the ID, and `audit.Translate` of it has `object.id`; a plan about a connector that does not exist records no ID and exports no `object.id`. Rows written before this slice stay as they are.
 
 **Checkpoint (controller, after the last task; implementers ignore):** run validation, paste evidence, open PR(s), STOP for go-ahead.
 
@@ -597,7 +612,7 @@ The browser check found what the tests did not: words broken mid-word, a table w
 
 ## Slice 11: lgtm-pack: a Loki for audit events only
 **Goal:** With `audit.enabled`, the chart deploys a second Loki that keeps events for a year, cannot delete on request, and shares nothing with the first one.
-**Repos / branches:** lgtm-pack: `audit/11-loki` (base: main)
+**Repos / branches:** lgtm-pack: `audit/11-loki` (base: main, with 0.3.1 merged; if it is not, ask)
 **PRs:** lgtm-pack#11 "Audit Loki behind audit.enabled"
 **Depends on:** Slice 1
 **Contracts touched:** lgtm-pack values `audit.*` and the audit Loki
@@ -624,8 +639,8 @@ The browser check found what the tests did not: words broken mid-word, a table w
 - Produces: values `audit.enabled`, `audit.loki.outOfOrderWindow`, the `auditLoki` subchart values with `nameOverride: audit-loki`; helper `nebari-lgtm-pack.audit.lokiURL`
 
 - [ ] **Step 1:** Confirm in the pinned chart's source how a subchart takes its values under an alias, and say which keys `audit.loki.*` can feed and which an operator sets under `auditLoki`. The spec names them `audit.loki` (storage, retention); if the chart cannot map them, record it in `## Deviations` and ask.
-- [ ] **Step 2:** Add assertions: off renders nothing new; on renders the second Loki; no two objects share kind, namespace and name; no Service of one Loki selects the other's pods; no canary or chart-test object of the audit Loki; a persistent volume, and the render fails with a message when persistence is off; the out-of-order window, retention, deletion mode, old-sample age, query length and `split_queries_by_interval: 24h` (Q77) as set; the init container that waits before Loki listens (Q78); the shared Loki, Promtail, data sources and NIC override are byte for byte the same on and off. Run. Expected: ASSERT FAIL.
-- [ ] **Step 3:** Implement. The policy admits only the audit collector (write) and the gateway's proxy (read); both selectors are values with defaults.
+- [ ] **Step 2:** Add assertions: off renders nothing new; on renders the second Loki; no two objects share kind, namespace and name; no Service of one Loki selects the other's pods; no canary or chart-test object of the audit Loki; a persistent volume, and the render fails with a message when persistence is off; the out-of-order window, retention, deletion mode, old-sample age, query length and `split_queries_by_interval: 24h` (Q77) as set; the init container that waits before Loki listens (Q78); the shared Loki, Promtail, data sources and NIC override are byte for byte the same on and off; the audit Loki's rules sidecar is off; 0.3.1's role checks (no role reads Secrets or a way to them, every binding to a role of the chart) also run over a render with `audit.enabled`; a render with 0.3.1's values in place of the defaults, as `--reuse-values` gives, renders nothing new and does not fail on a missing `audit` key. Run. Expected: ASSERT FAIL.
+- [ ] **Step 3:** Implement. Set `auditLoki.sidecar.rules.enabled: false`, as 0.3.1 does for the shared Loki. Templates read `audit.*` so that a missing key is false. The policy admits only the audit collector (write) and the gateway's proxy (read); both selectors are values with defaults.
 - [ ] **Step 4:** Run the Validation rows. Expected: pass. Write the two registry files for what exists plus this slice.
 
 **Checkpoint (controller, after the last task; implementers ignore):** run validation, paste evidence, open PR(s), STOP for go-ahead.
@@ -658,7 +673,7 @@ The browser check found what the tests did not: words broken mid-word, a table w
 - Consumes: the image and the building blocks from C5 to C7
 - Produces: `audit.sources: [{namespace, app, format, port}]`; per source `otlp/<app>`, the pipeline `logs/<app>`, a Service port, and one policy rule
 
-- [ ] **Step 1:** Assertions: a source gets its own port, pipeline and rule, with `app` a constant; two sources on one port fail the render; an `app` or namespace that is not a DNS label, or a repeated `app`, fails it; no batch processor, no sending queue and no pod log mount with only `v1` sources; the init container that waits before the collector listens (Q78); the pod runs as non-root with a read-only root. Run. Expected: ASSERT FAIL.
+- [ ] **Step 1:** Assertions: a source gets its own port, pipeline and rule, with `app` a constant; two sources on one port fail the render; an `app` or namespace that is not a DNS label, or a repeated `app`, fails it; no batch processor, no sending queue and no pod log mount with only `v1` sources; the init container that waits before the collector listens (Q78); the pod runs as non-root with a read-only root; its role only reads what its processors need, passes 0.3.1's role checks, and has a name the write check does not skip (it skips names with `otel`); `rbac.auditCollector.create: false` renders no role or binding for it, as `rbac.grafana.create` does. Run. Expected: ASSERT FAIL.
 - [ ] **Step 2:** Implement the DaemonSet, Service, ConfigMap and policy. Rules are written once in a named template and included for each source. Expected: assertions pass.
 
 ### Task 19: The collector against the format's test events
@@ -721,7 +736,7 @@ The browser check found what the tests did not: words broken mid-word, a table w
 | Step | Command / action | Expected |
 |---|---|---|
 | render | `bash chart/tests/assert-rendering.sh` | pass |
-| queries | load the dashboard in a local Grafana with the metrics present | every panel shows data, no query error |
+| queries | load the dashboard in a local Grafana with the metrics present, signed in with the password from Grafana's generated Secret | every panel shows data, no query error, and each alert rule is loaded |
 | flag-off | `helm template t chart \| grep -c tapas_audit` | 0 |
 
 ### Task 21: Dashboard and alert rules
@@ -734,9 +749,10 @@ The browser check found what the tests did not: words broken mid-word, a table w
 **Interfaces:**
 - Consumes: the five `tapas.audit.*` metrics (check their names as Mimir stores them) and the collector's reject and failed-send counts from C7
 
-- [ ] **Step 1:** Assertions: the dashboard and rules render only with `audit.enabled` (it is in its own folder because the template loads everything in `dashboards/`), and the dashboard has no Loki audit data source.
-- [ ] **Step 2:** Panels: rows waiting, age of the oldest, failed sends, set aside, refused reads, rejects by app and rule. Alerts: oldest waiting over 5 minutes for 5 minutes, so journey 10's 10 minutes hold; set aside above 0; any reject. Each alert's text says what to run (`javo audit set-aside list`).
-- [ ] **Step 3:** Run the Validation rows. Expected: pass.
+- [ ] **Step 1:** Check in the Grafana chart 10.5.15 source and Grafana 12.4.17's docs how alert rules can be provisioned from a ConfigMap only, so that they still load after an admin changes the password in the UI (0.3.1 notes that the sidecars sign in with it, which is why dashboards are polled). Record the choice and its references. If no way works with `audit.enabled` as the only switch, add a row to `## Deviations` and ask.
+- [ ] **Step 2:** Assertions: the dashboard and rules render only with `audit.enabled` (it is in its own folder because the template loads everything in `dashboards/`), both as ConfigMaps, and the dashboard has no Loki audit data source.
+- [ ] **Step 3:** Panels: rows waiting, age of the oldest, failed sends, set aside, refused reads, rejects by app and rule. Alerts: oldest waiting over 5 minutes for 5 minutes, so journey 10's 10 minutes hold; set aside above 0; any reject. Each alert's text says what to run (`javo audit set-aside list`).
+- [ ] **Step 4:** Run the Validation rows. Expected: pass.
 
 **Checkpoint (controller, after the last task; implementers ignore):** run validation, paste evidence, open PR(s), STOP for go-ahead.
 
@@ -767,7 +783,7 @@ The browser check found what the tests did not: words broken mid-word, a table w
 
 - [ ] **Step 1:** Capture real lines from a local Keycloak: sign-in, failed sign-in (with a username that does not exist), sign-out, adding a person to a group and removing them. Replace names and emails with markers.
 - [ ] **Step 2:** Write the script's cases: each line gives the action, subject, object, IP and outcome the spec names; no marker is stored; a line that is not an event is ignored; a pod in another namespace printing the same line is not read; while the stand-in refuses the connection or answers 503 for longer than the exporter's default retry limit, nothing is lost; after a collector restart nothing is repeated or skipped; a 500 or 400 drops that line, counts it, and the next ones are stored.
-- [ ] **Step 3:** Run. Expected: FAIL. Implement the log reader for that namespace's path only, the position store on a host path, the translation and the unlimited retry. Expected: PASS.
+- [ ] **Step 3:** Run. Expected: FAIL. Implement the log reader for that namespace's path only, the position store on a host path, the translation and the unlimited retry. 0.3.1's role checks still pass with a Keycloak source listed. Expected: PASS.
 - [ ] **Step 4:** Add an alert on dropped Keycloak lines beside Slice 14's.
 
 **Checkpoint (controller, after the last task; implementers ignore):** run validation, paste evidence, open PR(s), STOP for go-ahead.
@@ -884,7 +900,7 @@ The browser check found what the tests did not: words broken mid-word, a table w
 **Interfaces:**
 - Consumes: `getAuditAccess`, and `source`, `notice`, `searchedTo`, `conflict` from the events answer
 
-- [ ] **Step 1:** Write the rest of the test row "UI", plus: a person who is no admin and is admitted sees the entry and no other admin page; the entry is hidden for each other reason; opened directly, the page shows that reason's message; an empty page with `next` says how far the search got and offers to keep looking; two versions of an event are marked across two pages; the app filter and the `operation` line.
+- [ ] **Step 1:** Write the rest of the test row "UI", plus: a person who is no admin and is admitted sees the entry and no other admin page; the entry is hidden for each other reason; opened directly, the page shows that reason's message; an empty page with `next` says how far the search got and offers to keep looking; two versions of an event are marked across two pages; the app filter; the `operation`, `outcome`, `count` and `bytes` lines in an expanded event, each shown only when the event has it (Slice 6 added them to the API).
 - [ ] **Step 2:** Run, expect FAIL; implement; run, expect PASS. Take screenshots of each notice for the PR.
 - [ ] **Step 3:** Extend the admin doc: who is an auditor, what `conflict` means and the honest case that also causes it, and the limits named in the spec.
 
@@ -1089,3 +1105,9 @@ The browser check found what the tests did not: words broken mid-word, a table w
 | 4 | 6 | `auditNames` looks up local accounts through `People.ByID` | It asks the store's `People` | The gateway's `People` interface has no `ByID` | yes, 2026-12-17 |
 | 5 | 7 | The entry goes in `SettingsPage.tsx` | It is in `Settings.tsx` | That is where the list of settings pages is | yes, 2026-12-17 |
 | 5 | 7 | A filter by app | Not in this slice; Task 27 adds it | Only Tapas's own events can be read until Slice 17 | yes, 2026-12-17 |
+| 6 | 9 | Nothing about the names of decided plans, which break the format's pattern for `action` | `plan.applied`, `plan.rejected` and `plan.failed` in the export, the API and its filter; stored rows unchanged. The `action` filter no longer takes capitals, which undoes that row of Slice 4 | One event has one name wherever a person reads it | yes, 2026-12-17 |
+| 6 | 8 | No pattern for an event's own `id`, and an IP address for `source_ip` | `id` is required and has the pattern of `object.id`; `source_ip` takes no IPv6 zone | Either could hold free text | yes, 2026-12-18 |
+| 6 | 8 | `time` is when it happened | It must also be after the start of 1970 | OTLP reads zero as no time | yes, 2026-12-18 |
+| 6 | 9 | A connector's name is exported as `object.id` | Only when the row has the connector's ID | With none, the name is what an agent asked for, which can be any text. So a decided plan about a connector or a job, and `token.revoke_for_app`, export no `object.id`: their rows do not hold it. Slice 7 has those writers record it, before anything is exported | yes, 2026-12-18 |
+| 6 | 9 | `outcome` is mapped per action | `connector.disconnect` exports `revoked`, `revoke_failed`, `revoke_unsupported` or `revoke_skipped`, not the stored words | `failed` read as a disconnect that failed, when only revoking the tokens did | yes, 2026-12-18 |
+| 6 | 9 | `storetest` checks the actions before the store closes | After it closes | One connection fewer on Postgres | yes, 2026-12-18 |
