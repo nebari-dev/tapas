@@ -43,6 +43,10 @@ env:
   # (as release.yaml).
   HELM_VERSION: v4.3.1
   HELM_SHA256: 0403a88ae20913d11b10a2467b50087721fea7581736da6b9d3992f5357fe54b
+  # No build record export or job summary from build-push-action: about
+  # 2 s per build, in a post step.
+  DOCKER_BUILD_SUMMARY: "false"
+  DOCKER_BUILD_RECORD_UPLOAD: "false"
   BUILDKIT_IMAGE: moby/buildkit:v0.34.1@sha256:99368f3e46177c6405b9740e4461d91cee004128daeecca78d4ceac50ec1da5c
 
 jobs:
@@ -58,7 +62,8 @@ jobs:
       commit: ${{ steps.tags.outputs.commit }}
       branch: ${{ steps.tags.outputs.branch }}
     steps:
-      - name: Fetch the commit
+      - &source
+        name: Fetch the commit
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -189,6 +194,31 @@ jobs:
             ${{ env.IMAGE }}:${{ steps.tags.outputs.branch }}
           cache-from: type=gha,scope=branch-image
 
+      - name: Digests
+        env:
+          DIGEST: ${{ steps.image.outputs.digest }}
+          COMMIT_TAG: ${{ steps.tags.outputs.commit }}
+          BRANCH_TAG: ${{ steps.tags.outputs.branch }}
+        run: |
+          {
+            echo "image \`${IMAGE}@${DIGEST}\`"
+            echo
+            echo "tags \`${IMAGE}:${COMMIT_TAG}\`, \`${IMAGE}:${BRANCH_TAG}\`"
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+
+  # The chart of this commit, naming the image just pushed by digest. A job
+  # of its own, at the same time as the copy to Quay.
+  chart:
+    name: Chart
+    needs: image
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - *source
+
       - name: Install helm
         run: |
           curl -fsSLo "$RUNNER_TEMP/helm.tgz" "https://get.helm.sh/helm-$HELM_VERSION-linux-amd64.tar.gz"
@@ -196,11 +226,10 @@ jobs:
           tar -xzf "$RUNNER_TEMP/helm.tgz" -C "$RUNNER_TEMP"
           echo "$RUNNER_TEMP/linux-amd64" >> "$GITHUB_PATH"
 
-      # The chart of this commit, naming the image just pushed by digest.
       - name: Package and push the chart
         id: chart
         env:
-          DIGEST: ${{ steps.image.outputs.digest }}
+          DIGEST: ${{ needs.image.outputs.digest }}
           GH_TOKEN: ${{ github.token }}
         run: |
           set -o pipefail
@@ -218,21 +247,11 @@ jobs:
           echo "version=$version" >> "$GITHUB_OUTPUT"
           echo "digest=$digest" >> "$GITHUB_OUTPUT"
 
-      - name: Digests
+      - name: Digest
         env:
-          DIGEST: ${{ steps.image.outputs.digest }}
-          COMMIT_TAG: ${{ steps.tags.outputs.commit }}
-          BRANCH_TAG: ${{ steps.tags.outputs.branch }}
           CHART_VERSION: ${{ steps.chart.outputs.version }}
           CHART_DIGEST: ${{ steps.chart.outputs.digest }}
-        run: |
-          {
-            echo "image \`${IMAGE}@${DIGEST}\`"
-            echo
-            echo "tags \`${IMAGE}:${COMMIT_TAG}\`, \`${IMAGE}:${BRANCH_TAG}\`"
-            echo
-            echo "chart \`${CHARTS}/javo\` version \`${CHART_VERSION}\`, \`${CHART_DIGEST}\`"
-          } | tee -a "$GITHUB_STEP_SUMMARY"
+        run: echo "chart \`${CHARTS}/javo\` version \`${CHART_VERSION}\`, \`${CHART_DIGEST}\`" | tee -a "$GITHUB_STEP_SUMMARY"
 
   # Deletes the Go cache entries main saved before this commit's
   # (scripts/build/prune-caches.sh). A job of its own, as the only one with
@@ -246,13 +265,7 @@ jobs:
       contents: read
       actions: write
     steps:
-      - name: Fetch the commit
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          curl -fsSL -H "Authorization: Bearer $GH_TOKEN" \
-            "https://api.github.com/repos/$GITHUB_REPOSITORY/tarball/$GITHUB_SHA" |
-            tar -xz --strip-components=1
+      - *source
       - name: Delete the caches this commit's replace
         env:
           GH_TOKEN: ${{ github.token }}
