@@ -131,8 +131,9 @@ FROM scratch AS javo-bin
 ARG TARGETARCH
 COPY --from=build /out/javo /out/javo-sandbox /linux_${TARGETARCH}/
 
-FROM gcr.io/distroless/static-debian13:nonroot@sha256:18f4cc26c9ffa7f20a359298be7deadac5c607c8e03a02b8119f1a5fc2f82c99
-ARG TARGETARCH
+# Everything in the image but the javo binaries, so CI can build it while
+# javo compiles (branch-image.yml) and keep its layers in a cache.
+FROM gcr.io/distroless/static-debian13:nonroot@sha256:18f4cc26c9ffa7f20a359298be7deadac5c607c8e03a02b8119f1a5fc2f82c99 AS base
 COPY --from=restic /usr/bin/restic /usr/local/bin/restic
 # Not a pod file: only pods of apps with Nebi access copy it.
 COPY --from=nebi /out/nebi /opt/javo-nebi-files/nebi
@@ -144,6 +145,9 @@ COPY pod/files/ /opt/javo-files/
 COPY --from=pod-files /out/terminal.html /opt/javo-files/agents/terminal.html
 COPY --chmod=755 pod/javo-api/javo-api.mjs /opt/javo-files/bin/javo-api
 COPY --chmod=755 pod/bin/ /opt/javo-files/bin/
+
+FROM base
+ARG TARGETARCH
 # The coding agents start through it when they are locked in with Landlock
 # (pod/files/agents/agent-lock.sh).
 COPY --from=javo-bin /linux_${TARGETARCH}/javo-sandbox /opt/javo-files/bin/javo-sandbox
