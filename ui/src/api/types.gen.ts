@@ -9589,6 +9589,49 @@ export type PreviewFolderPublishResponses = {
 
 export type PreviewFolderPublishResponse = PreviewFolderPublishResponses[keyof PreviewFolderPublishResponses];
 
+export type DeleteWorkflowData = {
+    body?: never;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/api/workflows/{id}';
+};
+
+export type DeleteWorkflowErrors = {
+    /**
+     * Unauthorized
+     */
+    401: ErrorModel;
+    /**
+     * Forbidden
+     */
+    403: ErrorModel;
+    /**
+     * Not Found
+     */
+    404: ErrorModel;
+    /**
+     * Unprocessable Entity
+     */
+    422: ErrorModel;
+    /**
+     * Internal Server Error
+     */
+    500: ErrorModel;
+};
+
+export type DeleteWorkflowError = DeleteWorkflowErrors[keyof DeleteWorkflowErrors];
+
+export type DeleteWorkflowResponses = {
+    /**
+     * No Content
+     */
+    204: void;
+};
+
+export type DeleteWorkflowResponse = DeleteWorkflowResponses[keyof DeleteWorkflowResponses];
+
 export type GetWorkflowData = {
     body?: never;
     path: {
