@@ -5,6 +5,7 @@ package config
 import (
 	"errors"
 	"fmt"
+	"io/fs"
 	"maps"
 	"net/url"
 	"os"
@@ -565,6 +566,101 @@ type ConnectorsCfg struct {
 // own copy, which runs as them. Off by default: the routes answer 404.
 type WorkflowsCfg struct {
 	Enabled bool `json:"enabled"`
+	// Registry is where published versions go, as Nebi bundles. Without
+	// it publishing and installing answer 503.
+	Registry WorkflowRegistryCfg `json:"registry"`
+}
+
+// WorkflowRegistryCfg is the OCI registry shared workflows are pushed to
+// and pulled from. With the Nebi integration on, name Nebi's default
+// registry here: Nebi never hands out its registries' passwords, so
+// Tapas pushes with an account of its own.
+type WorkflowRegistryCfg struct {
+	// URL is the registry's address with an optional namespace every
+	// workflow repository goes under, such as
+	// https://registry.example.com/tapas. http is for test registries.
+	URL string `json:"url,omitempty"`
+	// CredentialsDir holds the files username and password, mounted from
+	// a Secret by the chart; without them the registry is used anonymously.
+	CredentialsDir string `json:"credentialsDir,omitempty"`
+}
+
+// DefaultWorkflowRegistryCredentialsDir is where the chart mounts the
+// workflows registry's credentials.
+const DefaultWorkflowRegistryCredentialsDir = "/etc/" + model.ProductName + "-workflows/registry"
+
+// RegistryAccess is how to reach the workflows registry: its host (with
+// port), the namespace under it, the account, and whether it speaks plain
+// HTTP.
+type RegistryAccess struct {
+	Host, Namespace    string
+	Username, Password string
+	PlainHTTP          bool
+}
+
+// Set reports whether a registry is configured.
+func (c WorkflowRegistryCfg) Set() bool { return c.URL != "" }
+
+// ociName is a namespace segment as OCI repository names allow it.
+var ociName = regexp.MustCompile(`^[a-z0-9]+((\.|_|__|-+)[a-z0-9]+)*$`)
+
+// endpoint splits URL into host, namespace and plain HTTP, or says what is
+// wrong with it. The message never repeats the address: it may hold a
+// password.
+func (c WorkflowRegistryCfg) endpoint() (host, namespace string, plainHTTP bool, err error) {
+	u, perr := url.Parse(c.URL)
+	switch {
+	case perr != nil || u.Scheme != "http" && u.Scheme != "https":
+		return "", "", false, errors.New("must be an http or https address")
+	case u.User != nil:
+		return "", "", false, errors.New("must not carry a user name or password: they come from the credentials Secret")
+	case u.Host == "":
+		return "", "", false, errors.New("needs a host")
+	case u.RawQuery != "" || u.Fragment != "":
+		return "", "", false, errors.New("must not have a query or a fragment")
+	}
+	namespace = strings.Trim(u.Path, "/")
+	if namespace != "" {
+		for _, seg := range strings.Split(namespace, "/") {
+			if !ociName.MatchString(seg) {
+				return "", "", false, fmt.Errorf("namespace segment %q is not a lower-case OCI repository name", seg)
+			}
+		}
+	}
+	return u.Host, namespace, u.Scheme == "http", nil
+}
+
+// Access is the registry's address with the credentials read from
+// CredentialsDir: both files, or neither for anonymous access.
+func (c WorkflowRegistryCfg) Access() (RegistryAccess, error) {
+	host, ns, plain, err := c.endpoint()
+	if err != nil {
+		return RegistryAccess{}, fmt.Errorf("workflows.registry.url: %w", err)
+	}
+	a := RegistryAccess{Host: host, Namespace: ns, PlainHTTP: plain}
+	read := func(name string) (string, error) {
+		b, err := os.ReadFile(filepath.Join(c.CredentialsDir, name))
+		if errors.Is(err, fs.ErrNotExist) {
+			return "", nil
+		}
+		if err != nil {
+			return "", fmt.Errorf("workflows.registry: %w", err)
+		}
+		return strings.TrimSpace(string(b)), nil
+	}
+	if c.CredentialsDir == "" {
+		return a, nil
+	}
+	if a.Username, err = read("username"); err != nil {
+		return RegistryAccess{}, err
+	}
+	if a.Password, err = read("password"); err != nil {
+		return RegistryAccess{}, err
+	}
+	if (a.Username == "") != (a.Password == "") {
+		return RegistryAccess{}, errors.New("workflows.registry: the credentials need both username and password")
+	}
+	return a, nil
 }
 
 // ConnectorJobsCfg gates the job-connectors plan action (Q88). Off by
@@ -1156,6 +1252,9 @@ func (p *Platform) applyDefaults() {
 	setDur(&p.Memory.Timeout, 10*time.Second)
 	setDur(&p.Memory.AddTimeout, 120*time.Second)
 	setDur(&p.Memory.RecallTimeout, 2*time.Second)
+	if p.Workflows.Registry.Set() {
+		setStr(&p.Workflows.Registry.CredentialsDir, DefaultWorkflowRegistryCredentialsDir)
+	}
 	setStr(&p.Memory.APIKeySecret.Name, "mem0-admin-key")
 	setStr(&p.Memory.APIKeySecret.Key, "api-key")
 	setDur(&p.Frames.Timeout, 10*time.Second)
@@ -1290,6 +1389,11 @@ func (p Platform) Validate() error {
 		}
 		if p.Auth.OIDC == nil {
 			bad("nebi", "enabled needs auth.oidc: Nebi is asked with the person's OIDC ID token")
+		}
+	}
+	if r := p.Workflows.Registry; r.Set() {
+		if _, _, _, err := r.endpoint(); err != nil {
+			bad("workflows.registry.url", "%v", err)
 		}
 	}
 	if m := p.Memory; m.Enabled {

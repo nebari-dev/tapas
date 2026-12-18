@@ -210,6 +210,10 @@ func (o *gatewayOptions) run(ctx context.Context, common *commonFlags, platform 
 	if err != nil {
 		return err
 	}
+	workflowBundles, err := wiring.WorkflowBundles(platform)
+	if err != nil {
+		return err
+	}
 	sessionsKey := on.sessionsKey
 	sessions := wiring.Sessions(platform, db, sessionsKey)
 	// Webhook secrets are sealed with the same key (each bound to its hook),
@@ -332,9 +336,9 @@ func (o *gatewayOptions) run(ctx context.Context, common *commonFlags, platform 
 		ConnectorPolicy: conns.Policy,
 		JobPolicy:       conns.JobPolicy,
 		JobPlans:        platform.Connectors.Jobs.Enabled,
-		// The registry and the catalogue come with the OCI layer and the
-		// store's catalogue (#319); until then publishing answers 503.
-		Workflows:       workflows.Options{Enabled: platform.Workflows.Enabled},
+		// The catalogue comes with the store's catalogue (#319); until
+		// then publishing answers 503.
+		Workflows:       workflows.Options{Enabled: platform.Workflows.Enabled, Bundles: workflowBundles},
 		CallTrace:       callTrace,
 		ConnectorVault:  conns.Vault,
 		ConnectorSignIn: conns.SignIn,
