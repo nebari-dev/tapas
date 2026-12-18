@@ -201,6 +201,7 @@ func (s *API) Register(api huma.API) {
 		OperationID: "getJob", Method: http.MethodGet, Path: "/api/jobs/{name}",
 		Summary: "One of the user's jobs with its runs", Errors: []int{http.StatusNotFound},
 	}), s.get)
+	s.registerRunsRange(api, tagged)
 	huma.Register(api, tagged(huma.Operation{
 		OperationID: "createJob", Method: http.MethodPost, Path: "/api/jobs",
 		Summary: "Create a job", DefaultStatus: http.StatusCreated, Errors: []int{http.StatusConflict, http.StatusUnprocessableEntity},

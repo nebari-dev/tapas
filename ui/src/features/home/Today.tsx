@@ -3,8 +3,10 @@
 // and a chat about it. The pane shows the next item until a row is hovered
 // (a preview) or clicked (it stays). Each day of the strip is a link: another
 // day shows in its place, named in the address (?day=2026-12-15), so Back and
-// a reload keep it. Meetings come from the person's own Google Calendar
-// connection; without one, the list is workflow runs only.
+// a reload keep it. Today's workflow runs come from the job list; another
+// day's from that day's runs (GET /api/job-runs). Meetings come from the
+// person's own Google Calendar connection; without one, the list is workflow
+// runs only.
 import { Zap } from 'lucide-react'
 import { type CSSProperties, type KeyboardEvent, useCallback, useLayoutEffect, useRef, useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router'
@@ -19,13 +21,14 @@ import { cronText, duration, outcomeLabel } from '../jobs/format'
 import { useJob, useJobs } from '../jobs/queries'
 import { useMyConnectors } from '../../lib/queries'
 import { Brushed } from './Brushed'
-import { useCalendarDay } from './calendar'
+import { useCalendarDay, useDayRuns } from './calendar'
 import {
   dayItems,
   dayKey,
   dayName,
   dayWords,
   firstSelected,
+  olderRunsGone,
   pickDay,
   scrollToShow,
   STATUS_LABEL,
@@ -388,11 +391,12 @@ function TodaySkeleton({ name }: { name: string }) {
 
 /**
  * What Home says when the day has nothing on it, for a person with a calendar
- * and one without. Another day may have runs the list does not know of (it
- * knows each job's latest run and its next ones), so it says none are shown.
+ * and one without. `ran` is whether runs are known for the day and it is gone
+ * by; without the day's runs (they could not be read), another day says none
+ * are shown, as the job list knows only each job's latest and next runs.
  */
-function Empty({ calendar, connectUrl, when }: { calendar: boolean; connectUrl?: string; when: string }) {
-  const runs = when === 'today' ? 'no workflows run today' : `no workflows to show ${when}`
+function Empty({ calendar, connectUrl, when, known, past }: { calendar: boolean; connectUrl?: string; when: string; known: boolean; past: boolean }) {
+  const runs = when === 'today' ? 'no workflows run today' : !known ? `no workflows to show ${when}` : `no workflows ${past ? 'ran' : 'run'} ${when}`
   const words = calendar ? `Nothing on your calendar and ${runs}.` : `${runs.charAt(0).toUpperCase()}${runs.slice(1)}.`
   return (
     <p className="today-empty">
@@ -406,6 +410,9 @@ function Empty({ calendar, connectUrl, when }: { calendar: boolean; connectUrl?:
     </p>
   )
 }
+
+/** What a day gone by says when a workflow no longer keeps its runs from the start of that day. */
+const GONE_NOTE = 'Older runs of some workflows are no longer kept, so this day may be missing some.'
 
 /** The path of the connections page the gateway named, so it opens in the app. */
 function connectionsPath(url: string): string {
@@ -421,12 +428,18 @@ export function Today({ now }: { now: Date }) {
   const day = pickDay(useSearchParams()[0].get('day'), now)
   const name = dayName(day, now)
   const when = dayWords(day, now)
+  const today = dayKey(day) === dayKey(now)
+  const past = !today && day.getTime() < now.getTime()
   const jobs = useJobs()
   const cal = useCalendarDay(day)
+  // Another day's runs come from that day's; if they cannot be read, from the job list.
+  const dayRuns = useDayRuns(day, !today)
+  const ranges = today ? undefined : (dayRuns.data?.items ?? undefined)
+  const gone = past && !!ranges && olderRunsGone(ranges, day)
   const chat = useChatStatus().data?.enabled === true
   // A calendar that cannot be read leaves the list to workflow runs.
   const calendar = cal.data?.state === 'ok' ? cal.data : undefined
-  const items = dayItems(jobs.data ?? [], now, calendar?.events ?? [], day)
+  const items = dayItems(jobs.data ?? [], now, calendar?.events ?? [], day, ranges)
   // Which way the week moved when a day was picked, so its list slides in from that side. Home opens still.
   const shownDay = dayKey(day)
   const [move, setMove] = useState<{ day: string; dir?: 'later' | 'earlier' }>({ day: shownDay })
@@ -511,11 +524,18 @@ export function Today({ now }: { now: Date }) {
         </div>
         <WeekStrip now={now} day={day} />
       </div>
-      {!jobs.data || cal.isPending ? (
+      {!jobs.data || cal.isPending || dayRuns.isLoading ? (
         <TodaySkeleton name={when.replace(/^on /, '')} />
       ) : items.length === 0 ? (
         <div key={shownDay} className={`today-empty-wrap${enter.className}`} data-dir={enter['data-dir']}>
-          <Empty calendar={!!calendar} connectUrl={cal.data?.state === 'not_connected' ? cal.data.connectUrl : undefined} when={when} />
+          <Empty
+            calendar={!!calendar}
+            connectUrl={cal.data?.state === 'not_connected' ? cal.data.connectUrl : undefined}
+            when={when}
+            known={!!ranges}
+            past={past}
+          />
+          {gone && <p className="today-note">{GONE_NOTE}</p>}
         </div>
       ) : (
         // Keyed by the day, so each day picked enters afresh.
@@ -541,6 +561,7 @@ export function Today({ now }: { now: Date }) {
           </ul>
           <div className="today-side">
             {shown && <Detail item={shown} chat={chat} source={calendar?.connector} now={now} day={day} />}
+            {gone && <p className="today-note">{GONE_NOTE}</p>}
             {calendar?.incomplete && <p className="today-note">Some of {when === 'today' ? "today's" : "this day's"} calendar could not be shown.</p>}
           </div>
         </div>

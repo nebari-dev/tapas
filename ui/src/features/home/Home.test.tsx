@@ -2,7 +2,7 @@ import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { Workspace } from '../../api'
-import { location, mockApi, renderApp } from '../../test/api'
+import { go, location, mockApi, renderApp } from '../../test/api'
 import { allReady, me, plan, stepsAt, stoppedIdle, ws } from '../../test/fixtures'
 import { greeting } from '../chat/shell'
 import { heroDate, heroScene } from './scene'
@@ -445,6 +445,58 @@ describe('Home', () => {
     await userEvent.click(day(16))
     expect(location()).toBe('/')
     expect(await screen.findByRole('region', { name: 'Today' })).toBeTruthy()
+  })
+
+  it('shows another day’s workflows from that day’s runs, and says when older runs are gone', async () => {
+    // Wednesday, December 16, 2026, at noon.
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date(2026, 11, 16, 12))
+    const at = (d: number, h: number) => new Date(2026, 11, d, h).toISOString()
+    const hourly = { name: 'sync', displayName: 'Pipeline sync', engine: 'papermill', source: '', template: 't', phase: 'Ready', recent: [], nextRuns: [at(16, 13), at(16, 14), at(16, 15)], schedule: { cron: '0 * * * *', timeZone: 'UTC', concurrency: 'Forbid', paused: false } }
+    const calls = api([], true, {
+      'GET /api/jobs': { body: { items: [hourly] } },
+      'GET /api/calendar/events': { body: { state: 'ok', connector: 'Google Calendar', incomplete: false, withheld: [], unasked: [], events: [] } },
+      'GET /api/job-runs': (call: { path: string }) => {
+        const from = new URL(call.path, 'http://x').searchParams.get('from')
+        const runs = from === new Date(2026, 11, 14).toISOString()
+          ? [{ id: 'r2', trigger: 'schedule', outcome: 'Failed', scheduledTime: at(14, 18), outputs: [] }, { id: 'r1', trigger: 'schedule', outcome: 'Succeeded', scheduledTime: at(14, 17), outputs: [] }]
+          : []
+        const scheduled = from === new Date(2026, 11, 17).toISOString() ? [at(17, 0), at(17, 1)] : []
+        return { body: { items: [{ job: 'sync', runs, scheduled, moreScheduled: false }] } }
+      },
+    })
+    renderApp('/?day=2026-12-17')
+    // Tomorrow: the hourly job once, at its first time that day, though the job list knows only today's next runs.
+    const tomorrow = await screen.findByRole('region', { name: 'Tomorrow' })
+    const rows = within(await within(tomorrow).findByRole('list', { name: "Tomorrow's schedule" })).getAllByRole('button')
+    expect(rows.map((r) => r.querySelector('.today-row-title')?.textContent)).toEqual(['Pipeline sync'])
+    expect(rows[0].querySelector('.today-row-time')?.textContent).toBe(new Date(2026, 11, 17, 0).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' }))
+    // Monday: the job once, as its last run that day went, with nothing said of older runs: all are kept.
+    go('/?day=2026-12-14')
+    const monday = await screen.findByRole('region', { name: new Date(2026, 11, 14).toLocaleDateString(undefined, { weekday: 'long' }) })
+    const past = within(await within(monday).findByRole('list', { name: /schedule$/ })).getAllByRole('button')
+    expect(past).toHaveLength(1)
+    expect(past[0].textContent).toMatch(/Pipeline sync.*Failed/)
+    expect(within(monday).queryByText(/Older runs of some workflows are no longer kept/)).toBeNull()
+    // Today needs no runs range: the job list has today.
+    const asked = calls.count('GET', '/api/job-runs')
+    go('/')
+    await screen.findByRole('region', { name: 'Today' })
+    expect(calls.count('GET', '/api/job-runs')).toBe(asked)
+  })
+
+  it('says a day gone by may miss runs when a workflow no longer keeps them', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date(2026, 11, 16, 12))
+    api([], true, {
+      'GET /api/jobs': { body: { items: [{ name: 'sync', displayName: 'Pipeline sync', engine: 'papermill', source: '', template: 't', phase: 'Ready', recent: [], nextRuns: [] }] } },
+      'GET /api/calendar/events': { body: { state: 'ok', connector: 'Google Calendar', incomplete: false, withheld: [], unasked: [], events: [] } },
+      'GET /api/job-runs': { body: { items: [{ job: 'sync', runs: [], scheduled: [], moreScheduled: false, runsFrom: new Date(2026, 11, 15, 9).toISOString() }] } },
+    })
+    renderApp('/?day=2026-12-14')
+    const monday = await screen.findByRole('region', { name: new Date(2026, 11, 14).toLocaleDateString(undefined, { weekday: 'long' }) })
+    expect(await within(monday).findByText(/^Nothing on your calendar and no workflows ran on \w+day\./)).toBeTruthy()
+    expect(within(monday).getByText('Older runs of some workflows are no longer kept, so this day may be missing some.')).toBeTruthy()
   })
 
   it('shows today for a day that is not in this week', async () => {
