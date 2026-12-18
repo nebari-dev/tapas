@@ -2187,6 +2187,46 @@ export type PollDeviceLoginRequest = {
     deviceCode: string;
 };
 
+export type Preview = {
+    /**
+     * SKILL.md's description
+     */
+    description: string;
+    files: Array<PreviewFile> | null;
+    /**
+     * Paths of the folder that would not go out: what .gitignore and [tool.nebi.bundle] leave out, and .git and .pixi (shown as <name>/)
+     */
+    left: Array<string> | null;
+    /**
+     * SKILL.md's name: the workflow it publishes to
+     */
+    name: string;
+    /**
+     * Names exactly these files: publish with it to send them and nothing else
+     */
+    plan: string;
+    /**
+     * The content tag the version would get
+     */
+    tag: string;
+};
+
+export type PreviewFile = {
+    /**
+     * sha256:<hex> of the content as it would go out (a notebook without its outputs)
+     */
+    digest: string;
+    path: string;
+    size: number;
+};
+
+export type PreviewFolderInputBody = {
+    /**
+     * The workflow folder, relative to your home
+     */
+    folder: string;
+};
+
 export type PreviewInputBody = {
     cron: string;
     timeZone: string;
@@ -2335,13 +2375,13 @@ export type PublishBody = {
      * What this version changes
      */
     changes?: string;
+    /**
+     * The plan of the preview you reviewed (publish-preview): only exactly those files go out, else 409
+     */
+    plan?: string;
 };
 
 export type PublishFolderInputBody = {
-    /**
-     * What this version changes
-     */
-    changes?: string;
     /**
      * The workflow folder, relative to your home
      */
@@ -7831,6 +7871,53 @@ export type PublishJobResponses = {
 
 export type PublishJobResponse = PublishJobResponses[keyof PublishJobResponses];
 
+export type PreviewJobPublishData = {
+    body?: never;
+    path: {
+        name: string;
+    };
+    query?: never;
+    url: '/api/jobs/{name}/publish-preview';
+};
+
+export type PreviewJobPublishErrors = {
+    /**
+     * Unauthorized
+     */
+    401: ErrorModel;
+    /**
+     * Forbidden
+     */
+    403: ErrorModel;
+    /**
+     * Not Found
+     */
+    404: ErrorModel;
+    /**
+     * Unprocessable Entity
+     */
+    422: ErrorModel;
+    /**
+     * Internal Server Error
+     */
+    500: ErrorModel;
+    /**
+     * Service Unavailable
+     */
+    503: ErrorModel;
+};
+
+export type PreviewJobPublishError = PreviewJobPublishErrors[keyof PreviewJobPublishErrors];
+
+export type PreviewJobPublishResponses = {
+    /**
+     * OK
+     */
+    200: Preview;
+};
+
+export type PreviewJobPublishResponse = PreviewJobPublishResponses[keyof PreviewJobPublishResponses];
+
 export type ResumeJobData = {
     body?: never;
     path: {
@@ -9217,6 +9304,51 @@ export type PublishFolderResponses = {
 };
 
 export type PublishFolderResponse = PublishFolderResponses[keyof PublishFolderResponses];
+
+export type PreviewFolderPublishData = {
+    body: PreviewFolderInputBody;
+    path?: never;
+    query?: never;
+    url: '/api/workflows/publish-preview';
+};
+
+export type PreviewFolderPublishErrors = {
+    /**
+     * Unauthorized
+     */
+    401: ErrorModel;
+    /**
+     * Forbidden
+     */
+    403: ErrorModel;
+    /**
+     * Not Found
+     */
+    404: ErrorModel;
+    /**
+     * Unprocessable Entity
+     */
+    422: ErrorModel;
+    /**
+     * Internal Server Error
+     */
+    500: ErrorModel;
+    /**
+     * Service Unavailable
+     */
+    503: ErrorModel;
+};
+
+export type PreviewFolderPublishError = PreviewFolderPublishErrors[keyof PreviewFolderPublishErrors];
+
+export type PreviewFolderPublishResponses = {
+    /**
+     * OK
+     */
+    200: Preview;
+};
+
+export type PreviewFolderPublishResponse = PreviewFolderPublishResponses[keyof PreviewFolderPublishResponses];
 
 export type NewWorkspaceFoldersData = {
     body?: never;

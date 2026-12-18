@@ -53,6 +53,7 @@ type Published struct {
 
 type publishBody struct {
 	Changes string `json:"changes,omitempty" maxLength:"2000" doc:"What this version changes"`
+	Plan    string `json:"plan,omitempty" maxLength:"128" doc:"The plan of the preview you reviewed (publish-preview): only exactly those files go out, else 409"`
 }
 
 type publishJobInput struct {
@@ -62,8 +63,8 @@ type publishJobInput struct {
 
 type publishFolderInput struct {
 	Body struct {
-		Folder  string `json:"folder" minLength:"1" maxLength:"4096" doc:"The workflow folder, relative to your home"`
-		Changes string `json:"changes,omitempty" maxLength:"2000" doc:"What this version changes"`
+		Folder string `json:"folder" minLength:"1" maxLength:"4096" doc:"The workflow folder, relative to your home"`
+		publishBody
 	}
 }
 
@@ -93,34 +94,57 @@ func (a *API) publishJob(ctx context.Context, in *publishJobInput) (*publishedOu
 	if err := a.publisher(ctx); err != nil {
 		return nil, err
 	}
-	job, err := a.ownJob(ctx, in.Name)
+	folder, err := a.jobFolder(ctx, in.Name)
 	if err != nil {
 		return nil, err
 	}
-	switch {
-	case job.MadeBy != "":
-		return nil, problem.New(http.StatusUnprocessableEntity, reasons.Msg(reasons.MsgWorkflowAgentMade))
-	case job.Spec.Template == model.BackupTemplate:
-		return nil, problem.New(http.StatusUnprocessableEntity, reasons.Msg(reasons.MsgWorkflowBackup))
-	}
-	folder := path.Dir(job.Spec.Source.Path)
-	if job.Spec.Source.Path == "" || folder == "." {
-		// A file at the top of the home has no folder of its own: the
-		// home itself is never published.
-		return nil, problem.New(http.StatusUnprocessableEntity, reasons.Msg(reasons.MsgWorkflowNotAFolder))
-	}
-	return a.publish(ctx, folder, in.Body.Changes)
+	return a.publish(ctx, folder, in.Body)
 }
 
 func (a *API) publishFolder(ctx context.Context, in *publishFolderInput) (*publishedOutput, error) {
 	if err := a.publisher(ctx); err != nil {
 		return nil, err
 	}
-	folder, err := files.CleanPath(in.Body.Folder)
-	if err != nil || folder == "" {
-		return nil, problem.New(http.StatusUnprocessableEntity, reasons.Msg(reasons.MsgWorkflowFolderInvalid, "name a folder inside your home"))
+	folder, err := homeFolder(in.Body.Folder)
+	if err != nil {
+		return nil, err
 	}
-	return a.publish(ctx, folder, in.Body.Changes)
+	return a.publish(ctx, folder, in.Body.publishBody)
+}
+
+// jobFolder is the folder the caller's own job name publishes: the one
+// holding its file, or its folder for a workflow job. A job a coding agent
+// made and the backup job are refused, and so is a file at the top of the
+// home: the home itself is never published.
+func (a *API) jobFolder(ctx context.Context, name string) (string, error) {
+	job, err := a.ownJob(ctx, name)
+	if err != nil {
+		return "", err
+	}
+	switch {
+	case job.MadeBy != "":
+		return "", problem.New(http.StatusUnprocessableEntity, reasons.Msg(reasons.MsgWorkflowAgentMade))
+	case job.Spec.Template == model.BackupTemplate:
+		return "", problem.New(http.StatusUnprocessableEntity, reasons.Msg(reasons.MsgWorkflowBackup))
+	}
+	folder := path.Dir(job.Spec.Source.Path)
+	if job.Spec.Engine == "workflow" { // a job that runs a workflow folder in place
+
+		folder = job.Spec.Source.Path
+	}
+	if job.Spec.Source.Path == "" || folder == "." {
+		return "", problem.New(http.StatusUnprocessableEntity, reasons.Msg(reasons.MsgWorkflowNotAFolder))
+	}
+	return folder, nil
+}
+
+// homeFolder is a folder the caller names, inside their home.
+func homeFolder(name string) (string, error) {
+	folder, err := files.CleanPath(name)
+	if err != nil || folder == "" {
+		return "", problem.New(http.StatusUnprocessableEntity, reasons.Msg(reasons.MsgWorkflowFolderInvalid, "name a folder inside your home"))
+	}
+	return folder, nil
 }
 
 // publisher checks the caller may publish: in the browser, allowed to make
@@ -151,15 +175,25 @@ func repository(publisher, name string) string { return publisher + "." + name }
 // publish pushes the caller's folder and records it as the next version.
 // The push comes first: a push whose recording fails leaves a bundle no
 // version names, never a version without its bundle.
-func (a *API) publish(ctx context.Context, folder, changes string) (*publishedOutput, error) {
+func (a *API) publish(ctx context.Context, folder string, b publishBody) (*publishedOutput, error) {
 	u := authn.User(ctx)
 	fsys := publishFS{files.HomeFS(ctx, a.Homes, u.ID, folder)}
 	contents, err := workflow.Read(fsys)
 	if err != nil {
 		return nil, folderError(err)
 	}
-	m, err := a.Bundles.Publish(ctx, repository(u.ID, contents.Name), fsys)
+	repo := repository(u.ID, contents.Name)
+	var m oci.Manifest
+	if b.Plan != "" {
+		m, err = a.Bundles.PublishPlan(ctx, repo, fsys, b.Plan)
+	} else {
+		m, err = a.Bundles.Publish(ctx, repo, fsys)
+	}
+	changes := b.Changes
 	if err != nil {
+		if errors.Is(err, oci.ErrChanged) {
+			return nil, problem.New(http.StatusConflict, reasons.Msg(reasons.MsgWorkflowChangedSincePreview))
+		}
 		if p := folderProblem(err); p != nil {
 			return nil, p
 		}

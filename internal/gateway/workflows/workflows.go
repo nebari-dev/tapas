@@ -70,6 +70,9 @@ type Bundles interface {
 	// them, as a bundle in the repository repo; the same files again
 	// answer the version already there.
 	Publish(ctx context.Context, repo string, src fs.FS) (oci.Manifest, error)
+	// PublishPlan is Publish of exactly the files a Preview named id;
+	// oci.ErrChanged when src no longer holds them.
+	PublishPlan(ctx context.Context, repo string, src fs.FS, id string) (oci.Manifest, error)
 }
 
 // Options are the platform's: workflows.enabled and what serves the
@@ -92,6 +95,7 @@ type API struct {
 // Register adds the workflow routes.
 func (a *API) Register(api huma.API) {
 	a.registerPublish(api)
+	a.registerPreview(api)
 }
 
 func tagged(op huma.Operation) huma.Operation {
