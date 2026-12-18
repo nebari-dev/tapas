@@ -290,7 +290,7 @@ func TestPullOnlyTalksToTheConfiguredRegistry(t *testing.T) {
 	f, host := startFake(t)
 	ref := f.serve(t, host, oci.MediaTypeConfig, core())
 	_, configured := startFake(t)
-	c := oci.New(oci.Registry{Host: configured, Namespace: "tapas", PlainHTTP: true, Username: "robot", Password: "secret"}, oci.DefaultLimits)
+	c := oci.New(oci.Registry{Host: configured, Namespace: "tapas", PlainHTTP: true, Credentials: oci.Account("robot", "secret")}, oci.DefaultLimits)
 
 	if _, err := c.Inspect(context.Background(), ref); !errors.Is(err, oci.ErrOtherRegistry) {
 		t.Fatalf("inspect of a ref on another host: err = %v, want ErrOtherRegistry", err)

@@ -17,10 +17,20 @@ config:
       url: https://registry.example.com/tapas   # host, and the namespace every workflow goes under
 workflowsRegistry:
   existingSecret: workflows-robot               # keys username and password
+  format: basic                                 # or dockerconfigjson
 ```
 
 - `config.workflows.registry.url`: the registry's address, `https://`, with an optional namespace path in lower case. `http://` is for a test registry only and needs `config.workflows.registry.insecure: true` as well: the account and the files then cross the network in the clear.
-- `workflowsRegistry.existingSecret`: a Secret in the release namespace with the account Tapas pushes and pulls with (keys `username` and `password`; rename them with `workflowsRegistry.keys`). It is mounted on the gateway only, at `/etc/javo-workflows/registry` (`config.workflows.registry.credentialsDir`). Without it the registry is used anonymously. The gateway reads it when it starts: restart the gateway after changing the Secret.
+- `workflowsRegistry.existingSecret`: a Secret in the release namespace with the account Tapas pushes and pulls with. It is mounted on the gateway only, at `/etc/javo-workflows/registry` (`config.workflows.registry.credentialsDir`). Without it the registry is used anonymously.
+- `workflowsRegistry.format`: what the Secret holds.
+  - `basic` (the default): keys `username` and `password` (rename them with `workflowsRegistry.keys`).
+  - `dockerconfigjson`: a Secret of type `kubernetes.io/dockerconfigjson`, the same kind used to pull images (`kubectl create secret docker-registry`). Tapas takes the entry in `auths` for the registry's host (with its port, if the URL has one; an entry written as `https://host/` matches too), by its `auth` or by its `username` and `password`. A Secret with no entry for the host fails each push and pull with a message saying so.
+
+Tapas reads the Secret each time it signs in to the registry, not once at start: a changed Secret is used without a restart, as soon as Kubernetes updates the mounted files (usually within a minute or two), and a gateway can start before the Secret is filled.
+
+### Registries whose passwords expire
+
+Some registries give out passwords that last hours rather than forever, such as Amazon ECR (12 hours), Google Artifact Registry access tokens (1 hour) and Azure Container Registry tokens from `az acr login`. Tapas has no code for any of them. Instead, keep the Secret fresh from outside: a CronJob, External Secrets Operator, or whatever your cluster already uses to refresh image pull Secrets, writing the new password into the same Secret more often than it expires. A `dockerconfigjson` Secret that already refreshes for pulling images can be named here as it is. Pushes and pulls in the minute or two after a password expires, before the mounted file changes, fail and can be tried again.
 
 The account needs to push to and pull from repositories under the namespace, and nothing else: use a robot or service account made for Tapas, not a person's. Each workflow is a repository named after its publisher and its name; make new repositories private if the registry would otherwise make them public.
 
