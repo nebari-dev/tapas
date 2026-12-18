@@ -28,13 +28,19 @@ Each publish is a new version that never changes. Publishing the same files agai
 
 To see first what would go out, ask for a preview (`GET /api/jobs/{name}/publish-preview`, or `POST /api/workflows/publish-preview` with `{"folder": ...}`): every file with its digest, the tag the version would get, and the paths left out. Publish with the preview's `plan` (`{"plan": "..."}`) to send exactly those files; if the folder changed since, nothing is sent and you review it again.
 
+In the browser, a job's **Publish** action, or **Publish a folder** on **Shared workflows** for a folder no job runs from, shows the preview first: the name and description from `SKILL.md`, every file that goes out with its size, and the paths left out. A folder Tapas refuses (one with a file that looks like credentials, say) shows why instead, and **Publish** stays off. Say what changed and confirm: the page says which version it became. If the folder changed after the dialog listed its files, publishing is refused: open the dialog again. Changing the folder's path means reading it again before **Publish** works.
+
 ## Read a workflow before you install it
 
 `GET /api/workflows` lists the published workflows; `GET /api/workflows/{id}` adds their versions. `GET /api/workflows/{id}/versions/{version}` shows one version as the registry holds it, pinned by its digest: `SKILL.md`, what `workflow.yaml` runs (its task, triggers, inputs and the connector calls it needs) and every file, small text files with their text. Read them: the copy you install is code that runs as you.
 
+In the browser: **Workflows**, **Shared workflows**, then **Review and install** on one. The page shows every file (open each to read it) and the digest the version is pinned to; a file Tapas cannot show (not text, or too large) is named in a warning, and **Install** works only once you tick that you install it unread. It shows the connector calls the workflow needs with the rules Tapas enforces on them, and a **Connect** button for each account of yours it needs that is not connected. The page stays on the version you opened, even if a newer one is published while you read. Hidden characters in what the publisher wrote (names, descriptions, file names and text) show as `\u` escapes.
+
 ## Install your own copy
 
 `POST /api/workflows/{id}/install`, in the browser (no API token can). Optional: `version` (the newest by default), `displayName`, `template`, `schedule` (`{"cron": "0 7 * * 1-5", "timeZone": "Europe/London"}`; the publisher's schedule is only a suggestion, and without one the copy runs when you ask) and `inputs` (`{"region": "eu"}`).
+
+In the browser, the review page takes the inputs (each with the publisher's default; one with no default must be filled in) and your schedule: the publisher's is shown as a suggestion, and turning **On a schedule** off runs the copy only when you ask. **Install version N** installs the version you read and opens your copy's page.
 
 Tapas pulls the version by its digest, checks every file against it, and writes the files to your home under `Workflows/<name>/v<version>/` (or `v<version>-<digits>` when that folder is taken), never into a folder already there. Your copy is a job of yours that runs the workflow's pixi task in that folder: your account, your secrets, your connected accounts and your model allowance, never the publisher's. It starts with no variables, no secrets and no connector calls, and its schedule starts paused: resume it when you are ready. Its code can read and change your home folder as any job of yours can. What it runs, and its variables and secrets, change only in the browser: no API token can change them, and a copy never gets an API token.
 
@@ -44,9 +50,13 @@ A template whose runs get an API token is refused for a copy: someone else's cod
 
 A new version never reaches your copy by itself. Read what changed first (`GET /api/workflows/{id}/versions/{new}/changes?from={yours}`: files added, removed and changed, access added or dropped, new inputs), then move: `PUT /api/jobs/{name}/workflow-version` with `{"version": N}`, newer or older. The version's files go to their own folder; your copy keeps its name, schedule, size, plain variables and input values, and a new input gets its default. Its secrets and approved connector calls are removed, so you give the new code its credentials again.
 
+In the browser, your copy's page has an **Installed workflow** card: the version it runs, and whether a newer one is out. Pick any version, newer or older, and the card shows what changes first: each file added, removed or changed (the new and changed ones readable as they are in that version), the connector calls it adds, and the value each new input starts with. **Move to version N** appears once all of that has loaded.
+
 ## Withdraw
 
 The publisher (or a platform admin) withdraws a workflow with `DELETE /api/workflows/{id}`. Nobody can read or install it afterwards; copies already installed stay their owners' jobs, with their files. The versions stay in the registry: anyone who can read the registry can still pull them, so a version that held something it should not have needs the registry admin to delete it.
+
+In the browser, it is **Withdraw** on **Shared workflows**. A copy's **Installed workflow** card then says its publisher withdrew it, and the copy keeps running its version.
 
 ## Not yet
 
