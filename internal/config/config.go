@@ -3,8 +3,11 @@
 package config
 
 import (
+	"encoding/base64"
+	stdjson "encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"maps"
 	"net/url"
@@ -591,13 +594,11 @@ type WorkflowRegistryCfg struct {
 // workflows registry's credentials.
 const DefaultWorkflowRegistryCredentialsDir = "/etc/" + model.ProductName + "-workflows/registry"
 
-// RegistryAccess is how to reach the workflows registry: its host (with
-// port), the namespace under it, the account, and whether it speaks plain
-// HTTP.
+// RegistryAccess is where the workflows registry is: its host (with
+// port), the namespace under it, and whether it speaks plain HTTP.
 type RegistryAccess struct {
-	Host, Namespace    string
-	Username, Password string
-	PlainHTTP          bool
+	Host, Namespace string
+	PlainHTTP       bool
 }
 
 // Set reports whether a registry is configured.
@@ -634,37 +635,110 @@ func (c WorkflowRegistryCfg) endpoint() (host, namespace string, plainHTTP bool,
 	return u.Host, namespace, u.Scheme == "http", nil
 }
 
-// Access is the registry's address with the credentials read from
-// CredentialsDir: both files, or neither for anonymous access.
+// Access is the registry's address. The account is not part of it: it is
+// read at each use, by Credentials.
 func (c WorkflowRegistryCfg) Access() (RegistryAccess, error) {
 	host, ns, plain, err := c.endpoint()
 	if err != nil {
 		return RegistryAccess{}, fmt.Errorf("workflows.registry.url: %w", err)
 	}
-	a := RegistryAccess{Host: host, Namespace: ns, PlainHTTP: plain}
-	read := func(name string) (string, error) {
-		b, err := os.ReadFile(filepath.Join(c.CredentialsDir, name))
+	return RegistryAccess{Host: host, Namespace: ns, PlainHTTP: plain}, nil
+}
+
+// maxCredentialBytes bounds one credentials file read.
+const maxCredentialBytes = 1 << 20
+
+// Credentials reads the account from CredentialsDir as it is now, so a
+// Secret refreshed from outside Tapas (a registry token that expires) is
+// used without a restart. The Secret is either a kubernetes.io/
+// dockerconfigjson one (file .dockerconfigjson: the auths entry for the
+// registry's host, by auth or by username and password), or the files
+// username and password. Neither is anonymous access. No error repeats
+// what the files hold.
+func (c WorkflowRegistryCfg) Credentials() (username, password string, err error) {
+	if c.CredentialsDir == "" {
+		return "", "", nil
+	}
+	read := func(name string) ([]byte, bool, error) {
+		f, err := os.Open(filepath.Join(c.CredentialsDir, name))
 		if errors.Is(err, fs.ErrNotExist) {
-			return "", nil
+			return nil, false, nil
 		}
 		if err != nil {
-			return "", fmt.Errorf("workflows.registry: %w", err)
+			return nil, false, fmt.Errorf("workflows.registry: %w", err)
 		}
-		return strings.TrimSpace(string(b)), nil
+		defer f.Close()
+		b, err := io.ReadAll(io.LimitReader(f, maxCredentialBytes+1))
+		if err != nil {
+			return nil, false, fmt.Errorf("workflows.registry: read %s: %w", name, err)
+		}
+		if len(b) > maxCredentialBytes {
+			return nil, false, fmt.Errorf("workflows.registry: %s is over %d bytes", name, maxCredentialBytes)
+		}
+		return b, true, nil
 	}
-	if c.CredentialsDir == "" {
-		return a, nil
+	if b, ok, err := read(".dockerconfigjson"); err != nil || ok {
+		if err != nil {
+			return "", "", err
+		}
+		host, _, _, err := c.endpoint()
+		if err != nil {
+			return "", "", fmt.Errorf("workflows.registry.url: %w", err)
+		}
+		return dockerConfigAccount(b, host)
 	}
-	if a.Username, err = read("username"); err != nil {
-		return RegistryAccess{}, err
+	u, _, err := read("username")
+	if err != nil {
+		return "", "", err
 	}
-	if a.Password, err = read("password"); err != nil {
-		return RegistryAccess{}, err
+	p, _, err := read("password")
+	if err != nil {
+		return "", "", err
 	}
-	if (a.Username == "") != (a.Password == "") {
-		return RegistryAccess{}, errors.New("workflows.registry: the credentials need both username and password")
+	username, password = strings.TrimSpace(string(u)), strings.TrimSpace(string(p))
+	if (username == "") != (password == "") {
+		return "", "", errors.New("workflows.registry: the credentials need both username and password")
 	}
-	return a, nil
+	return username, password, nil
+}
+
+// dockerConfigAccount is the account a Docker config file (the
+// .dockerconfigjson of a kubernetes.io/dockerconfigjson Secret) holds for
+// host. An entry's key may be the host or an address with a scheme and a
+// path (https://host/v1/).
+func dockerConfigAccount(b []byte, host string) (string, string, error) {
+	var cfg struct {
+		Auths map[string]struct {
+			Auth     string `json:"auth"`
+			Username string `json:"username"`
+			Password string `json:"password"`
+		} `json:"auths"`
+	}
+	if err := stdjson.Unmarshal(b, &cfg); err != nil {
+		return "", "", errors.New("workflows.registry: .dockerconfigjson is not a Docker config file")
+	}
+	for key, e := range cfg.Auths {
+		k := strings.TrimPrefix(strings.TrimPrefix(key, "https://"), "http://")
+		if k, _, _ = strings.Cut(k, "/"); !strings.EqualFold(k, host) {
+			continue
+		}
+		if e.Auth == "" {
+			if e.Username == "" || e.Password == "" {
+				return "", "", fmt.Errorf("workflows.registry: the .dockerconfigjson entry for %s has no auth, or no username and password", host)
+			}
+			return e.Username, e.Password, nil
+		}
+		raw, err := base64.StdEncoding.DecodeString(e.Auth)
+		if err != nil {
+			return "", "", fmt.Errorf("workflows.registry: the .dockerconfigjson entry for %s has an auth that is not base64", host)
+		}
+		u, p, ok := strings.Cut(string(raw), ":")
+		if !ok || u == "" || p == "" {
+			return "", "", fmt.Errorf("workflows.registry: the .dockerconfigjson entry for %s has an auth that is not user:password", host)
+		}
+		return u, p, nil
+	}
+	return "", "", fmt.Errorf("workflows.registry: .dockerconfigjson has no entry for %s", host)
 }
 
 // ConnectorJobsCfg gates the job-connectors plan action (Q88). Off by

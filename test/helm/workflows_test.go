@@ -91,3 +91,29 @@ func TestWorkflowsRegistrySecretNeedsARegistry(t *testing.T) {
 		t.Fatalf("a registry account with no registry: err = %v, and the message does not name config.workflows.registry.url:\n%s", err, out)
 	}
 }
+
+// A kubernetes.io/dockerconfigjson Secret is mounted as the file the
+// config reads it from, its other keys left out.
+func TestWorkflowsRegistryAccountFromADockerConfigSecret(t *testing.T) {
+	t.Parallel()
+	out, err := render(t, append(workflowsRegistryArgs("postgres"), "--set", "workflowsRegistry.format=dockerconfigjson")...)
+	if err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	r := loadConfig(t, out).Workflows.Registry
+	s := secretMountedAt(deploymentOf(t, out, "postgres", "gateway"), r.CredentialsDir)
+	if s == nil || s.SecretName != "workflows-robot" {
+		t.Fatalf("gateway mounts %+v at %s", s, r.CredentialsDir)
+	}
+	if len(s.Items) != 1 || s.Items[0].Key != ".dockerconfigjson" || s.Items[0].Path != ".dockerconfigjson" {
+		t.Fatalf("items = %+v, want .dockerconfigjson alone", s.Items)
+	}
+}
+
+func TestWorkflowsRegistryRefusesAnUnknownSecretFormat(t *testing.T) {
+	t.Parallel()
+	out, err := render(t, append(workflowsRegistryArgs("postgres"), "--set", "workflowsRegistry.format=netrc")...)
+	if err == nil || !strings.Contains(out, "workflowsRegistry.format") {
+		t.Fatalf("format netrc: err = %v, and the message does not name workflowsRegistry.format:\n%s", err, out)
+	}
+}

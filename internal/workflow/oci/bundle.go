@@ -59,14 +59,21 @@ var (
 )
 
 // Registry is where bundles go: Host (with port, no scheme), an optional
-// Namespace every repository is under, and the credentials, sent to Host
-// only. PlainHTTP is for test registries.
+// Namespace every repository is under, and the account. PlainHTTP is for
+// test registries.
 type Registry struct {
 	Host      string
 	Namespace string
-	Username  string
-	Password  string
-	PlainHTTP bool
+	// Credentials is asked for the account each time the client signs in
+	// to Host, so an account that changes (a token refreshed from outside)
+	// is used as it is then; it is sent to Host only. Nil is anonymous.
+	Credentials func(ctx context.Context) (username, password string, err error)
+	PlainHTTP   bool
+}
+
+// Account is Credentials for an account that does not change.
+func Account(username, password string) func(context.Context) (string, string, error) {
+	return func(context.Context) (string, string, error) { return username, password, nil }
 }
 
 // base is the repository prefix every bundle of r is under.
@@ -164,8 +171,19 @@ func New(reg Registry, limits Limits) *Client {
 		},
 	}
 	c := &auth.Client{Client: hc, Cache: auth.NewCache()}
-	if reg.Username != "" || reg.Password != "" {
-		c.Credential = auth.StaticCredential(reg.Host, auth.Credential{Username: reg.Username, Password: reg.Password})
+	if reg.Credentials != nil {
+		c.Credential = func(ctx context.Context, hostport string) (auth.Credential, error) {
+			// Asked at each sign-in to the registry, never for another
+			// host (a token service elsewhere included).
+			if hostport != reg.Host {
+				return auth.EmptyCredential, nil
+			}
+			u, p, err := reg.Credentials(ctx)
+			if err != nil {
+				return auth.EmptyCredential, err
+			}
+			return auth.Credential{Username: u, Password: p}, nil
+		}
 	}
 	return &Client{reg: reg, limits: limits, http: c, timeout: DefaultTimeout}
 }

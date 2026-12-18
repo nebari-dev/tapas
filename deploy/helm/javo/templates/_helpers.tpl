@@ -560,7 +560,13 @@ says by default. */}}
     # and only the gateway container mounts it.
     defaultMode: 0444
     items:
+    {{- if eq $.Values.workflowsRegistry.format "dockerconfigjson" }}
+      - {key: .dockerconfigjson, path: .dockerconfigjson}
+    {{- else if eq $.Values.workflowsRegistry.format "basic" }}
       - {key: {{ $.Values.workflowsRegistry.keys.username }}, path: username}
       - {key: {{ $.Values.workflowsRegistry.keys.password }}, path: password}
+    {{- else }}
+    {{- fail (printf "workflowsRegistry.format is %q: basic (keys username and password) or dockerconfigjson (a kubernetes.io/dockerconfigjson Secret)" $.Values.workflowsRegistry.format) }}
+    {{- end }}
 {{- end -}}
 {{- end -}}

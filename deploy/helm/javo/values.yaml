@@ -55,10 +55,14 @@ database:
 
 # The account Tapas pushes shared workflows with, to the registry in
 # config.workflows.registry.url (site/src/content/docs/admin/workflows.md).
-# A Secret in the release namespace; mounted on the gateway only. Leave it
-# empty for a registry that takes anonymous pushes (test registries).
+# A Secret in the release namespace; mounted on the gateway only and read
+# at each use, so a job outside Tapas may refresh it (registry tokens that
+# expire). Leave it empty for a registry that takes anonymous pushes (test
+# registries). format: basic (the keys below) or dockerconfigjson (a Secret
+# of type kubernetes.io/dockerconfigjson; its entry for the registry's host).
 workflowsRegistry:
   existingSecret: ""
+  format: basic
   keys:
     username: username
     password: password
