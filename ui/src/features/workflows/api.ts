@@ -1,0 +1,104 @@
+// The shared-workflow API (nebari-dev/tapas#319), called through the generated
+// client's transport. Hand-written until the gateway's routes and
+// ui/openapi.json carry them; then these calls move to the generated SDK.
+import { client } from '../../api/client.gen'
+import type { JobDetail, JobPlanCall, JobPlanExample, JobPlanRule, JobScheduleBody } from '../../api'
+
+/** A published workflow, as the catalogue lists it. */
+export interface Workflow {
+  id: string
+  name: string
+  displayName: string
+  description: string
+  /** Identity name of the person who published it. */
+  publisher: string
+  /** Its newest version number. */
+  latest: number
+  updatedAt: string
+}
+
+/** One immutable version: a nebi bundle pinned by digest. */
+export interface VersionSummary {
+  version: number
+  /** The OCI reference, pinned by digest. */
+  ref: string
+  digest: string
+  /** What changed, in the publisher's words. */
+  notes: string
+  publishedAt: string
+}
+
+export interface WorkflowDetail extends Workflow {
+  versions: VersionSummary[]
+}
+
+/** One file of the bundle. text is left out for a binary file or one too large to show. */
+export interface BundleFile {
+  path: string
+  size: number
+  sha256: string
+  text?: string
+}
+
+/** Something the installer fills in; it reaches the run as a parameter. */
+export interface WorkflowInput {
+  name: string
+  label?: string
+  description?: string
+  required?: boolean
+  default?: string
+}
+
+export interface Trigger {
+  kind: string
+  /** For kind "schedule": the publisher's own schedule, a suggestion only. */
+  schedule?: { cron: string; timeZone: string }
+}
+
+/** The connector calls a version needs, in the words of a job-connectors plan. */
+export interface Access {
+  calls: JobPlanCall[]
+  rules: JobPlanRule[]
+  examples: JobPlanExample[]
+}
+
+/** What workflow.yaml declares, as the server read and checked it. */
+export interface WorkflowSpec {
+  task: string
+  triggers: Trigger[]
+  access: Access
+  inputs: WorkflowInput[]
+}
+
+export interface WorkflowVersion extends VersionSummary {
+  workflow: WorkflowSpec
+  files: BundleFile[]
+}
+
+/** What installing or moving made: the job, and the plan its connector calls wait on. */
+export interface Installed {
+  job: JobDetail
+  plan?: { id: string }
+}
+
+export interface InstallBody {
+  version: number
+  schedule?: Pick<JobScheduleBody, 'cron' | 'timeZone'>
+  inputs: Record<string, string>
+}
+
+async function call<T>(method: 'GET' | 'POST' | 'PUT' | 'DELETE', url: string, body?: unknown): Promise<T> {
+  const opts = { url, throwOnError: true as const, ...(body === undefined ? {} : { body, headers: { 'Content-Type': 'application/json' } }) }
+  const res =
+    method === 'GET' ? await client.get(opts) : method === 'POST' ? await client.post(opts) : method === 'PUT' ? await client.put(opts) : await client.delete(opts)
+  return res.data as T
+}
+
+const enc = encodeURIComponent
+
+export const workflowsApi = {
+  list: async () => (await call<{ items: Workflow[] | null }>('GET', '/api/workflows')).items ?? [],
+  get: (id: string) => call<WorkflowDetail>('GET', `/api/workflows/${enc(id)}`),
+  version: (id: string, version: number) => call<WorkflowVersion>('GET', `/api/workflows/${enc(id)}/versions/${version}`),
+  install: (id: string, body: InstallBody) => call<Installed>('POST', `/api/workflows/${enc(id)}/install`, body),
+}
