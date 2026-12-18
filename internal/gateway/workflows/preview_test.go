@@ -24,7 +24,7 @@ type previewJSON struct {
 // its digest, and the paths left out: .gitignore'd files and .git.
 func TestPreviewListsWhatGoesOutAndWhatIsLeft(t *testing.T) {
 	t.Parallel()
-	f, reg, _, homes := published(t)
+	f, reg, homes := published(t)
 	homes.Save(t.Context(), apitest.AliceID, "flows/sales/.gitignore", []byte("scratch.csv\n"), "")
 	homes.Save(t.Context(), apitest.AliceID, "flows/sales/scratch.csv", []byte("private"), "")
 	homes.Save(t.Context(), apitest.AliceID, "flows/sales/.git/HEAD", []byte("ref: main"), "")
@@ -58,7 +58,7 @@ func TestPreviewListsWhatGoesOutAndWhatIsLeft(t *testing.T) {
 // folder changed, the plan is refused and nothing goes out.
 func TestPublishingAPlanRefusesAChangedFolder(t *testing.T) {
 	t.Parallel()
-	f, reg, _, homes := published(t)
+	f, reg, homes := published(t)
 	alice := f.Session(apitest.AliceID)
 	p := apitest.Decode[previewJSON](t, f.Do("GET", "/api/jobs/sales/publish-preview", "", alice))
 	homes.Save(t.Context(), apitest.AliceID, "flows/sales/report.py", []byte("print('changed')\n"), "")

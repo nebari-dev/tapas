@@ -20,6 +20,7 @@ import (
 	"github.com/nebari-dev/javo/internal/gateway/problem"
 	"github.com/nebari-dev/javo/internal/model"
 	"github.com/nebari-dev/javo/internal/reasons"
+	"github.com/nebari-dev/javo/internal/store"
 	"github.com/nebari-dev/javo/internal/workflow"
 	"github.com/nebari-dev/javo/internal/workflow/oci"
 )
@@ -160,7 +161,7 @@ func (a *API) publisher(ctx context.Context) error {
 	switch {
 	case a.Bundles == nil:
 		return problem.New(http.StatusServiceUnavailable, reasons.Msg(reasons.MsgWorkflowNoRegistry))
-	case a.Catalogue == nil || a.Homes == nil:
+	case a.Homes == nil:
 		return problem.Unavailable()
 	}
 	return nil
@@ -201,15 +202,21 @@ func (a *API) publish(ctx context.Context, folder string, b publishBody) (*publi
 		slog.Error("push workflow bundle", "workflow", contents.Name, "err", err)
 		return nil, problem.New(http.StatusBadGateway, reasons.Msg(reasons.MsgWorkflowPushFailed))
 	}
-	w := Workflow{Publisher: u.ID, Name: contents.Name, Description: contents.Description}
-	v, err := a.Catalogue.Publish(ctx, authn.Actor(ctx), w, Version{Repository: m.Ref.Repository, Digest: m.Ref.Digest, Tag: m.Ref.Tag, Changes: changes})
+	w := model.Workflow{Publisher: u.ID, Name: contents.Name, Description: contents.Description}
+	v, err := a.DB.Workflows().Publish(ctx, authn.Actor(ctx), w,
+		model.WorkflowVersion{Repository: m.Ref.Repository, Digest: m.Ref.Digest, Tag: m.Ref.Tag, Changes: changes})
+	var invalid *model.ValidationError
 	switch {
-	case errors.Is(err, ErrUnchanged):
+	case errors.Is(err, store.ErrUnchanged):
 		return nil, problem.New(http.StatusConflict, reasons.Msg(reasons.MsgWorkflowUnchanged))
+	case errors.Is(err, store.ErrConflict):
+		return nil, problem.New(http.StatusConflict, reasons.Msg(reasons.MsgWorkflowPublishing))
+	case errors.As(err, &invalid):
+		return nil, problem.Invalid(err)
 	case err != nil:
 		return nil, problem.Internal("record workflow version", err)
 	}
-	saved, err := a.Catalogue.Get(ctx, v.WorkflowID)
+	saved, err := a.DB.Workflows().Get(ctx, v.WorkflowID)
 	if err != nil {
 		return nil, problem.Internal("read workflow", err)
 	}
@@ -247,11 +254,11 @@ func folderProblem(err error) error {
 	return nil
 }
 
-func view(w Workflow) WorkflowView {
+func view(w model.Workflow) WorkflowView {
 	return WorkflowView{ID: w.ID, Name: w.Name, Description: w.Description, Publisher: w.Publisher, Latest: w.Latest, UpdatedAt: w.UpdatedAt.UTC()}
 }
 
-func versionView(v Version) VersionView {
+func versionView(v model.WorkflowVersion) VersionView {
 	return VersionView{Version: v.Version, Repository: v.Repository, Digest: v.Digest, Tag: v.Tag, Ref: v.Ref(), Changes: v.Changes, PublishedAt: v.PublishedAt.UTC()}
 }
 

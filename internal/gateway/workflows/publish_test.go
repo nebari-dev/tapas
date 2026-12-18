@@ -23,24 +23,23 @@ var folder = map[string]string{
 }
 
 // published is a gateway with sharing on, alice's home holding folder
-// under flows/sales, her job running its report.py, and an empty registry
-// and catalogue.
-func published(t *testing.T) (*apitest.Fixture, *workflowstest.Registry, *workflowstest.Catalogue, *apitest.MemHomes) {
+// under flows/sales, her job running its notebook, and an empty registry.
+func published(t *testing.T) (*apitest.Fixture, *workflowstest.Registry, *apitest.MemHomes) {
 	t.Helper()
 	home := map[string]string{}
 	for p, c := range folder {
 		home[apitest.AliceID+"/flows/sales/"+p] = c
 	}
 	homes := apitest.NewMemHomes(home)
-	reg, cat := workflowstest.NewRegistry(), workflowstest.NewCatalogue()
-	o := apitest.Options{Homes: homes, Workflows: workflows.Options{Enabled: true, Bundles: reg, Catalogue: cat}}
+	reg := workflowstest.NewRegistry()
+	o := apitest.Options{Homes: homes, Workflows: workflows.Options{Enabled: true, Bundles: reg}}
 	o.People = []apitest.TestPerson{apitest.SignedIn("alice", time.Time{}), apitest.SignedIn("bob", time.Time{})}
 	f := apitest.JobFixture(t, o)
 	job := `{"displayName":"Sales","template":"lab","engine":"papermill","source":"flows/sales/report.ipynb"}`
 	if w := f.Do("POST", "/api/jobs", job, f.Session(apitest.AliceID)); w.Code != http.StatusCreated {
 		t.Fatalf("create job: %d %s", w.Code, w.Body)
 	}
-	return f, reg, cat, homes
+	return f, reg, homes
 }
 
 type workflowJSON struct {
@@ -68,7 +67,7 @@ type publishedJSON struct {
 // the version as a reference pinned by digest.
 func TestPublishPushesTheJobsFolderAndRecordsTheVersion(t *testing.T) {
 	t.Parallel()
-	f, reg, cat, _ := published(t)
+	f, reg, _ := published(t)
 	w := f.Do("POST", "/api/jobs/sales/publish", `{"changes":"First cut"}`, f.Session(apitest.AliceID))
 	if w.Code != http.StatusCreated {
 		t.Fatalf("publish: %d %s", w.Code, w.Body)
@@ -97,7 +96,7 @@ func TestPublishPushesTheJobsFolderAndRecordsTheVersion(t *testing.T) {
 	if strings.Contains(nb, "customer list") || strings.Contains(nb, `"execution_count":3`) || !strings.Contains(nb, "print(1)") {
 		t.Errorf("pushed notebook %s, want its code without outputs", nb)
 	}
-	if vs := cat.Versions(got.ID); len(vs) != 1 || vs[0].Digest != got.Version.Digest {
+	if vs, err := f.Db.Workflows().Versions(t.Context(), got.ID); err != nil || len(vs) != 1 || vs[0].Digest != got.Version.Digest {
 		t.Errorf("catalogue versions %+v", vs)
 	}
 }
@@ -105,7 +104,7 @@ func TestPublishPushesTheJobsFolderAndRecordsTheVersion(t *testing.T) {
 // The same files again are no new version.
 func TestPublishingUnchangedFilesIsRefused(t *testing.T) {
 	t.Parallel()
-	f, _, _, _ := published(t)
+	f, _, _ := published(t)
 	alice := f.Session(apitest.AliceID)
 	if w := f.Do("POST", "/api/jobs/sales/publish", `{}`, alice); w.Code != http.StatusCreated {
 		t.Fatalf("first publish: %d %s", w.Code, w.Body)
@@ -119,7 +118,7 @@ func TestPublishingUnchangedFilesIsRefused(t *testing.T) {
 // refused, saying which file.
 func TestPublishRefusesAFolderWithACredentialFile(t *testing.T) {
 	t.Parallel()
-	f, reg, _, homes := published(t)
+	f, reg, homes := published(t)
 	homes.Save(t.Context(), apitest.AliceID, "flows/sales/.env", []byte("TOKEN=s3cret"), "")
 	w := f.Do("POST", "/api/jobs/sales/publish", `{}`, f.Session(apitest.AliceID))
 	if w.Code != http.StatusUnprocessableEntity || !strings.Contains(w.Body.String(), ".env") {
@@ -134,7 +133,7 @@ func TestPublishRefusesAFolderWithACredentialFile(t *testing.T) {
 // even the owner's; nobody else reaches the job.
 func TestOnlyTheOwnerInTheBrowserPublishes(t *testing.T) {
 	t.Parallel()
-	f, reg, _, _ := published(t)
+	f, reg, _ := published(t)
 	alice := f.Session(apitest.AliceID)
 	tok := f.NewToken(alice, `{"name":"cli","scope":"read-write"}`)
 	if w := f.Bearer("POST", "/api/jobs/sales/publish", `{}`, tok.Token, nil); w.Code != http.StatusForbidden {
@@ -154,7 +153,7 @@ func TestOnlyTheOwnerInTheBrowserPublishes(t *testing.T) {
 // A folder the owner names publishes the same way, without a job.
 func TestPublishAFolder(t *testing.T) {
 	t.Parallel()
-	f, reg, _, _ := published(t)
+	f, reg, _ := published(t)
 	w := f.Do("POST", "/api/workflows/publish", `{"folder":"flows/sales","changes":"First cut"}`, f.Session(apitest.AliceID))
 	if w.Code != http.StatusCreated || reg.Count() != 1 || apitest.Decode[publishedJSON](t, w).Version.Changes != "First cut" {
 		t.Fatalf("publish folder: %d %s", w.Code, w.Body)
@@ -178,13 +177,13 @@ func TestPublishIsOffByDefault(t *testing.T) {
 func TestPublishLeavesOutMoreOfThePublishersData(t *testing.T) {
 	t.Parallel()
 	for _, name := range []string{".Renviron", "token.json", "token.pickle", ".s3cfg", ".boto", "rclone.conf", "secrets.toml", ".databrickscfg", "key.ppk", ".ssh/known_hosts"} {
-		f, reg, _, homes := published(t)
+		f, reg, homes := published(t)
 		homes.Save(t.Context(), apitest.AliceID, "flows/sales/"+name, []byte("x"), "")
 		if w := f.Do("POST", "/api/jobs/sales/publish", `{}`, f.Session(apitest.AliceID)); w.Code != http.StatusUnprocessableEntity || reg.Count() != 0 {
 			t.Errorf("publish with %s: %d %s", name, w.Code, w.Body)
 		}
 	}
-	f, reg, _, homes := published(t)
+	f, reg, homes := published(t)
 	nb := `{"cells":[{"cell_type":"markdown","source":"x","attachments":{"a.png":{"image/png":"c2VjcmV0"}}},` +
 		`{"cell_type":"code","source":"1","outputs":[{"text":"customer list"}],"execution_count":1}],"metadata":{"widgets":{"state":"secret"}}}`
 	homes.Save(t.Context(), apitest.AliceID, "flows/sales/Upper.IPYNB", []byte(nb), "")

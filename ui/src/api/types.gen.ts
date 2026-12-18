@@ -132,6 +132,11 @@ export type AccessLevel = {
     value: 'Restricted' | 'SignedIn' | 'Public';
 };
 
+export type AccessView = {
+    calls: Array<CallView> | null;
+    rules: Array<RuleView> | null;
+};
+
 export type AdminAnswer = {
     answer: string;
     dropped: Dropped;
@@ -607,6 +612,25 @@ export type CalendarSpan = {
     start: string;
 };
 
+export type CallView = {
+    /**
+     * The connector's short name
+     */
+    connector: string;
+    /**
+     * Its name, when this install has it
+     */
+    connectorName?: string;
+    /**
+     * read or write, as the admin set it; empty when this install has no such connector
+     */
+    mode?: string;
+    /**
+     * <connector>__<tool>
+     */
+    tool: string;
+};
+
 export type CatalogEntry = {
     /**
      * The vendor's documentation of its MCP server
@@ -643,6 +667,13 @@ export type Change = {
     field: string;
     from: string;
     to: string;
+};
+
+export type Changes = {
+    accessAdded: AccessView;
+    accessRemoved: AccessView;
+    files: Array<FileChange> | null;
+    inputsAdded: Array<WorkflowInput> | null;
 };
 
 export type ChatAppState = {
@@ -1283,6 +1314,11 @@ export type FieldProblem = {
     message: string;
 };
 
+export type FileChange = {
+    change: 'added' | 'removed' | 'changed';
+    path: string;
+};
+
 export type FileEntry = {
     kind: 'file' | 'folder';
     modified: string;
@@ -1297,6 +1333,19 @@ export type FileListing = {
     path: string;
     stale: boolean;
     truncated: boolean;
+};
+
+export type FileView = {
+    /**
+     * sha256:<hex> of the content
+     */
+    digest: string;
+    path: string;
+    size: number;
+    /**
+     * The content, for a UTF-8 text file of at most 64 KiB
+     */
+    text?: string;
 };
 
 export type FolderGrant = {
@@ -1760,6 +1809,10 @@ export type ListOutputBody = {
 
 export type ListOutputBody1 = {
     items: Array<ChatConversation> | null;
+};
+
+export type ListWorkflowsResponse = {
+    items: Array<WorkflowView> | null;
 };
 
 export type LockPlace = {
@@ -2518,6 +2571,15 @@ export type Row = {
     provenance?: string;
 };
 
+export type RuleView = {
+    params: unknown;
+    template: string;
+    /**
+     * The call it guards
+     */
+    tool: string;
+};
+
 export type RunNowInputBody = {
     /**
      * Values for this run, by parameter name
@@ -2866,6 +2928,13 @@ export type SourceView = {
     webhookConfigured: boolean;
 };
 
+export type SpecView = {
+    access: AccessView;
+    inputs: Array<WorkflowInput> | null;
+    task: string;
+    triggers: Array<WorkflowTrigger> | null;
+};
+
 export type StartDeviceLoginRequest = {
     /**
      * What the device calls itself on the approval page, such as coding agent on Linux. Letters, numbers, punctuation and plain spaces. Leave out the computer's and the person's name.
@@ -3167,6 +3236,34 @@ export type UsageRow = {
     runningNow: number;
 };
 
+export type VersionDetail = {
+    /**
+     * What changed since the version before, in the publisher's words
+     */
+    changes: string;
+    /**
+     * The manifest digest every install pulls by
+     */
+    digest: string;
+    files: Array<FileView> | null;
+    publishedAt: string;
+    /**
+     * repository@digest
+     */
+    ref: string;
+    /**
+     * The OCI repository of the bundle
+     */
+    repository: string;
+    /**
+     * SKILL.md as published
+     */
+    skill: string;
+    tag: string;
+    version: number;
+    workflow: SpecView;
+};
+
 export type VersionView = {
     /**
      * What changed since the version before, in the publisher's words
@@ -3207,6 +3304,41 @@ export type WebhookOutputBody = {
      * Where the code host delivers
      */
     url: string;
+};
+
+export type WorkflowDetail = {
+    /**
+     * SKILL.md's description
+     */
+    description: string;
+    id: string;
+    /**
+     * The newest version
+     */
+    latest: number;
+    /**
+     * SKILL.md's name, unique per publisher
+     */
+    name: string;
+    /**
+     * Identity name of the person who published it
+     */
+    publisher: string;
+    updatedAt: string;
+    versions: Array<VersionView> | null;
+};
+
+export type WorkflowInput = {
+    default?: string;
+    description?: string;
+    name: string;
+    type: string;
+};
+
+export type WorkflowTrigger = {
+    cron?: string;
+    kind: string;
+    timeZone?: string;
 };
 
 export type WorkflowView = {
@@ -9260,6 +9392,51 @@ export type RevokeTokenResponses = {
 
 export type RevokeTokenResponse = RevokeTokenResponses[keyof RevokeTokenResponses];
 
+export type ListWorkflowsData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/workflows';
+};
+
+export type ListWorkflowsErrors = {
+    /**
+     * Unauthorized
+     */
+    401: ErrorModel;
+    /**
+     * Forbidden
+     */
+    403: ErrorModel;
+    /**
+     * Not Found
+     */
+    404: ErrorModel;
+    /**
+     * Internal Server Error
+     */
+    500: ErrorModel;
+    /**
+     * Bad Gateway
+     */
+    502: ErrorModel;
+    /**
+     * Service Unavailable
+     */
+    503: ErrorModel;
+};
+
+export type ListWorkflowsError = ListWorkflowsErrors[keyof ListWorkflowsErrors];
+
+export type ListWorkflowsResponses = {
+    /**
+     * OK
+     */
+    200: ListWorkflowsResponse;
+};
+
+export type ListWorkflowsResponse2 = ListWorkflowsResponses[keyof ListWorkflowsResponses];
+
 export type PublishFolderData = {
     body: PublishFolderInputBody;
     path?: never;
@@ -9357,6 +9534,166 @@ export type PreviewFolderPublishResponses = {
 };
 
 export type PreviewFolderPublishResponse = PreviewFolderPublishResponses[keyof PreviewFolderPublishResponses];
+
+export type GetWorkflowData = {
+    body?: never;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/api/workflows/{id}';
+};
+
+export type GetWorkflowErrors = {
+    /**
+     * Unauthorized
+     */
+    401: ErrorModel;
+    /**
+     * Forbidden
+     */
+    403: ErrorModel;
+    /**
+     * Not Found
+     */
+    404: ErrorModel;
+    /**
+     * Unprocessable Entity
+     */
+    422: ErrorModel;
+    /**
+     * Internal Server Error
+     */
+    500: ErrorModel;
+    /**
+     * Bad Gateway
+     */
+    502: ErrorModel;
+    /**
+     * Service Unavailable
+     */
+    503: ErrorModel;
+};
+
+export type GetWorkflowError = GetWorkflowErrors[keyof GetWorkflowErrors];
+
+export type GetWorkflowResponses = {
+    /**
+     * OK
+     */
+    200: WorkflowDetail;
+};
+
+export type GetWorkflowResponse = GetWorkflowResponses[keyof GetWorkflowResponses];
+
+export type GetWorkflowVersionData = {
+    body?: never;
+    path: {
+        id: string;
+        version: number;
+    };
+    query?: never;
+    url: '/api/workflows/{id}/versions/{version}';
+};
+
+export type GetWorkflowVersionErrors = {
+    /**
+     * Unauthorized
+     */
+    401: ErrorModel;
+    /**
+     * Forbidden
+     */
+    403: ErrorModel;
+    /**
+     * Not Found
+     */
+    404: ErrorModel;
+    /**
+     * Unprocessable Entity
+     */
+    422: ErrorModel;
+    /**
+     * Internal Server Error
+     */
+    500: ErrorModel;
+    /**
+     * Bad Gateway
+     */
+    502: ErrorModel;
+    /**
+     * Service Unavailable
+     */
+    503: ErrorModel;
+};
+
+export type GetWorkflowVersionError = GetWorkflowVersionErrors[keyof GetWorkflowVersionErrors];
+
+export type GetWorkflowVersionResponses = {
+    /**
+     * OK
+     */
+    200: VersionDetail;
+};
+
+export type GetWorkflowVersionResponse = GetWorkflowVersionResponses[keyof GetWorkflowVersionResponses];
+
+export type GetWorkflowChangesData = {
+    body?: never;
+    path: {
+        id: string;
+        version: number;
+    };
+    query: {
+        /**
+         * The version to compare with
+         */
+        from: number;
+    };
+    url: '/api/workflows/{id}/versions/{version}/changes';
+};
+
+export type GetWorkflowChangesErrors = {
+    /**
+     * Unauthorized
+     */
+    401: ErrorModel;
+    /**
+     * Forbidden
+     */
+    403: ErrorModel;
+    /**
+     * Not Found
+     */
+    404: ErrorModel;
+    /**
+     * Unprocessable Entity
+     */
+    422: ErrorModel;
+    /**
+     * Internal Server Error
+     */
+    500: ErrorModel;
+    /**
+     * Bad Gateway
+     */
+    502: ErrorModel;
+    /**
+     * Service Unavailable
+     */
+    503: ErrorModel;
+};
+
+export type GetWorkflowChangesError = GetWorkflowChangesErrors[keyof GetWorkflowChangesErrors];
+
+export type GetWorkflowChangesResponses = {
+    /**
+     * OK
+     */
+    200: Changes;
+};
+
+export type GetWorkflowChangesResponse = GetWorkflowChangesResponses[keyof GetWorkflowChangesResponses];
 
 export type NewWorkspaceFoldersData = {
     body?: never;
