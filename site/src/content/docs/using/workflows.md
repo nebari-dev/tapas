@@ -36,7 +36,7 @@ To see first what would go out, ask for a preview (`GET /api/jobs/{name}/publish
 
 `POST /api/workflows/{id}/install`, in the browser (no API token can). Optional: `version` (the newest by default), `displayName`, `template`, `schedule` (`{"cron": "0 7 * * 1-5", "timeZone": "Europe/London"}`; the publisher's schedule is only a suggestion, and without one the copy runs when you ask) and `inputs` (`{"region": "eu"}`).
 
-Tapas pulls the version by its digest, checks every file against it, and writes the files to your home under `Workflows/<name>/v<version>/`, never over a folder already there. Your copy is a job of yours that runs the workflow's pixi task in that folder: your account, your secrets, your connected accounts and your model allowance, never the publisher's. It starts with no variables, no secrets and no connector calls, and its schedule starts paused: resume it when you are ready. Its code can read and change your home folder as any job of yours can.
+Tapas pulls the version by its digest, checks every file against it, and writes the files to your home under `Workflows/<name>/v<version>/` (or `v<version>-<digits>` when that folder is taken), never into a folder already there. Your copy is a job of yours that runs the workflow's pixi task in that folder: your account, your secrets, your connected accounts and your model allowance, never the publisher's. It starts with no variables, no secrets and no connector calls, and its schedule starts paused: resume it when you are ready. Its code can read and change your home folder as any job of yours can. What it runs, and its variables and secrets, change only in the browser: no API token can change them, and a copy never gets an API token.
 
 A template whose runs get an API token is refused for a copy: someone else's code would act as you through all of Tapas.
 
@@ -46,9 +46,10 @@ A new version never reaches your copy by itself. Read what changed first (`GET /
 
 ## Withdraw
 
-The publisher (or a platform admin) withdraws a workflow with `DELETE /api/workflows/{id}`. Nobody can read or install it afterwards; copies already installed stay their owners' jobs, with their files.
+The publisher (or a platform admin) withdraws a workflow with `DELETE /api/workflows/{id}`. Nobody can read or install it afterwards; copies already installed stay their owners' jobs, with their files. The versions stay in the registry: anyone who can read the registry can still pull them, so a version that held something it should not have needs the registry admin to delete it.
 
 ## Not yet
 
 - Installing does not yet ask you to approve the connector calls the workflow needs: a copy makes none until a job-connectors plan for it is approved.
-- Copies run with the same reach as any job of yours; they are not confined further.
+- Copies run with the same reach as any job of yours: their code can read and change your whole home folder, other jobs' files and `~/.ssh` included. They are not yet confined to their own folder as jobs a coding agent made are.
+- A workflow installs its packages without the package mirror's login, if your admin set one up.

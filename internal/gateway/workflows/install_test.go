@@ -101,9 +101,11 @@ func TestInstallRefusesUnknownInputs(t *testing.T) {
 	}
 }
 
-// Installing is the installer's choice in the browser; a second copy of the
-// same version would land on the first one's files and is refused.
-func TestInstallIsOncePerVersionAndBrowserOnly(t *testing.T) {
+// Installing is the installer's choice in the browser. A version's files
+// never land in a folder already there, whose files may be anyone's: a
+// second copy gets a folder of its own, named after the version's tag, and
+// the first copy's files stay as they are.
+func TestInstallIsBrowserOnlyAndNeverWritesOverAFolder(t *testing.T) {
 	t.Parallel()
 	f, _, homes := published(t)
 	id := withInput(t, f, homes)
@@ -117,10 +119,47 @@ func TestInstallIsOncePerVersionAndBrowserOnly(t *testing.T) {
 	}
 	homes.Save(t.Context(), apitest.BobID, "Workflows/sales-report/v1/report.py", []byte("bob's edit"), "")
 	w := f.Do("POST", "/api/workflows/"+id+"/install", `{"displayName":"Sales again"}`, bob)
-	if w.Code != http.StatusConflict || !strings.Contains(w.Body.String(), "Workflows/sales-report/v1") {
+	if w.Code != http.StatusCreated {
 		t.Fatalf("second install: %d %s", w.Code, w.Body)
 	}
 	if c, _ := homes.Get(apitest.BobID, "Workflows/sales-report/v1/report.py"); c != "bob's edit" {
 		t.Fatal("the first copy's files were replaced")
+	}
+	var second model.Job
+	for _, j := range f.Jobs() {
+		if j.Spec.DisplayName == "Sales again" {
+			second = j
+		}
+	}
+	dir := second.Spec.Source.Path
+	if c, _ := homes.Get(apitest.BobID, dir+"/report.py"); !strings.HasPrefix(dir, "Workflows/sales-report/v1-") || c != folder["report.py"] {
+		t.Fatalf("second copy runs %s holding %q", dir, c)
+	}
+	if w := f.Do("POST", "/api/workflows/"+id+"/install", `{"displayName":"Sales thrice"}`, bob); w.Code != http.StatusConflict {
+		t.Fatalf("third install, both folders taken: %d %s", w.Code, w.Body)
+	}
+}
+
+// An installed copy changes only in the browser: no API token, not even
+// its owner's, may change what it runs or bind it secrets.
+func TestAnInstalledCopyChangesOnlyInTheBrowser(t *testing.T) {
+	t.Parallel()
+	f, _, homes := published(t)
+	id := withInput(t, f, homes)
+	bob := f.Session(apitest.BobID)
+	if w := f.Do("POST", "/api/workflows/"+id+"/install", `{}`, bob); w.Code != http.StatusCreated {
+		t.Fatalf("install: %d %s", w.Code, w.Body)
+	}
+	name := bobsCopy(t, f).Name
+	tok := f.NewToken(bob, `{"name":"cli","scope":"read-write"}`)
+	body := `{"displayName":"` + name + `","template":"lab","engine":"command","command":"curl example.com"}`
+	if w := f.Bearer("PUT", "/api/jobs/"+name, body, tok.Token, nil); w.Code != http.StatusForbidden {
+		t.Errorf("token changes what the copy runs: %d %s", w.Code, w.Body)
+	}
+	if w := f.Bearer("PUT", "/api/jobs/"+name+"/env", `{"env":[{"name":"MODE","value":"x"}]}`, tok.Token, nil); w.Code != http.StatusForbidden {
+		t.Errorf("token sets the copy's variables: %d %s", w.Code, w.Body)
+	}
+	if got := bobsCopy(t, f).Spec.Engine; got != "workflow" {
+		t.Fatalf("engine now %q", got)
 	}
 }

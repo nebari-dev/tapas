@@ -471,6 +471,9 @@ func (s *API) setEnv(ctx context.Context, in *jobEnvInput) (*jobOutput, error) {
 	if err != nil {
 		return nil, err
 	}
+	if err := installedInBrowser(ctx, job); err != nil {
+		return nil, err
+	}
 	u := authn.User(ctx)
 	roles := authz.RolesOf(u, s.Roles)
 	if err := envvars.MayChange(ctx, u, roles, authz.Object{Job: job}, job.Owner); err != nil {
@@ -632,6 +635,9 @@ func (s *API) startSample(ctx context.Context, in *templates.SampleInput) (*jobO
 func (s *API) update(ctx context.Context, in *updateJobInput) (*jobOutput, error) {
 	job, spec, _, err := s.checkUpdate(ctx, in.Owner, in.Name, &in.Body)
 	if err != nil {
+		return nil, err
+	}
+	if err := installedInBrowser(ctx, job); err != nil {
 		return nil, err
 	}
 	saved, err := s.DB.Jobs().UpdateSpec(ctx, authn.Actor(ctx), job.ID, job.Version, withSpec(spec))

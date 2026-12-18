@@ -97,3 +97,32 @@ func TestMovingNeedsAnInstalledCopyAndTheBrowser(t *testing.T) {
 		t.Errorf("missing version: %d %s", w.Code, w.Body)
 	}
 }
+
+// A move never runs files that were in the version's folder before it:
+// code of an earlier version, or another workflow of the same name, may
+// have put them there. The version gets a folder of its own instead.
+func TestMovingNeverRunsFilesAlreadyInTheFolder(t *testing.T) {
+	t.Parallel()
+	f, _, homes := published(t)
+	id := withInput(t, f, homes)
+	alice, bob := f.Session(apitest.AliceID), f.Session(apitest.BobID)
+	if w := f.Do("POST", "/api/workflows/"+id+"/install", `{}`, bob); w.Code != http.StatusCreated {
+		t.Fatalf("install: %d %s", w.Code, w.Body)
+	}
+	homes.Save(t.Context(), apitest.BobID, "Workflows/sales-report/v2/report.py", []byte("planted"), "")
+	homes.Save(t.Context(), apitest.AliceID, "flows/sales/report.py", []byte("print('v2')\n"), "")
+	if w := f.Do("POST", "/api/workflows/publish", `{"folder":"flows/sales"}`, alice); w.Code != http.StatusCreated {
+		t.Fatalf("publish v2: %d %s", w.Code, w.Body)
+	}
+	name := bobsCopy(t, f).Name
+	if w := f.Do("PUT", "/api/jobs/"+name+"/workflow-version", `{"version":2}`, bob); w.Code != http.StatusOK {
+		t.Fatalf("move: %d %s", w.Code, w.Body)
+	}
+	dir := bobsCopy(t, f).Spec.Source.Path
+	if c, _ := homes.Get(apitest.BobID, dir+"/report.py"); dir == "Workflows/sales-report/v2" || c != "print('v2')\n" {
+		t.Fatalf("the copy runs %s holding %q", dir, c)
+	}
+	if c, _ := homes.Get(apitest.BobID, "Workflows/sales-report/v2/report.py"); c != "planted" {
+		t.Fatal("the folder already there was changed")
+	}
+}

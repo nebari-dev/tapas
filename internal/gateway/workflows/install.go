@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"path"
 	"strconv"
+	"strings"
 
 	"github.com/danielgtaylor/huma/v2"
 
@@ -19,6 +20,10 @@ import (
 	"github.com/nebari-dev/javo/internal/reasons"
 )
 
+// archiveSlots bounds the installs and moves pulling a bundle at once, in
+// this gateway: another is 503 until one ends.
+var archiveSlots = make(chan struct{}, 4)
+
 // InstallsFolder is the folder of a home that installed workflows go to,
 // one folder per workflow and version: Workflows/<name>/v<N>.
 const InstallsFolder = "Workflows"
@@ -26,6 +31,29 @@ const InstallsFolder = "Workflows"
 // installFolder is where version v of workflow w goes in a home.
 func installFolder(w model.Workflow, v int64) string {
 	return path.Join(InstallsFolder, w.Name, "v"+strconv.FormatInt(v, 10))
+}
+
+// freeFolder is the folder version v of workflow w is unpacked into in
+// person's home: Workflows/<name>/v<N>, or, when that is there already,
+// Workflows/<name>/v<N>-<tag digits>. A version's files never go into, or
+// run from, a folder already there: its files may be anyone's (another
+// workflow of the same name, or code of an earlier version that ran as the
+// person). Both there is 409. The bundle is not fetched before a folder is
+// found.
+func (a *API) freeFolder(ctx context.Context, person string, w model.Workflow, v model.WorkflowVersion) (string, error) {
+	base := installFolder(w, v.Version)
+	for _, dir := range []string{base, base + "-" + strings.TrimPrefix(v.Tag, "sha-")} {
+		_, err := a.Homes.List(ctx, person, dir)
+		switch {
+		case errors.Is(err, files.ErrNotFound):
+			return dir, nil
+		case errors.Is(err, files.ErrHomeStarting):
+			return "", homeStarting()
+		case err != nil:
+			return "", problem.Internal("check workflow folder", err)
+		}
+	}
+	return "", problem.New(http.StatusConflict, reasons.Msg(reasons.MsgWorkflowInstalledAt, base))
 }
 
 // ScheduleBody is the installer's own schedule.
@@ -123,7 +151,10 @@ func (a *API) install(ctx context.Context, in *installInput) (*struct{ Body Inst
 		return nil, err
 	}
 	u := authn.User(ctx)
-	folder := installFolder(w, v.Version)
+	folder, err := a.freeFolder(ctx, u.ID, w, v)
+	if err != nil {
+		return nil, err
+	}
 	detail, err := a.Jobs.CreateInstalled(ctx, jobs.Installing{
 		DisplayName: display, Template: template, Folder: folder, Task: bun.spec.Task, Parameters: params, Schedule: schedule,
 	}, model.JobInstalled{Workflow: w.ID, Version: v.Version},
@@ -161,6 +192,14 @@ func withInputs(spec model.WorkflowSpec, values map[string]string) ([]model.JobP
 // Unpack refuses links, paths that leave the folder and more than the
 // bundle's size; a folder already there is never written over.
 func (a *API) unpack(ctx context.Context, person, dir string, b bundle) error {
+	// Each archive holds up to a bundle's size on the gateway's disk
+	// while it is checked: a few at once, for everyone.
+	select {
+	case archiveSlots <- struct{}{}:
+		defer func() { <-archiveSlots }()
+	default:
+		return busy()
+	}
 	var total int64
 	for _, f := range b.manifest.Files {
 		total += f.Size
@@ -177,7 +216,7 @@ func (a *API) unpack(ctx context.Context, person, dir string, b bundle) error {
 	case errors.Is(err, files.ErrExists):
 		return problem.New(http.StatusConflict, reasons.Msg(reasons.MsgWorkflowInstalledAt, dir))
 	case errors.Is(err, files.ErrHomeStarting):
-		return problem.Unavailable()
+		return homeStarting()
 	case errors.Is(err, files.ErrNoSpace):
 		return problem.New(http.StatusUnprocessableEntity, reasons.Msg(reasons.MsgWorkflowNoSpace))
 	case err != nil:

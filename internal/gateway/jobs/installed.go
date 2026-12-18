@@ -146,3 +146,13 @@ func (s *API) MoveInstalled(ctx context.Context, job model.Job, inst model.JobIn
 	}
 	return out.Body, nil
 }
+
+// installedInBrowser refuses any API token a change to an installed copy:
+// what it runs and the secrets it gets are its owner's choice in the
+// browser, as installing and moving it are, never a token's.
+func installedInBrowser(ctx context.Context, job *model.Job) error {
+	if job.Installed != nil && authn.NoTokens(ctx) != nil {
+		return problem.New(http.StatusForbidden, reasons.Msg(reasons.MsgWorkflowSessionOnly))
+	}
+	return nil
+}

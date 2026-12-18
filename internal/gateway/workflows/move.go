@@ -2,7 +2,6 @@ package workflows
 
 import (
 	"context"
-	"errors"
 	"net/http"
 
 	"github.com/danielgtaylor/huma/v2"
@@ -61,26 +60,14 @@ func (a *API) move(ctx context.Context, in *moveInput) (*jobOutput, error) {
 		return nil, err
 	}
 	u := authn.User(ctx)
-	folder := installFolder(w, v.Version)
-	written := false
-	place := func() error {
-		err := a.unpack(ctx, u.ID, folder, b)
-		var p *problem.Details
-		if errors.As(err, &p) && p.Status == http.StatusConflict {
-			// The version is in the home already, from an earlier
-			// install or move: its folder is the person's and stays.
-			return nil
-		}
-		written = err == nil
-		return err
-	}
-	undo := func() {
-		if written {
-			a.removeFolder(ctx, u.ID, folder)
-		}
+	folder, err := a.freeFolder(ctx, u.ID, w, v)
+	if err != nil {
+		return nil, err
 	}
 	detail, err := a.Jobs.MoveInstalled(ctx, job, model.JobInstalled{Workflow: w.ID, Version: v.Version}, folder, b.spec.Task,
-		keepValues(job.Spec.Parameters, b.spec.Parameters()), place, undo)
+		keepValues(job.Spec.Parameters, b.spec.Parameters()),
+		func() error { return a.unpack(ctx, u.ID, folder, b) },
+		func() { a.removeFolder(ctx, u.ID, folder) })
 	if err != nil {
 		return nil, err
 	}
