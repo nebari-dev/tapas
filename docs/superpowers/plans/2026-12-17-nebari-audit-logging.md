@@ -472,6 +472,15 @@ The browser check found what the tests did not: words broken mid-word, a table w
 - [ ] **Step 4:** Run on both engines. Expected: PASS. Write the contract entries.
 - [ ] **Step 5:** Have every row that names a connector, a job or an app record its ID, so Translate can export an `object.id` (Deviations, Slice 6). A decided plan about a connector records the connector's ID, looked up by its short name when the plan is proposed; about a job, the job's ID when the job exists (a plan that makes a job records none). `PlanAuditor.PlanAudit` takes the request's context for the lookup. `token.revoke_for_app` records the app's ID as the object's ID. Tests first, one per writer: the row has the ID, and `audit.Translate` of it has `object.id`; a plan about a connector that does not exist records no ID and exports no `object.id`. Rows written before this slice stay as they are.
 
+**Evidence:** run on 2026-12-18.
+
+| Step | Observed | Result |
+|---|---|---|
+| both engines | `JAVO_TEST_DB=sqlite go test ./internal/store/...` passes; `make test-postgres` exits 0. `make test` (182 packages, no failures), `make test-local` and `go vet ./...` pass | pass |
+| additive | slice 6's commit with only `00041_audit_export.sql` added: its store tests pass on SQLite and on Postgres | pass |
+
+**Checkpoint review:** no finding that blocks. Minor: `Lease` with an empty holder always wins, since the condition is the same holder; nothing calls it yet, so Slice 9 refuses an empty `Holder` (carried to Slices 8 and 9). An `account` object is resolved through `people.subject` only, not `person_subjects`; dropped, since no code adds a subject there. Two undeclared deviations, in Deviations below.
+
 **Checkpoint (controller, after the last task; implementers ignore):** run validation, paste evidence, open PR(s), STOP for go-ahead.
 
 ## Slice 8: Tapas: exporter, sender and health metrics
@@ -560,7 +569,7 @@ The browser check found what the tests did not: words broken mid-word, a table w
 - Produces: `AuditCfg.Export{Enabled, URL}`; `func Audit(ctx context.Context, p config.Platform, db *store.Store) (AuditParts, error)`, with `Read` nil until Slice 16
 
 - [ ] **Step 1:** Config tests: export on with an empty URL, `ftp://`, no host, a user, a query or a fragment each fails naming `audit.export.url`; with export off a bad URL loads.
-- [ ] **Step 2:** Wiring tests for on and off, as in the Validation table. Run. Expected: FAIL.
+- [ ] **Step 2:** Wiring tests for on and off, as in the Validation table, and one where the replica's lease holder name is empty: wiring refuses it with export on, since `AuditExport.Lease` gives every empty holder the lease (Slice 7 checkpoint). Run. Expected: FAIL.
 - [ ] **Step 3:** Implement. Start `go parts.Exporter.Run(ctx, 5*time.Second)` beside the janitors, only when it is not nil. The controller wires nothing.
 - [ ] **Step 4:** Run the Validation rows. Expected: pass. Document both keys, what waits while export is off, and how to turn it on after a long time.
 
@@ -1111,3 +1120,5 @@ The browser check found what the tests did not: words broken mid-word, a table w
 | 6 | 9 | A connector's name is exported as `object.id` | Only when the row has the connector's ID | With none, the name is what an agent asked for, which can be any text. So a decided plan about a connector or a job, and `token.revoke_for_app`, export no `object.id`: their rows do not hold it. Slice 7 has those writers record it, before anything is exported | yes, 2026-12-18 |
 | 6 | 9 | `outcome` is mapped per action | `connector.disconnect` exports `revoked`, `revoke_failed`, `revoke_unsupported` or `revoke_skipped`, not the stored words | `failed` read as a disconnect that failed, when only revoking the tokens did | yes, 2026-12-18 |
 | 6 | 9 | `storetest` checks the actions before the store closes | After it closes | One connection fewer on Postgres | yes, 2026-12-18 |
+| 7 | 10 | `PlanAuditor.PlanAudit` takes the request's context and looks the connector up by its short name; `plans.go` changes | Signature unchanged. `PlanAudit` reads the connector's ID that `Plan` pinned in the stored proposal, and the job's ID from the job's pin | Names the exact connector or job the person decided on; a lookup by name when it is decided could find another one made under the same name | yes, 2026-12-18 |
+| 7 | 10 | `InsertAudit` gains `actor_app_id`; `audit.Stats` in `internal/audit/export.go` | `InsertAudit` is unchanged; `SetAuditActorApp`, in the same transaction, records the app's ID on a trusted agent's row. `Stats` is in `internal/audit/stats.go` | With the column in the insert, three backup tests that run today's store on a schema from before 00041 failed. `export.go` comes with Slice 8 | yes, 2026-12-18 |
