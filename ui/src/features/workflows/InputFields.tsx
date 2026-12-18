@@ -1,0 +1,46 @@
+import { visibleText } from '../../lib/visibleText'
+import { Field } from '../apps/LaunchFields'
+import type { WorkflowInput } from './api'
+
+/** Each input's default to start with. */
+export function startingInputs(inputs: WorkflowInput[]): Record<string, string> {
+  return Object.fromEntries(inputs.map((i) => [i.name, i.default ?? '']))
+}
+
+/** An input with no default is one the person must fill in. */
+const required = (i: WorkflowInput): boolean => !i.default
+
+/** "report_day" as "Report day": the input's name, read as a label. */
+function labelOf(i: WorkflowInput): string {
+  const words = i.name.replace(/[_-]+/g, ' ').trim()
+  return words.charAt(0).toUpperCase() + words.slice(1)
+}
+
+/** True when a required input is left empty. */
+export function missingAny(inputs: WorkflowInput[], values: Record<string, string>): boolean {
+  return inputs.some((i) => required(i) && (values[i.name] ?? '').trim() === '')
+}
+
+/**
+ * A field per input the publisher declared, its default filled in. The
+ * labels and hints are the publisher's words, so hidden characters show.
+ * checked marks empty required fields once the person tried to go on.
+ */
+export function InputFields(props: { inputs: WorkflowInput[]; values: Record<string, string>; onChange: (values: Record<string, string>) => void; checked: boolean }) {
+  const { inputs, values, onChange, checked } = props
+  return (
+    <>
+      {inputs.map((i, n) => (
+        <Field
+          key={`${n}-${i.name}`}
+          label={visibleText(labelOf(i))}
+          value={values[i.name] ?? ''}
+          onChange={(v) => onChange({ ...values, [i.name]: v })}
+          hint={visibleText(i.description ?? '')}
+          numeric={i.type === 'integer' || i.type === 'number'}
+          error={checked && required(i) && (values[i.name] ?? '').trim() === '' ? 'Fill this in.' : undefined}
+        />
+      ))}
+    </>
+  )
+}

@@ -47,6 +47,7 @@ import {
   weeklyView,
   ws,
 } from '../src/test/fixtures'
+import * as wf from '../src/features/workflows/fixtures'
 
 // Today's meetings, relative to the clock, as the calendar route serves them:
 // one over, two that clash at the next hour, a maybe, a declined one and an
@@ -1930,6 +1931,21 @@ window.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
     })
     return reply(200, { items })
   }
+  // Shared workflows (nebari-dev/tapas#319); ?sharing=off answers as an install with sharing off.
+  if (url.pathname === '/api/workflows' || url.pathname.startsWith('/api/workflows/') || /^\/api\/jobs\/[^/]+\/(publish|publish-preview|workflow-version)$/.test(url.pathname)) {
+    if (aiParams.get('sharing') === 'off') return reply(404, { title: 'Sharing workflows is not turned on on this install.' })
+    if (key === 'GET /api/workflows') return reply(200, { items: [wf.workflow] })
+    if (key === 'GET /api/workflows/w-1') return reply(200, wf.mailer)
+    if (key === 'GET /api/workflows/w-1/versions/2') return reply(200, wf.mailerV2)
+    if (key === 'GET /api/workflows/w-1/versions/1') return reply(200, { ...wf.mailerV2, ...wf.versions[1] })
+    if (key === 'GET /api/workflows/w-1/versions/2/changes') return reply(200, wf.changes)
+    if (key === 'POST /api/workflows/w-1/install') return reply(201, { job: wf.installedJob })
+    if (key === 'DELETE /api/workflows/w-1') return reply(204, null)
+    if (key.endsWith('/publish-preview')) return reply(200, { name: 'weekly-mailer', description: 'Mails the week by region.', tag: 'sha-0123456789ab', files: wf.mailerV2.files, left: ['.pixi/envs/default/bin/python', 'outputs/report.html'] })
+    if (req.method === 'POST' && key.endsWith('/publish')) return reply(201, { workflow: { ...wf.workflow, latest: 3 }, version: { ...wf.versions[0], version: 3 } })
+    if (req.method === 'PUT' && key.endsWith('/workflow-version')) return reply(200, { job: wf.installedJob })
+  }
+  if (key === 'GET /api/jobs/weekly-mailer') return reply(200, { ...wf.installedJob, installed: { workflow: 'w-1', version: 1 } })
   if (key === 'POST /api/jobs') return reply(201, printTimeDetail)
   // ?jobs=none: no workflows, for Home's empty "Today".
   if (key === 'GET /api/jobs') return reply(200, { items: aiParams.get('jobs') === 'none' ? [] : [weeklyView, printTimeDetail, ...Object.values(grantJobs), ...todayJobs()] })
