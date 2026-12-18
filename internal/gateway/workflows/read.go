@@ -23,11 +23,13 @@ import (
 // Limits on what a version's view reads from the registry: SKILL.md and
 // workflow.yaml are read whole up to specLimit (workflow.Read refuses
 // larger at publish), and the text of other files up to textLimit each and
-// textBudget together, so one view fetches a bounded amount.
+// textBudget together, from at most textFiles files, so one view makes a
+// bounded number of registry requests and fetches a bounded amount.
 const (
 	specLimit  = 1 << 20
 	textLimit  = 64 << 10
 	textBudget = 1 << 20
+	textFiles  = 64
 )
 
 // Connectors finds a connector by its short name, to name the calls a
@@ -277,10 +279,12 @@ func (a *API) version(ctx context.Context, in *versionInput) (*struct{ Body Vers
 		return nil, err
 	}
 	out := VersionDetail{VersionView: versionView(v), Skill: b.skill, Workflow: a.specView(ctx, b.spec), Files: []FileView{}}
-	budget := int64(textBudget)
+	budget, reads := int64(textBudget), textFiles
 	for _, f := range b.manifest.Files {
 		fv := FileView{Path: f.Path, Size: f.Size, Digest: f.Digest}
-		if f.Size <= textLimit && f.Size <= budget {
+		// Each read fetches the manifest again: an empty file costs one too.
+		if f.Size <= textLimit && f.Size <= budget && reads > 0 {
+			reads--
 			if data, err := a.Bundles.ReadFile(ctx, b.ref, f.Path, textLimit); err == nil && isText(data) {
 				text := string(data)
 				fv.Text, budget = &text, budget-f.Size

@@ -1,6 +1,7 @@
 package workflows_test
 
 import (
+	"fmt"
 	"net/http"
 	"slices"
 	"strings"
@@ -166,5 +167,31 @@ func TestAMissingVersionIsNotFound(t *testing.T) {
 		if w := f.Do("GET", p, "", bob); w.Code != http.StatusNotFound {
 			t.Errorf("GET %s: %d %s", p, w.Code, w.Body)
 		}
+	}
+}
+
+// A version of many small files costs one view a bounded number of
+// registry reads: the text of at most 64 files is shown.
+func TestAVersionViewReadsABoundedNumberOfFiles(t *testing.T) {
+	t.Parallel()
+	f, reg, homes := published(t)
+	for i := range 100 {
+		homes.Save(t.Context(), apitest.AliceID, fmt.Sprintf("flows/sales/notes/%03d.txt", i), []byte("x"), "")
+	}
+	id := publishV1(t, f)
+	before := reg.Pulls()
+	w := f.Do("GET", "/api/workflows/"+id+"/versions/1", "", f.Session(apitest.BobID))
+	if w.Code != http.StatusOK {
+		t.Fatalf("version: %d %s", w.Code, w.Body)
+	}
+	v := apitest.Decode[versionDetailJSON](t, w)
+	texts := 0
+	for _, file := range v.Files {
+		if file.Text != nil {
+			texts++
+		}
+	}
+	if len(v.Files) < 100 || texts != 64 || reg.Pulls()-before > 64+2 {
+		t.Fatalf("%d files, %d with text, %d reads", len(v.Files), texts, reg.Pulls()-before)
 	}
 }
