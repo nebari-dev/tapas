@@ -5,10 +5,14 @@ on:
     branches: [main]
     paths:
       - 'site/**'
+      # site/public/audit-format-v1.json links to this file.
+      - 'internal/audit/testdata/format-v1.json'
       - '.github/workflows/docs.yml'
   pull_request:
     paths:
       - 'site/**'
+      # site/public/audit-format-v1.json links to this file.
+      - 'internal/audit/testdata/format-v1.json'
       - '.github/workflows/docs.yml'
 
 permissions:

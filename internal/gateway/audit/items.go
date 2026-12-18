@@ -4,6 +4,7 @@ import (
 	"context"
 	"strings"
 
+	format "github.com/nebari-dev/javo/internal/audit"
 	"github.com/nebari-dev/javo/internal/store"
 )
 
@@ -34,8 +35,11 @@ func itemsOf(ctx context.Context, names Names, rows []store.AuditEvent) []AuditL
 	l := lookups{names: names, subjects: map[string]string{}, objects: map[[2]string]string{}}
 	items := make([]AuditLogEvent, len(rows))
 	for i, e := range rows {
+		// What is exported and what is shown of a detail is one answer.
+		sent := format.Translate(format.Row{Action: e.Action, Detail: e.Detail})
 		items[i] = AuditLogEvent{
-			ID: e.ID, At: e.At, App: App, Action: e.Action, Result: resultRefused,
+			ID: e.ID, At: e.At, App: App, Action: format.ActionName(e.Action), Result: resultRefused,
+			Outcome: sent.Outcome, Operation: sent.Operation, Count: sent.Count, Bytes: sent.Bytes,
 			Actor: actorOf(e.Actor, e.Via), Via: viaOf(e.Via), Object: AuditObject{Kind: e.ObjectKind, ID: e.ObjectID},
 		}
 		it := &items[i]
