@@ -223,6 +223,8 @@ a.btn{text-decoration:none}
 .dhead .logo:not(.inline){width:56px;height:56px;border-radius:var(--radius-xl)}
 .dhead .actions-col{margin-left:auto;display:flex;flex-direction:column;align-items:flex-end;gap:8px;position:relative}
 .dhead .actions{display:flex;gap:8px;flex-wrap:wrap;align-items:center;justify-content:flex-end}
+/* A job's title takes the width it needs before the actions do: when both do not fit on one line, the actions wrap below it rather than squeeze the title to a word a line. */
+.job-head>.grow{flex:1 1 24rem}
 .confirm-overlay{align-items:center;padding:16px;z-index:70}
 .confirm{border:1px solid var(--border-strong);border-radius:var(--radius-xl);padding:20px;background:var(--surface);width:min(420px,100%);display:flex;flex-direction:column;gap:10px;box-shadow:var(--shadow-lg);text-align:left;white-space:normal}
 .confirm b{font-size:var(--fs-md)}
