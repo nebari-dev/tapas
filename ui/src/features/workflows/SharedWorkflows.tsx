@@ -12,6 +12,7 @@ import { Card } from '../../components/Card'
 import { EmptyState } from '../../components/EmptyState'
 import { problemText } from '../../lib/http'
 import { whenUtc } from '../jobs/format'
+import { PublishFolder } from './PublishFolder'
 import { useWorkflows, workflowKeys } from './queries'
 
 /** The question before a workflow is withdrawn, with every version. */
@@ -55,6 +56,11 @@ export function SharedWorkflows() {
           <h1>Shared workflows</h1>
           <p>Workflows your colleagues published. Your copy runs as you, and changes only when you move it to another version.</p>
         </div>
+        {list.data && (
+          <div className="actions">
+            <PublishFolder />
+          </div>
+        )}
       </div>
       {list.isError && <Banner tone="err" title={problemText(list.error)} />}
       {list.data === null && <Banner tone="info" title="Sharing workflows is not turned on on this install." />}

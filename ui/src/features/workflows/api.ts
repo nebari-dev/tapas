@@ -1,5 +1,5 @@
 // The shared-workflow API (nebari-dev/tapas#319). Reads and publish go through
-// the generated SDK. Install, move, withdraw and the publish preview are not
+// the generated SDK. Install, move, withdraw and the publish previews are not
 // in ui/openapi.json yet (part C writes them next); their calls below are
 // hand-written in the shapes agreed on #319 and move to the SDK when they land.
 import {
@@ -7,6 +7,7 @@ import {
   getWorkflowChanges,
   getWorkflowVersion,
   listWorkflows,
+  publishFolder,
   publishJob,
   type AccessView,
   type Changes,
@@ -14,6 +15,7 @@ import {
   type JobDetail,
   type JobScheduleBody,
   type PublishBody,
+  type PublishFolderInputBody,
   type Published,
   type VersionDetail,
   type VersionView,
@@ -91,6 +93,10 @@ export const workflowsApi = {
   move: (job: string, body: MoveBody) => call<Installed>('PUT', `/api/jobs/${enc(job)}/workflow-version`, body),
   withdraw: (id: string) => call<unknown>('DELETE', `/api/workflows/${enc(id)}`),
   publishPreview: (job: string) => call<PublishPreview>('GET', `/api/jobs/${enc(job)}/publish-preview`),
+  folderPreview: (folder: string) => call<PublishPreview>('POST', '/api/workflows/publish-preview', { folder }),
+  // tag as for publish above.
+  publishFolder: async (body: { folder: string; changes: string; tag: string }) =>
+    (await publishFolder({ body: body as PublishFolderInputBody, throwOnError: true })).data,
 }
 
 /** A list the API may answer as null, as an empty one. */
