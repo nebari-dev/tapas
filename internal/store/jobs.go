@@ -250,6 +250,17 @@ func (j *Jobs) UpdateSpec(ctx context.Context, actor model.Actor, id string, ver
 	})
 }
 
+// Review records that the job's owner checked what a job a coding agent
+// made or last changed runs: what it runs stays as it is, and the owner in
+// the browser takes the agent's mark off, as saving a change to it would
+// (jobReviewMadeBy); a token keeps the mark. ErrConflict when the job
+// changed since version, the one the owner checked. Audited as job.review.
+func (j *Jobs) Review(ctx context.Context, actor model.Actor, id string, version int64) (model.Job, error) {
+	k := jobKind
+	k.madeBy = jobReviewMadeBy
+	return k.updateAs(ctx, j.s, actor, "job.review", id, version, func(*model.Job) error { return nil })
+}
+
 // InstallVersion moves an installed copy to the workflow version inst: fn
 // gives the job that version's spec, and in the same write the job's mark
 // becomes inst and its connector grant and secret bindings are taken off,

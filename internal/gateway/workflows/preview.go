@@ -2,6 +2,7 @@ package workflows
 
 import (
 	"context"
+	"errors"
 	"io/fs"
 	"net/http"
 	"slices"
@@ -10,6 +11,8 @@ import (
 
 	"github.com/nebari-dev/javo/internal/files"
 	"github.com/nebari-dev/javo/internal/gateway/authn"
+	"github.com/nebari-dev/javo/internal/gateway/problem"
+	"github.com/nebari-dev/javo/internal/store"
 	"github.com/nebari-dev/javo/internal/workflow"
 	"github.com/nebari-dev/javo/internal/workflow/oci"
 )
@@ -29,6 +32,9 @@ type Preview struct {
 	Plan        string        `json:"plan" doc:"Names exactly these files: publish with it to send them and nothing else"`
 	Files       []PreviewFile `json:"files"`
 	Left        []string      `json:"left" doc:"Paths of the folder that would not go out: what .gitignore and [tool.nebi.bundle] leave out, and .git and .pixi (shown as <name>/)"`
+	Latest      int64         `json:"latest" doc:"Your workflow of this name's newest version; 0 when this publish would be its first"`
+	AgentMade   bool          `json:"agentMade,omitempty" doc:"For a job: a coding agent made it or last changed what it runs, so publishing it needs reviewed"`
+	JobVersion  int64         `json:"jobVersion,omitempty" doc:"For a job: its version as read; publish sends it as reviewed for a job a coding agent made"`
 }
 
 type previewJobInput struct {
@@ -62,11 +68,16 @@ func (a *API) previewJob(ctx context.Context, in *previewJobInput) (*struct{ Bod
 	if err := a.publisher(ctx); err != nil {
 		return nil, err
 	}
-	folder, err := a.jobFolder(ctx, in.Name)
+	job, folder, err := a.jobFolder(ctx, in.Name)
 	if err != nil {
 		return nil, err
 	}
-	return a.preview(ctx, folder)
+	out, err := a.preview(ctx, folder)
+	if err != nil {
+		return nil, err
+	}
+	out.Body.AgentMade, out.Body.JobVersion = job.MadeBy != "", job.Version
+	return out, nil
 }
 
 func (a *API) previewFolder(ctx context.Context, in *previewFolderInput) (*struct{ Body Preview }, error) {
@@ -93,6 +104,12 @@ func (a *API) preview(ctx context.Context, folder string) (*struct{ Body Preview
 		return nil, folderError(err)
 	}
 	out := Preview{Name: contents.Name, Description: contents.Description, Tag: p.Tag, Plan: p.ID, Files: []PreviewFile{}, Left: []string{}}
+	switch cur, err := a.DB.Workflows().ByName(ctx, authn.User(ctx).ID, contents.Name); {
+	case err == nil:
+		out.Latest = cur.Latest
+	case !errors.Is(err, store.ErrNotFound):
+		return nil, problem.Internal("read workflow", err)
+	}
 	kept := map[string]bool{}
 	for _, f := range p.Files {
 		kept[f.Path] = true

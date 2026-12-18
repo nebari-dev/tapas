@@ -107,3 +107,59 @@ func TestMadeByAfterGrantFollowsTheExistingRule(t *testing.T) {
 		})
 	}
 }
+
+// Review is the owner saying, in the browser, that they checked what a job
+// an agent made runs: it takes the mark off as their own change to what it
+// runs would, and is audited as job.review by them. With a token (a
+// personal one or an agent's) it keeps the mark, so no token ever takes it
+// off and no agent can move it to itself. A job changed since the version
+// the owner checked is ErrConflict.
+func TestJobReview(t *testing.T) {
+	t.Parallel()
+	agent := model.Actor{Person: "alice", Token: "t1", Agent: "pi"}
+	tests := []struct {
+		name  string
+		actor model.Actor
+		want  string
+	}{
+		{"the owner in the browser takes the mark off", model.Actor{Person: "alice"}, ""},
+		{"the owner's personal token keeps it", model.Actor{Person: "alice", Token: "t2"}, "pi"},
+		{"another agent's token keeps the maker's mark", model.Actor{Person: "alice", Token: "t3", Agent: "otto"}, "pi"},
+		{"an admin keeps it", model.Actor{Person: "bob"}, "pi"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			s := storetest.New(t)
+			j, err := s.Jobs().Create(ctx, agent, newJob("alice", "nightly"))
+			if err != nil || j.MadeBy != "pi" {
+				t.Fatalf("Create = %q, %v", j.MadeBy, err)
+			}
+			got, err := s.Jobs().Review(ctx, tt.actor, j.ID, j.Version)
+			if err != nil || got.MadeBy != tt.want {
+				t.Fatalf("Review = %q, %v; want %q", got.MadeBy, err, tt.want)
+			}
+			if got.Spec.Source != j.Spec.Source || got.Spec.Template != j.Spec.Template {
+				t.Fatalf("Review changed what the job runs: %+v", got.Spec)
+			}
+			events, _ := s.Audit().List(ctx, 1)
+			if e := events[0]; e.Action != "job.review" || e.ObjectID != j.ID || e.Actor != tt.actor.Person {
+				t.Fatalf("audit row = %+v, want job.review of %s by %s", e, j.ID, tt.actor.Person)
+			}
+		})
+	}
+	t.Run("a job changed since the version checked is a conflict", func(t *testing.T) {
+		t.Parallel()
+		s := storetest.New(t)
+		j, _ := s.Jobs().Create(ctx, agent, newJob("alice", "nightly"))
+		if _, err := s.Jobs().UpdateSpec(ctx, agent, j.ID, j.Version, func(job *model.Job) error { job.Spec.Source.Path = "other.ipynb"; return nil }); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := s.Jobs().Review(ctx, model.Actor{Person: "alice"}, j.ID, j.Version); err != store.ErrConflict {
+			t.Fatalf("Review = %v, want ErrConflict", err)
+		}
+		if stored, _ := s.Jobs().Get(ctx, j.ID); stored.MadeBy != "pi" {
+			t.Fatalf("stored MadeBy = %q, want pi", stored.MadeBy)
+		}
+	})
+}

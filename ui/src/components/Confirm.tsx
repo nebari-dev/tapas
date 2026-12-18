@@ -16,6 +16,8 @@ export function Confirm(props: {
   icon: LucideIcon
   danger?: boolean
   busy: boolean
+  /** Why the confirm button is off, shown next to it; it is off while set. */
+  blocked?: string
   error?: unknown
   onConfirm: () => void
   onCancel: () => void
@@ -65,9 +67,10 @@ export function Confirm(props: {
           <Button ref={cancel} size="sm" onClick={props.onCancel}>
             {props.cancel ?? 'Cancel'}
           </Button>
-          <Button size="sm" variant={props.danger ? 'danger' : 'primary'} icon={props.icon} disabled={props.busy} onClick={props.onConfirm}>
+          <Button size="sm" variant={props.danger ? 'danger' : 'primary'} icon={props.icon} disabled={props.busy || !!props.blocked} onClick={props.onConfirm}>
             {props.confirm}
           </Button>
+          {props.blocked && <span className="muted small">{props.blocked}</span>}
         </div>
         {props.error ? <span className="errmsg">{problemText(props.error)}</span> : null}
       </div>

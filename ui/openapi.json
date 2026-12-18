@@ -5812,6 +5812,10 @@
       "Preview": {
         "additionalProperties": false,
         "properties": {
+          "agentMade": {
+            "description": "For a job: a coding agent made it or last changed what it runs, so publishing it needs reviewed",
+            "type": "boolean"
+          },
           "description": {
             "description": "SKILL.md's description",
             "type": "string"
@@ -5824,6 +5828,16 @@
               "array",
               "null"
             ]
+          },
+          "jobVersion": {
+            "description": "For a job: its version as read; publish sends it as reviewed for a job a coding agent made",
+            "format": "int64",
+            "type": "integer"
+          },
+          "latest": {
+            "description": "Your workflow of this name's newest version; 0 when this publish would be its first",
+            "format": "int64",
+            "type": "integer"
           },
           "left": {
             "description": "Paths of the folder that would not go out: what .gitignore and [tool.nebi.bundle] leave out, and .git and .pixi (shown as \u003cname\u003e/)",
@@ -5854,7 +5868,8 @@
           "tag",
           "plan",
           "files",
-          "left"
+          "left",
+          "latest"
         ],
         "type": "object"
       },
@@ -6282,10 +6297,21 @@
             "maxLength": 2000,
             "type": "string"
           },
+          "description": {
+            "description": "What the workflow does, shown in the list of shared workflows; default SKILL.md's description",
+            "maxLength": 1024,
+            "type": "string"
+          },
           "plan": {
             "description": "The plan of the preview you reviewed (publish-preview): only exactly those files go out, else 409",
             "maxLength": 128,
             "type": "string"
+          },
+          "reviewed": {
+            "description": "For a job a coding agent made or last changed (publish-preview's agentMade): the preview's jobVersion, saying you checked what the job runs, sent with the preview's plan. Once the version is published, the agent's mark comes off the job, as saving it yourself would, audited as job.review; without both the publish is refused (422), and a job changed since is 409. Ignored for any other job.",
+            "format": "int64",
+            "minimum": 1,
+            "type": "integer"
           },
           "tag": {
             "description": "The tag of the preview you reviewed: a folder whose files now make another tag is refused (409)",
@@ -6301,6 +6327,11 @@
           "changes": {
             "description": "What this version changes",
             "maxLength": 2000,
+            "type": "string"
+          },
+          "description": {
+            "description": "What the workflow does, shown in the list of shared workflows; default SKILL.md's description",
+            "maxLength": 1024,
             "type": "string"
           },
           "folder": {
