@@ -5,6 +5,7 @@ import { Link } from 'react-router'
 import { Button } from '../../components/Button'
 import { Confirm } from '../../components/Confirm'
 import { useMe } from '../../lib/queries'
+import { visibleText } from '../../lib/visibleText'
 import { workflowsApi, type Workflow } from './api'
 import { Banner } from '../../components/Banner'
 import { Card } from '../../components/Card'
@@ -25,7 +26,7 @@ function ConfirmWithdraw({ workflow, onDone }: { workflow: Workflow; onDone: () 
   })
   return (
     <Confirm
-      title={`Withdraw ${workflow.displayName}?`}
+      title={`Withdraw ${visibleText(workflow.displayName)}?`}
       body="Nobody can read or install it any more, and every version leaves the catalogue. Copies already installed stay their owners' workflows and keep running the version they have."
       confirm="Withdraw"
       icon={Trash2}
@@ -68,13 +69,13 @@ export function SharedWorkflows() {
               {list.data.map((w) => (
                 <li key={w.id} className="card pad row wrap">
                   <div className="grow">
-                    <b>{w.displayName}</b>
-                    {w.description && <p className="tight">{w.description}</p>}
+                    <b>{visibleText(w.displayName)}</b>
+                    {w.description && <p className="tight">{visibleText(w.description)}</p>}
                     <span className="muted small">
-                      Version {w.latest}, published by {w.publisher} on {whenUtc(w.updatedAt)}
+                      Version {w.latest}, published by {visibleText(w.publisher)} on {whenUtc(w.updatedAt)}
                     </span>
                   </div>
-                  <Link className="btn" to={`/workflows/shared/${encodeURIComponent(w.id)}`}>
+                  <Link className="btn" to={`/workflows/shared/${encodeURIComponent(w.id)}?version=${w.latest}`}>
                     Review and install
                   </Link>
                   {(w.publisher === me?.id || admin) && (

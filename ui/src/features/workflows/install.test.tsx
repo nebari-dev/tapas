@@ -14,7 +14,8 @@ function base(extra: Record<string, Reply | Reply[]> = {}) {
     'GET /api/jobs': { body: { items: [] } },
     'GET /api/workflows': { body: { items: [workflow] } },
     'GET /api/workflows/w-1': { body: mailer },
-    'GET /api/workflows/w-1/versions/2': { body: mailerV2 },
+    // Every file readable; the test of files Tapas cannot show uses mailerV2 as it is.
+    'GET /api/workflows/w-1/versions/2': { body: { ...mailerV2, files: mailerV2.files.filter((f) => f.text !== undefined) } },
     'GET /api/connectors': { body: { items: [notConnected] } },
     ...extra,
   })
@@ -30,7 +31,7 @@ describe('Shared workflows', () => {
     expect(within(row).getByText(/Version 2, published by bob/)).toBeTruthy()
     await userEvent.click(within(row).getByRole('link', { name: 'Review and install' }))
     expect(await screen.findByRole('heading', { name: 'Install Weekly mailer' })).toBeTruthy()
-    expect(location()).toBe('/workflows/shared/w-1')
+    expect(location()).toBe('/workflows/shared/w-1?version=2')
   })
 
   it('is not offered while sharing is off', async () => {
@@ -43,7 +44,7 @@ describe('Shared workflows', () => {
 
 describe('Installing a shared workflow', () => {
   it('shows every file, the text of each and the pinned digest', async () => {
-    base()
+    base({ 'GET /api/workflows/w-1/versions/2': { body: mailerV2 } })
     renderApp('/workflows/shared/w-1')
     const files = await screen.findByRole('region', { name: 'Files' })
     const listed = within(within(files).getByRole('list', { name: 'Files in this version' })).getAllByRole('listitem')
@@ -97,6 +98,7 @@ describe('Installing a shared workflow', () => {
     await waitFor(() => expect(location()).toBe('/plans/p-9'))
     expect(api.calls.find((c) => c.method === 'POST' && c.path === '/api/workflows/w-1/install')?.body).toEqual({
       version: 2,
+      digest: mailerV2.digest,
       schedule: { cron: '0 8 * * 1', timeZone: 'Europe/London' },
       inputs: { region: 'apac', recipient: 'team@example.com' },
     })
@@ -104,7 +106,7 @@ describe('Installing a shared workflow', () => {
 
   it('opens the paused job when it needs no connector calls', async () => {
     base({
-      'GET /api/workflows/w-1/versions/2': { body: { ...mailerV2, workflow: { ...mailerV2.workflow, access: { calls: [], rules: [], examples: [] } } } },
+      'GET /api/workflows/w-1/versions/2': { body: { ...mailerV2, files: mailerV2.files.filter((f) => f.text !== undefined), workflow: { ...mailerV2.workflow, access: { calls: [], rules: [], examples: [] } } } },
       'POST /api/workflows/w-1/install': { status: 201, body: { job: installedJob } },
       'GET /api/jobs/weekly-mailer': { body: installedJob },
     })

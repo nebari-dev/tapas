@@ -169,3 +169,16 @@ describe('uncheckedWrites', () => {
     expect(uncheckedWrites([write('gmail__send_message')], rules).size).toBe(0)
   })
 })
+
+describe('What a job may call, from text Tapas did not write', () => {
+  it('shows a mode it does not know as it is, never as a style, and treats it as a write', async () => {
+    const calls = [{ connector: 'fake', connectorName: 'Fake‮', tool: 'fake__post', mode: 'read sr-only' }]
+    open({ calls, rules: [], examples: [] })
+    const card = await screen.findByRole('article', { name: /^Create the job nightly-sync/ })
+    const call = items(card, 'Calls it may make')[0]
+    expect(call.querySelector('.sr-only')).toBeNull()
+    expect(call.textContent).toContain('read sr-only')
+    expect(call.textContent).toContain('Fake\\u202e')
+    expect(call.textContent).toContain('Its arguments are not checked')
+  })
+})

@@ -46,7 +46,7 @@ describe('An installed copy', () => {
     const access = within(card).getByRole('region', { name: 'New connector calls' })
     expect(within(access).getByText('read_file')).toBeTruthy()
     expect(within(access).getByText(/you approve them again/)).toBeTruthy()
-    expect(within(card).getByRole('list', { name: 'New inputs' }).textContent).toContain('Recipient')
+    expect(within(within(card).getByRole('region', { name: 'New inputs' })).getByLabelText('Recipient')).toBeTruthy()
     expect(within(card).getByText(/Your schedule and inputs stay/)).toBeTruthy()
     expect(api.calls.find((c) => c.path.startsWith('/api/workflows/w-1/versions/2/changes'))?.path).toBe('/api/workflows/w-1/versions/2/changes?from=1')
   })
@@ -61,7 +61,7 @@ describe('An installed copy', () => {
     await choose(await within(card).findByLabelText('Version'), 'Version 2: Adds a recipient')
     await userEvent.click(await within(card).findByRole('button', { name: 'Move to version 2' }))
     await waitFor(() => expect(location()).toBe('/plans/p-10'))
-    expect(api.calls.find((c) => c.method === 'PUT')?.body).toEqual({ version: 2 })
+    expect(api.calls.find((c) => c.method === 'PUT')?.body).toEqual({ version: 2, digest: mailerV2.digest, inputs: { recipient: '' } })
   })
 
   it('stays on the page with the moved copy when no new access is needed', async () => {

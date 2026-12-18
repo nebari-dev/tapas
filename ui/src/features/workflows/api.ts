@@ -84,6 +84,8 @@ export interface Installed {
 
 export interface InstallBody {
   version: number
+  /** The digest of the version reviewed; the server refuses when the version is not that digest. */
+  digest: string
   /** The installer's own schedule; null runs it only on demand. */
   schedule: Pick<JobScheduleBody, 'cron' | 'timeZone'> | null
   inputs: Record<string, string>
@@ -91,6 +93,8 @@ export interface InstallBody {
 
 /** What publishing a job would send: the files that go out, the paths left out, and files refused as credentials. */
 export interface PublishPreview {
+  /** nebi's bundle tag (sha-<12 hex>) of these files; publish sends it back so the server publishes only what was shown. */
+  tag: string
   files: BundleFile[]
   left: string[]
   refused?: string[]
@@ -99,6 +103,7 @@ export interface PublishPreview {
 export interface PublishBody {
   description: string
   notes: string
+  tag: string
 }
 
 /** The workflow after publishing, and the version just made. */
@@ -115,6 +120,13 @@ export interface VersionChanges {
   inputsAdded: WorkflowInput[]
 }
 
+/** A move to another version: the one reviewed, by digest, and values for the inputs it adds. */
+export interface MoveBody {
+  version: number
+  digest: string
+  inputs?: Record<string, string>
+}
+
 /** Where an installed copy came from: the job's installed field. */
 export interface InstalledFrom {
   workflow: string
@@ -128,7 +140,11 @@ async function call<T>(method: 'GET' | 'POST' | 'PUT' | 'DELETE', url: string, b
   return res.data as T
 }
 
-const enc = encodeURIComponent
+/** A path segment; "." and ".." are refused, as encodeURIComponent leaves them as they are. */
+function enc(segment: string): string {
+  if (segment === '.' || segment === '..') throw new Error(`not a name: ${segment}`)
+  return encodeURIComponent(segment)
+}
 
 export const workflowsApi = {
   list: async () => (await call<{ items: Workflow[] | null }>('GET', '/api/workflows')).items ?? [],
@@ -136,7 +152,7 @@ export const workflowsApi = {
   version: (id: string, version: number) => call<WorkflowVersion>('GET', `/api/workflows/${enc(id)}/versions/${version}`),
   install: (id: string, body: InstallBody) => call<Installed>('POST', `/api/workflows/${enc(id)}/install`, body),
   changes: (id: string, version: number, from: number) => call<VersionChanges>('GET', `/api/workflows/${enc(id)}/versions/${version}/changes?from=${from}`),
-  move: (job: string, version: number) => call<Installed>('PUT', `/api/jobs/${enc(job)}/workflow-version`, { version }),
+  move: (job: string, body: MoveBody) => call<Installed>('PUT', `/api/jobs/${enc(job)}/workflow-version`, body),
   withdraw: (id: string) => call<unknown>('DELETE', `/api/workflows/${enc(id)}`),
   publishPreview: (job: string) => call<PublishPreview>('GET', `/api/jobs/${enc(job)}/publish-preview`),
   publish: (job: string, body: PublishBody) => call<Published>('POST', `/api/jobs/${enc(job)}/publish`, body),

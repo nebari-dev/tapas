@@ -75,7 +75,7 @@ export function PublishJob({ job }: { job: JobDetail }) {
   // Read again each time the dialog opens: the folder may have changed since.
   const preview = useQuery({ queryKey: ['jobs', job.name, 'publish-preview'], enabled: open, staleTime: 0, queryFn: () => workflowsApi.publishPreview(job.name) })
   const publish = useMutation({
-    mutationFn: () => workflowsApi.publish(job.name, { description, notes }),
+    mutationFn: (tag: string) => workflowsApi.publish(job.name, { description, notes, tag }),
     onSuccess: () => {
       setOpen(false)
       void qc.invalidateQueries({ queryKey: workflowKeys.all })
@@ -91,14 +91,14 @@ export function PublishJob({ job }: { job: JobDetail }) {
       {publish.data && <span className="muted small">Published as version {publish.data.version.version}.</span>}
       {open && (
         <Confirm
-          title={`Publish ${job.displayName}?`}
+          title={`Publish ${visibleText(job.displayName)}?`}
           body="Everyone who can make workflows can read the files below and install their own copy, which runs as them. A version holds the folder's files as they are now (notebooks without their outputs), never its secrets, variables, outputs or connector approvals, and it never changes."
           details={<PublishDetails preview={preview} description={description} notes={notes} onDescription={setDescription} onNotes={setNotes} />}
           confirm="Publish"
           icon={Share2}
-          busy={publish.isPending || !preview.data || refused}
+          busy={publish.isPending || !preview.data || preview.isFetching || refused}
           error={publish.error}
-          onConfirm={() => publish.mutate()}
+          onConfirm={() => preview.data && publish.mutate(preview.data.tag)}
           onCancel={() => {
             publish.reset()
             setOpen(false)

@@ -18,7 +18,7 @@ export function BundleFiles({ files, label = 'Files in this version' }: { files:
         const shown = open === f.path
         return (
           <li key={f.path}>
-            <button type="button" className="bundle-file" aria-expanded={shown} aria-label={f.path} onClick={() => setOpen(shown ? null : f.path)}>
+            <button type="button" className="bundle-file" aria-expanded={shown} aria-label={visibleText(f.path)} onClick={() => setOpen(shown ? null : f.path)}>
               <FileText size={14} aria-hidden="true" />
               <code>{visibleText(f.path)}</code>
               <span className="muted small">{formatSize(f.size)}</span>

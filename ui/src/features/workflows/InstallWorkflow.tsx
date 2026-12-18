@@ -1,21 +1,22 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { Download, Link2 } from 'lucide-react'
 import { useId, useState, type ReactNode } from 'react'
-import { Link, useNavigate, useParams } from 'react-router'
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router'
 import { Banner } from '../../components/Banner'
 import { Button } from '../../components/Button'
 import { Card } from '../../components/Card'
 import { SearchSelect } from '../../components/SearchSelect'
 import { problemText } from '../../lib/http'
 import { useConnectAccount, useMyConnectors } from '../../lib/queries'
-import { Field } from '../apps/LaunchFields'
+import { visibleText } from '../../lib/visibleText'
 import { ConnectorGrant } from '../approvals/JobConnectorsPlan'
 import { cronText, whenUtc } from '../jobs/format'
 import { ScheduleBuilder } from '../jobs/ScheduleBuilder'
 import { fromCron, toCron, type Schedule } from '../jobs/schedule'
 import { localZone, zoneChoices } from '../jobs/zones'
-import { workflowsApi, type Access, type InstallBody, type WorkflowInput, type WorkflowVersion } from './api'
+import { workflowsApi, type Access, type BundleFile, type InstallBody, type WorkflowVersion } from './api'
 import { BundleFiles } from './BundleFiles'
+import { InputFields, missingAny, startingInputs } from './InputFields'
 import { useWorkflow, useWorkflowVersion } from './queries'
 
 /** A card with a heading that names it as a region. */
@@ -46,7 +47,7 @@ function MissingAccounts({ access }: { access: Access }) {
       <ul className="plain stack" aria-label="Accounts to connect">
         {missing.map((c) => (
           <li key={c.id} className="row wrap">
-            <span className="grow">{c.name}</span>
+            <span className="grow">{visibleText(c.name)}</span>
             <Button size="sm" icon={Link2} aria-label={`Connect ${c.name}`} disabled={connect.isPending} onClick={() => connect.mutate(c.id, { onSuccess: (url) => window.location.assign(url) })}>
               Connect
             </Button>
@@ -54,7 +55,7 @@ function MissingAccounts({ access }: { access: Access }) {
         ))}
         {unknown.map((s) => (
           <li key={s}>
-            <code>{s}</code> <span className="muted">is not a connector on this install. Ask an admin to add it.</span>
+            <code>{visibleText(s)}</code> <span className="muted">is not a connector on this install. Ask an admin to add it.</span>
           </li>
         ))}
       </ul>
@@ -63,15 +64,8 @@ function MissingAccounts({ access }: { access: Access }) {
   )
 }
 
-const label = (i: WorkflowInput) => i.label || i.name
-
-/** The installer's answers: each input's default to start with. */
-function startingInputs(inputs: WorkflowInput[]): Record<string, string> {
-  return Object.fromEntries(inputs.map((i) => [i.name, i.default ?? '']))
-}
-
-/** The install form: inputs and the installer's own schedule, then the install itself. */
-function InstallForm({ id, version }: { id: string; version: WorkflowVersion }) {
+/** The install form: inputs and the installer's own schedule, then the install itself. blocked keeps Install off. */
+function InstallForm({ id, version, blocked }: { id: string; version: WorkflowVersion; blocked: boolean }) {
   const spec = version.workflow
   const suggested = spec.triggers.find((t) => t.kind === 'schedule')?.schedule
   const [values, setValues] = useState(() => startingInputs(spec.inputs))
@@ -90,35 +84,21 @@ function InstallForm({ id, version }: { id: string; version: WorkflowVersion }) 
       navigate(plan ? `/plans/${encodeURIComponent(plan.id)}` : `/jobs/${encodeURIComponent(job.name)}`)
     },
   })
-  const missing = (i: WorkflowInput) => !!i.required && values[i.name].trim() === ''
   const submit = () => {
     setChecked(true)
-    if (spec.inputs.some(missing)) return
-    install.mutate({ version: version.version, inputs: values, schedule: scheduled ? { cron: toCron(sched), timeZone: zone } : null })
+    if (missingAny(spec.inputs, values)) return
+    install.mutate({ version: version.version, digest: version.digest, inputs: values, schedule: scheduled ? { cron: toCron(sched), timeZone: zone } : null })
   }
   return (
     <>
       <Part title="Inputs">
-        {spec.inputs.length === 0 ? (
-          <p className="muted tight">It takes no inputs.</p>
-        ) : (
-          spec.inputs.map((i) => (
-            <Field
-              key={i.name}
-              label={label(i)}
-              value={values[i.name]}
-              onChange={(v) => setValues((old) => ({ ...old, [i.name]: v }))}
-              hint={i.description ?? ''}
-              error={checked && missing(i) ? 'Fill this in.' : undefined}
-            />
-          ))
-        )}
+        {spec.inputs.length === 0 ? <p className="muted tight">It takes no inputs.</p> : <InputFields inputs={spec.inputs} values={values} onChange={setValues} checked={checked} />}
       </Part>
       {spec.triggers.some((t) => t.kind === 'schedule') && (
         <Part title="When it runs">
           {suggested && (
             <p className="tight muted">
-              The publisher's schedule: {cronText(suggested.cron)} ({suggested.timeZone}). Pick your own; it starts paused until you resume it.
+              The publisher's schedule: {visibleText(cronText(suggested.cron))} ({visibleText(suggested.timeZone)}). Pick your own; it starts paused until you resume it.
             </p>
           )}
           <label className="row">
@@ -136,7 +116,7 @@ function InstallForm({ id, version }: { id: string; version: WorkflowVersion }) 
         </Part>
       )}
       <div className="row wrap">
-        <Button variant="primary" icon={Download} disabled={install.isPending} onClick={submit}>
+        <Button variant="primary" icon={Download} disabled={install.isPending || blocked} onClick={submit}>
           {`Install version ${version.version}`}
         </Button>
         <Link className="btn ghost" to="/workflows/shared">
@@ -148,37 +128,64 @@ function InstallForm({ id, version }: { id: string; version: WorkflowVersion }) 
   )
 }
 
+/** The files the page cannot show the text of, and the installer's word that they install them unread. */
+function Unreadable({ files, accepted, onAccept }: { files: BundleFile[]; accepted: boolean; onAccept: (v: boolean) => void }) {
+  if (files.length === 0) return null
+  return (
+    <Banner tone="warn" title={`Tapas cannot show ${files.length === 1 ? '1 file' : `${files.length} files`} of this version`}>
+      Not text, or too large to show: {files.map((f) => visibleText(f.path)).join(', ')}. They run or are read as the publisher made them.
+      <label className="row">
+        <input type="checkbox" checked={accepted} onChange={(e) => onAccept(e.target.checked)} />I trust the publisher and install it with files I could not read here
+      </label>
+    </Banner>
+  )
+}
+
 /**
  * Before installing a colleague's workflow: every file it brings, the
  * connector calls it needs and the accounts to connect for them, the inputs
  * to fill in and the installer's own schedule. Installing makes a paused job
  * of the installer's and opens the plan for its connector calls.
+ *
+ * The version is the one the link named (?version=), else the newest when the
+ * page first loaded: a version published while the page is open never
+ * replaces the one being read, and the install names it by digest.
  */
 export function InstallWorkflow() {
   const { id = '' } = useParams()
+  const [params] = useSearchParams()
   const workflow = useWorkflow(id)
   const w = workflow.data
-  const version = useWorkflowVersion(id, w?.latest)
+  const asked = Number(params.get('version'))
+  const [pinned, setPinned] = useState<number | undefined>(Number.isInteger(asked) && asked > 0 ? asked : undefined)
+  if (pinned === undefined && w) setPinned(w.latest)
+  const version = useWorkflowVersion(id, pinned)
   const v = version.data
+  const [accepted, setAccepted] = useState(false)
   const err = workflow.error ?? version.error
+  const unreadable = v?.files.filter((f) => f.text === undefined) ?? []
+  const summary = v && w?.versions.find((x) => x.version === v.version)
   return (
     <>
       <nav className="crumbs" aria-label="Breadcrumbs">
-        <Link to="/jobs">Workflows</Link> / <Link to="/workflows/shared">Shared</Link> / {w?.displayName ?? id}
+        <Link to="/jobs">Workflows</Link> / <Link to="/workflows/shared">Shared</Link> / {w ? visibleText(w.displayName) : id}
       </nav>
       {err && <Banner tone="err" title={problemText(err)} />}
       {w && (
         <div className="page-top">
           <div>
-            <h1>Install {w.displayName}</h1>
-            {w.description && <p>{w.description}</p>}
-            <p className="muted small">
-              Version {w.latest}, published by {w.publisher} on {whenUtc(w.updatedAt)}.
-            </p>
+            <h1>Install {visibleText(w.displayName)}</h1>
+            {w.description && <p>{visibleText(w.description)}</p>}
+            {v && (
+              <p className="muted small">
+                Version {v.version}, published by {visibleText(w.publisher)} on {whenUtc(v.publishedAt)}.{w.latest > v.version && ` Version ${w.latest} is the newest.`}
+                {summary?.notes && ` What changed: ${visibleText(summary.notes)}`}
+              </p>
+            )}
           </div>
         </div>
       )}
-      {v && (
+      {v && w && (
         <div className="stack section">
           <Banner tone="info" title="Your copy runs as you">
             With your account, your connected accounts and your model allowance, like any workflow of yours. Its code can read and change your home folder, so read its files first. Nothing of the publisher's comes
@@ -186,9 +193,10 @@ export function InstallWorkflow() {
           </Banner>
           <Part title="Files">
             <p className="tight muted">
-              Written to your home folder under <code>Workflows/{w?.name}/v{v.version}/</code>. Pinned to <code>{v.ref}</code>.
+              Written to your home folder under <code>Workflows/{visibleText(w.name)}/v{v.version}/</code>. Pinned to <code>{visibleText(v.ref)}</code>.
             </p>
             <BundleFiles files={v.files} />
+            <Unreadable files={unreadable} accepted={accepted} onAccept={setAccepted} />
           </Part>
           <Part title="Connector calls it needs">
             {v.workflow.access.calls.length === 0 ? (
@@ -203,7 +211,7 @@ export function InstallWorkflow() {
               </>
             )}
           </Part>
-          <InstallForm id={id} version={v} />
+          <InstallForm key={v.digest} id={id} version={v} blocked={unreadable.length > 0 && !accepted} />
         </div>
       )}
     </>
