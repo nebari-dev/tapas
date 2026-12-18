@@ -5845,6 +5845,10 @@
               "null"
             ]
           },
+          "folder": {
+            "description": "The folder read, relative to your home; publish a job with it",
+            "type": "string"
+          },
           "jobVersion": {
             "description": "For a job: its version as read; publish sends it as reviewed for a job a coding agent made",
             "format": "int64",
@@ -5873,6 +5877,10 @@
             "description": "Names exactly these files: publish with it to send them and nothing else",
             "type": "string"
           },
+          "script": {
+            "description": "For a command job: the script its command runs, found in your home",
+            "type": "string"
+          },
           "tag": {
             "description": "The content tag the version would get",
             "type": "string"
@@ -5885,7 +5893,8 @@
           "plan",
           "files",
           "left",
-          "latest"
+          "latest",
+          "folder"
         ],
         "type": "object"
       },
@@ -5896,12 +5905,20 @@
             "description": "sha256:\u003chex\u003e of the content as it would go out (a notebook without its outputs)",
             "type": "string"
           },
+          "generated": {
+            "description": "Not in the folder: Tapas writes it into the version from the job (workflow.yaml, SKILL.md, pixi.toml, pixi.lock). Your home is never written.",
+            "type": "boolean"
+          },
           "path": {
             "type": "string"
           },
           "size": {
             "format": "int64",
             "type": "integer"
+          },
+          "text": {
+            "description": "A generated file's content, but pixi.lock's, to read before publishing",
+            "type": "string"
           }
         },
         "required": [
@@ -6316,6 +6333,11 @@
           "description": {
             "description": "What the workflow does, shown in the list of shared workflows; default SKILL.md's description",
             "maxLength": 1024,
+            "type": "string"
+          },
+          "folder": {
+            "description": "For a job: the folder to publish, relative to your home; default the one holding the job's file, or the script a command job runs (publish-preview's folder)",
+            "maxLength": 4096,
             "type": "string"
           },
           "plan": {
@@ -17501,6 +17523,17 @@
             "required": true,
             "schema": {
               "maxLength": 63,
+              "type": "string"
+            }
+          },
+          {
+            "description": "A folder of your home to publish instead of the job's own (the one holding its file, or the script a command job runs)",
+            "explode": false,
+            "in": "query",
+            "name": "folder",
+            "schema": {
+              "description": "A folder of your home to publish instead of the job's own (the one holding its file, or the script a command job runs)",
+              "maxLength": 4096,
               "type": "string"
             }
           }

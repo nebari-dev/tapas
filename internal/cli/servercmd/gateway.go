@@ -10,6 +10,7 @@ import (
 	"net/netip"
 	"os"
 	"os/signal"
+	"path"
 	"strings"
 	"syscall"
 	"time"
@@ -44,6 +45,7 @@ import (
 	"github.com/nebari-dev/javo/internal/memory"
 	"github.com/nebari-dev/javo/internal/model"
 	"github.com/nebari-dev/javo/internal/plans"
+	"github.com/nebari-dev/javo/internal/podfiles"
 	"github.com/nebari-dev/javo/internal/sizes"
 	"github.com/nebari-dev/javo/internal/store"
 	"github.com/nebari-dev/javo/internal/telemetry"
@@ -338,7 +340,7 @@ func (o *gatewayOptions) run(ctx context.Context, common *commonFlags, platform 
 		JobPlans:        platform.Connectors.Jobs.Enabled,
 		// The catalogue comes with the store's catalogue (#319); until
 		// then publishing answers 503.
-		Workflows:       workflows.Options{Enabled: platform.Workflows.Enabled, Bundles: workflowBundles},
+		Workflows:       workflows.Options{Enabled: platform.Workflows.Enabled, Bundles: workflowBundles, Environments: os.DirFS(path.Join(podfiles.ImageDir, "envs"))},
 		CallTrace:       callTrace,
 		ConnectorVault:  conns.Vault,
 		ConnectorSignIn: conns.SignIn,

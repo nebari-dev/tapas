@@ -56,6 +56,11 @@ type Bundles interface {
 type Options struct {
 	Enabled bool
 	Bundles Bundles
+	// Environments holds the platform's bundled pixi environments, one
+	// folder per template environment name with its pixi.toml and
+	// pixi.lock (podfiles.ImageDir/envs): a command job's folder publishes
+	// with its template's when it has none of its own. Nil offers none.
+	Environments fs.FS
 }
 
 // API serves the workflow routes.

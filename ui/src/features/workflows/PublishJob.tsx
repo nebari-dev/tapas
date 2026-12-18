@@ -1,57 +1,42 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Share2 } from 'lucide-react'
 import { useState } from 'react'
 import type { JobDetail } from '../../api'
 import { Button } from '../../components/Button'
-import { Confirm } from '../../components/Confirm'
 import { visibleText } from '../../lib/visibleText'
-import { workflowsApi } from './api'
-import { EMPTY_FORM, publishBlocked, publishBody, PUBLISH_NOTICE, PublishDetails, type PublishForm } from './PublishDetails'
-import { useSharingOn, workflowKeys } from './queries'
+import { workflowsApi, type Published } from './api'
+import { PublishDialog } from './PublishDialog'
+import { useSharingOn } from './queries'
 
-/** Publish on a job's page: the owner shares the job's folder as the next version of its workflow. */
+/**
+ * Publish on a job's page: the owner shares the folder of the job's file,
+ * or of the script a command job runs, or a folder they choose, as the
+ * next version of its workflow.
+ */
 export function PublishJob({ job }: { job: JobDetail }) {
   const sharing = useSharingOn()
-  const qc = useQueryClient()
   const [open, setOpen] = useState(false)
-  const [form, setForm] = useState<PublishForm>(EMPTY_FORM)
-  // Read again each time the dialog opens: the folder may have changed since.
-  const preview = useQuery({ queryKey: ['jobs', job.name, 'publish-preview'], enabled: open, staleTime: 0, queryFn: () => workflowsApi.publishPreview(job.name) })
-  const publish = useMutation({
-    mutationFn: (body: ReturnType<typeof publishBody>) => workflowsApi.publish(job.name, body),
-    onSuccess: () => {
-      setOpen(false)
-      void qc.invalidateQueries({ queryKey: workflowKeys.all })
-    },
-  })
+  const [published, setPublished] = useState<Published | null>(null)
   if (!sharing) return null
   return (
     <>
-      <Button
-        icon={Share2}
-        onClick={() => {
-          setForm(EMPTY_FORM)
-          setOpen(true)
-        }}
-      >
+      <Button icon={Share2} onClick={() => setOpen(true)}>
         Publish
       </Button>
-      {publish.data && <span className="muted small">Published as version {publish.data.version.version}.</span>}
+      {published && <span className="muted small">Published as version {published.version.version}.</span>}
       {open && (
-        <Confirm
+        <PublishDialog
           title={`Publish ${visibleText(job.displayName)}?`}
-          body={PUBLISH_NOTICE}
-          details={<PublishDetails preview={preview} form={form} onForm={setForm} />}
-          confirm="Publish"
-          icon={Share2}
-          busy={publish.isPending}
-          blocked={publishBlocked(preview, form)}
-          error={publish.error}
-          onConfirm={() => preview.data && publish.mutate(publishBody(preview.data, form))}
-          onCancel={() => {
-            publish.reset()
+          // Read again each time the dialog opens: the folder may have changed since.
+          previewKey={['jobs', job.name, 'publish-preview']}
+          readPreview={(folder) => workflowsApi.publishPreview(job.name, folder)}
+          proposes
+          hint="In your home folder. Tapas writes the workflow files the folder lacks from the job."
+          send={(body) => workflowsApi.publish(job.name, body)}
+          onPublished={(p) => {
+            setPublished(p)
             setOpen(false)
           }}
+          onClose={() => setOpen(false)}
         />
       )}
     </>

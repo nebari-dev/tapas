@@ -527,6 +527,9 @@ const (
 	MsgWorkflowPublishing           MessageCode = "WorkflowPublishing"
 	MsgWorkflowChangedSincePreview  MessageCode = "WorkflowChangedSincePreview"
 	MsgWorkflowJobChanged           MessageCode = "WorkflowJobChanged"
+	MsgWorkflowScriptElsewhere      MessageCode = "WorkflowScriptElsewhere"
+	MsgWorkflowNoTask               MessageCode = "WorkflowNoTask"
+	MsgWorkflowNoEnvironment        MessageCode = "WorkflowNoEnvironment"
 	MsgWorkflowBusy                 MessageCode = "WorkflowBusy"
 	MsgWorkflowBundleUnreadable     MessageCode = "WorkflowBundleUnreadable"
 	MsgWorkflowNoTemplate           MessageCode = "WorkflowNoTemplate"
@@ -1010,7 +1013,10 @@ var messages = map[MessageCode]string{
 	MsgWorkflowSessionOnly:                "Only a person signed in in the browser can publish, install, move or withdraw a workflow. No API token can, not even an agent's own.",
 	MsgWorkflowNotFound:                   "No workflow or version with that id.",
 	MsgWorkflowNoRegistry:                 "No registry is set up for workflows on this install (workflows.registry in the platform config). Ask an admin.",
-	MsgWorkflowNotAFolder:                 "This job runs no file, so it has no folder to publish. Publish a workflow folder instead.",
+	MsgWorkflowNotAFolder:                 "Tapas found no script of this job in a folder of your home. Choose the folder to publish.",
+	MsgWorkflowScriptElsewhere:            "The job runs %s, which is not in %s. Choose the folder that holds it.",
+	MsgWorkflowNoTask:                     "The folder's pixi.toml has no task that runs %s. Add one under [tasks], or add a workflow.yaml, then publish.",
+	MsgWorkflowNoEnvironment:              "The job runs in no pixi environment Tapas can publish with it. Add a pixi.toml and pixi.lock to the folder (pixi init, then pixi add), then publish.",
 	MsgWorkflowAgentMade:                  "A coding agent made or last changed this job. Check what it runs, then publish it saying you checked.",
 	MsgWorkflowBackup:                     "The backup job cannot be published.",
 	MsgWorkflowFolderInvalid:              "The folder is not a workflow folder: %s",

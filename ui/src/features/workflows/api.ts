@@ -45,7 +45,7 @@ export const workflowsApi = {
   /** plan is the preview's: only the files it listed go out, else the server refuses. */
   publish: async (job: string, body: PublishBody) => (await publishJob({ path: { name: enc(job) }, body, throwOnError: true })).data,
   publishFolder: async (body: PublishFolderInputBody) => (await publishFolder({ body, throwOnError: true })).data,
-  publishPreview: async (job: string) => (await previewJobPublish({ path: { name: enc(job) }, throwOnError: true })).data,
+  publishPreview: async (job: string, folder?: string) => (await previewJobPublish({ path: { name: enc(job) }, query: folder ? { folder } : undefined, throwOnError: true })).data,
   folderPreview: async (folder: string) => (await previewFolderPublish({ body: { folder }, throwOnError: true })).data,
   install: async (id: string, body: InstallInputBody) => (await installWorkflow({ path: { id: enc(id) }, body, throwOnError: true })).data,
   move: async (job: string, version: number) => (await setJobWorkflowVersion({ path: { name: enc(job) }, body: { version }, throwOnError: true })).data,
