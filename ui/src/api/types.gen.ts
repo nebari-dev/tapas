@@ -678,7 +678,7 @@ export type ChangeView = {
     preview?: ChangePreview;
     pullNumber: number;
     pullURL: string;
-    state: 'Requested' | 'Open' | 'Failed' | 'Merging' | 'Merged' | 'Conflict';
+    state: 'Requested' | 'Open' | 'Failed' | 'Merging' | 'Merged' | 'Conflict' | 'Closed';
     title: string;
     updatedAt: string;
 };
@@ -1872,6 +1872,13 @@ export type MemoryView = {
     id: string;
     text: string;
     updatedAt: string;
+};
+
+export type MergeInputBody = {
+    /**
+     * The head commit you looked at (the change's headSha): the merge is made only at it
+     */
+    head: string;
 };
 
 export type ModelAccessInputBody = {
@@ -9780,6 +9787,59 @@ export type CreateWorkspaceChangeResponses = {
 };
 
 export type CreateWorkspaceChangeResponse = CreateWorkspaceChangeResponses[keyof CreateWorkspaceChangeResponses];
+
+export type MergeWorkspaceChangeData = {
+    body: MergeInputBody;
+    path: {
+        name: string;
+        id: string;
+    };
+    query?: {
+        /**
+         * Identity name of the app's owner; default the caller
+         */
+        owner?: string;
+    };
+    url: '/api/workspaces/{name}/changes/{id}/merge';
+};
+
+export type MergeWorkspaceChangeErrors = {
+    /**
+     * Unauthorized
+     */
+    401: ErrorModel;
+    /**
+     * Forbidden
+     */
+    403: ErrorModel;
+    /**
+     * Not Found
+     */
+    404: ErrorModel;
+    /**
+     * Conflict
+     */
+    409: ErrorModel;
+    /**
+     * Unprocessable Entity
+     */
+    422: ErrorModel;
+    /**
+     * Internal Server Error
+     */
+    500: ErrorModel;
+};
+
+export type MergeWorkspaceChangeError = MergeWorkspaceChangeErrors[keyof MergeWorkspaceChangeErrors];
+
+export type MergeWorkspaceChangeResponses = {
+    /**
+     * Accepted
+     */
+    202: ChangeView;
+};
+
+export type MergeWorkspaceChangeResponse = MergeWorkspaceChangeResponses[keyof MergeWorkspaceChangeResponses];
 
 export type GetCollaboratorsData = {
     body?: never;

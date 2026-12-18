@@ -1701,7 +1701,8 @@
               "Failed",
               "Merging",
               "Merged",
-              "Conflict"
+              "Conflict",
+              "Closed"
             ],
             "type": "string"
           },
@@ -4878,6 +4879,20 @@
           "text",
           "createdAt",
           "updatedAt"
+        ],
+        "type": "object"
+      },
+      "MergeInputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "head": {
+            "description": "The head commit you looked at (the change's headSha): the merge is made only at it",
+            "maxLength": 64,
+            "type": "string"
+          }
+        },
+        "required": [
+          "head"
         ],
         "type": "object"
       },
@@ -20458,6 +20473,129 @@
           }
         },
         "summary": "Propose a change to an app's code from a branch of its repository",
+        "tags": [
+          "collaborators"
+        ]
+      }
+    },
+    "/api/workspaces/{name}/changes/{id}/merge": {
+      "post": {
+        "description": "The owner, a platform admin, or a collaborator while the owner lets collaborators merge, in the browser or with a personal token. The merge is made at the head you looked at; a head that moved, or a merge the code host refuses, is shown on the change and nothing is forced.",
+        "operationId": "mergeWorkspaceChange",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "maxLength": 63,
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "maxLength": 64,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Identity name of the app's owner; default the caller",
+            "explode": false,
+            "in": "query",
+            "name": "owner",
+            "schema": {
+              "description": "Identity name of the app's owner; default the caller",
+              "maxLength": 253,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MergeInputBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChangeView"
+                }
+              }
+            },
+            "description": "Accepted"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Merge a change into the branch the app runs from; the live app then restarts on it",
         "tags": [
           "collaborators"
         ]
