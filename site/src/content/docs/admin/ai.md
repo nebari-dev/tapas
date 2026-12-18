@@ -169,6 +169,8 @@ config:
     provider: openai                           # required in person mode
     baseURL: https://llm-internal.example.com/v1   # placeholder: the pack's internal endpoint
     model: claude-sonnet-5-5                   # platform AI features, see below
+    agent:
+      imageModels: [anthropic/claude-opus-5.5]   # placeholder: the models in the pack that take images
     identity: person
     person:
       service: llm                             # the agentTokens.services entry above
@@ -181,6 +183,7 @@ The config does not load, naming the key, when `ai.provider` is not `openai`, `a
 - `ai.person.hiddenModels` lists exact model ids (no case folding) that are never offered in chat or to agents and never picked as a default, even when the pack lists them for the person. A request that names one is refused with 403.
 - The platform's AI features (Explain more, Describe it, Ask AI and the admin's question) use the coding agents' model (`ai.agent.model`, else `ai.model`), or `ai.model` when `ai.agent.enabled` is false. If that model is not in the person's list, their first listed model is used. Coding agents and chat follow `ai.agent.enabled`: with it false, agent status and agent pods are in `login` mode (no model).
 - A person with no allowed model (an empty list, or every id hidden) is in `login` mode too.
+- The key manager does not say which models take images, so list them in `ai.agent.imageModels`, such as `anthropic/claude-opus-5.5`. Those of a person's models on that list see a message's images in chat, as in shared mode; with the list empty no model sees images. A chat app gets a change when it restarts.
 - The pack's model list for a person is read from the key manager and kept for a short time. On a person's first sign-in, a chat pod that is already starting may miss their list. Pods that were running when you switched person mode on keep their old settings. Restart those apps after the first sign-in or after the switch.
 
 ### Limits

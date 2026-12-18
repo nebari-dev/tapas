@@ -751,7 +751,8 @@ config:
       # More models an agent may ask for; any other is replaced by model.
       # People pick among model and these in the chat's composer.
       models: []
-      # Of model and models, those that take images. The chat shows them a
+      # Of model and models, those that take images (in person mode, of each
+      # person's models, since the key manager does not say). The chat shows them a
       # message's images (at most 4 of 5 MiB each); others get the files by
       # path. Each image counts toward maxRequestBytes with the conversation.
       imageModels: []
@@ -768,7 +769,8 @@ config:
     # pack's key manager. Person mode needs provider openai, baseURL (the
     # pack's internal endpoint), agentTokens.enabled, and the settings below.
     # In person mode dailyTokensPerUser, the admin's key, people's own keys
-    # and agent.models are not used; coding agents follow agent.enabled
+    # and agent.models are not used, and agent.imageModels names which of a
+    # person's models take images; coding agents follow agent.enabled
     # (false: no agent model). The platform's AI features use agent.model,
     # else model (model when agent.enabled is false), and the person's first
     # listed model if that one is not in their list. Turn

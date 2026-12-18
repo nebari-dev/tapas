@@ -116,6 +116,11 @@ type Reconciler struct {
 	// always on mode platform with those models: neither Agent nor the
 	// owner's own key is used. Nil is shared mode.
 	PersonModels func(ctx context.Context, owner string) (models []string, model string, err error)
+	// PersonImageModels, in person mode, is the models that take images
+	// (ai.agent.imageModels): those of the owner's models on it are the
+	// app's image models. The key manager does not say which models take
+	// images, so the platform config does.
+	PersonImageModels []string
 	// NebiURL is Nebi's address as apps reach it, set while the platform's
 	// Nebi integration is on: apps whose template asks for it then get
 	// their owner's Nebi token (WithNebi). Empty gives no app Nebi.

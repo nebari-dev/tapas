@@ -641,6 +641,17 @@ func AgentPodModels(c config.AICfg, db *store.Store, agent func(ctx context.Cont
 	return personmodels.PodModels(db.PersonModels(), c.Person.HiddenModels, agent)
 }
 
+// PersonImageModels is workspace.Reconciler.PersonImageModels and the
+// gateway's image models in person mode: ai.agent.imageModels, since the
+// key manager does not say which models take images. nil in shared mode or
+// with AI off.
+func PersonImageModels(c config.AICfg) []string {
+	if !c.Enabled || !c.PersonMode() {
+		return nil
+	}
+	return c.Agent.ImageModels
+}
+
 // JobModels is authn.Authenticator.JobModels in person mode: a job may call
 // a model as its owner when it is not deleted and its template sets
 // agentModel, and its agent tag is the template's agent. nil in shared mode
