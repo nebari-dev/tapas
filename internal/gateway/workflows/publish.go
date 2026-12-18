@@ -278,6 +278,8 @@ func folderProblem(err error) error {
 	var cred *credentialError
 	var nb *notebookError
 	switch {
+	case errors.Is(err, oci.ErrTooSlow), errors.Is(err, context.DeadlineExceeded):
+		return problem.New(http.StatusUnprocessableEntity, reasons.Msg(reasons.MsgWorkflowFolderSlow))
 	case errors.As(err, &cred):
 		return problem.New(http.StatusUnprocessableEntity, reasons.Msg(reasons.MsgWorkflowCredentialFile, cred.path))
 	case errors.As(err, &nb):

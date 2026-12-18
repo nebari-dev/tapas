@@ -27,6 +27,7 @@ import (
 	"sigs.k8s.io/yaml"
 
 	"github.com/nebari-dev/javo/internal/model"
+	"github.com/nebari-dev/javo/internal/workflow/oci"
 )
 
 // The files every workflow folder has at its root.
@@ -61,20 +62,37 @@ type Contents struct {
 	Files       []File `json:"files"`
 }
 
-// Read checks that fsys is a workflow folder and says what it holds. Every
-// file must be a regular file: a link or any other kind of file is refused,
-// wherever it points. Each file is opened once, so the files Read parses
+// Read checks that fsys is a workflow folder and says what it holds. It
+// reads only what a bundle carries (oci.Pruner): folders the bundle leaves
+// out are never entered. Every file it carries must be a regular file: a
+// link or any other kind of file is refused, wherever it points. Each file is opened once, so the files Read parses
 // are the bytes it hashed. On disk, pass an os.Root's FS: os.DirFS follows
 // a link that someone puts in place of a file between the listing and the
 // open, and os.Root refuses one that leaves the folder.
 func Read(fsys fs.FS) (Contents, error) {
 	var c Contents
 	parsed := map[string][]byte{SkillFile: nil, SpecFile: nil, PixiToml: nil}
-	err := fs.WalkDir(fsys, ".", func(p string, d fs.DirEntry, err error) error {
+	// Only what the bundle carries is read: the folders it leaves out
+	// (.git, .pixi, ignored or excluded) are never entered, and the files
+	// it leaves out never opened.
+	pr, err := oci.NewPruner(fsys)
+	if err != nil {
+		return Contents{}, err
+	}
+	err = fs.WalkDir(fsys, ".", func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}
 		if d.IsDir() {
+			if p == "." {
+				return nil
+			}
+			if skip, err := pr.SkipDir(p); err != nil || skip {
+				return skipFolder(err)
+			}
+			return nil
+		}
+		if !pr.Keeps(p) {
 			return nil
 		}
 		if !d.Type().IsRegular() {
@@ -115,6 +133,15 @@ func Read(fsys fs.FS) (Contents, error) {
 		return Contents{}, fmt.Errorf("%s: %w", PixiToml, err)
 	}
 	return c, nil
+}
+
+// skipFolder is the walk's answer for a folder the pruner skips (err nil),
+// or the error reading its .gitignore.
+func skipFolder(err error) error {
+	if err != nil {
+		return err
+	}
+	return fs.SkipDir
 }
 
 // readFile hashes the file at p, and with keep also answers its content,

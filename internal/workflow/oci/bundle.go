@@ -47,6 +47,8 @@ var (
 	ErrInvalid = errors.New("bundle: not a valid workflow bundle")
 	// ErrTooLarge means a folder or a manifest is over its Limits.
 	ErrTooLarge = errors.New("bundle: over its limits")
+	// ErrTooSlow is a walk of the folder that took longer than Limits.Walk.
+	ErrTooSlow = errors.New("bundle: the folder took too long to read")
 	// ErrDigest means the registry served content other than the digest
 	// asked for: a manifest or a file was changed or cut short.
 	ErrDigest = errors.New("bundle: content does not match its digest")
@@ -87,15 +89,19 @@ func (r Registry) base() string {
 // Limits bound one bundle, published or pulled: how many files (pixi.toml
 // and pixi.lock count), the bytes of any one file and of all of them.
 type Limits struct {
+	// Files bounds the files a bundle carries, and the folders its walk
+	// enters.
 	Files      int
 	FileBytes  int64
 	TotalBytes int64
+	// Walk bounds the time a walk of the folder takes; 0 is no bound.
+	Walk time.Duration
 }
 
 // DefaultLimits leave room for vendored dependencies while keeping a
 // bundle small enough to unpack into a home in one go. A file is at most
 // 50 MiB, the largest a home's file pod opens (files.MaxOpenBytes).
-var DefaultLimits = Limits{Files: 2000, FileBytes: 50 << 20, TotalBytes: 128 << 20}
+var DefaultLimits = Limits{Files: 2000, FileBytes: 50 << 20, TotalBytes: 128 << 20, Walk: 20 * time.Second}
 
 // Ref names one published version: its repository (host/namespace/repo),
 // the digest of its manifest, and the tag it was pushed under (for people;

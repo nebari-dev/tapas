@@ -64,7 +64,11 @@ export function PublishDialog(props: {
     },
   })
   const waiting = !props.proposes && typed.trim() !== '' && current === undefined
-  const reason = waiting ? 'Reading the folder' : publishBlocked(current, form)
+  const seconds = useSecondsWhile(!!current?.isFetching)
+  const blocked = waiting ? 'Reading the folder' : publishBlocked(current, form)
+  // A slow folder counts up, so the person sees it is still being read; the
+  // server stops a read that takes too long and says why.
+  const reason = blocked === 'Reading the folder' && seconds > 0 ? `Reading the folder (${seconds} s)` : blocked
   // Publish off because the folder cannot be published, or none is given:
   // the fix is another folder, picked right there. Anything else to do is
   // in view (a field to fill in, a box to tick).
@@ -130,4 +134,17 @@ export function PublishDialog(props: {
       }}
     />
   )
+}
+
+/** Whole seconds since on became true, 0 while it is false. */
+function useSecondsWhile(on: boolean): number {
+  const [seconds, setSeconds] = useState(0)
+  useEffect(() => {
+    setSeconds(0)
+    if (!on) return
+    const started = Date.now()
+    const t = setInterval(() => setSeconds(Math.floor((Date.now() - started) / 1000)), 1000)
+    return () => clearInterval(t)
+  }, [on])
+  return seconds
 }

@@ -1944,8 +1944,13 @@ window.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
     if (key === 'DELETE /api/workflows/w-1') return reply(204, null)
     // A command job's folder holds only its script: Tapas writes the workflow files from the job. ?folder= reads another; ?script=none finds no script.
     if (key.endsWith('/publish-preview')) {
+      // ?preview=slow: a folder too big to read in time, as the server answers it after its limit.
+      if (aiParams.get('preview') === 'slow') {
+        await new Promise((r) => setTimeout(r, 4000))
+        return reply(422, { title: 'Reading the folder took longer than 20 seconds, so it was stopped. A folder with many files is slow to read: leave large folders out with .gitignore or [tool.nebi.bundle] exclude in pixi.toml, or choose a smaller folder.' })
+      }
       const folder = url.searchParams.get('folder') ?? (aiParams.get('script') === 'none' ? '' : 'samples/chat/pr-summary')
-      if (!folder) return reply(422, { title: 'Tapas found no script of this job in a folder of your home. Choose the folder to publish.' })
+      if (!folder) return reply(422, { title: 'No script of this job was found in a folder of your home. Choose the folder to publish.' })
       const made = (path: string, text?: string) => ({ path, size: text?.length ?? 9000, digest: `sha256:${path}`, generated: true, ...(text ? { text } : {}) })
       return reply(200, { name: 'morning-pr-summary', description: 'Morning PR summary', tag: 'sha-0123456789ab', plan: 'plan-1', latest: 0, agentMade: true, jobVersion: 3, folder, script: 'samples/chat/pr-summary/run.py', left: [],
         files: [{ path: 'README.md', size: 34, digest: 'sha256:1' }, made('SKILL.md', '---\nname: morning-pr-summary\ndescription: Morning PR summary\n---\n'), { path: 'pixi.lock', size: 9000, digest: 'sha256:3' },
