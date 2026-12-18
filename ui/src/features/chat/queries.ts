@@ -177,17 +177,19 @@ export function useChatApp() {
 
 export const conversationsKey = ['chat', 'conversations'] as const
 
-// Conversations started in this tab that pi has not saved yet: the first
-// message waits for the chat app, and pi saves the session as it replies.
-// Each is the object put in the cache, so a list read again keeps it first
-// until the chat app lists it itself.
-const unsaved = new WeakSet<ChatConversation>()
+// Ids of conversations started in this tab that pi has not saved yet: the
+// first message waits for the chat app, and pi saves the session as it
+// replies. A list read again keeps them first until the chat app lists them
+// itself. They are kept by id, not by object: the cache's structural sharing
+// copies an entry put where another conversation was, so the object in the
+// cache is not the one noteStarted made.
+const unsaved = new Set<string>()
 
 /** List a conversation just started, at once, before pi saves it. */
 export function noteStarted(qc: QueryClient, id: string, title: string) {
   const now = new Date().toISOString()
   const c: ChatConversation = { id, title, createdAt: now, updatedAt: now }
-  unsaved.add(c)
+  unsaved.add(id)
   qc.setQueryData<ChatConversation[]>(conversationsKey, (list) => [c, ...(list ?? []).filter((x) => x.id !== id)])
 }
 
@@ -200,8 +202,8 @@ export function useChatConversations(enabled: boolean) {
     retry: false,
     queryFn: async () => {
       const saved = (await listChatConversations({ throwOnError: true })).data.items ?? []
-      const ids = new Set(saved.map((c) => c.id))
-      const pending = (qc.getQueryData<ChatConversation[]>(conversationsKey) ?? []).filter((c) => unsaved.has(c) && !ids.has(c.id))
+      for (const c of saved) unsaved.delete(c.id)
+      const pending = (qc.getQueryData<ChatConversation[]>(conversationsKey) ?? []).filter((c) => unsaved.has(c.id))
       return [...pending, ...saved]
     },
   })
@@ -225,6 +227,7 @@ export function useDeleteConversation() {
       await deleteChatConversation({ path: { id }, throwOnError: true })
     },
     onSuccess: (_, id) => {
+      unsaved.delete(id)
       qc.setQueryData<{ id: string }[]>(conversationsKey, (list) => list?.filter((c) => c.id !== id))
       void qc.invalidateQueries({ queryKey: conversationsKey })
     },

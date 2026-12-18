@@ -393,6 +393,29 @@ describe('The chat at /chat', () => {
     expect(within(all).getAllByRole('link', { name: 'Chart sales by month' })).toHaveLength(1)
   })
 
+  it('keeps a new conversation listed above earlier ones while the reply streams', async () => {
+    const earlier = { id: CONV, title: 'Earlier chat', createdAt: '2026-12-02T10:00:00Z', updatedAt: '2026-12-02T10:00:01Z' }
+    const calls = api(
+      { enabled: true, template: 'chat', app: { name: 'pi-chat', phase: 'Running' } },
+      { 'GET /api/chat/conversations': () => ({ body: { items: [earlier] } }) },
+    )
+    // The reply never ends, so pi never saves the conversation.
+    const fetchMock = globalThis.fetch as unknown as (input: Request) => Promise<Response>
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const req = input instanceof Request ? input : new Request(new URL(String(input), window.location.origin), init)
+      if (req.method === 'POST' && /\/api\/chat\/conversations\/[^/]+\/messages$/.test(new URL(req.url).pathname)) return new Promise<Response>(() => {})
+      return fetchMock(req)
+    }) as typeof fetch
+    renderApp('/chat')
+    const all = await screen.findByRole('navigation', { name: 'All' })
+    await within(all).findByRole('link', { name: 'Earlier chat' })
+    const before = calls.count('GET', '/api/chat/conversations')
+    await userEvent.type(await composer(), 'Chart sales by month{Enter}')
+    // The sidebar reads the list again as the address moves to the new conversation.
+    await waitFor(() => expect(calls.count('GET', '/api/chat/conversations')).toBeGreaterThan(before))
+    await waitFor(() => expect(within(all).getAllByRole('link').map((a) => a.textContent)).toEqual(['Chart sales by month', 'Earlier chat']))
+  })
+
   it('starts a stopped chat app before the first message, once', async () => {
     let phase = 'Stopped'
     const calls = api(
