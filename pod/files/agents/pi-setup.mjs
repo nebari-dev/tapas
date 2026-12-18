@@ -59,7 +59,7 @@ function wanted(env, limits) {
     baseUrl: env.JAVO_AGENT_BASE_URL,
     api: 'openai-completions',
     apiKey: behindHelper(env.JAVO_AGENT_BASE_URL) || !env[KEY] ? HELPER_KEY : `$${KEY}`,
-    models: modelIds(env).map((id) => ({ id, name: id, ...tokenLimits(limits[id]), ...(images.has(id) ? IMAGE_INPUT : {}) })),
+    models: modelIds(env).map((id) => ({ id, name: id, ...tokenLimits(limits[id]), ...(images.has(id) ? IMAGE_INPUT : {}), ...promptCache(id) })),
     // Behind the helper pi cannot tell the provider from the address, so it
     // sends only what every OpenAI-compatible server takes.
     compat: { supportsStore: false, supportsDeveloperRole: false, supportsReasoningEffort: false, maxTokensField: 'max_tokens' },
@@ -137,6 +137,17 @@ export async function modelLimits(env, { timeoutMs = LIMITS_WAIT } = {}) {
     if (l.context || l.maxOutput) out[m.id] = Object.fromEntries(Object.entries(l).filter(([, v]) => v))
   }
   return out
+}
+
+// promptCache is a model's compat for Anthropic's prompt cache. Anthropic
+// caches only what a request marks (cache_control); Kimi, OpenAI and others
+// cache on their own. pi marks the system prompt, the last tool and the
+// last message when the model's compat says cacheControlFormat "anthropic"
+// (pi-ai 1.4.0, api/openai-completions.js), but guesses that only for a
+// provider named openrouter, which javo is not. pi merges this over the
+// provider's compat per field (core/provider-composer.js, mergeCompat).
+function promptCache(id) {
+  return id.startsWith('anthropic/') ? { compat: { cacheControlFormat: 'anthropic' } } : {}
 }
 
 // names reads a JSON array of model names; anything else is none.

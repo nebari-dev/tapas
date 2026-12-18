@@ -105,6 +105,34 @@ test("gives pi each model's context window and longest answer as the provider li
   assert.ok(Number.isInteger(unknown.contextWindow) && unknown.contextWindow > 0)
 })
 
+// pi 1.4.0 marks a request for Anthropic's prompt cache (cache_control on
+// the system prompt, the last tool and the last message) only when the
+// model's compat says cacheControlFormat "anthropic", and it guesses that
+// only for a provider named openrouter (pi-ai api/openai-completions.js,
+// detectCompat). Without the marks an Anthropic model never caches. pi
+// merges a model's compat over its provider's per field
+// (core/provider-composer.js, mergeCompat).
+const compatOf = (provider, model) => ({ ...provider.compat, ...model.compat })
+
+test('asks Anthropic models, and only them, to cache the prompt; the provider-wide compat stays', () => {
+  const h = home()
+  configure({ ...platform(h), JAVO_AGENT_MODELS: '["anthropic/claude-haiku-5.5","moonshotai/kimi-k2","openai/gpt-6"]' })
+  const p = read(h, 'models.json').providers.javo
+  const format = Object.fromEntries(p.models.map((m) => [m.id, compatOf(p, m).cacheControlFormat]))
+  assert.deepEqual(format, {
+    'anthropic/claude-sonnet-5.5': 'anthropic',
+    'anthropic/claude-haiku-5.5': 'anthropic',
+    'moonshotai/kimi-k2': undefined,
+    'openai/gpt-6': undefined,
+  })
+  for (const m of p.models) assert.equal(compatOf(p, m).maxTokensField, 'max_tokens', m.id)
+  // A person's own key reaches Anthropic the same way, through the helper.
+  const own = home()
+  configure({ HOME: own, JAVO_AGENT_MODE: 'own', JAVO_AGENT_MODEL: 'anthropic/claude-opus-5.5', JAVO_AGENT_BASE_URL: HELPER })
+  const op = read(own, 'models.json').providers.javo
+  assert.equal(compatOf(op, op.models[0]).cacheControlFormat, 'anthropic')
+})
+
 // serve answers GET /models with body (or status) and records what came.
 async function serve(t, { body, status = 200, delay = 0 }) {
   const seen = []
