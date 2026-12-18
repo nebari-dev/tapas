@@ -61,6 +61,9 @@ type Platform struct {
 	MCP MCPCfg `json:"mcp"`
 	// Connectors lets agents reach vendors' MCP servers through Tapas.
 	Connectors ConnectorsCfg `json:"connectors"`
+	// Workflows lets people publish a workflow folder for colleagues to
+	// install their own copy of; off by default.
+	Workflows WorkflowsCfg `json:"workflows"`
 	// Chat is the chat with pi that Home opens on (/api/chat); on by default.
 	Chat ChatCfg `json:"chat"`
 	// Agents configures what coding-agent apps may be allowed to do.
@@ -555,6 +558,13 @@ type ConnectorsCfg struct {
 	Policy ConnectorPolicyCfg `json:"policy"`
 	// Jobs gates coding agents' plans for jobs that call connectors.
 	Jobs ConnectorJobsCfg `json:"jobs"`
+}
+
+// WorkflowsCfg turns on sharing workflows (#319): a person publishes a
+// workflow folder to the workflows registry and colleagues install their
+// own copy, which runs as them. Off by default: the routes answer 404.
+type WorkflowsCfg struct {
+	Enabled bool `json:"enabled"`
 }
 
 // ConnectorJobsCfg gates the job-connectors plan action (Q88). Off by

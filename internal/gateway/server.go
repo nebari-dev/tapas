@@ -66,6 +66,7 @@ import (
 	"github.com/nebari-dev/javo/internal/gateway/storage"
 	"github.com/nebari-dev/javo/internal/gateway/streams"
 	"github.com/nebari-dev/javo/internal/gateway/templates"
+	"github.com/nebari-dev/javo/internal/gateway/workflows"
 	"github.com/nebari-dev/javo/internal/jobs/engine"
 	"github.com/nebari-dev/javo/internal/model"
 	"github.com/nebari-dev/javo/internal/netprobe"
@@ -278,6 +279,9 @@ type Config struct {
 	// owners approve, plans for jobs that call connectors (Q88). False
 	// refuses both; jobs approved already keep running.
 	JobPlans bool
+	// Workflows is workflows.enabled with the catalogue and registry
+	// shared workflows use; off answers 404 on every workflow route.
+	Workflows workflows.Options
 	// JobPolicy decides a job's connector calls by the job's own rules; nil
 	// (a binary built with the tag local, or connectors off) denies every
 	// job call that has rules.
@@ -493,6 +497,7 @@ func NewServer(cfg Config) *Server {
 		}).Register(api)
 	}
 	jobsAPI.Register(api)
+	(&workflows.API{DB: cfg.Store, Roles: cfg.Roles, Homes: cfg.Homes, Options: cfg.Workflows}).Register(api)
 
 	if cfg.CodeHosts != nil {
 		mux.Handle("POST "+hooks.Route, &hooks.Receiver{
