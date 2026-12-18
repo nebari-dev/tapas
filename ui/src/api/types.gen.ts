@@ -134,6 +134,10 @@ export type AccessLevel = {
 
 export type AccessView = {
     calls: Array<CallView> | null;
+    /**
+     * Calls Tapas made up for the rules, for the person reading
+     */
+    examples: Array<ExampleView> | null;
     rules: Array<RuleView> | null;
 };
 
@@ -1274,6 +1278,14 @@ export type Evidence = {
     ref: string;
 };
 
+export type ExampleView = {
+    arguments: unknown;
+    calls: number;
+    expect: 'allowed' | 'denied';
+    title: string;
+    tool: string;
+};
+
 export type ExplainInputBody = {
     /**
      * Return what would be sent, without sending it
@@ -1453,11 +1465,15 @@ export type Info = {
 
 export type InstallInputBody = {
     /**
+     * The digest of the version you reviewed; a version with another is refused (409)
+     */
+    digest?: string;
+    /**
      * Your copy's name; default the workflow's
      */
     displayName?: string;
     /**
-     * Values of the workflow's inputs, by name; one left out keeps the workflow's default
+     * Values of the workflow's inputs, by name; one left out keeps the workflow's default, and one without a default must be given
      */
     inputs?: {
         [key: string]: string;
@@ -1910,6 +1926,16 @@ export type ModelAccessInputBody = {
 };
 
 export type MoveInputBody = {
+    /**
+     * The digest of the version you reviewed; a version with another is refused (409)
+     */
+    digest?: string;
+    /**
+     * Values for the version's inputs, by name, such as the ones it adds; one left out keeps your value, else the version's default
+     */
+    inputs?: {
+        [key: string]: string;
+    };
     /**
      * The version to run from now on, newer or older
      */
@@ -2480,6 +2506,10 @@ export type PublishBody = {
      * The plan of the preview you reviewed (publish-preview): only exactly those files go out, else 409
      */
     plan?: string;
+    /**
+     * The tag of the preview you reviewed: a folder whose files now make another tag is refused (409)
+     */
+    tag?: string;
 };
 
 export type PublishFolderInputBody = {
@@ -2495,6 +2525,10 @@ export type PublishFolderInputBody = {
      * The plan of the preview you reviewed (publish-preview): only exactly those files go out, else 409
      */
     plan?: string;
+    /**
+     * The tag of the preview you reviewed: a folder whose files now make another tag is refused (409)
+     */
+    tag?: string;
 };
 
 export type Published = {
@@ -2620,8 +2654,20 @@ export type Row = {
 };
 
 export type RuleView = {
+    description?: string;
+    /**
+     * The publisher's parameters, as data
+     */
     params: unknown;
+    /**
+     * Why Tapas cannot word or check this rule on this install
+     */
+    problem?: string;
     template: string;
+    /**
+     * Tapas's words for the rule; empty when it cannot be worded here (see problem)
+     */
+    title?: string;
     /**
      * The call it guards
      */
@@ -9654,6 +9700,9 @@ export type PreviewFolderPublishResponse = PreviewFolderPublishResponses[keyof P
 export type DeleteWorkflowData = {
     body?: never;
     path: {
+        /**
+         * The workflow's id
+         */
         id: string;
     };
     query?: never;
@@ -9697,6 +9746,9 @@ export type DeleteWorkflowResponse = DeleteWorkflowResponses[keyof DeleteWorkflo
 export type GetWorkflowData = {
     body?: never;
     path: {
+        /**
+         * The workflow's id
+         */
         id: string;
     };
     query?: never;
@@ -9748,6 +9800,9 @@ export type GetWorkflowResponse = GetWorkflowResponses[keyof GetWorkflowResponse
 export type InstallWorkflowData = {
     body?: InstallInputBody;
     path: {
+        /**
+         * The workflow's id
+         */
         id: string;
     };
     query?: never;
@@ -9803,6 +9858,9 @@ export type InstallWorkflowResponse = InstallWorkflowResponses[keyof InstallWork
 export type GetWorkflowVersionData = {
     body?: never;
     path: {
+        /**
+         * The workflow's id
+         */
         id: string;
         version: number;
     };
@@ -9855,6 +9913,9 @@ export type GetWorkflowVersionResponse = GetWorkflowVersionResponses[keyof GetWo
 export type GetWorkflowChangesData = {
     body?: never;
     path: {
+        /**
+         * The workflow's id
+         */
         id: string;
         version: number;
     };

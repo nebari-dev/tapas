@@ -55,6 +55,7 @@ type Published struct {
 type publishBody struct {
 	Changes string `json:"changes,omitempty" maxLength:"2000" doc:"What this version changes"`
 	Plan    string `json:"plan,omitempty" maxLength:"128" doc:"The plan of the preview you reviewed (publish-preview): only exactly those files go out, else 409"`
+	Tag     string `json:"tag,omitempty" maxLength:"64" doc:"The tag of the preview you reviewed: a folder whose files now make another tag is refused (409)"`
 }
 
 type publishJobInput struct {
@@ -67,6 +68,7 @@ type publishFolderInput struct {
 		Folder  string `json:"folder" minLength:"1" maxLength:"4096" doc:"The workflow folder, relative to your home"`
 		Changes string `json:"changes,omitempty" maxLength:"2000" doc:"What this version changes"`
 		Plan    string `json:"plan,omitempty" maxLength:"128" doc:"The plan of the preview you reviewed (publish-preview): only exactly those files go out, else 409"`
+		Tag     string `json:"tag,omitempty" maxLength:"64" doc:"The tag of the preview you reviewed: a folder whose files now make another tag is refused (409)"`
 	}
 }
 
@@ -111,7 +113,7 @@ func (a *API) publishFolder(ctx context.Context, in *publishFolderInput) (*publi
 	if err != nil {
 		return nil, err
 	}
-	return a.publish(ctx, folder, publishBody{Changes: in.Body.Changes, Plan: in.Body.Plan})
+	return a.publish(ctx, folder, publishBody{Changes: in.Body.Changes, Plan: in.Body.Plan, Tag: in.Body.Tag})
 }
 
 // jobFolder is the folder the caller's own job name publishes: the one
@@ -185,6 +187,17 @@ func (a *API) publish(ctx context.Context, folder string, b publishBody) (*publi
 		return nil, folderError(err)
 	}
 	repo := repository(u.ID, contents.Name)
+	if b.Tag != "" {
+		// The tag is nebi's hash of the files: checked before anything
+		// leaves, so a folder changed since its preview sends nothing.
+		p, err := oci.Preview(fsys, oci.DefaultLimits)
+		if err != nil {
+			return nil, folderError(err)
+		}
+		if p.Tag != b.Tag {
+			return nil, problem.New(http.StatusConflict, reasons.Msg(reasons.MsgWorkflowChangedSincePreview))
+		}
+	}
 	var m oci.Manifest
 	if b.Plan != "" {
 		m, err = a.Bundles.PublishPlan(ctx, repo, fsys, b.Plan)

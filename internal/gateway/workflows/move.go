@@ -18,7 +18,9 @@ type jobOutput struct{ Body jobs.JobDetail }
 type moveInput struct {
 	Name string `path:"name" maxLength:"63"`
 	Body struct {
-		Version int64 `json:"version" minimum:"1" doc:"The version to run from now on, newer or older"`
+		Version int64             `json:"version" minimum:"1" doc:"The version to run from now on, newer or older"`
+		Digest  string            `json:"digest,omitempty" maxLength:"128" doc:"The digest of the version you reviewed; a version with another is refused (409)"`
+		Inputs  map[string]string `json:"inputs,omitempty" maxProperties:"32" doc:"Values for the version's inputs, by name, such as the ones it adds; one left out keeps your value, else the version's default"`
 	}
 }
 
@@ -26,9 +28,10 @@ func (a *API) registerMove(api huma.API) {
 	huma.Register(api, tagged(huma.Operation{
 		OperationID: "setJobWorkflowVersion", Method: http.MethodPut, Path: "/api/jobs/{name}/workflow-version",
 		Summary: "Move your installed copy to another version of its workflow, newer or older (browser session only)",
-		Description: "The version's files go to their own folder, Workflows/<name>/v<N>/ (a folder already there is " +
-			"kept as it is), and from the next run on the job runs that version's task there. Its name, schedule, " +
-			"size, plain variables and input values stay; an input the version adds gets its default. Its secrets " +
+		Description: "The version's files go to a folder of their own, Workflows/<name>/v<N>/ or, when that is taken, " +
+			"v<N>-<tag digits> (never one already there), and from the next run on the job runs that version's task there. Its name, schedule, " +
+			"size, plain variables and input values stay; an input the version adds gets the value in inputs, else its " +
+			"default (one without a default must be given). digest pins the version you reviewed. Its secrets " +
 			"and any connector calls approved for it are removed, so you give the new code its credentials again. " +
 			"Read what changes first: GET /api/workflows/{id}/versions/{version}/changes?from=<current>.",
 		Security: authn.SessionOnly,
@@ -55,7 +58,14 @@ func (a *API) move(ctx context.Context, in *moveInput) (*jobOutput, error) {
 	if err != nil {
 		return nil, err
 	}
+	if err := pinned(v, in.Body.Digest); err != nil {
+		return nil, err
+	}
 	b, err := a.read(ctx, v)
+	if err != nil {
+		return nil, err
+	}
+	params, err := withInputs(keepValues(job.Spec.Parameters, b.spec.Parameters()), in.Body.Inputs)
 	if err != nil {
 		return nil, err
 	}
@@ -65,7 +75,7 @@ func (a *API) move(ctx context.Context, in *moveInput) (*jobOutput, error) {
 		return nil, err
 	}
 	detail, err := a.Jobs.MoveInstalled(ctx, job, model.JobInstalled{Workflow: w.ID, Version: v.Version}, folder, b.spec.Task,
-		keepValues(job.Spec.Parameters, b.spec.Parameters()),
+		params,
 		func() error { return a.unpack(ctx, u.ID, folder, b) },
 		func() { a.removeFolder(ctx, u.ID, folder) })
 	if err != nil {

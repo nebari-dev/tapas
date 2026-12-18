@@ -24,7 +24,7 @@ var folder = map[string]string{
 
 // published is a gateway with sharing on, alice's home holding folder
 // under flows/sales, her job running its notebook, and an empty registry.
-func published(t *testing.T) (*apitest.Fixture, *workflowstest.Registry, *apitest.MemHomes) {
+func published(t *testing.T, tweak ...func(*apitest.Options)) (*apitest.Fixture, *workflowstest.Registry, *apitest.MemHomes) {
 	t.Helper()
 	home := map[string]string{}
 	for p, c := range folder {
@@ -34,6 +34,9 @@ func published(t *testing.T) (*apitest.Fixture, *workflowstest.Registry, *apites
 	reg := workflowstest.NewRegistry()
 	o := apitest.Options{Homes: homes, Workflows: workflows.Options{Enabled: true, Bundles: reg}}
 	o.People = []apitest.TestPerson{apitest.SignedIn("alice", time.Time{}), apitest.SignedIn("bob", time.Time{})}
+	for _, fn := range tweak {
+		fn(&o)
+	}
 	f := apitest.JobFixture(t, o)
 	job := `{"displayName":"Sales","template":"lab","engine":"papermill","source":"flows/sales/report.ipynb"}`
 	if w := f.Do("POST", "/api/jobs", job, f.Session(apitest.AliceID)); w.Code != http.StatusCreated {

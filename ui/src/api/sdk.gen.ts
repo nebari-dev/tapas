@@ -1645,7 +1645,7 @@ export const setJobSize = <ThrowOnError extends boolean = false>(options: Option
 /**
  * Move your installed copy to another version of its workflow, newer or older (browser session only)
  *
- * The version's files go to their own folder, Workflows/<name>/v<N>/ (a folder already there is kept as it is), and from the next run on the job runs that version's task there. Its name, schedule, size, plain variables and input values stay; an input the version adds gets its default. Its secrets and any connector calls approved for it are removed, so you give the new code its credentials again. Read what changes first: GET /api/workflows/{id}/versions/{version}/changes?from=<current>.
+ * The version's files go to a folder of their own, Workflows/<name>/v<N>/ or, when that is taken, v<N>-<tag digits> (never one already there), and from the next run on the job runs that version's task there. Its name, schedule, size, plain variables and input values stay; an input the version adds gets the value in inputs, else its default (one without a default must be given). digest pins the version you reviewed. Its secrets and any connector calls approved for it are removed, so you give the new code its credentials again. Read what changes first: GET /api/workflows/{id}/versions/{version}/changes?from=<current>.
  */
 export const setJobWorkflowVersion = <ThrowOnError extends boolean = false>(options: Options<SetJobWorkflowVersionData, ThrowOnError>): RequestResult<SetJobWorkflowVersionResponses, SetJobWorkflowVersionErrors, ThrowOnError> => (options.client ?? client).put<SetJobWorkflowVersionResponses, SetJobWorkflowVersionErrors, ThrowOnError>({
     security: [{

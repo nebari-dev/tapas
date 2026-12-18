@@ -63,3 +63,7 @@ In the browser, it is **Withdraw** on **Shared workflows**. A copy's **Installed
 - Installing does not yet ask you to approve the connector calls the workflow needs: a copy makes none until a job-connectors plan for it is approved.
 - Copies run with the same reach as any job of yours: their code can read and change your whole home folder, other jobs' files and `~/.ssh` included. They are not yet confined to their own folder as jobs a coding agent made are.
 - A workflow installs its packages without the package mirror's login, if your admin set one up.
+
+## What you reviewed is what runs
+
+Install and move take the `digest` of the version you read; another version's is refused. Publish takes the preview's `tag` (or its `plan`); a folder changed since is refused and nothing is sent. An input the workflow gives no default must be filled, on install and on a move to a version that adds it. The rules a workflow asks for are shown in Tapas's own words for each rule, with example calls, never in the publisher's.
