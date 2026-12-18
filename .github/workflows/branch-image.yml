@@ -89,15 +89,12 @@ jobs:
           echo "commit=$tag-${GITHUB_SHA::7}" >> "$GITHUB_OUTPUT"
           echo "branch=$tag" >> "$GITHUB_OUTPUT"
 
-      # Go's build and module caches. The key changes with the Go version,
-      # go.mod/go.sum and the week, so a source change restores a warm cache
-      # and only its own packages compile. Falls back to an older week or
-      # another go.mod/go.sum. Only main saves it (test/workflows); every
-      # branch reads main's. (go.yml's go-cross cannot be a fallback: it
-      # holds other paths.)
-      - name: Cache week
-        id: week
-        run: echo "week=$(date -u +%G-W%V)" >> "$GITHUB_OUTPUT"
+      # Go's build and module caches. Main saves them on every push, under a
+      # key that ends in the commit (test/workflows: only main saves); every
+      # branch reads main's newest, so only what changed since compiles.
+      # Falls back to another go.mod/go.sum. The prune job deletes the
+      # entries main saved before. (go.yml's go-cross cannot be a fallback:
+      # it holds other paths.)
       - name: Restore the Go caches
         id: go-cache
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -105,7 +102,7 @@ jobs:
           path: |
             /dev/shm/go-build
             /dev/shm/go-mod/cache/download
-          key: go-image-amd64-shm-${{ runner.os }}-${{ env.GO_VERSION }}-${{ hashFiles('go.mod', 'go.sum') }}-${{ steps.week.outputs.week }}
+          key: go-image-amd64-shm-${{ runner.os }}-${{ env.GO_VERSION }}-${{ hashFiles('go.mod', 'go.sum') }}-${{ github.sha }}
           restore-keys: |
             go-image-amd64-shm-${{ runner.os }}-${{ env.GO_VERSION }}-${{ hashFiles('go.mod', 'go.sum') }}-
             go-image-amd64-shm-${{ runner.os }}-${{ env.GO_VERSION }}-
@@ -236,6 +233,31 @@ jobs:
             echo
             echo "chart \`${CHARTS}/javo\` version \`${CHART_VERSION}\`, \`${CHART_DIGEST}\`"
           } | tee -a "$GITHUB_STEP_SUMMARY"
+
+  # Deletes the Go cache entries main saved before this commit's
+  # (scripts/build/prune-caches.sh). A job of its own, as the only one with
+  # actions: write; it runs none of the repository's Go code.
+  prune-caches:
+    name: Prune Go caches
+    needs: image
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      actions: write
+    steps:
+      - name: Fetch the commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          curl -fsSL -H "Authorization: Bearer $GH_TOKEN" \
+            "https://api.github.com/repos/$GITHUB_REPOSITORY/tarball/$GITHUB_SHA" |
+            tar -xz --strip-components=1
+      - name: Delete the caches this commit's replace
+        env:
+          GH_TOKEN: ${{ github.token }}
+          KEY: go-image-amd64-shm-${{ runner.os }}-${{ env.GO_VERSION }}-${{ hashFiles('go.mod', 'go.sum') }}-${{ github.sha }}
+        run: scripts/build/prune-caches.sh "go-image-amd64-shm-$RUNNER_OS-" "$KEY"
 
   quay:
     name: Copy to Quay
