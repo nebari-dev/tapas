@@ -512,18 +512,19 @@ const (
 	// only its owner, and only in a browser session.
 	MsgJobConnectorsSessionOnly MessageCode = "JobConnectorsSessionOnly"
 	// Sharing workflows (workflows.enabled, #319).
-	MsgWorkflowsOff           MessageCode = "WorkflowsOff"
-	MsgWorkflowSessionOnly    MessageCode = "WorkflowSessionOnly"
-	MsgWorkflowNotFound       MessageCode = "WorkflowNotFound"
-	MsgWorkflowNoRegistry     MessageCode = "WorkflowNoRegistry"
-	MsgWorkflowNotAFolder     MessageCode = "WorkflowNotAFolder"
-	MsgWorkflowAgentMade      MessageCode = "WorkflowAgentMade"
-	MsgWorkflowBackup         MessageCode = "WorkflowBackup"
-	MsgWorkflowFolderInvalid  MessageCode = "WorkflowFolderInvalid"  // arg: what is wrong
-	MsgWorkflowCredentialFile MessageCode = "WorkflowCredentialFile" // arg: the file's path
-	MsgWorkflowUnchanged      MessageCode = "WorkflowUnchanged"
-	MsgWorkflowNotebook       MessageCode = "WorkflowNotebook" // arg: the file's path
-	MsgWorkflowPushFailed     MessageCode = "WorkflowPushFailed"
+	MsgWorkflowsOff                MessageCode = "WorkflowsOff"
+	MsgWorkflowSessionOnly         MessageCode = "WorkflowSessionOnly"
+	MsgWorkflowNotFound            MessageCode = "WorkflowNotFound"
+	MsgWorkflowNoRegistry          MessageCode = "WorkflowNoRegistry"
+	MsgWorkflowNotAFolder          MessageCode = "WorkflowNotAFolder"
+	MsgWorkflowAgentMade           MessageCode = "WorkflowAgentMade"
+	MsgWorkflowBackup              MessageCode = "WorkflowBackup"
+	MsgWorkflowFolderInvalid       MessageCode = "WorkflowFolderInvalid"  // arg: what is wrong
+	MsgWorkflowCredentialFile      MessageCode = "WorkflowCredentialFile" // arg: the file's path
+	MsgWorkflowUnchanged           MessageCode = "WorkflowUnchanged"
+	MsgWorkflowNotebook            MessageCode = "WorkflowNotebook" // arg: the file's path
+	MsgWorkflowPushFailed          MessageCode = "WorkflowPushFailed"
+	MsgWorkflowChangedSincePreview MessageCode = "WorkflowChangedSincePreview"
 	// MsgJobRunValuesOwnerSession: a run with other parameter values of a
 	// job with a connector grant, by anyone but its owner in the browser
 	// (Q89).
@@ -1002,6 +1003,7 @@ var messages = map[MessageCode]string{
 	MsgWorkflowCredentialFile:             "The folder holds %s, a file that usually holds credentials, so it is not published. Move it out of the folder, or list it in .gitignore, then publish again.",
 	MsgWorkflowUnchanged:                  "Nothing changed since the latest version: its files are the same.",
 	MsgWorkflowNotebook:                   "The notebook %s could not be read as a notebook, so its outputs cannot be left out. Fix or remove it, then publish again.",
+	MsgWorkflowChangedSincePreview:        "The folder changed since you reviewed it, so nothing was published. Review it again, then publish.",
 	MsgWorkflowPushFailed:                 "The workflow could not be sent to the registry. Try again in a moment; if it keeps failing, ask an admin to check workflows.registry.",
 	MsgJobConnectorsOwnerOnly:             "Only the job's owner can remove its connector calls.",
 	MsgJobRunValuesOwnerSession:           "Only the job's owner, signed in in the browser, can run a job that calls connectors with other parameter values. No API token can, not even an agent's own. Run it with its saved values, or ask the owner.",

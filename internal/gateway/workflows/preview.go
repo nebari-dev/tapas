@@ -1,0 +1,119 @@
+package workflows
+
+import (
+	"context"
+	"io/fs"
+	"net/http"
+	"slices"
+
+	"github.com/danielgtaylor/huma/v2"
+
+	"github.com/nebari-dev/javo/internal/files"
+	"github.com/nebari-dev/javo/internal/gateway/authn"
+	"github.com/nebari-dev/javo/internal/workflow"
+	"github.com/nebari-dev/javo/internal/workflow/oci"
+)
+
+// PreviewFile is one file a publish would send.
+type PreviewFile struct {
+	Path   string `json:"path"`
+	Size   int64  `json:"size"`
+	Digest string `json:"digest" doc:"sha256:<hex> of the content as it would go out (a notebook without its outputs)"`
+}
+
+// Preview is what a publish of a folder would send, read now.
+type Preview struct {
+	Name        string        `json:"name" doc:"SKILL.md's name: the workflow it publishes to"`
+	Description string        `json:"description" doc:"SKILL.md's description"`
+	Tag         string        `json:"tag" doc:"The content tag the version would get"`
+	Plan        string        `json:"plan" doc:"Names exactly these files: publish with it to send them and nothing else"`
+	Files       []PreviewFile `json:"files"`
+	Left        []string      `json:"left" doc:"Paths of the folder that would not go out: what .gitignore and [tool.nebi.bundle] leave out, and .git and .pixi (shown as <name>/)"`
+}
+
+type previewJobInput struct {
+	Name string `path:"name" maxLength:"63"`
+}
+
+type previewFolderInput struct {
+	Body struct {
+		Folder string `json:"folder" minLength:"1" maxLength:"4096" doc:"The workflow folder, relative to your home"`
+	}
+}
+
+func (a *API) registerPreview(api huma.API) {
+	errs := []int{http.StatusForbidden, http.StatusUnprocessableEntity, http.StatusServiceUnavailable}
+	huma.Register(api, tagged(huma.Operation{
+		OperationID: "previewJobPublish", Method: http.MethodGet, Path: "/api/jobs/{name}/publish-preview",
+		Summary: "What publishing your job's folder would send, without sending anything",
+		Description: "The files with their digests, the tag and the paths left out, read now. Publish with its plan " +
+			"to send exactly these files: a folder changed since is refused.", Errors: errs,
+	}), a.previewJob)
+	huma.Register(api, tagged(huma.Operation{
+		OperationID: "previewFolderPublish", Method: http.MethodPost, Path: "/api/workflows/publish-preview",
+		Summary: "What publishing a folder of your home would send, without sending anything",
+		Description: "As GET /api/jobs/{name}/publish-preview, for a folder you name. Browser session only: it reads " +
+			"your files to show them to you.",
+		Security: authn.SessionOnly, Errors: errs,
+	}), a.previewFolder)
+}
+
+func (a *API) previewJob(ctx context.Context, in *previewJobInput) (*struct{ Body Preview }, error) {
+	if err := a.publisher(ctx); err != nil {
+		return nil, err
+	}
+	folder, err := a.jobFolder(ctx, in.Name)
+	if err != nil {
+		return nil, err
+	}
+	return a.preview(ctx, folder)
+}
+
+func (a *API) previewFolder(ctx context.Context, in *previewFolderInput) (*struct{ Body Preview }, error) {
+	if err := a.publisher(ctx); err != nil {
+		return nil, err
+	}
+	folder, err := homeFolder(in.Body.Folder)
+	if err != nil {
+		return nil, err
+	}
+	return a.preview(ctx, folder)
+}
+
+// preview reads the caller's folder as publish would and says what would go
+// out, with the plan that pins it, and what would not.
+func (a *API) preview(ctx context.Context, folder string) (*struct{ Body Preview }, error) {
+	fsys := publishFS{files.HomeFS(ctx, a.Homes, authn.User(ctx).ID, folder)}
+	contents, err := workflow.Read(fsys)
+	if err != nil {
+		return nil, folderError(err)
+	}
+	p, err := oci.Preview(fsys, oci.DefaultLimits)
+	if err != nil {
+		return nil, folderError(err)
+	}
+	out := Preview{Name: contents.Name, Description: contents.Description, Tag: p.Tag, Plan: p.ID, Files: []PreviewFile{}, Left: []string{}}
+	kept := map[string]bool{}
+	for _, f := range p.Files {
+		kept[f.Path] = true
+		out.Files = append(out.Files, PreviewFile{Path: f.Path, Size: f.Size, Digest: f.Digest})
+	}
+	// Folders nebi never walks are listed whole, not read.
+	err = fs.WalkDir(fsys, ".", func(path string, d fs.DirEntry, err error) error {
+		switch {
+		case err != nil:
+			return err
+		case d.IsDir() && (d.Name() == ".git" || d.Name() == ".pixi"):
+			out.Left = append(out.Left, path+"/")
+			return fs.SkipDir
+		case !d.IsDir() && !kept[path]:
+			out.Left = append(out.Left, path)
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, folderError(err)
+	}
+	slices.Sort(out.Left)
+	return &struct{ Body Preview }{Body: out}, nil
+}
