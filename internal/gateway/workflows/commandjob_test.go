@@ -1,0 +1,182 @@
+package workflows_test
+
+import (
+	"fmt"
+	"net/http"
+	"net/url"
+	"strings"
+	"testing"
+	"testing/fstest"
+	"time"
+
+	"github.com/nebari-dev/javo/internal/gateway/apitest"
+	"github.com/nebari-dev/javo/internal/gateway/gatewaytest"
+	"github.com/nebari-dev/javo/internal/gateway/workflows"
+	"github.com/nebari-dev/javo/internal/gateway/workflows/workflowstest"
+	"github.com/nebari-dev/javo/internal/model"
+)
+
+// envManifest is the bundled environment of the jobs template.
+const envManifest = "[workspace]\nname = \"jobs-python\"\nchannels = [\"conda-forge\"]\nplatforms = [\"linux-64\"]\n\n[dependencies]\npython = \"==3.13.18\"\n"
+
+type commandPreviewJSON struct {
+	Folder string `json:"folder"`
+	Script string `json:"script"`
+	Plan   string `json:"plan"`
+	Files  []struct {
+		Path      string `json:"path"`
+		Generated bool   `json:"generated"`
+		Text      string `json:"text"`
+	} `json:"files"`
+}
+
+func (p commandPreviewJSON) file(path string) (generated bool, text string, ok bool) {
+	for _, f := range p.Files {
+		if f.Path == path {
+			return f.Generated, f.Text, true
+		}
+	}
+	return false, "", false
+}
+
+// commandJob is alice's command job "Morning PR summary", made as the
+// owner made it on PowerShift: `python samples/chat/pr-summary/run.py` on
+// weekdays at 08:00, in a template whose runs get the bundled environment
+// jobs-python. Her home holds only the script and a README beside it.
+func commandJob(t *testing.T, command string) (*apitest.Fixture, *workflowstest.Registry, *apitest.MemHomes) {
+	t.Helper()
+	homes := apitest.NewMemHomes(map[string]string{
+		apitest.AliceID + "/samples/chat/pr-summary/run.py":    "print('pull requests opened yesterday')\n",
+		apitest.AliceID + "/samples/chat/pr-summary/README.md": "Sums up yesterday's pull requests.\n",
+		apitest.AliceID + "/notes/todo.md":                     "nothing\n",
+	})
+	reg := workflowstest.NewRegistry()
+	envs := fstest.MapFS{
+		"jobs-python/pixi.toml": {Data: []byte(envManifest)},
+		"jobs-python/pixi.lock": {Data: []byte("version: 6\n")},
+	}
+	o := apitest.Options{Homes: homes, Workflows: workflows.Options{Enabled: true, Bundles: reg, Environments: envs}}
+	o.People = []apitest.TestPerson{apitest.SignedIn("alice", time.Time{})}
+	tpl := gatewaytest.Template("jobs", "jupyterlab")
+	tpl.Spec.Environment = "jobs-python"
+	tpl.Spec.Jobs = &model.TemplateJobs{Engines: []string{"command"}}
+	f := apitest.JobFixture(t, o, tpl)
+	job := fmt.Sprintf(`{"displayName":"Morning PR summary","template":"jobs","engine":"command","command":%q,"schedule":{"cron":"0 8 * * 1-5","timeZone":"Europe/London"}}`, command)
+	if w := f.Do("POST", "/api/jobs", job, f.Session(apitest.AliceID)); w.Code != http.StatusCreated {
+		t.Fatalf("create job: %d %s", w.Code, w.Body)
+	}
+	return f, reg, homes
+}
+
+// A command job runs no file of its own, but its command names the script:
+// the script's folder is what it publishes. The folder has no workflow
+// files, so Tapas writes them from the job into the version (never into the
+// home): workflow.yaml (the job's command as the task, its schedule as the
+// suggestion), pixi.toml and pixi.lock (the job's environment, with a task
+// running the script from the folder) and SKILL.md. The preview shows each
+// with its text before anything goes out, and the publish sends exactly
+// that.
+func TestPublishingACommandJob(t *testing.T) {
+	t.Parallel()
+	f, reg, homes := commandJob(t, "python samples/chat/pr-summary/run.py")
+	alice := f.Session(apitest.AliceID)
+	w := f.Do("GET", "/api/jobs/morning-pr-summary/publish-preview", "", alice)
+	if w.Code != http.StatusOK {
+		t.Fatalf("preview: %d %s", w.Code, w.Body)
+	}
+	p := apitest.Decode[commandPreviewJSON](t, w)
+	if p.Folder != "samples/chat/pr-summary" || p.Script != "samples/chat/pr-summary/run.py" {
+		t.Fatalf("folder %q, script %q", p.Folder, p.Script)
+	}
+	if gen, _, ok := p.file("run.py"); !ok || gen {
+		t.Fatalf("run.py listed %v, generated %v", ok, gen)
+	}
+	gen, spec, _ := p.file("workflow.yaml")
+	if !gen || !strings.Contains(spec, "task: run") || !strings.Contains(spec, `cron: 0 8 * * 1-5`) || !strings.Contains(spec, "timeZone: Europe/London") {
+		t.Fatalf("workflow.yaml generated %v:\n%s", gen, spec)
+	}
+	gen, manifest, _ := p.file("pixi.toml")
+	if !gen || !strings.HasPrefix(manifest, envManifest) || !strings.Contains(manifest, "[tasks]\nrun = \"python run.py\"\n") {
+		t.Fatalf("pixi.toml generated %v:\n%s", gen, manifest)
+	}
+	if gen, _, ok := p.file("pixi.lock"); !ok || !gen {
+		t.Fatal("pixi.lock is not generated from the job's environment")
+	}
+	if gen, skill, _ := p.file("SKILL.md"); !gen || !strings.Contains(skill, "name: morning-pr-summary") || !strings.Contains(skill, "description: Morning PR summary") {
+		t.Fatalf("SKILL.md generated %v:\n%s", gen, skill)
+	}
+
+	w = f.Do("POST", "/api/jobs/morning-pr-summary/publish", fmt.Sprintf(`{"plan":%q,"folder":"samples/chat/pr-summary"}`, p.Plan), alice)
+	if w.Code != http.StatusCreated {
+		t.Fatalf("publish: %d %s", w.Code, w.Body)
+	}
+	v := apitest.Decode[publishedJSON](t, w)
+	pushed := reg.Pushed(v.Version.Repository, v.Version.Digest)
+	if pushed["run.py"] != "print('pull requests opened yesterday')\n" || pushed["workflow.yaml"] != spec || pushed["pixi.toml"] != manifest {
+		t.Fatalf("pushed %v", pushed)
+	}
+	if v.Workflow.Name != "morning-pr-summary" {
+		t.Fatalf("workflow %+v", v.Workflow)
+	}
+	// Nothing was written to the home.
+	if _, err := homes.List(t.Context(), apitest.AliceID, "samples/chat/pr-summary"); err != nil {
+		t.Fatal(err)
+	}
+	l, _ := homes.List(t.Context(), apitest.AliceID, "samples/chat/pr-summary")
+	if len(l.Entries) != 2 {
+		t.Fatalf("the folder now holds %v", l.Entries)
+	}
+}
+
+// The script is found after the usual launchers and their flags, and as
+// the command's first word.
+func TestTheScriptOfACommand(t *testing.T) {
+	t.Parallel()
+	for _, tt := range []struct{ command, task string }{
+		{"python3 -u samples/chat/pr-summary/run.py --days 1", "python3 -u run.py --days 1"},
+		{"uv run samples/chat/pr-summary/run.py", "uv run run.py"},
+		{"pixi run python samples/chat/pr-summary/run.py", "pixi run python run.py"},
+		{"samples/chat/pr-summary/run.py", "./run.py"},
+		{"python {{.Home}}/samples/chat/pr-summary/run.py", "python run.py"},
+	} {
+		t.Run(tt.command, func(t *testing.T) {
+			t.Parallel()
+			f, _, _ := commandJob(t, tt.command)
+			w := f.Do("GET", "/api/jobs/morning-pr-summary/publish-preview", "", f.Session(apitest.AliceID))
+			p := apitest.Decode[commandPreviewJSON](t, w)
+			_, manifest, _ := p.file("pixi.toml")
+			if w.Code != http.StatusOK || p.Folder != "samples/chat/pr-summary" || !strings.Contains(manifest, fmt.Sprintf("run = %q\n", tt.task)) {
+				t.Fatalf("%d folder %q: %s\n%s", w.Code, p.Folder, w.Body, manifest)
+			}
+		})
+	}
+}
+
+// With no script to find, the preview says to choose a folder; a folder
+// chosen is read instead, and one that does not hold the job's script is
+// refused, saying which script it runs.
+func TestChoosingTheFolderOfACommandJob(t *testing.T) {
+	t.Parallel()
+	f, _, _ := commandJob(t, "python -m http.server")
+	alice := f.Session(apitest.AliceID)
+	w := f.Do("GET", "/api/jobs/morning-pr-summary/publish-preview", "", alice)
+	if w.Code != http.StatusUnprocessableEntity || !strings.Contains(w.Body.String(), "Choose the folder") {
+		t.Fatalf("preview with no script: %d %s", w.Code, w.Body)
+	}
+
+	f, _, _ = commandJob(t, "python samples/chat/pr-summary/run.py")
+	alice = f.Session(apitest.AliceID)
+	w = f.Do("GET", "/api/jobs/morning-pr-summary/publish-preview?folder="+url.QueryEscape("notes"), "", alice)
+	if w.Code != http.StatusUnprocessableEntity || !strings.Contains(w.Body.String(), "samples/chat/pr-summary/run.py") {
+		t.Fatalf("preview of a folder without the script: %d %s", w.Code, w.Body)
+	}
+	w = f.Do("GET", "/api/jobs/morning-pr-summary/publish-preview?folder="+url.QueryEscape("samples/chat"), "", alice)
+	p := apitest.Decode[commandPreviewJSON](t, w)
+	_, manifest, _ := p.file("pixi.toml")
+	if w.Code != http.StatusOK || p.Folder != "samples/chat" || !strings.Contains(manifest, `run = "python pr-summary/run.py"`) {
+		t.Fatalf("preview of the parent folder: %d %q\n%s", w.Code, p.Folder, manifest)
+	}
+	if w := f.Do("GET", "/api/jobs/morning-pr-summary/publish-preview?folder="+url.QueryEscape("../bob"), "", alice); w.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("a folder outside the home: %d %s", w.Code, w.Body)
+	}
+}

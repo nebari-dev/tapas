@@ -16,8 +16,8 @@ export function Confirm(props: {
   icon: LucideIcon
   danger?: boolean
   busy: boolean
-  /** Why the confirm button is off, shown next to it; it is off while set. */
-  blocked?: string
+  /** Why the confirm button is off, and what fixes it, shown next to it; it is off while set. */
+  blocked?: ReactNode
   error?: unknown
   onConfirm: () => void
   onCancel: () => void

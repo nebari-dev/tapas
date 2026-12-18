@@ -2,14 +2,14 @@ import type { UseQueryResult } from '@tanstack/react-query'
 import { useId } from 'react'
 import { formatSize } from '../../lib/files'
 import { problemText } from '../../lib/http'
-import { visibleText } from '../../lib/visibleText'
+import { visibleLines, visibleText } from '../../lib/visibleText'
 import type { Preview } from './api'
 
 /** The one line the person publishing reads first; WHAT_IS_SHARED has the rest. */
 export const PUBLISH_NOTICE = 'Colleagues can install their own copy, which runs as them. Secrets and settings are never shared.'
 
-const WHAT_IS_SHARED =
-  "Everyone who can make workflows can read the files listed here and install their own copy, which runs as them: their account, their connected accounts and their model allowance. A version holds the folder's files as they are now (notebooks without their outputs), never its secrets, variables, outputs or connector approvals, and it never changes."
+// At most two lines in the dialog.
+const WHAT_IS_SHARED = 'Everyone who can make workflows can read these files. Never your secrets, variables, outputs or approvals.'
 
 /** What the person publishing fills in. description is null until they edit it: SKILL.md's stands in. */
 export interface PublishForm {
@@ -39,9 +39,10 @@ export function publishBlocked(preview: UseQueryResult<Preview> | undefined, for
  * what it does; from version 2 on, what changed; for a job a coding agent
  * made, the version of it the person checked.
  */
-export function publishBody(p: Preview, form: PublishForm): { plan: string; description?: string; changes?: string; reviewed?: number } {
+export function publishBody(p: Preview, form: PublishForm): { plan: string; folder?: string; description?: string; changes?: string; reviewed?: number } {
   return {
     plan: p.plan,
+    ...(p.folder ? { folder: p.folder } : {}),
     ...(isFirst(p) ? { description: descriptionOf(p, form).trim() } : form.changes.trim() ? { changes: form.changes.trim() } : {}),
     ...(p.agentMade && p.jobVersion ? { reviewed: p.jobVersion } : {}),
   }
@@ -60,6 +61,7 @@ export function PublishDetails({ preview, form, onForm }: { preview?: UseQueryRe
   const p = preview?.data
   const files = p?.files ?? []
   const left = p?.left ?? []
+  const made = files.filter((f) => f.generated).length
   return (
     <>
       <details className="small">
@@ -91,13 +93,30 @@ export function PublishDetails({ preview, form, onForm }: { preview?: UseQueryRe
               <input id={ids.changes} value={form.changes} maxLength={2000} onChange={(e) => onForm({ ...form, changes: e.target.value })} />
             </div>
           )}
+          {made > 0 && (
+            <span className="muted small">
+              Tapas adds the {made === 1 ? 'workflow file' : `${made} workflow files`} this folder lacks, written from the job, to the version. Your folder is not changed.
+            </span>
+          )}
           <details className="small">
             <summary>{files.length === 1 ? '1 file goes out' : `${files.length} files go out`}</summary>
             <div className="publish-files">
             <ul className="plain" aria-label="Files that go out">
               {files.map((f) => (
                 <li key={f.path}>
-                  <code>{visibleText(f.path)}</code> <span className="muted">{formatSize(f.size)}</span>
+                  {f.text !== undefined ? (
+                    <details>
+                      <summary>
+                        <code>{visibleText(f.path)}</code> <span className="muted">{formatSize(f.size)}</span> <span className="muted">written by Tapas from the job</span>
+                      </summary>
+                      <pre className="evidence bundle-text">{visibleLines(f.text)}</pre>
+                    </details>
+                  ) : (
+                    <>
+                      <code>{visibleText(f.path)}</code> <span className="muted">{formatSize(f.size)}</span>
+                      {f.generated && <span className="muted"> written by Tapas from the job</span>}
+                    </>
+                  )}
                 </li>
               ))}
             </ul>

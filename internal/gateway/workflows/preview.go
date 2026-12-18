@@ -19,9 +19,11 @@ import (
 
 // PreviewFile is one file a publish would send.
 type PreviewFile struct {
-	Path   string `json:"path"`
-	Size   int64  `json:"size"`
-	Digest string `json:"digest" doc:"sha256:<hex> of the content as it would go out (a notebook without its outputs)"`
+	Path      string `json:"path"`
+	Size      int64  `json:"size"`
+	Digest    string `json:"digest" doc:"sha256:<hex> of the content as it would go out (a notebook without its outputs)"`
+	Generated bool   `json:"generated,omitempty" doc:"Not in the folder: Tapas writes it into the version from the job (workflow.yaml, SKILL.md, pixi.toml, pixi.lock). Your home is never written."`
+	Text      string `json:"text,omitempty" doc:"A generated file's content, but pixi.lock's, to read before publishing"`
 }
 
 // Preview is what a publish of a folder would send, read now.
@@ -35,10 +37,13 @@ type Preview struct {
 	Latest      int64         `json:"latest" doc:"Your workflow of this name's newest version; 0 when this publish would be its first"`
 	AgentMade   bool          `json:"agentMade,omitempty" doc:"For a job: a coding agent made it or last changed what it runs, so publishing it needs reviewed"`
 	JobVersion  int64         `json:"jobVersion,omitempty" doc:"For a job: its version as read; publish sends it as reviewed for a job a coding agent made"`
+	Folder      string        `json:"folder" doc:"The folder read, relative to your home; publish a job with it"`
+	Script      string        `json:"script,omitempty" doc:"For a command job: the script its command runs, found in your home"`
 }
 
 type previewJobInput struct {
-	Name string `path:"name" maxLength:"63"`
+	Name   string `path:"name" maxLength:"63"`
+	Folder string `query:"folder" maxLength:"4096" doc:"A folder of your home to publish instead of the job's own (the one holding its file, or the script a command job runs)"`
 }
 
 type previewFolderInput struct {
@@ -68,15 +73,19 @@ func (a *API) previewJob(ctx context.Context, in *previewJobInput) (*struct{ Bod
 	if err := a.publisher(ctx); err != nil {
 		return nil, err
 	}
-	job, folder, err := a.jobFolder(ctx, in.Name)
+	src, err := a.jobSource(ctx, in.Name, in.Folder)
 	if err != nil {
 		return nil, err
 	}
-	out, err := a.preview(ctx, folder)
+	fsys, made, err := a.fsys(ctx, src)
 	if err != nil {
 		return nil, err
 	}
-	out.Body.AgentMade, out.Body.JobVersion = job.MadeBy != "", job.Version
+	out, err := a.preview(ctx, fsys, src.folder, made)
+	if err != nil {
+		return nil, err
+	}
+	out.Body.AgentMade, out.Body.JobVersion, out.Body.Script = src.job.MadeBy != "", src.job.Version, src.script
 	return out, nil
 }
 
@@ -88,13 +97,14 @@ func (a *API) previewFolder(ctx context.Context, in *previewFolderInput) (*struc
 	if err != nil {
 		return nil, err
 	}
-	return a.preview(ctx, folder)
+	return a.preview(ctx, publishFS{files.HomeFS(ctx, a.Homes, authn.User(ctx).ID, folder)}, folder, nil)
 }
 
 // preview reads the caller's folder as publish would and says what would go
 // out, with the plan that pins it, and what would not.
-func (a *API) preview(ctx context.Context, folder string) (*struct{ Body Preview }, error) {
-	fsys := publishFS{files.HomeFS(ctx, a.Homes, authn.User(ctx).ID, folder)}
+// made marks the files fsys adds to the folder, which are shown with
+// their text.
+func (a *API) preview(ctx context.Context, fsys fs.FS, folder string, made map[string]bool) (*struct{ Body Preview }, error) {
 	contents, err := workflow.Read(fsys)
 	if err != nil {
 		return nil, folderError(err)
@@ -103,7 +113,7 @@ func (a *API) preview(ctx context.Context, folder string) (*struct{ Body Preview
 	if err != nil {
 		return nil, folderError(err)
 	}
-	out := Preview{Name: contents.Name, Description: contents.Description, Tag: p.Tag, Plan: p.ID, Files: []PreviewFile{}, Left: []string{}}
+	out := Preview{Name: contents.Name, Description: contents.Description, Tag: p.Tag, Plan: p.ID, Files: []PreviewFile{}, Left: []string{}, Folder: folder}
 	switch cur, err := a.DB.Workflows().ByName(ctx, authn.User(ctx).ID, contents.Name); {
 	case err == nil:
 		out.Latest = cur.Latest
@@ -113,7 +123,15 @@ func (a *API) preview(ctx context.Context, folder string) (*struct{ Body Preview
 	kept := map[string]bool{}
 	for _, f := range p.Files {
 		kept[f.Path] = true
-		out.Files = append(out.Files, PreviewFile{Path: f.Path, Size: f.Size, Digest: f.Digest})
+		pf := PreviewFile{Path: f.Path, Size: f.Size, Digest: f.Digest, Generated: made[f.Path]}
+		if pf.Generated && f.Path != workflow.PixiLock {
+			b, err := fs.ReadFile(fsys, f.Path)
+			if err != nil {
+				return nil, folderError(err)
+			}
+			pf.Text = string(b)
+		}
+		out.Files = append(out.Files, pf)
 	}
 	// Folders nebi never walks are listed whole, not read.
 	err = fs.WalkDir(fsys, ".", func(path string, d fs.DirEntry, err error) error {

@@ -58,6 +58,8 @@ type publishBody struct {
 	Tag     string `json:"tag,omitempty" maxLength:"64" doc:"The tag of the preview you reviewed: a folder whose files now make another tag is refused (409)"`
 	// Description is what the workflow does in the publisher's words.
 	Description string `json:"description,omitempty" maxLength:"1024" doc:"What the workflow does, shown in the list of shared workflows; default SKILL.md's description"`
+	// Folder is the folder the person chose instead of the job's own.
+	Folder string `json:"folder,omitempty" maxLength:"4096" doc:"For a job: the folder to publish, relative to your home; default the one holding the job's file, or the script a command job runs (publish-preview's folder)"`
 	// Reviewed is the job version whose runs the owner checked.
 	Reviewed int64 `json:"reviewed,omitempty" minimum:"1" doc:"For a job a coding agent made or last changed (publish-preview's agentMade): the preview's jobVersion, saying you checked what the job runs, sent with the preview's plan. Once the version is published, the agent's mark comes off the job, as saving it yourself would, audited as job.review; without both the publish is refused (422), and a job changed since is 409. Ignored for any other job."`
 }
@@ -103,12 +105,17 @@ func (a *API) publishJob(ctx context.Context, in *publishJobInput) (*publishedOu
 	if err := a.publisher(ctx); err != nil {
 		return nil, err
 	}
-	job, folder, err := a.jobFolder(ctx, in.Name)
+	src, err := a.jobSource(ctx, in.Name, in.Body.Folder)
 	if err != nil {
 		return nil, err
 	}
+	fsys, _, err := a.fsys(ctx, src)
+	if err != nil {
+		return nil, err
+	}
+	job := src.job
 	if job.MadeBy == "" {
-		return a.publish(ctx, folder, in.Body, nil)
+		return a.publish(ctx, fsys, in.Body, nil)
 	}
 	// The owner's word that they checked what the job runs, tied to the
 	// files they were shown (the preview's plan) and to the job's version
@@ -123,7 +130,7 @@ func (a *API) publishJob(ctx context.Context, in *publishJobInput) (*publishedOu
 	// or failed on the way leaves the agent's mark on. A job changed in the
 	// moment between the check above and here keeps its mark: the version
 	// is published (the files the owner saw), the job's limits stay.
-	return a.publish(ctx, folder, in.Body, func() {
+	return a.publish(ctx, fsys, in.Body, func() {
 		if _, err := a.DB.Jobs().Review(ctx, authn.Actor(ctx), job.ID, in.Body.Reviewed); err != nil {
 			slog.Warn("record job review after publish; the job keeps its agent's mark", "job", job.ID, "err", err)
 		}
@@ -138,31 +145,8 @@ func (a *API) publishFolder(ctx context.Context, in *publishFolderInput) (*publi
 	if err != nil {
 		return nil, err
 	}
-	return a.publish(ctx, folder, publishBody{Changes: in.Body.Changes, Plan: in.Body.Plan, Tag: in.Body.Tag, Description: in.Body.Description}, nil)
-}
-
-// jobFolder is the caller's own job name and the folder it publishes: the
-// one holding its file, or its folder for a workflow job. The backup job is
-// refused, and so is a job with no file or a file at the top of the home:
-// the home itself is never published. A job a coding agent made is the
-// caller's to check (publishJob).
-func (a *API) jobFolder(ctx context.Context, name string) (model.Job, string, error) {
-	job, err := a.ownJob(ctx, name)
-	if err != nil {
-		return model.Job{}, "", err
-	}
-	if job.Spec.Template == model.BackupTemplate {
-		return model.Job{}, "", problem.New(http.StatusUnprocessableEntity, reasons.Msg(reasons.MsgWorkflowBackup))
-	}
-	folder := path.Dir(job.Spec.Source.Path)
-	if job.Spec.Engine == "workflow" { // a job that runs a workflow folder in place
-
-		folder = job.Spec.Source.Path
-	}
-	if job.Spec.Source.Path == "" || folder == "." {
-		return model.Job{}, "", problem.New(http.StatusUnprocessableEntity, reasons.Msg(reasons.MsgWorkflowNotAFolder))
-	}
-	return job, folder, nil
+	return a.publish(ctx, publishFS{files.HomeFS(ctx, a.Homes, authn.User(ctx).ID, folder)},
+		publishBody{Changes: in.Body.Changes, Plan: in.Body.Plan, Tag: in.Body.Tag, Description: in.Body.Description}, nil)
 }
 
 // homeFolder is a folder the caller names, inside their home.
@@ -199,13 +183,13 @@ func (a *API) publisher(ctx context.Context) error {
 // cannot be part of either.
 func repository(publisher, name string) string { return publisher + "." + name }
 
-// publish pushes the caller's folder and records it as the next version.
+// publish pushes the caller's folder, as fsys reads it, and records it as
+// the next version.
 // The push comes first: a push whose recording fails leaves a bundle no
 // version names, never a version without its bundle. recorded, when set,
 // runs once the version is recorded.
-func (a *API) publish(ctx context.Context, folder string, b publishBody, recorded func()) (*publishedOutput, error) {
+func (a *API) publish(ctx context.Context, fsys fs.FS, b publishBody, recorded func()) (*publishedOutput, error) {
 	u := authn.User(ctx)
-	fsys := publishFS{files.HomeFS(ctx, a.Homes, u.ID, folder)}
 	contents, err := workflow.Read(fsys)
 	if err != nil {
 		return nil, folderError(err)

@@ -2330,6 +2330,10 @@ export type Preview = {
     description: string;
     files: Array<PreviewFile> | null;
     /**
+     * The folder read, relative to your home; publish a job with it
+     */
+    folder: string;
+    /**
      * For a job: its version as read; publish sends it as reviewed for a job a coding agent made
      */
     jobVersion?: number;
@@ -2350,6 +2354,10 @@ export type Preview = {
      */
     plan: string;
     /**
+     * For a command job: the script its command runs, found in your home
+     */
+    script?: string;
+    /**
      * The content tag the version would get
      */
     tag: string;
@@ -2360,8 +2368,16 @@ export type PreviewFile = {
      * sha256:<hex> of the content as it would go out (a notebook without its outputs)
      */
     digest: string;
+    /**
+     * Not in the folder: Tapas writes it into the version from the job (workflow.yaml, SKILL.md, pixi.toml, pixi.lock). Your home is never written.
+     */
+    generated?: boolean;
     path: string;
     size: number;
+    /**
+     * A generated file's content, but pixi.lock's, to read before publishing
+     */
+    text?: string;
 };
 
 export type PreviewFolderInputBody = {
@@ -2523,6 +2539,10 @@ export type PublishBody = {
      * What the workflow does, shown in the list of shared workflows; default SKILL.md's description
      */
     description?: string;
+    /**
+     * For a job: the folder to publish, relative to your home; default the one holding the job's file, or the script a command job runs (publish-preview's folder)
+     */
+    folder?: string;
     /**
      * The plan of the preview you reviewed (publish-preview): only exactly those files go out, else 409
      */
@@ -8254,7 +8274,12 @@ export type PreviewJobPublishData = {
     path: {
         name: string;
     };
-    query?: never;
+    query?: {
+        /**
+         * A folder of your home to publish instead of the job's own (the one holding its file, or the script a command job runs)
+         */
+        folder?: string;
+    };
     url: '/api/jobs/{name}/publish-preview';
 };
 

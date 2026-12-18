@@ -1942,7 +1942,16 @@ window.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
     if (key === 'GET /api/workflows/w-1/versions/2/changes') return reply(200, wf.changes)
     if (key === 'POST /api/workflows/w-1/install') return reply(201, { job: wf.installedJob })
     if (key === 'DELETE /api/workflows/w-1') return reply(204, null)
-    if (key.endsWith('/publish-preview')) return reply(200, { name: 'weekly-mailer', description: 'Mails the week by region.', tag: 'sha-0123456789ab', plan: 'plan-1', latest: 0, agentMade: true, jobVersion: 3, files: (wf.mailerV2.files ?? []).map(({ path, size, digest }) => ({ path, size, digest })), left: ['.pixi/envs/default/bin/python', 'outputs/report.html'] })
+    // A command job's folder holds only its script: Tapas writes the workflow files from the job. ?folder= reads another; ?script=none finds no script.
+    if (key.endsWith('/publish-preview')) {
+      const folder = url.searchParams.get('folder') ?? (aiParams.get('script') === 'none' ? '' : 'samples/chat/pr-summary')
+      if (!folder) return reply(422, { title: 'Tapas found no script of this job in a folder of your home. Choose the folder to publish.' })
+      const made = (path: string, text?: string) => ({ path, size: text?.length ?? 9000, digest: `sha256:${path}`, generated: true, ...(text ? { text } : {}) })
+      return reply(200, { name: 'morning-pr-summary', description: 'Morning PR summary', tag: 'sha-0123456789ab', plan: 'plan-1', latest: 0, agentMade: true, jobVersion: 3, folder, script: 'samples/chat/pr-summary/run.py', left: [],
+        files: [{ path: 'README.md', size: 34, digest: 'sha256:1' }, made('SKILL.md', '---\nname: morning-pr-summary\ndescription: Morning PR summary\n---\n'), made('pixi.lock'),
+          made('pixi.toml', '[workspace]\nname = "jobs-python"\n\n[tasks]\nrun = "python run.py"\n'), { path: 'run.py', size: 40, digest: 'sha256:5' },
+          made('workflow.yaml', 'task: run\ntriggers:\n- cron: 0 8 * * 1-5\n  kind: schedule\n  timeZone: Europe/London\n')] })
+    }
     if (req.method === 'POST' && key.endsWith('/publish')) return reply(201, { workflow: { ...wf.workflow, latest: 3 }, version: { ...wf.versions[0], version: 3 } })
     if (req.method === 'PUT' && key.endsWith('/workflow-version')) return reply(200, wf.installedJob)
   }

@@ -15,6 +15,27 @@ const preview = {
   files: (mailerV2.files ?? []).map(({ path, size, digest }) => ({ path, size, digest })),
   left: ['.pixi/envs/default/bin/python', 'outputs/report.html'],
   latest: 0,
+  folder: 'reports',
+}
+
+// The owner's job on PowerShift: a command job whose folder holds only its script and a README.
+const commandPreview = {
+  name: 'morning-pr-summary',
+  description: 'Morning PR summary',
+  tag: 'sha-0123456789ab',
+  plan: 'plan-2',
+  folder: 'samples/chat/pr-summary',
+  script: 'samples/chat/pr-summary/run.py',
+  latest: 0,
+  left: [],
+  files: [
+    { path: 'README.md', size: 34, digest: 'sha256:1' },
+    { path: 'SKILL.md', size: 120, digest: 'sha256:2', generated: true, text: '---\nname: morning-pr-summary\ndescription: Morning PR summary\n---\n' },
+    { path: 'pixi.lock', size: 9000, digest: 'sha256:3', generated: true },
+    { path: 'pixi.toml', size: 200, digest: 'sha256:4', generated: true, text: '[tasks]\nrun = "python run.py"\n' },
+    { path: 'run.py', size: 40, digest: 'sha256:5' },
+    { path: 'workflow.yaml', size: 80, digest: 'sha256:6', generated: true, text: 'task: run\ntriggers:\n- cron: 0 8 * * 1-5\n  kind: schedule\n  timeZone: Europe/London\n' },
+  ],
 }
 
 function open(extra: Record<string, Reply | Reply[]> = {}) {
@@ -47,7 +68,7 @@ describe('Publishing a workflow', () => {
     expect(shared.open).toBe(false)
     await userEvent.click(within(d).getByText('What is shared?'))
     expect(shared.open).toBe(true)
-    expect(within(shared).getByText(/never its secrets, variables, outputs or connector approvals/)).toBeTruthy()
+    expect(within(shared).getByText('Everyone who can make workflows can read these files. Never your secrets, variables, outputs or approvals.')).toBeTruthy()
   })
 
   it('lists the files that go out, collapsed until opened, and what is left out', async () => {
@@ -78,7 +99,7 @@ describe('Publishing a workflow', () => {
     await userEvent.type(what, 'Mails a summary of the week.')
     await userEvent.click(publishButton(d))
     expect(await screen.findByText('Published as version 1.')).toBeTruthy()
-    expect(sent(api)).toEqual({ description: 'Mails a summary of the week.', plan: 'plan-1' })
+    expect(sent(api)).toEqual({ description: 'Mails a summary of the week.', plan: 'plan-1', folder: 'reports' })
   })
 
   it('asks what changed from version 2 on, and not what it does', async () => {
@@ -93,7 +114,7 @@ describe('Publishing a workflow', () => {
     expect(within(d).getByText('Mails the week by region.')).toBeTruthy()
     await userEvent.click(publishButton(d))
     expect(await screen.findByText('Published as version 3.')).toBeTruthy()
-    expect(sent(api)).toEqual({ changes: 'Adds a recipient', plan: 'plan-1' })
+    expect(sent(api)).toEqual({ changes: 'Adds a recipient', plan: 'plan-1', folder: 'reports' })
   })
 
   it('publishes a job an agent made once the owner ticks that they checked what it runs', async () => {
@@ -111,7 +132,7 @@ describe('Publishing a workflow', () => {
     expect(within(d).queryByText('Tick that you checked what this runs.')).toBeNull()
     await userEvent.click(publishButton(d))
     expect(await screen.findByText('Published as version 1.')).toBeTruthy()
-    expect(sent(api)).toEqual({ description: 'Mails the week by region.', plan: 'plan-1', reviewed: 7 })
+    expect(sent(api)).toEqual({ description: 'Mails the week by region.', plan: 'plan-1', folder: 'reports', reviewed: 7 })
   })
 
   it('keeps Publish off, saying why, until a first version says what it does', async () => {
@@ -149,6 +170,58 @@ describe('Publishing a workflow', () => {
     await within(d).findByLabelText('What changed')
     await userEvent.click(publishButton(d))
     expect(await within(d).findByText('Nothing changed since version 2.')).toBeTruthy()
+  })
+
+  it('proposes the folder of the script a command job runs, shows the files Tapas writes from the job, and publishes that folder', async () => {
+    const api = open({
+      'GET /api/jobs/weekly-report/publish-preview': { body: commandPreview },
+      'POST /api/jobs/weekly-report/publish': { status: 201, body: { workflow: { ...workflow, name: 'morning-pr-summary', latest: 1 }, version: { ...versions[1], version: 1 } } },
+    })
+    renderApp('/jobs/weekly-report')
+    const d = await dialog()
+    await waitFor(() => expect((within(d).getByLabelText('Folder') as HTMLInputElement).value).toBe('samples/chat/pr-summary'))
+    expect(within(d).getByText(/runs samples\/chat\/pr-summary\/run\.py/)).toBeTruthy()
+    const files = within(d).getByRole('list', { name: 'Files that go out' })
+    const made = within(files).getAllByText('written by Tapas from the job')
+    expect(made).toHaveLength(4)
+    expect(within(d).getByText(/Your folder is not changed/)).toBeTruthy()
+    await userEvent.click(within(files).getByText('workflow.yaml'))
+    expect(within(files).getByText(/cron: 0 8 \* \* 1-5/)).toBeTruthy()
+    await userEvent.click(publishButton(d))
+    expect(await screen.findByText('Published as version 1.')).toBeTruthy()
+    expect(sent(api)).toEqual({ description: 'Morning PR summary', plan: 'plan-2', folder: 'samples/chat/pr-summary' })
+  })
+
+  it('when no script is found, offers the folder right there, reads the one given and publishes it', async () => {
+    const api = open({
+      'GET /api/jobs/weekly-report/publish-preview': [
+        { status: 422, body: { title: 'Tapas found no script of this job in a folder of your home. Choose the folder to publish.' } },
+        { body: commandPreview },
+      ],
+    })
+    renderApp('/jobs/weekly-report')
+    const d = await dialog()
+    expect(await within(d).findByText('Tapas found no script of this job in a folder of your home. Choose the folder to publish.')).toBeTruthy()
+    expect(publishButton(d).disabled).toBe(true)
+    // The fix is offered next to the reason: the picker, and the folder field.
+    expect(within(d).getByRole('button', { name: 'Choose a folder' })).toBeTruthy()
+    await userEvent.type(within(d).getByLabelText('Folder'), 'samples/chat/pr-summary')
+    await userEvent.click(within(d).getByRole('button', { name: 'Read the folder' }))
+    await waitFor(() => expect(publishButton(d).disabled).toBe(false))
+    expect(api.calls.filter((c) => c.path.startsWith('/api/jobs/weekly-report/publish-preview')).map((c) => c.path)).toEqual([
+      '/api/jobs/weekly-report/publish-preview',
+      '/api/jobs/weekly-report/publish-preview?folder=samples%2Fchat%2Fpr-summary',
+    ])
+  })
+
+  it('opens the folder picker from the dialog and comes back to it', async () => {
+    open({ 'GET /api/jobs/weekly-report/publish-preview': { status: 422, body: { title: 'Choose the folder to publish.' } } })
+    renderApp('/jobs/weekly-report')
+    const d = await dialog()
+    await userEvent.click(await within(d).findByRole('button', { name: 'Choose a folder' }))
+    expect(await screen.findByRole('dialog', { name: 'Choose a folder' })).toBeTruthy()
+    await userEvent.keyboard('{Escape}')
+    expect(await screen.findByRole('alertdialog', { name: `Publish ${weeklyDetail.displayName}?` })).toBeTruthy()
   })
 
   it('is not offered while sharing is off', async () => {
