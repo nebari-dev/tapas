@@ -7,9 +7,19 @@ export function startingInputs(inputs: WorkflowInput[]): Record<string, string> 
   return Object.fromEntries(inputs.map((i) => [i.name, i.default ?? '']))
 }
 
+/** An input with no default is one the person must fill in, unless the server says otherwise. */
+const required = (i: WorkflowInput): boolean => i.required ?? !i.default
+
+/** "report_day" as "Report day": the input's name read as a label when it has none. */
+function labelOf(i: WorkflowInput): string {
+  if (i.label) return i.label
+  const words = i.name.replace(/[_-]+/g, ' ').trim()
+  return words.charAt(0).toUpperCase() + words.slice(1)
+}
+
 /** True when a required input is left empty. */
 export function missingAny(inputs: WorkflowInput[], values: Record<string, string>): boolean {
-  return inputs.some((i) => i.required && (values[i.name] ?? '').trim() === '')
+  return inputs.some((i) => required(i) && (values[i.name] ?? '').trim() === '')
 }
 
 /**
@@ -24,11 +34,12 @@ export function InputFields(props: { inputs: WorkflowInput[]; values: Record<str
       {inputs.map((i, n) => (
         <Field
           key={`${n}-${i.name}`}
-          label={visibleText(i.label || i.name)}
+          label={visibleText(labelOf(i))}
           value={values[i.name] ?? ''}
           onChange={(v) => onChange({ ...values, [i.name]: v })}
           hint={visibleText(i.description ?? '')}
-          error={checked && i.required && (values[i.name] ?? '').trim() === '' ? 'Fill this in.' : undefined}
+          numeric={i.type === 'integer' || i.type === 'number'}
+          error={checked && required(i) && (values[i.name] ?? '').trim() === '' ? 'Fill this in.' : undefined}
         />
       ))}
     </>

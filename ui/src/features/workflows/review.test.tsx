@@ -85,7 +85,7 @@ describe('Moving a copy', () => {
   it('asks for the inputs the new version adds, showing their defaults, and sends them with the digest', async () => {
     const api = base({
       'GET /api/jobs/weekly-mailer': { body: onV1 },
-      'GET /api/workflows/w-1/versions/2/changes': { body: { ...changes, accessAdded: { calls: [], rules: [] }, inputsAdded: [{ name: 'recipient', label: 'Recipient', default: 'bob@example.com', required: true }] } },
+      'GET /api/workflows/w-1/versions/2/changes': { body: { ...changes, accessAdded: { calls: [], rules: [] }, inputsAdded: [{ name: 'recipient', type: 'string', default: 'bob@example.com' }] } },
       'PUT /api/jobs/weekly-mailer/workflow-version': { body: { job: installedJob } },
     })
     renderApp('/jobs/weekly-mailer')

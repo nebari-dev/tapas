@@ -59,9 +59,10 @@ describe('An installed copy', () => {
     renderApp('/jobs/weekly-mailer')
     const card = await screen.findByRole('region', { name: 'Installed workflow' })
     await choose(await within(card).findByLabelText('Version'), 'Version 2: Adds a recipient')
-    await userEvent.click(await within(card).findByRole('button', { name: 'Move to version 2' }))
+    await userEvent.type(await within(card).findByLabelText('Recipient'), 'team@example.com')
+    await userEvent.click(within(card).getByRole('button', { name: 'Move to version 2' }))
     await waitFor(() => expect(location()).toBe('/plans/p-10'))
-    expect(api.calls.find((c) => c.method === 'PUT')?.body).toEqual({ version: 2, digest: mailerV2.digest, inputs: { recipient: '' } })
+    expect(api.calls.find((c) => c.method === 'PUT')?.body).toEqual({ version: 2, digest: mailerV2.digest, inputs: { recipient: 'team@example.com' } })
   })
 
   it('stays on the page with the moved copy when no new access is needed', async () => {
@@ -73,6 +74,7 @@ describe('An installed copy', () => {
     const card = await screen.findByRole('region', { name: 'Installed workflow' })
     await choose(await within(card).findByLabelText('Version'), 'Version 2: Adds a recipient')
     expect(await within(card).findByText('No new connector calls.')).toBeTruthy()
+    await userEvent.type(within(card).getByLabelText('Recipient'), 'team@example.com')
     await userEvent.click(within(card).getByRole('button', { name: 'Move to version 2' }))
     expect(await within(card).findByText(/Weekly mailer, version 2, published by bob/)).toBeTruthy()
     expect(location()).toBe('/jobs/weekly-mailer')

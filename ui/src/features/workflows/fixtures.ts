@@ -37,8 +37,8 @@ export const mailerV2: WorkflowVersion = {
       examples: [],
     },
     inputs: [
-      { name: 'region', label: 'Region', description: 'Which region to sum.', required: false, default: 'emea' },
-      { name: 'recipient', label: 'Recipient', description: 'Who gets the mail.', required: true },
+      { name: 'region', type: 'string', description: 'Which region to sum.', default: 'emea' },
+      { name: 'recipient', type: 'string', description: 'Who gets the mail.' },
     ],
   },
   files: [
@@ -84,5 +84,5 @@ export const changes: VersionChanges = {
     calls: [{ connector: 'gdrive', connectorName: 'Google Drive', tool: 'gdrive__read_file', mode: 'read' }],
     rules: [],
   },
-  inputsAdded: [{ name: 'recipient', label: 'Recipient', description: 'Who gets the mail.' }],
+  inputsAdded: [{ name: 'recipient', type: 'string', description: 'Who gets the mail.' }],
 }
