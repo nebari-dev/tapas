@@ -896,7 +896,7 @@ The browser check found what the tests did not: words broken mid-word, a table w
 
 ## Slice 18: Tapas UI: the page for auditors
 **Goal:** An auditor finds the page and understands what it shows when events are late, changed, slow to search or out of reach.
-**Repos / branches:** tapas: `audit/18-auditor-page` (base: audit/17-platform-read)
+**Repos / branches:** tapas: `audit/18-auditor-page` (base: audit/17-platform-read). Built by Johnny Bouder (`jbouder`), not by subagents: when Slice 17 has a PR, comment on #369 that it is ready; the Checkpoint reviews his PR. The settings entry is in `Settings.tsx` (Deviations, Slice 5)
 **PRs:** tapas#18 "Audit page over every application"
 **Depends on:** Slice 5, Slice 17
 **Contracts touched:** none
