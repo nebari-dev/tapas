@@ -598,6 +598,19 @@ config:
   # kind's logo.
   thumbnails:
     enabled: false
+  # Sharing workflows: the owner of a job that runs a workflow folder
+  # (SKILL.md, workflow.yaml, pixi.toml, pixi.lock) publishes the folder, in
+  # the browser, to an OCI registry as a Nebi bundle; colleagues read it.
+  # Each published version is kept as it was, pinned by its digest. Off by
+  # default: the workflow routes answer 404, saying so. On needs
+  # registry.repository: host[:port]/path, each workflow going to
+  # <repository>/<publisher>/<name>. Credentials that may push and pull
+  # there come from workflowRegistry.authSecret (below the config).
+  workflows:
+    enabled: false
+    # registry:
+    #   repository: ghcr.io/example/tapas-workflows
+    #   plainHTTP: false   # development registries only
   # Stop when idle: an app with a timeout is stopped after that many minutes
   # with no requests and no open connections (an open JupyterLab or terminal
   # tab holds one) through the gateway. Its files and settings are kept and
@@ -925,3 +938,10 @@ ai:
   apiKeySecret:
     name: ""
     key: api-key
+
+# The workflow registry's credentials (config.workflows.registry): a Secret
+# in the release namespace of type kubernetes.io/dockerconfigjson (kubectl
+# create secret docker-registry), mounted into the gateway only. Empty for
+# a registry that needs no credentials.
+workflowRegistry:
+  authSecret: ""

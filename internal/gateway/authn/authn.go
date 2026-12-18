@@ -506,6 +506,7 @@ var sessionOnlyRoutes = []struct {
 	{IsConnectorChange, reasons.MsgConnectorChangeSessionOnly},
 	{anyMethod(IsMemoryDelete), reasons.MsgMemoryDeleteSessionOnly},
 	{IsJobConnectorsChange, reasons.MsgJobConnectorsSessionOnly},
+	{IsWorkflowChange, reasons.MsgWorkflowSessionOnly},
 	{anyMethod(IsAILimitsAdmin), reasons.MsgAILimitsSessionOnly},
 	{anyMethod(IsCalendarRead), reasons.MsgCalendarSessionOnly},
 }
@@ -1045,6 +1046,23 @@ const AILimitsAdminRoute = "/api/admin/ai/limits"
 func IsAILimitsAdmin(p string) bool {
 	p = path.Clean("/" + p)
 	return p == AILimitsAdminRoute || strings.HasPrefix(p, AILimitsAdminRoute+"/")
+}
+
+// IsWorkflowChange is true for publishing a job as a workflow,
+// POST /api/jobs/<name>/publish, which only a person signed in in the
+// browser may do: sharing their code with colleagues is their own choice,
+// never a token's. The path is cleaned first, as IsPlanDecision does;
+// OpenAPI path templates ({name}) match too.
+func IsWorkflowChange(method, p string) bool {
+	if method == http.MethodGet || method == http.MethodHead {
+		return false
+	}
+	rest, ok := strings.CutPrefix(path.Clean("/"+p), "/api/jobs/")
+	if !ok {
+		return false
+	}
+	name, verb, ok := strings.Cut(rest, "/")
+	return ok && name != "" && verb == "publish"
 }
 
 // IsJobConnectorsChange is true for a write to a job's call list,

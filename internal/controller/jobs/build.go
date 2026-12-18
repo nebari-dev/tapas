@@ -15,6 +15,7 @@ import (
 	"github.com/nebari-dev/javo/internal/agenthelper"
 	"github.com/nebari-dev/javo/internal/controller/secretenv"
 	"github.com/nebari-dev/javo/internal/controller/workspace"
+	"github.com/nebari-dev/javo/internal/jobs/engines/workflow"
 	"github.com/nebari-dev/javo/internal/jobs/runner"
 	"github.com/nebari-dev/javo/internal/model"
 	"github.com/nebari-dev/javo/internal/naming"
@@ -281,6 +282,10 @@ func planRun(in Inputs, name, runID, run, secretName string) (workload.Spec, err
 		)
 	}
 	src := pixienv.Source{Files: in.Environment, Default: t.Spec.Environment}
+	if d.Spec.Engine == workflow.ID && in.Environment == nil {
+		// A workflow folder in the home brings its own pixi.lock.
+		src = pixienv.Source{Folder: path.Join(home, d.Spec.Source.Path)}
+	}
 	if host != nil {
 		// A host has the platform's files in a folder of its own.
 		if err := pixienv.AddAt(&s, "", in.RunnerImage, src, host.Environment()); err != nil {
@@ -354,7 +359,7 @@ func plan(in Inputs, name, runID string, override map[string]string, secretName 
 	d := in.Job
 	spec := runner.Spec{
 		Definition: d.Name, Engine: d.Spec.Engine, Source: d.Spec.Source.Path,
-		Kernel: d.Spec.Kernel, Command: d.Spec.Command, Params: ps,
+		Kernel: d.Spec.Kernel, Command: d.Spec.Command, Agent: in.Template.Spec.Agent, Params: ps,
 		KeepRuns: int(d.Spec.History.KeepRuns),
 	}
 	if c := d.Spec.Run.CellTimeout; c != nil {

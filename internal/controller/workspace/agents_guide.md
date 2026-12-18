@@ -304,6 +304,36 @@ in the home) with an engine such as `papermill`. Change a job with
 and its plain environment with `PUT /api/jobs/NAME/env`. Tapas can notify
 about failed runs where the admin set that up; it does not send email.
 
+A workflow the person may later share is a folder, run with the engine
+`workflow`:
+
+```sh
+cd ~/workflows && mkdir <short-name> && cd <short-name>
+pixi init && pixi add python        # the folder's own environment: pixi.toml and pixi.lock
+cat > SKILL.md <<'EOF'
+---
+name: <short-name>
+description: <one sentence: what it does>
+---
+# <Title>
+<How it works, for a person or an agent changing it later.>
+EOF
+cat > workflow.yaml <<'EOF'
+kind: script                        # or: kind: agent, with prompt: "<task>" instead of run
+run: [python, run.py]               # runs in this folder, in its pixi environment, without a shell
+inputs: [{name: org, type: string, default: example}]
+triggers: [schedule, manual]
+EOF
+javo-api POST /api/jobs '{"displayName":"<Title>","template":"jobs-python","engine":"workflow","source":"workflows/<short-name>"}'
+```
+
+Each run copies the folder (without `.pixi` and `.git`) into its run folder
+and runs there; inputs arrive as `JAVO_PARAM_<NAME>` and files written to
+`$JAVO_OUTPUT_DIR` are the run's outputs. A `kind: agent` workflow runs on the
+`pi` template, and its pixi.toml must add `pi`. Never put a secret or a `.env`
+file in the folder. Publishing it for colleagues is the person's to do in the
+browser.
+
 ## Secrets an app needs
 
 An app you deploy can get one of the owner's secrets (an API key, a database

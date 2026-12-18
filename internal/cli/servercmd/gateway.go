@@ -47,6 +47,8 @@ import (
 	"github.com/nebari-dev/javo/internal/store"
 	"github.com/nebari-dev/javo/internal/telemetry"
 	"github.com/nebari-dev/javo/internal/templates"
+
+	"github.com/nebari-dev/javo/internal/workflowbundle"
 )
 
 // RBAC for the gateway (make rbac renders config/rbac/gateway; the Helm
@@ -331,6 +333,9 @@ func (o *gatewayOptions) run(ctx context.Context, common *commonFlags, platform 
 		ConnectorPolicy: conns.Policy,
 		JobPolicy:       conns.JobPolicy,
 		JobPlans:        platform.Connectors.Jobs.Enabled,
+		Workflows:       platform.Workflows.Enabled,
+		WorkflowRegistry: workflowbundle.Remote(platform.Workflows.Registry.Repository,
+			platform.Workflows.Registry.AuthFile, platform.Workflows.Registry.PlainHTTP),
 		CallTrace:       callTrace,
 		ConnectorVault:  conns.Vault,
 		ConnectorSignIn: conns.SignIn,

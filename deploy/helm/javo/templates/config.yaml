@@ -42,6 +42,11 @@ rendered as templates. */ -}}
 {{- if $t.tls.caSecret }}{{ $_ := set $s3 "caCertFile" "/etc/javo-backup/ca/ca.crt" }}{{ end -}}
 {{- $_ := set $cfg "backup" (merge (dict "s3" $s3) (default (dict) $cfg.backup)) -}}
 {{- end -}}
+{{- with .Values.workflowRegistry.authSecret -}}
+{{- $wf := default (dict) $cfg.workflows -}}
+{{- $reg := merge (dict "authFile" "/etc/javo-workflow-registry/config.json") (default (dict) $wf.registry) -}}
+{{- $_ := set $cfg "workflows" (merge (dict "registry" $reg) $wf) -}}
+{{- end -}}
 apiVersion: v1
 kind: ConfigMap
 metadata:

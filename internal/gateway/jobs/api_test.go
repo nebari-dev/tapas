@@ -570,7 +570,7 @@ func TestEnginesComeFromTheRegistry(t *testing.T) {
 			t.Errorf("engine %+v", e)
 		}
 	}
-	if strings.Join(ids, ",") != "bash,command,marimo,papermill" {
+	if strings.Join(ids, ",") != "bash,command,marimo,papermill,workflow" {
 		t.Errorf("ids %v", ids)
 	}
 	b, _ := json.Marshal(got.Items)
@@ -599,7 +599,7 @@ func TestTemplatesShowJobSettingsBasePathAndAppLogin(t *testing.T) {
 	}
 	lab, plain := got.Items[byName["lab"]], got.Items[byName["plain"]]
 	if lab.BasePath != "Strip" || lab.AppLogin != "Disabled" || lab.Jobs == nil || lab.Jobs.MaxTimeout != "6h0m0s" ||
-		strings.Join(lab.Jobs.Engines, ",") != "papermill,marimo,command" || strings.Join(lab.Jobs.Kernels, ",") != "python3" {
+		strings.Join(lab.Jobs.Engines, ",") != "papermill,marimo,command,workflow" || strings.Join(lab.Jobs.Kernels, ",") != "python3" {
 		t.Errorf("lab %+v", lab)
 	}
 	if plain.Jobs != nil {
@@ -917,5 +917,21 @@ func TestTemplatesShowTheJobSample(t *testing.T) {
 	w := f.Do("GET", "/api/templates", "", f.Session(apitest.AliceID))
 	if !strings.Contains(w.Body.String(), `"sample":{"title":"Print the time","command":"bash /opt/javo/samples/jobs/print-time.sh","parameters":[{"name":"greeting","type":"string","default":"hello"}]}`) {
 		t.Fatalf("templates: %s", w.Body)
+	}
+}
+
+// A workflow folder job runs in the folder's own pixi.lock, so it picks no
+// other environment.
+func TestAWorkflowFolderJobPicksNoEnvironment(t *testing.T) {
+	t.Parallel()
+	f := apitest.JobFixture(t, apitest.Options{})
+	body := `{"displayName":"Digest","template":"lab","engine":"workflow","source":"workflows/digest","environment":{"id":"ws-1"}}`
+	w := f.Do("POST", "/api/jobs", body, f.Session(apitest.AliceID))
+	if w.Code != http.StatusUnprocessableEntity || !strings.Contains(w.Body.String(), reasons.Msg(reasons.MsgWorkflowEnvironment)) {
+		t.Fatalf("status %d: %s", w.Code, w.Body)
+	}
+	body = `{"displayName":"Digest","template":"lab","engine":"workflow","source":"workflows/digest"}`
+	if w := f.Do("POST", "/api/jobs", body, f.Session(apitest.AliceID)); w.Code != http.StatusCreated {
+		t.Fatalf("without a pick: %d %s", w.Code, w.Body)
 	}
 }

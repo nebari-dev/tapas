@@ -1286,3 +1286,21 @@ func TestLoadAIIdentity(t *testing.T) {
 		t.Fatalf("person = %+v", p.AI.Person)
 	}
 }
+
+// Sharing workflows needs a registry to push them to, named as a
+// repository: host and path, no scheme.
+func TestWorkflowsNeedARegistry(t *testing.T) {
+	for _, tc := range []struct{ yaml, want string }{
+		{"workflows:\n  enabled: true\n", "workflows.registry.repository"},
+		{"workflows:\n  enabled: true\n  registry:\n    repository: https://ghcr.io/example/workflows\n", "workflows.registry.repository"},
+		{"workflows:\n  enabled: true\n  registry:\n    repository: ghcr.io/Example\n", "workflows.registry.repository"},
+	} {
+		if _, err := load(t, "auth:\n  local:\n    enabled: true\n"+tc.yaml); err == nil || !strings.Contains(err.Error(), tc.want) {
+			t.Fatalf("%q: err = %v, want one naming %s", tc.yaml, err, tc.want)
+		}
+	}
+	p, err := load(t, "auth:\n  local:\n    enabled: true\nworkflows:\n  enabled: true\n  registry:\n    repository: registry.example:5000/tapas/workflows\n    authFile: /etc/tapas/workflow-registry/config.json\n")
+	if err != nil || p.Workflows.Registry.Repository != "registry.example:5000/tapas/workflows" {
+		t.Fatalf("load = %+v, %v", p.Workflows, err)
+	}
+}

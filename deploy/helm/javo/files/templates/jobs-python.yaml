@@ -30,7 +30,9 @@ spec:
     requests: {cpu: 250m, memory: 512Mi}
     limits: {memory: 4Gi}
   jobs:
-    engines: [papermill, marimo, quarto, command]
+    engines: [papermill, marimo, quarto, command, workflow]
+    # workflow runs a workflow folder (SKILL.md, workflow.yaml, pixi.toml,
+    # pixi.lock) in its own pixi environment; see internal/jobs/engines/workflow.
     kernels: [python3]
     # Offered on the Jobs page as "Try a sample job": a bash script of the pod
     # files (pod/files/samples/jobs) that prints the time, the host, the

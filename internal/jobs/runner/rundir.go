@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
@@ -18,6 +19,7 @@ import (
 	jobstatus "github.com/nebari-dev/javo/internal/jobs/status"
 	"github.com/nebari-dev/javo/internal/reasons"
 	"github.com/nebari-dev/javo/internal/status"
+	"github.com/nebari-dev/javo/internal/workflowbundle"
 )
 
 const (
@@ -187,3 +189,42 @@ func (s *softWriter) Write(p []byte) (int, error) {
 func isNoSpace(err error) bool { return errors.Is(err, syscall.ENOSPC) }
 
 func jsonIndent(v any) ([]byte, error) { return json.MarshalIndent(v, "", "  ") }
+
+// workflowFolder is the folder of the run folder a workflow folder is
+// copied into.
+const workflowFolder = "workflow"
+
+// CopyFolder copies the folder src into dst, which must not exist: regular
+// files and folders only, at most workflowbundle.MaxFiles files of
+// workflowbundle.MaxBytes in all. A link is not followed, and a .pixi
+// environment or .git history is left behind: neither is part of a
+// workflow.
+func CopyFolder(src, dst string) error {
+	files, total := 0, int64(0)
+	return filepath.WalkDir(src, func(p string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		rel, err := filepath.Rel(src, p)
+		if err != nil {
+			return err
+		}
+		to := filepath.Join(dst, rel)
+		switch {
+		case d.IsDir() && (d.Name() == ".pixi" || d.Name() == ".git") && rel != ".":
+			return filepath.SkipDir
+		case d.IsDir():
+			return os.MkdirAll(to, 0o755)
+		case !d.Type().IsRegular():
+			return nil
+		}
+		info, err := d.Info()
+		if err != nil {
+			return err
+		}
+		if files, total = files+1, total+info.Size(); files > workflowbundle.MaxFiles || total > workflowbundle.MaxBytes {
+			return fmt.Errorf("a workflow folder has at most %d files of %d bytes in all", workflowbundle.MaxFiles, workflowbundle.MaxBytes)
+		}
+		return CopyFile(p, to, info.Mode().Perm()|0o600)
+	})
+}

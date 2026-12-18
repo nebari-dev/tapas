@@ -96,6 +96,10 @@ const (
 type Source struct {
 	Files   *model.EnvironmentFiles
 	RepoDir string
+	// Folder is a workflow folder of the home (an absolute path in the
+	// pod) whose own pixi.toml and pixi.lock are the environment: they
+	// must be there, or the step fails saying so.
+	Folder  string
 	Default string
 	// Name and From name the picked environment and the manager it came
 	// from ("Nebi") in what the step tells the person.
@@ -206,6 +210,15 @@ if [ -n "$picked" ] && [ -z "${JAVO_ENV_BESIDE:-}" ]; then
   src=$picked
   what="the picked environment"
   missing="The environment ${JAVO_ENV_NAME:-} has no ${JAVO_ENV_PROGRAM:-}. Add ${JAVO_ENV_PROGRAM:-} to it in ${JAVO_ENV_FROM:-its environment manager}, or pick another environment."
+elif [ -n "${JAVO_ENV_FOLDER:-}" ]; then
+  if [ ! -f "$JAVO_ENV_FOLDER/pixi.toml" ] || [ ! -f "$JAVO_ENV_FOLDER/pixi.lock" ]; then
+    msg="The workflow folder $JAVO_ENV_FOLDER_NAME has no pixi.toml and pixi.lock. Add them (pixi init, then pixi add), then run it again."
+    printf '%s' "$msg" > "$log"
+    echo "$msg" >&2
+    exit 1
+  fi
+  cp "$JAVO_ENV_FOLDER/pixi.toml" "$JAVO_ENV_FOLDER/pixi.lock" "$src/"
+  what="the workflow's pixi.lock"
 elif [ -n "${JAVO_ENV_REPO:-}" ] && [ -f "$JAVO_ENV_REPO/pixi.toml" ] && [ -f "$JAVO_ENV_REPO/pixi.lock" ]; then
   cp "$JAVO_ENV_REPO/pixi.toml" "$JAVO_ENV_REPO/pixi.lock" "$src/"
   what="the repository's pixi.lock"
@@ -330,7 +343,7 @@ func AddAt(s *workload.Spec, image string, toolsImage podspec.Image, src Source,
 }
 
 func addAt(s *workload.Spec, image string, toolsImage podspec.Image, src Source, at Places, o Options) error {
-	if src.Files == nil && src.Default == "" {
+	if src.Files == nil && src.Default == "" && src.Folder == "" {
 		return nil
 	}
 	if toolsImage.Ref == "" {
@@ -377,7 +390,11 @@ func addAt(s *workload.Spec, image string, toolsImage podspec.Image, src Source,
 		}
 		env = append(env, workload.Env{Name: "JAVO_PIXI_TOML", Value: toml}, workload.Env{Name: "JAVO_PIXI_LOCK", Value: lock})
 	}
-	if src.Files == nil || beside {
+	if src.Files == nil && src.Folder != "" {
+		// The step already sees the home the folder is in.
+		rel := strings.TrimPrefix(strings.TrimPrefix(src.Folder, at.Home), "/")
+		env = append(env, workload.Env{Name: "JAVO_ENV_FOLDER", Value: src.Folder}, workload.Env{Name: "JAVO_ENV_FOLDER_NAME", Value: rel})
+	} else if src.Files == nil || beside {
 		env = append(env, workload.Env{Name: "JAVO_ENV_DEFAULT", Value: path.Join(at.Files, "envs", src.Default)})
 		if at.Files == podfiles.Dir {
 			// A container sees them through a volume.

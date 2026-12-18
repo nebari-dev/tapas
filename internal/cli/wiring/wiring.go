@@ -65,6 +65,7 @@ import (
 	"github.com/nebari-dev/javo/internal/jobs/engines/marimo"
 	"github.com/nebari-dev/javo/internal/jobs/engines/papermill"
 	"github.com/nebari-dev/javo/internal/jobs/engines/quarto"
+	"github.com/nebari-dev/javo/internal/jobs/engines/workflow"
 	"github.com/nebari-dev/javo/internal/memory"
 	"github.com/nebari-dev/javo/internal/model"
 	"github.com/nebari-dev/javo/internal/policy/detect"
@@ -312,6 +313,7 @@ func Engines() *engine.Registry {
 	r.Register(quarto.New())
 	r.Register(command.New())
 	r.Register(bash.New())
+	r.Register(workflow.New())
 	return r
 }
 

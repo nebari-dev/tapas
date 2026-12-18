@@ -14,6 +14,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
+	"oras.land/oras-go/v2"
+	"oras.land/oras-go/v2/content/oci"
 	"os"
 	"path/filepath"
 	"strings"
@@ -80,19 +82,22 @@ import (
 	"github.com/nebari-dev/javo/internal/storage/podstorage"
 	"github.com/nebari-dev/javo/internal/store"
 	"github.com/nebari-dev/javo/internal/store/storetest"
+	"github.com/nebari-dev/javo/internal/workflowbundle"
 	"github.com/nebari-dev/javo/internal/workload"
 )
 
 // Fixture is a running gateway: its fake cluster, database, people,
 // sessions, tokens and server.
 type Fixture struct {
-	T      *testing.T
-	Client client.Client
-	Db     *store.Store
-	People *FailablePeople
-	Store  *session.DBStore
-	Tokens *token.DBStore
-	Srv    *gateway.Server
+	// WorkflowRegistry is the registry published workflows go to.
+	WorkflowRegistry workflowbundle.Registry
+	T                *testing.T
+	Client           client.Client
+	Db               *store.Store
+	People           *FailablePeople
+	Store            *session.DBStore
+	Tokens           *token.DBStore
+	Srv              *gateway.Server
 	// AI is the AI settings in force, with Options.AIConfig.
 	AI *aisettings.Live
 	// Connectors is the connectors, with Options.Connectors; nil while off.
@@ -194,6 +199,11 @@ type Options struct {
 	// default, the job-connectors action refuses every proposal and
 	// approval.
 	JobPlans bool
+	// Workflows is workflows.enabled (Config.Workflows).
+	Workflows bool
+	// WorkflowRegistry is Config.WorkflowRegistry; with Workflows on and
+	// none given, TestRegistry.
+	WorkflowRegistry workflowbundle.Registry
 	// Ready is Config.Ready: nil leaves the gateway always ready.
 	Ready func(context.Context) error
 	// Idle is the "Stop when idle" policy; the zero value is the chart's
@@ -499,6 +509,9 @@ func New(t *testing.T, o Options, objs ...any) *Fixture {
 	if o.Memories != nil || o.MemoriesCache != nil {
 		memoriesAPI = &memories.API{Memories: o.Memories, Cache: o.MemoriesCache}
 	}
+	if o.Workflows && !o.WorkflowRegistry.Configured() {
+		o.WorkflowRegistry = TestRegistry(t)
+	}
 	srv := gateway.NewServer(gateway.Config{
 		Memories:   memoriesAPI,
 		NebiTokens: nebiTokens, Revalidator: rv,
@@ -515,12 +528,12 @@ func New(t *testing.T, o Options, objs ...any) *Fixture {
 		NetworkPolicy: policy, Engines: o.Engines, ContainerImages: o.Images, Ready: o.Ready, PreviewsEnabled: o.Previews, Thumbnails: o.Thumbnails, PreviewsMaxPerApp: o.PreviewsMax, CodeHosts: o.CodeHosts, Backups: o.Backups,
 		Environments: o.Environments, PublicHost: o.PublicHost, PixiImage: o.PixiImage, LockAgents: o.LockAgents, AppModels: o.AppModels,
 		TrustedAgents: !o.NoTrustedAgents, DeviceLoginOff: o.NoDeviceLogin, Connectors: conns,
-		ConnectorTokens: o.ConnectorTokens, ConnectorPolicy: checker, JobPolicy: jobRules, JobPlans: o.JobPlans, ConnectorHTTP: o.ConnectorHTTP, ConnectorVault: vlt, ConnectorSignIn: signInOf(signIn),
+		ConnectorTokens: o.ConnectorTokens, ConnectorPolicy: checker, JobPolicy: jobRules, JobPlans: o.JobPlans, Workflows: o.Workflows, WorkflowRegistry: o.WorkflowRegistry, ConnectorHTTP: o.ConnectorHTTP, ConnectorVault: vlt, ConnectorSignIn: signInOf(signIn),
 		AppAddr: o.AppAddr, ChatOff: o.ChatOff, ChatStartOnHome: !o.NoChatStartOnHome, ChatUploadBytes: o.ChatUploadBytes, Activity: o.Activity,
 		AgentTokens: broker, JobModels: o.JobModels, Frames: o.Frames, InternalHost: o.InternalHost,
 		PersonModels: personModels, PackAPI: packAPI,
 	})
-	return &Fixture{AI: live, Connectors: conns, Vault: vlt, ConnectorPolicy: connPolicy, T: t, Client: c, Db: db, People: people, Store: sessions, Tokens: tokens, Srv: srv, Revalidator: rv, AgentTokens: broker, PersonModels: personModels, secure: o.Urls.SecureCookies(o.Secure),
+	return &Fixture{WorkflowRegistry: o.WorkflowRegistry, AI: live, Connectors: conns, Vault: vlt, ConnectorPolicy: connPolicy, T: t, Client: c, Db: db, People: people, Store: sessions, Tokens: tokens, Srv: srv, Revalidator: rv, AgentTokens: broker, PersonModels: personModels, secure: o.Urls.SecureCookies(o.Secure),
 		o: o, roles: roles, placement: pl, groupsMaxAge: api.Tokens.GroupsMaxAge.Duration}
 }
 
@@ -721,4 +734,25 @@ func (f *Fixture) AppToken(app *model.App, scope token.Scope) string {
 		f.T.Fatal(err)
 	}
 	return text
+}
+
+// TestRegistry is a registry of OCI layout folders under a test's temporary
+// folder, one per repository; like a registry it resolves a manifest by its
+// digest.
+func TestRegistry(t *testing.T) workflowbundle.Registry {
+	dir := t.TempDir()
+	var mu sync.Mutex
+	stores := map[string]*oci.Store{}
+	return workflowbundle.Registry{Base: "registry.example/tapas", Open: func(_ context.Context, repository string) (oras.Target, error) {
+		mu.Lock()
+		defer mu.Unlock()
+		if s, ok := stores[repository]; ok {
+			return s, nil
+		}
+		s, err := oci.New(filepath.Join(dir, repository))
+		if err == nil {
+			stores[repository] = s
+		}
+		return s, err
+	}}
 }

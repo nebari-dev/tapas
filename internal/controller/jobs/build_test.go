@@ -756,3 +756,34 @@ func TestARunOnAHostNeverGetsTheAgentHelper(t *testing.T) {
 		})
 	}
 }
+
+// A workflow folder's run installs the folder's own pixi.lock, and runs
+// with the template's coding agent named for an agent workflow.
+func TestAWorkflowFolderRunInstallsTheFoldersEnvironment(t *testing.T) {
+	t.Parallel()
+	in := testInputs(func(j *model.Job) {
+		j.Spec.Engine, j.Spec.Kernel, j.Spec.Source.Path = "workflow", "", "workflows/digest"
+	})
+	in.Template.Spec.Jobs.Engines = []string{"workflow"}
+	in.Template.Spec.Agent = "pi"
+	in.PixiImage = "example.com/pixi:1"
+	jt, err := buildScheduledJob(in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pod := jt.Spec.Template.Spec
+	if s := runSpec(t, pod.Containers[0]); s.Engine != "workflow" || s.Source != "workflows/digest" || s.Agent != "pi" {
+		t.Fatalf("run spec = %+v", s)
+	}
+	var folder string
+	for _, c := range pod.InitContainers {
+		for _, e := range c.Env {
+			if e.Name == "JAVO_ENV_FOLDER" {
+				folder = e.Value
+			}
+		}
+	}
+	if folder != podspec.HomeDir+"/workflows/digest" {
+		t.Fatalf("install step's folder = %q, want the workflow folder in the home", folder)
+	}
+}

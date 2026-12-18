@@ -1561,6 +1561,12 @@ export type JobParam = {
     type: 'string' | 'integer' | 'number' | 'boolean';
 };
 
+export type JobParameter = {
+    default?: string;
+    name: string;
+    type: string;
+};
+
 export type JobPlan = {
     calls: Array<JobPlanCall> | null;
     command: string;
@@ -1760,6 +1766,10 @@ export type ListOutputBody = {
 
 export type ListOutputBody1 = {
     items: Array<ChatConversation> | null;
+};
+
+export type ListOutputBody2 = {
+    items: Array<Workflow> | null;
 };
 
 export type LockPlace = {
@@ -2328,6 +2338,13 @@ export type ProviderModelsOutputBody = {
      * The provider's models, by id
      */
     models: Array<ProviderModel> | null;
+};
+
+export type PublishInputBody = {
+    /**
+     * What this version changes
+     */
+    notes?: string;
 };
 
 export type PutLimitDefaultInputBody = {
@@ -3114,6 +3131,74 @@ export type WebhookOutputBody = {
      * Where the code host delivers
      */
     url: string;
+};
+
+export type Workflow = {
+    description: string;
+    displayName: string;
+    id: string;
+    /**
+     * The newest version
+     */
+    latest: number;
+    name: string;
+    /**
+     * Identity name of the person who published it
+     */
+    publisher: string;
+    updatedAt: string;
+    /**
+     * Every version, newest first
+     */
+    versions?: Array<WorkflowVersionView> | null;
+};
+
+export type WorkflowFile = {
+    path: string;
+    size: number;
+};
+
+export type WorkflowVersionView = {
+    /**
+     * The connector calls it asks for; installing grants none
+     */
+    connectors?: Array<string> | null;
+    /**
+     * The version's manifest digest
+     */
+    digest: string;
+    files: Array<WorkflowFile> | null;
+    inputs?: Array<JobParameter> | null;
+    /**
+     * script runs fixed code; agent gives the template's coding agent a prompt
+     */
+    kind: 'script' | 'agent';
+    model?: boolean;
+    notes: string;
+    /**
+     * An agent workflow's task
+     */
+    prompt?: string;
+    publishedAt: string;
+    /**
+     * repository@digest: what every install pulls
+     */
+    ref: string;
+    /**
+     * A script workflow's command
+     */
+    run?: Array<string> | null;
+    size: number;
+    /**
+     * Its SKILL.md, on GET of one version
+     */
+    skill?: string;
+    /**
+     * The template the publisher ran it with
+     */
+    template: string;
+    triggers: Array<string> | null;
+    version: number;
 };
 
 export type Workspace = {
@@ -7710,6 +7795,57 @@ export type PauseJobResponses = {
 
 export type PauseJobResponse = PauseJobResponses[keyof PauseJobResponses];
 
+export type PublishJobData = {
+    body: PublishInputBody;
+    path: {
+        name: string;
+    };
+    query?: never;
+    url: '/api/jobs/{name}/publish';
+};
+
+export type PublishJobErrors = {
+    /**
+     * Unauthorized
+     */
+    401: ErrorModel;
+    /**
+     * Forbidden
+     */
+    403: ErrorModel;
+    /**
+     * Not Found
+     */
+    404: ErrorModel;
+    /**
+     * Conflict
+     */
+    409: ErrorModel;
+    /**
+     * Unprocessable Entity
+     */
+    422: ErrorModel;
+    /**
+     * Internal Server Error
+     */
+    500: ErrorModel;
+    /**
+     * Service Unavailable
+     */
+    503: ErrorModel;
+};
+
+export type PublishJobError = PublishJobErrors[keyof PublishJobErrors];
+
+export type PublishJobResponses = {
+    /**
+     * Created
+     */
+    201: Workflow;
+};
+
+export type PublishJobResponse = PublishJobResponses[keyof PublishJobResponses];
+
 export type ResumeJobData = {
     body?: never;
     path: {
@@ -9043,6 +9179,130 @@ export type RevokeTokenResponses = {
 };
 
 export type RevokeTokenResponse = RevokeTokenResponses[keyof RevokeTokenResponses];
+
+export type ListWorkflowsData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/workflows';
+};
+
+export type ListWorkflowsErrors = {
+    /**
+     * Unauthorized
+     */
+    401: ErrorModel;
+    /**
+     * Forbidden
+     */
+    403: ErrorModel;
+    /**
+     * Not Found
+     */
+    404: ErrorModel;
+    /**
+     * Internal Server Error
+     */
+    500: ErrorModel;
+};
+
+export type ListWorkflowsError = ListWorkflowsErrors[keyof ListWorkflowsErrors];
+
+export type ListWorkflowsResponses = {
+    /**
+     * OK
+     */
+    200: ListOutputBody2;
+};
+
+export type ListWorkflowsResponse = ListWorkflowsResponses[keyof ListWorkflowsResponses];
+
+export type GetWorkflowData = {
+    body?: never;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/api/workflows/{id}';
+};
+
+export type GetWorkflowErrors = {
+    /**
+     * Unauthorized
+     */
+    401: ErrorModel;
+    /**
+     * Forbidden
+     */
+    403: ErrorModel;
+    /**
+     * Not Found
+     */
+    404: ErrorModel;
+    /**
+     * Unprocessable Entity
+     */
+    422: ErrorModel;
+    /**
+     * Internal Server Error
+     */
+    500: ErrorModel;
+};
+
+export type GetWorkflowError = GetWorkflowErrors[keyof GetWorkflowErrors];
+
+export type GetWorkflowResponses = {
+    /**
+     * OK
+     */
+    200: Workflow;
+};
+
+export type GetWorkflowResponse = GetWorkflowResponses[keyof GetWorkflowResponses];
+
+export type GetWorkflowVersionData = {
+    body?: never;
+    path: {
+        id: string;
+        version: number;
+    };
+    query?: never;
+    url: '/api/workflows/{id}/versions/{version}';
+};
+
+export type GetWorkflowVersionErrors = {
+    /**
+     * Unauthorized
+     */
+    401: ErrorModel;
+    /**
+     * Forbidden
+     */
+    403: ErrorModel;
+    /**
+     * Not Found
+     */
+    404: ErrorModel;
+    /**
+     * Unprocessable Entity
+     */
+    422: ErrorModel;
+    /**
+     * Internal Server Error
+     */
+    500: ErrorModel;
+};
+
+export type GetWorkflowVersionError = GetWorkflowVersionErrors[keyof GetWorkflowVersionErrors];
+
+export type GetWorkflowVersionResponses = {
+    /**
+     * OK
+     */
+    200: WorkflowVersionView;
+};
+
+export type GetWorkflowVersionResponse = GetWorkflowVersionResponses[keyof GetWorkflowVersionResponses];
 
 export type NewWorkspaceFoldersData = {
     body?: never;

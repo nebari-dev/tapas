@@ -10,11 +10,13 @@ type Param struct{ Name, Type, Value string }
 
 // Spec is the JSON in env JAVO_RUN, rendered by the controller or gateway.
 type Spec struct {
-	Definition  string
-	Engine      string
-	Source      string // relative to home
-	Kernel      string
-	Command     []string
+	Definition string
+	Engine     string
+	Source     string // relative to home
+	Kernel     string
+	Command    []string
+	// Agent is the template's coding agent, for an agent workflow.
+	Agent       string `json:",omitempty"`
 	Params      []Param
 	CellTimeout time.Duration
 	KeepRuns    int
