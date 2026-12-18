@@ -638,6 +638,16 @@ The browser check found what the tests did not: words broken mid-word, a table w
 
 **Checkpoint (controller, after the last task; implementers ignore):** run validation, paste evidence, open PR(s), STOP for go-ahead.
 
+**Evidence:** run on 2026-12-18.
+
+| Step | Result | Status |
+|---|---|---|
+| command | `go test ./internal/cli/auditcmd/... ./internal/store/... -run Audit`: store ok; the pattern matches no test in `auditcmd`, whose tests are named `SetAside`, so `-run 'Audit|SetAside'` was run too: ok | pass |
+| flag-off | `go test ./internal/cli/auditcmd/... -run 'SetAside/export_off'`: `list`, `list --output json`, `retry --all`, `discard --all` and `discard --waiting-before` with nothing old: empty, nothing written, the command holds no sender | pass |
+| suite | `make test` (Postgres included): exit 0, 183 packages ok; `make test-local` exit 0; `go vet ./...` clean; `make docs` exit 0 | pass |
+
+**Checkpoint review:** no blocking findings. C1, `list --output json` stopped at 1000 events with no notice: the notice now goes to standard error, so the JSON is unchanged (user, 2026-12-18). C2, on PostgreSQL `discard --waiting-before` and the exporter's `Sent` can deadlock; one side is aborted and nothing is lost: the admin page says to run the command again (user, 2026-12-18). C3, an event sent just before a `--waiting-before` discard commits ends as not for export: as the spec defines discard, accepted (user, 2026-12-18). Noticed, not this slice's: `site/src/content/docs/reference/cli.md` is stale against the binary's help (bool flags now print as `--flag[=true|false]`), so the generator would rewrite every section; the new sections follow the page's style.
+
 ## Slice 11: lgtm-pack: a Loki for audit events only
 **Goal:** With `audit.enabled`, the chart deploys a second Loki that keeps events for a year, cannot delete on request, and shares nothing with the first one.
 **Repos / branches:** lgtm-pack: `audit/11-loki` (base: main, with 0.3.1 merged; if it is not, ask)
@@ -1155,3 +1165,6 @@ The browser check found what the tests did not: words broken mid-word, a table w
 | 9 | 14 | `AuditParts` holds `Exporter`, `Read` and `Service` | Only `Exporter` | The other two have no type yet; the slices that build them add them | yes, 2026-12-18 |
 | 9 | 14 | The holder is the pod name | The host name (the pod's name on Kubernetes), refused when empty or unreadable; the admin page says replicas need distinct host names | Nothing in the gateway learns its pod name today | yes, 2026-12-18 |
 | 9 | 14 | (not asked) | `TestAuditExportValuesReachTheConfigFile` in `test/helm` | The chart values are a contract of this slice | yes, 2026-12-18 |
+| 10 | 15 | `SetAsideList`, `Retry`, `Discard`, `DiscardWaitingBefore` | A fifth method, `WaitingBefore`, for the count `discard --waiting-before` shows before it asks | The spec's command shows the count first | yes, 2026-12-18 |
+| 10 | 15 | `SetAsideList` answers oldest first | First set aside first (`export_failed_at`, `id`), not by event time; the help says so | The order of the partial index `audit_events_set_aside` | yes, 2026-12-18 |
+| 10 | 16 | `list` prints the set-aside events | At most 1000, with a notice past that (standard error for `--output json`); `--waiting-before` with nothing older stops without asking or writing; a repeated ID is acted on once | A bounded answer; nothing to confirm when nothing would change | yes, 2026-12-18 |
