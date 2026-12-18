@@ -1,0 +1,157 @@
+// Package workflows serves sharing a workflow (#319): its publisher pushes a
+// folder of their home to an OCI registry as a Nebi bundle, one immutable
+// version at a time, and colleagues install their own copy, which runs as
+// them. Every route answers 404 unless workflows.enabled.
+//
+// The catalogue (which workflows and versions exist, each version a
+// reference pinned by digest) and the registry (the bundles themselves)
+// are interfaces here: the store and the OCI layer implement them.
+package workflows
+
+import (
+	"context"
+	"errors"
+	"io/fs"
+	"net/http"
+	"time"
+
+	"github.com/danielgtaylor/huma/v2"
+
+	"github.com/nebari-dev/javo/internal/authz"
+	"github.com/nebari-dev/javo/internal/config"
+	"github.com/nebari-dev/javo/internal/gateway/authn"
+	"github.com/nebari-dev/javo/internal/gateway/problem"
+	"github.com/nebari-dev/javo/internal/gateway/storage"
+	"github.com/nebari-dev/javo/internal/model"
+	"github.com/nebari-dev/javo/internal/reasons"
+	"github.com/nebari-dev/javo/internal/store"
+)
+
+// Workflow is one published workflow in the catalogue. Name is the
+// SKILL.md name, unique per publisher.
+type Workflow struct {
+	ID, Publisher, Name, Description string
+	Latest                           int64
+	CreatedAt, UpdatedAt             time.Time
+}
+
+// Version is one published version: the bundle at Repository, pinned by
+// Digest (the manifest's), and what changed since the one before.
+type Version struct {
+	WorkflowID                       string
+	Version                          int64
+	Repository, Digest, Tag, Changes string
+	PublishedAt                      time.Time
+}
+
+// Ref is the reference a version installs from: Repository@Digest.
+func (v Version) Ref() string { return v.Repository + "@" + v.Digest }
+
+// ErrUnchanged is the catalogue's answer to a version whose digest is the
+// latest version's.
+var ErrUnchanged = errors.New("workflows: same files as the latest version")
+
+// Catalogue keeps the published workflows and their versions, never their
+// files.
+type Catalogue interface {
+	// Publish records v as the next version of the publisher's workflow
+	// w.Name, making the workflow on its first version; ErrUnchanged when
+	// v's digest is the latest's.
+	Publish(ctx context.Context, actor model.Actor, w Workflow, v Version) (Version, error)
+	// Get is one workflow; store.ErrNotFound when there is none.
+	Get(ctx context.Context, id string) (Workflow, error)
+}
+
+// Ref is a pushed bundle.
+type Ref struct{ Repository, Digest, Tag string }
+
+// Bundles pushes and pulls workflow bundles in the registry configured for
+// workflows.
+type Bundles interface {
+	// Publish pushes the files of fsys, chosen and laid out as Nebi
+	// does, as a bundle in the repository repo.
+	Publish(ctx context.Context, repo string, fsys fs.FS) (Ref, error)
+}
+
+// Contents is what a workflow folder says about itself.
+type Contents struct {
+	// Name and Description are SKILL.md's.
+	Name, Description string
+}
+
+// Options are the platform's: workflows.enabled and what serves the
+// catalogue, the registry and the folder check. A nil Catalogue or
+// Bundles answers 503 on the routes that need it.
+type Options struct {
+	Enabled   bool
+	Catalogue Catalogue
+	Bundles   Bundles
+	// Read checks a workflow folder and says what it holds.
+	Read func(fs.FS) (Contents, error)
+}
+
+// API serves the workflow routes.
+type API struct {
+	DB    *store.Store
+	Roles config.Roles
+	Homes storage.Homes
+	Options
+}
+
+// Register adds the workflow routes.
+func (a *API) Register(api huma.API) {
+	a.registerPublish(api)
+}
+
+func tagged(op huma.Operation) huma.Operation {
+	op.Tags = []string{"workflows"}
+	op.Errors = append(op.Errors, http.StatusUnauthorized, http.StatusNotFound)
+	return op
+}
+
+func (a *API) on() error {
+	if !a.Enabled {
+		return problem.New(http.StatusNotFound, reasons.Msg(reasons.MsgWorkflowsOff))
+	}
+	return nil
+}
+
+// session is on plus a person signed in in the browser: no API token may
+// share or take in a workflow.
+func (a *API) session(ctx context.Context) error {
+	if err := a.on(); err != nil {
+		return err
+	}
+	if authn.NoTokens(ctx) != nil {
+		return problem.New(http.StatusForbidden, reasons.Msg(reasons.MsgWorkflowSessionOnly))
+	}
+	return nil
+}
+
+// member checks the caller may use workflows: whoever may create jobs.
+func (a *API) member(ctx context.Context) error {
+	u := authn.User(ctx)
+	if d := authz.Decide(u, authz.RolesOf(u, a.Roles), authz.ActCreateJob, authz.Object{}); !d.Allowed {
+		return problem.New(http.StatusForbidden, reasons.Msg(d.Code))
+	}
+	return nil
+}
+
+// ownJob is the caller's own job name: looked up among the caller's only,
+// with no ?owner=, so not even a platform admin reaches someone else's.
+// Missing, deleted and not the caller's answer the same 404.
+func (a *API) ownJob(ctx context.Context, name string) (model.Job, error) {
+	u := authn.User(ctx)
+	notFound := problem.New(http.StatusNotFound, reasons.Msg(reasons.MsgJobNotFound))
+	job, err := a.DB.Jobs().GetByOwnerName(ctx, u.ID, name)
+	switch {
+	case errors.Is(err, store.ErrNotFound) || err == nil && !job.DeletedAt.IsZero():
+		return model.Job{}, notFound
+	case err != nil:
+		return model.Job{}, problem.Internal("read job", err)
+	}
+	if d := authz.Decide(u, authz.RolesOf(u, a.Roles), authz.ActManageJob, authz.Object{Job: &job}); !d.Allowed || d.Via != "owner" {
+		return model.Job{}, notFound
+	}
+	return job, nil
+}

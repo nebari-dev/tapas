@@ -511,6 +511,19 @@ const (
 	// Removing a job's call list (DELETE /api/jobs/{name}/connectors, Q49):
 	// only its owner, and only in a browser session.
 	MsgJobConnectorsSessionOnly MessageCode = "JobConnectorsSessionOnly"
+	// Sharing workflows (workflows.enabled, #319).
+	MsgWorkflowsOff           MessageCode = "WorkflowsOff"
+	MsgWorkflowSessionOnly    MessageCode = "WorkflowSessionOnly"
+	MsgWorkflowNotFound       MessageCode = "WorkflowNotFound"
+	MsgWorkflowNoRegistry     MessageCode = "WorkflowNoRegistry"
+	MsgWorkflowNotAFolder     MessageCode = "WorkflowNotAFolder"
+	MsgWorkflowAgentMade      MessageCode = "WorkflowAgentMade"
+	MsgWorkflowBackup         MessageCode = "WorkflowBackup"
+	MsgWorkflowFolderInvalid  MessageCode = "WorkflowFolderInvalid"  // arg: what is wrong
+	MsgWorkflowCredentialFile MessageCode = "WorkflowCredentialFile" // arg: the file's path
+	MsgWorkflowUnchanged      MessageCode = "WorkflowUnchanged"
+	MsgWorkflowNotebook       MessageCode = "WorkflowNotebook" // arg: the file's path
+	MsgWorkflowPushFailed     MessageCode = "WorkflowPushFailed"
 	// MsgJobRunValuesOwnerSession: a run with other parameter values of a
 	// job with a connector grant, by anyone but its owner in the browser
 	// (Q89).
@@ -978,6 +991,18 @@ var messages = map[MessageCode]string{
 	MsgJobPlanAgentAPIToken:               "A coding agent cannot propose a job on template %q: its runs get an API token that acts as you. Make the job yourself, in the browser or with your own token, or use a template whose runs get none.",
 	MsgJobPlanTooOften:                    "Too many jobs that call connectors were proposed in a short time. Wait a few seconds, then try again.",
 	MsgJobConnectorsSessionOnly:           "Only the job's owner, signed in in the browser, can remove its connector calls. No API token can, not even an agent's own.",
+	MsgWorkflowsOff:                       "Sharing workflows is not turned on on this install (workflows.enabled in the platform config).",
+	MsgWorkflowSessionOnly:                "Only a person signed in in the browser can publish, install, move or withdraw a workflow. No API token can, not even an agent's own.",
+	MsgWorkflowNotFound:                   "No workflow or version with that id.",
+	MsgWorkflowNoRegistry:                 "No registry is set up for workflows on this install (workflows.registry in the platform config). Ask an admin.",
+	MsgWorkflowNotAFolder:                 "This job runs no file, so it has no folder to publish. Publish a workflow folder instead.",
+	MsgWorkflowAgentMade:                  "A job a coding agent made or last changed cannot be published. Check what it runs, save it yourself, then publish it.",
+	MsgWorkflowBackup:                     "The backup job cannot be published.",
+	MsgWorkflowFolderInvalid:              "The folder is not a workflow folder: %s",
+	MsgWorkflowCredentialFile:             "The folder holds %s, a file that usually holds credentials, so it is not published. Move it out of the folder, or list it in .gitignore, then publish again.",
+	MsgWorkflowUnchanged:                  "Nothing changed since the latest version: its files are the same.",
+	MsgWorkflowNotebook:                   "The notebook %s could not be read as a notebook, so its outputs cannot be left out. Fix or remove it, then publish again.",
+	MsgWorkflowPushFailed:                 "The workflow could not be sent to the registry. Try again in a moment; if it keeps failing, ask an admin to check workflows.registry.",
 	MsgJobConnectorsOwnerOnly:             "Only the job's owner can remove its connector calls.",
 	MsgJobRunValuesOwnerSession:           "Only the job's owner, signed in in the browser, can run a job that calls connectors with other parameter values. No API token can, not even an agent's own. Run it with its saved values, or ask the owner.",
 

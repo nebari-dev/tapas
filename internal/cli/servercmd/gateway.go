@@ -39,6 +39,7 @@ import (
 	"github.com/nebari-dev/javo/internal/gateway/branding"
 	"github.com/nebari-dev/javo/internal/gateway/memories"
 	"github.com/nebari-dev/javo/internal/gateway/proxy"
+	"github.com/nebari-dev/javo/internal/gateway/workflows"
 	"github.com/nebari-dev/javo/internal/httpx"
 	"github.com/nebari-dev/javo/internal/memory"
 	"github.com/nebari-dev/javo/internal/model"
@@ -331,6 +332,9 @@ func (o *gatewayOptions) run(ctx context.Context, common *commonFlags, platform 
 		ConnectorPolicy: conns.Policy,
 		JobPolicy:       conns.JobPolicy,
 		JobPlans:        platform.Connectors.Jobs.Enabled,
+		// The registry and the catalogue come with the OCI layer and the
+		// store's catalogue (#319); until then publishing answers 503.
+		Workflows:       workflows.Options{Enabled: platform.Workflows.Enabled},
 		CallTrace:       callTrace,
 		ConnectorVault:  conns.Vault,
 		ConnectorSignIn: conns.SignIn,

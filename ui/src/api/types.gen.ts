@@ -2330,6 +2330,29 @@ export type ProviderModelsOutputBody = {
     models: Array<ProviderModel> | null;
 };
 
+export type PublishBody = {
+    /**
+     * What this version changes
+     */
+    changes?: string;
+};
+
+export type PublishFolderInputBody = {
+    /**
+     * What this version changes
+     */
+    changes?: string;
+    /**
+     * The workflow folder, relative to your home
+     */
+    folder: string;
+};
+
+export type Published = {
+    version: VersionView;
+    workflow: WorkflowView;
+};
+
 export type PutLimitDefaultInputBody = {
     /**
      * A decimal amount in US dollars, such as "10" or "10.50", or null for an entry that says no limit
@@ -3096,6 +3119,28 @@ export type UsageRow = {
     runningNow: number;
 };
 
+export type VersionView = {
+    /**
+     * What changed since the version before, in the publisher's words
+     */
+    changes: string;
+    /**
+     * The manifest digest every install pulls by
+     */
+    digest: string;
+    publishedAt: string;
+    /**
+     * repository@digest
+     */
+    ref: string;
+    /**
+     * The OCI repository of the bundle
+     */
+    repository: string;
+    tag: string;
+    version: number;
+};
+
 export type WebhookBody = {
     id: string;
     /**
@@ -3114,6 +3159,27 @@ export type WebhookOutputBody = {
      * Where the code host delivers
      */
     url: string;
+};
+
+export type WorkflowView = {
+    /**
+     * SKILL.md's description
+     */
+    description: string;
+    id: string;
+    /**
+     * The newest version
+     */
+    latest: number;
+    /**
+     * SKILL.md's name, unique per publisher
+     */
+    name: string;
+    /**
+     * Identity name of the person who published it
+     */
+    publisher: string;
+    updatedAt: string;
 };
 
 export type Workspace = {
@@ -7710,6 +7776,61 @@ export type PauseJobResponses = {
 
 export type PauseJobResponse = PauseJobResponses[keyof PauseJobResponses];
 
+export type PublishJobData = {
+    body: PublishBody;
+    path: {
+        name: string;
+    };
+    query?: never;
+    url: '/api/jobs/{name}/publish';
+};
+
+export type PublishJobErrors = {
+    /**
+     * Unauthorized
+     */
+    401: ErrorModel;
+    /**
+     * Forbidden
+     */
+    403: ErrorModel;
+    /**
+     * Not Found
+     */
+    404: ErrorModel;
+    /**
+     * Conflict
+     */
+    409: ErrorModel;
+    /**
+     * Unprocessable Entity
+     */
+    422: ErrorModel;
+    /**
+     * Internal Server Error
+     */
+    500: ErrorModel;
+    /**
+     * Bad Gateway
+     */
+    502: ErrorModel;
+    /**
+     * Service Unavailable
+     */
+    503: ErrorModel;
+};
+
+export type PublishJobError = PublishJobErrors[keyof PublishJobErrors];
+
+export type PublishJobResponses = {
+    /**
+     * Created
+     */
+    201: Published;
+};
+
+export type PublishJobResponse = PublishJobResponses[keyof PublishJobResponses];
+
 export type ResumeJobData = {
     body?: never;
     path: {
@@ -9043,6 +9164,59 @@ export type RevokeTokenResponses = {
 };
 
 export type RevokeTokenResponse = RevokeTokenResponses[keyof RevokeTokenResponses];
+
+export type PublishFolderData = {
+    body: PublishFolderInputBody;
+    path?: never;
+    query?: never;
+    url: '/api/workflows/publish';
+};
+
+export type PublishFolderErrors = {
+    /**
+     * Unauthorized
+     */
+    401: ErrorModel;
+    /**
+     * Forbidden
+     */
+    403: ErrorModel;
+    /**
+     * Not Found
+     */
+    404: ErrorModel;
+    /**
+     * Conflict
+     */
+    409: ErrorModel;
+    /**
+     * Unprocessable Entity
+     */
+    422: ErrorModel;
+    /**
+     * Internal Server Error
+     */
+    500: ErrorModel;
+    /**
+     * Bad Gateway
+     */
+    502: ErrorModel;
+    /**
+     * Service Unavailable
+     */
+    503: ErrorModel;
+};
+
+export type PublishFolderError = PublishFolderErrors[keyof PublishFolderErrors];
+
+export type PublishFolderResponses = {
+    /**
+     * Created
+     */
+    201: Published;
+};
+
+export type PublishFolderResponse = PublishFolderResponses[keyof PublishFolderResponses];
 
 export type NewWorkspaceFoldersData = {
     body?: never;
