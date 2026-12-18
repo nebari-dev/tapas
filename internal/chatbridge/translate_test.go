@@ -703,10 +703,12 @@ func TestReplyNamesItsModel(t *testing.T) {
 	}
 }
 
-// Two replies seen on a live install that ended with no answer, and nothing
-// in the chat to say so, as pi 1.4.0 sends them: a model given room for 1
-// token of answer (it stopped on length with nothing written), and a
-// reasoning model that ended its turn having only thought.
+// Three replies seen on a live install that ended with no answer, and
+// nothing in the chat to say so, as pi 1.4.0 sends them: a model given room
+// for 1 token of answer (it stopped on length with nothing written), a
+// reasoning model that ended its turn having only thought, and one that
+// thought, then ended with finish_reason tool_calls but sent no call
+// (openteams-ai/powershift#21): pi has no call to run, so the run ends there.
 var noAnswerReplies = map[string][]string{
 	"length": {
 		`{"type":"agent_start"}`,
@@ -726,6 +728,18 @@ var noAnswerReplies = map[string][]string{
 		`{"type":"message_update","message":{"role":"assistant"},"assistantMessageEvent":{"type":"thinking_end","contentIndex":0}}`,
 		`{"type":"message_end","message":{"role":"assistant","content":[{"type":"thinking","thinking":"The person wants the report. I should write it."}],"model":"vendor/model","stopReason":"stop","usage":{"input":40000,"output":12,"totalTokens":40012}}}`,
 		`{"type":"turn_end","message":{"role":"assistant","content":[{"type":"thinking","thinking":"The person wants the report. I should write it."}],"stopReason":"stop"},"toolResults":[]}`,
+		`{"type":"agent_end","messages":[]}`,
+		`{"type":"agent_settled","aborted":false}`,
+	},
+	"tool call never sent": {
+		`{"type":"agent_start"}`,
+		`{"type":"turn_start"}`,
+		`{"type":"message_start","message":{"role":"assistant","content":[],"model":"vendor/model","stopReason":"stop"}}`,
+		`{"type":"message_update","message":{"role":"assistant"},"assistantMessageEvent":{"type":"thinking_start","contentIndex":0}}`,
+		`{"type":"message_update","message":{"role":"assistant"},"assistantMessageEvent":{"type":"thinking_delta","contentIndex":0,"delta":"I'm going to check the gtm channel around December 10."}}`,
+		`{"type":"message_update","message":{"role":"assistant"},"assistantMessageEvent":{"type":"thinking_end","contentIndex":0}}`,
+		`{"type":"message_end","message":{"role":"assistant","content":[{"type":"thinking","thinking":"I'm going to check the gtm channel around December 10."}],"model":"vendor/model","stopReason":"toolUse","usage":{"input":52000,"output":40,"totalTokens":52040}}}`,
+		`{"type":"turn_end","message":{"role":"assistant","content":[{"type":"thinking","thinking":"I'm going to check the gtm channel around December 10."}],"stopReason":"toolUse"},"toolResults":[]}`,
 		`{"type":"agent_end","messages":[]}`,
 		`{"type":"agent_settled","aborted":false}`,
 	},
@@ -775,15 +789,23 @@ func chunkParts(chunks []Chunk) []map[string]any {
 }
 
 // A reply that ends with no answer says so before its finish, with what to
-// do; one cut off on length also says a long chat can be compacted.
+// do: one cut off on length or that only thought also says a long chat can
+// be compacted; one whose tool call never came says to let it go on. Each
+// says its own.
 func TestAReplyWithNoAnswerSaysSo(t *testing.T) {
 	notes := map[string]string{}
 	for name, in := range noAnswerReplies {
 		t.Run(name, func(t *testing.T) {
 			chunks := translate(t, in)
 			note := noteOfReply(t, chunkParts(chunks))
-			if note == "" || !strings.Contains(note, "again") || !strings.Contains(note, "/compact") {
+			if note == "" || !strings.Contains(note, "again") {
 				t.Fatalf("note %q", note)
+			}
+			if want := name != "tool call never sent"; strings.Contains(note, "/compact") != want {
+				t.Errorf("note %q: mentions /compact %v, want %v", note, !want, want)
+			}
+			if name == "tool call never sent" && !strings.Contains(note, "go on") {
+				t.Errorf("note %q does not say to let it go on", note)
 			}
 			if chunks[len(chunks)-2]["type"] != NoAnswerPart {
 				t.Errorf("the note is not just before the finish: %v", chunks[len(chunks)-2])
@@ -791,8 +813,12 @@ func TestAReplyWithNoAnswerSaysSo(t *testing.T) {
 			notes[name] = note
 		})
 	}
-	if notes["length"] == notes["thinking only"] {
-		t.Errorf("both say %q", notes["length"])
+	seen := map[string]string{}
+	for name, n := range notes {
+		if other, ok := seen[n]; ok {
+			t.Errorf("%s and %s both say %q", name, other, n)
+		}
+		seen[n] = name
 	}
 }
 
@@ -821,7 +847,17 @@ func TestAReplyWithAnAnswerHasNoNote(t *testing.T) {
 		`{"type":"message_end","message":{"role":"assistant","content":[],"stopReason":"error","errorMessage":"402 Payment Required"}}`,
 		`{"type":"agent_settled","aborted":false}`,
 	}
-	for name, in := range map[string][]string{"answered": answered, "stopped": stopped, "failed": failed} {
+	// A run that ends on a call pi made (a tool that ends the run) ended
+	// for that call, not for want of one.
+	onACall := []string{
+		`{"type":"agent_start"}`,
+		`{"type":"message_start","message":{"role":"assistant","content":[]}}`,
+		`{"type":"message_end","message":{"role":"assistant","content":[{"type":"toolCall","id":"c1","name":"read","arguments":{"path":"a"}}],"stopReason":"toolUse"}}`,
+		`{"type":"tool_execution_start","toolCallId":"c1","toolName":"read"}`,
+		`{"type":"tool_execution_end","toolCallId":"c1","toolName":"read","result":{"content":[{"type":"text","text":"x"}]}}`,
+		`{"type":"agent_settled","aborted":false}`,
+	}
+	for name, in := range map[string][]string{"answered": answered, "stopped": stopped, "failed": failed, "on a call": onACall} {
 		if note := noteOfReply(t, chunkParts(translate(t, in))); note != "" {
 			t.Errorf("%s: note %q", name, note)
 		}

@@ -86,7 +86,7 @@ Each failure says what happened, with a button to act on it:
 - **The connection dropped**: **Reconnect** shows what pi saved, and follows the reply if it is still streaming.
 - **Your chat app did not start**: **Try again** starts it again, and **Open your chat app** shows its start steps and logs.
 
-A reply can also end with no answer: the model ran out of room for its answer, or ended its turn having only thought. The reply then ends with a note that says so. Send your message again; if the chat is long, type `/compact` first so the model has room. The note stays when you reopen the conversation.
+A reply can also end with no answer: the model ran out of room for its answer, ended its turn having only thought, or was about to use a tool but never sent the call. The reply then ends with a note that says so. Send your message again; if the chat is long, type `/compact` first so the model has room. When the tool call never came, send "go on" instead and it picks up where it stopped. The note stays when you reopen the conversation.
 
 ## When Home is not a chat
 
