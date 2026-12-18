@@ -366,6 +366,11 @@ export type AskInputBody = {
     question: string;
 };
 
+export type Asked = {
+    name: string;
+    value: string;
+};
+
 export type AuditEvent = {
     action: string;
     /**
@@ -2698,6 +2703,33 @@ export type RunActivity = {
     waitingOn?: string;
 };
 
+export type RunCallView = {
+    /**
+     * False for a call Tapas refused
+     */
+    allowed: boolean;
+    /**
+     * A short summary of the call's arguments: only those that say what it is about (recipient, subject, repository, search), never a body, a file or a credential; untrusted plain text
+     */
+    asked: Array<Asked> | null;
+    /**
+     * The connector's name on this install: the part of tool before __
+     */
+    connector: string;
+    /**
+     * How the call ended, as its audit row says: ok, tool_error, upstream_error, timeout, or a denied_ outcome
+     */
+    outcome: string;
+    /**
+     * Why the call was allowed (the job's rules that guard the tool, as worded when approved) or refused (the words it was answered with); plain text
+     */
+    rule: string;
+    /**
+     * The call's full name, <connector>__<tool>, as the run called it
+     */
+    tool: string;
+};
+
 export type RunNowInputBody = {
     /**
      * Values for this run, by parameter name
@@ -2727,6 +2759,7 @@ export type RunRequestOutputBody = {
 
 export type RunStep = {
     at: string;
+    call?: RunCallView;
     /**
      * The platform's or the run's own words for it: untrusted plain text, never markup
      */
@@ -2735,6 +2768,10 @@ export type RunStep = {
      * Names the step the same way on every read
      */
     id: string;
+    /**
+     * stage: a step of the run's own; call: a connector call it made (see call)
+     */
+    kind: 'stage' | 'call';
     /**
      * Something went wrong here, even if the run went on
      */

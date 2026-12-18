@@ -205,3 +205,87 @@ func TestActivityOfAFailedRunSaysWhyInTheCatalogsWordsAndTheRunsOwn(t *testing.T
 		t.Errorf("end = %+v", end)
 	}
 }
+
+// grantMorning gives the Morning PR summary its approved calls: two GitHub
+// reads and a mail send guarded by the recipient rule.
+func grantMorning(t *testing.T, f *apitest.Fixture) {
+	t.Helper()
+	ctx := context.Background()
+	j, err := f.Db.Jobs().GetByOwnerName(ctx, apitest.AliceID, "morning-pr-summary")
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := model.JobConnectors{
+		Calls: []model.JobConnectorCall{
+			{Tool: "github__search_pull_requests", ConnectorID: "c-1", ConnectorURL: "https://mcp.example.com/github", Mode: "read"},
+			{Tool: "google-gmail__send_message", ConnectorID: "c-2", ConnectorURL: "https://mcp.example.com/gmail", Mode: "write"},
+		},
+		Rules:     []model.JobRuleUse{{Template: "recipient-is-owner", Params: []byte(`{"tool":"google-gmail__send_message"}`)}},
+		Described: []model.JobRule{{Title: "Mail goes only to you", Description: "to, cc and bcc hold only your address.", Template: "recipient-is-owner"}},
+		Plan:      "plan-1", ApprovedBy: apitest.AliceID, ApprovedAt: pressed.Add(-time.Hour),
+	}
+	if _, err := f.Db.Jobs().Grant(ctx, gatewaytest.Actor, j.ID, j.Version, c, nil); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// logMorningCalls keeps the calls the run made, as the broker does: two
+// searches, a mail to alice, and a mail to someone else the rule refused.
+func logMorningCalls(t *testing.T, f *apitest.Fixture, run model.Run) {
+	t.Helper()
+	for _, c := range []model.RunCallEntry{
+		{At: sec(120).Time, Tool: "github__search_pull_requests", Outcome: "ok", Allowed: true, Asked: []model.Asked{{Name: "query", Value: "is:open review-requested:@me"}}},
+		{At: sec(128).Time, Tool: "github__search_pull_requests", Outcome: "ok", Allowed: true, Asked: []model.Asked{{Name: "query", Value: "is:open author:@me"}}},
+		{At: sec(160).Time, Tool: "google-gmail__send_message", Outcome: "ok", Allowed: true, Asked: []model.Asked{{Name: "to", Value: "alice@example.com"}, {Name: "subject", Value: "Morning PR summary"}}},
+		{At: sec(161).Time, Tool: "google-gmail__send_message", Outcome: "denied_job_policy", Message: "The call to google-gmail__send_message was not made: mail goes only to the job's owner.",
+			Asked: []model.Asked{{Name: "to", Value: "bob@example.com"}, {Name: "subject", Value: "<script>x</script>"}}},
+	} {
+		c.JobID, c.RunID, c.Attempt = run.JobID, run.ID, "morning-pr-summary-7-x2f9"
+		if err := f.Db.Jobs().LogRunCall(context.Background(), c); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func TestActivityShowsEachConnectorCallInOrderWithWhatItAskedAndWhy(t *testing.T) {
+	t.Parallel()
+	f := apitest.JobFixture(t, apitest.Options{}, morningPRSummary(model.RunOutcomeSucceeded))
+	addMorningPod(t, f, false)
+	grantMorning(t, f)
+	run := f.RunsOf(apitest.AliceID, "morning-pr-summary")[0]
+	logMorningCalls(t, f, run)
+
+	got := activityOf(t, f, run.ID, "")
+	want := `installing 38..115 Installed the packages
+running 117..163 Ran the command, which exited with code 0
+running 120..- Called github__search_pull_requests
+running 128..- Called github__search_pull_requests
+running 160..- Called google-gmail__send_message
+running 161..- Tapas refused google-gmail__send_message
+finished 163..- Finished in 2m 43s
+`
+	if s := told(got.Steps); !strings.HasSuffix(s, want) {
+		t.Errorf("steps:\n%s\nwant them to end with:\n%s", s, want)
+	}
+	calls := map[string]jobsapi.RunStep{}
+	for _, s := range got.Steps {
+		if s.Kind == "call" {
+			calls[fmt.Sprint(s.At.Sub(pressed).Seconds())] = s
+		} else if s.Kind != "stage" || s.Call != nil {
+			t.Errorf("step %q: kind %q, call %+v", s.Text, s.Kind, s.Call)
+		}
+	}
+	search, sent, refused := calls["120"].Call, calls["160"].Call, calls["161"].Call
+	if search == nil || search.Connector != "github" || !search.Allowed || search.Rule != "On the list of calls you approved" ||
+		len(search.Asked) != 1 || search.Asked[0].Value != "is:open review-requested:@me" {
+		t.Errorf("search = %+v", search)
+	}
+	if sent == nil || sent.Connector != "google-gmail" || !sent.Allowed || sent.Rule != "Mail goes only to you" ||
+		len(sent.Asked) != 2 || sent.Asked[0] != (model.Asked{Name: "to", Value: "alice@example.com"}) || sent.Asked[1].Value != "Morning PR summary" {
+		t.Errorf("mail = %+v", sent)
+	}
+	if refused == nil || refused.Allowed || refused.Rule != "The call to google-gmail__send_message was not made: mail goes only to the job's owner." ||
+		refused.Outcome != "denied_job_policy" || !calls["161"].Problem || refused.Asked[1].Value != "<script>x</script>" {
+		t.Errorf("refused = %+v, problem %v", refused, calls["161"].Problem)
+	}
+}

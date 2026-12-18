@@ -58,8 +58,12 @@ var jobKind = rowKind[model.Job]{
 			return n, err
 		}
 		// The job's runs went with it (ON DELETE CASCADE); their connector
-		// refusals and call counts have no foreign key, so they go here.
+		// refusals, call counts and call log have no foreign key, so they
+		// go here.
 		if err := q.DeleteRunRefusalsByJob(ctx, id); err != nil {
+			return 0, err
+		}
+		if err := q.DeleteRunCallLogByJob(ctx, id); err != nil {
 			return 0, err
 		}
 		return n, q.DeleteRunCallsByJob(ctx, id)
@@ -688,6 +692,9 @@ func (j *Jobs) PruneRuns(ctx context.Context, actor model.Actor, jobID string, k
 					return effect{}, err
 				}
 				if err := q.DeleteRunCallsByRun(ctx, r.ID); err != nil {
+					return effect{}, err
+				}
+				if err := q.DeleteRunCallLogByRun(ctx, r.ID); err != nil {
 					return effect{}, err
 				}
 			}

@@ -848,6 +848,22 @@
         ],
         "type": "object"
       },
+      "Asked": {
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "value": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "value"
+        ],
+        "type": "object"
+      },
       "AuditEvent": {
         "additionalProperties": false,
         "properties": {
@@ -6673,6 +6689,50 @@
         ],
         "type": "object"
       },
+      "RunCallView": {
+        "additionalProperties": false,
+        "properties": {
+          "allowed": {
+            "description": "False for a call Tapas refused",
+            "type": "boolean"
+          },
+          "asked": {
+            "description": "A short summary of the call's arguments: only those that say what it is about (recipient, subject, repository, search), never a body, a file or a credential; untrusted plain text",
+            "items": {
+              "$ref": "#/components/schemas/Asked"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "connector": {
+            "description": "The connector's name on this install: the part of tool before __",
+            "type": "string"
+          },
+          "outcome": {
+            "description": "How the call ended, as its audit row says: ok, tool_error, upstream_error, timeout, or a denied_ outcome",
+            "type": "string"
+          },
+          "rule": {
+            "description": "Why the call was allowed (the job's rules that guard the tool, as worded when approved) or refused (the words it was answered with); plain text",
+            "type": "string"
+          },
+          "tool": {
+            "description": "The call's full name, \u003cconnector\u003e__\u003ctool\u003e, as the run called it",
+            "type": "string"
+          }
+        },
+        "required": [
+          "tool",
+          "connector",
+          "allowed",
+          "outcome",
+          "rule",
+          "asked"
+        ],
+        "type": "object"
+      },
       "RunNowInputBody": {
         "additionalProperties": false,
         "properties": {
@@ -6738,12 +6798,23 @@
             "format": "date-time",
             "type": "string"
           },
+          "call": {
+            "$ref": "#/components/schemas/RunCallView"
+          },
           "detail": {
             "description": "The platform's or the run's own words for it: untrusted plain text, never markup",
             "type": "string"
           },
           "id": {
             "description": "Names the step the same way on every read",
+            "type": "string"
+          },
+          "kind": {
+            "description": "stage: a step of the run's own; call: a connector call it made (see call)",
+            "enum": [
+              "stage",
+              "call"
+            ],
             "type": "string"
           },
           "problem": {
@@ -6777,6 +6848,7 @@
         },
         "required": [
           "id",
+          "kind",
           "stage",
           "at",
           "text"
