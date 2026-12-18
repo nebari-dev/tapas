@@ -34,6 +34,18 @@ An app can have collaborators when:
 - its [API access](/using/api/) is **None** and model access is off: collaborators' code would otherwise act or spend as you;
 - apps are served on a host of their own (see [App addresses](/admin/app-addresses/)).
 
+## Change the app from your chat
+
+A collaborator, or the owner, changes the app on a branch of its repository, never in place:
+
+1. Ask your chat to change the app. Your coding agent clones the repository with **your own** Git access (your SSH key), works on a branch named after you, and pushes it. Your GitHub account needs write access to the repository; the owner gives it on GitHub.
+2. The agent proposes the change (`POST /api/workspaces/<app>/changes?owner=<owner>` with the branch and a title). Tapas opens the pull request into the branch the app runs from, using the app's own repository token, which nobody else ever sees.
+3. The pull request gets a [preview](/using/previews/) that runs **as you**: with your user, counted in your preview limit, with no secrets, no API access and none of the owner's files. It opens for you, the owner and the other collaborators, never for people the app is only shared with. More commits pushed to the branch update it.
+
+`GET /api/workspaces/<app>/changes?owner=<owner>` lists every change with who proposed it, its state (Requested, Open, Failed, Merging, Merged, Conflict), its pull request and its preview. Two people work on two branches at once; their changes never overwrite each other.
+
+The app's repository token needs to open pull requests (for a fine-grained GitHub token: **Pull requests: Read and write**, besides **Contents: Read**).
+
 ## What collaborators never get
 
 - **Your home folder and shared folders.** While an app has collaborators it runs without them, as a preview does: it gets an empty folder at the home path, so code a collaborator wrote never sees your files. Adding the first collaborator restarts the app.

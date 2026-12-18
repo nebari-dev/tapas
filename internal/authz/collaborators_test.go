@@ -93,3 +93,39 @@ func TestCollaboratorOpensTheApp(t *testing.T) {
 		})
 	}
 }
+
+// The preview of bob's change runs as bob. It opens for him, for the owner
+// of the app it previews and for its other collaborators, and for nobody
+// the app is merely shared with: it runs code nobody has reviewed.
+func TestCollaboratorsPreviewOpensForTheTeam(t *testing.T) {
+	parent := collabApp(false)
+	parent.ID = "parent-1"
+	parent.Collaborators = []string{bob.ID, "erin-2a2a2a2a"}
+	parent.Sharing = model.Sharing{Access: model.AccessSignedIn}
+	preview := &model.App{ID: "kid-1", Owner: bob.ID, Template: "t", ParentID: parent.ID, PullNumber: 7, Sharing: model.Sharing{Access: model.AccessPrivate}}
+	erin := authz.Principal{ID: "erin-2a2a2a2a", Groups: []string{"/org/members"}}
+	for _, tc := range []struct {
+		name string
+		p    authz.Principal
+		want bool
+	}{
+		{"its author", bob, true},
+		{"the owner of the app", alice, true},
+		{"another collaborator", erin, true},
+		{"someone the app is shared with", carol, false},
+		{"anonymous", anon, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			d := authz.Decide(tc.p, authz.RolesOf(tc.p, roleCfg), authz.ActOpenApp, authz.Object{App: preview, Parent: parent, Template: tpl("Public", nil, nil)})
+			if d.Allowed != tc.want {
+				t.Fatalf("got %+v, want allowed=%v", d, tc.want)
+			}
+		})
+	}
+	// Once bob no longer collaborates, the owner and the others still see
+	// his preview until it goes; nobody new does.
+	parent.Collaborators = []string{"erin-2a2a2a2a"}
+	if d := authz.Decide(carol, authz.RolesOf(carol, roleCfg), authz.ActOpenApp, authz.Object{App: preview, Parent: parent, Template: tpl("Public", nil, nil)}); d.Allowed {
+		t.Fatalf("carol opens it: %+v", d)
+	}
+}

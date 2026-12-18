@@ -135,6 +135,10 @@ const (
 	MsgCollaboratorsTooMany       MessageCode = "CollaboratorsTooMany" // arg: the most allowed
 	MsgCollaboratorsMergeRisk     MessageCode = "CollaboratorsMergeRisk"
 	MsgCollaboratorsNoHome        MessageCode = "CollaboratorsNoHome"
+	MsgChangeOnBranch             MessageCode = "ChangeOnBranch"
+	MsgChangeBranchInvalid        MessageCode = "ChangeBranchInvalid"
+	MsgChangeTitleRequired        MessageCode = "ChangeTitleRequired"
+	MsgChangeNotFound             MessageCode = "ChangeNotFound"
 	MsgShareExposesCode           MessageCode = "ShareExposesCode" // what sharing an app that runs any code hands its viewers
 	MsgShareExposesApp            MessageCode = "ShareExposesApp"  // ... an app that runs its own code
 	MsgShareExposesSite           MessageCode = "ShareExposesSite" // ... a static site
@@ -686,6 +690,10 @@ var messages = map[MessageCode]string{
 	MsgCollaboratorsTooMany:       "An app has at most %d collaborators.",
 	MsgCollaboratorsMergeRisk:     "Merged code runs as this app, with its secrets. Letting collaborators merge lets them reach those secrets without you reviewing the change.",
 	MsgCollaboratorsNoHome:        "While an app has collaborators it runs without your home folder and shared folders: their code never sees your files.",
+	MsgChangeOnBranch:             "A change from this branch is already open. Push to the branch to update it.",
+	MsgChangeBranchInvalid:        "Name the branch you pushed: one git accepts, other than the one the app runs from.",
+	MsgChangeTitleRequired:        "Give the change a title.",
+	MsgChangeNotFound:             "No such change of this app.",
 	MsgAccessPrivate:              "no one but you",
 	MsgAccessRestricted:           "chosen people and groups",
 	MsgAccessSignedIn:             "everyone who signs in",

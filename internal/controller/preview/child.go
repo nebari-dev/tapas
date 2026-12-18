@@ -51,3 +51,13 @@ func Child(parent *model.App, pr codehost.PullRequest) model.App {
 	}
 	return child
 }
+
+// AsCollaborator makes child the preview of a change that author, a
+// collaborator on its parent, proposed: it runs as them (their uid, their
+// limits), in the parent's namespace (where the parent's repository token
+// is), and opens only for them, the parent's owner and its collaborators
+// (authz), never for the people the parent is shared with.
+func AsCollaborator(child *model.App, author string) {
+	child.Owner = author
+	child.Sharing = model.Sharing{Access: model.AccessPrivate}
+}

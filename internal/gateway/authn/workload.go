@@ -40,7 +40,7 @@ var WorkloadTokenWrites = []string{
 // access, secrets and tokens stay off this list.
 var AgentDeployWrites = []string{
 	"createWorkspace", "deleteWorkspace", "setWorkspaceLaunch", "setWorkspaceSize", "setWorkspaceEnv", "setWorkspaceIdleStop",
-	"setWorkspaceThumbnail",
+	"setWorkspaceThumbnail", "createWorkspaceChange",
 	"createJob", "updateJob", "deleteJob", "setJobSize", "setJobEnv",
 }
 

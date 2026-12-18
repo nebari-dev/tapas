@@ -1,5 +1,5 @@
 // Package codehostgithub is the code host for repositories on github.com: it
-// lists open pull requests through google/go-github and checks webhook
+// lists and opens pull requests through google/go-github and checks webhook
 // signatures with its ValidatePayload.
 package codehostgithub
 
@@ -90,12 +90,7 @@ func (h *Host) OpenPulls(ctx context.Context, repoURL, token string) ([]codehost
 			return nil, classify(err)
 		}
 		for _, pr := range page {
-			out = append(out, codehost.PullRequest{
-				Number: int32(pr.GetNumber()), Title: pr.GetTitle(), HeadSHA: pr.GetHead().GetSHA(),
-				// A deleted fork has no head repository, which also differs.
-				Fork:      !strings.EqualFold(pr.GetHead().GetRepo().GetFullName(), pr.GetBase().GetRepo().GetFullName()),
-				UpdatedAt: pr.GetUpdatedAt().Time,
-			})
+			out = append(out, pullOf(pr))
 		}
 		if len(out) >= codehost.MaxPulls {
 			return out[:codehost.MaxPulls], nil
@@ -104,6 +99,54 @@ func (h *Host) OpenPulls(ctx context.Context, repoURL, token string) ([]codehost
 			return out, nil
 		}
 		opts.Page = resp.NextPage
+	}
+}
+
+// OpenPull implements codehost.PullOpener with the app's token only.
+func (h *Host) OpenPull(ctx context.Context, repoURL, token string, pr codehost.NewPull) (codehost.PullRequest, error) {
+	owner, repo, ok := model.GitHubRepo(repoURL)
+	if !ok {
+		return codehost.PullRequest{}, errors.New("not a repository on github.com")
+	}
+	if token == "" {
+		return codehost.PullRequest{}, fmt.Errorf("%w: opening a pull request needs the app's repository token", codehost.ErrAuth)
+	}
+	client, err := h.client(token)
+	if err != nil {
+		return codehost.PullRequest{}, err
+	}
+	open, _, err := client.PullRequests.List(ctx, owner, repo, &github.PullRequestListOptions{
+		State: "open", Head: owner + ":" + pr.Head, ListOptions: github.ListOptions{PerPage: 1},
+	})
+	if err != nil {
+		return codehost.PullRequest{}, classify(err)
+	}
+	if len(open) > 0 {
+		return pullOf(open[0]), nil
+	}
+	base := pr.Base
+	if base == "" {
+		info, _, err := client.Repositories.Get(ctx, owner, repo)
+		if err != nil {
+			return codehost.PullRequest{}, classify(err)
+		}
+		base = info.GetDefaultBranch()
+	}
+	created, _, err := client.PullRequests.Create(ctx, owner, repo, github.CreatePullRequest{
+		Title: github.Ptr(pr.Title), Head: pr.Head, Base: base, Body: github.Ptr(pr.Body),
+	})
+	if err != nil {
+		return codehost.PullRequest{}, classify(err)
+	}
+	return pullOf(created), nil
+}
+
+func pullOf(pr *github.PullRequest) codehost.PullRequest {
+	return codehost.PullRequest{
+		Number: int32(pr.GetNumber()), Title: pr.GetTitle(), HeadSHA: pr.GetHead().GetSHA(),
+		// A deleted fork has no head repository, which also differs.
+		Fork:      !strings.EqualFold(pr.GetHead().GetRepo().GetFullName(), pr.GetBase().GetRepo().GetFullName()),
+		UpdatedAt: pr.GetUpdatedAt().Time,
 	}
 }
 
@@ -164,6 +207,8 @@ func classify(err error) error {
 			return fmt.Errorf("%w: %w", codehost.ErrNotFound, err)
 		case http.StatusUnauthorized, http.StatusForbidden:
 			return fmt.Errorf("%w: %w", codehost.ErrAuth, err)
+		case http.StatusUnprocessableEntity, http.StatusConflict, http.StatusMethodNotAllowed:
+			return fmt.Errorf("%w: %w", codehost.ErrRefused, err)
 		}
 	}
 	return err

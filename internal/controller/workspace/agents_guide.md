@@ -21,6 +21,8 @@ wrong and `errors` names the field.
 - Create, change, start, restart and delete the owner's apps and jobs, and
   run, pause and resume jobs, as long as the app or job holds no secret, API
   token or Nebi token.
+- Propose changes, from a branch, to apps someone else lists the owner as a
+  collaborator on (see "Change an app you collaborate on").
 - Not allowed (answers 403): reading or storing secrets, giving an app or job
   a secret or API access, sharing an app, anything on an app or job that
   already holds a secret (even a restart), and creating coding-agent apps.
@@ -230,6 +232,46 @@ environment, pulling an image). When `phase` is `Failed` or a step stays
 
 Fix it with the calls above, restart, and check again. To fix an app the
 person names, find it in `GET /api/workspaces` and do the same.
+
+## Change an app you collaborate on
+
+Another person's app that lists you as a collaborator (`via` is
+`collaborator` in `GET /api/shared`, with its `owner.id`) is changed on a
+branch of its repository, never in place. You cannot read its settings,
+secrets or files; its code is all you work on.
+
+1. Find what to clone (OWNER is the owner's `id`, NAME the app's `name`):
+
+   ```sh
+   javo-api "/api/workspaces/NAME/changes?owner=OWNER"   # .repository: url, ref, path, file; .items[]: changes so far
+   ```
+
+2. Clone it with the person's own Git access (their SSH key), make a branch
+   named after them and the change, commit and push:
+
+   ```sh
+   git clone git@github.com:<org>/<repo>.git && cd <repo>
+   git switch -c <their username>/<short-topic>
+   # change, run and test the code in .repository.path, then:
+   git add <the files you changed> && git commit -m "<what changed>" && git push -u origin HEAD
+   ```
+
+   A refused push means the person has no write access to the repository
+   on GitHub: tell them to ask the app's owner for it. Never push to the
+   branch the app runs from (`ref`), and never commit credentials.
+3. Propose it:
+
+   ```sh
+   javo-api POST "/api/workspaces/NAME/changes?owner=OWNER" '{"branch":"<branch>","title":"<title>","body":"<what and why>"}'
+   ```
+
+   Tapas opens the pull request. Poll the changes list until the change's
+   `state` is `Open`; then its `preview.url` is the preview, which runs as
+   the person, with no secrets and none of the owner's files. Give the
+   person that link and `pullURL`. `Failed` has the reason in `message`.
+4. To update the change, push more commits to the same branch: the preview
+   follows them. The owner merges it (or the person, if the owner lets
+   collaborators merge); the live app changes only then.
 
 ## Give a new app its card picture
 

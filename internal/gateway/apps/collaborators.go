@@ -76,6 +76,7 @@ func (s *sharing) registerCollaborators(api huma.API) {
 			"may also take people away and stop their merging. In the browser or with a personal token only.",
 		Errors: []int{http.StatusConflict, http.StatusUnprocessableEntity},
 	}), s.setCollaborators)
+	s.registerChanges(api)
 }
 
 // decided reads the app in names and asks authz whether the caller may do
@@ -86,8 +87,14 @@ func (s *sharing) decided(ctx context.Context, in *nameInput, act authz.Action) 
 	if err != nil {
 		return nil, err
 	}
+	t, err := s.template(ctx, app)
+	if err != nil {
+		return nil, err
+	}
 	p := authn.User(ctx)
-	d := authz.Decide(p, authz.RolesOf(p, s.roles), act, authz.Object{App: app})
+	// The template tells whether a refused caller may open the app, so
+	// whether they hear the reason or "not found".
+	d := authz.Decide(p, authz.RolesOf(p, s.roles), act, authz.Object{App: app, Template: t})
 	switch {
 	case d.Allowed:
 		return app, nil

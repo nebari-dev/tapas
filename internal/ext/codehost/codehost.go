@@ -38,6 +38,23 @@ type Host interface {
 	VerifyWebhook(r *http.Request, secret []byte) (event string, err error)
 }
 
+// NewPull is a pull request to open from the branch Head into the branch
+// Base of the same repository; an empty Base is the repository's default
+// branch.
+type NewPull struct {
+	Head, Base, Title, Body string
+}
+
+// PullOpener is a Host that opens pull requests, for the changes an app's
+// owner and collaborators propose from branches. token is the app's
+// repository token and is required: the host's own credential never writes.
+type PullOpener interface {
+	// OpenPull opens the pull request, or returns the one already open from
+	// Head, so asking twice opens one. A refusal of the request itself (no
+	// such branch, nothing to merge) wraps ErrRefused.
+	OpenPull(ctx context.Context, repoURL, token string, pr NewPull) (PullRequest, error)
+}
+
 // MaxPulls is the most pull requests one OpenPulls call reads.
 const MaxPulls = 100
 
@@ -48,6 +65,9 @@ var (
 	// ErrAuth says the host refused the token, or the token may not read the
 	// repository.
 	ErrAuth = errors.New("token not accepted")
+	// ErrRefused says the host refused a write as asked: its message says
+	// why (a branch that does not exist, nothing to merge).
+	ErrRefused = errors.New("refused by the code host")
 )
 
 // RateLimitError says the host refused for lack of request budget until

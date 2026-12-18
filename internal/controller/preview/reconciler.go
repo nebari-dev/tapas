@@ -100,11 +100,16 @@ func (r *Reconciler) sources(feed *dbsource.Feed) []loop.Source {
 		dbsource.Fan(feed.Subscribe(), "app_previews", func(_ context.Context, id string) ([]string, error) {
 			return []string{id}, nil
 		}),
+		// A change requested or moved on names its app.
+		dbsource.Fan(feed.Subscribe(), "app_changes", func(_ context.Context, id string) ([]string, error) {
+			return []string{id}, nil
+		}),
 	}
 }
 
-// allParents is the apps for the periodic resync: those with preview settings,
-// and those that still have a live preview whatever their settings now say, so
+// allParents is the apps for the periodic resync: those with preview settings
+// or collaborators (whose changes may wait for a pull request), and those
+// that still have a live preview whatever their settings now say, so
 // a switched-off or removed setting whose change event was lost still gets its
 // previews stopped.
 func (r *Reconciler) allParents(ctx context.Context) ([]string, error) {
@@ -119,7 +124,7 @@ func (r *Reconciler) allParents(ctx context.Context) ([]string, error) {
 		}
 	}
 	return dbsource.IDs(apps, func(a *model.App) string { return a.ID }, func(a *model.App) bool {
-		return a.ParentID == "" && (a.Source != nil && a.Source.Previews != nil || withLiveChild[a.ID])
+		return a.ParentID == "" && (a.Source != nil && (a.Source.Previews != nil || len(a.Collaborators) > 0) || withLiveChild[a.ID])
 	}), nil
 }
 
@@ -136,6 +141,12 @@ func (r *Reconciler) Reconcile(ctx context.Context, req reconcile.Request) (reco
 	}
 	if parent.ParentID != "" {
 		return reconcile.Result{}, nil
+	}
+	// Changes are opened whether or not the app has previews.
+	if parent.DeletedAt.IsZero() && parent.Source != nil {
+		if err := r.openChanges(ctx, &parent); err != nil {
+			return reconcile.Result{}, err
+		}
 	}
 	if !r.Enabled || !parent.DeletedAt.IsZero() || parent.Source == nil || parent.Source.Previews == nil || !parent.Source.Previews.Enabled {
 		return reconcile.Result{}, r.removeAll(ctx, &parent)
@@ -275,6 +286,14 @@ func (r *Reconciler) apply(ctx context.Context, parent *model.App, pulls []codeh
 	})
 
 	res := reconcile.Result{RequeueAfter: next}
+	authors, err := r.authors(ctx, parent)
+	if err != nil {
+		return reconcile.Result{}, err
+	}
+	kids, err := r.Store.Previews().Children(ctx, parent.ID)
+	if err != nil {
+		return reconcile.Result{}, err
+	}
 	wanted := map[int32]bool{}
 	items := make([]model.PreviewItem, 0, len(pulls))
 	for _, pr := range pulls {
@@ -287,7 +306,18 @@ func (r *Reconciler) apply(ctx context.Context, parent *model.App, pulls []codeh
 		default:
 			wanted[pr.Number] = true
 			child := Child(parent, pr)
+			if author, ok := authors[pr.Number]; ok {
+				AsCollaborator(&child, author)
+			}
 			item.App = child.Name
+			if replaced, err := r.replaceOtherOwner(ctx, kids, &child); err != nil {
+				return reconcile.Result{}, err
+			} else if replaced {
+				// Its row goes first; the next look makes the new one.
+				res.RequeueAfter = min(res.RequeueAfter, busyRetry)
+				items = append(items, item)
+				continue
+			}
 			_, err := r.Store.Previews().Put(ctx, &child)
 			var capped *store.LimitError
 			switch {
@@ -308,10 +338,6 @@ func (r *Reconciler) apply(ctx context.Context, parent *model.App, pulls []codeh
 		items = append(items, item)
 	}
 
-	kids, err := r.Store.Previews().Children(ctx, parent.ID)
-	if err != nil {
-		return reconcile.Result{}, err
-	}
 	for _, k := range kids {
 		if k.DeletedAt.IsZero() && !wanted[k.PullNumber] {
 			if err := r.Store.Previews().Remove(ctx, k.ID); err != nil && !errors.Is(err, store.ErrNotFound) {
@@ -320,6 +346,22 @@ func (r *Reconciler) apply(ctx context.Context, parent *model.App, pulls []codeh
 		}
 	}
 	return res, r.record(ctx, parent, model.PreviewSync{Items: items}, at)
+}
+
+// replaceOtherOwner marks deleted the live preview of child's pull request
+// when it runs as someone else (a pull request that became a
+// collaborator's change, or whose author stopped collaborating): an app
+// never changes owner, so the preview is made again. It reports whether it
+// did.
+func (r *Reconciler) replaceOtherOwner(ctx context.Context, kids []model.App, child *model.App) (bool, error) {
+	i := slices.IndexFunc(kids, func(k model.App) bool { return k.PullNumber == child.PullNumber && k.DeletedAt.IsZero() })
+	if i < 0 || kids[i].Owner == child.Owner {
+		return false, nil
+	}
+	if err := r.Store.Previews().Remove(ctx, kids[i].ID); err != nil && !errors.Is(err, store.ErrNotFound) {
+		return false, err
+	}
+	return true, nil
 }
 
 func (r *Reconciler) record(ctx context.Context, parent *model.App, sync model.PreviewSync, at time.Time) error {

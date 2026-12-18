@@ -95,6 +95,26 @@ type App struct {
 	TrustedUntil       dbtime.NullTime
 }
 
+type AppChange struct {
+	ID               string
+	AppID            string
+	Author           string
+	Branch           string
+	Title            string
+	Body             string
+	State            string
+	PullNumber       int64
+	HeadSha          string
+	Message          string
+	MergeRequestedBy string
+	MergeVia         string
+	MergeHead        string
+	MergedBy         string
+	MergeCommit      string
+	CreatedAt        dbtime.Time
+	UpdatedAt        dbtime.Time
+}
+
 type AppEnvironment struct {
 	AppID    string
 	Manifest string
