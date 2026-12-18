@@ -49,7 +49,8 @@ type auditRow struct {
 // (Jobs.RefuseRun; the call's connector.call row is the record) and its
 // forwarded call counts (Jobs.AddRunCall), and a person's model list
 // (PersonModels.Put and Delete), and the export of audit rows: its lease, the
-// rows it marks sent or sets aside (AuditExport.Lease, Sent and SetAside)
+// rows it marks sent or sets aside (AuditExport.Lease, Sent and SetAside),
+// the lease row the switch locks, and creates if absent, on Postgres,
 // and migration 00041's mark of every row from before it as not for export.
 // Sign-in and sign-out (ui session create and
 // delete), sign-out everywhere (Sessions.DeleteFor), gid allocation

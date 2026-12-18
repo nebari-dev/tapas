@@ -598,6 +598,18 @@ config:
   audit:
     page:
       enabled: false
+    # Audit export: one gateway replica at a time sends Tapas's audit
+    # events, oldest first, to the audit collector over OTLP/HTTP. Off, no
+    # loop runs and nothing is sent, but every event still waits in the
+    # database and is sent once export is turned on. Turning it on or off
+    # takes effect when the gateways restart, and is itself an audit event.
+    # url is the full address of Tapas's receiver on the audit collector,
+    # path included, such as http://<collector service>:<port>/v1/logs;
+    # with enabled true it must be http or https with a host and no user,
+    # password, query or fragment. No OTEL_* variable changes it.
+    export:
+      enabled: false
+      url: ""
   # Pictures on app cards: an app's owner (or a platform admin) uploads a PNG
   # or JPEG screenshot, shown on its card to everyone who may open the app.
   # Uploads are checked by their bytes, encoded again and shrunk, and stored

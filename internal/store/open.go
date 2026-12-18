@@ -75,7 +75,8 @@ type Store struct {
 	// a key; "" for SQLite, whose write transactions already hold the
 	// database's write lock from their first statement. It has two users:
 	// person locks (lockPerson) and the job-run refusal cap
-	// (internal/store/run_refusals.go).
+	// (internal/store/run_refusals.go). The export switch's lock
+	// (AuditExport.lockSwitch) also reads "" as SQLite.
 	personLockSQL string
 
 	// nowMillisSQL is the database's clock as Unix milliseconds, an SQL

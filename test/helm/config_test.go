@@ -121,6 +121,40 @@ func TestAuditPageValueReachesTheConfigFile(t *testing.T) {
 	}
 }
 
+// Audit export is off in a default install, and the values turn it on with
+// the receiver's address; the rendered file loads either way.
+func TestAuditExportValuesReachTheConfigFile(t *testing.T) {
+	t.Parallel()
+	const receiver = "http://audit-collector:4319/v1/logs"
+	for _, tc := range []struct {
+		name string
+		args []string
+		on   bool
+		url  string
+	}{
+		{"default", nil, false, ""},
+		{"turned on", []string{"--set", "config.audit.export.enabled=true", "--set", "config.audit.export.url=" + receiver}, true, receiver},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			out, err := render(t, tc.args...)
+			if err != nil {
+				t.Fatalf("render: %v\n%s", err, out)
+			}
+			path := filepath.Join(t.TempDir(), "config.yaml")
+			if err := os.WriteFile(path, []byte(platformConfigMap(t, out).Data["config.yaml"]), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			p, err := config.Load(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := p.Audit.Export; got.Enabled != tc.on || got.URL != tc.url {
+				t.Errorf("audit.export = %+v, want enabled %v, url %q", got, tc.on, tc.url)
+			}
+		})
+	}
+}
+
 // A config change must roll every Deployment that runs a component, and each
 // must read the file.
 func TestConfigIsMountedAndRollsTheDeployments(t *testing.T) {

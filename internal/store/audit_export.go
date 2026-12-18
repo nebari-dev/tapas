@@ -200,3 +200,75 @@ func (x *AuditExport) Stats(ctx context.Context) (audit.Stats, error) {
 	st.Refused = int(refused)
 	return st, nil
 }
+
+// The actions of the switch, and the setting they name.
+const (
+	actionExportEnabled  = "audit.export.enabled"
+	actionExportDisabled = "audit.export.disabled"
+	exportSetting        = "audit.export"
+)
+
+// Switch records that export is on or off, as on says, when that is not
+// what the newest row of the switch says; none says off. It reads that row
+// first outside any transaction and returns when nothing changed, so a
+// restart, and a default install that never turns export on, take no lock
+// and write nothing. Only a change takes the lock (lockSwitch) and reads
+// again inside the transaction before it writes, so of replicas that start
+// at once one writes the row. The row is the gateway's, about the setting
+// audit.export. It changes no other row: rows written while export was off
+// wait on their own and are sent once it is on.
+func (x *AuditExport) Switch(ctx context.Context, on bool) error {
+	switched, err := switchedOn(ctx, x.s.q)
+	if err != nil {
+		return fmt.Errorf("audit export switch: %w", err)
+	}
+	if switched == on {
+		return nil
+	}
+	action := actionExportDisabled
+	if on {
+		action = actionExportEnabled
+	}
+	err = x.s.mutateFirst(ctx, model.Actor{System: model.SystemGateway}, func(tx *sql.Tx) error { return x.lockSwitch(ctx, tx) }, func(q *sqlcgen.Queries) (effect, error) {
+		switched, err := switchedOn(ctx, q)
+		if err != nil || switched == on {
+			return effect{}, err
+		}
+		return effect{audit: &auditRow{action: action, kind: "settings", name: exportSetting}}, nil
+	})
+	if err != nil {
+		return fmt.Errorf("audit export switch: %w", err)
+	}
+	return nil
+}
+
+// switchedOn answers whether the newest row of the switch says export is
+// on; false when there is none.
+func switchedOn(ctx context.Context, q *sqlcgen.Queries) (bool, error) {
+	newest, err := q.AuditExportSwitchNewest(ctx)
+	if err != nil {
+		return false, err
+	}
+	return len(newest) > 0 && newest[0] == actionExportEnabled, nil
+}
+
+// lockSwitch takes the lease row's lock on tx until it commits or rolls
+// back, so two replicas changing the switch cannot both read its old state. On Postgres it
+// is an upsert that sets nothing anew: it creates the row as a refusal
+// would (an empty holder and until 0, which Lease takes as free) when it is
+// absent, and otherwise locks it without changing its holder, its end or
+// its refusals; a replica that inserts it at the same moment waits for the
+// other's commit, then locks the row. On SQLite it is no statement: the
+// write transaction took the database's write lock when it began
+// (_txlock=immediate, open.go).
+func (x *AuditExport) lockSwitch(ctx context.Context, tx *sql.Tx) error {
+	if x.s.personLockSQL == "" {
+		return nil
+	}
+	_, err := tx.ExecContext(ctx, "INSERT INTO audit_export_lease (name, holder, until, refused) VALUES ('"+leaseName+"', '', 0, 0)"+
+		" ON CONFLICT (name) DO UPDATE SET refused = audit_export_lease.refused")
+	if err != nil {
+		return fmt.Errorf("lock audit export switch: %w", err)
+	}
+	return nil
+}
