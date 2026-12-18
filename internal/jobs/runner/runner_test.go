@@ -332,6 +332,25 @@ func TestCommandEngineGetsParamsInTheEnvironment(t *testing.T) {
 	}
 }
 
+// Every engine's steps learn the run folder, where an agent step keeps its
+// session for the run's page to show.
+func TestStepsAreToldTheRunFolder(t *testing.T) {
+	h := newHarness(t)
+	h.write(t, "reports/sales.ipynb", "{}")
+	h.exec = func(int, []string, string, io.Writer) (int, error) { return 0, nil }
+	for _, s := range []runner.Spec{
+		{Definition: "d", Engine: "command", Command: []string{"echo"}},
+		{Definition: "d", Engine: "papermill", Source: "reports/sales.ipynb", Kernel: "python3"},
+	} {
+		h.calls = nil
+		runner.Run(t.Context(), h.cfg(t, "r"), s)
+		want := "JAVO_RUN_DIR=" + filepath.Join(h.home, "jobs", "d", "r")
+		if len(h.calls) == 0 || !slices.Contains(h.calls[0].env, want) {
+			t.Errorf("%s: no step got %s", s.Engine, want)
+		}
+	}
+}
+
 func TestDefaultExecRunsArgvWithoutAShell(t *testing.T) {
 	var out strings.Builder
 	code, err := runner.DefaultExec(t.Context(), []string{"sh", "-c", `echo "$0"; exit 3`, "a b;c"}, t.TempDir(), nil, &out)

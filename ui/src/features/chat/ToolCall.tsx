@@ -1,5 +1,5 @@
 import type { DynamicToolUIPart } from 'ai'
-import { FilePen, FileText, type LucideIcon, Search, SquareTerminal, Wrench } from 'lucide-react'
+import { CircleCheck, CircleX, Clock, Download, FilePen, FileText, type LucideIcon, Package, Play, Search, Server, SquareTerminal, Wrench } from 'lucide-react'
 import { type ReactNode, useState } from 'react'
 import { Link } from 'react-router'
 import type { Plan } from '../../api'
@@ -13,10 +13,39 @@ import { usePlan } from '../ai/ai'
 import { ApprovalCard } from '../approvals/ApprovalCard'
 import { useToast } from '../approvals/parts'
 import { languageOf } from '../files/fileKind'
-import { type GroupKind, STATE_SAID, STATE_SHOWN, type StepFile, type StepState, failedShown, fileMeta, groupTitle, stepCaption, stepFile, stepTitle } from './steps'
+import { type GroupKind, STAGE_TOOL, STATE_SAID, STATE_SHOWN, type StepFile, type StepState, failedShown, fileMeta, groupTitle, stepCaption, stepFile, stepTitle } from './steps'
 
 /** The icon of each of pi's own tools, before its step's title. */
 const TOOL_ICONS: Record<string, LucideIcon> = { read: FileText, write: FilePen, edit: FilePen, bash: SquareTerminal, grep: Search, find: Search, ls: Search }
+
+/** The icon of each stage of a workflow run (STAGE_TOOL). */
+const STAGE_ICONS: Record<string, LucideIcon> = {
+  queued: Clock,
+  waiting: Clock,
+  starting: Server,
+  pulling: Download,
+  installing: Package,
+  running: Play,
+  finished: CircleCheck,
+  failed: CircleX,
+  stopped: CircleX,
+}
+
+/** The icon before a step's title that is not a connector's call. */
+function iconOf(part: DynamicToolUIPart): LucideIcon {
+  if (part.toolName === STAGE_TOOL) return STAGE_ICONS[(part.input as { stage?: string } | undefined)?.stage ?? ''] ?? Server
+  return TOOL_ICONS[part.toolName] ?? Wrench
+}
+
+/**
+ * What a step of a workflow run says after its title: how long a stage
+ * took, or what a connector call asked (features/jobs/runMessage.ts puts
+ * it in the part's metadata). Undefined for a chat's step.
+ */
+export function noteOf(p: DynamicToolUIPart): string | undefined {
+  const note = (p.toolMetadata as { run?: { note?: unknown } } | undefined)?.run?.note
+  return typeof note === 'string' && note ? note : undefined
+}
 
 /** The icon of a group of steps of one kind. */
 const GROUP_ICONS: Record<GroupKind, LucideIcon> = { read: FileText, write: FilePen, edit: FilePen, run: SquareTerminal, look: Search }
@@ -66,11 +95,21 @@ export function toolOf(name: string): { tapas: boolean; connector?: string; tool
 
 /**
  * Whether a tool call is held open now for the person's decision: Tapas has
- * said which change it waits on (a preliminary output), and its own result
- * comes once the person decides. Pi waits for it.
+ * said which change it waits on (a preliminary output marked as an
+ * approval), and its own result comes once the person decides. Pi waits
+ * for it.
  */
 export function waits(p: DynamicToolUIPart): boolean {
-  return p.state === 'output-available' && p.preliminary === true
+  return p.state === 'output-available' && p.preliminary === true && markOf(p)?.kind === 'approval'
+}
+
+/**
+ * Whether a tool still runs and has said something so far: a preliminary
+ * output that is not a held call's (a workflow run's command, with its
+ * output so far).
+ */
+export function streamsOutput(p: DynamicToolUIPart): boolean {
+  return p.state === 'output-available' && p.preliminary === true && !waits(p)
 }
 
 /** A tool's name in words, without its service's name in front: notion-create-pages in notion is "Create pages". */
@@ -111,16 +150,21 @@ export function followUpOf(p: Plan, tool: string, service: string): string | und
   }
 }
 
-/** A tool call's result as pi gave it to the model: its text blocks, else the whole value. */
-export function outputOf(p: DynamicToolUIPart): unknown {
-  // A held call's output so far is only the plan it waits on, which the card shows.
-  if (p.state !== 'output-available' || p.preliminary) return undefined
-  const content = (p.output as { content?: { type?: string; text?: string }[] } | undefined)?.content
+/** A tool's output as pi gives it: its text blocks, else the whole value. */
+function textOf(output: unknown): unknown {
+  const content = (output as { content?: { type?: string; text?: string }[] } | undefined)?.content
   if (Array.isArray(content)) {
     const text = content.flatMap((c) => (c.type === 'text' && c.text ? [c.text] : [])).join('\n')
     if (text) return text
   }
-  return p.output
+  return output
+}
+
+/** A tool call's result as pi gave it to the model: its text blocks, else the whole value. */
+export function outputOf(p: DynamicToolUIPart): unknown {
+  // A held call's output so far is only the plan it waits on, which the card shows.
+  if (p.state !== 'output-available' || p.preliminary) return undefined
+  return textOf(p.output)
 }
 
 /** What a tool call is and where it stands: its service, its mark, and the plan a held change waits on. */
@@ -162,14 +206,16 @@ export function useToolLive(part: DynamicToolUIPart | undefined): Live | undefin
   return {
     key: part.toolCallId,
     title: titleOf(part, t, service, true),
-    caption: t.tapas ? [reads, service ?? 'Tapas'].filter(Boolean).join(' · ') : stepCaption(part.toolName),
+    caption: t.tapas ? [reads, service ?? 'Tapas'].filter(Boolean).join(' · ') : stepCaption(part.toolName, part.input),
     ...liveOf(part, file),
   }
 }
 
-/** What a running call writes, for the live box: the file's text, the command, else its input. */
+/** What a running call writes, for the live box: the file's text, what it printed so far, the command, else its input. */
 function liveOf(part: DynamicToolUIPart, file: StepFile | undefined): { text: string; language: string } {
   if (file) return { text: file.contents, language: languageOf(file.name) }
+  if (streamsOutput(part)) return { text: String(textOf(part.output) ?? ''), language: 'text' }
+  if (part.toolName === STAGE_TOOL) return { text: '', language: 'text' }
   const command = (part.input as { command?: unknown } | undefined)?.command
   if (part.toolName === 'bash' && typeof command === 'string') return { text: command, language: 'shell' }
   return { text: part.input === undefined ? '' : JSON.stringify(part.input, null, 2), language: 'json' }
@@ -198,6 +244,7 @@ export function ToolStep({ part }: { part: DynamicToolUIPart }) {
 
   const title = titleOf(part, t, service, unfinished)
   const reads = mode && (mode === 'write' ? 'Writes' : 'Reads')
+  const note = noteOf(part)
   const output = outputOf(part)
   const file = t.tapas ? undefined : stepFile(part.toolName, part.input, output)
   const error = part.state === 'output-error' ? part.errorText : undefined
@@ -210,8 +257,15 @@ export function ToolStep({ part }: { part: DynamicToolUIPart }) {
         said={STATE_SAID[state]}
         shown={STATE_SHOWN[state]}
         tone={state === 'failed' ? 'error' : state === 'stopped' || state === 'declined' ? 'quiet' : 'warn'}
-        icon={conn ? <StepIcon><ConnectorLogo catalogId={conn.catalogId} inline /></StepIcon> : <StepIcon icon={TOOL_ICONS[part.toolName] ?? Wrench} />}
-        extra={reads && <span className="work-step-mode">{reads}</span>}
+        icon={conn ? <StepIcon><ConnectorLogo catalogId={conn.catalogId} inline /></StepIcon> : <StepIcon icon={iconOf(part)} />}
+        extra={
+          (reads || note) && (
+            <>
+              {reads && <span className="work-step-mode">{reads}</span>}
+              {note && <span className="work-step-note">{note}</span>}
+            </>
+          )
+        }
       />
       <StepContent>
         {file ? (
@@ -220,7 +274,7 @@ export function ToolStep({ part }: { part: DynamicToolUIPart }) {
           </div>
         ) : (
           <>
-            {part.toolName === 'bash' && typeof command === 'string' ? (
+            {part.toolName === STAGE_TOOL ? null : part.toolName === 'bash' && typeof command === 'string' ? (
               <ToolInput input={part.input} label="Command" code={{ text: command, language: 'shell' }} />
             ) : (
               <ToolInput input={part.input} />

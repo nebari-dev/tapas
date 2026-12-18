@@ -6,7 +6,7 @@ import { Step, StepContent, StepHeader, StepLive, StepLiveSlot } from '@/compone
 import { Work, WorkContent, WorkHeader } from '@/components/ai-elements/work'
 import { HubMark, type MarkState } from '@/components/HubMark'
 import { type GroupKind, STATE_SAID, WAITING, WORKING, groupKind, thinkingTitle, thinkingTopic, workSummary, workedFor } from './steps'
-import { type Live, StepGroup, StepIcon, ToolStep, useToolLive, waits } from './ToolCall'
+import { type Live, StepGroup, StepIcon, ToolStep, streamsOutput, useToolLive, waits } from './ToolCall'
 
 /** A part of a reply that is work behind it: pi's reasoning, or a tool call. */
 export type StepPart = ReasoningUIPart | DynamicToolUIPart
@@ -18,10 +18,10 @@ export function isStep(p: { type: string }): p is StepPart {
 /** What a reply's block holds: its steps, and what pi said to the person between them. */
 export type WorkPart = StepPart | TextUIPart
 
-/** Whether pi works on this step now: its reasoning streams, or its call has no result yet. */
+/** Whether pi works on this step now: its reasoning streams, or its call has no result yet or streams its output so far. */
 function runs(p: WorkPart, streaming: boolean): boolean {
   if (!streaming || p.type === 'text') return false
-  return p.type === 'reasoning' ? p.state === 'streaming' : p.state === 'input-streaming' || p.state === 'input-available'
+  return p.type === 'reasoning' ? p.state === 'streaming' : p.state === 'input-streaming' || p.state === 'input-available' || streamsOutput(p)
 }
 
 /** All of pi's reasoning in a block, once thought, as one line that opens to the text, in the order pi thought it. */
@@ -191,10 +191,16 @@ export function WorkSteps({
   said: spoke = false,
   links,
   say,
+  took: ran,
+  open: opened = false,
 }: {
   id: string
   parts: WorkPart[]
   streaming: boolean
+  /** How long the work took, when it is known otherwise than by watching it (a workflow run's times): the header says so. */
+  took?: number
+  /** The block starts open, as a workflow run's does: its steps are what the person came to see. */
+  open?: boolean
   /** Pi writes the reply's text now: the work is over, though the reply still streams. */
   answering?: boolean
   /** The block is the conversation's newest: no message or block came after it. */
@@ -227,13 +233,13 @@ export function WorkSteps({
     took.current = Date.now() - began.current
     began.current = undefined
   }
-  const summary = took.current !== undefined ? workedFor(took.current) : workSummary(parts.filter(isStep).map((p) => (p.type === 'reasoning' ? undefined : p.toolName)))
+  const summary = ran !== undefined ? workedFor(ran) : took.current !== undefined ? workedFor(took.current) : workSummary(parts.filter(isStep).map((p) => (p.type === 'reasoning' ? undefined : p.toolName)))
   const headless = streaming && spoke
   const rows = rowsOf(done)
   // The last thing pi said in the block has the ring while pi works.
   const lastSaid = headless && mark ? [...rows].reverse().find((row) => 'part' in row && row.part.type === 'text')?.key : undefined
   return (
-    <Work open={picked ?? (streaming || (watched.current && newest))} onOpenChange={setPicked} data-working={streaming || undefined}>
+    <Work open={picked ?? (streaming || opened || (watched.current && newest))} onOpenChange={setPicked} data-working={streaming || undefined}>
       {!headless && <WorkHeader working={streaming} workingText={waiting ? WAITING : WORKING} summary={summary} mark={mark} />}
       <WorkContent>
         {rows.map((row) => {

@@ -6689,6 +6689,25 @@
         ],
         "type": "object"
       },
+      "RunAgent": {
+        "additionalProperties": false,
+        "properties": {
+          "messages": {
+            "description": "Each pi session saved in the run folder's agent folder, in the order of their files, as the chat shows a conversation; empty for a run with none",
+            "items": {
+              "$ref": "#/components/schemas/RunMessage"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "messages"
+        ],
+        "type": "object"
+      },
       "RunCallView": {
         "additionalProperties": false,
         "properties": {
@@ -6730,6 +6749,38 @@
           "outcome",
           "rule",
           "asked"
+        ],
+        "type": "object"
+      },
+      "RunMessage": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "parts": {
+            "description": "The AI SDK's message parts: text, reasoning, step-start and dynamic-tool, as the chat's history has them; untrusted text",
+            "items": {
+              "additionalProperties": {},
+              "type": "object"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "role": {
+            "enum": [
+              "user",
+              "assistant"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "role",
+          "parts"
         ],
         "type": "object"
       },
@@ -17795,6 +17846,99 @@
           }
         },
         "summary": "What a run did so far: each step with its time, and what it waits on now",
+        "tags": [
+          "jobs"
+        ]
+      }
+    },
+    "/api/jobs/{name}/runs/{run}/agent": {
+      "get": {
+        "description": "An agent step that saves its pi session in the run folder's agent folder (pi --session-dir \"$JAVO_RUN_DIR/agent\") is shown here, read again while the run goes.",
+        "operationId": "getJobRunAgent",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "maxLength": 63,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Identity name of the job's owner; default the caller",
+            "explode": false,
+            "in": "query",
+            "name": "owner",
+            "schema": {
+              "description": "Identity name of the job's owner; default the caller",
+              "maxLength": 253,
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "run",
+            "required": true,
+            "schema": {
+              "maxLength": 253,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RunAgent"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "What a run's agent steps said and did, as the chat shows a conversation",
         "tags": [
           "jobs"
         ]

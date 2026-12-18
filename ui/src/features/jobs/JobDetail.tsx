@@ -1,5 +1,5 @@
 import { CircleStop, Pause, Pencil, Play, RotateCcw, ScrollText, Trash2, Unplug } from 'lucide-react'
-import { useId, useRef, useState } from 'react'
+import { lazy, Suspense, useId, useRef, useState } from 'react'
 import { Link, useLocation, useNavigate, useParams } from 'react-router'
 import type { JobConnectorsView, JobDetail as JobDetailData, RunView } from '../../api'
 import { Banner } from '../../components/Banner'
@@ -21,15 +21,17 @@ import { useMe } from '../../lib/queries'
 import { choiceOf, SizeSetting } from '../sizes/SizeSetting'
 import { openFileUrl } from '../../lib/files'
 import { problemText } from '../../lib/http'
-import { cronText, duration, engineKind, outcomeLabel, outcomeStatus, when, whenUtc } from './format'
+import { cronText, duration, engineKind, outcomeLabel, outcomeStatus, runPath, when, whenUtc } from './format'
+import { useRunNow } from './firstRun'
 import { NextRun } from './JobsList'
-import { isRunning, useDeleteJob, useEngines, useJob, useJobActions, useRemoveJobConnectors, useRunJob, useSetJobEnv, useSetJobSize } from './queries'
-import { RunLog } from './RunLog'
+import { isRunning, useDeleteJob, useEngines, useJob, useJobActions, useRemoveJobConnectors, useSetJobEnv, useSetJobSize } from './queries'
 import type { SizeChoice } from '../../lib/sizes'
 import { InstalledFrom } from '../workflows/InstalledFrom'
 import { PublishJob } from '../workflows/PublishJob'
 
 const basename = (p: string) => p.split('/').pop() ?? p
+// A run is drawn with the chat's reply parts: their own chunk, loaded when a run is opened.
+const RunView = lazy(() => import('./RunView').then((m) => ({ default: m.RunView })))
 // Engines whose HTML output is the executed notebook.
 const NOTEBOOK_ENGINES = ['papermill', 'marimo']
 // Problems whose fix is another size: their card offers Change size.
@@ -73,7 +75,7 @@ function RunRow({ job, run, logOpen, onLog }: { job: JobDetailData; run: RunView
               </Button>
             )}
             <Button size="sm" icon={ScrollText} className="log-toggle" aria-expanded={logOpen} aria-controls={logOpen ? logId : undefined} onClick={onLog}>
-              <span className="atable-act-label">Log</span>
+              <span className="atable-act-label">Details</span>
             </Button>
           </span>
           {cancel.isError && <span className="errmsg block">{problemText(cancel.error)}</span>}
@@ -82,7 +84,12 @@ function RunRow({ job, run, logOpen, onLog }: { job: JobDetailData; run: RunView
       {logOpen && (
         <tr className="run-log-row" id={logId}>
           <td colSpan={5}>
-            <RunLog job={job.name} run={run.id} running={running} />
+            <Suspense fallback={<p className="muted">Loading the run</p>}>
+              <RunView job={job} run={run.id} />
+            </Suspense>
+            <Link className="small" to={runPath(job.name, run.id)}>
+              Open this run on its own page
+            </Link>
           </td>
         </tr>
       )}
@@ -269,7 +276,7 @@ export function JobDetail() {
   const { name = '' } = useParams()
   const q = useJob(name)
   const { setPaused } = useJobActions(name)
-  const run = useRunJob()
+  const run = useRunNow()
   const startError = (useLocation().state as JobPageState | null)?.runError
   const [openLog, setOpenLog] = useState<string | null>(null)
   // The run whose log opened by itself while it went; it stays open once the run ends.
@@ -327,7 +334,7 @@ export function JobDetail() {
         </div>
         <div className="actions-col">
           <div className="actions">
-            <Button variant="primary" icon={Play} disabled={run.isPending} onClick={() => run.mutate({ name })}>
+            <Button variant="primary" icon={Play} disabled={run.isPending} onClick={() => run.start(name)}>
               Run now
             </Button>
             {job.schedule && (
@@ -413,7 +420,7 @@ export function JobDetail() {
                       size="sm"
                       icon={RotateCcw}
                       disabled={run.isPending || inputsLost}
-                      onClick={() => run.mutate({ name, parameters: last?.parameters })}
+                      onClick={() => run.start(name, { parameters: last?.parameters })}
                     >
                       Re-run with same inputs
                     </Button>

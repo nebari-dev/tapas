@@ -2703,6 +2703,13 @@ export type RunActivity = {
     waitingOn?: string;
 };
 
+export type RunAgent = {
+    /**
+     * Each pi session saved in the run folder's agent folder, in the order of their files, as the chat shows a conversation; empty for a run with none
+     */
+    messages: Array<RunMessage> | null;
+};
+
 export type RunCallView = {
     /**
      * False for a call Tapas refused
@@ -2728,6 +2735,17 @@ export type RunCallView = {
      * The call's full name, <connector>__<tool>, as the run called it
      */
     tool: string;
+};
+
+export type RunMessage = {
+    id: string;
+    /**
+     * The AI SDK's message parts: text, reasoning, step-start and dynamic-tool, as the chat's history has them; untrusted text
+     */
+    parts: Array<{
+        [key: string]: unknown;
+    }> | null;
+    role: 'user' | 'assistant';
 };
 
 export type RunNowInputBody = {
@@ -8398,6 +8416,51 @@ export type GetJobRunActivityResponses = {
 };
 
 export type GetJobRunActivityResponse = GetJobRunActivityResponses[keyof GetJobRunActivityResponses];
+
+export type GetJobRunAgentData = {
+    body?: never;
+    path: {
+        name: string;
+        run: string;
+    };
+    query?: {
+        /**
+         * Identity name of the job's owner; default the caller
+         */
+        owner?: string;
+    };
+    url: '/api/jobs/{name}/runs/{run}/agent';
+};
+
+export type GetJobRunAgentErrors = {
+    /**
+     * Unauthorized
+     */
+    401: ErrorModel;
+    /**
+     * Not Found
+     */
+    404: ErrorModel;
+    /**
+     * Unprocessable Entity
+     */
+    422: ErrorModel;
+    /**
+     * Internal Server Error
+     */
+    500: ErrorModel;
+};
+
+export type GetJobRunAgentError = GetJobRunAgentErrors[keyof GetJobRunAgentErrors];
+
+export type GetJobRunAgentResponses = {
+    /**
+     * OK
+     */
+    200: RunAgent;
+};
+
+export type GetJobRunAgentResponse = GetJobRunAgentResponses[keyof GetJobRunAgentResponses];
 
 export type CancelJobRunData = {
     body?: never;

@@ -209,7 +209,7 @@ describe('Palette', () => {
     expect(screen.getByRole('dialog')).toBeTruthy()
   })
 
-  it('finds the user\'s jobs; Enter opens one and Run now runs it', async () => {
+  it('finds the user\'s jobs; Enter opens one and Run now runs it and opens the run', async () => {
     const calls = api({ 'POST /api/jobs/weekly-report/run': { status: 201, body: { id: 'run-1', outcome: 'Running' } } })
     renderApp('/templates')
     let dialog = await search('weekly')
@@ -218,7 +218,7 @@ describe('Palette', () => {
     await userEvent.keyboard('{Tab}')
     await userEvent.type(within(dialog).getByRole('combobox'), 'run{Enter}')
     await waitFor(() => expect(calls.count('POST', '/api/jobs/weekly-report/run')).toBe(1))
-    await waitFor(() => expect(location()).toBe('/jobs/weekly-report'))
+    await waitFor(() => expect(location()).toBe('/jobs/weekly-report/runs/run-1'))
 
     dialog = await search('new job')
     await waitFor(() => expect(within(dialog).getAllByRole('option')[0].textContent).toBe('New job'))

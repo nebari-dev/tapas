@@ -13,6 +13,7 @@ import (
 	apitypes "k8s.io/apimachinery/pkg/types"
 
 	"github.com/nebari-dev/javo/internal/executor/kube"
+	"github.com/nebari-dev/javo/internal/files"
 	"github.com/nebari-dev/javo/internal/gateway/apitest"
 	"github.com/nebari-dev/javo/internal/gateway/gatewaytest"
 	jobsapi "github.com/nebari-dev/javo/internal/gateway/jobs"
@@ -287,5 +288,53 @@ finished 163..- Finished in 2m 43s
 	if refused == nil || refused.Allowed || refused.Rule != "The call to google-gmail__send_message was not made: mail goes only to the job's owner." ||
 		refused.Outcome != "denied_job_policy" || !calls["161"].Problem || refused.Asked[1].Value != "<script>x</script>" {
 		t.Errorf("refused = %+v, problem %v", refused, calls["161"].Problem)
+	}
+}
+
+// agentSession is a pi session an agent step of the run saved: it ran one
+// command and answered.
+const agentSession = `{"type":"session","version":3,"id":"s-1","timestamp":"2026-12-14T07:01:57.000Z","cwd":"/home/user"}
+{"type":"message","id":"m1","message":{"role":"user","content":"Summarise my open pull requests","timestamp":1797231717000}}
+{"type":"message","id":"m2","message":{"role":"assistant","content":[{"type":"thinking","thinking":"**Listing PRs**"},{"type":"toolCall","id":"t1","name":"bash","arguments":{"command":"gh pr list"}}],"model":"m-1","stopReason":"toolUse","timestamp":1797231718000}}
+{"type":"message","id":"m3","message":{"role":"toolResult","toolCallId":"t1","toolName":"bash","content":[{"type":"text","text":"#12 Fix the docs"}],"isError":false,"timestamp":1797231719000}}
+{"type":"message","id":"m4","message":{"role":"assistant","content":[{"type":"text","text":"You have one open pull request: #12."}],"model":"m-1","stopReason":"stop","timestamp":1797231720000}}
+`
+
+func TestAnAgentStepsSessionIsTheRunsConversationAsTheChatShowsIt(t *testing.T) {
+	t.Parallel()
+	home := &apitest.StubFilesLister{Entries: []files.Entry{{Name: "2026-12-14T07-01-57-000Z_s-1.jsonl", Size: int64(len(agentSession))}, {Name: "notes.txt"}}, Content: agentSession}
+	f := apitest.JobFixture(t, apitest.Options{Files: home}, morningPRSummary(model.RunOutcomeSucceeded))
+	run := f.RunsOf(apitest.AliceID, "morning-pr-summary")[0]
+
+	w := f.Do("GET", "/api/jobs/morning-pr-summary/runs/"+run.ID+"/agent", "", f.Session(apitest.AliceID))
+	if w.Code != http.StatusOK {
+		t.Fatalf("status %d: %s", w.Code, w.Body)
+	}
+	got := apitest.Decode[jobsapi.RunAgent](t, w)
+	if len(got.Messages) != 2 || got.Messages[0].Role != "user" || got.Messages[1].Role != "assistant" {
+		t.Fatalf("messages = %+v", got.Messages)
+	}
+	var kinds []string
+	for _, p := range got.Messages[1].Parts {
+		kinds = append(kinds, fmt.Sprint(p["type"], ":", p["toolName"], p["state"]))
+	}
+	if want := "[step-start:<nil> <nil> reasoning:<nil>done dynamic-tool:bashoutput-available step-start:<nil> <nil> text:<nil>done]"; fmt.Sprint(kinds) != want {
+		t.Errorf("parts = %s, want %s", kinds, want)
+	}
+	if want := []string{apitest.AliceID + ":jobs/morning-pr-summary/morning-pr-summary-7/agent/2026-12-14T07-01-57-000Z_s-1.jsonl"}; fmt.Sprint(home.Opened) != fmt.Sprint(want) {
+		t.Errorf("opened %v, want only the session %v", home.Opened, want)
+	}
+	if w := f.Do("GET", "/api/jobs/morning-pr-summary/runs/"+run.ID+"/agent", "", f.Session(apitest.BobID)); w.Code != http.StatusNotFound {
+		t.Errorf("bob reads alice's run's agent: %d", w.Code)
+	}
+}
+
+func TestARunWithNoAgentSessionHasNoMessages(t *testing.T) {
+	t.Parallel()
+	f := apitest.JobFixture(t, apitest.Options{Files: &apitest.StubFilesLister{Err: files.ErrNotFound}}, morningPRSummary(model.RunOutcomeRunning))
+	run := f.RunsOf(apitest.AliceID, "morning-pr-summary")[0]
+	w := f.Do("GET", "/api/jobs/morning-pr-summary/runs/"+run.ID+"/agent", "", f.Session(apitest.AliceID))
+	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"messages":[]`) {
+		t.Errorf("status %d: %s", w.Code, w.Body)
 	}
 }
