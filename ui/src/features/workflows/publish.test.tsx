@@ -75,7 +75,7 @@ describe('Publishing a workflow', () => {
     open()
     renderApp('/jobs/weekly-report')
     const d = await dialog()
-    const summary = await within(d).findByText(`${preview.files.length} files go out`)
+    const summary = await within(d).findByText(`Publishing reports (${preview.files.length} files)`)
     const files = summary.closest('details') as HTMLDetailsElement
     expect(files.open).toBe(false)
     await userEvent.click(summary)
@@ -172,56 +172,61 @@ describe('Publishing a workflow', () => {
     expect(await within(d).findByText('Nothing changed since version 2.')).toBeTruthy()
   })
 
-  it('proposes the folder of the script a command job runs, shows the files Tapas writes from the job, and publishes that folder', async () => {
+  // The owner's job on PowerShift: everything the dialog needs, the job already says.
+  it('shows the job\'s folder and its files in one line, asks nothing the job answers, and publishes at once', async () => {
     const api = open({
       'GET /api/jobs/weekly-report/publish-preview': { body: commandPreview },
       'POST /api/jobs/weekly-report/publish': { status: 201, body: { workflow: { ...workflow, name: 'morning-pr-summary', latest: 1 }, version: { ...versions[1], version: 1 } } },
     })
     renderApp('/jobs/weekly-report')
     const d = await dialog()
-    await waitFor(() => expect((within(d).getByLabelText('Folder') as HTMLInputElement).value).toBe('samples/chat/pr-summary'))
-    expect(within(d).getByText(/runs samples\/chat\/pr-summary\/run\.py/)).toBeTruthy()
-    const files = within(d).getByRole('list', { name: 'Files that go out' })
-    const made = within(files).getAllByText('written by Tapas from the job')
-    expect(made).toHaveLength(4)
-    expect(within(d).getByText(/Your folder is not changed/)).toBeTruthy()
+    const summary = await within(d).findByText('Publishing samples/chat/pr-summary (6 files)')
+    expect(within(d).queryByLabelText('Folder')).toBeNull()
+    expect(within(d).queryByRole('button', { name: 'Read the folder' })).toBeNull()
+    expect(within(d).getByRole('button', { name: 'Change' })).toBeTruthy()
+    expect(publishButton(d).disabled).toBe(false)
+    const files = summary.closest('details') as HTMLDetailsElement
+    expect(within(files).getAllByText('written from the job')).toHaveLength(4)
     await userEvent.click(within(files).getByText('workflow.yaml'))
     expect(within(files).getByText(/cron: 0 8 \* \* 1-5/)).toBeTruthy()
+    expect(d.textContent).not.toMatch(/Tapas/)
     await userEvent.click(publishButton(d))
     expect(await screen.findByText('Published as version 1.')).toBeTruthy()
     expect(sent(api)).toEqual({ description: 'Morning PR summary', plan: 'plan-2', folder: 'samples/chat/pr-summary' })
   })
 
-  it('when no script is found, offers the folder right there, reads the one given and publishes it', async () => {
+  it('when no script is found, offers the folder picker next to Publish and publishes the folder chosen', async () => {
     const api = open({
       'GET /api/jobs/weekly-report/publish-preview': [
-        { status: 422, body: { title: 'Tapas found no script of this job in a folder of your home. Choose the folder to publish.' } },
+        { status: 422, body: { title: 'No script of this job was found in a folder of your home. Choose the folder to publish.' } },
         { body: commandPreview },
       ],
+      'GET /api/files': { body: { path: '', entries: [{ name: 'samples', kind: 'folder', size: 0, modified: '2026-10-30T10:00:00Z' }], count: 1, truncated: false, stale: false, ageSeconds: 0 } },
     })
     renderApp('/jobs/weekly-report')
     const d = await dialog()
-    expect(await within(d).findByText('Tapas found no script of this job in a folder of your home. Choose the folder to publish.')).toBeTruthy()
+    expect(await within(d).findByText(/No script of this job was found/)).toBeTruthy()
     expect(publishButton(d).disabled).toBe(true)
-    // The fix is offered next to the reason: the picker, and the folder field.
-    expect(within(d).getByRole('button', { name: 'Choose a folder' })).toBeTruthy()
-    await userEvent.type(within(d).getByLabelText('Folder'), 'samples/chat/pr-summary')
-    await userEvent.click(within(d).getByRole('button', { name: 'Read the folder' }))
-    await waitFor(() => expect(publishButton(d).disabled).toBe(false))
+    await userEvent.click(within(d).getByRole('button', { name: 'Choose a folder' }))
+    const picker = await screen.findByRole('dialog', { name: 'Choose a folder' })
+    await userEvent.click(await within(picker).findByRole('treeitem', { name: /samples/ }))
+    await userEvent.click(within(picker).getByRole('button', { name: /^Choose/ }))
+    const back = await screen.findByRole('alertdialog', { name: `Publish ${weeklyDetail.displayName}?` })
+    await waitFor(() => expect(publishButton(back).disabled).toBe(false))
     expect(api.calls.filter((c) => c.path.startsWith('/api/jobs/weekly-report/publish-preview')).map((c) => c.path)).toEqual([
       '/api/jobs/weekly-report/publish-preview',
-      '/api/jobs/weekly-report/publish-preview?folder=samples%2Fchat%2Fpr-summary',
+      '/api/jobs/weekly-report/publish-preview?folder=samples',
     ])
   })
 
-  it('opens the folder picker from the dialog and comes back to it', async () => {
-    open({ 'GET /api/jobs/weekly-report/publish-preview': { status: 422, body: { title: 'Choose the folder to publish.' } } })
+  it('opens the folder picker from Change and comes back to the dialog', async () => {
+    open({ 'GET /api/jobs/weekly-report/publish-preview': { body: commandPreview } })
     renderApp('/jobs/weekly-report')
     const d = await dialog()
-    await userEvent.click(await within(d).findByRole('button', { name: 'Choose a folder' }))
+    await userEvent.click(await within(d).findByRole('button', { name: 'Change' }))
     expect(await screen.findByRole('dialog', { name: 'Choose a folder' })).toBeTruthy()
     await userEvent.keyboard('{Escape}')
-    expect(await screen.findByRole('alertdialog', { name: `Publish ${weeklyDetail.displayName}?` })).toBeTruthy()
+    expect(await screen.findByText('Publishing samples/chat/pr-summary (6 files)')).toBeTruthy()
   })
 
   it('refuses to publish a value of the owner\'s secrets, saying which file and secret, and warns of words that look like credentials', async () => {
@@ -243,7 +248,7 @@ describe('Publishing a workflow', () => {
     renderApp('/jobs/weekly-report')
     const d = await dialog()
     expect((await within(d).findByRole('list', { name: 'Looks like a credential' })).textContent).toContain('GitHub token (ghp_...)')
-    expect(within(d).getByText(/could not check every one of your secrets/)).toBeTruthy()
+    expect(within(d).getByText(/Not every one of your secrets could be checked/)).toBeTruthy()
     expect(publishButton(d).disabled).toBe(false)
   })
 

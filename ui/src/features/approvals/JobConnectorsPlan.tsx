@@ -124,11 +124,11 @@ export function ConnectorGrant({ calls, rules, examples }: { calls: GrantCall[];
         </ul>
       </section>
       <section className="jc-part">
-        <h3>Rules Tapas enforces</h3>
+        <h3>Rules enforced on these calls</h3>
         {rules.length === 0 ? (
           <p className="muted">No rules. The job only reads.</p>
         ) : (
-          <ul className="jc-rules" aria-label="Rules Tapas enforces">
+          <ul className="jc-rules" aria-label="Rules enforced on these calls">
             {rules.map((r) => (
               <li key={r.title}>
                 <b>{visibleText(r.title)}</b>
@@ -141,7 +141,7 @@ export function ConnectorGrant({ calls, rules, examples }: { calls: GrantCall[];
       {examples.length > 0 && (
         <section className="jc-part">
           <h3>Examples</h3>
-          <p className="muted">Calls Tapas made up to show what the rules decide.</p>
+          <p className="muted">Example calls, made up to show what the rules decide.</p>
           <div className="jc-examples">
             <Examples title="Allowed" tone="ok" items={allowed} />
             <Examples title="Denied" tone="err" items={denied} />

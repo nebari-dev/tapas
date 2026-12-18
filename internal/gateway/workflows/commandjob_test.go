@@ -2,6 +2,7 @@ package workflows_test
 
 import (
 	"fmt"
+	"io"
 	"net/http"
 	"net/url"
 	"strings"
@@ -197,5 +198,75 @@ func TestChoosingTheFolderOfACommandJob(t *testing.T) {
 	}
 	if w := f.Do("GET", "/api/jobs/morning-pr-summary/publish-preview?folder="+url.QueryEscape("../bob"), "", alice); w.Code != http.StatusUnprocessableEntity {
 		t.Fatalf("a folder outside the home: %d %s", w.Code, w.Body)
+	}
+}
+
+// The owner's case on PowerShift: the script's folder has its own
+// pixi.toml and pixi.lock, with tasks but none that runs the job's
+// command, and no workflow.yaml. The published copy gets the task merged
+// into its pixi.toml (a name the folder does not use) and a workflow.yaml
+// that runs it; the person's own pixi.toml is left as it is, and nothing
+// asks them to edit a file.
+func TestPublishingACommandJobWhosePixiTomlLacksTheTask(t *testing.T) {
+	t.Parallel()
+	own := "[workspace]\nname = \"pr-summary\"\nchannels = [\"conda-forge\"]\nplatforms = [\"linux-64\"]\n\n[tasks]\nrun = \"python other.py\"\nlint = \"ruff check\"\n\n[dependencies]\npython = \"==3.13.18\"\n"
+	f, reg, homes := commandJob(t, "python samples/chat/pr-summary/run.py")
+	homes.Save(t.Context(), apitest.AliceID, "samples/chat/pr-summary/pixi.toml", []byte(own), "")
+	homes.Save(t.Context(), apitest.AliceID, "samples/chat/pr-summary/pixi.lock", []byte("version: 6\n"), "")
+	alice := f.Session(apitest.AliceID)
+	w := f.Do("GET", "/api/jobs/morning-pr-summary/publish-preview", "", alice)
+	if w.Code != http.StatusOK {
+		t.Fatalf("preview: %d %s", w.Code, w.Body)
+	}
+	p := apitest.Decode[commandPreviewJSON](t, w)
+	gen, manifest, _ := p.file("pixi.toml")
+	if !gen || !strings.HasPrefix(manifest, own) || !strings.Contains(manifest, "[tasks.run-job]\ncmd = \"python run.py\"\n") {
+		t.Fatalf("published pixi.toml generated %v:\n%s", gen, manifest)
+	}
+	if gen, _, _ := p.file("pixi.lock"); gen {
+		t.Fatal("the folder's own pixi.lock was replaced")
+	}
+	if _, spec, _ := p.file("workflow.yaml"); !strings.Contains(spec, "task: run-job") {
+		t.Fatalf("workflow.yaml:\n%s", spec)
+	}
+	n := 0
+	for _, f := range p.Files {
+		if f.Path == "pixi.toml" {
+			n++
+		}
+	}
+	if n != 1 {
+		t.Fatalf("pixi.toml listed %d times", n)
+	}
+	w = f.Do("POST", "/api/jobs/morning-pr-summary/publish", fmt.Sprintf(`{"plan":%q}`, p.Plan), alice)
+	if w.Code != http.StatusCreated {
+		t.Fatalf("publish: %d %s", w.Code, w.Body)
+	}
+	v := apitest.Decode[publishedJSON](t, w)
+	if reg.Pushed(v.Version.Repository, v.Version.Digest)["pixi.toml"] != manifest {
+		t.Fatal("the pushed pixi.toml is not the one shown")
+	}
+	rc, _, err := homes.Open(t.Context(), apitest.AliceID, "samples/chat/pr-summary/pixi.toml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rc.Close()
+	if b, _ := io.ReadAll(rc); string(b) != own {
+		t.Fatalf("the person's pixi.toml changed:\n%s", b)
+	}
+}
+
+// A folder with a pixi.toml and no pixi.lock publishes with the job's
+// environment and the task, so the copy installs.
+func TestPublishingACommandJobWhosePixiTomlHasNoLock(t *testing.T) {
+	t.Parallel()
+	f, _, homes := commandJob(t, "python samples/chat/pr-summary/run.py")
+	homes.Save(t.Context(), apitest.AliceID, "samples/chat/pr-summary/pixi.toml", []byte("[workspace]\nname = \"x\"\n"), "")
+	w := f.Do("GET", "/api/jobs/morning-pr-summary/publish-preview", "", f.Session(apitest.AliceID))
+	p := apitest.Decode[commandPreviewJSON](t, w)
+	_, manifest, _ := p.file("pixi.toml")
+	gen, _, _ := p.file("pixi.lock")
+	if w.Code != http.StatusOK || !gen || !strings.HasPrefix(manifest, envManifest) {
+		t.Fatalf("%d %s\n%s", w.Code, w.Body, manifest)
 	}
 }

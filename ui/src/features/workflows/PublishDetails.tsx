@@ -25,7 +25,7 @@ const descriptionOf = (p: Preview, form: PublishForm) => form.description ?? p.d
 
 /** Why Publish is off, shown next to it; undefined when it is on. */
 export function publishBlocked(preview: UseQueryResult<Preview> | undefined, form: PublishForm): string | undefined {
-  if (!preview) return 'Read the folder first.'
+  if (!preview) return 'Choose the folder to publish.'
   if (preview.isError) return problemText(preview.error)
   const p = preview.data
   if (!p || preview.isFetching) return 'Reading the folder'
@@ -58,7 +58,18 @@ export function publishBody(p: Preview, form: PublishForm): { plan: string; fold
  * word that they checked what it runs. A folder the server refuses shows
  * the server's words next to Publish (publishBlocked).
  */
-export function PublishDetails({ preview, form, onForm }: { preview?: UseQueryResult<Preview>; form: PublishForm; onForm: (f: PublishForm) => void }) {
+export function PublishDetails({
+  preview,
+  form,
+  onForm,
+  onChangeFolder,
+}: {
+  preview?: UseQueryResult<Preview>
+  form: PublishForm
+  onForm: (f: PublishForm) => void
+  /** Offers Change on the folder line: a job's folder, found from the job. */
+  onChangeFolder?: () => void
+}) {
   const ids = { description: useId(), changes: useId() }
   const p = preview?.data
   const files = p?.files ?? []
@@ -66,6 +77,64 @@ export function PublishDetails({ preview, form, onForm }: { preview?: UseQueryRe
   const made = files.filter((f) => f.generated).length
   return (
     <>
+      {p && (
+        <details className="small">
+          <summary>
+            {`Publishing ${p.folder ? `${visibleText(p.folder)} ` : ''}(${files.length === 1 ? '1 file' : `${files.length} files`})`}
+            {onChangeFolder && (
+              <>
+                {' '}
+                <button
+                  type="button"
+                  className="link-btn"
+                  onClick={(e) => {
+                    e.preventDefault()
+                    onChangeFolder()
+                  }}
+                >
+                  Change
+                </button>
+              </>
+            )}
+          </summary>
+          <div className="publish-files">
+            {made > 0 && (
+              <span className="muted">
+                {made === 1 ? '1 file is' : `${made} files are`} written from the job into the published copy only. Your folder is not changed.
+              </span>
+            )}
+            <ul className="plain" aria-label="Files that go out">
+              {files.map((f) => (
+                <li key={f.path}>
+                  {f.text !== undefined ? (
+                    <details>
+                      <summary>
+                        <code>{visibleText(f.path)}</code> <span className="muted">{formatSize(f.size)}</span> <span className="muted">written from the job</span>
+                      </summary>
+                      <pre className="evidence bundle-text">{visibleLines(f.text)}</pre>
+                    </details>
+                  ) : (
+                    <>
+                      <code>{visibleText(f.path)}</code> <span className="muted">{formatSize(f.size)}</span>
+                      {f.generated && <span className="muted"> written from the job</span>}
+                    </>
+                  )}
+                </li>
+              ))}
+            </ul>
+            {left.length > 0 && (
+              <>
+                <span className="muted">Left out (.git, ignored files and pixi.toml's exclude list)</span>
+                <ul className="plain muted" aria-label="Left out">
+                  {left.map((f) => (
+                    <li key={f}>{visibleText(f)}</li>
+                  ))}
+                </ul>
+              </>
+            )}
+          </div>
+        </details>
+      )}
       <details className="small">
         <summary>What is shared?</summary>
         <p className="tight muted">{WHAT_IS_SHARED}</p>
@@ -107,46 +176,7 @@ export function PublishDetails({ preview, form, onForm }: { preview?: UseQueryRe
               </ul>
             </div>
           )}
-          {p.secretsUnchecked && <span className="muted small">Tapas could not check every one of your secrets against these files yet.</span>}
-          {made > 0 && (
-            <span className="muted small">
-              Tapas adds the {made === 1 ? 'workflow file' : `${made} workflow files`} this folder lacks, written from the job, to the version. Your folder is not changed.
-            </span>
-          )}
-          <details className="small">
-            <summary>{files.length === 1 ? '1 file goes out' : `${files.length} files go out`}</summary>
-            <div className="publish-files">
-            <ul className="plain" aria-label="Files that go out">
-              {files.map((f) => (
-                <li key={f.path}>
-                  {f.text !== undefined ? (
-                    <details>
-                      <summary>
-                        <code>{visibleText(f.path)}</code> <span className="muted">{formatSize(f.size)}</span> <span className="muted">written by Tapas from the job</span>
-                      </summary>
-                      <pre className="evidence bundle-text">{visibleLines(f.text)}</pre>
-                    </details>
-                  ) : (
-                    <>
-                      <code>{visibleText(f.path)}</code> <span className="muted">{formatSize(f.size)}</span>
-                      {f.generated && <span className="muted"> written by Tapas from the job</span>}
-                    </>
-                  )}
-                </li>
-              ))}
-            </ul>
-            {left.length > 0 && (
-              <>
-                <span className="muted">Left out (.git, ignored files and pixi.toml's exclude list)</span>
-                <ul className="plain muted" aria-label="Left out">
-                  {left.map((f) => (
-                    <li key={f}>{visibleText(f)}</li>
-                  ))}
-                </ul>
-              </>
-            )}
-            </div>
-          </details>
+          {p.secretsUnchecked && <span className="muted small">Not every one of your secrets could be checked against these files yet.</span>}
           {p.agentMade && (
             <div className="stack">
               <label className="publish-check">

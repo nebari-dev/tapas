@@ -50,7 +50,7 @@ describe('A job-connectors plan on its approval page', () => {
     expect(calls[1].textContent).toContain('post')
     expect(calls[1].textContent).toContain('in Fake')
     expect(calls[1].textContent).toContain('Writes')
-    const rules = items(card, 'Rules Tapas enforces')
+    const rules = items(card, 'Rules enforced on these calls')
     expect(rules).toHaveLength(1)
     expect(rules[0].textContent).toContain('At most 3 calls of fake__post per run')
     expect(rules[0].textContent).toContain("Each run of the job may call fake__post at most 3 times, over all its attempts; later calls are refused. The call's arguments are not checked.")

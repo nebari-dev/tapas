@@ -1,21 +1,20 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { FolderOpen, Share2 } from 'lucide-react'
-import { useId, useState } from 'react'
+import { useEffect, useId, useState } from 'react'
 import { Button } from '../../components/Button'
 import { Confirm } from '../../components/Confirm'
-import { visibleText } from '../../lib/visibleText'
 import { HomePicker } from '../files/HomePicker'
 import type { Preview, Published } from './api'
 import { EMPTY_FORM, publishBlocked, publishBody, PUBLISH_NOTICE, PublishDetails, type PublishForm } from './PublishDetails'
 import { workflowKeys } from './queries'
 
 /**
- * The publish dialog, for a job or a folder: the folder (proposed by the
- * server for a job, typed or picked from the home otherwise) is read
- * first, then what goes out is shown and Publish sends exactly that, by the
- * preview's plan. A folder changed in the field must be read again. Publish
- * off always comes with the action that fixes it next to the reason: read
- * the folder, or choose another.
+ * The publish dialog, for a job or a folder. A job's folder is the one the
+ * server finds from the job, shown as one line with its files, and Publish
+ * is on as soon as it is read; Change picks another. A folder publish reads
+ * the folder typed or picked by itself. What goes out is what was shown, by
+ * the preview's plan. Publish off always comes with what fixes it: another
+ * folder, a field to fill in or a box to tick.
  */
 export function PublishDialog(props: {
   title: string
@@ -27,14 +26,14 @@ export function PublishDialog(props: {
   send: (body: ReturnType<typeof publishBody>) => Promise<Published>
   onPublished: (p: Published) => void
   onClose: () => void
-  /** Under the folder field, when the folder names no script. */
-  hint: string
+  /** Under the folder field of a folder publish. */
+  hint?: string
 }) {
   const qc = useQueryClient()
   const folderId = useId()
   const [picking, setPicking] = useState(false)
-  // typed is the field as the person left it; null until they touch it.
-  const [typed, setTyped] = useState<string | null>(null)
+  // typed is the folder field (a folder publish only).
+  const [typed, setTyped] = useState('')
   // read is the folder last read; undefined reads the job's own.
   const [read, setRead] = useState<string | undefined>(undefined)
   const [form, setForm] = useState<PublishForm>(EMPTY_FORM)
@@ -45,9 +44,18 @@ export function PublishDialog(props: {
     retry: false,
     queryFn: () => props.readPreview(read),
   })
-  const field = typed ?? preview.data?.folder ?? read ?? ''
-  const fresh = typed === null || typed.trim() === (read ?? preview.data?.folder)
-  const current = (props.proposes || read !== undefined) && fresh ? preview : undefined
+  const readFolder = (folder: string) => {
+    setRead(folder)
+    setForm(EMPTY_FORM)
+  }
+  // A typed folder is read by itself once typing pauses: no button to press.
+  useEffect(() => {
+    const folder = typed.trim()
+    if (props.proposes || folder === '' || folder === read) return
+    const t = setTimeout(() => readFolder(folder), 400)
+    return () => clearTimeout(t)
+  }, [typed, read, props.proposes])
+  const current = props.proposes ? preview : read !== undefined && read === typed.trim() ? preview : undefined
   const publish = useMutation({
     mutationFn: props.send,
     onSuccess: (p) => {
@@ -55,17 +63,13 @@ export function PublishDialog(props: {
       props.onPublished(p)
     },
   })
-  const readFolder = (folder: string) => {
-    setTyped(folder)
-    setRead(folder)
-    setForm(EMPTY_FORM)
-  }
-  const reason = publishBlocked(current, form)
+  const waiting = !props.proposes && typed.trim() !== '' && current === undefined
+  const reason = waiting ? 'Reading the folder' : publishBlocked(current, form)
   // Publish off because the folder cannot be published, or none is given:
-  // the fix is another folder, picked next to the reason. A folder typed and
-  // not read yet has Read the folder beside it; what to fill in is in view.
+  // the fix is another folder, picked right there. Anything else to do is
+  // in view (a field to fill in, a box to tick).
   const fix =
-    reason !== undefined && (current?.isError || (current === undefined && field.trim() === '')) ? (
+    reason !== undefined && !waiting && (current === undefined || current.isError) ? (
       <Button size="sm" icon={FolderOpen} onClick={() => setPicking(true)}>
         Choose a folder
       </Button>
@@ -78,6 +82,7 @@ export function PublishDialog(props: {
         extensions={[]}
         acceptReason="A workflow is a folder"
         onChoose={(p) => {
+          setTyped(p)
           readFolder(p)
           setPicking(false)
         }}
@@ -92,20 +97,19 @@ export function PublishDialog(props: {
       body={PUBLISH_NOTICE}
       details={
         <>
-          <div className="field">
-            <label htmlFor={folderId}>Folder</label>
-            <div className="publish-folder">
-              <input id={folderId} className="input mono grow" value={field} placeholder="flows/sales" spellCheck={false} autoComplete="off" onChange={(e) => setTyped(e.target.value)} />
-              <Button size="sm" icon={FolderOpen} onClick={() => setPicking(true)}>
-                Choose
-              </Button>
-              <Button size="sm" disabled={field.trim() === '' || (fresh && current !== undefined)} onClick={() => readFolder(field.trim())}>
-                Read the folder
-              </Button>
+          {!props.proposes && (
+            <div className="field">
+              <label htmlFor={folderId}>Folder</label>
+              <div className="publish-folder">
+                <input id={folderId} className="input mono grow" value={typed} placeholder="flows/sales" spellCheck={false} autoComplete="off" onChange={(e) => setTyped(e.target.value)} />
+                <Button size="sm" icon={FolderOpen} onClick={() => setPicking(true)}>
+                  Choose
+                </Button>
+              </div>
+              <span className="muted small">{props.hint}</span>
             </div>
-            <span className="muted small">{p?.script ? `The job runs ${visibleText(p.script)}.` : props.hint}</span>
-          </div>
-          <PublishDetails preview={current} form={form} onForm={setForm} />
+          )}
+          <PublishDetails preview={current} form={form} onForm={setForm} onChangeFolder={props.proposes ? () => setPicking(true) : undefined} />
         </>
       }
       confirm="Publish"

@@ -22,7 +22,7 @@ type PreviewFile struct {
 	Path      string `json:"path"`
 	Size      int64  `json:"size"`
 	Digest    string `json:"digest" doc:"sha256:<hex> of the content as it would go out (a notebook without its outputs)"`
-	Generated bool   `json:"generated,omitempty" doc:"Not in the folder: Tapas writes it into the version from the job (workflow.yaml, SKILL.md, pixi.toml, pixi.lock). Your home is never written."`
+	Generated bool   `json:"generated,omitempty" doc:"Written into the published copy from the job: a workflow file the folder lacks (workflow.yaml, SKILL.md, pixi.toml, pixi.lock), or its pixi.toml with a task for the job's command added. Your home is never written."`
 	Text      string `json:"text,omitempty" doc:"A generated file's content, but pixi.lock's, to read before publishing"`
 }
 

@@ -528,7 +528,6 @@ const (
 	MsgWorkflowChangedSincePreview  MessageCode = "WorkflowChangedSincePreview"
 	MsgWorkflowJobChanged           MessageCode = "WorkflowJobChanged"
 	MsgWorkflowScriptElsewhere      MessageCode = "WorkflowScriptElsewhere"
-	MsgWorkflowNoTask               MessageCode = "WorkflowNoTask"
 	MsgWorkflowNoEnvironment        MessageCode = "WorkflowNoEnvironment"
 	MsgWorkflowHoldsSecret          MessageCode = "WorkflowHoldsSecret"
 	MsgWorkflowBusy                 MessageCode = "WorkflowBusy"
@@ -1014,22 +1013,21 @@ var messages = map[MessageCode]string{
 	MsgWorkflowSessionOnly:                "Only a person signed in in the browser can publish, install, move or withdraw a workflow. No API token can, not even an agent's own.",
 	MsgWorkflowNotFound:                   "No workflow or version with that id.",
 	MsgWorkflowNoRegistry:                 "No registry is set up for workflows on this install (workflows.registry in the platform config). Ask an admin.",
-	MsgWorkflowNotAFolder:                 "Tapas found no script of this job in a folder of your home. Choose the folder to publish.",
+	MsgWorkflowNotAFolder:                 "No script of this job was found in a folder of your home. Choose the folder to publish.",
 	MsgWorkflowScriptElsewhere:            "The job runs %s, which is not in %s. Choose the folder that holds it.",
-	MsgWorkflowNoTask:                     "The folder's pixi.toml has no task that runs %s. Add one under [tasks], or add a workflow.yaml, then publish.",
 	MsgWorkflowHoldsSecret:                "%s, written from the job, holds the value of your secret %s, so nothing was published. Give the job the secret as a variable and read it there instead of writing the value in the job's command, then publish.",
-	MsgWorkflowNoEnvironment:              "The job runs in no pixi environment Tapas can publish with it. Add a pixi.toml and pixi.lock to the folder (pixi init, then pixi add), then publish.",
+	MsgWorkflowNoEnvironment:              "The job runs in no pixi environment that can be published with it. Choose a folder that has a pixi.toml and pixi.lock.",
 	MsgWorkflowAgentMade:                  "A coding agent made or last changed this job. Check what it runs, then publish it saying you checked.",
 	MsgWorkflowBackup:                     "The backup job cannot be published.",
 	MsgWorkflowFolderInvalid:              "The folder is not a workflow folder: %s",
 	MsgWorkflowCredentialFile:             "The folder holds %s, a file that usually holds credentials, so it is not published. Move it out of the folder, or list it in .gitignore, then publish again.",
 	MsgWorkflowUnchanged:                  "Nothing changed since the latest version: its files are the same.",
 	MsgWorkflowNotebook:                   "The notebook %s could not be read as a notebook, so its outputs cannot be left out. Fix or remove it, then publish again.",
-	MsgWorkflowBusy:                       "Tapas is fetching other workflows right now. Try again in a few seconds.",
+	MsgWorkflowBusy:                       "Other workflows are being fetched right now. Try again in a few seconds.",
 	MsgWorkflowBundleUnreadable:           "This version could not be read from the workflows registry. Try again in a moment; if it keeps failing, ask an admin to check the registry.",
 	MsgJobNotInstalled:                    "This job was not installed from a shared workflow, so it has no versions to move between.",
 	MsgWorkflowNoTemplate:                 "No template you may use runs workflows (engine workflow) without giving runs an API token. Ask an admin.",
-	MsgWorkflowAPIToken:                   "The template %q gives each run an API token that acts as you, so someone else's code would act as you through all of Tapas. Pick a template whose runs get none.",
+	MsgWorkflowAPIToken:                   "The template %q gives each run an API token that acts as you, so someone else's code would act as you everywhere you can reach. Pick a template whose runs get none.",
 	MsgWorkflowInstalledAt:                "This version is already in your home folder at %s. Run or change the workflow installed there, or delete that folder to install it again.",
 	MsgWorkflowNoSpace:                    "Your home folder has no room for the workflow's files. Free some space, then try again.",
 	MsgWorkflowInputUnknown:               "The workflow has no input %q.",

@@ -2390,7 +2390,7 @@ export type PreviewFile = {
      */
     digest: string;
     /**
-     * Not in the folder: Tapas writes it into the version from the job (workflow.yaml, SKILL.md, pixi.toml, pixi.lock). Your home is never written.
+     * Written into the published copy from the job: a workflow file the folder lacks (workflow.yaml, SKILL.md, pixi.toml, pixi.lock), or its pixi.toml with a task for the job's command added. Your home is never written.
      */
     generated?: boolean;
     path: string;

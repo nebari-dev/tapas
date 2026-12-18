@@ -134,7 +134,7 @@ function InstallForm({ id, version, blocked }: { id: string; version: VersionDet
 function Unreadable({ files, accepted, onAccept }: { files: FileView[]; accepted: boolean; onAccept: (v: boolean) => void }) {
   if (files.length === 0) return null
   return (
-    <Banner tone="warn" title={`Tapas cannot show ${files.length === 1 ? '1 file' : `${files.length} files`} of this version`}>
+    <Banner tone="warn" title={`${files.length === 1 ? '1 file' : `${files.length} files`} of this version cannot be shown here`}>
       Not text, or too large to show: {files.map((f) => visibleText(f.path)).join(', ')}. They run or are read as the publisher made them.
       <label className="row">
         <input type="checkbox" checked={accepted} onChange={(e) => onAccept(e.target.checked)} />I trust the publisher and install it with files I could not read here

@@ -27,9 +27,9 @@ async function dialog() {
   return screen.findByRole('alertdialog', { name: 'Publish a folder?' })
 }
 
+// The folder is read as it is typed: there is no button to read it.
 async function read(d: HTMLElement, folder: string) {
   await userEvent.type(within(d).getByLabelText('Folder'), folder)
-  await userEvent.click(within(d).getByRole('button', { name: 'Read the folder' }))
 }
 
 describe('Publishing a folder that is not a job', () => {
@@ -52,7 +52,7 @@ describe('Publishing a folder that is not a job', () => {
     expect(api.calls.find((c) => c.method === 'POST' && c.path === '/api/workflows/publish')?.body).toEqual({ folder: 'flows/sales', description: 'Sums sales by region.', plan: 'plan-1' })
   })
 
-  it('needs the folder read again after it is changed', async () => {
+  it('reads the folder again, by itself, once it is changed', async () => {
     const api = open()
     const d = await dialog()
     await read(d, 'flows/sales')
@@ -62,7 +62,7 @@ describe('Publishing a folder that is not a job', () => {
     await userEvent.type(within(d).getByLabelText('Folder'), '-old')
     expect(publish.disabled).toBe(true)
     expect(within(d).queryByLabelText('What does it do?')).toBeNull()
-    await userEvent.click(within(d).getByRole('button', { name: 'Read the folder' }))
+    expect(within(d).queryByRole('button', { name: 'Read the folder' })).toBeNull()
     await waitFor(() => expect(publish.disabled).toBe(false))
     expect(api.calls.filter((c) => c.path === '/api/workflows/publish-preview').map((c) => c.body)).toEqual([{ folder: 'flows/sales' }, { folder: 'flows/sales-old' }])
   })
