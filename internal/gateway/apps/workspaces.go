@@ -904,7 +904,7 @@ func (s *Workspaces) View(ctx context.Context, app *model.App, tpls map[string]*
 		run = templates.PodRunOf(app, t, s.cfg.Run)
 	}
 	return Workspace{
-		Name: app.Name, DisplayName: app.DisplayName, Template: app.Template,
+		Name: app.Name, DisplayName: shownName(app.DisplayName, kind), Template: app.Template,
 		Kind: kind, File: app.File, FilePath: workspace.FilePath(app), Size: size, Resources: custom, Phase: phase, APIAccess: access,
 		Command: app.Command, Image: app.Image, Port: app.Port, CreatedAt: app.CreatedAt, LastActiveAt: lastActive(app),
 		URL:   s.appURL(ctx, app),
@@ -1071,4 +1071,17 @@ func lastActive(app *model.App) *time.Time {
 	}
 	t := app.LastActiveAt
 	return &t
+}
+
+// oldChatName is the name Home gave a chat app before it was called Chat.
+const oldChatName = "pi chat"
+
+// shownName is the name an app is shown by: a chat app Home created under
+// its old name shows as Chat, the name Home gives one now. Any other name,
+// one the person chose included, is the app's own.
+func shownName(display, kind string) string {
+	if kind == "chat" && display == oldChatName {
+		return "Chat"
+	}
+	return display
 }

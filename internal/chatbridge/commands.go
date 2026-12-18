@@ -224,7 +224,7 @@ func (b *Bridge) commands(w http.ResponseWriter, r *http.Request) {
 			return
 		case err != nil:
 			b.cfg.Log.Warn("pi did not start", "error", err)
-			writeError(w, http.StatusBadGateway, CodePiFailed, "Pi did not start.")
+			writeError(w, http.StatusBadGateway, CodePiFailed, "The chat did not start.")
 			return
 		}
 		held = c
@@ -242,7 +242,7 @@ func (b *Bridge) commands(w http.ResponseWriter, r *http.Request) {
 	}
 	b.mu.Unlock()
 	if err != nil {
-		writeError(w, http.StatusBadGateway, CodePiFailed, "Pi did not list its commands.")
+		writeError(w, http.StatusBadGateway, CodePiFailed, "The chat did not list its commands.")
 		return
 	}
 	writeJSON(w, http.StatusOK, SlashCommandList{Items: items})
@@ -312,13 +312,13 @@ func (b *Bridge) compact(c *conv, instructions string) func(context.Context) (st
 		}
 		resp, err := c.pi.request(ctx, cmd)
 		if err != nil {
-			return "", errors.New("Pi did not compact the conversation.")
+			return "", errors.New("The chat did not compact the conversation.")
 		}
 		if note := nothingToCompact[resp.Error]; !resp.Success && note != "" {
 			return note, nil
 		}
 		if !resp.Success {
-			return "", fmt.Errorf("Pi did not compact the conversation: %s", resp.Error)
+			return "", fmt.Errorf("The chat did not compact the conversation: %s", resp.Error)
 		}
 		var d struct {
 			TokensBefore         int `json:"tokensBefore"`
@@ -338,7 +338,7 @@ func (b *Bridge) rename(c *conv, title string) func(context.Context) (string, er
 		defer cancel()
 		resp, err := c.pi.request(ctx, map[string]any{"type": "set_session_name", "name": title})
 		if err != nil || !resp.Success {
-			return "", errors.New("Pi did not rename the conversation.")
+			return "", errors.New("The chat did not rename the conversation.")
 		}
 		return "Renamed this conversation “" + title + "”.", nil
 	}

@@ -1089,7 +1089,7 @@ const decidedPlans = new Set<string>()
 // The change pi asked for in the saved conversation: a Notion page, held for the person to approve in the chat.
 const chatPlan = () =>
   plan({
-    id: 'chat1', source: 'mcp:pi', requestedBy: { app: 'pi-chat', appName: 'pi chat', appKind: 'chat' }, createdAt: minutesAgo(1),
+    id: 'chat1', source: 'mcp:pi', requestedBy: { app: 'pi-chat', appName: 'Chat', appKind: 'chat' }, createdAt: minutesAgo(1),
     state: decidedPlans.has('chat1') ? 'applied' : 'pending',
     planned: { action: 'connector-call', target: 'notion__notion-create-pages', targetName: 'Notion', params: { arguments: '{"title":"Sales by month"}' }, destructive: false,
       summary: 'Notion: notion-create-pages', changes: [{ field: 'title', from: '', to: '"Sales by month"' }] },

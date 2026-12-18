@@ -82,7 +82,7 @@ async function log() {
 }
 
 async function composer() {
-  return (await screen.findByRole('textbox', { name: 'Message pi' })) as HTMLTextAreaElement
+  return (await screen.findByRole('textbox', { name: 'Message the chat' })) as HTMLTextAreaElement
 }
 
 /** The labels of the suggestions under the composer, once they are picked. */
@@ -266,10 +266,10 @@ describe('The chat at /chat', () => {
     )
     renderApp('/chat')
     await userEvent.click(await screen.findByRole('button', { name: 'Memory: 2 remembered' }))
-    expect(await screen.findByText('Pi remembers 2 things about you')).toBeTruthy()
+    expect(await screen.findByText('The chat remembers 2 things about you')).toBeTruthy()
     expect(screen.getByRole('menuitem', { name: 'Manage memories' }).getAttribute('href')).toBe('/settings/agent')
     await userEvent.click(screen.getByRole('menuitem', { name: 'Remember something' }))
-    const box = screen.getByRole('textbox', { name: 'Message pi' }) as HTMLTextAreaElement
+    const box = screen.getByRole('textbox', { name: 'Message the chat' }) as HTMLTextAreaElement
     await waitFor(() => expect(box.value).toBe('remember: '))
     await waitFor(() => expect(document.activeElement).toBe(box))
   })
@@ -323,9 +323,9 @@ describe('The chat at /chat', () => {
   it('tells a person with no model to add one in Settings, with no composer', async () => {
     api({ enabled: true, template: 'chat' }, {}, { ...agent, mode: 'login' })
     renderApp('/chat')
-    const note = await screen.findByText('Pi needs a model before it can chat.')
+    const note = await screen.findByText('The chat needs a model before it can answer.')
     expect(within(note.closest('.banner') as HTMLElement).getByRole('link', { name: 'Settings' }).getAttribute('href')).toBe('/settings/agent')
-    expect(screen.queryByRole('textbox', { name: 'Message pi' })).toBeNull()
+    expect(screen.queryByRole('textbox', { name: 'Message the chat' })).toBeNull()
   })
 
   it('creates the chat app on the first message, shows it starting, then streams the reply', async () => {
@@ -361,12 +361,12 @@ describe('The chat at /chat', () => {
     await userEvent.type(box, 'Chart sales.csv by month{Enter}')
     await waitFor(() => expect(location()).toMatch(ID))
     expect(await (await log()).findByText('Chart sales.csv by month')).toBeTruthy()
-    expect(calls.calls.find((c) => c.method === 'POST' && c.path === '/api/workspaces')?.body).toEqual({ displayName: 'pi chat', template: 'chat', sample: true })
+    expect(calls.calls.find((c) => c.method === 'POST' && c.path === '/api/workspaces')?.body).toEqual({ displayName: 'Chat', template: 'chat', sample: true })
     expect(calls.count('POST', '/api/workspaces')).toBe(1)
     expect(await screen.findByText('plan')).toBeTruthy()
     expect(sent).toEqual({ text: 'Chart sales.csv by month' })
     // The finished reply is announced once, and the browser tab shows the title.
-    await waitFor(() => expect(screen.getByText(/^pi replied: Here is the/)).toBeTruthy())
+    await waitFor(() => expect(screen.getByText(/^The chat replied: Here is the/)).toBeTruthy())
     expect(document.title).toMatch(/^Chart sales\.csv by month · /)
     // Suggestions are only under a new chat's composer.
     expect(screen.queryByRole('list', { name: 'Suggestions' })).toBeNull()
@@ -1760,7 +1760,7 @@ describe('images for the model', () => {
 
   it('says a text-only model cannot see an image, and sends it by path', async () => {
     const sent = await sendWith(textOnly, [png('shot.png')], [saved('shot.png')])
-    expect(screen.getByText('text/model cannot see images. Pi gets them by path.').getAttribute('role')).toBe('status')
+    expect(screen.getByText('text/model cannot see images. The chat can still open them as files.').getAttribute('role')).toBe('status')
     await waitFor(() => expect(sendButton().disabled).toBe(false))
     await userEvent.keyboard('{Enter}')
     await (await log()).findByText('Seen.')
@@ -1770,7 +1770,7 @@ describe('images for the model', () => {
   it('shows the model at most 4 images, each of at most 5 MiB, and says which go by path', async () => {
     const names = ['a.png', 'b.png', 'c.png', 'd.png', 'e.png']
     const sent = await sendWith(vision, [png('big.png', 5 * 1024 * 1024 + 1), ...names.map((n) => png(n))], [saved('big.png'), ...names.map(saved)])
-    expect(screen.getByText('big.png is larger than 5 MiB, the most the model can see. The model sees the first 4 images; pi gets the others by path.')).toBeTruthy()
+    expect(screen.getByText('big.png is larger than 5 MiB, the most the model can see. The model sees the first 4 images; the chat can still open the others as files.')).toBeTruthy()
     await waitFor(() => expect(sendButton().disabled).toBe(false))
     await userEvent.keyboard('{Enter}')
     await (await log()).findByText('Seen.')

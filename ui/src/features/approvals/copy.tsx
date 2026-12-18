@@ -3,6 +3,7 @@ import type { ReactNode } from 'react'
 import { Link } from 'react-router'
 import type { Plan } from '../../api'
 import { ago } from '../../lib/ago'
+import { brand, shortName } from '../../lib/brand'
 import { visibleText } from '../../lib/visibleText'
 import { JobConnectorsPlan } from './JobConnectorsPlan'
 
@@ -73,7 +74,8 @@ export function agentOf(plan: Plan): Agent {
   const by = plan.requestedBy ?? {}
   const self = plan.source.startsWith('mcp:') ? plan.source.slice(4) : ''
   const kind = by.appKind || (AGENTS[key(self)] ? key(self) : '')
-  const name = AGENTS[kind] ?? (self || SOURCES[plan.source] || 'An agent')
+  // The chat app's agent goes by the install's name, as the sidebar shows it.
+  const name = kind === 'chat' ? shortName(brand().name) : (AGENTS[kind] ?? (self || SOURCES[plan.source] || 'An agent'))
   let where = ''
   if (by.app) where = `in ${by.appName || by.app}`
   else if (by.token) where = `with your API token ${by.token}`

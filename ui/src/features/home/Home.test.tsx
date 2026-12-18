@@ -1,6 +1,6 @@
 import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { Workspace } from '../../api'
 import { location, mockApi, renderApp } from '../../test/api'
 import { allReady, me, plan, stepsAt, stoppedIdle, ws } from '../../test/fixtures'
@@ -61,6 +61,18 @@ function chatApi(phase: string | undefined, startOnHome = true, agentMode = 'pla
 }
 
 describe('Home', () => {
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  // The schedule tests place meetings by the clock: run them at noon, so none crosses midnight. Only Date is faked, so the page's timers still run.
+  const atNoon = () => {
+    const noon = new Date()
+    noon.setHours(12, 0, 0, 0)
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(noon)
+  }
+
   it('starts a stopped chat app in the background, and lists the conversations once it runs', async () => {
     const calls = chatApi('Stopped')
     renderApp('/')
@@ -93,12 +105,12 @@ describe('Home', () => {
   it('offers to create the chat app for a person who has none, and follows it until it runs', async () => {
     const calls = chatApi(undefined)
     renderApp('/')
-    const setup = (await screen.findByText('Set up your chat with pi')).closest('.banner') as HTMLElement
+    const setup = (await screen.findByText('Set up your chat')).closest('.banner') as HTMLElement
     await userEvent.click(within(setup).getByRole('button', { name: 'Create chat app' }))
     expect(await screen.findByText('Your chat app is ready', {}, { timeout: 8000 })).toBeTruthy()
     expect(screen.getByRole('link', { name: 'Start a chat' }).getAttribute('href')).toBe('/chat')
     expect(calls.count('POST', '/api/workspaces')).toBe(1)
-    expect(calls.calls.find((c) => c.method === 'POST' && c.path === '/api/workspaces')?.body).toEqual({ displayName: 'pi chat', template: 'chat', sample: true })
+    expect(calls.calls.find((c) => c.method === 'POST' && c.path === '/api/workspaces')?.body).toEqual({ displayName: 'Chat', template: 'chat', sample: true })
   }, 10_000)
 
   it('offers no chat app to create to a person who has one, or when pi has no model', async () => {
@@ -106,13 +118,13 @@ describe('Home', () => {
     const { unmount } = renderApp('/')
     await screen.findByRole('region', { name: 'Recent apps' })
     await new Promise((r) => setTimeout(r, 20))
-    expect(screen.queryByText('Set up your chat with pi')).toBeNull()
+    expect(screen.queryByText('Set up your chat')).toBeNull()
     unmount()
     chatApi(undefined, true, 'login')
     renderApp('/')
     await screen.findByRole('region', { name: 'Recent apps' })
     await new Promise((r) => setTimeout(r, 20))
-    expect(screen.queryByText('Set up your chat with pi')).toBeNull()
+    expect(screen.queryByText('Set up your chat')).toBeNull()
   })
 
   it('starts nothing when an admin turned the start on Home off', async () => {
@@ -275,6 +287,7 @@ describe('Home', () => {
   })
 
   it('lists meetings beside runs by time, with their answers, clashes and both next meetings', async () => {
+    atNoon()
     const at = (h: number, m = 0) => {
       const d = new Date()
       d.setHours(h, m, 0, 0)
@@ -336,6 +349,7 @@ describe('Home', () => {
   })
 
   it('opens on the next meeting, says a meeting just finished, and shows the connectors a workflow uses', async () => {
+    atNoon()
     const at = (min: number) => new Date(Date.now() + min * 60_000).toISOString()
     const ev = (id: string, title: string, from: number, to: number) => ({ id, title, start: at(from), end: at(to), allDay: false, rsvp: 'going', attendees: [], attendeeCount: 0 })
     api([], true, {
@@ -448,8 +462,8 @@ describe('Home', () => {
     expect(within(recent).queryByText('pi chat')).toBeNull()
     const tiles = Array.from(recent.querySelectorAll('.home-tile'))
     expect(tiles.map((a) => a.textContent)).toEqual([
-      expect.stringMatching(/Sales dashboard(Today|Yesterday)/),
-      expect.stringMatching(/Fresh appNot opened yet/),
+      expect.stringMatching(/Sales dashboardRunning(Today|Yesterday)/),
+      expect.stringMatching(/Fresh appRunningNot opened yet/),
       expect.stringContaining('Lab'),
     ])
     await userEvent.click(within(recent).getByRole('link', { name: 'View all' }))

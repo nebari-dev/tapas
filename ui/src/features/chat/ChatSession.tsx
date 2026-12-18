@@ -97,7 +97,7 @@ function errorWords(err: Error): string {
 }
 
 /** How links in replies and reasoning open, for the signed-in person. */
-const useLinks = () => useLinkSafety('Pi wrote this link. Check where it goes before you open it in a new tab.')
+const useLinks = () => useLinkSafety('The chat wrote this link. Check where it goes before you open it in a new tab.')
 
 /** A failed send or reply, in words a person can act on, and what trying again does. */
 export function failureOf(err: Error, reason: string | undefined): Partial<ProviderFailure> & { text: string; label: string; action: 'follow' | 'reconnect' | 'retry' } {
@@ -524,7 +524,7 @@ export default function ChatSession({ id, first, onControls }: Props) {
     announced.current = lastReply.id
     const text = textOf(lastReply)
     const note = lastReply.parts.map(noteOf).find(Boolean)
-    setSaid(text ? `pi replied: ${text.slice(0, 300)}` : (note ?? 'pi replied.'))
+    setSaid(text ? `The chat replied: ${text.slice(0, 300)}` : (note ?? 'The chat replied.'))
   }, [streaming, lastReply])
 
   // Waiting messages are shown as they will be.

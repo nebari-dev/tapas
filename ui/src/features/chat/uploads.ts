@@ -50,14 +50,14 @@ export function imageType(name: string): string | undefined {
 export function withImages(files: SentFile[], vision: boolean, model = 'This model'): { files: SentFile[]; note?: string } {
   const images = files.filter((f) => imageType(f.name))
   if (images.length === 0) return { files }
-  if (!vision) return { files, note: `${model} cannot see images. Pi gets them by path.` }
+  if (!vision) return { files, note: `${model} cannot see images. The chat can still open them as files.` }
   const large = images.filter((f) => f.size !== undefined && f.size > MAX_IMAGE_BYTES)
   const shown = new Set(images.filter((f) => !large.includes(f)).slice(0, MAX_IMAGES).map((f) => f.path))
   const notes: string[] = []
   if (large.length === 1) notes.push(`${large[0].name} is larger than 5 MiB, the most the model can see.`)
   if (large.length > 1) notes.push(`${large.length} images are larger than 5 MiB, the most the model can see.`)
-  if (images.length - large.length > MAX_IMAGES) notes.push(`The model sees the first ${MAX_IMAGES} images; pi gets the others by path.`)
-  else if (large.length > 0) notes.push(large.length > 1 ? 'Pi gets them by path.' : 'Pi gets it by path.')
+  if (images.length - large.length > MAX_IMAGES) notes.push(`The model sees the first ${MAX_IMAGES} images; the chat can still open the others as files.`)
+  else if (large.length > 0) notes.push(large.length > 1 ? 'The chat can still open them as files.' : 'The chat can still open it as a file.')
   return { files: files.map((f) => (shown.has(f.path) ? { ...f, image: true } : f)), note: notes.length > 0 ? notes.join(' ') : undefined }
 }
 

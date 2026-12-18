@@ -162,7 +162,7 @@ func (a *plansAPI) appOf(ctx context.Context, obj string) (name, kind string) {
 	if t, err := a.ws.db.Templates().Get(ctx, app.Template); err == nil {
 		kind = t.Spec.Kind
 	}
-	return app.DisplayName, kind
+	return shownName(app.DisplayName, kind), kind
 }
 
 // approveURL is the page where the owner decides plan id: absolute when the

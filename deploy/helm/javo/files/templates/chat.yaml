@@ -8,8 +8,8 @@ spec:
   # gateway finds a person's chat app by this kind and talks only to their
   # own. Access control is the javo-apps NetworkPolicy (helm value
   # networkPolicy.enabled) plus gateway authentication.
-  displayName: pi chat
-  description: Chat with pi
+  displayName: Chat
+  description: Chat assistant
   category: agents
   kind: chat
   agent: pi
