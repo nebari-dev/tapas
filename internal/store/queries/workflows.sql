@@ -19,6 +19,10 @@ WHERE id = $4 AND latest = $5;
 -- name: ListWorkflows :many
 SELECT * FROM workflows WHERE latest > 0 ORDER BY updated_at DESC, id;
 
+-- Every workflow one person published.
+-- name: ListWorkflowsByPublisher :many
+SELECT * FROM workflows WHERE publisher = $1 ORDER BY id;
+
 -- name: InsertWorkflowVersion :exec
 INSERT INTO workflow_versions (workflow_id, version, repository, digest, tag, changes, published_at)
 VALUES ($1, $2, $3, $4, $5, $6, $7);

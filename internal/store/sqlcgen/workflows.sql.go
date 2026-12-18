@@ -255,3 +255,39 @@ func (q *Queries) ListWorkflows(ctx context.Context) ([]Workflow, error) {
 	}
 	return items, nil
 }
+
+const listWorkflowsByPublisher = `-- name: ListWorkflowsByPublisher :many
+SELECT id, publisher, name, description, latest, created_at, updated_at FROM workflows WHERE publisher = $1 ORDER BY id
+`
+
+// Every workflow one person published.
+func (q *Queries) ListWorkflowsByPublisher(ctx context.Context, publisher string) ([]Workflow, error) {
+	rows, err := q.db.QueryContext(ctx, listWorkflowsByPublisher, publisher)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []Workflow
+	for rows.Next() {
+		var i Workflow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Publisher,
+			&i.Name,
+			&i.Description,
+			&i.Latest,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
