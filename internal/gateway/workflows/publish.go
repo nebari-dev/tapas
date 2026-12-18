@@ -53,6 +53,7 @@ type Published struct {
 
 type publishBody struct {
 	Changes string `json:"changes,omitempty" maxLength:"2000" doc:"What this version changes"`
+	Plan    string `json:"plan,omitempty" maxLength:"128" doc:"The plan of the preview you reviewed (publish-preview): only exactly those files go out, else 409"`
 }
 
 type publishJobInput struct {
@@ -64,6 +65,7 @@ type publishFolderInput struct {
 	Body struct {
 		Folder  string `json:"folder" minLength:"1" maxLength:"4096" doc:"The workflow folder, relative to your home"`
 		Changes string `json:"changes,omitempty" maxLength:"2000" doc:"What this version changes"`
+		Plan    string `json:"plan,omitempty" maxLength:"128" doc:"The plan of the preview you reviewed (publish-preview): only exactly those files go out, else 409"`
 	}
 }
 
@@ -93,34 +95,57 @@ func (a *API) publishJob(ctx context.Context, in *publishJobInput) (*publishedOu
 	if err := a.publisher(ctx); err != nil {
 		return nil, err
 	}
-	job, err := a.ownJob(ctx, in.Name)
+	folder, err := a.jobFolder(ctx, in.Name)
 	if err != nil {
 		return nil, err
 	}
-	switch {
-	case job.MadeBy != "":
-		return nil, problem.New(http.StatusUnprocessableEntity, reasons.Msg(reasons.MsgWorkflowAgentMade))
-	case job.Spec.Template == model.BackupTemplate:
-		return nil, problem.New(http.StatusUnprocessableEntity, reasons.Msg(reasons.MsgWorkflowBackup))
-	}
-	folder := path.Dir(job.Spec.Source.Path)
-	if job.Spec.Source.Path == "" || folder == "." {
-		// A file at the top of the home has no folder of its own: the
-		// home itself is never published.
-		return nil, problem.New(http.StatusUnprocessableEntity, reasons.Msg(reasons.MsgWorkflowNotAFolder))
-	}
-	return a.publish(ctx, folder, in.Body.Changes)
+	return a.publish(ctx, folder, in.Body)
 }
 
 func (a *API) publishFolder(ctx context.Context, in *publishFolderInput) (*publishedOutput, error) {
 	if err := a.publisher(ctx); err != nil {
 		return nil, err
 	}
-	folder, err := files.CleanPath(in.Body.Folder)
-	if err != nil || folder == "" {
-		return nil, problem.New(http.StatusUnprocessableEntity, reasons.Msg(reasons.MsgWorkflowFolderInvalid, "name a folder inside your home"))
+	folder, err := homeFolder(in.Body.Folder)
+	if err != nil {
+		return nil, err
 	}
-	return a.publish(ctx, folder, in.Body.Changes)
+	return a.publish(ctx, folder, publishBody{Changes: in.Body.Changes, Plan: in.Body.Plan})
+}
+
+// jobFolder is the folder the caller's own job name publishes: the one
+// holding its file, or its folder for a workflow job. A job a coding agent
+// made and the backup job are refused, and so is a file at the top of the
+// home: the home itself is never published.
+func (a *API) jobFolder(ctx context.Context, name string) (string, error) {
+	job, err := a.ownJob(ctx, name)
+	if err != nil {
+		return "", err
+	}
+	switch {
+	case job.MadeBy != "":
+		return "", problem.New(http.StatusUnprocessableEntity, reasons.Msg(reasons.MsgWorkflowAgentMade))
+	case job.Spec.Template == model.BackupTemplate:
+		return "", problem.New(http.StatusUnprocessableEntity, reasons.Msg(reasons.MsgWorkflowBackup))
+	}
+	folder := path.Dir(job.Spec.Source.Path)
+	if job.Spec.Engine == "workflow" { // a job that runs a workflow folder in place
+
+		folder = job.Spec.Source.Path
+	}
+	if job.Spec.Source.Path == "" || folder == "." {
+		return "", problem.New(http.StatusUnprocessableEntity, reasons.Msg(reasons.MsgWorkflowNotAFolder))
+	}
+	return folder, nil
+}
+
+// homeFolder is a folder the caller names, inside their home.
+func homeFolder(name string) (string, error) {
+	folder, err := files.CleanPath(name)
+	if err != nil || folder == "" {
+		return "", problem.New(http.StatusUnprocessableEntity, reasons.Msg(reasons.MsgWorkflowFolderInvalid, "name a folder inside your home"))
+	}
+	return folder, nil
 }
 
 // publisher checks the caller may publish: in the browser, allowed to make
@@ -151,15 +176,25 @@ func repository(publisher, name string) string { return publisher + "." + name }
 // publish pushes the caller's folder and records it as the next version.
 // The push comes first: a push whose recording fails leaves a bundle no
 // version names, never a version without its bundle.
-func (a *API) publish(ctx context.Context, folder, changes string) (*publishedOutput, error) {
+func (a *API) publish(ctx context.Context, folder string, b publishBody) (*publishedOutput, error) {
 	u := authn.User(ctx)
 	fsys := publishFS{files.HomeFS(ctx, a.Homes, u.ID, folder)}
 	contents, err := workflow.Read(fsys)
 	if err != nil {
 		return nil, folderError(err)
 	}
-	m, err := a.Bundles.Publish(ctx, repository(u.ID, contents.Name), fsys)
+	repo := repository(u.ID, contents.Name)
+	var m oci.Manifest
+	if b.Plan != "" {
+		m, err = a.Bundles.PublishPlan(ctx, repo, fsys, b.Plan)
+	} else {
+		m, err = a.Bundles.Publish(ctx, repo, fsys)
+	}
+	changes := b.Changes
 	if err != nil {
+		if errors.Is(err, oci.ErrChanged) {
+			return nil, problem.New(http.StatusConflict, reasons.Msg(reasons.MsgWorkflowChangedSincePreview))
+		}
 		if p := folderProblem(err); p != nil {
 			return nil, p
 		}
@@ -201,7 +236,7 @@ func folderProblem(err error) error {
 	case errors.As(err, &nb):
 		return problem.New(http.StatusUnprocessableEntity, reasons.Msg(reasons.MsgWorkflowNotebook, nb.path))
 	case errors.Is(err, files.ErrHomeStarting):
-		return problem.Unavailable()
+		return homeStarting()
 	case errors.Is(err, files.ErrFolderTooLarge), errors.Is(err, files.ErrTooLarge), errors.Is(err, oci.ErrTooLarge):
 		return problem.New(http.StatusUnprocessableEntity, reasons.Msg(reasons.MsgWorkflowFolderInvalid, "it holds too many files, or too large ones"))
 	case errors.Is(err, oci.ErrInvalid):
@@ -240,7 +275,7 @@ func (p publishFS) Open(name string) (fs.File, error) {
 		return nil, &fs.PathError{Op: "open", Path: name, Err: &credentialError{path: name}}
 	}
 	f, err := p.fsys.Open(name)
-	if err != nil || path.Ext(name) != ".ipynb" {
+	if err != nil || !isNotebook(name) {
 		return f, err
 	}
 	defer f.Close()
@@ -263,7 +298,7 @@ func (p publishFS) Open(name string) (fs.File, error) {
 func (p publishFS) ReadDir(name string) ([]fs.DirEntry, error) {
 	entries, err := fs.ReadDir(p.fsys, name)
 	for i, e := range entries {
-		if !e.IsDir() && path.Ext(e.Name()) == ".ipynb" {
+		if !e.IsDir() && isNotebook(e.Name()) {
 			entries[i] = notebookEntry{DirEntry: e, fsys: p, path: path.Join(name, e.Name())}
 		}
 	}
@@ -311,23 +346,32 @@ func credentialFile(p string) bool {
 	case ".env.example", ".env.sample", ".env.template", ".env.dist":
 		return false
 	case ".env", ".netrc", "_netrc", ".pgpass", ".pypirc", ".npmrc", ".git-credentials", ".dockercfg",
-		"id_rsa", "id_dsa", "id_ecdsa", "id_ed25519", "credentials.json", "client_secret.json":
+		"id_rsa", "id_dsa", "id_ecdsa", "id_ed25519", "credentials.json", "client_secret.json",
+		".renviron", "token.json", "token.pickle", ".s3cfg", ".boto", "rclone.conf", "secrets.toml",
+		".databrickscfg", "service-account.json", "service_account.json":
 		return true
 	}
 	if strings.HasPrefix(base, ".env.") {
 		return true
 	}
 	switch path.Ext(base) {
-	case ".pem", ".key", ".p12", ".pfx", ".jks", ".keystore", ".kdbx":
+	case ".pem", ".key", ".p12", ".pfx", ".jks", ".keystore", ".kdbx", ".ppk":
 		return true
+	}
+	for _, dir := range strings.Split(path.Dir(p), "/") {
+		if dir == ".ssh" || dir == ".gnupg" {
+			// Everything in these folders is a key, or says where one opens.
+			return true
+		}
 	}
 	dir := path.Base(path.Dir(p))
 	return dir == ".aws" && base == "credentials" || dir == ".docker" && base == "config.json" || dir == ".kube" && base == "config"
 }
 
 // withoutOutputs is the notebook nb with every code cell's outputs and
-// execution count cleared: a run's outputs may hold data or printed tokens
-// of the publisher's. The code and every other field are kept.
+// execution count cleared, every cell's attachments removed, and the
+// notebook's saved widget state removed: each may hold data or printed
+// tokens of the publisher's. The code and every other field are kept.
 func withoutOutputs(nb []byte) ([]byte, error) {
 	var doc map[string]json.RawMessage
 	if err := json.Unmarshal(nb, &doc); err != nil {
@@ -338,6 +382,7 @@ func withoutOutputs(nb []byte) ([]byte, error) {
 		return nil, err
 	}
 	for _, c := range cells {
+		delete(c, "attachments")
 		if string(c["cell_type"]) == `"code"` {
 			c["outputs"], c["execution_count"] = json.RawMessage(`[]`), json.RawMessage(`null`)
 		}
@@ -347,5 +392,19 @@ func withoutOutputs(nb []byte) ([]byte, error) {
 		return nil, err
 	}
 	doc["cells"] = b
+	if meta, ok := doc["metadata"]; ok {
+		var m map[string]json.RawMessage
+		if err := json.Unmarshal(meta, &m); err != nil {
+			return nil, err
+		}
+		delete(m, "widgets")
+		if doc["metadata"], err = json.Marshal(m); err != nil {
+			return nil, err
+		}
+	}
 	return json.Marshal(doc)
 }
+
+// isNotebook says whether the file at p is a Jupyter notebook, whatever the
+// case of its extension.
+func isNotebook(p string) bool { return strings.EqualFold(path.Ext(p), ".ipynb") }

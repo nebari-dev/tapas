@@ -8,7 +8,6 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"io/fs"
-	"sort"
 	"strconv"
 	"sync"
 	"time"
@@ -27,36 +26,40 @@ type Registry struct {
 
 func NewRegistry() *Registry { return &Registry{bundles: map[string]map[string]string{}} }
 
-// Publish reads every file of fsys, as a push does, and keeps them under a
-// digest of their paths and contents.
-func (r *Registry) Publish(_ context.Context, repo string, fsys fs.FS) (oci.Manifest, error) {
-	files := map[string]string{}
-	err := fs.WalkDir(fsys, ".", func(p string, d fs.DirEntry, err error) error {
-		if err != nil || d.IsDir() {
-			return err
-		}
-		b, err := fs.ReadFile(fsys, p)
-		files[p] = string(b)
-		return err
-	})
+// Publish keeps the files oci.Preview chooses from fsys, read as a push
+// reads them, under the plan's tag and a digest of its id.
+func (r *Registry) Publish(ctx context.Context, repo string, fsys fs.FS) (oci.Manifest, error) {
+	p, err := oci.Preview(fsys, oci.DefaultLimits)
 	if err != nil {
 		return oci.Manifest{}, err
 	}
-	paths := make([]string, 0, len(files))
-	for p := range files {
-		paths = append(paths, p)
+	return r.PublishPlan(ctx, repo, fsys, p.ID)
+}
+
+// PublishPlan is Publish of the plan id; oci.ErrChanged when fsys no
+// longer holds its files.
+func (r *Registry) PublishPlan(_ context.Context, repo string, fsys fs.FS, id string) (oci.Manifest, error) {
+	p, err := oci.Preview(fsys, oci.DefaultLimits)
+	if err != nil {
+		return oci.Manifest{}, err
 	}
-	sort.Strings(paths)
-	h := sha256.New()
-	for _, p := range paths {
-		h.Write([]byte(p + "\x00" + strconv.Itoa(len(files[p])) + "\x00" + files[p]))
+	if p.ID != id {
+		return oci.Manifest{}, oci.ErrChanged
 	}
-	sum := hex.EncodeToString(h.Sum(nil))
-	ref := oci.Ref{Repository: "registry.example.com/workflows/" + repo, Digest: "sha256:" + sum, Tag: "sha-" + sum[:12]}
+	files := map[string]string{}
+	for _, f := range p.Files {
+		b, err := fs.ReadFile(fsys, f.Path)
+		if err != nil {
+			return oci.Manifest{}, err
+		}
+		files[f.Path] = string(b)
+	}
+	sum := sha256.Sum256([]byte(p.ID))
+	ref := oci.Ref{Repository: "registry.example.com/workflows/" + repo, Digest: "sha256:" + hex.EncodeToString(sum[:]), Tag: p.Tag}
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.bundles[ref.String()] = files
-	return oci.Manifest{Ref: ref}, nil
+	return oci.Manifest{Ref: ref, Files: p.Files}, nil
 }
 
 // Pushed is the files of the bundle repo@digest; nil when none was pushed.

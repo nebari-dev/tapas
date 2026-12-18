@@ -155,8 +155,8 @@ func TestOnlyTheOwnerInTheBrowserPublishes(t *testing.T) {
 func TestPublishAFolder(t *testing.T) {
 	t.Parallel()
 	f, reg, _, _ := published(t)
-	w := f.Do("POST", "/api/workflows/publish", `{"folder":"flows/sales"}`, f.Session(apitest.AliceID))
-	if w.Code != http.StatusCreated || reg.Count() != 1 {
+	w := f.Do("POST", "/api/workflows/publish", `{"folder":"flows/sales","changes":"First cut"}`, f.Session(apitest.AliceID))
+	if w.Code != http.StatusCreated || reg.Count() != 1 || apitest.Decode[publishedJSON](t, w).Version.Changes != "First cut" {
 		t.Fatalf("publish folder: %d %s", w.Code, w.Body)
 	}
 	if w := f.Do("POST", "/api/workflows/publish", `{"folder":"../bob"}`, f.Session(apitest.AliceID)); w.Code != http.StatusUnprocessableEntity && w.Code != http.StatusBadRequest {
@@ -169,5 +169,34 @@ func TestPublishIsOffByDefault(t *testing.T) {
 	f := apitest.JobFixture(t, apitest.Options{})
 	if w := f.Do("POST", "/api/workflows/publish", `{"folder":"flows/sales"}`, f.Session(apitest.AliceID)); w.Code != http.StatusNotFound {
 		t.Fatalf("publish with sharing off: %d %s", w.Code, w.Body)
+	}
+}
+
+// More files that usually hold credentials are refused, and a notebook
+// goes out without outputs, attachments and widget state whatever the case
+// of its extension.
+func TestPublishLeavesOutMoreOfThePublishersData(t *testing.T) {
+	t.Parallel()
+	for _, name := range []string{".Renviron", "token.json", "token.pickle", ".s3cfg", ".boto", "rclone.conf", "secrets.toml", ".databrickscfg", "key.ppk", ".ssh/known_hosts"} {
+		f, reg, _, homes := published(t)
+		homes.Save(t.Context(), apitest.AliceID, "flows/sales/"+name, []byte("x"), "")
+		if w := f.Do("POST", "/api/jobs/sales/publish", `{}`, f.Session(apitest.AliceID)); w.Code != http.StatusUnprocessableEntity || reg.Count() != 0 {
+			t.Errorf("publish with %s: %d %s", name, w.Code, w.Body)
+		}
+	}
+	f, reg, _, homes := published(t)
+	nb := `{"cells":[{"cell_type":"markdown","source":"x","attachments":{"a.png":{"image/png":"c2VjcmV0"}}},` +
+		`{"cell_type":"code","source":"1","outputs":[{"text":"customer list"}],"execution_count":1}],"metadata":{"widgets":{"state":"secret"}}}`
+	homes.Save(t.Context(), apitest.AliceID, "flows/sales/Upper.IPYNB", []byte(nb), "")
+	w := f.Do("POST", "/api/jobs/sales/publish", `{}`, f.Session(apitest.AliceID))
+	if w.Code != http.StatusCreated {
+		t.Fatalf("publish: %d %s", w.Code, w.Body)
+	}
+	v := apitest.Decode[publishedJSON](t, w).Version
+	got := reg.Pushed(v.Repository, v.Digest)["Upper.IPYNB"]
+	for _, leak := range []string{"customer list", "c2VjcmV0", "secret"} {
+		if strings.Contains(got, leak) {
+			t.Errorf("pushed notebook holds %q: %s", leak, got)
+		}
 	}
 }
