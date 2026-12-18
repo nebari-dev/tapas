@@ -160,17 +160,24 @@ func (a *API) generate(ctx context.Context, src jobSource, base fs.FS, has map[s
 	}
 	name := "run"
 	switch {
-	case has[workflow.PixiToml]:
+	case has[workflow.PixiToml] && has[workflow.PixiLock]:
+		// The folder's own environment: the published copy's pixi.toml gets
+		// a task for the command when none runs it. The person's file stays
+		// as it is.
 		b, err := fs.ReadFile(base, workflow.PixiToml)
 		if err != nil {
 			return nil, folderError(err)
 		}
 		if name = taskRunning(b, task); name == "" {
-			return nil, problem.New(http.StatusUnprocessableEntity, reasons.Msg(reasons.MsgWorkflowNoTask, task))
+			var manifest string
+			if name, manifest, err = addTask(string(b), task); err != nil {
+				return nil, problem.New(http.StatusUnprocessableEntity, reasons.Msg(reasons.MsgWorkflowFolderInvalid, err.Error()))
+			}
+			gen[workflow.PixiToml] = &fstest.MapFile{Data: []byte(manifest), Mode: 0o644}
 		}
-	case has[workflow.PixiLock]:
-		return nil, folderError(errors.New("it has pixi.lock without pixi.toml"))
 	default:
+		// No environment of the folder's own (or half of one): the job's,
+		// in the published copy, in place of what the folder has.
 		env, err := a.environmentOf(ctx, job)
 		if err != nil {
 			return nil, err
@@ -323,6 +330,34 @@ func taskRunning(manifest []byte, command string) string {
 	return ""
 }
 
+// addTask is a folder's pixi.toml with a task running command added at
+// its end, under a name it does not use (run, else run-job, run-job-2...),
+// and that name. A pixi.toml that cannot take it (its tasks an inline
+// table, say) is an error.
+func addTask(manifest, command string) (string, string, error) {
+	var doc struct {
+		Tasks map[string]any `toml:"tasks"`
+	}
+	if err := toml.Unmarshal([]byte(manifest), &doc); err != nil {
+		return "", "", fmt.Errorf("its pixi.toml cannot be read: %w", err)
+	}
+	name := "run"
+	for n := 1; doc.Tasks[name] != nil; n++ {
+		name = "run-job"
+		if n > 1 {
+			name = fmt.Sprintf("run-job-%d", n)
+		}
+	}
+	if !strings.HasSuffix(manifest, "\n") {
+		manifest += "\n"
+	}
+	out := manifest + fmt.Sprintf("\n[tasks.%s]\ncmd = %q\n", name, command)
+	if toml.Unmarshal([]byte(out), &doc) != nil {
+		return "", "", errors.New("its pixi.toml declares its tasks in a way a task cannot be added to")
+	}
+	return name, out, nil
+}
+
 // withTask is an environment's pixi.toml with the task name running
 // command: a [tasks] table added at the end, or the task added at the top
 // of the one it has.
@@ -348,7 +383,7 @@ func withTask(manifest, name, command string) (string, error) {
 	}
 	head, rest, ok := strings.Cut(manifest, "\n[tasks]\n")
 	if !ok {
-		return "", errors.New("the job's environment declares its tasks in a way Tapas cannot add to")
+		return "", errors.New("the job's environment declares its tasks in a way a task cannot be added to")
 	}
 	return head + "\n[tasks]\n" + line + rest, nil
 }
@@ -382,8 +417,9 @@ func specOf(job model.Job, task string) ([]byte, error) {
 	return yaml.Marshal(s)
 }
 
-// overlayFS is a folder with generated files added at its top; a file of
-// the folder always wins, so gen holds only files it lacks.
+// overlayFS is a folder with generated files at its top: a generated file
+// takes the place of the folder's own of that name (a pixi.toml with the
+// job's task added), in the published copy only.
 type overlayFS struct {
 	base fs.FS
 	gen  fstest.MapFS
@@ -401,6 +437,7 @@ func (o overlayFS) ReadDir(name string) ([]fs.DirEntry, error) {
 	if err != nil || name != "." {
 		return entries, err
 	}
+	entries = slices.DeleteFunc(entries, func(e fs.DirEntry) bool { _, ok := o.gen[e.Name()]; return ok })
 	extra, err := fs.ReadDir(o.gen, ".")
 	if err != nil {
 		return nil, err

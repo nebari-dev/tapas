@@ -58,7 +58,7 @@ describe('Install review', () => {
     renderApp('/workflows/shared/w-1?version=2')
     await userEvent.type(await screen.findByLabelText('Recipient'), 'team@example.com')
     const warn = screen.getByRole('region', { name: 'Files' })
-    expect(within(warn).getByText(/Tapas cannot show 1 file/)).toBeTruthy()
+    expect(within(warn).getByText(/1 file of this version cannot be shown here/)).toBeTruthy()
     const install = screen.getByRole('button', { name: 'Install version 2' }) as HTMLButtonElement
     expect(install.disabled).toBe(true)
     await userEvent.click(screen.getByRole('checkbox', { name: /install it with files I could not read here/ }))

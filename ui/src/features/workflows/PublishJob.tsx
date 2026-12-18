@@ -30,7 +30,6 @@ export function PublishJob({ job }: { job: JobDetail }) {
           previewKey={['jobs', job.name, 'publish-preview']}
           readPreview={(folder) => workflowsApi.publishPreview(job.name, folder)}
           proposes
-          hint="In your home folder. Tapas writes the workflow files the folder lacks from the job."
           send={(body) => workflowsApi.publish(job.name, body)}
           onPublished={(p) => {
             setPublished(p)

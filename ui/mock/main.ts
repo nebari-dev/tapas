@@ -1948,13 +1948,16 @@ window.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
       if (!folder) return reply(422, { title: 'Tapas found no script of this job in a folder of your home. Choose the folder to publish.' })
       const made = (path: string, text?: string) => ({ path, size: text?.length ?? 9000, digest: `sha256:${path}`, generated: true, ...(text ? { text } : {}) })
       return reply(200, { name: 'morning-pr-summary', description: 'Morning PR summary', tag: 'sha-0123456789ab', plan: 'plan-1', latest: 0, agentMade: true, jobVersion: 3, folder, script: 'samples/chat/pr-summary/run.py', left: [],
-        files: [{ path: 'README.md', size: 34, digest: 'sha256:1' }, made('SKILL.md', '---\nname: morning-pr-summary\ndescription: Morning PR summary\n---\n'), made('pixi.lock'),
-          made('pixi.toml', '[workspace]\nname = "jobs-python"\n\n[tasks]\nrun = "python run.py"\n'), { path: 'run.py', size: 40, digest: 'sha256:5' },
+        files: [{ path: 'README.md', size: 34, digest: 'sha256:1' }, made('SKILL.md', '---\nname: morning-pr-summary\ndescription: Morning PR summary\n---\n'), { path: 'pixi.lock', size: 9000, digest: 'sha256:3' },
+          made('pixi.toml', '[workspace]\nname = "pr-summary"\nchannels = ["conda-forge"]\nplatforms = ["linux-64"]\n\n[dependencies]\npython = "==3.13.18"\n\n[tasks.run]\ncmd = "python run.py"\n'), { path: 'run.py', size: 40, digest: 'sha256:5' },
           made('workflow.yaml', 'task: run\ntriggers:\n- cron: 0 8 * * 1-5\n  kind: schedule\n  timeZone: Europe/London\n')] })
     }
+    if (req.method === 'POST' && key === 'POST /api/jobs/morning-pr-summary/publish') return reply(201, { workflow: { ...wf.workflow, name: 'morning-pr-summary', latest: 1 }, version: { ...wf.versions[1], version: 1 } })
     if (req.method === 'POST' && key.endsWith('/publish')) return reply(201, { workflow: { ...wf.workflow, latest: 3 }, version: { ...wf.versions[0], version: 3 } })
     if (req.method === 'PUT' && key.endsWith('/workflow-version')) return reply(200, wf.installedJob)
   }
+  // The owner's command job on PowerShift, which a coding agent made: /jobs/morning-pr-summary.
+  if (key === 'GET /api/jobs/morning-pr-summary') return reply(200, { ...printTimeDetail, name: 'morning-pr-summary', displayName: 'Morning PR summary', command: 'python samples/chat/pr-summary/run.py', agentMade: true, schedule: { cron: '0 8 * * 1-5', timeZone: 'Europe/London', paused: false, concurrency: 'Forbid' } })
   if (key === 'GET /api/jobs/weekly-mailer') return reply(200, { ...wf.installedJob, installed: { workflow: 'w-1', version: 1 } })
   if (key === 'POST /api/jobs') return reply(201, printTimeDetail)
   // ?jobs=none: no workflows, for Home's empty "Today".
