@@ -662,26 +662,37 @@ The browser check found what the tests did not: words broken mid-word, a table w
 |---|---|---|
 | render | `helm dependency update chart && bash chart/tests/assert-rendering.sh` | pass |
 | startup | on a cluster whose network plugin applies policies late (ask first), in a scratch namespace: restart the pod while a pod the policy refuses keeps trying its port | never connected |
-| flag-off | `diff <(helm template t ../lgtm-pack-main/chart) <(helm template t chart)`, with a worktree of `main` at `../lgtm-pack-main` | no difference at the defaults |
+| flag-off | `diff <(helm template t ../lgtm-pack-main/chart $F) <(helm template t chart $F)` with `F='--set nebariapp.enabled=false --set grafana.adminPassword=fixed'`, with a worktree of `main` at `../lgtm-pack-main` (at the plain defaults both sides fail on `nebariapp.hostname` and the diff compares nothing; the password is generated per render) | no difference |
 | run | install in kind with `audit.enabled`, push one entry, call the delete API, read `/config` | stored; delete refused; retention 8760h |
 
 ### Task 17: The aliased Loki, its settings and its network policy
 **Rating:** complex
 
 **Files:**
-- Modify: `chart/Chart.yaml` (Loki 6.53.0 again, alias `auditLoki`, condition `audit.enabled`), `chart/values.yaml`, `chart/templates/_helpers.tpl`, `chart/tests/assert-rendering.sh`
+- Modify: `chart/Chart.yaml` (Loki 6.53.0 again, alias `lokiAudit`, condition `audit.enabled`), `chart/values.yaml`, `chart/templates/_helpers.tpl`, `chart/tests/assert-rendering.sh`
 - Create: `chart/templates/audit/loki-networkpolicy.yaml`, `docs/architecture/contracts.md`, `docs/architecture/patterns.md`, `AGENTS.md` (the pointer)
 
 **Interfaces:**
 - Consumes: the Loki settings from C1 to C4
-- Produces: values `audit.enabled`, the `auditLoki` subchart values (every audit Loki setting, the window as `auditLoki.loki.ingester.max_chunk_age`) with `nameOverride: audit-loki`; helper `nebari-lgtm-pack.audit.lokiURL`
+- Produces: values `audit.enabled`, the `lokiAudit` subchart values (every audit Loki setting, the window as `lokiAudit.loki.ingester.max_chunk_age`) with `nameOverride: audit-loki`; helper `nebari-lgtm-pack.audit.lokiURL`
 
-- [ ] **Step 1:** Confirm in the pinned chart's source how a subchart takes its values under an alias, and say which keys `audit.loki.*` can feed and which an operator sets under `auditLoki`. The spec names them `audit.loki` (storage, retention); if the chart cannot map them, record it in `## Deviations` and ask.
+- [ ] **Step 1:** Confirm in the pinned chart's source how a subchart takes its values under an alias, and say which keys `audit.loki.*` can feed and which an operator sets under `lokiAudit`. The spec names them `audit.loki` (storage, retention); if the chart cannot map them, record it in `## Deviations` and ask.
 - [ ] **Step 2:** Add assertions: off renders nothing new; on renders the second Loki; no two objects share kind, namespace and name; no Service of one Loki selects the other's pods; no canary or chart-test object of the audit Loki; a persistent volume, and the render fails with a message when persistence is off; the out-of-order window, retention, deletion mode, old-sample age, query length and `split_queries_by_interval: 24h` (Q77) as set; the init container that waits before Loki listens (Q78); the shared Loki, Promtail, data sources and NIC override are byte for byte the same on and off; the audit Loki's rules sidecar is off; 0.3.1's role checks (no role reads Secrets or a way to them, every binding to a role of the chart) also run over a render with `audit.enabled`; a render with 0.3.1's values in place of the defaults, as `--reuse-values` gives, renders nothing new and does not fail on a missing `audit` key. Run. Expected: ASSERT FAIL.
-- [ ] **Step 3:** Implement. Set `auditLoki.sidecar.rules.enabled: false`, as 0.3.1 does for the shared Loki. Templates read `audit.*` so that a missing key is false. The policy admits only the audit collector (write) and the gateway's proxy (read); both selectors are values with defaults.
+- [ ] **Step 3:** Implement. Set `lokiAudit.sidecar.rules.enabled: false`, as 0.3.1 does for the shared Loki. Templates read `audit.*` so that a missing key is false. The policy admits only the audit collector (write) and the gateway's proxy (read); both selectors are values with defaults.
 - [ ] **Step 4:** Run the Validation rows. Expected: pass. Write the two registry files for what exists plus this slice.
 
 **Checkpoint (controller, after the last task; implementers ignore):** run validation, paste evidence, open PR(s), STOP for go-ahead.
+
+**Evidence:** run on 2026-12-18, lgtm-pack main at `99b5d0f` (0.3.1 merged), Helm v3.18.2.
+
+| Step | Result | Status |
+|---|---|---|
+| render | `bash chart/tests/assert-rendering.sh`: `All rendering assertions passed.`; `helm lint chart` with audit on and off: 0 charts failed | pass |
+| startup | not run here: kind applies policies at once, so it cannot show the race. Moved to Slice 20, on the deployment (user, 2026-12-18) | deferred |
+| flag-off | the `diff` with `F='--set nebariapp.enabled=false --set grafana.adminPassword=fixed'`: no difference | pass |
+| run | kind cluster `lgtm-audit`, release with `audit.enabled`: an OTLP push from a pod with the collector's labels answered 204 and `query_range {app="tapas"}` read it back; the same push from an unlabelled pod timed out while that pod reached the shared Loki; `POST /loki/api/v1/delete` answered 403; `/config` shows `retention_period: 1y`, `deletion_mode: disabled`, `max_chunk_age: 48h0m0s`, `query_timeout: 25s`. After the volume fix, the StatefulSet's claim policy is Retain/Retain and the entry still reads back | pass |
+
+**Checkpoint review:** one blocking finding, fixed: C1, the audit Loki's volume was deleted with its StatefulSet (the Loki chart's default auto-delete), so turning audit off, uninstalling or scaling to 0 lost the stored events; now `enableStatefulSetAutoDeletePVC: false`, and the render refuses true. Fixed too: C2, the network policy selects single-binary pods only, so the render refuses any other `deploymentMode` and either cache; C4, the contract says the shared Loki's sameness is tested on the Helm that runs the chart tests, and a deployment rendering with another Helm runs that test with it; C5, a string `audit.enabled` (which Helm's condition ignores) is refused with its own message. C3, this slice's flag-off row compared nothing at the plain defaults: corrected above. The task review's finding, that 6.54.0's helpers served the shared Loki under the alias `auditLoki`, was fixed by the alias `lokiAudit` (Deviations).
 
 ## Slice 12: lgtm-pack: the audit collector
 **Goal:** An application listed as a source can send events in the format and nothing else, under a name it cannot choose, and gets the store's own answer back.
@@ -988,6 +999,7 @@ The browser check found what the tests did not: words broken mid-word, a table w
 |---|---|---|
 | flag-off | deploy the releases with every flag off | no new pod, route or policy; no Audit entry; both operations 404; the shared Loki, Grafana and sign-in work as before |
 | flag-on | turn on one step at a time, as below | each step's check passes before the next |
+| startup | from Slices 11 and 12: restart the audit Loki, then the audit collector, while a pod their policies refuse keeps trying their ports | never connected |
 | journeys | journeys 4, 5, 6, 7, 8, 9, 10 and 12 as their Check method says | evidence in the Journeys table, with people's names and hostnames removed |
 
 "Flips" means the two permanent install options stay on in this deployment. Their chart defaults stay off (Q59).
@@ -1168,7 +1180,14 @@ The browser check found what the tests did not: words broken mid-word, a table w
 | 10 | 15 | `SetAsideList`, `Retry`, `Discard`, `DiscardWaitingBefore` | A fifth method, `WaitingBefore`, for the count `discard --waiting-before` shows before it asks | The spec's command shows the count first | yes, 2026-12-18 |
 | 10 | 15 | `SetAsideList` answers oldest first | First set aside first (`export_failed_at`, `id`), not by event time; the help says so | The order of the partial index `audit_events_set_aside` | yes, 2026-12-18 |
 | 10 | 16 | `list` prints the set-aside events | At most 1000, with a notice past that (standard error for `--output json`); `--waiting-before` with nothing older stops without asking or writing; a repeated ID is acted on once | A bounded answer; nothing to confirm when nothing would change | yes, 2026-12-18 |
-| 11 | 17 | Values `audit.loki.*` (storage, retention, `outOfOrderWindow`) | Every audit Loki setting under `auditLoki.*`; no `audit.loki` key | Helm gives an aliased subchart only its own values and `global` (Helm v3.18.2 engine.go:400-406, coalesce.go:116-181), and the Loki chart builds its config from its own values | yes, 2026-12-18 |
-| 11 | 17 | Loki 6.53.0 again, as an aliased dependency | The audit Loki is Loki chart 6.54.0 under the alias `auditLoki`, its image pinned to the shared Loki's 3.6.5; the shared Loki stays on 6.53.0 | The same chart listed twice shares one chart object, and Helm then renders the audit copy's rollout-operator (cluster-wide webhooks, a Role that reads Secrets) with no value to turn it off (helm/helm#11484; Helm v3.18.2 `pkg/chartutil/dependencies.go:142-190`) | yes, 2026-12-18 |
-| 11 | 17 | Condition `audit.enabled` | `audit.enabled,auditLoki.enterprise.enabled` | Without the second key, a `--reuse-values` upgrade from 0.3.1, which has no `audit` key, would turn the audit Loki on | yes, 2026-12-18 |
+| 11 | 17 | Values `audit.loki.*` (storage, retention, `outOfOrderWindow`) | Every audit Loki setting under `lokiAudit.*`; no `audit.loki` key | Helm gives an aliased subchart only its own values and `global` (Helm v3.18.2 engine.go:400-406, coalesce.go:116-181), and the Loki chart builds its config from its own values | yes, 2026-12-18 |
+| 11 | 17 | Loki 6.53.0 again, as an aliased dependency | The audit Loki is Loki chart 6.54.0 under the alias `lokiAudit`, its image pinned to the shared Loki's 3.6.5; the shared Loki stays on 6.53.0 | The same chart listed twice shares one chart object, and Helm then renders the audit copy's rollout-operator (cluster-wide webhooks, a Role that reads Secrets) with no value to turn it off (helm/helm#11484; Helm v3.18.2 `pkg/chartutil/dependencies.go:142-190`) | yes, 2026-12-18 |
+| 11 | 17 | Condition `audit.enabled` | `audit.enabled,lokiAudit.enterprise.enabled` | Without the second key, a `--reuse-values` upgrade from 0.3.1, which has no `audit` key, would turn the audit Loki on | yes, 2026-12-18 |
 | 11 | 17 | The policy admits the collector to write and the gateway's proxy to read | Both are admitted to port 3100, where Loki takes pushes and queries alike; the route keeps the proxy to `query_range` | A NetworkPolicy cannot tell paths apart | yes, 2026-12-18 |
+| 11 | 17 | The alias `auditLoki` | The alias and values key `lokiAudit`; a test that the shared Loki renders the same with audit on and off (defaults, dev values and three values the two versions treat differently), and a record of both Loki charts' helpers that fails on any Loki bump | Helm keeps one copy of each named template for all subcharts, and the chart parsed last wins (Helm v3.18.2 `engine.go:347-371`); `lokiAudit` sorts after `loki`, so 6.53.0's helpers serve both Lokis and the shared Loki never changes | yes, 2026-12-18 |
+| 11 | 17 | (no second image) | The startup wait runs `docker.io/library/busybox:1.37.0`; the docs name `lokiAudit.singleBinary.initContainers` to override it for a mirror or an air-gapped install | The wait needs only `sleep`, which a small busybox image has | yes, 2026-12-18 |
+| 11 | 17 | The listed files | Also `docs/src/content/docs/configuration.md`; the chart tests now need `jq` | Operators read the values on that page; the JSON comparisons need `jq`, which CI's runner has | yes, 2026-12-18 |
+| 11 | 17 | The audit Loki's settings from Slice 1 | Also `limits_config.query_timeout: 25s` | The spec wants it below the route's timeout and gives no value; the route's is 30s | yes, 2026-12-18 |
+| 11 | 17 | The shared Loki unchanged with audit on | Tested on the Helm that runs the chart tests; the contract says a deployment rendering with another Helm runs that test with it | The sameness rests on Helm's template order | yes, 2026-12-18 |
+| 11 | 17 | (not in the spec) | The render refuses an audit Loki that is not single-binary, has a cache, or deletes its volume with the StatefulSet, and a string `audit.enabled` | Its policy selects single-binary pods only; a year of events must outlive the StatefulSet | yes, 2026-12-18 |
+| 11 | 17 | Validation row startup | Moved to Slice 20 | kind applies policies at once and cannot show the race | yes, 2026-12-18 |
