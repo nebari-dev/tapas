@@ -52,7 +52,7 @@ func TestWorkflowBundlesPushWithTheMountedAccount(t *testing.T) {
 	if err != nil || b == nil {
 		t.Fatalf("bundles = %v, %v", b, err)
 	}
-	ref, err := b.Publish(context.Background(), "alice--report", fstest.MapFS{
+	m, err := b.Publish(context.Background(), "alice--report", fstest.MapFS{
 		"pixi.toml": {Data: []byte("[workspace]\nname = \"report\"\n")},
 		"pixi.lock": {Data: []byte("version: 6\n")},
 		"SKILL.md":  {Data: []byte("# Report\n")},
@@ -60,6 +60,7 @@ func TestWorkflowBundlesPushWithTheMountedAccount(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	ref := m.Ref
 	if ref.Repository != host+"/tapas/alice--report" || !strings.HasPrefix(ref.Digest, "sha256:") || !strings.HasPrefix(ref.Tag, "sha-") {
 		t.Fatalf("ref = %+v", ref)
 	}
