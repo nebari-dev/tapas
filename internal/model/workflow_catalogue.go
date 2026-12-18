@@ -66,6 +66,7 @@ func (w *Workflow) Validate() error {
 		v.add("description", "description is required")
 	}
 	v.maxLen("description", w.Description, 1024)
+	v.visible("description", w.Description)
 	return v.err()
 }
 
@@ -85,5 +86,6 @@ func (wv *WorkflowVersion) Validate() error {
 		v.add("tag", "tag is the bundle's content tag, sha-<12 hex>")
 	}
 	v.maxLen("changes", wv.Changes, 2000)
+	v.visible("changes", wv.Changes)
 	return v.err()
 }

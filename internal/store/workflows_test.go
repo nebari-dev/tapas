@@ -137,6 +137,8 @@ func TestWorkflowPublishRefusesWhatTheCatalogueMayNotHold(t *testing.T) {
 		{"a name that is not a skill name", func(w *model.Workflow, _ *model.WorkflowVersion) { w.Name = "Weekly_Report" }, "name"},
 		{"a name with a path in it", func(w *model.Workflow, _ *model.WorkflowVersion) { w.Name = "../weekly-report" }, "name"},
 		{"no description", func(w *model.Workflow, _ *model.WorkflowVersion) { w.Description = "" }, "description"},
+		{"a description with a hidden character", func(w *model.Workflow, _ *model.WorkflowVersion) { w.Description += "\u2066" }, "description"},
+		{"a note with a hidden character", func(_ *model.Workflow, v *model.WorkflowVersion) { v.Changes = "fixes\u202e" }, "changes"},
 		{"no publisher", func(w *model.Workflow, _ *model.WorkflowVersion) { w.Publisher = "" }, "publisher"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
