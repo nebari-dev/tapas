@@ -52,7 +52,7 @@ Events come from the places in Tapas that change something or use a right. The m
 | Files in a home folder | `file.read`, `file.save`, `file.upload` |
 | Homes and backups | `home.resize`, `backup.run` |
 
-The list is not complete, and the Action filter below takes any action. Most actions are a kind and a verb, such as `app.create`. A plan that someone approves, rejects or that fails is recorded as `ActionApplied`, `ActionRejected` or `ActionFailed` on the object it was about.
+The list is not complete, and the Action filter below takes any action. Most actions are a kind and a verb, such as `app.create`. A plan that someone approves, rejects or that fails is listed as `plan.applied`, `plan.rejected` or `plan.failed` on the object it was about.
 
 ## What is not recorded
 
