@@ -52,7 +52,7 @@ When the model that answers takes images, it sees a message's PNG, JPEG, GIF and
 - The box says which images the model will not see, and why: the model takes text only, an image is larger than 5 MiB, or the message has more than 4. Those go by path only, like any other file.
 - The model gets a conversation's images again with each message. When a conversation has no room for more, sending says so: start a new chat for them.
 - A sent message shows its images as small pictures, also after a reload. Each opens in a new tab.
-- A model that takes text only, or your own model from **Settings > Your agent**, gets images by path. Pi can still describe what is in a file with its tools.
+- A model that takes text only, or your own model from **Settings > Model**, gets images by path. Pi can still describe what is in a file with its tools.
 
 ### Documents
 
@@ -90,7 +90,7 @@ A reply can also end with no answer: the model ran out of room for its answer, e
 
 ## When Home is not a chat
 
-- Pi needs a model. With none from your admin and no key of your own, Home says so and links to **Settings > Your agent**, where you can store an OpenAI-compatible address, model and key.
+- Pi needs a model. With none from your admin and no key of your own, Home says so and links to **Settings > Model**, where you can store an OpenAI-compatible address, model and key.
 - When your admin turned chat off, or you may not use the chat template, Home is the Apps page.
 
 ## From the API

@@ -593,7 +593,7 @@ type Open = { kind: 'new'; entry: CatalogEntry | null } | { kind: 'edit'; id: st
 const INTRO = 'Connectors let agents use other services, such as Slack or GitHub, through Tapas. Agents never see a password or token. Tools that write become plans their owner approves.'
 
 /**
- * Settings, Connectors (platform admins): the MCP servers agents may reach
+ * Admin, Connectors (platform admins): the MCP servers agents may reach
  * through Tapas (each person connects their own account), and which of their
  * tools only read.
  */
@@ -619,13 +619,13 @@ export function AdminConnectors() {
   if (!admin) return null
   if (q.isError)
     return (
-      <SettingsPage label="Connectors" title="Connectors" part="connectors" intro={INTRO}>
+      <SettingsPage label="Connectors" intro={INTRO}>
         <Banner tone="err" title={problemText(q.error)} />
       </SettingsPage>
     )
   if (!q.data)
     return (
-      <SettingsPage label="Connectors" title="Connectors" part="connectors" intro={INTRO}>
+      <SettingsPage label="Connectors" intro={INTRO}>
         <div className="muted">Loading</div>
       </SettingsPage>
     )
@@ -642,7 +642,7 @@ export function AdminConnectors() {
   }
   const rows = listRows(list, cat.data?.items ?? [])
   return (
-    <SettingsPage label="Connectors" title="Connectors" part="connectors" intro={INTRO}>
+    <SettingsPage label="Connectors" intro={INTRO}>
       {notice && <Banner tone="err" title={notice} />}
       {note && <Banner tone="info" title={note} />}
       {cat.isError && <Banner tone="err" title={problemText(cat.error)} />}

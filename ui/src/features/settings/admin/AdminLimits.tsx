@@ -363,7 +363,7 @@ const INTRO =
   "The most each person may spend on AI in a calendar month (UTC), in US dollars, counted across chat, coding agents, jobs and their own keys. A personal limit comes first, then the highest limit among the person's groups, then the default. The model gateway keeps the limits and enforces them."
 
 /**
- * Settings > AI, Limits (platform admins, in person mode): how much each person
+ * Admin, Limits (platform admins, in person mode): how much each person
  * may spend on AI in a calendar month. The limits live in the model gateway
  * (llm-serving), and every change is made there with the admin's own rights:
  * an admin the gateway refuses sees the screen read-only, with its reason.
@@ -377,7 +377,7 @@ export function AdminLimits() {
   if (!admin || !personMode) return null
   const denied = refusal(q.error) ?? refused
   const page = (children: ReactNode) => (
-    <SettingsPage label="Limits" title="Limits" part="limits" intro={INTRO}>
+    <SettingsPage label="Limits" intro={INTRO}>
       {children}
     </SettingsPage>
   )

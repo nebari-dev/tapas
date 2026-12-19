@@ -35,7 +35,7 @@ type AgentConfig struct {
 	// in person mode, those of a person's models on it take images.
 	Images []string
 	// Set, when set, is the agent models in force read per request (the
-	// AI settings, with the models saved on Settings > AI): it takes
+	// AI settings, with the models saved on Admin > Models): it takes
 	// the place of More and Images.
 	Set func(ctx context.Context) model.AgentSet
 	// Template is the template "Build with pi" starts.
@@ -113,7 +113,7 @@ type agentBuildInput struct {
 	}
 }
 
-const agentKeyNote = "Your own AI agent key, set in Settings > Your agent. Only your coding-agent apps get it."
+const agentKeyNote = "Your own AI agent key, set in Settings > Model. Only your coding-agent apps get it."
 
 func (s *Workspaces) registerAgent(api huma.API) {
 	tag := []string{"ai"}

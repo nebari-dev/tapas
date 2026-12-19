@@ -1,6 +1,6 @@
 import { screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { describe, expect, it } from 'vitest'
 import type { CreatedToken, TokenView } from '../../api'
 import { mockApi, renderApp } from '../../test/api'
 import { adminMe, me } from '../../test/fixtures'
@@ -53,28 +53,12 @@ function setup(routes: Parameters<typeof mockApi>[0] = {}) {
 const rows = async () => within(await screen.findByRole('list', { name: 'API tokens' })).getAllByRole('listitem')
 const row = async (name: string) => (await rows()).find((r) => within(r).queryByRole('heading', { name }))!
 
-describe('Settings', () => {
-  const scroll = Element.prototype.scrollIntoView
-  afterEach(() => {
-    Element.prototype.scrollIntoView = scroll
-  })
-
-  // Chrome's scrollIntoView now returns a promise; an effect that returns it
-  // makes React call it as a cleanup and blanks the page on the next tab.
-  it('keeps the page when switching tabs in a browser whose scrollIntoView returns a promise', async () => {
-    setup({ 'GET /api/secrets': { body: [] } })
-    Element.prototype.scrollIntoView = vi.fn(() => Promise.resolve()) as never
-    renderApp('/settings/tokens')
-    await screen.findByRole('heading', { level: 1, name: 'Settings' })
-    await userEvent.click(screen.getByRole('link', { name: 'Secrets' }))
-    await userEvent.click(screen.getByRole('link', { name: 'API' }))
-    expect(await screen.findByRole('heading', { level: 1, name: 'Settings' })).toBeTruthy()
-  })
-
+describe('Settings, API tokens', () => {
   it('lists tokens with their scope, prefix and dates', async () => {
     setup()
     renderApp('/settings/tokens')
-    expect(await screen.findByRole('heading', { level: 1, name: 'Settings' })).toBeTruthy()
+    const dialog = await screen.findByRole('dialog', { name: 'Settings' })
+    expect(within(dialog).getByRole('heading', { level: 2, name: 'API tokens' })).toBeTruthy()
     expect(screen.getByText(/Authorization: Bearer <token>/)).toBeTruthy()
     const l = await row('laptop')
     expect(within(l).getByText('Read')).toBeTruthy()

@@ -402,7 +402,7 @@ const (
 	MsgAISettingsModel        MessageCode = "AISettingsModel"
 	MsgAISettingsKey          MessageCode = "AISettingsKey"
 	MsgAISettingsKeyOrRemove  MessageCode = "AISettingsKeyOrRemove"
-	// ai.identity person: Settings > AI changes the model only.
+	// ai.identity person: Admin > Models changes the model only.
 	MsgAISettingsModelOnly MessageCode = "AISettingsModelOnly"
 	// Letting a coding agent act without asking (model.App.TrustedUntil).
 	// What a locked coding agent can open besides its project.
@@ -852,7 +852,7 @@ var messages = map[MessageCode]string{
 	MsgHomeNotFound:        "There is no such home folder.",
 	MsgSnapshotNotFound:    "That backup is not in the bucket. Pick a date from the list.",
 	MsgHomeRestoreRunning:  "A restore of this home folder is under way. Wait until it ends, then restore again.",
-	MsgNoBackupJob:         "There is no backup job yet. Set up backups on Settings, Data first.",
+	MsgNoBackupJob:         "There is no backup job yet. Set up backups on Admin, Backups first.",
 	MsgBackupRunUnknown:    "There is no backup of that date in the bucket. Pick a date from the list.",
 	MsgRestoreOwnerGone:    "Its owner %s has no account here. They must sign in once before their apps can come back.",
 	MsgRestoreTemplateGone: "Its template %s does not exist here. Add the template first.",

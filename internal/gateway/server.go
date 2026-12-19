@@ -263,7 +263,7 @@ type Config struct {
 	// routes with memory off, so they answer 404 and say so.
 	Memories *memories.API
 	// AISettings is the AI settings in force, which platform admins change
-	// in Settings > AI; nil while AI is off.
+	// in Admin > Models; nil while AI is off.
 	AISettings *aisettings.Live
 	// AIIncludeOwners names app owners in the admin report and its answers.
 	AIIncludeOwners bool
