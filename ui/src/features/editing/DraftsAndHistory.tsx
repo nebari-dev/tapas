@@ -1,9 +1,12 @@
 import { ExternalLink, History as HistoryIcon, RotateCcw, Upload } from 'lucide-react'
 import { useState } from 'react'
+import { Link } from 'react-router'
 import type { AppDraftView, AppVersionView } from '../../api'
 import { ago } from '../../lib/ago'
 import { problemText } from '../../lib/http'
-import { useDrafts, useEditors, usePublishDraft, useRestoreVersion, useVersions } from '../../lib/queries'
+import { useDrafts, useEditors, useMe, usePublishDraft, useRestoreVersion, useVersions } from '../../lib/queries'
+import { useChatStatus } from '../chat/queries'
+import { chatWithPrompt } from '../chat/shell'
 import { Banner } from '../../components/Banner'
 import { Button } from '../../components/Button'
 import { Card } from '../../components/Card'
@@ -15,18 +18,38 @@ export function draftLabel(d: Pick<AppDraftView, 'author' | 'title' | 'name'>): 
   return `${d.author.displayName}'s draft: ${d.title || d.name}`
 }
 
-function DraftRow({ d, mayPublish, onPublish }: { d: AppDraftView; mayPublish: boolean; onPublish: (d: AppDraftView) => void }) {
+/** The app a draft belongs to, as its author's chat is asked about it: "my app Report", "the app Report (shared by Alice)". */
+export interface AppWords {
+  displayName: string
+  /** The owner's display name; empty for the person's own app. */
+  ownerName?: string
+}
+
+/** What the author's chat is asked, to bring their draft up to date: in plain words, with what it needs to find the draft. */
+export function upToDatePrompt(d: Pick<AppDraftView, 'title' | 'name' | 'conflicts'>, app: AppWords): string {
+  const which = app.ownerName ? `the app ${app.displayName} (shared by ${app.ownerName})` : `my app ${app.displayName}`
+  return `My draft "${d.title || d.name}" of ${which} and the live app both changed ${(d.conflicts ?? []).join(', ')}. Bring my draft up to date with the live app, and where they differ, ask me which to keep.`
+}
+
+function DraftRow({ d, mine, chat, app, mayPublish, onPublish }: { d: AppDraftView; mine: boolean; chat: boolean; app: AppWords; mayPublish: boolean; onPublish: (d: AppDraftView) => void }) {
   const label = draftLabel(d)
-  const blocked = (d.conflicts ?? []).length > 0
+  const changed = (d.conflicts ?? []).join(', ')
+  const blocked = changed !== ''
   return (
     <li className="prow">
       <div className="grow">
         <div className="ptitle">{label}</div>
         <div className="muted small">Changed {ago(d.updatedAt)}</div>
-        {blocked && (
+        {blocked && !mine && (
           <div className="small err-text">
-            This draft and the live app both changed {(d.conflicts ?? []).join(', ')} since the draft began. Ask {d.author.displayName} to bring it up
-            to date: their chat will ask which to keep.
+            This draft and the live app both changed {changed} since the draft began. Ask {d.author.displayName} to bring it up to date: their chat
+            will ask which to keep.
+          </div>
+        )}
+        {blocked && mine && (
+          <div className="small err-text">
+            You and the live app both changed {changed} since your draft began, so it can't be published yet.{' '}
+            {chat ? 'Bring it up to date: your chat asks you which to keep.' : 'Ask your coding agent to bring it up to date: it asks you which to keep.'}
           </div>
         )}
       </div>
@@ -36,6 +59,11 @@ function DraftRow({ d, mayPublish, onPublish }: { d: AppDraftView; mayPublish: b
             <ExternalLink size={16} aria-hidden="true" />
             Preview
           </a>
+        )}
+        {blocked && mine && chat && (
+          <Link className="btn sm" to={chatWithPrompt(upToDatePrompt(d, app))}>
+            Bring it up to date
+          </Link>
         )}
         {mayPublish && !blocked && (
           <Button size="sm" icon={Upload} aria-label={`Publish ${label}`} onClick={() => onPublish(d)}>
@@ -48,8 +76,10 @@ function DraftRow({ d, mayPublish, onPublish }: { d: AppDraftView; mayPublish: b
 }
 
 /** The drafts of an app: whose each is, its preview, and Publish. owner is empty for the caller's own app. */
-export function Drafts({ name, owner = '' }: { name: string; owner?: string }) {
+export function Drafts({ name, owner = '', app }: { name: string; owner?: string; app: AppWords }) {
   const q = useDrafts(name, owner)
+  const me = useMe().data?.id
+  const chat = useChatStatus().data?.enabled === true
   const who = useEditors(name, owner)
   const publish = usePublishDraft(name, owner)
   const [asking, setAsking] = useState<AppDraftView | null>(null)
@@ -69,7 +99,15 @@ export function Drafts({ name, owner = '' }: { name: string; owner?: string }) {
       )}
       <ul className="plist">
         {items.map((d) => (
-          <DraftRow key={`${d.author.id}/${d.name}`} d={d} mayPublish={mayPublish} onPublish={setAsking} />
+          <DraftRow
+            key={`${d.author.id}/${d.name}`}
+            d={d}
+            mine={d.author.id === me}
+            chat={chat}
+            app={app}
+            mayPublish={mayPublish}
+            onPublish={setAsking}
+          />
         ))}
       </ul>
       {done && <Banner tone="info" title={done} />}
@@ -98,7 +136,7 @@ export function Drafts({ name, owner = '' }: { name: string; owner?: string }) {
 }
 
 /** What a version's line says of how it became live. */
-function how(v: AppVersionView): string {
+export function how(v: AppVersionView): string {
   switch (v.kind) {
     case 'publish':
       return `${v.author?.displayName ?? v.by.displayName}'s draft, published by ${v.by.displayName}`

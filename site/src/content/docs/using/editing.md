@@ -26,6 +26,7 @@ Before anyone can edit an app, Tapas must keep its files. On the app's **Sharing
 - From then on the app runs from what Tapas keeps, and restarts once. Its folder in your home stays where it was, but the app no longer reads it.
 - A folder of at most 5000 files, 100 MB in all and 10 MB a file can move. Keep data elsewhere.
 - What Tapas keeps is backed up with the rest of Tapas, to the same backup bucket.
+- An app that runs from a Git repository outside Tapas cannot move: its code is changed where it lives.
 
 ## Let someone edit
 
@@ -68,12 +69,14 @@ People with their own Git tools can do the same with Git: the address is `/api/c
 - Without that, an editor's **Publish** goes to your **Approvals** as one line, for example "Publish Bob's draft: Add a priority column", listing the files it changes. Approving it publishes the draft as you. Asking twice adds no second line.
 - A draft by someone who no longer edits the app cannot be published.
 - What is published is what the publisher saw: if the draft changed since, the publish is refused and they look again.
-- If the draft and the live app both changed the same file since the draft began, the publish is refused and nothing is overwritten. The draft shows which files. Ask the draft's author to bring it up to date: their chat asks them, in plain words, which version to keep.
+- If the draft and the live app both changed the same file since the draft began, the publish is refused and nothing is overwritten. The draft shows which files. Its author sees **Bring it up to date**, which opens their chat with the request filled in; the chat asks them, in plain words, which version to keep. Anyone else asks the author.
 - Only a person publishes, in the browser or with a personal token. No app's own token can, not even a coding agent you trust.
 
 ## History and Restore
 
 The app's history reads like a document's: each version, who made it live, whose draft it was, and when (the app's **History** tab, or `GET /api/workspaces/<app>/versions`). **Restore this version** brings an earlier version's files back as a new version on top, and restarts the app; nothing of the history goes. You restore, or an editor you let publish.
+
+The app's **Overview** shows the live version on its Source card: its title, who made it live and when, with a link to the history. There is nothing to redeploy: publishing and restoring restart the app.
 
 ## What editors never get
 

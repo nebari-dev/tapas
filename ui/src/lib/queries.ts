@@ -687,9 +687,10 @@ export function usePublishDraft(name: string, owner = '') {
 }
 
 /** An app's history: each version, who made it live and whose draft it was. */
-export function useVersions(name: string, owner = '') {
+export function useVersions(name: string, owner = '', enabled = true) {
   return useQuery({
     queryKey: keys.versions(name, owner),
+    enabled,
     queryFn: async () => (await listWorkspaceVersions({ path: { name }, query: ownerQuery(owner), throwOnError: true })).data,
   })
 }

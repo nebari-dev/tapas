@@ -6876,6 +6876,10 @@
             "description": "Identity name of the person who asked, when not the owner",
             "type": "string"
           },
+          "personName": {
+            "description": "Display name of the person who asked, when not the owner",
+            "type": "string"
+          },
           "token": {
             "description": "Name of the API token that proposed the plan",
             "type": "string"

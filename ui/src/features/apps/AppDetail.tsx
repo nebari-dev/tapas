@@ -2,7 +2,7 @@ import { CircleCheck, Clock3, FileText, Play, RotateCcw, Terminal, Trash2, X } f
 import { PartIcon } from '../../components/Section'
 import { OpenAppLink } from './OpenAppLink'
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
-import { Link, useLocation, useNavigate, useParams } from 'react-router'
+import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router'
 import type { Event as KubeEvent, PodRun, Step, Workspace } from '../../api'
 import { ApiAccessChoices, apiAccessLabel, type ApiAccess } from './ApiAccess'
 import { Banner } from '../../components/Banner'
@@ -669,6 +669,9 @@ export function AppDetail() {
   const [revealSize, setRevealSize] = useState(0)
   const justStarted = useJustStarted(ws?.phase ?? '')
   const building = !!(useLocation().state as { building?: boolean } | null)?.building
+  // The open tab is in the address (?tab=history), so a link can open one.
+  const [params, setParams] = useSearchParams()
+  const tab = params.get('tab')
 
   if (q.isError) {
     return (
@@ -794,25 +797,31 @@ export function AppDetail() {
       <TrustBanner ws={ws} />
 
       <div className="section">
-        {ws.canShare && !managed ? (
+        {(ws.canShare || ws.source?.managed) && !managed ? (
           <Tabs
             label="App"
+            selected={tab ?? undefined}
+            onSelect={(id) => setParams(id === 'overview' ? {} : { tab: id }, { replace: true })}
             tabs={[
               { id: 'overview', label: 'Overview', icon: 'overview', panel: overview },
-              {
-                id: 'sharing',
-                label: 'Sharing',
-                icon: 'sharing',
-                panel: (
-                  <div className="stack">
-                    <SharingPanel ws={ws} />
-                    <EditorsCard ws={ws} />
-                  </div>
-                ),
-              },
+              ...(ws.canShare
+                ? [
+                    {
+                      id: 'sharing',
+                      label: 'Sharing',
+                      icon: 'sharing' as const,
+                      panel: (
+                        <div className="stack">
+                          <SharingPanel ws={ws} />
+                          <EditorsCard ws={ws} />
+                        </div>
+                      ),
+                    },
+                  ]
+                : []),
               ...(ws.source?.managed
                 ? [
-                    { id: 'drafts', label: 'Drafts', icon: 'editing' as const, panel: <Drafts name={ws.name} /> },
+                    { id: 'drafts', label: 'Drafts', icon: 'editing' as const, panel: <Drafts name={ws.name} app={{ displayName: ws.displayName }} /> },
                     { id: 'history', label: 'History', icon: 'history' as const, panel: <History name={ws.name} /> },
                   ]
                 : []),

@@ -127,6 +127,7 @@ const (
 	MsgPublishNeedsOwner          MessageCode = "PublishNeedsOwner"
 	MsgEditingOff                 MessageCode = "EditingOff"
 	MsgEditingNeedsTapasCode      MessageCode = "EditingNeedsTapasCode"
+	MsgEditingOutsideRepo         MessageCode = "EditingOutsideRepo"
 	MsgEditingTemplate            MessageCode = "EditingTemplate"
 	MsgEditingAPIAccess           MessageCode = "EditingAPIAccess"
 	MsgEditingModelAccess         MessageCode = "EditingModelAccess"
@@ -715,6 +716,7 @@ var messages = map[MessageCode]string{
 	MsgPublishNeedsOwner:          "The owner publishes changes to this app. Your request to publish waits for them.",
 	MsgEditingOff:                 "Editing apps together is not turned on for this platform.",
 	MsgEditingNeedsTapasCode:      "To share this app for editing, its files must first move into Tapas, where everyone's changes are kept as drafts and versions.",
+	MsgEditingOutsideRepo:         "This app runs from a Git repository outside Tapas, so changes to it are made there, not in Tapas. Only an app made from files in your home folder can be edited together here.",
 	MsgEditingTemplate:            "Apps of this kind cannot be shared for editing: whoever opens them could run anything as you.",
 	MsgEditingAPIAccess:           "An app others can edit cannot use the Tapas API as you: their changes would act as you. Set API access to None first.",
 	MsgEditingModelAccess:         "An app others can edit cannot use AI models as you: their changes would spend as you. Turn model access off first.",

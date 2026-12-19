@@ -97,9 +97,10 @@ func TestEditorsPublishWaitsForTheOwner(t *testing.T) {
 	pending := apitest.Decode[[]struct {
 		ID          string
 		Planned     struct{ Summary string }
-		RequestedBy struct{ Person string }
+		RequestedBy struct{ Person, PersonName string }
 	}](t, f.Do("GET", "/api/plans", "", f.Session(apitest.AliceID)))
-	if len(pending) != 1 || !strings.Contains(pending[0].Planned.Summary, "Add a priority column") || pending[0].RequestedBy.Person != apitest.BobID {
+	if len(pending) != 1 || !strings.Contains(pending[0].Planned.Summary, "Add a priority column") || pending[0].RequestedBy.Person != apitest.BobID ||
+		pending[0].RequestedBy.PersonName != "Bob" {
 		t.Fatalf("alice's approvals %+v", pending)
 	}
 	if got := f.liveFile(t); strings.Contains(got, "priority") {
