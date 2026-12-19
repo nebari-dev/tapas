@@ -75,10 +75,13 @@ func (b *SourceBody) model() *model.Source {
 // SourceView is what an app shows of its repository. The token is never
 // part of it: TokenSecret names the secret it comes from.
 type SourceView struct {
-	URL    string `json:"url"`
-	Ref    string `json:"ref"`
-	Path   string `json:"path"`
-	Commit string `json:"commit" doc:"Commit the running pod cloned; empty until it has"`
+	// Managed is code Tapas keeps itself, which people edit in drafts;
+	// URL is then empty.
+	Managed bool   `json:"managed"`
+	URL     string `json:"url"`
+	Ref     string `json:"ref"`
+	Path    string `json:"path"`
+	Commit  string `json:"commit" doc:"Commit the running pod cloned; empty until it has"`
 	// HasToken is true when the clone gets a token: from TokenSecret, or
 	// pasted before tokens came from secrets.
 	HasToken bool `json:"hasToken"`
@@ -164,7 +167,7 @@ func (s *Workspaces) sourceView(ctx context.Context, app *model.App) *SourceView
 		slog.Error("read the webhook state", "workspace", app.Name, "err", err)
 	}
 	owner, repo, github := model.GitHubRepo(src.URL)
-	v := &SourceView{URL: src.URL, Ref: src.Ref, Path: src.Path, Commit: app.Status.Commit, HasToken: has || tokenSecret != "", TokenSecret: tokenSecret, PreviewsAvailable: s.previews && github, WebhookConfigured: hook}
+	v := &SourceView{Managed: src.Managed, URL: src.URL, Ref: src.Ref, Path: src.Path, Commit: app.Status.Commit, HasToken: has || tokenSecret != "", TokenSecret: tokenSecret, PreviewsAvailable: s.previews && github, WebhookConfigured: hook}
 	if github && app.Status.Commit != "" {
 		v.WebURL = fmt.Sprintf("https://github.com/%s/%s/commit/%s", owner, repo, app.Status.Commit)
 	}

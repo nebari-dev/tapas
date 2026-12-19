@@ -27,6 +27,7 @@ export function requestedBy(source: string, by: Plan['requestedBy'] | undefined)
     const cred = credential(by)
     return cred ? `Requested with ${cred}, by ${agent}` : `Requested by ${agent}`
   }
+  if (source === 'editor' && by?.person) return `Asked for by ${by.person}, who can edit the app`
   if (source === 'palette') return 'Asked for in search'
   if (source === 'ai-diagnosis') return 'Suggested by the AI explanation'
   return 'Suggested by the failure diagnosis'

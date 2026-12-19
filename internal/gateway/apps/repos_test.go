@@ -60,6 +60,10 @@ func TestOwnerMakesAnAppEditable(t *testing.T) {
 	if lister.Path != "agents/report" {
 		t.Fatalf("read the folder %q", lister.Path)
 	}
+	view := apitest.Decode[struct{ Source *struct{ Managed bool } }](t, f.Do("GET", "/api/workspaces/report", "", f.Session(apitest.AliceID)))
+	if view.Source == nil || !view.Source.Managed {
+		t.Fatalf("the app's view does not say Tapas keeps its code: %+v", view.Source)
+	}
 	versions, err := f.Db.Repos().Versions(context.Background(), app.ID, 10)
 	if err != nil || len(versions) != 1 || versions[0].Kind != model.VersionImport || versions[0].By != apitest.AliceID {
 		t.Fatalf("history %+v %v", versions, err)

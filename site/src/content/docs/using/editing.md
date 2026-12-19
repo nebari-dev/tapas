@@ -18,7 +18,7 @@ Your admin turns editing together on for the platform (`source.collaboration.ena
 
 ## Keep the app's files in Tapas
 
-Before anyone can edit an app, Tapas must keep its files. Move them with `POST /api/workspaces/<app>/editing` (in the browser session or with a personal token; you only):
+Before anyone can edit an app, Tapas must keep its files. On the app's **Sharing** tab, under **Who can edit**, press **Keep the files in Tapas** (or call `POST /api/workspaces/<app>/editing`; you only):
 
 - The folder that holds the app's file is copied from your home folder into a place Tapas keeps for the app, as its **first version**. Keep the app's files in a folder of their own first; an app whose file sits at the top of your home folder cannot move.
 - Hidden files and folders (names starting with `.`, such as `.env` or `.streamlit/secrets.toml`) are left behind: they often hold keys, and editors would see them. Give the app its keys as [secrets](/using/secrets/) instead.
@@ -29,7 +29,9 @@ Before anyone can edit an app, Tapas must keep its files. Move them with `POST /
 
 ## Let someone edit
 
-Send the whole list of people who can edit to `PUT /api/workspaces/<app>/editors`, in the browser session or with a personal token:
+On the app's **Sharing** tab, under **Who can edit**, pick people as you pick who can open it; each shows **Can edit**. **Editors can publish** asks before it turns on, and says what that hands them.
+
+With the API, send the whole list of people who can edit to `PUT /api/workspaces/<app>/editors`, in the browser session or with a personal token:
 
 ```sh
 curl -X PUT "$JAVO_URL/api/workspaces/report/editors" \
@@ -60,7 +62,7 @@ People with their own Git tools can do the same with Git: the address is `/api/c
 
 ## Publish a draft
 
-**Publish** puts a draft live: the live app becomes the draft's version and restarts on it.
+**Publish** puts a draft live: the live app becomes the draft's version and restarts on it. Drafts are on the app's **Drafts** tab, each with its preview link and **Publish**.
 
 - **You (the owner)** publish any draft. Turn on **Editors can publish** to let every editor publish theirs and each other's.
 - Without that, an editor's **Publish** goes to your **Approvals** as one line, for example "Publish Bob's draft: Add a priority column", listing the files it changes. Approving it publishes the draft as you. Asking twice adds no second line.
@@ -71,7 +73,7 @@ People with their own Git tools can do the same with Git: the address is `/api/c
 
 ## History and Restore
 
-The app's history reads like a document's: each version, who made it live, whose draft it was, and when (`GET /api/workspaces/<app>/versions`). **Restore this version** brings an earlier version's files back as a new version on top, and restarts the app; nothing of the history goes. You restore, or an editor you let publish.
+The app's history reads like a document's: each version, who made it live, whose draft it was, and when (the app's **History** tab, or `GET /api/workspaces/<app>/versions`). **Restore this version** brings an earlier version's files back as a new version on top, and restarts the app; nothing of the history goes. You restore, or an editor you let publish.
 
 ## What editors never get
 
@@ -83,4 +85,4 @@ A published change runs as the app, with its secrets. That is why publishing nee
 
 ## Apps you can edit
 
-An app someone lets you edit shows on **Apps** among the apps shared with you (`via: editor` in `GET /api/shared`). You open it as people it is shared with do.
+An app someone lets you edit shows on **Apps** among the apps shared with you, saying **You can edit it** (`via: editor` in `GET /api/shared`). You open it as people it is shared with do, and its **Drafts** button shows its drafts and its history.

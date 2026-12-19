@@ -20,6 +20,8 @@ import {
   Folders,
   Gauge,
   GitPullRequest,
+  History,
+  PenLine,
   HardDrive,
   Home,
   Hourglass,
@@ -72,6 +74,8 @@ export const PART_ICONS = {
   // An app's page.
   overview: LayoutDashboard,
   sharing: Users,
+  editing: PenLine,
+  history: History,
   private: Lock,
   // Settings and admin.
   about: Info,

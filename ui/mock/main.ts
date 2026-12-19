@@ -430,13 +430,13 @@ const apps = [
   repoApp('site', { displayName: 'Docs site' }),
   repoApp('private-docs', {
     displayName: 'Private docs',
-    source: { url: 'https://github.com/example-org/private-docs', ref: '', path: 'web', commit: 'a1b2c3d4e5f60718293a4b5c6d7e8f9012345678', hasToken: true, tokenSecret: 'GH_DOCS_TOKEN', webURL: 'https://github.com/example-org/private-docs/commit/a1b2c3d4e5f60718293a4b5c6d7e8f9012345678', previewsAvailable: true, webhookConfigured: true },
+    source: { managed: false, url: 'https://github.com/example-org/private-docs', ref: '', path: 'web', commit: 'a1b2c3d4e5f60718293a4b5c6d7e8f9012345678', hasToken: true, tokenSecret: 'GH_DOCS_TOKEN', webURL: 'https://github.com/example-org/private-docs/commit/a1b2c3d4e5f60718293a4b5c6d7e8f9012345678', previewsAvailable: true, webhookConfigured: true },
   }),
   repoApp('broken-docs', {
     displayName: 'Broken docs',
     phase: 'Failed',
     steps: stepsAt(3, 'RefNotFound', ['fatal: Remote branch release not found in upstream origin']),
-    source: { url: 'https://github.com/example-org/broken-docs', ref: 'release', path: '', commit: '', hasToken: false, tokenSecret: '', webURL: '', previewsAvailable: true, webhookConfigured: false },
+    source: { managed: false, url: 'https://github.com/example-org/broken-docs', ref: 'release', path: '', commit: '', hasToken: false, tokenSecret: '', webURL: '', previewsAvailable: true, webhookConfigured: false },
   }),
   ws('orders-node', 'Orders back-end', 'Running', allReady(), {
     template: 'backend-node',
@@ -444,7 +444,7 @@ const apps = [
     file: '',
     command: 'node server.js',
     redeployable: true,
-    source: { url: 'https://git.example.org/example-org/orders', ref: 'main', path: '', commit: '9f8e7d6c5b4a39281706f5e4d3c2b1a098765432', hasToken: true, tokenSecret: '', webURL: '', previewsAvailable: false, webhookConfigured: false },
+    source: { managed: false, url: 'https://git.example.org/example-org/orders', ref: 'main', path: '', commit: '9f8e7d6c5b4a39281706f5e4d3c2b1a098765432', hasToken: true, tokenSecret: '', webURL: '', previewsAvailable: false, webhookConfigured: false },
   }),
   ws('page', 'Landing page', 'Running', allReady(), { template: 'static-site', kind: 'static', file: 'pages/index.html', redeployable: true }),
   // A static site whose npm build failed: the Build step carries the build's log.
@@ -455,7 +455,7 @@ const apps = [
     file: '',
     phase: 'Failed',
     steps: stepsAt(3, 'BuildFailed', NPM_ERRORS, SITE_TYPES),
-    source: { url: 'https://github.com/example-org/team-blog', ref: '', path: '', commit: '', hasToken: false, tokenSecret: '', webURL: '', previewsAvailable: true, webhookConfigured: false },
+    source: { managed: false, url: 'https://github.com/example-org/team-blog', ref: '', path: '', commit: '', hasToken: false, tokenSecret: '', webURL: '', previewsAvailable: true, webhookConfigured: false },
   }),
   ws('root-web', 'Root image', 'Failed', stepsAt(3, 'ImageRunsAsRoot', [
     'container app waiting: CreateContainerConfigError: container has runAsNonRoot and image will run as root (pod: "alice-root-web_javo-apps(5f1c)", container: app)',

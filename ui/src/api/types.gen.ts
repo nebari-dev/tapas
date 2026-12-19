@@ -3290,6 +3290,7 @@ export type SourceView = {
      */
     commit: string;
     hasToken: boolean;
+    managed: boolean;
     path: string;
     previewsAvailable: boolean;
     ref: string;
