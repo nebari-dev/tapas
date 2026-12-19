@@ -269,8 +269,21 @@ the person's `id` from `javo-api /api/me`.
 4. Poll the drafts list until your draft has a `preview.url` and give the
    person that link: the preview runs your draft as the person, with none of
    the owner's secrets or files. Push more commits to update it. The live
-   app changes only when the draft is published. Remove a draft with
-   `git push origin --delete drafts/ME/<name>`.
+   app changes only when the draft is published, which only a person does
+   (the owner, or an editor the owner lets publish), never you. Remove a
+   draft with `git push origin --delete drafts/ME/<name>`.
+5. When the drafts list shows `conflicts` on your draft (or publishing it
+   was refused for them), the live app and your draft both changed those
+   files since the draft began. Bring the draft up to date:
+
+   ```sh
+   git fetch origin live && git merge origin/live
+   ```
+
+   Where git cannot combine the two, never pick one yourself: tell the
+   person in plain words what the live app does there now and what the
+   draft does, without any Git words, and ask which to keep (or how to
+   combine them). Make the file say that, commit and push the draft again.
 
 
 When an app you created is `Running` and its view has a `thumbnail` field

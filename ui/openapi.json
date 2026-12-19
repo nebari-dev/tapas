@@ -817,6 +817,15 @@
           "author": {
             "$ref": "#/components/schemas/Owner"
           },
+          "conflicts": {
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
           "head": {
             "description": "The draft's latest commit",
             "type": "string"
@@ -845,7 +854,8 @@
           "title",
           "head",
           "number",
-          "updatedAt"
+          "updatedAt",
+          "conflicts"
         ],
         "type": "object"
       },
@@ -869,6 +879,59 @@
         "required": [
           "lines",
           "restarts"
+        ],
+        "type": "object"
+      },
+      "AppVersionView": {
+        "additionalProperties": false,
+        "properties": {
+          "at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "author": {
+            "$ref": "#/components/schemas/Owner",
+            "description": "Whose draft it was, for a published draft"
+          },
+          "by": {
+            "$ref": "#/components/schemas/Owner",
+            "description": "Who made this version live"
+          },
+          "commit": {
+            "type": "string"
+          },
+          "current": {
+            "type": "boolean"
+          },
+          "draft": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "import",
+              "publish",
+              "restore"
+            ],
+            "type": "string"
+          },
+          "restoredFrom": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "commit",
+          "kind",
+          "by",
+          "title",
+          "at",
+          "current"
         ],
         "type": "object"
       },
@@ -6614,6 +6677,39 @@
         ],
         "type": "object"
       },
+      "PublishInputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "head": {
+            "description": "The draft's latest commit you looked at (its head): only that is published",
+            "maxLength": 64,
+            "type": "string"
+          }
+        },
+        "required": [
+          "head"
+        ],
+        "type": "object"
+      },
+      "PublishView": {
+        "additionalProperties": false,
+        "properties": {
+          "state": {
+            "enum": [
+              "published",
+              "awaiting-approval"
+            ],
+            "type": "string"
+          },
+          "version": {
+            "$ref": "#/components/schemas/AppVersionView"
+          }
+        },
+        "required": [
+          "state"
+        ],
+        "type": "object"
+      },
       "Published": {
         "additionalProperties": false,
         "properties": {
@@ -6775,6 +6871,10 @@
           "job": {
             "description": "A job's own token proposed the plan",
             "type": "boolean"
+          },
+          "person": {
+            "description": "Identity name of the person who asked, when not the owner",
+            "type": "string"
           },
           "token": {
             "description": "Name of the API token that proposed the plan",
@@ -9077,6 +9177,24 @@
           "ref",
           "changes",
           "publishedAt"
+        ],
+        "type": "object"
+      },
+      "VersionsOutputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/AppVersionView"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "items"
         ],
         "type": "object"
       },
@@ -22628,6 +22746,138 @@
         ]
       }
     },
+    "/api/workspaces/{name}/drafts/{author}/{draft}/publish": {
+      "post": {
+        "description": "The owner, or an editor while the owner lets editors publish, publishes at once; any other editor's publish becomes a request in the owner's approvals. Only the head you looked at is published, and a draft that changed what the live app also changed since is refused. In the browser or with a personal token.",
+        "operationId": "publishWorkspaceDraft",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "maxLength": 63,
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "author",
+            "required": true,
+            "schema": {
+              "maxLength": 253,
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "draft",
+            "required": true,
+            "schema": {
+              "maxLength": 64,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Identity name of the app's owner; default the caller",
+            "explode": false,
+            "in": "query",
+            "name": "owner",
+            "schema": {
+              "description": "Identity name of the app's owner; default the caller",
+              "maxLength": 253,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PublishInputBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublishView"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Put a draft live (the app restarts), or ask the owner to",
+        "tags": [
+          "editing"
+        ]
+      }
+    },
     "/api/workspaces/{name}/editing": {
       "post": {
         "description": "Copies the folder that holds the app's file from your home into a repository Tapas keeps, as the app's first version; from then on the app runs from it, and the home folder is no longer read. The owner only, in the browser or with a personal token.",
@@ -25533,6 +25783,202 @@
         "summary": "Let a coding agent act without asking, or make it ask again (browser session only)",
         "tags": [
           "workspaces"
+        ]
+      }
+    },
+    "/api/workspaces/{name}/versions": {
+      "get": {
+        "operationId": "listWorkspaceVersions",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "maxLength": 63,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Identity name of the app's owner; default the caller",
+            "explode": false,
+            "in": "query",
+            "name": "owner",
+            "schema": {
+              "description": "Identity name of the app's owner; default the caller",
+              "maxLength": 253,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VersionsOutputBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "The history of an app's code: each version, who made it live and whose draft it was",
+        "tags": [
+          "editing"
+        ]
+      }
+    },
+    "/api/workspaces/{name}/versions/{id}/restore": {
+      "post": {
+        "description": "The owner, or an editor while the owner lets editors publish. In the browser or with a personal token.",
+        "operationId": "restoreWorkspaceVersion",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "maxLength": 63,
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "maxLength": 64,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Identity name of the app's owner; default the caller",
+            "explode": false,
+            "in": "query",
+            "name": "owner",
+            "schema": {
+              "description": "Identity name of the app's owner; default the caller",
+              "maxLength": 253,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AppVersionView"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Bring back an earlier version of an app's code, as a new version (the app restarts)",
+        "tags": [
+          "editing"
         ]
       }
     }

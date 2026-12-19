@@ -26,6 +26,9 @@ const (
 	SourceAIDiagnosis = "ai-diagnosis"
 	SourcePalette     = "palette"
 	SourceMCPPrefix   = "mcp:"
+	// SourceEditor is a plan someone who can edit an app asked its owner
+	// for (Requester.Person names them): publishing their draft.
+	SourceEditor = "editor"
 )
 
 // States. A plan stays Pending until it is approved, rejected or withdrawn:
@@ -82,6 +85,9 @@ type Requester struct {
 	AppName string `json:"appName,omitempty" doc:"Display name of the app whose own token proposed the plan"`
 	AppKind string `json:"appKind,omitempty" doc:"Kind of that app's template, such as pi or claude-code"`
 	Job     bool   `json:"job,omitempty" doc:"A job's own token proposed the plan"`
+	// Person is who asked when it is someone other than the plan's owner:
+	// an editor of the owner's app.
+	Person string `json:"person,omitempty" doc:"Identity name of the person who asked, when not the owner"`
 }
 
 // body is a plan's stored body: the planned change and who asked. A body

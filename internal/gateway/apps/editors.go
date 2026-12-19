@@ -77,6 +77,7 @@ func (s *sharing) registerEditors(api huma.API) {
 		Errors: []int{http.StatusConflict, http.StatusUnprocessableEntity},
 	}), s.setEditors)
 	s.registerDrafts(api)
+	s.registerPublish(api)
 }
 
 // decided reads the app in names and asks authz whether the caller may do
@@ -87,8 +88,14 @@ func (s *sharing) decided(ctx context.Context, in *nameInput, act authz.Action) 
 	if err != nil {
 		return nil, err
 	}
+	t, err := s.template(ctx, app)
+	if err != nil {
+		return nil, err
+	}
 	p := authn.User(ctx)
-	d := authz.Decide(p, authz.RolesOf(p, s.roles), act, authz.Object{App: app})
+	// The template tells whether a refused caller may open the app, so
+	// whether they hear the reason or "not found".
+	d := authz.Decide(p, authz.RolesOf(p, s.roles), act, authz.Object{App: app, Template: t})
 	switch {
 	case d.Allowed:
 		return app, nil
@@ -169,10 +176,8 @@ func editableRefusal(app *model.App, t *model.Template) reasons.MessageCode {
 }
 
 func (s *sharing) setEditors(ctx context.Context, in *editorsInput) (*editorsOutput, error) {
-	// No app's own token, not even a trusted agent's: who works on an app is
-	// its owner's choice in person.
-	if authn.ViaAppToken(ctx) {
-		return nil, problem.New(http.StatusForbidden, reasons.Msg(reasons.MsgAgentBrowserOnly))
+	if err := refuseAppTokens(ctx); err != nil {
+		return nil, err
 	}
 	app, err := s.decided(ctx, &nameInput{Name: in.Name, Owner: in.Owner}, authz.ActManageEditors)
 	if err != nil {
