@@ -193,7 +193,54 @@ describe('ToolCall', () => {
     await userEvent.click(within(card).getByRole('button', { name: 'Create job' }))
     await waitFor(() => expect(calls.count('POST', `/api/plans/${id}/approve`)).toBe(1))
     await waitFor(() => expect(followUp).toHaveBeenCalledTimes(1))
-    expect(followUp.mock.calls[0][0]).toBe(`I approved "${jobConnectorsPlan.planned.summary}", and it ran. Continue with what you were doing.`)
+    expect(followUp.mock.calls[0][0]).toBe(`I approved "${jobConnectorsPlan.planned.summary}", and it was applied. Continue with what you were doing.`)
+    // Read again as decided, it is not told twice.
+    await waitFor(() => expect(calls.count('GET', `/api/plans/${id}`)).toBeGreaterThan(0))
+    expect(followUp).toHaveBeenCalledTimes(1)
+  })
+
+  it('tells pi once when a change it proposed is decided elsewhere, such as on the Activity page', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    const id = jobConnectorsPlan.id
+    mockApi({
+      'GET /api/me': { body: me },
+      [`GET /api/plans/${id}`]: [{ body: jobConnectorsPlan }, { body: { ...jobConnectorsPlan, state: 'rejected' } }],
+    } as Parameters<typeof mockApi>[0])
+    const followUp = vi.fn()
+    renderIn(<ToolCall part={part('mcp__tapas__propose_plan', { toolMetadata: { tapas: { kind: 'approval', planId: id } } })} onFollowUp={followUp} />)
+    await screen.findByRole('article', { name: 'Create the job nightly-sync and let it call Fake?' })
+    expect(followUp).not.toHaveBeenCalled()
+    await act(() => vi.advanceTimersByTimeAsync(5_000))
+    await waitFor(() => expect(followUp).toHaveBeenCalledTimes(1))
+    expect(followUp.mock.calls[0][0]).toBe(`I declined "${jobConnectorsPlan.planned.summary}". Don't make that change.`)
+    await act(() => vi.advanceTimersByTimeAsync(10_000))
+    expect(followUp).toHaveBeenCalledTimes(1)
+  })
+
+  it('tells pi nothing about a change that was already decided when the conversation opened', async () => {
+    const id = jobConnectorsPlan.id
+    const calls = mockApi({
+      'GET /api/me': { body: me },
+      [`GET /api/plans/${id}`]: { body: { ...jobConnectorsPlan, state: 'applied' } },
+    } as Parameters<typeof mockApi>[0])
+    const followUp = vi.fn()
+    renderIn(<ToolCall part={part('mcp__tapas__propose_plan', { toolMetadata: { tapas: { kind: 'approval', planId: id } } })} onFollowUp={followUp} />)
+    await waitFor(() => expect(calls.count('GET', `/api/plans/${id}`)).toBeGreaterThan(0))
+    await screen.findByRole('article')
+    expect(followUp).not.toHaveBeenCalled()
+  })
+
+  it('shows a proposed change that is no longer kept as done, with no card', async () => {
+    const calls = mockApi({
+      'GET /api/me': { body: me },
+      'GET /api/plans/gone': { status: 404, body: { title: 'Not found' } },
+    })
+    renderIn(<ToolCall part={part('mcp__tapas__propose_plan', { toolMetadata: { tapas: { kind: 'approval', planId: 'gone' } } })} />)
+    const header = await screen.findByRole('button', { name: /Tapas: Propose plan/ })
+    await waitFor(() => expect(calls.count('GET', '/api/plans/gone')).toBeGreaterThan(0))
+    await waitFor(() => expect(within(header).getByText(', done')).toBeTruthy())
+    expect(screen.queryByText('This change waits for your approval')).toBeNull()
+    expect(screen.queryByText('Loading the change')).toBeNull()
   })
 
   it('shows a call held open for approval as waiting, and tells pi nothing once it is approved: pi waits for the call', async () => {

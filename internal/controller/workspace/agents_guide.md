@@ -379,8 +379,10 @@ javo-api /api/secret-names           # the owner's secrets: name and note only, 
 javo-api POST /api/plans '{"source":"mcp:agent","proposal":{"action":"attach-secret","target":"NAME","params":{"secret":"STRIPE_KEY","env":"STRIPE_API_KEY"}}}'
 ```
 
-The answer's `approveURL` is where the owner approves it: print it and ask
-them to open it. Nothing changes until they approve; then the app restarts
+The answer's `approveURL` (`approveUrl` from `propose_plan`) is where the
+owner approves it: print it and ask them to open it, unless you proposed with
+`propose_plan` in the chat, where they approve it on a card. Nothing changes
+until they approve; then the app restarts
 with the variable set. `env` defaults to the secret's name. If the secret
 they need is not listed, ask them to add it in Settings > Secrets in the
 browser, then propose it. To take a secret off an app, propose
@@ -501,8 +503,10 @@ until they approve the plan.
    `action` `job-connectors`, `target` the job's short name, and `params.job`
    the file's text as a string.
 
-   The answer's `approveURL` is where the owner approves it: print it and ask
-   them to open it. Nothing is written until they do. The approval page shows
+   The answer's `approveURL` (`approveUrl` from `propose_plan`) is where the
+   owner approves it: print it and ask them to open it, unless you proposed
+   with `propose_plan` in the chat, where they approve it on a card. Nothing is
+   written until they do. The approval page shows
    the schedule, the command, each call, each rule's title and description
    with allowed and refused cases, and that the job runs as them. A refused
    proposal answers 422 with what to fix, for example a tool that is not

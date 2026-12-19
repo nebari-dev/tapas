@@ -606,6 +606,7 @@ func TestAJobsConnectorsTokenWorksOnlyOnMCP(t *testing.T) {
 		{"its listed tool", "fake__echo", map[string]any{"text": "hello"}, false, `{"text":"hello"}`},
 		{"a Tapas tool that reads", "list_workspaces", map[string]any{}, true, connectorsOnly},
 		{"a Tapas tool that reads a job", "list_jobs", map[string]any{}, true, connectorsOnly},
+		{"Tapas's propose_plan", "propose_plan", map[string]any{"action": "stop", "target": "sales"}, true, connectorsOnly},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			res, text := callTool(t, cs, tc.tool, tc.args)
