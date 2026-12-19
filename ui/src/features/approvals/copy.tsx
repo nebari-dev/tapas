@@ -2,10 +2,11 @@ import { CircleAlert, CircleCheck, EyeOff, FolderOpen, ListChecks, Power, Rotate
 import type { ReactNode } from 'react'
 import { Link } from 'react-router'
 import type { Plan } from '../../api'
+import { actionName } from '../../lib/actionName'
 import { ago } from '../../lib/ago'
 import { brand, shortName } from '../../lib/brand'
-import { visibleText } from '../../lib/visibleText'
 import { JobConnectorsPlan } from './JobConnectorsPlan'
+import { fieldsOf, type Field } from './values'
 
 /** How a consequence weighs on the person: safe or reversible, interrupts an app, cannot be undone. */
 export type Tone = 'ok' | 'warn' | 'err'
@@ -46,8 +47,10 @@ export interface Request {
   past: string
   /** The rows under Details. */
   details: { label: string; value: ReactNode }[]
-  /** Values shown on the card itself, not folded: what a connector call sends. */
-  values?: { label: string; value: ReactNode }[]
+  /** What a connector call sends, shown on the card itself: short values beside their names, long text formatted. The raw values are under Details. */
+  values?: Field[]
+  /** The connector a call goes to, by its short name, for its logo. */
+  connector?: string
   /** More of what is asked, shown on the card itself: a job with the connector calls it may make. */
   body?: ReactNode
 }
@@ -250,30 +253,34 @@ export function describe(plan: Plan): Request {
       }
       case 'connector-call': {
         // target is "<slug>__<tool>"; the tool is everything after the first separator.
+        const slug = p.target.slice(0, p.target.indexOf('__'))
         const tool = p.target.slice(p.target.indexOf('__') + 2)
-        const service = p.targetName || p.target.slice(0, p.target.indexOf('__'))
-        const run = `Run ${tool}`
+        const service = p.targetName || slug
+        // The tool in words: create_issue in GitHub is "Create issue".
+        const act = actionName(tool, slug)
+        const ask = `${act} in ${service}?`
         return {
           ...base,
           danger: p.destructive,
-          question: <>Let {agent} run <code>{tool}</code> in {service}?</>,
-          questionText: `Let ${agent} run ${tool} in ${service}?`,
-          banner: `${agent} asks: run ${tool} in ${service}?`,
-          bannerText: `${agent} asks: run ${tool} in ${service}?`,
-          say: `${service} gets this call once, with exactly these values.`,
+          question: ask,
+          questionText: ask,
+          banner: `${agent} asks: ${ask.charAt(0).toLowerCase()}${ask.slice(1)}`,
+          bannerText: `${agent} asks: ${ask.charAt(0).toLowerCase()}${ask.slice(1)}`,
+          say: `${agent} asks to do this once in ${service}, with exactly these values.`,
           chips: [
             { tone: 'warn', icon: Send, text: `Acts in ${service}`, detail: `${service} sees it as done by the account connected to it.` },
             ...(p.destructive ? [{ tone: 'err' as const, icon: CircleAlert, text: "Can't be undone", detail: `${service} says this tool's changes cannot be reversed.` }] : []),
           ],
-          primary: run,
-          confirm: p.destructive ? { title: `${run} in ${service}?`, body: `${service} says this cannot be undone.`, yes: run, no: 'Cancel' } : undefined,
+          primary: act,
+          confirm: p.destructive ? { title: ask, body: `${service} says this cannot be undone.`, yes: act, no: 'Cancel' } : undefined,
           applied: `Done. ${service} took the call.`,
           toast: `Done. ${service} took the call.`,
-          verb: `run ${tool} in ${service}`,
+          verb: `${act.charAt(0).toLowerCase()}${act.slice(1)} in ${service}`,
           // The service may have acted before a call failed: the server's reason says whether to check it first.
           afterFailure: '',
           past: 'You approved it.',
-          values: (p.changes ?? []).map((c) => ({ label: visibleText(c.field), value: <code>{visibleText(c.to)}</code> })),
+          values: fieldsOf(p.changes),
+          connector: slug,
           details: [{ label: 'Connector', value: service }, { label: 'Tool', value: <code>{tool}</code> }],
         }
       }

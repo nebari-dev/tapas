@@ -1413,5 +1413,6 @@ form[aria-label="Chat models"]{display:grid;gap:16px}
 .quiet .acard:hover{transform:none;box-shadow:none}
 .quiet .sample-card:hover{background:var(--idle-soft)}
 .quiet .sample-card b,.quiet .attn-name{font-weight:500}
-.quiet .rq h2{font-size:var(--fs-md);line-height:24px}
-.quiet .who{background:none}
+/* An approval card keeps its border on a quiet page: it is the one thing there that asks for a decision. */
+.quiet .rq{border:1px solid var(--border);background:var(--surface)}
+.quiet .rq.decided{border-color:var(--border-subtle)}

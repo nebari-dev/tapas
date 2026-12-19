@@ -590,19 +590,36 @@ button.tree-twist:hover{background:var(--hover);color:var(--text)}
 .side-account:hover .side-avatar{box-shadow:0 0 0 4px var(--hover)}
 .nav-count{flex:none;margin-left:auto;min-width:16px;height:16px;padding:0 4px;border-radius:var(--radius-full);display:inline-flex;align-items:center;justify-content:center;background:var(--ink);color:var(--on-ink);font-size:var(--fs-3xs);font-weight:600;line-height:1;font-variant-numeric:tabular-nums}
 @media (min-width:761px){.app.collapsed .nav a{position:relative}.app.collapsed .nav-count{position:absolute;top:-3px;left:22px}}
-/* Approvals: one card per request, a question with its consequences as chips. */
+/* Approvals: one card per request (Approval card in the kit): its logo and question, a box with what happens and what is sent, chips, and the buttons at the right. */
 .rq-stack{display:grid;gap:16px;max-width:1016px}
-.rq{display:grid;grid-template-columns:184px minmax(0,1fr);overflow:hidden}
-.who{padding:22px;border-right:1px solid var(--border);background:var(--surface-2);display:grid;align-content:start;gap:10px}
-.who b{font-weight:600;display:block;font-size:var(--fs-sm)}
-.who>span:not(.agent){font-size:var(--fs-xs);color:var(--text-2);display:block}
-.agent{width:40px;height:40px;border-radius:var(--radius-lg);display:grid;place-items:center;flex:none;background:var(--surface);border:1px solid var(--border);color:var(--text-2)}
-.agent .logo{width:100%;height:100%;border:0;background:none;border-radius:inherit}
-.what{padding:22px 24px;display:grid;gap:14px;align-content:start;min-width:0}
-.what-top{display:flex;gap:16px;align-items:flex-start;justify-content:space-between}
-.rq h2,.bnr h2{text-wrap:balance;overflow-wrap:anywhere}
-.rq h2 code,.bnr h2 code{font-size:.8em;padding:0 5px;border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--surface-2);vertical-align:.08em}
-.say{margin:0;max-width:62ch}
+.rq{display:grid;gap:16px;padding:16px;max-width:640px;min-width:0}
+.rq-head{display:flex;gap:12px;align-items:center;min-width:0}
+.rq-head>div{flex:1;min-width:0;display:grid;gap:2px}
+.rq-head h2,.rq>h2,.bnr h2{font-family:var(--font-sans);font-size:var(--fs-sm);line-height:20px;font-weight:600;color:var(--text);text-wrap:balance;overflow-wrap:anywhere}
+.rq-head h2 code,.rq>h2 code,.bnr h2 code{font-size:.9em;padding:0 5px;border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--surface-2);vertical-align:.04em}
+.rq-asked{margin:0;font-size:var(--fs-2xs);line-height:18px;color:var(--text-3)}
+.rq-asked b{font-weight:500;color:var(--text-2)}
+.agent{width:24px;height:24px;border-radius:var(--radius-sm);display:grid;place-items:center;flex:none;background:var(--surface-2);color:var(--text-2)}
+.rq-pill{flex:none;display:inline-flex;align-items:center;gap:4px;min-height:24px;padding:2px 8px;border-radius:var(--radius-sm);background:var(--warn-soft);color:var(--text-body);font-size:var(--fs-2xs);font-weight:500;line-height:18px;white-space:nowrap}
+.rq-pill svg:first-child{color:var(--tone-amber)}
+.rq-sum{display:grid;gap:12px;padding:16px;border-radius:var(--radius-md);background:var(--subtle);min-width:0}
+.say{margin:0;max-width:62ch;font-size:var(--fs-xs);line-height:20px}
+/* What a connector call sends: short values two to a row with a rule between, long text and nested values across. */
+.rq-fields{margin:0;display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
+.rq-fields>div{display:grid;gap:4px;align-content:start;padding:4px 24px 4px 0;min-width:0}
+.rq-fields>div:nth-child(even):not(.wide){padding:4px 0 4px 24px;border-left:1px solid var(--border-subtle)}
+.rq-fields>.wide{grid-column:1/-1;padding-right:0}
+.rq-fields dt{font-size:var(--fs-2xs);line-height:18px;color:var(--text-2)}
+.rq-fields dd{margin:0;font-size:var(--fs-xs);line-height:20px;color:var(--text);overflow-wrap:anywhere;min-width:0}
+.rq-fields .lead dd{font-size:var(--fs-sm);font-weight:600}
+.rq-fields .wide dd{max-height:320px;overflow:auto}
+.rq-fields pre{margin:0;font-family:var(--font-mono);font-size:var(--fs-2xs);line-height:18px;white-space:pre-wrap;overflow-wrap:anywhere}
+.rq-text{font-size:var(--fs-xs);line-height:20px}
+.rq-text :is(h1,h2,h3,h4,h5,h6){font-family:var(--font-sans);font-size:var(--fs-sm);line-height:20px;font-weight:600;color:var(--text);margin:10px 0 4px}
+.rq-text>:first-child{margin-top:0}
+.rq-text>:last-child{margin-bottom:0}
+.rq-text [data-streamdown=link]{color:var(--accent-text)}
+.rq-picture{color:var(--text-2);font-style:italic}
 .devcheck{margin:0;display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;font-size:var(--fs-sm);font-weight:600}
 .devcode{flex:none;font-family:var(--font-mono);font-size:var(--fs-xl);font-weight:600;letter-spacing:.12em;padding:6px 14px;border:1px solid var(--border);border-radius:var(--radius-md);background:var(--surface-2);white-space:nowrap}
 .devfacts{list-style:none;margin:0;padding:0;display:grid;gap:4px;font-size:var(--fs-sm);color:var(--text-2);max-width:62ch;overflow-wrap:anywhere}
@@ -619,7 +636,7 @@ button.tree-twist:hover{background:var(--hover);color:var(--text)}
 .chip.ok{background:var(--ok-soft);color:var(--ok)}
 .chip.warn{background:var(--warn-soft);color:var(--warn)}
 .chip.err{background:var(--err-soft);color:var(--err)}
-.rq .bar,.bnr .bar{display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding-top:4px}
+.rq .bar,.bnr .bar{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
 .rq .bar .grow{flex:1}
 /* The main button of a change that cannot be undone is filled red, as is its confirmation. */
 .rq .btn.danger,.bnr .btn.danger,.confirm .btn.danger,.inline-confirm .btn.danger{background:var(--err);border-color:var(--err);color:var(--on-ink);box-shadow:0 1px 0 var(--key-edge)}
@@ -629,20 +646,19 @@ button.tree-twist:hover{background:var(--hover);color:var(--text)}
 .det-btn svg{transition:transform var(--duration-base) var(--ease-emphasized)}
 .det-btn[aria-expanded="true"] svg{transform:rotate(180deg)}
 .det{display:grid;gap:10px}
-.det dl{margin:0;display:grid;grid-template-columns:max-content minmax(0,1fr);gap:6px 18px;font-size:var(--fs-xs);background:var(--surface-2);border:1px solid var(--border);border-radius:var(--radius-lg);padding:12px 14px}
+.det dl{margin:0;display:grid;grid-template-columns:max-content minmax(0,1fr);gap:6px 18px;font-size:var(--fs-xs);background:var(--subtle);border-radius:var(--radius-md);padding:12px 16px}
+.det .diff{background:var(--subtle);border:0;border-radius:var(--radius-md);padding:12px 16px}
 .det dl>div{display:contents}
 .det dt{color:var(--text-2)}
 .det dd{margin:0;overflow-wrap:anywhere}
 .det code{white-space:normal;overflow-wrap:anywhere}
-/* A connector call's values, shown on the card itself as Details shows its rows. */
-.rq .values{margin:0 0 10px;display:grid;grid-template-columns:max-content minmax(0,1fr);gap:6px 18px;font-size:var(--fs-xs);background:var(--surface-2);border:1px solid var(--border);border-radius:var(--radius-lg);padding:12px 14px}
-.rq .values>div{display:contents}
-.rq .values dt{color:var(--text-2)}
-.rq .values dd{margin:0;overflow-wrap:anywhere}
-.rq .values code{white-space:pre-wrap;overflow-wrap:anywhere}
 /* A job and the connector calls it may make: on its approval card and, read-only, on the job's page. */
-.jc{display:grid;gap:14px;margin:0 0 10px}
-.jc .values{margin:0}
+.jc{display:grid;gap:14px}
+.jc .values{margin:0;display:grid;grid-template-columns:max-content minmax(0,1fr);gap:6px 18px;font-size:var(--fs-xs);background:var(--subtle);border-radius:var(--radius-md);padding:12px 16px}
+.jc .values>div{display:contents}
+.jc .values dt{color:var(--text-2)}
+.jc .values dd{margin:0;overflow-wrap:anywhere}
+.jc .values code{white-space:pre-wrap;overflow-wrap:anywhere}
 .jc-part{display:grid;gap:8px;min-width:0}
 .jc-part h3{margin:0;font-size:var(--fs-sm);font-weight:600}
 .jc-part p{margin:0;font-size:var(--fs-xs)}
@@ -668,34 +684,36 @@ button.tree-twist:hover{background:var(--hover);color:var(--text)}
 .rq-done{margin:0;display:flex;align-items:center;gap:10px;font-size:var(--fs-sm);color:var(--text-2)}
 .rq-done svg{flex:none;color:var(--ok)}
 .rq-done.bad svg{color:var(--err)}
-.rq.decided h2,.bnr.decided h2{font-size:var(--fs-md);color:var(--text-2)}
-.rq.decided .what{gap:10px}
+/* Decided, the card shrinks to one line: what became of it, then the question. */
+.rq.decided{display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px;padding:10px 16px;border-color:var(--border-subtle)}
+.rq.decided .agent{width:20px;height:20px}
+.rq.decided .agent .mark,.rq.decided .agent svg{scale:.8}
+.rq.decided .rq-done{font-size:var(--fs-xs);line-height:20px;font-weight:500;color:var(--text);gap:6px}
+.rq.decided.declined .rq-done{color:var(--text-2)}
+.rq.decided .rq-done:not(.bad) svg{display:none}
+.rq.decided>h2{flex:1 1 200px;min-width:0;font-size:var(--fs-2xs);line-height:18px;font-weight:400;color:var(--text-3);text-wrap:wrap}
+.bnr.decided h2{color:var(--text-2)}
 .legend{margin-top:14px;display:grid;gap:10px;justify-items:start}
 .legend>p{font-size:var(--fs-xs)}
 /* One request, opened from its link. */
 /* A request on its app's page, with the actions inline. */
 .bnr-stack{display:grid;gap:12px;margin-bottom:22px}
-.bnr{padding:16px 18px;display:grid;grid-template-columns:40px minmax(0,1fr) auto;gap:14px;align-items:center;background:var(--accent-soft);border-color:transparent;box-shadow:none}
-.bnr h2{font-size:var(--fs-md)}
-.bnr .agent{background:var(--surface);border-color:transparent}
+.bnr{padding:16px;display:grid;grid-template-columns:24px minmax(0,1fr) auto;gap:12px;align-items:center}
 .bnr-text{display:grid;gap:8px;min-width:0}
-.bnr .bar{padding:0;flex-wrap:nowrap}
+.bnr .bar{flex-wrap:nowrap}
 /* The toast repeats what a decision did. */
 .toast{position:fixed;left:50%;bottom:24px;transform:translate(-50%,16px);opacity:0;pointer-events:none;background:var(--ink);color:var(--on-ink);padding:12px 18px;border-radius:var(--radius-lg);box-shadow:var(--shadow-lg);display:flex;gap:10px;align-items:center;font-size:var(--fs-sm);max-width:min(560px,calc(100vw - 32px));transition:opacity var(--duration-base) var(--ease-emphasized),transform var(--duration-slow) var(--ease-emphasized);z-index:80}
 .toast.show{opacity:1;transform:translate(-50%,0)}
 .toast svg{flex:none}
 @media (prefers-reduced-motion:reduce){.toast,.det-btn svg{transition:none}}
 @media (max-width:760px){
-  .rq{grid-template-columns:minmax(0,1fr)}
-  .who{border-right:0;border-bottom:1px solid var(--border);grid-template-columns:36px minmax(0,1fr);align-items:center;padding:14px 16px;gap:2px 12px}
-  .who .agent{grid-row:span 2;width:36px;height:36px}
-  .what{padding:18px 16px}
-  .what-top{flex-direction:column;gap:8px}
+  .rq-head{flex-wrap:wrap}
+  .rq-fields{grid-template-columns:minmax(0,1fr)}
+  .rq-fields>div,.rq-fields>div:nth-child(even):not(.wide){padding:4px 0;border-left:0}
   .rq .bar .btn,.bnr .bar .btn{flex:1 1 auto}
   .rq .bar .grow{display:none}
-  .det-btn{width:100%;justify-content:center}
-  .bnr{grid-template-columns:36px minmax(0,1fr);align-items:start}
-  .bnr .agent{width:36px;height:36px}
+  .det-btn{width:100%;justify-content:center;order:1}
+  .bnr{grid-template-columns:24px minmax(0,1fr);align-items:start}
   .bnr .bar{grid-column:1/-1}
 }
 

@@ -7,6 +7,7 @@ import { FileViewer } from '@/components/ai-elements/code-block'
 import { Step, StepContent, StepHeader, ToolInput, ToolOutput } from '@/components/ai-elements/step'
 import { Banner } from '../../components/Banner'
 import { ConnectorLogo } from '../../components/KindLogo'
+import { actionName } from '../../lib/actionName'
 import { ApiError, problemText } from '../../lib/http'
 import { useMyConnectors } from '../../lib/queries'
 import { usePlan } from '../ai/ai'
@@ -112,13 +113,7 @@ export function streamsOutput(p: DynamicToolUIPart): boolean {
   return p.state === 'output-available' && p.preliminary === true && !waits(p)
 }
 
-/** A tool's name in words, without its service's name in front: notion-create-pages in notion is "Create pages". */
-export function actionName(tool: string, slug?: string): string {
-  let t = tool
-  if (slug && t.toLowerCase().startsWith(slug.toLowerCase()) && /[-_]/.test(t.charAt(slug.length))) t = t.slice(slug.length + 1)
-  const words = t.replace(/[-_]+/g, ' ').trim()
-  return words.charAt(0).toUpperCase() + words.slice(1)
-}
+export { actionName }
 
 /** Pi writes a tool's - as _ in the names it gives the model, so notes__notes-search is called notes__notes_search. */
 function sameTool(a: string, b: string): boolean {
@@ -408,7 +403,7 @@ function Approval({ id, plan, gone }: { id: string; plan: ReturnType<typeof useP
   if (!plan.data) return gone ? null : <p className="muted">Loading the change</p>
   return (
     <div className="rq-stack chat-approval">
-      <ApprovalCard plan={plan.data} toast={toast.show} />
+      <ApprovalCard plan={plan.data} toast={toast.show} link />
       {toast.node}
     </div>
   )

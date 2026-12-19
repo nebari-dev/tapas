@@ -760,9 +760,9 @@ describe('The chat at /chat', () => {
     )
     renderApp(`/chat/${CONV}`)
     const text = await screen.findByText('It goes in once you approve it.')
-    const card = await screen.findByRole('article', { name: /run notion-create-pages in Notion/ })
+    const card = await screen.findByRole('article', { name: /Create pages in Notion/ })
     expect(text.compareDocumentPosition(card) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
-    expect(within(card).getByRole('button', { name: 'Run notion-create-pages' })).toBeTruthy()
+    expect(within(card).getByRole('button', { name: 'Create pages' })).toBeTruthy()
     // The steps are closed; the card does not fold away with them.
     expect(screen.getByRole('button', { name: 'Used a tool' }).getAttribute('aria-expanded')).toBe('false')
   })
@@ -877,9 +877,9 @@ describe('The chat at /chat', () => {
     const waiting = await screen.findByRole('button', { name: 'Waiting for you…' })
     expect(waiting.getAttribute('aria-expanded')).toBe('true')
     expect(screen.queryByRole('button', { name: 'Working…' })).toBeNull()
-    const card = await screen.findByRole('article', { name: /run notion-create-pages in Notion/ })
+    const card = await screen.findByRole('article', { name: /Create pages in Notion/ })
     expect(waiting.compareDocumentPosition(card) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
-    await userEvent.click(within(card).getByRole('button', { name: 'Run notion-create-pages' }))
+    await userEvent.click(within(card).getByRole('button', { name: 'Create pages' }))
     await waitFor(() => expect(calls.count('POST', '/api/plans/p4/approve')).toBe(1))
     // The call returns with what the approved call answered, and pi goes on.
     send(

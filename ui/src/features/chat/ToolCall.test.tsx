@@ -168,8 +168,8 @@ describe('ToolCall', () => {
     const header = await screen.findByRole('button', { name: /Notion: Create pages/ })
     expect(within(header).getByText('Writes')).toBeTruthy()
     expect(within(header).getByText(', waiting for you')).toBeTruthy()
-    const card = await screen.findByRole('article', { name: /run notion-create-pages in Notion/ })
-    await userEvent.click(within(card).getByRole('button', { name: 'Run notion-create-pages' }))
+    const card = await screen.findByRole('article', { name: /Create pages in Notion/ })
+    await userEvent.click(within(card).getByRole('button', { name: 'Create pages' }))
     await waitFor(() => expect(calls.count('POST', '/api/plans/p4/approve')).toBe(1))
     expect(await within(card).findByText('Done. Notion took the call.')).toBeTruthy()
     expect(within(header).getByText(', done')).toBeTruthy()
@@ -265,15 +265,15 @@ describe('ToolCall', () => {
     // Open, the step does not show the plan as if it were the call's result.
     await userEvent.click(header)
     expect(screen.queryByText(/awaiting_approval/)).toBeNull()
-    const card = await screen.findByRole('article', { name: /run notion-create-pages in Notion/ })
-    await userEvent.click(within(card).getByRole('button', { name: 'Run notion-create-pages' }))
+    const card = await screen.findByRole('article', { name: /Create pages in Notion/ })
+    await userEvent.click(within(card).getByRole('button', { name: 'Create pages' }))
     await waitFor(() => expect(calls.count('POST', '/api/plans/p4/approve')).toBe(1))
     expect(await within(card).findByText('Done. Notion took the call.')).toBeTruthy()
     expect(followUp).not.toHaveBeenCalled()
     // The call's own result arrives: the step is done, and the card stays as what was decided.
     act(() => finish())
     expect(await within(screen.getByRole('button', { name: /Notion: Create pages/ })).findByText(', done')).toBeTruthy()
-    expect(screen.getByRole('article', { name: /run notion-create-pages in Notion/ })).toBeTruthy()
+    expect(screen.getByRole('article', { name: /Create pages in Notion/ })).toBeTruthy()
   })
 
   it('shows a held call the person declined as declined', async () => {
@@ -309,10 +309,10 @@ describe('ToolCall', () => {
       'GET /api/plans/p4': [{ body: held() }, { body: held({ state: 'rejected' }) }],
     })
     renderIn(<ToolCall part={part('mcp__tapas__notion__notion-create-pages', { toolMetadata: approval })} />)
-    const card = await screen.findByRole('article', { name: /run notion-create-pages in Notion/ })
+    const card = await screen.findByRole('article', { name: /Create pages in Notion/ })
     await act(() => vi.advanceTimersByTimeAsync(5_000))
     expect(await within(card).findByText('Already decided. You declined it. Nothing changed.')).toBeTruthy()
-    expect(within(card).queryByRole('button', { name: 'Run notion-create-pages' })).toBeNull()
+    expect(within(card).queryByRole('button', { name: 'Create pages' })).toBeNull()
     // Decided: not read again.
     const reads = calls.count('GET', '/api/plans/p4')
     await act(() => vi.advanceTimersByTimeAsync(10_000))

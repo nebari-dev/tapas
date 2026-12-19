@@ -1,4 +1,4 @@
-import { Bot, Check, CircleAlert, CircleCheck, X } from 'lucide-react'
+import { Bot, Check, CircleAlert, CircleCheck } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import type { Plan } from '../../api'
 import { Button } from '../../components/Button'
@@ -11,7 +11,7 @@ import { agentOf, describe, failed, outcome, outcomeText, type Consequence } fro
 /** The asking agent's own logo, or a plain agent icon when Tapas does not know it. */
 export function AgentMark({ plan }: { plan: Plan }) {
   const { kind } = agentOf(plan)
-  return <span className="agent">{kind ? <KindLogo kind={kind} /> : <Bot size={20} aria-hidden="true" />}</span>
+  return <span className="agent">{kind ? <KindLogo kind={kind} inline /> : <Bot size={16} aria-hidden="true" />}</span>
 }
 
 /** The consequences as coloured chips; the words carry the meaning, the colour backs them. */
@@ -117,15 +117,15 @@ export function useDecision(plan: Plan, { onDecided, toast }: { onDecided?: (p: 
   }
 }
 
-/** The main button, named for the action, and Decline. */
+/** Decline, then the main button, named for the action. */
 export function Actions({ d }: { d: ReturnType<typeof useDecision> }) {
   return (
     <>
-      <Button variant={d.r.danger ? 'danger' : 'primary'} icon={Check} disabled={d.busy} onClick={d.approve}>
-        {d.r.primary}
-      </Button>
-      <Button icon={X} disabled={d.busy} onClick={d.decline}>
+      <Button variant="ghost" disabled={d.busy} onClick={d.decline}>
         Decline
+      </Button>
+      <Button variant={d.r.danger ? 'danger' : 'primary'} disabled={d.busy} onClick={d.approve}>
+        {d.r.primary}
       </Button>
     </>
   )

@@ -12,8 +12,8 @@
   /* Button sizes: the only place they are set. The kit's Button M is 36px tall with 12px sides, S is 28px with 8px sides. */
   --btn-h:36px; --btn-px:12px; --btn-min-w:64px; --btn-h-sm:28px; --btn-px-sm:8px; --btn-min-w-sm:48px;
   --font-mono:'Fira Code',ui-monospace,Menlo,monospace;
-  /* Grounds: the Hub screens' blue-tinted page, a white sidebar and cards (bg/surface), bg/brand-softer for inset panels and the selected row. */
-  --bg:#f7f8fc; --chrome:#ffffff; --surface:#ffffff; --surface-2:#f3f5fe;
+  /* Grounds: the Hub screens' blue-tinted page, a white sidebar and cards (bg/surface), bg/brand-softer for inset panels and the selected row, bg/subtle for the box inside an approval card. */
+  --bg:#f7f8fc; --chrome:#ffffff; --surface:#ffffff; --surface-2:#f3f5fe; --subtle:#f7f8fa;
   --border:#e4e4e7; --border-subtle:#ececee; --border-strong:#d4d4d8;
   /* text/default, text/body, text/muted, text/faint. */
   --text:#262628; --text-body:#3f3f46; --text-2:#55555e; --text-3:#6b6b75; --display-text:#17254b;
@@ -59,7 +59,7 @@
 }
 @media (prefers-color-scheme:dark){:root:not([data-theme="light"]){
   /* The kit's Dark mode: navy-tinted grounds from the OpenTeams brand navy, bg/brand blue-450 with white text. */
-  --bg:#080c18; --chrome:#0c1122; --surface:#111829; --surface-2:#0c1122;
+  --bg:#080c18; --chrome:#0c1122; --surface:#111829; --surface-2:#0c1122; --subtle:#0c1122;
   --border:#283350; --border-subtle:#1f2840; --border-strong:#36425f;
   --text:#edf1ff; --text-body:#c5cce0; --text-2:#9aa3bf; --text-3:#8c96b3; --display-text:#d3dbfc;
   --greet-from:#9db3ff; --greet-to:#edf1ff;
@@ -80,7 +80,7 @@
 }}
 :root[data-theme="dark"]{
   /* The kit's Dark mode: navy-tinted grounds from the OpenTeams brand navy, bg/brand blue-450 with white text. */
-  --bg:#080c18; --chrome:#0c1122; --surface:#111829; --surface-2:#0c1122;
+  --bg:#080c18; --chrome:#0c1122; --surface:#111829; --surface-2:#0c1122; --subtle:#0c1122;
   --border:#283350; --border-subtle:#1f2840; --border-strong:#36425f;
   --text:#edf1ff; --text-body:#c5cce0; --text-2:#9aa3bf; --text-3:#8c96b3; --display-text:#d3dbfc;
   --greet-from:#9db3ff; --greet-to:#edf1ff;
