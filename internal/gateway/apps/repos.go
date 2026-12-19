@@ -3,6 +3,7 @@ package apps
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"net/http"
 	"path"
 	"strings"
@@ -49,7 +50,16 @@ func saveRepo(ctx context.Context, db *store.Store, actor model.Actor, appID str
 	for i, u := range refs {
 		updates[i] = store.RefUpdate{Name: u.Name, Old: u.Old, New: u.New}
 	}
-	return db.Repos().Save(ctx, actor, appID, stored, updates, version)
+	if err := db.Repos().Save(ctx, actor, appID, stored, updates, version); err != nil {
+		return err
+	}
+	// What only a removed draft reached goes; a failure leaves it for later.
+	if drop := r.Unreachable(); len(drop) > 0 {
+		if err := db.Repos().Drop(ctx, appID, drop); err != nil {
+			slog.Warn("drop unreachable repository objects", "app", appID, "err", err)
+		}
+	}
+	return nil
 }
 
 func (s *Workspaces) registerEditing(api huma.API) {

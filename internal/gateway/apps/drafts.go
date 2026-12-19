@@ -51,7 +51,7 @@ type CodeRepository struct {
 type draftsOutput struct {
 	Body struct {
 		Repository CodeRepository `json:"repository"`
-		Items      []AppDraftView    `json:"items"`
+		Items      []AppDraftView `json:"items"`
 	}
 }
 

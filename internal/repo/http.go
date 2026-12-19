@@ -1,7 +1,9 @@
 package repo
 
 import (
+	"bytes"
 	"errors"
+	"io"
 	"net/http"
 	"strings"
 
@@ -50,10 +52,20 @@ type Service struct {
 	Save func(*http.Request, *Repo) error
 }
 
+// slots bounds the Git requests one process serves at once: each holds a
+// repository (up to its limit) in memory.
+var slots = make(chan struct{}, 8)
+
 // Serve serves Git's smart HTTP below where it is mounted: fetching and
 // cloning, and pushing when s.Push is set.
 func Serve(s Service) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		select {
+		case slots <- struct{}{}:
+			defer func() { <-slots }()
+		case <-r.Context().Done():
+			return
+		}
 		svc := service(r)
 		switch {
 		case svc == uploadPack:
@@ -90,20 +102,27 @@ func (r *Repo) receivePack(w http.ResponseWriter, req *http.Request, s Service) 
 		return
 	}
 	if ask.Packfile != nil {
-		defer ask.Packfile.Close()
+		pack, err := io.ReadAll(ask.Packfile)
+		_ = ask.Packfile.Close()
+		if err != nil {
+			http.Error(w, "the push could not be read", http.StatusBadRequest)
+			return
+		}
+		// A push that only removes branches sends no pack.
+		ask.Packfile = nil
+		if len(pack) > 0 {
+			if err := checkPack(pack); err != nil {
+				refuseAll(w, ask, err.Error())
+				return
+			}
+			ask.Packfile = io.NopCloser(bytes.NewReader(pack))
+		}
 	}
 	updates := make([]RefUpdate, len(ask.Commands))
 	for i, c := range ask.Commands {
 		updates[i] = RefUpdate{Name: c.Name.String(), Old: hashText(c.Old), New: hashText(c.New)}
 	}
-	refuse := func(why string) {
-		rs := packp.NewReportStatus()
-		rs.UnpackStatus = "ok"
-		for _, u := range updates {
-			rs.CommandStatuses = append(rs.CommandStatuses, &packp.CommandStatus{ReferenceName: plumbing.ReferenceName(u.Name), Status: why})
-		}
-		reportStatus(w, rs)
-	}
+	refuse := func(why string) { refuseAll(w, ask, why) }
 	for _, u := range updates {
 		have, _ := r.st.Reference(plumbing.ReferenceName(u.Name))
 		if (have == nil && u.Old != "") || (have != nil && have.Hash().String() != u.Old) {
@@ -129,11 +148,39 @@ func (r *Repo) receivePack(w http.ResponseWriter, req *http.Request, s Service) 
 		reportStatus(w, rs)
 		return
 	}
+	for _, u := range updates {
+		if u.New == "" {
+			continue
+		}
+		if err := r.checkReachable(plumbing.NewHash(u.New)); err != nil {
+			// Put every branch back where it was: nothing of the push stays.
+			for _, b := range updates {
+				name := plumbing.ReferenceName(b.Name)
+				if b.Old == "" {
+					_ = r.st.RemoveReference(name)
+				} else {
+					_ = r.st.SetReference(plumbing.NewHashReference(name, plumbing.NewHash(b.Old)))
+				}
+			}
+			refuse(err.Error())
+			return
+		}
+	}
 	if s.Save != nil {
 		if err := s.Save(req, r); err != nil {
 			refuse(err.Error())
 			return
 		}
+	}
+	reportStatus(w, rs)
+}
+
+// refuseAll answers every branch of a push with why, which git shows.
+func refuseAll(w http.ResponseWriter, ask *packp.ReferenceUpdateRequest, why string) {
+	rs := packp.NewReportStatus()
+	rs.UnpackStatus = "ok"
+	for _, c := range ask.Commands {
+		rs.CommandStatuses = append(rs.CommandStatuses, &packp.CommandStatus{ReferenceName: c.Name, Status: why})
 	}
 	reportStatus(w, rs)
 }

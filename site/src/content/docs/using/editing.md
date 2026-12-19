@@ -56,7 +56,7 @@ Everyone who can edit, you included, changes the app in **drafts**, never the li
 
 Two people can work on two drafts at the same time; neither draft changes the other.
 
-People with their own Git tools can do the same with Git: the address is `/api/code/<owner>/<app>.git` on Tapas, signing in with a personal API token as the password. Drafts are branches named `drafts/<your name>/<draft>`. Nobody can push to the live version or to someone else's drafts.
+People with their own Git tools can do the same with Git: the address is `/api/code/<owner>/<app>.git` on Tapas, signing in with a personal API token as the password. Drafts are branches named `drafts/<your name>/<draft>`. Nobody can push to the live version or to someone else's drafts; you, the owner, may remove anyone's draft. A push refuses a file over 10 MB, links and submodules. Platform admins do not read the code of an app they do not edit.
 
 ## What editors never get
 

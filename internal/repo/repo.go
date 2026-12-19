@@ -119,11 +119,13 @@ func Load(objects []Object, refs map[string]string) (*Repo, error) {
 
 func branchRef(branch string) plumbing.ReferenceName { return plumbing.NewBranchReferenceName(branch) }
 
-// Changes are the objects added and the branches moved since the load.
+// Changes are the objects added since the load that a branch reaches (no
+// other is ever kept) and the branches moved.
 func (r *Repo) Changes() ([]Object, []RefUpdate) {
+	reach, _ := r.reachable()
 	var objects []Object
 	for h, obj := range r.st.Objects {
-		if r.loaded[h] {
+		if r.loaded[h] || !reach[h] {
 			continue
 		}
 		rd, err := obj.Reader()

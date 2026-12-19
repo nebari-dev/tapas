@@ -219,3 +219,29 @@ func eventsText(events []store.AuditEvent) string {
 	}
 	return b.String()
 }
+
+// The owner removes anyone's draft; a removed draft's objects leave the
+// store, so pushing junk and removing it never fills the repository.
+func TestRemovedDraftLeavesNothingBehind(t *testing.T) {
+	t.Parallel()
+	f := newCodeFixture(t)
+	before, _, err := f.Db.Repos().Load(context.Background(), f.app.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	work := f.cloneAndCommit(t, f.personalToken(apitest.BobID), "drafts/"+apitest.BobID+"/junk", "Junk")
+	if out, ok := runGit(t, work, "push", "origin", "HEAD"); !ok {
+		t.Fatalf("push: %s", out)
+	}
+	alice := f.cloneAndCommit(t, f.personalToken(apitest.AliceID), "tmp", "x")
+	if out, ok := runGit(t, alice, "push", "origin", "--delete", "drafts/"+apitest.BobID+"/junk"); !ok {
+		t.Fatalf("the owner removes bob's draft: %q", out)
+	}
+	after, refs, err := f.Db.Repos().Load(context.Background(), f.app.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(after) != len(before) || len(refs) != 1 {
+		t.Fatalf("objects %d -> %d, refs %v", len(before), len(after), refs)
+	}
+}

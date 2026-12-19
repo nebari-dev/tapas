@@ -1,6 +1,7 @@
 package repo_test
 
 import (
+	"bytes"
 	"errors"
 	"net/http"
 	"net/http/httptest"
@@ -10,6 +11,10 @@ import (
 	"strings"
 	"sync"
 	"testing"
+
+	"github.com/go-git/go-git/v5/plumbing"
+	"github.com/go-git/go-git/v5/plumbing/protocol/packp"
+	"github.com/go-git/go-git/v5/plumbing/protocol/packp/capability"
 
 	"github.com/nebari-dev/javo/internal/repo"
 )
@@ -129,4 +134,85 @@ func TestPushWithoutPushRuleIsRefused(t *testing.T) {
 		t.Fatalf("code %d", w.Code)
 	}
 	_ = errors.New
+}
+
+// A push holding a file over MaxFileBytes is refused before it is kept, so
+// a small, well-compressed push cannot fill the gateway's memory.
+func TestPushOfAHugeFileIsRefused(t *testing.T) {
+	r := repo.New()
+	if _, err := r.Import(sampleFiles(), alice, "First version"); err != nil {
+		t.Fatal(err)
+	}
+	ps := &pushServer{r: r}
+	srv := httptest.NewServer(ps.handler(func([]repo.RefUpdate) error { return nil }))
+	defer srv.Close()
+	dir := t.TempDir()
+	work := filepath.Join(dir, "out")
+	git(t, dir, "clone", "--branch", "live", srv.URL+"/x.git", "out")
+	git(t, work, "switch", "-c", "drafts/bob/big")
+	if err := os.WriteFile(filepath.Join(work, "zeros.bin"), make([]byte, repo.MaxFileBytes+1), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	git(t, work, "add", "zeros.bin")
+	git(t, work, "-c", "user.name=Bob", "-c", "user.email=bob@example.com", "commit", "-m", "Big")
+	out, err := gitTry(t, work, "push", "origin", "HEAD")
+	if err == nil || !strings.Contains(out, "larger than") {
+		t.Fatalf("push of a huge file: %v\n%s", err, out)
+	}
+	if len(ps.saved) != 0 {
+		t.Fatal("saved")
+	}
+}
+
+// A push that names a commit it does not send is refused: a branch never
+// points at what the repository does not hold.
+func TestPushOfAMissingCommitIsRefused(t *testing.T) {
+	r := repo.New()
+	if _, err := r.Import(sampleFiles(), alice, "First version"); err != nil {
+		t.Fatal(err)
+	}
+	ps := &pushServer{r: r}
+	h := ps.handler(func([]repo.RefUpdate) error { return nil })
+	req := packp.NewReferenceUpdateRequest()
+	req.Capabilities.Set(capability.ReportStatus)
+	req.Commands = []*packp.Command{{Name: "refs/heads/drafts/bob/ghost", New: plumbing.NewHash("0123456789abcdef0123456789abcdef01234567")}}
+	var body bytes.Buffer
+	if err := req.Encode(&body); err != nil {
+		t.Fatal(err)
+	}
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/git-receive-pack", &body))
+	if !strings.Contains(w.Body.String(), "ng refs/heads/drafts/bob/ghost") || len(ps.saved) != 0 {
+		t.Fatalf("answer %q, saved %d", w.Body.String(), len(ps.saved))
+	}
+	if _, err := r.Head("drafts/bob/ghost"); err == nil {
+		t.Fatal("the branch was made")
+	}
+}
+
+// Only what a branch reaches is kept: objects a removed draft alone reached
+// are named for dropping, never saved again.
+func TestUnreachableObjectsAreDropped(t *testing.T) {
+	r := repo.New()
+	if _, err := r.Import(sampleFiles(), alice, "First version"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.WriteVersion("drafts/bob/x", repo.Live, map[string][]byte{"only-bob.txt": []byte("x\n")}, alice, "x"); err != nil {
+		t.Fatal(err)
+	}
+	objects, refs := r.Changes()
+	m := map[string]string{}
+	for _, u := range refs {
+		m[u.Name] = u.New
+	}
+	loaded, err := repo.Load(objects, m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := loaded.RemoveBranch("drafts/bob/x"); err != nil {
+		t.Fatal(err)
+	}
+	if got := loaded.Unreachable(); len(got) != 3 { // the draft's commit, its tree and its new blob
+		t.Fatalf("unreachable %v", got)
+	}
 }

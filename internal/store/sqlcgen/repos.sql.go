@@ -11,6 +11,20 @@ import (
 	"github.com/nebari-dev/javo/internal/store/dbtime"
 )
 
+const deleteRepoObject = `-- name: DeleteRepoObject :exec
+DELETE FROM app_repo_objects WHERE app_id = $1 AND hash = $2
+`
+
+type DeleteRepoObjectParams struct {
+	AppID string
+	Hash  string
+}
+
+func (q *Queries) DeleteRepoObject(ctx context.Context, arg DeleteRepoObjectParams) error {
+	_, err := q.db.ExecContext(ctx, deleteRepoObject, arg.AppID, arg.Hash)
+	return err
+}
+
 const deleteRepoRef = `-- name: DeleteRepoRef :execrows
 DELETE FROM app_repo_refs WHERE app_id = $1 AND name = $2 AND hash = $3
 `

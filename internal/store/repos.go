@@ -86,6 +86,14 @@ func (r *Repos) SaveWithin(ctx context.Context, actor model.Actor, appID string,
 		if err != nil {
 			return effect{}, err
 		}
+		// One save of an app's repository at a time (on Postgres; SQLite
+		// writes one at a time anyway), so a new draft's number is free.
+		if n, err := q.LockLiveApp(ctx, appID); err != nil || n == 0 {
+			if err == nil {
+				err = ErrNotFound
+			}
+			return effect{}, err
+		}
 		for _, o := range objects {
 			if err := q.InsertRepoObject(ctx, sqlcgen.InsertRepoObjectParams{AppID: appID, Hash: o.Hash, Type: int32(o.Type), Data: o.Data}); err != nil {
 				return effect{}, err
@@ -223,4 +231,19 @@ func (r *Repos) Drafts(ctx context.Context, appID string) ([]model.Draft, error)
 		out = append(out, model.Draft{Ref: row.Ref, Author: row.Author, Name: name, Head: row.Hash, Number: int32(row.Number)})
 	}
 	return out, nil
+}
+
+// Drop removes objects of the app's repository that no branch reaches any
+// more (a removed draft's), so they never count against its limit. The
+// caller reads them from a repository it saved first; dropping is the
+// gateway's own housekeeping, not audited.
+func (r *Repos) Drop(ctx context.Context, appID string, hashes []string) error {
+	return r.s.inTx(ctx, func(q *sqlcgen.Queries) error {
+		for _, h := range hashes {
+			if err := q.DeleteRepoObject(ctx, sqlcgen.DeleteRepoObjectParams{AppID: appID, Hash: h}); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
 }

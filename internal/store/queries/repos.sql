@@ -55,3 +55,6 @@ SELECT d.ref, d.author, d.number, r.hash FROM app_drafts d
 JOIN app_repo_refs r ON r.app_id = d.app_id AND r.name = d.ref
 WHERE d.app_id = $1 AND NOT d.gone
 ORDER BY d.number;
+
+-- name: DeleteRepoObject :exec
+DELETE FROM app_repo_objects WHERE app_id = $1 AND hash = $2;

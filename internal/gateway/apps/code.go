@@ -4,6 +4,7 @@ import (
 	"errors"
 	"net/http"
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/nebari-dev/javo/internal/authz"
@@ -47,8 +48,9 @@ func CodeSignIn(next http.Handler) http.Handler {
 // signed-in person (a personal token, or the token of their own coding
 // agent). Its owner and editors fetch it, and push their own drafts
 // (drafts/<their name>/<draft>): never the live version, never another
-// person's draft. A platform admin reads it like any app; an app's or a
-// job's own token reads nothing. Every push is saved as its pusher.
+// person's draft; the owner may remove anyone's. Nobody else reads it, a
+// platform admin included, and no app's or job's own token. Every push is
+// saved as its pusher.
 func (s *Workspaces) Code() http.Handler {
 	return repo.Serve(repo.Service{
 		Open: func(r *http.Request) (*repo.Repo, error) {
@@ -112,6 +114,10 @@ func (s *Workspaces) codeTarget(r *http.Request) (*model.App, authz.Decision, er
 		return nil, d, notFound
 	case !d.Allowed:
 		return nil, d, &repo.HTTPError{Status: http.StatusForbidden, Text: reasons.Msg(d.Code)}
+	case p.ID != app.Owner && !slices.Contains(app.Editors, p.ID):
+		// Only the team reads the code: a platform admin's rights do not
+		// reach what the owner keeps there.
+		return nil, d, &repo.HTTPError{Status: http.StatusForbidden, Text: reasons.Msg(reasons.MsgEditorsOnly)}
 	case !s.cfg.Editing:
 		return nil, d, &repo.HTTPError{Status: http.StatusForbidden, Text: reasons.Msg(reasons.MsgEditingOff)}
 	case app.Source == nil || !app.Source.Managed:
@@ -120,15 +126,12 @@ func (s *Workspaces) codeTarget(r *http.Request) (*model.App, authz.Decision, er
 	return app, d, nil
 }
 
-// allowPush lets the owner and the app's editors push their own drafts,
-// within maxDraftsPerPerson.
+// allowPush lets the owner and the app's editors (codeTarget) push their
+// own drafts, within maxDraftsPerPerson, and the owner remove anyone's.
 func (s *Workspaces) allowPush(r *http.Request, updates []repo.RefUpdate) error {
-	app, d, err := s.codeTarget(r)
+	app, _, err := s.codeTarget(r)
 	if err != nil {
 		return err
-	}
-	if d.Via != "owner" && d.Via != "editor" {
-		return errors.New("only the owner and the people who can edit the app push drafts")
 	}
 	me := authn.User(r.Context()).ID
 	own := "drafts/" + me + "/<name>"
@@ -136,9 +139,11 @@ func (s *Workspaces) allowPush(r *http.Request, updates []repo.RefUpdate) error 
 	for _, u := range updates {
 		author, name, ok := model.ParseDraftRef(u.Name)
 		switch {
+		case ok && u.New == "" && me == app.Owner:
+			// The owner removes anyone's draft.
 		case !ok || author != me:
 			return errors.New("push only to your own drafts: " + own)
-		case !draftName.MatchString(name):
+		case !draftName.MatchString(name) || model.CheckGitRef(strings.TrimPrefix(u.Name, "refs/heads/")) != nil:
 			return errors.New("name the draft with letters, digits, dots, dashes or underscores: " + own)
 		case u.Old == "" && u.New != "":
 			added++
