@@ -32,6 +32,8 @@ describe('Settings', () => {
   it('opens from the account menu as a dialog over the page the person was on, and closes back to it', async () => {
     api()
     renderApp('/apps')
+    // Apps is its own chunk, drawn once it loads: wait for the page the person is on.
+    expect(await screen.findByRole('heading', { level: 1, name: 'Apps' })).toBeTruthy()
     await userEvent.click(await screen.findByRole('button', { name: /^Account/ }))
     await userEvent.click(screen.getByRole('menuitem', { name: 'Settings' }))
     const d = await dialog()
@@ -41,7 +43,7 @@ describe('Settings', () => {
     await userEvent.click(within(d).getByRole('button', { name: 'Close' }))
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Settings' })).toBeNull())
     expect(location()).toBe('/apps')
-    expect(screen.getByRole('heading', { level: 1, name: 'Apps' })).toBeTruthy()
+    expect(await screen.findByRole('heading', { level: 1, name: 'Apps' })).toBeTruthy()
   })
 
   // Nothing is grouped: every setting has an entry of its own.
