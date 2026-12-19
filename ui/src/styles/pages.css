@@ -38,7 +38,6 @@ ul.plain{list-style:none;margin:6px 0 0;padding:0}
 /* An agent app's prompt: one muted line, cut with an ellipsis. */
 .prompt-line{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 /* In the table it takes the column's width and never widens it. */
-.atable-prompt{color:var(--text-3);width:0;min-width:100%}
 .atable-status{display:flex;flex-direction:column;align-items:flex-start;gap:4px}
 .atable .col-type,.atable .col-file{color:var(--text-2);white-space:nowrap}
 .atable thead th.col-type,.atable thead th.col-file{color:var(--text-3)}
@@ -68,8 +67,8 @@ ul.plain{list-style:none;margin:6px 0 0;padding:0}
 }
 .grid{display:grid;gap:16px;grid-template-columns:repeat(auto-fill,minmax(300px,1fr))}
 .grid.choices{grid-template-columns:repeat(auto-fill,minmax(220px,1fr))}
-/* App cards: narrower columns (four across a laptop screen), every row as tall as the tallest card, so all cards are one size. */
-.grid:has(> .acard){grid-template-columns:repeat(auto-fill,minmax(240px,1fr));grid-auto-rows:1fr}
+/* App cards: the same columns as the Workflows page's cards, every row as tall as the tallest card, so all cards are one size. */
+.grid:has(> .acard){grid-template-columns:repeat(auto-fill,minmax(min(100%,300px),1fr));grid-auto-rows:1fr}
 .two{display:grid;grid-template-columns:minmax(0,1fr) 360px;gap:20px;align-items:start}
 .card-h{margin-bottom:14px}
 .label{display:flex;align-items:center;gap:7px;margin:0 0 12px;font-size:var(--fs-2xs);font-family:var(--font-meta);font-weight:400;text-transform:uppercase;letter-spacing:.06em;color:var(--text-3)}
@@ -87,7 +86,7 @@ a.btn{text-decoration:none}
 .logo .mark{display:block;object-fit:contain;mask-position:center;mask-size:contain;mask-repeat:no-repeat}
 
 /* App card */
-.acard{position:relative;min-width:0;padding:14px;display:flex;flex-direction:column;gap:8px;color:var(--text);transition:transform var(--duration-base) var(--ease-standard),box-shadow var(--duration-base) var(--ease-standard)}
+.acard{position:relative;min-width:0;padding:16px;display:flex;flex-direction:column;gap:8px;color:var(--text);transition:transform var(--duration-base) var(--ease-standard),box-shadow var(--duration-base) var(--ease-standard)}
 .acard:hover{transform:translateY(-2px);box-shadow:var(--shadow),0 10px 30px rgba(0,0,0,.08)}
 .acard h3{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .acard-link{color:inherit;text-decoration:none}
@@ -96,8 +95,11 @@ a.btn{text-decoration:none}
 .acard:has(.acard-link:focus-visible){outline:2px solid var(--accent);outline-offset:2px}
 .acard-head{display:flex;align-items:center;gap:12px;min-width:0}
 .acard-head .grow{min-width:0}
-/* The status, icon and word, on its own line under the name, so the name keeps the card's full width. */
-.acard-head .status-icon{margin:2px 0}
+/* The status, icon and word, with how long the app has run, on its own line under the name, so the name keeps the card's full width. */
+.acard-status{display:flex;align-items:center;gap:4px;margin-top:2px;min-width:0}
+/* A problem's chip sits at the start of the card, above the card's link so its words can be selected. */
+.acard .wf-chip{align-self:flex-start;max-width:100%;margin-top:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;display:block}
+.acard .wf-chip.warn:hover{text-decoration:none}
 .acard-sub{font-size:var(--fs-xs);color:var(--text-3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 /* Buttons on the right, always at the bottom of the card. */
 .acard-foot{display:flex;align-items:center;gap:8px;margin-top:auto;padding-top:4px;min-height:var(--btn-h-sm)}
@@ -105,25 +107,17 @@ a.btn{text-decoration:none}
 /* Buttons side by side in a table cell: the same 8px as cards and the app page. */
 .btn-row{display:inline-flex;gap:8px;align-items:center;justify-content:flex-end;flex-wrap:nowrap}
 .acard-actions:empty{display:none}
-/* Open and Stop side by side: Stop shrinks to its icon (the label stays for screen readers) so both fit one row. */
+/* Open and Stop side by side, on a shared app for an admin: Stop shrinks to its icon (the label stays for screen readers) so both fit one row. */
 .acard-actions>*+.stop-wrap .btn{min-width:0;width:var(--btn-h-sm);padding:0}
 .acard-actions>*+.stop-wrap .stop-label{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap}
-.acard .meta{font-size:var(--fs-xs);color:var(--text-2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 /* The owner's picture (config thumbnails.enabled) in place of the kind logo: as tall as the logo, so the card keeps its size. */
 .acard-thumb{width:64px;height:40px;flex:none;overflow:hidden;background:var(--surface-2);border:1px solid var(--border);border-radius:var(--radius-lg)}
 .acard-thumb img,.thumb-preview img{display:block;width:100%;height:100%;object-fit:cover;object-position:top center}
 .thumb-preview{margin:0 0 10px;aspect-ratio:16/9;overflow:hidden;display:grid;place-items:center;background:var(--surface-2);border:1px solid var(--border);border-radius:var(--radius-lg)}
 .why{font-size:var(--fs-sm);padding:10px 12px;border-radius:var(--radius-lg)}
-/* On a card the reason stays one line (its page has the rest), so every card keeps one height. */
-.acard .why{padding:4px 10px;font-size:var(--fs-xs);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .why.err{background:var(--err-soft);color:var(--text)}
 .why.warn{background:var(--warn-soft);color:var(--text)}
-/* A coding agent that acts without asking: a red line on its card and row, with Turn off above the card's link. */
-.trust-badge{position:relative;z-index:1;display:flex;align-items:center;gap:8px;padding:4px 4px 4px 10px;border-radius:var(--radius-lg);background:var(--err-soft);color:var(--text);font-size:var(--fs-xs);font-weight:500}
-.trust-badge>svg{flex:none;color:var(--err)}
-.trust-badge .grow{min-width:0;line-height:1.35}
-.atable-name .trust-badge{margin-top:4px;align-self:flex-start}
-/* The warning before it: each term over its plain words. */
+/* The warning before a coding agent may act without asking: each term over its plain words. */
 .confirm-details{display:flex;flex-direction:column;gap:12px}
 .confirm-details .seg{display:flex;width:100%}
 .confirm-details .seg>button{flex:1 1 0;min-width:0;padding-inline:6px}
@@ -1270,6 +1264,9 @@ form[aria-label="Chat models"]{display:grid;gap:16px}
 .page-bar .tablist{gap:8px;margin:0;border-color:var(--border-subtle)}
 .page-bar .tablist button{padding:10px 12px;line-height:20px}
 .page-bar .tablist button.on{color:var(--accent-text);border-bottom-color:var(--border-brand)}
+/* The filter and the search at the end of the bar: the search is last, so it sits all the way right. */
+.page-tools{display:flex;align-items:center;gap:12px;min-width:0;margin-left:auto}
+.page-tools .wf-search{width:320px;flex:0 1 320px}
 .wf-search{display:flex;align-items:center;gap:8px;flex:0 1 320px;min-width:0;height:38px;margin-left:auto;padding:0 12px;border:1px solid var(--border);border-radius:var(--radius-lg);background:var(--surface);color:var(--text-3)}
 .wf-search:focus-within{border-color:var(--tone-blue)}
 .wf-search svg{flex:none}
@@ -1361,18 +1358,22 @@ form[aria-label="Chat models"]{display:grid;gap:16px}
 }
 @media (max-width:760px){
   .page-top,.page-bar{flex-wrap:wrap}
-  .page-top>div,.wf-search{flex:1 0 100%}
+  .page-top>div,.wf-search,.page-tools{flex:1 0 100%}
+  .page-tools{flex-wrap:wrap}
 }
 
 /* Apps and Approvals share the Workflows page's look: borderless cards and small headings. Only those
    pages have .quiet, so an approval in the chat or on an app's page keeps its border. */
 .section.quiet{margin-top:32px}
-.page-top+.section.quiet,.page-bar+.section.quiet{margin-top:0}
+.page-top+.section.quiet,.page-bar+.section.quiet,.page-bar+[role="tabpanel"]>.section.quiet:first-child{margin-top:0}
 .quiet .section-head h2{font-size:var(--fs-md);line-height:24px}
 .quiet h2.part-title{gap:8px}
 .quiet h2.part-title>.part-icon{width:16px;height:16px}
 .quiet .card{border:0;background:var(--chrome);box-shadow:none}
 .quiet .grid{gap:14px}
+.quiet .grid:has(> .acard){gap:20px}
+/* A sample on the Apps page's Discover tab: the kind's logo over its name. */
+.app-sample .logo{margin-bottom:6px}
 .quiet .acard h3{font-size:var(--fs-sm);font-weight:500;line-height:20px}
 .quiet .acard:hover{transform:none;box-shadow:none}
 .quiet .sample-card:hover{background:var(--idle-soft)}

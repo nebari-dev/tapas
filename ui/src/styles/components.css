@@ -158,8 +158,6 @@
 
 /* Segmented */
 .seg{display:inline-flex;align-items:center;padding:3px;gap:2px;border-radius:var(--radius-lg);background:var(--surface-2);border:1px solid var(--border)}
-.seg.icons{height:var(--btn-h)}
-.seg.icons button{padding:0 10px;align-self:stretch;display:grid;place-items:center}
 .seg button{border:none;background:transparent;padding:6px 14px;border-radius:var(--radius-md);color:var(--text-2);font-weight:500;white-space:nowrap}
 .switch{display:inline-flex;align-items:center;gap:10px;height:34px;padding:0 4px;border:none;background:transparent;color:var(--text-2);font-weight:500;font-size:var(--fs-sm);white-space:nowrap;cursor:pointer;border-radius:var(--radius-md)}
 .switch:hover{color:var(--text)}
@@ -422,6 +420,7 @@ button.tree-twist:hover{background:var(--hover);color:var(--text)}
 .es-spark{fill:var(--accent)}
 .es-title{margin:0 0 2px;font-size:var(--fs-md);font-weight:600}
 .es-body{margin:0;color:var(--text-2);font-size:var(--fs-sm)}
+.es-actions{display:flex;flex-wrap:wrap;gap:10px}
 @media (max-width:760px){.empty-state{grid-template-columns:minmax(0,1fr);justify-items:center;text-align:center}}
 
 /* Command palette. Spacing is on the 8px grid (4px only between keys of one shortcut). */

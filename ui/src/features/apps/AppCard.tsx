@@ -3,38 +3,33 @@ import { OpenAppLink } from './OpenAppLink'
 import { Link } from 'react-router'
 import type { Workspace } from '../../api'
 import { problemText } from '../../lib/http'
-import { useSizes, useStartStop, useTemplateName } from '../../lib/queries'
-import { runsAt } from '../../lib/sizes'
+import { useStartStop, useTemplateName } from '../../lib/queries'
 import { heldStep, openLink, pillStatus, problemNote, stopNote } from './status'
 import { Button } from '../../components/Button'
 import { CardMark } from './CardThumb'
 import { EmptyState } from '../../components/EmptyState'
 import { StatusIcon } from '../../components/Pill'
-import { StopButton } from './StopButton'
-import { DeleteAppButton } from './DeleteApp'
 import { Uptime } from './Uptime'
 import { PromptLine } from './AgentPrompt'
-import { TrustBadge } from './Trust'
 
-/** Open, Start or Stop for one app, shared by its card and its table row. */
-export function RunActions({ ws }: { ws: Workspace }) {
+/** The one thing a card offers: Open while the app runs, Start while it is stopped. Stop and Delete are on the app's page. */
+function CardAction({ ws }: { ws: Workspace }) {
   const act = useStartStop(ws.name)
   const open = openLink(ws)
-  // A restored app waits for an admin: it can neither start nor stop.
+  // A restored app waits for an admin: it cannot start.
   if (heldStep(ws)) return null
   return (
     <>
       {open && (
         <OpenAppLink className="btn sm" href={open}>
-          <span className="atable-act-label">Open</span>
+          Open
         </OpenAppLink>
       )}
       {ws.phase === 'Stopped' && (
         <Button size="sm" icon={Play} disabled={act.isPending} onClick={() => act.mutate('start')}>
-          <span className="atable-act-label">Start</span>
+          Start
         </Button>
       )}
-      {ws.phase !== 'Stopped' && ws.phase !== 'Stopping' && <StopButton ws={ws} act={act} size="sm" />}
       {act.isError && <span className="errmsg block">{problemText(act.error)}</span>}
     </>
   )
@@ -44,54 +39,48 @@ export function AppCard({ ws }: { ws: Workspace }) {
   const problem = problemNote(ws)
   const stopped = stopNote(ws) ?? heldStep(ws)?.title
   const template = useTemplateName(ws.template)
-  const specs = runsAt(ws, useSizes().data ?? [])
   return (
     <div className="card acard">
       <div className="acard-head">
         <CardMark kind={ws.kind} thumbnail={ws.thumbnail} />
         <div className="grow">
-          {/* The name's link covers the whole card; the buttons sit above it. */}
+          {/* The name's link covers the whole card; the button sits above it. */}
           <Link to={`/apps/${encodeURIComponent(ws.name)}`} className="acard-link">
             <h3>{ws.displayName}</h3>
           </Link>
-          <StatusIcon status={pillStatus(ws.phase)} />
-          {/* An agent app says what it was asked to build instead of its type. */}
-          <PromptLine prompt={ws.agentPrompt} className="acard-sub" />
-          <div className="acard-sub">
-            {!ws.agentPrompt && <span>{template}</span>} <Uptime ws={ws} />
+          <div className="acard-status">
+            <StatusIcon status={pillStatus(ws.phase)} /> <Uptime ws={ws} />
           </div>
-          {specs && <div className="acard-sub">{specs}</div>}
         </div>
       </div>
-      <TrustBadge ws={ws} />
+      {/* An agent app says what it was asked to build instead of its type. */}
+      {ws.agentPrompt ? <PromptLine prompt={ws.agentPrompt} className="acard-sub" /> : <div className="acard-sub">{template}</div>}
       {problem ? (
-        <div className={`why ${problem.tone}`}>
-          <b>{problem.title}</b>
-        </div>
+        <span className={`wf-chip ${problem.tone}`}>{problem.title}</span>
       ) : (
         stopped && (
-          <div className="meta" title={stopped}>
+          <div className="acard-sub" title={stopped}>
             {stopped}
           </div>
         )
       )}
       <div className="acard-foot">
         <div className="acard-actions">
-          <RunActions ws={ws} />
-          <DeleteAppButton ws={ws} />
+          <CardAction ws={ws} />
         </div>
       </div>
     </div>
   )
 }
 
-// Shown on Home and Apps when the user has no apps.
-export function NoApps() {
+/** Shown on Apps when the user has no apps; onDiscover leads to the samples, when there are any. */
+export function NoApps({ onDiscover }: { onDiscover?: () => void }) {
   return (
     <EmptyState
       title="No apps yet"
       body="Start JupyterLab, VS Code or a Streamlit app in a few clicks. Apps you create show up here."
       action={{ label: 'Create your first app', to: '/apps/new' }}
+      more={onDiscover && { label: 'Browse Discover', onClick: onDiscover }}
     />
   )
 }

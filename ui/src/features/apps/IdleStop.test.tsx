@@ -130,8 +130,8 @@ describe('App page Stop when idle', () => {
   })
 })
 
-describe('App card and row Stop when idle', () => {
-  it('says why a stopped app stopped, in both views', async () => {
+describe('App card Stop when idle', () => {
+  it('says why a stopped app stopped', async () => {
     mockApi({
       'GET /api/me': { body: me },
       'GET /api/templates': { body: { items: templates } },
@@ -142,8 +142,5 @@ describe('App card and row Stop when idle', () => {
     })
     renderApp('/apps')
     expect(await screen.findByText('Stopped after 60 minutes without use')).toBeTruthy()
-    await userEvent.click(screen.getByRole('button', { name: 'List' }))
-    expect(await screen.findByRole('table')).toBeTruthy()
-    expect(screen.getByText('Stopped after 60 minutes without use')).toBeTruthy()
   })
 })
