@@ -18,11 +18,13 @@ var alice = repo.Signature{Person: "alice-1a2b3c4d", Name: "Alice", When: time.D
 
 func sampleFiles() fstest.MapFS {
 	return fstest.MapFS{
-		"app.py":           {Data: []byte("print('hello')\n")},
-		"lib/helpers.py":   {Data: []byte("X = 1\n")},
-		"run.sh":           {Data: []byte("#!/bin/sh\n"), Mode: 0o755},
-		".git/config":      {Data: []byte("[core]\n")},
-		"lib/.git/objects": {Data: []byte("x")},
+		"app.py":                  {Data: []byte("print('hello')\n")},
+		"lib/helpers.py":          {Data: []byte("X = 1\n")},
+		"run.sh":                  {Data: []byte("#!/bin/sh\n"), Mode: 0o755},
+		".git/config":             {Data: []byte("[core]\n")},
+		".env":                    {Data: []byte("TOKEN=secret\n")},
+		".streamlit/secrets.toml": {Data: []byte("key = 1\n")},
+		"lib/.git/objects":        {Data: []byte("x")},
 	}
 }
 
@@ -65,8 +67,10 @@ func TestImportThenCloneOverHTTP(t *testing.T) {
 	if info, err := os.Stat(filepath.Join(dir, "out", "run.sh")); err != nil || info.Mode().Perm()&0o100 == 0 {
 		t.Errorf("run.sh mode %v %v", info, err)
 	}
-	if _, err := os.Stat(filepath.Join(dir, "out", "lib", ".git")); !errors.Is(err, os.ErrNotExist) {
-		t.Errorf("a nested .git came along: %v", err)
+	for _, hidden := range []string{"lib/.git", ".env", ".streamlit"} {
+		if _, err := os.Stat(filepath.Join(dir, "out", hidden)); !errors.Is(err, os.ErrNotExist) {
+			t.Errorf("hidden %s came along: %v", hidden, err)
+		}
 	}
 	if got := git(t, filepath.Join(dir, "out"), "log", "-1", "--format=%an|%s"); got != "Alice|First version\n" {
 		t.Errorf("commit %q", got)

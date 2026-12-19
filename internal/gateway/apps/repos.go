@@ -104,6 +104,12 @@ func (s *Workspaces) makeEditable(ctx context.Context, in *nameInput) (*workspac
 	if err := checkRepoFit(&t, managed); err != nil {
 		return nil, err
 	}
+	// Kept code may come to hold what editors write: the app must be one
+	// that can run it (a template that may be shared, no API, model or Nebi
+	// access as the owner), rather than lose what it had.
+	if code := editableRefusal(app, &t); code != "" {
+		return nil, problem.FieldError("source", code)
+	}
 	if s.homes == nil {
 		return nil, problem.New(http.StatusServiceUnavailable, reasons.Msg(reasons.MsgEditingNoHomeAccess))
 	}
@@ -173,6 +179,10 @@ func RepoClone(db *store.Store) http.Handler {
 		}
 		if !valid {
 			return nil, &repo.HTTPError{Status: http.StatusUnauthorized, Text: "a clone token is needed"}
+		}
+		// A deleted app's pods clone nothing more.
+		if app, err := db.Apps().Get(r.Context(), id); err != nil || !app.DeletedAt.IsZero() {
+			return nil, &repo.HTTPError{Status: http.StatusNotFound, Text: "no such repository"}
 		}
 		return loadRepo(r.Context(), db, id)
 	})

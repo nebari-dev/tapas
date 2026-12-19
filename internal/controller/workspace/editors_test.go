@@ -33,3 +33,18 @@ func TestCollaborativeAppRunsWithoutTheOwnersFiles(t *testing.T) {
 		t.Fatal("adding an editor leaves the running pod in place")
 	}
 }
+
+// Taking the last editor away does not give the owner's home back to code
+// they wrote: an app whose code Tapas keeps never mounts it.
+func TestKeptAppNeverGetsTheOwnersFiles(t *testing.T) {
+	t.Parallel()
+	ws, tpl := sourceFixtures()
+	ws.Source = &model.Source{Managed: true}
+	pod, err := BuildPod(ws, tpl, "/u/alice/sales-app/", "", testLayout(FixedUID), sizes.Size{}, testImages)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if hasHomeClaim(pod) {
+		t.Fatal("an app whose code Tapas keeps mounts the owner's home")
+	}
+}

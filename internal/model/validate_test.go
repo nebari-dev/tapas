@@ -1250,3 +1250,17 @@ func TestManagedSource(t *testing.T) {
 		t.Fatal("a home folder app took an editor")
 	}
 }
+
+// Code Tapas keeps may hold what editors wrote even when nobody edits the
+// app any more: such an app never calls the API, models or Nebi as its
+// owner.
+func TestKeptCodeNeverActsAsTheOwner(t *testing.T) {
+	tpl := &model.Template{Spec: model.TemplateSpec{APIToken: true, NebiToken: true}}
+	app := &model.App{APIAccess: model.APIAccessReadWrite, Source: &model.Source{Managed: true}}
+	if got := model.APIAccessOf(app, tpl); got != model.APIAccessNone {
+		t.Fatalf("API access %s", got)
+	}
+	if model.NebiTokenFor(app, tpl) {
+		t.Fatal("a Nebi token")
+	}
+}

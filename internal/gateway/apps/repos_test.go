@@ -76,6 +76,8 @@ func TestMakeEditableRefusals(t *testing.T) {
 	loose.File = "app.py"
 	outside := apitest.RepoApp("outside")
 	outside.Template = "streamlit"
+	api := gatewaytest.Workspace("api", apitest.AliceID, "API")
+	api.File, api.APIAccess = "agents/api/app.py", model.APIAccessRead
 	for _, tc := range []struct {
 		name, app, who string
 		admin, off     bool
@@ -87,9 +89,10 @@ func TestMakeEditableRefusals(t *testing.T) {
 		{"editing off", "report", apitest.AliceID, false, true, http.StatusForbidden, reasons.MsgEditingOff},
 		{"files at the top of the home", "loose", apitest.AliceID, false, false, http.StatusUnprocessableEntity, reasons.MsgEditingNeedsFolder},
 		{"code from another repository", "outside", apitest.AliceID, false, false, http.StatusUnprocessableEntity, reasons.MsgEditingOutsideCode},
+		{"an app that uses the API as its owner", "api", apitest.AliceID, false, false, http.StatusUnprocessableEntity, reasons.MsgEditingAPIAccess},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			f, _ := editFixture(t, tc.off, loose, outside)
+			f, _ := editFixture(t, tc.off, loose, outside, api)
 			who := f.Session(tc.who)
 			if tc.admin {
 				who = f.Session(tc.who, "javo-admins")
@@ -167,5 +170,31 @@ func TestKeptAppTakesNoRepositoryToken(t *testing.T) {
 	w := f.Do("PUT", "/api/workspaces/report/source/token", `{"secret":"GH_TOKEN"}`, alice)
 	if w.Code != http.StatusUnprocessableEntity || !strings.Contains(w.Body.String(), reasons.Msg(reasons.MsgAlreadyEditable)) {
 		t.Fatalf("token: %d %s", w.Code, w.Body)
+	}
+}
+
+// A deleted app's repository is no longer served, whatever token its pods
+// held.
+func TestDeletedAppIsNotCloned(t *testing.T) {
+	t.Parallel()
+	f, _ := editFixture(t, false)
+	if w := f.Do("POST", "/api/workspaces/report/editing", "", f.Session(apitest.AliceID)); w.Code != http.StatusOK {
+		t.Fatalf("make editable: %d %s", w.Code, w.Body)
+	}
+	app := f.GetWorkspace(apitest.AliceID, "report")
+	tok, _, err := f.Db.Repos().NewCloneToken(context.Background(), app.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if w := f.Do("DELETE", "/api/workspaces/report", "", f.Session(apitest.AliceID)); w.Code != http.StatusNoContent {
+		t.Fatalf("delete: %d %s", w.Code, w.Body)
+	}
+	w := httptest.NewRecorder()
+	r := httptest.NewRequest("GET", "/api/repos/"+app.ID+".git/info/refs?service=git-upload-pack", nil)
+	r.Host = apitest.Subdomains.UIHost
+	r.SetBasicAuth("clone", tok)
+	f.Srv.ServeHTTP(w, r)
+	if w.Code != http.StatusNotFound {
+		t.Fatalf("clone of a deleted app: %d", w.Code)
 	}
 }

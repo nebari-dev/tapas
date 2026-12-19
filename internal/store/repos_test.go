@@ -52,7 +52,9 @@ func TestRepoBranchMovesOnlyFromWhatWasSeen(t *testing.T) {
 	t.Parallel()
 	s := storetest.New(t)
 	app := repoApp(t, s, "site")
-	live := func(old, new string) []store.RefUpdate { return []store.RefUpdate{{Name: "refs/heads/live", Old: old, New: new}} }
+	live := func(old, new string) []store.RefUpdate {
+		return []store.RefUpdate{{Name: "refs/heads/live", Old: old, New: new}}
+	}
 	if err := s.Repos().Save(ctx, alice, app.ID, nil, live("", "c1"), nil); err != nil {
 		t.Fatal(err)
 	}

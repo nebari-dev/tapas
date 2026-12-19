@@ -81,7 +81,7 @@ func APIAccessRank(access string) int {
 // takes effect everywhere. An app with editors has None.
 func APIAccessOf(a *App, t *Template) string {
 	// Editors' code would call the API as the owner.
-	if len(a.Editors) > 0 {
+	if RunsOthersCode(a) {
 		return APIAccessNone
 	}
 	want := a.APIAccess
@@ -118,7 +118,15 @@ func MaxAPIAccess(t *Template) string {
 // controller and the gateway both ask it.
 func NebiTokenFor(a *App, t *Template) bool {
 	// Editors' code would act as the owner in Nebi.
-	return t != nil && t.Spec.NebiToken && a.ParentID == "" && len(a.Editors) == 0
+	return t != nil && t.Spec.NebiToken && a.ParentID == "" && !RunsOthersCode(a)
+}
+
+// RunsOthersCode is whether a may run code someone other than its owner
+// wrote: it has editors, or Tapas keeps its code, which editors may have
+// changed even after they were taken away. Such an app never gets its
+// owner's home, shared folders, API access, model access or Nebi sign-in.
+func RunsOthersCode(a *App) bool {
+	return len(a.Editors) > 0 || (a.Source != nil && a.Source.Managed)
 }
 
 // lowerAPIAccess is the lesser of a and b; an unknown value is None.

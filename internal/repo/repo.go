@@ -180,8 +180,8 @@ func (r *Repo) Branches() map[string]string {
 }
 
 // Import makes the files of fsys the first version on the live branch, as by:
-// every regular file, kept executable where it was; no .git folder, link or
-// other special file.
+// every regular file, kept executable where it was; no hidden file or folder
+// (a name starting with "."), link or other special file.
 func (r *Repo) Import(fsys fs.FS, by Signature, message string) (string, error) {
 	files := map[string]file{}
 	total := 0
@@ -189,10 +189,15 @@ func (r *Repo) Import(fsys fs.FS, by Signature, message string) (string, error) 
 		if err != nil {
 			return err
 		}
-		if d.IsDir() {
-			if d.Name() == ".git" {
+		// Hidden files and folders (.git, .env, .streamlit/secrets.toml and
+		// the like) often hold credentials: editors never get them.
+		if p != "." && strings.HasPrefix(d.Name(), ".") {
+			if d.IsDir() {
 				return fs.SkipDir
 			}
+			return nil
+		}
+		if d.IsDir() {
 			return nil
 		}
 		info, err := d.Info()

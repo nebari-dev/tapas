@@ -302,7 +302,7 @@ func LayoutFingerprint(app *model.App, t *model.Template, layout podstorage.Layo
 		s.Kind, s.Image, s.Environment, s.ServesKernels, s.PodFiles, s.Port, s.Command, s.Args, s.UserCommand,
 		s.UserImage, s.FromRepo, s.Build, s.ReadinessPath, s.Activity, s.Resources, s.Sample, s.BasePath, s.AppLogin,
 	})
-	if len(app.Editors) > 0 {
+	if model.RunsOthersCode(app) {
 		// Its home is a scratch folder, which the mounts above do not show.
 		// Apps without editors keep the fingerprint they had.
 		b = append(b, "\x00without the owner's home"...)
@@ -313,9 +313,9 @@ func LayoutFingerprint(app *model.App, t *model.Template, layout podstorage.Layo
 
 // WithoutOwnerFiles is whether app runs without its owner's home and shared
 // folders: a preview runs a pull request the owner has not necessarily read,
-// and an app with editors runs code they wrote.
+// and an app with editors, or whose code Tapas keeps, runs code they wrote.
 func WithoutOwnerFiles(app *model.App) bool {
-	return app.ParentID != "" || len(app.Editors) > 0
+	return app.ParentID != "" || model.RunsOthersCode(app)
 }
 
 // Shared is whether people other than ws's owner may open it. Their use of

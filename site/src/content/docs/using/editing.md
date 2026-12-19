@@ -21,6 +21,8 @@ Your admin turns editing together on for the platform (`source.collaboration.ena
 Before anyone can edit an app, Tapas must keep its files. Move them with `POST /api/workspaces/<app>/editing` (in the browser session or with a personal token; you only):
 
 - The folder that holds the app's file is copied from your home folder into a place Tapas keeps for the app, as its **first version**. Keep the app's files in a folder of their own first; an app whose file sits at the top of your home folder cannot move.
+- Hidden files and folders (names starting with `.`, such as `.env` or `.streamlit/secrets.toml`) are left behind: they often hold keys, and editors would see them. Give the app its keys as [secrets](/using/secrets/) instead.
+- From then on the app runs without your home folder and shared folders, and never uses the Tapas API, AI models or Nebi as you, even when nobody else edits it: what Tapas keeps may hold changes other people made. An app that uses those cannot move until you turn them off.
 - From then on the app runs from what Tapas keeps, and restarts once. Its folder in your home stays where it was, but the app no longer reads it.
 - A folder of at most 5000 files, 100 MB in all and 10 MB a file can move. Keep data elsewhere.
 - What Tapas keeps is backed up with the rest of Tapas, to the same backup bucket.
