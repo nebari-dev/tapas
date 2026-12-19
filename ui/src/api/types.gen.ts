@@ -357,6 +357,19 @@ export type ApiAccessInputBody = {
     apiAccess: 'None' | 'Read' | 'ReadWrite';
 };
 
+export type AppDraftView = {
+    author: Owner;
+    /**
+     * The draft's latest commit
+     */
+    head: string;
+    name: string;
+    number: number;
+    preview?: ChangePreview;
+    title: string;
+    updatedAt: string;
+};
+
 export type AppLogs = {
     lines: Array<LogLine> | null;
     restarts: number;
@@ -678,6 +691,12 @@ export type Change = {
     to: string;
 };
 
+export type ChangePreview = {
+    name: string;
+    owner: string;
+    url: string;
+};
+
 export type Changes = {
     accessAdded: AccessView;
     accessRemoved: AccessView;
@@ -803,6 +822,12 @@ export type ClusterRow = {
     title: string;
     unit: string;
     value: number;
+};
+
+export type CodeRepository = {
+    file: string;
+    live: string;
+    path: string;
 };
 
 export type CommandInputBody = {
@@ -1149,6 +1174,11 @@ export type DraftView = {
     model?: string;
     retryAfter?: number;
     setBy: Array<string> | null;
+};
+
+export type DraftsOutputBody = {
+    items: Array<AppDraftView> | null;
+    repository: CodeRepository;
 };
 
 export type Dropped = {
@@ -10755,6 +10785,54 @@ export type ExplainDiagnosisResponses = {
 };
 
 export type ExplainDiagnosisResponse = ExplainDiagnosisResponses[keyof ExplainDiagnosisResponses];
+
+export type ListWorkspaceDraftsData = {
+    body?: never;
+    path: {
+        name: string;
+    };
+    query?: {
+        /**
+         * Identity name of the app's owner; default the caller
+         */
+        owner?: string;
+    };
+    url: '/api/workspaces/{name}/drafts';
+};
+
+export type ListWorkspaceDraftsErrors = {
+    /**
+     * Unauthorized
+     */
+    401: ErrorModel;
+    /**
+     * Forbidden
+     */
+    403: ErrorModel;
+    /**
+     * Not Found
+     */
+    404: ErrorModel;
+    /**
+     * Unprocessable Entity
+     */
+    422: ErrorModel;
+    /**
+     * Internal Server Error
+     */
+    500: ErrorModel;
+};
+
+export type ListWorkspaceDraftsError = ListWorkspaceDraftsErrors[keyof ListWorkspaceDraftsErrors];
+
+export type ListWorkspaceDraftsResponses = {
+    /**
+     * OK
+     */
+    200: DraftsOutputBody;
+};
+
+export type ListWorkspaceDraftsResponse = ListWorkspaceDraftsResponses[keyof ListWorkspaceDraftsResponses];
 
 export type MakeWorkspaceEditableData = {
     body?: never;
