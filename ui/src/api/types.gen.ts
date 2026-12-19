@@ -10756,6 +10756,62 @@ export type ExplainDiagnosisResponses = {
 
 export type ExplainDiagnosisResponse = ExplainDiagnosisResponses[keyof ExplainDiagnosisResponses];
 
+export type MakeWorkspaceEditableData = {
+    body?: never;
+    path: {
+        name: string;
+    };
+    query?: {
+        /**
+         * Identity name of the app's owner; default the caller
+         */
+        owner?: string;
+    };
+    url: '/api/workspaces/{name}/editing';
+};
+
+export type MakeWorkspaceEditableErrors = {
+    /**
+     * Unauthorized
+     */
+    401: ErrorModel;
+    /**
+     * Forbidden
+     */
+    403: ErrorModel;
+    /**
+     * Not Found
+     */
+    404: ErrorModel;
+    /**
+     * Conflict
+     */
+    409: ErrorModel;
+    /**
+     * Unprocessable Entity
+     */
+    422: ErrorModel;
+    /**
+     * Internal Server Error
+     */
+    500: ErrorModel;
+    /**
+     * Service Unavailable
+     */
+    503: ErrorModel;
+};
+
+export type MakeWorkspaceEditableError = MakeWorkspaceEditableErrors[keyof MakeWorkspaceEditableErrors];
+
+export type MakeWorkspaceEditableResponses = {
+    /**
+     * OK
+     */
+    200: Workspace;
+};
+
+export type MakeWorkspaceEditableResponse = MakeWorkspaceEditableResponses[keyof MakeWorkspaceEditableResponses];
+
 export type GetEditorsData = {
     body?: never;
     path: {
