@@ -102,6 +102,51 @@ func (q *Queries) InsertPlan(ctx context.Context, arg InsertPlanParams) error {
 	return err
 }
 
+const listDecidedPlans = `-- name: ListDecidedPlans :many
+SELECT id, owner, source, state, body, error, created_at, decided_at FROM plans WHERE owner = $1 AND decided_at >= $2
+ORDER BY decided_at DESC, id
+LIMIT $3
+`
+
+type ListDecidedPlansParams struct {
+	Owner     string
+	DecidedAt dbtime.NullTime
+	Limit     int32
+}
+
+// A person's plans decided since $2, the newest decision first, at most $3.
+func (q *Queries) ListDecidedPlans(ctx context.Context, arg ListDecidedPlansParams) ([]Plan, error) {
+	rows, err := q.db.QueryContext(ctx, listDecidedPlans, arg.Owner, arg.DecidedAt, arg.Limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []Plan
+	for rows.Next() {
+		var i Plan
+		if err := rows.Scan(
+			&i.ID,
+			&i.Owner,
+			&i.Source,
+			&i.State,
+			&i.Body,
+			&i.Error,
+			&i.CreatedAt,
+			&i.DecidedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listPendingPlans = `-- name: ListPendingPlans :many
 SELECT id, owner, source, state, body, error, created_at, decided_at FROM plans WHERE owner = $1 AND state = $2
 ORDER BY created_at, id

@@ -1736,6 +1736,8 @@ export const deleteMemory = <ThrowOnError extends boolean = false>(options: Opti
 
 /**
  * Your proposed changes waiting for your decision, oldest first; not for an app's or job's own token
+ *
+ * With state=decided, those you decided in the last 30 days instead, the newest decision first, at most 200.
  */
 export const listPlans = <ThrowOnError extends boolean = false>(options?: Options<ListPlansData, ThrowOnError>): RequestResult<ListPlansResponses, ListPlansErrors, ThrowOnError> => (options?.client ?? client).get<ListPlansResponses, ListPlansErrors, ThrowOnError>({
     security: [{

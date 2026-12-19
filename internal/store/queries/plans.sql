@@ -38,3 +38,9 @@ SELECT tokens FROM ai_usage WHERE person = $1 AND day = $2;
 -- name: ListPendingPlans :many
 SELECT * FROM plans WHERE owner = $1 AND state = $2
 ORDER BY created_at, id;
+
+-- A person's plans decided since $2, the newest decision first, at most $3.
+-- name: ListDecidedPlans :many
+SELECT * FROM plans WHERE owner = $1 AND decided_at >= $2
+ORDER BY decided_at DESC, id
+LIMIT $3;

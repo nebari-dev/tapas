@@ -42,9 +42,13 @@ const (
 	Failed   = store.PlanFailed
 )
 
-// KeepDecided is how long a decided plan is kept, so its approve page can
-// still say what became of it. A pending plan is never deleted.
-const KeepDecided = 24 * time.Hour
+// KeepDecided is how long a decided plan is kept: its approve page still
+// says what became of it, and the Activity page lists it. A pending plan is
+// never deleted.
+const KeepDecided = 30 * 24 * time.Hour
+
+// MaxDecided is how many decided plans Decided lists at most.
+const MaxDecided = 200
 
 var (
 	ErrNotFound = errors.New("plans: not found")
@@ -68,6 +72,8 @@ type Plan struct {
 	// Message is the catalog text for a plan that can no longer be decided.
 	Message   string    `json:"message,omitempty"`
 	CreatedAt time.Time `json:"createdAt"`
+	// DecidedAt is when it left pending; absent while it waits.
+	DecidedAt *time.Time `json:"decidedAt,omitempty" doc:"When it was approved, turned down or failed; absent while it waits"`
 	// ApproveURL is the page the owner approves the plan at, given when it
 	// is proposed so an agent can print it.
 	ApproveURL string `json:"approveURL,omitempty" doc:"The page where the owner approves or turns down this change"`
@@ -233,8 +239,31 @@ func (s *Service) Pending(ctx context.Context, owner string) ([]Plan, error) {
 	return out, nil
 }
 
+// Decided lists owner's plans decided in the last KeepDecided, the newest
+// decision first, at most MaxDecided. Each one's ID is its stored id, as
+// Pending gives it.
+func (s *Service) Decided(ctx context.Context, owner string) ([]Plan, error) {
+	rows, err := s.DB.Plans().Decided(ctx, owner, s.now().Add(-KeepDecided), MaxDecided)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]Plan, 0, len(rows))
+	for _, r := range rows {
+		p, err := planOf(r.ID, r)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, p)
+	}
+	return out, nil
+}
+
 func planOf(id string, r store.Plan) (Plan, error) {
 	out := Plan{ID: id, Owner: r.Owner, Source: r.Source, State: r.State, Error: r.Error, CreatedAt: r.CreatedAt, row: r.ID}
+	if !r.DecidedAt.IsZero() {
+		at := r.DecidedAt
+		out.DecidedAt = &at
+	}
 	var b body
 	if err := json.Unmarshal(r.Body, &b); err != nil {
 		return Plan{}, err

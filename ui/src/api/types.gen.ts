@@ -2188,6 +2188,10 @@ export type Plan = {
      */
     approveURL?: string;
     createdAt: string;
+    /**
+     * When it was approved, turned down or failed; absent while it waits
+     */
+    decidedAt?: string;
     error?: string;
     id: string;
     message?: string;
@@ -8969,7 +8973,12 @@ export type DeleteMemoryResponse = DeleteMemoryResponses[keyof DeleteMemoryRespo
 export type ListPlansData = {
     body?: never;
     path?: never;
-    query?: never;
+    query?: {
+        /**
+         * pending: those waiting for you; decided: those you decided in the last 30 days
+         */
+        state?: 'pending' | 'decided';
+    };
     url: '/api/plans';
 };
 
@@ -8982,6 +8991,10 @@ export type ListPlansErrors = {
      * Forbidden
      */
     403: ErrorModel;
+    /**
+     * Unprocessable Entity
+     */
+    422: ErrorModel;
     /**
      * Internal Server Error
      */

@@ -169,3 +169,39 @@ func TestPendingListsOnlyTheOwnersUndecidedPlans(t *testing.T) {
 		t.Fatalf("pending %+v", got)
 	}
 }
+
+func TestDecidedListsTheOwnersPlansDecidedSinceTheCutoff(t *testing.T) {
+	t.Parallel()
+	s := storetest.New(t)
+	for _, p := range []store.Plan{plan("live", "alice-a"), plan("rejected", "alice-a"), plan("applied", "alice-a"), plan("bobs", "bob-b")} {
+		if err := s.Plans().Create(ctx, p); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for id, to := range map[string]string{"rejected": store.PlanRejected, "applied": store.PlanApplied, "bobs": store.PlanRejected} {
+		if _, err := s.Plans().Transition(ctx, alice, id, store.PlanPending, to, "", store.PlanAudit{}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got, err := s.Plans().Decided(ctx, "alice-a", time.Now().Add(-time.Hour), 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ids := map[string]bool{}
+	for _, p := range got {
+		ids[p.ID] = true
+		if p.DecidedAt.IsZero() || string(p.Body) == "" {
+			t.Errorf("decided plan %+v has no time or body", p)
+		}
+	}
+	if len(got) != 2 || !ids["rejected"] || !ids["applied"] {
+		t.Fatalf("decided %+v", got)
+	}
+	if got, _ := s.Plans().Decided(ctx, "alice-a", time.Now().Add(-time.Hour), 1); len(got) != 1 {
+		t.Errorf("limit 1 gave %d plans", len(got))
+	}
+	// Decided before the cutoff: not listed.
+	if got, _ := s.Plans().Decided(ctx, "alice-a", time.Now().Add(time.Hour), 10); len(got) != 0 {
+		t.Errorf("decided before the cutoff %+v", got)
+	}
+}

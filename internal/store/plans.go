@@ -92,6 +92,20 @@ func (p *Plans) Pending(ctx context.Context, owner string) ([]Plan, error) {
 	return out, nil
 }
 
+// Decided returns owner's plans decided at or after since, the newest
+// decision first, at most limit of them.
+func (p *Plans) Decided(ctx context.Context, owner string, since time.Time, limit int32) ([]Plan, error) {
+	rows, err := p.s.q.ListDecidedPlans(ctx, sqlcgen.ListDecidedPlansParams{Owner: owner, DecidedAt: nullTime(since), Limit: limit})
+	if err != nil {
+		return nil, err
+	}
+	out := make([]Plan, 0, len(rows))
+	for _, r := range rows {
+		out = append(out, planOf(r))
+	}
+	return out, nil
+}
+
 // Transition moves plan id from state from to state to, once: when another
 // request moved it first, the answer is ErrConflict. The decision is audited
 // as "ActionApplied", "ActionRejected" or "ActionFailed" on the object a, with
