@@ -55,6 +55,9 @@ type Reconciler struct {
 	// Enabled is the platform switch (source.previews.enabled). When off, no
 	// app keeps a preview and the code host is never asked.
 	Enabled bool
+	// Drafts is source.collaboration.enabled: each draft of an app whose
+	// code Tapas keeps gets a preview (syncDrafts). When off, none does.
+	Drafts bool
 
 	mu sync.Mutex
 	// answers is the code host's last answer per app id, so a resync or a
@@ -100,10 +103,15 @@ func (r *Reconciler) sources(feed *dbsource.Feed) []loop.Source {
 		dbsource.Fan(feed.Subscribe(), "app_previews", func(_ context.Context, id string) ([]string, error) {
 			return []string{id}, nil
 		}),
+		// A push to the repository Tapas keeps for an app names the app.
+		dbsource.Fan(feed.Subscribe(), "app_repos", func(_ context.Context, id string) ([]string, error) {
+			return []string{id}, nil
+		}),
 	}
 }
 
-// allParents is the apps for the periodic resync: those with preview settings,
+// allParents is the apps for the periodic resync: those with preview settings
+// or whose code Tapas keeps (each draft a preview),
 // and those that still have a live preview whatever their settings now say, so
 // a switched-off or removed setting whose change event was lost still gets its
 // previews stopped.
@@ -119,7 +127,7 @@ func (r *Reconciler) allParents(ctx context.Context) ([]string, error) {
 		}
 	}
 	return dbsource.IDs(apps, func(a *model.App) string { return a.ID }, func(a *model.App) bool {
-		return a.ParentID == "" && (a.Source != nil && a.Source.Previews != nil || withLiveChild[a.ID])
+		return a.ParentID == "" && (a.Source != nil && (a.Source.Previews != nil || a.Source.Managed) || withLiveChild[a.ID])
 	}), nil
 }
 
@@ -136,6 +144,12 @@ func (r *Reconciler) Reconcile(ctx context.Context, req reconcile.Request) (reco
 	}
 	if parent.ParentID != "" {
 		return reconcile.Result{}, nil
+	}
+	if parent.Source != nil && parent.Source.Managed {
+		if !r.Drafts || !parent.DeletedAt.IsZero() {
+			return reconcile.Result{}, r.removeAll(ctx, &parent)
+		}
+		return r.syncDrafts(ctx, &parent)
 	}
 	if !r.Enabled || !parent.DeletedAt.IsZero() || parent.Source == nil || parent.Source.Previews == nil || !parent.Source.Previews.Enabled {
 		return reconcile.Result{}, r.removeAll(ctx, &parent)

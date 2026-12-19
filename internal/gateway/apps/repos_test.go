@@ -36,7 +36,7 @@ func editFixture(t *testing.T, off bool, extra ...any) (*apitest.Fixture, *apite
 	now := time.Now()
 	f := apitest.New(t, apitest.Options{
 		Urls: apitest.Subdomains, Editing: !off, Files: lister,
-		People: []apitest.TestPerson{apitest.SignedIn("alice", now), apitest.SignedIn("bob", now)},
+		People: []apitest.TestPerson{apitest.SignedIn("alice", now), apitest.SignedIn("bob", now), apitest.SignedIn("carol", now), apitest.SignedIn("dave", now)},
 	}, append([]any{tpl, homeReport()}, extra...)...)
 	return f, lister
 }

@@ -364,3 +364,24 @@ func (r *Repo) tree(branch string) (*object.Tree, error) {
 	}
 	return c.Tree()
 }
+
+// CommitInfo is what a commit says: its message, who made it and when.
+type CommitInfo struct {
+	Message string
+	Author  Signature
+	When    time.Time
+	Parents []string
+}
+
+// Commit is the commit hash.
+func (r *Repo) Commit(hash string) (CommitInfo, error) {
+	c, err := object.GetCommit(r.st, plumbing.NewHash(hash))
+	if err != nil {
+		return CommitInfo{}, err
+	}
+	info := CommitInfo{Message: c.Message, Author: Signature{Person: c.Author.Email, Name: c.Author.Name, When: c.Author.When}, When: c.Committer.When}
+	for _, p := range c.ParentHashes {
+		info.Parents = append(info.Parents, p.String())
+	}
+	return info, nil
+}

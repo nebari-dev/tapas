@@ -112,3 +112,24 @@ func TestAppWithEditorsNeedsAnOriginOfItsOwn(t *testing.T) {
 		t.Fatalf("own origin: %q", refusal)
 	}
 }
+
+// A draft's preview, the owner's own included, opens for the owner and the
+// editors of the app it previews, never through the app's sharing.
+func TestDraftPreviewsOpenForTheTeam(t *testing.T) {
+	parent := collabApp(false)
+	parent.ID = "parent-1"
+	parent.Sharing = model.Sharing{Access: model.AccessSignedIn}
+	for _, author := range []string{alice.ID, bob.ID} {
+		preview := &model.App{ID: "kid-" + author, Owner: author, Template: "t", ParentID: parent.ID, PullNumber: 1,
+			Source: &model.Source{Managed: true, Ref: "abc"}, Sharing: model.Sharing{Access: model.AccessPrivate}}
+		for _, tc := range []struct {
+			p    authz.Principal
+			want bool
+		}{{alice, true}, {bob, true}, {carol, false}, {anon, false}} {
+			d := authz.Decide(tc.p, authz.RolesOf(tc.p, roleCfg), authz.ActOpenApp, authz.Object{App: preview, Parent: parent, Template: tpl("Public", nil, nil)})
+			if d.Allowed != tc.want {
+				t.Errorf("draft by %s, %s opens: %+v, want %v", author, tc.p.Username, d, tc.want)
+			}
+		}
+	}
+}
