@@ -1952,8 +1952,8 @@ window.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
       const folder = url.searchParams.get('folder') ?? (aiParams.get('script') === 'none' ? '' : 'samples/chat/pr-summary')
       if (!folder) return reply(422, { title: 'No script of this job was found in a folder of your home. Choose the folder to publish.' })
       const made = (path: string, text?: string) => ({ path, size: text?.length ?? 9000, digest: `sha256:${path}`, generated: true, ...(text ? { text } : {}) })
-      return reply(200, { name: 'morning-pr-summary', description: 'Morning PR summary', tag: 'sha-0123456789ab', plan: 'plan-1', latest: 0, agentMade: true, jobVersion: 3, folder, script: 'samples/chat/pr-summary/run.py', left: [],
-        files: [{ path: 'README.md', size: 34, digest: 'sha256:1' }, made('SKILL.md', '---\nname: morning-pr-summary\ndescription: Morning PR summary\n---\n'), { path: 'pixi.lock', size: 9000, digest: 'sha256:3' },
+      return reply(200, { name: 'morning-pr-summary', description: "Sums up yesterday's pull requests.", tag: 'sha-0123456789ab', plan: 'plan-1', latest: 0, agentMade: true, jobVersion: 3, folder, script: 'samples/chat/pr-summary/run.py', left: [],
+        files: [{ path: 'README.md', size: 34, digest: 'sha256:1' }, made('SKILL.md', "---\ndescription: Sums up yesterday's pull requests.\nname: morning-pr-summary\n---\n"), { path: 'pixi.lock', size: 9000, digest: 'sha256:3' },
           made('pixi.toml', '[workspace]\nname = "pr-summary"\nchannels = ["conda-forge"]\nplatforms = ["linux-64"]\n\n[dependencies]\npython = "==3.13.18"\n\n[tasks.run]\ncmd = "python run.py"\n'), { path: 'run.py', size: 40, digest: 'sha256:5' },
           made('workflow.yaml', 'task: run\ntriggers:\n- cron: 0 8 * * 1-5\n  kind: schedule\n  timeZone: Europe/London\n')] })
     }

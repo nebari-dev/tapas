@@ -144,7 +144,7 @@ func (a *API) fsys(ctx context.Context, src jobSource) (fs.FS, map[string]bool, 
 }
 
 // generate writes the workflow files a command job's folder lacks: SKILL.md
-// (the job's name and display name), workflow.yaml (a task running the
+// (the job's name and what it does, see describe), workflow.yaml (a task running the
 // job's command, its schedule as a suggestion, its parameters as inputs and
 // its approved connector calls as the access asked for), and, when the
 // folder has neither, pixi.toml and pixi.lock (the job's environment, with
@@ -153,7 +153,7 @@ func (a *API) generate(ctx context.Context, src jobSource, base fs.FS, has map[s
 	job := src.job
 	gen := fstest.MapFS{}
 	if !has[workflow.SkillFile] {
-		gen[workflow.SkillFile] = &fstest.MapFile{Data: []byte(skillOf(job)), Mode: 0o644}
+		gen[workflow.SkillFile] = &fstest.MapFile{Data: []byte(skillOf(job, describe(src, base))), Mode: 0o644}
 	}
 	if has[workflow.SpecFile] {
 		return gen, nil
@@ -392,11 +392,11 @@ func withTask(manifest, name, command string) (string, error) {
 	return head + "\n[tasks]\n" + line + rest, nil
 }
 
-// skillOf is a SKILL.md for job: its name and display name as the front
-// matter, and what it runs.
-func skillOf(job model.Job) string {
-	fm, _ := yaml.Marshal(map[string]string{"name": job.Name, "description": job.Spec.DisplayName})
-	return "---\n" + string(fm) + "---\n\n# " + job.Spec.DisplayName + "\n\nRuns the pixi task `run` of this folder, written from the job it was published from.\n"
+// skillOf is a SKILL.md for job: its name and what it does (describe) as
+// the front matter, its display name as the heading, and what it runs.
+func skillOf(job model.Job, does string) string {
+	fm, _ := yaml.Marshal(map[string]string{"name": job.Name, "description": does})
+	return "---\n" + string(fm) + "---\n\n# " + job.Spec.DisplayName + "\n\n" + does + "\n\nRuns the pixi task `run` of this folder, written from the job it was published from.\n"
 }
 
 // specOf is a workflow.yaml for job, running task: its schedule as the
