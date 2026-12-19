@@ -4,19 +4,16 @@
 // words are its agent's last reply, read once it shows.
 import { Link } from 'react-router'
 import type { AttentionEntry } from '..'
-import { KindLogo } from '../../components/KindLogo'
 import { useShared, useWorkspaces } from '../../lib/queries'
 import { useAttention } from '../apps/Attention'
 import { askedLine, describe } from '../approvals/copy'
 import { usePendingPlans } from '../approvals/queries'
-import { useJobs, useRunAgent } from '../jobs/queries'
-import { agentSaid, appUpdates, approvalUpdates, newest, runUpdates, sharedUpdates, type Update } from './news'
-import { ConnectorLogos, JobLogos, PersonMark } from './Sources'
+import { useJobs } from '../jobs/queries'
+import { appUpdates, approvalUpdates, newest, runUpdates, sharedUpdates, type Update } from './news'
+import { KIND_LABEL, UpdateBody, UpdateMarks, UpdateTitle } from './UpdateParts'
 
 /** How many updates Home shows. */
 const SHOWN = 3
-
-const KIND_LABEL: Record<Update['kind'], string> = { run: 'Workflow', shared: 'Shared with you', approval: 'Approval', app: 'App' }
 
 /** Approvals waiting for the person, oldest first, as attention entries. */
 function usePlanAttention(): AttentionEntry[] {
@@ -82,46 +79,17 @@ function UpdatesSkeleton() {
   )
 }
 
-/** A workflow run's agent's last words, in place of the run's own line once read. */
-function RunBody({ item }: { item: Update }) {
-  const agent = useRunAgent(item.job ?? '', item.run ?? '', false)
-  const said = item.failed ? '' : agentSaid(agent.data ?? [])
-  return <p className="update-body">{said || item.body}</p>
-}
-
-/** The approval's connectors, for a plan that lets a job call them. */
-function planSlugs(item: Update, plans: ReturnType<typeof usePendingPlans>['data']): string[] {
-  return (plans?.find((p) => p.id === item.plan)?.planned.job?.calls ?? []).map((c) => c.connector)
-}
-
 function UpdateItem({ item, n }: { item: Update; n: number }) {
-  const plans = usePendingPlans().data
-  const title = item.external ? (
-    <a className="update-title" href={item.to} target="_blank" rel="noopener">
-      {item.title}
-    </a>
-  ) : (
-    <Link className="update-title" to={item.to}>
-      {item.title}
-    </Link>
-  )
   return (
     <li className="update" data-failed={item.failed || undefined}>
       <span className="update-num" aria-hidden="true">
         {String(n).padStart(2, '0')}
       </span>
       <span className="update-main">
-        {title}
-        {item.kind === 'run' ? <RunBody item={item} /> : <p className="update-body">{item.body}</p>}
+        <UpdateTitle item={item} className="update-title" />
+        <UpdateBody item={item} className="update-body" />
         <span className="update-foot">
-          {item.kind === 'run' && item.job && <JobLogos job={item.job} className="update-logos" />}
-          {item.kind === 'approval' && <ConnectorLogos slugs={planSlugs(item, plans)} className="update-logos" />}
-          {item.agentKind && (
-            <span className="update-agent" aria-hidden="true">
-              <KindLogo kind={item.agentKind} inline />
-            </span>
-          )}
-          {item.person && <PersonMark name={item.person} />}
+          <UpdateMarks item={item} />
           <span className="update-kind">{KIND_LABEL[item.kind]}</span>
         </span>
       </span>
@@ -133,9 +101,14 @@ export function Updates({ now }: { now: Date }) {
   const items = useNews(now.getTime())
   return (
     <section className="updates home-sec" aria-labelledby="updates-h">
-      <h2 id="updates-h" className="home-sec-h">
-        New updates
-      </h2>
+      <div className="home-sec-head">
+        <h2 id="updates-h" className="home-sec-h">
+          New updates
+        </h2>
+        <Link className="home-all" to="/activity">
+          View all
+        </Link>
+      </div>
       {items === undefined && <UpdatesSkeleton />}
       {items?.length === 0 && <p className="home-empty">Nothing new this week.</p>}
       {items && items.length > 0 && (

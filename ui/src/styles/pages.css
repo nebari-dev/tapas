@@ -1135,6 +1135,25 @@ form[aria-label="Chat models"]{display:grid;gap:16px}
 .update-person{display:block;width:22px;height:22px}
 .update-person .avatar{font-size:var(--fs-3xs)}
 .update-kind{font-size:var(--fs-3xs);line-height:16px;text-transform:uppercase;color:var(--text-2)}
+/* Activity: the feed, by day. Each row is a time, the title over a line or two of what happened, and the marks of where it came from. */
+.act-sec{max-width:1016px}
+.act-head{justify-content:space-between;align-items:center}
+.act-days{display:flex;flex-direction:column;gap:28px}
+.act-day-h{margin:0 0 4px;font-size:var(--fs-3xs);line-height:16px;font-weight:600;text-transform:uppercase;letter-spacing:.04em;color:var(--text-2)}
+.act-list{list-style:none;margin:0;padding:0}
+.act-row{display:grid;grid-template-columns:72px minmax(0,1fr) auto;gap:4px 16px;align-items:start;padding:14px 0;border-top:1px solid var(--border)}
+.act-list>.act-row:first-child{border-top:0}
+.act-time{font-size:var(--fs-xs);line-height:22px;color:var(--text-3);font-variant-numeric:tabular-nums}
+.act-main{display:flex;flex-direction:column;gap:2px;min-width:0}
+.act-title{font-size:var(--fs-heading);line-height:22px;font-weight:600;color:var(--text);text-decoration:none;overflow-wrap:anywhere}
+.act-title:hover{text-decoration:underline}
+.act-body{margin:0;font-size:var(--fs-sm);line-height:20px;color:var(--text-2);overflow-wrap:anywhere;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;line-clamp:2;overflow:hidden}
+.act-row[data-failed] .act-body{color:var(--err)}
+.act-foot{display:flex;align-items:center;gap:8px;padding-top:2px}
+@media (max-width:720px){
+  .act-row{grid-template-columns:minmax(0,1fr)}
+  .act-foot{padding-top:6px}
+}
 .home-sec-head{display:flex;align-items:center;justify-content:space-between;gap:16px}
 .home-sec-h{margin:0;font-weight:600;font-size:var(--fs-sm);line-height:20px;color:var(--text)}
 .home-all{font-size:var(--fs-3xs);line-height:16px;color:var(--accent-text);text-decoration:none}

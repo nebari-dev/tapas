@@ -670,13 +670,6 @@ button.tree-twist:hover{background:var(--hover);color:var(--text)}
 .rq-done.bad svg{color:var(--err)}
 .rq.decided h2,.bnr.decided h2{font-size:var(--fs-md);color:var(--text-2)}
 .rq.decided .what{gap:10px}
-.rq-empty{display:grid;justify-items:center;padding:56px 0;text-align:center}
-.rq-empty .agent{width:48px;height:48px;margin-bottom:16px;border:0;background:var(--accent-soft);color:var(--accent-text)}
-.rq-empty h2{font-size:var(--fs-title);line-height:28px}
-.rq-empty p{margin:8px 0 0;color:var(--text-2);max-width:440px}
-.rq-empty .legend{margin-top:20px;justify-items:center}
-.rq-empty .legend p{margin:0}
-.rq-empty .chips{justify-content:center}
 .legend{margin-top:14px;display:grid;gap:10px;justify-items:start}
 .legend>p{font-size:var(--fs-xs)}
 /* One request, opened from its link. */

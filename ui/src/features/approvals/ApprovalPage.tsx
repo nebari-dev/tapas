@@ -15,7 +15,7 @@ export function ApprovalPage() {
   if (q.isError) {
     return (
       <Card className="empty">
-        {problemText(q.error)} <Link to="/approvals">See all approvals</Link>
+        {problemText(q.error)} <Link to="/activity">See all approvals</Link>
       </Card>
     )
   }
@@ -24,7 +24,7 @@ export function ApprovalPage() {
     <>
       <h1>Approvals</h1>
       <p className="sub">
-        <Link to="/approvals">{waiting > 0 ? `See all approvals (${waiting})` : 'See all approvals'}</Link>
+        <Link to="/activity">{waiting > 0 ? `See all approvals (${waiting})` : 'See all approvals'}</Link>
       </p>
       <div className="section rq-stack">
         <ApprovalCard plan={q.data} toast={toast.show} />

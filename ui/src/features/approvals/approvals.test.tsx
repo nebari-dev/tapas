@@ -263,21 +263,19 @@ describe('Approvals inbox', () => {
     expect(value.textContent).toBe('"pay\\u200b to\\u202eeve  now"')
   })
 
-  it('counts waiting requests on the sidebar item', async () => {
+  it('counts waiting requests on the Activity item, which /approvals leads to', async () => {
     mockApi({ 'GET /api/me': { body: me }, 'GET /api/plans': { body: [attach(), del] }, 'GET /api/workspaces': { body: { items: [] } } })
     renderApp('/approvals')
-    expect(await screen.findByRole('link', { name: 'Approvals, 2 waiting' })).toBeTruthy()
+    expect(await screen.findByRole('link', { name: 'Activity, 2 waiting' })).toBeTruthy()
+    expect(screen.getByRole('heading', { level: 1, name: 'Activity' })).toBeTruthy()
     expect(screen.getByText('2 requests need your decision. Nothing happens until you decide.')).toBeTruthy()
   })
 
-  it('says what lands here when nothing waits, with no count', async () => {
-    mockApi({ 'GET /api/me': { body: me }, 'GET /api/plans': { body: [] } })
-    renderApp('/approvals')
-    expect(await screen.findByRole('heading', { name: 'No approvals waiting' })).toBeTruthy()
-    expect(screen.getByText('What agents want to do with your apps, jobs and secrets. Nothing happens until you decide.')).toBeTruthy()
-    expect(screen.getByText('Agents ask here before they use your secrets or start, stop, restart, resize or delete an app.')).toBeTruthy()
-    expect(screen.getByText("Can't be undone")).toBeTruthy()
-    expect(screen.getByRole('link', { name: 'Approvals' })).toBeTruthy()
+  it('says nothing waits, with no count', async () => {
+    mockApi({ 'GET /api/me': { body: me }, 'GET /api/plans': { body: [] }, 'GET /api/workspaces': { body: { items: [] } }, 'GET /api/jobs': { body: { items: [] } } })
+    renderApp('/activity')
+    expect(await screen.findByText(/^Nothing waits on you\./)).toBeTruthy()
+    expect(screen.getByRole('link', { name: 'Activity' })).toBeTruthy()
   })
 })
 

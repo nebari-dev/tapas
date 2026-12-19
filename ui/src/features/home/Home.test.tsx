@@ -558,7 +558,7 @@ describe('Home', () => {
     const updates = await screen.findByRole('region', { name: 'New updates' })
     await within(updates).findByText('Deal tracker')
     const links = within(updates).getAllByRole('link')
-    expect(links.map((a) => a.getAttribute('href'))).toEqual(['/approvals/p1', '/apps?show=shared', '/apps/broken'])
+    expect(links.map((a) => a.getAttribute('href'))).toEqual(['/activity', '/approvals/p1', '/apps?show=shared', '/apps/broken'])
     expect(within(updates).getByText('Asked by Bo Diaz, 1 hour ago.')).toBeTruthy()
     expect(within(updates).getByText('Track open deals')).toBeTruthy()
     // The person each update is about is named for a screen reader and on hover.

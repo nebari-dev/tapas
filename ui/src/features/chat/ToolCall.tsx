@@ -331,7 +331,7 @@ export function StepGroup({ kind, parts }: { kind: GroupKind; parts: DynamicTool
 
 /**
  * What a tool call asks of the person, not folded away with the steps: a
- * change held for approval as the card the Approvals page shows, to decide
+ * change held for approval as the card the Activity page shows, to decide
  * here, or why the policy denied the call. Nothing for any other call. The
  * reply puts a card where the call was made, between the steps before it
  * and those after, and policy notices at its end.
@@ -363,7 +363,7 @@ export function ToolNotice({ part, onFollowUp }: { part: DynamicToolUIPart; onFo
   )
 }
 
-/** The change waiting for the person, as the Approvals page shows it, read again until it is decided. With gone, a change that cannot be read shows nothing. */
+/** The change waiting for the person, as the Activity page shows it, read again until it is decided. With gone, a change that cannot be read shows nothing. */
 function Approval({ id, plan, gone, onDecided }: { id: string; plan: ReturnType<typeof usePlan>; gone: boolean; onDecided: (p: Plan) => void }) {
   const toast = useToast()
   if (plan.isError) {
