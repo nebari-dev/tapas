@@ -39,6 +39,28 @@ func (u *Usage) add(p *piUsage) {
 type Metadata struct {
 	Usage Usage  `json:"usage"`
 	Model string `json:"model,omitempty"`
+	// Timing is how long the reply took to start, on the finish chunk of
+	// a reply the bridge sent; never on a saved message.
+	Timing *Timing `json:"timing,omitempty"`
+}
+
+// Timing is how long each step before a reply's first output took, in
+// milliseconds, as the bridge measured them from taking the message. The
+// gateway adds its own steps (app, chatApp) to the finish chunk's copy.
+type Timing struct {
+	// Started is set when this message started pi: Pi then includes pi
+	// loading.
+	Started bool `json:"started,omitempty"`
+	// Pi is until pi answered its first command (get_messages).
+	Pi int64 `json:"pi"`
+	// Setup is setting the message's model and connectors, and looking up
+	// its command.
+	Setup int64 `json:"setup"`
+	// Prompt is until pi took the prompt.
+	Prompt int64 `json:"prompt"`
+	// Model is from pi taking the prompt to its first text, reasoning or
+	// tool call: the model's first token. -1 when the reply had none.
+	Model int64 `json:"model"`
 }
 
 type piUsage struct {
@@ -173,6 +195,9 @@ type Translator struct {
 	noAnswer string
 	started  bool
 	done     bool
+	// Timing, when set, goes on the finish chunk. It is read when the
+	// finish is sent, so it may be filled in until then.
+	Timing *Timing
 }
 
 // NewTranslator translates one reply, whose UI message has the id
@@ -307,7 +332,7 @@ func (t *Translator) Event(line []byte) []Chunk {
 		} else if t.noAnswer != "" {
 			emit(noAnswerChunk(t.noAnswer))
 		}
-		emit(Chunk{"type": "finish", "finishReason": reason, "messageMetadata": Metadata{Usage: t.usage, Model: t.model}})
+		emit(Chunk{"type": "finish", "finishReason": reason, "messageMetadata": Metadata{Usage: t.usage, Model: t.model, Timing: t.Timing}})
 		t.done = true
 	}
 	return out
@@ -384,7 +409,7 @@ func (t *Translator) Fail(text string) []Chunk {
 	}
 	t.closeParts(emit)
 	emit(Chunk{"type": "error", "errorText": text})
-	emit(Chunk{"type": "finish", "finishReason": "error", "messageMetadata": Metadata{Usage: t.usage, Model: t.model}})
+	emit(Chunk{"type": "finish", "finishReason": "error", "messageMetadata": Metadata{Usage: t.usage, Model: t.model, Timing: t.Timing}})
 	t.done = true
 	return out
 }

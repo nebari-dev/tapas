@@ -511,6 +511,39 @@ describe('The chat at /chat', () => {
     expect(seen).toEqual(['- -', 'asked working', 'asked -'])
   })
 
+  it('says how long a reply took to start only once /timing turns it on, for anyone', async () => {
+    const timed = () =>
+      sse(
+        { type: 'start', messageId: `m${Math.random()}` },
+        { type: 'text-start', id: 't1' },
+        { type: 'text-delta', id: 't1', delta: 'Hi there' },
+        { type: 'text-end', id: 't1' },
+        { type: 'finish', finishReason: 'stop', messageMetadata: { timing: { started: true, app: 3, chatApp: 3200, pi: 3000, setup: 150, prompt: 40, model: 900 } } },
+      )
+    api({ enabled: true, template: 'chat', app: { name: 'pi-chat', phase: 'Running' } })
+    holdMessages(async () => {
+      const r = timed()
+      return new Response(r.body as string, { headers: r.headers })
+    })
+    renderApp('/chat')
+    const box = await composer()
+    await userEvent.type(box, 'Hello{Enter}')
+    const conversation = await log()
+    await conversation.findByText('Hi there', {}, { timeout: 3000 })
+    // Off by default: nothing under the reply.
+    await waitFor(() => expect((screen.getByRole('button', { name: 'Send' }) as HTMLButtonElement).disabled).toBe(true))
+    expect(conversation.queryByRole('button', { name: 'Show timing' })).toBeNull()
+    // A member turns it on; replies say how long they took.
+    await userEvent.type(box, '/timing{Enter}')
+    expect(await screen.findByText('Each reply now says how long it took to start, under it. Type /timing again to hide it.')).toBeTruthy()
+    await userEvent.click(await conversation.findByRole('button', { name: 'Show timing' }))
+    expect(conversation.getByText('Starting pi')).toBeTruthy()
+    expect(conversation.getByText('3.0 s')).toBeTruthy()
+    // And off again.
+    await userEvent.type(box, '/timing{Enter}')
+    await waitFor(() => expect(conversation.queryByRole('button', { name: /timing/ })).toBeNull())
+  })
+
   it('stops a streaming reply, then takes a new message', async () => {
     let close: () => void = () => {}
     const body = new ReadableStream<Uint8Array>({
@@ -1965,12 +1998,12 @@ describe('Slash commands in the composer', () => {
     const box = await composer()
     await userEvent.type(box, '/')
     // No conversation is open, one model, no memory: /compact, /name, /model and /remember are left out.
-    await waitFor(() => expect(options()).toEqual(['/new', '/clear', '/frames', '/frame <name>', '/skill:review']))
+    await waitFor(() => expect(options()).toEqual(['/new', '/clear', '/timing', '/frames', '/frame <name>', '/skill:review']))
     expect(box.getAttribute('aria-controls')).toBe(screen.getByRole('listbox').id)
     const first = screen.getAllByRole('option')[0]
     expect(box.getAttribute('aria-activedescendant')).toBe(first.id)
     expect(first.getAttribute('aria-selected')).toBe('true')
-    expect(screen.getByText(/5 commands\. Up and Down to choose/)).toBeTruthy()
+    expect(screen.getByText(/6 commands\. Up and Down to choose/)).toBeTruthy()
 
     await userEvent.type(box, 'cl')
     expect(options()).toEqual(['/clear'])
@@ -1999,7 +2032,7 @@ describe('Slash commands in the composer', () => {
     }, { ...agent, model: 'anthropic/claude-sonnet', models: ['anthropic/claude-sonnet', 'openai/gpt-5'] })
     renderApp(`/chat/${CONV}`)
     await userEvent.type(await composer(), '/')
-    await waitFor(() => expect(options()).toEqual(['/new', '/clear', '/compact [instructions]', '/model <model>', '/name <title>', '/remember <what to remember>']))
+    await waitFor(() => expect(options()).toEqual(['/new', '/clear', '/compact [instructions]', '/model <model>', '/name <title>', '/remember <what to remember>', '/timing']))
   })
 
   it('picks a model with /model, from a list of the models, and says so', async () => {

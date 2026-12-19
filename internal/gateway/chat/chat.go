@@ -22,6 +22,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"maps"
 	"net/http"
 	"regexp"
 	"slices"
@@ -738,10 +739,12 @@ func (a *API) send(ctx context.Context, in *sendInput) (*huma.StreamResponse, er
 	if utf8.RuneCountInString(text) > chatbridge.MaxMessage {
 		return nil, problem.FieldError("text", reasons.MsgChatMessageInvalid, chatbridge.MaxMessage)
 	}
+	took := time.Now()
 	t, err := a.chatApp(ctx)
 	if err != nil {
 		return nil, err
 	}
+	found := time.Now()
 	if slices.Contains(framesCommands, chatbridge.CommandName(in.Body.Text)) && !a.frames(t) {
 		return nil, problem.FieldError("text", reasons.MsgChatFramesOff)
 	}
@@ -750,7 +753,12 @@ func (a *API) send(ctx context.Context, in *sendInput) (*huma.StreamResponse, er
 	if err != nil {
 		return nil, err
 	}
-	return a.relayed(t, resp)
+	// The gateway's steps before the stream, beside the chat app's on the
+	// reply's finish: finding the chat app, and the chat app taking the
+	// message (which holds the chat app's own steps).
+	timing := map[string]any{"app": found.Sub(took).Milliseconds(), "chatApp": time.Since(found).Milliseconds()}
+	a.Log.Info("chat reply started", "app", t.app.ID, "conversation", in.ID, "app_ms", timing["app"], "chat_app_ms", timing["chatApp"])
+	return a.relayed(t, resp, timing)
 }
 
 // nothing answers 204: no reply to follow.
@@ -774,13 +782,15 @@ func (a *API) resume(ctx context.Context, in *idInput) (*huma.StreamResponse, er
 		resp.Body.Close()
 		return nothing, nil
 	}
-	return a.relayed(t, resp)
+	return a.relayed(t, resp, nil)
 }
 
 // relayed passes the bridge's stream resp on to the browser, the chat app
 // counted in use for as long as it lasts. A reply goes on in the chat app
 // when the browser leaves; it is then counted in use until it ends (watch).
-func (a *API) relayed(t target, resp *http.Response) (*huma.StreamResponse, error) {
+//
+// timing, when not nil, is added to the timing on the reply's finish (relay).
+func (a *API) relayed(t target, resp *http.Response, timing map[string]any) (*huma.StreamResponse, error) {
 	if !strings.HasPrefix(resp.Header.Get("Content-Type"), "text/event-stream") {
 		resp.Body.Close()
 		a.Log.Warn("chat app answered without a stream", "app", t.app.ID)
@@ -796,7 +806,7 @@ func (a *API) relayed(t target, resp *http.Response) (*huma.StreamResponse, erro
 		hc.SetHeader("X-Accel-Buffering", "no")
 		hc.SetHeader(chatbridge.StreamHeader, chatbridge.StreamVersion)
 		hc.SetStatus(http.StatusOK)
-		if !relay(hc.BodyWriter(), resp.Body) {
+		if !relay(hc.BodyWriter(), resp.Body, timing) {
 			a.watch(t)
 		}
 	}}, nil
@@ -882,8 +892,9 @@ var keepalive = 15 * time.Second
 // stream that breaks off is ended with an error and a finish, so the
 // browser does not wait. It reports whether the browser got the reply to
 // its end: false when it left first, or the stream broke off. The caller
-// closes from once relay returns, which ends the read below.
-func relay(w io.Writer, from io.Reader) bool {
+// closes from once relay returns, which ends the read below. timing, when
+// not nil, is added to messageMetadata.timing on the finish chunk.
+func relay(w io.Writer, from io.Reader, timing map[string]any) bool {
 	flush := func() {
 		if f, ok := w.(http.Flusher); ok {
 			f.Flush()
@@ -965,6 +976,9 @@ func relay(w io.Writer, from io.Reader) bool {
 			// Nothing comes after the finish but [DONE].
 			continue
 		}
+		if typ == "finish" && timing != nil {
+			withTiming(c, timing)
+		}
 		if !emit(c) {
 			return false
 		}
@@ -980,6 +994,22 @@ func relay(w io.Writer, from io.Reader) bool {
 	_, _ = io.WriteString(w, "data: [DONE]\n\n")
 	flush()
 	return false
+}
+
+// withTiming adds timing to the finish chunk c's messageMetadata.timing,
+// making either when c has none.
+func withTiming(c map[string]any, timing map[string]any) {
+	md, _ := c["messageMetadata"].(map[string]any)
+	if md == nil {
+		md = map[string]any{}
+	}
+	all, _ := md["timing"].(map[string]any)
+	if all == nil {
+		all = map[string]any{}
+	}
+	maps.Copy(all, timing)
+	md["timing"] = all
+	c["messageMetadata"] = md
 }
 
 var errEventTooLarge = errors.New("event too large")

@@ -8,6 +8,7 @@ import (
 	"maps"
 	"net/http"
 	"net/http/httptest"
+	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -415,10 +416,20 @@ func TestChatStreamPassesOnlyKnownChunks(t *testing.T) {
 		`data: {"finishReason":"stop","type":"finish"}`,
 		`data: [DONE]`,
 	}, "\n\n") + "\n\n"
-	if w.Body.String() != want {
-		t.Errorf("stream:\n%s\nwant:\n%s", w.Body, want)
+	// The finish carries the gateway's timing, whose numbers vary.
+	if !gatewayTiming.MatchString(w.Body.String()) {
+		t.Errorf("the finish has no gateway timing:\n%s", w.Body)
+	}
+	if got := withoutTiming(w.Body.String()); got != want {
+		t.Errorf("stream:\n%s\nwant:\n%s", got, want)
 	}
 }
+
+// gatewayTiming is the timing the gateway adds to a reply's finish chunk.
+var gatewayTiming = regexp.MustCompile(`"messageMetadata":\{"timing":\{"app":\d+,"chatApp":\d+\}\},`)
+
+// withoutTiming is a stream without the gateway's timing, whose numbers vary.
+func withoutTiming(stream string) string { return gatewayTiming.ReplaceAllString(stream, "") }
 
 func TestChatStreamThatBreaksOffIsEnded(t *testing.T) {
 	f, bridges := chatFixture(t)

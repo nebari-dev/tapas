@@ -30,6 +30,7 @@ import { ChatSkeleton } from './ChatSkeleton'
 import { conversationsKey, newConversationId, noteStarted, useChatStatus, useWarmChatApp } from './queries'
 import { AttachButton, Attachments, ConnectorsChip, MemoryChip, ModelChip, VoiceButton } from './ComposerTools'
 import { pickChatModel, useModelSeesImages } from './model'
+import { setShowTiming } from './timing'
 import { outcomeOf, useCommandContext, type Outcome } from './commands'
 import { useSlashMenu } from './SlashMenu'
 import { type ComposerFiles, type SentFile, useComposerFiles, withImages } from './uploads'
@@ -305,6 +306,7 @@ export function ChatHome() {
   const command = (o: Extract<Outcome, { note: string }>) => {
     setCommandNote(o.note)
     if (o.model) pickChatModel(o.model)
+    if (o.timing !== undefined) setShowTiming(o.timing)
     if (o.newChat && id) withTransition(() => navigate('/chat'))
   }
 
@@ -320,7 +322,7 @@ export function ChatHome() {
     noteStarted(qc, next, titleOf(text))
     withTransition(() => {
       setControls(undefined)
-      setFirst({ id: next, text, files })
+      setFirst({ id: next, text, files, at: performance.now() })
       navigate(`/chat/${next}`)
     })
   }
@@ -337,7 +339,7 @@ export function ChatHome() {
               </>
             }
           >
-            <ChatSession key={id} id={id} first={first?.id === id ? { text: first.text, files: first.files } : undefined} onControls={onControls} />
+            <ChatSession key={id} id={id} first={first?.id === id ? { text: first.text, files: first.files, at: first.at } : undefined} onControls={onControls} />
           </Suspense>
         ) : (
           <div className="chat-intro">
