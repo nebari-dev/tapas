@@ -359,6 +359,7 @@ export type ApiAccessInputBody = {
 
 export type AppDraftView = {
     author: Owner;
+    conflicts: Array<string> | null;
     /**
      * The draft's latest commit
      */
@@ -373,6 +374,25 @@ export type AppDraftView = {
 export type AppLogs = {
     lines: Array<LogLine> | null;
     restarts: number;
+};
+
+export type AppVersionView = {
+    at: string;
+    /**
+     * Whose draft it was, for a published draft
+     */
+    author?: Owner;
+    /**
+     * Who made this version live
+     */
+    by: Owner;
+    commit: string;
+    current: boolean;
+    draft?: string;
+    id: string;
+    kind: 'import' | 'publish' | 'restore';
+    restoredFrom?: string;
+    title: string;
 };
 
 export type AskInputBody = {
@@ -2654,6 +2674,18 @@ export type PublishFolderInputBody = {
     tag?: string;
 };
 
+export type PublishInputBody = {
+    /**
+     * The draft's latest commit you looked at (its head): only that is published
+     */
+    head: string;
+};
+
+export type PublishView = {
+    state: 'published' | 'awaiting-approval';
+    version?: AppVersionView;
+};
+
 export type Published = {
     version: VersionView;
     workflow: WorkflowView;
@@ -2727,6 +2759,10 @@ export type Requester = {
      * A job's own token proposed the plan
      */
     job?: boolean;
+    /**
+     * Identity name of the person who asked, when not the owner
+     */
+    person?: string;
     /**
      * Name of the API token that proposed the plan
      */
@@ -3619,6 +3655,10 @@ export type VersionView = {
     repository: string;
     tag: string;
     version: number;
+};
+
+export type VersionsOutputBody = {
+    items: Array<AppVersionView> | null;
 };
 
 export type WebhookBody = {
@@ -10834,6 +10874,60 @@ export type ListWorkspaceDraftsResponses = {
 
 export type ListWorkspaceDraftsResponse = ListWorkspaceDraftsResponses[keyof ListWorkspaceDraftsResponses];
 
+export type PublishWorkspaceDraftData = {
+    body: PublishInputBody;
+    path: {
+        name: string;
+        author: string;
+        draft: string;
+    };
+    query?: {
+        /**
+         * Identity name of the app's owner; default the caller
+         */
+        owner?: string;
+    };
+    url: '/api/workspaces/{name}/drafts/{author}/{draft}/publish';
+};
+
+export type PublishWorkspaceDraftErrors = {
+    /**
+     * Unauthorized
+     */
+    401: ErrorModel;
+    /**
+     * Forbidden
+     */
+    403: ErrorModel;
+    /**
+     * Not Found
+     */
+    404: ErrorModel;
+    /**
+     * Conflict
+     */
+    409: ErrorModel;
+    /**
+     * Unprocessable Entity
+     */
+    422: ErrorModel;
+    /**
+     * Internal Server Error
+     */
+    500: ErrorModel;
+};
+
+export type PublishWorkspaceDraftError = PublishWorkspaceDraftErrors[keyof PublishWorkspaceDraftErrors];
+
+export type PublishWorkspaceDraftResponses = {
+    /**
+     * OK
+     */
+    200: PublishView;
+};
+
+export type PublishWorkspaceDraftResponse = PublishWorkspaceDraftResponses[keyof PublishWorkspaceDraftResponses];
+
 export type MakeWorkspaceEditableData = {
     body?: never;
     path: {
@@ -12229,3 +12323,100 @@ export type SetWorkspaceTrustResponses = {
 };
 
 export type SetWorkspaceTrustResponse = SetWorkspaceTrustResponses[keyof SetWorkspaceTrustResponses];
+
+export type ListWorkspaceVersionsData = {
+    body?: never;
+    path: {
+        name: string;
+    };
+    query?: {
+        /**
+         * Identity name of the app's owner; default the caller
+         */
+        owner?: string;
+    };
+    url: '/api/workspaces/{name}/versions';
+};
+
+export type ListWorkspaceVersionsErrors = {
+    /**
+     * Unauthorized
+     */
+    401: ErrorModel;
+    /**
+     * Forbidden
+     */
+    403: ErrorModel;
+    /**
+     * Not Found
+     */
+    404: ErrorModel;
+    /**
+     * Unprocessable Entity
+     */
+    422: ErrorModel;
+    /**
+     * Internal Server Error
+     */
+    500: ErrorModel;
+};
+
+export type ListWorkspaceVersionsError = ListWorkspaceVersionsErrors[keyof ListWorkspaceVersionsErrors];
+
+export type ListWorkspaceVersionsResponses = {
+    /**
+     * OK
+     */
+    200: VersionsOutputBody;
+};
+
+export type ListWorkspaceVersionsResponse = ListWorkspaceVersionsResponses[keyof ListWorkspaceVersionsResponses];
+
+export type RestoreWorkspaceVersionData = {
+    body?: never;
+    path: {
+        name: string;
+        id: string;
+    };
+    query?: {
+        /**
+         * Identity name of the app's owner; default the caller
+         */
+        owner?: string;
+    };
+    url: '/api/workspaces/{name}/versions/{id}/restore';
+};
+
+export type RestoreWorkspaceVersionErrors = {
+    /**
+     * Unauthorized
+     */
+    401: ErrorModel;
+    /**
+     * Forbidden
+     */
+    403: ErrorModel;
+    /**
+     * Not Found
+     */
+    404: ErrorModel;
+    /**
+     * Unprocessable Entity
+     */
+    422: ErrorModel;
+    /**
+     * Internal Server Error
+     */
+    500: ErrorModel;
+};
+
+export type RestoreWorkspaceVersionError = RestoreWorkspaceVersionErrors[keyof RestoreWorkspaceVersionErrors];
+
+export type RestoreWorkspaceVersionResponses = {
+    /**
+     * OK
+     */
+    200: AppVersionView;
+};
+
+export type RestoreWorkspaceVersionResponse = RestoreWorkspaceVersionResponses[keyof RestoreWorkspaceVersionResponses];
