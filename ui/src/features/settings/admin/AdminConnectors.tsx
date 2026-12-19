@@ -241,7 +241,7 @@ function RefreshTools({ id, onFresh }: { id: string; onFresh: (c: AdminConnector
   return (
     <div className="con-refresh">
       <div className="row con-refresh-row">
-        <Button size="sm" icon={RefreshCw} disabled={refresh.isPending} onClick={() => refresh.mutate(id, { onSuccess: onFresh })}>
+        <Button icon={RefreshCw} disabled={refresh.isPending} onClick={() => refresh.mutate(id, { onSuccess: onFresh })}>
           {refresh.isPending ? 'Refreshing tools' : 'Refresh tools'}
         </Button>
         <span className="hint">

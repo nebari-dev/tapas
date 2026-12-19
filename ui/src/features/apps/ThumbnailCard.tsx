@@ -43,12 +43,11 @@ export function ThumbnailCard({ ws }: { ws: Workspace }) {
         }}
       />
       <div className="row">
-        <Button size="sm" icon={ImageUp} disabled={busy} onClick={() => input.current?.click()}>
+        <Button icon={ImageUp} disabled={busy} onClick={() => input.current?.click()}>
           {has ? 'Replace' : 'Upload'}
         </Button>
         {has && (
           <Button
-            size="sm"
             icon={Trash2}
             disabled={busy}
             onClick={() => {

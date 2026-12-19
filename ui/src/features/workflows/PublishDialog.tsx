@@ -76,7 +76,7 @@ export function PublishDialog(props: {
   // in view (what it does, to say again).
   const fix =
     reason !== undefined && !waiting && (current === undefined || current.isError) ? (
-      <Button size="sm" icon={FolderOpen} onClick={() => setPicking(true)}>
+      <Button icon={FolderOpen} onClick={() => setPicking(true)}>
         Choose a folder
       </Button>
     ) : null
@@ -108,7 +108,7 @@ export function PublishDialog(props: {
               <label htmlFor={folderId}>Folder</label>
               <div className="publish-folder">
                 <input id={folderId} className="input mono grow" value={typed} placeholder="flows/sales" spellCheck={false} autoComplete="off" onChange={(e) => setTyped(e.target.value)} />
-                <Button size="sm" icon={FolderOpen} onClick={() => setPicking(true)}>
+                <Button icon={FolderOpen} onClick={() => setPicking(true)}>
                   Choose
                 </Button>
               </div>

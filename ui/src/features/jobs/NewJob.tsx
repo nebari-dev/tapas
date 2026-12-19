@@ -313,7 +313,7 @@ function JobForm({ job, sampleOf, jobNames = [], templates }: FormProps) {
                 <Button size="sm" variant="ghost" icon={X} aria-label={`Remove parameter ${i + 1}`} onClick={() => setParams(params.filter((_, j) => j !== i))} />
               </div>
             ))}
-            <Button size="sm" icon={Plus} onClick={() => setParams([...params, { name: '', type: 'string', default: '' }])}>
+            <Button icon={Plus} onClick={() => setParams([...params, { name: '', type: 'string', default: '' }])}>
               Add a parameter
             </Button>
           </Card>

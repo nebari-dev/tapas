@@ -57,11 +57,11 @@ export function SharedCard({ app }: { app: SharedApp }) {
         <div className="acard-foot">
           <div className="acard-actions">
             {href && (
-              <a className="btn sm" href={href} target="_blank" rel="noopener">
+              <a className="btn" href={href} target="_blank" rel="noopener">
                 Open
               </a>
             )}
-            <Link className="btn sm" to={`/editing/${encodeURIComponent(app.owner.id)}/${encodeURIComponent(app.name)}`}>
+            <Link className="btn" to={`/editing/${encodeURIComponent(app.owner.id)}/${encodeURIComponent(app.name)}`}>
               Drafts
             </Link>
           </div>

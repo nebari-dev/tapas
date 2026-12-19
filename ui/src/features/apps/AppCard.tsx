@@ -21,12 +21,12 @@ function CardAction({ ws }: { ws: Workspace }) {
   return (
     <>
       {open && (
-        <OpenAppLink className="btn sm" href={open}>
+        <OpenAppLink className="btn" href={open}>
           Open
         </OpenAppLink>
       )}
       {ws.phase === 'Stopped' && (
-        <Button size="sm" icon={Play} disabled={act.isPending} onClick={() => act.mutate('start')}>
+        <Button icon={Play} disabled={act.isPending} onClick={() => act.mutate('start')}>
           Start
         </Button>
       )}

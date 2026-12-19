@@ -232,7 +232,7 @@ function TextFile({ path, name, dir, source, read }: { path: string; name: strin
           tone="warn"
           title={conflict}
           actions={
-            <Button size="sm" onClick={() => void reload()}>
+            <Button onClick={() => void reload()}>
               Reload
             </Button>
           }
@@ -258,7 +258,7 @@ function DownloadOnly({ path, name, why }: { path: string; name: string; why: st
       tone="info"
       title={why}
       actions={
-        <a className="btn sm" href={rawFileUrl(path)} download={name}>
+        <a className="btn" href={rawFileUrl(path)} download={name}>
           <Download size={16} aria-hidden="true" />
           Download
         </a>

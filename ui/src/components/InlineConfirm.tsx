@@ -89,10 +89,10 @@ export function InlineConfirm(props: {
         {props.error ? <span className="errmsg">{problemText(props.error)}</span> : null}
       </div>
       <div className="row inline-confirm-act">
-        <Button ref={cancel} size="sm" onClick={props.onCancel}>
+        <Button ref={cancel} onClick={props.onCancel}>
           {props.cancel ?? 'Cancel'}
         </Button>
-        <Button size="sm" variant={props.danger ? 'danger' : 'primary'} icon={props.icon} disabled={props.busy || !!props.blocked} onClick={props.onConfirm}>
+        <Button variant={props.danger ? 'danger' : 'primary'} icon={props.icon} disabled={props.busy || !!props.blocked} onClick={props.onConfirm}>
           {props.confirm}
         </Button>
       </div>
