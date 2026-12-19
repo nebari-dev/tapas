@@ -66,7 +66,7 @@ When you upload a PDF, Word (DOCX) or Excel (XLSX) file, your chat app reads its
 
 Pi reads a file the way it reads any file in your home folder, and it runs its tool calls without asking. A file can hold instructions pi may follow, so add only files you trust, as you would put in your home folder. A change through Tapas or a connector still waits for your approval.
 
-Everything Home used to show is on the **Apps** page: what needs your attention, the running count, storage notices, your apps and **Try a sample**. The Apps item in the sidebar counts what needs you. Jobs are on the **Workflows** page.
+Everything Home used to show is on the **Apps** page: what needs your attention, the running count, storage notices and your apps on **Yours**, and the samples to start from on **Discover**. A search looks in both. The Apps item in the sidebar counts what needs you. Jobs are on the **Workflows** page.
 
 ## Your chat app
 

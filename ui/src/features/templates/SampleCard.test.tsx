@@ -38,35 +38,61 @@ function home(items: Template[], extra: Record<string, unknown> = {}) {
 }
 
 async function gallery() {
-  return within(await screen.findByRole('region', { name: 'Try a sample' }))
+  return within(await screen.findByRole('region', { name: 'Samples' }))
 }
 
-describe('SampleGallery on the Apps page', () => {
-  it('shows the six popular kinds in order and the rest behind a More control', async () => {
+const shown = (g: Awaited<ReturnType<typeof gallery>>) =>
+  g.getAllByRole('link', { name: / sample: / }).map((l) => (l.closest('[data-template]') as HTMLElement).getAttribute('data-template'))
+
+describe('Samples on the Apps page', () => {
+  it('shows every sample on Discover, the six popular kinds first and nothing folded away', async () => {
     home(twelve)
-    renderApp('/apps')
+    renderApp('/apps?tab=discover')
     const g = await gallery()
-    const names = g.getAllByRole('button', { name: / sample: / }).map((b) => (b.closest('[data-template]') as HTMLElement).getAttribute('data-template'))
-    expect(names).toEqual(['jupyterlab', 'streamlit', 'panel', 'dash', 'gradio', 'voila'])
-    await userEvent.click(g.getByRole('button', { name: '6 more samples' }))
-    expect(g.getByRole('button', { name: 'Hide 6 samples' }).getAttribute('aria-expanded')).toBe('true')
-    const all = g.getAllByRole('button', { name: / sample: / }).map((b) => (b.closest('[data-template]') as HTMLElement).getAttribute('data-template'))
-    expect(all.slice(6)).toEqual(['alpha', 'bokeh', 'fastapi', 'marimo', 'rstudio', 'zeta'])
+    expect(shown(g)).toEqual(['jupyterlab', 'streamlit', 'panel', 'dash', 'gradio', 'voila', 'alpha', 'bokeh', 'fastapi', 'marimo', 'rstudio', 'zeta'])
+    expect(g.queryByRole('button', { name: /more sample/ })).toBeNull()
   })
 
-  it('has no card for a template without a sample, and no section when none has one', async () => {
+  it('has no card for a template without a sample', async () => {
     home([tpl('jupyterlab', 'JupyterLab'), tpl('streamlit', 'Streamlit', false)])
-    renderApp('/apps')
+    renderApp('/apps?tab=discover')
     const g = await gallery()
-    expect(g.getAllByRole('button', { name: / sample: / })).toHaveLength(1)
+    expect(shown(g)).toEqual(['jupyterlab'])
     expect(g.queryByText('Streamlit')).toBeNull()
   })
 
-  it('omits the section when no template has a sample', async () => {
+  it('says there is nothing to discover when no template has a sample, and Yours offers no way there', async () => {
     home([tpl('jupyterlab', 'JupyterLab', false)])
+    const { unmount } = renderApp('/apps?tab=discover')
+    expect(await screen.findByText('There is nothing to discover yet.')).toBeTruthy()
+    expect(screen.queryByRole('region', { name: 'Samples' })).toBeNull()
+    unmount()
     renderApp('/apps')
     await screen.findByRole('heading', { name: 'No apps yet' })
-    expect(screen.queryByRole('region', { name: 'Try a sample' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Browse Discover' })).toBeNull()
+  })
+
+  it('leads a person with no apps from Yours to the samples', async () => {
+    home(twelve)
+    renderApp('/apps')
+    await screen.findByRole('heading', { name: 'No apps yet' })
+    expect(screen.queryByRole('region', { name: 'Samples' })).toBeNull()
+    await userEvent.click(await screen.findByRole('button', { name: 'Browse Discover' }))
+    expect(location()).toBe('/apps?tab=discover')
+    expect(shown(await gallery())).toHaveLength(12)
+  })
+
+  it('a search finds samples by template or sample title, whichever tab is open', async () => {
+    home(twelve)
+    renderApp('/apps')
+    await screen.findByRole('heading', { name: 'No apps yet' })
+    await userEvent.type(screen.getByRole('searchbox', { name: 'Search apps' }), 'mari')
+    const found = within(await screen.findByRole('region', { name: /^From Discover/ }))
+    expect(shown(found)).toEqual(['marimo'])
+    expect(screen.getByText('1 app matches “mari”')).toBeTruthy()
+    expect(screen.queryByRole('tab')).toBeNull()
+    await userEvent.click(screen.getByRole('button', { name: 'Clear search' }))
+    expect(screen.getByRole('tab', { name: 'Yours' }).getAttribute('aria-selected')).toBe('true')
   })
 
   it('opens New app with an image sample filled in for a template that runs images', async () => {
@@ -76,18 +102,18 @@ describe('SampleGallery on the Apps page', () => {
       sample: { title: 'Toolbox', file: '', command: '', image: 'example.com/toolbox:1', port: 9000 },
     }
     home([container])
-    renderApp('/apps')
+    renderApp('/apps?tab=discover')
     const g = await gallery()
-    await userEvent.click(g.getByRole('button', { name: /Container image sample: Toolbox/ }))
+    await userEvent.click(g.getByRole('link', { name: /Container image sample: Toolbox/ }))
     await waitFor(() => expect(location()).toBe('/apps/new?template=container&sample=1'))
     expect(((await screen.findByLabelText('Image')) as HTMLInputElement).value).toBe('example.com/toolbox:1')
   })
 
   it('opens New app with the template and its sample already chosen, without creating anything', async () => {
     const api = home(twelve)
-    renderApp('/apps')
+    renderApp('/apps?tab=discover')
     const g = await gallery()
-    await userEvent.click(g.getByRole('button', { name: /Streamlit/ }))
+    await userEvent.click(g.getByRole('link', { name: /Streamlit/ }))
     await waitFor(() => expect(location()).toBe('/apps/new?template=streamlit'))
     expect(await screen.findByRole('button', { name: 'Streamlit, change' })).toBeTruthy()
     expect(screen.getByRole('button', { name: 'Code: Home folder · Sample: Streamlit tour, change' })).toBeTruthy()

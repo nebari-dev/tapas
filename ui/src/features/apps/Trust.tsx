@@ -160,19 +160,3 @@ export function TrustBanner({ ws }: { ws: Workspace }) {
     </Banner>
   )
 }
-
-/** The line on an agent's card and row in Apps while it acts without asking, with Turn off. */
-export function TrustBadge({ ws }: { ws: Workspace }) {
-  const set = useSetTrust(ws.name)
-  const until = trustedUntil(ws)
-  if (!until) return null
-  return (
-    <span className="trust-badge">
-      <ShieldAlert size={14} aria-hidden="true" />
-      <span className="grow">{`Acts without asking until ${untilText(until)}`}</span>
-      <Button size="sm" disabled={set.isPending} onClick={() => set.mutate(null)}>
-        Turn off
-      </Button>
-    </span>
-  )
-}

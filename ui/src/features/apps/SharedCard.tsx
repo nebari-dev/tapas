@@ -1,6 +1,5 @@
 import { Link } from 'react-router'
 import type { SharedApp } from '../../api'
-import { useTemplateName } from '../../lib/queries'
 import { appLink, pillStatus } from './status'
 import { CardMark } from './CardThumb'
 import { StatusIcon } from '../../components/Pill'
@@ -14,7 +13,6 @@ import { PromptLine } from './AgentPrompt'
  * so the name's link covers the card instead of the card being the link.
  */
 export function SharedCard({ app }: { app: SharedApp }) {
-  const template = useTemplateName(app.template)
   const admin = useIsAdmin()
   const href = app.phase === 'Running' ? appLink(app.url) : undefined
   const title = <h3>{app.displayName}</h3>
@@ -30,14 +28,14 @@ export function SharedCard({ app }: { app: SharedApp }) {
           ) : (
             title
           )}
-          <StatusIcon status={pillStatus(app.phase)} />
-          <PromptLine prompt={app.agentPrompt} className="acard-sub" />
-          <div className="acard-sub">
-            {!app.agentPrompt && <>{template} · </>}
-            <span>from {app.owner.displayName}</span>
+          <div className="acard-status">
+            <StatusIcon status={pillStatus(app.phase)} />
           </div>
-          <div className="acard-sub">{sharedHow(app.via)}</div>
         </div>
+      </div>
+      <PromptLine prompt={app.agentPrompt} className="acard-sub" />
+      <div className="acard-sub">
+        <span>from {app.owner.displayName}</span> · <span>{sharedHow(app.via)}</span>
       </div>
     </>
   )

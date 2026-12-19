@@ -1,14 +1,9 @@
-import { useId } from 'react'
-import { useNavigate } from 'react-router'
+import { Link } from 'react-router'
 import type { Template } from '../../api'
-import { count } from '../../lib/plural'
 import { KindLogo } from '../../components/KindLogo'
-import { More } from '../../components/More'
-import { PartTitle } from '../../components/Section'
 
 /** Kinds shown first, in this order; every other kind follows by display name. */
 const POPULAR_KINDS = ['jupyterlab', 'streamlit', 'panel', 'dash', 'gradio', 'voila']
-const SHOWN = 6
 
 /** Templates in POPULAR_KINDS order, then the rest by display name. */
 export function popularFirst(templates: Template[]): Template[] {
@@ -19,54 +14,25 @@ export function popularFirst(templates: Template[]): Template[] {
   return [...templates].sort((a, b) => rank(a) - rank(b) || a.displayName.localeCompare(b.displayName))
 }
 
+/** The templates that ship a sample and are not hidden, popular kinds first. */
+export const appSamples = (templates: Template[]): Template[] => popularFirst(templates.filter((t) => t.sample && !t.hidden))
+
 /**
- * "Try a sample": one card per template that ships a sample. A click opens New
- * app with that template, its sample (for an image template, the sample's
- * image, port and command) and a default name filled in, so Create is the only
- * other click.
- * Renders nothing when no template has a sample.
+ * One template's sample on the Apps page's Discover tab. It opens New app with
+ * that template, its sample (for an image template, the sample's image, port
+ * and command) and a default name filled in, so Create is the only other
+ * click. Nothing is made until then.
  */
-export function SampleGallery({ templates }: { templates: Template[] }) {
-  const headId = useId()
-  const navigate = useNavigate()
-  const list = popularFirst(templates.filter((t) => t.sample && !t.hidden))
-  if (list.length === 0) return null
-
-  const cards = (ts: Template[]) => (
-    <div className="grid choices">
-      {ts.map((t) => (
-        <div key={t.name} className="card sample-card" data-template={t.name}>
-          <button
-            type="button"
-            aria-label={`${t.displayName} sample: ${t.sample?.title}`}
-            onClick={() => navigate(`/apps/new?template=${encodeURIComponent(t.name)}${t.userImage ? '&sample=1' : ''}`)}
-          >
-            <KindLogo kind={t.kind} />
-            <span>
-              <b className="block">{t.displayName}</b>
-              <span className="muted small block">{t.sample?.title}</span>
-            </span>
-          </button>
-        </div>
-      ))}
-    </div>
-  )
-
-  const rest = list.slice(SHOWN)
+export function AppSampleCard({ template: t }: { template: Template }) {
   return (
-    <section className="section quiet" aria-labelledby={headId}>
-      <div className="section-head">
-        <PartTitle part="samples" id={headId}>
-          Try a sample
-        </PartTitle>
-        <span className="sub">Starts with example files, no setup</span>
-      </div>
-      {cards(list.slice(0, SHOWN))}
-      {rest.length > 0 && (
-        <More closed={count(rest.length, 'more sample')} open={`Hide ${count(rest.length, 'sample')}`}>
-          {cards(rest)}
-        </More>
-      )}
-    </section>
+    <li className="wf-card app-sample" data-template={t.name}>
+      <KindLogo kind={t.kind} />
+      <h3>
+        <Link to={`/apps/new?template=${encodeURIComponent(t.name)}${t.userImage ? '&sample=1' : ''}`} aria-label={`${t.displayName} sample: ${t.sample?.title}`}>
+          {t.displayName}
+        </Link>
+      </h3>
+      <p className="wf-body">{t.sample?.title}</p>
+    </li>
   )
 }
