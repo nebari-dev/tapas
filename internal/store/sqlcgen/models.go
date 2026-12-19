@@ -460,6 +460,7 @@ type Plan struct {
 	Error     string
 	CreatedAt dbtime.Time
 	DecidedAt dbtime.NullTime
+	Withdrawn bool
 }
 
 type Secret struct {

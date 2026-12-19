@@ -3,12 +3,16 @@
 // finished, an app someone shared with them, an approval that waits on them,
 // or an app that stopped working. The words are the platform's or the
 // agent's own; nothing here writes a summary.
-import type { JobView, Plan, RunMessage, SharedApp, Workspace } from '../../api'
+import type { JobRuns, JobView, Plan, RunMessage, RunView, SharedApp, Workspace } from '../../api'
 import { problemStep } from '../apps/status'
-import { agentOf, askedLine, askerName, describe } from '../approvals/copy'
+import { isFailedOutcome } from '../jobs/format'
+import { agentOf, askedLine, askerName, describe, failed as failedText } from '../approvals/copy'
 
-/** How far back a finished run or a newly shared app still counts as new. */
+/** How far back a finished run or a newly shared app still counts as new on Home. */
 export const NEW_FOR_MS = 7 * 24 * 3600 * 1000
+
+/** How far back the Activity page reaches: as long as decided approvals are kept. */
+export const ACTIVITY_MS = 30 * 24 * 3600 * 1000
 
 export type UpdateKind = 'run' | 'shared' | 'approval' | 'app'
 
@@ -30,9 +34,13 @@ export interface Update {
   /** For a workflow run: the job and run, to read its agent's words and its connectors. */
   job?: string
   run?: string
-  /** For approvals: the newest plan, whose connectors show. */
+  /** For approvals: the plan. */
   plan?: string
+  /** The short names of the connectors it uses, for an approval of a job's calls. */
+  slugs?: string[]
   failed?: boolean
+  /** A workflow run that succeeded: only its agent's words replace its line. */
+  succeeded?: boolean
 }
 
 const time = (iso: string | undefined): number => {
@@ -42,37 +50,69 @@ const time = (iso: string | undefined): number => {
 
 const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`
 
+/** What a run that did not succeed says, by its outcome, when the platform gave no reason. */
+const OUTCOME_WORDS: Record<string, string> = {
+  Failed: 'The run failed.',
+  TimedOut: 'The run took too long and was stopped.',
+  Lost: 'The run was lost before it finished.',
+  Missed: 'The run did not start in time.',
+  Skipped: 'Skipped.',
+  Cancelled: 'Canceled.',
+}
+
+/** One ended run of a job as an update; none for a run still going. Only a run that succeeded shows its agent's words. */
+function runUpdate(job: Pick<JobView, 'name' | 'displayName'>, run: RunView, problem?: string): Update[] {
+  const at = time(run.finishTime)
+  if (!at) return []
+  const failed = !!problem || isFailedOutcome(run.outcome)
+  const succeeded = !failed && run.outcome === 'Succeeded'
+  const files = run.outputs?.length ?? 0
+  const body = succeeded
+    ? files > 0
+      ? `Finished with ${plural(files, 'file')}.`
+      : 'Finished.'
+    : (problem ?? run.title ?? OUTCOME_WORDS[run.outcome] ?? 'The run ended.')
+  return [
+    {
+      key: `run:${job.name}:${run.id}`,
+      kind: 'run',
+      at,
+      title: job.displayName || job.name,
+      body,
+      to: `/jobs/${encodeURIComponent(job.name)}/runs/${encodeURIComponent(run.id)}`,
+      job: job.name,
+      run: run.id,
+      failed,
+      succeeded,
+    },
+  ]
+}
+
 /** Each job's last run once it ended in the window, failed or not. */
 export function runUpdates(jobs: JobView[], now: number): Update[] {
-  return jobs.flatMap((j): Update[] => {
-    const run = j.lastRun
-    const at = time(run?.finishTime)
-    if (!run || !at || now - at > NEW_FOR_MS) return []
-    const failed = !!j.problem
-    const files = run.outputs?.length ?? 0
-    return [
-      {
-        key: `run:${j.name}:${run.id}`,
-        kind: 'run',
-        at,
-        title: j.displayName || j.name,
-        body: failed ? (j.problem?.title ?? 'The last run failed.') : files > 0 ? `Finished with ${plural(files, 'file')}.` : 'Finished.',
-        to: `/jobs/${encodeURIComponent(j.name)}/runs/${encodeURIComponent(run.id)}`,
-        job: j.name,
-        run: run.id,
-        failed,
-      },
-    ]
+  return jobs.flatMap((j) => (j.lastRun && now - time(j.lastRun.finishTime) <= NEW_FOR_MS ? runUpdate(j, j.lastRun, j.problem?.title) : []))
+}
+
+/** Every finished run the range lists, each once, named as the job list names its job. */
+export function historyRunUpdates(ranges: JobRuns[], jobs: JobView[]): Update[] {
+  const seen = new Set<string>()
+  return ranges.flatMap((r) => {
+    const job = jobs.find((j) => j.name === r.job) ?? { name: r.job, displayName: r.job }
+    return (r.runs ?? []).flatMap((run) => {
+      if (seen.has(`${r.job}:${run.id}`)) return []
+      seen.add(`${r.job}:${run.id}`)
+      return runUpdate(job, run)
+    })
   })
 }
 
 /** Apps shared with the person by name, by an editor's grant or with a group, made in the window. Apps open to everyone are Discover's. */
-export function sharedUpdates(apps: SharedApp[], now: number): Update[] {
+export function sharedUpdates(apps: SharedApp[], now: number, within = NEW_FOR_MS): Update[] {
   return apps
     .filter((a) => a.via !== 'public' && a.via !== 'signed-in')
     .flatMap((a): Update[] => {
       const at = time(a.createdAt)
-      if (!at || now - at > NEW_FOR_MS) return []
+      if (!at || now - at > within) return []
       const open = a.phase === 'Running' && (a.url.startsWith('/u/') || /^https?:\/\//.test(a.url))
       return [
         {
@@ -92,7 +132,7 @@ export function sharedUpdates(apps: SharedApp[], now: number): Update[] {
 /**
  * Approvals that wait on the person, as one update so they leave room for
  * news: the question itself when there is one, else how many wait, with the
- * newest question under it. The Approvals page lists them all.
+ * newest question under it. The Activity page lists them all.
  */
 export function approvalUpdates(plans: Plan[]): Update[] {
   const waiting = plans.filter((p) => p.state === 'pending').sort((a, b) => time(b.createdAt) - time(a.createdAt))
@@ -110,12 +150,45 @@ export function approvalUpdates(plans: Plan[]): Update[] {
       at: time(p.createdAt),
       title: one ? question : `${waiting.length} approvals wait for you`,
       body: one ? (asked ? `${asked.startsWith('asked ') ? 'A' + asked.slice(1) : `Asked ${asked}`}.` : p.planned.summary) : `The newest: ${question}`,
-      to: one ? `/approvals/${encodeURIComponent(p.id)}` : '/approvals',
+      to: one ? `/approvals/${encodeURIComponent(p.id)}` : '/activity',
       person: by.person ? askerName(by) : undefined,
       agentKind: by.person ? undefined : agent.kind || undefined,
       plan: p.id,
+      slugs: (p.planned.job?.calls ?? []).map((c) => c.connector),
     },
   ]
+}
+
+const DECIDED_WORD: Record<string, string> = { applied: 'Approved', rejected: 'Declined', failed: 'Failed' }
+
+/** Who asked, in words: "Asked by Bob Ruiz." or "Asked in Sales agent." */
+function askedBy(p: Plan): string {
+  const where = agentOf(p).where
+  if (!where) return 'You asked for it.'
+  return where.startsWith('asked ') ? `A${where.slice(1)}.` : `Asked ${where}.`
+}
+
+/** Approvals the person decided, each when it was decided. */
+export function decidedUpdates(plans: Plan[]): Update[] {
+  return plans
+    .filter((p) => p.state !== 'pending' && p.state !== 'applying')
+    .map((p) => {
+      const by = p.requestedBy ?? {}
+      const agent = agentOf(p)
+      return {
+        key: `decided:${p.id}`,
+        kind: 'approval',
+        at: time(p.decidedAt ?? p.createdAt),
+        title: `${DECIDED_WORD[p.state] ?? 'Decided'}: ${describe(p).questionText.replace(/\?$/, '')}`,
+        body: p.state === 'failed' ? failedText(describe(p), p.error || 'it did not work') : askedBy(p),
+        to: `/approvals/${encodeURIComponent(p.id)}`,
+        person: by.person ? askerName(by) : undefined,
+        agentKind: by.person ? undefined : agent.kind || undefined,
+        plan: p.id,
+        slugs: (p.planned.job?.calls ?? []).map((c) => c.connector),
+        failed: p.state === 'failed',
+      }
+    })
 }
 
 /** The person's apps that failed or are stuck, with what is wrong. */

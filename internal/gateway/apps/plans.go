@@ -29,6 +29,10 @@ type planIDInput struct {
 
 type planOutput struct{ Body plans.Plan }
 
+type planListInput struct {
+	State string `query:"state" enum:"pending,decided" default:"pending" doc:"pending: those waiting for you; decided: those you decided in the last 30 days"`
+}
+
 type plansAPI struct {
 	ws    *Workspaces
 	plans *plans.Service
@@ -51,18 +55,24 @@ func (a *plansAPI) register(api huma.API) {
 
 	huma.Register(api, huma.Operation{
 		OperationID: "listPlans", Method: http.MethodGet, Path: authn.PlansRoute,
-		Summary: "Your proposed changes waiting for your decision, oldest first; not for an app's or job's own token", Tags: tag,
-		Errors: []int{http.StatusUnauthorized, http.StatusForbidden},
-	}, func(ctx context.Context, _ *struct{}) (*struct{ Body []plans.Plan }, error) {
+		Summary:     "Your proposed changes waiting for your decision, oldest first; not for an app's or job's own token",
+		Description: "With state=decided, those you decided in the last 30 days instead, the newest decision first, at most 200.",
+		Tags:        tag,
+		Errors:      []int{http.StatusUnauthorized, http.StatusForbidden},
+	}, func(ctx context.Context, in *planListInput) (*struct{ Body []plans.Plan }, error) {
 		// An agent proposes and prints its own link; the list is the person's.
 		if authn.NoAppTokens(ctx) != nil {
 			return nil, problem.New(http.StatusForbidden, reasons.Msg(reasons.MsgPlansListPersonOnly))
 		}
-		list, err := a.plans.Pending(ctx, authn.User(ctx).ID)
+		list := a.plans.Pending
+		if in.State == "decided" {
+			list = a.plans.Decided
+		}
+		got, err := list(ctx, authn.User(ctx).ID)
 		if err != nil {
 			return nil, problem.Internal("list plans", err)
 		}
-		return &struct{ Body []plans.Plan }{Body: list}, nil
+		return &struct{ Body []plans.Plan }{Body: got}, nil
 	})
 
 	huma.Register(api, huma.Operation{

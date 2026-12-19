@@ -68,14 +68,14 @@ describe('Workflows page', () => {
     expect(screen.getByText('bash /opt/javo/samples/jobs/print-time.sh')).toBeTruthy()
   })
 
-  it('marks a job whose connector plan waits for the person, and leads to Approvals', async () => {
+  it('marks a job whose connector plan waits for the person, and leads to Activity', async () => {
     base({
       'GET /api/jobs': { body: { items: [{ ...weeklyView, name: 'nightly-sync', displayName: 'Nightly sync' }, printTimeDetail] } },
       'GET /api/plans': { body: [jobConnectorsPlan] },
     })
     renderApp('/jobs')
     await screen.findByRole('link', { name: 'Nightly sync' })
-    expect((await screen.findByRole('link', { name: 'Waiting for you' })).getAttribute('href')).toBe('/approvals')
+    expect((await screen.findByRole('link', { name: 'Waiting for you' })).getAttribute('href')).toBe('/activity')
     // The approval comes before the failure: it is what the person can act on.
     expect(screen.queryByText('Failed to run')).toBeNull()
   })

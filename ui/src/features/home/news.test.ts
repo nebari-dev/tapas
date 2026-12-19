@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
-import type { JobView, Plan, RunMessage, SharedApp } from '../../api'
+import type { JobRuns, JobView, Plan, RunMessage, SharedApp } from '../../api'
 import { plan, stepsAt, ws } from '../../test/fixtures'
-import { agentSaid, appUpdates, approvalUpdates, newest, plainText, runUpdates, sharedUpdates } from './news'
+import { agentSaid, appUpdates, approvalUpdates, decidedUpdates, historyRunUpdates, newest, plainText, runUpdates, sharedUpdates } from './news'
 
 const NOW = Date.parse('2026-12-19T12:00:00Z')
 const daysAgo = (d: number) => new Date(NOW - d * 86400_000).toISOString()
@@ -44,6 +44,21 @@ describe('runUpdates', () => {
   })
 })
 
+describe('runUpdates outcomes', () => {
+  it('counts a run that timed out, was lost or missed as failed, and says skipped or canceled plainly', () => {
+    const ended = (name: string, outcome: string) => job(name, daysAgo(1), { lastRun: { id: 'r1', trigger: 'schedule', outcome, finishTime: daysAgo(1), outputs: [] } })
+    const got = runUpdates([ended('t', 'TimedOut'), ended('l', 'Lost'), ended('m', 'Missed'), ended('s', 'Skipped'), ended('c', 'Cancelled'), ended('ok', 'Succeeded')], NOW)
+    expect(got.map((u) => [u.job, u.failed, u.succeeded, u.body])).toEqual([
+      ['t', true, false, 'The run took too long and was stopped.'],
+      ['l', true, false, 'The run was lost before it finished.'],
+      ['m', true, false, 'The run did not start in time.'],
+      ['s', false, false, 'Skipped.'],
+      ['c', false, false, 'Canceled.'],
+      ['ok', false, true, 'Finished.'],
+    ])
+  })
+})
+
 describe('sharedUpdates', () => {
   it('lists apps shared with the person this week, with the owner, and leaves out apps open to everyone', () => {
     const got = sharedUpdates(
@@ -75,7 +90,7 @@ describe('approvalUpdates', () => {
   it('folds several waiting approvals into one, led by the newest', () => {
     const got = approvalUpdates([plan({ createdAt: daysAgo(2) }), plan({ id: 'p2', createdAt: daysAgo(1), planned: { action: 'restart', target: 'deals', targetName: 'Deals', summary: '', destructive: false, changes: [] } })] as Plan[])
     expect(got).toHaveLength(1)
-    expect(got[0]).toMatchObject({ key: 'plans', title: '2 approvals wait for you', to: '/approvals', plan: 'p2' })
+    expect(got[0]).toMatchObject({ key: 'plans', title: '2 approvals wait for you', to: '/activity', plan: 'p2' })
     expect(got[0].body).toMatch(/^The newest: .*Deals/)
   })
 })
@@ -122,5 +137,35 @@ describe('agentSaid', () => {
 describe('plainText', () => {
   it('drops code blocks and images', () => {
     expect(plainText('Done.\n```sh\nls\n```\n![chart](c.png)')).toBe('Done.')
+  })
+})
+
+describe('historyRunUpdates', () => {
+  it('lists each finished run once, named as the job list names it', () => {
+    const run = (id: string, finishTime?: string, outcome = 'Succeeded') => ({ id, trigger: 'schedule' as const, outcome, finishTime, outputs: [] })
+    const week1: JobRuns = { job: 'brief', moreScheduled: false, scheduled: [], runs: [run('r1', daysAgo(1)), run('r0', daysAgo(2), 'Failed')] }
+    const week2: JobRuns = { job: 'brief', moreScheduled: false, scheduled: [], runs: [run('r0', daysAgo(2), 'Failed'), run('r9')] }
+    const got = historyRunUpdates([week1, week2], [job('brief', daysAgo(1))])
+    expect(got.map((u) => [u.key, u.title, u.failed])).toEqual([
+      ['run:brief:r1', 'brief job', false],
+      ['run:brief:r0', 'brief job', true],
+    ])
+  })
+})
+
+describe('decidedUpdates', () => {
+  it('leads each with what became of it, dated when it was decided', () => {
+    const got = decidedUpdates([
+      plan({ id: 'a', state: 'applied', decidedAt: daysAgo(1), requestedBy: { app: 'pi-agent', appName: 'Sales agent', appKind: 'pi' }, source: 'mcp:pi' }),
+      plan({ id: 'r', state: 'rejected', decidedAt: daysAgo(2), requestedBy: { person: 'bo', personName: 'Bo Diaz' } }),
+      plan({ id: 'f', state: 'failed', error: 'the app is gone', decidedAt: daysAgo(3) }),
+    ] as Plan[])
+    expect(got.map((u) => [u.title.split(':')[0], u.body])).toEqual([
+      ['Approved', 'Asked in Sales agent.'],
+      ['Declined', 'Asked by Bo Diaz.'],
+      ['Failed', expect.stringContaining('the app is gone')],
+    ])
+    expect(got[0]).toMatchObject({ at: Date.parse(daysAgo(1)), agentKind: 'pi', to: '/approvals/a' })
+    expect(got[1].person).toBe('Bo Diaz')
   })
 })

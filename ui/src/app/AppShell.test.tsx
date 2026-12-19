@@ -308,11 +308,11 @@ describe('AppShell', () => {
     expect(account.textContent).toContain('alice')
   })
 
-  it('puts Home and Search first, then a divider, then Apps, Workflows, Approvals and Files', () => {
+  it('puts Home and Search first, then a divider, then Apps, Workflows, Activity and Files', () => {
     setup('/apps')
     const nav = screen.getByRole('navigation', { name: 'Main' })
     const order = [...nav.querySelectorAll('a, button, hr')].map((el) => el.getAttribute('aria-label') ?? el.tagName)
-    expect(order).toEqual(['Home', 'Search', 'HR', 'Apps', 'Workflows', 'Approvals', 'Files'])
+    expect(order).toEqual(['Home', 'Search', 'HR', 'Apps', 'Workflows', 'Activity', 'Files'])
   })
 
   it('links to the Files page from the navigation', async () => {

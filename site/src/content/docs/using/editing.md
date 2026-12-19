@@ -66,7 +66,7 @@ People with their own Git tools can do the same with Git: the address is `/api/c
 **Publish** puts a draft live: the live app becomes the draft's version and restarts on it. Drafts are on the app's **Drafts** tab, each with its preview link and **Publish**.
 
 - **You (the owner)** publish any draft. Turn on **Editors can publish** to let every editor publish theirs and each other's.
-- Without that, an editor's **Publish** goes to your **Approvals** as one line, for example "Publish Bob's draft: Add a priority column", listing the files it changes. Approving it publishes the draft as you. Asking twice adds no second line.
+- Without that, an editor's **Publish** goes to your **Activity** page as one request, for example "Publish Bob's draft: Add a priority column", listing the files it changes. Approving it publishes the draft as you. Asking twice adds no second line.
 - A draft by someone who no longer edits the app cannot be published.
 - What is published is what the publisher saw: if the draft changed since, the publish is refused and they look again.
 - If the draft and the live app both changed the same file since the draft began, the publish is refused and nothing is overwritten. The draft shows which files. Its author sees **Bring it up to date**, which opens their chat with the request filled in; the chat asks them, in plain words, which version to keep. Anyone else asks the author.

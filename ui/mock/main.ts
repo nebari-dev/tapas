@@ -1101,6 +1101,17 @@ const grantJobs: Record<string, Record<string, unknown>> = {
   'nightly-changed': { ...voidGrantJobDetail, name: 'nightly-changed', displayName: 'Nightly issue search' },
 }
 const decidedPlans = new Set<string>()
+// Approvals decided before the page opened, for Activity.
+const earlierDecided = [
+  plan({
+    id: 'd1', source: 'mcp:pi', requestedBy: { app: 'pi-agent', appName: 'Sales agent', appKind: 'pi' }, createdAt: minutesAgo(1620), state: 'applied', decidedAt: minutesAgo(1560),
+    planned: { action: 'restart', target: 'sales-app', targetName: 'Sales dashboard', summary: 'Restart Sales dashboard', destructive: false, changes: [{ field: 'state', from: 'Failed', to: 'Restarted' }] },
+  }),
+  plan({
+    id: 'd2', source: 'editor', requestedBy: { person: 'bob', personName: 'Bob Ruiz' }, createdAt: minutesAgo(4500), state: 'rejected', decidedAt: minutesAgo(4440),
+    planned: { action: 'delete', target: 'old-report', targetName: 'Old report', summary: 'Delete Old report', destructive: true, changes: [] },
+  }),
+]
 
 // The change pi asked for in the saved conversation: a Notion page, held for the person to approve in the chat.
 const chatPlan = () =>
@@ -1434,6 +1445,12 @@ window.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
   }
   if (key === 'POST /api/plans') return reply(201, plan())
   // Three changes wait for approval (?approvals=none: nothing waits); a decided one leaves the list.
+  // ?state=decided: what was decided here, then a few decided days ago, the newest decision first.
+  if (key === 'GET /api/plans' && url.searchParams.get('state') === 'decided') {
+    const now = new Date().toISOString()
+    const here = pendingPlans.filter((p) => decidedPlans.has(p.id)).map((p) => ({ ...p, state: 'applied', decidedAt: now }))
+    return reply(200, [...here, ...earlierDecided])
+  }
   if (key === 'GET /api/plans') return reply(200, aiParams.get('approvals') === 'none' ? [] : pendingPlans.filter((p) => !decidedPlans.has(p.id)))
   const pendingOne = pendingPlans.find((p) => url.pathname === `/api/plans/${p.id}`)
   if (pendingOne && req.method === 'GET') return reply(200, pendingOne)
@@ -1919,14 +1936,18 @@ window.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
   // Another day's runs for Home: each of today's workflows ran at its hour on a day gone by (one failed on odd days) and runs then on a day to come.
   if (key === 'GET /api/job-runs') {
     const from = new Date(url.searchParams.get('from') ?? Date.now())
-    const past = from.getTime() < new Date().setHours(0, 0, 0, 0)
+    // Every day in the range: those gone by ran, the rest are still to run.
+    const to = new Date(url.searchParams.get('to') ?? from.getTime() + 86_400_000)
+    const today = new Date().setHours(0, 0, 0, 0)
+    const days: Date[] = []
+    for (let d = new Date(from.getFullYear(), from.getMonth(), from.getDate()); d < to; d = new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1)) days.push(d)
     const items = todayJobs().map((j, i) => {
-      const at = new Date(from.getFullYear(), from.getMonth(), from.getDate(), 7 + 3 * i).toISOString()
-      const outcome = i === 1 && from.getDate() % 2 ? 'Failed' : 'Succeeded'
+      const at = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate(), 7 + 3 * i).toISOString()
+      const outcome = (d: Date) => (i === 1 && d.getDate() % 2 ? 'Failed' : 'Succeeded')
       return {
         job: j.name,
-        runs: past ? [{ id: `${j.name}-${from.getDate()}`, trigger: 'schedule', outcome, scheduledTime: at, startTime: at, finishTime: at, outputs: [] }] : [],
-        scheduled: past ? [] : [at],
+        runs: days.filter((d) => d.getTime() < today).reverse().map((d) => ({ id: `${j.name}-${d.getMonth() + 1}-${d.getDate()}`, trigger: 'schedule', outcome: outcome(d), title: outcome(d) === 'Failed' ? 'The script exited with an error' : undefined, scheduledTime: at(d), startTime: at(d), finishTime: at(d), outputs: [] })),
+        scheduled: days.filter((d) => d.getTime() >= today).map(at),
         moreScheduled: false,
       }
     })

@@ -5594,6 +5594,11 @@
             "format": "date-time",
             "type": "string"
           },
+          "decidedAt": {
+            "description": "When it was approved, turned down or failed; absent while it waits",
+            "format": "date-time",
+            "type": "string"
+          },
           "error": {
             "type": "string"
           },
@@ -19043,7 +19048,25 @@
     },
     "/api/plans": {
       "get": {
+        "description": "With state=decided, those you decided in the last 30 days instead, the newest decision first, at most 200.",
         "operationId": "listPlans",
+        "parameters": [
+          {
+            "description": "pending: those waiting for you; decided: those you decided in the last 30 days",
+            "explode": false,
+            "in": "query",
+            "name": "state",
+            "schema": {
+              "default": "pending",
+              "description": "pending: those waiting for you; decided: those you decided in the last 30 days",
+              "enum": [
+                "pending",
+                "decided"
+              ],
+              "type": "string"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "content": {
@@ -19080,6 +19103,16 @@
               }
             },
             "description": "Forbidden"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
           },
           "500": {
             "content": {
