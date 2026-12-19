@@ -1057,6 +1057,7 @@ func (s *Workspaces) Register(api huma.API) {
 	s.registerEnv(api)
 	s.registerThumbnails(api)
 	s.registerSource(api)
+	s.registerEditing(api)
 	(&sharing{
 		ws: s, people: c.People, roles: s.Roles, urls: c.URLs,
 		oneHost: c.Sharing.AllowOneHost, staleAfter: c.StaleAfter, now: c.Now, searches: ratelimit.NewBuckets(),

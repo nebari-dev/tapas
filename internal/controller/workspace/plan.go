@@ -158,7 +158,7 @@ func planRun(in Inputs, at places) (workload.Spec, error) {
 	// after the pod files and the sample, which may be that page.
 	var inits, site []workload.Unit
 	if ws.Source != nil {
-		if inits, err = sourceSteps(ws, t, in.BaseURL, img); err != nil {
+		if inits, err = sourceSteps(ws, t, in.BaseURL, in.APIInternalURL, img); err != nil {
 			return workload.Spec{}, err
 		}
 	} else if t.Spec.Build != nil && data.File != "" {

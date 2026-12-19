@@ -1,0 +1,182 @@
+package apps
+
+import (
+	"context"
+	"errors"
+	"net/http"
+	"path"
+	"strings"
+
+	"github.com/danielgtaylor/huma/v2"
+	"github.com/go-git/go-git/v5/plumbing"
+
+	"github.com/nebari-dev/javo/internal/authz"
+	"github.com/nebari-dev/javo/internal/files"
+	"github.com/nebari-dev/javo/internal/gateway/authn"
+	"github.com/nebari-dev/javo/internal/gateway/envvars"
+	"github.com/nebari-dev/javo/internal/gateway/problem"
+	"github.com/nebari-dev/javo/internal/model"
+	"github.com/nebari-dev/javo/internal/reasons"
+	"github.com/nebari-dev/javo/internal/repo"
+	"github.com/nebari-dev/javo/internal/store"
+)
+
+// firstVersion is the message of the version made from the home folder.
+const firstVersion = "First version"
+
+// loadRepo is the app's repository as Tapas keeps it.
+func loadRepo(ctx context.Context, db *store.Store, appID string) (*repo.Repo, error) {
+	stored, refs, err := db.Repos().Load(ctx, appID)
+	if err != nil {
+		return nil, err
+	}
+	objs := make([]repo.Object, len(stored))
+	for i, o := range stored {
+		objs[i] = repo.Object{Hash: o.Hash, Type: plumbing.ObjectType(o.Type), Data: o.Data}
+	}
+	return repo.Load(objs, refs)
+}
+
+// saveRepo saves what changed in r since it was loaded, recording version
+// when set (store.Repos.Save).
+func saveRepo(ctx context.Context, db *store.Store, actor model.Actor, appID string, r *repo.Repo, version *model.AppVersion) error {
+	objs, refs := r.Changes()
+	stored := make([]store.RepoObject, len(objs))
+	for i, o := range objs {
+		stored[i] = store.RepoObject{Hash: o.Hash, Type: int8(o.Type), Data: o.Data}
+	}
+	updates := make([]store.RefUpdate, len(refs))
+	for i, u := range refs {
+		updates[i] = store.RefUpdate{Name: u.Name, Old: u.Old, New: u.New}
+	}
+	return db.Repos().Save(ctx, actor, appID, stored, updates, version)
+}
+
+func (s *Workspaces) registerEditing(api huma.API) {
+	huma.Register(api, huma.Operation{
+		OperationID: "makeWorkspaceEditable", Method: http.MethodPost, Path: "/api/workspaces/{name}/editing",
+		Summary: "Keep an app's files in Tapas, so people can edit it together (the app restarts)",
+		Description: "Copies the folder that holds the app's file from your home into a repository Tapas keeps, as the " +
+			"app's first version; from then on the app runs from it, and the home folder is no longer read. " +
+			"The owner only, in the browser or with a personal token.",
+		Tags: []string{"editing"},
+		Errors: []int{http.StatusUnauthorized, http.StatusForbidden, http.StatusNotFound, http.StatusConflict,
+			http.StatusUnprocessableEntity, http.StatusServiceUnavailable},
+	}, s.makeEditable)
+}
+
+// makeEditable imports the app's folder from its owner's home as the first
+// version on the live branch, then points the app at it.
+func (s *Workspaces) makeEditable(ctx context.Context, in *nameInput) (*workspaceOutput, error) {
+	// What other people may change is the owner's choice in person.
+	if authn.ViaAppToken(ctx) {
+		return nil, problem.New(http.StatusForbidden, reasons.Msg(reasons.MsgAgentBrowserOnly))
+	}
+	app, err := s.authorizedEdit(ctx, in, authz.ActManageApp)
+	if err != nil {
+		return nil, err
+	}
+	u := authn.User(ctx)
+	if err := envvars.MayChangeCode(ctx, u, s.rolesOf(u), authz.Object{App: app}); err != nil {
+		return nil, err
+	}
+	if !s.cfg.Editing {
+		return nil, problem.New(http.StatusForbidden, reasons.Msg(reasons.MsgEditingOff))
+	}
+	switch {
+	case app.Source != nil && app.Source.Managed:
+		return nil, problem.New(http.StatusConflict, reasons.Msg(reasons.MsgAlreadyEditable))
+	case app.Source != nil:
+		return nil, problem.FieldError("source", reasons.MsgEditingOutsideCode)
+	}
+	folder := path.Dir(app.File)
+	if app.File == "" || folder == "." || folder == "/" {
+		return nil, problem.FieldError("file", reasons.MsgEditingNeedsFolder)
+	}
+	t, err := s.db.Templates().Get(ctx, app.Template)
+	switch {
+	case errors.Is(err, store.ErrNotFound):
+		return nil, problem.FieldError("template", reasons.MsgTemplateUnavailable)
+	case err != nil:
+		return nil, problem.Internal("read template", err)
+	}
+	managed := &model.Source{Managed: true}
+	if err := checkRepoFit(&t, managed); err != nil {
+		return nil, err
+	}
+	if s.homes == nil {
+		return nil, problem.New(http.StatusServiceUnavailable, reasons.Msg(reasons.MsgEditingNoHomeAccess))
+	}
+	r, err := loadRepo(ctx, s.db, app.ID)
+	if err != nil {
+		return nil, problem.Internal("read the repository", err)
+	}
+	// A first try that saved the repository but not the app has its
+	// version already.
+	if _, err := r.Head(repo.Live); errors.Is(err, repo.ErrNoBranch) {
+		home := files.HomeFS(files.WithNamespace(ctx, app.Namespace), s.homes, app.Owner, folder)
+		by := repo.Signature{Person: u.ID, Name: displayNameOf(u), When: s.now()}
+		commit, err := r.Import(home, by, firstVersion)
+		switch {
+		case errors.Is(err, repo.ErrTooLarge), errors.Is(err, files.ErrFolderTooLarge):
+			return nil, problem.FieldError("file", reasons.MsgEditingTooLarge)
+		case errors.Is(err, repo.ErrEmpty):
+			return nil, problem.FieldError("file", reasons.MsgEditingEmpty)
+		case err != nil:
+			return nil, problem.New(http.StatusServiceUnavailable, reasons.Msg(reasons.MsgEditingNoHomeAccess))
+		}
+		version := &model.AppVersion{Commit: commit, Kind: model.VersionImport, By: u.ID, Title: firstVersion}
+		switch err := saveRepo(ctx, s.db, authn.Actor(ctx), app.ID, r, version); {
+		case errors.Is(err, store.ErrRepoTooLarge):
+			return nil, problem.FieldError("file", reasons.MsgEditingTooLarge)
+		case errors.Is(err, store.ErrConflict):
+			return nil, problem.New(http.StatusConflict, reasons.Msg(reasons.MsgAppChanged))
+		case err != nil:
+			return nil, problem.Internal("save the repository", err)
+		}
+	}
+	saved, err := s.updateApp(ctx, app, func(a *model.App) { a.Source, a.File = managed, path.Base(app.File) })
+	if err != nil {
+		return nil, err
+	}
+	return s.output(ctx, saved)
+}
+
+// displayNameOf is the name a commit shows for p.
+func displayNameOf(p authz.Principal) string {
+	for _, n := range []string{p.DisplayName, p.Username, p.ID} {
+		if n != "" {
+			return n
+		}
+	}
+	return ""
+}
+
+// RepoClone serves the repositories Tapas keeps to the clone steps of app
+// pods, read only, at /api/repos/<app id>.git/: a request must carry the
+// app's clone token (store.Repos.NewCloneToken) as its Basic password. It
+// sits beside the API, outside its sign-in: the token is the only key.
+func RepoClone(db *store.Store) http.Handler {
+	return repo.UploadOnly(func(r *http.Request) (*repo.Repo, error) {
+		rest := strings.TrimPrefix(r.URL.Path, RepoClonePath)
+		id, _, ok := strings.Cut(rest, ".git/")
+		if !ok || id == "" || strings.Contains(id, "/") {
+			return nil, &repo.HTTPError{Status: http.StatusNotFound, Text: "no such repository"}
+		}
+		_, token, hasAuth := r.BasicAuth()
+		if !hasAuth || token == "" {
+			return nil, &repo.HTTPError{Status: http.StatusUnauthorized, Text: "a clone token is needed"}
+		}
+		valid, err := db.Repos().CloneTokenValid(r.Context(), id, token)
+		if err != nil {
+			return nil, err
+		}
+		if !valid {
+			return nil, &repo.HTTPError{Status: http.StatusUnauthorized, Text: "a clone token is needed"}
+		}
+		return loadRepo(r.Context(), db, id)
+	})
+}
+
+// RepoClonePath is where RepoClone is mounted.
+const RepoClonePath = "/api/repos/"

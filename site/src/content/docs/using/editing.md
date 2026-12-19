@@ -16,6 +16,15 @@ Share an app as **Can edit** to let someone change it with you. Someone who can 
 
 Your admin turns editing together on for the platform (`source.collaboration.enabled`, see [Helm values](/reference/helm-values/)).
 
+## Keep the app's files in Tapas
+
+Before anyone can edit an app, Tapas must keep its files. Move them with `POST /api/workspaces/<app>/editing` (in the browser session or with a personal token; you only):
+
+- The folder that holds the app's file is copied from your home folder into a place Tapas keeps for the app, as its **first version**. Keep the app's files in a folder of their own first; an app whose file sits at the top of your home folder cannot move.
+- From then on the app runs from what Tapas keeps, and restarts once. Its folder in your home stays where it was, but the app no longer reads it.
+- A folder of at most 5000 files, 100 MB in all and 10 MB a file can move. Keep data elsewhere.
+- What Tapas keeps is backed up with the rest of Tapas, to the same backup bucket.
+
 ## Let someone edit
 
 Send the whole list of people who can edit to `PUT /api/workspaces/<app>/editors`, in the browser session or with a personal token:

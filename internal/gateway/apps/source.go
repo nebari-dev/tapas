@@ -339,6 +339,10 @@ func (s *Workspaces) registerSource(api huma.API) {
 		if app.Source == nil {
 			return nil, problem.FieldError("source", reasons.MsgTemplateNoRepo)
 		}
+		if app.Source.Managed {
+			// Tapas gives the pods of an app whose code it keeps their own token.
+			return nil, problem.FieldError("source", reasons.MsgAlreadyEditable)
+		}
 		u := authn.User(ctx)
 		if _, err := checkGitTokenSecret(ctx, s.db, u, s.rolesOf(u), app, in.Body.Secret, "secret"); err != nil {
 			return nil, err
