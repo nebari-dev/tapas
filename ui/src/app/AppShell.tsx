@@ -130,11 +130,8 @@ export function AppShell() {
           )}
           <CommandPalette />
           <hr className="side-divider" />
-          {navs.filter((e) => e.first).map((entry) => (
-            <FeatureNavLink key={entry.to} entry={entry} />
-          ))}
           <AppsNavLink />
-          {navs.filter((e) => !e.first).map((entry) => (
+          {navs.map((entry) => (
             <FeatureNavLink key={entry.to} entry={entry} />
           ))}
           {/* The platform's settings, for platform admins. A person's own are in the account menu. */}

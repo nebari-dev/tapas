@@ -5,6 +5,7 @@ import type { BackupRunSummary, BackupStatus, BucketState, HeldRestore, HomeBack
 import { Banner } from '../../../components/Banner'
 import { Button } from '../../../components/Button'
 import { Card } from '../../../components/Card'
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog'
 import { More } from '../../../components/More'
 import { OutcomeList } from './OutcomeList'
 import { PART_ICONS, PartTitle } from '../../../components/Section'
@@ -81,34 +82,37 @@ function Preview({ name, onClose }: { name: string; onClose: () => void }) {
   const rows = restore.data ?? preview.data
   const coming = (preview.data ?? []).filter((r) => r.outcome === 'Create').length
   return (
-    <Card className="pad">
-      <PartTitle part="restore" as="h3" className="card-h">
-        Restore from {name}
-      </PartTitle>
-      <p className="sub tight">Only apps that are gone now come back, and they wait until you start the restored apps. Nothing else changes.</p>
-      {preview.isError && <Banner tone="err" title={problemText(preview.error)} />}
-      {restore.isError && <Banner tone="err" title={problemText(restore.error)} />}
-      {preview.isPending && <div className="muted">Reading the backup</div>}
-      {rows && (
-        <div className="section-sm">
-          {rows.length === 0 ? (
-            <p className="muted tight">This backup holds no apps.</p>
-          ) : (
-            <OutcomeList rows={rows} label="Restore preview" ahead={(n) => (restore.data ? `${count(n, 'app')} came back` : `${count(n, 'app')} come back`)} />
+    // A dialog over the page: Escape or a click outside closes it as Cancel does.
+    <Dialog open onOpenChange={(open) => !open && onClose()}>
+      <DialogContent className="provider-dialog">
+        <DialogTitle className="provider-dialog-title">Restore from {name}</DialogTitle>
+        <DialogDescription className="sub tight">
+          Only apps that are gone now come back, and they wait until you start the restored apps. Nothing else changes.
+        </DialogDescription>
+        {preview.isError && <Banner tone="err" title={problemText(preview.error)} />}
+        {restore.isError && <Banner tone="err" title={problemText(restore.error)} />}
+        {preview.isPending && <div className="muted">Reading the backup</div>}
+        {rows && (
+          <div className="section-sm">
+            {rows.length === 0 ? (
+              <p className="muted tight">This backup holds no apps.</p>
+            ) : (
+              <OutcomeList rows={rows} label="Restore preview" ahead={(n) => (restore.data ? `${count(n, 'app')} came back` : `${count(n, 'app')} come back`)} />
+            )}
+          </div>
+        )}
+        <div className="row section-sm">
+          <Button variant="ghost" onClick={onClose}>
+            {restore.data ? 'Done' : 'Cancel'}
+          </Button>
+          {!restore.data && (
+            <Button variant="primary" icon={PART_ICONS.restore} disabled={coming === 0 || restore.isPending} onClick={() => restore.mutate({ name, scope: {} })}>
+              Bring back {count(coming, 'app')}
+            </Button>
           )}
         </div>
-      )}
-      <div className="row section-sm">
-        <Button variant="ghost" onClick={onClose}>
-          {restore.data ? 'Done' : 'Cancel'}
-        </Button>
-        {!restore.data && (
-          <Button variant="primary" icon={PART_ICONS.restore} disabled={coming === 0 || restore.isPending} onClick={() => restore.mutate({ name, scope: {} })}>
-            Bring back {count(coming, 'app')}
-          </Button>
-        )}
-      </div>
-    </Card>
+      </DialogContent>
+    </Dialog>
   )
 }
 

@@ -26,6 +26,6 @@ export const jobsFeature: FeatureModule = {
     },
   ],
   // Jobs are shown as Workflows, above Apps, as the Intelligence Hub sidebar has them.
-  nav: { to: '/jobs', label: 'Workflows', icon: Zap, first: true },
+  nav: { to: '/jobs', label: 'Workflows', icon: Zap },
   useAttention: useJobsAttention,
 }

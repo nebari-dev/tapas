@@ -998,6 +998,10 @@ form[aria-label="Chat models"]{display:grid;gap:16px}
   background:var(--surface);color:var(--text);box-shadow:var(--shadow-lg)}
 .provider-dialog-title{font-size:var(--fs-lg);font-weight:600;margin:0;padding-right:48px}
 .provider-dialog [data-slot=dialog-close]{top:16px;right:16px}
+/* Admin, Connectors: the connector form, whose tools table needs more room than the provider form. */
+.connector-dialog{width:min(720px,calc(100vw - 32px));grid-template-columns:minmax(0,1fr)}
+.connector-dialog .tok-form{max-width:none}
+.connector-dialog .provider-dialog-title{margin-bottom:12px}
 .chat-history-note{display:grid;gap:12px;justify-items:start}
 .chat-history-list{list-style:none;margin:0;padding:0;display:grid;gap:2px}
 .chat-history-list a{display:grid;gap:2px;padding:10px 12px;border-radius:var(--radius-lg);color:var(--text)}

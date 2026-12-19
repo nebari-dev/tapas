@@ -396,7 +396,9 @@ describe('Admin', () => {
     })
     renderApp('/admin/backups')
     await userEvent.click(await screen.findByRole('button', { name: 'Preview restore from javo-20261101T020000Z.db' }))
-    const list = await screen.findByRole('list', { name: 'Restore preview' })
+    // In a dialog over the page, not under the list.
+    const dialog = await screen.findByRole('dialog', { name: 'Restore from javo-20261101T020000Z.db' })
+    const list = await within(dialog).findByRole('list', { name: 'Restore preview' })
     const items = within(list).getAllByRole('listitem')
     expect(items[0].textContent).toContain('old')
     expect(items[0].textContent).toContain('does not exist here')

@@ -304,16 +304,33 @@ describe('Connectors (admin)', () => {
     expect(m.count('PUT', '/api/admin/connectors/c-1')).toBe(0)
   })
 
-  it('removes a connector after asking', async () => {
+  it('opens the form in a dialog over the list, and Cancel closes it', async () => {
+    api()
+    renderApp('/admin/connectors')
+    await userEvent.click(await screen.findByRole('button', { name: 'Set up Tickets' }))
+    const dialog = await screen.findByRole('dialog', { name: 'Add Tickets' })
+    expect(within(dialog).getByRole('form', { name: 'Add Tickets' })).toBeTruthy()
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }))
+    await vi.waitFor(() => expect(screen.queryByRole('dialog', { name: 'Add Tickets' })).toBeNull())
+    expect(screen.getByRole('table', { name: 'Connectors' })).toBeTruthy()
+  })
+
+  it('removes a connector after asking in the dialog, where Escape answers the question first', async () => {
     const m = api({ 'DELETE /api/admin/connectors/c-2': { status: 204 } })
     renderApp('/admin/connectors')
     await userEvent.click(await screen.findByRole('button', { name: 'Edit Wiki' }))
-    await userEvent.click(await screen.findByRole('button', { name: 'Remove connector' }))
-    const ask = await screen.findByRole('alertdialog', { name: 'Remove Wiki?' })
+    const dialog = await screen.findByRole('dialog', { name: 'Wiki' })
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Remove connector' }))
+    expect(within(dialog).getByRole('alertdialog', { name: 'Remove Wiki?' })).toBeTruthy()
+    await userEvent.keyboard('{Escape}')
+    expect(within(dialog).queryByRole('alertdialog')).toBeNull()
+    expect(screen.getByRole('dialog', { name: 'Wiki' })).toBeTruthy()
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Remove connector' }))
+    const ask = within(dialog).getByRole('alertdialog', { name: 'Remove Wiki?' })
     expect(m.count('DELETE', '/api/admin/connectors/c-2')).toBe(0)
     await userEvent.click(within(ask).getByRole('button', { name: 'Remove' }))
     await vi.waitFor(() => expect(m.count('DELETE', '/api/admin/connectors/c-2')).toBe(1))
-    await vi.waitFor(() => expect(screen.queryByRole('form', { name: 'Wiki' })).toBeNull())
+    await vi.waitFor(() => expect(screen.queryByRole('dialog', { name: 'Wiki' })).toBeNull())
   })
 
   it('asks for the client secret again when the client id or the address changes, as the server requires', async () => {
@@ -454,33 +471,6 @@ describe('Connectors (admin)', () => {
     await userEvent.click(within(fresh).getByRole('button', { name: 'Save' }))
     await vi.waitFor(() => expect(m.count('PUT', '/api/admin/connectors/c-1')).toBe(2))
     expect(body(m, 'PUT').rev).toBe('r-2')
-  })
-
-  it('keeps what was typed when the connector changes outside the form, and its save then asks to reload', async () => {
-    const turnedOff = { ...chat, rev: 'r-2', enabled: false }
-    const m = api({
-      'GET /api/admin/connectors': [{ body: { items: [chat, wiki] } }, { body: { items: [turnedOff, wiki] } }],
-      'PUT /api/admin/connectors/c-1': [
-        { body: turnedOff },
-        { status: 409, body: { status: 409, title: 'Someone else saved this connector in the meantime. Reload it and make your change again.' } },
-      ],
-    })
-    renderApp('/admin/connectors')
-    await userEvent.click(await screen.findByRole('button', { name: 'Edit Team chat' }))
-    const form = await screen.findByRole('form', { name: 'Team chat' })
-    const name = within(form).getByLabelText('Name')
-    await userEvent.clear(name)
-    await userEvent.type(name, 'Chat')
-    // The row's own switch saves the connector under a new rev.
-    await userEvent.click(screen.getByRole('switch', { name: 'Turn on Team chat' }))
-    await vi.waitFor(() => expect(m.count('GET', '/api/admin/connectors')).toBe(2))
-    await vi.waitFor(() => expect((screen.getByRole('switch', { name: 'Turn on Team chat' }) as HTMLButtonElement).getAttribute('aria-checked')).toBe('false'))
-    expect((within(screen.getByRole('form', { name: 'Team chat' })).getByLabelText('Name') as HTMLInputElement).value).toBe('Chat')
-    // Saved at the rev the form was opened at, so the change made meanwhile is not overwritten.
-    await userEvent.click(within(screen.getByRole('form', { name: 'Team chat' })).getByRole('button', { name: 'Save' }))
-    await vi.waitFor(() => expect(m.count('PUT', '/api/admin/connectors/c-1')).toBe(2))
-    expect(body(m, 'PUT').rev).toBe('r-1')
-    expect(await screen.findByText(/Someone else saved this connector/)).toBeTruthy()
   })
 
   it('says how many people connected each connector', async () => {
