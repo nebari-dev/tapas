@@ -141,7 +141,9 @@ func (s *Workspaces) makeEditable(ctx context.Context, in *nameInput) (*workspac
 			return nil, problem.Internal("save the repository", err)
 		}
 	}
-	saved, err := s.updateApp(ctx, app, func(a *model.App) { a.Source, a.File = managed, path.Base(app.File) })
+	// A sample was copied into the folder now kept: the pod never copies
+	// it out of the home again.
+	saved, err := s.updateApp(ctx, app, func(a *model.App) { a.Source, a.File, a.Sample = managed, path.Base(app.File), false })
 	if err != nil {
 		return nil, err
 	}

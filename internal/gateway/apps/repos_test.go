@@ -21,7 +21,7 @@ import (
 // homeReport is alice's app running agents/report/app.py from her home.
 func homeReport() *model.App {
 	app := gatewaytest.Workspace("report", apitest.AliceID, "Report")
-	app.File = "agents/report/app.py"
+	app.File, app.Sample = "agents/report/app.py", true
 	return app
 }
 
@@ -52,7 +52,9 @@ func TestOwnerMakesAnAppEditable(t *testing.T) {
 		t.Fatalf("make editable: %d %s", w.Code, w.Body)
 	}
 	app := f.GetWorkspace(apitest.AliceID, "report")
-	if app.Source == nil || !app.Source.Managed || app.File != "app.py" {
+	// Its sample was copied into the folder Tapas now keeps: the pod never
+	// copies it out of the home again.
+	if app.Source == nil || !app.Source.Managed || app.File != "app.py" || app.Sample {
 		t.Fatalf("app %+v source %+v", app, app.Source)
 	}
 	if lister.Path != "agents/report" {
