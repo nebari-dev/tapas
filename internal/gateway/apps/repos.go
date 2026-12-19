@@ -78,9 +78,8 @@ func (s *Workspaces) registerEditing(api huma.API) {
 // makeEditable imports the app's folder from its owner's home as the first
 // version on the live branch, then points the app at it.
 func (s *Workspaces) makeEditable(ctx context.Context, in *nameInput) (*workspaceOutput, error) {
-	// What other people may change is the owner's choice in person.
-	if authn.ViaAppToken(ctx) {
-		return nil, problem.New(http.StatusForbidden, reasons.Msg(reasons.MsgAgentBrowserOnly))
+	if err := refuseAppTokens(ctx); err != nil {
+		return nil, err
 	}
 	app, err := s.authorizedEdit(ctx, in, authz.ActManageApp)
 	if err != nil {

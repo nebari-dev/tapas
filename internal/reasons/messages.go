@@ -144,6 +144,13 @@ const (
 	MsgEditingTooLarge            MessageCode = "EditingTooLarge"
 	MsgEditingEmpty               MessageCode = "EditingEmpty"
 	MsgEditingNoHomeAccess        MessageCode = "EditingNoHomeAccess"
+	MsgDraftNotFound              MessageCode = "DraftNotFound"
+	MsgDraftMoved                 MessageCode = "DraftMoved"
+	MsgDraftConflicts             MessageCode = "DraftConflicts" // args: whose draft, the files
+	MsgNothingToPublish           MessageCode = "NothingToPublish"
+	MsgVersionNotFound            MessageCode = "VersionNotFound"
+	MsgRestoreNeedsOwner          MessageCode = "RestoreNeedsOwner"
+	MsgActionPublish              MessageCode = "ActionPublish"    // args: whose draft, its title
 	MsgShareExposesCode           MessageCode = "ShareExposesCode" // what sharing an app that runs any code hands its viewers
 	MsgShareExposesApp            MessageCode = "ShareExposesApp"  // ... an app that runs its own code
 	MsgShareExposesSite           MessageCode = "ShareExposesSite" // ... a static site
@@ -723,6 +730,13 @@ var messages = map[MessageCode]string{
 	MsgEditingTooLarge:            "The app's folder is too large for Tapas to keep: at most 10 MB a file, 100 MB and 5000 files in all. Move data out of it first.",
 	MsgEditingEmpty:               "The app's folder holds no files to keep.",
 	MsgEditingNoHomeAccess:        "Your home folder cannot be read right now. Try again in a moment.",
+	MsgDraftNotFound:              "No such draft of this app.",
+	MsgDraftMoved:                 "The draft has changed since you looked at it. Look at it again, then publish.",
+	MsgDraftConflicts:             "%s and the live app both changed %s since the draft began, so publishing it would undo one of the two. Ask the draft's author to bring it up to date first: their chat will ask them which to keep.",
+	MsgNothingToPublish:           "This draft has nothing the live app does not have already.",
+	MsgVersionNotFound:            "No such version of this app.",
+	MsgRestoreNeedsOwner:          "Only the owner, or editors the owner lets publish, can bring back an earlier version.",
+	MsgActionPublish:              "Publish %s: %s",
 	MsgAccessPrivate:              "no one but you",
 	MsgAccessRestricted:           "chosen people and groups",
 	MsgAccessSignedIn:             "everyone who signs in",

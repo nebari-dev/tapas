@@ -58,6 +58,20 @@ Two people can work on two drafts at the same time; neither draft changes the ot
 
 People with their own Git tools can do the same with Git: the address is `/api/code/<owner>/<app>.git` on Tapas, signing in with a personal API token as the password. Drafts are branches named `drafts/<your name>/<draft>`. Nobody can push to the live version or to someone else's drafts; you, the owner, may remove anyone's draft. A push refuses a file over 10 MB, links and submodules. Platform admins do not read the code of an app they do not edit.
 
+## Publish a draft
+
+**Publish** puts a draft live: the live app becomes the draft's version and restarts on it.
+
+- **You (the owner)** publish any draft. Turn on **Editors can publish** to let every editor publish theirs and each other's.
+- Without that, an editor's **Publish** goes to your **Approvals** as one line, for example "Publish Bob's draft: Add a priority column". Approving it publishes the draft as you.
+- What is published is what the publisher saw: if the draft changed since, the publish is refused and they look again.
+- If the draft and the live app both changed the same file since the draft began, the publish is refused and nothing is overwritten. The draft shows which files. Ask the draft's author to bring it up to date: their chat asks them, in plain words, which version to keep.
+- Only a person publishes, in the browser or with a personal token. No app's own token can, not even a coding agent you trust.
+
+## History and Restore
+
+The app's history reads like a document's: each version, who made it live, whose draft it was, and when (`GET /api/workspaces/<app>/versions`). **Restore this version** brings an earlier version's files back as a new version on top, and restarts the app; nothing of the history goes. You restore, or an editor you let publish.
+
 ## What editors never get
 
 - **Your home folder and shared folders.** While others can edit an app, it runs without them: it gets an empty folder at the home path, so nothing an editor wrote ever sees your files. Letting the first person edit restarts the app.

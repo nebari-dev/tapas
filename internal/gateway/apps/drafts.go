@@ -27,6 +27,9 @@ type AppDraftView struct {
 	Number    int32          `json:"number"`
 	UpdatedAt time.Time      `json:"updatedAt"`
 	Preview   *ChangePreview `json:"preview,omitempty"`
+	// Conflicts are the files the draft and the live app both changed since
+	// the draft began: while any, it cannot be published.
+	Conflicts []string `json:"conflicts"`
 }
 
 // ChangePreview is the preview app of a draft: its owner (the draft's
@@ -105,7 +108,10 @@ func (s *sharing) drafts(ctx context.Context, app *model.App) ([]AppDraftView, e
 		if err != nil {
 			return nil, err
 		}
-		v := AppDraftView{Name: d.Name, Author: author, Head: d.Head, Number: d.Number}
+		v := AppDraftView{Name: d.Name, Author: author, Head: d.Head, Number: d.Number, Conflicts: []string{}}
+		if conflicts, err := r.Conflicts("drafts/" + d.Author + "/" + d.Name); err == nil && conflicts != nil {
+			v.Conflicts = conflicts
+		}
 		if c, err := r.Commit(d.Head); err == nil {
 			v.Title, v.UpdatedAt = firstLine(c.Message), c.When
 		}
