@@ -122,6 +122,22 @@ const (
 	MsgShareTooOpen               MessageCode = "ShareTooOpen"       // arg: highest allowed level in plain words
 	MsgShareTargetUnknown         MessageCode = "ShareTargetUnknown" // arg: the name that matched nobody
 	MsgShareNeedsAppsHost         MessageCode = "ShareNeedsAppsHost"
+	MsgEditorsOnly                MessageCode = "EditorsOnly"
+	MsgEditorsOwnerOnly           MessageCode = "EditorsOwnerOnly"
+	MsgPublishNeedsOwner          MessageCode = "PublishNeedsOwner"
+	MsgEditingOff                 MessageCode = "EditingOff"
+	MsgEditingNeedsTapasCode      MessageCode = "EditingNeedsTapasCode"
+	MsgEditingTemplate            MessageCode = "EditingTemplate"
+	MsgEditingAPIAccess           MessageCode = "EditingAPIAccess"
+	MsgEditingModelAccess         MessageCode = "EditingModelAccess"
+	MsgEditorIsOwner              MessageCode = "EditorIsOwner"
+	MsgEditorsAddOwner            MessageCode = "EditorsAddOwner"
+	MsgEditorsTooMany             MessageCode = "EditorsTooMany" // arg: the most allowed
+	MsgEditorsPublishRisk         MessageCode = "EditorsPublishRisk"
+	MsgEditorsNoHome              MessageCode = "EditorsNoHome"
+	MsgEditingNebi                MessageCode = "EditingNebi"
+	MsgEditingOwnOrigin           MessageCode = "EditingOwnOrigin"
+	MsgEditedNeedsAppsHost        MessageCode = "EditedNeedsAppsHost"
 	MsgShareExposesCode           MessageCode = "ShareExposesCode" // what sharing an app that runs any code hands its viewers
 	MsgShareExposesApp            MessageCode = "ShareExposesApp"  // ... an app that runs its own code
 	MsgShareExposesSite           MessageCode = "ShareExposesSite" // ... a static site
@@ -679,6 +695,22 @@ var messages = map[MessageCode]string{
 	MsgShareTargetUnknown:         "Nobody is called %q. Check the spelling.",
 	MsgTicketExpired:              "That link expired. Open the app again.",
 	MsgShareNeedsAppsHost:         "Sharing needs apps served on a separate host from this page, so a shared app cannot act as you here. Ask an admin to set one up.",
+	MsgEditorsOnly:                "Only the app's owner and the people who can edit it can change it.",
+	MsgEditorsOwnerOnly:           "Only the owner can change who can edit an app.",
+	MsgPublishNeedsOwner:          "The owner publishes changes to this app. Your request to publish waits for them.",
+	MsgEditingOff:                 "Editing apps together is not turned on for this platform.",
+	MsgEditingNeedsTapasCode:      "To share this app for editing, its files must first move into Tapas, where everyone's changes are kept as drafts and versions.",
+	MsgEditingTemplate:            "Apps of this kind cannot be shared for editing: whoever opens them could run anything as you.",
+	MsgEditingAPIAccess:           "An app others can edit cannot use the Tapas API as you: their changes would act as you. Set API access to None first.",
+	MsgEditingModelAccess:         "An app others can edit cannot use AI models as you: their changes would spend as you. Turn model access off first.",
+	MsgEditorIsOwner:              "You own this app; you already can edit it.",
+	MsgEditorsAddOwner:            "Only the owner lets people edit the app or lets editors publish.",
+	MsgEditorsTooMany:             "At most %d people can edit one app.",
+	MsgEditorsPublishRisk:         "A published change runs as this app, with its secrets. Letting editors publish lets their changes reach those secrets without you looking at them first.",
+	MsgEditorsNoHome:              "While others can edit an app, it runs without your home folder and shared folders: their changes never see your files.",
+	MsgEditingNebi:                "Apps of this kind sign in to Nebi as you, which other people's changes would use, so they cannot be shared for editing.",
+	MsgEditingOwnOrigin:           "Editing together needs every app served at an address of its own (subdomains): elsewhere a change could act as whoever opens the app. Ask an admin to set one up.",
+	MsgEditedNeedsAppsHost:        "Other people can edit this app, so it opens only where every app has an address of its own: here it could act as you. Ask an admin to serve apps on subdomains.",
 	MsgAccessPrivate:              "no one but you",
 	MsgAccessRestricted:           "chosen people and groups",
 	MsgAccessSignedIn:             "everyone who signs in",

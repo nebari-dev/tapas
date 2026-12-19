@@ -427,6 +427,10 @@ source:
       # hourly request limit); the chart does not mount it. Use a token with
       # public-repo read access only. Empty means anonymous.
       tokenFile: ""
+  # Editing together: owners share apps as "can edit", and editors change
+  # them in drafts Tapas keeps. Off until enabled.
+  collaboration:
+    enabled: false
 
 # What Tapas tells about itself.
 telemetry:

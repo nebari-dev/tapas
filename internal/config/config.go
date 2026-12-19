@@ -924,6 +924,16 @@ type SourceCfg struct {
 	GitConfig string `json:"gitConfig,omitempty"`
 	// Previews configures one preview app per open pull request.
 	Previews PreviewsCfg `json:"previews"`
+	// Editing lets owners share apps for editing ("can edit"); off by
+	// default.
+	Editing EditingCfg `json:"collaboration"`
+}
+
+// EditingCfg configures editors on apps (source.collaboration).
+// While Enabled is false nobody can add an editor; ones added before
+// keep their role until the owner takes them away.
+type EditingCfg struct {
+	Enabled bool `json:"enabled"`
 }
 
 // Defaults and limits of source.previews.
