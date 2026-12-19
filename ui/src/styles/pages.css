@@ -1143,6 +1143,8 @@ form[aria-label="Chat models"]{display:grid;gap:16px}
 .act-list{list-style:none;margin:0;padding:0}
 .act-row{display:grid;grid-template-columns:72px minmax(0,1fr) auto;gap:4px 16px;align-items:start;padding:14px 0;border-top:1px solid var(--border)}
 .act-list>.act-row:first-child{border-top:0}
+/* In search results the time carries its day too. */
+.act-row[data-day]{grid-template-columns:148px minmax(0,1fr) auto}
 .act-time{font-size:var(--fs-xs);line-height:22px;color:var(--text-3);font-variant-numeric:tabular-nums}
 .act-main{display:flex;flex-direction:column;gap:2px;min-width:0}
 .act-title{font-size:var(--fs-heading);line-height:22px;font-weight:600;color:var(--text);text-decoration:none;overflow-wrap:anywhere}

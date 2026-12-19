@@ -6,13 +6,13 @@ import { me, plan } from '../../test/fixtures'
 
 const hoursAgo = (h: number) => new Date(Date.now() - h * 3_600_000).toISOString()
 
-function api() {
+function api(pending: unknown[] = []) {
   mockApi({
     'GET /api/me': { body: me },
     'GET /api/plans': (call) => ({
       body: call.path.includes('state=decided')
           ? [plan({ id: 'd1', state: 'rejected', createdAt: hoursAgo(3), decidedAt: hoursAgo(2), requestedBy: { person: 'bo', personName: 'Bo Diaz' } })]
-          : [],
+          : pending,
     }),
     'GET /api/workspaces': { body: { items: [] } },
     'GET /api/jobs': { body: { items: [{ name: 'brief', displayName: 'Daily brief', engine: 'workflow', source: '', template: 'workflow', phase: 'Ready', nextRuns: [], recent: [] }] } },
@@ -39,7 +39,7 @@ describe('Activity', () => {
     expect(within(feed).getByText('Asked by Bo Diaz.')).toBeTruthy()
     expect(within(feed).getByRole('heading', { level: 3, name: 'Today' })).toBeTruthy()
 
-    await userEvent.click(within(feed).getByRole('radio', { name: 'Shared' }))
+    await userEvent.click(screen.getByRole('radio', { name: 'Shared' }))
     expect(titles()).toEqual(['Deal tracker'])
     expect(location()).toContain('show=shared')
   })
@@ -50,5 +50,40 @@ describe('Activity', () => {
     const feed = await screen.findByRole('region', { name: 'Last 30 days' })
     await within(feed).findByText(/^Declined:/)
     expect(within(feed).queryByText('Daily brief')).toBeNull()
+  })
+
+  it('keeps approvals that wait on the person at the top whatever the filter', async () => {
+    api([plan({ id: 'p9', createdAt: hoursAgo(1) })])
+    renderApp('/activity?show=shared')
+    const waiting = await screen.findByRole('region', { name: 'Waiting on you' })
+    expect(await within(waiting).findByRole('article')).toBeTruthy()
+    const regions = screen.getAllByRole('region').map((r) => r.getAttribute('aria-labelledby') && r.querySelector('h2')?.textContent)
+    expect(regions.indexOf('Waiting on you')).toBeLessThan(regions.indexOf('Last 30 days'))
+  })
+
+  it('searches what waits and what happened, in two groups with counts, as Apps does', async () => {
+    api([plan({ id: 'p9', createdAt: hoursAgo(1) })])
+    renderApp('/activity')
+    await screen.findByText('Daily brief')
+    await userEvent.type(screen.getByRole('searchbox', { name: 'Search activity' }), 'sales')
+    // The pending plan restarts sales-app and the decided one did too; the run and the shared app do not match.
+    expect(screen.getByText('2 items match “sales”', { selector: '[role=status]' })).toBeTruthy()
+    const groups = screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent)
+    expect(groups).toEqual(expect.arrayContaining(['Waiting on you1', 'Last 30 days1']))
+    expect(screen.queryByText('Daily brief')).toBeNull()
+
+    await userEvent.clear(screen.getByRole('searchbox', { name: 'Search activity' }))
+    await userEvent.type(screen.getByRole('searchbox', { name: 'Search activity' }), 'nothing like it')
+    expect(screen.getByRole('heading', { name: 'Nothing for “nothing like it” in the last 30 days' })).toBeTruthy()
+    expect(screen.getByRole('link', { name: 'See your workflows' }).getAttribute('href')).toBe('/jobs')
+  })
+
+  it('finds people and agent words in the feed', async () => {
+    api()
+    renderApp('/activity')
+    await screen.findByText('Daily brief')
+    await userEvent.type(screen.getByRole('searchbox', { name: 'Search activity' }), 'ana')
+    expect(screen.getByText('Deal tracker')).toBeTruthy()
+    expect(screen.queryByText('Daily brief')).toBeNull()
   })
 })
