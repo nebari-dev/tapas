@@ -6,7 +6,7 @@ import { me, plan } from '../../test/fixtures'
 
 const hoursAgo = (h: number) => new Date(Date.now() - h * 3_600_000).toISOString()
 
-function api(pending: unknown[] = []) {
+function api(pending: unknown[] = [], more: Record<string, unknown> = {}) {
   mockApi({
     'GET /api/me': { body: me },
     'GET /api/plans': (call) => ({
@@ -24,7 +24,8 @@ function api(pending: unknown[] = []) {
     'GET /api/shared': {
       body: { items: [{ name: 'deals', displayName: 'Deal tracker', kind: 'streamlit', template: 'streamlit', phase: 'Stopped', url: '/u/ana/deals/', owner: { id: 'ana', displayName: 'Ana Lima' }, via: 'user', createdAt: hoursAgo(50) }] },
     },
-  })
+    ...more,
+  } as Parameters<typeof mockApi>[0])
 }
 
 describe('Activity', () => {
@@ -78,12 +79,40 @@ describe('Activity', () => {
     expect(screen.getByRole('link', { name: 'See your workflows' }).getAttribute('href')).toBe('/jobs')
   })
 
-  it('finds people and agent words in the feed', async () => {
+  it('finds the people an update is about', async () => {
     api()
     renderApp('/activity')
     await screen.findByText('Daily brief')
     await userEvent.type(screen.getByRole('searchbox', { name: 'Search activity' }), 'ana')
     expect(screen.getByText('Deal tracker')).toBeTruthy()
     expect(screen.queryByText('Daily brief')).toBeNull()
+  })
+
+  it('says when part of the activity could not be read, and shows the rest', async () => {
+    api([], { 'GET /api/shared': { status: 403, body: { title: 'Not allowed' } } })
+    renderApp('/activity')
+    const feed = await screen.findByRole('region', { name: 'Last 30 days' })
+    expect(await within(feed).findByText('Daily brief')).toBeTruthy()
+    expect(within(feed).getByText(/^Some activity could not be read/)).toBeTruthy()
+    expect(within(feed).queryByText('Nothing happened in the last 30 days.')).toBeNull()
+  })
+
+  it("says when a workflow's older runs are no longer kept", async () => {
+    api([], {
+      'GET /api/job-runs': {
+        body: { items: [{ job: 'brief', moreScheduled: false, scheduled: [], runsFrom: hoursAgo(5), runs: [{ id: 'r1', trigger: 'schedule', outcome: 'Succeeded', finishTime: hoursAgo(1), outputs: ['a.html'] }] }] },
+      },
+    })
+    renderApp('/activity')
+    const feed = await screen.findByRole('region', { name: 'Last 30 days' })
+    expect(await within(feed).findByText('Older runs of Daily brief are no longer kept: a workflow keeps only its newest runs.')).toBeTruthy()
+  })
+
+  it('does not make each day a landmark', async () => {
+    api()
+    renderApp('/activity')
+    const feed = await screen.findByRole('region', { name: 'Last 30 days' })
+    await within(feed).findByText('Daily brief')
+    expect(screen.queryByRole('region', { name: 'Today' })).toBeNull()
   })
 })

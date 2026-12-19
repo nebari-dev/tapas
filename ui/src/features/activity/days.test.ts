@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { Update } from '../home/news'
 import { byDay, dayLabel } from './days'
-import { weeks } from './queries'
+import { prunedJobs, weeks } from './queries'
 
 // Saturday, December 19, 2026, at noon.
 const NOW = new Date(2026, 11, 19, 12)
@@ -36,5 +36,20 @@ describe('weeks', () => {
     expect(got[0].to).toBe('2026-12-19T12:00:00.000Z')
     expect(got[got.length - 1].from).toBe('2026-11-19T12:00:00.000Z')
     for (const r of got) expect(Date.parse(r.to) - Date.parse(r.from)).toBeLessThanOrEqual(7 * 86400_000)
+  })
+
+  it('rounds now down to the minute, so visits within it ask for the same ranges', () => {
+    const a = weeks(Date.parse('2026-12-19T12:00:05Z'), 30 * 86400_000)
+    const b = weeks(Date.parse('2026-12-19T12:00:55Z'), 30 * 86400_000)
+    expect(a).toEqual(b)
+    expect(a[0].to).toBe('2026-12-19T12:00:00.000Z')
+  })
+})
+
+describe('prunedJobs', () => {
+  it('names the jobs whose kept runs start inside the span, each once', () => {
+    const now = Date.parse('2026-12-19T12:00:00Z')
+    const r = (job: string, runsFrom?: string) => ({ job, runsFrom, runs: [], scheduled: [], moreScheduled: false })
+    expect(prunedJobs([r('hourly', '2026-12-18T10:00:00Z'), r('hourly', '2026-12-18T10:00:00Z'), r('weekly'), r('old', '2026-10-01T00:00:00Z')], now, 30 * 86400_000)).toEqual(['hourly'])
   })
 })

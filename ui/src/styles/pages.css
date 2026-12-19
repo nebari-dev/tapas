@@ -1137,7 +1137,6 @@ form[aria-label="Chat models"]{display:grid;gap:16px}
 .update-kind{font-size:var(--fs-3xs);line-height:16px;text-transform:uppercase;color:var(--text-2)}
 /* Activity: the feed, by day. Each row is a time, the title over a line or two of what happened, and the marks of where it came from. */
 .act-sec{max-width:1016px}
-.act-head{justify-content:space-between;align-items:center}
 .act-days{display:flex;flex-direction:column;gap:28px}
 .act-day-h{margin:0 0 4px;font-size:var(--fs-3xs);line-height:16px;font-weight:600;text-transform:uppercase;letter-spacing:.04em;color:var(--text-2)}
 .act-list{list-style:none;margin:0;padding:0}
@@ -1153,7 +1152,7 @@ form[aria-label="Chat models"]{display:grid;gap:16px}
 .act-row[data-failed] .act-body{color:var(--err)}
 .act-foot{display:flex;align-items:center;gap:8px;padding-top:2px}
 @media (max-width:720px){
-  .act-row{grid-template-columns:minmax(0,1fr)}
+  .act-row,.act-row[data-day]{grid-template-columns:minmax(0,1fr)}
   .act-foot{padding-top:6px}
 }
 .home-sec-head{display:flex;align-items:center;justify-content:space-between;gap:16px}

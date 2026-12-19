@@ -44,6 +44,21 @@ describe('runUpdates', () => {
   })
 })
 
+describe('runUpdates outcomes', () => {
+  it('counts a run that timed out, was lost or missed as failed, and says skipped or canceled plainly', () => {
+    const ended = (name: string, outcome: string) => job(name, daysAgo(1), { lastRun: { id: 'r1', trigger: 'schedule', outcome, finishTime: daysAgo(1), outputs: [] } })
+    const got = runUpdates([ended('t', 'TimedOut'), ended('l', 'Lost'), ended('m', 'Missed'), ended('s', 'Skipped'), ended('c', 'Cancelled'), ended('ok', 'Succeeded')], NOW)
+    expect(got.map((u) => [u.job, u.failed, u.succeeded, u.body])).toEqual([
+      ['t', true, false, 'The run took too long and was stopped.'],
+      ['l', true, false, 'The run was lost before it finished.'],
+      ['m', true, false, 'The run did not start in time.'],
+      ['s', false, false, 'Skipped.'],
+      ['c', false, false, 'Canceled.'],
+      ['ok', false, true, 'Finished.'],
+    ])
+  })
+})
+
 describe('sharedUpdates', () => {
   it('lists apps shared with the person this week, with the owner, and leaves out apps open to everyone', () => {
     const got = sharedUpdates(

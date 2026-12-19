@@ -24,13 +24,13 @@ export function UpdateTitle({ item, className }: { item: Update; className: stri
 /** A workflow run's agent's last words, in place of the run's own line once read. */
 function RunWords({ item, className }: { item: Update; className: string }) {
   const agent = useRunAgent(item.job ?? '', item.run ?? '', false)
-  const said = item.failed ? '' : agentSaid(agent.data ?? [])
+  const said = agentSaid(agent.data ?? [])
   return <p className={className}>{said || item.body}</p>
 }
 
 /** The update's words. A finished run's are its agent's last reply when `read`, so a long list asks for only the first few. */
 export function UpdateBody({ item, className, read = true }: { item: Update; className: string; read?: boolean }) {
-  if (item.kind === 'run' && read && !item.failed) return <RunWords item={item} className={className} />
+  if (item.kind === 'run' && read && item.succeeded) return <RunWords item={item} className={className} />
   return <p className={className}>{item.body}</p>
 }
 

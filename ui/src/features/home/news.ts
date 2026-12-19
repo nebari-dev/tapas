@@ -5,6 +5,7 @@
 // agent's own; nothing here writes a summary.
 import type { JobRuns, JobView, Plan, RunMessage, RunView, SharedApp, Workspace } from '../../api'
 import { problemStep } from '../apps/status'
+import { isFailedOutcome } from '../jobs/format'
 import { agentOf, askedLine, askerName, describe, failed as failedText } from '../approvals/copy'
 
 /** How far back a finished run or a newly shared app still counts as new on Home. */
@@ -38,6 +39,8 @@ export interface Update {
   /** The short names of the connectors it uses, for an approval of a job's calls. */
   slugs?: string[]
   failed?: boolean
+  /** A workflow run that succeeded: only its agent's words replace its line. */
+  succeeded?: boolean
 }
 
 const time = (iso: string | undefined): number => {
@@ -47,23 +50,40 @@ const time = (iso: string | undefined): number => {
 
 const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`
 
-/** One finished run of a job as an update; none for a run still going. */
+/** What a run that did not succeed says, by its outcome, when the platform gave no reason. */
+const OUTCOME_WORDS: Record<string, string> = {
+  Failed: 'The run failed.',
+  TimedOut: 'The run took too long and was stopped.',
+  Lost: 'The run was lost before it finished.',
+  Missed: 'The run did not start in time.',
+  Skipped: 'Skipped.',
+  Cancelled: 'Canceled.',
+}
+
+/** One ended run of a job as an update; none for a run still going. Only a run that succeeded shows its agent's words. */
 function runUpdate(job: Pick<JobView, 'name' | 'displayName'>, run: RunView, problem?: string): Update[] {
   const at = time(run.finishTime)
   if (!at) return []
-  const failed = !!problem || run.outcome === 'Failed'
+  const failed = !!problem || isFailedOutcome(run.outcome)
+  const succeeded = !failed && run.outcome === 'Succeeded'
   const files = run.outputs?.length ?? 0
+  const body = succeeded
+    ? files > 0
+      ? `Finished with ${plural(files, 'file')}.`
+      : 'Finished.'
+    : (problem ?? run.title ?? OUTCOME_WORDS[run.outcome] ?? 'The run ended.')
   return [
     {
       key: `run:${job.name}:${run.id}`,
       kind: 'run',
       at,
       title: job.displayName || job.name,
-      body: failed ? (problem ?? run.title ?? 'The run failed.') : files > 0 ? `Finished with ${plural(files, 'file')}.` : 'Finished.',
+      body,
       to: `/jobs/${encodeURIComponent(job.name)}/runs/${encodeURIComponent(run.id)}`,
       job: job.name,
       run: run.id,
       failed,
+      succeeded,
     },
   ]
 }

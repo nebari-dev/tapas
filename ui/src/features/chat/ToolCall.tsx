@@ -370,7 +370,7 @@ function Approval({ id, plan, gone, onDecided }: { id: string; plan: ReturnType<
     if (gone) return null
     return (
       <Banner tone="warn" title="This change waits for your approval">
-        {problemText(plan.error)} <Link to={`/approvals/${id}`}>Open it in Approvals</Link>
+        {problemText(plan.error)} <Link to={`/approvals/${id}`}>Open the approval</Link>
       </Banner>
     )
   }

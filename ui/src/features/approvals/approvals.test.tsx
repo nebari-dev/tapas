@@ -289,7 +289,7 @@ describe('One request', () => {
     expect(within(card).queryByText(/min left|Expired/)).toBeNull()
     expect(within(card).getByRole('button', { name: 'Give access' })).toBeTruthy()
     expect(within(card).getByRole('button', { name: 'Details' })).toBeTruthy()
-    expect(screen.getByRole('link', { name: 'See all approvals (2)' })).toBeTruthy()
+    expect(screen.getByRole('link', { name: 'See everything waiting on you (2)' })).toBeTruthy()
   })
 
   it('says so when the request is already decided', async () => {

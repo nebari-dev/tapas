@@ -6,7 +6,7 @@
 // on Apps and Workflows. The filter narrows the feed only: what waits on the
 // person always stays first. While there is a search, the page shows its hits
 // in two groups, with a count, in place of the sections.
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Link, useSearchParams } from 'react-router'
 import type { AttentionEntry } from '..'
 import { Card } from '../../components/Card'
@@ -28,7 +28,7 @@ import { ACTIVITY_MS, decidedUpdates, historyRunUpdates, newest, sharedUpdates, 
 import { KIND_LABEL, UpdateBody, UpdateMarks, UpdateTitle } from '../home/UpdateParts'
 import { useJobs } from '../jobs/queries'
 import { byDay, clockOf, dayLabel } from './days'
-import { useRunHistory } from './queries'
+import { prunedJobs, useRunHistory } from './queries'
 
 type Show = 'all' | 'run' | 'approval' | 'shared'
 
@@ -45,15 +45,16 @@ const SHOWN_FAILED = 3
 /** How many runs in the feed show their agent's words: each is one more read. */
 const READ_RUNS = 10
 
-/** The failed apps and workflows, the first few and a fold for the rest. */
-function Failed({ items }: { items: AttentionEntry[] }) {
+/** The failed apps and workflows, the first few and a fold for the rest; all of them when fold is off (search hits). */
+function Failed({ items, fold = true }: { items: AttentionEntry[]; fold?: boolean }) {
   if (items.length === 0) return null
+  const first = fold ? items.slice(0, SHOWN_FAILED) : items
   return (
     <Card className="attn">
-      {items.slice(0, SHOWN_FAILED).map((a) => (
+      {first.map((a) => (
         <AttentionItem key={a.key} item={a} />
       ))}
-      {items.length > SHOWN_FAILED && (
+      {fold && items.length > SHOWN_FAILED && (
         <div className="attn-more">
           <More closed={`Show ${count(items.length - SHOWN_FAILED, 'more item')}`} open={`Hide ${count(items.length - SHOWN_FAILED, 'item')}`}>
             {items.slice(SHOWN_FAILED).map((a) => (
@@ -88,9 +89,18 @@ function Waiting({ inbox, attention, toast }: { inbox: Inbox; attention: Attenti
   )
 }
 
-/** The feed, newest first, or undefined while any of its lists loads. */
-function useFeed(now: number): Update[] | undefined {
-  const runs = useRunHistory(now, ACTIVITY_MS)
+interface FeedState {
+  /** Newest first; undefined while any of its lists loads. */
+  items?: Update[]
+  /** The first list that could not be read: the feed shows the rest and says so. */
+  error?: unknown
+  /** Workflows whose older runs in the span are no longer kept, by name. */
+  pruned: string[]
+}
+
+/** The feed: what happened in the last 30 days, and what of it could not be read. */
+function useFeed(now: number): FeedState {
+  const history = useRunHistory(now, ACTIVITY_MS)
   const jobs = useJobs()
   const shared = useShared()
   const decided = useDecidedPlans()
@@ -98,8 +108,31 @@ function useFeed(now: number): Update[] | undefined {
   const jobList = ready(jobs, [])
   const sharedList = ready(shared, { items: [] })
   const decidedList = ready(decided, [])
-  if (!runs || !jobList || !sharedList || !decidedList) return undefined
-  return newest(historyRunUpdates(runs, jobList), sharedUpdates(sharedList.items ?? [], now, ACTIVITY_MS), decidedUpdates(decidedList))
+  const error = [jobs, shared, decided].find((q) => q.isError)?.error ?? history?.error
+  if (!history || !jobList || !sharedList || !decidedList) return { error, pruned: [] }
+  const name = (job: string) => jobList.find((j) => j.name === job)?.displayName || job
+  return {
+    items: newest(historyRunUpdates(history.runs, jobList), sharedUpdates(sharedList.items ?? [], now, ACTIVITY_MS), decidedUpdates(decidedList)),
+    error,
+    pruned: prunedJobs(history.runs, now, ACTIVITY_MS).map(name),
+  }
+}
+
+/** "Older runs of A, B and 2 more are no longer kept." */
+function prunedNote(names: string[]): string {
+  const shown = names.length > 3 ? [...names.slice(0, 2), `${names.length - 2} more`] : names
+  const list = shown.length < 2 ? shown[0] : `${shown.slice(0, -1).join(', ')} and ${shown[shown.length - 1]}`
+  return `Older runs of ${list} are no longer kept: a workflow keeps only its newest runs.`
+}
+
+/** What the feed could not show: a list it could not read, and runs no longer kept. */
+function FeedNotes({ feed }: { feed: FeedState }) {
+  return (
+    <>
+      {feed.error !== undefined && <p className="errmsg">Some activity could not be read, so this list may be missing items: {problemText(feed.error)}</p>}
+      {feed.pruned.length > 0 && <p className="muted small">{prunedNote(feed.pruned)}</p>}
+    </>
+  )
 }
 
 /** One thing that happened: its time (with its day, in search results), what it is, and where it came from. */
@@ -124,7 +157,7 @@ function FeedRow({ item, read, now }: { item: Update; read: boolean; now?: Date 
 const readSet = (items: Update[]) => new Set(items.filter((u) => u.kind === 'run').slice(0, READ_RUNS).map((u) => u.key))
 
 /** The last 30 days by day, newest first. */
-function Feed({ shown, show, now }: { shown: Update[] | undefined; show: Show; now: Date }) {
+function Feed({ shown, show, now, feed }: { shown: Update[] | undefined; show: Show; now: Date; feed: FeedState }) {
   const read = readSet(shown ?? [])
   return (
     <section className="section quiet act-sec" aria-labelledby="feed-h">
@@ -133,6 +166,7 @@ function Feed({ shown, show, now }: { shown: Update[] | undefined; show: Show; n
           Last 30 days
         </PartTitle>
       </div>
+      <FeedNotes feed={feed} />
       {!shown && (
         <p className="muted" role="status">
           Loading activity
@@ -142,14 +176,14 @@ function Feed({ shown, show, now }: { shown: Update[] | undefined; show: Show; n
       {shown && shown.length > 0 && (
         <div className="act-days">
           {byDay(shown, now).map((g) => (
-            <section key={g.day} className="act-day" aria-label={g.day}>
+            <div key={g.day} className="act-day">
               <h3 className="act-day-h">{g.day}</h3>
               <ul className="act-list">
                 {g.items.map((item) => (
                   <FeedRow key={item.key} item={item} read={read.has(item.key)} />
                 ))}
               </ul>
-            </section>
+            </div>
           ))}
         </div>
       )}
@@ -159,18 +193,30 @@ function Feed({ shown, show, now }: { shown: Update[] | undefined; show: Show; n
 
 type Inbox = ReturnType<typeof useInbox>
 
+/** How often an open page moves its time on, so new runs come in and Today stays today. */
+const TICK_MS = 5 * 60_000
+
+/** The page's time: the run history is asked for the 30 days before it. */
+function usePageTime(): Date {
+  const [now, setNow] = useState(() => new Date())
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(new Date()), TICK_MS)
+    return () => window.clearInterval(timer)
+  }, [])
+  return now
+}
+
 export function Activity() {
   const inbox = useInbox()
   const { plans, waiting, onDecided } = inbox
   const attention = useAttention()
   const toast = useToast()
-  // The page's time, fixed when it opens: the run history is asked for the 30 days before it.
-  const [now] = useState(() => new Date())
+  const now = usePageTime()
   const [params, setParams] = useSearchParams()
   const show = (SHOWS.find((s) => s.value === params.get('show'))?.value ?? 'all') as Show
   const [query, setQuery] = useState('')
   const feed = useFeed(now.getTime())
-  const shown = feed?.filter((u) => show === 'all' || u.kind === show)
+  const shown = feed.items?.filter((u) => show === 'all' || u.kind === show)
   const choose = (v: Show) =>
     setParams(
       (p) => {
@@ -212,7 +258,7 @@ export function Activity() {
       {!asked ? (
         <>
           <Waiting inbox={inbox} attention={attention} toast={toast.show} />
-          <Feed shown={shown} show={show} now={now} />
+          <Feed shown={shown} show={show} now={now} feed={feed} />
         </>
       ) : hits === 0 && shown ? (
         <div className="wf-empty none">
@@ -229,13 +275,14 @@ export function Activity() {
         </div>
       ) : (
         <div className="wf-groups act-sec">
+          <FeedNotes feed={feed} />
           {waitingHits > 0 && (
             <CardGroup title="Waiting on you" count={waitingHits}>
               <div className="rq-stack">
                 {planHits.map((p) => (
                   <ApprovalCard key={p.id} plan={p} onDecided={onDecided} toast={toast.show} />
                 ))}
-                <Failed items={failedHits} />
+                <Failed items={failedHits} fold={false} />
               </div>
             </CardGroup>
           )}
