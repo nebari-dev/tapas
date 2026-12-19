@@ -163,6 +163,9 @@ type Config struct {
 	// PreviewsEnabled says the platform lets apps from a GitHub repository
 	// turn on previews (the app view reports it as previewsAvailable).
 	PreviewsEnabled bool
+	// Editing is source.editing.enabled: owners may add
+	// editors to apps from a GitHub repository.
+	Editing bool
 	// Thumbnails lets an app's owner give its card a picture
 	// (config thumbnails.enabled). Off, the picture routes are not served and
 	// app views carry no thumbnail.
@@ -440,7 +443,7 @@ func NewServer(cfg Config) *Server {
 		Logs: cfg.Executor, NetworkPolicy: cfg.NetworkPolicy, Images: cfg.ContainerImages, Tokens: cfg.Tokens,
 		IdleStop: cfg.IdleStop, Diagnose: cfg.Diagnose, Environments: envs,
 		NebiTokens: cfg.NebiTokens, IDToken: a.IDToken,
-		PreviewsEnabled: cfg.PreviewsEnabled, Thumbnails: cfg.Thumbnails, PreviewsMaxPerApp: cfg.PreviewsMaxPerApp,
+		PreviewsEnabled: cfg.PreviewsEnabled, Editing: cfg.Editing, Thumbnails: cfg.Thumbnails, PreviewsMaxPerApp: cfg.PreviewsMaxPerApp,
 		Now: now, URLs: cfg.URLs, CodeHosts: cfg.CodeHosts, Trust: trust, AppModels: cfg.AppModels,
 		Plans: cfg.Plans, AI: cfg.AI, AIFeatures: cfg.AIFeatures, AIIncludeOwners: cfg.AIIncludeOwners,
 		People: cfg.People, Sharing: cfg.Sharing, StaleAfter: cfg.StaleAfter,

@@ -27,6 +27,11 @@ const (
 // Source is the Git repository an app runs from. The app's File is then
 // relative to <clone>/<Path>.
 type Source struct {
+	// Managed is code Tapas keeps itself, in a repository of its own for
+	// the app: no address, token or branch is given for it, nobody but
+	// Tapas reaches it, and only such an app can be shared for editing.
+	// URL, Ref and Previews are then empty.
+	Managed bool `json:"managed,omitempty"`
 	// URL is an https address with a host and no credentials, query or fragment.
 	URL string `json:"url"`
 	// Ref is a branch, tag or commit; empty means the repository's default branch.
@@ -96,6 +101,13 @@ func (s PreviewSync) Bounded() PreviewSync {
 }
 
 func (s *Source) validate(v *validator, field string) {
+	if s.Managed {
+		if s.URL != "" || s.Ref != "" || s.Previews != nil || s.Fork {
+			v.add(field, "code Tapas keeps has no url, ref or previews")
+		}
+		validateRelative(v, field+".path", s.Path, MaxSourcePathLen)
+		return
+	}
 	urlOK := s.validateURL(v, field+".url")
 	v.maxLen(field+".ref", s.Ref, MaxSourceRefLength)
 	if s.Ref != "" {

@@ -1156,6 +1156,29 @@ export type Dropped = {
     refs: number;
 };
 
+export type EditorsInputBody = {
+    /**
+     * Let every editor publish a draft to the live app
+     */
+    editorsCanPublish: boolean;
+    /**
+     * Identity names of the editors: the whole list
+     */
+    users: Array<string> | null;
+};
+
+export type EditorsView = {
+    canAdd: boolean;
+    canManage: boolean;
+    canPublish: boolean;
+    editors: Array<Person> | null;
+    editorsCanPublish: boolean;
+    enabled: boolean;
+    noHome: string;
+    publishRisk: string;
+    refusal?: string;
+};
+
 export type Endpoints = {
     authorizeUrl?: string;
     revokeUrl?: string;
@@ -10732,6 +10755,106 @@ export type ExplainDiagnosisResponses = {
 };
 
 export type ExplainDiagnosisResponse = ExplainDiagnosisResponses[keyof ExplainDiagnosisResponses];
+
+export type GetEditorsData = {
+    body?: never;
+    path: {
+        name: string;
+    };
+    query?: {
+        /**
+         * Identity name of the app's owner; default the caller
+         */
+        owner?: string;
+    };
+    url: '/api/workspaces/{name}/editors';
+};
+
+export type GetEditorsErrors = {
+    /**
+     * Unauthorized
+     */
+    401: ErrorModel;
+    /**
+     * Forbidden
+     */
+    403: ErrorModel;
+    /**
+     * Not Found
+     */
+    404: ErrorModel;
+    /**
+     * Unprocessable Entity
+     */
+    422: ErrorModel;
+    /**
+     * Internal Server Error
+     */
+    500: ErrorModel;
+};
+
+export type GetEditorsError = GetEditorsErrors[keyof GetEditorsErrors];
+
+export type GetEditorsResponses = {
+    /**
+     * OK
+     */
+    200: EditorsView;
+};
+
+export type GetEditorsResponse = GetEditorsResponses[keyof GetEditorsResponses];
+
+export type SetEditorsData = {
+    body: EditorsInputBody;
+    path: {
+        name: string;
+    };
+    query?: {
+        /**
+         * Identity name of the app's owner; default the caller
+         */
+        owner?: string;
+    };
+    url: '/api/workspaces/{name}/editors';
+};
+
+export type SetEditorsErrors = {
+    /**
+     * Unauthorized
+     */
+    401: ErrorModel;
+    /**
+     * Forbidden
+     */
+    403: ErrorModel;
+    /**
+     * Not Found
+     */
+    404: ErrorModel;
+    /**
+     * Conflict
+     */
+    409: ErrorModel;
+    /**
+     * Unprocessable Entity
+     */
+    422: ErrorModel;
+    /**
+     * Internal Server Error
+     */
+    500: ErrorModel;
+};
+
+export type SetEditorsError = SetEditorsErrors[keyof SetEditorsErrors];
+
+export type SetEditorsResponses = {
+    /**
+     * OK
+     */
+    200: EditorsView;
+};
+
+export type SetEditorsResponse = SetEditorsResponses[keyof SetEditorsResponses];
 
 export type SetWorkspaceEnvData = {
     body: EnvBodyWritable;
