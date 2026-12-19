@@ -15,8 +15,6 @@ export interface NavEntry {
   icon: LucideIcon
   /** A hook: how many things wait there, shown as a count beside the label. */
   useCount?: () => number
-  /** Listed above Apps; the rest come after it. */
-  first?: boolean
 }
 
 /** One line of the Apps page's "Needs your attention", whichever feature it comes from. */

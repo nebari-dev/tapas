@@ -155,7 +155,7 @@ Global Flags:
 ## javo backup restore
 
 ```text
-Asks the controller to restore each person's home (or, with --all, every home) from the backup named by --snapshot. Watch it with javo backup status or on Settings, Data.
+Asks the controller to restore each person's home (or, with --all, every home) from the backup named by --snapshot. Watch it with javo backup status or on Admin, Backups.
 
 Usage:
   javo backup restore [person...] --snapshot <id|latest> [flags]
@@ -353,7 +353,7 @@ Global Flags:
 ## javo db restore
 
 ```text
-Replaces the SQLite database with <file>. Scale the server to 0 first: it refuses while any process has the database open. The database it replaces is kept as <database>.before-restore, without stored agent tokens: people sign in again for their agents to resume. If those tokens cannot be removed, the restore still finishes and the command fails with an error naming <database>.before-restore: delete that file, and do not run the restore again. Every restored app waits, held under the backup's file name, until a platform admin releases the restored apps under Settings, Data (or POST /api/admin/restores/{name}/release), so they do not all start at once. For Postgres use pg_restore (see the Backups page of the admin guide).
+Replaces the SQLite database with <file>. Scale the server to 0 first: it refuses while any process has the database open. The database it replaces is kept as <database>.before-restore, without stored agent tokens: people sign in again for their agents to resume. If those tokens cannot be removed, the restore still finishes and the command fails with an error naming <database>.before-restore: delete that file, and do not run the restore again. Every restored app waits, held under the backup's file name, until a platform admin releases the restored apps under Admin, Backups (or POST /api/admin/restores/{name}/release), so they do not all start at once. For Postgres use pg_restore (see the Backups page of the admin guide).
 
 Usage:
   javo db restore <file> [flags]

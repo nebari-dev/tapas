@@ -425,9 +425,10 @@ button.tree-twist:hover{background:var(--hover);color:var(--text)}
 @media (max-width:760px){.empty-state{grid-template-columns:minmax(0,1fr);justify-items:center;text-align:center}}
 
 /* Command palette. Spacing is on the 8px grid (4px only between keys of one shortcut). */
-.pal-overlay{position:fixed;inset:0;z-index:40;background:var(--scrim)}
+/* Over a dialog (50), since the palette opens from Settings too; under tooltips (60). */
+.pal-overlay{position:fixed;inset:0;z-index:55;background:var(--scrim)}
 /* The sheet's edge is a 1px ring (box-shadow) so the input's visually hidden label is not measured as text against a border. */
-.pal{position:fixed;z-index:41;top:12vh;left:50%;transform:translateX(-50%);width:min(640px,calc(100vw - 32px));display:flex;flex-direction:column;background:var(--surface);border-radius:var(--radius-xl);box-shadow:0 0 0 1px var(--border),var(--shadow-lg);overflow:hidden}
+.pal{position:fixed;z-index:56;top:12vh;left:50%;transform:translateX(-50%);width:min(640px,calc(100vw - 32px));display:flex;flex-direction:column;background:var(--surface);border-radius:var(--radius-xl);box-shadow:0 0 0 1px var(--border),var(--shadow-lg);overflow:hidden}
 .pal:focus{outline:none}
 .pal [cmdk-root]{display:flex;flex-direction:column;min-height:0}
 .pal-search{display:flex;align-items:center;gap:8px;height:56px;padding:0 16px;border-bottom:1px solid var(--border)}
@@ -622,8 +623,8 @@ button.tree-twist:hover{background:var(--hover);color:var(--text)}
 .rq .bar,.bnr .bar{display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding-top:4px}
 .rq .bar .grow{flex:1}
 /* The main button of a change that cannot be undone is filled red, as is its confirmation. */
-.rq .btn.danger,.bnr .btn.danger,.confirm .btn.danger{background:var(--err);border-color:var(--err);color:var(--on-ink);box-shadow:0 1px 0 var(--key-edge)}
-.rq .btn.danger svg,.bnr .btn.danger svg,.confirm .btn.danger svg{color:var(--on-ink)}
+.rq .btn.danger,.bnr .btn.danger,.confirm .btn.danger,.inline-confirm .btn.danger{background:var(--err);border-color:var(--err);color:var(--on-ink);box-shadow:0 1px 0 var(--key-edge)}
+.rq .btn.danger svg,.bnr .btn.danger svg,.confirm .btn.danger svg,.inline-confirm .btn.danger svg{color:var(--on-ink)}
 .det-btn{display:inline-flex;gap:6px;align-items:center;font:inherit;font-size:var(--fs-xs);font-weight:500;color:var(--text-2);background:none;border:0;padding:8px 4px;cursor:pointer;border-radius:var(--radius-sm)}
 .det-btn:hover{color:var(--text)}
 .det-btn svg{transition:transform var(--duration-base) var(--ease-emphasized)}

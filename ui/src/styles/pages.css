@@ -570,7 +570,6 @@ a.btn{text-decoration:none}
 .subnav a{flex:none;white-space:nowrap;padding:10px;color:var(--text-2);font-weight:500;border-bottom:2px solid transparent;text-decoration:none}
 .subnav a.active{color:var(--text);border-bottom-color:var(--text)}
 .subnav a:hover{color:var(--text)}
-.subnav-sep{flex:none;align-self:center;width:1px;height:20px;margin:0 4px;background:var(--border)}
 .atable-title{color:var(--text);font-weight:600;font-size:var(--fs-md)}
 .usage-controls{flex-wrap:wrap;gap:8px}
 .stat-row{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:8px}
@@ -944,7 +943,7 @@ form[aria-label="Chat models"]{display:grid;gap:16px}
 .chat-history [data-slot=dialog-close]{top:16px;right:16px}
 /* The page behind a dialog is dimmed as under Tapas's own overlays, not blurred. */
 [data-slot=dialog-overlay]{background:var(--scrim);backdrop-filter:none}
-/* Settings > Models: the provider's form, in a dialog wide enough for an API address. */
+/* Admin > Models: the provider's form, in a dialog wide enough for an API address. */
 .provider-head{align-items:center;justify-content:space-between;margin-bottom:8px}
 .provider-head .card-h{margin:0}
 /* Settings pages (features/settings/SettingsPage.tsx): one intro line with the page's actions, blocks 20px apart,
@@ -963,12 +962,46 @@ form[aria-label="Chat models"]{display:grid;gap:16px}
 .settings-page .policy-back{margin:0;align-self:flex-start}
 .settings-page .card-h{font-size:var(--fs-md);line-height:22px;font-weight:600}
 .card-sub{margin:-6px 0 16px}
+/* Settings: a dialog over the page, its entries listed at the left and the open one at the right (features/settings/SettingsDialog.tsx). */
+.settings-dialog{display:grid;grid-template-columns:264px minmax(0,1fr);gap:0;padding:0;width:min(1120px,calc(100vw - 32px));max-width:none;height:min(780px,calc(100dvh - 32px));
+  overflow:hidden;background:var(--surface);color:var(--text);box-shadow:var(--shadow-lg)}
+.settings-side{display:flex;flex-direction:column;gap:12px;min-height:0;padding:20px 12px;background:var(--bg);border-right:1px solid var(--border);overflow-y:auto}
+.settings-title{margin:0;padding:0 10px;font-family:var(--font-display);font-size:var(--fs-title);line-height:28px;font-weight:500;color:var(--display-text)}
+.settings-pane{display:flex;flex-direction:column;min-width:0;min-height:0}
+.settings-pane-head{display:flex;align-items:center;gap:8px;padding:20px 56px 0 28px}
+.settings-pane-title{font-size:var(--fs-title);line-height:28px;outline:none}
+.settings-pane-body{flex:1;min-height:0;overflow-y:auto;padding:12px 28px 28px}
+.settings-pane-body>.settings-page{margin-top:0}
+.settings-back{display:none}
+/* The pane is narrower than a page: a row's facts go under its name, so the name and the buttons keep their width. */
+.settings-pane-body .tok-row{grid-template-columns:minmax(0,1fr) auto}
+.settings-pane-body .tok-facts{grid-column:1/-1;grid-row:2;justify-content:start}
+.settings-pane-body .tok-act{grid-column:2;grid-row:1}
+.settings-dialog [data-slot=dialog-close]{top:16px;right:16px}
+/* A phone shows the list or the open entry, the whole screen each. */
+@media (max-width:760px){
+  .settings-dialog{grid-template-columns:minmax(0,1fr);width:100vw;height:100dvh;border-radius:0}
+  .settings-dialog.listing .settings-pane,.settings-dialog:not(.listing) .settings-side{display:none}
+  .settings-side{border-right:none;padding:16px 12px}
+  .settings-back{display:inline-grid}
+  .settings-pane-head{padding:16px 56px 0 12px}
+  .settings-pane-body{padding:12px 16px 24px}
+}
+/* A confirmation inside the row or card that asked (components/InlineConfirm.tsx): it spans the row. */
+.inline-confirm{grid-column:1/-1;display:flex;align-items:center;flex-wrap:wrap;gap:10px 16px;padding:12px 14px;border:1px solid var(--border-strong);border-radius:var(--radius-lg);background:var(--surface-2);text-align:left}
+.inline-confirm.danger{border-color:color-mix(in srgb,var(--err) 30%,transparent);background:var(--err-soft)}
+.inline-confirm-text{flex:1 1 260px;min-width:0;display:flex;flex-direction:column;gap:2px}
+.inline-confirm-act{gap:8px;margin-left:auto}
 .models-form{display:flex;flex-direction:column;gap:16px}
 .models-form .field{margin:0;max-width:640px}
 .provider-dialog{width:min(560px,calc(100vw - 32px));max-width:none;max-height:calc(100dvh - 32px);overflow-y:auto;padding:20px;gap:12px;
   background:var(--surface);color:var(--text);box-shadow:var(--shadow-lg)}
 .provider-dialog-title{font-size:var(--fs-lg);font-weight:600;margin:0;padding-right:48px}
 .provider-dialog [data-slot=dialog-close]{top:16px;right:16px}
+/* Admin, Connectors: the connector form, whose tools table needs more room than the provider form. */
+.connector-dialog{width:min(720px,calc(100vw - 32px));grid-template-columns:minmax(0,1fr)}
+.connector-dialog .tok-form{max-width:none}
+.connector-dialog .provider-dialog-title{margin-bottom:12px}
 .chat-history-note{display:grid;gap:12px;justify-items:start}
 .chat-history-list{list-style:none;margin:0;padding:0;display:grid;gap:2px}
 .chat-history-list a{display:grid;gap:2px;padding:10px 12px;border-radius:var(--radius-lg);color:var(--text)}
@@ -1142,7 +1175,7 @@ form[aria-label="Chat models"]{display:grid;gap:16px}
 @media (max-width:480px){.home-recent-grid{grid-template-columns:minmax(0,1fr)}}
 @media (prefers-reduced-motion:reduce){.home-tile-pic,.today-row{transition:none}}
 
-/* Settings > Policies: the connector policy rules, one rule's flow, and trying a call. */
+/* Admin > Policies: the connector policy rules, one rule's flow, and trying a call. */
 .policy-effect{display:inline-block;font-size:var(--fs-2xs);font-weight:600;line-height:1;padding:5px 9px;border-radius:var(--radius-full);white-space:nowrap;color:var(--text)}
 .policy-effect.deny{background:var(--err-soft)}
 .policy-effect.require_approval{background:var(--warn-soft)}

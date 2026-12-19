@@ -2,7 +2,7 @@ import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { location, mockApi, renderApp } from '../../test/api'
-import { allReady, containerTemplate, customTemplate, jobTemplate, me, staticTemplate, stepsAt, templateCategories, templates, ws } from '../../test/fixtures'
+import { adminMe, allReady, containerTemplate, customTemplate, jobTemplate, me, staticTemplate, stepsAt, templateCategories, templates, ws } from '../../test/fixtures'
 
 afterEach(() => vi.unstubAllGlobals())
 
@@ -141,7 +141,7 @@ describe('Palette', () => {
     let dialog = await search('settings')
     await waitFor(() => expect(within(dialog).getAllByRole('option')[0].textContent).toBe('Settings'))
     await userEvent.keyboard('{Enter}')
-    await waitFor(() => expect(location()).toBe('/settings/agent'))
+    await waitFor(() => expect(location()).toBe('/settings'))
     // Settings has asked the server already, so the answer is known.
     dialog = await search('api docs')
     expect(await within(dialog).findByText('No matches for “api docs”')).toBeTruthy()
@@ -156,6 +156,25 @@ describe('Palette', () => {
     dialog = await search('terminal')
     await userEvent.click(await within(within(dialog).getByRole('group', { name: 'Go to' })).findByRole('option', { name: 'Terminal' }))
     await waitFor(() => expect(location()).toBe('/terminal'))
+  })
+
+  it('finds each Settings entry by its own name, and the Admin tabs only for a platform admin', async () => {
+    api()
+    const first = renderApp('/templates')
+    let dialog = await search('secrets')
+    await userEvent.click(await within(within(dialog).getByRole('group', { name: 'Go to' })).findByRole('option', { name: /^Secrets/ }))
+    await waitFor(() => expect(location()).toBe('/settings/secrets'))
+    await userEvent.keyboard('{Escape}')
+    dialog = await search('backups')
+    expect(await within(dialog).findByText('No matches for “backups”')).toBeTruthy()
+    first.unmount()
+    vi.unstubAllGlobals()
+
+    api({ 'GET /api/me': { body: adminMe } })
+    renderApp('/templates')
+    dialog = await search('backups')
+    await userEvent.click(await within(within(dialog).getByRole('group', { name: 'Go to' })).findByRole('option', { name: /^Backups/ }))
+    await waitFor(() => expect(location()).toBe('/admin/backups'))
   })
 
   it('offers New job and New API token as actions', async () => {
@@ -290,7 +309,7 @@ describe('Palette', () => {
     const dialog = await search('settings')
     await waitFor(() => expect(within(dialog).getAllByRole('option')[0].textContent).toBe('Settings'))
     await userEvent.keyboard('{Enter}')
-    await waitFor(() => expect(location()).toBe('/settings/agent'))
+    await waitFor(() => expect(location()).toBe('/settings'))
     vi.restoreAllMocks()
   })
 

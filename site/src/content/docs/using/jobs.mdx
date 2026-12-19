@@ -83,7 +83,7 @@ A job's size and environment variables can be changed on the job page after it i
 
 ## Jobs that use connectors
 
-A job can make calls to your connectors, such as GitHub or Gmail (connected under **Settings, Connections**), without you at the keyboard. You ask your coding agent in one message, for example "every night at 3am, refresh my checklist with my GitHub reviews" or "every Monday at 8am, email me my focus areas for the week". The agent proposes one plan that creates the job together with the calls it may make. You approve it once, and every run makes those calls with no further approval. Runs, retries and failure notices work as for any other job.
+A job can make calls to your connectors, such as GitHub or Gmail (connected under **Settings, Connected accounts**), without you at the keyboard. You ask your coding agent in one message, for example "every night at 3am, refresh my checklist with my GitHub reviews" or "every Monday at 8am, email me my focus areas for the week". The agent proposes one plan that creates the job together with the calls it may make. You approve it once, and every run makes those calls with no further approval. Runs, retries and failure notices work as for any other job.
 
 Your admin turns these plans on for the install (`connectors.jobs.enabled` in the platform config). Until then, the agent's proposal is refused with a message saying so; jobs whose calls you already approved keep running.
 
@@ -117,7 +117,7 @@ Calls and rules change only through an approved plan. Changing the job on its pa
 A call Tapas refuses fails the run with a reason, even when the script itself ends well, and you get the job's usual failure notice:
 
 - **A connector call was refused**: the call is not on the approved list, the approval no longer holds, or a rule of the job or of your admin does not allow it. The message names the tool and why.
-- **A connector is not connected**: you have not connected the connector, or its connection needs signing in again. Connect it again in **Settings, Connections**, then run the job again.
+- **A connector is not connected**: you have not connected the connector, or its connection needs signing in again. Connect it again in **Settings, Connected accounts**, then run the job again.
 - **Owner needs to sign in**: see the next section.
 
 <Aside type="caution" title="Sign in now and then">

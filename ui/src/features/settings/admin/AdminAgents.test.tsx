@@ -13,7 +13,7 @@ describe('Agents settings', () => {
       'GET /api/admin/agents': { body: { allowTrusted: true, configAllows: true } },
       'PUT /api/admin/agents': (c) => ({ body: { allowTrusted: (c.body as { allowTrusted: boolean }).allowTrusted, configAllows: true } }),
     })
-    renderApp('/settings/agents')
+    renderApp('/admin/agents')
     const toggle = await screen.findByRole('switch', { name: 'Owners may let their agents act without asking' })
     expect(toggle.getAttribute('aria-checked')).toBe('true')
     await userEvent.click(toggle)
@@ -23,16 +23,17 @@ describe('Agents settings', () => {
 
   it('says when the platform config turns it off', async () => {
     mockApi({ 'GET /api/me': { body: adminMe }, 'GET /api/admin/agents': { body: { allowTrusted: true, configAllows: false } } })
-    renderApp('/settings/agents')
+    renderApp('/admin/agents')
     expect(await screen.findByText(/agents.allowTrusted is false in the platform config/)).toBeTruthy()
     expect(screen.queryByRole('switch')).toBeNull()
   })
 
   it('is for platform admins only', async () => {
     mockApi({ 'GET /api/me': { body: me } })
-    renderApp('/settings')
-    await screen.findByRole('navigation', { name: 'Settings sections' })
+    renderApp('/admin/agents')
+    expect(await screen.findByText('This area is for platform admins.')).toBeTruthy()
     expect(screen.queryByRole('link', { name: 'Agents' })).toBeNull()
+    expect(screen.queryByRole('switch')).toBeNull()
   })
 })
 
@@ -54,7 +55,7 @@ describe('Agents settings, agent access for a person', () => {
 
   it('has no form while the platform switch is off', async () => {
     setup({ 'GET /api/auth/agent-access': { body: { enabled: false, active: false, blocked: false } } })
-    renderApp('/settings/agents')
+    renderApp('/admin/agents')
     await screen.findByRole('switch', { name: 'Owners may let their agents act without asking' })
     await waitFor(() => expect(screen.queryByLabelText('Person')).toBeNull())
   })
@@ -65,7 +66,7 @@ describe('Agents settings, agent access for a person', () => {
       'GET /api/admin/people/ana/agent-access': [{ body: on }, { body: { enabled: true, active: false, blocked: true } }],
       'DELETE /api/admin/people/ana/agent-access': { status: 204 },
     })
-    renderApp('/settings/agents')
+    renderApp('/admin/agents')
     await lookUp('ana@example.com')
     expect(await screen.findByText(/can act since 30 Nov 2026/)).toBeTruthy()
     expect(api.calls.find((c) => c.path.startsWith('/api/directory'))?.path).toContain('q=ana%40example.com')
@@ -87,7 +88,7 @@ describe('Agents settings, agent access for a person', () => {
       ],
       'DELETE /api/admin/people/ana/agent-access/block': { status: 204 },
     })
-    renderApp('/settings/agents')
+    renderApp('/admin/agents')
     await lookUp('ana')
     expect(await screen.findByText(/blocked by an admin/)).toBeTruthy()
     await userEvent.click(screen.getByRole('button', { name: 'Allow agent access again' }))
@@ -97,7 +98,7 @@ describe('Agents settings, agent access for a person', () => {
 
   it('says when no one matches', async () => {
     const api = setup({ 'GET /api/directory': { body: { people: [], groups: [] } } })
-    renderApp('/settings/agents')
+    renderApp('/admin/agents')
     await lookUp('nobody')
     expect(await screen.findByText(/No one matches “nobody”/)).toBeTruthy()
     expect(api.calls.some((c) => c.path.includes('/api/admin/people/'))).toBe(false)
@@ -105,7 +106,7 @@ describe('Agents settings, agent access for a person', () => {
 
   it('asks for at least 3 characters instead of saying no one matches, and calls no admin route', async () => {
     const api = setup({ 'GET /api/directory': { body: { people: [], groups: [] } } })
-    renderApp('/settings/agents')
+    renderApp('/admin/agents')
     await lookUp(' jo ')
     expect(await screen.findByText('Type at least 3 characters')).toBeTruthy()
     expect(screen.queryByText(/No one matches/)).toBeNull()
@@ -117,7 +118,7 @@ describe('Agents settings, agent access for a person', () => {
       'GET /api/directory': { body: { people: [ana, anb], groups: [] } },
       'GET /api/admin/people/anb/agent-access': { body: on },
     })
-    renderApp('/settings/agents')
+    renderApp('/admin/agents')
     await lookUp('ana')
     expect(api.calls.some((c) => c.path.includes('/api/admin/people/'))).toBe(false)
     await userEvent.click(await screen.findByRole('button', { name: /Ana Brown.*anb@corp\.example/ }))
@@ -130,7 +131,7 @@ describe('Agents settings, agent access for a person', () => {
       'GET /api/directory': { body: { people: [ana], groups: [] } },
       'GET /api/admin/people/ana/agent-access': { status: 404, body: { title: 'No such person' } },
     })
-    renderApp('/settings/agents')
+    renderApp('/admin/agents')
     await lookUp('ana')
     expect(await screen.findByText('No such person')).toBeTruthy()
   })
@@ -155,7 +156,7 @@ describe('Agents settings, agent access for a person covers all AI (person mode)
 
   it('words the form, the state and the revoke for all AI', async () => {
     setup({ active: true, since: '2026-11-30T09:00:00Z' })
-    renderApp('/settings/agents')
+    renderApp('/admin/agents')
     expect(await screen.findByLabelText('Person')).toBeTruthy()
     expect(screen.getByRole('form', { name: 'AI access for a person' })).toBeTruthy()
     expect(screen.getByText(/Revoking turns off all AI for them/)).toBeTruthy()
@@ -170,7 +171,7 @@ describe('Agents settings, agent access for a person covers all AI (person mode)
 
   it('offers to allow AI access again for a blocked person', async () => {
     setup({ active: false, blocked: true })
-    renderApp('/settings/agents')
+    renderApp('/admin/agents')
     await lookUp()
     expect(await screen.findByText(/blocked by an admin/)).toBeTruthy()
     expect(await screen.findByRole('button', { name: 'Allow AI access again' })).toBeTruthy()
@@ -193,7 +194,7 @@ describe('Agents settings, agent access for a person with allAI false (shared mo
       ],
       'DELETE /api/admin/people/ana/agent-access': { status: 204 },
     })
-    renderApp('/settings/agents')
+    renderApp('/admin/agents')
     expect(await screen.findByRole('heading', { name: 'Agent access' })).toBeTruthy()
     expect(screen.getByRole('form', { name: 'Agent access for a person' })).toBeTruthy()
     expect(

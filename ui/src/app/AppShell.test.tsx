@@ -272,6 +272,16 @@ describe('AppShell', () => {
     expect(menu.getAttribute('aria-expanded')).toBe('false')
   })
 
+  // Settings opens over the page, which stays where it is: the drawer still closes.
+  it('closes the navigation when Settings is chosen from the account menu', async () => {
+    setup('/')
+    const menu = screen.getByRole('button', { name: 'Open menu' })
+    await userEvent.click(menu)
+    await userEvent.click(await screen.findByRole('button', { name: /^Account:/ }))
+    await userEvent.click(screen.getByRole('menuitem', { name: 'Settings' }))
+    expect(menu.getAttribute('aria-expanded')).toBe('false')
+  })
+
   it('closes the menu on Escape and on the backdrop', async () => {
     setup('/')
     const menu = screen.getByRole('button', { name: 'Open menu' })
@@ -298,11 +308,11 @@ describe('AppShell', () => {
     expect(account.textContent).toContain('alice')
   })
 
-  it('puts Home and Search first, then a divider, then Workflows, Apps, Approvals and Files', () => {
+  it('puts Home and Search first, then a divider, then Apps, Workflows, Approvals and Files', () => {
     setup('/apps')
     const nav = screen.getByRole('navigation', { name: 'Main' })
     const order = [...nav.querySelectorAll('a, button, hr')].map((el) => el.getAttribute('aria-label') ?? el.tagName)
-    expect(order).toEqual(['Home', 'Search', 'HR', 'Workflows', 'Apps', 'Approvals', 'Files'])
+    expect(order).toEqual(['Home', 'Search', 'HR', 'Apps', 'Workflows', 'Approvals', 'Files'])
   })
 
   it('links to the Files page from the navigation', async () => {
