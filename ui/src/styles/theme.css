@@ -21,6 +21,9 @@
   --greet-from:#8498f8; --greet-to:#081860;
   /* The soft blue glow behind the Hub page. */
   --bg-wash:radial-gradient(ellipse 70% 55% at 50% 30%,#eef2fd,transparent 70%);
+  --home-wash:radial-gradient(ellipse 632px 476px at calc(100% - 218px) 154px,#e4eafe,transparent);
+  /* The current that runs round the chat's ring while the agent works, and its glow. */
+  --wave-spark:#4d75fe; --wave-glow:#4d75fe99;
   /* Home's app tiles: the ground behind an app's picture (bg/muted) and the thin frame round the picture (border/neutral). */
   --tile-pic:#f4f4f6; --tile-frame:#3f3f46;
   /* Home's header: the card's ground for each part of the day (color/bg/hero-*), the same colour its illustration is drawn on.
@@ -64,6 +67,8 @@
   --text:#edf1ff; --text-body:#c5cce0; --text-2:#9aa3bf; --text-3:#8c96b3; --display-text:#d3dbfc;
   --greet-from:#9db3ff; --greet-to:#edf1ff;
   --bg-wash:radial-gradient(ellipse 70% 55% at 50% 30%,#101a36,transparent 70%);
+  --home-wash:radial-gradient(ellipse 632px 476px at calc(100% - 218px) 154px,#18213f,transparent);
+  --wave-spark:#dbe4ff; --wave-glow:#7f9bffcc;
   --tile-pic:#0c1122; --tile-frame:#36425f;
   --hero-morning:#13151c; --hero-afternoon:#181c2a; --hero-evening:#1c2440;
   --border-brand:#36489a;
@@ -85,6 +90,8 @@
   --text:#edf1ff; --text-body:#c5cce0; --text-2:#9aa3bf; --text-3:#8c96b3; --display-text:#d3dbfc;
   --greet-from:#9db3ff; --greet-to:#edf1ff;
   --bg-wash:radial-gradient(ellipse 70% 55% at 50% 30%,#101a36,transparent 70%);
+  --home-wash:radial-gradient(ellipse 632px 476px at calc(100% - 218px) 154px,#18213f,transparent);
+  --wave-spark:#dbe4ff; --wave-glow:#7f9bffcc;
   --tile-pic:#0c1122; --tile-frame:#36425f;
   --hero-morning:#13151c; --hero-afternoon:#181c2a; --hero-evening:#1c2440;
   --border-brand:#36489a;

@@ -6,7 +6,7 @@ import {
   CollapsibleTrigger,
 } from "@/components/ui/collapsible";
 import { cn } from "@/lib/utils";
-import { HubMark, type MarkState } from "@/components/HubMark";
+import { type MarkState, WaveMark } from "@/components/WaveMark";
 import { ChevronRightIcon } from "lucide-react";
 import type { ComponentProps } from "react";
 import { PANEL_MOTION } from "./motion";
@@ -43,8 +43,8 @@ export type WorkHeaderProps = {
 
 export const WorkHeader = ({ working, workingText, summary, mark, className }: WorkHeaderProps) => (
   <CollapsibleTrigger className={cn("work-head", className)}>
-    {/* The ring spins while pi works, then closes when the reply is done. */}
-    {mark && <HubMark className="hub-mark reply-mark" state={mark} />}
+    {/* A current runs round the ring while pi works; the ring is still when the reply is done. */}
+    {mark && <WaveMark className="wave-mark reply-mark" state={mark} />}
     {working ? (
       <Shimmer as="span" duration={1}>
         {workingText}

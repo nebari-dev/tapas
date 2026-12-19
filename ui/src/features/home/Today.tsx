@@ -10,16 +10,13 @@
 import { Zap } from 'lucide-react'
 import { type CSSProperties, type KeyboardEvent, useCallback, useLayoutEffect, useRef, useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router'
-import ringDark from '../../assets/home/ring-dark.svg?raw'
-import ringLight from '../../assets/home/ring-light.svg?raw'
 import type { CalendarEvent } from '../../api'
 import { ConnectorLogo } from '../../components/KindLogo'
-import { useDark } from '../../lib/useDark'
+import { WaveMark } from '../../components/WaveMark'
 import { useChatStatus } from '../chat/queries'
 import { chatWithPrompt } from '../chat/shell'
 import { cronText, duration, outcomeLabel } from '../jobs/format'
 import { useJobs } from '../jobs/queries'
-import { Brushed } from './Brushed'
 import { JobLogos } from './Sources'
 import { useCalendarDay, useDayRuns } from './calendar'
 import {
@@ -45,12 +42,8 @@ const FADE = 40
 /** The list's padding, which keeps a row's focus ring and shadow from being cut off, as in `.today-list`. */
 const PAD = 4
 
-/** How long the ring round today takes to paint in, as the design's Brush ring does. */
-const RING_SECONDS = 0.75
-
 /** The days of the week, each a link to itself; today keeps the ring, and the day shown is marked. */
 function WeekStrip({ now, day }: { now: Date; day: Date }) {
-  const ring = useDark() ? ringDark : ringLight
   return (
     <ol className="today-week" aria-label="This week">
       {weekDays(now).map((d) => {
@@ -64,7 +57,7 @@ function WeekStrip({ now, day }: { now: Date; day: Date }) {
               aria-current={shown ? 'date' : undefined}
               replace
             >
-              {today && <Brushed className="today-week-ring" svg={ring} seconds={RING_SECONDS} />}
+              {today && <WaveMark className="wave-mark today-week-ring" draw />}
               <span className="today-week-day" aria-hidden="true">
                 {d.toLocaleDateString(undefined, { weekday: 'narrow' })}
               </span>

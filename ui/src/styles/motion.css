@@ -1,8 +1,8 @@
 /*
  * Motion: how things enter, leave and change in Tapas. Every timing comes
  * from the Nebari tokens in theme.css (--duration-*, --ease-*), and only
- * opacity and transforms move, but for Home's brushed drawings, whose strokes
- * paint in along their length. All of it sits behind
+ * opacity and transforms move, but for Home's brushed drawings and the chat's
+ * ring, whose strokes paint in along their length. All of it sits behind
  * prefers-reduced-motion: no-preference, and the guard at the end makes any
  * other motion instant for a person who asks for less.
  *
@@ -34,6 +34,26 @@
   from { opacity: 0; stroke-dasharray: 0 1; }
   10% { opacity: 1; }
   to { opacity: 1; stroke-dasharray: 1 1; }
+}
+
+/* The chat's ring at work: bright dashes run round each ring like a current,
+ * and flicker as they go. WaveMark.tsx makes each ring one unit long. */
+@keyframes wave-current {
+  to { stroke-dashoffset: -1; }
+}
+@keyframes wave-flicker {
+  0%, 100% { opacity: 1; }
+  18% { opacity: 0.55; }
+  22% { opacity: 1; }
+  61% { opacity: 0.7; }
+  64% { opacity: 1; }
+  83% { opacity: 0.45; }
+  86% { opacity: 1; }
+}
+/* The ring round today paints in once, from its start to its end. */
+@keyframes wave-draw {
+  from { stroke-dasharray: 0 1; }
+  to { stroke-dasharray: 1 1; }
 }
 
 @media (prefers-reduced-motion: no-preference) {
@@ -79,6 +99,40 @@
   }
   .today-detail-in {
     animation: motion-fade var(--duration-fast) var(--ease-standard);
+  }
+
+  /* The ring round today paints in, the outer ring first, over about 1.15s
+   * as in the design. */
+  .wave-draw .wave-ring path {
+    animation: wave-draw 0.9s var(--ease-standard) backwards;
+  }
+  .wave-draw .wave-inner path {
+    animation-delay: 0.25s;
+  }
+
+  /* The chat's ring while the agent works: the rings dim, and a current runs
+   * round them, one way on the outer ring and the other way, faster, on the
+   * inner one. When the reply is done the rings come back to full. */
+  .wave-mark > .wave-ring {
+    transition: opacity var(--duration-base) var(--ease-standard);
+  }
+  .wave-mark[data-state=thinking] > .wave-ring {
+    opacity: 0.28;
+  }
+  .wave-mark[data-state=thinking] .wave-current {
+    display: block;
+    filter: drop-shadow(0 0 1.5px var(--wave-glow));
+    animation: wave-flicker 1.7s steps(1, end) infinite;
+  }
+  .wave-current path {
+    stroke: var(--wave-spark);
+    stroke-dasharray: 0.16 0.2 0.05 0.24 0.1 0.25;
+    animation: wave-current 1.15s linear infinite;
+  }
+  .wave-current .wave-inner path {
+    stroke-dasharray: 0.12 0.3 0.06 0.52;
+    animation-duration: 0.8s;
+    animation-direction: reverse;
   }
 
   /* Overlays the app draws itself. They unmount at once, so only the
