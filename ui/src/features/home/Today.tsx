@@ -18,9 +18,9 @@ import { useDark } from '../../lib/useDark'
 import { useChatStatus } from '../chat/queries'
 import { chatWithPrompt } from '../chat/shell'
 import { cronText, duration, outcomeLabel } from '../jobs/format'
-import { useJob, useJobs } from '../jobs/queries'
-import { useMyConnectors } from '../../lib/queries'
+import { useJobs } from '../jobs/queries'
 import { Brushed } from './Brushed'
+import { JobLogos } from './Sources'
 import { useCalendarDay, useDayRuns } from './calendar'
 import {
   dayItems,
@@ -267,24 +267,6 @@ function ActionLink({ action }: { action: Action }) {
   )
 }
 
-/** The connectors a workflow's approved calls use, by their logos, once each and in the order first called. */
-function UsesLogos({ job }: { job: string }) {
-  const calls = useJob(job).data?.connectors?.calls ?? []
-  const mine = useMyConnectors({ enabled: calls.length > 0 }).data ?? []
-  const slugs = [...new Set(calls.map((c) => c.tool.split('__')[0]))]
-  const used = slugs.map((slug) => mine.find((c) => c.slug === slug)).filter((c) => c !== undefined)
-  if (used.length === 0) return null
-  return (
-    <ul className="today-detail-logos" aria-label="Uses">
-      {used.map((c) => (
-        <li key={c.slug} title={c.name}>
-          <ConnectorLogo catalogId={c.catalogId} inline />
-        </li>
-      ))}
-    </ul>
-  )
-}
-
 function RunDetail({ item, chat, when }: { item: RunItem; chat: boolean; when: string }) {
   const action = runAction(item, chat, when)
   const edit = `/jobs/${encodeURIComponent(item.job.name)}/edit`
@@ -294,7 +276,7 @@ function RunDetail({ item, chat, when }: { item: RunItem; chat: boolean; when: s
         {titleOf(item)} · {whenText(item)}
       </h3>
       <p className="today-detail-body">{about(item)}</p>
-      <UsesLogos job={item.job.name} />
+      <JobLogos job={item.job.name} className="today-detail-logos" />
       <div className="today-detail-actions">
         {action.to !== edit && (
           <Link className="btn ghost" to={edit}>
