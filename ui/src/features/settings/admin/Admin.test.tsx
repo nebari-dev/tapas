@@ -1,8 +1,8 @@
-import { screen, within } from '@testing-library/react'
+import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { AdminApp, BackupRunSummary, BackupsOutputBody, TransferRow } from '../../../api'
-import { mockApi, renderApp } from '../../../test/api'
+import { location, mockApi, renderApp } from '../../../test/api'
 import { adminMe, allReady, allStopped, me, ws } from '../../../test/fixtures'
 import { choose, optionsOf } from '../../../test/select'
 
@@ -111,48 +111,110 @@ function admin(routes: Parameters<typeof mockApi>[0] = {}) {
   })
 }
 
-describe('Settings for platform admins', () => {
-  it('shows the admin sections only to platform admins', async () => {
-    mockApi({ 'GET /api/me': { body: me }, 'GET /api/info': { body: { apiDocs: false } }, 'GET /api/tokens': { body: [] } })
-    renderApp('/settings/api')
-    await screen.findByRole('link', { name: 'API', current: 'page' })
-    expect(screen.queryByRole('link', { name: 'Data' })).toBeNull()
-    expect(screen.queryByRole('link', { name: 'AI' })).toBeNull()
+describe('Admin', () => {
+  const scroll = Element.prototype.scrollIntoView
+  afterEach(() => {
+    Element.prototype.scrollIntoView = scroll
+  })
+
+  const everything = {
+    'GET /api/secrets': { body: [] },
+    'GET /api/admin/ai': { body: { enabled: false } },
+    'GET /api/admin/agents': { body: { allowTrusted: true, configAllows: true } },
+  }
+  const tabNames = async () => Array.from((await screen.findByRole('navigation', { name: 'Admin sections' })).querySelectorAll('a')).map((a) => a.textContent)
+
+  // Nothing is grouped: every subject has a tab of its own.
+  it('has one tab per subject: setup first, then the rules, then what is happening, then the data', async () => {
+    admin(everything)
+    renderApp('/admin')
+    expect(await tabNames()).toEqual(['Models', 'Connectors', 'Policies', 'Agents', 'Usage', 'All apps', 'Storage', 'Backups'])
+    // Admin opens on its first tab.
+    await screen.findByRole('link', { name: 'Models', current: 'page' })
+    expect(location()).toBe('/admin/models')
+  })
+
+  it('adds a Limits tab after Agents in person mode', async () => {
+    admin({ ...everything, 'GET /api/admin/ai': { body: { enabled: true, identity: 'person', model: 'm', config: {} } }, 'GET /api/admin/ai/limits': { body: {} } })
+    renderApp('/admin/agents')
+    await waitFor(async () => expect(await tabNames()).toEqual(['Models', 'Connectors', 'Policies', 'Agents', 'Limits', 'Usage', 'All apps', 'Storage', 'Backups']))
+  })
+
+  it('is in the sidebar for platform admins, and not for anyone else', async () => {
+    admin(everything)
+    const first = renderApp('/apps')
+    const link = await within(screen.getByRole('navigation', { name: 'Main' })).findByRole('link', { name: 'Admin' })
+    expect(link.getAttribute('href')).toBe('/admin')
+    first.unmount()
+    vi.unstubAllGlobals()
+    mockApi({ 'GET /api/me': { body: me }, 'GET /api/workspaces': { body: [] } })
+    renderApp('/apps')
+    await screen.findByRole('button', { name: /^Account/ })
+    expect(within(screen.getByRole('navigation', { name: 'Main' })).queryByRole('link', { name: 'Admin' })).toBeNull()
   })
 
   it.each([
-    ['/settings/about', 'About', /nebari-dev\/tapas/],
-    ['/settings/api', 'API', /New token/],
-    ['/settings/secrets', 'Secrets', /New secret/],
-    ['/settings/ai', 'AI', /AI is turned off/],
+    ['/admin/models', 'Models', /AI is turned off/],
+    ['/admin/apps', 'All apps', /Plots/],
+    ['/admin/backups', 'Backups', /Database backed up/],
   ])('names %s once, in its tab, not again as a heading', async (path, name, loaded) => {
-    admin({
-      'GET /api/secrets': { body: [] },
-      'GET /api/admin/ai': { body: { enabled: false } },
-      'GET /api/admin/agents': { body: { allowTrusted: true, configAllows: true } },
-    })
+    admin(everything)
     renderApp(path)
     await screen.findByRole('link', { name, current: 'page' })
     await screen.findAllByText(loaded)
     expect(screen.queryByRole('heading', { level: 2, name })).toBeNull()
   })
 
-  it('says so when a member opens an admin page', async () => {
-    mockApi({
-      'GET /api/me': { body: me },
-      'GET /api/admin/apps': { status: 403, body: { title: 'Only platform admins can do this.' } },
-    })
-    renderApp('/settings/apps')
-    expect(await screen.findByText('Only platform admins can do this.')).toBeTruthy()
+  // The platform's settings were tabs of Settings, some of them grouped; old links and bookmarks still work.
+  it.each([
+    ['/settings/ai', '/admin/models'],
+    ['/settings/models', '/admin/models'],
+    ['/settings/agents', '/admin/agents'],
+    ['/settings/connectors', '/admin/connectors'],
+    ['/settings/policies', '/admin/policies'],
+    ['/settings/policies/email.rego%3A9', '/admin/policies/email.rego%3A9'],
+    ['/settings/connectors/policies/email.rego%3A9', '/admin/policies/email.rego%3A9'],
+    ['/settings/apps', '/admin/apps'],
+    ['/settings/usage?days=7', '/admin/usage?days=7'],
+    ['/settings/data', '/admin/storage'],
+    ['/settings/storage', '/admin/storage'],
+    ['/settings/backups', '/admin/backups'],
+  ])('sends the old address %s to %s', async (from, to) => {
+    admin(everything)
+    renderApp(from)
+    await waitFor(() => expect(location()).toBe(to))
+    expect(await screen.findByRole('heading', { level: 1, name: 'Admin' })).toBeTruthy()
+    expect(screen.queryByRole('dialog', { name: 'Settings' })).toBeNull()
+  })
+
+  // Chrome's scrollIntoView now returns a promise; an effect that returns it
+  // makes React call it as a cleanup and blanks the page on the next tab.
+  it('keeps the page when switching tabs in a browser whose scrollIntoView returns a promise', async () => {
+    admin(everything)
+    Element.prototype.scrollIntoView = vi.fn(() => Promise.resolve()) as never
+    renderApp('/admin/models')
+    await screen.findByRole('heading', { level: 1, name: 'Admin' })
+    await userEvent.click(await screen.findByRole('link', { name: 'Backups' }))
+    await userEvent.click(screen.getByRole('link', { name: 'All apps' }))
+    expect(await screen.findByRole('table', { name: 'All apps' })).toBeTruthy()
+    expect(screen.getByRole('heading', { level: 1, name: 'Admin' })).toBeTruthy()
+  })
+
+  it('says it is for platform admins when a member opens it, and asks the server for nothing of the platform', async () => {
+    const m = mockApi({ 'GET /api/me': { body: me } })
+    renderApp('/admin/apps')
+    expect(await screen.findByText('This area is for platform admins.')).toBeTruthy()
+    expect(screen.queryByRole('navigation', { name: 'Admin sections' })).toBeNull()
+    expect(m.count('GET', '/api/admin/apps')).toBe(0)
   })
 
   it('lists every person’s apps and stops one after a confirmation naming the app and owner', async () => {
     const api = admin({
       'POST /api/workspaces/plots/stop': { body: { ...plots.app, phase: 'Stopping' } },
     })
-    renderApp('/settings')
-    const tabs = await screen.findByRole('navigation', { name: 'Settings sections' })
-    await userEvent.click(await within(tabs).findByRole('link', { name: 'Apps' }))
+    renderApp('/admin')
+    const tabs = await screen.findByRole('navigation', { name: 'Admin sections' })
+    await userEvent.click(await within(tabs).findByRole('link', { name: 'All apps' }))
     const table = await screen.findByRole('table', { name: 'All apps' })
     const r = within(table).getByRole('row', { name: /Plots/ })
     expect(within(r).getByText('Alice')).toBeTruthy()
@@ -166,7 +228,7 @@ describe('Settings for platform admins', () => {
 
   it('starts a stopped app of any person, as that app\u2019s owner', async () => {
     const api = admin({ 'POST /api/workspaces/notes/start': { body: { ...notes.app, phase: 'Starting' } } })
-    renderApp('/settings/apps')
+    renderApp('/admin/apps')
     const table = await screen.findByRole('table', { name: 'All apps' })
     expect(within(within(table).getByRole('row', { name: /Plots/ })).queryByRole('button', { name: /^Start/ })).toBeNull()
     await userEvent.click(within(within(table).getByRole('row', { name: /Notes/ })).getByRole('button', { name: 'Start Notes' }))
@@ -176,7 +238,7 @@ describe('Settings for platform admins', () => {
   it('links each running app the admin may open, in a new tab, and says why the others do not open', async () => {
     const maps: AdminApp = { ...plots, id: 'a-3', canOpen: false, owner: { name: 'carol-cccccccc', displayName: 'Carol' }, app: ws('maps', 'Maps', 'Running', allReady()) }
     admin({ 'GET /api/admin/apps': { body: { items: [plots, notes, maps] } } })
-    renderApp('/settings/apps')
+    renderApp('/admin/apps')
     const table = await screen.findByRole('table', { name: 'All apps' })
     const open = within(within(table).getByRole('row', { name: /Plots/ })).getByRole('link', { name: 'Open Plots' })
     expect(open.getAttribute('href')).toBe('/u/alice/plots/')
@@ -189,7 +251,7 @@ describe('Settings for platform admins', () => {
   it('offers no Open for a running chat app, whose address refuses everyone', async () => {
     const chat: AdminApp = { ...plots, id: 'a-4', app: ws('pi-chat', 'pi chat', 'Running', allReady(), { template: 'chat', kind: 'chat', url: '/u/alice/pi-chat/' }) }
     admin({ 'GET /api/admin/apps': { body: { items: [plots, chat] } } })
-    renderApp('/settings/apps')
+    renderApp('/admin/apps')
     const table = await screen.findByRole('table', { name: 'All apps' })
     expect(within(within(table).getByRole('row', { name: /Plots/ })).getByRole('link', { name: 'Open Plots' })).toBeTruthy()
     expect(within(within(table).getByRole('row', { name: /pi chat/ })).queryByRole('link', { name: /Open/ })).toBeNull()
@@ -203,7 +265,7 @@ describe('Settings for platform admins', () => {
       app: ws(name.toLowerCase(), name, 'Running', allReady().map((s) => (s.type === 'Ready' ? { ...s, since: readyAt } : s))),
     })
     admin({ 'GET /api/admin/apps': { body: { items: [running('a-1', 'Plots', minutes(134)), running('a-3', 'Maps', minutes(3 * 1440 + 5)), notes] } } })
-    renderApp('/settings/apps')
+    renderApp('/admin/apps')
     const table = await screen.findByRole('table', { name: 'All apps' })
     expect(within(within(table).getByRole('row', { name: /Plots/ })).getByText('Running for 2 h 14 min')).toBeTruthy()
     expect(within(within(table).getByRole('row', { name: /Maps/ })).getByText('Running for 3 days')).toBeTruthy()
@@ -223,7 +285,7 @@ describe('Settings for platform admins', () => {
         },
       },
     })
-    renderApp('/settings/apps')
+    renderApp('/admin/apps')
     const table = await screen.findByRole('table', { name: 'All apps' })
     expect(within(within(table).getByRole('row', { name: /Maps/ })).getByText('Alex').getAttribute('title')).toBe('alex.b')
     expect(within(within(table).getByRole('row', { name: /Plots/ })).getByText('Alex').getAttribute('title')).toBe('alex')
@@ -232,7 +294,7 @@ describe('Settings for platform admins', () => {
 
   it('shows database and home folder backups, with problems in the error style', async () => {
     admin()
-    renderApp('/settings/backups')
+    renderApp('/admin/backups')
     expect(await screen.findByText('Database backed up')).toBeTruthy()
     const homes = screen.getByText('Home folders not backed up').closest('.banner')!
     expect(homes.className).toContain('err')
@@ -241,7 +303,7 @@ describe('Settings for platform admins', () => {
 
   it('sums up the newest full backup in one status with what it included', async () => {
     admin({ 'GET /api/admin/backups': { body: bucketBackups } })
-    renderApp('/settings/backups')
+    renderApp('/admin/backups')
     const status = await screen.findByText('The newest backup missed something')
     expect(status.closest('.banner')!.className).toContain('err')
     expect(screen.getAllByText('The newest backup missed something')).toHaveLength(1)
@@ -256,7 +318,7 @@ describe('Settings for platform admins', () => {
       'GET /api/admin/backups': { body: bucketBackups },
       'POST /api/admin/backups/now': { status: 201, body: { job: 'backup', owner: 'admin-00000000', runId: 'run-3' } },
     })
-    renderApp('/settings/backups')
+    renderApp('/admin/backups')
     await userEvent.click(await screen.findByRole('button', { name: 'Back up now' }))
     expect(api.count('POST', '/api/admin/backups/now')).toBe(1)
     expect(api.count('POST', '/api/admin/backups')).toBe(0)
@@ -268,7 +330,7 @@ describe('Settings for platform admins', () => {
       'GET /api/admin/backups': { body: notSetUp },
       'POST /api/jobs': { status: 201, body: {} },
     })
-    renderApp('/settings/backups')
+    renderApp('/admin/backups')
     await userEvent.click(await screen.findByRole('button', { name: 'Set up backups' }))
     const posts = api.calls.filter((c) => c.method === 'POST' && c.path === '/api/jobs').map((c) => c.body as Record<string, unknown>)
     expect(posts).toHaveLength(2)
@@ -283,7 +345,7 @@ describe('Settings for platform admins', () => {
       'GET /api/admin/backups': { body: bucketBackups },
       'POST /api/admin/backups/restore': { status: 201, body: { job: 'restore', owner: 'admin-00000000', runId: 'run-9' } },
     })
-    renderApp('/settings/backups')
+    renderApp('/admin/backups')
     // The older backup, the one without problems.
     await choose(await screen.findByRole('combobox', { name: 'Backup to restore' }), /^(?!.*with problems)/)
     // Two people called alice tell apart by display name, username and how they sign in.
@@ -299,7 +361,7 @@ describe('Settings for platform admins', () => {
 
   it('keeps each home and folder behind Show, problems first', async () => {
     admin({ 'GET /api/admin/backups': { body: bucketBackups } })
-    renderApp('/settings/backups')
+    renderApp('/admin/backups')
     await screen.findByText('The newest backup missed something')
     expect(screen.queryByRole('list', { name: 'Each home folder and shared folder' })).toBeNull()
     await userEvent.click(screen.getByRole('button', { name: /Show each home folder and shared folder/ }))
@@ -317,7 +379,7 @@ describe('Settings for platform admins', () => {
 
   it('backs up now', async () => {
     const api = admin({ 'POST /api/admin/backups': { status: 201, body: backups.database.items![0] } })
-    renderApp('/settings/backups')
+    renderApp('/admin/backups')
     await userEvent.click(await screen.findByRole('button', { name: 'Back up now' }))
     expect(api.count('POST', '/api/admin/backups')).toBe(1)
   })
@@ -332,7 +394,7 @@ describe('Settings for platform admins', () => {
       'POST /api/admin/backups/javo-20261101T020000Z.db/preview': { body: { rows: preview } },
       'POST /api/admin/backups/javo-20261101T020000Z.db/restore': { body: { rows: [{ ...preview[0], outcome: 'Created' }, preview[1], preview[2]] } },
     })
-    renderApp('/settings/backups')
+    renderApp('/admin/backups')
     await userEvent.click(await screen.findByRole('button', { name: 'Preview restore from javo-20261101T020000Z.db' }))
     const list = await screen.findByRole('list', { name: 'Restore preview' })
     const items = within(list).getAllByRole('listitem')
@@ -349,7 +411,7 @@ describe('Settings for platform admins', () => {
       'GET /api/admin/restores': { body: { items: [{ name: 'javo-20261101T020000Z.db', held: 5, scheduled: 0, wasRunning: 3 }] } },
       'POST /api/admin/restores/javo-20261101T020000Z.db/release': { body: { released: 5 } },
     })
-    renderApp('/settings/backups')
+    renderApp('/admin/backups')
     expect(await screen.findByText(/5 apps wait, 3 were running/)).toBeTruthy()
     await userEvent.click(screen.getByRole('button', { name: 'Start 10 per minute' }))
     await userEvent.click(screen.getByRole('button', { name: 'Leave stopped' }))
@@ -367,7 +429,7 @@ describe('Settings for platform admins', () => {
         },
       },
     })
-    renderApp('/settings/usage')
+    renderApp('/admin/usage')
     const table = await screen.findByRole('table', { name: 'Usage' })
     expect(within(table).getByRole('row', { name: /Alice/ }).textContent).toContain('10')
     expect(screen.getByText('12.5')).toBeTruthy()

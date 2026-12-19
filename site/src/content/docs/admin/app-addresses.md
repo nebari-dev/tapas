@@ -52,7 +52,7 @@ In path mode with an apps host, an app shared with someone opens for them, admin
 
 ## Admins and apps that run code as their owner
 
-In every mode, a platform admin cannot open someone else's app that runs code as its owner: a terminal, JupyterLab, VS Code, RStudio, a coding agent, or any app whose template keeps it Private. It would give the admin a shell or editor as that person, with their secrets. They get "Only its owner opens this app", and **Settings > All apps** shows no Open button for it. They still start, stop and delete it and read its logs. In subdomain mode they open other people's other apps, and a code editor its owner shared with them.
+In every mode, a platform admin cannot open someone else's app that runs code as its owner: a terminal, JupyterLab, VS Code, RStudio, a coding agent, or any app whose template keeps it Private. It would give the admin a shell or editor as that person, with their secrets. They get "Only its owner opens this app", and **Admin > All apps** shows no Open button for it. They still start, stop and delete it and read its logs. In subdomain mode they open other people's other apps, and a code editor its owner shared with them.
 
 ### The cross-app guard
 

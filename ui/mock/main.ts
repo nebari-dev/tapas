@@ -273,7 +273,7 @@ const facts = [
   row('home', false, 'AdminHomeShared', 'info', 'Files are on shared storage', 'Every machine can reach every home folder, so apps can run anywhere.', 'Nothing to do.', 'StorageClass filestore, one ReadWriteMany drive with a folder per person (storage.home.mode shared).'),
   row('snapshots', false, 'AdminNoSnapshots', 'info', 'Backups copy files one by one', 'This storage cannot take instant copies, so backups of home folders are slower.', 'To change this, add snapshot support to the cluster.', 'No VolumeSnapshotClass was found.'),
 ]
-// The admin's AI settings (Settings > AI), kept while the page is open.
+// The admin's AI settings (Admin > Models), kept while the page is open.
 const aiSettingsFromConfig: Record<string, unknown> & { keyStored: boolean; keyLast4: string } = {
   enabled: true,
   overridden: false,
@@ -285,11 +285,11 @@ const aiSettingsFromConfig: Record<string, unknown> & { keyStored: boolean; keyL
   keyFrom: 'config',
   config: { provider: 'anthropic', baseURL: '', model: 'claude-opus-5-5', key: true },
 }
-// ?identity=person is person mode: model calls are made as each person, Settings > AI offers the model alone and Limits shows.
+// ?identity=person is person mode: model calls are made as each person, Admin > Models offers the model alone and Limits shows.
 const personMode = params.get('identity') === 'person'
 if (personMode) Object.assign(aiSettingsFromConfig, { identity: 'person', provider: 'openai', model: 'gpt-4o', keyFrom: 'none', config: { provider: 'openai', baseURL: '', model: 'gpt-4o', key: false } })
 let aiSettings = { ...aiSettingsFromConfig }
-// The pack's spending limits (Settings > Limits), kept while the page is open. ?limits=none has none set;
+// The pack's spending limits (Admin > Limits), kept while the page is open. ?limits=none has none set;
 // ?limits=denied is an admin the pack refuses. ?limit=over is a person over theirs: a chat reply fails and chat says why.
 const limitSet: { default: { limit: string | null } | null; groups: { group: string; limit: string | null }[]; people: { subject: string; username?: string; limit: string | null }[] } =
   params.get('limits') === 'none'
@@ -751,7 +751,7 @@ const secrets: { name: string; note: string; createdAt: string; updatedAt: strin
 // The weekly report's runs get the warehouse password; changing its secrets changes this copy.
 const weekly = { ...weeklyDetail, env: [{ name: 'PGPASSWORD', secret: 'WAREHOUSE_PASSWORD' }, { name: 'REGION', value: 'emea' }] }
 const hex = (n: number) => Array.from(crypto.getRandomValues(new Uint8Array(n)), (b) => b.toString(16).padStart(2, '0')).join('')
-// Connector policy (Settings, Connectors): the example rules of deploy/policy/examples as the gateway describes them, with
+// Connector policy (Admin, Policies): the example rules of deploy/policy/examples as the gateway describes them, with
 // one more check on Greenhouse that has no words, to show a check only its Rego says.
 // ?policies=broken answers as if a newer version of the files did not load.
 const exampleRule = (id: string, effect: 'deny' | 'require_approval', title: string, description: string, connector: string, tools: string[], conditions: { kind?: 'connector' | 'tool' | 'group' | 'approval'; negated?: boolean; values?: string[]; text?: string; rego?: string }[], body: string) => {
@@ -847,7 +847,7 @@ function tryPolicy(b: { connector: string; tool: string; groups?: string[]; appr
   }
 }
 
-// Connectors (Settings, Connectors). ?connectors=off answers as a platform with connectors.enabled false.
+// Connectors (Admin, Connectors). ?connectors=off answers as a platform with connectors.enabled false.
 const connectorsOff = params.get('connectors') === 'off'
 // Each connector's redirect address is this followed by its slug.
 const connectorRedirect = `${window.location.origin}/settings/connections/callback/`

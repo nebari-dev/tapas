@@ -259,7 +259,7 @@ describe('The chat at /chat', () => {
     )
     renderApp('/chat')
     await userEvent.click(await screen.findByRole('button', { name: 'Model: claude-sonnet-5' }))
-    expect((await screen.findByRole('menuitem', { name: 'Change the model in Settings' })).getAttribute('href')).toBe('/settings/agent')
+    expect((await screen.findByRole('menuitem', { name: 'Change the model in Settings' })).getAttribute('href')).toBe('/settings/model')
     await userEvent.keyboard('{Escape}')
     await userEvent.click(await screen.findByRole('button', { name: 'Connectors: 1 of 1 on' }))
     expect((await screen.findByRole('menuitemcheckbox', { name: 'GitHub' })).getAttribute('aria-checked')).toBe('true')
@@ -282,7 +282,7 @@ describe('The chat at /chat', () => {
     renderApp('/chat')
     await userEvent.click(await screen.findByRole('button', { name: 'Memory: 2 remembered' }))
     expect(await screen.findByText('The chat remembers 2 things about you')).toBeTruthy()
-    expect(screen.getByRole('menuitem', { name: 'Manage memories' }).getAttribute('href')).toBe('/settings/agent')
+    expect(screen.getByRole('menuitem', { name: 'Manage memories' }).getAttribute('href')).toBe('/settings/memories')
     await userEvent.click(screen.getByRole('menuitem', { name: 'Remember something' }))
     const box = screen.getByRole('textbox', { name: 'Message the chat' }) as HTMLTextAreaElement
     await waitFor(() => expect(box.value).toBe('remember: '))
@@ -339,7 +339,7 @@ describe('The chat at /chat', () => {
     api({ enabled: true, template: 'chat' }, {}, { ...agent, mode: 'login' })
     renderApp('/chat')
     const note = await screen.findByText('The chat needs a model before it can answer.')
-    expect(within(note.closest('.banner') as HTMLElement).getByRole('link', { name: 'Settings' }).getAttribute('href')).toBe('/settings/agent')
+    expect(within(note.closest('.banner') as HTMLElement).getByRole('link', { name: 'Settings' }).getAttribute('href')).toBe('/settings/model')
     expect(screen.queryByRole('textbox', { name: 'Message the chat' })).toBeNull()
   })
 

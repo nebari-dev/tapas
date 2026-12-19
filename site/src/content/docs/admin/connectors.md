@@ -26,7 +26,7 @@ Connectors need the gateway's sessions key to survive restarts (`--sessions-key-
 
 ## Add a connector
 
-**Settings, Connectors** lists the built-in catalogue (Slack, GitHub, Notion, HubSpot, Gmail, Google Calendar, Google Drive, Greenhouse, Apollo.io) and the connectors you added. For each:
+**Admin, Connectors** lists the built-in catalogue (Slack, GitHub, Notion, HubSpot, Gmail, Google Calendar, Google Drive, Greenhouse, Apollo.io) and the connectors you added. For each:
 
 1. Click **Set up**. The form is filled in from the catalogue; for an MCP server of your own, use **Add a custom MCP server**.
 2. At the vendor, create an OAuth app and give it the **redirect address** the form shows. Each connector has its own address, `https://<tapas host>/settings/connections/callback/<short name>`; the vendor must have it exactly.

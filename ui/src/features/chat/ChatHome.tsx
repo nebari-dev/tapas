@@ -350,7 +350,7 @@ export function ChatHome() {
         <div className="chat-dock">
           {noModel ? (
             <Banner tone="info" title="The chat needs a model before it can answer.">
-              Add your own model key in <Link to="/settings/agent">Settings</Link>, or ask an admin to set one for everyone.
+              Add your own model key in <Link to="/settings/model">Settings</Link>, or ask an admin to set one for everyone.
             </Banner>
           ) : (
             <>

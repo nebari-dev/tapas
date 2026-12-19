@@ -1,12 +1,12 @@
 import { KeyRound, Pencil, Plus, Trash2 } from 'lucide-react'
-import { useEffect, useId, useRef, useState, type FormEvent } from 'react'
+import { useEffect, useId, useState, type FormEvent } from 'react'
 import { useSearchParams } from 'react-router'
 import type { SecretView } from '../../api'
 import { Banner } from '../../components/Banner'
 import { Button } from '../../components/Button'
 import { Card } from '../../components/Card'
-import { Confirm } from '../../components/Confirm'
 import { EmptyState } from '../../components/EmptyState'
+import { InlineConfirm, useAsking } from '../../components/InlineConfirm'
 import { PartTitle } from '../../components/Section'
 import { fieldErrors, problemText } from '../../lib/http'
 import { useCreateSecret, useDeleteSecret, useSecrets, useUpdateSecret } from '../../lib/queries'
@@ -193,9 +193,8 @@ function EditSecret({ s, what, onDone }: { s: SecretView; what: 'value' | 'note'
 
 function SecretRow({ s, onSaved }: { s: SecretView; onSaved: (msg: string) => void }) {
   const del = useDeleteSecret(s.name)
-  const [asking, setAsking] = useState(false)
+  const { asking, trigger, ask, cancel } = useAsking()
   const [editing, setEditing] = useState<'value' | 'note' | null>(null)
-  const btn = useRef<HTMLButtonElement>(null)
   const users = [...(s.apps ?? []).map((a) => a.displayName || a.name), ...(s.jobs ?? []).map((j) => `${j.displayName || j.name} (job)`)]
   return (
     <li className="tok-row sec-row">
@@ -220,9 +219,11 @@ function SecretRow({ s, onSaved }: { s: SecretView; onSaved: (msg: string) => vo
         <Button size="sm" variant="ghost" icon={Pencil} aria-label={`Edit the note of ${s.name}`} disabled={!!editing} onClick={() => setEditing('note')}>
           <span className="tok-act-label">Note</span>
         </Button>
-        <Button ref={btn} size="sm" variant="ghost" icon={Trash2} aria-label={`Delete ${s.name}`} onClick={() => setAsking(true)}>
-          <span className="tok-act-label">Delete</span>
-        </Button>
+        {!asking && (
+          <Button ref={trigger} size="sm" variant="ghost" icon={Trash2} aria-label={`Delete ${s.name}`} onClick={ask}>
+            <span className="tok-act-label">Delete</span>
+          </Button>
+        )}
       </div>
       {editing && (
         <div className="sec-row-full">
@@ -237,7 +238,7 @@ function SecretRow({ s, onSaved }: { s: SecretView; onSaved: (msg: string) => vo
         </div>
       )}
       {asking && (
-        <Confirm
+        <InlineConfirm
           title={`Delete ${s.name}?`}
           body={users.length ? 'Apps or jobs use this secret, so it cannot be deleted until you take it off them.' : 'It is gone for good. Nothing uses it.'}
           confirm="Delete"
@@ -248,8 +249,7 @@ function SecretRow({ s, onSaved }: { s: SecretView; onSaved: (msg: string) => vo
           onConfirm={() => del.mutate()}
           onCancel={() => {
             del.reset()
-            setAsking(false)
-            btn.current?.focus()
+            cancel()
           }}
         />
       )}

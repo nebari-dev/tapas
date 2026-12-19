@@ -272,6 +272,16 @@ describe('AppShell', () => {
     expect(menu.getAttribute('aria-expanded')).toBe('false')
   })
 
+  // Settings opens over the page, which stays where it is: the drawer still closes.
+  it('closes the navigation when Settings is chosen from the account menu', async () => {
+    setup('/')
+    const menu = screen.getByRole('button', { name: 'Open menu' })
+    await userEvent.click(menu)
+    await userEvent.click(await screen.findByRole('button', { name: /^Account:/ }))
+    await userEvent.click(screen.getByRole('menuitem', { name: 'Settings' }))
+    expect(menu.getAttribute('aria-expanded')).toBe('false')
+  })
+
   it('closes the menu on Escape and on the backdrop', async () => {
     setup('/')
     const menu = screen.getByRole('button', { name: 'Open menu' })
