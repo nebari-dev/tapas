@@ -377,7 +377,7 @@ test("a person's own APPEND_SYSTEM.md is kept, planted before or edited after", 
 // ownMcp: pi's mcp.json (pi 1.4.0 docs/mcp.md). Frames is one of the tapas
 // server's connectors, so pi-setup writes no frames server of its own.
 const OLD_FRAMES = 'http://127.0.0.1:7690/frames'
-const TAPAS = { url: 'http://127.0.0.1:7690/mcp', exposure: 'hidden', toolExposure: { '*__*': 'direct' } }
+const TAPAS = { url: 'http://127.0.0.1:7690/mcp', exposure: 'hidden', toolExposure: { '*__*': 'direct', propose_plan: 'direct' } }
 const mcp = (h) => read(h, 'mcp.json')
 
 test('the frames server pi-setup once wrote is taken away, and a person\'s own is kept', () => {
@@ -451,7 +451,7 @@ test("pi reaches its owner's connectors through the helper's /mcp, holding no to
   )
   configure(platform(h))
   const servers = read(h, 'mcp.json').mcpServers
-  assert.deepEqual(servers.tapas, { url: 'http://127.0.0.1:7690/mcp', exposure: 'hidden', toolExposure: { '*__*': 'direct' } })
+  assert.deepEqual(servers.tapas, { url: 'http://127.0.0.1:7690/mcp', exposure: 'hidden', toolExposure: { '*__*': 'direct', propose_plan: 'direct' } })
   assert.deepEqual(servers.docs, { url: 'https://docs.example.org/mcp' })
 })
 
@@ -471,7 +471,7 @@ test('the chat asks Tapas to hold a write that needs approval; the terminal does
   assert.deepEqual(read(h, 'mcp.json').mcpServers.tapas, {
     url: 'http://127.0.0.1:7690/mcp',
     exposure: 'hidden',
-    toolExposure: { '*__*': 'direct' },
+    toolExposure: { '*__*': 'direct', propose_plan: 'direct' },
     headers: { 'X-Javo-Hold': 'approval' },
   })
   configure(platform(h))

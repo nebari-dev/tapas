@@ -29,6 +29,11 @@ wrong and `errors` names the field.
   Ask the person to do it in the browser. For a start, stop, restart, delete
   or resize you may not do, propose it for them to approve:
   `javo-api POST /api/plans '{"source":"mcp:agent","proposal":{"action":"restart","target":"NAME"}}'`.
+- When your tools include Tapas's MCP tool `propose_plan` (pi's do), propose
+  every plan with it instead of `javo-api POST /api/plans`: it takes the same
+  `action`, `target` and `params`, and answers with the plan and its
+  `approveUrl`. In the chat, the person then approves the plan on a card under
+  your message, so do not send them the link there.
 - When the owner lets this agent act without asking (a switch on this app's
   page, for at most 24 hours), the limits above are lifted: make the change
   directly, such as giving an app a secret or restarting one that holds
@@ -491,6 +496,10 @@ until they approve the plan.
    ```sh
    javo-api POST /api/plans "$(node -e 'process.stdout.write(JSON.stringify({source:"mcp:agent",proposal:{action:"job-connectors",target:process.argv[1],params:{job:require("fs").readFileSync(process.argv[2],"utf8")}}}))' nightly-review-checklist job.json)"
    ```
+
+   With `propose_plan`, send the same three fields as its arguments:
+   `action` `job-connectors`, `target` the job's short name, and `params.job`
+   the file's text as a string.
 
    The answer's `approveURL` is where the owner approves it: print it and ask
    them to open it. Nothing is written until they do. The approval page shows

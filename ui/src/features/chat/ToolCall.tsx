@@ -131,20 +131,29 @@ function reasonOf(message: string): string {
 }
 
 /**
+ * The change a decided plan made, in the words the chat tells pi: a
+ * connector's call by its tool and service ("notes-create-page in Notes"),
+ * a change pi proposed with Tapas's propose_plan by the plan's summary.
+ */
+function changeOf(p: Plan, t: { connector?: string; tool: string }, service: string | undefined): string {
+  return t.connector ? `${t.tool} in ${service ?? t.connector}` : `"${p.planned.summary}"`
+}
+
+/**
  * What the chat tells pi once the person decides a change in the chat
  * that the call was answered with (Tapas did not keep the call open), so pi
  * goes on: pi only learned the change waits. Undefined for a plan not
  * decided yet or still applying. A call Tapas held open needs
  * none: its result is the decision's.
  */
-export function followUpOf(p: Plan, tool: string, service: string): string | undefined {
+export function followUpOf(p: Plan, what: string): string | undefined {
   switch (p.state) {
     case 'applied':
-      return `I approved ${tool} in ${service}, and it ran.${p.message ? ` ${p.message}` : ''} Continue with what you were doing.`
+      return `I approved ${what}, and it ran.${p.message ? ` ${p.message}` : ''} Continue with what you were doing.`
     case 'rejected':
-      return `I declined ${tool} in ${service}. Don't make that change.`
+      return `I declined ${what}. Don't make that change.`
     case 'failed':
-      return `I approved ${tool} in ${service}, but it failed: ${p.error || 'no reason given'}.`
+      return `I approved ${what}, but it failed: ${p.error || 'no reason given'}.`
     default:
       return undefined
   }
@@ -354,7 +363,7 @@ export function ToolNotice({ part, onFollowUp }: { part: DynamicToolUIPart; onFo
           gone={mark.held && !waits(part)}
           onDecided={(p) => {
             // Pi waits on a held call and gets its result: there is nothing to tell it.
-            const text = mark.held ? undefined : followUpOf(p, t.tool, service ?? 'Tapas')
+            const text = mark.held ? undefined : followUpOf(p, changeOf(p, t, service))
             if (text) onFollowUp?.(text)
           }}
         />

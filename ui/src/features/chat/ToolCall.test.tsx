@@ -5,7 +5,7 @@ import type { Plan } from '../../api'
 import { useState } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { mockApi, renderIn } from '../../test/api'
-import { me, plan } from '../../test/fixtures'
+import { jobConnectorsPlan, me, plan } from '../../test/fixtures'
 import { ToolNotice, ToolStep, actionName, followUpOf, markOf, toolOf } from './ToolCall'
 
 /** A tool call as a reply shows it: its line among the steps, and what it asks of the person under them. */
@@ -177,6 +177,25 @@ describe('ToolCall', () => {
     expect(followUp.mock.calls[0][0]).toMatch(/^I approved notion-create-pages in Notion, and it ran\./)
   })
 
+  it('shows a workflow pi proposed with propose_plan as its approval card, and tells pi the change by its summary', async () => {
+    const id = jobConnectorsPlan.id
+    const calls = mockApi({
+      'GET /api/me': { body: me },
+      [`GET /api/plans/${id}`]: { body: jobConnectorsPlan },
+      [`POST /api/plans/${id}/approve`]: { body: { ...jobConnectorsPlan, state: 'applied' } },
+    } as Parameters<typeof mockApi>[0])
+    const followUp = vi.fn()
+    const mark = { tapas: { kind: 'approval', planId: id } }
+    renderIn(<ToolCall part={part('mcp__tapas__propose_plan', { toolMetadata: mark, input: { action: 'job-connectors', target: 'nightly-sync' } })} onFollowUp={followUp} />)
+    const header = await screen.findByRole('button', { name: /Tapas: Propose plan/ })
+    expect(within(header).getByText(', waiting for you')).toBeTruthy()
+    const card = await screen.findByRole('article', { name: 'Create the job nightly-sync and let it call Fake?' })
+    await userEvent.click(within(card).getByRole('button', { name: 'Create job' }))
+    await waitFor(() => expect(calls.count('POST', `/api/plans/${id}/approve`)).toBe(1))
+    await waitFor(() => expect(followUp).toHaveBeenCalledTimes(1))
+    expect(followUp.mock.calls[0][0]).toBe(`I approved "${jobConnectorsPlan.planned.summary}", and it ran. Continue with what you were doing.`)
+  })
+
   it('shows a call held open for approval as waiting, and tells pi nothing once it is approved: pi waits for the call', async () => {
     const calls = mockApi({
       'GET /api/me': { body: me },
@@ -279,15 +298,15 @@ describe('ToolCall', () => {
 describe('followUpOf', () => {
   const decided = (over: Partial<Plan>) => plan(over) as Plan
   it('tells pi what the person decided, and nothing while the plan is not decided', () => {
-    expect(followUpOf(decided({ state: 'applied' }), 'notes-create-page', 'Notes')).toBe(
+    expect(followUpOf(decided({ state: 'applied' }), 'notes-create-page in Notes')).toBe(
       'I approved notes-create-page in Notes, and it ran. Continue with what you were doing.',
     )
-    expect(followUpOf(decided({ state: 'rejected' }), 'notes-create-page', 'Notes')).toBe(
+    expect(followUpOf(decided({ state: 'rejected' }), 'notes-create-page in Notes')).toBe(
       "I declined notes-create-page in Notes. Don't make that change.",
     )
-    expect(followUpOf(decided({ state: 'failed', error: 'Notes said no' }), 'notes-create-page', 'Notes')).toBe(
+    expect(followUpOf(decided({ state: 'failed', error: 'Notes said no' }), 'notes-create-page in Notes')).toBe(
       'I approved notes-create-page in Notes, but it failed: Notes said no.',
     )
-    for (const state of ['pending', 'applying'] as const) expect(followUpOf(decided({ state }), 't', 'S')).toBeUndefined()
+    for (const state of ['pending', 'applying'] as const) expect(followUpOf(decided({ state }), 't in S')).toBeUndefined()
   })
 })
