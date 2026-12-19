@@ -1255,6 +1255,23 @@ const chatHistory = [
     ],
     metadata: { model: CHAT_MODELS[0] },
   },
+  // A workflow that calls a connector, proposed with Tapas's propose_plan: its card is in the chat, and the same plan waits on Activity.
+  { id: 'u3', role: 'user', parts: [{ type: 'text', text: 'Every morning at 6, sync my Fake records and post a summary' }] },
+  {
+    id: 'a3',
+    role: 'assistant',
+    parts: [
+      { type: 'step-start' },
+      {
+        type: 'dynamic-tool', toolName: 'mcp__tapas__propose_plan', toolCallId: 'c6', state: 'output-available',
+        input: { action: 'job-connectors', target: jobConnectorsPlan.planned.target, params: { job: '{"job":{"displayName":"nightly-sync"},"calls":["fake__echo","fake__post"]}' } },
+        output: { content: [{ type: 'text', text: JSON.stringify({ planId: jobConnectorsPlan.id, state: 'awaiting_approval' }) }] },
+        toolMetadata: { tapas: { kind: 'approval', planId: jobConnectorsPlan.id } },
+      },
+      { type: 'text', text: 'The workflow waits for your approval below. Once you approve it, it runs every morning at 6.', state: 'done' },
+    ],
+    metadata: { model: CHAT_MODELS[0] },
+  },
 ]
 
 /** What the chat app streams for a command with no reply, as the bridge does for /compact and /name. */
@@ -1453,7 +1470,7 @@ window.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
   }
   if (key === 'GET /api/plans') return reply(200, aiParams.get('approvals') === 'none' ? [] : pendingPlans.filter((p) => !decidedPlans.has(p.id)))
   const pendingOne = pendingPlans.find((p) => url.pathname === `/api/plans/${p.id}`)
-  if (pendingOne && req.method === 'GET') return reply(200, pendingOne)
+  if (pendingOne && req.method === 'GET') return reply(200, decidedPlans.has(pendingOne.id) ? { ...pendingOne, state: 'applied' } : pendingOne)
   if (key === 'GET /api/plans/chat1') return reply(200, chatPlan())
   if (key === 'GET /api/plans/p1') return reply(200, plan({ source: 'mcp:claude-code', planned: { action: 'stop', target: 'plots', summary: 'Stop Plot explorer', destructive: false, changes: [{ field: 'state', from: 'Running', to: 'Stopped' }] } }))
   const decided = url.pathname.match(/^\/api\/plans\/([^/]+)\/(approve|reject)$/)

@@ -1,13 +1,13 @@
 import type { DynamicToolUIPart } from 'ai'
 import { CircleCheck, CircleX, Clock, Download, FilePen, FileText, type LucideIcon, Package, Play, Search, Server, SquareTerminal, Wrench } from 'lucide-react'
-import { type ReactNode, useState } from 'react'
+import { type ReactNode, useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router'
 import type { Plan } from '../../api'
 import { FileViewer } from '@/components/ai-elements/code-block'
 import { Step, StepContent, StepHeader, ToolInput, ToolOutput } from '@/components/ai-elements/step'
 import { Banner } from '../../components/Banner'
 import { ConnectorLogo } from '../../components/KindLogo'
-import { problemText } from '../../lib/http'
+import { ApiError, problemText } from '../../lib/http'
 import { useMyConnectors } from '../../lib/queries'
 import { usePlan } from '../ai/ai'
 import { ApprovalCard } from '../approvals/ApprovalCard'
@@ -131,20 +131,36 @@ function reasonOf(message: string): string {
 }
 
 /**
+ * The change a decided plan made, in the words the chat tells pi, and what
+ * became of it once approved: a connector's call by its tool and service
+ * ("notes-create-page in Notes", it ran), a change pi proposed with Tapas's
+ * propose_plan by the plan's summary (it was applied: a job it creates has
+ * not run yet).
+ */
+function changeOf(p: Plan, t: { connector?: string; tool: string }, service: string | undefined): [what: string, done: string] {
+  return t.connector ? [`${t.tool} in ${service ?? t.connector}`, 'it ran'] : [`"${p.planned.summary}"`, 'it was applied']
+}
+
+/** Whether a plan can no longer be read because it is no longer kept: Tapas deletes a decided plan after 30 days. */
+function noLongerKept(plan: ReturnType<typeof usePlan>): boolean {
+  return plan.error instanceof ApiError && plan.error.status === 404
+}
+
+/**
  * What the chat tells pi once the person decides a change in the chat
  * that the call was answered with (Tapas did not keep the call open), so pi
  * goes on: pi only learned the change waits. Undefined for a plan not
  * decided yet or still applying. A call Tapas held open needs
  * none: its result is the decision's.
  */
-export function followUpOf(p: Plan, tool: string, service: string): string | undefined {
+export function followUpOf(p: Plan, what: string, done = 'it ran'): string | undefined {
   switch (p.state) {
     case 'applied':
-      return `I approved ${tool} in ${service}, and it ran.${p.message ? ` ${p.message}` : ''} Continue with what you were doing.`
+      return `I approved ${what}, and ${done}.${p.message ? ` ${p.message}` : ''} Continue with what you were doing.`
     case 'rejected':
-      return `I declined ${tool} in ${service}. Don't make that change.`
+      return `I declined ${what}. Don't make that change.`
     case 'failed':
-      return `I approved ${tool} in ${service}, but it failed: ${p.error || 'no reason given'}.`
+      return `I approved ${what}, but it failed: ${p.error || 'no reason given'}.`
     default:
       return undefined
   }
@@ -239,7 +255,7 @@ export function ToolStep({ part }: { part: DynamicToolUIPart }) {
     // A held call's own result says how it ended; any other was only answered with its plan.
     if (plan.data?.state === 'rejected') state = 'declined'
     else if (mark.held) state = waits(part) ? 'waiting' : part.state === 'output-error' ? 'failed' : 'done'
-    else state = !plan.data || plan.data.state === 'pending' ? 'waiting' : 'done'
+    else state = noLongerKept(plan) || (plan.data && plan.data.state !== 'pending') ? 'done' : 'waiting'
   }
 
   const title = titleOf(part, t, service, unfinished)
@@ -338,6 +354,26 @@ export function StepGroup({ kind, parts }: { kind: GroupKind; parts: DynamicTool
  */
 export function ToolNotice({ part, onFollowUp }: { part: DynamicToolUIPart; onFollowUp?: (text: string) => void }) {
   const { mark, t, plan, service } = useToolCall(part)
+  // Pi learns the decision once, wherever the person made it (this card, the
+  // Activity page, another tab), and only for a change seen waiting here: one
+  // decided before the conversation opened was told already, or never will be.
+  // Pi waits on a held call and gets its result: there is nothing to tell it.
+  const sawPending = useRef(false)
+  const told = useRef(false)
+  const tell = mark?.kind === 'approval' && !mark.held ? plan.data : undefined
+  useEffect(() => {
+    if (!tell || told.current) return
+    if (tell.state === 'pending') {
+      sawPending.current = true
+      return
+    }
+    if (!sawPending.current) return
+    const [what, done] = changeOf(tell, t, service)
+    const text = followUpOf(tell, what, done)
+    if (!text) return
+    told.current = true
+    onFollowUp?.(text)
+  }, [tell, t, service, onFollowUp])
   if (!mark) return null
   return (
     <div className="chat-tool">
@@ -351,12 +387,7 @@ export function ToolNotice({ part, onFollowUp }: { part: DynamicToolUIPart; onFo
           id={mark.planId}
           plan={plan}
           // A change decided long ago is no longer kept: the step's own line says how the call ended.
-          gone={mark.held && !waits(part)}
-          onDecided={(p) => {
-            // Pi waits on a held call and gets its result: there is nothing to tell it.
-            const text = mark.held ? undefined : followUpOf(p, t.tool, service ?? 'Tapas')
-            if (text) onFollowUp?.(text)
-          }}
+          gone={mark.held ? !waits(part) : noLongerKept(plan)}
         />
       )}
     </div>
@@ -364,7 +395,7 @@ export function ToolNotice({ part, onFollowUp }: { part: DynamicToolUIPart; onFo
 }
 
 /** The change waiting for the person, as the Activity page shows it, read again until it is decided. With gone, a change that cannot be read shows nothing. */
-function Approval({ id, plan, gone, onDecided }: { id: string; plan: ReturnType<typeof usePlan>; gone: boolean; onDecided: (p: Plan) => void }) {
+function Approval({ id, plan, gone }: { id: string; plan: ReturnType<typeof usePlan>; gone: boolean }) {
   const toast = useToast()
   if (plan.isError) {
     if (gone) return null
@@ -377,7 +408,7 @@ function Approval({ id, plan, gone, onDecided }: { id: string; plan: ReturnType<
   if (!plan.data) return gone ? null : <p className="muted">Loading the change</p>
   return (
     <div className="rq-stack chat-approval">
-      <ApprovalCard plan={plan.data} toast={toast.show} onDecided={onDecided} />
+      <ApprovalCard plan={plan.data} toast={toast.show} />
       {toast.node}
     </div>
   )
