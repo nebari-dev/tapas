@@ -217,18 +217,20 @@ describe('Approvals inbox', () => {
       'POST /api/plans/p4/approve': { body: { ...post, state: 'applied' } },
     })
     renderApp('/approvals')
-    const card = await screen.findByRole('article', { name: 'Let Claude Code run post_message in Chat?' })
-    expect(card.querySelector('.say')?.textContent).toBe('Chat gets this call once, with exactly these values.')
+    const card = await screen.findByRole('article', { name: 'Post message in Chat?' })
+    expect(card.querySelector('.say')?.textContent).toBe('Claude Code asks to do this once in Chat, with exactly these values.')
     const values = within(card).getByRole('group', { name: 'Values sent' })
-    expect(within(values).getByText('channel').nextElementSibling?.textContent).toBe('"c-1"')
-    expect(within(values).getByText('text').nextElementSibling?.textContent).toBe('"hello"')
+    expect(within(values).getByText('Channel').nextElementSibling?.textContent).toBe('c-1')
+    expect(within(values).getByText('Text').nextElementSibling?.textContent).toBe('hello')
     expect(chips(card)).toEqual(['Acts in Chat', "Can't be undone"])
     await userEvent.click(within(card).getByRole('button', { name: 'Details' }))
     const details = within(card).getByRole('group', { name: 'Details' })
     expect(within(details).getByText('Connector').nextElementSibling?.textContent).toBe('Chat')
     expect(within(details).queryByText('App')).toBeNull()
-    await userEvent.click(within(card).getByRole('button', { name: 'Run post_message' }))
-    await userEvent.click(within(await screen.findByRole('alertdialog', { name: 'Run post_message in Chat?' })).getByRole('button', { name: 'Run post_message' }))
+    // The raw values, as they are sent.
+    expect(within(details).getByLabelText('Changes').textContent).toContain('"hello"')
+    await userEvent.click(within(card).getByRole('button', { name: 'Post message' }))
+    await userEvent.click(within(await screen.findByRole('alertdialog', { name: 'Post message in Chat?' })).getByRole('button', { name: 'Post message' }))
     await waitFor(() => expect(calls.count('POST', '/api/plans/p4/approve')).toBe(1))
     expect(await within(card).findByText('Done. Chat took the call.')).toBeTruthy()
   })
@@ -241,9 +243,9 @@ describe('Approvals inbox', () => {
       'POST /api/plans/p4/approve': { body: { ...post, state: 'failed', error } },
     })
     renderApp('/approvals')
-    const card = await screen.findByRole('article', { name: 'Let Claude Code run post_message in Chat?' })
-    await userEvent.click(within(card).getByRole('button', { name: 'Run post_message' }))
-    expect(await within(card).findByText(`Couldn't run post_message in Chat: ${error}`)).toBeTruthy()
+    const card = await screen.findByRole('article', { name: 'Post message in Chat?' })
+    await userEvent.click(within(card).getByRole('button', { name: 'Post message' }))
+    expect(await within(card).findByText(`Couldn't post message in Chat: ${error}`)).toBeTruthy()
     expect(within(card).queryByText(/Nothing changed/)).toBeNull()
   })
 
@@ -258,9 +260,44 @@ describe('Approvals inbox', () => {
     }
     mockApi({ 'GET /api/me': { body: me }, 'GET /api/plans': { body: [hidden] } })
     renderApp('/approvals')
-    const card = await screen.findByRole('article', { name: 'Let Claude Code run post_message in Chat?' })
-    const value = within(within(card).getByRole('group', { name: 'Values sent' })).getByText('text').nextElementSibling!
-    expect(value.textContent).toBe('"pay\\u200b to\\u202eeve  now"')
+    const card = await screen.findByRole('article', { name: 'Post message in Chat?' })
+    const value = within(within(card).getByRole('group', { name: 'Values sent' })).getByText('Text').nextElementSibling!
+    expect(value.textContent).toBe('pay\\u200b to\\u202eeve  now')
+  })
+
+  it('shows long text of a connector call formatted, names what it makes first, and loads no picture', async () => {
+    const body = '## Problem\n\nThe draft has **no** copy button.\nSecond line.\n\n![shot](https://evil.example.org/x.png)'
+    const issue = {
+      ...post,
+      planned: {
+        ...post.planned,
+        target: 'github__create_issue',
+        targetName: 'GitHub',
+        destructive: false,
+        changes: [
+          { field: 'body', from: '', to: JSON.stringify(body) },
+          { field: 'issue_labels', from: '', to: '["enhancement","ui"]' },
+          { field: 'title', from: '', to: '"Add a copy button"' },
+          { field: 'options', from: '', to: '{"draft":true}' },
+        ],
+      },
+    }
+    mockApi({ 'GET /api/me': { body: me }, 'GET /api/plans': { body: [issue] } })
+    renderApp('/approvals')
+    const card = await screen.findByRole('article', { name: 'Create issue in GitHub?' })
+    const values = within(card).getByRole('group', { name: 'Values sent' })
+    expect([...values.querySelectorAll('dt')].map((dt) => dt.textContent)).toEqual(['Title', 'Issue labels', 'Body', 'Options'])
+    expect(within(values).getByText('Title').nextElementSibling?.textContent).toBe('Add a copy button')
+    expect(within(values).getByText('Issue labels').nextElementSibling?.textContent).toBe('enhancement, ui')
+    const text = within(values).getByText('Body').nextElementSibling as HTMLElement
+    expect(within(text).getByRole('heading', { name: 'Problem' })).toBeTruthy()
+    expect(within(text).getByText('no').tagName).toBe('SPAN')
+    expect(text.textContent).not.toContain('**')
+    expect(text.querySelector('br')).toBeTruthy()
+    expect(text.querySelector('img')).toBeNull()
+    expect(within(text).getByText('Picture: shot (https://evil.example.org/x.png)')).toBeTruthy()
+    expect(within(values).getByText('Options').nextElementSibling?.textContent).toBe('{\n  "draft": true\n}')
+    expect(within(card).getByRole('button', { name: 'Create issue' })).toBeTruthy()
   })
 
   it('counts waiting requests on the Activity item, which /approvals leads to', async () => {

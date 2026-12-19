@@ -1092,6 +1092,18 @@ const pendingPlans = [
     planned: { action: 'delete', target: 'research-lab', targetName: 'Research lab', destructive: true,
       summary: 'Delete Research lab. Its home folder is kept.', changes: [{ field: 'app', from: 'Research lab', to: 'deleted' }] },
   }),
+  // Pi, in the chat, asks to create a GitHub issue: a title, short values and a long Markdown body (openteams-ai/powershift#25).
+  plan({
+    id: 'a4', source: 'mcp:pi', requestedBy: { app: 'pi-chat', appName: 'Chat', appKind: 'chat' }, createdAt: minutesAgo(1),
+    planned: { action: 'connector-call', target: 'github__create_issue', targetName: 'GitHub', params: { arguments: '{}' }, destructive: false,
+      summary: 'GitHub: create_issue', changes: [
+        { field: 'owner', from: '', to: '"openteams-ai"' },
+        { field: 'repo', from: '', to: '"powershift"' },
+        { field: 'title', from: '', to: '"Add a copy button for the draft"' },
+        { field: 'body', from: '', to: JSON.stringify('## Problem\n\nThe draft a chat writes has **no copy button**, so people select the text by hand.\n\n## Proposed solution\n\n- A copy button on every draft\n- It says "Copied" for a moment\n\nSee `ui/src/features/chat` for where drafts render.') },
+        { field: 'labels', from: '', to: '["enhancement","ui"]' },
+      ] },
+  }),
   // Pi asks to create a job with the connector calls it may make. ?jobplans=off: the install has such plans off, so approving it is refused.
   { ...jobConnectorsPlan, createdAt: minutesAgo(1) },
 ]
