@@ -34,7 +34,7 @@ export default function ChatHistory() {
     body = (
       <div className="chat-history-note">
         <p className="muted small">Your chat app is stopped. Your conversations are kept; start it to see them.</p>
-        <Button size="sm" onClick={() => void app.ensure({ create: false })}>
+        <Button onClick={() => void app.ensure({ create: false })}>
           Start your chat app
         </Button>
       </div>
@@ -47,7 +47,7 @@ export default function ChatHistory() {
     body = (
       <div className="chat-history-note">
         <p className="muted small">{problemText(list.error)}</p>
-        <Button size="sm" onClick={() => void refetch()}>
+        <Button onClick={() => void refetch()}>
           Try again
         </Button>
       </div>

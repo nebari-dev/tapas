@@ -102,13 +102,13 @@ a.btn{text-decoration:none}
 .acard .wf-chip.warn:hover{text-decoration:none}
 .acard-sub{font-size:var(--fs-xs);color:var(--text-3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 /* Buttons on the right, always at the bottom of the card. */
-.acard-foot{display:flex;align-items:center;gap:8px;margin-top:auto;padding-top:4px;min-height:var(--btn-h-sm)}
-.acard-actions{position:relative;z-index:1;display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end;margin-left:auto}
+.acard-foot{display:flex;align-items:center;gap:8px;margin-top:auto;padding-top:4px;min-height:var(--btn-h)}
+.acard-actions{position:relative;z-index:1;display:flex;align-items:center;gap:8px;flex-wrap:wrap;justify-content:flex-end;margin-left:auto}
 /* Buttons side by side in a table cell: the same 8px as cards and the app page. */
 .btn-row{display:inline-flex;gap:8px;align-items:center;justify-content:flex-end;flex-wrap:nowrap}
 .acard-actions:empty{display:none}
 /* Open and Stop side by side, on a shared app for an admin: Stop shrinks to its icon (the label stays for screen readers) so both fit one row. */
-.acard-actions>*+.stop-wrap .btn{min-width:0;width:var(--btn-h-sm);padding:0}
+.acard-actions>*+.stop-wrap .btn{min-width:0;width:var(--btn-h);padding:0}
 .acard-actions>*+.stop-wrap .stop-label{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap}
 /* The owner's picture (config thumbnails.enabled) in place of the kind logo: as tall as the logo, so the card keeps its size. */
 .acard-thumb{width:64px;height:40px;flex:none;overflow:hidden;background:var(--surface-2);border:1px solid var(--border);border-radius:var(--radius-lg)}

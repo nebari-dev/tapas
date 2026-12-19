@@ -164,7 +164,7 @@ function NewSecret({ token, onDone }: { token: CreatedToken; onDone: () => void 
       <h3>Token {token.name} is ready</h3>
       <div className="tok-secret-row">
         <code className="tok-secret-val">{token.token}</code>
-        <Button size="sm" icon={copied ? Check : Copy} onClick={copy}>
+        <Button icon={copied ? Check : Copy} onClick={copy}>
           {copied ? 'Copied' : 'Copy'}
         </Button>
       </div>

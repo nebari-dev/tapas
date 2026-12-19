@@ -593,7 +593,7 @@ export default function ChatSession({ id, first, onControls }: Props) {
             <Banner tone="err" title={app.state.message}>
               {app.state.ws ? (
                 <span className="chat-actions">
-                  <Button size="sm" onClick={() => void app.ensure({ create: false })}>
+                  <Button onClick={() => void app.ensure({ create: false })}>
                     Try again
                   </Button>
                   <Link to={`/apps/${encodeURIComponent(app.state.ws.name)}`}>Open your chat app</Link>
@@ -615,14 +615,14 @@ export default function ChatSession({ id, first, onControls }: Props) {
           )}
           {history.isError && !missing && !failure && !reconnecting && (
             <Banner tone="err" title={problemText(history.error)}>
-              <Button size="sm" disabled={history.isFetching} onClick={() => void history.refetch()}>
+              <Button disabled={history.isFetching} onClick={() => void history.refetch()}>
                 Try again
               </Button>
             </Banner>
           )}
           {failure && !checking && overLimit && (
             <LimitNotice limit={limit}>
-              <Button size="sm" onClick={act}>
+              <Button onClick={act}>
                 {failure.label}
               </Button>
             </LimitNotice>
@@ -631,7 +631,7 @@ export default function ChatSession({ id, first, onControls }: Props) {
             <Banner tone="err" title={failure.text}>
               {failure.hint && <p className="tight">{failure.hint}</p>}
               <span className="chat-actions">
-                <Button size="sm" onClick={act}>
+                <Button onClick={act}>
                   {failure.label}
                 </Button>
                 {failure.newChat && <Link to="/chat">Start a new chat</Link>}

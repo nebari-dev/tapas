@@ -41,11 +41,11 @@ function TokenRow({ ws }: { ws: Workspace }) {
               hint="The secret that holds the repository's token. The app restarts when you save."
             />
             <div className="row">
-              <Button size="sm" variant="primary" disabled={!picked || picked === now || set.isPending} onClick={() => set.mutate(picked)}>
+              <Button variant="primary" disabled={!picked || picked === now || set.isPending} onClick={() => set.mutate(picked)}>
                 Save token
               </Button>
               {(now || ws.source?.hasToken) && (
-                <Button size="sm" disabled={set.isPending} onClick={() => set.mutate(null, { onSuccess: () => setPicked('') })}>
+                <Button disabled={set.isPending} onClick={() => set.mutate(null, { onSuccess: () => setPicked('') })}>
                   Remove token
                 </Button>
               )}

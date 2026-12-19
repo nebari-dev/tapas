@@ -248,7 +248,7 @@ function ReadyCard({ ws, link, building, onDismiss }: { ws: Workspace; link: str
       title={title}
       actions={
         <>
-          <OpenAppLink className="btn primary sm" href={link} icon={agentOpenIcon(ws.kind)}>
+          <OpenAppLink className="btn primary" href={link} icon={agentOpenIcon(ws.kind)}>
             {agent ? `Open ${agent}` : 'Open app'}
           </OpenAppLink>
           <CopyLink link={address} />
@@ -400,7 +400,7 @@ function LaunchRows({ ws, managed }: { ws: Workspace; managed: boolean }) {
       {!managed && (
         <dd className="size-change">
           {editing === null ? (
-            <Button size="sm" onClick={() => setEditing({ command: ws.command, image: ws.image, port: ws.port ? String(ws.port) : '' })}>
+            <Button onClick={() => setEditing({ command: ws.command, image: ws.image, port: ws.port ? String(ws.port) : '' })}>
               {tpl.userImage ? 'Change image' : 'Change command'}
             </Button>
           ) : (
@@ -413,11 +413,10 @@ function LaunchRows({ ws, managed }: { ws: Workspace; managed: boolean }) {
               </p>
               {other && <span className="errmsg">{other}</span>}
               <div className="row">
-                <Button size="sm" variant="primary" disabled={set.isPending} onClick={() => set.mutate(launchBody(tpl, editing), { onSuccess: () => setEditing(null) })}>
+                <Button variant="primary" disabled={set.isPending} onClick={() => set.mutate(launchBody(tpl, editing), { onSuccess: () => setEditing(null) })}>
                   Save
                 </Button>
                 <Button
-                  size="sm"
                   onClick={() => {
                     set.reset()
                     setEditing(null)
@@ -455,7 +454,7 @@ function ModelAccessRow({ ws, managed }: { ws: Workspace; managed: boolean }) {
           {err && <span className="errmsg">{err}</span>}
           {!managed && (
             <div className="row">
-              <Button size="sm" disabled={set.isPending} onClick={() => set.mutate(!ws.modelAccess)}>
+              <Button disabled={set.isPending} onClick={() => set.mutate(!ws.modelAccess)}>
                 {ws.modelAccess ? 'Turn off model access' : 'Turn on model access'}
               </Button>
             </div>
@@ -483,7 +482,7 @@ function ApiAccessRow({ ws, managed }: { ws: Workspace; managed: boolean }) {
       {max !== 'None' && !managed && (
         <dd className="size-change">
           {picked === null ? (
-            <Button size="sm" onClick={() => setPicked(ws.apiAccess)}>
+            <Button onClick={() => setPicked(ws.apiAccess)}>
               Change API access
             </Button>
           ) : (
@@ -495,7 +494,6 @@ function ApiAccessRow({ ws, managed }: { ws: Workspace; managed: boolean }) {
               {err && <span className="errmsg">{err}</span>}
               <div className="row">
                 <Button
-                  size="sm"
                   variant="primary"
                   disabled={set.isPending || picked === ws.apiAccess}
                   onClick={() => set.mutate(picked, { onSuccess: () => setPicked(null) })}
@@ -503,7 +501,6 @@ function ApiAccessRow({ ws, managed }: { ws: Workspace; managed: boolean }) {
                   Save API access
                 </Button>
                 <Button
-                  size="sm"
                   onClick={() => {
                     set.reset()
                     setPicked(null)
@@ -549,7 +546,7 @@ function IdleStopRow({ ws, managed }: { ws: Workspace; managed: boolean }) {
       {policy && !managed && (
         <dd className="size-change">
           {picked === null ? (
-            <Button size="sm" onClick={() => setPicked(ws.idleStopMinutes)}>
+            <Button onClick={() => setPicked(ws.idleStopMinutes)}>
               Change when it stops
             </Button>
           ) : (
@@ -558,7 +555,6 @@ function IdleStopRow({ ws, managed }: { ws: Workspace; managed: boolean }) {
               <p className="tight muted small">Saving takes effect at once; the app keeps running.</p>
               <div className="row">
                 <Button
-                  size="sm"
                   variant="primary"
                   disabled={set.isPending || picked === ws.idleStopMinutes}
                   onClick={() => set.mutate(picked, { onSuccess: () => setPicked(null) })}
@@ -566,7 +562,6 @@ function IdleStopRow({ ws, managed }: { ws: Workspace; managed: boolean }) {
                   Save
                 </Button>
                 <Button
-                  size="sm"
                   onClick={() => {
                     set.reset()
                     setPicked(null)
@@ -706,7 +701,6 @@ export function AppDetail() {
               action={
                 SIZE_FIXES.has(problem.reason) && (
                   <Button
-                    size="sm"
                     onClick={() => {
                       setPickedSize(choiceOf(ws))
                       setRevealSize((n) => n + 1)

@@ -151,7 +151,7 @@ export function TrustBanner({ ws }: { ws: Workspace }) {
       icon={<KindLogo kind={ws.kind} />}
       title={`${agent} acts without asking until ${untilText(until)}`}
       actions={
-        <Button size="sm" variant="danger" disabled={set.isPending} onClick={() => set.mutate(null)}>
+        <Button variant="danger" disabled={set.isPending} onClick={() => set.mutate(null)}>
           Turn off
         </Button>
       }

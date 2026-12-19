@@ -180,10 +180,10 @@ function EditSecret({ s, what, onDone }: { s: SecretView; what: 'value' | 'note'
         </div>
       )}
       <div className="row tok-form-act">
-        <Button size="sm" onClick={() => onDone(false)}>
+        <Button onClick={() => onDone(false)}>
           Cancel
         </Button>
-        <Button size="sm" type="submit" variant="primary" disabled={update.isPending || (what === 'value' ? !value : note.trim() === s.note)}>
+        <Button type="submit" variant="primary" disabled={update.isPending || (what === 'value' ? !value : note.trim() === s.note)}>
           {what === 'value' ? 'Save value' : 'Save note'}
         </Button>
       </div>

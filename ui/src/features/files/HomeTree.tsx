@@ -267,7 +267,7 @@ function FolderRows({ dir, level }: { dir: string; level: number }) {
         tone="err"
         title={problemText(err)}
         actions={
-          <Button size="sm" onClick={() => void q.refetch()}>
+          <Button onClick={() => void q.refetch()}>
             Retry
           </Button>
         }
