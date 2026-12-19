@@ -70,7 +70,7 @@ func (s *Workspaces) registerAPIAccess(api huma.API) {
 		raised := *app
 		raised.APIAccess = in.Body.APIAccess
 		// Editors' code would call the API as the owner.
-		if len(app.Editors) > 0 && in.Body.APIAccess != model.APIAccessNone {
+		if model.RunsOthersCode(app) && in.Body.APIAccess != model.APIAccessNone {
 			return nil, problem.FieldError("apiAccess", reasons.MsgEditingAPIAccess)
 		}
 		if model.APIAccessRank(model.APIAccessOf(&raised, &t)) > model.APIAccessRank(model.APIAccessOf(app, &t)) {

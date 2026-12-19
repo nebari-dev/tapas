@@ -138,6 +138,12 @@ const (
 	MsgEditingNebi                MessageCode = "EditingNebi"
 	MsgEditingOwnOrigin           MessageCode = "EditingOwnOrigin"
 	MsgEditedNeedsAppsHost        MessageCode = "EditedNeedsAppsHost"
+	MsgEditingNeedsFolder         MessageCode = "EditingNeedsFolder"
+	MsgEditingOutsideCode         MessageCode = "EditingOutsideCode"
+	MsgAlreadyEditable            MessageCode = "AlreadyEditable"
+	MsgEditingTooLarge            MessageCode = "EditingTooLarge"
+	MsgEditingEmpty               MessageCode = "EditingEmpty"
+	MsgEditingNoHomeAccess        MessageCode = "EditingNoHomeAccess"
 	MsgShareExposesCode           MessageCode = "ShareExposesCode" // what sharing an app that runs any code hands its viewers
 	MsgShareExposesApp            MessageCode = "ShareExposesApp"  // ... an app that runs its own code
 	MsgShareExposesSite           MessageCode = "ShareExposesSite" // ... a static site
@@ -711,6 +717,12 @@ var messages = map[MessageCode]string{
 	MsgEditingNebi:                "Apps of this kind sign in to Nebi as you, which other people's changes would use, so they cannot be shared for editing.",
 	MsgEditingOwnOrigin:           "Editing together needs every app served at an address of its own (subdomains): elsewhere a change could act as whoever opens the app. Ask an admin to set one up.",
 	MsgEditedNeedsAppsHost:        "Other people can edit this app, so it opens only where every app has an address of its own: here it could act as you. Ask an admin to serve apps on subdomains.",
+	MsgEditingNeedsFolder:         "Keep the app's files in a folder of their own in your home first: that folder is what Tapas keeps.",
+	MsgEditingOutsideCode:         "This app runs from code kept elsewhere, so it cannot be shared for editing here.",
+	MsgAlreadyEditable:            "Tapas already keeps this app's files.",
+	MsgEditingTooLarge:            "The app's folder is too large for Tapas to keep: at most 10 MB a file, 100 MB and 5000 files in all. Move data out of it first.",
+	MsgEditingEmpty:               "The app's folder holds no files to keep.",
+	MsgEditingNoHomeAccess:        "Your home folder cannot be read right now. Try again in a moment.",
 	MsgAccessPrivate:              "no one but you",
 	MsgAccessRestricted:           "chosen people and groups",
 	MsgAccessSignedIn:             "everyone who signs in",

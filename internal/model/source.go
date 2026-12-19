@@ -8,6 +8,10 @@ import (
 	"unicode"
 )
 
+// LiveBranch is the branch of the repository Tapas keeps for an app
+// (Source.Managed) that the live app runs from.
+const LiveBranch = "live"
+
 // Limits of a Source, and the sizes a preview sync result is held to.
 const (
 	MaxSourceURLLength = 2048

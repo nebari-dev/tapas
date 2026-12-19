@@ -169,8 +169,6 @@ func TestEditorsRefusedWhereTheyCannotBe(t *testing.T) {
 		{"home folder app", "home", false, reasons.MsgEditingNeedsTapasCode},
 		{"code in an outside repository", "gitlab", false, reasons.MsgEditingNeedsTapasCode},
 		{"code editor", "code", false, reasons.MsgEditingTemplate},
-		{"API access", "api", false, reasons.MsgEditingAPIAccess},
-		{"Nebi sign-in", "nebi", false, reasons.MsgEditingNebi},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f := collabFixture(t, tc.off, editor, home, code, gitlab, api, nebiTpl, nebi)

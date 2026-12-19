@@ -143,6 +143,15 @@ func (s *sharing) editingRefusal(app *model.App, t *model.Template) reasons.Mess
 	if app.Source == nil || !app.Source.Managed {
 		return reasons.MsgEditingNeedsTapasCode
 	}
+	return editableRefusal(app, t)
+}
+
+// editableRefusal is why app, from template t, cannot run code someone
+// other than its owner wrote; empty when it can. Its template must let it be
+// shared with named people and must not hand whoever opens it code that runs
+// as the owner, and it must not act or spend as the owner: no API access,
+// model access or Nebi sign-in.
+func editableRefusal(app *model.App, t *model.Template) reasons.MessageCode {
 	if t == nil || model.AccessRank(model.MaxSharing(t)) < model.AccessRank(model.AccessRestricted) || model.RunsAnyCode(t) {
 		return reasons.MsgEditingTemplate
 	}

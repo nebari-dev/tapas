@@ -542,6 +542,9 @@ func NewServer(cfg Config) *Server {
 		p.NoMemory = func(ctx context.Context) bool { return !authn.ViaAgentModelToken(ctx) && authn.ViaAppModelToken(ctx) }
 	}
 	mux.Handle("/api/", noSniff(authn.SameOrigin(a.RequireUser(catalogFallback(apiMux)))))
+	// The clone steps of app pods read the repositories Tapas keeps with
+	// each app's clone token, not a person's sign-in.
+	mux.Handle(apps.RepoClonePath, noSniff(apps.RepoClone(cfg.Store)))
 	docs := apiDocs(cfg.API.Docs.Enabled, cfg.UIDir)
 	mux.Handle("GET "+apiDocsRoute, docs)
 	mux.Handle("GET /api/docs", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
