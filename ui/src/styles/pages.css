@@ -1118,8 +1118,16 @@ form[aria-label="Chat models"]{display:grid;gap:16px}
 .update-main{flex:1;min-width:0;display:flex;flex-direction:column;align-items:flex-start;gap:6px}
 .update-title{font-size:var(--fs-md);line-height:24px;font-weight:600;color:var(--text);text-decoration:none;overflow-wrap:anywhere}
 .update-title:hover{text-decoration:underline}
-.update-note{font-size:var(--fs-heading);line-height:24px;color:var(--text-3)}
-.update-kind{padding-top:4px;font-size:var(--fs-3xs);line-height:16px;text-transform:uppercase;color:var(--text-2)}
+/* The body is cut to three lines, as the design draws it; the whole of it is a click away. */
+.update-body{margin:0;font-size:var(--fs-heading);line-height:24px;color:var(--text-2);overflow-wrap:anywhere;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;line-clamp:3;overflow:hidden}
+.update[data-failed] .update-body{color:var(--err)}
+.update-foot{display:flex;align-items:center;flex-wrap:wrap;gap:8px;padding-top:4px}
+.update-logos,.update-people{list-style:none;margin:0;padding:0;display:flex;align-items:center;gap:8px}
+.update-logos li,.update-people li{display:flex}
+.update-agent{display:flex}
+.update-person{display:block;width:22px;height:22px}
+.update-person .avatar{font-size:var(--fs-3xs)}
+.update-kind{font-size:var(--fs-3xs);line-height:16px;text-transform:uppercase;color:var(--text-2)}
 .home-sec-head{display:flex;align-items:center;justify-content:space-between;gap:16px}
 .home-sec-h{margin:0;font-weight:600;font-size:var(--fs-sm);line-height:20px;color:var(--text)}
 .home-all{font-size:var(--fs-3xs);line-height:16px;color:var(--accent-text);text-decoration:none}

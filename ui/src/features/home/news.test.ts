@@ -1,0 +1,126 @@
+import { describe, expect, it } from 'vitest'
+import type { JobView, Plan, RunMessage, SharedApp } from '../../api'
+import { plan, stepsAt, ws } from '../../test/fixtures'
+import { agentSaid, appUpdates, approvalUpdates, newest, plainText, runUpdates, sharedUpdates } from './news'
+
+const NOW = Date.parse('2026-12-19T12:00:00Z')
+const daysAgo = (d: number) => new Date(NOW - d * 86400_000).toISOString()
+
+function job(name: string, finished: string | undefined, over: Partial<JobView> = {}): JobView {
+  return {
+    name,
+    displayName: `${name} job`,
+    engine: 'workflow',
+    source: '',
+    template: 'workflow',
+    phase: 'Ready',
+    nextRuns: [],
+    recent: [],
+    lastRun: finished ? { id: 'r1', trigger: 'schedule', outcome: 'Succeeded', finishTime: finished, outputs: [] } : undefined,
+    ...over,
+  }
+}
+
+function shared(name: string, via: string, createdAt: string, over: Partial<SharedApp> = {}): SharedApp {
+  return { name, displayName: name, kind: 'streamlit', template: 'streamlit', phase: 'Running', url: `/u/ana/${name}/`, owner: { id: 'ana', displayName: 'Ana Lima' }, via, createdAt, ...over }
+}
+
+describe('runUpdates', () => {
+  it('lists runs that ended this week, with their files, and leaves out older and running ones', () => {
+    const got = runUpdates(
+      [
+        job('brief', daysAgo(1), { lastRun: { id: 'r9', trigger: 'schedule', outcome: 'Succeeded', finishTime: daysAgo(1), outputs: ['a.html', 'b.csv'] } }),
+        job('old', daysAgo(9)),
+        job('going', undefined, { lastRun: { id: 'r2', trigger: 'manual', outcome: 'Running', outputs: [] } }),
+      ],
+      NOW,
+    )
+    expect(got.map((u) => [u.title, u.body, u.to])).toEqual([['brief job', 'Finished with 2 files.', '/jobs/brief/runs/r9']])
+  })
+
+  it('says why a run failed', () => {
+    const [u] = runUpdates([job('mailer', daysAgo(0.5), { problem: { title: 'The script exited with an error' } as JobView['problem'] })], NOW)
+    expect(u).toMatchObject({ body: 'The script exited with an error', failed: true })
+  })
+})
+
+describe('sharedUpdates', () => {
+  it('lists apps shared with the person this week, with the owner, and leaves out apps open to everyone', () => {
+    const got = sharedUpdates(
+      [
+        shared('deals', 'user', daysAgo(2), { agentPrompt: 'Track open deals by stage' }),
+        shared('wiki', 'signed-in', daysAgo(1)),
+        shared('old', 'user', daysAgo(20)),
+      ],
+      NOW,
+    )
+    expect(got).toHaveLength(1)
+    expect(got[0]).toMatchObject({ title: 'deals', body: 'Track open deals by stage', person: 'Ana Lima', to: '/u/ana/deals/', external: true })
+  })
+
+  it('sends a stopped app an editor may change to its drafts', () => {
+    const [u] = sharedUpdates([shared('deals', 'editor', daysAgo(1), { phase: 'Stopped' })], NOW)
+    expect(u).toMatchObject({ to: '/editing/ana/deals', external: false, body: 'Ana Lima shared this app with you.' })
+  })
+})
+
+describe('approvalUpdates', () => {
+  it('shows one waiting approval as its question, with who asked', () => {
+    const got = approvalUpdates([plan({ createdAt: daysAgo(0.1), requestedBy: { person: 'bo', personName: 'Bo Diaz' } }), plan({ id: 'p2', state: 'applied' })] as Plan[])
+    expect(got).toHaveLength(1)
+    expect(got[0]).toMatchObject({ key: 'plan:p1', person: 'Bo Diaz', to: '/approvals/p1' })
+    expect(got[0].body).toMatch(/^Asked by Bo Diaz, \d+ hours? ago\.$/)
+  })
+
+  it('folds several waiting approvals into one, led by the newest', () => {
+    const got = approvalUpdates([plan({ createdAt: daysAgo(2) }), plan({ id: 'p2', createdAt: daysAgo(1), planned: { action: 'restart', target: 'deals', targetName: 'Deals', summary: '', destructive: false, changes: [] } })] as Plan[])
+    expect(got).toHaveLength(1)
+    expect(got[0]).toMatchObject({ key: 'plans', title: '2 approvals wait for you', to: '/approvals', plan: 'p2' })
+    expect(got[0].body).toMatch(/^The newest: .*Deals/)
+  })
+})
+
+describe('appUpdates', () => {
+  it('lists apps that failed with what is wrong', () => {
+    const got = appUpdates([ws('broken', 'Broken app', 'Failed', stepsAt(2, 'ImagePullFailed')), ws('fine', 'Fine', 'Running', [])])
+    expect(got.map((u) => u.title)).toEqual(['Broken app'])
+    expect(got[0].failed).toBe(true)
+  })
+})
+
+describe('newest', () => {
+  it('puts the newest first and those with no time last', () => {
+    const a = { key: 'a', at: 1 } as never
+    const b = { key: 'b', at: 3 } as never
+    const c = { key: 'c', at: 0 } as never
+    expect(newest([a, c], [b]).map((u: { key: string }) => u.key)).toEqual(['b', 'a', 'c'])
+  })
+})
+
+describe('agentSaid', () => {
+  it("takes the agent's last reply as plain words", () => {
+    const messages = [
+      { id: '1', role: 'user', parts: [{ type: 'text', text: 'Write the brief' }] },
+      { id: '2', role: 'assistant', parts: [{ type: 'text', text: 'Looking.' }] },
+      {
+        id: '3',
+        role: 'assistant',
+        parts: [
+          { type: 'dynamic-tool', toolName: 'gmail' },
+          { type: 'text', text: '## Brief\n\n**Northwind** moved to [proposal](https://x.test).\n- Sam owes pricing' },
+        ],
+      },
+    ] as RunMessage[]
+    expect(agentSaid(messages)).toBe('Brief Northwind moved to proposal. Sam owes pricing')
+  })
+
+  it('says nothing for a run without an agent', () => {
+    expect(agentSaid([])).toBe('')
+  })
+})
+
+describe('plainText', () => {
+  it('drops code blocks and images', () => {
+    expect(plainText('Done.\n```sh\nls\n```\n![chart](c.png)')).toBe('Done.')
+  })
+})

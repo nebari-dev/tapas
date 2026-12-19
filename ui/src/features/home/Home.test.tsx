@@ -387,7 +387,7 @@ describe('Home', () => {
     // A workflow shows the connectors its approved calls use, once each.
     await userEvent.click(rows[1])
     const logos = await within(today).findByRole('list', { name: 'Uses' })
-    expect(within(logos).getAllByRole('listitem').map((li) => li.getAttribute('title'))).toEqual(['Gmail', 'Google Calendar'])
+    expect(within(logos).getAllByRole('listitem').map((li) => li.textContent)).toEqual(['Gmail', 'Google Calendar'])
   })
 
   it('shows another day of the week when it is clicked, and today again from today', async () => {
@@ -547,21 +547,49 @@ describe('Home', () => {
     expect((await within(today).findByRole('link', { name: 'See your workflows' })).getAttribute('href')).toBe('/jobs')
   })
 
-  it('lists waiting approvals and failed apps as new updates, approvals first', async () => {
-    api([ws('broken', 'Broken app', 'Failed', stepsAt(2, 'ImagePullFailed'))], true, { 'GET /api/plans': { body: [plan()] } })
+  it('lists the newest updates first: a waiting approval, an app shared with you and a failed app', async () => {
+    api([ws('broken', 'Broken app', 'Failed', stepsAt(2, 'ImagePullFailed'))], true, {
+      'GET /api/plans': { body: [plan({ createdAt: hoursAgo(1), requestedBy: { person: 'bo', personName: 'Bo Diaz' } })] },
+      'GET /api/shared': {
+        body: { items: [{ name: 'deals', displayName: 'Deal tracker', kind: 'streamlit', template: 'streamlit', phase: 'Stopped', url: '/u/ana/deals/', owner: { id: 'ana', displayName: 'Ana Lima' }, via: 'user', createdAt: hoursAgo(5), agentPrompt: 'Track open deals' }] },
+      },
+    })
     renderApp('/')
     const updates = await screen.findByRole('region', { name: 'New updates' })
-    await within(updates).findByText('Broken app')
+    await within(updates).findByText('Deal tracker')
     const links = within(updates).getAllByRole('link')
-    expect(links.map((a) => a.getAttribute('href'))).toEqual(['/approvals/p1', '/apps/broken'])
+    expect(links.map((a) => a.getAttribute('href'))).toEqual(['/approvals/p1', '/apps?show=shared', '/apps/broken'])
+    expect(within(updates).getByText('Asked by Bo Diaz, 1 hour ago.')).toBeTruthy()
+    expect(within(updates).getByText('Track open deals')).toBeTruthy()
+    // The person each update is about is named for a screen reader and on hover.
+    expect(within(updates).getAllByRole('list', { name: 'With' }).map((l) => l.textContent)).toEqual(['BBo Diaz', 'AAna Lima'])
   })
 
-  it('shows no updates when nothing waits', async () => {
+  it("shows a workflow run with its agent's last words and the connectors it uses", async () => {
+    api([], true, {
+      'GET /api/jobs': {
+        body: { items: [{ name: 'brief', displayName: 'Daily brief', engine: 'workflow', source: '', template: 'workflow', phase: 'Ready', nextRuns: [], recent: [], lastRun: { id: 'r7', trigger: 'schedule', outcome: 'Succeeded', finishTime: hoursAgo(2), outputs: [] } }] },
+      },
+      'GET /api/jobs/brief': {
+        body: { name: 'brief', displayName: 'Daily brief', connectors: { approvedAt: hoursAgo(48), approvedBy: 'alice', valid: true, rules: [], examples: [], calls: [{ tool: 'gmail__search', mode: 'read' }] } },
+      },
+      'GET /api/jobs/brief/runs/r7/agent': {
+        body: { messages: [{ id: 'm1', role: 'assistant', parts: [{ type: 'text', text: '**Northwind** moved to proposal.' }] }] },
+      },
+      'GET /api/connectors': { body: { items: [{ slug: 'gmail', name: 'Gmail', catalogId: 'google-gmail' }] } },
+    })
+    renderApp('/')
+    const updates = await screen.findByRole('region', { name: 'New updates' })
+    expect(await within(updates).findByText('Northwind moved to proposal.')).toBeTruthy()
+    expect(within(updates).getByRole('link', { name: 'Daily brief' }).getAttribute('href')).toBe('/jobs/brief/runs/r7')
+    expect((await within(updates).findByRole('list', { name: 'Uses' })).textContent).toBe('Gmail')
+  })
+
+  it('says when nothing is new', async () => {
     api([])
     renderApp('/')
-    await screen.findByRole('region', { name: 'Recent apps' })
-    await new Promise((r) => setTimeout(r, 20))
-    expect(screen.queryByRole('region', { name: 'New updates' })).toBeNull()
+    const updates = await screen.findByRole('region', { name: 'New updates' })
+    expect(await within(updates).findByText('Nothing new this week.')).toBeTruthy()
   })
 
   it('shows the three most recently used apps, each with when it was used, and leaves out the chat app', async () => {
