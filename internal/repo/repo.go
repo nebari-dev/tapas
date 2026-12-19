@@ -119,11 +119,13 @@ func Load(objects []Object, refs map[string]string) (*Repo, error) {
 
 func branchRef(branch string) plumbing.ReferenceName { return plumbing.NewBranchReferenceName(branch) }
 
-// Changes are the objects added and the branches moved since the load.
+// Changes are the objects added since the load that a branch reaches (no
+// other is ever kept) and the branches moved.
 func (r *Repo) Changes() ([]Object, []RefUpdate) {
+	reach, _ := r.reachable()
 	var objects []Object
 	for h, obj := range r.st.Objects {
-		if r.loaded[h] {
+		if r.loaded[h] || !reach[h] {
 			continue
 		}
 		rd, err := obj.Reader()
@@ -363,4 +365,25 @@ func (r *Repo) tree(branch string) (*object.Tree, error) {
 		return nil, err
 	}
 	return c.Tree()
+}
+
+// CommitInfo is what a commit says: its message, who made it and when.
+type CommitInfo struct {
+	Message string
+	Author  Signature
+	When    time.Time
+	Parents []string
+}
+
+// Commit is the commit hash.
+func (r *Repo) Commit(hash string) (CommitInfo, error) {
+	c, err := object.GetCommit(r.st, plumbing.NewHash(hash))
+	if err != nil {
+		return CommitInfo{}, err
+	}
+	info := CommitInfo{Message: c.Message, Author: Signature{Person: c.Author.Email, Name: c.Author.Name, When: c.Author.When}, When: c.Committer.When}
+	for _, p := range c.ParentHashes {
+		info.Parents = append(info.Parents, p.String())
+	}
+	return info, nil
 }

@@ -46,6 +46,18 @@ An app can be shared for editing when:
 - it does not use the [Tapas API](/using/api/) as you, AI models as you, or your Nebi sign-in: other people's changes would otherwise act or spend as you;
 - every app is served at an address of its own (subdomains, see [App addresses](/admin/app-addresses/)). Where apps share an address, an app others can edit opens for nobody, you included: its page could act as whoever opens it.
 
+## Change the app from your chat
+
+Everyone who can edit, you included, changes the app in **drafts**, never the live app itself:
+
+1. Ask your chat for a change, for example "add a priority column to the report". Your agent copies the app's code, makes the change in a draft of your own and saves it to Tapas as you.
+2. The draft gets its own **preview link**, for example "Report draft 3". The preview runs your draft as you, with none of the owner's secrets or files. It opens for you, the owner and the app's other editors only, never for people the app is just shared with.
+3. Ask for more changes and the same draft and its preview follow them. The live app does not change until the draft is published.
+
+Two people can work on two drafts at the same time; neither draft changes the other.
+
+People with their own Git tools can do the same with Git: the address is `/api/code/<owner>/<app>.git` on Tapas, signing in with a personal API token as the password. Drafts are branches named `drafts/<your name>/<draft>`. Nobody can push to the live version or to someone else's drafts; you, the owner, may remove anyone's draft. A push refuses a file over 10 MB, links and submodules. Platform admins do not read the code of an app they do not edit.
+
 ## What editors never get
 
 - **Your home folder and shared folders.** While others can edit an app, it runs without them: it gets an empty folder at the home path, so nothing an editor wrote ever sees your files. Letting the first person edit restarts the app.

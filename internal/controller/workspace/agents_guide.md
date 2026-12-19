@@ -21,6 +21,8 @@ wrong and `errors` names the field.
 - Create, change, start, restart and delete the owner's apps and jobs, and
   run, pause and resume jobs, as long as the app or job holds no secret, API
   token or Nebi token.
+- Push drafts of apps the person can edit (see "Change an app the person can
+  edit"); never publish them.
 - Not allowed (answers 403): reading or storing secrets, giving an app or job
   a secret or API access, sharing an app, anything on an app or job that
   already holds a secret (even a restart), and creating coding-agent apps.
@@ -231,7 +233,45 @@ environment, pulling an image). When `phase` is `Failed` or a step stays
 Fix it with the calls above, restart, and check again. To fix an app the
 person names, find it in `GET /api/workspaces` and do the same.
 
-## Give a new app its card picture
+## Change an app the person can edit
+
+An app someone lets the person edit (`via` is `editor` in `GET /api/shared`,
+with its `owner.id`), or one of their own whose code Tapas keeps, is changed
+in a draft, never in place. You never see its settings, secrets or files
+outside its code. OWNER is the owner's `id`, NAME the app's `name`, and ME
+the person's `id` from `javo-api /api/me`.
+
+1. Find it and its drafts so far:
+
+   ```sh
+   javo-api "/api/workspaces/NAME/drafts?owner=OWNER"   # .repository: live, file; .items[]: drafts
+   ```
+
+2. Clone it through your helper, which adds your token (never put a token
+   in a URL or a file), make a draft and change the code:
+
+   ```sh
+   git clone --branch live "$JAVO_CODE_URL/OWNER/NAME.git" NAME && cd NAME
+   git switch -c drafts/ME/<short-name>
+   ```
+
+   Run and check the code where you can before you push.
+3. Commit with a first line that says, in plain words, what the change does
+   for the person (it becomes the draft's title), and push:
+
+   ```sh
+   git add <the files you changed> && git commit -m "<what it does>" && git push origin HEAD
+   ```
+
+   Only `drafts/ME/<name>` is taken: never `live`, never someone else's
+   draft. A push refused with "it changed since you fetched it" means you
+   pushed from an older copy: fetch, then push again.
+4. Poll the drafts list until your draft has a `preview.url` and give the
+   person that link: the preview runs your draft as the person, with none of
+   the owner's secrets or files. Push more commits to update it. The live
+   app changes only when the draft is published. Remove a draft with
+   `git push origin --delete drafts/ME/<name>`.
+
 
 When an app you created is `Running` and its view has a `thumbnail` field
 with no `url`, draw the picture for its card. With no `thumbnail` field,

@@ -11,6 +11,20 @@ import (
 	"github.com/nebari-dev/javo/internal/store/dbtime"
 )
 
+const deleteRepoObject = `-- name: DeleteRepoObject :exec
+DELETE FROM app_repo_objects WHERE app_id = $1 AND hash = $2
+`
+
+type DeleteRepoObjectParams struct {
+	AppID string
+	Hash  string
+}
+
+func (q *Queries) DeleteRepoObject(ctx context.Context, arg DeleteRepoObjectParams) error {
+	_, err := q.db.ExecContext(ctx, deleteRepoObject, arg.AppID, arg.Hash)
+	return err
+}
+
 const deleteRepoRef = `-- name: DeleteRepoRef :execrows
 DELETE FROM app_repo_refs WHERE app_id = $1 AND name = $2 AND hash = $3
 `
@@ -165,6 +179,48 @@ func (q *Queries) ListAppVersions(ctx context.Context, arg ListAppVersionsParams
 	return items, nil
 }
 
+const listDrafts = `-- name: ListDrafts :many
+SELECT d.ref, d.author, d.number, r.hash FROM app_drafts d
+JOIN app_repo_refs r ON r.app_id = d.app_id AND r.name = d.ref
+WHERE d.app_id = $1 AND NOT d.gone
+ORDER BY d.number
+`
+
+type ListDraftsRow struct {
+	Ref    string
+	Author string
+	Number int64
+	Hash   string
+}
+
+func (q *Queries) ListDrafts(ctx context.Context, appID string) ([]ListDraftsRow, error) {
+	rows, err := q.db.QueryContext(ctx, listDrafts, appID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListDraftsRow
+	for rows.Next() {
+		var i ListDraftsRow
+		if err := rows.Scan(
+			&i.Ref,
+			&i.Author,
+			&i.Number,
+			&i.Hash,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listRepoObjects = `-- name: ListRepoObjects :many
 SELECT hash, type, data FROM app_repo_objects WHERE app_id = $1 ORDER BY hash
 `
@@ -230,6 +286,20 @@ func (q *Queries) ListRepoRefs(ctx context.Context, appID string) ([]ListRepoRef
 	return items, nil
 }
 
+const markDraftGone = `-- name: MarkDraftGone :exec
+UPDATE app_drafts SET gone = TRUE WHERE app_id = $1 AND ref = $2
+`
+
+type MarkDraftGoneParams struct {
+	AppID string
+	Ref   string
+}
+
+func (q *Queries) MarkDraftGone(ctx context.Context, arg MarkDraftGoneParams) error {
+	_, err := q.db.ExecContext(ctx, markDraftGone, arg.AppID, arg.Ref)
+	return err
+}
+
 const moveRepoRef = `-- name: MoveRepoRef :execrows
 UPDATE app_repo_refs SET hash = $1 WHERE app_id = $2 AND name = $3 AND hash = $4
 `
@@ -254,6 +324,19 @@ func (q *Queries) MoveRepoRef(ctx context.Context, arg MoveRepoRefParams) (int64
 	return result.RowsAffected()
 }
 
+const nextDraftNumber = `-- name: NextDraftNumber :one
+SELECT CAST(COALESCE(MAX(number), 0) + 1 AS BIGINT) FROM app_drafts WHERE app_id = $1
+`
+
+// A draft pushed for the first time takes the next number; one pushed again
+// after removal keeps its own.
+func (q *Queries) NextDraftNumber(ctx context.Context, appID string) (int64, error) {
+	row := q.db.QueryRowContext(ctx, nextDraftNumber, appID)
+	var column_1 int64
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
 const repoSize = `-- name: RepoSize :one
 SELECT CAST(COALESCE(SUM(LENGTH(data)), 0) AS BIGINT) FROM app_repo_objects WHERE app_id = $1
 `
@@ -263,6 +346,28 @@ func (q *Queries) RepoSize(ctx context.Context, appID string) (int64, error) {
 	var column_1 int64
 	err := row.Scan(&column_1)
 	return column_1, err
+}
+
+const upsertDraft = `-- name: UpsertDraft :exec
+INSERT INTO app_drafts (app_id, ref, author, number, gone) VALUES ($1, $2, $3, $4, FALSE)
+ON CONFLICT (app_id, ref) DO UPDATE SET gone = FALSE
+`
+
+type UpsertDraftParams struct {
+	AppID  string
+	Ref    string
+	Author string
+	Number int64
+}
+
+func (q *Queries) UpsertDraft(ctx context.Context, arg UpsertDraftParams) error {
+	_, err := q.db.ExecContext(ctx, upsertDraft,
+		arg.AppID,
+		arg.Ref,
+		arg.Author,
+		arg.Number,
+	)
+	return err
 }
 
 const upsertRepoToken = `-- name: UpsertRepoToken :one

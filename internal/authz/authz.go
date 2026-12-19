@@ -395,14 +395,26 @@ func ownerRunsCode(t *model.Template) bool {
 }
 
 // sharedWithOrParent is sharedWith, capped for a preview by its parent's
-// sharing as it is now.
+// sharing as it is now. A draft's preview (its parent's code is kept by
+// Tapas) opens for the parent's owner and editors only.
 func sharedWithOrParent(p Principal, obj Object) Decision {
 	a := obj.App
 	if a.ParentID != "" {
+		par := obj.Parent
+		if par == nil || par.ID != a.ParentID {
+			return deny(reasons.MsgAppNotFound)
+		}
+		if par.Source != nil && par.Source.Managed {
+			// A draft's preview runs code nobody has published yet: it
+			// opens for the parent's owner and editors only.
+			if signedIn(p) && (p.ID == par.Owner || isEditor(p, par)) {
+				return allow("editor")
+			}
+			return deny(reasons.MsgAppNotFound)
+		}
 		// A preview copies its parent's sharing only when the code host
 		// answers; the parent's sharing as it is now caps it.
-		par := obj.Parent
-		if par == nil || par.ID != a.ParentID || par.Owner != a.Owner || !sharedWith(p, par, obj.Template).Allowed {
+		if par.Owner != a.Owner || !sharedWith(p, par, obj.Template).Allowed {
 			return deny(reasons.MsgAppNotFound)
 		}
 	}

@@ -76,6 +76,7 @@ func (s *sharing) registerEditors(api huma.API) {
 			"may also take people away and stop their publishing. In the browser or with a personal token only.",
 		Errors: []int{http.StatusConflict, http.StatusUnprocessableEntity},
 	}), s.setEditors)
+	s.registerDrafts(api)
 }
 
 // decided reads the app in names and asks authz whether the caller may do

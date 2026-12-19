@@ -37,3 +37,24 @@ VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10);
 -- Newest first, at most $2.
 -- name: ListAppVersions :many
 SELECT * FROM app_versions WHERE app_id = $1 ORDER BY created_at DESC, id DESC LIMIT $2;
+
+-- A draft pushed for the first time takes the next number; one pushed again
+-- after removal keeps its own.
+-- name: NextDraftNumber :one
+SELECT CAST(COALESCE(MAX(number), 0) + 1 AS BIGINT) FROM app_drafts WHERE app_id = $1;
+
+-- name: UpsertDraft :exec
+INSERT INTO app_drafts (app_id, ref, author, number, gone) VALUES ($1, $2, $3, $4, FALSE)
+ON CONFLICT (app_id, ref) DO UPDATE SET gone = FALSE;
+
+-- name: MarkDraftGone :exec
+UPDATE app_drafts SET gone = TRUE WHERE app_id = $1 AND ref = $2;
+
+-- name: ListDrafts :many
+SELECT d.ref, d.author, d.number, r.hash FROM app_drafts d
+JOIN app_repo_refs r ON r.app_id = d.app_id AND r.name = d.ref
+WHERE d.app_id = $1 AND NOT d.gone
+ORDER BY d.number;
+
+-- name: DeleteRepoObject :exec
+DELETE FROM app_repo_objects WHERE app_id = $1 AND hash = $2;

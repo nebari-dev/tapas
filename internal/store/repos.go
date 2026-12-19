@@ -86,6 +86,14 @@ func (r *Repos) SaveWithin(ctx context.Context, actor model.Actor, appID string,
 		if err != nil {
 			return effect{}, err
 		}
+		// One save of an app's repository at a time (on Postgres; SQLite
+		// writes one at a time anyway), so a new draft's number is free.
+		if n, err := q.LockLiveApp(ctx, appID); err != nil || n == 0 {
+			if err == nil {
+				err = ErrNotFound
+			}
+			return effect{}, err
+		}
 		for _, o := range objects {
 			if err := q.InsertRepoObject(ctx, sqlcgen.InsertRepoObjectParams{AppID: appID, Hash: o.Hash, Type: int32(o.Type), Data: o.Data}); err != nil {
 				return effect{}, err
@@ -112,6 +120,9 @@ func (r *Repos) SaveWithin(ctx context.Context, actor model.Actor, appID string,
 			}
 			if n == 0 {
 				return effect{}, ErrConflict
+			}
+			if err := noteDraft(ctx, q, appID, u); err != nil {
+				return effect{}, err
 			}
 			moved = append(moved, map[string]string{"ref": u.Name, "old": u.Old, "new": u.New})
 		}
@@ -186,4 +197,53 @@ func (r *Repos) CloneTokenValid(ctx context.Context, appID, token string) (bool,
 func tokenHash(token string) string {
 	sum := sha256.Sum256([]byte(token))
 	return hex.EncodeToString(sum[:])
+}
+
+// noteDraft keeps app_drafts in step with a branch update: a draft branch
+// made gets its number (the one it had, when it comes back), one removed is
+// marked gone.
+func noteDraft(ctx context.Context, q *sqlcgen.Queries, appID string, u RefUpdate) error {
+	author, _, ok := model.ParseDraftRef(u.Name)
+	switch {
+	case !ok:
+		return nil
+	case u.New == "":
+		return q.MarkDraftGone(ctx, sqlcgen.MarkDraftGoneParams{AppID: appID, Ref: u.Name})
+	case u.Old == "":
+		next, err := q.NextDraftNumber(ctx, appID)
+		if err != nil {
+			return err
+		}
+		return q.UpsertDraft(ctx, sqlcgen.UpsertDraftParams{AppID: appID, Ref: u.Name, Author: author, Number: next})
+	}
+	return nil
+}
+
+// Drafts are the app's drafts that exist now, by number.
+func (r *Repos) Drafts(ctx context.Context, appID string) ([]model.Draft, error) {
+	rows, err := r.s.q.ListDrafts(ctx, appID)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]model.Draft, 0, len(rows))
+	for _, row := range rows {
+		_, name, _ := model.ParseDraftRef(row.Ref)
+		out = append(out, model.Draft{Ref: row.Ref, Author: row.Author, Name: name, Head: row.Hash, Number: int32(row.Number)})
+	}
+	return out, nil
+}
+
+// Drop removes objects of the app's repository that no branch reaches any
+// more (a removed draft's), so they never count against its limit. The
+// caller reads them from a repository it saved first; dropping is the
+// gateway's own housekeeping, not audited.
+func (r *Repos) Drop(ctx context.Context, appID string, hashes []string) error {
+	return r.s.inTx(ctx, func(q *sqlcgen.Queries) error {
+		for _, h := range hashes {
+			if err := q.DeleteRepoObject(ctx, sqlcgen.DeleteRepoObjectParams{AppID: appID, Hash: h}); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
 }

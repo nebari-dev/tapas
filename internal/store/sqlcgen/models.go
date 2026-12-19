@@ -95,6 +95,14 @@ type App struct {
 	TrustedUntil       dbtime.NullTime
 }
 
+type AppDraft struct {
+	AppID  string
+	Ref    string
+	Author string
+	Number int64
+	Gone   bool
+}
+
 type AppEnvironment struct {
 	AppID    string
 	Manifest string

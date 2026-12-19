@@ -34,7 +34,8 @@ type Source struct {
 	// Managed is code Tapas keeps itself, in a repository of its own for
 	// the app: no address, token or branch is given for it, nobody but
 	// Tapas reaches it, and only such an app can be shared for editing.
-	// URL, Ref and Previews are then empty.
+	// URL and Previews are then empty, and Ref too but on a draft's
+	// preview, where it is the draft's commit.
 	Managed bool `json:"managed,omitempty"`
 	// URL is an https address with a host and no credentials, query or fragment.
 	URL string `json:"url"`
@@ -106,8 +107,14 @@ func (s PreviewSync) Bounded() PreviewSync {
 
 func (s *Source) validate(v *validator, field string) {
 	if s.Managed {
-		if s.URL != "" || s.Ref != "" || s.Previews != nil || s.Fork {
-			v.add(field, "code Tapas keeps has no url, ref or previews")
+		// Ref is set only on a draft's preview: the draft's commit.
+		if s.URL != "" || s.Previews != nil || s.Fork {
+			v.add(field, "code Tapas keeps has no url or previews")
+		}
+		if s.Ref != "" {
+			if err := CheckGitRef(s.Ref); err != nil {
+				v.add(field+".ref", err.Error())
+			}
 		}
 		validateRelative(v, field+".path", s.Path, MaxSourcePathLen)
 		return
