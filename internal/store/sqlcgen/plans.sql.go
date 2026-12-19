@@ -57,7 +57,7 @@ func (q *Queries) GetAIUsage(ctx context.Context, arg GetAIUsageParams) (int64, 
 }
 
 const getPlan = `-- name: GetPlan :one
-SELECT id, owner, source, state, body, error, created_at, decided_at FROM plans WHERE id = $1
+SELECT id, owner, source, state, body, error, created_at, decided_at, withdrawn FROM plans WHERE id = $1
 `
 
 func (q *Queries) GetPlan(ctx context.Context, id string) (Plan, error) {
@@ -72,6 +72,7 @@ func (q *Queries) GetPlan(ctx context.Context, id string) (Plan, error) {
 		&i.Error,
 		&i.CreatedAt,
 		&i.DecidedAt,
+		&i.Withdrawn,
 	)
 	return i, err
 }
@@ -103,7 +104,7 @@ func (q *Queries) InsertPlan(ctx context.Context, arg InsertPlanParams) error {
 }
 
 const listDecidedPlans = `-- name: ListDecidedPlans :many
-SELECT id, owner, source, state, body, error, created_at, decided_at FROM plans WHERE owner = $1 AND decided_at >= $2
+SELECT id, owner, source, state, body, error, created_at, decided_at, withdrawn FROM plans WHERE owner = $1 AND decided_at >= $2 AND NOT withdrawn
 ORDER BY decided_at DESC, id
 LIMIT $3
 `
@@ -133,6 +134,7 @@ func (q *Queries) ListDecidedPlans(ctx context.Context, arg ListDecidedPlansPara
 			&i.Error,
 			&i.CreatedAt,
 			&i.DecidedAt,
+			&i.Withdrawn,
 		); err != nil {
 			return nil, err
 		}
@@ -148,7 +150,7 @@ func (q *Queries) ListDecidedPlans(ctx context.Context, arg ListDecidedPlansPara
 }
 
 const listPendingPlans = `-- name: ListPendingPlans :many
-SELECT id, owner, source, state, body, error, created_at, decided_at FROM plans WHERE owner = $1 AND state = $2
+SELECT id, owner, source, state, body, error, created_at, decided_at, withdrawn FROM plans WHERE owner = $1 AND state = $2
 ORDER BY created_at, id
 `
 
@@ -176,6 +178,7 @@ func (q *Queries) ListPendingPlans(ctx context.Context, arg ListPendingPlansPara
 			&i.Error,
 			&i.CreatedAt,
 			&i.DecidedAt,
+			&i.Withdrawn,
 		); err != nil {
 			return nil, err
 		}
@@ -251,6 +254,35 @@ type TransitionPlanParams struct {
 // state (another request decided it first).
 func (q *Queries) TransitionPlan(ctx context.Context, arg TransitionPlanParams) (int64, error) {
 	result, err := q.db.ExecContext(ctx, transitionPlan,
+		arg.State,
+		arg.Error,
+		arg.DecidedAt,
+		arg.ID,
+		arg.State_2,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const withdrawPlan = `-- name: WithdrawPlan :execrows
+UPDATE plans SET state = $1, error = $2, decided_at = $3, withdrawn = TRUE
+WHERE id = $4 AND state = $5
+`
+
+type WithdrawPlanParams struct {
+	State     string
+	Error     string
+	DecidedAt dbtime.NullTime
+	ID        string
+	State_2   string
+}
+
+// Ends a pending plan as failed and withdrawn: nobody decided it. No row
+// means it was no longer pending.
+func (q *Queries) WithdrawPlan(ctx context.Context, arg WithdrawPlanParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, withdrawPlan,
 		arg.State,
 		arg.Error,
 		arg.DecidedAt,

@@ -181,7 +181,7 @@ func (s *Service) Create(ctx context.Context, owner, source string, by Requester
 	if w, ok := ctx.Value(storedKey{}).(*whenStored); ok && w.fn != nil {
 		if ferr := w.fn(key(out.ID), err); ferr != nil && err == nil {
 			// Stored, but what was asked on storing failed: never approvable.
-			if _, err := s.DB.Plans().Transition(context.WithoutCancel(ctx), model.Actor{Person: owner}, key(out.ID), Pending, Failed, ferr.Error(), Audit{}); err != nil {
+			if _, err := s.DB.Plans().Withdraw(context.WithoutCancel(ctx), model.Actor{Person: owner}, key(out.ID), ferr.Error()); err != nil {
 				slog.Error("fail a plan stored without its record", "err", err)
 			}
 			return Plan{}, ferr
@@ -327,7 +327,8 @@ func (s *Service) Reject(ctx context.Context, actor model.Actor, owner, id strin
 
 // Withdraw ends owner's pending plan id as Failed with reason, when whoever
 // asked for it no longer waits for the decision. A plan already decided or
-// gone is left as it is. It is not audited: nothing was decided.
+// gone is left as it is. It is not audited and Decided leaves it out:
+// nothing was decided.
 func (s *Service) Withdraw(ctx context.Context, owner, id, reason string) error {
 	p, err := s.Get(ctx, owner, id)
 	if errors.Is(err, ErrNotFound) || err == nil && p.State != Pending {
@@ -336,7 +337,7 @@ func (s *Service) Withdraw(ctx context.Context, owner, id, reason string) error 
 	if err != nil {
 		return err
 	}
-	if _, err := s.DB.Plans().Transition(ctx, model.Actor{Person: owner}, p.row, Pending, Failed, reason, Audit{}); err != nil && !errors.Is(err, store.ErrConflict) {
+	if _, err := s.DB.Plans().Withdraw(ctx, model.Actor{Person: owner}, p.row, reason); err != nil && !errors.Is(err, store.ErrConflict) {
 		return err
 	}
 	return nil

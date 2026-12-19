@@ -205,3 +205,32 @@ func TestDecidedListsTheOwnersPlansDecidedSinceTheCutoff(t *testing.T) {
 		t.Errorf("decided before the cutoff %+v", got)
 	}
 }
+
+// A plan withdrawn by whoever asked, or never approvable once stored, was
+// not decided by anyone: it ends failed but is not listed as decided.
+func TestWithdrawnPlansAreNotListedAsDecided(t *testing.T) {
+	t.Parallel()
+	s := storetest.New(t)
+	for _, p := range []store.Plan{plan("withdrawn", "alice-a"), plan("failed", "alice-a")} {
+		if err := s.Plans().Create(ctx, p); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got, err := s.Plans().Withdraw(ctx, alice, "withdrawn", "the caller went")
+	if err != nil || got.State != store.PlanFailed || got.Error != "the caller went" || got.DecidedAt.IsZero() {
+		t.Fatalf("Withdraw = %+v, %v", got, err)
+	}
+	if _, err := s.Plans().Withdraw(ctx, alice, "withdrawn", "again"); !errors.Is(err, store.ErrConflict) {
+		t.Errorf("second Withdraw: %v, want ErrConflict", err)
+	}
+	if _, err := s.Plans().Transition(ctx, alice, "failed", store.PlanPending, store.PlanFailed, "apply failed", store.PlanAudit{}); err != nil {
+		t.Fatal(err)
+	}
+	list, err := s.Plans().Decided(ctx, "alice-a", time.Now().Add(-time.Hour), 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(list) != 1 || list[0].ID != "failed" {
+		t.Fatalf("decided %+v", list)
+	}
+}

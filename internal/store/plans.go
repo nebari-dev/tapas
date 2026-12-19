@@ -106,6 +106,27 @@ func (p *Plans) Decided(ctx context.Context, owner string, since time.Time, limi
 	return out, nil
 }
 
+// Withdraw ends pending plan id as failed with errText and marks it
+// withdrawn: whoever asked no longer waits, or it could never be approved.
+// It is not audited, since nobody decided it, and Decided leaves it out.
+// When it was no longer pending the answer is ErrConflict.
+func (p *Plans) Withdraw(ctx context.Context, actor model.Actor, id, errText string) (Plan, error) {
+	err := p.s.mutate(ctx, actor, func(q *sqlcgen.Queries) (effect, error) {
+		n, err := q.WithdrawPlan(ctx, sqlcgen.WithdrawPlanParams{State: PlanFailed, Error: errText, DecidedAt: nullTime(now()), ID: id, State_2: PlanPending})
+		if err != nil {
+			return effect{}, err
+		}
+		if n == 0 {
+			return effect{}, ErrConflict
+		}
+		return effect{}, nil
+	})
+	if err != nil {
+		return Plan{}, err
+	}
+	return p.Get(ctx, id)
+}
+
 // Transition moves plan id from state from to state to, once: when another
 // request moved it first, the answer is ErrConflict. The decision is audited
 // as "ActionApplied", "ActionRejected" or "ActionFailed" on the object a, with
