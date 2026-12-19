@@ -7,6 +7,7 @@ import { Button } from '../../../components/Button'
 import { Card } from '../../../components/Card'
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog'
 import { More } from '../../../components/More'
+import { useDialogMotion } from '../../../components/useDialogMotion'
 import { OutcomeList } from './OutcomeList'
 import { PART_ICONS, PartTitle } from '../../../components/Section'
 import { Select } from '../../../components/Select'
@@ -73,6 +74,7 @@ function Waiting({ r }: { r: HeldRestore }) {
 
 /** The preview of one backup, and Restore for the apps that come back. */
 function Preview({ name, onClose }: { name: string; onClose: () => void }) {
+  const { root, close } = useDialogMotion(onClose)
   const preview = useRestorePreview()
   const restore = useRestore()
   const { mutate } = preview
@@ -83,7 +85,7 @@ function Preview({ name, onClose }: { name: string; onClose: () => void }) {
   const coming = (preview.data ?? []).filter((r) => r.outcome === 'Create').length
   return (
     // A dialog over the page: Escape or a click outside closes it as Cancel does.
-    <Dialog open onOpenChange={(open) => !open && onClose()}>
+    <Dialog {...root} onOpenChange={(open) => !open && close()}>
       <DialogContent className="provider-dialog">
         <DialogTitle className="provider-dialog-title">Restore from {name}</DialogTitle>
         <DialogDescription className="sub tight">
@@ -102,7 +104,7 @@ function Preview({ name, onClose }: { name: string; onClose: () => void }) {
           </div>
         )}
         <div className="row section-sm">
-          <Button variant="ghost" onClick={onClose}>
+          <Button variant="ghost" onClick={() => close()}>
             {restore.data ? 'Done' : 'Cancel'}
           </Button>
           {!restore.data && (

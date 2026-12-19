@@ -4,6 +4,7 @@ import { Link, useLocation } from 'react-router'
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog'
 import { EmptyState } from '../../components/EmptyState'
 import { PartIcon } from '../../components/Section'
+import { useDialogMotion } from '../../components/useDialogMotion'
 import { SETTINGS, useSettingsPlaces } from './sections'
 
 /** At this width and under, the dialog shows its list or one entry, not both (pages.css). */
@@ -17,6 +18,7 @@ const NARROW = '(max-width: 760px)'
  * first. On a phone the list shows first and an entry takes its place.
  */
 export function SettingsDialog({ onClose }: { onClose: () => void }) {
+  const { root, close } = useDialogMotion(onClose)
   const { pathname } = useLocation()
   const { places, pending } = useSettingsPlaces()
   const slug = pathname.replace(/\/+$/, '').split('/')[2]
@@ -30,7 +32,7 @@ export function SettingsDialog({ onClose }: { onClose: () => void }) {
   const nav = useRef<HTMLElement>(null)
   const narrow = () => window.matchMedia?.(NARROW).matches === true
   return (
-    <Dialog open onOpenChange={(open) => !open && onClose()}>
+    <Dialog {...root} onOpenChange={(open) => !open && close()}>
       <DialogContent
         className={listing ? 'settings-dialog listing' : 'settings-dialog'}
         aria-modal="true"

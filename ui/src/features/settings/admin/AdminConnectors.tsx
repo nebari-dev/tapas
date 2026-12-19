@@ -4,6 +4,7 @@ import type { AdminConnector, CatalogEntry, ConnectorInput, SavedConnector } fro
 import { Banner } from '../../../components/Banner'
 import { Button } from '../../../components/Button'
 import { InlineConfirm, useAsking } from '../../../components/InlineConfirm'
+import { useDialogMotion } from '../../../components/useDialogMotion'
 import { CopyButton } from '../../../components/CopyButton'
 import { Segmented } from '../../../components/Segmented'
 import { Switch } from '../../../components/Switch'
@@ -319,11 +320,14 @@ function ConnectorForm({
   const [opened] = useState(existing)
   const cur = fresh ?? opened
   const reload = useReloadConnectors()
-  const done = (note?: string) => {
-    // The list still has the rev from before the refresh.
-    if (fresh) reload()
-    onDone(note)
-  }
+  // The dialog plays its exit, then the list takes the form away.
+  const { root, close } = useDialogMotion(() => onDone())
+  const done = (note?: string) =>
+    close(() => {
+      // The list still has the rev from before the refresh.
+      if (fresh) reload()
+      onDone(note)
+    })
   // The client's status is news only when this save asked the vendor.
   const saved = (c: SavedConnector) => done(c.clientChecked && c.oauth.clientStatus === 'unverified' ? UNVERIFIED : undefined)
   const set = <K extends keyof Draft>(k: K, v: Draft[K]) => setD((x) => ({ ...x, [k]: v }))
@@ -348,7 +352,7 @@ function ConnectorForm({
 
   return (
     // A dialog over the list. Escape or a click outside closes it as Cancel does, unless the remove question is open: Escape answers that first.
-    <Dialog open onOpenChange={(o) => !o && !asking && done()}>
+    <Dialog {...root} onOpenChange={(o) => !o && !asking && done()}>
       <DialogContent className="provider-dialog connector-dialog">
         <form onSubmit={submit} noValidate aria-label={title} className="tok-form">
           <DialogTitle className="provider-dialog-title">{title}</DialogTitle>
