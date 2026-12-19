@@ -8104,6 +8104,9 @@
           "hasToken": {
             "type": "boolean"
           },
+          "managed": {
+            "type": "boolean"
+          },
           "path": {
             "type": "string"
           },
@@ -8127,6 +8130,7 @@
           }
         },
         "required": [
+          "managed",
           "url",
           "ref",
           "path",

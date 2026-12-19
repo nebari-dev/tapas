@@ -31,6 +31,8 @@ import { More, MoreToggle } from '../../components/More'
 import { Pill } from '../../components/Pill'
 import { choiceOf, SizeSetting } from '../sizes/SizeSetting'
 import { SharingPanel } from '../sharing/SharingPanel'
+import { EditorsCard } from '../editing/EditorsCard'
+import { Drafts, History } from '../editing/DraftsAndHistory'
 import { Tabs } from '../../components/Tabs'
 import { ThumbnailCard } from './ThumbnailCard'
 import { Uptime } from './Uptime'
@@ -797,7 +799,23 @@ export function AppDetail() {
             label="App"
             tabs={[
               { id: 'overview', label: 'Overview', icon: 'overview', panel: overview },
-              { id: 'sharing', label: 'Sharing', icon: 'sharing', panel: <SharingPanel ws={ws} /> },
+              {
+                id: 'sharing',
+                label: 'Sharing',
+                icon: 'sharing',
+                panel: (
+                  <div className="stack">
+                    <SharingPanel ws={ws} />
+                    <EditorsCard ws={ws} />
+                  </div>
+                ),
+              },
+              ...(ws.source?.managed
+                ? [
+                    { id: 'drafts', label: 'Drafts', icon: 'editing' as const, panel: <Drafts name={ws.name} /> },
+                    { id: 'history', label: 'History', icon: 'history' as const, panel: <History name={ws.name} /> },
+                  ]
+                : []),
             ]}
           />
         ) : (

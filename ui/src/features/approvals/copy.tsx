@@ -65,7 +65,7 @@ export interface Agent {
 // they give themselves over MCP.
 const AGENTS: Record<string, string> = { pi: 'Pi', 'claude-code': 'Claude Code' }
 
-const SOURCES: Record<string, string> = { rules: 'Failure check', 'ai-diagnosis': 'AI explanation', palette: 'Search' }
+const SOURCES: Record<string, string> = { rules: 'Failure check', 'ai-diagnosis': 'AI explanation', palette: 'Search', editor: 'Someone who can edit' }
 
 const key = (s: string) => s.trim().toLowerCase().replace(/\s+/g, '-')
 
@@ -77,7 +77,8 @@ export function agentOf(plan: Plan): Agent {
   // The chat app's agent goes by the install's name, as the sidebar shows it.
   const name = kind === 'chat' ? shortName(brand().name) : (AGENTS[kind] ?? (self || SOURCES[plan.source] || 'An agent'))
   let where = ''
-  if (by.app) where = `in ${by.appName || by.app}`
+  if (by.person) where = `asked by ${by.person}`
+  else if (by.app) where = `in ${by.appName || by.app}`
   else if (by.token) where = `with your API token ${by.token}`
   else if (by.job) where = 'from one of your jobs'
   return { name, kind, where }

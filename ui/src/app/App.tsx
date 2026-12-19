@@ -3,6 +3,7 @@ import { Navigate, useLocation, useParams, useRoutes } from 'react-router'
 import { AppShell } from './AppShell'
 import { features } from '../features'
 import { AppDetail } from '../features/apps/AppDetail'
+import { EditingPage } from '../features/editing/EditingPage'
 import { Login } from '../features/auth/Login'
 import { NewApp } from '../features/apps/NewApp'
 import { PlanPage } from '../features/ai/PlanPage'
@@ -47,6 +48,7 @@ export function AppRoutes() {
         },
         { path: 'apps/new', element: <NewApp /> },
         { path: 'apps/:name', element: <AppDetail /> },
+        { path: 'editing/:owner/:name', element: <EditingPage /> },
         { path: 'templates', element: <Templates /> },
         {
           path: 'settings',
