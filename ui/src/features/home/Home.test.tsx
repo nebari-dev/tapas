@@ -585,6 +585,26 @@ describe('Home', () => {
     expect((await within(updates).findByRole('list', { name: 'Uses' })).textContent).toBe('Gmail')
   })
 
+  it('holds the shape of three updates while their lists load, then shows them', async () => {
+    let answer = () => {}
+    const hold = new Promise<void>((r) => (answer = r))
+    api([], true, { 'GET /api/shared': { hold, body: { items: [] } } })
+    renderApp('/')
+    const updates = await screen.findByRole('region', { name: 'New updates' })
+    expect(await within(updates).findByRole('status', { name: 'Loading new updates' })).toBeTruthy()
+    expect(within(updates).queryByText('Nothing new this week.')).toBeNull()
+    answer()
+    expect(await within(updates).findByText('Nothing new this week.')).toBeTruthy()
+    expect(within(updates).queryByRole('status', { name: 'Loading new updates' })).toBeNull()
+  })
+
+  it('shows what it has when one list cannot be read', async () => {
+    api([ws('broken', 'Broken app', 'Failed', stepsAt(2, 'ImagePullFailed'))], true, { 'GET /api/shared': { status: 403, body: { detail: 'Not allowed' } } })
+    renderApp('/')
+    const updates = await screen.findByRole('region', { name: 'New updates' })
+    expect(await within(updates).findByText('Broken app')).toBeTruthy()
+  })
+
   it('says when nothing is new', async () => {
     api([])
     renderApp('/')

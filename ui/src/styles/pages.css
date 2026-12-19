@@ -1104,7 +1104,14 @@ form[aria-label="Chat models"]{display:grid;gap:16px}
 .today-skeleton-title{height:16px;margin:3px 0}
 .today-skeleton-meta{width:96px;height:12px;margin:2px 0}
 .today-skeleton-line{height:14px;margin:5px 0}
-@media (prefers-reduced-motion:reduce){.today-skeleton,.today-skeleton .today-list,.today-skeleton-pane{animation:none}}
+/* Home's New updates while it loads: three updates' shapes, in Today's placeholder bars. */
+.updates-skeleton{animation:work-fade var(--duration-base) var(--ease-standard) 150ms both}
+.updates-skeleton .updates-list{animation:chat-skeleton 1.4s ease-in-out infinite}
+.updates-skeleton .update-main{align-self:stretch;gap:0}
+.updates-skeleton .today-skeleton-title{height:18px;margin:3px 0 9px}
+.updates-skeleton .today-skeleton-line{height:14px;margin:5px 0}
+.updates-skeleton .today-skeleton-meta{margin-top:10px}
+@media (prefers-reduced-motion:reduce){.today-skeleton,.today-skeleton .today-list,.today-skeleton-pane,.updates-skeleton,.updates-skeleton .updates-list{animation:none}}
 /* A day picked in the week strip comes in from its side of the week: its rows one after another, then its pane. With reduced motion it only fades. */
 .today-in{--from:12px}
 .today-in[data-dir=earlier]{--from:-12px}

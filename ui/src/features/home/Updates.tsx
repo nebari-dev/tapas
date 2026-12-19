@@ -38,14 +38,48 @@ export function useWaiting(): AttentionEntry[] {
   return [...usePlanAttention(), ...useAttention()]
 }
 
+/** A list once read, empty when it could not be: one list that fails leaves the others to show. */
+function settled<T>(q: { data?: T; isError: boolean }, empty: T): T | undefined {
+  return q.data ?? (q.isError ? empty : undefined)
+}
+
 /** The newest updates, or undefined while any of their lists loads. */
 function useNews(now: number): Update[] | undefined {
-  const jobs = useJobs().data
-  const shared = useShared().data
-  const plans = usePendingPlans().data
-  const apps = useWorkspaces().data
+  const jobs = settled(useJobs(), [])
+  const shared = settled(useShared(), { items: [] })
+  const plans = settled(usePendingPlans(), [])
+  const apps = settled(useWorkspaces(), [])
   if (!jobs || !shared || !plans || !apps) return undefined
   return newest(runUpdates(jobs, now), sharedUpdates(shared.items ?? [], now), approvalUpdates(plans), appUpdates(apps)).slice(0, SHOWN)
+}
+
+/** Widths of the placeholder titles, so the three do not read as one block. */
+const SKELETON_TITLES = ['62%', '78%', '54%']
+
+/**
+ * Three updates' shapes while the lists load, so the page below does not jump
+ * when they come. They pulse, and show only once the wait is long enough to
+ * notice; with reduced motion they hold still.
+ */
+function UpdatesSkeleton() {
+  return (
+    <div className="updates-skeleton" role="status" aria-label="Loading new updates">
+      <ol className="updates-list" aria-hidden="true">
+        {SKELETON_TITLES.map((w, i) => (
+          <li key={w} className="update">
+            <span className="update-num">{String(i + 1).padStart(2, '0')}</span>
+            <span className="update-main">
+              <span className="today-skeleton-title" style={{ width: w }} />
+              <span className="today-skeleton-line" style={{ width: '100%' }} />
+              <span className="today-skeleton-line" style={{ width: '92%' }} />
+              <span className="today-skeleton-line" style={{ width: '48%' }} />
+              <span className="today-skeleton-meta" />
+            </span>
+          </li>
+        ))}
+      </ol>
+    </div>
+  )
 }
 
 /** A workflow run's agent's last words, in place of the run's own line once read. */
@@ -98,10 +132,11 @@ function UpdateItem({ item, n }: { item: Update; n: number }) {
 export function Updates({ now }: { now: Date }) {
   const items = useNews(now.getTime())
   return (
-    <section className="updates home-sec" aria-labelledby="updates-h" aria-busy={items === undefined || undefined}>
+    <section className="updates home-sec" aria-labelledby="updates-h">
       <h2 id="updates-h" className="home-sec-h">
         New updates
       </h2>
+      {items === undefined && <UpdatesSkeleton />}
       {items?.length === 0 && <p className="home-empty">Nothing new this week.</p>}
       {items && items.length > 0 && (
         <ol className="updates-list">
