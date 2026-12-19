@@ -715,8 +715,10 @@ button.tree-twist:hover{background:var(--hover);color:var(--text)}
 .publish-files{max-height:min(16rem,40vh);overflow:auto;display:grid;gap:4px;margin-top:6px}
 .confirm:has(.publish-files){max-height:calc(100dvh - 12vh - 16px);overflow-y:auto}
 .publish-files code{overflow-wrap:anywhere}
+/* A file that opens to its text reads as the rows around it, which line up with its name. */
+.publish-files .more{margin-top:0}
+.publish-files .more-toggle{font:inherit;color:inherit}
+.publish-files li:not(:has(.more)){padding-left:21px}
 .publish-folder{display:flex;flex-wrap:wrap;gap:8px}
 .publish-folder .input{flex:1 1 100%;min-width:0}
-.link-btn{background:none;border:0;padding:0;font:inherit;color:var(--accent-text);text-decoration:underline;cursor:pointer}
-.publish-check{display:flex;align-items:center;gap:8px;font-weight:500}
 .bundle-text{max-height:24rem;overflow:auto;margin-top:4px}

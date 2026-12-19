@@ -5,16 +5,18 @@ import { Button } from '../../components/Button'
 import { Confirm } from '../../components/Confirm'
 import { HomePicker } from '../files/HomePicker'
 import type { Preview, Published } from './api'
-import { EMPTY_FORM, publishBlocked, publishBody, PUBLISH_NOTICE, PublishDetails, type PublishForm } from './PublishDetails'
+import { EMPTY_FORM, publishBlocked, publishBody, PUBLISH_CHECKED, PUBLISH_NOTICE, PublishDetails, type PublishForm } from './PublishDetails'
 import { workflowKeys } from './queries'
 
 /**
  * The publish dialog, for a job or a folder. A job's folder is the one the
  * server finds from the job, shown as one line with its files, and Publish
- * is on as soon as it is read; Change picks another. A folder publish reads
- * the folder typed or picked by itself. What goes out is what was shown, by
- * the preview's plan. Publish off always comes with what fixes it: another
- * folder, a field to fill in or a box to tick.
+ * is on as soon as it is read; only when the server finds none, or refuses
+ * it, is another folder offered. A folder publish reads the folder typed or
+ * picked by itself. What goes out is what was shown, by the preview's plan.
+ * For a job a coding agent made, Publish itself says the person checked
+ * what it runs. Publish off always comes with what fixes it: another
+ * folder, or what it does to say again.
  */
 export function PublishDialog(props: {
   title: string
@@ -71,7 +73,7 @@ export function PublishDialog(props: {
   const reason = blocked === 'Reading the folder' && seconds > 0 ? `Reading the folder (${seconds} s)` : blocked
   // Publish off because the folder cannot be published, or none is given:
   // the fix is another folder, picked right there. Anything else to do is
-  // in view (a field to fill in, a box to tick).
+  // in view (what it does, to say again).
   const fix =
     reason !== undefined && !waiting && (current === undefined || current.isError) ? (
       <Button size="sm" icon={FolderOpen} onClick={() => setPicking(true)}>
@@ -113,10 +115,10 @@ export function PublishDialog(props: {
               <span className="muted small">{props.hint}</span>
             </div>
           )}
-          <PublishDetails preview={current} form={form} onForm={setForm} onChangeFolder={props.proposes ? () => setPicking(true) : undefined} />
+          <PublishDetails preview={current} form={form} onForm={setForm} from={props.proposes ? "the job's folder" : 'this folder'} />
         </>
       }
-      confirm="Publish"
+      confirm={p?.agentMade ? PUBLISH_CHECKED : 'Publish'}
       icon={Share2}
       busy={publish.isPending}
       blocked={

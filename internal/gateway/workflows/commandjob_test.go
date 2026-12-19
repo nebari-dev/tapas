@@ -122,7 +122,7 @@ func TestPublishingACommandJob(t *testing.T) {
 	if gen, _, ok := p.file("pixi.lock"); !ok || !gen {
 		t.Fatal("pixi.lock is not generated from the job's environment")
 	}
-	if gen, skill, _ := p.file("SKILL.md"); !gen || !strings.Contains(skill, "name: morning-pr-summary") || !strings.Contains(skill, "description: Morning PR summary") {
+	if gen, skill, _ := p.file("SKILL.md"); !gen || !strings.Contains(skill, "name: morning-pr-summary") || !strings.Contains(skill, "description: Sums up yesterday's pull requests.") {
 		t.Fatalf("SKILL.md generated %v:\n%s", gen, skill)
 	}
 
@@ -268,5 +268,53 @@ func TestPublishingACommandJobWhosePixiTomlHasNoLock(t *testing.T) {
 	gen, _, _ := p.file("pixi.lock")
 	if w.Code != http.StatusOK || !gen || !strings.HasPrefix(manifest, envManifest) {
 		t.Fatalf("%d %s\n%s", w.Code, w.Body, manifest)
+	}
+}
+
+// What a command job's generated SKILL.md says it does comes from the
+// folder, never from the job's name: the first sentence of its README,
+// else of the script's docstring or opening comment, else what it runs.
+// That is what the dialog shows and what colleagues read.
+func TestACommandJobsDescriptionIsWhatItDoes(t *testing.T) {
+	t.Parallel()
+	const dir = "samples/chat/pr-summary/"
+	for _, c := range []struct {
+		name   string
+		readme string // "" removes the README
+		script string
+		want   string
+	}{
+		{"its README's first sentence", "# PR summary\n\n[![ci](badge.svg)](x)\n\nSums up yesterday's\npull requests. Then mails them.\n", "print(1)\n", "Sums up yesterday's pull requests."},
+		{"the script's docstring", "", "#!/usr/bin/env python\n\"\"\"Lists the pull requests waiting for review.\n\nMore.\"\"\"\nprint(1)\n", "Lists the pull requests waiting for review."},
+		{"the script's opening comment", "", "#!/usr/bin/env python\n# -*- coding: utf-8 -*-\n# Counts open issues per label\n# and prints them.\nprint(1)\n", "Counts open issues per label and prints them."},
+		{"what it runs", "", "print(1)\n", "Runs run.py."},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			f, _, homes := commandJob(t, "python samples/chat/pr-summary/run.py")
+			ctx := t.Context()
+			if c.readme == "" {
+				homes.RemoveFile(apitest.AliceID, dir+"README.md")
+			} else if _, err := homes.Save(ctx, apitest.AliceID, dir+"README.md", []byte(c.readme), ""); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := homes.Save(ctx, apitest.AliceID, dir+"run.py", []byte(c.script), ""); err != nil {
+				t.Fatal(err)
+			}
+			w := f.Do("GET", "/api/jobs/morning-pr-summary/publish-preview", "", f.Session(apitest.AliceID))
+			if w.Code != http.StatusOK {
+				t.Fatalf("preview: %d %s", w.Code, w.Body)
+			}
+			p := apitest.Decode[struct {
+				commandPreviewJSON
+				Description string `json:"description"`
+			}](t, w)
+			if p.Description != c.want {
+				t.Fatalf("description %q, want %q", p.Description, c.want)
+			}
+			if _, skill, _ := p.file("SKILL.md"); !strings.Contains(skill, "description: "+c.want) {
+				t.Fatalf("SKILL.md:\n%s", skill)
+			}
+		})
 	}
 }
