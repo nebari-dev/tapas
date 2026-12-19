@@ -150,7 +150,9 @@ const (
 	MsgNothingToPublish           MessageCode = "NothingToPublish"
 	MsgVersionNotFound            MessageCode = "VersionNotFound"
 	MsgRestoreNeedsOwner          MessageCode = "RestoreNeedsOwner"
-	MsgActionPublish              MessageCode = "ActionPublish"    // args: whose draft, its title
+	MsgActionPublish              MessageCode = "ActionPublish" // args: whose draft, its title
+	MsgDraftAuthorLeft            MessageCode = "DraftAuthorLeft"
+	MsgOwnerQueueFull             MessageCode = "OwnerQueueFull"
 	MsgShareExposesCode           MessageCode = "ShareExposesCode" // what sharing an app that runs any code hands its viewers
 	MsgShareExposesApp            MessageCode = "ShareExposesApp"  // ... an app that runs its own code
 	MsgShareExposesSite           MessageCode = "ShareExposesSite" // ... a static site
@@ -737,6 +739,8 @@ var messages = map[MessageCode]string{
 	MsgVersionNotFound:            "No such version of this app.",
 	MsgRestoreNeedsOwner:          "Only the owner, or editors the owner lets publish, can bring back an earlier version.",
 	MsgActionPublish:              "Publish %s: %s",
+	MsgDraftAuthorLeft:            "This draft's author no longer edits the app, so it cannot be published.",
+	MsgOwnerQueueFull:             "The owner has too many requests waiting. Ask them to look at their approvals.",
 	MsgAccessPrivate:              "no one but you",
 	MsgAccessRestricted:           "chosen people and groups",
 	MsgAccessSignedIn:             "everyone who signs in",

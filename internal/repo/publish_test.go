@@ -132,3 +132,21 @@ func TestRestoreAVersion(t *testing.T) {
 		t.Fatal("restored a version that does not exist")
 	}
 }
+
+// A file on one side where the other side has a folder of that name is a
+// clash too: neither is dropped, the publish is refused.
+func TestFileAgainstFolderIsAConflict(t *testing.T) {
+	r, _ := started(t)
+	if _, err := r.WriteVersion(repo.Live, repo.Live, map[string][]byte{"a/x": []byte("1\n")}, alice, "folder a"); err != nil {
+		t.Fatal(err)
+	}
+	edit(t, r, "drafts/bob/x", repo.Live, map[string]string{"a/new": "2\n"}, bob, "add to a")
+	if _, err := r.WriteVersion(repo.Live, repo.Live, map[string][]byte{"a/x": nil, "a": []byte("file\n")}, alice, "a is a file now"); err != nil {
+		t.Fatal(err)
+	}
+	_, err := r.Publish("drafts/bob/x", alice, "Bob's")
+	var c *repo.ConflictError
+	if !errors.As(err, &c) || len(c.Paths) == 0 || c.Paths[0] != "a" {
+		t.Fatalf("publish: %v", err)
+	}
+}

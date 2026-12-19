@@ -90,8 +90,59 @@ func (r *Repo) merged(draft string) (map[string]entry, []string, *object.Commit,
 			out[p] = take
 		}
 	}
+	// A file on one side and a folder of that name on the other cannot both
+	// be: neither is dropped.
+	for p := range out {
+		for q := range out {
+			if strings.HasPrefix(q, p+"/") {
+				conflicts = append(conflicts, p)
+				break
+			}
+		}
+	}
 	sort.Strings(conflicts)
 	return out, conflicts, live, d, nil
+}
+
+// Changed are the files the draft adds, changes or removes since it parted
+// from the live version, by path, with how: "added", "changed" or
+// "removed".
+func (r *Repo) Changed(draft string) (map[string]string, error) {
+	live, err := r.commitOf(Live)
+	if err != nil {
+		return nil, err
+	}
+	d, err := r.commitOf(draft)
+	if err != nil {
+		return nil, err
+	}
+	base := map[string]entry{}
+	if bases, err := live.MergeBase(d); err != nil {
+		return nil, err
+	} else if len(bases) > 0 {
+		if base, err = r.files(bases[0].Hash); err != nil {
+			return nil, err
+		}
+	}
+	mine, err := r.files(d.Hash)
+	if err != nil {
+		return nil, err
+	}
+	out := map[string]string{}
+	for p, e := range mine {
+		switch b, ok := base[p]; {
+		case !ok:
+			out[p] = "added"
+		case b != e:
+			out[p] = "changed"
+		}
+	}
+	for p := range base {
+		if _, ok := mine[p]; !ok {
+			out[p] = "removed"
+		}
+	}
+	return out, nil
 }
 
 // Conflicts are the files the draft and the live version both changed

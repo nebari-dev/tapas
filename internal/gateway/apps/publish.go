@@ -3,6 +3,8 @@ package apps
 import (
 	"context"
 	"errors"
+	"fmt"
+	"maps"
 	"net/http"
 	"slices"
 	"strings"
@@ -49,7 +51,7 @@ type AppVersionView struct {
 // PublishView is what became of a Publish: published at once, or waiting
 // in the owner's approvals.
 type PublishView struct {
-	State   string       `json:"state" enum:"published,awaiting-approval"`
+	State   string          `json:"state" enum:"published,awaiting-approval"`
 	Version *AppVersionView `json:"version,omitempty"`
 }
 
@@ -153,8 +155,17 @@ func (s *sharing) publishRoute(ctx context.Context, in *publishInput) (*publishO
 		if err != nil {
 			return nil, err
 		}
-		if _, err := s.ws.cfg.Plans.Create(ctx, app.Owner, plans.SourceEditor, plans.Requester{Person: p.ID}, planned); err != nil {
-			return nil, problem.Internal("ask the owner", err)
+		if asked, err := s.ws.alreadyAsked(ctx, app.Owner, planned.Proposal); err != nil {
+			return nil, err
+		} else if !asked {
+			_, err := s.ws.cfg.Plans.Create(ctx, app.Owner, plans.SourceEditor, plans.Requester{Person: p.ID}, planned)
+			var full *store.LimitError
+			switch {
+			case errors.As(err, &full):
+				return nil, problem.New(http.StatusConflict, reasons.Msg(reasons.MsgOwnerQueueFull))
+			case err != nil:
+				return nil, problem.Internal("ask the owner", err)
+			}
 		}
 		return &publishOutput{Status: http.StatusAccepted, Body: PublishView{State: "awaiting-approval"}}, nil
 	}
@@ -202,9 +213,13 @@ func (s *Workspaces) planPublish(ctx context.Context, app *model.App, author, dr
 	if err != nil {
 		return actions.Planned{}, problem.Internal("read the repository", err)
 	}
-	_, title, err := draftAt(r, author, draft, head)
+	branch, title, err := draftAt(r, author, draft, head)
 	if err != nil {
 		return actions.Planned{}, err
+	}
+	changed, err := r.Changed(branch)
+	if err != nil {
+		return actions.Planned{}, problem.Internal("read the draft", err)
 	}
 	whose := s.draftOwnerWords(ctx, author)
 	return actions.Planned{
@@ -212,8 +227,50 @@ func (s *Workspaces) planPublish(ctx context.Context, app *model.App, author, dr
 			Params: map[string]string{"author": author, "draft": draft, "head": head}},
 		TargetName: app.DisplayName,
 		Summary:    reasons.Msg(reasons.MsgActionPublish, whose, title),
-		Changes:    []actions.Change{{Field: "live version", From: "as it is", To: title}},
+		Changes:    fileChanges(changed),
 	}, nil
+}
+
+// maxListedFiles is how many changed files an approval lists one by one.
+const maxListedFiles = 20
+
+// fileChanges are a draft's changed files as an approval lists them: each
+// file and what the draft does to it, the rest counted.
+func fileChanges(changed map[string]string) []actions.Change {
+	paths := make([]string, 0, len(changed))
+	for p := range changed {
+		paths = append(paths, p)
+	}
+	slices.Sort(paths)
+	out := []actions.Change{}
+	for i, p := range paths {
+		if i == maxListedFiles {
+			out = append(out, actions.Change{Field: fmt.Sprintf("%d more files", len(paths)-maxListedFiles), From: "as they are", To: "changed"})
+			break
+		}
+		from := "as it is"
+		if changed[p] == "added" {
+			from = "absent"
+		}
+		out = append(out, actions.Change{Field: p, From: from, To: changed[p]})
+	}
+	return out
+}
+
+// alreadyAsked is whether owner's approvals already hold a request to
+// publish the same draft at the same head.
+func (s *Workspaces) alreadyAsked(ctx context.Context, owner string, p actions.Proposal) (bool, error) {
+	pending, err := s.cfg.Plans.Pending(ctx, owner)
+	if err != nil {
+		return false, problem.Internal("read the approvals", err)
+	}
+	for _, pl := range pending {
+		q := pl.Planned.Proposal
+		if q.Action == p.Action && q.Target == p.Target && q.Owner == p.Owner && maps.Equal(q.Params, p.Params) {
+			return true, nil
+		}
+	}
+	return false, nil
 }
 
 // draftOwnerWords is "Bob's draft", from the author's display name.
@@ -232,6 +289,9 @@ func (s *Workspaces) draftOwnerWords(ctx context.Context, author string) string 
 // since the draft began), the draft is done, the history records it and the
 // live app restarts on it.
 func (s *Workspaces) publishDraft(ctx context.Context, app *model.App, author, draft, head string) (model.AppVersion, error) {
+	if err := s.mayPublish(ctx, app, author); err != nil {
+		return model.AppVersion{}, err
+	}
 	r, err := loadRepo(ctx, s.db, app.ID)
 	if err != nil {
 		return model.AppVersion{}, problem.Internal("read the repository", err)
@@ -257,6 +317,28 @@ func (s *Workspaces) publishDraft(ctx context.Context, app *model.App, author, d
 	}
 	v := model.AppVersion{Commit: commit, Kind: model.VersionPublish, By: u.ID, Author: author, Draft: draft, Title: title, At: s.now()}
 	return v, s.goLive(ctx, app, r, &v)
+}
+
+// mayPublish checks, whenever a draft by author is put live (from the
+// route or from an approved request), that the caller holds ActPublish
+// (the owner, or an editor while editors may publish; never a platform
+// admin by admin rights), that editing is on, that Tapas keeps the app's
+// code, and that the author still owns or edits the app.
+func (s *Workspaces) mayPublish(ctx context.Context, app *model.App, author string) error {
+	u := authn.User(ctx)
+	if d := authz.Decide(u, s.rolesOf(u), authz.ActPublish, authz.Object{App: app}); !d.Allowed {
+		return problem.New(http.StatusForbidden, reasons.Msg(reasons.MsgPublishNeedsOwner))
+	}
+	if !s.cfg.Editing {
+		return problem.New(http.StatusForbidden, reasons.Msg(reasons.MsgEditingOff))
+	}
+	if app.Source == nil || !app.Source.Managed {
+		return problem.New(http.StatusNotFound, reasons.Msg(reasons.MsgDraftNotFound))
+	}
+	if author != app.Owner && !slices.Contains(app.Editors, author) {
+		return problem.New(http.StatusConflict, reasons.Msg(reasons.MsgDraftAuthorLeft))
+	}
+	return nil
 }
 
 // goLive saves r with version v recorded and restarts the live app on it.
@@ -376,6 +458,11 @@ func (s *Workspaces) publishAction() actions.Action {
 		info: actions.Info{ID: PublishDraft, Summary: "Publish a draft of an app", Hidden: true},
 		plan: func(ctx context.Context, app *model.App, p actions.Proposal) (actions.Planned, error) {
 			author, draft, head := params(p)
+			// Only someone who may publish plans it (the owner approving an
+			// editor's request); a platform admin's own plan never does.
+			if err := s.mayPublish(ctx, app, author); err != nil {
+				return actions.Planned{}, err
+			}
 			return s.planPublish(ctx, app, author, draft, head)
 		},
 		apply: func(ctx context.Context, app *model.App, p actions.Proposal) error {

@@ -95,8 +95,8 @@ func TestEditorsPublishWaitsForTheOwner(t *testing.T) {
 		t.Fatalf("bob publishes: %d %s", code, body)
 	}
 	pending := apitest.Decode[[]struct {
-		ID      string
-		Planned struct{ Summary string }
+		ID          string
+		Planned     struct{ Summary string }
 		RequestedBy struct{ Person string }
 	}](t, f.Do("GET", "/api/plans", "", f.Session(apitest.AliceID)))
 	if len(pending) != 1 || !strings.Contains(pending[0].Planned.Summary, "Add a priority column") || pending[0].RequestedBy.Person != apitest.BobID {
@@ -196,4 +196,43 @@ func TestRestoreAVersion(t *testing.T) {
 		t.Fatalf("history %+v", v.Items)
 	}
 	_ = context.Background
+}
+
+// Approving shows which files the draft changes, and asking twice adds no
+// second line.
+func TestApprovalListsTheFilesOnce(t *testing.T) {
+	t.Parallel()
+	f := newCodeFixture(t)
+	head := f.pushDraft(t, apitest.BobID, "priority", "Add a priority column")
+	for range 2 {
+		if code, body := f.publish(apitest.BobID, apitest.BobID, "priority", head); code != http.StatusAccepted {
+			t.Fatalf("bob publishes: %d %s", code, body)
+		}
+	}
+	pending := apitest.Decode[[]struct {
+		Planned struct{ Changes []struct{ Field string } }
+	}](t, f.Do("GET", "/api/plans", "", f.Session(apitest.AliceID)))
+	if len(pending) != 1 || len(pending[0].Planned.Changes) != 1 || pending[0].Planned.Changes[0].Field != "app.py" {
+		t.Fatalf("alice's approvals %+v", pending)
+	}
+}
+
+// A draft whose author no longer edits the app is not published, and a
+// platform admin cannot reach publishing through a plan of their own.
+func TestPublishNeverBypassed(t *testing.T) {
+	t.Parallel()
+	f := newCodeFixture(t)
+	head := f.pushDraft(t, apitest.BobID, "priority", "Bob")
+	admin := f.Session(apitest.DaveID, "javo-admins")
+	w := f.Do("POST", "/api/plans", `{"source":"palette","proposal":{"action":"publish-draft","target":"report","owner":"`+apitest.AliceID+`","params":{"author":"`+apitest.BobID+`","draft":"priority","head":"`+head+`"}}}`, admin)
+	if w.Code < 400 {
+		t.Fatalf("an admin's plan to publish: %d %s", w.Code, w.Body)
+	}
+	if w := f.Do("PUT", "/api/workspaces/report/editors", `{"users":[],"editorsCanPublish":false}`, f.Session(apitest.AliceID)); w.Code != http.StatusOK {
+		t.Fatalf("remove bob: %d %s", w.Code, w.Body)
+	}
+	code, body := f.publish(apitest.AliceID, apitest.BobID, "priority", head)
+	if code != http.StatusConflict || !strings.Contains(body, reasons.Msg(reasons.MsgDraftAuthorLeft)) {
+		t.Fatalf("publish a removed editor's draft: %d %s", code, body)
+	}
 }
