@@ -148,7 +148,11 @@ func (s *sharing) editingRefusal(app *model.App, t *model.Template) reasons.Mess
 	if s.ws.Origin().Shared {
 		return reasons.MsgEditingOwnOrigin
 	}
-	if app.Source == nil || !app.Source.Managed {
+	if app.Source != nil && !app.Source.Managed {
+		// Its code is changed where it lives; Tapas cannot take it over.
+		return reasons.MsgEditingOutsideRepo
+	}
+	if app.Source == nil {
 		return reasons.MsgEditingNeedsTapasCode
 	}
 	return editableRefusal(app, t)

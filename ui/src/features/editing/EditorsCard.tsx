@@ -52,6 +52,8 @@ export function EditorsCard({ ws }: { ws: Pick<Workspace, 'name' | 'displayName'
   const send = (users: string[], editorsCanPublish: boolean) => save.mutate({ users, editorsCanPublish })
   const add = (p: Picked) => p.kind === 'user' && send([...ids, p.id], view.editorsCanPublish)
   const busy = save.isPending
+  // Letting editors publish widens what the app's sharing hands out: only the owner does that.
+  const mayTurnOn = view.editorsCanPublish || view.canAdd
   const kept = Boolean(ws.source?.managed)
   const errs = save.isError ? fieldErrors(save.error) : undefined
   const problems = errs ? [...Object.values(errs.fields), ...errs.other] : []
@@ -90,10 +92,11 @@ export function EditorsCard({ ws }: { ws: Pick<Workspace, 'name' | 'displayName'
           name="Editors can publish"
           label="Editors can publish their drafts to the live app"
           checked={view.editorsCanPublish}
-          disabled={busy || (!view.editorsCanPublish && !view.canAdd)}
+          disabled={busy || !mayTurnOn}
           onChange={(on) => (on ? setAsking(true) : send(ids, false))}
         />
       )}
+      {people.length > 0 && view.canManage && !mayTurnOn && <p className="muted small">Only the owner can let editors publish.</p>}
       {problems.map((m) => (
         <Banner key={m} tone="err" title={m} />
       ))}

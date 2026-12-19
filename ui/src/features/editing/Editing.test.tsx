@@ -83,6 +83,20 @@ function expectNoGitWords() {
   }
 }
 
+describe('What a kept app runs, on its Overview', () => {
+  it('shows the live version and leads to its history, with no repository, token or Redeploy', async () => {
+    open({ ...report, redeployable: true })
+    const card = (await screen.findByText('Live version')).closest('.card') as HTMLElement
+    expect(await within(card).findByText('Add a priority column')).toBeTruthy()
+    expect(within(card).getByText(/Bob's draft, published by Alice/)).toBeTruthy()
+    for (const gone of [/Repository/, /Branch or tag/, /token/i, /Redeploy/, /commit/i]) expect(card.textContent).not.toMatch(gone)
+    expect(screen.queryByRole('button', { name: 'Redeploy' })).toBeNull()
+    await userEvent.click(within(card).getByRole('link', { name: 'See the history' }))
+    expect((await screen.findByRole('tab', { name: 'History' })).getAttribute('aria-selected')).toBe('true')
+    expect(await screen.findByRole('button', { name: 'Restore this version: First version' })).toBeTruthy()
+  })
+})
+
 describe('Can edit, in the Sharing tab', () => {
   it('offers to keep a home-folder app in Tapas before anyone can edit it', async () => {
     const api = open(homeReport, {
@@ -107,6 +121,14 @@ describe('Can edit, in the Sharing tab', () => {
     await userEvent.click(await screen.findByRole('option', { name: /Bob/ }))
     await waitFor(() => expect(api.calls.find((c) => c.method === 'PUT')?.body).toEqual({ users: [bob.id], editorsCanPublish: false }))
     expect(await within(card).findByText('Can edit')).toBeTruthy()
+  })
+
+  it('says who can turn on publishing when the switch is not the viewer\'s to turn', async () => {
+    open(report, { 'GET /api/workspaces/report/editors': { body: editors({ editors: [bob], canAdd: false, canPublish: false }) } })
+    await tab('Sharing')
+    const sw = await screen.findByRole('switch', { name: 'Editors can publish' })
+    expect(sw).toHaveProperty('disabled', true)
+    expect(screen.getByText('Only the owner can let editors publish.')).toBeTruthy()
   })
 
   it('asks before letting editors publish, saying what that hands them', async () => {
@@ -171,6 +193,39 @@ describe('History', () => {
 })
 
 describe('An app you can edit', () => {
+  const asBob = (extra: Record<string, object> = {}) => {
+    mockApi({
+      'GET /api/me': { body: { ...me, id: bob.id, username: 'bob', displayName: 'Bob' } },
+      'GET /api/chat/status': { body: { enabled: true } },
+      'GET /api/shared': {
+        body: { items: [{ name: 'report', displayName: 'Report', owner: { id: 'alice-aaaaaaaa', displayName: 'Alice' }, via: 'editor', kind: 'streamlit', phase: 'Running', template: 'streamlit', url: '' }] },
+      },
+      'GET /api/workspaces/report/editors': { body: editors({ editors: [bob], canManage: false, canAdd: false, canPublish: false }) },
+      'GET /api/workspaces/report/drafts': drafts(draft({ conflicts: ['app.py'] })),
+      'GET /api/workspaces/report/versions': versions,
+      ...extra,
+    })
+    renderApp('/editing/alice-aaaaaaaa/report')
+  }
+
+  it("names the app by its display name", async () => {
+    asBob()
+    expect(await screen.findByRole('heading', { name: 'Drafts of Report' })).toBeTruthy()
+    expect(within(screen.getByRole('navigation', { name: 'Breadcrumbs' })).getByText(/Report/)).toBeTruthy()
+  })
+
+  it("tells the author of a draft that needs bringing up to date, and starts it in their chat", async () => {
+    asBob()
+    expect(await screen.findByText(/You and the live app both changed app\.py/)).toBeTruthy()
+    expect(screen.queryByText(/Ask Bob/)).toBeNull()
+    const go = screen.getByRole('link', { name: 'Bring it up to date' })
+    const prompt = new URL(go.getAttribute('href') ?? '', 'https://x.example.com').searchParams.get('prompt') ?? ''
+    expect(new URL(go.getAttribute('href') ?? '', 'https://x.example.com').pathname).toBe('/chat')
+    expect(prompt).toMatch(/Add a priority column/)
+    expect(prompt).toMatch(/Report/)
+    expect(prompt).toMatch(/app\.py/)
+  })
+
   it('is listed as such and opens its drafts and history', async () => {
     expect(sharedHow('editor')).toBe('You can edit it')
     mockApi({

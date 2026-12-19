@@ -69,6 +69,11 @@ const SOURCES: Record<string, string> = { rules: 'Failure check', 'ai-diagnosis'
 
 const key = (s: string) => s.trim().toLowerCase().replace(/\s+/g, '-')
 
+/** The person who asked, by name; an older request kept no name, and an id means nothing to anyone. */
+export function askerName(by: NonNullable<Plan['requestedBy']>): string {
+  return by.personName || 'someone who can edit the app'
+}
+
 /** Who asked for plan: the agent's name and logo, and where it asked from. */
 export function agentOf(plan: Plan): Agent {
   const by = plan.requestedBy ?? {}
@@ -77,7 +82,7 @@ export function agentOf(plan: Plan): Agent {
   // The chat app's agent goes by the install's name, as the sidebar shows it.
   const name = kind === 'chat' ? shortName(brand().name) : (AGENTS[kind] ?? (self || SOURCES[plan.source] || 'An agent'))
   let where = ''
-  if (by.person) where = `asked by ${by.person}`
+  if (by.person) where = `asked by ${askerName(by)}`
   else if (by.app) where = `in ${by.appName || by.app}`
   else if (by.token) where = `with your API token ${by.token}`
   else if (by.job) where = 'from one of your jobs'

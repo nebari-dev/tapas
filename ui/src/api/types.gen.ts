@@ -2764,6 +2764,10 @@ export type Requester = {
      */
     person?: string;
     /**
+     * Display name of the person who asked, when not the owner
+     */
+    personName?: string;
+    /**
      * Name of the API token that proposed the plan
      */
     token?: string;

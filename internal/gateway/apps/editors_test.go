@@ -167,7 +167,7 @@ func TestEditorsRefusedWhereTheyCannotBe(t *testing.T) {
 	}{
 		{"editing off", "site", true, reasons.MsgEditingOff},
 		{"home folder app", "home", false, reasons.MsgEditingNeedsTapasCode},
-		{"code in an outside repository", "gitlab", false, reasons.MsgEditingNeedsTapasCode},
+		{"code in an outside repository", "gitlab", false, reasons.MsgEditingOutsideRepo},
 		{"code editor", "code", false, reasons.MsgEditingTemplate},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

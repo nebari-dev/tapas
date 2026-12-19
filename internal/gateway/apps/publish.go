@@ -158,7 +158,7 @@ func (s *sharing) publishRoute(ctx context.Context, in *publishInput) (*publishO
 		if asked, err := s.ws.alreadyAsked(ctx, app.Owner, planned.Proposal); err != nil {
 			return nil, err
 		} else if !asked {
-			_, err := s.ws.cfg.Plans.Create(ctx, app.Owner, plans.SourceEditor, plans.Requester{Person: p.ID}, planned)
+			_, err := s.ws.cfg.Plans.Create(ctx, app.Owner, plans.SourceEditor, plans.Requester{Person: p.ID, PersonName: s.ws.personName(ctx, p.ID)}, planned)
 			var full *store.LimitError
 			switch {
 			case errors.As(err, &full):
@@ -275,13 +275,18 @@ func (s *Workspaces) alreadyAsked(ctx context.Context, owner string, p actions.P
 
 // draftOwnerWords is "Bob's draft", from the author's display name.
 func (s *Workspaces) draftOwnerWords(ctx context.Context, author string) string {
-	name := author
+	return s.personName(ctx, author) + "'s draft"
+}
+
+// personName is the display name of the person with identity name id, or
+// id when there is none to read.
+func (s *Workspaces) personName(ctx context.Context, id string) string {
 	if s.cfg.People != nil {
-		if p, err := s.cfg.People.ByName(ctx, author); err == nil {
-			name = displayName(p)
+		if p, err := s.cfg.People.ByName(ctx, id); err == nil {
+			return displayName(p)
 		}
 	}
-	return name + "'s draft"
+	return id
 }
 
 // publishDraft puts author's draft live as the caller, at head: the live

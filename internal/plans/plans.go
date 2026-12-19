@@ -88,6 +88,8 @@ type Requester struct {
 	// Person is who asked when it is someone other than the plan's owner:
 	// an editor of the owner's app.
 	Person string `json:"person,omitempty" doc:"Identity name of the person who asked, when not the owner"`
+	// PersonName is that person's display name when they asked.
+	PersonName string `json:"personName,omitempty" doc:"Display name of the person who asked, when not the owner"`
 }
 
 // body is a plan's stored body: the planned change and who asked. A body
