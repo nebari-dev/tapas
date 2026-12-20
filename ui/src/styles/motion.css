@@ -43,12 +43,12 @@
 }
 @keyframes wave-flicker {
   0%, 100% { opacity: 1; }
-  18% { opacity: 0.55; }
-  22% { opacity: 1; }
-  61% { opacity: 0.7; }
-  64% { opacity: 1; }
-  83% { opacity: 0.45; }
-  86% { opacity: 1; }
+  18% { opacity: 0.7; }
+  21% { opacity: 1; }
+  61% { opacity: 0.8; }
+  63% { opacity: 1; }
+  83% { opacity: 0.65; }
+  85% { opacity: 1; }
 }
 /* The ring round today paints in once, from its start to its end. */
 @keyframes wave-draw {
@@ -122,16 +122,16 @@
   .wave-mark[data-state=thinking] .wave-current {
     display: block;
     filter: drop-shadow(0 0 1.5px var(--wave-glow));
-    animation: wave-flicker 1.7s steps(1, end) infinite;
+    animation: wave-flicker 3.2s steps(1, end) infinite;
   }
   .wave-current path {
     stroke: var(--wave-spark);
     stroke-dasharray: 0.16 0.2 0.05 0.24 0.1 0.25;
-    animation: wave-current 1.15s linear infinite;
+    animation: wave-current 2.2s linear infinite;
   }
   .wave-current .wave-inner path {
     stroke-dasharray: 0.12 0.3 0.06 0.52;
-    animation-duration: 0.8s;
+    animation-duration: 1.6s;
     animation-direction: reverse;
   }
 
