@@ -8,6 +8,7 @@ import { SearchBox } from '../../components/SearchBox'
 import { TabList, TabPanel } from '../../components/Tabs'
 import { problemText } from '../../lib/http'
 import { useStorage, useTemplates, useWorkspaces } from '../../lib/queries'
+import { useNewAppPath } from '../chat/queries'
 import { AppSampleCard, appSamples } from '../templates/SampleCard'
 import { AppGrid, AppsList, ShowFilter, shownApps, useShowFilter } from './AppsFilter'
 import { AttentionSection, useAttention } from './Attention'
@@ -30,6 +31,7 @@ export function Apps() {
   const templates = useTemplates()
   const attention = useAttention()
   const navigate = useNavigate()
+  const newApp = useNewAppPath()
   const { show, setShow, shared } = useShowFilter()
   const [params, setParams] = useSearchParams()
   const [query, setQuery] = useState('')
@@ -79,7 +81,7 @@ export function Apps() {
             {apps.data ? `${running} ${running === 1 ? 'app' : 'apps'} running. ` : ''}Stopped apps keep their settings and files.
           </p>
         </div>
-        <Button variant="primary" icon={Plus} className="new-app" onClick={() => navigate('/apps/new')}>
+        <Button variant="primary" icon={Plus} className="new-app" onClick={() => navigate(newApp)}>
           New app
         </Button>
       </div>
@@ -126,7 +128,7 @@ export function Apps() {
           <h2>Nothing for “{asked}” yet</h2>
           <p>No app of yours or sample in Discover matches.</p>
           <div className="wf-actions">
-            <Button variant="primary" onClick={() => navigate('/apps/new')}>
+            <Button variant="primary" onClick={() => navigate(newApp)}>
               Create an app
             </Button>
             <Button onClick={() => open('discover')}>Browse Discover</Button>

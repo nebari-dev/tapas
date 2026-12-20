@@ -157,6 +157,22 @@ describe('Apps', () => {
     expect(controls[0].closest('.page-top')).toBeTruthy()
   })
 
+  it('sends New app to a new chat where chat is on, and /new there too', async () => {
+    mockApi({ 'GET /api/me': { body: me }, 'GET /api/workspaces': { body: { items: [] } }, 'GET /api/chat/status': { body: { enabled: true, template: 'chat' } } })
+    renderApp('/apps')
+    const heading = await screen.findByRole('heading', { name: 'No apps yet' })
+    const first = within(heading.closest('.empty-state') as HTMLElement).getByRole('link', { name: 'Create your first app' })
+    await waitFor(() => expect(first.getAttribute('href')).toBe('/chat'))
+    await userEvent.click(screen.getByRole('button', { name: 'New app' }))
+    expect(location()).toBe('/chat')
+  })
+
+  it('goes from /new to a new chat', async () => {
+    mockApi({ 'GET /api/me': { body: me }, 'GET /api/workspaces': { body: { items: [] } }, 'GET /api/chat/status': { body: { enabled: true, template: 'chat' } } })
+    renderApp('/new')
+    await waitFor(() => expect(location()).toBe('/chat'))
+  })
+
   it('shows an empty state that leads to creating the first app', async () => {
     mockApi({ 'GET /api/me': { body: me }, 'GET /api/workspaces': { body: { items: [] } } })
     renderApp('/apps')

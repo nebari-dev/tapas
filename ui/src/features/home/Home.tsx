@@ -12,7 +12,7 @@ import { StatusIcon } from '../../components/Pill'
 import { useWorkspaces } from '../../lib/queries'
 import { usePicture } from '../apps/CardThumb'
 import { heldStep, openLink, pillStatus, stopNote } from '../apps/status'
-import { useStartChatInBackground } from '../chat/queries'
+import { useNewAppPath, useStartChatInBackground } from '../chat/queries'
 import { ChatSetup } from './ChatSetup'
 import { nextHeroChange } from './scene'
 import { recentApps, usedLabel } from './recent'
@@ -74,12 +74,13 @@ function RecentApp({ app }: { app: Workspace }) {
 
 function RecentApps() {
   const apps = useWorkspaces().data
+  const newApp = useNewAppPath()
   if (!apps) return <div className="home-recent-grid" aria-busy="true" />
   const recent = recentApps(apps)
   if (recent.length === 0) {
     return (
       <p className="home-empty">
-        No apps yet. <Link to="/apps/new">Make your first app</Link>.
+        No apps yet. <Link to={newApp}>Make your first app</Link>.
       </p>
     )
   }
