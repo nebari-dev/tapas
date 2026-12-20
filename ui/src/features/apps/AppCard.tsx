@@ -10,6 +10,7 @@ import { CardMark } from './CardThumb'
 import { EmptyState } from '../../components/EmptyState'
 import { StatusIcon } from '../../components/Pill'
 import { Uptime } from './Uptime'
+import { useNewAppPath } from '../chat/queries'
 import { PromptLine } from './AgentPrompt'
 
 /** The one thing a card offers: Open while the app runs, Start while it is stopped. Stop and Delete are on the app's page. */
@@ -75,11 +76,12 @@ export function AppCard({ ws }: { ws: Workspace }) {
 
 /** Shown on Apps when the user has no apps; onDiscover leads to the samples, when there are any. */
 export function NoApps({ onDiscover }: { onDiscover?: () => void }) {
+  const newApp = useNewAppPath()
   return (
     <EmptyState
       title="No apps yet"
       body="Start JupyterLab, VS Code or a Streamlit app in a few clicks. Apps you create show up here."
-      action={{ label: 'Create your first app', to: '/apps/new' }}
+      action={{ label: 'Create your first app', to: newApp }}
       more={onDiscover && { label: 'Browse Discover', onClick: onDiscover }}
     />
   )

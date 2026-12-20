@@ -31,6 +31,7 @@ function Moved({ to }: { to: string }) {
  * Admin. Old links and bookmarks keep working.
  */
 const MOVED: [from: string, to: string][] = [
+  ['new', '/chat'],
   ['settings/agent', '/settings/memories'],
   ['settings/api', '/settings/tokens'],
   ['settings/access', '/settings/tokens'],

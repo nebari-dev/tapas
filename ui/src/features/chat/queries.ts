@@ -18,6 +18,11 @@ export function useChatStatus() {
   })
 }
 
+/** Where a plain "New app" leads: a new chat where chat is on, and the form otherwise. */
+export function useNewAppPath(): string {
+  return useChatStatus().data?.enabled === true ? '/chat' : '/apps/new'
+}
+
 /** Whether the person's chat app is on its way up, whoever started it: Home, the composer or a message. */
 export function isChatAppStarting(s: ChatStatus | undefined): boolean {
   return s?.app?.phase === 'Starting' || s?.app?.phase === 'Pending'
