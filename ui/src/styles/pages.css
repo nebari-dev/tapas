@@ -366,7 +366,6 @@ a.btn{text-decoration:none}
 
 @media (max-width:1100px){.two{grid-template-columns:minmax(0,1fr)}.review{position:static}}
 @media (max-width:760px){
-  h1{font-size:var(--fs-xl)}
   /* On a phone the actions take their own line under the name, which wraps with its status. */
   .dhead .grow{min-width:0}
   .dhead .grow .row{flex-wrap:wrap}
@@ -1292,7 +1291,6 @@ form[aria-label="Chat models"]{display:grid;gap:16px}
 /* Workflows: the person's jobs and Discover as cards, each with a small tilted preview peeking from its corner. */
 .page-top{display:flex;align-items:center;gap:12px;margin-bottom:20px}
 .page-top>div{flex:1;min-width:0}
-.page-top h1{margin:0 0 6px;font-size:var(--fs-section);line-height:32px;color:var(--text)}
 .page-top p{margin:0;color:var(--text-3)}
 .page-bar{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:42px;margin-bottom:20px}
 .page-bar>p:not(.sr-only){margin:0;min-width:0;overflow-wrap:anywhere;color:var(--text-2)}
