@@ -110,9 +110,9 @@ button{cursor:pointer}
 /* iOS zooms the page in when a field under 16px takes focus, and the page stays wider than the screen. On touch screens every text field is at least 16px. */
 @media (pointer:coarse){input:not([type=checkbox],[type=radio],[type=range]),textarea,select,[contenteditable=true]{font-size:max(16px,1em)!important}}
 code,.mono{font-family:var(--font-mono);font-size:var(--fs-xs)}
-/* Page headings, and section headings marked .display, are set in the Hub screens' display face, Inter Tight Medium. h2 and h3 are the kit's Heading/L and a 16px title. */
+/* Page headings, and section headings marked .display, are set in the Hub screens' display face, Inter Tight Medium. Every page's heading is the same size, 24px on a 32px line. h2 and h3 are the kit's Heading/L and a 16px title. */
 h1,.display{font-family:var(--font-display);font-style:normal;font-weight:500;color:var(--display-text);letter-spacing:0}
-h1{font-size:var(--fs-display);line-height:40px;margin:0 0 6px}
+h1{font-size:var(--fs-section);line-height:32px;color:var(--text);margin:0 0 6px}
 h2{font-size:var(--fs-lg);line-height:30px;font-weight:600;letter-spacing:0;margin:0}
 h3{font-size:var(--fs-md);line-height:22px;font-weight:600;margin:0}
 .sub{color:var(--text-2);margin:0}

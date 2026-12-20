@@ -686,6 +686,8 @@ describe('Home', () => {
     api([])
     renderApp('/')
     const recent = await screen.findByRole('region', { name: 'Recent apps' })
-    expect((await within(recent).findByRole('link', { name: 'Make your first app' })).getAttribute('href')).toBe('/apps/new')
+    // Chat is on here, so the first app starts in a new chat.
+    const first = await within(recent).findByRole('link', { name: 'Make your first app' })
+    await waitFor(() => expect(first.getAttribute('href')).toBe('/chat'))
   })
 })
