@@ -42,7 +42,7 @@ const FADE = 40
 /** The list's padding, which keeps a row's focus ring and shadow from being cut off, as in `.today-list`. */
 const PAD = 4
 
-/** The days of the week, each a link to itself; today keeps the ring, and the day shown is marked. */
+/** The days of the week, each a link to itself. The day shown wears the ring, and today, when another day is shown, keeps a dot. */
 function WeekStrip({ now, day }: { now: Date; day: Date }) {
   return (
     <ol className="today-week" aria-label="This week">
@@ -57,7 +57,7 @@ function WeekStrip({ now, day }: { now: Date; day: Date }) {
               aria-current={shown ? 'date' : undefined}
               replace
             >
-              {today && <WaveMark className="wave-mark today-week-ring" draw />}
+              <WaveMark className="wave-mark today-week-ring" draw={shown} />
               <span className="today-week-day" aria-hidden="true">
                 {d.toLocaleDateString(undefined, { weekday: 'narrow' })}
               </span>

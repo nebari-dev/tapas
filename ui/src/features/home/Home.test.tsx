@@ -429,6 +429,10 @@ describe('Home', () => {
     const tomorrow = await screen.findByRole('region', { name: 'Tomorrow' })
     expect(day(17).getAttribute('aria-current')).toBe('date')
     expect(day(16).getAttribute('aria-current')).toBeNull()
+    // The ring moves to the day shown and draws there; today keeps only its own mark.
+    expect(week.querySelectorAll('.wave-draw')).toHaveLength(1)
+    expect(day(17).querySelector('.today-week-ring.wave-draw')).not.toBeNull()
+    expect(day(16).closest('li')?.className).toBe('on')
     const rows = within(await within(tomorrow).findByRole('list', { name: "Tomorrow's schedule" })).getAllByRole('button')
     expect(rows.map((r) => r.querySelector('.today-row-title')?.textContent)).toEqual(['Daily brief', 'Planning'])
     expect(within(tomorrow).queryByText('Next')).toBeNull()
