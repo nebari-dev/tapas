@@ -516,7 +516,9 @@ a.btn{text-decoration:none}
 .mem-bar{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
 .mem-filter{max-width:280px;padding:7px 12px;font-size:var(--fs-sm)}
 /* Knowledge, Frames: the list's tools and the hierarchy drawing. */
-.fr-tools{display:flex;justify-content:flex-end}
+.page-bar.fr-bar{margin-bottom:0}
+/* A Frame reads as a card, as its row in the list and its box in the hierarchy do. */
+.fv-md.fr-md{background:var(--surface)}
 /* As .input:disabled: a muted field, its text as legible as ever. */
 .wf-search.disabled{background:var(--surface-2);cursor:not-allowed}
 .wf-search.disabled input{cursor:not-allowed}

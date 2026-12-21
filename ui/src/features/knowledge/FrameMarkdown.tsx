@@ -21,7 +21,7 @@ const COMPONENTS: Components = { img: Picture }
 export function FrameMarkdown({ name, text }: { name: string; text: string }) {
   const links = useLinkSafety('This link is in a Frame. Check where it goes before you open it in a new tab.')
   return (
-    <article className="fv-md" aria-label={name}>
+    <article className="fv-md fr-md" aria-label={name}>
       <Streamdown mode="static" plugins={PLUGINS} linkSafety={links} components={COMPONENTS}>
         {text}
       </Streamdown>

@@ -45,22 +45,22 @@ function FrameRow({ f }: { f: FrameSummary }) {
   )
 }
 
-/** The list, searched by name and summary, ten a page. */
-function FrameList({ list, query }: { list: FrameSummary[]; query: string }) {
-  const [page, setPage] = useState(0)
+/** The Frames whose name or summary holds query. */
+function matching(list: FrameSummary[], query: string): FrameSummary[] {
   const q = query.trim().toLowerCase()
-  const shown = q ? list.filter((f) => f.name.toLowerCase().includes(q) || f.description.toLowerCase().includes(q)) : list
+  return q ? list.filter((f) => f.name.toLowerCase().includes(q) || f.description.toLowerCase().includes(q)) : list
+}
+
+/** The Frames a search left, ten a page. */
+function FrameList({ shown, query }: { shown: FrameSummary[]; query: string }) {
+  const [page, setPage] = useState(0)
   const pages = Math.max(1, Math.ceil(shown.length / PAGE_SIZE))
   // A search can leave fewer pages than the one open.
   const at = Math.min(page, pages - 1)
   const first = at * PAGE_SIZE
   const onPage = shown.slice(first, first + PAGE_SIZE)
-  const count = q ? `${shown.length} of ${list.length} Frames` : `${list.length} ${list.length === 1 ? 'Frame' : 'Frames'}`
   return (
     <>
-      <span className="muted small" role="status">
-        {count}
-      </span>
       {shown.length === 0 ? (
         <p className="muted tight">No Frame matches "{query.trim()}".</p>
       ) : (
@@ -129,13 +129,18 @@ export function Frames() {
       },
       { replace: true },
     )
+  const list = frames.data?.state === 'ok' ? (frames.data.frames ?? []) : []
   // The tools show once Frames answered with Frames to show.
-  const ready = frames.data?.state === 'ok' && (frames.data.frames ?? []).length > 0
+  const ready = list.length > 0
+  const searching = view === 'list' && query.trim() !== ''
+  const shown = searching ? matching(list, query) : list
+  const count = searching ? `${shown.length} of ${list.length} Frames` : `${list.length} ${list.length === 1 ? 'Frame' : 'Frames'}`
   return (
     <SettingsPage label="Frames" intro={INTRO}>
       <div className="stack-sm">
         {ready && (
-          <div className="fr-tools">
+          <div className="page-bar fr-bar">
+            <p role="status">{count}</p>
             <div className="page-tools">
               <Segmented label="View" value={view} options={VIEWS} onChange={choose} />
               {/* The hierarchy draws every Frame, so the search waits until the list is back. */}
@@ -143,7 +148,7 @@ export function Frames() {
             </div>
           </div>
         )}
-        {view === 'hierarchy' && ready ? <HierarchyView /> : <Answer query={frames}>{(list) => <FrameList list={list} query={query} />}</Answer>}
+        {view === 'hierarchy' && ready ? <HierarchyView /> : <Answer query={frames}>{() => <FrameList shown={shown} query={query} />}</Answer>}
       </div>
     </SettingsPage>
   )
