@@ -1301,7 +1301,7 @@ body:has(.home){--bg-wash:var(--home-wash)}
 .home{position:relative}
 .home-top{display:flex;align-items:center;gap:12px;min-height:32px}
 /* Customize sits in the space over the first block, clear of what that block puts at its top right (Today's week). */
-.home-top.float{position:absolute;top:-20px;right:16px;z-index:4;min-height:0}
+.home-top.float{position:absolute;top:-12px;right:16px;z-index:4;min-height:0}
 .home-customize{margin-left:auto;background:color-mix(in srgb,var(--surface) 70%,transparent);border-color:var(--border-subtle);color:var(--text-2);opacity:.75;transition:opacity var(--duration-base) var(--ease-standard)}
 .home-customize:hover,.home-customize:focus-visible{opacity:1}
 .home-pages{display:flex;align-items:center;gap:8px;min-width:0;flex:1}
