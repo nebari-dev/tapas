@@ -163,6 +163,9 @@ func TestHomeRefusesALayoutThatDoesNotFit(t *testing.T) {
 		"settings that are too long":    {with(func(b *homeBlock) { b.Settings = map[string]any{"x": strings.Repeat("a", home.MaxSettingsBytes)} }), http.StatusUnprocessableEntity},
 		"more blocks than a layout has": {layoutOf(many...), http.StatusUnprocessableEntity},
 		"a type this gateway never saw": {with(func(b *homeBlock) { b.Type = "weather" }), http.StatusOK},
+		// The web UI lets a note hold 1500 characters, whatever they are and however JSON writes them.
+		"a full note in another script": {with(func(b *homeBlock) { b.Settings = map[string]any{"text": strings.Repeat("日", 1500)} }), http.StatusOK},
+		"a full note JSON escapes":      {with(func(b *homeBlock) { b.Settings = map[string]any{"text": strings.Repeat("<", 1500)} }), http.StatusOK},
 	} {
 		if w := f.Do(http.MethodPut, "/api/home", tc.body, alice); w.Code != tc.want {
 			t.Errorf("%s: status %d, want %d (%.200s)", name, w.Code, tc.want, w.Body)

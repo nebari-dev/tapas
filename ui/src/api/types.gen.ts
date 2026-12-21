@@ -1516,7 +1516,7 @@ export type HomeBlock = {
      */
     id: string;
     /**
-     * The block's own settings, at most 2 KiB as JSON
+     * The block's own settings, at most 16 KiB as JSON
      */
     settings?: {
         [key: string]: unknown;

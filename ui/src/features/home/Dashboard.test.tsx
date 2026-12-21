@@ -52,6 +52,15 @@ describe('Home as blocks', () => {
     api({ status: 500, body: { title: 'The server failed.' } })
     renderApp('/')
     expect(await screen.findByRole('region', { name: 'Recent apps' })).toBeTruthy()
+    // What they saved is unknown, so nothing offers to arrange, and save over, it.
+    expect(screen.queryByRole('button', { name: 'Customize' })).toBeNull()
+  })
+
+  it('offers no View all link for recent apps when their title is hidden', async () => {
+    api({ body: view([{ id: 'recent-apps', type: 'recent-apps', x: 0, y: 0, w: 12, h: 6, settings: { showTitle: false } }]) })
+    renderApp('/')
+    const apps = await screen.findByRole('region', { name: 'Recent apps' })
+    expect(within(apps).queryByRole('link', { name: 'View all' })).toBeNull()
   })
 
   it("draws the person's own layout, and only the blocks in it", async () => {

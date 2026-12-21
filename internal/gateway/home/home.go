@@ -39,8 +39,10 @@ const (
 	MaxBlocks = 24
 	// MaxRows is the most rows a block may be tall, and the lowest row one may start at.
 	MaxRows = 400
-	// MaxSettingsBytes is the most one block's settings may hold, as JSON.
-	MaxSettingsBytes = 2 << 10
+	// MaxSettingsBytes is the most one block's settings may hold, as JSON. It
+	// holds the web UI's longest text (a note of 1500 characters) in any script
+	// and however JSON escapes it.
+	MaxSettingsBytes = 16 << 10
 	// Version is the layout version this gateway stores.
 	Version = 1
 )
@@ -54,7 +56,7 @@ type HomeBlock struct {
 	Y        int            `json:"y" minimum:"0" maximum:"400" doc:"The row the block starts at, from 0"`
 	W        int            `json:"w" minimum:"1" maximum:"12" doc:"How many of the 12 columns the block spans"`
 	H        int            `json:"h" minimum:"1" maximum:"400" doc:"How many rows the block spans"`
-	Settings map[string]any `json:"settings,omitempty" doc:"The block's own settings, at most 2 KiB as JSON"`
+	Settings map[string]any `json:"settings,omitempty" doc:"The block's own settings, at most 16 KiB as JSON"`
 }
 
 // HomePage is one page of Home: a grid of blocks with a name the person gave it.

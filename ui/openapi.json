@@ -3943,7 +3943,7 @@
           },
           "settings": {
             "additionalProperties": {},
-            "description": "The block's own settings, at most 2 KiB as JSON",
+            "description": "The block's own settings, at most 16 KiB as JSON",
             "type": "object"
           },
           "type": {

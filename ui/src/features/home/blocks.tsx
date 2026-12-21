@@ -161,9 +161,11 @@ function RecentApps({ title, showTitle, show, shared, pinned, perRow, rows }: { 
         <h2 id="home-recent-h" className="home-sec-h">
           {title || 'Recent apps'}
         </h2>
-        <Link className="home-all" to="/apps">
-          View all
-        </Link>
+        {showTitle && (
+          <Link className="home-all" to="/apps">
+            View all
+          </Link>
+        )}
       </div>
       {body}
     </section>

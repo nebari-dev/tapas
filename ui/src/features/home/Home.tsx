@@ -208,7 +208,8 @@ export function Home() {
               }}
             />
           )}
-          {!editing && !stacked && (
+          {/* Not when the layout could not be read: saving would replace one the person may have. */}
+          {!editing && !stacked && !home.isError && (
             <button type="button" className="icon-btn home-customize" aria-label="Customize" title="Customize Home" onClick={() => setDraft({ steps: [saved], at: 0 })}>
               <LayoutDashboard size={16} aria-hidden="true" />
             </button>
