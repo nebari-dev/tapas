@@ -1,10 +1,9 @@
-// Home: the person's daily brief. A header that greets them by first name
-// under an illustration for the time of day and the weekday, "Today" with the
-// day's workflow runs, new updates (what changed for the person lately) and their apps,
-// running ones first, then the most recently used. The chat app is left out of
+// Home: the person's daily brief. "Today" with the day's workflow runs, new
+// updates (what changed for the person lately) and their apps, running ones first, then the most recently used. The chat app is left out of
 // them: pi has its own place. A person who may chat but has no chat app yet is
 // offered to create it. Meetings and the weather come later: they need data
-// the gateway does not serve yet.
+// the gateway does not serve yet. The header that greeted the person under an
+// illustration (Hero.tsx) is not shown for now; it is kept for when it returns.
 import { type ReactNode, useEffect, useState } from 'react'
 import { Link } from 'react-router'
 import type { Workspace } from '../../api'
@@ -15,7 +14,6 @@ import { usePicture } from '../apps/CardThumb'
 import { heldStep, openLink, pillStatus, stopNote } from '../apps/status'
 import { useNewAppPath, useStartChatInBackground } from '../chat/queries'
 import { ChatSetup } from './ChatSetup'
-import { Hero } from './Hero'
 import { nextHeroChange } from './scene'
 import { recentApps, usedLabel } from './recent'
 import { Today } from './Today'
@@ -119,7 +117,7 @@ export function Home() {
   const now = useNow()
   return (
     <div className="home">
-      <Hero now={now} />
+      <h1 className="sr-only">Home</h1>
       <ChatSetup />
       <Today now={now} />
       <Updates now={now} />

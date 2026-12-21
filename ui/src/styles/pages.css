@@ -353,11 +353,8 @@ a.btn{text-decoration:none}
 .login-card .brand{padding:0;justify-content:center}
 /* The brand reads first on the sign-in page: a larger mark and name than the sidebar's. */
 .login-card .brand{gap:14px}
-.login-card .brand-mark{width:56px;height:56px}
-/* The ring's drawing leaves about a sixth of its picture empty on each side, a little more on one than the other.
- * Without this the ring and the name sit right of the heading under them, and too far apart. */
-.login-card .brand-mark{margin-inline:-10px}
-/* An install's logo carries its name: as tall as the ring, as wide as the card allows. */
+.login-card .brand-mark{height:56px}
+/* An install's logo carries its name: as tall as the mark, as wide as the card allows. */
 .login-card .brand-logo{height:56px;max-width:100%}
 .login-card .brand-name{font-size:var(--fs-section)}
 .login-card h1{font-size:var(--fs-xl);margin:0;text-align:center}
@@ -690,13 +687,13 @@ p.sub.con-setup{margin:0 0 16px}
 .chat{flex:1;min-height:0;display:flex;flex-direction:column}
 /* No conversation: the mark, "How can I help?", the composer and suggestions in the middle of the screen. */
 .chat-empty{justify-content:center;gap:38px;padding:16px}
-.chat-intro{display:grid;gap:0}
-/* The Hub greeting: the display face (Display/L, Inter Tight Medium at 64px), in muted text, right under the mark. */
-.chat-hello{margin:0 auto;max-width:100%;text-align:center;font-family:var(--font-display);font-style:normal;font-weight:500;font-size:var(--fs-hero);line-height:96px;letter-spacing:-.02em;color:var(--text-2)}
-@media (max-width:600px){.chat-hello{font-size:var(--fs-display);line-height:48px}}
-/* The animated Hub mark, 100px in a 130px box, or the install's own logo, above the greeting. */
-.chat-mark{display:flex;justify-content:center;align-items:center;height:130px}
-.chat-mark .hub-mark{width:100px;height:100px}
+.chat-intro{display:grid;gap:8px}
+/* The greeting: the display face (Display/L, Inter Tight Medium at 64px on a 72px line), in the display color, under the mark. */
+.chat-hello{margin:0 auto;max-width:100%;text-align:center;font-family:var(--font-display);font-style:normal;font-weight:500;font-size:var(--fs-hero);line-height:72px;letter-spacing:-1.28px;color:var(--display-text)}
+@media (max-width:600px){.chat-hello{font-size:var(--fs-display);line-height:44px;letter-spacing:-.02em}}
+/* The product's mark, 64px tall, or the install's own logo, above the greeting. */
+.chat-mark{display:flex;justify-content:center;align-items:center;height:64px}
+.chat-mark .brand-mark{height:64px}
 .chat-mark .brand-logo{height:44px;max-width:220px}
 /* The bar above an open conversation: its title and Export. Phones have the top bar instead. */
 .chat-header{display:flex;align-items:center;gap:4px;height:52px;flex:none;padding:12px 16px;background:var(--surface)}
@@ -822,8 +819,12 @@ form[aria-label="Chat models"]{display:grid;gap:16px}
 .chat-log .is-assistant>*{padding-left:var(--reply-gutter)}
 .reply-line,.work{position:relative;min-width:0}
 .reply-mark{position:absolute;top:0;left:calc(-1 * var(--reply-gutter));width:24px;height:24px}
+/* The rings are drawn for 60px: beside a line of text their strokes are heavier, so the inner one does not thin to a hair. */
+.reply-mark.wave-mark{width:22px}
+.reply-mark .wave-outer path{stroke-width:3.4px}
+.reply-mark .wave-inner path{stroke-width:2.4px}
 .reply-text{font-size:var(--fs-sm);line-height:22px}
-@media (max-width:600px){.chat-log .is-assistant{--reply-gutter:32px}.reply-mark{top:2px;width:20px;height:20px}}
+@media (max-width:600px){.chat-log .is-assistant{--reply-gutter:32px}.reply-mark{top:2px;width:20px;height:20px}.reply-mark.wave-mark{width:18px}}
 .work-head{display:inline-flex;align-items:center;gap:6px;max-width:100%;min-height:24px;padding:0;border:0;background:none;color:var(--text-2);font:inherit;font-size:var(--fs-sm);font-weight:400;line-height:20px;text-align:left;cursor:pointer;border-radius:var(--radius-sm)}
 .work-head:hover{color:var(--text)}
 .work-head:focus-visible,.work-step-head:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
@@ -1012,6 +1013,9 @@ form[aria-label="Chat models"]{display:grid;gap:16px}
  * then the person's recent apps. Sizes follow the Intelligence Hub "Sidebar
  * expanded" Home frame. */
 .home{padding-top:16px;display:flex;flex-direction:column;gap:88px}
+/* Home sits 48px from the edges of the content area, and its ground is lit from the top right. */
+@media (min-width:1101px){.main:has(>.home){padding-inline:48px}}
+body:has(.home){--bg-wash:var(--home-wash)}
 /* Home's header: a card in the ground of its part of the day, the words on the left and the day's brushed illustration bleeding off the right.
    The evening's ground is navy in both themes, so its words take the light colours there. */
 .hero{--hero-bg:var(--hero-morning);position:relative;display:flex;align-items:center;min-height:312px;overflow:hidden;border:1px solid var(--border-subtle);border-radius:var(--radius-xl);background:var(--hero-bg)}
@@ -1025,26 +1029,27 @@ form[aria-label="Chat models"]{display:grid;gap:16px}
 /* The drawing is 588 by 312; its right 423 show, and its left edge fades into the card. */
 .hero-art{position:absolute;inset:0 0 0 auto;width:423px;overflow:hidden;pointer-events:none}
 .hero-art .brushed{position:absolute;top:0;right:0;display:block;width:588px;height:312px}
-.hero-art svg,.today-week-ring svg{display:block}
+.hero-art svg{display:block}
 .hero-art::after{content:"";position:absolute;inset:0 auto 0 0;width:140px;background:linear-gradient(90deg,var(--hero-bg),color-mix(in srgb,var(--hero-bg) 92%,transparent) 14%,color-mix(in srgb,var(--hero-bg) 29%,transparent) 64%,transparent)}
 /* Home's sections ("Today", "New updates", "Recent apps") each start under a fine rule. */
 .home-sec{display:flex;flex-direction:column;gap:14px;padding-top:14px;border-top:1px solid var(--border-subtle)}
 .today-head{display:flex;align-items:flex-start;justify-content:space-between;gap:16px;flex-wrap:wrap}
 .today-title{display:flex;align-items:center;gap:16px}
-.today-h{margin:0;font-weight:500;font-size:var(--fs-section);line-height:32px;color:var(--text)}
+.today-h{margin:0;font-family:var(--font-display);font-weight:500;font-size:var(--fs-2xl);line-height:40px;color:var(--text)}
 .today-date{font-size:var(--fs-3xs);line-height:16px;font-weight:600;letter-spacing:.66px;text-transform:uppercase;color:var(--text-2)}
 .today-week{list-style:none;margin:0;padding:8px;display:flex;gap:4px}
 .today-week li{display:flex}
-/* Each day is a link to itself: it lights up under the pointer, and the day shown, when it is not today, sits on a card like a chosen row. */
-.today-week-link{position:relative;width:44px;height:50px;padding:6px 0;display:flex;flex-direction:column;align-items:center;gap:2px;border:1px solid transparent;border-radius:var(--radius-lg);color:inherit;text-decoration:none;transition:background var(--duration-fast) var(--ease-standard),border-color var(--duration-fast) var(--ease-standard)}
-.today-week-link:hover{background:var(--idle-soft)}
+/* Each day is a link to itself. The day shown wears the waveform ring, which is drawn larger than the day it circles; the pointer previews it, faint. */
+.today-week-link{position:relative;width:44px;height:50px;padding:6px 0;display:flex;flex-direction:column;align-items:center;gap:2px;border-radius:var(--radius-lg);color:inherit;text-decoration:none}
 .today-week-link:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
-.today-week li:not(.on) .today-week-link.shown{background:var(--surface);border-color:var(--border);box-shadow:var(--shadow)}
 .today-week-day{font-size:var(--fs-3xs);line-height:16px;color:var(--text-2)}
 .today-week-num{font-size:var(--fs-sm);line-height:20px;font-weight:500;color:var(--text)}
-/* Today wears the brushed ring, which is drawn larger than the day it circles. */
-.today-week li.on .today-week-day,.today-week li.on .today-week-num{color:var(--accent-text)}
-.today-week-ring{position:absolute;left:-8px;top:-8px;width:60px;height:66px;pointer-events:none}
+.today-week-link.shown .today-week-day,.today-week-link.shown .today-week-num{color:var(--accent-text)}
+.today-week-ring{position:absolute;left:-8px;top:-8px;width:60px;height:66px;pointer-events:none;opacity:0;transition:opacity var(--duration-fast) var(--ease-standard)}
+.today-week-link:hover .today-week-ring{opacity:.35}
+.today-week-link.shown .today-week-ring{opacity:1}
+/* Today, when another day is shown, keeps a dot under its number. */
+.today-week li.on .today-week-link:not(.shown)::after{content:'';position:absolute;left:50%;bottom:0;width:4px;height:4px;margin-left:-2px;border-radius:50%;background:var(--accent-text)}
 .today-body{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:40px;min-height:74px;padding-top:2px}
 /* Four rows show, and a fifth peeks under the fade, so a longer list reads as one that scrolls. The 4px padding keeps a row's
    focus ring and shadow from being cut off. FADE and PAD in Today.tsx follow these. */
@@ -1155,7 +1160,7 @@ form[aria-label="Chat models"]{display:grid;gap:16px}
   .act-foot{padding-top:6px}
 }
 .home-sec-head{display:flex;align-items:center;justify-content:space-between;gap:16px}
-.home-sec-h{margin:0;font-weight:600;font-size:var(--fs-sm);line-height:20px;color:var(--text)}
+.home-sec-h{margin:0;font-family:var(--font-display);font-weight:500;font-size:var(--fs-section);line-height:32px;color:var(--text)}
 .home-all{font-size:var(--fs-3xs);line-height:16px;color:var(--accent-text);text-decoration:none}
 .home-all:hover{text-decoration:underline}
 .home-recent-grid{list-style:none;margin:0;padding:12px 0 0;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:24px 40px}
@@ -1172,7 +1177,7 @@ form[aria-label="Chat models"]{display:grid;gap:16px}
 .home-tile-body{display:flex;flex-direction:column;gap:2px;padding:14px 0 16px}
 .home-tile-head{display:flex;align-items:flex-start;justify-content:space-between;gap:8px}
 .home-tile-head .status-icon{flex:none;margin-top:2px}
-.home-tile-name{font-size:var(--fs-heading);line-height:22px;font-weight:600;color:var(--text);overflow-wrap:anywhere}
+.home-tile-name{font-size:var(--fs-sm);line-height:20px;font-weight:600;color:var(--text);overflow-wrap:anywhere}
 .home-tile-meta{font-size:var(--fs-3xs);line-height:16px;text-transform:uppercase;color:var(--text-2)}
 .home-tile-note{font-size:var(--fs-xs);line-height:18px;color:var(--text-2);overflow-wrap:anywhere}
 @media (max-width:1100px){
@@ -1196,8 +1201,8 @@ form[aria-label="Chat models"]{display:grid;gap:16px}
   .today-detail{padding-left:16px}
   /* The top bar names the page; a new chat's mark steps back. */
   .chat-empty{gap:24px}
-  .chat-mark{height:72px}
-  .chat-mark .hub-mark{width:64px;height:64px}
+  .chat-mark{height:48px}
+  .chat-mark .brand-mark{height:48px}
   .chat-empty .chat-dock{gap:24px}
 }
 @media (max-width:480px){.home-recent-grid{grid-template-columns:minmax(0,1fr)}}

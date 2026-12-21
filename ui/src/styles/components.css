@@ -5,28 +5,40 @@
 .side{position:sticky;top:0;z-index:6;height:100vh;padding:16px 12px;border-right:1px solid var(--border);background:color-mix(in srgb,var(--chrome) 75%,transparent);display:flex;flex-direction:column;gap:2px}
 /* The product's mark and name, on the sign-in page. */
 .brand{display:flex;align-items:center;gap:10px;padding:6px 10px 18px}
-.brand-mark{width:30px;height:30px;flex:none;display:block}
+.brand-mark{height:30px;width:auto;flex:none;display:block}
 /* The animated Hub mark draws past its box: its canvas is the design's 200-unit square around a 136-unit ring, centered on the box. */
 .hub-mark{position:relative;display:block;flex:none}
 .hub-mark canvas{position:absolute;top:50%;left:50%;width:calc(100% * 200 / 136);aspect-ratio:1;transform:translate(-50%,-50%);display:block;pointer-events:none}
+/* The waveform ring: two wavy rings, one inside the other, placed in a 60 by 66 box as the design places them, and sized by
+   the mark's class. Home draws it round today; in the chat it is the agent's mark. Its color follows the theme. The current
+   that runs round it while the agent works is a second copy of the rings, in dashes; motion.css moves it. */
+.wave-mark{position:relative;display:block;flex:none;aspect-ratio:60/66}
+.wave-ring{position:absolute;display:block}
+.wave-ring svg{display:block;width:100%;height:100%;overflow:visible}
+.wave-ring path{stroke:var(--accent-text)}
+.wave-outer{left:3.331%;top:3.786%;width:90.315%;height:92.405%}
+.wave-inner{left:11.302%;top:9.468%;width:77.943%;height:79.063%}
+.wave-mark[data-state="idle"]{opacity:.6}
+.wave-current{position:absolute;inset:0;display:none}
 .brand-logo{height:30px;width:auto;max-width:140px;object-fit:contain;flex:none;display:block}
 .brand-logo-dark{display:none}
-/* The light and dark copies of the ring mark or an install's logo: only the current theme's is shown. */
+/* The light and dark copies of the mark or an install's logo: only the current theme's is shown. */
 @media (prefers-color-scheme:dark){:root:not([data-theme="light"]) .brand-logo-light{display:none}:root:not([data-theme="light"]) .brand-logo-dark{display:block}}
 :root[data-theme="dark"] .brand-logo-light{display:none}
 :root[data-theme="dark"] .brand-logo-dark{display:block}
 .brand-name{font-weight:600;font-size:var(--fs-md)}
-/* The header: the ring and the product's short name, or the install's logo, then the collapse toggle. */
+/* The mark sits over the nav's icons, so neither moves when the sidebar folds to the rail.
+   The header: the mark and the product's short name, or the install's logo, then the collapse toggle. */
 .side-head{display:flex;align-items:center;gap:10px;padding:4px 0;margin-bottom:12px}
-.side-brand{display:flex;align-items:center;gap:8px;flex:1;min-width:0;overflow:hidden;border-radius:var(--radius-md);color:inherit;text-decoration:none}
+.side-brand{display:flex;align-items:center;gap:8px;padding-left:8px;flex:1;min-width:0;overflow:hidden;border-radius:var(--radius-md);color:inherit;text-decoration:none}
 .side-brand:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
-.side-brand-mark{width:32px;height:32px;flex:none}
+.side-brand-mark{width:24px;height:20px;object-fit:contain;flex:none}
 .side-brand-logo{height:28px;width:auto;max-width:160px;object-fit:contain;object-position:left center;flex:none}
 .side-brand-name{font-size:var(--fs-sm);font-weight:500;color:var(--text);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 /* The person at the foot: avatar, name and detail, and a "more" mark; the account menu opens upward. */
 .side-foot{margin-top:auto;padding-top:8px;flex:none}
 .side-foot .user-menu{width:100%}
-.side-account{display:flex;align-items:center;gap:10px;width:100%;min-width:0;height:38px;padding:0;border:none;border-radius:var(--radius-lg);background:none;color:inherit;font:inherit;text-align:left;cursor:pointer}
+.side-account{display:flex;align-items:center;gap:10px;width:100%;min-width:0;height:38px;padding:0 0 0 4px;border:none;border-radius:var(--radius-lg);background:none;color:inherit;font:inherit;text-align:left;cursor:pointer}
 .side-account:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 .side-avatar{width:32px;height:32px;flex:none;border-radius:50%}
 .side-who{display:flex;flex-direction:column;flex:1;min-width:0}
@@ -84,19 +96,21 @@
 @media (hover:none){.side-chat .side-chat-delete{opacity:1}.side-chat a{padding-right:30px}}
 .nav.nav-foot a{width:36px;height:36px;padding:8px;border-radius:var(--radius-lg)}
 .nav-sec{font-size:var(--fs-2xs);font-family:var(--font-meta);font-weight:400;text-transform:uppercase;letter-spacing:.06em;color:var(--text-3);padding:16px 12px 6px}
-/* The icon rail: 36px items in a 64px column, the avatar above the toggle. Wide screens only: on phones the sidebar is a drawer, always labeled. */
+/* The icon rail: 36px items in a 64px column. The mark stays where it was; pointing at it, or moving focus to it, turns it into the button that opens the sidebar. Wide screens only: on phones the sidebar is a drawer, always labeled. */
 @media (min-width:761px){
 .app.collapsed{grid-template-columns:64px minmax(0,1fr)}
-.app.collapsed .side{padding:20px 14px;align-items:center;gap:6px}
+.app.collapsed .side{padding:16px 13px 16px 14px;align-items:center}
 .app.collapsed :is(.side-who,.side-more,.side-brand-name,.nav .lbl,.side-keys){display:none}
-.app.collapsed .side-head{flex-direction:column;gap:6px;padding:0;margin-bottom:0}
-.app.collapsed .side-account{justify-content:center;width:32px}
-.app.collapsed .side-brand{flex:none}
+.app.collapsed .side-head{position:relative;justify-content:center;width:36px;height:36px;padding:0}
+.app.collapsed .side-account{justify-content:center;width:32px;padding:0}
+.app.collapsed .side-brand{flex:none;max-width:36px;padding:0;transition:opacity var(--duration-fast) var(--ease-standard)}
 .app.collapsed .side-foot .menu{width:auto;min-width:220px}
-.app.collapsed .collapse-btn{margin:0;width:36px;height:36px}
-.app.collapsed .nav{align-items:center;gap:6px}
+.app.collapsed .collapse-btn{position:absolute;inset:0;margin:0;width:36px;height:36px;opacity:0}
+.app.collapsed .side-head:hover .collapse-btn,.app.collapsed .collapse-btn:focus-visible{opacity:1}
+.app.collapsed .side-head:hover .side-brand,.app.collapsed .side-head:has(.collapse-btn:focus-visible) .side-brand{opacity:0}
+.app.collapsed .nav{align-items:center}
 .app.collapsed .nav :is(a,.side-item){justify-content:center;width:36px;height:36px;padding:0}
-.app.collapsed .side-divider{width:24px;margin:0}
+.app.collapsed .side-divider{width:24px;margin-inline:auto}
 .app.collapsed .side-chats{display:none}
 .app.collapsed .side-foot{padding-top:0}
 }
