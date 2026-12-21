@@ -9,7 +9,7 @@ Home is the page you land on. It is made of blocks on a grid. Everyone starts wi
 
 ## Arrange Home
 
-Select the **Customize** button at the top right of Home. Then:
+Select the **Customize** button at the bottom right corner of the window on Home. Then:
 
 - **Move a block** by dragging it. The other blocks make room as you go, and a dashed outline shows where it lands.
 - **Resize a block** by pulling its right edge, its bottom edge or its bottom-right corner.

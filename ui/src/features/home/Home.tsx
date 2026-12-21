@@ -186,35 +186,33 @@ export function Home() {
         />
       )}
       {!editing && <ChatSetup />}
-      {(tabs || !stacked) && (
-        <div className={`home-top${tabs ? '' : ' float'}`}>
-          {tabs && (
-            <PageTabs
-              pages={pages}
-              current={pageId}
-              editing={editing}
-              hrefOf={hrefOf}
-              onOpen={open}
-              onRename={(name) => typed(`${pageId}:name`, (all) => all.map((p) => (p.id === pageId ? { ...p, name } : p)))}
-              onRemove={() => {
-                setSetting(undefined)
-                commit((all) => all.filter((p) => p.id !== pageId))
-              }}
-              onAdd={() => {
-                const next = withPage(pages)
-                if (!next) return
-                commit(() => next.pages)
-                open(next.id)
-              }}
-            />
-          )}
-          {/* Not when the layout could not be read: saving would replace one the person may have. */}
-          {!editing && !stacked && !home.isError && (
-            <button type="button" className="icon-btn home-customize" aria-label="Customize" title="Customize Home" onClick={() => setDraft({ steps: [saved], at: 0 })}>
-              <LayoutDashboard size={16} aria-hidden="true" />
-            </button>
-          )}
+      {tabs && (
+        <div className="home-top">
+          <PageTabs
+            pages={pages}
+            current={pageId}
+            editing={editing}
+            hrefOf={hrefOf}
+            onOpen={open}
+            onRename={(name) => typed(`${pageId}:name`, (all) => all.map((p) => (p.id === pageId ? { ...p, name } : p)))}
+            onRemove={() => {
+              setSetting(undefined)
+              commit((all) => all.filter((p) => p.id !== pageId))
+            }}
+            onAdd={() => {
+              const next = withPage(pages)
+              if (!next) return
+              commit(() => next.pages)
+              open(next.id)
+            }}
+          />
         </div>
+      )}
+      {/* Customize keeps one place whatever the page holds: the window's bottom right corner. Not when the layout could not be read: saving would replace one the person may have. */}
+      {!editing && !stacked && !home.isError && (
+        <button type="button" className="icon-btn home-customize" aria-label="Customize" title="Customize Home" onClick={() => setDraft({ steps: [saved], at: 0 })}>
+          <LayoutDashboard size={18} aria-hidden="true" />
+        </button>
       )}
       <Grid
         blocks={blocks}
