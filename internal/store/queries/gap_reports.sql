@@ -48,6 +48,9 @@ ORDER BY created_at, id LIMIT $4;
 -- name: SetGapReportIssue :execrows
 UPDATE gap_reports SET issue_number = $1, issue_url = $2, issue_error = '' WHERE id = $3 AND issue_number = 0;
 
+-- name: SetGapReportIssueTrying :exec
+UPDATE gap_reports SET issue_tried_at = $1 WHERE id = $2 AND issue_number = 0;
+
 -- name: SetGapReportIssueError :exec
 UPDATE gap_reports SET issue_error = $1, issue_tried_at = $2 WHERE id = $3;
 
@@ -61,3 +64,9 @@ UPDATE gap_reports SET slack_posted_at = $1, slack_error = '' WHERE id = $2 AND 
 
 -- name: SetGapReportAnnounceError :exec
 UPDATE gap_reports SET slack_error = $1, slack_tried_at = $2 WHERE id = $3;
+
+-- name: DeleteWaitingGapFiles :exec
+DELETE FROM gap_report_files WHERE owner = $1 AND report_id IS NULL;
+
+-- name: DeleteGapReportsByReporter :execrows
+DELETE FROM gap_reports WHERE reporter = $1;

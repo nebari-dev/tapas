@@ -30,6 +30,8 @@ type GapReport struct {
 	IssueError  string
 	// SlackError is the last failure to announce it in Slack.
 	SlackError string
+	// IssueTriedAt is when filing it was last tried; zero when never.
+	IssueTriedAt time.Time
 }
 
 // gapReportKind names a report in the audit log.
@@ -151,8 +153,16 @@ func gapReportOf(r sqlcgen.GapReport) (GapReport, error) {
 	}
 	return GapReport{
 		ID: r.ID, Reporter: r.Reporter, Kind: r.Kind, Title: r.Title, Details: details, CreatedAt: r.CreatedAt.Time(),
-		Repository: r.IssueRepository, IssueNumber: r.IssueNumber, IssueURL: r.IssueUrl, IssueError: r.IssueError, SlackError: r.SlackError,
+		Repository: r.IssueRepository, IssueNumber: r.IssueNumber, IssueURL: r.IssueUrl, IssueError: r.IssueError, SlackError: r.SlackError, IssueTriedAt: triedAt(r.IssueTriedAt),
 	}, nil
+}
+
+// triedAt is t as a time, zero when NULL.
+func triedAt(t dbtime.NullTime) time.Time {
+	if !t.Valid {
+		return time.Time{}
+	}
+	return t.Time.Time()
 }
 
 // ToFile lists at most limit reports for repository created at or after
@@ -237,6 +247,14 @@ func (g *GapReports) Announced(ctx context.Context, id string, at time.Time) err
 func (g *GapReports) AnnounceFailed(ctx context.Context, id, why string, at time.Time) error {
 	return g.s.inTx(ctx, func(q *sqlcgen.Queries) error {
 		return q.SetGapReportAnnounceError(ctx, sqlcgen.SetGapReportAnnounceErrorParams{SlackError: why, SlackTriedAt: nullTime(at), ID: id})
+	})
+}
+
+// IssueTrying records that filing report id is tried at at, before
+// GitHub is called, so a try whose outcome is lost is known. Not audited.
+func (g *GapReports) IssueTrying(ctx context.Context, id string, at time.Time) error {
+	return g.s.inTx(ctx, func(q *sqlcgen.Queries) error {
+		return q.SetGapReportIssueTrying(ctx, sqlcgen.SetGapReportIssueTryingParams{IssueTriedAt: nullTime(at), ID: id})
 	})
 }
 
@@ -347,4 +365,24 @@ func (g *GapReports) AuditRead(ctx context.Context, actor model.Actor, r GapRepo
 	return g.s.mutate(ctx, actor, func(*sqlcgen.Queries) (effect, error) {
 		return effect{audit: &auditRow{action: "gap_report.read", kind: gapReportKind, id: r.ID, owner: r.Reporter, detail: detail}}, nil
 	})
+}
+
+// DeleteFor deletes every report of reporter (their account is being
+// removed), with what is attached to them and the screenshots they
+// uploaded for a report not sent, and returns how many. Issues
+// filed on GitHub stay there. It is audited as gap_report.delete_all.
+func (g *GapReports) DeleteFor(ctx context.Context, actor model.Actor, reporter string) (int64, error) {
+	var n int64
+	err := g.s.mutate(ctx, actor, func(q *sqlcgen.Queries) (effect, error) {
+		// Screenshots uploaded for a report never sent go too.
+		if err := q.DeleteWaitingGapFiles(ctx, reporter); err != nil {
+			return effect{}, err
+		}
+		var err error
+		if n, err = q.DeleteGapReportsByReporter(ctx, reporter); err != nil {
+			return effect{}, err
+		}
+		return effect{audit: &auditRow{action: "gap_report.delete_all", kind: gapReportKind, owner: reporter, detail: map[string]int64{"count": n}}}, nil
+	})
+	return n, err
 }
