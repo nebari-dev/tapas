@@ -26,8 +26,10 @@ function updateText(u: GapUpdate): string {
 function Updates({ updates }: { updates: GapUpdate[] }) {
   if (updates.length === 0) return null
   return (
-    <section className="section" aria-labelledby="gap-updates-h">
-      <h2 id="gap-updates-h">Updates</h2>
+    <section className="section gap-updates" aria-labelledby="gap-updates-h">
+      <div className="section-head">
+        <h2 id="gap-updates-h">Updates</h2>
+      </div>
       <Card className="pad">
         <ol className="gap-msgs">
           {updates.map((u, i) => (
