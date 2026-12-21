@@ -1414,3 +1414,5 @@ form[aria-label="Chat models"]{display:grid;gap:16px}
 /* An approval card keeps its border on a quiet page: it is the one thing there that asks for a decision. */
 .quiet .rq{border:1px solid var(--border);background:var(--surface)}
 .quiet .rq.decided{border-color:var(--border-subtle)}
+/* The not-found page: its text starts at the card's padding, like the bar below it. */
+.not-found>p{margin-top:0}

@@ -7,7 +7,7 @@ export function NotFound() {
   return (
     <>
       <h1>Page not found</h1>
-      <Card className="pad section">
+      <Card className="pad section not-found">
         <p>There is no page at this address. The link may be mistyped, or the page may have moved.</p>
         <div className="bar">
           <Link to="/" className="btn primary">
