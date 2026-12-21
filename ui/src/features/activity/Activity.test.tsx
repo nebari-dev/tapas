@@ -1,10 +1,17 @@
 import { screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { location, mockApi, renderApp } from '../../test/api'
 import { me, plan } from '../../test/fixtures'
 
 const hoursAgo = (h: number) => new Date(Date.now() - h * 3_600_000).toISOString()
+
+// Local noon, so a few hours ago is still Today wherever and whenever the tests run.
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['Date'] })
+  vi.setSystemTime(new Date(2026, 11, 16, 12))
+})
+afterEach(() => vi.useRealTimers())
 
 function api(pending: unknown[] = [], more: Record<string, unknown> = {}) {
   mockApi({
