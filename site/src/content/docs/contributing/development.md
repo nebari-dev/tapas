@@ -19,6 +19,7 @@ Run it locally (kubeconfig `.dev/kubeconfig`; needs docker with Compose v2, kube
     make reload      # after a Go or UI change: rebuild the Tapas image and roll the release
     make e2e-quick   # up, then the core end-to-end suites (no Keycloak)
     make e2e-full    # every suite, with the dev Keycloak (also: make e2e)
+    make e2e-editing # up, then a chat agent changing another person's app in a draft by the API guide
     make down        # delete the cluster and its volumes
 
 The cluster is single-node k3s in Docker Compose (`deploy/compose/compose.yaml`
@@ -60,7 +61,9 @@ points the cluster's DNS for `github.com` at Gitea, so the Git and preview
 suites run on ordinary `https://github.com/<owner>/<repo>` addresses without
 leaving the cluster (`scripts/test/e2e-git-up.sh`); without it they are skipped.
 `JAVO_E2E_GITHUB=1` adds one live test against the real github.com, for a
-cluster without `JAVO_E2E_GIT`. `JAVO_CLUSTER=kind` runs every target on a kind
+cluster without `JAVO_E2E_GIT`. `JAVO_E2E_EDITING=1` runs the editing test,
+which turns editing on with apps on subdomains (`deploy/dev/editing.yaml`) and
+puts path mode back after it, so it runs alone. `JAVO_CLUSTER=kind` runs every target on a kind
 cluster instead (images loaded with `kind load`, Keycloak always on).
 
 Each checkout gets its own cluster and host ports, so git worktrees run side

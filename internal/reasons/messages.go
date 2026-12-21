@@ -145,6 +145,7 @@ const (
 	MsgEditingTooLarge            MessageCode = "EditingTooLarge"
 	MsgEditingEmpty               MessageCode = "EditingEmpty"
 	MsgEditingNoHomeAccess        MessageCode = "EditingNoHomeAccess"
+	MsgEditingHomeStarting        MessageCode = "EditingHomeStarting"
 	MsgDraftNotFound              MessageCode = "DraftNotFound"
 	MsgDraftMoved                 MessageCode = "DraftMoved"
 	MsgDraftConflicts             MessageCode = "DraftConflicts" // args: whose draft, the files
@@ -734,6 +735,7 @@ var messages = map[MessageCode]string{
 	MsgEditingTooLarge:            "The app's folder is too large for Tapas to keep: at most 10 MB a file, 100 MB and 5000 files in all. Move data out of it first.",
 	MsgEditingEmpty:               "The app's folder holds no files to keep.",
 	MsgEditingNoHomeAccess:        "Your home folder cannot be read right now. Try again in a moment.",
+	MsgEditingHomeStarting:        "Your home folder is still opening, so the app's files could not be copied yet. Nothing changed. Try again in a minute.",
 	MsgDraftNotFound:              "No such draft of this app.",
 	MsgDraftMoved:                 "The draft has changed since you looked at it. Look at it again, then publish.",
 	MsgDraftConflicts:             "%s and the live app both changed %s since the draft began, so publishing it would undo one of the two. Ask the draft's author to bring it up to date first: their chat will ask them which to keep.",

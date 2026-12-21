@@ -20,7 +20,8 @@ import (
 type AppDraftView struct {
 	Name   string `json:"name"`
 	Author Owner  `json:"author"`
-	// Title is the first line of the draft's latest change.
+	// Title is the first line of the draft's latest change of its own (a
+	// merge that brought it up to date is skipped).
 	Title string `json:"title"`
 	Head  string `json:"head" doc:"The draft's latest commit"`
 	// Number is the draft's number in the app, which its preview keeps.
@@ -113,7 +114,10 @@ func (s *sharing) drafts(ctx context.Context, app *model.App) ([]AppDraftView, e
 			v.Conflicts = conflicts
 		}
 		if c, err := r.Commit(d.Head); err == nil {
-			v.Title, v.UpdatedAt = firstLine(c.Message), c.When
+			v.UpdatedAt = c.When
+		}
+		if c, err := r.Change(d.Head); err == nil {
+			v.Title = firstLine(c.Message)
 		}
 		for i := range kids {
 			if k := &kids[i]; k.PullNumber == d.Number && k.DeletedAt.IsZero() {

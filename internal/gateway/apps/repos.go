@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"path"
 	"strings"
+	"time"
 
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/go-git/go-git/v5/plumbing"
@@ -16,6 +17,7 @@ import (
 	"github.com/nebari-dev/javo/internal/gateway/authn"
 	"github.com/nebari-dev/javo/internal/gateway/envvars"
 	"github.com/nebari-dev/javo/internal/gateway/problem"
+	"github.com/nebari-dev/javo/internal/gateway/storage"
 	"github.com/nebari-dev/javo/internal/model"
 	"github.com/nebari-dev/javo/internal/reasons"
 	"github.com/nebari-dev/javo/internal/repo"
@@ -24,6 +26,10 @@ import (
 
 // firstVersion is the message of the version made from the home folder.
 const firstVersion = "First version"
+
+// homeWait is how long making an app editable waits for its owner's home
+// to open, as a home listing does (storage.HomeStartWait).
+var homeWait = storage.HomeStartWait
 
 // loadRepo is the app's repository as Tapas keeps it.
 func loadRepo(ctx context.Context, db *store.Store, appID string) (*repo.Repo, error) {
@@ -129,15 +135,21 @@ func (s *Workspaces) makeEditable(ctx context.Context, in *nameInput) (*workspac
 	// A first try that saved the repository but not the app has its
 	// version already.
 	if _, err := r.Head(repo.Live); errors.Is(err, repo.ErrNoBranch) {
-		home := files.HomeFS(files.WithNamespace(ctx, app.Namespace), s.homes, app.Owner, folder)
+		hctx := files.WithNamespace(ctx, app.Namespace)
+		if err := s.homeOpen(hctx, app.Owner, folder); err != nil {
+			return nil, err
+		}
 		by := repo.Signature{Person: u.ID, Name: displayNameOf(u), When: s.now()}
-		commit, err := r.Import(home, by, firstVersion)
+		commit, err := r.Import(files.HomeFS(hctx, s.homes, app.Owner, folder), by, firstVersion)
 		switch {
 		case errors.Is(err, repo.ErrTooLarge), errors.Is(err, files.ErrFolderTooLarge):
 			return nil, problem.FieldError("file", reasons.MsgEditingTooLarge)
 		case errors.Is(err, repo.ErrEmpty):
 			return nil, problem.FieldError("file", reasons.MsgEditingEmpty)
+		case errors.Is(err, files.ErrHomeStarting):
+			return nil, homeStillStarting()
 		case err != nil:
+			slog.Warn("make editable: read the home", "app", app.ID, "err", err)
 			return nil, problem.New(http.StatusServiceUnavailable, reasons.Msg(reasons.MsgEditingNoHomeAccess))
 		}
 		version := &model.AppVersion{Commit: commit, Kind: model.VersionImport, By: u.ID, Title: firstVersion}
@@ -157,6 +169,31 @@ func (s *Workspaces) makeEditable(ctx context.Context, in *nameInput) (*workspac
 		return nil, err
 	}
 	return s.output(ctx, saved)
+}
+
+// homeOpen waits, for at most homeWait, until owner's home answers for
+// folder: asking starts its file pod when none runs, so an app made
+// editable soon after it started does not fail on a home that is still
+// opening. Any answer but "starting" is left to the copy that follows.
+func (s *Workspaces) homeOpen(ctx context.Context, owner, folder string) error {
+	deadline := time.After(homeWait)
+	for {
+		if _, err := s.homes.List(ctx, owner, folder); !errors.Is(err, files.ErrHomeStarting) {
+			return nil
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-deadline:
+			return homeStillStarting()
+		case <-time.After(storage.HomeStartRetry):
+		}
+	}
+}
+
+// homeStillStarting is the answer when the owner's home did not open in time.
+func homeStillStarting() error {
+	return problem.New(http.StatusServiceUnavailable, reasons.Msg(reasons.MsgEditingHomeStarting)).WithHeader("Retry-After", "30")
 }
 
 // displayNameOf is the name a commit shows for p.

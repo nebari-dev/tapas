@@ -387,3 +387,22 @@ func (r *Repo) Commit(hash string) (CommitInfo, error) {
 	}
 	return info, nil
 }
+
+// Change is the newest commit from hash, along first parents, that is not a
+// merge: what a draft last changed itself, where hash may be a merge that
+// only brought the draft up to date with the live version. A history of
+// merges only answers hash itself.
+func (r *Repo) Change(hash string) (CommitInfo, error) {
+	c, err := object.GetCommit(r.st, plumbing.NewHash(hash))
+	if err != nil {
+		return CommitInfo{}, err
+	}
+	for cur := c; ; {
+		if cur.NumParents() < 2 {
+			return r.Commit(cur.Hash.String())
+		}
+		if cur, err = cur.Parent(0); err != nil {
+			return r.Commit(hash)
+		}
+	}
+}

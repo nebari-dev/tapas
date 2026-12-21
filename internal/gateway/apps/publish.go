@@ -200,7 +200,7 @@ func draftAt(r *repo.Repo, author, draft, head string) (branch, title string, er
 	if strings.TrimSpace(head) != cur {
 		return "", "", problem.New(http.StatusConflict, reasons.Msg(reasons.MsgDraftMoved))
 	}
-	c, err := r.Commit(cur)
+	c, err := r.Change(cur)
 	if err != nil {
 		return "", "", problem.Internal("read the draft", err)
 	}

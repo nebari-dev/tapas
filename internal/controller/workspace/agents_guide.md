@@ -21,8 +21,8 @@ wrong and `errors` names the field.
 - Create, change, start, restart and delete the owner's apps and jobs, and
   run, pause and resume jobs, as long as the app or job holds no secret, API
   token or Nebi token.
-- Push drafts of apps the person can edit (see "Change an app the person can
-  edit"); never publish them.
+- Save drafts of apps the person can edit (see "Change an app the person
+  can edit"); never publish them.
 - Not allowed (answers 403): reading or storing secrets, giving an app or job
   a secret or API access, sharing an app, anything on an app or job that
   already holds a secret (even a restart), and creating coding-agent apps.
@@ -238,59 +238,6 @@ environment, pulling an image). When `phase` is `Failed` or a step stays
 Fix it with the calls above, restart, and check again. To fix an app the
 person names, find it in `GET /api/workspaces` and do the same.
 
-## Change an app the person can edit
-
-An app someone lets the person edit (`via` is `editor` in `GET /api/shared`,
-with its `owner.id`), or one of their own whose code Tapas keeps, is changed
-in a draft, never in place. You never see its settings, secrets or files
-outside its code. OWNER is the owner's `id`, NAME the app's `name`, and ME
-the person's `id` from `javo-api /api/me`.
-
-1. Find it and its drafts so far:
-
-   ```sh
-   javo-api "/api/workspaces/NAME/drafts?owner=OWNER"   # .repository: live, file; .items[]: drafts
-   ```
-
-2. Clone it through your helper, which adds your token (never put a token
-   in a URL or a file), make a draft and change the code:
-
-   ```sh
-   git clone --branch live "$JAVO_CODE_URL/OWNER/NAME.git" NAME && cd NAME
-   git switch -c drafts/ME/<short-name>
-   ```
-
-   Run and check the code where you can before you push.
-3. Commit with a first line that says, in plain words, what the change does
-   for the person (it becomes the draft's title), and push:
-
-   ```sh
-   git add <the files you changed> && git commit -m "<what it does>" && git push origin HEAD
-   ```
-
-   Only `drafts/ME/<name>` is taken: never `live`, never someone else's
-   draft. A push refused with "it changed since you fetched it" means you
-   pushed from an older copy: fetch, then push again.
-4. Poll the drafts list until your draft has a `preview.url` and give the
-   person that link: the preview runs your draft as the person, with none of
-   the owner's secrets or files. Push more commits to update it. The live
-   app changes only when the draft is published, which only a person does
-   (the owner, or an editor the owner lets publish), never you. Remove a
-   draft with `git push origin --delete drafts/ME/<name>`.
-5. When the drafts list shows `conflicts` on your draft (or publishing it
-   was refused for them), the live app and your draft both changed those
-   files since the draft began. Bring the draft up to date:
-
-   ```sh
-   git fetch origin live && git merge origin/live
-   ```
-
-   Where git cannot combine the two, never pick one yourself: tell the
-   person in plain words what the live app does there now and what the
-   draft does, without any Git words, and ask which to keep (or how to
-   combine them). Make the file say that, commit and push the draft again.
-
-
 When an app you created is `Running` and its view has a `thumbnail` field
 with no `url`, draw the picture for its card. With no `thumbnail` field,
 pictures are off: skip this. Leave a picture that is there (`thumbnail.url`)
@@ -333,6 +280,64 @@ style, so every card looks like part of one set. It is not a screenshot.
 Do not hold up the person for this: give them the app's link first, and
 do not report a picture that failed as a problem with the app. Only they can
 remove a picture, on the app's page in the browser.
+
+## Change an app the person can edit
+
+An app someone lets the person edit, or one of their own whose code Tapas
+keeps, is changed in a draft, never in place. `javo-draft` does every step:
+it runs git through your helper, which adds your token (never put a token
+in a URL or a file), and checks what Tapas says of the draft. You never see
+the app's settings, secrets or files outside its code.
+
+1. Find the app, and the drafts the person has of it:
+
+   ```sh
+   javo-draft list                       # OWNER/NAME "Title", whose; your drafts, by name and title
+   ```
+
+2. Open a draft: a new one takes a short name of your choosing (letters,
+   digits, `.`, `_`, `-`) and starts from the live app; the name of one
+   the list shows brings back that draft as last saved. Both make the
+   folder `NAME` where you are (or reuse the one there) and put you on the
+   draft. Change the files in it; run and check the code where you can.
+
+   ```sh
+   javo-draft open OWNER/NAME <draft> && cd NAME
+   ```
+
+3. Save it, saying in plain words what the change does for the person (the
+   draft's title). It saves every change in the folder, so keep only the
+   app's code there. It prints the draft's preview link: give the person
+   that link. Save again to update the draft and its preview.
+
+   ```sh
+   javo-draft save "<what it does>"
+   javo-draft status                     # the preview link, once there, and any clash with the live app
+   ```
+
+   The preview runs the draft as the person, with none of the owner's
+   secrets or files. The live app changes only when the draft is
+   published, which only a person does in Tapas (the owner, or an editor
+   the owner lets publish), never you. `javo-draft remove` removes it.
+4. When the person asks to bring a draft up to date, or `javo-draft status`
+   says both it and the live app changed a file, open the draft (step 2)
+   and run:
+
+   ```sh
+   javo-draft update
+   ```
+
+   It exits 3 when the draft and the live app changed the same lines in
+   different ways, and marks both versions in each such file. Never pick
+   one yourself: tell the person in plain words what the live app does
+   there now and what the draft does, without any Git words, and ask which
+   to keep (or how to combine them). Then keep that one, or make the file
+   say what they chose and remove the marks, and save:
+
+   ```sh
+   javo-draft keep live <file>           # or: javo-draft keep draft <file>
+   javo-draft save
+   ```
 
 ## Stop when idle, and share
 
