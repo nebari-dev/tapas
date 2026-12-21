@@ -19,8 +19,10 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"os"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 
@@ -198,6 +200,29 @@ func (s *Syncer) announce(ctx context.Context) error {
 	}
 	token := strings.TrimSpace(string(b))
 	for _, r := range reports {
+		// A report tried before may have been posted with Slack's answer
+		// lost: read the channel for its message before posting again.
+		if !r.SlackTriedAt.IsZero() {
+			found, err := s.slackPosted(ctx, token, r)
+			if err != nil {
+				log.FromContext(ctx).Error(err, "reading the Slack channel for a gap report", "report", r.ID)
+				if err := s.cfg.Store.GapReports().AnnounceFailed(ctx, r.ID, capped(err.Error()), now); err != nil {
+					return err
+				}
+				continue
+			}
+			if found {
+				if err := s.cfg.Store.GapReports().Announced(ctx, r.ID, now); err != nil {
+					return err
+				}
+				continue
+			}
+		}
+		// Marked tried before Slack is called, so a pass that posts it and
+		// then cannot record that reads the channel next time.
+		if err := s.cfg.Store.GapReports().AnnounceTrying(ctx, r.ID, now); err != nil {
+			return err
+		}
 		err := s.postSlack(ctx, token, s.message(r))
 		if err != nil {
 			log.FromContext(ctx).Error(err, "announcing a gap report", "report", r.ID)
@@ -255,17 +280,87 @@ func (s *Syncer) postSlack(ctx context.Context, token, text string) error {
 	return nil
 }
 
+// slackPosted reports whether the channel holds a message linking r's
+// page in Tapas, among those posted since r was created (at most maxPages
+// pages of 200), with conversations.history. It needs the bot to read the
+// channel (channels:history, or groups:history for a private one); an
+// error says so, and nothing is posted then.
+func (s *Syncer) slackPosted(ctx context.Context, token string, r store.GapReport) (bool, error) {
+	api := s.cfg.Slack.APIURL
+	if api == "" {
+		api = "https://slack.com/api/"
+	}
+	link := s.reportURL(r)
+	cursor := ""
+	for range maxPages {
+		q := url.Values{"channel": {s.cfg.Slack.Channel}, "oldest": {strconv.FormatInt(r.CreatedAt.Add(-time.Minute).Unix(), 10)}, "limit": {"200"}}
+		if cursor != "" {
+			q.Set("cursor", cursor)
+		}
+		var out struct {
+			OK       bool   `json:"ok"`
+			Error    string `json:"error"`
+			Messages []struct {
+				Text string `json:"text"`
+			} `json:"messages"`
+			Meta struct {
+				NextCursor string `json:"next_cursor"`
+			} `json:"response_metadata"`
+		}
+		if err := s.slackGet(ctx, token, strings.TrimSuffix(api, "/")+"/conversations.history?"+q.Encode(), &out); err != nil {
+			return false, fmt.Errorf("reading the Slack channel to check for an earlier message (the bot needs channels:history, or groups:history in a private channel): %w", err)
+		}
+		if !out.OK {
+			return false, fmt.Errorf("reading the Slack channel to check for an earlier message (the bot needs channels:history, or groups:history in a private channel): %s", out.Error)
+		}
+		for _, m := range out.Messages {
+			if strings.Contains(m.Text, "<"+link+"|") || strings.Contains(m.Text, "<"+link+">") {
+				return true, nil
+			}
+		}
+		if cursor = out.Meta.NextCursor; cursor == "" {
+			break
+		}
+	}
+	return false, nil
+}
+
+// slackGet reads a Slack Web API address into out, within RequestTimeout.
+func (s *Syncer) slackGet(ctx context.Context, token, addr string, out any) error {
+	ctx, cancel := context.WithTimeout(ctx, s.cfg.RequestTimeout)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, addr, nil)
+	if err != nil {
+		return fmt.Errorf("gapReports.slack.apiURL: %w", err)
+	}
+	req.Header.Set("Authorization", "Bearer "+token)
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return fmt.Errorf("HTTP %d", resp.StatusCode)
+	}
+	return json.NewDecoder(io.LimitReader(resp.Body, 4<<20)).Decode(out)
+}
+
+// reportURL is report r's page in Tapas.
+func (s *Syncer) reportURL(r store.GapReport) string {
+	return strings.TrimSuffix(s.cfg.PublicURL, "/") + "/reports/" + r.ID
+}
+
 // slackText makes a reporter's text plain in a Slack message: no markup,
 // so no link and no <!channel>.
 var slackText = strings.NewReplacer("&", "&amp;", "<", "&lt;", ">", "&gt;").Replace
 
 // message is a report's Slack text: its kind and title, its issue when
-// filed, and the report in Tapas.
+// filed, and the report, named by the platform's brand.
 func (s *Syncer) message(r store.GapReport) string {
-	report := strings.TrimSuffix(s.cfg.PublicURL, "/") + "/reports/" + r.ID
+	report := s.reportURL(r)
 	title := slackText(r.Title)
 	if r.IssueURL != "" {
-		return fmt.Sprintf("New %s: <%s|%s> (issue #%d). <%s|Open the report in Tapas>", strings.ToLower(kindNames[r.Kind]), r.IssueURL, title, r.IssueNumber, report)
+		return fmt.Sprintf("New %s: <%s|%s> (issue #%d). <%s|Open the report in %s>", strings.ToLower(kindNames[r.Kind]), r.IssueURL, title, r.IssueNumber, report, slackText(s.brand()))
 	}
 	return fmt.Sprintf("New %s: <%s|%s>", strings.ToLower(kindNames[r.Kind]), report, title)
 }

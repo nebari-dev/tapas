@@ -1364,7 +1364,10 @@ func TestLoadChecksGapReportsSlack(t *testing.T) {
 		"no token file":        "    channel: C0123ABCD\n",
 		"relative token file":  "    channel: C0123ABCD\n    botTokenFile: token\n",
 		"a channel with space": "    channel: \"dev team\"\n    botTokenFile: /t\n",
-		"api URL not https":    "    channel: C0123ABCD\n    botTokenFile: /t\n    apiURL: http://slack.example.com/api/\n",
+		// A name cannot be read back to check for an earlier message.
+		"a channel name":    "    channel: product-feedback\n    botTokenFile: /t\n",
+		"a channel # name":  "    channel: \"#product-feedback\"\n    botTokenFile: /t\n",
+		"api URL not https": "    channel: C0123ABCD\n    botTokenFile: /t\n    apiURL: http://slack.example.com/api/\n",
 	} {
 		t.Run(name, func(t *testing.T) {
 			if _, err := load(t, sl(body)); err == nil || !strings.Contains(err.Error(), "gapReports.slack") {

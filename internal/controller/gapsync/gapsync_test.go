@@ -266,11 +266,34 @@ type fakeSlack struct {
 	answer string
 	// hang, when set, never answers.
 	hang bool
+	// lose posts the message and drops the connection before answering.
+	lose bool
+	// history, when set, is the answer to conversations.history instead
+	// of the messages posted.
+	history string
+	// read is the channels conversations.history was asked for.
+	read []string
 }
 
 func newFakeSlack(t *testing.T) *fakeSlack {
 	s := &fakeSlack{}
 	s.srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodGet && r.URL.Path == "/conversations.history" {
+			s.mu.Lock()
+			defer s.mu.Unlock()
+			s.read = append(s.read, r.URL.Query().Get("channel"))
+			w.Header().Set("Content-Type", "application/json")
+			if s.history != "" {
+				io.WriteString(w, s.history)
+				return
+			}
+			msgs := []map[string]string{}
+			for i := len(s.posts) - 1; i >= 0; i-- {
+				msgs = append(msgs, map[string]string{"type": "message", "text": s.posts[i]["text"], "ts": strconv.Itoa(i+1) + ".0"})
+			}
+			_ = json.NewEncoder(w).Encode(map[string]any{"ok": true, "messages": msgs, "has_more": false})
+			return
+		}
 		if r.Method != http.MethodPost || r.URL.Path != "/chat.postMessage" {
 			http.NotFound(w, r)
 			return
@@ -295,6 +318,13 @@ func newFakeSlack(t *testing.T) *fakeSlack {
 		text, _ := in["text"].(string)
 		s.posts = append(s.posts, map[string]string{"channel": channel, "text": text})
 		s.auth = append(s.auth, strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer "))
+		if s.lose {
+			// Posted, but the answer never arrives.
+			if conn, _, err := w.(http.Hijacker).Hijack(); err == nil {
+				conn.Close()
+			}
+			return
+		}
 		io.WriteString(w, `{"ok":true,"channel":"C0123ABCD","ts":"1.2"}`)
 	}))
 	t.Cleanup(s.srv.Close)
@@ -464,5 +494,83 @@ func TestSyncNamesThePlatformByItsBrand(t *testing.T) {
 		if !strings.Contains(body, "### In "+tt.want+"\n") || strings.Contains(body, "Tapas") {
 			t.Errorf("brand %q: body does not name %q, or names Tapas:\n%s", tt.brand, tt.want, body)
 		}
+	}
+}
+
+// Slack posting the message but its answer being lost does not announce
+// the report twice: before trying again the syncer reads the channel and
+// finds its message by the report's link.
+func TestSyncDoesNotAnnounceTwiceWhenSlacksAnswerIsLost(t *testing.T) {
+	f := newFixture(t)
+	sl := f.withSlack(t, false)
+	f.report(t, "r1", store.GapAttachments{})
+	sl.lose = true
+	if err := f.s.Sync(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if r, _ := f.db.GapReports().Get(ctx, "r1"); r.SlackError == "" {
+		t.Fatalf("after the lost answer %+v", r)
+	}
+	sl.mu.Lock()
+	sl.lose = false
+	sl.mu.Unlock()
+	for range 2 {
+		f.now = f.now.Add(10 * time.Minute)
+		if err := f.s.Sync(ctx); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if n := len(sl.posted()); n != 1 {
+		t.Fatalf("posted %d messages, want 1", n)
+	}
+	if r, _ := f.db.GapReports().Get(ctx, "r1"); r.SlackError != "" {
+		t.Fatalf("the report still records a failure: %+v", r)
+	}
+	sl.mu.Lock()
+	defer sl.mu.Unlock()
+	if len(sl.read) == 0 || sl.read[0] != "C0123ABCD" {
+		t.Fatalf("read channels %v", sl.read)
+	}
+}
+
+// When the channel cannot be read to check for an earlier message (the
+// bot lacks the history scope), nothing is posted again: the reason is
+// recorded and the check is tried later.
+func TestSyncDoesNotPostAgainWithoutReadingTheChannel(t *testing.T) {
+	f := newFixture(t)
+	sl := f.withSlack(t, false)
+	f.report(t, "r1", store.GapAttachments{})
+	sl.lose = true
+	if err := f.s.Sync(ctx); err != nil {
+		t.Fatal(err)
+	}
+	sl.mu.Lock()
+	sl.lose = false
+	sl.history = `{"ok":false,"error":"missing_scope"}`
+	sl.mu.Unlock()
+	f.now = f.now.Add(10 * time.Minute)
+	if err := f.s.Sync(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if n := len(sl.posted()); n != 1 {
+		t.Fatalf("posted %d messages, want 1", n)
+	}
+	if r, _ := f.db.GapReports().Get(ctx, "r1"); !strings.Contains(r.SlackError, "missing_scope") || !strings.Contains(r.SlackError, "channels:history") {
+		t.Fatalf("the failure does not say what the bot needs: %q", r.SlackError)
+	}
+}
+
+// The Slack message names the platform by its brand, never Tapas.
+func TestSyncAnnouncesWithTheBrand(t *testing.T) {
+	f := newFixture(t)
+	f.cfg.BrandName = "Acme Hub | Labs"
+	sl := f.withSlack(t, true)
+	f.report(t, "r1", store.GapAttachments{})
+	if err := f.s.Sync(ctx); err != nil {
+		t.Fatal(err)
+	}
+	got := sl.posted()
+	if len(got) != 1 || !strings.Contains(got[0]["text"], "|Open the report in Acme Hub>") || strings.Contains(got[0]["text"], "Tapas") {
+		t.Fatalf("posts %+v", got)
 	}
 }

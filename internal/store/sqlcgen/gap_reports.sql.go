@@ -497,6 +497,20 @@ func (q *Queries) SetGapReportAnnounceError(ctx context.Context, arg SetGapRepor
 	return err
 }
 
+const setGapReportAnnounceTrying = `-- name: SetGapReportAnnounceTrying :exec
+UPDATE gap_reports SET slack_tried_at = $1 WHERE id = $2 AND slack_posted_at IS NULL
+`
+
+type SetGapReportAnnounceTryingParams struct {
+	SlackTriedAt dbtime.NullTime
+	ID           string
+}
+
+func (q *Queries) SetGapReportAnnounceTrying(ctx context.Context, arg SetGapReportAnnounceTryingParams) error {
+	_, err := q.db.ExecContext(ctx, setGapReportAnnounceTrying, arg.SlackTriedAt, arg.ID)
+	return err
+}
+
 const setGapReportAnnounced = `-- name: SetGapReportAnnounced :execrows
 UPDATE gap_reports SET slack_posted_at = $1, slack_error = '' WHERE id = $2 AND slack_posted_at IS NULL
 `

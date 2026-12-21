@@ -49,13 +49,13 @@ The controller looks for new reports every 30 seconds, on the leader only. A rep
 
 ## Announce reports in Slack
 
-Name a channel and the controller posts one message there for each report: its kind, its title (as plain text) and links to its GitHub issue and to the report in Tapas. With a repository set it waits until the issue is filed, so the message links it; without one it posts at once, linking Tapas.
+Name a channel and the controller posts one message there for each report: its kind, its title (as plain text) and links to its GitHub issue and to the report (named by `branding.name`). With a repository set it waits until the issue is filed, so the message links it; without one it posts at once, linking Tapas.
 
 ```yaml
 config:
   gapReports:
     slack:
-      channel: C0123ABCD   # the channel's id, or its name
+      channel: C0123ABCD   # the channel's id, not its name
 ```
 
-The bot token (`xoxb-`) is key `slack-bot-token` of `controller.gapReportsSecret`. The Slack app needs the `chat:write` scope and must be invited to the channel. If your platform already has a Slack app, its bot token can be used here too. As with issues, a message Slack refuses (`not_in_channel`, a bad token) is tried again five minutes later, and only reports from the last seven days are announced. The team can then reach the reporter, whose name and email the report shows them, in Slack.
+The bot token (`xoxb-`) is key `slack-bot-token` of `controller.gapReportsSecret`. The Slack app needs the `chat:write` scope and `channels:history` (`groups:history` for a private channel), and must be invited to the channel. The channel is named by its id (at the foot of the channel's details in Slack): before trying a report again, the controller reads the channel's messages since the report was sent, and a message linking the report means Slack posted it with its answer lost, so it is not posted twice. Without the history scope nothing is posted again; the report records why. If your platform already has a Slack app, its bot token can be used here too. As with issues, a message Slack refuses (`not_in_channel`, a bad token) is tried again five minutes later, and only reports from the last seven days are announced. The team can then reach the reporter, whose name and email the report shows them, in Slack.

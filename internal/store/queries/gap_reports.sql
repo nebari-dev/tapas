@@ -62,6 +62,9 @@ ORDER BY created_at, id LIMIT $4;
 -- name: SetGapReportAnnounced :execrows
 UPDATE gap_reports SET slack_posted_at = $1, slack_error = '' WHERE id = $2 AND slack_posted_at IS NULL;
 
+-- name: SetGapReportAnnounceTrying :exec
+UPDATE gap_reports SET slack_tried_at = $1 WHERE id = $2 AND slack_posted_at IS NULL;
+
 -- name: SetGapReportAnnounceError :exec
 UPDATE gap_reports SET slack_error = $1, slack_tried_at = $2 WHERE id = $3;
 

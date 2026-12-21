@@ -808,11 +808,14 @@ type GapReportsCfg struct {
 
 // GapSlackCfg is where and how reports are announced in Slack.
 type GapSlackCfg struct {
-	// Channel is the channel's id (C...) or name.
+	// Channel is the channel's id (C... or G...), shown at the foot of the
+	// channel's details in Slack; not its name, which the history the
+	// controller reads before posting again does not take.
 	Channel string `json:"channel,omitempty"`
 	// BotTokenFile holds the Slack app's bot token (xoxb-), which may post
-	// in Channel (chat:write, and the app invited there). Required with
-	// Channel; read at each use.
+	// in Channel and read it (chat:write and channels:history, or
+	// groups:history for a private channel, and the app invited there).
+	// Required with Channel; read at each use.
 	BotTokenFile string `json:"botTokenFile,omitempty"`
 	// APIURL is Slack's Web API address, ending in a slash; empty is
 	// https://slack.com/api/.
@@ -831,6 +834,10 @@ type GapGitHubCfg struct {
 	// Labels are put on every issue.
 	Labels []string `json:"labels,omitempty"`
 }
+
+// slackChannelID is a Slack channel's id: C (public) or G (private), then
+// capitals and digits.
+var slackChannelID = regexp.MustCompile(`^[CG][A-Z0-9]{6,20}$`)
 
 // gapRepository is a GitHub repository's owner/name.
 var gapRepository = regexp.MustCompile(`^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})/[A-Za-z0-9._-]{1,100}$`)
@@ -1561,8 +1568,8 @@ func (p Platform) Validate() error {
 		}
 	}
 	if sl := p.GapReports.Slack; sl.Channel != "" {
-		if len(sl.Channel) > 80 || strings.ContainsFunc(sl.Channel, unicode.IsSpace) {
-			bad("gapReports.slack.channel", "%q is not a channel id or name", sl.Channel)
+		if !slackChannelID.MatchString(sl.Channel) {
+			bad("gapReports.slack.channel", "%q is not a channel id (C or G and capitals or digits, shown in the channel's details in Slack): a name cannot be read back to check for an earlier message", sl.Channel)
 		}
 		if !filepath.IsAbs(sl.BotTokenFile) {
 			bad("gapReports.slack.botTokenFile", "required with gapReports.slack.channel: the absolute path of a file holding the Slack app's bot token")

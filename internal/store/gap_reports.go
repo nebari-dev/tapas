@@ -28,8 +28,10 @@ type GapReport struct {
 	IssueNumber int64
 	IssueURL    string
 	IssueError  string
-	// SlackError is the last failure to announce it in Slack.
-	SlackError string
+	// SlackError is the last failure to announce it in Slack, and
+	// SlackTriedAt when announcing it was last tried; zero when never.
+	SlackError   string
+	SlackTriedAt time.Time
 	// IssueTriedAt is when filing it was last tried; zero when never.
 	IssueTriedAt time.Time
 }
@@ -153,7 +155,7 @@ func gapReportOf(r sqlcgen.GapReport) (GapReport, error) {
 	}
 	return GapReport{
 		ID: r.ID, Reporter: r.Reporter, Kind: r.Kind, Title: r.Title, Details: details, CreatedAt: r.CreatedAt.Time(),
-		Repository: r.IssueRepository, IssueNumber: r.IssueNumber, IssueURL: r.IssueUrl, IssueError: r.IssueError, SlackError: r.SlackError, IssueTriedAt: triedAt(r.IssueTriedAt),
+		Repository: r.IssueRepository, IssueNumber: r.IssueNumber, IssueURL: r.IssueUrl, IssueError: r.IssueError, SlackError: r.SlackError, IssueTriedAt: triedAt(r.IssueTriedAt), SlackTriedAt: triedAt(r.SlackTriedAt),
 	}, nil
 }
 
@@ -240,6 +242,15 @@ func (g *GapReports) Announced(ctx context.Context, id string, at time.Time) err
 			return ErrConflict
 		}
 		return nil
+	})
+}
+
+// AnnounceTrying records that announcing report id is tried at at,
+// before Slack is called, so a try whose outcome is lost is known. Not
+// audited.
+func (g *GapReports) AnnounceTrying(ctx context.Context, id string, at time.Time) error {
+	return g.s.inTx(ctx, func(q *sqlcgen.Queries) error {
+		return q.SetGapReportAnnounceTrying(ctx, sqlcgen.SetGapReportAnnounceTryingParams{SlackTriedAt: nullTime(at), ID: id})
 	})
 }
 
