@@ -58,9 +58,13 @@ export function isHtmlPage(path: string): boolean {
   return path.toLowerCase().endsWith('.html')
 }
 
-/** The file viewer's address for one file of the home; page shows an HTML file as a page. */
-export function fileViewUrl(path: string, page = false): string {
-  return `/files/view?path=${encodeURIComponent(path)}${page ? '&show=page' : ''}`
+/**
+ * The file viewer's address for one file of the home. show picks the other
+ * view of a file that has two: an HTML file as a page, a Markdown file as
+ * its source.
+ */
+export function fileViewUrl(path: string, show?: 'page' | 'source'): string {
+  return `/files/view?path=${encodeURIComponent(path)}${show ? `&show=${show}` : ''}`
 }
 
 /**
@@ -69,7 +73,7 @@ export function fileViewUrl(path: string, page = false): string {
  * otherwise as a download); anything else to the file itself.
  */
 export function openFileUrl(path: string): string {
-  return isHtmlPage(path) ? fileViewUrl(path, true) : rawFileUrl(path)
+  return isHtmlPage(path) ? fileViewUrl(path, 'page') : rawFileUrl(path)
 }
 
 /** A file size in words: bytes below 1 KB, else KB, MB and up with one decimal under 10. */

@@ -54,7 +54,7 @@ describe('Environment variables of jobs', () => {
     await userEvent.clear(name)
     await userEvent.type(name, 'PGPASSWORD')
     await userEvent.click(screen.getByRole('button', { name: 'Create job' }))
-    await waitFor(() => expect(location()).toBe('/jobs/print-the-time'))
+    await waitFor(() => expect(location()).toBe('/jobs/print-the-time/runs/run-1'))
     expect(api.calls.find((c) => c.method === 'POST' && c.path === '/api/jobs')?.body).toMatchObject({
       env: [
         { name: 'REGION', value: 'emea' },
@@ -74,7 +74,7 @@ describe('Environment variables of jobs', () => {
     await userEvent.type(screen.getByLabelText('Command'), 'python etl.py')
     await userEvent.type(screen.getByLabelText('Name'), 'Print the time')
     await userEvent.click(screen.getByRole('button', { name: 'Create job' }))
-    await waitFor(() => expect(location()).toBe('/jobs/print-the-time'))
+    await waitFor(() => expect(location()).toBe('/jobs/print-the-time/runs/run-1'))
     expect(api.calls.find((c) => c.method === 'POST' && c.path === '/api/jobs')?.body).not.toHaveProperty('env')
   })
 

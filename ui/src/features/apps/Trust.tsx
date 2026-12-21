@@ -151,28 +151,12 @@ export function TrustBanner({ ws }: { ws: Workspace }) {
       icon={<KindLogo kind={ws.kind} />}
       title={`${agent} acts without asking until ${untilText(until)}`}
       actions={
-        <Button size="sm" variant="danger" disabled={set.isPending} onClick={() => set.mutate(null)}>
+        <Button variant="danger" disabled={set.isPending} onClick={() => set.mutate(null)}>
           Turn off
         </Button>
       }
     >
       {canDo()} {set.isError ? <span className="errmsg block">{problemText(set.error)}</span> : null}
     </Banner>
-  )
-}
-
-/** The line on an agent's card and row in Apps while it acts without asking, with Turn off. */
-export function TrustBadge({ ws }: { ws: Workspace }) {
-  const set = useSetTrust(ws.name)
-  const until = trustedUntil(ws)
-  if (!until) return null
-  return (
-    <span className="trust-badge">
-      <ShieldAlert size={14} aria-hidden="true" />
-      <span className="grow">{`Acts without asking until ${untilText(until)}`}</span>
-      <Button size="sm" disabled={set.isPending} onClick={() => set.mutate(null)}>
-        Turn off
-      </Button>
-    </span>
   )
 }

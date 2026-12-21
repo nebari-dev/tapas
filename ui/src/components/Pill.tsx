@@ -1,4 +1,4 @@
-import { CircleAlert, CircleCheck, CircleDashed, CircleStop, type LucideIcon } from 'lucide-react'
+import { Circle, CircleAlert, CircleCheck, CircleDashed, type LucideIcon } from 'lucide-react'
 
 export type Status = 'running' | 'starting' | 'stopping' | 'pending' | 'failed' | 'stopped'
 
@@ -26,15 +26,19 @@ const ICONS: Record<Status, LucideIcon> = {
   stopping: CircleDashed,
   pending: CircleDashed,
   failed: CircleAlert,
-  stopped: CircleStop,
+  // A hollow ring, not the Stop button's icon: a status is never a button.
+  stopped: Circle,
 }
 
-/** A status as a small coloured icon, named and titled with its word. */
+/** A status as a small colored icon and its word, so it reads as a state and not as a button. */
 export function StatusIcon({ status }: { status: Status }) {
   const Icon = ICONS[status]
   return (
     <span className={`status-icon s-${status}`} role="img" aria-label={LABELS[status]} title={LABELS[status]}>
-      <Icon size={18} aria-hidden="true" />
+      <Icon size={16} aria-hidden="true" />
+      <span className="status-icon-word" aria-hidden="true">
+        {LABELS[status]}
+      </span>
     </span>
   )
 }

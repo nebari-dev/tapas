@@ -198,8 +198,16 @@ func (r Runs) Observe(ctx context.Context, ref workload.Ref) (*workload.State, e
 		return nil, err
 	}
 	seen := SeenRun{Job: job}
-	var pods corev1.PodList
-	if err := r.e.Client.List(ctx, &pods, client.InNamespace(job.Namespace), client.MatchingLabels{LabelJobName: job.Name}); err != nil {
+	// The pods of a finished run are read live: the cache can show the Job
+	// finished before the pod status that says how (each comes on its own
+	// watch), and what is read now is recorded for good. The jobs
+	// controller observes a run until it records it as over, so that is
+	// about one live read per run.
+	pods, from := corev1.PodList{}, client.Reader(r.e.Client)
+	if finished(job) {
+		from = r.e.Reader
+	}
+	if err := from.List(ctx, &pods, client.InNamespace(job.Namespace), client.MatchingLabels{LabelJobName: job.Name}); err != nil {
 		return nil, err
 	}
 	seen.Pods = pods.Items
@@ -371,4 +379,27 @@ func disown(obj client.Object, uid apitypes.UID) bool {
 	kept := slices.DeleteFunc(slices.Clone(refs), func(o metav1.OwnerReference) bool { return o.UID == uid })
 	obj.SetOwnerReferences(kept)
 	return len(kept) != len(refs)
+}
+
+var _ executor.RunMoments = Runs{}
+
+// Moments reads the pod of each of the run's attempts and the events about
+// them, and says what happened (RunMoments). It only reads, so the gateway
+// can call it.
+func (r Runs) Moments(ctx context.Context, ref workload.Ref) ([]workload.Moment, error) {
+	var pods corev1.PodList
+	if err := r.e.Client.List(ctx, &pods, client.InNamespace(ref.Namespace), client.MatchingLabels{
+		LabelJobName: ref.Name, model.LabelOwner: ref.Owner, model.LabelJob: ref.ID,
+	}); err != nil {
+		return nil, err
+	}
+	seen := SeenRun{Pods: pods.Items}
+	for _, p := range pods.Items {
+		var evs corev1.EventList
+		if err := r.e.Client.List(ctx, &evs, client.InNamespace(p.Namespace), client.MatchingFields{indexEventPod: p.Name}); err != nil {
+			return nil, err
+		}
+		seen.Events = append(seen.Events, evs.Items...)
+	}
+	return RunMoments(seen), nil
 }

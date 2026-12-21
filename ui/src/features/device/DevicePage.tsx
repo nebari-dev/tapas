@@ -1,5 +1,5 @@
 import { useMutation, useQuery } from '@tanstack/react-query'
-import { Bot, Check, CircleAlert, CircleCheck, X } from 'lucide-react'
+import { Bot, CircleAlert, CircleCheck } from 'lucide-react'
 import { useId, useState, type FormEvent } from 'react'
 import { useNavigate, useSearchParams } from 'react-router'
 import { approveDeviceLogin, denyDeviceLogin, getDeviceLogin } from '../../api'
@@ -91,18 +91,19 @@ function Request({ code }: { code: string }) {
         ) : !q.data ? (
           <Card className="pad">{problemLine}</Card>
         ) : (
-          <Card className={result || earlier ? 'rq decided' : 'rq'} role="article" aria-labelledby={titleId}>
-            <div className="who">
+          <Card className="rq" role="article" aria-labelledby={titleId}>
+            <header className="rq-head">
               <span className="agent">
-                <Bot size={20} aria-hidden="true" />
+                <Bot size={16} aria-hidden="true" />
               </span>
-              <b>Sign-in request</b>
-              <span>{`Requested ${ago(q.data.createdAt)}`}</span>
-            </div>
-            <div className="what">
-              <div className="what-top">
+              <div>
                 <h2 id={titleId}>Let an agent act as you?</h2>
+                <p className="rq-asked">
+                  <b>Sign-in request</b> <span>{`Requested ${ago(q.data.createdAt)}`}</span>
+                </p>
               </div>
+            </header>
+            <div className="rq-sum">
               <p className="devcheck">
                 <code className="devcode">{q.data.userCode}</code>
                 <span>Check this matches the code in your terminal.</span>
@@ -139,27 +140,28 @@ function Request({ code }: { code: string }) {
                 <CircleAlert size={17} aria-hidden="true" />
                 <span>This gives the agent the same power you have as a member.</span>
               </p>
-              {result ? (
-                <p className="rq-done">
-                  <CircleCheck size={17} aria-hidden="true" />
-                  <span>{result}</span>
-                </p>
-              ) : earlier ? (
-                <p className="rq-done">
-                  <span>{earlier}</span>
-                </p>
-              ) : (
-                <div className="bar">
-                  <Button variant="primary" icon={Check} disabled={decide.isPending} onClick={() => decide.mutate(true)}>
-                    Approve
-                  </Button>
-                  <Button icon={X} disabled={decide.isPending} onClick={() => decide.mutate(false)}>
-                    Deny
-                  </Button>
-                </div>
-              )}
-              {problemLine}
             </div>
+            {result ? (
+              <p className="rq-done">
+                <CircleCheck size={17} aria-hidden="true" />
+                <span>{result}</span>
+              </p>
+            ) : earlier ? (
+              <p className="rq-done">
+                <span>{earlier}</span>
+              </p>
+            ) : (
+              <div className="bar">
+                <span className="grow" />
+                <Button variant="ghost" disabled={decide.isPending} onClick={() => decide.mutate(false)}>
+                  Deny
+                </Button>
+                <Button variant="primary" disabled={decide.isPending} onClick={() => decide.mutate(true)}>
+                  Approve
+                </Button>
+              </div>
+            )}
+            {problemLine}
           </Card>
         )}
       </div>

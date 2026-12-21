@@ -155,7 +155,7 @@ export function ChatList() {
       {asking && (
         <Confirm
           title={`Delete “${titleOf(asking.c)}”?`}
-          body="The conversation and what pi said in it are removed from your chat app. This cannot be undone."
+          body="The conversation and its replies are removed from your chat app. This cannot be undone."
           confirm="Delete"
           icon={Trash2}
           danger

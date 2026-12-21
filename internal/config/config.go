@@ -3,8 +3,13 @@
 package config
 
 import (
+	"encoding/base64"
+	stdjson "encoding/json"
 	"errors"
 	"fmt"
+	"io"
+	"io/fs"
+	"maps"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -60,6 +65,9 @@ type Platform struct {
 	MCP MCPCfg `json:"mcp"`
 	// Connectors lets agents reach vendors' MCP servers through Tapas.
 	Connectors ConnectorsCfg `json:"connectors"`
+	// Workflows lets people publish a workflow folder for colleagues to
+	// install their own copy of; off by default.
+	Workflows WorkflowsCfg `json:"workflows"`
 	// Chat is the chat with pi that Home opens on (/api/chat); on by default.
 	Chat ChatCfg `json:"chat"`
 	// GapReports lets people report a bug or ask for a feature from inside
@@ -486,7 +494,22 @@ type AIAgentCfg struct {
 	Apps bool `json:"apps,omitempty"`
 	// MaxRequestBytes caps one request body; default 8 MiB.
 	MaxRequestBytes int64 `json:"maxRequestBytes,omitempty"`
+	// Limits are token limits the admin sets per model id. pi sizes its
+	// answers and compacts by them; each one set is used in place of what
+	// the provider's model list says.
+	Limits map[string]ModelLimits `json:"limits,omitempty"`
 }
+
+// ModelLimits is a model's context window and longest answer in tokens; 0
+// is not set.
+type ModelLimits struct {
+	ContextWindow int `json:"contextWindow,omitempty"`
+	MaxOutput     int `json:"maxOutput,omitempty"`
+}
+
+// MaxContextWindow is the largest context window ai.agent.limits takes,
+// above any model's.
+const MaxContextWindow = 10_000_000
 
 // AgentModel is the model coding agents get through the gateway, or "" when
 // that is off: AI off, the agent turned off, or a provider that is not
@@ -542,6 +565,183 @@ type ConnectorsCfg struct {
 	Policy ConnectorPolicyCfg `json:"policy"`
 	// Jobs gates coding agents' plans for jobs that call connectors.
 	Jobs ConnectorJobsCfg `json:"jobs"`
+}
+
+// WorkflowsCfg turns on sharing workflows (#319): a person publishes a
+// workflow folder to the workflows registry and colleagues install their
+// own copy, which runs as them. Off by default: the routes answer 404.
+type WorkflowsCfg struct {
+	Enabled bool `json:"enabled"`
+	// Registry is where published versions go, as Nebi bundles. Without
+	// it publishing and installing answer 503.
+	Registry WorkflowRegistryCfg `json:"registry"`
+}
+
+// WorkflowRegistryCfg is the OCI registry shared workflows are pushed to
+// and pulled from. With the Nebi integration on, name Nebi's default
+// registry here: Nebi never hands out its registries' passwords, so
+// Tapas pushes with an account of its own.
+type WorkflowRegistryCfg struct {
+	// URL is the registry's address with an optional namespace every
+	// workflow repository goes under, such as
+	// https://registry.example.com/tapas. An http address also needs
+	// Insecure: the account and the files then cross the network in clear.
+	URL      string `json:"url,omitempty"`
+	Insecure bool   `json:"insecure,omitempty"`
+	// CredentialsDir holds the files username and password, mounted from
+	// a Secret by the chart; without them the registry is used anonymously.
+	CredentialsDir string `json:"credentialsDir,omitempty"`
+}
+
+// DefaultWorkflowRegistryCredentialsDir is where the chart mounts the
+// workflows registry's credentials.
+const DefaultWorkflowRegistryCredentialsDir = "/etc/" + model.ProductName + "-workflows/registry"
+
+// RegistryAccess is where the workflows registry is: its host (with
+// port), the namespace under it, and whether it speaks plain HTTP.
+type RegistryAccess struct {
+	Host, Namespace string
+	PlainHTTP       bool
+}
+
+// Set reports whether a registry is configured.
+func (c WorkflowRegistryCfg) Set() bool { return c.URL != "" }
+
+// ociName is a namespace segment as OCI repository names allow it.
+var ociName = regexp.MustCompile(`^[a-z0-9]+((\.|_|__|-+)[a-z0-9]+)*$`)
+
+// endpoint splits URL into host, namespace and plain HTTP, or says what is
+// wrong with it. The message never repeats the address: it may hold a
+// password.
+func (c WorkflowRegistryCfg) endpoint() (host, namespace string, plainHTTP bool, err error) {
+	u, perr := url.Parse(c.URL)
+	switch {
+	case perr != nil || u.Scheme != "http" && u.Scheme != "https":
+		return "", "", false, errors.New("must be an http or https address")
+	case u.Scheme == "http" && !c.Insecure:
+		return "", "", false, errors.New("is plain http: set workflows.registry.insecure to send the account and files in clear (test registries only)")
+	case u.User != nil:
+		return "", "", false, errors.New("must not carry a user name or password: they come from the credentials Secret")
+	case u.Host == "":
+		return "", "", false, errors.New("needs a host")
+	case u.RawQuery != "" || u.Fragment != "":
+		return "", "", false, errors.New("must not have a query or a fragment")
+	}
+	namespace = strings.Trim(u.Path, "/")
+	if namespace != "" {
+		for _, seg := range strings.Split(namespace, "/") {
+			if !ociName.MatchString(seg) {
+				return "", "", false, fmt.Errorf("namespace segment %q is not a lower-case OCI repository name", seg)
+			}
+		}
+	}
+	return u.Host, namespace, u.Scheme == "http", nil
+}
+
+// Access is the registry's address. The account is not part of it: it is
+// read at each use, by Credentials.
+func (c WorkflowRegistryCfg) Access() (RegistryAccess, error) {
+	host, ns, plain, err := c.endpoint()
+	if err != nil {
+		return RegistryAccess{}, fmt.Errorf("workflows.registry.url: %w", err)
+	}
+	return RegistryAccess{Host: host, Namespace: ns, PlainHTTP: plain}, nil
+}
+
+// maxCredentialBytes bounds one credentials file read.
+const maxCredentialBytes = 1 << 20
+
+// Credentials reads the account from CredentialsDir as it is now, so a
+// Secret refreshed from outside Tapas (a registry token that expires) is
+// used without a restart. The Secret is either a kubernetes.io/
+// dockerconfigjson one (file .dockerconfigjson: the auths entry for the
+// registry's host, by auth or by username and password), or the files
+// username and password. Neither is anonymous access. No error repeats
+// what the files hold.
+func (c WorkflowRegistryCfg) Credentials() (username, password string, err error) {
+	if c.CredentialsDir == "" {
+		return "", "", nil
+	}
+	read := func(name string) ([]byte, bool, error) {
+		f, err := os.Open(filepath.Join(c.CredentialsDir, name))
+		if errors.Is(err, fs.ErrNotExist) {
+			return nil, false, nil
+		}
+		if err != nil {
+			return nil, false, fmt.Errorf("workflows.registry: %w", err)
+		}
+		defer f.Close()
+		b, err := io.ReadAll(io.LimitReader(f, maxCredentialBytes+1))
+		if err != nil {
+			return nil, false, fmt.Errorf("workflows.registry: read %s: %w", name, err)
+		}
+		if len(b) > maxCredentialBytes {
+			return nil, false, fmt.Errorf("workflows.registry: %s is over %d bytes", name, maxCredentialBytes)
+		}
+		return b, true, nil
+	}
+	if b, ok, err := read(".dockerconfigjson"); err != nil || ok {
+		if err != nil {
+			return "", "", err
+		}
+		host, _, _, err := c.endpoint()
+		if err != nil {
+			return "", "", fmt.Errorf("workflows.registry.url: %w", err)
+		}
+		return dockerConfigAccount(b, host)
+	}
+	u, _, err := read("username")
+	if err != nil {
+		return "", "", err
+	}
+	p, _, err := read("password")
+	if err != nil {
+		return "", "", err
+	}
+	username, password = strings.TrimSpace(string(u)), strings.TrimSpace(string(p))
+	if (username == "") != (password == "") {
+		return "", "", errors.New("workflows.registry: the credentials need both username and password")
+	}
+	return username, password, nil
+}
+
+// dockerConfigAccount is the account a Docker config file (the
+// .dockerconfigjson of a kubernetes.io/dockerconfigjson Secret) holds for
+// host. An entry's key may be the host or an address with a scheme and a
+// path (https://host/v1/).
+func dockerConfigAccount(b []byte, host string) (string, string, error) {
+	var cfg struct {
+		Auths map[string]struct {
+			Auth     string `json:"auth"`
+			Username string `json:"username"`
+			Password string `json:"password"`
+		} `json:"auths"`
+	}
+	if err := stdjson.Unmarshal(b, &cfg); err != nil {
+		return "", "", errors.New("workflows.registry: .dockerconfigjson is not a Docker config file")
+	}
+	for key, e := range cfg.Auths {
+		k := strings.TrimPrefix(strings.TrimPrefix(key, "https://"), "http://")
+		if k, _, _ = strings.Cut(k, "/"); !strings.EqualFold(k, host) {
+			continue
+		}
+		if e.Auth == "" {
+			if e.Username == "" || e.Password == "" {
+				return "", "", fmt.Errorf("workflows.registry: the .dockerconfigjson entry for %s has no auth, or no username and password", host)
+			}
+			return e.Username, e.Password, nil
+		}
+		raw, err := base64.StdEncoding.DecodeString(e.Auth)
+		if err != nil {
+			return "", "", fmt.Errorf("workflows.registry: the .dockerconfigjson entry for %s has an auth that is not base64", host)
+		}
+		u, p, ok := strings.Cut(string(raw), ":")
+		if !ok || u == "" || p == "" {
+			return "", "", fmt.Errorf("workflows.registry: the .dockerconfigjson entry for %s has an auth that is not user:password", host)
+		}
+		return u, p, nil
+	}
+	return "", "", fmt.Errorf("workflows.registry: .dockerconfigjson has no entry for %s", host)
 }
 
 // ConnectorJobsCfg gates the job-connectors plan action (Q88). Off by
@@ -756,6 +956,16 @@ type SourceCfg struct {
 	GitConfig string `json:"gitConfig,omitempty"`
 	// Previews configures one preview app per open pull request.
 	Previews PreviewsCfg `json:"previews"`
+	// Editing lets owners share apps for editing ("can edit"); off by
+	// default.
+	Editing EditingCfg `json:"collaboration"`
+}
+
+// EditingCfg configures editors on apps (source.collaboration).
+// While Enabled is false nobody can add an editor; ones added before
+// keep their role until the owner takes them away.
+type EditingCfg struct {
+	Enabled bool `json:"enabled"`
 }
 
 // Defaults and limits of source.previews.
@@ -1162,6 +1372,9 @@ func (p *Platform) applyDefaults() {
 	setDur(&p.Memory.Timeout, 10*time.Second)
 	setDur(&p.Memory.AddTimeout, 120*time.Second)
 	setDur(&p.Memory.RecallTimeout, 2*time.Second)
+	if p.Workflows.Registry.Set() {
+		setStr(&p.Workflows.Registry.CredentialsDir, DefaultWorkflowRegistryCredentialsDir)
+	}
 	setStr(&p.Memory.APIKeySecret.Name, "mem0-admin-key")
 	setStr(&p.Memory.APIKeySecret.Key, "api-key")
 	setDur(&p.Frames.Timeout, 10*time.Second)
@@ -1272,6 +1485,21 @@ func (p Platform) Validate() error {
 	if p.AI.Enabled && (p.AI.Provider == "" || p.AI.Model == "") {
 		bad("ai", "enabled needs ai.provider and ai.model")
 	}
+	for _, id := range slices.Sorted(maps.Keys(p.AI.Agent.Limits)) {
+		l, key := p.AI.Agent.Limits[id], fmt.Sprintf("ai.agent.limits[%s]", id)
+		switch {
+		case id == "" || strings.TrimSpace(id) != id || strings.ContainsFunc(id, unicode.IsControl):
+			bad(key, "is not a model id")
+		case l == (ModelLimits{}):
+			bad(key, "sets neither contextWindow nor maxOutput")
+		}
+		if l.ContextWindow < 0 || l.ContextWindow > MaxContextWindow {
+			bad(key+".contextWindow", "%d must be from 1 to %d tokens", l.ContextWindow, MaxContextWindow)
+		}
+		if l.MaxOutput < 0 || l.MaxOutput > MaxContextWindow || (l.ContextWindow > 0 && l.MaxOutput > l.ContextWindow) {
+			bad(key+".maxOutput", "%d must be from 1 token to the context window", l.MaxOutput)
+		}
+	}
 	if n := p.Nebi; n.Enabled {
 		if u, err := url.Parse(n.URL); n.URL == "" || err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" {
 			bad("nebi.url", "%q: enabled needs Nebi's http or https address", n.URL)
@@ -1281,6 +1509,11 @@ func (p Platform) Validate() error {
 		}
 		if p.Auth.OIDC == nil {
 			bad("nebi", "enabled needs auth.oidc: Nebi is asked with the person's OIDC ID token")
+		}
+	}
+	if r := p.Workflows.Registry; r.Set() {
+		if _, _, _, err := r.endpoint(); err != nil {
+			bad("workflows.registry.url", "%v", err)
 		}
 	}
 	if m := p.Memory; m.Enabled {

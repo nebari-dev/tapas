@@ -127,7 +127,7 @@ function AgentAccessForm({ all }: { all: boolean }) {
 }
 
 /**
- * Settings, Agents (platform admins): whether owners may let their coding
+ * Admin, Agents (platform admins): whether owners may let their coding
  * agents act without asking. Off, no one can turn it on and every agent that
  * acts without asking asks again at once.
  */
@@ -141,19 +141,19 @@ export function AdminAgents() {
     'An owner can let their coding agent act as them without asking, for up to 24 hours. Then a web page, file or package that tricks the agent can act as its owner.'
   if (q.isError)
     return (
-      <SettingsPage label="Agents" title="Agents" part="trust" intro={intro}>
+      <SettingsPage label="Agents" intro={intro}>
         <Banner tone="err" title={problemText(q.error)} />
       </SettingsPage>
     )
   if (!q.data)
     return (
-      <SettingsPage label="Agents" title="Agents" part="trust" intro={intro}>
+      <SettingsPage label="Agents" intro={intro}>
         <div className="muted">Loading</div>
       </SettingsPage>
     )
   const s = q.data
   return (
-    <SettingsPage label="Agents" title="Agents" part="trust" intro={intro}>
+    <SettingsPage label="Agents" intro={intro}>
       <Card className="pad">
           {s.configAllows ? (
             <div className="field fit tight">

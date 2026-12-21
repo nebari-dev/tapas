@@ -1,17 +1,17 @@
 import { ChevronLeft, ChevronRight, Trash2 } from 'lucide-react'
-import { useId, useRef, useState } from 'react'
+import { useId, useState } from 'react'
 import type { MemoryView } from '../../api'
 import { Banner } from '../../components/Banner'
 import { Button } from '../../components/Button'
 import { Card } from '../../components/Card'
-import { Confirm } from '../../components/Confirm'
 import { EmptyState } from '../../components/EmptyState'
+import { InlineConfirm, useAsking } from '../../components/InlineConfirm'
 import { ApiError, problemText } from '../../lib/http'
 import { useDeleteMemory, useMemories } from '../../lib/queries'
 import { useAgentStatus } from '../ai/ai'
 import { SettingsPage } from './SettingsPage'
 
-const HINT = 'Tell pi or a coding agent "remember that ..." to add one.'
+const HINT = 'Tell the chat or a coding agent "remember that ..." to add one.'
 
 /** From this many memories on, the list gets a filter. */
 const FILTER_FROM = 8
@@ -30,8 +30,7 @@ function day(iso: string): string {
 
 function MemoryRow({ m }: { m: MemoryView }) {
   const del = useDeleteMemory(m.id)
-  const [asking, setAsking] = useState(false)
-  const btn = useRef<HTMLButtonElement>(null)
+  const { asking, trigger, ask, cancel } = useAsking()
   return (
     <li className="tok-row sec-row">
       <div className="tok-main">
@@ -50,12 +49,14 @@ function MemoryRow({ m }: { m: MemoryView }) {
         )}
       </dl>
       <div className="tok-act sec-act row">
-        <Button ref={btn} size="sm" variant="ghost" icon={Trash2} aria-label={`Delete the memory: ${m.text}`} onClick={() => setAsking(true)}>
-          <span className="tok-act-label">Delete</span>
-        </Button>
+        {!asking && (
+          <Button ref={trigger} size="sm" variant="ghost" icon={Trash2} aria-label={`Delete the memory: ${m.text}`} onClick={ask}>
+            <span className="tok-act-label">Delete</span>
+          </Button>
+        )}
       </div>
       {asking && (
-        <Confirm
+        <InlineConfirm
           title="Delete this memory?"
           body={`Agents stop recalling this within 2 minutes: ${m.text}`}
           confirm="Delete"
@@ -66,8 +67,7 @@ function MemoryRow({ m }: { m: MemoryView }) {
           onConfirm={() => del.mutate()}
           onCancel={() => {
             del.reset()
-            setAsking(false)
-            btn.current?.focus()
+            cancel()
           }}
         />
       )}
@@ -104,11 +104,9 @@ export function Memories() {
   return (
     <SettingsPage
       label="Memories"
-      title="Memories"
-      part="memories"
       intro={
         <>
-          What pi and your coding agents remember about you. They pick up lasting things you tell them, such as your role, the tools
+          What the chat and your coding agents remember about you. They pick up lasting things you tell them, such as your role, the tools
           you prefer and the projects you work on, and use them in later conversations. {HINT}
         </>
       }

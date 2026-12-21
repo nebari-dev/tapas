@@ -1,4 +1,4 @@
-import { Container, Globe, House, Plug, SquareTerminal, Terminal, type LucideIcon } from 'lucide-react'
+import { Container, Globe, House, MessagesSquare, Plug, SquareTerminal, Terminal, type LucideIcon } from 'lucide-react'
 import bokeh from '../assets/logos/bokeh.svg'
 import claudeCode from '../assets/logos/claudecode.svg'
 import vscode from '../assets/logos/vscode.png'
@@ -53,8 +53,6 @@ const LOGOS: Record<string, Logo> = {
   voila: { src: voila, scale: 1.15 },
   'claude-code': { src: claudeCode, tint: '#d97757' },
   pi: { src: pi, site: 'https://pi.dev' },
-  // Chat with pi: pi's mark.
-  chat: { src: pi, site: 'https://pi.dev' },
   herdr: { src: herdr, tint: 'var(--text)' },
   harf: { src: harf },
   python: { src: python, tint: '#3776ab' },
@@ -67,7 +65,7 @@ const LOGOS: Record<string, Logo> = {
 }
 
 // Kinds that are no project of their own get a line icon.
-const ICONS: Record<string, LucideIcon> = { container: Container, static: Globe, home: House, terminal: Terminal }
+const ICONS: Record<string, LucideIcon> = { chat: MessagesSquare, container: Container, static: Globe, home: House, terminal: Terminal }
 
 /** The project's own website, for kinds that link to one. */
 export function kindSite(kind: string): string | undefined {

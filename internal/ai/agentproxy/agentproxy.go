@@ -100,6 +100,10 @@ type Proxy struct {
 	// true for a regular app's model access, whose prompts may come from
 	// the people the app is shared with.
 	NoMemory func(ctx context.Context) bool
+	// Limits is the token limits of the models the provider lists, by id,
+	// which GET /models passes on; nil, or a model it does not name, says
+	// none.
+	Limits func(ctx context.Context) map[string]Limits
 
 	learnSlotsOnce sync.Once
 	learnSlots     chan struct{}
@@ -121,6 +125,10 @@ type Proxy struct {
 	// records nothing.
 	Calls *telemetry.ModelCalls
 }
+
+// Limits is a model's context window and longest answer in tokens, as its
+// provider lists them; 0 is unknown.
+type Limits struct{ Context, MaxOutput int }
 
 // defaultRecallTimeout is used when Proxy.RecallTimeout is not set.
 const defaultRecallTimeout = 2 * time.Second
@@ -200,9 +208,22 @@ func (p *Proxy) models(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	var limits map[string]Limits
+	if p.Limits != nil {
+		limits = p.Limits(r.Context())
+	}
 	data := []map[string]any{}
 	for _, m := range list {
-		data = append(data, map[string]any{"id": m, "object": "model", "owned_by": "javo"})
+		d := map[string]any{"id": m, "object": "model", "owned_by": "javo"}
+		// Named as OpenRouter names them, so a client reads the same fields
+		// here as from OpenRouter itself.
+		if l := limits[m]; l.Context > 0 {
+			d["context_length"] = l.Context
+		}
+		if l := limits[m]; l.MaxOutput > 0 {
+			d["top_provider"] = map[string]int{"max_completion_tokens": l.MaxOutput}
+		}
+		data = append(data, d)
 	}
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(map[string]any{"object": "list", "data": data})
