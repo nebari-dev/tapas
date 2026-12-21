@@ -91,6 +91,9 @@ describe('Report a gap', () => {
     mockApi({ 'GET /api/me': { body: me }, 'GET /api/gaps/status': { body: { enabled: false } } })
     renderApp('/report')
     expect(await screen.findByText('Reporting a gap is off on this platform.')).toBeTruthy()
+    // No dead end: it says who turns it on and how, and offers no list that would answer 404.
+    expect(screen.getByText('A platform admin turns it on with the chart value gapReports.enabled.')).toBeTruthy()
     expect(screen.queryByRole('button', { name: 'Send report' })).toBeNull()
+    expect(screen.queryByRole('link', { name: 'Your reports' })).toBeNull()
   })
 })

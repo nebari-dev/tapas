@@ -908,7 +908,7 @@ var messages = map[MessageCode]string{
 
 	MsgMemoryDeleteSessionOnly: "Only you, signed in in the browser, can delete a memory. No API token can, not even an agent's own.",
 
-	MsgGapReportsOff:        "Reporting a gap is off on this platform.",
+	MsgGapReportsOff:        "Reporting a gap is off on this platform. A platform admin turns it on with the chart value gapReports.enabled.",
 	MsgGapReportNotFound:    "No report with that id.",
 	MsgGapReportSessionOnly: "Only you, signed in in the browser, can send a report. No API token can.",
 	MsgGapReportTooMany:     "You sent %d reports in the last day. Send this one tomorrow.",
