@@ -30,8 +30,9 @@ function pageWidth(px: number) {
 const saved = (api: ReturnType<typeof mockApi>) => api.calls.filter((c) => c.method === 'PUT' && c.path === '/api/home').at(-1)?.body as HomeLayout
 
 async function customize() {
-  await userEvent.click(await screen.findByRole('button', { name: 'Customize' }))
-  return screen.getByRole('toolbar', { name: 'Arrange Home' })
+  await userEvent.click(await screen.findByRole('button', { name: /^Account/ }))
+  await userEvent.click(screen.getByRole('menuitem', { name: 'Customize Home' }))
+  return screen.findByRole('toolbar', { name: 'Arrange Home' })
 }
 
 describe('Home as blocks', () => {
@@ -510,6 +511,9 @@ describe('Home as blocks', () => {
     renderApp('/')
     await screen.findByRole('region', { name: 'Week 51' })
     expect(screen.getAllByRole('region').map((r) => r.getAttribute('aria-label')).filter(Boolean)).toEqual(['Top', 'Week 51'])
-    expect(screen.queryByRole('button', { name: 'Customize' })).toBeNull()
+    await userEvent.click(screen.getByRole('button', { name: /^Account/ }))
+    await userEvent.click(screen.getByRole('menuitem', { name: 'Customize Home' }))
+    await waitFor(() => expect(window.location.search).not.toContain('customize'))
+    expect(screen.queryByRole('toolbar', { name: 'Arrange Home' })).toBeNull()
   })
 })
