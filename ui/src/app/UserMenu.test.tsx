@@ -68,10 +68,10 @@ describe('UserMenu', () => {
     expect(screen.queryByRole('menu')).toBeNull()
   })
 
-  it('lists Settings, then Customize Home under Appearance, above Sign out and opens the settings page', async () => {
+  it('lists Settings above Sign out and opens the settings page', async () => {
     const { trigger } = setup()
     await userEvent.click(trigger)
-    expect(screen.getAllByRole('menuitem').map((i) => i.textContent)).toEqual(['Settings', 'Customize Home', 'Sign out'])
+    expect(screen.getAllByRole('menuitem').map((i) => i.textContent)).toEqual(['Settings', 'Sign out'])
     expect(screen.getAllByRole('menuitemradio').map((i) => i.getAttribute('aria-label'))).toEqual(['System', 'Light', 'Dark'])
     await userEvent.click(screen.getByRole('menuitem', { name: 'Settings' }))
     expect(screen.getByRole('heading', { name: 'Settings page' })).toBeTruthy()

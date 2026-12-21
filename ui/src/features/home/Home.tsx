@@ -6,7 +6,7 @@
 // want. Home can have more than one page, each a grid of its own, shown as
 // tabs; ?page= says which is open. The arrangement is theirs alone, kept by
 // the gateway (GET /api/home), and Reset brings the standard one back.
-import { RotateCcw } from 'lucide-react'
+import { LayoutDashboard, RotateCcw } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router'
 import { Confirm } from '../../components/Confirm'
@@ -56,8 +56,6 @@ interface Draft {
 
 /** The search parameter that says which page of Home is open; absent for the first. */
 const PAGE = 'page'
-/** The search parameter that opens Home arranged, as the account menu's Customize Home does. It is dropped once read. */
-const CUSTOMIZE = 'customize'
 
 export function Home() {
   // A stopped chat app starts now, so pi is ready and the conversations list.
@@ -142,21 +140,6 @@ export function Home() {
     return () => window.removeEventListener('keydown', onKey)
   }, [editing, overlay, undo, redo])
 
-  // Customize Home, from the account menu: Home opens arranged once its layout is known. A narrow page, where the blocks stack, is not arranged.
-  const asked = params.has(CUSTOMIZE)
-  useEffect(() => {
-    if (!asked || home.isPending) return
-    if (!stacked) setDraft((d) => d ?? { steps: [saved], at: 0 })
-    setParams(
-      (now) => {
-        const next = new URLSearchParams(now)
-        next.delete(CUSTOMIZE)
-        return next
-      },
-      { replace: true },
-    )
-  }, [asked, home.isPending, stacked, saved, setParams])
-
   // Nothing is drawn until the layout is known, so the standard one never flashes before a person's own.
   if (home.isPending) return <div className="home" aria-busy="true" />
 
@@ -203,26 +186,33 @@ export function Home() {
         />
       )}
       {!editing && <ChatSetup />}
-      {tabs && (
-        <div className="home-top">
-          <PageTabs
-            pages={pages}
-            current={pageId}
-            editing={editing}
-            hrefOf={hrefOf}
-            onOpen={open}
-            onRename={(name) => typed(`${pageId}:name`, (all) => all.map((p) => (p.id === pageId ? { ...p, name } : p)))}
-            onRemove={() => {
-              setSetting(undefined)
-              commit((all) => all.filter((p) => p.id !== pageId))
-            }}
-            onAdd={() => {
-              const next = withPage(pages)
-              if (!next) return
-              commit(() => next.pages)
-              open(next.id)
-            }}
-          />
+      {(tabs || !stacked) && (
+        <div className={`home-top${tabs ? '' : ' float'}`}>
+          {tabs && (
+            <PageTabs
+              pages={pages}
+              current={pageId}
+              editing={editing}
+              hrefOf={hrefOf}
+              onOpen={open}
+              onRename={(name) => typed(`${pageId}:name`, (all) => all.map((p) => (p.id === pageId ? { ...p, name } : p)))}
+              onRemove={() => {
+                setSetting(undefined)
+                commit((all) => all.filter((p) => p.id !== pageId))
+              }}
+              onAdd={() => {
+                const next = withPage(pages)
+                if (!next) return
+                commit(() => next.pages)
+                open(next.id)
+              }}
+            />
+          )}
+          {!editing && !stacked && (
+            <button type="button" className="icon-btn home-customize" aria-label="Customize" title="Customize Home" onClick={() => setDraft({ steps: [saved], at: 0 })}>
+              <LayoutDashboard size={16} aria-hidden="true" />
+            </button>
+          )}
         </div>
       )}
       <Grid
@@ -239,7 +229,7 @@ export function Home() {
         onRemove={drop}
         render={(block) => <BlockBody block={block} now={now} embed={home.data?.embedApps === true} editing={editing} />}
       />
-      {blocks.length === 0 && <p className="home-empty home-blank">{editing ? 'This page is empty. Add a block to it.' : 'This page is empty. Choose Customize Home in your account menu to add blocks to it.'}</p>}
+      {blocks.length === 0 && <p className="home-empty home-blank">{editing ? 'This page is empty. Add a block to it.' : 'This page is empty. Customize Home to add blocks to it.'}</p>}
       {editing && adding && (
         <AddBlock
           types={addable(blocks)}
