@@ -3,6 +3,7 @@ package apps_test
 import (
 	"context"
 	"net/http"
+	"os"
 	"strings"
 	"testing"
 
@@ -235,5 +236,49 @@ func TestPublishNeverBypassed(t *testing.T) {
 	code, body := f.publish(apitest.AliceID, apitest.BobID, "priority", head)
 	if code != http.StatusConflict || !strings.Contains(body, reasons.Msg(reasons.MsgDraftAuthorLeft)) {
 		t.Fatalf("publish a removed editor's draft: %d %s", code, body)
+	}
+}
+
+// A draft brought up to date with the live version (git's merge, with the
+// message git writes) keeps the title of its own latest change: the drafts
+// list, and the history once it is published, never show "Merge branch".
+func TestUpToDateDraftKeepsItsTitle(t *testing.T) {
+	t.Parallel()
+	f := newCodeFixture(t)
+	work := f.cloneAndCommit(t, f.personalToken(apitest.BobID), "drafts/"+apitest.BobID+"/priority", "Add a priority column")
+	if out, ok := runGit(t, work, "push", "origin", "HEAD"); !ok {
+		t.Fatalf("push: %s", out)
+	}
+	// The live version changes another file.
+	alice := t.TempDir()
+	if out, ok := runGit(t, alice, "clone", "--branch", "live", f.url(f.personalToken(apitest.AliceID)), "w"); !ok {
+		t.Fatalf("clone: %s", out)
+	}
+	runGit(t, alice+"/w", "switch", "-c", "drafts/"+apitest.AliceID+"/readme")
+	if err := os.WriteFile(alice+"/w/README.md", []byte("# Report\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	runGit(t, alice+"/w", "commit", "-am", "Say what the report is")
+	runGit(t, alice+"/w", "push", "origin", "HEAD")
+	head, _ := runGit(t, alice+"/w", "rev-parse", "HEAD")
+	if code, body := f.publish(apitest.AliceID, apitest.AliceID, "readme", strings.TrimSpace(head)); code != http.StatusOK {
+		t.Fatalf("publish alice's: %d %s", code, body)
+	}
+	for _, args := range [][]string{{"fetch", "origin", "live"}, {"merge", "--no-edit", "origin/live"}, {"push", "origin", "HEAD"}} {
+		if out, ok := runGit(t, work, args...); !ok {
+			t.Fatalf("git %v: %s", args, out)
+		}
+	}
+	d := apitest.Decode[draftsJSON](t, f.Do("GET", "/api/workspaces/report/drafts?owner="+apitest.AliceID, "", f.Session(apitest.BobID)))
+	if len(d.Items) != 1 || d.Items[0].Title != "Add a priority column" {
+		t.Fatalf("drafts %+v", d.Items)
+	}
+	head, _ = runGit(t, work, "rev-parse", "HEAD")
+	if code, body := f.publish(apitest.AliceID, apitest.BobID, "priority", strings.TrimSpace(head)); code != http.StatusOK {
+		t.Fatalf("publish bob's: %d %s", code, body)
+	}
+	v := apitest.Decode[versionsJSON](t, f.Do("GET", "/api/workspaces/report/versions", "", f.Session(apitest.AliceID)))
+	if v.Items[0].Title != "Add a priority column" {
+		t.Fatalf("history %+v", v.Items[0])
 	}
 }
