@@ -5,6 +5,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/nebari-dev/javo/internal/gateway/gatewaytest"
 	"github.com/nebari-dev/javo/internal/model"
@@ -12,6 +13,7 @@ import (
 
 type PlanJSON struct {
 	ID, Source, State, Error string
+	DecidedAt                *time.Time
 	Planned                  struct {
 		Action, Target, TargetName, Summary string
 		Changes                             []struct{ Field, From, To string }

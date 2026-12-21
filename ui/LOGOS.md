@@ -63,7 +63,7 @@ from Apollo.io itself. A custom connector gets the Lucide `plug` icon.
 
 `ModelLogo` in `src/components/ModelLogo.tsx` reads a model's provider from its id, the prefix before the name
 (`anthropic/claude-opus-5.5`) or the name itself where there is none (`claude-opus-5-5`), and draws that provider's
-mark before the model wherever one is listed: the chat's model chip and menu, Settings > AI and Your agent. A
+mark before the model wherever one is listed: the chat's model chip and menu, Admin > Models and Settings > Model. A
 provider not in the table gets the Lucide `cpu` icon. All files are copied verbatim, from Simple Icons as above or
 from gilbarbara/logos (CC0 1.0) at the commit the connector logos use. Simple Icons has no OpenAI or xAI mark.
 

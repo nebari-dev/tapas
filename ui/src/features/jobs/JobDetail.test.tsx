@@ -25,7 +25,7 @@ describe('Job page: connector calls', () => {
     expect(calls[0].textContent).toContain('send_message')
     expect(calls[0].textContent).toContain('in gmail')
     expect(calls[0].textContent).toContain('Writes')
-    expect(items(card, 'Rules Tapas enforces')[0].textContent).toBe("Mail only to the ownergmail__send_message sends only to the job's owner")
+    expect(items(card, 'Rules enforced on these calls')[0].textContent).toBe("Mail only to the ownergmail__send_message sends only to the job's owner")
     expect(items(card, 'Allowed examples')).toHaveLength(1)
     const denied = items(card, 'Denied examples')
     expect(denied).toHaveLength(3)

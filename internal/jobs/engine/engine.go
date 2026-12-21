@@ -54,10 +54,26 @@ type HomeRunner interface {
 	RunsInHome() bool
 }
 
+// FolderRunner is an engine whose source is a folder of the home, run in
+// place: the runner copies nothing, Run.Source is the folder itself and
+// the steps run in it.
+type FolderRunner interface {
+	RunsFolder() bool
+}
+
+// RunsFolder says whether e's source is a folder run in place.
+func RunsFolder(e Engine) bool {
+	f, ok := e.(FolderRunner)
+	return ok && f.RunsFolder()
+}
+
 // WorkDir is where r's steps run with engine e.
 func WorkDir(e Engine, r Run) string {
 	if h, ok := e.(HomeRunner); ok && h.RunsInHome() {
 		return r.Home
+	}
+	if RunsFolder(e) {
+		return r.Source
 	}
 	return r.RunDir
 }

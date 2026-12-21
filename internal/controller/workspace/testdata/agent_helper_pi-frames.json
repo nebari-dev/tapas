@@ -454,6 +454,10 @@
           "value": "/run/javo-agent/api.sock"
         },
         {
+          "name": "JAVO_CODE_URL",
+          "value": "http://127.0.0.1:7690/api/code"
+        },
+        {
           "name": "JAVO_MCP_URL",
           "value": "http://127.0.0.1:7690/mcp"
         }

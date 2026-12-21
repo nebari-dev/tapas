@@ -9,7 +9,8 @@
 //   - a job in the release environment, and every job it needs (directly or
 //     further back), restores no cache (Actions cache, setup-go's cache or
 //     image layer cache):
-//     what it signs is built from the tagged commit alone;
+//     what it signs is built from the tagged commit alone; nor does any job
+//     of release-binaries.yml, which compiles the binaries the release signs;
 //   - repository and organisation secrets (anything but GITHUB_TOKEN) and
 //     OIDC tokens reach only jobs bound to an environment, whose deployment
 //     rules say which refs may run them (release: tags v*; ui-preview and
@@ -107,6 +108,11 @@ var secretsIn = map[string][]string{
 	// branch-images copies each branch's image to quay.io (branch-image.yml).
 	"branch-images": {"QUAY_USERNAME", "QUAY_TOKEN"},
 }
+
+// releaseBinaries names the workflows the release takes javo's binaries
+// from (scripts/release/binaries-run.sh): none of their jobs may restore a
+// cache either.
+var releaseBinaries = map[string]bool{"release-binaries.yml": true}
 
 // notAllowed lists the secrets of used that environment env does not allow.
 func notAllowed(env string, used []string) []string {
@@ -247,6 +253,8 @@ func problems(file string, src []byte) []string {
 				add("%s: restores a cache in the %s environment; what it publishes is built from the commit alone", where, env)
 			} else if restores && fed[id] {
 				add("%s: restores a cache in a job the release environment needs; what it signs is built from the tagged commit alone", where)
+			} else if restores && releaseBinaries[file] {
+				add("%s: restores a cache in a job whose binaries the release signs; they are built from the commit alone", where)
 			}
 			switch action {
 			case "actions/cache":
@@ -407,5 +415,25 @@ func TestTheRulesCatchWhatTheyAreFor(t *testing.T) {
 		"      - uses: docker/login-action@" + sha + "\n        with:\n          username: ${{ secrets.QUAY_USERNAME }}\n          password: ${{ secrets.QUAY_TOKEN }}\n"
 	if p := problems("ok.yml", []byte(ok)); len(p) > 0 {
 		t.Fatalf("a workflow that follows every rule is refused:\n%s", strings.Join(p, "\n"))
+	}
+}
+
+// The release takes javo's binaries from a run of release-binaries.yml
+// (scripts/release/binaries-run.sh), so every job there is held to what a
+// job the release environment needs is held to.
+func TestTheReleaseBinariesWorkflowRestoresNoCache(t *testing.T) {
+	const sha = "0123456789abcdef0123456789abcdef01234567"
+	for name, step := range map[string]string{
+		"actions cache": "      - uses: actions/cache/restore@" + sha + "\n",
+		"setup-go":      "      - uses: actions/setup-go@" + sha + "\n        with:\n          go-version-file: go.mod\n",
+	} {
+		src := "permissions: {contents: read}\njobs:\n  compile:\n    steps:\n" + step
+		got := strings.Join(problems("release-binaries.yml", []byte(src)), "\n")
+		if !strings.Contains(got, "restores a cache in a job whose binaries the release signs") {
+			t.Errorf("%s: want a problem, got:\n%s", name, got)
+		}
+		if p := problems("other.yml", []byte(src)); len(p) > 0 && name == "actions cache" {
+			t.Errorf("%s: the same job in another workflow is refused:\n%s", name, strings.Join(p, "\n"))
+		}
 	}
 }

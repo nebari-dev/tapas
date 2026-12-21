@@ -7,6 +7,7 @@ import { filesFeature } from './files'
 import { gapsFeature } from './gaps'
 import { homeFeature } from './home'
 import { jobsFeature } from './jobs'
+import { workflowsFeature } from './workflows'
 import { terminalFeature } from './terminal'
 
 export interface NavEntry {
@@ -15,8 +16,6 @@ export interface NavEntry {
   icon: LucideIcon
   /** A hook: how many things wait there, shown as a count beside the label. */
   useCount?: () => number
-  /** Listed above Apps; the rest come after it. */
-  first?: boolean
   /** A hook: false hides the item, for a feature the platform may turn off. */
   useShown?: () => boolean
 }
@@ -40,8 +39,8 @@ export interface FeatureModule {
   useAttention?: () => AttentionEntry[]
 }
 
-/** Static: a feature exists in the UI when it is listed here. */
-export const features: FeatureModule[] = [homeFeature, chatFeature, jobsFeature, filesFeature, terminalFeature, approvalsFeature, gapsFeature, deviceFeature]
+/** Static: a feature exists in the UI when it is listed here. The sidebar shows their nav entries in this order. */
+export const features: FeatureModule[] = [homeFeature, chatFeature, jobsFeature, workflowsFeature, approvalsFeature, filesFeature, terminalFeature, gapsFeature, deviceFeature]
 
 export function useFeatureAttention(): AttentionEntry[] {
   return features.flatMap((f) => f.useAttention?.() ?? [])
