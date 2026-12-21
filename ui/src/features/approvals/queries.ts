@@ -17,3 +17,14 @@ export function usePendingPlans() {
 export function usePendingCount(): number {
   return usePendingPlans().data?.length ?? 0
 }
+
+/** The query key of the plans the person decided lately; deciding a plan reads it again. */
+export const DECIDED_PLANS = ['plans', 'decided'] as const
+
+/** The plans the person decided in the last 30 days, the newest decision first. */
+export function useDecidedPlans() {
+  return useQuery({
+    queryKey: DECIDED_PLANS,
+    queryFn: async () => (await listPlans({ query: { state: 'decided' }, throwOnError: true })).data ?? [],
+  })
+}

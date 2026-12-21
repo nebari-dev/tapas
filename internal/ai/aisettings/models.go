@@ -1,11 +1,13 @@
 package aisettings
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"net/http"
 	"slices"
 	"strings"
@@ -109,11 +111,14 @@ func checkModels(in ModelsInput) error {
 	return nil
 }
 
-// ProviderModel is a model the provider lists: its id, and whether it takes
-// images as the provider says (nil: it does not say).
+// ProviderModel is a model the provider lists: its id, whether it takes
+// images as the provider says (nil: it does not say), and its context
+// window and longest answer in tokens (0: it does not say).
 type ProviderModel struct {
-	ID     string
-	Images *bool
+	ID        string
+	Images    *bool
+	Context   int
+	MaxOutput int
 }
 
 // listing is the provider's models of one settings revision.
@@ -126,10 +131,17 @@ type listing struct {
 // ErrNoAgents is the answer of ProviderModels while agents have no model.
 var ErrNoAgents = errors.New("the coding agents have no endpoint")
 
+// llamaCpp is the owned_by of a model a llama.cpp server lists.
+const llamaCpp = "llamacpp"
+
 // ProviderModels is the models the provider in force lists at /models,
 // read with the key in force and the agents' client, and kept for a while.
-// OpenRouter says which take images in architecture.input_modalities; a
-// provider that does not say leaves Images nil.
+// OpenRouter says which take images in architecture.input_modalities, and
+// the token limits in context_length and top_provider.max_completion_tokens;
+// a provider that does not say leaves Images nil and the limits 0. A
+// llama.cpp server's context is meta.n_ctx, the window it serves a request
+// with, when it lists one: its context_length is the window the model was
+// trained with, which can be larger.
 func (l *Live) ProviderModels(ctx context.Context) ([]ProviderModel, error) {
 	st, err := l.load(ctx)
 	if err != nil {
@@ -168,6 +180,14 @@ func (l *Live) ProviderModels(ctx context.Context) ([]ProviderModel, error) {
 			Architecture *struct {
 				InputModalities []string `json:"input_modalities"`
 			} `json:"architecture"`
+			Context     *float64 `json:"context_length"`
+			TopProvider *struct {
+				MaxOutput *float64 `json:"max_completion_tokens"`
+			} `json:"top_provider"`
+			OwnedBy string `json:"owned_by"`
+			Meta    *struct {
+				Context *float64 `json:"n_ctx"`
+			} `json:"meta"`
 		} `json:"data"`
 	}
 	if err := json.NewDecoder(io.LimitReader(resp.Body, maxListBytes)).Decode(&body); err != nil {
@@ -178,7 +198,13 @@ func (l *Live) ProviderModels(ctx context.Context) ([]ProviderModel, error) {
 		if !modelID(d.ID) || len(out) == maxListed {
 			continue
 		}
-		m := ProviderModel{ID: d.ID}
+		m := ProviderModel{ID: d.ID, Context: tokens(d.Context)}
+		if d.OwnedBy == llamaCpp && d.Meta != nil {
+			m.Context = cmp.Or(tokens(d.Meta.Context), m.Context)
+		}
+		if d.TopProvider != nil {
+			m.MaxOutput = tokens(d.TopProvider.MaxOutput)
+		}
 		if a := d.Architecture; a != nil && a.InputModalities != nil {
 			images := slices.Contains(a.InputModalities, "image")
 			m.Images = &images
@@ -191,4 +217,13 @@ func (l *Live) ProviderModels(ctx context.Context) ([]ProviderModel, error) {
 	l.listed = &listing{rev: st.rev, at: time.Now(), models: out}
 	l.mu.Unlock()
 	return out, nil
+}
+
+// tokens is a count of tokens a provider lists, or 0 when it gives none or
+// a number that is no count.
+func tokens(n *float64) int {
+	if n == nil || *n < 1 || *n > math.MaxInt32 {
+		return 0
+	}
+	return int(*n)
 }

@@ -181,15 +181,20 @@ type ChatHistory struct {
 }
 
 // partTypes are the message parts passed on; others are left out.
-// chatbridge.NotePart says what a command with no reply did.
-var partTypes = []string{"text", "reasoning", "step-start", "dynamic-tool", chatbridge.NotePart}
+// chatbridge.NotePart says what a command with no reply did, and
+// chatbridge.NoAnswerPart that a reply ended with no answer; each is passed
+// on as its note alone (note).
+var partTypes = []string{"text", "reasoning", "step-start", "dynamic-tool", chatbridge.NotePart, chatbridge.NoAnswerPart}
+
+// notes are the part and chunk types that carry only a note.
+var notes = []string{chatbridge.NotePart, chatbridge.NoAnswerPart}
 
 // chunkTypes are the stream chunks passed on; others are left out.
 var chunkTypes = []string{
 	"start", "finish", "abort", "error", "message-metadata", "start-step", "finish-step",
 	"text-start", "text-delta", "text-end", "reasoning-start", "reasoning-delta", "reasoning-end",
 	"tool-input-start", "tool-input-delta", "tool-input-available", "tool-input-error",
-	"tool-output-available", "tool-output-error", chatbridge.NotePart,
+	"tool-output-available", "tool-output-error", chatbridge.NotePart, chatbridge.NoAnswerPart,
 }
 
 // ChatCommand is a slash command the chat has, besides those the composer
@@ -219,15 +224,15 @@ const maxDescription = 300
 // reaches Frames.
 var framesCommands = []string{"frames", "frame"}
 
-// note is a command's note part or chunk, re-encoded from its one known
-// field: nil when it has none.
+// note is a note part or chunk (one of notes), re-encoded with its type
+// and its one known field: nil when it has none.
 func note(m map[string]any) map[string]any {
 	d, _ := m["data"].(map[string]any)
 	n, ok := d["note"].(string)
 	if !ok || n == "" {
 		return nil
 	}
-	return map[string]any{"type": chatbridge.NotePart, "data": map[string]any{"note": n}}
+	return map[string]any{"type": m["type"], "data": map[string]any{"note": n}}
 }
 
 type idInput struct {
@@ -629,7 +634,7 @@ func (a *API) History(ctx context.Context, id string) (ChatHistory, error) {
 		for _, p := range m.Parts {
 			typ, _ := p["type"].(string)
 			switch {
-			case typ == chatbridge.NotePart:
+			case slices.Contains(notes, typ):
 				if n := note(p); n != nil {
 					cm.Parts = append(cm.Parts, n)
 				}
@@ -968,7 +973,7 @@ func relay(w io.Writer, from io.Reader) bool {
 		if !slices.Contains(chunkTypes, typ) {
 			continue
 		}
-		if typ == chatbridge.NotePart {
+		if slices.Contains(notes, typ) {
 			if c = note(c); c == nil {
 				continue
 			}

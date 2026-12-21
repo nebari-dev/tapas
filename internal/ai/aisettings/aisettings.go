@@ -1,6 +1,6 @@
 // Package aisettings is the AI settings in force: the platform config's
 // ai.provider, ai.baseURL, ai.model and key (JAVO_AI_API_KEY), with what a
-// platform admin set in Settings > AI in their place. The model features,
+// platform admin set in Admin > Models in their place. The model features,
 // the coding agents' endpoint and the controller read it per call, so a
 // change applies without a restart, on every gateway replica.
 //
@@ -90,7 +90,7 @@ type Live struct {
 type state struct {
 	rev string
 	row *store.AISetting
-	// models is the chat's models saved on Settings > AI; nil: the
+	// models is the chat's models saved on Admin > Models; nil: the
 	// config's.
 	models *store.AIAgentModels
 	// cfg is Config with the settings in place; key and keyFrom the key.
@@ -139,7 +139,7 @@ type View struct {
 	ConfigKey                                  bool
 	// AgentModels is the coding agents' and the chat's models in force,
 	// the default first (model.AgentModels); ImageModels those of them that
-	// take images. ModelsOverridden: they were saved on Settings > AI,
+	// take images. ModelsOverridden: they were saved on Admin > Models,
 	// in place of the config's (ConfigAgentModels, ConfigImageModels).
 	AgentModels, ImageModels             []string
 	ModelsOverridden                     bool
@@ -245,7 +245,7 @@ func (l *Live) resolve(row *store.AISetting, models *store.AIAgentModels) *state
 			st.key, st.keyFrom = string(k), KeyFromSettings
 			break
 		}
-		slog.Warn("the AI key saved in Settings > AI does not open with this gateway's sessions key; save it again", "rev", row.Rev)
+		slog.Warn("the AI key saved in Admin > Models does not open with this gateway's sessions key; save it again", "rev", row.Rev)
 		fallthrough
 	default:
 		if l.ConfigKey != "" && (row == nil || l.sameEndpoint(row.Provider, row.BaseURL)) {
@@ -287,7 +287,7 @@ func (l *Live) Backend(ctx context.Context) (ai.Backend, error) {
 	return st.backend, st.err
 }
 
-// Overridden reports whether settings saved in Settings > AI are in force.
+// Overridden reports whether settings saved in Admin > Models are in force.
 func (l *Live) Overridden(ctx context.Context) (bool, error) {
 	st, err := l.load(ctx)
 	return err == nil && st.row != nil, err

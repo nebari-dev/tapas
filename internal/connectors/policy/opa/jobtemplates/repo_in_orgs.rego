@@ -83,7 +83,7 @@ deny contains rego.metadata.rule() if {
 
 # METADATA
 # title: The repository is named plainly
-# description: The call names a repository Tapas could not read as one plain repository name
+# description: The call names a repository that could not be read as one plain repository name
 deny contains rego.metadata.rule() if {
 	applies
 	some field in ["repo", "parent_repo"]

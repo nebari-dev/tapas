@@ -19,7 +19,7 @@ const DAYS = [
 
 const hours = (h: number) => (Math.round(h * 10) / 10).toString()
 
-/** Settings, Usage: app-hours per person or group in the last days. */
+/** Admin, Usage: app-hours per person or group in the last days. */
 export function Usage() {
   const [by, setBy] = useState<'person' | 'group'>('person')
   const [days, setDays] = useState('7')
@@ -27,8 +27,6 @@ export function Usage() {
   return (
     <SettingsPage
       label="Usage"
-      title="Usage"
-      part="usage"
       intro="App-hours are the hours apps ran, per person or group, over the last days."
       actions={
         <div className="row usage-controls">

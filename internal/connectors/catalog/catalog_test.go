@@ -128,12 +128,12 @@ func TestGitHubReadsNeedNoApproval(t *testing.T) {
 	if !ok {
 		t.Fatal("no github entry")
 	}
-	for _, tool := range []string{"get_me", "get_file_contents", "list_issues", "list_pull_requests", "search_repositories", "list_commits"} {
+	for _, tool := range []string{"get_me", "get_file_contents", "list_issues", "list_pull_requests", "search_repositories", "list_commits", "list_notifications", "get_discussion", "actions_list", "get_job_logs", "list_dependabot_alerts"} {
 		if got := connectors.ModeOf(e.ToolModes, tool); got != connectors.ToolRead {
 			t.Errorf("%s is %s, want read", tool, got)
 		}
 	}
-	for _, tool := range []string{"create_issue", "merge_pull_request", "push_files", "delete_file"} {
+	for _, tool := range []string{"create_issue", "merge_pull_request", "push_files", "delete_file", "actions_run_trigger"} {
 		if got := connectors.ModeOf(e.ToolModes, tool); got != connectors.ToolWrite {
 			t.Errorf("%s is %s, want write", tool, got)
 		}

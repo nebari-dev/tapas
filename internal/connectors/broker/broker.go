@@ -50,6 +50,9 @@ type Jobs interface {
 	AddRunCall(ctx context.Context, jobID, runID, tool string, was int) (bool, error)
 	// Refuse records a call Tapas refused against its run.
 	Refuse(ctx context.Context, r model.RunRefusal) error
+	// Log keeps a call of a run, allowed or refused, for the run's
+	// activity.
+	Log(ctx context.Context, c model.RunCallEntry) error
 }
 
 // CallTracer starts the span of a connector call with what is known then;

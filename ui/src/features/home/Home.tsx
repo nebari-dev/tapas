@@ -1,6 +1,6 @@
 // Home: the person's daily brief. A header that greets them by first name
 // under an illustration for the time of day and the weekday, "Today" with the
-// day's workflow runs, new updates (what waits on the person) and their apps,
+// day's workflow runs, new updates (what changed for the person lately) and their apps,
 // running ones first, then the most recently used. The chat app is left out of
 // them: pi has its own place. A person who may chat but has no chat app yet is
 // offered to create it. Meetings and the weather come later: they need data
@@ -13,7 +13,7 @@ import { StatusIcon } from '../../components/Pill'
 import { useWorkspaces } from '../../lib/queries'
 import { usePicture } from '../apps/CardThumb'
 import { heldStep, openLink, pillStatus, stopNote } from '../apps/status'
-import { useStartChatInBackground } from '../chat/queries'
+import { useNewAppPath, useStartChatInBackground } from '../chat/queries'
 import { ChatSetup } from './ChatSetup'
 import { Hero } from './Hero'
 import { nextHeroChange } from './scene'
@@ -76,12 +76,13 @@ function RecentApp({ app }: { app: Workspace }) {
 
 function RecentApps() {
   const apps = useWorkspaces().data
+  const newApp = useNewAppPath()
   if (!apps) return <div className="home-recent-grid" aria-busy="true" />
   const recent = recentApps(apps)
   if (recent.length === 0) {
     return (
       <p className="home-empty">
-        No apps yet. <Link to="/apps/new">Make your first app</Link>.
+        No apps yet. <Link to={newApp}>Make your first app</Link>.
       </p>
     )
   }
@@ -121,7 +122,7 @@ export function Home() {
       <Hero now={now} />
       <ChatSetup />
       <Today now={now} />
-      <Updates />
+      <Updates now={now} />
       <section className="home-apps home-sec" aria-labelledby="home-recent-h">
         <div className="home-sec-head">
           <h2 id="home-recent-h" className="home-sec-h">

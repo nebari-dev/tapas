@@ -4,9 +4,11 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"strings"
 	"sync"
 	"testing"
@@ -291,5 +293,54 @@ func TestMemoryOffForwardsTheSameBytes(t *testing.T) {
 				t.Fatalf("memory on with no results sent\n%s\nwant\n%s", emptyBytes, tc.want)
 			}
 		})
+	}
+}
+
+// piCached is a request as pi 1.4.0 sends it for an Anthropic model with
+// cacheControlFormat "anthropic": cache_control on the system prompt, the
+// last tool and the last message's text (pi-ai api/openai-completions.js,
+// applyAnthropicCacheControl). Anthropic caches only what is marked.
+const piCached = `{"model":"admin/model","stream":true,` +
+	`"messages":[{"role":"system","content":[{"type":"text","text":"You are pi.","cache_control":{"type":"ephemeral"}}]},` +
+	`{"role":"user","content":[{"type":"text","text":"list the files","cache_control":{"type":"ephemeral","ttl":"1h"}}]}],` +
+	`"tools":[{"type":"function","function":{"name":"read","parameters":{"type":"object"}}},` +
+	`{"type":"function","function":{"name":"bash","parameters":{"type":"object"}},"cache_control":{"type":"ephemeral"}}]}`
+
+// sentParts decodes the messages and tools of a request body.
+func sentParts(t *testing.T, raw []byte) (msgs, tools []any) {
+	t.Helper()
+	var b struct {
+		Messages []any `json:"messages"`
+		Tools    []any `json:"tools"`
+	}
+	if err := json.Unmarshal(raw, &b); err != nil {
+		t.Fatalf("request %s: %v", raw, err)
+	}
+	return b.Messages, b.Tools
+}
+
+func TestAnthropicCacheMarksReachTheProvider(t *testing.T) {
+	wantMsgs, wantTools := sentParts(t, []byte(piCached))
+
+	var off []byte
+	post(memProxy(&upstream{Server: rawUpstream(t, &off)}, nil, nil, time.Second), piCached)
+	msgs, tools := sentParts(t, off)
+	if !reflect.DeepEqual(msgs, wantMsgs) || !reflect.DeepEqual(tools, wantTools) {
+		t.Fatalf("memory off: the provider got\n%s\nnot the messages and tools pi sent", off)
+	}
+
+	// A recalled memory goes after the marked system text, so the cached
+	// prefix (tools, then the system prompt) is the same on every call.
+	var on []byte
+	fake := &fakeMemory{results: []memory.Memory{{ID: "1", Text: "I prefer tabs over spaces"}}}
+	post(memProxy(&upstream{Server: rawUpstream(t, &on)}, fake, nil, time.Second), piCached)
+	msgs, tools = sentParts(t, on)
+	if !reflect.DeepEqual(tools, wantTools) || !reflect.DeepEqual(msgs[1:], wantMsgs[1:]) {
+		t.Fatalf("memory on: the provider got\n%s\nnot the tools and conversation pi sent", on)
+	}
+	sys, _ := msgs[0].(map[string]any)["content"].([]any)
+	wantSys := wantMsgs[0].(map[string]any)["content"].([]any)
+	if len(sys) != 2 || !reflect.DeepEqual(sys[0], wantSys[0]) || !strings.Contains(fmt.Sprint(sys[1]), "I prefer tabs over spaces") {
+		t.Fatalf("memory on: system content %v, want pi's marked text first, then the note", sys)
 	}
 }

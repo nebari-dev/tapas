@@ -109,15 +109,34 @@ func TestCompactRunsAndIsKept(t *testing.T) {
 }
 
 func TestACompactionThatFailsSaysWhy(t *testing.T) {
-	f := &fakePi{t: t, sessions: t.TempDir(), commands: true}
+	f := &fakePi{t: t, sessions: t.TempDir(), commands: true, compactError: "Summarization failed: 500"}
 	_, srv := newBridge(t, f, nil)
 
 	chunks := sendCommand(t, srv.URL, "/compact")
-	if len(chunks) < 2 || chunks[len(chunks)-2]["errorText"] != "Pi did not compact the conversation: Nothing to compact (session too small)" {
+	if len(chunks) < 2 || chunks[len(chunks)-2]["errorText"] != "The chat did not compact the conversation: Summarization failed: 500" {
 		t.Errorf("chunks %v", chunks)
 	}
 	if !slices.Equal(f.compacts, []string{""}) {
 		t.Errorf("compacted with %q", f.compacts)
+	}
+}
+
+// Nothing to compact is an answer, not a failure: there is nothing to try again.
+func TestNothingToCompactIsANote(t *testing.T) {
+	for piSays, want := range map[string]string{
+		"Nothing to compact (session too small)": "This chat is still short, so there is nothing to compact yet.",
+		"Already compacted":                      "This chat is already compacted.",
+	} {
+		f := &fakePi{t: t, sessions: t.TempDir(), commands: true, compactError: piSays}
+		_, srv := newBridge(t, f, nil)
+
+		chunks := sendCommand(t, srv.URL, "/compact")
+		if got := noteOf(chunks); got != want {
+			t.Errorf("%s: note %q, want %q", piSays, got, want)
+		}
+		if got := chunks[len(chunks)-1]; got["type"] != "finish" || got["finishReason"] != "stop" {
+			t.Errorf("%s: last chunk %v", piSays, got)
+		}
 	}
 }
 
