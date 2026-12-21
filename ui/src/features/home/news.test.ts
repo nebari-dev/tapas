@@ -1,10 +1,17 @@
-import { describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { JobRuns, JobView, Plan, RunMessage, SharedApp } from '../../api'
 import { plan, stepsAt, ws } from '../../test/fixtures'
 import { agentSaid, appUpdates, approvalUpdates, decidedUpdates, historyRunUpdates, newest, plainText, runUpdates, sharedUpdates } from './news'
 
 const NOW = Date.parse('2026-12-19T12:00:00Z')
 const daysAgo = (d: number) => new Date(NOW - d * 86400_000).toISOString()
+
+// The fixtures are dated from NOW, so the code under test reads the same clock.
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['Date'] })
+  vi.setSystemTime(NOW)
+})
+afterEach(() => vi.useRealTimers())
 
 function job(name: string, finished: string | undefined, over: Partial<JobView> = {}): JobView {
   return {

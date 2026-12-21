@@ -613,6 +613,8 @@ func (r *Reconciler) platform() Platform {
 // built without the SSH keys. Locked, it starts in the agent's lock, so
 // the agent's folder and added folders are part of its fingerprint, and a
 // change of them, or of who made the app, replaces it.
+//
+// An app served on a subdomain also covers its address (addressMark).
 func (r *Reconciler) layoutFingerprint(app *model.App, t *model.Template, layout podstorage.Layout, maker *model.App) string {
 	fp, more := LayoutFingerprint(app, t, layout), ""
 	if app.MadeBy != "" {
@@ -627,11 +629,29 @@ func (r *Reconciler) layoutFingerprint(app *model.App, t *model.Template, layout
 	default:
 		more += " landlock" + strings.Join(slices.Concat(containerPlaces.lockGrants(as), containerPlaces.kindGrants(t)), "\x00")
 	}
+	more += r.addressMark(app)
 	if more == "" {
 		return fp
 	}
 	sum := sha256.Sum256([]byte(fp + more))
 	return hex.EncodeToString(sum[:8])
+}
+
+// addressMark is the address app's pod is started with ({{.BaseURL}} and
+// {{.Host}}) when app is served at the root of a host of its own
+// (urls.mode subdomain), so moving apps from paths to subdomains, or to
+// another apps domain, replaces each running app once. In path mode it is
+// empty, which keeps the fingerprint every pod had before addresses were
+// covered.
+func (r *Reconciler) addressMark(app *model.App) string {
+	if r.Exposure == nil {
+		return ""
+	}
+	base, host := r.platform().address(app)
+	if base != "/" {
+		return ""
+	}
+	return " at " + host + base
 }
 
 // fingerprint is what a pod built for app now would be marked with: its

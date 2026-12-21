@@ -338,6 +338,9 @@ type Server struct {
 	// internalHost serves /api/ and /mcp like uiHost (Config.InternalHost).
 	internalHost string
 	apps         http.Handler
+	// old redirects the path addresses apps had before urls.mode became
+	// subdomain; nil in path mode.
+	old *oldAppAddresses
 	// ui is the built UI's files (nil without one): on one host they are
 	// never an app's root request.
 	ui http.FileSystem
@@ -586,7 +589,8 @@ func NewServer(cfg Config) *Server {
 		}
 		bodies.ServeHTTP(w, r)
 	})
-	srv := &Server{API: api, mux: mux, handler: handler, exp: cfg.Exposure, uiHost: cfg.URLs.UIHost, internalHost: cfg.InternalHost, https: cfg.URLs.URLScheme() == "https", ui: ui, refreshes: refreshes}
+	srv := &Server{API: api, mux: mux, handler: handler, exp: cfg.Exposure, uiHost: cfg.URLs.UIHost, internalHost: cfg.InternalHost, https: cfg.URLs.URLScheme() == "https", ui: ui, refreshes: refreshes,
+		old: newOldAppAddresses(cfg.URLs, cfg.Exposure)}
 	return srv
 }
 
@@ -656,6 +660,11 @@ var gatewayHeaders = map[string]string{
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if s.https {
 		w.Header().Set("Strict-Transport-Security", hsts)
+	}
+	// Before the apps: the old apps host may be the new apps domain itself,
+	// which no app's address is.
+	if s.old != nil && s.old.redirect(w, r) {
+		return
 	}
 	if s.apps != nil && (s.forApps(r) || s.appAtRoot(r)) {
 		s.apps.ServeHTTP(w, r)

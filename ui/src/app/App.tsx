@@ -6,6 +6,7 @@ import { AppDetail } from '../features/apps/AppDetail'
 import { EditingPage } from '../features/editing/EditingPage'
 import { Login } from '../features/auth/Login'
 import { NewApp } from '../features/apps/NewApp'
+import { NotFound } from './NotFound'
 import { PlanPage } from '../features/ai/PlanPage'
 import { SessionGuard } from './SessionGuard'
 import { ConnectionCallback } from '../features/settings/ConnectionCallback'
@@ -90,6 +91,7 @@ const ROUTES: RouteObject[] = [
       { path: 'plans/:id', element: <PlanPage /> },
       { path: 'shared', element: <Navigate to="/apps?show=shared" replace /> },
       ...features.flatMap((f) => f.routes),
+      { path: '*', element: <NotFound /> },
     ],
   },
 ]
