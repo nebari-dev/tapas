@@ -12,6 +12,8 @@ import {
   deleteMemory,
   deleteSecret,
   listMemories,
+  listFrames,
+  getFrame,
   listSecrets,
   listEnvironments,
   setWorkspaceEnv,
@@ -137,6 +139,8 @@ export const keys = {
   secrets: ['secrets'] as const,
   myConnectors: ['connectors'] as const,
   memories: ['memories'] as const,
+  frames: ['frames'] as const,
+  frame: (name: string) => ['frames', name] as const,
   info: ['info'] as const,
   environments: ['environments'] as const,
 }
@@ -798,6 +802,29 @@ export function useMemories() {
     queryKey: keys.memories,
     retry: false,
     queryFn: async () => (await listMemories({ throwOnError: true })).data ?? [],
+  })
+}
+
+/**
+ * The Frames the person may read, read from Frames with their own token. The
+ * answer's state says when Frames is off, or when they must sign in again.
+ */
+export function useFrames() {
+  return useQuery({
+    queryKey: keys.frames,
+    retry: false,
+    staleTime: 60_000,
+    queryFn: async () => (await listFrames({ throwOnError: true })).data,
+  })
+}
+
+/** One Frame as Markdown, with what it inherits. It answers 404 for one the person may not read. */
+export function useFrame(name: string) {
+  return useQuery({
+    queryKey: keys.frame(name),
+    retry: false,
+    staleTime: 60_000,
+    queryFn: async () => (await getFrame({ path: { name }, throwOnError: true })).data,
   })
 }
 

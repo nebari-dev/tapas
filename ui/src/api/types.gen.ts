@@ -1479,6 +1479,55 @@ export type FoldersView = {
     project: string;
 };
 
+export type Frame = {
+    /**
+     * The Frame as Markdown, with what it inherits, as an agent reads it; empty for any state but ok
+     */
+    markdown: string;
+    /**
+     * Why, for any state but ok
+     */
+    message?: string;
+    /**
+     * The Frame's name
+     */
+    name: string;
+    /**
+     * ok: the answer holds what Frames gave. off: Frames is not set up here. not_connected: sign in to Tapas again. denied: the connector policy does not let Knowledge read Frames
+     */
+    state: 'ok' | 'off' | 'not_connected' | 'denied';
+};
+
+export type FrameSummary = {
+    /**
+     * Its one-line summary
+     */
+    description: string;
+    /**
+     * The Frame's name, which GET /api/frames/{name} reads
+     */
+    name: string;
+    /**
+     * Its latest version
+     */
+    version: string;
+};
+
+export type FramesList = {
+    /**
+     * The Frames the person may read, in Frames' order; empty for any state but ok
+     */
+    frames: Array<FrameSummary> | null;
+    /**
+     * Why, for any state but ok
+     */
+    message?: string;
+    /**
+     * ok: the answer holds what Frames gave. off: Frames is not set up here. not_connected: sign in to Tapas again. denied: the connector policy does not let Knowledge read Frames
+     */
+    state: 'ok' | 'off' | 'not_connected' | 'denied';
+};
+
 export type Group = {
     label: string;
     value: string;
@@ -7924,6 +7973,93 @@ export type WarmFilesResponses = {
 };
 
 export type WarmFilesResponse = WarmFilesResponses[keyof WarmFilesResponses];
+
+export type ListFramesData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/frames';
+};
+
+export type ListFramesErrors = {
+    /**
+     * Unauthorized
+     */
+    401: ErrorModel;
+    /**
+     * Forbidden
+     */
+    403: ErrorModel;
+    /**
+     * Internal Server Error
+     */
+    500: ErrorModel;
+    /**
+     * Bad Gateway
+     */
+    502: ErrorModel;
+};
+
+export type ListFramesError = ListFramesErrors[keyof ListFramesErrors];
+
+export type ListFramesResponses = {
+    /**
+     * OK
+     */
+    200: FramesList;
+};
+
+export type ListFramesResponse = ListFramesResponses[keyof ListFramesResponses];
+
+export type GetFrameData = {
+    body?: never;
+    path: {
+        /**
+         * The Frame's name: lowercase letters, digits and dashes
+         */
+        name: string;
+    };
+    query?: never;
+    url: '/api/frames/{name}';
+};
+
+export type GetFrameErrors = {
+    /**
+     * Unauthorized
+     */
+    401: ErrorModel;
+    /**
+     * Forbidden
+     */
+    403: ErrorModel;
+    /**
+     * Not Found
+     */
+    404: ErrorModel;
+    /**
+     * Unprocessable Entity
+     */
+    422: ErrorModel;
+    /**
+     * Internal Server Error
+     */
+    500: ErrorModel;
+    /**
+     * Bad Gateway
+     */
+    502: ErrorModel;
+};
+
+export type GetFrameError = GetFrameErrors[keyof GetFrameErrors];
+
+export type GetFrameResponses = {
+    /**
+     * OK
+     */
+    200: Frame;
+};
+
+export type GetFrameResponse = GetFrameResponses[keyof GetFrameResponses];
 
 export type ResetHomeData = {
     body?: never;

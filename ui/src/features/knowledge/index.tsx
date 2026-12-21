@@ -1,6 +1,7 @@
 import { Brain } from 'lucide-react'
 import { Navigate } from 'react-router'
 import type { FeatureModule } from '..'
+import { FramePage } from './FramePage'
 import { Knowledge } from './Knowledge'
 import { KNOWLEDGE } from './sections'
 
@@ -14,6 +15,7 @@ export const knowledgeFeature: FeatureModule = {
         // Knowledge opens on its first tab.
         { index: true, element: <Navigate to={KNOWLEDGE[0].slug} replace /> },
         ...KNOWLEDGE.map((t) => ({ path: t.slug, element: t.element })),
+        { path: 'frames/:name', element: <FramePage /> },
       ],
     },
   ],
