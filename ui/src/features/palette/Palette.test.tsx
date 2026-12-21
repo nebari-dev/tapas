@@ -158,6 +158,18 @@ describe('Palette', () => {
     await waitFor(() => expect(location()).toBe('/terminal'))
   })
 
+  it('finds Memories under Knowledge, by its name and by a word it is known by', async () => {
+    api()
+    renderApp('/templates')
+    let dialog = await search('memories')
+    const option = await within(within(dialog).getByRole('group', { name: 'Go to' })).findByRole('option', { name: /^Memories/ })
+    expect(option.textContent).toContain('Knowledge')
+    await userEvent.keyboard('{Escape}')
+    dialog = await search('remember')
+    await userEvent.click(await within(within(dialog).getByRole('group', { name: 'Go to' })).findByRole('option', { name: /^Memories/ }))
+    await waitFor(() => expect(location()).toBe('/knowledge/memories'))
+  })
+
   it('finds each Settings entry by its own name, and the Admin tabs only for a platform admin', async () => {
     api()
     const first = renderApp('/templates')

@@ -272,7 +272,7 @@ describe('The chat at /chat', () => {
     renderApp('/chat')
     await userEvent.click(await screen.findByRole('button', { name: 'Memory: 2 remembered' }))
     expect(await screen.findByText('The chat remembers 2 things about you')).toBeTruthy()
-    expect(screen.getByRole('menuitem', { name: 'Manage memories' }).getAttribute('href')).toBe('/settings/memories')
+    expect(screen.getByRole('menuitem', { name: 'Manage memories' }).getAttribute('href')).toBe('/knowledge/memories')
     await userEvent.click(screen.getByRole('menuitem', { name: 'Remember something' }))
     const box = screen.getByRole('textbox', { name: 'Message the chat' }) as HTMLTextAreaElement
     await waitFor(() => expect(box.value).toBe('remember: '))

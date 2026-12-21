@@ -9,7 +9,7 @@ import { InlineConfirm, useAsking } from '../../components/InlineConfirm'
 import { ApiError, problemText } from '../../lib/http'
 import { useDeleteMemory, useMemories } from '../../lib/queries'
 import { useAgentStatus } from '../ai/ai'
-import { SettingsPage } from './SettingsPage'
+import { SettingsPage } from '../settings/SettingsPage'
 
 const HINT = 'Tell the chat or a coding agent "remember that ..." to add one.'
 
@@ -75,7 +75,7 @@ function MemoryRow({ m }: { m: MemoryView }) {
   )
 }
 
-/** Settings, Memories: what the platform's memory service holds about the signed-in person, each of which they can delete. */
+/** Knowledge, Memories: what the platform's memory service holds about the signed-in person, each of which they can delete. */
 export function Memories() {
   const memories = useMemories()
   // On their own key a person's agents never reach the platform's memory.

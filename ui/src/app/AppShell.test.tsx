@@ -308,11 +308,11 @@ describe('AppShell', () => {
     expect(account.textContent).toContain('alice')
   })
 
-  it('puts Home and Search first, then a divider, then Apps, Workflows, Activity and Files', () => {
+  it('puts Home and Search first, then a divider, then Apps, Workflows, Activity, Knowledge and Files', () => {
     setup('/apps')
     const nav = screen.getByRole('navigation', { name: 'Main' })
     const order = [...nav.querySelectorAll('a, button, hr')].map((el) => el.getAttribute('aria-label') ?? el.tagName)
-    expect(order).toEqual(['Home', 'Search', 'HR', 'Apps', 'Workflows', 'Activity', 'Files'])
+    expect(order).toEqual(['Home', 'Search', 'HR', 'Apps', 'Workflows', 'Activity', 'Knowledge', 'Files'])
   })
 
   it('links to the Files page from the navigation', async () => {
@@ -342,6 +342,6 @@ describe('AppShell', () => {
     expect(pageName('/chat/abc')).toBe('Chat')
     expect(pageName('/files/view')).toBe('Files')
     expect(pageName('/terminal')).toBe('Terminal')
-    expect(pageName('/settings/memories')).toBe('Settings')
+    expect(pageName('/settings/tokens')).toBe('Settings')
   })
 })
