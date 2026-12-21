@@ -3831,6 +3831,133 @@
         ],
         "type": "object"
       },
+      "Frame": {
+        "additionalProperties": false,
+        "properties": {
+          "markdown": {
+            "description": "The Frame as Markdown, with what it inherits, as an agent reads it; empty for any state but ok",
+            "type": "string"
+          },
+          "message": {
+            "description": "Why, for any state but ok",
+            "type": "string"
+          },
+          "name": {
+            "description": "The Frame's name",
+            "type": "string"
+          },
+          "state": {
+            "description": "ok: the answer holds what Frames gave. off: Frames is not set up here. not_connected: sign in to Tapas again. denied: the connector policy does not let Knowledge read Frames",
+            "enum": [
+              "ok",
+              "off",
+              "not_connected",
+              "denied"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "state",
+          "name",
+          "markdown"
+        ],
+        "type": "object"
+      },
+      "FrameParent": {
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "description": "The parent's name, the part of ref after the last slash",
+            "type": "string"
+          },
+          "ref": {
+            "description": "The parent as Frames names it: org/name",
+            "type": "string"
+          },
+          "version": {
+            "description": "The parent's version the Frame pins",
+            "type": "string"
+          }
+        },
+        "required": [
+          "ref",
+          "name",
+          "version"
+        ],
+        "type": "object"
+      },
+      "FrameSummary": {
+        "additionalProperties": false,
+        "properties": {
+          "description": {
+            "description": "Its one-line summary",
+            "type": "string"
+          },
+          "name": {
+            "description": "The Frame's name, which GET /api/frames/{name} reads",
+            "type": "string"
+          },
+          "parents": {
+            "description": "With parents=true, the Frames it inherits from, in order; left out when it inherits from none, and always without parents=true",
+            "items": {
+              "$ref": "#/components/schemas/FrameParent"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "version": {
+            "description": "Its latest version",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "version",
+          "description"
+        ],
+        "type": "object"
+      },
+      "FramesList": {
+        "additionalProperties": false,
+        "properties": {
+          "frames": {
+            "description": "The Frames the person may read, in Frames' order; empty for any state but ok",
+            "items": {
+              "$ref": "#/components/schemas/FrameSummary"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "incomplete": {
+            "description": "With parents=true: some Frames' parents could not be read, so the hierarchy may miss links",
+            "type": "boolean"
+          },
+          "message": {
+            "description": "Why, for any state but ok",
+            "type": "string"
+          },
+          "state": {
+            "description": "ok: the answer holds what Frames gave. off: Frames is not set up here. not_connected: sign in to Tapas again. denied: the connector policy does not let Knowledge read Frames",
+            "enum": [
+              "ok",
+              "off",
+              "not_connected",
+              "denied"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "state",
+          "frames"
+        ],
+        "type": "object"
+      },
       "Group": {
         "additionalProperties": false,
         "properties": {
@@ -16963,6 +17090,194 @@
         "summary": "Get the user's home folder ready to list",
         "tags": [
           "files"
+        ]
+      }
+    },
+    "/api/frames": {
+      "get": {
+        "description": "Your organization's Frames that Frames lets you read, with each one's version and summary. With parents=true, also what each one inherits from, read from its get_frame answer: one more audited read per Frame, at most 100, and incomplete true when some could not be read. Read with your own Frames token, through the built-in Frames connector, as an agent's call is: the connector policy is asked and the read is audited. Any API token gets 403: an agent reads Frames through /mcp. With Frames off, or no usable token for you, the answer is 200 with a state saying so. 502 when Frames fails.",
+        "operationId": "listFrames",
+        "parameters": [
+          {
+            "description": "Also read what each Frame inherits from: one get_frame call per Frame, at most 100",
+            "explode": false,
+            "in": "query",
+            "name": "parents",
+            "schema": {
+              "description": "Also read what each Frame inherits from: one get_frame call per Frame, at most 100",
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FramesList"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "502": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Bad Gateway"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "The Frames you may read (browser session only)",
+        "tags": [
+          "frames"
+        ]
+      }
+    },
+    "/api/frames/{name}": {
+      "get": {
+        "description": "The Frame with what it inherits, as get_frame composes it for an agent. 404 for a Frame that does not exist or that you may not read; Frames answers both the same. 422 for a name no Frame can have. Read with your own Frames token, through the built-in Frames connector, as an agent's call is: the connector policy is asked and the read is audited. Any API token gets 403: an agent reads Frames through /mcp. With Frames off, or no usable token for you, the answer is 200 with a state saying so. 502 when Frames fails.",
+        "operationId": "getFrame",
+        "parameters": [
+          {
+            "description": "The Frame's name: lowercase letters, digits and dashes",
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "description": "The Frame's name: lowercase letters, digits and dashes",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Frame"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "502": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Bad Gateway"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "One Frame as Markdown (browser session only)",
+        "tags": [
+          "frames"
         ]
       }
     },

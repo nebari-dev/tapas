@@ -52,6 +52,7 @@ import (
 	"github.com/nebari-dev/javo/internal/gateway/clusterview"
 	gwconnectors "github.com/nebari-dev/javo/internal/gateway/connectors"
 	"github.com/nebari-dev/javo/internal/gateway/environments"
+	"github.com/nebari-dev/javo/internal/gateway/frames"
 	"github.com/nebari-dev/javo/internal/gateway/home"
 	"github.com/nebari-dev/javo/internal/gateway/hooks"
 	"github.com/nebari-dev/javo/internal/gateway/jobs"
@@ -471,6 +472,7 @@ func NewServer(cfg Config) *Server {
 	(&templates.API{DB: cfg.Store, Roles: cfg.Roles, Run: run, Idle: cfg.IdleStop}).Register(api)
 	mountConnectors(api, cfg)
 	(&calendar.API{Reader: calendarReader(cb), CallerOf: pageCaller(cfg.Roles), PublicURL: cfg.MCP.PublicURL, Now: cfg.Now}).Register(api)
+	(&frames.API{Reader: framesReader(cb, framesOn(cfg)), CallerOf: framesPageCaller(cfg.Roles, agentTokensOf(cfg))}).Register(api)
 	chatAddr := cfg.AppAddr
 	if chatAddr == nil && cfg.Executor != nil {
 		chatAddr = cfg.Executor.Addr

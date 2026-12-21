@@ -124,6 +124,8 @@ const PAGES = [
   { path: '/apps/notebook', name: 'app stopped for being idle' },
   { path: '/jobs' },
   { path: '/knowledge/memories' },
+  { path: '/knowledge/frames' },
+  { path: '/knowledge/frames/brand-voice' },
   { path: '/jobs?tab=discover', name: 'workflows to discover' },
   { path: '/jobs?jobs=none', name: 'no workflows yet' },
   { path: '/jobs', name: 'workflow search', act: [askText('.wf-search input', 'meeting')] },
