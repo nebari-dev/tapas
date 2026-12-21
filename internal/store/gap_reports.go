@@ -242,3 +242,23 @@ func (g *GapReports) AuditRead(ctx context.Context, actor model.Actor, r GapRepo
 		return effect{audit: &auditRow{action: "gap_report.read", kind: gapReportKind, id: r.ID, owner: r.Reporter, detail: detail}}, nil
 	})
 }
+
+// DeleteFor deletes every report of reporter (their account is being
+// removed), with what is attached to them and the screenshots they
+// uploaded for a report not sent, and returns how many. Issues
+// filed on GitHub stay there. It is audited as gap_report.delete_all.
+func (g *GapReports) DeleteFor(ctx context.Context, actor model.Actor, reporter string) (int64, error) {
+	var n int64
+	err := g.s.mutate(ctx, actor, func(q *sqlcgen.Queries) (effect, error) {
+		// Screenshots uploaded for a report never sent go too.
+		if err := q.DeleteWaitingGapFiles(ctx, reporter); err != nil {
+			return effect{}, err
+		}
+		var err error
+		if n, err = q.DeleteGapReportsByReporter(ctx, reporter); err != nil {
+			return effect{}, err
+		}
+		return effect{audit: &auditRow{action: "gap_report.delete_all", kind: gapReportKind, owner: reporter, detail: map[string]int64{"count": n}}}, nil
+	})
+	return n, err
+}

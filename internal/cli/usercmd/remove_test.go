@@ -672,3 +672,48 @@ func TestUserRemoveWithdrawsTheirPublishedWorkflows(t *testing.T) {
 		t.Errorf("withdraw audits = %+v, want one for alice's workflow by the CLI", withdrawn)
 	}
 }
+
+// A removed person's gap reports are deleted, with what is attached to
+// them; other people's stay. The deletion is audited and summed up.
+func TestUserRemoveDeletesTheirGapReports(t *testing.T) {
+	ctx := context.Background()
+	at := time.Date(2026, 12, 15, 9, 0, 0, 0, time.UTC)
+	e := newEnv(t)
+	alice := ssoPerson(t, e, "s-1", "alice", "alice@example.com")
+	bob := ssoPerson(t, e, "s-2", "bob", "bob@example.com")
+	for i, who := range []string{alice.Name, alice.Name, bob.Name} {
+		r := store.GapReport{ID: "r" + string(rune('1'+i)), Reporter: who, Kind: "bug", Title: "Save fails",
+			Details: map[string]string{"happened": "an error", "expected": "saved"}, CreatedAt: at}
+		if err := e.db.GapReports().Create(ctx, model.Actor{Person: who}, r, 10, at.Add(-time.Hour), store.GapAttachments{}); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	out, _, err := runUser(t, e, "remove", alice.Name)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if !strings.Contains(out, "2 gap reports deleted") {
+		t.Errorf("summary %q does not say the reports were deleted", out)
+	}
+	if left, err := e.db.GapReports().ListByReporter(ctx, alice.Name); err != nil || len(left) != 0 {
+		t.Errorf("alice's reports left: %+v, %v", left, err)
+	}
+	if left, err := e.db.GapReports().ListByReporter(ctx, bob.Name); err != nil || len(left) != 1 {
+		t.Errorf("bob's reports: %+v, %v", left, err)
+	}
+	events, err := e.db.Audit().List(ctx, 1000)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var deletes []store.AuditEvent
+	for _, ev := range events {
+		if ev.Action == "gap_report.delete_all" {
+			deletes = append(deletes, ev)
+		}
+	}
+	if len(deletes) != 1 || deletes[0].ObjectOwner != alice.Name {
+		t.Errorf("audit: %+v", deletes)
+	}
+}

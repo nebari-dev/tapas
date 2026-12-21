@@ -77,7 +77,9 @@ describe('Report a gap', () => {
     })
     renderApp('/report?kind=bug')
     const png = (name: string) => new File(['png'], name, { type: 'image/png' })
-    await userEvent.upload(await screen.findByLabelText('Screenshots'), [png('one.png'), png('two.png')])
+    // Picked with a button like the rest of the app's, not the browser's own file control.
+    expect(await screen.findByRole('button', { name: 'Add screenshots' })).toBeTruthy()
+    await userEvent.upload(screen.getByLabelText('Screenshots'), [png('one.png'), png('two.png')])
     expect(await screen.findByText('two.png')).toBeTruthy()
     await userEvent.click(screen.getByRole('button', { name: 'Remove one.png' }))
     await userEvent.type(screen.getByLabelText('Title'), 'Saving fails')
@@ -184,6 +186,9 @@ describe('Report a gap', () => {
     mockApi({ 'GET /api/me': { body: me }, 'GET /api/gaps/status': { body: { enabled: false } } })
     renderApp('/report')
     expect(await screen.findByText('Reporting a gap is off on this platform.')).toBeTruthy()
+    // No dead end: it says who turns it on and how, and offers no list that would answer 404.
+    expect(screen.getByText('A platform admin turns it on with the chart value gapReports.enabled.')).toBeTruthy()
     expect(screen.queryByRole('button', { name: 'Send report' })).toBeNull()
+    expect(screen.queryByRole('link', { name: 'Your reports' })).toBeNull()
   })
 })
