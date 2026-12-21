@@ -1300,7 +1300,8 @@ body:has(.home){--bg-wash:var(--home-wash)}
 /* The top of Home: its pages as tabs, when it has more than one, and the button that arranges it. Alone, the button floats over the first block's corner. */
 .home{position:relative}
 .home-top{display:flex;align-items:center;gap:12px;min-height:32px}
-.home-top.float{position:absolute;top:24px;right:8px;z-index:4;min-height:0}
+/* Customize sits in the space over the first block, clear of what that block puts at its top right (Today's week). */
+.home-top.float{position:absolute;top:-22px;right:0;z-index:4;min-height:0}
 .home-customize{margin-left:auto;background:color-mix(in srgb,var(--surface) 70%,transparent);border-color:var(--border-subtle);color:var(--text-2);opacity:.75;transition:opacity var(--duration-base) var(--ease-standard)}
 .home-customize:hover,.home-customize:focus-visible{opacity:1}
 .home-pages{display:flex;align-items:center;gap:8px;min-width:0;flex:1}
@@ -1311,7 +1312,7 @@ body:has(.home){--bg-wash:var(--home-wash)}
 .home-pages a[aria-current="page"]{background:var(--accent-soft);color:var(--accent-text);font-weight:600}
 .home-pages a:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
 .home-pages li.on:has(.home-page-name){padding:2px 4px 2px 2px;background:var(--accent-soft)}
-.home-page-name{min-width:0;max-width:240px;padding:4px 8px;border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--surface);color:var(--text);font:inherit;font-size:var(--fs-sm);line-height:20px;font-weight:600}
+.home-page-name{field-sizing:content;min-width:6ch;max-width:240px;padding:4px 8px;border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--surface);color:var(--text);font:inherit;font-size:var(--fs-sm);line-height:20px;font-weight:600}
 .home-page-name:focus-visible{outline:2px solid var(--accent);outline-offset:0}
 .home-blank{padding:48px 0;text-align:center}
 /* How a block is set to look. */
