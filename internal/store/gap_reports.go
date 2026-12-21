@@ -28,8 +28,12 @@ type GapReport struct {
 	IssueNumber int64
 	IssueURL    string
 	IssueError  string
-	// SlackError is the last failure to announce it in Slack.
-	SlackError string
+	// SlackError is the last failure to announce it in Slack, and
+	// SlackTriedAt when announcing it was last tried; zero when never.
+	SlackError   string
+	SlackTriedAt time.Time
+	// IssueTriedAt is when filing it was last tried; zero when never.
+	IssueTriedAt time.Time
 	// IssueState (open or closed) and IssueLabels are its issue as last
 	// seen.
 	IssueState  string
@@ -164,9 +168,17 @@ func gapReportOf(r sqlcgen.GapReport) (GapReport, error) {
 	}
 	return GapReport{
 		ID: r.ID, Reporter: r.Reporter, Kind: r.Kind, Title: r.Title, Details: details, CreatedAt: r.CreatedAt.Time(),
-		Repository: r.IssueRepository, IssueNumber: r.IssueNumber, IssueURL: r.IssueUrl, IssueError: r.IssueError, SlackError: r.SlackError,
+		Repository: r.IssueRepository, IssueNumber: r.IssueNumber, IssueURL: r.IssueUrl, IssueError: r.IssueError, SlackError: r.SlackError, IssueTriedAt: triedAt(r.IssueTriedAt), SlackTriedAt: triedAt(r.SlackTriedAt),
 		IssueState: r.IssueState, IssueLabels: labels,
 	}, nil
+}
+
+// triedAt is t as a time, zero when NULL.
+func triedAt(t dbtime.NullTime) time.Time {
+	if !t.Valid {
+		return time.Time{}
+	}
+	return t.Time.Time()
 }
 
 // ToFile lists at most limit reports for repository created at or after
@@ -231,10 +243,27 @@ func (g *GapReports) Announced(ctx context.Context, id string, at time.Time) err
 	})
 }
 
+// AnnounceTrying records that announcing report id is tried at at,
+// before Slack is called, so a try whose outcome is lost is known. Not
+// audited.
+func (g *GapReports) AnnounceTrying(ctx context.Context, id string, at time.Time) error {
+	return g.s.inTx(ctx, func(q *sqlcgen.Queries) error {
+		return q.SetGapReportAnnounceTrying(ctx, sqlcgen.SetGapReportAnnounceTryingParams{SlackTriedAt: nullTime(at), ID: id})
+	})
+}
+
 // AnnounceFailed records why announcing report id failed, at at. Not audited.
 func (g *GapReports) AnnounceFailed(ctx context.Context, id, why string, at time.Time) error {
 	return g.s.inTx(ctx, func(q *sqlcgen.Queries) error {
 		return q.SetGapReportAnnounceError(ctx, sqlcgen.SetGapReportAnnounceErrorParams{SlackError: why, SlackTriedAt: nullTime(at), ID: id})
+	})
+}
+
+// IssueTrying records that filing report id is tried at at, before
+// GitHub is called, so a try whose outcome is lost is known. Not audited.
+func (g *GapReports) IssueTrying(ctx context.Context, id string, at time.Time) error {
+	return g.s.inTx(ctx, func(q *sqlcgen.Queries) error {
+		return q.SetGapReportIssueTrying(ctx, sqlcgen.SetGapReportIssueTryingParams{IssueTriedAt: nullTime(at), ID: id})
 	})
 }
 
@@ -437,4 +466,24 @@ func (g *GapReports) MarkSeen(ctx context.Context, reportID string, at time.Time
 	return g.s.inTx(ctx, func(q *sqlcgen.Queries) error {
 		return q.SetGapUpdatesSeen(ctx, sqlcgen.SetGapUpdatesSeenParams{SeenAt: nullTime(at), ReportID: reportID})
 	})
+}
+
+// DeleteFor deletes every report of reporter (their account is being
+// removed), with what is attached to them and the screenshots they
+// uploaded for a report not sent, and returns how many. Issues
+// filed on GitHub stay there. It is audited as gap_report.delete_all.
+func (g *GapReports) DeleteFor(ctx context.Context, actor model.Actor, reporter string) (int64, error) {
+	var n int64
+	err := g.s.mutate(ctx, actor, func(q *sqlcgen.Queries) (effect, error) {
+		// Screenshots uploaded for a report never sent go too.
+		if err := q.DeleteWaitingGapFiles(ctx, reporter); err != nil {
+			return effect{}, err
+		}
+		var err error
+		if n, err = q.DeleteGapReportsByReporter(ctx, reporter); err != nil {
+			return effect{}, err
+		}
+		return effect{audit: &auditRow{action: "gap_report.delete_all", kind: gapReportKind, owner: reporter, detail: map[string]int64{"count": n}}}, nil
+	})
+	return n, err
 }

@@ -21,6 +21,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"os"
 	"regexp"
 	"slices"
@@ -49,8 +50,9 @@ const (
 	requestTimeout = 30 * time.Second
 	// maxError is the most of a failure's text kept on the report.
 	maxError = 500
-	// maxPages is the most pages of 100 issues, and of 100 comments, read
-	// in one pass.
+	// maxPages is the most pages read in one go: of 100 issues and of 100
+	// comments when following changes, of 100 issues looking for one a lost
+	// answer filed, and of 200 Slack messages looking for one.
 	maxPages = 10
 )
 
@@ -64,6 +66,9 @@ type Config struct {
 	Slack config.GapSlackCfg
 	// PublicURL is where people reach Tapas, for the links in an issue.
 	PublicURL string
+	// BrandName is branding.name, which names the platform in an issue;
+	// empty is config.DefaultBrandName. Only the part before " | " is used.
+	BrandName string
 	// Interval is how often to look; zero is DefaultInterval.
 	Interval time.Duration
 	// RequestTimeout bounds one call to GitHub or Slack; zero is
@@ -307,17 +312,37 @@ func (s *Syncer) file(ctx context.Context) error {
 	}
 	owner, repo, _ := strings.Cut(g.Repository, "/")
 	for _, r := range reports {
-		body, err := s.body(ctx, r)
-		if err != nil {
-			return err
+		// A report tried before may have been filed with GitHub's answer
+		// lost: look for its marker before filing it again.
+		var issue *github.Issue
+		if !r.IssueTriedAt.IsZero() {
+			issue, err = s.filed(ctx, client, owner, repo, r)
+			if err != nil {
+				log.FromContext(ctx).Error(err, "looking for a gap report's issue", "report", r.ID)
+				if err := s.cfg.Store.GapReports().IssueFailed(ctx, r.ID, capped(err.Error()), now); err != nil {
+					return err
+				}
+				continue
+			}
 		}
-		issue, _, err := client.Issues.Create(ctx, owner, repo, github.CreateIssueRequest{Title: defused(r.Title), Body: github.Ptr(body), Labels: g.Labels})
-		if err != nil {
-			log.FromContext(ctx).Error(err, "filing a gap report", "report", r.ID)
-			if err := s.cfg.Store.GapReports().IssueFailed(ctx, r.ID, capped(err.Error()), now); err != nil {
+		if issue == nil {
+			body, err := s.body(ctx, r)
+			if err != nil {
 				return err
 			}
-			continue
+			// Marked tried before GitHub is called, so a pass that files
+			// it and then cannot record the issue looks for it next time.
+			if err := s.cfg.Store.GapReports().IssueTrying(ctx, r.ID, now); err != nil {
+				return err
+			}
+			issue, _, err = client.Issues.Create(ctx, owner, repo, github.CreateIssueRequest{Title: defused(r.Title), Body: github.Ptr(body), Labels: g.Labels})
+			if err != nil {
+				log.FromContext(ctx).Error(err, "filing a gap report", "report", r.ID)
+				if err := s.cfg.Store.GapReports().IssueFailed(ctx, r.ID, capped(err.Error()), now); err != nil {
+					return err
+				}
+				continue
+			}
 		}
 		// The UI links the address: keep only an https one.
 		addr := issue.GetHTMLURL()
@@ -350,6 +375,29 @@ func (s *Syncer) announce(ctx context.Context) error {
 	}
 	token := strings.TrimSpace(string(b))
 	for _, r := range reports {
+		// A report tried before may have been posted with Slack's answer
+		// lost: read the channel for its message before posting again.
+		if !r.SlackTriedAt.IsZero() {
+			found, err := s.slackPosted(ctx, token, r)
+			if err != nil {
+				log.FromContext(ctx).Error(err, "reading the Slack channel for a gap report", "report", r.ID)
+				if err := s.cfg.Store.GapReports().AnnounceFailed(ctx, r.ID, capped(err.Error()), now); err != nil {
+					return err
+				}
+				continue
+			}
+			if found {
+				if err := s.cfg.Store.GapReports().Announced(ctx, r.ID, now); err != nil {
+					return err
+				}
+				continue
+			}
+		}
+		// Marked tried before Slack is called, so a pass that posts it and
+		// then cannot record that reads the channel next time.
+		if err := s.cfg.Store.GapReports().AnnounceTrying(ctx, r.ID, now); err != nil {
+			return err
+		}
 		err := s.postSlack(ctx, token, s.message(r))
 		if err != nil {
 			log.FromContext(ctx).Error(err, "announcing a gap report", "report", r.ID)
@@ -407,19 +455,130 @@ func (s *Syncer) postSlack(ctx context.Context, token, text string) error {
 	return nil
 }
 
+// slackPosted reports whether the channel holds a message linking r's
+// page in Tapas, among those posted since r was created (at most maxPages
+// pages of 200), with conversations.history. It needs the bot to read the
+// channel (channels:history, or groups:history for a private one); an
+// error says so, and nothing is posted then.
+func (s *Syncer) slackPosted(ctx context.Context, token string, r store.GapReport) (bool, error) {
+	api := s.cfg.Slack.APIURL
+	if api == "" {
+		api = "https://slack.com/api/"
+	}
+	link := s.reportURL(r)
+	cursor := ""
+	for range maxPages {
+		q := url.Values{"channel": {s.cfg.Slack.Channel}, "oldest": {strconv.FormatInt(r.CreatedAt.Add(-time.Minute).Unix(), 10)}, "limit": {"200"}}
+		if cursor != "" {
+			q.Set("cursor", cursor)
+		}
+		var out struct {
+			OK       bool   `json:"ok"`
+			Error    string `json:"error"`
+			Messages []struct {
+				Text string `json:"text"`
+			} `json:"messages"`
+			Meta struct {
+				NextCursor string `json:"next_cursor"`
+			} `json:"response_metadata"`
+		}
+		if err := s.slackGet(ctx, token, strings.TrimSuffix(api, "/")+"/conversations.history?"+q.Encode(), &out); err != nil {
+			return false, fmt.Errorf("reading the Slack channel to check for an earlier message (the bot needs channels:history, or groups:history in a private channel): %w", err)
+		}
+		if !out.OK {
+			return false, fmt.Errorf("reading the Slack channel to check for an earlier message (the bot needs channels:history, or groups:history in a private channel): %s", out.Error)
+		}
+		for _, m := range out.Messages {
+			if strings.Contains(m.Text, "<"+link+"|") || strings.Contains(m.Text, "<"+link+">") {
+				return true, nil
+			}
+		}
+		if cursor = out.Meta.NextCursor; cursor == "" {
+			break
+		}
+	}
+	return false, nil
+}
+
+// slackGet reads a Slack Web API address into out, within RequestTimeout.
+func (s *Syncer) slackGet(ctx context.Context, token, addr string, out any) error {
+	ctx, cancel := context.WithTimeout(ctx, s.cfg.RequestTimeout)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, addr, nil)
+	if err != nil {
+		return fmt.Errorf("gapReports.slack.apiURL: %w", err)
+	}
+	req.Header.Set("Authorization", "Bearer "+token)
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return fmt.Errorf("HTTP %d", resp.StatusCode)
+	}
+	return json.NewDecoder(io.LimitReader(resp.Body, 4<<20)).Decode(out)
+}
+
+// reportURL is report r's page in Tapas.
+func (s *Syncer) reportURL(r store.GapReport) string {
+	return strings.TrimSuffix(s.cfg.PublicURL, "/") + "/reports/" + r.ID
+}
+
 // slackText makes a reporter's text plain in a Slack message: no markup,
 // so no link and no <!channel>.
 var slackText = strings.NewReplacer("&", "&amp;", "<", "&lt;", ">", "&gt;").Replace
 
 // message is a report's Slack text: its kind and title, its issue when
-// filed, and the report in Tapas.
+// filed, and the report, named by the platform's brand.
 func (s *Syncer) message(r store.GapReport) string {
-	report := strings.TrimSuffix(s.cfg.PublicURL, "/") + "/reports/" + r.ID
+	report := s.reportURL(r)
 	title := slackText(r.Title)
 	if r.IssueURL != "" {
-		return fmt.Sprintf("New %s: <%s|%s> (issue #%d). <%s|Open the report in Tapas>", strings.ToLower(kindNames[r.Kind]), r.IssueURL, title, r.IssueNumber, report)
+		return fmt.Sprintf("New %s: <%s|%s> (issue #%d). <%s|Open the report in %s>", strings.ToLower(kindNames[r.Kind]), r.IssueURL, title, r.IssueNumber, report, slackText(s.brand()))
 	}
 	return fmt.Sprintf("New %s: <%s|%s>", strings.ToLower(kindNames[r.Kind]), report, title)
+}
+
+// marker is the hidden line at the end of a report's issue that names
+// the report, so a later try finds the issue it filed.
+func marker(id string) string { return "<!-- report-a-gap:" + id + " -->" }
+
+// filed is the issue of the repository whose body holds r's marker, from
+// those updated since r was created (pull requests aside); nil when there
+// is none. It reads at most maxPages pages of 100.
+func (s *Syncer) filed(ctx context.Context, client *github.Client, owner, repo string, r store.GapReport) (*github.Issue, error) {
+	opts := &github.IssueListByRepoOptions{State: "all", Sort: "created", Direction: "asc", Since: r.CreatedAt.Add(-time.Minute), ListOptions: github.ListOptions{PerPage: 100}}
+	mark := marker(r.ID)
+	for range maxPages {
+		got, resp, err := client.Issues.ListByRepo(ctx, owner, repo, opts)
+		if err != nil {
+			return nil, fmt.Errorf("looking for the issue of report %s: %w", r.ID, err)
+		}
+		for _, is := range got {
+			if !is.IsPullRequest() && strings.Contains(is.GetBody(), mark) {
+				return is, nil
+			}
+		}
+		if resp.NextPage == 0 {
+			break
+		}
+		opts.ListOptions.Page = resp.NextPage
+	}
+	return nil, nil
+}
+
+// brand is the platform's name in an issue: branding.name's part before
+// " | ", as the UI's sidebar shows it.
+func (s *Syncer) brand() string {
+	name := s.cfg.BrandName
+	if name == "" {
+		name = config.DefaultBrandName
+	}
+	if short, _, _ := strings.Cut(name, " | "); strings.TrimSpace(short) != "" {
+		return strings.TrimSpace(short)
+	}
+	return name
 }
 
 // client is a GitHub client with the token read from its file now, so a
@@ -468,7 +627,7 @@ func (s *Syncer) body(ctx context.Context, r store.GapReport) (string, error) {
 		}
 	}
 	link := strings.TrimSuffix(s.cfg.PublicURL, "/") + "/reports/" + r.ID
-	b.WriteString("\n### In Tapas\n\n")
+	fmt.Fprintf(&b, "\n### In %s\n\n", s.brand())
 	fmt.Fprintf(&b, "- [The report](%s)", link)
 	if n := len(files); n > 0 {
 		fmt.Fprintf(&b, ", with %d %s", n, plural(n, "screenshot", "screenshots"))
@@ -480,6 +639,7 @@ func (s *Syncer) body(ctx context.Context, r store.GapReport) (string, error) {
 		fmt.Fprintf(&b, "- [Chat %d](%s/chats/%s), %d %s\n", i+1, link, c.ID, c.Count, plural(int(c.Count), "message", "messages"))
 	}
 	b.WriteString("\nThe report and what is attached open for the reporter, platform admins and the reviewers, signed in.\n")
+	b.WriteString("\n" + marker(r.ID) + "\n")
 	return b.String(), nil
 }
 

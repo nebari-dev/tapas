@@ -879,11 +879,12 @@ config:
       repository: ""
       apiURL: "" # empty is https://api.github.com
       labels: [] # put on every issue
-    # Each report is announced in this Slack channel (its id, C..., or
-    # name), once filed when github.repository is set, linking the issue and
-    # the report; with the bot token in controller.gapReportsSecret. The
-    # Slack app needs chat:write and to be in the channel. Empty announces
-    # none.
+    # Each report is announced in this Slack channel (its id, C... or G...,
+    # not its name), once filed when github.repository is set, linking the
+    # issue and the report; with the bot token in
+    # controller.gapReportsSecret. The Slack app needs chat:write and
+    # channels:history (groups:history for a private channel) and to be in
+    # the channel. Empty announces none.
     slack:
       channel: ""
       apiURL: "" # empty is https://slack.com/api/

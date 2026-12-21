@@ -55,6 +55,18 @@ func (q *Queries) CountWaitingGapFiles(ctx context.Context, owner string) (int64
 	return count, err
 }
 
+const deleteGapReportsByReporter = `-- name: DeleteGapReportsByReporter :execrows
+DELETE FROM gap_reports WHERE reporter = $1
+`
+
+func (q *Queries) DeleteGapReportsByReporter(ctx context.Context, reporter string) (int64, error) {
+	result, err := q.db.ExecContext(ctx, deleteGapReportsByReporter, reporter)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const deleteStaleGapFiles = `-- name: DeleteStaleGapFiles :exec
 DELETE FROM gap_report_files WHERE owner = $1 AND report_id IS NULL AND created_at < $2
 `
@@ -66,6 +78,15 @@ type DeleteStaleGapFilesParams struct {
 
 func (q *Queries) DeleteStaleGapFiles(ctx context.Context, arg DeleteStaleGapFilesParams) error {
 	_, err := q.db.ExecContext(ctx, deleteStaleGapFiles, arg.Owner, arg.CreatedAt)
+	return err
+}
+
+const deleteWaitingGapFiles = `-- name: DeleteWaitingGapFiles :exec
+DELETE FROM gap_report_files WHERE owner = $1 AND report_id IS NULL
+`
+
+func (q *Queries) DeleteWaitingGapFiles(ctx context.Context, owner string) error {
+	_, err := q.db.ExecContext(ctx, deleteWaitingGapFiles, owner)
 	return err
 }
 
@@ -618,6 +639,20 @@ func (q *Queries) SetGapReportAnnounceError(ctx context.Context, arg SetGapRepor
 	return err
 }
 
+const setGapReportAnnounceTrying = `-- name: SetGapReportAnnounceTrying :exec
+UPDATE gap_reports SET slack_tried_at = $1 WHERE id = $2 AND slack_posted_at IS NULL
+`
+
+type SetGapReportAnnounceTryingParams struct {
+	SlackTriedAt dbtime.NullTime
+	ID           string
+}
+
+func (q *Queries) SetGapReportAnnounceTrying(ctx context.Context, arg SetGapReportAnnounceTryingParams) error {
+	_, err := q.db.ExecContext(ctx, setGapReportAnnounceTrying, arg.SlackTriedAt, arg.ID)
+	return err
+}
+
 const setGapReportAnnounced = `-- name: SetGapReportAnnounced :execrows
 UPDATE gap_reports SET slack_posted_at = $1, slack_error = '' WHERE id = $2 AND slack_posted_at IS NULL
 `
@@ -680,6 +715,20 @@ type SetGapReportIssueSeenParams struct {
 
 func (q *Queries) SetGapReportIssueSeen(ctx context.Context, arg SetGapReportIssueSeenParams) error {
 	_, err := q.db.ExecContext(ctx, setGapReportIssueSeen, arg.IssueState, arg.IssueLabels, arg.ID)
+	return err
+}
+
+const setGapReportIssueTrying = `-- name: SetGapReportIssueTrying :exec
+UPDATE gap_reports SET issue_tried_at = $1 WHERE id = $2 AND issue_number = 0
+`
+
+type SetGapReportIssueTryingParams struct {
+	IssueTriedAt dbtime.NullTime
+	ID           string
+}
+
+func (q *Queries) SetGapReportIssueTrying(ctx context.Context, arg SetGapReportIssueTryingParams) error {
+	_, err := q.db.ExecContext(ctx, setGapReportIssueTrying, arg.IssueTriedAt, arg.ID)
 	return err
 }
 
