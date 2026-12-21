@@ -28,4 +28,6 @@ You send a report yourself, in the browser: no API token, app or agent can send 
 
 ## Following your report
 
-Once your report is an issue, Tapas keeps an eye on it. When someone comments on the issue, closes or reopens it, or changes its labels, the report shows it under **Updates**, the sidebar's **Report a gap** shows how many updates you have not seen, and **Needs your attention** on the Apps page lists the report. Opening the report marks its updates seen. Only you get these; the team reading your report does not mark them.
+Once your report is an issue, Tapas keeps an eye on it. When someone comments on the issue, closes or reopens it, or changes its labels, the report shows it under **Updates**, the sidebar's **Report a gap** shows how many updates you have not seen, and **Needs your attention** on the Apps page lists the report. Opening the report marks its updates seen. Only you get these; the team reading your report does not mark them. A comment the team edits on GitHub changes on your report too and shows as new again.
+
+Your platform may delete reports some time after their issue is closed; your administrator can tell you how long. Reports are also deleted when your account is removed.

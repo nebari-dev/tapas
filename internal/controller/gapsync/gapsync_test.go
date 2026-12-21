@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -691,5 +692,96 @@ func TestSyncAnnouncesWithTheBrand(t *testing.T) {
 	got := sl.posted()
 	if len(got) != 1 || !strings.Contains(got[0]["text"], "|Open the report in Acme Hub>") || strings.Contains(got[0]["text"], "Tapas") {
 		t.Fatalf("posts %+v", got)
+	}
+}
+
+// An edited comment changes the reporter's copy and shows as new again;
+// a second read of the same text changes nothing.
+func TestSyncReflectsAnEditedComment(t *testing.T) {
+	f := newFixture(t)
+	f.report(t, "r1", store.GapAttachments{})
+	if err := f.s.Sync(ctx); err != nil {
+		t.Fatal(err)
+	}
+	comment := func(body, updated string) {
+		f.gh.mu.Lock()
+		defer f.gh.mu.Unlock()
+		f.gh.comments = []map[string]any{{"id": 900, "issue_url": f.gh.srv.URL + "/repos/acme/feedback/issues/41", "body": body,
+			"user": map[string]any{"login": "octo"}, "created_at": f.now.Add(time.Hour).Format(time.RFC3339), "updated_at": updated}}
+	}
+	comment("Fixed in 1.2", f.now.Add(time.Hour).Format(time.RFC3339))
+	f.now = f.now.Add(2 * time.Hour)
+	if err := f.s.Sync(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.db.GapReports().MarkSeen(ctx, "r1", f.now); err != nil {
+		t.Fatal(err)
+	}
+	comment("Fixed in 1.3, not 1.2", f.now.Add(time.Hour).Format(time.RFC3339))
+	f.now = f.now.Add(2 * time.Hour)
+	for range 2 {
+		if err := f.s.Sync(ctx); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ups, err := f.db.GapReports().Updates(ctx, "r1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(ups) != 1 || ups[0].Text != "Fixed in 1.3, not 1.2" || ups[0].Seen {
+		t.Fatalf("updates %+v, want the edited comment, unseen", ups)
+	}
+	if unseen, _ := f.db.GapReports().Unseen(ctx, "alice"); len(unseen) != 1 || unseen[0].Count != 1 {
+		t.Fatalf("unseen %+v", unseen)
+	}
+}
+
+// With a retention set, a report whose issue was closed longer ago than
+// it is deleted, with what is attached; an open one, or one closed more
+// recently, stays. Without one nothing is deleted.
+func TestSyncDeletesReportsClosedLongerThanTheRetention(t *testing.T) {
+	for _, tt := range []struct {
+		name      string
+		retention time.Duration
+		after     time.Duration
+		gone      bool
+	}{
+		{"off", 0, 400 * 24 * time.Hour, false},
+		{"closed more recently", 30 * 24 * time.Hour, 29 * 24 * time.Hour, false},
+		{"closed longer ago", 30 * 24 * time.Hour, 31 * 24 * time.Hour, true},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			f := newFixture(t)
+			f.cfg.Retention = tt.retention
+			f.s = gapsync.New(f.cfg)
+			f.report(t, "r1", store.GapAttachments{})
+			// Filed after r1 (issues are filed oldest first, then by id), as #42.
+			f.report(t, "z-open", store.GapAttachments{})
+			if err := f.s.Sync(ctx); err != nil {
+				t.Fatal(err)
+			}
+			closedAt := f.now.Add(time.Hour)
+			f.gh.mu.Lock()
+			f.gh.listed = []map[string]any{{"number": 41, "state": "closed", "state_reason": "completed", "updated_at": closedAt.Format(time.RFC3339)}}
+			f.gh.mu.Unlock()
+			f.now = closedAt.Add(time.Minute)
+			if err := f.s.Sync(ctx); err != nil {
+				t.Fatal(err)
+			}
+			f.gh.mu.Lock()
+			f.gh.listed = []map[string]any{}
+			f.gh.mu.Unlock()
+			f.now = closedAt.Add(tt.after)
+			if err := f.s.Sync(ctx); err != nil {
+				t.Fatal(err)
+			}
+			_, err := f.db.GapReports().Get(ctx, "r1")
+			if gone := errors.Is(err, store.ErrNotFound); gone != tt.gone {
+				t.Fatalf("r1 deleted = %v, want %v (%v)", gone, tt.gone, err)
+			}
+			if _, err := f.db.GapReports().Get(ctx, "z-open"); err != nil {
+				t.Fatalf("the open report: %v", err)
+			}
+		})
 	}
 }

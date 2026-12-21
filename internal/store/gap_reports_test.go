@@ -381,3 +381,87 @@ func TestGapReportsDeleteForTakesTheReportersFiles(t *testing.T) {
 		t.Errorf("bob's waiting files = %d, %v, want 1", w, err)
 	}
 }
+
+// An edited comment, read again, replaces the stored text and is unseen
+// again; the same text read again changes nothing.
+func TestGapReportsRecordTakesAnEditedComment(t *testing.T) {
+	t.Parallel()
+	s := storetest.New(t)
+	at := time.Date(2026, 12, 15, 9, 0, 0, 0, time.UTC)
+	g := s.GapReports()
+	if err := g.Create(ctx, model.Actor{Person: "alice"}, gapReport("r1", "alice", at), 10, at.Add(-time.Hour), store.GapAttachments{}); err != nil {
+		t.Fatal(err)
+	}
+	u := store.GapUpdate{ID: "u1", Source: "comment:1", Kind: "comment", Author: "octo", Text: "Fixed in 1.2", At: at.Add(time.Hour)}
+	if n, err := g.Record(ctx, "r1", "open", nil, []store.GapUpdate{u}); err != nil || n != 1 {
+		t.Fatalf("Record = %d, %v", n, err)
+	}
+	if err := g.MarkSeen(ctx, "r1", at.Add(2*time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	u.ID, u.Text = "u2", "Fixed in 1.3"
+	if n, err := g.Record(ctx, "r1", "open", nil, []store.GapUpdate{u}); err != nil || n != 1 {
+		t.Fatalf("Record of the edit = %d, %v", n, err)
+	}
+	u.ID = "u3"
+	if n, err := g.Record(ctx, "r1", "open", nil, []store.GapUpdate{u}); err != nil || n != 0 {
+		t.Fatalf("Record of the same text = %d, %v", n, err)
+	}
+	list, err := g.Updates(ctx, "r1")
+	if err != nil || len(list) != 1 || list[0].Text != "Fixed in 1.3" || list[0].Seen || list[0].ID != "u1" {
+		t.Fatalf("Updates = %+v, %v", list, err)
+	}
+}
+
+// DeleteClosed deletes the reports whose issue is closed and was last
+// closed before the time given, each audited; an open one, one closed
+// later, and one reopened stay.
+func TestGapReportsDeleteClosed(t *testing.T) {
+	t.Parallel()
+	s := storetest.New(t)
+	at := time.Date(2026, 12, 15, 9, 0, 0, 0, time.UTC)
+	g := s.GapReports()
+	for i, id := range []string{"old", "recent", "open", "reopened"} {
+		if err := g.Create(ctx, model.Actor{Person: "alice"}, gapReport(id, "alice", at), 10, at.Add(-time.Hour), store.GapAttachments{}); err != nil {
+			t.Fatal(err)
+		}
+		if err := g.Issued(ctx, id, int64(i+1), ""); err != nil {
+			t.Fatal(err)
+		}
+	}
+	closed := func(id, state string, when time.Time) {
+		t.Helper()
+		ups := []store.GapUpdate{{ID: id + when.String(), Source: "state:closed:" + when.String(), Kind: "closed", Text: "completed", At: when}}
+		if _, err := g.Record(ctx, id, state, nil, ups); err != nil {
+			t.Fatal(err)
+		}
+	}
+	closed("old", "closed", at.Add(time.Hour))
+	closed("recent", "closed", at.Add(48*time.Hour))
+	closed("reopened", "open", at.Add(time.Hour))
+	n, err := g.DeleteClosed(ctx, model.Actor{Person: model.SystemController}, at.Add(24*time.Hour), 10)
+	if err != nil || n != 1 {
+		t.Fatalf("DeleteClosed = %d, %v, want 1", n, err)
+	}
+	if _, err := g.Get(ctx, "old"); !errors.Is(err, store.ErrNotFound) {
+		t.Fatalf("old: %v, want ErrNotFound", err)
+	}
+	for _, id := range []string{"recent", "open", "reopened"} {
+		if _, err := g.Get(ctx, id); err != nil {
+			t.Fatalf("%s: %v", id, err)
+		}
+	}
+	events, err := s.Audit().List(ctx, 100)
+	if err != nil {
+		t.Fatal(err)
+	}
+	found := false
+	for _, ev := range events {
+		if ev.Action == "gap_report.delete" && ev.ObjectID == "old" && ev.ObjectOwner == "alice" && ev.Actor == model.SystemController {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("no gap_report.delete audit for old in %+v", events)
+	}
+}

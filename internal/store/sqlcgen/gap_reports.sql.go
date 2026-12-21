@@ -55,6 +55,18 @@ func (q *Queries) CountWaitingGapFiles(ctx context.Context, owner string) (int64
 	return count, err
 }
 
+const deleteClosedGapReport = `-- name: DeleteClosedGapReport :execrows
+DELETE FROM gap_reports WHERE id = $1 AND issue_state = 'closed'
+`
+
+func (q *Queries) DeleteClosedGapReport(ctx context.Context, id string) (int64, error) {
+	result, err := q.db.ExecContext(ctx, deleteClosedGapReport, id)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const deleteGapReportsByReporter = `-- name: DeleteGapReportsByReporter :execrows
 DELETE FROM gap_reports WHERE reporter = $1
 `
@@ -283,7 +295,7 @@ func (q *Queries) InsertGapReport(ctx context.Context, arg InsertGapReportParams
 
 const insertGapUpdate = `-- name: InsertGapUpdate :execrows
 INSERT INTO gap_report_updates (id, report_id, source, kind, author, text, at) VALUES ($1, $2, $3, $4, $5, $6, $7)
-ON CONFLICT (report_id, source) DO NOTHING
+ON CONFLICT (report_id, source) DO UPDATE SET text = excluded.text, seen_at = NULL WHERE gap_report_updates.text <> excluded.text
 `
 
 type InsertGapUpdateParams struct {
@@ -425,6 +437,47 @@ func (q *Queries) ListGapReportsByReporter(ctx context.Context, reporter string)
 			&i.IssueState,
 			&i.IssueLabels,
 		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listGapReportsClosedBefore = `-- name: ListGapReportsClosedBefore :many
+SELECT r.id, r.reporter FROM gap_reports r
+WHERE r.issue_state = 'closed'
+  AND EXISTS (SELECT 1 FROM gap_report_updates u WHERE u.report_id = r.id AND u.kind = 'closed')
+  AND NOT EXISTS (SELECT 1 FROM gap_report_updates c WHERE c.report_id = r.id AND c.kind = 'closed' AND c.at >= $1)
+ORDER BY r.id LIMIT $2
+`
+
+type ListGapReportsClosedBeforeParams struct {
+	At    dbtime.Time
+	Limit int32
+}
+
+type ListGapReportsClosedBeforeRow struct {
+	ID       string
+	Reporter string
+}
+
+func (q *Queries) ListGapReportsClosedBefore(ctx context.Context, arg ListGapReportsClosedBeforeParams) ([]ListGapReportsClosedBeforeRow, error) {
+	rows, err := q.db.QueryContext(ctx, listGapReportsClosedBefore, arg.At, arg.Limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListGapReportsClosedBeforeRow
+	for rows.Next() {
+		var i ListGapReportsClosedBeforeRow
+		if err := rows.Scan(&i.ID, &i.Reporter); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

@@ -33,6 +33,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/log"
 
 	"github.com/nebari-dev/javo/internal/config"
+	"github.com/nebari-dev/javo/internal/model"
 	"github.com/nebari-dev/javo/internal/store"
 )
 
@@ -69,6 +70,9 @@ type Config struct {
 	// BrandName is branding.name, which names the platform in an issue;
 	// empty is config.DefaultBrandName. Only the part before " | " is used.
 	BrandName string
+	// Retention is how long a report is kept once its issue is closed
+	// (gapReports.retention.closedDays); zero keeps it.
+	Retention time.Duration
 	// Interval is how often to look; zero is DefaultInterval.
 	Interval time.Duration
 	// RequestTimeout bounds one call to GitHub or Slack; zero is
@@ -130,7 +134,23 @@ func (s *Syncer) Sync(ctx context.Context) error {
 	if err := s.announce(ctx); err != nil {
 		return err
 	}
-	return s.follow(ctx)
+	if err := s.follow(ctx); err != nil {
+		return err
+	}
+	return s.expire(ctx)
+}
+
+// expire deletes the reports whose issue was closed longer ago than
+// Retention, up to batch at a pass; nothing without a Retention.
+func (s *Syncer) expire(ctx context.Context) error {
+	if s.cfg.Retention <= 0 {
+		return nil
+	}
+	n, err := s.cfg.Store.GapReports().DeleteClosed(ctx, model.Actor{Person: model.SystemController}, s.cfg.Now().Add(-s.cfg.Retention), batch)
+	if n > 0 {
+		log.FromContext(ctx).Info("deleted gap reports closed longer than the retention", "reports", n)
+	}
+	return err
 }
 
 // follow reads what changed on the repository's issues since the last

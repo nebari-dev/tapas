@@ -1376,3 +1376,23 @@ func TestLoadChecksGapReportsSlack(t *testing.T) {
 		})
 	}
 }
+
+// Closed reports are kept for gapReports.retention.closedDays, off (0) by
+// default; a negative number is refused.
+func TestLoadGapReportsRetention(t *testing.T) {
+	local := "auth:\n  local:\n    enabled: true\n"
+	p, err := load(t, local+"gapReports:\n  enabled: true\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p.GapReports.Retention.ClosedDays != 0 {
+		t.Fatalf("default closedDays = %d, want 0 (off)", p.GapReports.Retention.ClosedDays)
+	}
+	p, err = load(t, local+"gapReports:\n  enabled: true\n  retention:\n    closedDays: 90\n")
+	if err != nil || p.GapReports.Retention.ClosedDays != 90 {
+		t.Fatalf("load = %+v, %v", p.GapReports.Retention, err)
+	}
+	if _, err := load(t, local+"gapReports:\n  enabled: true\n  retention:\n    closedDays: -1\n"); err == nil || !strings.Contains(err.Error(), "gapReports.retention.closedDays") {
+		t.Fatalf("load = %v, want an error naming gapReports.retention.closedDays", err)
+	}
+}

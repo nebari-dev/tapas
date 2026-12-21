@@ -888,6 +888,11 @@ config:
     slack:
       channel: ""
       apiURL: "" # empty is https://slack.com/api/
+    # Delete a report, with its screenshots, chats and updates, this many
+    # days after its GitHub issue was last closed. 0 keeps every report; a
+    # report never filed as an issue is never closed, so it is kept.
+    retention:
+      closedDays: 0
   # Nebi environments: New app and New job offer the person's Nebi
   # environments, and the app or job runs in the one picked (its pixi.lock
   # is copied in at that moment and installed in the pod at each start).

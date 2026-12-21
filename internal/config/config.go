@@ -804,6 +804,17 @@ type GapReportsCfg struct {
 	// Slack is the channel each report is announced in, once filed when
 	// GitHub is set. No channel announces none.
 	Slack GapSlackCfg `json:"slack"`
+	// Retention is how long reports are kept.
+	Retention GapRetentionCfg `json:"retention"`
+}
+
+// GapRetentionCfg is how long gap reports are kept.
+type GapRetentionCfg struct {
+	// ClosedDays deletes a report, with its screenshots, chats and
+	// updates, this many days after its GitHub issue was last closed; 0,
+	// the default, keeps every report. A report never filed as an issue
+	// is never closed, so it is kept.
+	ClosedDays int `json:"closedDays,omitempty"`
 }
 
 // GapSlackCfg is where and how reports are announced in Slack.
@@ -1579,6 +1590,9 @@ func (p Platform) Validate() error {
 				bad("gapReports.slack.apiURL", "must be an https address without a user name or password")
 			}
 		}
+	}
+	if p.GapReports.Retention.ClosedDays < 0 {
+		bad("gapReports.retention.closedDays", "%d must be 0 (keep every report) or more", p.GapReports.Retention.ClosedDays)
 	}
 	if g := p.GapReports.GitHub; g.Repository != "" {
 		if !gapRepository.MatchString(g.Repository) {

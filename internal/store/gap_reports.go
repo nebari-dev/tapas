@@ -406,9 +406,10 @@ func (g *GapReports) ByIssue(ctx context.Context, repository string, number int6
 }
 
 // Record stores what was seen on report id's issue: its state and labels
-// now, and the updates whose source the report does not have yet, in one
-// transaction. It answers how many updates were added. Not audited: the
-// controller's own bookkeeping.
+// now, the updates whose source the report does not have yet, and the new
+// text of one it has whose text changed (an edited comment), which is
+// unseen again, in one transaction. It answers how many updates were added
+// or changed. Not audited: the controller's own bookkeeping.
 func (g *GapReports) Record(ctx context.Context, id, state string, labels []string, updates []GapUpdate) (int, error) {
 	if labels == nil {
 		labels = []string{}
@@ -486,4 +487,34 @@ func (g *GapReports) DeleteFor(ctx context.Context, actor model.Actor, reporter 
 		return effect{audit: &auditRow{action: "gap_report.delete_all", kind: gapReportKind, owner: reporter, detail: map[string]int64{"count": n}}}, nil
 	})
 	return n, err
+}
+
+// DeleteClosed deletes at most limit reports whose issue is closed and was
+// last closed before closedBefore (gapReports.retention.closedDays), with
+// what is attached to them, and answers how many. Each is audited as
+// gap_report.delete by actor, with detail reason retention.
+func (g *GapReports) DeleteClosed(ctx context.Context, actor model.Actor, closedBefore time.Time, limit int) (int, error) {
+	rows, err := g.s.q.ListGapReportsClosedBefore(ctx, sqlcgen.ListGapReportsClosedBeforeParams{At: dbtime.From(closedBefore), Limit: int32(limit)})
+	if err != nil {
+		return 0, err
+	}
+	n := 0
+	for _, r := range rows {
+		deleted := false
+		err := g.s.mutate(ctx, actor, func(q *sqlcgen.Queries) (effect, error) {
+			gone, err := q.DeleteClosedGapReport(ctx, r.ID)
+			if deleted = gone > 0; err != nil || !deleted {
+				// Reopened since it was listed: kept.
+				return effect{}, err
+			}
+			return effect{audit: &auditRow{action: "gap_report.delete", kind: gapReportKind, id: r.ID, owner: r.Reporter, detail: map[string]string{"reason": "retention"}}}, nil
+		})
+		if err != nil {
+			return n, err
+		}
+		if deleted {
+			n++
+		}
+	}
+	return n, nil
 }

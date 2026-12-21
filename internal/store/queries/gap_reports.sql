@@ -73,7 +73,7 @@ SELECT * FROM gap_reports WHERE issue_repository = $1 AND issue_number = $2;
 
 -- name: InsertGapUpdate :execrows
 INSERT INTO gap_report_updates (id, report_id, source, kind, author, text, at) VALUES ($1, $2, $3, $4, $5, $6, $7)
-ON CONFLICT (report_id, source) DO NOTHING;
+ON CONFLICT (report_id, source) DO UPDATE SET text = excluded.text, seen_at = NULL WHERE gap_report_updates.text <> excluded.text;
 
 -- name: SetGapReportIssueSeen :exec
 UPDATE gap_reports SET issue_state = $1, issue_labels = $2 WHERE id = $3;
@@ -93,3 +93,13 @@ DELETE FROM gap_report_files WHERE owner = $1 AND report_id IS NULL;
 
 -- name: DeleteGapReportsByReporter :execrows
 DELETE FROM gap_reports WHERE reporter = $1;
+
+-- name: ListGapReportsClosedBefore :many
+SELECT r.id, r.reporter FROM gap_reports r
+WHERE r.issue_state = 'closed'
+  AND EXISTS (SELECT 1 FROM gap_report_updates u WHERE u.report_id = r.id AND u.kind = 'closed')
+  AND NOT EXISTS (SELECT 1 FROM gap_report_updates c WHERE c.report_id = r.id AND c.kind = 'closed' AND c.at >= $1)
+ORDER BY r.id LIMIT $2;
+
+-- name: DeleteClosedGapReport :execrows
+DELETE FROM gap_reports WHERE id = $1 AND issue_state = 'closed';
