@@ -50,7 +50,7 @@ func newFakeGitHub(t *testing.T) *fakeGitHub {
 			for i, in := range g.issues {
 				n := i + 41
 				out = append(out, map[string]any{"number": n, "title": in["title"], "body": in["body"], "state": "open",
-					"html_url": "https://github.example.com/acme/feedback/issues/" + strconv.Itoa(n),
+					"html_url":   "https://github.example.com/acme/feedback/issues/" + strconv.Itoa(n),
 					"created_at": "2026-12-15T09:00:00Z", "updated_at": "2026-12-15T09:00:00Z"})
 			}
 			_ = json.NewEncoder(w).Encode(out)
@@ -303,4 +303,3 @@ func TestSyncNamesThePlatformByItsBrand(t *testing.T) {
 		}
 	}
 }
-
