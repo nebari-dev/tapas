@@ -1137,6 +1137,34 @@ const chatPlan = () =>
 /** An ISO time this many hours ago. */
 const hoursAgo = (h: number) => new Date(Date.now() - h * 3_600_000).toISOString()
 
+// Report a gap: alice's reports, newest first. The first is filed as issue #12 and has two updates she has not seen.
+type MockGapReport = { id: string; updates?: { kind: string; author?: string; text?: string; at: string; seen: boolean }[]; [k: string]: unknown }
+const gapReports: MockGapReport[] = [
+  {
+    id: 'r2', kind: 'bug', title: 'The sales chart is empty after an upload', createdAt: hoursAgo(26),
+    happened: 'I uploaded sales.csv and asked for a chart by month. The chart came out empty.',
+    expected: 'A line chart of revenue by month.', steps: 'Upload sales.csv\nAsk the chat for a chart by month',
+    issue: { number: 12, url: 'https://github.com/example-org/feedback/issues/12', state: 'open' },
+    files: [{ id: 'f1', name: 'empty-chart.png', contentType: 'image/png', size: 48213 }],
+    chats: [{ id: 'c1', title: 'Chart sales.csv by month', messages: 2 }],
+    updates: [
+      { kind: 'labels', text: 'bug, triaged', at: hoursAgo(20), seen: true },
+      { kind: 'comment', author: 'bob', text: 'Thanks, I can see it with the file you sent. A fix is on its way.', at: hoursAgo(3), seen: false },
+    ],
+  },
+  {
+    id: 'r1', kind: 'feature', title: 'Share a chat with a colleague', createdAt: hoursAgo(24 * 9),
+    problem: 'I want a colleague to see how I got to a result, without copying the messages by hand.', solution: 'A share button on a chat.',
+    issue: { number: 9, url: 'https://github.com/example-org/feedback/issues/9', state: 'closed' },
+    updates: [{ kind: 'closed', text: 'completed', at: hoursAgo(24 * 2), seen: true }],
+  },
+]
+const gapUnseen = () =>
+  gapReports.flatMap((r) => {
+    const n = (r.updates ?? []).filter((u) => !u.seen).length
+    return n ? [{ id: r.id, title: r.title, updates: n }] : []
+  })
+
 function reply(status: number, body: unknown, headers: Record<string, string> = {}): Response {
   return new Response(status === 204 ? null : JSON.stringify(body), {
     status,
@@ -1518,6 +1546,29 @@ window.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
     ] })
   if (key === 'POST /api/admin/ai/ask')
     return reply(200, { answer: 'One app crashed on start and one waits for a machine with room.', refs: ['failures/AppCrashed', 'failures/NoCapacity'], dropped: { refs: 0, actions: 0 } })
+  // Report a gap: on unless ?gaps=off; alice sent two reports, the first filed as an issue that has news.
+  if (key === 'GET /api/gaps/status') return reply(200, params.get('gaps') === 'off' ? { enabled: false } : { enabled: true, repository: 'example-org/feedback' })
+  if (key === 'GET /api/gaps') return reply(200, gapReports)
+  if (key === 'POST /api/gaps') {
+    const sent = { ...(await req.json()), id: `r${gapReports.length + 1}`, createdAt: new Date().toISOString() }
+    gapReports.unshift(sent)
+    return reply(201, sent)
+  }
+  if (key === 'GET /api/gaps/unseen') return reply(200, gapUnseen())
+  if (key === 'PUT /api/gaps/files') return reply(201, { id: `f${Date.now()}`, name: url.searchParams.get('name') ?? 'screenshot.png', contentType: 'image/png', size: 48213 })
+  const gapPath = url.pathname.match(/^\/api\/gaps\/([^/]+)(?:\/(seen|files|chats)(?:\/([^/]+))?)?$/)
+  if (gapPath) {
+    const r = gapReports.find((g) => g.id === gapPath[1])
+    if (!r) return reply(404, { title: 'No such report.' })
+    if (gapPath[2] === 'seen') {
+      for (const u of r.updates ?? []) u.seen = true
+      return reply(204, null)
+    }
+    if (gapPath[2] === 'files') return realFetch('/favicon.png')
+    if (gapPath[2] === 'chats')
+      return reply(200, { id: gapPath[3], title: 'Chart sales.csv by month', messages: [{ id: 'm1', role: 'user', parts: [{ type: 'text', text: 'Chart sales.csv by month.' }] }, { id: 'm2', role: 'assistant', parts: [{ type: 'text', text: 'The chart came out empty: the month column did not parse.' }] }] })
+    if (key.startsWith('GET ')) return reply(200, r)
+  }
   if (key === 'GET /api/me') return reply(200, admin)
   // The AI page as on a cluster whose chart points at a model gateway, with nothing saved here. ?identity=person answers further down.
   if (key === 'GET /api/admin/ai' && !personMode) {

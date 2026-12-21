@@ -228,3 +228,38 @@ func TestGapReportsToFileAsIssues(t *testing.T) {
 		t.Fatalf("after r1 was filed %v, want [r2]", got)
 	}
 }
+
+// Deleting a reporter's reports takes their chats and screenshots with
+// them, those attached and those still waiting for a report; other
+// people's stay.
+func TestGapReportsDeleteForTakesTheReportersFiles(t *testing.T) {
+	t.Parallel()
+	s := storetest.New(t)
+	at := time.Date(2026, 12, 15, 9, 0, 0, 0, time.UTC)
+	g := s.GapReports()
+	for _, f := range []store.GapFile{gapFile("f1", "alice", at), gapFile("f2", "alice", at), gapFile("fb", "bob", at)} {
+		if err := g.AddFile(ctx, f, 5, at.Add(-time.Hour)); err != nil {
+			t.Fatalf("AddFile(%s) = %v", f.ID, err)
+		}
+	}
+	chats := []store.GapChat{{ID: "c1", Conversation: "conv-1", Title: "Saving a job", Messages: []byte(`[{"id":"m1"}]`), Count: 1}}
+	if err := g.Create(ctx, model.Actor{Person: "alice"}, gapReport("r1", "alice", at), 10, at.Add(-time.Hour), store.GapAttachments{Files: []string{"f1"}, Chats: chats}); err != nil {
+		t.Fatal(err)
+	}
+	n, err := g.DeleteFor(ctx, model.Actor{Person: "system:cli"}, "alice")
+	if err != nil || n != 1 {
+		t.Fatalf("DeleteFor = %d, %v, want 1 report", n, err)
+	}
+	if _, err := g.File(ctx, "r1", "f1"); !errors.Is(err, store.ErrNotFound) {
+		t.Errorf("the attached file: %v, want ErrNotFound", err)
+	}
+	if _, err := g.Chat(ctx, "r1", "c1"); !errors.Is(err, store.ErrNotFound) {
+		t.Errorf("the attached chat: %v, want ErrNotFound", err)
+	}
+	if w, err := g.Waiting(ctx, "alice", at.Add(-time.Hour)); err != nil || w != 0 {
+		t.Errorf("alice's waiting files = %d, %v, want none", w, err)
+	}
+	if w, err := g.Waiting(ctx, "bob", at.Add(-time.Hour)); err != nil || w != 1 {
+		t.Errorf("bob's waiting files = %d, %v, want 1", w, err)
+	}
+}

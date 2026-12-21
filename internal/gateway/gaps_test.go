@@ -52,7 +52,12 @@ func TestGapReportsOffSaysSoAndRefusesReports(t *testing.T) {
 		t.Fatal("status says on while gapReports.enabled is off")
 	}
 	wantCode(t, "report", f.Do("POST", "/api/gaps", bugReport, alice), http.StatusNotFound)
-	wantCode(t, "list", f.Do("GET", "/api/gaps", "", alice), http.StatusNotFound)
+	w = f.Do("GET", "/api/gaps", "", alice)
+	wantCode(t, "list", w, http.StatusNotFound)
+	// No dead end: the refusal says who turns it on, and with what.
+	if body := w.Body.String(); !strings.Contains(body, "platform admin") || !strings.Contains(body, "gapReports.enabled") {
+		t.Fatalf("the refusal does not say how to turn it on: %s", body)
+	}
 }
 
 func TestGapReportsAReporterSeesOnlyTheirOwn(t *testing.T) {

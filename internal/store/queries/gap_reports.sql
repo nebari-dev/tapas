@@ -50,3 +50,9 @@ UPDATE gap_reports SET issue_number = $1, issue_url = $2, issue_error = '' WHERE
 
 -- name: SetGapReportIssueError :exec
 UPDATE gap_reports SET issue_error = $1, issue_tried_at = $2 WHERE id = $3;
+
+-- name: DeleteWaitingGapFiles :exec
+DELETE FROM gap_report_files WHERE owner = $1 AND report_id IS NULL;
+
+-- name: DeleteGapReportsByReporter :execrows
+DELETE FROM gap_reports WHERE reporter = $1;
