@@ -332,7 +332,7 @@ Shapes for Slice 13: HTTPRoute match `{path: {type: Exact}, method: GET}` with `
 **Checkpoint (controller, after the last task; implementers ignore):** run validation, paste evidence, open PR(s), STOP for go-ahead.
 
 ## Slice 5: Tapas UI: the Audit page
-**Goal:** A Tapas admin reads, filters and expands Tapas's own events in Settings.
+**Goal:** A Tapas admin reads, filters and expands Tapas's own events in Admin.
 **Repos / branches:** tapas: `audit/05-page` (base: audit/04-local-api)
 **PRs:** tapas#5 "Audit page for platform admins" (closes #350)
 **Depends on:** Slice 4
@@ -344,7 +344,7 @@ Shapes for Slice 13: HTTPRoute match `{path: {type: Exact}, method: GET}` with `
 | Step | Command / action | Expected |
 |---|---|---|
 | ui | `cd ui && pnpm typecheck && pnpm test` | pass |
-| flag-off | `cd ui && pnpm test AdminAudit -t 'page off'` | no Audit entry with `info.audit` false, and `/settings/audit` says the page is off |
+| flag-off | `cd ui && pnpm test AdminAudit -t 'page off'` | no Audit tab in Admin with `info.audit` false, and `/admin/audit` says the page is off |
 | look | run the dev install with the page on, as an admin | screenshots of the list, a filter, and an expanded session, token and system event |
 
 ### Task 7: `AdminAudit` with filters, table and rows
@@ -352,7 +352,7 @@ Shapes for Slice 13: HTTPRoute match `{path: {type: Exact}, method: GET}` with `
 
 **Files:**
 - Create: `ui/src/features/settings/admin/AdminAudit.tsx`, `ui/src/features/settings/admin/AdminAudit.test.tsx`, `site/src/content/docs/admin/audit.md`
-- Modify: `ui/src/features/settings/admin/queries.ts`, `ui/src/features/settings/SettingsPage.tsx`, `ui/src/app/App.tsx` (route `settings/audit`)
+- Modify: `ui/src/features/settings/admin/queries.ts`, `ui/src/features/settings/sections.tsx` (an `ADMIN` entry `{ slug: 'audit', label: 'Audit', icon: 'evidence', element: <AdminAudit /> }`, hidden in `useAdminPlaces()` while `info.audit` is false; main registers every `ADMIN` route, so `/admin/audit` exists either way)
 
 **Interfaces:**
 - Consumes: `listAuditEvents` and `serverInfo` from the generated client
@@ -951,7 +951,7 @@ The browser check found what the tests did not: words broken mid-word, a table w
 
 ## Slice 18: Tapas UI: the page for auditors
 **Goal:** An auditor finds the page and understands what it shows when events are late, changed, slow to search or out of reach.
-**Repos / branches:** tapas: `audit/18-auditor-page` (base: audit/17-platform-read). Built by Johnny Bouder (`jbouder`), not by subagents: when Slice 17 has a PR, comment on #369 that it is ready; the Checkpoint reviews his PR. The settings entry is in `Settings.tsx` (Deviations, Slice 5)
+**Repos / branches:** tapas: `audit/18-auditor-page` (base: audit/17-platform-read). Built by Johnny Bouder (`jbouder`), not by subagents: when Slice 17 has a PR, comment on #369 that it is ready; the Checkpoint reviews his PR. The Audit tab is an `ADMIN` entry in `sections.tsx` (Deviations, Slice 5)
 **PRs:** tapas#18 "Audit page over every application"
 **Depends on:** Slice 5, Slice 17
 **Contracts touched:** none
@@ -968,7 +968,7 @@ The browser check found what the tests did not: words broken mid-word, a table w
 **Rating:** routine
 
 **Files:**
-- Modify: `ui/src/features/settings/SettingsPage.tsx`, `ui/src/features/settings/admin/AdminAudit.tsx`, `ui/src/features/settings/admin/AdminAudit.test.tsx`, `ui/src/features/settings/admin/queries.ts`
+- Modify: `ui/src/features/settings/sections.tsx`, `ui/src/features/settings/admin/Admin.tsx`, `ui/src/features/settings/admin/AdminAudit.tsx`, `ui/src/features/settings/admin/AdminAudit.test.tsx`, `ui/src/features/settings/admin/queries.ts`
 
 **Interfaces:**
 - Consumes: `getAuditAccess`, and `source`, `notice`, `searchedTo`, `conflict` from the events answer
@@ -1221,6 +1221,7 @@ After it merges, Slice 11 rebases: the audit Loki moves to `grafana-community/lo
 | 4 | 6 | 422 for a bad cursor, range or filter value | Also for a query that cannot be read whole: broken encoding, `;`, a parameter given twice | A filter with broken encoding was dropped without a word and everyone's events came back | yes, 2026-12-17 |
 | 4 | 6 | `auditNames` looks up local accounts through `People.ByID` | It asks the store's `People` | The gateway's `People` interface has no `ByID` | yes, 2026-12-17 |
 | 5 | 7 | The entry goes in `SettingsPage.tsx` | It is in `Settings.tsx` | That is where the list of settings pages is | yes, 2026-12-17 |
+| 5 | 7 | The page is `/settings/audit`, an entry in Settings | It is `/admin/audit`, an `ADMIN` tab in `sections.tsx`, hidden while `info.audit` is false | Main moved every platform page into a separate Admin area (review on #377 and #386) | yes, 2026-12-21 |
 | 5 | 7 | A filter by app | Not in this slice; Task 27 adds it | Only Tapas's own events can be read until Slice 17 | yes, 2026-12-17 |
 | 6 | 9 | Nothing about the names of decided plans, which break the format's pattern for `action` | `plan.applied`, `plan.rejected` and `plan.failed` in the export, the API and its filter; stored rows unchanged. The `action` filter no longer takes capitals, which undoes that row of Slice 4 | One event has one name wherever a person reads it | yes, 2026-12-17 |
 | 6 | 8 | No pattern for an event's own `id`, and an IP address for `source_ip` | `id` is required and has the pattern of `object.id`; `source_ip` takes no IPv6 zone | Either could hold free text | yes, 2026-12-18 |
