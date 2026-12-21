@@ -13,6 +13,7 @@ import (
 
 	"github.com/nebari-dev/javo/internal/files"
 	"github.com/nebari-dev/javo/internal/gateway/apitest"
+	"github.com/nebari-dev/javo/internal/gateway/apps"
 	"github.com/nebari-dev/javo/internal/gateway/gatewaytest"
 	"github.com/nebari-dev/javo/internal/model"
 	"github.com/nebari-dev/javo/internal/reasons"
@@ -202,5 +203,41 @@ func TestDeletedAppIsNotCloned(t *testing.T) {
 	f.Srv.ServeHTTP(w, r)
 	if w.Code != http.StatusNotFound {
 		t.Fatalf("clone of a deleted app: %d", w.Code)
+	}
+}
+
+// Keeping an app's files in Tapas soon after the app started finds its
+// owner's home still starting its file server: the request waits for it
+// and copies the files, rather than answer an error the person can only
+// retry.
+func TestMakeEditableWaitsForTheHomeToOpen(t *testing.T) {
+	t.Parallel()
+	f, lister := editFixture(t, false)
+	lister.Mu.Lock()
+	lister.ReadyAt = time.Now().Add(1500 * time.Millisecond)
+	lister.Mu.Unlock()
+	w := f.Do("POST", "/api/workspaces/report/editing", "", f.Session(apitest.AliceID))
+	if w.Code != http.StatusOK {
+		t.Fatalf("make editable while the home opens: %d %s", w.Code, w.Body)
+	}
+	if app := f.GetWorkspace(apitest.AliceID, "report"); app.Source == nil || !app.Source.Managed {
+		t.Fatalf("the app's code is not kept: %+v", app.Source)
+	}
+}
+
+// A home that does not open within the wait answers 503 saying it is still
+// starting, and keeps nothing.
+func TestMakeEditableSaysTheHomeIsStillStarting(t *testing.T) {
+	apps.SetHomeWait(t, 500*time.Millisecond)
+	f, lister := editFixture(t, false)
+	lister.Mu.Lock()
+	lister.ReadyAt = time.Now().Add(time.Hour)
+	lister.Mu.Unlock()
+	w := f.Do("POST", "/api/workspaces/report/editing", "", f.Session(apitest.AliceID))
+	if w.Code != http.StatusServiceUnavailable || !strings.Contains(w.Body.String(), reasons.Msg(reasons.MsgEditingHomeStarting)) {
+		t.Fatalf("a home that stays closed: %d %s", w.Code, w.Body)
+	}
+	if app := f.GetWorkspace(apitest.AliceID, "report"); app.Source != nil {
+		t.Fatalf("kept anyway: %+v", app.Source)
 	}
 }
