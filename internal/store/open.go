@@ -36,6 +36,8 @@ var (
 	ErrConflict = errors.New("store: version conflict")
 	// ErrExists is returned when a create names something that is taken.
 	ErrExists = errors.New("store: already exists")
+	// ErrUnchanged is a write that would store what is already there.
+	ErrUnchanged = errors.New("store: unchanged")
 	// ErrNotPreview is returned when a preview method is given a row that is
 	// not a preview (it has no parent).
 	ErrNotPreview = errors.New("store: not a preview")

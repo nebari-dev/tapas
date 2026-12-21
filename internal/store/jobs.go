@@ -58,8 +58,12 @@ var jobKind = rowKind[model.Job]{
 			return n, err
 		}
 		// The job's runs went with it (ON DELETE CASCADE); their connector
-		// refusals and call counts have no foreign key, so they go here.
+		// refusals, call counts and call log have no foreign key, so they
+		// go here.
 		if err := q.DeleteRunRefusalsByJob(ctx, id); err != nil {
+			return 0, err
+		}
+		if err := q.DeleteRunCallLogByJob(ctx, id); err != nil {
 			return 0, err
 		}
 		return n, q.DeleteRunCallsByJob(ctx, id)
@@ -78,10 +82,13 @@ type jobSpec struct {
 	// Connectors: see model.Job. Only Grant, CreateWith and DropConnectors
 	// change it; every other spec write keeps the stored value.
 	Connectors *model.JobConnectors `json:"connectors,omitempty"`
+	// Installed: see model.Job. Only CreateWith and InstallVersion change
+	// it; every other spec write keeps the stored value.
+	Installed *model.JobInstalled `json:"installed,omitempty"`
 }
 
 func jobSpecOf(j *model.Job) jobSpec {
-	return jobSpec{JobSpec: j.Spec, MadeBy: j.MadeBy, Connectors: j.Connectors}
+	return jobSpec{JobSpec: j.Spec, MadeBy: j.MadeBy, Connectors: j.Connectors, Installed: j.Installed}
 }
 
 func paused(s model.JobSpec) bool { return s.Schedule != nil && s.Schedule.Paused }
@@ -99,6 +106,9 @@ type JobExtras struct {
 	Secrets     []model.SecretBinding
 	Environment *model.EnvironmentFiles
 	Connectors  *model.JobConnectors
+	// Installed is the workflow version an installed copy comes from (nil
+	// for a job its owner made).
+	Installed *model.JobInstalled
 }
 
 // CreateWith is Create plus extras, in the same transaction: a binding that
@@ -117,7 +127,11 @@ func (j *Jobs) CreateWith(ctx context.Context, actor model.Actor, in *model.Job,
 	if err := job.Validate(); err != nil {
 		return model.Job{}, err
 	}
-	job.Connectors = nil
+	job.Connectors, job.Installed = nil, nil
+	if i := extras.Installed; i != nil {
+		kept := *i
+		job.Installed = &kept
+	}
 	if c := extras.Connectors; c != nil {
 		kept := *c
 		kept.RunsDigest = job.RunsDigest()
@@ -224,15 +238,52 @@ func (j *Jobs) ListAll(ctx context.Context) ([]model.Job, error) {
 // copy of them, and the value read from the store is put back after it.
 func (j *Jobs) UpdateSpec(ctx context.Context, actor model.Actor, id string, version int64, fn func(*model.Job) error) (model.Job, error) {
 	return jobKind.update(ctx, j.s, actor, id, version, func(job *model.Job) error {
-		stored := job.Connectors
+		stored, installed := job.Connectors, job.Installed
 		copied, err := cloneConnectors(stored)
 		if err != nil {
 			return err
 		}
 		job.Connectors = copied
+		if installed != nil {
+			mark := *installed
+			job.Installed = &mark
+		}
 		err = fn(job)
-		job.Connectors = stored
+		job.Connectors, job.Installed = stored, installed
 		return err
+	})
+}
+
+// Review records that the job's owner checked what a job a coding agent
+// made or last changed runs: what it runs stays as it is, and the owner in
+// the browser takes the agent's mark off, as saving a change to it would
+// (jobReviewMadeBy); a token keeps the mark. ErrConflict when the job
+// changed since version, the one the owner checked. Audited as job.review.
+func (j *Jobs) Review(ctx context.Context, actor model.Actor, id string, version int64) (model.Job, error) {
+	k := jobKind
+	k.madeBy = jobReviewMadeBy
+	return k.updateAs(ctx, j.s, actor, "job.review", id, version, func(*model.Job) error { return nil })
+}
+
+// InstallVersion moves an installed copy to the workflow version inst: fn
+// gives the job that version's spec, and in the same write the job's mark
+// becomes inst and its connector grant and secret bindings are taken off,
+// so the owner gives the new version's code its credentials again.
+// ErrConflict when the job moved from version; audited as
+// job.workflow_version.
+func (j *Jobs) InstallVersion(ctx context.Context, actor model.Actor, id string, version int64, inst model.JobInstalled, fn func(*model.Job) error) (model.Job, error) {
+	return jobKind.updateWith(ctx, j.s, actor, "job.workflow_version", id, version, func(job *model.Job) error {
+		if err := fn(job); err != nil {
+			return err
+		}
+		mark := inst
+		job.Installed, job.Connectors = &mark, nil
+		return nil
+	}, func(q *sqlcgen.Queries, _ *model.Job) (any, error) {
+		if err := q.DeleteJobSecrets(ctx, id); err != nil {
+			return nil, err
+		}
+		return map[string]any{"workflow": inst.Workflow, "version": inst.Version}, nil
 	})
 }
 
@@ -654,6 +705,9 @@ func (j *Jobs) PruneRuns(ctx context.Context, actor model.Actor, jobID string, k
 				if err := q.DeleteRunCallsByRun(ctx, r.ID); err != nil {
 					return effect{}, err
 				}
+				if err := q.DeleteRunCallLogByRun(ctx, r.ID); err != nil {
+					return effect{}, err
+				}
 			}
 			n += deleted
 		}
@@ -738,7 +792,7 @@ func jobOf(r sqlcgen.Job) (model.Job, error) {
 	if err := unmarshal(r.Spec, &spec); err != nil {
 		return model.Job{}, err
 	}
-	job.Spec, job.MadeBy, job.Connectors = spec.JobSpec, spec.MadeBy, spec.Connectors
+	job.Spec, job.MadeBy, job.Connectors, job.Installed = spec.JobSpec, spec.MadeBy, spec.Connectors, spec.Installed
 	if err := unmarshal(r.Status, &job.Status); err != nil {
 		return model.Job{}, err
 	}

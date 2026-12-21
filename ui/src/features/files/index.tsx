@@ -1,3 +1,4 @@
+import { FolderOpen } from 'lucide-react'
 import { lazy, Suspense } from 'react'
 import type { FeatureModule } from '..'
 
@@ -7,6 +8,8 @@ const FileView = lazy(() => import('./FileView').then((m) => ({ default: m.FileV
 
 export const filesFeature: FeatureModule = {
   id: 'files',
+  // The sidebar item is also what lists Files in Search, under Go to.
+  nav: { to: '/files', label: 'Files', icon: FolderOpen },
   routes: [
     {
       path: 'files',

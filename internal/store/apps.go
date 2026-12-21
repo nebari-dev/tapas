@@ -18,6 +18,8 @@ import (
 const (
 	shareUser  = "user"
 	shareGroup = "group"
+	// shareEditor rows are model.App.Editors.
+	shareEditor = "editor"
 )
 
 // appSpec is the part of an app's spec that is not a column.
@@ -46,6 +48,8 @@ type appSpec struct {
 	Environment *model.Environment `json:"environment,omitempty"`
 	// ModelAccess: see model.App.
 	ModelAccess bool `json:"modelAccess,omitempty"`
+	// EditorsPublish: see model.App; the editors are app_shares rows.
+	EditorsPublish bool `json:"editorsPublish,omitempty"`
 }
 
 // Apps is the apps and app_shares tables. The gateway writes spec columns
@@ -189,7 +193,7 @@ func insertApp(ctx context.Context, q *sqlcgen.Queries, id string, app model.App
 	if n == 0 {
 		return ErrExists
 	}
-	return writeShares(ctx, q, id, app.Sharing)
+	return writeShares(ctx, q, id, &app)
 }
 
 var appKind = rowKind[model.App]{
@@ -221,7 +225,7 @@ var appKind = rowKind[model.App]{
 		if err != nil || n == 0 {
 			return n, err
 		}
-		return n, writeShares(ctx, q, id, next.Sharing)
+		return n, writeShares(ctx, q, id, next)
 	},
 	deleteRow: func(ctx context.Context, q *sqlcgen.Queries, id string, at time.Time) (int64, error) {
 		return q.MarkAppDeleted(ctx, sqlcgen.MarkAppDeletedParams{DeletedAt: nullTime(at), ID: id})
@@ -296,14 +300,18 @@ func resourcesOf(cpuMillis, memoryBytes int64) *model.AppResources {
 
 func specOf(a model.App) appSpec {
 	return appSpec{DisplayName: a.DisplayName, File: a.File, Sample: a.Sample, Command: a.Command, Image: a.Image, Port: a.Port, APIAccess: a.APIAccess, AgentPrompt: a.AgentPrompt, Env: a.Env, Folders: a.Folders, MadeBy: a.MadeBy,
-		StoppedIdleAfter: a.StoppedIdleAfter, Source: a.Source, StoppedByAdmin: a.StoppedByAdmin, Environment: a.Environment, ModelAccess: a.ModelAccess}
+		StoppedIdleAfter: a.StoppedIdleAfter, Source: a.Source, StoppedByAdmin: a.StoppedByAdmin, Environment: a.Environment, ModelAccess: a.ModelAccess,
+		EditorsPublish: a.EditorsPublish}
 }
 
-func writeShares(ctx context.Context, q *sqlcgen.Queries, appID string, sh model.Sharing) error {
+// writeShares replaces the app's rows in app_shares: the people and groups
+// it is shared with, and its editors.
+func writeShares(ctx context.Context, q *sqlcgen.Queries, appID string, app *model.App) error {
 	if err := q.DeleteAppShares(ctx, appID); err != nil {
 		return err
 	}
-	for kind, values := range map[string][]string{shareUser: sh.Users, shareGroup: sh.Groups} {
+	sh := app.Sharing
+	for kind, values := range map[string][]string{shareUser: sh.Users, shareGroup: sh.Groups, shareEditor: app.Editors} {
 		for _, v := range values {
 			if err := q.InsertAppShare(ctx, sqlcgen.InsertAppShareParams{AppID: appID, Kind: kind, Value: v}); err != nil {
 				return err
@@ -400,7 +408,8 @@ func (a *Apps) ListAll(ctx context.Context) ([]model.App, error) {
 }
 
 // ListShared returns other people's apps that name the person or one of
-// their groups in their sharing list, or that are open to everyone signed in
+// their groups in their sharing list, or the person as an editor, or
+// that are open to everyone signed in
 // or to anyone with the link, newest first. It only finds candidates: whether
 // the person may open one is authz.Decide's answer. Previews are left out
 // unless previews is true.
@@ -430,8 +439,10 @@ func (a *Apps) ListShared(ctx context.Context, person string, groups []string, p
 		}
 		return addRows(rows)
 	}
-	if err := add(shareUser, person); err != nil {
-		return nil, err
+	for _, kind := range []string{shareUser, shareEditor} {
+		if err := add(kind, person); err != nil {
+			return nil, err
+		}
 	}
 	for _, g := range groups {
 		if err := add(shareGroup, g); err != nil {
@@ -580,13 +591,16 @@ func appOf(r sqlcgen.App, shares []sqlcgen.AppShare) (model.App, error) {
 		RestartRequestedAt: timeOf(r.RestartRequestedAt), TokenRevoked: r.TokenRevoked, TrustedUntil: timeOf(r.TrustedUntil), Version: r.Version, CreatedAt: r.CreatedAt.Time(),
 		DeletedAt: timeOf(r.DeletedAt), IdleStopMinutes: r.IdleStopMinutes, StoppedIdleAfter: spec.StoppedIdleAfter, StoppedByAdmin: spec.StoppedByAdmin,
 		LastActiveAt: timeOf(r.LastActiveAt), RestoreHold: r.RestoreHold, ReleaseAt: timeOf(r.RestoreReleaseAt),
-		ModelAccess: spec.ModelAccess,
+		ModelAccess: spec.ModelAccess, EditorsPublish: spec.EditorsPublish,
 	}
 	for _, s := range shares {
-		if s.Kind == shareUser {
+		switch s.Kind {
+		case shareUser:
 			app.Sharing.Users = append(app.Sharing.Users, s.Value)
-		} else {
+		case shareGroup:
 			app.Sharing.Groups = append(app.Sharing.Groups, s.Value)
+		case shareEditor:
+			app.Editors = append(app.Editors, s.Value)
 		}
 	}
 	if err := unmarshal(r.Status, &app.Status); err != nil {

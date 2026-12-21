@@ -5,36 +5,13 @@ import { PartTitle, type Part } from '../../components/Section'
 const Depth = createContext(0)
 
 /**
- * One settings page: a line saying what the page is for, the page's actions
- * at its right, then the content. Every page, and its loading and error
- * states, starts at the same place and spaces its blocks the same way.
- *
- * A page shown inside another one (Settings > Data holds Storage and
- * Backups) becomes a titled section of it: give it a title and its part.
+ * One settings page, which is an entry of the Settings dialog or a tab of
+ * Admin: a line saying what the page is for, the page's actions at its
+ * right, then the content. Every page, and its loading and error states,
+ * starts at the same place and spaces its blocks the same way. The dialog or
+ * the tab shows the page's name, so the page has no heading of its own.
  */
-export function SettingsPage({
-  label,
-  title,
-  part,
-  intro,
-  actions,
-  children,
-}: {
-  label: string
-  title?: string
-  part?: Part
-  intro?: ReactNode
-  actions?: ReactNode
-  children?: ReactNode
-}) {
-  const depth = useContext(Depth)
-  if (depth > 0 && title && part) {
-    return (
-      <SettingsSection part={part} title={title} sub={intro} actions={actions}>
-        {children}
-      </SettingsSection>
-    )
-  }
+export function SettingsPage({ label, intro, actions, children }: { label: string; intro?: ReactNode; actions?: ReactNode; children?: ReactNode }) {
   return (
     <section className="section settings-page" aria-label={label}>
       {(intro || actions) && (

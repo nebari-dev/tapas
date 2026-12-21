@@ -8,7 +8,7 @@ afterEach(() => vi.unstubAllGlobals())
 
 const status = { mode: 'login', template: 'pi', templateName: 'pi coding agent', available: true }
 
-describe('Settings, Your agent', () => {
+describe('Settings, Model', () => {
   it('stores the person’s own model and key, and shows only the end of the key', async () => {
     const calls = mockApi({
       'GET /api/me': { body: me },
@@ -16,7 +16,7 @@ describe('Settings, Your agent', () => {
       'GET /api/ai/agent': { body: status },
       'PUT /api/ai/agent/settings': { body: { ...status, mode: 'own', model: 'vendor/m1', baseURL: 'https://llm.example.com/v1', keyLast4: '9876' } },
     })
-    renderApp('/settings/agent')
+    renderApp('/settings/model')
     expect(await screen.findByText(/No model yet/)).toBeTruthy()
     await userEvent.type(screen.getByLabelText('API address'), 'https://llm.example.com/v1')
     await userEvent.type(screen.getByLabelText('Model id'), 'vendor/m1')
@@ -37,7 +37,7 @@ describe('Settings, Your agent', () => {
   it('asks for the key again when the address moves to another server', async () => {
     const own = { ...status, mode: 'own', model: 'vendor/m1', baseURL: 'https://llm.example.com/v1', keyLast4: '9876' }
     mockApi({ 'GET /api/me': { body: me }, 'GET /api/secrets': { body: [] }, 'GET /api/ai/agent': { body: own } })
-    renderApp('/settings/agent')
+    renderApp('/settings/model')
     const address = await screen.findByLabelText('API address')
     await userEvent.type(address, 'https://llm.example.com/v2')
     expect(screen.getByText(/ending in 9876\. Leave empty to keep it/)).toBeTruthy()
@@ -49,7 +49,7 @@ describe('Settings, Your agent', () => {
 
   it('says when the admin’s model is in effect, with no form', async () => {
     mockApi({ 'GET /api/me': { body: me }, 'GET /api/secrets': { body: [] }, 'GET /api/ai/agent': { body: { ...status, mode: 'platform', model: 'admin/model' } } })
-    renderApp('/settings/agent')
+    renderApp('/settings/model')
     const line = await screen.findByText(/admin\/model, set by your admin/)
     // The model's mark comes first: a neutral icon here, for a provider with no logo.
     expect(line.querySelector('.logo')).not.toBeNull()

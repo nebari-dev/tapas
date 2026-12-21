@@ -9,7 +9,7 @@ Everything the web UI does goes through the REST API under `/api/`, so scripts a
 
 ## API tokens
 
-Create a token under **Settings, API**, **New token**:
+Create a token under **Settings, API tokens**, **New token**:
 
 - **Name**: to recognise it later.
 - **Scope**:

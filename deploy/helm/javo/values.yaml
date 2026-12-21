@@ -53,6 +53,20 @@ database:
     # least that of the server.
     image: postgres:17.11-alpine@sha256:266d3c257594e195b309ae9d1805e54c788f1d7b375f56bf6c367aac6c917e7b
 
+# The account Tapas pushes shared workflows with, to the registry in
+# config.workflows.registry.url (site/src/content/docs/admin/workflows.md).
+# A Secret in the release namespace; mounted on the gateway only and read
+# at each use, so a job outside Tapas may refresh it (registry tokens that
+# expire). Leave it empty for a registry that takes anonymous pushes (test
+# registries). format: basic (the keys below) or dockerconfigjson (a Secret
+# of type kubernetes.io/dockerconfigjson; its entry for the registry's host).
+workflowsRegistry:
+  existingSecret: ""
+  format: basic
+  keys:
+    username: username
+    password: password
+
 # Backups to an S3-compatible bucket (AWS S3, MinIO, Backblaze B2,
 # Cloudflare R2; site/src/content/docs/admin/backups.mdx). Off by default; when off nothing
 # changes. When on, every database backup above is also copied to the bucket
@@ -91,7 +105,7 @@ backupTarget:
   password:
     existingSecret: ""
   # Which backups of each home folder and shared folder are kept. When
-  # backups run is the schedule of the backup job (Settings, Data sets it
+  # backups run is the schedule of the backup job (Admin, Backups sets it
   # up; change it on the Jobs page).
   homes:
     keepDaily: 7
@@ -422,6 +436,10 @@ source:
       # hourly request limit); the chart does not mount it. Use a token with
       # public-repo read access only. Empty means anonymous.
       tokenFile: ""
+  # Editing together: owners share apps as "can edit", and editors change
+  # them in drafts Tapas keeps. Off until enabled.
+  collaboration:
+    enabled: false
 
 # What Tapas tells about itself.
 telemetry:
@@ -727,7 +745,7 @@ config:
   # rules-based diagnosis, plans and MCP work either way. The key comes from
   # the Secret named in ai.apiKeySecret below, never from these values.
   # With AI on, platform admins may set provider, baseURL, model and the key
-  # in Settings > AI instead; what they save there is used in place of these
+  # in Admin > Models instead; what they save there is used in place of these
   # and of ai.apiKeySecret at once, without a restart, and with nothing saved
   # these apply. The key from ai.apiKeySecret is sent only to the provider
   # and baseURL set here.
@@ -752,7 +770,7 @@ config:
     # prompts are never logged. dailyTokensPerUser does not apply to it: cap
     # the spend at the provider (such as a credit limit on the OpenRouter key). Needs provider openai (any OpenAI-compatible server, such as
     # OpenRouter: baseURL https://openrouter.ai/api/v1). Off while AI is off;
-    # then each person may set their own key in Settings > Your agent.
+    # then each person may set their own key in Settings > Model.
     agent:
       enabled: true
       # The model agents get; empty means ai.model.
@@ -760,7 +778,8 @@ config:
       # More models an agent may ask for; any other is replaced by model.
       # People pick among model and these in the chat's composer.
       models: []
-      # Of model and models, those that take images. The chat shows them a
+      # Of model and models, those that take images (in person mode, of each
+      # person's models, since the key manager does not say). The chat shows them a
       # message's images (at most 4 of 5 MiB each); others get the files by
       # path. Each image counts toward maxRequestBytes with the conversation.
       imageModels: []
@@ -772,10 +791,26 @@ config:
       apps: false
       # The largest request an agent may send (its whole conversation).
       maxRequestBytes: 8388608
+      # Token limits per model id, for a provider whose model list does not
+      # say them (or says them wrong): contextWindow and maxOutput, each
+      # optional, from 1 to 10000000, maxOutput at most contextWindow. pi
+      # sizes its answers and compacts long conversations by them. Each one
+      # set is used in place of the provider's. For example:
+      #   limits:
+      #     local/qwen3: {contextWindow: 65536, maxOutput: 8192}
+      limits: {}
     # Whose model access the calls use: shared (default) is the one key above
     # for everyone; person gives each person their own access through the
     # pack's key manager. Person mode needs provider openai, baseURL (the
     # pack's internal endpoint), agentTokens.enabled, and the settings below.
+    # In person mode dailyTokensPerUser, the admin's key, people's own keys
+    # and agent.models are not used, and agent.imageModels names which of a
+    # person's models take images; coding agents follow agent.enabled
+    # (false: no agent model). The platform's AI features use agent.model,
+    # else model (model when agent.enabled is false), and the person's first
+    # listed model if that one is not in their list. Turn
+    # it on only after the pack's prerequisites are in place; see Admin > AI
+    # in the docs for the rollout order.
     # identity: shared
     # person:
     #   # The agentTokens.services entry the model endpoint and the key
@@ -784,8 +819,9 @@ config:
     #   # The key manager's http or https address, without credentials, a
     #   # query or a fragment.
     #   keyManagerURL: http://key-manager.llm.svc:8080
-    #   # Exact model ids never offered in chat or to agents (an embeddings
-    #   # model, for example) and never picked as a default.
+    #   # Exact model ids (no case folding) never offered in chat or to
+    #   # agents (an embeddings model, for example), never picked as a
+    #   # default, and refused when a request names one.
     #   hiddenModels: []
   # Coding-agent apps (pi, Claude Code). allowTrusted lets an owner, in the
   # browser, let their agent act without asking for up to 24 hours (8 by
@@ -794,7 +830,7 @@ config:
   # proposing plans. It never acts as an admin and cannot approve plans or
   # make tokens. A web page, file or package that tricks the agent could
   # then act as the owner, so set false to refuse it everywhere; a platform
-  # admin can also switch it off in Settings > AI, which ends it where
+  # admin can also switch it off in Admin > Agents, which ends it where
   # it is on.
   agents:
     allowTrusted: true
@@ -945,7 +981,7 @@ config:
   #     enabled: true
 
 # The Secret holding the model API key (used only with config.ai.enabled). A
-# key a platform admin saves in Settings > AI is used in its place.
+# key a platform admin saves in Admin > Models is used in its place.
 ai:
   apiKeySecret:
     name: ""

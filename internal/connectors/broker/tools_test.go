@@ -6,6 +6,8 @@ import (
 	"strings"
 	"testing"
 
+	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
+
 	"github.com/nebari-dev/javo/internal/connectors"
 	"github.com/nebari-dev/javo/internal/connectors/broker"
 	"github.com/nebari-dev/javo/internal/model"
@@ -140,6 +142,35 @@ func TestProposeRefusesAJobsCall(t *testing.T) {
 			}
 			if pending, _ := f.db.Plans().Pending(ctx, "alice"); len(pending) != 0 {
 				t.Fatalf("plans %+v", pending)
+			}
+		})
+	}
+}
+
+// Slack keeps one draft per channel and offers no tool to change or delete
+// one, so its draft tool tells the agent so, and not to say a draft was
+// changed when the call failed (openteams-ai/powershift#15). The note
+// follows the catalog entry, not the slug an admin chose, and no other tool
+// or connector gets it.
+func TestSlacksDraftToolSaysADraftCannotBeChanged(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name, catalog, tool string
+		note                bool
+	}{
+		{name: "Slack's draft tool", catalog: "slack", tool: "slack_send_message_draft", note: true},
+		{name: "Slack's send tool", catalog: "slack", tool: "slack_send_message"},
+		{name: "a tool of that name on another connector", catalog: "github", tool: "slack_send_message_draft"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			conn := connectors.Connector{Slug: "chat", Name: "Chat", CatalogID: tc.catalog}
+			got := broker.Offered(conn, &sdk.Tool{Name: tc.tool, Description: "Drafts a message."})
+			if got == nil {
+				t.Fatal("not offered")
+			}
+			if has := strings.Contains(got.Description, "attached_draft_exists"); has != tc.note {
+				t.Fatalf("note %v, want %v: %q", has, tc.note, got.Description)
 			}
 		})
 	}

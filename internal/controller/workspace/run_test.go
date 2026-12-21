@@ -87,6 +87,8 @@ func TestEnvironmentOfSaysWhichEnvironmentInstalls(t *testing.T) {
 		{model.App{Environment: nebi}, st, "sales, version 3, from Nebi"},
 		{model.App{Environment: nebi}, lab, "The template's environment jupyterlab, with sales, version 3, from Nebi beside it"},
 		{model.App{Source: &model.Source{URL: "https://example.com/r.git"}}, st, "The repository's pixi.lock when it has one, else the template's environment streamlit"},
+		// Code Tapas keeps has no repository the person knows of.
+		{model.App{Source: &model.Source{Managed: true}}, st, "The pixi.lock in the app's code when it has one, else the template's environment streamlit"},
 		{model.App{}, img, ""},
 	}
 	for _, c := range cases {

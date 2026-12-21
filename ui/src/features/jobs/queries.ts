@@ -4,6 +4,8 @@ import {
   createJob,
   deleteJob,
   getJob,
+  getJobRunActivity,
+  getJobRunAgent,
   getJobRunLog,
   listEngines,
   listJobs,
@@ -17,6 +19,7 @@ import {
   updateJob,
   type EnvVar,
   type JobBody,
+  type RunActivity,
   type RunView,
 } from '../../api'
 import { useFollowedBody } from '../../lib/follow'
@@ -27,6 +30,8 @@ const keys = {
   jobs: ['jobs'] as const,
   job: (name: string) => ['jobs', name] as const,
   log: (name: string, run: string) => ['jobs', name, 'runs', run, 'log'] as const,
+  activity: (name: string, run: string) => ['jobs', name, 'runs', run, 'activity'] as const,
+  agent: (name: string, run: string) => ['jobs', name, 'runs', run, 'agent'] as const,
   engines: ['engines'] as const,
   preview: (cron: string, timeZone: string) => ['schedule-preview', cron, timeZone] as const,
 }
@@ -109,6 +114,46 @@ function useFollowedRunLog(name: string, run: string, running: boolean): string 
   const open = async (signal: AbortSignal) =>
     (await getJobRunLog({ path: { name, run }, parseAs: 'stream', signal, throwOnError: true })).data as unknown as ReadableStream<Uint8Array>
   return useFollowedBody(open, `${name}/${run}`, running, true)
+}
+
+/** A run's activity as the page keeps it: every step so far, and when they last changed. */
+export interface Activity extends RunActivity {
+  /** When a read last brought a step that was new or changed, in ms since the epoch. */
+  changedAt: number
+}
+
+/**
+ * What a run did so far, read again every POLL_MS while it goes. Each read
+ * sends the cursor of the last, so it brings only the steps that came
+ * since (or every step again when an earlier one changed); the steps
+ * already read are kept.
+ */
+export function useRunActivity(name: string, run: string) {
+  const qc = useQueryClient()
+  return useQuery({
+    queryKey: keys.activity(name, run),
+    queryFn: async (): Promise<Activity> => {
+      const prev = qc.getQueryData<Activity>(keys.activity(name, run))
+      const got = (await getJobRunActivity({ path: { name, run }, query: prev ? { cursor: prev.cursor } : {}, throwOnError: true })).data
+      const steps = got.reset ? (got.steps ?? []) : [...(prev?.steps ?? []), ...(got.steps ?? [])]
+      const changed = !prev || got.reset || (got.steps ?? []).length > 0
+      return { ...got, steps, changedAt: changed ? Date.now() : prev.changedAt }
+    },
+    refetchInterval: (q) => (q.state.data?.done ? false : POLL_MS),
+  })
+}
+
+/** How often an agent step's conversation is read again while its run goes. */
+const AGENT_POLL_MS = 5000
+
+/** What a run's agent steps said and did, read again while the run goes. */
+export function useRunAgent(name: string, run: string, running: boolean) {
+  return useQuery({
+    queryKey: keys.agent(name, run),
+    queryFn: async () => (await getJobRunAgent({ path: { name, run }, throwOnError: true })).data.messages ?? [],
+    refetchInterval: running ? AGENT_POLL_MS : false,
+    retry: false,
+  })
 }
 
 /** Create a job, or replace the one called `name`. */

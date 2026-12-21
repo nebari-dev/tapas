@@ -2,7 +2,7 @@
 
 import type { Client, ClientMeta, Options as Options2, RequestResult, ServerSentEventsResult, TDataShape } from './client';
 import { client } from './client.gen';
-import type { AdminAllowAgentAccessData, AdminAllowAgentAccessErrors, AdminAllowAgentAccessResponses, AdminAuditLogData, AdminAuditLogErrors, AdminAuditLogResponses, AdminBackUpEverythingNowData, AdminBackUpEverythingNowErrors, AdminBackUpEverythingNowResponses, AdminBackUpNowData, AdminBackUpNowErrors, AdminBackUpNowResponses, AdminBackupRunData, AdminBackupRunErrors, AdminBackupRunResponses, AdminConnectorCatalogData, AdminConnectorCatalogErrors, AdminConnectorCatalogResponses, AdminConnectorPoliciesData, AdminConnectorPoliciesErrors, AdminConnectorPoliciesResponses, AdminCreateConnectorData, AdminCreateConnectorErrors, AdminCreateConnectorResponses, AdminDeleteAiLimitDefaultData, AdminDeleteAiLimitDefaultErrors, AdminDeleteAiLimitDefaultResponses, AdminDeleteAiLimitGroupData, AdminDeleteAiLimitGroupErrors, AdminDeleteAiLimitGroupResponses, AdminDeleteAiLimitPersonData, AdminDeleteAiLimitPersonErrors, AdminDeleteAiLimitPersonResponses, AdminDeleteConnectorData, AdminDeleteConnectorErrors, AdminDeleteConnectorResponses, AdminGetAgentAccessData, AdminGetAgentAccessErrors, AdminGetAgentAccessResponses, AdminGetAgentSettingsData, AdminGetAgentSettingsErrors, AdminGetAgentSettingsResponses, AdminGetAiSettingsData, AdminGetAiSettingsErrors, AdminGetAiSettingsResponses, AdminGetConnectorData, AdminGetConnectorErrors, AdminGetConnectorResponses, AdminListAiLimitsData, AdminListAiLimitsErrors, AdminListAiLimitsResponses, AdminListAppsData, AdminListAppsErrors, AdminListAppsResponses, AdminListBackupsData, AdminListBackupsErrors, AdminListBackupsResponses, AdminListConnectorsData, AdminListConnectorsErrors, AdminListConnectorsResponses, AdminListProviderModelsData, AdminListProviderModelsErrors, AdminListProviderModelsResponses, AdminListRestoresData, AdminListRestoresErrors, AdminListRestoresResponses, AdminPreviewRestoreData, AdminPreviewRestoreErrors, AdminPreviewRestoreResponses, AdminRefreshConnectorToolsData, AdminRefreshConnectorToolsErrors, AdminRefreshConnectorToolsResponses, AdminReleaseRestoreData, AdminReleaseRestoreErrors, AdminReleaseRestoreResponses, AdminResetAiModelsData, AdminResetAiModelsErrors, AdminResetAiModelsResponses, AdminResetAiSettingsData, AdminResetAiSettingsErrors, AdminResetAiSettingsResponses, AdminRestoreData, AdminRestoreErrors, AdminRestoreNowData, AdminRestoreNowErrors, AdminRestoreNowResponses, AdminRestoreResponses, AdminRestoreRunData, AdminRestoreRunErrors, AdminRestoreRunResponses, AdminRevokeAgentAccessData, AdminRevokeAgentAccessErrors, AdminRevokeAgentAccessResponses, AdminSetAgentSettingsData, AdminSetAgentSettingsErrors, AdminSetAgentSettingsResponses, AdminSetAiLimitDefaultData, AdminSetAiLimitDefaultErrors, AdminSetAiLimitDefaultResponses, AdminSetAiLimitGroupData, AdminSetAiLimitGroupErrors, AdminSetAiLimitGroupResponses, AdminSetAiLimitPersonData, AdminSetAiLimitPersonErrors, AdminSetAiLimitPersonResponses, AdminSetAiModelsData, AdminSetAiModelsErrors, AdminSetAiModelsResponses, AdminSetAiSettingsData, AdminSetAiSettingsErrors, AdminSetAiSettingsResponses, AdminStartBackupRunData, AdminStartBackupRunErrors, AdminStartBackupRunResponses, AdminStartRestoreRunData, AdminStartRestoreRunErrors, AdminStartRestoreRunResponses, AdminTryConnectorPolicyData, AdminTryConnectorPolicyErrors, AdminTryConnectorPolicyResponses, AdminUpdateConnectorData, AdminUpdateConnectorErrors, AdminUpdateConnectorResponses, AdminUsageData, AdminUsageErrors, AdminUsageResponses, AiCommandData, AiCommandErrors, AiCommandResponses, AiFeedbackData, AiFeedbackErrors, AiFeedbackResponses, ApproveDeviceLoginData, ApproveDeviceLoginErrors, ApproveDeviceLoginResponses, ApprovePlanData, ApprovePlanErrors, ApprovePlanResponses, AskAdminData, AskAdminErrors, AskAdminResponses, AuthOptionsData, AuthOptionsErrors, AuthOptionsResponses, BuildWithAgentData, BuildWithAgentErrors, BuildWithAgentResponses, CancelJobRunData, CancelJobRunErrors, CancelJobRunResponses, CheckConnectionData, CheckConnectionErrors, CheckConnectionResponses, CompleteConnectorSignInData, CompleteConnectorSignInErrors, CompleteConnectorSignInResponses, ConnectConnectorData, ConnectConnectorErrors, ConnectConnectorResponses, CreateGapReportData, CreateGapReportErrors, CreateGapReportResponses, CreateJobData, CreateJobErrors, CreateJobResponses, CreatePlanData, CreatePlanErrors, CreatePlanResponses, CreateSecretData, CreateSecretErrors, CreateSecretResponses, CreateTokenData, CreateTokenErrors, CreateTokenResponses, CreateWorkspaceData, CreateWorkspaceErrors, CreateWorkspaceResponses, DeleteAgentSettingsData, DeleteAgentSettingsErrors, DeleteAgentSettingsResponses, DeleteChatConversationData, DeleteChatConversationErrors, DeleteChatConversationResponses, DeleteJobData, DeleteJobErrors, DeleteJobResponses, DeleteMemoryData, DeleteMemoryErrors, DeleteMemoryResponses, DeleteSecretData, DeleteSecretErrors, DeleteSecretResponses, DeleteTemplateData, DeleteTemplateErrors, DeleteTemplateResponses, DeleteWorkspaceData, DeleteWorkspaceErrors, DeleteWorkspaceResponses, DeleteWorkspaceSourceTokenData, DeleteWorkspaceSourceTokenErrors, DeleteWorkspaceSourceTokenResponses, DenyDeviceLoginData, DenyDeviceLoginErrors, DenyDeviceLoginResponses, DisconnectConnectorData, DisconnectConnectorErrors, DisconnectConnectorResponses, DraftWorkspaceData, DraftWorkspaceErrors, DraftWorkspaceResponses, ExplainDiagnosisData, ExplainDiagnosisErrors, ExplainDiagnosisResponses, ExportWorkspacesData, ExportWorkspacesErrors, ExportWorkspacesResponses, GetAdminReportData, GetAdminReportErrors, GetAdminReportResponses, GetAdminStorageData, GetAdminStorageErrors, GetAdminStorageResponses, GetAgentAccessData, GetAgentAccessErrors, GetAgentAccessResponses, GetAgentStatusData, GetAgentStatusErrors, GetAgentStatusResponses, GetAiLimitData, GetAiLimitErrors, GetAiLimitResponses, GetAiStatusData, GetAiStatusErrors, GetAiStatusResponses, GetBrandingData, GetBrandingErrors, GetBrandingResponses, GetChatConversationData, GetChatConversationErrors, GetChatConversationResponses, GetChatStatusData, GetChatStatusErrors, GetChatStatusResponses, GetDeviceLoginData, GetDeviceLoginErrors, GetDeviceLoginResponses, GetDiagnosisData, GetDiagnosisErrors, GetDiagnosisResponses, GetGapChatData, GetGapChatErrors, GetGapChatResponses, GetGapFileData, GetGapFileErrors, GetGapFileResponses, GetGapReportData, GetGapReportErrors, GetGapReportResponses, GetGapStatusData, GetGapStatusErrors, GetGapStatusResponses, GetIdleStopPolicyData, GetIdleStopPolicyErrors, GetIdleStopPolicyResponses, GetJobData, GetJobErrors, GetJobResponses, GetJobRunLogData, GetJobRunLogErrors, GetJobRunLogResponses, GetPlanData, GetPlanErrors, GetPlanResponses, GetPreviewOptionsData, GetPreviewOptionsErrors, GetPreviewOptionsResponses, GetRawFileData, GetRawFileErrors, GetRawFileResponses, GetSharingData, GetSharingErrors, GetSharingResponses, GetStorageData, GetStorageErrors, GetStorageResponses, GetWorkspaceData, GetWorkspaceErrors, GetWorkspaceLogsData, GetWorkspaceLogsErrors, GetWorkspaceLogsResponses, GetWorkspacePreviewsData, GetWorkspacePreviewsErrors, GetWorkspacePreviewsResponses, GetWorkspaceResponses, GetWorkspaceThumbnailData, GetWorkspaceThumbnailErrors, GetWorkspaceThumbnailResponses, ImportWorkspacesData, ImportWorkspacesErrors, ImportWorkspacesResponses, ListCalendarEventsData, ListCalendarEventsErrors, ListCalendarEventsResponses, ListChatCommandsData, ListChatCommandsErrors, ListChatCommandsResponses, ListChatConversationsData, ListChatConversationsErrors, ListChatConversationsResponses, ListConnectorsData, ListConnectorsErrors, ListConnectorsResponses, ListEnginesData, ListEnginesErrors, ListEnginesResponses, ListEnvironmentsData, ListEnvironmentsErrors, ListEnvironmentsResponses, ListFilesData, ListFilesErrors, ListFilesResponses, ListGapReportsData, ListGapReportsErrors, ListGapReportsResponses, ListJobsData, ListJobsErrors, ListJobsResponses, ListMemoriesData, ListMemoriesErrors, ListMemoriesResponses, ListPlansData, ListPlansErrors, ListPlansResponses, ListSecretNamesData, ListSecretNamesErrors, ListSecretNamesResponses, ListSecretsData, ListSecretsErrors, ListSecretsResponses, ListSharedData, ListSharedErrors, ListSharedResponses, ListSizesData, ListSizesErrors, ListSizesResponses, ListTemplatesData, ListTemplatesErrors, ListTemplatesResponses, ListTokensData, ListTokensErrors, ListTokensResponses, ListWorkspaceEventsData, ListWorkspaceEventsErrors, ListWorkspaceEventsResponses, ListWorkspacesData, ListWorkspacesErrors, ListWorkspacesResponses, LocalLoginData, LocalLoginErrors, LocalLoginResponses, LogoutData, LogoutErrors, LogoutResponses, MeData, MeErrors, MeResponses, NewPreviewsWebhookData, NewPreviewsWebhookErrors, NewPreviewsWebhookResponses, NewWorkspaceFoldersData, NewWorkspaceFoldersErrors, NewWorkspaceFoldersResponses, PauseJobData, PauseJobErrors, PauseJobResponses, PollDeviceLoginData, PollDeviceLoginErrors, PollDeviceLoginResponses, PreviewImportWorkspacesData, PreviewImportWorkspacesErrors, PreviewImportWorkspacesResponses, PreviewPlacementData, PreviewPlacementErrors, PreviewPlacementResponses, PreviewScheduleData, PreviewScheduleErrors, PreviewScheduleResponses, PutTemplateData, PutTemplateErrors, PutTemplateResponses, ReasonCopyData, ReasonCopyErrors, ReasonCopyResponses, RedeployWorkspaceData, RedeployWorkspaceErrors, RedeployWorkspaceResponses, RejectPlanData, RejectPlanErrors, RejectPlanResponses, RemoveJobConnectorsData, RemoveJobConnectorsErrors, RemoveJobConnectorsResponses, RemoveWorkspaceThumbnailData, RemoveWorkspaceThumbnailErrors, RemoveWorkspaceThumbnailResponses, RestartWorkspaceData, RestartWorkspaceErrors, RestartWorkspaceResponses, ResumeChatReplyData, ResumeChatReplyErrors, ResumeChatReplyResponse, ResumeChatReplyResponses, ResumeJobData, ResumeJobErrors, ResumeJobResponses, RevokeAgentAccessData, RevokeAgentAccessErrors, RevokeAgentAccessResponses, RevokeTokenData, RevokeTokenErrors, RevokeTokenResponses, RunJobData, RunJobErrors, RunJobResponses, SaveRawFileData, SaveRawFileErrors, SaveRawFileResponses, SearchDirectoryData, SearchDirectoryErrors, SearchDirectoryResponses, SendChatMessageData, SendChatMessageErrors, SendChatMessageResponse, SendChatMessageResponses, ServerInfoData, ServerInfoErrors, ServerInfoResponses, SetAgentSettingsData, SetAgentSettingsErrors, SetAgentSettingsResponses, SetJobEnvData, SetJobEnvErrors, SetJobEnvResponses, SetJobSizeData, SetJobSizeErrors, SetJobSizeResponses, SetSharingData, SetSharingErrors, SetSharingResponses, SetWorkspaceApiAccessData, SetWorkspaceApiAccessErrors, SetWorkspaceApiAccessResponses, SetWorkspaceEnvData, SetWorkspaceEnvErrors, SetWorkspaceEnvResponses, SetWorkspaceFoldersData, SetWorkspaceFoldersErrors, SetWorkspaceFoldersResponses, SetWorkspaceIdleStopData, SetWorkspaceIdleStopErrors, SetWorkspaceIdleStopResponses, SetWorkspaceLaunchData, SetWorkspaceLaunchErrors, SetWorkspaceLaunchResponses, SetWorkspaceModelAccessData, SetWorkspaceModelAccessErrors, SetWorkspaceModelAccessResponses, SetWorkspacePreviewsData, SetWorkspacePreviewsErrors, SetWorkspacePreviewsResponses, SetWorkspacePreviewsWebhookData, SetWorkspacePreviewsWebhookErrors, SetWorkspacePreviewsWebhookResponses, SetWorkspaceSizeData, SetWorkspaceSizeErrors, SetWorkspaceSizeResponses, SetWorkspaceSourceTokenData, SetWorkspaceSourceTokenErrors, SetWorkspaceSourceTokenResponses, SetWorkspaceThumbnailData, SetWorkspaceThumbnailErrors, SetWorkspaceThumbnailResponses, SetWorkspaceTrustData, SetWorkspaceTrustErrors, SetWorkspaceTrustResponses, StartDeviceLoginData, StartDeviceLoginErrors, StartDeviceLoginResponses, StartJobSampleData, StartJobSampleErrors, StartJobSampleResponses, StartSampleData, StartSampleErrors, StartSampleResponses, StartWorkspaceData, StartWorkspaceErrors, StartWorkspaceResponses, StopChatReplyData, StopChatReplyErrors, StopChatReplyResponses, StopWorkspaceData, StopWorkspaceErrors, StopWorkspaceResponses, StreamWorkspaceLogsData, StreamWorkspaceLogsErrors, StreamWorkspaceLogsResponse, StreamWorkspaceLogsResponses, StreamWorkspaceStepLogData, StreamWorkspaceStepLogErrors, StreamWorkspaceStepLogResponses, SuggestAgentRequestData, SuggestAgentRequestErrors, SuggestAgentRequestResponses, UpdateJobData, UpdateJobErrors, UpdateJobResponses, UpdateSecretData, UpdateSecretErrors, UpdateSecretResponses, UploadArchiveData, UploadArchiveErrors, UploadArchiveResponses, UploadChatFileData, UploadChatFileErrors, UploadChatFileResponses, UploadGapFileData, UploadGapFileErrors, UploadGapFileResponses, WarmFilesData, WarmFilesErrors, WarmFilesResponses } from './types.gen';
+import type { AdminAllowAgentAccessData, AdminAllowAgentAccessErrors, AdminAllowAgentAccessResponses, AdminAuditLogData, AdminAuditLogErrors, AdminAuditLogResponses, AdminBackUpEverythingNowData, AdminBackUpEverythingNowErrors, AdminBackUpEverythingNowResponses, AdminBackUpNowData, AdminBackUpNowErrors, AdminBackUpNowResponses, AdminBackupRunData, AdminBackupRunErrors, AdminBackupRunResponses, AdminConnectorCatalogData, AdminConnectorCatalogErrors, AdminConnectorCatalogResponses, AdminConnectorPoliciesData, AdminConnectorPoliciesErrors, AdminConnectorPoliciesResponses, AdminCreateConnectorData, AdminCreateConnectorErrors, AdminCreateConnectorResponses, AdminDeleteAiLimitDefaultData, AdminDeleteAiLimitDefaultErrors, AdminDeleteAiLimitDefaultResponses, AdminDeleteAiLimitGroupData, AdminDeleteAiLimitGroupErrors, AdminDeleteAiLimitGroupResponses, AdminDeleteAiLimitPersonData, AdminDeleteAiLimitPersonErrors, AdminDeleteAiLimitPersonResponses, AdminDeleteConnectorData, AdminDeleteConnectorErrors, AdminDeleteConnectorResponses, AdminGetAgentAccessData, AdminGetAgentAccessErrors, AdminGetAgentAccessResponses, AdminGetAgentSettingsData, AdminGetAgentSettingsErrors, AdminGetAgentSettingsResponses, AdminGetAiSettingsData, AdminGetAiSettingsErrors, AdminGetAiSettingsResponses, AdminGetConnectorData, AdminGetConnectorErrors, AdminGetConnectorResponses, AdminListAiLimitsData, AdminListAiLimitsErrors, AdminListAiLimitsResponses, AdminListAppsData, AdminListAppsErrors, AdminListAppsResponses, AdminListBackupsData, AdminListBackupsErrors, AdminListBackupsResponses, AdminListConnectorsData, AdminListConnectorsErrors, AdminListConnectorsResponses, AdminListProviderModelsData, AdminListProviderModelsErrors, AdminListProviderModelsResponses, AdminListRestoresData, AdminListRestoresErrors, AdminListRestoresResponses, AdminPreviewRestoreData, AdminPreviewRestoreErrors, AdminPreviewRestoreResponses, AdminRefreshConnectorToolsData, AdminRefreshConnectorToolsErrors, AdminRefreshConnectorToolsResponses, AdminReleaseRestoreData, AdminReleaseRestoreErrors, AdminReleaseRestoreResponses, AdminResetAiModelsData, AdminResetAiModelsErrors, AdminResetAiModelsResponses, AdminResetAiSettingsData, AdminResetAiSettingsErrors, AdminResetAiSettingsResponses, AdminRestoreData, AdminRestoreErrors, AdminRestoreNowData, AdminRestoreNowErrors, AdminRestoreNowResponses, AdminRestoreResponses, AdminRestoreRunData, AdminRestoreRunErrors, AdminRestoreRunResponses, AdminRevokeAgentAccessData, AdminRevokeAgentAccessErrors, AdminRevokeAgentAccessResponses, AdminSetAgentSettingsData, AdminSetAgentSettingsErrors, AdminSetAgentSettingsResponses, AdminSetAiLimitDefaultData, AdminSetAiLimitDefaultErrors, AdminSetAiLimitDefaultResponses, AdminSetAiLimitGroupData, AdminSetAiLimitGroupErrors, AdminSetAiLimitGroupResponses, AdminSetAiLimitPersonData, AdminSetAiLimitPersonErrors, AdminSetAiLimitPersonResponses, AdminSetAiModelsData, AdminSetAiModelsErrors, AdminSetAiModelsResponses, AdminSetAiSettingsData, AdminSetAiSettingsErrors, AdminSetAiSettingsResponses, AdminStartBackupRunData, AdminStartBackupRunErrors, AdminStartBackupRunResponses, AdminStartRestoreRunData, AdminStartRestoreRunErrors, AdminStartRestoreRunResponses, AdminTryConnectorPolicyData, AdminTryConnectorPolicyErrors, AdminTryConnectorPolicyResponses, AdminUpdateConnectorData, AdminUpdateConnectorErrors, AdminUpdateConnectorResponses, AdminUsageData, AdminUsageErrors, AdminUsageResponses, AiCommandData, AiCommandErrors, AiCommandResponses, AiFeedbackData, AiFeedbackErrors, AiFeedbackResponses, ApproveDeviceLoginData, ApproveDeviceLoginErrors, ApproveDeviceLoginResponses, ApprovePlanData, ApprovePlanErrors, ApprovePlanResponses, AskAdminData, AskAdminErrors, AskAdminResponses, AuthOptionsData, AuthOptionsErrors, AuthOptionsResponses, BuildWithAgentData, BuildWithAgentErrors, BuildWithAgentResponses, CancelJobRunData, CancelJobRunErrors, CancelJobRunResponses, CheckConnectionData, CheckConnectionErrors, CheckConnectionResponses, CompleteConnectorSignInData, CompleteConnectorSignInErrors, CompleteConnectorSignInResponses, ConnectConnectorData, ConnectConnectorErrors, ConnectConnectorResponses, CreateGapReportData, CreateGapReportErrors, CreateGapReportResponses, CreateJobData, CreateJobErrors, CreateJobResponses, CreatePlanData, CreatePlanErrors, CreatePlanResponses, CreateSecretData, CreateSecretErrors, CreateSecretResponses, CreateTokenData, CreateTokenErrors, CreateTokenResponses, CreateWorkspaceData, CreateWorkspaceErrors, CreateWorkspaceResponses, DeleteAgentSettingsData, DeleteAgentSettingsErrors, DeleteAgentSettingsResponses, DeleteChatConversationData, DeleteChatConversationErrors, DeleteChatConversationResponses, DeleteJobData, DeleteJobErrors, DeleteJobResponses, DeleteMemoryData, DeleteMemoryErrors, DeleteMemoryResponses, DeleteSecretData, DeleteSecretErrors, DeleteSecretResponses, DeleteTemplateData, DeleteTemplateErrors, DeleteTemplateResponses, DeleteWorkflowData, DeleteWorkflowErrors, DeleteWorkflowResponses, DeleteWorkspaceData, DeleteWorkspaceErrors, DeleteWorkspaceResponses, DeleteWorkspaceSourceTokenData, DeleteWorkspaceSourceTokenErrors, DeleteWorkspaceSourceTokenResponses, DenyDeviceLoginData, DenyDeviceLoginErrors, DenyDeviceLoginResponses, DisconnectConnectorData, DisconnectConnectorErrors, DisconnectConnectorResponses, DraftWorkspaceData, DraftWorkspaceErrors, DraftWorkspaceResponses, ExplainDiagnosisData, ExplainDiagnosisErrors, ExplainDiagnosisResponses, ExportWorkspacesData, ExportWorkspacesErrors, ExportWorkspacesResponses, GetAdminReportData, GetAdminReportErrors, GetAdminReportResponses, GetAdminStorageData, GetAdminStorageErrors, GetAdminStorageResponses, GetAgentAccessData, GetAgentAccessErrors, GetAgentAccessResponses, GetAgentStatusData, GetAgentStatusErrors, GetAgentStatusResponses, GetAiLimitData, GetAiLimitErrors, GetAiLimitResponses, GetAiStatusData, GetAiStatusErrors, GetAiStatusResponses, GetBrandingData, GetBrandingErrors, GetBrandingResponses, GetChatConversationData, GetChatConversationErrors, GetChatConversationResponses, GetChatStatusData, GetChatStatusErrors, GetChatStatusResponses, GetDeviceLoginData, GetDeviceLoginErrors, GetDeviceLoginResponses, GetDiagnosisData, GetDiagnosisErrors, GetDiagnosisResponses, GetEditorsData, GetEditorsErrors, GetEditorsResponses, GetGapChatData, GetGapChatErrors, GetGapChatResponses, GetGapFileData, GetGapFileErrors, GetGapFileResponses, GetGapReportData, GetGapReportErrors, GetGapReportResponses, GetGapStatusData, GetGapStatusErrors, GetGapStatusResponses, GetIdleStopPolicyData, GetIdleStopPolicyErrors, GetIdleStopPolicyResponses, GetJobData, GetJobErrors, GetJobResponses, GetJobRunActivityData, GetJobRunActivityErrors, GetJobRunActivityResponses, GetJobRunAgentData, GetJobRunAgentErrors, GetJobRunAgentResponses, GetJobRunLogData, GetJobRunLogErrors, GetJobRunLogResponses, GetPlanData, GetPlanErrors, GetPlanResponses, GetPreviewOptionsData, GetPreviewOptionsErrors, GetPreviewOptionsResponses, GetRawFileData, GetRawFileErrors, GetRawFileResponses, GetSharingData, GetSharingErrors, GetSharingResponses, GetStorageData, GetStorageErrors, GetStorageResponses, GetWorkflowChangesData, GetWorkflowChangesErrors, GetWorkflowChangesResponses, GetWorkflowData, GetWorkflowErrors, GetWorkflowResponses, GetWorkflowVersionData, GetWorkflowVersionErrors, GetWorkflowVersionResponses, GetWorkspaceData, GetWorkspaceErrors, GetWorkspaceLogsData, GetWorkspaceLogsErrors, GetWorkspaceLogsResponses, GetWorkspacePreviewsData, GetWorkspacePreviewsErrors, GetWorkspacePreviewsResponses, GetWorkspaceResponses, GetWorkspaceThumbnailData, GetWorkspaceThumbnailErrors, GetWorkspaceThumbnailResponses, ImportWorkspacesData, ImportWorkspacesErrors, ImportWorkspacesResponses, InstallWorkflowData, InstallWorkflowErrors, InstallWorkflowResponses, ListCalendarEventsData, ListCalendarEventsErrors, ListCalendarEventsResponses, ListChatCommandsData, ListChatCommandsErrors, ListChatCommandsResponses, ListChatConversationsData, ListChatConversationsErrors, ListChatConversationsResponses, ListConnectorsData, ListConnectorsErrors, ListConnectorsResponses, ListEnginesData, ListEnginesErrors, ListEnginesResponses, ListEnvironmentsData, ListEnvironmentsErrors, ListEnvironmentsResponses, ListFilesData, ListFilesErrors, ListFilesResponses, ListGapReportsData, ListGapReportsErrors, ListGapReportsResponses, ListJobRunsData, ListJobRunsErrors, ListJobRunsResponses, ListJobsData, ListJobsErrors, ListJobsResponses, ListMemoriesData, ListMemoriesErrors, ListMemoriesResponses, ListPlansData, ListPlansErrors, ListPlansResponses, ListSecretNamesData, ListSecretNamesErrors, ListSecretNamesResponses, ListSecretsData, ListSecretsErrors, ListSecretsResponses, ListSharedData, ListSharedErrors, ListSharedResponses, ListSizesData, ListSizesErrors, ListSizesResponses, ListTemplatesData, ListTemplatesErrors, ListTemplatesResponses, ListTokensData, ListTokensErrors, ListTokensResponses, ListWorkflowsData, ListWorkflowsErrors, ListWorkflowsResponses, ListWorkspaceDraftsData, ListWorkspaceDraftsErrors, ListWorkspaceDraftsResponses, ListWorkspaceEventsData, ListWorkspaceEventsErrors, ListWorkspaceEventsResponses, ListWorkspacesData, ListWorkspacesErrors, ListWorkspacesResponses, ListWorkspaceVersionsData, ListWorkspaceVersionsErrors, ListWorkspaceVersionsResponses, LocalLoginData, LocalLoginErrors, LocalLoginResponses, LogoutData, LogoutErrors, LogoutResponses, MakeWorkspaceEditableData, MakeWorkspaceEditableErrors, MakeWorkspaceEditableResponses, MeData, MeErrors, MeResponses, NewPreviewsWebhookData, NewPreviewsWebhookErrors, NewPreviewsWebhookResponses, NewWorkspaceFoldersData, NewWorkspaceFoldersErrors, NewWorkspaceFoldersResponses, PauseJobData, PauseJobErrors, PauseJobResponses, PollDeviceLoginData, PollDeviceLoginErrors, PollDeviceLoginResponses, PreviewFolderPublishData, PreviewFolderPublishErrors, PreviewFolderPublishResponses, PreviewImportWorkspacesData, PreviewImportWorkspacesErrors, PreviewImportWorkspacesResponses, PreviewJobPublishData, PreviewJobPublishErrors, PreviewJobPublishResponses, PreviewPlacementData, PreviewPlacementErrors, PreviewPlacementResponses, PreviewScheduleData, PreviewScheduleErrors, PreviewScheduleResponses, PublishFolderData, PublishFolderErrors, PublishFolderResponses, PublishJobData, PublishJobErrors, PublishJobResponses, PublishWorkspaceDraftData, PublishWorkspaceDraftErrors, PublishWorkspaceDraftResponses, PutTemplateData, PutTemplateErrors, PutTemplateResponses, ReasonCopyData, ReasonCopyErrors, ReasonCopyResponses, RedeployWorkspaceData, RedeployWorkspaceErrors, RedeployWorkspaceResponses, RejectPlanData, RejectPlanErrors, RejectPlanResponses, RemoveJobConnectorsData, RemoveJobConnectorsErrors, RemoveJobConnectorsResponses, RemoveWorkspaceThumbnailData, RemoveWorkspaceThumbnailErrors, RemoveWorkspaceThumbnailResponses, RestartWorkspaceData, RestartWorkspaceErrors, RestartWorkspaceResponses, RestoreWorkspaceVersionData, RestoreWorkspaceVersionErrors, RestoreWorkspaceVersionResponses, ResumeChatReplyData, ResumeChatReplyErrors, ResumeChatReplyResponse, ResumeChatReplyResponses, ResumeJobData, ResumeJobErrors, ResumeJobResponses, RevokeAgentAccessData, RevokeAgentAccessErrors, RevokeAgentAccessResponses, RevokeTokenData, RevokeTokenErrors, RevokeTokenResponses, RunJobData, RunJobErrors, RunJobResponses, SaveRawFileData, SaveRawFileErrors, SaveRawFileResponses, SearchDirectoryData, SearchDirectoryErrors, SearchDirectoryResponses, SendChatMessageData, SendChatMessageErrors, SendChatMessageResponse, SendChatMessageResponses, ServerInfoData, ServerInfoErrors, ServerInfoResponses, SetAgentSettingsData, SetAgentSettingsErrors, SetAgentSettingsResponses, SetEditorsData, SetEditorsErrors, SetEditorsResponses, SetJobEnvData, SetJobEnvErrors, SetJobEnvResponses, SetJobSizeData, SetJobSizeErrors, SetJobSizeResponses, SetJobWorkflowVersionData, SetJobWorkflowVersionErrors, SetJobWorkflowVersionResponses, SetSharingData, SetSharingErrors, SetSharingResponses, SetWorkspaceApiAccessData, SetWorkspaceApiAccessErrors, SetWorkspaceApiAccessResponses, SetWorkspaceEnvData, SetWorkspaceEnvErrors, SetWorkspaceEnvResponses, SetWorkspaceFoldersData, SetWorkspaceFoldersErrors, SetWorkspaceFoldersResponses, SetWorkspaceIdleStopData, SetWorkspaceIdleStopErrors, SetWorkspaceIdleStopResponses, SetWorkspaceLaunchData, SetWorkspaceLaunchErrors, SetWorkspaceLaunchResponses, SetWorkspaceModelAccessData, SetWorkspaceModelAccessErrors, SetWorkspaceModelAccessResponses, SetWorkspacePreviewsData, SetWorkspacePreviewsErrors, SetWorkspacePreviewsResponses, SetWorkspacePreviewsWebhookData, SetWorkspacePreviewsWebhookErrors, SetWorkspacePreviewsWebhookResponses, SetWorkspaceSizeData, SetWorkspaceSizeErrors, SetWorkspaceSizeResponses, SetWorkspaceSourceTokenData, SetWorkspaceSourceTokenErrors, SetWorkspaceSourceTokenResponses, SetWorkspaceThumbnailData, SetWorkspaceThumbnailErrors, SetWorkspaceThumbnailResponses, SetWorkspaceTrustData, SetWorkspaceTrustErrors, SetWorkspaceTrustResponses, StartDeviceLoginData, StartDeviceLoginErrors, StartDeviceLoginResponses, StartJobSampleData, StartJobSampleErrors, StartJobSampleResponses, StartSampleData, StartSampleErrors, StartSampleResponses, StartWorkspaceData, StartWorkspaceErrors, StartWorkspaceResponses, StopChatReplyData, StopChatReplyErrors, StopChatReplyResponses, StopWorkspaceData, StopWorkspaceErrors, StopWorkspaceResponses, StreamWorkspaceLogsData, StreamWorkspaceLogsErrors, StreamWorkspaceLogsResponse, StreamWorkspaceLogsResponses, StreamWorkspaceStepLogData, StreamWorkspaceStepLogErrors, StreamWorkspaceStepLogResponses, SuggestAgentRequestData, SuggestAgentRequestErrors, SuggestAgentRequestResponses, UpdateJobData, UpdateJobErrors, UpdateJobResponses, UpdateSecretData, UpdateSecretErrors, UpdateSecretResponses, UploadArchiveData, UploadArchiveErrors, UploadArchiveResponses, UploadChatFileData, UploadChatFileErrors, UploadChatFileResponses, UploadGapFileData, UploadGapFileErrors, UploadGapFileResponses, WarmFilesData, WarmFilesErrors, WarmFilesResponses } from './types.gen';
 
 export type Options<TData extends TDataShape = TDataShape, ThrowOnError extends boolean = boolean, TResponse = unknown> = Options2<TData, ThrowOnError, TResponse> & {
     /**
@@ -1492,6 +1492,21 @@ export const serverInfo = <ThrowOnError extends boolean = false>(options?: Optio
 });
 
 /**
+ * Your jobs' runs in a range, and the times they are still to run in it
+ *
+ * The runs listed are those still kept: a job keeps its newest history.keepRuns finished runs, and says from when in runsFrom.
+ */
+export const listJobRuns = <ThrowOnError extends boolean = false>(options: Options<ListJobRunsData, ThrowOnError>): RequestResult<ListJobRunsResponses, ListJobRunsErrors, ThrowOnError> => (options.client ?? client).get<ListJobRunsResponses, ListJobRunsErrors, ThrowOnError>({
+    security: [{
+            in: 'cookie',
+            name: '__Host-javo_session',
+            type: 'apiKey'
+        }, { scheme: 'bearer', type: 'http' }],
+    url: '/api/job-runs',
+    ...options
+});
+
+/**
  * Make a template's sample job (run on demand)
  */
 export const startJobSample = <ThrowOnError extends boolean = false>(options: Options<StartJobSampleData, ThrowOnError>): RequestResult<StartJobSampleResponses, StartJobSampleErrors, ThrowOnError> => (options.client ?? client).post<StartJobSampleResponses, StartJobSampleErrors, ThrowOnError>({
@@ -1625,6 +1640,40 @@ export const pauseJob = <ThrowOnError extends boolean = false>(options: Options<
 });
 
 /**
+ * Publish the folder your job runs from as the next version of a workflow (browser session only)
+ *
+ * Only the job's owner, signed in in the browser. The folder is the one holding the job's file. It must be a workflow folder (SKILL.md, workflow.yaml, pixi.toml, pixi.lock). Its files are pushed to the workflows registry as a Nebi bundle, notebooks without their outputs; the job's variables, secrets and connector grant are never part of it. A folder holding a credentials file (.env, a private key and so on) is refused. A published version never changes; the same files again are refused (409).
+ */
+export const publishJob = <ThrowOnError extends boolean = false>(options: Options<PublishJobData, ThrowOnError>): RequestResult<PublishJobResponses, PublishJobErrors, ThrowOnError> => (options.client ?? client).post<PublishJobResponses, PublishJobErrors, ThrowOnError>({
+    security: [{
+            in: 'cookie',
+            name: '__Host-javo_session',
+            type: 'apiKey'
+        }],
+    url: '/api/jobs/{name}/publish',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * What publishing your job's folder would send, without sending anything
+ *
+ * The files with their digests, the tag and the paths left out, read now. Publish with its plan to send exactly these files: a folder changed since is refused.
+ */
+export const previewJobPublish = <ThrowOnError extends boolean = false>(options: Options<PreviewJobPublishData, ThrowOnError>): RequestResult<PreviewJobPublishResponses, PreviewJobPublishErrors, ThrowOnError> => (options.client ?? client).get<PreviewJobPublishResponses, PreviewJobPublishErrors, ThrowOnError>({
+    security: [{
+            in: 'cookie',
+            name: '__Host-javo_session',
+            type: 'apiKey'
+        }, { scheme: 'bearer', type: 'http' }],
+    url: '/api/jobs/{name}/publish-preview',
+    ...options
+});
+
+/**
  * Resume a job's schedule
  */
 export const resumeJob = <ThrowOnError extends boolean = false>(options: Options<ResumeJobData, ThrowOnError>): RequestResult<ResumeJobResponses, ResumeJobErrors, ThrowOnError> => (options.client ?? client).post<ResumeJobResponses, ResumeJobErrors, ThrowOnError>({
@@ -1652,6 +1701,36 @@ export const runJob = <ThrowOnError extends boolean = false>(options: Options<Ru
         'Content-Type': 'application/json',
         ...options.headers
     }
+});
+
+/**
+ * What a run did so far: each step with its time, and what it waits on now
+ *
+ * Ask again with the cursor of the last answer while the run goes (done is false) to get only the steps that came since. Kubernetes events and pod states are kept by the cluster for about an hour; after that a run shows what its own record keeps.
+ */
+export const getJobRunActivity = <ThrowOnError extends boolean = false>(options: Options<GetJobRunActivityData, ThrowOnError>): RequestResult<GetJobRunActivityResponses, GetJobRunActivityErrors, ThrowOnError> => (options.client ?? client).get<GetJobRunActivityResponses, GetJobRunActivityErrors, ThrowOnError>({
+    security: [{
+            in: 'cookie',
+            name: '__Host-javo_session',
+            type: 'apiKey'
+        }, { scheme: 'bearer', type: 'http' }],
+    url: '/api/jobs/{name}/runs/{run}/activity',
+    ...options
+});
+
+/**
+ * What a run's agent steps said and did, as the chat shows a conversation
+ *
+ * An agent step that saves its pi session in the run folder's agent folder (pi --session-dir "$JAVO_RUN_DIR/agent") is shown here, read again while the run goes.
+ */
+export const getJobRunAgent = <ThrowOnError extends boolean = false>(options: Options<GetJobRunAgentData, ThrowOnError>): RequestResult<GetJobRunAgentResponses, GetJobRunAgentErrors, ThrowOnError> => (options.client ?? client).get<GetJobRunAgentResponses, GetJobRunAgentErrors, ThrowOnError>({
+    security: [{
+            in: 'cookie',
+            name: '__Host-javo_session',
+            type: 'apiKey'
+        }, { scheme: 'bearer', type: 'http' }],
+    url: '/api/jobs/{name}/runs/{run}/agent',
+    ...options
 });
 
 /**
@@ -1692,6 +1771,25 @@ export const setJobSize = <ThrowOnError extends boolean = false>(options: Option
             type: 'apiKey'
         }, { scheme: 'bearer', type: 'http' }],
     url: '/api/jobs/{name}/size',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * Move your installed copy to another version of its workflow, newer or older (browser session only)
+ *
+ * The version's files go to a folder of their own, Workflows/<name>/v<N>/ or, when that is taken, v<N>-<tag digits> (never one already there), and from the next run on the job runs that version's task there. Its name, schedule, size, plain variables and input values stay; an input the version adds gets the value in inputs, else its default (one without a default must be given). digest pins the version you reviewed. Its secrets and any connector calls approved for it are removed, so you give the new code its credentials again. Read what changes first: GET /api/workflows/{id}/versions/{version}/changes?from=<current>.
+ */
+export const setJobWorkflowVersion = <ThrowOnError extends boolean = false>(options: Options<SetJobWorkflowVersionData, ThrowOnError>): RequestResult<SetJobWorkflowVersionResponses, SetJobWorkflowVersionErrors, ThrowOnError> => (options.client ?? client).put<SetJobWorkflowVersionResponses, SetJobWorkflowVersionErrors, ThrowOnError>({
+    security: [{
+            in: 'cookie',
+            name: '__Host-javo_session',
+            type: 'apiKey'
+        }],
+    url: '/api/jobs/{name}/workflow-version',
     ...options,
     headers: {
         'Content-Type': 'application/json',
@@ -1744,6 +1842,8 @@ export const deleteMemory = <ThrowOnError extends boolean = false>(options: Opti
 
 /**
  * Your proposed changes waiting for your decision, oldest first; not for an app's or job's own token
+ *
+ * With state=decided, those you decided in the last 30 days instead, the newest decision first, at most 200.
  */
 export const listPlans = <ThrowOnError extends boolean = false>(options?: Options<ListPlansData, ThrowOnError>): RequestResult<ListPlansResponses, ListPlansErrors, ThrowOnError> => (options?.client ?? client).get<ListPlansResponses, ListPlansErrors, ThrowOnError>({
     security: [{
@@ -2103,6 +2203,132 @@ export const revokeToken = <ThrowOnError extends boolean = false>(options: Optio
 });
 
 /**
+ * Published workflows, most recently published first
+ */
+export const listWorkflows = <ThrowOnError extends boolean = false>(options?: Options<ListWorkflowsData, ThrowOnError>): RequestResult<ListWorkflowsResponses, ListWorkflowsErrors, ThrowOnError> => (options?.client ?? client).get<ListWorkflowsResponses, ListWorkflowsErrors, ThrowOnError>({
+    security: [{
+            in: 'cookie',
+            name: '__Host-javo_session',
+            type: 'apiKey'
+        }, { scheme: 'bearer', type: 'http' }],
+    url: '/api/workflows',
+    ...options
+});
+
+/**
+ * Publish a workflow folder of your home as the next version of a workflow (browser session only)
+ *
+ * As POST /api/jobs/{name}/publish, for a folder you name instead of a job's.
+ */
+export const publishFolder = <ThrowOnError extends boolean = false>(options: Options<PublishFolderData, ThrowOnError>): RequestResult<PublishFolderResponses, PublishFolderErrors, ThrowOnError> => (options.client ?? client).post<PublishFolderResponses, PublishFolderErrors, ThrowOnError>({
+    security: [{
+            in: 'cookie',
+            name: '__Host-javo_session',
+            type: 'apiKey'
+        }],
+    url: '/api/workflows/publish',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * What publishing a folder of your home would send, without sending anything
+ *
+ * As GET /api/jobs/{name}/publish-preview, for a folder you name. Browser session only: it reads your files to show them to you.
+ */
+export const previewFolderPublish = <ThrowOnError extends boolean = false>(options: Options<PreviewFolderPublishData, ThrowOnError>): RequestResult<PreviewFolderPublishResponses, PreviewFolderPublishErrors, ThrowOnError> => (options.client ?? client).post<PreviewFolderPublishResponses, PreviewFolderPublishErrors, ThrowOnError>({
+    security: [{
+            in: 'cookie',
+            name: '__Host-javo_session',
+            type: 'apiKey'
+        }],
+    url: '/api/workflows/publish-preview',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * Withdraw a workflow you published, with every version (browser session only)
+ *
+ * Only its publisher or a platform admin, signed in in the browser. Nobody can read or install it afterwards; copies already installed stay their owners' jobs, with their files.
+ */
+export const deleteWorkflow = <ThrowOnError extends boolean = false>(options: Options<DeleteWorkflowData, ThrowOnError>): RequestResult<DeleteWorkflowResponses, DeleteWorkflowErrors, ThrowOnError> => (options.client ?? client).delete<DeleteWorkflowResponses, DeleteWorkflowErrors, ThrowOnError>({
+    security: [{
+            in: 'cookie',
+            name: '__Host-javo_session',
+            type: 'apiKey'
+        }],
+    url: '/api/workflows/{id}',
+    ...options
+});
+
+/**
+ * A published workflow with its versions, newest first
+ */
+export const getWorkflow = <ThrowOnError extends boolean = false>(options: Options<GetWorkflowData, ThrowOnError>): RequestResult<GetWorkflowResponses, GetWorkflowErrors, ThrowOnError> => (options.client ?? client).get<GetWorkflowResponses, GetWorkflowErrors, ThrowOnError>({
+    security: [{
+            in: 'cookie',
+            name: '__Host-javo_session',
+            type: 'apiKey'
+        }, { scheme: 'bearer', type: 'http' }],
+    url: '/api/workflows/{id}',
+    ...options
+});
+
+/**
+ * Install your own copy of a workflow version as a job (browser session only)
+ *
+ * The version's files, pulled by digest and checked, go to your home folder under Workflows/<name>/v<N>/, and a job of yours runs its pixi task there: your account, your secrets, your connected accounts and your model allowance, never the publisher's. Its code can read and change your home folder as any job of yours can, so read the files first (GET /api/workflows/{id}/versions/{version}). It gets no variables, secrets or connector calls; your schedule starts paused. A version already in your home is 409. A newer version reaches the copy only when you move it.
+ */
+export const installWorkflow = <ThrowOnError extends boolean = false>(options: Options<InstallWorkflowData, ThrowOnError>): RequestResult<InstallWorkflowResponses, InstallWorkflowErrors, ThrowOnError> => (options.client ?? client).post<InstallWorkflowResponses, InstallWorkflowErrors, ThrowOnError>({
+    security: [{
+            in: 'cookie',
+            name: '__Host-javo_session',
+            type: 'apiKey'
+        }],
+    url: '/api/workflows/{id}/install',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * One version of a workflow: its files, SKILL.md and what workflow.yaml runs
+ *
+ * Read from the registry by digest. Every file is listed with its size and digest; small text files carry their text. The access is the connector calls and job rules the workflow asks for: an install asks you to approve them for your own copy.
+ */
+export const getWorkflowVersion = <ThrowOnError extends boolean = false>(options: Options<GetWorkflowVersionData, ThrowOnError>): RequestResult<GetWorkflowVersionResponses, GetWorkflowVersionErrors, ThrowOnError> => (options.client ?? client).get<GetWorkflowVersionResponses, GetWorkflowVersionErrors, ThrowOnError>({
+    security: [{
+            in: 'cookie',
+            name: '__Host-javo_session',
+            type: 'apiKey'
+        }, { scheme: 'bearer', type: 'http' }],
+    url: '/api/workflows/{id}/versions/{version}',
+    ...options
+});
+
+/**
+ * What a version changes against another: files, new access and new inputs
+ */
+export const getWorkflowChanges = <ThrowOnError extends boolean = false>(options: Options<GetWorkflowChangesData, ThrowOnError>): RequestResult<GetWorkflowChangesResponses, GetWorkflowChangesErrors, ThrowOnError> => (options.client ?? client).get<GetWorkflowChangesResponses, GetWorkflowChangesErrors, ThrowOnError>({
+    security: [{
+            in: 'cookie',
+            name: '__Host-javo_session',
+            type: 'apiKey'
+        }, { scheme: 'bearer', type: 'http' }],
+    url: '/api/workflows/{id}/versions/{version}/changes',
+    ...options
+});
+
+/**
  * What a coding agent app would open if it were created now: the folders of GET /api/workspaces/{name}, with nothing added yet
  */
 export const newWorkspaceFolders = <ThrowOnError extends boolean = false>(options: Options<NewWorkspaceFoldersData, ThrowOnError>): RequestResult<NewWorkspaceFoldersResponses, NewWorkspaceFoldersErrors, ThrowOnError> => (options.client ?? client).get<NewWorkspaceFoldersResponses, NewWorkspaceFoldersErrors, ThrowOnError>({
@@ -2260,6 +2486,87 @@ export const explainDiagnosis = <ThrowOnError extends boolean = false>(options: 
             type: 'apiKey'
         }, { scheme: 'bearer', type: 'http' }],
     url: '/api/workspaces/{name}/diagnosis/explain',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * The drafts of an app people edit together, each with its author and preview
+ *
+ * The owner, the people who can edit the app and platform admins.
+ */
+export const listWorkspaceDrafts = <ThrowOnError extends boolean = false>(options: Options<ListWorkspaceDraftsData, ThrowOnError>): RequestResult<ListWorkspaceDraftsResponses, ListWorkspaceDraftsErrors, ThrowOnError> => (options.client ?? client).get<ListWorkspaceDraftsResponses, ListWorkspaceDraftsErrors, ThrowOnError>({
+    security: [{
+            in: 'cookie',
+            name: '__Host-javo_session',
+            type: 'apiKey'
+        }, { scheme: 'bearer', type: 'http' }],
+    url: '/api/workspaces/{name}/drafts',
+    ...options
+});
+
+/**
+ * Put a draft live (the app restarts), or ask the owner to
+ *
+ * The owner, or an editor while the owner lets editors publish, publishes at once; any other editor's publish becomes a request in the owner's approvals. Only the head you looked at is published, and a draft that changed what the live app also changed since is refused. In the browser or with a personal token.
+ */
+export const publishWorkspaceDraft = <ThrowOnError extends boolean = false>(options: Options<PublishWorkspaceDraftData, ThrowOnError>): RequestResult<PublishWorkspaceDraftResponses, PublishWorkspaceDraftErrors, ThrowOnError> => (options.client ?? client).post<PublishWorkspaceDraftResponses, PublishWorkspaceDraftErrors, ThrowOnError>({
+    security: [{
+            in: 'cookie',
+            name: '__Host-javo_session',
+            type: 'apiKey'
+        }, { scheme: 'bearer', type: 'http' }],
+    url: '/api/workspaces/{name}/drafts/{author}/{draft}/publish',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * Keep an app's files in Tapas, so people can edit it together (the app restarts)
+ *
+ * Copies the folder that holds the app's file from your home into a repository Tapas keeps, as the app's first version; from then on the app runs from it, and the home folder is no longer read. The owner only, in the browser or with a personal token.
+ */
+export const makeWorkspaceEditable = <ThrowOnError extends boolean = false>(options: Options<MakeWorkspaceEditableData, ThrowOnError>): RequestResult<MakeWorkspaceEditableResponses, MakeWorkspaceEditableErrors, ThrowOnError> => (options.client ?? client).post<MakeWorkspaceEditableResponses, MakeWorkspaceEditableErrors, ThrowOnError>({
+    security: [{
+            in: 'cookie',
+            name: '__Host-javo_session',
+            type: 'apiKey'
+        }, { scheme: 'bearer', type: 'http' }],
+    url: '/api/workspaces/{name}/editing',
+    ...options
+});
+
+/**
+ * Who can edit an app besides its owner
+ */
+export const getEditors = <ThrowOnError extends boolean = false>(options: Options<GetEditorsData, ThrowOnError>): RequestResult<GetEditorsResponses, GetEditorsErrors, ThrowOnError> => (options.client ?? client).get<GetEditorsResponses, GetEditorsErrors, ThrowOnError>({
+    security: [{
+            in: 'cookie',
+            name: '__Host-javo_session',
+            type: 'apiKey'
+        }, { scheme: 'bearer', type: 'http' }],
+    url: '/api/workspaces/{name}/editors',
+    ...options
+});
+
+/**
+ * Change who can edit an app, and whether editors publish
+ *
+ * The whole list. Only the owner adds people or lets editors publish; a platform admin may also take people away and stop their publishing. In the browser or with a personal token only.
+ */
+export const setEditors = <ThrowOnError extends boolean = false>(options: Options<SetEditorsData, ThrowOnError>): RequestResult<SetEditorsResponses, SetEditorsErrors, ThrowOnError> => (options.client ?? client).put<SetEditorsResponses, SetEditorsErrors, ThrowOnError>({
+    security: [{
+            in: 'cookie',
+            name: '__Host-javo_session',
+            type: 'apiKey'
+        }, { scheme: 'bearer', type: 'http' }],
+    url: '/api/workspaces/{name}/editors',
     ...options,
     headers: {
         'Content-Type': 'application/json',
@@ -2653,4 +2960,32 @@ export const setWorkspaceTrust = <ThrowOnError extends boolean = false>(options:
         'Content-Type': 'application/json',
         ...options.headers
     }
+});
+
+/**
+ * The history of an app's code: each version, who made it live and whose draft it was
+ */
+export const listWorkspaceVersions = <ThrowOnError extends boolean = false>(options: Options<ListWorkspaceVersionsData, ThrowOnError>): RequestResult<ListWorkspaceVersionsResponses, ListWorkspaceVersionsErrors, ThrowOnError> => (options.client ?? client).get<ListWorkspaceVersionsResponses, ListWorkspaceVersionsErrors, ThrowOnError>({
+    security: [{
+            in: 'cookie',
+            name: '__Host-javo_session',
+            type: 'apiKey'
+        }, { scheme: 'bearer', type: 'http' }],
+    url: '/api/workspaces/{name}/versions',
+    ...options
+});
+
+/**
+ * Bring back an earlier version of an app's code, as a new version (the app restarts)
+ *
+ * The owner, or an editor while the owner lets editors publish. In the browser or with a personal token.
+ */
+export const restoreWorkspaceVersion = <ThrowOnError extends boolean = false>(options: Options<RestoreWorkspaceVersionData, ThrowOnError>): RequestResult<RestoreWorkspaceVersionResponses, RestoreWorkspaceVersionErrors, ThrowOnError> => (options.client ?? client).post<RestoreWorkspaceVersionResponses, RestoreWorkspaceVersionErrors, ThrowOnError>({
+    security: [{
+            in: 'cookie',
+            name: '__Host-javo_session',
+            type: 'apiKey'
+        }, { scheme: 'bearer', type: 'http' }],
+    url: '/api/workspaces/{name}/versions/{id}/restore',
+    ...options
 });

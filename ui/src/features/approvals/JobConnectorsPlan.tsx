@@ -32,6 +32,9 @@ const CAP = 'max-calls-per-run'
 
 const MODES: Record<string, string> = { read: 'Reads', write: 'Writes' }
 
+/** A call's mode as Tapas treats it: anything but "read" may write. */
+const modeOf = (c: GrantCall): 'read' | 'write' => (c.mode === 'read' ? 'read' : 'write')
+
 /** "fake__post" as its parts; a name without the separator is all tool. */
 function split(full: string): { connector: string; tool: string } {
   const i = full.indexOf('__')
@@ -46,7 +49,7 @@ function split(full: string): { connector: string; tool: string } {
 export function uncheckedWrites(calls: GrantCall[], rules: GrantRule[]): Set<string> {
   if (rules.some((r) => !r.template || !r.tool)) return new Set()
   const checking = rules.filter((r) => r.template !== CAP)
-  return new Set(calls.filter((c) => c.mode === 'write' && !checking.some((r) => r.tool === c.tool)).map((c) => c.tool))
+  return new Set(calls.filter((c) => modeOf(c) === 'write' && !checking.some((r) => r.tool === c.tool)).map((c) => c.tool))
 }
 
 /** "0 6 * * * UTC" in words; the server's own text when it is not five cron fields and a time zone. */
@@ -76,7 +79,7 @@ function Examples({ title, tone, items }: { title: string; tone: 'ok' | 'err'; i
           const args = argumentsText(e.arguments)
           return (
             <li key={`${e.title}-${i}`}>
-              {e.title}
+              {visibleText(e.title)}
               {args && <code>{args}</code>}
             </li>
           )
@@ -106,8 +109,8 @@ export function ConnectorGrant({ calls, rules, examples }: { calls: GrantCall[];
               <li key={c.tool}>
                 <span className="jc-call">
                   <code>{visibleText(t.tool)}</code>
-                  <span className="muted">in {c.connectorName || t.connector}</span>
-                  <span className={`jc-mode ${c.mode}`}>{MODES[c.mode] ?? c.mode}</span>
+                  <span className="muted">in {visibleText(c.connectorName || t.connector)}</span>
+                  <span className={`jc-mode ${modeOf(c)}`}>{MODES[c.mode] ?? visibleText(c.mode)}</span>
                 </span>
                 {unchecked.has(c.tool) && (
                   <span className="jc-warn">
@@ -121,15 +124,15 @@ export function ConnectorGrant({ calls, rules, examples }: { calls: GrantCall[];
         </ul>
       </section>
       <section className="jc-part">
-        <h3>Rules Tapas enforces</h3>
+        <h3>Rules enforced on these calls</h3>
         {rules.length === 0 ? (
           <p className="muted">No rules. The job only reads.</p>
         ) : (
-          <ul className="jc-rules" aria-label="Rules Tapas enforces">
+          <ul className="jc-rules" aria-label="Rules enforced on these calls">
             {rules.map((r) => (
               <li key={r.title}>
-                <b>{r.title}</b>
-                <span>{r.description}</span>
+                <b>{visibleText(r.title)}</b>
+                <span>{visibleText(r.description)}</span>
               </li>
             ))}
           </ul>
@@ -138,7 +141,7 @@ export function ConnectorGrant({ calls, rules, examples }: { calls: GrantCall[];
       {examples.length > 0 && (
         <section className="jc-part">
           <h3>Examples</h3>
-          <p className="muted">Calls Tapas made up to show what the rules decide.</p>
+          <p className="muted">Example calls, made up to show what the rules decide.</p>
           <div className="jc-examples">
             <Examples title="Allowed" tone="ok" items={allowed} />
             <Examples title="Denied" tone="err" items={denied} />
