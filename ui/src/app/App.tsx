@@ -29,11 +29,12 @@ function Moved({ to }: { to: string }) {
 /**
  * Settings pages of earlier releases, and where each is now. A person's own
  * settings are entries of the Settings dialog; the platform's are tabs of
- * Admin. Old links and bookmarks keep working.
+ * Admin; Memories is a tab of Knowledge. Old links and bookmarks keep working.
  */
 const MOVED: [from: string, to: string][] = [
   ['new', '/chat'],
-  ['settings/agent', '/settings/memories'],
+  ['settings/agent', '/knowledge/memories'],
+  ['settings/memories', '/knowledge/memories'],
   ['settings/api', '/settings/tokens'],
   ['settings/access', '/settings/tokens'],
   ['settings/ai', '/admin/models'],
