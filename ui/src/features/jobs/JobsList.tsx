@@ -1,10 +1,12 @@
-import { Clock, Plus, Search, X } from 'lucide-react'
-import { useId, useRef, useState, type ReactNode } from 'react'
+import { Clock, Plus, Share2 } from 'lucide-react'
+import { useId, useState } from 'react'
 import { Link, useSearchParams } from 'react-router'
 import type { JobView, Template } from '../../api'
 import { Banner } from '../../components/Banner'
 import { Button } from '../../components/Button'
+import { CardGroup } from '../../components/CardGroup'
 import { Pill } from '../../components/Pill'
+import { SearchBox } from '../../components/SearchBox'
 import { TabList, TabPanel } from '../../components/Tabs'
 import { brand, shortName } from '../../lib/brand'
 import { problemText } from '../../lib/http'
@@ -17,6 +19,7 @@ import { outcomeLabel, outcomeStatus, when } from './format'
 import { useJobs } from './queries'
 import { DiscoverCard, FeaturedCard, JobCard, jobSchedule, SampleCard } from './WorkflowCard'
 import { WorkflowPreview } from './WorkflowPreview'
+import { useSharingOn } from '../workflows/queries'
 
 export function LastRunPill({ job }: { job: Pick<JobView, 'lastRun'> }) {
   const r = job.lastRun
@@ -41,20 +44,6 @@ const TABS = [
 function useWaitingJobs(): Set<string> {
   const plans = usePendingPlans().data ?? []
   return new Set(plans.filter((p) => p.planned.action === 'job-connectors').map((p) => p.planned.target))
-}
-
-/** A titled group of cards; count says how many a search found. */
-function Group({ title, count, children }: { title: string; count?: number; children: ReactNode }) {
-  const id = useId()
-  return (
-    <section className="wf-group" aria-labelledby={id}>
-      <h2 id={id}>
-        {title}
-        {count !== undefined && <span className="wf-count">{count}</span>}
-      </h2>
-      {children}
-    </section>
-  )
 }
 
 /** Where a new workflow starts: the chat builds it with the person; without the chat they fill in the form. */
@@ -97,20 +86,20 @@ function Discover({ sections, samples }: { sections: DiscoverSection[]; samples:
   return (
     <div className="wf-groups">
       {sections.map((s) => (
-        <Group key={s.title} title={s.title}>
+        <CardGroup key={s.title} title={s.title}>
           <ul className={s.featured ? 'wf-grid featured' : 'wf-grid'}>
             {s.items.map((item) => (s.featured ? <FeaturedCard key={item.id} item={item} /> : <DiscoverCard key={item.id} item={item} />))}
           </ul>
-        </Group>
+        </CardGroup>
       ))}
       {samples.length > 0 && (
-        <Group title="Samples">
+        <CardGroup title="Samples">
           <ul className="wf-grid">
             {samples.map((t) => (
               <SampleCard key={t.name} template={t} />
             ))}
           </ul>
-        </Group>
+        </CardGroup>
       )}
     </div>
   )
@@ -129,10 +118,10 @@ export function JobsList() {
   const jobs = useJobs()
   const templates = useTemplates()
   const chat = useChatStatus().data?.enabled === true
+  const sharing = useSharingOn()
   const waiting = useWaitingJobs()
   const [params, setParams] = useSearchParams()
   const [query, setQuery] = useState('')
-  const field = useRef<HTMLInputElement>(null)
   const base = useId()
 
   const tab = params.get('tab') === 'discover' ? 'discover' : 'yours'
@@ -161,6 +150,12 @@ export function JobsList() {
           <h1>Workflows</h1>
           <p>Things that run in the background and do work for you, on a schedule or whenever you ask.</p>
         </div>
+        {sharing && (
+          <Link className="btn" to="/workflows/shared">
+            <Share2 size={16} aria-hidden="true" />
+            Shared workflows
+          </Link>
+        )}
         <Link className="btn primary" to={newWorkflow(chat)}>
           <Plus size={16} aria-hidden="true" />
           New workflow
@@ -174,29 +169,7 @@ export function JobsList() {
         </p>
         {!asked && <TabList label="Workflows" tabs={TABS} selected={tab} onSelect={open} base={base} />}
         {(tab === 'discover' || list.length > 0 || asked) && (
-          <div className="wf-search">
-            <Search size={14} aria-hidden="true" />
-            <input
-              ref={field}
-              type="search"
-              aria-label="Search workflows"
-              placeholder="Search workflows"
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-            />
-            {query && (
-              <button
-                type="button"
-                aria-label="Clear search"
-                onClick={() => {
-                  setQuery('')
-                  field.current?.focus()
-                }}
-              >
-                <X size={14} aria-hidden="true" />
-              </button>
-            )}
-          </div>
+          <SearchBox label="Search workflows" value={query} onChange={setQuery} />
         )}
       </div>
 
@@ -221,12 +194,12 @@ export function JobsList() {
       ) : (
         <div className="wf-groups">
           {myHits.length > 0 && (
-            <Group title="Yours" count={myHits.length}>
+            <CardGroup title="Yours" count={myHits.length}>
               <JobCards jobs={myHits} waiting={waiting} />
-            </Group>
+            </CardGroup>
           )}
           {discoverHits > 0 && (
-            <Group title="From Discover" count={discoverHits}>
+            <CardGroup title="From Discover" count={discoverHits}>
               <ul className="wf-grid">
                 {ideaHits.map((i) => (
                   <DiscoverCard key={i.id} item={i} />
@@ -235,7 +208,7 @@ export function JobsList() {
                   <SampleCard key={t.name} template={t} />
                 ))}
               </ul>
-            </Group>
+            </CardGroup>
           )}
         </div>
       )}

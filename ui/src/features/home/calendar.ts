@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query'
-import { listCalendarEvents } from '../../api'
+import { listCalendarEvents, listJobRuns } from '../../api'
 
 /** How long a day's calendar is fresh, as the gateway keeps it. */
 const FRESH_MS = 60_000
@@ -19,5 +19,20 @@ export function useCalendarDay(now: Date) {
     queryFn: async () => (await listCalendarEvents({ query, throwOnError: true })).data,
     staleTime: FRESH_MS,
     retry: false,
+  })
+}
+
+/**
+ * Another day's workflow runs: each job's runs that day and its times still
+ * to come. Today's come from the job list, so none is asked for today.
+ */
+export function useDayRuns(day: Date, enabled: boolean) {
+  const query = dayRange(day)
+  return useQuery({
+    queryKey: ['job-runs', query.from, query.to],
+    queryFn: async () => (await listJobRuns({ query, throwOnError: true })).data,
+    staleTime: FRESH_MS,
+    retry: false,
+    enabled,
   })
 }

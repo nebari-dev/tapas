@@ -38,7 +38,7 @@ type API struct {
 	Tools  ToolLister
 	Roles  config.Roles
 	// Policy is the rules connector calls are checked against, shown to
-	// admins in Settings > Connectors; nil denies every call.
+	// admins in Admin > Policies; nil denies every call.
 	Policy policy.Checker
 	// PublicURL is mcp.publicURL, the OAuth redirect address's base.
 	PublicURL string
@@ -63,7 +63,7 @@ type ConnectorInput struct {
 	OAuth         OAuthInput        `json:"oauth,omitempty"`
 	Scopes        []string          `json:"scopes,omitempty" maxItems:"50" doc:"OAuth scopes asked for"`
 	AllowedGroups []string          `json:"allowedGroups,omitempty" maxItems:"100" doc:"Groups whose members may use it; * is everyone; empty is nobody"`
-	ToolModes     map[string]string `json:"toolModes,omitempty" doc:"Tool name to read, write or off; a tool not listed is a write"`
+	ToolModes     map[string]string `json:"toolModes,omitempty" doc:"Tool name to read, write or off; a tool not listed is a read for an agent when its server says it only reads, and a write otherwise"`
 	Rev           string            `json:"rev,omitempty" maxLength:"64" doc:"Required on PUT: the rev the change was made on"`
 }
 

@@ -4,6 +4,7 @@
 import { Download } from 'lucide-react'
 import type { UIMessage } from 'ai'
 import { IconButton } from '../../components/IconButton'
+import { brand, shortName } from '../../lib/brand'
 
 /** A conversation as Markdown: its title, then each message's text under who said it. Reasoning and tool calls are left out. */
 export function toMarkdown(title: string, messages: UIMessage[]): string {
@@ -13,7 +14,7 @@ export function toMarkdown(title: string, messages: UIMessage[]): string {
       .flatMap((p) => (p.type === 'text' ? [p.text] : []))
       .join('')
       .trim()
-    return text ? [`**${m.role === 'user' ? 'You' : 'Pi'}**\n\n${text}`] : []
+    return text ? [`**${m.role === 'user' ? 'You' : shortName(brand().name)}**\n\n${text}`] : []
   })
   return [`# ${title || 'Conversation'}`, ...turns].join('\n\n') + '\n'
 }

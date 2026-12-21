@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { mockApi, renderApp } from '../../test/api'
 import { DEFAULT_BRAND } from '../../lib/brand'
-import { allReady, me, templates, ws } from '../../test/fixtures'
+import { allReady, me, ws } from '../../test/fixtures'
 
 afterEach(() => vi.unstubAllGlobals())
 
@@ -83,26 +83,5 @@ describe('Letting a coding agent act without asking', () => {
     renderApp('/apps/pi')
     await screen.findByRole('heading', { level: 1 })
     expect(screen.queryByRole('switch', { name: /act without asking/ })).toBeNull()
-  })
-
-  it.each(['Cards', 'List'])('marks a trusted agent in the %s view with a Turn off button', async (view) => {
-    // The list changes once trust is turned off, however often it is read before.
-    let off = false
-    const api = mockApi({
-      'GET /api/me': { body: me },
-      'GET /api/workspaces': () => ({ body: { items: [off ? pi({ allowed: true }) : pi({ allowed: true, until: at1430() })] } }),
-      'GET /api/templates': { body: { items: templates } },
-      'PUT /api/workspaces/pi/trust': () => {
-        off = true
-        return { body: pi({ allowed: true }) }
-      },
-    })
-    renderApp('/apps')
-    if (view === 'List') await userEvent.click(await screen.findByRole('button', { name: 'List' }))
-    const badge = await screen.findByText('Acts without asking until 14:30')
-    const holder = badge.closest('.trust-badge') as HTMLElement
-    await userEvent.click(within(holder).getByRole('button', { name: 'Turn off' }))
-    await waitFor(() => expect(api.calls.find((c) => c.method === 'PUT')).toMatchObject({ path: '/api/workspaces/pi/trust', body: { trusted: false } }))
-    await waitFor(() => expect(screen.queryByText('Acts without asking until 14:30')).toBeNull())
   })
 })

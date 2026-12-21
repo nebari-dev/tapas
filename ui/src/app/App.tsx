@@ -1,18 +1,18 @@
-import { lazy, Suspense } from 'react'
-import { Navigate, useLocation, useParams, useRoutes } from 'react-router'
+import { lazy, Suspense, useRef } from 'react'
+import { Navigate, useLocation, useNavigate, useParams, useRoutes, type Location, type RouteObject } from 'react-router'
 import { AppShell } from './AppShell'
 import { features } from '../features'
 import { AppDetail } from '../features/apps/AppDetail'
+import { EditingPage } from '../features/editing/EditingPage'
 import { Login } from '../features/auth/Login'
 import { NewApp } from '../features/apps/NewApp'
+import { NotFound } from './NotFound'
 import { PlanPage } from '../features/ai/PlanPage'
 import { SessionGuard } from './SessionGuard'
-import { About } from '../features/settings/About'
 import { ConnectionCallback } from '../features/settings/ConnectionCallback'
-import { Connections } from '../features/settings/Connections'
-import { PlatformAI, PlatformApps, PlatformConnectors, PlatformData, YourAgent } from '../features/settings/Groups'
-import { Secrets } from '../features/settings/Secrets'
-import { ApiTokens, Settings } from '../features/settings/Settings'
+import { SettingsDialog } from '../features/settings/SettingsDialog'
+import { ADMIN, isSettingsPath } from '../features/settings/sections'
+import { Admin } from '../features/settings/admin/Admin'
 import { AdminPolicy } from '../features/settings/admin/AdminPolicies'
 import { Templates } from '../features/templates/Templates'
 
@@ -26,63 +26,95 @@ function Moved({ to }: { to: string }) {
   return <Navigate to={`${id === undefined ? to : to.replace(':id', encodeURIComponent(id))}${search}`} replace />
 }
 
+/**
+ * Settings pages of earlier releases, and where each is now. A person's own
+ * settings are entries of the Settings dialog; the platform's are tabs of
+ * Admin. Old links and bookmarks keep working.
+ */
+const MOVED: [from: string, to: string][] = [
+  ['new', '/chat'],
+  ['settings/agent', '/settings/memories'],
+  ['settings/api', '/settings/tokens'],
+  ['settings/access', '/settings/tokens'],
+  ['settings/ai', '/admin/models'],
+  ['settings/models', '/admin/models'],
+  ['settings/agents', '/admin/agents'],
+  ['settings/connectors', '/admin/connectors'],
+  ['settings/connectors/policies/:id', '/admin/policies/:id'],
+  ['settings/policies', '/admin/policies'],
+  ['settings/policies/:id', '/admin/policies/:id'],
+  ['settings/apps', '/admin/apps'],
+  ['settings/usage', '/admin/usage'],
+  ['settings/data', '/admin/storage'],
+  ['settings/storage', '/admin/storage'],
+  ['settings/backups', '/admin/backups'],
+]
+
+const ROUTES: RouteObject[] = [
+  { path: 'login', element: <Login /> },
+  {
+    element: <AppShell />,
+    children: [
+      {
+        path: 'apps',
+        element: (
+          <Suspense fallback={null}>
+            <Apps />
+          </Suspense>
+        ),
+      },
+      { path: 'apps/new', element: <NewApp /> },
+      { path: 'apps/:name', element: <AppDetail /> },
+      { path: 'editing/:owner/:name', element: <EditingPage /> },
+      { path: 'templates', element: <Templates /> },
+      {
+        path: 'admin',
+        element: <Admin />,
+        children: [
+          // Admin opens on its first tab.
+          { index: true, element: <Navigate to={ADMIN[0].slug} replace /> },
+          ...ADMIN.map((t) => ({ path: t.slug, element: t.element })),
+          { path: 'policies/:id', element: <AdminPolicy /> },
+        ],
+      },
+      // The page a connector's vendor sends the browser back to. Its address is registered with each vendor, so it stays under /settings.
+      {
+        path: 'settings/connections/callback/:slug',
+        element: (
+          <>
+            <h1>Connecting an account</h1>
+            <ConnectionCallback />
+          </>
+        ),
+      },
+      ...MOVED.map(([path, to]) => ({ path, element: <Moved to={to} /> })),
+      { path: 'plans/:id', element: <PlanPage /> },
+      { path: 'shared', element: <Navigate to="/apps?show=shared" replace /> },
+      ...features.flatMap((f) => f.routes),
+      { path: '*', element: <NotFound /> },
+    ],
+  },
+]
+
+/** Home, for the page under Settings when Settings was opened by its address. */
+const HOME: Location = { pathname: '/', search: '', hash: '', state: null, key: 'home' }
+
 export function AppRoutes() {
-  return useRoutes([
-    { path: 'login', element: <Login /> },
-    {
-      element: (
-        <>
-          <SessionGuard />
-          <AppShell />
-        </>
-      ),
-      children: [
-        {
-          path: 'apps',
-          element: (
-            <Suspense fallback={null}>
-              <Apps />
-            </Suspense>
-          ),
-        },
-        { path: 'apps/new', element: <NewApp /> },
-        { path: 'apps/:name', element: <AppDetail /> },
-        { path: 'templates', element: <Templates /> },
-        {
-          path: 'settings',
-          element: <Settings />,
-          children: [
-            // Settings opens on its first section.
-            { index: true, element: <Navigate to="agent" replace /> },
-            { path: 'api', element: <ApiTokens /> },
-            { path: 'secrets', element: <Secrets /> },
-            { path: 'connections', element: <Connections /> },
-            { path: 'connections/callback/:slug', element: <ConnectionCallback /> },
-            { path: 'agent', element: <YourAgent /> },
-            { path: 'ai', element: <PlatformAI /> },
-            { path: 'connectors', element: <PlatformConnectors /> },
-            { path: 'connectors/policies/:id', element: <AdminPolicy /> },
-            { path: 'apps', element: <PlatformApps /> },
-            { path: 'data', element: <PlatformData /> },
-            // Pages that were merged into the ones above, for old links and bookmarks.
-            { path: 'tokens', element: <Moved to="/settings/api" /> },
-            { path: 'access', element: <Moved to="/settings/api" /> },
-            { path: 'memories', element: <Moved to="/settings/agent" /> },
-            { path: 'models', element: <Moved to="/settings/ai" /> },
-            { path: 'agents', element: <Moved to="/settings/ai" /> },
-            { path: 'policies', element: <Moved to="/settings/connectors" /> },
-            { path: 'policies/:id', element: <Moved to="/settings/connectors/policies/:id" /> },
-            { path: 'usage', element: <Moved to="/settings/apps" /> },
-            { path: 'storage', element: <Moved to="/settings/data" /> },
-            { path: 'backups', element: <Moved to="/settings/data" /> },
-            { path: 'about', element: <About /> },
-          ],
-        },
-        { path: 'plans/:id', element: <PlanPage /> },
-        { path: 'admin/storage', element: <Navigate to="/settings/data" replace /> },
-        { path: 'shared', element: <Navigate to="/apps?show=shared" replace /> },
-        ...features.flatMap((f) => f.routes),
-      ],
-    },
-  ])
+  const location = useLocation()
+  const navigate = useNavigate()
+  // Settings is a dialog over a page, not a page: the routes below draw the
+  // last page that was not under /settings, and the dialog is drawn over it.
+  const settings = isSettingsPath(location.pathname)
+  const under = useRef<Location>(undefined)
+  if (!location.pathname.startsWith('/settings')) under.current = location
+  const behind = under.current ?? HOME
+  const page = useRoutes(ROUTES, settings ? behind : location)
+  return (
+    <>
+      {/* Outside the routes, so it sees the address in the bar (a Settings entry) and comes back to it after sign-in. */}
+      {location.pathname !== '/login' && <SessionGuard />}
+      {page}
+      {settings && <SettingsDialog onClose={() => navigate(behind)} />}
+    </>
+  )
 }

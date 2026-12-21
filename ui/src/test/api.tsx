@@ -27,6 +27,7 @@ type Handler = Reply | ((call: Call) => Reply)
 const WARM = 'POST /api/files/warm'
 const PENDING = 'GET /api/plans'
 const LIMIT = 'GET /api/ai/limit'
+const WORKFLOWS = 'GET /api/workflows'
 const GAPS = 'GET /api/gaps/status'
 
 /**
@@ -59,6 +60,9 @@ export function mockApi(routes: Record<string, Handler | Handler[]>) {
     // Chat asks for the spending limit when a reply fails; a test that does
     // not mock it runs where limits are off.
     if (key === LIMIT && !(key in routes)) return json({ body: { enabled: false } })
+    // The Workflows page asks whether sharing is on; a test that does not
+    // mock it runs where sharing is off.
+    if (key === WORKFLOWS && !(key in routes)) return json({ status: 404, body: { title: 'Sharing workflows is not turned on on this install.' } })
     // The sidebar asks whether Report a gap is on; a test that does not
     // mock it runs where it is off.
     if (key === GAPS && !(key in routes)) return json({ body: { enabled: false } })

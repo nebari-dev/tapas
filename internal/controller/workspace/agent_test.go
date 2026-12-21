@@ -125,11 +125,13 @@ func TestAgentAppGetsTheOwnersModels(t *testing.T) {
 	for _, tc := range []struct {
 		name       string
 		person     func(ctx context.Context, owner string) ([]string, string, error)
+		images     []string // ai.agent.imageModels, in person mode
 		admin      string
 		ownKey     bool
 		wantMode   string
 		wantModel  string
 		wantModels string // "" means the variable is not set
+		wantImages string // "" means the variable is not set
 	}{
 		{
 			name:  "a stored list",
@@ -142,6 +144,22 @@ func TestAgentAppGetsTheOwnersModels(t *testing.T) {
 		{
 			name:  "no row: the platform default alone",
 			admin: "", ownKey: true,
+			person: func(context.Context, string) ([]string, string, error) {
+				return []string{"pack/default"}, "pack/default", nil
+			},
+			wantMode: model.AgentModePlatform, wantModel: "pack/default",
+		},
+		{
+			name:   "image models: those of the owner's models on ai.agent.imageModels",
+			images: []string{"pack/default", "vision/other", "gpt-4o"},
+			person: func(context.Context, string) ([]string, string, error) {
+				return []string{"gpt-4o", "pack/default", "text/only"}, "gpt-4o", nil
+			},
+			wantMode: model.AgentModePlatform, wantModel: "gpt-4o", wantModels: `["pack/default","text/only"]`, wantImages: `["gpt-4o","pack/default"]`,
+		},
+		{
+			name:   "image models: none of the owner's are on the list",
+			images: []string{"vision/other"},
 			person: func(context.Context, string) ([]string, string, error) {
 				return []string{"pack/default"}, "pack/default", nil
 			},
@@ -164,6 +182,7 @@ func TestAgentAppGetsTheOwnersModels(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			fx := newEnv(t, func(r *Reconciler) {
 				r.PersonModels = tc.person
+				r.PersonImageModels = tc.images
 				if tc.admin != "" {
 					r.Agent = func(context.Context) (model.AgentSet, error) {
 						return model.AgentSet{Model: tc.admin, More: []string{"fast/model"}}, nil
@@ -189,6 +208,9 @@ func TestAgentAppGetsTheOwnersModels(t *testing.T) {
 			got, ok := plainEnv(pod, "JAVO_AGENT_MODELS")
 			if got != tc.wantModels || ok != (tc.wantModels != "") {
 				t.Errorf("JAVO_AGENT_MODELS = %q (set %v), want %q", got, ok, tc.wantModels)
+			}
+			if got, ok := plainEnv(pod, "JAVO_AGENT_IMAGE_MODELS"); got != tc.wantImages || ok != (tc.wantImages != "") {
+				t.Errorf("JAVO_AGENT_IMAGE_MODELS = %q (set %v), want %q", got, ok, tc.wantImages)
 			}
 			if tc.wantMode == model.AgentModeLogin {
 				for _, n := range []string{"JAVO_AGENT_MODEL", "JAVO_AGENT_BASE_URL", "JAVO_AGENT_KEY"} {

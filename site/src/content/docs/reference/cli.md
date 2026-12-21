@@ -155,7 +155,7 @@ Global Flags:
 ## javo backup restore
 
 ```text
-Asks the controller to restore each person's home (or, with --all, every home) from the backup named by --snapshot. Watch it with javo backup status or on Settings, Data.
+Asks the controller to restore each person's home (or, with --all, every home) from the backup named by --snapshot. Watch it with javo backup status or on Admin, Backups.
 
 Usage:
   javo backup restore [person...] --snapshot <id|latest> [flags]
@@ -353,7 +353,7 @@ Global Flags:
 ## javo db restore
 
 ```text
-Replaces the SQLite database with <file>. Scale the server to 0 first: it refuses while any process has the database open. The database it replaces is kept as <database>.before-restore, without stored agent tokens: people sign in again for their agents to resume. If those tokens cannot be removed, the restore still finishes and the command fails with an error naming <database>.before-restore: delete that file, and do not run the restore again. Every restored app waits, held under the backup's file name, until a platform admin releases the restored apps under Settings, Data (or POST /api/admin/restores/{name}/release), so they do not all start at once. For Postgres use pg_restore (see the Backups page of the admin guide).
+Replaces the SQLite database with <file>. Scale the server to 0 first: it refuses while any process has the database open. The database it replaces is kept as <database>.before-restore, without stored agent tokens: people sign in again for their agents to resume. If those tokens cannot be removed, the restore still finishes and the command fails with an error naming <database>.before-restore: delete that file, and do not run the restore again. Every restored app waits, held under the backup's file name, until a platform admin releases the restored apps under Admin, Backups (or POST /api/admin/restores/{name}/release), so they do not all start at once. For Postgres use pg_restore (see the Backups page of the admin guide).
 
 Usage:
   javo db restore <file> [flags]
@@ -1073,6 +1073,8 @@ Finds the person by identity name (such as alice-1a2b3c4d), by local account nam
 A local account is deleted, so it cannot sign in again. Someone who signs in through the identity provider can sign in again, as the same person, until the provider stops them.
 
 While the person has apps or jobs nothing is removed, unless --delete-apps-and-jobs deletes them too.
+
+Every workflow the person published is withdrawn from the shared workflows, with all its versions; copies other people installed keep their files and keep running.
 
 The person's home folder is forgotten: it is no longer listed or backed up (its claims are labelled javo.nebari.dev/forgotten=true so the controller does not find them again). Its files stay on their claim, and the same person coming back gets them back (for a local account, `javo user add --reuse-person`), unless --delete-home deletes them too. Neither removes the home's backups in the bucket: delete the repository homes/<namespace>/<identity name> under the bucket's prefix to remove them.
 

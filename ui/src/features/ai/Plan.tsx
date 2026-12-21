@@ -85,7 +85,6 @@ export function PlanReview({
       {pending && (
         <div className="row plan-actions">
           <Button
-            size="sm"
             variant={current.planned.destructive ? 'danger' : 'primary'}
             icon={Check}
             disabled={decide.isPending}
@@ -93,7 +92,7 @@ export function PlanReview({
           >
             {applyLabel}
           </Button>
-          <Button size="sm" variant="ghost" icon={X} disabled={decide.isPending} onClick={() => run(false)}>
+          <Button variant="ghost" icon={X} disabled={decide.isPending} onClick={() => run(false)}>
             {cancelLabel}
           </Button>
         </div>

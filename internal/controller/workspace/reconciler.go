@@ -104,7 +104,7 @@ type Reconciler struct {
 	Envs pixienv.Options
 	// Agent is the admin's models for coding-agent apps in force
 	// (aisettings.AgentModelsOf: the platform config's ai.agent, or the
-	// models saved on Settings > AI), read at each pod build. Model ""
+	// models saved on Admin > Models), read at each pod build. Model ""
 	// is off, and nil is always off; then an agent app gets its owner's own
 	// model, if they set one. An agent app on the admin's model is told the
 	// others, so the chat can switch among them, and which take images.
@@ -116,6 +116,11 @@ type Reconciler struct {
 	// always on mode platform with those models: neither Agent nor the
 	// owner's own key is used. Nil is shared mode.
 	PersonModels func(ctx context.Context, owner string) (models []string, model string, err error)
+	// PersonImageModels, in person mode, is the models that take images
+	// (ai.agent.imageModels): those of the owner's models on it are the
+	// app's image models. The key manager does not say which models take
+	// images, so the platform config does.
+	PersonImageModels []string
 	// NebiURL is Nebi's address as apps reach it, set while the platform's
 	// Nebi integration is on: apps whose template asks for it then get
 	// their owner's Nebi token (WithNebi). Empty gives no app Nebi.
@@ -608,6 +613,8 @@ func (r *Reconciler) platform() Platform {
 // built without the SSH keys. Locked, it starts in the agent's lock, so
 // the agent's folder and added folders are part of its fingerprint, and a
 // change of them, or of who made the app, replaces it.
+//
+// An app served on a subdomain also covers its address (addressMark).
 func (r *Reconciler) layoutFingerprint(app *model.App, t *model.Template, layout podstorage.Layout, maker *model.App) string {
 	fp, more := LayoutFingerprint(app, t, layout), ""
 	if app.MadeBy != "" {
@@ -622,11 +629,29 @@ func (r *Reconciler) layoutFingerprint(app *model.App, t *model.Template, layout
 	default:
 		more += " landlock" + strings.Join(slices.Concat(containerPlaces.lockGrants(as), containerPlaces.kindGrants(t)), "\x00")
 	}
+	more += r.addressMark(app)
 	if more == "" {
 		return fp
 	}
 	sum := sha256.Sum256([]byte(fp + more))
 	return hex.EncodeToString(sum[:8])
+}
+
+// addressMark is the address app's pod is started with ({{.BaseURL}} and
+// {{.Host}}) when app is served at the root of a host of its own
+// (urls.mode subdomain), so moving apps from paths to subdomains, or to
+// another apps domain, replaces each running app once. In path mode it is
+// empty, which keeps the fingerprint every pod had before addresses were
+// covered.
+func (r *Reconciler) addressMark(app *model.App) string {
+	if r.Exposure == nil {
+		return ""
+	}
+	base, host := r.platform().address(app)
+	if base != "/" {
+		return ""
+	}
+	return " at " + host + base
 }
 
 // fingerprint is what a pod built for app now would be marked with: its

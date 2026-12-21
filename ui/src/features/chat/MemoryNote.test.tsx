@@ -43,7 +43,7 @@ describe('MemoryNote', () => {
     expect(await screen.findByText('Saving to memory')).toBeTruthy()
     view.set({ live: true, replied: true })
     expect(await screen.findByText('Saved to memory', undefined, { timeout: 8000 })).toBeTruthy()
-    expect(screen.getByRole('link', { name: 'View' }).getAttribute('href')).toBe('/settings/agent')
+    expect(screen.getByRole('link', { name: 'View' }).getAttribute('href')).toBe('/settings/memories')
   }, 10_000)
 
   it('says the memory was not saved when it never appears', async () => {
@@ -55,7 +55,7 @@ describe('MemoryNote', () => {
       await vi.advanceTimersByTimeAsync(MEMORY_WAIT_MS + 100)
     })
     expect(await screen.findByText('Not saved to memory')).toBeTruthy()
-    expect(screen.getByRole('link', { name: 'See your memories' }).getAttribute('href')).toBe('/settings/agent')
+    expect(screen.getByRole('link', { name: 'See your memories' }).getAttribute('href')).toBe('/settings/memories')
   })
 
   it('counts a new memory whose wording the memory service changed', async () => {

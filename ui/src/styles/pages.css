@@ -38,7 +38,6 @@ ul.plain{list-style:none;margin:6px 0 0;padding:0}
 /* An agent app's prompt: one muted line, cut with an ellipsis. */
 .prompt-line{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 /* In the table it takes the column's width and never widens it. */
-.atable-prompt{color:var(--text-3);width:0;min-width:100%}
 .atable-status{display:flex;flex-direction:column;align-items:flex-start;gap:4px}
 .atable .col-type,.atable .col-file{color:var(--text-2);white-space:nowrap}
 .atable thead th.col-type,.atable thead th.col-file{color:var(--text-3)}
@@ -49,6 +48,11 @@ ul.plain{list-style:none;margin:6px 0 0;padding:0}
 /* A run with its log open: the row and the log under it read as one panel. */
 .atable tr.open>*{background:var(--surface-2);border-bottom-color:transparent}
 .atable .run-log-row>td{padding:0 16px 16px;background:var(--surface-2)}
+/* A workflow run, drawn as the chat draws a reply; under it, while it goes, what it waits on. */
+.run-view{--reply-gutter:40px;display:grid;gap:12px;padding-block:12px;padding-left:var(--reply-gutter);min-width:0}
+@media (max-width:600px){.run-view{--reply-gutter:32px}}
+.run-waiting{margin:0;font-size:var(--fs-sm)}
+.run-full-log>summary{cursor:pointer;color:var(--text-2);font-size:var(--fs-sm)}
 .btn.log-toggle[aria-expanded="true"]{background:var(--surface-2);border-color:var(--border-strong);box-shadow:inset 0 1px 2px color-mix(in srgb,var(--key-edge) 60%,transparent)}
 @media (max-width:900px){.atable .col-file{display:none}}
 @media (max-width:640px){
@@ -63,8 +67,8 @@ ul.plain{list-style:none;margin:6px 0 0;padding:0}
 }
 .grid{display:grid;gap:16px;grid-template-columns:repeat(auto-fill,minmax(300px,1fr))}
 .grid.choices{grid-template-columns:repeat(auto-fill,minmax(220px,1fr))}
-/* App cards: narrower columns (four across a laptop screen), every row as tall as the tallest card, so all cards are one size. */
-.grid:has(> .acard){grid-template-columns:repeat(auto-fill,minmax(240px,1fr));grid-auto-rows:1fr}
+/* App cards: the same columns as the Workflows page's cards, every row as tall as the tallest card, so all cards are one size. */
+.grid:has(> .acard){grid-template-columns:repeat(auto-fill,minmax(min(100%,300px),1fr));grid-auto-rows:1fr}
 .two{display:grid;grid-template-columns:minmax(0,1fr) 360px;gap:20px;align-items:start}
 .card-h{margin-bottom:14px}
 .label{display:flex;align-items:center;gap:7px;margin:0 0 12px;font-size:var(--fs-2xs);font-family:var(--font-meta);font-weight:400;text-transform:uppercase;letter-spacing:.06em;color:var(--text-3)}
@@ -82,7 +86,7 @@ a.btn{text-decoration:none}
 .logo .mark{display:block;object-fit:contain;mask-position:center;mask-size:contain;mask-repeat:no-repeat}
 
 /* App card */
-.acard{position:relative;min-width:0;padding:14px;display:flex;flex-direction:column;gap:8px;color:var(--text);transition:transform var(--duration-base) var(--ease-standard),box-shadow var(--duration-base) var(--ease-standard)}
+.acard{position:relative;min-width:0;padding:16px;display:flex;flex-direction:column;gap:8px;color:var(--text);transition:transform var(--duration-base) var(--ease-standard),box-shadow var(--duration-base) var(--ease-standard)}
 .acard:hover{transform:translateY(-2px);box-shadow:var(--shadow),0 10px 30px rgba(0,0,0,.08)}
 .acard h3{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .acard-link{color:inherit;text-decoration:none}
@@ -91,35 +95,29 @@ a.btn{text-decoration:none}
 .acard:has(.acard-link:focus-visible){outline:2px solid var(--accent);outline-offset:2px}
 .acard-head{display:flex;align-items:center;gap:12px;min-width:0}
 .acard-head .grow{min-width:0}
-/* Status icon in the card's top-right corner, beside the name only, so the line under the name keeps the full width; above the card link so its title shows on hover. */
-.acard-head .status-icon{position:absolute;top:14px;right:14px;z-index:1}
-.acard-head h3{padding-right:24px}
+/* The status, icon and word, with how long the app has run, on its own line under the name, so the name keeps the card's full width. */
+.acard-status{display:flex;align-items:center;gap:4px;margin-top:2px;min-width:0}
+/* A problem's chip sits at the start of the card, above the card's link so its words can be selected. */
+.acard .wf-chip{align-self:flex-start;max-width:100%;margin-top:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;display:block}
+.acard .wf-chip.warn:hover{text-decoration:none}
 .acard-sub{font-size:var(--fs-xs);color:var(--text-3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 /* Buttons on the right, always at the bottom of the card. */
-.acard-foot{display:flex;align-items:center;gap:8px;margin-top:auto;padding-top:4px;min-height:var(--btn-h-sm)}
-.acard-actions{position:relative;z-index:1;display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end;margin-left:auto}
+.acard-foot{display:flex;align-items:center;gap:8px;margin-top:auto;padding-top:4px;min-height:var(--btn-h)}
+.acard-actions{position:relative;z-index:1;display:flex;align-items:center;gap:8px;flex-wrap:wrap;justify-content:flex-end;margin-left:auto}
 /* Buttons side by side in a table cell: the same 8px as cards and the app page. */
 .btn-row{display:inline-flex;gap:8px;align-items:center;justify-content:flex-end;flex-wrap:nowrap}
 .acard-actions:empty{display:none}
-/* Open and Stop side by side: Stop shrinks to its icon (the label stays for screen readers) so both fit one row. */
-.acard-actions>*+.stop-wrap .btn{min-width:0;width:var(--btn-h-sm);padding:0}
+/* Open and Stop side by side, on a shared app for an admin: Stop shrinks to its icon (the label stays for screen readers) so both fit one row. */
+.acard-actions>*+.stop-wrap .btn{min-width:0;width:var(--btn-h);padding:0}
 .acard-actions>*+.stop-wrap .stop-label{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap}
-.acard .meta{font-size:var(--fs-xs);color:var(--text-2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 /* The owner's picture (config thumbnails.enabled) in place of the kind logo: as tall as the logo, so the card keeps its size. */
 .acard-thumb{width:64px;height:40px;flex:none;overflow:hidden;background:var(--surface-2);border:1px solid var(--border);border-radius:var(--radius-lg)}
 .acard-thumb img,.thumb-preview img{display:block;width:100%;height:100%;object-fit:cover;object-position:top center}
 .thumb-preview{margin:0 0 10px;aspect-ratio:16/9;overflow:hidden;display:grid;place-items:center;background:var(--surface-2);border:1px solid var(--border);border-radius:var(--radius-lg)}
 .why{font-size:var(--fs-sm);padding:10px 12px;border-radius:var(--radius-lg)}
-/* On a card the reason stays one line (its page has the rest), so every card keeps one height. */
-.acard .why{padding:4px 10px;font-size:var(--fs-xs);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .why.err{background:var(--err-soft);color:var(--text)}
 .why.warn{background:var(--warn-soft);color:var(--text)}
-/* A coding agent that acts without asking: a red line on its card and row, with Turn off above the card's link. */
-.trust-badge{position:relative;z-index:1;display:flex;align-items:center;gap:8px;padding:4px 4px 4px 10px;border-radius:var(--radius-lg);background:var(--err-soft);color:var(--text);font-size:var(--fs-xs);font-weight:500}
-.trust-badge>svg{flex:none;color:var(--err)}
-.trust-badge .grow{min-width:0;line-height:1.35}
-.atable-name .trust-badge{margin-top:4px;align-self:flex-start}
-/* The warning before it: each term over its plain words. */
+/* The warning before a coding agent may act without asking: each term over its plain words. */
 .confirm-details{display:flex;flex-direction:column;gap:12px}
 .confirm-details .seg{display:flex;width:100%}
 .confirm-details .seg>button{flex:1 1 0;min-width:0;padding-inline:6px}
@@ -219,6 +217,8 @@ a.btn{text-decoration:none}
 .dhead .logo:not(.inline){width:56px;height:56px;border-radius:var(--radius-xl)}
 .dhead .actions-col{margin-left:auto;display:flex;flex-direction:column;align-items:flex-end;gap:8px;position:relative}
 .dhead .actions{display:flex;gap:8px;flex-wrap:wrap;align-items:center;justify-content:flex-end}
+/* A job's title takes the width it needs before the actions do: when both do not fit on one line, the actions wrap below it rather than squeeze the title to a word a line. */
+.job-head>.grow{flex:1 1 24rem}
 .confirm-overlay{align-items:center;padding:16px;z-index:70}
 .confirm{border:1px solid var(--border-strong);border-radius:var(--radius-xl);padding:20px;background:var(--surface);width:min(420px,100%);display:flex;flex-direction:column;gap:10px;box-shadow:var(--shadow-lg);text-align:left;white-space:normal}
 .confirm b{font-size:var(--fs-md)}
@@ -366,7 +366,6 @@ a.btn{text-decoration:none}
 
 @media (max-width:1100px){.two{grid-template-columns:minmax(0,1fr)}.review{position:static}}
 @media (max-width:760px){
-  h1{font-size:var(--fs-xl)}
   /* On a phone the actions take their own line under the name, which wraps with its status. */
   .dhead .grow{min-width:0}
   .dhead .grow .row{flex-wrap:wrap}
@@ -564,7 +563,6 @@ a.btn{text-decoration:none}
 .subnav a{flex:none;white-space:nowrap;padding:10px;color:var(--text-2);font-weight:500;border-bottom:2px solid transparent;text-decoration:none}
 .subnav a.active{color:var(--text);border-bottom-color:var(--text)}
 .subnav a:hover{color:var(--text)}
-.subnav-sep{flex:none;align-self:center;width:1px;height:20px;margin:0 4px;background:var(--border)}
 .atable-title{color:var(--text);font-weight:600;font-size:var(--fs-md)}
 .usage-controls{flex-wrap:wrap;gap:8px}
 .stat-row{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:8px}
@@ -638,6 +636,11 @@ h2.part-title>.part-icon{width:20px;height:20px}
 .fv-line:first-child>span{padding-top:10px}.fv-line:last-child>span{padding-bottom:10px}
 .fv-ln{text-align:right;padding:0 12px 0 16px;border-right:1px solid var(--border);color:var(--text-3);font-variant-numeric:tabular-nums;user-select:none;background:var(--log-head)}
 .fv-text{white-space:pre;min-width:max-content;padding:0 16px}
+/* A Markdown file, rendered: a page of text at a reading width, drawn by the chat's renderer. */
+.fv-md{padding:20px 24px;border:1px solid var(--border);border-radius:var(--radius-lg);font-size:var(--fs-sm);line-height:22px;overflow-wrap:anywhere}
+.fv-md>div{max-width:820px}
+.fv-md [data-streamdown=link]{color:var(--accent-text)}
+.fv-md [data-streamdown=image]{max-height:calc(100vh - 260px)}
 .fv-editor{height:calc(100vh - 260px);min-height:320px;border:1px solid var(--border);border-radius:var(--radius-lg);overflow:hidden}
 .fv-media{display:grid;place-items:center;padding:16px;background:var(--surface-2);border:1px solid var(--border);border-radius:var(--radius-lg)}
 .fv-media img{max-width:100%;max-height:calc(100vh - 260px);object-fit:contain}
@@ -821,7 +824,7 @@ form[aria-label="Chat models"]{display:grid;gap:16px}
 .reply-mark{position:absolute;top:0;left:calc(-1 * var(--reply-gutter));width:24px;height:24px}
 .reply-text{font-size:var(--fs-sm);line-height:22px}
 @media (max-width:600px){.chat-log .is-assistant{--reply-gutter:32px}.reply-mark{top:2px;width:20px;height:20px}}
-.work-head{display:inline-flex;align-items:center;gap:6px;max-width:100%;min-height:24px;padding:0;border:0;background:none;color:var(--text-2);font:inherit;font-size:var(--fs-heading);font-weight:400;line-height:20px;text-align:left;cursor:pointer;border-radius:var(--radius-sm)}
+.work-head{display:inline-flex;align-items:center;gap:6px;max-width:100%;min-height:24px;padding:0;border:0;background:none;color:var(--text-2);font:inherit;font-size:var(--fs-sm);font-weight:400;line-height:20px;text-align:left;cursor:pointer;border-radius:var(--radius-sm)}
 .work-head:hover{color:var(--text)}
 .work-head:focus-visible,.work-step-head:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 .work-chevron,.work-step-chevron{width:14px;height:14px;flex:none;color:var(--text-3);transition:transform var(--duration-base) var(--ease-standard)}
@@ -843,6 +846,8 @@ form[aria-label="Chat models"]{display:grid;gap:16px}
 .work-step-icon{display:grid;place-items:center;width:22px;height:22px;flex:none;border-radius:var(--radius-sm)}
 .work-step-title{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .work-step-mode,.work-step-state{flex:none;font-size:var(--fs-2xs);line-height:18px;color:var(--text-3)}
+/* A workflow run's step: how long a stage took, or what a connector call asked. */
+.work-step-note{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:var(--fs-2xs);line-height:18px;color:var(--text-3)}
 .work-step-state.error{color:var(--err)}
 .work-step-state.warn{color:var(--warn)}
 /* A step's detail hangs off a rule under its icon. */
@@ -897,12 +902,23 @@ form[aria-label="Chat models"]{display:grid;gap:16px}
 /* The user's message: its paragraph sits in the bubble's padding, with no margin of its own. */
 .chat-log .is-user p{margin:0}
 /* Under a finished reply: small text actions. */
+.reply-apps{display:grid;gap:8px;margin:12px 0 0;padding:0;list-style:none}
+.reply-app{display:flex;align-items:center;gap:12px;min-width:0;padding:10px 12px;border:1px solid var(--border);border-radius:var(--radius-xl);background:var(--surface)}
+.reply-app-name{flex:0 1 auto;min-width:0;font-size:var(--fs-sm);font-weight:600;color:var(--text);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.reply-app .pill{margin-right:auto}
+.reply-app a.btn{flex:none;text-decoration:none}
+.reply-app a.btn.primary,.reply-app a.btn.primary:hover{color:var(--on-ink)}
+/* Under a finished reply while Report a gap is on: a link to report one about it. */
 .reply-actions{display:flex;align-items:center;gap:2px;padding-top:4px;margin-left:-8px}
+.reply-action{padding:4px 8px;border-radius:var(--radius-sm);color:var(--text-body);font-size:var(--fs-2xs);font-weight:500;line-height:18px;text-decoration:none}
+.reply-action:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 /* Under a message that asked pi to remember something: whether it was saved */
 .msg-note{display:flex;align-items:center;gap:6px;align-self:flex-end;margin:0;font-size:var(--fs-xs);color:var(--text-3)}
 .msg-note.model-note{align-self:flex-start}
 /* What a slash command with no reply did. */
 .msg-note.command-note{align-self:flex-start;padding:4px 10px;border:1px solid var(--border);border-radius:var(--radius-sm);color:var(--text-2)}
+/* A reply that ended with no answer: what happened and what to do. */
+.msg-note.no-answer-note{align-self:flex-start;padding:6px 10px;border:1px solid color-mix(in srgb,var(--warn) 30%,transparent);border-radius:var(--radius-sm);background:var(--warn-soft);color:var(--text)}
 /* The slash command menu, over the composer's text. */
 .slash-menu{width:100%;max-height:280px;overflow-y:auto;margin:0;padding:6px;list-style:none;border-bottom:1px solid var(--border)}
 .slash-option{display:flex;flex-direction:column;gap:2px;padding:6px 14px;border-radius:var(--radius-sm);cursor:pointer}
@@ -910,10 +926,9 @@ form[aria-label="Chat models"]{display:grid;gap:16px}
 .slash-name{font-family:var(--font-mono);font-size:var(--fs-sm);color:var(--text-body)}
 .slash-hint{color:var(--text-3)}
 .slash-description{font-size:var(--fs-2xs);line-height:18px;color:var(--text-2);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.reply-action{padding:4px 8px;border:0;border-radius:var(--radius-sm);background:none;color:var(--text-body);font:inherit;font-size:var(--fs-2xs);font-weight:500;line-height:18px;cursor:pointer}
-.reply-action:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 .chat-start{padding:16px;display:grid;gap:12px}
 .chat-actions{display:flex;flex-wrap:wrap;align-items:center;gap:12px}
+.banner .chat-actions{margin-top:12px}
 /* On phones the menu button sits in the corner: room for it above the chat. */
 /* Past conversations: a sheet at the right edge, over a dimmed page. */
 .chat-history{top:0;bottom:0;left:auto;right:0;translate:none;width:min(380px,100vw);max-width:none;height:100dvh;border-radius:0;
@@ -925,7 +940,7 @@ form[aria-label="Chat models"]{display:grid;gap:16px}
 .chat-history [data-slot=dialog-close]{top:16px;right:16px}
 /* The page behind a dialog is dimmed as under Tapas's own overlays, not blurred. */
 [data-slot=dialog-overlay]{background:var(--scrim);backdrop-filter:none}
-/* Settings > Models: the provider's form, in a dialog wide enough for an API address. */
+/* Admin > Models: the provider's form, in a dialog wide enough for an API address. */
 .provider-head{align-items:center;justify-content:space-between;margin-bottom:8px}
 .provider-head .card-h{margin:0}
 /* Settings pages (features/settings/SettingsPage.tsx): one intro line with the page's actions, blocks 20px apart,
@@ -944,12 +959,46 @@ form[aria-label="Chat models"]{display:grid;gap:16px}
 .settings-page .policy-back{margin:0;align-self:flex-start}
 .settings-page .card-h{font-size:var(--fs-md);line-height:22px;font-weight:600}
 .card-sub{margin:-6px 0 16px}
+/* Settings: a dialog over the page, its entries listed at the left and the open one at the right (features/settings/SettingsDialog.tsx). */
+.settings-dialog{display:grid;grid-template-columns:264px minmax(0,1fr);gap:0;padding:0;width:min(1120px,calc(100vw - 32px));max-width:none;height:min(780px,calc(100dvh - 32px));
+  overflow:hidden;background:var(--surface);color:var(--text);box-shadow:var(--shadow-lg)}
+.settings-side{display:flex;flex-direction:column;gap:12px;min-height:0;padding:20px 12px;background:var(--bg);border-right:1px solid var(--border);overflow-y:auto}
+.settings-title{margin:0;padding:0 10px;font-family:var(--font-display);font-size:var(--fs-title);line-height:28px;font-weight:500;color:var(--display-text)}
+.settings-pane{display:flex;flex-direction:column;min-width:0;min-height:0}
+.settings-pane-head{display:flex;align-items:center;gap:8px;padding:20px 56px 0 28px}
+.settings-pane-title{font-size:var(--fs-title);line-height:28px;outline:none}
+.settings-pane-body{flex:1;min-height:0;overflow-y:auto;padding:12px 28px 28px}
+.settings-pane-body>.settings-page{margin-top:0}
+.settings-back{display:none}
+/* The pane is narrower than a page: a row's facts go under its name, so the name and the buttons keep their width. */
+.settings-pane-body .tok-row{grid-template-columns:minmax(0,1fr) auto}
+.settings-pane-body .tok-facts{grid-column:1/-1;grid-row:2;justify-content:start}
+.settings-pane-body .tok-act{grid-column:2;grid-row:1}
+.settings-dialog [data-slot=dialog-close]{top:16px;right:16px}
+/* A phone shows the list or the open entry, the whole screen each. */
+@media (max-width:760px){
+  .settings-dialog{grid-template-columns:minmax(0,1fr);width:100vw;height:100dvh;border-radius:0}
+  .settings-dialog.listing .settings-pane,.settings-dialog:not(.listing) .settings-side{display:none}
+  .settings-side{border-right:none;padding:16px 12px}
+  .settings-back{display:inline-grid}
+  .settings-pane-head{padding:16px 56px 0 12px}
+  .settings-pane-body{padding:12px 16px 24px}
+}
+/* A confirmation inside the row or card that asked (components/InlineConfirm.tsx): it spans the row. */
+.inline-confirm{grid-column:1/-1;display:flex;align-items:center;flex-wrap:wrap;gap:10px 16px;padding:12px 14px;border:1px solid var(--border-strong);border-radius:var(--radius-lg);background:var(--surface-2);text-align:left}
+.inline-confirm.danger{border-color:color-mix(in srgb,var(--err) 30%,transparent);background:var(--err-soft)}
+.inline-confirm-text{flex:1 1 260px;min-width:0;display:flex;flex-direction:column;gap:2px}
+.inline-confirm-act{gap:8px;margin-left:auto}
 .models-form{display:flex;flex-direction:column;gap:16px}
 .models-form .field{margin:0;max-width:640px}
 .provider-dialog{width:min(560px,calc(100vw - 32px));max-width:none;max-height:calc(100dvh - 32px);overflow-y:auto;padding:20px;gap:12px;
   background:var(--surface);color:var(--text);box-shadow:var(--shadow-lg)}
 .provider-dialog-title{font-size:var(--fs-lg);font-weight:600;margin:0;padding-right:48px}
 .provider-dialog [data-slot=dialog-close]{top:16px;right:16px}
+/* Admin, Connectors: the connector form, whose tools table needs more room than the provider form. */
+.connector-dialog{width:min(720px,calc(100vw - 32px));grid-template-columns:minmax(0,1fr)}
+.connector-dialog .tok-form{max-width:none}
+.connector-dialog .provider-dialog-title{margin-bottom:12px}
 .chat-history-note{display:grid;gap:12px;justify-items:start}
 .chat-history-list{list-style:none;margin:0;padding:0;display:grid;gap:2px}
 .chat-history-list a{display:grid;gap:2px;padding:10px 12px;border-radius:var(--radius-lg);color:var(--text)}
@@ -989,7 +1038,12 @@ form[aria-label="Chat models"]{display:grid;gap:16px}
 .today-h{margin:0;font-weight:500;font-size:var(--fs-section);line-height:32px;color:var(--text)}
 .today-date{font-size:var(--fs-3xs);line-height:16px;font-weight:600;letter-spacing:.66px;text-transform:uppercase;color:var(--text-2)}
 .today-week{list-style:none;margin:0;padding:8px;display:flex;gap:4px}
-.today-week li{position:relative;width:44px;height:50px;padding:6px 0;display:flex;flex-direction:column;align-items:center;gap:2px;border-radius:var(--radius-lg)}
+.today-week li{display:flex}
+/* Each day is a link to itself: it lights up under the pointer, and the day shown, when it is not today, sits on a card like a chosen row. */
+.today-week-link{position:relative;width:44px;height:50px;padding:6px 0;display:flex;flex-direction:column;align-items:center;gap:2px;border:1px solid transparent;border-radius:var(--radius-lg);color:inherit;text-decoration:none;transition:background var(--duration-fast) var(--ease-standard),border-color var(--duration-fast) var(--ease-standard)}
+.today-week-link:hover{background:var(--idle-soft)}
+.today-week-link:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.today-week li:not(.on) .today-week-link.shown{background:var(--surface);border-color:var(--border);box-shadow:var(--shadow)}
 .today-week-day{font-size:var(--fs-3xs);line-height:16px;color:var(--text-2)}
 .today-week-num{font-size:var(--fs-sm);line-height:20px;font-weight:500;color:var(--text)}
 /* Today wears the brushed ring, which is drawn larger than the day it circles. */
@@ -1041,6 +1095,7 @@ form[aria-label="Chat models"]{display:grid;gap:16px}
 .today-detail-body{margin:-2px 0 0;font-size:var(--fs-sm);line-height:24px;color:var(--text-3)}
 .today-detail-actions{display:flex;flex-wrap:wrap;gap:8px;padding-top:8px}
 .today-empty{margin:0;color:var(--text-2)}
+.today-empty-wrap{display:flex;flex-direction:column;gap:8px}
 /* The day's stand-in while it loads: rows and pane lines at their real sizes, pulsing as the chat's skeleton does. */
 .today-skeleton{animation:work-fade var(--duration-base) var(--ease-standard) 150ms both}
 .today-skeleton .today-list,.today-skeleton-pane{animation:chat-skeleton 1.4s ease-in-out infinite}
@@ -1052,15 +1107,57 @@ form[aria-label="Chat models"]{display:grid;gap:16px}
 .today-skeleton-title{height:16px;margin:3px 0}
 .today-skeleton-meta{width:96px;height:12px;margin:2px 0}
 .today-skeleton-line{height:14px;margin:5px 0}
-@media (prefers-reduced-motion:reduce){.today-skeleton,.today-skeleton .today-list,.today-skeleton-pane{animation:none}}
+/* Home's New updates while it loads: three updates' shapes, in Today's placeholder bars. */
+.updates-skeleton{animation:work-fade var(--duration-base) var(--ease-standard) 150ms both}
+.updates-skeleton .updates-list{animation:chat-skeleton 1.4s ease-in-out infinite}
+.updates-skeleton .update-main{align-self:stretch;gap:0}
+.updates-skeleton .today-skeleton-title{height:18px;margin:3px 0 9px}
+.updates-skeleton .today-skeleton-line{height:14px;margin:5px 0}
+.updates-skeleton .today-skeleton-meta{margin-top:10px}
+@media (prefers-reduced-motion:reduce){.today-skeleton,.today-skeleton .today-list,.today-skeleton-pane,.updates-skeleton,.updates-skeleton .updates-list{animation:none}}
+/* A day picked in the week strip comes in from its side of the week: its rows one after another, then its pane. With reduced motion it only fades. */
+.today-in{--from:12px}
+.today-in[data-dir=earlier]{--from:-12px}
+.today-in .today-list>li{animation:today-row-in var(--duration-slow) var(--ease-emphasized) calc(var(--i,0) * 30ms) both}
+.today-in .today-side,.today-empty-wrap.today-in{animation:today-row-in var(--duration-slow) var(--ease-emphasized) 90ms both}
+@keyframes today-row-in{from{opacity:0;transform:translateX(var(--from))}}
+@media (prefers-reduced-motion:reduce){.today-in .today-list>li,.today-in .today-side,.today-empty-wrap.today-in{animation:work-fade var(--duration-base) var(--ease-standard) both}}
 .updates-list{list-style:none;margin:0;padding:12px 0 0;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:24px 40px}
 .update{display:flex;gap:16px;min-width:0}
 .update-num{flex:none;font-size:var(--fs-3xs);line-height:16px;color:var(--text-3)}
 .update-main{flex:1;min-width:0;display:flex;flex-direction:column;align-items:flex-start;gap:6px}
 .update-title{font-size:var(--fs-md);line-height:24px;font-weight:600;color:var(--text);text-decoration:none;overflow-wrap:anywhere}
 .update-title:hover{text-decoration:underline}
-.update-note{font-size:var(--fs-heading);line-height:24px;color:var(--text-3)}
-.update-kind{padding-top:4px;font-size:var(--fs-3xs);line-height:16px;text-transform:uppercase;color:var(--text-2)}
+/* The body is cut to three lines, as the design draws it; the whole of it is a click away. */
+.update-body{margin:0;font-size:var(--fs-heading);line-height:24px;color:var(--text-2);overflow-wrap:anywhere;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;line-clamp:3;overflow:hidden}
+.update[data-failed] .update-body{color:var(--err)}
+.update-foot{display:flex;align-items:center;flex-wrap:wrap;gap:8px;padding-top:4px}
+.update-logos,.update-people{list-style:none;margin:0;padding:0;display:flex;align-items:center;gap:8px}
+.update-logos li,.update-people li{display:flex}
+.update-agent{display:flex}
+.update-person{display:block;width:22px;height:22px}
+.update-person .avatar{font-size:var(--fs-3xs)}
+.update-kind{font-size:var(--fs-3xs);line-height:16px;text-transform:uppercase;color:var(--text-2)}
+/* Activity: the feed, by day. Each row is a time, the title over a line or two of what happened, and the marks of where it came from. */
+.act-sec{max-width:1016px}
+.act-days{display:flex;flex-direction:column;gap:28px}
+.act-day-h{margin:0 0 4px;font-size:var(--fs-3xs);line-height:16px;font-weight:600;text-transform:uppercase;letter-spacing:.04em;color:var(--text-2)}
+.act-list{list-style:none;margin:0;padding:0}
+.act-row{display:grid;grid-template-columns:72px minmax(0,1fr) auto;gap:4px 16px;align-items:start;padding:14px 0;border-top:1px solid var(--border)}
+.act-list>.act-row:first-child{border-top:0}
+/* In search results the time carries its day too. */
+.act-row[data-day]{grid-template-columns:148px minmax(0,1fr) auto}
+.act-time{font-size:var(--fs-xs);line-height:22px;color:var(--text-3);font-variant-numeric:tabular-nums}
+.act-main{display:flex;flex-direction:column;gap:2px;min-width:0}
+.act-title{font-size:var(--fs-heading);line-height:22px;font-weight:600;color:var(--text);text-decoration:none;overflow-wrap:anywhere}
+.act-title:hover{text-decoration:underline}
+.act-body{margin:0;font-size:var(--fs-sm);line-height:20px;color:var(--text-2);overflow-wrap:anywhere;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;line-clamp:2;overflow:hidden}
+.act-row[data-failed] .act-body{color:var(--err)}
+.act-foot{display:flex;align-items:center;gap:8px;padding-top:2px}
+@media (max-width:720px){
+  .act-row,.act-row[data-day]{grid-template-columns:minmax(0,1fr)}
+  .act-foot{padding-top:6px}
+}
 .home-sec-head{display:flex;align-items:center;justify-content:space-between;gap:16px}
 .home-sec-h{margin:0;font-weight:600;font-size:var(--fs-sm);line-height:20px;color:var(--text)}
 .home-all{font-size:var(--fs-3xs);line-height:16px;color:var(--accent-text);text-decoration:none}
@@ -1110,7 +1207,7 @@ form[aria-label="Chat models"]{display:grid;gap:16px}
 @media (max-width:480px){.home-recent-grid{grid-template-columns:minmax(0,1fr)}}
 @media (prefers-reduced-motion:reduce){.home-tile-pic,.today-row{transition:none}}
 
-/* Settings > Policies: the connector policy rules, one rule's flow, and trying a call. */
+/* Admin > Policies: the connector policy rules, one rule's flow, and trying a call. */
 .policy-effect{display:inline-block;font-size:var(--fs-2xs);font-weight:600;line-height:1;padding:5px 9px;border-radius:var(--radius-full);white-space:nowrap;color:var(--text)}
 .policy-effect.deny{background:var(--err-soft)}
 .policy-effect.require_approval{background:var(--warn-soft)}
@@ -1198,13 +1295,15 @@ form[aria-label="Chat models"]{display:grid;gap:16px}
 /* Workflows: the person's jobs and Discover as cards, each with a small tilted preview peeking from its corner. */
 .page-top{display:flex;align-items:center;gap:12px;margin-bottom:20px}
 .page-top>div{flex:1;min-width:0}
-.page-top h1{margin:0 0 6px;font-size:var(--fs-section);line-height:32px;color:var(--text)}
 .page-top p{margin:0;color:var(--text-3)}
 .page-bar{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:42px;margin-bottom:20px}
 .page-bar>p:not(.sr-only){margin:0;min-width:0;overflow-wrap:anywhere;color:var(--text-2)}
 .page-bar .tablist{gap:8px;margin:0;border-color:var(--border-subtle)}
 .page-bar .tablist button{padding:10px 12px;line-height:20px}
 .page-bar .tablist button.on{color:var(--accent-text);border-bottom-color:var(--border-brand)}
+/* The filter and the search at the end of the bar: the search is last, so it sits all the way right. */
+.page-tools{display:flex;align-items:center;gap:12px;min-width:0;margin-left:auto}
+.page-tools .wf-search{width:320px;flex:0 1 320px}
 .wf-search{display:flex;align-items:center;gap:8px;flex:0 1 320px;min-width:0;height:38px;margin-left:auto;padding:0 12px;border:1px solid var(--border);border-radius:var(--radius-lg);background:var(--surface);color:var(--text-3)}
 .wf-search:focus-within{border-color:var(--tone-blue)}
 .wf-search svg{flex:none}
@@ -1296,24 +1395,31 @@ form[aria-label="Chat models"]{display:grid;gap:16px}
 }
 @media (max-width:760px){
   .page-top,.page-bar{flex-wrap:wrap}
-  .page-top>div,.wf-search{flex:1 0 100%}
+  .page-top>div,.wf-search,.page-tools{flex:1 0 100%}
+  .page-tools{flex-wrap:wrap}
 }
 
 /* Apps and Approvals share the Workflows page's look: borderless cards and small headings. Only those
    pages have .quiet, so an approval in the chat or on an app's page keeps its border. */
 .section.quiet{margin-top:32px}
-.page-top+.section.quiet,.page-bar+.section.quiet{margin-top:0}
+.page-top+.section.quiet,.page-bar+.section.quiet,.page-bar+[role="tabpanel"]>.section.quiet:first-child{margin-top:0}
 .quiet .section-head h2{font-size:var(--fs-md);line-height:24px}
 .quiet h2.part-title{gap:8px}
 .quiet h2.part-title>.part-icon{width:16px;height:16px}
 .quiet .card{border:0;background:var(--chrome);box-shadow:none}
 .quiet .grid{gap:14px}
+.quiet .grid:has(> .acard){gap:20px}
+/* A sample on the Apps page's Discover tab: the kind's logo over its name. */
+.app-sample .logo{margin-bottom:6px}
 .quiet .acard h3{font-size:var(--fs-sm);font-weight:500;line-height:20px}
 .quiet .acard:hover{transform:none;box-shadow:none}
 .quiet .sample-card:hover{background:var(--idle-soft)}
 .quiet .sample-card b,.quiet .attn-name{font-weight:500}
-.quiet .rq h2{font-size:var(--fs-md);line-height:24px}
-.quiet .who{background:none}
+/* An approval card keeps its border on a quiet page: it is the one thing there that asks for a decision. */
+.quiet .rq{border:1px solid var(--border);background:var(--surface)}
+.quiet .rq.decided{border-color:var(--border-subtle)}
+/* The not-found page: its text starts at the card's padding, like the bar below it. */
+.not-found>p{margin-top:0}
 
 /* Report a gap: a sent report's fields, label over text as written. */
 .gap-fields{display:grid;gap:16px;margin:0}
