@@ -59,6 +59,8 @@ Everyone who can edit, you included, changes the app in **drafts**, never the li
 
 Two people can work on two drafts at the same time; neither draft changes the other.
 
+Coding agents in Tapas (the chat, pi, Claude Code) do this with `javo-draft`, which runs Git through the agent's own credential helper as you: `javo-draft list` finds the apps you can change, `open` starts or brings back a draft, `save "what it does"` saves it and prints its preview link, `update` brings it up to date with the live app, and `keep draft|live FILE` settles a file both changed, as you chose. A draft's title is its latest change of its own: bringing it up to date does not rename it.
+
 People with their own Git tools can do the same with Git: the address is `/api/code/<owner>/<app>.git` on Tapas, signing in with a personal API token as the password. Drafts are branches named `drafts/<your name>/<draft>`. Nobody can push to the live version or to someone else's drafts; you, the owner, may remove anyone's draft. A push refuses a file over 10 MB, links and submodules. Platform admins do not read the code of an app they do not edit.
 
 ## Publish a draft
