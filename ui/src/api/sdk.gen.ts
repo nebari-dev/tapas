@@ -1362,7 +1362,7 @@ export const warmFiles = <ThrowOnError extends boolean = false>(options?: Option
 /**
  * The Frames you may read (browser session only)
  *
- * Your organization's Frames that Frames lets you read, with each one's version and summary. Read with your own Frames token, through the built-in Frames connector, as an agent's call is: the connector policy is asked and the read is audited. Any API token gets 403: an agent reads Frames through /mcp. With Frames off, or no usable token for you, the answer is 200 with a state saying so. 502 when Frames fails.
+ * Your organization's Frames that Frames lets you read, with each one's version and summary. With parents=true, also what each one inherits from, read from its get_frame answer: one more audited read per Frame, at most 100, and incomplete true when some could not be read. Read with your own Frames token, through the built-in Frames connector, as an agent's call is: the connector policy is asked and the read is audited. Any API token gets 403: an agent reads Frames through /mcp. With Frames off, or no usable token for you, the answer is 200 with a state saying so. 502 when Frames fails.
  */
 export const listFrames = <ThrowOnError extends boolean = false>(options?: Options<ListFramesData, ThrowOnError>): RequestResult<ListFramesResponses, ListFramesErrors, ThrowOnError> => (options?.client ?? client).get<ListFramesResponses, ListFramesErrors, ThrowOnError>({
     security: [{

@@ -44,6 +44,8 @@ type fakeFramesServer struct {
 	callArgs []string
 	refuse   bool
 	answers  map[string]*sdk.CallToolResult
+	// frames answers get_frame per name; a name not in it falls back to answers.
+	frames map[string]*sdk.CallToolResult
 }
 
 func newFakeFramesServer(t *testing.T) *fakeFramesServer {
@@ -58,6 +60,13 @@ func newFakeFramesServer(t *testing.T) *fakeFramesServer {
 				f.callAuth = append(f.callAuth, req.Extra.Header.Get("Authorization"))
 				f.callArgs = append(f.callArgs, string(req.Params.Arguments))
 				res, ok := f.answers[req.Params.Name]
+				if req.Params.Name == "get_frame" {
+					var in struct{ Name string }
+					_ = json.Unmarshal(req.Params.Arguments, &in)
+					if r, found := f.frames[in.Name]; found {
+						res, ok = r, true
+					}
+				}
 				f.mu.Unlock()
 				if ok {
 					return res, nil
@@ -117,6 +126,17 @@ func (f *fakeFramesServer) answer(tool, text string, isError bool) {
 		f.answers = map[string]*sdk.CallToolResult{}
 	}
 	f.answers[tool] = &sdk.CallToolResult{IsError: isError, Content: []sdk.Content{&sdk.TextContent{Text: text}}}
+}
+
+// frame makes get_frame for name answer text from now on, as a tool error
+// when isError.
+func (f *fakeFramesServer) frame(name, text string, isError bool) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.frames == nil {
+		f.frames = map[string]*sdk.CallToolResult{}
+	}
+	f.frames[name] = &sdk.CallToolResult{IsError: isError, Content: []sdk.Content{&sdk.TextContent{Text: text}}}
 }
 
 // refuseTokens makes Frames answer 401 from now on.

@@ -141,6 +141,7 @@ export const keys = {
   memories: ['memories'] as const,
   frames: ['frames'] as const,
   frame: (name: string) => ['frames', name] as const,
+  frameHierarchy: ['frames-hierarchy'] as const,
   info: ['info'] as const,
   environments: ['environments'] as const,
 }
@@ -815,6 +816,16 @@ export function useFrames() {
     retry: false,
     staleTime: 60_000,
     queryFn: async () => (await listFrames({ throwOnError: true })).data,
+  })
+}
+
+/** The Frames with what each inherits from: one more read of Frames per Frame, so asked only for the hierarchy. */
+export function useFrameHierarchy() {
+  return useQuery({
+    queryKey: keys.frameHierarchy,
+    retry: false,
+    staleTime: 60_000,
+    queryFn: async () => (await listFrames({ query: { parents: true }, throwOnError: true })).data,
   })
 }
 

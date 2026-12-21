@@ -31,7 +31,7 @@ See what is remembered under **Knowledge > Memories** in the sidebar, newest fir
 
 ## Frames
 
-Where your admin turns Frames on, **Knowledge > Frames** in the sidebar lists your organization's Frames: its shared context, such as its terms, style, goals and rules. You see the Frames that Frames lets you read, each with its version and a one-line summary, and from 8 on a box to filter them. Open one to read it as your agents do, with what it inherits from other Frames. Pictures in a Frame are not loaded, and a link to another site asks before it opens. If the page says to sign in again, sign out of Tapas and sign back in. To change a Frame, ask the chat or a coding agent: the change waits for your approval.
+Where your admin turns Frames on, **Knowledge > Frames** in the sidebar lists your organization's Frames: its shared context, such as its terms, style, goals and rules. You see the Frames that Frames lets you read, each with its version and a one-line summary, and a box to search them by name and summary. **Hierarchy** shows instead what inherits from what: each Frame sits below the Frames it inherits from, and a parent you cannot open shows with a dashed border. Tapas reads each Frame once to draw it, so it can take a moment. Open one to read it as your agents do, with what it inherits from other Frames. Pictures in a Frame are not loaded, and a link to another site asks before it opens. If the page says to sign in again, sign out of Tapas and sign back in. To change a Frame, ask the chat or a coding agent: the change waits for your approval.
 
 ## Coding agents (MCP)
 

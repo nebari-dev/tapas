@@ -876,6 +876,7 @@ const mockFrames = [
   {
     name: 'brand-voice',
     version: '1.2.0',
+    parents: [] as { ref: string; name: string; version: string }[],
     description: 'How we write: tone, words to use and avoid',
     markdown: '# Brand voice\n\nWrite plainly. Short sentences, active voice.\n\n## Words\n\n- Say **app**, not *application*.\n- Say **workflow**, not *pipeline*.\n\n## Avoid\n\n- Jargon a customer would not use.\n- Exclamation marks.',
   },
@@ -883,12 +884,17 @@ const mockFrames = [
     name: 'forecasting-team',
     version: '0.4.0',
     description: 'Goals, owners and the models the forecasting team runs',
+    parents: [
+      { ref: 'acme/brand-voice', name: 'brand-voice', version: '1.2.0' },
+      { ref: 'acme/nebari-platform', name: 'nebari-platform', version: '0.3.1' },
+    ],
     markdown: '# Forecasting team\n\n## Goals\n\nWeekly demand forecasts for every region, ready by Monday 9:00.\n\n## Rules\n\n1. Every model has an owner.\n2. A forecast that misses by more than 15% is reviewed on Thursday.',
   },
   {
     name: 'nebari-platform',
     version: '0.3.1',
     description: 'Terms: app, job, template, workflow',
+    parents: [{ ref: 'nebari/glossary', name: 'glossary', version: '2.0.0' }],
     markdown: '# Nebari platform\n\n| Term | Meaning |\n| --- | --- |\n| App | Something that runs and has an address |\n| Job | Work that runs on a schedule and stops |\n| Template | What an app or job is made from |',
   },
 ]
@@ -1713,7 +1719,12 @@ window.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
     const message =
       state === 'off' ? 'Frames is not set up on this platform.' : state === 'not_connected' ? "Sign out of Tapas and sign in again to read your organization's Frames." : undefined
     if (key === 'GET /api/frames') {
-      const list = state === 'ok' && frames !== 'none' ? mockFrames.map(({ name, version, description }) => ({ name, version, description })) : []
+      // ?parents=true reads what each inherits from, as the gateway does with one get_frame per Frame.
+      const withParents = url.searchParams.get('parents') === 'true'
+      const list =
+        state === 'ok' && frames !== 'none'
+          ? mockFrames.map(({ name, version, description, parents }) => ({ name, version, description, ...(withParents && parents.length ? { parents } : {}) }))
+          : []
       return reply(200, { state, message, frames: list })
     }
     if (req.method === 'GET' && name) {

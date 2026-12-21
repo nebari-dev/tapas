@@ -70,15 +70,67 @@ describe('Knowledge, Frames', () => {
     expect(banner?.classList.contains('err')).toBe(true)
   })
 
-  it('filters a long list by name and summary', async () => {
-    const many = Array.from({ length: 9 }, (_, i) => ({ name: `team-${i}`, version: '1.0.0', description: i === 4 ? 'On-call rota' : 'Team norms' }))
+  it('searches the list by name and summary, from the first Frame', async () => {
+    setup()
+    renderApp('/knowledge/frames')
+    const search = await screen.findByRole('searchbox', { name: 'Search Frames' })
+    await userEvent.type(search, 'terms')
+    expect(within(screen.getByRole('list', { name: 'Frames' })).getAllByRole('listitem')).toHaveLength(1)
+    expect(screen.getByRole('link', { name: 'nebari-platform' })).toBeTruthy()
+    expect(screen.getByText('1 of 2 Frames')).toBeTruthy()
+    await userEvent.clear(search)
+    await userEvent.type(search, 'nothing')
+    expect(screen.getByText('No Frame matches "nothing".')).toBeTruthy()
+  })
+
+  it('pages a long list', async () => {
+    const many = Array.from({ length: 12 }, (_, i) => ({ name: `team-${String(i).padStart(2, '0')}`, version: '1.0.0', description: 'Team norms' }))
     setup({ 'GET /api/frames': ok(many) })
     renderApp('/knowledge/frames')
-    await userEvent.type(await screen.findByRole('searchbox', { name: 'Filter Frames' }), 'rota')
-    expect(within(screen.getByRole('list', { name: 'Frames' })).getAllByRole('listitem')).toHaveLength(1)
-    await userEvent.clear(screen.getByRole('searchbox', { name: 'Filter Frames' }))
-    await userEvent.type(screen.getByRole('searchbox', { name: 'Filter Frames' }), 'nothing')
-    expect(screen.getByText('No Frame matches "nothing".')).toBeTruthy()
+    expect(within(await screen.findByRole('list', { name: 'Frames' })).getAllByRole('listitem')).toHaveLength(10)
+    await userEvent.click(screen.getByRole('button', { name: 'Next page' }))
+    expect(within(screen.getByRole('list', { name: 'Frames' })).getAllByRole('listitem')).toHaveLength(2)
+  })
+
+  it('switches to the hierarchy, kept in the address, and back to the list', async () => {
+    const api = setup()
+    renderApp('/knowledge/frames')
+    const view = await screen.findByRole('radiogroup', { name: 'View' })
+    expect(within(view).getByRole('radio', { name: 'List' }).getAttribute('aria-checked')).toBe('true')
+    await userEvent.click(within(view).getByRole('radio', { name: 'Hierarchy' }))
+    await waitFor(() => expect(location()).toBe('/knowledge/frames?view=hierarchy'))
+    expect(await screen.findByRole('group', { name: 'Frame hierarchy' })).toBeTruthy()
+    expect(api.calls.some((c) => c.path === '/api/frames?parents=true')).toBe(true)
+    expect((screen.getByRole('searchbox', { name: 'Search Frames' }) as HTMLInputElement).disabled).toBe(true)
+    await userEvent.click(within(screen.getByRole('radiogroup', { name: 'View' })).getByRole('radio', { name: 'List' }))
+    await waitFor(() => expect(location()).toBe('/knowledge/frames'))
+    expect(await screen.findByRole('list', { name: 'Frames' })).toBeTruthy()
+  })
+
+  it('draws each Frame under the Frames it inherits from, and names a parent it cannot open', async () => {
+    setup({
+      'GET /api/frames': ok([
+        voice,
+        { ...platform, parents: [{ ref: 'openteams/brand-voice', name: 'brand-voice', version: '1.2.0' }, { ref: 'acme/legal', name: 'legal', version: '2.0.0' }] },
+      ]),
+    })
+    renderApp('/knowledge/frames?view=hierarchy')
+    const graph = await screen.findByRole('group', { name: 'Frame hierarchy' })
+    const child = within(graph).getByRole('link', { name: /^nebari-platform/ })
+    expect(child.getAttribute('href')).toBe('/knowledge/frames/nebari-platform')
+    expect(child.getAttribute('aria-label')).toBe('nebari-platform, version 0.3.1, inherits from brand-voice and legal')
+    const parent = within(graph).getByRole('link', { name: /^brand-voice/ })
+    // A parent sits in a row above its child.
+    expect(Number(parent.closest('[data-level]')?.getAttribute('data-level'))).toBeLessThan(Number(child.closest('[data-level]')?.getAttribute('data-level')))
+    expect(within(graph).queryByRole('link', { name: /^legal/ })).toBeNull()
+    expect(within(graph).getByText('legal')).toBeTruthy()
+    expect(within(graph).getByText('Not one you can read')).toBeTruthy()
+  })
+
+  it('says when the hierarchy may miss links', async () => {
+    setup({ 'GET /api/frames': { body: { state: 'ok', frames: [voice, platform], incomplete: true } } })
+    renderApp('/knowledge/frames?view=hierarchy')
+    expect(await screen.findByText('Some Frames could not be read, so links between them may be missing.')).toBeTruthy()
   })
 
   it('opens a Frame as rendered Markdown, with the way back to the list', async () => {

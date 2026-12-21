@@ -1498,6 +1498,21 @@ export type Frame = {
     state: 'ok' | 'off' | 'not_connected' | 'denied';
 };
 
+export type FrameParent = {
+    /**
+     * The parent's name, the part of ref after the last slash
+     */
+    name: string;
+    /**
+     * The parent as Frames names it: org/name
+     */
+    ref: string;
+    /**
+     * The parent's version the Frame pins
+     */
+    version: string;
+};
+
 export type FrameSummary = {
     /**
      * Its one-line summary
@@ -1507,6 +1522,10 @@ export type FrameSummary = {
      * The Frame's name, which GET /api/frames/{name} reads
      */
     name: string;
+    /**
+     * With parents=true, the Frames it inherits from, in order; left out when it inherits from none, and always without parents=true
+     */
+    parents?: Array<FrameParent> | null;
     /**
      * Its latest version
      */
@@ -1518,6 +1537,10 @@ export type FramesList = {
      * The Frames the person may read, in Frames' order; empty for any state but ok
      */
     frames: Array<FrameSummary> | null;
+    /**
+     * With parents=true: some Frames' parents could not be read, so the hierarchy may miss links
+     */
+    incomplete?: boolean;
     /**
      * Why, for any state but ok
      */
@@ -7977,7 +8000,12 @@ export type WarmFilesResponse = WarmFilesResponses[keyof WarmFilesResponses];
 export type ListFramesData = {
     body?: never;
     path?: never;
-    query?: never;
+    query?: {
+        /**
+         * Also read what each Frame inherits from: one get_frame call per Frame, at most 100
+         */
+        parents?: boolean;
+    };
     url: '/api/frames';
 };
 
@@ -7990,6 +8018,10 @@ export type ListFramesErrors = {
      * Forbidden
      */
     403: ErrorModel;
+    /**
+     * Unprocessable Entity
+     */
+    422: ErrorModel;
     /**
      * Internal Server Error
      */

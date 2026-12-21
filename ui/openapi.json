@@ -3864,6 +3864,29 @@
         ],
         "type": "object"
       },
+      "FrameParent": {
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "description": "The parent's name, the part of ref after the last slash",
+            "type": "string"
+          },
+          "ref": {
+            "description": "The parent as Frames names it: org/name",
+            "type": "string"
+          },
+          "version": {
+            "description": "The parent's version the Frame pins",
+            "type": "string"
+          }
+        },
+        "required": [
+          "ref",
+          "name",
+          "version"
+        ],
+        "type": "object"
+      },
       "FrameSummary": {
         "additionalProperties": false,
         "properties": {
@@ -3874,6 +3897,16 @@
           "name": {
             "description": "The Frame's name, which GET /api/frames/{name} reads",
             "type": "string"
+          },
+          "parents": {
+            "description": "With parents=true, the Frames it inherits from, in order; left out when it inherits from none, and always without parents=true",
+            "items": {
+              "$ref": "#/components/schemas/FrameParent"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
           },
           "version": {
             "description": "Its latest version",
@@ -3899,6 +3932,10 @@
               "array",
               "null"
             ]
+          },
+          "incomplete": {
+            "description": "With parents=true: some Frames' parents could not be read, so the hierarchy may miss links",
+            "type": "boolean"
           },
           "message": {
             "description": "Why, for any state but ok",
@@ -17058,8 +17095,20 @@
     },
     "/api/frames": {
       "get": {
-        "description": "Your organization's Frames that Frames lets you read, with each one's version and summary. Read with your own Frames token, through the built-in Frames connector, as an agent's call is: the connector policy is asked and the read is audited. Any API token gets 403: an agent reads Frames through /mcp. With Frames off, or no usable token for you, the answer is 200 with a state saying so. 502 when Frames fails.",
+        "description": "Your organization's Frames that Frames lets you read, with each one's version and summary. With parents=true, also what each one inherits from, read from its get_frame answer: one more audited read per Frame, at most 100, and incomplete true when some could not be read. Read with your own Frames token, through the built-in Frames connector, as an agent's call is: the connector policy is asked and the read is audited. Any API token gets 403: an agent reads Frames through /mcp. With Frames off, or no usable token for you, the answer is 200 with a state saying so. 502 when Frames fails.",
         "operationId": "listFrames",
+        "parameters": [
+          {
+            "description": "Also read what each Frame inherits from: one get_frame call per Frame, at most 100",
+            "explode": false,
+            "in": "query",
+            "name": "parents",
+            "schema": {
+              "description": "Also read what each Frame inherits from: one get_frame call per Frame, at most 100",
+              "type": "boolean"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "content": {
@@ -17090,6 +17139,16 @@
               }
             },
             "description": "Forbidden"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
           },
           "500": {
             "content": {

@@ -515,6 +515,23 @@ a.btn{text-decoration:none}
 /* Settings, Memories: the count and, on a long list, the filter above it */
 .mem-bar{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
 .mem-filter{max-width:280px;padding:7px 12px;font-size:var(--fs-sm)}
+/* Knowledge, Frames: the list's tools and the hierarchy drawing. */
+.fr-tools{display:flex;justify-content:flex-end}
+/* As .input:disabled: a muted field, its text as legible as ever. */
+.wf-search.disabled{background:var(--surface-2);cursor:not-allowed}
+.wf-search.disabled input{cursor:not-allowed}
+.fr-graph{overflow-x:auto;padding:24px;border:1px solid var(--border);border-radius:var(--radius-lg);background:var(--surface-2)}
+.fr-graph-canvas{position:relative;margin:0 auto}
+.fr-graph-lines{position:absolute;inset:0;overflow:visible;pointer-events:none}
+.fr-graph-lines path{fill:none;stroke:var(--text-3);stroke-width:1.5}
+.fr-node-slot{position:absolute}
+.fr-node{display:flex;align-items:center;justify-content:space-between;gap:8px;height:100%;padding:8px 12px;border:1px solid var(--border);border-radius:var(--radius-md);background:var(--surface);color:var(--text);text-decoration:none;box-shadow:var(--shadow)}
+a.fr-node:hover{border-color:var(--border-strong)}
+a.fr-node:focus-visible{outline:2px solid var(--border-brand);outline-offset:2px}
+.fr-node.external{flex-direction:column;align-items:flex-start;justify-content:center;gap:2px;border:1px dashed var(--text-3);box-shadow:none}
+.fr-node-name{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:500;font-size:var(--fs-sm)}
+.fr-node-version{flex-shrink:0;padding:2px 8px;border-radius:var(--radius-full);background:var(--surface-2);color:var(--text-2);font-family:var(--font-mono);font-size:var(--fs-xs)}
+.fr-node-note{color:var(--text-2);font-size:var(--fs-xs)}
 .mem-pager{display:flex;align-items:center;justify-content:flex-end;gap:8px}
 .sec-row-full{grid-column:1/-1}
 .sec-edit{max-width:640px}

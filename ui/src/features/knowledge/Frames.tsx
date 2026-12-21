@@ -1,23 +1,30 @@
-import { ChevronLeft, ChevronRight } from 'lucide-react'
-import { useId, useState } from 'react'
-import { Link } from 'react-router'
+import { ChevronLeft, ChevronRight, GitFork, List } from 'lucide-react'
+import { useState, type ReactNode } from 'react'
+import { Link, useSearchParams } from 'react-router'
 import type { FrameSummary } from '../../api'
 import { Banner } from '../../components/Banner'
 import { Button } from '../../components/Button'
 import { Card } from '../../components/Card'
 import { EmptyState } from '../../components/EmptyState'
+import { SearchBox } from '../../components/SearchBox'
+import { Segmented } from '../../components/Segmented'
 import { problemText } from '../../lib/http'
-import { useFrames } from '../../lib/queries'
+import { useFrameHierarchy, useFrames } from '../../lib/queries'
 import { SettingsPage } from '../settings/SettingsPage'
-
-/** From this many Frames on, the list gets a filter. */
-const FILTER_FROM = 8
+import { FrameHierarchy } from './FrameHierarchy'
 
 /** Frames a page; a longer list gets Previous and Next. */
 const PAGE_SIZE = 10
 
 const INTRO =
   'Your organization’s context: its terms, style, goals and rules. The chat and your coding agents read these Frames when they work for you. You see the ones Frames lets you read.'
+
+type View = 'list' | 'hierarchy'
+
+const VIEWS = [
+  { value: 'list' as const, label: 'List', icon: List },
+  { value: 'hierarchy' as const, label: 'Hierarchy', icon: GitFork },
+]
 
 function FrameRow({ f }: { f: FrameSummary }) {
   return (
@@ -38,81 +45,106 @@ function FrameRow({ f }: { f: FrameSummary }) {
   )
 }
 
-/** Knowledge, Frames: the organization's Frames the signed-in person may read, each opening as its own page. */
-export function Frames() {
-  const frames = useFrames()
-  const [query, setQuery] = useState('')
+/** The list, searched by name and summary, ten a page. */
+function FrameList({ list, query }: { list: FrameSummary[]; query: string }) {
   const [page, setPage] = useState(0)
-  const filterId = useId()
-  const answer = frames.data
-  const list = answer?.state === 'ok' ? (answer.frames ?? []) : []
   const q = query.trim().toLowerCase()
   const shown = q ? list.filter((f) => f.name.toLowerCase().includes(q) || f.description.toLowerCase().includes(q)) : list
   const pages = Math.max(1, Math.ceil(shown.length / PAGE_SIZE))
-  // A filter can leave fewer pages than the one open.
+  // A search can leave fewer pages than the one open.
   const at = Math.min(page, pages - 1)
   const first = at * PAGE_SIZE
   const onPage = shown.slice(first, first + PAGE_SIZE)
   const count = q ? `${shown.length} of ${list.length} Frames` : `${list.length} ${list.length === 1 ? 'Frame' : 'Frames'}`
   return (
-    <SettingsPage label="Frames" intro={INTRO}>
-      {frames.isError ? (
-        <Banner tone="err" title={problemText(frames.error)} />
-      ) : frames.isPending ? (
-        <div className="muted">Loading</div>
-      ) : answer && answer.state !== 'ok' ? (
-        <Banner tone={answer.state === 'not_connected' ? 'warn' : 'info'} title={answer.message ?? ''} />
-      ) : list.length === 0 ? (
-        <EmptyState title="No Frames you can read yet." body="Frames your organization shares with you show here." />
+    <>
+      <span className="muted small" role="status">
+        {count}
+      </span>
+      {shown.length === 0 ? (
+        <p className="muted tight">No Frame matches "{query.trim()}".</p>
       ) : (
-        <div className="stack-sm">
-          <div className="mem-bar">
-            <span className="muted small" role="status">
-              {count}
-            </span>
-            {list.length >= FILTER_FROM && (
-              <>
-                <label htmlFor={filterId} className="sr-only">
-                  Filter Frames
-                </label>
-                <input
-                  id={filterId}
-                  type="search"
-                  className="input mem-filter"
-                  placeholder="Filter Frames"
-                  value={query}
-                  onChange={(e) => {
-                    setQuery(e.target.value)
-                    setPage(0)
-                  }}
-                />
-              </>
-            )}
-          </div>
-          {shown.length === 0 ? (
-            <p className="muted tight">No Frame matches "{query.trim()}".</p>
-          ) : (
-            <>
-              <Card>
-                <ul className="tok-list" aria-label="Frames">
-                  {onPage.map((f) => (
-                    <FrameRow key={f.name} f={f} />
-                  ))}
-                </ul>
-              </Card>
-              {pages > 1 && (
-                <nav className="mem-pager" aria-label="Frame pages">
-                  <Button size="sm" variant="ghost" icon={ChevronLeft} aria-label="Previous page" disabled={at === 0} onClick={() => setPage(at - 1)} />
-                  <span className="muted small">
-                    Page {at + 1} of {pages}
-                  </span>
-                  <Button size="sm" variant="ghost" icon={ChevronRight} aria-label="Next page" disabled={at === pages - 1} onClick={() => setPage(at + 1)} />
-                </nav>
-              )}
-            </>
+        <>
+          <Card>
+            <ul className="tok-list" aria-label="Frames">
+              {onPage.map((f) => (
+                <FrameRow key={f.name} f={f} />
+              ))}
+            </ul>
+          </Card>
+          {pages > 1 && (
+            <nav className="mem-pager" aria-label="Frame pages">
+              <Button size="sm" variant="ghost" icon={ChevronLeft} aria-label="Previous page" disabled={at === 0} onClick={() => setPage(at - 1)} />
+              <span className="muted small">
+                Page {at + 1} of {pages}
+              </span>
+              <Button size="sm" variant="ghost" icon={ChevronRight} aria-label="Next page" disabled={at === pages - 1} onClick={() => setPage(at + 1)} />
+            </nav>
           )}
-        </div>
+        </>
       )}
+    </>
+  )
+}
+
+/** What the list or the hierarchy answered, or why there is nothing to show. */
+function Answer({ query, children }: { query: ReturnType<typeof useFrames>; children: (frames: FrameSummary[], incomplete: boolean) => ReactNode }) {
+  const answer = query.data
+  if (query.isError) return <Banner tone="err" title={problemText(query.error)} />
+  if (query.isPending) return <div className="muted">Loading</div>
+  if (answer && answer.state !== 'ok') return <Banner tone={answer.state === 'not_connected' ? 'warn' : 'info'} title={answer.message ?? ''} />
+  const frames = answer?.frames ?? []
+  if (frames.length === 0) return <EmptyState title="No Frames you can read yet." body="Frames your organization shares with you show here." />
+  return children(frames, answer?.incomplete === true)
+}
+
+/** The hierarchy, read only when it is shown: it reads Frames once per Frame. */
+function HierarchyView() {
+  const hierarchy = useFrameHierarchy()
+  return (
+    <Answer query={hierarchy}>
+      {(frames, incomplete) => (
+        <>
+          {incomplete && <Banner tone="info" title="Some Frames could not be read, so links between them may be missing." />}
+          <FrameHierarchy frames={frames} />
+        </>
+      )}
+    </Answer>
+  )
+}
+
+/** Knowledge, Frames: the organization's Frames the signed-in person may read, as a list or as what inherits from what. */
+export function Frames() {
+  const frames = useFrames()
+  const [params, setParams] = useSearchParams()
+  const view: View = params.get('view') === 'hierarchy' ? 'hierarchy' : 'list'
+  const [query, setQuery] = useState('')
+  const choose = (next: View) =>
+    setParams(
+      (prev) => {
+        const p = new URLSearchParams(prev)
+        if (next === 'list') p.delete('view')
+        else p.set('view', next)
+        return p
+      },
+      { replace: true },
+    )
+  // The tools show once Frames answered with Frames to show.
+  const ready = frames.data?.state === 'ok' && (frames.data.frames ?? []).length > 0
+  return (
+    <SettingsPage label="Frames" intro={INTRO}>
+      <div className="stack-sm">
+        {ready && (
+          <div className="fr-tools">
+            <div className="page-tools">
+              <Segmented label="View" value={view} options={VIEWS} onChange={choose} />
+              {/* The hierarchy draws every Frame, so the search waits until the list is back. */}
+              <SearchBox label="Search Frames" value={query} onChange={setQuery} disabled={view === 'hierarchy'} />
+            </div>
+          </div>
+        )}
+        {view === 'hierarchy' && ready ? <HierarchyView /> : <Answer query={frames}>{(list) => <FrameList list={list} query={query} />}</Answer>}
+      </div>
     </SettingsPage>
   )
 }
