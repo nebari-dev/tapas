@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -253,8 +254,11 @@ func (c *chatPod) mustExec(dir, script string) string {
 }
 
 // editingOn turns editing together on with apps on subdomains of the dev
-// apps host (deploy/dev/editing.yaml), and back to path mode when the test
-// ends.
+// apps host (deploy/dev/editing.yaml). It records the release's revision
+// first and, when the test ends, failed or not, rolls back to exactly that
+// revision and waits for the javo pods to be ready again: undoing single
+// values by hand can leave a config Tapas refuses (appsDomain set in path
+// mode), and then the release never becomes ready.
 func editingOn(t *testing.T) {
 	t.Helper()
 	var appsHost string
@@ -262,12 +266,28 @@ func editingOn(t *testing.T) {
 		t.Fatalf("the release has no config.urls.appsHost to serve apps under: %v", err)
 	}
 	c := kube(t)
+	before := releaseRevision(t)
 	t.Cleanup(func() {
-		helm(t, "upgrade", "javo", "deploy/helm/javo", "--reuse-values", "--set", "config.urls.mode=path",
-			"--set-json", "config.urls.appsDomain=null", "--set", "source.collaboration.enabled=false", "--wait", "--timeout", "3m")
+		helm(t, "rollback", "javo", strconv.Itoa(before), "--wait", "--timeout", "3m")
 		waitRelease(t, c)
 	})
 	helm(t, "upgrade", "javo", "deploy/helm/javo", "--reuse-values", "-f", "deploy/dev/editing.yaml",
 		"--set", "config.urls.appsDomain="+appsHost, "--wait", "--timeout", "3m")
 	waitRelease(t, c)
+}
+
+// releaseRevision is the javo release's current revision (helm history).
+func releaseRevision(t *testing.T) int {
+	t.Helper()
+	cmd := exec.Command("helm", "history", "javo", "--namespace", gatewayNS, "--max", "1", "-o", "json")
+	cmd.Dir = repoRoot(t)
+	out, err := cmd.Output()
+	if err != nil {
+		t.Fatalf("helm history: %v", err)
+	}
+	var revs []struct{ Revision int }
+	if err := json.Unmarshal(out, &revs); err != nil || len(revs) != 1 || revs[0].Revision < 1 {
+		t.Fatalf("helm history: %v %s", err, out)
+	}
+	return revs[0].Revision
 }
