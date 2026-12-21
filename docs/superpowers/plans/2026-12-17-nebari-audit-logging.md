@@ -767,8 +767,8 @@ The browser check found what the tests did not: words broken mid-word, a table w
 | Step | Command / action | Expected |
 |---|---|---|
 | render | `bash chart/tests/assert-rendering.sh` | pass |
-| route | C10's calls against the rendered route, in kind | 200, 200, 403, 401, 403, 404, 404, 504 |
-| flag-off | `helm template t chart \| grep -cE 'kind: (HTTPRoute\|SecurityPolicy)'` | the same number as on main |
+| route | C10's calls against the rendered route, in kind, the bare group name added | `/auditors` 200, bare `auditors` 403 (default `[/auditors]`, user 2026-12-21), outside the group 403, no token 401, wrong audience 403, other path 404, other method and HEAD 404, slower than the timeout 504 |
+| flag-off | `F='--set nebariapp.enabled=false --set grafana.adminPassword=fixed'`; `helm template t chart $F \| grep -cE 'kind: (HTTPRoute\|SecurityPolicy)'`, and `diff` against the same render of Slice 12 | 0, the same as Slice 12, and no difference |
 
 ### Task 20: HTTPRoute and SecurityPolicy
 **Rating:** complex
@@ -778,12 +778,22 @@ The browser check found what the tests did not: words broken mid-word, a table w
 - Modify: `chart/values.yaml`, `chart/tests/assert-rendering.sh`
 
 **Interfaces:**
-- Produces: `audit.route.{hostname, issuer, audience, groups, timeout, parentRef}`; `groups` defaults to `[auditors, /auditors]`, `timeout` to `30s`, `audience` to `audit`
+- Produces: `audit.route.{hostname, issuer, audience, groups, timeout, parentRef}`; `groups` defaults to `[/auditors]` (user, 2026-12-21; was `[auditors, /auditors]`), `timeout` to `30s`, `audience` to `audit`
 
 - [ ] **Step 1:** Assertions: exact path and `GET` only; the JWT provider has issuer and audience; authorization denies by default; the timeout is set; with `audit.enabled`, an empty `hostname`, `issuer` or `groups` fails the render, so a route without its check can never be deployed; an empty hostname with no `audit.route` at all renders no route. Run. Expected: ASSERT FAIL.
 - [ ] **Step 2:** Implement with C10's shapes. Run the assertions and the kind calls. Expected: pass. In the setup documentation, say that an auditor who is told they are not one should first have the two audience values compared (Q75).
 
 **Checkpoint (controller, after the last task; implementers ignore):** run validation, paste evidence, open PR(s), STOP for go-ahead.
+
+**Evidence:** run on 2026-12-21 on the working tree over Slice 12's `5f9547d`, Helm v3.18.2, in kind cluster `lgtm-audit-13` with Envoy Gateway v1.9.1, a local Keycloak (http, `audit.route.allowInsecureIssuer: true`) and the rendered audit Loki, its NetworkPolicy, HTTPRoute and SecurityPolicy. Tokens were never printed; their `iss`, `aud` and `groups` were.
+
+| Step | Observed | Result |
+|---|---|---|
+| render | `bash chart/tests/assert-rendering.sh`: "All rendering assertions passed." | pass |
+| route | `/auditors` 200; bare `auditors` 403; outside the group 403; no token 401; wrong audience 403; `/loki/api/v1/labels`, `/loki/api/v1/query_range/x` and `/loki/api/v1/query` 404; POST, DELETE and HEAD 404; a changed signature 401; another hostname 404; on a copy of the route with a sleeping backend, a 20 s answer 200 and a 40 s answer 504 after 30.0 s. The 200s are the audit Loki's own answers | pass |
+| flag-off | with `$F`: 0 HTTPRoute or SecurityPolicy, as Slice 12; the render is byte for byte Slice 12's, also with `audit.enabled=true` and no route values. The plain command fails on `nebariapp.hostname` (checkpoint C1) | pass |
+
+**Checkpoint review:** no blocking finding. C1, the flag-off row compared nothing at the plain defaults, as Slices 11 and 12: corrected above. Its undeclared deviations are in Deviations. Its own calls without a token: GET on the path and a garbage bearer 401; HEAD, POST, a trailing slash, `/push`, `/query`, `/labels`, `/tail`, `/`, an upper-case path, `..` and another hostname 404; `query%5Frange` and `//loki/...` 401, so they reach the route and stay behind the JWT check. The task review's findings were fixed and re-reviewed: a zero timeout turned the 504 off; the changed-signature call could change only padding bits; some values that cannot work rendered; the docs did not say https or what a private CA does; doc drift; HEAD untested and tokens passed as arguments. Decided by the user: `http` issuer and key address refused unless `audit.route.allowInsecureIssuer`; groups default `[/auditors]`. Known and documented: the caller's bearer reaches the audit Loki (Envoy Gateway v1.9.1 always forwards it); a Keycloak under a private CA cannot be used yet. Deferred minors: the https check accepts a tab or newline in the URL; no hostname length cap; an audience of only spaces; one overlong line in `configuration.md`.
 
 ## Slice 14: lgtm-pack: audit panel and alert
 **Goal:** An operator sees in Grafana when events stop arriving, are set aside, or are dropped.
@@ -992,7 +1002,7 @@ The browser check found what the tests did not: words broken mid-word, a table w
 - Modify: in the deployment repo: the infrastructure, the Keycloak setup, Tapas's values (`agentTokens.services`), its contracts
 
 - [ ] **Step 1:** Read what the deployment has today and compare it with what the plan expects. Report differences before changing anything.
-- [ ] **Step 2:** Write the changes: the bucket and identity named after the audit Loki's ServiceAccount; group `auditors`; client `audit` with every flow off; scope `audit-audience`, Optional and never Default; the `audit` service. Each Keycloak object is looked up before it is created.
+- [ ] **Step 2:** Write the changes: the bucket and identity named after the audit Loki's ServiceAccount; group `auditors`; client `audit` with every flow off; scope `audit-audience`, Optional and never Default, whose groups mapper sends full group paths (`full.path` on), since the route matches `/auditors` only (Slice 13, user 2026-12-21); the `audit` service. Each Keycloak object is looked up before it is created.
 - [ ] **Step 3:** Show the diff and the infrastructure plan. **STOP** for the user's go-ahead. The user applies the infrastructure and chooses who is in `auditors`.
 - [ ] **Step 4:** Run the Validation rows with the user. Roll back by reverting the PR; the bucket is empty.
 
@@ -1261,3 +1271,10 @@ After it merges, Slice 11 rebases: the audit Loki moves to `grafana-community/lo
 | 12 | 18 | Body: the `id`, a space and the SHA-256 of the fields in the format's order | The hash also covers `app` and the time in Unix nanoseconds, joined with `\|`, an absent field written `<nil>`; stated in the contract | The same fields under another `app` or time are another event; nothing recomputes the hash | yes, 2026-12-21 |
 | 12 | 19 | The collector's logs as the image has them | `service.telemetry.logs.sampling.enabled: false` | With sampling, 10 rejects in 10 s logged once, breaking "one log line per drop" | yes, 2026-12-21 |
 | 12 | 18, 19 | Files as listed; Slice 6's merged `format-v1.json` | Also `_helpers.tpl`, `configuration.md`, `chart/tests/audit/cases.py` and `loki-standin.py` (a stand-in in `python:3.15-slim`); the test events copied from tapas `b81280a7`, unmerged (#400) | Templates live in the helpers; the stand-in answers chosen codes and records what reaches it; the copy's hash is checked when #400 merges | yes, 2026-12-21 |
+| 13 | 20 | With `audit.enabled`, an empty `hostname`, `issuer` or `groups` fails the render | A route renders, and is checked, once `hostname` or `issuer` is set; with neither, as in the defaults, no route renders | The defaults carry `audience`, `groups` and `timeout`, so "no `audit.route`" never happens; an audit Loki without a route is valid until Slice 19 | yes, 2026-12-21 |
+| 13 | 20 | Values `hostname, issuer, audience, groups, timeout, parentRef` | Also `jwksURI` (default `<issuer>/protocol/openid-connect/certs`) and `allowInsecureIssuer` (default false) | Envoy Gateway v1.9.1 needs the signing keys' address and does not discover it; `allowInsecureIssuer` is the user's decision | yes, 2026-12-21 |
+| 13 | 20 | The render fails on an empty `hostname`, `issuer` or `groups` | Also on: a hostname that is not one lowercase DNS name; an empty or non-string `audience`; a blank group; a timeout that is zero or not a Gateway API duration; an empty `parentRef`; an `http` issuer or `jwksURI` without `allowInsecureIssuer` | Each is a route that would deploy without its check, never time out, or fail only at apply time | yes, 2026-12-21 |
+| 13 | 20 | `groups` defaults to `[auditors, /auditors]` | `[/auditors]`; the Keycloak groups mapper must send full paths (Task 28) | With bare names a subgroup `auditors` anywhere in the realm would match | yes, 2026-12-21 |
+| 13 | 20 | Files: `route.yaml`, `values.yaml`, `assert-rendering.sh` | Also `_helpers.tpl` and `configuration.md` | The checks live in the helpers; Step 2's setup documentation is the configuration page | yes, 2026-12-21 |
+| 13 | 20 | The route's 504, against the rendered route | Measured on a copy with another name, hostname and a sleeping backend, the same rule, timeout and policy | The audit Loki ends a query at 25 s itself, so it cannot reach 30 s | yes, 2026-12-21 |
+| 13 | 20 | No bearer is logged | The caller's bearer is forwarded to the audit Loki, which ignores it; stated in the contract | Envoy Gateway v1.9.1 always forwards a checked JWT (`internal/xds/translator/jwt.go:190`); removing it needs a header filter, a later decision | yes, 2026-12-21 |
