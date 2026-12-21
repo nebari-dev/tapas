@@ -38,7 +38,7 @@ Copied verbatim from the spec.
 - Defaults leave an install as it is today: `audit.export.enabled`, `audit.page.enabled` (Tapas) and `audit.enabled` (lgtm-pack) are false.
 - An outage of Loki, a collector or the gateway route never blocks or fails a person's action. A write only inserts its audit row.
 - The exported format is an allowlist with no free text. `action`, `outcome`, `actor.component` and `object.kind` match `[a-z0-9_.]{1,64}`; `operation` matches `[A-Za-z0-9_.-]{1,128}`; `actor.subject`, `via.token_id`, `object.id` and `object.owner_subject` match `[A-Za-z0-9._:/-]{1,128}`. A value that fails is exported empty, never truncated.
-- No bearer, event field value, subject, username, path or response body is ever logged, put in an error, or pasted as evidence.
+- No bearer, event field value, subject, username, path or response body is ever logged, put in an error, or pasted as evidence. One exception (user, 2026-12-21): the audit collector logs the audit Loki's refusal as Loki words it, which can name the refused event's time and its `app`; the collector cannot silence one component's errors, and those lines are how an operator learns that sends fail.
 - Only HTTP 400 is a final refusal. Batch 200, tick 5s, sender timeout 15s, lease 60s renewed before every send, stop after 3 refusals in a row.
 - Audit export reads no `OTEL_*` variable. The health metrics follow `OTEL_*` as everything else does, and do nothing with no meter provider.
 - Migrations are additive until Slice 21. Take the next free number on the day; `00039` is the last one on `main` as this is written.
@@ -86,12 +86,13 @@ Copied verbatim from the spec.
 | 22 | Deployment: Keycloak events on | deployment repo | deployment#22 | Slice 15, Slice 20 | 1, 7, 12 |
 | 23 | Tapas: the Audit page on by default | tapas | tapas#23 | Slice 20 | 11 |
 | 24 | Tapas: remove the page flag and the old audit route | tapas | tapas#24 | Slice 23 | 11 |
+| 25 | lgtm-pack: chart dependencies current | lgtm-pack | lgtm-pack#25 | Slice 1 | none (rationale: maintenance; the audit Loki is built on the Loki chart it brings) |
 
 Parallel streams once Slice 1 has passed, each in its own worktree:
 
 - Tapas page: 2, 3, 4, 5
 - Tapas export: 6, 7, 8, 9, 10 (after 4)
-- lgtm-pack: 11, 12, 13, 14, 15 (12 takes the test events from 6)
+- lgtm-pack: 25, then 11, 12, 13, 14, 15 (12 takes the test events from 6; 11 and 12 rebase onto 25 once it merges)
 - Tapas reading the store: 16, 17, 18 (after 5 and 9)
 - Deployment: 19 to 22, then 23 and 24
 
@@ -1141,6 +1142,39 @@ The browser check found what the tests did not: words broken mid-word, a table w
 
 **Checkpoint (controller, after the last task; implementers ignore):** run validation, paste evidence, open PR(s), STOP for go-ahead.
 
+## Slice 25: lgtm-pack: chart dependencies current
+**Goal:** Every chart lgtm-pack depends on is at its newest release, taken from where it is maintained now, and an install of 0.3.1 upgrades to it with nothing lost.
+**Repos / branches:** lgtm-pack: `audit/25-deps` (base: main)
+**PRs:** lgtm-pack#25 "Bump chart dependencies to current"
+**Depends on:** Slice 1
+**Contracts touched:** The shared Loki, Promtail, the override of NIC's collector and Grafana's data sources (the Loki chart, its version and its repository)
+**Docs updated:** `docs/architecture/contracts.md`, `docs/src/content/docs/configuration.md` (the subchart table)
+**Advances journeys:** none (rationale: maintenance; it merges before Slices 11 and 12, which rebase onto it)
+**Flag:** n/a (rationale: a dependency update changes every install's render; the upgrade row proves an install of 0.3.1 keeps working)
+**Validation:**
+| Step | Command / action | Expected |
+|---|---|---|
+| render | `helm dependency update chart && bash chart/tests/assert-rendering.sh` | pass |
+| versions | `helm show chart <repo>/<chart>` for each dependency, against `chart/Chart.lock` | each the newest release of the repository that maintains it on the day; Promtail unchanged |
+| upgrade | kind, scratch namespace: install 0.3.1 with `dev/values.yaml`, push a log line to the shared Loki, then `helm upgrade` to this branch | every pod Ready; the line reads back; Grafana, Tempo and Mimir answer their ready checks |
+
+Grafana Labs moved its open-source charts to `grafana-community/helm-charts` (the old charts' READMEs: updates there after 2026-01-30). The Grafana and Tempo charts in `grafana/helm-charts` are marked deprecated, and from 7.1 the `grafana/loki` chart is the chart for Grafana Enterprise Logs; the open-source Loki chart is `grafana-community/loki`. On 2026-12-21: grafana 15.5.0, tempo 3.2.2 and loki 22.5.0 from grafana-community; mimir-distributed 6.2.3 from grafana; kube-state-metrics 9.2.0 and prometheus-node-exporter 6.0.1 from prometheus-community. Promtail stays: lgtm-pack#35 removes it.
+
+### Task 35: Bump the dependencies
+**Rating:** complex
+
+**Files:**
+- Modify: `chart/Chart.yaml`, `chart/Chart.lock`, `chart/values.yaml`, `dev/values.yaml` when a key moves, `chart/tests/assert-rendering.sh`, `docs/architecture/contracts.md`, `docs/src/content/docs/configuration.md`
+
+- [ ] **Step 1:** For each dependency, read the upstream changes between the pinned and the new version (changelog, upgrade notes, a diff of `values.yaml`), and list every breaking change that touches a value this chart sets or an object it relies on, with a versioned link. Tempo 2.9 to 3.1 and Loki 3.6 to 3.7 are new application versions: list their upgrade notes too.
+- [ ] **Step 2:** Add assertions for what must survive the bump: the existing ones, plus the repository of each dependency. Run. Expected: ASSERT FAIL on the repositories.
+- [ ] **Step 3:** Bump, moving values whose keys changed. Expected: pass. Record in the contract the shared Loki's new chart and version.
+- [ ] **Step 4:** Run the Validation rows.
+
+After it merges, Slice 11 rebases: the audit Loki moves to `grafana-community/loki` on a version other than the shared Loki's, since one chart version listed twice renders Loki's rollout-operator (helm/helm#11484), with the alias order and the helper checksums reviewed again; its image follows the shared Loki's. Slice 12's Task 19 runs against the new Loki image.
+
+**Checkpoint (controller, after the last task; implementers ignore):** run validation, paste evidence, open PR(s), STOP for go-ahead.
+
 ## Deviations
 | Slice | Task | Spec or plan said | What was built | Reason | User approved |
 |---|---|---|---|---|---|
@@ -1191,3 +1225,4 @@ The browser check found what the tests did not: words broken mid-word, a table w
 | 11 | 17 | The shared Loki unchanged with audit on | Tested on the Helm that runs the chart tests; the contract says a deployment rendering with another Helm runs that test with it | The sameness rests on Helm's template order | yes, 2026-12-18 |
 | 11 | 17 | (not in the spec) | The render refuses an audit Loki that is not single-binary, has a cache, or deletes its volume with the StatefulSet, and a string `audit.enabled` | Its policy selects single-binary pods only; a year of events must outlive the StatefulSet | yes, 2026-12-18 |
 | 11 | 17 | Validation row startup | Moved to Slice 20 | kind applies policies at once and cannot show the race | yes, 2026-12-18 |
+| 12 | 18 | No event field value is logged | The audit collector logs the audit Loki's refusal as Loki words it, which can name the event's time and `app`; the contract and the admin docs say so | The collector has no per-component log level; without these lines an operator cannot see failing sends until the panel slice | yes, 2026-12-21 |
