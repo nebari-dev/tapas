@@ -77,7 +77,9 @@ describe('Report a gap', () => {
     })
     renderApp('/report?kind=bug')
     const png = (name: string) => new File(['png'], name, { type: 'image/png' })
-    await userEvent.upload(await screen.findByLabelText('Screenshots'), [png('one.png'), png('two.png')])
+    // Picked with a button like the rest of the app's, not the browser's own file control.
+    expect(await screen.findByRole('button', { name: 'Add screenshots' })).toBeTruthy()
+    await userEvent.upload(screen.getByLabelText('Screenshots'), [png('one.png'), png('two.png')])
     expect(await screen.findByText('two.png')).toBeTruthy()
     await userEvent.click(screen.getByRole('button', { name: 'Remove one.png' }))
     await userEvent.type(screen.getByLabelText('Title'), 'Saving fails')

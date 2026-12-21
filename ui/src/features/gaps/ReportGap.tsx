@@ -1,5 +1,5 @@
-import { Bug, Lightbulb, X } from 'lucide-react'
-import { useId, useState, type FormEvent } from 'react'
+import { Bug, ImageUp, Lightbulb, X } from 'lucide-react'
+import { useId, useRef, useState, type FormEvent } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router'
 import type { GapFileView, GapReport } from '../../api'
 import { Banner } from '../../components/Banner'
@@ -48,6 +48,7 @@ function TextField(props: { label: string; value: string; onChange: (v: string) 
 /** Screenshots: each is uploaded when picked, and sent with the report by its id. */
 function Screenshots({ files, onChange, error }: { files: GapFileView[]; onChange: (f: GapFileView[]) => void; error?: string }) {
   const id = useId()
+  const input = useRef<HTMLInputElement>(null)
   const [busy, setBusy] = useState(false)
   const [failed, setFailed] = useState('')
   const pick = async (picked: FileList | null) => {
@@ -66,7 +67,25 @@ function Screenshots({ files, onChange, error }: { files: GapFileView[]; onChang
   return (
     <div className="field">
       <label htmlFor={id}>Screenshots</label>
-      <input id={id} type="file" accept="image/png,image/jpeg" multiple disabled={busy} onChange={(e) => void pick(e.target.files)} />
+      <input
+        ref={input}
+        id={id}
+        className="sr-only"
+        type="file"
+        accept="image/png,image/jpeg"
+        multiple
+        onChange={(e) => {
+          const picked = e.target.files
+          void pick(picked).then(() => {
+            e.target.value = ''
+          })
+        }}
+      />
+      <div className="row">
+        <Button icon={ImageUp} disabled={busy} onClick={() => input.current?.click()}>
+          {busy ? 'Uploading...' : 'Add screenshots'}
+        </Button>
+      </div>
       <span className="hint">Optional: up to 5 PNG or JPEG pictures, each under 8 MB.</span>
       {files.length > 0 && (
         <ul className="gap-files">
