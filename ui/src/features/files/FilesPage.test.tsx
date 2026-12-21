@@ -36,6 +36,16 @@ describe('the file browser', () => {
     await waitFor(() => expect(location()).toBe('/files/view?path=notes%2Fa.py'))
   })
 
+  it('ends its bar with the search, the hidden-files switch before it', async () => {
+    mockApi({ 'GET /api/me': ME, 'GET /api/files': listing('', [{ name: 'README.md', kind: 'file' }]) })
+    renderApp('/files')
+    await screen.findByRole('treeitem', { name: 'README.md' })
+    const search = screen.getByRole('searchbox', { name: 'Search by name' })
+    const hidden = screen.getByRole('switch', { name: 'Show hidden files and folders' })
+    expect(hidden.compareDocumentPosition(search) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(search.closest('.fb-tools')?.lastElementChild?.contains(search)).toBe(true)
+  })
+
   it('opens at the folder the address names', async () => {
     mockApi({
       'GET /api/me': ME,

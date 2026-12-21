@@ -158,7 +158,7 @@ func planRun(in Inputs, at places) (workload.Spec, error) {
 	// after the pod files and the sample, which may be that page.
 	var inits, site []workload.Unit
 	if ws.Source != nil {
-		if inits, err = sourceSteps(ws, t, in.BaseURL, img); err != nil {
+		if inits, err = sourceSteps(ws, t, in.BaseURL, in.APIInternalURL, img); err != nil {
 			return workload.Spec{}, err
 		}
 	} else if t.Spec.Build != nil && data.File != "" {
@@ -210,7 +210,7 @@ func planRun(in Inputs, at places) (workload.Spec, error) {
 	if at.host != nil {
 		layout = at.layout()
 	}
-	if ws.ParentID != "" {
+	if WithoutOwnerFiles(ws) {
 		layout = layout.WithoutFolders()
 	}
 	if Shared(ws) {
@@ -243,9 +243,9 @@ func planRun(in Inputs, at places) (workload.Spec, error) {
 	}
 	app.Command, app.Args, app.Ready = p.command, p.args, ready
 	addSourceVolumes(&s, ws, t)
-	if ws.ParentID != "" || t.Spec.Build != nil {
-		// A preview runs a stranger's pull request, and nginx serving a built
-		// site never needs the home.
+	if WithoutOwnerFiles(ws) || t.Spec.Build != nil {
+		// A preview runs a stranger's pull request, an app with editors
+		// their code, and nginx serving a built site never needs the home.
 		scratchHome(&s)
 	}
 	return s, nil

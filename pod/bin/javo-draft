@@ -1,0 +1,312 @@
+#!/usr/bin/env node
+// javo-draft changes, in a draft, an app whose code Tapas keeps and that the
+// person owns or may edit: it runs git against $JAVO_CODE_URL (the agent
+// helper, which adds the token) and calls the API with javo-api. The live
+// app changes only when a person publishes the draft.
+//
+//   javo-draft list                    the apps the person can change, and their drafts
+//   javo-draft open OWNER/NAME DRAFT   ./NAME on the draft DRAFT (a new one starts from the live app)
+//   javo-draft save "WHAT IT DOES"     commit every change in the folder and push the draft
+//   javo-draft status                  the draft's title, preview link and clashes with the live app
+//   javo-draft update                  bring the draft up to date with the live app
+//   javo-draft keep draft|live FILE    settle a clash in FILE with one side's version
+//   javo-draft remove                  remove the draft
+//
+// save, status, update, keep and remove run inside the folder open made.
+// Exit codes: 0 done, 1 failed, 2 usage, 3 update found clashes to settle.
+// CommonJS, so it runs on any Node the agent has.
+'use strict'
+const { spawnSync } = require('node:child_process')
+const { existsSync, readFileSync, writeFileSync } = require('node:fs')
+const { join } = require('node:path')
+
+// A draft's name, as the server takes it (internal/gateway/apps/code.go).
+const DRAFT_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/
+const LIVE = 'live'
+// How update marks a clash in a file, in place of git's branch names.
+const MARK_DRAFT = '<<<<<<< your draft'
+const MARK_LIVE = '>>>>>>> the live app'
+
+class Fail extends Error {
+  constructor(msg, code = 1) {
+    super(msg)
+    this.code = code
+  }
+}
+
+const usage = () =>
+  new Fail(
+    `usage:
+  javo-draft list
+  javo-draft open OWNER/NAME DRAFT
+  javo-draft save "WHAT IT DOES"
+  javo-draft status
+  javo-draft update
+  javo-draft keep draft|live FILE
+  javo-draft remove`,
+    2,
+  )
+
+// api calls javo-api (on PATH beside this) and answers the JSON it printed.
+function api(path) {
+  const r = spawnSync('javo-api', [path], { encoding: 'utf8' })
+  if (r.error) throw new Fail(`javo-api: ${r.error.message}`)
+  if (r.status !== 0) throw new Fail(`${path} failed:\n${r.stdout}${r.stderr}`)
+  return JSON.parse(r.stdout)
+}
+
+// git runs git in dir and answers what it printed; a failure throws with it.
+function git(dir, ...args) {
+  const r = spawnSync('git', args, { cwd: dir, encoding: 'utf8', env: { ...process.env, GIT_TERMINAL_PROMPT: '0' } })
+  if (r.error) throw new Fail(`git: ${r.error.message}`)
+  if (r.status !== 0) throw new Fail(`git ${args[0]} failed:\n${r.stdout}${r.stderr}`.trimEnd())
+  return r.stdout
+}
+
+// tryGit is git that answers whether it worked instead of throwing.
+function tryGit(dir, ...args) {
+  const r = spawnSync('git', args, { cwd: dir, encoding: 'utf8', env: { ...process.env, GIT_TERMINAL_PROMPT: '0' } })
+  return { ok: r.status === 0, out: `${r.stdout ?? ''}${r.stderr ?? ''}` }
+}
+
+function codeURL() {
+  const u = process.env.JAVO_CODE_URL
+  if (!u) throw new Fail('JAVO_CODE_URL is not set: only a coding agent with API access can change apps in drafts.')
+  return u.replace(/\/+$/, '')
+}
+
+const draftsPath = (owner, name) => `/api/workspaces/${encodeURIComponent(name)}/drafts?owner=${encodeURIComponent(owner)}`
+const branchOf = (me, draft) => `drafts/${me}/${draft}`
+
+function list(out) {
+  const me = api('/api/me').id
+  const apps = []
+  for (const a of api('/api/workspaces').items ?? []) {
+    if (a.source?.managed) apps.push({ owner: me, name: a.name, displayName: a.displayName, whose: 'yours' })
+  }
+  for (const a of api('/api/shared').items ?? []) {
+    if (a.via === 'editor') apps.push({ owner: a.owner.id, name: a.name, displayName: a.displayName, whose: `${a.owner.displayName}'s` })
+  }
+  if (apps.length === 0) {
+    out('There is no app you can change in a draft: its owner keeps its code in Tapas and lets you edit it.\n')
+    return 0
+  }
+  for (const a of apps) {
+    out(`${a.owner}/${a.name}  "${a.displayName}", ${a.whose}\n`)
+    for (const d of api(draftsPath(a.owner, a.name)).items ?? []) {
+      if (d.author.id === me) out(`  your draft ${d.name}: "${d.title}"${clashes(d)}\n`)
+    }
+  }
+  return 0
+}
+
+const clashes = (d) => (d.conflicts?.length ? ` (both it and the live app changed ${d.conflicts.join(', ')}: javo-draft update)` : '')
+
+function open(args, out) {
+  const [app, draft] = args
+  const [owner, name, extra] = (app ?? '').split('/')
+  if (!owner || !name || extra !== undefined || !draft) throw usage()
+  if (!DRAFT_NAME.test(draft)) throw new Fail(`Name the draft with letters, digits, dots, dashes or underscores (at most 64), not "${draft}".`, 2)
+  const me = api('/api/me')
+  const repo = api(draftsPath(owner, name)).repository
+  if (!repo?.path) throw new Fail(`Tapas does not keep the code of ${owner}/${name}, so it has no drafts.`)
+  const url = `${codeURL()}/${owner}/${name}.git`
+  const dir = join(process.cwd(), name)
+  if (existsSync(dir)) {
+    const origin = tryGit(dir, 'remote', 'get-url', 'origin')
+    if (!origin.ok || origin.out.trim() !== url) throw new Fail(`./${name} exists and is not ${owner}/${name}: run javo-draft open from another folder.`)
+    git(dir, 'fetch', '--prune', 'origin')
+  } else {
+    git(process.cwd(), 'clone', '--branch', LIVE, url, name)
+  }
+  const branch = branchOf(me.id, draft)
+  const remote = tryGit(dir, 'rev-parse', '--verify', '--quiet', `refs/remotes/origin/${branch}`).ok
+  const local = tryGit(dir, 'rev-parse', '--verify', '--quiet', `refs/heads/${branch}`).ok
+  // Saved once but gone from Tapas: published or removed. Start anew.
+  const gone = local && !remote && tryGit(dir, 'config', `branch.${branch}.remote`).ok
+  if (gone) {
+    git(dir, 'switch', '--no-track', '-C', branch, `origin/${LIVE}`)
+    tryGit(dir, 'branch', '--unset-upstream', branch)
+    out(`The draft ${draft} was published or removed since you last saved it; this is a new one.\n`)
+  } else if (local) {
+    git(dir, 'switch', branch)
+    if (remote) git(dir, 'merge', '--ff-only', `origin/${branch}`)
+  } else if (remote) {
+    git(dir, 'switch', '-c', branch, '--track', `origin/${branch}`)
+  } else {
+    git(dir, 'switch', '--no-track', '-c', branch, `origin/${LIVE}`)
+  }
+  // Changes carry the person's name; git's own guess is the pod's user.
+  if (!tryGit(dir, 'config', 'user.name').ok) git(dir, 'config', 'user.name', me.displayName || me.id)
+  if (!tryGit(dir, 'config', 'user.email').ok) git(dir, 'config', 'user.email', process.env.EMAIL || `${me.id}@tapas.invalid`)
+  out(`./${name} holds your draft ${draft} of ${owner}/${name}, ${remote ? 'as you last saved it' : 'a copy of the live app'}.\n`)
+  if (repo.file) out(`The app opens ${repo.file}.\n`)
+  out(`Change the files there, then: javo-draft save "<what the change does>"\n`)
+  return 0
+}
+
+// here is the draft of the folder javo-draft runs in: its top, the app and the draft's name.
+function here() {
+  const top = tryGit(process.cwd(), 'rev-parse', '--show-toplevel')
+  if (!top.ok) throw new Fail('Run this inside the folder javo-draft open made (cd NAME).')
+  const dir = top.out.trim()
+  const url = git(dir, 'remote', 'get-url', 'origin').trim()
+  const base = codeURL() + '/'
+  if (!url.startsWith(base)) throw new Fail('This folder is not the code of an app Tapas keeps: run javo-draft open first.')
+  const [owner, file] = url.slice(base.length).split('/')
+  const name = file.replace(/\.git$/, '')
+  const branch = git(dir, 'branch', '--show-current').trim()
+  const m = /^drafts\/[^/]+\/([^/]+)$/.exec(branch)
+  if (!m) throw new Fail(`This folder is on ${branch || 'no branch'}, not a draft: run javo-draft open ${owner}/${name} DRAFT.`)
+  return { dir, owner, name, branch, draft: m[1] }
+}
+
+const merging = (dir) => tryGit(dir, 'rev-parse', '--verify', '--quiet', 'MERGE_HEAD').ok
+const unmerged = (dir) => git(dir, 'diff', '--name-only', '--diff-filter=U').split('\n').filter(Boolean)
+const hasMarks = (text) => /^(<<<<<<< |>>>>>>> )/m.test(text)
+
+function save(args, out) {
+  const h = here()
+  const message = args.join(' ').trim()
+  const inMerge = merging(h.dir)
+  if (inMerge) {
+    const left = unmerged(h.dir).filter((f) => !existsSync(join(h.dir, f)) || hasMarks(readFileSync(join(h.dir, f), 'utf8')))
+    if (left.length) throw new Fail(`Settle the clashes in ${left.join(', ')} first: javo-draft keep draft|live FILE, or make the file say what the person chose and remove the marks.`)
+  }
+  git(h.dir, 'add', '--all')
+  const staged = !tryGit(h.dir, 'diff', '--cached', '--quiet').ok
+  if (inMerge) {
+    git(h.dir, 'commit', '--no-edit', '--quiet')
+  } else if (staged) {
+    if (!message) throw new Fail('Say what the change does for the person: javo-draft save "<what it does>"', 2)
+    git(h.dir, 'commit', '--quiet', '-m', message)
+  }
+  const pushed = tryGit(h.dir, 'rev-parse', '--verify', '--quiet', `refs/remotes/origin/${h.branch}`)
+  const head = git(h.dir, 'rev-parse', 'HEAD').trim()
+  if (!pushed.ok && head === git(h.dir, 'rev-parse', `origin/${LIVE}`).trim()) {
+    throw new Fail('The draft has no change yet: change the files first, then save.')
+  }
+  if (pushed.ok && pushed.out.trim() === head) {
+    out('Nothing changed since the last save.\n')
+  } else {
+    const p = tryGit(h.dir, 'push', '--quiet', '-u', 'origin', `HEAD:refs/heads/${h.branch}`)
+    if (!p.ok) {
+      if (/changed since you fetched it/.test(p.out)) throw new Fail(`The draft changed elsewhere since this copy: run javo-draft open ${h.owner}/${h.name} ${h.draft} again, then save.\n${p.out}`)
+      throw new Fail(`The draft was not saved:\n${p.out}`)
+    }
+    out(`Saved the draft ${h.draft} of ${h.owner}/${h.name}.\n`)
+  }
+  return report(h, out, Number(process.env.JAVO_DRAFT_WAIT ?? 60))
+}
+
+// report prints the draft as Tapas lists it, waiting up to wait seconds for its preview link.
+function report(h, out, wait) {
+  const me = api('/api/me').id
+  const until = Date.now() + wait * 1000
+  for (;;) {
+    const d = (api(draftsPath(h.owner, h.name)).items ?? []).find((x) => x.author.id === me && x.name === h.draft)
+    if (!d) {
+      out(`The draft ${h.draft} is not saved yet: javo-draft save "<what it does>"\n`)
+      return 0
+    }
+    if (d.preview?.url || Date.now() >= until) {
+      out(`Draft ${h.draft}: "${d.title}"\n`)
+      out(d.preview?.url ? `Preview (give the person this link): ${d.preview.url}\n` : 'Its preview is not there yet: run javo-draft status in a minute.\n')
+      if (d.conflicts?.length) out(`Both it and the live app changed ${d.conflicts.join(', ')}, so it cannot be published: javo-draft update\n`)
+      const page = process.env.JAVO_URL ? `${process.env.JAVO_URL.replace(/\/+$/, '')}/editing/${h.owner}/${h.name}` : "the app's Drafts page in Tapas"
+      out(`Only a person publishes it, on ${page}.\n`)
+      return 0
+    }
+    spawnSync('sleep', ['3'])
+  }
+}
+
+function update(out) {
+  const h = here()
+  if (merging(h.dir)) throw new Fail('An update is already under way: settle the clashes it named, then javo-draft save.')
+  if (git(h.dir, 'status', '--porcelain').trim()) throw new Fail('Save the changes in this folder first: javo-draft save "<what it does>"')
+  git(h.dir, 'fetch', '--prune', 'origin')
+  const m = tryGit(h.dir, 'merge', '--no-edit', `origin/${LIVE}`)
+  if (m.ok) {
+    if (/Already up to date/i.test(m.out)) {
+      out('The draft already has everything the live app has.\n')
+      return report(h, out, 0)
+    }
+    out('Brought the draft up to date with the live app.\n')
+    return save([], out)
+  }
+  const files = unmerged(h.dir)
+  if (!files.length) throw new Fail(`The update failed:\n${m.out}`)
+  for (const f of files) {
+    const p = join(h.dir, f)
+    if (!existsSync(p)) continue
+    const text = readFileSync(p, 'utf8')
+    writeFileSync(p, text.replace(/^<<<<<<< .*$/gm, MARK_DRAFT).replace(/^>>>>>>> .*$/gm, MARK_LIVE))
+  }
+  out(`Both the draft and the live app changed ${files.join(', ')} since the draft began.\n`)
+  out(`In each, between "${MARK_DRAFT}" and "=======" is what the draft has, and between "=======" and "${MARK_LIVE}" what the live app has now.\n`)
+  out('Never pick one yourself. Tell the person in plain words, without Git words, what the live app does there and what the draft does, and ask which to keep (or how to combine them). Then:\n')
+  out('  javo-draft keep draft FILE   or   javo-draft keep live FILE   (or make the file say what they chose, without the marks)\n')
+  out('  javo-draft save\n')
+  return 3
+}
+
+function keep(args, out) {
+  const [side, ...files] = args
+  if ((side !== 'draft' && side !== 'live') || !files.length) throw usage()
+  const h = here()
+  if (!merging(h.dir)) throw new Fail('There is nothing to settle: javo-draft update first.')
+  const open = unmerged(h.dir)
+  for (const f of files) {
+    if (!open.includes(f)) throw new Fail(`${f} has no clash to settle; the clashes are in ${open.join(', ') || 'no file'}.`)
+    // In the update's merge the draft is "ours" (stage 2), the live app "theirs" (stage 3).
+    const stage = side === 'draft' ? 2 : 3
+    const has = git(h.dir, 'ls-files', '--unmerged', '--', f).split('\n').some((l) => l.split('\t')[0].split(' ')[2] === String(stage))
+    if (has) {
+      git(h.dir, 'checkout', side === 'draft' ? '--ours' : '--theirs', '--', f)
+      git(h.dir, 'add', '--', f)
+    } else {
+      git(h.dir, 'rm', '--quiet', '--', f)
+    }
+    out(`${f}: kept the ${side === 'draft' ? "draft's" : "live app's"} version.\n`)
+  }
+  const left = unmerged(h.dir)
+  out(left.length ? `Still to settle: ${left.join(', ')}\n` : 'Every clash is settled: javo-draft save\n')
+  return 0
+}
+
+function remove(out) {
+  const h = here()
+  git(h.dir, 'push', '--quiet', 'origin', '--delete', h.branch)
+  out(`Removed the draft ${h.draft} of ${h.owner}/${h.name}.\n`)
+  return 0
+}
+
+function main(argv, out) {
+  const [cmd, ...args] = argv
+  switch (cmd) {
+    case 'list':
+      return list(out)
+    case 'open':
+      return open(args, out)
+    case 'save':
+      return save(args, out)
+    case 'status':
+      return report(here(), out, 0)
+    case 'update':
+      return update(out)
+    case 'keep':
+      return keep(args, out)
+    case 'remove':
+      return remove(out)
+  }
+  throw usage()
+}
+
+try {
+  process.exitCode = main(process.argv.slice(2), (s) => process.stdout.write(s))
+} catch (err) {
+  if (!(err instanceof Fail)) throw err
+  process.stderr.write(`javo-draft: ${err.message}\n`)
+  process.exitCode = err.code
+}

@@ -417,7 +417,7 @@ function PersonModelForm({ s }: { s: AiSettings }) {
 }
 
 /**
- * Settings, AI (platform admins): the OpenAI-compatible address, model and key every
+ * Admin, Models (platform admins): the OpenAI-compatible address, model and key every
  * AI feature and the coding agents use, in place of the platform config's.
  * A change applies at once. The key is write-only. In person mode (ai.identity:
  * person) it shows whose identity calls are made under, and only the model.
@@ -428,13 +428,13 @@ export function AdminAI() {
   if (!admin) return null
   if (q.isError)
     return (
-      <SettingsPage label="Models" title="Models" part="ai">
+      <SettingsPage label="Models">
         <Banner tone="err" title={problemText(q.error)} />
       </SettingsPage>
     )
   if (!q.data)
     return (
-      <SettingsPage label="Models" title="Models" part="ai">
+      <SettingsPage label="Models">
         <div className="muted">Loading</div>
       </SettingsPage>
     )
@@ -455,15 +455,13 @@ export function AdminAI() {
     return (
       <SettingsPage
         label="Models"
-        title="Models"
-        part="ai"
         intro={`Identity: each person. Every AI call is made as the person who asked, with their own sign-in, so no key is kept here and the address comes from the platform config. ${s.model ? (s.overridden ? `Model set here: ${s.model}. ` : `Model from the platform config: ${s.model}. `) : ''}Only the model can be changed. Each change is on the audit log.`}
       >
         <PersonModelForm key={s.updatedAt ?? 'config'} s={s} />
       </SettingsPage>
     )
   return (
-    <SettingsPage label="Models" title="Models" part="ai" intro={`${where(s)} Every AI feature and the coding agents use these at once. Each change is on the audit log, never the key.`}>
+    <SettingsPage label="Models" intro={`${where(s)} Every AI feature and the coding agents use these at once. Each change is on the audit log, never the key.`}>
       <ProviderCard s={s} />
       {(s.agent?.models?.length ?? 0) > 0 && <ChatModels key={`${s.agent?.updatedAt ?? 'config'}-${s.agent?.models?.join(',')}`} s={s} />}
     </SettingsPage>

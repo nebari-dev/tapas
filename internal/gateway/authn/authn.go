@@ -506,6 +506,7 @@ var sessionOnlyRoutes = []struct {
 	{IsConnectorChange, reasons.MsgConnectorChangeSessionOnly},
 	{anyMethod(IsMemoryDelete), reasons.MsgMemoryDeleteSessionOnly},
 	{IsJobConnectorsChange, reasons.MsgJobConnectorsSessionOnly},
+	{IsWorkflowChange, reasons.MsgWorkflowSessionOnly},
 	{anyMethod(IsAILimitsAdmin), reasons.MsgAILimitsSessionOnly},
 	{anyMethod(IsCalendarRead), reasons.MsgCalendarSessionOnly},
 	{IsGapReportSend, reasons.MsgGapReportSessionOnly},
@@ -1072,6 +1073,29 @@ func IsJobConnectorsChange(method, p string) bool {
 	}
 	name, verb, ok := strings.Cut(rest, "/")
 	return ok && name != "" && verb == "connectors"
+}
+
+// IsWorkflowChange is true for every write that shares or takes in a
+// workflow: publishing (POST /api/jobs/<name>/publish and any write under
+// /api/workflows), installing, withdrawing, and moving an installed copy
+// to another version (/api/jobs/<name>/workflow-version). Sharing one's
+// code, and running a colleague's as oneself, are a person's own choice
+// in the browser, never a token's. The path is cleaned first; OpenAPI
+// path templates ({name}) match too.
+func IsWorkflowChange(method, p string) bool {
+	if method == http.MethodGet || method == http.MethodHead {
+		return false
+	}
+	p = path.Clean("/" + p)
+	if p == "/api/workflows" || strings.HasPrefix(p, "/api/workflows/") {
+		return true
+	}
+	rest, ok := strings.CutPrefix(p, "/api/jobs/")
+	if !ok {
+		return false
+	}
+	name, verb, ok := strings.Cut(rest, "/")
+	return ok && name != "" && (verb == "publish" || verb == "workflow-version")
 }
 
 // NoTokens refuses a request made with any API token: for the routes only a

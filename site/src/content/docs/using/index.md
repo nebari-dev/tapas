@@ -8,7 +8,7 @@ sidebar:
 
 Everything you do in Tapas happens in the web UI, and everything the web UI does is also in the [API](/using/api/).
 
-- [Chat with pi](/using/chat/): Home is a chat with the coding agent, which builds and explains things for you.
+- [Chat](/using/chat/): Home is a chat with the coding agent, which builds and explains things for you.
 - [Apps](/using/apps/): notebooks, editors, dashboards and web services, from your home folder or a Git repository.
 - [Pull request previews](/using/previews/): one preview app per open pull request.
 - [Sharing](/using/sharing/): who else can open an app.

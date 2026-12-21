@@ -38,18 +38,28 @@ const relNS = "javo-system"
 
 var bg = context.Background()
 
-// webhook records the bodies posted to it and answers with status.
+// webhook records the bodies posted to it under url and answers with
+// status. Requests to other paths are not counted: anything else on the
+// machine may connect to a port that has just opened (a sandbox's port
+// probe sent "GET /" to it), and such a request is not a notice.
 type webhook struct {
 	mu     sync.Mutex
 	bodies []string
 	status int
 	srv    *httptest.Server
+	url    string
 	posted chan struct{}
 }
+
+const hookPath = "/notify-test"
 
 func newWebhook(t *testing.T, status int) *webhook {
 	w := &webhook{status: status, posted: make(chan struct{}, 16)}
 	w.srv = httptest.NewServer(http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost || !strings.HasPrefix(r.URL.Path, hookPath) {
+			http.NotFound(rw, r)
+			return
+		}
 		b, _ := io.ReadAll(r.Body)
 		w.mu.Lock()
 		w.bodies = append(w.bodies, string(b))
@@ -58,6 +68,7 @@ func newWebhook(t *testing.T, status int) *webhook {
 		rw.WriteHeader(w.status)
 	}))
 	t.Cleanup(w.srv.Close)
+	w.url = w.srv.URL + hookPath
 	return w
 }
 
@@ -204,7 +215,7 @@ func TestFailedRunSendsOneWebhookWithNameAndCatalogTitle(t *testing.T) {
 	hook := newWebhook(t, http.StatusOK)
 	j := jobOf(t, db, "nightly", nil)
 	run := finish(t, db, j, "n-1", model.RunOutcomeTimedOut, string(reasons.RunTimedOut))
-	start(t, db, configMap(hook.srv.URL))
+	start(t, db, configMap(hook.url))
 
 	body := hook.wait(t)
 	title, _ := reasons.Lookup(reasons.RunTimedOut)
@@ -226,7 +237,7 @@ func TestNextFailedRunSendsAgain(t *testing.T) {
 	hook := newWebhook(t, http.StatusOK)
 	j := jobOf(t, db, "nightly", nil)
 	finish(t, db, j, "n-1", model.RunOutcomeFailed, string(reasons.RunTimedOut))
-	startCfg(t, db, configMap(hook.srv.URL), notify.NoRecipients{}, time.Millisecond)
+	startCfg(t, db, configMap(hook.url), notify.NoRecipients{}, time.Millisecond)
 	hook.wait(t)
 
 	second := finish(t, db, j, "n-2", model.RunOutcomeFailed, string(reasons.RunTimedOut))
@@ -242,7 +253,7 @@ func TestNotifyOncePerRunAcrossRestarts(t *testing.T) {
 	hook := newWebhook(t, http.StatusOK)
 	j := jobOf(t, db, "nightly", nil)
 	run := finish(t, db, j, "n-1", model.RunOutcomeFailed, string(reasons.RunTimedOut))
-	cm := configMap(hook.srv.URL)
+	cm := configMap(hook.url)
 	n := func() *notify.Notifier {
 		n, err := notify.New(notify.Config{
 			Store: db, Kube: kubefake.NewClientset(cm), Namespace: relNS,
@@ -277,7 +288,7 @@ func TestSuccessAndRunningSendNothing(t *testing.T) {
 	if _, err := db.Jobs().RecordRun(bg, model.Run{JobID: j.ID, Trigger: "schedule", Handle: "n-2", Outcome: model.RunOutcomeRunning}); err != nil {
 		t.Fatal(err)
 	}
-	start(t, db, configMap(hook.srv.URL))
+	start(t, db, configMap(hook.url))
 
 	time.Sleep(10 * interval)
 	if n := hook.count(); n != 0 {
@@ -292,7 +303,7 @@ func TestOnFailureFalseSendsNothing(t *testing.T) {
 	hook := newWebhook(t, http.StatusOK)
 	j := jobOf(t, db, "quiet", ptr.To(false))
 	run := finish(t, db, j, "n-1", model.RunOutcomeFailed, string(reasons.RunTimedOut))
-	start(t, db, configMap(hook.srv.URL))
+	start(t, db, configMap(hook.url))
 
 	waitNotified(t, db, run.ID)
 	time.Sleep(5 * interval)
@@ -306,7 +317,7 @@ func TestSendErrorSetsNotifiedFalseAndIsNotRetried(t *testing.T) {
 	hook := newWebhook(t, http.StatusInternalServerError)
 	j := jobOf(t, db, "nightly", nil)
 	run := finish(t, db, j, "n-1", model.RunOutcomeFailed, string(reasons.RunTimedOut))
-	start(t, db, configMap(hook.srv.URL))
+	start(t, db, configMap(hook.url))
 	hook.wait(t)
 	waitNotified(t, db, run.ID)
 
@@ -336,7 +347,7 @@ func TestSendSuccessSetsNotifiedTrue(t *testing.T) {
 	hook := newWebhook(t, http.StatusOK)
 	j := jobOf(t, db, "nightly", nil)
 	run := finish(t, db, j, "n-1", model.RunOutcomeFailed, string(reasons.RunTimedOut))
-	start(t, db, configMap(hook.srv.URL))
+	start(t, db, configMap(hook.url))
 	waitNotified(t, db, run.ID)
 
 	deadline := time.Now().Add(10 * time.Second)
@@ -358,7 +369,7 @@ func contains(s, sub string) bool { return strings.Contains(s, sub) }
 func TestOwnerEmailIsAddedAsRecipient(t *testing.T) {
 	db := storetest.New(t)
 	hook := newWebhook(t, http.StatusOK)
-	cm := configMap(hook.srv.URL)
+	cm := configMap(hook.url)
 	cm.Data["service.webhook.email"] = cm.Data["service.webhook.hook"]
 	cm.Data["template.on-run-failed"] += `  email:
     method: POST
@@ -377,7 +388,7 @@ func TestOwnerEmailIsAddedAsRecipient(t *testing.T) {
 func TestOwnerEmailNotAddedWhenOnFailureFalse(t *testing.T) {
 	db := storetest.New(t)
 	hook := newWebhook(t, http.StatusOK)
-	cm := configMap(hook.srv.URL)
+	cm := configMap(hook.url)
 	cm.Data["service.webhook.email"] = cm.Data["service.webhook.hook"]
 	cm.Data["subscriptions"] = ""
 	j := jobOf(t, db, "quiet", ptr.To(false))

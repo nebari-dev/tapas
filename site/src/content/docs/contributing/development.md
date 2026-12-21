@@ -19,6 +19,7 @@ Run it locally (kubeconfig `.dev/kubeconfig`; needs docker with Compose v2, kube
     make reload      # after a Go or UI change: rebuild the Tapas image and roll the release
     make e2e-quick   # up, then the core end-to-end suites (no Keycloak)
     make e2e-full    # every suite, with the dev Keycloak (also: make e2e)
+    make e2e-editing # up, then a chat agent changing another person's app in a draft by the API guide
     make down        # delete the cluster and its volumes
 
 The cluster is single-node k3s in Docker Compose (`deploy/compose/compose.yaml`
@@ -60,7 +61,9 @@ points the cluster's DNS for `github.com` at Gitea, so the Git and preview
 suites run on ordinary `https://github.com/<owner>/<repo>` addresses without
 leaving the cluster (`scripts/test/e2e-git-up.sh`); without it they are skipped.
 `JAVO_E2E_GITHUB=1` adds one live test against the real github.com, for a
-cluster without `JAVO_E2E_GIT`. `JAVO_CLUSTER=kind` runs every target on a kind
+cluster without `JAVO_E2E_GIT`. `JAVO_E2E_EDITING=1` runs the editing test,
+which turns editing on with apps on subdomains (`deploy/dev/editing.yaml`) and
+puts path mode back after it, so it runs alone. `JAVO_CLUSTER=kind` runs every target on a kind
 cluster instead (images loaded with `kind load`, Keycloak always on).
 
 Each checkout gets its own cluster and host ports, so git worktrees run side
@@ -92,6 +95,26 @@ Keycloak); tests a deployment cannot run are skipped. Site-specific Helm values
 (for example `gateway.trustedProxies` if your proxy reaches the gateway from
 another address) go in `.dev/single-node.values.yaml` (`.dev/<JAVO_SITE>.values.yaml`),
 which is untracked and applied after `deploy/single-node/values.yaml`.
+
+## Measuring the chat
+
+`make chat-eval` sends a fixed set of requests to pi through the chat API of this checkout's cluster, signed in as
+`alice`: build and deploy a page, a Streamlit dashboard, a FastAPI service and a Flask app, deploy a container image,
+create and schedule a job, fix a broken app, and answer a plain question. For each it records the model calls, tool
+calls, failed calls, refused API calls, time and tokens, the words pi showed as reasoning and said between steps, and
+whether what was asked for runs afterwards. Run it before and after a change to the chat, pi's prompt or the guide
+agents read, then compare the two:
+
+    make chat-eval ARGS="-label before"
+    make chat-eval ARGS="-label after"
+    go run ./test/chateval -compare .dev/chateval/<before>/results.json .dev/chateval/<after>/results.json
+
+Each report is a folder under `.dev/chateval` with `results.json`, `summary.md` and every reply's stream. It needs chat
+to work for `alice` (a model set by the admin or under Settings), and it calls that model, so a run costs what the
+replies cost. `-only` picks scenarios, `-runs` repeats each (one run of a model is not a measurement), and `-model`
+picks the model. The apps and jobs a run made are deleted afterwards unless `-keep` is set; the files pi wrote in the
+home folder stay. The scenarios are in `test/chateval/scenarios.go`: add one instead of changing a prompt, which would
+make later reports incomparable with earlier ones.
 
 ## Docker Compose
 

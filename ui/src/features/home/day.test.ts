@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import type { CalendarEvent, JobView, RunView } from '../../api'
-import { dayItems, firstSelected, scrollToShow, STATUS_LABEL, weekDays } from './day'
+import type { CalendarEvent, JobRuns, JobView, RunView } from '../../api'
+import { dayItems, dayKey, dayName, dayWords, firstSelected, olderRunsGone, pickDay, scrollToShow, STATUS_LABEL, weekDays } from './day'
 
 // Thursday, December 3, 2026, at 10:00 local time.
 const now = new Date(2026, 11, 3, 10, 0)
@@ -130,6 +130,84 @@ describe('dayItems with meetings', () => {
       { ...meeting('tomorrow', [9, 0], [10, 0]), start: atMin(4, 9), end: atMin(4, 10) },
     ])
     expect(items).toEqual([])
+  })
+})
+
+describe('dayItems on another day of the week', () => {
+  const jobs = [
+    job('brief', { lastRun: run({ scheduledTime: at(2, 9) }), nextRuns: [at(4, 9)] }),
+    job('broken', { lastRun: run({ id: 'r2', outcome: 'Failed', startTime: at(2, 8) }) }),
+    job('sync', { nextRuns: [at(3, 15), at(4, 15)] }),
+  ]
+
+  it('lists the day before: its latest runs and its meetings, all over', () => {
+    const items = dayItems(jobs, now, [{ ...meeting('retro', [0, 0], [0, 0]), start: atMin(2, 14), end: atMin(2, 15) }], new Date(2026, 11, 2))
+    expect(items.map((i) => [i.kind === 'meeting' ? i.event.id : i.job.name, i.status])).toEqual([
+      ['broken', 'failed'],
+      ['brief', 'done'],
+      ['retro', 'done'],
+    ])
+  })
+
+  it('lists the day after: its runs to come and its meetings, none of them Next', () => {
+    const items = dayItems(jobs, now, [{ ...meeting('plan', [0, 0], [0, 0]), start: atMin(4, 10), end: atMin(4, 11) }], new Date(2026, 11, 4))
+    expect(items.map((i) => [i.kind === 'meeting' ? i.event.id : i.job.name, i.status])).toEqual([
+      ['brief', 'later'],
+      ['plan', 'later'],
+      ['sync', 'later'],
+    ])
+    expect(firstSelected(items)?.key).toBe('meeting:plan')
+  })
+})
+
+describe('dayItems on another day, from the runs of that day', () => {
+  const hourly = job('hourly', { schedule: { cron: '0 * * * *', timeZone: 'UTC', concurrency: 'Forbid', paused: false }, nextRuns: [at(3, 11), at(3, 12), at(3, 13)] })
+  const ranges = (over: Partial<JobRuns>): JobRuns[] => [{ job: 'hourly', runs: [], scheduled: [], moreScheduled: false, ...over }]
+
+  it('shows a job that runs often once on a day to come: at its first time that day', () => {
+    const scheduled = [at(4, 0), at(4, 1), at(4, 2)]
+    const items = dayItems([hourly], now, [], new Date(2026, 11, 4), ranges({ scheduled }))
+    expect(items.map((i) => [i.key, i.status, i.at.getHours()])).toEqual([['hourly:next', 'later', 0]])
+  })
+
+  it('shows a job once on a day gone by: its last run that day, as it went', () => {
+    const runs = [run({ id: 'r9', outcome: 'Failed', scheduledTime: at(2, 22) }), run({ id: 'r8', scheduledTime: at(2, 21) })]
+    const items = dayItems([hourly], now, [], new Date(2026, 11, 2), ranges({ runs }))
+    expect(items.map((i) => [i.key, i.status, i.at.getHours()])).toEqual([['hourly:r9', 'failed', 22]])
+  })
+
+  it('leaves out a job the range does not list', () => {
+    expect(dayItems([hourly, job('gone')], now, [], new Date(2026, 11, 4), ranges({ scheduled: [at(4, 9)] })).map((i) => i.key)).toEqual(['hourly:next'])
+  })
+})
+
+describe('olderRunsGone', () => {
+  it('is true when a job no longer keeps runs from the start of the day', () => {
+    const day = new Date(2026, 11, 1)
+    const r = (runsFrom?: string): JobRuns => ({ job: 'j', runs: [], scheduled: [], moreScheduled: false, runsFrom })
+    expect(olderRunsGone([r(), r(at(1, 6))], day)).toBe(true)
+    expect(olderRunsGone([r(), r(new Date(2026, 10, 30, 6).toISOString())], day)).toBe(false)
+    expect(olderRunsGone([], day)).toBe(false)
+  })
+})
+
+describe('the day shown', () => {
+  it('is a day of this week by its date, else today', () => {
+    expect(dayKey(new Date(2026, 11, 1, 18))).toBe('2026-12-01')
+    expect(pickDay('2026-12-01', now)).toEqual(new Date(2026, 11, 1))
+    expect(pickDay('2026-12-03', now)).toEqual(new Date(2026, 11, 3))
+    // Next week, a weekend day on a weekday, and words are today.
+    for (const p of ['2026-12-07', '2026-12-05', 'monday', '', null]) expect(pickDay(p, now)).toEqual(new Date(2026, 11, 3))
+  })
+
+  it('is named Today, Yesterday, Tomorrow, or by its weekday', () => {
+    const name = (d: number) => [dayName(new Date(2026, 11, d), now), dayWords(new Date(2026, 11, d), now)]
+    expect(name(3)).toEqual(['Today', 'today'])
+    expect(name(2)).toEqual(['Yesterday', 'yesterday'])
+    expect(name(4)).toEqual(['Tomorrow', 'tomorrow'])
+    const monday = new Date(2026, 10, 30)
+    const long = monday.toLocaleDateString(undefined, { weekday: 'long' })
+    expect([dayName(monday, now), dayWords(monday, now)]).toEqual([long, `on ${long}`])
   })
 })
 

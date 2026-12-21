@@ -145,7 +145,7 @@ function Composer({ controls, focus, uploads, onSend, onCommand, commandNote, on
         )}
         <PromptInputTextarea
           {...slash.inputProps}
-          aria-label="Message pi"
+          aria-label="Message the chat"
           placeholder="Ask or build anything, or type / for commands"
           // Load the conversation's code now, so the move to it does not wait on a download.
           onFocus={() => {
@@ -349,8 +349,8 @@ export function ChatHome() {
         )}
         <div className="chat-dock">
           {noModel ? (
-            <Banner tone="info" title="Pi needs a model before it can chat.">
-              Add your own model key in <Link to="/settings/agent">Settings</Link>, or ask an admin to set one for everyone.
+            <Banner tone="info" title="The chat needs a model before it can answer.">
+              Add your own model key in <Link to="/settings/model">Settings</Link>, or ask an admin to set one for everyone.
             </Banner>
           ) : (
             <>

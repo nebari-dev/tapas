@@ -146,21 +146,26 @@ export function useShowHidden(): [boolean, (show: boolean) => void] {
   ]
 }
 
-/** The search box and the hidden-files switch every tree of the home is worked with. */
-export function TreeTools({ query, onQuery, showHidden, onShowHidden, searchRef }: {
+/** The search box and the hidden-files switch every tree of the home is worked with; searchLast puts the search after the switch, at the end of a page's bar. */
+export function TreeTools({ query, onQuery, showHidden, onShowHidden, searchRef, searchLast }: {
   query: string
   onQuery: (q: string) => void
   showHidden: boolean
   onShowHidden: (show: boolean) => void
   searchRef?: React.Ref<HTMLInputElement>
+  searchLast?: boolean
 }) {
+  const search = (
+    <label className="tree-search">
+      <Search size="1em" aria-hidden="true" />
+      <input ref={searchRef} type="search" aria-label="Search by name" placeholder="Search by name" value={query} onChange={(e) => onQuery(e.target.value)} />
+    </label>
+  )
   return (
     <>
-      <label className="tree-search">
-        <Search size="1em" aria-hidden="true" />
-        <input ref={searchRef} type="search" aria-label="Search by name" placeholder="Search by name" value={query} onChange={(e) => onQuery(e.target.value)} />
-      </label>
+      {!searchLast && search}
       <Switch label="Show hidden files and folders" checked={showHidden} onChange={onShowHidden} />
+      {searchLast && search}
     </>
   )
 }
@@ -262,7 +267,7 @@ function FolderRows({ dir, level }: { dir: string; level: number }) {
         tone="err"
         title={problemText(err)}
         actions={
-          <Button size="sm" onClick={() => void q.refetch()}>
+          <Button onClick={() => void q.refetch()}>
             Retry
           </Button>
         }

@@ -130,7 +130,7 @@ export function PreviewSettings({
         )}
         {webhook.error !== undefined && <span className="errmsg">{problemText(webhook.error)}</span>}
         <div>
-          <Button size="sm" disabled={webhook.pending} onClick={webhook.make}>
+          <Button disabled={webhook.pending} onClick={webhook.make}>
             {configured || shown ? 'Replace webhook address and secret' : 'Set up webhook'}
           </Button>
         </div>

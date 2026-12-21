@@ -8,6 +8,10 @@ import (
 	"unicode"
 )
 
+// LiveBranch is the branch of the repository Tapas keeps for an app
+// (Source.Managed) that the live app runs from.
+const LiveBranch = "live"
+
 // Limits of a Source, and the sizes a preview sync result is held to.
 const (
 	MaxSourceURLLength = 2048
@@ -27,6 +31,12 @@ const (
 // Source is the Git repository an app runs from. The app's File is then
 // relative to <clone>/<Path>.
 type Source struct {
+	// Managed is code Tapas keeps itself, in a repository of its own for
+	// the app: no address, token or branch is given for it, nobody but
+	// Tapas reaches it, and only such an app can be shared for editing.
+	// URL and Previews are then empty, and Ref too but on a draft's
+	// preview, where it is the draft's commit.
+	Managed bool `json:"managed,omitempty"`
 	// URL is an https address with a host and no credentials, query or fragment.
 	URL string `json:"url"`
 	// Ref is a branch, tag or commit; empty means the repository's default branch.
@@ -96,6 +106,19 @@ func (s PreviewSync) Bounded() PreviewSync {
 }
 
 func (s *Source) validate(v *validator, field string) {
+	if s.Managed {
+		// Ref is set only on a draft's preview: the draft's commit.
+		if s.URL != "" || s.Previews != nil || s.Fork {
+			v.add(field, "code Tapas keeps has no url or previews")
+		}
+		if s.Ref != "" {
+			if err := CheckGitRef(s.Ref); err != nil {
+				v.add(field+".ref", err.Error())
+			}
+		}
+		validateRelative(v, field+".path", s.Path, MaxSourcePathLen)
+		return
+	}
 	urlOK := s.validateURL(v, field+".url")
 	v.maxLen(field+".ref", s.Ref, MaxSourceRefLength)
 	if s.Ref != "" {

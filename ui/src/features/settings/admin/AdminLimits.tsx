@@ -5,6 +5,7 @@ import { Banner } from '../../../components/Banner'
 import { Button } from '../../../components/Button'
 import { Card } from '../../../components/Card'
 import { Confirm } from '../../../components/Confirm'
+import { useDialogMotion } from '../../../components/useDialogMotion'
 import { ApiError, problemText } from '../../../lib/http'
 import { isAmount, limitWords, type LimitValue } from '../../ai/limits'
 import { SettingsPage } from '../SettingsPage'
@@ -102,6 +103,7 @@ function RemoveLimit({ target, title, body, onClose, ...shared }: { target: Limi
 /** The form that sets the default limit, over the page. */
 function DefaultDialog({ entry, onClose, ...shared }: { entry: { limit: LimitValue } | null | undefined; onClose: () => void } & Shared) {
   const id = useId()
+  const { root, close } = useDialogMotion(onClose)
   const c = useChange(shared)
   const [amount, setAmount] = useState(entry?.limit ?? '')
   const limit = limitOf(amount)
@@ -114,14 +116,14 @@ function DefaultDialog({ entry, onClose, ...shared }: { entry: { limit: LimitVal
         // A refusal of the admin closes the form too: the screen is read-only from then on.
         onError: (err) => {
           c.onError(err)
-          if (refusal(err)) onClose()
+          if (refusal(err)) close()
         },
-        onSuccess: onClose,
+        onSuccess: () => close(),
       },
     )
   }
   return (
-    <Dialog open onOpenChange={(open) => !open && onClose()}>
+    <Dialog {...root} onOpenChange={(open) => !open && close()}>
       <DialogContent className="sm:max-w-md">
         <DialogTitle>{entry ? 'Change the default limit' : 'Set a default limit'}</DialogTitle>
         <DialogDescription className="sr-only">{DEFAULT_WHO}</DialogDescription>
@@ -129,7 +131,7 @@ function DefaultDialog({ entry, onClose, ...shared }: { entry: { limit: LimitVal
           <Amount id={id} value={amount} onChange={setAmount} disabled={c.busy} />
           {c.error && <span className="errmsg">{c.error}</span>}
           <div className="row tok-form-act">
-            <Button type="button" variant="ghost" onClick={onClose}>
+            <Button type="button" variant="ghost" onClick={() => close()}>
               Cancel
             </Button>
             <Button type="submit" variant="primary" disabled={c.busy || limit === undefined}>
@@ -228,6 +230,7 @@ const WORDS = {
 function LimitDialog({ kind, row, onClose, ...shared }: { kind: 'group' | 'person'; row: Row | undefined; onClose: () => void } & Shared) {
   const w = WORDS[kind]
   const ids = { id: useId(), name: useId(), amount: useId(), idHint: useId() }
+  const { root, close } = useDialogMotion(onClose)
   const c = useChange(shared)
   const [key, setKey] = useState(row?.id ?? '')
   const [name, setName] = useState(row?.name ?? '')
@@ -246,14 +249,14 @@ function LimitDialog({ kind, row, onClose, ...shared }: { kind: 'group' | 'perso
         // A refusal of the admin closes the form too: the screen is read-only from then on.
         onError: (err) => {
           c.onError(err)
-          if (refusal(err)) onClose()
+          if (refusal(err)) close()
         },
-        onSuccess: onClose,
+        onSuccess: () => close(),
       },
     )
   }
   return (
-    <Dialog open onOpenChange={(open) => !open && onClose()}>
+    <Dialog {...root} onOpenChange={(open) => !open && close()}>
       <DialogContent className="sm:max-w-md" initialFocus={row ? () => amountBox.current?.querySelector('input') ?? null : undefined}>
         <DialogTitle>{row ? `Change the limit of ${row.name || row.id}` : w.add}</DialogTitle>
         <DialogDescription className="sr-only">{AMOUNT_HINT}</DialogDescription>
@@ -288,7 +291,7 @@ function LimitDialog({ kind, row, onClose, ...shared }: { kind: 'group' | 'perso
           </div>
           {c.error && <span className="errmsg">{c.error}</span>}
           <div className="row tok-form-act">
-            <Button type="button" variant="ghost" onClick={onClose}>
+            <Button type="button" variant="ghost" onClick={() => close()}>
               Cancel
             </Button>
             <Button type="submit" variant="primary" disabled={c.busy || limit === undefined || !key.trim()}>
@@ -363,7 +366,7 @@ const INTRO =
   "The most each person may spend on AI in a calendar month (UTC), in US dollars, counted across chat, coding agents, jobs and their own keys. A personal limit comes first, then the highest limit among the person's groups, then the default. The model gateway keeps the limits and enforces them."
 
 /**
- * Settings > AI, Limits (platform admins, in person mode): how much each person
+ * Admin, Limits (platform admins, in person mode): how much each person
  * may spend on AI in a calendar month. The limits live in the model gateway
  * (llm-serving), and every change is made there with the admin's own rights:
  * an admin the gateway refuses sees the screen read-only, with its reason.
@@ -377,7 +380,7 @@ export function AdminLimits() {
   if (!admin || !personMode) return null
   const denied = refusal(q.error) ?? refused
   const page = (children: ReactNode) => (
-    <SettingsPage label="Limits" title="Limits" part="limits" intro={INTRO}>
+    <SettingsPage label="Limits" intro={INTRO}>
       {children}
     </SettingsPage>
   )
