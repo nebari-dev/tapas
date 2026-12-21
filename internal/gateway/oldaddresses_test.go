@@ -1,14 +1,14 @@
 package gateway_test
 
 import (
-	"context"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/nebari-dev/javo/internal/config"
 	"github.com/nebari-dev/javo/internal/gateway/apitest"
-	"github.com/nebari-dev/javo/internal/gateway/gatewaytest"
+	"github.com/nebari-dev/javo/internal/naming"
 )
 
 // A platform that served apps by path (/u/<owner>/<name>/ on the apps host,
@@ -16,22 +16,32 @@ import (
 // urls.appsHost, here the same name as the new apps domain.
 var movedURLs = config.URLs{Mode: "subdomain", UIHost: uiHost, AppsHost: appsHost, AppsDomain: appsHost, Scheme: "https"}
 
-// Old path addresses of an app answer a permanent redirect to its new
-// address, built from the config alone; anything that is not an app Tapas
-// still has gets the not-found answer it got before, never a redirect.
+// oldGet asks f's gateway for path on host, as a browser would.
+func oldGet(f *appsFixture, host, path string, header http.Header) *httptest.ResponseRecorder {
+	r := httptest.NewRequest(http.MethodGet, "http://x"+path, nil)
+	r.Host = host
+	for k, v := range header {
+		r.Header[k] = v
+	}
+	w := httptest.NewRecorder()
+	f.srv.ServeHTTP(w, r)
+	return w
+}
+
+// Every well-formed old path address answers a permanent redirect to the
+// subdomain address built from its owner and app name alone, whether or not
+// the app exists, so the old address tells nobody which apps exist. The new
+// address is built from the config, never from the request's headers.
 func TestOldPathAddressRedirectsToSubdomain(t *testing.T) {
 	alice := apitest.AliceID
-	f := newApps(t, movedURLs, "", salesApp(nil), gatewaytest.Workspace("forecast-v2", alice, "Forecast"), gatewaytest.Workspace("old-report", alice, "Old report"))
-	gone := f.getWorkspaceIn(alice, "old-report")
-	if err := f.db.Apps().MarkDeleted(context.Background(), gatewaytest.Actor, gone.ID); err != nil {
-		t.Fatal(err)
-	}
+	f := newApps(t, movedURLs, "", salesApp(nil))
 	app := "https://" + sales + "." + appsHost
+	missing := "https://" + naming.ObjectName(alice, "no-such-app") + "." + appsHost
 
 	cases := []struct {
 		name, host, path string
 		header           http.Header
-		want             string // the Location; empty means no redirect and the not-found answer
+		want             string
 	}{
 		{name: "app root", host: appsHost, path: "/u/" + alice + "/sales-app/", want: app + "/"},
 		{name: "no trailing slash", host: appsHost, path: "/u/" + alice + "/sales-app", want: app + "/"},
@@ -45,36 +55,70 @@ func TestOldPathAddressRedirectsToSubdomain(t *testing.T) {
 		{name: "host name in another case", host: "APPS.Example.com", path: "/u/" + alice + "/sales-app/", want: app + "/"},
 		{name: "forwarded host is not used", host: appsHost, path: "/u/" + alice + "/sales-app/",
 			header: http.Header{"X-Forwarded-Host": {"evil.example.net"}, "X-Forwarded-Proto": {"http"}}, want: app + "/"},
-
-		{name: "host that never served apps", host: "evil.example.net", path: "/u/" + alice + "/sales-app/"},
-		{name: "host ending in the apps host", host: "evil" + appsHost, path: "/u/" + alice + "/sales-app/"},
-		{name: "unknown owner", host: appsHost, path: "/u/nobody-00000000/sales-app/"},
-		{name: "unknown app", host: appsHost, path: "/u/" + alice + "/no-such-app/"},
-		{name: "renamed app's old name", host: uiHost, path: "/u/" + alice + "/forecast/"},
-		{name: "deleted app", host: appsHost, path: "/u/" + alice + "/old-report/"},
-		{name: "owner without an app", host: appsHost, path: "/u/" + alice + "/"},
-		{name: "empty owner", host: appsHost, path: "/u//sales-app/"},
+		{name: "app that does not exist", host: appsHost, path: "/u/" + alice + "/no-such-app/x?y=1", want: missing + "/x?y=1"},
+		{name: "owner that does not exist", host: appsHost, path: "/u/bob-00000000/sales-app/",
+			want: "https://" + naming.ObjectName("bob-00000000", "sales-app") + "." + appsHost + "/"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			r := httptest.NewRequest(http.MethodGet, "http://x"+tc.path, nil)
-			r.Host = tc.host
-			for k, v := range tc.header {
-				r.Header[k] = v
-			}
-			w := httptest.NewRecorder()
-			f.srv.ServeHTTP(w, r)
-			loc := w.Header().Get("Location")
-			if tc.want == "" {
-				if w.Code != http.StatusNotFound || loc != "" {
-					t.Fatalf("got %d to %q, want the not-found answer", w.Code, loc)
-				}
-				return
-			}
-			if w.Code != http.StatusPermanentRedirect || loc != tc.want {
+			w := oldGet(f, tc.host, tc.path, tc.header)
+			if loc := w.Header().Get("Location"); w.Code != http.StatusPermanentRedirect || loc != tc.want {
 				t.Fatalf("got %d to %q, want %d to %q", w.Code, loc, http.StatusPermanentRedirect, tc.want)
 			}
 		})
+	}
+}
+
+// Only a well-formed old address on a host that served apps is redirected.
+// An owner or app segment that cannot be part of an app's DNS label, and any
+// other host, get the usual not-found answer.
+func TestMalformedOldPathAddressIsNotFound(t *testing.T) {
+	alice := apitest.AliceID
+	f := newApps(t, movedURLs, "", salesApp(nil))
+	cases := map[string]struct{ host, path string }{
+		"host that never served apps":  {"evil.example.net", "/u/" + alice + "/sales-app/"},
+		"host ending in the apps host": {"evil" + appsHost, "/u/" + alice + "/sales-app/"},
+		"owner without an app":         {appsHost, "/u/" + alice + "/"},
+		"owner alone":                  {appsHost, "/u/" + alice},
+		"empty owner":                  {appsHost, "/u//sales-app/"},
+		"dot in the owner":             {appsHost, "/u/evil.example.net/sales-app/"},
+		"encoded dot in the app":       {appsHost, "/u/" + alice + "/evil%2Eexample.net/"},
+		"encoded slash in the app":     {appsHost, "/u/" + alice + "/a%2Fb/"},
+		"upper case":                   {appsHost, "/u/" + alice + "/Sales-App/"},
+		"leading hyphen":               {appsHost, "/u/" + alice + "/-sales/"},
+		"app name too long":            {appsHost, "/u/" + alice + "/" + strings.Repeat("a", 64) + "/"},
+		"port in the app":              {appsHost, "/u/" + alice + "/sales:443/"},
+		"space":                        {appsHost, "/u/" + alice + "/sales%20app/"},
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			w := oldGet(f, tc.host, tc.path, nil)
+			if loc := w.Header().Get("Location"); w.Code != http.StatusNotFound || loc != "" {
+				t.Fatalf("got %d to %q, want the not-found answer", w.Code, loc)
+			}
+		})
+	}
+}
+
+// Someone trying old addresses learns nothing about which apps exist: an
+// app that exists and one that does not give the same kind of answer from
+// the old address, and again at the new one, as a direct visit would.
+func TestOldAddressOfMissingAppAnswersLikeAnExistingOne(t *testing.T) {
+	alice := apitest.AliceID
+	f := newApps(t, movedURLs, "", salesApp(nil))
+	follow := func(path string) (int, int) {
+		old := oldGet(f, appsHost, path, nil)
+		loc := old.Header().Get("Location")
+		w := f.serve(f.srv, http.MethodGet, loc)
+		if strings.Contains(w.Body.String(), "hello app") {
+			t.Fatalf("%s: the app answered an anonymous visitor", path)
+		}
+		return old.Code, w.Code
+	}
+	existsOld, existsNew := follow("/u/" + alice + "/sales-app/")
+	missingOld, missingNew := follow("/u/" + alice + "/no-such-app/")
+	if existsOld != missingOld || existsNew != missingNew {
+		t.Fatalf("existing app: %d then %d; missing app: %d then %d; want the same", existsOld, existsNew, missingOld, missingNew)
 	}
 }
 

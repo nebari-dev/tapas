@@ -590,7 +590,7 @@ func NewServer(cfg Config) *Server {
 		bodies.ServeHTTP(w, r)
 	})
 	srv := &Server{API: api, mux: mux, handler: handler, exp: cfg.Exposure, uiHost: cfg.URLs.UIHost, internalHost: cfg.InternalHost, https: cfg.URLs.URLScheme() == "https", ui: ui, refreshes: refreshes,
-		old: newOldAppAddresses(cfg.URLs, cfg.Store, cfg.Exposure)}
+		old: newOldAppAddresses(cfg.URLs, cfg.Exposure)}
 	return srv
 }
 

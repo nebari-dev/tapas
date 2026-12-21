@@ -30,12 +30,12 @@ Every app's address changes: `https://apps.example.com/u/alice/sales/` becomes `
 
 | Old address | Answer |
 |---|---|
-| `/u/<owner>/<app>/<rest>?<query>` of an app that exists, on the UI host or on `appsHost` | `308` to `https://<owner>-<app>.<appsDomain>/<rest>?<query>`: the rest of the path (as it was encoded) and the query are kept |
+| `/u/<owner>/<app>/<rest>?<query>` on the UI host or on `appsHost` | `308` to `https://<owner>-<app>.<appsDomain>/<rest>?<query>`: the rest of the path (as it was encoded) and the query are kept |
 | `/u/<owner>/<app>` (no trailing slash) | `308` to the app's root, `https://<owner>-<app>.<appsDomain>/` |
-| an owner or app that does not exist, a deleted app, or an app's old name after it was replaced by another | the usual not-found answer, no redirect |
+| an owner or app segment that cannot be part of a DNS name (a dot, a slash, upper case, a space, more than 63 characters), or `/u/<owner>/` alone | the usual not-found answer, no redirect |
 | any other host | no redirect |
 
-The new address is built from the config and the app alone, never from the request's `Host` or `X-Forwarded-*` headers, so a redirect always leads to one of the install's own apps. It works the same for apps that were on the UI host (no `appsHost`) and on an apps host. The redirect does not check who asks: anyone who tries an old address learns whether an app of that name exists, though not what is in it. The app's new address then asks them to sign in, as usual.
+The new address is built from the old path alone, the same way every app's address is built from its owner and name, with the host from `appsDomain`; it never uses the request's `Host` or `X-Forwarded-*` headers, so a redirect always stays on the install's own apps domain. It works the same for apps that were on the UI host (no `appsHost`) and on an apps host. Tapas does not look the app up first: an old address of an app that does not exist, was deleted or was renamed is redirected too, and its new address answers as a direct visit would (sign in, then not found). So an old address tells nobody which apps exist.
 
 To switch, keep the old `appsHost` and add `appsDomain`. Old addresses are only redirected on the UI host and on `appsHost`, so removing `appsHost` breaks old links on it. `appsHost` may be the same name as `appsDomain`:
 
