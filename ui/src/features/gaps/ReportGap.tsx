@@ -11,6 +11,7 @@ import { FIELDS, kindOf, type Kind } from './copy'
 import { uploadGapFile, useGapStatus, useSendGapReport } from './queries'
 
 const OFF = 'Reporting a gap is off on this platform.'
+const TURN_ON = 'A platform admin turns it on with the chart value gapReports.enabled.'
 
 function FieldError({ id, msg }: { id: string; msg?: string }) {
   return msg ? (
@@ -110,16 +111,20 @@ export function ReportGap() {
     <>
       <div className="section-head page-head">
         <h1 className="flush">Report a gap</h1>
-        <div className="right">
-          <Link to="/reports" className="btn">
-            Your reports
-          </Link>
-        </div>
+        {status.data?.enabled && (
+          <div className="right">
+            <Link to="/reports" className="btn">
+              Your reports
+            </Link>
+          </div>
+        )}
       </div>
       <p className="sub">Tell the team about something that went wrong, or ask for something you need.</p>
       {status.data?.enabled === false && (
         <div className="section">
-          <Banner tone="info" title={OFF} />
+          <Banner tone="info" title={OFF}>
+            {TURN_ON}
+          </Banner>
         </div>
       )}
       {status.data?.enabled && (

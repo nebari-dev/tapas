@@ -30,3 +30,9 @@ SELECT * FROM gap_report_files WHERE report_id = $1 AND id = $2;
 
 -- name: CountFreshWaitingGapFiles :one
 SELECT count(*) FROM gap_report_files WHERE owner = $1 AND report_id IS NULL AND created_at >= $2;
+
+-- name: DeleteWaitingGapFiles :exec
+DELETE FROM gap_report_files WHERE owner = $1 AND report_id IS NULL;
+
+-- name: DeleteGapReportsByReporter :execrows
+DELETE FROM gap_reports WHERE reporter = $1;
