@@ -227,7 +227,7 @@ func gapSyncer(common *commonFlags, platform config.Platform, db *store.Store) *
 	if !g.Enabled || g.GitHub.Repository == "" {
 		return nil
 	}
-	return gapsync.New(gapsync.Config{Store: db, GitHub: g.GitHub, PublicURL: publicURL(platform.URLs, common.publicHost)})
+	return gapsync.New(gapsync.Config{Store: db, GitHub: g.GitHub, PublicURL: publicURL(platform.URLs, common.publicHost), BrandName: platform.Branding.Name})
 }
 
 // publicURL is the address people reach the UI and its API at: urls.uiHost,

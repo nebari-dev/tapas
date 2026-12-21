@@ -48,6 +48,9 @@ ORDER BY created_at, id LIMIT $4;
 -- name: SetGapReportIssue :execrows
 UPDATE gap_reports SET issue_number = $1, issue_url = $2, issue_error = '' WHERE id = $3 AND issue_number = 0;
 
+-- name: SetGapReportIssueTrying :exec
+UPDATE gap_reports SET issue_tried_at = $1 WHERE id = $2 AND issue_number = 0;
+
 -- name: SetGapReportIssueError :exec
 UPDATE gap_reports SET issue_error = $1, issue_tried_at = $2 WHERE id = $3;
 

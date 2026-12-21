@@ -28,6 +28,8 @@ type GapReport struct {
 	IssueNumber int64
 	IssueURL    string
 	IssueError  string
+	// IssueTriedAt is when filing it was last tried; zero when never.
+	IssueTriedAt time.Time
 }
 
 // gapReportKind names a report in the audit log.
@@ -149,8 +151,16 @@ func gapReportOf(r sqlcgen.GapReport) (GapReport, error) {
 	}
 	return GapReport{
 		ID: r.ID, Reporter: r.Reporter, Kind: r.Kind, Title: r.Title, Details: details, CreatedAt: r.CreatedAt.Time(),
-		Repository: r.IssueRepository, IssueNumber: r.IssueNumber, IssueURL: r.IssueUrl, IssueError: r.IssueError,
+		Repository: r.IssueRepository, IssueNumber: r.IssueNumber, IssueURL: r.IssueUrl, IssueError: r.IssueError, IssueTriedAt: triedAt(r.IssueTriedAt),
 	}, nil
+}
+
+// triedAt is t as a time, zero when NULL.
+func triedAt(t dbtime.NullTime) time.Time {
+	if !t.Valid {
+		return time.Time{}
+	}
+	return t.Time.Time()
 }
 
 // ToFile lists at most limit reports for repository created at or after
@@ -187,6 +197,14 @@ func (g *GapReports) Issued(ctx context.Context, id string, number int64, url st
 			return ErrConflict
 		}
 		return nil
+	})
+}
+
+// IssueTrying records that filing report id is tried at at, before
+// GitHub is called, so a try whose outcome is lost is known. Not audited.
+func (g *GapReports) IssueTrying(ctx context.Context, id string, at time.Time) error {
+	return g.s.inTx(ctx, func(q *sqlcgen.Queries) error {
+		return q.SetGapReportIssueTrying(ctx, sqlcgen.SetGapReportIssueTryingParams{IssueTriedAt: nullTime(at), ID: id})
 	})
 }
 

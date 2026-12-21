@@ -39,6 +39,9 @@ const (
 	requestTimeout = 30 * time.Second
 	// maxError is the most of a failure's text kept on the report.
 	maxError = 500
+	// maxPages is the most pages of 100 issues read looking for one a lost
+	// answer filed.
+	maxPages = 10
 )
 
 // Config wires the syncer.
@@ -48,6 +51,9 @@ type Config struct {
 	GitHub config.GapGitHubCfg
 	// PublicURL is where people reach Tapas, for the links in an issue.
 	PublicURL string
+	// BrandName is branding.name, which names the platform in an issue;
+	// empty is config.DefaultBrandName. Only the part before " | " is used.
+	BrandName string
 	// Interval is how often to look; zero is DefaultInterval.
 	Interval time.Duration
 	// Now is the clock; nil is time.Now.
@@ -105,17 +111,37 @@ func (s *Syncer) Sync(ctx context.Context) error {
 	}
 	owner, repo, _ := strings.Cut(g.Repository, "/")
 	for _, r := range reports {
-		body, err := s.body(ctx, r)
-		if err != nil {
-			return err
+		// A report tried before may have been filed with GitHub's answer
+		// lost: look for its marker before filing it again.
+		var issue *github.Issue
+		if !r.IssueTriedAt.IsZero() {
+			issue, err = s.filed(ctx, client, owner, repo, r)
+			if err != nil {
+				log.FromContext(ctx).Error(err, "looking for a gap report's issue", "report", r.ID)
+				if err := s.cfg.Store.GapReports().IssueFailed(ctx, r.ID, capped(err.Error()), now); err != nil {
+					return err
+				}
+				continue
+			}
 		}
-		issue, _, err := client.Issues.Create(ctx, owner, repo, github.CreateIssueRequest{Title: defused(r.Title), Body: github.Ptr(body), Labels: g.Labels})
-		if err != nil {
-			log.FromContext(ctx).Error(err, "filing a gap report", "report", r.ID)
-			if err := s.cfg.Store.GapReports().IssueFailed(ctx, r.ID, capped(err.Error()), now); err != nil {
+		if issue == nil {
+			body, err := s.body(ctx, r)
+			if err != nil {
 				return err
 			}
-			continue
+			// Marked tried before GitHub is called, so a pass that files
+			// it and then cannot record the issue looks for it next time.
+			if err := s.cfg.Store.GapReports().IssueTrying(ctx, r.ID, now); err != nil {
+				return err
+			}
+			issue, _, err = client.Issues.Create(ctx, owner, repo, github.CreateIssueRequest{Title: defused(r.Title), Body: github.Ptr(body), Labels: g.Labels})
+			if err != nil {
+				log.FromContext(ctx).Error(err, "filing a gap report", "report", r.ID)
+				if err := s.cfg.Store.GapReports().IssueFailed(ctx, r.ID, capped(err.Error()), now); err != nil {
+					return err
+				}
+				continue
+			}
 		}
 		// The UI links the address: keep only an https one.
 		addr := issue.GetHTMLURL()
@@ -127,6 +153,47 @@ func (s *Syncer) Sync(ctx context.Context) error {
 		}
 	}
 	return nil
+}
+
+// marker is the hidden line at the end of a report's issue that names
+// the report, so a later try finds the issue it filed.
+func marker(id string) string { return "<!-- report-a-gap:" + id + " -->" }
+
+// filed is the issue of the repository whose body holds r's marker, from
+// those updated since r was created (pull requests aside); nil when there
+// is none. It reads at most maxPages pages of 100.
+func (s *Syncer) filed(ctx context.Context, client *github.Client, owner, repo string, r store.GapReport) (*github.Issue, error) {
+	opts := &github.IssueListByRepoOptions{State: "all", Sort: "created", Direction: "asc", Since: r.CreatedAt.Add(-time.Minute), ListOptions: github.ListOptions{PerPage: 100}}
+	mark := marker(r.ID)
+	for range maxPages {
+		got, resp, err := client.Issues.ListByRepo(ctx, owner, repo, opts)
+		if err != nil {
+			return nil, fmt.Errorf("looking for the issue of report %s: %w", r.ID, err)
+		}
+		for _, is := range got {
+			if !is.IsPullRequest() && strings.Contains(is.GetBody(), mark) {
+				return is, nil
+			}
+		}
+		if resp.NextPage == 0 {
+			break
+		}
+		opts.ListOptions.Page = resp.NextPage
+	}
+	return nil, nil
+}
+
+// brand is the platform's name in an issue: branding.name's part before
+// " | ", as the UI's sidebar shows it.
+func (s *Syncer) brand() string {
+	name := s.cfg.BrandName
+	if name == "" {
+		name = config.DefaultBrandName
+	}
+	if short, _, _ := strings.Cut(name, " | "); strings.TrimSpace(short) != "" {
+		return strings.TrimSpace(short)
+	}
+	return name
 }
 
 // client is a GitHub client with the token read from its file now, so a
@@ -175,7 +242,7 @@ func (s *Syncer) body(ctx context.Context, r store.GapReport) (string, error) {
 		}
 	}
 	link := strings.TrimSuffix(s.cfg.PublicURL, "/") + "/reports/" + r.ID
-	b.WriteString("\n### In Tapas\n\n")
+	fmt.Fprintf(&b, "\n### In %s\n\n", s.brand())
 	fmt.Fprintf(&b, "- [The report](%s)", link)
 	if n := len(files); n > 0 {
 		fmt.Fprintf(&b, ", with %d %s", n, plural(n, "screenshot", "screenshots"))
@@ -187,6 +254,7 @@ func (s *Syncer) body(ctx context.Context, r store.GapReport) (string, error) {
 		fmt.Fprintf(&b, "- [Chat %d](%s/chats/%s), %d %s\n", i+1, link, c.ID, c.Count, plural(int(c.Count), "message", "messages"))
 	}
 	b.WriteString("\nThe report and what is attached open for the reporter, platform admins and the reviewers, signed in.\n")
+	b.WriteString("\n" + marker(r.ID) + "\n")
 	return b.String(), nil
 }
 

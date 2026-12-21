@@ -24,8 +24,10 @@ import (
 var ctx = context.Background()
 
 // fakeGitHub answers POST /repos/acme/feedback/issues and records each;
-// status, when set, is its answer instead. Anything else is ignored, so a
-// stray request (a port prober's GET /) is not counted.
+// status, when set, is its answer instead; with lose, it files the issue
+// and drops the connection before answering. GET of the same path lists
+// the issues filed, oldest first. Anything else is ignored, so a stray
+// request (a port prober's GET /) is not counted.
 type fakeGitHub struct {
 	srv *httptest.Server
 
@@ -33,6 +35,7 @@ type fakeGitHub struct {
 	issues []map[string]any
 	auth   []string
 	status int
+	lose   bool
 	// htmlURL, when set, is the issue address answered.
 	htmlURL string
 }
@@ -40,6 +43,19 @@ type fakeGitHub struct {
 func newFakeGitHub(t *testing.T) *fakeGitHub {
 	g := &fakeGitHub{}
 	g.srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodGet && r.URL.Path == "/repos/acme/feedback/issues" {
+			g.mu.Lock()
+			defer g.mu.Unlock()
+			out := []map[string]any{}
+			for i, in := range g.issues {
+				n := i + 41
+				out = append(out, map[string]any{"number": n, "title": in["title"], "body": in["body"], "state": "open",
+					"html_url": "https://github.example.com/acme/feedback/issues/" + strconv.Itoa(n),
+					"created_at": "2026-12-15T09:00:00Z", "updated_at": "2026-12-15T09:00:00Z"})
+			}
+			_ = json.NewEncoder(w).Encode(out)
+			return
+		}
 		if r.Method != http.MethodPost || r.URL.Path != "/repos/acme/feedback/issues" {
 			http.NotFound(w, r)
 			return
@@ -55,6 +71,14 @@ func newFakeGitHub(t *testing.T) *fakeGitHub {
 		_ = json.NewDecoder(r.Body).Decode(&in)
 		g.issues = append(g.issues, in)
 		g.auth = append(g.auth, r.Header.Get("Authorization"))
+		if g.lose {
+			// Filed, but the answer never arrives.
+			conn, _, err := w.(http.Hijacker).Hijack()
+			if err == nil {
+				conn.Close()
+			}
+			return
+		}
 		n := len(g.issues) + 40
 		addr := "https://github.example.com/acme/feedback/issues/" + strconv.Itoa(n)
 		if g.htmlURL != "" {
@@ -83,10 +107,7 @@ type fixture struct {
 func newFixture(t *testing.T) *fixture {
 	t.Helper()
 	f := &fixture{db: storetest.New(t), gh: newFakeGitHub(t), now: time.Date(2026, 12, 15, 9, 0, 0, 0, time.UTC)}
-	tok := filepath.Join(t.TempDir(), "github-token")
-	if err := os.WriteFile(tok, []byte("ghp-test-token\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	tok := f.tokenFile(t)
 	f.s = gapsync.New(gapsync.Config{
 		Store:     f.db,
 		GitHub:    config.GapGitHubCfg{Repository: "acme/feedback", APIURL: f.gh.srv.URL + "/", TokenFile: tok, Labels: []string{"from-tapas"}},
@@ -94,6 +115,16 @@ func newFixture(t *testing.T) *fixture {
 		Now:       func() time.Time { return f.now },
 	})
 	return f
+}
+
+// tokenFile is a GitHub token file for the fake.
+func (f *fixture) tokenFile(t *testing.T) string {
+	t.Helper()
+	tok := filepath.Join(t.TempDir(), "github-token")
+	if err := os.WriteFile(tok, []byte("ghp-test-token\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return tok
 }
 
 func (f *fixture) report(t *testing.T, id string, att store.GapAttachments) {
@@ -221,3 +252,55 @@ func TestSyncFilesOnlyInTheRepositoryTheFormNamed(t *testing.T) {
 		t.Fatalf("filed %d", n)
 	}
 }
+
+// GitHub filing the issue but its answer being lost (a dropped
+// connection, a timeout) does not file the report twice: the next try
+// finds the issue by the report's marker in its body and records it.
+func TestSyncDoesNotFileTwiceWhenGitHubsAnswerIsLost(t *testing.T) {
+	f := newFixture(t)
+	f.report(t, "r1", store.GapAttachments{})
+	f.gh.lose = true
+	if err := f.s.Sync(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if r, _ := f.db.GapReports().Get(ctx, "r1"); r.IssueNumber != 0 || r.IssueError == "" {
+		t.Fatalf("after the lost answer %+v", r)
+	}
+	f.gh.mu.Lock()
+	f.gh.lose = false
+	f.gh.mu.Unlock()
+	f.now = f.now.Add(10 * time.Minute)
+	if err := f.s.Sync(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if n := len(f.gh.filed()); n != 1 {
+		t.Fatalf("filed %d issues, want 1", n)
+	}
+	r, err := f.db.GapReports().Get(ctx, "r1")
+	if err != nil || r.IssueNumber != 41 || r.IssueURL != "https://github.example.com/acme/feedback/issues/41" || r.IssueError != "" {
+		t.Fatalf("report %+v, %v", r, err)
+	}
+}
+
+// The issue names the platform by its configured brand, never Tapas.
+func TestSyncNamesThePlatformByItsBrand(t *testing.T) {
+	for _, tt := range []struct{ brand, want string }{{"", "PowerShift"}, {"Acme Hub | Labs", "Acme Hub"}} {
+		f := newFixture(t)
+		f.s = gapsync.New(gapsync.Config{
+			Store:     f.db,
+			GitHub:    config.GapGitHubCfg{Repository: "acme/feedback", APIURL: f.gh.srv.URL + "/", TokenFile: f.tokenFile(t)},
+			PublicURL: "https://hub.example.com",
+			BrandName: tt.brand,
+			Now:       func() time.Time { return f.now },
+		})
+		f.report(t, "r1", store.GapAttachments{})
+		if err := f.s.Sync(ctx); err != nil {
+			t.Fatal(err)
+		}
+		body, _ := f.gh.filed()[0]["body"].(string)
+		if !strings.Contains(body, "### In "+tt.want+"\n") || strings.Contains(body, "Tapas") {
+			t.Errorf("brand %q: body does not name %q, or names Tapas:\n%s", tt.brand, tt.want, body)
+		}
+	}
+}
+

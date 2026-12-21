@@ -450,6 +450,20 @@ func (q *Queries) SetGapReportIssueError(ctx context.Context, arg SetGapReportIs
 	return err
 }
 
+const setGapReportIssueTrying = `-- name: SetGapReportIssueTrying :exec
+UPDATE gap_reports SET issue_tried_at = $1 WHERE id = $2 AND issue_number = 0
+`
+
+type SetGapReportIssueTryingParams struct {
+	IssueTriedAt dbtime.NullTime
+	ID           string
+}
+
+func (q *Queries) SetGapReportIssueTrying(ctx context.Context, arg SetGapReportIssueTryingParams) error {
+	_, err := q.db.ExecContext(ctx, setGapReportIssueTrying, arg.IssueTriedAt, arg.ID)
+	return err
+}
+
 const takeGapFile = `-- name: TakeGapFile :execrows
 UPDATE gap_report_files SET report_id = $1 WHERE id = $2 AND owner = $3 AND report_id IS NULL
 `
