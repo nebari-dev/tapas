@@ -287,12 +287,12 @@ func (p *proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	if app.Paused {
 		// Stopped by its owner: nothing listens, so do not wait to dial.
-		badGateway(w, t.Name)
+		p.badGateway(w, ownName(who, signedIn, app))
 		return
 	}
 	backend, err := p.cfg.Resolve(r.Context(), app, tpl)
 	if err != nil {
-		badGateway(w, t.Name)
+		p.badGateway(w, ownName(who, signedIn, app))
 		return
 	}
 	stripped := backend.StripPrefix && backend.Prefix != ""
@@ -350,7 +350,7 @@ func (p *proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			}
 			return nil
 		},
-		ErrorHandler: func(w http.ResponseWriter, _ *http.Request, _ error) { badGateway(w, t.Name) },
+		ErrorHandler: func(w http.ResponseWriter, _ *http.Request, _ error) { p.badGateway(w, ownName(who, signedIn, app)) },
 	}
 	aw := &activityWriter{ResponseWriter: w, activity: p.cfg.Activity, app: app.ID}
 	if tpl != nil && tpl.Spec.Activity == model.ActivityJupyter {
@@ -565,7 +565,7 @@ func (p *proxy) redirectToSignIn(w http.ResponseWriter, r *http.Request) {
 	nonce, err := newTicketNonce()
 	if err != nil {
 		slog.Error("ticket nonce", "err", err)
-		badGateway(w, t.Name)
+		p.badGateway(w, "")
 		return
 	}
 	c := p.nonceCookie(t)
@@ -808,10 +808,33 @@ func writePage(w http.ResponseWriter, status int, p page) {
 	_ = pageTmpl.Execute(w, p)
 }
 
-func badGateway(w http.ResponseWriter, workspace string) {
+// badGateway says the app is not answering. name is the app's name when the
+// person asking owns it: the link is then its page in the web UI. Anyone else
+// has no page for it and gets the list of their apps ("").
+func (p *proxy) badGateway(w http.ResponseWriter, name string) {
 	r, _ := reasons.Lookup(reasons.AppUnreachable)
-	writePage(w, http.StatusBadGateway, page{Title: r.Title, What: r.What, Todo: r.Todo,
-		Link: "/apps/" + url.PathEscape(workspace), LinkText: "View app status"})
+	pg := page{Title: r.Title, What: r.What, Todo: r.Todo, Link: p.uiLink("/apps"), LinkText: "See your apps"}
+	if name != "" {
+		pg.Link, pg.LinkText = p.uiLink("/apps/"+name), "View app status"
+	}
+	writePage(w, http.StatusBadGateway, pg)
+}
+
+// uiLink is the address of a page of the web UI. Where apps have their own
+// host a path alone would open on the app's host, so it names the UI's.
+func (p *proxy) uiLink(path string) string {
+	if p.cfg.Exposure.SeparateHost() && p.cfg.URLs.UIHost != "" {
+		return (&url.URL{Scheme: p.cfg.URLs.URLScheme(), Host: p.cfg.URLs.UIHost, Path: path}).String()
+	}
+	return (&url.URL{Path: path}).String()
+}
+
+// ownName is the app's name when who owns it, "" otherwise (see badGateway).
+func ownName(who authz.Principal, signedIn bool, app *model.App) string {
+	if signedIn && who.ID == app.Owner {
+		return app.Name
+	}
+	return ""
 }
 
 // activityWriter wraps the ResponseWriter so that an upgraded (websocket)
