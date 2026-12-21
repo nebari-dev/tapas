@@ -27,6 +27,18 @@ func (q *Queries) CountGapReportsSince(ctx context.Context, arg CountGapReportsS
 	return count, err
 }
 
+const deleteGapReportsByReporter = `-- name: DeleteGapReportsByReporter :execrows
+DELETE FROM gap_reports WHERE reporter = $1
+`
+
+func (q *Queries) DeleteGapReportsByReporter(ctx context.Context, reporter string) (int64, error) {
+	result, err := q.db.ExecContext(ctx, deleteGapReportsByReporter, reporter)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const getGapReport = `-- name: GetGapReport :one
 SELECT id, reporter, kind, title, details, created_at FROM gap_reports WHERE id = $1
 `

@@ -98,3 +98,18 @@ func gapReportOf(r sqlcgen.GapReport) (GapReport, error) {
 	}
 	return GapReport{ID: r.ID, Reporter: r.Reporter, Kind: r.Kind, Title: r.Title, Details: details, CreatedAt: r.CreatedAt.Time()}, nil
 }
+
+// DeleteFor deletes every report of reporter (their account is being
+// removed), with what is attached to them, and returns how many. Issues
+// filed on GitHub stay there. It is audited as gap_report.delete_all.
+func (g *GapReports) DeleteFor(ctx context.Context, actor model.Actor, reporter string) (int64, error) {
+	var n int64
+	err := g.s.mutate(ctx, actor, func(q *sqlcgen.Queries) (effect, error) {
+		var err error
+		if n, err = q.DeleteGapReportsByReporter(ctx, reporter); err != nil {
+			return effect{}, err
+		}
+		return effect{audit: &auditRow{action: "gap_report.delete_all", kind: gapReportKind, owner: reporter, detail: map[string]int64{"count": n}}}, nil
+	})
+	return n, err
+}

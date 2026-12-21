@@ -9,3 +9,6 @@ SELECT * FROM gap_reports WHERE reporter = $1 ORDER BY created_at DESC, id DESC;
 
 -- name: CountGapReportsSince :one
 SELECT count(*) FROM gap_reports WHERE reporter = $1 AND created_at >= $2;
+
+-- name: DeleteGapReportsByReporter :execrows
+DELETE FROM gap_reports WHERE reporter = $1;

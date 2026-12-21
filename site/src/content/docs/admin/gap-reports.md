@@ -14,3 +14,5 @@ config:
 ```
 
 Reports are kept in the database. Each person sees only their own. Sending one is audited as `gap_report.create`, with the report's kind. One person may send 20 reports in 24 hours.
+
+`javo user remove` deletes the person's reports with everything attached to them (audited once as `gap_report.delete_all`, with the count). They are the person's own words; an issue already filed on GitHub for one stays there.
