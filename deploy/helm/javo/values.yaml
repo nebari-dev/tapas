@@ -774,6 +774,15 @@ config:
       # message's images (at most 4 of 5 MiB each); others get the files by
       # path. Each image counts toward maxRequestBytes with the conversation.
       imageModels: []
+      # How the coding agents (the chat, pi) reach Tapas's own read tools of
+      # the person's apps and jobs on its MCP server (list apps, an app, its
+      # diagnosis, events and logs, list jobs, a job): deferred finds them
+      # through pi's tool_search when needed (a short line in the system
+      # prompt and the tool_search tool, about 250 tokens); direct declares
+      # all eight on every request (about 800 tokens more); hidden leaves
+      # them to javo-api in the shell. Changes take effect when an agent app
+      # restarts.
+      appTools: deferred
       # The template "Build with pi" in the search bar starts.
       template: pi
       # Let regular apps call the same endpoint with their own token, as

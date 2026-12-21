@@ -21,7 +21,7 @@ func framesPod(t *testing.T, name string, frames bool) *corev1.Pod {
 	s := agentSpec(t, name)
 	in := Inputs{APIAccess: model.APIAccessReadWrite, APIURL: "https://javo.example.com", APIInternalURL: "http://gateway.javo:8080", Frames: frames}
 	addAPIToken(&s, tpl, in, containerPlaces)
-	addAgentHelper(&s, tpl, testImages.Runner, true)
+	addAgentHelper(&s, tpl, testImages.Runner, true, "")
 	return podOf(s)
 }
 
@@ -91,14 +91,14 @@ func TestMCPAddressOnlyWhereTheHelperRuns(t *testing.T) {
 	herdr := shippedTemplate(t, "herdr")
 	s := agentSpec(t, "herdr")
 	addAPIToken(&s, herdr, Inputs{APIAccess: model.APIAccessNone, APIURL: "https://javo.example.com"}, containerPlaces)
-	addAgentHelper(&s, herdr, testImages.Runner, true)
+	addAgentHelper(&s, herdr, testImages.Runner, true, "")
 	if envNamed(&podOf(s).Spec.Containers[0], envMCPURL) != nil {
 		t.Fatal("an agent with no helper got the variable")
 	}
 	tpl := shippedTemplate(t, "jupyterlab")
 	s = workload.Spec{Main: workload.Unit{Name: workload.MainUnit}}
 	addAPIToken(&s, tpl, Inputs{APIAccess: model.APIAccessReadWrite, APIURL: "https://javo.example.com"}, containerPlaces)
-	addAgentHelper(&s, tpl, testImages.Runner, true)
+	addAgentHelper(&s, tpl, testImages.Runner, true, "")
 	if envNamed(&podOf(s).Spec.Containers[0], envMCPURL) != nil {
 		t.Fatal("a JupyterLab app got the variable")
 	}
@@ -234,7 +234,7 @@ func TestNoMCPAddressWithMCPOff(t *testing.T) {
 		s := agentSpec(t, "claude-code")
 		in := Inputs{APIAccess: model.APIAccessReadWrite, APIURL: "https://javo.example.com", APIInternalURL: "http://gateway.javo:8080", Frames: frames}
 		addAPIToken(&s, tpl, in, containerPlaces)
-		addAgentHelper(&s, tpl, testImages.Runner, false)
+		addAgentHelper(&s, tpl, testImages.Runner, false, "")
 		pod := podOf(s)
 		if _, helper := initContainer(pod, AgentHelperContainer); helper == nil {
 			t.Fatalf("frames %v: no helper", frames)
