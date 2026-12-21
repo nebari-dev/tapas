@@ -341,7 +341,7 @@ func (p *proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		},
 		Transport: p.transport,
 		ModifyResponse: func(resp *http.Response) error {
-			if err := sanitizeResponse(resp, p.cfg.Exposure.BasePath(t.Owner, t.Name)); err != nil || !stripped {
+			if err := sanitizeResponse(resp, p.cfg.Exposure.BasePath(t.Owner, t.Name), p.framer()); err != nil || !stripped {
 				return err
 			}
 			prefixLocation(resp.Header, r.Host, backend.Prefix)
@@ -432,7 +432,7 @@ func (p *proxy) startedByAnotherApp(r *http.Request, t exposure.Target) bool {
 	if p.appsShareOrigin() {
 		return fromAnotherApp(r, p.cfg.Exposure.BasePath(t.Owner, t.Name))
 	}
-	return fromSiblingApp(r)
+	return fromSiblingApp(r, p.cfg.URLs.UIHost)
 }
 
 // appsShareOrigin is true unless every app has an origin of its own: apps on
@@ -665,10 +665,23 @@ func foreignOrigin(r *http.Request) bool {
 	return err != nil || u.Host == "" || !strings.EqualFold(u.Host, r.Host)
 }
 
+// framer is the origin of the web UI where it may frame apps (Home's app
+// block): only where every app has an origin of its own, so that a framed
+// app's page shares none with the web UI or with another app. Empty elsewhere,
+// and where the web UI's host is inside the apps' domain (home.EmbedSource).
+func (p *proxy) framer() string {
+	if p.appsShareOrigin() || p.cfg.URLs.UIHost == "" || p.cfg.URLs.UIInAppsDomain() {
+		return ""
+	}
+	return p.cfg.URLs.URLScheme() + "://" + p.cfg.URLs.UIHost
+}
+
 // sanitizeResponse stops an app from replacing the gateway session, setting
 // cookies outside its own scope (scopeCookie; base is its BasePath), claiming
 // the whole origin for a service worker, or wiping the browser's site data.
-func sanitizeResponse(resp *http.Response, base string) error {
+// framer is the one other origin that may frame the app's pages; empty for
+// none.
+func sanitizeResponse(resp *http.Response, base, framer string) error {
 	resp.Header.Del("Service-Worker-Allowed")
 	resp.Header.Del("Clear-Site-Data")
 	// The host's HTTPS pinning is the gateway's: an app could clear it
@@ -681,8 +694,12 @@ func sanitizeResponse(resp *http.Response, base string) error {
 		}
 	}
 	if !setsFrameAncestors(resp.Header) {
-		// Framing by the app's own origin only, unless the app chose.
-		resp.Header.Add("Content-Security-Policy", "frame-ancestors 'self'")
+		// Framing by the app's own origin, and by framer, unless the app chose.
+		ancestors := "frame-ancestors 'self'"
+		if framer != "" {
+			ancestors += " " + framer
+		}
+		resp.Header.Add("Content-Security-Policy", ancestors)
 	}
 	resp.Header.Del("Set-Cookie")
 	for _, l := range kept {

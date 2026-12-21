@@ -1506,6 +1506,88 @@ export type HomeBackupItem = {
     status: BackupStatus;
 };
 
+export type HomeBlock = {
+    /**
+     * How many rows the block spans
+     */
+    h: number;
+    /**
+     * Names the block within the layout
+     */
+    id: string;
+    /**
+     * The block's own settings, at most 16 KiB as JSON
+     */
+    settings?: {
+        [key: string]: unknown;
+    };
+    /**
+     * What the block shows, such as hero, today, updates, recent-apps or app
+     */
+    type: string;
+    /**
+     * How many of the 12 columns the block spans
+     */
+    w: number;
+    /**
+     * The column the block starts at, from 0
+     */
+    x: number;
+    /**
+     * The row the block starts at, from 0
+     */
+    y: number;
+};
+
+export type HomeLayout = {
+    /**
+     * The pages, at least one and at most 8
+     */
+    pages: Array<HomePage>;
+    /**
+     * The layout's version: 1
+     */
+    version: number;
+};
+
+export type HomePage = {
+    /**
+     * The page's blocks, at most 24
+     */
+    blocks: Array<HomeBlock>;
+    /**
+     * Names the page within the layout
+     */
+    id: string;
+    /**
+     * What the person calls the page
+     */
+    name: string;
+};
+
+export type HomeView = {
+    /**
+     * Whether the person saved a layout; false for the standard one
+     */
+    custom: boolean;
+    /**
+     * Whether an app block shows its app in a frame: only where every app has an address of its own (subdomain mode)
+     */
+    embedApps: boolean;
+    /**
+     * The saved layout; absent for the standard one, which the web UI holds
+     */
+    layout?: HomeLayout;
+    /**
+     * Counts the person's saves, from 1; 0 for the standard layout
+     */
+    rev: number;
+    /**
+     * When the layout was saved; absent for the standard one
+     */
+    updatedAt?: string;
+};
+
 export type IdleStopInputBody = {
     /**
      * Stop the app after this many minutes without use (requests and open connections through the gateway); 0 is Off. GET /api/idle-stop gives the allowed range.
@@ -7842,6 +7924,113 @@ export type WarmFilesResponses = {
 };
 
 export type WarmFilesResponse = WarmFilesResponses[keyof WarmFilesResponses];
+
+export type ResetHomeData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/home';
+};
+
+export type ResetHomeErrors = {
+    /**
+     * Unauthorized
+     */
+    401: ErrorModel;
+    /**
+     * Forbidden
+     */
+    403: ErrorModel;
+    /**
+     * Internal Server Error
+     */
+    500: ErrorModel;
+};
+
+export type ResetHomeError = ResetHomeErrors[keyof ResetHomeErrors];
+
+export type ResetHomeResponses = {
+    /**
+     * No Content
+     */
+    204: void;
+};
+
+export type ResetHomeResponse = ResetHomeResponses[keyof ResetHomeResponses];
+
+export type GetHomeData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/home';
+};
+
+export type GetHomeErrors = {
+    /**
+     * Unauthorized
+     */
+    401: ErrorModel;
+    /**
+     * Forbidden
+     */
+    403: ErrorModel;
+    /**
+     * Internal Server Error
+     */
+    500: ErrorModel;
+};
+
+export type GetHomeError = GetHomeErrors[keyof GetHomeErrors];
+
+export type GetHomeResponses = {
+    /**
+     * OK
+     */
+    200: HomeView;
+};
+
+export type GetHomeResponse = GetHomeResponses[keyof GetHomeResponses];
+
+export type SetHomeData = {
+    body: HomeLayout;
+    path?: never;
+    query?: never;
+    url: '/api/home';
+};
+
+export type SetHomeErrors = {
+    /**
+     * Unauthorized
+     */
+    401: ErrorModel;
+    /**
+     * Forbidden
+     */
+    403: ErrorModel;
+    /**
+     * Request Entity Too Large
+     */
+    413: ErrorModel;
+    /**
+     * Unprocessable Entity
+     */
+    422: ErrorModel;
+    /**
+     * Internal Server Error
+     */
+    500: ErrorModel;
+};
+
+export type SetHomeError = SetHomeErrors[keyof SetHomeErrors];
+
+export type SetHomeResponses = {
+    /**
+     * OK
+     */
+    200: HomeView;
+};
+
+export type SetHomeResponse = SetHomeResponses[keyof SetHomeResponses];
 
 export type GetIdleStopPolicyData = {
     body?: never;
