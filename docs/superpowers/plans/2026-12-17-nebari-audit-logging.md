@@ -711,7 +711,7 @@ The browser check found what the tests did not: words broken mid-word, a table w
 | render | `bash chart/tests/assert-rendering.sh` | pass |
 | collector | `bash chart/tests/audit-collector.sh` | every test event gets the file's answer; the status and body cases pass |
 | startup | on a cluster whose network plugin applies policies late (ask first), in a scratch namespace: restart the pod while a pod the policy refuses keeps trying its port | never connected |
-| flag-off | `helm template t chart \| grep -c audit` | 0 |
+| flag-off | `F='--set nebariapp.enabled=false --set grafana.adminPassword=fixed'`; `helm template t chart $F \| grep -c audit`, and `diff` against the same render of Slice 11 | 0, and no difference |
 
 ### Task 18: Sources, pipelines and policy
 **Rating:** complex
@@ -742,6 +742,17 @@ The browser check found what the tests did not: words broken mid-word, a table w
 - [ ] **Step 3:** Add it to CI, and a check that fails with a clear message when the copy's hash differs from the one recorded in the README.
 
 **Checkpoint (controller, after the last task; implementers ignore):** run validation, paste evidence, open PR(s), STOP for go-ahead.
+
+**Evidence:** run on 2026-12-21 on the working tree over Slice 11's `a7fe261` (rebased onto Slice 25), Helm v3.18.2, Docker, `grafana/loki:3.7.11`, `otel/opentelemetry-collector-k8s:0.167.0`, stand-in `python:3.15-slim`.
+
+| Step | Observed | Result |
+|---|---|---|
+| render | `bash chart/tests/assert-rendering.sh`: "All rendering assertions passed." | pass |
+| collector | `bash chart/tests/audit-collector.sh`: 222 stand-in cases each got the file's answer, a 7-record batch mixing valid and rejected records included; every one of the 19 rules rejected at least one case and logged each reject; stand-in 500 gave the sender 500, 503 gave 503, a closed port 503, 400 gave 400; 225 cases beside real Loki 3.7.11, 29 entries stored of 29 expected; 381 sent values checked, 0 found in the collector's log; the audit Loki's refusal logged once with no other field value. No container left | pass |
+| startup | not run: moved to Slice 20 with Slice 11's (Deviations) | deferred |
+| flag-off | with `$F`: 0 lines with `audit`; the render is byte for byte Slice 11's, with audit off and with `audit.enabled=true` and no sources. The plain command fails on `nebariapp.hostname` and so counted nothing (checkpoint C1) | pass |
+
+**Checkpoint review:** no blocking finding. C1, the flag-off row compared nothing at the plain defaults, as Slice 11's C3: corrected above. The undeclared deviations it listed are in Deviations. Integration points it confirmed: the 19 rules match Tapas's `rules` in name, order and pattern; the collector keeps exactly the 17 `audit.*` keys Tapas's sender writes; the test events copy matches `b81280a7`; a resource or scope `droppedAttributesCount`, `eventName` or schema URL reaches no stored field; `/v1/traces`, `/v1/metrics` and `/` on a source port answer 404. Not verified: protobuf requests (Slice 1's C8 covered the receiver). The task reviews' findings were fixed and re-reviewed: a sender's `dropped_attributes_count` reached the store; an empty init container list skipped the wait; a map of sources was accepted; no batch mixed valid and rejected records; an absent field was written back as an empty-typed attribute (Loki 3.7.11 stores nothing for it, so only the stand-in's new check saw it). Deferred minors: rejects are tested on one source's port only; the log check skips values under 8 characters; requests are JSON only; the script's container names are fixed; Helm is installed from `get-helm-3` on `main`; with sampling off the log grows with the reject rate.
 
 ## Slice 13: lgtm-pack: the audit route
 **Goal:** The only way to read the audit Loki from outside is one path, with a token that names the auditor group.
@@ -1242,3 +1253,11 @@ After it merges, Slice 11 rebases: the audit Loki moves to `grafana-community/lo
 | 25 | 35 | Bump, moving values whose keys changed | Also `abort_if_cluster_join_fails: false` for the shared Loki, and `grafana.image.tag: "{{ .Chart.AppVersion }}"` (the non-distroless image) | Loki 22.x aborts a slow start that 0.3.1 waited out; Grafana's admin-password hook needs a shell, which the new default image lacks | yes, 2026-12-21 |
 | 25 | 35 | loki 22.5.0 | 22.6.0 | Released after the plan was written; the same chart content apart from its version | yes, 2026-12-21 |
 | 11 | rebase | Slice 1 C2: the same time and body with other metadata is dropped (Loki 3.6.5) | Loki 3.7.11 keeps it as a second entry; the audit Loki runs 3.7.11 with the shared Loki | The collector writes every body from all fields, so the case cannot come from it; pinning 3.6.5 would split the two Lokis' images | yes, 2026-12-21 |
+| 12 | 18 | The collector's role reads only what its processors need; `rbac.auditCollector.create: false` renders none | No role, no binding, no `rbac.auditCollector` value; a ServiceAccount with no token | The collector reads nothing from the Kubernetes API; Slice 15 adds the value if its Keycloak reader needs one | yes, 2026-12-21 |
+| 12 | 18 | With `audit.enabled` the chart renders the audit collector | Nothing of the collector renders until `audit.sources` has an entry | A collector with no pipeline does not start | yes, 2026-12-21 |
+| 12 | 18 | `port` is a port no other entry uses | Also 1024 to 65535, a whole number, not 8888 or 13133; sources listed while `audit.collector` is empty, or as a map, are refused; any `format` but `v1` is refused until Slice 15 | Ports the collector itself uses, and values that would render a broken collector | yes, 2026-12-21 |
+| 12 | 18 | Slice 11's audit Loki validation | The render also fails when `lokiAudit.singleBinary.initContainers` is empty, and the collector's own `initContainers` may be overridden but not emptied | An empty list skips the wait for the NetworkPolicy; changes Slice 11's contract, recorded there | yes, 2026-12-21 |
+| 12 | 18, 19 | The format's rules, as `Event.Validate` has them | An attribute sent twice is rejected under its field's rule; an empty optional text field is removed before the rules and the hash; `audit_version` must be an integer | pdata keeps both copies of a repeated key and the rules read only the first; an empty `outcome` is valid in the format file; 1.0 passed as 1 | yes, 2026-12-21 |
+| 12 | 18 | Body: the `id`, a space and the SHA-256 of the fields in the format's order | The hash also covers `app` and the time in Unix nanoseconds, joined with `\|`, an absent field written `<nil>`; stated in the contract | The same fields under another `app` or time are another event; nothing recomputes the hash | yes, 2026-12-21 |
+| 12 | 19 | The collector's logs as the image has them | `service.telemetry.logs.sampling.enabled: false` | With sampling, 10 rejects in 10 s logged once, breaking "one log line per drop" | yes, 2026-12-21 |
+| 12 | 18, 19 | Files as listed; Slice 6's merged `format-v1.json` | Also `_helpers.tpl`, `configuration.md`, `chart/tests/audit/cases.py` and `loki-standin.py` (a stand-in in `python:3.15-slim`); the test events copied from tapas `b81280a7`, unmerged (#400) | Templates live in the helpers; the stand-in answers chosen codes and records what reaches it; the copy's hash is checked when #400 merges | yes, 2026-12-21 |
