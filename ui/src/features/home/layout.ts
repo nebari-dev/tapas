@@ -35,10 +35,10 @@ const standard = (type: string, y: number): HomeBlock => {
   return { id: type, type, x: 0, y, ...def.size, settings: { ...def.defaults } }
 }
 
-/** Home as everyone starts with it: the greeting, today, updates and recent apps, each the full width. */
+/** Home as everyone starts with it: today, updates and recent apps, each the full width. The greeting (hero) is a block to add. */
 export function standardLayout(): HomeBlock[] {
   let y = 0
-  return ['hero', 'today', 'updates', 'recent-apps'].map((type) => {
+  return ['today', 'updates', 'recent-apps'].map((type) => {
     const b = standard(type, y)
     y += b.h
     return b

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -101,7 +102,7 @@ func TestEngineRegistryHoldsTheVerifiedEngines(t *testing.T) {
 	for _, e := range r.All() {
 		ids = append(ids, e.ID())
 	}
-	if want := []string{"bash", "command", "marimo", "papermill", "quarto"}; !slices.Equal(ids, want) {
+	if want := []string{"bash", "command", "marimo", "papermill", "quarto", "workflow"}; !slices.Equal(ids, want) {
 		t.Errorf("engines = %v, want %v", ids, want)
 	}
 	byExt := func(ext string) []string {
@@ -697,5 +698,75 @@ func TestAgentModelGetsMemoryOnlyWhenOn(t *testing.T) {
 				t.Fatalf("RecallTimeout = %v, want 2s", p.RecallTimeout)
 			}
 		})
+	}
+}
+
+// The agent model proxy's model list carries the token limits the
+// provider's own listing says (aisettings.Live.ProviderModels), so a coding
+// agent sizes its requests by each model's real context window.
+func TestAgentModelListsTheProvidersTokenLimits(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/v1/models" {
+			http.NotFound(w, r)
+			return
+		}
+		w.Write([]byte(`{"data":[{"id":"m","context_length":1000000,"top_provider":{"max_completion_tokens":64000}}]}`))
+	}))
+	t.Cleanup(srv.Close)
+	key, err := secrets.NewKey()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var reg provider.Registry
+	reg.Register("openai", func(provider.Config) (provider.Provider, error) { return aitest.New(), nil })
+	cfg := config.AICfg{Enabled: true, Provider: "openai", Model: "m", BaseURL: srv.URL + "/v1"}
+	p := AgentModel(context.Background(), cfg, aiSettings(cfg, "a-key", storetest.New(t), key, &reg), nil, nil, time.Second)
+	if p == nil || p.Limits == nil {
+		t.Fatal("the proxy has no limits")
+	}
+	if got := p.Limits(context.Background())["m"]; got != (agentproxy.Limits{Context: 1000000, MaxOutput: 64000}) {
+		t.Fatalf("limits of m: %+v", got)
+	}
+}
+
+// A model's limits come, field by field, from the admin's ai.agent.limits,
+// then from the provider's list; a model neither names is left out, and pi
+// gives it its last-resort window. The admin's limits hold while the
+// provider cannot list its models.
+func TestAgentModelLimitsAdminFirstThenProvider(t *testing.T) {
+	listing := true
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !listing || r.URL.Path != "/v1/models" {
+			http.NotFound(w, r)
+			return
+		}
+		w.Write([]byte(`{"data":[{"id":"m","context_length":1000000,"top_provider":{"max_completion_tokens":64000}},{"id":"listed","context_length":262144},{"id":"plain"}]}`))
+	}))
+	t.Cleanup(srv.Close)
+	key, err := secrets.NewKey()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var reg provider.Registry
+	reg.Register("openai", func(provider.Config) (provider.Provider, error) { return aitest.New(), nil })
+	cfg := config.AICfg{Enabled: true, Provider: "openai", Model: "m", BaseURL: srv.URL + "/v1", Agent: config.AIAgentCfg{Limits: map[string]config.ModelLimits{
+		"m":     {ContextWindow: 200000},
+		"plain": {ContextWindow: 65536, MaxOutput: 8192},
+	}}}
+	p := AgentModel(context.Background(), cfg, aiSettings(cfg, "a-key", storetest.New(t), key, &reg), nil, nil, time.Second)
+	want := map[string]agentproxy.Limits{
+		"m":      {Context: 200000, MaxOutput: 64000},
+		"listed": {Context: 262144},
+		"plain":  {Context: 65536, MaxOutput: 8192},
+	}
+	if got := p.Limits(context.Background()); !maps.Equal(got, want) {
+		t.Fatalf("limits %+v, want %+v", got, want)
+	}
+
+	listing = false
+	p = AgentModel(context.Background(), cfg, aiSettings(cfg, "a-key", storetest.New(t), key, &reg), nil, nil, time.Second)
+	want = map[string]agentproxy.Limits{"m": {Context: 200000}, "plain": {Context: 65536, MaxOutput: 8192}}
+	if got := p.Limits(context.Background()); !maps.Equal(got, want) {
+		t.Fatalf("without a listing: limits %+v, want %+v", got, want)
 	}
 }

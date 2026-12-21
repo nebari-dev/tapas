@@ -73,14 +73,18 @@ describe('Home as blocks', () => {
     expect(saved(calls).pages[0].blocks).toEqual([{ id: 'x', type: 'from-the-future', x: 0, y: 0, w: 6, h: 3, settings: { depth: 3 } }])
   })
 
+  const greetingBlock = { id: 'hero', type: 'hero', x: 0, y: 0, w: 12, h: 7, settings: {} }
+
   it('adds a block under the others and saves the layout', async () => {
     const calls = api({ body: view() }, { 'PUT /api/home': { body: view([note()]) } })
     renderApp('/')
     const bar = await customize()
     expect((within(bar).getByRole('button', { name: 'Save' }) as HTMLButtonElement).disabled).toBe(true)
     await userEvent.click(within(bar).getByRole('button', { name: 'Add block' }))
+    // The standard Home has no greeting, but it can be added. Home holds one; a note can be added any number of times.
+    await userEvent.click(within(await screen.findByRole('dialog', { name: 'Add a block' })).getByRole('button', { name: /^Greeting/ }))
+    await userEvent.click(within(bar).getByRole('button', { name: 'Add block' }))
     const dialog = await screen.findByRole('dialog', { name: 'Add a block' })
-    // Home holds one greeting; a note can be added any number of times.
     expect(within(dialog).queryByRole('button', { name: /^Greeting/ })).toBeNull()
     await userEvent.click(within(dialog).getByRole('button', { name: /^Note/ }))
     await userEvent.click(within(bar).getByRole('button', { name: 'Save' }))
@@ -88,7 +92,7 @@ describe('Home as blocks', () => {
     const { version, pages } = saved(calls)
     const blocks = pages[0].blocks
     expect(version).toBe(1)
-    expect(blocks.map((b) => b.type)).toEqual(['hero', 'today', 'updates', 'recent-apps', 'note'])
+    expect(blocks.map((b) => b.type)).toEqual(['today', 'updates', 'recent-apps', 'hero', 'note'])
     const added = blocks[4]
     expect(added.y).toBe(Math.max(...blocks.slice(0, 4).map((b) => b.y + b.h)))
     // Saved: the bar is gone and Home is live again.
@@ -147,7 +151,7 @@ describe('Home as blocks', () => {
   })
 
   it('shows a setting only while the one it depends on calls for it', async () => {
-    api({ body: view() })
+    api({ body: view([greetingBlock]) })
     renderApp('/')
     await customize()
     await userEvent.click(screen.getByRole('button', { name: 'Greeting settings' }))
@@ -158,7 +162,7 @@ describe('Home as blocks', () => {
   })
 
   it("turns the panel to another block's settings, and closes it with Escape", async () => {
-    api({ body: view() })
+    api({ body: view([greetingBlock, { id: 'today', type: 'today', x: 0, y: 7, w: 12, h: 8, settings: {} }]) })
     renderApp('/')
     await customize()
     await userEvent.click(screen.getByRole('button', { name: 'Greeting settings' }))

@@ -18,7 +18,7 @@ import { Actions, Result, useDecision } from '../approvals/parts'
 import { useInbox } from '../approvals/useInbox'
 import { usePicture } from '../apps/CardThumb'
 import { heldStep, openLink, pillStatus, stopNote } from '../apps/status'
-import { useChatConversations, useChatStatus } from '../chat/queries'
+import { useChatConversations, useChatStatus, useNewAppPath } from '../chat/queries'
 import { chatWithPrompt } from '../chat/shell'
 import { fileKind } from '../files/fileKind'
 import { isRunning, useJobs } from '../jobs/queries'
@@ -117,6 +117,7 @@ function SharedTile({ app }: { app: SharedApp }) {
 function RecentApps({ title, showTitle, show, shared, pinned, perRow, rows }: { title: string; showTitle: boolean; show: string; shared: boolean; pinned: string; perRow: number; rows: number }) {
   const apps = useWorkspaces().data
   const others = useShared().data?.items
+  const newApp = useNewAppPath()
   const cols = { '--recent-cols': perRow } as CSSProperties
   let body: ReactNode
   if (!apps) body = <div className="home-recent-grid" aria-busy="true" style={cols} />
@@ -135,7 +136,7 @@ function RecentApps({ title, showTitle, show, shared, pinned, perRow, rows }: { 
             'No app is running.'
           ) : (
             <>
-              No apps yet. <Link to="/apps/new">Make your first app</Link>.
+              No apps yet. <Link to={newApp}>Make your first app</Link>.
             </>
           )}
         </p>
@@ -390,6 +391,7 @@ const SHORTCUTS: { key: string; label: string; to: string; icon: LucideIcon; cha
 
 function ShortcutsBlock({ settings }: { settings: Settings }) {
   const chat = useChatStatus().data?.enabled === true
+  const newApp = useNewAppPath()
   const shown = SHORTCUTS.filter((s) => settings[s.key] && (!s.chat || chat))
   return (
     <Titled title={String(settings.title) || 'Shortcuts'} show={settings.showTitle === true}>
@@ -399,7 +401,7 @@ function ShortcutsBlock({ settings }: { settings: Settings }) {
         <ul className="home-shortcuts">
           {shown.map(({ key, label, to, icon: Icon }) => (
             <li key={key}>
-              <Link className="home-shortcut" to={to}>
+              <Link className="home-shortcut" to={key === 'newApp' ? newApp : to}>
                 <Icon size={18} aria-hidden="true" />
                 {label}
               </Link>
@@ -753,8 +755,7 @@ export function BlockBody({ block, now, embed, editing }: { block: HomeBlock } &
     case 'today':
       return <Today now={now} layout={s.layout as TodayLayout} week={s.week === true} content={s.content as TodayContent} declined={s.declined === true} title={String(s.title)} showTitle={s.showTitle === true} />
     case 'updates':
-      // Home leaves the block out while nothing waits (Home.tsx); arranging, it holds its place and says so.
-      return <Updates title={String(s.title)} showTitle={s.showTitle === true} count={Number(s.count)} columns={Number(s.columns)} empty={editing ? 'Nothing waits on you. This block shows when something does.' : undefined} />
+      return <Updates now={now} title={String(s.title)} showTitle={s.showTitle === true} count={Number(s.count)} columns={Number(s.columns)} />
     case 'recent-apps':
       return <RecentApps title={String(s.title)} showTitle={s.showTitle === true} shared={s.shared === true} pinned={String(s.pinned)} show={String(s.show)} perRow={Number(s.perRow)} rows={Number(s.rows)} />
     case 'app':

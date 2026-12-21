@@ -67,3 +67,8 @@ func (g *Grants) AddRunCall(ctx context.Context, jobID, runID, tool string, was 
 func (g *Grants) Refuse(ctx context.Context, r model.RunRefusal) error {
 	return g.db.Jobs().RefuseRun(ctx, r)
 }
+
+// Log keeps a call of a run for the run's activity.
+func (g *Grants) Log(ctx context.Context, c model.RunCallEntry) error {
+	return g.db.Jobs().LogRunCall(ctx, c)
+}

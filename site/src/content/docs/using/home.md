@@ -5,7 +5,7 @@ sidebar:
   order: 0
 ---
 
-Home is the page you land on. It is made of blocks on a grid. Everyone starts with the same four: the greeting, **Today**, **New updates** and **Recent apps**. You can arrange your own Home. Your arrangement is yours alone, and it follows you to any browser you sign in from.
+Home is the page you land on. It is made of blocks on a grid. Everyone starts with the same three: **Today**, **New updates** and **Recent apps**. The greeting is not shown by default. Add it as a block if you want it. You can arrange your own Home. Your arrangement is yours alone, and it follows you to any browser you sign in from.
 
 ## Arrange Home
 
@@ -37,8 +37,8 @@ While you arrange Home, **Add page** makes a new one. Type in the open page's ta
 | Block | What it shows | Settings |
 |---|---|---|
 | **Greeting** | The date, a greeting, a line on your day and a graphic. | How an image of yours fits its space. The greeting, in your own words or by the time of day, and whether your first name follows it. The graphic: a drawing for the time of day, one drawing always, an image from your files, or none. Whether it animates. Whether the date and the line on your day show. |
-| **Today** | Today's workflow runs and meetings. | What it lists: workflows, calendar events, or both. Layout: list and details side by side, details under the list, or list only. Whether the week shows. Whether meetings you declined show. |
-| **New updates** | What waits on you. It is left out while nothing does. | How many updates show, and how many sit side by side. |
+| **Today** | A day's workflow runs and meetings. Pick a day in the week to see it. | What it lists: workflows, calendar events, or both. Layout: list and details side by side, details under the list, or list only. Whether the week shows. Whether meetings you declined show. |
+| **New updates** | The newest things that changed for you: workflow runs, shares, approvals and apps. | How many updates show, and how many sit side by side. |
 | **Recent apps** | Your apps, running ones first. | All apps or running ones only. Whether apps shared with you are included. Apps that always show first. Cards per row and rows. |
 | **App** | One of your apps, or one shared with you, running inside Home. | Which app. The page of the app it opens at. Zoom, from 50% to 125%. Whether it reloads every 1, 5 or 15 minutes. |
 | **Workflows** | Your workflows and when each runs. | All, scheduled only, or those that need a look. How many show. |

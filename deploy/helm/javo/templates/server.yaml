@@ -118,6 +118,9 @@ spec:
             {{- with include "javo.bucketMounts" . }}
             {{- . | nindent 12 }}
             {{- end }}
+            {{- with include "javo.workflowsRegistryMount" . }}
+            {{- . | nindent 12 }}
+            {{- end }}
             {{- with include "javo.backupMounts" . }}
             {{- . | nindent 12 }}
             {{- end }}
@@ -144,6 +147,9 @@ spec:
         {{- . | nindent 8 }}
         {{- end }}
         {{- with include "javo.bucketVolumes" . }}
+        {{- . | nindent 8 }}
+        {{- end }}
+        {{- with include "javo.workflowsRegistryVolume" . }}
         {{- . | nindent 8 }}
         {{- end }}
         {{- with include "javo.backupVolumes" . }}

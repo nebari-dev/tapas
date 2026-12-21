@@ -1,6 +1,6 @@
 // Home: the person's first page, as blocks on a grid. Everyone starts with
-// the standard arrangement: the greeting, today, new updates and recent
-// apps. A person arranges their own: they move and resize the blocks, set
+// the standard arrangement: today, new updates and recent apps. The greeting
+// under an illustration (Hero.tsx) is not in it, but can be added as a block. A person arranges their own: they move and resize the blocks, set
 // each one, add others (an app of theirs running in the page, their
 // workflows, shortcuts, a note, a box to ask pi) and remove what they do not
 // want. Home can have more than one page, each a grid of its own, shown as
@@ -16,11 +16,10 @@ import { BlockBody } from './blocks'
 import { ChatSetup } from './ChatSetup'
 import { AddBlock, BlockSettings, EditBar, PageTabs } from './Editor'
 import { Grid } from './grid/Grid'
-import { COLUMNS, compact, place, remove } from './grid/layout'
+import { COLUMNS, place, remove } from './grid/layout'
 import { addable, type HomeBlock, type HomePage, pagesFromSaved, samePages, standardPages, toSaved, withCopy, withNew, withPage } from './layout'
 import { useHome, useResetHome, useSaveHome } from './queries'
 import { nextHeroChange } from './scene'
-import { useUpdates } from './Updates'
 
 /**
  * The time Home is drawn for. It moves on when the header's part of the day
@@ -97,10 +96,6 @@ export function Home() {
       { replace: true },
     )
   }
-  // With nothing waiting, New updates is left out and the blocks under it rise, as the section always has been.
-  // While Home is arranged it keeps its place, so it can be moved and set.
-  const quiet = useUpdates().length === 0
-  const drawn = useMemo(() => (editing || !quiet ? blocks : compact(blocks.filter((b) => b.type !== 'updates'))), [blocks, editing, quiet])
   /** A step: the pages as they are next. */
   const commit = useCallback((next: (pages: HomePage[]) => HomePage[]) => {
     settingStep.current = undefined
@@ -171,6 +166,8 @@ export function Home() {
   const tabs = pages.length > 1 || editing
   return (
     <div className={`home${editing ? ' arranging' : ''}${panel ? ' with-panel' : ''}`}>
+      {/* The greeting is the page's heading where it shows. */}
+      {!blocks.some((b) => b.type === 'hero') && <h1 className="sr-only">Home</h1>}
       {editing && (
         <EditBar
           canUndo={canUndo}
@@ -219,7 +216,7 @@ export function Home() {
         </div>
       )}
       <Grid
-        blocks={drawn}
+        blocks={blocks}
         editing={editing}
         nameOf={nameOf}
         limitsOf={limitsOf}
@@ -232,7 +229,7 @@ export function Home() {
         onRemove={drop}
         render={(block) => <BlockBody block={block} now={now} embed={home.data?.embedApps === true} editing={editing} />}
       />
-      {drawn.length === 0 && <p className="home-empty home-blank">{editing ? 'This page is empty. Add a block to it.' : 'This page is empty. Customize Home to add blocks to it.'}</p>}
+      {blocks.length === 0 && <p className="home-empty home-blank">{editing ? 'This page is empty. Add a block to it.' : 'This page is empty. Customize Home to add blocks to it.'}</p>}
       {editing && adding && (
         <AddBlock
           types={addable(blocks)}

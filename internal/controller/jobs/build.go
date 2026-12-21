@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"path"
+	"path/filepath"
 	"slices"
 	"time"
 
@@ -281,6 +282,13 @@ func planRun(in Inputs, name, runID, run, secretName string) (workload.Spec, err
 		)
 	}
 	src := pixienv.Source{Files: in.Environment, Default: t.Spec.Environment}
+	if d.Spec.Engine == model.EngineWorkflow {
+		if !filepath.IsLocal(d.Spec.Source.Path) {
+			return workload.Spec{}, fmt.Errorf("workflow folder %q is not inside the home", d.Spec.Source.Path)
+		}
+		// A workflow folder brings its own pixi.lock, installed in place.
+		src = pixienv.Source{Folder: d.Spec.Source.Path}
+	}
 	if host != nil {
 		// A host has the platform's files in a folder of its own.
 		if err := pixienv.AddAt(&s, "", in.RunnerImage, src, host.Environment()); err != nil {

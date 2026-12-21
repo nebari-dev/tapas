@@ -138,10 +138,10 @@ function Ask({ agent, path, what, means, onAnswer }: { agent: string; path: stri
         <li>{agent} can use the internet. If a web page, file or package tricks it, these files can be sent anywhere.</li>
       </ul>
       <div className="hb-ask-actions">
-        <Button size="sm" onClick={() => onAnswer(false)}>
+        <Button onClick={() => onAnswer(false)}>
           Keep no access
         </Button>
-        <Button size="sm" variant="danger" onClick={() => onAnswer(true)}>
+        <Button variant="danger" onClick={() => onAnswer(true)}>
           Let {agent} read {what}
         </Button>
       </div>
@@ -354,10 +354,10 @@ export function FoldersCard({ ws }: { ws: Workspace }) {
             </p>
           )}
           <div className="hb-save-actions">
-            <Button size="sm" disabled={set.isPending} onClick={discard}>
+            <Button disabled={set.isPending} onClick={discard}>
               Discard changes
             </Button>
-            <Button size="sm" variant="primary" disabled={set.isPending} onClick={() => set.mutate(draft, { onSuccess: discard })}>
+            <Button variant="primary" disabled={set.isPending} onClick={() => set.mutate(draft, { onSuccess: discard })}>
               Save
             </Button>
           </div>

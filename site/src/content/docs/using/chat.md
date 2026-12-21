@@ -1,16 +1,16 @@
 ---
-title: Chat with pi
+title: Chat
 description: Home is a chat with pi, the coding agent. Ask it to build or explain something, watch the reply stream in, and stop it any time.
 sidebar:
   order: 1
 ---
 
-Home is a chat with pi, the same coding agent as the pi coding agent app, with the same model. Type what you want built or explained and press Enter. Shift+Enter starts a new line.
+Home is a chat with pi, the same coding agent as the pi coding agent app, with the same model. The app calls it the chat and never names pi, so people who do not know pi are not left wondering what it is. Type what you want built or explained and press Enter. Shift+Enter starts a new line.
 
 - The first message opens the conversation at its own address (`/chat/<id>`), so reloading the page or going back keeps it.
 - The reply streams in: pi's text, and under **Working…** each tool call it makes as a row you can open to see what it sent and what came back. All of its reasoning is one **Thought** row; open it to read. Pi is asked to say nothing between steps and to answer with the result in a few sentences. When a reply made or changed an app, the app is last, under the answer, as a card with its status and an **Open** button; an app that is not running has **View app** instead, which goes to its page.
 - A call to a connector names the service and the action, with the service's logo, and says whether it reads or writes.
-- A change pi asks to make through Tapas or a connector waits for you: the chat shows the same card as **Approvals**, and you approve or decline it there. When you decide on the card, the chat tells pi what you decided, and pi goes on. A decision made on the Approvals page or in another tab shows on the card too, but pi isn't told: send a message to go on. If pi stops waiting before you decide (you stop its reply, for example), the request is withdrawn and can't be approved; ask pi again.
+- A change pi asks to make through Tapas or a connector waits for you: the chat shows the same card as **Activity**, and you approve or decline it there. When you decide on the card, the chat tells pi what you decided, and pi goes on. A decision made on the Activity page or in another tab shows on the card too, but pi isn't told: send a message to go on. If pi stops waiting before you decide (you stop its reply, for example), the request is withdrawn and can't be approved; ask pi again.
 - A call the platform's policy blocked says so, with the policy's reason, apart from calls that failed. Asking again gets the same answer: change the request, or ask an admin about the policy.
 - While a reply streams the box is locked, and its button stops pi. Stop ends the reply where it is.
 - **New chat** in the header goes back to an empty Home. The header also shows the open conversation's title, the start of its first message.
@@ -52,7 +52,7 @@ When the model that answers takes images, it sees a message's PNG, JPEG, GIF and
 - The box says which images the model will not see, and why: the model takes text only, an image is larger than 5 MiB, or the message has more than 4. Those go by path only, like any other file.
 - The model gets a conversation's images again with each message. When a conversation has no room for more, sending says so: start a new chat for them.
 - A sent message shows its images as small pictures, also after a reload. Each opens in a new tab.
-- A model that takes text only, or your own model from **Settings > Your agent**, gets images by path. Pi can still describe what is in a file with its tools.
+- A model that takes text only, or your own model from **Settings > Model**, gets images by path. Pi can still describe what is in a file with its tools.
 
 ### Documents
 
@@ -61,16 +61,16 @@ When you upload a PDF, Word (DOCX) or Excel (XLSX) file, your chat app reads its
 - A Word document keeps its headings, list items and tables. Each sheet of a workbook becomes a table under its name; numbers are as stored, so a date is a number.
 - The file says **Reading its text** once it is sent, until the text is saved. Reading one document takes at most a minute.
 - At most 4 MiB of text is saved. The box says so when a document has more, and the saved text ends with a note.
-- When the text cannot be read, the box says why: the file may be scanned, protected by a password, or damaged. The file is still uploaded, and pi gets it by path. Text in pictures, such as a scanned page, is not read.
+- When the text cannot be read, the box says why: the file may be scanned, protected by a password, or damaged. The file is still uploaded, and the chat can still open it as a file. Text in pictures, such as a scanned page, is not read.
 - Only uploads are read this way, not files you choose from your home folder. Documents of up to 100 MiB are read.
 
 Pi reads a file the way it reads any file in your home folder, and it runs its tool calls without asking. A file can hold instructions pi may follow, so add only files you trust, as you would put in your home folder. A change through Tapas or a connector still waits for your approval.
 
-Everything Home used to show is on the **Apps** page: what needs your attention, the running count, storage notices, your apps and **Try a sample**. The Apps item in the sidebar counts what needs you. Jobs are on the **Workflows** page.
+Everything Home used to show is on the **Apps** page: what needs your attention, the running count, storage notices and your apps on **Yours**, and the samples to start from on **Discover**. A search looks in both. The Apps item in the sidebar counts what needs you. Jobs are on the **Workflows** page.
 
 ## Your chat app
 
-Chat runs in an app of your own, **pi chat**, which Home creates. Opening Home starts your chat app in the background when it is stopped, so pi is ready sooner and your conversations list without waiting; an admin can turn that off. Home never creates the app unasked: until you have one, it shows **Set up your chat with pi** with a **Create chat app** button. Focusing or typing in the message box also creates it, or starts it when it is stopped. Your first message waits for it, showing its start steps, and is sent once it runs. That takes a minute the first time.
+Chat runs in an app of your own, **Chat**, which Home creates. A chat app created as **pi chat** before it was renamed shows as **Chat** too. Opening Home starts your chat app in the background when it is stopped, so pi is ready sooner and your conversations list without waiting; an admin can turn that off. Home never creates the app unasked: until you have one, it shows **Set up your chat** with a **Create chat app** button. Focusing or typing in the message box also creates it, or starts it when it is stopped. Your first message waits for it, showing its start steps, and is sent once it runs. That takes a minute the first time.
 
 The chat app shows in Apps like any other app, with no **Open**: it has no page of its own, and its address refuses everyone. It is never shared, and you have one: creating a second is refused, since chat would not know which to use. To start over, delete it in Apps: your conversations stay, in your home folder, and a new chat app finds them.
 
@@ -81,15 +81,17 @@ It stops when unused like your other apps. A reply that is streaming counts as u
 Each failure says what happened, with a button to act on it:
 
 - **Too many conversations are replying at once**, or **your chat app did not answer**: **Try again** sends the message again.
-- **The model refused**, a **rate limit**, or **pi stopped before the reply was finished**: pi's own words, and **Try again**.
+- **The model refused**, a **rate limit**, or **the chat stopped before the reply was finished**: pi's own words, and **Try again**.
 - **A reply is still streaming**, from another tab: **Follow the reply** shows it.
 - **The connection dropped**: **Reconnect** shows what pi saved, and follows the reply if it is still streaming.
 - **Your chat app did not start**: **Try again** starts it again, and **Open your chat app** shows its start steps and logs.
 
+A reply can also end with no answer: the model ran out of room for its answer, ended its turn having only thought, or was about to use a tool but never sent the call. The reply then ends with a note that says so. Send your message again; if the chat is long, type `/compact` first so the model has room. When the tool call never came, send "go on" instead and it picks up where it stopped. The note stays when you reopen the conversation.
+
 ## When Home is not a chat
 
-- Pi needs a model. With none from your admin and no key of your own, Home says so and links to **Settings > Your agent**, where you can store an OpenAI-compatible address, model and key.
-- When your admin turned chat off, or you may not use the pi chat template, Home is the Apps page.
+- Pi needs a model. With none from your admin and no key of your own, Home says so and links to **Settings > Model**, where you can store an OpenAI-compatible address, model and key.
+- When your admin turned chat off, or you may not use the chat template, Home is the Apps page.
 
 ## From the API
 

@@ -16,7 +16,7 @@ Frames reach only coding-agent apps (a template of category `agents`) whose temp
 
 The organization's Frames come only from Tapas's MCP endpoint. A server named `frames` that points anywhere else, for example one a project's own agent config adds, is not the organization's Frames, and the agent guide says so.
 
-The `frames` connector is not listed in **Settings, Connectors**, and nobody connects an account to it: Tapas gets each person's Frames token from Keycloak, as [Agent tokens](/admin/agent-tokens/) describes. A connector you add yourself with the short name `frames` is hidden by the built-in one.
+The `frames` connector is not listed in **Admin, Connectors**, and nobody connects an account to it: Tapas gets each person's Frames token from Keycloak, as [Agent tokens](/admin/agent-tokens/) describes. A connector you add yourself with the short name `frames` is hidden by the built-in one.
 
 ## Changing Frames
 

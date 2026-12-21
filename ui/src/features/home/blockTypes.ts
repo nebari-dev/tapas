@@ -147,7 +147,7 @@ export const BLOCK_TYPES: BlockType[] = [
   {
     type: 'updates',
     name: 'New updates',
-    about: 'What waits on you: approvals, apps that failed and workflows whose last run failed.',
+    about: 'The newest things that changed for you: workflow runs, shares, approvals and apps.',
     icon: Bell,
     size: { w: 12, h: 4 },
     limits: { minW: 3, minH: 3 },

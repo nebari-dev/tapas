@@ -9,7 +9,7 @@ import { useJobs } from '../jobs/queries'
 import { Brushed } from './Brushed'
 import { dayItems } from './day'
 import { heroDate, heroScene, heroSummary, SCENE_NAMES, type Scene } from './scene'
-import { useUpdates } from './Updates'
+import { useWaiting } from './Updates'
 
 /** The illustrations, each loaded only when it is the one to show. */
 const ART = import.meta.glob<string>('../../assets/home/*.svg', { query: '?raw', import: 'default' })
@@ -39,7 +39,7 @@ function useArt(name: string, wanted = true): string | undefined {
 /** What waits on the person and what runs next, in a sentence; nothing while the lists load. */
 function useSummary(now: Date): string | undefined {
   const jobs = useJobs().data
-  const updates = useUpdates()
+  const updates = useWaiting()
   if (!jobs) return undefined
   const items = dayItems(jobs, now)
   // The header speaks of workflows only: dayItems is given no meetings.

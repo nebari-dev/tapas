@@ -78,6 +78,14 @@ func DefaultExec(ctx context.Context, argv []string, dir string, env []string, o
 // pod's environment as the pod's user.
 const PodUserScript = "/opt/javo/pod-user.sh"
 
+// RunDirEnv names the run folder for every step of a run.
+const RunDirEnv = "JAVO_RUN_DIR"
+
+// AgentDir is the folder of the run folder where an agent step keeps its
+// pi session (pi --session-dir "$JAVO_RUN_DIR/agent"): the run's page shows
+// each session saved there as the chat shows a conversation.
+const AgentDir = "agent"
+
 // RunsDir is the folder of the home the runs are kept in: each in
 // RunsDir/<job>/<run id>, with its log and results.
 const RunsDir = "jobs"
@@ -195,10 +203,16 @@ func Run(ctx context.Context, cfg Config, s Spec) int {
 	for _, p := range s.Params {
 		run.Params[p.Name] = p.Value
 	}
-	if s.Source != "" {
-		if !filepath.IsLocal(s.Source) {
-			return finish(string(reasons.SourceMissing), s.Source+" was not found in your home folder")
+	switch {
+	case s.Source != "" && !filepath.IsLocal(s.Source):
+		return finish(string(reasons.SourceMissing), s.Source+" was not found in your home folder")
+	case s.Source != "" && engine.RunsFolder(eng):
+		// A folder runs in place: nothing is copied.
+		run.Source = filepath.Join(cfg.Home, s.Source)
+		if fi, err := os.Stat(run.Source); err != nil || !fi.IsDir() {
+			return finish(string(reasons.SourceMissing), "The folder "+s.Source+" was not found in your home folder")
 		}
+	case s.Source != "":
 		run.Source = filepath.Join(runDir, "input"+filepath.Ext(s.Source))
 		if err := CopyFile(filepath.Join(cfg.Home, s.Source), run.Source, 0o644); err != nil {
 			if os.IsNotExist(err) {
@@ -215,7 +229,9 @@ func Run(ctx context.Context, cfg Config, s Spec) int {
 	if err != nil {
 		return finish(string(reasons.CommandFailed), err.Error())
 	}
-	env := append(os.Environ(), eng.Env(run)...)
+	// JAVO_RUN_DIR is the run folder: an agent step keeps its session
+	// there (RunDirEnv) for the run's page to show.
+	env := append(append(os.Environ(), RunDirEnv+"="+runDir), eng.Env(run)...)
 	dir := engine.WorkDir(eng, run)
 	var failReason, failMessage string
 	for i, argv := range steps {

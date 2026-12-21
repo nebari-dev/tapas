@@ -31,10 +31,11 @@ type AgentConfig struct {
 	Model func(ctx context.Context) string
 	// More is the other models the admin allows (ai.agent.models).
 	More []string
-	// Images is the agent models that take images (ai.agent.imageModels).
+	// Images is the agent models that take images (ai.agent.imageModels);
+	// in person mode, those of a person's models on it take images.
 	Images []string
 	// Set, when set, is the agent models in force read per request (the
-	// AI settings, with the models saved on Settings > AI): it takes
+	// AI settings, with the models saved on Admin > Models): it takes
 	// the place of More and Images.
 	Set func(ctx context.Context) model.AgentSet
 	// Template is the template "Build with pi" starts.
@@ -112,7 +113,7 @@ type agentBuildInput struct {
 	}
 }
 
-const agentKeyNote = "Your own AI agent key, set in Settings > Your agent. Only your coding-agent apps get it."
+const agentKeyNote = "Your own AI agent key, set in Settings > Model. Only your coding-agent apps get it."
 
 func (s *Workspaces) registerAgent(api huma.API) {
 	tag := []string{"ai"}
@@ -244,6 +245,9 @@ func (s *Workspaces) agentStatus(ctx context.Context) (AgentStatus, error) {
 		st.Mode = model.AgentModeLogin
 		if def != "" {
 			st.Mode, st.Model, st.Models = model.AgentModePlatform, def, models
+			// The key manager does not say which models take images:
+			// ai.agent.imageModels does.
+			st.ImageModels = model.AgentImageModels(models, c.Images)
 		}
 		if own, err := s.db.AgentSettings().Get(ctx, u.ID); err == nil {
 			st.KeyLast4 = own.KeyLast4

@@ -70,7 +70,7 @@ func New(openStore dbflag.Opener) *cobra.Command {
 			"people sign in again for their agents to resume. If those tokens cannot be removed, the restore still finishes " +
 			"and the command fails with an error naming <database>.before-restore: delete that file, and do not run the " +
 			"restore again. Every restored app waits, " +
-			"held under the backup's file name, until a platform admin releases the restored apps under Settings, Data " +
+			"held under the backup's file name, until a platform admin releases the restored apps under Admin, Backups " +
 			"(or POST /api/admin/restores/{name}/release), so they do not all start at once. For Postgres use pg_restore " +
 			"(see the Backups page of the admin guide).",
 		Args: cobra.ExactArgs(1),

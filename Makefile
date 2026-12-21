@@ -6,6 +6,9 @@ SQLC := $(LOCALBIN)/sqlc
 # restic for the backup tests: the release binary the image carries (scripts/build/fetch-restic.sh).
 RESTIC := $(LOCALBIN)/restic
 export JAVO_TEST_RESTIC := $(RESTIC)
+# nebi for the workflow bundle tests: the release the image carries (scripts/build/fetch-nebi.sh).
+NEBI := $(LOCALBIN)/nebi
+export JAVO_TEST_NEBI := $(NEBI)
 
 CONTROLLER_TOOLS_VERSION := v0.23.0
 SETUP_ENVTEST_VERSION := v0.25.2
@@ -13,7 +16,7 @@ SETUP_ENVTEST_VERSION := v0.25.2
 SQLC_VERSION := 1.31.1
 ENVTEST_K8S_VERSION := 1.37.0
 
-.PHONY: generate generate-sql rbac test test-db test-postgres envtest-path db-packages openapi local test-local docs docs-serve up dev-up reload down dev-down e2e e2e-quick e2e-full e2e-ai e2e-github e2e-executors e2e-person-models chat-eval compose-up compose-down compose-e2e
+.PHONY: generate generate-sql rbac test test-db test-postgres envtest-path db-packages openapi local test-local docs docs-serve up dev-up reload down dev-down e2e e2e-quick e2e-full e2e-ai e2e-editing e2e-github e2e-executors e2e-person-models chat-eval compose-up compose-down compose-e2e
 
 # Deep copies for internal/model.
 generate: $(CONTROLLER_GEN)
@@ -47,7 +50,7 @@ test-postgres: $(SETUP_ENVTEST) $(RESTIC)
 	KUBEBUILDER_ASSETS="$$($(SETUP_ENVTEST) use $(ENVTEST_K8S_VERSION) --bin-dir $(LOCALBIN)/k8s -p path)" scripts/test/postgres-test.sh env JAVO_TEST_DB=postgres go test -count=1 $(PG_PACKAGES)
 
 # Everything on SQLite (the default engine), then the engine-specific packages on Postgres.
-test: $(SETUP_ENVTEST) $(RESTIC) test-postgres
+test: $(SETUP_ENVTEST) $(RESTIC) $(NEBI) test-postgres
 	KUBEBUILDER_ASSETS="$$($(SETUP_ENVTEST) use $(ENVTEST_K8S_VERSION) --bin-dir $(LOCALBIN)/k8s -p path)" go test ./...
 
 # The KUBEBUILDER_ASSETS path for the envtest binaries, downloading them if needed (CI).
@@ -126,8 +129,9 @@ down dev-down:
 #   e2e-full   every suite, with the dev Keycloak and the hermetic Git side
 #              (JAVO_E2E_GIT=1: Gitea and a fake GitHub pull request list, for
 #              the Git and preview suites; also: make e2e); then the
-#              namespace-modes and node-environments tests, each of which
-#              reconfigures the release and runs alone (TAPAS_E2E_NODE_ENVS=1)
+#              namespace-modes, node-environments and editing tests, each of
+#              which reconfigures the release and runs alone (TAPAS_E2E_NODE_ENVS=1,
+#              JAVO_E2E_EDITING=1)
 # Every kind install (make up) also gets a fake connector and turns connectors
 # on with its host allowed, for the job connector tests; no JAVO_E2E_GIT needed.
 # JAVO_E2E_GITHUB=1 adds one live smoke test against github.com, for a cluster
@@ -160,6 +164,13 @@ e2e e2e-full:
 	$(E2E_ENV) JAVO_E2E_KEYCLOAK=1 $(E2E_TEST) -timeout 40m ./test/e2e/
 	$(E2E_ENV) JAVO_E2E_KEYCLOAK=1 JAVO_E2E_NAMESPACE_MODES=1 $(E2E_TEST) -timeout 15m -run TestNamespaceModes ./test/e2e/
 	$(E2E_ENV) JAVO_E2E_KEYCLOAK=1 TAPAS_E2E_NODE_ENVS=1 $(E2E_TEST) -timeout 20m -run TestNodeEnvironments ./test/e2e/
+	$(E2E_ENV) JAVO_E2E_KEYCLOAK=1 JAVO_E2E_EDITING=1 $(E2E_TEST) -timeout 30m -run '^TestChatAgentEditsAnAppByTheGuide$$' ./test/e2e/
+
+# A chat agent changing someone else's app in a draft by the API guide's
+# steps (test/e2e/editing_test.go): editing on and apps on subdomains for the
+# test (deploy/dev/editing.yaml), path mode again after it. Runs alone.
+e2e-editing: up
+	$(E2E_ENV) JAVO_E2E_EDITING=1 $(E2E_TEST) -timeout 30m -run '^TestChatAgentEditsAnAppByTheGuide$$' ./test/e2e/
 
 # Person mode against the llm-serving pack (test/e2e/person_models_test.go):
 # one kind cluster (PM_CLUSTER, default tapas-pm) with the pack's kind-dev
@@ -237,6 +248,9 @@ $(SQLC): scripts/build/fetch-sqlc.sh
 
 $(RESTIC): scripts/build/fetch-restic.sh
 	scripts/build/fetch-restic.sh $(RESTIC)
+
+$(NEBI): scripts/build/fetch-nebi.sh
+	scripts/build/fetch-nebi.sh $(NEBI)
 
 $(SETUP_ENVTEST):
 	GOBIN=$(LOCALBIN) go install sigs.k8s.io/controller-runtime/tools/setup-envtest@$(SETUP_ENVTEST_VERSION)

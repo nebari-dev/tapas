@@ -28,7 +28,7 @@ Your admin may turn some off, and template admins can add their own. Templates t
 
 **Harf** is [Harf](https://github.com/aktech/harf), a chat page for pi: pi reads files, runs commands and draws charts in the folder you choose, or in `~/workspace` when you choose none. Your chats are kept in `~/.harf`. It gets no model from Tapas: add a provider key such as `OPENROUTER_API_KEY` or `ANTHROPIC_API_KEY` as an environment variable from a [secret](/using/secrets/), or sign in to pi once in the pi coding agent app (`/login`), and Harf uses the same login from your home. Its sample is a small sales table to chart. It stops after an hour unused unless you pick another time. Harf's image has no SSH client, so pi there reaches Git repositories over HTTPS only.
 
-The **pi chat** template is not offered here: Home creates your chat app from it on your first message. See [Chat with pi](/using/chat/).
+The **Chat** template is not offered here: Home creates your chat app from it on your first message. See [Chat](/using/chat/).
 
 In Terminal, Claude Code, herdr and pi, text you select with the mouse (drag, double or triple click) goes to your clipboard at once. Any other copy request (tmux's keyboard copy mode, or in Terminal an editor's yank or a command's output) shows a box with the text, which goes to the clipboard only when you press **Copy**. In Claude Code and pi, tmux drops copy requests from the programs in it. A file or command you did not write cannot quietly change what you paste later.
 

@@ -27,10 +27,11 @@ const (
 	// entries are kept, so it holds a few tens of MB at most.
 	listingSlots      = 256
 	listingMaxEntries = 1000
-	// listingRetry is how often a background refresh asks again while the
-	// file pod starts, and listingGiveUp when it stops asking.
-	listingRetry  = 300 * time.Millisecond
-	listingGiveUp = time.Minute
+	// HomeStartRetry is how often a read of a home asks again while its
+	// file pod starts, and HomeStartWait when it stops asking: a background
+	// listing refresh, and making an app editable (internal/gateway/apps).
+	HomeStartRetry = 300 * time.Millisecond
+	HomeStartWait  = time.Minute
 	// listingWait is how long a request for a folder nothing is cached for
 	// waits for a starting file pod, so the listing comes back on the same
 	// request as soon as the pod is ready.
@@ -140,7 +141,7 @@ func (h *Listings) store(k listingKey, gen uint64, l files.Listing) {
 }
 
 // refresh lists k again in the background unless that is already under
-// way, and returns a channel closed when that refresh ends. While the file pod starts it asks again every listingRetry; a
+// way, and returns a channel closed when that refresh ends. While the file pod starts it asks again every HomeStartRetry; a
 // listing that cannot be read any more (the folder is gone, the home is
 // busy) is dropped so the next request reports why.
 func (h *Listings) refresh(k listingKey) <-chan struct{} {
@@ -161,7 +162,7 @@ func (h *Listings) refresh(k listingKey) <-chan struct{} {
 			h.mu.Unlock()
 			close(done)
 		}()
-		ctx, cancel := context.WithTimeout(files.WithNamespace(context.Background(), k.ns), listingGiveUp)
+		ctx, cancel := context.WithTimeout(files.WithNamespace(context.Background(), k.ns), HomeStartWait)
 		defer cancel()
 		for {
 			l, err := h.Homes.List(ctx, k.user, k.path)
@@ -173,7 +174,7 @@ func (h *Listings) refresh(k listingKey) <-chan struct{} {
 				select {
 				case <-ctx.Done():
 					return
-				case <-time.After(listingRetry):
+				case <-time.After(HomeStartRetry):
 				}
 			default:
 				if !errors.Is(err, files.ErrNotFound) && !errors.Is(err, files.ErrHomeBusy) {
