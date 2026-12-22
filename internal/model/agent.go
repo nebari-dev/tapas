@@ -63,7 +63,7 @@ func (s AgentSet) All() []string { return AgentModels(s.Model, s.More) }
 
 // AgentKeySecret is the name of the secret that holds a person's own agent
 // key. JAVO_ names are the platform's, so a person cannot make or bind one
-// by hand; only Settings > Your agent writes it and only their agent apps get it.
+// by hand; only Settings > Model writes it and only their agent apps get it.
 const AgentKeySecret = ProductEnvPrefix + "AGENT_KEY"
 
 // AgentMode is where the agents of a person get their model: platform while

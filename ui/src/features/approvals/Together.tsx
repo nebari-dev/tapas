@@ -9,6 +9,7 @@ import { Button } from '../../components/Button'
 import { Confirm } from '../../components/Confirm'
 import { useDecidePlan } from '../ai/ai'
 import { describe } from './copy'
+import { Fields } from './values'
 
 /** The actions that may be approved together; anything else, or a change marked as impossible to undo, is decided on its own card. */
 const ROUTINE = new Set(['connector-call', 'follow-up-done'])
@@ -22,14 +23,7 @@ function Listed({ plan }: { plan: Plan }) {
     <li>
       <b>{r.questionText}</b>
       {r.values && r.values.length > 0 ? (
-        <dl className="values">
-          {r.values.map((row) => (
-            <div key={row.label}>
-              <dt>{row.label}</dt>
-              <dd>{row.value}</dd>
-            </div>
-          ))}
-        </dl>
+        <Fields fields={r.values} />
       ) : (
         <p>{plan.planned.summary}</p>
       )}

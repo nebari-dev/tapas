@@ -63,7 +63,7 @@ from Apollo.io itself. A custom connector gets the Lucide `plug` icon.
 
 `ModelLogo` in `src/components/ModelLogo.tsx` reads a model's provider from its id, the prefix before the name
 (`anthropic/claude-opus-5.5`) or the name itself where there is none (`claude-opus-5-5`), and draws that provider's
-mark before the model wherever one is listed: the chat's model chip and menu, Settings > AI and Your agent. A
+mark before the model wherever one is listed: the chat's model chip and menu, Admin > Models and Settings > Model. A
 provider not in the table gets the Lucide `cpu` icon. All files are copied verbatim, from Simple Icons as above or
 from gilbarbara/logos (CC0 1.0) at the commit the connector logos use. Simple Icons has no OpenAI or xAI mark.
 
@@ -108,3 +108,25 @@ and dark mode.
 (https://github.com/apolloio/apollo-mcp-plugin/blob/e4fcd6fe211a20ad40f88e3778b5cd1db17b45e6/server.json) names
 as the server's icon. It is a 256 by 256 PNG wrapped in an SVG, copied verbatim. Apollo.io publishes no
 license for it and no brand kit; it is a trademark of Apollo.io, shown only to name the service.
+
+## The product's mark
+
+`BrandMark` in `src/components/BrandMark.tsx` draws the PowerShift "P" where an install has no logo of its own: the
+sidebar, the sign-in page and a new chat. It is OpenTeams' own mark, not a third-party file.
+
+| File | Source | Use |
+|---|---|---|
+| src/assets/brand/mark-light.svg | PowerShift design file, `powershift-logo` component, light mark, exported 2026-12-19 and copied verbatim | two-color mark, on light grounds |
+| src/assets/brand/mark-dark.svg | The same component, dark mark, exported 2026-12-19 and copied verbatim | white mark, on dark grounds |
+| public/favicon.svg | Both marks' paths in a 64px square, the light one shown unless the browser's color scheme is dark | browser tab |
+| public/favicon.png, public/favicon.ico | The light mark drawn at 180px and 32px on a clear ground | fallbacks, and the home-screen icon |
+
+The brushed ring (`src/assets/brand/ring*.webp`, `RingMark.tsx`) and the animated Hub mark (`HubMark.tsx`) were the
+marks before it. They are kept but no longer drawn.
+
+## The waveform ring
+
+`WaveMark` in `src/components/WaveMark.tsx` draws the ring round today on Home and the agent's mark in the chat. It is
+OpenTeams' own drawing. `src/assets/home/wave-outer.svg` and `wave-inner.svg` are the two layers of the PowerShift
+design file's `Waveform ring` component (light), exported 2026-12-19 and copied verbatim. Their color is set by the
+theme in CSS.

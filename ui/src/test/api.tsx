@@ -28,6 +28,7 @@ const WARM = 'POST /api/files/warm'
 const PENDING = 'GET /api/plans'
 const LIMIT = 'GET /api/ai/limit'
 const FOLLOW_UPS = 'GET /api/follow-ups'
+const WORKFLOWS = 'GET /api/workflows'
 
 /**
  * Replaces fetch with a table keyed by "METHOD /path" (query string ignored
@@ -56,12 +57,17 @@ export function mockApi(routes: Record<string, Handler | Handler[]>) {
     // The sidebar counts pending plans on every page; a test that does not
     // mock the list sees none.
     if (key === PENDING && !(key in routes)) return json({ body: [] })
+    // Home asks for the person's layout; a test that does not mock it draws the standard one.
+    if (key === 'GET /api/home' && !(key in routes)) return json({ body: { custom: false, rev: 0, embedApps: false } })
     // Chat asks for the spending limit when a reply fails; a test that does
     // not mock it runs where limits are off.
     if (key === LIMIT && !(key in routes)) return json({ body: { enabled: false } })
-    // Approvals lists follow-ups under the requests; a test that does not
+    // Activity lists follow-ups under what waits on you; a test that does not
     // mock them runs where follow-ups are off.
     if (key === FOLLOW_UPS && !(key in routes)) return json({ status: 404, body: { title: 'Meeting follow-ups are off on this platform.' } })
+    // The Workflows page asks whether sharing is on; a test that does not
+    // mock it runs where sharing is off.
+    if (key === WORKFLOWS && !(key in routes)) return json({ status: 404, body: { title: 'Sharing workflows is not turned on on this install.' } })
     calls.push(call)
     const entry = routes[key]
     if (!entry) return json({ status: 500, body: { title: `unmocked ${key}` } })

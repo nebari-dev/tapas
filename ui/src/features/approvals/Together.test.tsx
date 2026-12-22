@@ -20,6 +20,7 @@ const send = (id: string, text: string) =>
       action: 'connector-call',
       target: 'gmail__send_message',
       targetName: 'Gmail',
+      params: { arguments: `{"to":"bob@example.org","text":"${text}"}` },
       summary: 'Gmail: send_message',
       destructive: false,
       changes: [{ field: 'text', from: '', to: `"${text}"` }],
@@ -46,7 +47,8 @@ it('approves only the requests it listed when opened', async () => {
   await userEvent.click(screen.getByRole('button', { name: 'Approve 2 routine requests' }))
   rerender(ui([a, b, late]))
   const dialog = screen.getByRole('alertdialog', { name: 'Approve 2 routine requests?' })
-  expect(within(dialog).queryByText('"late"')).toBeNull()
+  expect(within(dialog).getByText('two')).toBeTruthy()
+  expect(within(dialog).queryByText('late')).toBeNull()
   await userEvent.click(within(dialog).getByRole('button', { name: 'Approve 2' }))
   await waitFor(() => expect(calls.count('POST', '/api/plans/m2/approve')).toBe(1))
   expect(calls.count('POST', '/api/plans/m3/approve')).toBe(0)

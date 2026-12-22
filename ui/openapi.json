@@ -251,6 +251,45 @@
         ],
         "type": "object"
       },
+      "AccessView": {
+        "additionalProperties": false,
+        "properties": {
+          "calls": {
+            "items": {
+              "$ref": "#/components/schemas/CallView"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "examples": {
+            "description": "Calls Tapas made up for the rules, for the person reading",
+            "items": {
+              "$ref": "#/components/schemas/ExampleView"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "rules": {
+            "items": {
+              "$ref": "#/components/schemas/RuleView"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "calls",
+          "rules",
+          "examples"
+        ],
+        "type": "object"
+      },
       "AddedBy": {
         "additionalProperties": false,
         "properties": {
@@ -790,6 +829,54 @@
         ],
         "type": "object"
       },
+      "AppDraftView": {
+        "additionalProperties": false,
+        "properties": {
+          "author": {
+            "$ref": "#/components/schemas/Owner"
+          },
+          "conflicts": {
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "head": {
+            "description": "The draft's latest commit",
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "number": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "preview": {
+            "$ref": "#/components/schemas/ChangePreview"
+          },
+          "title": {
+            "type": "string"
+          },
+          "updatedAt": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "author",
+          "title",
+          "head",
+          "number",
+          "updatedAt",
+          "conflicts"
+        ],
+        "type": "object"
+      },
       "AppLogs": {
         "additionalProperties": false,
         "properties": {
@@ -813,6 +900,59 @@
         ],
         "type": "object"
       },
+      "AppVersionView": {
+        "additionalProperties": false,
+        "properties": {
+          "at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "author": {
+            "$ref": "#/components/schemas/Owner",
+            "description": "Whose draft it was, for a published draft"
+          },
+          "by": {
+            "$ref": "#/components/schemas/Owner",
+            "description": "Who made this version live"
+          },
+          "commit": {
+            "type": "string"
+          },
+          "current": {
+            "type": "boolean"
+          },
+          "draft": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "import",
+              "publish",
+              "restore"
+            ],
+            "type": "string"
+          },
+          "restoredFrom": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "commit",
+          "kind",
+          "by",
+          "title",
+          "at",
+          "current"
+        ],
+        "type": "object"
+      },
       "AskInputBody": {
         "additionalProperties": false,
         "properties": {
@@ -824,6 +964,22 @@
         },
         "required": [
           "question"
+        ],
+        "type": "object"
+      },
+      "Asked": {
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "value": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "value"
         ],
         "type": "object"
       },
@@ -1516,6 +1672,32 @@
         ],
         "type": "object"
       },
+      "CallView": {
+        "additionalProperties": false,
+        "properties": {
+          "connector": {
+            "description": "The connector's short name",
+            "type": "string"
+          },
+          "connectorName": {
+            "description": "Its name, when this install has it",
+            "type": "string"
+          },
+          "mode": {
+            "description": "read or write, as the admin set it; empty when this install has no such connector",
+            "type": "string"
+          },
+          "tool": {
+            "description": "\u003cconnector\u003e__\u003ctool\u003e",
+            "type": "string"
+          }
+        },
+        "required": [
+          "connector",
+          "tool"
+        ],
+        "type": "object"
+      },
       "CatalogEntry": {
         "additionalProperties": false,
         "properties": {
@@ -1619,6 +1801,62 @@
           "field",
           "from",
           "to"
+        ],
+        "type": "object"
+      },
+      "ChangePreview": {
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "owner": {
+            "type": "string"
+          },
+          "url": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "owner",
+          "url"
+        ],
+        "type": "object"
+      },
+      "Changes": {
+        "additionalProperties": false,
+        "properties": {
+          "accessAdded": {
+            "$ref": "#/components/schemas/AccessView"
+          },
+          "accessRemoved": {
+            "$ref": "#/components/schemas/AccessView"
+          },
+          "files": {
+            "items": {
+              "$ref": "#/components/schemas/FileChange"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "inputsAdded": {
+            "items": {
+              "$ref": "#/components/schemas/WorkflowInput"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "files",
+          "accessAdded",
+          "accessRemoved",
+          "inputsAdded"
         ],
         "type": "object"
       },
@@ -1919,6 +2157,26 @@
         ],
         "type": "object"
       },
+      "CodeRepository": {
+        "additionalProperties": false,
+        "properties": {
+          "file": {
+            "type": "string"
+          },
+          "live": {
+            "type": "string"
+          },
+          "path": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "path",
+          "live",
+          "file"
+        ],
+        "type": "object"
+      },
       "CommandInputBody": {
         "additionalProperties": false,
         "properties": {
@@ -2118,7 +2376,7 @@
             "additionalProperties": {
               "type": "string"
             },
-            "description": "Tool name to read, write or off; a tool not listed is a write",
+            "description": "Tool name to read, write or off; a tool not listed is a read for an agent when its server says it only reads, and a write otherwise",
             "type": "object"
           },
           "url": {
@@ -2322,6 +2580,28 @@
           "scope",
           "prefix",
           "createdAt"
+        ],
+        "type": "object"
+      },
+      "CredentialWarning": {
+        "additionalProperties": false,
+        "properties": {
+          "kind": {
+            "description": "What it looks like, such as password= or GitHub token (ghp_...); never the value",
+            "type": "string"
+          },
+          "line": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "path": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "path",
+          "line",
+          "kind"
         ],
         "type": "object"
       },
@@ -2766,6 +3046,28 @@
         ],
         "type": "object"
       },
+      "DraftsOutputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/AppDraftView"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "repository": {
+            "$ref": "#/components/schemas/CodeRepository"
+          }
+        },
+        "required": [
+          "repository",
+          "items"
+        ],
+        "type": "object"
+      },
       "Dropped": {
         "additionalProperties": false,
         "properties": {
@@ -2781,6 +3083,80 @@
         "required": [
           "refs",
           "actions"
+        ],
+        "type": "object"
+      },
+      "EditorsInputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "editorsCanPublish": {
+            "description": "Let every editor publish a draft to the live app",
+            "type": "boolean"
+          },
+          "users": {
+            "description": "Identity names of the editors: the whole list",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 50,
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "users",
+          "editorsCanPublish"
+        ],
+        "type": "object"
+      },
+      "EditorsView": {
+        "additionalProperties": false,
+        "properties": {
+          "canAdd": {
+            "type": "boolean"
+          },
+          "canManage": {
+            "type": "boolean"
+          },
+          "canPublish": {
+            "type": "boolean"
+          },
+          "editors": {
+            "items": {
+              "$ref": "#/components/schemas/Person"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "editorsCanPublish": {
+            "type": "boolean"
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "noHome": {
+            "type": "string"
+          },
+          "publishRisk": {
+            "type": "string"
+          },
+          "refusal": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "enabled",
+          "editors",
+          "editorsCanPublish",
+          "canManage",
+          "canAdd",
+          "canPublish",
+          "noHome",
+          "publishRisk"
         ],
         "type": "object"
       },
@@ -3136,6 +3512,37 @@
         ],
         "type": "object"
       },
+      "ExampleView": {
+        "additionalProperties": false,
+        "properties": {
+          "arguments": {},
+          "calls": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "expect": {
+            "enum": [
+              "allowed",
+              "denied"
+            ],
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "tool": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "title",
+          "tool",
+          "arguments",
+          "calls",
+          "expect"
+        ],
+        "type": "object"
+      },
       "ExplainInputBody": {
         "additionalProperties": false,
         "properties": {
@@ -3278,6 +3685,27 @@
         ],
         "type": "object"
       },
+      "FileChange": {
+        "additionalProperties": false,
+        "properties": {
+          "change": {
+            "enum": [
+              "added",
+              "removed",
+              "changed"
+            ],
+            "type": "string"
+          },
+          "path": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "path",
+          "change"
+        ],
+        "type": "object"
+      },
       "FileEntry": {
         "additionalProperties": false,
         "properties": {
@@ -3345,6 +3773,32 @@
           "truncated",
           "stale",
           "ageSeconds"
+        ],
+        "type": "object"
+      },
+      "FileView": {
+        "additionalProperties": false,
+        "properties": {
+          "digest": {
+            "description": "sha256:\u003chex\u003e of the content",
+            "type": "string"
+          },
+          "path": {
+            "type": "string"
+          },
+          "size": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "text": {
+            "description": "The content, for a UTF-8 text file of at most 64 KiB",
+            "type": "string"
+          }
+        },
+        "required": [
+          "path",
+          "size",
+          "digest"
         ],
         "type": "object"
       },
@@ -3487,6 +3941,133 @@
         ],
         "type": "object"
       },
+      "Frame": {
+        "additionalProperties": false,
+        "properties": {
+          "markdown": {
+            "description": "The Frame as Markdown, with what it inherits, as an agent reads it; empty for any state but ok",
+            "type": "string"
+          },
+          "message": {
+            "description": "Why, for any state but ok",
+            "type": "string"
+          },
+          "name": {
+            "description": "The Frame's name",
+            "type": "string"
+          },
+          "state": {
+            "description": "ok: the answer holds what Frames gave. off: Frames is not set up here. not_connected: sign in to Tapas again. denied: the connector policy does not let Knowledge read Frames",
+            "enum": [
+              "ok",
+              "off",
+              "not_connected",
+              "denied"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "state",
+          "name",
+          "markdown"
+        ],
+        "type": "object"
+      },
+      "FrameParent": {
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "description": "The parent's name, the part of ref after the last slash",
+            "type": "string"
+          },
+          "ref": {
+            "description": "The parent as Frames names it: org/name",
+            "type": "string"
+          },
+          "version": {
+            "description": "The parent's version the Frame pins",
+            "type": "string"
+          }
+        },
+        "required": [
+          "ref",
+          "name",
+          "version"
+        ],
+        "type": "object"
+      },
+      "FrameSummary": {
+        "additionalProperties": false,
+        "properties": {
+          "description": {
+            "description": "Its one-line summary",
+            "type": "string"
+          },
+          "name": {
+            "description": "The Frame's name, which GET /api/frames/{name} reads",
+            "type": "string"
+          },
+          "parents": {
+            "description": "With parents=true, the Frames it inherits from, in order; left out when it inherits from none, and always without parents=true",
+            "items": {
+              "$ref": "#/components/schemas/FrameParent"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "version": {
+            "description": "Its latest version",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "version",
+          "description"
+        ],
+        "type": "object"
+      },
+      "FramesList": {
+        "additionalProperties": false,
+        "properties": {
+          "frames": {
+            "description": "The Frames the person may read, in Frames' order; empty for any state but ok",
+            "items": {
+              "$ref": "#/components/schemas/FrameSummary"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "incomplete": {
+            "description": "With parents=true: some Frames' parents could not be read, so the hierarchy may miss links",
+            "type": "boolean"
+          },
+          "message": {
+            "description": "Why, for any state but ok",
+            "type": "string"
+          },
+          "state": {
+            "description": "ok: the answer holds what Frames gave. off: Frames is not set up here. not_connected: sign in to Tapas again. denied: the connector policy does not let Knowledge read Frames",
+            "enum": [
+              "ok",
+              "off",
+              "not_connected",
+              "denied"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "state",
+          "frames"
+        ],
+        "type": "object"
+      },
       "Group": {
         "additionalProperties": false,
         "properties": {
@@ -3580,6 +4161,158 @@
         ],
         "type": "object"
       },
+      "HomeBlock": {
+        "additionalProperties": false,
+        "properties": {
+          "h": {
+            "description": "How many rows the block spans",
+            "format": "int64",
+            "maximum": 400,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "id": {
+            "description": "Names the block within the layout",
+            "maxLength": 32,
+            "minLength": 1,
+            "pattern": "^[A-Za-z0-9_-]+$",
+            "type": "string"
+          },
+          "settings": {
+            "additionalProperties": {},
+            "description": "The block's own settings, at most 16 KiB as JSON",
+            "type": "object"
+          },
+          "type": {
+            "description": "What the block shows, such as hero, today, updates, recent-apps or app",
+            "maxLength": 32,
+            "minLength": 1,
+            "pattern": "^[a-z][a-z0-9-]*$",
+            "type": "string"
+          },
+          "w": {
+            "description": "How many of the 12 columns the block spans",
+            "format": "int64",
+            "maximum": 12,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "x": {
+            "description": "The column the block starts at, from 0",
+            "format": "int64",
+            "maximum": 11,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "y": {
+            "description": "The row the block starts at, from 0",
+            "format": "int64",
+            "maximum": 400,
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "type",
+          "x",
+          "y",
+          "w",
+          "h"
+        ],
+        "type": "object"
+      },
+      "HomeLayout": {
+        "additionalProperties": false,
+        "properties": {
+          "pages": {
+            "description": "The pages, at least one and at most 8",
+            "items": {
+              "$ref": "#/components/schemas/HomePage"
+            },
+            "maxItems": 8,
+            "minItems": 1,
+            "type": "array"
+          },
+          "version": {
+            "description": "The layout's version: 1",
+            "format": "int64",
+            "maximum": 1,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "version",
+          "pages"
+        ],
+        "type": "object"
+      },
+      "HomePage": {
+        "additionalProperties": false,
+        "properties": {
+          "blocks": {
+            "description": "The page's blocks, at most 24",
+            "items": {
+              "$ref": "#/components/schemas/HomeBlock"
+            },
+            "maxItems": 24,
+            "type": "array"
+          },
+          "id": {
+            "description": "Names the page within the layout",
+            "maxLength": 32,
+            "minLength": 1,
+            "pattern": "^[A-Za-z0-9_-]+$",
+            "type": "string"
+          },
+          "name": {
+            "description": "What the person calls the page",
+            "maxLength": 40,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "blocks"
+        ],
+        "type": "object"
+      },
+      "HomeView": {
+        "additionalProperties": false,
+        "properties": {
+          "custom": {
+            "description": "Whether the person saved a layout; false for the standard one",
+            "type": "boolean"
+          },
+          "embedApps": {
+            "description": "Whether an app block shows its app in a frame: only where every app has an address of its own (subdomain mode)",
+            "type": "boolean"
+          },
+          "layout": {
+            "$ref": "#/components/schemas/HomeLayout",
+            "description": "The saved layout; absent for the standard one, which the web UI holds"
+          },
+          "rev": {
+            "description": "Counts the person's saves, from 1; 0 for the standard layout",
+            "format": "int64",
+            "type": "integer"
+          },
+          "updatedAt": {
+            "description": "When the layout was saved; absent for the standard one",
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "custom",
+          "rev",
+          "embedApps"
+        ],
+        "type": "object"
+      },
       "IdleStopInputBody": {
         "additionalProperties": false,
         "properties": {
@@ -3668,6 +4401,75 @@
         "required": [
           "apiDocs",
           "tokenMaxDays",
+          "version"
+        ],
+        "type": "object"
+      },
+      "InstallInputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "digest": {
+            "description": "The digest of the version you reviewed; a version with another is refused (409)",
+            "maxLength": 128,
+            "type": "string"
+          },
+          "displayName": {
+            "description": "Your copy's name; default the workflow's",
+            "maxLength": 100,
+            "type": "string"
+          },
+          "inputs": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Values of the workflow's inputs, by name; one left out keeps the workflow's default, and one without a default must be given",
+            "maxProperties": 32,
+            "type": "object"
+          },
+          "schedule": {
+            "$ref": "#/components/schemas/ScheduleBody",
+            "description": "When your copy runs, your choice (the publisher's is a suggestion); null or absent runs it only when you ask. It starts paused."
+          },
+          "template": {
+            "description": "The template your copy runs on; default one you may use that runs workflows",
+            "maxLength": 253,
+            "type": "string"
+          },
+          "version": {
+            "description": "The version to install; default the newest",
+            "format": "int64",
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        "type": "object"
+      },
+      "Installed": {
+        "additionalProperties": false,
+        "properties": {
+          "job": {
+            "$ref": "#/components/schemas/JobDetail"
+          }
+        },
+        "required": [
+          "job"
+        ],
+        "type": "object"
+      },
+      "InstalledView": {
+        "additionalProperties": false,
+        "properties": {
+          "version": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "workflow": {
+            "description": "The workflow's id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "workflow",
           "version"
         ],
         "type": "object"
@@ -3886,6 +4688,10 @@
           },
           "environment": {
             "$ref": "#/components/schemas/EnvironmentView"
+          },
+          "installed": {
+            "$ref": "#/components/schemas/InstalledView",
+            "description": "The shared workflow version this job is an installed copy of; absent for a job its owner made"
           },
           "kernel": {
             "type": "string"
@@ -4262,6 +5068,52 @@
         },
         "type": "object"
       },
+      "JobRuns": {
+        "additionalProperties": false,
+        "properties": {
+          "job": {
+            "description": "The job's short name",
+            "type": "string"
+          },
+          "moreScheduled": {
+            "description": "true when the range holds more times than scheduled lists",
+            "type": "boolean"
+          },
+          "runs": {
+            "description": "The runs whose time (scheduled, else started, else requested) is in the range, newest first",
+            "items": {
+              "$ref": "#/components/schemas/RunView"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "runsFrom": {
+            "description": "Set when older runs were pruned and the range starts before the oldest kept: the time of that run. Runs before it are not listed",
+            "format": "date-time",
+            "type": "string"
+          },
+          "scheduled": {
+            "description": "Times its schedule runs it after now and in the range, RFC 3339 UTC, in order; none while paused",
+            "items": {
+              "format": "date-time",
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "job",
+          "runs",
+          "scheduled",
+          "moreScheduled"
+        ],
+        "type": "object"
+      },
       "JobScheduleBody": {
         "additionalProperties": false,
         "properties": {
@@ -4553,6 +5405,24 @@
         ],
         "type": "object"
       },
+      "ListWorkflowsResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/WorkflowView"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "type": "object"
+      },
       "LockPlace": {
         "additionalProperties": false,
         "properties": {
@@ -4735,6 +5605,34 @@
         },
         "required": [
           "modelAccess"
+        ],
+        "type": "object"
+      },
+      "MoveInputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "digest": {
+            "description": "The digest of the version you reviewed; a version with another is refused (409)",
+            "maxLength": 128,
+            "type": "string"
+          },
+          "inputs": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Values for the version's inputs, by name, such as the ones it adds; one left out keeps your value, else the version's default",
+            "maxProperties": 32,
+            "type": "object"
+          },
+          "version": {
+            "description": "The version to run from now on, newer or older",
+            "format": "int64",
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "version"
         ],
         "type": "object"
       },
@@ -5082,6 +5980,11 @@
             "type": "string"
           },
           "createdAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "decidedAt": {
+            "description": "When it was approved, turned down or failed; absent while it waits",
             "format": "date-time",
             "type": "string"
           },
@@ -5575,6 +6478,148 @@
         ],
         "type": "object"
       },
+      "Preview": {
+        "additionalProperties": false,
+        "properties": {
+          "agentMade": {
+            "description": "For a job: a coding agent made it or last changed what it runs, so publishing it needs reviewed",
+            "type": "boolean"
+          },
+          "description": {
+            "description": "SKILL.md's description",
+            "type": "string"
+          },
+          "files": {
+            "items": {
+              "$ref": "#/components/schemas/PreviewFile"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "folder": {
+            "description": "The folder read, relative to your home; publish a job with it",
+            "type": "string"
+          },
+          "jobVersion": {
+            "description": "For a job: its version as read; publish sends it as reviewed for a job a coding agent made",
+            "format": "int64",
+            "type": "integer"
+          },
+          "latest": {
+            "description": "Your workflow of this name's newest version; 0 when this publish would be its first",
+            "format": "int64",
+            "type": "integer"
+          },
+          "left": {
+            "description": "Paths of the folder that would not go out: what .gitignore and [tool.nebi.bundle] leave out, and .git and .pixi (shown as \u003cname\u003e/)",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "name": {
+            "description": "SKILL.md's name: the workflow it publishes to",
+            "type": "string"
+          },
+          "plan": {
+            "description": "Names exactly these files: publish with it to send them and nothing else",
+            "type": "string"
+          },
+          "script": {
+            "description": "For a command job: the script its command runs, found in your home",
+            "type": "string"
+          },
+          "secrets": {
+            "description": "Your secret values in the files Tapas writes from the job: publishing is refused until they move into secrets the job reads",
+            "items": {
+              "$ref": "#/components/schemas/SecretFound"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "secretsUnchecked": {
+            "description": "Some of your secret values could not be looked for yet",
+            "type": "boolean"
+          },
+          "tag": {
+            "description": "The content tag the version would get",
+            "type": "string"
+          },
+          "warnings": {
+            "description": "Words of those files that look like credentials; they do not stop the publish",
+            "items": {
+              "$ref": "#/components/schemas/CredentialWarning"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "name",
+          "description",
+          "tag",
+          "plan",
+          "files",
+          "left",
+          "latest",
+          "folder"
+        ],
+        "type": "object"
+      },
+      "PreviewFile": {
+        "additionalProperties": false,
+        "properties": {
+          "digest": {
+            "description": "sha256:\u003chex\u003e of the content as it would go out (a notebook without its outputs)",
+            "type": "string"
+          },
+          "generated": {
+            "description": "Written into the published copy from the job: a workflow file the folder lacks (workflow.yaml, SKILL.md, pixi.toml, pixi.lock), or its pixi.toml with a task for the job's command added. Your home is never written.",
+            "type": "boolean"
+          },
+          "path": {
+            "type": "string"
+          },
+          "size": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "text": {
+            "description": "A generated file's content, but pixi.lock's, to read before publishing",
+            "type": "string"
+          }
+        },
+        "required": [
+          "path",
+          "size",
+          "digest"
+        ],
+        "type": "object"
+      },
+      "PreviewFolderInputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "folder": {
+            "description": "The workflow folder, relative to your home",
+            "maxLength": 4096,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "folder"
+        ],
+        "type": "object"
+      },
       "PreviewInputBody": {
         "additionalProperties": false,
         "properties": {
@@ -5954,6 +6999,127 @@
         ],
         "type": "object"
       },
+      "PublishBody": {
+        "additionalProperties": false,
+        "properties": {
+          "changes": {
+            "description": "What this version changes",
+            "maxLength": 2000,
+            "type": "string"
+          },
+          "description": {
+            "description": "What the workflow does, shown in the list of shared workflows; default SKILL.md's description",
+            "maxLength": 1024,
+            "type": "string"
+          },
+          "folder": {
+            "description": "For a job: the folder to publish, relative to your home; default the one holding the job's file, or the script a command job runs (publish-preview's folder)",
+            "maxLength": 4096,
+            "type": "string"
+          },
+          "plan": {
+            "description": "The plan of the preview you reviewed (publish-preview): only exactly those files go out, else 409",
+            "maxLength": 128,
+            "type": "string"
+          },
+          "reviewed": {
+            "description": "For a job a coding agent made or last changed (publish-preview's agentMade): the preview's jobVersion, saying you checked what the job runs, sent with the preview's plan. Once the version is published, the agent's mark comes off the job, as saving it yourself would, audited as job.review; without both the publish is refused (422), and a job changed since is 409. Ignored for any other job.",
+            "format": "int64",
+            "minimum": 1,
+            "type": "integer"
+          },
+          "tag": {
+            "description": "The tag of the preview you reviewed: a folder whose files now make another tag is refused (409)",
+            "maxLength": 64,
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "PublishFolderInputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "changes": {
+            "description": "What this version changes",
+            "maxLength": 2000,
+            "type": "string"
+          },
+          "description": {
+            "description": "What the workflow does, shown in the list of shared workflows; default SKILL.md's description",
+            "maxLength": 1024,
+            "type": "string"
+          },
+          "folder": {
+            "description": "The workflow folder, relative to your home",
+            "maxLength": 4096,
+            "minLength": 1,
+            "type": "string"
+          },
+          "plan": {
+            "description": "The plan of the preview you reviewed (publish-preview): only exactly those files go out, else 409",
+            "maxLength": 128,
+            "type": "string"
+          },
+          "tag": {
+            "description": "The tag of the preview you reviewed: a folder whose files now make another tag is refused (409)",
+            "maxLength": 64,
+            "type": "string"
+          }
+        },
+        "required": [
+          "folder"
+        ],
+        "type": "object"
+      },
+      "PublishInputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "head": {
+            "description": "The draft's latest commit you looked at (its head): only that is published",
+            "maxLength": 64,
+            "type": "string"
+          }
+        },
+        "required": [
+          "head"
+        ],
+        "type": "object"
+      },
+      "PublishView": {
+        "additionalProperties": false,
+        "properties": {
+          "state": {
+            "enum": [
+              "published",
+              "awaiting-approval"
+            ],
+            "type": "string"
+          },
+          "version": {
+            "$ref": "#/components/schemas/AppVersionView"
+          }
+        },
+        "required": [
+          "state"
+        ],
+        "type": "object"
+      },
+      "Published": {
+        "additionalProperties": false,
+        "properties": {
+          "version": {
+            "$ref": "#/components/schemas/VersionView"
+          },
+          "workflow": {
+            "$ref": "#/components/schemas/WorkflowView"
+          }
+        },
+        "required": [
+          "workflow",
+          "version"
+        ],
+        "type": "object"
+      },
       "PutLimitDefaultInputBody": {
         "additionalProperties": false,
         "properties": {
@@ -6100,6 +7266,14 @@
             "description": "A job's own token proposed the plan",
             "type": "boolean"
           },
+          "person": {
+            "description": "Identity name of the person who asked, when not the owner",
+            "type": "string"
+          },
+          "personName": {
+            "description": "Display name of the person who asked, when not the owner",
+            "type": "string"
+          },
           "token": {
             "description": "Name of the API token that proposed the plan",
             "type": "string"
@@ -6212,6 +7386,175 @@
         ],
         "type": "object"
       },
+      "RuleView": {
+        "additionalProperties": false,
+        "properties": {
+          "description": {
+            "type": "string"
+          },
+          "params": {
+            "description": "The publisher's parameters, as data"
+          },
+          "problem": {
+            "description": "Why Tapas cannot word or check this rule on this install",
+            "type": "string"
+          },
+          "template": {
+            "type": "string"
+          },
+          "title": {
+            "description": "Tapas's words for the rule; empty when it cannot be worded here (see problem)",
+            "type": "string"
+          },
+          "tool": {
+            "description": "The call it guards",
+            "type": "string"
+          }
+        },
+        "required": [
+          "template",
+          "tool",
+          "params"
+        ],
+        "type": "object"
+      },
+      "RunActivity": {
+        "additionalProperties": false,
+        "properties": {
+          "cursor": {
+            "description": "Pass it back as cursor to get only the steps that came since",
+            "type": "string"
+          },
+          "done": {
+            "description": "The run has ended: nothing more will happen",
+            "type": "boolean"
+          },
+          "reset": {
+            "description": "Steps replace every step the client has, rather than following them",
+            "type": "boolean"
+          },
+          "run": {
+            "$ref": "#/components/schemas/RunView"
+          },
+          "steps": {
+            "description": "Oldest first: every step when reset is true, else the ones after those the cursor names",
+            "items": {
+              "$ref": "#/components/schemas/RunStep"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "waitingOn": {
+            "description": "While the run goes: what it waits on now, in plain words",
+            "type": "string"
+          }
+        },
+        "required": [
+          "run",
+          "steps",
+          "reset",
+          "cursor",
+          "done"
+        ],
+        "type": "object"
+      },
+      "RunAgent": {
+        "additionalProperties": false,
+        "properties": {
+          "messages": {
+            "description": "Each pi session saved in the run folder's agent folder, in the order of their files, as the chat shows a conversation; empty for a run with none",
+            "items": {
+              "$ref": "#/components/schemas/RunMessage"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "messages"
+        ],
+        "type": "object"
+      },
+      "RunCallView": {
+        "additionalProperties": false,
+        "properties": {
+          "allowed": {
+            "description": "False for a call Tapas refused",
+            "type": "boolean"
+          },
+          "asked": {
+            "description": "A short summary of the call's arguments: only those that say what it is about (recipient, subject, repository, search), never a body, a file or a credential; untrusted plain text",
+            "items": {
+              "$ref": "#/components/schemas/Asked"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "connector": {
+            "description": "The connector's name on this install: the part of tool before __",
+            "type": "string"
+          },
+          "outcome": {
+            "description": "How the call ended, as its audit row says: ok, tool_error, upstream_error, timeout, or a denied_ outcome",
+            "type": "string"
+          },
+          "rule": {
+            "description": "Why the call was allowed (the job's rules that guard the tool, as worded when approved) or refused (the words it was answered with); plain text",
+            "type": "string"
+          },
+          "tool": {
+            "description": "The call's full name, \u003cconnector\u003e__\u003ctool\u003e, as the run called it",
+            "type": "string"
+          }
+        },
+        "required": [
+          "tool",
+          "connector",
+          "allowed",
+          "outcome",
+          "rule",
+          "asked"
+        ],
+        "type": "object"
+      },
+      "RunMessage": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "parts": {
+            "description": "The AI SDK's message parts: text, reasoning, step-start and dynamic-tool, as the chat's history has them; untrusted text",
+            "items": {
+              "additionalProperties": {},
+              "type": "object"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "role": {
+            "enum": [
+              "user",
+              "assistant"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "role",
+          "parts"
+        ],
+        "type": "object"
+      },
       "RunNowInputBody": {
         "additionalProperties": false,
         "properties": {
@@ -6267,6 +7610,70 @@
           "job",
           "owner",
           "runId"
+        ],
+        "type": "object"
+      },
+      "RunStep": {
+        "additionalProperties": false,
+        "properties": {
+          "at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "call": {
+            "$ref": "#/components/schemas/RunCallView"
+          },
+          "detail": {
+            "description": "The platform's or the run's own words for it: untrusted plain text, never markup",
+            "type": "string"
+          },
+          "id": {
+            "description": "Names the step the same way on every read",
+            "type": "string"
+          },
+          "kind": {
+            "description": "stage: a step of the run's own; call: a connector call it made (see call)",
+            "enum": [
+              "stage",
+              "call"
+            ],
+            "type": "string"
+          },
+          "problem": {
+            "description": "Something went wrong here, even if the run went on",
+            "type": "boolean"
+          },
+          "stage": {
+            "description": "What the run was doing",
+            "enum": [
+              "queued",
+              "waiting",
+              "starting",
+              "pulling",
+              "installing",
+              "running",
+              "finished",
+              "failed",
+              "stopped"
+            ],
+            "type": "string"
+          },
+          "text": {
+            "description": "What happened, in plain words",
+            "type": "string"
+          },
+          "until": {
+            "description": "When the step ended; absent for a moment, or a step still going",
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "stage",
+          "at",
+          "text"
         ],
         "type": "object"
       },
@@ -6335,6 +7742,25 @@
           "trigger",
           "outcome",
           "outputs"
+        ],
+        "type": "object"
+      },
+      "RunsRangeOutputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "description": "Each of your jobs, newest first",
+            "items": {
+              "$ref": "#/components/schemas/JobRuns"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "items"
         ],
         "type": "object"
       },
@@ -6462,6 +7888,24 @@
         ],
         "type": "object"
       },
+      "ScheduleBody": {
+        "additionalProperties": false,
+        "properties": {
+          "cron": {
+            "maxLength": 256,
+            "type": "string"
+          },
+          "timeZone": {
+            "maxLength": 64,
+            "type": "string"
+          }
+        },
+        "required": [
+          "cron",
+          "timeZone"
+        ],
+        "type": "object"
+      },
       "ScheduleView": {
         "additionalProperties": false,
         "properties": {
@@ -6530,6 +7974,24 @@
         "required": [
           "name",
           "value"
+        ],
+        "type": "object"
+      },
+      "SecretFound": {
+        "additionalProperties": false,
+        "properties": {
+          "path": {
+            "description": "The file Tapas writes from the job that holds it",
+            "type": "string"
+          },
+          "secret": {
+            "description": "The name of your secret whose value it holds; the value is never shown",
+            "type": "string"
+          }
+        },
+        "required": [
+          "path",
+          "secret"
         ],
         "type": "object"
       },
@@ -7040,6 +8502,9 @@
           "hasToken": {
             "type": "boolean"
           },
+          "managed": {
+            "type": "boolean"
+          },
           "path": {
             "type": "string"
           },
@@ -7063,6 +8528,7 @@
           }
         },
         "required": [
+          "managed",
           "url",
           "ref",
           "path",
@@ -7072,6 +8538,42 @@
           "webURL",
           "previewsAvailable",
           "webhookConfigured"
+        ],
+        "type": "object"
+      },
+      "SpecView": {
+        "additionalProperties": false,
+        "properties": {
+          "access": {
+            "$ref": "#/components/schemas/AccessView"
+          },
+          "inputs": {
+            "items": {
+              "$ref": "#/components/schemas/WorkflowInput"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "task": {
+            "type": "string"
+          },
+          "triggers": {
+            "items": {
+              "$ref": "#/components/schemas/WorkflowTrigger"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "task",
+          "triggers",
+          "inputs",
+          "access"
         ],
         "type": "object"
       },
@@ -7977,6 +9479,127 @@
         ],
         "type": "object"
       },
+      "VersionDetail": {
+        "additionalProperties": false,
+        "properties": {
+          "changes": {
+            "description": "What changed since the version before, in the publisher's words",
+            "type": "string"
+          },
+          "digest": {
+            "description": "The manifest digest every install pulls by",
+            "type": "string"
+          },
+          "files": {
+            "items": {
+              "$ref": "#/components/schemas/FileView"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "publishedAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "ref": {
+            "description": "repository@digest",
+            "type": "string"
+          },
+          "repository": {
+            "description": "The OCI repository of the bundle",
+            "type": "string"
+          },
+          "skill": {
+            "description": "SKILL.md as published",
+            "type": "string"
+          },
+          "tag": {
+            "type": "string"
+          },
+          "version": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "workflow": {
+            "$ref": "#/components/schemas/SpecView"
+          }
+        },
+        "required": [
+          "skill",
+          "workflow",
+          "files",
+          "version",
+          "repository",
+          "digest",
+          "tag",
+          "ref",
+          "changes",
+          "publishedAt"
+        ],
+        "type": "object"
+      },
+      "VersionView": {
+        "additionalProperties": false,
+        "properties": {
+          "changes": {
+            "description": "What changed since the version before, in the publisher's words",
+            "type": "string"
+          },
+          "digest": {
+            "description": "The manifest digest every install pulls by",
+            "type": "string"
+          },
+          "publishedAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "ref": {
+            "description": "repository@digest",
+            "type": "string"
+          },
+          "repository": {
+            "description": "The OCI repository of the bundle",
+            "type": "string"
+          },
+          "tag": {
+            "type": "string"
+          },
+          "version": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "version",
+          "repository",
+          "digest",
+          "tag",
+          "ref",
+          "changes",
+          "publishedAt"
+        ],
+        "type": "object"
+      },
+      "VersionsOutputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/AppVersionView"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "type": "object"
+      },
       "WebhookBody": {
         "additionalProperties": false,
         "properties": {
@@ -8015,6 +9638,132 @@
           "url",
           "secret",
           "notice"
+        ],
+        "type": "object"
+      },
+      "WorkflowDetail": {
+        "additionalProperties": false,
+        "properties": {
+          "description": {
+            "description": "SKILL.md's description",
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "latest": {
+            "description": "The newest version",
+            "format": "int64",
+            "type": "integer"
+          },
+          "name": {
+            "description": "SKILL.md's name, unique per publisher",
+            "type": "string"
+          },
+          "publisher": {
+            "description": "Identity name of the person who published it",
+            "type": "string"
+          },
+          "updatedAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "versions": {
+            "items": {
+              "$ref": "#/components/schemas/VersionView"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "versions",
+          "id",
+          "name",
+          "description",
+          "publisher",
+          "latest",
+          "updatedAt"
+        ],
+        "type": "object"
+      },
+      "WorkflowInput": {
+        "additionalProperties": false,
+        "properties": {
+          "default": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "type": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "type"
+        ],
+        "type": "object"
+      },
+      "WorkflowTrigger": {
+        "additionalProperties": false,
+        "properties": {
+          "cron": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "timeZone": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind"
+        ],
+        "type": "object"
+      },
+      "WorkflowView": {
+        "additionalProperties": false,
+        "properties": {
+          "description": {
+            "description": "SKILL.md's description",
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "latest": {
+            "description": "The newest version",
+            "format": "int64",
+            "type": "integer"
+          },
+          "name": {
+            "description": "SKILL.md's name, unique per publisher",
+            "type": "string"
+          },
+          "publisher": {
+            "description": "Identity name of the person who published it",
+            "type": "string"
+          },
+          "updatedAt": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "description",
+          "publisher",
+          "latest",
+          "updatedAt"
         ],
         "type": "object"
       },
@@ -15771,6 +17520,368 @@
         ]
       }
     },
+    "/api/frames": {
+      "get": {
+        "description": "Your organization's Frames that Frames lets you read, with each one's version and summary. With parents=true, also what each one inherits from, read from its get_frame answer: one more audited read per Frame, at most 100, and incomplete true when some could not be read. Read with your own Frames token, through the built-in Frames connector, as an agent's call is: the connector policy is asked and the read is audited. Any API token gets 403: an agent reads Frames through /mcp. With Frames off, or no usable token for you, the answer is 200 with a state saying so. 502 when Frames fails.",
+        "operationId": "listFrames",
+        "parameters": [
+          {
+            "description": "Also read what each Frame inherits from: one get_frame call per Frame, at most 100",
+            "explode": false,
+            "in": "query",
+            "name": "parents",
+            "schema": {
+              "description": "Also read what each Frame inherits from: one get_frame call per Frame, at most 100",
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FramesList"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "502": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Bad Gateway"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "The Frames you may read (browser session only)",
+        "tags": [
+          "frames"
+        ]
+      }
+    },
+    "/api/frames/{name}": {
+      "get": {
+        "description": "The Frame with what it inherits, as get_frame composes it for an agent. 404 for a Frame that does not exist or that you may not read; Frames answers both the same. 422 for a name no Frame can have. Read with your own Frames token, through the built-in Frames connector, as an agent's call is: the connector policy is asked and the read is audited. Any API token gets 403: an agent reads Frames through /mcp. With Frames off, or no usable token for you, the answer is 200 with a state saying so. 502 when Frames fails.",
+        "operationId": "getFrame",
+        "parameters": [
+          {
+            "description": "The Frame's name: lowercase letters, digits and dashes",
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "description": "The Frame's name: lowercase letters, digits and dashes",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Frame"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "502": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Bad Gateway"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "One Frame as Markdown (browser session only)",
+        "tags": [
+          "frames"
+        ]
+      }
+    },
+    "/api/home": {
+      "delete": {
+        "operationId": "resetHome",
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Reset your Home to the standard layout",
+        "tags": [
+          "home"
+        ]
+      },
+      "get": {
+        "description": "The arrangement of the web UI's first page: the layout you saved, or none for the standard one.",
+        "operationId": "getHome",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HomeView"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Your Home",
+        "tags": [
+          "home"
+        ]
+      },
+      "put": {
+        "description": "Replaces your layout: the pages of Home, the blocks of each, where each block sits on a grid of 12 columns, and each one's settings.",
+        "operationId": "setHome",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/HomeLayout"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HomeView"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Request Entity Too Large"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Save your Home",
+        "tags": [
+          "home"
+        ]
+      }
+    },
     "/api/idle-stop": {
       "get": {
         "operationId": "getIdleStopPolicy",
@@ -15850,6 +17961,84 @@
         "summary": "Which optional parts of the server are on, and which build it is",
         "tags": [
           "auth"
+        ]
+      }
+    },
+    "/api/job-runs": {
+      "get": {
+        "description": "The runs listed are those still kept: a job keeps its newest history.keepRuns finished runs, and says from when in runsFrom.",
+        "operationId": "listJobRuns",
+        "parameters": [
+          {
+            "description": "Start of the range, RFC 3339",
+            "explode": false,
+            "in": "query",
+            "name": "from",
+            "required": true,
+            "schema": {
+              "description": "Start of the range, RFC 3339",
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          {
+            "description": "End of the range, RFC 3339; after from, and at most 7 days after it",
+            "explode": false,
+            "in": "query",
+            "name": "to",
+            "required": true,
+            "schema": {
+              "description": "End of the range, RFC 3339; after from, and at most 7 days after it",
+              "format": "date-time",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RunsRangeOutputBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Your jobs' runs in a range, and the times they are still to run in it",
+        "tags": [
+          "jobs"
         ]
       }
     },
@@ -16632,6 +18821,238 @@
         ]
       }
     },
+    "/api/jobs/{name}/publish": {
+      "post": {
+        "description": "Only the job's owner, signed in in the browser. The folder is the one holding the job's file. It must be a workflow folder (SKILL.md, workflow.yaml, pixi.toml, pixi.lock). Its files are pushed to the workflows registry as a Nebi bundle, notebooks without their outputs; the job's variables, secrets and connector grant are never part of it. A folder holding a credentials file (.env, a private key and so on) is refused. A published version never changes; the same files again are refused (409).",
+        "operationId": "publishJob",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "maxLength": 63,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PublishBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Published"
+                }
+              }
+            },
+            "description": "Created"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "502": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Bad Gateway"
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Publish the folder your job runs from as the next version of a workflow (browser session only)",
+        "tags": [
+          "workflows"
+        ]
+      }
+    },
+    "/api/jobs/{name}/publish-preview": {
+      "get": {
+        "description": "The files with their digests, the tag and the paths left out, read now. Publish with its plan to send exactly these files: a folder changed since is refused.",
+        "operationId": "previewJobPublish",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "maxLength": 63,
+              "type": "string"
+            }
+          },
+          {
+            "description": "A folder of your home to publish instead of the job's own (the one holding its file, or the script a command job runs)",
+            "explode": false,
+            "in": "query",
+            "name": "folder",
+            "schema": {
+              "description": "A folder of your home to publish instead of the job's own (the one holding its file, or the script a command job runs)",
+              "maxLength": 4096,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Preview"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "What publishing your job's folder would send, without sending anything",
+        "tags": [
+          "workflows"
+        ]
+      }
+    },
     "/api/jobs/{name}/resume": {
       "post": {
         "operationId": "resumeJob",
@@ -16822,6 +19243,203 @@
           }
         },
         "summary": "Run a job now",
+        "tags": [
+          "jobs"
+        ]
+      }
+    },
+    "/api/jobs/{name}/runs/{run}/activity": {
+      "get": {
+        "description": "Ask again with the cursor of the last answer while the run goes (done is false) to get only the steps that came since. Kubernetes events and pod states are kept by the cluster for about an hour; after that a run shows what its own record keeps.",
+        "operationId": "getJobRunActivity",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "maxLength": 63,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Identity name of the job's owner; default the caller",
+            "explode": false,
+            "in": "query",
+            "name": "owner",
+            "schema": {
+              "description": "Identity name of the job's owner; default the caller",
+              "maxLength": 253,
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "run",
+            "required": true,
+            "schema": {
+              "maxLength": 253,
+              "type": "string"
+            }
+          },
+          {
+            "description": "The cursor of the last read; empty for every step",
+            "explode": false,
+            "in": "query",
+            "name": "cursor",
+            "schema": {
+              "description": "The cursor of the last read; empty for every step",
+              "maxLength": 64,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RunActivity"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "What a run did so far: each step with its time, and what it waits on now",
+        "tags": [
+          "jobs"
+        ]
+      }
+    },
+    "/api/jobs/{name}/runs/{run}/agent": {
+      "get": {
+        "description": "An agent step that saves its pi session in the run folder's agent folder (pi --session-dir \"$JAVO_RUN_DIR/agent\") is shown here, read again while the run goes.",
+        "operationId": "getJobRunAgent",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "maxLength": 63,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Identity name of the job's owner; default the caller",
+            "explode": false,
+            "in": "query",
+            "name": "owner",
+            "schema": {
+              "description": "Identity name of the job's owner; default the caller",
+              "maxLength": 253,
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "run",
+            "required": true,
+            "schema": {
+              "maxLength": 253,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RunAgent"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "What a run's agent steps said and did, as the chat shows a conversation",
         "tags": [
           "jobs"
         ]
@@ -17157,6 +19775,134 @@
         ]
       }
     },
+    "/api/jobs/{name}/workflow-version": {
+      "put": {
+        "description": "The version's files go to a folder of their own, Workflows/\u003cname\u003e/v\u003cN\u003e/ or, when that is taken, v\u003cN\u003e-\u003ctag digits\u003e (never one already there), and from the next run on the job runs that version's task there. Its name, schedule, size, plain variables and input values stay; an input the version adds gets the value in inputs, else its default (one without a default must be given). digest pins the version you reviewed. Its secrets and any connector calls approved for it are removed, so you give the new code its credentials again. Read what changes first: GET /api/workflows/{id}/versions/{version}/changes?from=\u003ccurrent\u003e.",
+        "operationId": "setJobWorkflowVersion",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "maxLength": 63,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MoveInputBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobDetail"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "502": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Bad Gateway"
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Move your installed copy to another version of its workflow, newer or older (browser session only)",
+        "tags": [
+          "workflows"
+        ]
+      }
+    },
     "/api/me": {
       "get": {
         "operationId": "me",
@@ -17370,7 +20116,25 @@
     },
     "/api/plans": {
       "get": {
+        "description": "With state=decided, those you decided in the last 30 days instead, the newest decision first, at most 200.",
         "operationId": "listPlans",
+        "parameters": [
+          {
+            "description": "pending: those waiting for you; decided: those you decided in the last 30 days",
+            "explode": false,
+            "in": "query",
+            "name": "state",
+            "schema": {
+              "default": "pending",
+              "description": "pending: those waiting for you; decided: those you decided in the last 30 days",
+              "enum": [
+                "pending",
+                "decided"
+              ],
+              "type": "string"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "content": {
@@ -17407,6 +20171,16 @@
               }
             },
             "description": "Forbidden"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
           },
           "500": {
             "content": {
@@ -19182,6 +21956,857 @@
         ]
       }
     },
+    "/api/workflows": {
+      "get": {
+        "operationId": "listWorkflows",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ListWorkflowsResponse"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "502": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Bad Gateway"
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Published workflows, most recently published first",
+        "tags": [
+          "workflows"
+        ]
+      }
+    },
+    "/api/workflows/publish": {
+      "post": {
+        "description": "As POST /api/jobs/{name}/publish, for a folder you name instead of a job's.",
+        "operationId": "publishFolder",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PublishFolderInputBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Published"
+                }
+              }
+            },
+            "description": "Created"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "502": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Bad Gateway"
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Publish a workflow folder of your home as the next version of a workflow (browser session only)",
+        "tags": [
+          "workflows"
+        ]
+      }
+    },
+    "/api/workflows/publish-preview": {
+      "post": {
+        "description": "As GET /api/jobs/{name}/publish-preview, for a folder you name. Browser session only: it reads your files to show them to you.",
+        "operationId": "previewFolderPublish",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PreviewFolderInputBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Preview"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "What publishing a folder of your home would send, without sending anything",
+        "tags": [
+          "workflows"
+        ]
+      }
+    },
+    "/api/workflows/{id}": {
+      "delete": {
+        "description": "Only its publisher or a platform admin, signed in in the browser. Nobody can read or install it afterwards; copies already installed stay their owners' jobs, with their files.",
+        "operationId": "deleteWorkflow",
+        "parameters": [
+          {
+            "description": "The workflow's id",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "description": "The workflow's id",
+              "pattern": "^[A-Za-z0-9-]{1,64}$",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Withdraw a workflow you published, with every version (browser session only)",
+        "tags": [
+          "workflows"
+        ]
+      },
+      "get": {
+        "operationId": "getWorkflow",
+        "parameters": [
+          {
+            "description": "The workflow's id",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "description": "The workflow's id",
+              "pattern": "^[A-Za-z0-9-]{1,64}$",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkflowDetail"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "502": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Bad Gateway"
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "A published workflow with its versions, newest first",
+        "tags": [
+          "workflows"
+        ]
+      }
+    },
+    "/api/workflows/{id}/install": {
+      "post": {
+        "description": "The version's files, pulled by digest and checked, go to your home folder under Workflows/\u003cname\u003e/v\u003cN\u003e/, and a job of yours runs its pixi task there: your account, your secrets, your connected accounts and your model allowance, never the publisher's. Its code can read and change your home folder as any job of yours can, so read the files first (GET /api/workflows/{id}/versions/{version}). It gets no variables, secrets or connector calls; your schedule starts paused. A version already in your home is 409. A newer version reaches the copy only when you move it.",
+        "operationId": "installWorkflow",
+        "parameters": [
+          {
+            "description": "The workflow's id",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "description": "The workflow's id",
+              "pattern": "^[A-Za-z0-9-]{1,64}$",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InstallInputBody"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Installed"
+                }
+              }
+            },
+            "description": "Created"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "502": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Bad Gateway"
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Install your own copy of a workflow version as a job (browser session only)",
+        "tags": [
+          "workflows"
+        ]
+      }
+    },
+    "/api/workflows/{id}/versions/{version}": {
+      "get": {
+        "description": "Read from the registry by digest. Every file is listed with its size and digest; small text files carry their text. The access is the connector calls and job rules the workflow asks for: an install asks you to approve them for your own copy.",
+        "operationId": "getWorkflowVersion",
+        "parameters": [
+          {
+            "description": "The workflow's id",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "description": "The workflow's id",
+              "pattern": "^[A-Za-z0-9-]{1,64}$",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "version",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VersionDetail"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "502": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Bad Gateway"
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "One version of a workflow: its files, SKILL.md and what workflow.yaml runs",
+        "tags": [
+          "workflows"
+        ]
+      }
+    },
+    "/api/workflows/{id}/versions/{version}/changes": {
+      "get": {
+        "operationId": "getWorkflowChanges",
+        "parameters": [
+          {
+            "description": "The workflow's id",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "description": "The workflow's id",
+              "pattern": "^[A-Za-z0-9-]{1,64}$",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "version",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "The version to compare with",
+            "explode": false,
+            "in": "query",
+            "name": "from",
+            "required": true,
+            "schema": {
+              "description": "The version to compare with",
+              "format": "int64",
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Changes"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "502": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Bad Gateway"
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "What a version changes against another: files, new access and new inputs",
+        "tags": [
+          "workflows"
+        ]
+      }
+    },
     "/api/workspace-folders": {
       "get": {
         "operationId": "newWorkspaceFolders",
@@ -20133,6 +23758,551 @@
         "summary": "Ask the model to explain a failure; its evidence is checked against what was sent",
         "tags": [
           "ai"
+        ]
+      }
+    },
+    "/api/workspaces/{name}/drafts": {
+      "get": {
+        "description": "The owner, the people who can edit the app and platform admins.",
+        "operationId": "listWorkspaceDrafts",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "maxLength": 63,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Identity name of the app's owner; default the caller",
+            "explode": false,
+            "in": "query",
+            "name": "owner",
+            "schema": {
+              "description": "Identity name of the app's owner; default the caller",
+              "maxLength": 253,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DraftsOutputBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "The drafts of an app people edit together, each with its author and preview",
+        "tags": [
+          "editing"
+        ]
+      }
+    },
+    "/api/workspaces/{name}/drafts/{author}/{draft}/publish": {
+      "post": {
+        "description": "The owner, or an editor while the owner lets editors publish, publishes at once; any other editor's publish becomes a request in the owner's approvals. Only the head you looked at is published, and a draft that changed what the live app also changed since is refused. In the browser or with a personal token.",
+        "operationId": "publishWorkspaceDraft",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "maxLength": 63,
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "author",
+            "required": true,
+            "schema": {
+              "maxLength": 253,
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "draft",
+            "required": true,
+            "schema": {
+              "maxLength": 64,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Identity name of the app's owner; default the caller",
+            "explode": false,
+            "in": "query",
+            "name": "owner",
+            "schema": {
+              "description": "Identity name of the app's owner; default the caller",
+              "maxLength": 253,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PublishInputBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublishView"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Put a draft live (the app restarts), or ask the owner to",
+        "tags": [
+          "editing"
+        ]
+      }
+    },
+    "/api/workspaces/{name}/editing": {
+      "post": {
+        "description": "Copies the folder that holds the app's file from your home into a repository Tapas keeps, as the app's first version; from then on the app runs from it, and the home folder is no longer read. The owner only, in the browser or with a personal token.",
+        "operationId": "makeWorkspaceEditable",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "maxLength": 63,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Identity name of the app's owner; default the caller",
+            "explode": false,
+            "in": "query",
+            "name": "owner",
+            "schema": {
+              "description": "Identity name of the app's owner; default the caller",
+              "maxLength": 253,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Workspace"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Keep an app's files in Tapas, so people can edit it together (the app restarts)",
+        "tags": [
+          "editing"
+        ]
+      }
+    },
+    "/api/workspaces/{name}/editors": {
+      "get": {
+        "operationId": "getEditors",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "maxLength": 63,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Identity name of the app's owner; default the caller",
+            "explode": false,
+            "in": "query",
+            "name": "owner",
+            "schema": {
+              "description": "Identity name of the app's owner; default the caller",
+              "maxLength": 253,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EditorsView"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Who can edit an app besides its owner",
+        "tags": [
+          "editors"
+        ]
+      },
+      "put": {
+        "description": "The whole list. Only the owner adds people or lets editors publish; a platform admin may also take people away and stop their publishing. In the browser or with a personal token only.",
+        "operationId": "setEditors",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "maxLength": 63,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Identity name of the app's owner; default the caller",
+            "explode": false,
+            "in": "query",
+            "name": "owner",
+            "schema": {
+              "description": "Identity name of the app's owner; default the caller",
+              "maxLength": 253,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EditorsInputBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EditorsView"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Change who can edit an app, and whether editors publish",
+        "tags": [
+          "editors"
         ]
       }
     },
@@ -22722,6 +26892,202 @@
         "summary": "Let a coding agent act without asking, or make it ask again (browser session only)",
         "tags": [
           "workspaces"
+        ]
+      }
+    },
+    "/api/workspaces/{name}/versions": {
+      "get": {
+        "operationId": "listWorkspaceVersions",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "maxLength": 63,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Identity name of the app's owner; default the caller",
+            "explode": false,
+            "in": "query",
+            "name": "owner",
+            "schema": {
+              "description": "Identity name of the app's owner; default the caller",
+              "maxLength": 253,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VersionsOutputBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "The history of an app's code: each version, who made it live and whose draft it was",
+        "tags": [
+          "editing"
+        ]
+      }
+    },
+    "/api/workspaces/{name}/versions/{id}/restore": {
+      "post": {
+        "description": "The owner, or an editor while the owner lets editors publish. In the browser or with a personal token.",
+        "operationId": "restoreWorkspaceVersion",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "maxLength": 63,
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "maxLength": 64,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Identity name of the app's owner; default the caller",
+            "explode": false,
+            "in": "query",
+            "name": "owner",
+            "schema": {
+              "description": "Identity name of the app's owner; default the caller",
+              "maxLength": 253,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AppVersionView"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Bring back an earlier version of an app's code, as a new version (the app restarts)",
+        "tags": [
+          "editing"
         ]
       }
     }

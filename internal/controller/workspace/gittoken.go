@@ -54,6 +54,13 @@ func (r *Reconciler) syncGitToken(ctx context.Context, app *model.App, have *wor
 		holder = &parent
 	}
 	holderName = holder.ObjectName()
+	if holder.Source != nil && holder.Source.Managed {
+		gen, err := r.syncCloneToken(ctx, app, holder)
+		if err != nil || gen == "" {
+			return "", "", "", err
+		}
+		return holderName, gen, "", nil
+	}
 	bound, err := r.gitTokenOf(ctx, holder)
 	if err != nil {
 		return "", "", "", err
@@ -162,6 +169,46 @@ func (r *Reconciler) writeGitSecret(ctx context.Context, app *model.App, token, 
 		return fmt.Errorf("store the app's repository token: %w", err)
 	}
 	return nil
+}
+
+// cloneTokenGen is how a clone token's generation reads on the Secret and the
+// workload, apart from a repository token's.
+func cloneTokenGen(gen int64) string { return "repo-" + strconv.FormatInt(gen, 10) }
+
+// syncCloneToken keeps the clone token of holder, an app whose code Tapas
+// keeps, in its token Secret, where the clone step of the app and of its
+// previews reads it, and returns its generation. The app itself makes a new
+// token when it has none or its Secret holds another; a preview only reads
+// its parent's ("" until there is one).
+func (r *Reconciler) syncCloneToken(ctx context.Context, app, holder *model.App) (string, error) {
+	gen, err := r.Store.Repos().CloneTokenGeneration(ctx, holder.ID)
+	if err != nil {
+		return "", err
+	}
+	if app.ParentID != "" {
+		if gen == 0 {
+			return "", nil
+		}
+		return cloneTokenGen(gen), nil
+	}
+	if r.Secrets == nil {
+		return "", errors.New("the app's code is kept by Tapas, but the controller has no Secret reader")
+	}
+	have, err := r.Secrets.Get(ctx, RefOf(app), GitTokenSecretName(app.ObjectName()))
+	if err != nil {
+		return "", err
+	}
+	if gen > 0 && have != nil && have.Meta[model.AnnotationGitToken] == cloneTokenGen(gen) {
+		return cloneTokenGen(gen), nil
+	}
+	token, gen, err := r.Store.Repos().NewCloneToken(ctx, holder.ID)
+	if err != nil {
+		return "", fmt.Errorf("make the app's clone token: %w", err)
+	}
+	if err := r.writeGitSecret(ctx, app, token, cloneTokenGen(gen)); err != nil {
+		return "", err
+	}
+	return cloneTokenGen(gen), nil
 }
 
 // ReadGitToken returns the repository token the app's clone uses, read live

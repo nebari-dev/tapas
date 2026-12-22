@@ -29,6 +29,7 @@ import (
 	"github.com/nebari-dev/javo/internal/gateway/apps"
 	"github.com/nebari-dev/javo/internal/gateway/authn"
 	"github.com/nebari-dev/javo/internal/gateway/calendar"
+	"github.com/nebari-dev/javo/internal/gateway/frames"
 	"github.com/nebari-dev/javo/internal/gateway/jobs"
 	"github.com/nebari-dev/javo/internal/gateway/problem"
 	"github.com/nebari-dev/javo/internal/gateway/ratelimit"
@@ -372,6 +373,33 @@ func calendarReader(b connectorBroker) calendar.Reader {
 		return nil
 	}
 	return brokerPages{b}
+}
+
+// framesReader reads Frames for Knowledge through b, while on (framesOn);
+// nil otherwise.
+func framesReader(b connectorBroker, on bool) frames.Reader {
+	if b == nil || !on {
+		return nil
+	}
+	return framesPages{b}
+}
+
+// framesPages is the broker as Knowledge's Frames routes read it.
+type framesPages struct{ b *broker.Broker }
+
+func (p framesPages) Read(ctx context.Context, caller connectors.Caller, name string, args []byte) frames.Read {
+	caller.Client = broker.PageClient
+	r := p.b.Read(ctx, caller, name, args)
+	out := frames.Read{Outcome: frames.Outcome(r.Outcome), ToolError: r.Result != nil && r.Result.IsError}
+	if r.Result != nil {
+		for _, ct := range r.Result.Content {
+			if t, ok := ct.(*sdk.TextContent); ok {
+				out.Text = t.Text
+				break
+			}
+		}
+	}
+	return out
 }
 
 // brokerPages is the broker as the calendar route reads it.

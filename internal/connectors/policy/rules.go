@@ -6,7 +6,7 @@ import (
 )
 
 // RuleSet is the rules a checker has loaded, as a platform admin reads
-// them in Settings > Connectors. Nothing in it changes a decision.
+// them in Admin > Policies. Nothing in it changes a decision.
 type RuleSet struct {
 	// Revision names the loaded files; "" when none have loaded, and then
 	// every call is denied.

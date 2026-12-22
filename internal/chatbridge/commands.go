@@ -224,7 +224,7 @@ func (b *Bridge) commands(w http.ResponseWriter, r *http.Request) {
 			return
 		case err != nil:
 			b.cfg.Log.Warn("pi did not start", "error", err)
-			writeError(w, http.StatusBadGateway, CodePiFailed, "Pi did not start.")
+			writeError(w, http.StatusBadGateway, CodePiFailed, "The chat did not start.")
 			return
 		}
 		held = c
@@ -242,7 +242,7 @@ func (b *Bridge) commands(w http.ResponseWriter, r *http.Request) {
 	}
 	b.mu.Unlock()
 	if err != nil {
-		writeError(w, http.StatusBadGateway, CodePiFailed, "Pi did not list its commands.")
+		writeError(w, http.StatusBadGateway, CodePiFailed, "The chat did not list its commands.")
 		return
 	}
 	writeJSON(w, http.StatusOK, SlashCommandList{Items: items})
@@ -294,6 +294,13 @@ func (b *Bridge) builtin(c *conv, run *run, text string, do func(ctx context.Con
 	run.add(noteChunk(note), Chunk{"type": "finish", "finishReason": "stop"})
 }
 
+// nothingToCompact is what the chat says for each of pi's refusals that
+// mean there is nothing to do (pi 1.4.0, core/agent-session.js, compact).
+var nothingToCompact = map[string]string{
+	"Nothing to compact (session too small)": "This chat is still short, so there is nothing to compact yet.",
+	"Already compacted":                      "This chat is already compacted.",
+}
+
 // compact compacts conversation c, with instructions when not empty.
 func (b *Bridge) compact(c *conv, instructions string) func(context.Context) (string, error) {
 	return func(ctx context.Context) (string, error) {
@@ -305,10 +312,13 @@ func (b *Bridge) compact(c *conv, instructions string) func(context.Context) (st
 		}
 		resp, err := c.pi.request(ctx, cmd)
 		if err != nil {
-			return "", errors.New("Pi did not compact the conversation.")
+			return "", errors.New("The chat did not compact the conversation.")
+		}
+		if note := nothingToCompact[resp.Error]; !resp.Success && note != "" {
+			return note, nil
 		}
 		if !resp.Success {
-			return "", fmt.Errorf("Pi did not compact the conversation: %s", resp.Error)
+			return "", fmt.Errorf("The chat did not compact the conversation: %s", resp.Error)
 		}
 		var d struct {
 			TokensBefore         int `json:"tokensBefore"`
@@ -328,7 +338,7 @@ func (b *Bridge) rename(c *conv, title string) func(context.Context) (string, er
 		defer cancel()
 		resp, err := c.pi.request(ctx, map[string]any{"type": "set_session_name", "name": title})
 		if err != nil || !resp.Success {
-			return "", errors.New("Pi did not rename the conversation.")
+			return "", errors.New("The chat did not rename the conversation.")
 		}
 		return "Renamed this conversation “" + title + "”.", nil
 	}

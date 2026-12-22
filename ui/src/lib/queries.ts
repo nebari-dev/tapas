@@ -12,6 +12,8 @@ import {
   deleteMemory,
   deleteSecret,
   listMemories,
+  listFrames,
+  getFrame,
   listSecrets,
   listEnvironments,
   setWorkspaceEnv,
@@ -23,6 +25,13 @@ import {
   getStorage,
   deleteWorkspaceSourceToken,
   getSharing,
+  getEditors,
+  setEditors,
+  makeWorkspaceEditable,
+  listWorkspaceDrafts,
+  publishWorkspaceDraft,
+  listWorkspaceVersions,
+  restoreWorkspaceVersion,
   getWorkspace,
   getWorkspaceLogs,
   streamWorkspaceStepLog,
@@ -76,6 +85,7 @@ import {
   type MyConnector,
   type PreviewsBody,
   type SharingInputBody,
+  type EditorsInputBody,
   type TokenBody,
   type TemplateListOutputBody,
   type TokenView,
@@ -111,6 +121,9 @@ export const keys = {
   reason: (code: string) => ['reasons', code] as const,
   shared: ['shared'] as const,
   sharing: (name: string) => ['workspaces', name, 'sharing'] as const,
+  editors: (name: string, owner: string) => ['workspaces', name, owner, 'editors'] as const,
+  drafts: (name: string, owner: string) => ['workspaces', name, owner, 'drafts'] as const,
+  versions: (name: string, owner: string) => ['workspaces', name, owner, 'versions'] as const,
   directory: (q: string) => ['directory', q] as const,
   agentAccess: ['agent-access'] as const,
   files: (place: string, path: string) => ['files', place, path] as const,
@@ -126,6 +139,9 @@ export const keys = {
   secrets: ['secrets'] as const,
   myConnectors: ['connectors'] as const,
   memories: ['memories'] as const,
+  frames: ['frames'] as const,
+  frame: (name: string) => ['frames', name] as const,
+  frameHierarchy: ['frames-hierarchy'] as const,
   info: ['info'] as const,
   environments: ['environments'] as const,
 }
@@ -625,6 +641,73 @@ export function useSetSharing(name: string) {
   })
 }
 
+/** The owner query of another person's app; none for the caller's own (owner empty). */
+const ownerQuery = (owner: string) => (owner ? { owner } : undefined)
+
+/** Who can edit an app; owner is empty for the caller's own app. */
+export function useEditors(name: string, owner = '') {
+  return useQuery({
+    queryKey: keys.editors(name, owner),
+    queryFn: async () => (await getEditors({ path: { name }, query: ownerQuery(owner), throwOnError: true })).data,
+  })
+}
+
+export function useSetEditors(name: string, owner = '') {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: async (body: EditorsInputBody) => (await setEditors({ path: { name }, query: ownerQuery(owner), body, throwOnError: true })).data,
+    onSuccess: (view) => qc.setQueryData(keys.editors(name, owner), view),
+  })
+}
+
+/** Moves a home-folder app's files into Tapas, so people can edit it. */
+export function useMakeEditable(name: string) {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: async () => (await makeWorkspaceEditable({ path: { name }, throwOnError: true })).data,
+    onSuccess: (ws) => {
+      qc.setQueryData(keys.workspace(name), ws)
+      return qc.invalidateQueries({ queryKey: keys.editors(name, '') })
+    },
+  })
+}
+
+/** An app's drafts, each with whose it is and its preview. */
+export function useDrafts(name: string, owner = '') {
+  return useQuery({
+    queryKey: keys.drafts(name, owner),
+    queryFn: async () => (await listWorkspaceDrafts({ path: { name }, query: ownerQuery(owner), throwOnError: true })).data,
+  })
+}
+
+/** Publishes a draft as it was shown (head), or asks the owner to. */
+export function usePublishDraft(name: string, owner = '') {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: async ({ author, draft, head }: { author: string; draft: string; head: string }) =>
+      (await publishWorkspaceDraft({ path: { name, author, draft }, query: ownerQuery(owner), body: { head }, throwOnError: true })).data,
+    onSuccess: () =>
+      Promise.all([qc.invalidateQueries({ queryKey: keys.drafts(name, owner) }), qc.invalidateQueries({ queryKey: keys.versions(name, owner) })]),
+  })
+}
+
+/** An app's history: each version, who made it live and whose draft it was. */
+export function useVersions(name: string, owner = '', enabled = true) {
+  return useQuery({
+    queryKey: keys.versions(name, owner),
+    enabled,
+    queryFn: async () => (await listWorkspaceVersions({ path: { name }, query: ownerQuery(owner), throwOnError: true })).data,
+  })
+}
+
+export function useRestoreVersion(name: string, owner = '') {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: async (id: string) => (await restoreWorkspaceVersion({ path: { name, id }, query: ownerQuery(owner), throwOnError: true })).data,
+    onSuccess: () => qc.invalidateQueries({ queryKey: keys.versions(name, owner) }),
+  })
+}
+
 /** People and the user's own groups matching what was typed; nothing is asked for an empty search. */
 export function useDirectory(q: string) {
   const term = q.trim()
@@ -720,6 +803,39 @@ export function useMemories() {
     queryKey: keys.memories,
     retry: false,
     queryFn: async () => (await listMemories({ throwOnError: true })).data ?? [],
+  })
+}
+
+/**
+ * The Frames the person may read, read from Frames with their own token. The
+ * answer's state says when Frames is off, or when they must sign in again.
+ */
+export function useFrames() {
+  return useQuery({
+    queryKey: keys.frames,
+    retry: false,
+    staleTime: 60_000,
+    queryFn: async () => (await listFrames({ throwOnError: true })).data,
+  })
+}
+
+/** The Frames with what each inherits from: one more read of Frames per Frame, so asked only for the hierarchy. */
+export function useFrameHierarchy() {
+  return useQuery({
+    queryKey: keys.frameHierarchy,
+    retry: false,
+    staleTime: 60_000,
+    queryFn: async () => (await listFrames({ query: { parents: true }, throwOnError: true })).data,
+  })
+}
+
+/** One Frame as Markdown, with what it inherits. It answers 404 for one the person may not read. */
+export function useFrame(name: string) {
+  return useQuery({
+    queryKey: keys.frame(name),
+    retry: false,
+    staleTime: 60_000,
+    queryFn: async () => (await getFrame({ path: { name }, throwOnError: true })).data,
   })
 }
 

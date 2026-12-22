@@ -13,7 +13,7 @@ import (
 )
 
 // personCredentials is modelCredentials with the platform default model read
-// for each call, so a model an admin saves in Settings > AI applies to the
+// for each call, so a model an admin saves in Admin > Models applies to the
 // next call, as the rest of the AI settings do.
 type personCredentials struct {
 	base     modelCredentials

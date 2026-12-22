@@ -226,6 +226,28 @@ func ApprovalRequest(ctx context.Context, service string) (agenttoken.Request, e
 	}, nil
 }
 
+// PageRequest is the request of the person whose browser session ctx comes
+// from, as a page of Tapas's own reads a service for them, such as
+// Knowledge reading Frames: Person is User(ctx).ID, Agent is
+// {agenttoken.AgentSession, ""}, TokenScope is read, since a page only
+// reads. A request that came with any API token, or with no person, is
+// ErrNoSession and the zero Request.
+func PageRequest(ctx context.Context, service string) (agenttoken.Request, error) {
+	if _, ok := APIToken(ctx); ok {
+		return agenttoken.Request{}, ErrNoSession
+	}
+	person := User(ctx).ID
+	if person == "" {
+		return agenttoken.Request{}, ErrNoSession
+	}
+	return agenttoken.Request{
+		Person:     person,
+		Agent:      agenttoken.Agent{Kind: agenttoken.AgentSession},
+		Service:    service,
+		TokenScope: token.ScopeRead,
+	}, nil
+}
+
 // agentAccessRoute is where a person reads and turns off their own agent
 // access; adminPeopleRoute and agentAccessVerb make an admin's route for a
 // named person.

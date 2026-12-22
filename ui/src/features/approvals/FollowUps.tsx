@@ -1,4 +1,5 @@
-// The person's meeting follow-ups, under their approvals: work a meeting
+// The person's meeting follow-ups on the Activity page, under what waits on
+// them: work a meeting
 // left someone to do, with its owner and due date. Hidden while follow-ups
 // are off on the platform (the list answers 404).
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
@@ -7,6 +8,7 @@ import { deleteFollowUp, finishFollowUp, listFollowUps, type FollowUp } from '..
 import { Button } from '../../components/Button'
 import { Card } from '../../components/Card'
 import { Pill } from '../../components/Pill'
+import { PartTitle } from '../../components/Section'
 import { ApiError, problemText } from '../../lib/http'
 
 const FOLLOW_UPS = ['follow-ups'] as const
@@ -34,14 +36,16 @@ export function FollowUps() {
   const open = (q.data ?? []).filter((f) => f.state === 'open')
   const now = today()
   return (
-    <section className="section quiet" aria-labelledby="follow-ups-h">
+    <section className="section quiet act-sec" aria-labelledby="follow-ups-h">
       <div className="section-head">
-        <h2 id="follow-ups-h">Follow-ups</h2>
+        <PartTitle part="followUps" id="follow-ups-h">
+          Follow-ups
+        </PartTitle>
         <span className="sub">Work your meetings left someone to do. Once one is overdue, it is asked about above.</span>
       </div>
       {q.isError && <Card className="empty">{problemText(q.error)}</Card>}
       {change.isError && <Card className="empty">{problemText(change.error)}</Card>}
-      {q.isSuccess && open.length === 0 && <p className="muted">No open follow-ups.</p>}
+      {q.isSuccess && open.length === 0 && <p className="muted">No open follow-ups. Ask pi in the chat to keep track of the work a meeting left.</p>}
       {open.length > 0 && (
         <ul className="rq-stack follow-ups" aria-label="Follow-ups">
           {open.map((f) => (
@@ -55,10 +59,10 @@ export function FollowUps() {
                   {origin(f) && <div className="muted">{origin(f)}</div>}
                 </div>
                 <div className="follow-up-actions">
-                  <Button size="sm" icon={Check} disabled={change.isPending} aria-label={`Mark ${f.title} done`} onClick={() => change.mutate({ id: f.id, done: true })}>
+                  <Button icon={Check} disabled={change.isPending} aria-label={`Mark ${f.title} done`} onClick={() => change.mutate({ id: f.id, done: true })}>
                     Done
                   </Button>
-                  <Button size="sm" variant="ghost" icon={Trash2} disabled={change.isPending} aria-label={`Remove ${f.title}`} onClick={() => change.mutate({ id: f.id, done: false })} />
+                  <Button variant="ghost" icon={Trash2} disabled={change.isPending} aria-label={`Remove ${f.title}`} onClick={() => change.mutate({ id: f.id, done: false })} />
                 </div>
               </Card>
             </li>
