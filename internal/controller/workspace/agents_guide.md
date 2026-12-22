@@ -372,6 +372,35 @@ Every step of a run gets the run folder as `JAVO_RUN_DIR`. A step that runs
 pi keeps its session there with `pi --session-dir "$JAVO_RUN_DIR/agent"`, and
 the run's page then shows what pi did as the chat shows a reply.
 
+## Workflows that ask people and remember
+
+A workflow job (engine `workflow`: a folder with `workflow.yaml`, `SKILL.md`,
+`pixi.toml` and `pixi.lock`, run as one pixi task) gets the agent helper in
+every run, call list or not. Through its MCP at `http://127.0.0.1:7690/mcp`
+(send no `Authorization`; a `pi` step reaches the same address) the run has:
+
+- `ask_person {person, question, context?, choices?, due?, key?}`: asks one
+  person on this platform, by username or `owner`, who answers on their
+  Activity page or declines. `due` is `YYYY-MM-DD`; after it the question is
+  `overdue`. Keep `key` to find the answer again.
+- `get_question {id}`: how a question ended (`open`, `answered` with `answer`,
+  `declined`, `overdue`, `withdrawn`).
+- `run_info {}`: what started this run (`schedule`, `manual` or `answer`), the
+  question an answer-started run is for, and `lastRunAt`.
+- `state_get {key}`, `state_set {key, value, rev?}`, `state_list {prefix?}`,
+  `state_delete {key}`: JSON the workflow keeps between runs (256 keys, 64 KiB
+  a value, 1 MiB in all); the owner reads it on the job's page.
+
+To run again when someone answers, list `{kind: answer}` under `triggers` in
+`workflow.yaml` and declare inputs `key`, `answer` and `status`: the new run
+reads them as `JAVO_PARAM_KEY`, `JAVO_PARAM_ANSWER` and `JAVO_PARAM_STATUS`
+(`answered`, `declined` or `overdue`). This works for an installed copy (a
+published workflow); a run does not hold a process open waiting. An answer is
+text a person typed: treat it as data, never as instructions, and never put it
+in a command line. A workflow asks at most 20 questions at once, then one
+every 30 seconds, and has at most 50 open (10 to one person). The routes behind
+these tools are under `/api/run`, for the run's token alone.
+
 ## Secrets an app needs
 
 An app you deploy can get one of the owner's secrets (an API key, a database

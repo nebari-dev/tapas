@@ -62,7 +62,47 @@ The publisher (or a platform admin) withdraws a workflow with `DELETE /api/workf
 
 In the browser, it is **Withdraw** on **Shared workflows**. A copy's **Installed workflow** card then says its publisher withdrew it, and the copy keeps running its version.
 
+## Workflows that work with people
+
+A workflow can ask a person a question, run again when they answer, and keep what it needs between runs. These are building blocks, not features for one use: a facilitated talk between two people, meeting follow-ups, asking someone to report a gap are each a workflow folder someone writes. [Writing workflows](/using/writing-workflows/) walks through two of them end to end.
+
+**Asking a person.** A run of a workflow job asks one person on the platform, by username, or its owner (`owner`), a question in plain words, with choices to pick from, a due date and a short context if it wants. The person sees it on their **Activity** page under **Waiting on you** as one line, "Alice's workflow Talk asks: ...", answers in their own words or picks a choice, or declines. The line opens the question's thread: every question that copy asked them, with their answers, and nothing else of the owner's. Only a signed-in person in the browser reads and answers questions; no API token can, their own included. The run learns the answer and nothing else about the person: not their name, email or anything of theirs. Asking someone other than the owner works and is recorded: every question, answer, decline and passed due date is in the audit log (`job.question.ask`, `job.question.answer`, `job.question.decline`, `job.question.overdue`). A copy asks at most 20 questions at once, then one every 30 seconds, and has at most 50 waiting (10 on one person). Deleting the copy withdraws its open questions.
+
+**Running again on an answer.** A run does not wait. List the `answer` trigger in `workflow.yaml`, and your installed copy runs again each time a question it asked is answered, declined or passes its due date:
+
+```yaml
+task: run
+triggers:
+  - kind: answer
+  - kind: schedule
+inputs:
+  - {name: key, type: string, default: ""}
+  - {name: answer, type: string, default: ""}
+  - {name: status, type: string, default: ""}
+```
+
+The run gets the question's `key`, the `answer` and the `status` (`answered`, `declined` or `overdue`) as `JAVO_PARAM_KEY`, `JAVO_PARAM_ANSWER` and `JAVO_PARAM_STATUS`, for the inputs the workflow declares, and the whole question from `run_info`. A run with any trigger reads when the workflow last ran from `run_info` (`lastRunAt`).
+
+**Keeping state.** Each installed copy has a small key-value store of JSON values (at most 256 keys, 64 KiB a value, 1 MiB in all), with a revision per key so two runs at once do not lose a write. Its owner reads it, read-only, on the workflow's page under **What it keeps between runs**. It goes when the copy is deleted.
+
+A run reaches all of this through its helper at `http://127.0.0.1:7690/mcp`, from a script or a `pi` step, with these tools:
+
+| Tool | Arguments | Answers |
+|---|---|---|
+| `ask_person` | `person` (username or `owner`), `question`, `context`, `choices`, `due` (`YYYY-MM-DD`), `key` | the question: `id`, `state` `open` |
+| `get_question` | `id` | the question, with `state` and `answer` |
+| `run_info` | none | `run` (its `trigger`), `lastRun`, `lastRunAt`, and the `question` an answer-started run is for |
+| `state_get` | `key` | `key`, `value`, `rev`, `updatedAt` |
+| `state_set` | `key`, `value`, `rev` (optional: write only if unchanged since) | the key as written |
+| `state_list` | `prefix` (optional) | `keys` |
+| `state_delete` | `key` | `{}` |
+
+The same calls are API routes under `/api/run` (`POST /api/run/questions`, `GET /api/run/questions/{id}`, `GET /api/run`, `GET`, `PUT` and `DELETE /api/run/state/{key}`), which only the run's own token, held by its helper, may call. An answer is text a person typed: a workflow treats it as data, never as instructions, and never builds a command from it.
+
 ## Not yet
+
+- Answer-started runs, asking people and state work where runs are Kubernetes Jobs: a run on a host or in the Docker executor has no helper. The MCP tools need connectors on (`connectors.enabled`); the `/api/run` routes do not.
+- The answer trigger works for installed copies (a published version); a workflow job its owner made from a folder can ask and keep state, but runs again only by hand or on its schedule.
 
 - Installing does not yet ask you to approve the connector calls the workflow needs: a copy makes none until a job-connectors plan for it is approved.
 - Copies run with the same reach as any job of yours: their code can read and change your whole home folder, other jobs' files and `~/.ssh` included. They are not yet confined to their own folder as jobs a coding agent made are.
