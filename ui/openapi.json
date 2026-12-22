@@ -4528,35 +4528,6 @@
         ],
         "type": "object"
       },
-      "ImportInputBody1": {
-        "additionalProperties": false,
-        "properties": {
-          "changes": {
-            "description": "What this version changes",
-            "maxLength": 2000,
-            "type": "string"
-          },
-          "git": {
-            "$ref": "#/components/schemas/GitSource",
-            "description": "A folder of a Git repository, fetched at one commit"
-          },
-          "oci": {
-            "$ref": "#/components/schemas/OCISource",
-            "description": "A nebi bundle in an OCI registry"
-          },
-          "plan": {
-            "description": "The plan of the preview you reviewed: only exactly those files are imported, else 409",
-            "maxLength": 128,
-            "type": "string"
-          },
-          "task": {
-            "description": "For a folder without workflow.yaml: the pixi task a run starts",
-            "maxLength": 64,
-            "type": "string"
-          }
-        },
-        "type": "object"
-      },
       "ImportPreview": {
         "additionalProperties": false,
         "properties": {
@@ -4629,25 +4600,6 @@
           "files",
           "latest"
         ],
-        "type": "object"
-      },
-      "ImportPreviewInputBody": {
-        "additionalProperties": false,
-        "properties": {
-          "git": {
-            "$ref": "#/components/schemas/GitSource",
-            "description": "A folder of a Git repository, fetched at one commit"
-          },
-          "oci": {
-            "$ref": "#/components/schemas/OCISource",
-            "description": "A nebi bundle in an OCI registry"
-          },
-          "task": {
-            "description": "For a folder without workflow.yaml: the pixi task a run starts",
-            "maxLength": 64,
-            "type": "string"
-          }
-        },
         "type": "object"
       },
       "Info": {
@@ -9992,6 +9944,54 @@
           "latest",
           "updatedAt"
         ],
+        "type": "object"
+      },
+      "WorkflowImportInputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "changes": {
+            "description": "What this version changes",
+            "maxLength": 2000,
+            "type": "string"
+          },
+          "git": {
+            "$ref": "#/components/schemas/GitSource",
+            "description": "A folder of a Git repository, fetched at one commit"
+          },
+          "oci": {
+            "$ref": "#/components/schemas/OCISource",
+            "description": "A nebi bundle in an OCI registry"
+          },
+          "plan": {
+            "description": "The plan of the preview you reviewed: only exactly those files are imported, else 409",
+            "maxLength": 128,
+            "type": "string"
+          },
+          "task": {
+            "description": "For a folder without workflow.yaml: the pixi task a run starts",
+            "maxLength": 64,
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "WorkflowImportPreviewInputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "git": {
+            "$ref": "#/components/schemas/GitSource",
+            "description": "A folder of a Git repository, fetched at one commit"
+          },
+          "oci": {
+            "$ref": "#/components/schemas/OCISource",
+            "description": "A nebi bundle in an OCI registry"
+          },
+          "task": {
+            "description": "For a folder without workflow.yaml: the pixi task a run starts",
+            "maxLength": 64,
+            "type": "string"
+          }
+        },
         "type": "object"
       },
       "WorkflowInput": {
@@ -22344,7 +22344,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/ImportInputBody1"
+                "$ref": "#/components/schemas/WorkflowImportInputBody"
               }
             }
           },
@@ -22461,7 +22461,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/ImportPreviewInputBody"
+                "$ref": "#/components/schemas/WorkflowImportPreviewInputBody"
               }
             }
           },

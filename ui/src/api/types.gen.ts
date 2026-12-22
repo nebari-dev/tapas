@@ -1682,6 +1682,21 @@ export type FramesList = {
     state: 'ok' | 'off' | 'not_connected' | 'denied';
 };
 
+export type GitSource = {
+    /**
+     * The workflow's folder in the repository; default its root
+     */
+    path?: string;
+    /**
+     * A branch, a tag or a full 40-character commit SHA; default the repository's default branch. Import with the preview's source.revision to take exactly the commit you reviewed.
+     */
+    ref?: string;
+    /**
+     * The repository's https address, such as https://github.com/example/flows
+     */
+    url: string;
+};
+
 export type Group = {
     label: string;
     value: string;
@@ -1814,6 +1829,53 @@ export type ImportInputBody = {
      * The exported file
      */
     yaml: string;
+};
+
+export type ImportPreview = {
+    /**
+     * SKILL.md's description
+     */
+    description: string;
+    /**
+     * Every file the version would carry, small text files with their text
+     */
+    files: Array<FileView> | null;
+    /**
+     * Your workflow of this name's newest version; 0 when this import would be its first
+     */
+    latest: number;
+    /**
+     * SKILL.md's name: the workflow it imports to
+     */
+    name: string;
+    /**
+     * Names exactly these files: import with it to take them and nothing else
+     */
+    plan?: string;
+    /**
+     * SKILL.md as it is there
+     */
+    skill: string;
+    /**
+     * Where it is read, pinned to a commit or digest: import with that revision
+     */
+    source: WorkflowSourceView;
+    /**
+     * The folder has no workflow.yaml: one that runs the task was written for the version
+     */
+    specWritten: boolean;
+    /**
+     * The folder has no workflow.yaml and nothing names its task: preview and import again with task, one of tasks
+     */
+    taskNeeded: boolean;
+    /**
+     * The tasks of pixi.toml
+     */
+    tasks: Array<string> | null;
+    /**
+     * What workflow.yaml runs; absent while the task is to pick (taskNeeded)
+     */
+    workflow?: SpecView;
 };
 
 export type Info = {
@@ -2428,6 +2490,13 @@ export type OAuthInput = {
      * Static token endpoint, set together with authorizeUrl
      */
     tokenUrl?: string;
+};
+
+export type OciSource = {
+    /**
+     * registry/repository@sha256:<digest>; a reference by tag is refused
+     */
+    ref: string;
 };
 
 export type Owner = {
@@ -3928,6 +3997,10 @@ export type VersionDetail = {
      * SKILL.md as published
      */
     skill: string;
+    /**
+     * For an imported workflow: the full commit SHA or the digest this version was imported at
+     */
+    sourceRevision?: string;
     tag: string;
     version: number;
     workflow: SpecView;
@@ -3951,6 +4024,10 @@ export type VersionView = {
      * The OCI repository of the bundle
      */
     repository: string;
+    /**
+     * For an imported workflow: the full commit SHA or the digest this version was imported at
+     */
+    sourceRevision?: string;
     tag: string;
     version: number;
 };
@@ -3997,8 +4074,50 @@ export type WorkflowDetail = {
      * Identity name of the person who published it
      */
     publisher: string;
+    /**
+     * Where an imported workflow comes from; absent for one published from a home
+     */
+    source?: WorkflowSourceView;
     updatedAt: string;
     versions: Array<VersionView> | null;
+};
+
+export type WorkflowImportInputBody = {
+    /**
+     * What this version changes
+     */
+    changes?: string;
+    /**
+     * A folder of a Git repository, fetched at one commit
+     */
+    git?: GitSource;
+    /**
+     * A nebi bundle in an OCI registry
+     */
+    oci?: OciSource;
+    /**
+     * The plan of the preview you reviewed: only exactly those files are imported, else 409
+     */
+    plan?: string;
+    /**
+     * For a folder without workflow.yaml: the pixi task a run starts
+     */
+    task?: string;
+};
+
+export type WorkflowImportPreviewInputBody = {
+    /**
+     * A folder of a Git repository, fetched at one commit
+     */
+    git?: GitSource;
+    /**
+     * A nebi bundle in an OCI registry
+     */
+    oci?: OciSource;
+    /**
+     * For a folder without workflow.yaml: the pixi task a run starts
+     */
+    task?: string;
 };
 
 export type WorkflowInput = {
@@ -4006,6 +4125,22 @@ export type WorkflowInput = {
     description?: string;
     name: string;
     type: string;
+};
+
+export type WorkflowSourceView = {
+    kind: 'git' | 'oci';
+    /**
+     * The folder in the repository
+     */
+    path?: string;
+    /**
+     * The full commit SHA, or the manifest digest, the version is pinned to
+     */
+    revision?: string;
+    /**
+     * The repository's https address, or registry/repository
+     */
+    url: string;
 };
 
 export type WorkflowTrigger = {
@@ -4032,6 +4167,10 @@ export type WorkflowView = {
      * Identity name of the person who published it
      */
     publisher: string;
+    /**
+     * Where an imported workflow comes from; absent for one published from a home
+     */
+    source?: WorkflowSourceView;
     updatedAt: string;
 };
 
@@ -10612,6 +10751,112 @@ export type ListWorkflowsResponses = {
 
 export type ListWorkflowsResponse2 = ListWorkflowsResponses[keyof ListWorkflowsResponses];
 
+export type ImportWorkflowData = {
+    body: WorkflowImportInputBody;
+    path?: never;
+    query?: never;
+    url: '/api/workflows/import';
+};
+
+export type ImportWorkflowErrors = {
+    /**
+     * Unauthorized
+     */
+    401: ErrorModel;
+    /**
+     * Forbidden
+     */
+    403: ErrorModel;
+    /**
+     * Not Found
+     */
+    404: ErrorModel;
+    /**
+     * Conflict
+     */
+    409: ErrorModel;
+    /**
+     * Unprocessable Entity
+     */
+    422: ErrorModel;
+    /**
+     * Internal Server Error
+     */
+    500: ErrorModel;
+    /**
+     * Bad Gateway
+     */
+    502: ErrorModel;
+    /**
+     * Service Unavailable
+     */
+    503: ErrorModel;
+};
+
+export type ImportWorkflowError = ImportWorkflowErrors[keyof ImportWorkflowErrors];
+
+export type ImportWorkflowResponses = {
+    /**
+     * Created
+     */
+    201: Published;
+};
+
+export type ImportWorkflowResponse = ImportWorkflowResponses[keyof ImportWorkflowResponses];
+
+export type PreviewWorkflowImportData = {
+    body: WorkflowImportPreviewInputBody;
+    path?: never;
+    query?: never;
+    url: '/api/workflows/import-preview';
+};
+
+export type PreviewWorkflowImportErrors = {
+    /**
+     * Unauthorized
+     */
+    401: ErrorModel;
+    /**
+     * Forbidden
+     */
+    403: ErrorModel;
+    /**
+     * Not Found
+     */
+    404: ErrorModel;
+    /**
+     * Conflict
+     */
+    409: ErrorModel;
+    /**
+     * Unprocessable Entity
+     */
+    422: ErrorModel;
+    /**
+     * Internal Server Error
+     */
+    500: ErrorModel;
+    /**
+     * Bad Gateway
+     */
+    502: ErrorModel;
+    /**
+     * Service Unavailable
+     */
+    503: ErrorModel;
+};
+
+export type PreviewWorkflowImportError = PreviewWorkflowImportErrors[keyof PreviewWorkflowImportErrors];
+
+export type PreviewWorkflowImportResponses = {
+    /**
+     * OK
+     */
+    200: ImportPreview;
+};
+
+export type PreviewWorkflowImportResponse = PreviewWorkflowImportResponses[keyof PreviewWorkflowImportResponses];
+
 export type PublishFolderData = {
     body: PublishFolderInputBody;
     path?: never;
@@ -10709,6 +10954,39 @@ export type PreviewFolderPublishResponses = {
 };
 
 export type PreviewFolderPublishResponse = PreviewFolderPublishResponses[keyof PreviewFolderPublishResponses];
+
+export type GetWorkflowSchemaData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/workflows/schema';
+};
+
+export type GetWorkflowSchemaErrors = {
+    /**
+     * Unauthorized
+     */
+    401: ErrorModel;
+    /**
+     * Not Found
+     */
+    404: ErrorModel;
+    /**
+     * Internal Server Error
+     */
+    500: ErrorModel;
+};
+
+export type GetWorkflowSchemaError = GetWorkflowSchemaErrors[keyof GetWorkflowSchemaErrors];
+
+export type GetWorkflowSchemaResponses = {
+    /**
+     * OK
+     */
+    200: string;
+};
+
+export type GetWorkflowSchemaResponse = GetWorkflowSchemaResponses[keyof GetWorkflowSchemaResponses];
 
 export type DeleteWorkflowData = {
     body?: never;

@@ -144,14 +144,14 @@ type ImportPreview struct {
 	Latest      int64              `json:"latest" doc:"Your workflow of this name's newest version; 0 when this import would be its first"`
 }
 
-type importPreviewInput struct {
+type workflowImportPreviewInput struct {
 	Body struct {
 		ImportSource
 		Task string `json:"task,omitempty" maxLength:"64" doc:"For a folder without workflow.yaml: the pixi task a run starts"`
 	}
 }
 
-type importInput struct {
+type workflowImportInput struct {
 	Body struct {
 		ImportSource
 		Task    string `json:"task,omitempty" maxLength:"64" doc:"For a folder without workflow.yaml: the pixi task a run starts"`
@@ -217,7 +217,7 @@ func (a *API) importer(ctx context.Context) error {
 	return nil
 }
 
-func (a *API) importPreview(ctx context.Context, in *importPreviewInput) (*struct{ Body ImportPreview }, error) {
+func (a *API) importPreview(ctx context.Context, in *workflowImportPreviewInput) (*struct{ Body ImportPreview }, error) {
 	if err := a.importer(ctx); err != nil {
 		return nil, err
 	}
@@ -260,7 +260,7 @@ func (a *API) importPreview(ctx context.Context, in *importPreviewInput) (*struc
 	return &struct{ Body ImportPreview }{Body: out}, nil
 }
 
-func (a *API) importWorkflow(ctx context.Context, in *importInput) (*publishedOutput, error) {
+func (a *API) importWorkflow(ctx context.Context, in *workflowImportInput) (*publishedOutput, error) {
 	if err := a.importer(ctx); err != nil {
 		return nil, err
 	}
