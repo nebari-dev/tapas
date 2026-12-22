@@ -3210,6 +3210,17 @@ export type RestoresOutputBody = {
     items: Array<HeldRestore> | null;
 };
 
+export type ResultInputBody = {
+    /**
+     * The one line people see for this run, in plain words
+     */
+    text: string;
+};
+
+export type ResultOutputBody = {
+    result: string;
+};
+
 export type Row = {
     attention: boolean;
     class?: string;
@@ -3472,6 +3483,10 @@ export type RunView = {
         [key: string]: string;
     };
     reason?: string;
+    /**
+     * The one line the run set for people to see (set_result); shown as its line in place of its agent's last words
+     */
+    result?: string;
     scheduledTime?: string;
     startTime?: string;
     title?: string;
@@ -10593,6 +10608,49 @@ export type GetRunQuestionResponses = {
 };
 
 export type GetRunQuestionResponse = GetRunQuestionResponses[keyof GetRunQuestionResponses];
+
+export type SetRunResultData = {
+    body: ResultInputBody;
+    headers?: {
+        /**
+         * The run, as the agent helper beside it names it; the helper sets it, a client cannot
+         */
+        'Tapas-Run'?: string;
+    };
+    path?: never;
+    query?: never;
+    url: '/api/run/result';
+};
+
+export type SetRunResultErrors = {
+    /**
+     * Unauthorized
+     */
+    401: ErrorModel;
+    /**
+     * Forbidden
+     */
+    403: ErrorModel;
+    /**
+     * Unprocessable Entity
+     */
+    422: ErrorModel;
+    /**
+     * Internal Server Error
+     */
+    500: ErrorModel;
+};
+
+export type SetRunResultError = SetRunResultErrors[keyof SetRunResultErrors];
+
+export type SetRunResultResponses = {
+    /**
+     * OK
+     */
+    200: ResultOutputBody;
+};
+
+export type SetRunResultResponse = SetRunResultResponses[keyof SetRunResultResponses];
 
 export type ListRunStateData = {
     body?: never;

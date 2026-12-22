@@ -21,6 +21,7 @@ const (
 	ToolTellPerson  = "tell_person"
 	ToolGetQuestion = "get_question"
 	ToolRunInfo     = "run_info"
+	ToolSetResult   = "set_result"
 	ToolStateGet    = "state_get"
 	ToolStateSet    = "state_set"
 	ToolStateList   = "state_list"
@@ -108,6 +109,16 @@ var runToolList = []runTool{
 		readOnly: true,
 		request: func(map[string]any) (string, string, any) {
 			return http.MethodGet, token.RunRoute, nil
+		},
+	},
+	{
+		name: ToolSetResult,
+		description: "Set the one line people see for this run on their Activity page and the run's page, in place of its agent's last words: " +
+			"say what the run did, in plain words. The last write wins.",
+		props:    map[string]any{"text": str("One line of plain words, at most 500 characters")},
+		required: []string{"text"},
+		request: func(args map[string]any) (string, string, any) {
+			return http.MethodPut, token.RunRoute + "/result", map[string]any{"text": args["text"]}
 		},
 	},
 	{

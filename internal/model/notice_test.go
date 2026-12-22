@@ -5,6 +5,18 @@ import (
 	"testing"
 )
 
+// A run's result is one line, as a notice's text is.
+func TestARunResultIsOneLine(t *testing.T) {
+	if err := ValidRunResult("Both accepted the next steps."); err != nil {
+		t.Errorf("a good result: %v", err)
+	}
+	for _, bad := range []string{"", "  ", "two\nlines", strings.Repeat("a", MaxQuestionText+1), "a‮b"} {
+		if ValidRunResult(bad) == nil {
+			t.Errorf("%q passed", bad)
+		}
+	}
+}
+
 // A notice is one line of visible text, as a question is, with an optional
 // link that stays inside the platform: a path, never another site.
 func TestANoticeIsOneLineWithALinkInsideThePlatform(t *testing.T) {

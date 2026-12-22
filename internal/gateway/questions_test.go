@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
@@ -331,5 +332,30 @@ func TestARunTellsAPersonSomething(t *testing.T) {
 	}
 	if w := a.Bearer("POST", "/api/run/notices", `{"person":"bob","text":"Hi"}`, a.aliceToken, nil); w.Code != http.StatusForbidden {
 		t.Errorf("alice's own token tells: %d", w.Code)
+	}
+}
+
+// A run sets the one line people see for it; the last write wins, and the
+// run's view carries it. Only a run names its own run.
+func TestARunSetsItsResult(t *testing.T) {
+	t.Parallel()
+	a := newAsking(t)
+	for _, text := range []string{"Asked both for their views.", "Both accepted the next steps."} {
+		if w := a.Bearer("PUT", "/api/run/result", `{"text":"`+text+`"}`, a.runTok, nil, "Tapas-Run", a.run.ID); w.Code != http.StatusOK {
+			t.Fatalf("set result: %d %s", w.Code, w.Body)
+		}
+	}
+	w := a.Do("GET", "/api/jobs/talk", "", a.aliceC)
+	if !strings.Contains(w.Body.String(), `"result":"Both accepted the next steps."`) {
+		t.Errorf("the job's runs: %s", w.Body)
+	}
+	for what, w := range map[string]*httptest.ResponseRecorder{
+		"no run named":     a.Bearer("PUT", "/api/run/result", `{"text":"x"}`, a.runTok, nil),
+		"two lines":        a.Bearer("PUT", "/api/run/result", `{"text":"a\nb"}`, a.runTok, nil, "Tapas-Run", a.run.ID),
+		"a person's token": a.Bearer("PUT", "/api/run/result", `{"text":"x"}`, a.aliceToken, nil, "Tapas-Run", a.run.ID),
+	} {
+		if w.Code != http.StatusUnprocessableEntity && w.Code != http.StatusForbidden {
+			t.Errorf("%s: %d %s", what, w.Code, w.Body)
+		}
 	}
 }

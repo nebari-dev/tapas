@@ -146,7 +146,7 @@ func TestAJobIsListedOnlyTheBrokersTools(t *testing.T) {
 		Principal: authz.Principal{ID: "alice"},
 		Token:     token.Token{ID: "jt-2", Owner: "alice", Scope: token.ScopeConnectors, Job: "job-1"},
 	}
-	runs := []string{mcp.ToolAskPerson, mcp.ToolGetQuestion, mcp.ToolRunInfo, mcp.ToolStateDelete, mcp.ToolStateGet, mcp.ToolStateList, mcp.ToolStateSet, mcp.ToolTellPerson}
+	runs := []string{mcp.ToolAskPerson, mcp.ToolGetQuestion, mcp.ToolRunInfo, mcp.ToolSetResult, mcp.ToolStateDelete, mcp.ToolStateGet, mcp.ToolStateList, mcp.ToolStateSet, mcp.ToolTellPerson}
 	for _, tc := range []struct {
 		name   string
 		caller connectors.Caller

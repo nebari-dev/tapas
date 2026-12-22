@@ -43,3 +43,7 @@ DELETE FROM job_runs WHERE id = $1;
 SELECT * FROM job_runs
 WHERE notified_at IS NULL AND finished_at IS NOT NULL AND outcome IN ($1, $2, $3)
 ORDER BY created_at, id;
+
+-- The line a run set for people to see; the last write wins.
+-- name: SetRunResult :execrows
+UPDATE job_runs SET result = $1 WHERE id = $2;

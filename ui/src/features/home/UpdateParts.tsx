@@ -32,7 +32,7 @@ function RunWords({ item, className }: { item: Update; className: string }) {
 
 /** The update's words. A finished run's are its agent's last reply when `read`, so a long list asks for only the first few. */
 export function UpdateBody({ item, className, read = true }: { item: Update; className: string; read?: boolean }) {
-  if (item.kind === 'run' && read && item.succeeded) return <RunWords item={item} className={className} />
+  if (item.kind === 'run' && read && item.succeeded && !item.hasResult) return <RunWords item={item} className={className} />
   return <p className={className}>{item.body}</p>
 }
 

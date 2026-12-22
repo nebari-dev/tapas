@@ -646,6 +646,8 @@ const (
 	MsgStateNotFound         MessageCode = "StateNotFound"
 	MsgNoticeInvalid         MessageCode = "NoticeInvalid" // arg: what is wrong
 	MsgNoticesSessionOnly    MessageCode = "NoticesSessionOnly"
+	MsgRunResultNoRun        MessageCode = "RunResultNoRun"
+	MsgRunResultInvalid      MessageCode = "RunResultInvalid" // arg: what is wrong
 )
 
 var messages = map[MessageCode]string{
@@ -1224,6 +1226,8 @@ var messages = map[MessageCode]string{
 	MsgStateNotFound:         "No such state key.",
 	MsgNoticeInvalid:         "This notice cannot be sent: %s.",
 	MsgNoticesSessionOnly:    "What workflows told you is read in your browser only. No API token can, not even your own.",
+	MsgRunResultNoRun:        "This request names no run: a run sets its result through the helper beside it, which names the run.",
+	MsgRunResultInvalid:      "This result cannot be set: %s.",
 }
 
 // Msg returns the text for code, formatted with args. An unknown code
