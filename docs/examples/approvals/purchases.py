@@ -1,7 +1,8 @@
 """Purchase requests with approvals: a sample Tapas app.
 
 Alice asks for something; her manager approves, then anyone in the finance
-group approves, both under Approvals in Tapas; then the app writes the order.
+group approves, both on the Activity page in Tapas; then the app writes the
+order.
 The two AI steps of the full workflow (summarise the request, write the
 order) go where the comments say once apps can call the model API.
 

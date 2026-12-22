@@ -11,7 +11,7 @@ Your administrator turns this on (`config.appApprovals.enabled`). Off, the API a
 
 ## Deciding
 
-A request waiting for you shows under **Approvals** in the sidebar (counted there) and in Home's **New updates**. Each card shows the app that asks, who asked ("as the app says": the app tells Tapas this), the details, the steps with who decided what, and when it expires. Add a comment if you like, then **Approve** or **Turn down**. A turn-down ends the request. You decide only in the browser: neither the app nor any API token can decide for you. You cannot decide a request the app says you asked for, and you decide at most one step of a request: if Bob approved as manager and is also in finance, someone else in finance decides the next step. Each card names whose app asks ("Dave's app").
+A request waiting for you shows under **Waiting on you** on the **Activity** page (counted on **Activity** in the sidebar) and in Home's **New updates**. Each card shows the app that asks, who asked ("as the app says": the app tells Tapas this), the details, the steps with who decided what, and when it expires. Add a comment if you like, then **Approve** or **Turn down**. A turn-down ends the request. You decide only in the browser: neither the app nor any API token can decide for you. You cannot decide a request the app says you asked for, and you decide at most one step of a request: if Bob approved as manager and is also in finance, someone else in finance decides the next step. Each card names whose app asks ("Dave's app").
 
 ## Asking, from an app
 

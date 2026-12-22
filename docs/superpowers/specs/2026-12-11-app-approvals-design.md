@@ -6,7 +6,7 @@
 
 ## Intent
 
-An app runs a business workflow that needs other people to decide. Example: Alice asks the purchase app for a £1,200 laptop; an AI step summarises it (#247); Bob, her manager, approves; Carol, in finance, approves; an AI step writes the order. Tapas gives the app one thing: an approvals API. The app asks named people or groups to decide, each approver decides under Approvals in Tapas, and the app learns the outcome. The app owns every other step.
+An app runs a business workflow that needs other people to decide. Example: Alice asks the purchase app for a £1,200 laptop; an AI step summarises it (#247); Bob, her manager, approves; Carol, in finance, approves; an AI step writes the order. Tapas gives the app one thing: an approvals API. The app asks named people or groups to decide, each approver decides on the Activity page in Tapas, and the app learns the outcome. The app owns every other step.
 
 ## Decisions on the issue's questions
 
@@ -14,7 +14,7 @@ An app runs a business workflow that needs other people to decide. Example: Alic
 |---|---|---|
 | How an app names an approver | A person by their Tapas id (the `X-Tapas-Id` the proxy sends the app), or a provider group (Keycloak group, as in `X-Tapas-Groups`). No app-defined roles. | Both are names the app already sees. Groups are managed in the identity provider, so "finance" stays current without a new admin screen. An app that wants roles maps them to people or groups itself. |
 | Who runs the workflow | The app. Tapas stores requests and decisions only; approving runs nothing in Tapas. | Tapas cannot know an app's steps (AI calls, writing an order). Keeping it out means approving a request can never change anything in Tapas. |
-| Relation to the plans service | A separate kind: new package `internal/approvals`, new tables, new routes. It shares the Approvals page and the sidebar count. Plans are untouched. | A plan belongs to one owner, is found by a secret handle, applies a built-in Tapas action, never expires and is deleted a day after its decision. Business approvals have many deciders, a public id, an expiry, no action and must stay readable while the app polls. Sharing the store would mean loosening `plans.Get`'s owner check, the rule that keeps agents from acting through someone else's approval. |
+| Relation to the plans service | A separate kind: new package `internal/approvals`, new tables, new routes. It shares the Activity page and the sidebar count. Plans are untouched. | A plan belongs to one owner, is found by a secret handle, applies a built-in Tapas action, never expires and is deleted a day after its decision. Business approvals have many deciders, a public id, an expiry, no action and must stay readable while the app polls. Sharing the store would mean loosening `plans.Get`'s owner check, the rule that keeps agents from acting through someone else's approval. |
 | Relation to #195 (approving app deployments from chat) | That is an agent proposing a Tapas action, so it stays a plan. Not affected. | Same reason. |
 
 ## API
@@ -114,11 +114,11 @@ The details and comment text stay out of the audit log: they are the app's busin
 
 ## Notice to approvers
 
-In the product: the Approvals item in the sidebar counts waiting requests and agent plans together; Home's "New updates" lists them; the Approvals page shows them in a "From apps" section with Approve, Turn down and an optional comment. Each new request also logs `approval.requested` (request id, app, approver count; no names or text), so an operator can route it to chat. Email to approvers is not in this change: Tapas has no per-person email sender today (job notices go to operator channels).
+In the product: the Activity item in the sidebar counts waiting requests and agent plans together; Home's "New updates" lists them; the Activity page shows them under "Waiting on you", after the agent plans, with Approve, Turn down and an optional comment. Each new request also logs `approval.requested` (request id, app, approver count; no names or text), so an operator can route it to chat. Email to approvers is not in this change: Tapas has no per-person email sender today (job notices go to operator channels).
 
-## Approvals page
+## Activity page
 
-The page keeps agent plans as they are and adds a "From apps" section. A card shows the app, the title, who asked ("as the app says"), the details as plain text (never rendered as HTML or Markdown), the steps with who decided and what they said, the expiry, a comment box, and Approve and Turn down. `/approvals/requests/{id}` shows one card, for a link the app can print.
+The page keeps agent plans as they are and lists requests from apps after them under "Waiting on you". A card shows the app, the title, who asked ("as the app says"), the details as plain text (never rendered as HTML or Markdown), the steps with who decided and what they said, the expiry, a comment box, and Approve and Turn down. `/approvals/requests/{id}` shows one card, for a link the app can print.
 
 ## Failure modes
 
