@@ -1,6 +1,6 @@
 ---
 title: Meeting follow-ups
-description: Work a meeting left someone to do, with an owner and a due date, and a nudge in Approvals once it is overdue.
+description: Work a meeting left someone to do, with an owner and a due date, and a nudge in Activity once it is overdue.
 sidebar:
   order: 9
 ---
@@ -11,11 +11,11 @@ A follow-up is a piece of work a meeting left someone to do, such as "open the P
 
 Ask pi in the chat to keep track of the work a meeting left, and it adds each piece to your list. Any agent with API access can add to your list the same way, and each item records which app, job or token added it. No app or job can read your list back, mark an item done or remove one, not even an agent you trust: an app may be shared, and the people it is shared with would otherwise see your meetings.
 
-Messages and emails about a meeting are not follow-ups. When pi drafts one, it sends it through the connector, so it waits in **Approvals** like any other change until you approve it.
+Messages and emails about a meeting are not follow-ups. When pi drafts one, it sends it through the connector, so it waits in **Activity** like any other change until you approve it.
 
 ## When one is overdue
 
-The day after an open follow-up was due, it comes back in **Approvals** as a question from **Meeting follow-ups**: is it done? **Mark done** closes it. **Decline** keeps it open, and you are asked again three days later. You are asked about one follow-up at a time: the next overdue one comes up to three days after you answer. The question says which app or token added the item, when it was not you. Marking the item done or removing it some other way takes its question out of Approvals.
+The day after an open follow-up was due, it comes back in **Activity** as a question from **Meeting follow-ups**: is it done? **Mark done** closes it. **Decline** keeps it open, and you are asked again three days later. You are asked about one follow-up at a time: the next overdue one comes up to three days after you answer. The question says which app or token added the item, when it was not you. Marking the item done or removing it some other way takes its question out of Activity.
 
 Due dates are days in UTC. Items marked done are removed from the list after 30 days.
 
