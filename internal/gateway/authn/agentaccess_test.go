@@ -271,6 +271,72 @@ func TestPageRequestWithoutASessionIsNoSession(t *testing.T) {
 	}
 }
 
+// auditRequestPath is a test route under /api/ whose handler calls
+// authn.AuditRequest.
+const auditRequestPath = "/api/test/audit-request"
+
+// AuditRequest builds a request only for a person's browser session: kind
+// session, no ID, scope read-write. A request with any API token, whatever
+// cookie comes with it, is ErrNoSession with nothing built.
+func TestAuditRequestOnlyForABrowserSession(t *testing.T) {
+	t.Parallel()
+	f := newAgentRequestFixture(t)
+	alice := apitest.LocalAlice()
+	var got agenttoken.Request
+	var gotErr error
+	huma.Register(f.Srv.API, huma.Operation{OperationID: "testAuditRequest", Method: http.MethodGet, Path: auditRequestPath},
+		func(ctx context.Context, _ *struct{}) (*struct{}, error) {
+			got, gotErr = authn.AuditRequest(ctx, "audit")
+			return nil, nil
+		})
+	for _, tc := range []struct {
+		name   string
+		bearer func() string
+		cookie *http.Cookie
+		built  bool // false: ErrNoSession
+	}{
+		{name: "a browser session", cookie: f.alice, built: true},
+		{name: "an app token", bearer: func() string { return f.AppToken(f.apps["plain"], token.ScopeReadWrite) }},
+		{name: "a coding agent's app token", bearer: func() string { return f.AppToken(f.apps["coder"], token.ScopeReadWrite) }},
+		{name: "an app token with a session's cookie", bearer: func() string { return f.AppToken(f.apps["coder"], token.ScopeReadWrite) }, cookie: f.alice},
+		{name: "a job token", bearer: f.jobToken},
+		{name: "a personal token", bearer: func() string { return f.personal(alice, token.ScopeReadWrite) }},
+		{name: "a personal admin token", bearer: func() string { return f.personal(alice, token.ScopeAdmin) }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got, gotErr = agenttoken.Request{}, errors.New("the handler did not run")
+			var rec *httptest.ResponseRecorder
+			if tc.bearer != nil {
+				rec = f.Bearer(http.MethodGet, auditRequestPath, "", tc.bearer(), tc.cookie)
+			} else {
+				rec = f.Do(http.MethodGet, auditRequestPath, "", tc.cookie)
+			}
+			if rec.Code >= 300 {
+				t.Fatalf("the test route: %d %s", rec.Code, rec.Body)
+			}
+			if !tc.built {
+				if !errors.Is(gotErr, authn.ErrNoSession) || got != (agenttoken.Request{}) {
+					t.Fatalf("got %+v, %v; want ErrNoSession and nothing built", got, gotErr)
+				}
+				return
+			}
+			want := agenttoken.Request{Person: alice, Agent: agenttoken.Agent{Kind: agenttoken.AgentSession}, Service: "audit", TokenScope: token.ScopeReadWrite}
+			if gotErr != nil || got != want {
+				t.Fatalf("got %+v, %v; want %+v", got, gotErr, want)
+			}
+		})
+	}
+}
+
+// Without RequireUser there is no person: AuditRequest builds nothing.
+func TestAuditRequestWithoutAPersonIsNoSession(t *testing.T) {
+	t.Parallel()
+	req, err := authn.AuditRequest(context.Background(), "audit")
+	if !errors.Is(err, authn.ErrNoSession) || req != (agenttoken.Request{}) {
+		t.Fatalf("got %+v, %v; want ErrNoSession and nothing built", req, err)
+	}
+}
+
 // fixtureGroupsMaxAge is api.tokens.groupsMaxAge in the agent request
 // fixture.
 const fixtureGroupsMaxAge = 30 * 24 * time.Hour

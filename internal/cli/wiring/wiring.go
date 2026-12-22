@@ -25,6 +25,8 @@ import (
 	"github.com/nebari-dev/javo/internal/ai/packapi"
 	"github.com/nebari-dev/javo/internal/ai/provider"
 	"github.com/nebari-dev/javo/internal/ai/redact"
+	"github.com/nebari-dev/javo/internal/audit"
+	"github.com/nebari-dev/javo/internal/audit/lokiread"
 	"github.com/nebari-dev/javo/internal/auth/local"
 	"github.com/nebari-dev/javo/internal/auth/session"
 	"github.com/nebari-dev/javo/internal/auth/token"
@@ -373,6 +375,78 @@ func Connectors(ctx context.Context, c config.ConnectorsCfg, db *store.Store, se
 	}
 	p.JobPolicy = jp
 	return p, nil
+}
+
+// The export loop's settings (spec: Component trees and DI). A zero value
+// of any of them fails quietly, so each is asserted in a test.
+const (
+	auditBatch      = 200
+	auditMaxRefused = 3
+	auditLeaseFor   = 60 * time.Second
+)
+
+// The audit route client's settings (spec: Component trees and DI): the most
+// time one request to the route spans, and the most time one read spends.
+const (
+	auditReadWindow = 30 * 24 * time.Hour
+	auditReadBudget = 10 * time.Second
+)
+
+// AuditParts is what the gateway's audit export and its reads of the audit
+// route run on. Exporter is nil while audit.export.enabled is false: no
+// sender is built and no loop runs.
+type AuditParts struct {
+	Exporter *audit.Exporter
+	Read     *lokiread.Client // nil with no audit.read.url
+	Service  string           // audit.read.service: whose token Read's calls carry
+}
+
+// Audit records the export switch, and builds the export loop and, with
+// audit.read.url set, the client of the audit route. Every
+// gateway replica calls it at start: Switch writes an audit.export.enabled
+// or audit.export.disabled row only when the config changed what the
+// newest one says, so a restart or a second replica writes none, and a
+// default install that never turns export on writes neither. With export
+// on, the replica's host name (the pod's name on Kubernetes) is its lease
+// holder; an empty one is refused before the switch is recorded, since
+// every empty holder would hold the lease at once. The controller, in its
+// own process, calls none of this: its rows wait by the column's default.
+func Audit(ctx context.Context, p config.Platform, db *store.Store) (AuditParts, error) {
+	parts := AuditParts{Service: p.Audit.Read.Service}
+	if u := p.Audit.Read.URL; u != "" {
+		parts.Read = &lokiread.Client{BaseURL: u, Window: auditReadWindow, Budget: auditReadBudget}
+	}
+	c := p.Audit.Export
+	if !c.Enabled {
+		if err := db.AuditExport().Switch(ctx, false); err != nil {
+			return AuditParts{}, err
+		}
+		return parts, nil
+	}
+	holder, err := hostname()
+	if err != nil {
+		return AuditParts{}, fmt.Errorf("audit.export.enabled needs this replica's host name as its export lease holder: %w", err)
+	}
+	if holder == "" {
+		return AuditParts{}, errors.New("audit.export.enabled needs this replica's host name (the pod's name on Kubernetes) as its export lease holder, and the host name is empty")
+	}
+	send, err := telemetry.NewAuditSender(c.URL)
+	if err != nil {
+		return AuditParts{}, fmt.Errorf("audit.export.url: %w", err)
+	}
+	if err := db.AuditExport().Switch(ctx, true); err != nil {
+		return AuditParts{}, err
+	}
+	parts.Exporter = &audit.Exporter{
+		Rows:       db.AuditExport(),
+		Send:       send,
+		Meter:      telemetry.NewAuditExport(),
+		Holder:     holder,
+		Batch:      auditBatch,
+		MaxRefused: auditMaxRefused,
+		LeaseFor:   auditLeaseFor,
+	}
+	return parts, nil
 }
 
 // AISettings is the AI settings in force (the config's, with what a

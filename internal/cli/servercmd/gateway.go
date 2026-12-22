@@ -227,9 +227,19 @@ func (o *gatewayOptions) run(ctx context.Context, common *commonFlags, platform 
 	go sessions.RunJanitor(ctx, platform.Sessions.SweepEvery.Duration)
 	go tokens.RunJanitor(ctx, platform.Sessions.SweepEvery.Duration, apps.AppTokenWanted(db))
 	go authn.RunDeviceJanitor(ctx, db, platform.Sessions.SweepEvery.Duration)
+	// The audit export switch is recorded by every replica at start; the
+	// loop runs only with audit.export.enabled.
+	auditParts, err := wiring.Audit(ctx, platform, db)
+	if err != nil {
+		return err
+	}
+	if auditParts.Exporter != nil {
+		go auditParts.Exporter.Run(ctx, auditExportEvery)
+	}
 	var outageGrace time.Duration
+	var issuer string
 	if oidc := platform.Auth.OIDC; oidc != nil {
-		outageGrace = oidc.OutageGrace.Duration
+		outageGrace, issuer = oidc.OutageGrace.Duration, oidc.Issuer
 	}
 	fp := on.fingerprinter
 	conns, err := wiring.Connectors(ctx, platform.Connectors, db, sessionsKey, on.sessionsKeyLasting, platform.MCP.PublicURL)
@@ -289,7 +299,7 @@ func (o *gatewayOptions) run(ctx context.Context, common *commonFlags, platform 
 	// latest any replica wrote. The app proxy and the chat routes record it.
 	used := activity.NewTracker(nil)
 	go used.Run(ctx, db.Apps(), activity.FlushEvery)
-	srv, err := newGateway(ctx, gateway.Config{
+	srv, err := newGateway(ctx, withAudit(gateway.Config{
 		Cluster:           on.cluster,
 		Store:             db,
 		Tokens:            tokens,
@@ -363,11 +373,12 @@ func (o *gatewayOptions) run(ctx context.Context, common *commonFlags, platform 
 		Environments:    wiring.EnvironmentSource(platform),
 		NebiTokens:      nebi,
 		Frames:          platform.Frames,
+		OIDCIssuer:      issuer,
 		Activity:        used,
 		ChatOff:         !platform.Chat.IsEnabled(),
 		ChatStartOnHome: platform.Chat.StartsOnHome(),
 		ChatUploadBytes: platform.Chat.UploadLimit(),
-	}, platform, sessionsKey, defaultAgentTokenRuns)
+	}, platform.Audit, auditParts), platform, sessionsKey, defaultAgentTokenRuns)
 	if err != nil {
 		return err
 	}
@@ -393,6 +404,18 @@ func (o *gatewayOptions) run(ctx context.Context, common *commonFlags, platform 
 	}
 	return serve(ctx, o.listen, own.listener, telemetry.Handler(handler))
 }
+
+// withAudit is cfg with what the gateway serves the audit events from: the
+// audit section and the parts built from it.
+func withAudit(cfg gateway.Config, c config.AuditCfg, parts wiring.AuditParts) gateway.Config {
+	cfg.AuditPage, cfg.AuditExport = c.Page.Enabled, c.Export.Enabled
+	cfg.AuditRead, cfg.AuditService = parts.Read, parts.Service
+	return cfg
+}
+
+// auditExportEvery is how often the audit export loop sends the waiting
+// rows.
+const auditExportEvery = 5 * time.Second
 
 // probeFrames checks Frames beside start when Frames is on: frames.ready or
 // frames.unreachable. It never holds start: the check runs on its own, and

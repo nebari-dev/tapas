@@ -26,6 +26,8 @@ sql:
             go_type: {import: github.com/nebari-dev/javo/internal/store/dbtime, type: Time}
           - column: "audit_events.at"
             go_type: {import: github.com/nebari-dev/javo/internal/store/dbtime, type: Time}
+          - column: "audit_events.export_failed_at"
+            go_type: {import: github.com/nebari-dev/javo/internal/store/dbtime, type: Time}
           - column: "usage_intervals.started_at"
             go_type: {import: github.com/nebari-dev/javo/internal/store/dbtime, type: Time}
           - column: "cluster_facts.observed_at"

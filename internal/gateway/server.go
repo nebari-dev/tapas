@@ -24,6 +24,7 @@ import (
 	"github.com/nebari-dev/javo/internal/ai/aisettings"
 	"github.com/nebari-dev/javo/internal/ai/packapi"
 	"github.com/nebari-dev/javo/internal/approvals"
+	"github.com/nebari-dev/javo/internal/audit/lokiread"
 	"github.com/nebari-dev/javo/internal/auth/session"
 	"github.com/nebari-dev/javo/internal/auth/token"
 	"github.com/nebari-dev/javo/internal/capacity"
@@ -47,6 +48,7 @@ import (
 	"github.com/nebari-dev/javo/internal/gateway/agenttoken"
 	approvalsapi "github.com/nebari-dev/javo/internal/gateway/approvals"
 	"github.com/nebari-dev/javo/internal/gateway/apps"
+	"github.com/nebari-dev/javo/internal/gateway/audit"
 	"github.com/nebari-dev/javo/internal/gateway/authn"
 	"github.com/nebari-dev/javo/internal/gateway/branding"
 	"github.com/nebari-dev/javo/internal/gateway/calendar"
@@ -325,6 +327,21 @@ type Config struct {
 	Groups podstorage.Memberships
 	// Backups is where the database backups are, for the admin's Backups page.
 	Backups admin.BackupConfig
+	// AuditPage is audit.page.enabled: the audit events are served at
+	// /api/audit/events, and /api/info says so.
+	AuditPage bool
+	// AuditRead is the client of the audit route, which answers every
+	// application's audit events; nil with no audit.read.url, and then only
+	// Tapas's own are read. AuditService is audit.read.service, the service
+	// of AgentTokens that a person's token for the route is minted for.
+	AuditRead    *lokiread.Client
+	AuditService string
+	// AuditExport is audit.export.enabled: with every application's events
+	// come how many of Tapas's own were not sent yet.
+	AuditExport bool
+	// OIDCIssuer is auth.oidc.issuer, "" without it: a subject in the audit
+	// events is a person's at this issuer.
+	OIDCIssuer string
 	// Environments is the environment manager apps and jobs may pick a pixi
 	// environment from; nil offers none (wired in internal/cli/wiring).
 	Environments envsource.Source
@@ -474,6 +491,15 @@ func NewServer(cfg Config) *Server {
 		adminAPI.Limits = pack
 	}
 	adminAPI.Register(api)
+	auditAPI := &audit.API{
+		Enabled: cfg.AuditPage, Roles: cfg.Roles, Rows: cfg.Store.Audit(), Platform: newAuditReader(cfg, now),
+		Names:   auditNames{People: cfg.People, DB: cfg.Store, Issuer: cfg.OIDCIssuer},
+		Refused: telemetry.NewAuditExport().ReadRefused, Now: now,
+	}
+	if cfg.AuditExport {
+		auditAPI.Waiting = cfg.Store.AuditExport().Stats
+	}
+	auditAPI.Register(api)
 	(&templates.API{DB: cfg.Store, Roles: cfg.Roles, Run: run, Idle: cfg.IdleStop}).Register(api)
 	mountConnectors(api, cfg)
 	(&calendar.API{Reader: calendarReader(cb), CallerOf: pageCaller(cfg.Roles), PublicURL: cfg.MCP.PublicURL, Now: cfg.Now}).Register(api)
@@ -498,7 +524,7 @@ func NewServer(cfg Config) *Server {
 	st.Register(api)
 	storage.RegisterFiles(api, listings, nss, st)
 
-	(&authn.TokensAPI{Store: cfg.Tokens, Roles: cfg.Roles, Apps: cfg.Store.Apps(), MaxLifetime: cfg.API.Tokens.MaxLifetime.Duration, Now: now, Docs: cfg.API.Docs.Enabled}).Register(api)
+	(&authn.TokensAPI{Store: cfg.Tokens, Roles: cfg.Roles, Apps: cfg.Store.Apps(), MaxLifetime: cfg.API.Tokens.MaxLifetime.Duration, Now: now, Docs: cfg.API.Docs.Enabled, Audit: cfg.AuditPage}).Register(api)
 	// As a.OfflineTokens above: a nil broker stays a nil interface.
 	access := &authn.AgentAccessAPI{People: cfg.People, Roles: cfg.Roles, AllAI: cfg.PersonModels != nil}
 	if cfg.AgentTokens != nil {
