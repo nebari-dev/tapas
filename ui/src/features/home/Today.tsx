@@ -1,24 +1,39 @@
 // Home's "Today": the week strip, the day's workflow runs and calendar
 // meetings by time and, beside them, a reading pane with one item's detail
 // and a chat about it. The pane shows the next item until a row is hovered
-// (a preview) or clicked (it stays). Meetings come from the person's own
-// Google Calendar connection; without one, the list is workflow runs only.
+// (a preview) or clicked (it stays). Each day of the strip is a link: another
+// day shows in its place, named in the address (?day=2026-12-15), so Back and
+// a reload keep it. Today's workflow runs come from the job list; another
+// day's from that day's runs (GET /api/job-runs). Meetings come from the
+// person's own Google Calendar connection; without one, the list is workflow
+// runs only.
 import { Zap } from 'lucide-react'
-import { type KeyboardEvent, useCallback, useLayoutEffect, useRef, useState } from 'react'
-import { Link, useNavigate } from 'react-router'
-import ringDark from '../../assets/home/ring-dark.svg?raw'
-import ringLight from '../../assets/home/ring-light.svg?raw'
+import { type CSSProperties, type KeyboardEvent, useCallback, useLayoutEffect, useRef, useState } from 'react'
+import { Link, useNavigate, useSearchParams } from 'react-router'
 import type { CalendarEvent } from '../../api'
 import { ConnectorLogo } from '../../components/KindLogo'
-import { useDark } from '../../lib/useDark'
+import { WaveMark } from '../../components/WaveMark'
 import { useChatStatus } from '../chat/queries'
 import { chatWithPrompt } from '../chat/shell'
 import { cronText, duration, outcomeLabel } from '../jobs/format'
-import { useJob, useJobs } from '../jobs/queries'
-import { useMyConnectors } from '../../lib/queries'
-import { Brushed } from './Brushed'
-import { useCalendarDay } from './calendar'
-import { dayItems, firstSelected, scrollToShow, STATUS_LABEL, weekDays, type DayItem, type MeetingItem, type RunItem } from './day'
+import { useJobs } from '../jobs/queries'
+import { JobLogos } from './Sources'
+import { useCalendarDay, useDayRuns } from './calendar'
+import {
+  dayItems,
+  dayKey,
+  dayName,
+  dayWords,
+  firstSelected,
+  olderRunsGone,
+  pickDay,
+  scrollToShow,
+  STATUS_LABEL,
+  weekDays,
+  type DayItem,
+  type MeetingItem,
+  type RunItem,
+} from './day'
 
 const clock = (d: Date) => d.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })
 
@@ -27,25 +42,42 @@ const FADE = 40
 /** The list's padding, which keeps a row's focus ring and shadow from being cut off, as in `.today-list`. */
 const PAD = 4
 
-/** How long the ring round today takes to paint in, as the design's Brush ring does. */
-const RING_SECONDS = 0.75
-
-function WeekStrip({ now }: { now: Date }) {
-  const ring = useDark() ? ringDark : ringLight
+/** The days of the week, each a link to itself. The day shown wears the ring, and today, when another day is shown, keeps a dot. */
+function WeekStrip({ now, day }: { now: Date; day: Date }) {
+  // Home's other parameters, such as the page open, stay as the day changes.
+  const [params] = useSearchParams()
+  const hrefOf = (d: Date, today: boolean) => {
+    const next = new URLSearchParams(params)
+    if (today) next.delete('day')
+    else next.set('day', dayKey(d))
+    const q = next.toString()
+    return q ? `/?${q}` : '/'
+  }
   return (
     <ol className="today-week" aria-label="This week">
       {weekDays(now).map((d) => {
         const today = d.toDateString() === now.toDateString()
+        const shown = d.toDateString() === day.toDateString()
         return (
-          <li key={d.toISOString()} className={today ? 'on' : undefined} aria-current={today ? 'date' : undefined}>
-            {today && <Brushed className="today-week-ring" svg={ring} seconds={RING_SECONDS} />}
-            <span className="today-week-day" aria-hidden="true">
-              {d.toLocaleDateString(undefined, { weekday: 'narrow' })}
-            </span>
-            <span className="today-week-num" aria-hidden="true">
-              {d.getDate()}
-            </span>
-            <span className="sr-only">{d.toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' })}</span>
+          <li key={d.toISOString()} className={today ? 'on' : undefined}>
+            <Link
+              className={`today-week-link${shown ? ' shown' : ''}`}
+              to={hrefOf(d, today)}
+              aria-current={shown ? 'date' : undefined}
+              replace
+            >
+              <WaveMark className="wave-mark today-week-ring" draw={shown} />
+              <span className="today-week-day" aria-hidden="true">
+                {d.toLocaleDateString(undefined, { weekday: 'narrow' })}
+              </span>
+              <span className="today-week-num" aria-hidden="true">
+                {d.getDate()}
+              </span>
+              <span className="sr-only">
+                {d.toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' })}
+                {today && ', today'}
+              </span>
+            </Link>
           </li>
         )
       })}
@@ -65,13 +97,28 @@ const RSVP_WORDS: Record<CalendarEvent['rsvp'], string> = {
 
 const titleOf = (item: DayItem) => (item.kind === 'meeting' ? item.event.title || '(No title)' : item.job.displayName || item.job.name)
 
-function DayRow({ item, selected, onSelect, onPreview }: { item: DayItem; selected: boolean; onSelect: () => void; onPreview: () => void }) {
+/** How many rows enter one after another when a day is picked; the rest come in with the last of them. */
+const STAGGER_ROWS = 6
+
+function DayRow({
+  item,
+  index,
+  selected,
+  onSelect,
+  onPreview,
+}: {
+  item: DayItem
+  index: number
+  selected: boolean
+  onSelect: () => void
+  onPreview: () => void
+}) {
   const label = STATUS_LABEL[item.status]
   const meeting = item.kind === 'meeting' ? item : undefined
   const dot = meeting ? RSVP_DOT[meeting.event.rsvp] : item.status === 'failed' ? 'failed' : undefined
   const declined = meeting?.event.rsvp === 'declined'
   return (
-    <li>
+    <li style={{ '--i': Math.min(index, STAGGER_ROWS) } as CSSProperties}>
       <button
         type="button"
         className={`today-row${selected ? ' on' : ''}${declined ? ' declined' : ''}`}
@@ -110,9 +157,10 @@ function DayRow({ item, selected, onSelect, onPreview }: { item: DayItem; select
 /** How long after a meeting ends it has "just finished". */
 const JUST_FINISHED_MS = 60 * 60_000
 
-/** The small line over the pane's title: a workflow says what it is; a meeting, where it sits in the day. */
-function eyebrow(item: DayItem, now: Date): string {
+/** The small line over the pane's title: a workflow says what it is; a meeting, where it sits in the day, or another day's name. */
+function eyebrow(item: DayItem, now: Date, day: Date): string {
   if (item.kind === 'run') return 'Scheduled workflow'
+  if (dayKey(day) !== dayKey(now)) return dayName(day, now)
   switch (item.status) {
     case 'next':
       return 'Next up'
@@ -171,13 +219,13 @@ export function attendeesText(e: CalendarEvent): string {
   return `With ${shown.join(', ')} and ${others === 1 ? '1 other' : `${others} others`}`
 }
 
-/** What the chat is asked about a meeting: to get ready for one to come, to follow up on one that is over. */
-function prompt(item: MeetingItem): string {
+/** What the chat is asked about a meeting: to get ready for one to come, to follow up on one that is over. `when` is the day in words: today, tomorrow, on Monday. */
+function prompt(item: MeetingItem, when: string): string {
   const title = titleOf(item)
   if (item.status === 'done') {
-    return `Help me follow up on my "${title}" meeting at ${clock(item.at)} today. Look it up in my calendar: what was it about, who was there, and what should I send or do next?`
+    return `Help me follow up on my "${title}" meeting at ${clock(item.at)} ${when}. Look it up in my calendar: what was it about, who was there, and what should I send or do next?`
   }
-  return `Help me get ready for my "${title}" meeting at ${clock(item.at)} today. Look it up in my calendar: what is it about, who is coming, and what should I prepare?`
+  return `Help me get ready for my "${title}" meeting at ${clock(item.at)} ${when}. Look it up in my calendar: what is it about, who is coming, and what should I prepare?`
 }
 
 /** The pane's main button for an item: its words and where it leads; none for a meeting without chat or a link. */
@@ -189,24 +237,24 @@ interface Action {
 }
 
 /** A meeting's button: Prep me for one to come, Review follow-up for one that is over, or the event itself without chat. */
-function meetingAction(item: MeetingItem, chat: boolean): Action | undefined {
-  if (chat) return { label: item.status === 'done' ? 'Review follow-up' : 'Prep me', to: chatWithPrompt(prompt(item)) }
+function meetingAction(item: MeetingItem, chat: boolean, when: string): Action | undefined {
+  if (chat) return { label: item.status === 'done' ? 'Review follow-up' : 'Prep me', to: chatWithPrompt(prompt(item, when)) }
   return item.event.link ? { label: 'Open in Google Calendar', to: item.event.link, external: true } : undefined
 }
 
-/** A workflow's button: read the run today made, get help with one that failed, or, before it runs, edit it. */
-function runAction(item: RunItem, chat: boolean): Action {
+/** A workflow's button: read the run the day made, get help with one that failed, or, before it runs, edit it. */
+function runAction(item: RunItem, chat: boolean, when: string): Action {
   const page = `/jobs/${encodeURIComponent(item.job.name)}`
   if (!item.run) return { label: 'Edit workflow', to: `${page}/edit` }
   if (item.status === 'failed' && chat) {
     const name = titleOf(item)
-    return { label: 'Help me fix it', to: chatWithPrompt(`My "${name}" workflow failed today. Look at its latest run and tell me what went wrong and how to fix it.`) }
+    return { label: 'Help me fix it', to: chatWithPrompt(`My "${name}" workflow failed ${when}. Look at its latest run and tell me what went wrong and how to fix it.`) }
   }
-  return { label: "Read today's run", to: page }
+  return { label: when === 'today' ? "Read today's run" : 'Read the run', to: page }
 }
 
-function mainAction(item: DayItem, chat: boolean): Action | undefined {
-  return item.kind === 'meeting' ? meetingAction(item, chat) : runAction(item, chat)
+function mainAction(item: DayItem, chat: boolean, when: string): Action | undefined {
+  return item.kind === 'meeting' ? meetingAction(item, chat, when) : runAction(item, chat, when)
 }
 
 function ActionLink({ action }: { action: Action }) {
@@ -221,26 +269,8 @@ function ActionLink({ action }: { action: Action }) {
   )
 }
 
-/** The connectors a workflow's approved calls use, by their logos, once each and in the order first called. */
-function UsesLogos({ job }: { job: string }) {
-  const calls = useJob(job).data?.connectors?.calls ?? []
-  const mine = useMyConnectors({ enabled: calls.length > 0 }).data ?? []
-  const slugs = [...new Set(calls.map((c) => c.tool.split('__')[0]))]
-  const used = slugs.map((slug) => mine.find((c) => c.slug === slug)).filter((c) => c !== undefined)
-  if (used.length === 0) return null
-  return (
-    <ul className="today-detail-logos" aria-label="Uses">
-      {used.map((c) => (
-        <li key={c.slug} title={c.name}>
-          <ConnectorLogo catalogId={c.catalogId} inline />
-        </li>
-      ))}
-    </ul>
-  )
-}
-
-function RunDetail({ item, chat }: { item: RunItem; chat: boolean }) {
-  const action = runAction(item, chat)
+function RunDetail({ item, chat, when }: { item: RunItem; chat: boolean; when: string }) {
+  const action = runAction(item, chat, when)
   const edit = `/jobs/${encodeURIComponent(item.job.name)}/edit`
   return (
     <>
@@ -248,7 +278,7 @@ function RunDetail({ item, chat }: { item: RunItem; chat: boolean }) {
         {titleOf(item)} · {whenText(item)}
       </h3>
       <p className="today-detail-body">{about(item)}</p>
-      <UsesLogos job={item.job.name} />
+      <JobLogos job={item.job.name} className="today-detail-logos" />
       <div className="today-detail-actions">
         {action.to !== edit && (
           <Link className="btn ghost" to={edit}>
@@ -261,10 +291,10 @@ function RunDetail({ item, chat }: { item: RunItem; chat: boolean }) {
   )
 }
 
-function MeetingDetail({ item, chat, source }: { item: MeetingItem; chat: boolean; source?: string }) {
+function MeetingDetail({ item, chat, source, when }: { item: MeetingItem; chat: boolean; source?: string; when: string }) {
   const e = item.event
   const who = attendeesText(e)
-  const action = meetingAction(item, chat)
+  const action = meetingAction(item, chat, when)
   return (
     <>
       <h3 className="today-detail-h">
@@ -291,13 +321,18 @@ function MeetingDetail({ item, chat, source }: { item: MeetingItem; chat: boolea
   )
 }
 
-function Detail({ item, chat, source, now }: { item: DayItem; chat: boolean; source?: string; now: Date }) {
+function Detail({ item, chat, source, now, day }: { item: DayItem; chat: boolean; source?: string; now: Date; day: Date }) {
+  const when = dayWords(day, now)
   return (
     <div className="today-detail" aria-live="polite">
       {/* Keyed by the item, so a change of item fades its words in; the pane itself stays put. */}
       <div className="today-detail-in" key={item.key}>
-        <p className="today-detail-eyebrow">{eyebrow(item, now)}</p>
-        {item.kind === 'meeting' ? <MeetingDetail item={item} chat={chat} source={source} /> : <RunDetail item={item} chat={chat} />}
+        <p className="today-detail-eyebrow">{eyebrow(item, now, day)}</p>
+        {item.kind === 'meeting' ? (
+          <MeetingDetail item={item} chat={chat} source={source} when={when} />
+        ) : (
+          <RunDetail item={item} chat={chat} when={when} />
+        )}
       </div>
     </div>
   )
@@ -312,9 +347,9 @@ const SKELETON_ROWS = ['58%', '72%', '46%', '64%']
  * real sizes, so a full day does not push the page down when it comes in. It
  * shows only once the wait is long enough to notice.
  */
-function TodaySkeleton() {
+function TodaySkeleton({ name }: { name: string }) {
   return (
-    <div className="today-body today-skeleton" role="status" aria-label="Loading today">
+    <div className="today-body today-skeleton" role="status" aria-label={`Loading ${name}`}>
       <ul className="today-list" aria-hidden="true">
         {SKELETON_ROWS.map((w) => (
           <li key={w} className="today-skeleton-row">
@@ -338,11 +373,40 @@ function TodaySkeleton() {
   )
 }
 
-/** What Home says when the day has nothing on it, for a person with a calendar and one without. */
-function Empty({ calendar, connectUrl }: { calendar: boolean; connectUrl?: string }) {
+/**
+ * What Home says when the day has nothing on it, for a person with a calendar
+ * and one without. `ran` is whether runs are known for the day and it is gone
+ * by; without the day's runs (they could not be read), another day says none
+ * are shown, as the job list knows only each job's latest and next runs.
+ */
+function Empty({
+  runs: listsRuns,
+  calendar,
+  connectUrl,
+  when,
+  known,
+  past,
+}: {
+  runs: boolean
+  calendar: boolean
+  connectUrl?: string
+  when: string
+  known: boolean
+  past: boolean
+}) {
+  const runs = when === 'today' ? 'no workflows run today' : !known ? `no workflows to show ${when}` : `no workflows ${past ? 'ran' : 'run'} ${when}`
+  const upper = (w: string) => `${w.charAt(0).toUpperCase()}${w.slice(1)}`
+  // A Today of meetings alone says nothing of workflows.
+  const words = !listsRuns ? (calendar ? `Nothing on your calendar ${when}.` : connectUrl ? '' : 'Your calendar could not be shown.') : calendar ? `Nothing on your calendar and ${runs}.` : `${upper(runs)}.`
   return (
     <p className="today-empty">
-      {calendar ? 'Nothing on your calendar and no workflows run today.' : 'No workflows run today.'} <Link to="/jobs">See your workflows</Link>.
+      {words}
+      {listsRuns && (
+        <>
+          {' '}
+          <Link to="/jobs">See your workflows</Link>.
+        </>
+      )}
       {connectUrl && (
         <>
           {' '}
@@ -353,6 +417,9 @@ function Empty({ calendar, connectUrl }: { calendar: boolean; connectUrl?: strin
   )
 }
 
+/** What a day gone by says when a workflow no longer keeps its runs from the start of that day. */
+const GONE_NOTE = 'Older runs of some workflows are no longer kept, so this day may be missing some.'
+
 /** The path of the connections page the gateway named, so it opens in the app. */
 function connectionsPath(url: string): string {
   try {
@@ -362,13 +429,58 @@ function connectionsPath(url: string): string {
   }
 }
 
-export function Today({ now }: { now: Date }) {
+/** How Today lays out the day: the list beside what it says of one item, over it, or alone. */
+export type TodayLayout = 'split' | 'stacked' | 'list'
+
+/** What Today lists: the day's workflow runs, the calendar's events, or both. */
+export type TodayContent = 'both' | 'events' | 'workflows'
+
+/** week false leaves out the strip of this week's days; showTitle false, the title and the date beside it. */
+export function Today({
+  now,
+  layout = 'split',
+  week = true,
+  content = 'both',
+  title = 'Today',
+  showTitle = true,
+  declined = true,
+}: {
+  now: Date
+  layout?: TodayLayout
+  week?: boolean
+  content?: TodayContent
+  title?: string
+  showTitle?: boolean
+  /** Whether meetings the person declined are listed. */
+  declined?: boolean
+}) {
+  // The day shown: one of the strip's, named in the address, else today. Without the strip, today.
+  const picked = pickDay(useSearchParams()[0].get('day'), now)
+  const day = week ? picked : now
+  const name = dayName(day, now)
+  const when = dayWords(day, now)
+  const today = dayKey(day) === dayKey(now)
+  const past = !today && day.getTime() < now.getTime()
+  const runs = content !== 'events'
+  const meetings = content !== 'workflows'
   const jobs = useJobs()
-  const cal = useCalendarDay(now)
+  const calDay = useCalendarDay(day, meetings)
+  // A Today of workflows alone waits on no calendar and says nothing of one.
+  const cal = meetings ? calDay : { data: undefined, isPending: false }
+  // Another day's runs come from that day's; if they cannot be read, from the job list.
+  const dayRuns = useDayRuns(day, runs && !today)
+  const ranges = today || !runs ? undefined : (dayRuns.data?.items ?? undefined)
+  const gone = past && !!ranges && olderRunsGone(ranges, day)
   const chat = useChatStatus().data?.enabled === true
   // A calendar that cannot be read leaves the list to workflow runs.
   const calendar = cal.data?.state === 'ok' ? cal.data : undefined
-  const items = dayItems(jobs.data ?? [], now, calendar?.events ?? [])
+  const events = (calendar?.events ?? []).filter((e) => declined || e.rsvp !== 'declined')
+  const items = dayItems(runs ? (jobs.data ?? []) : [], now, events, day, ranges)
+  // Which way the week moved when a day was picked, so its list slides in from that side. Home opens still.
+  const shownDay = dayKey(day)
+  const [move, setMove] = useState<{ day: string; dir?: 'later' | 'earlier' }>({ day: shownDay })
+  if (move.day !== shownDay) setMove({ day: shownDay, dir: shownDay > move.day ? 'later' : 'earlier' })
+  const enter = move.dir ? { className: ' today-in', 'data-dir': move.dir } : { className: '' }
   const navigate = useNavigate()
   const list = useRef<HTMLUListElement>(null)
   // A clicked row stays in the pane; a hovered one shows there until the pointer leaves the list.
@@ -400,14 +512,14 @@ export function Today({ now }: { now: Date }) {
     const top = scrollToShow({ top: row.offsetTop - PAD, bottom: row.offsetTop + row.offsetHeight + PAD }, { scrollTop: el.scrollTop, height: el.clientHeight }, FADE)
     if (top !== undefined) el.scrollTop = top
   }, [])
-  // The run that opens first is in view once the list is in.
-  const revealed = useRef(false)
+  // The item that opens first is in view once the day's list is in, and again for each day shown.
+  const revealed = useRef<string>(undefined)
   const firstKey = firstSelected(items)?.key
   useLayoutEffect(() => {
-    if (revealed.current || !firstKey) return
-    revealed.current = true
+    if (revealed.current === shownDay || !firstKey) return
+    revealed.current = shownDay
     reveal(firstKey)
-  }, [firstKey, reveal])
+  }, [firstKey, reveal, shownDay])
 
   /** Up and Down move the selection, Enter follows the pane's button, Escape goes back to the next run. */
   const onKeyDown = (e: KeyboardEvent<HTMLUListElement>) => {
@@ -423,7 +535,7 @@ export function Today({ now }: { now: Date }) {
       list.current?.querySelector<HTMLElement>(`[data-key="${CSS.escape(to.key)}"]`)?.focus({ preventScroll: true })
       reveal(to.key)
     } else if (e.key === 'Enter') {
-      const action = mainAction(items[at], chat)
+      const action = mainAction(items[at], chat, when)
       if (!action) return
       e.preventDefault()
       if (action.external) window.open(action.to, '_blank', 'noreferrer')
@@ -434,38 +546,56 @@ export function Today({ now }: { now: Date }) {
     }
   }
   // A list that cannot load says nothing here: the Workflows page says why.
-  if (jobs.isError && !jobs.data) return null
+  if (runs && jobs.isError && !jobs.data) return null
   return (
-    <section className="today home-sec" aria-labelledby="today-h">
-      <div className="today-head">
-        <div className="today-title">
-          <h2 id="today-h" className="today-h">
-            Today
-          </h2>
-          <time className="today-date" dateTime={now.toISOString().slice(0, 10)}>
-            {now.toLocaleDateString(undefined, { weekday: 'long' })} {now.getDate()}
-          </time>
+    <section className="today home-sec" data-layout={layout} aria-labelledby="today-h">
+      {showTitle || week ? (
+        <div className="today-head">
+          <div className={showTitle ? 'today-title' : 'sr-only'}>
+            <h2 id="today-h" className="today-h">
+              {showTitle && title && title !== 'Today' ? title : name}
+            </h2>
+            <time className="today-date" dateTime={dayKey(day)}>
+              {day.toLocaleDateString(undefined, { weekday: 'long' })} {day.getDate()}
+            </time>
+          </div>
+          {week && <WeekStrip now={now} day={day} />}
         </div>
-        <WeekStrip now={now} />
-      </div>
-      {!jobs.data || cal.isPending ? (
-        <TodaySkeleton />
-      ) : items.length === 0 ? (
-        <Empty calendar={!!calendar} connectUrl={cal.data?.state === 'not_connected' ? cal.data.connectUrl : undefined} />
       ) : (
-        <div className="today-body">
+        <h2 id="today-h" className="sr-only">
+          {title || name}
+        </h2>
+      )}
+      {(runs && !jobs.data) || cal.isPending || dayRuns.isLoading ? (
+        <TodaySkeleton name={when.replace(/^on /, '')} />
+      ) : items.length === 0 ? (
+        <div key={shownDay} className={`today-empty-wrap${enter.className}`} data-dir={enter['data-dir']}>
+          <Empty
+            runs={runs}
+            calendar={!!calendar}
+            connectUrl={cal.data?.state === 'not_connected' ? cal.data.connectUrl : undefined}
+            when={when}
+            known={!!ranges}
+            past={past}
+          />
+          {gone && <p className="today-note">{GONE_NOTE}</p>}
+        </div>
+      ) : (
+        // Keyed by the day, so each day picked enters afresh.
+        <div key={shownDay} className={`today-body${enter.className}`} data-dir={enter['data-dir']}>
           <ul
             className={`today-list${fade ? ' fade' : ''}`}
-            aria-label="Today's schedule"
+            aria-label={`${name}'s schedule`}
             ref={list}
             onKeyDown={onKeyDown}
             onScroll={measure}
             onMouseLeave={() => setHovered(undefined)}
           >
-            {items.map((i) => (
+            {items.map((i, n) => (
               <DayRow
                 key={i.key}
                 item={i}
+                index={n}
                 selected={i.key === selected?.key}
                 onSelect={() => setPinned(i.key)}
                 onPreview={() => setHovered(i.key)}
@@ -473,8 +603,9 @@ export function Today({ now }: { now: Date }) {
             ))}
           </ul>
           <div className="today-side">
-            {shown && <Detail item={shown} chat={chat} source={calendar?.connector} now={now} />}
-            {calendar?.incomplete && <p className="today-note">Some of today's calendar could not be shown.</p>}
+            {shown && layout !== 'list' && <Detail item={shown} chat={chat} source={calendar?.connector} now={now} day={day} />}
+            {gone && <p className="today-note">{GONE_NOTE}</p>}
+            {calendar?.incomplete && <p className="today-note">Some of {when === 'today' ? "today's" : "this day's"} calendar could not be shown.</p>}
           </div>
         </div>
       )}

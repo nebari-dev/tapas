@@ -147,7 +147,7 @@ func (s *spyProvider) Generate(context.Context, provider.Request) (provider.Resp
 }
 
 // Shared mode keeps the daily token budget and runs the provider self-test
-// at start and after each change in Settings > AI, as before. Person mode
+// at start and after each change in Admin > Models, as before. Person mode
 // has no budget (the pack's spend limit is the limit) and runs no self-test:
 // there is no key, and nobody to call as (Q20).
 func TestAIServiceBudgetAndSelfTestFollowTheIdentity(t *testing.T) {

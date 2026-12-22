@@ -8,11 +8,12 @@
 # a policy denial in the saved conversation, and chat-connectors.mjs, which
 # keeps pi off the connectors the person turned off for the chat, and
 # chat-commands.mjs, which keeps the slash commands typed in the chat in the
-# saved conversation. chat-prompts holds the chat's own prompt templates
+# saved conversation, and chat-style.mjs, which tells pi to answer with the
+# result and not narrate its steps. chat-prompts holds the chat's own prompt templates
 # (/frames and /frame). JAVO_MCP_HOLD has pi-setup ask
 # Tapas to keep a write that needs approval open until the person decides in
 # the chat, so pi does not go on without the answer.
 set -e
 files="${JAVO_FILES_DIR:-/opt/javo}"
 JAVO_MCP_HOLD=approval node "$files/agents/pi-setup.mjs"
-exec "${JAVO_ENV_DIR:-/opt/javo-env}/javo" chat-bridge --pi-extension="$files/agents/chat-results.mjs" --pi-extension="$files/agents/chat-connectors.mjs" --pi-extension="$files/agents/chat-commands.mjs" --pi-prompt-template="$files/agents/chat-prompts" "$@"
+exec "${JAVO_ENV_DIR:-/opt/javo-env}/javo" chat-bridge --pi-extension="$files/agents/chat-results.mjs" --pi-extension="$files/agents/chat-connectors.mjs" --pi-extension="$files/agents/chat-commands.mjs" --pi-extension="$files/agents/chat-style.mjs" --pi-prompt-template="$files/agents/chat-prompts" "$@"

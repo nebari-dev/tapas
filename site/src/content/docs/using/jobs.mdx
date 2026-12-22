@@ -22,17 +22,29 @@ A plain script runs as a command, for example `python report.py`, `Rscript repor
 
 Admins also see **Backups**, the template of the [backup and restore jobs](/admin/backups/).
 
+## The Workflows page
+
+Jobs are listed on the **Workflows** page. **Yours** has a card for each of your jobs: what it runs, when, and how its recent runs went. A card says **Failed to run** when the last run failed, and **Waiting for you** when an agent's plan for the job needs your approval.
+
+**Discover** has workflows to start from. Opening one starts a [chat](/using/chat/) with a prompt you can change before you send it; nothing is made until you do. The ready-made sample jobs are there too, and they are all it lists when chat is off.
+
+**New workflow** starts a chat too: pi asks what the workflow should do and builds it with you. When chat is off, it opens the form below.
+
+The search box looks through both tabs.
+
 ## Create a job
 
 <Steps>
 
-1. Open **Jobs** and press **New job**, or try one of the sample jobs.
+1. Press ⌘K (Ctrl+K) and choose **New job** to open the form, or pick one of the **Samples** under **Discover** on the Workflows page. When chat is off, **New workflow** opens the form as well.
 2. Pick a template, then under **What runs** choose **File** (and a kernel for notebooks) or **Command**.
 3. Add **parameters** if the job takes any (text, whole number, number or yes/no). Commands get them as environment variables `JAVO_PARAM_<NAME>`. Treat parameter values as untrusted input: never paste them into code (`python -c "...$JAVO_PARAM_X..."`). On a job that holds secrets, only you can run it with values other than the saved defaults.
 4. Add [environment variables and secrets](/using/secrets/), an [environment](/using/environments/) if your admin set up Nebi, and a **size**.
 5. Under **When should it run?** choose **Run once** (it starts as soon as you create the job) or **On a schedule**.
 
 </Steps>
+
+A job can also run one [pixi task](https://pixi.sh/latest/workspace/advanced_tasks/) of a folder in your home, in any language pixi installs: engine `workflow` in the API (`POST /api/jobs`), with `source` the folder and `command` the task's name, on a template that offers it (Python, R and Julia jobs do). The folder needs its `pixi.toml` and `pixi.lock`. Before each run Tapas installs that lockfile in the folder as it is, without solving, then runs `pixi run --frozen <task>` there, so the run itself fetches no package. Inputs reach the task as `JAVO_PARAM_<NAME>`, and files it writes to the folder `JAVO_OUTPUT_DIR` names are the run's outputs. Shared workflows run this way.
 
 ## Schedules
 
@@ -52,6 +64,10 @@ On the job page, **Pause schedule** and **Resume schedule** stop and restart sch
 
 The job page lists each run with when it started, its outcome, how long it took and its output. A run's log is followed live while it runs, then read from its folder. A running run can be cancelled. After a failure, **Re-run with same inputs** starts it again, and **Open executed notebook** opens the notebook as it ran, with its outputs.
 
+A run's activity says what it did, with the time of each step: when it was asked for, waiting for a machine with room, downloading its image, installing its packages, running its command, and how it ended and why. Warnings the cluster gives along the way (a retry, a back-off, running out of memory) are in it too, in plain words with the cluster's own message beside them. A job that uses connectors also shows each call the run made, in order: the tool, what it asked in short (such as a mail's recipient and subject, or a search), and whether Tapas let it through and by which of the job's rules, or refused it and why. Bodies, files and anything else a call sends are never kept. While the run goes it also says what it waits on now. The cluster keeps these details for about an hour; after that a run shows when it was asked for, started and ended. **Run now** opens the run's page at once, and a run that is going (one its schedule started, too) opens by itself on the job page. A run shows the way the chat shows a reply: **Worked for** and each step on its own line with how long it took, the command with its output, each connector call, and at the end how it ended with the last lines of its output. While it goes, a line under it says what it waits on, and for how long nothing has changed once that is a while. **Full log** on the run's page has the whole log. Every step of a run gets its run folder as `JAVO_RUN_DIR`: a step that runs the pi agent and keeps its session there (`pi --session-dir "$JAVO_RUN_DIR/agent"`) shows what pi thought and did as the chat does.
+
+Scripts read the same through `GET /api/jobs/<job>/runs/<run>/activity`: ask again with the `cursor` of the last answer to get only what is new.
+
 Each run writes to `~/jobs/<job>/<run>/` in your home folder:
 
 - `run.log`: the run's log.
@@ -59,6 +75,7 @@ Each run writes to `~/jobs/<job>/<run>/` in your home folder:
 - `result.json`: the run's result.
 
 HTML files of your home open in the file viewer, in a sandboxed frame: their own inline scripts, styles and embedded (`data:`) images work, but they cannot load anything from the network, send anything to it, open windows or leave the frame, so a page that code left in your home cannot pose as a sign-in form and send what you type elsewhere. Opened directly, outside the viewer, an HTML or SVG file downloads instead. SVG pictures show as images. A report that loads its scripts from a CDN shows blank there; export it with its assets inlined (for example `jupyter nbconvert --embed-images`, or Plotly's `include_plotlyjs=True`), or download it.
+Markdown files (`.md`, `.markdown`) open rendered: headings, tables, lists, links and highlighted code blocks. **Show source** shows the text, and **Edit** opens it. Nothing in the file runs in the page: scripts, frames and forms are left out. Relative links and pictures (`./other.md`, `images/plot.png`) resolve against the file's folder in your home. A link to another site asks before it opens, and pictures from other sites are not loaded.
 
 ## Size, environment variables and secrets
 
@@ -66,7 +83,7 @@ A job's size and environment variables can be changed on the job page after it i
 
 ## Jobs that use connectors
 
-A job can make calls to your connectors, such as GitHub or Gmail (connected under **Settings, Connections**), without you at the keyboard. You ask your coding agent in one message, for example "every night at 3am, refresh my checklist with my GitHub reviews" or "every Monday at 8am, email me my focus areas for the week". The agent proposes one plan that creates the job together with the calls it may make. You approve it once, and every run makes those calls with no further approval. Runs, retries and failure notices work as for any other job.
+A job can make calls to your connectors, such as GitHub or Gmail (connected under **Settings, Connected accounts**), without you at the keyboard. You ask your coding agent in one message, for example "every night at 3am, refresh my checklist with my GitHub reviews" or "every Monday at 8am, email me my focus areas for the week". The agent proposes one plan that creates the job together with the calls it may make. You approve it once, and every run makes those calls with no further approval. Runs, retries and failure notices work as for any other job.
 
 Your admin turns these plans on for the install (`connectors.jobs.enabled` in the platform config). Until then, the agent's proposal is refused with a message saying so; jobs whose calls you already approved keep running.
 
@@ -100,7 +117,7 @@ Calls and rules change only through an approved plan. Changing the job on its pa
 A call Tapas refuses fails the run with a reason, even when the script itself ends well, and you get the job's usual failure notice:
 
 - **A connector call was refused**: the call is not on the approved list, the approval no longer holds, or a rule of the job or of your admin does not allow it. The message names the tool and why.
-- **A connector is not connected**: you have not connected the connector, or its connection needs signing in again. Connect it again in **Settings, Connections**, then run the job again.
+- **A connector is not connected**: you have not connected the connector, or its connection needs signing in again. Connect it again in **Settings, Connected accounts**, then run the job again.
 - **Owner needs to sign in**: see the next section.
 
 <Aside type="caution" title="Sign in now and then">
@@ -110,3 +127,7 @@ A job acts as you only while your last sign-in to Tapas is recent: by default no
 ## Failure notices
 
 When your admin has set up notifications, a failed run sends a notice to the recipients the admin configured and to the job owner's verified email. The job page shows what the job notifies on. The notice carries at most the first 500 characters of the failure message, with mentions and links made inactive. A job that keeps failing sends at most one notice every 5 minutes.
+
+## Share a workflow
+
+To share a workflow with colleagues, or install one they shared, see [Shared workflows](/using/workflows/).

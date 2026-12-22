@@ -756,3 +756,37 @@ func TestARunOnAHostNeverGetsTheAgentHelper(t *testing.T) {
 		})
 	}
 }
+
+// A workflow job's run installs the folder's own pixi.lock in place before
+// the task starts, whatever environment the template has.
+func TestAWorkflowRunInstallsItsFolderFirst(t *testing.T) {
+	t.Parallel()
+	in := testInputs(func(j *model.Job) {
+		j.Spec.Engine, j.Spec.Kernel = model.EngineWorkflow, ""
+		j.Spec.Source.Path, j.Spec.Command = "Workflows/sales/v1", []string{"report"}
+	})
+	in.Template.Spec.Jobs.Engines = append(in.Template.Spec.Jobs.Engines, model.EngineWorkflow)
+	in.Template.Spec.Environment = "jobs-python"
+	in.PixiImage = "example.com/pixi:1"
+	jt, err := buildScheduledJob(in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var folder string
+	for _, c := range jt.Spec.Template.Spec.InitContainers {
+		for _, e := range c.Env {
+			if e.Name == "JAVO_ENV_FOLDER" {
+				folder = e.Value
+			}
+			if e.Name == "JAVO_ENV_DEFAULT" {
+				t.Errorf("the step installs the template's environment too: %s", e.Value)
+			}
+		}
+	}
+	if folder != podspec.HomeDir+"/Workflows/sales/v1" {
+		t.Fatalf("JAVO_ENV_FOLDER = %q", folder)
+	}
+	if s := runSpec(t, jt.Spec.Template.Spec.Containers[0]); s.Engine != model.EngineWorkflow || s.Source != "Workflows/sales/v1" || !slices.Equal(s.Command, []string{"report"}) {
+		t.Fatalf("run spec %+v", s)
+	}
+}

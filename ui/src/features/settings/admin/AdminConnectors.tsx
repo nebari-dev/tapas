@@ -3,13 +3,14 @@ import { useId, useState, type FormEvent, type ReactNode } from 'react'
 import type { AdminConnector, CatalogEntry, ConnectorInput, SavedConnector } from '../../../api'
 import { Banner } from '../../../components/Banner'
 import { Button } from '../../../components/Button'
-import { Card } from '../../../components/Card'
-import { Confirm } from '../../../components/Confirm'
+import { InlineConfirm, useAsking } from '../../../components/InlineConfirm'
+import { useDialogMotion } from '../../../components/useDialogMotion'
 import { CopyButton } from '../../../components/CopyButton'
 import { Segmented } from '../../../components/Segmented'
 import { Switch } from '../../../components/Switch'
 import { ApiError, fieldErrors, problemText } from '../../../lib/http'
 import { ConnectorLogo } from '../../../components/KindLogo'
+import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog'
 import {
   useConnectorCatalog,
   useConnectors,
@@ -240,7 +241,7 @@ function RefreshTools({ id, onFresh }: { id: string; onFresh: (c: AdminConnector
   return (
     <div className="con-refresh">
       <div className="row con-refresh-row">
-        <Button size="sm" icon={RefreshCw} disabled={refresh.isPending} onClick={() => refresh.mutate(id, { onSuccess: onFresh })}>
+        <Button icon={RefreshCw} disabled={refresh.isPending} onClick={() => refresh.mutate(id, { onSuccess: onFresh })}>
           {refresh.isPending ? 'Refreshing tools' : 'Refresh tools'}
         </Button>
         <span className="hint">
@@ -287,6 +288,7 @@ function ConnectorForm({
   existing,
   entry,
   redirectPrefix,
+  notice,
   onDone,
   onConflict,
 }: {
@@ -295,6 +297,8 @@ function ConnectorForm({
   entry?: CatalogEntry | null
   /** Each connector's redirect address is this followed by its slug. */
   redirectPrefix?: string
+  /** A save that failed outside the form's fields, such as a change someone else saved first: said at the top of the dialog. */
+  notice?: string
   /** The form is done; note is what a save has to say, such as that the client could not be checked. */
   onDone: (note?: string) => void
   /** A save at rev found the connector changed: the page says so, and makes the form again from the fresh copy. */
@@ -303,7 +307,7 @@ function ConnectorForm({
   const create = useCreateConnector()
   const update = useUpdateConnector()
   const remove = useDeleteConnector()
-  const [asking, setAsking] = useState(false)
+  const { asking, trigger, ask, cancel } = useAsking()
   const save = existing ? update : create
   const ids = { name: useId(), slug: useId(), url: useId(), id: useId(), secret: useId(), scopes: useId(), groups: useId() }
   const [d, setD] = useState(start)
@@ -316,11 +320,14 @@ function ConnectorForm({
   const [opened] = useState(existing)
   const cur = fresh ?? opened
   const reload = useReloadConnectors()
-  const done = (note?: string) => {
-    // The list still has the rev from before the refresh.
-    if (fresh) reload()
-    onDone(note)
-  }
+  // The dialog plays its exit, then the list takes the form away.
+  const { root, close } = useDialogMotion(() => onDone())
+  const done = (note?: string) =>
+    close(() => {
+      // The list still has the rev from before the refresh.
+      if (fresh) reload()
+      onDone(note)
+    })
   // The client's status is news only when this save asked the vendor.
   const saved = (c: SavedConnector) => done(c.clientChecked && c.oauth.clientStatus === 'unverified' ? UNVERIFIED : undefined)
   const set = <K extends keyof Draft>(k: K, v: Draft[K]) => setD((x) => ({ ...x, [k]: v }))
@@ -344,178 +351,190 @@ function ConnectorForm({
   const err = (f: string) => errs.fields[f] && <span className="hint err">{errs.fields[f]}</span>
 
   return (
-    <Card className="pad tok-form">
-      <form onSubmit={submit} noValidate aria-label={title}>
-        <h3 className="card-h">{title}</h3>
-        {entry?.setup && (
-          <p className="sub con-setup">
-            {entry.setup}
-            {entry.docs && (
-              <>
-                {' '}
-                <a href={entry.docs} target="_blank" rel="noopener noreferrer">
-                  The vendor's guide <ExternalLink size={13} aria-hidden="true" />
-                </a>
-              </>
-            )}
-          </p>
-        )}
-        {refused.length > 0 && (
+    // A dialog over the list. Escape or a click outside closes it as Cancel does, unless the remove question is open: Escape answers that first.
+    <Dialog {...root} onOpenChange={(o) => !o && !asking && done()}>
+      <DialogContent className="provider-dialog connector-dialog">
+        <form onSubmit={submit} noValidate aria-label={title} className="tok-form">
+          <DialogTitle className="provider-dialog-title">{title}</DialogTitle>
+          {notice && (
+            <div className="field">
+              <Banner tone="err" title={notice} />
+            </div>
+          )}
+          {entry?.setup && (
+            <p className="sub con-setup">
+              {entry.setup}
+              {entry.docs && (
+                <>
+                  {' '}
+                  <a href={entry.docs} target="_blank" rel="noopener noreferrer">
+                    The vendor's guide <ExternalLink size={13} aria-hidden="true" />
+                  </a>
+                </>
+              )}
+            </p>
+          )}
+          {refused.length > 0 && (
+            <div className="field">
+              <Banner tone="err" title="Not saved">
+                {refused.join(' ')}
+              </Banner>
+            </div>
+          )}
           <div className="field">
-            <Banner tone="err" title="Not saved">
-              {refused.join(' ')}
-            </Banner>
+            <label htmlFor={ids.name}>Name</label>
+            <input id={ids.name} className="input" value={d.name} maxLength={100} autoComplete="off" onChange={(e) => set('name', e.target.value)} />
+            <span className="hint">What people see, such as Slack.</span>
+            {err('name')}
           </div>
-        )}
-        <div className="field">
-          <label htmlFor={ids.name}>Name</label>
-          <input id={ids.name} className="input" value={d.name} maxLength={100} autoComplete="off" onChange={(e) => set('name', e.target.value)} />
-          <span className="hint">What people see, such as Slack.</span>
-          {err('name')}
-        </div>
-        <div className="field">
-          <label htmlFor={ids.slug}>Short name</label>
-          <input
-            id={ids.slug}
-            className="input mono"
-            value={d.slug}
-            maxLength={31}
-            autoComplete="off"
-            spellCheck={false}
-            readOnly={!!existing}
-            onChange={(e) => set('slug', e.target.value)}
-          />
-          <span className="hint">
-            {existing
-              ? 'Fixed once added. Agents see its tools as this name, then two underscores, then the tool.'
-              : '2 to 31 lowercase letters and digits, such as slack. Agents see its tools as slack__post_message. It cannot change later.'}
-          </span>
-          {err('slug')}
-        </div>
-        <div className="field">
-          <label htmlFor={ids.url}>Address of the MCP server</label>
-          <input
-            id={ids.url}
-            className="input mono"
-            value={d.url}
-            placeholder="https://mcp.example.org/mcp"
-            maxLength={2048}
-            autoComplete="off"
-            spellCheck={false}
-            onChange={(e) => set('url', e.target.value)}
-          />
-          {existing && <span className="hint">Changing it disconnects everyone who connected.</span>}
-          {err('url')}
-        </div>
-        <div className="field">
-          <span className="field-label">Redirect address</span>
-          <RedirectAddress {...redirectOf(existing, redirectPrefix, d.slug)} />
-          <span className="hint">Paste this at the vendor as the OAuth redirect (callback) address.</span>
-          {cur?.oauth.issuer && <span className="hint">Sign-ins go to {cur.oauth.issuer}, found at the first sign-in.</span>}
-          {cur?.oauth.serverMoved && (
-            <span className="hint con-status warn">
-              The server now names another sign-in server. Saving it turned on trusts the new sign-in server, disconnects everyone and needs the client
-              secret again.
+          <div className="field">
+            <label htmlFor={ids.slug}>Short name</label>
+            <input
+              id={ids.slug}
+              className="input mono"
+              value={d.slug}
+              maxLength={31}
+              autoComplete="off"
+              spellCheck={false}
+              readOnly={!!existing}
+              onChange={(e) => set('slug', e.target.value)}
+            />
+            <span className="hint">
+              {existing
+                ? 'Fixed once added. Agents see its tools as this name, then two underscores, then the tool.'
+                : '2 to 31 lowercase letters and digits, such as slack. Agents see its tools as slack__post_message. It cannot change later.'}
             </span>
-          )}
-        </div>
-        <div className="field">
-          <label htmlFor={ids.id}>OAuth client id</label>
-          <input id={ids.id} className="input mono" value={d.clientId} maxLength={512} autoComplete="off" spellCheck={false} onChange={(e) => set('clientId', e.target.value)} />
-          <span className="hint">From the OAuth app you made at the vendor. Leave empty when the vendor lets Tapas register itself.</span>
-          {cur?.oauth.clientStatus === 'rejected' && (
-            <span className="hint con-status warn">
-              The vendor rejected this client id and secret at a sign-in (invalid_client). Paste both again from the same OAuth client at the
-              vendor.
+            {err('slug')}
+          </div>
+          <div className="field">
+            <label htmlFor={ids.url}>Address of the MCP server</label>
+            <input
+              id={ids.url}
+              className="input mono"
+              value={d.url}
+              placeholder="https://mcp.example.org/mcp"
+              maxLength={2048}
+              autoComplete="off"
+              spellCheck={false}
+              onChange={(e) => set('url', e.target.value)}
+            />
+            {existing && <span className="hint">Changing it disconnects everyone who connected.</span>}
+            {err('url')}
+          </div>
+          <div className="field">
+            <span className="field-label">Redirect address</span>
+            <RedirectAddress {...redirectOf(existing, redirectPrefix, d.slug)} />
+            <span className="hint">Paste this at the vendor as the OAuth redirect (callback) address.</span>
+            {cur?.oauth.issuer && <span className="hint">Sign-ins go to {cur.oauth.issuer}, found at the first sign-in.</span>}
+            {cur?.oauth.serverMoved && (
+              <span className="hint con-status warn">
+                The server now names another sign-in server. Saving it turned on trusts the new sign-in server, disconnects everyone and needs the client
+                secret again.
+              </span>
+            )}
+          </div>
+          <div className="field">
+            <label htmlFor={ids.id}>OAuth client id</label>
+            <input id={ids.id} className="input mono" value={d.clientId} maxLength={512} autoComplete="off" spellCheck={false} onChange={(e) => set('clientId', e.target.value)} />
+            <span className="hint">From the OAuth app you made at the vendor. Leave empty when the vendor lets Tapas register itself.</span>
+            {cur?.oauth.clientStatus === 'rejected' && (
+              <span className="hint con-status warn">
+                The vendor rejected this client id and secret at a sign-in (invalid_client). Paste both again from the same OAuth client at the
+                vendor.
+              </span>
+            )}
+            {err('oauth.clientId')}
+          </div>
+          <div className="field">
+            <label htmlFor={ids.secret}>OAuth client secret</label>
+            <input
+              id={ids.secret}
+              className="input mono"
+              type="password"
+              value={secret}
+              maxLength={4096}
+              autoComplete="off"
+              required={secretNeeded}
+              onChange={(e) => setSecret(e.target.value)}
+            />
+            <span className="hint">
+              {secretNeeded
+                ? 'Paste the client secret again: it is required when the client id, the address or the sign-in server changes. A stored secret is only sent where it was saved for.'
+                : cur?.oauth.secretStored && !d.clientId.trim()
+                  ? 'With no client id, the stored secret is removed when you save.'
+                  : cur?.oauth.secretStored
+                    ? 'A secret is stored, encrypted. Leave this empty to keep it, or paste a new one to replace it.'
+                    : 'Stored encrypted and never shown again.'}
             </span>
-          )}
-          {err('oauth.clientId')}
-        </div>
-        <div className="field">
-          <label htmlFor={ids.secret}>OAuth client secret</label>
-          <input
-            id={ids.secret}
-            className="input mono"
-            type="password"
-            value={secret}
-            maxLength={4096}
-            autoComplete="off"
-            required={secretNeeded}
-            onChange={(e) => setSecret(e.target.value)}
+            {err('oauth.clientSecret')}
+          </div>
+          <div className="field">
+            <label htmlFor={ids.scopes}>Scopes</label>
+            <input id={ids.scopes} className="input mono" value={d.scopes} autoComplete="off" spellCheck={false} onChange={(e) => set('scopes', e.target.value)} />
+            <span className="hint">What Tapas asks the vendor for, separated by spaces.</span>
+            {err('scopes')}
+          </div>
+          <div className="field">
+            <label htmlFor={ids.groups}>Allowed groups</label>
+            <input id={ids.groups} className="input mono" value={d.groups} autoComplete="off" spellCheck={false} onChange={(e) => set('groups', e.target.value)} />
+            <span className="hint">
+              Members of these groups may use it, separated by commas. * means every member. Empty means nobody, admins included.
+            </span>
+            {err('allowedGroups')}
+          </div>
+          <ToolModes
+            tools={cur?.tools}
+            modes={d.modes}
+            onChange={(m) => set('modes', m)}
+            refresh={
+              cur && (
+                <RefreshTools
+                  id={cur.id}
+                  onFresh={(c) => {
+                    setFresh(c)
+                    setD((x) => withTools(x, c.tools))
+                  }}
+                />
+              )
+            }
           />
-          <span className="hint">
-            {secretNeeded
-              ? 'Paste the client secret again: it is required when the client id, the address or the sign-in server changes. A stored secret is only sent where it was saved for.'
-              : cur?.oauth.secretStored && !d.clientId.trim()
-                ? 'With no client id, the stored secret is removed when you save.'
-                : cur?.oauth.secretStored
-                  ? 'A secret is stored, encrypted. Leave this empty to keep it, or paste a new one to replace it.'
-                  : 'Stored encrypted and never shown again.'}
-          </span>
-          {err('oauth.clientSecret')}
-        </div>
-        <div className="field">
-          <label htmlFor={ids.scopes}>Scopes</label>
-          <input id={ids.scopes} className="input mono" value={d.scopes} autoComplete="off" spellCheck={false} onChange={(e) => set('scopes', e.target.value)} />
-          <span className="hint">What Tapas asks the vendor for, separated by spaces.</span>
-          {err('scopes')}
-        </div>
-        <div className="field">
-          <label htmlFor={ids.groups}>Allowed groups</label>
-          <input id={ids.groups} className="input mono" value={d.groups} autoComplete="off" spellCheck={false} onChange={(e) => set('groups', e.target.value)} />
-          <span className="hint">
-            Members of these groups may use it, separated by commas. * means every member. Empty means nobody, admins included.
-          </span>
-          {err('allowedGroups')}
-        </div>
-        <ToolModes
-          tools={cur?.tools}
-          modes={d.modes}
-          onChange={(m) => set('modes', m)}
-          refresh={
-            cur && (
-              <RefreshTools
-                id={cur.id}
-                onFresh={(c) => {
-                  setFresh(c)
-                  setD((x) => withTools(x, c.tools))
-                }}
-              />
-            )
-          }
-        />
-        <div className="field fit">
-          <Switch label={d.enabled ? 'On' : 'Off'} name="Turned on" checked={d.enabled} onChange={(on) => set('enabled', on)} />
-          <span className="hint">Off, no agent sees its tools and nobody can connect to it.</span>
-        </div>
-        <div className="row tok-form-act con-act">
-          {existing && (
-            <Button variant="ghost" icon={Trash2} className="con-remove" onClick={() => setAsking(true)}>
-              Remove connector
-            </Button>
+          <div className="field fit">
+            <Switch label={d.enabled ? 'On' : 'Off'} name="Turned on" checked={d.enabled} onChange={(on) => set('enabled', on)} />
+            <span className="hint">Off, no agent sees its tools and nobody can connect to it.</span>
+          </div>
+          {existing && asking ? (
+            <InlineConfirm
+              title={`Remove ${existing.name}?`}
+              body="Everyone's connection to it is removed and agents lose its tools at once. This cannot be undone."
+              confirm="Remove"
+              icon={Trash2}
+              danger
+              busy={remove.isPending}
+              error={remove.isError ? remove.error : undefined}
+              onConfirm={() => remove.mutate(existing.id, { onSuccess: () => done() })}
+              onCancel={() => {
+                remove.reset()
+                cancel()
+              }}
+            />
+          ) : (
+            <div className="row tok-form-act con-act">
+              {existing && (
+                <Button ref={trigger} variant="ghost" icon={Trash2} className="con-remove" onClick={ask}>
+                  Remove connector
+                </Button>
+              )}
+              <Button variant="ghost" onClick={() => done()}>
+                Cancel
+              </Button>
+              <Button type="submit" variant="primary" disabled={save.isPending}>
+                {existing ? 'Save' : 'Add connector'}
+              </Button>
+            </div>
           )}
-          <Button variant="ghost" onClick={() => done()}>
-            Cancel
-          </Button>
-          <Button type="submit" variant="primary" disabled={save.isPending}>
-            {existing ? 'Save' : 'Add connector'}
-          </Button>
-        </div>
-      </form>
-      {existing && asking && (
-        <Confirm
-          title={`Remove ${existing.name}?`}
-          body="Everyone's connection to it is removed and agents lose its tools at once. This cannot be undone."
-          confirm="Remove"
-          icon={Trash2}
-          danger
-          busy={remove.isPending}
-          error={remove.isError ? remove.error : undefined}
-          onConfirm={() => remove.mutate(existing.id, { onSuccess: () => done() })}
-          onCancel={() => setAsking(false)}
-        />
-      )}
-    </Card>
+        </form>
+      </DialogContent>
+    </Dialog>
   )
 }
 
@@ -593,7 +612,7 @@ type Open = { kind: 'new'; entry: CatalogEntry | null } | { kind: 'edit'; id: st
 const INTRO = 'Connectors let agents use other services, such as Slack or GitHub, through Tapas. Agents never see a password or token. Tools that write become plans their owner approves.'
 
 /**
- * Settings, Connectors (platform admins): the MCP servers agents may reach
+ * Admin, Connectors (platform admins): the MCP servers agents may reach
  * through Tapas (each person connects their own account), and which of their
  * tools only read.
  */
@@ -619,13 +638,13 @@ export function AdminConnectors() {
   if (!admin) return null
   if (q.isError)
     return (
-      <SettingsPage label="Connectors" title="Connectors" part="connectors" intro={INTRO}>
+      <SettingsPage label="Connectors" intro={INTRO}>
         <Banner tone="err" title={problemText(q.error)} />
       </SettingsPage>
     )
   if (!q.data)
     return (
-      <SettingsPage label="Connectors" title="Connectors" part="connectors" intro={INTRO}>
+      <SettingsPage label="Connectors" intro={INTRO}>
         <div className="muted">Loading</div>
       </SettingsPage>
     )
@@ -642,12 +661,12 @@ export function AdminConnectors() {
   }
   const rows = listRows(list, cat.data?.items ?? [])
   return (
-    <SettingsPage label="Connectors" title="Connectors" part="connectors" intro={INTRO}>
-      {notice && <Banner tone="err" title={notice} />}
+    <SettingsPage label="Connectors" intro={INTRO}>
+      {notice && !open && <Banner tone="err" title={notice} />}
       {note && <Banner tone="info" title={note} />}
       {cat.isError && <Banner tone="err" title={problemText(cat.error)} />}
       {open?.kind === 'new' && (
-        <ConnectorForm start={draftFrom(open.entry)} entry={open.entry} redirectPrefix={redirectPrefix} onDone={close} onConflict={setNotice} />
+        <ConnectorForm start={draftFrom(open.entry)} entry={open.entry} redirectPrefix={redirectPrefix} notice={notice} onDone={close} onConflict={setNotice} />
       )}
       {editing && (
         <ConnectorForm
@@ -655,6 +674,7 @@ export function AdminConnectors() {
           start={withTools(draftOf(editing), editing.tools)}
           existing={editing}
           redirectPrefix={redirectPrefix}
+          notice={notice}
           onDone={close}
           onConflict={(msg, rev) => {
             setNotice(msg)

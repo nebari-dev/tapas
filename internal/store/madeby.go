@@ -92,3 +92,15 @@ func jobGrantMadeBy(actor model.Actor, next, old *model.Job) {
 	}
 	jobMadeBy(actor, next, old)
 }
+
+// jobReviewMadeBy sets next.MadeBy for the owner's review of what a job
+// runs (Jobs.Review): the owner in the browser takes the mark off, as
+// their own change to what it runs would; anyone else, and any token,
+// keeps it. Unlike madeBy, an agent's token never sets the mark to itself
+// here: a review changes nothing the job runs.
+func jobReviewMadeBy(actor model.Actor, next, old *model.Job) {
+	next.MadeBy = old.MadeBy
+	if actor.Person == next.Owner && actor.Token == "" && actor.Agent == "" && actor.System == "" {
+		next.MadeBy = ""
+	}
+}

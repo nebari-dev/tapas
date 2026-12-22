@@ -199,11 +199,11 @@ export function MemoryChip() {
       </DropdownMenuTrigger>
       <DropdownMenuContent align="start" className="composer-menu">
         <DropdownMenuGroup>
-          <DropdownMenuLabel>{n === 0 ? 'Nothing remembered yet' : `Pi remembers ${n} ${n === 1 ? 'thing' : 'things'} about you`}</DropdownMenuLabel>
+          <DropdownMenuLabel>{n === 0 ? 'Nothing remembered yet' : `The chat remembers ${n} ${n === 1 ? 'thing' : 'things'} about you`}</DropdownMenuLabel>
           <DropdownMenuItem onClick={remember}>Remember something</DropdownMenuItem>
         </DropdownMenuGroup>
         <DropdownMenuSeparator />
-        <DropdownMenuItem render={<Link to="/settings/agent" />}>Manage memories</DropdownMenuItem>
+        <DropdownMenuItem render={<Link to="/knowledge/memories" />}>Manage memories</DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>
   )
@@ -268,7 +268,7 @@ export function ModelChip() {
           </DropdownMenuItem>
         </DropdownMenuGroup>
         <DropdownMenuSeparator />
-        <DropdownMenuItem render={<Link to="/settings/agent" />}>Change the model in Settings</DropdownMenuItem>
+        <DropdownMenuItem render={<Link to="/settings/model" />}>Change the model in Settings</DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>
   )

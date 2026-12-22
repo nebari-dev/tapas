@@ -2,7 +2,7 @@ import { CircleCheck, Clock3, FileText, Play, RotateCcw, Terminal, Trash2, X } f
 import { PartIcon } from '../../components/Section'
 import { OpenAppLink } from './OpenAppLink'
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
-import { Link, useLocation, useNavigate, useParams } from 'react-router'
+import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router'
 import type { Event as KubeEvent, PodRun, Step, Workspace } from '../../api'
 import { ApiAccessChoices, apiAccessLabel, type ApiAccess } from './ApiAccess'
 import { Banner } from '../../components/Banner'
@@ -31,6 +31,8 @@ import { More, MoreToggle } from '../../components/More'
 import { Pill } from '../../components/Pill'
 import { choiceOf, SizeSetting } from '../sizes/SizeSetting'
 import { SharingPanel } from '../sharing/SharingPanel'
+import { EditorsCard } from '../editing/EditorsCard'
+import { Drafts, History } from '../editing/DraftsAndHistory'
 import { Tabs } from '../../components/Tabs'
 import { ThumbnailCard } from './ThumbnailCard'
 import { Uptime } from './Uptime'
@@ -246,7 +248,7 @@ function ReadyCard({ ws, link, building, onDismiss }: { ws: Workspace; link: str
       title={title}
       actions={
         <>
-          <OpenAppLink className="btn primary sm" href={link} icon={agentOpenIcon(ws.kind)}>
+          <OpenAppLink className="btn primary" href={link} icon={agentOpenIcon(ws.kind)}>
             {agent ? `Open ${agent}` : 'Open app'}
           </OpenAppLink>
           <CopyLink link={address} />
@@ -398,7 +400,7 @@ function LaunchRows({ ws, managed }: { ws: Workspace; managed: boolean }) {
       {!managed && (
         <dd className="size-change">
           {editing === null ? (
-            <Button size="sm" onClick={() => setEditing({ command: ws.command, image: ws.image, port: ws.port ? String(ws.port) : '' })}>
+            <Button onClick={() => setEditing({ command: ws.command, image: ws.image, port: ws.port ? String(ws.port) : '' })}>
               {tpl.userImage ? 'Change image' : 'Change command'}
             </Button>
           ) : (
@@ -411,11 +413,10 @@ function LaunchRows({ ws, managed }: { ws: Workspace; managed: boolean }) {
               </p>
               {other && <span className="errmsg">{other}</span>}
               <div className="row">
-                <Button size="sm" variant="primary" disabled={set.isPending} onClick={() => set.mutate(launchBody(tpl, editing), { onSuccess: () => setEditing(null) })}>
+                <Button variant="primary" disabled={set.isPending} onClick={() => set.mutate(launchBody(tpl, editing), { onSuccess: () => setEditing(null) })}>
                   Save
                 </Button>
                 <Button
-                  size="sm"
                   onClick={() => {
                     set.reset()
                     setEditing(null)
@@ -453,7 +454,7 @@ function ModelAccessRow({ ws, managed }: { ws: Workspace; managed: boolean }) {
           {err && <span className="errmsg">{err}</span>}
           {!managed && (
             <div className="row">
-              <Button size="sm" disabled={set.isPending} onClick={() => set.mutate(!ws.modelAccess)}>
+              <Button disabled={set.isPending} onClick={() => set.mutate(!ws.modelAccess)}>
                 {ws.modelAccess ? 'Turn off model access' : 'Turn on model access'}
               </Button>
             </div>
@@ -481,7 +482,7 @@ function ApiAccessRow({ ws, managed }: { ws: Workspace; managed: boolean }) {
       {max !== 'None' && !managed && (
         <dd className="size-change">
           {picked === null ? (
-            <Button size="sm" onClick={() => setPicked(ws.apiAccess)}>
+            <Button onClick={() => setPicked(ws.apiAccess)}>
               Change API access
             </Button>
           ) : (
@@ -493,7 +494,6 @@ function ApiAccessRow({ ws, managed }: { ws: Workspace; managed: boolean }) {
               {err && <span className="errmsg">{err}</span>}
               <div className="row">
                 <Button
-                  size="sm"
                   variant="primary"
                   disabled={set.isPending || picked === ws.apiAccess}
                   onClick={() => set.mutate(picked, { onSuccess: () => setPicked(null) })}
@@ -501,7 +501,6 @@ function ApiAccessRow({ ws, managed }: { ws: Workspace; managed: boolean }) {
                   Save API access
                 </Button>
                 <Button
-                  size="sm"
                   onClick={() => {
                     set.reset()
                     setPicked(null)
@@ -547,7 +546,7 @@ function IdleStopRow({ ws, managed }: { ws: Workspace; managed: boolean }) {
       {policy && !managed && (
         <dd className="size-change">
           {picked === null ? (
-            <Button size="sm" onClick={() => setPicked(ws.idleStopMinutes)}>
+            <Button onClick={() => setPicked(ws.idleStopMinutes)}>
               Change when it stops
             </Button>
           ) : (
@@ -556,7 +555,6 @@ function IdleStopRow({ ws, managed }: { ws: Workspace; managed: boolean }) {
               <p className="tight muted small">Saving takes effect at once; the app keeps running.</p>
               <div className="row">
                 <Button
-                  size="sm"
                   variant="primary"
                   disabled={set.isPending || picked === ws.idleStopMinutes}
                   onClick={() => set.mutate(picked, { onSuccess: () => setPicked(null) })}
@@ -564,7 +562,6 @@ function IdleStopRow({ ws, managed }: { ws: Workspace; managed: boolean }) {
                   Save
                 </Button>
                 <Button
-                  size="sm"
                   onClick={() => {
                     set.reset()
                     setPicked(null)
@@ -667,6 +664,9 @@ export function AppDetail() {
   const [revealSize, setRevealSize] = useState(0)
   const justStarted = useJustStarted(ws?.phase ?? '')
   const building = !!(useLocation().state as { building?: boolean } | null)?.building
+  // The open tab is in the address (?tab=history), so a link can open one.
+  const [params, setParams] = useSearchParams()
+  const tab = params.get('tab')
 
   if (q.isError) {
     return (
@@ -701,7 +701,6 @@ export function AppDetail() {
               action={
                 SIZE_FIXES.has(problem.reason) && (
                   <Button
-                    size="sm"
                     onClick={() => {
                       setPickedSize(choiceOf(ws))
                       setRevealSize((n) => n + 1)
@@ -792,12 +791,34 @@ export function AppDetail() {
       <TrustBanner ws={ws} />
 
       <div className="section">
-        {ws.canShare && !managed ? (
+        {(ws.canShare || ws.source?.managed) && !managed ? (
           <Tabs
             label="App"
+            selected={tab ?? undefined}
+            onSelect={(id) => setParams(id === 'overview' ? {} : { tab: id }, { replace: true })}
             tabs={[
               { id: 'overview', label: 'Overview', icon: 'overview', panel: overview },
-              { id: 'sharing', label: 'Sharing', icon: 'sharing', panel: <SharingPanel ws={ws} /> },
+              ...(ws.canShare
+                ? [
+                    {
+                      id: 'sharing',
+                      label: 'Sharing',
+                      icon: 'sharing' as const,
+                      panel: (
+                        <div className="stack">
+                          <SharingPanel ws={ws} />
+                          <EditorsCard ws={ws} />
+                        </div>
+                      ),
+                    },
+                  ]
+                : []),
+              ...(ws.source?.managed
+                ? [
+                    { id: 'drafts', label: 'Drafts', icon: 'editing' as const, panel: <Drafts name={ws.name} app={{ displayName: ws.displayName }} /> },
+                    { id: 'history', label: 'History', icon: 'history' as const, panel: <History name={ws.name} /> },
+                  ]
+                : []),
             ]}
           />
         ) : (
