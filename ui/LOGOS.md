@@ -72,7 +72,7 @@ the lightest surface and the dark composer menu (`ModelLogo.test.tsx` checks), a
 
 | Provider | Id prefixes | File | Source | License | Color |
 |---|---|---|---|---|---|
-| Anthropic | anthropic | anthropic.svg | Simple Icons `anthropic` | CC0 1.0 | text color (brand #191919) |
+| Anthropic | anthropic | claude.svg | Simple Icons `claude` (Claude) | CC0 1.0 | #d97757 |
 | OpenAI | openai | openai.svg | https://github.com/gilbarbara/logos/blob/875d71c5a8e4aa90a33f8b3ea15b8945de9cc183/logos/openai-icon.svg | CC0 1.0 | text color |
 | Google | google | googlegemini.svg | Simple Icons `googlegemini` (Google Gemini) | CC0 1.0 | #8e75b2 |
 | Moonshot AI | moonshotai, moonshot | moonshotai.svg | Simple Icons `moonshotai` | CC0 1.0 | text color (brand #000000) |

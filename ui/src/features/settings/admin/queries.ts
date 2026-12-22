@@ -1,4 +1,4 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   startWorkspace,
   adminBackUpEverythingNow,
@@ -34,6 +34,8 @@ import {
   deleteWorkspace,
   stopWorkspace,
   adminListAiLimits,
+  getAuditAccess,
+  listAuditEvents,
   adminSetAiLimitDefault,
   adminSetAiLimitGroup,
   adminSetAiLimitPerson,
@@ -47,7 +49,7 @@ import {
   type RestoreScope,
   type RunRequestBody,
 } from '../../../api'
-import { POLL_MS, SHARED_KEY, useMe } from '../../../lib/queries'
+import { POLL_MS, SHARED_KEY, useMe, useServerInfo } from '../../../lib/queries'
 import type { LimitValue } from '../../ai/limits'
 
 const keys = {
@@ -63,6 +65,8 @@ const keys = {
   connectors: ['admin', 'connectors'] as const,
   catalog: ['admin', 'connectors', 'catalog'] as const,
   policies: ['admin', 'connector-policies'] as const,
+  audit: (q: AuditQuery) => ['admin', 'audit', q] as const,
+  auditAccess: ['admin', 'audit-access'] as const,
 }
 
 /** Whether the signed-in person is a platform admin (GET /api/me roles). */
@@ -471,5 +475,65 @@ export function useConnectorPolicies(enabled = true) {
 export function useTryConnectorPolicy() {
   return useMutation({
     mutationFn: async (body: PolicyTry) => (await adminTryConnectorPolicy({ body, throwOnError: true })).data,
+  })
+}
+
+/** What narrows the audit events; an empty text is no filter. from and to are RFC 3339. */
+export interface AuditQuery {
+  app: string
+  action: string
+  person: string
+  objectKind: string
+  objectId: string
+  result: '' | 'allowed' | 'refused'
+  from: string
+  to: string
+}
+
+/**
+ * Whether the audit route admits this person, for someone who is not a platform
+ * admin, while the Audit page is on. A platform admin is always shown the page, so
+ * nothing is asked; with the page off nothing is either. The gateway keeps the
+ * route's answer for 5 minutes, and so does this. A check that could not be made
+ * is never kept: it is asked again on the next visit, on Try again, and every
+ * minute, so an auditor's Audit link shows once the route is back, without a reload.
+ */
+export function useAuditAccess() {
+  const audit = useServerInfo().data?.audit === true
+  const me = useMe().data
+  const admin = useIsAdmin()
+  return useQuery({
+    queryKey: keys.auditAccess,
+    enabled: audit && !!me && !admin,
+    staleTime: (q) => (q.state.data?.reason === 'route_unavailable' ? 0 : 5 * 60_000),
+    refetchInterval: (q) => (q.state.data?.reason === 'route_unavailable' ? 60_000 : false),
+    queryFn: async () => (await getAuditAccess({ throwOnError: true })).data,
+  })
+}
+
+/** Someone who is not a platform admin and whom the audit route admits: Admin shows them the Audit tab alone. */
+export function useIsAuditor(): boolean {
+  const show = useAuditAccess().data?.show === true
+  const admin = useIsAdmin()
+  return show && !admin
+}
+
+/**
+ * Audit events, newest first, a page at a time: every application's where the
+ * audit route can be read, otherwise Tapas's own. Another filter is
+ * another cache entry, so it starts from the newest and shows nothing of the old one.
+ */
+export function useAuditEvents(q: AuditQuery, enabled: boolean) {
+  return useInfiniteQuery({
+    queryKey: keys.audit(q),
+    enabled,
+    // A 504 already spent the search's 10 seconds, and a 502 says to try again in a few minutes: the page offers Try again instead.
+    retry: false,
+    initialPageParam: undefined as string | undefined,
+    queryFn: async ({ pageParam }) => {
+      const query = Object.fromEntries(Object.entries({ ...q, cursor: pageParam }).filter(([, v]) => v)) as NonNullable<Parameters<typeof listAuditEvents>[0]>['query']
+      return (await listAuditEvents({ query, throwOnError: true })).data
+    },
+    getNextPageParam: (last) => last.next,
   })
 }

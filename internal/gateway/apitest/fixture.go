@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"github.com/nebari-dev/javo/internal/activity"
+	"github.com/nebari-dev/javo/internal/audit/lokiread"
 	"io/fs"
 	"net/http"
 	"net/http/httptest"
@@ -197,8 +198,6 @@ type Options struct {
 	// default, the job-connectors action refuses every proposal and
 	// approval.
 	JobPlans bool
-	// FollowUps is followUps.enabled (Config.FollowUps); off by default.
-	FollowUps bool
 	// Workflows is Config.Workflows.
 	Workflows workflows.Options
 	// Homes, when set, serves every home in place of Files.
@@ -301,6 +300,16 @@ type Options struct {
 	PersonPack personmodels.Lister
 	// InternalHost is Config.InternalHost, the host pods call the gateway at.
 	InternalHost string
+	// AuditPage is audit.page.enabled (Config.AuditPage).
+	AuditPage bool
+	// AuditRead, AuditService and AuditExport are Config's: the client of
+	// the audit route, the broker's service for it, and
+	// audit.export.enabled. A nil AuditRead is no audit.read.url.
+	AuditRead    *lokiread.Client
+	AuditService string
+	AuditExport  bool
+	// OIDCIssuer is Config.OIDCIssuer (auth.oidc.issuer).
+	OIDCIssuer string
 }
 
 // AgentTokensService is the one service a fixture's broker lists: Frames,
@@ -524,10 +533,10 @@ func New(t *testing.T, o Options, objs ...any) *Fixture {
 		NetworkPolicy: policy, Engines: o.Engines, ContainerImages: o.Images, Ready: o.Ready, PreviewsEnabled: o.Previews, Editing: o.Editing, Thumbnails: o.Thumbnails, PreviewsMaxPerApp: o.PreviewsMax, CodeHosts: o.CodeHosts, Backups: o.Backups,
 		Environments: o.Environments, PublicHost: o.PublicHost, PixiImage: o.PixiImage, LockAgents: o.LockAgents, AppModels: o.AppModels,
 		TrustedAgents: !o.NoTrustedAgents, DeviceLoginOff: o.NoDeviceLogin, Connectors: conns,
-		ConnectorTokens: o.ConnectorTokens, ConnectorPolicy: checker, JobPolicy: jobRules, JobPlans: o.JobPlans, FollowUps: o.FollowUps, Workflows: o.Workflows, ConnectorHTTP: o.ConnectorHTTP, ConnectorVault: vlt, ConnectorSignIn: signInOf(signIn),
+		ConnectorTokens: o.ConnectorTokens, ConnectorPolicy: checker, JobPolicy: jobRules, JobPlans: o.JobPlans, Workflows: o.Workflows, ConnectorHTTP: o.ConnectorHTTP, ConnectorVault: vlt, ConnectorSignIn: signInOf(signIn),
 		AppAddr: o.AppAddr, ChatOff: o.ChatOff, ChatStartOnHome: !o.NoChatStartOnHome, ChatUploadBytes: o.ChatUploadBytes, Activity: o.Activity,
 		AgentTokens: broker, JobModels: o.JobModels, Frames: o.Frames, InternalHost: o.InternalHost,
-		PersonModels: personModels, PackAPI: packAPI,
+		PersonModels: personModels, PackAPI: packAPI, AuditPage: o.AuditPage, AuditRead: o.AuditRead, AuditService: o.AuditService, AuditExport: o.AuditExport, OIDCIssuer: o.OIDCIssuer,
 	})
 	return &Fixture{AI: live, Connectors: conns, Vault: vlt, ConnectorPolicy: connPolicy, T: t, Client: c, Db: db, People: people, Store: sessions, Tokens: tokens, Srv: srv, Revalidator: rv, AgentTokens: broker, PersonModels: personModels, secure: o.Urls.SecureCookies(o.Secure),
 		o: o, roles: roles, placement: pl, groupsMaxAge: api.Tokens.GroupsMaxAge.Duration}

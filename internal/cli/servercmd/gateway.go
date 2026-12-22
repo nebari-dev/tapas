@@ -38,7 +38,6 @@ import (
 	"github.com/nebari-dev/javo/internal/gateway/apps"
 	"github.com/nebari-dev/javo/internal/gateway/authn"
 	"github.com/nebari-dev/javo/internal/gateway/branding"
-	"github.com/nebari-dev/javo/internal/gateway/followups"
 	"github.com/nebari-dev/javo/internal/gateway/memories"
 	"github.com/nebari-dev/javo/internal/gateway/proxy"
 	"github.com/nebari-dev/javo/internal/gateway/workflows"
@@ -226,9 +225,19 @@ func (o *gatewayOptions) run(ctx context.Context, common *commonFlags, platform 
 	go sessions.RunJanitor(ctx, platform.Sessions.SweepEvery.Duration)
 	go tokens.RunJanitor(ctx, platform.Sessions.SweepEvery.Duration, apps.AppTokenWanted(db))
 	go authn.RunDeviceJanitor(ctx, db, platform.Sessions.SweepEvery.Duration)
+	// The audit export switch is recorded by every replica at start; the
+	// loop runs only with audit.export.enabled.
+	auditParts, err := wiring.Audit(ctx, platform, db)
+	if err != nil {
+		return err
+	}
+	if auditParts.Exporter != nil {
+		go auditParts.Exporter.Run(ctx, auditExportEvery)
+	}
 	var outageGrace time.Duration
+	var issuer string
 	if oidc := platform.Auth.OIDC; oidc != nil {
-		outageGrace = oidc.OutageGrace.Duration
+		outageGrace, issuer = oidc.OutageGrace.Duration, oidc.Issuer
 	}
 	fp := on.fingerprinter
 	conns, err := wiring.Connectors(ctx, platform.Connectors, db, sessionsKey, on.sessionsKeyLasting, platform.MCP.PublicURL)
@@ -265,9 +274,6 @@ func (o *gatewayOptions) run(ctx context.Context, common *commonFlags, platform 
 	probeFrames(ctx, platform)
 	proposals := &plans.Service{DB: db}
 	go proposals.RunJanitor(ctx, time.Minute)
-	if platform.FollowUps.Enabled {
-		go (&followups.Nudger{DB: db, Plans: proposals}).Run(ctx, 10*time.Minute)
-	}
 	go apps.TrustJanitor{DB: db, Policy: apps.TrustPolicy{Config: platform.Agents.TrustedAllowed(), DB: db}, Now: time.Now}.Run(ctx, time.Minute)
 	exp := wiring.Exposure(platform)
 	workloads := on.apps
@@ -282,7 +288,7 @@ func (o *gatewayOptions) run(ctx context.Context, common *commonFlags, platform 
 	// latest any replica wrote. The app proxy and the chat routes record it.
 	used := activity.NewTracker(nil)
 	go used.Run(ctx, db.Apps(), activity.FlushEvery)
-	srv, err := newGateway(ctx, gateway.Config{
+	srv, err := newGateway(ctx, withAudit(gateway.Config{
 		Cluster:           on.cluster,
 		Store:             db,
 		Tokens:            tokens,
@@ -343,7 +349,6 @@ func (o *gatewayOptions) run(ctx context.Context, common *commonFlags, platform 
 		ConnectorPolicy: conns.Policy,
 		JobPolicy:       conns.JobPolicy,
 		JobPlans:        platform.Connectors.Jobs.Enabled,
-		FollowUps:       platform.FollowUps.Enabled,
 		// The catalogue comes with the store's catalogue (#319); until
 		// then publishing answers 503.
 		Workflows:       workflows.Options{Enabled: platform.Workflows.Enabled, Bundles: workflowBundles, Environments: os.DirFS(path.Join(podfiles.ImageDir, "envs")), Fingerprints: fp},
@@ -356,11 +361,12 @@ func (o *gatewayOptions) run(ctx context.Context, common *commonFlags, platform 
 		Environments:    wiring.EnvironmentSource(platform),
 		NebiTokens:      nebi,
 		Frames:          platform.Frames,
+		OIDCIssuer:      issuer,
 		Activity:        used,
 		ChatOff:         !platform.Chat.IsEnabled(),
 		ChatStartOnHome: platform.Chat.StartsOnHome(),
 		ChatUploadBytes: platform.Chat.UploadLimit(),
-	}, platform, sessionsKey, defaultAgentTokenRuns)
+	}, platform.Audit, auditParts), platform, sessionsKey, defaultAgentTokenRuns)
 	if err != nil {
 		return err
 	}
@@ -386,6 +392,18 @@ func (o *gatewayOptions) run(ctx context.Context, common *commonFlags, platform 
 	}
 	return serve(ctx, o.listen, own.listener, telemetry.Handler(handler))
 }
+
+// withAudit is cfg with what the gateway serves the audit events from: the
+// audit section and the parts built from it.
+func withAudit(cfg gateway.Config, c config.AuditCfg, parts wiring.AuditParts) gateway.Config {
+	cfg.AuditPage, cfg.AuditExport = c.Page.Enabled, c.Export.Enabled
+	cfg.AuditRead, cfg.AuditService = parts.Read, parts.Service
+	return cfg
+}
+
+// auditExportEvery is how often the audit export loop sends the waiting
+// rows.
+const auditExportEvery = 5 * time.Second
 
 // probeFrames checks Frames beside start when Frames is on: frames.ready or
 // frames.unreachable. It never holds start: the check runs on its own, and

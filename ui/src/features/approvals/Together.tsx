@@ -1,7 +1,7 @@
 // Approving routine requests together: connector calls not marked as
-// impossible to undo, and follow-up nudges. The person sees each one with
-// what it sends before anything is approved; only the requests listed when
-// the list opened are approved, each on its own, as its card would be.
+// impossible to undo. The person sees each one with what it sends before
+// anything is approved; only the requests listed when the list opened are
+// approved, each on its own, as its card would be.
 import { CheckCheck } from 'lucide-react'
 import { useState } from 'react'
 import type { Plan } from '../../api'
@@ -12,7 +12,7 @@ import { describe } from './copy'
 import { Fields } from './values'
 
 /** The actions that may be approved together; anything else, or a change marked as impossible to undo, is decided on its own card. */
-const ROUTINE = new Set(['connector-call', 'follow-up-done'])
+const ROUTINE = new Set(['connector-call'])
 
 export const isRoutine = (p: Plan) => p.state === 'pending' && ROUTINE.has(p.planned.action) && !p.planned.destructive
 

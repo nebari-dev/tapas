@@ -12,9 +12,8 @@ import (
 
 // WorkloadTokenWrites are the only operations, besides reads, that an app's
 // or a job's own API token may call: starting, stopping and running what
-// already exists, proposing a change for a person to approve, adding an
-// item to the person's meeting follow-ups (createFollowUp: a row on their
-// own list, nothing that runs), and the backup job's own calls. None writes a file or changes what an app or job
+// already exists, proposing a change for a person to approve, and the
+// backup job's own calls. None writes a file or changes what an app or job
 // runs.
 //
 // Everything else is refused, file writes and creating, importing or
@@ -27,7 +26,7 @@ import (
 var WorkloadTokenWrites = []string{
 	"startWorkspace", "stopWorkspace", "restartWorkspace", "redeployWorkspace",
 	"runJob", "pauseJob", "resumeJob", "cancelJobRun",
-	"createPlan", "createFollowUp", "explainDiagnosis", "previewSchedule", "previewImportWorkspaces", "warmFiles",
+	"createPlan", "explainDiagnosis", "previewSchedule", "previewImportWorkspaces", "warmFiles",
 	"adminStartBackupRun", "adminStartRestoreRun",
 }
 

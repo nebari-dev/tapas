@@ -25,9 +25,7 @@ const (
 	SourceRules       = "rules"
 	SourceAIDiagnosis = "ai-diagnosis"
 	SourcePalette     = "palette"
-	// SourceFollowUps is Tapas nudging about an overdue meeting follow-up.
-	SourceFollowUps = "follow-ups"
-	SourceMCPPrefix = "mcp:"
+	SourceMCPPrefix   = "mcp:"
 	// SourceEditor is a plan someone who can edit an app asked its owner
 	// for (Requester.Person names them): publishing their draft.
 	SourceEditor = "editor"

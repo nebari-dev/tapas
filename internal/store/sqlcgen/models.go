@@ -198,6 +198,17 @@ type AuditEvent struct {
 	ObjectOwner     string
 	Allowed         bool
 	Detail          string
+	ExportState     int16
+	ExportFailedAt  dbtime.Time
+	ExportFailure   string
+	ActorAppID      string
+}
+
+type AuditExportLease struct {
+	Name    string
+	Holder  string
+	Until   int64
+	Refused int32
 }
 
 type ClusterFact struct {
@@ -276,22 +287,6 @@ type DeviceLogin struct {
 	Owner      string
 	AskedFrom  string
 	ClientName string
-}
-
-type FollowUp struct {
-	ID        string
-	Person    string
-	Title     string
-	Owner     string
-	Due       string
-	Meeting   string
-	MeetingID string
-	AddedBy   string
-	State     string
-	CreatedAt dbtime.Time
-	DoneAt    dbtime.NullTime
-	NudgedAt  dbtime.NullTime
-	NudgePlan string
 }
 
 type Group struct {

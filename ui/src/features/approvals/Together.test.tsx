@@ -54,3 +54,18 @@ it('approves only the requests it listed when opened', async () => {
   expect(calls.count('POST', '/api/plans/m3/approve')).toBe(0)
   await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull())
 })
+
+// Only connector calls not marked as impossible to undo are routine: an app
+// change and a call that cannot be undone stay card by card, so one routine
+// call alone offers nothing to approve together.
+it('counts only connector calls that can be undone', () => {
+  const undoable = send('m1', 'one')
+  const final = { ...send('m2', 'two'), planned: { ...send('m2', 'two').planned, destructive: true } } as Plan
+  const restart = plan({ id: 'r1', planned: { action: 'restart', target: 'report', targetName: 'Report', summary: 'Restart Report', destructive: false, changes: [] } }) as Plan
+  render(
+    <QueryClientProvider client={makeQueryClient()}>
+      <Together plans={[undoable, final, restart]} onDecided={() => {}} />
+    </QueryClientProvider>,
+  )
+  expect(screen.queryByRole('button', { name: /routine requests/ })).toBeNull()
+})

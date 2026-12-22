@@ -1,6 +1,5 @@
 // Activity: what waits on the person at the top (approvals to decide, apps
-// and workflows that failed), then their meeting follow-ups where those are
-// on, then what happened in the last 30 days, newest
+// and workflows that failed), then what happened in the last 30 days, newest
 // first and by day: workflow runs, apps shared with them and the approvals
 // they decided. The feed is built as Home's New updates is (home/news.ts).
 // A kind filter (kept in the address) and a search sit under the title, as
@@ -24,7 +23,6 @@ import { ApprovalCard } from '../approvals/ApprovalCard'
 import { askedLine, describe } from '../approvals/copy'
 import { useToast } from '../approvals/parts'
 import { useDecidedPlans } from '../approvals/queries'
-import { FollowUps } from '../approvals/FollowUps'
 import { Together } from '../approvals/Together'
 import { useInbox } from '../approvals/useInbox'
 import { ACTIVITY_MS, decidedUpdates, historyRunUpdates, newest, sharedUpdates, type Update } from '../home/news'
@@ -262,7 +260,6 @@ export function Activity() {
       {!asked ? (
         <>
           <Waiting inbox={inbox} attention={attention} toast={toast.show} />
-          <FollowUps />
           <Feed shown={shown} show={show} now={now} feed={feed} />
         </>
       ) : hits === 0 && shown ? (

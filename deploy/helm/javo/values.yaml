@@ -608,6 +608,38 @@ config:
     sweepEvery: 5m # how often each gateway deletes expired sessions
   sharing:
     allowOneHost: false
+  # The audit page: lets platform admins read who did what in Tapas, filter
+  # it, and page back to the oldest event (GET /api/audit/events). Other
+  # people get a refusal, unless read.url below is set and the audit route
+  # admits them. Off, that address answers that the page is off.
+  # Tapas records its audit events either way, so turning this on shows the
+  # earlier ones too, and turning it off again loses nothing.
+  audit:
+    page:
+      enabled: false
+    # Audit export: one gateway replica at a time sends Tapas's audit
+    # events, oldest first, to the audit collector over OTLP/HTTP. Off, no
+    # loop runs and nothing is sent, but every event still waits in the
+    # database and is sent once export is turned on. Turning it on or off
+    # takes effect when the gateways restart, and is itself an audit event.
+    # url is the full address of Tapas's receiver on the audit collector,
+    # path included, such as http://<collector service>:<port>/v1/logs;
+    # with enabled true it must be http or https with a host and no user,
+    # password, query or fragment. No OTEL_* variable changes it.
+    export:
+      enabled: false
+      url: ""
+    # Audit read: where every application's audit events are read, as the
+    # signed-in person and with their own token, so the audit route decides
+    # who may read them. It needs page.enabled above. url is
+    # the audit route's address, without /loki/api/v1/query_range, which
+    # Tapas adds; empty, Tapas reads only its own events.
+    # With a url it must be http or https with a host and no user, password,
+    # query or fragment, and agentTokens (below) must be on with an entry
+    # named as service says.
+    read:
+      url: ""
+      service: audit
   # Pictures on app cards: an app's owner (or a platform admin) uploads a PNG
   # or JPEG screenshot, shown on its card to everyone who may open the app.
   # Uploads are checked by their bytes, encoded again and shrunk, and stored
@@ -944,13 +976,6 @@ config:
   # connectors:
   #   jobs:
   #     enabled: true
-
-  # Meeting follow-ups: each person's list of work a meeting left someone to
-  # do, with an owner and a due date, at /api/follow-ups. Their agents may
-  # add to it; only the person reads it. Off by default (the routes answer
-  # 404).
-  # followUps:
-  #   enabled: true
 
 # The Secret holding the model API key (used only with config.ai.enabled). A
 # key a platform admin saves in Admin > Models is used in its place.

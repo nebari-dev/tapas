@@ -48,8 +48,11 @@ type auditRow struct {
 // (OfflineTokens.DeleteRevoking), a run's refused connector calls
 // (Jobs.RefuseRun; the call's connector.call row is the record) and its
 // forwarded call counts (Jobs.AddRunCall), and a person's model list
-// (PersonModels.Put and Delete), and a person's follow-up items
-// (FollowUps.Create, Done and DeleteFor). Sign-in and sign-out (ui session create and
+// (PersonModels.Put and Delete), and the export of audit rows: its lease, the
+// rows it marks sent or sets aside (AuditExport.Lease, Sent and SetAside),
+// the lease row the switch locks, and creates if absent, on Postgres,
+// and migration 00047's mark of every row from before it as not for export.
+// Sign-in and sign-out (ui session create and
 // delete), sign-out everywhere (Sessions.DeleteFor), gid allocation
 // (Groups.Ensure), token creation and revocation and run history deletion (Jobs.PruneRuns) are audited.
 // Some audit rows stand for no store write and are appended with Audit.Append:
@@ -140,11 +143,24 @@ func recordAudit(ctx context.Context, q *sqlcgen.Queries, actor model.Actor, r a
 	if err != nil {
 		return err
 	}
-	return q.InsertAudit(ctx, sqlcgen.InsertAuditParams{
-		ID: newID(), At: dbtime.From(now()), Actor: who, Via: via, Action: r.action,
+	id := newID()
+	if err := q.InsertAudit(ctx, sqlcgen.InsertAuditParams{
+		ID: id, At: dbtime.From(now()), Actor: who, Via: via, Action: r.action,
 		ObjectKind: r.kind, ObjectName: r.name, ObjectID: r.id, ObjectNamespace: r.namespace,
 		ObjectOwner: r.owner, Allowed: true, Detail: detail,
-	})
+	}); err != nil {
+		return err
+	}
+	return setActorApp(ctx, q, id, actor.App)
+}
+
+// setActorApp records on the row id the ID of the app whose object name is
+// app, for a trusted agent's row; nothing for any other.
+func setActorApp(ctx context.Context, q *sqlcgen.Queries, id, app string) error {
+	if app == "" {
+		return nil
+	}
+	return q.SetAuditActorApp(ctx, sqlcgen.SetAuditActorAppParams{ObjectName: app, ID: id})
 }
 
 // marshal encodes v as JSON text; nil is empty.

@@ -290,24 +290,6 @@
         ],
         "type": "object"
       },
-      "AddedBy": {
-        "additionalProperties": false,
-        "properties": {
-          "app": {
-            "description": "Short name of the app whose own token added it",
-            "type": "string"
-          },
-          "job": {
-            "description": "A job's own token added it",
-            "type": "boolean"
-          },
-          "token": {
-            "description": "Name of the personal API token that added it",
-            "type": "string"
-          }
-        },
-        "type": "object"
-      },
       "AdminAnswer": {
         "additionalProperties": false,
         "properties": {
@@ -983,6 +965,61 @@
         ],
         "type": "object"
       },
+      "AuditAccess": {
+        "additionalProperties": false,
+        "properties": {
+          "reason": {
+            "description": "admin: the caller is a platform admin. admitted: the audit route admits them. not_admitted: it does not, or it is never asked for them. sign_in_again: they must sign in again before it can be asked. route_unavailable: it could not be asked, or did not answer",
+            "enum": [
+              "admin",
+              "admitted",
+              "not_admitted",
+              "sign_in_again",
+              "route_unavailable"
+            ],
+            "type": "string"
+          },
+          "show": {
+            "description": "Admin shows the Audit tab to the caller",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "show",
+          "reason"
+        ],
+        "type": "object"
+      },
+      "AuditActor": {
+        "additionalProperties": false,
+        "properties": {
+          "component": {
+            "description": "The system component, for kind system",
+            "type": "string"
+          },
+          "kind": {
+            "description": "app: a coding agent its owner let act without asking",
+            "enum": [
+              "person",
+              "system",
+              "app"
+            ],
+            "type": "string"
+          },
+          "name": {
+            "description": "The person's identity name, or the app's object name",
+            "type": "string"
+          },
+          "subject": {
+            "description": "The person's subject at the configured identity provider, or their id in Tapas for a local account; absent when Tapas knows none, or could not look it up. With source platform, as the application gave it: for kind app, the app's id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind"
+        ],
+        "type": "object"
+      },
       "AuditEvent": {
         "additionalProperties": false,
         "properties": {
@@ -1036,6 +1073,167 @@
         ],
         "type": "object"
       },
+      "AuditLogEvent": {
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "description": "Its name in the audit event format: plan.applied, plan.rejected or plan.failed for a decided plan",
+            "type": "string"
+          },
+          "actor": {
+            "$ref": "#/components/schemas/AuditActor"
+          },
+          "app": {
+            "description": "The application it happened in",
+            "type": "string"
+          },
+          "at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "bytes": {
+            "description": "How many bytes it was about",
+            "format": "int64",
+            "type": "integer"
+          },
+          "conflict": {
+            "description": "Another event on this page has the same app and id, and other contents",
+            "type": "boolean"
+          },
+          "count": {
+            "description": "How many things it was about",
+            "format": "int64",
+            "type": "integer"
+          },
+          "id": {
+            "type": "string"
+          },
+          "object": {
+            "$ref": "#/components/schemas/AuditObject"
+          },
+          "operation": {
+            "description": "For a connector call, the tool that was called; absent when the connector does not offer it, and for calls recorded before Tapas noted that",
+            "type": "string"
+          },
+          "outcome": {
+            "description": "How it ended, as a fixed word such as ok",
+            "type": "string"
+          },
+          "result": {
+            "enum": [
+              "allowed",
+              "refused"
+            ],
+            "type": "string"
+          },
+          "sourceIp": {
+            "description": "For a sign-in, the address it came from",
+            "type": "string"
+          },
+          "via": {
+            "$ref": "#/components/schemas/AuditVia"
+          }
+        },
+        "required": [
+          "id",
+          "at",
+          "app",
+          "action",
+          "result",
+          "actor",
+          "via",
+          "object"
+        ],
+        "type": "object"
+      },
+      "AuditLogPage": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/AuditLogEvent"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "next": {
+            "description": "Give it as cursor, with the same filters, for the next older events; absent when there are none. With source platform a page may be short or empty and still have it",
+            "type": "string"
+          },
+          "notice": {
+            "description": "Why these are Tapas's own events and not every application's: the caller may not read those, must sign in again, or the audit log did not answer in time or cannot be read",
+            "enum": [
+              "not_auditor",
+              "sign_in_again",
+              "route_timeout",
+              "route_unavailable"
+            ],
+            "type": "string"
+          },
+          "oldestPending": {
+            "description": "The time of the oldest of those",
+            "format": "date-time",
+            "type": "string"
+          },
+          "pending": {
+            "description": "For source platform, how many of Tapas's own events are not in the audit log yet",
+            "format": "int64",
+            "type": "integer"
+          },
+          "searchedTo": {
+            "description": "For source platform, the time the search has reached: every match from here on is listed",
+            "format": "date-time",
+            "type": "string"
+          },
+          "setAside": {
+            "description": "For source platform, how many of Tapas's own events the audit log did not take and wait for an operator",
+            "format": "int64",
+            "type": "integer"
+          },
+          "source": {
+            "description": "Where the events were read: tapas is Tapas's own audit log, platform is every application's",
+            "enum": [
+              "tapas",
+              "platform"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "items",
+          "source"
+        ],
+        "type": "object"
+      },
+      "AuditObject": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "name": {
+            "description": "Never given for kind file; also absent when Tapas knows none, or could not look it up",
+            "type": "string"
+          },
+          "ownerName": {
+            "description": "The owner's identity name",
+            "type": "string"
+          },
+          "ownerSubject": {
+            "description": "The owner's subject, as actor.subject; absent when Tapas knows none, or could not look it up",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind"
+        ],
+        "type": "object"
+      },
       "AuditOutputBody": {
         "additionalProperties": false,
         "properties": {
@@ -1052,6 +1250,26 @@
         "required": [
           "items"
         ],
+        "type": "object"
+      },
+      "AuditVia": {
+        "additionalProperties": false,
+        "properties": {
+          "kind": {
+            "description": "Absent when the event does not say it in a way Tapas knows",
+            "enum": [
+              "session",
+              "token",
+              "system",
+              "trusted"
+            ],
+            "type": "string"
+          },
+          "tokenId": {
+            "description": "The API token used, for kind token",
+            "type": "string"
+          }
+        },
         "type": "object"
       },
       "AuthorizeURL": {
@@ -2491,42 +2709,6 @@
         ],
         "type": "object"
       },
-      "CreateInputBody1": {
-        "additionalProperties": false,
-        "properties": {
-          "due": {
-            "description": "The date it is due, YYYY-MM-DD",
-            "type": "string"
-          },
-          "meeting": {
-            "description": "The title of the meeting it came from",
-            "maxLength": 200,
-            "type": "string"
-          },
-          "meetingId": {
-            "description": "The calendar event id of that meeting",
-            "maxLength": 1024,
-            "type": "string"
-          },
-          "owner": {
-            "description": "Who does it: a name or an address",
-            "maxLength": 120,
-            "minLength": 1,
-            "type": "string"
-          },
-          "title": {
-            "maxLength": 200,
-            "minLength": 1,
-            "type": "string"
-          }
-        },
-        "required": [
-          "title",
-          "owner",
-          "due"
-        ],
-        "type": "object"
-      },
       "CreatedToken": {
         "additionalProperties": false,
         "properties": {
@@ -3885,62 +4067,6 @@
         ],
         "type": "object"
       },
-      "FollowUp": {
-        "additionalProperties": false,
-        "properties": {
-          "addedBy": {
-            "$ref": "#/components/schemas/AddedBy",
-            "description": "The credential that added it; all empty is the person, signed in in the browser"
-          },
-          "createdAt": {
-            "format": "date-time",
-            "type": "string"
-          },
-          "doneAt": {
-            "format": "date-time",
-            "type": "string"
-          },
-          "due": {
-            "description": "The date it is due, YYYY-MM-DD",
-            "type": "string"
-          },
-          "id": {
-            "type": "string"
-          },
-          "meeting": {
-            "description": "The title of the meeting it came from",
-            "type": "string"
-          },
-          "meetingId": {
-            "description": "The calendar event id of that meeting",
-            "type": "string"
-          },
-          "owner": {
-            "description": "Who does it, as the meeting named them: a name or an address",
-            "type": "string"
-          },
-          "state": {
-            "enum": [
-              "open",
-              "done"
-            ],
-            "type": "string"
-          },
-          "title": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "id",
-          "title",
-          "owner",
-          "due",
-          "state",
-          "addedBy",
-          "createdAt"
-        ],
-        "type": "object"
-      },
       "Frame": {
         "additionalProperties": false,
         "properties": {
@@ -4384,6 +4510,10 @@
             "description": "The API docs page is served at /api/docs/",
             "type": "boolean"
           },
+          "audit": {
+            "description": "The audit events are served at /api/audit/events (audit.page.enabled)",
+            "type": "boolean"
+          },
           "commit": {
             "description": "The full git commit the server was built from; absent when the build does not know it",
             "type": "string"
@@ -4401,7 +4531,8 @@
         "required": [
           "apiDocs",
           "tokenMaxDays",
-          "version"
+          "version",
+          "audit"
         ],
         "type": "object"
       },
@@ -14211,6 +14342,284 @@
         ]
       }
     },
+    "/api/audit/access": {
+      "get": {
+        "description": "Shown to platform admins, and to whoever the audit route admits. The route's answer about a person is kept for 5 minutes, so a change of who may read can take that long to show here; listAuditEvents asks it every time. A browser session that may not read gets show false, never a 403. 404 while audit.page.enabled is off.",
+        "operationId": "getAuditAccess",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuditAccess"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Whether Admin shows the Audit tab to the caller",
+        "tags": [
+          "audit"
+        ]
+      }
+    },
+    "/api/audit/events": {
+      "get": {
+        "description": "Who did what, with filters, and paging back to the oldest event: in every application, for whoever the audit route admits, or in Tapas, for platform admins. An API token may be used as on the admin routes: only an admin token reads them, and only Tapas's own. 404 while audit.page.enabled is off.",
+        "operationId": "listAuditEvents",
+        "parameters": [
+          {
+            "description": "tapas: Tapas's own events, for platform admins. platform: every application's, for whoever the audit route admits, from a browser session only. Left out: platform where audit.read.url is set and the request is a browser session, and tapas with a notice for an admin when that cannot be read; otherwise tapas",
+            "explode": false,
+            "in": "query",
+            "name": "scope",
+            "schema": {
+              "description": "tapas: Tapas's own events, for platform admins. platform: every application's, for whoever the audit route admits, from a browser session only. Left out: platform where audit.read.url is set and the request is a browser session, and tapas with a notice for an admin when that cannot be read; otherwise tapas",
+              "enum": [
+                "tapas",
+                "platform"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only this application's events",
+            "explode": false,
+            "in": "query",
+            "name": "app",
+            "schema": {
+              "description": "Only this application's events",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only this action, such as app.create",
+            "explode": false,
+            "in": "query",
+            "name": "action",
+            "schema": {
+              "description": "Only this action, such as app.create",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only what the person with this identity name did",
+            "explode": false,
+            "in": "query",
+            "name": "person",
+            "schema": {
+              "description": "Only what the person with this identity name did",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only what the person with this subject did",
+            "explode": false,
+            "in": "query",
+            "name": "subject",
+            "schema": {
+              "description": "Only what the person with this subject did",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only what was done to this kind of object",
+            "explode": false,
+            "in": "query",
+            "name": "objectKind",
+            "schema": {
+              "description": "Only what was done to this kind of object",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only what was done to the object with this id",
+            "explode": false,
+            "in": "query",
+            "name": "objectId",
+            "schema": {
+              "description": "Only what was done to the object with this id",
+              "type": "string"
+            }
+          },
+          {
+            "explode": false,
+            "in": "query",
+            "name": "result",
+            "schema": {
+              "enum": [
+                "allowed",
+                "refused"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only events at this time or later, RFC 3339; left out, for every application's events, 366 days ago",
+            "explode": false,
+            "in": "query",
+            "name": "from",
+            "schema": {
+              "description": "Only events at this time or later, RFC 3339; left out, for every application's events, 366 days ago",
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only events before this time, RFC 3339; not before from",
+            "explode": false,
+            "in": "query",
+            "name": "to",
+            "schema": {
+              "description": "Only events before this time, RFC 3339; not before from",
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          {
+            "description": "next of the page before, which also says where that page was read; left out, the newest events",
+            "explode": false,
+            "in": "query",
+            "name": "cursor",
+            "schema": {
+              "description": "next of the page before, which also says where that page was read; left out, the newest events",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The most events to answer",
+            "explode": false,
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "default": 50,
+              "description": "The most events to answer",
+              "format": "int64",
+              "maximum": 200,
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuditLogPage"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "502": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Bad Gateway"
+          },
+          "504": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Gateway Timeout"
+          }
+        },
+        "summary": "Audit events, newest first",
+        "tags": [
+          "audit"
+        ]
+      }
+    },
     "/api/auth/agent-access": {
       "delete": {
         "description": "Your agents stop at once. Your next sign-in, which can happen on its own, turns it on again. Answers 204 whether or not it was on. Needs a browser session.",
@@ -17200,323 +17609,6 @@
         "summary": "Get the user's home folder ready to list",
         "tags": [
           "files"
-        ]
-      }
-    },
-    "/api/follow-ups": {
-      "get": {
-        "description": "404 when meeting follow-ups are off on this platform. Not for an app's or job's own token.",
-        "operationId": "listFollowUps",
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "items": {
-                    "$ref": "#/components/schemas/FollowUp"
-                  },
-                  "type": [
-                    "array",
-                    "null"
-                  ]
-                }
-              }
-            },
-            "description": "OK"
-          },
-          "401": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorModel"
-                }
-              }
-            },
-            "description": "Unauthorized"
-          },
-          "403": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorModel"
-                }
-              }
-            },
-            "description": "Forbidden"
-          },
-          "404": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorModel"
-                }
-              }
-            },
-            "description": "Not Found"
-          },
-          "500": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorModel"
-                }
-              }
-            },
-            "description": "Internal Server Error"
-          }
-        },
-        "summary": "Your meeting follow-ups: open ones first, soonest due first, then the ones done",
-        "tags": [
-          "follow-ups"
-        ]
-      },
-      "post": {
-        "description": "404 when meeting follow-ups are off on this platform; 409 past the cap of open items.",
-        "operationId": "createFollowUp",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/CreateInputBody1"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "201": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/FollowUp"
-                }
-              }
-            },
-            "description": "Created"
-          },
-          "401": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorModel"
-                }
-              }
-            },
-            "description": "Unauthorized"
-          },
-          "403": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorModel"
-                }
-              }
-            },
-            "description": "Forbidden"
-          },
-          "404": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorModel"
-                }
-              }
-            },
-            "description": "Not Found"
-          },
-          "409": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorModel"
-                }
-              }
-            },
-            "description": "Conflict"
-          },
-          "422": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorModel"
-                }
-              }
-            },
-            "description": "Unprocessable Entity"
-          },
-          "500": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorModel"
-                }
-              }
-            },
-            "description": "Internal Server Error"
-          }
-        },
-        "summary": "Add a follow-up to your list",
-        "tags": [
-          "follow-ups"
-        ]
-      }
-    },
-    "/api/follow-ups/{id}": {
-      "delete": {
-        "description": "404 when meeting follow-ups are off on this platform or the item is not yours. Not for an app's or job's own token.",
-        "operationId": "deleteFollowUp",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "id",
-            "required": true,
-            "schema": {
-              "maxLength": 64,
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "204": {
-            "description": "No Content"
-          },
-          "401": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorModel"
-                }
-              }
-            },
-            "description": "Unauthorized"
-          },
-          "403": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorModel"
-                }
-              }
-            },
-            "description": "Forbidden"
-          },
-          "404": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorModel"
-                }
-              }
-            },
-            "description": "Not Found"
-          },
-          "422": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorModel"
-                }
-              }
-            },
-            "description": "Unprocessable Entity"
-          },
-          "500": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorModel"
-                }
-              }
-            },
-            "description": "Internal Server Error"
-          }
-        },
-        "summary": "Remove one of your follow-ups",
-        "tags": [
-          "follow-ups"
-        ]
-      }
-    },
-    "/api/follow-ups/{id}/done": {
-      "post": {
-        "description": "404 when meeting follow-ups are off on this platform or the item is not yours. Not for an app's or job's own token.",
-        "operationId": "finishFollowUp",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "id",
-            "required": true,
-            "schema": {
-              "maxLength": 64,
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/FollowUp"
-                }
-              }
-            },
-            "description": "OK"
-          },
-          "401": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorModel"
-                }
-              }
-            },
-            "description": "Unauthorized"
-          },
-          "403": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorModel"
-                }
-              }
-            },
-            "description": "Forbidden"
-          },
-          "404": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorModel"
-                }
-              }
-            },
-            "description": "Not Found"
-          },
-          "422": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorModel"
-                }
-              }
-            },
-            "description": "Unprocessable Entity"
-          },
-          "500": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorModel"
-                }
-              }
-            },
-            "description": "Internal Server Error"
-          }
-        },
-        "summary": "Mark one of your follow-ups done",
-        "tags": [
-          "follow-ups"
         ]
       }
     },

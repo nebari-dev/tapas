@@ -624,31 +624,6 @@ func TestUserRemoveDeletesTheirModelList(t *testing.T) {
 	}
 }
 
-// A removed person's follow-up items go; other people's stay.
-func TestUserRemoveDeletesTheirFollowUps(t *testing.T) {
-	ctx := context.Background()
-	e := newEnv(t)
-	alice := ssoPerson(t, e, "s-1", "alice", "alice@example.com")
-	bob := ssoPerson(t, e, "s-2", "bob", "bob@example.com")
-	rows := e.db.FollowUps()
-	for _, p := range []string{alice.Name, bob.Name} {
-		if err := rows.Create(ctx, store.FollowUp{ID: "f-" + p, Person: p, Title: "Write the doc", Owner: "carol", Due: "2026-12-20", CreatedAt: time.Now()}); err != nil {
-			t.Fatal(err)
-		}
-	}
-
-	if _, _, err := runUser(t, e, "remove", alice.Name); err != nil {
-		t.Fatal(err)
-	}
-
-	if got, err := rows.List(ctx, alice.Name); err != nil || len(got) != 0 {
-		t.Errorf("alice's follow-ups: %+v, %v; want none", got, err)
-	}
-	if got, err := rows.List(ctx, bob.Name); err != nil || len(got) != 1 {
-		t.Errorf("bob's follow-ups: %+v, %v", got, err)
-	}
-}
-
 // A removed person's published workflows are withdrawn from the catalogue,
 // each audited; other people's stay.
 func TestUserRemoveWithdrawsTheirPublishedWorkflows(t *testing.T) {

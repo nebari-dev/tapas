@@ -859,12 +859,6 @@ const connectorCatalog: CatalogEntry[] = (JSON.parse(catalogJSON) as { entries: 
 type MockConnector = Record<string, unknown> & { id: string; rev: string; slug: string; name: string; oauth: Record<string, unknown> }
 let connectorRev = 10
 /** What the memory service holds about the signed-in person, newest first. */
-// Meeting follow-ups, on in the mock unless ?followups=off: one overdue, one due later.
-const followUps = [
-  { id: 'f-1', title: 'Open the PR for the parser', owner: 'bob', due: '2026-11-02', meeting: 'Weekly sync', state: 'open', addedBy: { app: 'chat' }, createdAt: '2026-11-01T09:00:00Z' },
-  { id: 'f-2', title: 'Write the rollout doc', owner: 'alice', due: '2030-01-15', meeting: 'Planning', state: 'open', addedBy: {}, createdAt: '2026-11-01T09:00:00Z' },
-]
-
 const memories = [
   { id: 'mem-1', text: 'Name is Ada, a data engineer on the forecasting team', createdAt: '2026-12-02T09:00:00Z', updatedAt: '2026-12-02T09:00:00Z' },
   { id: 'mem-2', text: 'Prefers Polars over pandas', createdAt: '2026-12-01T09:00:00Z', updatedAt: '2026-12-01T09:00:00Z' },
@@ -1141,11 +1135,14 @@ const pendingPlans = [
         { field: 'labels', from: '', to: '["enhancement","ui"]' },
       ] },
   }),
-  // The overdue follow-up comes back as a question; with the GitHub issue above it makes two routine requests to approve together.
+  // Pi asks to post a Slack message; with the GitHub issue above it makes two routine requests to approve together.
   plan({
-    id: 'a5', source: 'follow-ups', createdAt: minutesAgo(3),
-    planned: { action: 'follow-up-done', target: 'f-1', targetName: 'Open the PR for the parser', destructive: false,
-      summary: "bob's follow-up from Weekly sync was due 2026-11-02.", changes: [{ field: 'state', from: 'open', to: 'done' }] },
+    id: 'a5', source: 'mcp:pi', requestedBy: { app: 'pi-chat', appName: 'Chat', appKind: 'chat' }, createdAt: minutesAgo(3),
+    planned: { action: 'connector-call', target: 'slack__post_message', targetName: 'Slack', params: { arguments: '{}' }, destructive: false,
+      summary: 'Slack: post_message', changes: [
+        { field: 'channel', from: '', to: '"#parser"' },
+        { field: 'text', from: '', to: '"The parser PR is open for review."' },
+      ] },
   }),
   // Pi asks to create a job with the connector calls it may make. ?jobplans=off: the install has such plans off, so approving it is refused.
   { ...jobConnectorsPlan, createdAt: minutesAgo(1) },
@@ -1179,6 +1176,47 @@ const chatPlan = () =>
 
 /** An ISO time this many hours ago. */
 const hoursAgo = (h: number) => new Date(Date.now() - h * 3_600_000).toISOString()
+
+// The Audit page (Admin > Audit). ?audit=1 turns it on, with every application's events; other values show one
+// notice each: pending (events waiting and set aside), not_auditor, sign_in_again, route_timeout and
+// route_unavailable (an admin's fallback to Tapas's own), 403, 504 and 502 (a failed read), empty (a search that
+// has found nothing yet), and conflict (two versions of one event). ?access= is what the audit route says about a
+// person who is not an admin (?admin=0): admitted (the default), not_admitted, sign_in_again or route_unavailable.
+const auditView = params.get('audit')
+const auditAccess = params.get('access') ?? 'admitted'
+const AUDIT_EVENTS = [
+  { id: 'ev-41', at: hoursAgo(0.2), app: 'tapas', action: 'app.create', result: 'allowed', actor: { kind: 'person', name: 'alice', subject: 'sub-alice' }, via: { kind: 'session' }, object: { kind: 'app', id: 'app-1', name: 'stock-explorer', ownerName: 'alice' } },
+  { id: 'kc-9f2', at: hoursAgo(0.3), app: 'keycloak', action: 'session.create', result: 'allowed', actor: { kind: 'person', name: 'alice', subject: 'sub-alice' }, via: {}, object: { kind: 'account', id: 'sub-alice' }, sourceIp: '10.0.4.17' },
+  { id: 'ev-40', at: hoursAgo(1.5), app: 'tapas', action: 'connector.call', result: 'allowed', actor: { kind: 'app', name: 'sales-agent' }, via: { kind: 'trusted' }, object: { kind: 'connector', id: 'notion', name: 'notion' }, operation: 'notion-search', outcome: 'ok', count: 12, bytes: 18432 },
+  { id: 'ev-39', at: hoursAgo(3), app: 'tapas', action: 'secret.delete', result: 'allowed', actor: { kind: 'person', name: 'bob', subject: 'sub-bob' }, via: { kind: 'token', tokenId: 'tok-77' }, object: { kind: 'secret', id: 'sec-9' } },
+  { id: 'ev-38', at: hoursAgo(5), app: 'tapas', action: 'job.run', result: 'allowed', actor: { kind: 'system', component: 'scheduler' }, via: { kind: 'system' }, object: { kind: 'job', id: 'job-3', name: 'daily-brief' } },
+]
+function auditPage(): [number, unknown] {
+  const problem = (status: number, detail: string) => [status, { status, title: 'x', detail }] as [number, unknown]
+  switch (auditView) {
+    case '403':
+      return problem(403, 'Tapas needs you to sign in again before it can read the audit log for you. Sign out, sign in, and open Admin > Audit again.')
+    case '504':
+      return problem(504, 'The audit log did not answer in time. Try again, or choose a shorter time range.')
+    case '502':
+      return problem(502, 'The audit log cannot be read right now. Try again in a few minutes. If it keeps failing, tell the person who runs this platform.')
+    case 'not_auditor':
+    case 'sign_in_again':
+    case 'route_timeout':
+    case 'route_unavailable':
+      return [200, { items: AUDIT_EVENTS.filter((e) => e.app === 'tapas'), source: 'tapas', notice: auditView }]
+    case 'empty':
+      return [200, { items: [], source: 'platform', next: 'c1', searchedTo: hoursAgo(24 * 30) }]
+    case 'conflict': {
+      const changed = { ...AUDIT_EVENTS[0], actor: { kind: 'person', name: 'mallory', subject: 'sub-mallory' }, conflict: true }
+      return [200, { items: [{ ...AUDIT_EVENTS[0], conflict: true }, changed, ...AUDIT_EVENTS.slice(1)], source: 'platform' }]
+    }
+    case 'pending':
+      return [200, { items: AUDIT_EVENTS, source: 'platform', pending: 3, oldestPending: hoursAgo(0.1), setAside: 2 }]
+    default:
+      return [200, { items: AUDIT_EVENTS, source: 'platform' }]
+  }
+}
 
 function reply(status: number, body: unknown, headers: Record<string, string> = {}): Response {
   return new Response(status === 204 ? null : JSON.stringify(body), {
@@ -1561,7 +1599,8 @@ window.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
     ] })
   if (key === 'POST /api/admin/ai/ask')
     return reply(200, { answer: 'One app crashed on start and one waits for a machine with room.', refs: ['failures/AppCrashed', 'failures/NoCapacity'], dropped: { refs: 0, actions: 0 } })
-  if (key === 'GET /api/me') return reply(200, admin)
+  // ?admin=0 is a member who is not a platform admin, such as an auditor (with ?audit=1).
+  if (key === 'GET /api/me') return reply(200, params.get('admin') === '0' ? me : admin)
   // The AI page as on a cluster whose chart points at a model gateway, with nothing saved here. ?identity=person answers further down.
   if (key === 'GET /api/admin/ai' && !personMode) {
     const config = { provider: 'openai', baseURL: 'https://llm.example.com/v1', model: CHAT_MODELS[0], key: true }
@@ -1722,14 +1761,6 @@ window.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
       memories.splice(i, 1)
       return reply(204, null)
     }
-  }
-  if (url.pathname.startsWith('/api/follow-ups')) {
-    if (params.get('followups') === 'off') return reply(404, { status: 404, title: 'Meeting follow-ups are off on this platform.' })
-    if (key === 'GET /api/follow-ups') return reply(200, followUps)
-    const i = followUps.findIndex((f) => url.pathname.startsWith(`/api/follow-ups/${f.id}`))
-    if (i < 0) return reply(404, { status: 404, title: 'No follow-up with that id.' })
-    if (req.method === 'DELETE') return reply(204, followUps.splice(i, 1) && null)
-    if (url.pathname.endsWith('/done')) return reply(200, Object.assign(followUps[i], { state: 'done', doneAt: new Date().toISOString() }))
   }
   // Frames is on in the mock unless ?frames=off; ?frames=signin has no token for the person, ?frames=none no Frames.
   if (url.pathname.startsWith('/api/frames')) {
@@ -1979,7 +2010,9 @@ window.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
     const text = 'from bokeh.plotting import curdoc, figure\n\np = figure(title="Plots")\np.line([1, 2, 3], [4, 6, 5])\ncurdoc().add_root(p)\n'
     return new Response(text, { status: 200, headers: { 'Content-Type': 'text/plain', ETag: '"92-1"', 'Content-Length': String(text.length) } })
   }
-  if (key === 'GET /api/info') return reply(200, { apiDocs: tokenParams.get('docs') !== '0', tokenMaxDays: 90 })
+  if (key === 'GET /api/info') return reply(200, { apiDocs: tokenParams.get('docs') !== '0', tokenMaxDays: 90, audit: !!auditView })
+  if (key === 'GET /api/audit/access') return reply(200, { show: auditAccess === 'admitted', reason: auditAccess })
+  if (key === 'GET /api/audit/events') return reply(...auditPage())
   if (key === 'GET /api/tokens') return reply(200, tokens)
   if (key === 'POST /api/tokens') {
     const b = await req.json()
