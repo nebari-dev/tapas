@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { mockApi, renderApp, type Call, type Reply } from '../../../test/api'
 import { adminMe, me } from '../../../test/fixtures'
+import { choose } from '../../../test/select'
 
 afterEach(() => {
   vi.unstubAllGlobals()
@@ -94,6 +95,14 @@ const expand = async (action: string) => {
   await userEvent.click(btn)
   return btn
 }
+/** Adds a filter from the Add filter menu: its field shows, and has the focus. */
+async function addFilter(label: string) {
+  await userEvent.click(screen.getByRole('button', { name: 'Add filter' }))
+  await userEvent.click(await screen.findByRole('menuitem', { name: label }))
+  await waitFor(() => expect(document.activeElement).toBe(screen.getByLabelText(label)))
+}
+/** Picks how far back to look. */
+const when = async (option: string) => choose(screen.getByRole('combobox', { name: 'When' }), option)
 /** Type into a text filter and press Enter. */
 async function filter(label: string, text: string) {
   const box = screen.getByLabelText(label)
@@ -295,6 +304,7 @@ describe('Admin audit', () => {
     const a = api()
     renderApp('/admin/audit')
     await ready()
+    if (label !== 'Action') await addFilter(label)
     const before = eventCalls(a).length
     await userEvent.type(screen.getByLabelText(label), text)
     // Nothing is asked per keystroke.
@@ -424,7 +434,7 @@ describe('Admin audit', () => {
     it('empties the box on Clear filters', async () => {
       const a = await setup()
       await pick(a)
-      await userEvent.click(screen.getByRole('button', { name: 'Clear filters' }))
+      await userEvent.click(screen.getByRole('button', { name: 'Clear all' }))
       await waitFor(() => expect(lastQuery(a).has('person')).toBe(false))
       expect(box().value).toBe('')
     })
@@ -454,6 +464,7 @@ describe('Admin audit', () => {
       const a = api()
       renderApp('/admin/audit')
       await ready()
+      await when('Custom range')
       await userEvent.type(screen.getByLabelText('From'), '2026-03-29')
       await userEvent.type(screen.getByLabelText('To'), '2026-03-29')
       await waitFor(() => expect(lastQuery(a).get('to')).toBeTruthy())
@@ -467,6 +478,7 @@ describe('Admin audit', () => {
     const a = api()
     renderApp('/admin/audit')
     await ready()
+    await when('Custom range')
     await userEvent.type(screen.getByLabelText('From'), '2026-03-28')
     await userEvent.type(screen.getByLabelText('To'), '2026-03-20')
     expect(await screen.findByText(/later than To/i)).toBeTruthy()
@@ -551,18 +563,48 @@ const shown = (at: string) => new Intl.DateTimeFormat(undefined, { dateStyle: 'm
 const location = () => screen.getByTestId('location').textContent
 
 describe('Admin audit for auditors', () => {
-  it('lets a person the audit route admits into Admin with the Audit tab alone, and no banner', async () => {
+  it('gives a person the audit route admits an Audit page of its own, with no Admin tabs and no banner', async () => {
     const a = auditor('admitted')
     renderApp('/admin')
-    const tabs = await screen.findByRole('navigation', { name: 'Admin sections' })
     await waitFor(() => expect(location()).toBe('/admin/audit'))
-    expect(within(tabs).getAllByRole('link').map((l) => l.textContent)).toEqual(['Audit'])
-    expect(screen.queryByText('This area is for platform admins.')).toBeNull()
     await ready()
+    expect(screen.getByRole('heading', { level: 1, name: 'Audit' })).toBeTruthy()
+    expect(screen.queryByRole('heading', { level: 1, name: 'Admin' })).toBeNull()
+    expect(screen.queryByRole('navigation', { name: 'Admin sections' })).toBeNull()
+    expect(screen.queryByText('This area is for platform admins.')).toBeNull()
     expect(eventCalls(a).length).toBeGreaterThan(0)
-    // The sidebar leads them to it.
-    expect(within(screen.getByRole('navigation', { name: 'Main' })).getByRole('link', { name: 'Admin' })).toBeTruthy()
+    // The sidebar leads them to it by its own name.
+    const main = within(screen.getByRole('navigation', { name: 'Main' }))
+    expect(main.getByRole('link', { name: 'Audit' }).getAttribute('href')).toBe('/admin/audit')
+    expect(main.queryByRole('link', { name: 'Admin' })).toBeNull()
     expect(accessCalls(a)).toBe(1)
+  })
+
+  it('does not tell an auditor Admin is for platform admins while the server info is on its way', async () => {
+    let release!: () => void
+    const hold = new Promise<void>((r) => (release = r))
+    const a = auditor('admitted', { 'GET /api/info': { hold, body: { apiDocs: false, audit: true, tokenMaxDays: 0, version: 'dev' } } })
+    renderApp('/admin/audit')
+    await waitFor(() => expect(a.count('GET', '/api/me')).toBe(1))
+    await new Promise((r) => setTimeout(r, 50))
+    expect(screen.queryByText('This area is for platform admins.')).toBeNull()
+    release()
+    await ready()
+  })
+
+  it('shows an auditor the Audit link once the audit route answers again, without a reload', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    try {
+      const a = auditor('route_unavailable', { [ACCESS]: [access('route_unavailable'), access('admitted')] })
+      renderApp('/')
+      await waitFor(() => expect(accessCalls(a)).toBe(1))
+      expect(screen.queryByRole('link', { name: 'Audit' })).toBeNull()
+      await act(() => vi.advanceTimersByTimeAsync(60_000))
+      await waitFor(() => expect(accessCalls(a)).toBe(2))
+      expect(await screen.findByRole('link', { name: 'Audit' })).toBeTruthy()
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('sends an admitted auditor who opens another Admin tab to Audit', async () => {
@@ -586,6 +628,7 @@ describe('Admin audit for auditors', () => {
     expect(await screen.findByText('This area is for platform admins.')).toBeTruthy()
     expect(screen.queryByRole('navigation', { name: 'Admin sections' })).toBeNull()
     expect(screen.queryByRole('link', { name: 'Admin' })).toBeNull()
+    expect(screen.queryByRole('link', { name: 'Audit' })).toBeNull()
     expect(eventCalls(a)).toHaveLength(0)
   })
 
@@ -598,6 +641,8 @@ describe('Admin audit for auditors', () => {
     renderApp('/admin/audit')
     expect(await screen.findByText(text)).toBeTruthy()
     expect(screen.queryByRole('navigation', { name: 'Admin sections' })).toBeNull()
+    // Nothing to read, so nothing says what the list would hold.
+    expect(screen.queryByText(/Who did what/)).toBeNull()
     expect(eventCalls(a)).toHaveLength(0)
   })
 
@@ -645,11 +690,24 @@ describe('Admin audit notices', () => {
     expect(note.closest('[role=status]')?.textContent).toContain(shown('2026-12-10T08:00:00Z'))
   })
 
-  it('says how many of Tapas events the audit log did not take', async () => {
+  it('says how many of Tapas events the audit log did not take, and who can retry them', async () => {
     auditor('admitted', { [EVENTS]: platform([keycloak], undefined, { setAside: 2 }) })
     renderApp('/admin/audit')
     await ready()
-    expect(screen.getByText(/did not take 2 of Tapas's events/)).toBeTruthy()
+    const note = screen.getByText(/did not take 2 of Tapas's events/)
+    expect(note.closest('.banner')?.textContent).toMatch(/person who runs this platform/)
+    // An auditor cannot run the operator's command.
+    expect(note.closest('.banner')?.textContent).not.toMatch(/javo/)
+  })
+
+  it('says what waits and what was set aside in one notice', async () => {
+    auditor('admitted', { [EVENTS]: platform([keycloak], undefined, { pending: 3, setAside: 2 }) })
+    renderApp('/admin/audit')
+    await ready()
+    const waiting = screen.getByText(/3 of Tapas's events are not in the audit log yet/).closest('.banner')
+    expect(waiting).toBeTruthy()
+    expect(screen.getByText(/did not take 2 of Tapas's events/).closest('.banner')).toBe(waiting)
+    expect(document.querySelectorAll('.aud-notices .banner')).toHaveLength(1)
   })
 
   it('says nothing waits when nothing does', async () => {
@@ -722,21 +780,50 @@ describe('Admin audit notices', () => {
 })
 
 describe('Admin audit paging over every application', () => {
-  it('says how far an empty page searched and offers to keep looking', async () => {
+  /** Every window empty, each searched a day further back, with always one more. */
+  const endless = (c: Call) => {
+    const n = Number(new URL(c.path, 'http://x').searchParams.get('cursor')?.slice(1) ?? 0)
+    return platform([], `c${n + 1}`, { searchedTo: new Date(Date.UTC(2026, 10, 30 - n)).toISOString() })
+  }
+
+  it('keeps looking by itself past an empty window, and lists what it finds', async () => {
     const a = auditor('admitted', {
       [EVENTS]: (c) => (c.path.includes('cursor=c1') ? platform([keycloak]) : platform([], 'c1', { searchedTo: '2026-11-10T00:00:00Z' })),
     })
     renderApp('/admin/audit')
-    const more = await screen.findByRole('button', { name: 'Keep looking' })
-    expect(screen.getByText(/Searched back to/).textContent).toContain(shown('2026-11-10T00:00:00Z'))
-    expect(screen.queryByText('No events yet')).toBeNull()
-    await userEvent.click(more)
     await ready()
-    expect(lastQuery(a).get('cursor')).toBe('c1')
-    expect(screen.queryByText(/Searched back to/)).toBeNull()
+    expect(screen.getByText('session.create')).toBeTruthy()
+    expect(eventCalls(a)).toHaveLength(2)
+    expect(screen.queryByRole('button', { name: 'Keep looking' })).toBeNull()
   })
 
-  it('offers more while next is set, also after an empty page that follows events', async () => {
+  it('stops after a few empty windows, says how far it got, and keeps looking when asked', async () => {
+    const a = auditor('admitted', { [EVENTS]: endless })
+    renderApp('/admin/audit')
+    const more = await screen.findByRole('button', { name: 'Keep looking' })
+    expect(eventCalls(a)).toHaveLength(4)
+    expect(lastQuery(a).get('cursor')).toBe('c3')
+    expect(screen.getByText(/Searched back to/).textContent).toContain(shown(new Date(Date.UTC(2026, 10, 27)).toISOString()))
+    expect(screen.queryByText('No events yet')).toBeNull()
+    await userEvent.click(more)
+    await screen.findByRole('button', { name: 'Keep looking' })
+    await waitFor(() => expect(eventCalls(a)).toHaveLength(7))
+  })
+
+  it('stops looking when asked', async () => {
+    let release!: () => void
+    const hold = new Promise<void>((r) => (release = r))
+    const a = auditor('admitted', {
+      [EVENTS]: (c) => (c.path.includes('cursor=c1') ? { hold, ...platform([], 'c2', { searchedTo: '2026-11-01T00:00:00Z' }) } : platform([], 'c1', { searchedTo: '2026-11-10T00:00:00Z' })),
+    })
+    renderApp('/admin/audit')
+    await userEvent.click(await screen.findByRole('button', { name: 'Stop looking' }))
+    release()
+    expect(await screen.findByRole('button', { name: 'Keep looking' })).toBeTruthy()
+    expect(eventCalls(a)).toHaveLength(2)
+  })
+
+  it('offers more while next is set, and looks past an empty window that follows events', async () => {
     auditor('admitted', {
       [EVENTS]: (c) => {
         if (c.path.includes('cursor=c2')) return platform([system])
@@ -747,7 +834,6 @@ describe('Admin audit paging over every application', () => {
     renderApp('/admin/audit')
     await ready()
     await userEvent.click(screen.getByRole('button', { name: 'Show more' }))
-    await userEvent.click(await screen.findByRole('button', { name: 'Keep looking' }))
     expect(await screen.findByText('job.run')).toBeTruthy()
     expect(screen.queryByRole('button', { name: /Show more|Keep looking/ })).toBeNull()
   })
@@ -755,7 +841,6 @@ describe('Admin audit paging over every application', () => {
   it('says no events match once the search reaches the end empty', async () => {
     auditor('admitted', { [EVENTS]: (c) => (c.path.includes('cursor=c1') ? platform([]) : platform([], 'c1', { searchedTo: '2026-11-10T00:00:00Z' })) })
     renderApp('/admin/audit')
-    await userEvent.click(await screen.findByRole('button', { name: 'Keep looking' }))
     expect(await screen.findByText('No events yet')).toBeTruthy()
   })
 })
@@ -799,6 +884,136 @@ describe('Admin audit conflicts', () => {
     await userEvent.click(within(screen.getAllByRole('row')[1]).getByRole('button', { name: /Show details/ }))
     expect(within(screen.getByRole('region', { name: /Details of app.create/ })).getByText(/another version of this event/i)).toBeTruthy()
   })
+
+  it('names what differs from the other version', async () => {
+    auditor('admitted', { [EVENTS]: platform([{ ...v1, conflict: true }, { ...v2, conflict: true }]) })
+    renderApp('/admin/audit')
+    await ready()
+    await userEvent.click(within(screen.getAllByRole('row')[1]).getByRole('button', { name: /Show details/ }))
+    const d = screen.getByRole('region', { name: /Details of app.create/ })
+    expect(within(d).getByText(/another version of this event/i).textContent).toMatch(/differs in Who and Subject\./)
+    // The facts that differ are marked, and only those.
+    expect([...d.querySelectorAll('.aud-diff dt')].map((t) => t.textContent)).toEqual(['Who', 'Subject'])
+  })
+})
+
+describe('Admin audit filters', () => {
+  it('shows the common filters in one bar, and keeps the rest in Add filter', async () => {
+    api()
+    renderApp('/admin/audit')
+    await ready()
+    const bar = within(screen.getByRole('form', { name: 'Filters' }))
+    expect(bar.getByRole('combobox', { name: 'Person' })).toBeTruthy()
+    expect(bar.getByLabelText('Action')).toBeTruthy()
+    expect(bar.getByRole('radio', { name: 'Refused' })).toBeTruthy()
+    expect(bar.getByRole('combobox', { name: 'When' })).toBeTruthy()
+    expect(bar.queryByLabelText('Object kind')).toBeNull()
+    expect(bar.queryByLabelText('From')).toBeNull()
+    expect(bar.queryByRole('button', { name: 'Clear all' })).toBeNull()
+    await userEvent.click(bar.getByRole('button', { name: 'Add filter' }))
+    // No App: the list holds only Tapas's events.
+    expect((await screen.findAllByRole('menuitem')).map((i) => i.textContent)).toEqual(['Object kind', 'Object ID'])
+  })
+
+  it('removes an added filter, and what it filtered by', async () => {
+    const a = api()
+    renderApp('/admin/audit')
+    await ready()
+    await addFilter('Object kind')
+    await userEvent.keyboard('app{Enter}')
+    await waitFor(() => expect(lastQuery(a).get('objectKind')).toBe('app'))
+    await userEvent.click(screen.getByRole('button', { name: 'Remove the Object kind filter' }))
+    await waitFor(() => expect(lastQuery(a).has('objectKind')).toBe(false))
+    expect(screen.queryByLabelText('Object kind')).toBeNull()
+  })
+
+  it('shows a filter the address holds, even one from Add filter', async () => {
+    api()
+    renderApp('/admin/audit?kind=job')
+    await ready()
+    expect((screen.getByLabelText('Object kind') as HTMLInputElement).value).toBe('job')
+    await userEvent.click(screen.getByRole('button', { name: 'Add filter' }))
+    expect((await screen.findAllByRole('menuitem')).map((i) => i.textContent)).toEqual(['Object ID'])
+  })
+
+  it('looks back over a recent stretch, by the clock, with no end', async () => {
+    const a = api()
+    renderApp('/admin/audit')
+    await ready()
+    await when('Last 7 days')
+    await waitFor(() => expect(lastQuery(a).get('from')).toBeTruthy())
+    const back = Date.now() - new Date(lastQuery(a).get('from')!).getTime()
+    expect(Math.abs(back - 7 * 86_400_000)).toBeLessThan(60_000)
+    expect(lastQuery(a).has('to')).toBe(false)
+    expect(location()).toBe('/admin/audit?when=7d')
+    expect(screen.queryByLabelText('From')).toBeNull()
+  })
+
+  it('takes a custom range of days, and leaves it for a recent stretch', async () => {
+    const a = api()
+    renderApp('/admin/audit?from=2026-12-01&to=2026-12-05')
+    await ready()
+    expect((screen.getByLabelText('From') as HTMLInputElement).value).toBe('2026-12-01')
+    expect(screen.getByRole('combobox', { name: 'When' }).textContent).toContain('Custom range')
+    await when('Last 24 hours')
+    await waitFor(() => expect(location()).toBe('/admin/audit?when=1d'))
+    expect(screen.queryByLabelText('From')).toBeNull()
+    await when('Any time')
+    await waitFor(() => expect(lastQuery(a).has('from')).toBe(false))
+    expect(location()).toBe('/admin/audit')
+  })
+
+  it('suggests the apps it has listed in the App filter', async () => {
+    auditor('admitted', { [EVENTS]: platform([session, keycloak]) })
+    renderApp('/admin/audit')
+    await ready()
+    await addFilter('App')
+    const list = screen.getByLabelText('App').getAttribute('list')!
+    expect([...document.getElementById(list)!.querySelectorAll('option')].map((o) => o.value)).toEqual(['keycloak', 'tapas'])
+  })
+
+  it('reads the filters from the address', async () => {
+    const a = api()
+    renderApp('/admin/audit?action=job.run&result=refused&from=2026-12-01')
+    await ready()
+    expect(lastQuery(a).get('action')).toBe('job.run')
+    expect(lastQuery(a).get('result')).toBe('refused')
+    expect(lastQuery(a).get('from')).toBeTruthy()
+    expect((screen.getByLabelText('Action') as HTMLInputElement).value).toBe('job.run')
+  })
+
+  it('ignores a result or day in the address that is not one', async () => {
+    const a = api()
+    renderApp('/admin/audit?result=maybe&from=yesterday')
+    await ready()
+    expect([...lastQuery(a).keys()]).toEqual([])
+  })
+
+  it('keeps what else the address holds when a filter changes', async () => {
+    api()
+    renderApp('/admin/audit?view=compact')
+    await ready()
+    await filter('Action', 'app.create')
+    await waitFor(() => expect(location()).toBe('/admin/audit?view=compact&action=app.create'))
+  })
+
+  it('puts the filters in the address, so a filtered list can be shared', async () => {
+    api()
+    renderApp('/admin/audit')
+    await ready()
+    await filter('Action', 'app.create')
+    await waitFor(() => expect(location()).toBe('/admin/audit?action=app.create'))
+    await userEvent.click(screen.getByRole('button', { name: 'Clear all' }))
+    await waitFor(() => expect(location()).toBe('/admin/audit'))
+  })
+
+  it('marks refused events and leaves allowed ones plain', async () => {
+    api({ [EVENTS]: page([session, refused]) })
+    renderApp('/admin/audit')
+    await ready()
+    expect(within(rowOf('app.create')).getByText('Allowed').classList.contains('chip')).toBe(false)
+    expect(within(rowOf('connector.call')).getByText('Refused').classList.contains('chip')).toBe(true)
+  })
 })
 
 describe('Admin audit, every application', () => {
@@ -806,6 +1021,7 @@ describe('Admin audit, every application', () => {
     const a = auditor('admitted', { [EVENTS]: platform([keycloak]) })
     renderApp('/admin/audit')
     await ready()
+    await addFilter('App')
     await filter('App', 'keycloak')
     await waitFor(() => expect(lastQuery(a).get('app')).toBe('keycloak'))
     expect(lastQuery(a).has('scope')).toBe(false)

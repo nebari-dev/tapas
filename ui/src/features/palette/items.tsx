@@ -171,10 +171,12 @@ export function usePaletteSections(): PaletteSection[] {
     // Pages with no sidebar item are listed by hand, or nothing would lead to them.
     page('terminal', 'Terminal', SquareTerminal, '/terminal'),
     page('settings', 'Settings', PART_ICONS.settings, '/settings'),
-    // Each tab of Knowledge, each entry of Settings, and each tab of Admin the person has (an auditor has Audit), by its own name.
+    // Each tab of Knowledge, each entry of Settings, and for a platform admin each tab of Admin, by its own name.
     ...knowledge.map((p) => place('knowledge', 'Knowledge', p)),
     ...settings.map((p) => place('settings', 'Settings', p)),
-    ...(admin || adminTabs.length ? [page('admin', 'Admin', PART_ICONS.settings, '/admin'), ...adminTabs.map((p) => place('admin', 'Admin', p))] : []),
+    ...(admin ? [page('admin', 'Admin', PART_ICONS.settings, '/admin'), ...adminTabs.map((p) => place('admin', 'Admin', p))] : []),
+    // An auditor who is not an admin has the Audit page alone, as the sidebar shows it.
+    ...(!admin ? adminTabs.map((p) => ({ ...place('admin', 'Admin', p), detail: undefined })) : []),
   ]
   if (apiDocs)
     goTo.push({

@@ -10,14 +10,15 @@ import { useAuditAccess, useIsAdmin } from './queries'
  * Admin: the platform's settings, for platform admins, as a page of its own
  * with one tab per subject. A person's own settings are in the Settings
  * dialog instead. Someone the audit route admits, who is not an admin, has
- * the Audit tab alone; anyone else who opens the Audit page by its address
- * is told why they may not read it.
+ * the Audit page alone, titled Audit and with no tabs; anyone else who opens
+ * the Audit page by its address is told why they may not read it.
  */
 export function Admin() {
   const me = useMe().data
   const admin = useIsAdmin()
   const tabs = useAdminPlaces()
-  const audit = useServerInfo().data?.audit === true
+  const info = useServerInfo()
+  const audit = info.data?.audit === true
   const access = useAuditAccess()
   const nav = useRef<HTMLElement>(null)
   const { pathname } = useLocation()
@@ -35,8 +36,12 @@ export function Admin() {
   )
   let body
   if (!me) body = null
+  // Whether the Audit page is on is not known yet: too early to say Admin is not for them.
+  // Only until the first answer: a server info that fails is taken as the page off.
+  else if (!admin && info.isPending && info.failureCount === 0) body = null
   else if (!admin && tabs.length > 0 && !onAudit) body = <Navigate to="/admin/audit" replace />
-  else if (!admin && tabs.length === 0 && onAudit && audit) body = panel // The Audit page says why it is not for them.
+  // An auditor's only page, or the Audit page saying why it is not for them: no tabs to choose from.
+  else if (!admin && onAudit && audit) body = panel
   else if (!admin && tabs.length === 0) {
     // Not answered yet: too early to say Admin is not for them.
     body = audit && access.isPending ? null : (
@@ -60,7 +65,7 @@ export function Admin() {
     )
   return (
     <>
-      <h1>Admin</h1>
+      <h1>{me && !admin && onAudit && audit ? 'Audit' : 'Admin'}</h1>
       {body}
     </>
   )

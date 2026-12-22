@@ -1,4 +1,4 @@
-import { House, LayoutGrid, Menu, PanelLeft, Plus, ServerCog } from 'lucide-react'
+import { House, LayoutGrid, Menu, PanelLeft, Plus, ScrollText, ServerCog } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router'
 import { CommandPalette } from '../features/palette/CommandPalette'
@@ -135,11 +135,18 @@ export function AppShell() {
           {navs.map((entry) => (
             <FeatureNavLink key={entry.to} entry={entry} />
           ))}
-          {/* The platform's settings, for platform admins, and its Audit tab for an auditor. A person's own are in the account menu. */}
-          {(admin || auditor) && (
+          {/* The platform's settings, for platform admins. A person's own are in the account menu. */}
+          {admin && (
             <NavLink to="/admin" aria-label="Admin" title="Admin">
               <ServerCog size={20} strokeWidth={STROKE} aria-hidden="true" />
               <span className="lbl">Admin</span>
+            </NavLink>
+          )}
+          {/* An auditor who is not an admin has the Audit page alone, under its own name. */}
+          {auditor && !admin && (
+            <NavLink to="/admin/audit" aria-label="Audit" title="Audit">
+              <ScrollText size={20} strokeWidth={STROKE} aria-hidden="true" />
+              <span className="lbl">Audit</span>
             </NavLink>
           )}
         </SlidingNav>

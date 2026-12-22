@@ -494,8 +494,9 @@ export interface AuditQuery {
  * Whether the audit route admits this person, for someone who is not a platform
  * admin, while the Audit page is on. A platform admin is always shown the page, so
  * nothing is asked; with the page off nothing is either. The gateway keeps the
- * route's answer for 5 minutes, and so does this; a check that could not be made
- * is asked again on the next visit or on Try again.
+ * route's answer for 5 minutes, and so does this. A check that could not be made
+ * is never kept: it is asked again on the next visit, on Try again, and every
+ * minute, so an auditor's Audit link shows once the route is back, without a reload.
  */
 export function useAuditAccess() {
   const audit = useServerInfo().data?.audit === true
@@ -504,7 +505,8 @@ export function useAuditAccess() {
   return useQuery({
     queryKey: keys.auditAccess,
     enabled: audit && !!me && !admin,
-    staleTime: 5 * 60_000,
+    staleTime: (q) => (q.state.data?.reason === 'route_unavailable' ? 0 : 5 * 60_000),
+    refetchInterval: (q) => (q.state.data?.reason === 'route_unavailable' ? 60_000 : false),
     queryFn: async () => (await getAuditAccess({ throwOnError: true })).data,
   })
 }

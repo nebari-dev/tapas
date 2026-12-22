@@ -23,7 +23,7 @@ The setting only controls the page. Events are written whether it is on or off.
 ## Who can read it
 
 - **Platform admins**, from the browser or with an `admin` API token. They see every application's events when the audit route admits them too, and Tapas's own otherwise.
-- **Auditors**: anyone the [audit route](#read-every-applications-events) admits. On a Nebari deployment that is a member of the Keycloak group `/auditors`. An auditor does not have to be a platform admin. One who is not sees **Admin** in the sidebar with the **Audit** tab alone, and reads every application's events from the browser. An auditor's API token reads nothing here.
+- **Auditors**: anyone the [audit route](#read-every-applications-events) admits. On a Nebari deployment that is a member of the Keycloak group `/auditors`. An auditor does not have to be a platform admin. One who is not sees **Audit** in the sidebar, and reads every application's events from the browser. An auditor's API token reads nothing here.
 
 Everyone else is refused, and so is an app's or a job's token. Without an audit route set, there are no auditors, and the page shows platform admins Tapas's own events.
 
@@ -72,34 +72,39 @@ The list is not complete, and the Action filter below takes any action. Most act
 
 ## Filters
 
+The filters sit in one bar above the events: **Person**, **Action**, **Result** and **When**. The others are under **Add filter**, and each one you add shows in the bar with × to remove it. **Clear all** removes every filter.
+
 Every filter matches exactly. A text filter takes effect when you press Enter or leave the field, not as you type, so `app.create` finds that action and `app` finds none.
 
-- **App:** the application, for example `tapas`.
-- **Action:** for example `app.create`.
 - **Person:** search for a person and pick them, or type a name and press Enter. You can type the name of someone the directory no longer lists, such as a person who has left.
-- **Object kind:** for example `app` or `job`.
-- **Object ID:** the ID of one object.
+- **Action:** for example `app.create`.
 - **Result:** all, allowed or refused.
-- **From** and **To:** calendar days in your own time zone. To includes the whole day you choose. From later than To is refused on the page and nothing is asked of the server.
+- **When:** any time, the last 24 hours, 7 days or 30 days, counted back from when you choose it, or a **Custom range**:
+  - **From** and **To:** calendar days in your own time zone. To includes the whole day you choose. From later than To is refused on the page and nothing is asked of the server.
+- Under **Add filter**:
+  - **App:** the application, for example `tapas`. It suggests the applications already listed. It is offered only when the page lists every application's events.
+  - **Object kind:** for example `app` or `job`.
+  - **Object ID:** the ID of one object.
 
-Changing a filter starts again from the newest events. **Show more** loads older ones while there are any.
+Changing a filter starts again from the newest events. **Show more** loads older ones while there are any. The filters are part of the page's address, so you can bookmark a filtered list or send it to another auditor.
 
-Every application's events are searched a stretch of time at a time, so a page can come back short or empty while older events may still match. Then the page says how far back the search got, such as "Searched back to Nov 10, 2026", and offers **Keep looking**. When it has reached the end, it says no events match.
+Every application's events are searched a stretch of time at a time, so a page can come back short or empty while older events may still match. Then the page keeps looking on its own, up to three more stretches, and says how far back it got, such as "Searched back to Nov 10, 2026". **Stop looking** ends it early. If it still has found nothing, it offers **Keep looking**. When it has reached the end, it says no events match.
 
 ### What the page tells you about the list
 
 Above the events, the page says where they come from, and what is missing:
 
 - **Every application's events, read from the audit log.** The audit route admitted you.
-- **Some of Tapas's events are not in the audit log yet.** Tapas sends its events every few seconds, so its newest can be missing for a short time. The page says how many wait and when the oldest happened. They show once the audit log has them.
-- **The audit log did not take some of Tapas's events.** They wait for an operator, and are not listed until the operator retries them and the audit log takes them. See [When `tapas.audit.export.set_aside` is above 0](#when-tapasauditexportset_aside-is-above-0).
+- **Some of Tapas's events are not listed.** One notice covers two cases:
+  - Some are not in the audit log yet. Tapas sends its events every few seconds, so its newest can be missing for a short time. The notice says how many wait and when the oldest happened. They show once the audit log has them.
+  - The audit log did not take some. They wait for the person who runs the platform, and are not listed until that person retries them and the audit log takes them. See [When `tapas.audit.export.set_aside` is above 0](#when-tapasauditexportset_aside-is-above-0).
 - **Only Tapas's own events.** A platform admin who cannot read every application's events gets Tapas's own, and the reason: the audit log does not admit them as an auditor, they need to sign in again, the audit log did not answer in time, or it cannot be read. For the last two there is **Try again**.
 
 If the audit log fails while you load more, the page keeps the events it has and shows the error. It does not switch to Tapas's own events in the middle of a list. A search that took too long says so, and is told apart from an audit log that cannot be reached.
 
 ### Two versions of one event
 
-An event is identified by its application and its ID. When the audit log holds two entries with the same application and ID but different contents, both are listed, and each is marked **Conflict**. An exact repeat is listed once.
+An event is identified by its application and its ID. When the audit log holds two entries with the same application and ID but different contents, both are listed, and each is marked **Conflict**. Open one to see which of its details differ from the other version: they are named, and highlighted. An exact repeat is listed once.
 
 A conflict can mean that someone sent a changed copy of an event. It can also happen with nobody at fault: Tapas sent an event, the audit log stored it, but the answer was lost on the way back. Tapas sends the event again, and if the person's record changed in between, for example their subject, the second copy names them differently. Compare the two versions before you conclude anything.
 
@@ -236,7 +241,7 @@ An API token never reaches the audit route. An `admin` token reads Tapas's own e
 
 ### Who the Audit tab is for
 
-`GET /api/audit/access` says whether Admin should show someone the **Audit** tab, with the reason. The web UI asks it once when it loads, for someone who is not a platform admin, while the page is on. With `show: true` they get **Admin** in the sidebar with the **Audit** tab alone. For any other reason they get neither, and the page opened by its address says why.
+`GET /api/audit/access` says whether Admin should show someone the **Audit** tab, with the reason. The web UI asks it once when it loads, for someone who is not a platform admin, while the page is on. With `show: true` they get **Audit** in the sidebar. For any other reason they do not, and the page opened by its address says why. When the audit route could not be asked, the web UI asks again every minute, so **Audit** shows once the route is back.
 
 | `reason` | Show the tab | What it means |
 |---|---|---|
