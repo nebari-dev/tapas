@@ -425,3 +425,29 @@ func clusterRBAC(t *testing.T, out string) map[string]any {
 	}
 	return got
 }
+
+// The overlay the editing e2e test applies (deploy/dev/editing.yaml, with
+// appsDomain set to the dev apps host), on the dev values as make up
+// installs them, renders a config Tapas loads: apps on subdomains, editing
+// on.
+func TestDevEditingOverlayIsALoadableConfig(t *testing.T) {
+	t.Parallel()
+	out, err := render(t, "-f", "../../deploy/dev/values.yaml",
+		"--set", "publicHost=javo.localhost:8080", "--set", "config.urls.uiHost=javo.localhost:8080",
+		"--set", "config.urls.appsHost=apps.localhost:8080", "--set", "config.auth.oidc=null", "--set", "gateway.oidcClientSecret=",
+		"-f", "../../deploy/dev/editing.yaml", "--set", "config.urls.appsDomain=apps.localhost:8080")
+	if err != nil {
+		t.Fatalf("render: %v\n%s", err, out)
+	}
+	path := filepath.Join(t.TempDir(), "config.yaml")
+	if err := os.WriteFile(path, []byte(platformConfigMap(t, out).Data["config.yaml"]), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	p, err := config.Load(path)
+	if err != nil {
+		t.Fatalf("config.Load: %v", err)
+	}
+	if p.URLs.Mode != "subdomain" || p.URLs.AppsDomain != "apps.localhost:8080" || !p.Source.Editing.Enabled {
+		t.Fatalf("urls %+v, collaboration %+v", p.URLs, p.Source.Editing)
+	}
+}

@@ -110,7 +110,7 @@ const BY_CONNECTOR: [catalogId: string, entries: Entry[]][] = [
       {
         label: 'Catch me up on Slack',
         icon: MessagesSquare,
-        prompt: 'Summarize the last day in the Slack channels I name: decisions, open questions, and anything addressed to me.',
+        prompt: 'Summarize what I missed on Slack today.',
       },
     ],
   ],

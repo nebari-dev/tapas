@@ -132,6 +132,15 @@ export type AccessLevel = {
     value: 'Restricted' | 'SignedIn' | 'Public';
 };
 
+export type AccessView = {
+    calls: Array<CallView> | null;
+    /**
+     * Calls Tapas made up for the rules, for the person reading
+     */
+    examples: Array<ExampleView> | null;
+    rules: Array<RuleView> | null;
+};
+
 export type AddedBy = {
     /**
      * Short name of the app whose own token added it
@@ -363,13 +372,51 @@ export type ApiAccessInputBody = {
     apiAccess: 'None' | 'Read' | 'ReadWrite';
 };
 
+export type AppDraftView = {
+    author: Owner;
+    conflicts: Array<string> | null;
+    /**
+     * The draft's latest commit
+     */
+    head: string;
+    name: string;
+    number: number;
+    preview?: ChangePreview;
+    title: string;
+    updatedAt: string;
+};
+
 export type AppLogs = {
     lines: Array<LogLine> | null;
     restarts: number;
 };
 
+export type AppVersionView = {
+    at: string;
+    /**
+     * Whose draft it was, for a published draft
+     */
+    author?: Owner;
+    /**
+     * Who made this version live
+     */
+    by: Owner;
+    commit: string;
+    current: boolean;
+    draft?: string;
+    id: string;
+    kind: 'import' | 'publish' | 'restore';
+    restoredFrom?: string;
+    title: string;
+};
+
 export type AskInputBody = {
     question: string;
+};
+
+export type Asked = {
+    name: string;
+    value: string;
 };
 
 export type AuditEvent = {
@@ -622,6 +669,25 @@ export type CalendarSpan = {
     start: string;
 };
 
+export type CallView = {
+    /**
+     * The connector's short name
+     */
+    connector: string;
+    /**
+     * Its name, when this install has it
+     */
+    connectorName?: string;
+    /**
+     * read or write, as the admin set it; empty when this install has no such connector
+     */
+    mode?: string;
+    /**
+     * <connector>__<tool>
+     */
+    tool: string;
+};
+
 export type CatalogEntry = {
     /**
      * The vendor's documentation of its MCP server
@@ -658,6 +724,19 @@ export type Change = {
     field: string;
     from: string;
     to: string;
+};
+
+export type ChangePreview = {
+    name: string;
+    owner: string;
+    url: string;
+};
+
+export type Changes = {
+    accessAdded: AccessView;
+    accessRemoved: AccessView;
+    files: Array<FileChange> | null;
+    inputsAdded: Array<WorkflowInput> | null;
 };
 
 export type ChatAppState = {
@@ -780,6 +859,12 @@ export type ClusterRow = {
     value: number;
 };
 
+export type CodeRepository = {
+    file: string;
+    live: string;
+    path: string;
+};
+
 export type CommandInputBody = {
     text: string;
 };
@@ -851,7 +936,7 @@ export type ConnectorInput = {
      */
     slug?: string;
     /**
-     * Tool name to read, write or off; a tool not listed is a write
+     * Tool name to read, write or off; a tool not listed is a read for an agent when its server says it only reads, and a write otherwise
      */
     toolModes?: {
         [key: string]: string;
@@ -968,6 +1053,15 @@ export type CreatedToken = {
      * The token. It is not stored and cannot be shown again.
      */
     token: string;
+};
+
+export type CredentialWarning = {
+    /**
+     * What it looks like, such as password= or GitHub token (ghp_...); never the value
+     */
+    kind: string;
+    line: number;
+    path: string;
 };
 
 export type CustomAllowance = {
@@ -1137,9 +1231,37 @@ export type DraftView = {
     setBy: Array<string> | null;
 };
 
+export type DraftsOutputBody = {
+    items: Array<AppDraftView> | null;
+    repository: CodeRepository;
+};
+
 export type Dropped = {
     actions: number;
     refs: number;
+};
+
+export type EditorsInputBody = {
+    /**
+     * Let every editor publish a draft to the live app
+     */
+    editorsCanPublish: boolean;
+    /**
+     * Identity names of the editors: the whole list
+     */
+    users: Array<string> | null;
+};
+
+export type EditorsView = {
+    canAdd: boolean;
+    canManage: boolean;
+    canPublish: boolean;
+    editors: Array<Person> | null;
+    editorsCanPublish: boolean;
+    enabled: boolean;
+    noHome: string;
+    publishRisk: string;
+    refusal?: string;
 };
 
 export type Endpoints = {
@@ -1278,6 +1400,14 @@ export type Evidence = {
     ref: string;
 };
 
+export type ExampleView = {
+    arguments: unknown;
+    calls: number;
+    expect: 'allowed' | 'denied';
+    title: string;
+    tool: string;
+};
+
 export type ExplainInputBody = {
     /**
      * Return what would be sent, without sending it
@@ -1318,6 +1448,11 @@ export type FieldProblem = {
     message: string;
 };
 
+export type FileChange = {
+    change: 'added' | 'removed' | 'changed';
+    path: string;
+};
+
 export type FileEntry = {
     kind: 'file' | 'folder';
     modified: string;
@@ -1332,6 +1467,19 @@ export type FileListing = {
     path: string;
     stale: boolean;
     truncated: boolean;
+};
+
+export type FileView = {
+    /**
+     * sha256:<hex> of the content
+     */
+    digest: string;
+    path: string;
+    size: number;
+    /**
+     * The content, for a UTF-8 text file of at most 64 KiB
+     */
+    text?: string;
 };
 
 export type FolderGrant = {
@@ -1394,6 +1542,78 @@ export type FollowUp = {
     title: string;
 };
 
+export type Frame = {
+    /**
+     * The Frame as Markdown, with what it inherits, as an agent reads it; empty for any state but ok
+     */
+    markdown: string;
+    /**
+     * Why, for any state but ok
+     */
+    message?: string;
+    /**
+     * The Frame's name
+     */
+    name: string;
+    /**
+     * ok: the answer holds what Frames gave. off: Frames is not set up here. not_connected: sign in to Tapas again. denied: the connector policy does not let Knowledge read Frames
+     */
+    state: 'ok' | 'off' | 'not_connected' | 'denied';
+};
+
+export type FrameParent = {
+    /**
+     * The parent's name, the part of ref after the last slash
+     */
+    name: string;
+    /**
+     * The parent as Frames names it: org/name
+     */
+    ref: string;
+    /**
+     * The parent's version the Frame pins
+     */
+    version: string;
+};
+
+export type FrameSummary = {
+    /**
+     * Its one-line summary
+     */
+    description: string;
+    /**
+     * The Frame's name, which GET /api/frames/{name} reads
+     */
+    name: string;
+    /**
+     * With parents=true, the Frames it inherits from, in order; left out when it inherits from none, and always without parents=true
+     */
+    parents?: Array<FrameParent> | null;
+    /**
+     * Its latest version
+     */
+    version: string;
+};
+
+export type FramesList = {
+    /**
+     * The Frames the person may read, in Frames' order; empty for any state but ok
+     */
+    frames: Array<FrameSummary> | null;
+    /**
+     * With parents=true: some Frames' parents could not be read, so the hierarchy may miss links
+     */
+    incomplete?: boolean;
+    /**
+     * Why, for any state but ok
+     */
+    message?: string;
+    /**
+     * ok: the answer holds what Frames gave. off: Frames is not set up here. not_connected: sign in to Tapas again. denied: the connector policy does not let Knowledge read Frames
+     */
+    state: 'ok' | 'off' | 'not_connected' | 'denied';
+};
+
 export type Group = {
     label: string;
     value: string;
@@ -1419,6 +1639,88 @@ export type HomeBackupItem = {
     owner: string;
     person: string;
     status: BackupStatus;
+};
+
+export type HomeBlock = {
+    /**
+     * How many rows the block spans
+     */
+    h: number;
+    /**
+     * Names the block within the layout
+     */
+    id: string;
+    /**
+     * The block's own settings, at most 16 KiB as JSON
+     */
+    settings?: {
+        [key: string]: unknown;
+    };
+    /**
+     * What the block shows, such as hero, today, updates, recent-apps or app
+     */
+    type: string;
+    /**
+     * How many of the 12 columns the block spans
+     */
+    w: number;
+    /**
+     * The column the block starts at, from 0
+     */
+    x: number;
+    /**
+     * The row the block starts at, from 0
+     */
+    y: number;
+};
+
+export type HomeLayout = {
+    /**
+     * The pages, at least one and at most 8
+     */
+    pages: Array<HomePage>;
+    /**
+     * The layout's version: 1
+     */
+    version: number;
+};
+
+export type HomePage = {
+    /**
+     * The page's blocks, at most 24
+     */
+    blocks: Array<HomeBlock>;
+    /**
+     * Names the page within the layout
+     */
+    id: string;
+    /**
+     * What the person calls the page
+     */
+    name: string;
+};
+
+export type HomeView = {
+    /**
+     * Whether the person saved a layout; false for the standard one
+     */
+    custom: boolean;
+    /**
+     * Whether an app block shows its app in a frame: only where every app has an address of its own (subdomain mode)
+     */
+    embedApps: boolean;
+    /**
+     * The saved layout; absent for the standard one, which the web UI holds
+     */
+    layout?: HomeLayout;
+    /**
+     * Counts the person's saves, from 1; 0 for the standard layout
+     */
+    rev: number;
+    /**
+     * When the layout was saved; absent for the standard one
+     */
+    updatedAt?: string;
 };
 
 export type IdleStopInputBody = {
@@ -1463,6 +1765,47 @@ export type Info = {
      * The release tag the server was built from (v0.2.22), or dev for a build that is not a release
      */
     version: string;
+};
+
+export type InstallInputBody = {
+    /**
+     * The digest of the version you reviewed; a version with another is refused (409)
+     */
+    digest?: string;
+    /**
+     * Your copy's name; default the workflow's
+     */
+    displayName?: string;
+    /**
+     * Values of the workflow's inputs, by name; one left out keeps the workflow's default, and one without a default must be given
+     */
+    inputs?: {
+        [key: string]: string;
+    };
+    /**
+     * When your copy runs, your choice (the publisher's is a suggestion); null or absent runs it only when you ask. It starts paused.
+     */
+    schedule?: ScheduleBody;
+    /**
+     * The template your copy runs on; default one you may use that runs workflows
+     */
+    template?: string;
+    /**
+     * The version to install; default the newest
+     */
+    version?: number;
+};
+
+export type Installed = {
+    job: JobDetail;
+};
+
+export type InstalledView = {
+    version: number;
+    /**
+     * The workflow's id
+     */
+    workflow: string;
 };
 
 export type Item = {
@@ -1564,6 +1907,10 @@ export type JobDetail = {
     engine: string;
     env: Array<EnvVar> | null;
     environment?: EnvironmentView;
+    /**
+     * The shared workflow version this job is an installed copy of; absent for a job its owner made
+     */
+    installed?: InstalledView;
     kernel?: string;
     lastRun?: RunView;
     name: string;
@@ -1675,6 +2022,29 @@ export type JobRunBody = {
     cellTimeout?: string;
     retries?: number;
     timeout?: string;
+};
+
+export type JobRuns = {
+    /**
+     * The job's short name
+     */
+    job: string;
+    /**
+     * true when the range holds more times than scheduled lists
+     */
+    moreScheduled: boolean;
+    /**
+     * The runs whose time (scheduled, else started, else requested) is in the range, newest first
+     */
+    runs: Array<RunView> | null;
+    /**
+     * Set when older runs were pruned and the range starts before the oldest kept: the time of that run. Runs before it are not listed
+     */
+    runsFrom?: string;
+    /**
+     * Times its schedule runs it after now and in the range, RFC 3339 UTC, in order; none while paused
+     */
+    scheduled: Array<string> | null;
 };
 
 export type JobScheduleBody = {
@@ -1802,6 +2172,10 @@ export type ListOutputBody1 = {
     items: Array<ChatConversation> | null;
 };
 
+export type ListWorkflowsResponse = {
+    items: Array<WorkflowView> | null;
+};
+
 export type LockPlace = {
     means?: string;
     mode?: 'read' | 'write';
@@ -1853,6 +2227,23 @@ export type ModelAccessInputBody = {
      * Let the app call the model endpoint with its own token, as you. Anyone the app is shared with can make it spend as you.
      */
     modelAccess: boolean;
+};
+
+export type MoveInputBody = {
+    /**
+     * The digest of the version you reviewed; a version with another is refused (409)
+     */
+    digest?: string;
+    /**
+     * Values for the version's inputs, by name, such as the ones it adds; one left out keeps your value, else the version's default
+     */
+    inputs?: {
+        [key: string]: string;
+    };
+    /**
+     * The version to run from now on, newer or older
+     */
+    version: number;
 };
 
 export type MyConnector = {
@@ -2014,6 +2405,10 @@ export type Plan = {
      */
     approveURL?: string;
     createdAt: string;
+    /**
+     * When it was approved, turned down or failed; absent while it waits
+     */
+    decidedAt?: string;
     error?: string;
     id: string;
     message?: string;
@@ -2227,6 +2622,86 @@ export type PollDeviceLoginRequest = {
     deviceCode: string;
 };
 
+export type Preview = {
+    /**
+     * For a job: a coding agent made it or last changed what it runs, so publishing it needs reviewed
+     */
+    agentMade?: boolean;
+    /**
+     * SKILL.md's description
+     */
+    description: string;
+    files: Array<PreviewFile> | null;
+    /**
+     * The folder read, relative to your home; publish a job with it
+     */
+    folder: string;
+    /**
+     * For a job: its version as read; publish sends it as reviewed for a job a coding agent made
+     */
+    jobVersion?: number;
+    /**
+     * Your workflow of this name's newest version; 0 when this publish would be its first
+     */
+    latest: number;
+    /**
+     * Paths of the folder that would not go out: what .gitignore and [tool.nebi.bundle] leave out, and .git and .pixi (shown as <name>/)
+     */
+    left: Array<string> | null;
+    /**
+     * SKILL.md's name: the workflow it publishes to
+     */
+    name: string;
+    /**
+     * Names exactly these files: publish with it to send them and nothing else
+     */
+    plan: string;
+    /**
+     * For a command job: the script its command runs, found in your home
+     */
+    script?: string;
+    /**
+     * Your secret values in the files Tapas writes from the job: publishing is refused until they move into secrets the job reads
+     */
+    secrets?: Array<SecretFound> | null;
+    /**
+     * Some of your secret values could not be looked for yet
+     */
+    secretsUnchecked?: boolean;
+    /**
+     * The content tag the version would get
+     */
+    tag: string;
+    /**
+     * Words of those files that look like credentials; they do not stop the publish
+     */
+    warnings?: Array<CredentialWarning> | null;
+};
+
+export type PreviewFile = {
+    /**
+     * sha256:<hex> of the content as it would go out (a notebook without its outputs)
+     */
+    digest: string;
+    /**
+     * Written into the published copy from the job: a workflow file the folder lacks (workflow.yaml, SKILL.md, pixi.toml, pixi.lock), or its pixi.toml with a task for the job's command added. Your home is never written.
+     */
+    generated?: boolean;
+    path: string;
+    size: number;
+    /**
+     * A generated file's content, but pixi.lock's, to read before publishing
+     */
+    text?: string;
+};
+
+export type PreviewFolderInputBody = {
+    /**
+     * The workflow folder, relative to your home
+     */
+    folder: string;
+};
+
 export type PreviewInputBody = {
     cron: string;
     timeZone: string;
@@ -2370,6 +2845,73 @@ export type ProviderModelsOutputBody = {
     models: Array<ProviderModel> | null;
 };
 
+export type PublishBody = {
+    /**
+     * What this version changes
+     */
+    changes?: string;
+    /**
+     * What the workflow does, shown in the list of shared workflows; default SKILL.md's description
+     */
+    description?: string;
+    /**
+     * For a job: the folder to publish, relative to your home; default the one holding the job's file, or the script a command job runs (publish-preview's folder)
+     */
+    folder?: string;
+    /**
+     * The plan of the preview you reviewed (publish-preview): only exactly those files go out, else 409
+     */
+    plan?: string;
+    /**
+     * For a job a coding agent made or last changed (publish-preview's agentMade): the preview's jobVersion, saying you checked what the job runs, sent with the preview's plan. Once the version is published, the agent's mark comes off the job, as saving it yourself would, audited as job.review; without both the publish is refused (422), and a job changed since is 409. Ignored for any other job.
+     */
+    reviewed?: number;
+    /**
+     * The tag of the preview you reviewed: a folder whose files now make another tag is refused (409)
+     */
+    tag?: string;
+};
+
+export type PublishFolderInputBody = {
+    /**
+     * What this version changes
+     */
+    changes?: string;
+    /**
+     * What the workflow does, shown in the list of shared workflows; default SKILL.md's description
+     */
+    description?: string;
+    /**
+     * The workflow folder, relative to your home
+     */
+    folder: string;
+    /**
+     * The plan of the preview you reviewed (publish-preview): only exactly those files go out, else 409
+     */
+    plan?: string;
+    /**
+     * The tag of the preview you reviewed: a folder whose files now make another tag is refused (409)
+     */
+    tag?: string;
+};
+
+export type PublishInputBody = {
+    /**
+     * The draft's latest commit you looked at (its head): only that is published
+     */
+    head: string;
+};
+
+export type PublishView = {
+    state: 'published' | 'awaiting-approval';
+    version?: AppVersionView;
+};
+
+export type Published = {
+    version: VersionView;
+    workflow: WorkflowView;
+};
+
 export type PutLimitDefaultInputBody = {
     /**
      * A decimal amount in US dollars, such as "10" or "10.50", or null for an entry that says no limit
@@ -2439,6 +2981,14 @@ export type Requester = {
      */
     job?: boolean;
     /**
+     * Identity name of the person who asked, when not the owner
+     */
+    person?: string;
+    /**
+     * Display name of the person who asked, when not the owner
+     */
+    personName?: string;
+    /**
      * Name of the API token that proposed the plan
      */
     token?: string;
@@ -2487,6 +3037,96 @@ export type Row = {
     provenance?: string;
 };
 
+export type RuleView = {
+    description?: string;
+    /**
+     * The publisher's parameters, as data
+     */
+    params: unknown;
+    /**
+     * Why Tapas cannot word or check this rule on this install
+     */
+    problem?: string;
+    template: string;
+    /**
+     * Tapas's words for the rule; empty when it cannot be worded here (see problem)
+     */
+    title?: string;
+    /**
+     * The call it guards
+     */
+    tool: string;
+};
+
+export type RunActivity = {
+    /**
+     * Pass it back as cursor to get only the steps that came since
+     */
+    cursor: string;
+    /**
+     * The run has ended: nothing more will happen
+     */
+    done: boolean;
+    /**
+     * Steps replace every step the client has, rather than following them
+     */
+    reset: boolean;
+    run: RunView;
+    /**
+     * Oldest first: every step when reset is true, else the ones after those the cursor names
+     */
+    steps: Array<RunStep> | null;
+    /**
+     * While the run goes: what it waits on now, in plain words
+     */
+    waitingOn?: string;
+};
+
+export type RunAgent = {
+    /**
+     * Each pi session saved in the run folder's agent folder, in the order of their files, as the chat shows a conversation; empty for a run with none
+     */
+    messages: Array<RunMessage> | null;
+};
+
+export type RunCallView = {
+    /**
+     * False for a call Tapas refused
+     */
+    allowed: boolean;
+    /**
+     * A short summary of the call's arguments: only those that say what it is about (recipient, subject, repository, search), never a body, a file or a credential; untrusted plain text
+     */
+    asked: Array<Asked> | null;
+    /**
+     * The connector's name on this install: the part of tool before __
+     */
+    connector: string;
+    /**
+     * How the call ended, as its audit row says: ok, tool_error, upstream_error, timeout, or a denied_ outcome
+     */
+    outcome: string;
+    /**
+     * Why the call was allowed (the job's rules that guard the tool, as worded when approved) or refused (the words it was answered with); plain text
+     */
+    rule: string;
+    /**
+     * The call's full name, <connector>__<tool>, as the run called it
+     */
+    tool: string;
+};
+
+export type RunMessage = {
+    id: string;
+    /**
+     * The AI SDK's message parts: text, reasoning, step-start and dynamic-tool, as the chat's history has them; untrusted text
+     */
+    parts: Array<{
+        [key: string]: unknown;
+    }> | null;
+    role: 'user' | 'assistant';
+};
+
 export type RunNowInputBody = {
     /**
      * Values for this run, by parameter name
@@ -2512,6 +3152,39 @@ export type RunRequestOutputBody = {
     job: string;
     owner: string;
     runId: string;
+};
+
+export type RunStep = {
+    at: string;
+    call?: RunCallView;
+    /**
+     * The platform's or the run's own words for it: untrusted plain text, never markup
+     */
+    detail?: string;
+    /**
+     * Names the step the same way on every read
+     */
+    id: string;
+    /**
+     * stage: a step of the run's own; call: a connector call it made (see call)
+     */
+    kind: 'stage' | 'call';
+    /**
+     * Something went wrong here, even if the run went on
+     */
+    problem?: boolean;
+    /**
+     * What the run was doing
+     */
+    stage: 'queued' | 'waiting' | 'starting' | 'pulling' | 'installing' | 'running' | 'finished' | 'failed' | 'stopped';
+    /**
+     * What happened, in plain words
+     */
+    text: string;
+    /**
+     * When the step ended; absent for a moment, or a step still going
+     */
+    until?: string;
 };
 
 export type RunView = {
@@ -2541,6 +3214,13 @@ export type RunView = {
     startTime?: string;
     title?: string;
     trigger: 'schedule' | 'manual';
+};
+
+export type RunsRangeOutputBody = {
+    /**
+     * Each of your jobs, newest first
+     */
+    items: Array<JobRuns> | null;
 };
 
 export type SavedConnector = {
@@ -2583,6 +3263,11 @@ export type SavedFile = {
     size: number;
 };
 
+export type ScheduleBody = {
+    cron: string;
+    timeZone: string;
+};
+
 export type ScheduleView = {
     concurrency: 'Allow' | 'Forbid' | 'Replace';
     cron: string;
@@ -2612,6 +3297,17 @@ export type SecretCreateInputBody = {
      * Write-only: stored encrypted and never shown again
      */
     value: string;
+};
+
+export type SecretFound = {
+    /**
+     * The file Tapas writes from the job that holds it
+     */
+    path: string;
+    /**
+     * The name of your secret whose value it holds; the value is never shown
+     */
+    secret: string;
 };
 
 export type SecretJobView = {
@@ -2819,6 +3515,7 @@ export type SourceView = {
      */
     commit: string;
     hasToken: boolean;
+    managed: boolean;
     path: string;
     previewsAvailable: boolean;
     ref: string;
@@ -2826,6 +3523,13 @@ export type SourceView = {
     url: string;
     webURL: string;
     webhookConfigured: boolean;
+};
+
+export type SpecView = {
+    access: AccessView;
+    inputs: Array<WorkflowInput> | null;
+    task: string;
+    triggers: Array<WorkflowTrigger> | null;
 };
 
 export type StartDeviceLoginRequest = {
@@ -3129,6 +3833,60 @@ export type UsageRow = {
     runningNow: number;
 };
 
+export type VersionDetail = {
+    /**
+     * What changed since the version before, in the publisher's words
+     */
+    changes: string;
+    /**
+     * The manifest digest every install pulls by
+     */
+    digest: string;
+    files: Array<FileView> | null;
+    publishedAt: string;
+    /**
+     * repository@digest
+     */
+    ref: string;
+    /**
+     * The OCI repository of the bundle
+     */
+    repository: string;
+    /**
+     * SKILL.md as published
+     */
+    skill: string;
+    tag: string;
+    version: number;
+    workflow: SpecView;
+};
+
+export type VersionView = {
+    /**
+     * What changed since the version before, in the publisher's words
+     */
+    changes: string;
+    /**
+     * The manifest digest every install pulls by
+     */
+    digest: string;
+    publishedAt: string;
+    /**
+     * repository@digest
+     */
+    ref: string;
+    /**
+     * The OCI repository of the bundle
+     */
+    repository: string;
+    tag: string;
+    version: number;
+};
+
+export type VersionsOutputBody = {
+    items: Array<AppVersionView> | null;
+};
+
 export type WebhookBody = {
     id: string;
     /**
@@ -3147,6 +3905,62 @@ export type WebhookOutputBody = {
      * Where the code host delivers
      */
     url: string;
+};
+
+export type WorkflowDetail = {
+    /**
+     * SKILL.md's description
+     */
+    description: string;
+    id: string;
+    /**
+     * The newest version
+     */
+    latest: number;
+    /**
+     * SKILL.md's name, unique per publisher
+     */
+    name: string;
+    /**
+     * Identity name of the person who published it
+     */
+    publisher: string;
+    updatedAt: string;
+    versions: Array<VersionView> | null;
+};
+
+export type WorkflowInput = {
+    default?: string;
+    description?: string;
+    name: string;
+    type: string;
+};
+
+export type WorkflowTrigger = {
+    cron?: string;
+    kind: string;
+    timeZone?: string;
+};
+
+export type WorkflowView = {
+    /**
+     * SKILL.md's description
+     */
+    description: string;
+    id: string;
+    /**
+     * The newest version
+     */
+    latest: number;
+    /**
+     * SKILL.md's name, unique per publisher
+     */
+    name: string;
+    /**
+     * Identity name of the person who published it
+     */
+    publisher: string;
+    updatedAt: string;
 };
 
 export type Workspace = {
@@ -3294,6 +4108,10 @@ export type EnvVarWritable = {
     value?: string;
 };
 
+export type InstalledWritable = {
+    job: JobDetailWritable;
+};
+
 export type JobBodyWritable = {
     /**
      * Command line, for engine command only: split into words like a shell but run without one, with {{.Home}} filled in; it runs in the home folder and gets each parameter as environment variable JAVO_PARAM_<NAME>
@@ -3353,6 +4171,10 @@ export type JobDetailWritable = {
     engine: string;
     env: Array<EnvVarWritable> | null;
     environment?: EnvironmentView;
+    /**
+     * The shared workflow version this job is an installed copy of; absent for a job its owner made
+     */
+    installed?: InstalledView;
     kernel?: string;
     lastRun?: RunView;
     name: string;
@@ -7406,6 +8228,209 @@ export type FinishFollowUpResponses = {
 
 export type FinishFollowUpResponse = FinishFollowUpResponses[keyof FinishFollowUpResponses];
 
+export type ListFramesData = {
+    body?: never;
+    path?: never;
+    query?: {
+        /**
+         * Also read what each Frame inherits from: one get_frame call per Frame, at most 100
+         */
+        parents?: boolean;
+    };
+    url: '/api/frames';
+};
+
+export type ListFramesErrors = {
+    /**
+     * Unauthorized
+     */
+    401: ErrorModel;
+    /**
+     * Forbidden
+     */
+    403: ErrorModel;
+    /**
+     * Unprocessable Entity
+     */
+    422: ErrorModel;
+    /**
+     * Internal Server Error
+     */
+    500: ErrorModel;
+    /**
+     * Bad Gateway
+     */
+    502: ErrorModel;
+};
+
+export type ListFramesError = ListFramesErrors[keyof ListFramesErrors];
+
+export type ListFramesResponses = {
+    /**
+     * OK
+     */
+    200: FramesList;
+};
+
+export type ListFramesResponse = ListFramesResponses[keyof ListFramesResponses];
+
+export type GetFrameData = {
+    body?: never;
+    path: {
+        /**
+         * The Frame's name: lowercase letters, digits and dashes
+         */
+        name: string;
+    };
+    query?: never;
+    url: '/api/frames/{name}';
+};
+
+export type GetFrameErrors = {
+    /**
+     * Unauthorized
+     */
+    401: ErrorModel;
+    /**
+     * Forbidden
+     */
+    403: ErrorModel;
+    /**
+     * Not Found
+     */
+    404: ErrorModel;
+    /**
+     * Unprocessable Entity
+     */
+    422: ErrorModel;
+    /**
+     * Internal Server Error
+     */
+    500: ErrorModel;
+    /**
+     * Bad Gateway
+     */
+    502: ErrorModel;
+};
+
+export type GetFrameError = GetFrameErrors[keyof GetFrameErrors];
+
+export type GetFrameResponses = {
+    /**
+     * OK
+     */
+    200: Frame;
+};
+
+export type GetFrameResponse = GetFrameResponses[keyof GetFrameResponses];
+
+export type ResetHomeData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/home';
+};
+
+export type ResetHomeErrors = {
+    /**
+     * Unauthorized
+     */
+    401: ErrorModel;
+    /**
+     * Forbidden
+     */
+    403: ErrorModel;
+    /**
+     * Internal Server Error
+     */
+    500: ErrorModel;
+};
+
+export type ResetHomeError = ResetHomeErrors[keyof ResetHomeErrors];
+
+export type ResetHomeResponses = {
+    /**
+     * No Content
+     */
+    204: void;
+};
+
+export type ResetHomeResponse = ResetHomeResponses[keyof ResetHomeResponses];
+
+export type GetHomeData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/home';
+};
+
+export type GetHomeErrors = {
+    /**
+     * Unauthorized
+     */
+    401: ErrorModel;
+    /**
+     * Forbidden
+     */
+    403: ErrorModel;
+    /**
+     * Internal Server Error
+     */
+    500: ErrorModel;
+};
+
+export type GetHomeError = GetHomeErrors[keyof GetHomeErrors];
+
+export type GetHomeResponses = {
+    /**
+     * OK
+     */
+    200: HomeView;
+};
+
+export type GetHomeResponse = GetHomeResponses[keyof GetHomeResponses];
+
+export type SetHomeData = {
+    body: HomeLayout;
+    path?: never;
+    query?: never;
+    url: '/api/home';
+};
+
+export type SetHomeErrors = {
+    /**
+     * Unauthorized
+     */
+    401: ErrorModel;
+    /**
+     * Forbidden
+     */
+    403: ErrorModel;
+    /**
+     * Request Entity Too Large
+     */
+    413: ErrorModel;
+    /**
+     * Unprocessable Entity
+     */
+    422: ErrorModel;
+    /**
+     * Internal Server Error
+     */
+    500: ErrorModel;
+};
+
+export type SetHomeError = SetHomeErrors[keyof SetHomeErrors];
+
+export type SetHomeResponses = {
+    /**
+     * OK
+     */
+    200: HomeView;
+};
+
+export type SetHomeResponse = SetHomeResponses[keyof SetHomeResponses];
+
 export type GetIdleStopPolicyData = {
     body?: never;
     path?: never;
@@ -7463,6 +8488,48 @@ export type ServerInfoResponses = {
 };
 
 export type ServerInfoResponse = ServerInfoResponses[keyof ServerInfoResponses];
+
+export type ListJobRunsData = {
+    body?: never;
+    path?: never;
+    query: {
+        /**
+         * Start of the range, RFC 3339
+         */
+        from: string;
+        /**
+         * End of the range, RFC 3339; after from, and at most 7 days after it
+         */
+        to: string;
+    };
+    url: '/api/job-runs';
+};
+
+export type ListJobRunsErrors = {
+    /**
+     * Unauthorized
+     */
+    401: ErrorModel;
+    /**
+     * Unprocessable Entity
+     */
+    422: ErrorModel;
+    /**
+     * Internal Server Error
+     */
+    500: ErrorModel;
+};
+
+export type ListJobRunsError = ListJobRunsErrors[keyof ListJobRunsErrors];
+
+export type ListJobRunsResponses = {
+    /**
+     * OK
+     */
+    200: RunsRangeOutputBody;
+};
+
+export type ListJobRunsResponse = ListJobRunsResponses[keyof ListJobRunsResponses];
 
 export type StartJobSampleData = {
     body?: never;
@@ -7869,6 +8936,113 @@ export type PauseJobResponses = {
 
 export type PauseJobResponse = PauseJobResponses[keyof PauseJobResponses];
 
+export type PublishJobData = {
+    body: PublishBody;
+    path: {
+        name: string;
+    };
+    query?: never;
+    url: '/api/jobs/{name}/publish';
+};
+
+export type PublishJobErrors = {
+    /**
+     * Unauthorized
+     */
+    401: ErrorModel;
+    /**
+     * Forbidden
+     */
+    403: ErrorModel;
+    /**
+     * Not Found
+     */
+    404: ErrorModel;
+    /**
+     * Conflict
+     */
+    409: ErrorModel;
+    /**
+     * Unprocessable Entity
+     */
+    422: ErrorModel;
+    /**
+     * Internal Server Error
+     */
+    500: ErrorModel;
+    /**
+     * Bad Gateway
+     */
+    502: ErrorModel;
+    /**
+     * Service Unavailable
+     */
+    503: ErrorModel;
+};
+
+export type PublishJobError = PublishJobErrors[keyof PublishJobErrors];
+
+export type PublishJobResponses = {
+    /**
+     * Created
+     */
+    201: Published;
+};
+
+export type PublishJobResponse = PublishJobResponses[keyof PublishJobResponses];
+
+export type PreviewJobPublishData = {
+    body?: never;
+    path: {
+        name: string;
+    };
+    query?: {
+        /**
+         * A folder of your home to publish instead of the job's own (the one holding its file, or the script a command job runs)
+         */
+        folder?: string;
+    };
+    url: '/api/jobs/{name}/publish-preview';
+};
+
+export type PreviewJobPublishErrors = {
+    /**
+     * Unauthorized
+     */
+    401: ErrorModel;
+    /**
+     * Forbidden
+     */
+    403: ErrorModel;
+    /**
+     * Not Found
+     */
+    404: ErrorModel;
+    /**
+     * Unprocessable Entity
+     */
+    422: ErrorModel;
+    /**
+     * Internal Server Error
+     */
+    500: ErrorModel;
+    /**
+     * Service Unavailable
+     */
+    503: ErrorModel;
+};
+
+export type PreviewJobPublishError = PreviewJobPublishErrors[keyof PreviewJobPublishErrors];
+
+export type PreviewJobPublishResponses = {
+    /**
+     * OK
+     */
+    200: Preview;
+};
+
+export type PreviewJobPublishResponse = PreviewJobPublishResponses[keyof PreviewJobPublishResponses];
+
 export type ResumeJobData = {
     body?: never;
     path: {
@@ -7964,6 +9138,100 @@ export type RunJobResponses = {
 };
 
 export type RunJobResponse = RunJobResponses[keyof RunJobResponses];
+
+export type GetJobRunActivityData = {
+    body?: never;
+    path: {
+        name: string;
+        run: string;
+    };
+    query?: {
+        /**
+         * Identity name of the job's owner; default the caller
+         */
+        owner?: string;
+        /**
+         * The cursor of the last read; empty for every step
+         */
+        cursor?: string;
+    };
+    url: '/api/jobs/{name}/runs/{run}/activity';
+};
+
+export type GetJobRunActivityErrors = {
+    /**
+     * Unauthorized
+     */
+    401: ErrorModel;
+    /**
+     * Not Found
+     */
+    404: ErrorModel;
+    /**
+     * Unprocessable Entity
+     */
+    422: ErrorModel;
+    /**
+     * Internal Server Error
+     */
+    500: ErrorModel;
+};
+
+export type GetJobRunActivityError = GetJobRunActivityErrors[keyof GetJobRunActivityErrors];
+
+export type GetJobRunActivityResponses = {
+    /**
+     * OK
+     */
+    200: RunActivity;
+};
+
+export type GetJobRunActivityResponse = GetJobRunActivityResponses[keyof GetJobRunActivityResponses];
+
+export type GetJobRunAgentData = {
+    body?: never;
+    path: {
+        name: string;
+        run: string;
+    };
+    query?: {
+        /**
+         * Identity name of the job's owner; default the caller
+         */
+        owner?: string;
+    };
+    url: '/api/jobs/{name}/runs/{run}/agent';
+};
+
+export type GetJobRunAgentErrors = {
+    /**
+     * Unauthorized
+     */
+    401: ErrorModel;
+    /**
+     * Not Found
+     */
+    404: ErrorModel;
+    /**
+     * Unprocessable Entity
+     */
+    422: ErrorModel;
+    /**
+     * Internal Server Error
+     */
+    500: ErrorModel;
+};
+
+export type GetJobRunAgentError = GetJobRunAgentErrors[keyof GetJobRunAgentErrors];
+
+export type GetJobRunAgentResponses = {
+    /**
+     * OK
+     */
+    200: RunAgent;
+};
+
+export type GetJobRunAgentResponse = GetJobRunAgentResponses[keyof GetJobRunAgentResponses];
 
 export type CancelJobRunData = {
     body?: never;
@@ -8115,6 +9383,61 @@ export type SetJobSizeResponses = {
 
 export type SetJobSizeResponse = SetJobSizeResponses[keyof SetJobSizeResponses];
 
+export type SetJobWorkflowVersionData = {
+    body: MoveInputBody;
+    path: {
+        name: string;
+    };
+    query?: never;
+    url: '/api/jobs/{name}/workflow-version';
+};
+
+export type SetJobWorkflowVersionErrors = {
+    /**
+     * Unauthorized
+     */
+    401: ErrorModel;
+    /**
+     * Forbidden
+     */
+    403: ErrorModel;
+    /**
+     * Not Found
+     */
+    404: ErrorModel;
+    /**
+     * Conflict
+     */
+    409: ErrorModel;
+    /**
+     * Unprocessable Entity
+     */
+    422: ErrorModel;
+    /**
+     * Internal Server Error
+     */
+    500: ErrorModel;
+    /**
+     * Bad Gateway
+     */
+    502: ErrorModel;
+    /**
+     * Service Unavailable
+     */
+    503: ErrorModel;
+};
+
+export type SetJobWorkflowVersionError = SetJobWorkflowVersionErrors[keyof SetJobWorkflowVersionErrors];
+
+export type SetJobWorkflowVersionResponses = {
+    /**
+     * OK
+     */
+    200: JobDetail;
+};
+
+export type SetJobWorkflowVersionResponse = SetJobWorkflowVersionResponses[keyof SetJobWorkflowVersionResponses];
+
 export type MeData = {
     body?: never;
     path?: never;
@@ -8238,7 +9561,12 @@ export type DeleteMemoryResponse = DeleteMemoryResponses[keyof DeleteMemoryRespo
 export type ListPlansData = {
     body?: never;
     path?: never;
-    query?: never;
+    query?: {
+        /**
+         * pending: those waiting for you; decided: those you decided in the last 30 days
+         */
+        state?: 'pending' | 'decided';
+    };
     url: '/api/plans';
 };
 
@@ -8251,6 +9579,10 @@ export type ListPlansErrors = {
      * Forbidden
      */
     403: ErrorModel;
+    /**
+     * Unprocessable Entity
+     */
+    422: ErrorModel;
     /**
      * Internal Server Error
      */
@@ -9203,6 +10535,422 @@ export type RevokeTokenResponses = {
 
 export type RevokeTokenResponse = RevokeTokenResponses[keyof RevokeTokenResponses];
 
+export type ListWorkflowsData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/workflows';
+};
+
+export type ListWorkflowsErrors = {
+    /**
+     * Unauthorized
+     */
+    401: ErrorModel;
+    /**
+     * Forbidden
+     */
+    403: ErrorModel;
+    /**
+     * Not Found
+     */
+    404: ErrorModel;
+    /**
+     * Internal Server Error
+     */
+    500: ErrorModel;
+    /**
+     * Bad Gateway
+     */
+    502: ErrorModel;
+    /**
+     * Service Unavailable
+     */
+    503: ErrorModel;
+};
+
+export type ListWorkflowsError = ListWorkflowsErrors[keyof ListWorkflowsErrors];
+
+export type ListWorkflowsResponses = {
+    /**
+     * OK
+     */
+    200: ListWorkflowsResponse;
+};
+
+export type ListWorkflowsResponse2 = ListWorkflowsResponses[keyof ListWorkflowsResponses];
+
+export type PublishFolderData = {
+    body: PublishFolderInputBody;
+    path?: never;
+    query?: never;
+    url: '/api/workflows/publish';
+};
+
+export type PublishFolderErrors = {
+    /**
+     * Unauthorized
+     */
+    401: ErrorModel;
+    /**
+     * Forbidden
+     */
+    403: ErrorModel;
+    /**
+     * Not Found
+     */
+    404: ErrorModel;
+    /**
+     * Conflict
+     */
+    409: ErrorModel;
+    /**
+     * Unprocessable Entity
+     */
+    422: ErrorModel;
+    /**
+     * Internal Server Error
+     */
+    500: ErrorModel;
+    /**
+     * Bad Gateway
+     */
+    502: ErrorModel;
+    /**
+     * Service Unavailable
+     */
+    503: ErrorModel;
+};
+
+export type PublishFolderError = PublishFolderErrors[keyof PublishFolderErrors];
+
+export type PublishFolderResponses = {
+    /**
+     * Created
+     */
+    201: Published;
+};
+
+export type PublishFolderResponse = PublishFolderResponses[keyof PublishFolderResponses];
+
+export type PreviewFolderPublishData = {
+    body: PreviewFolderInputBody;
+    path?: never;
+    query?: never;
+    url: '/api/workflows/publish-preview';
+};
+
+export type PreviewFolderPublishErrors = {
+    /**
+     * Unauthorized
+     */
+    401: ErrorModel;
+    /**
+     * Forbidden
+     */
+    403: ErrorModel;
+    /**
+     * Not Found
+     */
+    404: ErrorModel;
+    /**
+     * Unprocessable Entity
+     */
+    422: ErrorModel;
+    /**
+     * Internal Server Error
+     */
+    500: ErrorModel;
+    /**
+     * Service Unavailable
+     */
+    503: ErrorModel;
+};
+
+export type PreviewFolderPublishError = PreviewFolderPublishErrors[keyof PreviewFolderPublishErrors];
+
+export type PreviewFolderPublishResponses = {
+    /**
+     * OK
+     */
+    200: Preview;
+};
+
+export type PreviewFolderPublishResponse = PreviewFolderPublishResponses[keyof PreviewFolderPublishResponses];
+
+export type DeleteWorkflowData = {
+    body?: never;
+    path: {
+        /**
+         * The workflow's id
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/api/workflows/{id}';
+};
+
+export type DeleteWorkflowErrors = {
+    /**
+     * Unauthorized
+     */
+    401: ErrorModel;
+    /**
+     * Forbidden
+     */
+    403: ErrorModel;
+    /**
+     * Not Found
+     */
+    404: ErrorModel;
+    /**
+     * Unprocessable Entity
+     */
+    422: ErrorModel;
+    /**
+     * Internal Server Error
+     */
+    500: ErrorModel;
+};
+
+export type DeleteWorkflowError = DeleteWorkflowErrors[keyof DeleteWorkflowErrors];
+
+export type DeleteWorkflowResponses = {
+    /**
+     * No Content
+     */
+    204: void;
+};
+
+export type DeleteWorkflowResponse = DeleteWorkflowResponses[keyof DeleteWorkflowResponses];
+
+export type GetWorkflowData = {
+    body?: never;
+    path: {
+        /**
+         * The workflow's id
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/api/workflows/{id}';
+};
+
+export type GetWorkflowErrors = {
+    /**
+     * Unauthorized
+     */
+    401: ErrorModel;
+    /**
+     * Forbidden
+     */
+    403: ErrorModel;
+    /**
+     * Not Found
+     */
+    404: ErrorModel;
+    /**
+     * Unprocessable Entity
+     */
+    422: ErrorModel;
+    /**
+     * Internal Server Error
+     */
+    500: ErrorModel;
+    /**
+     * Bad Gateway
+     */
+    502: ErrorModel;
+    /**
+     * Service Unavailable
+     */
+    503: ErrorModel;
+};
+
+export type GetWorkflowError = GetWorkflowErrors[keyof GetWorkflowErrors];
+
+export type GetWorkflowResponses = {
+    /**
+     * OK
+     */
+    200: WorkflowDetail;
+};
+
+export type GetWorkflowResponse = GetWorkflowResponses[keyof GetWorkflowResponses];
+
+export type InstallWorkflowData = {
+    body?: InstallInputBody;
+    path: {
+        /**
+         * The workflow's id
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/api/workflows/{id}/install';
+};
+
+export type InstallWorkflowErrors = {
+    /**
+     * Unauthorized
+     */
+    401: ErrorModel;
+    /**
+     * Forbidden
+     */
+    403: ErrorModel;
+    /**
+     * Not Found
+     */
+    404: ErrorModel;
+    /**
+     * Conflict
+     */
+    409: ErrorModel;
+    /**
+     * Unprocessable Entity
+     */
+    422: ErrorModel;
+    /**
+     * Internal Server Error
+     */
+    500: ErrorModel;
+    /**
+     * Bad Gateway
+     */
+    502: ErrorModel;
+    /**
+     * Service Unavailable
+     */
+    503: ErrorModel;
+};
+
+export type InstallWorkflowError = InstallWorkflowErrors[keyof InstallWorkflowErrors];
+
+export type InstallWorkflowResponses = {
+    /**
+     * Created
+     */
+    201: Installed;
+};
+
+export type InstallWorkflowResponse = InstallWorkflowResponses[keyof InstallWorkflowResponses];
+
+export type GetWorkflowVersionData = {
+    body?: never;
+    path: {
+        /**
+         * The workflow's id
+         */
+        id: string;
+        version: number;
+    };
+    query?: never;
+    url: '/api/workflows/{id}/versions/{version}';
+};
+
+export type GetWorkflowVersionErrors = {
+    /**
+     * Unauthorized
+     */
+    401: ErrorModel;
+    /**
+     * Forbidden
+     */
+    403: ErrorModel;
+    /**
+     * Not Found
+     */
+    404: ErrorModel;
+    /**
+     * Unprocessable Entity
+     */
+    422: ErrorModel;
+    /**
+     * Internal Server Error
+     */
+    500: ErrorModel;
+    /**
+     * Bad Gateway
+     */
+    502: ErrorModel;
+    /**
+     * Service Unavailable
+     */
+    503: ErrorModel;
+};
+
+export type GetWorkflowVersionError = GetWorkflowVersionErrors[keyof GetWorkflowVersionErrors];
+
+export type GetWorkflowVersionResponses = {
+    /**
+     * OK
+     */
+    200: VersionDetail;
+};
+
+export type GetWorkflowVersionResponse = GetWorkflowVersionResponses[keyof GetWorkflowVersionResponses];
+
+export type GetWorkflowChangesData = {
+    body?: never;
+    path: {
+        /**
+         * The workflow's id
+         */
+        id: string;
+        version: number;
+    };
+    query: {
+        /**
+         * The version to compare with
+         */
+        from: number;
+    };
+    url: '/api/workflows/{id}/versions/{version}/changes';
+};
+
+export type GetWorkflowChangesErrors = {
+    /**
+     * Unauthorized
+     */
+    401: ErrorModel;
+    /**
+     * Forbidden
+     */
+    403: ErrorModel;
+    /**
+     * Not Found
+     */
+    404: ErrorModel;
+    /**
+     * Unprocessable Entity
+     */
+    422: ErrorModel;
+    /**
+     * Internal Server Error
+     */
+    500: ErrorModel;
+    /**
+     * Bad Gateway
+     */
+    502: ErrorModel;
+    /**
+     * Service Unavailable
+     */
+    503: ErrorModel;
+};
+
+export type GetWorkflowChangesError = GetWorkflowChangesErrors[keyof GetWorkflowChangesErrors];
+
+export type GetWorkflowChangesResponses = {
+    /**
+     * OK
+     */
+    200: Changes;
+};
+
+export type GetWorkflowChangesResponse = GetWorkflowChangesResponses[keyof GetWorkflowChangesResponses];
+
 export type NewWorkspaceFoldersData = {
     body?: never;
     path?: never;
@@ -9683,6 +11431,264 @@ export type ExplainDiagnosisResponses = {
 };
 
 export type ExplainDiagnosisResponse = ExplainDiagnosisResponses[keyof ExplainDiagnosisResponses];
+
+export type ListWorkspaceDraftsData = {
+    body?: never;
+    path: {
+        name: string;
+    };
+    query?: {
+        /**
+         * Identity name of the app's owner; default the caller
+         */
+        owner?: string;
+    };
+    url: '/api/workspaces/{name}/drafts';
+};
+
+export type ListWorkspaceDraftsErrors = {
+    /**
+     * Unauthorized
+     */
+    401: ErrorModel;
+    /**
+     * Forbidden
+     */
+    403: ErrorModel;
+    /**
+     * Not Found
+     */
+    404: ErrorModel;
+    /**
+     * Unprocessable Entity
+     */
+    422: ErrorModel;
+    /**
+     * Internal Server Error
+     */
+    500: ErrorModel;
+};
+
+export type ListWorkspaceDraftsError = ListWorkspaceDraftsErrors[keyof ListWorkspaceDraftsErrors];
+
+export type ListWorkspaceDraftsResponses = {
+    /**
+     * OK
+     */
+    200: DraftsOutputBody;
+};
+
+export type ListWorkspaceDraftsResponse = ListWorkspaceDraftsResponses[keyof ListWorkspaceDraftsResponses];
+
+export type PublishWorkspaceDraftData = {
+    body: PublishInputBody;
+    path: {
+        name: string;
+        author: string;
+        draft: string;
+    };
+    query?: {
+        /**
+         * Identity name of the app's owner; default the caller
+         */
+        owner?: string;
+    };
+    url: '/api/workspaces/{name}/drafts/{author}/{draft}/publish';
+};
+
+export type PublishWorkspaceDraftErrors = {
+    /**
+     * Unauthorized
+     */
+    401: ErrorModel;
+    /**
+     * Forbidden
+     */
+    403: ErrorModel;
+    /**
+     * Not Found
+     */
+    404: ErrorModel;
+    /**
+     * Conflict
+     */
+    409: ErrorModel;
+    /**
+     * Unprocessable Entity
+     */
+    422: ErrorModel;
+    /**
+     * Internal Server Error
+     */
+    500: ErrorModel;
+};
+
+export type PublishWorkspaceDraftError = PublishWorkspaceDraftErrors[keyof PublishWorkspaceDraftErrors];
+
+export type PublishWorkspaceDraftResponses = {
+    /**
+     * OK
+     */
+    200: PublishView;
+};
+
+export type PublishWorkspaceDraftResponse = PublishWorkspaceDraftResponses[keyof PublishWorkspaceDraftResponses];
+
+export type MakeWorkspaceEditableData = {
+    body?: never;
+    path: {
+        name: string;
+    };
+    query?: {
+        /**
+         * Identity name of the app's owner; default the caller
+         */
+        owner?: string;
+    };
+    url: '/api/workspaces/{name}/editing';
+};
+
+export type MakeWorkspaceEditableErrors = {
+    /**
+     * Unauthorized
+     */
+    401: ErrorModel;
+    /**
+     * Forbidden
+     */
+    403: ErrorModel;
+    /**
+     * Not Found
+     */
+    404: ErrorModel;
+    /**
+     * Conflict
+     */
+    409: ErrorModel;
+    /**
+     * Unprocessable Entity
+     */
+    422: ErrorModel;
+    /**
+     * Internal Server Error
+     */
+    500: ErrorModel;
+    /**
+     * Service Unavailable
+     */
+    503: ErrorModel;
+};
+
+export type MakeWorkspaceEditableError = MakeWorkspaceEditableErrors[keyof MakeWorkspaceEditableErrors];
+
+export type MakeWorkspaceEditableResponses = {
+    /**
+     * OK
+     */
+    200: Workspace;
+};
+
+export type MakeWorkspaceEditableResponse = MakeWorkspaceEditableResponses[keyof MakeWorkspaceEditableResponses];
+
+export type GetEditorsData = {
+    body?: never;
+    path: {
+        name: string;
+    };
+    query?: {
+        /**
+         * Identity name of the app's owner; default the caller
+         */
+        owner?: string;
+    };
+    url: '/api/workspaces/{name}/editors';
+};
+
+export type GetEditorsErrors = {
+    /**
+     * Unauthorized
+     */
+    401: ErrorModel;
+    /**
+     * Forbidden
+     */
+    403: ErrorModel;
+    /**
+     * Not Found
+     */
+    404: ErrorModel;
+    /**
+     * Unprocessable Entity
+     */
+    422: ErrorModel;
+    /**
+     * Internal Server Error
+     */
+    500: ErrorModel;
+};
+
+export type GetEditorsError = GetEditorsErrors[keyof GetEditorsErrors];
+
+export type GetEditorsResponses = {
+    /**
+     * OK
+     */
+    200: EditorsView;
+};
+
+export type GetEditorsResponse = GetEditorsResponses[keyof GetEditorsResponses];
+
+export type SetEditorsData = {
+    body: EditorsInputBody;
+    path: {
+        name: string;
+    };
+    query?: {
+        /**
+         * Identity name of the app's owner; default the caller
+         */
+        owner?: string;
+    };
+    url: '/api/workspaces/{name}/editors';
+};
+
+export type SetEditorsErrors = {
+    /**
+     * Unauthorized
+     */
+    401: ErrorModel;
+    /**
+     * Forbidden
+     */
+    403: ErrorModel;
+    /**
+     * Not Found
+     */
+    404: ErrorModel;
+    /**
+     * Conflict
+     */
+    409: ErrorModel;
+    /**
+     * Unprocessable Entity
+     */
+    422: ErrorModel;
+    /**
+     * Internal Server Error
+     */
+    500: ErrorModel;
+};
+
+export type SetEditorsError = SetEditorsErrors[keyof SetEditorsErrors];
+
+export type SetEditorsResponses = {
+    /**
+     * OK
+     */
+    200: EditorsView;
+};
+
+export type SetEditorsResponse = SetEditorsResponses[keyof SetEditorsResponses];
 
 export type SetWorkspaceEnvData = {
     body: EnvBodyWritable;
@@ -10923,3 +12929,100 @@ export type SetWorkspaceTrustResponses = {
 };
 
 export type SetWorkspaceTrustResponse = SetWorkspaceTrustResponses[keyof SetWorkspaceTrustResponses];
+
+export type ListWorkspaceVersionsData = {
+    body?: never;
+    path: {
+        name: string;
+    };
+    query?: {
+        /**
+         * Identity name of the app's owner; default the caller
+         */
+        owner?: string;
+    };
+    url: '/api/workspaces/{name}/versions';
+};
+
+export type ListWorkspaceVersionsErrors = {
+    /**
+     * Unauthorized
+     */
+    401: ErrorModel;
+    /**
+     * Forbidden
+     */
+    403: ErrorModel;
+    /**
+     * Not Found
+     */
+    404: ErrorModel;
+    /**
+     * Unprocessable Entity
+     */
+    422: ErrorModel;
+    /**
+     * Internal Server Error
+     */
+    500: ErrorModel;
+};
+
+export type ListWorkspaceVersionsError = ListWorkspaceVersionsErrors[keyof ListWorkspaceVersionsErrors];
+
+export type ListWorkspaceVersionsResponses = {
+    /**
+     * OK
+     */
+    200: VersionsOutputBody;
+};
+
+export type ListWorkspaceVersionsResponse = ListWorkspaceVersionsResponses[keyof ListWorkspaceVersionsResponses];
+
+export type RestoreWorkspaceVersionData = {
+    body?: never;
+    path: {
+        name: string;
+        id: string;
+    };
+    query?: {
+        /**
+         * Identity name of the app's owner; default the caller
+         */
+        owner?: string;
+    };
+    url: '/api/workspaces/{name}/versions/{id}/restore';
+};
+
+export type RestoreWorkspaceVersionErrors = {
+    /**
+     * Unauthorized
+     */
+    401: ErrorModel;
+    /**
+     * Forbidden
+     */
+    403: ErrorModel;
+    /**
+     * Not Found
+     */
+    404: ErrorModel;
+    /**
+     * Unprocessable Entity
+     */
+    422: ErrorModel;
+    /**
+     * Internal Server Error
+     */
+    500: ErrorModel;
+};
+
+export type RestoreWorkspaceVersionError = RestoreWorkspaceVersionErrors[keyof RestoreWorkspaceVersionErrors];
+
+export type RestoreWorkspaceVersionResponses = {
+    /**
+     * OK
+     */
+    200: AppVersionView;
+};
+
+export type RestoreWorkspaceVersionResponse = RestoreWorkspaceVersionResponses[keyof RestoreWorkspaceVersionResponses];

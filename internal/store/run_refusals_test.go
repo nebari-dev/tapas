@@ -153,7 +153,7 @@ func TestRefuseRunKeepsTwentyWhenWrittenAtOnce(t *testing.T) {
 	}
 }
 
-// Both tables' rows go with their run: PruneRuns takes the pruned runs'
+// The three tables' rows go with their run: PruneRuns takes the pruned runs'
 // rows, Purge the purged job's, and every other run's rows stay.
 func TestRunConnectorRowsGoWithTheirRun(t *testing.T) {
 	t.Parallel()
@@ -221,6 +221,9 @@ func TestRunConnectorRowsGoWithTheirRun(t *testing.T) {
 				if ok, err := s.Jobs().AddRunCall(ctx, r.JobID, r.ID, "send", 0); err != nil || !ok {
 					t.Fatalf("AddRunCall = %v, %v", ok, err)
 				}
+				if err := s.Jobs().LogRunCall(ctx, model.RunCallEntry{JobID: r.JobID, RunID: r.ID, Attempt: "1", At: t0, Tool: "send", Outcome: "ok", Allowed: true}); err != nil {
+					t.Fatal(err)
+				}
 			}
 			tc.remove(t, s, gone)
 			check := func(runs []model.Run, wantRows int) {
@@ -233,6 +236,10 @@ func TestRunConnectorRowsGoWithTheirRun(t *testing.T) {
 					calls, err := s.Jobs().RunCalls(ctx, r.ID, "send")
 					if err != nil || calls != wantRows {
 						t.Fatalf("run %s: RunCalls = %d, %v; want %d", r.ID, calls, err, wantRows)
+					}
+					logged, err := s.Jobs().RunCallLog(ctx, r.ID)
+					if err != nil || len(logged) != wantRows {
+						t.Fatalf("run %s: RunCallLog = %d rows, %v; want %d", r.ID, len(logged), err, wantRows)
 					}
 				}
 			}

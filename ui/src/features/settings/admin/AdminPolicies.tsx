@@ -24,7 +24,7 @@ export const EFFECT_LABELS: Record<Effect, string> = {
   allow: 'Allowed',
 }
 
-const policyPath = (id: string) => `/settings/connectors/policies/${encodeURIComponent(id)}`
+const policyPath = (id: string) => `/admin/policies/${encodeURIComponent(id)}`
 
 function EffectTag({ effect }: { effect: Effect }) {
   return <span className={`policy-effect ${effect}`}>{EFFECT_LABELS[effect]}</span>
@@ -51,7 +51,7 @@ const INTRO =
   "Every connector call an agent makes is checked against these rules first. A rule can block the call or hold it for a person to approve. They are Rego files in the platform's policy ConfigMap: change them there."
 
 /**
- * Settings, Policies (platform admins): the rules the gateway checks every
+ * Admin, Policies (platform admins): the rules the gateway checks every
  * connector call against, read from their ConfigMap, and a way to try a
  * call against them.
  */
@@ -61,20 +61,20 @@ export function AdminPolicies() {
   if (!admin) return null
   if (q.isError)
     return (
-      <SettingsPage label="Policies" title="Policies" part="policies" intro={INTRO}>
+      <SettingsPage label="Policies" intro={INTRO}>
         <Banner tone="err" title={problemText(q.error)} />
       </SettingsPage>
     )
   if (!q.data)
     return (
-      <SettingsPage label="Policies" title="Policies" part="policies" intro={INTRO}>
+      <SettingsPage label="Policies" intro={INTRO}>
         <div className="muted">Loading</div>
       </SettingsPage>
     )
   const set = q.data
   const rules = set.rules ?? []
   return (
-    <SettingsPage label="Policies" title="Policies" part="policies" intro={INTRO}>
+    <SettingsPage label="Policies" intro={INTRO}>
       <LoadState set={set} />
       {rules.length === 0 ? (
         set.revision && <EmptyState title="No rules" body="The loaded files have no deny or require_approval rule, so every call is allowed." />
@@ -146,7 +146,7 @@ export function AdminPolicy() {
     )
   const rule = q.data.rules?.find((r) => r.id === id)
   const back = (
-    <Link to="/settings/connectors" className="policy-back">
+    <Link to="/admin/policies" className="policy-back">
       <ArrowLeft size={14} aria-hidden="true" /> All policies
     </Link>
   )
