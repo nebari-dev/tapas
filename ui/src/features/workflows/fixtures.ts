@@ -44,6 +44,7 @@ export const mailerV2: VersionDetail = {
   workflow: {
     task: 'mail',
     model: false,
+    triggerInputs: [],
     triggers: [{ kind: 'schedule', cron: '0 8 * * 1', timeZone: 'Europe/London' }],
     access: {
       askPeople: false,

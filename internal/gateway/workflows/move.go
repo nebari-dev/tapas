@@ -65,7 +65,7 @@ func (a *API) move(ctx context.Context, in *moveInput) (*jobOutput, error) {
 	if err != nil {
 		return nil, err
 	}
-	params, err := withInputs(keepValues(job.Spec.Parameters, b.spec.Parameters()), in.Body.Inputs)
+	params, err := withInputs(&b.spec, keepValues(job.Spec.Parameters, b.spec.Parameters()), in.Body.Inputs)
 	if err != nil {
 		return nil, err
 	}

@@ -137,6 +137,36 @@ describe('Installing a shared workflow', () => {
     })
   })
 
+  it('asks for no input its trigger fills, and lets an input with an empty default stay empty', async () => {
+    const answered = {
+      ...mailerV2,
+      files: textFiles,
+      workflow: {
+        ...mailerV2.workflow,
+        triggers: [{ kind: 'answer' }],
+        triggerInputs: ['key', 'answer'],
+        inputs: [
+          { name: 'report', type: 'string', default: '', description: 'What to report' },
+          { name: 'key', type: 'string' },
+          { name: 'answer', type: 'string' },
+        ],
+      },
+    }
+    const api = base({
+      'GET /api/workflows/w-1/versions/2': { body: answered },
+      'POST /api/workflows/w-1/install': { status: 201, body: { job: installedJob } },
+      'GET /api/jobs/weekly-mailer': { body: installedJob },
+    })
+    renderApp('/workflows/shared/w-1')
+    const inputs = await screen.findByRole('region', { name: 'Inputs' })
+    expect(within(inputs).getByLabelText('Report')).toBeTruthy()
+    expect(within(inputs).queryByLabelText('Key')).toBeNull()
+    expect(within(inputs).queryByLabelText('Answer')).toBeNull()
+    await userEvent.click(screen.getByRole('button', { name: 'Install version 2' }))
+    await waitFor(() => expect(location()).toBe('/jobs/weekly-mailer'))
+    expect(api.calls.find((c) => c.method === 'POST' && c.path === '/api/workflows/w-1/install')?.body).toMatchObject({ inputs: { report: '' } })
+  })
+
   it('opens the paused job when it needs no connector calls', async () => {
     base({
       'GET /api/workflows/w-1/versions/2': { body: { ...mailerV2, files: textFiles, workflow: { ...mailerV2.workflow, access: { calls: [], rules: [], examples: [] } } } },

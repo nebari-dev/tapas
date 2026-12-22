@@ -97,11 +97,12 @@ type AccessView struct {
 // triggers it supports (a schedule's cron is only a suggestion), its
 // inputs and the access it asks for.
 type SpecView struct {
-	Task     string                  `json:"task"`
-	Triggers []model.WorkflowTrigger `json:"triggers"`
-	Inputs   []model.WorkflowInput   `json:"inputs"`
-	Access   AccessView              `json:"access"`
-	Model    bool                    `json:"model" doc:"Whether its runs use a model: your model, charged to you"`
+	Task          string                  `json:"task"`
+	Triggers      []model.WorkflowTrigger `json:"triggers"`
+	Inputs        []model.WorkflowInput   `json:"inputs"`
+	Access        AccessView              `json:"access"`
+	TriggerInputs []string                `json:"triggerInputs" doc:"The inputs its trigger fills (key, answer and status with the answer trigger): never asked at install"`
+	Model         bool                    `json:"model" doc:"Whether its runs use a model: your model, charged to you"`
 }
 
 // VersionDetail is one version with its files, SKILL.md and workflow.yaml.
@@ -371,7 +372,7 @@ func (a *API) compare(ctx context.Context, old, next bundle) Changes {
 }
 
 func (a *API) specView(ctx context.Context, s model.WorkflowSpec) SpecView {
-	out := SpecView{Task: s.Task, Triggers: s.Triggers, Inputs: s.Inputs, Access: a.accessView(ctx, s.Access), Model: s.Model}
+	out := SpecView{Task: s.Task, Triggers: s.Triggers, Inputs: s.Inputs, Access: a.accessView(ctx, s.Access), TriggerInputs: s.TriggerInputs(), Model: s.Model}
 	if out.Inputs == nil {
 		out.Inputs = []model.WorkflowInput{}
 	}

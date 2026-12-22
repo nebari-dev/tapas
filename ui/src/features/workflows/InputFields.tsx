@@ -7,8 +7,8 @@ export function startingInputs(inputs: WorkflowInput[]): Record<string, string> 
   return Object.fromEntries(inputs.map((i) => [i.name, i.default ?? '']))
 }
 
-/** An input with no default is one the person must fill in. */
-const required = (i: WorkflowInput): boolean => !i.default
+/** An input with no default is one the person must fill in; an empty default ("") is a value, so it is optional. */
+const required = (i: WorkflowInput): boolean => i.default === undefined || i.default === null
 
 /** "report_day" as "Report day": the input's name, read as a label. */
 export function labelOf(i: WorkflowInput): string {
