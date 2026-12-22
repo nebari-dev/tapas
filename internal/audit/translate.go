@@ -90,6 +90,12 @@ var actions = map[string]mapping{
 	// audit.export.
 	"audit.export.disabled": {},
 	"audit.export.enabled":  {},
+	// An operator's answer to the events export set aside or left waiting
+	// (store.AuditExport.Retry, Discard and DiscardWaitingBefore), about
+	// the event by its ID, or about how many waiting events were discarded.
+	"audit.set_aside.discard": {},
+	"audit.set_aside.retry":   {},
+	"audit.waiting.discard":   {count: "count"},
 
 	"backup.run": {},
 

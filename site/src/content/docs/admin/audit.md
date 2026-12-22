@@ -109,7 +109,7 @@ When export has been off for a long time, the waiting events can be older than t
 javo audit set-aside discard --waiting-before 2026-01-01T00:00:00Z
 ```
 
-It says how many waiting events are older than that time and asks you to confirm. Discarded events stay in Tapas's database and on the Audit page; they are only never sent. The `javo audit set-aside` commands are not in this version of Tapas yet.
+It says how many waiting events are older than that time, then asks you to confirm. Discarded events stay in Tapas's database and on the Audit page; they are only never sent. The time must name a zone and must not be in the future. If no waiting event is older than the time, it says so and changes nothing; add `--yes` to skip the question in a script. With export running, on PostgreSQL the command can rarely fail with a deadlock error while the gateway marks a batch sent; nothing was changed, so run it again.
 
 ### Watching it
 
@@ -125,3 +125,32 @@ With export on, every gateway replica reports these metrics, on the same OpenTel
 Alert when `tapas.audit.export.set_aside` is above 0. The gateway also logs `audit.export_failed`, `audit.export_set_aside` (with the event's ID) and `audit.export_halted`. None of them holds an event's values or the collector's answer.
 
 A backlog the audit log refuses for good can keep export stopped. While export is stopped, Tapas sends the oldest waiting event alone at each tick, and if that is refused, the newest. When no new event has arrived since the backlog, the newest waiting event is part of it and is refused too, so export stays stopped and `tapas.audit.export.oldest_age` keeps growing. `javo audit set-aside discard --waiting-before <time>` clears that backlog, and export goes on with the events after it.
+
+### When `tapas.audit.export.set_aside` is above 0
+
+The alert means the audit log refused some events for good, or Tapas found they broke a rule of the audit event format and never sent them. Export goes on without them, and they wait for you. Nothing is lost: they are still in Tapas's database and on the Audit page.
+
+Run these in the pod that holds the database, as for the other `javo` commands (see the [CLI reference](/reference/cli/#javo-audit-set-aside)). They work with export off and need no running gateway.
+
+1. Find the cause. List what was set aside, first set aside first:
+
+   ```sh
+   javo audit set-aside list
+   ```
+
+   The FAILURE column holds the status the audit log answered (`400`) or the name of the format rule the event broke. The gateway's `audit.export_set_aside` log line names the same event ID. `--output json` prints the list for scripts. No event value is shown.
+
+2. Fix the cause, then decide for each event:
+
+   ```sh
+   javo audit set-aside retry <id>...     # or --all
+   javo audit set-aside discard <id>...   # or --all; asks first, --yes skips the question
+   ```
+
+   A retried event waits again and is sent at the next tick, in the order of its own time. An event the audit log refused for being too old is refused again if you retry it. The audit log refuses an event that is behind the newest event it holds from Tapas by more than its out-of-order window, so a retry more than that window behind the newest event will be refused again and set aside again; discard such an event instead. An event that broke a format rule is also set aside again until the rule is met, which a retry cannot change.
+
+   An ID that is not set aside (it is waiting, already sent, or unknown) is reported, left as it is, and the command exits non-zero; the other IDs are still done.
+
+3. Either command brings `tapas.audit.export.set_aside` back down to 0, which clears the alert. Each retry and discard is itself an audit event, by the system component `cli`, and is sent like any other.
+
+An event that arrives more than 48 hours late can take about 30 minutes to become readable in the audit log, because the audit log has to flush its chunk first. It is not lost.

@@ -52,6 +52,34 @@ FROM audit_events WHERE export_state = 0;
 -- name: AuditExportSetAsideCount :one
 SELECT COUNT(*) FROM audit_events WHERE export_state = 1;
 
+-- The set-aside rows in the order they were set aside, by the partial
+-- index audit_events_set_aside on (export_failed_at, id).
+-- name: AuditExportSetAsideList :many
+SELECT id, at, action, export_failed_at, export_failure FROM audit_events
+WHERE export_state = 1
+ORDER BY export_failed_at, id
+LIMIT $1;
+
+-- Makes a set-aside row wait again, without its failure.
+-- name: RetryAuditEvent :execrows
+UPDATE audit_events SET export_state = 0, export_failed_at = 0, export_failure = ''
+WHERE id = $1 AND export_state = 1;
+
+-- Marks a set-aside row not for export; its failure stays.
+-- name: DiscardAuditEvent :execrows
+UPDATE audit_events SET export_state = 3
+WHERE id = $1 AND export_state = 1;
+
+-- How many rows DiscardWaitingAuditEvents would mark, by the same index.
+-- name: CountWaitingAuditEventsBefore :one
+SELECT COUNT(*) FROM audit_events WHERE export_state = 0 AND at < $1;
+
+-- Marks the rows waiting from before $1 not for export, by the partial
+-- index audit_events_waiting on (at, id).
+-- name: DiscardWaitingAuditEvents :execrows
+UPDATE audit_events SET export_state = 3
+WHERE export_state = 0 AND at < $1;
+
 -- name: AuditExportRefused :one
 SELECT CAST(COALESCE(MAX(refused), 0) AS BIGINT) FROM audit_export_lease WHERE name = 'export';
 
