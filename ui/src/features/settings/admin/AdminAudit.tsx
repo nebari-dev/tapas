@@ -1,7 +1,7 @@
 import { useCombobox } from 'downshift'
 import { ChevronRight } from 'lucide-react'
 import { Fragment, useEffect, useId, useMemo, useState, type FocusEvent, type KeyboardEvent, type ReactNode } from 'react'
-import type { AuditLogEvent, DirectoryPerson } from '../../../api'
+import type { AuditAccess, AuditLogEvent, AuditLogPage, DirectoryPerson } from '../../../api'
 import { Banner } from '../../../components/Banner'
 import { Button } from '../../../components/Button'
 import { Card } from '../../../components/Card'
@@ -10,10 +10,12 @@ import { Segmented } from '../../../components/Segmented'
 import { ApiError, problemText } from '../../../lib/http'
 import { useDirectory, useMe, useServerInfo } from '../../../lib/queries'
 import { SettingsPage } from '../SettingsPage'
-import { useAuditEvents, useIsAdmin, type AuditQuery } from './queries'
+import { bytes } from './format'
+import { useAuditAccess, useAuditEvents, useIsAdmin, type AuditQuery } from './queries'
 
 /** What the filters hold as the person typed them: From and To are calendar days (YYYY-MM-DD). */
 export interface Filters {
+  app: string
   action: string
   person: string
   objectKind: string
@@ -23,7 +25,7 @@ export interface Filters {
   to: string
 }
 
-const NO_FILTERS: Filters = { action: '', person: '', objectKind: '', objectId: '', result: '', from: '', to: '' }
+const NO_FILTERS: Filters = { app: '', action: '', person: '', objectKind: '', objectId: '', result: '', from: '', to: '' }
 
 const hasFilters = (f: Filters) => Object.values(f).some(Boolean)
 
@@ -40,6 +42,7 @@ const rangeError = (f: Filters) => (f.from && f.to && f.from > f.to ? 'From is l
 /** The filters as the API takes them: To is exclusive, so it is the start of the day after the chosen one. */
 function queryOf(f: Filters): AuditQuery {
   return {
+    app: f.app,
     action: f.action,
     person: f.person,
     objectKind: f.objectKind,
@@ -181,6 +184,7 @@ export function AuditFilters({ value, onChange }: { value: Filters; onChange: (f
   return (
     <Card className="pad">
       <form className="aud-filters" aria-label="Filters" onSubmit={(e) => e.preventDefault()}>
+        <TextFilter label="App" value={value.app} onCommit={set('app')} placeholder="tapas" hint="The application it happened in. Matches exactly, such as tapas." />
         <TextFilter label="Action" value={value.action} onCommit={set('action')} placeholder="app.create" hint="Matches exactly, such as app.create. Press Enter to apply." />
         <PersonFilter value={value.person} onCommit={set('person')} />
         <TextFilter label="Object kind" value={value.objectKind} onCommit={set('objectKind')} placeholder="app" hint="Matches exactly, in lowercase, such as app or job." />
@@ -253,12 +257,22 @@ function how(e: AuditLogEvent): ReactNode {
   }
 }
 
-/** One event: a line, and a button that opens what else is known about it. */
-export function AuditRow({ event: e }: { event: AuditLogEvent }) {
+/** A number the event has, 0 included; nothing when it has none. */
+const number = (n: number | undefined, show: (n: number) => string = (v) => v.toLocaleString()) => (n === undefined ? undefined : show(n))
+
+/**
+ * One event: a line, and a button that opens what else is known about it.
+ * conflict: another listed event has its app and ID and other contents (two
+ * versions of one event); showApp: the list holds more than Tapas's events.
+ */
+export function AuditRow({ event: e, conflict = false, showApp = false }: { event: AuditLogEvent; conflict?: boolean; showApp?: boolean }) {
   const [open, setOpen] = useState(false)
   const id = useId()
   const label = objectLabel(e.object)
+  const columns = showApp ? 7 : 6
   const rows: [string, ReactNode][] = [
+    ['Conflict', conflict ? 'Another version of this event, with the same ID and other contents, is also listed. Compare the two.' : undefined],
+    ['App', e.app],
     ['Who', who(e)],
     ['Subject', e.actor.subject],
     ['How', how(e)],
@@ -266,7 +280,12 @@ export function AuditRow({ event: e }: { event: AuditLogEvent }) {
     ['Object ID', e.object.name ? e.object.id : undefined],
     ['Owner', e.object.ownerName],
     ['Owner subject', e.object.ownerSubject],
+    ['Operation', e.operation && <span className="mono">{e.operation}</span>],
     ['Result', e.result === 'refused' ? 'Refused' : 'Allowed'],
+    ['Outcome', e.outcome && <span className="mono">{e.outcome}</span>],
+    ['Count', number(e.count)],
+    ['Size', number(e.bytes, bytes)],
+    ['Address', e.sourceIp && <span className="mono">{e.sourceIp}</span>],
     [
       'Exact time',
       <>
@@ -284,8 +303,12 @@ export function AuditRow({ event: e }: { event: AuditLogEvent }) {
           </button>
         </td>
         <td className="aud-when">{when(e.at)}</td>
+        {showApp && <td className="mono aud-keep">{e.app}</td>}
         <td className="aud-break">{who(e)}</td>
-        <td className="mono aud-keep">{e.action}</td>
+        <td className="aud-keep">
+          <span className="mono">{e.action}</span>
+          {conflict && <span className="chip warn aud-conflict">Conflict</span>}
+        </td>
         <td className="aud-break">
           {label !== e.object.kind && <span className="faint small">{e.object.kind} </span>}
           <span>{label}</span>
@@ -296,7 +319,7 @@ export function AuditRow({ event: e }: { event: AuditLogEvent }) {
       </tr>
       {open && (
         <tr className="aud-detail">
-          <td colSpan={6}>
+          <td colSpan={columns}>
             <div id={id} className="aud-box" role="region" aria-label={`Details of ${e.action}`}>
               <dl className="aud-facts">
                 {rows
@@ -316,8 +339,39 @@ export function AuditRow({ event: e }: { event: AuditLogEvent }) {
   )
 }
 
-/** The events so far, and the way to older ones: onMore is given while there are older events. */
-export function AuditTable({ items, onMore, loadingMore }: { items: AuditLogEvent[]; onMore?: () => void; loadingMore?: boolean }) {
+/**
+ * Which events have another version among those loaded: the same app and ID.
+ * The API marks two versions on one page; this also marks them across the
+ * pages loaded so far, which never repeat an event.
+ */
+export function conflicts(items: AuditLogEvent[]): boolean[] {
+  const key = (e: AuditLogEvent) => `${e.app}\u0000${e.id}`
+  const seen = new Map<string, number>()
+  for (const e of items) seen.set(key(e), (seen.get(key(e)) ?? 0) + 1)
+  return items.map((e) => !!e.conflict || (seen.get(key(e)) ?? 0) > 1)
+}
+
+/**
+ * The events so far, and the way to older ones: onMore is given while there
+ * may be older events. lastEmpty: the last page found none, and searchedTo is
+ * how far back that search got.
+ */
+export function AuditTable({
+  items,
+  onMore,
+  loadingMore,
+  lastEmpty = false,
+  searchedTo,
+  showApp = false,
+}: {
+  items: AuditLogEvent[]
+  onMore?: () => void
+  loadingMore?: boolean
+  lastEmpty?: boolean
+  searchedTo?: string
+  showApp?: boolean
+}) {
+  const marked = useMemo(() => conflicts(items), [items])
   return (
     <>
       <div className="card atable-wrap">
@@ -328,6 +382,7 @@ export function AuditTable({ items, onMore, loadingMore }: { items: AuditLogEven
                 <span className="sr-only">Details</span>
               </th>
               <th scope="col">When</th>
+              {showApp && <th scope="col">App</th>}
               <th scope="col">Who</th>
               <th scope="col">Action</th>
               <th scope="col">Object</th>
@@ -335,102 +390,216 @@ export function AuditTable({ items, onMore, loadingMore }: { items: AuditLogEven
             </tr>
           </thead>
           <tbody>
-            {items.map((e) => (
-              <AuditRow key={e.id} event={e} />
+            {/* Two versions of one event share an ID, so the key is the place in the list, which only grows. */}
+            {items.map((e, i) => (
+              <AuditRow key={`${i}:${e.app}:${e.id}`} event={e} conflict={marked[i]} showApp={showApp} />
             ))}
           </tbody>
         </table>
       </div>
-      {onMore && (
-        <div className="aud-more">
-          <Button onClick={onMore} disabled={loadingMore}>
-            {loadingMore ? 'Loading more' : 'Show more'}
-          </Button>
-        </div>
-      )}
+      {onMore && <More onMore={onMore} loading={loadingMore} keepLooking={lastEmpty} searchedTo={searchedTo} found />}
     </>
   )
 }
 
-/** Why there are no events to show: the page is off, the reader may not see it, or they could not be read. */
-export function AuditNotice({ kind, message, onRetry }: { kind: 'off' | 'refused' | 'error'; message?: string; onRetry?: () => void }) {
-  if (kind === 'off') {
-    return (
-      <Banner tone="info" title="The audit page is off">
-        An admin turns it on with <code>config.audit.page.enabled: true</code>.
-      </Banner>
-    )
-  }
+/**
+ * The way to older events. keepLooking: the last page came back empty but the
+ * search has not reached the end (every application's events are read a window
+ * of time at a time), so it offers to keep looking, and says how far it got.
+ */
+function More({ onMore, loading, keepLooking, searchedTo, found }: { onMore: () => void; loading?: boolean; keepLooking: boolean; searchedTo?: string; found: boolean }) {
   return (
-    <Banner
-      tone="err"
-      title={kind === 'refused' ? 'Not allowed' : 'The events could not be loaded'}
-      actions={
-        onRetry && (
-          <Button size="sm" onClick={onRetry}>
-            Try again
-          </Button>
+    <div className="aud-more">
+      {searchedTo && <p className="muted small">{`Searched back to ${when(searchedTo)}.${found ? '' : ' Nothing found yet.'}`}</p>}
+      <Button onClick={onMore} disabled={loading}>
+        {loading ? 'Loading more' : keepLooking ? 'Keep looking' : 'Show more'}
+      </Button>
+    </div>
+  )
+}
+
+/** The title of a failed read, by its status. The text under it is the server's own (internal/reasons). */
+function failedTitle(err: unknown): string {
+  switch (err instanceof ApiError ? err.status : 0) {
+    case 403:
+      return 'You cannot read these events'
+    case 504:
+      return 'The search took too long'
+    case 502:
+      return 'The audit log cannot be reached'
+    default:
+      return 'The events could not be loaded'
+  }
+}
+
+/** Why an admin sees Tapas's own events and not every application's (GET /api/audit/events notice). */
+const FALLBACK: Record<NonNullable<AuditLogPage['notice']>, string> = {
+  not_auditor: "The audit log does not admit you as an auditor, so other applications' events are not shown. As a platform admin you still see Tapas's own.",
+  sign_in_again: "Tapas needs you to sign in again before it can read other applications' events for you. Sign out, sign in, and open Admin > Audit again.",
+  route_timeout: 'The audit log did not answer in time. Try again, or choose a shorter time range.',
+  route_unavailable: 'The audit log cannot be read right now. Try again in a few minutes. If it keeps failing, tell the person who runs this platform.',
+}
+
+type Refusal = Exclude<AuditAccess['reason'], 'admin' | 'admitted'>
+
+/** Why the page is not for this person (GET /api/audit/access reason), when they open it by its address. */
+const REFUSED: Record<Refusal, { title: string; body: string; retry?: boolean }> = {
+  not_admitted: {
+    title: 'Not allowed',
+    body: 'Audit events are for platform admins and auditors. To read them, ask the person who runs this platform to add you to the auditors group.',
+  },
+  sign_in_again: {
+    title: 'Sign out and in again',
+    body: 'Tapas needs you to sign in again before it can check whether you may read audit events. Sign out, sign in, and open Admin > Audit again.',
+  },
+  route_unavailable: {
+    title: 'The audit log cannot be reached',
+    body: 'Tapas could not ask the audit log whether you may read it. Try again in a few minutes. If it keeps failing, tell the person who runs this platform.',
+    retry: true,
+  },
+}
+
+const tryAgain = (onRetry?: () => void) =>
+  onRetry && (
+    <Button size="sm" onClick={onRetry}>
+      Try again
+    </Button>
+  )
+
+export type AuditNoticeProps =
+  /** The page is off on this platform. */
+  | { kind: 'off' }
+  /** The person may not open the page, and why. */
+  | { kind: 'access'; reason: Refusal; onRetry?: () => void }
+  /** A read failed: a 403 (not an auditor, or sign in again), a 504 (the search timed out), a 502 (the audit log is unavailable), or another error. */
+  | { kind: 'error'; error: unknown; onRetry?: () => void }
+  /** Where the list was read, and, for every application's events, Tapas's own that are not in it yet. */
+  | { kind: 'source'; page: Pick<AuditLogPage, 'source' | 'notice' | 'pending' | 'oldestPending' | 'setAside'>; onRetry?: () => void }
+
+/** What a reader needs to know about the list: why it is not there, where it was read, and what it is missing. */
+export function AuditNotice(props: AuditNoticeProps) {
+  switch (props.kind) {
+    case 'off':
+      return (
+        <Banner tone="info" title="The audit page is off">
+          An admin turns it on with <code>config.audit.page.enabled: true</code>.
+        </Banner>
+      )
+    case 'access': {
+      const r = REFUSED[props.reason]
+      return (
+        <Banner tone={props.reason === 'not_admitted' ? 'info' : 'warn'} title={r.title} actions={r.retry && tryAgain(props.onRetry)}>
+          {r.body}
+        </Banner>
+      )
+    }
+    case 'error':
+      return (
+        <Banner tone="err" title={failedTitle(props.error)} actions={tryAgain(props.onRetry)}>
+          {problemText(props.error)}
+        </Banner>
+      )
+    case 'source': {
+      const { source, notice, pending, oldestPending, setAside } = props.page
+      if (source === 'tapas') {
+        if (!notice) return null
+        return (
+          <Banner tone={notice === 'not_auditor' ? 'info' : 'warn'} title="Only Tapas's own events" actions={notice === 'route_timeout' || notice === 'route_unavailable' ? tryAgain(props.onRetry) : undefined}>
+            {FALLBACK[notice]}
+          </Banner>
         )
       }
-    >
-      {message}
-    </Banner>
-  )
+      return (
+        <div className="aud-notices">
+          <p className="muted small">Every application's events, read from the audit log.</p>
+          {!!pending && (
+            <Banner tone="info" title={`${pending.toLocaleString()} of Tapas's events ${pending === 1 ? 'is' : 'are'} not in the audit log yet`}>
+              {oldestPending && `The oldest is from ${when(oldestPending)}. `}
+              They show here once the audit log has them.
+            </Banner>
+          )}
+          {!!setAside && (
+            <Banner tone="warn" title={`The audit log did not take ${setAside.toLocaleString()} of Tapas's events`}>
+              They are not listed here. They wait for an operator, who can retry or discard them with <code>javo audit set-aside</code>.
+            </Banner>
+          )}
+        </div>
+      )
+    }
+  }
 }
 
 function Events() {
   const [filters, setFilters] = useState<Filters>(NO_FILTERS)
   const bad = rangeError(filters)
   const q = useAuditEvents(queryOf(filters), !bad)
-  const items = q.data?.pages.flatMap((p) => p.items ?? [])
+  const pages = q.data?.pages
+  const items = useMemo(() => pages?.flatMap((p) => p.items ?? []), [pages])
+  // Every page of one list comes from where the first was read: its cursor goes on only there.
+  const first = pages?.[0]
+  const last = pages?.at(-1)
+  const more = q.hasNextPage && !q.isFetchNextPageError ? () => void q.fetchNextPage() : undefined
+  // The last page found nothing and there may be more: say how far the search got.
+  const lastEmpty = !!more && !last?.items?.length
+  const searchedTo = lastEmpty ? last?.searchedTo : undefined
   let body: ReactNode
   if (bad) body = null
-  else if (q.isError && !q.data) {
-    const err = q.error
-    body = <AuditNotice kind={err instanceof ApiError && err.status === 403 ? 'refused' : 'error'} message={problemText(err)} onRetry={() => void q.refetch()} />
-  } else if (!items) body = <div className="muted">Loading events</div>
+  else if (q.isError && !q.data) body = <AuditNotice kind="error" error={q.error} onRetry={() => void q.refetch()} />
+  else if (!items) body = <div className="muted">Loading events</div>
   else if (items.length === 0 && !q.hasNextPage) {
     body = hasFilters(filters) ? (
       <EmptyState title="No events match these filters" body="Check the spelling: filters match exactly. Or widen the dates, or clear a filter." />
     ) : (
-      <EmptyState title="No events yet" body="Tapas writes an event when someone changes something. They show here, newest first." />
+      <EmptyState title="No events yet" body="Applications write an event when someone changes something. They show here, newest first." />
     )
   } else {
     body = (
       <>
-        {items.length > 0 && <AuditTable items={items} onMore={q.hasNextPage && !q.isFetchNextPageError ? () => void q.fetchNextPage() : undefined} loadingMore={q.isFetchingNextPage} />}
-        {items.length === 0 && q.hasNextPage && !q.isFetchNextPageError && (
-          <div className="aud-more">
-            <Button onClick={() => void q.fetchNextPage()} disabled={q.isFetchingNextPage}>
-              {q.isFetchingNextPage ? 'Loading more' : 'Show more'}
-            </Button>
-          </div>
-        )}
-        {q.isFetchNextPageError && <AuditNotice kind="error" message={problemText(q.error)} onRetry={() => void q.fetchNextPage()} />}
+        {items.length > 0 && <AuditTable items={items} onMore={more} loadingMore={q.isFetchingNextPage} lastEmpty={lastEmpty} searchedTo={searchedTo} showApp={first?.source === 'platform'} />}
+        {items.length === 0 && more && <More onMore={more} loading={q.isFetchingNextPage} keepLooking searchedTo={searchedTo} found={false} />}
+        {q.isFetchNextPageError && <AuditNotice kind="error" error={q.error} onRetry={() => void q.fetchNextPage()} />}
       </>
     )
   }
   return (
     <>
       <AuditFilters value={filters} onChange={setFilters} />
+      {first && !bad && <AuditNotice kind="source" page={first} onRetry={() => void q.refetch()} />}
       {body}
     </>
   )
 }
 
-/** Admin, Audit (platform admins, when audit.page.enabled is on): what happened in Tapas, newest first. */
+/** Whether this person may read the events, and if not, why; a platform admin always may. */
+function Access({ children }: { children: ReactNode }) {
+  const admin = useIsAdmin()
+  const access = useAuditAccess()
+  if (admin || access.data?.show) return children
+  if (access.isError) return <AuditNotice kind="error" error={access.error} onRetry={() => void access.refetch()} />
+  if (!access.data) return <div className="muted">Loading</div>
+  return <AuditNotice kind="access" reason={access.data.reason as Refusal} onRetry={() => void access.refetch()} />
+}
+
+/**
+ * Admin, Audit (when audit.page.enabled is on): audit events, newest first.
+ * For platform admins, and for whoever the audit route admits (the auditors):
+ * every application's events where the audit route can be read, otherwise Tapas's own.
+ */
 export function AdminAudit() {
   const info = useServerInfo()
   const me = useMe()
-  const admin = useIsAdmin()
   let body: ReactNode
   if (info.isPending || me.isPending) body = <div className="muted">Loading</div>
-  else if (info.isError) body = <AuditNotice kind="error" message={problemText(info.error)} onRetry={() => void info.refetch()} />
+  else if (info.isError) body = <AuditNotice kind="error" error={info.error} onRetry={() => void info.refetch()} />
   else if (!info.data.audit) body = <AuditNotice kind="off" />
-  else if (!admin) body = <AuditNotice kind="refused" message="Only platform admins can read the audit log." />
-  else body = <Events />
+  else
+    body = (
+      <Access>
+        <Events />
+      </Access>
+    )
   return (
-    <SettingsPage label="Audit" intro="What happened in Tapas, newest first: who did what to which object, and whether it was allowed.">
+    <SettingsPage label="Audit" intro="Who did what, newest first: the action, the object it was done to, and whether it was allowed.">
       {body}
     </SettingsPage>
   )

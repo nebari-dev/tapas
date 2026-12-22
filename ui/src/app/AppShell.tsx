@@ -12,7 +12,7 @@ import { useAgentAccess, useLogout, useMe, useWarmHome } from '../lib/queries'
 import { SlidingNav } from './NavHover'
 import { readStored, writeStored } from '../lib/storage'
 import { useAttention } from '../features/apps/Attention'
-import { useIsAdmin } from '../features/settings/admin/queries'
+import { useIsAdmin, useIsAuditor } from '../features/settings/admin/queries'
 import { useChatStatus } from '../features/chat/queries'
 import { isChatPath } from '../features/chat/shell'
 import { useVisibleHeight } from '../lib/viewport'
@@ -70,6 +70,7 @@ export function AppShell() {
   const agentAccess = useAgentAccess()
   const me = useMe().data
   const admin = useIsAdmin()
+  const auditor = useIsAuditor()
   // Signed in: the file picker may be opened any moment.
   useWarmHome(!!me)
   const idpOutage = useIdpOutage()
@@ -134,8 +135,8 @@ export function AppShell() {
           {navs.map((entry) => (
             <FeatureNavLink key={entry.to} entry={entry} />
           ))}
-          {/* The platform's settings, for platform admins. A person's own are in the account menu. */}
-          {admin && (
+          {/* The platform's settings, for platform admins, and its Audit tab for an auditor. A person's own are in the account menu. */}
+          {(admin || auditor) && (
             <NavLink to="/admin" aria-label="Admin" title="Admin">
               <ServerCog size={20} strokeWidth={STROKE} aria-hidden="true" />
               <span className="lbl">Admin</span>
