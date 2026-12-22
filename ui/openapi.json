@@ -4194,6 +4194,31 @@
         ],
         "type": "object"
       },
+      "GitSource": {
+        "additionalProperties": false,
+        "properties": {
+          "path": {
+            "description": "The workflow's folder in the repository; default its root",
+            "maxLength": 1024,
+            "type": "string"
+          },
+          "ref": {
+            "description": "A branch, a tag or a full 40-character commit SHA; default the repository's default branch. Import with the preview's source.revision to take exactly the commit you reviewed.",
+            "maxLength": 255,
+            "type": "string"
+          },
+          "url": {
+            "description": "The repository's https address, such as https://github.com/example/flows",
+            "maxLength": 2048,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "url"
+        ],
+        "type": "object"
+      },
       "Group": {
         "additionalProperties": false,
         "properties": {
@@ -4501,6 +4526,128 @@
         "required": [
           "yaml"
         ],
+        "type": "object"
+      },
+      "ImportInputBody1": {
+        "additionalProperties": false,
+        "properties": {
+          "changes": {
+            "description": "What this version changes",
+            "maxLength": 2000,
+            "type": "string"
+          },
+          "git": {
+            "$ref": "#/components/schemas/GitSource",
+            "description": "A folder of a Git repository, fetched at one commit"
+          },
+          "oci": {
+            "$ref": "#/components/schemas/OCISource",
+            "description": "A nebi bundle in an OCI registry"
+          },
+          "plan": {
+            "description": "The plan of the preview you reviewed: only exactly those files are imported, else 409",
+            "maxLength": 128,
+            "type": "string"
+          },
+          "task": {
+            "description": "For a folder without workflow.yaml: the pixi task a run starts",
+            "maxLength": 64,
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "ImportPreview": {
+        "additionalProperties": false,
+        "properties": {
+          "description": {
+            "description": "SKILL.md's description",
+            "type": "string"
+          },
+          "files": {
+            "description": "Every file the version would carry, small text files with their text",
+            "items": {
+              "$ref": "#/components/schemas/FileView"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "latest": {
+            "description": "Your workflow of this name's newest version; 0 when this import would be its first",
+            "format": "int64",
+            "type": "integer"
+          },
+          "name": {
+            "description": "SKILL.md's name: the workflow it imports to",
+            "type": "string"
+          },
+          "plan": {
+            "description": "Names exactly these files: import with it to take them and nothing else",
+            "type": "string"
+          },
+          "skill": {
+            "description": "SKILL.md as it is there",
+            "type": "string"
+          },
+          "source": {
+            "$ref": "#/components/schemas/WorkflowSourceView",
+            "description": "Where it is read, pinned to a commit or digest: import with that revision"
+          },
+          "specWritten": {
+            "description": "The folder has no workflow.yaml: one that runs the task was written for the version",
+            "type": "boolean"
+          },
+          "taskNeeded": {
+            "description": "The folder has no workflow.yaml and nothing names its task: preview and import again with task, one of tasks",
+            "type": "boolean"
+          },
+          "tasks": {
+            "description": "The tasks of pixi.toml",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "workflow": {
+            "$ref": "#/components/schemas/SpecView",
+            "description": "What workflow.yaml runs; absent while the task is to pick (taskNeeded)"
+          }
+        },
+        "required": [
+          "name",
+          "description",
+          "source",
+          "skill",
+          "specWritten",
+          "tasks",
+          "taskNeeded",
+          "files",
+          "latest"
+        ],
+        "type": "object"
+      },
+      "ImportPreviewInputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "git": {
+            "$ref": "#/components/schemas/GitSource",
+            "description": "A folder of a Git repository, fetched at one commit"
+          },
+          "oci": {
+            "$ref": "#/components/schemas/OCISource",
+            "description": "A nebi bundle in an OCI registry"
+          },
+          "task": {
+            "description": "For a folder without workflow.yaml: the pixi task a run starts",
+            "maxLength": 64,
+            "type": "string"
+          }
+        },
         "type": "object"
       },
       "Info": {
@@ -5993,6 +6140,21 @@
             "type": "string"
           }
         },
+        "type": "object"
+      },
+      "OCISource": {
+        "additionalProperties": false,
+        "properties": {
+          "ref": {
+            "description": "registry/repository@sha256:\u003cdigest\u003e; a reference by tag is refused",
+            "maxLength": 512,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "ref"
+        ],
         "type": "object"
       },
       "Owner": {
@@ -9646,6 +9808,10 @@
             "description": "SKILL.md as published",
             "type": "string"
           },
+          "sourceRevision": {
+            "description": "For an imported workflow: the full commit SHA or the digest this version was imported at",
+            "type": "string"
+          },
           "tag": {
             "type": "string"
           },
@@ -9692,6 +9858,10 @@
           },
           "repository": {
             "description": "The OCI repository of the bundle",
+            "type": "string"
+          },
+          "sourceRevision": {
+            "description": "For an imported workflow: the full commit SHA or the digest this version was imported at",
             "type": "string"
           },
           "tag": {
@@ -9795,6 +9965,10 @@
             "description": "Identity name of the person who published it",
             "type": "string"
           },
+          "source": {
+            "$ref": "#/components/schemas/WorkflowSourceView",
+            "description": "Where an imported workflow comes from; absent for one published from a home"
+          },
           "updatedAt": {
             "format": "date-time",
             "type": "string"
@@ -9842,6 +10016,35 @@
         ],
         "type": "object"
       },
+      "WorkflowSourceView": {
+        "additionalProperties": false,
+        "properties": {
+          "kind": {
+            "enum": [
+              "git",
+              "oci"
+            ],
+            "type": "string"
+          },
+          "path": {
+            "description": "The folder in the repository",
+            "type": "string"
+          },
+          "revision": {
+            "description": "The full commit SHA, or the manifest digest, the version is pinned to",
+            "type": "string"
+          },
+          "url": {
+            "description": "The repository's https address, or registry/repository",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "url"
+        ],
+        "type": "object"
+      },
       "WorkflowTrigger": {
         "additionalProperties": false,
         "properties": {
@@ -9882,6 +10085,10 @@
           "publisher": {
             "description": "Identity name of the person who published it",
             "type": "string"
+          },
+          "source": {
+            "$ref": "#/components/schemas/WorkflowSourceView",
+            "description": "Where an imported workflow comes from; absent for one published from a home"
           },
           "updatedAt": {
             "format": "date-time",
@@ -22129,6 +22336,240 @@
         ]
       }
     },
+    "/api/workflows/import": {
+      "post": {
+        "description": "The files are read again at the commit or digest named, checked as a publish is (a credentials file is refused), and pushed to the workflows registry as a Nebi bundle pinned by digest, so installs never depend on the source. The catalogue keeps where it came from. Importing the same repository folder at a new commit adds the next version; the same commit again is 409. Agents propose an import as a plan (action import-workflow).",
+        "operationId": "importWorkflow",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ImportInputBody1"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Published"
+                }
+              }
+            },
+            "description": "Created"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "502": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Bad Gateway"
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Import a workflow from a Git repository or an OCI registry as the next version of yours (browser session only)",
+        "tags": [
+          "workflows"
+        ]
+      }
+    },
+    "/api/workflows/import-preview": {
+      "post": {
+        "description": "Reads the folder (a Git repository's, at the commit its ref names) or the bundle (by digest) and checks it as a publish is checked, without importing anything: every file, SKILL.md, what workflow.yaml runs, and the commit or digest it is pinned to. A folder without workflow.yaml imports as it is; with several pixi tasks, taskNeeded lists them to pick one.",
+        "operationId": "previewWorkflowImport",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ImportPreviewInputBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImportPreview"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "502": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Bad Gateway"
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "What importing a workflow from a Git repository or an OCI registry would add (browser session only)",
+        "tags": [
+          "workflows"
+        ]
+      }
+    },
     "/api/workflows/publish": {
       "post": {
         "description": "As POST /api/jobs/{name}/publish, for a folder you name instead of a job's.",
@@ -22338,6 +22779,65 @@
           }
         ],
         "summary": "What publishing a folder of your home would send, without sending anything",
+        "tags": [
+          "workflows"
+        ]
+      }
+    },
+    "/api/workflows/schema": {
+      "get": {
+        "operationId": "getWorkflowSchema",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "contentEncoding": "base64",
+                  "type": "string"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "Content-Type": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "The JSON Schema of workflow.yaml, every field documented",
         "tags": [
           "workflows"
         ]

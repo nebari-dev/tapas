@@ -164,7 +164,7 @@ func TestImportFromGit(t *testing.T) {
 		t.Fatalf("pushed %v", got)
 	}
 	var detail struct {
-		Source struct{ Kind, URL, Path string } `json:"source"`
+		Source   struct{ Kind, URL, Path string } `json:"source"`
 		Versions []struct {
 			SourceRevision string `json:"sourceRevision"`
 		} `json:"versions"`

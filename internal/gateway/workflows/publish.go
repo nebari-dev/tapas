@@ -26,13 +26,13 @@ import (
 
 // WorkflowView is a published workflow as the API shows it.
 type WorkflowView struct {
-	ID          string      `json:"id"`
-	Name        string      `json:"name" doc:"SKILL.md's name, unique per publisher"`
-	Description string      `json:"description" doc:"SKILL.md's description"`
-	Publisher   string      `json:"publisher" doc:"Identity name of the person who published it"`
-	Latest      int64       `json:"latest" doc:"The newest version"`
+	ID          string              `json:"id"`
+	Name        string              `json:"name" doc:"SKILL.md's name, unique per publisher"`
+	Description string              `json:"description" doc:"SKILL.md's description"`
+	Publisher   string              `json:"publisher" doc:"Identity name of the person who published it"`
+	Latest      int64               `json:"latest" doc:"The newest version"`
 	Source      *WorkflowSourceView `json:"source,omitempty" doc:"Where an imported workflow comes from; absent for one published from a home"`
-	UpdatedAt   time.Time   `json:"updatedAt"`
+	UpdatedAt   time.Time           `json:"updatedAt"`
 }
 
 // VersionView is one published version: a bundle pinned by digest.

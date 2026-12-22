@@ -131,17 +131,17 @@ type WorkflowSourceView struct {
 
 // ImportPreview is what an import would add, read now.
 type ImportPreview struct {
-	Name        string     `json:"name" doc:"SKILL.md's name: the workflow it imports to"`
-	Description string     `json:"description" doc:"SKILL.md's description"`
+	Name        string             `json:"name" doc:"SKILL.md's name: the workflow it imports to"`
+	Description string             `json:"description" doc:"SKILL.md's description"`
 	Source      WorkflowSourceView `json:"source" doc:"Where it is read, pinned to a commit or digest: import with that revision"`
-	Skill       string     `json:"skill" doc:"SKILL.md as it is there"`
-	Workflow    *SpecView  `json:"workflow,omitempty" doc:"What workflow.yaml runs; absent while the task is to pick (taskNeeded)"`
-	SpecWritten bool       `json:"specWritten" doc:"The folder has no workflow.yaml: one that runs the task was written for the version"`
-	Tasks       []string   `json:"tasks" doc:"The tasks of pixi.toml"`
-	TaskNeeded  bool       `json:"taskNeeded" doc:"The folder has no workflow.yaml and nothing names its task: preview and import again with task, one of tasks"`
-	Plan        string     `json:"plan,omitempty" doc:"Names exactly these files: import with it to take them and nothing else"`
-	Files       []FileView `json:"files" doc:"Every file the version would carry, small text files with their text"`
-	Latest      int64      `json:"latest" doc:"Your workflow of this name's newest version; 0 when this import would be its first"`
+	Skill       string             `json:"skill" doc:"SKILL.md as it is there"`
+	Workflow    *SpecView          `json:"workflow,omitempty" doc:"What workflow.yaml runs; absent while the task is to pick (taskNeeded)"`
+	SpecWritten bool               `json:"specWritten" doc:"The folder has no workflow.yaml: one that runs the task was written for the version"`
+	Tasks       []string           `json:"tasks" doc:"The tasks of pixi.toml"`
+	TaskNeeded  bool               `json:"taskNeeded" doc:"The folder has no workflow.yaml and nothing names its task: preview and import again with task, one of tasks"`
+	Plan        string             `json:"plan,omitempty" doc:"Names exactly these files: import with it to take them and nothing else"`
+	Files       []FileView         `json:"files" doc:"Every file the version would carry, small text files with their text"`
+	Latest      int64              `json:"latest" doc:"Your workflow of this name's newest version; 0 when this import would be its first"`
 }
 
 type importPreviewInput struct {
