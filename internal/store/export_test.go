@@ -88,3 +88,6 @@ func OnBackupStripped(t interface{ Cleanup(func()) }, fn func(partial string)) {
 	backupStripped = fn
 	t.Cleanup(func() { backupStripped = orig })
 }
+
+// SentQuery is the statement Sent runs for n IDs.
+var SentQuery = sentQuery

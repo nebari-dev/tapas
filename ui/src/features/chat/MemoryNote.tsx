@@ -65,7 +65,7 @@ export function MemoryNote({ said, live, replied }: Props) {
     }
   }, [waiting, qc])
 
-  // Memory is off, or pi runs on the person's own key: nothing is saved, and the Memory chip is not there either.
+  // Memory is off, or pi runs on the person's own key: nothing is saved, and /remember is not offered either.
   if (mode !== 'platform' || !list) return null
   if (!saved && !live) return null
   return (

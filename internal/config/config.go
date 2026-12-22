@@ -92,6 +92,8 @@ type Platform struct {
 	// token the agent token broker mints; off by default, and only for
 	// executor kubernetes.
 	Frames FramesCfg `json:"frames"`
+	// Audit configures reading the audit log in Tapas; off by default.
+	Audit AuditCfg `json:"audit"`
 	// Workloads is the extra isolation of people's pods (apps, previews and
 	// job runs); off by default.
 	Workloads WorkloadsCfg `json:"workloads"`
@@ -133,6 +135,80 @@ type FramesCfg struct {
 	// Service names the agentTokens.services entry whose token Frames takes;
 	// default "frames".
 	Service string `json:"service"`
+}
+
+// AuditCfg is the audit section. Tapas records its audit events whatever it
+// says.
+type AuditCfg struct {
+	Page struct {
+		// Enabled serves GET /api/audit/events and /api/audit/access;
+		// GET /api/info then says audit is on.
+		Enabled bool `json:"enabled"`
+	} `json:"page"`
+	// Export sends Tapas's audit events to the audit pipeline.
+	Export AuditExportCfg `json:"export"`
+	// Read is where the platform's audit log is read.
+	Read AuditReadCfg `json:"read"`
+}
+
+// AuditReadCfg is audit.read. With no URL no client is built, and Tapas
+// reads only its own table.
+type AuditReadCfg struct {
+	// URL is the audit route's address, without /loki/api/v1/query_range,
+	// which the client adds. The gateway calls it with the person's own
+	// token, which the agent token broker mints, so it needs agentTokens. It
+	// and Service are checked only while URL is set.
+	URL string `json:"url"`
+	// Service names the agentTokens.services entry whose token the route
+	// takes; default "audit".
+	Service string `json:"service"`
+}
+
+// AuditExportCfg is audit.export. Off, no sender is built, no loop runs and
+// nothing is sent; events still wait on their rows and are sent, oldest
+// first, once it is turned on.
+type AuditExportCfg struct {
+	Enabled bool `json:"enabled"`
+	// URL is the full address of Tapas's receiver on the audit collector,
+	// path included, such as http://<collector>:<port>/v1/logs. It is
+	// checked and used only while Enabled; no OTEL_* variable is read for
+	// it.
+	URL string `json:"url"`
+}
+
+// validate checks the URL only with export on. No message repeats it: it
+// may hold a credential.
+func (c AuditExportCfg) validate(bad func(key, format string, a ...any)) {
+	if !c.Enabled {
+		return
+	}
+	if u, err := url.Parse(c.URL); c.URL == "" || err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Hostname() == "" {
+		bad("audit.export.url", "enabled needs the http or https address of Tapas's receiver on the audit collector, with a host (the value is not shown: it may hold a credential)")
+	} else if u.User != nil {
+		bad("audit.export.url", "must not carry a user name or password (the value is not shown)")
+	} else if strings.ContainsAny(c.URL, "?#") {
+		bad("audit.export.url", "must be the receiver's address only, without a query or fragment (the value is not shown: it may hold a token)")
+	}
+}
+
+// validate checks the URL, and what a read needs of agentTokens, only while
+// there is one. No message repeats the URL: it may hold a credential.
+func (c AuditReadCfg) validate(tokens AgentTokensCfg, bad func(key, format string, a ...any)) {
+	if c.URL == "" {
+		return
+	}
+	if u, err := url.Parse(c.URL); err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Hostname() == "" {
+		bad("audit.read.url", "needs the audit route's http or https address with a host (the value is not shown: it may hold a credential)")
+	} else if u.User != nil {
+		bad("audit.read.url", "must not carry a user name or password: the route is called with the person's token (the value is not shown)")
+	} else if strings.ContainsAny(c.URL, "?#") {
+		bad("audit.read.url", "must be the audit route's address only, without a query or fragment (the value is not shown: it may hold a token)")
+	}
+	if !tokens.Enabled {
+		bad("agentTokens.enabled", "required with audit.read.url: the audit route is called with a token the broker mints")
+	} else if !slices.ContainsFunc(tokens.Services, func(s AgentTokenService) bool { return s.Name == c.Service }) {
+		bad("audit.read.service", "must name an entry of agentTokens.services: the broker mints the audit route's token from it")
+	}
 }
 
 // DefaultAgentTokenScope is the scope an exchange asks for when a service
@@ -1347,6 +1423,7 @@ func (p *Platform) applyDefaults() {
 	setStr(&p.Memory.APIKeySecret.Key, "api-key")
 	setDur(&p.Frames.Timeout, 10*time.Second)
 	setStr(&p.Frames.Service, "frames")
+	setStr(&p.Audit.Read.Service, "audit")
 	if p.AI.DailyTokensPerUser == 0 {
 		p.AI.DailyTokensPerUser = 200000
 	}
@@ -1691,6 +1768,8 @@ func (p Platform) Validate() error {
 	p.Branding.validate(bad)
 	p.Limits.validate(bad)
 	p.AgentTokens.validate(p.Auth.OIDC, bad)
+	p.Audit.Export.validate(bad)
+	p.Audit.Read.validate(p.AgentTokens, bad)
 	p.validateExecutor(bad)
 	if p.Limits.Namespace.IsSet() && p.Namespaces.Mode == "shared" {
 		bad("limits.namespace", "only applies when namespaces.mode is per-user or per-team: in the shared namespace one quota would cap everyone together")

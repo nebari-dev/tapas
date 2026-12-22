@@ -5,6 +5,7 @@ package cli
 import (
 	"github.com/spf13/cobra"
 
+	"github.com/nebari-dev/javo/internal/cli/auditcmd"
 	"github.com/nebari-dev/javo/internal/cli/backupcmd"
 	"github.com/nebari-dev/javo/internal/cli/dbcmd"
 	"github.com/nebari-dev/javo/internal/cli/dbflag"
@@ -33,6 +34,7 @@ func New(newClaims homeclaims.Factory, openStore dbflag.Opener) *cobra.Command {
 	root.AddCommand(secretscmd.New(openStore, kekFromSecret))
 	root.AddCommand(dbcmd.New(openStore))
 	root.AddCommand(storagecmd.New(openStore))
+	root.AddCommand(auditcmd.New(openStore))
 	root.AddCommand(backupcmd.New(openStore))
 	root.AddCommand(servercmd.NewServer())
 	root.AddCommand(servercmd.NewLocal())
