@@ -121,6 +121,8 @@ type GapStatus struct {
 	Enabled bool `json:"enabled" doc:"Report a gap is on"`
 	// Repository is where reports become GitHub issues; absent when none.
 	Repository string `json:"repository,omitempty" doc:"The GitHub repository (owner/name) reports are filed in as issues; the issue holds what you write in the form"`
+	// Reviewer is true when the caller reads every report (GET /api/gaps?all=true).
+	Reviewer bool `json:"reviewer,omitempty" doc:"You read every report: the team that works on them, or a platform admin"`
 }
 
 // GapIssue is the GitHub issue a report was filed as.
@@ -264,6 +266,7 @@ func (a *API) Register(api huma.API) {
 		st := GapStatus{Enabled: !a.Off}
 		if st.Enabled {
 			st.Repository = a.Repository
+			st.Reviewer = a.reviewer(authn.User(ctx))
 		}
 		return &struct{ Body GapStatus }{st}, nil
 	})
@@ -285,10 +288,16 @@ func (a *API) Register(api huma.API) {
 
 	huma.Register(api, tagged(huma.Operation{
 		OperationID: "listGapReports", Method: http.MethodGet, Path: Route,
-		Summary: "The reports you sent, newest first",
-	}), func(ctx context.Context, _ *struct{}) (*struct{ Body []GapReportView }, error) {
+		Summary:     "The reports you sent, newest first; with all, every report (reviewers and platform admins)",
+		Description: "all lists every report, newest first, at most " + strconv.Itoa(MaxListAll) + ", each with who sent it; it is recorded in the audit log. 403 for anyone who does not read every report.",
+	}), func(ctx context.Context, in *struct {
+		All bool `query:"all" doc:"Every report, for the team that works on them"`
+	}) (*struct{ Body []GapReportView }, error) {
 		if err := a.open(ctx); err != nil {
 			return nil, err
+		}
+		if in.All {
+			return a.listAll(ctx)
 		}
 		rows, err := a.DB.GapReports().ListByReporter(ctx, authn.User(ctx).ID)
 		if err != nil {
@@ -476,6 +485,37 @@ func (a *API) Register(api huma.API) {
 // address reads whoever opens it's own home. A pick that cannot be copied
 // is 422 on body.chats; the chat app's own refusals (not running, chat
 // off) pass on as they are.
+
+// MaxListAll is the most reports one list of every report holds.
+const MaxListAll = 500
+
+// listAll is every report, newest first, each with who sent it, for a
+// reviewer or a platform admin; the list is recorded in the audit log.
+func (a *API) listAll(ctx context.Context) (*struct{ Body []GapReportView }, error) {
+	if !a.reviewer(authn.User(ctx)) {
+		return nil, problem.New(http.StatusForbidden, reasons.Msg(reasons.MsgGapListAllReviewersOnly))
+	}
+	rows, err := a.DB.GapReports().ListAll(ctx, MaxListAll)
+	if err != nil {
+		return nil, problem.Internal("gap_report.list_failed", err)
+	}
+	if err := a.DB.GapReports().AuditListAll(ctx, authn.Actor(ctx), len(rows)); err != nil {
+		return nil, problem.Internal("gap_report.audit_failed", err)
+	}
+	out := &struct{ Body []GapReportView }{Body: make([]GapReportView, 0, len(rows))}
+	for _, r := range rows {
+		v := viewOf(r)
+		// Who sent it, by their account name when the directory has no entry.
+		v.Reporter = &GapPerson{Username: r.Reporter}
+		if a.People != nil {
+			if p, err := a.People.ByName(ctx, r.Reporter); err == nil {
+				v.Reporter = &GapPerson{Username: p.Username, DisplayName: p.DisplayName}
+			}
+		}
+		out.Body = append(out.Body, v)
+	}
+	return out, nil
+}
 
 // file stores report as the caller's: the form's route and an approved
 // report-gap plan both file through here, with the same checks and limits.

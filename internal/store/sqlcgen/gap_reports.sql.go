@@ -406,6 +406,50 @@ func (q *Queries) ListGapFiles(ctx context.Context, reportID sql.NullString) ([]
 	return items, nil
 }
 
+const listGapReports = `-- name: ListGapReports :many
+SELECT id, reporter, kind, title, details, created_at, issue_repository, issue_number, issue_url, issue_error, issue_tried_at, slack_posted_at, slack_error, slack_tried_at, issue_state, issue_labels FROM gap_reports ORDER BY created_at DESC, id DESC LIMIT $1
+`
+
+func (q *Queries) ListGapReports(ctx context.Context, limit int32) ([]GapReport, error) {
+	rows, err := q.db.QueryContext(ctx, listGapReports, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []GapReport
+	for rows.Next() {
+		var i GapReport
+		if err := rows.Scan(
+			&i.ID,
+			&i.Reporter,
+			&i.Kind,
+			&i.Title,
+			&i.Details,
+			&i.CreatedAt,
+			&i.IssueRepository,
+			&i.IssueNumber,
+			&i.IssueUrl,
+			&i.IssueError,
+			&i.IssueTriedAt,
+			&i.SlackPostedAt,
+			&i.SlackError,
+			&i.SlackTriedAt,
+			&i.IssueState,
+			&i.IssueLabels,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listGapReportsByReporter = `-- name: ListGapReportsByReporter :many
 SELECT id, reporter, kind, title, details, created_at, issue_repository, issue_number, issue_url, issue_error, issue_tried_at, slack_posted_at, slack_error, slack_tried_at, issue_state, issue_labels FROM gap_reports WHERE reporter = $1 ORDER BY created_at DESC, id DESC
 `

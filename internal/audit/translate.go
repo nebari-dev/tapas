@@ -184,6 +184,7 @@ var actions = map[string]mapping{
 	"gap_report.create":     {},
 	"gap_report.delete":     {},
 	"gap_report.delete_all": {},
+	"gap_report.list_all":   {},
 	"gap_report.read":       {},
 }
 

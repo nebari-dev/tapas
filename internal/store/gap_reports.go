@@ -144,6 +144,23 @@ func (g *GapReports) ListByReporter(ctx context.Context, reporter string) ([]Gap
 	return gapReportsOf(rows)
 }
 
+// ListAll returns every report, newest first, at most limit of them: what
+// the team that works on reports reads (the gateway checks who may).
+func (g *GapReports) ListAll(ctx context.Context, limit int) ([]GapReport, error) {
+	rows, err := g.s.q.ListGapReports(ctx, int32(limit))
+	if err != nil {
+		return nil, err
+	}
+	return gapReportsOf(rows)
+}
+
+// AuditListAll records that actor listed every report.
+func (g *GapReports) AuditListAll(ctx context.Context, actor model.Actor, count int) error {
+	return g.s.mutate(ctx, actor, func(*sqlcgen.Queries) (effect, error) {
+		return effect{audit: &auditRow{action: "gap_report.list_all", kind: gapReportKind, detail: map[string]int{"count": count}}}, nil
+	})
+}
+
 // gapReportsOf is each row as a GapReport.
 func gapReportsOf(rows []sqlcgen.GapReport) ([]GapReport, error) {
 	out := make([]GapReport, 0, len(rows))

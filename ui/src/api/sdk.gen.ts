@@ -1420,7 +1420,9 @@ export const getFrame = <ThrowOnError extends boolean = false>(options: Options<
 });
 
 /**
- * The reports you sent, newest first
+ * The reports you sent, newest first; with all, every report (reviewers and platform admins)
+ *
+ * all lists every report, newest first, at most 500, each with who sent it; it is recorded in the audit log. 403 for anyone who does not read every report.
  */
 export const listGapReports = <ThrowOnError extends boolean = false>(options?: Options<ListGapReportsData, ThrowOnError>): RequestResult<ListGapReportsResponses, ListGapReportsErrors, ThrowOnError> => (options?.client ?? client).get<ListGapReportsResponses, ListGapReportsErrors, ThrowOnError>({
     security: [{

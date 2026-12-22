@@ -7,6 +7,9 @@ SELECT * FROM gap_reports WHERE id = $1;
 -- name: ListGapReportsByReporter :many
 SELECT * FROM gap_reports WHERE reporter = $1 ORDER BY created_at DESC, id DESC;
 
+-- name: ListGapReports :many
+SELECT * FROM gap_reports ORDER BY created_at DESC, id DESC LIMIT $1;
+
 -- name: CountGapReportsSince :one
 SELECT count(*) FROM gap_reports WHERE reporter = $1 AND created_at >= $2;
 

@@ -69,6 +69,28 @@ describe('Report a gap', () => {
     expect(buttons.map((b) => b.getAttribute('href'))).toEqual(['/chat?prompt=%2Freport%20', '/chat?prompt=%2Freport%20'])
   })
 
+  it('shows a reviewer every report, with who sent it, and nobody else', async () => {
+    const api = mockApi({
+      'GET /api/me': { body: me },
+      'GET /api/gaps/status': { body: { enabled: true, reviewer: true } },
+      'GET /api/gaps': (c) =>
+        c.path.includes('all=true') ? { body: [{ ...bug, id: 'r9', title: 'Export to CSV', reporter: { username: 'bob', displayName: 'Bob' } }, bug] } : { body: [bug] },
+    })
+    renderApp('/reports')
+    await userEvent.click(await screen.findByRole('tab', { name: 'All reports' }))
+    const row = (await screen.findByRole('link', { name: 'Export to CSV' })).closest('tr') as HTMLElement
+    expect(within(row).getByText('Bob')).toBeTruthy()
+    expect(api.calls.some((c) => c.path === '/api/gaps?all=true')).toBe(true)
+  })
+
+  it('offers no other tab to someone who reads only their own reports', async () => {
+    const api = mockApi({ ...ON, 'GET /api/gaps': { body: [bug] } })
+    renderApp('/reports')
+    await screen.findByRole('link', { name: bug.title })
+    expect(screen.queryByRole('tab', { name: 'All reports' })).toBeNull()
+    expect(api.calls.some((c) => c.path.includes('all=true'))).toBe(false)
+  })
+
   it('lists the reports the person sent, each linking to its page', async () => {
     mockApi({ ...ON, 'GET /api/gaps': { body: [bug, { ...bug, id: 'r2', kind: 'feature', title: 'Export to CSV' }] } })
     renderApp('/reports')

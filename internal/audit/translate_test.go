@@ -111,7 +111,7 @@ func TestTranslateEveryAction(t *testing.T) {
 		"audit.export.disabled", "audit.export.enabled", "audit.set_aside.discard", "audit.set_aside.retry",
 		"connector.connect", "connector.create", "connector.delete", "connector.update", "device.approve", "device.deny",
 		"folder.create", "folder.delete",
-		"gap_report.create", "gap_report.delete", "gap_report.delete_all", "gap_report.read",
+		"gap_report.create", "gap_report.delete", "gap_report.delete_all", "gap_report.list_all", "gap_report.read",
 		"home.adopt", "home.delete", "home.restore",
 		"home_layout.reset", "home_layout.set",
 		"job.cancel", "job.connectors.remove", "job.create", "job.delete", "job.purge", "job.review", "job.run", "job.set_env", "job.update",

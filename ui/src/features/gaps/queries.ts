@@ -19,6 +19,15 @@ export function useGapsShown(): boolean {
   return useGapStatus().data?.enabled === true
 }
 
+/** Every report, for the team that works on them (GET /api/gaps?all=true); off for anyone else. */
+export function useAllGapReports(reviewer: boolean) {
+  return useQuery({
+    queryKey: [...GAPS, 'all'],
+    enabled: reviewer,
+    queryFn: async () => (await listGapReports({ query: { all: true }, throwOnError: true })).data ?? [],
+  })
+}
+
 /** The person's reports whose issue has updates they have not seen, read again every minute; none while Report a gap is off. */
 export function useUnseenGapUpdates() {
   const on = useGapsShown()

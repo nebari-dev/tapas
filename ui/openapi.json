@@ -4492,6 +4492,10 @@
           "repository": {
             "description": "The GitHub repository (owner/name) reports are filed in as issues; the issue holds what you write in the form",
             "type": "string"
+          },
+          "reviewer": {
+            "description": "You read every report: the team that works on them, or a platform admin",
+            "type": "boolean"
           }
         },
         "required": [
@@ -18159,7 +18163,20 @@
     },
     "/api/gaps": {
       "get": {
+        "description": "all lists every report, newest first, at most 500, each with who sent it; it is recorded in the audit log. 403 for anyone who does not read every report.",
         "operationId": "listGapReports",
+        "parameters": [
+          {
+            "description": "Every report, for the team that works on them",
+            "explode": false,
+            "in": "query",
+            "name": "all",
+            "schema": {
+              "description": "Every report, for the team that works on them",
+              "type": "boolean"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "content": {
@@ -18207,6 +18224,16 @@
             },
             "description": "Not Found"
           },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
           "500": {
             "content": {
               "application/problem+json": {
@@ -18218,7 +18245,7 @@
             "description": "Internal Server Error"
           }
         },
-        "summary": "The reports you sent, newest first",
+        "summary": "The reports you sent, newest first; with all, every report (reviewers and platform admins)",
         "tags": [
           "gaps"
         ]

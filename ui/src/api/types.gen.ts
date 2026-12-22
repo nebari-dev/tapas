@@ -1817,6 +1817,10 @@ export type GapStatus = {
      * The GitHub repository (owner/name) reports are filed in as issues; the issue holds what you write in the form
      */
     repository?: string;
+    /**
+     * You read every report: the team that works on them, or a platform admin
+     */
+    reviewer?: boolean;
 };
 
 export type GapUnseen = {
@@ -8522,7 +8526,12 @@ export type GetFrameResponse = GetFrameResponses[keyof GetFrameResponses];
 export type ListGapReportsData = {
     body?: never;
     path?: never;
-    query?: never;
+    query?: {
+        /**
+         * Every report, for the team that works on them
+         */
+        all?: boolean;
+    };
     url: '/api/gaps';
 };
 
@@ -8539,6 +8548,10 @@ export type ListGapReportsErrors = {
      * Not Found
      */
     404: ErrorModel;
+    /**
+     * Unprocessable Entity
+     */
+    422: ErrorModel;
     /**
      * Internal Server Error
      */
