@@ -5,7 +5,7 @@ sidebar:
   order: 11.2
 ---
 
-With Report a gap on, the sidebar has **Report a gap**: a form where people report a bug or ask for a feature, with screenshots and chats attached, and a list of the reports they sent ([what people see](/using/report-a-gap/)). Each report can become an issue in one GitHub repository, be announced in one Slack channel, and show the reporter what happens on its issue. Off, the default, the form says that a platform admin turns it on with `gapReports.enabled`, and its API answers the same.
+With Report a gap on, people report a bug or ask for a feature from the chat (`/report`, or **Report a gap** under a reply): the chat drafts the report with the MCP tool `report_gap` and the person approves it on a card ([what people see](/using/report-a-gap/)). Agents outside the chat use the same tool. There is no sidebar item and no form. Each report can become an issue in one GitHub repository, be announced in one Slack channel, and show the reporter what happens on its issue. Off, the default, the chat does not offer `/report`, agents are not offered `report_gap`, and the API says that a platform admin turns it on with `gapReports.enabled`.
 
 ## Set it up
 
@@ -66,13 +66,13 @@ Install or upgrade the release with these values. The chart refuses a `github.re
 
 ### 5. Check it
 
-1. Sign in and open **Report a gap** in the sidebar, or go to `/report`. The form says which repository the text goes to.
-2. Send a short bug report. Within about 30 seconds the report's page shows **filed as issue #N**, the issue is in the repository with the configured labels, and the channel has one message linking both.
-3. Comment on the issue. Within about 30 seconds the report shows the comment under **Updates**, and the sidebar's **Report a gap** counts it until you open the report.
+1. Sign in and open the chat.
+2. Type `/report` and a short bug, then approve the report on the card. Within about 30 seconds the report's page shows **filed as issue #N**, the issue is in the repository with the configured labels, and the channel has one message linking both.
+3. Comment on the issue. Within about 30 seconds the report shows the comment under **Updates**, and **Needs your attention** lists it until you open the report.
 
 If nothing is filed, the controller's log says why (`filing a gap report`, `announcing a gap report`, with GitHub's or Slack's answer). A refused report is tried again five minutes later.
 
-To share the form, link `/report` on your platform's address (`/report?kind=bug` or `/report?kind=feature` open that kind); it can be pinned in a Slack channel.
+To share it, link `/chat?prompt=%2Freport%20` on your platform's address: it opens a new chat with `/report` started, and can be pinned in a Slack channel.
 
 ## What is kept, and who reads it
 

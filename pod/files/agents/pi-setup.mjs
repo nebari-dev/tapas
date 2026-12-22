@@ -331,10 +331,12 @@ const MCP_URL = new URL('mcp', HELPER_URL).href
 // service, an approval, a denial). Pi's default exposure, codemode, reaches
 // them only from scripts, as one codemode call. The broker names a
 // connector's tool <connector>__<tool>; Tapas's own tools have no __ and
-// stay hidden, since the agent reaches the API through javo-api. One is
+// stay hidden, since the agent reaches the API through javo-api. Two are
 // direct too: propose_plan (internal/mcp, ProposePlanTool), so a change the
-// agent proposes is a Tapas tool call whose plan the chat shows as a card.
-const MCP_ENTRY = { url: MCP_URL, exposure: 'hidden', toolExposure: { '*__*': 'direct', propose_plan: 'direct' } }
+// agent proposes is a Tapas tool call whose plan the chat shows as a card,
+// and report_gap (ReportGapTool), whose report the person approves the same
+// way (the chat's /report asks for it).
+const MCP_ENTRY = { url: MCP_URL, exposure: 'hidden', toolExposure: { '*__*': 'direct', propose_plan: 'direct', report_gap: 'direct' } }
 
 // HOLD_HEADERS ask Tapas to keep a write that needs approval open until the
 // person decides (internal/mcp, HoldHeader), instead of answering with the
