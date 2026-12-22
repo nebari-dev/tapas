@@ -10,7 +10,7 @@ urls.uiHost, urls.appsHost, auth.oidc.issuer and auth.oidc.clientID are
 rendered as templates. */ -}}
 {{- $cfg := deepCopy .Values.config -}}
 {{- $_ := set $cfg "containerImages" (dict "enabled" .Values.containerImages.enabled "allowedRegistries" .Values.containerImages.allowedRegistries) -}}
-{{- $_ := set $cfg "source" (dict "cloneImage" .Values.source.cloneImage "gitConfig" .Values.source.gitConfig "previews" .Values.source.previews) -}}
+{{- $_ := set $cfg "source" (dict "cloneImage" .Values.source.cloneImage "gitConfig" .Values.source.gitConfig "previews" .Values.source.previews "collaboration" .Values.source.collaboration) -}}
 {{- $_ := set $cfg "branding" (include "javo.brandingConfig" . | fromJson) -}}
 {{- $_ := set $cfg "namespaces" (merge (dict "shared" .Values.workspaceNamespace) (default (dict) $cfg.namespaces)) -}}
 {{- if include "javo.connectorPolicyConfigMap" . -}}

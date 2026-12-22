@@ -1,9 +1,10 @@
 import { Dialog } from '@base-ui/react/dialog'
 import { Command, useCommandState } from 'cmdk'
 import { ArrowLeft, Search, type LucideIcon } from 'lucide-react'
-import { createContext, useContext, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { Kbd } from '../../components/Kbd'
+import { useDialogMotion } from '../../components/useDialogMotion'
 import { match, matchItem } from './match'
 
 /** One row of the palette. */
@@ -185,6 +186,20 @@ export function Palette(props: {
   const [slot, setSlot] = useState<HTMLElement | null>(null)
   const before = useRef<Element | null>(typeof document === 'undefined' ? null : document.activeElement)
   const input = useRef<HTMLInputElement>(null)
+  // Drawn only while open: it scales in, and every close plays its exit first (components/useDialogMotion.ts).
+  const { root, close } = useDialogMotion(props.onClose)
+  // Cmd+K or Ctrl+K closes it too: heard here first, so the exit plays before the shell takes it away.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'k') {
+        e.preventDefault()
+        e.stopPropagation()
+        close()
+      }
+    }
+    window.addEventListener('keydown', onKey, true)
+    return () => window.removeEventListener('keydown', onKey, true)
+  }, [close])
 
   const query = search.trim()
   const asked = props.asking?.(query)
@@ -211,7 +226,7 @@ export function Palette(props: {
       return
     }
     props.onUse(item)
-    props.onClose()
+    close()
     item.run()
   }
   const showing = useRef((on: boolean, title?: string) => {
@@ -222,7 +237,7 @@ export function Palette(props: {
 
   return (
     <Dialog.Root
-      open
+      {...root}
       onOpenChange={(open, details) => {
         if (open) return
         // A panel handles its own Escape (a confirmation cancels); in the actions list Escape goes back.
@@ -231,7 +246,7 @@ export function Palette(props: {
           if (!panel) back()
           return
         }
-        props.onClose()
+        close()
       }}
     >
       <Dialog.Portal>
@@ -247,7 +262,7 @@ export function Palette(props: {
           }}
         >
           <Dialog.Title className="sr-only">Search and commands</Dialog.Title>
-          <Controls.Provider value={{ close: props.onClose, slot, showing }}>
+          <Controls.Provider value={{ close: () => close(), slot, showing }}>
             <Command label="Search" shouldFilter={!!page} filter={actionFilter} value={value} onValueChange={setValue} vimBindings={false} loop>
               <div className="pal-search">
                 {page ? (

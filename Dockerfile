@@ -76,8 +76,9 @@ FROM restic/restic:0.19.1@sha256:136600b6ff6843d61d355f7f71f460a166429f35de6fd11
 # The nebi 0.16 CLI (copied into pods of apps with Nebi access): the upstream
 # release tarballs, checked against the sha256 in the release's checksums.txt
 # (DEPENDENCIES.md). Both are fetched on the build machine; the one for the
-# image's architecture is unpacked.
-FROM --platform=$BUILDPLATFORM golang:1.26.12-bookworm@sha256:3b99e9aac875be108f84977411858dff8155b1ee26f154a4c025139f7b3353ff AS nebi
+# image's architecture is unpacked, in the node image the UI stages pull
+# anyway (the golang image is ten times its size, for tar alone).
+FROM --platform=$BUILDPLATFORM node:22.23.4-bookworm-slim@sha256:4b150b48b4116e2a22f2c39cc27025fbf4f153e2078fd3b14d159fdb5c7279da AS nebi
 ARG TARGETARCH
 ADD --checksum=sha256:f23f55f3ab7f58d7c6a9b94d3db836406320f4763d91aecffc330f83967b4567 \
     https://github.com/nebari-dev/nebi/releases/download/v0.16/nebi_0.16_linux_x86_64.tar.gz /dl/nebi-amd64.tar.gz
@@ -131,8 +132,9 @@ FROM scratch AS javo-bin
 ARG TARGETARCH
 COPY --from=build /out/javo /out/javo-sandbox /linux_${TARGETARCH}/
 
-FROM gcr.io/distroless/static-debian13:nonroot@sha256:18f4cc26c9ffa7f20a359298be7deadac5c607c8e03a02b8119f1a5fc2f82c99
-ARG TARGETARCH
+# Everything in the image but the javo binaries, so CI can build it while
+# javo compiles (branch-image.yml) and keep its layers in a cache.
+FROM gcr.io/distroless/static-debian13:nonroot@sha256:18f4cc26c9ffa7f20a359298be7deadac5c607c8e03a02b8119f1a5fc2f82c99 AS base
 COPY --from=restic /usr/bin/restic /usr/local/bin/restic
 # Not a pod file: only pods of apps with Nebi access copy it.
 COPY --from=nebi /out/nebi /opt/javo-nebi-files/nebi
@@ -144,6 +146,9 @@ COPY pod/files/ /opt/javo-files/
 COPY --from=pod-files /out/terminal.html /opt/javo-files/agents/terminal.html
 COPY --chmod=755 pod/javo-api/javo-api.mjs /opt/javo-files/bin/javo-api
 COPY --chmod=755 pod/bin/ /opt/javo-files/bin/
+
+FROM base
+ARG TARGETARCH
 # The coding agents start through it when they are locked in with Landlock
 # (pod/files/agents/agent-lock.sh).
 COPY --from=javo-bin /linux_${TARGETARCH}/javo-sandbox /opt/javo-files/bin/javo-sandbox
@@ -151,5 +156,9 @@ COPY --from=javo-bin /linux_${TARGETARCH}/javo-sandbox /opt/javo-files/bin/javo-
 # cached, and a build from a layer cache adds this one without fetching
 # them or the stages they copy from.
 COPY --link --from=javo-bin /linux_${TARGETARCH}/javo /javo
+# The release tag, for javo to report when it was not linked in: the release
+# compiles javo before the tag exists (internal/buildinfo).
+ARG JAVO_VERSION=
+ENV JAVO_VERSION=${JAVO_VERSION}
 USER 65532:65532
 ENTRYPOINT ["/javo"]

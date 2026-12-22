@@ -90,15 +90,15 @@ const body = (m: ReturnType<typeof mockApi>, method: string) => m.calls.filter((
 describe('Connectors (admin)', () => {
   it('is not there for members', async () => {
     const m = mockApi({ 'GET /api/me': { body: me }, 'GET /api/secrets': { body: { items: [] } } })
-    renderApp('/settings/connectors')
-    expect(await screen.findByRole('heading', { level: 1, name: 'Settings' })).toBeTruthy()
+    renderApp('/admin/connectors')
+    expect(await screen.findByText('This area is for platform admins.')).toBeTruthy()
     expect(screen.queryByRole('link', { name: 'Connectors' })).toBeNull()
     expect(m.count('GET', '/api/admin/connectors')).toBe(0)
   })
 
   it('lists every connector with whether it is on', async () => {
     api()
-    renderApp('/settings/connectors')
+    renderApp('/admin/connectors')
     expect((await screen.findByRole('link', { name: 'Connectors' })).getAttribute('aria-current')).toBe('page')
     const list = await screen.findByRole('table', { name: 'Connectors' })
     const rows = within(list).getAllByRole('row').slice(1)
@@ -120,7 +120,7 @@ describe('Connectors (admin)', () => {
       'GET /api/admin/connectors': { body: { items: [github, wiki] } },
       'GET /api/admin/connectors/catalog': { body: { items: [{ ...catalog.items[0], id: 'github', slug: 'github', name: 'GitHub' }] } },
     })
-    renderApp('/settings/connectors')
+    renderApp('/admin/connectors')
     const rows = within(await screen.findByRole('table', { name: 'Connectors' })).getAllByRole('row').slice(1)
     expect(rows[0].textContent).toContain('GitHub')
     expect(rows[0].querySelector('.mark')).not.toBeNull()
@@ -132,7 +132,7 @@ describe('Connectors (admin)', () => {
     api({
       'GET /api/admin/connectors': { status: 409, body: { status: 409, title: 'Connectors are off on this platform (connectors.enabled in the platform config).' } },
     })
-    renderApp('/settings/connectors')
+    renderApp('/admin/connectors')
     expect(await screen.findByText(/Connectors are off on this platform/)).toBeTruthy()
     expect(screen.queryByRole('button', { name: 'Add connector' })).toBeNull()
   })
@@ -142,7 +142,7 @@ describe('Connectors (admin)', () => {
       'GET /api/admin/connectors': { body: { items: [wiki] } },
       'POST /api/admin/connectors': (c: Call) => ({ status: 201, body: { ...chat, id: 'c-9', ...(c.body as object) } }),
     })
-    renderApp('/settings/connectors')
+    renderApp('/admin/connectors')
     await userEvent.click(await screen.findByRole('button', { name: 'Set up Team chat' }))
     const form = await screen.findByRole('form', { name: 'Add Team chat' })
     expect(within(form).getByText(/Create an OAuth app at the vendor/)).toBeTruthy()
@@ -170,7 +170,7 @@ describe('Connectors (admin)', () => {
 
   it('adds a custom MCP server by its address', async () => {
     const m = api({ 'POST /api/admin/connectors': (c: Call) => ({ status: 201, body: { ...wiki, ...(c.body as object) } }) })
-    renderApp('/settings/connectors')
+    renderApp('/admin/connectors')
     await userEvent.click(await screen.findByRole('button', { name: 'Add a custom MCP server' }))
     const form = await screen.findByRole('form', { name: 'Add a custom connector' })
     await userEvent.type(within(form).getByLabelText('Name'), 'Docs')
@@ -195,7 +195,7 @@ describe('Connectors (admin)', () => {
 
   it('never shows the stored client secret, and keeps it when the field is left empty', async () => {
     const m = api({ 'PUT /api/admin/connectors/c-1': (c: Call) => ({ body: { ...chat, ...(c.body as object), rev: 'r-2' } }) })
-    renderApp('/settings/connectors')
+    renderApp('/admin/connectors')
     await userEvent.click(await screen.findByRole('button', { name: 'Edit Team chat' }))
     const form = await screen.findByRole('form', { name: 'Team chat' })
     const secret = within(form).getByLabelText('OAuth client secret') as HTMLInputElement
@@ -222,7 +222,7 @@ describe('Connectors (admin)', () => {
 
   it('saves the mode picked for each tool, and a tool added by name', async () => {
     const m = api({ 'PUT /api/admin/connectors/c-1': (c: Call) => ({ body: { ...chat, ...(c.body as object), rev: 'r-2' } }) })
-    renderApp('/settings/connectors')
+    renderApp('/admin/connectors')
     await userEvent.click(await screen.findByRole('button', { name: 'Edit Team chat' }))
     const form = await screen.findByRole('form', { name: 'Team chat' })
     const tools = within(form).getByRole('table', { name: 'Tools' })
@@ -240,7 +240,7 @@ describe('Connectors (admin)', () => {
 
   it('adds a tool whose name is also an object property, such as constructor', async () => {
     const m = api({ 'PUT /api/admin/connectors/c-2': (c: Call) => ({ body: { ...wiki, ...(c.body as object), rev: 'r-8' } }) })
-    renderApp('/settings/connectors')
+    renderApp('/admin/connectors')
     await userEvent.click(await screen.findByRole('button', { name: 'Edit Wiki' }))
     const form = await screen.findByRole('form', { name: 'Wiki' })
     await userEvent.type(within(form).getByLabelText('Add a tool by name'), 'constructor')
@@ -257,7 +257,7 @@ describe('Connectors (admin)', () => {
       'GET /api/admin/connectors': { body: { items: [chat, odd] } },
       'PUT /api/admin/connectors/c-2': (c: Call) => ({ body: { ...odd, ...(c.body as object), rev: 'r-8' } }),
     })
-    renderApp('/settings/connectors')
+    renderApp('/admin/connectors')
     await userEvent.click(await screen.findByRole('button', { name: 'Edit Wiki' }))
     const form = await screen.findByRole('form', { name: 'Wiki' })
     const tools = within(form).getByRole('table', { name: 'Tools' })
@@ -269,7 +269,7 @@ describe('Connectors (admin)', () => {
 
   it('says the tool list is empty until Tapas reads it from the server', async () => {
     api()
-    renderApp('/settings/connectors')
+    renderApp('/admin/connectors')
     await userEvent.click(await screen.findByRole('button', { name: 'Edit Wiki' }))
     const form = await screen.findByRole('form', { name: 'Wiki' })
     expect(within(form).getByText(/No tools are known yet/)).toBeTruthy()
@@ -278,7 +278,7 @@ describe('Connectors (admin)', () => {
 
   it('turns a connector on from the list', async () => {
     const m = api({ 'PUT /api/admin/connectors/c-2': (c: Call) => ({ body: { ...wiki, ...(c.body as object), rev: 'r-8' } }) })
-    renderApp('/settings/connectors')
+    renderApp('/admin/connectors')
     await userEvent.click(await screen.findByRole('switch', { name: 'Turn on Wiki' }))
     await vi.waitFor(() => expect(m.count('PUT', '/api/admin/connectors/c-2')).toBe(1))
     expect(body(m, 'PUT')).toEqual({
@@ -297,28 +297,45 @@ describe('Connectors (admin)', () => {
   it('opens the form instead of turning on a connector whose sign-in server moved', async () => {
     const moved = { ...chat, enabled: false, oauth: { ...chat.oauth, issuer: 'https://login.example.org', serverMoved: true } }
     const m = api({ 'GET /api/admin/connectors': { body: { items: [moved, wiki] } } })
-    renderApp('/settings/connectors')
+    renderApp('/admin/connectors')
     await userEvent.click(await screen.findByRole('switch', { name: 'Turn on Team chat' }))
     const form = await screen.findByRole('form', { name: 'Team chat' })
     expect(within(form).getByText(/Saving it turned on trusts the new sign-in server/)).toBeTruthy()
     expect(m.count('PUT', '/api/admin/connectors/c-1')).toBe(0)
   })
 
-  it('removes a connector after asking', async () => {
+  it('opens the form in a dialog over the list, and Cancel closes it', async () => {
+    api()
+    renderApp('/admin/connectors')
+    await userEvent.click(await screen.findByRole('button', { name: 'Set up Tickets' }))
+    const dialog = await screen.findByRole('dialog', { name: 'Add Tickets' })
+    expect(within(dialog).getByRole('form', { name: 'Add Tickets' })).toBeTruthy()
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }))
+    await vi.waitFor(() => expect(screen.queryByRole('dialog', { name: 'Add Tickets' })).toBeNull())
+    expect(screen.getByRole('table', { name: 'Connectors' })).toBeTruthy()
+  })
+
+  it('removes a connector after asking in the dialog, where Escape answers the question first', async () => {
     const m = api({ 'DELETE /api/admin/connectors/c-2': { status: 204 } })
-    renderApp('/settings/connectors')
+    renderApp('/admin/connectors')
     await userEvent.click(await screen.findByRole('button', { name: 'Edit Wiki' }))
-    await userEvent.click(await screen.findByRole('button', { name: 'Remove connector' }))
-    const ask = await screen.findByRole('alertdialog', { name: 'Remove Wiki?' })
+    const dialog = await screen.findByRole('dialog', { name: 'Wiki' })
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Remove connector' }))
+    expect(within(dialog).getByRole('alertdialog', { name: 'Remove Wiki?' })).toBeTruthy()
+    await userEvent.keyboard('{Escape}')
+    expect(within(dialog).queryByRole('alertdialog')).toBeNull()
+    expect(screen.getByRole('dialog', { name: 'Wiki' })).toBeTruthy()
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Remove connector' }))
+    const ask = within(dialog).getByRole('alertdialog', { name: 'Remove Wiki?' })
     expect(m.count('DELETE', '/api/admin/connectors/c-2')).toBe(0)
     await userEvent.click(within(ask).getByRole('button', { name: 'Remove' }))
     await vi.waitFor(() => expect(m.count('DELETE', '/api/admin/connectors/c-2')).toBe(1))
-    await vi.waitFor(() => expect(screen.queryByRole('form', { name: 'Wiki' })).toBeNull())
+    await vi.waitFor(() => expect(screen.queryByRole('dialog', { name: 'Wiki' })).toBeNull())
   })
 
   it('asks for the client secret again when the client id or the address changes, as the server requires', async () => {
     api({})
-    renderApp('/settings/connectors')
+    renderApp('/admin/connectors')
     await userEvent.click(await screen.findByRole('button', { name: 'Edit Team chat' }))
     const form = await screen.findByRole('form', { name: 'Team chat' })
     const secret = within(form).getByLabelText('OAuth client secret') as HTMLInputElement
@@ -345,7 +362,7 @@ describe('Connectors (admin)', () => {
 
   it('says an emptied client id removes the stored secret', async () => {
     api({})
-    renderApp('/settings/connectors')
+    renderApp('/admin/connectors')
     await userEvent.click(await screen.findByRole('button', { name: 'Edit Team chat' }))
     const form = await screen.findByRole('form', { name: 'Team chat' })
     await userEvent.clear(within(form).getByLabelText('OAuth client id'))
@@ -356,7 +373,7 @@ describe('Connectors (admin)', () => {
   it('does not ask for the secret of a client Tapas registered itself when the address changes', async () => {
     const dyn = { ...chat, oauth: { ...chat.oauth, registration: 'dynamic' } }
     api({ 'GET /api/admin/connectors': { body: { items: [dyn, wiki] } } })
-    renderApp('/settings/connectors')
+    renderApp('/admin/connectors')
     await userEvent.click(await screen.findByRole('button', { name: 'Edit Team chat' }))
     const form = await screen.findByRole('form', { name: 'Team chat' })
     const secret = within(form).getByLabelText('OAuth client secret') as HTMLInputElement
@@ -368,7 +385,7 @@ describe('Connectors (admin)', () => {
   it('says when the vendor rejected the OAuth client at a sign-in', async () => {
     const rejected = { ...chat, oauth: { ...chat.oauth, clientStatus: 'rejected' } }
     api({ 'GET /api/admin/connectors': { body: { items: [rejected, wiki] } } })
-    renderApp('/settings/connectors')
+    renderApp('/admin/connectors')
     const list = await screen.findByRole('table', { name: 'Connectors' })
     expect(within(list).getAllByRole('row')[1].textContent).toContain('OAuth client rejected by the vendor')
     await userEvent.click(screen.getByRole('button', { name: 'Edit Team chat' }))
@@ -383,7 +400,7 @@ describe('Connectors (admin)', () => {
       body: { ...chat, ...(c.body as object), rev: 'r-2', oauth: { ...chat.oauth, clientStatus: 'unverified' }, clientChecked },
     })
     const m = api({ 'PUT /api/admin/connectors/c-1': [answer(false), answer(true)] })
-    renderApp('/settings/connectors')
+    renderApp('/admin/connectors')
     await userEvent.click(await screen.findByRole('button', { name: 'Edit Team chat' }))
     let form = await screen.findByRole('form', { name: 'Team chat' })
     await userEvent.type(within(form).getByLabelText('OAuth client secret'), 'secret-2')
@@ -408,7 +425,7 @@ describe('Connectors (admin)', () => {
         body: { ...moved, ...(c.body as object), rev: 'r-2', oauth: { ...chat.oauth, secretStored: false, clientStatus: 'unverified' }, clientChecked: true },
       }),
     })
-    renderApp('/settings/connectors')
+    renderApp('/admin/connectors')
     await userEvent.click(await screen.findByRole('button', { name: 'Edit Team chat' }))
     const form = await screen.findByRole('form', { name: 'Team chat' })
     await userEvent.click(within(form).getByRole('button', { name: 'Save' }))
@@ -423,7 +440,7 @@ describe('Connectors (admin)', () => {
         body: { title: 'Invalid', status: 422, errors: [{ location: 'body.oauth.clientSecret', message: msg }] },
       },
     })
-    renderApp('/settings/connectors')
+    renderApp('/admin/connectors')
     await userEvent.click(await screen.findByRole('button', { name: 'Edit Team chat' }))
     const form = await screen.findByRole('form', { name: 'Team chat' })
     await userEvent.type(within(form).getByLabelText('OAuth client id'), '-new')
@@ -443,7 +460,7 @@ describe('Connectors (admin)', () => {
         body: { status: 409, title: 'Someone else saved this connector in the meantime. Reload it and make your change again.' },
       },
     })
-    renderApp('/settings/connectors')
+    renderApp('/admin/connectors')
     await userEvent.click(await screen.findByRole('button', { name: 'Edit Team chat' }))
     const form = await screen.findByRole('form', { name: 'Team chat' })
     await userEvent.click(within(form).getByRole('button', { name: 'Save' }))
@@ -456,36 +473,9 @@ describe('Connectors (admin)', () => {
     expect(body(m, 'PUT').rev).toBe('r-2')
   })
 
-  it('keeps what was typed when the connector changes outside the form, and its save then asks to reload', async () => {
-    const turnedOff = { ...chat, rev: 'r-2', enabled: false }
-    const m = api({
-      'GET /api/admin/connectors': [{ body: { items: [chat, wiki] } }, { body: { items: [turnedOff, wiki] } }],
-      'PUT /api/admin/connectors/c-1': [
-        { body: turnedOff },
-        { status: 409, body: { status: 409, title: 'Someone else saved this connector in the meantime. Reload it and make your change again.' } },
-      ],
-    })
-    renderApp('/settings/connectors')
-    await userEvent.click(await screen.findByRole('button', { name: 'Edit Team chat' }))
-    const form = await screen.findByRole('form', { name: 'Team chat' })
-    const name = within(form).getByLabelText('Name')
-    await userEvent.clear(name)
-    await userEvent.type(name, 'Chat')
-    // The row's own switch saves the connector under a new rev.
-    await userEvent.click(screen.getByRole('switch', { name: 'Turn on Team chat' }))
-    await vi.waitFor(() => expect(m.count('GET', '/api/admin/connectors')).toBe(2))
-    await vi.waitFor(() => expect((screen.getByRole('switch', { name: 'Turn on Team chat' }) as HTMLButtonElement).getAttribute('aria-checked')).toBe('false'))
-    expect((within(screen.getByRole('form', { name: 'Team chat' })).getByLabelText('Name') as HTMLInputElement).value).toBe('Chat')
-    // Saved at the rev the form was opened at, so the change made meanwhile is not overwritten.
-    await userEvent.click(within(screen.getByRole('form', { name: 'Team chat' })).getByRole('button', { name: 'Save' }))
-    await vi.waitFor(() => expect(m.count('PUT', '/api/admin/connectors/c-1')).toBe(2))
-    expect(body(m, 'PUT').rev).toBe('r-1')
-    expect(await screen.findByText(/Someone else saved this connector/)).toBeTruthy()
-  })
-
   it('says how many people connected each connector', async () => {
     api({ 'GET /api/admin/connectors': { body: { items: [{ ...chat, connections: 3 }, wiki] } } })
-    renderApp('/settings/connectors')
+    renderApp('/admin/connectors')
     const rows = within(await screen.findByRole('table', { name: 'Connectors' })).getAllByRole('row').slice(1)
     expect(rows[0].textContent).toContain('3 people connected')
   })
@@ -493,7 +483,7 @@ describe('Connectors (admin)', () => {
   it('says where sign-ins go, and warns when the server now names another sign-in server', async () => {
     const moved = { ...chat, connections: 2, oauth: { ...chat.oauth, issuer: 'https://login.example.org', serverMoved: true } }
     api({ 'GET /api/admin/connectors': { body: { items: [moved, wiki] } } })
-    renderApp('/settings/connectors')
+    renderApp('/admin/connectors')
     const rows = within(await screen.findByRole('table', { name: 'Connectors' })).getAllByRole('row').slice(1)
     expect(rows[0].textContent).toContain('Its server now sends sign-ins to another server')
     await userEvent.click(within(rows[0]).getByRole('button', { name: 'Edit Team chat' }))
@@ -511,7 +501,7 @@ describe('Connectors (admin)', () => {
       'POST /api/admin/connectors/c-1/tools/refresh': { body: refreshed },
       'PUT /api/admin/connectors/c-1': (c: Call) => ({ body: { ...refreshed, ...(c.body as object), rev: 'r-6' } }),
     })
-    renderApp('/settings/connectors')
+    renderApp('/admin/connectors')
     await userEvent.click(await screen.findByRole('button', { name: 'Edit Team chat' }))
     const form = await screen.findByRole('form', { name: 'Team chat' })
     const name = within(form).getByLabelText('Name')
@@ -536,7 +526,7 @@ describe('Connectors (admin)', () => {
         body: { status: 409, title: 'You have not connected Team chat yet. Connect it under Connected accounts first.' },
       },
     })
-    renderApp('/settings/connectors')
+    renderApp('/admin/connectors')
     await userEvent.click(await screen.findByRole('button', { name: 'Edit Team chat' }))
     const form = await screen.findByRole('form', { name: 'Team chat' })
     await userEvent.click(within(form).getByRole('button', { name: 'Refresh tools' }))

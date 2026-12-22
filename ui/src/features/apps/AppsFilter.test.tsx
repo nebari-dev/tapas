@@ -41,27 +41,44 @@ describe('All, Mine and Shared with me where apps are listed', () => {
     expect(within(filter).getByRole('radio', { name: 'All' }).getAttribute('aria-checked')).toBe('true')
   })
 
-  it.each(['Cards', 'List'])('All lists my apps and shared apps in one %s list, newest first; Mine leaves the shared ones out', async (view) => {
+  it('All lists my apps and shared apps in one grid, newest first; Mine leaves the shared ones out', async () => {
     const newer = { ...mineApp, name: 'newer', displayName: 'Newer app', createdAt: '2026-03-01T00:00:00Z' }
     const older = { ...mineApp, name: 'older', displayName: 'Older app', createdAt: '2026-01-01T00:00:00Z' }
     render([shared(1, { createdAt: '2026-02-01T00:00:00Z' })], [newer, older])
     renderApp('/apps')
     await screen.findByText('Shared app 1')
-    await userEvent.click(screen.getByRole('button', { name: view }))
     const known = ['Newer app', 'Older app', 'Shared app 1']
     const names = () => screen.getAllByRole('link').flatMap((l) => known.filter((n) => l.textContent?.startsWith(n)))
     expect(names()).toEqual(['Newer app', 'Shared app 1', 'Older app'])
-    if (view === 'List') {
-      const rows = within(screen.getByRole('table', { name: 'Apps' })).getAllByRole('row')
-      expect(rows).toHaveLength(4)
-      const row = screen.getByRole('link', { name: 'Shared app 1' }).closest('tr') as HTMLElement
-      expect(within(row).getByText(/from bob/)).toBeTruthy()
-      expect(within(row).getByText('Shared with you')).toBeTruthy()
-      expect(within(row).getByRole('link', { name: 'Open' }).getAttribute('href')).toBe('https://apps.example.com/u/bob/app-1/')
-      expect(within(row).queryByRole('button')).toBeNull()
-    }
+    expect(screen.queryByRole('table')).toBeNull()
     await userEvent.click(within(screen.getByRole('radiogroup', { name: 'Show' })).getByRole('radio', { name: 'Mine' }))
     expect(names()).toEqual(['Newer app', 'Older app'])
+  })
+
+  it('keeps the filter beside the search on Yours, and leaves it off Discover', async () => {
+    render([shared(1)], [mineApp])
+    renderApp('/apps?show=mine')
+    const filter = await screen.findByRole('radiogroup', { name: 'Show' })
+    const search = screen.getByRole('searchbox', { name: 'Search apps' })
+    expect(filter.parentElement).toBe(search.closest('.page-tools'))
+    expect(filter.compareDocumentPosition(search) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    await userEvent.click(screen.getByRole('tab', { name: 'Discover' }))
+    expect(screen.queryByRole('radiogroup', { name: 'Show' })).toBeNull()
+    expect(location()).toBe('/apps?show=mine&tab=discover')
+    await userEvent.click(screen.getByRole('tab', { name: 'Yours' }))
+    expect(location()).toBe('/apps?show=mine')
+  })
+
+  it('a search looks only in the apps the filter shows, and finds a shared app by its owner', async () => {
+    render([shared(1)], [mineApp])
+    renderApp('/apps')
+    await screen.findByText('Shared app 1')
+    await userEvent.type(screen.getByRole('searchbox', { name: 'Search apps' }), 'bob')
+    expect(screen.getByText('Shared app 1')).toBeTruthy()
+    expect(screen.queryByText('Sales app')).toBeNull()
+    await userEvent.click(within(screen.getByRole('radiogroup', { name: 'Show' })).getByRole('radio', { name: 'Mine' }))
+    expect(screen.queryByText('Shared app 1')).toBeNull()
+    expect(screen.getByText('No apps match “bob”')).toBeTruthy()
   })
 
   it('filters to my apps or to shared apps, and keeps the choice in the address', async () => {

@@ -44,11 +44,11 @@ const set = (over: Partial<PolicySet> = {}): PolicySet => ({ revision: 'c177efd6
 describe('Policies settings', () => {
   it('lists each loaded rule with its connector, what it does, and where it is', async () => {
     mockApi({ 'GET /api/me': { body: adminMe }, 'GET /api/admin/connector-policies': { body: set() }, 'GET /api/admin/connectors': { body: { items: [] } } })
-    renderApp('/settings/policies')
+    renderApp('/admin/policies')
     const table = await screen.findByRole('table', { name: 'Policies' })
     const rows = within(table).getAllByRole('row').slice(1)
     expect(rows).toHaveLength(2)
-    expect(within(rows[0]).getByRole('link', { name: 'Email sends need approval' }).getAttribute('href')).toBe('/settings/connectors/policies/email.rego%3A9')
+    expect(within(rows[0]).getByRole('link', { name: 'Email sends need approval' }).getAttribute('href')).toBe('/admin/policies/email.rego%3A9')
     expect(within(rows[0]).getByText('Needs approval')).toBeTruthy()
     expect(within(rows[0]).getByText('email.rego:9')).toBeTruthy()
     expect(within(rows[1]).getByText('Blocked')).toBeTruthy()
@@ -59,7 +59,7 @@ describe('Policies settings', () => {
       'GET /api/me': { body: adminMe },
       'GET /api/admin/connector-policies': { body: set({ revision: '', rules: [], failed: { revision: 'abc', error: 'slack.rego:7: rego_parse_error' } }) },
     })
-    renderApp('/settings/policies')
+    renderApp('/admin/policies')
     const alert = await screen.findByRole('alert')
     expect(alert.textContent).toContain('every connector call is blocked')
     expect(alert.textContent).toContain('slack.rego:7: rego_parse_error')
@@ -72,7 +72,7 @@ describe('Policies settings', () => {
       'GET /api/admin/connector-policies': { body: set({ failed: { revision: 'abc', error: 'slack.rego:7: rego_parse_error' } }) },
       'GET /api/admin/connectors': { body: { items: [] } },
     })
-    renderApp('/settings/policies')
+    renderApp('/admin/policies')
     expect((await screen.findByRole('status', { name: /did not load. The rules below still apply/ })).textContent).toContain('rego_parse_error')
     expect(screen.getByRole('table', { name: 'Policies' })).toBeTruthy()
   })
@@ -105,7 +105,7 @@ describe('Policies settings', () => {
 
   it('says when a rule is gone from the loaded rules', async () => {
     mockApi({ 'GET /api/me': { body: adminMe }, 'GET /api/admin/connector-policies': { body: set() } })
-    renderApp('/settings/policies/gone.rego%3A1')
+    renderApp('/admin/policies/gone.rego%3A1')
     expect(await screen.findByText('This rule is not in the loaded rules any more.')).toBeTruthy()
     expect(screen.getByRole('link', { name: 'All policies' })).toBeTruthy()
   })
@@ -126,7 +126,7 @@ describe('Policies settings', () => {
         },
       },
     })
-    renderApp('/settings/policies/greenhouse.rego%3A6')
+    renderApp('/admin/policies/greenhouse.rego%3A6')
     const flow = await screen.findByRole('list', { name: 'How Only recruiting uses Greenhouse decides' })
     const steps = within(flow).getAllByRole('listitem')
     expect(steps.some((s) => s.dataset.state)).toBe(false)
@@ -169,7 +169,7 @@ describe('Policies settings', () => {
         },
       },
     })
-    renderApp('/settings/policies/greenhouse.rego%3A6')
+    renderApp('/admin/policies/greenhouse.rego%3A6')
     await userEvent.type(await screen.findByLabelText('Tool'), 'list_candidates')
     await userEvent.click(screen.getByRole('button', { name: 'Trace the call' }))
     const flow = screen.getByRole('list', { name: 'How Only recruiting uses Greenhouse decides' })
@@ -180,15 +180,15 @@ describe('Policies settings', () => {
 
   it('leaves trying a call to the rule pages', async () => {
     mockApi({ 'GET /api/me': { body: adminMe }, 'GET /api/admin/connector-policies': { body: set() }, 'GET /api/admin/connectors': { body: { items: [] } } })
-    renderApp('/settings/policies')
+    renderApp('/admin/policies')
     await screen.findByRole('table', { name: 'Policies' })
     expect(screen.queryByRole('button', { name: /the call/ })).toBeNull()
   })
 
   it('is for platform admins only', async () => {
     mockApi({ 'GET /api/me': { body: me } })
-    renderApp('/settings')
-    await screen.findByRole('navigation', { name: 'Settings sections' })
+    renderApp('/admin/policies')
+    expect(await screen.findByText('This area is for platform admins.')).toBeTruthy()
     expect(screen.queryByRole('link', { name: 'Policies' })).toBeNull()
   })
 })
