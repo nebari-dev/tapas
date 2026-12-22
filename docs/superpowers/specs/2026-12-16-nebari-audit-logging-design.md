@@ -154,7 +154,7 @@ Repos: tapas (this repo, primary), lgtm-pack (`../lgtm-pack`), and the deploymen
 | `GET /api/audit/events` | new | tapas (`internal/gateway/audit`) | the Audit page (`ui/src/features/settings/admin/AdminAudit.tsx`) | n/a (new) | n/a | Q20 to Q24, F9, 2F1, 2F4 |
 | `GET /api/audit/access` | new | tapas (`internal/gateway/audit`) | Admin (`ui/src/features/settings/sections.tsx`, `useAdminPlaces`) | n/a (new) | n/a | Q50, Q60, Q61, F9 |
 | `GET /api/info` `Info` gains `audit` | changed-compatible | tapas (`internal/gateway/authn/tokens.go:55`) | `ui/src/lib/queries.ts` through the generated client | `grep -rln 'serverInfo' ui/src --include='*.ts' --include='*.tsx'` | yes | True only while `audit.page.enabled` |
-| `authn.AuditRequest` (a sixth constructor of `agenttoken.Request`) | changed-compatible | tapas (`internal/gateway/authn/agentaccess.go`) | `internal/gateway/audit_reader.go` | `grep -rn -e 'ApprovalRequest(' -e 'ModelRequest(' -e 'AgentRequest(' -e 'AgentRequestFromToken(' --include='*.go' --exclude='*_test.go' internal cmd` | n/a | Q19. The documented entry lists five constructors today |
+| `authn.AuditRequest` (a seventh constructor of `agenttoken.Request`) | changed-compatible | tapas (`internal/gateway/authn/agentaccess.go`) | `internal/gateway/audit_reader.go` | `grep -rn -e 'ApprovalRequest(' -e 'ModelRequest(' -e 'AgentRequest(' -e 'AgentRequestFromToken(' --include='*.go' --exclude='*_test.go' internal cmd` | n/a | Q19. The documented entry lists six constructors today (`PageRequest` came on 2026-12-21) |
 | `authn.People.BySubject` | unchanged | tapas (`internal/gateway/authn`) | gains `internal/gateway/audit` | `grep -rn 'BySubject(' --include='*.go' --exclude='*_test.go' internal` | n/a | Q24 |
 | Config section `audit` | new | tapas (`internal/config`) | `wiring.Audit`; operators' values files | n/a (new) | n/a | Q25, Q27, F12 |
 | Chart values `config.audit.*` | new | tapas (`deploy/helm/javo`) | operators' values files | n/a (new) | n/a | F12. Rendered into the platform config as the other `config.*` keys are. No `OTEL_*` variable is added or read for audit: `OTEL_EXPORTER_OTLP_LOGS_ENDPOINT` keeps its meaning for ordinary logs |
@@ -350,7 +350,7 @@ type Query struct {
 }
 type Cursor struct {
 	At   time.Time
-	Seen []string // "app/id/body" of entries already listed at At
+	Seen []string // a short hash of app, id and body of each entry already listed at At (the cursor goes into a URL)
 }
 type Item struct {
 	audit.Event

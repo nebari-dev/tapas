@@ -884,10 +884,10 @@ The browser check found what the tests did not: words broken mid-word, a table w
 
 ## Slice 16: Tapas: a client for the audit route
 **Goal:** Tapas can read the audit store through the route, a window at a time, without hiding a changed event.
-**Repos / branches:** tapas: `audit/16-lokiread` (base: main)
-**PRs:** tapas#16 "Client for the audit route"
+**Repos / branches:** tapas: `audit/16-lokiread` (base: audit/10-set-aside)
+**PRs:** tapas#494 "Client for the audit route"
 **Depends on:** Slice 4, Slice 6, Slice 9
-**Contracts touched:** `authn.AuditRequest` (a sixth constructor of `agenttoken.Request`), Config section `audit`
+**Contracts touched:** `authn.AuditRequest` (a seventh constructor of `agenttoken.Request`), Config section `audit`
 **Docs updated:** `docs/architecture/contracts.md`
 **Advances journeys:** 2, 6
 **Flag:** behind audit.page.enabled
@@ -927,6 +927,17 @@ The browser check found what the tests did not: words broken mid-word, a table w
 
 **Checkpoint (controller, after the last task; implementers ignore):** run validation, paste evidence, open PR(s), STOP for go-ahead.
 
+**Evidence:** run on 2026-12-22 on the working tree over Slice 10's `a2ad43f3`.
+
+| Step | Observed | Result |
+|---|---|---|
+| client | the row's `go test`, with `-race`: `ok` for `lokiread`, `authn` and `config` | pass |
+| flag-off | the row's `grep`: two lines, both in `internal/cli/wiring/wiring.go`; the client is built only with `audit.read.url` set | pass |
+| suites | `make test` and `make test-local`: exit 0; `go vet ./...` clean | pass |
+| real Loki (added) | Loki 3.7.11 in Docker: 17 events, 14 of them at one timestamp, paged back once each at limits 1, 2, 3 and 50 | pass |
+
+**Checkpoint review:** `fable-reviewer`, 2026-12-22: nothing blocks. One minor: a read with no start date stops at 366 days even where the store keeps more; stated in the `Config section audit` contract, and Slice 17 puts it in the admin docs. Its undeclared deviations are rows below. The task reviews found no Critical or Important issue. The audit route itself (Envoy, a real token) is not tested here; Slice 20 does that.
+
 ## Slice 17: Tapas: the API reads the audit store
 **Goal:** An auditor gets events of every application from the API, and a Tapas admin who is not one still gets Tapas's own.
 **Repos / branches:** tapas: `audit/17-platform-read` (base: audit/16-lokiread)
@@ -955,6 +966,7 @@ The browser check found what the tests did not: words broken mid-word, a table w
 
 - [ ] **Step 1:** Write the cases of the test row "Platform read" for the events operation: what each person gets when the route answers, refuses, times out or fails, and when the broker has no token, with the exact status, code and `notice` of the spec; `scope=platform` with an API token is 403; `pending`, `oldestPending` and `setAside` come with `source: platform`; each refusal is counted once by outcome. Names: by subject for every app, by `people.id` for `app` `tapas`, an unknown subject shows its ID, and an old subject is not given the name of a new person with the same username.
 - [ ] **Step 1b:** Add the field `Waiting func(context.Context) (audit.Stats, error)` to `audit.API` in `internal/gateway/audit/audit.go` and wire it in `internal/gateway/server.go` to `db.AuditExport().Stats`, as the spec's DI tree gives it; `pending`, `oldestPending` and `setAside` come from it. Slice 9 left it out, since the API had no use for it yet (Deviations, Slice 9).
+- [ ] **Step 1c:** From Slice 16: the client has no error value of its own for a bad filter, so check the filters for the 422 before calling it; a store that keeps more than 8784h needs an explicit `From` (say so in `admin/audit.md`, with a section on `audit.read.*`); HTTP tracing on the client would put filter values in span URLs; `Seen` grows with events at one timestamp (about 25 bytes each in the URL), so settle what a cursor too long for a URL answers.
 - [ ] **Step 2:** Run, expect FAIL; implement in the order of the spec's call stack; run, expect PASS. Run `make openapi` and `pnpm gen:api`.
 
 ### Task 26: `GET /api/audit/access`
@@ -1321,3 +1333,13 @@ After it merges, Slice 11 rebases: the audit Loki moves to `grafana-community/lo
 | 15 | 22 | Admin events become `keycloak.<type>` | `keycloak.admin.<resource type>.<operation>`, `object.kind` the resource type; no `object.id` for a `USER_SESSION` event | The type alone does not say what changed; that event's path holds a session ID | yes, 2026-12-22 |
 | 15 | 22 | No limit on keycloak entries | Two keycloak entries for one namespace fail the render | Both would read the same lines and store each event twice | yes, 2026-12-22 |
 | 15 | 22 | Files as listed in the task | Also `_helpers.tpl`, `grafana.yaml`, both NetworkPolicy templates, `values.yaml`, `configuration.md`, `chart/tests/audit/keycloak.py`, `loki-standin.py` and `README.md` | The reader has its own policy, values, alerts and operator docs | yes, 2026-12-22 |
+| 16 | 24 | Base `main` | Base `audit/10-set-aside` | Slices 4, 6 and 9 have not merged | yes, 2026-12-22 |
+| 16 | 24 | Task 23, then Task 24 | Task 24 first | The wiring of Task 23 builds the client of Task 24 | yes, 2026-12-22 |
+| 16 | 24 | `Cursor.Seen` holds `app/id/body` | A 16-character hash of the three | The cursor goes into a URL in Slice 17: 50 seen entries were 9.9 KB, now 1.3 KB | yes, 2026-12-22 |
+| 16 | 24 | A read with no items when time runs out is `ErrTimeout` | Only when the call got no further than where it began; after empty windows it is an empty page with `Next` | A sparse filter would otherwise search the same windows forever | yes, 2026-12-22 |
+| 16 | 24 | No `From` reads back to the oldest time kept; no `To` is now | 8784h back, the oldest event the store accepts; 10 minutes after now | The route does not say what it keeps; an event from a fast clock would be hidden | yes, 2026-12-22 |
+| 16 | 24 | An entry that does not parse is skipped and counted | The count is one log line, `audit.read_skipped`, with no value | `Page` has no field for it | yes, 2026-12-22 |
+| 16 | 23 | `AuditRequest` is the sixth constructor of `agenttoken.Request` | The seventh | `PageRequest` reached main first | yes, 2026-12-22 |
+| 16 | 23 | With `audit.read.url` set, a load failure names that key | A missing broker names `agentTokens.enabled`, a missing service `audit.read.service` | It names the key to change, as `frames` and `ai.person` do | yes, 2026-12-22 |
+| 16 | 24 | Four errors from the client | Also `context.Canceled` when the caller gave up, and a plain error for a bad filter. Over 5,000 entries at one nanosecond is `ErrUnavailable` | Loki answers at most 5,000 entries, so those cannot be paged | yes, 2026-12-22 |
+| 16 | 24 | `Budget` is the most one `Events` call spends | It also bounds `Admitted`; only a 200 counts as admitted | An access check needs a limit too; Loki answers 200 | yes, 2026-12-22 |
