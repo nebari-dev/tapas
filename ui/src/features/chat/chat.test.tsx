@@ -1629,14 +1629,15 @@ describe('picking the model', () => {
       () => 'unused',
       (id) => ({
         id,
-        messages: [ask('u1'), by('a1', 'First.', 'admin/default'), ask('u2'), by('a2', 'Second.', 'admin/default'), ask('u3'), by('a3', 'Third.', 'fast/model')],
+        messages: [ask('u1'), by('a1', 'First.', 'admin/default'), ask('u2'), by('a2', 'Second.', 'admin/default'), ask('u3'), by('a3', 'Third.', 'anthropic/claude-sonnet-5.5')],
       }),
     )
     renderApp(`/chat/${CONV}`)
     const l = await log()
     await l.findByText('Third.')
     const notes = l.getAllByText(/^Answered by/)
-    expect(notes.map((n) => n.textContent)).toEqual(['Answered by fast/model'])
+    expect(notes.map((n) => n.textContent)).toEqual(['Answered by Sonnet 5.5'])
+    expect(within(notes[0]).getByTitle('anthropic/claude-sonnet-5.5')).toBeTruthy()
     expect(notes[0].querySelector('.logo')).not.toBeNull()
     expect(notes[0].parentElement?.textContent).toContain('Third.')
   })

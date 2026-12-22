@@ -104,12 +104,12 @@ export function ModelLogo({ model }: { model: string }) {
   return <Mark logo={logo} icon={Cpu} inline />
 }
 
-/** A model's id with its provider's mark before it, on one line. */
-export function ModelLabel({ model }: { model: string }) {
+/** A model's id, or its display name with the id as the tooltip, with its provider's mark before it, on one line. */
+export function ModelLabel({ model, name }: { model: string; name?: string }) {
   return (
-    <span className="model-label">
+    <span className="model-label" title={name && model}>
       <ModelLogo model={model} />
-      {model}
+      {name ?? model}
     </span>
   )
 }
