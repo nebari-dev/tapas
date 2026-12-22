@@ -941,7 +941,7 @@ The browser check found what the tests did not: words broken mid-word, a table w
 ## Slice 17: Tapas: the API reads the audit store
 **Goal:** An auditor gets events of every application from the API, and a Tapas admin who is not one still gets Tapas's own.
 **Repos / branches:** tapas: `audit/17-platform-read` (base: main; slices 1 to 16 merged on 2026-12-22)
-**PRs:** tapas#17 "Audit events API over the audit route"
+**PRs:** tapas#495 "Audit events API over the audit route"
 **Depends on:** Slice 9, Slice 16
 **Contracts touched:** `GET /api/audit/events`, `GET /api/audit/access`
 **Docs updated:** `docs/architecture/contracts.md`
