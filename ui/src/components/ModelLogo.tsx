@@ -1,5 +1,5 @@
 import { Cpu } from 'lucide-react'
-import anthropic from '../assets/logos/anthropic.svg'
+import claude from '../assets/logos/claude.svg'
 import deepseek from '../assets/logos/deepseek.svg'
 import gemini from '../assets/logos/googlegemini.svg'
 import grok from '../assets/logos/grok.svg'
@@ -15,7 +15,7 @@ import { Mark, type Logo } from './KindLogo'
 // stands out on both a light and a dark surface (ModelLogo.test.tsx checks);
 // a mark whose own color is black, or too dark for dark mode, takes the text color.
 export const PROVIDER_TINTS = {
-  anthropic: 'var(--text)',
+  anthropic: '#d97757',
   openai: 'var(--text)',
   google: '#8e75b2',
   moonshotai: 'var(--text)',
@@ -31,7 +31,8 @@ export type Provider = keyof typeof PROVIDER_TINTS
 
 // Provider marks vendored from pinned sources; ui/LOGOS.md records each one.
 const SOURCES: Record<Provider, string> = {
-  anthropic,
+  // Anthropic's models go by Claude's mark, not the company's.
+  anthropic: claude,
   openai,
   google: gemini,
   moonshotai: moonshot,
@@ -103,12 +104,12 @@ export function ModelLogo({ model }: { model: string }) {
   return <Mark logo={logo} icon={Cpu} inline />
 }
 
-/** A model's id with its provider's mark before it, on one line. */
-export function ModelLabel({ model }: { model: string }) {
+/** A model's id, or its display name with the id as the tooltip, with its provider's mark before it, on one line. */
+export function ModelLabel({ model, name }: { model: string; name?: string }) {
   return (
-    <span className="model-label">
+    <span className="model-label" title={name && model}>
       <ModelLogo model={model} />
-      {model}
+      {name ?? model}
     </span>
   )
 }

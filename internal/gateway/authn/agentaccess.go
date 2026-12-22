@@ -248,6 +248,28 @@ func PageRequest(ctx context.Context, service string) (agenttoken.Request, error
 	}, nil
 }
 
+// AuditRequest is the request of the person whose browser session ctx comes
+// from, as Tapas reads the platform's audit log for them: Person is
+// User(ctx).ID, Agent is {agenttoken.AgentSession, ""}, TokenScope is
+// read-write, the default minTokenScope of a service. A request that came
+// with any API token, or with no person, is ErrNoSession and the zero
+// Request. It does not check the service; the broker does.
+func AuditRequest(ctx context.Context, service string) (agenttoken.Request, error) {
+	if _, ok := APIToken(ctx); ok {
+		return agenttoken.Request{}, ErrNoSession
+	}
+	person := User(ctx).ID
+	if person == "" {
+		return agenttoken.Request{}, ErrNoSession
+	}
+	return agenttoken.Request{
+		Person:     person,
+		Agent:      agenttoken.Agent{Kind: agenttoken.AgentSession},
+		Service:    service,
+		TokenScope: token.ScopeReadWrite,
+	}, nil
+}
+
 // agentAccessRoute is where a person reads and turns off their own agent
 // access; adminPeopleRoute and agentAccessVerb make an admin's route for a
 // named person.

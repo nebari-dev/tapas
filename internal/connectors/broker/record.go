@@ -46,9 +46,14 @@ const auditTimeout = 10 * time.Second
 // callDetail is the detail of a call's audit row: names and the outcome
 // only, never arguments, results, tokens or what a connector said.
 type callDetail struct {
-	Tool    string `json:"tool"`
-	Mode    string `json:"mode"`
-	Outcome string `json:"outcome"`
+	// Tool is the name the caller asked for, which can be any text an agent
+	// made up; ToolOffered is true when the connector's own list has it. It
+	// is absent when the list does not, when the tool is off and when the
+	// call was refused before the list was read.
+	Tool        string `json:"tool"`
+	ToolOffered bool   `json:"tool_offered,omitempty"`
+	Mode        string `json:"mode"`
+	Outcome     string `json:"outcome"`
 	// Agent is the coding agent app's object name, "" for a personal token.
 	Agent  string `json:"agent"`
 	Client string `json:"client"`
@@ -185,7 +190,7 @@ var errNoAudit = errors.New("broker: no audit log")
 func auditRow(c *call, now time.Time) store.AuditEvent {
 	who, via := store.ActorStrings(model.Actor{Person: c.caller.Principal.ID, Token: c.caller.Token.ID})
 	d := callDetail{
-		Tool: c.tool, Mode: string(c.mode), Outcome: c.outcome, Client: c.caller.Client,
+		Tool: c.tool, ToolOffered: c.listed != nil, Mode: string(c.mode), Outcome: c.outcome, Client: c.caller.Client,
 		Plan: c.plan, Policy: string(c.decision.Effect), PolicyRules: c.decision.Rules, PolicyRevision: c.decision.Revision,
 		UpstreamCalls: c.upstreamCalls, Ms: now.Sub(c.started).Milliseconds(),
 	}
