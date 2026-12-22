@@ -18,6 +18,7 @@ import (
 	"github.com/nebari-dev/javo/internal/config"
 	"github.com/nebari-dev/javo/internal/ext/exposure"
 	"github.com/nebari-dev/javo/internal/gateway/authn"
+	"github.com/nebari-dev/javo/internal/gateway/branding"
 	"github.com/nebari-dev/javo/internal/gateway/ratelimit"
 	"github.com/nebari-dev/javo/internal/httpx"
 	"github.com/nebari-dev/javo/internal/model"
@@ -87,7 +88,14 @@ type Tickets struct {
 	// Limiter caps the tickets one UI session mints (TicketBurst, then one
 	// per ticketEvery); each is a database row.
 	Limiter *ratelimit.Buckets
+	// Branding is the install's look, which the refusal pages wear; nil is
+	// the built-in look.
+	Branding *branding.Branding
 }
+
+// pages writes the refusal pages; they are on the UI's host, so their links
+// are paths.
+func (m *Tickets) pages() pages { return newPages(m.Branding, nil) }
 
 // TicketBurst tickets a UI session may mint at once, then one per
 // ticketEvery.
@@ -112,7 +120,7 @@ func (m *Tickets) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	if wait, ok := m.Limiter.Take(ratelimit.Bucket{Key: "ticket:" + session.ID(c.Value), Spec: ratelimit.Spec{Every: ticketEvery, Burst: TicketBurst}}); !ok {
 		w.Header().Set("Retry-After", strconv.Itoa(int(wait.Seconds())+1))
-		writePage(w, http.StatusTooManyRequests, page{Title: reasons.Msg(reasons.MsgTooManyAppOpens), Link: "/apps", LinkText: "See your apps"})
+		m.pages().show(w, http.StatusTooManyRequests, reasons.MsgTooManyAppOpens, false)
 		return
 	}
 	// The ticket carries the person's groups into a session of its own, so
@@ -123,25 +131,25 @@ func (m *Tickets) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			redirectToLogin(w, r)
 			return
 		case err != nil:
-			writePage(w, http.StatusInternalServerError, page{Title: reasons.Msg(reasons.MsgServerError), Link: "/apps", LinkText: "See your apps"})
+			m.pages().show(w, http.StatusInternalServerError, reasons.MsgServerError, false)
 			return
 		}
 	}
 	to, err := url.Parse(r.URL.Query().Get("to"))
 	if err != nil || to.Scheme != m.URLs.URLScheme() || to.Host == "" || to.User != nil {
-		notFound(w)
+		m.pages().notFound(w)
 		return
 	}
 	probe := &http.Request{Host: to.Host, URL: &url.URL{Path: to.Path}}
 	target, ok := m.Exposure.Match(probe)
 	if !ok {
-		notFound(w)
+		m.pages().notFound(w)
 		return
 	}
 	obj := m.Apps.object(r.Context(), target)
 	app := obj.App
 	if app == nil || !authz.Decide(ui.Principal, authz.RolesOf(ui.Principal, m.Roles), authz.ActOpenApp, obj).Allowed {
-		notFound(w)
+		m.pages().notFound(w)
 		return
 	}
 	tok, err := m.Sessions.Create(r.Context(), session.Session{
@@ -151,7 +159,7 @@ func (m *Tickets) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	})
 	if err != nil {
 		slog.Error("mint app ticket", "err", err)
-		writePage(w, http.StatusInternalServerError, page{Title: reasons.Msg(reasons.MsgServerError), Link: "/apps", LinkText: "See your apps"})
+		m.pages().show(w, http.StatusInternalServerError, reasons.MsgServerError, false)
 		return
 	}
 	base := m.Exposure.URLFor(app.Owner, app.Name, app.ObjectName())
@@ -168,7 +176,7 @@ func (m *Tickets) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 // ticket, sets the app cookie and sends the browser on to the page it wanted.
 func (p *proxy) redeem(w http.ResponseWriter, r *http.Request, t exposure.Target) {
 	expired := func() {
-		writePage(w, http.StatusGone, page{Title: reasons.Msg(reasons.MsgTicketExpired)})
+		p.pages.show(w, http.StatusGone, reasons.MsgTicketExpired, false)
 	}
 	nc := p.nonceCookie(t)
 	cookie, err := r.Cookie(nc.Name)

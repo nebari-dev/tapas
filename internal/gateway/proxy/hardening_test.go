@@ -245,7 +245,7 @@ func TestAStoppedAppIsAnsweredWithoutWaitingToDial(t *testing.T) {
 func TestTheProxysOwnPagesCarryAPolicy(t *testing.T) {
 	t.Parallel()
 	w := httptest.NewRecorder()
-	notFound(w)
+	newPages(nil, nil).notFound(w)
 	csp := w.Header().Get("Content-Security-Policy")
 	for _, want := range []string{"default-src 'none'", "frame-ancestors 'self'"} {
 		if !strings.Contains(csp, want) {

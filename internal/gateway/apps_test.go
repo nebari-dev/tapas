@@ -62,7 +62,7 @@ func TestTicketRefusesTargetsThatAreNotOurAppUrls(t *testing.T) {
 		"empty":                "",
 	} {
 		w := f.ticketFor(bobTok, to)
-		if w.Code != http.StatusNotFound || !strings.Contains(w.Body.String(), "No app with that name") {
+		if w.Code != http.StatusNotFound || !strings.Contains(w.Body.String(), reasons.PageFor(reasons.MsgAppNotFound).Title) {
 			t.Errorf("%s: %d %q", name, w.Code, w.Body)
 		}
 	}
@@ -172,7 +172,7 @@ func TestTicketWorksOnceAndOnlyForSixtySeconds(t *testing.T) {
 	aliceTok := f.ui(alice())
 	mint := func() string { return f.ticketFor(aliceTok, salesURL).Header().Get("Location") }
 	expired := func(w *httptest.ResponseRecorder) bool {
-		return w.Code == http.StatusGone && strings.Contains(w.Body.String(), reasons.Msg(reasons.MsgTicketExpired)) && len(w.Result().Cookies()) == 0
+		return w.Code == http.StatusGone && strings.Contains(w.Body.String(), reasons.PageFor(reasons.MsgTicketExpired).Title) && len(w.Result().Cookies()) == 0
 	}
 
 	loc := mint()
@@ -485,7 +485,7 @@ func TestTheInternalHostServesMCP(t *testing.T) {
 	if strings.Contains(w.Body.String(), "No app with that name") {
 		t.Fatalf("internal host /mcp went to the apps: %d %s %s", w.Code, w.Header().Get("Content-Type"), w.Body)
 	}
-	if w := f.serve(f.srv, "GET", "http://javo-gateway.javo-system.svc/mcpx"); !strings.Contains(w.Body.String(), "No app with that name") {
+	if w := f.serve(f.srv, "GET", "http://javo-gateway.javo-system.svc/mcpx"); !strings.Contains(w.Body.String(), reasons.PageFor(reasons.MsgAppNotFound).Title) {
 		t.Fatalf("internal host /mcpx: %d %s", w.Code, w.Body)
 	}
 }
@@ -574,7 +574,9 @@ func TestSubdomainModeRefusesRequestsFromSiblingApps(t *testing.T) {
 		}
 		w := httptest.NewRecorder()
 		f.srv.ServeHTTP(w, r)
-		refused := w.Code == http.StatusForbidden && strings.Contains(w.Body.String(), html.EscapeString(reasons.Msg(reasons.MsgOpenedFromAnotherApp)))
+		// A navigation gets the page, anything else the plain message.
+		refused := w.Code == http.StatusForbidden && (strings.Contains(w.Body.String(), html.EscapeString(reasons.PageFor(reasons.MsgOpenedFromAnotherApp).Title)) ||
+			strings.TrimSpace(w.Body.String()) == reasons.Msg(reasons.MsgOpenedFromAnotherApp))
 		if refused != c.refused || !refused && w.Code != 200 {
 			t.Errorf("%s: %d %s", c.name, w.Code, w.Body)
 		}
@@ -650,13 +652,22 @@ func TestOneHostRefusesAdminOpensAndPreviews(t *testing.T) {
 	refused := func(who authz.Principal, path string, code reasons.MessageCode) {
 		t.Helper()
 		w := f.serve(f.proxy, "GET", path, uiCookie(f.ui(who)))
-		if w.Code != http.StatusForbidden || !strings.Contains(w.Body.String(), html.EscapeString(reasons.Msg(code))) {
+		if w.Code != http.StatusForbidden || !strings.Contains(w.Body.String(), html.EscapeString(reasons.PageFor(code).Title)) {
 			t.Fatalf("%s %s: %d %s", who.Username, path, w.Code, w.Body)
 		}
 	}
 	refused(admin, "/u/"+apitest.AliceID+"/sales-app/", reasons.MsgAdminOpenNeedsAppsHost)
 	if n := len(f.adminOpens()); n != 0 {
 		t.Fatalf("%d admin opens recorded", n)
+	}
+	// Only a platform admin is pointed at the guide on giving apps their own
+	// addresses.
+	doc := reasons.PageFor(reasons.MsgAdminOpenNeedsAppsHost).AdminDoc
+	if w := f.serve(f.proxy, "GET", "/u/"+apitest.AliceID+"/sales-app/", uiCookie(f.ui(admin))); !strings.Contains(w.Body.String(), doc) {
+		t.Fatalf("platform admin: no link to %s: %s", doc, w.Body)
+	}
+	if w := f.serve(f.proxy, "GET", "/u/"+apitest.AliceID+"/sales-app-pr-7/", uiCookie(f.ui(alice()))); strings.Contains(w.Body.String(), doc) {
+		t.Fatalf("owner: shown the admin line: %s", w.Body)
 	}
 	refused(alice(), "/u/"+apitest.AliceID+"/sales-app-pr-7/", reasons.MsgPreviewNeedsAppsHost)
 	refused(alice(), "/u/"+apitest.AliceID+"/sales-app-pr-8/", reasons.MsgPreviewNeedsAppsHost)
@@ -676,7 +687,7 @@ func TestPathModeWithAppsHostRefusesAdminOpensAndPreviews(t *testing.T) {
 	refused := func(who authz.Principal, appURL string, code reasons.MessageCode) {
 		t.Helper()
 		w := f.serve(f.srv, "GET", appURL, f.open(f.ui(who), appURL))
-		if w.Code != http.StatusForbidden || !strings.Contains(w.Body.String(), html.EscapeString(reasons.Msg(code))) {
+		if w.Code != http.StatusForbidden || !strings.Contains(w.Body.String(), html.EscapeString(reasons.PageFor(code).Title)) {
 			t.Fatalf("%s %s: %d %s", who.Username, appURL, w.Code, w.Body)
 		}
 	}
@@ -703,8 +714,11 @@ func TestOneHostRefusesTemplateAdminOpeningAnotherPersonsApp(t *testing.T) {
 	}
 	path := "/u/" + apitest.AliceID + "/sales-app/"
 	w := f.serve(f.proxy, "GET", path, uiCookie(f.ui(tplAdmin(bob()))))
-	if w.Code != http.StatusForbidden || !strings.Contains(w.Body.String(), html.EscapeString(reasons.Msg(reasons.MsgAdminOpenNeedsAppsHost))) {
+	if w.Code != http.StatusForbidden || !strings.Contains(w.Body.String(), html.EscapeString(reasons.PageFor(reasons.MsgAdminOpenNeedsAppsHost).Title)) {
 		t.Fatalf("template admin: %d %s", w.Code, w.Body)
+	}
+	if doc := reasons.PageFor(reasons.MsgAdminOpenNeedsAppsHost).AdminDoc; strings.Contains(w.Body.String(), doc) {
+		t.Fatalf("template admin: shown the platform admin's line: %s", w.Body)
 	}
 	if w := f.serve(f.proxy, "GET", path, uiCookie(f.ui(tplAdmin(alice())))); w.Code != 200 {
 		t.Fatalf("template admin owner: %d", w.Code)
@@ -739,7 +753,7 @@ func TestOneHostSharesOpenOnlyWithAllowOneHost(t *testing.T) {
 	f := newOneHost(t, salesApp(sharedWithDS()))
 	path := "/u/" + apitest.AliceID + "/sales-app/"
 	w := f.serve(f.proxy, "GET", path, uiCookie(f.ui(bob())))
-	if w.Code != http.StatusForbidden || !strings.Contains(w.Body.String(), html.EscapeString(reasons.Msg(reasons.MsgSharedNeedsAppsHost))) {
+	if w.Code != http.StatusForbidden || !strings.Contains(w.Body.String(), html.EscapeString(reasons.PageFor(reasons.MsgSharedNeedsAppsHost).Title)) {
 		t.Fatalf("shared viewer without allowOneHost: %d %s", w.Code, w.Body)
 	}
 	if w := f.serve(f.proxy, "GET", path, uiCookie(f.ui(alice()))); w.Code != 200 {
@@ -786,7 +800,7 @@ func TestPlatformAdminLosesAnAppWhoseTemplateBecomesPrivate(t *testing.T) {
 		t.Fatal(err)
 	}
 	w := f.serve(f.srv, "GET", salesURL, adminApp)
-	if w.Code != http.StatusForbidden || !strings.Contains(w.Body.String(), html.EscapeString(reasons.Msg(reasons.MsgOwnerOnlyOpens))) {
+	if w.Code != http.StatusForbidden || !strings.Contains(w.Body.String(), html.EscapeString(reasons.PageFor(reasons.MsgOwnerOnlyOpens).Title)) {
 		t.Fatalf("after: %d %s", w.Code, w.Body)
 	}
 }

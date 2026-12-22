@@ -373,7 +373,7 @@ func (o *gatewayOptions) run(ctx context.Context, common *commonFlags, platform 
 	srv.Apps(proxy.New(proxy.Config{
 		Store: db, Sessions: sessions, Activity: used,
 		Exposure: exp, Roles: platform.Roles, URLs: platform.URLs, Sharing: platform.Sharing, Revalidator: revalidator,
-		NebiTokens: nebi, SecureCookies: o.secure,
+		NebiTokens: nebi, SecureCookies: o.secure, Branding: look,
 		Resolve: proxy.ResolveAt(exp, workloads.Addr),
 		// Every replica has the sessions key, so any of them reads the
 		// route cookie another one set.
