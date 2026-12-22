@@ -141,9 +141,10 @@ func (t *Tokens) Revoke(ctx context.Context, actor model.Actor, owner, id string
 
 // RevokeForApp deletes the tokens made for the app, except those of scope
 // keep ("" deletes them all), and returns how many. It is audited when it
-// deleted any.
+// deleted any; the row has the app's ID as its object ID, and as its object
+// name too, as rows written before had.
 func (t *Tokens) RevokeForApp(ctx context.Context, actor model.Actor, appID, keep string) (int64, error) {
-	return t.deleteMany(ctx, actor, "token.revoke_for_app", "app", appID, func(q *sqlcgen.Queries) (int64, error) {
+	return t.deleteMany(ctx, actor, "token.revoke_for_app", auditRow{kind: "app", name: appID, id: appID}, func(q *sqlcgen.Queries) (int64, error) {
 		return q.DeleteAPITokensForApp(ctx, sqlcgen.DeleteAPITokensForAppParams{AppID: sql.NullString{String: appID, Valid: true}, Scope: keep})
 	})
 }
@@ -164,19 +165,22 @@ func (t *Tokens) ListForApps(ctx context.Context) ([]APIToken, error) {
 // DeleteFor deletes every token of the person, for example when their local
 // account is removed, and returns how many. It is audited when it deleted any.
 func (t *Tokens) DeleteFor(ctx context.Context, actor model.Actor, owner string) (int64, error) {
-	return t.deleteMany(ctx, actor, "token.delete_for", "person", owner, func(q *sqlcgen.Queries) (int64, error) {
+	return t.deleteMany(ctx, actor, "token.delete_for", auditRow{kind: "person", name: owner}, func(q *sqlcgen.Queries) (int64, error) {
 		return q.DeleteAPITokensForPerson(ctx, owner)
 	})
 }
 
-func (t *Tokens) deleteMany(ctx context.Context, actor model.Actor, action, kind, name string, del func(*sqlcgen.Queries) (int64, error)) (int64, error) {
+// deleteMany deletes with del and, when it deleted any, writes the audit row
+// action about obj (its kind, name and ID) with the number deleted.
+func (t *Tokens) deleteMany(ctx context.Context, actor model.Actor, action string, obj auditRow, del func(*sqlcgen.Queries) (int64, error)) (int64, error) {
 	var n int64
 	err := t.s.mutate(ctx, actor, func(q *sqlcgen.Queries) (effect, error) {
 		var err error
 		if n, err = del(q); err != nil || n == 0 {
 			return effect{}, err
 		}
-		return effect{audit: &auditRow{action: action, kind: kind, name: name, detail: map[string]int64{"tokens": n}}}, nil
+		obj.action, obj.detail = action, map[string]int64{"tokens": n}
+		return effect{audit: &obj}, nil
 	})
 	return n, err
 }

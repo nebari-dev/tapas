@@ -181,7 +181,7 @@ func (a *API) upload(ctx context.Context, in *uploadInput) (*uploadOutput, error
 		a.Log.Error("save a chat upload", "user", who.ID, "conversation", in.ID, "err", redact(err, name))
 		return nil, problem.New(http.StatusInternalServerError, reasons.Msg(reasons.MsgServerError))
 	}
-	a.audit(ctx, dir, ns, in.length)
+	a.audit(ctx, in.ID, ns, in.length)
 	out := ChatUpload{Path: dir + "/" + got, Name: got, Size: in.length}
 	if chatbridge.Extractable(got) {
 		a.readText(ctx, &out)
@@ -253,13 +253,13 @@ func (a *API) full(ctx context.Context, ns, owner string, size int64) bool {
 	return err == nil && u.Enforced && u.Total > 0 && u.Used+size > u.Total
 }
 
-// audit records the upload of size bytes into dir, the conversation's
-// folder: the file's own name is not recorded.
-func (a *API) audit(ctx context.Context, dir, ns string, size int64) {
+// audit records the upload of size bytes to a conversation: the file's name
+// and its folder are not recorded, the conversation's ID is.
+func (a *API) audit(ctx context.Context, conversation, ns string, size int64) {
 	who, via := store.ActorStrings(authn.Actor(ctx))
 	detail, _ := json.Marshal(map[string]int64{"bytes": size})
 	err := a.DB.Audit().Append(ctx, store.AuditEvent{
-		Actor: who, Via: via, Action: "file.upload", ObjectKind: "file", ObjectName: dir,
+		Actor: who, Via: via, Action: "file.upload", ObjectKind: "file", ObjectID: conversation,
 		ObjectNamespace: ns, ObjectOwner: who, Allowed: true, Detail: detail,
 	})
 	if err != nil {
