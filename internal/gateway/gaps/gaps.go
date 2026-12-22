@@ -280,43 +280,7 @@ func (a *API) Register(api huma.API) {
 		if authn.NoTokens(ctx) != nil {
 			return nil, problem.New(http.StatusForbidden, reasons.Msg(reasons.MsgGapReportSessionOnly))
 		}
-		if a.Off {
-			return nil, off()
-		}
-		r, err := check(in.Body)
-		if err != nil {
-			return nil, err
-		}
-		if len(r.Files) > MaxFiles {
-			return nil, problem.FieldError("files", reasons.MsgGapFilesTooMany, MaxFiles)
-		}
-		now := a.now().Truncate(time.Millisecond)
-		// Checked again when it is stored; here so a person at the cap does
-		// not make the gateway read their chats.
-		switch n, err := a.DB.GapReports().Recent(ctx, authn.User(ctx).ID, now.Add(-24*time.Hour)); {
-		case err != nil:
-			return nil, problem.Internal("gap_report.count_failed", err)
-		case n >= PerDay:
-			return nil, problem.New(http.StatusTooManyRequests, reasons.Msg(reasons.MsgGapReportTooMany, PerDay))
-		}
-		chats, err := a.copyChats(ctx, r.Chats)
-		if err != nil {
-			return nil, err
-		}
-		// The store keeps milliseconds (now, above): the answer says what a
-		// read gives back.
-		// Filed only in the repository this form named, if any.
-		row := store.GapReport{ID: strings.ToLower(rand.Text()), Reporter: authn.User(ctx).ID, Kind: r.Kind, Title: r.Title, Repository: a.Repository,
-			Details: detailsOf(&r), CreatedAt: now}
-		switch err := a.DB.GapReports().Create(ctx, authn.Actor(ctx), row, PerDay, now.Add(-24*time.Hour), store.GapAttachments{Files: r.Files, Chats: chats}); {
-		case errors.Is(err, store.ErrLimit):
-			return nil, problem.New(http.StatusTooManyRequests, reasons.Msg(reasons.MsgGapReportTooMany, PerDay))
-		case errors.Is(err, store.ErrNotFound):
-			return nil, problem.FieldError("files", reasons.MsgGapFileUnknown)
-		case err != nil:
-			return nil, problem.Internal("gap_report.create_failed", err)
-		}
-		return a.full(ctx, row)
+		return a.file(ctx, in.Body)
 	})
 
 	huma.Register(api, tagged(huma.Operation{
@@ -512,6 +476,49 @@ func (a *API) Register(api huma.API) {
 // address reads whoever opens it's own home. A pick that cannot be copied
 // is 422 on body.chats; the chat app's own refusals (not running, chat
 // off) pass on as they are.
+
+// file stores report as the caller's: the form's route and an approved
+// report-gap plan both file through here, with the same checks and limits.
+func (a *API) file(ctx context.Context, report GapReport) (*struct{ Body GapReportView }, error) {
+	if a.Off {
+		return nil, off()
+	}
+	r, err := check(report)
+	if err != nil {
+		return nil, err
+	}
+	if len(r.Files) > MaxFiles {
+		return nil, problem.FieldError("files", reasons.MsgGapFilesTooMany, MaxFiles)
+	}
+	now := a.now().Truncate(time.Millisecond)
+	// Checked again when it is stored; here so a person at the cap does
+	// not make the gateway read their chats.
+	switch n, err := a.DB.GapReports().Recent(ctx, authn.User(ctx).ID, now.Add(-24*time.Hour)); {
+	case err != nil:
+		return nil, problem.Internal("gap_report.count_failed", err)
+	case n >= PerDay:
+		return nil, problem.New(http.StatusTooManyRequests, reasons.Msg(reasons.MsgGapReportTooMany, PerDay))
+	}
+	chats, err := a.copyChats(ctx, r.Chats)
+	if err != nil {
+		return nil, err
+	}
+	// The store keeps milliseconds (now, above): the answer says what a
+	// read gives back.
+	// Filed only in the repository this form named, if any.
+	row := store.GapReport{ID: strings.ToLower(rand.Text()), Reporter: authn.User(ctx).ID, Kind: r.Kind, Title: r.Title, Repository: a.Repository,
+		Details: detailsOf(&r), CreatedAt: now}
+	switch err := a.DB.GapReports().Create(ctx, authn.Actor(ctx), row, PerDay, now.Add(-24*time.Hour), store.GapAttachments{Files: r.Files, Chats: chats}); {
+	case errors.Is(err, store.ErrLimit):
+		return nil, problem.New(http.StatusTooManyRequests, reasons.Msg(reasons.MsgGapReportTooMany, PerDay))
+	case errors.Is(err, store.ErrNotFound):
+		return nil, problem.FieldError("files", reasons.MsgGapFileUnknown)
+	case err != nil:
+		return nil, problem.Internal("gap_report.create_failed", err)
+	}
+	return a.full(ctx, row)
+}
+
 func (a *API) copyChats(ctx context.Context, picks []GapChatPick) ([]store.GapChat, error) {
 	if len(picks) > MaxChats {
 		return nil, problem.FieldError("chats", reasons.MsgGapChatsTooMany, MaxChats)

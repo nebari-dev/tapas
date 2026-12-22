@@ -357,6 +357,7 @@ const (
 	MsgGapChatTooLarge      MessageCode = "GapChatTooLarge" // arg: the most a chat's copy may be, in MB
 	MsgGapChatNotFound      MessageCode = "GapChatNotFound"
 	MsgGapChatsTooMany      MessageCode = "GapChatsTooMany" // arg: the most chats one report may have
+	MsgGapChatsNotJSON      MessageCode = "GapChatsNotJSON"
 	MsgGapNotForAppTokens   MessageCode = "GapNotForAppTokens"
 
 	// Secrets.
@@ -947,6 +948,7 @@ var messages = map[MessageCode]string{
 	MsgGapChatTooLarge:      "A chat you chose is too long to attach (over %d MB). Choose fewer messages.",
 	MsgGapChatNotFound:      "This report has no such chat.",
 	MsgGapChatsTooMany:      "A report may have at most %d chats.",
+	MsgGapChatsNotJSON:      "Give chats as a JSON array of {conversation, title, messages}.",
 	MsgGapNotForAppTokens:   "Reports are read in the browser or with your own API token. An app's or job's token cannot read them, not even a trusted agent's.",
 
 	MsgSecretNotFound:         "No secret with that name.",

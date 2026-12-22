@@ -361,7 +361,7 @@ func mountMCP(mux *http.ServeMux, doc *huma.OpenAPI, acts []actions.Info, a *aut
 	mux.Handle(mcp.Route, mcp.NewHandler(mcp.Config{
 		API: mux, Doc: doc, Actions: acts, Broker: b,
 		Verify:    tokenVerifier(a.LiveCaller, cfg.Roles, mcpMint(a, cfg), jobs.JobGrants(cfg.Store), cfg.Now, cb != nil),
-		PublicURL: cfg.MCP.PublicURL, Version: "v1alpha1",
+		PublicURL: cfg.MCP.PublicURL, Version: "v1alpha1", ReportGap: cfg.GapReports.Enabled,
 	}))
 	mux.Handle("GET "+mcp.MetadataRoute, mcp.MetadataHandler(cfg.MCP.PublicURL))
 }
