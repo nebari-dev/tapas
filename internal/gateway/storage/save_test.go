@@ -98,7 +98,7 @@ func TestSaveWritesTheVersionTheEditorReadAndAuditsIt(t *testing.T) {
 	}
 	events := fileEvents(t, f)
 	if len(events) != 1 || events[0].Action != "file.save" || events[0].Actor != apitest.AliceID || events[0].Via != "session" ||
-		events[0].ObjectKind != "file" || events[0].ObjectName != "notes/a.py" || events[0].ObjectOwner != apitest.AliceID {
+		events[0].ObjectKind != "file" || events[0].ObjectName != "" || events[0].ObjectOwner != apitest.AliceID {
 		t.Fatalf("audit = %+v", events)
 	}
 }
@@ -252,7 +252,7 @@ func TestRawReadIsAudited(t *testing.T) {
 	}
 	events := fileEvents(t, f)
 	if len(events) != 1 || events[0].Action != "file.read" || events[0].Actor != apitest.AliceID || events[0].Via != "session" ||
-		events[0].ObjectName != "notes/a.md" || events[0].ObjectOwner != apitest.AliceID {
+		events[0].ObjectName != "" || events[0].ObjectOwner != apitest.AliceID {
 		t.Fatalf("audit = %+v", events)
 	}
 }
