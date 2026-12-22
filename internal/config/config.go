@@ -1809,6 +1809,17 @@ func (u URLs) AppsOnOtherHost() bool {
 	return u.AppsDomain != "" || u.AppsHost != "" && u.AppsHost != u.UIHost
 }
 
+// UIInAppsDomain is true when the web UI's host is the apps' domain or a host
+// inside it. An app could then be given the web UI's own host, so the web UI
+// frames no app there (Home's app block) and no app names it as a framer.
+func (u URLs) UIInAppsDomain() bool {
+	if u.UIHost == "" || u.AppsDomain == "" {
+		return false
+	}
+	ui, apps := strings.ToLower(u.UIHost), strings.ToLower(u.AppsDomain)
+	return ui == apps || strings.HasSuffix(ui, "."+apps)
+}
+
 // SecureCookies is true when the gateway's cookies are Secure: always with
 // https, and with http only when forced (--secure-cookies).
 func (u URLs) SecureCookies(force bool) bool {

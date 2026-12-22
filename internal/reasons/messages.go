@@ -71,6 +71,7 @@ const (
 	MsgFolderNotFound        MessageCode = "FolderNotFound"
 	MsgFolderListFailed      MessageCode = "FolderListFailed"
 	MsgFileNotFound          MessageCode = "FileNotFound"
+	MsgHomeLayoutInvalid     MessageCode = "HomeLayoutInvalid"
 	// Saving a file from the editor (PUT /api/files/raw).
 	MsgFileChanged        MessageCode = "FileChanged"
 	MsgFileExists         MessageCode = "FileExists"
@@ -510,6 +511,15 @@ const (
 	MsgCalendarNotConnected MessageCode = "CalendarNotConnected" // arg: the connector's name
 	MsgCalendarDenied       MessageCode = "CalendarDenied"       // arg: the connector's name
 	MsgCalendarFailed       MessageCode = "CalendarFailed"
+
+	// Knowledge's Frames, read for the person in their browser.
+	MsgFramesPageSessionOnly MessageCode = "FramesPageSessionOnly"
+	MsgFramesPageOff         MessageCode = "FramesPageOff"
+	MsgFramesPageSignIn      MessageCode = "FramesPageSignIn"
+	MsgFramesPageDenied      MessageCode = "FramesPageDenied"
+	MsgFramesPageFailed      MessageCode = "FramesPageFailed"
+	MsgFrameName             MessageCode = "FrameName"
+	MsgFrameNotFound         MessageCode = "FrameNotFound" // arg: the Frame's name
 	// Why the broker refused a job's connector call, kept as the run's
 	// refusal (job_run_refusals). Each takes the tool first.
 	MsgJobCallNotListed              MessageCode = "JobCallNotListed"
@@ -680,6 +690,7 @@ var messages = map[MessageCode]string{
 	MsgFolderNotFound:            "That folder does not exist",
 	MsgFolderListFailed:          "Your home folder could not be listed",
 	MsgFileNotFound:              "That file does not exist",
+	MsgHomeLayoutInvalid:         "This layout cannot be saved: two pages or two blocks share a name, a block reaches past the last column, or a block's settings are too long.",
 	MsgFileChanged:               "This file changed since you opened it. Reload it to see the new version, then make your edit again.",
 	MsgFileExists:                "A file or folder of that name is already here. Pick another name.",
 	MsgFileNotText:               "Only text files can be edited here.",
@@ -1075,6 +1086,13 @@ var messages = map[MessageCode]string{
 	MsgCalendarNotConnected:         "Connect %s to see your meetings here.",
 	MsgCalendarDenied:               "The platform's policy does not let Home read %s.",
 	MsgCalendarFailed:               "Google Calendar could not be read just now. Try again in a few minutes.",
+	MsgFramesPageSessionOnly:        "Frames are read here for your browser only. An agent reads them through Tapas's MCP endpoint.",
+	MsgFramesPageOff:                "Frames is not set up on this platform.",
+	MsgFramesPageSignIn:             "Sign out of Tapas and sign in again to read your organization's Frames.",
+	MsgFramesPageDenied:             "The platform's policy does not let Knowledge read Frames.",
+	MsgFramesPageFailed:             "Frames could not be read just now. Try again in a few minutes.",
+	MsgFrameName:                    "A Frame's name is lowercase letters, digits and dashes, at most 100 characters.",
+	MsgFrameNotFound:                "There is no Frame named %s that you can read.",
 
 	MsgJobCallNotListed:               "The call to %s was not made: it is not on the list of calls approved for this job.",
 	MsgJobCallGrantJobChanged:         "The call to %s was not made: what the job runs or its schedule changed after its calls were approved. Approve a new plan for the job to make its calls again.",

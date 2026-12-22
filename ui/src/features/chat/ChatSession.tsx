@@ -12,7 +12,7 @@ import type { LinkSafetyConfig } from 'streamdown'
 import { getChatConversation, stopChatReply } from '../../api'
 import { Conversation, ConversationContent, ConversationScrollButton } from '@/components/ai-elements/conversation'
 import { Message, MessageContent, MessageResponse } from '@/components/ai-elements/message'
-import { HubMark, type MarkState } from '@/components/HubMark'
+import { type MarkState, WaveMark } from '@/components/WaveMark'
 import { TooltipProvider } from '@/components/ui/tooltip'
 import { Banner } from '../../components/Banner'
 import { Button } from '../../components/Button'
@@ -153,12 +153,12 @@ function MessageFiles({ message }: { message: UIMessage }) {
 
 /**
  * The agent's ring beside a reply's answer. Beside an answer just written
- * it starts open, as it was beside the steps, and closes there.
+ * it starts at work, as it was beside the steps, and finishes there.
  */
 function ReplyMark({ state, live }: { state: MarkState; live: boolean }) {
   const [shown, setShown] = useState<MarkState>(live ? 'thinking' : state)
   useEffect(() => setShown(state), [state])
-  return <HubMark className="hub-mark reply-mark" state={shown} />
+  return <WaveMark className="wave-mark reply-mark" state={shown} />
 }
 
 /**

@@ -171,26 +171,16 @@ describe('The chat at /chat', () => {
     renderApp('/chat')
     // The first render in this file is the slowest, and under a full parallel run it can pass the default 1s.
     const hello = await screen.findByRole('heading', { level: 1, name: 'How can I help?' }, { timeout: 3000 })
-    // The animated Hub mark sits above the heading.
-    expect(hello.closest('.chat-intro')?.querySelectorAll('.chat-mark .hub-mark canvas')).toHaveLength(1)
-    expect(hello.closest('.chat-intro')?.querySelector('.chat-mark .hub-mark')?.getAttribute('data-state')).toBe('done')
+    // The product's mark sits above the heading, one drawing per theme, and does not move.
+    const marks = [...(hello.closest('.chat-intro')?.querySelectorAll<HTMLImageElement>('.chat-mark img.brand-mark') ?? [])]
+    expect(marks.map((m) => m.className)).toEqual(['brand-mark brand-logo-light', 'brand-mark brand-logo-dark'])
+    expect(marks.every((m) => m.getAttribute('src'))).toBe(true)
+    expect(document.querySelector('.chat-mark canvas')).toBeNull()
     expect((await composer()).getAttribute('placeholder')).toBe('Ask or build anything, or type / for commands')
     expect((await suggestions())).toEqual(DEFAULTS.map((s) => s.label))
     expect(screen.queryByRole('button', { name: /^Build with/ })).toBeNull()
     expect(screen.getByRole('link', { name: 'New chat' })).toBeTruthy()
     expect(calls.calls.filter((c) => c.method !== 'GET')).toEqual([])
-  })
-
-  it('opens the mark while the composer holds text, and closes it when the text is cleared', async () => {
-    api({ enabled: true, template: 'chat', app: { name: 'pi-chat', phase: 'Running' } })
-    renderApp('/chat')
-    const mark = () => document.querySelector('.chat-mark .hub-mark')?.getAttribute('data-state')
-    const box = await composer()
-    expect(mark()).toBe('done')
-    await userEvent.type(box, 'C')
-    expect(mark()).toBe('idle')
-    await userEvent.clear(box)
-    expect(mark()).toBe('done')
   })
 
   it('fills the composer with a suggestion without sending it, and keeps the suggestions while typing', async () => {
@@ -282,7 +272,7 @@ describe('The chat at /chat', () => {
     renderApp('/chat')
     await userEvent.click(await screen.findByRole('button', { name: 'Memory: 2 remembered' }))
     expect(await screen.findByText('The chat remembers 2 things about you')).toBeTruthy()
-    expect(screen.getByRole('menuitem', { name: 'Manage memories' }).getAttribute('href')).toBe('/settings/memories')
+    expect(screen.getByRole('menuitem', { name: 'Manage memories' }).getAttribute('href')).toBe('/knowledge/memories')
     await userEvent.click(screen.getByRole('menuitem', { name: 'Remember something' }))
     const box = screen.getByRole('textbox', { name: 'Message the chat' }) as HTMLTextAreaElement
     await waitFor(() => expect(box.value).toBe('remember: '))

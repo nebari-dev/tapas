@@ -186,7 +186,9 @@ export function useToolCall(part: DynamicToolUIPart) {
   const conn = t.connector !== undefined ? connectors?.find((c) => c.slug === t.connector) : undefined
   const mode = conn?.tools?.find((x) => sameTool(x.name, `${t.connector}__${t.tool}`))?.mode ?? (mark?.kind === 'approval' && t.connector ? 'write' : undefined)
   const plan = usePlan(mark?.kind === 'approval' ? mark.planId : '', { watch: true })
-  return { mark, t, conn, mode, plan, service: conn?.name ?? t.connector }
+  // A connector not on the person's list (the built-in Frames, or one turned off since) has only its slug: frames reads as Frames.
+  const service = conn?.name ?? (t.connector !== undefined ? actionName(t.connector) : undefined)
+  return { mark, t, conn, mode, plan, service }
 }
 
 /** A call's title: pi's own tool in the words of steps.ts, any other by its service and action. */

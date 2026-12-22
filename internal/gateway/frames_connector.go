@@ -90,10 +90,12 @@ func (w withFrames) BySlug(ctx context.Context, slug string) (connectors.Connect
 // from the agent token broker, through the caller's ServiceToken, and every
 // other connector its bearer from base (the vault).
 //
-// An agent gets the token only when its app has the Frames cap. A plan is
-// applied in the person's browser session, with no app token: the person
-// approved the exact call, and the agent that proposed it was checked when
-// it was planned.
+// An agent gets the token only when its app has the Frames cap. A browser
+// session gets it in two places, with no app token: as a plan is applied,
+// since the person approved the exact call and the agent that proposed it
+// was checked when it was planned; and as Knowledge reads Frames for the
+// person (the broker's page read, read tools only), with a token of scope
+// read (authn.PageRequest).
 //
 // Its refusals are of three kinds, so the agent is told to have the person
 // sign in only when that helps:

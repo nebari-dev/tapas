@@ -52,7 +52,9 @@ import (
 	"github.com/nebari-dev/javo/internal/gateway/clusterview"
 	gwconnectors "github.com/nebari-dev/javo/internal/gateway/connectors"
 	"github.com/nebari-dev/javo/internal/gateway/environments"
+	"github.com/nebari-dev/javo/internal/gateway/frames"
 	"github.com/nebari-dev/javo/internal/gateway/gaps"
+	"github.com/nebari-dev/javo/internal/gateway/home"
 	"github.com/nebari-dev/javo/internal/gateway/hooks"
 	"github.com/nebari-dev/javo/internal/gateway/jobs"
 	"github.com/nebari-dev/javo/internal/gateway/memories"
@@ -462,6 +464,7 @@ func NewServer(cfg Config) *Server {
 	})
 	ws.Register(api)
 	(&secrets.API{DB: cfg.Store, Roles: cfg.Roles}).Register(api)
+	(&home.API{Layouts: cfg.Store.HomeLayouts(), EmbedApps: home.EmbedSource(cfg.URLs, cfg.Exposure) != ""}).Register(api)
 	if cfg.Memories != nil {
 		cfg.Memories.Register(api)
 	} else {
@@ -475,6 +478,7 @@ func NewServer(cfg Config) *Server {
 	(&templates.API{DB: cfg.Store, Roles: cfg.Roles, Run: run, Idle: cfg.IdleStop}).Register(api)
 	mountConnectors(api, cfg)
 	(&calendar.API{Reader: calendarReader(cb), CallerOf: pageCaller(cfg.Roles), PublicURL: cfg.MCP.PublicURL, Now: cfg.Now}).Register(api)
+	(&frames.API{Reader: framesReader(cb, framesOn(cfg)), CallerOf: framesPageCaller(cfg.Roles, agentTokensOf(cfg))}).Register(api)
 	chatAddr := cfg.AppAddr
 	if chatAddr == nil && cfg.Executor != nil {
 		chatAddr = cfg.Executor.Addr
@@ -585,7 +589,7 @@ func NewServer(cfg Config) *Server {
 		ui = http.Dir(cfg.UIDir)
 	}
 	if ui != nil {
-		mux.Handle("/", uiHandler(ui, cfg.Branding.ImageOrigins()))
+		mux.Handle("/", uiHandler(ui, cfg.Branding.ImageOrigins(), home.EmbedSource(cfg.URLs, cfg.Exposure)))
 	}
 	// App requests on the UI host (/u/) carry the app's own uploads; only
 	// the platform's routes get the body deadline.

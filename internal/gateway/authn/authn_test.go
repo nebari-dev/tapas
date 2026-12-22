@@ -637,6 +637,19 @@ func TestIsCalendarReadCleansThePath(t *testing.T) {
 	}
 }
 
+func TestIsFramesReadCleansThePath(t *testing.T) {
+	for _, p := range []string{"/api/frames", "/api/frames/", "/api/frames/brand-voice", "/api//frames/brand-voice", "/api/x/../frames", "api/frames/style/"} {
+		if !authn.IsFramesRead(p) {
+			t.Errorf("%q is not a Frames read", p)
+		}
+	}
+	for _, p := range []string{"/api/framesx", "/api/frames/a/b", "/api/frame/style", "/api/workspaces/frames/style", "/frames/mcp"} {
+		if authn.IsFramesRead(p) {
+			t.Errorf("%q is a Frames read", p)
+		}
+	}
+}
+
 // liveCallerHost is a real Authenticator over a real store whose clock is
 // later than now by ahead, with bob signed in now, bob's job "nightly", and
 // a read token of bob's and the connectors token of the job. The job is

@@ -231,15 +231,6 @@ function Suggestions() {
   )
 }
 
-/**
- * The mark over a new chat: a closed ring until the composer holds text, then
- * the open, drifting one. It closes again when the text is cleared.
- */
-function IntroMark() {
-  const { textInput } = usePromptInputController()
-  return <BrandLogo mark={textInput.value === '' ? 'done' : 'idle'} />
-}
-
 export function ChatHome() {
   const status = useChatStatus()
   const agent = useAgentStatus()
@@ -342,7 +333,7 @@ export function ChatHome() {
         ) : (
           <div className="chat-intro">
             <div className="chat-mark" aria-hidden="true">
-              <IntroMark />
+              <BrandLogo />
             </div>
             <h1 className="chat-hello">How can I help?</h1>
           </div>

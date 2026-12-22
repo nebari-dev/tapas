@@ -135,7 +135,17 @@ describe('Home', () => {
     expect(calls.count('POST', '/api/workspaces/pi-chat/start')).toBe(0)
   })
 
-  it('greets the person by first name under the date, with the illustration for the weekday and the time of day', async () => {
+  it('opens on Today, under a heading only screen readers get, with no greeting card', async () => {
+    api([])
+    renderApp('/')
+    const h1 = await screen.findByRole('heading', { level: 1, name: 'Home' })
+    expect(h1.classList.contains('sr-only')).toBe(true)
+    expect(await screen.findByRole('heading', { level: 2, name: 'Today' })).toBeTruthy()
+    expect(document.querySelector('.hero')).toBeNull()
+  })
+
+  // Home shows no hero for now. Hero.tsx is kept, and this test comes back with it.
+  it.skip('greets the person by first name under the date, with the illustration for the weekday and the time of day', async () => {
     api([])
     renderApp('/')
     expect(await screen.findByRole('heading', { level: 1, name: `${greeting()} Alice` })).toBeTruthy()
@@ -172,8 +182,8 @@ describe('Home', () => {
     renderApp('/')
     const today = await screen.findByRole('region', { name: 'Today' })
     expect(today.querySelector('.today-date')?.textContent).toBe(`${new Date().toLocaleDateString(undefined, { weekday: 'long' })} ${new Date().getDate()}`)
-    // Today wears the brushed ring.
-    expect(within(today).getByRole('list', { name: 'This week' }).querySelector('[aria-current=date] .today-week-ring svg')).toBeTruthy()
+    // Today wears the design's ring: two wavy rings, one inside the other.
+    expect(within(today).getByRole('list', { name: 'This week' }).querySelectorAll('[aria-current=date] .today-week-ring svg')).toHaveLength(2)
     const runs = await within(today).findByRole('list', { name: "Today's schedule" })
     const rows = within(runs).getAllByRole('button')
     expect(rows.map((r) => r.textContent)).toEqual([expect.stringMatching(/Daily brief/), expect.stringMatching(/Pipeline sync.*Next$/)])
@@ -191,8 +201,6 @@ describe('Home', () => {
     expect(within(today).getByText(/1m 35s|Finished/)).toBeTruthy()
     expect(within(today).getByRole('link', { name: "Read today's run" }).getAttribute('href')).toBe('/jobs/brief')
     expect(within(today).getByRole('link', { name: 'Edit workflow' }).getAttribute('href')).toBe('/jobs/brief/edit')
-    // The header's line names what runs next.
-    expect(document.querySelector('.hero-summary')?.textContent).toMatch(/^Next up: Pipeline sync at /)
   })
 
   it('previews a hovered run in the pane, keeps a clicked one, and moves with the keyboard', async () => {
@@ -421,6 +429,10 @@ describe('Home', () => {
     const tomorrow = await screen.findByRole('region', { name: 'Tomorrow' })
     expect(day(17).getAttribute('aria-current')).toBe('date')
     expect(day(16).getAttribute('aria-current')).toBeNull()
+    // The ring moves to the day shown and draws there; today keeps only its own mark.
+    expect(week.querySelectorAll('.wave-draw')).toHaveLength(1)
+    expect(day(17).querySelector('.today-week-ring.wave-draw')).not.toBeNull()
+    expect(day(16).closest('li')?.className).toBe('on')
     const rows = within(await within(tomorrow).findByRole('list', { name: "Tomorrow's schedule" })).getAllByRole('button')
     expect(rows.map((r) => r.querySelector('.today-row-title')?.textContent)).toEqual(['Daily brief', 'Planning'])
     expect(within(tomorrow).queryByText('Next')).toBeNull()

@@ -17,7 +17,6 @@ import { AgentAccess } from './AgentAccess'
 import { AgentSettings } from './AgentSettings'
 import { ApiTokens, Deploy } from './ApiTokens'
 import { Connections } from './Connections'
-import { Memories } from './Memories'
 import { Secrets } from './Secrets'
 
 /** One place in Settings or in Admin: its last path segment, its name and icon, and its page. */
@@ -39,7 +38,6 @@ export interface Place {
  */
 export const SETTINGS: Place[] = [
   { slug: 'connections', label: 'Connected accounts', icon: 'connectors', element: <Connections />, keywords: ['connectors', 'slack', 'github', 'sign in'] },
-  { slug: 'memories', label: 'Memories', icon: 'memories', element: <Memories />, keywords: ['remember', 'memory', 'agent'] },
   {
     slug: 'model',
     label: 'Model',

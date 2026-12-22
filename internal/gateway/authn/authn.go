@@ -510,6 +510,7 @@ var sessionOnlyRoutes = []struct {
 	{anyMethod(IsAILimitsAdmin), reasons.MsgAILimitsSessionOnly},
 	{anyMethod(IsCalendarRead), reasons.MsgCalendarSessionOnly},
 	{IsGapReportSend, reasons.MsgGapReportSessionOnly},
+	{anyMethod(IsFramesRead), reasons.MsgFramesPageSessionOnly},
 }
 
 // anyMethod is the route matcher of match, which matches by path alone.
@@ -996,6 +997,19 @@ func IsGapReportSend(method, p string) bool {
 // IsPlanDecision does.
 func IsCalendarRead(p string) bool {
 	return path.Clean("/"+p) == "/api/calendar/events"
+}
+
+// IsFramesRead is true for /api/frames and /api/frames/<name>, which only a
+// signed-in person in the browser may use: Knowledge reads Frames there
+// with the person's own Frames token, and an agent reads them through
+// /mcp. The path is cleaned first, as IsPlanDecision does.
+func IsFramesRead(p string) bool {
+	p = path.Clean("/" + p)
+	if p == "/api/frames" {
+		return true
+	}
+	name, ok := strings.CutPrefix(p, "/api/frames/")
+	return ok && name != "" && !strings.Contains(name, "/")
 }
 
 // isAppRoute is true for the route /api/workspaces/<name>/<verb>, with the

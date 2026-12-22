@@ -100,15 +100,23 @@ describe('ToolCall', () => {
   it("names a connector's call by its service and action, and says it reads", async () => {
     mockApi({ 'GET /api/connectors': { body: { items: [notion] } } })
     renderIn(<ToolCall part={part('mcp__tapas__notion__notion-search')} />)
-    const header = await screen.findByRole('button', { name: /Notion: Search/ })
+    // The title reads right away; the mode waits for the person's connectors.
+    const header = await screen.findByRole('button', { name: /Notion: Search.*Reads/ })
     expect(within(header).getByText('Reads')).toBeTruthy()
     expect(within(header).getByText(', done')).toBeTruthy()
+  })
+
+  it("names a connector missing from the person's list by its slug in words", async () => {
+    // The built-in Frames connector is never on GET /api/connectors.
+    mockApi({ 'GET /api/connectors': { body: { items: [notion] } } })
+    renderIn(<ToolCall part={part('mcp__tapas__frames__get_frame')} />)
+    expect(await screen.findByRole('button', { name: /^Frames: Get frame/ })).toBeTruthy()
   })
 
   it('finds the mode of a tool whose - pi wrote as _', async () => {
     mockApi({ 'GET /api/connectors': { body: { items: [notion] } } })
     renderIn(<ToolCall part={part('mcp__tapas__notion__notion_search')} />)
-    expect(within(await screen.findByRole('button', { name: /Notion: Search/ })).getByText('Reads')).toBeTruthy()
+    expect(within(await screen.findByRole('button', { name: /Notion: Search.*Reads/ })).getByText('Reads')).toBeTruthy()
   })
 
   it("names pi's own tools as work steps, without asking for connectors", async () => {

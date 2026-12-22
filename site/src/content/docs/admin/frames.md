@@ -18,6 +18,10 @@ The organization's Frames come only from Tapas's MCP endpoint. A server named `f
 
 The `frames` connector is not listed in **Admin, Connectors**, and nobody connects an account to it: Tapas gets each person's Frames token from Keycloak, as [Agent tokens](/admin/agent-tokens/) describes. A connector you add yourself with the short name `frames` is hidden by the built-in one.
 
+## What people see
+
+With Frames on, each person gets a **Frames** tab under **Knowledge** in the sidebar. It lists the Frames that Frames lets them read, can draw what inherits from what (one `get_frame` read per Frame, at most 100), and opens each one as rendered Markdown, as an agent reads it with what it inherits. Tapas reads them with the person's own Frames token at scope `read`, from the same agent token as their agents, so a person sees exactly what their agents see. Each read goes through the `frames` connector: the connector policy is asked and the read is written to the audit log with client `tapas-page`. A person with no stored agent token is told to sign out and sign in again. The page only reads: Frames are changed through an agent, with approval. The routes are `GET /api/frames` and `GET /api/frames/{name}`, for a browser session only; any API token gets 403.
+
 ## Changing Frames
 
 1. The agent calls `frames__update_frame` (or `frames__create_frame`). Nothing is sent to Frames. The call becomes a request the person approves, shown in the chat like any connector write.
@@ -111,6 +115,8 @@ Agent apps also restart once when you upgrade to the release that moved Frames o
 - `frames.unreachable` with `url` and `err` (and a `status`): that check failed. The `err` says why, such as a connection error or `frames answered status 404`, which usually means `url` is not Frames' address. The gateway keeps running and does not retry; fix the cause and restart the gateway to check again.
 - `a connector's tools could not be listed` with `connector=frames`: Frames did not answer a tool list, or refused the person's token.
 - `frames.token_refused` with `connector=frames`: Frames answered 401 to a token Tapas minted. Check the audience, as in the table below.
+- `frames.page_list_failed` or `frames.page_get_failed` with `outcome` and `toolError`: the Knowledge page could not read Frames, and the person saw "Frames could not be read just now." `frames.page_list_line_unread`: a line of Frames' list did not read as `- name@version: description`, and was left out of the list.
+- `frames.page_parents_incomplete` with `frames`: drawing the hierarchy, some Frames could not be read, so links between them may be missing. The person saw a note saying so.
 
 The broker logs its own failures. The table below maps each to a setting.
 

@@ -7,6 +7,7 @@ import { filesFeature } from './files'
 import { gapsFeature } from './gaps'
 import { homeFeature } from './home'
 import { jobsFeature } from './jobs'
+import { knowledgeFeature } from './knowledge'
 import { workflowsFeature } from './workflows'
 import { terminalFeature } from './terminal'
 
@@ -40,7 +41,7 @@ export interface FeatureModule {
 }
 
 /** Static: a feature exists in the UI when it is listed here. The sidebar shows their nav entries in this order. */
-export const features: FeatureModule[] = [homeFeature, chatFeature, jobsFeature, workflowsFeature, approvalsFeature, filesFeature, terminalFeature, gapsFeature, deviceFeature]
+export const features: FeatureModule[] = [homeFeature, chatFeature, jobsFeature, workflowsFeature, approvalsFeature, knowledgeFeature, filesFeature, terminalFeature, gapsFeature, deviceFeature]
 
 export function useFeatureAttention(): AttentionEntry[] {
   return features.flatMap((f) => f.useAttention?.() ?? [])
