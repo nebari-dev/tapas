@@ -6,7 +6,8 @@
 // (model.WorkflowSpec: the pixi task that runs, its triggers, inputs and
 // access list), pixi.toml with that task, pixi.lock, and any scripts,
 // templates and assets the task uses. Read checks a folder and says what it
-// holds; AccessChanges says how a newer version's access differs from an
+// holds; ReadImport does for a folder made outside Tapas, whose
+// workflow.yaml is optional (Schema documents it); AccessChanges says how a newer version's access differs from an
 // older's. Moving files to and from a registry, and which files changed
 // between two versions, are the bundle package's: this one reads a folder
 // already on disk or in memory.
@@ -21,7 +22,9 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"slices"
 	"sort"
+	"strings"
 
 	"github.com/pelletier/go-toml/v2"
 	"sigs.k8s.io/yaml"
@@ -70,6 +73,36 @@ type Contents struct {
 // a link that someone puts in place of a file between the listing and the
 // open, and os.Root refuses one that leaves the folder.
 func Read(fsys fs.FS) (Contents, error) {
+	f, err := readFolder(fsys)
+	if err != nil {
+		return Contents{}, err
+	}
+	if !f.has[SpecFile] {
+		return Contents{}, fmt.Errorf("a workflow folder has %s at its root", SpecFile)
+	}
+	c := f.Contents
+	if c.Spec, err = model.ParseWorkflowSpec(f.parsed[SpecFile]); err != nil {
+		return Contents{}, err
+	}
+	if !slices.Contains(f.tasks, c.Spec.Task) {
+		return Contents{}, fmt.Errorf("%s: [tasks] has no task %q, the task workflow.yaml runs", PixiToml, c.Spec.Task)
+	}
+	return c, nil
+}
+
+// folderRead is a folder's files, SKILL.md's front matter and pixi.toml's
+// tasks, with the parsed files' content and which of the root files it has.
+type folderRead struct {
+	Contents
+	metaTask string
+	tasks    []string
+	parsed   map[string][]byte
+	has      map[string]bool
+}
+
+// readFolder is Read but for workflow.yaml, which it neither requires nor
+// parses.
+func readFolder(fsys fs.FS) (folderRead, error) {
 	var c Contents
 	parsed := map[string][]byte{SkillFile: nil, SpecFile: nil, PixiToml: nil}
 	// Only what the bundle carries is read: the folders it leaves out
@@ -77,7 +110,7 @@ func Read(fsys fs.FS) (Contents, error) {
 	// it leaves out never opened.
 	pr, err := oci.NewPruner(fsys)
 	if err != nil {
-		return Contents{}, err
+		return folderRead{}, err
 	}
 	err = fs.WalkDir(fsys, ".", func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
@@ -110,7 +143,7 @@ func Read(fsys fs.FS) (Contents, error) {
 		return nil
 	})
 	if err != nil {
-		return Contents{}, err
+		return folderRead{}, err
 	}
 	sort.Slice(c.Files, func(i, j int) bool { return c.Files[i].Path < c.Files[j].Path })
 
@@ -118,21 +151,92 @@ func Read(fsys fs.FS) (Contents, error) {
 	for _, f := range c.Files {
 		files[f.Path] = true
 	}
-	for _, p := range []string{SkillFile, SpecFile, PixiToml, PixiLock} {
+	for _, p := range []string{SkillFile, PixiToml, PixiLock} {
 		if !files[p] {
-			return Contents{}, fmt.Errorf("a workflow folder has %s at its root", p)
+			return folderRead{}, fmt.Errorf("a workflow folder has %s at its root", p)
 		}
 	}
-	if c.Name, c.Description, err = frontMatter(parsed[SkillFile]); err != nil {
-		return Contents{}, fmt.Errorf("%s: %w", SkillFile, err)
+	out := folderRead{parsed: parsed, has: files}
+	if c.Name, c.Description, out.metaTask, err = frontMatter(parsed[SkillFile]); err != nil {
+		return folderRead{}, fmt.Errorf("%s: %w", SkillFile, err)
 	}
-	if c.Spec, err = model.ParseWorkflowSpec(parsed[SpecFile]); err != nil {
-		return Contents{}, err
+	if out.tasks, err = tasksOf(parsed[PixiToml]); err != nil {
+		return folderRead{}, fmt.Errorf("%s: %w", PixiToml, err)
 	}
-	if err := hasTask(parsed[PixiToml], c.Spec.Task); err != nil {
-		return Contents{}, fmt.Errorf("%s: %w", PixiToml, err)
+	out.Contents = c
+	return out, nil
+}
+
+// Imported is a folder read for an import: what Read says of it, pixi.toml's
+// tasks, and the workflow.yaml its bundle carries: the folder's own, or one
+// written from the task when it has none (Written).
+type Imported struct {
+	Contents
+	// Tasks are the tasks of pixi.toml's default environment, sorted.
+	Tasks []string
+	// SpecFile is workflow.yaml as the bundle carries it.
+	SpecFile []byte
+	// Written is true when the folder has no workflow.yaml and SpecFile was
+	// written for it.
+	Written bool
+}
+
+// TaskNeededError is a folder without workflow.yaml whose task nothing
+// names: pixi.toml has several and SKILL.md's metadata.task names none.
+type TaskNeededError struct{ Tasks []string }
+
+func (e *TaskNeededError) Error() string {
+	return fmt.Sprintf("the folder has no %s and pixi.toml has several tasks: pick the one a run starts (%s)", SpecFile, strings.Join(e.Tasks, ", "))
+}
+
+// ReadImport is Read for a folder made outside Tapas: one in the Agent
+// Skills format with a pixi environment imports as it is, workflow.yaml
+// optional. Without it the task a run starts is picked (a task of
+// pixi.toml), else SKILL.md's metadata.task, else pixi.toml's only task,
+// else a *TaskNeededError; the workflow.yaml written for it runs that task
+// on demand or on a schedule the installer picks, asks for no inputs and no
+// connector calls. With it, picked is not used.
+func ReadImport(fsys fs.FS, picked string) (Imported, error) {
+	f, err := readFolder(fsys)
+	if err != nil {
+		return Imported{}, err
 	}
-	return c, nil
+	out := Imported{Contents: f.Contents, Tasks: f.tasks}
+	if f.has[SpecFile] {
+		if out.Spec, err = model.ParseWorkflowSpec(f.parsed[SpecFile]); err != nil {
+			return Imported{}, err
+		}
+		if !slices.Contains(f.tasks, out.Spec.Task) {
+			return Imported{}, fmt.Errorf("%s: [tasks] has no task %q, the task workflow.yaml runs", PixiToml, out.Spec.Task)
+		}
+		out.SpecFile = f.parsed[SpecFile]
+		return out, nil
+	}
+	task := ""
+	switch {
+	case picked != "":
+		task = picked
+	case f.metaTask != "":
+		task = f.metaTask
+	case len(f.tasks) == 1:
+		task = f.tasks[0]
+	case len(f.tasks) == 0:
+		return Imported{}, fmt.Errorf("%s: [tasks] has no task: add the one a run starts", PixiToml)
+	default:
+		return Imported{}, &TaskNeededError{Tasks: f.tasks}
+	}
+	if !slices.Contains(f.tasks, task) {
+		return Imported{}, fmt.Errorf("%s: [tasks] has no task %q", PixiToml, task)
+	}
+	out.Spec = Spec{Task: task, Triggers: []model.WorkflowTrigger{{Kind: model.WorkflowTriggerSchedule}}}
+	if err := out.Spec.Validate(); err != nil {
+		return Imported{}, err
+	}
+	if out.SpecFile, err = yaml.Marshal(out.Spec); err != nil {
+		return Imported{}, err
+	}
+	out.Written = true
+	return out, nil
 }
 
 // skipFolder is the walk's answer for a folder the pruner skips (err nil),
@@ -177,60 +281,73 @@ func readFile(fsys fs.FS, p string, keep bool) (File, []byte, error) {
 // frontMatter is SKILL.md's name and description. Other front matter
 // fields of the format (license, compatibility, metadata, allowed-tools)
 // are allowed and not read.
-func frontMatter(b []byte) (name, description string, err error) {
+func frontMatter(b []byte) (name, description, task string, err error) {
 	b = bytes.ReplaceAll(b, []byte("\r\n"), []byte("\n"))
 	rest, ok := bytes.CutPrefix(b, []byte("---\n"))
 	if !ok {
-		return "", "", errors.New("starts with front matter between --- lines")
+		return "", "", "", errors.New("starts with front matter between --- lines")
 	}
 	head, _, ok := bytes.Cut(rest, []byte("\n---\n"))
 	if !ok {
 		head, ok = bytes.CutSuffix(rest, []byte("\n---"))
 	}
 	if !ok {
-		return "", "", errors.New("front matter has no closing --- line")
+		return "", "", "", errors.New("front matter has no closing --- line")
 	}
 	// A key given twice is refused, and keys match exactly: another reader
 	// of SKILL.md must not see another name than Tapas does.
 	j, err := yaml.YAMLToJSONStrict(head)
 	if err != nil {
-		return "", "", fmt.Errorf("front matter: %w", err)
+		return "", "", "", fmt.Errorf("front matter: %w", err)
 	}
 	var keys map[string]json.RawMessage
 	if err := json.Unmarshal(j, &keys); err != nil {
-		return "", "", fmt.Errorf("front matter: %w", err)
+		return "", "", "", fmt.Errorf("front matter: %w", err)
 	}
 	var fm struct{ Name, Description string }
 	for k, dst := range map[string]*string{"name": &fm.Name, "description": &fm.Description} {
 		if raw, ok := keys[k]; ok && json.Unmarshal(raw, dst) != nil {
-			return "", "", fmt.Errorf("front matter: %s must be text", k)
+			return "", "", "", fmt.Errorf("front matter: %s must be text", k)
 		}
 	}
 	if !model.ValidWorkflowName(fm.Name) {
-		return "", "", fmt.Errorf("name %q must be 1 to 64 lowercase letters, digits and single hyphens, not starting or ending with one", fm.Name)
+		return "", "", "", fmt.Errorf("name %q must be 1 to 64 lowercase letters, digits and single hyphens, not starting or ending with one", fm.Name)
 	}
 	if fm.Description == "" || len([]rune(fm.Description)) > 1024 {
-		return "", "", errors.New("description must be 1 to 1024 characters")
+		return "", "", "", errors.New("description must be 1 to 1024 characters")
 	}
 	if !model.VisibleText(fm.Description) {
-		return "", "", errors.New("description must be visible text: no control, format, bidirectional or private-use characters")
+		return "", "", "", errors.New("description must be visible text: no control, format, bidirectional or private-use characters")
 	}
-	return fm.Name, fm.Description, nil
+	// The format's metadata is a map of text; its task, when given, names
+	// the pixi task a run starts for a folder without workflow.yaml.
+	if raw, ok := keys["metadata"]; ok {
+		var meta map[string]json.RawMessage
+		if json.Unmarshal(raw, &meta) != nil {
+			return "", "", "", errors.New("front matter: metadata must be a map")
+		}
+		if t, ok := meta["task"]; ok && json.Unmarshal(t, &task) != nil {
+			return "", "", "", errors.New("front matter: metadata.task must be text")
+		}
+	}
+	return fm.Name, fm.Description, task, nil
 }
 
-// hasTask checks that pixi.toml's [tasks] has task: the default
-// environment's tasks, which `pixi run <task>` starts with no -e.
-func hasTask(b []byte, task string) error {
+// tasksOf is pixi.toml's [tasks], sorted: the default environment's tasks,
+// which `pixi run <task>` starts with no -e.
+func tasksOf(b []byte) ([]string, error) {
 	var doc struct {
 		Tasks map[string]any `toml:"tasks"`
 	}
 	if err := toml.Unmarshal(b, &doc); err != nil {
-		return err
+		return nil, err
 	}
-	if _, ok := doc.Tasks[task]; !ok {
-		return fmt.Errorf("[tasks] has no task %q, the task workflow.yaml runs", task)
+	out := make([]string, 0, len(doc.Tasks))
+	for t := range doc.Tasks {
+		out = append(out, t)
 	}
-	return nil
+	sort.Strings(out)
+	return out, nil
 }
 
 // AccessChange is how the access next asks for differs from old's: calls
