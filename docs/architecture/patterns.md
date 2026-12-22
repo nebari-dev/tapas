@@ -84,8 +84,8 @@ The agent token janitor, `agenttoken.Broker.RunJanitor(ctx, first, every)`, take
 
 **Confirmed:** 2026-11-30 (spec: docs/superpowers/specs/2026-11-30-agent-token-broker-design.md)
 
-### Write transactions: SQLite takes the write lock when the transaction begins (`_txlock=immediate`), so its writes are serialised; Postgres runs at the driver's default isolation, READ COMMITTED (`BeginTx(ctx, nil)`); a write for one person (`mutatePerson`, every write of `store.OfflineTokens`) takes that person's advisory lock first, `pg_advisory_xact_lock` on Postgres as the transaction's first statement and nothing on SQLite, and no other store write takes one; every time a query compares with is passed in from Go (`now()`), so no query reads the database's clock
-`internal/store/open.go:151-160`, `:188`, `internal/store/write.go:51-103`
+### Write transactions: SQLite takes the write lock when the transaction begins (`_txlock=immediate`), so its writes are serialised; Postgres runs at the driver's default isolation, READ COMMITTED (`BeginTx(ctx, nil)`); a write for one person (`mutatePerson`, every write of `store.OfflineTokens`) takes that person's advisory lock first, `pg_advisory_xact_lock` on Postgres as the transaction's first statement and nothing on SQLite, and no other store write takes one; every time a query compares with is passed in from Go (`now()`), so no query reads the database's clock, except two approved ones: `OfflineTokens.Lease` and `AuditExport.Lease` compare with it by hand through `nowMillisSQL`, because each lease is shared by every replica and replicas' clocks differ
+`internal/store/open.go:151-160`, `:188`, `internal/store/write.go:51-103`, `internal/store/offline_tokens.go:290-307`, `internal/store/audit_export.go:41-59`
 
 **Confirmed:** 2026-12-01 (spec: docs/superpowers/specs/2026-11-30-agent-token-broker-design.md)
 
