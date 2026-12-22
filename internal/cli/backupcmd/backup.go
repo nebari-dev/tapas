@@ -375,7 +375,7 @@ func newBackupRestoreCmd(bucket bucketLoader, openStore dbflag.Opener) *cobra.Co
 	cmd := &cobra.Command{Use: "restore [person...] --snapshot <id|latest>",
 		Short: "Bring home folders back from a backup; the person's apps stop meanwhile",
 		Long: "Asks the controller to restore each person's home (or, with --all, every home) from the backup named " +
-			"by --snapshot. Watch it with javo backup status or on Settings, Data.",
+			"by --snapshot. Watch it with javo backup status or on Admin, Backups.",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			c.owners = args
 			if c.all == (len(args) > 0) {

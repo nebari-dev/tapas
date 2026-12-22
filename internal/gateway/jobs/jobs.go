@@ -201,6 +201,7 @@ func (s *API) Register(api huma.API) {
 		OperationID: "getJob", Method: http.MethodGet, Path: "/api/jobs/{name}",
 		Summary: "One of the user's jobs with its runs", Errors: []int{http.StatusNotFound},
 	}), s.get)
+	s.registerRunsRange(api, tagged)
 	huma.Register(api, tagged(huma.Operation{
 		OperationID: "createJob", Method: http.MethodPost, Path: "/api/jobs",
 		Summary: "Create a job", DefaultStatus: http.StatusCreated, Errors: []int{http.StatusConflict, http.StatusUnprocessableEntity},
@@ -267,6 +268,13 @@ func (s *API) Register(api huma.API) {
 		OperationID: "cancelJobRun", Method: http.MethodPost, Path: "/api/jobs/{name}/runs/{run}/cancel",
 		Summary: "Cancel a run that is still going", Errors: []int{http.StatusNotFound},
 	}), s.cancel)
+	s.registerAgent(api, tagged)
+	huma.Register(api, tagged(huma.Operation{
+		OperationID: "getJobRunActivity", Method: http.MethodGet, Path: "/api/jobs/{name}/runs/{run}/activity",
+		Summary:     "What a run did so far: each step with its time, and what it waits on now",
+		Description: "Ask again with the cursor of the last answer while the run goes (done is false) to get only the steps that came since. Kubernetes events and pod states are kept by the cluster for about an hour; after that a run shows what its own record keeps.",
+		Errors:      []int{http.StatusNotFound},
+	}), s.activity)
 	huma.Register(api, s.Streams.Op(api, tagged(huma.Operation{
 		OperationID: "getJobRunLog", Method: http.MethodGet, Path: "/api/jobs/{name}/runs/{run}/log",
 		Summary: "A run's log as plain text, followed live while the run is going",
@@ -470,6 +478,9 @@ func (s *API) setEnv(ctx context.Context, in *jobEnvInput) (*jobOutput, error) {
 	if err != nil {
 		return nil, err
 	}
+	if err := installedInBrowser(ctx, job); err != nil {
+		return nil, err
+	}
 	u := authn.User(ctx)
 	roles := authz.RolesOf(u, s.Roles)
 	if err := envvars.MayChange(ctx, u, roles, authz.Object{Job: job}, job.Owner); err != nil {
@@ -631,6 +642,9 @@ func (s *API) startSample(ctx context.Context, in *templates.SampleInput) (*jobO
 func (s *API) update(ctx context.Context, in *updateJobInput) (*jobOutput, error) {
 	job, spec, _, err := s.checkUpdate(ctx, in.Owner, in.Name, &in.Body)
 	if err != nil {
+		return nil, err
+	}
+	if err := installedInBrowser(ctx, job); err != nil {
 		return nil, err
 	}
 	saved, err := s.DB.Jobs().UpdateSpec(ctx, authn.Actor(ctx), job.ID, job.Version, withSpec(spec))
@@ -943,6 +957,10 @@ func (s *API) formSpec(b *jobBody, tpl *model.Template) (model.JobSpec, []proble
 		if f != nil {
 			errs = append(errs, *f)
 		}
+	} else if spec.Engine == model.EngineWorkflow {
+		// The folder's one pixi task, by name: model.JobSpec.Validate
+		// refuses anything but a task name.
+		spec.Command = []string{strings.TrimSpace(b.Command)}
 	} else if b.Command != "" {
 		bad("command", reasons.MsgJobCommandNotTaken)
 	}
@@ -1375,6 +1393,11 @@ func (s *API) log(ctx context.Context, in *runInput) (*huma.StreamResponse, erro
 	}}, nil
 }
 
+// problemTooLarge is a file of the run too large to read.
+func problemTooLarge() error {
+	return problem.New(http.StatusRequestEntityTooLarge, reasons.Msg(reasons.MsgOutputTooLarge))
+}
+
 // The run log response says whether the text is the pod's live log or the saved copy.
 const (
 	logSourceHeader = "X-Log-Source"
@@ -1401,7 +1424,7 @@ func (s *API) savedLog(ctx context.Context, job *model.Job, k8sJob string) (io.R
 	case errors.Is(err, files.ErrNotFound):
 		return nil, gone
 	case errors.Is(err, files.ErrTooLarge):
-		return nil, problem.New(http.StatusRequestEntityTooLarge, reasons.Msg(reasons.MsgOutputTooLarge))
+		return nil, problemTooLarge()
 	case err != nil:
 		return nil, storage.HomeError(err, job.Owner, "open saved run log", rel, reasons.MsgLogsGone, reasons.MsgServerError)
 	}

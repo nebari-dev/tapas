@@ -1,10 +1,13 @@
 import { Plus } from 'lucide-react'
 import { Link } from 'react-router'
+import { Button } from './Button'
 
 interface EmptyStateProps {
   title: string
   body: string
   action?: { label: string; to: string }
+  /** A second way on, after the action. */
+  more?: { label: string; onClick: () => void }
 }
 
 // Original composition: a soft tile holding two app windows and a sparkle.
@@ -33,7 +36,7 @@ function Illustration() {
   )
 }
 
-export function EmptyState({ title, body, action }: EmptyStateProps) {
+export function EmptyState({ title, body, action, more }: EmptyStateProps) {
   return (
     <div className="empty-state">
       <Illustration />
@@ -41,11 +44,16 @@ export function EmptyState({ title, body, action }: EmptyStateProps) {
         <h3 className="es-title">{title}</h3>
         <p className="es-body">{body}</p>
       </div>
-      {action && (
-        <Link to={action.to} className="btn primary">
-          <Plus size={16} aria-hidden="true" />
-          {action.label}
-        </Link>
+      {(action || more) && (
+        <div className="es-actions">
+          {action && (
+            <Link to={action.to} className="btn primary">
+              <Plus size={16} aria-hidden="true" />
+              {action.label}
+            </Link>
+          )}
+          {more && <Button onClick={more.onClick}>{more.label}</Button>}
+        </div>
       )}
     </div>
   )

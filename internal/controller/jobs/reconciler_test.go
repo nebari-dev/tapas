@@ -1649,3 +1649,24 @@ func TestARefusedCallInTheLastAttemptFailsTheRecordedRun(t *testing.T) {
 		})
 	}
 }
+
+// An installed copy of a shared workflow runs someone else's code: it
+// never gets its owner's API token, even on a template that gives one.
+func TestAnInstalledCopyGetsNoAPIToken(t *testing.T) {
+	t.Parallel()
+	h, tokens, d, sec := tokenJob(t)
+	got, err := tokens.Authenticate(bg, string(sec.Data[APITokenKey]))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.db.Jobs().InstallVersion(bg, actor, d.ID, d.Version, model.JobInstalled{Workflow: "wf-1", Version: 1}, func(*model.Job) error { return nil }); err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, "token revoked", func() bool {
+		ok, err := tokens.Exists(bg, got.ID)
+		return err == nil && !ok
+	})
+	eventually(t, "secret gone", func() bool {
+		return apierrors.IsNotFound(k8s.Get(bg, client.ObjectKeyFromObject(sec), &corev1.Secret{}))
+	})
+}

@@ -506,8 +506,10 @@ var sessionOnlyRoutes = []struct {
 	{IsConnectorChange, reasons.MsgConnectorChangeSessionOnly},
 	{anyMethod(IsMemoryDelete), reasons.MsgMemoryDeleteSessionOnly},
 	{IsJobConnectorsChange, reasons.MsgJobConnectorsSessionOnly},
+	{IsWorkflowChange, reasons.MsgWorkflowSessionOnly},
 	{anyMethod(IsAILimitsAdmin), reasons.MsgAILimitsSessionOnly},
 	{anyMethod(IsCalendarRead), reasons.MsgCalendarSessionOnly},
+	{anyMethod(IsFramesRead), reasons.MsgFramesPageSessionOnly},
 }
 
 // anyMethod is the route matcher of match, which matches by path alone.
@@ -988,6 +990,19 @@ func IsCalendarRead(p string) bool {
 	return path.Clean("/"+p) == "/api/calendar/events"
 }
 
+// IsFramesRead is true for /api/frames and /api/frames/<name>, which only a
+// signed-in person in the browser may use: Knowledge reads Frames there
+// with the person's own Frames token, and an agent reads them through
+// /mcp. The path is cleaned first, as IsPlanDecision does.
+func IsFramesRead(p string) bool {
+	p = path.Clean("/" + p)
+	if p == "/api/frames" {
+		return true
+	}
+	name, ok := strings.CutPrefix(p, "/api/frames/")
+	return ok && name != "" && !strings.Contains(name, "/")
+}
+
 // isAppRoute is true for the route /api/workspaces/<name>/<verb>, with the
 // path cleaned first.
 func isAppRoute(p, verb string) bool {
@@ -1063,6 +1078,29 @@ func IsJobConnectorsChange(method, p string) bool {
 	}
 	name, verb, ok := strings.Cut(rest, "/")
 	return ok && name != "" && verb == "connectors"
+}
+
+// IsWorkflowChange is true for every write that shares or takes in a
+// workflow: publishing (POST /api/jobs/<name>/publish and any write under
+// /api/workflows), installing, withdrawing, and moving an installed copy
+// to another version (/api/jobs/<name>/workflow-version). Sharing one's
+// code, and running a colleague's as oneself, are a person's own choice
+// in the browser, never a token's. The path is cleaned first; OpenAPI
+// path templates ({name}) match too.
+func IsWorkflowChange(method, p string) bool {
+	if method == http.MethodGet || method == http.MethodHead {
+		return false
+	}
+	p = path.Clean("/" + p)
+	if p == "/api/workflows" || strings.HasPrefix(p, "/api/workflows/") {
+		return true
+	}
+	rest, ok := strings.CutPrefix(p, "/api/jobs/")
+	if !ok {
+		return false
+	}
+	name, verb, ok := strings.Cut(rest, "/")
+	return ok && name != "" && (verb == "publish" || verb == "workflow-version")
 }
 
 // NoTokens refuses a request made with any API token: for the routes only a

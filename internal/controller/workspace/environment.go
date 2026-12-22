@@ -37,6 +37,9 @@ func EnvironmentOf(app *model.App, t *model.Template) string {
 	switch {
 	case def == "":
 		return ""
+	case app.Source != nil && app.Source.Managed:
+		// Code Tapas keeps: no repository the person knows of.
+		return "The pixi.lock in the app's code when it has one, else the template's environment " + def
 	case app.Source != nil:
 		return "The repository's pixi.lock when it has one, else the template's environment " + def
 	}

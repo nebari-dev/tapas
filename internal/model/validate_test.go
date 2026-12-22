@@ -1201,3 +1201,66 @@ func TestShippedTemplatesNameTheirAgent(t *testing.T) {
 		})
 	}
 }
+
+// An app with editors runs their code, so it never calls the API as
+// its owner, whatever it or its template asks for.
+func TestAppWithEditorsHasNoAPIAccess(t *testing.T) {
+	tpl := &model.Template{Spec: model.TemplateSpec{APIToken: true}}
+	app := &model.App{APIAccess: model.APIAccessReadWrite, Source: &model.Source{URL: "https://github.com/example-org/site"}}
+	if got := model.APIAccessOf(app, tpl); got != model.APIAccessReadWrite {
+		t.Fatalf("alone: %s", got)
+	}
+	app.Editors = []string{"bob"}
+	if got := model.APIAccessOf(app, tpl); got != model.APIAccessNone {
+		t.Fatalf("with an editor: %s", got)
+	}
+}
+
+// Nor does it get its owner's Nebi token: their code would act as the
+// owner in Nebi.
+func TestAppWithEditorsHasNoNebiToken(t *testing.T) {
+	tpl := &model.Template{Spec: model.TemplateSpec{NebiToken: true}}
+	app := &model.App{Source: &model.Source{URL: "https://github.com/example-org/site"}}
+	if !model.NebiTokenFor(app, tpl) {
+		t.Fatal("alone: no token")
+	}
+	app.Editors = []string{"bob"}
+	if model.NebiTokenFor(app, tpl) {
+		t.Fatal("with an editor: a token")
+	}
+}
+
+// Code Tapas keeps itself has no address, branch or token anyone gives:
+// a managed source names none, and an outside one still needs its address.
+// Only an app whose code Tapas keeps can be shared for editing.
+func TestManagedSource(t *testing.T) {
+	app := func(src *model.Source, editors ...string) *model.App {
+		return &model.App{Name: "site", Owner: "alice", Template: "streamlit", Source: src, Editors: editors}
+	}
+	if err := app(&model.Source{Managed: true}, "bob").Validate(); err != nil {
+		t.Fatalf("managed with an editor: %v", err)
+	}
+	if err := app(&model.Source{Managed: true, URL: "https://git.example.org/x"}).Validate(); err == nil {
+		t.Fatal("a managed source took an address")
+	}
+	if err := app(&model.Source{URL: "https://git.example.org/example-org/site"}, "bob").Validate(); err == nil || !strings.Contains(err.Error(), "spec.editors") {
+		t.Fatalf("an outside repository took an editor: %v", err)
+	}
+	if err := app(nil, "bob").Validate(); err == nil {
+		t.Fatal("a home folder app took an editor")
+	}
+}
+
+// Code Tapas keeps may hold what editors wrote even when nobody edits the
+// app any more: such an app never calls the API, models or Nebi as its
+// owner.
+func TestKeptCodeNeverActsAsTheOwner(t *testing.T) {
+	tpl := &model.Template{Spec: model.TemplateSpec{APIToken: true, NebiToken: true}}
+	app := &model.App{APIAccess: model.APIAccessReadWrite, Source: &model.Source{Managed: true}}
+	if got := model.APIAccessOf(app, tpl); got != model.APIAccessNone {
+		t.Fatalf("API access %s", got)
+	}
+	if model.NebiTokenFor(app, tpl) {
+		t.Fatal("a Nebi token")
+	}
+}

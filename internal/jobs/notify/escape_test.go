@@ -19,7 +19,7 @@ var hostile = `boom", "admin": true, "x": "<!channel> @channel @here @all see ht
 func TestFailureTextIsEscapedAndCappedForAWebhook(t *testing.T) {
 	db := storetest.New(t)
 	hook := newWebhook(t, http.StatusOK)
-	cm := configMap(hook.srv.URL)
+	cm := configMap(hook.url)
 	cm.Data["template.on-run-failed"] = `webhook:
   hook:
     method: POST
@@ -55,7 +55,7 @@ func TestFailureTextIsEscapedForAChat(t *testing.T) {
 	db := storetest.New(t)
 	chat := newWebhook(t, http.StatusCreated)
 	cm := configMap("http://unused.example")
-	cm.Data["service.mattermost"] = "apiURL: " + chat.srv.URL + "\ntoken: t\n"
+	cm.Data["service.mattermost"] = "apiURL: " + chat.url + "\ntoken: t\n"
 	cm.Data["template.on-run-failed"] = `message: '{{.job.displayName}} failed: {{.run.message}}'
 `
 	cm.Data["subscriptions"] = "- recipients: [mattermost:ops]\n  triggers: [on-run-failed]\n"
@@ -87,7 +87,7 @@ func TestNoticesAreLimitedPerJob(t *testing.T) {
 	}
 	other := jobOf(t, db, "other", nil)
 	last := finish(t, db, other, "o-1", model.RunOutcomeFailed, string(reasons.RunTimedOut))
-	start(t, db, configMap(hook.srv.URL))
+	start(t, db, configMap(hook.url))
 	waitNotified(t, db, last.ID)
 	time.Sleep(10 * interval)
 	if n := hook.count(); n != 2 {

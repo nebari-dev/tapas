@@ -61,8 +61,9 @@ type fakePi struct {
 	// live, when set, adds each prompt that starts a reply to messages, as
 	// pi saves it: a prompt template expanded, stamped now.
 	live bool
-	// compacted is pi's compact answer's data; nil fails it.
-	compacted map[string]any
+	// compacted is pi's compact answer's data; nil fails it with compactError.
+	compacted    map[string]any
+	compactError string
 
 	mu      sync.Mutex
 	offs    []string // what ConnectorsCommand was given, in order
@@ -175,7 +176,7 @@ func (f *fakePi) serve(id string, in *io.PipeReader, out *io.PipeWriter, p *fake
 			f.compacts = append(f.compacts, cmd.Custom)
 			f.mu.Unlock()
 			if f.compacted == nil {
-				respond(cmd.ID, "compact", false, nil, "Nothing to compact (session too small)")
+				respond(cmd.ID, "compact", false, nil, f.compactError)
 				continue
 			}
 			respond(cmd.ID, "compact", true, f.compacted, "")
