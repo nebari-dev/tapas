@@ -689,8 +689,8 @@ cli.New(newClaims, openStore)
 
 ```text
 UI
-  SettingsPage
-    Audit entry                             shown when info.audit and getAuditAccess answered show (Q50); hidden for sign_in_again and route_unavailable (Q61)
+  Admin (ADMIN in sections.tsx)
+    Audit tab                               shown when info.audit and getAuditAccess answered show (Q50); hidden for sign_in_again and route_unavailable (Q61); an admitted auditor who is not a Tapas admin sees Admin with this tab alone
     AdminAudit
       AuditFilters   props: value, onChange   (app, action, person through searchDirectory, object, result, dates)
       AuditNotice    props: source, notice, pending, oldestPending, setAside, searchedTo; and the message of a 403, 504 or 502 (sign in again, timed out, route unavailable; F9, 2F4)
