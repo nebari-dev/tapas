@@ -68,10 +68,11 @@ func (a *API) now() time.Time {
 
 // RunQuestion is a question as the run that asked it reads it: what it
 // asked, and how it ended. It holds nothing about the person but how the
-// run named them.
+// run named them and their display name, to address them by.
 type RunQuestion struct {
 	ID         string     `json:"id"`
 	Person     string     `json:"person" doc:"Whom the run asked, as it named them: owner, or the username it gave"`
+	PersonName string     `json:"personName" doc:"The asked person's display name (their username when they have none), to address them by"`
 	Question   string     `json:"question"`
 	Context    string     `json:"context,omitempty"`
 	Choices    []string   `json:"choices,omitempty"`
@@ -83,11 +84,36 @@ type RunQuestion struct {
 	AskedAt    time.Time  `json:"askedAt"`
 }
 
-func runQuestion(q model.Question) RunQuestion {
-	return RunQuestion{
-		ID: q.ID, Person: q.AskedAs, Question: q.Text, Context: q.Context, Choices: q.Choices, Key: q.Key,
-		DueAt: timePtr(q.DueAt), State: q.State, Answer: q.Answer, AnsweredAt: timePtr(q.AnsweredAt), AskedAt: q.CreatedAt,
+// runQuestion is q as its run reads it, with the asked person's display
+// name: someone the copy asked, never anyone else.
+func (a *API) runQuestion(ctx context.Context, q model.Question) (RunQuestion, error) {
+	who, err := a.namesOf(ctx, q.Person)
+	if err != nil {
+		return RunQuestion{}, err
 	}
+	return RunQuestion{
+		ID: q.ID, Person: q.AskedAs, PersonName: cmpOr(who.DisplayName, who.Username), Question: q.Text, Context: q.Context, Choices: q.Choices, Key: q.Key,
+		DueAt: timePtr(q.DueAt), State: q.State, Answer: q.Answer, AnsweredAt: timePtr(q.AnsweredAt), AskedAt: q.CreatedAt,
+	}, nil
+}
+
+// PersonNames is how a run names a person it may name (its owner, or
+// someone it asked): their username and display name, and nothing else.
+type PersonNames struct {
+	Username    string `json:"username"`
+	DisplayName string `json:"displayName" doc:"Empty when they have none: use the username"`
+}
+
+// namesOf is the names of the person called name; empty for someone gone.
+func (a *API) namesOf(ctx context.Context, name string) (PersonNames, error) {
+	p, err := a.People.ByName(ctx, name)
+	switch {
+	case errors.Is(err, store.ErrNotFound):
+		return PersonNames{}, nil
+	case err != nil:
+		return PersonNames{}, problem.Internal("read the person's name", err)
+	}
+	return PersonNames{Username: p.Username, DisplayName: p.DisplayName}, nil
 }
 
 func timePtr(t time.Time) *time.Time {
@@ -283,7 +309,8 @@ func (a *API) ask(ctx context.Context, in *askInput) (*runQuestionOutput, error)
 	case err != nil:
 		return nil, problem.Internal("ask", err)
 	}
-	return &runQuestionOutput{Body: runQuestion(asked)}, nil
+	rq, err := a.runQuestion(ctx, asked)
+	return &runQuestionOutput{Body: rq}, err
 }
 
 // dueOf is a question's due time: the end of the day due (UTC), or at,
@@ -349,7 +376,8 @@ func (a *API) getRunQuestion(ctx context.Context, in *runQuestionInput) (*runQue
 	case err != nil:
 		return nil, problem.Internal("read the question", err)
 	}
-	return &runQuestionOutput{Body: runQuestion(q)}, nil
+	rq, err := a.runQuestion(ctx, q)
+	return &runQuestionOutput{Body: rq}, err
 }
 
 // me is the signed-in person; the questions routes are for a browser

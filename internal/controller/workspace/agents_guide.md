@@ -382,11 +382,13 @@ every run, call list or not. Through its MCP at `http://127.0.0.1:7690/mcp`
 - `ask_person {person, question, context?, choices?, due?, key?}`: asks one
   person on this platform, by username or `owner`, who answers on their
   Activity page or declines. `due` is `YYYY-MM-DD`; after it the question is
-  `overdue`. Keep `key` to find the answer again.
+  `overdue`. Keep `key` to find the answer again. The answer has `personName`,
+  the asked person's display name, to address them by.
 - `get_question {id}`: how a question ended (`open`, `answered` with `answer`,
   `declined`, `overdue`, `withdrawn`).
 - `run_info {}`: what started this run (`schedule`, `manual` or `answer`), the
-  question an answer-started run is for, and `lastRunAt`.
+  question an answer-started run is for, `owner` (`username`, `displayName`)
+  and `lastRunAt`.
 - `state_get {key}`, `state_set {key, value, rev?}`, `state_list {prefix?}`,
   `state_delete {key}`: JSON the workflow keeps between runs (256 keys, 64 KiB
   a value, 1 MiB in all); the owner reads it on the job's page.

@@ -26,9 +26,10 @@ type RunRef struct {
 // RunInfo is what a run reads about itself: which run it is, what started
 // it, and the workflow's run before it.
 type RunInfo struct {
-	Workflow string  `json:"workflow" doc:"The workflow copy's name"`
-	Run      *RunRef `json:"run,omitempty" doc:"This run; absent when the request named none"`
-	LastRun  *RunRef `json:"lastRun,omitempty" doc:"The workflow's newest run before this one that started; absent when there is none"`
+	Workflow string      `json:"workflow" doc:"The workflow copy's name"`
+	Owner    PersonNames `json:"owner" doc:"The copy's owner, to address them by"`
+	Run      *RunRef     `json:"run,omitempty" doc:"This run; absent when the request named none"`
+	LastRun  *RunRef     `json:"lastRun,omitempty" doc:"The workflow's newest run before this one that started; absent when there is none"`
 	// LastRunAt repeats LastRun's start for a script that wants the time alone.
 	LastRunAt *time.Time `json:"lastRunAt,omitempty" doc:"When the workflow last ran: LastRun's start"`
 	// Question is the question whose answer started this run (trigger answer).
@@ -58,6 +59,9 @@ func (a *API) runInfo(ctx context.Context, in *runInfoInput) (*runInfoOutput, er
 		return nil, problem.Internal("list the runs", err)
 	}
 	out := RunInfo{Workflow: cmpOr(job.Spec.DisplayName, job.Name)}
+	if out.Owner, err = a.namesOf(ctx, job.Owner); err != nil {
+		return nil, err
+	}
 	// Runs come newest first: the last run is the first that started
 	// after this one in the list, or the first that started at all.
 	before := run == ""
@@ -78,7 +82,10 @@ func (a *API) runInfo(ctx context.Context, in *runInfoInput) (*runInfoOutput, er
 		case err != nil:
 			return nil, problem.Internal("read the run's question", err)
 		default:
-			rq := runQuestion(q)
+			rq, err := a.runQuestion(ctx, q)
+			if err != nil {
+				return nil, err
+			}
 			out.Question = &rq
 		}
 	}
