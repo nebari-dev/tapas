@@ -445,6 +445,9 @@ export type AuditEvent = {
 };
 
 export type AuditLogEvent = {
+    /**
+     * Its name in the audit event format: plan.applied, plan.rejected or plan.failed for a decided plan
+     */
     action: string;
     actor: AuditActor;
     /**
@@ -452,8 +455,24 @@ export type AuditLogEvent = {
      */
     app: string;
     at: string;
+    /**
+     * How many bytes it was about
+     */
+    bytes?: number;
+    /**
+     * How many things it was about
+     */
+    count?: number;
     id: string;
     object: AuditObject;
+    /**
+     * For a connector call, the tool that was called; absent when the connector does not offer it, and for calls recorded before Tapas noted that
+     */
+    operation?: string;
+    /**
+     * How it ended, as a fixed word such as ok
+     */
+    outcome?: string;
     result: 'allowed' | 'refused';
     via: AuditVia;
 };

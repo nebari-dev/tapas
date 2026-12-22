@@ -1,7 +1,8 @@
 // Package audit serves the audit events to the people who may read them
 // (nebari-dev/tapas#350): today Tapas's own, from the audit_events table, to
 // platform admins. It answers in the fields of the Nebari audit event
-// format, so a row's detail, which can hold free text, is never shown.
+// format, so a row's detail, which can hold free text, is never shown: only
+// what the format's own translation takes from it is.
 package audit
 
 import (
@@ -13,6 +14,7 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 
+	format "github.com/nebari-dev/javo/internal/audit"
 	"github.com/nebari-dev/javo/internal/authz"
 	"github.com/nebari-dev/javo/internal/config"
 	"github.com/nebari-dev/javo/internal/gateway/authn"
@@ -36,11 +38,7 @@ const (
 // filter can hold more than a value of its field can. A person is an
 // identity name, not a field of the format; it has no colon, which keeps a
 // system component or an app (system:cli, app:x) from being asked for as one.
-// An action may have capitals here, which the format does not allow: the
-// store records a decided plan as ActionApplied, ActionRejected or
-// ActionFailed, and those rows must be found too.
 var (
-	actionPattern = regexp.MustCompile(`^[A-Za-z0-9_.]{1,64}$`)
 	wordPattern   = regexp.MustCompile(`^[a-z0-9_.]{1,64}$`)
 	idPattern     = regexp.MustCompile(`^[A-Za-z0-9._:/-]{1,128}$`)
 	personPattern = regexp.MustCompile(`^[A-Za-z0-9._/-]{1,128}$`)
@@ -85,14 +83,18 @@ type API struct {
 // one name share one schema in the API document, and the admin package has
 // that name.)
 type AuditLogEvent struct {
-	ID     string      `json:"id"`
-	At     time.Time   `json:"at"`
-	App    string      `json:"app" doc:"The application it happened in"`
-	Action string      `json:"action"`
-	Result string      `json:"result" enum:"allowed,refused"`
-	Actor  AuditActor  `json:"actor"`
-	Via    AuditVia    `json:"via"`
-	Object AuditObject `json:"object"`
+	ID        string      `json:"id"`
+	At        time.Time   `json:"at"`
+	App       string      `json:"app" doc:"The application it happened in"`
+	Action    string      `json:"action" doc:"Its name in the audit event format: plan.applied, plan.rejected or plan.failed for a decided plan"`
+	Result    string      `json:"result" enum:"allowed,refused"`
+	Outcome   string      `json:"outcome,omitempty" doc:"How it ended, as a fixed word such as ok"`
+	Operation string      `json:"operation,omitempty" doc:"For a connector call, the tool that was called; absent when the connector does not offer it, and for calls recorded before Tapas noted that"`
+	Count     *int64      `json:"count,omitempty" doc:"How many things it was about"`
+	Bytes     *int64      `json:"bytes,omitempty" doc:"How many bytes it was about"`
+	Actor     AuditActor  `json:"actor"`
+	Via       AuditVia    `json:"via"`
+	Object    AuditObject `json:"object"`
 }
 
 // AuditActor is who did it.
@@ -260,7 +262,7 @@ func (in *eventsInput) parse() (query, *problem.Details) {
 		pattern     *regexp.Regexp
 	}{
 		{"app", in.App, idPattern},
-		{"action", in.Action, actionPattern},
+		{"action", in.Action, wordPattern},
 		{"person", in.Person, personPattern},
 		{"subject", in.Subject, idPattern},
 		{"objectKind", in.ObjectKind, wordPattern},
@@ -270,7 +272,7 @@ func (in *eventsInput) parse() (query, *problem.Details) {
 			return refuse(reasons.MsgAuditFilterInvalid, f.name)
 		}
 	}
-	q := query{filter: store.AuditFilter{Action: in.Action, Actor: in.Person, ObjectKind: in.ObjectKind, ObjectID: in.ObjectID}}
+	q := query{filter: store.AuditFilter{Action: format.StoredAction(in.Action), Actor: in.Person, ObjectKind: in.ObjectKind, ObjectID: in.ObjectID}}
 	if in.Result != "" {
 		allowed := in.Result == resultAllowed
 		q.filter.Allowed = &allowed
