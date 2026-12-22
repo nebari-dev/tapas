@@ -6057,6 +6057,21 @@
         ],
         "type": "object"
       },
+      "NoticeListOutputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/PersonNotice"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "type": "object"
+      },
       "OAuthInput": {
         "additionalProperties": false,
         "properties": {
@@ -6145,6 +6160,45 @@
         "required": [
           "username",
           "displayName"
+        ],
+        "type": "object"
+      },
+      "PersonNotice": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "link": {
+            "description": "A path inside the platform",
+            "type": "string"
+          },
+          "owner": {
+            "description": "The name of the person whose workflow copy it is",
+            "type": "string"
+          },
+          "ownerIsYou": {
+            "type": "boolean"
+          },
+          "sentAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "text": {
+            "type": "string"
+          },
+          "workflow": {
+            "description": "The workflow copy that told you",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "workflow",
+          "owner",
+          "ownerIsYou",
+          "text",
+          "sentAt"
         ],
         "type": "object"
       },
@@ -7935,6 +7989,40 @@
         ],
         "type": "object"
       },
+      "RunNotice": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "link": {
+            "type": "string"
+          },
+          "person": {
+            "description": "Whom the run told, as it named them: owner, or the username it gave",
+            "type": "string"
+          },
+          "personName": {
+            "description": "The person's display name (their username when they have none)",
+            "type": "string"
+          },
+          "sentAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "text": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "person",
+          "personName",
+          "text",
+          "sentAt"
+        ],
+        "type": "object"
+      },
       "RunNowInputBody": {
         "additionalProperties": false,
         "properties": {
@@ -9443,6 +9531,33 @@
         },
         "required": [
           "suggestions"
+        ],
+        "type": "object"
+      },
+      "TellInputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "link": {
+            "description": "A path inside the platform to open from it, such as /files/Workflows/talk",
+            "maxLength": 500,
+            "type": "string"
+          },
+          "person": {
+            "description": "Whom to tell: owner, or a person's username on this platform",
+            "maxLength": 254,
+            "minLength": 1,
+            "type": "string"
+          },
+          "text": {
+            "description": "What to tell them, one line of plain words",
+            "maxLength": 500,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "person",
+          "text"
         ],
         "type": "object"
       },
@@ -20748,6 +20863,62 @@
         ]
       }
     },
+    "/api/notices": {
+      "get": {
+        "operationId": "listNotices",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NoticeListOutputBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "What workflows told you in the last 30 days (browser only)",
+        "tags": [
+          "questions"
+        ]
+      }
+    },
     "/api/plans": {
       "get": {
         "description": "With state=decided, those you decided in the last 30 days instead, the newest decision first, at most 200.",
@@ -21779,6 +21950,100 @@
           }
         },
         "summary": "What started this run, the answer it was started for, and when the workflow last ran (a workflow run only)",
+        "tags": [
+          "workflow runs"
+        ]
+      }
+    },
+    "/api/run/notices": {
+      "post": {
+        "description": "Tells one person on this platform, by username or owner, one line they read among their recent activity. Nothing answers it. The same people may be told as asked.",
+        "operationId": "tellPerson",
+        "parameters": [
+          {
+            "description": "The run, as the agent helper beside it names it; the helper sets it, a client cannot",
+            "in": "header",
+            "name": "Tapas-Run",
+            "schema": {
+              "description": "The run, as the agent helper beside it names it; the helper sets it, a client cannot",
+              "maxLength": 64,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TellInputBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RunNotice"
+                }
+              }
+            },
+            "description": "Created"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Tell a person something (a workflow run only)",
         "tags": [
           "workflow runs"
         ]

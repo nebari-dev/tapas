@@ -530,6 +530,17 @@ var sessionOnlyRoutes = []struct {
 	{anyMethod(IsFramesRead), reasons.MsgFramesPageSessionOnly},
 	{anyMethod(IsQuestionsRoute), reasons.MsgQuestionsSessionOnly},
 	{anyMethod(IsJobStateRead), reasons.MsgJobStateSessionOnly},
+	{anyMethod(IsNoticesRoute), reasons.MsgNoticesSessionOnly},
+}
+
+// NoticesRoute is where a person reads what workflows told them.
+const NoticesRoute = "/api/notices"
+
+// IsNoticesRoute is true for NoticesRoute and every path under it, which
+// only the person, signed in in the browser, may use, as for questions.
+func IsNoticesRoute(p string) bool {
+	p = path.Clean("/" + p)
+	return p == NoticesRoute || strings.HasPrefix(p, NoticesRoute+"/")
 }
 
 // IsJobStateRead is true for /api/jobs/<name>/state, what a workflow keeps

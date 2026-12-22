@@ -6,10 +6,12 @@ import { useRunAgent } from '../jobs/queries'
 import { agentSaid, type Update } from './news'
 import { ConnectorLogos, JobLogos, PersonMark } from './Sources'
 
-export const KIND_LABEL: Record<Update['kind'], string> = { run: 'Workflow', shared: 'Shared with you', approval: 'Approval', app: 'App' }
+export const KIND_LABEL: Record<Update['kind'], string> = { run: 'Workflow', shared: 'Shared with you', approval: 'Approval', app: 'App', notice: 'Message' }
 
 /** The update's title, linked to where it is handled: in a new tab for an app's own address. */
 export function UpdateTitle({ item, className }: { item: Update; className: string }) {
+  // A workflow's message with no link is a line to read, not a link to nowhere.
+  if (!item.to) return <span className={className}>{item.title}</span>
   return item.external ? (
     <a className={className} href={item.to} target="_blank" rel="noopener">
       {item.title}

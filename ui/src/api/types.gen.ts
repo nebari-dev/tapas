@@ -2457,6 +2457,10 @@ export type Notice = {
     tone: string;
 };
 
+export type NoticeListOutputBody = {
+    items: Array<PersonNotice>;
+};
+
 export type OAuthInput = {
     /**
      * Static authorize endpoint; empty: discovered from the MCP server
@@ -2499,6 +2503,25 @@ export type PersonNames = {
      */
     displayName: string;
     username: string;
+};
+
+export type PersonNotice = {
+    id: string;
+    /**
+     * A path inside the platform
+     */
+    link?: string;
+    /**
+     * The name of the person whose workflow copy it is
+     */
+    owner: string;
+    ownerIsYou: boolean;
+    sentAt: string;
+    text: string;
+    /**
+     * The workflow copy that told you
+     */
+    workflow: string;
 };
 
 export type PersonQuestion = {
@@ -3317,6 +3340,21 @@ export type RunMessage = {
     role: 'user' | 'assistant';
 };
 
+export type RunNotice = {
+    id: string;
+    link?: string;
+    /**
+     * Whom the run told, as it named them: owner, or the username it gave
+     */
+    person: string;
+    /**
+     * The person's display name (their username when they have none)
+     */
+    personName: string;
+    sentAt: string;
+    text: string;
+};
+
 export type RunNowInputBody = {
     /**
      * Values for this run, by parameter name
@@ -3896,6 +3934,21 @@ export type SuggestOutputBody = {
      * At most one: the whole description, starting with exactly the text sent; empty when there is none
      */
     suggestions: Array<string> | null;
+};
+
+export type TellInputBody = {
+    /**
+     * A path inside the platform to open from it, such as /files/Workflows/talk
+     */
+    link?: string;
+    /**
+     * Whom to tell: owner, or a person's username on this platform
+     */
+    person: string;
+    /**
+     * What to tell them, one line of plain words
+     */
+    text: string;
 };
 
 export type Template = {
@@ -9835,6 +9888,39 @@ export type DeleteMemoryResponses = {
 
 export type DeleteMemoryResponse = DeleteMemoryResponses[keyof DeleteMemoryResponses];
 
+export type ListNoticesData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/notices';
+};
+
+export type ListNoticesErrors = {
+    /**
+     * Unauthorized
+     */
+    401: ErrorModel;
+    /**
+     * Forbidden
+     */
+    403: ErrorModel;
+    /**
+     * Internal Server Error
+     */
+    500: ErrorModel;
+};
+
+export type ListNoticesError = ListNoticesErrors[keyof ListNoticesErrors];
+
+export type ListNoticesResponses = {
+    /**
+     * OK
+     */
+    200: NoticeListOutputBody;
+};
+
+export type ListNoticesResponse = ListNoticesResponses[keyof ListNoticesResponses];
+
 export type ListPlansData = {
     body?: never;
     path?: never;
@@ -10368,6 +10454,53 @@ export type GetRunInfoResponses = {
 };
 
 export type GetRunInfoResponse = GetRunInfoResponses[keyof GetRunInfoResponses];
+
+export type TellPersonData = {
+    body: TellInputBody;
+    headers?: {
+        /**
+         * The run, as the agent helper beside it names it; the helper sets it, a client cannot
+         */
+        'Tapas-Run'?: string;
+    };
+    path?: never;
+    query?: never;
+    url: '/api/run/notices';
+};
+
+export type TellPersonErrors = {
+    /**
+     * Unauthorized
+     */
+    401: ErrorModel;
+    /**
+     * Forbidden
+     */
+    403: ErrorModel;
+    /**
+     * Unprocessable Entity
+     */
+    422: ErrorModel;
+    /**
+     * Too Many Requests
+     */
+    429: ErrorModel;
+    /**
+     * Internal Server Error
+     */
+    500: ErrorModel;
+};
+
+export type TellPersonError = TellPersonErrors[keyof TellPersonErrors];
+
+export type TellPersonResponses = {
+    /**
+     * Created
+     */
+    201: RunNotice;
+};
+
+export type TellPersonResponse = TellPersonResponses[keyof TellPersonResponses];
 
 export type AskPersonData = {
     body: AskInputBody1;

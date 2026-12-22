@@ -14,7 +14,7 @@ export const NEW_FOR_MS = 7 * 24 * 3600 * 1000
 /** How far back the Activity page reaches: as long as decided approvals are kept. */
 export const ACTIVITY_MS = 30 * 24 * 3600 * 1000
 
-export type UpdateKind = 'run' | 'shared' | 'approval' | 'app'
+export type UpdateKind = 'run' | 'shared' | 'approval' | 'app' | 'notice'
 
 export interface Update {
   key: string

@@ -384,6 +384,9 @@ every run, call list or not. Through its MCP at `http://127.0.0.1:7690/mcp`
   Activity page or declines. `due` is `YYYY-MM-DD`; after it the question is
   `overdue`. Keep `key` to find the answer again. The answer has `personName`,
   the asked person's display name, to address them by.
+- `tell_person {person, text, link?}`: tells one person something they read
+  among their recent activity, with nothing to answer (an end notice, say).
+  `link` is a path inside the platform, such as `/files/Workflows/<name>`.
 - `get_question {id}`: how a question ended (`open`, `answered` with `answer`,
   `declined`, `overdue`, `withdrawn`).
 - `run_info {}`: what started this run (`schedule`, `manual` or `answer`), the

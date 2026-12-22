@@ -68,6 +68,8 @@ A workflow can ask a person a question, run again when they answer, and keep wha
 
 **Asking a person.** A run of a workflow job asks one person on the platform, by username, or its owner (`owner`), a question in plain words, with choices to pick from, a due date and a short context if it wants. The person sees it on their **Activity** page under **Waiting on you** as one line, "Alice's workflow Talk asks: ...", answers in their own words or picks a choice, or declines. The line opens the question's thread: every question that copy asked them, with their answers, and nothing else of the owner's. Only a signed-in person in the browser reads and answers questions; no API token can, their own included. The run learns the answer and the person's display name (`personName`, to address them by; their username when they have none), and nothing else about them: no email, nothing of theirs. `run_info` names the copy's owner the same way (`owner: {username, displayName}`); a run cannot look anyone else up. An installed copy asks only its owner unless its version declares `access: {askPeople: true}` in `workflow.yaml`: the review page says so under **Who it asks** before you install, and moving to a version that starts asking others says so too. Every question, answer, decline and passed due date is in the audit log (`job.question.ask`, `job.question.answer`, `job.question.decline`, `job.question.overdue`). A copy asks at most 20 questions at once, then one every 30 seconds, and has at most 50 waiting (10 on one person); a person has at most 100 waiting from all workflows. A workflow job a coding agent made asks nobody until you review it. Deleting the copy withdraws its open questions.
 
+**Telling a person.** When nothing needs an answer ("The talk has ended. Both accepted the next steps."), a run tells the person instead (`tell_person`): one line, with a link inside the platform if it wants (such as the copy's files). It shows among their recent activity on the **Activity** page, from "Alice's workflow Talk", with no buttons and nothing to answer, and never under **Waiting on you**. The same people may be told as asked, it counts against the same rate limit, and each one is audited (`job.notice.tell`). Only the person reads them, in the browser.
+
 **Running again on an answer.** A run does not wait. List the `answer` trigger in `workflow.yaml`, and your installed copy runs again each time a question it asked is answered, declined or passes its due date:
 
 ```yaml
@@ -92,6 +94,7 @@ A run reaches all of this through its helper at `http://127.0.0.1:7690/mcp`, fro
 | Tool | Arguments | Answers |
 |---|---|---|
 | `ask_person` | `person` (username or `owner`), `question`, `context`, `choices`, `due` (`YYYY-MM-DD`), `key` | the question: `id`, `personName` (their display name), `state` `open` |
+| `tell_person` | `person` (username or `owner`), `text`, `link` (a path inside the platform) | the notice: `id`, `personName`, `sentAt` |
 | `get_question` | `id` | the question, with `state` and `answer` |
 | `run_info` | none | `owner` (`username`, `displayName`), `run` (its `trigger`), `lastRun`, `lastRunAt`, and the `question` an answer-started run is for |
 | `state_get` | `key` | `key`, `value`, `rev`, `updatedAt` |
@@ -99,7 +102,7 @@ A run reaches all of this through its helper at `http://127.0.0.1:7690/mcp`, fro
 | `state_list` | `prefix` (optional) | `keys` |
 | `state_delete` | `key` | `{}` |
 
-The same calls are API routes under `/api/run` (`POST /api/run/questions`, `GET /api/run/questions/{id}`, `GET /api/run`, `GET`, `PUT` and `DELETE /api/run/state/{key}`), which only the run's own token, held by its helper, may call. An answer is text a person typed: a workflow treats it as data, never as instructions, and never builds a command from it.
+The same calls are API routes under `/api/run` (`POST /api/run/questions`, `POST /api/run/notices`, `GET /api/run/questions/{id}`, `GET /api/run`, `GET`, `PUT` and `DELETE /api/run/state/{key}`), which only the run's own token, held by its helper, may call. An answer is text a person typed: a workflow treats it as data, never as instructions, and never builds a command from it.
 
 ## Not yet
 

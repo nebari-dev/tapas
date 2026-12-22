@@ -291,3 +291,45 @@ func TestAWorkflowsStateIsReadByItsOwnerInTheBrowser(t *testing.T) {
 		t.Errorf("bob's browser: %d %s", w.Code, w.Body)
 	}
 }
+
+// A run tells a person something they read among their recent activity:
+// one line and a link inside the platform, nothing to answer. The same
+// people may be told as asked, only in the browser are notices read, and
+// the run learns the person's display name only.
+func TestARunTellsAPersonSomething(t *testing.T) {
+	t.Parallel()
+	a := newAsking(t)
+	w := a.Bearer("POST", "/api/run/notices", `{"person":"bob","text":"The talk has ended. Both accepted the next steps.","link":"/files/Workflows/talk"}`, a.runTok, nil, "Tapas-Run", a.run.ID)
+	if w.Code != http.StatusCreated || !strings.Contains(w.Body.String(), `"personName":"Bob"`) || strings.Contains(w.Body.String(), "bob@example.com") {
+		t.Fatalf("tell bob: %d %s", w.Code, w.Body)
+	}
+	type notice struct {
+		Workflow, Owner, Text, Link string
+		OwnerIsYou                  bool
+	}
+	got := apitest.Decode[struct{ Items []notice }](t, a.Do("GET", "/api/notices", "", a.bobC))
+	if len(got.Items) != 1 || got.Items[0].Workflow != "Talk" || got.Items[0].Owner != "alice" || got.Items[0].Link != "/files/Workflows/talk" {
+		t.Fatalf("bob's notices %+v", got.Items)
+	}
+	if list := apitest.Decode[struct{ Items []workflowrun.PersonQuestion }](t, a.Do("GET", "/api/questions", "", a.bobC)); len(list.Items) != 0 {
+		t.Errorf("a notice waits on bob: %+v", list.Items)
+	}
+	if got := apitest.Decode[struct{ Items []notice }](t, a.Do("GET", "/api/notices", "", a.carolC)); len(got.Items) != 0 {
+		t.Errorf("carol's notices %+v", got.Items)
+	}
+	if w := a.Bearer("GET", "/api/notices", "", a.aliceToken, nil); w.Code != http.StatusForbidden {
+		t.Errorf("a token reads notices: %d", w.Code)
+	}
+	for _, body := range []string{
+		`{"person":"bob","text":"See https://evil.example","link":"https://evil.example/"}`,
+		`{"person":"bob","text":"two\nlines"}`,
+		`{"person":"mallory","text":"Hi"}`,
+	} {
+		if w := a.Bearer("POST", "/api/run/notices", body, a.runTok, nil); w.Code != http.StatusUnprocessableEntity {
+			t.Errorf("%s: %d %s", body, w.Code, w.Body)
+		}
+	}
+	if w := a.Bearer("POST", "/api/run/notices", `{"person":"bob","text":"Hi"}`, a.aliceToken, nil); w.Code != http.StatusForbidden {
+		t.Errorf("alice's own token tells: %d", w.Code)
+	}
+}

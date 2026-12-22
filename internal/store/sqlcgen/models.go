@@ -569,6 +569,18 @@ type Workflow struct {
 	UpdatedAt   dbtime.Time
 }
 
+type WorkflowNotice struct {
+	ID        string
+	JobID     string
+	RunID     string
+	Owner     string
+	Person    string
+	AskedAs   string
+	Text      string
+	Link      string
+	CreatedAt dbtime.Time
+}
+
 type WorkflowQuestion struct {
 	ID          string
 	JobID       string

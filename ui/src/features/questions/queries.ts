@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { answerQuestion, declineQuestion, getQuestion, listJobState, listQuestions, type PersonQuestion } from '../../api'
+import { answerQuestion, declineQuestion, getQuestion, listJobState, listNotices, listQuestions, type PersonQuestion } from '../../api'
 
 /** The query key of the questions waiting on the person; answering one reads them again. */
 export const QUESTIONS = ['questions'] as const
@@ -36,6 +36,15 @@ export function useReply(id: string) {
         ? (await declineQuestion({ path: { id }, throwOnError: true })).data
         : (await answerQuestion({ path: { id }, body: { answer }, throwOnError: true })).data,
     onSuccess: () => qc.invalidateQueries({ queryKey: QUESTIONS }),
+  })
+}
+
+/** What workflows told the person in the last 30 days, newest first. */
+export function useNotices() {
+  return useQuery({
+    queryKey: ['notices'],
+    queryFn: async () => (await listNotices({ throwOnError: true })).data.items ?? [],
+    staleTime: 60_000,
   })
 }
 

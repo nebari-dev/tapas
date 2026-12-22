@@ -149,6 +149,7 @@ var actions = map[string]mapping{
 	// A workflow run's question to a person, and how it ended. Their
 	// details name the person asked: nothing is exported from them until
 	// decided safe.
+	"job.notice.tell":      {}, // a workflow run told a person something: its detail names them, nothing exported
 	"job.question.answer":  {},
 	"job.question.ask":     {},
 	"job.question.decline": {},
