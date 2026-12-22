@@ -6,7 +6,9 @@ import { deviceFeature } from './device'
 import { filesFeature } from './files'
 import { homeFeature } from './home'
 import { jobsFeature } from './jobs'
+import { knowledgeFeature } from './knowledge'
 import { talksFeature } from './talks'
+import { workflowsFeature } from './workflows'
 import { terminalFeature } from './terminal'
 
 export interface NavEntry {
@@ -17,8 +19,6 @@ export interface NavEntry {
   useCount?: () => number
   /** A hook: whether the entry shows at all (the feature may be off on the server); shown when absent. */
   useShown?: () => boolean
-  /** Listed above Apps; the rest come after it. */
-  first?: boolean
 }
 
 /** One line of the Apps page's "Needs your attention", whichever feature it comes from. */
@@ -40,8 +40,8 @@ export interface FeatureModule {
   useAttention?: () => AttentionEntry[]
 }
 
-/** Static: a feature exists in the UI when it is listed here. */
-export const features: FeatureModule[] = [homeFeature, chatFeature, jobsFeature, filesFeature, terminalFeature, approvalsFeature, talksFeature, deviceFeature]
+/** Static: a feature exists in the UI when it is listed here. The sidebar shows their nav entries in this order. */
+export const features: FeatureModule[] = [homeFeature, chatFeature, jobsFeature, workflowsFeature, approvalsFeature, knowledgeFeature, filesFeature, terminalFeature, talksFeature, deviceFeature]
 
 export function useFeatureAttention(): AttentionEntry[] {
   return features.flatMap((f) => f.useAttention?.() ?? [])

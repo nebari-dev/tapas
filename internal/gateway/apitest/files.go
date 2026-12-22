@@ -31,6 +31,9 @@ type StubFilesLister struct {
 	Touched   []string
 	// StartingFor answers ErrHomeStarting to that many List calls first.
 	StartingFor int
+	// ReadyAt, when set, is when the home's file server is up: List and
+	// Open answer ErrHomeStarting before it.
+	ReadyAt time.Time
 
 	// Open serves content as the file named in the path, with size set to
 	// the file's listed size (len(content) when zero).
@@ -122,6 +125,9 @@ func (f *StubFilesLister) Open(_ context.Context, userID, path string) (io.ReadC
 	f.Mu.Lock()
 	defer f.Mu.Unlock()
 	f.Opened = append(f.Opened, userID+":"+path)
+	if time.Now().Before(f.ReadyAt) {
+		return nil, files.FileInfo{}, files.ErrHomeStarting
+	}
 	if f.Err != nil {
 		return nil, files.FileInfo{}, f.Err
 	}
@@ -154,6 +160,9 @@ func (f *StubFilesLister) List(_ context.Context, userID, path string) (files.Li
 	defer f.Mu.Unlock()
 	f.Calls++
 	f.User, f.Path = userID, path
+	if time.Now().Before(f.ReadyAt) {
+		return files.Listing{}, files.ErrHomeStarting
+	}
 	if f.StartingFor > 0 {
 		f.StartingFor--
 		return files.Listing{}, files.ErrHomeStarting

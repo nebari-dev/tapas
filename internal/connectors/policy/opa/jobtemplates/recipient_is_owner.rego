@@ -35,7 +35,7 @@ known(key) if key in arguments[input.where.tool]
 
 # METADATA
 # title: Mail goes only to the job's owner
-# description: The mail names a recipient other than the job's owner, or one Tapas could not read as the owner's address
+# description: The mail names a recipient other than the job's owner, or one that could not be read as the owner's address
 deny contains rego.metadata.rule() if {
 	applies
 	some field in ["to", "cc", "bcc"]
@@ -45,7 +45,7 @@ deny contains rego.metadata.rule() if {
 
 # METADATA
 # title: The job's owner has an email address
-# description: The job's owner has no verified email address Tapas can compare recipients with
+# description: The job's owner has no verified email address to compare recipients with
 deny contains rego.metadata.rule() if {
 	applies
 	not owner
@@ -99,7 +99,7 @@ deny contains rego.metadata.rule() if {
 
 # METADATA
 # title: The subject is text
-# description: The subject is not text, so Tapas cannot tell what header it would make
+# description: The subject is not text, so what header it would make cannot be told
 deny contains rego.metadata.rule() if {
 	applies
 	"subject" in object.keys(args)

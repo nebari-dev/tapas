@@ -81,6 +81,7 @@ type callDetail struct {
 // recorded against its run (refuse).
 func (b *Broker) record(ctx context.Context, c *call, res *sdk.CallToolResult) *sdk.CallToolResult {
 	b.refuse(ctx, c, res)
+	b.logRun(ctx, c, res)
 	if b.appendRow(ctx, c) != nil {
 		return errorResult(c, c.outcome, serverError)
 	}
@@ -101,20 +102,48 @@ func (b *Broker) refuse(ctx context.Context, c *call, res *sdk.CallToolResult) {
 	if !ok || b.c.Jobs == nil {
 		return
 	}
-	var message string
-	if res != nil && len(res.Content) == 1 {
-		if t, ok := res.Content[0].(*sdk.TextContent); ok {
-			message = t.Text
-		}
-	}
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), auditTimeout)
 	defer cancel()
 	r := model.RunRefusal{
 		JobID: c.job.grant.Job.ID, RunID: c.job.grant.Run.ID, Attempt: c.caller.Job.Attempt, At: b.c.Now(),
-		Reason: string(reason), Tool: c.name, Message: message,
+		Reason: string(reason), Tool: c.name, Message: answerText(res),
 	}
 	if err := b.c.Jobs.Refuse(ctx, r); err != nil {
 		slog.Error("record a job's refused call", "job", r.JobID, "run", r.RunID, "tool", r.Tool, "outcome", c.outcome, "err", err)
+	}
+}
+
+// answerText is the text a call was answered with when it is one text
+// block: a refusal's words.
+func answerText(res *sdk.CallToolResult) string {
+	if res != nil && len(res.Content) == 1 {
+		if t, ok := res.Content[0].(*sdk.TextContent); ok {
+			return t.Text
+		}
+	}
+	return ""
+}
+
+// logRun keeps a job's call in its run's call log, allowed or refused,
+// with a summary of what it asked (askedOf) and, for a refused call, the
+// words it was answered with. A call not yet found to be a run of the job
+// is not kept. A row that cannot be written is logged; the call's answer
+// and audit row stay as they are.
+func (b *Broker) logRun(ctx context.Context, c *call, res *sdk.CallToolResult) {
+	if c.job == nil || c.caller.Job == nil || b.c.Jobs == nil {
+		return
+	}
+	e := model.RunCallEntry{
+		JobID: c.job.grant.Job.ID, RunID: c.job.grant.Run.ID, Attempt: c.caller.Job.Attempt, At: b.c.Now(),
+		Tool: c.name, Outcome: c.outcome, Allowed: !strings.HasPrefix(c.outcome, deniedPrefix), Asked: askedOf(c.args),
+	}
+	if !e.Allowed {
+		e.Message = answerText(res)
+	}
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), auditTimeout)
+	defer cancel()
+	if err := b.c.Jobs.Log(ctx, e); err != nil {
+		slog.Error("log a job's connector call", "job", e.JobID, "run", e.RunID, "tool", e.Tool, "outcome", e.Outcome, "err", err)
 	}
 }
 

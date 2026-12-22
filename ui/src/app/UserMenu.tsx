@@ -16,6 +16,8 @@ interface UserMenuProps {
   /** A second line under the name, such as the username. */
   detail?: string
   onSignOut: () => void
+  /** Settings was chosen. It opens over the page, so the page does not change: the phone's drawer closes on this instead. */
+  onSettings?: () => void
 }
 
 /**
@@ -23,7 +25,7 @@ interface UserMenuProps {
  * mark) and their account menu, which opens upward: Settings, Appearance
  * (System, Light or Dark) and Sign out.
  */
-export function UserMenu({ name, detail, onSignOut }: UserMenuProps) {
+export function UserMenu({ name, detail, onSignOut, onSettings }: UserMenuProps) {
   const [open, setOpen] = useState(false)
   const root = useRef<HTMLDivElement>(null)
   const trigger = useRef<HTMLButtonElement>(null)
@@ -78,7 +80,16 @@ export function UserMenu({ name, detail, onSignOut }: UserMenuProps) {
             </span>
             <span className="menu-name">{name}</span>
           </div>
-          <Link ref={first} to="/settings" role="menuitem" className="menu-item" onClick={() => setOpen(false)}>
+          <Link
+            ref={first}
+            to="/settings"
+            role="menuitem"
+            className="menu-item"
+            onClick={() => {
+              setOpen(false)
+              onSettings?.()
+            }}
+          >
             <Settings size={16} aria-hidden="true" />
             Settings
           </Link>

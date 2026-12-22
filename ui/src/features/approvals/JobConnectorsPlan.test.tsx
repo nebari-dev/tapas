@@ -50,7 +50,7 @@ describe('A job-connectors plan on its approval page', () => {
     expect(calls[1].textContent).toContain('post')
     expect(calls[1].textContent).toContain('in Fake')
     expect(calls[1].textContent).toContain('Writes')
-    const rules = items(card, 'Rules Tapas enforces')
+    const rules = items(card, 'Rules enforced on these calls')
     expect(rules).toHaveLength(1)
     expect(rules[0].textContent).toContain('At most 3 calls of fake__post per run')
     expect(rules[0].textContent).toContain("Each run of the job may call fake__post at most 3 times, over all its attempts; later calls are refused. The call's arguments are not checked.")
@@ -167,5 +167,18 @@ describe('uncheckedWrites', () => {
     // covers gmail__send_message, but nothing says so.
     const rules = [{ template: 'recipient-is-owner', title: 'Mail only to the owner', description: 'gmail__send_message sends only to the owner' }]
     expect(uncheckedWrites([write('gmail__send_message')], rules).size).toBe(0)
+  })
+})
+
+describe('What a job may call, from text Tapas did not write', () => {
+  it('shows a mode it does not know as it is, never as a style, and treats it as a write', async () => {
+    const calls = [{ connector: 'fake', connectorName: 'Fake‮', tool: 'fake__post', mode: 'read sr-only' }]
+    open({ calls, rules: [], examples: [] })
+    const card = await screen.findByRole('article', { name: /^Create the job nightly-sync/ })
+    const call = items(card, 'Calls it may make')[0]
+    expect(call.querySelector('.sr-only')).toBeNull()
+    expect(call.textContent).toContain('read sr-only')
+    expect(call.textContent).toContain('Fake\\u202e')
+    expect(call.textContent).toContain('Its arguments are not checked')
   })
 })

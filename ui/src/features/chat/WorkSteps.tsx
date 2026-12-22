@@ -4,9 +4,9 @@ import { type ReactNode, useEffect, useRef, useState } from 'react'
 import { type LinkSafetyConfig, Streamdown } from 'streamdown'
 import { Step, StepContent, StepHeader, StepLive, StepLiveSlot } from '@/components/ai-elements/step'
 import { Work, WorkContent, WorkHeader } from '@/components/ai-elements/work'
-import { HubMark, type MarkState } from '@/components/HubMark'
+import { type MarkState, WaveMark } from '@/components/WaveMark'
 import { type GroupKind, STATE_SAID, WAITING, WORKING, groupKind, thinkingTitle, thinkingTopic, workSummary, workedFor } from './steps'
-import { type Live, StepGroup, StepIcon, ToolStep, useToolLive, waits } from './ToolCall'
+import { type Live, StepGroup, StepIcon, ToolStep, streamsOutput, useToolLive, waits } from './ToolCall'
 
 /** A part of a reply that is work behind it: pi's reasoning, or a tool call. */
 export type StepPart = ReasoningUIPart | DynamicToolUIPart
@@ -18,28 +18,30 @@ export function isStep(p: { type: string }): p is StepPart {
 /** What a reply's block holds: its steps, and what pi said to the person between them. */
 export type WorkPart = StepPart | TextUIPart
 
-/** Whether pi works on this step now: its reasoning streams, or its call has no result yet. */
+/** Whether pi works on this step now: its reasoning streams, or its call has no result yet or streams its output so far. */
 function runs(p: WorkPart, streaming: boolean): boolean {
   if (!streaming || p.type === 'text') return false
-  return p.type === 'reasoning' ? p.state === 'streaming' : p.state === 'input-streaming' || p.state === 'input-available'
+  return p.type === 'reasoning' ? p.state === 'streaming' : p.state === 'input-streaming' || p.state === 'input-available' || streamsOutput(p)
 }
 
-/** Pi's reasoning, once thought, as one line that opens to the text. */
-function ThinkingStep({ part, links }: { part: ReasoningUIPart; links: LinkSafetyConfig }) {
+/** All of pi's reasoning in a block, once thought, as one line that opens to the text, in the order pi thought it. */
+function ThinkingStep({ parts, links }: { parts: ReasoningUIPart[]; links: LinkSafetyConfig }) {
   return (
     <Step>
       <StepHeader icon={<StepIcon icon={Brain} />} title={thinkingTitle(false)} said={STATE_SAID.done} />
       <StepContent>
-        <div className="work-step-thought">
-          <Streamdown linkSafety={links}>{part.text}</Streamdown>
-        </div>
+        {parts.map((part, i) => (
+          <div key={i} className="work-step-thought">
+            <Streamdown linkSafety={links}>{part.text}</Streamdown>
+          </div>
+        ))}
       </StepContent>
     </Step>
   )
 }
 
-/** What a reply's block draws: a step or what pi said, one at a time, or several steps of one kind in a row as a group. */
-type Row = { key: string; part: WorkPart } | { key: string; kind: GroupKind; parts: DynamicToolUIPart[] }
+/** What a reply's block draws: a tool step or what pi said, one at a time, several steps of one kind in a row as a group, or all of pi's reasoning as one line. */
+type Row = { key: string; part: DynamicToolUIPart | TextUIPart } | { key: string; kind: GroupKind; parts: DynamicToolUIPart[] } | { key: string; thoughts: ReasoningUIPart[] }
 
 /**
  * Folds steps of one kind that follow each other into a group. One alone
@@ -47,16 +49,31 @@ type Row = { key: string; part: WorkPart } | { key: string; kind: GroupKind; par
  * A row is named by its first step, so a line that
  * becomes a group when a second step joins it is the same row: it changes
  * its words in place instead of leaving and coming back.
+ *
+ * Pi's reasoning is one row however many times it reasoned, where it first
+ * did: later reasoning joins that row, and does not keep two steps of one
+ * kind apart. Reasoning with no words is left out.
  */
 export function rowsOf(parts: { part: WorkPart; key: string }[]): Row[] {
   const rows: Row[] = []
   let run: { key: string; kind: GroupKind; parts: DynamicToolUIPart[] } | undefined
+  let thought: { key: string; thoughts: ReasoningUIPart[] } | undefined
   const close = () => {
     if (!run) return
     rows.push(run.parts.length > 1 ? run : { key: run.key, part: run.parts[0] })
     run = undefined
   }
   for (const { part, key } of parts) {
+    if (part.type === 'reasoning') {
+      if (part.text.trim() === '') continue
+      if (!thought) {
+        close()
+        thought = { key, thoughts: [] }
+        rows.push(thought)
+      }
+      thought.thoughts.push(part)
+      continue
+    }
     const kind = part.type === 'dynamic-tool' ? groupKind(part.toolName) : undefined
     if (part.type === 'dynamic-tool' && kind) {
       if (run?.kind !== kind) close()
@@ -113,10 +130,15 @@ export function useHeld(running: Live | undefined, over: boolean): { live: Live 
   return { live: current ? running : kept.current, idle: !current }
 }
 
-/** What the live box shows of pi's reasoning. The topic is the title when pi names one, over "Thinking". */
+/**
+ * What the live box shows of pi's reasoning: that pi thinks, and about what
+ * when pi names a topic, which is then the title over "Thinking". The
+ * reasoning itself is not written out as it comes: it is in the block's
+ * "Thought" line for whoever wants to read it.
+ */
 function thinkingLive(part: ReasoningUIPart, key: string): Live {
   const topic = thinkingTopic(part.text)
-  return { key, title: topic ?? thinkingTitle(true), caption: topic && thinkingTitle(true), text: part.text.replace(/\*\*/g, '') }
+  return { key, title: topic ?? thinkingTitle(true), caption: topic && thinkingTitle(true), text: '' }
 }
 
 /**
@@ -142,7 +164,8 @@ function Now({ step, over }: { step: { part: WorkPart; key: string } | undefined
  * it. Until pi says something the header says pi works ("Working…").
  * While the reply is written the block is open: each finished step is one
  * line, and under them one live box shows the step that runs now, with what
- * pi writes. Steps of one kind in a row are one line ("Wrote 3 files"). A
+ * pi writes. Steps of one kind in a row are one line ("Wrote 3 files"), and
+ * all of pi's reasoning is one line ("Thought"). A
  * new line eases in, and the box turns from one step to the next in place,
  * so nothing flashes by. What pi says to the person between steps is in the
  * block too, where pi said it, so the block reads in the order things
@@ -168,10 +191,16 @@ export function WorkSteps({
   said: spoke = false,
   links,
   say,
+  took: ran,
+  open: opened = false,
 }: {
   id: string
   parts: WorkPart[]
   streaming: boolean
+  /** How long the work took, when it is known otherwise than by watching it (a workflow run's times): the header says so. */
+  took?: number
+  /** The block starts open, as a workflow run's does: its steps are what the person came to see. */
+  open?: boolean
   /** Pi writes the reply's text now: the work is over, though the reply still streams. */
   answering?: boolean
   /** The block is the conversation's newest: no message or block came after it. */
@@ -204,29 +233,29 @@ export function WorkSteps({
     took.current = Date.now() - began.current
     began.current = undefined
   }
-  const summary = took.current !== undefined ? workedFor(took.current) : workSummary(parts.filter(isStep).map((p) => (p.type === 'reasoning' ? undefined : p.toolName)))
+  const summary = ran !== undefined ? workedFor(ran) : took.current !== undefined ? workedFor(took.current) : workSummary(parts.filter(isStep).map((p) => (p.type === 'reasoning' ? undefined : p.toolName)))
   const headless = streaming && spoke
   const rows = rowsOf(done)
   // The last thing pi said in the block has the ring while pi works.
-  const lastSaid = headless && mark ? [...rows].reverse().find((row) => !('kind' in row) && row.part.type === 'text')?.key : undefined
+  const lastSaid = headless && mark ? [...rows].reverse().find((row) => 'part' in row && row.part.type === 'text')?.key : undefined
   return (
-    <Work open={picked ?? (streaming || (watched.current && newest))} onOpenChange={setPicked} data-working={streaming || undefined}>
+    <Work open={picked ?? (streaming || opened || (watched.current && newest))} onOpenChange={setPicked} data-working={streaming || undefined}>
       {!headless && <WorkHeader working={streaming} workingText={waiting ? WAITING : WORKING} summary={summary} mark={mark} />}
       <WorkContent>
         {rows.map((row) => {
-          const said = 'kind' in row || row.part.type !== 'text' ? undefined : row.part.text
+          const said = 'part' in row && row.part.type === 'text' ? row.part.text : undefined
           // What pi said fades in where it is written and stays there.
           if (said !== undefined)
             return (
               <div key={row.key} className={streaming ? 'work-said work-said-in' : 'work-said'}>
-                {row.key === lastSaid && mark && <HubMark className="hub-mark reply-mark" state={mark} />}
+                {row.key === lastSaid && mark && <WaveMark className="wave-mark reply-mark" state={mark} />}
                 {say ? say(said) : said}
               </div>
             )
           // A line that arrives while pi works eases in; the lines of a saved reply are just there.
           return (
             <div key={row.key} className={streaming ? 'work-row work-row-in' : 'work-row'}>
-              {'kind' in row ? <StepGroup kind={row.kind} parts={row.parts} /> : row.part.type === 'reasoning' ? <ThinkingStep part={row.part} links={links} /> : row.part.type === 'dynamic-tool' ? <ToolStep part={row.part} /> : null}
+              {'kind' in row ? <StepGroup kind={row.kind} parts={row.parts} /> : 'thoughts' in row ? <ThinkingStep parts={row.thoughts} links={links} /> : row.part.type === 'dynamic-tool' ? <ToolStep part={row.part} /> : null}
             </div>
           )
         })}

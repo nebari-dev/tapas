@@ -38,7 +38,8 @@ type agentModel struct {
 	mode, model, baseURL string
 	// more is the other models the admin allows (mode platform).
 	more []string
-	// images is the models it may use that take images (mode platform).
+	// images is the models it may use that take images (mode platform;
+	// in person mode, those of the owner's on ai.agent.imageModels).
 	images []string
 	key    *store.SealedBinding
 }
@@ -60,7 +61,8 @@ func (r *Reconciler) agentModelOf(ctx context.Context, app *model.App, tpl *mode
 		}
 		base := cmp.Or(r.APIInternalURL, r.APIURL)
 		m := agentModel{mode: model.AgentModePlatform, model: def, baseURL: strings.TrimRight(base, "/") + agentproxy.Route,
-			more: model.AgentModels(def, models)[1:]}
+			more:   model.AgentModels(def, models)[1:],
+			images: model.AgentImageModels(model.AgentModels(def, models), r.PersonImageModels)}
 		return m, nil
 	}
 	var platform model.AgentSet
