@@ -798,7 +798,7 @@ The browser check found what the tests did not: words broken mid-word, a table w
 ## Slice 14: lgtm-pack: audit panel and alert
 **Goal:** An operator sees in Grafana when events stop arriving, are set aside, or are dropped.
 **Repos / branches:** lgtm-pack: `audit/14-panel` (base: audit/12-collector)
-**PRs:** lgtm-pack#14 "Audit export panel and alert"
+**PRs:** lgtm-pack#65 "Audit export panel and alert"
 **Depends on:** Slice 8, Slice 12
 **Contracts touched:** lgtm-pack audit panel and alert
 **Docs updated:** `docs/architecture/contracts.md`
@@ -809,7 +809,7 @@ The browser check found what the tests did not: words broken mid-word, a table w
 |---|---|---|
 | render | `bash chart/tests/assert-rendering.sh` | pass |
 | queries | load the dashboard in a local Grafana with the metrics present, signed in with the password from Grafana's generated Secret | every panel shows data, no query error, and each alert rule is loaded |
-| flag-off | `helm template t chart \| grep -c tapas_audit` | 0 |
+| flag-off | `F='--set nebariapp.enabled=false --set grafana.adminPassword=fixed'`; `helm template t chart $F \| grep -c tapas_audit`, and `diff` against the same render of Slice 12 | 0, and the only difference is Grafana's inert alerts init container (Deviations) |
 
 ### Task 21: Dashboard and alert rules
 **Rating:** routine
@@ -827,6 +827,16 @@ The browser check found what the tests did not: words broken mid-word, a table w
 - [ ] **Step 4:** Run the Validation rows. Expected: pass.
 
 **Checkpoint (controller, after the last task; implementers ignore):** run validation, paste evidence, open PR(s), STOP for go-ahead.
+
+**Evidence:** run on 2026-12-21 on the working tree over Slice 12's `33b7b27` (rebased onto lgtm-pack 0.3.2), Helm v3.18.2 and v4.3.3. The queries row is the implementer's local run of the same day (fix round 1), in Docker with Grafana 13.4.0, Mimir 3.2.7, NIC's collector 0.143.0 and the audit collector 0.167.0, all removed afterwards.
+
+| Step | Observed | Result |
+|---|---|---|
+| render | `bash chart/tests/assert-rendering.sh`: "All rendering assertions passed." on Helm v3.18.2 and on v4.3.3 | pass |
+| queries | signed in with the generated password (`admin/admin` 401); all 6 panels returned data with no query error; all 5 rules loaded (`provenance: file`) and fired: the export alert about 9 minutes in at 180 s for 5 m; with Tapas's metrics stopped and the collector cut off from the scraper, both absence rules fired about 7 minutes after the last sample | pass |
+| flag-off | with `$F`: `tapas_audit` 0; against Slice 12's render, additions only, all in Deployment `t-grafana`: init container `grafana-init-sc-alerts` (`k8s-sidecar:2.18.0`, `METHOD=LIST`, `LABEL=grafana_alert`, no Grafana API settings), its mount, Grafana's mount of `sc-alerts-volume` at `/etc/grafana/provisioning/alerting`, and that emptyDir. It runs as `t-grafana`, which ClusterRole `t-grafana-configmaps` already lets get, list and watch ConfigMaps, so a default install's Grafana still starts. The plain command fails on `nebariapp.hostname` (as Slices 11 to 13) | pass |
+
+**Checkpoint review:** none from `fable-reviewer`: the slice's one task is `routine`. Task review: spec and quality passed; its two Important findings were fixed and re-reviewed. The alerts read no data as OK, so a dead Tapas or a scraper that never matches NIC's pods was silent: two absence rules now fire when Tapas's export metrics or the audit collector's metrics stop arriving (only with a source listed), and the collector's metrics carry `job="nebari-audit-collector"` so other collectors' series do not count. Grafana reads rule files only at start: documented in the steps to turn audit on (restart Grafana, confirm the rules loaded), and Slice 20's deployment check includes the restart and a rule-list query. Deferred minors: the dashboard's job-matcher assertion skips bare selectors; the absence rules can fire during a Mimir outage or right after install; the `job` mapping was checked with a static scrape target, not Kubernetes discovery (Slice 20); panel expressions are pinned by name and matcher only; one collector pod stopping while others report raises nothing. Controller fresh-eyes: the Tapas-metrics-missing rule rendered whenever any source was listed, so a deployment without a Tapas source got that alert for good; now rendered only with a source `app: tapas` (user, 2026-12-22).
 
 ## Slice 15: lgtm-pack: Keycloak as a source
 **Goal:** With a Keycloak source listed, sign-ins, failed sign-ins, sign-outs and admin changes are stored as events without a username or email.
@@ -1023,6 +1033,7 @@ The browser check found what the tests did not: words broken mid-word, a table w
 | flag-off | deploy the releases with every flag off | no new pod, route or policy; no Audit entry; both operations 404; the shared Loki, Grafana and sign-in work as before |
 | flag-on | turn on one step at a time, as below | each step's check passes before the next |
 | startup | from Slices 11 and 12: restart the audit Loki, then the audit collector, while a pod their policies refuse keeps trying their ports | never connected |
+| alerts | from Slice 14: after turning `audit.enabled` on, restart Grafana and list its alert rules; query Mimir for `otelcol_process_uptime{job="nebari-audit-collector"}` and `tapas_audit_export_oldest_age` | all 5 audit rules loaded; both series present, so NIC's collector scrapes the audit collector under Kubernetes discovery and the absence rules stay quiet |
 | journeys | journeys 4, 5, 6, 7, 8, 9, 10 and 12 as their Check method says | evidence in the Journeys table, with people's names and hostnames removed |
 
 "Flips" means the two permanent install options stay on in this deployment. Their chart defaults stay off (Q59).
@@ -1279,3 +1290,9 @@ After it merges, Slice 11 rebases: the audit Loki moves to `grafana-community/lo
 | 13 | 20 | Files: `route.yaml`, `values.yaml`, `assert-rendering.sh` | Also `_helpers.tpl` and `configuration.md` | The checks live in the helpers; Step 2's setup documentation is the configuration page | yes, 2026-12-21 |
 | 13 | 20 | The route's 504, against the rendered route | Measured on a copy with another name, hostname and a sleeping backend, the same rule, timeout and policy | The audit Loki ends a query at 25 s itself, so it cannot reach 30 s | yes, 2026-12-21 |
 | 13 | 20 | No bearer is logged | The caller's bearer is forwarded to the audit Loki, which ignores it; stated in the contract | Envoy Gateway v1.9.1 always forwards a checked JWT (`internal/xds/translator/jwt.go:190`); removing it needs a header filter, a later decision | yes, 2026-12-21 |
+| 14 | 21 | `audit.enabled` the only switch, nothing else differs with it off | Grafana's pod always has the alerts init container `grafana-init-sc-alerts`, its mount and an emptyDir; with audit off it finds no labelled ConfigMap and loads nothing | Subchart values cannot depend on `audit.enabled`; the init container calls no Grafana API, so rules load after a UI password change | yes, 2026-12-21 |
+| 14 | 21 | Export alert: oldest waiting over 5 minutes for 5 minutes | Over 180 s for 5 minutes | With the 60 s export and 1m evaluation, 5 + 5 fires after 10 minutes, past journey 10 | yes, 2026-12-21 |
+| 14 | 21 | Three alerts | Five: two more fire when Tapas's export metrics (with a source `app: tapas`) or the audit collector's metrics (with any source) stop arriving | Task review: with no data read as OK, a dead path was silent | yes, 2026-12-22 |
+| 14 | 21 | `templates/audit/grafana-dashboards.yaml`; the rejects alert names `javo audit set-aside list` | `templates/audit/grafana.yaml`, dashboard file in `chart/dashboards-audit/`; the rejects alert gives a `kubectl logs` command | The chart test allows audit objects only from `templates/audit/` and `templates/grafana-dashboards.yaml` loads every file in `dashboards/`; a rejected event is answered 2xx and never set aside | yes, 2026-12-22 |
+| 14 | 21 | Metric names as Tapas writes them (`tapas.audit.*`, label `outcome`) | Stored as `tapas_audit_export_oldest_age` and so on, with no unit or `_total` suffix, label `tapas_outcome`; the audit collector's own metrics carry `service.name` `nebari-audit-collector` (Mimir `job`) | Mimir 3.2.7's default translation; the Go code's label is `tapas.outcome` | yes, 2026-12-22 |
+| 14 | 21 | (not in the plan) | The render fails when sources are listed and `audit.collector.metricsScraper` is empty | The NetworkPolicy needs a peer for port 8888 | yes, 2026-12-22 |
