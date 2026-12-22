@@ -179,8 +179,12 @@ var actions = map[string]mapping{
 	"token.revoke":         {},
 	"token.revoke_for_app": {count: "tokens"},
 
-	"workflow.publish":  {}, // nothing is exported from its detail until decided safe
-	"workflow.withdraw": {}, // nothing is exported from its detail until decided safe
+	"workflow.publish":      {}, // nothing is exported from its detail until decided safe
+	"workflow.withdraw":     {}, // nothing is exported from its detail until decided safe
+	"gap_report.create":     {},
+	"gap_report.delete":     {},
+	"gap_report.delete_all": {},
+	"gap_report.read":       {},
 }
 
 // same is words that an event says as they are stored.
