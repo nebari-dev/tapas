@@ -30,11 +30,6 @@ export function useUnseenGapUpdates() {
   })
 }
 
-/** How many updates wait on the person's reports, for the sidebar; 0 while unknown. */
-export function useUnseenCount(): number {
-  return (useUnseenGapUpdates().data ?? []).reduce((n, r) => n + r.updates, 0)
-}
-
 /** The person's reports with updates, as "Needs your attention" items. */
 export function useGapsAttention(): AttentionEntry[] {
   return (useUnseenGapUpdates().data ?? []).map((r) => ({

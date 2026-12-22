@@ -2,6 +2,7 @@
 // chunk, loaded when the composer first gets focus. useChat lives here, and
 // this view stays mounted through Home's transition, so the stream is never
 // owned by something that unmounts.
+import { usePromptInputController } from '@/components/ai-elements/prompt-input'
 import { useChat } from '@ai-sdk/react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { DefaultChatTransport, type UIMessage } from 'ai'
@@ -310,15 +311,21 @@ export function Parts({
   )
 }
 
-/** Under a finished reply, while Report a gap is on: a link to report one with this reply attached. */
-function ReplyActions({ message, conversation }: { message: UIMessage; conversation: string }) {
+/** Under a finished reply, while Report a gap is on: starts /report about it in the chat box. */
+function ReplyActions({ message }: { message: UIMessage }) {
   const gaps = useGapsShown()
+  const { textInput } = usePromptInputController()
   if (!gaps || !textOf(message)) return null
+  const report = () => {
+    textInput.setInput(`/report About your reply ${message.id}: `)
+    const box = document.querySelector<HTMLTextAreaElement>('.chat-composer textarea')
+    box?.focus()
+  }
   return (
     <div className="reply-actions">
-      <Link className="reply-action" aria-label="Report a gap about this reply" to={`/report?kind=bug&chat=${encodeURIComponent(conversation)}&message=${encodeURIComponent(message.id)}`}>
+      <button type="button" className="reply-action" aria-label="Report a gap about this reply" onClick={report}>
         Report a gap
-      </Link>
+      </button>
     </div>
   )
 }
@@ -592,7 +599,7 @@ export default function ChatSession({ id, first, onControls }: Props) {
                     <Parts message={m} streaming={(streaming || awaited) && m === last} newest={m === last} links={links} onFollowUp={controls.current.send} />
                   </MessageContent>
                   {said && <MemoryNote said={said} live={!saved.current.has(m.id)} replied={!(m === lastAsked && (streaming || m.id.startsWith('pending-')))} />}
-                  {m.role === 'assistant' && !(streaming && m === last) && <ReplyActions message={m} conversation={id} />}
+                  {m.role === 'assistant' && !(streaming && m === last) && <ReplyActions message={m} />}
                 </Message>
               )
             })}

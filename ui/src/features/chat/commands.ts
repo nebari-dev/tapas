@@ -9,6 +9,7 @@ import { useQuery } from '@tanstack/react-query'
 import { listChatCommands } from '../../api'
 import { useMemories } from '../../lib/queries'
 import { useAgentStatus } from '../ai/ai'
+import { useGapsShown } from '../gaps/queries'
 import { useChatModel } from './model'
 import { useChatStatus } from './queries'
 
@@ -31,6 +32,7 @@ export const CHAT_COMMANDS: SlashCommand[] = [
   { name: 'model', description: 'Pick the model that answers', hint: '<model>', source: 'chat' },
   { name: 'name', description: 'Rename this conversation', hint: '<title>', source: 'chat' },
   { name: 'remember', description: 'Save something to your memory', hint: '<what to remember>', source: 'chat' },
+  { name: 'report', description: 'Report a bug or ask for a feature', hint: '<what went wrong or what you need>', source: 'chat' },
 ]
 
 /** What the chat can do now, which decides the commands it lists and how they run. */
@@ -41,6 +43,10 @@ export interface CommandContext {
   models: string[]
   /** Memory is on for the person: /remember saves to it. */
   memory: boolean
+  /** Report a gap is on: /report asks the agent to draft a report. */
+  gaps: boolean
+  /** The open conversation's id, which /report attaches. */
+  conversation?: string
 }
 
 /** The chat's own commands that apply in ctx. */
@@ -49,6 +55,7 @@ export function chatCommands(ctx: CommandContext): SlashCommand[] {
     if (c.name === 'compact' || c.name === 'name') return ctx.open
     if (c.name === 'model') return ctx.models.length > 1
     if (c.name === 'remember') return ctx.memory
+    if (c.name === 'report') return ctx.gaps
     return true
   })
 }
@@ -112,6 +119,11 @@ export function outcomeOf(text: string, ctx: CommandContext): Outcome {
       if (!args) return { note: 'Write what to remember after /remember.', keep: true }
       // The gateway saves a message that starts so (internal/ai/agentproxy).
       return { send: `remember: ${args}` }
+    case 'report':
+      if (!ctx.gaps) return { note: 'Reporting a gap is not turned on here.', keep: true }
+      if (!args) return { note: 'Write what went wrong, or what you need, after /report.', keep: true }
+      // The agent drafts it with the MCP tool report_gap; the person approves the card it shows.
+      return { send: `Report a gap for me with report_gap${ctx.conversation ? `, attaching this conversation (${ctx.conversation})` : ''}: ${args}` }
     case 'compact':
       if (!ctx.open) return { note: 'There is no conversation to compact yet.', keep: true }
       return { send: text }
@@ -138,11 +150,12 @@ export function usePiCommands(): SlashCommand[] {
 }
 
 /** The chat's state that commands depend on. */
-export function useCommandContext(open: boolean): CommandContext {
+export function useCommandContext(open: boolean, conversation?: string): CommandContext {
   const models = useChatModel().choices
   const mode = useAgentStatus().data?.mode
   const memories = useMemories()
-  return { open, models, memory: mode === 'platform' && memories.data !== undefined }
+  const gaps = useGapsShown()
+  return { open, conversation, models, memory: mode === 'platform' && memories.data !== undefined, gaps }
 }
 
 /** Every command the menu offers in ctx: the chat's own first, then pi's, each name once. */

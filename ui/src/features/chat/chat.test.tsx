@@ -542,7 +542,7 @@ describe('The chat at /chat', () => {
     await waitFor(() => expect((screen.getByRole('button', { name: 'Send' }) as HTMLButtonElement).disabled).toBe(false), { timeout: 3000 })
   })
 
-  it('offers to report a gap about a reply, with that reply attached, while Report a gap is on', async () => {
+  it('starts a report about a reply in the chat box, while Report a gap is on', async () => {
     api(
       { enabled: true, template: 'chat', app: { name: 'pi-chat', phase: 'Running' } },
       {
@@ -554,8 +554,9 @@ describe('The chat at /chat', () => {
     )
     renderApp(`/chat/${CONV}`)
     await screen.findByText('It failed.')
-    const link = await screen.findByRole('link', { name: 'Report a gap about this reply' })
-    expect(link.getAttribute('href')).toBe(`/report?kind=bug&chat=${CONV}&message=a1`)
+    await userEvent.click(await screen.findByRole('button', { name: 'Report a gap about this reply' }))
+    const box = screen.getByRole('textbox') as HTMLTextAreaElement
+    expect(box.value).toBe('/report About your reply a1: ')
   })
 
   it('loads a conversation again on reload, with its reasoning and tool calls', async () => {
