@@ -1,6 +1,6 @@
 ---
 title: Audit
-description: Read Tapas's own events under Admin > Audit, turn the page on, and filter the list.
+description: Read Tapas's own events under Admin > Audit, turn the page on, filter the list, and send the events to an audit log.
 sidebar:
   order: 10.8
 ---
@@ -71,3 +71,57 @@ Every filter matches exactly. A text filter takes effect when you press Enter or
 - **From** and **To:** calendar days in your own time zone. To includes the whole day you choose. From later than To is refused on the page and nothing is asked of the server.
 
 Changing a filter starts again from the newest events. **Show more** loads older ones while there are any.
+
+## Send events to an audit log
+
+Tapas can send its events to an audit collector over OTLP/HTTP, so they are kept outside Tapas's own database with the other applications' events. Export is off until you turn it on:
+
+```yaml
+config:
+  audit:
+    export:
+      enabled: true
+      url: http://<collector service>:<port>/v1/logs
+```
+
+| Key | Default | What it does |
+|---|---|---|
+| `audit.export.enabled` | `false` | On, one gateway replica at a time sends the waiting events every 5 seconds, oldest first, at most 200 to a request. |
+| `audit.export.url` | empty | The full address of Tapas's receiver on the audit collector, path included. With export on it must be `http` or `https` with a host and no user name, password, query or fragment, or Tapas does not start: every component's config load fails, the controller and `javo` commands included, and the error names the key. With export off it is not checked or used. |
+
+The address is Tapas's own setting: no `OTEL_*` environment variable changes where audit events go, and `OTEL_SDK_DISABLED` does not stop them. Tapas's other telemetry still follows those variables.
+
+Each gateway replica uses its host name, which on Kubernetes is its pod's name, to take its turn at sending. A replica whose host name is empty does not start with export on. Replicas that share a host name would send at the same time, so every gateway replica needs its own host name: do not set `spec.hostname` or `hostNetwork` on the gateway pods.
+
+### While export is off
+
+Nothing is sent, but nothing is lost either. Every event written after the upgrade that added export waits in the database, whichever part of Tapas wrote it, and is sent, oldest first, once export is on. Events from before that upgrade are never sent.
+
+### Turning it on or off
+
+The change takes effect when the gateways restart with the new value. The first gateway to start writes one event about it, `audit.export.enabled` or `audit.export.disabled`, as the system component `gateway` on the setting `audit.export`. A restart with the same value writes nothing, so an install that never turns export on writes neither event. Those two events are sent like any other, so the audit log shows when export was off, and that the events of that time arrived late. During a rolling update a gateway still on the old value that restarts writes the old value's event again, so the newest of these events can be wrong until a gateway on the new value restarts.
+
+### Turning it on after a long time
+
+When export has been off for a long time, the waiting events can be older than the audit log will take. An audit log can refuse an event that is older than its limit on an entry's age, or that is too far behind the newest event it already holds from Tapas. Tapas sets aside each event the audit log refuses, and after 3 in a row it stops and tries again at the next tick. Before you turn export on after a long time, discard the waiting events older than your audit log accepts:
+
+```sh
+javo audit set-aside discard --waiting-before 2026-01-01T00:00:00Z
+```
+
+It says how many waiting events are older than that time and asks you to confirm. Discarded events stay in Tapas's database and on the Audit page; they are only never sent. The `javo audit set-aside` commands are not in this version of Tapas yet.
+
+### Watching it
+
+With export on, every gateway replica reports these metrics, on the same OpenTelemetry collector as its other metrics:
+
+| Metric | What it is |
+|---|---|
+| `tapas.audit.export.pending` | Events waiting to be sent. |
+| `tapas.audit.export.oldest_age` | Age in seconds of the oldest waiting event. |
+| `tapas.audit.export.set_aside` | Events the audit log refused for good, or that broke a rule of the audit event format, and that wait for an operator. |
+| `tapas.audit.export.failures` | Sends that failed and will be tried again. |
+
+Alert when `tapas.audit.export.set_aside` is above 0. The gateway also logs `audit.export_failed`, `audit.export_set_aside` (with the event's ID) and `audit.export_halted`. None of them holds an event's values or the collector's answer.
+
+A backlog the audit log refuses for good can keep export stopped. While export is stopped, Tapas sends the oldest waiting event alone at each tick, and if that is refused, the newest. When no new event has arrived since the backlog, the newest waiting event is part of it and is refused too, so export stays stopped and `tapas.audit.export.oldest_age` keeps growing. `javo audit set-aside discard --waiting-before <time>` clears that backlog, and export goes on with the events after it.

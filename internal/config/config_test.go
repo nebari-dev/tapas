@@ -5,6 +5,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -309,6 +310,59 @@ func TestAuditPageIsOffUnlessTurnedOn(t *testing.T) {
 			}
 			if got := p.Audit.Page.Enabled; got != tc.want {
 				t.Errorf("audit.page.enabled = %v, want %v", got, tc.want)
+			}
+		})
+	}
+}
+
+// Audit export is off by default. With it on, the URL must be the
+// receiver's http or https address with a host and nothing that could hold
+// a credential, and the error names audit.export.url without repeating the
+// value. With it off the URL is not checked or used, so a bad one loads.
+func TestAuditExportConfig(t *testing.T) {
+	const base = "auth:\n  local:\n    enabled: true\n"
+	export := func(on bool, url string) string {
+		y := base + "audit:\n  export:\n    enabled: " + strconv.FormatBool(on) + "\n"
+		if url != "" {
+			y += "    url: " + url + "\n"
+		}
+		return y
+	}
+	for _, tc := range []struct {
+		name, yaml string
+		on         bool
+		url, err   string
+	}{
+		{"no audit section", base, false, "", ""},
+		{"on with a receiver", export(true, "http://collector.audit.svc:4319/v1/logs"), true, "http://collector.audit.svc:4319/v1/logs", ""},
+		{"on with https", export(true, "https://collector:4319/v1/logs"), true, "https://collector:4319/v1/logs", ""},
+		{"on with no url", export(true, ""), false, "", "audit.export.url"},
+		{"on with ftp", export(true, "ftp://collector/v1/logs"), false, "", "audit.export.url"},
+		{"on with no host", export(true, "http:///v1/logs"), false, "", "audit.export.url"},
+		{"on with a port and no host", export(true, "http://:4319/v1/logs"), false, "", "audit.export.url"},
+		{"on with a user", export(true, "http://admin:hunter2@collector:4319/v1/logs"), false, "", "audit.export.url"},
+		{"on with a user only", export(true, "http://hunter2@collector:4319/v1/logs"), false, "", "audit.export.url"},
+		{"on with a query", export(true, "http://collector:4319/v1/logs?token=hunter2"), false, "", "audit.export.url"},
+		{"on with an empty query", export(true, "http://collector:4319/v1/logs?"), false, "", "audit.export.url"},
+		{"on with a fragment", export(true, "http://collector:4319/v1/logs#hunter2"), false, "", "audit.export.url"},
+		{"off with a bad url", export(false, "ftp://admin:hunter2@collector/?x#y"), false, "ftp://admin:hunter2@collector/?x#y", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			p, err := load(t, tc.yaml)
+			if tc.err != "" {
+				if err == nil || !strings.Contains(err.Error(), tc.err) {
+					t.Fatalf("err = %v, want one naming %s", err, tc.err)
+				}
+				if strings.Contains(err.Error(), "hunter2") {
+					t.Fatalf("err = %v, must not echo the url", err)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := p.Audit.Export; got.Enabled != tc.on || got.URL != tc.url {
+				t.Errorf("audit.export = %+v, want enabled %v, url %q", got, tc.on, tc.url)
 			}
 		})
 	}
