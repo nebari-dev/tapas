@@ -1,7 +1,7 @@
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { go, mockApi, renderApp } from '../../test/api'
+import { go, location, mockApi, renderApp } from '../../test/api'
 import { me } from '../../test/fixtures'
 
 afterEach(() => vi.unstubAllGlobals())
@@ -57,6 +57,16 @@ describe('Report a gap', () => {
     expect(await screen.findByText('Permission denied.')).toBeTruthy()
     expect(screen.getByText('Save my job')).toBeTruthy()
     expect(screen.getByText('Tool: bash')).toBeTruthy()
+  })
+
+  it('starts a report in a new chat, from the header and from the empty list', async () => {
+    mockApi({ ...ON, 'GET /api/gaps': { body: [] } })
+    renderApp('/reports')
+    await userEvent.click(await screen.findByRole('link', { name: 'Report a gap' }))
+    expect(location()).toBe('/chat?prompt=%2Freport%20')
+    go('/reports')
+    const buttons = await screen.findAllByRole('link', { name: 'Report a gap' })
+    expect(buttons.map((b) => b.getAttribute('href'))).toEqual(['/chat?prompt=%2Freport%20', '/chat?prompt=%2Freport%20'])
   })
 
   it('lists the reports the person sent, each linking to its page', async () => {

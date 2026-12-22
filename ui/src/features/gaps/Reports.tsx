@@ -1,7 +1,6 @@
 import { Plus } from 'lucide-react'
-import { Link, useNavigate } from 'react-router'
+import { Link } from 'react-router'
 import { Banner } from '../../components/Banner'
-import { Button } from '../../components/Button'
 import { Card } from '../../components/Card'
 import { EmptyState } from '../../components/EmptyState'
 import { problemText } from '../../lib/http'
@@ -9,18 +8,21 @@ import { day, KIND_LABEL, kindOf } from './copy'
 import { useGapReports } from './queries'
 
 /** The reports the person sent, newest first. */
+/** A new chat with /report started: people report a gap from the chat, where the agent drafts it. */
+const REPORT_IN_CHAT = '/chat?prompt=' + encodeURIComponent('/report ')
+
 export function Reports() {
   const reports = useGapReports()
-  const navigate = useNavigate()
   const list = reports.data ?? []
   return (
     <>
       <div className="section-head page-head">
         <h1 className="flush">Your reports</h1>
         <div className="right">
-          <Button variant="primary" icon={Plus} onClick={() => navigate('/report')}>
+          <Link className="btn primary" to={REPORT_IN_CHAT}>
+            <Plus size={16} aria-hidden="true" />
             Report a gap
-          </Button>
+          </Link>
         </div>
       </div>
       <p className="sub">The bugs and feature requests you sent to the team.</p>
@@ -33,7 +35,7 @@ export function Reports() {
         <section className="section">
           {list.length === 0 ? (
             <Card className="pad">
-              <EmptyState title="No reports yet" body="Found a bug, or missing something? Tell the team." action={{ label: 'Report a gap', to: '/report' }} />
+              <EmptyState title="No reports yet" body="Found a bug, or missing something? Tell the team." action={{ label: 'Report a gap', to: REPORT_IN_CHAT }} />
             </Card>
           ) : (
             <div className="card atable-wrap">
