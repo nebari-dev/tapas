@@ -9011,6 +9011,16 @@
           "task": {
             "type": "string"
           },
+          "triggerInputs": {
+            "description": "The inputs its trigger fills (key, answer and status with the answer trigger): never asked at install",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
           "triggers": {
             "items": {
               "$ref": "#/components/schemas/WorkflowTrigger"
@@ -9025,7 +9035,8 @@
           "task",
           "triggers",
           "inputs",
-          "access"
+          "access",
+          "triggerInputs"
         ],
         "type": "object"
       },

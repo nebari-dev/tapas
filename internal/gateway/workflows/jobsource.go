@@ -408,7 +408,13 @@ func specOf(job model.Job, task string) ([]byte, error) {
 		s.Triggers[0].Cron, s.Triggers[0].TimeZone = sc.Cron, sc.TimeZone
 	}
 	for _, p := range job.Spec.Parameters {
-		s.Inputs = append(s.Inputs, model.WorkflowInput{Name: p.Name, Type: p.Type, Default: p.Default})
+		in := model.WorkflowInput{Name: p.Name, Type: p.Type}
+		if p.Default != "" {
+			// An empty one stays unset: the installer is asked for it, as
+			// the job asked its owner.
+			in.Default = &p.Default
+		}
+		s.Inputs = append(s.Inputs, in)
 	}
 	if c := job.Connectors; c != nil {
 		for _, call := range c.Calls {

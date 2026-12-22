@@ -43,6 +43,7 @@ export const mailerV2: VersionDetail = {
   skill: files[0].text ?? '',
   workflow: {
     task: 'mail',
+    triggerInputs: [],
     triggers: [{ kind: 'schedule', cron: '0 8 * * 1', timeZone: 'Europe/London' }],
     access: {
       askPeople: false,

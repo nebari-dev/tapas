@@ -67,7 +67,8 @@ function MissingAccounts({ access }: { access: AccessView }) {
 /** The install form: inputs and the installer's own schedule, then the install itself. blocked keeps Install off. */
 function InstallForm({ id, version, blocked }: { id: string; version: VersionDetail; blocked: boolean }) {
   const spec = version.workflow
-  const inputs = list(spec.inputs)
+  // The inputs its trigger fills (key, answer, status) are never asked for.
+  const inputs = list(spec.inputs).filter((i) => !list(spec.triggerInputs).includes(i.name))
   const suggested = suggestedSchedule(spec.triggers)
   const [values, setValues] = useState(() => startingInputs(inputs))
   const [checked, setChecked] = useState(false)

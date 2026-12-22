@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"reflect"
 	"regexp"
+	"slices"
 	"strings"
 
 	"sigs.k8s.io/yaml"
@@ -43,10 +44,13 @@ type WorkflowTrigger struct {
 // WorkflowInput is one value a person fills in: a job parameter with a
 // description to show them.
 type WorkflowInput struct {
-	Name        string `json:"name"`
-	Type        string `json:"type"`
-	Default     string `json:"default,omitempty"`
-	Description string `json:"description,omitempty"`
+	Name string `json:"name"`
+	Type string `json:"type"`
+	// Default is the value a run gets unless the installer gives one;
+	// nil when workflow.yaml gives none, which makes the installer fill
+	// it in. An empty default ("") is a value: the input is optional.
+	Default     *string `json:"default,omitempty"`
+	Description string  `json:"description,omitempty"`
 }
 
 // WorkflowAccess is the connector calls a workflow asks for and the job
@@ -205,10 +209,41 @@ func (v *validator) visible(field, s string) {
 }
 
 // Parameters is the inputs as the parameters of the job an install makes.
+// DefaultValue is the input's default, "" when it has none.
+func (in WorkflowInput) DefaultValue() string {
+	if in.Default == nil {
+		return ""
+	}
+	return *in.Default
+}
+
+// TriggerInputs are the inputs a run is given by its trigger, not by the
+// installer: with the answer trigger, those of AnswerInputKey,
+// AnswerInputAnswer and AnswerInputStatus the workflow declares.
+func (s *WorkflowSpec) TriggerInputs() []string {
+	out := []string{}
+	if !s.HasTrigger(WorkflowTriggerAnswer) {
+		return out
+	}
+	for _, name := range []string{AnswerInputKey, AnswerInputAnswer, AnswerInputStatus} {
+		if slices.ContainsFunc(s.Inputs, func(in WorkflowInput) bool { return in.Name == name }) {
+			out = append(out, name)
+		}
+	}
+	return out
+}
+
+// InstallerFills reports whether the installer must give input name a
+// value: it has no default, and its trigger does not set it.
+func (s *WorkflowSpec) InstallerFills(name string) bool {
+	i := slices.IndexFunc(s.Inputs, func(in WorkflowInput) bool { return in.Name == name })
+	return i >= 0 && s.Inputs[i].Default == nil && !slices.Contains(s.TriggerInputs(), name)
+}
+
 func (s *WorkflowSpec) Parameters() []JobParameter {
 	params := make([]JobParameter, len(s.Inputs))
 	for i, in := range s.Inputs {
-		params[i] = JobParameter{Name: in.Name, Type: in.Type, Default: in.Default}
+		params[i] = JobParameter{Name: in.Name, Type: in.Type, Default: in.DefaultValue()}
 	}
 	return params
 }

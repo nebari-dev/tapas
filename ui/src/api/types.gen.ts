@@ -3737,6 +3737,10 @@ export type SpecView = {
     access: AccessView;
     inputs: Array<WorkflowInput> | null;
     task: string;
+    /**
+     * The inputs its trigger fills (key, answer and status with the answer trigger): never asked at install
+     */
+    triggerInputs: Array<string> | null;
     triggers: Array<WorkflowTrigger> | null;
 };
 
