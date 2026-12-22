@@ -41,7 +41,7 @@ function ConfirmWithdraw({ workflow, onDone }: { workflow: Workflow; onDone: () 
   )
 }
 
-/** The page of workflows colleagues published, each opened to review before installing. */
+/** The page of workflows colleagues published or imported, each opened to review before installing. */
 export function SharedWorkflows() {
   const list = useWorkflows()
   const me = useMe().data
@@ -55,13 +55,13 @@ export function SharedWorkflows() {
       <div className="page-top">
         <div>
           <h1>Shared workflows</h1>
-          <p>Workflows your colleagues published. Your copy runs as you, and changes only when you move it to another version.</p>
+          <p>Workflows your colleagues published or imported. Your copy runs as you, and changes only when you move it to another version.</p>
         </div>
         {list.data && (
-          <div className="actions">
+          <>
             <PublishFolder />
             <ImportDialog />
-          </div>
+          </>
         )}
       </div>
       {list.isError && <Banner tone="err" title={problemText(list.error)} />}

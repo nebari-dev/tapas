@@ -41,7 +41,7 @@ function AskSource({ onClose }: { onClose: () => void }) {
       title="Import a workflow?"
       body="From a folder of a Git repository, at one commit, or from a bundle in a registry, by its digest. You see every file before it is added to Shared workflows; nothing runs."
       details={
-        <div className="stack">
+        <>
           <Segmented<From>
             label="From"
             value={from}
@@ -53,28 +53,28 @@ function AskSource({ onClose }: { onClose: () => void }) {
           />
           {from === 'git' ? (
             <>
-              <div className="field">
+              <div className="field tight">
                 <label htmlFor={ids.url}>Repository</label>
                 <input id={ids.url} className="input mono" value={url} placeholder="https://github.com/example/flows" spellCheck={false} autoComplete="off" onChange={(e) => setURL(e.target.value)} />
               </div>
-              <div className="field">
+              <div className="field tight">
                 <label htmlFor={ids.ref}>Branch, tag or commit</label>
                 <input id={ids.ref} className="input mono" value={ref} placeholder="The default branch" spellCheck={false} autoComplete="off" onChange={(e) => setRef(e.target.value)} />
               </div>
-              <div className="field">
+              <div className="field tight">
                 <label htmlFor={ids.path}>Folder</label>
                 <input id={ids.path} className="input mono" value={path} placeholder="workflows/report" spellCheck={false} autoComplete="off" onChange={(e) => setPath(e.target.value)} />
                 <span className="muted small">Holding SKILL.md, pixi.toml and pixi.lock. Empty for the repository's root.</span>
               </div>
             </>
           ) : (
-            <div className="field">
+            <div className="field tight">
               <label htmlFor={ids.oci}>Reference</label>
               <input id={ids.oci} className="input mono" value={oci} placeholder="registry.example.com/flows/report@sha256:..." spellCheck={false} autoComplete="off" onChange={(e) => setOCI(e.target.value)} />
               <span className="muted small">Pinned by its digest (@sha256:...), not a tag.</span>
             </div>
           )}
-        </div>
+        </>
       }
       confirm="Review"
       icon={FileSearch}
