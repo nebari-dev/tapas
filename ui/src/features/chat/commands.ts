@@ -122,8 +122,9 @@ export function outcomeOf(text: string, ctx: CommandContext): Outcome {
     case 'report':
       if (!ctx.gaps) return { note: 'Reporting a gap is not turned on here.', keep: true }
       if (!args) return { note: 'Write what went wrong, or what you need, after /report.', keep: true }
-      // The agent drafts it with the MCP tool report_gap; the person approves the card it shows.
-      return { send: `Report a gap for me with report_gap${ctx.conversation ? `, attaching this conversation (${ctx.conversation})` : ''}: ${args}` }
+      // In plain words: the agents' guide tells the agent to draft it with the MCP
+      // tool report_gap, attaching the chat named here, and the person approves its card.
+      return { send: `Report a gap: ${args}${ctx.conversation ? `\n\nAttach this chat (${ctx.conversation}).` : ''}` }
     case 'compact':
       if (!ctx.open) return { note: 'There is no conversation to compact yet.', keep: true }
       return { send: text }

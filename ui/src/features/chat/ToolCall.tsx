@@ -1,4 +1,5 @@
 import type { DynamicToolUIPart } from 'ai'
+import { brand, shortName } from '../../lib/brand'
 import { CircleCheck, CircleX, Clock, Download, FilePen, FileText, type LucideIcon, Package, Play, Search, Server, SquareTerminal, Wrench } from 'lucide-react'
 import { type ReactNode, useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router'
@@ -194,7 +195,7 @@ export function useToolCall(part: DynamicToolUIPart) {
 /** A call's title: pi's own tool in the words of steps.ts, any other by its service and action. */
 function titleOf(part: DynamicToolUIPart, t: ReturnType<typeof toolOf>, service: string | undefined, unfinished: boolean): string {
   const action = actionName(t.tool, t.connector)
-  return !t.tapas ? stepTitle(part.toolName, part.input, unfinished) : service ? `${service}: ${action}` : `Tapas: ${action}`
+  return !t.tapas ? stepTitle(part.toolName, part.input, unfinished) : service ? `${service}: ${action}` : `${shortName(brand().name)}: ${action}`
 }
 
 /** What the live box shows of a step: its words, and what pi writes. */
@@ -219,7 +220,7 @@ export function useToolLive(part: DynamicToolUIPart | undefined): Live | undefin
   return {
     key: part.toolCallId,
     title: titleOf(part, t, service, true),
-    caption: t.tapas ? [reads, service ?? 'Tapas'].filter(Boolean).join(' · ') : stepCaption(part.toolName, part.input),
+    caption: t.tapas ? [reads, service ?? shortName(brand().name)].filter(Boolean).join(' · ') : stepCaption(part.toolName, part.input),
     ...liveOf(part, file),
   }
 }

@@ -583,13 +583,13 @@ also remove the job's calls at any time on the job's page. You cannot.
 ## Report a gap
 
 When the person says something in this platform is broken or missing, or
-asks "Report a gap for me with report_gap", report it with the MCP tool
+writes "Report a gap: ..." (the chat's `/report`), report it with the MCP tool
 `report_gap` (pi has it; other agents reach it at `$JAVO_URL/mcp`):
 
 - `kind`: `bug` or `feature`; `title`: one line.
 - A bug needs `happened` and `expected`, and takes `steps`. A feature needs
   `problem`, and takes `solution` and `context`.
-- `chats`: attach the conversation the request names, as
+- `chats`: attach the chat the request names ("Attach this chat (<id>)"), as
   `[{"conversation": "<id>", "title": "<what it shows>"}]`; add `messages`
   (ids) to attach only some of it.
 

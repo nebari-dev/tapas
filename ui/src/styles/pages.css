@@ -930,7 +930,8 @@ form[aria-label="Chat models"]{display:grid;gap:16px}
 .reply-app a.btn.primary,.reply-app a.btn.primary:hover{color:var(--on-ink)}
 /* Under a finished reply while Report a gap is on: a link to report one about it. */
 .reply-actions{display:flex;align-items:center;gap:2px;padding-top:4px;margin-left:-8px}
-.reply-action{padding:4px 8px;border-radius:var(--radius-sm);color:var(--text-body);font-size:var(--fs-2xs);font-weight:500;line-height:18px;text-decoration:none}
+.reply-action{padding:4px 8px;border:0;border-radius:var(--radius-sm);background:none;color:var(--text-body);font:inherit;font-size:var(--fs-2xs);font-weight:500;line-height:18px;text-decoration:none;cursor:pointer}
+.reply-action:hover{background:var(--hover)}
 .reply-action:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 /* Under a message that asked pi to remember something: whether it was saved */
 .msg-note{display:flex;align-items:center;gap:6px;align-self:flex-end;margin:0;font-size:var(--fs-xs);color:var(--text-3)}
