@@ -248,49 +248,23 @@ describe('The chat at /chat', () => {
       { ...agent, model: 'claude-sonnet-5' },
     )
     renderApp('/chat')
-    await userEvent.click(await screen.findByRole('button', { name: 'Model: claude-sonnet-5' }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Model: Sonnet 5' }))
     expect((await screen.findByRole('menuitem', { name: 'Change the model in Settings' })).getAttribute('href')).toBe('/settings/model')
     await userEvent.keyboard('{Escape}')
-    await userEvent.click(await screen.findByRole('button', { name: 'Connectors: 1 of 1 on' }))
+    const connectors = await screen.findByRole('button', { name: 'Connectors: 1 of 1 on' })
+    expect(connectors.textContent).toBe('1')
+    await userEvent.click(connectors)
     expect((await screen.findByRole('menuitemcheckbox', { name: 'GitHub' })).getAttribute('aria-checked')).toBe('true')
     expect(screen.queryByRole('menuitemcheckbox', { name: 'Slack' })).toBeNull()
     expect(screen.getByRole('menuitem', { name: 'Manage connectors' }).getAttribute('href')).toBe('/settings/connections')
   })
 
-  it('shows how much pi remembers, starts a "remember:" message and links to the memories', async () => {
-    api(
-      { enabled: true, template: 'chat', app: { name: 'pi-chat', phase: 'Running' } },
-      {
-        'GET /api/memories': {
-          body: [
-            { id: 'm1', text: 'Prefers Polars', createdAt: '2026-11-27T09:00:00Z', updatedAt: '2026-11-27T09:00:00Z' },
-            { id: 'm2', text: 'Works in Go', createdAt: '2026-11-20T09:00:00Z', updatedAt: '2026-11-20T09:00:00Z' },
-          ],
-        },
-      },
-    )
+  it('has no memory menu in the composer, with memory on', async () => {
+    const calls = api({ enabled: true, template: 'chat', app: { name: 'pi-chat', phase: 'Running' } }, { 'GET /api/memories': { body: [] } }, { ...agent, model: 'claude-sonnet-5' })
     renderApp('/chat')
-    await userEvent.click(await screen.findByRole('button', { name: 'Memory: 2 remembered' }))
-    expect(await screen.findByText('The chat remembers 2 things about you')).toBeTruthy()
-    expect(screen.getByRole('menuitem', { name: 'Manage memories' }).getAttribute('href')).toBe('/knowledge/memories')
-    await userEvent.click(screen.getByRole('menuitem', { name: 'Remember something' }))
-    const box = screen.getByRole('textbox', { name: 'Message the chat' }) as HTMLTextAreaElement
-    await waitFor(() => expect(box.value).toBe('remember: '))
-    await waitFor(() => expect(document.activeElement).toBe(box))
-  })
-
-  it('has no memory chip when memory is off, or when pi runs on the person\'s own key', async () => {
-    const off = { 'GET /api/memories': { status: 404, body: { title: 'Memory is off on this platform.', status: 404 } } }
-    api({ enabled: true, template: 'chat', app: { name: 'pi-chat', phase: 'Running' } }, off, { ...agent, model: 'claude-sonnet-5' })
-    const first = renderApp('/chat')
-    await screen.findByRole('button', { name: 'Model: claude-sonnet-5' })
-    expect(screen.queryByRole('button', { name: /^Memory:/ })).toBeNull()
-    first.unmount()
-
-    api({ enabled: true, template: 'chat', app: { name: 'pi-chat', phase: 'Running' } }, { 'GET /api/memories': { body: [] } }, { ...agent, mode: 'own', model: 'gpt-5' })
-    renderApp('/chat')
-    await screen.findByRole('button', { name: 'Model: gpt-5' })
-    expect(screen.queryByRole('button', { name: /^Memory:/ })).toBeNull()
+    await screen.findByRole('button', { name: 'Model: Sonnet 5' })
+    await waitFor(() => expect(calls.calls.some((c) => c.path === '/api/memories')).toBe(true))
+    expect(screen.queryByRole('button', { name: /^Memory/ })).toBeNull()
   })
 
   it('fills the composer from ?prompt= without sending it, and drops it from the address', async () => {
@@ -1597,15 +1571,15 @@ describe('picking the model', () => {
     await (await log()).findByText('Small plates.')
     await userEvent.type(await composer(), 'One{Enter}')
     expect(await (await log()).findByText('Reply 1.')).toBeTruthy()
-    const chip = await screen.findByRole('button', { name: 'Model: admin/default' })
+    const chip = await screen.findByRole('button', { name: 'Model: default' })
     // The provider's mark comes before the model, on the chip and on each choice.
     expect(chip.querySelector('.logo')).not.toBeNull()
     await userEvent.click(chip)
-    expect((await screen.findByRole('menuitemradio', { name: 'admin/default' })).getAttribute('aria-checked')).toBe('true')
+    expect((await screen.findByRole('menuitemradio', { name: 'default' })).getAttribute('aria-checked')).toBe('true')
     for (const choice of screen.getAllByRole('menuitemradio')) expect(choice.querySelector('.logo')).not.toBeNull()
     expect(screen.queryByRole('menuitem', { name: 'Change the model in Settings' })).toBeNull()
-    await userEvent.click(screen.getByRole('menuitemradio', { name: 'fast/model' }))
-    expect(await screen.findByRole('button', { name: 'Model: fast/model' })).toBeTruthy()
+    await userEvent.click(screen.getByRole('menuitemradio', { name: 'model' }))
+    expect(await screen.findByRole('button', { name: 'Model: model' })).toBeTruthy()
     await userEvent.type(await composer(), 'Two{Enter}')
     expect(await (await log()).findByText('Reply 2.')).toBeTruthy()
     expect(sent).toEqual([
@@ -1614,11 +1588,20 @@ describe('picking the model', () => {
     ])
   })
 
+  it('lists the models by display name, under who makes them', async () => {
+    api(running, {}, { ...agent, model: 'anthropic/claude-sonnet-5.5', models: ['anthropic/claude-sonnet-5.5', 'openai/gpt-6.1-sol', 'anthropic/claude-opus-5.5'] })
+    renderApp('/chat')
+    await userEvent.click(await screen.findByRole('button', { name: 'Model: Sonnet 5.5' }))
+    const names = (group: HTMLElement) => within(group).getAllByRole('menuitemradio').map((o) => o.textContent)
+    expect(names(await screen.findByRole('group', { name: 'Anthropic' }))).toEqual(['Sonnet 5.5', 'Opus 5.5'])
+    expect(names(screen.getByRole('group', { name: 'OpenAI' }))).toEqual(['GPT-6.1 Sol'])
+  })
+
   it('goes back to the default when the pick is no longer allowed, and sends no model when there is one to use', async () => {
     pickChatModel('gone/model')
     api(running, {}, two)
     renderApp('/chat')
-    expect(await screen.findByRole('button', { name: 'Model: admin/default' })).toBeTruthy()
+    expect(await screen.findByRole('button', { name: 'Model: default' })).toBeTruthy()
     cleanup()
 
     pickChatModel('fast/model')
@@ -1629,7 +1612,7 @@ describe('picking the model', () => {
     )
     renderApp(`/chat/${CONV}`)
     await (await log()).findByText('Small plates.')
-    await userEvent.click(await screen.findByRole('button', { name: 'Model: admin/default' }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Model: default' }))
     expect(await screen.findByRole('menuitem', { name: 'Change the model in Settings' })).toBeTruthy()
     expect(screen.queryByRole('menuitemradio')).toBeNull()
     await userEvent.keyboard('{Escape}')
@@ -2001,7 +1984,7 @@ describe('Slash commands in the composer', () => {
     await userEvent.keyboard('{Enter}')
     expect(await screen.findByText('openai/gpt-5 answers from your next message.')).toBeTruthy()
     expect(box.value).toBe('')
-    expect(screen.getByRole('button', { name: 'Model: openai/gpt-5' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Model: GPT-5' })).toBeTruthy()
   })
 
   it('saves a memory with /remember, as a "remember:" message', async () => {

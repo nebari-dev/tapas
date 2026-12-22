@@ -757,14 +757,12 @@ p.sub.con-setup{margin:0 0 16px}
 .composer-chip.quiet{flex-shrink:1;min-width:0}
 .composer-chip-text{min-width:0;overflow:hidden;text-overflow:ellipsis}
 .composer-chip svg{flex-shrink:0}
-/* On a phone the chips keep only their icon and count, and the model drops its provider; the full names stay in the aria-labels. */
+/* On a phone the connectors chip keeps only its icon and count. */
 @media (max-width:600px){
   .chat-dock{padding-inline:12px}
   .chat-composer [data-align=block-end].composer-bar{padding-inline:10px}
   .composer-chip:not(.quiet)>svg:last-child{display:none}
   .composer-chip.quiet{padding-inline:4px}
-  .composer-chip-provider{display:none}
-  .composer-chip-label{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
 }
 .composer-chip[data-popup-open]{background:var(--surface-2);box-shadow:inset 0 0 0 1px var(--border-strong)}
 .composer-send{width:32px;height:32px;border-radius:var(--radius-full)}
@@ -807,8 +805,12 @@ form[aria-label="Chat models"]{display:grid;gap:16px}
 .composer-add{min-width:max-content}
 .composer-add [role=menuitem]{white-space:nowrap}
 /* As wide as the longest model name, on one line, and no wider than the window. */
-.composer-models{min-width:max(220px,var(--anchor-width));width:max-content;max-width:calc(100vw - 16px)}
-.composer-models [role^=menuitem]{white-space:nowrap}
+.composer-models{padding:6px;min-width:max(220px,var(--anchor-width));width:max-content;max-width:calc(100vw - 16px)}
+.composer-models [role^=menuitem]{white-space:nowrap;gap:8px;padding:6px 8px;font-size:var(--fs-sm);line-height:22px;color:var(--text)}
+.composer-models [role=menuitemradio]{padding-right:32px}
+.composer-models [data-slot=dropdown-menu-radio-item-indicator]{top:0;bottom:0;right:8px}
+.composer-models [data-slot=dropdown-menu-radio-item-indicator]>span{display:flex}
+.composer-models .composer-models-provider{padding:8px 8px 4px;font-size:var(--fs-3xs);font-weight:600;line-height:16px;letter-spacing:.06em;text-transform:uppercase}
 /* Dark, the composer's menus take the design's menu colors (Figma "Menu · Dark"): a neutral surface a step above the navy page. */
 @media (prefers-color-scheme:dark){
   :root:not([data-theme="light"]) .composer-menu{background:#262931;color:#ebedf2;--text:#ebedf2;--tw-ring-color:#2d3038}
