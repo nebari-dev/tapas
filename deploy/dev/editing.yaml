@@ -1,0 +1,11 @@
+# Applied on top of the dev release by the editing e2e test
+# (test/e2e/editing_test.go), which sets config.urls.appsDomain to the dev
+# apps host and puts path mode back afterwards. Editing together needs every
+# app on an address of its own: on a shared origin an app others can edit
+# could act as whoever opens it.
+config:
+  urls:
+    mode: subdomain
+source:
+  collaboration:
+    enabled: true

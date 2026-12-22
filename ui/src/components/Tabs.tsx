@@ -72,14 +72,19 @@ export function TabPanel({ base, id, children }: { base: string; id: string; chi
   )
 }
 
-/** WAI-ARIA tabs that keep their own selection, with the panel right under the row. */
-export function Tabs({ label, tabs }: { label: string; tabs: TabItem[] }) {
-  const [selected, setSelected] = useState(tabs[0]?.id)
+/**
+ * WAI-ARIA tabs with the panel right under the row. They keep their own
+ * selection, unless selected and onSelect hand it to the page (to keep it in
+ * the address, so a link can open a tab).
+ */
+export function Tabs({ label, tabs, selected: given, onSelect }: { label: string; tabs: TabItem[]; selected?: string; onSelect?: (id: string) => void }) {
+  const [own, setOwn] = useState(tabs[0]?.id)
+  const selected = given ?? own
   const base = useId()
   const current = tabs.find((t) => t.id === selected) ?? tabs[0]
   return (
     <div className="tabs">
-      <TabList label={label} tabs={tabs} selected={current.id} onSelect={setSelected} base={base} />
+      <TabList label={label} tabs={tabs} selected={current.id} onSelect={onSelect ?? setOwn} base={base} />
       <TabPanel key={current.id} base={base} id={current.id}>
         {current.panel}
       </TabPanel>

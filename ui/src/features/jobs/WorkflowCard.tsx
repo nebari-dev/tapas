@@ -43,7 +43,7 @@ export function jobSchedule({ schedule: s }: Pick<JobView, 'schedule'>): string 
 function JobStatus({ job, waiting }: { job: JobView; waiting: boolean }) {
   if (waiting) {
     return (
-      <Link className="wf-chip warn" to="/approvals">
+      <Link className="wf-chip warn" to="/activity">
         <ShieldCheck size={12} aria-hidden="true" />
         Waiting for you
       </Link>

@@ -44,7 +44,7 @@ function api(body: object) {
 describe('Storage settings', () => {
   it('is one line and nothing else when nothing needs attention', async () => {
     api({ summary, rows: facts })
-    renderApp('/settings/storage')
+    renderApp('/admin/storage')
     expect(await screen.findByText(summary)).toBeTruthy()
     expect(screen.queryByText('Title of home')).toBeNull()
     expect(document.querySelector('.banner, .card')).toBeNull()
@@ -53,7 +53,7 @@ describe('Storage settings', () => {
 
   it('shows a card only for what needs an admin, with technical names folded under Details', async () => {
     api({ summary: 'Files are on shared storage.', rows: [failed, ...facts] })
-    renderApp('/settings/storage')
+    renderApp('/admin/storage')
     const card = (await screen.findByText('The shared storage test failed')).closest('.banner') as HTMLElement
     expect(within(card).getByText('Fix the cause on the cluster, then run the test again.')).toBeTruthy()
     expect(screen.queryByText('Title of home')).toBeNull()
@@ -66,23 +66,27 @@ describe('Storage settings', () => {
 
   it('offers no way to change storage', async () => {
     api({ summary, rows: [failed] })
-    renderApp('/settings/storage')
+    renderApp('/admin/storage')
     await screen.findByText('The shared storage test failed')
     expect(screen.queryByRole('button', { name: /Verify|Schedule/ })).toBeNull()
     expect(document.querySelector('input')).toBeNull()
   })
 
-  it('is a section of Settings, and the old address leads there', async () => {
+  it('is a tab of Admin, and the old addresses lead there', async () => {
     api({ summary, rows: facts })
-    renderApp('/admin/storage')
+    const first = renderApp('/settings/data')
     expect(await screen.findByText(summary)).toBeTruthy()
-    expect(screen.getByRole('heading', { level: 1, name: 'Settings' })).toBeTruthy()
-    expect(screen.getByRole('link', { name: 'Data' }).getAttribute('aria-current')).toBe('page')
+    expect(screen.getByRole('heading', { level: 1, name: 'Admin' })).toBeTruthy()
+    expect(screen.getByRole('link', { name: 'Storage' }).getAttribute('aria-current')).toBe('page')
+    first.unmount()
+    renderApp('/settings/storage')
+    expect(await screen.findByText(summary)).toBeTruthy()
   })
 
-  it('says it is not here for someone who is not an admin', async () => {
-    mockApi({ 'GET /api/me': { body: me }, 'GET /api/admin/storage': { status: 404, body: { title: 'Not found', status: 404 } } })
-    renderApp('/settings/storage')
-    expect(await screen.findByText('Not found')).toBeTruthy()
+  it('is for platform admins only, and asks the server nothing for anyone else', async () => {
+    const m = mockApi({ 'GET /api/me': { body: me } })
+    renderApp('/admin/storage')
+    expect(await screen.findByText('This area is for platform admins.')).toBeTruthy()
+    expect(m.count('GET', '/api/admin/storage')).toBe(0)
   })
 })

@@ -112,6 +112,11 @@ func TestCodingAgentsHoldNoCredentials(t *testing.T) {
 			if e := envNamed(app, envAPISocket); e == nil || e.Value != agentHelperSocket {
 				t.Fatalf("app %s = %+v", envAPISocket, e)
 			}
+			// git reaches the code of apps the person edits through the
+			// helper, which adds the token.
+			if e := envNamed(app, envCodeURL); e == nil || e.Value != "http://"+agentHelperAddr+"/api/code" {
+				t.Fatalf("app %s = %+v", envCodeURL, e)
+			}
 			if m := mountAtPath(app, agentHelperDir); m == nil || !m.ReadOnly {
 				t.Fatalf("app mount of %s: %+v", agentHelperDir, m)
 			}

@@ -69,7 +69,6 @@ export function SizeSetting({ now, note, save, canChange, picked, setPicked, rev
               )}
               <div className="row">
                 <Button
-                  size="sm"
                   variant="primary"
                   disabled={save.isPending || !changed || !choiceReady(allowance, choice)}
                   onClick={() => save.mutate(choice, { onSuccess: () => setPicked(null) })}
@@ -78,7 +77,6 @@ export function SizeSetting({ now, note, save, canChange, picked, setPicked, rev
                 </Button>
                 {changed && (
                   <Button
-                    size="sm"
                     onClick={() => {
                       save.reset()
                       setPicked(null)
