@@ -1686,8 +1686,11 @@ body:has(.home){--bg-wash:var(--home-wash)}
 .q-said{margin-top:4px;padding:8px 12px;border-radius:var(--radius-md);background:var(--surface-2)}
 .q-thread{display:grid;gap:0}
 .q-item{display:grid;gap:4px;padding:12px 0}
+.q-item:first-child{padding-top:0}
+.q-item:last-child{padding-bottom:0}
 .q-item+.q-item{border-top:1px solid var(--border)}
 .q-state{display:grid;gap:12px;margin:0}
-.q-state dd{margin:4px 0 0}
+.q-state dt{display:flex;flex-wrap:wrap;gap:8px;align-items:baseline}
+.q-state dd{margin:4px 0 0;text-align:left}
 .q-state pre{margin:0;padding:8px 12px;border-radius:var(--radius-md);background:var(--surface-2);max-height:240px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere}
 @media (max-width:640px){.q-line{grid-template-columns:auto minmax(0,1fr)}.q-line .q-actions{grid-column:1/-1}}

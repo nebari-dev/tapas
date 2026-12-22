@@ -23,7 +23,7 @@ export function JobState({ job }: { job: JobDetail }) {
       {state.isError && <span className="errmsg">{problemText(state.error)}</span>}
       {state.isSuccess && items.length === 0 && <p className="tight muted">Nothing yet. Its runs keep values here with state_set, and they go when you delete the workflow.</p>}
       {items.length > 0 && (
-        <dl className="kv q-state">
+        <dl className="q-state">
           {items.map((e) => (
             <div key={e.key}>
               <dt>
