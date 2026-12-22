@@ -141,8 +141,8 @@ type FramesCfg struct {
 // says.
 type AuditCfg struct {
 	Page struct {
-		// Enabled serves GET /api/audit/events; GET /api/info then says
-		// audit is on.
+		// Enabled serves GET /api/audit/events and /api/audit/access;
+		// GET /api/info then says audit is on.
 		Enabled bool `json:"enabled"`
 	} `json:"page"`
 	// Export sends Tapas's audit events to the audit pipeline.

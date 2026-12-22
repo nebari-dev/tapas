@@ -30,8 +30,15 @@ const (
 	appPrefix    = "app:"
 )
 
+// rowNames is what the items of Tapas's own rows ask of Names: a row has a
+// person's name, and lacks their subject.
+type rowNames interface {
+	Subject(ctx context.Context, person string) (subject string, ok bool)
+	Object(ctx context.Context, kind, id string) (name string, ok bool)
+}
+
 // itemsOf is rows as the API shows them.
-func itemsOf(ctx context.Context, names Names, rows []store.AuditEvent) []AuditLogEvent {
+func itemsOf(ctx context.Context, names rowNames, rows []store.AuditEvent) []AuditLogEvent {
 	l := lookups{names: names, subjects: map[string]string{}, objects: map[[2]string]string{}}
 	items := make([]AuditLogEvent, len(rows))
 	for i, e := range rows {
@@ -92,7 +99,7 @@ func viaOf(via string) AuditVia {
 // lookups asks Names once for each person and object of a page, also when
 // the answer is that there is none.
 type lookups struct {
-	names    Names
+	names    rowNames
 	subjects map[string]string
 	objects  map[[2]string]string // by kind and id
 }

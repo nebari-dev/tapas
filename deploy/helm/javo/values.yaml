@@ -610,7 +610,8 @@ config:
     allowOneHost: false
   # The audit page: lets platform admins read who did what in Tapas, filter
   # it, and page back to the oldest event (GET /api/audit/events). Other
-  # people get a refusal. Off, that address answers that the page is off.
+  # people get a refusal, unless read.url below is set and the audit route
+  # admits them. Off, that address answers that the page is off.
   # Tapas records its audit events either way, so turning this on shows the
   # earlier ones too, and turning it off again loses nothing.
   audit:
@@ -628,8 +629,9 @@ config:
     export:
       enabled: false
       url: ""
-    # Audit read: where the platform's audit log is read, as the signed-in
-    # person and with their own token. Nothing reads through it yet. url is
+    # Audit read: where every application's audit events are read, as the
+    # signed-in person and with their own token, so the audit route decides
+    # who may read them. It needs page.enabled above. url is
     # the audit route's address, without /loki/api/v1/query_range, which
     # Tapas adds; empty, Tapas reads only its own events.
     # With a url it must be http or https with a host and no user, password,

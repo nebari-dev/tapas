@@ -507,6 +507,11 @@ const (
 	MsgAuditQueryInvalid  MessageCode = "AuditQueryInvalid"
 	MsgAuditRangeInvalid  MessageCode = "AuditRangeInvalid"
 	MsgAuditCursorInvalid MessageCode = "AuditCursorInvalid"
+	// Why every application's events could not be read.
+	MsgAuditSignInAgain         MessageCode = "AuditSignInAgain"
+	MsgAuditPlatformSessionOnly MessageCode = "AuditPlatformSessionOnly"
+	MsgAuditRouteTimeout        MessageCode = "AuditRouteTimeout"
+	MsgAuditRouteFailed         MessageCode = "AuditRouteFailed"
 	// Why the broker refused a job's connector call, kept as the run's
 	// refusal (job_run_refusals). Each takes the tool first.
 	MsgJobCallNotListed              MessageCode = "JobCallNotListed"
@@ -1066,6 +1071,10 @@ var messages = map[MessageCode]string{
 	MsgAuditQueryInvalid:            "The filters could not be read: one is given twice or without a value, or the address has a character that is not encoded correctly.",
 	MsgAuditRangeInvalid:            "Give from and to as RFC 3339 times, with from no later than to.",
 	MsgAuditCursorInvalid:           "This place in the list of audit events could not be read. Start again from the newest events.",
+	MsgAuditSignInAgain:             "Tapas needs you to sign in again before it can read the audit log for you. Sign out, sign in, and open Admin > Audit again.",
+	MsgAuditPlatformSessionOnly:     "An API token cannot read every application's audit events. Open Admin > Audit in the browser, or leave scope out to read Tapas's own events with an admin token.",
+	MsgAuditRouteTimeout:            "The audit log did not answer in time. Try again, or choose a shorter time range.",
+	MsgAuditRouteFailed:             "The audit log cannot be read right now. Try again in a few minutes. If it keeps failing, tell the person who runs this platform.",
 
 	MsgJobCallNotListed:               "The call to %s was not made: it is not on the list of calls approved for this job.",
 	MsgJobCallGrantJobChanged:         "The call to %s was not made: what the job runs or its schedule changed after its calls were approved. Approve a new plan for the job to make its calls again.",
