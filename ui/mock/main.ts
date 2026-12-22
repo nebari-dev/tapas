@@ -47,6 +47,8 @@ import {
   weeklyView,
   ws,
 } from '../src/test/fixtures'
+import * as wf from '../src/features/workflows/fixtures'
+import * as morning from '../src/features/jobs/runFixtures'
 
 // Today's meetings, relative to the clock, as the calendar route serves them:
 // one over, two that clash at the next hour, a maybe, a declined one and an
@@ -64,11 +66,29 @@ function todayMeetings() {
   })
   return [
     { ...meet('holiday', 'Team offsite week', 0, 0), allDay: true, start: day, end: day },
-    meet('standup', 'Standup', now - 1, now - 1, { attendees: ['Bob Ruiz', 'Carol Diaz', 'Dev Patel'], attendeeCount: 3 }),
+    meet('standup', 'Standup', now - 1, now - 1, {
+      attendees: ['Bob Ruiz', 'Carol Diaz', 'Dev Patel'],
+      attendeeCount: 3,
+      transcript: { fileId: 'transcript-standup', title: 'Standup - Transcript', link: 'https://docs.google.com/document/d/transcript-standup' },
+    }),
     meet('roadmap', 'Roadmap sync', now + 1, now + 2, { attendees: ['Bob Ruiz', 'Carol Diaz'], attendeeCount: 6, location: 'Room 4 / meet.google.com/abc-defg-hij' }),
     meet('halcyon', 'Halcyon rate review', now + 1, now + 2, { rsvp: 'maybe', attendees: ['Halcyon finance'], attendeeCount: 1 }),
     meet('lunch', 'Lunch & learn', now + 3, now + 4, { rsvp: 'declined', location: 'Cafeteria' }),
   ].map((e) => (e.id === 'standup' ? { ...e, end: at(now - 1, 15) } : e))
+}
+
+// Meetings on another day of the week, from its midnight, so a day picked on Home has rows.
+function otherDayMeetings(day: Date) {
+  const at = (h: number) => new Date(day.getFullYear(), day.getMonth(), day.getDate(), h).toISOString()
+  const n = day.getDate()
+  const meet = (id: string, title: string, h: number, over: object = {}) => ({
+    id: `${id}-${n}`, title, start: at(h), end: at(h + 1), allDay: false, rsvp: 'going', link: `https://calendar.google.com/calendar/event?eid=${id}`, attendees: [], attendeeCount: 0, ...over,
+  })
+  return [
+    meet('standup', 'Standup', 9, { attendees: ['Bob Ruiz', 'Carol Diaz', 'Dev Patel'], attendeeCount: 3 }),
+    ...(n % 2 ? [meet('design', 'Design review', 11, { attendees: ['Carol Diaz'], attendeeCount: 4 })] : [meet('one-on-one', '1:1 with Bob', 13, { attendees: ['Bob Ruiz'], attendeeCount: 1 })]),
+    meet('planning', 'Sprint planning', 15, { rsvp: 'maybe', attendeeCount: 8 }),
+  ]
 }
 
 // Workflows that run today, relative to the clock, so Home's "Today" has rows.
@@ -257,7 +277,7 @@ const facts = [
   row('home', false, 'AdminHomeShared', 'info', 'Files are on shared storage', 'Every machine can reach every home folder, so apps can run anywhere.', 'Nothing to do.', 'StorageClass filestore, one ReadWriteMany drive with a folder per person (storage.home.mode shared).'),
   row('snapshots', false, 'AdminNoSnapshots', 'info', 'Backups copy files one by one', 'This storage cannot take instant copies, so backups of home folders are slower.', 'To change this, add snapshot support to the cluster.', 'No VolumeSnapshotClass was found.'),
 ]
-// The admin's AI settings (Settings > AI), kept while the page is open.
+// The admin's AI settings (Admin > Models), kept while the page is open.
 const aiSettingsFromConfig: Record<string, unknown> & { keyStored: boolean; keyLast4: string } = {
   enabled: true,
   overridden: false,
@@ -269,11 +289,11 @@ const aiSettingsFromConfig: Record<string, unknown> & { keyStored: boolean; keyL
   keyFrom: 'config',
   config: { provider: 'anthropic', baseURL: '', model: 'claude-opus-5-5', key: true },
 }
-// ?identity=person is person mode: model calls are made as each person, Settings > AI offers the model alone and Limits shows.
+// ?identity=person is person mode: model calls are made as each person, Admin > Models offers the model alone and Limits shows.
 const personMode = params.get('identity') === 'person'
 if (personMode) Object.assign(aiSettingsFromConfig, { identity: 'person', provider: 'openai', model: 'gpt-4o', keyFrom: 'none', config: { provider: 'openai', baseURL: '', model: 'gpt-4o', key: false } })
 let aiSettings = { ...aiSettingsFromConfig }
-// The pack's spending limits (Settings > Limits), kept while the page is open. ?limits=none has none set;
+// The pack's spending limits (Admin > Limits), kept while the page is open. ?limits=none has none set;
 // ?limits=denied is an admin the pack refuses. ?limit=over is a person over theirs: a chat reply fails and chat says why.
 const limitSet: { default: { limit: string | null } | null; groups: { group: string; limit: string | null }[]; people: { subject: string; username?: string; limit: string | null }[] } =
   params.get('limits') === 'none'
@@ -414,13 +434,13 @@ const apps = [
   repoApp('site', { displayName: 'Docs site' }),
   repoApp('private-docs', {
     displayName: 'Private docs',
-    source: { url: 'https://github.com/example-org/private-docs', ref: '', path: 'web', commit: 'a1b2c3d4e5f60718293a4b5c6d7e8f9012345678', hasToken: true, tokenSecret: 'GH_DOCS_TOKEN', webURL: 'https://github.com/example-org/private-docs/commit/a1b2c3d4e5f60718293a4b5c6d7e8f9012345678', previewsAvailable: true, webhookConfigured: true },
+    source: { managed: false, url: 'https://github.com/example-org/private-docs', ref: '', path: 'web', commit: 'a1b2c3d4e5f60718293a4b5c6d7e8f9012345678', hasToken: true, tokenSecret: 'GH_DOCS_TOKEN', webURL: 'https://github.com/example-org/private-docs/commit/a1b2c3d4e5f60718293a4b5c6d7e8f9012345678', previewsAvailable: true, webhookConfigured: true },
   }),
   repoApp('broken-docs', {
     displayName: 'Broken docs',
     phase: 'Failed',
     steps: stepsAt(3, 'RefNotFound', ['fatal: Remote branch release not found in upstream origin']),
-    source: { url: 'https://github.com/example-org/broken-docs', ref: 'release', path: '', commit: '', hasToken: false, tokenSecret: '', webURL: '', previewsAvailable: true, webhookConfigured: false },
+    source: { managed: false, url: 'https://github.com/example-org/broken-docs', ref: 'release', path: '', commit: '', hasToken: false, tokenSecret: '', webURL: '', previewsAvailable: true, webhookConfigured: false },
   }),
   ws('orders-node', 'Orders back-end', 'Running', allReady(), {
     template: 'backend-node',
@@ -428,7 +448,7 @@ const apps = [
     file: '',
     command: 'node server.js',
     redeployable: true,
-    source: { url: 'https://git.example.org/example-org/orders', ref: 'main', path: '', commit: '9f8e7d6c5b4a39281706f5e4d3c2b1a098765432', hasToken: true, tokenSecret: '', webURL: '', previewsAvailable: false, webhookConfigured: false },
+    source: { managed: false, url: 'https://git.example.org/example-org/orders', ref: 'main', path: '', commit: '9f8e7d6c5b4a39281706f5e4d3c2b1a098765432', hasToken: true, tokenSecret: '', webURL: '', previewsAvailable: false, webhookConfigured: false },
   }),
   ws('page', 'Landing page', 'Running', allReady(), { template: 'static-site', kind: 'static', file: 'pages/index.html', redeployable: true }),
   // A static site whose npm build failed: the Build step carries the build's log.
@@ -439,7 +459,7 @@ const apps = [
     file: '',
     phase: 'Failed',
     steps: stepsAt(3, 'BuildFailed', NPM_ERRORS, SITE_TYPES),
-    source: { url: 'https://github.com/example-org/team-blog', ref: '', path: '', commit: '', hasToken: false, tokenSecret: '', webURL: '', previewsAvailable: true, webhookConfigured: false },
+    source: { managed: false, url: 'https://github.com/example-org/team-blog', ref: '', path: '', commit: '', hasToken: false, tokenSecret: '', webURL: '', previewsAvailable: true, webhookConfigured: false },
   }),
   ws('root-web', 'Root image', 'Failed', stepsAt(3, 'ImageRunsAsRoot', [
     'container app waiting: CreateContainerConfigError: container has runAsNonRoot and image will run as root (pod: "alice-root-web_javo-apps(5f1c)", container: app)',
@@ -691,6 +711,9 @@ const papermillDone = [
 // ?files=starting|busy|stale shows the picker's waiting, failure and updating states.
 const filesMode = new URLSearchParams(window.location.search).get('files')
 // ?empty=1 shows a user with no apps.
+// ?embed=1: every app has an address of its own, and the web UI may frame it (HomeView.embedApps).
+const embedApps = new URLSearchParams(window.location.search).get('embed') === '1'
+if (embedApps) for (const a of apps) if (a.url) a.url = `/sample-app.html?app=${encodeURIComponent(a.displayName || a.name)}`
 const listed = new URLSearchParams(window.location.search).get('empty') === '1' ? [] : apps
 
 // alice's API tokens; ?tokens=none shows the empty list, ?docs=0 hides the API docs link.
@@ -735,7 +758,7 @@ const secrets: { name: string; note: string; createdAt: string; updatedAt: strin
 // The weekly report's runs get the warehouse password; changing its secrets changes this copy.
 const weekly = { ...weeklyDetail, env: [{ name: 'PGPASSWORD', secret: 'WAREHOUSE_PASSWORD' }, { name: 'REGION', value: 'emea' }] }
 const hex = (n: number) => Array.from(crypto.getRandomValues(new Uint8Array(n)), (b) => b.toString(16).padStart(2, '0')).join('')
-// Connector policy (Settings, Connectors): the example rules of deploy/policy/examples as the gateway describes them, with
+// Connector policy (Admin, Policies): the example rules of deploy/policy/examples as the gateway describes them, with
 // one more check on Greenhouse that has no words, to show a check only its Rego says.
 // ?policies=broken answers as if a newer version of the files did not load.
 const exampleRule = (id: string, effect: 'deny' | 'require_approval', title: string, description: string, connector: string, tools: string[], conditions: { kind?: 'connector' | 'tool' | 'group' | 'approval'; negated?: boolean; values?: string[]; text?: string; rego?: string }[], body: string) => {
@@ -831,7 +854,7 @@ function tryPolicy(b: { connector: string; tool: string; groups?: string[]; appr
   }
 }
 
-// Connectors (Settings, Connectors). ?connectors=off answers as a platform with connectors.enabled false.
+// Connectors (Admin, Connectors). ?connectors=off answers as a platform with connectors.enabled false.
 const connectorsOff = params.get('connectors') === 'off'
 // Each connector's redirect address is this followed by its slug.
 const connectorRedirect = `${window.location.origin}/settings/connections/callback/`
@@ -850,6 +873,34 @@ const memories = [
   { id: 'mem-7', text: 'Writes commit messages as conventional commits', createdAt: '2026-11-20T09:00:00Z', updatedAt: '2026-11-20T09:00:00Z' },
   { id: 'mem-8', text: 'Works in the US Eastern time zone', createdAt: '2026-11-18T09:00:00Z', updatedAt: '2026-11-18T09:00:00Z' },
   { id: 'mem-9', text: 'Reviews happen on Thursdays, so finish drafts by Wednesday', createdAt: '2026-11-15T09:00:00Z', updatedAt: '2026-11-15T09:00:00Z' },
+]
+
+/** The organization's Frames the signed-in person may read, as list_frames and get_frame answer. */
+const mockFrames = [
+  {
+    name: 'brand-voice',
+    version: '1.2.0',
+    parents: [] as { ref: string; name: string; version: string }[],
+    description: 'How we write: tone, words to use and avoid',
+    markdown: '# Brand voice\n\nWrite plainly. Short sentences, active voice.\n\n## Words\n\n- Say **app**, not *application*.\n- Say **workflow**, not *pipeline*.\n\n## Avoid\n\n- Jargon a customer would not use.\n- Exclamation marks.',
+  },
+  {
+    name: 'forecasting-team',
+    version: '0.4.0',
+    description: 'Goals, owners and the models the forecasting team runs',
+    parents: [
+      { ref: 'acme/brand-voice', name: 'brand-voice', version: '1.2.0' },
+      { ref: 'acme/nebari-platform', name: 'nebari-platform', version: '0.3.1' },
+    ],
+    markdown: '# Forecasting team\n\n## Goals\n\nWeekly demand forecasts for every region, ready by Monday 9:00.\n\n## Rules\n\n1. Every model has an owner.\n2. A forecast that misses by more than 15% is reviewed on Thursday.',
+  },
+  {
+    name: 'nebari-platform',
+    version: '0.3.1',
+    description: 'Terms: app, job, template, workflow',
+    parents: [{ ref: 'nebari/glossary', name: 'glossary', version: '2.0.0' }],
+    markdown: '# Nebari platform\n\n| Term | Meaning |\n| --- | --- |\n| App | Something that runs and has an address |\n| Job | Work that runs on a schedule and stops |\n| Template | What an app or job is made from |',
+  },
 ]
 
 const connectors: MockConnector[] = [
@@ -1076,6 +1127,18 @@ const pendingPlans = [
     planned: { action: 'delete', target: 'research-lab', targetName: 'Research lab', destructive: true,
       summary: 'Delete Research lab. Its home folder is kept.', changes: [{ field: 'app', from: 'Research lab', to: 'deleted' }] },
   }),
+  // Pi, in the chat, asks to create a GitHub issue: a title, short values and a long Markdown body (openteams-ai/powershift#25).
+  plan({
+    id: 'a4', source: 'mcp:pi', requestedBy: { app: 'pi-chat', appName: 'Chat', appKind: 'chat' }, createdAt: minutesAgo(1),
+    planned: { action: 'connector-call', target: 'github__create_issue', targetName: 'GitHub', params: { arguments: '{}' }, destructive: false,
+      summary: 'GitHub: create_issue', changes: [
+        { field: 'owner', from: '', to: '"openteams-ai"' },
+        { field: 'repo', from: '', to: '"powershift"' },
+        { field: 'title', from: '', to: '"Add a copy button for the draft"' },
+        { field: 'body', from: '', to: JSON.stringify('## Problem\n\nThe draft a chat writes has **no copy button**, so people select the text by hand.\n\n## Proposed solution\n\n- A copy button on every draft\n- It says "Copied" for a moment\n\nSee `ui/src/features/chat` for where drafts render.') },
+        { field: 'labels', from: '', to: '["enhancement","ui"]' },
+      ] },
+  }),
   // Pi asks to create a job with the connector calls it may make. ?jobplans=off: the install has such plans off, so approving it is refused.
   { ...jobConnectorsPlan, createdAt: minutesAgo(1) },
 ]
@@ -1085,11 +1148,22 @@ const grantJobs: Record<string, Record<string, unknown>> = {
   'nightly-changed': { ...voidGrantJobDetail, name: 'nightly-changed', displayName: 'Nightly issue search' },
 }
 const decidedPlans = new Set<string>()
+// Approvals decided before the page opened, for Activity.
+const earlierDecided = [
+  plan({
+    id: 'd1', source: 'mcp:pi', requestedBy: { app: 'pi-agent', appName: 'Sales agent', appKind: 'pi' }, createdAt: minutesAgo(1620), state: 'applied', decidedAt: minutesAgo(1560),
+    planned: { action: 'restart', target: 'sales-app', targetName: 'Sales dashboard', summary: 'Restart Sales dashboard', destructive: false, changes: [{ field: 'state', from: 'Failed', to: 'Restarted' }] },
+  }),
+  plan({
+    id: 'd2', source: 'editor', requestedBy: { person: 'bob', personName: 'Bob Ruiz' }, createdAt: minutesAgo(4500), state: 'rejected', decidedAt: minutesAgo(4440),
+    planned: { action: 'delete', target: 'old-report', targetName: 'Old report', summary: 'Delete Old report', destructive: true, changes: [] },
+  }),
+]
 
 // The change pi asked for in the saved conversation: a Notion page, held for the person to approve in the chat.
 const chatPlan = () =>
   plan({
-    id: 'chat1', source: 'mcp:pi', requestedBy: { app: 'pi-chat', appName: 'pi chat', appKind: 'chat' }, createdAt: minutesAgo(1),
+    id: 'chat1', source: 'mcp:pi', requestedBy: { app: 'pi-chat', appName: 'Chat', appKind: 'chat' }, createdAt: minutesAgo(1),
     state: decidedPlans.has('chat1') ? 'applied' : 'pending',
     planned: { action: 'connector-call', target: 'notion__notion-create-pages', targetName: 'Notion', params: { arguments: '{"title":"Sales by month"}' }, destructive: false,
       summary: 'Notion: notion-create-pages', changes: [{ field: 'title', from: '', to: '"Sales by month"' }] },
@@ -1213,6 +1287,35 @@ const chatHistory = [
         output: { content: [{ type: 'text', text: 'Held for approval.' }] }, toolMetadata: { tapas: { kind: 'approval', planId: 'chat1' } },
       },
       { type: 'text', text: CHAT_MARKDOWN, state: 'done' },
+    ],
+    metadata: { model: CHAT_MODELS[0] },
+  },
+  // A reply that deployed an app: its answer ends with the link, which is drawn as a card with Open under the answer.
+  { id: 'u2', role: 'user', parts: [{ type: 'text', text: 'Deploy it as Plot explorer' }] },
+  {
+    id: 'a2',
+    role: 'assistant',
+    parts: [
+      { type: 'step-start' },
+      { type: 'dynamic-tool', toolName: 'bash', toolCallId: 'c5', state: 'output-available', input: { command: `javo-api POST /api/workspaces '{"displayName":"Plot explorer","template":"bokeh","file":"agents/plots/app.py"}'` }, output: { content: [{ type: 'text', text: '{"name":"plots","phase":"Pending"}' }] } },
+      { type: 'text', text: 'Plot explorer is running. It stops after 60 minutes without use and starts again when you open it.\n\n[Plot explorer](/u/alice/plots/)', state: 'done' },
+    ],
+    metadata: { model: CHAT_MODELS[0] },
+  },
+  // A workflow that calls a connector, proposed with Tapas's propose_plan: its card is in the chat, and the same plan waits on Activity.
+  { id: 'u3', role: 'user', parts: [{ type: 'text', text: 'Every morning at 6, sync my Fake records and post a summary' }] },
+  {
+    id: 'a3',
+    role: 'assistant',
+    parts: [
+      { type: 'step-start' },
+      {
+        type: 'dynamic-tool', toolName: 'mcp__tapas__propose_plan', toolCallId: 'c6', state: 'output-available',
+        input: { action: 'job-connectors', target: jobConnectorsPlan.planned.target, params: { job: '{"job":{"displayName":"nightly-sync"},"calls":["fake__echo","fake__post"]}' } },
+        output: { content: [{ type: 'text', text: JSON.stringify({ planId: jobConnectorsPlan.id, state: 'awaiting_approval' }) }] },
+        toolMetadata: { tapas: { kind: 'approval', planId: jobConnectorsPlan.id } },
+      },
+      { type: 'text', text: 'The workflow waits for your approval below. Once you approve it, it runs every morning at 6.', state: 'done' },
     ],
     metadata: { model: CHAT_MODELS[0] },
   },
@@ -1366,6 +1469,14 @@ window.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
       return new Response(`data: ${JSON.stringify({ type: 'start', messageId: `m${Date.now()}` })}\n\ndata: ${JSON.stringify({ type: 'error', errorText: '429 You have reached your spending limit for this month.' })}\n\n`, {
         headers: { 'Content-Type': 'text/event-stream' },
       })
+    // The provider's own limit: its JSON reaches the reply's error as it came.
+    if (params.get('limit') === 'provider') {
+      const url = `https://openrouter.ai/workspaces/acme/keys/${'0123456789abcdef'.repeat(4)}`
+      const body = { message: `Prompt tokens limit exceeded: 79393 > 72382. To increase, visit ${url} and adjust the key's monthly limit`, code: 402, metadata: { limit_source: 'openrouter_key_limit', manage_url: url } }
+      return new Response(`data: ${JSON.stringify({ type: 'start', messageId: `m${Date.now()}` })}\n\ndata: ${JSON.stringify({ type: 'error', errorText: `402: ${JSON.stringify(body)}` })}\n\n`, {
+        headers: { 'Content-Type': 'text/event-stream' },
+      })
+    }
     return chatReply(sent.model ?? CHAT_MODELS[0])
   }
   // Every app is shared with the people added, and a change is kept while the page is open.
@@ -1398,9 +1509,15 @@ window.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
   }
   if (key === 'POST /api/plans') return reply(201, plan())
   // Three changes wait for approval (?approvals=none: nothing waits); a decided one leaves the list.
+  // ?state=decided: what was decided here, then a few decided days ago, the newest decision first.
+  if (key === 'GET /api/plans' && url.searchParams.get('state') === 'decided') {
+    const now = new Date().toISOString()
+    const here = pendingPlans.filter((p) => decidedPlans.has(p.id)).map((p) => ({ ...p, state: 'applied', decidedAt: now }))
+    return reply(200, [...here, ...earlierDecided])
+  }
   if (key === 'GET /api/plans') return reply(200, aiParams.get('approvals') === 'none' ? [] : pendingPlans.filter((p) => !decidedPlans.has(p.id)))
   const pendingOne = pendingPlans.find((p) => url.pathname === `/api/plans/${p.id}`)
-  if (pendingOne && req.method === 'GET') return reply(200, pendingOne)
+  if (pendingOne && req.method === 'GET') return reply(200, decidedPlans.has(pendingOne.id) ? { ...pendingOne, state: 'applied' } : pendingOne)
   if (key === 'GET /api/plans/chat1') return reply(200, chatPlan())
   if (key === 'GET /api/plans/p1') return reply(200, plan({ source: 'mcp:claude-code', planned: { action: 'stop', target: 'plots', summary: 'Stop Plot explorer', destructive: false, changes: [{ field: 'state', from: 'Running', to: 'Stopped' }] } }))
   const decided = url.pathname.match(/^\/api\/plans\/([^/]+)\/(approve|reject)$/)
@@ -1542,6 +1659,26 @@ window.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
   }
   if (key === 'GET /api/sizes') return reply(200, { items: singleNodeSizes, custom: allowance })
   if (key === 'GET /api/idle-stop') return reply(200, idlePolicy)
+  // Home's layout, kept for the tab. ?embed=1 is a gateway that serves every app on an address of its own,
+  // so an app block frames its app; the running apps then answer from mock/public/sample-app.html.
+  if (url.pathname === '/api/home') {
+    const HOME_KEY = 'mock-home'
+    const stored = window.sessionStorage.getItem(HOME_KEY)
+    const view = (raw: string | null) => {
+      const kept = raw ? (JSON.parse(raw) as { rev: number; layout: unknown }) : undefined
+      return { custom: !!kept, rev: kept?.rev ?? 0, layout: kept?.layout, updatedAt: kept ? new Date().toISOString() : undefined, embedApps: embedApps }
+    }
+    if (req.method === 'GET') return aiParams.get('home') === 'down' ? reply(500, { title: 'The server failed.' }) : reply(200, view(stored))
+    if (req.method === 'DELETE') {
+      window.sessionStorage.removeItem(HOME_KEY)
+      return reply(204, null)
+    }
+    if (req.method === 'PUT') {
+      const next = JSON.stringify({ rev: (stored ? (JSON.parse(stored) as { rev: number }).rev : 0) + 1, layout: await req.json() })
+      window.sessionStorage.setItem(HOME_KEY, next)
+      return reply(200, view(next))
+    }
+  }
   if (key === 'GET /api/shared')
     return reply(200, {
       empty: 'Nothing has been shared with you yet.',
@@ -1576,6 +1713,29 @@ window.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
       if (i < 0) return reply(404, { status: 404, title: 'No such memory.' })
       memories.splice(i, 1)
       return reply(204, null)
+    }
+  }
+  // Frames is on in the mock unless ?frames=off; ?frames=signin has no token for the person, ?frames=none no Frames.
+  if (url.pathname.startsWith('/api/frames')) {
+    const frames = params.get('frames')
+    const name = decodeURIComponent(url.pathname.slice('/api/frames/'.length))
+    const state = frames === 'off' ? 'off' : frames === 'signin' ? 'not_connected' : 'ok'
+    const message =
+      state === 'off' ? 'Frames is not set up on this platform.' : state === 'not_connected' ? "Sign out of Tapas and sign in again to read your organization's Frames." : undefined
+    if (key === 'GET /api/frames') {
+      // ?parents=true reads what each inherits from, as the gateway does with one get_frame per Frame.
+      const withParents = url.searchParams.get('parents') === 'true'
+      const list =
+        state === 'ok' && frames !== 'none'
+          ? mockFrames.map(({ name, version, description, parents }) => ({ name, version, description, ...(withParents && parents.length ? { parents } : {}) }))
+          : []
+      return reply(200, { state, message, frames: list })
+    }
+    if (req.method === 'GET' && name) {
+      if (state !== 'ok') return reply(200, { state, message, name, markdown: '' })
+      const f = mockFrames.find((x) => x.name === name)
+      if (!f) return reply(404, { status: 404, title: `There is no Frame named ${name} that you can read.` })
+      return reply(200, { state, name, markdown: f.markdown })
     }
   }
   if (url.pathname.startsWith('/api/connectors')) {
@@ -1875,8 +2035,63 @@ window.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
     const empty = { events: [], incomplete: false, withheld: [], unasked: [] }
     if (cal === 'none') return reply(200, { ...empty, state: 'not_connected', connector: 'Google Calendar', connectUrl: `${url.origin}/settings/connections`, message: 'Connect Google Calendar to read it.' })
     if (cal === 'off') return reply(200, { ...empty, state: 'off', message: 'There is no calendar to read.' })
-    return reply(200, { ...empty, state: 'ok', connector: 'Google Calendar', events: todayMeetings() })
+    // Today has its own meetings; another day of the week has a few of its own, so picking it shows them.
+    const from = new Date(url.searchParams.get('from') ?? Date.now())
+    const events = from.toDateString() === new Date(new Date().setHours(0, 0, 0, 0)).toDateString() ? todayMeetings() : otherDayMeetings(from)
+    return reply(200, { ...empty, state: 'ok', connector: 'Google Calendar', events })
   }
+  // Another day's runs for Home: each of today's workflows ran at its hour on a day gone by (one failed on odd days) and runs then on a day to come.
+  if (key === 'GET /api/job-runs') {
+    const from = new Date(url.searchParams.get('from') ?? Date.now())
+    // Every day in the range: those gone by ran, the rest are still to run.
+    const to = new Date(url.searchParams.get('to') ?? from.getTime() + 86_400_000)
+    const today = new Date().setHours(0, 0, 0, 0)
+    const days: Date[] = []
+    for (let d = new Date(from.getFullYear(), from.getMonth(), from.getDate()); d < to; d = new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1)) days.push(d)
+    const items = todayJobs().map((j, i) => {
+      const at = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate(), 7 + 3 * i).toISOString()
+      const outcome = (d: Date) => (i === 1 && d.getDate() % 2 ? 'Failed' : 'Succeeded')
+      return {
+        job: j.name,
+        runs: days.filter((d) => d.getTime() < today).reverse().map((d) => ({ id: `${j.name}-${d.getMonth() + 1}-${d.getDate()}`, trigger: 'schedule', outcome: outcome(d), title: outcome(d) === 'Failed' ? 'The script exited with an error' : undefined, scheduledTime: at(d), startTime: at(d), finishTime: at(d), outputs: [] })),
+        scheduled: days.filter((d) => d.getTime() >= today).map(at),
+        moreScheduled: false,
+      }
+    })
+    return reply(200, { items })
+  }
+  // Shared workflows (nebari-dev/tapas#319); ?sharing=off answers as an install with sharing off.
+  if (url.pathname === '/api/workflows' || url.pathname.startsWith('/api/workflows/') || /^\/api\/jobs\/[^/]+\/(publish|publish-preview|workflow-version)$/.test(url.pathname)) {
+    if (aiParams.get('sharing') === 'off') return reply(404, { title: 'Sharing workflows is not turned on on this install.' })
+    if (key === 'GET /api/workflows') return reply(200, { items: [wf.workflow] })
+    if (key === 'GET /api/workflows/w-1') return reply(200, wf.mailer)
+    if (key === 'GET /api/workflows/w-1/versions/2') return reply(200, wf.mailerV2)
+    if (key === 'GET /api/workflows/w-1/versions/1') return reply(200, { ...wf.mailerV2, ...wf.versions[1] })
+    if (key === 'GET /api/workflows/w-1/versions/2/changes') return reply(200, wf.changes)
+    if (key === 'POST /api/workflows/w-1/install') return reply(201, { job: wf.installedJob })
+    if (key === 'DELETE /api/workflows/w-1') return reply(204, null)
+    // A command job's folder holds only its script: Tapas writes the workflow files from the job. ?folder= reads another; ?script=none finds no script.
+    if (key.endsWith('/publish-preview')) {
+      // ?preview=slow: a folder too big to read in time, as the server answers it after its limit.
+      if (aiParams.get('preview') === 'slow') {
+        await new Promise((r) => setTimeout(r, 4000))
+        return reply(422, { title: 'Reading the folder took longer than 20 seconds, so it was stopped. A folder with many files is slow to read: leave large folders out with .gitignore or [tool.nebi.bundle] exclude in pixi.toml, or choose a smaller folder.' })
+      }
+      const folder = url.searchParams.get('folder') ?? (aiParams.get('script') === 'none' ? '' : 'samples/chat/pr-summary')
+      if (!folder) return reply(422, { title: 'No script of this job was found in a folder of your home. Choose the folder to publish.' })
+      const made = (path: string, text?: string) => ({ path, size: text?.length ?? 9000, digest: `sha256:${path}`, generated: true, ...(text ? { text } : {}) })
+      return reply(200, { name: 'morning-pr-summary', description: "Sums up yesterday's pull requests.", tag: 'sha-0123456789ab', plan: 'plan-1', latest: 0, agentMade: true, jobVersion: 3, folder, script: 'samples/chat/pr-summary/run.py', left: [],
+        files: [{ path: 'README.md', size: 34, digest: 'sha256:1' }, made('SKILL.md', "---\ndescription: Sums up yesterday's pull requests.\nname: morning-pr-summary\n---\n"), { path: 'pixi.lock', size: 9000, digest: 'sha256:3' },
+          made('pixi.toml', '[workspace]\nname = "pr-summary"\nchannels = ["conda-forge"]\nplatforms = ["linux-64"]\n\n[dependencies]\npython = "==3.13.18"\n\n[tasks.run]\ncmd = "python run.py"\n'), { path: 'run.py', size: 40, digest: 'sha256:5' },
+          made('workflow.yaml', 'task: run\ntriggers:\n- cron: 0 8 * * 1-5\n  kind: schedule\n  timeZone: Europe/London\n')] })
+    }
+    if (req.method === 'POST' && key === 'POST /api/jobs/morning-pr-summary/publish') return reply(201, { workflow: { ...wf.workflow, name: 'morning-pr-summary', latest: 1 }, version: { ...wf.versions[1], version: 1 } })
+    if (req.method === 'POST' && key.endsWith('/publish')) return reply(201, { workflow: { ...wf.workflow, latest: 3 }, version: { ...wf.versions[0], version: 3 } })
+    if (req.method === 'PUT' && key.endsWith('/workflow-version')) return reply(200, wf.installedJob)
+  }
+  // The owner's command job on PowerShift, which a coding agent made: /jobs/morning-pr-summary.
+  if (key === 'GET /api/jobs/morning-pr-summary') return reply(200, { ...printTimeDetail, name: 'morning-pr-summary', displayName: 'Morning PR summary', command: 'python samples/chat/pr-summary/run.py', agentMade: true, nextRuns: ['2026-12-21T08:00:00Z'], schedule: { cron: '0 8 * * 1-5', timeZone: 'Europe/London', paused: false, concurrency: 'Forbid' } })
+  if (key === 'GET /api/jobs/weekly-mailer') return reply(200, { ...wf.installedJob, installed: { workflow: 'w-1', version: 1 } })
   if (key === 'POST /api/jobs') return reply(201, printTimeDetail)
   // ?jobs=none: no workflows, for Home's empty "Today".
   if (key === 'GET /api/jobs') return reply(200, { items: aiParams.get('jobs') === 'none' ? [] : [weeklyView, printTimeDetail, ...Object.values(grantJobs), ...todayJobs()] })
@@ -1898,6 +2113,11 @@ window.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
     Object.assign(weekly, { size: body.size ?? '', resources: body.resources })
     return reply(200, weekly)
   }
+  // The Morning PR summary: its run as the chat shows a reply (/jobs/morning-pr-summary/runs/r-7), and ?run=going for one still going.
+  if (key === `GET /api/jobs/${morning.MORNING_JOB}`) return reply(200, morning.morningJob)
+  if (key === `GET /api/jobs/${morning.MORNING_JOB}/runs/${morning.MORNING_RUN}/activity`) return reply(200, aiParams.get('run') === 'going' ? morning.morningGoing : morning.morningActivity)
+  if (key === `GET /api/jobs/${morning.MORNING_JOB}/runs/${morning.MORNING_RUN}/agent`) return reply(200, { messages: [] })
+  if (key === `GET /api/jobs/${morning.MORNING_JOB}/runs/${morning.MORNING_RUN}/log`) return new Response(aiParams.get('run') === 'going' ? 'review requests: 39\n' : morning.MORNING_LOG, { headers: { 'Content-Type': 'text/plain', 'X-Log-Source': aiParams.get('run') === 'going' ? 'live' : 'saved' } })
   if (key === 'GET /api/jobs/print-the-time') return reply(200, printTimeDetail)
   if (key === 'POST /api/jobs/print-the-time/run') return reply(201, { ...weeklyDetail.runs[1], id: 'run-1', outcome: 'Running' })
   if (key === 'POST /api/jobs/weekly-report/run') return reply(201, { ...weeklyDetail.runs[1], id: 'run-4', outcome: 'Running' })
