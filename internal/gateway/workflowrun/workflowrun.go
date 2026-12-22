@@ -218,7 +218,10 @@ func (a *API) caller(ctx context.Context, run string) (model.Job, string, error)
 	}
 	job, err := a.DB.Jobs().Get(ctx, tok.Job)
 	switch {
-	case errors.Is(err, store.ErrNotFound) || err == nil && (!job.DeletedAt.IsZero() || job.Owner != tok.Owner):
+	case errors.Is(err, store.ErrNotFound) || err == nil && (!job.DeletedAt.IsZero() || job.Owner != tok.Owner ||
+		job.Spec.Engine != model.EngineWorkflow || !job.HasRunToken()):
+		// Only a workflow job's runs ask and keep state: a call list alone
+		// gives a job its connector calls, not this.
 		return model.Job{}, "", problem.New(http.StatusForbidden, reasons.Msg(reasons.MsgRunTokenOnly))
 	case err != nil:
 		return model.Job{}, "", problem.Internal("read the run's job", err)
@@ -254,19 +257,27 @@ func (a *API) ask(ctx context.Context, in *askInput) (*runQuestionOutput, error)
 		return nil, err
 	}
 	q.DueAt = due
-	if q.Person, err = a.person(ctx, job, q.AskedAs); err != nil {
-		return nil, err
-	}
+	// Every lookup of a person counts, found or not, so the route is no
+	// way to list who uses the platform.
 	if a.Limiter != nil {
 		if wait, ok := a.Limiter.Take(ratelimit.Bucket{Key: "ask:" + job.ID, Spec: AskLimit}); !ok {
 			return nil, problem.New(http.StatusTooManyRequests, reasons.Msg(reasons.MsgQuestionsTooOften)).
 				WithHeader("Retry-After", strconv.Itoa(int(wait.Seconds())+1))
 		}
 	}
+	if q.Person, err = a.person(ctx, job, q.AskedAs); err != nil {
+		return nil, err
+	}
+	// An installed copy runs someone else's code: it asks people other
+	// than its owner only when its version declares it (access.askPeople),
+	// which the owner saw before installing.
+	if q.Person != job.Owner && job.Installed != nil && !job.Installed.AskOthers {
+		return nil, problem.New(http.StatusForbidden, reasons.Msg(reasons.MsgQuestionOwnerOnly))
+	}
 	asked, err := a.DB.Questions().Ask(ctx, authn.Actor(ctx), q)
 	switch {
 	case errors.Is(err, store.ErrLimit):
-		return nil, problem.New(http.StatusTooManyRequests, reasons.Msg(reasons.MsgQuestionsTooMany, store.MaxOpenQuestionsPerJob, store.MaxOpenQuestionsPerPerson))
+		return nil, problem.New(http.StatusTooManyRequests, reasons.Msg(reasons.MsgQuestionsTooMany, store.MaxOpenQuestionsPerJob, store.MaxOpenQuestionsPerPerson, store.MaxOpenQuestionsOfPerson))
 	case errors.Is(err, store.ErrNotFound):
 		return nil, problem.New(http.StatusForbidden, reasons.Msg(reasons.MsgRunTokenOnly))
 	case err != nil:

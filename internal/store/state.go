@@ -88,7 +88,11 @@ func (st *State) Set(ctx context.Context, jobID, key string, value []byte, rev *
 		case total > MaxStateTotal, have < 0 && len(rows) >= MaxStateKeys:
 			return ErrLimit
 		case have < 0:
-			return q.InsertState(ctx, sqlcgen.InsertStateParams{JobID: jobID, Key: key, Value: string(value), UpdatedAt: dbtime.From(at)})
+			n, err := q.InsertState(ctx, sqlcgen.InsertStateParams{JobID: jobID, Key: key, Value: string(value), UpdatedAt: dbtime.From(at)})
+			if err == nil && n == 0 {
+				err = ErrConflict // another write made the key meanwhile
+			}
+			return err
 		}
 		n, err := q.UpdateState(ctx, sqlcgen.UpdateStateParams{Value: string(value), UpdatedAt: dbtime.From(at), JobID: jobID, Key: key, Rev: have})
 		if err == nil && n == 0 {

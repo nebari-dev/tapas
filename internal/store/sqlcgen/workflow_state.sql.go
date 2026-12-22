@@ -59,8 +59,9 @@ func (q *Queries) GetState(ctx context.Context, arg GetStateParams) (WorkflowSta
 	return i, err
 }
 
-const insertState = `-- name: InsertState :exec
+const insertState = `-- name: InsertState :execrows
 INSERT INTO workflow_state (job_id, key, value, rev, updated_at) VALUES ($1, $2, $3, 1, $4)
+ON CONFLICT DO NOTHING
 `
 
 type InsertStateParams struct {
@@ -70,14 +71,18 @@ type InsertStateParams struct {
 	UpdatedAt dbtime.Time
 }
 
-func (q *Queries) InsertState(ctx context.Context, arg InsertStateParams) error {
-	_, err := q.db.ExecContext(ctx, insertState,
+// A key written meanwhile inserts nothing: the caller reads it as a conflict.
+func (q *Queries) InsertState(ctx context.Context, arg InsertStateParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, insertState,
 		arg.JobID,
 		arg.Key,
 		arg.Value,
 		arg.UpdatedAt,
 	)
-	return err
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
 }
 
 const listState = `-- name: ListState :many

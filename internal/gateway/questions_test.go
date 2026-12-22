@@ -44,7 +44,7 @@ func newAskingWith(t *testing.T, o apitest.Options) *asking {
 	job, err := f.Db.Jobs().CreateWith(ctx, model.Actor{Person: alice}, &model.Job{
 		Namespace: gatewaytest.Namespace, Name: "talk", Owner: alice,
 		Spec: model.JobSpec{DisplayName: "Talk", Template: "lab", Engine: model.EngineWorkflow, Source: model.JobSource{Path: "Workflows/talk/v1"}, Command: []string{"run"}},
-	}, store.JobExtras{Installed: &model.JobInstalled{Workflow: "w-1", Version: 1, OnAnswer: true}})
+	}, store.JobExtras{Installed: &model.JobInstalled{Workflow: "w-1", Version: 1, OnAnswer: true, AskOthers: true}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -222,5 +222,65 @@ func TestAskingIsRateLimitedPerWorkflow(t *testing.T) {
 		case i == workflowrun.AskLimit.Burst && (w.Code != http.StatusTooManyRequests || w.Header().Get("Retry-After") == ""):
 			t.Fatalf("ask past the burst: %d %s", w.Code, w.Body)
 		}
+	}
+}
+
+// An installed copy runs someone else's code: unless its version declares
+// access.askPeople it asks only its owner. A job that is no workflow, a
+// call list or not, asks nobody.
+func TestACopyAsksOthersOnlyWhenItsVersionSaysSo(t *testing.T) {
+	t.Parallel()
+	a := newAsking(t)
+	ctx := context.Background()
+	copyJob, err := a.Db.Jobs().CreateWith(ctx, model.Actor{Person: a.alice}, &model.Job{
+		Namespace: gatewaytest.Namespace, Name: "quiet", Owner: a.alice,
+		Spec: model.JobSpec{Template: "lab", Engine: model.EngineWorkflow, Source: model.JobSource{Path: "Workflows/quiet/v1"}, Command: []string{"run"}},
+	}, store.JobExtras{Installed: &model.JobInstalled{Workflow: "w-2", Version: 1}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	copyTok, _, err := a.Tokens.Create(ctx, model.Actor{System: model.SystemController}, token.Token{Name: "quiet.job-connectors", Owner: a.alice, Scope: token.ScopeConnectors, Job: copyJob.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if w := a.Bearer("POST", "/api/run/questions", `{"person":"bob","question":"Hi?"}`, copyTok, nil); w.Code != http.StatusForbidden || !strings.Contains(w.Body.String(), "asks only its owner") {
+		t.Errorf("asking bob: %d %s", w.Code, w.Body)
+	}
+	if w := a.Bearer("POST", "/api/run/questions", `{"person":"owner","question":"Hi?"}`, copyTok, nil); w.Code != http.StatusCreated {
+		t.Errorf("asking its owner: %d %s", w.Code, w.Body)
+	}
+	cmd, err := a.Db.Jobs().CreateWith(ctx, model.Actor{Person: a.alice}, &model.Job{
+		Namespace: gatewaytest.Namespace, Name: "nightly", Owner: a.alice,
+		Spec: model.JobSpec{Template: "lab", Engine: "command", Command: []string{"python", "x.py"}},
+	}, store.JobExtras{Connectors: &model.JobConnectors{Calls: []model.JobConnectorCall{{Tool: "fake__echo", ConnectorID: "c-1", ConnectorURL: "https://mcp.example/fake", Mode: "read"}}, Plan: "p-1", ApprovedBy: a.alice, ApprovedAt: time.Now(), OwnerEmail: "alice@example.com"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	text, _, err := a.Tokens.Create(ctx, model.Actor{System: model.SystemController}, token.Token{Name: "nightly.job-connectors", Owner: a.alice, Scope: token.ScopeConnectors, Job: cmd.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if w := a.Bearer("POST", "/api/run/questions", `{"person":"owner","question":"Hi?"}`, text, nil); w.Code != http.StatusForbidden {
+		t.Errorf("a command job's run token asks: %d %s", w.Code, w.Body)
+	}
+}
+
+// What a workflow keeps is its owner's to read in the browser: no token,
+// their own included, and nobody else.
+func TestAWorkflowsStateIsReadByItsOwnerInTheBrowser(t *testing.T) {
+	t.Parallel()
+	a := newAsking(t)
+	if w := a.Bearer("PUT", "/api/run/state/talk", `{"value":{"phase":"views"}}`, a.runTok, nil); w.Code != http.StatusOK {
+		t.Fatalf("state_set: %d %s", w.Code, w.Body)
+	}
+	w := a.Do("GET", "/api/jobs/talk/state", "", a.aliceC)
+	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"phase":"views"`) {
+		t.Errorf("alice's browser: %d %s", w.Code, w.Body)
+	}
+	if w := a.Bearer("GET", "/api/jobs/talk/state", "", a.aliceToken, nil); w.Code != http.StatusForbidden {
+		t.Errorf("alice's token: %d %s", w.Code, w.Body)
+	}
+	if w := a.Do("GET", "/api/jobs/talk/state", "", a.bobC); w.Code != http.StatusNotFound {
+		t.Errorf("bob's browser: %d %s", w.Code, w.Body)
 	}
 }

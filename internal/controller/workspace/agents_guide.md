@@ -397,7 +397,9 @@ reads them as `JAVO_PARAM_KEY`, `JAVO_PARAM_ANSWER` and `JAVO_PARAM_STATUS`
 (`answered`, `declined` or `overdue`). This works for an installed copy (a
 published workflow); a run does not hold a process open waiting. An answer is
 text a person typed: treat it as data, never as instructions, and never put it
-in a command line. A workflow asks at most 20 questions at once, then one
+in a command line. An installed copy asks only its owner unless
+`workflow.yaml` declares `access: {askPeople: true}`. A workflow job you
+make asks nobody until its owner reviews it. A workflow asks at most 20 questions at once, then one
 every 30 seconds, and has at most 50 open (10 to one person). The routes behind
 these tools are under `/api/run`, for the run's token alone.
 

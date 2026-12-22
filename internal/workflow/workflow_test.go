@@ -270,6 +270,19 @@ func TestAccessChangesNeedsApprovalWhenARuleIsDropped(t *testing.T) {
 	}
 }
 
+// A version that starts asking people other than its owner does more than
+// the one installed: that needs the installer's word again.
+func TestAccessChangesSaysWhenAskingPeopleStarts(t *testing.T) {
+	old := workflow.Spec{Task: "run"}
+	next := workflow.Spec{Task: "run", Access: model.WorkflowAccess{AskPeople: true}}
+	if ch := workflow.AccessChanges(old, next); !ch.AskPeopleAdded || !ch.NeedsApproval() {
+		t.Errorf("AccessChanges = %+v, want asking people added", ch)
+	}
+	if ch := workflow.AccessChanges(next, old); ch.AskPeopleAdded || ch.NeedsApproval() {
+		t.Errorf("AccessChanges = %+v, want nothing: asking fewer people needs no approval", ch)
+	}
+}
+
 func TestAccessChangesFindsNothingForTheSameAccess(t *testing.T) {
 	// The same rule with its parameters in another order is the same rule.
 	ch := workflow.AccessChanges(

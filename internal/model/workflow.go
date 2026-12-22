@@ -54,6 +54,10 @@ type WorkflowInput struct {
 type WorkflowAccess struct {
 	Calls []string       `json:"calls,omitempty"`
 	Rules []WorkflowRule `json:"rules,omitempty"`
+	// AskPeople is whether an installed copy may ask people other than
+	// its owner questions, in its owner's name. Without it a copy asks
+	// only its owner.
+	AskPeople bool `json:"askPeople,omitempty"`
 }
 
 // WorkflowRule is one job rule use: a built-in template and its parameters.

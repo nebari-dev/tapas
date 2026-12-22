@@ -254,6 +254,10 @@
       "AccessView": {
         "additionalProperties": false,
         "properties": {
+          "askPeople": {
+            "description": "Whether the workflow asks people other than its owner questions, in the owner's name",
+            "type": "boolean"
+          },
           "calls": {
             "items": {
               "$ref": "#/components/schemas/CallView"
@@ -286,7 +290,8 @@
         "required": [
           "calls",
           "rules",
-          "examples"
+          "examples",
+          "askPeople"
         ],
         "type": "object"
       },
@@ -20345,7 +20350,12 @@
             "description": "Internal Server Error"
           }
         },
-        "summary": "What your workflow keeps between its runs, read-only",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "What your workflow keeps between its runs, read-only (browser only)",
         "tags": [
           "jobs"
         ]

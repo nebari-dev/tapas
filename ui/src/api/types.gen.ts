@@ -133,6 +133,10 @@ export type AccessLevel = {
 };
 
 export type AccessView = {
+    /**
+     * Whether the workflow asks people other than its owner questions, in the owner's name
+     */
+    askPeople: boolean;
     calls: Array<CallView> | null;
     /**
      * Calls Tapas made up for the rules, for the person reading

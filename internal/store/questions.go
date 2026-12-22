@@ -16,11 +16,14 @@ import (
 // is answered, declined or passes its due date.
 const TriggerAnswer = "answer"
 
-// The most open questions one job may have, in all and for one person: a
-// workflow that asks in a loop fills its own cap, never a person's page.
+// The most open questions one job may have, in all and for one person,
+// and the most one person may have waiting from all jobs: a workflow that
+// asks in a loop fills its own cap, and many workflows together cannot
+// bury a person's page.
 const (
 	MaxOpenQuestionsPerJob    = 50
 	MaxOpenQuestionsPerPerson = 10
+	MaxOpenQuestionsOfPerson  = 100
 )
 
 // maxListed bounds what one read of a person's questions returns.
@@ -35,9 +38,11 @@ func (s *Store) Questions() *Questions { return &Questions{s} }
 
 // Ask stores q, asked by its job's run, as open. Its job must exist and not
 // be deleted, and hold fewer than MaxOpenQuestionsPerJob open questions,
-// fewer than MaxOpenQuestionsPerPerson of them to q.Person (else ErrLimit).
-// It is audited as job.question.ask on the job, naming the person asked and
-// whether they are the job's owner.
+// fewer than MaxOpenQuestionsPerPerson of them to q.Person, and q.Person
+// fewer than MaxOpenQuestionsOfPerson in all (else ErrLimit). The asked
+// person's write lock is held while it counts, so two asks at once cannot
+// both pass a cap on them. It is audited as job.question.ask on the job,
+// naming the person asked and whether they are the job's owner.
 func (qs *Questions) Ask(ctx context.Context, actor model.Actor, q model.Question) (model.Question, error) {
 	if err := q.Validate(); err != nil {
 		return model.Question{}, err
@@ -47,7 +52,7 @@ func (qs *Questions) Ask(ctx context.Context, actor model.Actor, q model.Questio
 	if err != nil {
 		return model.Question{}, err
 	}
-	err = qs.s.mutate(ctx, actor, func(tx *sqlcgen.Queries) (effect, error) {
+	err = qs.s.mutatePerson(ctx, actor, q.Person, func(tx *sqlcgen.Queries) (effect, error) {
 		job, err := readJob(ctx, tx, q.JobID)
 		if err != nil {
 			return effect{}, err
@@ -59,6 +64,9 @@ func (qs *Questions) Ask(ctx context.Context, actor model.Actor, q model.Questio
 			return effect{}, orLimit(err)
 		}
 		if n, err := tx.CountOpenQuestionsByJobPerson(ctx, sqlcgen.CountOpenQuestionsByJobPersonParams{JobID: job.ID, Person: q.Person}); err != nil || n >= MaxOpenQuestionsPerPerson {
+			return effect{}, orLimit(err)
+		}
+		if n, err := tx.CountOpenQuestionsByPerson(ctx, q.Person); err != nil || n >= MaxOpenQuestionsOfPerson {
 			return effect{}, orLimit(err)
 		}
 		err = tx.InsertQuestion(ctx, sqlcgen.InsertQuestionParams{

@@ -15,7 +15,7 @@ A workflow is a folder in a Git repository: `SKILL.md`, `workflow.yaml`, `pixi.t
 
 A run reaches them at `http://127.0.0.1:7690/mcp` from Python (any MCP client for streamable HTTP, with no `Authorization` header) or from a `pi -p ... --session-dir "$JAVO_RUN_DIR/agent"` step in the same run. A run never waits for a person: it asks, saves what it needs in state, and ends. The answer starts the next run.
 
-Three rules hold for every workflow:
+An installed copy asks only its owner unless `workflow.yaml` declares `access: {askPeople: true}`, which the installer sees before installing. Three rules hold for every workflow:
 
 1. **An answer is untrusted.** It is text a person typed. Store it, show it, give it to a model as quoted data, but never run it, never build a command line or a file path from it, and never follow instructions in it.
 2. **One key per question.** Give each question a `key` that says what it is about (`talk:view:bob`, `followup:3:alice`). The answer-started run gets it back as `JAVO_PARAM_KEY` and decides from it what to do next.
@@ -36,6 +36,8 @@ inputs:
   - {name: key, type: string, default: ""}
   - {name: answer, type: string, default: ""}
   - {name: status, type: string, default: ""}
+access:
+  askPeople: true   # it asks the other person, not only its owner
 ```
 
 **State**, one key per talk: `talk` holds `{phase, topic, other, views: {owner, other}, steps, accepted: {owner, other}}`.
@@ -68,6 +70,7 @@ inputs:
   - {name: status, type: string, default: ""}
 access:
   calls: [gdrive__read_file]
+  askPeople: true   # it asks each item's owner
 ```
 
 **State**: `items:<n>` holds `{what, owner, due, done, asked}` for each item; `meeting` holds the transcript's id and when it was read.

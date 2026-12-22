@@ -3,6 +3,7 @@ package store_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"testing"
 	"time"
 
@@ -153,6 +154,33 @@ func TestAJobsOpenQuestionsAreCapped(t *testing.T) {
 	})
 	if !errors.Is(err, store.ErrLimit) {
 		t.Errorf("past the cap: %v, want ErrLimit", err)
+	}
+}
+
+// Many workflows together cannot bury one person's page: past
+// MaxOpenQuestionsOfPerson waiting on them, a new question is refused.
+func TestAPersonsOpenQuestionsAreCappedAcrossWorkflows(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	db := storetest.New(t)
+	var job model.Job
+	for i := range store.MaxOpenQuestionsOfPerson {
+		if i%store.MaxOpenQuestionsPerPerson == 0 {
+			var err error
+			job, err = db.Jobs().Create(ctx, model.Actor{Person: "alice"}, &model.Job{
+				Namespace: "javo-apps", Name: fmt.Sprintf("talk-%d", i), Owner: "alice",
+				Spec: model.JobSpec{Template: "lab", Engine: model.EngineWorkflow, Source: model.JobSource{Path: "Workflows/talk/v1"}, Command: []string{"run"}},
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+		}
+		ask(t, db, job, "bob", time.Time{})
+	}
+	other := questionJob(t, db, false)
+	_, err := db.Questions().Ask(ctx, model.Actor{Person: "alice"}, model.Question{JobID: other.ID, Owner: "alice", Person: "bob", AskedAs: "bob", Text: "One more?"})
+	if !errors.Is(err, store.ErrLimit) {
+		t.Errorf("past bob's cap: %v, want ErrLimit", err)
 	}
 }
 

@@ -1780,14 +1780,14 @@ export const setJobSize = <ThrowOnError extends boolean = false>(options: Option
 });
 
 /**
- * What your workflow keeps between its runs, read-only
+ * What your workflow keeps between its runs, read-only (browser only)
  */
 export const listJobState = <ThrowOnError extends boolean = false>(options: Options<ListJobStateData, ThrowOnError>): RequestResult<ListJobStateResponses, ListJobStateErrors, ThrowOnError> => (options.client ?? client).get<ListJobStateResponses, ListJobStateErrors, ThrowOnError>({
     security: [{
             in: 'cookie',
             name: '__Host-javo_session',
             type: 'apiKey'
-        }, { scheme: 'bearer', type: 'http' }],
+        }],
     url: '/api/jobs/{name}/state',
     ...options
 });

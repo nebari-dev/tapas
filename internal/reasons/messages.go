@@ -632,7 +632,9 @@ const (
 	MsgQuestionPersonTwice   MessageCode = "QuestionPersonTwice"
 	MsgQuestionInvalid       MessageCode = "QuestionInvalid" // arg: what is wrong
 	MsgQuestionDueInvalid    MessageCode = "QuestionDueInvalid"
-	MsgQuestionsTooMany      MessageCode = "QuestionsTooMany" // args: the cap for the workflow, the cap for one person
+	MsgQuestionsTooMany      MessageCode = "QuestionsTooMany" // args: the cap for the workflow, for one person from it, for one person in all
+	MsgQuestionOwnerOnly     MessageCode = "QuestionOwnerOnly"
+	MsgJobStateSessionOnly   MessageCode = "JobStateSessionOnly"
 	MsgQuestionsTooOften     MessageCode = "QuestionsTooOften"
 	MsgQuestionNotFound      MessageCode = "QuestionNotFound"
 	MsgQuestionClosed        MessageCode = "QuestionClosed"
@@ -1206,7 +1208,9 @@ var messages = map[MessageCode]string{
 	MsgQuestionPersonTwice:   "That name is more than one person's. Ask by their username.",
 	MsgQuestionInvalid:       "This question cannot be asked: %s.",
 	MsgQuestionDueInvalid:    "A due date must be in the future and within a year.",
-	MsgQuestionsTooMany:      "This workflow already waits on too many answers: at most %d open questions in all and %d to one person. Wait for answers, or let questions pass their due date, before asking more.",
+	MsgQuestionsTooMany:      "This workflow already waits on too many answers: at most %d open questions in all and %d to one person, and a person has at most %d waiting from all workflows. Wait for answers, or let questions pass their due date, before asking more.",
+	MsgQuestionOwnerOnly:     "This installed workflow asks only its owner: its workflow.yaml does not declare access.askPeople, so its owner never agreed to it asking others in their name.",
+	MsgJobStateSessionOnly:   "What a workflow keeps between its runs is read in your browser only: it may hold other people's answers, which are never fed to your agents.",
 	MsgQuestionsTooOften:     "This workflow asks too often. Wait a minute before asking again.",
 	MsgQuestionNotFound:      "No such question.",
 	MsgQuestionClosed:        "This question is no longer open: it was answered, declined, passed its due date or was withdrawn.",

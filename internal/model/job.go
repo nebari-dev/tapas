@@ -203,6 +203,10 @@ type JobInstalled struct {
 	// trigger: an answer to a question the copy asked (or its decline, or
 	// its due date passing) starts a run of it.
 	OnAnswer bool `json:"onAnswer,omitempty"`
+	// AskOthers is whether the version's workflow.yaml declares
+	// access.askPeople, shown to the installer before they install or
+	// move: without it the copy asks only its owner.
+	AskOthers bool `json:"askOthers,omitempty"`
 }
 
 type JobConnectors struct {
@@ -564,9 +568,11 @@ type runsDigest struct {
 // HasRunToken reports whether the job's runs get the run token, held by
 // the agent helper beside each run: a job with a call list makes its
 // connector calls with it, and a workflow job (engine workflow) also asks
-// people and keeps state between runs with it, call list or not.
+// people and keeps state between runs with it, call list or not. A workflow
+// job a coding agent made or last changed (MadeBy) has none until its owner
+// reviews it: no agent makes a job that asks people without the person.
 func (j *Job) HasRunToken() bool {
-	return j.Connectors != nil || j.Spec.Engine == EngineWorkflow
+	return j.Connectors != nil || j.Spec.Engine == EngineWorkflow && j.MadeBy == ""
 }
 
 // RunsDigest is the hex SHA-256 of what the job's runs execute, as a grant

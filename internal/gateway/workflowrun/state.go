@@ -102,8 +102,8 @@ func (a *API) registerState(api huma.API, run func(huma.Operation) huma.Operatio
 	}), a.deleteState)
 	huma.Register(api, huma.Operation{
 		OperationID: "listJobState", Method: http.MethodGet, Path: "/api/jobs/{name}/state", Tags: []string{"jobs"},
-		Summary: "What your workflow keeps between its runs, read-only",
-		Errors:  []int{http.StatusUnauthorized, http.StatusNotFound},
+		Summary: "What your workflow keeps between its runs, read-only (browser only)", Security: authn.SessionOnly,
+		Errors: []int{http.StatusUnauthorized, http.StatusNotFound},
 	}, a.jobState)
 }
 
@@ -203,6 +203,9 @@ func (a *API) deleteState(ctx context.Context, in *stateKeyInput) (*struct{}, er
 // jobState is the state of the caller's own job name: only its owner reads
 // it, and nobody changes it here.
 func (a *API) jobState(ctx context.Context, in *jobStateInput) (*jobStateOutput, error) {
+	if authn.ViaToken(ctx) {
+		return nil, problem.New(http.StatusForbidden, reasons.Msg(reasons.MsgJobStateSessionOnly))
+	}
 	u := authn.User(ctx)
 	job, err := a.DB.Jobs().GetByOwnerName(ctx, u.ID, in.Name)
 	switch {

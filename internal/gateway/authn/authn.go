@@ -512,6 +512,17 @@ var sessionOnlyRoutes = []struct {
 	{anyMethod(IsCalendarRead), reasons.MsgCalendarSessionOnly},
 	{anyMethod(IsFramesRead), reasons.MsgFramesPageSessionOnly},
 	{anyMethod(IsQuestionsRoute), reasons.MsgQuestionsSessionOnly},
+	{anyMethod(IsJobStateRead), reasons.MsgJobStateSessionOnly},
+}
+
+// IsJobStateRead is true for /api/jobs/<name>/state, what a workflow keeps
+// between its runs, which only its owner in the browser reads: it may hold
+// other people's answers, never fed to the owner's agents. The path is
+// cleaned first, as IsPlanDecision does.
+func IsJobStateRead(p string) bool {
+	rest, ok := strings.CutPrefix(path.Clean("/"+p), "/api/jobs/")
+	name, tail, _ := strings.Cut(rest, "/")
+	return ok && name != "" && tail == "state"
 }
 
 // QuestionsRoute is where a person reads and answers the questions

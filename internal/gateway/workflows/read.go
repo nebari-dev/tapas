@@ -87,9 +87,10 @@ type ExampleView struct {
 
 // AccessView is the connector calls and job rules a workflow asks for.
 type AccessView struct {
-	Calls    []CallView    `json:"calls"`
-	Rules    []RuleView    `json:"rules"`
-	Examples []ExampleView `json:"examples" doc:"Calls Tapas made up for the rules, for the person reading"`
+	Calls     []CallView    `json:"calls"`
+	Rules     []RuleView    `json:"rules"`
+	Examples  []ExampleView `json:"examples" doc:"Calls Tapas made up for the rules, for the person reading"`
+	AskPeople bool          `json:"askPeople" doc:"Whether the workflow asks people other than its owner questions, in the owner's name"`
 }
 
 // SpecView is what workflow.yaml says: the pixi task a run starts, the
@@ -352,7 +353,7 @@ func (a *API) compare(ctx context.Context, old, next bundle) Changes {
 		}
 	}
 	ch := workflow.AccessChanges(old.spec, next.spec)
-	out.AccessAdded = a.accessView(ctx, model.WorkflowAccess{Calls: ch.AddedCalls, Rules: ch.AddedRules})
+	out.AccessAdded = a.accessView(ctx, model.WorkflowAccess{Calls: ch.AddedCalls, Rules: ch.AddedRules, AskPeople: ch.AskPeopleAdded})
 	out.AccessRemoved = a.accessView(ctx, model.WorkflowAccess{Calls: ch.RemovedCalls, Rules: ch.RemovedRules})
 	had := map[string]bool{}
 	for _, in := range old.spec.Inputs {
@@ -377,7 +378,7 @@ func (a *API) specView(ctx context.Context, s model.WorkflowSpec) SpecView {
 // accessView names each call's connector and mode as this install has
 // them; a connector it lacks is left unnamed.
 func (a *API) accessView(ctx context.Context, acc model.WorkflowAccess) AccessView {
-	out := AccessView{Calls: []CallView{}, Rules: []RuleView{}, Examples: []ExampleView{}}
+	out := AccessView{Calls: []CallView{}, Rules: []RuleView{}, Examples: []ExampleView{}, AskPeople: acc.AskPeople}
 	catalog := map[string]string{} // call -> the stored connector's catalogue id
 	for _, call := range acc.Calls {
 		slug, tool, _ := strings.Cut(call, "__")

@@ -215,6 +215,15 @@ export function InstallWorkflow() {
               </>
             )}
           </Part>
+          <Part title="Who it asks">
+            {v.workflow.access.askPeople ? (
+              <p className="tight">
+                It asks people on this platform questions in your name: they see your name and the workflow's on their Activity page, and their answers come back to it. Installing it agrees to that.
+              </p>
+            ) : (
+              <p className="tight muted">It asks only you, if anyone.</p>
+            )}
+          </Part>
           <InstallForm key={v.digest} id={id} version={v} blocked={unreadable.length > 0 && !accepted} />
         </div>
       )}

@@ -66,6 +66,17 @@ func (q *Queries) CountOpenQuestionsByJobPerson(ctx context.Context, arg CountOp
 	return count, err
 }
 
+const countOpenQuestionsByPerson = `-- name: CountOpenQuestionsByPerson :one
+SELECT COUNT(*) FROM workflow_questions WHERE person = $1 AND state = 'open'
+`
+
+func (q *Queries) CountOpenQuestionsByPerson(ctx context.Context, person string) (int64, error) {
+	row := q.db.QueryRowContext(ctx, countOpenQuestionsByPerson, person)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const getQuestion = `-- name: GetQuestion :one
 SELECT id, job_id, run_id, owner, person, asked_as, text, context, choices, correlation, due_at, state, answer, answered_at, woke_run, created_at FROM workflow_questions WHERE id = $1
 `

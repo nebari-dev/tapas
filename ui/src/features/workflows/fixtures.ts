@@ -45,6 +45,7 @@ export const mailerV2: VersionDetail = {
     task: 'mail',
     triggers: [{ kind: 'schedule', cron: '0 8 * * 1', timeZone: 'Europe/London' }],
     access: {
+      askPeople: false,
       calls: [{ connector: 'gmail', connectorName: 'Gmail', tool: 'gmail__send_message', mode: 'write' }],
       rules: [
         {
@@ -98,10 +99,11 @@ export const changes: Changes = {
     { path: 'templates/mail.html', change: 'added' },
   ],
   accessAdded: {
+    askPeople: false,
     calls: [{ connector: 'gdrive', connectorName: 'Google Drive', tool: 'gdrive__read_file', mode: 'read' }],
     rules: [],
     examples: [],
   },
-  accessRemoved: { calls: [], rules: [], examples: [] },
+  accessRemoved: { calls: [], rules: [], examples: [], askPeople: false },
   inputsAdded: [{ name: 'recipient', type: 'string', description: 'Who gets the mail.' }],
 }

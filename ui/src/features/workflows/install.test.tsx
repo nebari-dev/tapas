@@ -57,6 +57,14 @@ describe('Installing a shared workflow', () => {
     expect(screen.getByText(mailerV2.ref)).toBeTruthy()
   })
 
+  it('says whether it asks people other than you, in your name', async () => {
+    const asks = { ...mailerV2, files: textFiles, workflow: { ...mailerV2.workflow, access: { ...mailerV2.workflow.access, askPeople: true } } }
+    base({ 'GET /api/workflows/w-1/versions/2': { body: asks } })
+    renderApp('/workflows/shared/w-1')
+    const who = await screen.findByRole('region', { name: 'Who it asks' })
+    expect(within(who).getByText(/asks people on this platform questions in your name/)).toBeTruthy()
+  })
+
   it('shows the connector calls it needs and offers to connect a missing account', async () => {
     base({ 'POST /api/connectors/c-gmail/connect': { body: { authorizeUrl: 'https://accounts.example.com/authorize' } } })
     const assign = vi.fn()

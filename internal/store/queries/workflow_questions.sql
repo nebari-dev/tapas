@@ -36,3 +36,6 @@ UPDATE workflow_questions SET state = 'withdrawn', answered_at = $1 WHERE job_id
 
 -- name: GetQuestionByWokeRun :one
 SELECT * FROM workflow_questions WHERE woke_run = $1 AND woke_run <> '' LIMIT 1;
+
+-- name: CountOpenQuestionsByPerson :one
+SELECT COUNT(*) FROM workflow_questions WHERE person = $1 AND state = 'open';
