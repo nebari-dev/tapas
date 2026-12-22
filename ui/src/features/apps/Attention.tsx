@@ -10,7 +10,7 @@ import { problemStep } from './status'
 
 const SHOWN_ATTENTION = 2
 
-function AttentionItem({ item }: { item: AttentionEntry }) {
+export function AttentionItem({ item }: { item: AttentionEntry }) {
   const Icon = item.failed ? CircleAlert : Hourglass
   return (
     <Link to={item.to} className="attn-item">

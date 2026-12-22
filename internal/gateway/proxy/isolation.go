@@ -81,20 +81,33 @@ func workerOutsideApp(r *http.Request, base string) bool {
 // another host of the same site, in subdomain mode. Every app has a host of
 // its own there, but the apps and the UI host are one site, and SameSite does
 // not keep the visitor's cookie for this app off requests from the same
-// site. Only a top-level GET or HEAD navigation (a link, which also carries
-// the ticket hop from the UI host) gets through: a page of a sibling app
-// cannot fetch, frame, open a websocket to or post a form to this app as
-// the visitor. Refusing frames this way, rather than adding frame-ancestors
-// to the app's own Content-Security-Policy, leaves the app's headers alone;
-// a frame on another site gets no cookie (SameSite Lax), so it opens the app
-// only as an anonymous visitor would.
-func fromSiblingApp(r *http.Request) bool {
+// site. Two kinds of request get through. A top-level GET or HEAD navigation
+// (a link, which also carries the ticket hop from the UI host). And the same
+// navigation into a frame whose page is on uiHost, the web UI's: Home's app
+// block. Such a frame names its page's origin in the Referer (the block asks
+// for that; the web UI otherwise sends none to other origins). A page of a
+// sibling app cannot send that Referer: a browser derives it from the page
+// that starts the navigation, which can cut it short or drop it but not
+// name another host, and a redirect keeps it. A request without one is
+// refused. So a page of a sibling app cannot fetch, frame, open a websocket
+// to or post a form to this app as the visitor. Refusing frames this way
+// leaves a frame on another site to SameSite: it gets no cookie (Lax), and
+// the app's own frame-ancestors (sanitizeResponse) then refuses its page.
+func fromSiblingApp(r *http.Request, uiHost string) bool {
 	if r.Header.Get("Sec-Fetch-Site") != "same-site" {
 		return false
 	}
-	link := r.Header.Get("Sec-Fetch-Mode") == "navigate" && r.Header.Get("Sec-Fetch-Dest") == "document" &&
-		(r.Method == http.MethodGet || r.Method == http.MethodHead)
-	return !link
+	if r.Header.Get("Sec-Fetch-Mode") != "navigate" || r.Method != http.MethodGet && r.Method != http.MethodHead {
+		return true
+	}
+	switch r.Header.Get("Sec-Fetch-Dest") {
+	case "document":
+		return false
+	case "iframe":
+		ref, ok := referer(r)
+		return !ok || uiHost == "" || !strings.EqualFold(ref.Host, uiHost)
+	}
+	return true
 }
 
 // referer is the request's Referer, when it has one that parses as an

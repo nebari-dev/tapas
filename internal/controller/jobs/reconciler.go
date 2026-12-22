@@ -1062,7 +1062,10 @@ func apiSecretName(job *model.Job) string { return jobName(job) + ".job-api" }
 // of the job; a job whose template gives none has its token revoked.
 func (r *Reconciler) syncToken(ctx context.Context, job *model.Job, tpl *model.Template) (API, error) {
 	scope := token.ScopeFor(model.DefaultAPIAccess(tpl))
-	if scope == "" {
+	// An installed copy of a shared workflow runs someone else's code:
+	// it never gets a token that acts as its owner, whatever its
+	// template says now.
+	if scope == "" || job.Installed != nil {
 		return API{}, r.dropToken(ctx, job)
 	}
 	if r.Tokens == nil {

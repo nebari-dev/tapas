@@ -145,7 +145,7 @@ function Composer({ controls, focus, uploads, onSend, onCommand, commandNote, on
         )}
         <PromptInputTextarea
           {...slash.inputProps}
-          aria-label="Message pi"
+          aria-label="Message the chat"
           placeholder="Ask or build anything, or type / for commands"
           // Load the conversation's code now, so the move to it does not wait on a download.
           onFocus={() => {
@@ -229,15 +229,6 @@ function Suggestions() {
       ))}
     </ul>
   )
-}
-
-/**
- * The mark over a new chat: a closed ring until the composer holds text, then
- * the open, drifting one. It closes again when the text is cleared.
- */
-function IntroMark() {
-  const { textInput } = usePromptInputController()
-  return <BrandLogo mark={textInput.value === '' ? 'done' : 'idle'} />
 }
 
 export function ChatHome() {
@@ -342,15 +333,15 @@ export function ChatHome() {
         ) : (
           <div className="chat-intro">
             <div className="chat-mark" aria-hidden="true">
-              <IntroMark />
+              <BrandLogo />
             </div>
             <h1 className="chat-hello">How can I help?</h1>
           </div>
         )}
         <div className="chat-dock">
           {noModel ? (
-            <Banner tone="info" title="Pi needs a model before it can chat.">
-              Add your own model key in <Link to="/settings/agent">Settings</Link>, or ask an admin to set one for everyone.
+            <Banner tone="info" title="The chat needs a model before it can answer.">
+              Add your own model key in <Link to="/settings/model">Settings</Link>, or ask an admin to set one for everyone.
             </Banner>
           ) : (
             <>

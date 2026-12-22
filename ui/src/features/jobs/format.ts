@@ -103,7 +103,12 @@ export function outcomeLabel(outcome: string): string {
 /** "1m 30s" between a run's start and finish; empty until both are known. */
 export function duration(run: Pick<RunView, 'startTime' | 'finishTime'>): string {
   if (!run.startTime || !run.finishTime) return ''
-  const s = Math.round((Date.parse(run.finishTime) - Date.parse(run.startTime)) / 1000)
+  return inWords(Date.parse(run.finishTime) - Date.parse(run.startTime))
+}
+
+/** A span of milliseconds as "1m 30s", to the second; empty when it is not one. */
+export function inWords(ms: number): string {
+  const s = Math.round(ms / 1000)
   if (!(s >= 0)) return ''
   if (s < 60) return `${s}s`
   const m = Math.floor(s / 60)
@@ -126,3 +131,6 @@ export function engineForFile(path: string, offered: Engine[]): Engine | undefin
 export function engineKind(engine: string): string {
   return engine === 'papermill' ? 'jupyterlab' : engine
 }
+
+/** Where one run of a workflow is shown (RunPage). */
+export const runPath = (name: string, run: string) => `/jobs/${encodeURIComponent(name)}/runs/${encodeURIComponent(run)}`

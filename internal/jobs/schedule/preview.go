@@ -190,3 +190,19 @@ func Validate(spec, zone string) error {
 	_, _, err := parse(spec, zone)
 	return err
 }
+
+// Between returns the run times of a cron after from and before to, in
+// order, at most limit of them; more is true when the range holds others.
+func Between(spec, zone string, from, to time.Time, limit int) (times []time.Time, more bool, err error) {
+	sched, loc, err := parse(spec, zone)
+	if err != nil {
+		return nil, false, err
+	}
+	for t := sched.Next(from.In(loc)); !t.IsZero() && t.Before(to); t = sched.Next(t) {
+		if len(times) == limit {
+			return times, true, nil
+		}
+		times = append(times, t.UTC())
+	}
+	return times, false, nil
+}

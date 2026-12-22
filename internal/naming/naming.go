@@ -95,13 +95,25 @@ func ObjectNameMax(userSlug, name string, max int) string {
 // in a 63-character label is cut and ends in 8 hex chars of SHA-256 of the
 // full parent, so two long parents that agree up to the cut stay apart.
 func PreviewName(parent string, number int32) string {
-	suffix := "--pr-" + strconv.FormatInt(int64(number), 10)
+	return suffixed(parent, "--pr-"+strconv.FormatInt(int64(number), 10))
+}
+
+// suffixed is parent with suffix, as a label: a parent too long for both is
+// cut and ends in 8 hex chars of SHA-256 of the whole parent, so two long
+// parents that agree up to the cut stay apart.
+func suffixed(parent, suffix string) string {
 	if len(parent)+len(suffix) <= maxLabel {
 		return parent + suffix
 	}
 	sum := sha256.Sum256([]byte(parent))
 	cut := strings.TrimRight(parent[:maxLabel-len(suffix)-hashLen-1], "-")
 	return cut + "-" + hex.EncodeToString(sum[:])[:hashLen] + suffix
+}
+
+// DraftPreviewName is the short name of the preview of draft number of the
+// app called parent, as PreviewName is of a pull request's.
+func DraftPreviewName(parent string, number int32) string {
+	return suffixed(parent, "--draft-"+strconv.FormatInt(int64(number), 10))
 }
 
 // HomeClaimName is the name of a user's home PersistentVolumeClaim.

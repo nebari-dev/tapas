@@ -20,14 +20,23 @@ const maxRunRefusals = 20
 const refusalLockPrefix = "javo job run refusals"
 
 // refusalLockKey is the advisory lock key of one run and attempt's
-// refusals: FNV-1a over refusalLockPrefix, the run id and the attempt. Two
-// keys that collide only wait for each other.
+// refusals.
 func refusalLockKey(runID, attempt string) int64 {
+	return runLockKey(refusalLockPrefix, runID, attempt)
+}
+
+// runLockKey is an advisory lock key of something kept per run: FNV-1a
+// over prefix and the ids, each after a zero byte. Two keys that collide
+// only wait for each other.
+func runLockKey(prefix string, ids ...string) int64 {
 	h := fnv.New64a()
-	_, _ = h.Write([]byte(refusalLockPrefix))
-	_, _ = h.Write([]byte(runID))
-	_, _ = h.Write([]byte{0})
-	_, _ = h.Write([]byte(attempt))
+	_, _ = h.Write([]byte(prefix))
+	for i, id := range ids {
+		if i > 0 {
+			_, _ = h.Write([]byte{0})
+		}
+		_, _ = h.Write([]byte(id))
+	}
 	return int64(h.Sum64())
 }
 

@@ -175,6 +175,7 @@ func (o *controllerOptions) runOnCluster(ctx context.Context, common *commonFlag
 	if err := (&preview.Reconciler{
 		Store: db, Hosts: wiring.CodeHosts(platform).All(), Secrets: mgr.GetAPIReader(),
 		PollInterval: pv.PollInterval.Duration, MaxPerApp: pv.MaxPerApp, Now: time.Now, Enabled: pv.Enabled,
+		Drafts: platform.Source.Editing.Enabled,
 	}).SetupWithManager(mgr, feed); err != nil {
 		return err
 	}

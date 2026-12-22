@@ -80,7 +80,7 @@ export function FilesPage() {
           ))}
         </nav>
         <span className="fb-tools">
-          <TreeTools query={query} onQuery={setQuery} showHidden={showHidden} onShowHidden={setShowHidden} />
+          <TreeTools query={query} onQuery={setQuery} showHidden={showHidden} onShowHidden={setShowHidden} searchLast />
         </span>
       </div>
       {creating && <NewFile dir={dir} onDone={() => setCreating(false)} />}
