@@ -53,7 +53,7 @@ export function Together({ plans, onDecided }: { plans: Plan[]; onDecided: (p: P
   }
   if (routine.length < 2 && !listed) return null
   return (
-    <div className="bar together">
+    <>
       {routine.length >= 2 && (
         <Button icon={CheckCheck} onClick={() => setListed(routine)}>
           Approve {routine.length} routine requests
@@ -78,6 +78,6 @@ export function Together({ plans, onDecided }: { plans: Plan[]; onDecided: (p: P
           onCancel={() => setListed(null)}
         />
       )}
-    </div>
+    </>
   )
 }

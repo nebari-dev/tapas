@@ -1141,6 +1141,12 @@ const pendingPlans = [
         { field: 'labels', from: '', to: '["enhancement","ui"]' },
       ] },
   }),
+  // The overdue follow-up comes back as a question; with the GitHub issue above it makes two routine requests to approve together.
+  plan({
+    id: 'a5', source: 'follow-ups', createdAt: minutesAgo(3),
+    planned: { action: 'follow-up-done', target: 'f-1', targetName: 'Open the PR for the parser', destructive: false,
+      summary: "bob's follow-up from Weekly sync was due 2026-11-02.", changes: [{ field: 'state', from: 'open', to: 'done' }] },
+  }),
   // Pi asks to create a job with the connector calls it may make. ?jobplans=off: the install has such plans off, so approving it is refused.
   { ...jobConnectorsPlan, createdAt: minutesAgo(1) },
 ]
