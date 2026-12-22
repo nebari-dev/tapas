@@ -12,16 +12,16 @@ export function RequestPage() {
   if (q.isError) {
     return (
       <Card className="empty">
-        {problemText(q.error)} <Link to="/approvals">See all approvals</Link>
+        {problemText(q.error)} <Link to="/activity">See your activity</Link>
       </Card>
     )
   }
   if (!q.data) return <div className="muted">Loading</div>
   return (
     <>
-      <h1>Approvals</h1>
+      <h1>Approval</h1>
       <p className="sub">
-        <Link to="/approvals">{waiting > 0 ? `See all approvals (${waiting})` : 'See all approvals'}</Link>
+        <Link to="/activity">{waiting > 0 ? `See everything waiting on you (${waiting})` : 'See your activity'}</Link>
       </p>
       <div className="section rq-stack">
         <RequestCard request={q.data} />

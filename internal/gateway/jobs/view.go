@@ -131,6 +131,8 @@ type JobDetail struct {
 	// Connectors is the job's approved call list; absent for a job that
 	// makes no connector calls.
 	Connectors *JobConnectorsView `json:"connectors,omitempty" doc:"The connector calls an approved plan lets the job make, and whether that approval still holds; absent for a job that makes none"`
+	// Installed is the workflow version the job is a copy of.
+	Installed *InstalledView `json:"installed,omitempty" doc:"The shared workflow version this job is an installed copy of; absent for a job its owner made"`
 }
 
 // JobConnectorsView is a job's approved connector calls as its page shows
@@ -324,6 +326,9 @@ func jobDetail(j *model.Job, runs []model.Run) JobDetail {
 		Run:    JobRunBody{Retries: j.Spec.Run.Retries},
 		Notify: JobNotifyBody{OnFailure: new(ptr.Deref(j.Spec.Notify.OnFailure, true)), OnSuccess: j.Spec.Notify.OnSuccess},
 		Runs:   []RunView{}, Env: []envvars.EnvVar{},
+	}
+	if i := j.Installed; i != nil {
+		out.Installed = &InstalledView{Workflow: i.Workflow, Version: i.Version}
 	}
 	if t := j.Spec.Run.Timeout; t != nil {
 		out.Run.Timeout = t.Duration.String()

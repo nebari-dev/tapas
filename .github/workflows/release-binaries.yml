@@ -1,0 +1,75 @@
+name: Release binaries
+
+# Compiles javo and javo-sandbox for linux/amd64 and linux/arm64 from every
+# commit pushed to main, each architecture on a runner of its own at once,
+# so that a tag on the commit releases them without compiling: release.yaml
+# takes the binaries from this workflow's run at the tagged commit
+# (scripts/release/binaries-run.sh). They carry the commit; the release's
+# image names the tag (JAVO_VERSION). A commit whose binaries have expired
+# (30 days) gets new ones with: gh workflow run release-binaries.yml --ref <tag>
+#
+# No secrets and no write scope, and no job here restores a cache
+# (test/workflows): what the release signs is compiled from the commit and
+# the modules go.sum names, nothing an earlier run left behind.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  compile:
+    name: Compile (${{ matrix.arch }})
+    strategy:
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 15
+    steps:
+      - name: Fetch the commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          curl -fsSL -H "Authorization: Bearer $GH_TOKEN" \
+            "https://api.github.com/repos/$GITHUB_REPOSITORY/tarball/$GITHUB_SHA" |
+            tar -xz --strip-components=1
+
+      # Go as go.mod's toolchain line names it. No cache: nothing an
+      # earlier run left behind (test/workflows).
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: go.mod
+          cache: false
+
+      - name: Check Go is go.mod's toolchain
+        run: |
+          # This Go and no other: no download of a toolchain go.mod names.
+          echo "GOTOOLCHAIN=local" >> "$GITHUB_ENV"
+          want=$(awk '$1 == "toolchain" { print $2 }' go.mod)
+          got=$(GOTOOLCHAIN=local go env GOVERSION)
+          if [ "$want" != "$got" ]; then
+            echo "::error::go.mod names toolchain $want, setup-go installed $got"
+            exit 1
+          fi
+
+      # Into javo-bin/linux_<arch>/, the layout of the image's javo-bin stage.
+      - name: Compile javo
+        env:
+          JAVO_ARCHES: ${{ matrix.arch }}
+          JAVO_COMMIT: ${{ github.sha }}
+        run: scripts/build/cross-build-javo.sh "$RUNNER_TEMP/javo-bin"
+
+      # upload-artifact records the artifact's sha256; download-artifact
+      # checks it.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: javo-bin-${{ matrix.arch }}
+          path: ${{ runner.temp }}/javo-bin
+          if-no-files-found: error
+          retention-days: 30

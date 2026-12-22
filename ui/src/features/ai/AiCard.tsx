@@ -5,6 +5,7 @@ import type { Evidence, ExplainView } from '../../api'
 import { problemText } from '../../lib/http'
 import { Button } from '../../components/Button'
 import { Card } from '../../components/Card'
+import { ModelLabel } from '../../components/ModelLogo'
 import { More } from '../../components/More'
 import { Proposals } from './Proposals'
 import { PartIcon } from '../../components/Section'
@@ -151,9 +152,13 @@ export function AiCard({ name, known, bundle }: { name: string; known: boolean; 
           <Sparkles size={15} aria-hidden="true" />
           {open ? 'AI explanation' : 'Want a closer reading of the evidence?'}
         </span>
-        {open && model && <span className="faint ai-model">{model}</span>}
+        {open && model && (
+          <span className="faint ai-model">
+            <ModelLabel model={model} />
+          </span>
+        )}
         {!open && (
-          <Button size="sm" icon={Sparkles} onClick={() => setOpen(true)}>
+          <Button icon={Sparkles} onClick={() => setOpen(true)}>
             Explain more
           </Button>
         )}
@@ -164,7 +169,7 @@ export function AiCard({ name, known, bundle }: { name: string; known: boolean; 
           {explain.isError && (
             <p role="alert">
               {problemText(explain.error)}{' '}
-              <Button size="sm" onClick={ask}>
+              <Button onClick={ask}>
                 Retry
               </Button>
             </p>
@@ -176,7 +181,7 @@ export function AiCard({ name, known, bundle }: { name: string; known: boolean; 
               {(res.retryAfter ?? 0) > 0 ? (
                 <p className="muted">{left > 0 ? `${left} s` : ''}</p>
               ) : (
-                <Button size="sm" onClick={ask}>
+                <Button onClick={ask}>
                   Retry
                 </Button>
               )}

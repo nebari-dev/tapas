@@ -54,9 +54,50 @@ function api(view: object, put: (c: Call) => object = () => saved) {
 }
 
 describe('AI settings', () => {
+  describe('in person mode', () => {
+    const person = { ...fromConfig, identity: 'person', provider: 'openai', model: 'gpt-4o', keyFrom: 'none', config: { provider: 'openai', baseURL: '', model: 'gpt-4o', key: false } }
+
+    it('shows the identity and only the model field', async () => {
+      api(person)
+      renderApp('/settings/ai')
+      expect(await screen.findByText(/Identity: each person/)).toBeTruthy()
+      expect(screen.getByText(/Model from the platform config: gpt-4o\./)).toBeTruthy()
+      expect((screen.getByLabelText('Model id') as HTMLInputElement).value).toBe('gpt-4o')
+      expect(screen.queryByLabelText('Provider')).toBeNull()
+      expect(screen.queryByLabelText('API address')).toBeNull()
+      expect(screen.queryByLabelText('API key')).toBeNull()
+      expect(screen.queryByRole('button', { name: 'Remove key' })).toBeNull()
+      expect(screen.getAllByRole('textbox')).toHaveLength(1)
+    })
+
+    it('saves the model alone, then can go back to the platform config', async () => {
+      const m = api(person, () => ({ ...person, overridden: true, model: 'openrouter/anthropic/claude-sonnet:beta', updatedAt: '2026-12-11T10:00:00Z' }))
+      renderApp('/settings/ai')
+      const model = await screen.findByLabelText('Model id')
+      await userEvent.clear(model)
+      await userEvent.type(model, 'openrouter/anthropic/claude-sonnet:beta')
+      await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+      expect(await screen.findByText(/Model set here: openrouter\/anthropic\/claude-sonnet:beta\./)).toBeTruthy()
+      expect(m.calls.find((c) => c.method === 'PUT')?.body).toEqual({ model: 'openrouter/anthropic/claude-sonnet:beta' })
+      await userEvent.click(screen.getByRole('button', { name: 'Use the platform config' }))
+      await vi.waitFor(() => expect(m.count('DELETE', '/api/admin/ai')).toBe(1))
+    })
+
+    it("shows the server's refusal of a field it does not offer", async () => {
+      mockApi({
+        'GET /api/me': { body: adminMe },
+        'GET /api/admin/ai': { body: person },
+        'PUT /api/admin/ai': { status: 422, body: { status: 422, title: 'Unprocessable Entity', errors: [{ location: 'body.model', message: 'The model gateway has no such model.' }] } },
+      })
+      renderApp('/settings/ai')
+      await userEvent.click(await screen.findByRole('button', { name: 'Save' }))
+      expect(await screen.findByText('The model gateway has no such model.')).toBeTruthy()
+    })
+  })
+
   it('fills the address and model from a provider, then shows only the key end', async () => {
     const m = api(fromConfig)
-    renderApp('/settings/models')
+    renderApp('/admin/models')
     expect(await screen.findByText(/From the platform config/)).toBeTruthy()
     await openForm()
     await pick('Provider', 'OpenRouter')
@@ -75,7 +116,7 @@ describe('AI settings', () => {
 
   it('takes any address and model id with Custom', async () => {
     const m = api(fromConfig)
-    renderApp('/settings/models')
+    renderApp('/admin/models')
     await screen.findByText(/From the platform config/)
     await openForm()
     await pick('Provider', 'Custom')
@@ -92,7 +133,7 @@ describe('AI settings', () => {
 
   it("starts an anthropic platform config at Anthropic's OpenAI-compatible address", async () => {
     const m = api(fromConfig)
-    renderApp('/settings/models')
+    renderApp('/admin/models')
     await screen.findByText(/From the platform config/)
     await openForm()
     expect(screen.getByRole('combobox', { name: 'Provider' }).textContent).toContain('Anthropic')
@@ -105,7 +146,7 @@ describe('AI settings', () => {
 
   it('asks for the key again when the address moves to another server', async () => {
     api(saved)
-    renderApp('/settings/models')
+    renderApp('/admin/models')
     await openForm()
     expect(await screen.findByText(/ending in 4321\. Leave empty to keep it/)).toBeTruthy()
     await pick('Provider', 'OpenRouter')
@@ -115,7 +156,7 @@ describe('AI settings', () => {
 
   it('keeps the stored key when it is left empty, and replaces it when one is typed', async () => {
     const m = api(saved)
-    renderApp('/settings/models')
+    renderApp('/admin/models')
     expect(await screen.findByText(/ending in 4321/)).toBeTruthy()
     await openForm()
     expect((screen.getByLabelText('API address') as HTMLInputElement).value).toBe('https://router.example.com/api/v1')
@@ -136,7 +177,7 @@ describe('AI settings', () => {
 
   it('removes the stored key', async () => {
     const m = api(saved, () => ({ ...saved, keyStored: false, keyLast4: '', keyFrom: 'none' }))
-    renderApp('/settings/models')
+    renderApp('/admin/models')
     await openForm()
     await userEvent.click(await screen.findByRole('button', { name: 'Remove key' }))
     await vi.waitFor(() => expect(m.count('PUT', '/api/admin/ai')).toBe(1))
@@ -149,7 +190,7 @@ describe('AI settings', () => {
 
   it('goes back to the platform config', async () => {
     const m = api(saved)
-    renderApp('/settings/models')
+    renderApp('/admin/models')
     await openForm()
     await userEvent.click(await screen.findByRole('button', { name: 'Use the platform config' }))
     await vi.waitFor(() => expect(m.count('DELETE', '/api/admin/ai')).toBe(1))
@@ -158,7 +199,7 @@ describe('AI settings', () => {
 
   it('shows the provider in force on the page, and changes it only in the dialog', async () => {
     const m = api(saved)
-    renderApp('/settings/models')
+    renderApp('/admin/models')
     const summary = await screen.findByRole('region', { name: 'AI provider' })
     expect(within(summary).getByText('Custom')).toBeTruthy()
     expect(within(summary).getByText('https://router.example.com/api/v1')).toBeTruthy()
@@ -183,7 +224,7 @@ describe('AI settings', () => {
         body: { title: 'Invalid', status: 422, errors: [{ location: 'body.baseURL', message: 'Give the https address of the provider.' }] },
       },
     })
-    renderApp('/settings/models')
+    renderApp('/admin/models')
     await openForm()
     const url = await screen.findByLabelText('API address')
     await userEvent.clear(url)
@@ -221,9 +262,11 @@ describe('AI settings', () => {
 
   it("lists the chat models with the provider's word on images, and saves a new default and model", async () => {
     const m = modelsApi({ ...fromConfig, agent: agent() })
-    renderApp('/settings/models')
+    renderApp('/admin/models')
     const list = await screen.findByRole('list', { name: 'Chat models' })
     expect(rows(list)).toEqual(['anthropic/claude-opus-5.5', 'moonshotai/kimi-k3'])
+    // Each model has its provider's logo before it.
+    for (const li of list.querySelectorAll('li')) expect(li.querySelector('.logo .mark')).not.toBeNull()
     // The provider says both take images: no box to tick.
     expect(await within(list).findAllByText('Sees images')).toHaveLength(2)
     expect(within(list).queryByRole('checkbox')).toBeNull()
@@ -244,7 +287,7 @@ describe('AI settings', () => {
 
   it('takes a typed model id when the provider does not list its models', async () => {
     const m = modelsApi({ ...fromConfig, agent: agent() }, { models: [], error: 'The provider did not list its models. Type a model id instead.' })
-    renderApp('/settings/models')
+    renderApp('/admin/models')
     expect(await screen.findByText('The provider did not list its models. Type a model id instead.')).toBeTruthy()
     await userEvent.type(screen.getByLabelText('Model id to add'), 'vendor/new')
     await userEvent.click(screen.getByRole('button', { name: 'Add' }))
@@ -263,7 +306,7 @@ describe('AI settings', () => {
 
   it("goes back to the platform config's models", async () => {
     const m = modelsApi({ ...fromConfig, agent: agent({ overridden: true, models: ['vendor/a'], imageModels: [] }) })
-    renderApp('/settings/models')
+    renderApp('/admin/models')
     await screen.findByRole('list', { name: 'Chat models' })
     expect(screen.getByText(/Set here/, { selector: '.models-where' })).toBeTruthy()
     await userEvent.click(screen.getByRole('button', { name: "Use the platform config's models" }))
@@ -272,37 +315,41 @@ describe('AI settings', () => {
 
   it('shows no chat models while agents have none', async () => {
     modelsApi({ ...fromConfig, agent: { models: [], imageModels: [], overridden: false, config: { models: [], imageModels: [] } } })
-    renderApp('/settings/models')
+    renderApp('/admin/models')
     expect(await screen.findByText(/From the platform config/)).toBeTruthy()
     expect(screen.queryByRole('list', { name: 'Chat models' })).toBeNull()
   })
 
-  it('keeps the old address', async () => {
+  it('keeps the old addresses', async () => {
     api(fromConfig)
-    renderApp('/settings/ai')
+    const first = renderApp('/settings/ai')
     await screen.findByText(/From the platform config/)
-    expect(screen.getByRole('link', { name: 'AI' }).getAttribute('aria-current')).toBe('page')
+    expect(screen.getByRole('link', { name: 'Models' }).getAttribute('aria-current')).toBe('page')
+    first.unmount()
+    renderApp('/settings/models')
+    await screen.findByText(/From the platform config/)
+    expect(screen.getByRole('heading', { level: 1, name: 'Admin' })).toBeTruthy()
   })
 
   it('says there is nothing to set while AI is off', async () => {
     api({ enabled: false, overridden: false, keyStored: false, config: { provider: '', baseURL: '', model: '', key: false } })
-    renderApp('/settings/models')
+    renderApp('/admin/models')
     expect(await screen.findByText(/AI is turned off for this platform/)).toBeTruthy()
     expect(document.querySelector('input')).toBeNull()
   })
 
-  it('is an admin section of Settings', async () => {
+  it('is the first tab of Admin', async () => {
     api(fromConfig)
-    renderApp('/settings/models')
+    renderApp('/admin')
     await screen.findByText(/From the platform config/)
-    expect(screen.getByRole('link', { name: 'AI' }).getAttribute('aria-current')).toBe('page')
+    expect(screen.getByRole('link', { name: 'Models' }).getAttribute('aria-current')).toBe('page')
   })
 
   it('is not there for members', async () => {
     const m = mockApi({ 'GET /api/me': { body: me }, 'GET /api/secrets': { body: { items: [] } } })
-    renderApp('/settings/models')
-    expect(await screen.findByRole('heading', { level: 1, name: 'Settings' })).toBeTruthy()
-    expect(screen.queryByRole('link', { name: 'AI' })).toBeNull()
+    renderApp('/admin/models')
+    expect(await screen.findByText('This area is for platform admins.')).toBeTruthy()
+    expect(screen.queryByRole('link', { name: 'Models' })).toBeNull()
     expect(document.querySelector('input')).toBeNull()
     expect(m.count('GET', '/api/admin/ai')).toBe(0)
   })

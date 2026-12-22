@@ -507,6 +507,10 @@ var sessionOnlyRoutes = []struct {
 	{anyMethod(IsMemoryDelete), reasons.MsgMemoryDeleteSessionOnly},
 	{IsJobConnectorsChange, reasons.MsgJobConnectorsSessionOnly},
 	{anyMethod(IsApprovalDecision), reasons.MsgApprovalSessionOnly},
+	{IsWorkflowChange, reasons.MsgWorkflowSessionOnly},
+	{anyMethod(IsAILimitsAdmin), reasons.MsgAILimitsSessionOnly},
+	{anyMethod(IsCalendarRead), reasons.MsgCalendarSessionOnly},
+	{anyMethod(IsFramesRead), reasons.MsgFramesPageSessionOnly},
 }
 
 // anyMethod is the route matcher of match, which matches by path alone.
@@ -996,6 +1000,27 @@ func IsMemoryDelete(p string) bool {
 	return ok && id != "" && !strings.Contains(id, "/")
 }
 
+// IsCalendarRead is true for /api/calendar/events, which only a signed-in
+// person in the browser may use: Home reads the person's calendar there,
+// and an agent reads it through /mcp. The path is cleaned first, as
+// IsPlanDecision does.
+func IsCalendarRead(p string) bool {
+	return path.Clean("/"+p) == "/api/calendar/events"
+}
+
+// IsFramesRead is true for /api/frames and /api/frames/<name>, which only a
+// signed-in person in the browser may use: Knowledge reads Frames there
+// with the person's own Frames token, and an agent reads them through
+// /mcp. The path is cleaned first, as IsPlanDecision does.
+func IsFramesRead(p string) bool {
+	p = path.Clean("/" + p)
+	if p == "/api/frames" {
+		return true
+	}
+	name, ok := strings.CutPrefix(p, "/api/frames/")
+	return ok && name != "" && !strings.Contains(name, "/")
+}
+
 // isAppRoute is true for the route /api/workspaces/<name>/<verb>, with the
 // path cleaned first.
 func isAppRoute(p, verb string) bool {
@@ -1042,6 +1067,19 @@ func IsConnectorChange(method, p string) bool {
 	return p == connectorsAdminRoute || strings.HasPrefix(p, connectorsAdminRoute+"/")
 }
 
+// AILimitsAdminRoute is where the admin limits routes live (spec T15).
+const AILimitsAdminRoute = "/api/admin/ai/limits"
+
+// IsAILimitsAdmin is true for the admin limits routes, AILimitsAdminRoute
+// and every path under it, which only a platform admin signed in in the
+// browser may use: they act in the LLM serving pack with the admin's own
+// sign-in, so no API token can, not even an admin's. The path is cleaned
+// first, as IsPlanDecision does.
+func IsAILimitsAdmin(p string) bool {
+	p = path.Clean("/" + p)
+	return p == AILimitsAdminRoute || strings.HasPrefix(p, AILimitsAdminRoute+"/")
+}
+
 // IsJobConnectorsChange is true for a write to a job's call list,
 // /api/jobs/<name>/connectors, which only its owner signed in in the
 // browser may make: no token, not even a coding agent's own, can take a
@@ -1058,6 +1096,29 @@ func IsJobConnectorsChange(method, p string) bool {
 	}
 	name, verb, ok := strings.Cut(rest, "/")
 	return ok && name != "" && verb == "connectors"
+}
+
+// IsWorkflowChange is true for every write that shares or takes in a
+// workflow: publishing (POST /api/jobs/<name>/publish and any write under
+// /api/workflows), installing, withdrawing, and moving an installed copy
+// to another version (/api/jobs/<name>/workflow-version). Sharing one's
+// code, and running a colleague's as oneself, are a person's own choice
+// in the browser, never a token's. The path is cleaned first; OpenAPI
+// path templates ({name}) match too.
+func IsWorkflowChange(method, p string) bool {
+	if method == http.MethodGet || method == http.MethodHead {
+		return false
+	}
+	p = path.Clean("/" + p)
+	if p == "/api/workflows" || strings.HasPrefix(p, "/api/workflows/") {
+		return true
+	}
+	rest, ok := strings.CutPrefix(p, "/api/jobs/")
+	if !ok {
+		return false
+	}
+	name, verb, ok := strings.Cut(rest, "/")
+	return ok && name != "" && (verb == "publish" || verb == "workflow-version")
 }
 
 // NoTokens refuses a request made with any API token: for the routes only a

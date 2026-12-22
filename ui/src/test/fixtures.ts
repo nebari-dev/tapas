@@ -567,6 +567,7 @@ export function repoApp(name: string, over: Partial<Workspace> = {}): Workspace 
     kind: 'static',
     file: '',
     source: {
+      managed: false,
       url: 'https://github.com/example-org/site',
       ref: 'main',
       path: '',
@@ -588,7 +589,7 @@ export function previewApp(parent: string, n: number, phase = 'Running'): Worksp
     phase,
     url: `/u/alice/${parent}--pr-${n}/`,
     previewOf: { name: parent, pullNumber: n },
-    source: { url: 'https://github.com/example-org/site', ref: 'abc1234', path: '', commit: 'abc1234def', hasToken: false, tokenSecret: '', webURL: '', previewsAvailable: false, webhookConfigured: false },
+    source: { managed: false, url: 'https://github.com/example-org/site', ref: 'abc1234', path: '', commit: 'abc1234def', hasToken: false, tokenSecret: '', webURL: '', previewsAvailable: false, webhookConfigured: false },
   })
 }
 

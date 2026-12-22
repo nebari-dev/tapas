@@ -29,7 +29,7 @@ const personAgentKey = "sk-own-PLACEHOLDER-key-4321"
 // agentJSON is GET /api/ai/agent.
 type agentJSON struct {
 	Mode, Model, BaseURL, KeyLast4 string
-	Models                         []string
+	Models, ImageModels            []string
 }
 
 // personAgentFixture is a gateway with a chat app for alice and bob. In
@@ -51,7 +51,8 @@ func personAgentFixtureWith(t *testing.T, person, agentOff bool, minter *modelMi
 	if agentOff {
 		admin = apitest.AgentModel("")
 	}
-	o.Agent = apps.AgentConfig{Model: admin, More: []string{"shared/more"}, Template: "pi"}
+	// ai.agent.imageModels: in person mode, those of a person's models on it take images.
+	o.Agent = apps.AgentConfig{Model: admin, More: []string{"shared/more"}, Images: []string{"gpt-4o", "vision/other"}, Template: "pi"}
 	if person {
 		cfg.Identity = "person"
 		cfg.Person = config.AIPersonCfg{Service: modelService, KeyManagerURL: "http://key-manager.invalid", HiddenModels: []string{modelHidden}}
@@ -152,6 +153,23 @@ func TestPersonModeAgentStatusAndChatUseThePersonsList(t *testing.T) {
 	}
 	if s := agentOf(t, f, carol); s.Mode != "platform" || s.Model != "pack/default" || !slices.Equal(s.Models, []string{"pack/default"}) {
 		t.Fatalf("no row: %+v", s)
+	}
+}
+
+// Person mode: GET /api/ai/agent names as image models those of the
+// caller's models on ai.agent.imageModels, in the order of their list, so
+// the chat shows them a message's images; a person with none of them has
+// none.
+func TestPersonModeAgentStatusNamesTheImageModels(t *testing.T) {
+	f, _ := personAgentFixture(t, true, false)
+	alice, bob := apitest.LocalAlice(), "bob-1"
+	keep(t, f, alice, []string{"vision/other", "pack/default", "gpt-4o"})
+	keep(t, f, bob, []string{"claude-x"})
+	if s := agentOf(t, f, f.LoginAlice()); !slices.Equal(s.ImageModels, []string{"vision/other", "gpt-4o"}) {
+		t.Errorf("alice's image models %v, want [vision/other gpt-4o]", s.ImageModels)
+	}
+	if s := agentOf(t, f, f.Session(bob)); len(s.ImageModels) != 0 {
+		t.Errorf("bob's image models %v, want none", s.ImageModels)
 	}
 }
 

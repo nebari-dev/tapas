@@ -5,7 +5,8 @@ import type { AgentStatus, ChatStatus } from '../../api'
 import { go, location, mockApi, renderApp, type Reply } from '../../test/api'
 import { allReady, me, plan, stepsAt, templates, ws } from '../../test/fixtures'
 import { FakeXHR } from '../../test/xhr'
-import { failureOf, ownAddress } from './ChatSession'
+import { ownAddress } from '../../components/LinkSafety'
+import { failureOf } from './ChatSession'
 import { setChatConnector } from './connectors'
 import { pickChatModel } from './model'
 import { titleOf } from './shell'
@@ -35,6 +36,21 @@ function answerMessages(text: (n: number) => string, history?: (id: string) => o
     }
     const conv = /^\/api\/chat\/conversations\/([^/]+)$/.exec(path)
     if (req.method === 'GET' && conv && history) return Response.json(history(conv[1]))
+    return fetchMock(req)
+  }) as typeof fetch
+  return sent
+}
+
+/** Answers every message POST, to whatever conversation id the browser picked, with answer; records the bodies sent. */
+function holdMessages(answer: () => Promise<Response>) {
+  const sent: unknown[] = []
+  const fetchMock = globalThis.fetch as unknown as (input: Request) => Promise<Response>
+  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const req = input instanceof Request ? input : new Request(new URL(String(input), window.location.origin), init)
+    if (req.method === 'POST' && /\/api\/chat\/conversations\/[^/]+\/messages$/.test(new URL(req.url).pathname)) {
+      sent.push(await req.json())
+      return answer()
+    }
     return fetchMock(req)
   }) as typeof fetch
   return sent
@@ -81,7 +97,7 @@ async function log() {
 }
 
 async function composer() {
-  return (await screen.findByRole('textbox', { name: 'Message pi' })) as HTMLTextAreaElement
+  return (await screen.findByRole('textbox', { name: 'Message the chat' })) as HTMLTextAreaElement
 }
 
 /** The labels of the suggestions under the composer, once they are picked. */
@@ -153,27 +169,18 @@ describe('The chat at /chat', () => {
   it('asks how it can help, with the composer in the middle and suggestions under it, and starts no app', async () => {
     const calls = api({ enabled: true, template: 'chat' })
     renderApp('/chat')
-    const hello = await screen.findByRole('heading', { level: 1, name: 'How can I help?' })
-    // The animated Hub mark sits above the heading.
-    expect(hello.closest('.chat-intro')?.querySelectorAll('.chat-mark .hub-mark canvas')).toHaveLength(1)
-    expect(hello.closest('.chat-intro')?.querySelector('.chat-mark .hub-mark')?.getAttribute('data-state')).toBe('done')
+    // The first render in this file is the slowest, and under a full parallel run it can pass the default 1s.
+    const hello = await screen.findByRole('heading', { level: 1, name: 'How can I help?' }, { timeout: 3000 })
+    // The product's mark sits above the heading, one drawing per theme, and does not move.
+    const marks = [...(hello.closest('.chat-intro')?.querySelectorAll<HTMLImageElement>('.chat-mark img.brand-mark') ?? [])]
+    expect(marks.map((m) => m.className)).toEqual(['brand-mark brand-logo-light', 'brand-mark brand-logo-dark'])
+    expect(marks.every((m) => m.getAttribute('src'))).toBe(true)
+    expect(document.querySelector('.chat-mark canvas')).toBeNull()
     expect((await composer()).getAttribute('placeholder')).toBe('Ask or build anything, or type / for commands')
     expect((await suggestions())).toEqual(DEFAULTS.map((s) => s.label))
     expect(screen.queryByRole('button', { name: /^Build with/ })).toBeNull()
     expect(screen.getByRole('link', { name: 'New chat' })).toBeTruthy()
     expect(calls.calls.filter((c) => c.method !== 'GET')).toEqual([])
-  })
-
-  it('opens the mark while the composer holds text, and closes it when the text is cleared', async () => {
-    api({ enabled: true, template: 'chat', app: { name: 'pi-chat', phase: 'Running' } })
-    renderApp('/chat')
-    const mark = () => document.querySelector('.chat-mark .hub-mark')?.getAttribute('data-state')
-    const box = await composer()
-    expect(mark()).toBe('done')
-    await userEvent.type(box, 'C')
-    expect(mark()).toBe('idle')
-    await userEvent.clear(box)
-    expect(mark()).toBe('done')
   })
 
   it('fills the composer with a suggestion without sending it, and keeps the suggestions while typing', async () => {
@@ -242,7 +249,7 @@ describe('The chat at /chat', () => {
     )
     renderApp('/chat')
     await userEvent.click(await screen.findByRole('button', { name: 'Model: claude-sonnet-5' }))
-    expect((await screen.findByRole('menuitem', { name: 'Change the model in Settings' })).getAttribute('href')).toBe('/settings/agent')
+    expect((await screen.findByRole('menuitem', { name: 'Change the model in Settings' })).getAttribute('href')).toBe('/settings/model')
     await userEvent.keyboard('{Escape}')
     await userEvent.click(await screen.findByRole('button', { name: 'Connectors: 1 of 1 on' }))
     expect((await screen.findByRole('menuitemcheckbox', { name: 'GitHub' })).getAttribute('aria-checked')).toBe('true')
@@ -264,10 +271,10 @@ describe('The chat at /chat', () => {
     )
     renderApp('/chat')
     await userEvent.click(await screen.findByRole('button', { name: 'Memory: 2 remembered' }))
-    expect(await screen.findByText('Pi remembers 2 things about you')).toBeTruthy()
-    expect(screen.getByRole('menuitem', { name: 'Manage memories' }).getAttribute('href')).toBe('/settings/agent')
+    expect(await screen.findByText('The chat remembers 2 things about you')).toBeTruthy()
+    expect(screen.getByRole('menuitem', { name: 'Manage memories' }).getAttribute('href')).toBe('/knowledge/memories')
     await userEvent.click(screen.getByRole('menuitem', { name: 'Remember something' }))
-    const box = screen.getByRole('textbox', { name: 'Message pi' }) as HTMLTextAreaElement
+    const box = screen.getByRole('textbox', { name: 'Message the chat' }) as HTMLTextAreaElement
     await waitFor(() => expect(box.value).toBe('remember: '))
     await waitFor(() => expect(document.activeElement).toBe(box))
   })
@@ -321,9 +328,9 @@ describe('The chat at /chat', () => {
   it('tells a person with no model to add one in Settings, with no composer', async () => {
     api({ enabled: true, template: 'chat' }, {}, { ...agent, mode: 'login' })
     renderApp('/chat')
-    const note = await screen.findByText('Pi needs a model before it can chat.')
-    expect(within(note.closest('.banner') as HTMLElement).getByRole('link', { name: 'Settings' }).getAttribute('href')).toBe('/settings/agent')
-    expect(screen.queryByRole('textbox', { name: 'Message pi' })).toBeNull()
+    const note = await screen.findByText('The chat needs a model before it can answer.')
+    expect(within(note.closest('.banner') as HTMLElement).getByRole('link', { name: 'Settings' }).getAttribute('href')).toBe('/settings/model')
+    expect(screen.queryByRole('textbox', { name: 'Message the chat' })).toBeNull()
   })
 
   it('creates the chat app on the first message, shows it starting, then streams the reply', async () => {
@@ -359,12 +366,12 @@ describe('The chat at /chat', () => {
     await userEvent.type(box, 'Chart sales.csv by month{Enter}')
     await waitFor(() => expect(location()).toMatch(ID))
     expect(await (await log()).findByText('Chart sales.csv by month')).toBeTruthy()
-    expect(calls.calls.find((c) => c.method === 'POST' && c.path === '/api/workspaces')?.body).toEqual({ displayName: 'pi chat', template: 'chat', sample: true })
+    expect(calls.calls.find((c) => c.method === 'POST' && c.path === '/api/workspaces')?.body).toEqual({ displayName: 'Chat', template: 'chat', sample: true })
     expect(calls.count('POST', '/api/workspaces')).toBe(1)
     expect(await screen.findByText('plan')).toBeTruthy()
     expect(sent).toEqual({ text: 'Chart sales.csv by month' })
     // The finished reply is announced once, and the browser tab shows the title.
-    await waitFor(() => expect(screen.getByText(/^pi replied: Here is the/)).toBeTruthy())
+    await waitFor(() => expect(screen.getByText(/^The chat replied: Here is the/)).toBeTruthy())
     expect(document.title).toMatch(/^Chart sales\.csv by month · /)
     // Suggestions are only under a new chat's composer.
     expect(screen.queryByRole('list', { name: 'Suggestions' })).toBeNull()
@@ -391,6 +398,29 @@ describe('The chat at /chat', () => {
     expect(within(all).getAllByRole('link', { name: 'Chart sales by month' })).toHaveLength(1)
   })
 
+  it('keeps a new conversation listed above earlier ones while the reply streams', async () => {
+    const earlier = { id: CONV, title: 'Earlier chat', createdAt: '2026-12-02T10:00:00Z', updatedAt: '2026-12-02T10:00:01Z' }
+    const calls = api(
+      { enabled: true, template: 'chat', app: { name: 'pi-chat', phase: 'Running' } },
+      { 'GET /api/chat/conversations': () => ({ body: { items: [earlier] } }) },
+    )
+    // The reply never ends, so pi never saves the conversation.
+    const fetchMock = globalThis.fetch as unknown as (input: Request) => Promise<Response>
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const req = input instanceof Request ? input : new Request(new URL(String(input), window.location.origin), init)
+      if (req.method === 'POST' && /\/api\/chat\/conversations\/[^/]+\/messages$/.test(new URL(req.url).pathname)) return new Promise<Response>(() => {})
+      return fetchMock(req)
+    }) as typeof fetch
+    renderApp('/chat')
+    const all = await screen.findByRole('navigation', { name: 'All' })
+    await within(all).findByRole('link', { name: 'Earlier chat' })
+    const before = calls.count('GET', '/api/chat/conversations')
+    await userEvent.type(await composer(), 'Chart sales by month{Enter}')
+    // The sidebar reads the list again as the address moves to the new conversation.
+    await waitFor(() => expect(calls.count('GET', '/api/chat/conversations')).toBeGreaterThan(before))
+    await waitFor(() => expect(within(all).getAllByRole('link').map((a) => a.textContent)).toEqual(['Chart sales by month', 'Earlier chat']))
+  })
+
   it('starts a stopped chat app before the first message, once', async () => {
     let phase = 'Stopped'
     const calls = api(
@@ -413,6 +443,62 @@ describe('The chat at /chat', () => {
     expect(await screen.findByRole('list', { name: 'Startup steps' })).toBeTruthy()
     expect(calls.count('POST', '/api/workspaces/pi-chat/start')).toBe(1)
     expect(calls.count('POST', '/api/workspaces')).toBe(0)
+  })
+
+  it('shows the reply working as soon as a message is sent, before the chat app answers', async () => {
+    const calls = api({ enabled: true, template: 'chat', app: { name: 'pi-chat', phase: 'Running' } })
+    // The chat app has not answered yet.
+    const sent = holdMessages(() => new Promise<Response>(() => {}))
+    renderApp('/chat')
+    await userEvent.type(await composer(), 'Hello{Enter}')
+    const working = await (await log()).findByRole('button', { name: 'Working…' })
+    expect(working.closest('[data-working]')).toBeTruthy()
+    await waitFor(() => expect(sent.length).toBe(1), { timeout: 3000 })
+    // The status read just now said the app runs: the message does not wait on another.
+    expect(calls.count('GET', '/api/chat/status')).toBe(1)
+  })
+
+  it('shows the reply working once it started, until pi says something', async () => {
+    const started = new ReadableStream<Uint8Array>({
+      start(c) {
+        c.enqueue(new TextEncoder().encode(`data: ${JSON.stringify({ type: 'start', messageId: 'm1' })}\n\ndata: ${JSON.stringify({ type: 'start-step' })}\n\n`))
+      },
+    })
+    api({ enabled: true, template: 'chat', app: { name: 'pi-chat', phase: 'Running' } })
+    holdMessages(async () => new Response(started, { headers: { 'Content-Type': 'text/event-stream', 'X-Vercel-Ai-Ui-Message-Stream': 'v1' } }))
+    renderApp('/chat')
+    await userEvent.type(await composer(), 'Hello{Enter}')
+    await waitFor(async () => expect((await log()).getAllByRole('button', { name: 'Working…' })).toHaveLength(1), { timeout: 3000 })
+  })
+
+  it('keeps the sent message and the working reply on screen, without a gap, until pi writes', async () => {
+    api({ enabled: true, template: 'chat', app: { name: 'pi-chat', phase: 'Running' } })
+    const enc = new TextEncoder()
+    let push: (o: object) => void = () => {}
+    const body = new ReadableStream<Uint8Array>({ start: (c) => void (push = (o) => c.enqueue(enc.encode(`data: ${JSON.stringify(o)}\n\n`))) })
+    holdMessages(async () => new Response(body, { headers: { 'Content-Type': 'text/event-stream', 'X-Vercel-Ai-Ui-Message-Stream': 'v1' } }))
+    // What is on screen after each change: the sent message, and the working block (the same element, or a new one).
+    const seen: string[] = []
+    let block: Element | null = null
+    const watch = new MutationObserver(() => {
+      const asked = [...document.querySelectorAll('.chat-log p')].some((p) => p.textContent === 'Hello')
+      const now = document.querySelector('.chat-log [data-working]')
+      const state = `${asked ? 'asked' : '-'} ${now ? (block && now !== block ? 'new block' : 'working') : '-'}`
+      block = now
+      if (seen.at(-1) !== state) seen.push(state)
+    })
+    watch.observe(document.body, { subtree: true, childList: true, attributes: true })
+    renderApp('/chat')
+    await userEvent.type(await composer(), 'Hello{Enter}')
+    await (await log()).findByRole('button', { name: 'Working…' })
+    // The chat app answers: the reply starts, still with nothing said.
+    push({ type: 'start', messageId: 'm1' })
+    push({ type: 'start-step' })
+    push({ type: 'text-start', id: 't1' })
+    push({ type: 'text-delta', id: 't1', delta: 'Hi there' })
+    expect(await screen.findByText('Hi there')).toBeTruthy()
+    watch.disconnect()
+    expect(seen).toEqual(['- -', 'asked working', 'asked -'])
   })
 
   it('stops a streaming reply, then takes a new message', async () => {
@@ -484,7 +570,8 @@ describe('The chat at /chat', () => {
     renderApp(`/chat/${CONV}`)
     expect(await screen.findByText('One file: app.py.')).toBeTruthy()
     expect((await log()).getByText('What is in this folder?')).toBeTruthy()
-    expect(screen.getByRole('button', { name: 'Copy' })).toBeTruthy()
+    // A reply has no Copy under it.
+    expect(screen.queryByRole('button', { name: 'Copy' })).toBeNull()
     expect(screen.queryByText('never shown')).toBeNull()
     // The reasoning and the tool call are one closed block, which says what was done.
     const work = screen.getByRole('button', { name: 'Thought and ran a command' })
@@ -529,7 +616,8 @@ describe('The chat at /chat', () => {
     expect(works).toHaveLength(1)
     expect(works[0].compareDocumentPosition(text) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     await userEvent.click(works[0])
-    expect(screen.getAllByRole('button', { name: /Thought\s*, done/ })).toHaveLength(2)
+    // Both times pi reasoned are one line.
+    expect(screen.getAllByRole('button', { name: /Thought\s*, done/ })).toHaveLength(1)
     await userEvent.click(screen.getByRole('button', { name: /Wrote app\.py/ }))
     expect((await screen.findByRole('region', { name: 'Contents of app.py' })).textContent).toContain('print("hi")')
   })
@@ -662,9 +750,9 @@ describe('The chat at /chat', () => {
     )
     renderApp(`/chat/${CONV}`)
     const text = await screen.findByText('It goes in once you approve it.')
-    const card = await screen.findByRole('article', { name: /run notion-create-pages in Notion/ })
+    const card = await screen.findByRole('article', { name: /Create pages in Notion/ })
     expect(text.compareDocumentPosition(card) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
-    expect(within(card).getByRole('button', { name: 'Run notion-create-pages' })).toBeTruthy()
+    expect(within(card).getByRole('button', { name: 'Create pages' })).toBeTruthy()
     // The steps are closed; the card does not fold away with them.
     expect(screen.getByRole('button', { name: 'Used a tool' }).getAttribute('aria-expanded')).toBe('false')
   })
@@ -686,12 +774,12 @@ describe('The chat at /chat', () => {
     await userEvent.type(await composer(), 'Make an app{Enter}')
     await waitFor(() => expect(go).toBeTruthy())
     send({ type: 'start', messageId: 'm1' }, { type: 'start-step' }, { type: 'reasoning-start', id: 'r1' }, { type: 'reasoning-delta', id: 'r1', delta: 'Write the file first.' })
-    // Working: the block is open, and the step running now shows what pi writes.
+    // Working: the block is open, and the step running now is the box alone: "Thinking" once, with no line over it.
     const work = await screen.findByRole('button', { name: 'Working…' })
     expect(work.getAttribute('aria-expanded')).toBe('true')
-    await waitFor(() => expect(document.querySelector('.work-live-stream')?.textContent).toContain('Write the file first.'))
-    // The step running now is the box alone: "Thinking" once, with no line over it.
-    expect(document.querySelector('.work-live-title')?.textContent).toBe('Thinking, running')
+    await waitFor(() => expect(document.querySelector('.work-live-title')?.textContent).toBe('Thinking, running'))
+    // What pi thinks is not written out as it thinks it.
+    expect(document.querySelector('.work-live-stream')?.textContent).not.toContain('Write the file first.')
     expect(screen.queryByRole('button', { name: /Thinking/ })).toBeNull()
     send(
       { type: 'reasoning-end', id: 'r1' },
@@ -779,9 +867,9 @@ describe('The chat at /chat', () => {
     const waiting = await screen.findByRole('button', { name: 'Waiting for you…' })
     expect(waiting.getAttribute('aria-expanded')).toBe('true')
     expect(screen.queryByRole('button', { name: 'Working…' })).toBeNull()
-    const card = await screen.findByRole('article', { name: /run notion-create-pages in Notion/ })
+    const card = await screen.findByRole('article', { name: /Create pages in Notion/ })
     expect(waiting.compareDocumentPosition(card) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
-    await userEvent.click(within(card).getByRole('button', { name: 'Run notion-create-pages' }))
+    await userEvent.click(within(card).getByRole('button', { name: 'Create pages' }))
     await waitFor(() => expect(calls.count('POST', '/api/plans/p4/approve')).toBe(1))
     // The call returns with what the approved call answered, and pi goes on.
     send(
@@ -1231,6 +1319,85 @@ describe('a conversation that goes wrong, or is reloaded mid-reply', () => {
     await waitFor(() => expect(calls.count('POST', '/api/workspaces/pi-chat/start')).toBe(2))
   })
 
+  it('tells a person over their spending limit what they spent, their limit and when it resets, in place of the error', async () => {
+    const overLimit = { enabled: true, over: true, spent: '10.25', limit: '10', source: 'default', resetsAt: '2027-01-01T00:00:00Z' }
+    const calls = api(running, {
+      [`GET /api/chat/conversations/${CONV}`]: conv([asked, answered]),
+      [`POST /api/chat/conversations/${CONV}/messages`]: [
+        sse({ type: 'start', messageId: 'm1' }, { type: 'error', errorText: '429 You have reached your spending limit.' }),
+        reply('Second time lucky.'),
+      ],
+      'GET /api/ai/limit': [{ body: overLimit }, { body: { ...overLimit, over: false, limit: '20' } }],
+    })
+    renderApp(`/chat/${CONV}`)
+    await (await log()).findByText('Small plates.')
+    await userEvent.type(await composer(), 'And churros?{Enter}')
+    const notice = await screen.findByText(/reached your AI spending limit/)
+    const words = notice.closest('.banner')?.textContent
+    expect(words).toContain('Spent: $10.25.')
+    expect(words).toContain('Limit: $10.00.')
+    expect(words).toContain('Resets:')
+    expect(screen.queryByText(/429 You have reached/)).toBeNull()
+    expect(calls.count('GET', '/api/ai/limit')).toBe(1)
+    // An admin raised the limit: trying again works, and the notice goes.
+    await userEvent.click(screen.getByRole('button', { name: 'Try again' }))
+    expect(await (await log()).findByText('Second time lucky.')).toBeTruthy()
+    expect(screen.queryByText(/reached your AI spending limit/)).toBeNull()
+  })
+
+  it('shows the reply\'s own error to a person under their limit, and asks the limit again at each failure', async () => {
+    const under = { enabled: true, over: false, spent: '1.00', limit: '10', source: 'default', resetsAt: '2027-01-01T00:00:00Z' }
+    const refused = sse({ type: 'start', messageId: 'm1' }, { type: 'error', errorText: 'The model refused: rate limit reached.' })
+    const calls = api(running, {
+      [`GET /api/chat/conversations/${CONV}`]: conv([asked, answered]),
+      [`POST /api/chat/conversations/${CONV}/messages`]: [refused, refused],
+      'GET /api/ai/limit': { body: under },
+    })
+    renderApp(`/chat/${CONV}`)
+    await (await log()).findByText('Small plates.')
+    await userEvent.type(await composer(), 'And churros?{Enter}')
+    expect(await screen.findByText(/rate limit reached/)).toBeTruthy()
+    expect(screen.queryByText(/reached your AI spending limit/)).toBeNull()
+    await userEvent.click(screen.getByRole('button', { name: 'Try again' }))
+    await vi.waitFor(() => expect(calls.count('GET', '/api/ai/limit')).toBe(2))
+    expect(await screen.findByText(/rate limit reached/)).toBeTruthy()
+  })
+
+  it('asks the limit once where limits are off', async () => {
+    const refused = sse({ type: 'start', messageId: 'm1' }, { type: 'error', errorText: 'The model refused: rate limit reached.' })
+    const calls = api(running, {
+      [`GET /api/chat/conversations/${CONV}`]: conv([asked, answered]),
+      [`POST /api/chat/conversations/${CONV}/messages`]: [refused, refused, reply('Third time lucky.')],
+      'GET /api/ai/limit': { body: { enabled: false } },
+    })
+    renderApp(`/chat/${CONV}`)
+    await (await log()).findByText('Small plates.')
+    await userEvent.type(await composer(), 'And churros?{Enter}')
+    await screen.findByText(/rate limit reached/)
+    await userEvent.click(screen.getByRole('button', { name: 'Try again' }))
+    await vi.waitFor(() => expect(calls.count('POST', `/api/chat/conversations/${CONV}/messages`)).toBe(2))
+    await screen.findByText(/rate limit reached/)
+    expect(calls.count('GET', '/api/ai/limit')).toBe(1)
+  })
+
+  it('puts a provider\'s refusal in plain words, with the raw error behind Show details', async () => {
+    const raw = '402: {"message":"Prompt tokens limit exceeded: 79393 > 72382. To increase, visit https://openrouter.ai/keys/0123","code":402}'
+    api(running, {
+      [`GET /api/chat/conversations/${CONV}`]: conv([asked, answered]),
+      [`POST /api/chat/conversations/${CONV}/messages`]: sse({ type: 'start', messageId: 'm1' }, { type: 'error', errorText: raw }),
+      'GET /api/ai/limit': { body: { enabled: false } },
+    })
+    renderApp(`/chat/${CONV}`)
+    await (await log()).findByText('Small plates.')
+    await userEvent.type(await composer(), 'And churros?{Enter}')
+    const banner = (await screen.findByText(/too long for what is left/)).closest<HTMLElement>('.banner')!
+    expect(within(banner).getByRole('link', { name: 'Start a new chat' }).getAttribute('href')).toBe('/chat')
+    expect(within(banner).getByRole('button', { name: 'Try again' })).toBeTruthy()
+    expect(screen.queryByText(raw)).toBeNull()
+    await userEvent.click(within(banner).getByRole('button', { name: 'Show details' }))
+    expect(within(banner).getByText(raw)).toBeTruthy()
+  })
+
   it('names the action for each failure', () => {
     expect(failureOf(new TypeError('Failed to fetch'), undefined).action).toBe('reconnect')
     expect(failureOf(new Error('{"title":"A reply is still streaming."}'), 'ChatBusy')).toMatchObject({ action: 'follow', text: 'A reply is still streaming.' })
@@ -1430,8 +1597,12 @@ describe('picking the model', () => {
     await (await log()).findByText('Small plates.')
     await userEvent.type(await composer(), 'One{Enter}')
     expect(await (await log()).findByText('Reply 1.')).toBeTruthy()
-    await userEvent.click(await screen.findByRole('button', { name: 'Model: admin/default' }))
+    const chip = await screen.findByRole('button', { name: 'Model: admin/default' })
+    // The provider's mark comes before the model, on the chip and on each choice.
+    expect(chip.querySelector('.logo')).not.toBeNull()
+    await userEvent.click(chip)
     expect((await screen.findByRole('menuitemradio', { name: 'admin/default' })).getAttribute('aria-checked')).toBe('true')
+    for (const choice of screen.getAllByRole('menuitemradio')) expect(choice.querySelector('.logo')).not.toBeNull()
     expect(screen.queryByRole('menuitem', { name: 'Change the model in Settings' })).toBeNull()
     await userEvent.click(screen.getByRole('menuitemradio', { name: 'fast/model' }))
     expect(await screen.findByRole('button', { name: 'Model: fast/model' })).toBeTruthy()
@@ -1483,6 +1654,7 @@ describe('picking the model', () => {
     await l.findByText('Third.')
     const notes = l.getAllByText(/^Answered by/)
     expect(notes.map((n) => n.textContent)).toEqual(['Answered by fast/model'])
+    expect(notes[0].querySelector('.logo')).not.toBeNull()
     expect(notes[0].parentElement?.textContent).toContain('Third.')
   })
 })
@@ -1672,7 +1844,7 @@ describe('images for the model', () => {
 
   it('says a text-only model cannot see an image, and sends it by path', async () => {
     const sent = await sendWith(textOnly, [png('shot.png')], [saved('shot.png')])
-    expect(screen.getByText('text/model cannot see images. Pi gets them by path.').getAttribute('role')).toBe('status')
+    expect(screen.getByText('text/model cannot see images. The chat can still open them as files.').getAttribute('role')).toBe('status')
     await waitFor(() => expect(sendButton().disabled).toBe(false))
     await userEvent.keyboard('{Enter}')
     await (await log()).findByText('Seen.')
@@ -1682,7 +1854,7 @@ describe('images for the model', () => {
   it('shows the model at most 4 images, each of at most 5 MiB, and says which go by path', async () => {
     const names = ['a.png', 'b.png', 'c.png', 'd.png', 'e.png']
     const sent = await sendWith(vision, [png('big.png', 5 * 1024 * 1024 + 1), ...names.map((n) => png(n))], [saved('big.png'), ...names.map(saved)])
-    expect(screen.getByText('big.png is larger than 5 MiB, the most the model can see. The model sees the first 4 images; pi gets the others by path.')).toBeTruthy()
+    expect(screen.getByText('big.png is larger than 5 MiB, the most the model can see. The model sees the first 4 images; the chat can still open the others as files.')).toBeTruthy()
     await waitFor(() => expect(sendButton().disabled).toBe(false))
     await userEvent.keyboard('{Enter}')
     await (await log()).findByText('Seen.')
@@ -1899,5 +2071,48 @@ describe('Slash commands in the composer', () => {
     const again = await log()
     expect(await again.findByText('Compacted the conversation.')).toBeTruthy()
     expect(again.getByText('/compact keep the plan')).toBeTruthy()
+  })
+
+  it('says so when a reply ends with no answer, and again once the conversation is loaded again', async () => {
+    const note = 'The model ended its turn without writing an answer. Send your message again. If this chat is long, type /compact first to shorten it.'
+    api(running, { [`GET /api/chat/conversations/${CONV}`]: { body: { id: CONV, messages: [{ id: 'u1', role: 'user', parts: [{ type: 'text', text: 'hi' }] }] } } })
+    const fetchMock = globalThis.fetch
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const req = input instanceof Request ? input : new Request(new URL(String(input), window.location.origin), init)
+      if (req.method === 'POST' && new URL(req.url).pathname.endsWith('/messages')) {
+        const r = sse(
+          { type: 'start', messageId: 'r1' },
+          { type: 'start-step' },
+          { type: 'reasoning-start', id: 'r1-1-reasoning0' },
+          { type: 'reasoning-delta', id: 'r1-1-reasoning0', delta: 'I should write the report.' },
+          { type: 'reasoning-end', id: 'r1-1-reasoning0' },
+          { type: 'finish-step' },
+          { type: 'data-no-answer', data: { note } },
+          { type: 'finish', finishReason: 'stop' },
+        )
+        return new Response(r.body as string, { headers: r.headers })
+      }
+      return fetchMock(req)
+    }) as typeof fetch
+    renderApp(`/chat/${CONV}`)
+    await (await log()).findByText('hi')
+    await userEvent.type(await composer(), 'Write the report.')
+    await userEvent.keyboard('{Enter}')
+    expect(await (await log()).findByText(note)).toBeTruthy()
+    cleanup()
+
+    api(running, {
+      [`GET /api/chat/conversations/${CONV}`]: {
+        body: {
+          id: CONV,
+          messages: [
+            { id: 'u1', role: 'user', parts: [{ type: 'text', text: 'Write the report.' }] },
+            { id: 'r1', role: 'assistant', parts: [{ type: 'step-start' }, { type: 'reasoning', text: 'I should write the report.', state: 'done' }, { type: 'data-no-answer', data: { note } }] },
+          ],
+        },
+      },
+    })
+    renderApp(`/chat/${CONV}`)
+    expect(await (await log()).findByText(note)).toBeTruthy()
   })
 })

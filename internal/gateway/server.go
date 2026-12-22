@@ -22,6 +22,7 @@ import (
 	"github.com/nebari-dev/javo/internal/ai"
 	"github.com/nebari-dev/javo/internal/ai/agentproxy"
 	"github.com/nebari-dev/javo/internal/ai/aisettings"
+	"github.com/nebari-dev/javo/internal/ai/packapi"
 	"github.com/nebari-dev/javo/internal/approvals"
 	"github.com/nebari-dev/javo/internal/auth/session"
 	"github.com/nebari-dev/javo/internal/auth/token"
@@ -48,10 +49,13 @@ import (
 	"github.com/nebari-dev/javo/internal/gateway/apps"
 	"github.com/nebari-dev/javo/internal/gateway/authn"
 	"github.com/nebari-dev/javo/internal/gateway/branding"
+	"github.com/nebari-dev/javo/internal/gateway/calendar"
 	"github.com/nebari-dev/javo/internal/gateway/chat"
 	"github.com/nebari-dev/javo/internal/gateway/clusterview"
 	gwconnectors "github.com/nebari-dev/javo/internal/gateway/connectors"
 	"github.com/nebari-dev/javo/internal/gateway/environments"
+	"github.com/nebari-dev/javo/internal/gateway/frames"
+	"github.com/nebari-dev/javo/internal/gateway/home"
 	"github.com/nebari-dev/javo/internal/gateway/hooks"
 	"github.com/nebari-dev/javo/internal/gateway/jobs"
 	"github.com/nebari-dev/javo/internal/gateway/memories"
@@ -66,6 +70,7 @@ import (
 	"github.com/nebari-dev/javo/internal/gateway/storage"
 	"github.com/nebari-dev/javo/internal/gateway/streams"
 	"github.com/nebari-dev/javo/internal/gateway/templates"
+	"github.com/nebari-dev/javo/internal/gateway/workflows"
 	"github.com/nebari-dev/javo/internal/jobs/engine"
 	"github.com/nebari-dev/javo/internal/model"
 	"github.com/nebari-dev/javo/internal/netprobe"
@@ -143,6 +148,11 @@ type Config struct {
 	// AISettings model in force as the platform default. AgentTokens is
 	// then required.
 	PersonModels *personmodels.Source
+	// PackAPI is the pack's key manager client in person mode, for
+	// GET /api/ai/limit (with the caller's own token) and the admin limits
+	// routes (with the signed-in admin's own token); nil in shared mode.
+	// NewServer needs it with PersonModels.
+	PackAPI *packapi.Client
 	// Frames is the frames section, defaults applied.
 	Frames config.FramesCfg
 	// Activity records the use of apps for "Stop when idle": the chat
@@ -157,6 +167,9 @@ type Config struct {
 	// PreviewsEnabled says the platform lets apps from a GitHub repository
 	// turn on previews (the app view reports it as previewsAvailable).
 	PreviewsEnabled bool
+	// Editing is source.editing.enabled: owners may add
+	// editors to apps from a GitHub repository.
+	Editing bool
 	// Thumbnails lets an app's owner give its card a picture
 	// (config thumbnails.enabled). Off, the picture routes are not served and
 	// app views carry no thumbnail.
@@ -257,7 +270,7 @@ type Config struct {
 	// routes with memory off, so they answer 404 and say so.
 	Memories *memories.API
 	// AISettings is the AI settings in force, which platform admins change
-	// in Settings > AI; nil while AI is off.
+	// in Admin > Models; nil while AI is off.
 	AISettings *aisettings.Live
 	// AIIncludeOwners names app owners in the admin report and its answers.
 	AIIncludeOwners bool
@@ -276,6 +289,9 @@ type Config struct {
 	// owners approve, plans for jobs that call connectors (Q88). False
 	// refuses both; jobs approved already keep running.
 	JobPlans bool
+	// Workflows is workflows.enabled with the catalogue and registry
+	// shared workflows use; off answers 404 on every workflow route.
+	Workflows workflows.Options
 	// JobPolicy decides a job's connector calls by the job's own rules; nil
 	// (a binary built with the tag local, or connectors off) denies every
 	// job call that has rules.
@@ -329,6 +345,9 @@ type Server struct {
 	// internalHost serves /api/ and /mcp like uiHost (Config.InternalHost).
 	internalHost string
 	apps         http.Handler
+	// old redirects the path addresses apps had before urls.mode became
+	// subdomain; nil in path mode.
+	old *oldAppAddresses
 	// ui is the built UI's files (nil without one): on one host they are
 	// never an app's root request.
 	ui http.FileSystem
@@ -373,8 +392,10 @@ func NewServer(cfg Config) *Server {
 	if now == nil {
 		now = time.Now
 	}
+	var pack *packLimits // the pack's limits; nil in shared mode
 	if cfg.PersonModels != nil {
 		wirePersonMode(cfg)
+		pack = wirePersonLimits(cfg, now)
 		cfg.Agent.Person = personAgentModels(
 			modelCredentials{Tokens: cfg.AgentTokens, Service: cfg.PersonModels.Service, Source: cfg.PersonModels},
 			agentModel(cfg.Agent.Model))
@@ -432,24 +453,31 @@ func NewServer(cfg Config) *Server {
 		Logs: cfg.Executor, NetworkPolicy: cfg.NetworkPolicy, Images: cfg.ContainerImages, Tokens: cfg.Tokens,
 		IdleStop: cfg.IdleStop, Diagnose: cfg.Diagnose, Environments: envs,
 		NebiTokens: cfg.NebiTokens, IDToken: a.IDToken,
-		PreviewsEnabled: cfg.PreviewsEnabled, Thumbnails: cfg.Thumbnails, PreviewsMaxPerApp: cfg.PreviewsMaxPerApp,
+		PreviewsEnabled: cfg.PreviewsEnabled, Editing: cfg.Editing, Thumbnails: cfg.Thumbnails, PreviewsMaxPerApp: cfg.PreviewsMaxPerApp,
 		Now: now, URLs: cfg.URLs, CodeHosts: cfg.CodeHosts, Trust: trust, AppModels: cfg.AppModels,
 		Plans: cfg.Plans, AI: cfg.AI, AIFeatures: cfg.AIFeatures, AIIncludeOwners: cfg.AIIncludeOwners,
 		People: cfg.People, Sharing: cfg.Sharing, StaleAfter: cfg.StaleAfter,
-		Streams: logStreams, ThumbnailDecodes: limits.ThumbnailDecodes, Agent: cfg.Agent,
+		Streams: logStreams, ThumbnailDecodes: limits.ThumbnailDecodes, Agent: cfg.Agent, Limit: limitOf(pack),
 		ExtraActions: slices.Concat(connectorActions(cb, cfg.Roles, agentTokensOf(cfg)),
 			jobActions(cb, cfg.Roles, jobsAPI, runsOnKubernetes(cfg.Runs), cfg.JobPlans, ratelimit.NewBuckets())),
 	})
 	ws.Register(api)
 	(&secrets.API{DB: cfg.Store, Roles: cfg.Roles}).Register(api)
+	(&home.API{Layouts: cfg.Store.HomeLayouts(), EmbedApps: home.EmbedSource(cfg.URLs, cfg.Exposure) != ""}).Register(api)
 	if cfg.Memories != nil {
 		cfg.Memories.Register(api)
 	} else {
 		(&memories.API{}).Register(api)
 	}
-	(&admin.API{Workspaces: ws, DB: cfg.Store, People: cfg.People, Roles: cfg.Roles, Now: now, Backups: cfg.Backups, Cluster: cfg.Cluster, Logs: cfg.Executor, AI: cfg.AISettings, Trust: trust}).Register(api)
+	adminAPI := &admin.API{Workspaces: ws, DB: cfg.Store, People: cfg.People, Roles: cfg.Roles, Now: now, Backups: cfg.Backups, Cluster: cfg.Cluster, Logs: cfg.Executor, AI: cfg.AISettings, Trust: trust}
+	if pack != nil { // as a.OfflineTokens above: a nil one stays a nil interface
+		adminAPI.Limits = pack
+	}
+	adminAPI.Register(api)
 	(&templates.API{DB: cfg.Store, Roles: cfg.Roles, Run: run, Idle: cfg.IdleStop}).Register(api)
 	mountConnectors(api, cfg)
+	(&calendar.API{Reader: calendarReader(cb), CallerOf: pageCaller(cfg.Roles), PublicURL: cfg.MCP.PublicURL, Now: cfg.Now}).Register(api)
+	(&frames.API{Reader: framesReader(cb, framesOn(cfg)), CallerOf: framesPageCaller(cfg.Roles, agentTokensOf(cfg))}).Register(api)
 	chatAddr := cfg.AppAddr
 	if chatAddr == nil && cfg.Executor != nil {
 		chatAddr = cfg.Executor.Addr
@@ -487,6 +515,14 @@ func NewServer(cfg Config) *Server {
 	if cfg.Approvals != nil {
 		(&approvalsapi.API{Service: cfg.Approvals, Apps: cfg.Store.Apps()}).Register(api)
 	}
+	wf := &workflows.API{DB: cfg.Store, Roles: cfg.Roles, Homes: cfg.Homes, Jobs: jobsAPI, Options: cfg.Workflows}
+	if cfg.Connectors != nil {
+		wf.Connectors = cfg.Connectors
+	}
+	if cfg.JobPolicy != nil {
+		wf.JobPolicy = cfg.JobPolicy
+	}
+	wf.Register(api)
 
 	if cfg.CodeHosts != nil {
 		mux.Handle("POST "+hooks.Route, &hooks.Receiver{
@@ -521,6 +557,11 @@ func NewServer(cfg Config) *Server {
 		p.NoMemory = func(ctx context.Context) bool { return !authn.ViaAgentModelToken(ctx) && authn.ViaAppModelToken(ctx) }
 	}
 	mux.Handle("/api/", noSniff(authn.SameOrigin(a.RequireUser(catalogFallback(apiMux)))))
+	// The clone steps of app pods read the repositories Tapas keeps with
+	// each app's clone token, not a person's sign-in.
+	mux.Handle(apps.RepoClonePath, noSniff(apps.RepoClone(cfg.Store)))
+	// People reach the code of apps they may edit with Git, as themselves.
+	mux.Handle(apps.CodePath, noSniff(apps.CodeSignIn(a.RequireUser(ws.Code()))))
 	docs := apiDocs(cfg.API.Docs.Enabled, cfg.UIDir)
 	mux.Handle("GET "+apiDocsRoute, docs)
 	mux.Handle("GET /api/docs", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -548,7 +589,7 @@ func NewServer(cfg Config) *Server {
 		ui = http.Dir(cfg.UIDir)
 	}
 	if ui != nil {
-		mux.Handle("/", uiHandler(ui, cfg.Branding.ImageOrigins()))
+		mux.Handle("/", uiHandler(ui, cfg.Branding.ImageOrigins(), home.EmbedSource(cfg.URLs, cfg.Exposure)))
 	}
 	// App requests on the UI host (/u/) carry the app's own uploads; only
 	// the platform's routes get the body deadline.
@@ -560,7 +601,8 @@ func NewServer(cfg Config) *Server {
 		}
 		bodies.ServeHTTP(w, r)
 	})
-	srv := &Server{API: api, mux: mux, handler: handler, exp: cfg.Exposure, uiHost: cfg.URLs.UIHost, internalHost: cfg.InternalHost, https: cfg.URLs.URLScheme() == "https", ui: ui, refreshes: refreshes}
+	srv := &Server{API: api, mux: mux, handler: handler, exp: cfg.Exposure, uiHost: cfg.URLs.UIHost, internalHost: cfg.InternalHost, https: cfg.URLs.URLScheme() == "https", ui: ui, refreshes: refreshes,
+		old: newOldAppAddresses(cfg.URLs, cfg.Exposure)}
 	return srv
 }
 
@@ -630,6 +672,11 @@ var gatewayHeaders = map[string]string{
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if s.https {
 		w.Header().Set("Strict-Transport-Security", hsts)
+	}
+	// Before the apps: the old apps host may be the new apps domain itself,
+	// which no app's address is.
+	if s.old != nil && s.old.redirect(w, r) {
+		return
 	}
 	if s.apps != nil && (s.forApps(r) || s.appAtRoot(r)) {
 		s.apps.ServeHTTP(w, r)

@@ -1,11 +1,11 @@
 import { Link2, RefreshCw, Unlink } from 'lucide-react'
-import { useRef, useState } from 'react'
+import { useState } from 'react'
 import type { MyConnector } from '../../api'
 import { Banner } from '../../components/Banner'
 import { Button } from '../../components/Button'
 import { Card } from '../../components/Card'
-import { Confirm } from '../../components/Confirm'
 import { EmptyState } from '../../components/EmptyState'
+import { InlineConfirm, useAsking } from '../../components/InlineConfirm'
 import { ConnectorLogo } from '../../components/KindLogo'
 import { ApiError, problemText } from '../../lib/http'
 import { useCheckConnection, useConnectAccount, useDisconnectAccount, useMyConnectors } from '../../lib/queries'
@@ -61,8 +61,7 @@ function ConnectionRow({ c, onError }: { c: MyConnector; onError: (msg: string) 
   const connect = useConnectAccount()
   const disconnect = useDisconnectAccount()
   const check = useCheckConnection()
-  const [asking, setAsking] = useState(false)
-  const btn = useRef<HTMLButtonElement>(null)
+  const { asking, trigger, ask, cancel, close } = useAsking()
   const st = statusOf(c)
   const tools = toolsLine(c)
   const go = () => {
@@ -93,8 +92,8 @@ function ConnectionRow({ c, onError }: { c: MyConnector; onError: (msg: string) 
             Check
           </Button>
         )}
-        {c.connected && (
-          <Button ref={btn} size="sm" variant="ghost" icon={Unlink} aria-label={`Disconnect ${c.name}`} onClick={() => setAsking(true)}>
+        {c.connected && !asking && (
+          <Button ref={trigger} size="sm" variant="ghost" icon={Unlink} aria-label={`Disconnect ${c.name}`} onClick={ask}>
             Disconnect
           </Button>
         )}
@@ -112,7 +111,7 @@ function ConnectionRow({ c, onError }: { c: MyConnector; onError: (msg: string) 
         )}
       </div>
       {asking && (
-        <Confirm
+        <InlineConfirm
           title={`Disconnect ${c.name}?`}
           body={`Your agents stop using ${c.name} as you at once. Tapas asks ${c.name} to forget the sign-in and deletes it here. You can connect again any time.`}
           confirm="Disconnect"
@@ -120,10 +119,10 @@ function ConnectionRow({ c, onError }: { c: MyConnector; onError: (msg: string) 
           danger
           busy={disconnect.isPending}
           error={disconnect.isError ? disconnect.error : undefined}
-          onConfirm={() => disconnect.mutate(c.id, { onSuccess: () => setAsking(false) })}
+          onConfirm={() => disconnect.mutate(c.id, { onSuccess: close })}
           onCancel={() => {
-            setAsking(false)
-            btn.current?.focus()
+            disconnect.reset()
+            cancel()
           }}
         />
       )}

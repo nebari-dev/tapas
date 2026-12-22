@@ -1,6 +1,8 @@
 package config
 
 import (
+	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"strings"
@@ -662,6 +664,34 @@ func TestWorkloadsIsolationIsOffByDefaultAndChecked(t *testing.T) {
 	}
 	if _, err := load(t, "auth:\n  local:\n    enabled: true\nworkloads:\n  runtimeClassName: 'Not A Name'\n"); err == nil || !strings.Contains(err.Error(), "workloads.runtimeClassName") {
 		t.Fatalf("bad runtime class: err = %v", err)
+	}
+}
+
+// An admin may say a model's context window and longest answer, for a
+// provider whose model list does not; a number that cannot be a model's
+// limit is refused, naming the model.
+func TestAIAgentLimits(t *testing.T) {
+	const base = "auth: {local: {enabled: true}}\nai: {enabled: true, provider: openai, model: m1, agent: {limits: %s}}\n"
+	p, err := load(t, fmt.Sprintf(base, `{"local/qwen": {contextWindow: 65536, maxOutput: 8192}, m1: {contextWindow: 200000}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]ModelLimits{"local/qwen": {ContextWindow: 65536, MaxOutput: 8192}, "m1": {ContextWindow: 200000}}
+	if !maps.Equal(p.AI.Agent.Limits, want) {
+		t.Fatalf("limits %+v, want %+v", p.AI.Agent.Limits, want)
+	}
+	for limits, key := range map[string]string{
+		`{m: {contextWindow: -1}}`:                     "ai.agent.limits[m].contextWindow",
+		`{m: {contextWindow: 20000000}}`:               "ai.agent.limits[m].contextWindow",
+		`{m: {maxOutput: -5}}`:                         "ai.agent.limits[m].maxOutput",
+		`{m: {contextWindow: 8192, maxOutput: 16384}}`: "ai.agent.limits[m].maxOutput",
+		`{m: {}}`:                     "ai.agent.limits[m]",
+		`{"": {contextWindow: 8192}}`: "ai.agent.limits[]",
+		`{m: {contextWindow: 8192, contextLength: 9}}`: "contextLength",
+	} {
+		if _, err := load(t, fmt.Sprintf(base, limits)); err == nil || !strings.Contains(err.Error(), key) {
+			t.Errorf("%s: err = %v, want one naming %s", limits, err, key)
+		}
 	}
 }
 

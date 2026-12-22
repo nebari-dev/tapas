@@ -14,8 +14,9 @@ const uiCSP = "default-src 'self'; style-src 'self'; font-src 'self'; " +
 // uiHandler serves the built UI from root. Paths that are not a file get
 // index.html so client-side routes work; /api/ and /u/ never fall back.
 // imgOrigins are the hosts of branding images given as a URL; images load
-// from nowhere else.
-func uiHandler(root http.FileSystem, imgOrigins []string) http.Handler {
+// from nowhere else. apps is the source Home's app blocks frame apps from
+// (home.EmbedSource); empty frames none.
+func uiHandler(root http.FileSystem, imgOrigins []string, apps string) http.Handler {
 	csp := uiCSP
 	if len(imgOrigins) > 0 {
 		csp = "img-src 'self' " + strings.Join(imgOrigins, " ") + "; " + uiCSP
@@ -27,7 +28,7 @@ func uiHandler(root http.FileSystem, imgOrigins []string) http.Handler {
 			http.NotFound(w, r)
 			return
 		}
-		w.Header().Set("Content-Security-Policy", frameSrc(r.Host)+csp)
+		w.Header().Set("Content-Security-Policy", frameSrc(r.Host, apps)+csp)
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		if p != "/" && p != "/index.html" && isFile(root, p) {
 			files.ServeHTTP(w, r)
@@ -38,14 +39,22 @@ func uiHandler(root http.FileSystem, imgOrigins []string) http.Handler {
 }
 
 // frameSrc lets the UI frame only raw files of the home on its own host (the
-// file viewer): a page shown in that frame cannot navigate it to another
+// file viewer) and, where every app has an origin of its own, the apps (Home's
+// app blocks): a page shown in such a frame cannot navigate it to another
 // site or to an app under /u/, and no CSP directive of the page's own can
-// stop that. A host that is not a plain host[:port] frames nothing.
-func frameSrc(host string) string {
-	if !config.ValidHost(host) {
+// stop that. A host that is not a plain host[:port] frames no files.
+func frameSrc(host, apps string) string {
+	var src []string
+	if config.ValidHost(host) {
+		src = append(src, host+"/api/files/raw")
+	}
+	if apps != "" {
+		src = append(src, apps)
+	}
+	if len(src) == 0 {
 		return "frame-src 'none'; "
 	}
-	return "frame-src " + host + "/api/files/raw; "
+	return "frame-src " + strings.Join(src, " ") + "; "
 }
 
 func isFile(root http.FileSystem, name string) bool {

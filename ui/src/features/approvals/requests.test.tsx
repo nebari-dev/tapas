@@ -12,12 +12,12 @@ afterEach(() => {
 const LAPTOP = 'Laptop for Carol, £1,200'
 
 describe('Requests from apps', () => {
-  it('shows a waiting request under From apps: the app, the title, who asked, the details as written, the steps and the expiry', async () => {
+  it('shows a waiting request on Activity under Waiting on you: the app, the title, who asked, the details as written, the steps and the expiry', async () => {
     const details = 'Carol needs a new laptop.\nThe old one is <b>five</b> years old.'
     mockApi({ 'GET /api/me': { body: me }, 'GET /api/approval-requests': { body: [approvalRequest({ details })] } })
-    renderApp('/approvals')
-    const section = await screen.findByRole('region', { name: 'From apps' })
-    const card = within(section).getByRole('article', { name: LAPTOP })
+    renderApp('/activity')
+    const section = await screen.findByRole('region', { name: 'Waiting on you' })
+    const card = await within(section).findByRole('article', { name: LAPTOP })
     expect(within(card).getByRole('heading', { name: LAPTOP })).toBeTruthy()
     expect(within(card).getByText('Purchases')).toBeTruthy()
     // Whose app asks, so an app cannot pass for another's by its name alone.
@@ -49,7 +49,7 @@ describe('Requests from apps', () => {
       'GET /api/approval-requests': [{ body: [approvalRequest()] }, { body: [] }],
       'POST /api/approval-requests/r1/decide': { body: approved },
     })
-    renderApp('/approvals')
+    renderApp('/activity')
     const card = await screen.findByRole('article', { name: LAPTOP })
     await userEvent.type(within(card).getByRole('textbox', { name: 'Comment (optional)' }), 'Within budget')
     await userEvent.click(within(card).getByRole('button', { name: 'Approve' }))
@@ -70,7 +70,7 @@ describe('Requests from apps', () => {
       'GET /api/approval-requests': [{ body: [approvalRequest()] }, { body: [] }],
       'POST /api/approval-requests/r1/decide': { body: approvalRequest({ state: 'declined' }) },
     })
-    renderApp('/approvals')
+    renderApp('/activity')
     const card = await screen.findByRole('article', { name: LAPTOP })
     await userEvent.click(within(card).getByRole('button', { name: 'Turn down' }))
     expect(await within(card).findByText('You turned this down. Purchases is told.')).toBeTruthy()
@@ -85,7 +85,7 @@ describe('Requests from apps', () => {
       'GET /api/approval-requests': { body: [approvalRequest()] },
       'POST /api/approval-requests/r1/decide': { body: approvalRequest({ state: 'approved' }), hold },
     })
-    renderApp('/approvals')
+    renderApp('/activity')
     const card = await screen.findByRole('article', { name: LAPTOP })
     await userEvent.click(within(card).getByRole('button', { name: 'Approve' }))
     await waitFor(() => expect(within(card).getByRole('button', { name: 'Approve' }).hasAttribute('disabled')).toBe(true))
@@ -100,7 +100,7 @@ describe('Requests from apps', () => {
       'GET /api/approval-requests': { body: [approvalRequest()] },
       'POST /api/approval-requests/r1/decide': { status: 409, body: { title: 'Someone else decided this step first.' } },
     })
-    renderApp('/approvals')
+    renderApp('/activity')
     const card = await screen.findByRole('article', { name: LAPTOP })
     await userEvent.click(within(card).getByRole('button', { name: 'Approve' }))
     expect((await within(card).findByRole('alert')).textContent).toBe('Someone else decided this step first.')
@@ -114,23 +114,23 @@ describe('Requests from apps', () => {
       'GET /api/approval-requests': { body: [approvalRequest(), approvalRequest({ id: 'r2', title: 'Desk for Bob' })] },
       'GET /api/workspaces': { body: { items: [] } },
     })
-    renderApp('/approvals')
-    expect(await screen.findByRole('link', { name: 'Approvals, 3 waiting' })).toBeTruthy()
+    renderApp('/activity')
+    expect(await screen.findByRole('link', { name: 'Activity, 3 waiting' })).toBeTruthy()
     expect(screen.getByText('3 requests need your decision. Nothing happens until you decide.')).toBeTruthy()
   })
 
-  it('looks as before when the switch is off: no section, the empty state, and the list not asked again', async () => {
+  it('looks as before when the switch is off: nothing waiting, no error, and the list not asked again', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true })
     const calls = mockApi({
       'GET /api/me': { body: me },
       'GET /api/approval-requests': { status: 404, body: { title: 'Not Found' } },
       'GET /api/workspaces': { body: { items: [] } },
     })
-    renderApp('/approvals')
-    expect(await screen.findByRole('heading', { name: 'No approvals waiting' })).toBeTruthy()
-    expect(screen.queryByRole('region', { name: 'From apps' })).toBeNull()
-    expect(screen.queryByRole('alert')).toBeNull()
-    expect(screen.getByRole('link', { name: 'Approvals' })).toBeTruthy()
+    renderApp('/activity')
+    const section = await screen.findByRole('region', { name: 'Waiting on you' })
+    expect(await within(section).findByText(/^Nothing waits on you\./)).toBeTruthy()
+    expect(within(section).queryByRole('article')).toBeNull()
+    expect(screen.getByRole('link', { name: 'Activity' })).toBeTruthy()
     await act(() => vi.advanceTimersByTimeAsync(65_000))
     expect(calls.count('GET', '/api/approval-requests')).toBe(1)
   })
@@ -148,7 +148,7 @@ describe('One request from an app', () => {
     expect(within(card).getByText('Asked by Carol, as the app says')).toBeTruthy()
     expect(within(card).getByRole('button', { name: 'Approve' })).toBeTruthy()
     expect(within(card).getByRole('button', { name: 'Turn down' })).toBeTruthy()
-    expect(screen.getByRole('link', { name: 'See all approvals (1)' }).getAttribute('href')).toBe('/approvals')
+    expect(screen.getByRole('link', { name: 'See everything waiting on you (1)' }).getAttribute('href')).toBe('/activity')
   })
 
   it.each([
@@ -164,14 +164,14 @@ describe('One request from an app', () => {
     expect(within(card).queryByRole('button')).toBeNull()
     expect(within(card).queryByRole('textbox')).toBeNull()
     expect(within(card).queryByText('Waiting')).toBeNull()
-    expect(screen.getByRole('link', { name: 'See all approvals' })).toBeTruthy()
+    expect(screen.getByRole('link', { name: 'See your activity' })).toBeTruthy()
   })
 
   it('says why when it cannot be read', async () => {
     mockApi({ 'GET /api/me': { body: me }, 'GET /api/approval-requests/r9': { status: 404, body: { title: 'No such request.' } } })
     renderApp('/approvals/requests/r9')
     expect(await screen.findByText('No such request.')).toBeTruthy()
-    expect(screen.getByRole('link', { name: 'See all approvals' }).getAttribute('href')).toBe('/approvals')
+    expect(screen.getByRole('link', { name: 'See your activity' }).getAttribute('href')).toBe('/activity')
   })
 })
 

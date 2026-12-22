@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { makeQueryClient } from '../../lib/queries'
 import { location, mockApi, renderApp, type Reply } from '../../test/api'
 import { RunLog } from './RunLog'
-import { customJobTemplate, engines, failureProblem, jobTemplate, me, printTimeDetail, templates, weeklyDetail, weeklyView } from '../../test/fixtures'
+import { customJobTemplate, engines, failureProblem, jobConnectorsPlan, jobTemplate, me, printTimeDetail, templates, weeklyDetail, weeklyView } from '../../test/fixtures'
 import { choose, optionsOf } from '../../test/select'
 
 afterEach(() => {
@@ -44,33 +44,107 @@ function base(extra: Record<string, unknown> = {}) {
   })
 }
 
-describe('Jobs list', () => {
-  it('shows a job with a 12 cell run strip that names the failed count', async () => {
+const chatOn = { 'GET /api/chat/status': { body: { enabled: true, template: 'chat' } } }
+
+describe('Workflows page', () => {
+  it('shows a job as a card: what it runs, when, its recent runs and that it failed', async () => {
     base()
     renderApp('/jobs')
-    expect((await screen.findByRole('link', { name: 'Weekly report' })).getAttribute('href')).toBe('/jobs/weekly-report')
+    const link = await screen.findByRole('link', { name: 'Weekly report' })
+    expect(link.getAttribute('href')).toBe('/jobs/weekly-report')
     const strip = screen.getByRole('img', { name: '10 succeeded, 2 failed' })
     expect(strip.querySelectorAll('.run-cell')).toHaveLength(12)
     expect(screen.getByText('reports/weekly.ipynb')).toBeTruthy()
     // On the reader's clock: 24 or 12 hour by locale.
-    expect(screen.getByText(/At 06:00( AM)?, only on Monday/)).toBeTruthy()
-    expect(screen.getByText('Europe/Berlin')).toBeTruthy()
+    expect(screen.getByText(/Mondays at 0?6:00/)).toBeTruthy()
+    expect(screen.getByText('Failed to run')).toBeTruthy()
   })
 
-  it('says what a job is when there are none', async () => {
-    base({ 'GET /api/jobs': { body: { items: [] } } })
+  it('says a paused job is paused, and one with no schedule runs on demand', async () => {
+    base({ 'GET /api/jobs': { body: { items: [{ ...weeklyView, schedule: { ...weeklyView.schedule, paused: true } }, printTimeDetail] } } })
     renderApp('/jobs')
-    expect(await screen.findByText('No jobs yet')).toBeTruthy()
-    expect(screen.getByText('Run a script or notebook in the background, once or on a schedule.')).toBeTruthy()
-    // One New job control, in the page header.
-    expect(screen.queryAllByRole('link', { name: /New job/ }).length + screen.queryAllByRole('button', { name: /New job/ }).length).toBe(1)
-  })
-
-  it('shows a command job by its command', async () => {
-    base({ 'GET /api/jobs': { body: { items: [printTimeDetail] } } })
-    renderApp('/jobs')
-    await screen.findByRole('link', { name: 'Print the time' })
+    expect(await screen.findByText('Paused')).toBeTruthy()
+    expect(screen.getByText('On demand')).toBeTruthy()
     expect(screen.getByText('bash /opt/javo/samples/jobs/print-time.sh')).toBeTruthy()
+  })
+
+  it('marks a job whose connector plan waits for the person, and leads to Activity', async () => {
+    base({
+      'GET /api/jobs': { body: { items: [{ ...weeklyView, name: 'nightly-sync', displayName: 'Nightly sync' }, printTimeDetail] } },
+      'GET /api/plans': { body: [jobConnectorsPlan] },
+    })
+    renderApp('/jobs')
+    await screen.findByRole('link', { name: 'Nightly sync' })
+    expect((await screen.findByRole('link', { name: 'Waiting for you' })).getAttribute('href')).toBe('/activity')
+    // The approval comes before the failure: it is what the person can act on.
+    expect(screen.queryByText('Failed to run')).toBeNull()
+  })
+
+  it('leads from no workflows to the chat and to Discover', async () => {
+    base({ ...chatOn, 'GET /api/jobs': { body: { items: [] } } })
+    renderApp('/jobs')
+    expect(await screen.findByText('Put your routine on autopilot')).toBeTruthy()
+    // Nothing to search yet.
+    expect(screen.queryByRole('searchbox')).toBeNull()
+    expect((await screen.findByRole('link', { name: 'Describe a workflow' })).getAttribute('href')).toMatch(/^\/chat\?prompt=/)
+    expect(screen.getByRole('link', { name: 'New workflow' }).getAttribute('href')).toMatch(/^\/chat\?prompt=/)
+    await userEvent.click(screen.getByRole('button', { name: 'Browse Discover' }))
+    expect(screen.getByRole('tab', { name: 'Discover' }).getAttribute('aria-selected')).toBe('true')
+    expect(location()).toBe('/jobs?tab=discover')
+    expect(screen.getByRole('searchbox', { name: 'Search workflows' })).toBeTruthy()
+  })
+
+  it('opens the chat with a Discover workflow ready to send', async () => {
+    base(chatOn)
+    renderApp('/jobs?tab=discover')
+    const href = (await screen.findByRole('link', { name: 'Inbox priorities' })).getAttribute('href') ?? ''
+    expect(new URL(href, 'http://x').searchParams.get('prompt')).toMatch(/every weekday at 8:00 AM/)
+  })
+
+  it('offers only what works without the chat: the samples and the form', async () => {
+    base({
+      'GET /api/chat/status': { body: { enabled: false } },
+      'GET /api/templates': { body: { items: [...templates, jobTemplate] } },
+      'GET /api/jobs': { body: { items: [] } },
+    })
+    renderApp('/jobs')
+    expect((await screen.findByRole('link', { name: 'Create a workflow' })).getAttribute('href')).toBe('/jobs/new')
+    expect(screen.getByRole('link', { name: 'New workflow' }).getAttribute('href')).toBe('/jobs/new')
+    await userEvent.click(screen.getByRole('button', { name: 'Browse Discover' }))
+    expect(await screen.findByRole('link', { name: 'Print the time' })).toBeTruthy()
+    expect(screen.queryByRole('link', { name: 'Inbox priorities' })).toBeNull()
+  })
+
+  it('searches the jobs and Discover at once, and keeps the cursor in the field', async () => {
+    base({ ...chatOn, 'GET /api/jobs': { body: { items: [{ ...weeklyView, displayName: 'Meeting notes' }, printTimeDetail] } } })
+    renderApp('/jobs')
+    await screen.findByRole('link', { name: 'Meeting notes' })
+    const field = screen.getByRole('searchbox', { name: 'Search workflows' })
+    await userEvent.type(field, 'meeting')
+    expect(document.activeElement).toBe(field)
+    expect((field as HTMLInputElement).value).toBe('meeting')
+    expect(within(screen.getByRole('region', { name: /^Yours/ })).getAllByRole('listitem')).toHaveLength(1)
+    expect(within(screen.getByRole('region', { name: /^From Discover/ })).getByRole('link', { name: 'Meeting follow-ups' })).toBeTruthy()
+    expect(screen.getByText(/^\d+ workflows match “meeting”$/)).toBeTruthy()
+    expect(screen.queryByRole('tab')).toBeNull()
+
+    await userEvent.click(screen.getByRole('button', { name: 'Clear search' }))
+    expect(document.activeElement).toBe(field)
+    expect(screen.getByRole('tab', { name: 'Yours' })).toBeTruthy()
+    expect(screen.getByRole('link', { name: 'Print the time' })).toBeTruthy()
+  })
+
+  it('says when nothing matches, and Browse Discover clears the search', async () => {
+    base(chatOn)
+    renderApp('/jobs')
+    await screen.findByRole('link', { name: 'Weekly report' })
+    await userEvent.type(screen.getByRole('searchbox'), 'invoices')
+    expect(screen.getByText('No workflows match “invoices”')).toBeTruthy()
+    expect(screen.getByText('Nothing for “invoices” yet')).toBeTruthy()
+    expect(decodeURIComponent(screen.getByRole('link', { name: 'Describe a workflow' }).getAttribute('href') ?? '')).toContain('invoices')
+    await userEvent.click(screen.getByRole('button', { name: 'Browse Discover' }))
+    expect(screen.getByRole('tab', { name: 'Discover' }).getAttribute('aria-selected')).toBe('true')
+    expect((screen.getByRole('searchbox') as HTMLInputElement).value).toBe('')
   })
 
   it('opens New job filled in from a sample, and makes nothing until Create job', async () => {
@@ -82,9 +156,8 @@ describe('Jobs list', () => {
       'POST /api/jobs/print-the-time/run': { status: 201, body: { ...weeklyDetail.lastRun, id: 'run-1', outcome: 'Running' } },
       'GET /api/jobs/print-the-time': { body: printTimeDetail },
     })
-    renderApp('/jobs')
-    expect(await screen.findByText('A ready-made job to start from')).toBeTruthy()
-    await userEvent.click(await screen.findByRole('button', { name: /Try a sample job: Print the time/ }))
+    renderApp('/jobs?tab=discover')
+    await userEvent.click(await screen.findByRole('link', { name: 'Print the time' }))
     await waitFor(() => expect(location()).toBe('/jobs/new?sample=python-jobs'))
     expect(await screen.findByRole('heading', { name: 'New job' })).toBeTruthy()
     expect(screen.getByLabelText('Template').textContent).toBe('Python jobs')
@@ -97,7 +170,7 @@ describe('Jobs list', () => {
     expect(api.calls.filter((c) => c.method !== 'GET')).toHaveLength(0)
 
     await userEvent.click(screen.getByRole('button', { name: 'Create job' }))
-    await waitFor(() => expect(location()).toBe('/jobs/print-the-time'))
+    await waitFor(() => expect(location()).toBe('/jobs/print-the-time/runs/run-1'))
     const body = api.calls.find((c) => c.method === 'POST' && c.path === '/api/jobs')?.body as Record<string, unknown>
     expect(body).toMatchObject({
       displayName: 'Print the time',
@@ -327,19 +400,27 @@ describe('Run log', () => {
 })
 
 describe('Run log on the job page', () => {
-  it('keeps the log of the run it opened by itself on screen when that run ends', async () => {
+  it('shows a going run as it goes on the workflow page, and keeps it there once it ends', async () => {
     const going = { ...weeklyDetail.lastRun, id: 'run-4', outcome: 'Running', title: undefined, finishTime: undefined }
     const ended = { ...going, outcome: 'Succeeded', finishTime: '2026-11-02T05:01:00Z' }
+    const step = (id: string, stage: string, text: string, at: string, until?: string) => ({ id, kind: 'stage', stage, text, at, ...(until ? { until } : {}) })
+    const steps = [step('asked', 'queued', 'Its schedule came due', '2026-11-02T05:00:00Z', '2026-11-02T05:00:02Z'), step('started', 'starting', 'Tapas started the run', '2026-11-02T05:00:02Z')]
     const api = base({
       'GET /api/jobs/weekly-report': [{ body: { ...weeklyDetail, runs: [going, ...weeklyDetail.runs] } }, { body: { ...weeklyDetail, runs: [ended, ...weeklyDetail.runs] } }],
       'GET /api/jobs/weekly-report/runs/run-4/log': { body: 'all done\n' },
+      'GET /api/jobs/weekly-report/runs/run-4/agent': { body: { messages: [] } },
+      'GET /api/jobs/weekly-report/runs/run-4/activity': [
+        { body: { run: going, steps, reset: true, cursor: '2.a', done: false, waitingOn: 'Waiting for the machine to get the run going.' } },
+        { body: { run: ended, steps: [...steps, step('ended', 'finished', 'Finished in 1m 0s', '2026-11-02T05:01:00Z')], reset: true, cursor: '3.b', done: true } },
+      ],
     })
     renderApp('/jobs/weekly-report')
-    expect(await screen.findByText('all done')).toBeTruthy()
+    expect(await screen.findByText('Waiting for the machine to get the run going.')).toBeTruthy()
+    expect(await screen.findByText(/all done/)).toBeTruthy()
     await waitFor(() => expect(api.count('GET', '/api/jobs/weekly-report')).toBe(2), { timeout: 4000 })
     await waitFor(() => expect(screen.queryByRole('button', { name: 'Cancel' })).toBeNull())
-    await waitFor(() => expect(screen.getByRole('list', { name: 'Run log' })).toBeTruthy())
-    expect(screen.getByText('all done')).toBeTruthy()
+    expect(await screen.findByText(/Finished in 1m 0s\./, {}, { timeout: 4000 })).toBeTruthy()
+    expect(screen.getByRole('link', { name: 'Open this run on its own page' }).getAttribute('href')).toBe('/jobs/weekly-report/runs/run-4')
   })
 })
 
@@ -632,7 +713,7 @@ describe('New command job', () => {
     await userEvent.type(cmd, 'python etl.py --region emea')
     await userEvent.type(screen.getByLabelText('Name'), 'Print the time')
     await userEvent.click(screen.getByRole('button', { name: 'Create job' }))
-    await waitFor(() => expect(location()).toBe('/jobs/print-the-time'))
+    await waitFor(() => expect(location()).toBe('/jobs/print-the-time/runs/run-1'))
     const body = api.calls.find((c) => c.method === 'POST' && c.path === '/api/jobs')?.body as Record<string, unknown>
     expect(body).toMatchObject({ displayName: 'Print the time', engine: 'command', command: 'python etl.py --region emea', template: 'python-jobs' })
     expect(body.source).toBeUndefined()
@@ -689,7 +770,7 @@ describe('New command job', () => {
     await userEvent.type(cmd, 'cd reports{Enter}python etl.py | tee "$JAVO_PARAM_OUT"')
     await userEvent.type(screen.getByLabelText('Name'), 'Print the time')
     await userEvent.click(screen.getByRole('button', { name: 'Create job' }))
-    await waitFor(() => expect(location()).toBe('/jobs/print-the-time'))
+    await waitFor(() => expect(location()).toBe('/jobs/print-the-time/runs/run-1'))
     const body = api.calls.find((c) => c.method === 'POST' && c.path === '/api/jobs')?.body as Record<string, unknown>
     expect(body).toMatchObject({ template: 'jobs-command', engine: 'bash', command: 'cd reports\npython etl.py | tee "$JAVO_PARAM_OUT"' })
   })
@@ -712,7 +793,7 @@ describe('Run once', () => {
     await userEvent.type(screen.getByLabelText('Name'), 'Weekly report')
   }
 
-  it('starts the first run of the saved job by its name, then opens it', async () => {
+  it('starts the first run of the saved job by its name, then opens that run', async () => {
     const api = base({
       'POST /api/jobs': { status: 201, body: weeklyDetail },
       'POST /api/jobs/weekly-report/run': { status: 201, body: { ...weeklyDetail.lastRun, id: 'run-4', outcome: 'Running' } },
@@ -720,7 +801,7 @@ describe('Run once', () => {
     renderApp('/jobs/new')
     await fillRunOnce()
     await userEvent.click(screen.getByRole('button', { name: 'Create job' }))
-    await waitFor(() => expect(location()).toBe('/jobs/weekly-report'))
+    await waitFor(() => expect(location()).toBe('/jobs/weekly-report/runs/run-4'))
     expect(api.count('POST', '/api/jobs/weekly-report/run')).toBe(1)
     expect(api.count('POST', '/api/jobs//run')).toBe(0)
   })

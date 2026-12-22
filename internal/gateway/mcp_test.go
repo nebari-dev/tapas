@@ -216,6 +216,62 @@ func TestReadTokenCannotPropose(t *testing.T) {
 	}
 }
 
+// propose_plan takes the proposal POST /api/plans takes and answers with
+// the plan as the propose tools do, as structured content too, which the
+// chat shows as a card. It applies nothing, and the plan waits with the
+// person's other pending plans.
+func TestProposePlanStoresAPlanAndAppliesNothing(t *testing.T) {
+	t.Parallel()
+	f := newMCPFixture(t)
+	cs := f.connect(t, f.NewToken(f.alice, `{"name":"agent","scope":"read-write"}`).Token)
+	res, text := callTool(t, cs, "propose_plan", map[string]any{"action": "stop", "target": "sales"})
+	var plan struct {
+		PlanID, State, ApproveURL string
+	}
+	if err := json.Unmarshal([]byte(text), &plan); err != nil || res.IsError || plan.State != "awaiting_approval" || !strings.HasSuffix(plan.ApproveURL, "/approvals/"+plan.PlanID) {
+		t.Fatalf("propose_plan: %s", text)
+	}
+	if s, ok := res.StructuredContent.(map[string]any); !ok || s["planId"] != plan.PlanID || s["state"] != "awaiting_approval" {
+		t.Fatalf("structured content %#v", res.StructuredContent)
+	}
+	if f.GetWorkspace(apitest.LocalAlice(), "sales").Paused {
+		t.Fatal("the agent stopped the app")
+	}
+	if list := apitest.Decode[[]apitest.PlanJSON](t, f.Do("GET", "/api/plans", "", f.alice)); len(list) != 1 || list[0].Planned.Action != "stop" || list[0].Planned.Target != "sales" {
+		t.Fatalf("pending plans %+v", list)
+	}
+}
+
+// propose_plan refuses what it does not offer, a connector's call among
+// them (the connector's own tool proposes that), and what the plans route
+// refuses, in the route's words. No plan is stored.
+func TestProposePlanRefusals(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name  string
+		scope string
+		args  map[string]any
+		want  string
+	}{
+		{"a connector's call", "read-write", map[string]any{"action": "connector-call", "target": "fake__post"}, reasons.Msg(reasons.MsgActionNotAllowed)},
+		{"an action that does not exist", "read-write", map[string]any{"action": "explode", "target": "sales"}, reasons.Msg(reasons.MsgActionNotAllowed)},
+		{"no target", "read-write", map[string]any{"action": "stop"}, "Give what the change acts on as target."},
+		{"a read token", "read", map[string]any{"action": "stop", "target": "sales"}, reasons.Msg(reasons.MsgTokenReadOnly)},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			f := newMCPFixture(t)
+			cs := f.connect(t, f.NewToken(f.alice, `{"name":"agent","scope":"`+tc.scope+`"}`).Token)
+			if res, text := callTool(t, cs, "propose_plan", tc.args); !res.IsError || text != tc.want {
+				t.Fatalf("propose_plan: %s, want %q", text, tc.want)
+			}
+			if list := apitest.Decode[[]apitest.PlanJSON](t, f.Do("GET", "/api/plans", "", f.alice)); len(list) != 0 {
+				t.Fatalf("plans stored: %+v", list)
+			}
+		})
+	}
+}
+
 func TestDiagnosisToolMatchesTheAPI(t *testing.T) {
 	t.Parallel()
 	f := newMCPFixture(t)
@@ -558,6 +614,7 @@ func TestAJobsConnectorsTokenWorksOnlyOnMCP(t *testing.T) {
 		{"its listed tool", "fake__echo", map[string]any{"text": "hello"}, false, `{"text":"hello"}`},
 		{"a Tapas tool that reads", "list_workspaces", map[string]any{}, true, connectorsOnly},
 		{"a Tapas tool that reads a job", "list_jobs", map[string]any{}, true, connectorsOnly},
+		{"Tapas's propose_plan", "propose_plan", map[string]any{"action": "stop", "target": "sales"}, true, connectorsOnly},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			res, text := callTool(t, cs, tc.tool, tc.args)

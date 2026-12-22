@@ -541,7 +541,7 @@ func (b *Bridge) acquireOrFail(w http.ResponseWriter, r *http.Request, create bo
 		writeError(w, http.StatusTooManyRequests, CodeTooMany, "Too many conversations are replying at once. Wait for one to finish, then try again.")
 	case err != nil:
 		b.cfg.Log.Warn("pi did not start", "conversation", id, "error", err)
-		writeError(w, http.StatusBadGateway, CodePiFailed, "Pi did not start.")
+		writeError(w, http.StatusBadGateway, CodePiFailed, "The chat did not start.")
 	default:
 		return id, c, true
 	}
@@ -558,14 +558,14 @@ func (b *Bridge) get(w http.ResponseWriter, r *http.Request) {
 	defer cancel()
 	resp, err := c.pi.request(ctx, map[string]any{"type": "get_messages"})
 	if err != nil || !resp.Success {
-		writeError(w, http.StatusBadGateway, CodePiFailed, "Pi did not return the conversation.")
+		writeError(w, http.StatusBadGateway, CodePiFailed, "The chat did not return the conversation.")
 		return
 	}
 	var data struct {
 		Messages []json.RawMessage `json:"messages"`
 	}
 	if json.Unmarshal(resp.Data, &data) != nil {
-		writeError(w, http.StatusBadGateway, CodePiFailed, "Pi did not return the conversation.")
+		writeError(w, http.StatusBadGateway, CodePiFailed, "The chat did not return the conversation.")
 		return
 	}
 	h := History{ID: id, Messages: Messages(data.Messages)}
@@ -808,7 +808,7 @@ func (b *Bridge) remove(w http.ResponseWriter, r *http.Request) {
 		}
 		if c.refs > 0 || c.run != nil {
 			b.mu.Unlock()
-			writeError(w, http.StatusConflict, CodeBusy, "Pi is replying in this conversation. Stop the reply, then delete it.")
+			writeError(w, http.StatusConflict, CodeBusy, "The chat is replying in this conversation. Stop the reply, then delete it.")
 			return
 		}
 		// The loop then waits for pi to exit.
@@ -853,7 +853,7 @@ func (b *Bridge) stop(w http.ResponseWriter, r *http.Request) {
 	// Pi answers abort once the run has settled; the reply's stream ends
 	// with its finish.
 	if resp, err := c.pi.request(ctx, map[string]any{"type": "abort"}); err != nil || !resp.Success {
-		writeError(w, http.StatusBadGateway, CodePiFailed, "Pi did not stop the reply.")
+		writeError(w, http.StatusBadGateway, CodePiFailed, "The chat did not stop the reply.")
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
@@ -926,10 +926,10 @@ func (b *Bridge) send(w http.ResponseWriter, r *http.Request) {
 	if body.Model != "" {
 		switch err := b.useModel(r.Context(), c, body.Model); {
 		case errors.Is(err, errNoModel):
-			writeError(w, http.StatusConflict, CodeNoModel, "Pi does not have this model. Restart the chat app, then try again.")
+			writeError(w, http.StatusConflict, CodeNoModel, "The chat app does not have this model. Restart the chat app, then try again.")
 			return
 		case err != nil:
-			writeError(w, http.StatusBadGateway, CodePiFailed, "Pi did not switch models.")
+			writeError(w, http.StatusBadGateway, CodePiFailed, "The chat did not switch models.")
 			return
 		}
 	}
@@ -937,7 +937,7 @@ func (b *Bridge) send(w http.ResponseWriter, r *http.Request) {
 	if len(images) > 0 {
 		switch vision, err := b.takesImages(r.Context(), c); {
 		case err != nil:
-			writeError(w, http.StatusBadGateway, CodePiFailed, "Pi did not say what its model takes.")
+			writeError(w, http.StatusBadGateway, CodePiFailed, "The chat did not say what its model takes.")
 			return
 		case !vision:
 			writeError(w, http.StatusConflict, CodeNoImages, "This model takes text only. Pick a model that takes images, or send the files by path.")
@@ -952,10 +952,10 @@ func (b *Bridge) send(w http.ResponseWriter, r *http.Request) {
 
 	switch err := b.useConnectors(r.Context(), c, off); {
 	case errors.Is(err, errNoConnectors):
-		writeError(w, http.StatusConflict, CodeNoConnectors, "Pi cannot turn connectors off. Restart the chat app, then try again.")
+		writeError(w, http.StatusConflict, CodeNoConnectors, "This chat app cannot turn connectors off. Restart the chat app, then try again.")
 		return
 	case err != nil:
-		writeError(w, http.StatusBadGateway, CodePiFailed, "Pi did not turn the connectors off.")
+		writeError(w, http.StatusBadGateway, CodePiFailed, "The chat did not turn the connectors off.")
 		return
 	}
 
@@ -984,7 +984,7 @@ func (b *Bridge) send(w http.ResponseWriter, r *http.Request) {
 
 	sub := c.pi.subscribe()
 	if sub == nil {
-		writeError(w, http.StatusBadGateway, CodePiFailed, "Pi is not running.")
+		writeError(w, http.StatusBadGateway, CodePiFailed, "The chat is not running.")
 		return
 	}
 
@@ -1026,13 +1026,13 @@ wait:
 	}
 	switch {
 	case a.err != nil:
-		refuse(http.StatusBadGateway, CodePiFailed, "Pi did not take the message.")
+		refuse(http.StatusBadGateway, CodePiFailed, "The chat did not take the message.")
 		return
 	case !a.r.Success && strings.Contains(a.r.Error, "already processing"):
 		refuse(http.StatusConflict, CodeBusy, "A reply is still streaming. Wait for it to finish, or stop it.")
 		return
 	case !a.r.Success:
-		refuse(http.StatusBadGateway, CodePiFailed, "Pi did not take the message: "+a.r.Error)
+		refuse(http.StatusBadGateway, CodePiFailed, "The chat did not take the message: "+a.r.Error)
 		return
 	}
 	var disp struct {
@@ -1085,7 +1085,7 @@ func (b *Bridge) drive(id string, c *conv, run *run, sub *subscription, early []
 		ev, ok := <-sub.events
 		if !ok {
 			b.cfg.Log.Warn("pi exited during a reply", "conversation", id)
-			run.add(tr.Fail("Pi stopped before the reply was finished.")...)
+			run.add(tr.Fail("The chat stopped before the reply was finished.")...)
 			return
 		}
 		run.add(tr.Event(ev)...)

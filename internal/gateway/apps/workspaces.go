@@ -20,6 +20,7 @@ import (
 
 	"github.com/nebari-dev/javo/internal/actions"
 	"github.com/nebari-dev/javo/internal/ai"
+	"github.com/nebari-dev/javo/internal/ai/packapi"
 	"github.com/nebari-dev/javo/internal/auth/token"
 	"github.com/nebari-dev/javo/internal/authz"
 	"github.com/nebari-dev/javo/internal/config"
@@ -903,7 +904,7 @@ func (s *Workspaces) View(ctx context.Context, app *model.App, tpls map[string]*
 		run = templates.PodRunOf(app, t, s.cfg.Run)
 	}
 	return Workspace{
-		Name: app.Name, DisplayName: app.DisplayName, Template: app.Template,
+		Name: app.Name, DisplayName: shownName(app.DisplayName, kind), Template: app.Template,
 		Kind: kind, File: app.File, FilePath: workspace.FilePath(app), Size: size, Resources: custom, Phase: phase, APIAccess: access,
 		Command: app.Command, Image: app.Image, Port: app.Port, CreatedAt: app.CreatedAt, LastActiveAt: lastActive(app),
 		URL:   s.appURL(ctx, app),
@@ -981,8 +982,10 @@ type Config struct {
 	Environments  *environments.API
 	NebiTokens    *nebi.Tokens
 	// IDToken is the request's session ID token (authn.Authenticator.IDToken).
-	IDToken           func(context.Context) (string, error)
-	PreviewsEnabled   bool
+	IDToken         func(context.Context) (string, error)
+	PreviewsEnabled bool
+	// Editing is gateway.Config.Editing.
+	Editing           bool
 	Thumbnails        bool
 	PreviewsMaxPerApp int32
 	Now               func() time.Time
@@ -1010,6 +1013,10 @@ type Config struct {
 	// ExtraActions join the app actions in the catalog plans are made
 	// from: the connectors' connector-call, when connectors are on.
 	ExtraActions []actions.Action
+	// Limit is the caller's spend limit status from the pack in person
+	// mode (spec T14); on is false while the pack's limits are off. nil
+	// (shared mode, AI off) answers GET /api/ai/limit enabled false.
+	Limit func(ctx context.Context) (limit packapi.Limit, on bool, err error)
 }
 
 // New builds the app API from c; c.Now and c.Plans must be set.
@@ -1023,7 +1030,7 @@ func New(c Config) *Workspaces {
 		previews: c.PreviewsEnabled, thumbnails: c.Thumbnails, decodes: ratelimit.NewConcurrent(c.ThumbnailDecodes), previewsCap: min(cmp.Or(c.PreviewsMaxPerApp, model.MaxPreviewMax), model.MaxPreviewMax), now: c.Now, urls: c.URLs, hosts: c.CodeHosts,
 		cfg: c,
 	}
-	ws.actions = actions.NewCatalog(slices.Concat(ws.appActions(), ws.secretActions(), c.ExtraActions)...)
+	ws.actions = actions.NewCatalog(slices.Concat(ws.appActions(), ws.secretActions(), []actions.Action{ws.publishAction()}, c.ExtraActions)...)
 	return ws
 }
 
@@ -1032,6 +1039,7 @@ func (s *Workspaces) Register(api huma.API) {
 	c := s.cfg
 	s.registerWorkspaces(api)
 	s.registerAgent(api)
+	s.registerLimit(api)
 	s.registerTrust(api)
 	s.registerFolders(api)
 	s.registerNewFolders(api)
@@ -1049,6 +1057,7 @@ func (s *Workspaces) Register(api huma.API) {
 	s.registerEnv(api)
 	s.registerThumbnails(api)
 	s.registerSource(api)
+	s.registerEditing(api)
 	(&sharing{
 		ws: s, people: c.People, roles: s.Roles, urls: c.URLs,
 		oneHost: c.Sharing.AllowOneHost, staleAfter: c.StaleAfter, now: c.Now, searches: ratelimit.NewBuckets(),
@@ -1065,4 +1074,17 @@ func lastActive(app *model.App) *time.Time {
 	}
 	t := app.LastActiveAt
 	return &t
+}
+
+// oldChatName is the name Home gave a chat app before it was called Chat.
+const oldChatName = "pi chat"
+
+// shownName is the name an app is shown by: a chat app Home created under
+// its old name shows as Chat, the name Home gives one now. Any other name,
+// one the person chose included, is the app's own.
+func shownName(display, kind string) string {
+	if kind == "chat" && display == oldChatName {
+		return "Chat"
+	}
+	return display
 }

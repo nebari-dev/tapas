@@ -147,7 +147,7 @@ func (s *spyProvider) Generate(context.Context, provider.Request) (provider.Resp
 }
 
 // Shared mode keeps the daily token budget and runs the provider self-test
-// at start and after each change in Settings > AI, as before. Person mode
+// at start and after each change in Admin > Models, as before. Person mode
 // has no budget (the pack's spend limit is the limit) and runs no self-test:
 // there is no key, and nobody to call as (Q20).
 func TestAIServiceBudgetAndSelfTestFollowTheIdentity(t *testing.T) {
@@ -269,6 +269,26 @@ func TestJobModelsFollowTheJobsTemplate(t *testing.T) {
 	}
 	if agent, ok, err := jm(ctx, modelledID); err == nil || ok || agent != "" {
 		t.Fatalf("JobModels on a closed store = %q, %v, %v; want an error", agent, ok, err)
+	}
+}
+
+// The key manager client for the limit routes is built in person mode
+// only, at ai.person.keyManagerURL; shared mode, a default install and AI
+// off get none, so the limit routes stay off.
+func TestPackAPIFollowsTheIdentity(t *testing.T) {
+	for _, tc := range identities() {
+		t.Run(tc.name, func(t *testing.T) {
+			got := PackAPI(tc.cfg)
+			if !tc.person {
+				if got != nil {
+					t.Fatalf("PackAPI = %#v, want nil", got)
+				}
+				return
+			}
+			if got == nil || got.BaseURL != tc.cfg.Person.KeyManagerURL || got.HTTP != nil {
+				t.Fatalf("PackAPI = %#v, want a client at %q", got, tc.cfg.Person.KeyManagerURL)
+			}
+		})
 	}
 }
 

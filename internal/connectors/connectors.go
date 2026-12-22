@@ -38,6 +38,20 @@ func ModeOf(modes map[string]ToolMode, tool string) ToolMode {
 	return ToolWrite
 }
 
+// AgentModeOf is the mode of tool for an agent's own call, readOnly being
+// the connector's readOnlyHint for it: as ModeOf, except that a tool the
+// admin never set is a read when the connector says it only reads. The
+// admin's form prefills that same choice, and a connector enabled from the
+// catalogue, or a tool added since, would otherwise ask approval for a
+// read (openteams-ai/powershift#12). A job's call never uses this: its
+// grant pins the admin's mode, ModeOf.
+func AgentModeOf(modes map[string]ToolMode, tool string, readOnly bool) ToolMode {
+	if _, set := modes[tool]; !set && readOnly {
+		return ToolRead
+	}
+	return ModeOf(modes, tool)
+}
+
 // Registration says where a connector's OAuth client came from.
 const (
 	// RegistrationStatic: an admin pasted the client id (and secret).
@@ -117,7 +131,11 @@ type AuthServer struct {
 	AuthorizeURL, TokenURL, RevokeURL, RegistrationURL string
 	IssParameter                                       bool
 	TokenAuthMethods                                   []string
-	Moved                                              bool
+	// Resource is the protected resource the MCP server's RFC 9728
+	// metadata named, sent as RFC 8707's resource parameter. Empty on a
+	// server pinned before it was kept: the connector's URL then.
+	Resource string
+	Moved    bool
 }
 
 // Tool is one tool the connector's MCP server listed. ReadOnlyHint is what

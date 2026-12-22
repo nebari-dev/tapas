@@ -10,6 +10,7 @@ import (
 	"net/netip"
 	"os"
 	"os/signal"
+	"path"
 	"strings"
 	"syscall"
 	"time"
@@ -41,10 +42,12 @@ import (
 	"github.com/nebari-dev/javo/internal/gateway/branding"
 	"github.com/nebari-dev/javo/internal/gateway/memories"
 	"github.com/nebari-dev/javo/internal/gateway/proxy"
+	"github.com/nebari-dev/javo/internal/gateway/workflows"
 	"github.com/nebari-dev/javo/internal/httpx"
 	"github.com/nebari-dev/javo/internal/memory"
 	"github.com/nebari-dev/javo/internal/model"
 	"github.com/nebari-dev/javo/internal/plans"
+	"github.com/nebari-dev/javo/internal/podfiles"
 	"github.com/nebari-dev/javo/internal/sizes"
 	"github.com/nebari-dev/javo/internal/store"
 	"github.com/nebari-dev/javo/internal/telemetry"
@@ -211,6 +214,10 @@ func (o *gatewayOptions) run(ctx context.Context, common *commonFlags, platform 
 	if err != nil {
 		return err
 	}
+	workflowBundles, err := wiring.WorkflowBundles(platform)
+	if err != nil {
+		return err
+	}
 	sessionsKey := on.sessionsKey
 	sessions := wiring.Sessions(platform, db, sessionsKey)
 	// Webhook secrets are sealed with the same key (each bound to its hook),
@@ -312,6 +319,7 @@ func (o *gatewayOptions) run(ctx context.Context, common *commonFlags, platform 
 		Executor:          workloads,
 		Runs:              on.runs,
 		PreviewsEnabled:   platform.Source.Previews.Enabled,
+		Editing:           platform.Source.Editing.Enabled,
 		Thumbnails:        platform.Thumbnails.Enabled,
 		PreviewsMaxPerApp: platform.Source.Previews.MaxPerApp,
 		CodeHosts:         wiring.CodeHosts(platform),
@@ -343,6 +351,9 @@ func (o *gatewayOptions) run(ctx context.Context, common *commonFlags, platform 
 		ConnectorPolicy: conns.Policy,
 		JobPolicy:       conns.JobPolicy,
 		JobPlans:        platform.Connectors.Jobs.Enabled,
+		// The catalogue comes with the store's catalogue (#319); until
+		// then publishing answers 503.
+		Workflows:       workflows.Options{Enabled: platform.Workflows.Enabled, Bundles: workflowBundles, Environments: os.DirFS(path.Join(podfiles.ImageDir, "envs")), Fingerprints: fp},
 		CallTrace:       callTrace,
 		ConnectorVault:  conns.Vault,
 		ConnectorSignIn: conns.SignIn,
@@ -432,8 +443,8 @@ func startAgentTokens(ctx context.Context, platform config.Platform, db *store.S
 // broker reaches the gateway: startAgentTokens over cfg.Providers gives
 // cfg.AgentTokens, nil with the switch off (and Purge started beside
 // start). Person mode is wired here too, since it needs the broker: the
-// model list source and the jobs that may call a model; both stay nil in
-// shared mode.
+// model list source, the jobs that may call a model and the key manager
+// client for the limit routes; all stay nil in shared mode.
 func newGateway(ctx context.Context, cfg gateway.Config, platform config.Platform, key tink.AEAD, runs agentTokenRuns) (*gateway.Server, error) {
 	agentTokens, err := startAgentTokens(ctx, platform, cfg.Store, key, cfg.Providers, runs)
 	if err != nil {
@@ -444,6 +455,7 @@ func newGateway(ctx context.Context, cfg gateway.Config, platform config.Platfor
 		return nil, err
 	}
 	cfg.JobModels = wiring.JobModels(platform.AI, cfg.Store)
+	cfg.PackAPI = wiring.PackAPI(platform.AI)
 	return gateway.NewServer(cfg), nil
 }
 

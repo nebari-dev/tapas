@@ -1,6 +1,6 @@
 ---
 title: App addresses
-description: Serve apps under the web UI's host, on a separate apps host, or on subdomains, why sharing wants a separate host, and why only subdomains keep apps apart.
+description: Serve apps under the web UI's host, on a separate apps host, or on subdomains, why sharing wants a separate host, why only subdomains keep apps apart, and how to switch to subdomains.
 sidebar:
   order: 3
 ---
@@ -23,6 +23,42 @@ config:
 ```
 
 With an Ingress, the chart adds the apps host, or `*.<appsDomain>`, to the Ingress rules and TLS hosts. Point DNS for those names at the same ingress, and give it a certificate that covers them (a wildcard certificate for subdomains).
+
+## Switching from path to subdomain
+
+Every app's address changes: `https://apps.example.com/u/alice/sales/` becomes `https://alice-sales.apps.example.com/`. Old links and bookmarks keep working, because the gateway answers an old address with a permanent redirect (`308`) to the new one:
+
+| Old address | Answer |
+|---|---|
+| `/u/<owner>/<app>/<rest>?<query>` on the UI host or on `appsHost` | `308` to `https://<owner>-<app>.<appsDomain>/<rest>?<query>`: the rest of the path (as it was encoded) and the query are kept |
+| `/u/<owner>/<app>` (no trailing slash) | `308` to the app's root, `https://<owner>-<app>.<appsDomain>/` |
+| an owner or app segment that cannot be part of a DNS name (a dot, a slash, upper case, a space, more than 63 characters), or `/u/<owner>/` alone | the usual not-found answer, no redirect |
+| any other host | no redirect |
+
+The new address is built from the old path alone, the same way every app's address is built from its owner and name, with the host from `appsDomain`; it never uses the request's `Host` or `X-Forwarded-*` headers, so a redirect always stays on the install's own apps domain. It works the same for apps that were on the UI host (no `appsHost`) and on an apps host. Tapas does not look the app up first: an old address of an app that does not exist, was deleted or was renamed is redirected too, and its new address answers as a direct visit would (sign in, then not found). So an old address tells nobody which apps exist.
+
+To switch, keep the old `appsHost` and add `appsDomain`. Old addresses are only redirected on the UI host and on `appsHost`, so removing `appsHost` breaks old links on it. `appsHost` may be the same name as `appsDomain`:
+
+```yaml
+config:
+  urls:
+    mode: subdomain
+    uiHost: javo.example.com
+    appsHost: apps.example.com    # where apps were served by path; old links on it are redirected
+    appsDomain: apps.example.com  # apps are now at <owner>-<app>.apps.example.com
+```
+
+Before you switch, set up DNS and the certificate. The chart then routes all three names to the gateway:
+
+- **DNS:** add a wildcard record `*.apps.example.com` pointing at the ingress. Keep the records for `javo.example.com` and `apps.example.com`: a wildcard record does not cover the name itself.
+- **Certificate:** the TLS secret must cover `javo.example.com`, `apps.example.com` and `*.apps.example.com`. A wildcard certificate covers one extra label only, so `*.apps.example.com` covers `alice-sales.apps.example.com` but not `apps.example.com` itself; list both. With cert-manager a wildcard needs a DNS-01 solver: HTTP-01 cannot issue one.
+
+What else happens at the switch:
+
+- **Running apps restart once.** An app is started with the base path and host it is served at, so the controller replaces each running app's pod with one started at its new address. A stopped app starts at the new address when it is next started. Changing `appsDomain` later restarts running apps the same way; a change in path mode restarts nothing.
+- **Apps ask their own logins again.** An app's own cookies were kept on its path of the old host and do not reach the new address.
+- **Old links inside apps** (a link saved in a notebook, say) still work through the redirect.
+- **Each app has an origin of its own**, so previews of pull requests, apps other people can edit, and platform admins opening other people's apps by admin rights work where they did not before (see below).
 
 ## Why a separate host matters
 
@@ -52,7 +88,7 @@ In path mode with an apps host, an app shared with someone opens for them, admin
 
 ## Admins and apps that run code as their owner
 
-In every mode, a platform admin cannot open someone else's app that runs code as its owner: a terminal, JupyterLab, VS Code, RStudio, a coding agent, or any app whose template keeps it Private. It would give the admin a shell or editor as that person, with their secrets. They get "Only its owner opens this app", and **Settings > All apps** shows no Open button for it. They still start, stop and delete it and read its logs. In subdomain mode they open other people's other apps, and a code editor its owner shared with them.
+In every mode, a platform admin cannot open someone else's app that runs code as its owner: a terminal, JupyterLab, VS Code, RStudio, a coding agent, or any app whose template keeps it Private. It would give the admin a shell or editor as that person, with their secrets. They get "Only its owner opens this app", and **Admin > All apps** shows no Open button for it. They still start, stop and delete it and read its logs. In subdomain mode they open other people's other apps, and a code editor its owner shared with them.
 
 ### The cross-app guard
 
@@ -78,6 +114,8 @@ So in path mode, with or without an apps host, share apps only with people who t
 ## Subdomain mode: apps are one site
 
 In subdomain mode every app has an origin of its own, but all apps and the web UI's host are one site (`example.com`). Browsers send a cookie with requests from the same site whatever its `SameSite` setting, so a page of one app could send requests to another app with the visitor's cookie for it. The proxy refuses, with "This app cannot be opened from inside another app", every request whose `Sec-Fetch-Site` is `same-site` unless it is a top-level `GET` navigation (following a link, which is also how the sign-in hop through the UI host arrives): a `fetch`, an image, a frame or iframe, a websocket or a form post from another host of the site does not reach the app. Requests from the app's own pages are `same-origin` and are not affected. A frame on another site gets no cookie of the visitor's, so it opens the app only as an anonymous visitor would.
+
+One frame is let through: an app block on a person's [Home](/using/home/) shows an app inside the web UI. The proxy allows an iframe navigation whose `Referer` is the web UI's host, and tells the browser the web UI may frame the app (`frame-ancestors`). A frame from another app is still refused. An app that sends its own `frame-ancestors` or `X-Frame-Options` header keeps it, so such an app may not show in a block. Where apps share an origin (one host, or path mode) the app block shows a link to the app instead of a frame. It does the same when `urls.uiHost` is `urls.appsDomain` or a host inside it, since an app could then be given the web UI's own host: keep the web UI's host outside the apps' domain to show apps on Home.
 
 ## Apps that use absolute paths
 

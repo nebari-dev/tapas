@@ -14,7 +14,7 @@ describe('KindLogo', () => {
   })
 
   // Kinds that are not a project have a line icon instead of a logo.
-  const ICON_KINDS = ['custom', 'container', 'static', 'terminal']
+  const ICON_KINDS = ['custom', 'container', 'static', 'terminal', 'chat']
 
   it.each(KINDS.filter((k) => !ICON_KINDS.includes(k)))('draws the project logo for the %s kind', (kind) => {
     const { container } = render(<KindLogo kind={kind} />)
@@ -25,6 +25,11 @@ describe('KindLogo', () => {
   it('draws a container line icon for the container kind', () => {
     const { container } = render(<KindLogo kind="container" />)
     expect(container.querySelector('svg.lucide-container')).not.toBeNull()
+  })
+
+  it('draws a chat line icon for the chat kind, the install\'s own assistant', () => {
+    const { container } = render(<KindLogo kind="chat" />)
+    expect(container.querySelector('svg.lucide-messages-square')).not.toBeNull()
   })
 
   it('draws a globe line icon for the static kind', () => {

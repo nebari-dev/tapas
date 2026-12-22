@@ -26,7 +26,7 @@ func TestANamelessSetCookieIsDropped(t *testing.T) {
 	resp.Header.Add("Set-Cookie", "=plain; Path=/")
 	resp.Header.Add("Set-Cookie", "theme=dark; Path=/")
 	resp.Header.Add("Set-Cookie", "javo_ticket=known; Path=/u/alice/sales")
-	_ = sanitizeResponse(resp, "/")
+	_ = sanitizeResponse(resp, "/", "")
 	if got := resp.Header.Values("Set-Cookie"); len(got) != 1 || got[0] != "theme=dark; Path=/" {
 		t.Fatalf("kept %q", got)
 	}
@@ -57,7 +57,7 @@ func TestAppCookiesStayInTheAppsScope(t *testing.T) {
 		{"a new gateway-like name", "/", "javo_anything=x", ""},
 	} {
 		resp := &http.Response{Header: http.Header{"Set-Cookie": {tc.in}}}
-		_ = sanitizeResponse(resp, tc.base)
+		_ = sanitizeResponse(resp, tc.base, "")
 		got := strings.Join(resp.Header.Values("Set-Cookie"), "|")
 		if got != tc.want {
 			t.Errorf("%s: %q became %q, want %q", tc.name, tc.in, got, tc.want)
@@ -113,28 +113,34 @@ func TestClientForwardingHeadersDoNotReachTheApp(t *testing.T) {
 	}
 }
 
-// An app's response can be framed by its own origin only, unless the app
-// says otherwise itself.
+// An app's response can be framed by its own origin only, and by the web UI
+// where the proxy names it (apps with an origin each), unless the app says
+// otherwise itself.
 func TestAppResponsesGetFrameProtectionUnlessTheySetTheirOwn(t *testing.T) {
 	t.Parallel()
+	const ui = "https://javo.example.com"
 	for _, tc := range []struct {
-		name     string
-		set      http.Header
-		wantOurs bool
+		name   string
+		set    http.Header
+		framer string
+		want   string
 	}{
-		{"nothing", http.Header{}, true},
-		{"a CSP without frame-ancestors", http.Header{"Content-Security-Policy": {"default-src 'self'"}}, true},
-		{"frame-ancestors", http.Header{"Content-Security-Policy": {"frame-ancestors https://intranet.example"}}, false},
-		{"X-Frame-Options", http.Header{"X-Frame-Options": {"DENY"}}, false},
+		{name: "nothing", set: http.Header{}, want: "frame-ancestors 'self'"},
+		{name: "nothing, and the web UI may frame apps", set: http.Header{}, framer: ui, want: "frame-ancestors 'self' " + ui},
+		{name: "a CSP without frame-ancestors", set: http.Header{"Content-Security-Policy": {"default-src 'self'"}}, framer: ui, want: "frame-ancestors 'self' " + ui},
+		{name: "frame-ancestors", set: http.Header{"Content-Security-Policy": {"frame-ancestors https://intranet.example"}}, framer: ui},
+		{name: "X-Frame-Options", set: http.Header{"X-Frame-Options": {"DENY"}}, framer: ui},
 	} {
 		resp := &http.Response{Header: tc.set.Clone()}
-		_ = sanitizeResponse(resp, "/")
-		ours := false
+		_ = sanitizeResponse(resp, "/", tc.framer)
+		ours := ""
 		for _, v := range resp.Header.Values("Content-Security-Policy") {
-			ours = ours || v == "frame-ancestors 'self'"
+			if strings.HasPrefix(v, "frame-ancestors 'self'") {
+				ours = v
+			}
 		}
-		if ours != tc.wantOurs {
-			t.Errorf("%s: CSP %q", tc.name, resp.Header.Values("Content-Security-Policy"))
+		if ours != tc.want {
+			t.Errorf("%s: CSP %q, want ours to be %q", tc.name, resp.Header.Values("Content-Security-Policy"), tc.want)
 		}
 	}
 }

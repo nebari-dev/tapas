@@ -2,22 +2,10 @@
 export type TimeOfDay = 'morning' | 'afternoon' | 'evening'
 
 /** A header illustration, named as its file in src/assets/home. */
-export type Scene =
-  | 'sunrise'
-  | 'coffee'
-  | 'tree'
-  | 'seedling'
-  | 'mountains'
-  | 'sailboat'
-  | 'clouds'
-  | 'kite'
-  | 'balloon'
-  | 'wheat'
-  | 'sunset'
-  | 'moon'
-  | 'city'
-  | 'lighthouse'
-  | 'aurora'
+/** Every illustration, by name (src/assets/home/<name>-light.svg and -dark.svg). */
+export const SCENE_NAMES = ['sunrise', 'coffee', 'tree', 'seedling', 'mountains', 'sailboat', 'clouds', 'kite', 'balloon', 'wheat', 'sunset', 'moon', 'city', 'lighthouse', 'aurora'] as const
+
+export type Scene = (typeof SCENE_NAMES)[number]
 
 /** The design's illustrations, Monday to Friday, for each part of the day. */
 const SCENES: Record<TimeOfDay, readonly [Scene, Scene, Scene, Scene, Scene]> = {

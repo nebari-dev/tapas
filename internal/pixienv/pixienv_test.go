@@ -997,3 +997,61 @@ func TestTheInstallKeepsPixisRetryWarnings(t *testing.T) {
 		}
 	}
 }
+
+// A workflow folder installs its own pixi.lock in place, so its pixi task
+// runs with pixi run --frozen in the folder and fetches nothing; the step
+// gives the run pixi itself, first on its PATH.
+func TestAWorkflowFolderInstallsInPlaceAndGivesTheRunPixi(t *testing.T) {
+	m := newMachine(t)
+	folder := filepath.Join(m.home, "Workflows", "sales", "v1")
+	m.write(filepath.Join(folder, "pixi.toml"), "[workspace]\n[tasks]\nreport = \"python r.py\"\n", 0o644)
+	m.write(filepath.Join(folder, "pixi.lock"), "sales-lock", 0o644)
+	out, err := m.step(Source{Folder: "Workflows/sales/v1"})
+	if err != nil {
+		t.Fatalf("install step: %v\n%s", err, out)
+	}
+	if got := m.installs(); len(got) != 1 || got[0] != folder {
+		t.Fatalf("pixi install ran in %v, want once in %s", got, folder)
+	}
+	if fi, err := os.Stat(filepath.Join(m.envDir, "bin", "pixi")); err != nil || fi.Mode()&0o111 == 0 {
+		t.Fatalf("the run gets no pixi: %v", err)
+	}
+	cmd := exec.Command("sh", "-c", `. "$1"; command -v pixi`, "sh", filepath.Join(m.envDir, ActivateFile))
+	cmd.Env = []string{"PATH=/usr/bin:/bin"}
+	if got, err := cmd.Output(); err != nil || strings.TrimSpace(string(got)) != filepath.Join(m.envDir, "bin", "pixi") {
+		t.Fatalf("pixi on the run's PATH: %q, %v", got, err)
+	}
+	tool, err := os.ReadFile(filepath.Join(m.root, "tool-calls"))
+	if err != nil || !strings.Contains(string(tool), "clear-execstack "+folder+"/.pixi/envs/default installed") {
+		t.Fatalf("the installed libraries were not cleared of executable-stack requests: %q, %v", tool, err)
+	}
+}
+
+// A workflow folder without its lockfile fails the step, saying so.
+func TestAWorkflowFolderWithoutItsLockfileFailsThePlainWay(t *testing.T) {
+	m := newMachine(t)
+	m.write(filepath.Join(m.home, "Workflows", "sales", "v1", "pixi.toml"), "[workspace]\n", 0o644)
+	if out, err := m.step(Source{Folder: "Workflows/sales/v1"}); err == nil {
+		t.Fatalf("the step passed:\n%s", out)
+	}
+	if msg := m.read(filepath.Join(m.root, "termination-log")); !strings.Contains(msg, "Workflows/sales/v1") || !strings.Contains(msg, "pixi.lock") {
+		t.Errorf("termination message %q", msg)
+	}
+	if len(m.installs()) != 0 {
+		t.Errorf("installed %v", m.installs())
+	}
+}
+
+// A workflow folder is installed without the mirror's credentials: its
+// lockfile is a colleague's, and a source package in it runs its build
+// code during the install.
+func TestAWorkflowFolderInstallsWithoutTheMirrorsCredentials(t *testing.T) {
+	o := Options{Mirror: Mirror{URL: testMirror, AuthSecret: "mirror-auth"}}
+	spec := mirrorPod(t, Source{Folder: "Workflows/sales/v1"}, o)
+	if v := volumeNamed(spec, MirrorAuthVolume); v != nil {
+		t.Errorf("volume %+v", v)
+	}
+	if got, set := envOf(installStep(t, spec), MirrorAuthEnv); set {
+		t.Errorf("%s = %q", MirrorAuthEnv, got)
+	}
+}

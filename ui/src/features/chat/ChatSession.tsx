@@ -6,36 +6,47 @@ import { useChat } from '@ai-sdk/react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { DefaultChatTransport, type UIMessage } from 'ai'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { COPIED_MS } from '../../components/CopyButton'
-import { ExternalLink, FileText } from 'lucide-react'
+import { FileText } from 'lucide-react'
 import { Link } from 'react-router'
-import type { LinkSafetyConfig, LinkSafetyModalProps } from 'streamdown'
+import type { LinkSafetyConfig } from 'streamdown'
 import { getChatConversation, stopChatReply } from '../../api'
 import { Conversation, ConversationContent, ConversationScrollButton } from '@/components/ai-elements/conversation'
 import { Message, MessageContent, MessageResponse } from '@/components/ai-elements/message'
-import { HubMark, type MarkState } from '@/components/HubMark'
+import { type MarkState, WaveMark } from '@/components/WaveMark'
 import { TooltipProvider } from '@/components/ui/tooltip'
 import { Banner } from '../../components/Banner'
 import { Button } from '../../components/Button'
 import { Card } from '../../components/Card'
-import { Confirm } from '../../components/Confirm'
+import { useLinkSafety } from '../../components/LinkSafety'
+import { ModelLabel } from '../../components/ModelLogo'
+import { More } from '../../components/More'
 import { ApiError, problemText } from '../../lib/http'
-import { keys, useMe } from '../../lib/queries'
+import { keys } from '../../lib/queries'
 import { StartSteps } from '../apps/AppDetail'
 import { ChatSkeleton } from './ChatSkeleton'
 import { tapasCode } from './highlight'
+import { replyRemarkPlugins } from './lineBreaks'
 import { MemoryNote, rememberText } from './MemoryNote'
 import { useConnectorsOff } from './connectors'
 import { modelChanges, useChatModel } from './model'
-import { Reason, reasonOf, useChatApp, useListedTitle } from './queries'
+import { LimitNotice } from './LimitNotice'
+import { type ProviderFailure, providerFailure } from './providerError'
+import { Reason, reasonOf, useChatApp, useListedTitle, useModelLimit } from './queries'
 import { ChatHeader } from './ChatHeader'
 import { setChatTitle, titleOf } from './shell'
 import { ToolNotice, markOf } from './ToolCall'
+import { ReplyApps, useReplyApps, withoutLinks } from './ReplyApps'
 import { type WorkPart, WorkSteps, isStep } from './WorkSteps'
 import { type SentFile, filePart, folderOf, imagesOf, pathOf, pathsOf } from './uploads'
 
 /** How long after a reply the memory list is read once more: learning runs after the reply, in the background. */
 const MEMORY_LEARN_MS = 30_000
+
+/** How old the chat app's cached status may be when a conversation opens: Home read it moments ago. */
+const STATUS_FRESH_MS = 5_000
+
+/** The id of the reply drawn while a message waits for the chat app to answer. */
+const AWAITED = 'awaited-reply'
 
 /** A message on its way: its text, and the files of the home folder that go with it. */
 export interface Outgoing {
@@ -67,9 +78,13 @@ function textOf(m: UIMessage | undefined): string {
   return (m?.parts ?? []).flatMap((p) => (p.type === 'text' ? [p.text] : [])).join('')
 }
 
-/** What a command with no reply did (the chat bridge's data-command part), or undefined. */
-export function commandNoteOf(p: UIMessage['parts'][number]): string | undefined {
-  if (p.type !== 'data-command') return undefined
+/**
+ * What a part that only says something says, or undefined: what a command
+ * with no reply did (the chat bridge's data-command part), or that a reply
+ * ended with no answer and what to do (data-no-answer).
+ */
+export function noteOf(p: UIMessage['parts'][number]): string | undefined {
+  if (p.type !== 'data-command' && p.type !== 'data-no-answer') return undefined
   const note = (p.data as { note?: unknown } | undefined)?.note
   return typeof note === 'string' && note !== '' ? note : undefined
 }
@@ -88,63 +103,18 @@ function errorWords(err: Error): string {
   }
 }
 
-/**
- * Whether a link in a reply goes to Tapas itself, such as an app pi just
- * started. Those open at once, in a new tab; any other address asks first.
- * An app's address (/u/<owner>/...) counts only when it is the person's own
- * app: another person's app on this host runs with the viewer's session.
- */
-export function ownAddress(href: string, me: string | undefined): boolean {
-  let url: URL
-  let path: string
-  try {
-    url = new URL(href, window.location.href)
-    // The gateway routes on the decoded path: /%75/bob/ is bob's app.
-    path = decodeURIComponent(url.pathname)
-  } catch {
-    return false
-  }
-  if (url.origin !== window.location.origin) return false
-  // An escaped slash or a dot segment once decoded is not a plain address.
-  if (/%2f|%5c/i.test(url.pathname) || /(^|\/)\.\.?(\/|$)/.test(path)) return false
-  if (!path.startsWith('/u/')) return true
-  return me !== undefined && path.split('/')[2] === me
-}
-
-/** Any other address asks first, in the app's own confirmation, which names where it goes. */
-function LinkConfirm({ isOpen, url, onConfirm, onClose }: LinkSafetyModalProps) {
-  if (!isOpen) return null
-  return (
-    <Confirm
-      title="Open this link?"
-      body="Pi wrote this link. Check where it goes before you open it in a new tab."
-      details={<code className="break-all">{url}</code>}
-      confirm="Open link"
-      icon={ExternalLink}
-      busy={false}
-      onConfirm={() => {
-        onConfirm()
-        onClose()
-      }}
-      onCancel={onClose}
-    />
-  )
-}
-
 /** How links in replies and reasoning open, for the signed-in person. */
-function useLinks(): LinkSafetyConfig {
-  const me = useMe().data?.id
-  return useMemo(() => ({ enabled: true, onLinkCheck: (href: string) => ownAddress(href, me), renderModal: (p: LinkSafetyModalProps) => <LinkConfirm {...p} /> }), [me])
-}
+const useLinks = () => useLinkSafety('The chat wrote this link. Check where it goes before you open it in a new tab.')
 
 /** A failed send or reply, in words a person can act on, and what trying again does. */
-export function failureOf(err: Error, reason: string | undefined): { text: string; label: string; action: 'follow' | 'reconnect' | 'retry' } {
+export function failureOf(err: Error, reason: string | undefined): Partial<ProviderFailure> & { text: string; label: string; action: 'follow' | 'reconnect' | 'retry' } {
   if (reason === Reason.Busy) return { text: errorWords(err), label: 'Follow the reply', action: 'follow' }
   // fetch's own failure: the browser lost the connection, the gateway never answered.
   if (err.name === 'TypeError') return { text: 'The connection to your chat app dropped.', label: 'Reconnect', action: 'reconnect' }
   // A refused request (too many replies at once, pi failed), or the reply's
-  // own error (the model refused, a rate limit, pi stopped): pi's words.
-  return { text: errorWords(err), label: 'Try again', action: 'retry' }
+  // own error (the model refused, a rate limit, pi stopped): pi's words,
+  // with the provider's JSON taken out of them.
+  return { text: errorWords(err), ...providerFailure(err.message), label: 'Try again', action: 'retry' }
 }
 
 /**
@@ -182,12 +152,12 @@ function MessageFiles({ message }: { message: UIMessage }) {
 
 /**
  * The agent's ring beside a reply's answer. Beside an answer just written
- * it starts open, as it was beside the steps, and closes there.
+ * it starts at work, as it was beside the steps, and finishes there.
  */
 function ReplyMark({ state, live }: { state: MarkState; live: boolean }) {
   const [shown, setShown] = useState<MarkState>(live ? 'thinking' : state)
   useEffect(() => setShown(state), [state])
-  return <HubMark className="hub-mark reply-mark" state={shown} />
+  return <WaveMark className="wave-mark reply-mark" state={shown} />
 }
 
 /**
@@ -211,21 +181,31 @@ function ReplyMark({ state, live }: { state: MarkState; live: boolean }) {
  * the person (a policy notice, or the card of a change the call was only
  * answered with, which pi did not wait for) comes last, in the order the
  * calls were made.
+ *
+ * Last, under a finished answer, come the apps the reply made or changed,
+ * each a card with a button that opens it, and the answer is drawn without
+ * its links to them (ReplyApps).
  */
-function Parts({
+export function Parts({
   message,
   streaming,
   newest,
   links,
   onFollowUp,
+  took,
+  open,
 }: {
   message: UIMessage
   streaming: boolean
   /** The message is the conversation's last: its newest block stays open once done. */
   newest: boolean
   links: LinkSafetyConfig
-  /** Sends what the person decided in an approval card, so pi goes on. */
-  onFollowUp: (text: string) => void
+  /** Sends what the person decided in an approval card, so pi goes on; a workflow run's reply has nobody to tell. */
+  onFollowUp?: (text: string) => void
+  /** How long the reply's work took, for its header, when known otherwise than by watching it (a workflow run). */
+  took?: number
+  /** Its blocks of steps start open (a workflow run). */
+  open?: boolean
 }) {
   const parts = message.parts
   const first = parts.findIndex(isStep)
@@ -257,7 +237,7 @@ function Parts({
   }
   const work = (b: number) => parts.filter((p, i): p is WorkPart => blockOf(i) === b && (isStep(p) || (within(p, i) && p.type === 'text' && p.text.trim() !== '')))
   const say = (text: string) => (
-    <MessageResponse className="reply-text" plugins={{ code: tapasCode }} linkSafety={links}>
+    <MessageResponse className="reply-text" plugins={{ code: tapasCode }} remarkPlugins={replyRemarkPlugins} linkSafety={links}>
       {text}
     </MessageResponse>
   )
@@ -274,6 +254,12 @@ function Parts({
   const markAt = streaming ? (saidWithin ? -1 : saidAt) : answerAt
   const markInBlock = streaming ? saidAt < 0 || saidWithin : answerAt < 0
   const mark: MarkState = streaming ? 'thinking' : 'done'
+  const isAnswer = (p: UIMessage['parts'][number], i: number) => assistant && p.type === 'text' && !within(p, i)
+  const apps = useReplyApps(parts, parts.map((p, i) => (isAnswer(p, i) && p.type === 'text' ? p.text : '')).join('\n'), !streaming)
+  // A reply that has said nothing yet, not even a step, is a block that says pi works.
+  if (assistant && streaming && !parts.some((p) => isStep(p) || (p.type === 'text' && p.text.trim() !== '') || noteOf(p) !== undefined)) {
+    return <WorkSteps id={message.id} parts={[]} streaming newest={newest} mark="thinking" links={links} say={say} />
+  }
   return (
     <>
       {parts.map((p, i) => {
@@ -288,8 +274,8 @@ function Parts({
             ) : (
               <div key={key} className="reply-line">
                 {i === markAt && <ReplyMark state={mark} live={live.current && first >= 0} />}
-                <MessageResponse className="reply-text" plugins={{ code: tapasCode }} linkSafety={links}>
-                  {p.text}
+                <MessageResponse className="reply-text" plugins={{ code: tapasCode }} remarkPlugins={replyRemarkPlugins} linkSafety={links}>
+                  {apps.length > 0 ? withoutLinks(p.text, apps) : p.text}
                 </MessageResponse>
               </div>
             )
@@ -298,14 +284,15 @@ function Parts({
             const b = blockOf(i)
             // The first block keeps the reply's own id, as when it was the only one.
             const id = b === 0 ? message.id : `${message.id}-${b}`
-            const block = i === blocks[b].first && <WorkSteps key={`${id}-steps`} id={id} parts={work(b)} streaming={streaming && b === current} answering={answering} newest={newest && b === current} mark={markInBlock && b === current ? mark : undefined} said={saidAt >= 0} links={links} say={say} />
+            const block = i === blocks[b].first && <WorkSteps key={`${id}-steps`} id={id} parts={work(b)} streaming={streaming && b === current} answering={answering} newest={newest && b === current} mark={markInBlock && b === current ? mark : undefined} said={saidAt >= 0} links={links} say={say} took={took} open={open} />
             const card = held.includes(i) && p.type === 'dynamic-tool' && <ToolNotice key={`${p.toolCallId}-notice`} part={p} onFollowUp={onFollowUp} />
             return block || card ? [block, card] : null
           }
-          case 'data-command': {
-            const note = commandNoteOf(p)
+          case 'data-command':
+          case 'data-no-answer': {
+            const note = noteOf(p)
             return note ? (
-              <p key={key} className="msg-note command-note">
+              <p key={key} className={p.type === 'data-command' ? 'msg-note command-note' : 'msg-note no-answer-note'}>
                 {note}
               </p>
             ) : null
@@ -316,30 +303,9 @@ function Parts({
         }
       })}
       {parts.map((p) => p.type === 'dynamic-tool' && !isHeld(p) && <ToolNotice key={p.toolCallId} part={p} onFollowUp={onFollowUp} />)}
+      <ReplyApps apps={apps} />
       {message.role === 'user' && <MessageFiles message={message} />}
     </>
-  )
-}
-
-/** Under a finished reply: Copy, which copies its text and says "Copied" for a moment. */
-function ReplyActions({ message }: { message: UIMessage }) {
-  const [copied, setCopied] = useState(false)
-  useEffect(() => {
-    if (!copied) return
-    const t = setTimeout(() => setCopied(false), COPIED_MS)
-    return () => clearTimeout(t)
-  }, [copied])
-  const text = textOf(message)
-  if (!text) return null
-  return (
-    <div className="reply-actions">
-      <button type="button" className="reply-action" onClick={() => void navigator.clipboard?.writeText(text).then(() => setCopied(true))}>
-        {copied ? 'Copied' : 'Copy'}
-      </button>
-      <span role="status" className="sr-only">
-        {copied ? 'Copied' : ''}
-      </span>
-    </div>
   )
 }
 
@@ -393,7 +359,7 @@ export default function ChatSession({ id, first, onControls }: Props) {
   useEffect(() => {
     if (asked.current) return
     asked.current = true
-    void app.ensure({ create: fresh })
+    void app.ensure({ create: fresh, maxAge: STATUS_FRESH_MS })
   }, [app, fresh])
 
   // Read each time the conversation opens: useChat starts empty on every
@@ -477,7 +443,11 @@ export default function ChatSession({ id, first, onControls }: Props) {
     const [next, ...rest] = pending
     sending.current = true
     setPending(rest)
-    void sendMessage({ text: next.text, ...(next.files.length > 0 ? { files: next.files.map(filePart) } : {}) }).finally(() => {
+    // A whole message, not text and files: useChat adds it at once, in the
+    // render that takes it off pending, so it does not blink out and back.
+    // Its files go first, as useChat puts them.
+    const message: UIMessage = { id: crypto.randomUUID(), role: 'user', parts: [...next.files.map(filePart), { type: 'text', text: next.text }] }
+    void sendMessage(message).finally(() => {
       sending.current = false
       setDone((n) => n + 1)
     })
@@ -537,6 +507,10 @@ export default function ChatSession({ id, first, onControls }: Props) {
   }, [busy, streaming, failed, onControls])
 
   const failure = error && !restarting && !reconnecting ? failureOf(error, reason) : undefined
+  // A failed reply may be the model refusing a person over their spending
+  // limit: the limit is asked first, and says so in place of pi's error.
+  const { limit, checking } = useModelLimit(failure?.action === 'retry' ? error : undefined)
+  const overLimit = limit?.enabled === true && limit.over === true
   const act = failure && {
     follow: () => {
       clearError()
@@ -570,12 +544,17 @@ export default function ChatSession({ id, first, onControls }: Props) {
     if (streaming || !lastReply || lastReply.id === announced.current) return
     announced.current = lastReply.id
     const text = textOf(lastReply)
-    const note = lastReply.parts.map(commandNoteOf).find(Boolean)
-    setSaid(text ? `pi replied: ${text.slice(0, 300)}` : (note ?? 'pi replied.'))
+    const note = lastReply.parts.map(noteOf).find(Boolean)
+    setSaid(text ? `The chat replied: ${text.slice(0, 300)}` : (note ?? 'The chat replied.'))
   }, [streaming, lastReply])
 
   // Waiting messages are shown as they will be.
-  const shown: UIMessage[] = [...messages, ...pending.map((m, i): UIMessage => ({ id: `pending-${i}`, role: 'user', parts: [{ type: 'text', text: m.text }, ...m.files.map(filePart)] }))]
+  const queued: UIMessage[] = [...messages, ...pending.map((m, i): UIMessage => ({ id: `pending-${i}`, role: 'user', parts: [{ type: 'text', text: m.text }, ...m.files.map(filePart)] }))]
+  // From the moment a message is sent the reply shows pi works, before the
+  // chat app answers: not while the app starts, which says so itself, or
+  // when the send failed.
+  const awaited = queued.at(-1)?.role === 'user' && (status === 'submitted' || (loaded && pending.length > 0)) && !failed && app.state.phase !== 'starting' && !error && !restarting && !reconnecting
+  const shown: UIMessage[] = awaited ? [...queued, { id: AWAITED, role: 'assistant', parts: [] }] : queued
   const last = shown.at(-1)
   const lastAsked = [...shown].reverse().find((m) => m.role === 'user')
   const changed = modelChanges(shown)
@@ -588,16 +567,17 @@ export default function ChatSession({ id, first, onControls }: Props) {
         <ConversationContent className="chat-column">
           {shown
             .filter((m) => m.role === 'user' || m.role === 'assistant')
-            .map((m) => {
+            .map((m, i) => {
               const said = m.role === 'user' ? rememberText(textOf(m)) : undefined
               return (
-                <Message key={m.id} from={m.role as 'user' | 'assistant'} className={saved.current.has(m.id) ? 'chat-saved' : undefined}>
-                  {changed.has(m.id) && <p className="msg-note model-note">Answered by {changed.get(m.id)}</p>}
+                // A reply is keyed by where it is: the block drawn while pi is
+                // asked becomes the reply pi writes, rather than being replaced.
+                <Message key={m.role === 'assistant' ? `reply-${i}` : m.id} from={m.role as 'user' | 'assistant'} className={saved.current.has(m.id) ? 'chat-saved' : undefined}>
+                  {changed.has(m.id) && <p className="msg-note model-note">Answered by <ModelLabel model={changed.get(m.id) ?? ''} /></p>}
                   <MessageContent>
-                    <Parts message={m} streaming={streaming && m === last} newest={m === last} links={links} onFollowUp={controls.current.send} />
+                    <Parts message={m} streaming={(streaming || awaited) && m === last} newest={m === last} links={links} onFollowUp={controls.current.send} />
                   </MessageContent>
                   {said && <MemoryNote said={said} live={!saved.current.has(m.id)} replied={!(m === lastAsked && (streaming || m.id.startsWith('pending-')))} />}
-                  {m.role === 'assistant' && !(streaming && m === last) && <ReplyActions message={m} />}
                 </Message>
               )
             })}
@@ -613,7 +593,7 @@ export default function ChatSession({ id, first, onControls }: Props) {
             <Banner tone="err" title={app.state.message}>
               {app.state.ws ? (
                 <span className="chat-actions">
-                  <Button size="sm" onClick={() => void app.ensure({ create: false })}>
+                  <Button onClick={() => void app.ensure({ create: false })}>
                     Try again
                   </Button>
                   <Link to={`/apps/${encodeURIComponent(app.state.ws.name)}`}>Open your chat app</Link>
@@ -635,16 +615,32 @@ export default function ChatSession({ id, first, onControls }: Props) {
           )}
           {history.isError && !missing && !failure && !reconnecting && (
             <Banner tone="err" title={problemText(history.error)}>
-              <Button size="sm" disabled={history.isFetching} onClick={() => void history.refetch()}>
+              <Button disabled={history.isFetching} onClick={() => void history.refetch()}>
                 Try again
               </Button>
             </Banner>
           )}
-          {failure && (
-            <Banner tone="err" title={failure.text}>
-              <Button size="sm" onClick={act}>
+          {failure && !checking && overLimit && (
+            <LimitNotice limit={limit}>
+              <Button onClick={act}>
                 {failure.label}
               </Button>
+            </LimitNotice>
+          )}
+          {failure && !checking && !overLimit && (
+            <Banner tone="err" title={failure.text}>
+              {failure.hint && <p className="tight">{failure.hint}</p>}
+              <span className="chat-actions">
+                <Button onClick={act}>
+                  {failure.label}
+                </Button>
+                {failure.newChat && <Link to="/chat">Start a new chat</Link>}
+              </span>
+              {failure.details && (
+                <More closed="Show details" open="Hide details">
+                  <code className="small">{failure.details}</code>
+                </More>
+              )}
             </Banner>
           )}
         </ConversationContent>

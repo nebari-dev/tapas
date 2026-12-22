@@ -162,6 +162,174 @@ func TestDiscoveryWithoutTheMetadataHint(t *testing.T) {
 	}
 }
 
+// Slack's shape: the 401 names metadata at the root well-known path, whose
+// resource is the server's origin without the MCP path. The origin covers
+// the MCP address, so the sign-in works, and the resource the metadata
+// names is the one asked for at every step, refreshes on another replica
+// included.
+func TestDiscoveryOfMetadataNamingTheServersOrigin(t *testing.T) {
+	t.Parallel()
+	f := setup(t, connectorstest.AuthServerOptions{}, nil)
+	origin := f.mcp.Origin()
+	f.mcp.PublishMetadata("/.well-known/oauth-protected-resource/mcp", "")
+	f.mcp.PublishMetadata(connectorstest.RootMetadataPath, origin)
+	f.mcp.HintMetadata(connectorstest.RootMetadataPath)
+	q, back := f.signIn(t, "alice")
+	if q.Get("resource") != origin {
+		t.Fatalf("authorize resource = %q, want %q", q.Get("resource"), origin)
+	}
+	g, err := f.complete("alice", completionOf(back))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !f.as.Valid(g.Tokens.Access, origin) {
+		t.Fatal("the access token was not issued for the resource the metadata names")
+	}
+	conn, err := f.reg.Get(ctx, f.conn.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tok, err := f.replica().Refresh(ctx, conn, g.Tokens.Refresh)
+	if err != nil {
+		t.Fatalf("Refresh: %v", err)
+	}
+	if !f.as.Valid(tok.Access, origin) {
+		t.Fatal("the refreshed access token was not issued for the resource the metadata names")
+	}
+}
+
+// When metadata for the exact MCP address is found too, it wins over
+// metadata for a path above it.
+func TestDiscoveryPrefersMetadataForTheExactAddress(t *testing.T) {
+	t.Parallel()
+	f := setup(t, connectorstest.AuthServerOptions{}, nil)
+	f.mcp.PublishMetadata(connectorstest.RootMetadataPath, f.mcp.Origin())
+	f.mcp.HintMetadata(connectorstest.RootMetadataPath)
+	q, _ := f.signIn(t, "alice")
+	if q.Get("resource") != f.mcp.URL {
+		t.Fatalf("authorize resource = %q, want the MCP address %q", q.Get("resource"), f.mcp.URL)
+	}
+}
+
+// Metadata whose resource does not cover the MCP address is not used:
+// another host, port or scheme, a path that is not whole segments above
+// the MCP path, a longer path, or a resource with a query or fragment.
+func TestDiscoveryRefusesMetadataForAnotherResource(t *testing.T) {
+	t.Parallel()
+	for name, resource := range map[string]func(origin *url.URL) string{
+		"another host":           func(o *url.URL) string { return "http://mcp.example.org:" + o.Port() },
+		"another port":           func(o *url.URL) string { return "http://" + o.Hostname() + ":1" },
+		"another scheme":         func(o *url.URL) string { return "https://" + o.Host },
+		"part of a path segment": func(o *url.URL) string { return o.String() + "/m" },
+		"a longer path":          func(o *url.URL) string { return o.String() + "/mcp/more" },
+		"a query":                func(o *url.URL) string { return o.String() + "?tenant=a" },
+		"a fragment":             func(o *url.URL) string { return o.String() + "#a" },
+		"user info":              func(o *url.URL) string { return "http://alice@" + o.Host },
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			f := setup(t, connectorstest.AuthServerOptions{}, nil)
+			origin, err := url.Parse(f.mcp.Origin())
+			if err != nil {
+				t.Fatal(err)
+			}
+			f.mcp.PublishMetadata("/.well-known/oauth-protected-resource/mcp", "")
+			f.mcp.PublishMetadata(connectorstest.RootMetadataPath, resource(origin))
+			f.mcp.HintMetadata(connectorstest.RootMetadataPath)
+			var oe *connectors.OAuthError
+			if _, err := f.svc.Start(ctx, alice, f.conn, "alice"); !errors.As(err, &oe) || oe.Code != connectors.CodeDiscovery {
+				t.Fatalf("Start = %v, want a discovery error", err)
+			}
+		})
+	}
+}
+
+// A resource other than the MCP address is trusted only from the document
+// at its own well-known address, which only the owner of the origin
+// serves: a document elsewhere on the host, such as one a tenant behind a
+// shared gateway hints at, cannot widen the audience to the whole host.
+func TestDiscoveryRefusesTheOriginNamedAwayFromItsWellKnownAddress(t *testing.T) {
+	t.Parallel()
+	f := setup(t, connectorstest.AuthServerOptions{}, nil)
+	f.mcp.PublishMetadata("/.well-known/oauth-protected-resource/mcp", "")
+	f.mcp.PublishMetadata(connectorstest.RootMetadataPath+"/tenant", f.mcp.Origin())
+	f.mcp.HintMetadata(connectorstest.RootMetadataPath + "/tenant")
+	var oe *connectors.OAuthError
+	if _, err := f.svc.Start(ctx, alice, f.conn, "alice"); !errors.As(err, &oe) || oe.Code != connectors.CodeDiscovery {
+		t.Fatalf("Start = %v, want a discovery error", err)
+	}
+}
+
+// A connector address with a query (tenants told apart by it) only takes
+// metadata naming that address exactly.
+func TestDiscoveryOfAnAddressWithAQueryNeedsAnExactResource(t *testing.T) {
+	t.Parallel()
+	f := setup(t, connectorstest.AuthServerOptions{}, func(in *registry.Input) { in.URL += "?tenant=a" })
+	f.mcp.PublishMetadata("/.well-known/oauth-protected-resource/mcp", "")
+	f.mcp.PublishMetadata(connectorstest.RootMetadataPath, f.mcp.Origin())
+	f.mcp.HintMetadata(connectorstest.RootMetadataPath)
+	var oe *connectors.OAuthError
+	if _, err := f.svc.Start(ctx, alice, f.conn, "alice"); !errors.As(err, &oe) || oe.Code != connectors.CodeDiscovery {
+		t.Fatalf("Start = %v, want a discovery error", err)
+	}
+}
+
+// When a place that may hold metadata for the exact address fails, a
+// resource above it is not used in its stead.
+func TestDiscoveryDoesNotFallBackToTheOriginWhenAnotherPlaceFails(t *testing.T) {
+	t.Parallel()
+	f := setup(t, connectorstest.AuthServerOptions{}, nil)
+	f.mcp.BreakMetadata("/.well-known/oauth-protected-resource/mcp")
+	f.mcp.PublishMetadata(connectorstest.RootMetadataPath, f.mcp.Origin())
+	f.mcp.HintMetadata(connectorstest.RootMetadataPath)
+	var oe *connectors.OAuthError
+	if _, err := f.svc.Start(ctx, alice, f.conn, "alice"); !errors.As(err, &oe) || oe.Code != connectors.CodeDiscovery {
+		t.Fatalf("Start = %v, want a discovery error", err)
+	}
+}
+
+// Once pinned, a resource the metadata names differently counts as the
+// server moving, as another issuer does: the pinned one is never changed
+// silently.
+func TestAChangedResourceIsAMove(t *testing.T) {
+	t.Parallel()
+	f := setup(t, connectorstest.AuthServerOptions{}, nil)
+	f.mcp.PublishMetadata("/.well-known/oauth-protected-resource/mcp", "")
+	f.mcp.PublishMetadata(connectorstest.RootMetadataPath, f.mcp.Origin())
+	f.mcp.HintMetadata(connectorstest.RootMetadataPath)
+	f.signIn(t, "alice")
+	f.mcp.PublishMetadata("/.well-known/oauth-protected-resource/mcp", f.mcp.URL)
+	if _, err := f.replica().Start(ctx, alice, f.get(t), "alice"); !errors.Is(err, connectors.ErrServerMoved) {
+		t.Fatalf("Start after the resource changed = %v, want ErrServerMoved", err)
+	}
+}
+
+// A server pinned before the resource was kept with it was found with
+// metadata naming the connector's address, which is still asked for.
+func TestAServerPinnedWithoutAResourceAsksForTheConnectorsAddress(t *testing.T) {
+	t.Parallel()
+	f := setup(t, connectorstest.AuthServerOptions{}, nil)
+	conn, err := f.reg.Pin(ctx, alice, f.conn, connectors.AuthServer{
+		Issuer: f.as.URL, AuthorizeURL: f.as.URL + "/authorize", TokenURL: f.as.URL + "/token",
+		RevokeURL: f.as.URL + "/revoke", IssParameter: true, TokenAuthMethods: []string{"client_secret_basic"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.conn = conn
+	q, back := f.signIn(t, "alice")
+	if q.Get("resource") != f.mcp.URL {
+		t.Fatalf("authorize resource = %q, want %q", q.Get("resource"), f.mcp.URL)
+	}
+	g, err := f.complete("alice", completionOf(back))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.replica().Refresh(ctx, f.get(t), g.Tokens.Refresh); err != nil {
+		t.Fatalf("Refresh: %v", err)
+	}
+}
+
 // With no pasted client, Tapas registers one once and keeps it on the
 // connector.
 func TestDynamicRegistration(t *testing.T) {

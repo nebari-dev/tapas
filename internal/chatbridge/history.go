@@ -30,6 +30,15 @@ func Messages(pi []json.RawMessage) []Message {
 	var reply *Message
 	tools := map[string]int{} // pi's tool call id to its part in reply
 	n := 0                    // assistant messages in reply
+	// noAnswer is the note for reply's last model call, as the stream
+	// ended it (Translator).
+	noAnswer := ""
+	end := func() {
+		if reply != nil && noAnswer != "" {
+			reply.Parts = append(reply.Parts, Part(noAnswerChunk(noAnswer)))
+		}
+		reply, noAnswer = nil, ""
+	}
 	for i, raw := range pi {
 		var m piMessage
 		if json.Unmarshal(raw, &m) != nil {
@@ -37,7 +46,7 @@ func Messages(pi []json.RawMessage) []Message {
 		}
 		switch m.Role {
 		case "user":
-			reply = nil
+			end()
 			var parts []Part
 			for _, b := range blocks(m.Content) {
 				if b.Type == "text" {
@@ -57,6 +66,7 @@ func Messages(pi []json.RawMessage) []Message {
 				n = 0
 			}
 			n++
+			noAnswer = noAnswerNote(m.StopReason, m.Content)
 			reply.Metadata.Usage.add(m.Usage)
 			if m.Model != "" {
 				reply.Metadata.Model = m.Model
@@ -100,6 +110,7 @@ func Messages(pi []json.RawMessage) []Message {
 			}
 		}
 	}
+	end()
 	if out == nil {
 		out = []Message{}
 	}

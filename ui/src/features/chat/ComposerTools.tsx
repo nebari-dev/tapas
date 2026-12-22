@@ -22,6 +22,7 @@ import {
 import { usePromptInputController } from '@/components/ai-elements/prompt-input'
 import { useMemories, useMyConnectors } from '../../lib/queries'
 import { ConnectorLogo } from '../../components/KindLogo'
+import { ModelLabel, ModelLogo } from '../../components/ModelLogo'
 import { useAgentStatus } from '../ai/ai'
 import { setChatConnector, useConnectorsOff } from './connectors'
 import { pickChatModel, useChatModel } from './model'
@@ -198,11 +199,11 @@ export function MemoryChip() {
       </DropdownMenuTrigger>
       <DropdownMenuContent align="start" className="composer-menu">
         <DropdownMenuGroup>
-          <DropdownMenuLabel>{n === 0 ? 'Nothing remembered yet' : `Pi remembers ${n} ${n === 1 ? 'thing' : 'things'} about you`}</DropdownMenuLabel>
+          <DropdownMenuLabel>{n === 0 ? 'Nothing remembered yet' : `The chat remembers ${n} ${n === 1 ? 'thing' : 'things'} about you`}</DropdownMenuLabel>
           <DropdownMenuItem onClick={remember}>Remember something</DropdownMenuItem>
         </DropdownMenuGroup>
         <DropdownMenuSeparator />
-        <DropdownMenuItem render={<Link to="/settings/agent" />}>Manage memories</DropdownMenuItem>
+        <DropdownMenuItem render={<Link to="/knowledge/memories" />}>Manage memories</DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>
   )
@@ -233,6 +234,7 @@ export function ModelChip() {
     return (
       <DropdownMenu>
         <DropdownMenuTrigger render={<button type="button" className="composer-chip quiet" aria-label={`Model: ${model}`} title={model} />}>
+          <ModelLogo model={model} />
           <ModelName model={model} />
           <ChevronDown size={14} aria-hidden="true" />
         </DropdownMenuTrigger>
@@ -242,7 +244,7 @@ export function ModelChip() {
             <DropdownMenuRadioGroup value={model} onValueChange={(m) => pickChatModel(String(m))}>
               {choices.map((m) => (
                 <DropdownMenuRadioItem key={m} value={m}>
-                  {m}
+                  <ModelLabel model={m} />
                 </DropdownMenuRadioItem>
               ))}
             </DropdownMenuRadioGroup>
@@ -254,16 +256,19 @@ export function ModelChip() {
   return (
     <DropdownMenu>
       <DropdownMenuTrigger render={<button type="button" className="composer-chip quiet" aria-label={`Model: ${model}`} title={model} />}>
+        <ModelLogo model={model} />
         <ModelName model={model} />
         <ChevronDown size={14} aria-hidden="true" />
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="composer-menu composer-models">
         <DropdownMenuGroup>
           <DropdownMenuLabel>{agent.mode === 'own' ? 'Your model' : 'The model your admin set up'}</DropdownMenuLabel>
-          <DropdownMenuItem disabled>{model}</DropdownMenuItem>
+          <DropdownMenuItem disabled>
+            <ModelLabel model={model} />
+          </DropdownMenuItem>
         </DropdownMenuGroup>
         <DropdownMenuSeparator />
-        <DropdownMenuItem render={<Link to="/settings/agent" />}>Change the model in Settings</DropdownMenuItem>
+        <DropdownMenuItem render={<Link to="/settings/model" />}>Change the model in Settings</DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>
   )

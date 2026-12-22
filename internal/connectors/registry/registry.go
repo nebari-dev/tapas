@@ -367,7 +367,7 @@ func (r *Registry) checkClient(ctx context.Context, row store.Connector, secret 
 func (r *Registry) Pin(ctx context.Context, actor model.Actor, c connectors.Connector, s connectors.AuthServer) (connectors.Connector, error) {
 	return view(r.c.DB.Connectors().PinAuthServer(ctx, actor, c.ID, c.Rev, s.Issuer, store.ConnectorAuthServer{
 		AuthorizeURL: s.AuthorizeURL, TokenURL: s.TokenURL, RevokeURL: s.RevokeURL, RegistrationURL: s.RegistrationURL,
-		IssParameter: s.IssParameter, TokenAuthMethods: s.TokenAuthMethods,
+		IssParameter: s.IssParameter, TokenAuthMethods: s.TokenAuthMethods, Resource: s.Resource,
 	}))
 }
 
@@ -478,7 +478,7 @@ func viewOf(row store.Connector) connectors.Connector {
 		c.OAuth.Server = &connectors.AuthServer{
 			Issuer: row.OAuthIssuer, AuthorizeURL: p.AuthorizeURL, TokenURL: p.TokenURL, RevokeURL: p.RevokeURL,
 			RegistrationURL: p.RegistrationURL, IssParameter: p.IssParameter, TokenAuthMethods: p.TokenAuthMethods,
-			Moved: row.OAuthServerMoved,
+			Resource: p.Resource, Moved: row.OAuthServerMoved,
 		}
 	}
 	for k, v := range row.ToolModes {

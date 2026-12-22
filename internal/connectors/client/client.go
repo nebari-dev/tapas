@@ -6,6 +6,7 @@
 package client
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -13,8 +14,10 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"regexp"
 	"slices"
 	"strconv"
+	"strings"
 	"sync/atomic"
 	"time"
 
@@ -89,7 +92,7 @@ const (
 )
 
 // Errors a call fails with, by class. Their text holds nothing the
-// connector sent.
+// connector sent but, for the log, what a 4xx answer says (answerText).
 var (
 	ErrUnauthorized = errors.New("the connector refused the token")
 	ErrTimeout      = errors.New("the connector did not answer in time")
@@ -297,9 +300,10 @@ func (c *Client) open(ctx context.Context, t Target, bearer string) (*sdk.Client
 type httpState struct {
 	unauthorized atomic.Bool
 	tooLarge     atomic.Bool
-	// failed is the status of the last answer that was not a success, for
-	// the log: the status says why, and holds nothing the connector wrote.
+	// failed is the status of the last answer that was not a success, and
+	// reason what it says (answerText), for the log.
 	failed atomic.Int32
+	reason atomic.Pointer[string]
 	// retryAfter is the wait a 429 answer asked for, in nanoseconds.
 	retryAfter atomic.Int64
 }
@@ -327,17 +331,75 @@ func (t *callTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 	if err != nil {
 		return nil, err
 	}
+	// The SDK's server/discover probe (MCP 2026-07-28) starts a session
+	// with initialize instead when it fails, so its answer is not the call's.
+	if r.Header.Get("Mcp-Method") == "server/discover" {
+		resp.Body = httpx.LimitBody(resp.Body, MaxBody)
+		return resp, nil
+	}
 	if resp.StatusCode == http.StatusUnauthorized {
 		st.unauthorized.Store(true)
 	}
 	if resp.StatusCode >= 400 {
+		reason := ""
+		if resp.StatusCode < 500 {
+			reason, resp.Body = answerText(resp.Body)
+		}
 		st.failed.Store(int32(resp.StatusCode))
+		st.reason.Store(&reason)
 	}
 	if resp.StatusCode == http.StatusTooManyRequests {
 		st.retryAfter.Store(int64(retryAfter(resp.Header.Get("Retry-After"))))
 	}
 	resp.Body = &watchedBody{ReadCloser: httpx.LimitBody(resp.Body, MaxBody), over: &st.tooLarge}
 	return resp, nil
+}
+
+// maxErrorBody is the most bytes of a 4xx answer read for what it says,
+// and maxErrorText the most characters of it kept.
+const (
+	maxErrorBody = 4 << 10
+	maxErrorText = 200
+)
+
+// secret is what a token or bearer in an answer looks like.
+var secret = regexp.MustCompile(`(?i)\bbearer\s+\S+|xox[a-z]-\S+`)
+
+// answerText is what a 4xx answer says, for the log: its JSON-RPC
+// error.message (at the top, as Slack's, or under "error"), its "error"
+// text, else the start of its body; tokens and bearers masked, printable
+// ASCII only, at most maxErrorText characters. body is given back whole.
+func answerText(body io.ReadCloser) (string, io.ReadCloser) {
+	head, _ := io.ReadAll(io.LimitReader(body, maxErrorBody))
+	rest := struct {
+		io.Reader
+		io.Closer
+	}{io.MultiReader(bytes.NewReader(head), body), body}
+	text := string(head)
+	var v struct {
+		Message string          `json:"message"`
+		Error   json.RawMessage `json:"error"`
+	}
+	if json.Unmarshal(head, &v) == nil {
+		var rpc struct {
+			Message string `json:"message"`
+		}
+		switch {
+		case json.Unmarshal(v.Error, &text) == nil:
+		case json.Unmarshal(v.Error, &rpc) == nil && rpc.Message != "":
+			text = rpc.Message
+		case v.Message != "":
+			text = v.Message
+		}
+	}
+	text = strings.Map(func(r rune) rune {
+		if r < '!' || r > '~' {
+			return ' '
+		}
+		return r
+	}, secret.ReplaceAllString(text, "[masked]"))
+	text = strings.Join(strings.Fields(text), " ")
+	return text[:min(len(text), maxErrorText)], rest
 }
 
 // retryAfter reads a Retry-After header, seconds or a date, as a wait of
@@ -382,6 +444,9 @@ func (t *callTransport) class(ctx context.Context, st *httpState, err error) err
 	case code == http.StatusTooManyRequests:
 		return &RateLimitedError{RetryAfter: time.Duration(st.retryAfter.Load())}
 	case code != 0:
+		if r := st.reason.Load(); r != nil && *r != "" {
+			return fmt.Errorf("%w: HTTP %d: %s", ErrUpstream, code, *r)
+		}
 		return fmt.Errorf("%w: HTTP %d", ErrUpstream, code)
 	}
 	return ErrUpstream

@@ -4,6 +4,7 @@ package gateway
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -13,6 +14,7 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/modelcontextprotocol/go-sdk/auth"
+	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/nebari-dev/javo/internal/actions"
 	"github.com/nebari-dev/javo/internal/agenthelper"
@@ -26,6 +28,8 @@ import (
 	"github.com/nebari-dev/javo/internal/executor/kube"
 	"github.com/nebari-dev/javo/internal/gateway/apps"
 	"github.com/nebari-dev/javo/internal/gateway/authn"
+	"github.com/nebari-dev/javo/internal/gateway/calendar"
+	"github.com/nebari-dev/javo/internal/gateway/frames"
 	"github.com/nebari-dev/javo/internal/gateway/jobs"
 	"github.com/nebari-dev/javo/internal/gateway/problem"
 	"github.com/nebari-dev/javo/internal/gateway/ratelimit"
@@ -360,4 +364,70 @@ func mountMCP(mux *http.ServeMux, doc *huma.OpenAPI, acts []actions.Info, a *aut
 		PublicURL: cfg.MCP.PublicURL, Version: "v1alpha1",
 	}))
 	mux.Handle("GET "+mcp.MetadataRoute, mcp.MetadataHandler(cfg.MCP.PublicURL))
+}
+
+// calendarReader reads the person's calendar for Home through b; nil while
+// connectors are off.
+func calendarReader(b connectorBroker) calendar.Reader {
+	if b == nil {
+		return nil
+	}
+	return brokerPages{b}
+}
+
+// framesReader reads Frames for Knowledge through b, while on (framesOn);
+// nil otherwise.
+func framesReader(b connectorBroker, on bool) frames.Reader {
+	if b == nil || !on {
+		return nil
+	}
+	return framesPages{b}
+}
+
+// framesPages is the broker as Knowledge's Frames routes read it.
+type framesPages struct{ b *broker.Broker }
+
+func (p framesPages) Read(ctx context.Context, caller connectors.Caller, name string, args []byte) frames.Read {
+	caller.Client = broker.PageClient
+	r := p.b.Read(ctx, caller, name, args)
+	out := frames.Read{Outcome: frames.Outcome(r.Outcome), ToolError: r.Result != nil && r.Result.IsError}
+	if r.Result != nil {
+		for _, ct := range r.Result.Content {
+			if t, ok := ct.(*sdk.TextContent); ok {
+				out.Text = t.Text
+				break
+			}
+		}
+	}
+	return out
+}
+
+// brokerPages is the broker as the calendar route reads it.
+type brokerPages struct{ b *broker.Broker }
+
+func (p brokerPages) Connectors(ctx context.Context, caller connectors.Caller, catalogID string) ([]connectors.Connector, error) {
+	return p.b.CatalogConnectors(ctx, caller, catalogID)
+}
+
+func (p brokerPages) Read(ctx context.Context, caller connectors.Caller, name string, args []byte) calendar.Read {
+	caller.Client = broker.PageClient
+	r := p.b.Read(ctx, caller, name, args)
+	out := calendar.Read{Outcome: calendar.Outcome(r.Outcome), ToolError: r.Result != nil && r.Result.IsError}
+	if res := r.Result; res != nil && res.StructuredContent != nil {
+		out.Listing, _ = json.Marshal(res.StructuredContent)
+	} else if res != nil {
+		for _, ct := range res.Content {
+			if t, ok := ct.(*sdk.TextContent); ok {
+				out.Listing = []byte(t.Text)
+				break
+			}
+		}
+	}
+	for _, w := range r.Withheld {
+		out.Withheld = append(out.Withheld, calendar.CalendarSpan{Start: w.Start, End: w.End})
+	}
+	for _, w := range r.Unasked {
+		out.Unasked = append(out.Unasked, calendar.CalendarSpan{Start: w.Start, End: w.End})
+	}
+	return out
 }

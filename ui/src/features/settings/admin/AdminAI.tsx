@@ -6,6 +6,7 @@ import { Button } from '../../../components/Button'
 import { Card } from '../../../components/Card'
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog'
 import { IconButton } from '../../../components/IconButton'
+import { ModelLabel } from '../../../components/ModelLogo'
 import { SearchSelect } from '../../../components/SearchSelect'
 import { Select } from '../../../components/Select'
 import { fieldErrors, problemText } from '../../../lib/http'
@@ -114,7 +115,9 @@ function ChatModels({ s }: { s: AiSettings }) {
                   onChange={() => makeDefault(r.id)}
                   aria-label={`Make ${r.id} the default`}
                 />
-                <span className="mono">{r.id}</span>
+                <span className="mono">
+                  <ModelLabel model={r.id} />
+                </span>
                 {i === 0 && <span className="muted small">Default</span>}
                 <span className="model-input small">
                   {word === undefined ? (
@@ -341,7 +344,7 @@ function ProviderCard({ s }: { s: AiSettings }) {
         <dt>API address</dt>
         <dd className="mono">{address || 'None'}</dd>
         <dt>Model</dt>
-        <dd className="mono">{s.model || 'None'}</dd>
+        <dd className="mono">{s.model ? <ModelLabel model={s.model} /> : 'None'}</dd>
         <dt>API key</dt>
         <dd>{keySummary(s)}</dd>
       </dl>
@@ -357,9 +360,67 @@ function ProviderCard({ s }: { s: AiSettings }) {
 }
 
 /**
- * Settings, AI (platform admins): the OpenAI-compatible address, model and key every
+ * The form in person mode: the model alone. Every call is made with the
+ * asking person's own sign-in, so there is no key to keep, and the server
+ * refuses a change of provider, address or key.
+ */
+function PersonModelForm({ s }: { s: AiSettings }) {
+  const save = useSaveAISettings()
+  const reset = useResetAISettings()
+  const id = useId()
+  const [model, setModel] = useState(s.model ?? '')
+  const errs = save.isError ? fieldErrors(save.error) : { fields: {} as Record<string, string>, other: [] as string[] }
+  const other = [...errs.other, ...Object.entries(errs.fields).filter(([f]) => f !== 'model').map(([, m]) => m)]
+  const submit = (e: FormEvent) => {
+    e.preventDefault()
+    save.mutate({ model: model.trim() })
+  }
+  return (
+    <Card className="pad tok-form">
+      <form onSubmit={submit} noValidate aria-label="AI settings">
+        {(other.length > 0 || reset.isError) && (
+          <div className="field">
+            <Banner tone="err" title={reset.isError ? problemText(reset.error) : other.join(' ')} />
+          </div>
+        )}
+        <div className="field">
+          <label htmlFor={id}>Model id</label>
+          <input
+            id={id}
+            className="input mono"
+            value={model}
+            maxLength={200}
+            autoComplete="off"
+            spellCheck={false}
+            onChange={(e) => setModel(e.target.value)}
+            aria-invalid={errs.fields.model ? true : undefined}
+          />
+          <span className="hint">
+            The model AI features and new chats start with, exactly as the model gateway names it. A person whose groups do not allow it gets
+            the first model they are allowed.
+          </span>
+          {errs.fields.model && <span className="hint err">{errs.fields.model}</span>}
+        </div>
+        <div className="row">
+          <Button type="submit" variant="primary" disabled={save.isPending || !model.trim()}>
+            Save
+          </Button>
+          {s.overridden && (
+            <Button type="button" variant="ghost" disabled={reset.isPending} onClick={() => reset.mutate()}>
+              Use the platform config
+            </Button>
+          )}
+        </div>
+      </form>
+    </Card>
+  )
+}
+
+/**
+ * Admin, Models (platform admins): the OpenAI-compatible address, model and key every
  * AI feature and the coding agents use, in place of the platform config's.
- * A change applies at once. The key is write-only.
+ * A change applies at once. The key is write-only. In person mode (ai.identity:
+ * person) it shows whose identity calls are made under, and only the model.
  */
 export function AdminAI() {
   const admin = useIsAdmin()
@@ -367,13 +428,13 @@ export function AdminAI() {
   if (!admin) return null
   if (q.isError)
     return (
-      <SettingsPage label="Models" title="Models" part="ai">
+      <SettingsPage label="Models">
         <Banner tone="err" title={problemText(q.error)} />
       </SettingsPage>
     )
   if (!q.data)
     return (
-      <SettingsPage label="Models" title="Models" part="ai">
+      <SettingsPage label="Models">
         <div className="muted">Loading</div>
       </SettingsPage>
     )
@@ -390,8 +451,17 @@ export function AdminAI() {
         }
       />
     )
+  if (s.identity === 'person')
+    return (
+      <SettingsPage
+        label="Models"
+        intro={`Identity: each person. Every AI call is made as the person who asked, with their own sign-in, so no key is kept here and the address comes from the platform config. ${s.model ? (s.overridden ? `Model set here: ${s.model}. ` : `Model from the platform config: ${s.model}. `) : ''}Only the model can be changed. Each change is on the audit log.`}
+      >
+        <PersonModelForm key={s.updatedAt ?? 'config'} s={s} />
+      </SettingsPage>
+    )
   return (
-    <SettingsPage label="Models" title="Models" part="ai" intro={`${where(s)} Every AI feature and the coding agents use these at once. Each change is on the audit log, never the key.`}>
+    <SettingsPage label="Models" intro={`${where(s)} Every AI feature and the coding agents use these at once. Each change is on the audit log, never the key.`}>
       <ProviderCard s={s} />
       {(s.agent?.models?.length ?? 0) > 0 && <ChatModels key={`${s.agent?.updatedAt ?? 'config'}-${s.agent?.models?.join(',')}`} s={s} />}
     </SettingsPage>

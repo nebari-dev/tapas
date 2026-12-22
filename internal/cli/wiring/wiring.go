@@ -6,6 +6,7 @@ package wiring
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -65,6 +66,7 @@ import (
 	"github.com/nebari-dev/javo/internal/jobs/engines/marimo"
 	"github.com/nebari-dev/javo/internal/jobs/engines/papermill"
 	"github.com/nebari-dev/javo/internal/jobs/engines/quarto"
+	"github.com/nebari-dev/javo/internal/jobs/engines/workflow"
 	"github.com/nebari-dev/javo/internal/memory"
 	"github.com/nebari-dev/javo/internal/model"
 	"github.com/nebari-dev/javo/internal/policy/detect"
@@ -312,6 +314,7 @@ func Engines() *engine.Registry {
 	r.Register(quarto.New())
 	r.Register(command.New())
 	r.Register(bash.New())
+	r.Register(workflow.New())
 	return r
 }
 
@@ -373,7 +376,7 @@ func Connectors(ctx context.Context, c config.ConnectorsCfg, db *store.Store, se
 }
 
 // AISettings is the AI settings in force (the config's, with what a
-// platform admin set in Settings > AI in their place), or nil when AI is
+// platform admin set in Admin > Models in their place), or nil when AI is
 // off: then no factory ever runs and nothing connects to a model. The
 // config's key comes only from the environment (JAVO_AI_API_KEY, a Secret in
 // the chart); seal is the gateway's sessions key, which seals the admin's.
@@ -419,7 +422,7 @@ func AIService(ctx context.Context, c config.AICfg, live *aisettings.Live, db *s
 		if oerr != nil || !over {
 			return nil, err
 		}
-		slog.Error("the AI settings saved in Settings > AI do not build a provider; AI calls fail until they are fixed", "err", err)
+		slog.Error("the AI settings saved in Admin > Models do not build a provider; AI calls fail until they are fixed", "err", err)
 	}
 	// Secrets in log lines are hidden before anything is sent (gitleaks rules).
 	scan, err := secretScanner()
@@ -471,16 +474,38 @@ func AgentModel(ctx context.Context, c config.AICfg, live *aisettings.Live, mem 
 		return nil
 	}
 	if live.AgentModel(ctx) == "" {
-		slog.Info("the coding agents' model endpoint has no model now", "why", "it needs provider openai (any OpenAI-compatible server) and ai.agent.enabled, in the config or in Settings > AI")
+		slog.Info("the coding agents' model endpoint has no model now", "why", "it needs provider openai (any OpenAI-compatible server) and ai.agent.enabled, in the config or in Admin > Models")
 	}
 	p := &agentproxy.Proxy{
 		Upstream: live.Upstream, MaxRequestBytes: c.Agent.MaxRequestBytes,
 		Memory: mem, Recall: cache, RecallTimeout: recallTimeout,
+		Limits: func(ctx context.Context) map[string]agentproxy.Limits { return modelLimits(ctx, live, c.Agent.Limits) },
 	}
 	if c.PersonMode() {
 		p.Calls = telemetry.NewModelCalls()
 	}
 	return p
+}
+
+// modelLimits is the token limits of the agents' models: each the admin
+// sets (ai.agent.limits), else what the provider in force lists. The
+// admin's hold while the provider cannot list its models.
+func modelLimits(ctx context.Context, live *aisettings.Live, admin map[string]config.ModelLimits) map[string]agentproxy.Limits {
+	out := map[string]agentproxy.Limits{}
+	if list, err := live.ProviderModels(ctx); err != nil {
+		slog.Debug("the provider's model limits are unknown", "err", err)
+	} else {
+		for _, m := range list {
+			if m.Context > 0 || m.MaxOutput > 0 {
+				out[m.ID] = agentproxy.Limits{Context: m.Context, MaxOutput: m.MaxOutput}
+			}
+		}
+	}
+	for id, a := range admin {
+		l := out[id]
+		out[id] = agentproxy.Limits{Context: cmp.Or(a.ContextWindow, l.Context), MaxOutput: cmp.Or(a.MaxOutput, l.MaxOutput)}
+	}
+	return out
 }
 
 // JobAccess is the only place the job reconciler's access rule is chosen:
@@ -594,10 +619,20 @@ func PersonModels(c config.AICfg, db *store.Store, broker *agenttoken.Broker) (*
 		return nil, errors.New("ai.identity person: no agent token broker; agentTokens.enabled is required")
 	}
 	return &personmodels.Source{
-		Rows: db.PersonModels(), Pack: &packapi.Client{BaseURL: c.Person.KeyManagerURL}, Tokens: broker,
+		Rows: db.PersonModels(), Pack: PackAPI(c), Tokens: broker,
 		Service: c.Person.Service, MaxAge: personmodels.RefreshAge, Hidden: c.Person.HiddenModels,
 		Failures: telemetry.NewModelListRefreshes(),
 	}, nil
+}
+
+// PackAPI is the client of the pack's key manager at ai.person.keyManagerURL
+// in person mode (AI on), for the model list and the limit routes
+// (gateway.Config.PackAPI); nil in shared mode or with AI off.
+func PackAPI(c config.AICfg) *packapi.Client {
+	if !c.Enabled || !c.PersonMode() {
+		return nil
+	}
+	return &packapi.Client{BaseURL: c.Person.KeyManagerURL}
 }
 
 // AgentPodModels is workspace.Reconciler.PersonModels in person mode: the
@@ -611,6 +646,17 @@ func AgentPodModels(c config.AICfg, db *store.Store, agent func(ctx context.Cont
 		return nil
 	}
 	return personmodels.PodModels(db.PersonModels(), c.Person.HiddenModels, agent)
+}
+
+// PersonImageModels is workspace.Reconciler.PersonImageModels and the
+// gateway's image models in person mode: ai.agent.imageModels, since the
+// key manager does not say which models take images. nil in shared mode or
+// with AI off.
+func PersonImageModels(c config.AICfg) []string {
+	if !c.Enabled || !c.PersonMode() {
+		return nil
+	}
+	return c.Agent.ImageModels
 }
 
 // JobModels is authn.Authenticator.JobModels in person mode: a job may call

@@ -24,7 +24,7 @@ const (
 	// calls it may make and the job rules that guard them (target the
 	// job's short name, param "job", a JSON object). It is hidden from the
 	// generic propose tools: a coding agent proposes it through
-	// POST /api/plans.
+	// POST /api/plans or the MCP tool propose_plan.
 	JobConnectors = "job-connectors"
 )
 

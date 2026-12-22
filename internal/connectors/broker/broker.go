@@ -50,6 +50,9 @@ type Jobs interface {
 	AddRunCall(ctx context.Context, jobID, runID, tool string, was int) (bool, error)
 	// Refuse records a call Tapas refused against its run.
 	Refuse(ctx context.Context, r model.RunRefusal) error
+	// Log keeps a call of a run, allowed or refused, for the run's
+	// activity.
+	Log(ctx context.Context, c model.RunCallEntry) error
 }
 
 // CallTracer starts the span of a connector call with what is known then;
@@ -153,6 +156,9 @@ type call struct {
 	// could not answer (none configured, an error, an answer of no known
 	// effect), not from a rule's decision.
 	policyFailed bool
+	// withheld and unasked are the windows a narrowed listing left out
+	// (narrow.go), joined where they touch.
+	withheld, unasked []Window
 }
 
 // approvedConnector pins a plan to a connector by id and address.
@@ -165,6 +171,7 @@ const (
 	phaseCall  phase = iota // an agent calls a tool through /mcp
 	phasePlan               // a write is checked to become a plan
 	phaseApply              // an approved plan is made
+	phasePage               // a page of Tapas's own reads for its person (page.go)
 )
 
 // Call runs a connector's tool for caller. It answers false, and nothing
@@ -211,6 +218,8 @@ func (b *Broker) run(ctx context.Context, c *call) *sdk.CallToolResult {
 	case c.phase == phasePlan:
 	case c.phase == phaseApply:
 		steps = append(steps, b.forward)
+	case c.phase == phasePage:
+		steps = []func(context.Context, *call) *sdk.CallToolResult{b.identify, b.authorize, b.token, b.resolve, b.pageOnly, b.checkPolicy, b.forward}
 	default:
 		steps = append(steps, b.propose, b.forward)
 	}

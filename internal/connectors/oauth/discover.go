@@ -27,8 +27,9 @@ type endpoints struct {
 	// issuer names itself on the redirect when issParam (RFC 9207).
 	issuer   string
 	issParam bool
-	// resource is sent as RFC 8707's resource parameter: the MCP URL when
-	// the endpoints were discovered, "" for static ones.
+	// resource is sent as RFC 8707's resource parameter: the resource the
+	// MCP server's metadata named when the endpoints were discovered, ""
+	// for static ones.
 	resource string
 	// authMethods are the token endpoint's client authentication methods.
 	authMethods []string
@@ -58,9 +59,15 @@ func pinnedEndpoints(c connectors.Connector) (endpoints, error) {
 	if p == nil {
 		return endpoints{}, &connectors.OAuthError{Code: connectors.CodeDiscovery}
 	}
+	// A server pinned before the resource was kept on it was found with
+	// metadata naming exactly c.URL.
+	resource := p.Resource
+	if resource == "" {
+		resource = c.URL
+	}
 	return endpoints{
 		authorize: p.AuthorizeURL, token: p.TokenURL, revoke: p.RevokeURL, register: p.RegistrationURL,
-		issuer: p.Issuer, issParam: p.IssParameter, resource: c.URL, authMethods: p.TokenAuthMethods,
+		issuer: p.Issuer, issParam: p.IssParameter, resource: resource, authMethods: p.TokenAuthMethods,
 	}, nil
 }
 
@@ -98,7 +105,7 @@ func (s *Service) startEndpoints(ctx context.Context, actor model.Actor, c conne
 	if c.OAuth.Server.Moved {
 		return c, endpoints{}, connectors.ErrServerMoved
 	}
-	if found, err := s.discovered(ctx, c); err == nil && found.Issuer != c.OAuth.Server.Issuer {
+	if found, err := s.discovered(ctx, c); err == nil && moved(c, found) {
 		if err := s.c.Clients.ServerMoved(ctx, model.Actor{System: model.SystemGateway}, c); err != nil {
 			return c, endpoints{}, err
 		}
@@ -106,6 +113,17 @@ func (s *Service) startEndpoints(ctx context.Context, actor model.Actor, c conne
 	}
 	e, err := pinnedEndpoints(c)
 	return c, e, err
+}
+
+// moved says whether found, a fresh discovery for c, names another
+// authorization server or another resource than the one pinned on c. A
+// server pinned before the resource was kept with it has c.URL's.
+func moved(c connectors.Connector, found connectors.AuthServer) bool {
+	pinned := c.OAuth.Server.Resource
+	if pinned == "" {
+		pinned = c.URL
+	}
+	return found.Issuer != c.OAuth.Server.Issuer || found.Resource != pinned
 }
 
 // discovered is the authorization server c's MCP server names, kept for
@@ -136,8 +154,10 @@ func (s *Service) discovered(ctx context.Context, c connectors.Connector) (conne
 
 // discover finds the authorization server of the MCP server at mcpURL:
 // RFC 9728 metadata (from the WWW-Authenticate hint, else the well-known
-// paths) whose resource is exactly mcpURL, then the server's RFC 8414 or
-// OpenID metadata. A server without PKCE S256 is refused.
+// paths) whose resource covers mcpURL, then the server's RFC 8414 or
+// OpenID metadata. A server without PKCE S256 is refused. The resource the
+// metadata names is kept with the server and sent as RFC 8707's resource
+// parameter.
 func (s *Service) discover(ctx context.Context, mcpURL string) (connectors.AuthServer, error) {
 	ctx, cancel := context.WithTimeout(ctx, HTTPTimeout)
 	defer cancel()
@@ -166,24 +186,121 @@ func (s *Service) discover(ctx context.Context, mcpURL string) (connectors.AuthS
 		Issuer: asm.Issuer, AuthorizeURL: asm.AuthorizationEndpoint, TokenURL: asm.TokenEndpoint,
 		RevokeURL: asm.RevocationEndpoint, RegistrationURL: asm.RegistrationEndpoint,
 		IssParameter: asm.AuthorizationResponseIssParameterSupported, TokenAuthMethods: asm.TokenEndpointAuthMethodsSupported,
+		Resource: prm.Resource,
 	}, nil
 }
 
 // resourceMetadata is the RFC 9728 metadata of the MCP server at mcpURL,
-// or nil when none is found.
+// or nil when none is found. Its resource must cover mcpURL (covers), and
+// metadata for mcpURL exactly is used first. A resource above mcpURL is
+// used only when read from its own well-known address (RFC 9728 section
+// 3.3), which only its origin's owner serves, so a document elsewhere on
+// the host (another tenant's, or one a hint names) cannot widen the
+// token's audience; and only when every other place answered, so a
+// failure never falls back to a broader resource.
 func (s *Service) resourceMetadata(ctx context.Context, mcpURL string) *oauthex.ProtectedResourceMetadata {
+	var above *oauthex.ProtectedResourceMetadata
+	failed := false
 	for _, u := range s.metadataURLs(ctx, mcpURL) {
 		if connectors.CheckURL(u, s.c.InternalHosts) != nil {
 			continue
 		}
-		// The metadata's resource must be exactly mcpURL (RFC 9728 section
-		// 3.3), so a token is asked for the address it will be sent to.
 		var prm oauthex.ProtectedResourceMetadata
-		if found, err := s.getMetadata(ctx, u, &prm); err == nil && found && prm.Resource == mcpURL {
+		found, err := s.getMetadata(ctx, u, &prm)
+		if err != nil {
+			failed = true
+		}
+		if err != nil || !found {
+			continue
+		}
+		switch covers(prm.Resource, mcpURL) {
+		case coversExactly:
 			return &prm
+		case coversAbove:
+			if above == nil && u == wellKnown(prm.Resource) {
+				above = &prm
+			}
 		}
 	}
-	return nil
+	if failed {
+		return nil
+	}
+	return above
+}
+
+// coverage is how a protected resource's identifier relates to the MCP
+// address a token will be sent to.
+type coverage int
+
+const (
+	coversNot coverage = iota
+	coversAbove
+	coversExactly
+)
+
+// covers says whether resource identifies the MCP server at mcpURL.
+// RFC 9728 section 3.3 asks for exactly mcpURL; some servers name their
+// origin instead (Slack's metadata names https://mcp.slack.com for
+// https://mcp.slack.com/mcp), as the MCP TypeScript SDK accepts. So
+// resource also covers mcpURL from above when it has the same scheme, host
+// and port, no user info, query or fragment, and a path that is mcpURL's
+// path or whole segments of it from the start, compared as written
+// (percent-encoded): https://mcp.slack.com/m does not cover
+// https://mcp.slack.com/mcp, and a longer path or another host never
+// does. An mcpURL with a query, and paths with "." or ".." segments, only
+// match exactly.
+func covers(resource, mcpURL string) coverage {
+	if resource == mcpURL {
+		return coversExactly
+	}
+	if strings.ContainsAny(resource, "?#") {
+		return coversNot
+	}
+	r, err := url.Parse(resource)
+	if err != nil {
+		return coversNot
+	}
+	m, err := url.Parse(mcpURL)
+	if err != nil {
+		return coversNot
+	}
+	if r.Opaque != "" || r.User != nil || m.RawQuery != "" || m.ForceQuery || r.Scheme != m.Scheme || !strings.EqualFold(r.Host, m.Host) {
+		return coversNot
+	}
+	if dotSegments(r.Path) || dotSegments(m.Path) {
+		return coversNot
+	}
+	rp, mp := strings.TrimSuffix(r.EscapedPath(), "/")+"/", strings.TrimSuffix(m.EscapedPath(), "/")+"/"
+	if strings.HasPrefix(mp, rp) {
+		return coversAbove
+	}
+	return coversNot
+}
+
+// wellKnown is the RFC 9728 well-known address of the metadata of the
+// protected resource identified by resource: the well-known path inserted
+// between its host and its path. "" when resource does not parse.
+func wellKnown(resource string) string {
+	u, err := url.Parse(resource)
+	if err != nil {
+		return ""
+	}
+	path := strings.TrimLeft(u.Path, "/")
+	u.Path, u.RawPath, u.RawQuery, u.ForceQuery, u.Fragment = "/.well-known/oauth-protected-resource", "", "", false, ""
+	if path != "" {
+		u.Path += "/" + path
+	}
+	return u.String()
+}
+
+// dotSegments says whether path has a "." or ".." segment.
+func dotSegments(path string) bool {
+	for seg := range strings.SplitSeq(path, "/") {
+		if seg == "." || seg == ".." {
+			return true
+		}
+	}
+	return false
 }
 
 // authServerMetadata is the RFC 8414 (or OpenID) metadata of issuer, from
@@ -293,13 +410,12 @@ func (s *Service) metadataURLs(ctx context.Context, mcpURL string) []string {
 	if err != nil {
 		return out
 	}
-	u.RawQuery = ""
-	path := strings.TrimLeft(u.Path, "/")
-	u.Path = "/.well-known/oauth-protected-resource"
-	root := u.String()
-	if path != "" {
-		u.Path += "/" + path
-		out = append(out, u.String())
+	u.Path, u.RawPath = "", ""
+	// The hint may name a well-known address: each is read once.
+	for _, w := range []string{wellKnown(mcpURL), wellKnown(u.String())} {
+		if w != "" && !slices.Contains(out, w) {
+			out = append(out, w)
+		}
 	}
-	return append(out, root)
+	return out
 }

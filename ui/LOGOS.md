@@ -59,6 +59,31 @@ from Apollo.io itself. A custom connector gets the Lucide `plug` icon.
 | greenhouse | greenhouse.svg | Simple Icons `greenhouse` (its data names Greenhouse's brand portal, https://brand.greenhouse.io/brand-portal/p/6, as the source) | CC0 1.0 | #24a47f |
 | apollo | apollo.svg | Apollo.io's own icon (6), https://www.apollo.io/icon.svg, fetched 2026-12-09, SHA-256 `a879057d70f90d0620da34b98a85c1de587b3eaa2c025e78cef5932cba3727ca` | Apollo.io trademark, no open license (6) | own |
 
+## Model provider logos
+
+`ModelLogo` in `src/components/ModelLogo.tsx` reads a model's provider from its id, the prefix before the name
+(`anthropic/claude-opus-5.5`) or the name itself where there is none (`claude-opus-5-5`), and draws that provider's
+mark before the model wherever one is listed: the chat's model chip and menu, Admin > Models and Settings > Model. A
+provider not in the table gets the Lucide `cpu` icon. All files are copied verbatim, from Simple Icons as above or
+from gilbarbara/logos (CC0 1.0) at the commit the connector logos use. Simple Icons has no OpenAI or xAI mark.
+
+Each mark is one color. It is drawn in its brand color where that color has a contrast of at least 3:1 on both
+the lightest surface and the dark composer menu (`ModelLogo.test.tsx` checks), and in the text color otherwise.
+
+| Provider | Id prefixes | File | Source | License | Color |
+|---|---|---|---|---|---|
+| Anthropic | anthropic | anthropic.svg | Simple Icons `anthropic` | CC0 1.0 | text color (brand #191919) |
+| OpenAI | openai | openai.svg | https://github.com/gilbarbara/logos/blob/875d71c5a8e4aa90a33f8b3ea15b8945de9cc183/logos/openai-icon.svg | CC0 1.0 | text color |
+| Google | google | googlegemini.svg | Simple Icons `googlegemini` (Google Gemini) | CC0 1.0 | #8e75b2 |
+| Moonshot AI | moonshotai, moonshot | moonshotai.svg | Simple Icons `moonshotai` | CC0 1.0 | text color (brand #000000) |
+| xAI | x-ai, xai | grok.svg | https://github.com/gilbarbara/logos/blob/875d71c5a8e4aa90a33f8b3ea15b8945de9cc183/logos/grok-icon.svg (Grok) | CC0 1.0 | text color |
+| DeepSeek | deepseek, deepseek-ai | deepseek.svg | Simple Icons `deepseek` | CC0 1.0 | #5786fe |
+| Mistral AI | mistralai, mistral | mistralai.svg | Simple Icons `mistralai` | CC0 1.0 | #fa520f |
+| Meta | meta, meta-llama, meta-models | meta.svg | Simple Icons `meta` | CC0 1.0 | text color (brand #0467df is too dark on the dark menu) |
+| Qwen | qwen, alibaba | qwen.svg | Simple Icons `qwen` | CC0 1.0 | text color (brand #6950ef is too dark on the dark menu) |
+| MiniMax | minimax, minimaxai | minimax.svg | Simple Icons `minimax` | CC0 1.0 | #e73562 |
+| any other | | none | Lucide `cpu` (not a product) | ISC | text color |
+
 (1) The Voila icon colours its two paths through JupyterLab theme classes that do not apply outside JupyterLab.
 The vendored copy drops the `<style>` block and writes the light-theme colours (#268380, #f8e14b) as `fill`
 attributes; the paths are unchanged.
@@ -83,3 +108,25 @@ and dark mode.
 (https://github.com/apolloio/apollo-mcp-plugin/blob/e4fcd6fe211a20ad40f88e3778b5cd1db17b45e6/server.json) names
 as the server's icon. It is a 256 by 256 PNG wrapped in an SVG, copied verbatim. Apollo.io publishes no
 license for it and no brand kit; it is a trademark of Apollo.io, shown only to name the service.
+
+## The product's mark
+
+`BrandMark` in `src/components/BrandMark.tsx` draws the PowerShift "P" where an install has no logo of its own: the
+sidebar, the sign-in page and a new chat. It is OpenTeams' own mark, not a third-party file.
+
+| File | Source | Use |
+|---|---|---|
+| src/assets/brand/mark-light.svg | PowerShift design file, `powershift-logo` component, light mark, exported 2026-12-19 and copied verbatim | two-color mark, on light grounds |
+| src/assets/brand/mark-dark.svg | The same component, dark mark, exported 2026-12-19 and copied verbatim | white mark, on dark grounds |
+| public/favicon.svg | Both marks' paths in a 64px square, the light one shown unless the browser's color scheme is dark | browser tab |
+| public/favicon.png, public/favicon.ico | The light mark drawn at 180px and 32px on a clear ground | fallbacks, and the home-screen icon |
+
+The brushed ring (`src/assets/brand/ring*.webp`, `RingMark.tsx`) and the animated Hub mark (`HubMark.tsx`) were the
+marks before it. They are kept but no longer drawn.
+
+## The waveform ring
+
+`WaveMark` in `src/components/WaveMark.tsx` draws the ring round today on Home and the agent's mark in the chat. It is
+OpenTeams' own drawing. `src/assets/home/wave-outer.svg` and `wave-inner.svg` are the two layers of the PowerShift
+design file's `Waveform ring` component (light), exported 2026-12-19 and copied verbatim. Their color is set by the
+theme in CSS.
