@@ -16,6 +16,7 @@ import (
 	"github.com/nebari-dev/javo/internal/jobs/engines/command"
 	"github.com/nebari-dev/javo/internal/jobs/engines/marimo"
 	"github.com/nebari-dev/javo/internal/jobs/engines/papermill"
+	"github.com/nebari-dev/javo/internal/jobs/engines/workflow"
 	"github.com/nebari-dev/javo/internal/model"
 )
 
@@ -25,6 +26,7 @@ func TestEngines() *engine.Registry {
 	r.Register(marimo.New())
 	r.Register(command.New())
 	r.Register(bash.New())
+	r.Register(workflow.New())
 	return r
 }
 
@@ -32,7 +34,7 @@ func TestEngines() *engine.Registry {
 func JobTemplateObj() *model.Template {
 	t := gatewaytest.Template("lab", "jupyterlab")
 	t.Spec.Jobs = &model.TemplateJobs{
-		Engines:    []string{"papermill", "marimo", "command"},
+		Engines:    []string{"papermill", "marimo", "command", "workflow"},
 		Kernels:    []string{"python3"},
 		MaxTimeout: &metav1.Duration{Duration: 6 * time.Hour},
 	}

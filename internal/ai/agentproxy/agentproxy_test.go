@@ -191,6 +191,68 @@ func TestListsTheAdminsModels(t *testing.T) {
 	}
 }
 
+// The model list says each model's context window and longest answer as
+// OpenRouter does (context_length, top_provider.max_completion_tokens),
+// where the provider's listing knows them, so a coding agent can size its
+// requests; a model it knows nothing of, or no listing, says neither.
+func TestListsTheModelsTokenLimits(t *testing.T) {
+	type entry struct {
+		ID          string `json:"id"`
+		Context     *int   `json:"context_length"`
+		TopProvider *struct {
+			MaxOutput *int `json:"max_completion_tokens"`
+		} `json:"top_provider"`
+	}
+	list := func(limits func(context.Context) map[string]agentproxy.Limits) map[string]entry {
+		t.Helper()
+		u := newUpstream(t)
+		p := &agentproxy.Proxy{
+			Upstream: func(context.Context) (agentproxy.Upstream, bool) {
+				return agentproxy.Upstream{BaseURL: u.URL + "/v1", Model: "admin/model", More: []string{"admin/other", "admin/third"}}, true
+			},
+			Caller: func(context.Context) (string, bool) { return "alice", true },
+			Limits: limits,
+		}
+		mux := http.NewServeMux()
+		p.Register(mux)
+		w := httptest.NewRecorder()
+		mux.ServeHTTP(w, httptest.NewRequest("GET", agentproxy.Route+"/models", nil))
+		var got struct{ Data []entry }
+		if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil || w.Code != http.StatusOK {
+			t.Fatalf("models: %d %s", w.Code, w.Body)
+		}
+		out := map[string]entry{}
+		for _, e := range got.Data {
+			out[e.ID] = e
+		}
+		return out
+	}
+	got := list(func(context.Context) map[string]agentproxy.Limits {
+		return map[string]agentproxy.Limits{
+			"admin/model": {Context: 1000000, MaxOutput: 64000},
+			"admin/other": {Context: 262144},
+			"not/listed":  {Context: 8192},
+		}
+	})
+	if m := got["admin/model"]; m.Context == nil || *m.Context != 1000000 || m.TopProvider == nil || m.TopProvider.MaxOutput == nil || *m.TopProvider.MaxOutput != 64000 {
+		t.Errorf("admin/model: %+v", m)
+	}
+	if m := got["admin/other"]; m.Context == nil || *m.Context != 262144 || m.TopProvider != nil {
+		t.Errorf("admin/other: %+v", m)
+	}
+	if m := got["admin/third"]; m.Context != nil || m.TopProvider != nil {
+		t.Errorf("admin/third: %+v", m)
+	}
+	if _, ok := got["not/listed"]; ok || len(got) != 3 {
+		t.Errorf("the list is the admin's models only: %v", got)
+	}
+	for id, m := range list(nil) {
+		if m.Context != nil || m.TopProvider != nil {
+			t.Errorf("no listing, but %s says %+v", id, m)
+		}
+	}
+}
+
 // The output a request asks for is capped whatever JSON form it takes, and
 // a request that asks for none gets the cap.
 func TestCapsTheOutputInEveryForm(t *testing.T) {

@@ -379,6 +379,50 @@ func TestTheJobActionIsNoProposeToolOfItsOwn(t *testing.T) {
 	}
 }
 
+// A coding agent proposes a job-connectors plan through propose_plan, as
+// the chat's pi does, and is answered with the plan to approve; nothing is
+// written until the owner approves it in the browser. With job plans off
+// the tool answers what the route does.
+func TestAnAgentProposesAJobPlanThroughProposePlan(t *testing.T) {
+	t.Parallel()
+	args := func(t *testing.T) map[string]any {
+		param, err := json.Marshal(map[string]any{"job": json.RawMessage(jobForm("Nightly sync", "lab")), "calls": []string{"fake__echo"}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return map[string]any{"action": actions.JobConnectors, "target": "nightly-sync", "params": map[string]any{"job": string(param)}}
+	}
+	t.Run("on", func(t *testing.T) {
+		t.Parallel()
+		f := newJobPlans(t)
+		res, text := callTool(t, f.connect(t, f.pi), "propose_plan", args(t))
+		var out struct{ PlanID, State string }
+		if err := json.Unmarshal([]byte(text), &out); err != nil || res.IsError || out.State != "awaiting_approval" {
+			t.Fatalf("propose_plan: %s", text)
+		}
+		p := apitest.Decode[apitest.PlanJSON](t, f.Do("GET", "/api/plans/"+out.PlanID, "", f.alice))
+		if p.State != plans.Pending || p.Planned.Action != actions.JobConnectors || p.RequestedBy.App != "pi" {
+			t.Fatalf("plan %+v", p)
+		}
+		if j := f.storedJob(t, apitest.LocalAlice(), "nightly-sync"); j.ID != "" {
+			t.Fatalf("proposing wrote the job %+v", j)
+		}
+		if w := f.Do("POST", "/api/plans/"+out.PlanID+"/approve", "", f.alice); w.Code != http.StatusOK {
+			t.Fatalf("approve: %d %s", w.Code, w.Body)
+		}
+		if j := f.storedJob(t, apitest.LocalAlice(), "nightly-sync"); j.ID == "" || j.Connectors == nil {
+			t.Fatalf("approving did not write the job: %+v", j)
+		}
+	})
+	t.Run("off", func(t *testing.T) {
+		t.Parallel()
+		f := newJobPlansWith(t, false)
+		if res, text := callTool(t, f.connect(t, f.pi), "propose_plan", args(t)); !res.IsError || text != reasons.Msg(reasons.MsgJobPlansOff) {
+			t.Fatalf("propose_plan: %s", text)
+		}
+	})
+}
+
 // With connectors off the job action is still found, and answers 409 that
 // connectors are off rather than that no such change exists, to a coding
 // agent's token and a person's own.

@@ -35,6 +35,8 @@ func newUserRemoveCmd(newClaims homeclaims.Factory, openStore dbflag.Opener) *co
 			"A local account is deleted, so it cannot sign in again. Someone who signs in through the identity " +
 			"provider can sign in again, as the same person, until the provider stops them.\n\n" +
 			"While the person has apps or jobs nothing is removed, unless --delete-apps-and-jobs deletes them too.\n\n" +
+			"Every workflow the person published is withdrawn from the shared workflows, with all its versions; " +
+			"copies other people installed keep their files and keep running.\n\n" +
 			"The person's home folder is forgotten: it is no longer listed or backed up (its claims are labelled " +
 			"javo.nebari.dev/forgotten=true so the controller does not find them again). Its files stay on " +
 			"their claim, and the same person coming back gets them back (for a local account, `javo user add --reuse-person`), " +
@@ -211,6 +213,12 @@ func (r remover) remove(ctx context.Context, who string) (string, error) {
 	if _, err := r.db.ConnectorConnections().DeleteForSubject(ctx, cliActor, m.name); err != nil {
 		return "", failed("deleting their connected accounts", err)
 	}
+	// Withdrawn from the catalogue, each audited; copies other people
+	// installed keep their files and keep running.
+	withdrawn, err := r.db.Workflows().WithdrawFor(ctx, cliActor, m.name)
+	if err != nil {
+		return "", failed("withdrawing their published workflows", err)
+	}
 	if err := r.db.AgentSettings().Delete(ctx, m.name); err != nil {
 		return "", failed("deleting their agent model setting", err)
 	}
@@ -247,6 +255,13 @@ func (r remover) remove(ctx context.Context, who string) (string, error) {
 		done = append(done, "agent access revoked")
 	}
 	done = append(done, "secrets deleted", "connected accounts deleted")
+	switch withdrawn {
+	case 0:
+	case 1:
+		done = append(done, "1 published workflow withdrawn")
+	default:
+		done = append(done, fmt.Sprintf("%d published workflows withdrawn", withdrawn))
+	}
 	if m.account != "" {
 		done = append([]string{"local account deleted"}, done...)
 	}

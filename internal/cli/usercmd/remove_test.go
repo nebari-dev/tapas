@@ -648,3 +648,52 @@ func TestUserRemoveDeletesTheirFollowUps(t *testing.T) {
 		t.Errorf("bob's follow-ups: %+v, %v", got, err)
 	}
 }
+
+// A removed person's published workflows are withdrawn from the catalogue,
+// each audited; other people's stay.
+func TestUserRemoveWithdrawsTheirPublishedWorkflows(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	alice := ssoPerson(t, e, "s-1", "alice", "alice@example.com")
+	bob := ssoPerson(t, e, "s-2", "bob", "bob@example.com")
+	published := map[string]string{}
+	for _, p := range []model.Person{alice, bob} {
+		v, err := e.db.Workflows().Publish(ctx, model.Actor{Person: p.Name}, model.Workflow{
+			Publisher: p.Name, Name: "weekly-report", Description: "Posts last week's issues.",
+		}, model.WorkflowVersion{
+			Repository: "registry.example.com/tapas/workflows/weekly-report",
+			Digest:     "sha256:" + strings.Repeat("a", 64), Tag: "sha-" + strings.Repeat("1", 12),
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		published[p.Name] = v.WorkflowID
+	}
+
+	out, _, err := runUser(t, e, "remove", alice.Name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out, "1 published workflow withdrawn") {
+		t.Errorf("summary %q", out)
+	}
+	if _, err := e.db.Workflows().Get(ctx, published[alice.Name]); !errors.Is(err, store.ErrNotFound) {
+		t.Errorf("alice's workflow: %v, want store.ErrNotFound", err)
+	}
+	if _, err := e.db.Workflows().Get(ctx, published[bob.Name]); err != nil {
+		t.Errorf("bob's workflow: %v", err)
+	}
+	events, err := e.db.Audit().List(ctx, 1000)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var withdrawn []store.AuditEvent
+	for _, ev := range events {
+		if ev.Action == "workflow.withdraw" {
+			withdrawn = append(withdrawn, ev)
+		}
+	}
+	if len(withdrawn) != 1 || withdrawn[0].ObjectID != published[alice.Name] || withdrawn[0].Actor != model.SystemCLI {
+		t.Errorf("withdraw audits = %+v, want one for alice's workflow by the CLI", withdrawn)
+	}
+}

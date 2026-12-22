@@ -74,26 +74,26 @@ function StopFor({ item }: { item: AdminApp }) {
   )
 }
 
-/** Settings, All apps: every person's apps, with Open, Start and Stop for any of them. */
+/** Admin, All apps: every person's apps, with Open, Start and Stop for any of them. */
 export function AdminApps() {
   const apps = useAdminApps()
   const intro =
     "Every app on this install. Opening someone else's app is recorded in the audit log. Stopping one tells its owner an admin did it; their files and settings are kept."
   if (apps.isError)
     return (
-      <SettingsPage label="All apps" title="All apps" part="apps" intro={intro}>
+      <SettingsPage label="All apps" intro={intro}>
         <Banner tone="err" title={problemText(apps.error)} />
       </SettingsPage>
     )
   if (apps.isPending)
     return (
-      <SettingsPage label="All apps" title="All apps" part="apps" intro={intro}>
+      <SettingsPage label="All apps" intro={intro}>
         <div className="muted">Loading</div>
       </SettingsPage>
     )
   if (apps.data.length === 0)
     return (
-      <SettingsPage label="All apps" title="All apps" part="apps" intro={intro}>
+      <SettingsPage label="All apps" intro={intro}>
         <EmptyState title="No apps yet" body="Apps people create show here." />
       </SettingsPage>
     )
@@ -102,8 +102,6 @@ export function AdminApps() {
   return (
     <SettingsPage
       label="All apps"
-      title="All apps"
-      part="apps"
       intro={`${intro}${closed ? " Apps here share one address, so you open another person's app only when it is shared with you, not through admin rights." : ''}`}
     >
       <div className="card atable-wrap">

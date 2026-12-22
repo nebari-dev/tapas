@@ -184,7 +184,7 @@ func TestModelCallsCarryThePersonsTokenOnlyInPersonMode(t *testing.T) {
 			}
 
 			// With no stored list the platform default is the model in
-			// force, and a model an admin saves in Settings > AI applies to
+			// force, and a model an admin saves in Admin > Models applies to
 			// the next call.
 			if err := f.Db.PersonModels().Delete(ctx, apitest.PlanOwner); err != nil {
 				t.Fatal(err)

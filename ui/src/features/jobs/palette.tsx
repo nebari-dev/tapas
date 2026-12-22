@@ -4,30 +4,14 @@ import type { JobView } from '../../api'
 import { KindLogo } from '../../components/KindLogo'
 import { PaletteAction, usePalette, type PaletteItem, type PaletteSection } from '../palette/Palette'
 import { engineKind } from './format'
+import { useRunNow } from './firstRun'
 import { LastRunPill } from './JobsList'
-import { useJobs, useRunJob } from './queries'
+import { useJobs } from './queries'
 
 function RunNow({ job }: { job: JobView }) {
   const close = usePalette()
-  const navigate = useNavigate()
-  const run = useRunJob()
-  return (
-    <PaletteAction
-      icon={Play}
-      label="Run now"
-      onSelect={() =>
-        run.mutate(
-          { name: job.name },
-          {
-            onSuccess: () => {
-              close()
-              void navigate(`/jobs/${encodeURIComponent(job.name)}`)
-            },
-          },
-        )
-      }
-    />
-  )
+  const run = useRunNow()
+  return <PaletteAction icon={Play} label="Run now" onSelect={() => run.start(job.name, { opened: close })} />
 }
 
 /** The user's jobs (Enter opens one; Run now is an action) and New job. */

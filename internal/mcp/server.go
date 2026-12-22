@@ -2,7 +2,8 @@
 // Model Context Protocol, at /mcp with Streamable HTTP, under the person's
 // own API token. Tools are generated from the API document: each read
 // operation is a tool that calls the same API route as the token's owner,
-// and each catalog action is a tool that only proposes the change. There is
+// and each catalog action is a tool that only proposes the change, as is
+// propose_plan, which takes any of them or a job-connectors plan. There is
 // no tool that applies a catalog action; a person approves it in the
 // browser.
 //
@@ -99,6 +100,9 @@ func NewHandler(cfg Config) http.Handler {
 		t := proposeTool(cfg, a)
 		server.AddTool(t.tool, t.handle)
 	}
+	if t := proposePlanTool(cfg); t.tool != nil {
+		server.AddTool(t.tool, t.handle)
+	}
 	if cfg.Broker != nil {
 		server.AddReceivingMiddleware(brokerMiddleware(cfg))
 	}
@@ -173,7 +177,7 @@ func MetadataHandler(publicURL string) http.Handler {
 		ScopesSupported:        []string{ScopeRead, ScopeWrite},
 		BearerMethodsSupported: []string{"header"},
 		ResourceName:           model.ProductName,
-		ResourceDocumentation:  base + "/settings/api",
+		ResourceDocumentation:  base + "/settings/tokens",
 	})
 }
 
@@ -323,17 +327,78 @@ func proposeTool(cfg Config, a actions.Info) tool {
 				prop.Params[p.Name] = v
 			}
 		}
-		plan, res, err := cfg.propose(ctx, req, prop)
-		if err != nil || res != nil {
-			return res, err
-		}
-		out := map[string]any{
-			"planId": plan.ID, "state": "awaiting_approval", "summary": plan.Planned.Summary, "changes": plan.Planned.Changes,
-			"approveUrl": cfg.approveURL(plan.ID),
-		}
-		b, _ := json.Marshal(out)
-		return &sdk.CallToolResult{Content: []sdk.Content{&sdk.TextContent{Text: string(b)}}, StructuredContent: out}, nil
+		return cfg.proposeResult(ctx, req, prop)
 	}}
+}
+
+// ProposePlanTool is the name of the tool that proposes any change the plans
+// route takes from an agent: the same {action, target, params}. The chat's
+// pi proposes with it, so the chat can show the plan as a card
+// (pod/files/agents/pi-setup.mjs exposes it to the model).
+const ProposePlanTool = "propose_plan"
+
+// proposePlanTool is ProposePlanTool. It offers the actions of cfg.Actions
+// and actions.JobConnectors, which has no propose tool of its own: its one
+// parameter is a JSON object the agents' guide teaches. A connector's call
+// is left to the connector's own tool. A nil tool when there is no action.
+func proposePlanTool(cfg Config) tool {
+	ids := make([]string, 0, len(cfg.Actions)+1)
+	for _, a := range cfg.Actions {
+		ids = append(ids, a.ID)
+	}
+	if len(ids) == 0 {
+		return tool{}
+	}
+	ids = append(ids, actions.JobConnectors)
+	t := &sdk.Tool{
+		Name: ProposePlanTool,
+		Description: "Propose a change to the person's apps or jobs, as POST /api/plans takes it: action, target and params. " +
+			"Proposes the change only: it waits for you to approve it in the browser at the approveUrl returned.",
+		InputSchema: map[string]any{
+			"type": "object",
+			"properties": map[string]any{
+				"action": map[string]any{"type": "string", "enum": ids, "description": "the change"},
+				"target": map[string]any{"type": "string", "description": "the short name of the app or job it acts on"},
+				"params": map[string]any{"type": "object", "additionalProperties": map[string]any{"type": "string"}, "description": "the change's parameters, each a string"},
+			},
+			"required":             []string{"action", "target"},
+			"additionalProperties": false,
+		},
+		Annotations: &sdk.ToolAnnotations{DestructiveHint: ptr(true)},
+	}
+	return tool{tool: t, handle: func(ctx context.Context, req *sdk.CallToolRequest) (*sdk.CallToolResult, error) {
+		var args struct {
+			Action string            `json:"action"`
+			Target string            `json:"target"`
+			Params map[string]string `json:"params"`
+		}
+		if err := json.Unmarshal(req.Params.Arguments, &args); err != nil {
+			return errorResult("Give action and target as strings, and params as an object of strings."), nil
+		}
+		if !slices.Contains(ids, args.Action) {
+			return errorResult(reasons.Msg(reasons.MsgActionNotAllowed)), nil
+		}
+		if args.Target == "" {
+			return errorResult("Give what the change acts on as target."), nil
+		}
+		return cfg.proposeResult(ctx, req, actions.Proposal{Action: args.Action, Target: args.Target, Params: args.Params})
+	}}
+}
+
+// proposeResult stores prop as a plan and answers with it, as text and as
+// structured content: {planId, state: "awaiting_approval", summary,
+// changes, approveUrl}. A refusal is the route's own tool error.
+func (cfg Config) proposeResult(ctx context.Context, req *sdk.CallToolRequest, prop actions.Proposal) (*sdk.CallToolResult, error) {
+	plan, res, err := cfg.propose(ctx, req, prop)
+	if err != nil || res != nil {
+		return res, err
+	}
+	out := map[string]any{
+		"planId": plan.ID, "state": "awaiting_approval", "summary": plan.Planned.Summary, "changes": plan.Planned.Changes,
+		"approveUrl": cfg.approveURL(plan.ID),
+	}
+	b, _ := json.Marshal(out)
+	return &sdk.CallToolResult{Content: []sdk.Content{&sdk.TextContent{Text: string(b)}}, StructuredContent: out}, nil
 }
 
 // proposedPlan is the part of the plans route's answer the tools use.

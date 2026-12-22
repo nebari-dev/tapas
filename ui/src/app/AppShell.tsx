@@ -1,4 +1,4 @@
-import { House, LayoutGrid, Menu, PanelLeft, Plus } from 'lucide-react'
+import { House, LayoutGrid, Menu, PanelLeft, Plus, ServerCog } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router'
 import { CommandPalette } from '../features/palette/CommandPalette'
@@ -12,6 +12,7 @@ import { useAgentAccess, useLogout, useMe, useWarmHome } from '../lib/queries'
 import { SlidingNav } from './NavHover'
 import { readStored, writeStored } from '../lib/storage'
 import { useAttention } from '../features/apps/Attention'
+import { useIsAdmin } from '../features/settings/admin/queries'
 import { useChatStatus } from '../features/chat/queries'
 import { isChatPath } from '../features/chat/shell'
 import { useVisibleHeight } from '../lib/viewport'
@@ -53,7 +54,7 @@ function AppsNavLink() {
 }
 
 /** Pages the sidebar has no item for, by their first path segment. */
-const PAGE_NAMES: Record<string, string> = { '': 'Home', chat: 'Chat', apps: 'Apps', settings: 'Settings', files: 'Files', terminal: 'Terminal', device: 'Device' }
+const PAGE_NAMES: Record<string, string> = { '': 'Home', chat: 'Chat', apps: 'Apps', admin: 'Admin', files: 'Files', terminal: 'Terminal', device: 'Device' }
 
 /** The name of the page at a path, for the phone's top bar: the sidebar item it sits under, or its section. */
 export function pageName(pathname: string): string {
@@ -68,6 +69,7 @@ export function AppShell() {
   const logout = useLogout()
   const agentAccess = useAgentAccess()
   const me = useMe().data
+  const admin = useIsAdmin()
   // Signed in: the file picker may be opened any moment.
   useWarmHome(!!me)
   const idpOutage = useIdpOutage()
@@ -128,13 +130,17 @@ export function AppShell() {
           )}
           <CommandPalette />
           <hr className="side-divider" />
-          {navs.filter((e) => e.first).map((entry) => (
-            <FeatureNavLink key={entry.to} entry={entry} />
-          ))}
           <AppsNavLink />
-          {navs.filter((e) => !e.first).map((entry) => (
+          {navs.map((entry) => (
             <FeatureNavLink key={entry.to} entry={entry} />
           ))}
+          {/* The platform's settings, for platform admins. A person's own are in the account menu. */}
+          {admin && (
+            <NavLink to="/admin" aria-label="Admin" title="Admin">
+              <ServerCog size={20} strokeWidth={STROKE} aria-hidden="true" />
+              <span className="lbl">Admin</span>
+            </NavLink>
+          )}
         </SlidingNav>
         {hasChat && <ChatList />}
         {/* The person at the foot: their account menu holds Settings, Dark mode and Sign out. */}
@@ -143,6 +149,7 @@ export function AppShell() {
             <UserMenu
               name={name}
               detail={detail}
+              onSettings={() => setNavOpen(false)}
               onSignOut={() => {
                 // Read now: signing out clears the cache. The org-wide switch, not the person's token.
                 const agents = agentAccess.data?.enabled === true

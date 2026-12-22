@@ -1,6 +1,6 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Download, Pencil, Save } from 'lucide-react'
-import { Fragment, useEffect, useRef, useState } from 'react'
+import { Fragment, lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { Link, Navigate, useSearchParams } from 'react-router'
 import { Banner } from '../../components/Banner'
 import { Button } from '../../components/Button'
@@ -11,6 +11,9 @@ import { readHomeFile, saveHomeFile, type FileRead } from './fileApi'
 import { fileKind, languageOf, type Language } from './fileKind'
 import type { CodeToken } from './fileSyntax'
 import type { EditorHandle } from './editor'
+
+// The Markdown renderer loads when a Markdown file is first shown rendered.
+const MarkdownView = lazy(() => import('./MarkdownView').then((m) => ({ default: m.MarkdownView })))
 
 const fileKey = (path: string) => ['home-file', path] as const
 
@@ -121,10 +124,15 @@ function Editor(p: { doc: string; language: Language; onChange: (dirty: boolean)
   return <div className="fv-editor" ref={box} />
 }
 
-function TextFile({ path, name, read }: { path: string; name: string; read: Extract<FileRead, { kind: 'text' }> }) {
+/**
+ * A text file: its source with Edit, and for a Markdown file its rendered
+ * text, which is what opens unless source says otherwise. Edit opens the source.
+ */
+function TextFile({ path, name, dir, source, read }: { path: string; name: string; dir: string; source: boolean; read: Extract<FileRead, { kind: 'text' }> }) {
   const page = isHtmlPage(path)
   const qc = useQueryClient()
   const language = languageOf(name)
+  const markdown = language === 'markdown'
   const [editing, setEditing] = useState(false)
   const [dirty, setDirty] = useState(false)
   const [saving, setSaving] = useState(false)
@@ -192,8 +200,13 @@ function TextFile({ path, name, read }: { path: string; name: string; read: Extr
             </span>
             <span className="fv-actions">
               {page && (
-                <Link className="btn" to={fileViewUrl(path, true)}>
+                <Link className="btn" to={fileViewUrl(path, 'page')}>
                   Show page
+                </Link>
+              )}
+              {markdown && (
+                <Link className="btn" to={fileViewUrl(path, source ? undefined : 'source')}>
+                  {source ? 'Show rendered' : 'Show source'}
                 </Link>
               )}
               <a className="btn" href={rawFileUrl(path)} download={name}>
@@ -219,7 +232,7 @@ function TextFile({ path, name, read }: { path: string; name: string; read: Extr
           tone="warn"
           title={conflict}
           actions={
-            <Button size="sm" onClick={() => void reload()}>
+            <Button onClick={() => void reload()}>
               Reload
             </Button>
           }
@@ -228,6 +241,10 @@ function TextFile({ path, name, read }: { path: string; name: string; read: Extr
       {error && <Banner tone="err" title={error} />}
       {editing ? (
         <Editor doc={read.text} language={language} onChange={setDirty} onSave={() => void save()} handle={(h) => (editor.current = h)} />
+      ) : markdown && !source ? (
+        <Suspense fallback={<p className="muted">Opening {name}</p>}>
+          <MarkdownView name={name} text={read.text} dir={dir} />
+        </Suspense>
       ) : (
         <CodeView name={name} text={read.text} language={language} />
       )}
@@ -241,7 +258,7 @@ function DownloadOnly({ path, name, why }: { path: string; name: string; why: st
       tone="info"
       title={why}
       actions={
-        <a className="btn sm" href={rawFileUrl(path)} download={name}>
+        <a className="btn" href={rawFileUrl(path)} download={name}>
           <Download size={16} aria-hidden="true" />
           Download
         </a>
@@ -263,7 +280,7 @@ function DownloadBar({ path, name }: { path: string; name: string }) {
   )
 }
 
-/** One file of the home: text shown (and edited) here, pictures and PDFs in the browser's own viewer, anything else as a download. */
+/** One file of the home: text shown (and edited) here, Markdown rendered, pictures and PDFs in the browser's own viewer, anything else as a download. */
 export function FileView() {
   const [params] = useSearchParams()
   const path = params.get('path') ?? ''
@@ -336,7 +353,7 @@ export function FileView() {
   } else if (read.data.kind === 'large') {
     body = <DownloadOnly path={path} name={name} why={`This file is too large to show here (${formatSize(read.data.size)}; up to 2 MB is shown).`} />
   } else {
-    body = <TextFile path={path} name={name} read={read.data} />
+    body = <TextFile path={path} name={name} dir={dir} source={params.get('show') === 'source'} read={read.data} />
   }
 
   return (
