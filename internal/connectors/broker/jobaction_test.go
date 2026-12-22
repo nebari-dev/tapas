@@ -16,6 +16,7 @@ import (
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/nebari-dev/javo/internal/actions"
+	"github.com/nebari-dev/javo/internal/audit"
 	"github.com/nebari-dev/javo/internal/auth/token"
 	"github.com/nebari-dev/javo/internal/authz"
 	"github.com/nebari-dev/javo/internal/connectors"
@@ -1523,5 +1524,47 @@ func TestOnlyAProposalFromACallerWhoMayProposeSpendsTheLimit(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// A decided plan about an existing job records the job's ID, which its
+// exported event has as object.id; a plan that makes a job records none.
+func TestAJobPlanIsAuditedWithTheJobsID(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name    string
+		planned func() connectors.JobPlanned
+		want    string
+	}{
+		{"a change of an existing job", func() connectors.JobPlanned {
+			p := scheduled()
+			p.Creates, p.Version, p.ID = false, 7, "job-1"
+			return p
+		}, "job-1"},
+		{"a new job", scheduled, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			b := planBroker(t, &orgRules{}, nil)
+			pl, err := jobAction(b, piAgent(), &jobWriter{planned: tc.planned()}, true).
+				Plan(ctx, jobProposalOf("["+repoRule+"]", "github__create_branch", "github__get_file_contents"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			got := jobAction(b, aliceInBrowser(), &jobWriter{}, true).PlanAudit(pl.Proposal)
+			if got.Kind != "job" || got.Name != "nightly" || got.Owner != "alice" || got.ID != tc.want {
+				t.Errorf("audit %+v, want job nightly of alice with ID %q", got, tc.want)
+			}
+			ev := audit.Translate(audit.Row{ID: "e1", Action: "ActionApplied", At: time.Now(), Allowed: true, Via: "session",
+				ObjectKind: got.Kind, ObjectName: got.Name, ObjectID: got.ID})
+			if ev.ObjectID != tc.want {
+				t.Errorf("exported object.id %q, want %q", ev.ObjectID, tc.want)
+			}
+		})
+	}
+	// A pin that cannot be read whole names no job, though it has an id.
+	p := actions.Proposal{Action: actions.JobConnectors, Target: "nightly", Owner: "alice", Params: map[string]string{"jobPin": `{"id": "job-1", "version": "seven"}`}}
+	if got := jobAction(planBroker(t, &orgRules{}, nil), aliceInBrowser(), &jobWriter{}, true).PlanAudit(p); got.ID != "" {
+		t.Errorf("audit of an unreadable pin %+v, want no ID", got)
 	}
 }

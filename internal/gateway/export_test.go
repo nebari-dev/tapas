@@ -1,5 +1,12 @@
 package gateway
 
+import (
+	"time"
+
+	"github.com/nebari-dev/javo/internal/audit/lokiread"
+	"github.com/nebari-dev/javo/internal/gateway/audit"
+)
+
 // ModelCredentials is modelCredentials, for the gateway's external tests.
 type ModelCredentials = modelCredentials
 
@@ -21,3 +28,16 @@ func (s *Server) WaitSignInRefreshes() bool {
 	s.refreshes.Wait()
 	return true
 }
+
+// NewAuditReader is auditReader over tokens and loki, for the external tests.
+func NewAuditReader(tokens serviceTokens, service string, loki *lokiread.Client) audit.Platform {
+	return NewAuditReaderAt(tokens, service, loki, time.Now)
+}
+
+// NewAuditReaderAt is NewAuditReader with the clock now.
+func NewAuditReaderAt(tokens serviceTokens, service string, loki *lokiread.Client, now func() time.Time) audit.Platform {
+	return &auditReader{Tokens: tokens, Service: service, Loki: loki, Now: now}
+}
+
+// AdmissionTimeout is admissionTimeout, for the external tests.
+const AdmissionTimeout = admissionTimeout

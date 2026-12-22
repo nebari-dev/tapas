@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/nebari-dev/javo/internal/audit"
 	"github.com/nebari-dev/javo/internal/model"
 	"github.com/nebari-dev/javo/internal/store"
 	"github.com/nebari-dev/javo/internal/store/storetest"
@@ -233,5 +234,55 @@ func TestTouchWritesAtMostOncePerInterval(t *testing.T) {
 	got, _ = s.Tokens().Get(ctx, "t1")
 	if !got.LastUsedAt.Equal(later) {
 		t.Fatalf("LastUsedAt = %v, want %v", got.LastUsedAt, later)
+	}
+}
+
+// token.revoke_for_app records the app's ID as the object's ID, which its
+// exported event has as object.id; token.delete_for still names the person
+// and has no object ID.
+func TestBulkTokenRevocationsNameTheirObject(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name   string
+		revoke func(t *testing.T, s *store.Store, app model.App) (int64, error)
+		want   func(app model.App, owner string) object
+		kind   string
+		export func(app model.App) string
+	}{
+		{"the tokens of an app", func(t *testing.T, s *store.Store, app model.App) (int64, error) {
+			return s.Tokens().RevokeForApp(ctx, alice, app.ID, "")
+		}, func(app model.App, _ string) object { return object{name: app.ID, id: app.ID} }, "app", func(app model.App) string { return app.ID }},
+		{"the tokens of a person", func(t *testing.T, s *store.Store, app model.App) (int64, error) {
+			return s.Tokens().DeleteFor(ctx, alice, app.Owner)
+		}, func(_ model.App, owner string) object { return object{name: owner} }, "person", func(model.App) string { return "" }},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			s := storetest.New(t)
+			p := signedIn(t, s, "alice")
+			app := createApp(t, s, p.Name, "agent")
+			in := apiToken("t1", p.Name)
+			in.App = &store.TokenApp{ObjectName: app.ObjectName()}
+			if _, err := s.Tokens().Create(ctx, alice, in); err != nil {
+				t.Fatal(err)
+			}
+			if n, err := tt.revoke(t, s, app); err != nil || n != 1 {
+				t.Fatalf("revoked %d, %v", n, err)
+			}
+			events, err := s.Audit().List(ctx, 1)
+			if err != nil {
+				t.Fatal(err)
+			}
+			e := events[0]
+			if got, want := (object{e.ObjectName, e.ObjectID, e.ObjectNamespace, e.ObjectOwner}), tt.want(app, p.Name); e.ObjectKind != tt.kind || got != want {
+				t.Errorf("row %s %+v, want %s %+v", e.ObjectKind, got, tt.kind, want)
+			}
+			ev := audit.Translate(audit.Row{ID: e.ID, Action: e.Action, At: e.At, Allowed: e.Allowed, Via: e.Via,
+				ObjectKind: e.ObjectKind, ObjectName: e.ObjectName, ObjectID: e.ObjectID, Detail: e.Detail})
+			if ev.ObjectID != tt.export(app) {
+				t.Errorf("exported object.id %q, want %q", ev.ObjectID, tt.export(app))
+			}
+		})
 	}
 }

@@ -28,7 +28,7 @@ import { ChatHeader } from './ChatHeader'
 import type { ChatControls, Outgoing } from './ChatSession'
 import { ChatSkeleton } from './ChatSkeleton'
 import { conversationsKey, newConversationId, noteStarted, useChatStatus, useWarmChatApp } from './queries'
-import { AttachButton, Attachments, ConnectorsChip, MemoryChip, ModelChip, VoiceButton } from './ComposerTools'
+import { AttachButton, Attachments, ConnectorsChip, ModelChip, VoiceButton } from './ComposerTools'
 import { pickChatModel, useModelSeesImages } from './model'
 import { outcomeOf, useCommandContext, type Outcome } from './commands'
 import { useSlashMenu } from './SlashMenu'
@@ -160,7 +160,6 @@ function Composer({ controls, conversation, focus, uploads, onSend, onCommand, c
       <PromptInputFooter className="composer-bar">
         <AttachButton onAdd={uploads.addHome} />
         <ConnectorsChip />
-        <MemoryChip />
         <span className="composer-spacer" />
         <ModelChip />
         <VoiceButton />

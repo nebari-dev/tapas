@@ -116,7 +116,7 @@ func registerArchiveUpload(api huma.API, lister Homes, nss *namespaces.Finder, s
 		case err != nil:
 			return nil, HomeError(err, who.ID, "upload home folder", rel, reasons.MsgFolderNotFound, reasons.MsgServerError)
 		}
-		st.audit(ctx, "file.upload", rel, ns, int(out.Bytes))
+		st.audit(ctx, "file.upload", ns, int(out.Bytes))
 		status := http.StatusCreated
 		if out.Replaced {
 			status = http.StatusOK
