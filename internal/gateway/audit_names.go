@@ -49,19 +49,28 @@ func (n auditNames) Person(ctx context.Context, app, subject string) (string, bo
 }
 
 func (n auditNames) Subject(ctx context.Context, person string) (string, bool) {
+	subject, ok, err := n.FindSubject(ctx, person)
+	return subject, found(ctx, "person", err) && ok
+}
+
+// FindSubject finds a local account's person by their row id, as Person does.
+func (n auditNames) FindSubject(ctx context.Context, person string) (string, bool, error) {
 	p, err := n.People.ByName(ctx, person)
-	if !found("person", err) {
-		return "", false
+	if errors.Is(err, store.ErrNotFound) {
+		return "", false, nil
+	}
+	if err != nil {
+		return "", false, err
 	}
 	if p.Local() {
-		return p.ID, true
+		return p.ID, true, nil
 	}
 	for _, s := range p.Subjects {
 		if s.Issuer == n.Issuer {
-			return s.Subject, true
+			return s.Subject, true, nil
 		}
 	}
-	return "", false
+	return "", false, nil
 }
 
 // Object knows the kinds whose rows have an id of their own table.
@@ -84,13 +93,14 @@ func (n auditNames) Object(ctx context.Context, kind, id string) (string, bool) 
 	default:
 		return "", false
 	}
-	return name, found(kind, err)
+	return name, found(ctx, kind, err)
 }
 
 // found is whether a lookup of what found something; a failure that is not
-// "no such row" is logged, without what was looked up.
-func found(what string, err error) bool {
-	if err != nil && !errors.Is(err, store.ErrNotFound) {
+// "no such row" is logged, without what was looked up, unless the caller went
+// away.
+func found(ctx context.Context, what string, err error) bool {
+	if err != nil && !errors.Is(err, store.ErrNotFound) && !errors.Is(ctx.Err(), context.Canceled) {
 		slog.Error("audit.name_lookup_failed", "what", what, "err", err)
 	}
 	return err == nil

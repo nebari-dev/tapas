@@ -91,6 +91,16 @@ type Page struct {
 	Items      []Item
 	Next       *Cursor   // nil only when From or the oldest time kept is reached
 	SearchedTo time.Time // how far back this read got: every match from here on is listed
+	// Asked is whether the route answered a request of this read. A range
+	// with no time in it is an empty page with nothing asked, which does
+	// not say that the route admits the bearer's owner.
+	Asked bool
+}
+
+// Oldest is how far back a read of q goes at now: SearchedTo once it is done.
+func Oldest(q Query, now time.Time) time.Time {
+	from, _ := bounds(q, now)
+	return from
 }
 
 // Events lists the events that match q, newest first. It asks the route for
@@ -151,6 +161,7 @@ func (c *Client) Events(ctx context.Context, bearer string, q Query) (Page, erro
 		if err != nil {
 			return Page{}, err
 		}
+		page.Asked = true
 		read, listed := 0, false
 		for _, e := range entries {
 			if len(page.Items) == q.Limit {

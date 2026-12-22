@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"github.com/nebari-dev/javo/internal/activity"
+	"github.com/nebari-dev/javo/internal/audit/lokiread"
 	"io/fs"
 	"net/http"
 	"net/http/httptest"
@@ -301,6 +302,12 @@ type Options struct {
 	InternalHost string
 	// AuditPage is audit.page.enabled (Config.AuditPage).
 	AuditPage bool
+	// AuditRead, AuditService and AuditExport are Config's: the client of
+	// the audit route, the broker's service for it, and
+	// audit.export.enabled. A nil AuditRead is no audit.read.url.
+	AuditRead    *lokiread.Client
+	AuditService string
+	AuditExport  bool
 	// OIDCIssuer is Config.OIDCIssuer (auth.oidc.issuer).
 	OIDCIssuer string
 }
@@ -529,7 +536,7 @@ func New(t *testing.T, o Options, objs ...any) *Fixture {
 		ConnectorTokens: o.ConnectorTokens, ConnectorPolicy: checker, JobPolicy: jobRules, JobPlans: o.JobPlans, Workflows: o.Workflows, ConnectorHTTP: o.ConnectorHTTP, ConnectorVault: vlt, ConnectorSignIn: signInOf(signIn),
 		AppAddr: o.AppAddr, ChatOff: o.ChatOff, ChatStartOnHome: !o.NoChatStartOnHome, ChatUploadBytes: o.ChatUploadBytes, Activity: o.Activity,
 		AgentTokens: broker, JobModels: o.JobModels, Frames: o.Frames, InternalHost: o.InternalHost,
-		PersonModels: personModels, PackAPI: packAPI, AuditPage: o.AuditPage, OIDCIssuer: o.OIDCIssuer,
+		PersonModels: personModels, PackAPI: packAPI, AuditPage: o.AuditPage, AuditRead: o.AuditRead, AuditService: o.AuditService, AuditExport: o.AuditExport, OIDCIssuer: o.OIDCIssuer,
 	})
 	return &Fixture{AI: live, Connectors: conns, Vault: vlt, ConnectorPolicy: connPolicy, T: t, Client: c, Db: db, People: people, Store: sessions, Tokens: tokens, Srv: srv, Revalidator: rv, AgentTokens: broker, PersonModels: personModels, secure: o.Urls.SecureCookies(o.Secure),
 		o: o, roles: roles, placement: pl, groupsMaxAge: api.Tokens.GroupsMaxAge.Duration}

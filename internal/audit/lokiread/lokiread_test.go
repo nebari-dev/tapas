@@ -741,3 +741,34 @@ func TestClientAdmitted(t *testing.T) {
 		t.Errorf("asked %v, want a limit of 1 over one second", v)
 	}
 }
+
+// Asked tells an empty answer of the route from one it was not asked for.
+func TestClientSaysWhetherTheRouteWasAsked(t *testing.T) {
+	t.Parallel()
+	now := time.Now()
+	for _, tc := range []struct {
+		name string
+		q    Query
+		want bool
+	}{
+		{"nothing found", Query{Limit: 5}, true},
+		{"from is to", Query{From: now, To: now, Limit: 5}, false},
+		{"to before the oldest time kept", Query{To: now.Add(-400 * day), Limit: 5}, false},
+		{"a cursor before from", Query{From: now, Before: &Cursor{At: now.Add(-day)}, Limit: 5}, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			l := &loki{}
+			p, err := serve(t, l).Events(t.Context(), bearer, tc.q)
+			if err != nil || p.Next != nil {
+				t.Fatalf("next %v, err %v, want a finished read", p.Next, err)
+			}
+			if p.Asked != tc.want || len(l.requests()) > 0 != tc.want {
+				t.Errorf("asked %v after %d requests, want %v", p.Asked, len(l.requests()), tc.want)
+			}
+			if d := p.SearchedTo.Sub(Oldest(tc.q, now)).Abs(); d > time.Minute {
+				t.Errorf("searched to %s, want what Oldest says: %s", p.SearchedTo, Oldest(tc.q, now))
+			}
+		})
+	}
+}

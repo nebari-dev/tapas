@@ -288,7 +288,7 @@ func (o *gatewayOptions) run(ctx context.Context, common *commonFlags, platform 
 	// latest any replica wrote. The app proxy and the chat routes record it.
 	used := activity.NewTracker(nil)
 	go used.Run(ctx, db.Apps(), activity.FlushEvery)
-	srv, err := newGateway(ctx, gateway.Config{
+	srv, err := newGateway(ctx, withAudit(gateway.Config{
 		Cluster:           on.cluster,
 		Store:             db,
 		Tokens:            tokens,
@@ -361,13 +361,12 @@ func (o *gatewayOptions) run(ctx context.Context, common *commonFlags, platform 
 		Environments:    wiring.EnvironmentSource(platform),
 		NebiTokens:      nebi,
 		Frames:          platform.Frames,
-		AuditPage:       platform.Audit.Page.Enabled,
 		OIDCIssuer:      issuer,
 		Activity:        used,
 		ChatOff:         !platform.Chat.IsEnabled(),
 		ChatStartOnHome: platform.Chat.StartsOnHome(),
 		ChatUploadBytes: platform.Chat.UploadLimit(),
-	}, platform, sessionsKey, defaultAgentTokenRuns)
+	}, platform.Audit, auditParts), platform, sessionsKey, defaultAgentTokenRuns)
 	if err != nil {
 		return err
 	}
@@ -392,6 +391,14 @@ func (o *gatewayOptions) run(ctx context.Context, common *commonFlags, platform 
 		handler = own.ready(handler)
 	}
 	return serve(ctx, o.listen, own.listener, telemetry.Handler(handler))
+}
+
+// withAudit is cfg with what the gateway serves the audit events from: the
+// audit section and the parts built from it.
+func withAudit(cfg gateway.Config, c config.AuditCfg, parts wiring.AuditParts) gateway.Config {
+	cfg.AuditPage, cfg.AuditExport = c.Page.Enabled, c.Export.Enabled
+	cfg.AuditRead, cfg.AuditService = parts.Read, parts.Service
+	return cfg
 }
 
 // auditExportEvery is how often the audit export loop sends the waiting

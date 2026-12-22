@@ -1,6 +1,6 @@
 ---
 title: Audit
-description: Read Tapas's own events under Admin > Audit, turn the page on, filter the list, and send the events to an audit log.
+description: Read audit events under Admin > Audit, turn the page on, filter the list, send Tapas's events to an audit log, and read every application's events from it.
 sidebar:
   order: 10.8
 ---
@@ -22,7 +22,7 @@ The setting only controls the page. Events are written whether it is on or off.
 
 ## Who can read it
 
-Platform admins, from the browser or with an `admin` API token. Everyone else is refused, and so is an app's or a job's token. The page shows only Tapas's own events.
+Platform admins, from the browser or with an `admin` API token. Everyone else is refused, and so is an app's or a job's token. The page shows only Tapas's own events, unless you set [where every application's events are read](#read-every-applications-events).
 
 ## What an event holds
 
@@ -154,3 +154,76 @@ Run these in the pod that holds the database, as for the other `javo` commands (
 3. Either command brings `tapas.audit.export.set_aside` back down to 0, which clears the alert. Each retry and discard is itself an audit event, by the system component `cli`, and is sent like any other.
 
 An event that arrives more than 48 hours late can take about 30 minutes to become readable in the audit log, because the audit log has to flush its chunk first. It is not lost.
+
+## Read every application's events
+
+With an audit log that several applications send to, Tapas can read all of their events for the people who may see them. It asks the audit log's read address, the audit route, with the signed-in person's own token, so the route decides who is an auditor, and Tapas's own roles do not:
+
+```yaml
+config:
+  audit:
+    page:
+      enabled: true
+    read:
+      url: https://<audit route>
+      service: audit
+  agentTokens:
+    enabled: true
+    services:
+      - name: audit
+        audience: <the audit route's client id>
+        scope: openid email <the client scope that adds the audience>
+```
+
+| Key | Default | What it does |
+|---|---|---|
+| `audit.read.url` | empty | The audit route's address, without `/loki/api/v1/query_range`, which Tapas adds. Empty, Tapas reads only its own events. |
+| `audit.read.service` | `audit` | The `agentTokens.services` entry whose token the route takes. |
+
+With a URL set, Tapas does not start, and names the key, when the URL is not `http` or `https` with a host, or has a user name, password, query or fragment; when `agentTokens.enabled` is false; or when no service has the name. Set up the service as in [Agent tokens](/admin/agent-tokens/#set-up-keycloak), and leave its `minTokenScope` at the default.
+
+### Who gets what
+
+`GET /api/audit/events` answers a browser session like this:
+
+| The person | The audit route | What they get |
+|---|---|---|
+| Anyone | admits them | Every application's events. |
+| A platform admin | does not admit them, or cannot be read | Tapas's own events, and a `notice` that says why. |
+| Anyone else | does not admit them, or cannot be read | An error that says why. |
+
+An API token never reaches the audit route. An `admin` token reads Tapas's own events, as before. For now the Audit page itself opens for platform admins only, and does not show the notice; an auditor who is not an admin reads the events from the API.
+
+| `notice` | What it means | What to do |
+|---|---|---|
+| `not_auditor` | The audit route does not admit the person. | Nothing, or add them to the group the route admits. |
+| `sign_in_again` | Tapas has no stored sign-in to get a token with. | The person signs out and in again. |
+| `route_timeout` | The audit log did not answer in time. | Try again, or choose a shorter time range. |
+| `route_unavailable` | The audit log, or the token for it, cannot be had. | Look for `audit.read_failed` in the gateway's log. |
+
+### Who the Audit tab is for
+
+`GET /api/audit/access` says whether Admin should show someone the **Audit** tab, with the reason. For now Admin itself shows the tab to platform admins only, and does not ask.
+
+| `reason` | Show the tab | What it means |
+|---|---|---|
+| `admin` | yes | The person is a platform admin. The audit route is not asked. |
+| `admitted` | yes | The audit route admits the person. |
+| `not_admitted` | no | The audit route does not admit the person, no `audit.read.url` is set, or the request came with an API token that is not an `admin` one. |
+| `sign_in_again` | no | Tapas has no stored sign-in to ask with. The person signs out and in again. |
+| `route_unavailable` | no | The audit route did not answer. Look for `audit.read_failed` in the gateway's log. |
+
+Each gateway replica keeps the audit route's answer about a person for 5 minutes. After you add someone to the auditors group, or remove them, this answer can take up to 5 minutes to follow. It decides only what is shown: the audit route checks the person's token again on every read of events, whatever was kept. A token holds the groups the person had when it was issued, so a change of group counts, for both, from their next token. A check that failed is not kept, so the next visit asks again.
+
+### What to expect
+
+- **Pages can be short.** One request searches for at most 10 seconds, newest first, and says how far it got in `searchedTo`. A page with few events, or none, can still have older ones after it.
+- **Without a start date, a search goes back 366 days** (8784 hours). If your audit log keeps events for longer, give a From date to reach the older ones.
+- **Tapas's newest events can be missing for a short time.** They wait to be sent. With export on, the answer says how many wait (`pending`), since when (`oldestPending`), and how many the audit log did not take (`setAside`).
+- **Names are the ones Tapas knows now.** A person of any application is shown by name when their subject is known to Tapas. Another application's objects, and people Tapas does not know, are shown by their ID.
+- **A person of another identity provider is found by subject, not by name.** The `person` filter looks only at the provider Tapas is configured with and at local accounts, so for anyone else use `subject`.
+- **Very many events at one instant make a long address.** The place in the list, `cursor`, grows by 16 characters for each event already shown with the same time: about 3 KB for 200 of them. A proxy in front of Tapas that takes only short addresses can refuse the next page; a narrower filter avoids it. Tapas itself reads one of up to 64 KB.
+
+### Watching it
+
+`tapas.audit.read.refusals` counts the reads that were stopped, by `tapas.outcome`: `forbidden`, `sign_in_again`, `timeout` or `unavailable`. For the last two the gateway also logs `audit.read_failed` with the outcome and the cause. A check of [who the tab is for](#who-the-audit-tab-is-for) that fails is logged the same way, and not counted. Neither holds a person, a filter or a token.

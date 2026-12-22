@@ -404,6 +404,17 @@ export type Asked = {
     value: string;
 };
 
+export type AuditAccess = {
+    /**
+     * admin: the caller is a platform admin. admitted: the audit route admits them. not_admitted: it does not, or it is never asked for them. sign_in_again: they must sign in again before it can be asked. route_unavailable: it could not be asked, or did not answer
+     */
+    reason: 'admin' | 'admitted' | 'not_admitted' | 'sign_in_again' | 'route_unavailable';
+    /**
+     * Admin shows the Audit tab to the caller
+     */
+    show: boolean;
+};
+
 export type AuditActor = {
     /**
      * The system component, for kind system
@@ -418,7 +429,7 @@ export type AuditActor = {
      */
     name?: string;
     /**
-     * The person's subject at the configured identity provider, or their id in Tapas for a local account; absent when Tapas knows none, or could not look it up
+     * The person's subject at the configured identity provider, or their id in Tapas for a local account; absent when Tapas knows none, or could not look it up. With source platform, as the application gave it: for kind app, the app's id
      */
     subject?: string;
 };
@@ -460,6 +471,10 @@ export type AuditLogEvent = {
      */
     bytes?: number;
     /**
+     * Another event on this page has the same app and id, and other contents
+     */
+    conflict?: boolean;
+    /**
      * How many things it was about
      */
     count?: number;
@@ -474,19 +489,43 @@ export type AuditLogEvent = {
      */
     outcome?: string;
     result: 'allowed' | 'refused';
+    /**
+     * For a sign-in, the address it came from
+     */
+    sourceIp?: string;
     via: AuditVia;
 };
 
 export type AuditLogPage = {
     items: Array<AuditLogEvent> | null;
     /**
-     * Give it as cursor, with the same filters, for the next older events; absent when there are none
+     * Give it as cursor, with the same filters, for the next older events; absent when there are none. With source platform a page may be short or empty and still have it
      */
     next?: string;
     /**
-     * Where the events were read: tapas is Tapas's own audit log
+     * Why these are Tapas's own events and not every application's: the caller may not read those, must sign in again, or the audit log did not answer in time or cannot be read
      */
-    source: 'tapas';
+    notice?: 'not_auditor' | 'sign_in_again' | 'route_timeout' | 'route_unavailable';
+    /**
+     * The time of the oldest of those
+     */
+    oldestPending?: string;
+    /**
+     * For source platform, how many of Tapas's own events are not in the audit log yet
+     */
+    pending?: number;
+    /**
+     * For source platform, the time the search has reached: every match from here on is listed
+     */
+    searchedTo?: string;
+    /**
+     * For source platform, how many of Tapas's own events the audit log did not take and wait for an operator
+     */
+    setAside?: number;
+    /**
+     * Where the events were read: tapas is Tapas's own audit log, platform is every application's
+     */
+    source: 'tapas' | 'platform';
 };
 
 export type AuditObject = {
@@ -6552,12 +6591,45 @@ export type GetAiStatusResponses = {
 
 export type GetAiStatusResponse = GetAiStatusResponses[keyof GetAiStatusResponses];
 
+export type GetAuditAccessData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/audit/access';
+};
+
+export type GetAuditAccessErrors = {
+    /**
+     * Unauthorized
+     */
+    401: ErrorModel;
+    /**
+     * Not Found
+     */
+    404: ErrorModel;
+    /**
+     * Internal Server Error
+     */
+    500: ErrorModel;
+};
+
+export type GetAuditAccessError = GetAuditAccessErrors[keyof GetAuditAccessErrors];
+
+export type GetAuditAccessResponses = {
+    /**
+     * OK
+     */
+    200: AuditAccess;
+};
+
+export type GetAuditAccessResponse = GetAuditAccessResponses[keyof GetAuditAccessResponses];
+
 export type ListAuditEventsData = {
     body?: never;
     path?: never;
     query?: {
         /**
-         * tapas, or left out: Tapas's own events, for platform admins. platform: every application's; nobody may read them here yet
+         * tapas: Tapas's own events, for platform admins. platform: every application's, for whoever the audit route admits, from a browser session only. Left out: platform where audit.read.url is set and the request is a browser session, and tapas with a notice for an admin when that cannot be read; otherwise tapas
          */
         scope?: 'tapas' | 'platform';
         /**
@@ -6586,7 +6658,7 @@ export type ListAuditEventsData = {
         objectId?: string;
         result?: 'allowed' | 'refused';
         /**
-         * Only events at this time or later, RFC 3339
+         * Only events at this time or later, RFC 3339; left out, for every application's events, 366 days ago
          */
         from?: string;
         /**
@@ -6594,7 +6666,7 @@ export type ListAuditEventsData = {
          */
         to?: string;
         /**
-         * next of the page before; left out, the newest events
+         * next of the page before, which also says where that page was read; left out, the newest events
          */
         cursor?: string;
         /**
@@ -6626,6 +6698,14 @@ export type ListAuditEventsErrors = {
      * Internal Server Error
      */
     500: ErrorModel;
+    /**
+     * Bad Gateway
+     */
+    502: ErrorModel;
+    /**
+     * Gateway Timeout
+     */
+    504: ErrorModel;
 };
 
 export type ListAuditEventsError = ListAuditEventsErrors[keyof ListAuditEventsErrors];

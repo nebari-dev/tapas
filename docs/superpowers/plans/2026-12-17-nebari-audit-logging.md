@@ -940,7 +940,7 @@ The browser check found what the tests did not: words broken mid-word, a table w
 
 ## Slice 17: Tapas: the API reads the audit store
 **Goal:** An auditor gets events of every application from the API, and a Tapas admin who is not one still gets Tapas's own.
-**Repos / branches:** tapas: `audit/17-platform-read` (base: audit/16-lokiread)
+**Repos / branches:** tapas: `audit/17-platform-read` (base: main; slices 1 to 16 merged on 2026-12-22)
 **PRs:** tapas#17 "Audit events API over the audit route"
 **Depends on:** Slice 9, Slice 16
 **Contracts touched:** `GET /api/audit/events`, `GET /api/audit/access`
@@ -953,6 +953,17 @@ The browser check found what the tests did not: words broken mid-word, a table w
 | api | `go test ./internal/gateway/audit/... ./internal/gateway/... -run Audit` | pass |
 | flag-off | `go test ./internal/gateway/audit/... -run 'Audit.*/page_off'` | both operations answer 404 and nothing is asked of the route |
 
+**Evidence (2026-12-22):**
+| Step | Result |
+|---|---|
+| api | pass, also with `-race` |
+| flag-off | pass |
+| running gateway | `javo local` built with the page on: `GET /api/audit/events` 200 with `source` and items, `GET /api/audit/access` `{"show":true,"reason":"admin"}`, `scope=platform` 403 with no route configured; built with the page off: all three 404, `info.audit` false; signed out: 401 |
+| suites | `make test` (Postgres included), `make test-local`, `go vet ./...`, `make docs`, the UI typecheck and all 153 UI test files pass; the UI suite had 5 timeouts in a first run beside `make test`, none in a second |
+| not checked | the real audit route with a real token (Slice 20) |
+
+**Checkpoint review:** (Fable, 2026-12-22) nothing that blocks. One minor: `scope=platform` with no `audit.read.url` is 403 `AuditNotAllowed`, also to a Tapas admin, so the page (Slice 18) leaves `scope` out. Five differences it found are in the Deviations table. Task reviews: Task 25 had one important finding (a subject the format refuses gave 502, which said that the username exists) and 5 minor, all fixed; Task 26 had 4 minor, all fixed.
+
 ### Task 25: `auditReader` and `scope=platform`
 **Rating:** complex
 
@@ -964,10 +975,10 @@ The browser check found what the tests did not: words broken mid-word, a table w
 - Consumes: Tasks 23 and 24, `agenttoken.Broker.Token`
 - Produces: `audit.Platform`; `func newAuditReader(cfg Config) audit.Platform`, nil with no `audit.read.url`; messages `MsgAuditSignInAgain`, `MsgAuditPlatformSessionOnly`, `MsgAuditRouteTimeout`, `MsgAuditRouteFailed`
 
-- [ ] **Step 1:** Write the cases of the test row "Platform read" for the events operation: what each person gets when the route answers, refuses, times out or fails, and when the broker has no token, with the exact status, code and `notice` of the spec; `scope=platform` with an API token is 403; `pending`, `oldestPending` and `setAside` come with `source: platform`; each refusal is counted once by outcome. Names: by subject for every app, by `people.id` for `app` `tapas`, an unknown subject shows its ID, and an old subject is not given the name of a new person with the same username.
-- [ ] **Step 1b:** Add the field `Waiting func(context.Context) (audit.Stats, error)` to `audit.API` in `internal/gateway/audit/audit.go` and wire it in `internal/gateway/server.go` to `db.AuditExport().Stats`, as the spec's DI tree gives it; `pending`, `oldestPending` and `setAside` come from it. Slice 9 left it out, since the API had no use for it yet (Deviations, Slice 9).
-- [ ] **Step 1c:** From Slice 16: the client has no error value of its own for a bad filter, so check the filters for the 422 before calling it; a store that keeps more than 8784h needs an explicit `From` (say so in `admin/audit.md`, with a section on `audit.read.*`); HTTP tracing on the client would put filter values in span URLs; `Seen` grows with events at one timestamp (about 25 bytes each in the URL), so settle what a cursor too long for a URL answers.
-- [ ] **Step 2:** Run, expect FAIL; implement in the order of the spec's call stack; run, expect PASS. Run `make openapi` and `pnpm gen:api`.
+- [x] **Step 1:** Write the cases of the test row "Platform read" for the events operation: what each person gets when the route answers, refuses, times out or fails, and when the broker has no token, with the exact status, code and `notice` of the spec; `scope=platform` with an API token is 403; `pending`, `oldestPending` and `setAside` come with `source: platform`; each refusal is counted once by outcome. Names: by subject for every app, by `people.id` for `app` `tapas`, an unknown subject shows its ID, and an old subject is not given the name of a new person with the same username.
+- [x] **Step 1b:** Add the field `Waiting func(context.Context) (audit.Stats, error)` to `audit.API` in `internal/gateway/audit/audit.go` and wire it in `internal/gateway/server.go` to `db.AuditExport().Stats`, as the spec's DI tree gives it; `pending`, `oldestPending` and `setAside` come from it. Slice 9 left it out, since the API had no use for it yet (Deviations, Slice 9).
+- [x] **Step 1c:** From Slice 16: the client has no error value of its own for a bad filter, so check the filters for the 422 before calling it; a store that keeps more than 8784h needs an explicit `From` (say so in `admin/audit.md`, with a section on `audit.read.*`); HTTP tracing on the client would put filter values in span URLs; `Seen` grows with events at one timestamp (about 25 bytes each in the URL), so settle what a cursor too long for a URL answers.
+- [x] **Step 2:** Run, expect FAIL; implement in the order of the spec's call stack; run, expect PASS. Run `make openapi` and `pnpm gen:api`.
 
 ### Task 26: `GET /api/audit/access`
 **Rating:** complex
@@ -978,8 +989,8 @@ The browser check found what the tests did not: words broken mid-word, a table w
 **Interfaces:**
 - Produces: `AuditAccess{Show, Reason}`; `Platform.Admitted` kept per person for 5 minutes, with only an answer kept
 
-- [ ] **Step 1:** Write the access cases of the test row "Platform read", plus: the cache is keyed by person, holds a bounded number of people, and drops expired ones; two calls at once for one person make one request.
-- [ ] **Step 2:** Run, expect FAIL; implement; run with `-race`, expect PASS.
+- [x] **Step 1:** Write the access cases of the test row "Platform read", plus: the cache is keyed by person, holds a bounded number of people, and drops expired ones; two calls at once for one person make one request.
+- [x] **Step 2:** Run, expect FAIL; implement; run with `-race`, expect PASS.
 
 **Checkpoint (controller, after the last task; implementers ignore):** run validation, paste evidence, open PR(s), STOP for go-ahead.
 
@@ -1343,3 +1354,16 @@ After it merges, Slice 11 rebases: the audit Loki moves to `grafana-community/lo
 | 16 | 23 | With `audit.read.url` set, a load failure names that key | A missing broker names `agentTokens.enabled`, a missing service `audit.read.service` | It names the key to change, as `frames` and `ai.person` do | yes, 2026-12-22 |
 | 16 | 24 | Four errors from the client | Also `context.Canceled` when the caller gave up, and a plain error for a bad filter. Over 5,000 entries at one nanosecond is `ErrUnavailable` | Loki answers at most 5,000 entries, so those cannot be paged | yes, 2026-12-22 |
 | 16 | 24 | `Budget` is the most one `Events` call spends | It also bounds `Admitted`; only a 200 counts as admitted | An access check needs a limit too; Loki answers 200 | yes, 2026-12-22 |
+| 17 | 25 | The fallback to Tapas's own events is described for a request; paging is not mentioned | A cursor names its source. A platform cursor continues only on the route, and gives the route's error if it fails, also to a Tapas admin; a tapas cursor continues on the table without asking the route | Changing the source in the middle of a list would hide or repeat events | yes, 2026-12-22 |
+| 17 | 25 | An empty answer is an empty page | Before an empty page that the route was not asked for (a name nobody has, a range with nothing kept), one small request asks whether the route admits the person | Without it someone who is not an auditor would get 200 for an unknown name and 403 for a known one, and learn which usernames exist | yes, 2026-12-22 |
+| 17 | 25 | `Names` has `Person`, `Subject`, `Object` | Adds `FindSubject`, which returns a failed lookup as an error | `Subject` hides the failure, and a filter must not read it as nobody | yes, 2026-12-22 |
+| 17 | 25 | No word on a failed count of the waiting rows, or on export being off | `gateway.Config.AuditExport` leaves the figures out with export off; a failure is logged as `audit.export_figures_failed` and leaves them out | The events are still answered | yes, 2026-12-22 |
+| 17 | 25 | `lokiread` as Slice 16 built it | Adds `Page.Asked` (the route gave an answer) and `Oldest` | The check above runs only when the route was not asked, and `searchedTo` is the same for a known and an unknown name | yes, 2026-12-22 |
+| 17 | 25 | "settle what a cursor too long for a URL answers" | No limit when a cursor is made (822 characters at 50 events of one timestamp, 6422 at 400); one over 64 KiB is refused with 422; `admin/audit.md` names the proxy limit | A limit when it is made would hide events | yes, 2026-12-22 |
+| 17 | 26 | `newAuditReader(cfg Config)` | Takes the clock as a second argument | As `newPackLimits` does; the tests move it | yes, 2026-12-22 |
+| 17 | 26 | The answer is kept for 5 minutes per person; no bound or time limit given | At most 1000 people per replica, and 35 seconds for one check | Past 1000 the cost is a request, never a wrong answer; a shorter limit could cut off a token exchange that is replacing the stored sign-in | yes, 2026-12-22 |
+| 17 | 25 | No answer given for `scope=platform` with no `audit.read.url` | 403 `AuditNotAllowed` for everyone, admins included | Nobody can read the platform's events there; nothing is exposed | yes, 2026-12-22 |
+| 17 | 25 | The meter `wiring.Audit` makes is also `API.Refused` | `gateway.NewServer` makes its own `telemetry.NewAuditExport()` | The wiring makes one only with export on; both use the same instruments | yes, 2026-12-22 |
+| 17 | 25 | `actor.name` is filled for people | For Tapas's own events it is also the app's name when a trusted agent did it | The page over Tapas's own table shows it too | yes, 2026-12-22 |
+| 17 | 25 | The stops named are the route's 403, no token for the person, a timeout and a failing route | The route's 401 and every other refusal of the broker (a blocked person included) are `route_unavailable`, 502 | None of them is something the person can fix; the log names the cause | yes, 2026-12-22 |
+| 17 | 26 | A check is not counted; nothing on logging | A failed check is logged as `audit.read_failed`, without the person | An operator otherwise sees nothing when the tab is missing for every auditor | yes, 2026-12-22 |

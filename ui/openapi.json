@@ -965,6 +965,31 @@
         ],
         "type": "object"
       },
+      "AuditAccess": {
+        "additionalProperties": false,
+        "properties": {
+          "reason": {
+            "description": "admin: the caller is a platform admin. admitted: the audit route admits them. not_admitted: it does not, or it is never asked for them. sign_in_again: they must sign in again before it can be asked. route_unavailable: it could not be asked, or did not answer",
+            "enum": [
+              "admin",
+              "admitted",
+              "not_admitted",
+              "sign_in_again",
+              "route_unavailable"
+            ],
+            "type": "string"
+          },
+          "show": {
+            "description": "Admin shows the Audit tab to the caller",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "show",
+          "reason"
+        ],
+        "type": "object"
+      },
       "AuditActor": {
         "additionalProperties": false,
         "properties": {
@@ -986,7 +1011,7 @@
             "type": "string"
           },
           "subject": {
-            "description": "The person's subject at the configured identity provider, or their id in Tapas for a local account; absent when Tapas knows none, or could not look it up",
+            "description": "The person's subject at the configured identity provider, or their id in Tapas for a local account; absent when Tapas knows none, or could not look it up. With source platform, as the application gave it: for kind app, the app's id",
             "type": "string"
           }
         },
@@ -1071,6 +1096,10 @@
             "format": "int64",
             "type": "integer"
           },
+          "conflict": {
+            "description": "Another event on this page has the same app and id, and other contents",
+            "type": "boolean"
+          },
           "count": {
             "description": "How many things it was about",
             "format": "int64",
@@ -1095,6 +1124,10 @@
               "allowed",
               "refused"
             ],
+            "type": "string"
+          },
+          "sourceIp": {
+            "description": "For a sign-in, the address it came from",
             "type": "string"
           },
           "via": {
@@ -1126,13 +1159,44 @@
             ]
           },
           "next": {
-            "description": "Give it as cursor, with the same filters, for the next older events; absent when there are none",
+            "description": "Give it as cursor, with the same filters, for the next older events; absent when there are none. With source platform a page may be short or empty and still have it",
             "type": "string"
           },
-          "source": {
-            "description": "Where the events were read: tapas is Tapas's own audit log",
+          "notice": {
+            "description": "Why these are Tapas's own events and not every application's: the caller may not read those, must sign in again, or the audit log did not answer in time or cannot be read",
             "enum": [
-              "tapas"
+              "not_auditor",
+              "sign_in_again",
+              "route_timeout",
+              "route_unavailable"
+            ],
+            "type": "string"
+          },
+          "oldestPending": {
+            "description": "The time of the oldest of those",
+            "format": "date-time",
+            "type": "string"
+          },
+          "pending": {
+            "description": "For source platform, how many of Tapas's own events are not in the audit log yet",
+            "format": "int64",
+            "type": "integer"
+          },
+          "searchedTo": {
+            "description": "For source platform, the time the search has reached: every match from here on is listed",
+            "format": "date-time",
+            "type": "string"
+          },
+          "setAside": {
+            "description": "For source platform, how many of Tapas's own events the audit log did not take and wait for an operator",
+            "format": "int64",
+            "type": "integer"
+          },
+          "source": {
+            "description": "Where the events were read: tapas is Tapas's own audit log, platform is every application's",
+            "enum": [
+              "tapas",
+              "platform"
             ],
             "type": "string"
           }
@@ -14278,18 +14342,70 @@
         ]
       }
     },
+    "/api/audit/access": {
+      "get": {
+        "description": "Shown to platform admins, and to whoever the audit route admits. The route's answer about a person is kept for 5 minutes, so a change of who may read can take that long to show here; listAuditEvents asks it every time. A browser session that may not read gets show false, never a 403. 404 while audit.page.enabled is off.",
+        "operationId": "getAuditAccess",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuditAccess"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Whether Admin shows the Audit tab to the caller",
+        "tags": [
+          "audit"
+        ]
+      }
+    },
     "/api/audit/events": {
       "get": {
-        "description": "Who did what in Tapas, with filters, and paging back to the oldest event. An API token may be used as on the admin routes: only an admin token reads them. 404 while audit.page.enabled is off.",
+        "description": "Who did what, with filters, and paging back to the oldest event: in every application, for whoever the audit route admits, or in Tapas, for platform admins. An API token may be used as on the admin routes: only an admin token reads them, and only Tapas's own. 404 while audit.page.enabled is off.",
         "operationId": "listAuditEvents",
         "parameters": [
           {
-            "description": "tapas, or left out: Tapas's own events, for platform admins. platform: every application's; nobody may read them here yet",
+            "description": "tapas: Tapas's own events, for platform admins. platform: every application's, for whoever the audit route admits, from a browser session only. Left out: platform where audit.read.url is set and the request is a browser session, and tapas with a notice for an admin when that cannot be read; otherwise tapas",
             "explode": false,
             "in": "query",
             "name": "scope",
             "schema": {
-              "description": "tapas, or left out: Tapas's own events, for platform admins. platform: every application's; nobody may read them here yet",
+              "description": "tapas: Tapas's own events, for platform admins. platform: every application's, for whoever the audit route admits, from a browser session only. Left out: platform where audit.read.url is set and the request is a browser session, and tapas with a notice for an admin when that cannot be read; otherwise tapas",
               "enum": [
                 "tapas",
                 "platform"
@@ -14370,12 +14486,12 @@
             }
           },
           {
-            "description": "Only events at this time or later, RFC 3339",
+            "description": "Only events at this time or later, RFC 3339; left out, for every application's events, 366 days ago",
             "explode": false,
             "in": "query",
             "name": "from",
             "schema": {
-              "description": "Only events at this time or later, RFC 3339",
+              "description": "Only events at this time or later, RFC 3339; left out, for every application's events, 366 days ago",
               "format": "date-time",
               "type": "string"
             }
@@ -14392,12 +14508,12 @@
             }
           },
           {
-            "description": "next of the page before; left out, the newest events",
+            "description": "next of the page before, which also says where that page was read; left out, the newest events",
             "explode": false,
             "in": "query",
             "name": "cursor",
             "schema": {
-              "description": "next of the page before; left out, the newest events",
+              "description": "next of the page before, which also says where that page was read; left out, the newest events",
               "type": "string"
             }
           },
@@ -14476,9 +14592,29 @@
               }
             },
             "description": "Internal Server Error"
+          },
+          "502": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Bad Gateway"
+          },
+          "504": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Gateway Timeout"
           }
         },
-        "summary": "Audit events, newest first (platform admins)",
+        "summary": "Audit events, newest first",
         "tags": [
           "audit"
         ]

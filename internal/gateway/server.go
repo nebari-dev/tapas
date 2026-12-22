@@ -23,6 +23,7 @@ import (
 	"github.com/nebari-dev/javo/internal/ai/agentproxy"
 	"github.com/nebari-dev/javo/internal/ai/aisettings"
 	"github.com/nebari-dev/javo/internal/ai/packapi"
+	"github.com/nebari-dev/javo/internal/audit/lokiread"
 	"github.com/nebari-dev/javo/internal/auth/session"
 	"github.com/nebari-dev/javo/internal/auth/token"
 	"github.com/nebari-dev/javo/internal/capacity"
@@ -324,6 +325,15 @@ type Config struct {
 	// AuditPage is audit.page.enabled: the audit events are served at
 	// /api/audit/events, and /api/info says so.
 	AuditPage bool
+	// AuditRead is the client of the audit route, which answers every
+	// application's audit events; nil with no audit.read.url, and then only
+	// Tapas's own are read. AuditService is audit.read.service, the service
+	// of AgentTokens that a person's token for the route is minted for.
+	AuditRead    *lokiread.Client
+	AuditService string
+	// AuditExport is audit.export.enabled: with every application's events
+	// come how many of Tapas's own were not sent yet.
+	AuditExport bool
 	// OIDCIssuer is auth.oidc.issuer, "" without it: a subject in the audit
 	// events is a person's at this issuer.
 	OIDCIssuer string
@@ -476,7 +486,15 @@ func NewServer(cfg Config) *Server {
 		adminAPI.Limits = pack
 	}
 	adminAPI.Register(api)
-	(&audit.API{Enabled: cfg.AuditPage, Roles: cfg.Roles, Rows: cfg.Store.Audit(), Names: auditNames{People: cfg.People, DB: cfg.Store, Issuer: cfg.OIDCIssuer}, Now: now}).Register(api)
+	auditAPI := &audit.API{
+		Enabled: cfg.AuditPage, Roles: cfg.Roles, Rows: cfg.Store.Audit(), Platform: newAuditReader(cfg, now),
+		Names:   auditNames{People: cfg.People, DB: cfg.Store, Issuer: cfg.OIDCIssuer},
+		Refused: telemetry.NewAuditExport().ReadRefused, Now: now,
+	}
+	if cfg.AuditExport {
+		auditAPI.Waiting = cfg.Store.AuditExport().Stats
+	}
+	auditAPI.Register(api)
 	(&templates.API{DB: cfg.Store, Roles: cfg.Roles, Run: run, Idle: cfg.IdleStop}).Register(api)
 	mountConnectors(api, cfg)
 	(&calendar.API{Reader: calendarReader(cb), CallerOf: pageCaller(cfg.Roles), PublicURL: cfg.MCP.PublicURL, Now: cfg.Now}).Register(api)
