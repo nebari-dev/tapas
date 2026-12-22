@@ -173,3 +173,52 @@ func switchRows(t *testing.T, db *store.Store) []string {
 	}
 	return got
 }
+
+// Audit builds the client of the audit route only with audit.read.url,
+// whether export is on or off, with the window and budget the spec names (a
+// zero value of either fails every read), and passes on the service whose
+// token the route takes.
+func TestAuditRead(t *testing.T) {
+	const route = "https://audit.example.com"
+	for _, tc := range []struct {
+		name   string
+		export bool
+		url    string
+	}{
+		{name: "no route"},
+		{name: "no route, export on", export: true},
+		{name: "a route", url: route},
+		{name: "a route, export on", export: true, url: route},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			stubHostname(t, "javo-gateway-0", nil)
+			var p config.Platform
+			p.Audit.Export = config.AuditExportCfg{Enabled: tc.export, URL: "http://127.0.0.1:1/v1/logs"}
+			p.Audit.Read.URL, p.Audit.Read.Service = tc.url, "org-audit"
+
+			parts, err := Audit(context.Background(), p, storetest.New(t))
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			if (parts.Exporter != nil) != tc.export {
+				t.Errorf("exporter %v, want one: %v", parts.Exporter, tc.export)
+			}
+			if parts.Service != "org-audit" {
+				t.Errorf("service %q, want org-audit", parts.Service)
+			}
+			if tc.url == "" {
+				if parts.Read != nil {
+					t.Fatalf("no audit.read.url built a client: %+v", parts.Read)
+				}
+				return
+			}
+			if parts.Read == nil {
+				t.Fatal("audit.read.url built no client")
+			}
+			if c := parts.Read; c.BaseURL != tc.url || c.Window != 30*24*time.Hour || c.Budget != 10*time.Second {
+				t.Errorf("client url %q, window %s, budget %s; want %q, 720h0m0s, 10s", c.BaseURL, c.Window, c.Budget, tc.url)
+			}
+		})
+	}
+}

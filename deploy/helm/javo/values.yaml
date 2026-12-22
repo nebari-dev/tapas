@@ -628,6 +628,16 @@ config:
     export:
       enabled: false
       url: ""
+    # Audit read: where the platform's audit log is read, as the signed-in
+    # person and with their own token. Nothing reads through it yet. url is
+    # the audit route's address, without /loki/api/v1/query_range, which
+    # Tapas adds; empty, Tapas reads only its own events.
+    # With a url it must be http or https with a host and no user, password,
+    # query or fragment, and agentTokens (below) must be on with an entry
+    # named as service says.
+    read:
+      url: ""
+      service: audit
   # Pictures on app cards: an app's owner (or a platform admin) uploads a PNG
   # or JPEG screenshot, shown on its card to everyone who may open the app.
   # Uploads are checked by their bytes, encoded again and shrunk, and stored

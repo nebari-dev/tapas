@@ -368,6 +368,74 @@ func TestAuditExportConfig(t *testing.T) {
 	}
 }
 
+// Reading the audit log through the audit route is off by default, and
+// nothing about it is checked while audit.read.url is empty. With a URL, it
+// must be an http or https address with a host and nothing that could hold a
+// credential, agentTokens must be on, and audit.read.service (audit unless
+// set) must name one of its services. The error names the key and never
+// repeats the URL.
+func TestAuditReadConfig(t *testing.T) {
+	const (
+		local = "auth:\n  local:\n    enabled: true\n"
+		route = "https://audit.example.com"
+	)
+	tokens := func(on bool, service string) string {
+		return oidcWithSecret + "agentTokens:\n  enabled: " + strconv.FormatBool(on) + "\n  services:\n    - {name: " + service + ", audience: a}\n"
+	}
+	read := func(url, service string) string {
+		y := "audit:\n  read:\n    url: '" + url + "'\n"
+		if service != "" {
+			y += "    service: " + service + "\n"
+		}
+		return y
+	}
+	broker := tokens(true, "audit")
+	for _, tc := range []struct {
+		name, yaml   string
+		url, service string
+		err          string
+	}{
+		{"no audit section", local, "", "audit", ""},
+		{"an empty url checks nothing", local + read("", "nothing-has-this-name"), "", "nothing-has-this-name", ""},
+		{"a route", broker + read(route, ""), route, "audit", ""},
+		{"a route over http with a port and a path", broker + read("http://audit-route.audit.svc:8080/audit", ""), "http://audit-route.audit.svc:8080/audit", "audit", ""},
+		{"another service", tokens(true, "org-audit") + read(route, "org-audit"), route, "org-audit", ""},
+		{"no scheme", broker + read("audit.example.com", ""), "", "", "audit.read.url"},
+		{"ftp", broker + read("ftp://audit.example.com", ""), "", "", "audit.read.url"},
+		{"no host", broker + read("https:///audit", ""), "", "", "audit.read.url"},
+		{"a port and no host", broker + read("http://:8080", ""), "", "", "audit.read.url"},
+		{"a user and password", broker + read("https://admin:hunter2@audit.example.com", ""), "", "", "audit.read.url"},
+		{"a user only", broker + read("https://hunter2@audit.example.com", ""), "", "", "audit.read.url"},
+		{"a password and a bad port", broker + read("https://admin:hunter2@audit.example.com:port", ""), "", "", "audit.read.url"},
+		{"a query", broker + read(route+"/?token=hunter2", ""), "", "", "audit.read.url"},
+		{"an empty query", broker + read(route+"/?", ""), "", "", "audit.read.url"},
+		{"a fragment", broker + read(route+"/#hunter2", ""), "", "", "audit.read.url"},
+		{"agentTokens off", tokens(false, "audit") + read(route, ""), "", "", "agentTokens.enabled"},
+		{"no agentTokens", local + read(route, ""), "", "", "agentTokens.enabled"},
+		{"no service of the default name", tokens(true, "frames") + read(route, ""), "", "", "audit.read.service"},
+		{"no service of the name set", broker + read(route, "org-audit"), "", "", "audit.read.service"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			p, err := load(t, tc.yaml)
+			if tc.err != "" {
+				if err == nil || !strings.Contains(err.Error(), tc.err+":") || !strings.Contains(err.Error(), "audit.read.") {
+					t.Fatalf("err = %v, want one naming %s and the audit.read key", err, tc.err)
+				}
+				if strings.Contains(err.Error(), "hunter2") {
+					t.Fatalf("err = %v, must not echo the url", err)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := p.Audit.Read; got.URL != tc.url || got.Service != tc.service {
+				t.Errorf("audit.read = %+v, want url %q, service %q", got, tc.url, tc.service)
+			}
+		})
+	}
+}
+
 // Chat is on unless chat.enabled is false.
 func TestChatIsOnUnlessTurnedOff(t *testing.T) {
 	for yaml, want := range map[string]bool{

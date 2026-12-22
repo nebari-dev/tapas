@@ -8,7 +8,7 @@ sidebar:
 An audit event says who did what to which object, and whether it was allowed. This page is version 1 of the format that applications on Nebari share, so that one audit log can hold the events of all of them.
 
 :::caution[Not all of this exists yet]
-Today there is the format, the code in Tapas that checks an event against it, and the [test events](/audit-format-v1.json). The audit collector that will receive events, and the export that will send Tapas's own, do not exist yet. Where this page says what the collector does, it says what it will do.
+Today there is the format, the [test events](/audit-format-v1.json), and Tapas's [export](/admin/audit/), which checks each of its own events against the format and sends it, and is off by default. The audit collector that receives events is not in a release of Nebari's monitoring pack yet. Where this page says what the collector does, it says what it will do.
 :::
 
 ## Fields
