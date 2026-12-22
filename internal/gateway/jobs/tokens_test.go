@@ -30,6 +30,20 @@ func TestJobTokenWantedForConnectorsWhileTheJobHasAGrant(t *testing.T) {
 			}
 			return g.job.ID
 		}, false},
+		{"for a workflow job without a grant", func(t *testing.T, g *granted) string {
+			if _, err := g.db.Jobs().DropConnectors(ctx, model.Actor{Person: g.owner.Name}, g.job.ID, g.job.Version); err != nil {
+				t.Fatal(err)
+			}
+			j, err := g.db.Jobs().Get(ctx, g.job.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			g.job = j
+			g.update(t, func(j *model.Job) {
+				j.Spec.Engine, j.Spec.Kernel, j.Spec.Source, j.Spec.Command = model.EngineWorkflow, "", model.JobSource{Path: "Workflows/talk/v1"}, []string{"run"}
+			})
+			return g.job.ID
+		}, true},
 		{"after the job is deleted", func(t *testing.T, g *granted) string {
 			if err := g.db.Jobs().MarkDeleted(ctx, model.Actor{Person: g.owner.Name}, g.job.ID); err != nil {
 				t.Fatal(err)

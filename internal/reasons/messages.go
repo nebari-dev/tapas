@@ -623,6 +623,25 @@ const (
 	MsgLimitRunsPerPerson MessageCode = "LimitRunsPerPerson"
 	MsgLimitAPITokens     MessageCode = "LimitAPITokens"
 	MsgLimitPendingPlans  MessageCode = "LimitPendingPlans"
+	// A workflow run's own routes (/api/run): asking people, its state and
+	// what started it; and the questions people answer (/api/questions).
+	MsgRunTokenOnly          MessageCode = "RunTokenOnly"
+	MsgRunNotOfJob           MessageCode = "RunNotOfJob"
+	MsgQuestionsSessionOnly  MessageCode = "QuestionsSessionOnly"
+	MsgQuestionPersonUnknown MessageCode = "QuestionPersonUnknown"
+	MsgQuestionPersonTwice   MessageCode = "QuestionPersonTwice"
+	MsgQuestionInvalid       MessageCode = "QuestionInvalid" // arg: what is wrong
+	MsgQuestionDueInvalid    MessageCode = "QuestionDueInvalid"
+	MsgQuestionsTooMany      MessageCode = "QuestionsTooMany" // args: the cap for the workflow, the cap for one person
+	MsgQuestionsTooOften     MessageCode = "QuestionsTooOften"
+	MsgQuestionNotFound      MessageCode = "QuestionNotFound"
+	MsgQuestionClosed        MessageCode = "QuestionClosed"
+	MsgAnswerInvalid         MessageCode = "AnswerInvalid" // arg: the most characters
+	MsgStateKeyInvalid       MessageCode = "StateKeyInvalid"
+	MsgStateValueInvalid     MessageCode = "StateValueInvalid" // arg: the most bytes
+	MsgStateTooMuch          MessageCode = "StateTooMuch"      // args: the most keys, the most bytes in all
+	MsgStateChanged          MessageCode = "StateChanged"
+	MsgStateNotFound         MessageCode = "StateNotFound"
 )
 
 var messages = map[MessageCode]string{
@@ -808,7 +827,7 @@ var messages = map[MessageCode]string{
 	MsgTokenInvalid:            "This API token is not valid. It may have been revoked or have expired.",
 	MsgTokenReadOnly:           "This API token can only read. Use a token that can read and write to make changes.",
 	MsgTokenSignInAgain:        "Your API tokens are paused because you have not signed in for a long time. Sign in again to use them.",
-	MsgTokenConnectorsOnly:     "This token is a job's connector token. It can only make the connector calls approved for its job, through the MCP endpoint, and cannot use the API.",
+	MsgTokenConnectorsOnly:     "This token is a job's run token. It can only make the connector calls approved for its job, through the MCP endpoint, and use its run's own routes under /api/run.",
 	MsgTokenCannotManageTokens: "API tokens cannot create, list or revoke tokens. Use Settings in the browser.",
 	MsgTokenNotFound:           "No token with that id.",
 	MsgTokenNameInvalid:        "Give the token a name of up to 64 characters.",
@@ -1179,6 +1198,24 @@ var messages = map[MessageCode]string{
 	MsgAILimitsForbidden:      "The LLM serving pack did not let you manage spending limits. Ask to be added to one of its limits admin groups.",
 	MsgAILimitsInvalid:        "The LLM serving pack refused that limit. Give an amount in US dollars, such as 10 or 10.50, or no limit.",
 	MsgAILimitsUnavailable:    "The LLM serving pack's spending limits cannot be reached right now. Try again in a minute.",
+
+	MsgRunTokenOnly:          "Only a workflow's run calls this, through the helper beside it (http://127.0.0.1:7690). No person's token can.",
+	MsgRunNotOfJob:           "The run named is not a run of this workflow.",
+	MsgQuestionsSessionOnly:  "Questions asked of you are read and answered in your browser only. No API token can, not even your own.",
+	MsgQuestionPersonUnknown: "Nobody who may use this platform has that username. Ask by their username, or ask \"owner\".",
+	MsgQuestionPersonTwice:   "That name is more than one person's. Ask by their username.",
+	MsgQuestionInvalid:       "This question cannot be asked: %s.",
+	MsgQuestionDueInvalid:    "A due date must be in the future and within a year.",
+	MsgQuestionsTooMany:      "This workflow already waits on too many answers: at most %d open questions in all and %d to one person. Wait for answers, or let questions pass their due date, before asking more.",
+	MsgQuestionsTooOften:     "This workflow asks too often. Wait a minute before asking again.",
+	MsgQuestionNotFound:      "No such question.",
+	MsgQuestionClosed:        "This question is no longer open: it was answered, declined, passed its due date or was withdrawn.",
+	MsgAnswerInvalid:         "An answer is plain text of 1 to %d characters, with no hidden characters.",
+	MsgStateKeyInvalid:       "A state key is 1 to 128 letters, digits and . _ : - characters.",
+	MsgStateValueInvalid:     "A state value is a JSON value of at most %d bytes.",
+	MsgStateTooMuch:          "This workflow's state is full: at most %d keys and %d bytes in all. Delete keys it no longer needs.",
+	MsgStateChanged:          "This key changed since you read it. Read it again and write it from what it holds now.",
+	MsgStateNotFound:         "No such state key.",
 }
 
 // Msg returns the text for code, formatted with args. An unknown code

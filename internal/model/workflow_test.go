@@ -69,6 +69,7 @@ func TestParseWorkflowSpecChecksWhatRunsAndHowItStarts(t *testing.T) {
 		{"a schedule with an unknown time zone", "triggers", "\n  - kind: schedule\n    cron: \"0 8 * * 1\"\n    timeZone: Mars/Olympus", "triggers[0].timeZone", ""},
 		{"a cron without a time zone", "triggers", "\n  - kind: schedule\n    cron: \"0 8 * * 1\"", "triggers[0].timeZone", "together"},
 		{"the same kind twice", "triggers", "\n  - kind: schedule\n  - kind: schedule", "triggers[1].kind", "more than once"},
+		{"an answer trigger with a cron", "triggers", "\n  - kind: answer\n    cron: \"0 8 * * 1\"\n    timeZone: UTC", "triggers[0].cron", "schedule"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			_, err := model.ParseWorkflowSpec(spec(t, tc.key, tc.value))
@@ -121,6 +122,19 @@ func TestParseWorkflowSpecTakesAScheduleWithoutASuggestedTime(t *testing.T) {
 	valid(t, err)
 	if s.Triggers[0].Cron != "" {
 		t.Errorf("cron = %q, want none", s.Triggers[0].Cron)
+	}
+}
+
+// A workflow may run again when a question it asked is answered: the
+// answer trigger, alone or with a schedule.
+func TestParseWorkflowSpecTakesTheAnswerTrigger(t *testing.T) {
+	s, err := model.ParseWorkflowSpec([]byte("task: talk\ntriggers: [{kind: answer}, {kind: schedule}]\n"))
+	valid(t, err)
+	if !s.HasTrigger(model.WorkflowTriggerAnswer) || !s.HasTrigger(model.WorkflowTriggerSchedule) {
+		t.Errorf("triggers = %+v", s.Triggers)
+	}
+	if s, _ := model.ParseWorkflowSpec([]byte("task: talk\ntriggers: [{kind: schedule}]\n")); s.HasTrigger(model.WorkflowTriggerAnswer) {
+		t.Errorf("a schedule alone has the answer trigger")
 	}
 }
 

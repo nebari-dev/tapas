@@ -396,16 +396,35 @@ func TestConnectorsScopeIsStoredAndLoaded(t *testing.T) {
 	}
 }
 
-// A connectors token may not use /api/ at all, reads included: its first
-// branch in Allows comes before the rule that lets any valid scope read (Q42).
+// A connectors token may use nothing under /api/ but its own run's routes
+// (RunRoute), reads included: its first branch in Allows comes before the
+// rule that lets any valid scope read (Q42). A path that only looks like a
+// run route, or leaves it with a dot-dot segment, is refused.
 func TestConnectorsScopeAllowsNothingUnderAPI(t *testing.T) {
 	for _, m := range []string{"GET", "HEAD", "POST", "PUT", "DELETE"} {
-		for _, p := range []string{"/api/jobs", "/api/apps", "/api/plans", "/api/tokens"} {
+		for _, p := range []string{"/api/jobs", "/api/apps", "/api/plans", "/api/tokens", "/api/runs", "/api/run-x", "/api/run/" + ".." + "/jobs", "/api/questions"} {
 			t.Run(m+" "+p, func(t *testing.T) {
 				if token.ScopeConnectors.Allows(m, p) {
 					t.Errorf("connectors allows %s %s", m, p)
 				}
 			})
+		}
+	}
+}
+
+// A connectors token may use its run's own routes, under RunRoute, with
+// any method; a person's read or propose token may not write there.
+func TestConnectorsScopeAllowsTheRunRoutes(t *testing.T) {
+	for _, m := range []string{"GET", "POST", "PUT", "DELETE"} {
+		for _, p := range []string{"/api/run", "/api/run/questions", "/api/run/state/talk"} {
+			if !token.ScopeConnectors.Allows(m, p) {
+				t.Errorf("connectors refuses %s %s", m, p)
+			}
+		}
+	}
+	for _, s := range []token.Scope{token.ScopeRead, token.ScopePropose} {
+		if s.Allows("POST", "/api/run/questions") {
+			t.Errorf("%s allows POST /api/run/questions", s)
 		}
 	}
 }

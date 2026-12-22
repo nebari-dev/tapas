@@ -128,9 +128,10 @@ func TestBrokerToolsAreListedAndCalled(t *testing.T) {
 	}
 }
 
-// A job's connectors token is offered the broker's tools alone, never
-// Tapas's own: its calls are only the connector calls on the job's list.
-// Every other caller is offered both.
+// A job's connectors token is offered the broker's tools and the run tools
+// alone, never Tapas's other tools: its calls are the connector calls on the
+// job's list and its run's own. Every other caller is offered the broker's
+// tools and Tapas's, never the run tools.
 func TestAJobIsListedOnlyTheBrokersTools(t *testing.T) {
 	t.Parallel()
 	job := connectors.Caller{
@@ -145,16 +146,17 @@ func TestAJobIsListedOnlyTheBrokersTools(t *testing.T) {
 		Principal: authz.Principal{ID: "alice"},
 		Token:     token.Token{ID: "jt-2", Owner: "alice", Scope: token.ScopeConnectors, Job: "job-1"},
 	}
+	runs := []string{mcp.ToolAskPerson, mcp.ToolGetQuestion, mcp.ToolRunInfo, mcp.ToolStateDelete, mcp.ToolStateGet, mcp.ToolStateList, mcp.ToolStateSet}
 	for _, tc := range []struct {
 		name   string
 		caller connectors.Caller
 		none   bool // the broker offers nothing (a void grant)
 		want   []string
 	}{
-		{name: "a job's connectors token", caller: job, want: []string{"fake__echo"}},
-		{name: "a job's connectors token offered nothing", caller: job, none: true, want: []string{}},
+		{name: "a job's connectors token", caller: job, want: append([]string{mcp.ToolAskPerson, "fake__echo"}, runs[1:]...)},
+		{name: "a job's connectors token offered nothing", caller: job, none: true, want: runs},
 		{name: "a person's token", caller: person, want: []string{"fake__echo", "stop_workspace"}},
-		{name: "a connectors token with no job caller", caller: noJob, want: []string{"fake__echo"}},
+		{name: "a connectors token with no job caller", caller: noJob, want: append([]string{mcp.ToolAskPerson, "fake__echo"}, runs[1:]...)},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -166,7 +168,7 @@ func TestAJobIsListedOnlyTheBrokersTools(t *testing.T) {
 			}
 			got := []string{}
 			for _, tl := range list.Tools {
-				if tl.Name == "fake__echo" || tl.Name == "stop_workspace" || tc.caller.Job != nil || tc.caller.Token.Scope == token.ScopeConnectors {
+				if tl.Name == "fake__echo" || tl.Name == "stop_workspace" || slices.Contains(runs, tl.Name) || tc.caller.Job != nil || tc.caller.Token.Scope == token.ScopeConnectors {
 					got = append(got, tl.Name)
 				}
 			}

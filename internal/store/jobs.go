@@ -50,7 +50,16 @@ var jobKind = rowKind[model.Job]{
 		})
 	},
 	deleteRow: func(ctx context.Context, q *sqlcgen.Queries, id string, at time.Time) (int64, error) {
-		return q.MarkJobDeleted(ctx, sqlcgen.MarkJobDeletedParams{DeletedAt: nullTime(at), ID: id})
+		n, err := q.MarkJobDeleted(ctx, sqlcgen.MarkJobDeletedParams{DeletedAt: nullTime(at), ID: id})
+		if err != nil || n == 0 {
+			return n, err
+		}
+		// Its open questions wait on nobody once it is gone, and its
+		// state goes with it.
+		if err := q.WithdrawQuestionsByJob(ctx, sqlcgen.WithdrawQuestionsByJobParams{AnsweredAt: nullTime(at), JobID: id}); err != nil {
+			return 0, err
+		}
+		return n, q.DeleteStateByJob(ctx, id)
 	},
 	purgeRow: func(ctx context.Context, q *sqlcgen.Queries, id string) (int64, error) {
 		n, err := q.PurgeJob(ctx, id)

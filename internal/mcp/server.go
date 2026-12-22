@@ -39,6 +39,8 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/oauthex"
 
 	"github.com/nebari-dev/javo/internal/actions"
+	"github.com/nebari-dev/javo/internal/agenthelper"
+	"github.com/nebari-dev/javo/internal/auth/token"
 	"github.com/nebari-dev/javo/internal/model"
 	"github.com/nebari-dev/javo/internal/reasons"
 )
@@ -103,9 +105,12 @@ func NewHandler(cfg Config) http.Handler {
 	if t := proposePlanTool(cfg); t.tool != nil {
 		server.AddTool(t.tool, t.handle)
 	}
-	if cfg.Broker != nil {
-		server.AddReceivingMiddleware(brokerMiddleware(cfg))
+	for _, t := range runTools(cfg) {
+		server.AddTool(t.tool, t.handle)
 	}
+	// It keeps the run tools to a run's token, and with a broker adds the
+	// connectors' tools.
+	server.AddReceivingMiddleware(brokerMiddleware(cfg))
 	h := sdk.NewStreamableHTTPHandler(func(*http.Request) *sdk.Server { return server }, &sdk.StreamableHTTPOptions{SessionTimeout: SessionIdle})
 	authed := auth.RequireBearerToken(cfg.Verify, &auth.RequireBearerTokenOptions{
 		ResourceMetadataURL: strings.TrimRight(cfg.PublicURL, "/") + MetadataRoute,
@@ -203,7 +208,8 @@ func readTools(cfg Config) []tool {
 	slices.Sort(paths)
 	for _, path := range paths {
 		op := cfg.Doc.Paths[path].Get
-		if op == nil || !answersJSON(op) || !tokenMay(cfg.Doc, op) {
+		// A run's own routes are the run tools' (runTools), for a run's token alone.
+		if op == nil || !answersJSON(op) || !tokenMay(cfg.Doc, op) || path == token.RunRoute || strings.HasPrefix(path, token.RunRoute+"/") {
 			continue
 		}
 		out = append(out, readTool(cfg, path, op))
@@ -467,6 +473,15 @@ func (cfg Config) call(ctx context.Context, req *sdk.CallToolRequest, method, ta
 	}
 	if req.Extra != nil {
 		r.Header.Set("Authorization", req.Extra.Header.Get("Authorization"))
+		// A run's own routes learn which run calls from the headers its
+		// helper set on this MCP request (the helper drops a client's).
+		if target == token.RunRoute || strings.HasPrefix(target, token.RunRoute+"/") || strings.HasPrefix(target, token.RunRoute+"?") {
+			for _, h := range []string{agenthelper.RunHeader, agenthelper.AttemptHeader} {
+				if v := req.Extra.Header.Get(h); v != "" {
+					r.Header.Set(h, v)
+				}
+			}
+		}
 	}
 	if body != nil {
 		r.Header.Set("Content-Type", "application/json")

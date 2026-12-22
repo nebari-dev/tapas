@@ -57,7 +57,7 @@ type ScheduleView struct {
 // RunView is one run of a job.
 type RunView struct {
 	ID            string            `json:"id"`
-	Trigger       string            `json:"trigger" enum:"schedule,manual"`
+	Trigger       string            `json:"trigger" enum:"schedule,manual,answer"`
 	ScheduledTime *time.Time        `json:"scheduledTime,omitempty"`
 	StartTime     *time.Time        `json:"startTime,omitempty"`
 	FinishTime    *time.Time        `json:"finishTime,omitempty"`

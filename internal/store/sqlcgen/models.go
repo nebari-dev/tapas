@@ -569,6 +569,33 @@ type Workflow struct {
 	UpdatedAt   dbtime.Time
 }
 
+type WorkflowQuestion struct {
+	ID          string
+	JobID       string
+	RunID       string
+	Owner       string
+	Person      string
+	AskedAs     string
+	Text        string
+	Context     string
+	Choices     string
+	Correlation string
+	DueAt       dbtime.NullTime
+	State       string
+	Answer      string
+	AnsweredAt  dbtime.NullTime
+	WokeRun     string
+	CreatedAt   dbtime.Time
+}
+
+type WorkflowState struct {
+	JobID     string
+	Key       string
+	Value     string
+	Rev       int64
+	UpdatedAt dbtime.Time
+}
+
 type WorkflowVersion struct {
 	WorkflowID  string
 	Version     int64

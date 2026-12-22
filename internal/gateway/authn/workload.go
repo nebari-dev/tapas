@@ -28,6 +28,9 @@ var WorkloadTokenWrites = []string{
 	"runJob", "pauseJob", "resumeJob", "cancelJobRun",
 	"createPlan", "explainDiagnosis", "previewSchedule", "previewImportWorkspaces", "warmFiles",
 	"adminStartBackupRun", "adminStartRestoreRun",
+	// A workflow run's own routes (token.RunRoute, its run token only):
+	// asking a person and its own state, neither a file nor what runs.
+	"askPerson", "setRunState", "deleteRunState",
 }
 
 // AgentDeployWrites are the operations a coding agent's token

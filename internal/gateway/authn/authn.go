@@ -353,8 +353,9 @@ func (a *Authenticator) tokenPrincipal(ctx context.Context, w http.ResponseWrite
 		return authz.Principal{}, token.Token{}, false
 	}
 	if !tok.Scope.Allows(r.Method, r.URL.Path) {
-		// A job's connectors token is allowed nothing under /api/: it is
-		// for its job's connector calls on /mcp alone.
+		// A job's connectors token is allowed nothing under /api/ but its
+		// run's own routes (token.RunRoute): it is for its job's calls on
+		// /mcp and those.
 		if tok.Scope == token.ScopeConnectors {
 			return refuse(http.StatusForbidden, "insufficient_scope", reasons.MsgTokenConnectorsOnly)
 		}
@@ -510,6 +511,20 @@ var sessionOnlyRoutes = []struct {
 	{anyMethod(IsAILimitsAdmin), reasons.MsgAILimitsSessionOnly},
 	{anyMethod(IsCalendarRead), reasons.MsgCalendarSessionOnly},
 	{anyMethod(IsFramesRead), reasons.MsgFramesPageSessionOnly},
+	{anyMethod(IsQuestionsRoute), reasons.MsgQuestionsSessionOnly},
+}
+
+// QuestionsRoute is where a person reads and answers the questions
+// workflows asked them.
+const QuestionsRoute = "/api/questions"
+
+// IsQuestionsRoute is true for QuestionsRoute and every path under it,
+// which only the person, signed in in the browser, may use: an answer is
+// theirs to give, and a question is another person's text, never fed to
+// their agents. The path is cleaned first, as IsPlanDecision does.
+func IsQuestionsRoute(p string) bool {
+	p = path.Clean("/" + p)
+	return p == QuestionsRoute || strings.HasPrefix(p, QuestionsRoute+"/")
 }
 
 // anyMethod is the route matcher of match, which matches by path alone.

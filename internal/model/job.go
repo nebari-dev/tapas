@@ -199,6 +199,10 @@ type Job struct {
 type JobInstalled struct {
 	Workflow string `json:"workflow"`
 	Version  int64  `json:"version"`
+	// OnAnswer is whether the version's workflow.yaml has the answer
+	// trigger: an answer to a question the copy asked (or its decline, or
+	// its due date passing) starts a run of it.
+	OnAnswer bool `json:"onAnswer,omitempty"`
 }
 
 type JobConnectors struct {
@@ -555,6 +559,14 @@ type runsDigest struct {
 	Env         []EnvVar       `json:"env"`
 	Cron        string         `json:"cron"`
 	TimeZone    string         `json:"timeZone"`
+}
+
+// HasRunToken reports whether the job's runs get the run token, held by
+// the agent helper beside each run: a job with a call list makes its
+// connector calls with it, and a workflow job (engine workflow) also asks
+// people and keeps state between runs with it, call list or not.
+func (j *Job) HasRunToken() bool {
+	return j.Connectors != nil || j.Spec.Engine == EngineWorkflow
 }
 
 // RunsDigest is the hex SHA-256 of what the job's runs execute, as a grant

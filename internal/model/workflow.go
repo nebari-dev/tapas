@@ -127,9 +127,24 @@ func fieldByTag(t reflect.Type, key string) (reflect.StructField, bool) {
 	return reflect.StructField{}, false
 }
 
-// WorkflowTriggerSchedule is the one trigger kind supported so far; event
-// kinds come later and are refused until then.
-const WorkflowTriggerSchedule = "schedule"
+// The trigger kinds a workflow may list: a schedule, and the answer
+// trigger (a run starts when a question the copy asked is answered,
+// declined or passes its due date). Event kinds come later and are refused
+// until then. Every copy can also be run by hand.
+const (
+	WorkflowTriggerSchedule = "schedule"
+	WorkflowTriggerAnswer   = "answer"
+)
+
+// HasTrigger reports whether the spec lists a trigger of kind.
+func (s *WorkflowSpec) HasTrigger(kind string) bool {
+	for _, t := range s.Triggers {
+		if t.Kind == kind {
+			return true
+		}
+	}
+	return false
+}
 
 // pixiTaskName is the task names a spec may start: no spaces or shell
 // characters, as the name is passed to `pixi run` as one word.
@@ -152,13 +167,15 @@ func (s *WorkflowSpec) Validate() error {
 	seen := map[string]bool{}
 	for i, t := range s.Triggers {
 		f := indexed("triggers", i)
-		v.oneOf(f+".kind", t.Kind, false, WorkflowTriggerSchedule)
+		v.oneOf(f+".kind", t.Kind, false, WorkflowTriggerSchedule, WorkflowTriggerAnswer)
 		if seen[t.Kind] {
 			v.add(f+".kind", fmt.Sprintf("kind %q is listed more than once", t.Kind))
 		}
 		seen[t.Kind] = true
 		switch {
 		case t.Cron == "" && t.TimeZone == "":
+		case t.Kind != WorkflowTriggerSchedule:
+			v.add(f+".cron", "only a schedule takes a cron and timeZone")
 		case t.Cron == "" || t.TimeZone == "":
 			v.add(f+".timeZone", "a suggested cron and timeZone are given together")
 		default:

@@ -168,7 +168,7 @@ func (a *API) install(ctx context.Context, in *installInput) (*struct{ Body Inst
 	}
 	detail, err := a.Jobs.CreateInstalled(ctx, jobs.Installing{
 		DisplayName: display, Template: template, Folder: folder, Task: bun.spec.Task, Parameters: params, Schedule: schedule,
-	}, model.JobInstalled{Workflow: w.ID, Version: v.Version},
+	}, model.JobInstalled{Workflow: w.ID, Version: v.Version, OnAnswer: bun.spec.HasTrigger(model.WorkflowTriggerAnswer)},
 		func() error { return a.unpack(ctx, u.ID, folder, bun) },
 		func() { a.removeFolder(ctx, u.ID, folder) })
 	if err != nil {

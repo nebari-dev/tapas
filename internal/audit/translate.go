@@ -146,11 +146,18 @@ var actions = map[string]mapping{
 	"job.delete":            {},
 	"job.prune_runs":        {count: "removed"},
 	"job.purge":             {},
-	"job.review":            {}, // nothing is exported from its detail until decided safe
-	"job.run":               {},
-	"job.set_env":           {},
-	"job.update":            {},
-	"job.workflow_version":  {}, // nothing is exported from its detail until decided safe
+	// A workflow run's question to a person, and how it ended. Their
+	// details name the person asked: nothing is exported from them until
+	// decided safe.
+	"job.question.answer":  {},
+	"job.question.ask":     {},
+	"job.question.decline": {},
+	"job.question.overdue": {},
+	"job.review":           {}, // nothing is exported from its detail until decided safe
+	"job.run":              {},
+	"job.set_env":          {},
+	"job.update":           {},
+	"job.workflow_version": {}, // nothing is exported from its detail until decided safe
 
 	"person.create": {},
 
