@@ -2141,13 +2141,18 @@
               "array",
               "null"
             ]
+          },
+          "modelAdded": {
+            "description": "Whether this version starts using a model, yours, charged to you",
+            "type": "boolean"
           }
         },
         "required": [
           "files",
           "accessAdded",
           "accessRemoved",
-          "inputsAdded"
+          "inputsAdded",
+          "modelAdded"
         ],
         "type": "object"
       },
@@ -9008,6 +9013,10 @@
               "null"
             ]
           },
+          "model": {
+            "description": "Whether its runs use a model: your model, charged to you",
+            "type": "boolean"
+          },
           "task": {
             "type": "string"
           },
@@ -9025,7 +9034,8 @@
           "task",
           "triggers",
           "inputs",
-          "access"
+          "access",
+          "model"
         ],
         "type": "object"
       },

@@ -85,6 +85,8 @@ The run gets the question's `key`, the `answer` and the `status` (`answered`, `d
 
 **Keeping state.** Each installed copy has a small key-value store of JSON values (at most 256 keys, 64 KiB a value, 1 MiB in all), with a revision per key so two runs at once do not lose a write. Its owner reads it, read-only, on the workflow's page under **What it keeps between runs**, in the browser only: it may hold other people's answers, which no token (and so no agent) reads. It goes when the copy is deleted.
 
+**Using a model.** A workflow whose runs call a model (a `pi -p` step, or its own calls) says so with `model: true` at the top of `workflow.yaml`. The review page says so under **Model** before you install, and moving to a version that starts using one says so too. Your copy's runs then get your model the way an agent app gets it: the helper holds the key and the gateway's model endpoint, and the run's container gets `JAVO_AGENT_MODE`, `JAVO_AGENT_MODEL` (and `JAVO_AGENT_MODELS`, the others it may pick) and `JAVO_AGENT_BASE_URL=http://127.0.0.1:7690/model`, never the key. Calls go out as you: on the admin's model in shared mode, on your own models and AI spending limits when AI runs as each person. A run's calls never read or add to your memories, since its prompts may hold other people's answers. With no model to give, `JAVO_AGENT_MODE` is `login` and nothing else is set. A copy that does not declare it, and any other job, gets no model.
+
 A run reaches all of this through its helper at `http://127.0.0.1:7690/mcp`, from a script or a `pi` step, with these tools:
 
 | Tool | Arguments | Answers |

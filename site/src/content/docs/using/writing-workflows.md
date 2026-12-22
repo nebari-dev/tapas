@@ -38,6 +38,7 @@ inputs:
   - {name: status, type: string, default: ""}
 access:
   askPeople: true   # it asks the other person, not only its owner
+model: true         # its replies are written by a pi step, on the installer's model
 ```
 
 **State**, one key per talk: `talk` holds `{phase, topic, other, views: {owner, other}, steps, accepted: {owner, other}}`.

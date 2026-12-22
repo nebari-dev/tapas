@@ -895,6 +895,10 @@ export type Changes = {
     accessRemoved: AccessView;
     files: Array<FileChange> | null;
     inputsAdded: Array<WorkflowInput> | null;
+    /**
+     * Whether this version starts using a model, yours, charged to you
+     */
+    modelAdded: boolean;
 };
 
 export type ChatAppState = {
@@ -3736,6 +3740,10 @@ export type SourceView = {
 export type SpecView = {
     access: AccessView;
     inputs: Array<WorkflowInput> | null;
+    /**
+     * Whether its runs use a model: your model, charged to you
+     */
+    model: boolean;
     task: string;
     triggers: Array<WorkflowTrigger> | null;
 };

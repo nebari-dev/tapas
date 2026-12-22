@@ -76,15 +76,15 @@ func TestInstallMakesTheInstallersOwnPausedCopy(t *testing.T) {
 func TestInstallRecordsTheAnswerTrigger(t *testing.T) {
 	t.Parallel()
 	f, _, homes := published(t)
-	spec := "task: report\ntriggers:\n  - kind: answer\n  - kind: schedule\n"
+	spec := "task: report\ntriggers:\n  - kind: answer\n  - kind: schedule\nmodel: true\naccess:\n  askPeople: true\n"
 	homes.Save(t.Context(), apitest.AliceID, "flows/sales/workflow.yaml", []byte(spec), "")
 	id := publishV1(t, f)
 	if w := f.Do("POST", "/api/workflows/"+id+"/install", `{"schedule":null}`, f.Session(apitest.BobID)); w.Code != http.StatusCreated {
 		t.Fatalf("install: %d %s", w.Code, w.Body)
 	}
 	for _, j := range f.Jobs() {
-		if j.Owner == apitest.BobID && (j.Installed == nil || !j.Installed.OnAnswer) {
-			t.Errorf("bob's copy %+v, want it on the answer trigger", j.Installed)
+		if j.Owner == apitest.BobID && (j.Installed == nil || !j.Installed.OnAnswer || !j.Installed.Model || !j.Installed.AskOthers) {
+			t.Errorf("bob's copy %+v, want it on the answer trigger, using a model and asking others", j.Installed)
 		}
 	}
 }

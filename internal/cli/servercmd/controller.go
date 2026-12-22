@@ -180,8 +180,10 @@ func (o *controllerOptions) jobReconciler(common *commonFlags, platform config.P
 		UIDMode: platform.Identity.UIDMode, Storage: wiring.StorageResolver(db, platform),
 		Sizes:  appSizes,
 		Tokens: &token.DBStore{Tokens: db.Tokens()}, APIURL: publicURL(platform.URLs, common.publicHost),
-		MaxTimeout: platform.Limits.JobMaxTimeout.Duration,
-		LockAgents: wiring.LockAgents(platform),
+		MaxTimeout:   platform.Limits.JobMaxTimeout.Duration,
+		Agent:        aisettings.AgentModelsOf(db, platform.AI),
+		PersonModels: wiring.AgentPodModels(platform.AI, db, aisettings.AgentModelOf(db, platform.AI)),
+		LockAgents:   wiring.LockAgents(platform),
 	}
 }
 

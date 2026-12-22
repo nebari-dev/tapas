@@ -101,6 +101,7 @@ type SpecView struct {
 	Triggers []model.WorkflowTrigger `json:"triggers"`
 	Inputs   []model.WorkflowInput   `json:"inputs"`
 	Access   AccessView              `json:"access"`
+	Model    bool                    `json:"model" doc:"Whether its runs use a model: your model, charged to you"`
 }
 
 // VersionDetail is one version with its files, SKILL.md and workflow.yaml.
@@ -125,6 +126,7 @@ type Changes struct {
 	AccessAdded   AccessView            `json:"accessAdded"`
 	AccessRemoved AccessView            `json:"accessRemoved"`
 	InputsAdded   []model.WorkflowInput `json:"inputsAdded"`
+	ModelAdded    bool                  `json:"modelAdded" doc:"Whether this version starts using a model, yours, charged to you"`
 }
 
 type idInput struct {
@@ -354,6 +356,7 @@ func (a *API) compare(ctx context.Context, old, next bundle) Changes {
 	}
 	ch := workflow.AccessChanges(old.spec, next.spec)
 	out.AccessAdded = a.accessView(ctx, model.WorkflowAccess{Calls: ch.AddedCalls, Rules: ch.AddedRules, AskPeople: ch.AskPeopleAdded})
+	out.ModelAdded = ch.ModelAdded
 	out.AccessRemoved = a.accessView(ctx, model.WorkflowAccess{Calls: ch.RemovedCalls, Rules: ch.RemovedRules})
 	had := map[string]bool{}
 	for _, in := range old.spec.Inputs {
@@ -368,7 +371,7 @@ func (a *API) compare(ctx context.Context, old, next bundle) Changes {
 }
 
 func (a *API) specView(ctx context.Context, s model.WorkflowSpec) SpecView {
-	out := SpecView{Task: s.Task, Triggers: s.Triggers, Inputs: s.Inputs, Access: a.accessView(ctx, s.Access)}
+	out := SpecView{Task: s.Task, Triggers: s.Triggers, Inputs: s.Inputs, Access: a.accessView(ctx, s.Access), Model: s.Model}
 	if out.Inputs == nil {
 		out.Inputs = []model.WorkflowInput{}
 	}

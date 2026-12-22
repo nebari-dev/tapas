@@ -244,20 +244,23 @@ type AccessChange struct {
 	// AskPeopleAdded is whether next asks people other than its owner and
 	// old did not.
 	AskPeopleAdded bool `json:"askPeopleAdded,omitempty"`
+	// ModelAdded is whether next uses a model and old did not.
+	ModelAdded bool `json:"modelAdded,omitempty"`
 }
 
 // NeedsApproval reports whether the access differs at all. A person moving
 // their copy approves it again before the new version runs: an added call
 // is new reach, and since every job rule restricts calls, a removed rule
 // is too. Any difference counts, so a grant always matches its spec. A
-// version that starts asking people other than the owner needs it too.
+// version that starts asking people other than the owner, or using a
+// model, needs it too.
 func (c AccessChange) NeedsApproval() bool {
-	return len(c.AddedCalls)+len(c.RemovedCalls)+len(c.AddedRules)+len(c.RemovedRules) > 0 || c.AskPeopleAdded
+	return len(c.AddedCalls)+len(c.RemovedCalls)+len(c.AddedRules)+len(c.RemovedRules) > 0 || c.AskPeopleAdded || c.ModelAdded
 }
 
 // AccessChanges says how next's access differs from old's.
 func AccessChanges(old, next Spec) AccessChange {
-	ch := AccessChange{AskPeopleAdded: next.Access.AskPeople && !old.Access.AskPeople}
+	ch := AccessChange{AskPeopleAdded: next.Access.AskPeople && !old.Access.AskPeople, ModelAdded: next.Model && !old.Model}
 	ch.AddedCalls, ch.RemovedCalls = difference(old.Access.Calls, next.Access.Calls, func(c string) string { return c })
 	ch.AddedRules, ch.RemovedRules = difference(old.Access.Rules, next.Access.Rules, ruleKey)
 	return ch

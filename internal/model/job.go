@@ -207,6 +207,10 @@ type JobInstalled struct {
 	// access.askPeople, shown to the installer before they install or
 	// move: without it the copy asks only its owner.
 	AskOthers bool `json:"askOthers,omitempty"`
+	// Model is whether the version's workflow.yaml declares model: true,
+	// shown to the installer before they install or move: its runs then
+	// get the owner's model through their helper, charged to the owner.
+	Model bool `json:"model,omitempty"`
 }
 
 type JobConnectors struct {

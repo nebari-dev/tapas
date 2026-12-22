@@ -224,6 +224,13 @@ export function InstallWorkflow() {
               <p className="tight muted">It asks only you, if anyone.</p>
             )}
           </Part>
+          <Part title="Model">
+            {v.workflow.model ? (
+              <p className="tight">Its runs use your AI model, as your chat does, and what they use counts towards your AI spending. Installing it agrees to that.</p>
+            ) : (
+              <p className="tight muted">Its runs use no model.</p>
+            )}
+          </Part>
           <InstallForm key={v.digest} id={id} version={v} blocked={unreadable.length > 0 && !accepted} />
         </div>
       )}

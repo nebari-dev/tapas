@@ -419,7 +419,7 @@ func NewServer(cfg Config) *Server {
 		Secure: cfg.URLs.SecureCookies(cfg.SecureCookies), Limiter: ratelimit.NewLogin(now), Trusted: cfg.TrustedProxies,
 		Clock: cfg.Now, Revalidator: cfg.Revalidator, Tokens: cfg.Tokens, GroupsMaxAge: cfg.API.Tokens.GroupsMaxAge.Duration,
 		Apps: apps.AppTokenWanted(cfg.Store), Jobs: jobs.JobTokenWanted(cfg.Store), Agents: apps.AgentTokens(cfg.Store, ctrljobs.PeopleAccess{People: cfg.People, Roles: cfg.Roles}, trust, now),
-		JobModels: cfg.JobModels,
+		JobModels: cfg.JobModels, RunModels: runModels(cfg),
 	}
 	// A nil broker stays a nil interface: a typed nil would make every
 	// sign-in read the person and log agent_token.collect_failed.
@@ -558,9 +558,10 @@ func NewServer(cfg Config) *Server {
 	}
 	if p := cfg.AgentModel; p != nil {
 		// A job's token is admitted only in person mode (the proxy has
-		// Credentials), for a job JobModels admitted (spec T2, Q44).
+		// Credentials), for a job JobModels admitted (spec T2, Q44); a
+		// workflow run's token in either mode, as RunModels admits it.
 		p.Caller = func(ctx context.Context) (string, bool) {
-			ok := authn.ViaAgentModelToken(ctx) || (p.Credentials != nil && authn.ViaModelJobToken(ctx))
+			ok := authn.ViaAgentModelToken(ctx) || authn.ViaRunModelToken(ctx) || (p.Credentials != nil && authn.ViaModelJobToken(ctx))
 			return authn.User(ctx).ID, ok
 		}
 		p.Register(apiMux)
@@ -575,6 +576,14 @@ func NewServer(cfg Config) *Server {
 			return person, ok || authn.ViaAppModelToken(ctx)
 		}
 		p.NoMemory = func(ctx context.Context) bool { return !authn.ViaAgentModelToken(ctx) && authn.ViaAppModelToken(ctx) }
+	}
+	// A workflow run's prompts may hold other people's answers: its calls
+	// never touch its owner's memories either.
+	if p := cfg.AgentModel; p != nil {
+		others := p.NoMemory
+		p.NoMemory = func(ctx context.Context) bool {
+			return authn.ViaRunModelToken(ctx) || others != nil && others(ctx)
+		}
 	}
 	mux.Handle("/api/", noSniff(authn.SameOrigin(a.RequireUser(catalogFallback(apiMux)))))
 	// The clone steps of app pods read the repositories Tapas keeps with

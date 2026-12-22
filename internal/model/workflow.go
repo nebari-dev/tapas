@@ -31,6 +31,10 @@ type WorkflowSpec struct {
 	// job-connectors plan body. A request only: the installer's approval
 	// grants them.
 	Access WorkflowAccess `json:"access,omitempty"`
+	// Model is whether the workflow's runs use a model (a pi step, or its
+	// own calls): an installed copy's runs then get its owner's model
+	// through their helper, as an agent app does, charged to the owner.
+	Model bool `json:"model,omitempty"`
 }
 
 // WorkflowTrigger is one kind of trigger a workflow supports.

@@ -64,6 +64,12 @@ type Reconciler struct {
 	// start in that agent's lock, and a job whose runs cannot is Blocked
 	// as AgentLockUnavailable.
 	LockAgents bool
+	// Agent is the admin's models for coding agents (shared mode), and
+	// PersonModels each owner's own list (person mode), as the app
+	// reconciler has them: the model a run of an installed workflow that
+	// uses one gets (runModelOf). Neither set gives such a run none.
+	Agent        func(ctx context.Context) (model.AgentSet, error)
+	PersonModels func(ctx context.Context, owner string) (models []string, model string, err error)
 	// PixiImage installs the environment of a job that runs in one
 	// (internal/pixienv). Without it such a job is Blocked.
 	PixiImage string
@@ -170,6 +176,8 @@ type verdict struct {
 	api API
 	// connectors is the connectors token of a job with a call list.
 	connectors API
+	// model is the model the runs of a workflow that uses one get.
+	model RunModel
 	// env is the files of the job's environment; nil when it names none.
 	env *model.EnvironmentFiles
 	// maker is the coding agent that made the job (Inputs.Maker).
@@ -337,6 +345,11 @@ func (r *Reconciler) assess(ctx context.Context, job *model.Job, now time.Time) 
 	if v.connectors, err = r.syncConnectorToken(ctx, job); err != nil {
 		return verdict{}, err
 	}
+	if v.connectors.Secret != "" {
+		if v.model, err = r.runModelOf(ctx, job); err != nil {
+			return verdict{}, err
+		}
+	}
 	if s := job.Spec.Schedule; s != nil {
 		p, err := schedule.Next(s.Cron, s.TimeZone, now, 3)
 		if err != nil {
@@ -381,9 +394,36 @@ func atRunCap(l store.Limits, active, running int64) bool {
 	return l.RunsPerJob > 0 && active >= l.RunsPerJob || l.RunsPerPerson > 0 && running >= l.RunsPerPerson
 }
 
+// runModelOf is the model the runs of job get: none unless it is an
+// installed workflow whose owner accepted that it uses a model
+// (JobInstalled.Model); then the owner's default in person mode, else the
+// admin's model for coding agents, else AgentModeLogin (none to give).
+func (r *Reconciler) runModelOf(ctx context.Context, job *model.Job) (RunModel, error) {
+	if job.Installed == nil || !job.Installed.Model {
+		return RunModel{}, nil
+	}
+	if r.PersonModels != nil {
+		models, def, err := r.PersonModels(ctx, job.Owner)
+		if err != nil || def == "" {
+			return RunModel{Mode: model.AgentModeLogin}, err
+		}
+		return RunModel{Mode: model.AgentModePlatform, Model: def, More: model.AgentModels(def, models)[1:]}, nil
+	}
+	if r.Agent != nil {
+		set, err := r.Agent(ctx)
+		if err != nil {
+			return RunModel{}, err
+		}
+		if set.Model != "" {
+			return RunModel{Mode: model.AgentModePlatform, Model: set.Model, More: set.More}, nil
+		}
+	}
+	return RunModel{Mode: model.AgentModeLogin}, nil
+}
+
 // inputs is what renders the job's runs under verdict v.
 func (r *Reconciler) inputs(job *model.Job, v verdict) Inputs {
-	return Inputs{Job: job, Template: v.tpl, RunnerImage: r.RunnerImage, Layout: v.layout, Secrets: v.secrets, Size: v.size, API: v.api, Connectors: v.connectors,
+	return Inputs{Job: job, Template: v.tpl, RunnerImage: r.RunnerImage, Layout: v.layout, Secrets: v.secrets, Size: v.size, API: v.api, Connectors: v.connectors, Model: v.model,
 		Environment: v.env, PixiImage: r.PixiImage, Envs: r.Envs, MaxTimeout: r.MaxTimeout, Maker: v.maker, LockAgents: r.LockAgents}
 }
 
