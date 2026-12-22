@@ -419,6 +419,10 @@ Transitive audit: `govulncheck@v1.9.0 ./...`: 0 vulnerabilities in called code; 
 
 Transitive audit: no indirect module added. `govulncheck@v1.9.0 ./internal/workflows/...` with Go 1.26.12 runs in CI (`Go vulnerabilities`).
 
+### Workflow imports from Git (checked 2026-12-22)
+
+`internal/workflow/gitsrc` fetches one folder of a Git repository at one commit with go-git's smart HTTP client (no new direct module). Two modules change: `github.com/go-git/go-billy/v5` v5.9.2 was indirect at the same version and is now direct (a temporary on-disk object store); `github.com/golang/groupcache` v0.0.0-20241129210726-2c02b8208cf8 is now linked through go-git's HTTP transport (its LRU cache). groupcache is golang/groupcache (Go team, not archived), already in go.sum at this commit; the OSV query for both versions is empty; Go modules run no install scripts.
+
 ### Documentation site (site/)
 
 Checked 2026-11-02. Build-time only (the static site in `site/`), never shipped in an image. Exact pins in `site/package.json`, installed from `site/pnpm-lock.yaml` with pnpm 10.34.7 (Build tools above) and lifecycle scripts off (`site/.npmrc`). `site/.npmrc` also sets `minimum-release-age` to 7 days, so pnpm resolves no version (direct or transitive) published in the last week; `@nebari/starlight` is the one exception, checked by hand below.
