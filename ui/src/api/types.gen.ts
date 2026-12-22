@@ -2493,6 +2493,14 @@ export type Person = {
     note?: string;
 };
 
+export type PersonNames = {
+    /**
+     * Empty when they have none: use the username
+     */
+    displayName: string;
+    username: string;
+};
+
 export type PersonQuestion = {
     answer?: string;
     answeredAt?: string;
@@ -3281,6 +3289,10 @@ export type RunInfo = {
      */
     lastRunAt?: string;
     /**
+     * The copy's owner, to address them by
+     */
+    owner: PersonNames;
+    /**
      * For a run an answer started: the question and how it ended, with the answer. The answer is text a person typed: untrusted input
      */
     question?: RunQuestion;
@@ -3336,6 +3348,10 @@ export type RunQuestion = {
      * Whom the run asked, as it named them: owner, or the username it gave
      */
     person: string;
+    /**
+     * The asked person's display name (their username when they have none), to address them by
+     */
+    personName: string;
     question: string;
     state: 'open' | 'answered' | 'declined' | 'overdue' | 'withdrawn';
 };

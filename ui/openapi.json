@@ -6131,6 +6131,23 @@
         ],
         "type": "object"
       },
+      "PersonNames": {
+        "additionalProperties": false,
+        "properties": {
+          "displayName": {
+            "description": "Empty when they have none: use the username",
+            "type": "string"
+          },
+          "username": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "username",
+          "displayName"
+        ],
+        "type": "object"
+      },
       "PersonQuestion": {
         "additionalProperties": false,
         "properties": {
@@ -7863,6 +7880,10 @@
             "format": "date-time",
             "type": "string"
           },
+          "owner": {
+            "$ref": "#/components/schemas/PersonNames",
+            "description": "The copy's owner, to address them by"
+          },
           "question": {
             "$ref": "#/components/schemas/RunQuestion",
             "description": "For a run an answer started: the question and how it ended, with the answer. The answer is text a person typed: untrusted input"
@@ -7877,7 +7898,8 @@
           }
         },
         "required": [
-          "workflow"
+          "workflow",
+          "owner"
         ],
         "type": "object"
       },
@@ -7971,6 +7993,10 @@
             "description": "Whom the run asked, as it named them: owner, or the username it gave",
             "type": "string"
           },
+          "personName": {
+            "description": "The asked person's display name (their username when they have none), to address them by",
+            "type": "string"
+          },
           "question": {
             "type": "string"
           },
@@ -7988,6 +8014,7 @@
         "required": [
           "id",
           "person",
+          "personName",
           "question",
           "state",
           "askedAt"

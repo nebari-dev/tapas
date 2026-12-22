@@ -86,11 +86,18 @@ func TestARunAsksAPersonWhoAnswersOnTheirPage(t *testing.T) {
 	if code != http.StatusCreated || q.State != model.QuestionOpen || q.Person != "bob" || q.Key != "talk:view:bob" || q.DueAt == nil || !q.DueAt.Equal(due) {
 		t.Fatalf("ask: %d %s", code, body)
 	}
-	// The run learns nothing of bob but how it named him.
-	for _, leak := range []string{a.bob, "bob@example.com", "Bob"} {
+	// The run learns bob's display name, to address him, and nothing else
+	// of him: not his identity name or email.
+	if q.PersonName != "Bob" {
+		t.Errorf("personName = %q, want Bob", q.PersonName)
+	}
+	for _, leak := range []string{a.bob, "bob@example.com"} {
 		if strings.Contains(body, leak) {
 			t.Errorf("the run's answer holds %q: %s", leak, body)
 		}
+	}
+	if _, owner, _ := a.ask(`{"person":"owner","question":"And you?"}`); owner.PersonName != "alice" {
+		t.Errorf("the owner's personName = %q, want alice (no display name: the username)", owner.PersonName)
 	}
 
 	// Bob sees it, with the workflow's and its owner's names.
