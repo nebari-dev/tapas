@@ -196,13 +196,7 @@ jobs:
           helm lint deploy/helm/javo
           helm package deploy/helm/javo --destination "$RUNNER_TEMP/chart"
           printf '%s' "$QUAY_TOKEN" | helm registry login quay.io --username "$QUAY_USERNAME" --password-stdin
-          helm push "$RUNNER_TEMP/chart/javo-$VERSION.tgz" "$CHARTS" 2>&1 | tee "$RUNNER_TEMP/push.log"
-          # helm prints the pushed manifest as "Digest: sha256:...".
-          digest=$(sed -n 's/^Digest: \(sha256:[0-9a-f]\{64\}\)$/\1/p' "$RUNNER_TEMP/push.log")
-          if [ -z "$digest" ]; then
-            echo "::error::helm push printed no digest"
-            exit 1
-          fi
+          digest=$(scripts/release/push-chart.sh "$RUNNER_TEMP/chart/javo-$VERSION.tgz" "$CHARTS")
           cosign sign --yes "${CHARTS#oci://}/javo@$digest"
 
       - name: Wait for the image's signature

@@ -1,9 +1,8 @@
 // The controls along the foot of the chat's composer: files from the
-// computer or the home folder, the person's connected accounts, what pi
-// remembers about them, the model pi answers with, and voice input. A file
-// goes as its path in the home folder, which pi can open: it works there.
-// An upload is saved there first (uploads.ts).
-import { Brain, ChevronDown, FileText, FolderOpen, Mic, Plug, Plus, RotateCw, Upload, X } from 'lucide-react'
+// computer or the home folder, the person's connected accounts, the model pi
+// answers with, and voice input. A file goes as its path in the home folder,
+// which pi can open: it works there. An upload is saved there first (uploads.ts).
+import { ChevronDown, FileText, FolderOpen, Mic, Plug, Plus, RotateCw, Upload, X } from 'lucide-react'
 import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { Link } from 'react-router'
@@ -20,12 +19,13 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import { usePromptInputController } from '@/components/ai-elements/prompt-input'
-import { useMemories, useMyConnectors } from '../../lib/queries'
+import { useMyConnectors } from '../../lib/queries'
 import { ConnectorLogo } from '../../components/KindLogo'
-import { ModelLabel, ModelLogo } from '../../components/ModelLogo'
+import { ModelLogo } from '../../components/ModelLogo'
 import { useAgentStatus } from '../ai/ai'
 import { setChatConnector, useConnectorsOff } from './connectors'
 import { pickChatModel, useChatModel } from './model'
+import { groupModels, modelNames } from './modelNames'
 import { type ComposerFile, folderOf } from './uploads'
 
 // The file picker and its tree load the first time + is used.
@@ -121,7 +121,7 @@ export function Attachments({ files, onRemove, onRetry }: { files: ComposerFile[
 }
 
 /**
- * Connectors · n: the connected accounts, each with a check while pi may use
+ * A plug and n: the connected accounts, each with a check while pi may use
  * it in the chat, and where to connect more. Choosing one turns it off or on
  * from the next message (connectors.ts); n counts the ones that are on. An
  * account the vendor no longer accepts is listed off and cannot be chosen
@@ -136,9 +136,8 @@ export function ConnectorsChip() {
   const on = connected.filter((c) => usable(c) && !off.includes(c.slug)).length
   return (
     <DropdownMenu>
-      <DropdownMenuTrigger render={<button type="button" className="composer-chip" aria-label={`Connectors: ${on} of ${connected.length} on`} />}>
+      <DropdownMenuTrigger render={<button type="button" className="composer-chip" aria-label={`Connectors: ${on} of ${connected.length} on`} title="Connectors" />}>
         <Plug size={12} aria-hidden="true" />
-        <span className="composer-chip-label">Connectors · </span>
         {on}
         <ChevronDown size={12} aria-hidden="true" />
       </DropdownMenuTrigger>
@@ -165,110 +164,54 @@ export function ConnectorsChip() {
   )
 }
 
-/** What a message starts with to be stored as written (internal/ai/agentproxy). */
-export const REMEMBER = 'remember: '
-
 /**
- * Memory · n: how much pi remembers about the person, a way to save something
- * on purpose, and where to see and delete it. It is left out when memory is
- * off on the platform (the list answers 404) and when pi runs on the person's
- * own key, which never reaches the platform's memory.
- */
-export function MemoryChip() {
-  const { textInput } = usePromptInputController()
-  const memories = useMemories()
-  const mode = useAgentStatus().data?.mode
-  if (mode !== 'platform' || !memories.data) return null
-  const n = memories.data.length
-  const remember = () => {
-    if (!textInput.value.toLowerCase().startsWith(REMEMBER.trim())) textInput.setInput(REMEMBER + textInput.value)
-    // After the menu has closed and given focus back to its trigger.
-    setTimeout(() => {
-      const box = document.querySelector<HTMLTextAreaElement>('.chat-composer textarea')
-      box?.focus()
-      box?.setSelectionRange(box.value.length, box.value.length)
-    })
-  }
-  return (
-    <DropdownMenu>
-      <DropdownMenuTrigger render={<button type="button" className="composer-chip" aria-label={`Memory: ${n} remembered`} />}>
-        <Brain size={12} aria-hidden="true" />
-        <span className="composer-chip-label">Memory · </span>
-        {n}
-        <ChevronDown size={12} aria-hidden="true" />
-      </DropdownMenuTrigger>
-      <DropdownMenuContent align="start" className="composer-menu">
-        <DropdownMenuGroup>
-          <DropdownMenuLabel>{n === 0 ? 'Nothing remembered yet' : `The chat remembers ${n} ${n === 1 ? 'thing' : 'things'} about you`}</DropdownMenuLabel>
-          <DropdownMenuItem onClick={remember}>Remember something</DropdownMenuItem>
-        </DropdownMenuGroup>
-        <DropdownMenuSeparator />
-        <DropdownMenuItem render={<Link to="/knowledge/memories" />}>Manage memories</DropdownMenuItem>
-      </DropdownMenuContent>
-    </DropdownMenu>
-  )
-}
-
-/** A model's name, with its provider prefix (anthropic/) in a span that a phone leaves out. */
-function ModelName({ model }: { model: string }) {
-  const cut = model.lastIndexOf('/') + 1
-  return (
-    <span className="composer-chip-text">
-      {cut > 0 && <span className="composer-chip-provider">{model.slice(0, cut)}</span>}
-      {model.slice(cut)}
-    </span>
-  )
-}
-
-/**
- * The model pi answers with. Where the admin allows more than one, the person
- * picks here and the next message is answered by the pick (model.ts). With
- * one, or on the person's own key, it only says which model it is.
+ * The model pi answers with, by its display name. Where the admin allows more
+ * than one, the person picks here, from the models under who makes them, and
+ * the next message is answered by the pick (model.ts). With one, or on the
+ * person's own key, it only says which model it is. The full id is the tooltip.
  */
 export function ModelChip() {
   const agent = useAgentStatus().data
   const { choices, model: picked } = useChatModel()
   const model = picked ?? agent?.model
   if (!agent || !model) return null
-  if (choices.length > 0) {
-    return (
-      <DropdownMenu>
-        <DropdownMenuTrigger render={<button type="button" className="composer-chip quiet" aria-label={`Model: ${model}`} title={model} />}>
-          <ModelLogo model={model} />
-          <ModelName model={model} />
-          <ChevronDown size={14} aria-hidden="true" />
-        </DropdownMenuTrigger>
-        <DropdownMenuContent align="end" className="composer-menu composer-models">
-          <DropdownMenuGroup>
-            <DropdownMenuLabel>Answer the next message with</DropdownMenuLabel>
-            <DropdownMenuRadioGroup value={model} onValueChange={(m) => pickChatModel(String(m))}>
-              {choices.map((m) => (
-                <DropdownMenuRadioItem key={m} value={m}>
-                  <ModelLabel model={m} />
-                </DropdownMenuRadioItem>
-              ))}
-            </DropdownMenuRadioGroup>
-          </DropdownMenuGroup>
-        </DropdownMenuContent>
-      </DropdownMenu>
-    )
-  }
+  const names = modelNames(choices.length > 0 ? choices : [model])
+  const name = names.get(model) ?? model
   return (
     <DropdownMenu>
-      <DropdownMenuTrigger render={<button type="button" className="composer-chip quiet" aria-label={`Model: ${model}`} title={model} />}>
+      <DropdownMenuTrigger render={<button type="button" className="composer-chip quiet" aria-label={`Model: ${name}`} title={model} />}>
         <ModelLogo model={model} />
-        <ModelName model={model} />
+        <span className="composer-chip-text">{name}</span>
         <ChevronDown size={14} aria-hidden="true" />
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="composer-menu composer-models">
-        <DropdownMenuGroup>
-          <DropdownMenuLabel>{agent.mode === 'own' ? 'Your model' : 'The model your admin set up'}</DropdownMenuLabel>
-          <DropdownMenuItem disabled>
-            <ModelLabel model={model} />
-          </DropdownMenuItem>
-        </DropdownMenuGroup>
-        <DropdownMenuSeparator />
-        <DropdownMenuItem render={<Link to="/settings/model" />}>Change the model in Settings</DropdownMenuItem>
+        {choices.length > 0 ? (
+          <DropdownMenuRadioGroup value={model} onValueChange={(m) => pickChatModel(String(m))}>
+            {groupModels(choices).map((g) => (
+              <DropdownMenuGroup key={g.label}>
+                <DropdownMenuLabel className="composer-models-provider">{g.label}</DropdownMenuLabel>
+                {g.models.map((m) => (
+                  <DropdownMenuRadioItem key={m} value={m} title={m}>
+                    <ModelLogo model={m} />
+                    {names.get(m)}
+                  </DropdownMenuRadioItem>
+                ))}
+              </DropdownMenuGroup>
+            ))}
+          </DropdownMenuRadioGroup>
+        ) : (
+          <>
+            <DropdownMenuGroup>
+              <DropdownMenuLabel>{agent.mode === 'own' ? 'Your model' : 'The model your admin set up'}</DropdownMenuLabel>
+              <DropdownMenuItem disabled>
+                <ModelLogo model={model} />
+                {name}
+              </DropdownMenuItem>
+            </DropdownMenuGroup>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem render={<Link to="/settings/model" />}>Change the model in Settings</DropdownMenuItem>
+          </>
+        )}
       </DropdownMenuContent>
     </DropdownMenu>
   )

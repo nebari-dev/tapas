@@ -29,6 +29,7 @@ import { replyRemarkPlugins } from './lineBreaks'
 import { MemoryNote, rememberText } from './MemoryNote'
 import { useConnectorsOff } from './connectors'
 import { modelChanges, useChatModel } from './model'
+import { modelNames } from './modelNames'
 import { LimitNotice } from './LimitNotice'
 import { type ProviderFailure, providerFailure } from './providerError'
 import { Reason, reasonOf, useChatApp, useListedTitle, useModelLimit } from './queries'
@@ -317,7 +318,8 @@ export default function ChatSession({ id, first, onControls }: Props) {
   const resumed = useRef(false)
   // The model picked in the composer, read when a message goes.
   const picked = useRef<string | undefined>(undefined)
-  picked.current = useChatModel().model
+  const { choices, model: pick } = useChatModel()
+  picked.current = pick
   // The connectors turned off in the composer, read when a message goes.
   const off = useRef<string[]>([])
   off.current = useConnectorsOff()
@@ -558,6 +560,8 @@ export default function ChatSession({ id, first, onControls }: Props) {
   const last = shown.at(-1)
   const lastAsked = [...shown].reverse().find((m) => m.role === 'user')
   const changed = modelChanges(shown)
+  // Named along with the composer's choices, so a model goes by the same name in both.
+  const names = modelNames([...new Set([...choices, ...changed.values()])])
   const missing = history.error instanceof ApiError && history.error.status === 404
 
   return (
@@ -573,7 +577,7 @@ export default function ChatSession({ id, first, onControls }: Props) {
                 // A reply is keyed by where it is: the block drawn while pi is
                 // asked becomes the reply pi writes, rather than being replaced.
                 <Message key={m.role === 'assistant' ? `reply-${i}` : m.id} from={m.role as 'user' | 'assistant'} className={saved.current.has(m.id) ? 'chat-saved' : undefined}>
-                  {changed.has(m.id) && <p className="msg-note model-note">Answered by <ModelLabel model={changed.get(m.id) ?? ''} /></p>}
+                  {changed.has(m.id) && <p className="msg-note model-note">Answered by <ModelLabel model={changed.get(m.id) ?? ''} name={names.get(changed.get(m.id) ?? '')} /></p>}
                   <MessageContent>
                     <Parts message={m} streaming={(streaming || awaited) && m === last} newest={m === last} links={links} onFollowUp={controls.current.send} />
                   </MessageContent>

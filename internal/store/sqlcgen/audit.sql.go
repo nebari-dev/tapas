@@ -7,9 +7,89 @@ package sqlcgen
 
 import (
 	"context"
+	"database/sql"
 
 	"github.com/nebari-dev/javo/internal/store/dbtime"
 )
+
+const auditPage = `-- name: AuditPage :many
+SELECT id, at, actor, via, action, object_kind, object_name, object_id, object_namespace, object_owner, allowed, detail, export_state, export_failed_at, export_failure, actor_app_id FROM audit_events
+WHERE at >= $1
+  AND (at, id) < (CAST($2 AS BIGINT), CAST($3 AS TEXT))
+  AND (CAST($4 AS TEXT) = '' OR action = $4)
+  AND (CAST($5 AS TEXT) = '' OR actor = $5)
+  AND (CAST($6 AS TEXT) = '' OR object_kind = $6)
+  AND (CAST($7 AS TEXT) = '' OR object_id = $7)
+  AND (CAST($8 AS BOOLEAN) IS NULL OR allowed = $8)
+ORDER BY at DESC, id DESC
+LIMIT $9
+`
+
+type AuditPageParams struct {
+	FromAt     dbtime.Time
+	BeforeAt   int64
+	BeforeID   string
+	Action     string
+	Actor      string
+	ObjectKind string
+	ObjectID   string
+	Allowed    sql.NullBool
+	MaxRows    int32
+}
+
+// One page, newest first: the rows at from_at or later that sort before
+// (before_at, before_id), matching every filter that is set (an empty text or
+// NULL is not set). The two range bounds are always given, outside any OR, so
+// either engine can read the page as one range of an index on at.
+func (q *Queries) AuditPage(ctx context.Context, arg AuditPageParams) ([]AuditEvent, error) {
+	rows, err := q.db.QueryContext(ctx, auditPage,
+		arg.FromAt,
+		arg.BeforeAt,
+		arg.BeforeID,
+		arg.Action,
+		arg.Actor,
+		arg.ObjectKind,
+		arg.ObjectID,
+		arg.Allowed,
+		arg.MaxRows,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []AuditEvent
+	for rows.Next() {
+		var i AuditEvent
+		if err := rows.Scan(
+			&i.ID,
+			&i.At,
+			&i.Actor,
+			&i.Via,
+			&i.Action,
+			&i.ObjectKind,
+			&i.ObjectName,
+			&i.ObjectID,
+			&i.ObjectNamespace,
+			&i.ObjectOwner,
+			&i.Allowed,
+			&i.Detail,
+			&i.ExportState,
+			&i.ExportFailedAt,
+			&i.ExportFailure,
+			&i.ActorAppID,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
 
 const insertAudit = `-- name: InsertAudit :exec
 INSERT INTO audit_events (id, at, actor, via, action, object_kind, object_name, object_id, object_namespace, object_owner, allowed, detail)
@@ -50,7 +130,7 @@ func (q *Queries) InsertAudit(ctx context.Context, arg InsertAuditParams) error 
 }
 
 const listAudit = `-- name: ListAudit :many
-SELECT id, at, actor, via, action, object_kind, object_name, object_id, object_namespace, object_owner, allowed, detail FROM audit_events ORDER BY at DESC, id DESC LIMIT $1
+SELECT id, at, actor, via, action, object_kind, object_name, object_id, object_namespace, object_owner, allowed, detail, export_state, export_failed_at, export_failure, actor_app_id FROM audit_events ORDER BY at DESC, id DESC LIMIT $1
 `
 
 func (q *Queries) ListAudit(ctx context.Context, limit int32) ([]AuditEvent, error) {
@@ -75,6 +155,10 @@ func (q *Queries) ListAudit(ctx context.Context, limit int32) ([]AuditEvent, err
 			&i.ObjectOwner,
 			&i.Allowed,
 			&i.Detail,
+			&i.ExportState,
+			&i.ExportFailedAt,
+			&i.ExportFailure,
+			&i.ActorAppID,
 		); err != nil {
 			return nil, err
 		}
@@ -87,4 +171,23 @@ func (q *Queries) ListAudit(ctx context.Context, limit int32) ([]AuditEvent, err
 		return nil, err
 	}
 	return items, nil
+}
+
+const setAuditActorApp = `-- name: SetAuditActorApp :exec
+UPDATE audit_events SET actor_app_id = COALESCE((SELECT apps.id FROM apps WHERE apps.object_name = $1), '')
+WHERE audit_events.id = $2
+`
+
+type SetAuditActorAppParams struct {
+	ObjectName string
+	ID         string
+}
+
+// A trusted agent's row records the ID of its app, found by the object name
+// the actor carries (model.Actor.App), so the row still names the agent once
+// the app is purged. A statement of its own, run only for such a row, so
+// InsertAudit still runs on a schema from before migration 00047.
+func (q *Queries) SetAuditActorApp(ctx context.Context, arg SetAuditActorAppParams) error {
+	_, err := q.db.ExecContext(ctx, setAuditActorApp, arg.ObjectName, arg.ID)
+	return err
 }
