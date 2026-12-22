@@ -62,7 +62,7 @@ export function mockApi(routes: Record<string, Handler | Handler[]>) {
     // Chat asks for the spending limit when a reply fails; a test that does
     // not mock it runs where limits are off.
     if (key === LIMIT && !(key in routes)) return json({ body: { enabled: false } })
-    // The sidebar asks whether talks are on; a test that does not mock the
+    // The new-chat screen asks whether talks are on; a test that does not mock the
     // list runs where they are off.
     if (key === TALKS && !(key in routes)) return json({ status: 404, body: { title: 'Talks are turned off on this platform.' } })
     // The Workflows page asks whether sharing is on; a test that does not

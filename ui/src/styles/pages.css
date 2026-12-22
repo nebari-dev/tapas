@@ -831,6 +831,9 @@ form[aria-label="Chat models"]{display:grid;gap:16px}
 .chat-suggestion .tone-amber{color:var(--tone-amber)}
 .chat-suggestion .tone-green{color:var(--tone-green)}
 .chat-suggestion .tone-navy{color:var(--tone-navy)}
+/* The new-chat screen's way into Talks, under the suggestions. */
+.chat-talks{display:flex;justify-content:center;align-items:baseline;gap:8px;margin:0;color:var(--text-2);font-size:var(--fs-sm);line-height:20px;text-align:center}
+.chat-talks svg{flex:none;align-self:center}
 /* The work behind a reply: one header ("Working…", then what was done) over its steps. Closed, it is one quiet line. */
 /* A reply keeps a gutter for the agent's ring, which sits beside the reply's current line; everything else is in the text column. */
 /* The gutter is padding of each part of the reply, not of the reply: the message's content clips what leaves it. */
@@ -1652,3 +1655,5 @@ body:has(.home){--bg-wash:var(--home-wash)}
 .talk-msg.facilitator{justify-self:center;background:none;border:1px solid var(--border)}
 .talk-steps ol{margin:8px 0;padding-left:20px}
 .talk-composer{display:grid;gap:8px}
+.talk-stack h2.card-h{font-size:var(--fs-md);line-height:24px}
+.talk-act{justify-content:flex-end}

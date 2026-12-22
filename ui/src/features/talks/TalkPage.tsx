@@ -1,6 +1,6 @@
 import { CircleCheck } from 'lucide-react'
 import { useState, type FormEvent } from 'react'
-import { useParams } from 'react-router'
+import { Link, useParams } from 'react-router'
 import type { Talk, TalkMessage } from '../../api'
 import { Button } from '../../components/Button'
 import { Card } from '../../components/Card'
@@ -23,9 +23,9 @@ function NextSteps({ talk, me }: { talk: Talk; me: string }) {
   const accepted = steps.acceptedBy ?? []
   const names = accepted.map((id) => (id === me ? 'You' : id === talk.starter.id ? talk.starter.displayName : talk.invitee.displayName))
   return (
-    <Card className="talk-steps">
+    <Card className="pad talk-steps">
       <section>
-        <h2>Next steps</h2>
+        <h2 className="card-h">Next steps</h2>
         <ol>
           {items.map((s, i) => (
             <li key={i}>
@@ -57,23 +57,32 @@ function NextSteps({ talk, me }: { talk: Talk; me: string }) {
 /** Write to the talk; the facilitator answers. */
 function Composer({ id }: { id: string }) {
   const [text, setText] = useState('')
+  // Set when Send is pressed with nothing written.
+  const [empty, setEmpty] = useState(false)
   const post = usePostTalkMessage(id)
   const submit = (e: FormEvent) => {
     e.preventDefault()
-    if (!text.trim()) return
+    if (!text.trim()) {
+      setEmpty(true)
+      return
+    }
+    setEmpty(false)
     post.mutate(text.trim(), { onSuccess: () => setText('') })
   }
   return (
-    <form className="talk-composer" onSubmit={submit}>
+    <form className="talk-composer" onSubmit={submit} noValidate>
       <label htmlFor="talk-message" className="field-label">
         Your message
       </label>
       <textarea id="talk-message" className="input" rows={3} maxLength={8000} value={text} onChange={(e) => setText(e.target.value)} />
+      {empty && !text.trim() && <p className="err-text">Write your message first.</p>}
       {post.isError && <p className="err-text">{problemText(post.error)}</p>}
       {post.data?.note && <p className="muted">{post.data.note}</p>}
-      <Button type="submit" variant="primary" disabled={!text.trim() || post.isPending}>
-        {post.isPending ? 'Sending' : 'Send'}
-      </Button>
+      <div className="row talk-act">
+        <Button type="submit" variant="primary" disabled={post.isPending}>
+          {post.isPending ? 'Sending' : 'Send'}
+        </Button>
+      </div>
     </form>
   )
 }
@@ -83,7 +92,12 @@ export function TalkPage() {
   const { id = '' } = useParams()
   const q = useTalk(id)
   const me = useMe().data?.id ?? ''
-  if (q.isError) return <Card className="empty">{problemText(q.error)}</Card>
+  if (q.isError)
+    return (
+      <Card className="empty">
+        {problemText(q.error)} <Link to="/talks">See your talks</Link>
+      </Card>
+    )
   if (!q.data) return <div className="muted">Loading</div>
   const { talk } = q.data
   const messages = q.data.messages ?? []

@@ -12,23 +12,29 @@ import { useStartTalk, useTalks } from './queries'
 function StartTalk() {
   const [who, setWho] = useState<{ id: string; label: string } | null>(null)
   const [topic, setTopic] = useState('')
+  // Set when Start talk is pressed before both fields are filled in.
+  const [missing, setMissing] = useState(false)
   const start = useStartTalk()
   const navigate = useNavigate()
   const submit = (e: FormEvent) => {
     e.preventDefault()
-    if (!who || !topic.trim()) return
+    if (!who || !topic.trim()) {
+      setMissing(true)
+      return
+    }
+    setMissing(false)
     start.mutate({ invitee: who.id, topic: topic.trim() }, { onSuccess: (t) => void navigate(`/talks/${t.id}`) })
   }
   return (
-    <Card className="talk-start">
-      <h2>Start a talk</h2>
-      <form onSubmit={submit}>
+    <Card className="pad talk-start">
+      <h2 className="card-h">Start a talk</h2>
+      <form onSubmit={submit} noValidate>
         {who ? (
           <div className="field">
             <span className="label">Talk with</span>
             <span className="talk-who">
               {who.label}
-              <Button variant="ghost" size="sm" icon={X} aria-label={`Pick someone other than ${who.label}`} onClick={() => setWho(null)} />
+              <Button variant="ghost" icon={X} aria-label={`Pick someone other than ${who.label}`} onClick={() => setWho(null)} />
             </span>
           </div>
         ) : (
@@ -42,10 +48,13 @@ function StartTalk() {
           <label htmlFor="talk-topic">What about</label>
           <input id="talk-topic" className="input" value={topic} maxLength={200} onChange={(e) => setTopic(e.target.value)} />
         </div>
-        {start.isError && <p className="err">{problemText(start.error)}</p>}
-        <Button type="submit" variant="primary" disabled={!who || !topic.trim() || start.isPending}>
-          Start talk
-        </Button>
+        {missing && (!who || !topic.trim()) && <p className="err-text">Pick the person to talk with and say what the talk is about.</p>}
+        {start.isError && <p className="err-text">{problemText(start.error)}</p>}
+        <div className="row talk-act">
+          <Button type="submit" variant="primary" disabled={start.isPending}>
+            {start.isPending ? 'Starting' : 'Start talk'}
+          </Button>
+        </div>
       </form>
     </Card>
   )
@@ -61,7 +70,11 @@ export function Talks() {
       <p className="sub">Work through a disagreement with one other person. A facilitator keeps the talk on the points that matter and ends it with next steps you both accept.</p>
       <div className="section talk-stack">
         <StartTalk />
-        {q.isError && <Card className="empty">{problemText(q.error)}</Card>}
+        {q.isError && (
+          <Card className="empty">
+            {problemText(q.error)} <Link to="/chat">Back to the chat</Link>
+          </Card>
+        )}
         {q.isSuccess && q.data.length > 0 && (
           <ul className="talk-list" aria-label="Your talks">
             {q.data.map((t) => {

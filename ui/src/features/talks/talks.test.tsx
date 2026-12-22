@@ -18,17 +18,31 @@ function talk(over: object = {}) {
 const msg = (seq: number, author: string, role: string, text: string) => ({ seq, author, role, text, createdAt: at })
 
 describe('Talks', () => {
-  it('is in the sidebar only where talks are on', async () => {
-    mockApi({ 'GET /api/me': { body: me }, 'GET /api/talks': { body: { items: [] } } })
-    renderApp('/apps')
-    expect(await screen.findByRole('link', { name: 'Talks' })).toBeTruthy()
+  // The new-chat screen needs the chat on and the person's lists; empty ones will do.
+  const chatScreen = {
+    'GET /api/me': { body: me },
+    'GET /api/chat/status': { body: { enabled: true, template: 'chat' } },
+    'GET /api/ai/agent': { body: { mode: 'platform' } },
+    'GET /api/workspaces': { body: { items: [] } },
+    'GET /api/connectors': { body: { items: [] } },
+    'GET /api/jobs': { body: { items: [] } },
+    'GET /api/files': { body: { path: '', entries: [] } },
+  }
+
+  it('is reached from the new-chat screen where talks are on, never from the sidebar', async () => {
+    mockApi({ ...chatScreen, 'GET /api/talks': { body: { items: [] } } })
+    renderApp('/chat')
+    const link = await screen.findByRole('link', { name: /Talk it through with someone/ })
+    expect(link.getAttribute('href')).toBe('/talks')
+    expect(within(document.getElementById('side-nav')!).queryByRole('link', { name: /Talk/ })).toBeNull()
   })
 
-  it('is not in the sidebar while talks are off', async () => {
-    const api = mockApi({ 'GET /api/me': { body: me }, 'GET /api/talks': { status: 404, body: { title: 'Talks are turned off on this platform.' } } })
-    renderApp('/apps')
+  it('is not offered on the new-chat screen while talks are off', async () => {
+    const api = mockApi({ ...chatScreen, 'GET /api/talks': { status: 404, body: { title: 'Talks are turned off on this platform.' } } })
+    renderApp('/chat')
+    await screen.findByRole('heading', { level: 1, name: 'How can I help?' })
     await waitFor(() => expect(api.count('GET', '/api/talks')).toBe(1))
-    expect(screen.queryByRole('link', { name: 'Talks' })).toBeNull()
+    expect(screen.queryByRole('link', { name: /Talk it through/ })).toBeNull()
   })
 
   it('starts a talk with a person picked from the directory', async () => {
@@ -46,6 +60,14 @@ describe('Talks', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Start talk' }))
     await waitFor(() => expect(location()).toBe('/talks/t1'))
     expect(api.calls.find((c) => c.method === 'POST')?.body).toEqual({ invitee: bob.id, topic: 'Release date' })
+  })
+
+  it('says what is missing when a talk is started too early, and sends nothing', async () => {
+    const api = mockApi({ 'GET /api/me': { body: me }, 'GET /api/talks': { body: { items: [] } } })
+    renderApp('/talks')
+    await userEvent.click(await screen.findByRole('button', { name: 'Start talk' }))
+    expect(await screen.findByText('Pick the person to talk with and say what the talk is about.')).toBeTruthy()
+    expect(api.calls.some((c) => c.method === 'POST')).toBe(false)
   })
 
   it('lists the talks you are in, with the other person', async () => {
@@ -75,6 +97,14 @@ describe('Talks', () => {
     const answer = await screen.findByText('Alice, you want Friday. Bob, is that right?')
     expect(answer.closest('article')?.textContent).toContain('Facilitator (AI)')
     expect(api.calls.find((c) => c.method === 'POST')?.body).toEqual({ text: 'I want Friday.' })
+  })
+
+  it('says to write something when Send is pressed on an empty message, and sends nothing', async () => {
+    const api = mockApi({ 'GET /api/me': { body: me }, 'GET /api/talks/t1': { body: { talk: talk(), messages: [] } } })
+    renderApp('/talks/t1')
+    await userEvent.click(await screen.findByRole('button', { name: 'Send' }))
+    expect(await screen.findByText('Write your message first.')).toBeTruthy()
+    expect(api.calls.some((c) => c.method === 'POST')).toBe(false)
   })
 
   it('shows the proposed next steps and accepts them', async () => {

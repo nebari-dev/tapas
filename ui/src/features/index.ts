@@ -17,8 +17,6 @@ export interface NavEntry {
   icon: LucideIcon
   /** A hook: how many things wait there, shown as a count beside the label. */
   useCount?: () => number
-  /** A hook: whether the entry shows at all (the feature may be off on the server); shown when absent. */
-  useShown?: () => boolean
 }
 
 /** One line of the Apps page's "Needs your attention", whichever feature it comes from. */

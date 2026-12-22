@@ -23,6 +23,7 @@ import { BrandLogo } from '../../components/BrandLogo'
 import { useHomeFolder, useMe, useMyConnectors, useWorkspaces } from '../../lib/queries'
 import { useAgentStatus } from '../ai/ai'
 import { useJobs } from '../jobs/queries'
+import { TalksEntry } from '../talks/TalksEntry'
 import { useConnectorsOff } from './connectors'
 import { ChatHeader } from './ChatHeader'
 import type { ChatControls, Outgoing } from './ChatSession'
@@ -357,6 +358,7 @@ export function ChatHome() {
               {!id && <Suggestions />}
             </>
           )}
+          {!id && <TalksEntry />}
         </div>
       </div>
     </PromptInputProvider>

@@ -5,7 +5,7 @@ sidebar:
   order: 11
 ---
 
-A talk is a conversation between you and one other person, with a facilitator. Use it to work through a disagreement: the facilitator keeps the talk on the points that matter, checks that each of you is understood, and ends with next steps you both accept. Talks show in the sidebar only where an admin turned them on.
+A talk is a conversation between you and one other person, with a facilitator. Use it to work through a disagreement: the facilitator keeps the talk on the points that matter, checks that each of you is understood, and ends with next steps you both accept. Where an admin turned talks on, the new-chat screen has a "Talk it through with someone" link under its suggestions; it opens your talks and the form to start one.
 
 ## Start a talk
 

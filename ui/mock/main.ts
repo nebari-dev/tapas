@@ -2124,6 +2124,35 @@ window.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
   if (key === 'GET /api/jobs/weekly-report/runs/run-2/log') {
     return new Response(papermillDone, { headers: { 'Content-Type': 'text/plain', 'X-Log-Source': 'saved' } })
   }
+  // Talks are on unless ?talks=off: one open with next steps proposed, one agreed.
+  if (url.pathname === '/api/talks' || url.pathname.startsWith('/api/talks/')) {
+    if (params.get('talks') === 'off') return reply(404, { title: 'Talks are turned off on this platform.', reason: 'TalksOff' })
+    const alice = { id: me.id, displayName: me.displayName }
+    const bobParty = { id: 'bob-bbbbbbbb', displayName: 'Bob' }
+    const open = {
+      id: 't1', topic: 'Release date for the reports app', starter: alice, invitee: bobParty, createdAt: hoursAgo(3), updatedAt: hoursAgo(1),
+      steps: { rev: 1, items: [{ what: 'Ship the reports app to the pilot group', owner: bobParty, due: '2027-01-08' }, { what: 'Write the release note', owner: alice, due: '2027-01-06' }], acceptedBy: ['bob-bbbbbbbb'] },
+    }
+    const agreed = { id: 't2', topic: 'Who owns the nightly job', starter: bobParty, invitee: alice, createdAt: hoursAgo(50), updatedAt: hoursAgo(48), agreedAt: hoursAgo(48), steps: { rev: 1, items: [{ what: 'Move the nightly job to the data team', owner: bobParty, due: '2026-12-20' }], acceptedBy: [me.id, 'bob-bbbbbbbb'] } }
+    const msg = (seq: number, author: string, role: string, text: string) => ({ seq, author, role, text, createdAt: hoursAgo(3 - seq / 2) })
+    if (key === 'GET /api/talks') return reply(200, { items: [open, agreed] })
+    if (key === 'POST /api/talks') return reply(201, { ...open, ...(await req.json()), steps: { rev: 0, items: [], acceptedBy: [] } })
+    if (key === 'GET /api/talks/t1')
+      return reply(200, {
+        talk: open,
+        messages: [
+          msg(1, me.id, 'starter', 'I would like the reports app out before the holidays, so the pilot group can use it in January.'),
+          msg(2, 'bob-bbbbbbbb', 'invitee', 'I am fine with that if the release note is ready first. Last time people did not know what changed.'),
+          msg(3, '', 'facilitator', 'You both want the pilot group to start in January. Alice, could you write the release note by 6 January, and Bob ship by 8 January?'),
+        ],
+      })
+    if (key === 'GET /api/talks/t2') return reply(200, { talk: agreed, messages: [msg(1, 'bob-bbbbbbbb', 'starter', 'The nightly job fails and nobody knows whose it is.')] })
+    if (key === 'POST /api/talks/t1/messages') return reply(201, { message: msg(4, me.id, 'starter', (await req.json()).text) })
+    if (key === 'POST /api/talks/t1/accept') return reply(200, { ...open, steps: { ...open.steps, acceptedBy: ['bob-bbbbbbbb', me.id] }, agreedAt: new Date().toISOString() })
+    return reply(404, { title: 'There is no such talk, or you are not one of its two people.', reason: 'TalkNotFound' })
+  }
+  // People to invite: Bob, whatever is typed.
+  if (key === 'GET /api/directory') return reply(200, { people: [{ id: 'bob-bbbbbbbb', displayName: 'Bob', email: 'bob@example.com' }], groups: [] })
   if (key === 'POST /api/schedule/preview') {
     const b = await req.json()
     if (!/^\S+( \S+){4}$/.test(b.cron.trim())) {
