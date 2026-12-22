@@ -10,7 +10,7 @@ Home is a chat with pi, the same coding agent as the pi coding agent app, with t
 - The first message opens the conversation at its own address (`/chat/<id>`), so reloading the page or going back keeps it.
 - The reply streams in: pi's text, and under **Working…** each tool call it makes as a row you can open to see what it sent and what came back. All of its reasoning is one **Thought** row; open it to read. Pi is asked to say nothing between steps and to answer with the result in a few sentences. When a reply made or changed an app, the app is last, under the answer, as a card with its status and an **Open** button; an app that is not running has **View app** instead, which goes to its page.
 - A call to a connector names the service and the action, with the service's logo, and says whether it reads or writes.
-- A change pi asks to make through Tapas or a connector waits for you: the chat shows the same card as **Approvals**, and you approve or decline it there. When you decide on the card, the chat tells pi what you decided, and pi goes on. A decision made on the Approvals page or in another tab shows on the card too, but pi isn't told: send a message to go on. If pi stops waiting before you decide (you stop its reply, for example), the request is withdrawn and can't be approved; ask pi again.
+- A change pi asks to make through Tapas or a connector waits for you: the chat shows the same card as **Activity**, and you approve or decline it there. When you decide on the card, the chat tells pi what you decided, and pi goes on. A decision made on the Activity page or in another tab shows on the card too, but pi isn't told: send a message to go on. If pi stops waiting before you decide (you stop its reply, for example), the request is withdrawn and can't be approved; ask pi again.
 - A call the platform's policy blocked says so, with the policy's reason, apart from calls that failed. Asking again gets the same answer: change the request, or ask an admin about the policy.
 - While a reply streams the box is locked, and its button stops pi. Stop ends the reply where it is.
 - **New chat** in the header goes back to an empty Home. The header also shows the open conversation's title, the start of its first message.
@@ -52,7 +52,7 @@ When the model that answers takes images, it sees a message's PNG, JPEG, GIF and
 - The box says which images the model will not see, and why: the model takes text only, an image is larger than 5 MiB, or the message has more than 4. Those go by path only, like any other file.
 - The model gets a conversation's images again with each message. When a conversation has no room for more, sending says so: start a new chat for them.
 - A sent message shows its images as small pictures, also after a reload. Each opens in a new tab.
-- A model that takes text only, or your own model from **Settings > Your agent**, gets images by path. Pi can still describe what is in a file with its tools.
+- A model that takes text only, or your own model from **Settings > Model**, gets images by path. Pi can still describe what is in a file with its tools.
 
 ### Documents
 
@@ -66,7 +66,7 @@ When you upload a PDF, Word (DOCX) or Excel (XLSX) file, your chat app reads its
 
 Pi reads a file the way it reads any file in your home folder, and it runs its tool calls without asking. A file can hold instructions pi may follow, so add only files you trust, as you would put in your home folder. A change through Tapas or a connector still waits for your approval.
 
-Everything Home used to show is on the **Apps** page: what needs your attention, the running count, storage notices, your apps and **Try a sample**. The Apps item in the sidebar counts what needs you. Jobs are on the **Workflows** page.
+Everything Home used to show is on the **Apps** page: what needs your attention, the running count, storage notices and your apps on **Yours**, and the samples to start from on **Discover**. A search looks in both. The Apps item in the sidebar counts what needs you. Jobs are on the **Workflows** page.
 
 ## Your chat app
 
@@ -90,7 +90,7 @@ A reply can also end with no answer: the model ran out of room for its answer, e
 
 ## When Home is not a chat
 
-- Pi needs a model. With none from your admin and no key of your own, Home says so and links to **Settings > Your agent**, where you can store an OpenAI-compatible address, model and key.
+- Pi needs a model. With none from your admin and no key of your own, Home says so and links to **Settings > Model**, where you can store an OpenAI-compatible address, model and key.
 - When your admin turned chat off, or you may not use the chat template, Home is the Apps page.
 
 ## From the API

@@ -32,7 +32,7 @@ func OriginOf(b exposure.Backend, allowOneHost bool) Origin {
 // viewer holding any admin role opens only their own apps. Nobody
 // opens a preview of a pull
 // request, which runs code the owner has not necessarily read (a stranger's,
-// for a fork). On one host without allowOneHost only the owner opens: shares
+// for a fork), nor an app with editors, whose code they wrote. On one host without allowOneHost only the owner opens: shares
 // made before the apps moved there do not.
 func OpenOn(p Principal, roles []Role, obj Object, o Origin) (d Decision, refusal reasons.MessageCode) {
 	d = Decide(p, roles, ActOpenApp, obj)
@@ -44,6 +44,10 @@ func OpenOn(p Principal, roles []Role, obj Object, o Origin) (d Decision, refusa
 		return d, reasons.MsgAdminOpenNeedsAppsHost
 	case obj.App.ParentID != "":
 		return d, reasons.MsgPreviewNeedsAppsHost
+	case len(obj.App.Editors) > 0:
+		// Its page runs editors' code with whoever opens it, the
+		// owner included.
+		return d, reasons.MsgEditedNeedsAppsHost
 	case d.Via != "owner" && o.OneHost && !o.AllowOneHost:
 		return d, reasons.MsgSharedNeedsAppsHost
 	}

@@ -376,7 +376,7 @@ func Connectors(ctx context.Context, c config.ConnectorsCfg, db *store.Store, se
 }
 
 // AISettings is the AI settings in force (the config's, with what a
-// platform admin set in Settings > AI in their place), or nil when AI is
+// platform admin set in Admin > Models in their place), or nil when AI is
 // off: then no factory ever runs and nothing connects to a model. The
 // config's key comes only from the environment (JAVO_AI_API_KEY, a Secret in
 // the chart); seal is the gateway's sessions key, which seals the admin's.
@@ -422,7 +422,7 @@ func AIService(ctx context.Context, c config.AICfg, live *aisettings.Live, db *s
 		if oerr != nil || !over {
 			return nil, err
 		}
-		slog.Error("the AI settings saved in Settings > AI do not build a provider; AI calls fail until they are fixed", "err", err)
+		slog.Error("the AI settings saved in Admin > Models do not build a provider; AI calls fail until they are fixed", "err", err)
 	}
 	// Secrets in log lines are hidden before anything is sent (gitleaks rules).
 	scan, err := secretScanner()
@@ -474,7 +474,7 @@ func AgentModel(ctx context.Context, c config.AICfg, live *aisettings.Live, mem 
 		return nil
 	}
 	if live.AgentModel(ctx) == "" {
-		slog.Info("the coding agents' model endpoint has no model now", "why", "it needs provider openai (any OpenAI-compatible server) and ai.agent.enabled, in the config or in Settings > AI")
+		slog.Info("the coding agents' model endpoint has no model now", "why", "it needs provider openai (any OpenAI-compatible server) and ai.agent.enabled, in the config or in Admin > Models")
 	}
 	p := &agentproxy.Proxy{
 		Upstream: live.Upstream, MaxRequestBytes: c.Agent.MaxRequestBytes,

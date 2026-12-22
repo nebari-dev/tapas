@@ -924,6 +924,16 @@ type SourceCfg struct {
 	GitConfig string `json:"gitConfig,omitempty"`
 	// Previews configures one preview app per open pull request.
 	Previews PreviewsCfg `json:"previews"`
+	// Editing lets owners share apps for editing ("can edit"); off by
+	// default.
+	Editing EditingCfg `json:"collaboration"`
+}
+
+// EditingCfg configures editors on apps (source.collaboration).
+// While Enabled is false nobody can add an editor; ones added before
+// keep their role until the owner takes them away.
+type EditingCfg struct {
+	Enabled bool `json:"enabled"`
 }
 
 // Defaults and limits of source.previews.
@@ -1702,6 +1712,17 @@ func (p Platform) Validate() error {
 // empty AppsHost with no AppsDomain means apps share the UI host.
 func (u URLs) AppsOnOtherHost() bool {
 	return u.AppsDomain != "" || u.AppsHost != "" && u.AppsHost != u.UIHost
+}
+
+// UIInAppsDomain is true when the web UI's host is the apps' domain or a host
+// inside it. An app could then be given the web UI's own host, so the web UI
+// frames no app there (Home's app block) and no app names it as a framer.
+func (u URLs) UIInAppsDomain() bool {
+	if u.UIHost == "" || u.AppsDomain == "" {
+		return false
+	}
+	ui, apps := strings.ToLower(u.UIHost), strings.ToLower(u.AppsDomain)
+	return ui == apps || strings.HasSuffix(ui, "."+apps)
 }
 
 // SecureCookies is true when the gateway's cookies are Secure: always with

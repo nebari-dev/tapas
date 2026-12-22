@@ -261,6 +261,16 @@ func TestApprovalRequestWithoutASessionIsNoSession(t *testing.T) {
 	}
 }
 
+// Without a browser session there is no person reading a page:
+// PageRequest builds nothing.
+func TestPageRequestWithoutASessionIsNoSession(t *testing.T) {
+	t.Parallel()
+	req, err := authn.PageRequest(context.Background(), "frames")
+	if !errors.Is(err, authn.ErrNoSession) || req != (agenttoken.Request{}) {
+		t.Fatalf("got %+v, %v; want ErrNoSession and nothing built", req, err)
+	}
+}
+
 // fixtureGroupsMaxAge is api.tokens.groupsMaxAge in the agent request
 // fixture.
 const fixtureGroupsMaxAge = 30 * 24 * time.Hour

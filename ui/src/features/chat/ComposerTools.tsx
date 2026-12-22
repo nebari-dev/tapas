@@ -203,7 +203,7 @@ export function MemoryChip() {
           <DropdownMenuItem onClick={remember}>Remember something</DropdownMenuItem>
         </DropdownMenuGroup>
         <DropdownMenuSeparator />
-        <DropdownMenuItem render={<Link to="/settings/agent" />}>Manage memories</DropdownMenuItem>
+        <DropdownMenuItem render={<Link to="/knowledge/memories" />}>Manage memories</DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>
   )
@@ -268,7 +268,7 @@ export function ModelChip() {
           </DropdownMenuItem>
         </DropdownMenuGroup>
         <DropdownMenuSeparator />
-        <DropdownMenuItem render={<Link to="/settings/agent" />}>Change the model in Settings</DropdownMenuItem>
+        <DropdownMenuItem render={<Link to="/settings/model" />}>Change the model in Settings</DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>
   )

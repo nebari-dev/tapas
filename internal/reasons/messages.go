@@ -71,6 +71,7 @@ const (
 	MsgFolderNotFound        MessageCode = "FolderNotFound"
 	MsgFolderListFailed      MessageCode = "FolderListFailed"
 	MsgFileNotFound          MessageCode = "FileNotFound"
+	MsgHomeLayoutInvalid     MessageCode = "HomeLayoutInvalid"
 	// Saving a file from the editor (PUT /api/files/raw).
 	MsgFileChanged        MessageCode = "FileChanged"
 	MsgFileExists         MessageCode = "FileExists"
@@ -122,6 +123,39 @@ const (
 	MsgShareTooOpen               MessageCode = "ShareTooOpen"       // arg: highest allowed level in plain words
 	MsgShareTargetUnknown         MessageCode = "ShareTargetUnknown" // arg: the name that matched nobody
 	MsgShareNeedsAppsHost         MessageCode = "ShareNeedsAppsHost"
+	MsgEditorsOnly                MessageCode = "EditorsOnly"
+	MsgEditorsOwnerOnly           MessageCode = "EditorsOwnerOnly"
+	MsgPublishNeedsOwner          MessageCode = "PublishNeedsOwner"
+	MsgEditingOff                 MessageCode = "EditingOff"
+	MsgEditingNeedsTapasCode      MessageCode = "EditingNeedsTapasCode"
+	MsgEditingOutsideRepo         MessageCode = "EditingOutsideRepo"
+	MsgEditingTemplate            MessageCode = "EditingTemplate"
+	MsgEditingAPIAccess           MessageCode = "EditingAPIAccess"
+	MsgEditingModelAccess         MessageCode = "EditingModelAccess"
+	MsgEditorIsOwner              MessageCode = "EditorIsOwner"
+	MsgEditorsAddOwner            MessageCode = "EditorsAddOwner"
+	MsgEditorsTooMany             MessageCode = "EditorsTooMany" // arg: the most allowed
+	MsgEditorsPublishRisk         MessageCode = "EditorsPublishRisk"
+	MsgEditorsNoHome              MessageCode = "EditorsNoHome"
+	MsgEditingNebi                MessageCode = "EditingNebi"
+	MsgEditingOwnOrigin           MessageCode = "EditingOwnOrigin"
+	MsgEditedNeedsAppsHost        MessageCode = "EditedNeedsAppsHost"
+	MsgEditingNeedsFolder         MessageCode = "EditingNeedsFolder"
+	MsgEditingOutsideCode         MessageCode = "EditingOutsideCode"
+	MsgAlreadyEditable            MessageCode = "AlreadyEditable"
+	MsgEditingTooLarge            MessageCode = "EditingTooLarge"
+	MsgEditingEmpty               MessageCode = "EditingEmpty"
+	MsgEditingNoHomeAccess        MessageCode = "EditingNoHomeAccess"
+	MsgEditingHomeStarting        MessageCode = "EditingHomeStarting"
+	MsgDraftNotFound              MessageCode = "DraftNotFound"
+	MsgDraftMoved                 MessageCode = "DraftMoved"
+	MsgDraftConflicts             MessageCode = "DraftConflicts" // args: whose draft, the files
+	MsgNothingToPublish           MessageCode = "NothingToPublish"
+	MsgVersionNotFound            MessageCode = "VersionNotFound"
+	MsgRestoreNeedsOwner          MessageCode = "RestoreNeedsOwner"
+	MsgActionPublish              MessageCode = "ActionPublish" // args: whose draft, its title
+	MsgDraftAuthorLeft            MessageCode = "DraftAuthorLeft"
+	MsgOwnerQueueFull             MessageCode = "OwnerQueueFull"
 	MsgShareExposesCode           MessageCode = "ShareExposesCode" // what sharing an app that runs any code hands its viewers
 	MsgShareExposesApp            MessageCode = "ShareExposesApp"  // ... an app that runs its own code
 	MsgShareExposesSite           MessageCode = "ShareExposesSite" // ... a static site
@@ -370,7 +404,7 @@ const (
 	MsgAISettingsModel        MessageCode = "AISettingsModel"
 	MsgAISettingsKey          MessageCode = "AISettingsKey"
 	MsgAISettingsKeyOrRemove  MessageCode = "AISettingsKeyOrRemove"
-	// ai.identity person: Settings > AI changes the model only.
+	// ai.identity person: Admin > Models changes the model only.
 	MsgAISettingsModelOnly MessageCode = "AISettingsModelOnly"
 	// Letting a coding agent act without asking (model.App.TrustedUntil).
 	// What a locked coding agent can open besides its project.
@@ -456,6 +490,15 @@ const (
 	MsgCalendarNotConnected MessageCode = "CalendarNotConnected" // arg: the connector's name
 	MsgCalendarDenied       MessageCode = "CalendarDenied"       // arg: the connector's name
 	MsgCalendarFailed       MessageCode = "CalendarFailed"
+
+	// Knowledge's Frames, read for the person in their browser.
+	MsgFramesPageSessionOnly MessageCode = "FramesPageSessionOnly"
+	MsgFramesPageOff         MessageCode = "FramesPageOff"
+	MsgFramesPageSignIn      MessageCode = "FramesPageSignIn"
+	MsgFramesPageDenied      MessageCode = "FramesPageDenied"
+	MsgFramesPageFailed      MessageCode = "FramesPageFailed"
+	MsgFrameName             MessageCode = "FrameName"
+	MsgFrameNotFound         MessageCode = "FrameNotFound" // arg: the Frame's name
 	// Why the broker refused a job's connector call, kept as the run's
 	// refusal (job_run_refusals). Each takes the tool first.
 	MsgJobCallNotListed              MessageCode = "JobCallNotListed"
@@ -626,6 +669,7 @@ var messages = map[MessageCode]string{
 	MsgFolderNotFound:            "That folder does not exist",
 	MsgFolderListFailed:          "Your home folder could not be listed",
 	MsgFileNotFound:              "That file does not exist",
+	MsgHomeLayoutInvalid:         "This layout cannot be saved: two pages or two blocks share a name, a block reaches past the last column, or a block's settings are too long.",
 	MsgFileChanged:               "This file changed since you opened it. Reload it to see the new version, then make your edit again.",
 	MsgFileExists:                "A file or folder of that name is already here. Pick another name.",
 	MsgFileNotText:               "Only text files can be edited here.",
@@ -679,6 +723,39 @@ var messages = map[MessageCode]string{
 	MsgShareTargetUnknown:         "Nobody is called %q. Check the spelling.",
 	MsgTicketExpired:              "That link expired. Open the app again.",
 	MsgShareNeedsAppsHost:         "Sharing needs apps served on a separate host from this page, so a shared app cannot act as you here. Ask an admin to set one up.",
+	MsgEditorsOnly:                "Only the app's owner and the people who can edit it can change it.",
+	MsgEditorsOwnerOnly:           "Only the owner can change who can edit an app.",
+	MsgPublishNeedsOwner:          "The owner publishes changes to this app. Your request to publish waits for them.",
+	MsgEditingOff:                 "Editing apps together is not turned on for this platform.",
+	MsgEditingNeedsTapasCode:      "To share this app for editing, its files must first move into Tapas, where everyone's changes are kept as drafts and versions.",
+	MsgEditingOutsideRepo:         "This app runs from a Git repository outside Tapas, so changes to it are made there, not in Tapas. Only an app made from files in your home folder can be edited together here.",
+	MsgEditingTemplate:            "Apps of this kind cannot be shared for editing: whoever opens them could run anything as you.",
+	MsgEditingAPIAccess:           "An app others can edit cannot use the Tapas API as you: their changes would act as you. Set API access to None first.",
+	MsgEditingModelAccess:         "An app others can edit cannot use AI models as you: their changes would spend as you. Turn model access off first.",
+	MsgEditorIsOwner:              "You own this app; you already can edit it.",
+	MsgEditorsAddOwner:            "Only the owner lets people edit the app or lets editors publish.",
+	MsgEditorsTooMany:             "At most %d people can edit one app.",
+	MsgEditorsPublishRisk:         "A published change runs as this app, with its secrets. Letting editors publish lets their changes reach those secrets without you looking at them first.",
+	MsgEditorsNoHome:              "While others can edit an app, it runs without your home folder and shared folders: their changes never see your files.",
+	MsgEditingNebi:                "Apps of this kind sign in to Nebi as you, which other people's changes would use, so they cannot be shared for editing.",
+	MsgEditingOwnOrigin:           "Editing together needs every app served at an address of its own (subdomains): elsewhere a change could act as whoever opens the app. Ask an admin to set one up.",
+	MsgEditedNeedsAppsHost:        "Other people can edit this app, so it opens only where every app has an address of its own: here it could act as you. Ask an admin to serve apps on subdomains.",
+	MsgEditingNeedsFolder:         "Keep the app's files in a folder of their own in your home first: that folder is what Tapas keeps.",
+	MsgEditingOutsideCode:         "This app runs from code kept elsewhere, so it cannot be shared for editing here.",
+	MsgAlreadyEditable:            "Tapas already keeps this app's files.",
+	MsgEditingTooLarge:            "The app's folder is too large for Tapas to keep: at most 10 MB a file, 100 MB and 5000 files in all. Move data out of it first.",
+	MsgEditingEmpty:               "The app's folder holds no files to keep.",
+	MsgEditingNoHomeAccess:        "Your home folder cannot be read right now. Try again in a moment.",
+	MsgEditingHomeStarting:        "Your home folder is still opening, so the app's files could not be copied yet. Nothing changed. Try again in a minute.",
+	MsgDraftNotFound:              "No such draft of this app.",
+	MsgDraftMoved:                 "The draft has changed since you looked at it. Look at it again, then publish.",
+	MsgDraftConflicts:             "%s and the live app both changed %s since the draft began, so publishing it would undo one of the two. Ask the draft's author to bring it up to date first: their chat will ask them which to keep.",
+	MsgNothingToPublish:           "This draft has nothing the live app does not have already.",
+	MsgVersionNotFound:            "No such version of this app.",
+	MsgRestoreNeedsOwner:          "Only the owner, or editors the owner lets publish, can bring back an earlier version.",
+	MsgActionPublish:              "Publish %s: %s",
+	MsgDraftAuthorLeft:            "This draft's author no longer edits the app, so it cannot be published.",
+	MsgOwnerQueueFull:             "The owner has too many requests waiting. Ask them to look at their approvals.",
 	MsgAccessPrivate:              "no one but you",
 	MsgAccessRestricted:           "chosen people and groups",
 	MsgAccessSignedIn:             "everyone who signs in",
@@ -788,7 +865,7 @@ var messages = map[MessageCode]string{
 	MsgHomeNotFound:        "There is no such home folder.",
 	MsgSnapshotNotFound:    "That backup is not in the bucket. Pick a date from the list.",
 	MsgHomeRestoreRunning:  "A restore of this home folder is under way. Wait until it ends, then restore again.",
-	MsgNoBackupJob:         "There is no backup job yet. Set up backups on Settings, Data first.",
+	MsgNoBackupJob:         "There is no backup job yet. Set up backups on Admin, Backups first.",
 	MsgBackupRunUnknown:    "There is no backup of that date in the bucket. Pick a date from the list.",
 	MsgRestoreOwnerGone:    "Its owner %s has no account here. They must sign in once before their apps can come back.",
 	MsgRestoreTemplateGone: "Its template %s does not exist here. Add the template first.",
@@ -968,6 +1045,13 @@ var messages = map[MessageCode]string{
 	MsgCalendarNotConnected:         "Connect %s to see your meetings here.",
 	MsgCalendarDenied:               "The platform's policy does not let Home read %s.",
 	MsgCalendarFailed:               "Google Calendar could not be read just now. Try again in a few minutes.",
+	MsgFramesPageSessionOnly:        "Frames are read here for your browser only. An agent reads them through Tapas's MCP endpoint.",
+	MsgFramesPageOff:                "Frames is not set up on this platform.",
+	MsgFramesPageSignIn:             "Sign out of Tapas and sign in again to read your organization's Frames.",
+	MsgFramesPageDenied:             "The platform's policy does not let Knowledge read Frames.",
+	MsgFramesPageFailed:             "Frames could not be read just now. Try again in a few minutes.",
+	MsgFrameName:                    "A Frame's name is lowercase letters, digits and dashes, at most 100 characters.",
+	MsgFrameNotFound:                "There is no Frame named %s that you can read.",
 
 	MsgJobCallNotListed:               "The call to %s was not made: it is not on the list of calls approved for this job.",
 	MsgJobCallGrantJobChanged:         "The call to %s was not made: what the job runs or its schedule changed after its calls were approved. Approve a new plan for the job to make its calls again.",

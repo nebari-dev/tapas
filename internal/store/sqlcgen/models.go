@@ -95,6 +95,14 @@ type App struct {
 	TrustedUntil       dbtime.NullTime
 }
 
+type AppDraft struct {
+	AppID  string
+	Ref    string
+	Author string
+	Number int64
+	Gone   bool
+}
+
 type AppEnvironment struct {
 	AppID    string
 	Manifest string
@@ -125,6 +133,25 @@ type AppPreview struct {
 	Sync       string
 }
 
+type AppRepoObject struct {
+	AppID string
+	Hash  string
+	Type  int32
+	Data  []byte
+}
+
+type AppRepoRef struct {
+	AppID string
+	Name  string
+	Hash  string
+}
+
+type AppRepoToken struct {
+	AppID      string
+	TokenHash  string
+	Generation int64
+}
+
 type AppSecret struct {
 	AppID    string
 	Env      string
@@ -143,6 +170,19 @@ type AppThumbnail struct {
 	Data        []byte
 	Digest      string
 	SetAt       dbtime.Time
+}
+
+type AppVersion struct {
+	ID           string
+	AppID        string
+	CommitHash   string
+	Kind         string
+	ByPerson     string
+	Author       string
+	Draft        string
+	Title        string
+	RestoredFrom string
+	CreatedAt    dbtime.Time
 }
 
 type AuditEvent struct {
@@ -251,6 +291,13 @@ type Home struct {
 	Status    string
 	Version   int64
 	CreatedAt dbtime.Time
+}
+
+type HomeLayout struct {
+	Owner     string
+	Layout    string
+	Rev       int64
+	UpdatedAt dbtime.Time
 }
 
 type IDCounter struct {
@@ -420,6 +467,7 @@ type Plan struct {
 	Error     string
 	CreatedAt dbtime.Time
 	DecidedAt dbtime.NullTime
+	Withdrawn bool
 }
 
 type Secret struct {

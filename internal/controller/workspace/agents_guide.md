@@ -21,12 +21,19 @@ wrong and `errors` names the field.
 - Create, change, start, restart and delete the owner's apps and jobs, and
   run, pause and resume jobs, as long as the app or job holds no secret, API
   token or Nebi token.
+- Save drafts of apps the person can edit (see "Change an app the person
+  can edit"); never publish them.
 - Not allowed (answers 403): reading or storing secrets, giving an app or job
   a secret or API access, sharing an app, anything on an app or job that
   already holds a secret (even a restart), and creating coding-agent apps.
   Ask the person to do it in the browser. For a start, stop, restart, delete
   or resize you may not do, propose it for them to approve:
   `javo-api POST /api/plans '{"source":"mcp:agent","proposal":{"action":"restart","target":"NAME"}}'`.
+- When your tools include Tapas's MCP tool `propose_plan` (pi's do), propose
+  every plan with it instead of `javo-api POST /api/plans`: it takes the same
+  `action`, `target` and `params`, and answers with the plan and its
+  `approveUrl`. In the chat, the person then approves the plan on a card under
+  your message, so do not send them the link there.
 - When the owner lets this agent act without asking (a switch on this app's
   page, for at most 24 hours), the limits above are lifted: make the change
   directly, such as giving an app a secret or restarting one that holds
@@ -231,8 +238,6 @@ environment, pulling an image). When `phase` is `Failed` or a step stays
 Fix it with the calls above, restart, and check again. To fix an app the
 person names, find it in `GET /api/workspaces` and do the same.
 
-## Give a new app its card picture
-
 When an app you created is `Running` and its view has a `thumbnail` field
 with no `url`, draw the picture for its card. With no `thumbnail` field,
 pictures are off: skip this. Leave a picture that is there (`thumbnail.url`)
@@ -275,6 +280,64 @@ style, so every card looks like part of one set. It is not a screenshot.
 Do not hold up the person for this: give them the app's link first, and
 do not report a picture that failed as a problem with the app. Only they can
 remove a picture, on the app's page in the browser.
+
+## Change an app the person can edit
+
+An app someone lets the person edit, or one of their own whose code Tapas
+keeps, is changed in a draft, never in place. `javo-draft` does every step:
+it runs git through your helper, which adds your token (never put a token
+in a URL or a file), and checks what Tapas says of the draft. You never see
+the app's settings, secrets or files outside its code.
+
+1. Find the app, and the drafts the person has of it:
+
+   ```sh
+   javo-draft list                       # OWNER/NAME "Title", whose; your drafts, by name and title
+   ```
+
+2. Open a draft: a new one takes a short name of your choosing (letters,
+   digits, `.`, `_`, `-`) and starts from the live app; the name of one
+   the list shows brings back that draft as last saved. Both make the
+   folder `NAME` where you are (or reuse the one there) and put you on the
+   draft. Change the files in it; run and check the code where you can.
+
+   ```sh
+   javo-draft open OWNER/NAME <draft> && cd NAME
+   ```
+
+3. Save it, saying in plain words what the change does for the person (the
+   draft's title). It saves every change in the folder, so keep only the
+   app's code there. It prints the draft's preview link: give the person
+   that link. Save again to update the draft and its preview.
+
+   ```sh
+   javo-draft save "<what it does>"
+   javo-draft status                     # the preview link, once there, and any clash with the live app
+   ```
+
+   The preview runs the draft as the person, with none of the owner's
+   secrets or files. The live app changes only when the draft is
+   published, which only a person does in Tapas (the owner, or an editor
+   the owner lets publish), never you. `javo-draft remove` removes it.
+4. When the person asks to bring a draft up to date, or `javo-draft status`
+   says both it and the live app changed a file, open the draft (step 2)
+   and run:
+
+   ```sh
+   javo-draft update
+   ```
+
+   It exits 3 when the draft and the live app changed the same lines in
+   different ways, and marks both versions in each such file. Never pick
+   one yourself: tell the person in plain words what the live app does
+   there now and what the draft does, without any Git words, and ask which
+   to keep (or how to combine them). Then keep that one, or make the file
+   say what they chose and remove the marks, and save:
+
+   ```sh
+   javo-draft keep live <file>           # or: javo-draft keep draft <file>
+   javo-draft save
+   ```
 
 ## Stop when idle, and share
 
@@ -321,8 +384,10 @@ javo-api /api/secret-names           # the owner's secrets: name and note only, 
 javo-api POST /api/plans '{"source":"mcp:agent","proposal":{"action":"attach-secret","target":"NAME","params":{"secret":"STRIPE_KEY","env":"STRIPE_API_KEY"}}}'
 ```
 
-The answer's `approveURL` is where the owner approves it: print it and ask
-them to open it. Nothing changes until they approve; then the app restarts
+The answer's `approveURL` (`approveUrl` from `propose_plan`) is where the
+owner approves it: print it and ask them to open it, unless you proposed with
+`propose_plan` in the chat, where they approve it on a card. Nothing changes
+until they approve; then the app restarts
 with the variable set. `env` defaults to the secret's name. If the secret
 they need is not listed, ask them to add it in Settings > Secrets in the
 browser, then propose it. To take a secret off an app, propose
@@ -439,8 +504,14 @@ until they approve the plan.
    javo-api POST /api/plans "$(node -e 'process.stdout.write(JSON.stringify({source:"mcp:agent",proposal:{action:"job-connectors",target:process.argv[1],params:{job:require("fs").readFileSync(process.argv[2],"utf8")}}}))' nightly-review-checklist job.json)"
    ```
 
-   The answer's `approveURL` is where the owner approves it: print it and ask
-   them to open it. Nothing is written until they do. The approval page shows
+   With `propose_plan`, send the same three fields as its arguments:
+   `action` `job-connectors`, `target` the job's short name, and `params.job`
+   the file's text as a string.
+
+   The answer's `approveURL` (`approveUrl` from `propose_plan`) is where the
+   owner approves it: print it and ask them to open it, unless you proposed
+   with `propose_plan` in the chat, where they approve it on a card. Nothing is
+   written until they do. The approval page shows
    the schedule, the command, each call, each rule's title and description
    with allowed and refused cases, and that the job runs as them. A refused
    proposal answers 422 with what to fix, for example a tool that is not

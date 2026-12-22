@@ -30,7 +30,7 @@ export function ChatSetup() {
         className="home-chat-setup"
         title="Your chat app was not created"
         actions={
-          <Button size="sm" onClick={() => void app.ensure({ create: true })}>
+          <Button onClick={() => void app.ensure({ create: true })}>
             Try again
           </Button>
         }
@@ -46,7 +46,7 @@ export function ChatSetup() {
         className="home-chat-setup"
         title="Your chat app is ready"
         actions={
-          <Link className="btn sm" to="/chat">
+          <Link className="btn" to="/chat">
             Start a chat
           </Link>
         }
@@ -60,7 +60,7 @@ export function ChatSetup() {
       className="home-chat-setup"
       title="Set up your chat"
       actions={
-        <Button size="sm" variant="primary" onClick={() => void app.ensure({ create: true })}>
+        <Button variant="primary" onClick={() => void app.ensure({ create: true })}>
           Create chat app
         </Button>
       }

@@ -1,0 +1,39 @@
+<!doctype html>
+<!-- Stands in for a running app in the mock (?embed=1), so an app block on Home has something to frame. -->
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Sample app</title>
+    <style>
+      body { margin: 0; padding: 20px; font: 14px/1.5 system-ui, sans-serif; color: #1b1f2a; background: #fff; }
+      @media (prefers-color-scheme: dark) { body { color: #e6e8ee; background: #14161c; } .bar { background: #4569e5; } }
+      h1 { margin: 0 0 4px; font-size: 18px; }
+      p { margin: 0 0 16px; opacity: .7; }
+      .chart { display: flex; align-items: flex-end; gap: 8px; height: 140px; }
+      .bar { flex: 1; border-radius: 4px 4px 0 0; background: #022791; transition: height .4s; }
+      button { margin-top: 16px; padding: 6px 12px; border-radius: 6px; border: 1px solid currentColor; background: none; color: inherit; cursor: pointer; }
+    </style>
+  </head>
+  <body>
+    <h1 id="name">Sample app</h1>
+    <p>A stand-in for a running app. It is live: the button works.</p>
+    <div class="chart" id="chart"></div>
+    <button type="button" id="again">Shuffle</button>
+    <script>
+      const name = new URLSearchParams(location.search).get('app')
+      if (name) document.getElementById('name').textContent = name
+      const chart = document.getElementById('chart')
+      const draw = () => {
+        chart.replaceChildren(...Array.from({ length: 12 }, () => {
+          const bar = document.createElement('div')
+          bar.className = 'bar'
+          bar.style.height = 20 + Math.random() * 80 + '%'
+          return bar
+        }))
+      }
+      document.getElementById('again').addEventListener('click', draw)
+      draw()
+    </script>
+  </body>
+</html>

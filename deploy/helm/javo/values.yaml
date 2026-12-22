@@ -105,7 +105,7 @@ backupTarget:
   password:
     existingSecret: ""
   # Which backups of each home folder and shared folder are kept. When
-  # backups run is the schedule of the backup job (Settings, Data sets it
+  # backups run is the schedule of the backup job (Admin, Backups sets it
   # up; change it on the Jobs page).
   homes:
     keepDaily: 7
@@ -427,6 +427,10 @@ source:
       # hourly request limit); the chart does not mount it. Use a token with
       # public-repo read access only. Empty means anonymous.
       tokenFile: ""
+  # Editing together: owners share apps as "can edit", and editors change
+  # them in drafts Tapas keeps. Off until enabled.
+  collaboration:
+    enabled: false
 
 # What Tapas tells about itself.
 telemetry:
@@ -732,7 +736,7 @@ config:
   # rules-based diagnosis, plans and MCP work either way. The key comes from
   # the Secret named in ai.apiKeySecret below, never from these values.
   # With AI on, platform admins may set provider, baseURL, model and the key
-  # in Settings > AI instead; what they save there is used in place of these
+  # in Admin > Models instead; what they save there is used in place of these
   # and of ai.apiKeySecret at once, without a restart, and with nothing saved
   # these apply. The key from ai.apiKeySecret is sent only to the provider
   # and baseURL set here.
@@ -757,7 +761,7 @@ config:
     # prompts are never logged. dailyTokensPerUser does not apply to it: cap
     # the spend at the provider (such as a credit limit on the OpenRouter key). Needs provider openai (any OpenAI-compatible server, such as
     # OpenRouter: baseURL https://openrouter.ai/api/v1). Off while AI is off;
-    # then each person may set their own key in Settings > Your agent.
+    # then each person may set their own key in Settings > Model.
     agent:
       enabled: true
       # The model agents get; empty means ai.model.
@@ -817,7 +821,7 @@ config:
   # proposing plans. It never acts as an admin and cannot approve plans or
   # make tokens. A web page, file or package that tricks the agent could
   # then act as the owner, so set false to refuse it everywhere; a platform
-  # admin can also switch it off in Settings > AI, which ends it where
+  # admin can also switch it off in Admin > Agents, which ends it where
   # it is on.
   agents:
     allowTrusted: true
@@ -942,7 +946,7 @@ config:
   #     enabled: true
 
 # The Secret holding the model API key (used only with config.ai.enabled). A
-# key a platform admin saves in Settings > AI is used in its place.
+# key a platform admin saves in Admin > Models is used in its place.
 ai:
   apiKeySecret:
     name: ""

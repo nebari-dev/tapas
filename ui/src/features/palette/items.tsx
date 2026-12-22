@@ -7,13 +7,16 @@ import { PART_ICONS } from '../../components/Section'
 import { PaletteAction, PalettePanel, usePalette, type PaletteItem, type PaletteSection } from './Palette'
 import { Pill } from '../../components/Pill'
 import { StopConfirm } from '../apps/StopButton'
-import { popularFirst } from '../templates/SampleGallery'
+import { popularFirst } from '../templates/SampleCard'
 import { groupTemplates } from '../templates/TemplateGroups'
 import { features } from '..'
 import { useFeaturePalette } from './featurePalette'
 import { useServerInfo, useShared, useStartStop, useTemplateCategories, useTemplates, useWorkspaces } from '../../lib/queries'
 import { appLink, openLink, pillStatus } from '../apps/status'
 import { setTheme, useTheme, type Theme } from '../../lib/theme'
+import { useIsAdmin } from '../settings/admin/queries'
+import { useKnowledgePlaces } from '../knowledge/sections'
+import { useAdminPlaces, useSettingsPlaces, type Place } from '../settings/sections'
 
 /** A line icon in the palette's icon column. */
 const glyph = (Icon: LucideIcon) => <Icon size={16} />
@@ -153,8 +156,13 @@ export function usePaletteSections(): PaletteSection[] {
   const apiDocs = useServerInfo().data?.apiDocs ?? false
   const theme = useTheme()
   const feature = useFeaturePalette()
+  const knowledge = useKnowledgePlaces()
+  const settings = useSettingsPlaces().places
+  const adminTabs = useAdminPlaces()
+  const admin = useIsAdmin()
 
   const page = (id: string, label: string, icon: LucideIcon, to: string): PaletteItem => ({ id: `go:${id}`, label, icon: glyph(icon), run: () => go(to) })
+  const place = (base: string, where: string, p: Place): PaletteItem => ({ ...page(`${base}:${p.slug}`, p.label, PART_ICONS[p.icon], `/${base}/${p.slug}`), detail: where, keywords: p.keywords })
   const goTo: PaletteItem[] = [
     page('home', 'Home', PART_ICONS.home, '/'),
     page('apps', 'Apps', PART_ICONS.apps, '/apps'),
@@ -163,7 +171,10 @@ export function usePaletteSections(): PaletteSection[] {
     // Pages with no sidebar item are listed by hand, or nothing would lead to them.
     page('terminal', 'Terminal', SquareTerminal, '/terminal'),
     page('settings', 'Settings', PART_ICONS.settings, '/settings'),
-    { ...page('memories', 'Memories', PART_ICONS.memories, '/settings/agent'), keywords: ['remember', 'memory', 'agent', 'model', 'key'] },
+    // Each tab of Knowledge, each entry of Settings, and for a platform admin each tab of Admin, by its own name.
+    ...knowledge.map((p) => place('knowledge', 'Knowledge', p)),
+    ...settings.map((p) => place('settings', 'Settings', p)),
+    ...(admin ? [page('admin', 'Admin', PART_ICONS.settings, '/admin'), ...adminTabs.map((p) => place('admin', 'Admin', p))] : []),
   ]
   if (apiDocs)
     goTo.push({
@@ -178,7 +189,7 @@ export function usePaletteSections(): PaletteSection[] {
   const actions: PaletteItem[] = [
     { id: 'do:new-app', label: 'New app', keywords: ['create'], icon: glyph(Plus), run: () => go('/apps/new') },
     ...feature.actions,
-    { id: 'do:new-token', label: 'New API token', keywords: ['create', 'key'], icon: glyph(PART_ICONS.tokens), run: () => go('/settings/api?token=new') },
+    { id: 'do:new-token', label: 'New API token', keywords: ['create', 'key'], icon: glyph(PART_ICONS.tokens), run: () => go('/settings/tokens?token=new') },
     { id: 'do:new-secret', label: 'New secret', keywords: ['create', 'password', 'environment', 'variable'], icon: glyph(PART_ICONS.secrets), run: () => go('/settings/secrets?secret=new') },
     ...THEMES.map((t) => ({
       id: `theme:${t.value}`,

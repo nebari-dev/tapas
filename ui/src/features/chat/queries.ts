@@ -18,6 +18,11 @@ export function useChatStatus() {
   })
 }
 
+/** Where a plain "New app" leads: a new chat where chat is on, and the form otherwise. */
+export function useNewAppPath(): string {
+  return useChatStatus().data?.enabled === true ? '/chat' : '/apps/new'
+}
+
 /** Whether the person's chat app is on its way up, whoever started it: Home, the composer or a message. */
 export function isChatAppStarting(s: ChatStatus | undefined): boolean {
   return s?.app?.phase === 'Starting' || s?.app?.phase === 'Pending'
@@ -149,14 +154,20 @@ export function useChatApp() {
     }
   }, [state.phase, watched, name, qc])
 
-  /** Makes the app ready. create false (a reloaded conversation) does not create one: with none, there is no such conversation. */
+  /**
+   * Makes the app ready. create false (a reloaded conversation) does not
+   * create one: with none, there is no such conversation. maxAge is how old
+   * the cached status may be: a message that follows a status just read does
+   * not wait on another read. After a refusal it is 0 (the default), since
+   * the cache said Running then too.
+   */
   const ensure = useCallback(
-    async ({ create }: { create: boolean }) => {
+    async ({ create, maxAge = 0 }: { create: boolean; maxAge?: number }) => {
       setState({ phase: 'checking' })
       // Not followed until the start answers: the app's cached state may still say Running.
       setName('')
       try {
-        const r = await prepareChatApp(qc, { create })
+        const r = await prepareChatApp(qc, { create, maxAge })
         if (r.result === 'off') setState({ phase: 'failed', message: 'Chat is not available to you.' })
         else if (r.result === 'none') setState({ phase: 'failed', message: 'There is no such conversation.' })
         else if (r.result === 'ready') setState({ phase: 'ready' })

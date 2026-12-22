@@ -229,7 +229,7 @@ function Connectors({ job, grant }: { job: JobDetailData; grant: JobConnectorsVi
           Approved by {grant.approvedBy === me?.id ? 'you' : grant.approvedBy} on {whenUtc(grant.approvedAt)}. Runs make these calls as the job's owner.
         </span>
         <span className="grow" />
-        <Button size="sm" icon={Unplug} onClick={() => setAsking(true)}>
+        <Button icon={Unplug} onClick={() => setAsking(true)}>
           Remove connector access
         </Button>
       </div>
@@ -321,7 +321,7 @@ export function JobDetail() {
       <nav className="crumbs" aria-label="Breadcrumbs">
         <Link to="/jobs">Workflows</Link> / {job.displayName}
       </nav>
-      <div className="dhead">
+      <div className="dhead job-head">
         <KindLogo kind={engineKind(job.engine)} big />
         <div className="grow">
           <div className="row">
@@ -373,10 +373,10 @@ export function JobDetail() {
             title={job.resumeNotice}
             actions={
               <>
-                <Button size="sm" variant="primary" disabled={setPaused.isPending} onClick={resume}>
+                <Button variant="primary" disabled={setPaused.isPending} onClick={resume}>
                   Resume anyway
                 </Button>
-                <Button size="sm" onClick={() => setConfirmResume(false)}>
+                <Button onClick={() => setConfirmResume(false)}>
                   Cancel
                 </Button>
               </>
@@ -404,7 +404,6 @@ export function JobDetail() {
                 {SIZE_FIXES.has(job.problem.reason) && (
                   <div className="row wrap fail-actions">
                     <Button
-                      size="sm"
                       onClick={() => {
                         setPickedSize(choiceOf(job))
                         setRevealSize((n) => n + 1)
@@ -417,7 +416,6 @@ export function JobDetail() {
                 {fromLastRun && (
                   <div className="row wrap fail-actions">
                     <Button
-                      size="sm"
                       icon={RotateCcw}
                       disabled={run.isPending || inputsLost}
                       onClick={() => run.start(name, { parameters: last?.parameters })}
@@ -426,7 +424,7 @@ export function JobDetail() {
                     </Button>
                     {inputsLost && <span className="muted">This run did not keep its inputs.</span>}
                     {output && (
-                      <a className="btn sm" href={openFileUrl(output)} target="_blank" rel="noopener">
+                      <a className="btn" href={openFileUrl(output)} target="_blank" rel="noopener">
                         {notebookHtml ? 'Open executed notebook' : 'Open output'}
                       </a>
                     )}

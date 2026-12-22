@@ -5,28 +5,40 @@
 .side{position:sticky;top:0;z-index:6;height:100vh;padding:16px 12px;border-right:1px solid var(--border);background:color-mix(in srgb,var(--chrome) 75%,transparent);display:flex;flex-direction:column;gap:2px}
 /* The product's mark and name, on the sign-in page. */
 .brand{display:flex;align-items:center;gap:10px;padding:6px 10px 18px}
-.brand-mark{width:30px;height:30px;flex:none;display:block}
+.brand-mark{height:30px;width:auto;flex:none;display:block}
 /* The animated Hub mark draws past its box: its canvas is the design's 200-unit square around a 136-unit ring, centered on the box. */
 .hub-mark{position:relative;display:block;flex:none}
 .hub-mark canvas{position:absolute;top:50%;left:50%;width:calc(100% * 200 / 136);aspect-ratio:1;transform:translate(-50%,-50%);display:block;pointer-events:none}
+/* The waveform ring: two wavy rings, one inside the other, placed in a 60 by 66 box as the design places them, and sized by
+   the mark's class. Home draws it round today; in the chat it is the agent's mark. Its color follows the theme. The current
+   that runs round it while the agent works is a second copy of the rings, in dashes; motion.css moves it. */
+.wave-mark{position:relative;display:block;flex:none;aspect-ratio:60/66}
+.wave-ring{position:absolute;display:block}
+.wave-ring svg{display:block;width:100%;height:100%;overflow:visible}
+.wave-ring path{stroke:var(--accent-text)}
+.wave-outer{left:3.331%;top:3.786%;width:90.315%;height:92.405%}
+.wave-inner{left:11.302%;top:9.468%;width:77.943%;height:79.063%}
+.wave-mark[data-state="idle"]{opacity:.6}
+.wave-current{position:absolute;inset:0;display:none}
 .brand-logo{height:30px;width:auto;max-width:140px;object-fit:contain;flex:none;display:block}
 .brand-logo-dark{display:none}
-/* The light and dark copies of the ring mark or an install's logo: only the current theme's is shown. */
+/* The light and dark copies of the mark or an install's logo: only the current theme's is shown. */
 @media (prefers-color-scheme:dark){:root:not([data-theme="light"]) .brand-logo-light{display:none}:root:not([data-theme="light"]) .brand-logo-dark{display:block}}
 :root[data-theme="dark"] .brand-logo-light{display:none}
 :root[data-theme="dark"] .brand-logo-dark{display:block}
 .brand-name{font-weight:600;font-size:var(--fs-md)}
-/* The header: the ring and the product's short name, or the install's logo, then the collapse toggle. */
+/* The mark sits over the nav's icons, so neither moves when the sidebar folds to the rail.
+   The header: the mark and the product's short name, or the install's logo, then the collapse toggle. */
 .side-head{display:flex;align-items:center;gap:10px;padding:4px 0;margin-bottom:12px}
-.side-brand{display:flex;align-items:center;gap:8px;flex:1;min-width:0;overflow:hidden;border-radius:var(--radius-md);color:inherit;text-decoration:none}
+.side-brand{display:flex;align-items:center;gap:8px;padding-left:8px;flex:1;min-width:0;overflow:hidden;border-radius:var(--radius-md);color:inherit;text-decoration:none}
 .side-brand:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
-.side-brand-mark{width:32px;height:32px;flex:none}
+.side-brand-mark{width:24px;height:20px;object-fit:contain;flex:none}
 .side-brand-logo{height:28px;width:auto;max-width:160px;object-fit:contain;object-position:left center;flex:none}
 .side-brand-name{font-size:var(--fs-sm);font-weight:500;color:var(--text);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 /* The person at the foot: avatar, name and detail, and a "more" mark; the account menu opens upward. */
 .side-foot{margin-top:auto;padding-top:8px;flex:none}
 .side-foot .user-menu{width:100%}
-.side-account{display:flex;align-items:center;gap:10px;width:100%;min-width:0;height:38px;padding:0;border:none;border-radius:var(--radius-lg);background:none;color:inherit;font:inherit;text-align:left;cursor:pointer}
+.side-account{display:flex;align-items:center;gap:10px;width:100%;min-width:0;height:38px;padding:0 0 0 4px;border:none;border-radius:var(--radius-lg);background:none;color:inherit;font:inherit;text-align:left;cursor:pointer}
 .side-account:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 .side-avatar{width:32px;height:32px;flex:none;border-radius:50%}
 .side-who{display:flex;flex-direction:column;flex:1;min-width:0}
@@ -84,19 +96,21 @@
 @media (hover:none){.side-chat .side-chat-delete{opacity:1}.side-chat a{padding-right:30px}}
 .nav.nav-foot a{width:36px;height:36px;padding:8px;border-radius:var(--radius-lg)}
 .nav-sec{font-size:var(--fs-2xs);font-family:var(--font-meta);font-weight:400;text-transform:uppercase;letter-spacing:.06em;color:var(--text-3);padding:16px 12px 6px}
-/* The icon rail: 36px items in a 64px column, the avatar above the toggle. Wide screens only: on phones the sidebar is a drawer, always labeled. */
+/* The icon rail: 36px items in a 64px column. The mark stays where it was; pointing at it, or moving focus to it, turns it into the button that opens the sidebar. Wide screens only: on phones the sidebar is a drawer, always labeled. */
 @media (min-width:761px){
 .app.collapsed{grid-template-columns:64px minmax(0,1fr)}
-.app.collapsed .side{padding:20px 14px;align-items:center;gap:6px}
+.app.collapsed .side{padding:16px 13px 16px 14px;align-items:center}
 .app.collapsed :is(.side-who,.side-more,.side-brand-name,.nav .lbl,.side-keys){display:none}
-.app.collapsed .side-head{flex-direction:column;gap:6px;padding:0;margin-bottom:0}
-.app.collapsed .side-account{justify-content:center;width:32px}
-.app.collapsed .side-brand{flex:none}
+.app.collapsed .side-head{position:relative;justify-content:center;width:36px;height:36px;padding:0}
+.app.collapsed .side-account{justify-content:center;width:32px;padding:0}
+.app.collapsed .side-brand{flex:none;max-width:36px;padding:0;transition:opacity var(--duration-fast) var(--ease-standard)}
 .app.collapsed .side-foot .menu{width:auto;min-width:220px}
-.app.collapsed .collapse-btn{margin:0;width:36px;height:36px}
-.app.collapsed .nav{align-items:center;gap:6px}
+.app.collapsed .collapse-btn{position:absolute;inset:0;margin:0;width:36px;height:36px;opacity:0}
+.app.collapsed .side-head:hover .collapse-btn,.app.collapsed .collapse-btn:focus-visible{opacity:1}
+.app.collapsed .side-head:hover .side-brand,.app.collapsed .side-head:has(.collapse-btn:focus-visible) .side-brand{opacity:0}
+.app.collapsed .nav{align-items:center}
 .app.collapsed .nav :is(a,.side-item){justify-content:center;width:36px;height:36px;padding:0}
-.app.collapsed .side-divider{width:24px;margin:0}
+.app.collapsed .side-divider{width:24px;margin-inline:auto}
 .app.collapsed .side-chats{display:none}
 .app.collapsed .side-foot{padding-top:0}
 }
@@ -158,8 +172,6 @@
 
 /* Segmented */
 .seg{display:inline-flex;align-items:center;padding:3px;gap:2px;border-radius:var(--radius-lg);background:var(--surface-2);border:1px solid var(--border)}
-.seg.icons{height:var(--btn-h)}
-.seg.icons button{padding:0 10px;align-self:stretch;display:grid;place-items:center}
 .seg button{border:none;background:transparent;padding:6px 14px;border-radius:var(--radius-md);color:var(--text-2);font-weight:500;white-space:nowrap}
 .switch{display:inline-flex;align-items:center;gap:10px;height:34px;padding:0 4px;border:none;background:transparent;color:var(--text-2);font-weight:500;font-size:var(--fs-sm);white-space:nowrap;cursor:pointer;border-radius:var(--radius-md)}
 .switch:hover{color:var(--text)}
@@ -422,12 +434,14 @@ button.tree-twist:hover{background:var(--hover);color:var(--text)}
 .es-spark{fill:var(--accent)}
 .es-title{margin:0 0 2px;font-size:var(--fs-md);font-weight:600}
 .es-body{margin:0;color:var(--text-2);font-size:var(--fs-sm)}
+.es-actions{display:flex;flex-wrap:wrap;gap:10px}
 @media (max-width:760px){.empty-state{grid-template-columns:minmax(0,1fr);justify-items:center;text-align:center}}
 
 /* Command palette. Spacing is on the 8px grid (4px only between keys of one shortcut). */
-.pal-overlay{position:fixed;inset:0;z-index:40;background:var(--scrim)}
+/* Over a dialog (50), since the palette opens from Settings too; under tooltips (60). */
+.pal-overlay{position:fixed;inset:0;z-index:55;background:var(--scrim)}
 /* The sheet's edge is a 1px ring (box-shadow) so the input's visually hidden label is not measured as text against a border. */
-.pal{position:fixed;z-index:41;top:12vh;left:50%;transform:translateX(-50%);width:min(640px,calc(100vw - 32px));display:flex;flex-direction:column;background:var(--surface);border-radius:var(--radius-xl);box-shadow:0 0 0 1px var(--border),var(--shadow-lg);overflow:hidden}
+.pal{position:fixed;z-index:56;top:12vh;left:50%;transform:translateX(-50%);width:min(640px,calc(100vw - 32px));display:flex;flex-direction:column;background:var(--surface);border-radius:var(--radius-xl);box-shadow:0 0 0 1px var(--border),var(--shadow-lg);overflow:hidden}
 .pal:focus{outline:none}
 .pal [cmdk-root]{display:flex;flex-direction:column;min-height:0}
 .pal-search{display:flex;align-items:center;gap:8px;height:56px;padding:0 16px;border-bottom:1px solid var(--border)}
@@ -590,19 +604,36 @@ button.tree-twist:hover{background:var(--hover);color:var(--text)}
 .side-account:hover .side-avatar{box-shadow:0 0 0 4px var(--hover)}
 .nav-count{flex:none;margin-left:auto;min-width:16px;height:16px;padding:0 4px;border-radius:var(--radius-full);display:inline-flex;align-items:center;justify-content:center;background:var(--ink);color:var(--on-ink);font-size:var(--fs-3xs);font-weight:600;line-height:1;font-variant-numeric:tabular-nums}
 @media (min-width:761px){.app.collapsed .nav a{position:relative}.app.collapsed .nav-count{position:absolute;top:-3px;left:22px}}
-/* Approvals: one card per request, a question with its consequences as chips. */
+/* Approvals: one card per request (Approval card in the kit): its logo and question, a box with what happens and what is sent, chips, and the buttons at the right. */
 .rq-stack{display:grid;gap:16px;max-width:1016px}
-.rq{display:grid;grid-template-columns:184px minmax(0,1fr);overflow:hidden}
-.who{padding:22px;border-right:1px solid var(--border);background:var(--surface-2);display:grid;align-content:start;gap:10px}
-.who b{font-weight:600;display:block;font-size:var(--fs-sm)}
-.who>span:not(.agent){font-size:var(--fs-xs);color:var(--text-2);display:block}
-.agent{width:40px;height:40px;border-radius:var(--radius-lg);display:grid;place-items:center;flex:none;background:var(--surface);border:1px solid var(--border);color:var(--text-2)}
-.agent .logo{width:100%;height:100%;border:0;background:none;border-radius:inherit}
-.what{padding:22px 24px;display:grid;gap:14px;align-content:start;min-width:0}
-.what-top{display:flex;gap:16px;align-items:flex-start;justify-content:space-between}
-.rq h2,.bnr h2{text-wrap:balance;overflow-wrap:anywhere}
-.rq h2 code,.bnr h2 code{font-size:.8em;padding:0 5px;border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--surface-2);vertical-align:.08em}
-.say{margin:0;max-width:62ch}
+.rq{display:grid;gap:16px;padding:16px;max-width:640px;min-width:0}
+.rq-head{display:flex;gap:12px;align-items:center;min-width:0}
+.rq-head>div{flex:1;min-width:0;display:grid;gap:2px}
+.rq-head h2,.rq>h2,.bnr h2{font-family:var(--font-sans);font-size:var(--fs-sm);line-height:20px;font-weight:600;color:var(--text);text-wrap:balance;overflow-wrap:anywhere}
+.rq-head h2 code,.rq>h2 code,.bnr h2 code{font-size:.9em;padding:0 5px;border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--surface-2);vertical-align:.04em}
+.rq-asked{margin:0;font-size:var(--fs-2xs);line-height:18px;color:var(--text-3)}
+.rq-asked b{font-weight:500;color:var(--text-2)}
+.agent{width:24px;height:24px;border-radius:var(--radius-sm);display:grid;place-items:center;flex:none;background:var(--surface-2);color:var(--text-2)}
+.rq-pill{flex:none;display:inline-flex;align-items:center;gap:4px;min-height:24px;padding:2px 8px;border-radius:var(--radius-sm);background:var(--warn-soft);color:var(--text-body);font-size:var(--fs-2xs);font-weight:500;line-height:18px;white-space:nowrap}
+.rq-pill svg:first-child{color:var(--tone-amber)}
+.rq-sum{display:grid;gap:12px;padding:16px;border-radius:var(--radius-md);background:var(--subtle);min-width:0}
+.say{margin:0;max-width:62ch;font-size:var(--fs-xs);line-height:20px}
+/* What a connector call sends: short values two to a row with a rule between, long text and nested values across. */
+.rq-fields{margin:0;display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
+.rq-fields>div{display:grid;gap:4px;align-content:start;padding:4px 24px 4px 0;min-width:0}
+.rq-fields>div:nth-child(even):not(.wide){padding:4px 0 4px 24px;border-left:1px solid var(--border-subtle)}
+.rq-fields>.wide{grid-column:1/-1;padding-right:0}
+.rq-fields dt{font-size:var(--fs-2xs);line-height:18px;color:var(--text-2)}
+.rq-fields dd{margin:0;font-size:var(--fs-xs);line-height:20px;color:var(--text);overflow-wrap:anywhere;min-width:0}
+.rq-fields .lead dd{font-size:var(--fs-sm);font-weight:600}
+.rq-fields .wide dd{max-height:320px;overflow:auto}
+.rq-fields pre{margin:0;font-family:var(--font-mono);font-size:var(--fs-2xs);line-height:18px;white-space:pre-wrap;overflow-wrap:anywhere}
+.rq-text{font-size:var(--fs-xs);line-height:20px}
+.rq-text :is(h1,h2,h3,h4,h5,h6){font-family:var(--font-sans);font-size:var(--fs-sm);line-height:20px;font-weight:600;color:var(--text);margin:10px 0 4px}
+.rq-text>:first-child{margin-top:0}
+.rq-text>:last-child{margin-bottom:0}
+.rq-text [data-streamdown=link]{color:var(--accent-text)}
+.rq-picture{color:var(--text-2);font-style:italic}
 .devcheck{margin:0;display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;font-size:var(--fs-sm);font-weight:600}
 .devcode{flex:none;font-family:var(--font-mono);font-size:var(--fs-xl);font-weight:600;letter-spacing:.12em;padding:6px 14px;border:1px solid var(--border);border-radius:var(--radius-md);background:var(--surface-2);white-space:nowrap}
 .devfacts{list-style:none;margin:0;padding:0;display:grid;gap:4px;font-size:var(--fs-sm);color:var(--text-2);max-width:62ch;overflow-wrap:anywhere}
@@ -619,30 +650,29 @@ button.tree-twist:hover{background:var(--hover);color:var(--text)}
 .chip.ok{background:var(--ok-soft);color:var(--ok)}
 .chip.warn{background:var(--warn-soft);color:var(--warn)}
 .chip.err{background:var(--err-soft);color:var(--err)}
-.rq .bar,.bnr .bar{display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding-top:4px}
+.rq .bar,.bnr .bar{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
 .rq .bar .grow{flex:1}
 /* The main button of a change that cannot be undone is filled red, as is its confirmation. */
-.rq .btn.danger,.bnr .btn.danger,.confirm .btn.danger{background:var(--err);border-color:var(--err);color:var(--on-ink);box-shadow:0 1px 0 var(--key-edge)}
-.rq .btn.danger svg,.bnr .btn.danger svg,.confirm .btn.danger svg{color:var(--on-ink)}
+.rq .btn.danger,.bnr .btn.danger,.confirm .btn.danger,.inline-confirm .btn.danger{background:var(--err);border-color:var(--err);color:var(--on-ink);box-shadow:0 1px 0 var(--key-edge)}
+.rq .btn.danger svg,.bnr .btn.danger svg,.confirm .btn.danger svg,.inline-confirm .btn.danger svg{color:var(--on-ink)}
 .det-btn{display:inline-flex;gap:6px;align-items:center;font:inherit;font-size:var(--fs-xs);font-weight:500;color:var(--text-2);background:none;border:0;padding:8px 4px;cursor:pointer;border-radius:var(--radius-sm)}
 .det-btn:hover{color:var(--text)}
 .det-btn svg{transition:transform var(--duration-base) var(--ease-emphasized)}
 .det-btn[aria-expanded="true"] svg{transform:rotate(180deg)}
 .det{display:grid;gap:10px}
-.det dl{margin:0;display:grid;grid-template-columns:max-content minmax(0,1fr);gap:6px 18px;font-size:var(--fs-xs);background:var(--surface-2);border:1px solid var(--border);border-radius:var(--radius-lg);padding:12px 14px}
+.det dl{margin:0;display:grid;grid-template-columns:max-content minmax(0,1fr);gap:6px 18px;font-size:var(--fs-xs);background:var(--subtle);border-radius:var(--radius-md);padding:12px 16px}
+.det .diff{background:var(--subtle);border:0;border-radius:var(--radius-md);padding:12px 16px}
 .det dl>div{display:contents}
 .det dt{color:var(--text-2)}
 .det dd{margin:0;overflow-wrap:anywhere}
 .det code{white-space:normal;overflow-wrap:anywhere}
-/* A connector call's values, shown on the card itself as Details shows its rows. */
-.rq .values{margin:0 0 10px;display:grid;grid-template-columns:max-content minmax(0,1fr);gap:6px 18px;font-size:var(--fs-xs);background:var(--surface-2);border:1px solid var(--border);border-radius:var(--radius-lg);padding:12px 14px}
-.rq .values>div{display:contents}
-.rq .values dt{color:var(--text-2)}
-.rq .values dd{margin:0;overflow-wrap:anywhere}
-.rq .values code{white-space:pre-wrap;overflow-wrap:anywhere}
 /* A job and the connector calls it may make: on its approval card and, read-only, on the job's page. */
-.jc{display:grid;gap:14px;margin:0 0 10px}
-.jc .values{margin:0}
+.jc{display:grid;gap:14px}
+.jc .values{margin:0;display:grid;grid-template-columns:max-content minmax(0,1fr);gap:6px 18px;font-size:var(--fs-xs);background:var(--subtle);border-radius:var(--radius-md);padding:12px 16px}
+.jc .values>div{display:contents}
+.jc .values dt{color:var(--text-2)}
+.jc .values dd{margin:0;overflow-wrap:anywhere}
+.jc .values code{white-space:pre-wrap;overflow-wrap:anywhere}
 .jc-part{display:grid;gap:8px;min-width:0}
 .jc-part h3{margin:0;font-size:var(--fs-sm);font-weight:600}
 .jc-part p{margin:0;font-size:var(--fs-xs)}
@@ -668,41 +698,36 @@ button.tree-twist:hover{background:var(--hover);color:var(--text)}
 .rq-done{margin:0;display:flex;align-items:center;gap:10px;font-size:var(--fs-sm);color:var(--text-2)}
 .rq-done svg{flex:none;color:var(--ok)}
 .rq-done.bad svg{color:var(--err)}
-.rq.decided h2,.bnr.decided h2{font-size:var(--fs-md);color:var(--text-2)}
-.rq.decided .what{gap:10px}
-.rq-empty{display:grid;justify-items:center;padding:56px 0;text-align:center}
-.rq-empty .agent{width:48px;height:48px;margin-bottom:16px;border:0;background:var(--accent-soft);color:var(--accent-text)}
-.rq-empty h2{font-size:var(--fs-title);line-height:28px}
-.rq-empty p{margin:8px 0 0;color:var(--text-2);max-width:440px}
-.rq-empty .legend{margin-top:20px;justify-items:center}
-.rq-empty .legend p{margin:0}
-.rq-empty .chips{justify-content:center}
+/* Decided, the card shrinks to one line: what became of it, then the question. */
+.rq.decided{display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px;padding:10px 16px;border-color:var(--border-subtle)}
+.rq.decided .agent{width:20px;height:20px}
+.rq.decided .agent .mark,.rq.decided .agent svg{scale:.8}
+.rq.decided .rq-done{font-size:var(--fs-xs);line-height:20px;font-weight:500;color:var(--text);gap:6px}
+.rq.decided.declined .rq-done{color:var(--text-2)}
+.rq.decided .rq-done:not(.bad) svg{display:none}
+.rq.decided>h2{flex:1 1 200px;min-width:0;font-size:var(--fs-2xs);line-height:18px;font-weight:400;color:var(--text-3);text-wrap:wrap}
+.bnr.decided h2{color:var(--text-2)}
 .legend{margin-top:14px;display:grid;gap:10px;justify-items:start}
 .legend>p{font-size:var(--fs-xs)}
 /* One request, opened from its link. */
 /* A request on its app's page, with the actions inline. */
 .bnr-stack{display:grid;gap:12px;margin-bottom:22px}
-.bnr{padding:16px 18px;display:grid;grid-template-columns:40px minmax(0,1fr) auto;gap:14px;align-items:center;background:var(--accent-soft);border-color:transparent;box-shadow:none}
-.bnr h2{font-size:var(--fs-md)}
-.bnr .agent{background:var(--surface);border-color:transparent}
+.bnr{padding:16px;display:grid;grid-template-columns:24px minmax(0,1fr) auto;gap:12px;align-items:center}
 .bnr-text{display:grid;gap:8px;min-width:0}
-.bnr .bar{padding:0;flex-wrap:nowrap}
+.bnr .bar{flex-wrap:nowrap}
 /* The toast repeats what a decision did. */
 .toast{position:fixed;left:50%;bottom:24px;transform:translate(-50%,16px);opacity:0;pointer-events:none;background:var(--ink);color:var(--on-ink);padding:12px 18px;border-radius:var(--radius-lg);box-shadow:var(--shadow-lg);display:flex;gap:10px;align-items:center;font-size:var(--fs-sm);max-width:min(560px,calc(100vw - 32px));transition:opacity var(--duration-base) var(--ease-emphasized),transform var(--duration-slow) var(--ease-emphasized);z-index:80}
 .toast.show{opacity:1;transform:translate(-50%,0)}
 .toast svg{flex:none}
 @media (prefers-reduced-motion:reduce){.toast,.det-btn svg{transition:none}}
 @media (max-width:760px){
-  .rq{grid-template-columns:minmax(0,1fr)}
-  .who{border-right:0;border-bottom:1px solid var(--border);grid-template-columns:36px minmax(0,1fr);align-items:center;padding:14px 16px;gap:2px 12px}
-  .who .agent{grid-row:span 2;width:36px;height:36px}
-  .what{padding:18px 16px}
-  .what-top{flex-direction:column;gap:8px}
+  .rq-head{flex-wrap:wrap}
+  .rq-fields{grid-template-columns:minmax(0,1fr)}
+  .rq-fields>div,.rq-fields>div:nth-child(even):not(.wide){padding:4px 0;border-left:0}
   .rq .bar .btn,.bnr .bar .btn{flex:1 1 auto}
   .rq .bar .grow{display:none}
-  .det-btn{width:100%;justify-content:center}
-  .bnr{grid-template-columns:36px minmax(0,1fr);align-items:start}
-  .bnr .agent{width:36px;height:36px}
+  .det-btn{width:100%;justify-content:center;order:1}
+  .bnr{grid-template-columns:24px minmax(0,1fr);align-items:start}
   .bnr .bar{grid-column:1/-1}
 }
 
@@ -715,8 +740,10 @@ button.tree-twist:hover{background:var(--hover);color:var(--text)}
 .publish-files{max-height:min(16rem,40vh);overflow:auto;display:grid;gap:4px;margin-top:6px}
 .confirm:has(.publish-files){max-height:calc(100dvh - 12vh - 16px);overflow-y:auto}
 .publish-files code{overflow-wrap:anywhere}
+/* A file that opens to its text reads as the rows around it, which line up with its name. */
+.publish-files .more{margin-top:0}
+.publish-files .more-toggle{font:inherit;color:inherit}
+.publish-files li:not(:has(.more)){padding-left:21px}
 .publish-folder{display:flex;flex-wrap:wrap;gap:8px}
 .publish-folder .input{flex:1 1 100%;min-width:0}
-.link-btn{background:none;border:0;padding:0;font:inherit;color:var(--accent-text);text-decoration:underline;cursor:pointer}
-.publish-check{display:flex;align-items:center;gap:8px;font-weight:500}
 .bundle-text{max-height:24rem;overflow:auto;margin-top:4px}

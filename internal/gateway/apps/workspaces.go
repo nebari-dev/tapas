@@ -982,8 +982,10 @@ type Config struct {
 	Environments  *environments.API
 	NebiTokens    *nebi.Tokens
 	// IDToken is the request's session ID token (authn.Authenticator.IDToken).
-	IDToken           func(context.Context) (string, error)
-	PreviewsEnabled   bool
+	IDToken         func(context.Context) (string, error)
+	PreviewsEnabled bool
+	// Editing is gateway.Config.Editing.
+	Editing           bool
 	Thumbnails        bool
 	PreviewsMaxPerApp int32
 	Now               func() time.Time
@@ -1028,7 +1030,7 @@ func New(c Config) *Workspaces {
 		previews: c.PreviewsEnabled, thumbnails: c.Thumbnails, decodes: ratelimit.NewConcurrent(c.ThumbnailDecodes), previewsCap: min(cmp.Or(c.PreviewsMaxPerApp, model.MaxPreviewMax), model.MaxPreviewMax), now: c.Now, urls: c.URLs, hosts: c.CodeHosts,
 		cfg: c,
 	}
-	ws.actions = actions.NewCatalog(slices.Concat(ws.appActions(), ws.secretActions(), c.ExtraActions)...)
+	ws.actions = actions.NewCatalog(slices.Concat(ws.appActions(), ws.secretActions(), []actions.Action{ws.publishAction()}, c.ExtraActions)...)
 	return ws
 }
 
@@ -1055,6 +1057,7 @@ func (s *Workspaces) Register(api huma.API) {
 	s.registerEnv(api)
 	s.registerThumbnails(api)
 	s.registerSource(api)
+	s.registerEditing(api)
 	(&sharing{
 		ws: s, people: c.People, roles: s.Roles, urls: c.URLs,
 		oneHost: c.Sharing.AllowOneHost, staleAfter: c.StaleAfter, now: c.Now, searches: ratelimit.NewBuckets(),

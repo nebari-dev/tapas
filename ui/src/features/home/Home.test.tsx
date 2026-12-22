@@ -135,7 +135,17 @@ describe('Home', () => {
     expect(calls.count('POST', '/api/workspaces/pi-chat/start')).toBe(0)
   })
 
-  it('greets the person by first name under the date, with the illustration for the weekday and the time of day', async () => {
+  it('opens on Today, under a heading only screen readers get, with no greeting card', async () => {
+    api([])
+    renderApp('/')
+    const h1 = await screen.findByRole('heading', { level: 1, name: 'Home' })
+    expect(h1.classList.contains('sr-only')).toBe(true)
+    expect(await screen.findByRole('heading', { level: 2, name: 'Today' })).toBeTruthy()
+    expect(document.querySelector('.hero')).toBeNull()
+  })
+
+  // Home shows no hero for now. Hero.tsx is kept, and this test comes back with it.
+  it.skip('greets the person by first name under the date, with the illustration for the weekday and the time of day', async () => {
     api([])
     renderApp('/')
     expect(await screen.findByRole('heading', { level: 1, name: `${greeting()} Alice` })).toBeTruthy()
@@ -172,8 +182,8 @@ describe('Home', () => {
     renderApp('/')
     const today = await screen.findByRole('region', { name: 'Today' })
     expect(today.querySelector('.today-date')?.textContent).toBe(`${new Date().toLocaleDateString(undefined, { weekday: 'long' })} ${new Date().getDate()}`)
-    // Today wears the brushed ring.
-    expect(within(today).getByRole('list', { name: 'This week' }).querySelector('[aria-current=date] .today-week-ring svg')).toBeTruthy()
+    // Today wears the design's ring: two wavy rings, one inside the other.
+    expect(within(today).getByRole('list', { name: 'This week' }).querySelectorAll('[aria-current=date] .today-week-ring svg')).toHaveLength(2)
     const runs = await within(today).findByRole('list', { name: "Today's schedule" })
     const rows = within(runs).getAllByRole('button')
     expect(rows.map((r) => r.textContent)).toEqual([expect.stringMatching(/Daily brief/), expect.stringMatching(/Pipeline sync.*Next$/)])
@@ -191,8 +201,6 @@ describe('Home', () => {
     expect(within(today).getByText(/1m 35s|Finished/)).toBeTruthy()
     expect(within(today).getByRole('link', { name: "Read today's run" }).getAttribute('href')).toBe('/jobs/brief')
     expect(within(today).getByRole('link', { name: 'Edit workflow' }).getAttribute('href')).toBe('/jobs/brief/edit')
-    // The header's line names what runs next.
-    expect(document.querySelector('.hero-summary')?.textContent).toMatch(/^Next up: Pipeline sync at /)
   })
 
   it('previews a hovered run in the pane, keeps a clicked one, and moves with the keyboard', async () => {
@@ -387,7 +395,7 @@ describe('Home', () => {
     // A workflow shows the connectors its approved calls use, once each.
     await userEvent.click(rows[1])
     const logos = await within(today).findByRole('list', { name: 'Uses' })
-    expect(within(logos).getAllByRole('listitem').map((li) => li.getAttribute('title'))).toEqual(['Gmail', 'Google Calendar'])
+    expect(within(logos).getAllByRole('listitem').map((li) => li.textContent)).toEqual(['Gmail', 'Google Calendar'])
   })
 
   it('shows another day of the week when it is clicked, and today again from today', async () => {
@@ -421,6 +429,10 @@ describe('Home', () => {
     const tomorrow = await screen.findByRole('region', { name: 'Tomorrow' })
     expect(day(17).getAttribute('aria-current')).toBe('date')
     expect(day(16).getAttribute('aria-current')).toBeNull()
+    // The ring moves to the day shown and draws there; today keeps only its own mark.
+    expect(week.querySelectorAll('.wave-draw')).toHaveLength(1)
+    expect(day(17).querySelector('.today-week-ring.wave-draw')).not.toBeNull()
+    expect(day(16).closest('li')?.className).toBe('on')
     const rows = within(await within(tomorrow).findByRole('list', { name: "Tomorrow's schedule" })).getAllByRole('button')
     expect(rows.map((r) => r.querySelector('.today-row-title')?.textContent)).toEqual(['Daily brief', 'Planning'])
     expect(within(tomorrow).queryByText('Next')).toBeNull()
@@ -547,21 +559,69 @@ describe('Home', () => {
     expect((await within(today).findByRole('link', { name: 'See your workflows' })).getAttribute('href')).toBe('/jobs')
   })
 
-  it('lists waiting approvals and failed apps as new updates, approvals first', async () => {
-    api([ws('broken', 'Broken app', 'Failed', stepsAt(2, 'ImagePullFailed'))], true, { 'GET /api/plans': { body: [plan()] } })
+  it('lists the newest updates first: a waiting approval, an app shared with you and a failed app', async () => {
+    api([ws('broken', 'Broken app', 'Failed', stepsAt(2, 'ImagePullFailed'))], true, {
+      'GET /api/plans': { body: [plan({ createdAt: hoursAgo(1), requestedBy: { person: 'bo', personName: 'Bo Diaz' } })] },
+      'GET /api/shared': {
+        body: { items: [{ name: 'deals', displayName: 'Deal tracker', kind: 'streamlit', template: 'streamlit', phase: 'Stopped', url: '/u/ana/deals/', owner: { id: 'ana', displayName: 'Ana Lima' }, via: 'user', createdAt: hoursAgo(5), agentPrompt: 'Track open deals' }] },
+      },
+    })
     renderApp('/')
     const updates = await screen.findByRole('region', { name: 'New updates' })
-    await within(updates).findByText('Broken app')
+    await within(updates).findByText('Deal tracker')
     const links = within(updates).getAllByRole('link')
-    expect(links.map((a) => a.getAttribute('href'))).toEqual(['/approvals/p1', '/apps/broken'])
+    expect(links.map((a) => a.getAttribute('href'))).toEqual(['/activity', '/approvals/p1', '/apps?show=shared', '/apps/broken'])
+    expect(within(updates).getByText('Asked by Bo Diaz, 1 hour ago.')).toBeTruthy()
+    expect(within(updates).getByText('Track open deals')).toBeTruthy()
+    // The person each update is about is named for a screen reader and on hover.
+    expect(within(updates).getAllByRole('list', { name: 'With' }).map((l) => l.textContent)).toEqual(['BBo Diaz', 'AAna Lima'])
   })
 
-  it('shows no updates when nothing waits', async () => {
+  it("shows a workflow run with its agent's last words and the connectors it uses", async () => {
+    api([], true, {
+      'GET /api/jobs': {
+        body: { items: [{ name: 'brief', displayName: 'Daily brief', engine: 'workflow', source: '', template: 'workflow', phase: 'Ready', nextRuns: [], recent: [], lastRun: { id: 'r7', trigger: 'schedule', outcome: 'Succeeded', finishTime: hoursAgo(2), outputs: [] } }] },
+      },
+      'GET /api/jobs/brief': {
+        body: { name: 'brief', displayName: 'Daily brief', connectors: { approvedAt: hoursAgo(48), approvedBy: 'alice', valid: true, rules: [], examples: [], calls: [{ tool: 'gmail__search', mode: 'read' }] } },
+      },
+      'GET /api/jobs/brief/runs/r7/agent': {
+        body: { messages: [{ id: 'm1', role: 'assistant', parts: [{ type: 'text', text: '**Northwind** moved to proposal.' }] }] },
+      },
+      'GET /api/connectors': { body: { items: [{ slug: 'gmail', name: 'Gmail', catalogId: 'google-gmail' }] } },
+    })
+    renderApp('/')
+    const updates = await screen.findByRole('region', { name: 'New updates' })
+    expect(await within(updates).findByText('Northwind moved to proposal.')).toBeTruthy()
+    expect(within(updates).getByRole('link', { name: 'Daily brief' }).getAttribute('href')).toBe('/jobs/brief/runs/r7')
+    expect((await within(updates).findByRole('list', { name: 'Uses' })).textContent).toBe('Gmail')
+  })
+
+  it('holds the shape of three updates while their lists load, then shows them', async () => {
+    let answer = () => {}
+    const hold = new Promise<void>((r) => (answer = r))
+    api([], true, { 'GET /api/shared': { hold, body: { items: [] } } })
+    renderApp('/')
+    const updates = await screen.findByRole('region', { name: 'New updates' })
+    expect(await within(updates).findByRole('status', { name: 'Loading new updates' })).toBeTruthy()
+    expect(within(updates).queryByText('Nothing new this week.')).toBeNull()
+    answer()
+    expect(await within(updates).findByText('Nothing new this week.')).toBeTruthy()
+    expect(within(updates).queryByRole('status', { name: 'Loading new updates' })).toBeNull()
+  })
+
+  it('shows what it has when one list cannot be read', async () => {
+    api([ws('broken', 'Broken app', 'Failed', stepsAt(2, 'ImagePullFailed'))], true, { 'GET /api/shared': { status: 403, body: { detail: 'Not allowed' } } })
+    renderApp('/')
+    const updates = await screen.findByRole('region', { name: 'New updates' })
+    expect(await within(updates).findByText('Broken app')).toBeTruthy()
+  })
+
+  it('says when nothing is new', async () => {
     api([])
     renderApp('/')
-    await screen.findByRole('region', { name: 'Recent apps' })
-    await new Promise((r) => setTimeout(r, 20))
-    expect(screen.queryByRole('region', { name: 'New updates' })).toBeNull()
+    const updates = await screen.findByRole('region', { name: 'New updates' })
+    expect(await within(updates).findByText('Nothing new this week.')).toBeTruthy()
   })
 
   it('shows the three most recently used apps, each with when it was used, and leaves out the chat app', async () => {
@@ -638,6 +698,8 @@ describe('Home', () => {
     api([])
     renderApp('/')
     const recent = await screen.findByRole('region', { name: 'Recent apps' })
-    expect((await within(recent).findByRole('link', { name: 'Make your first app' })).getAttribute('href')).toBe('/apps/new')
+    // Chat is on here, so the first app starts in a new chat.
+    const first = await within(recent).findByRole('link', { name: 'Make your first app' })
+    await waitFor(() => expect(first.getAttribute('href')).toBe('/chat'))
   })
 })

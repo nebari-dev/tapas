@@ -103,6 +103,10 @@ const (
 	// platform admin gets none from admin rights: admins configure
 	// connectors, groups grant their use.
 	ActUseConnector Action = "UseConnector"
+	// Editing on an app that runs from a repository (model.App.Editors).
+	ActChangeCode    Action = "ChangeCode"    // see the app's changes, propose one on a branch
+	ActManageEditors Action = "ManageEditors" // see who collaborates, take them away (adding is WidenSharing's)
+	ActPublish       Action = "Publish"       // put a draft live (never by admin rights)
 )
 
 // Object is what the action is about. Which fields matter depends on the action.
@@ -185,6 +189,38 @@ func Decide(p Principal, roles []Role, act Action, obj Object) Decision {
 			return deny(reasons.MsgAppNotFound)
 		}
 		return deny(reasons.MsgShareNotAllowed)
+	case ActChangeCode:
+		if d := ownerOrAdmin(p, admin, obj.App); d.Allowed {
+			return d
+		}
+		if isEditor(p, obj.App) {
+			return allow("editor")
+		}
+		return refuseKnown(p, admin, obj, reasons.MsgEditorsOnly)
+	case ActManageEditors:
+		if d := ownerOrAdmin(p, admin, obj.App); d.Allowed {
+			return d
+		}
+		if isEditor(p, obj.App) {
+			return deny(reasons.MsgEditorsOwnerOnly)
+		}
+		return refuseKnown(p, admin, obj, reasons.MsgEditorsOwnerOnly)
+	case ActPublish:
+		// Published code runs with the owner's secrets: the owner approves it,
+		// never a platform admin in their place.
+		if obj.App != nil && isOwner(p, obj.App) {
+			return allow("owner")
+		}
+		if admin && obj.App != nil && !isEditor(p, obj.App) {
+			return deny(reasons.MsgPublishNeedsOwner)
+		}
+		if isEditor(p, obj.App) {
+			if obj.App.EditorsPublish {
+				return allow("editor")
+			}
+			return deny(reasons.MsgPublishNeedsOwner)
+		}
+		return refuseKnown(p, admin, obj, reasons.MsgEditorsOnly)
 	case ActWidenSharing:
 		// Not a platform admin: sharing an app with themselves would open
 		// one that openApp keeps from them.
@@ -309,6 +345,21 @@ func isOwner(p Principal, a *model.App) bool {
 	return signedIn(p) && p.ID == a.Owner
 }
 
+// isEditor is true when p is one of the editors of a, an app
+// that is not a preview (a preview is changed through its parent).
+func isEditor(p Principal, a *model.App) bool {
+	return a != nil && a.ParentID == "" && signedIn(p) && slices.Contains(a.Editors, p.ID)
+}
+
+// refuseKnown denies with code someone who can open the app, and with "not
+// found" anyone else, who must not learn that it exists.
+func refuseKnown(p Principal, admin bool, obj Object, code reasons.MessageCode) Decision {
+	if !openApp(p, admin, obj).Allowed {
+		return deny(reasons.MsgAppNotFound)
+	}
+	return deny(code)
+}
+
 // openApp lets the owner in, then whoever the app is shared with, then a
 // platform admin unless the app runs code as its owner (ownerRunsCode).
 func openApp(p Principal, admin bool, obj Object) Decision {
@@ -344,14 +395,26 @@ func ownerRunsCode(t *model.Template) bool {
 }
 
 // sharedWithOrParent is sharedWith, capped for a preview by its parent's
-// sharing as it is now.
+// sharing as it is now. A draft's preview (its parent's code is kept by
+// Tapas) opens for the parent's owner and editors only.
 func sharedWithOrParent(p Principal, obj Object) Decision {
 	a := obj.App
 	if a.ParentID != "" {
+		par := obj.Parent
+		if par == nil || par.ID != a.ParentID {
+			return deny(reasons.MsgAppNotFound)
+		}
+		if par.Source != nil && par.Source.Managed {
+			// A draft's preview runs code nobody has published yet: it
+			// opens for the parent's owner and editors only.
+			if signedIn(p) && (p.ID == par.Owner || isEditor(p, par)) {
+				return allow("editor")
+			}
+			return deny(reasons.MsgAppNotFound)
+		}
 		// A preview copies its parent's sharing only when the code host
 		// answers; the parent's sharing as it is now caps it.
-		par := obj.Parent
-		if par == nil || par.ID != a.ParentID || par.Owner != a.Owner || !sharedWith(p, par, obj.Template).Allowed {
+		if par.Owner != a.Owner || !sharedWith(p, par, obj.Template).Allowed {
 			return deny(reasons.MsgAppNotFound)
 		}
 	}
@@ -361,6 +424,12 @@ func sharedWithOrParent(p Principal, obj Object) Decision {
 // sharedWith answers whether a's sharing, within the template's cap, lets p
 // open it.
 func sharedWith(p Principal, a *model.App, t *model.Template) Decision {
+	// An editor opens the app as one of the people it is shared with
+	// by name, whatever its own level, as far as its template lets such
+	// people in; never an app whose opener runs code as the owner.
+	if isEditor(p, a) && rank(model.MaxSharing(t)) >= model.AccessRank(model.AccessRestricted) && !model.RunsAnyCode(t) {
+		return allow("editor")
+	}
 	s := a.Sharing
 	// The lower of the app's level and the template's cap wins. A missing
 	// template or an unset or unknown level caps at Private.

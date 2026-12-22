@@ -12,7 +12,7 @@ import type { LinkSafetyConfig } from 'streamdown'
 import { getChatConversation, stopChatReply } from '../../api'
 import { Conversation, ConversationContent, ConversationScrollButton } from '@/components/ai-elements/conversation'
 import { Message, MessageContent, MessageResponse } from '@/components/ai-elements/message'
-import { HubMark, type MarkState } from '@/components/HubMark'
+import { type MarkState, WaveMark } from '@/components/WaveMark'
 import { TooltipProvider } from '@/components/ui/tooltip'
 import { Banner } from '../../components/Banner'
 import { Button } from '../../components/Button'
@@ -41,6 +41,12 @@ import { type SentFile, filePart, folderOf, imagesOf, pathOf, pathsOf } from './
 
 /** How long after a reply the memory list is read once more: learning runs after the reply, in the background. */
 const MEMORY_LEARN_MS = 30_000
+
+/** How old the chat app's cached status may be when a conversation opens: Home read it moments ago. */
+const STATUS_FRESH_MS = 5_000
+
+/** The id of the reply drawn while a message waits for the chat app to answer. */
+const AWAITED = 'awaited-reply'
 
 /** A message on its way: its text, and the files of the home folder that go with it. */
 export interface Outgoing {
@@ -146,12 +152,12 @@ function MessageFiles({ message }: { message: UIMessage }) {
 
 /**
  * The agent's ring beside a reply's answer. Beside an answer just written
- * it starts open, as it was beside the steps, and closes there.
+ * it starts at work, as it was beside the steps, and finishes there.
  */
 function ReplyMark({ state, live }: { state: MarkState; live: boolean }) {
   const [shown, setShown] = useState<MarkState>(live ? 'thinking' : state)
   useEffect(() => setShown(state), [state])
-  return <HubMark className="hub-mark reply-mark" state={shown} />
+  return <WaveMark className="wave-mark reply-mark" state={shown} />
 }
 
 /**
@@ -250,6 +256,10 @@ export function Parts({
   const mark: MarkState = streaming ? 'thinking' : 'done'
   const isAnswer = (p: UIMessage['parts'][number], i: number) => assistant && p.type === 'text' && !within(p, i)
   const apps = useReplyApps(parts, parts.map((p, i) => (isAnswer(p, i) && p.type === 'text' ? p.text : '')).join('\n'), !streaming)
+  // A reply that has said nothing yet, not even a step, is a block that says pi works.
+  if (assistant && streaming && !parts.some((p) => isStep(p) || (p.type === 'text' && p.text.trim() !== '') || noteOf(p) !== undefined)) {
+    return <WorkSteps id={message.id} parts={[]} streaming newest={newest} mark="thinking" links={links} say={say} />
+  }
   return (
     <>
       {parts.map((p, i) => {
@@ -349,7 +359,7 @@ export default function ChatSession({ id, first, onControls }: Props) {
   useEffect(() => {
     if (asked.current) return
     asked.current = true
-    void app.ensure({ create: fresh })
+    void app.ensure({ create: fresh, maxAge: STATUS_FRESH_MS })
   }, [app, fresh])
 
   // Read each time the conversation opens: useChat starts empty on every
@@ -433,7 +443,11 @@ export default function ChatSession({ id, first, onControls }: Props) {
     const [next, ...rest] = pending
     sending.current = true
     setPending(rest)
-    void sendMessage({ text: next.text, ...(next.files.length > 0 ? { files: next.files.map(filePart) } : {}) }).finally(() => {
+    // A whole message, not text and files: useChat adds it at once, in the
+    // render that takes it off pending, so it does not blink out and back.
+    // Its files go first, as useChat puts them.
+    const message: UIMessage = { id: crypto.randomUUID(), role: 'user', parts: [...next.files.map(filePart), { type: 'text', text: next.text }] }
+    void sendMessage(message).finally(() => {
       sending.current = false
       setDone((n) => n + 1)
     })
@@ -535,7 +549,12 @@ export default function ChatSession({ id, first, onControls }: Props) {
   }, [streaming, lastReply])
 
   // Waiting messages are shown as they will be.
-  const shown: UIMessage[] = [...messages, ...pending.map((m, i): UIMessage => ({ id: `pending-${i}`, role: 'user', parts: [{ type: 'text', text: m.text }, ...m.files.map(filePart)] }))]
+  const queued: UIMessage[] = [...messages, ...pending.map((m, i): UIMessage => ({ id: `pending-${i}`, role: 'user', parts: [{ type: 'text', text: m.text }, ...m.files.map(filePart)] }))]
+  // From the moment a message is sent the reply shows pi works, before the
+  // chat app answers: not while the app starts, which says so itself, or
+  // when the send failed.
+  const awaited = queued.at(-1)?.role === 'user' && (status === 'submitted' || (loaded && pending.length > 0)) && !failed && app.state.phase !== 'starting' && !error && !restarting && !reconnecting
+  const shown: UIMessage[] = awaited ? [...queued, { id: AWAITED, role: 'assistant', parts: [] }] : queued
   const last = shown.at(-1)
   const lastAsked = [...shown].reverse().find((m) => m.role === 'user')
   const changed = modelChanges(shown)
@@ -548,13 +567,15 @@ export default function ChatSession({ id, first, onControls }: Props) {
         <ConversationContent className="chat-column">
           {shown
             .filter((m) => m.role === 'user' || m.role === 'assistant')
-            .map((m) => {
+            .map((m, i) => {
               const said = m.role === 'user' ? rememberText(textOf(m)) : undefined
               return (
-                <Message key={m.id} from={m.role as 'user' | 'assistant'} className={saved.current.has(m.id) ? 'chat-saved' : undefined}>
+                // A reply is keyed by where it is: the block drawn while pi is
+                // asked becomes the reply pi writes, rather than being replaced.
+                <Message key={m.role === 'assistant' ? `reply-${i}` : m.id} from={m.role as 'user' | 'assistant'} className={saved.current.has(m.id) ? 'chat-saved' : undefined}>
                   {changed.has(m.id) && <p className="msg-note model-note">Answered by <ModelLabel model={changed.get(m.id) ?? ''} /></p>}
                   <MessageContent>
-                    <Parts message={m} streaming={streaming && m === last} newest={m === last} links={links} onFollowUp={controls.current.send} />
+                    <Parts message={m} streaming={(streaming || awaited) && m === last} newest={m === last} links={links} onFollowUp={controls.current.send} />
                   </MessageContent>
                   {said && <MemoryNote said={said} live={!saved.current.has(m.id)} replied={!(m === lastAsked && (streaming || m.id.startsWith('pending-')))} />}
                 </Message>
@@ -572,7 +593,7 @@ export default function ChatSession({ id, first, onControls }: Props) {
             <Banner tone="err" title={app.state.message}>
               {app.state.ws ? (
                 <span className="chat-actions">
-                  <Button size="sm" onClick={() => void app.ensure({ create: false })}>
+                  <Button onClick={() => void app.ensure({ create: false })}>
                     Try again
                   </Button>
                   <Link to={`/apps/${encodeURIComponent(app.state.ws.name)}`}>Open your chat app</Link>
@@ -594,14 +615,14 @@ export default function ChatSession({ id, first, onControls }: Props) {
           )}
           {history.isError && !missing && !failure && !reconnecting && (
             <Banner tone="err" title={problemText(history.error)}>
-              <Button size="sm" disabled={history.isFetching} onClick={() => void history.refetch()}>
+              <Button disabled={history.isFetching} onClick={() => void history.refetch()}>
                 Try again
               </Button>
             </Banner>
           )}
           {failure && !checking && overLimit && (
             <LimitNotice limit={limit}>
-              <Button size="sm" onClick={act}>
+              <Button onClick={act}>
                 {failure.label}
               </Button>
             </LimitNotice>
@@ -610,7 +631,7 @@ export default function ChatSession({ id, first, onControls }: Props) {
             <Banner tone="err" title={failure.text}>
               {failure.hint && <p className="tight">{failure.hint}</p>}
               <span className="chat-actions">
-                <Button size="sm" onClick={act}>
+                <Button onClick={act}>
                   {failure.label}
                 </Button>
                 {failure.newChat && <Link to="/chat">Start a new chat</Link>}
