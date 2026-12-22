@@ -11,7 +11,7 @@ import { AdminConnectors } from './admin/AdminConnectors'
 import { AdminLimits } from './admin/AdminLimits'
 import { AdminPolicies } from './admin/AdminPolicies'
 import { Backups } from './admin/Backups'
-import { usePersonMode } from './admin/queries'
+import { useIsAdmin, useIsAuditor, usePersonMode } from './admin/queries'
 import { Storage } from './admin/Storage'
 import { Usage } from './admin/Usage'
 import { AgentAccess } from './AgentAccess'
@@ -97,13 +97,18 @@ export function useSettingsPlaces(): { places: Place[]; pending: string[] } {
 }
 
 /**
- * The Admin tabs this install has. Limits are per person, so the tab shows
+ * The Admin tabs this person has. Limits are per person, so the tab shows
  * only in person mode; Audit only while the server has its page on (GET
- * /api/info audit).
+ * /api/info audit). Someone who is not a platform admin and whom the audit
+ * route admits (GET /api/audit/access) has the Audit tab alone; anyone else
+ * who is not an admin has none.
  */
 export function useAdminPlaces(): Place[] {
   const person = usePersonMode()
   const audit = useServerInfo().data?.audit === true
+  const admin = useIsAdmin()
+  const auditor = useIsAuditor()
+  if (!admin) return auditor && audit ? ADMIN.filter((p) => p.slug === 'audit') : []
   return ADMIN.filter((p) => (p.slug !== 'limits' || person) && (p.slug !== 'audit' || audit))
 }
 
