@@ -4,7 +4,7 @@ import { type ReactNode, useEffect, useRef, useState } from 'react'
 import { type LinkSafetyConfig, Streamdown } from 'streamdown'
 import { Step, StepContent, StepHeader, StepLive, StepLiveSlot } from '@/components/ai-elements/step'
 import { Work, WorkContent, WorkHeader } from '@/components/ai-elements/work'
-import { HubMark, type MarkState } from '@/components/HubMark'
+import { type MarkState, WaveMark } from '@/components/WaveMark'
 import { type GroupKind, STATE_SAID, WAITING, WORKING, groupKind, thinkingTitle, thinkingTopic, workSummary, workedFor } from './steps'
 import { type Live, StepGroup, StepIcon, ToolStep, streamsOutput, useToolLive, waits } from './ToolCall'
 
@@ -248,7 +248,7 @@ export function WorkSteps({
           if (said !== undefined)
             return (
               <div key={row.key} className={streaming ? 'work-said work-said-in' : 'work-said'}>
-                {row.key === lastSaid && mark && <HubMark className="hub-mark reply-mark" state={mark} />}
+                {row.key === lastSaid && mark && <WaveMark className="wave-mark reply-mark" state={mark} />}
                 {say ? say(said) : said}
               </div>
             )

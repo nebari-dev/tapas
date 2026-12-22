@@ -680,6 +680,60 @@ func TestTheOwnerOpeningTheAppStoresTheirNebiToken(t *testing.T) {
 	}
 }
 
+// Where apps have their own host, the page's link must name the web UI's host:
+// a path alone would open on the app's host. In subdomain mode the address
+// carries no app name either, so the name comes from the app itself. Someone
+// the app is shared with has no page for it, so they get the list.
+func TestBadGatewayLinksToTheWebUIFromAnAppHost(t *testing.T) {
+	t.Parallel()
+	f := setup(t, http.NotFoundHandler())
+	ctx := context.Background()
+	exp := exposuresubdomain.New(config.URLs{Mode: "subdomain", UIHost: "javo.example.com", AppsDomain: "apps.example.com"})
+	f.proxy = New(Config{
+		Store: f.db, Sessions: f.store, Activity: f.activity, Exposure: exp,
+		URLs:        config.URLs{Mode: "subdomain", UIHost: "javo.example.com", AppsDomain: "apps.example.com"},
+		Revalidator: authn.NewRevalidator(nil, f.store, nil, 0, nil),
+		Resolve: func(context.Context, *model.App, *model.Template) (Backend, error) {
+			return Backend{}, errors.New("no address")
+		},
+	})
+	tpl := gatewaytest.Template("open", "streamlit")
+	tpl.Spec.MaxSharing = model.AccessPublic
+	shared := gatewaytest.App(f.aliceSl, "site")
+	shared.Template = "open"
+	shared.Sharing = model.Sharing{Access: model.AccessSignedIn}
+	gatewaytest.Seed(t, f.db, []any{tpl, shared})
+	app, err := f.db.Apps().GetByOwnerName(ctx, f.aliceSl, "site")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		who  authz.Principal
+		want string
+	}{
+		{authz.Principal{ID: f.aliceSl, Username: "alice"}, `href="https://javo.example.com/apps/site"`},
+		{authz.Principal{ID: "bob-bbbbbbbb", Username: "bob"}, `href="https://javo.example.com/apps"`},
+	} {
+		ui, err := f.store.Create(ctx, session.Session{Principal: tc.who, Provider: "local", Kind: session.KindUI, RevalidateAt: time.Now().Add(time.Hour)})
+		if err != nil {
+			t.Fatal(err)
+		}
+		tok, err := f.store.Create(ctx, session.Session{Principal: tc.who, Provider: "local", Kind: session.KindApp,
+			Parent: session.ID(ui), Workspace: app.Namespace + "/" + app.ObjectName()})
+		if err != nil {
+			t.Fatal(err)
+		}
+		r := httptest.NewRequest("GET", "/", nil)
+		r.Host = app.ObjectName() + ".apps.example.com"
+		tg, _ := exp.Match(r)
+		r.AddCookie(&http.Cookie{Name: f.proxy.(*proxy).appCookie(tg).Name, Value: tok})
+		w := f.do(r)
+		if body := w.Body.String(); w.Code != 502 || !strings.Contains(body, tc.want) {
+			t.Fatalf("%s: got %d %q, want a link %s", tc.who.Username, w.Code, body, tc.want)
+		}
+	}
+}
+
 // A preview copies its parent's sharing only when the code host answers. While
 // it does not, the parent made Private must still close the preview to
 // everyone it was shared with.

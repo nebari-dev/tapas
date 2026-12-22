@@ -3831,6 +3831,133 @@
         ],
         "type": "object"
       },
+      "Frame": {
+        "additionalProperties": false,
+        "properties": {
+          "markdown": {
+            "description": "The Frame as Markdown, with what it inherits, as an agent reads it; empty for any state but ok",
+            "type": "string"
+          },
+          "message": {
+            "description": "Why, for any state but ok",
+            "type": "string"
+          },
+          "name": {
+            "description": "The Frame's name",
+            "type": "string"
+          },
+          "state": {
+            "description": "ok: the answer holds what Frames gave. off: Frames is not set up here. not_connected: sign in to Tapas again. denied: the connector policy does not let Knowledge read Frames",
+            "enum": [
+              "ok",
+              "off",
+              "not_connected",
+              "denied"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "state",
+          "name",
+          "markdown"
+        ],
+        "type": "object"
+      },
+      "FrameParent": {
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "description": "The parent's name, the part of ref after the last slash",
+            "type": "string"
+          },
+          "ref": {
+            "description": "The parent as Frames names it: org/name",
+            "type": "string"
+          },
+          "version": {
+            "description": "The parent's version the Frame pins",
+            "type": "string"
+          }
+        },
+        "required": [
+          "ref",
+          "name",
+          "version"
+        ],
+        "type": "object"
+      },
+      "FrameSummary": {
+        "additionalProperties": false,
+        "properties": {
+          "description": {
+            "description": "Its one-line summary",
+            "type": "string"
+          },
+          "name": {
+            "description": "The Frame's name, which GET /api/frames/{name} reads",
+            "type": "string"
+          },
+          "parents": {
+            "description": "With parents=true, the Frames it inherits from, in order; left out when it inherits from none, and always without parents=true",
+            "items": {
+              "$ref": "#/components/schemas/FrameParent"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "version": {
+            "description": "Its latest version",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "version",
+          "description"
+        ],
+        "type": "object"
+      },
+      "FramesList": {
+        "additionalProperties": false,
+        "properties": {
+          "frames": {
+            "description": "The Frames the person may read, in Frames' order; empty for any state but ok",
+            "items": {
+              "$ref": "#/components/schemas/FrameSummary"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "incomplete": {
+            "description": "With parents=true: some Frames' parents could not be read, so the hierarchy may miss links",
+            "type": "boolean"
+          },
+          "message": {
+            "description": "Why, for any state but ok",
+            "type": "string"
+          },
+          "state": {
+            "description": "ok: the answer holds what Frames gave. off: Frames is not set up here. not_connected: sign in to Tapas again. denied: the connector policy does not let Knowledge read Frames",
+            "enum": [
+              "ok",
+              "off",
+              "not_connected",
+              "denied"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "state",
+          "frames"
+        ],
+        "type": "object"
+      },
       "Group": {
         "additionalProperties": false,
         "properties": {
@@ -3921,6 +4048,158 @@
           "namespace",
           "status",
           "evidence"
+        ],
+        "type": "object"
+      },
+      "HomeBlock": {
+        "additionalProperties": false,
+        "properties": {
+          "h": {
+            "description": "How many rows the block spans",
+            "format": "int64",
+            "maximum": 400,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "id": {
+            "description": "Names the block within the layout",
+            "maxLength": 32,
+            "minLength": 1,
+            "pattern": "^[A-Za-z0-9_-]+$",
+            "type": "string"
+          },
+          "settings": {
+            "additionalProperties": {},
+            "description": "The block's own settings, at most 16 KiB as JSON",
+            "type": "object"
+          },
+          "type": {
+            "description": "What the block shows, such as hero, today, updates, recent-apps or app",
+            "maxLength": 32,
+            "minLength": 1,
+            "pattern": "^[a-z][a-z0-9-]*$",
+            "type": "string"
+          },
+          "w": {
+            "description": "How many of the 12 columns the block spans",
+            "format": "int64",
+            "maximum": 12,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "x": {
+            "description": "The column the block starts at, from 0",
+            "format": "int64",
+            "maximum": 11,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "y": {
+            "description": "The row the block starts at, from 0",
+            "format": "int64",
+            "maximum": 400,
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "type",
+          "x",
+          "y",
+          "w",
+          "h"
+        ],
+        "type": "object"
+      },
+      "HomeLayout": {
+        "additionalProperties": false,
+        "properties": {
+          "pages": {
+            "description": "The pages, at least one and at most 8",
+            "items": {
+              "$ref": "#/components/schemas/HomePage"
+            },
+            "maxItems": 8,
+            "minItems": 1,
+            "type": "array"
+          },
+          "version": {
+            "description": "The layout's version: 1",
+            "format": "int64",
+            "maximum": 1,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "version",
+          "pages"
+        ],
+        "type": "object"
+      },
+      "HomePage": {
+        "additionalProperties": false,
+        "properties": {
+          "blocks": {
+            "description": "The page's blocks, at most 24",
+            "items": {
+              "$ref": "#/components/schemas/HomeBlock"
+            },
+            "maxItems": 24,
+            "type": "array"
+          },
+          "id": {
+            "description": "Names the page within the layout",
+            "maxLength": 32,
+            "minLength": 1,
+            "pattern": "^[A-Za-z0-9_-]+$",
+            "type": "string"
+          },
+          "name": {
+            "description": "What the person calls the page",
+            "maxLength": 40,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "blocks"
+        ],
+        "type": "object"
+      },
+      "HomeView": {
+        "additionalProperties": false,
+        "properties": {
+          "custom": {
+            "description": "Whether the person saved a layout; false for the standard one",
+            "type": "boolean"
+          },
+          "embedApps": {
+            "description": "Whether an app block shows its app in a frame: only where every app has an address of its own (subdomain mode)",
+            "type": "boolean"
+          },
+          "layout": {
+            "$ref": "#/components/schemas/HomeLayout",
+            "description": "The saved layout; absent for the standard one, which the web UI holds"
+          },
+          "rev": {
+            "description": "Counts the person's saves, from 1; 0 for the standard layout",
+            "format": "int64",
+            "type": "integer"
+          },
+          "updatedAt": {
+            "description": "When the layout was saved; absent for the standard one",
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "custom",
+          "rev",
+          "embedApps"
         ],
         "type": "object"
       },
@@ -16811,6 +17090,368 @@
         "summary": "Get the user's home folder ready to list",
         "tags": [
           "files"
+        ]
+      }
+    },
+    "/api/frames": {
+      "get": {
+        "description": "Your organization's Frames that Frames lets you read, with each one's version and summary. With parents=true, also what each one inherits from, read from its get_frame answer: one more audited read per Frame, at most 100, and incomplete true when some could not be read. Read with your own Frames token, through the built-in Frames connector, as an agent's call is: the connector policy is asked and the read is audited. Any API token gets 403: an agent reads Frames through /mcp. With Frames off, or no usable token for you, the answer is 200 with a state saying so. 502 when Frames fails.",
+        "operationId": "listFrames",
+        "parameters": [
+          {
+            "description": "Also read what each Frame inherits from: one get_frame call per Frame, at most 100",
+            "explode": false,
+            "in": "query",
+            "name": "parents",
+            "schema": {
+              "description": "Also read what each Frame inherits from: one get_frame call per Frame, at most 100",
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FramesList"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "502": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Bad Gateway"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "The Frames you may read (browser session only)",
+        "tags": [
+          "frames"
+        ]
+      }
+    },
+    "/api/frames/{name}": {
+      "get": {
+        "description": "The Frame with what it inherits, as get_frame composes it for an agent. 404 for a Frame that does not exist or that you may not read; Frames answers both the same. 422 for a name no Frame can have. Read with your own Frames token, through the built-in Frames connector, as an agent's call is: the connector policy is asked and the read is audited. Any API token gets 403: an agent reads Frames through /mcp. With Frames off, or no usable token for you, the answer is 200 with a state saying so. 502 when Frames fails.",
+        "operationId": "getFrame",
+        "parameters": [
+          {
+            "description": "The Frame's name: lowercase letters, digits and dashes",
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "description": "The Frame's name: lowercase letters, digits and dashes",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Frame"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "502": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Bad Gateway"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "One Frame as Markdown (browser session only)",
+        "tags": [
+          "frames"
+        ]
+      }
+    },
+    "/api/home": {
+      "delete": {
+        "operationId": "resetHome",
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Reset your Home to the standard layout",
+        "tags": [
+          "home"
+        ]
+      },
+      "get": {
+        "description": "The arrangement of the web UI's first page: the layout you saved, or none for the standard one.",
+        "operationId": "getHome",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HomeView"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Your Home",
+        "tags": [
+          "home"
+        ]
+      },
+      "put": {
+        "description": "Replaces your layout: the pages of Home, the blocks of each, where each block sits on a grid of 12 columns, and each one's settings.",
+        "operationId": "setHome",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/HomeLayout"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HomeView"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Request Entity Too Large"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Save your Home",
+        "tags": [
+          "home"
         ]
       }
     },

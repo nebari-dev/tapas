@@ -353,11 +353,8 @@ a.btn{text-decoration:none}
 .login-card .brand{padding:0;justify-content:center}
 /* The brand reads first on the sign-in page: a larger mark and name than the sidebar's. */
 .login-card .brand{gap:14px}
-.login-card .brand-mark{width:56px;height:56px}
-/* The ring's drawing leaves about a sixth of its picture empty on each side, a little more on one than the other.
- * Without this the ring and the name sit right of the heading under them, and too far apart. */
-.login-card .brand-mark{margin-inline:-10px}
-/* An install's logo carries its name: as tall as the ring, as wide as the card allows. */
+.login-card .brand-mark{height:56px}
+/* An install's logo carries its name: as tall as the mark, as wide as the card allows. */
 .login-card .brand-logo{height:56px;max-width:100%}
 .login-card .brand-name{font-size:var(--fs-section)}
 .login-card h1{font-size:var(--fs-xl);margin:0;text-align:center}
@@ -518,6 +515,25 @@ a.btn{text-decoration:none}
 /* Settings, Memories: the count and, on a long list, the filter above it */
 .mem-bar{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
 .mem-filter{max-width:280px;padding:7px 12px;font-size:var(--fs-sm)}
+/* Knowledge, Frames: the list's tools and the hierarchy drawing. */
+.page-bar.fr-bar{margin-bottom:0}
+/* A Frame reads as a card, as its row in the list and its box in the hierarchy do. */
+.fv-md.fr-md{background:var(--surface)}
+/* As .input:disabled: a muted field, its text as legible as ever. */
+.wf-search.disabled{background:var(--surface-2);cursor:not-allowed}
+.wf-search.disabled input{cursor:not-allowed}
+.fr-graph{overflow-x:auto;padding:24px;border:1px solid var(--border);border-radius:var(--radius-lg);background:var(--surface-2)}
+.fr-graph-canvas{position:relative;margin:0 auto}
+.fr-graph-lines{position:absolute;inset:0;overflow:visible;pointer-events:none}
+.fr-graph-lines path{fill:none;stroke:var(--text-3);stroke-width:1.5}
+.fr-node-slot{position:absolute}
+.fr-node{display:flex;align-items:center;justify-content:space-between;gap:8px;height:100%;padding:8px 12px;border:1px solid var(--border);border-radius:var(--radius-md);background:var(--surface);color:var(--text);text-decoration:none;box-shadow:var(--shadow)}
+a.fr-node:hover{border-color:var(--border-strong)}
+a.fr-node:focus-visible{outline:2px solid var(--border-brand);outline-offset:2px}
+.fr-node.external{flex-direction:column;align-items:flex-start;justify-content:center;gap:2px;border:1px dashed var(--text-3);box-shadow:none}
+.fr-node-name{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:500;font-size:var(--fs-sm)}
+.fr-node-version{flex-shrink:0;padding:2px 8px;border-radius:var(--radius-full);background:var(--surface-2);color:var(--text-2);font-family:var(--font-mono);font-size:var(--fs-xs)}
+.fr-node-note{color:var(--text-2);font-size:var(--fs-xs)}
 .mem-pager{display:flex;align-items:center;justify-content:flex-end;gap:8px}
 .sec-row-full{grid-column:1/-1}
 .sec-edit{max-width:640px}
@@ -690,13 +706,13 @@ p.sub.con-setup{margin:0 0 16px}
 .chat{flex:1;min-height:0;display:flex;flex-direction:column}
 /* No conversation: the mark, "How can I help?", the composer and suggestions in the middle of the screen. */
 .chat-empty{justify-content:center;gap:38px;padding:16px}
-.chat-intro{display:grid;gap:0}
-/* The Hub greeting: the display face (Display/L, Inter Tight Medium at 64px), in muted text, right under the mark. */
-.chat-hello{margin:0 auto;max-width:100%;text-align:center;font-family:var(--font-display);font-style:normal;font-weight:500;font-size:var(--fs-hero);line-height:96px;letter-spacing:-.02em;color:var(--text-2)}
-@media (max-width:600px){.chat-hello{font-size:var(--fs-display);line-height:48px}}
-/* The animated Hub mark, 100px in a 130px box, or the install's own logo, above the greeting. */
-.chat-mark{display:flex;justify-content:center;align-items:center;height:130px}
-.chat-mark .hub-mark{width:100px;height:100px}
+.chat-intro{display:grid;gap:8px}
+/* The greeting: the display face (Display/L, Inter Tight Medium at 64px on a 72px line), in the display color, under the mark. */
+.chat-hello{margin:0 auto;max-width:100%;text-align:center;font-family:var(--font-display);font-style:normal;font-weight:500;font-size:var(--fs-hero);line-height:72px;letter-spacing:-1.28px;color:var(--display-text)}
+@media (max-width:600px){.chat-hello{font-size:var(--fs-display);line-height:44px;letter-spacing:-.02em}}
+/* The product's mark, 64px tall, or the install's own logo, above the greeting. */
+.chat-mark{display:flex;justify-content:center;align-items:center;height:64px}
+.chat-mark .brand-mark{height:64px}
 .chat-mark .brand-logo{height:44px;max-width:220px}
 /* The bar above an open conversation: its title and Export. Phones have the top bar instead. */
 .chat-header{display:flex;align-items:center;gap:4px;height:52px;flex:none;padding:12px 16px;background:var(--surface)}
@@ -822,8 +838,12 @@ form[aria-label="Chat models"]{display:grid;gap:16px}
 .chat-log .is-assistant>*{padding-left:var(--reply-gutter)}
 .reply-line,.work{position:relative;min-width:0}
 .reply-mark{position:absolute;top:0;left:calc(-1 * var(--reply-gutter));width:24px;height:24px}
+/* The rings are drawn for 60px: beside a line of text their strokes are heavier, so the inner one does not thin to a hair. */
+.reply-mark.wave-mark{width:22px}
+.reply-mark .wave-outer path{stroke-width:3.4px}
+.reply-mark .wave-inner path{stroke-width:2.4px}
 .reply-text{font-size:var(--fs-sm);line-height:22px}
-@media (max-width:600px){.chat-log .is-assistant{--reply-gutter:32px}.reply-mark{top:2px;width:20px;height:20px}}
+@media (max-width:600px){.chat-log .is-assistant{--reply-gutter:32px}.reply-mark{top:2px;width:20px;height:20px}.reply-mark.wave-mark{width:18px}}
 .work-head{display:inline-flex;align-items:center;gap:6px;max-width:100%;min-height:24px;padding:0;border:0;background:none;color:var(--text-2);font:inherit;font-size:var(--fs-sm);font-weight:400;line-height:20px;text-align:left;cursor:pointer;border-radius:var(--radius-sm)}
 .work-head:hover{color:var(--text)}
 .work-head:focus-visible,.work-step-head:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
@@ -1011,7 +1031,11 @@ form[aria-label="Chat models"]{display:grid;gap:16px}
 /* Home: the daily brief. The animated mark and the greeting with the date,
  * then the person's recent apps. Sizes follow the Intelligence Hub "Sidebar
  * expanded" Home frame. */
-.home{padding-top:16px;display:flex;flex-direction:column;gap:88px}
+/* Home's own gap sits between its bars and the grid; the grid spaces the blocks. */
+.home{padding-top:16px;display:flex;flex-direction:column;gap:24px}
+/* Home sits 48px from the edges of the content area, and its ground is lit from the top right. */
+@media (min-width:1101px){.main:has(>.home){padding-inline:48px}}
+body:has(.home){--bg-wash:var(--home-wash)}
 /* Home's header: a card in the ground of its part of the day, the words on the left and the day's brushed illustration bleeding off the right.
    The evening's ground is navy in both themes, so its words take the light colours there. */
 .hero{--hero-bg:var(--hero-morning);position:relative;display:flex;align-items:center;min-height:312px;overflow:hidden;border:1px solid var(--border-subtle);border-radius:var(--radius-xl);background:var(--hero-bg)}
@@ -1025,26 +1049,27 @@ form[aria-label="Chat models"]{display:grid;gap:16px}
 /* The drawing is 588 by 312; its right 423 show, and its left edge fades into the card. */
 .hero-art{position:absolute;inset:0 0 0 auto;width:423px;overflow:hidden;pointer-events:none}
 .hero-art .brushed{position:absolute;top:0;right:0;display:block;width:588px;height:312px}
-.hero-art svg,.today-week-ring svg{display:block}
+.hero-art svg{display:block}
 .hero-art::after{content:"";position:absolute;inset:0 auto 0 0;width:140px;background:linear-gradient(90deg,var(--hero-bg),color-mix(in srgb,var(--hero-bg) 92%,transparent) 14%,color-mix(in srgb,var(--hero-bg) 29%,transparent) 64%,transparent)}
 /* Home's sections ("Today", "New updates", "Recent apps") each start under a fine rule. */
 .home-sec{display:flex;flex-direction:column;gap:14px;padding-top:14px;border-top:1px solid var(--border-subtle)}
 .today-head{display:flex;align-items:flex-start;justify-content:space-between;gap:16px;flex-wrap:wrap}
 .today-title{display:flex;align-items:center;gap:16px}
-.today-h{margin:0;font-weight:500;font-size:var(--fs-section);line-height:32px;color:var(--text)}
+.today-h{margin:0;font-family:var(--font-display);font-weight:500;font-size:var(--fs-2xl);line-height:40px;color:var(--text)}
 .today-date{font-size:var(--fs-3xs);line-height:16px;font-weight:600;letter-spacing:.66px;text-transform:uppercase;color:var(--text-2)}
 .today-week{list-style:none;margin:0;padding:8px;display:flex;gap:4px}
 .today-week li{display:flex}
-/* Each day is a link to itself: it lights up under the pointer, and the day shown, when it is not today, sits on a card like a chosen row. */
-.today-week-link{position:relative;width:44px;height:50px;padding:6px 0;display:flex;flex-direction:column;align-items:center;gap:2px;border:1px solid transparent;border-radius:var(--radius-lg);color:inherit;text-decoration:none;transition:background var(--duration-fast) var(--ease-standard),border-color var(--duration-fast) var(--ease-standard)}
-.today-week-link:hover{background:var(--idle-soft)}
+/* Each day is a link to itself. The day shown wears the waveform ring, which is drawn larger than the day it circles; the pointer previews it, faint. */
+.today-week-link{position:relative;width:44px;height:50px;padding:6px 0;display:flex;flex-direction:column;align-items:center;gap:2px;border-radius:var(--radius-lg);color:inherit;text-decoration:none}
 .today-week-link:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
-.today-week li:not(.on) .today-week-link.shown{background:var(--surface);border-color:var(--border);box-shadow:var(--shadow)}
 .today-week-day{font-size:var(--fs-3xs);line-height:16px;color:var(--text-2)}
 .today-week-num{font-size:var(--fs-sm);line-height:20px;font-weight:500;color:var(--text)}
-/* Today wears the brushed ring, which is drawn larger than the day it circles. */
-.today-week li.on .today-week-day,.today-week li.on .today-week-num{color:var(--accent-text)}
-.today-week-ring{position:absolute;left:-8px;top:-8px;width:60px;height:66px;pointer-events:none}
+.today-week-link.shown .today-week-day,.today-week-link.shown .today-week-num{color:var(--accent-text)}
+.today-week-ring{position:absolute;left:-8px;top:-8px;width:60px;height:66px;pointer-events:none;opacity:0;transition:opacity var(--duration-fast) var(--ease-standard)}
+.today-week-link:hover .today-week-ring{opacity:.35}
+.today-week-link.shown .today-week-ring{opacity:1}
+/* Today, when another day is shown, keeps a dot under its number. */
+.today-week li.on .today-week-link:not(.shown)::after{content:'';position:absolute;left:50%;bottom:0;width:4px;height:4px;margin-left:-2px;border-radius:50%;background:var(--accent-text)}
 .today-body{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:40px;min-height:74px;padding-top:2px}
 /* Four rows show, and a fifth peeks under the fade, so a longer list reads as one that scrolls. The 4px padding keeps a row's
    focus ring and shadow from being cut off. FADE and PAD in Today.tsx follow these. */
@@ -1118,7 +1143,7 @@ form[aria-label="Chat models"]{display:grid;gap:16px}
 .today-in .today-side,.today-empty-wrap.today-in{animation:today-row-in var(--duration-slow) var(--ease-emphasized) 90ms both}
 @keyframes today-row-in{from{opacity:0;transform:translateX(var(--from))}}
 @media (prefers-reduced-motion:reduce){.today-in .today-list>li,.today-in .today-side,.today-empty-wrap.today-in{animation:work-fade var(--duration-base) var(--ease-standard) both}}
-.updates-list{list-style:none;margin:0;padding:12px 0 0;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:24px 40px}
+.updates-list{list-style:none;margin:0;padding:12px 0 0;display:grid;grid-template-columns:repeat(var(--updates-cols,3),minmax(0,1fr));gap:24px 40px}
 .update{display:flex;gap:16px;min-width:0}
 .update-num{flex:none;font-size:var(--fs-3xs);line-height:16px;color:var(--text-3)}
 .update-main{flex:1;min-width:0;display:flex;flex-direction:column;align-items:flex-start;gap:6px}
@@ -1155,10 +1180,10 @@ form[aria-label="Chat models"]{display:grid;gap:16px}
   .act-foot{padding-top:6px}
 }
 .home-sec-head{display:flex;align-items:center;justify-content:space-between;gap:16px}
-.home-sec-h{margin:0;font-weight:600;font-size:var(--fs-sm);line-height:20px;color:var(--text)}
+.home-sec-h{margin:0;font-family:var(--font-display);font-weight:500;font-size:var(--fs-section);line-height:32px;color:var(--text)}
 .home-all{font-size:var(--fs-3xs);line-height:16px;color:var(--accent-text);text-decoration:none}
 .home-all:hover{text-decoration:underline}
-.home-recent-grid{list-style:none;margin:0;padding:12px 0 0;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:24px 40px}
+.home-recent-grid{list-style:none;margin:0;padding:12px 0 0;display:grid;grid-template-columns:repeat(var(--recent-cols,3),minmax(0,1fr));gap:24px 40px}
 .home-recent-grid[aria-busy="true"]{min-height:180px}
 .home-empty{margin:0;color:var(--text-2)}
 /* An app tile has no card of its own: a soft panel holds the app's picture, and its name and when it was used sit under it. */
@@ -1172,36 +1197,233 @@ form[aria-label="Chat models"]{display:grid;gap:16px}
 .home-tile-body{display:flex;flex-direction:column;gap:2px;padding:14px 0 16px}
 .home-tile-head{display:flex;align-items:flex-start;justify-content:space-between;gap:8px}
 .home-tile-head .status-icon{flex:none;margin-top:2px}
-.home-tile-name{font-size:var(--fs-heading);line-height:22px;font-weight:600;color:var(--text);overflow-wrap:anywhere}
+.home-tile-name{font-size:var(--fs-sm);line-height:20px;font-weight:600;color:var(--text);overflow-wrap:anywhere}
 .home-tile-meta{font-size:var(--fs-3xs);line-height:16px;text-transform:uppercase;color:var(--text-2)}
 .home-tile-note{font-size:var(--fs-xs);line-height:18px;color:var(--text-2);overflow-wrap:anywhere}
-@media (max-width:1100px){
-  .home{gap:56px}
-  .home-recent-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
-  .today-body{grid-template-columns:minmax(0,1fr);gap:24px}
+/* Home's blocks follow the width of the cell they are in, not the window's: a block a person made half as wide lays out as it would on a narrow page. */
+@container cell (max-width:838px){
+  .home-recent-grid{grid-template-columns:repeat(min(2,var(--recent-cols,3)),minmax(0,1fr))}
+  .today[data-layout] .today-body{grid-template-columns:minmax(0,1fr);grid-template-rows:auto;gap:24px}
   .updates-list{grid-template-columns:minmax(0,1fr)}
   /* Too narrow for the words beside the drawing: the header stacks, the words over a strip of the drawing. */
-  .hero{flex-direction:column;align-items:stretch;min-height:0}
+  .hero{flex-direction:column;align-items:stretch}
   .hero-text{width:100%;padding:32px 32px 8px}
   /* The drawing keeps its shape and shrinks with the header, so none of it is cut off. */
-  .hero-art{position:relative;inset:auto;align-self:flex-end;width:min(100%,423px);height:auto;aspect-ratio:423/312}
+  .hero-art{position:relative;inset:auto;align-self:flex-end;flex:1;min-height:0;width:min(100%,423px);height:auto;aspect-ratio:423/312}
   .hero-art .brushed{width:calc(100% * 588 / 423);height:100%}
   .hero-art svg{width:100%;height:100%}
   .hero-art::after{width:33%}
+  .hero-art.image{width:100%;aspect-ratio:auto;min-height:96px}
+  .home-shortcuts{grid-template-columns:repeat(auto-fill,minmax(120px,1fr))}
 }
-@media (max-width:760px){
-  .home{gap:40px;padding-top:16px}
+@container cell (max-width:560px){
   .hero-text{padding:24px 20px 8px}
   .hero-title{gap:0 10px;font-size:var(--fs-display);line-height:44px;letter-spacing:-.02em}
   .today-detail{padding-left:16px}
+  .today-head{gap:8px}
+}
+@container cell (max-width:472px){.home-recent-grid{grid-template-columns:minmax(0,1fr)}}
+@media (max-width:760px){
+  .home{padding-top:16px}
   /* The top bar names the page; a new chat's mark steps back. */
   .chat-empty{gap:24px}
-  .chat-mark{height:72px}
-  .chat-mark .hub-mark{width:64px;height:64px}
+  .chat-mark{height:48px}
+  .chat-mark .brand-mark{height:48px}
   .chat-empty .chat-dock{gap:24px}
 }
-@media (max-width:480px){.home-recent-grid{grid-template-columns:minmax(0,1fr)}}
 @media (prefers-reduced-motion:reduce){.home-tile-pic,.today-row{transition:none}}
+/* Home's grid (features/home/grid). A cell is placed with a transform and sized in pixels, so a change of layout glides.
+   Cells move only while Home is arranged: a window that changes width redraws them where they belong at once. */
+.home-grid{position:relative;--move:320ms var(--ease-emphasized)}
+.home-cell{position:absolute;top:0;left:0;min-width:0;container:cell/inline-size}
+.home-cell-body{height:100%;overflow:hidden auto;border-radius:var(--radius-xl);scrollbar-width:thin}
+.home-cell-body>*{min-height:100%}
+/* Each block fills its cell: the header to its edges, and Today's list as tall as the cell leaves it. */
+.home-cell .hero{height:100%;min-height:0}
+.home-cell .today{height:100%}
+.home-cell .today-body{flex:1;min-height:0;grid-template-rows:minmax(0,1fr)}
+.home-cell .today-list{max-height:100%;align-self:stretch}
+.today[data-layout="stacked"] .today-body{grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr) auto;gap:20px}
+.today[data-layout="list"] .today-body{grid-template-columns:minmax(0,1fr)}
+.today[data-layout="list"] .today-side:empty{display:none}
+.hero.still .hero-text,.hero.still .brushed path[stroke-linecap]{animation:none}
+.hero.no-art .hero-text{width:100%;padding-right:40px}
+.hero-art.image{width:min(46%,520px)}
+.hero-art.image img{display:block;width:100%;height:100%;object-fit:cover}
+/* Stacked, on a narrow page: one column in reading order, each block as tall as it is. An app keeps the height it was given. */
+.home-grid.stacked{display:flex;flex-direction:column;gap:40px}
+.home-grid.stacked .home-cell{position:static}
+.home-grid.stacked .home-cell-body{height:auto;overflow:visible}
+.home-grid.stacked .home-cell-body>*{min-height:0}
+.home-grid.stacked .home-cell .hero{height:auto;min-height:0}
+.home-grid.stacked .home-cell .today-list{max-height:calc(4 * var(--row-h) + 4 * var(--row-gap) + 36px + 8px)}
+.home-grid.stacked .home-cell:has(.home-app) .home-cell-body{height:min(var(--cell-h),80vh)}
+
+/* Arranging. Every block is outlined and takes the pointer anywhere on its face, and blocks glide to where the layout puts them. */
+.home-grid.editing{transition:height var(--move);margin-bottom:96px}
+.home-grid.editing .home-cell{transition:transform var(--move),width var(--move),height var(--move)}
+.home-grid.editing .home-cell-body{outline:1px solid var(--border);outline-offset:7px;transition:outline-color var(--duration-base) var(--ease-standard),box-shadow var(--duration-base) var(--ease-standard),transform var(--duration-base) var(--ease-emphasized),opacity var(--duration-base) var(--ease-standard)}
+.home-grid.editing .home-cell:hover .home-cell-body,.home-grid.editing .home-cell:focus-within .home-cell-body{outline-color:var(--accent)}
+.home-cell-grab{position:absolute;inset:-8px;z-index:1;margin:0;padding:0;border:0;border-radius:var(--radius-xl);background:transparent;cursor:grab;touch-action:none}
+.home-cell-grab:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
+.home-cell-bar{position:absolute;z-index:3;top:8px;right:8px;display:flex;align-items:center;gap:2px;padding:3px;border:1px solid var(--border);border-radius:var(--radius-lg);background:var(--surface);box-shadow:var(--shadow-md);animation:motion-pop var(--duration-slow) var(--ease-emphasized) backwards}
+.home-cell-name{display:inline-flex;align-items:center;gap:4px;padding:0 8px 0 4px;font-size:var(--fs-xs);line-height:24px;font-weight:600;color:var(--text);white-space:nowrap;pointer-events:none}
+.home-cell-name svg{color:var(--text-3)}
+.home-cell-btn{display:inline-grid;place-items:center;width:26px;height:26px;padding:0;border:0;border-radius:var(--radius-sm);background:transparent;color:var(--text-2);cursor:pointer}
+.home-cell-btn:hover{background:var(--hover);color:var(--text)}
+.home-cell-btn.danger:hover{background:var(--err-soft);color:var(--err)}
+.home-cell-btn:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+/* The edges a block is resized by: the right, the bottom, and the corner between them, which shows a mark. */
+.home-cell-size{position:absolute;z-index:2;touch-action:none}
+.home-cell-size.e{top:12px;bottom:20px;right:-16px;width:16px;cursor:ew-resize}
+.home-cell-size.s{left:12px;right:20px;bottom:-16px;height:16px;cursor:ns-resize}
+.home-cell-size.se{right:-14px;bottom:-14px;width:26px;height:26px;cursor:nwse-resize}
+.home-cell-size.se::after{content:"";position:absolute;right:10px;bottom:10px;width:10px;height:10px;border:solid var(--text-3);border-width:0 2px 2px 0;border-radius:0 0 4px 0;transition:border-color var(--duration-fast) var(--ease-standard),transform var(--duration-base) var(--ease-emphasized)}
+.home-cell-size.e::after,.home-cell-size.s::after{content:"";position:absolute;border-radius:var(--radius-full);background:var(--accent);opacity:0;transition:opacity var(--duration-fast) var(--ease-standard)}
+.home-cell-size.e::after{top:calc(50% - 16px);left:6px;width:4px;height:32px}
+.home-cell-size.s::after{left:calc(50% - 16px);top:6px;height:4px;width:32px}
+.home-cell-size:hover::after,.home-cell.sizing .home-cell-size::after{opacity:1}
+.home-cell-size.se:hover::after,.home-cell.sizing .home-cell-size.se::after{border-color:var(--accent);transform:translate(2px,2px)}
+/* A held block follows the pointer with no easing, lifted over the rest. */
+.home-grid.editing .home-cell.dragging,.home-grid.editing .home-cell.sizing{z-index:5;transition:none}
+.home-cell.dragging .home-cell-grab{cursor:grabbing}
+.home-grid.editing .home-cell.dragging .home-cell-body{transform:scale(1.012);opacity:.96;background:var(--bg);outline-color:var(--accent);box-shadow:0 0 0 8px var(--bg),var(--shadow-lg),0 24px 48px -12px rgba(5,15,64,.22)}
+.home-grid.editing .home-cell.sizing .home-cell-body{outline-color:var(--accent)}
+.home-grid.holding{user-select:none}
+.home-grid.holding .home-cell:not(.dragging):not(.sizing) .home-cell-bar{opacity:0;transition:opacity var(--duration-fast) var(--ease-standard)}
+/* Where the held block lands. */
+.home-drop{position:absolute;top:0;left:0;border:2px dashed color-mix(in srgb,var(--accent) 55%,transparent);border-radius:var(--radius-xl);background:color-mix(in srgb,var(--accent) 9%,transparent);transition:transform 180ms var(--ease-emphasized),width 180ms var(--ease-emphasized),height 180ms var(--ease-emphasized);animation:motion-fade var(--duration-base) var(--ease-standard)}
+.home-cell-dims{position:absolute;z-index:4;right:12px;bottom:12px;padding:2px 8px;border-radius:var(--radius-full);background:var(--accent);color:var(--on-ink);font-size:var(--fs-2xs);line-height:18px;font-weight:600;font-variant-numeric:tabular-nums;pointer-events:none}
+.home-cell.fresh .home-cell-body{animation:home-pop 480ms var(--ease-emphasized) backwards}
+@keyframes home-pop{from{opacity:0;transform:scale(.94) translateY(12px)}}
+@keyframes home-bar-in{from{opacity:0;transform:translateY(-12px)}}
+/* The bar over Home while it is arranged: it stays at the top of the window. */
+.home-editbar{position:sticky;top:12px;z-index:15;margin:-4px 0 4px;animation:home-bar-in var(--duration-slow) var(--ease-emphasized) backwards}
+.home-editbar-in{display:flex;align-items:center;flex-wrap:wrap;gap:6px;padding:8px 8px 8px 16px;border:1px solid var(--border);border-radius:var(--radius-2xl);background:color-mix(in srgb,var(--surface) 88%,transparent);-webkit-backdrop-filter:blur(14px) saturate(1.2);backdrop-filter:blur(14px) saturate(1.2);box-shadow:var(--shadow-lg)}
+.home-editbar-title{font-size:var(--fs-sm);font-weight:600;color:var(--text)}
+.home-editbar-hint{font-size:var(--fs-xs);color:var(--text-2)}
+.home-editbar-gap{flex:1}
+/* Adding a block, and a block's settings. */
+.home-add{max-width:560px}
+.home-dialog-title{margin:0;font-size:var(--fs-md);font-weight:600;color:var(--text)}
+.home-dialog-about{margin:-8px 0 0;font-size:var(--fs-sm);line-height:20px;color:var(--text-2)}
+.home-add-list{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:4px;max-height:min(60vh,520px);overflow:auto}
+.home-add-item{width:100%;display:flex;align-items:flex-start;gap:12px;padding:10px 12px;border:1px solid transparent;border-radius:var(--radius-lg);background:transparent;color:inherit;font:inherit;text-align:left;cursor:pointer;transition:background-color var(--duration-fast) var(--ease-standard),transform var(--duration-fast) var(--ease-standard)}
+.home-add-item:hover{background:var(--hover);border-color:var(--border-subtle)}
+.home-add-item:active{transform:scale(.99)}
+.home-add-item:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+.home-add-icon{flex:none;display:grid;place-items:center;width:36px;height:36px;border-radius:var(--radius-md);background:var(--accent-soft);color:var(--accent-text)}
+.home-add-text{display:flex;flex-direction:column;gap:2px;min-width:0}
+.home-add-name{font-size:var(--fs-sm);font-weight:600;color:var(--text)}
+.home-add-about{font-size:var(--fs-xs);line-height:18px;color:var(--text-2)}
+/* The top of Home: its pages as tabs, when it has more than one. */
+.home{position:relative}
+.home-top{display:flex;align-items:center;gap:12px;min-height:32px}
+/* Customize is pinned to the window's bottom right corner, over the page as it scrolls. */
+.home-customize{position:fixed;right:24px;bottom:24px;z-index:17;width:var(--btn-h);height:var(--btn-h);border-radius:50%;background:var(--surface);border-color:var(--border);color:var(--text-2);box-shadow:var(--shadow-md);opacity:.85;transition:opacity var(--duration-base) var(--ease-standard)}
+.home-customize:hover,.home-customize:focus-visible{opacity:1}
+.home-pages{display:flex;align-items:center;gap:8px;min-width:0;flex:1}
+.home-pages ul{list-style:none;margin:0;padding:0;display:flex;align-items:center;gap:4px;min-width:0;overflow:auto hidden;scrollbar-width:none}
+.home-pages li{flex:none;display:flex;align-items:center;gap:2px;border-radius:var(--radius-md)}
+.home-pages a{display:block;padding:6px 12px;border-radius:var(--radius-md);font-size:var(--fs-sm);line-height:20px;font-weight:500;color:var(--text-2);text-decoration:none;transition:background-color var(--duration-fast) var(--ease-standard),color var(--duration-fast) var(--ease-standard)}
+.home-pages a:hover{background:var(--hover);color:var(--text)}
+.home-pages a[aria-current="page"]{background:var(--accent-soft);color:var(--accent-text);font-weight:600}
+.home-pages a:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+.home-pages li.on:has(.home-page-name){padding:2px 4px 2px 2px;background:var(--accent-soft)}
+.home-page-name{field-sizing:content;min-width:6ch;max-width:240px;padding:4px 8px;border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--surface);color:var(--text);font:inherit;font-size:var(--fs-sm);line-height:20px;font-weight:600}
+.home-page-name:focus-visible{outline:2px solid var(--accent);outline-offset:0}
+.home-blank{padding:48px 0;text-align:center}
+/* How a block is set to look. */
+.home-cell.card-outline .home-cell-body,.home-cell.card-filled .home-cell-body{padding:16px;border:1px solid var(--border)}
+.home-cell.card-filled .home-cell-body{background:var(--surface);box-shadow:var(--shadow-sm)}
+.home-cell:is(.card-outline,.card-filled):has(.home-app,.hero) .home-cell-body{padding:0}
+/* The blocks that list, show a file or count. */
+.home-row>svg{flex:none;color:var(--text-3)}
+.home-approvals{list-style:none;margin:0;padding:0;display:flex;flex-direction:column}
+.home-approval{display:flex;flex-direction:column;gap:4px;padding:12px 0;border-bottom:1px solid var(--border-subtle)}
+.home-approval:last-child{border-bottom:0}
+.home-approval-q{margin:0;font-size:var(--fs-sm);line-height:20px;font-weight:600;color:var(--text)}
+.home-approval-by{margin:0;font-size:var(--fs-xs);line-height:18px;color:var(--text-2)}
+.home-approval-acts{display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin-top:6px}
+.home-approval-acts .btn{height:var(--btn-h-sm);min-width:0;padding:0 var(--btn-px-sm);font-size:var(--fs-2xs)}
+.home-block-sec:has(.home-result-frame,.home-result-img,.home-image){display:flex;flex-direction:column;height:100%}
+.home-result-frame{flex:1;min-height:0;width:100%;border:1px solid var(--border-subtle);border-radius:var(--radius-lg);background:#fff}
+.home-result-img{flex:1;min-height:0;width:100%;object-fit:contain}
+.home-image{flex:1;min-height:0;width:100%;border-radius:var(--radius-lg);object-fit:cover}
+.home-image.contain{object-fit:contain}
+.home-storage{display:flex;flex-direction:column;gap:8px;padding-top:6px}
+.home-storage-n{margin:0;font-size:var(--fs-sm);color:var(--text-body)}
+.home-storage-n b{font-size:var(--fs-md);color:var(--text)}
+.home-meter{height:8px;border-radius:999px;background:var(--surface-2);overflow:hidden}
+.home-meter span{display:block;height:100%;border-radius:999px;background:var(--accent)}
+.home-meter.full span{background:var(--err)}
+.home-app.zoomed{overflow:hidden}
+.home-set-file{display:flex;align-items:center;gap:8px}
+.home-set-file .input{flex:1;min-width:0}
+.home-set-label{display:block;margin-bottom:6px;font-size:var(--fs-sm);font-weight:500;color:var(--text)}
+.home-set-apps{list-style:none;margin:0;padding:8px 10px;display:flex;flex-direction:column;gap:6px;max-height:180px;overflow:auto;border:1px solid var(--border);border-radius:var(--radius-md)}
+.home-set-apps label{display:flex;align-items:center;gap:8px;margin:0;font-size:var(--fs-sm);font-weight:400;color:var(--text)}
+/* A block's settings: a panel at the right edge of the window, beside the page it changes. */
+.home{container:home/inline-size}
+.home-panel{position:fixed;top:0;right:0;bottom:0;z-index:18;width:min(360px,100vw);display:flex;flex-direction:column;border-left:1px solid var(--border);background:var(--surface);box-shadow:var(--shadow-lg);animation:home-panel-in var(--duration-slow) var(--ease-emphasized) backwards}
+.home-panel:focus{outline:none}
+.home-panel-head{flex:none;display:flex;align-items:flex-start;gap:12px;padding:16px 12px 16px 16px;border-bottom:1px solid var(--border-subtle)}
+.home-panel-title{flex:1;min-width:0}
+.home-panel-title h2{margin:0;font-size:var(--fs-md);line-height:24px;font-weight:600;color:var(--text)}
+.home-panel-title p{margin:2px 0 0;font-size:var(--fs-xs);line-height:18px;color:var(--text-2)}
+.home-panel-body{flex:1;min-height:0;overflow:hidden auto;scrollbar-width:thin;animation:home-panel-body-in var(--duration-base) var(--ease-standard) backwards}
+.home-panel-part{padding:16px;border-bottom:1px solid var(--border-subtle)}
+.home-panel-part:last-child{border-bottom:0}
+.home-panel-part .field:last-child{margin-bottom:0}
+.home-panel-h{margin:0 0 12px;font-size:var(--fs-3xs);line-height:16px;font-weight:600;letter-spacing:.66px;text-transform:uppercase;color:var(--text-3)}
+.home-panel-pair{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.home-panel-pair .field{margin-bottom:0}
+.home-panel-pair .home-set-number{width:100%}
+.home-panel-acts{display:flex;flex-wrap:wrap;gap:8px}
+@keyframes home-panel-in{from{transform:translateX(100%)}}
+@keyframes home-panel-body-in{from{opacity:0;transform:translateX(8px)}}
+/* The page makes room for the panel where it can still hold the grid; narrower, the panel lies over its right side. */
+.home.with-panel>:is(.home-editbar,.home-top){margin-right:352px}
+@container home (min-width:1216px){.home.with-panel>.home-grid{margin-right:352px}}
+.home-grid.editing .home-cell.selected .home-cell-body{outline:2px solid var(--accent)}
+.home-note.small{font-size:var(--fs-xs);line-height:18px}
+.home-note.large{font-size:var(--fs-md);line-height:26px}
+.home-set-number{width:96px}
+.home-set-text{min-height:120px;resize:vertical}
+/* The blocks Home has besides its first four. */
+.home-block-sec{height:100%}
+.home-list{list-style:none;margin:0;padding:6px 0 0;display:flex;flex-direction:column}
+.home-list[aria-busy="true"]{min-height:96px}
+.home-row{display:flex;align-items:center;gap:12px;padding:10px 8px;margin:0 -8px;border-radius:var(--radius-md);color:inherit;text-decoration:none}
+.home-row:hover{background:var(--idle-soft)}
+.home-row:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+.home-row-name{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:var(--fs-heading);font-weight:600;color:var(--text)}
+.home-row-meta{flex:none;font-size:var(--fs-xs);color:var(--text-2)}
+.home-shortcuts{list-style:none;margin:0;padding:8px 0 0;display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px}
+.home-shortcut{display:flex;align-items:center;gap:10px;padding:12px 14px;border:1px solid var(--border);border-radius:var(--radius-lg);background:var(--surface);color:var(--text);font-size:var(--fs-sm);font-weight:500;text-decoration:none;transition:border-color var(--duration-fast) var(--ease-standard),box-shadow var(--duration-fast) var(--ease-standard),transform var(--duration-fast) var(--ease-standard)}
+.home-shortcut svg{color:var(--accent-text)}
+.home-shortcut:hover{border-color:var(--border-strong);box-shadow:var(--shadow-md);transform:translateY(-1px)}
+.home-shortcut:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.home-ask{flex:1;min-height:0;display:flex;flex-direction:column;align-items:flex-end;gap:10px;padding-top:6px}
+.home-ask-box{flex:1;width:100%;min-height:56px;resize:none}
+.home-note{margin:0;padding-top:6px;white-space:pre-wrap;overflow-wrap:anywhere;font-size:var(--fs-sm);line-height:22px;color:var(--text-body)}
+/* An app in Home: its bar, and the app filling the rest of the cell. */
+.home-app{height:100%;display:flex;flex-direction:column;border:1px solid var(--border);border-radius:var(--radius-xl);background:var(--surface);overflow:hidden}
+.home-app-bar{flex:none;display:flex;align-items:center;gap:6px;height:36px;padding:0 6px 0 12px;border-bottom:1px solid var(--border-subtle)}
+.home-app-bar .logo{flex:none}
+.home-app-bar .icon-btn{width:24px;height:24px;border-radius:var(--radius-sm)}
+.home-app-name{flex:1;min-width:0;margin:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:var(--fs-sm);font-weight:600;color:var(--text)}
+.home-app-owner{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:var(--fs-2xs);color:var(--text-2)}
+.home-app-frame{flex:1;min-height:0;width:100%;border:0;display:block;background:var(--surface)}
+.home-app-notice{flex:1;min-height:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;padding:20px;text-align:center}
+.home-app-notice p{margin:0;max-width:44ch;font-size:var(--fs-sm);line-height:20px;color:var(--text-2)}
+.home-app-notice .home-tile-pic{width:min(220px,100%);height:96px}
+@media (prefers-reduced-motion:reduce){
+  .home-grid.editing,.home-grid.editing .home-cell,.home-grid.editing .home-cell-body,.home-drop,.home-shortcut,.home-add-item{transition:none}
+  .home-cell.fresh .home-cell-body,.home-editbar,.home-cell-bar,.home-drop,.home-panel,.home-panel-body{animation:none}
+  .home-grid.editing .home-cell.dragging .home-cell-body{transform:none}
+}
+
 
 /* Admin > Policies: the connector policy rules, one rule's flow, and trying a call. */
 .policy-effect{display:inline-block;font-size:var(--fs-2xs);font-weight:600;line-height:1;padding:5px 9px;border-radius:var(--radius-full);white-space:nowrap;color:var(--text)}

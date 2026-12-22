@@ -1479,6 +1479,78 @@ export type FoldersView = {
     project: string;
 };
 
+export type Frame = {
+    /**
+     * The Frame as Markdown, with what it inherits, as an agent reads it; empty for any state but ok
+     */
+    markdown: string;
+    /**
+     * Why, for any state but ok
+     */
+    message?: string;
+    /**
+     * The Frame's name
+     */
+    name: string;
+    /**
+     * ok: the answer holds what Frames gave. off: Frames is not set up here. not_connected: sign in to Tapas again. denied: the connector policy does not let Knowledge read Frames
+     */
+    state: 'ok' | 'off' | 'not_connected' | 'denied';
+};
+
+export type FrameParent = {
+    /**
+     * The parent's name, the part of ref after the last slash
+     */
+    name: string;
+    /**
+     * The parent as Frames names it: org/name
+     */
+    ref: string;
+    /**
+     * The parent's version the Frame pins
+     */
+    version: string;
+};
+
+export type FrameSummary = {
+    /**
+     * Its one-line summary
+     */
+    description: string;
+    /**
+     * The Frame's name, which GET /api/frames/{name} reads
+     */
+    name: string;
+    /**
+     * With parents=true, the Frames it inherits from, in order; left out when it inherits from none, and always without parents=true
+     */
+    parents?: Array<FrameParent> | null;
+    /**
+     * Its latest version
+     */
+    version: string;
+};
+
+export type FramesList = {
+    /**
+     * The Frames the person may read, in Frames' order; empty for any state but ok
+     */
+    frames: Array<FrameSummary> | null;
+    /**
+     * With parents=true: some Frames' parents could not be read, so the hierarchy may miss links
+     */
+    incomplete?: boolean;
+    /**
+     * Why, for any state but ok
+     */
+    message?: string;
+    /**
+     * ok: the answer holds what Frames gave. off: Frames is not set up here. not_connected: sign in to Tapas again. denied: the connector policy does not let Knowledge read Frames
+     */
+    state: 'ok' | 'off' | 'not_connected' | 'denied';
+};
+
 export type Group = {
     label: string;
     value: string;
@@ -1504,6 +1576,88 @@ export type HomeBackupItem = {
     owner: string;
     person: string;
     status: BackupStatus;
+};
+
+export type HomeBlock = {
+    /**
+     * How many rows the block spans
+     */
+    h: number;
+    /**
+     * Names the block within the layout
+     */
+    id: string;
+    /**
+     * The block's own settings, at most 16 KiB as JSON
+     */
+    settings?: {
+        [key: string]: unknown;
+    };
+    /**
+     * What the block shows, such as hero, today, updates, recent-apps or app
+     */
+    type: string;
+    /**
+     * How many of the 12 columns the block spans
+     */
+    w: number;
+    /**
+     * The column the block starts at, from 0
+     */
+    x: number;
+    /**
+     * The row the block starts at, from 0
+     */
+    y: number;
+};
+
+export type HomeLayout = {
+    /**
+     * The pages, at least one and at most 8
+     */
+    pages: Array<HomePage>;
+    /**
+     * The layout's version: 1
+     */
+    version: number;
+};
+
+export type HomePage = {
+    /**
+     * The page's blocks, at most 24
+     */
+    blocks: Array<HomeBlock>;
+    /**
+     * Names the page within the layout
+     */
+    id: string;
+    /**
+     * What the person calls the page
+     */
+    name: string;
+};
+
+export type HomeView = {
+    /**
+     * Whether the person saved a layout; false for the standard one
+     */
+    custom: boolean;
+    /**
+     * Whether an app block shows its app in a frame: only where every app has an address of its own (subdomain mode)
+     */
+    embedApps: boolean;
+    /**
+     * The saved layout; absent for the standard one, which the web UI holds
+     */
+    layout?: HomeLayout;
+    /**
+     * Counts the person's saves, from 1; 0 for the standard layout
+     */
+    rev: number;
+    /**
+     * When the layout was saved; absent for the standard one
+     */
+    updatedAt?: string;
 };
 
 export type IdleStopInputBody = {
@@ -7842,6 +7996,209 @@ export type WarmFilesResponses = {
 };
 
 export type WarmFilesResponse = WarmFilesResponses[keyof WarmFilesResponses];
+
+export type ListFramesData = {
+    body?: never;
+    path?: never;
+    query?: {
+        /**
+         * Also read what each Frame inherits from: one get_frame call per Frame, at most 100
+         */
+        parents?: boolean;
+    };
+    url: '/api/frames';
+};
+
+export type ListFramesErrors = {
+    /**
+     * Unauthorized
+     */
+    401: ErrorModel;
+    /**
+     * Forbidden
+     */
+    403: ErrorModel;
+    /**
+     * Unprocessable Entity
+     */
+    422: ErrorModel;
+    /**
+     * Internal Server Error
+     */
+    500: ErrorModel;
+    /**
+     * Bad Gateway
+     */
+    502: ErrorModel;
+};
+
+export type ListFramesError = ListFramesErrors[keyof ListFramesErrors];
+
+export type ListFramesResponses = {
+    /**
+     * OK
+     */
+    200: FramesList;
+};
+
+export type ListFramesResponse = ListFramesResponses[keyof ListFramesResponses];
+
+export type GetFrameData = {
+    body?: never;
+    path: {
+        /**
+         * The Frame's name: lowercase letters, digits and dashes
+         */
+        name: string;
+    };
+    query?: never;
+    url: '/api/frames/{name}';
+};
+
+export type GetFrameErrors = {
+    /**
+     * Unauthorized
+     */
+    401: ErrorModel;
+    /**
+     * Forbidden
+     */
+    403: ErrorModel;
+    /**
+     * Not Found
+     */
+    404: ErrorModel;
+    /**
+     * Unprocessable Entity
+     */
+    422: ErrorModel;
+    /**
+     * Internal Server Error
+     */
+    500: ErrorModel;
+    /**
+     * Bad Gateway
+     */
+    502: ErrorModel;
+};
+
+export type GetFrameError = GetFrameErrors[keyof GetFrameErrors];
+
+export type GetFrameResponses = {
+    /**
+     * OK
+     */
+    200: Frame;
+};
+
+export type GetFrameResponse = GetFrameResponses[keyof GetFrameResponses];
+
+export type ResetHomeData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/home';
+};
+
+export type ResetHomeErrors = {
+    /**
+     * Unauthorized
+     */
+    401: ErrorModel;
+    /**
+     * Forbidden
+     */
+    403: ErrorModel;
+    /**
+     * Internal Server Error
+     */
+    500: ErrorModel;
+};
+
+export type ResetHomeError = ResetHomeErrors[keyof ResetHomeErrors];
+
+export type ResetHomeResponses = {
+    /**
+     * No Content
+     */
+    204: void;
+};
+
+export type ResetHomeResponse = ResetHomeResponses[keyof ResetHomeResponses];
+
+export type GetHomeData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/home';
+};
+
+export type GetHomeErrors = {
+    /**
+     * Unauthorized
+     */
+    401: ErrorModel;
+    /**
+     * Forbidden
+     */
+    403: ErrorModel;
+    /**
+     * Internal Server Error
+     */
+    500: ErrorModel;
+};
+
+export type GetHomeError = GetHomeErrors[keyof GetHomeErrors];
+
+export type GetHomeResponses = {
+    /**
+     * OK
+     */
+    200: HomeView;
+};
+
+export type GetHomeResponse = GetHomeResponses[keyof GetHomeResponses];
+
+export type SetHomeData = {
+    body: HomeLayout;
+    path?: never;
+    query?: never;
+    url: '/api/home';
+};
+
+export type SetHomeErrors = {
+    /**
+     * Unauthorized
+     */
+    401: ErrorModel;
+    /**
+     * Forbidden
+     */
+    403: ErrorModel;
+    /**
+     * Request Entity Too Large
+     */
+    413: ErrorModel;
+    /**
+     * Unprocessable Entity
+     */
+    422: ErrorModel;
+    /**
+     * Internal Server Error
+     */
+    500: ErrorModel;
+};
+
+export type SetHomeError = SetHomeErrors[keyof SetHomeErrors];
+
+export type SetHomeResponses = {
+    /**
+     * OK
+     */
+    200: HomeView;
+};
+
+export type SetHomeResponse = SetHomeResponses[keyof SetHomeResponses];
 
 export type GetIdleStopPolicyData = {
     body?: never;

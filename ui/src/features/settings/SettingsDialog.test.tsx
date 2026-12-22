@@ -51,7 +51,7 @@ describe('Settings', () => {
     api()
     renderApp('/settings')
     await waitFor(async () =>
-      expect(await entries()).toEqual(['Connected accounts', 'Memories', 'Model', 'Acting for you', 'Secrets', 'Deploy from your computer', 'API tokens', 'About']),
+      expect(await entries()).toEqual(['Connected accounts', 'Model', 'Acting for you', 'Secrets', 'Deploy from your computer', 'API tokens', 'About']),
     )
     const d = await dialog()
     expect(within(d).getByRole('link', { name: 'Connected accounts' }).getAttribute('aria-current')).toBe('page')
@@ -63,14 +63,14 @@ describe('Settings', () => {
     api({ 'GET /api/me': { body: adminMe } })
     renderApp('/settings')
     await waitFor(async () => expect(await entries()).toContain('Model'))
-    expect(await entries()).toEqual(['Connected accounts', 'Memories', 'Model', 'Acting for you', 'Secrets', 'Deploy from your computer', 'API tokens', 'About'])
+    expect(await entries()).toEqual(['Connected accounts', 'Model', 'Acting for you', 'Secrets', 'Deploy from your computer', 'API tokens', 'About'])
   })
 
   it('leaves out Model and Acting for you where the platform has neither', async () => {
     api({ 'GET /api/ai/agent': { body: { ...agent, available: false } }, 'GET /api/auth/agent-access': { body: { enabled: false, active: false, blocked: false } } })
     renderApp('/settings/model')
     expect(await screen.findByText('You cannot use the coding agent on this platform.')).toBeTruthy()
-    expect(await entries()).toEqual(['Connected accounts', 'Memories', 'Secrets', 'Deploy from your computer', 'API tokens', 'About'])
+    expect(await entries()).toEqual(['Connected accounts', 'Secrets', 'Deploy from your computer', 'API tokens', 'About'])
   })
 
   it('gives each entry its own address, and keeps the page behind it while moving between them', async () => {
@@ -94,7 +94,6 @@ describe('Settings', () => {
     ['/settings/about', 'About'],
     ['/settings/tokens', 'API tokens'],
     ['/settings/secrets', 'Secrets'],
-    ['/settings/memories', 'Memories'],
   ])('names %s once, as the heading of the dialog’s open entry', async (path, name) => {
     api()
     renderApp(path)
@@ -103,9 +102,8 @@ describe('Settings', () => {
     expect(within(d).getByRole('link', { name }).getAttribute('aria-current')).toBe('page')
   })
 
-  // Your agent and API each held several settings; old links and bookmarks still work.
+  // API held several settings; old links and bookmarks still work.
   it.each([
-    ['/settings/agent', '/settings/memories', 'Memories'],
     ['/settings/api', '/settings/tokens', 'API tokens'],
     ['/settings/access', '/settings/tokens', 'API tokens'],
   ])('sends the old address %s to %s', async (from, to, name) => {

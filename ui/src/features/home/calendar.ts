@@ -12,13 +12,14 @@ export function dayRange(now: Date): { from: string; to: string } {
 }
 
 /** Today's calendar: its events, or a state saying why there are none (no calendar, not connected, not allowed). */
-export function useCalendarDay(now: Date) {
+export function useCalendarDay(now: Date, enabled = true) {
   const query = dayRange(now)
   return useQuery({
     queryKey: ['calendar', query.from, query.to],
     queryFn: async () => (await listCalendarEvents({ query, throwOnError: true })).data,
     staleTime: FRESH_MS,
     retry: false,
+    enabled,
   })
 }
 

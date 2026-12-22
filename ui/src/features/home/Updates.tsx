@@ -2,6 +2,7 @@
 // (news.ts), numbered, each a headline over a few lines of what happened,
 // the connectors it came from and the person it is about. A workflow run's
 // words are its agent's last reply, read once it shows.
+import type { CSSProperties } from 'react'
 import { Link } from 'react-router'
 import type { AttentionEntry } from '..'
 import { useShared, useWorkspaces } from '../../lib/queries'
@@ -40,14 +41,14 @@ function settled<T>(q: { data?: T; isError: boolean }, empty: T): T | undefined 
   return q.data ?? (q.isError ? empty : undefined)
 }
 
-/** The newest updates, or undefined while any of their lists loads. */
-function useNews(now: number): Update[] | undefined {
+/** The newest `count` updates, or undefined while any of their lists loads. */
+function useNews(now: number, count: number): Update[] | undefined {
   const jobs = settled(useJobs(), [])
   const shared = settled(useShared(), { items: [] })
   const plans = settled(usePendingPlans(), [])
   const apps = settled(useWorkspaces(), [])
   if (!jobs || !shared || !plans || !apps) return undefined
-  return newest(runUpdates(jobs, now), sharedUpdates(shared.items ?? [], now), approvalUpdates(plans), appUpdates(apps)).slice(0, SHOWN)
+  return newest(runUpdates(jobs, now), sharedUpdates(shared.items ?? [], now), approvalUpdates(plans), appUpdates(apps)).slice(0, count)
 }
 
 /** Widths of the placeholder titles, so the three do not read as one block. */
@@ -97,17 +98,32 @@ function UpdateItem({ item, n }: { item: Update; n: number }) {
   )
 }
 
-export function Updates({ now }: { now: Date }) {
-  const items = useNews(now.getTime())
+/** count is how many updates show, and columns how many sit side by side. showTitle false hides the title and its link. */
+export function Updates({
+  now,
+  count = SHOWN,
+  columns = 3,
+  title = 'New updates',
+  showTitle = true,
+}: {
+  now: Date
+  count?: number
+  columns?: number
+  title?: string
+  showTitle?: boolean
+}) {
+  const items = useNews(now.getTime(), count)
   return (
-    <section className="updates home-sec" aria-labelledby="updates-h">
-      <div className="home-sec-head">
+    <section className="updates home-sec" aria-labelledby="updates-h" style={{ '--updates-cols': columns } as CSSProperties}>
+      <div className={showTitle ? 'home-sec-head' : 'sr-only'}>
         <h2 id="updates-h" className="home-sec-h">
-          New updates
+          {title || 'New updates'}
         </h2>
-        <Link className="home-all" to="/activity">
-          View all
-        </Link>
+        {showTitle && (
+          <Link className="home-all" to="/activity">
+            View all
+          </Link>
+        )}
       </div>
       {items === undefined && <UpdatesSkeleton />}
       {items?.length === 0 && <p className="home-empty">Nothing new this week.</p>}

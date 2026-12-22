@@ -15,6 +15,7 @@ import { useServerInfo, useShared, useStartStop, useTemplateCategories, useTempl
 import { appLink, openLink, pillStatus } from '../apps/status'
 import { setTheme, useTheme, type Theme } from '../../lib/theme'
 import { useIsAdmin } from '../settings/admin/queries'
+import { useKnowledgePlaces } from '../knowledge/sections'
 import { useAdminPlaces, useSettingsPlaces, type Place } from '../settings/sections'
 
 /** A line icon in the palette's icon column. */
@@ -155,6 +156,7 @@ export function usePaletteSections(): PaletteSection[] {
   const apiDocs = useServerInfo().data?.apiDocs ?? false
   const theme = useTheme()
   const feature = useFeaturePalette()
+  const knowledge = useKnowledgePlaces()
   const settings = useSettingsPlaces().places
   const adminTabs = useAdminPlaces()
   const admin = useIsAdmin()
@@ -169,7 +171,8 @@ export function usePaletteSections(): PaletteSection[] {
     // Pages with no sidebar item are listed by hand, or nothing would lead to them.
     page('terminal', 'Terminal', SquareTerminal, '/terminal'),
     page('settings', 'Settings', PART_ICONS.settings, '/settings'),
-    // Each entry of Settings, and for a platform admin each tab of Admin, by its own name.
+    // Each tab of Knowledge, each entry of Settings, and for a platform admin each tab of Admin, by its own name.
+    ...knowledge.map((p) => place('knowledge', 'Knowledge', p)),
     ...settings.map((p) => place('settings', 'Settings', p)),
     ...(admin ? [page('admin', 'Admin', PART_ICONS.settings, '/admin'), ...adminTabs.map((p) => place('admin', 'Admin', p))] : []),
   ]

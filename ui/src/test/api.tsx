@@ -56,6 +56,8 @@ export function mockApi(routes: Record<string, Handler | Handler[]>) {
     // The sidebar counts pending plans on every page; a test that does not
     // mock the list sees none.
     if (key === PENDING && !(key in routes)) return json({ body: [] })
+    // Home asks for the person's layout; a test that does not mock it draws the standard one.
+    if (key === 'GET /api/home' && !(key in routes)) return json({ body: { custom: false, rev: 0, embedApps: false } })
     // Chat asks for the spending limit when a reply fails; a test that does
     // not mock it runs where limits are off.
     if (key === LIMIT && !(key in routes)) return json({ body: { enabled: false } })

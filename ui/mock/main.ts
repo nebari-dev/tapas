@@ -707,6 +707,9 @@ const papermillDone = [
 // ?files=starting|busy|stale shows the picker's waiting, failure and updating states.
 const filesMode = new URLSearchParams(window.location.search).get('files')
 // ?empty=1 shows a user with no apps.
+// ?embed=1: every app has an address of its own, and the web UI may frame it (HomeView.embedApps).
+const embedApps = new URLSearchParams(window.location.search).get('embed') === '1'
+if (embedApps) for (const a of apps) if (a.url) a.url = `/sample-app.html?app=${encodeURIComponent(a.displayName || a.name)}`
 const listed = new URLSearchParams(window.location.search).get('empty') === '1' ? [] : apps
 
 // alice's API tokens; ?tokens=none shows the empty list, ?docs=0 hides the API docs link.
@@ -866,6 +869,34 @@ const memories = [
   { id: 'mem-7', text: 'Writes commit messages as conventional commits', createdAt: '2026-11-20T09:00:00Z', updatedAt: '2026-11-20T09:00:00Z' },
   { id: 'mem-8', text: 'Works in the US Eastern time zone', createdAt: '2026-11-18T09:00:00Z', updatedAt: '2026-11-18T09:00:00Z' },
   { id: 'mem-9', text: 'Reviews happen on Thursdays, so finish drafts by Wednesday', createdAt: '2026-11-15T09:00:00Z', updatedAt: '2026-11-15T09:00:00Z' },
+]
+
+/** The organization's Frames the signed-in person may read, as list_frames and get_frame answer. */
+const mockFrames = [
+  {
+    name: 'brand-voice',
+    version: '1.2.0',
+    parents: [] as { ref: string; name: string; version: string }[],
+    description: 'How we write: tone, words to use and avoid',
+    markdown: '# Brand voice\n\nWrite plainly. Short sentences, active voice.\n\n## Words\n\n- Say **app**, not *application*.\n- Say **workflow**, not *pipeline*.\n\n## Avoid\n\n- Jargon a customer would not use.\n- Exclamation marks.',
+  },
+  {
+    name: 'forecasting-team',
+    version: '0.4.0',
+    description: 'Goals, owners and the models the forecasting team runs',
+    parents: [
+      { ref: 'acme/brand-voice', name: 'brand-voice', version: '1.2.0' },
+      { ref: 'acme/nebari-platform', name: 'nebari-platform', version: '0.3.1' },
+    ],
+    markdown: '# Forecasting team\n\n## Goals\n\nWeekly demand forecasts for every region, ready by Monday 9:00.\n\n## Rules\n\n1. Every model has an owner.\n2. A forecast that misses by more than 15% is reviewed on Thursday.',
+  },
+  {
+    name: 'nebari-platform',
+    version: '0.3.1',
+    description: 'Terms: app, job, template, workflow',
+    parents: [{ ref: 'nebari/glossary', name: 'glossary', version: '2.0.0' }],
+    markdown: '# Nebari platform\n\n| Term | Meaning |\n| --- | --- |\n| App | Something that runs and has an address |\n| Job | Work that runs on a schedule and stops |\n| Template | What an app or job is made from |',
+  },
 ]
 
 const connectors: MockConnector[] = [
@@ -1624,6 +1655,26 @@ window.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
   }
   if (key === 'GET /api/sizes') return reply(200, { items: singleNodeSizes, custom: allowance })
   if (key === 'GET /api/idle-stop') return reply(200, idlePolicy)
+  // Home's layout, kept for the tab. ?embed=1 is a gateway that serves every app on an address of its own,
+  // so an app block frames its app; the running apps then answer from mock/public/sample-app.html.
+  if (url.pathname === '/api/home') {
+    const HOME_KEY = 'mock-home'
+    const stored = window.sessionStorage.getItem(HOME_KEY)
+    const view = (raw: string | null) => {
+      const kept = raw ? (JSON.parse(raw) as { rev: number; layout: unknown }) : undefined
+      return { custom: !!kept, rev: kept?.rev ?? 0, layout: kept?.layout, updatedAt: kept ? new Date().toISOString() : undefined, embedApps: embedApps }
+    }
+    if (req.method === 'GET') return aiParams.get('home') === 'down' ? reply(500, { title: 'The server failed.' }) : reply(200, view(stored))
+    if (req.method === 'DELETE') {
+      window.sessionStorage.removeItem(HOME_KEY)
+      return reply(204, null)
+    }
+    if (req.method === 'PUT') {
+      const next = JSON.stringify({ rev: (stored ? (JSON.parse(stored) as { rev: number }).rev : 0) + 1, layout: await req.json() })
+      window.sessionStorage.setItem(HOME_KEY, next)
+      return reply(200, view(next))
+    }
+  }
   if (key === 'GET /api/shared')
     return reply(200, {
       empty: 'Nothing has been shared with you yet.',
@@ -1658,6 +1709,29 @@ window.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
       if (i < 0) return reply(404, { status: 404, title: 'No such memory.' })
       memories.splice(i, 1)
       return reply(204, null)
+    }
+  }
+  // Frames is on in the mock unless ?frames=off; ?frames=signin has no token for the person, ?frames=none no Frames.
+  if (url.pathname.startsWith('/api/frames')) {
+    const frames = params.get('frames')
+    const name = decodeURIComponent(url.pathname.slice('/api/frames/'.length))
+    const state = frames === 'off' ? 'off' : frames === 'signin' ? 'not_connected' : 'ok'
+    const message =
+      state === 'off' ? 'Frames is not set up on this platform.' : state === 'not_connected' ? "Sign out of Tapas and sign in again to read your organization's Frames." : undefined
+    if (key === 'GET /api/frames') {
+      // ?parents=true reads what each inherits from, as the gateway does with one get_frame per Frame.
+      const withParents = url.searchParams.get('parents') === 'true'
+      const list =
+        state === 'ok' && frames !== 'none'
+          ? mockFrames.map(({ name, version, description, parents }) => ({ name, version, description, ...(withParents && parents.length ? { parents } : {}) }))
+          : []
+      return reply(200, { state, message, frames: list })
+    }
+    if (req.method === 'GET' && name) {
+      if (state !== 'ok') return reply(200, { state, message, name, markdown: '' })
+      const f = mockFrames.find((x) => x.name === name)
+      if (!f) return reply(404, { status: 404, title: `There is no Frame named ${name} that you can read.` })
+      return reply(200, { state, name, markdown: f.markdown })
     }
   }
   if (url.pathname.startsWith('/api/connectors')) {
