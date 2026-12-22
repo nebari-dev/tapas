@@ -567,16 +567,20 @@ type Workflow struct {
 	Latest      int64
 	CreatedAt   dbtime.Time
 	UpdatedAt   dbtime.Time
+	SourceKind  string
+	SourceUrl   string
+	SourcePath  string
 }
 
 type WorkflowVersion struct {
-	WorkflowID  string
-	Version     int64
-	Repository  string
-	Digest      string
-	Tag         string
-	Changes     string
-	PublishedAt dbtime.Time
+	WorkflowID     string
+	Version        int64
+	Repository     string
+	Digest         string
+	Tag            string
+	Changes        string
+	PublishedAt    dbtime.Time
+	SourceRevision string
 }
 
 type WorkloadBundle struct {

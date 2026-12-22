@@ -62,7 +62,7 @@ func (q *Queries) DeleteWorkflowVersions(ctx context.Context, workflowID string)
 }
 
 const getWorkflow = `-- name: GetWorkflow :one
-SELECT id, publisher, name, description, latest, created_at, updated_at FROM workflows WHERE id = $1
+SELECT id, publisher, name, description, latest, created_at, updated_at, source_kind, source_url, source_path FROM workflows WHERE id = $1
 `
 
 func (q *Queries) GetWorkflow(ctx context.Context, id string) (Workflow, error) {
@@ -76,12 +76,15 @@ func (q *Queries) GetWorkflow(ctx context.Context, id string) (Workflow, error) 
 		&i.Latest,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.SourceKind,
+		&i.SourceUrl,
+		&i.SourcePath,
 	)
 	return i, err
 }
 
 const getWorkflowByPublisherName = `-- name: GetWorkflowByPublisherName :one
-SELECT id, publisher, name, description, latest, created_at, updated_at FROM workflows WHERE publisher = $1 AND name = $2
+SELECT id, publisher, name, description, latest, created_at, updated_at, source_kind, source_url, source_path FROM workflows WHERE publisher = $1 AND name = $2
 `
 
 type GetWorkflowByPublisherNameParams struct {
@@ -100,12 +103,15 @@ func (q *Queries) GetWorkflowByPublisherName(ctx context.Context, arg GetWorkflo
 		&i.Latest,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.SourceKind,
+		&i.SourceUrl,
+		&i.SourcePath,
 	)
 	return i, err
 }
 
 const getWorkflowVersion = `-- name: GetWorkflowVersion :one
-SELECT workflow_id, version, repository, digest, tag, changes, published_at FROM workflow_versions WHERE workflow_id = $1 AND version = $2
+SELECT workflow_id, version, repository, digest, tag, changes, published_at, source_revision FROM workflow_versions WHERE workflow_id = $1 AND version = $2
 `
 
 type GetWorkflowVersionParams struct {
@@ -124,13 +130,14 @@ func (q *Queries) GetWorkflowVersion(ctx context.Context, arg GetWorkflowVersion
 		&i.Tag,
 		&i.Changes,
 		&i.PublishedAt,
+		&i.SourceRevision,
 	)
 	return i, err
 }
 
 const insertWorkflow = `-- name: InsertWorkflow :execrows
-INSERT INTO workflows (id, publisher, name, description, latest, created_at, updated_at)
-VALUES ($1, $2, $3, $4, 0, $5, $5)
+INSERT INTO workflows (id, publisher, name, description, latest, created_at, updated_at, source_kind, source_url, source_path)
+VALUES ($1, $2, $3, $4, 0, $5, $5, $6, $7, $8)
 ON CONFLICT (publisher, name) DO NOTHING
 `
 
@@ -140,6 +147,9 @@ type InsertWorkflowParams struct {
 	Name        string
 	Description string
 	CreatedAt   dbtime.Time
+	SourceKind  string
+	SourceUrl   string
+	SourcePath  string
 }
 
 func (q *Queries) InsertWorkflow(ctx context.Context, arg InsertWorkflowParams) (int64, error) {
@@ -149,6 +159,9 @@ func (q *Queries) InsertWorkflow(ctx context.Context, arg InsertWorkflowParams) 
 		arg.Name,
 		arg.Description,
 		arg.CreatedAt,
+		arg.SourceKind,
+		arg.SourceUrl,
+		arg.SourcePath,
 	)
 	if err != nil {
 		return 0, err
@@ -157,18 +170,19 @@ func (q *Queries) InsertWorkflow(ctx context.Context, arg InsertWorkflowParams) 
 }
 
 const insertWorkflowVersion = `-- name: InsertWorkflowVersion :exec
-INSERT INTO workflow_versions (workflow_id, version, repository, digest, tag, changes, published_at)
-VALUES ($1, $2, $3, $4, $5, $6, $7)
+INSERT INTO workflow_versions (workflow_id, version, repository, digest, tag, changes, published_at, source_revision)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
 `
 
 type InsertWorkflowVersionParams struct {
-	WorkflowID  string
-	Version     int64
-	Repository  string
-	Digest      string
-	Tag         string
-	Changes     string
-	PublishedAt dbtime.Time
+	WorkflowID     string
+	Version        int64
+	Repository     string
+	Digest         string
+	Tag            string
+	Changes        string
+	PublishedAt    dbtime.Time
+	SourceRevision string
 }
 
 func (q *Queries) InsertWorkflowVersion(ctx context.Context, arg InsertWorkflowVersionParams) error {
@@ -180,12 +194,13 @@ func (q *Queries) InsertWorkflowVersion(ctx context.Context, arg InsertWorkflowV
 		arg.Tag,
 		arg.Changes,
 		arg.PublishedAt,
+		arg.SourceRevision,
 	)
 	return err
 }
 
 const listWorkflowVersions = `-- name: ListWorkflowVersions :many
-SELECT workflow_id, version, repository, digest, tag, changes, published_at FROM workflow_versions WHERE workflow_id = $1 ORDER BY version DESC
+SELECT workflow_id, version, repository, digest, tag, changes, published_at, source_revision FROM workflow_versions WHERE workflow_id = $1 ORDER BY version DESC
 `
 
 // A workflow's versions, newest first.
@@ -206,6 +221,7 @@ func (q *Queries) ListWorkflowVersions(ctx context.Context, workflowID string) (
 			&i.Tag,
 			&i.Changes,
 			&i.PublishedAt,
+			&i.SourceRevision,
 		); err != nil {
 			return nil, err
 		}
@@ -221,7 +237,7 @@ func (q *Queries) ListWorkflowVersions(ctx context.Context, workflowID string) (
 }
 
 const listWorkflows = `-- name: ListWorkflows :many
-SELECT id, publisher, name, description, latest, created_at, updated_at FROM workflows WHERE latest > 0 ORDER BY updated_at DESC, id
+SELECT id, publisher, name, description, latest, created_at, updated_at, source_kind, source_url, source_path FROM workflows WHERE latest > 0 ORDER BY updated_at DESC, id
 `
 
 // Every workflow with a version, newest change first.
@@ -242,6 +258,9 @@ func (q *Queries) ListWorkflows(ctx context.Context) ([]Workflow, error) {
 			&i.Latest,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.SourceKind,
+			&i.SourceUrl,
+			&i.SourcePath,
 		); err != nil {
 			return nil, err
 		}
@@ -257,7 +276,7 @@ func (q *Queries) ListWorkflows(ctx context.Context) ([]Workflow, error) {
 }
 
 const listWorkflowsByPublisher = `-- name: ListWorkflowsByPublisher :many
-SELECT id, publisher, name, description, latest, created_at, updated_at FROM workflows WHERE publisher = $1 ORDER BY id
+SELECT id, publisher, name, description, latest, created_at, updated_at, source_kind, source_url, source_path FROM workflows WHERE publisher = $1 ORDER BY id
 `
 
 // Every workflow one person published.
@@ -278,6 +297,9 @@ func (q *Queries) ListWorkflowsByPublisher(ctx context.Context, publisher string
 			&i.Latest,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.SourceKind,
+			&i.SourceUrl,
+			&i.SourcePath,
 		); err != nil {
 			return nil, err
 		}
