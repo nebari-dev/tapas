@@ -1,7 +1,10 @@
 package store_test
 
 import (
+	"cmp"
 	"context"
+	"fmt"
+	"slices"
 	"testing"
 	"time"
 
@@ -197,4 +200,220 @@ func TestFailedWriteLeavesNoAuditRowAndNoChange(t *testing.T) {
 		t.Error("a failed update wrote an audit row")
 	}
 	requireNoChange(t, s, "a failed update")
+}
+
+// seedAudit appends 450 events, one a second, except that the 48th to the
+// 52nd newest share one millisecond, so pages of 50 split them. Ids do not
+// follow time, and rows are not written in time order. It returns the events
+// newest first by (at, id).
+func seedAudit(t *testing.T, s *store.Store) []store.AuditEvent {
+	t.Helper()
+	const n = 450
+	events := make([]store.AuditEvent, n)
+	for i := range events { // i counts from the newest
+		second := n - i
+		if i >= 47 && i < 52 {
+			second = n - 47
+		}
+		events[i] = store.AuditEvent{
+			ID: fmt.Sprintf("%03d", i*7%n), At: t0.Add(time.Duration(second) * time.Second),
+			Actor: []string{"alice", "bob", "system:cli"}[i%3], Via: "session",
+			Action:     []string{"app.create", "app.delete"}[i/3%2],
+			ObjectKind: []string{"app", "job"}[i/6%2], ObjectName: "lab",
+			ObjectID: fmt.Sprintf("o%d", i/12%4), Allowed: i%5 != 0,
+		}
+	}
+	for i := range events {
+		if err := s.Audit().Append(ctx, events[i*11%n]); err != nil {
+			t.Fatal(err)
+		}
+	}
+	slices.SortFunc(events, func(a, b store.AuditEvent) int {
+		return cmp.Or(b.At.Compare(a.At), cmp.Compare(b.ID, a.ID))
+	})
+	return events
+}
+
+func auditIDs(events []store.AuditEvent) []string {
+	ids := make([]string, len(events))
+	for i, e := range events {
+		ids[i] = e.ID
+	}
+	return ids
+}
+
+// pageThrough reads every page of size limit, each after the last row of the
+// one before, until a page comes back empty.
+func pageThrough(t *testing.T, s *store.Store, f store.AuditFilter, limit int) []string {
+	t.Helper()
+	ids := []string{}
+	var after store.AuditCursor
+	for range 1000 {
+		page, err := s.Audit().Page(ctx, f, after, limit)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(page) > limit {
+			t.Fatalf("a page of %d rows, want at most %d", len(page), limit)
+		}
+		if len(page) == 0 {
+			return ids
+		}
+		ids = append(ids, auditIDs(page)...)
+		last := page[len(page)-1]
+		after = store.AuditCursor{At: last.At, ID: last.ID}
+	}
+	t.Fatal("paging never ended")
+	return nil
+}
+
+func TestAuditPageReturnsEveryMatchOnceNewestFirst(t *testing.T) {
+	t.Parallel()
+	s := storetest.New(t)
+	events := seedAudit(t, s)
+	yes, no := true, false
+	from, to := events[300].At, events[100].At // both are the time of a row
+	tied := events[49].At
+	for _, tc := range []struct {
+		name   string
+		filter store.AuditFilter
+		match  func(store.AuditEvent) bool
+		want   int
+	}{
+		{"no filter", store.AuditFilter{}, func(store.AuditEvent) bool { return true }, 450},
+		{"action", store.AuditFilter{Action: "app.delete"}, func(e store.AuditEvent) bool { return e.Action == "app.delete" }, 225},
+		{"actor", store.AuditFilter{Actor: "bob"}, func(e store.AuditEvent) bool { return e.Actor == "bob" }, 150},
+		{"object kind", store.AuditFilter{ObjectKind: "job"}, func(e store.AuditEvent) bool { return e.ObjectKind == "job" }, 222},
+		{"object id", store.AuditFilter{ObjectID: "o2"}, func(e store.AuditEvent) bool { return e.ObjectID == "o2" }, 108},
+		{"allowed", store.AuditFilter{Allowed: &yes}, func(e store.AuditEvent) bool { return e.Allowed }, 360},
+		{"refused", store.AuditFilter{Allowed: &no}, func(e store.AuditEvent) bool { return !e.Allowed }, 90},
+		{"from is inclusive", store.AuditFilter{From: from}, func(e store.AuditEvent) bool { return !e.At.Before(from) }, 301},
+		{"to is exclusive", store.AuditFilter{To: to}, func(e store.AuditEvent) bool { return e.At.Before(to) }, 349},
+		{"from a shared millisecond", store.AuditFilter{From: tied}, func(e store.AuditEvent) bool { return !e.At.Before(tied) }, 52},
+		{"to a shared millisecond", store.AuditFilter{To: tied}, func(e store.AuditEvent) bool { return e.At.Before(tied) }, 398},
+		{
+			"every field",
+			store.AuditFilter{Action: "app.delete", Actor: "bob", ObjectKind: "job", ObjectID: "o2", Allowed: &yes, From: from, To: to},
+			func(e store.AuditEvent) bool {
+				return e.Action == "app.delete" && e.Actor == "bob" && e.ObjectKind == "job" && e.ObjectID == "o2" &&
+					e.Allowed && !e.At.Before(from) && e.At.Before(to)
+			},
+			3,
+		},
+		{"nothing matches", store.AuditFilter{Action: "app.delete", Actor: "carol"}, func(store.AuditEvent) bool { return false }, 0},
+		{"an empty range", store.AuditFilter{From: from, To: from}, func(store.AuditEvent) bool { return false }, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			want := []string{}
+			for _, e := range events {
+				if tc.match(e) {
+					want = append(want, e.ID)
+				}
+			}
+			if len(want) != tc.want {
+				t.Fatalf("the seed has %d matching events, want %d", len(want), tc.want)
+			}
+			for _, limit := range []int{50, 7} {
+				if got := pageThrough(t, s, tc.filter, limit); !slices.Equal(got, want) {
+					t.Errorf("pages of %d returned %d ids %v\nwant %d ids %v", limit, len(got), got, len(want), want)
+				}
+			}
+		})
+	}
+}
+
+// Events keep arriving while someone reads back: the older ones still come
+// once each.
+func TestAuditPageIsNotMovedByEventsWrittenBetweenPages(t *testing.T) {
+	t.Parallel()
+	for _, limit := range []int{7, 50} {
+		t.Run(fmt.Sprintf("pages of %d", limit), func(t *testing.T) {
+			s := storetest.New(t)
+			events := seedAudit(t, s)
+			got := []string{}
+			var after store.AuditCursor
+			for i := range 1000 {
+				page, err := s.Audit().Page(ctx, store.AuditFilter{}, after, limit)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if len(page) == 0 {
+					break
+				}
+				got = append(got, auditIDs(page)...)
+				last := page[len(page)-1]
+				after = store.AuditCursor{At: last.At, ID: last.ID}
+				newer := store.AuditEvent{ID: fmt.Sprintf("new%d", i), At: events[0].At.Add(time.Duration(i+1) * time.Second)}
+				if err := s.Audit().Append(ctx, newer); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if want := auditIDs(events); !slices.Equal(got, want) {
+				t.Errorf("paging returned %d ids %v\nwant %d ids %v", len(got), got, len(want), want)
+			}
+		})
+	}
+}
+
+func TestAuditPageReturnsWholeEvents(t *testing.T) {
+	t.Parallel()
+	s := storetest.New(t)
+	want := store.AuditEvent{
+		ID: "e1", At: t0, Actor: "alice", Via: "token:tok1", Action: "app.open", ObjectKind: "app", ObjectName: "lab",
+		ObjectID: "a1", ObjectNamespace: "javo-bob", ObjectOwner: "bob", Allowed: true, Detail: []byte(`{"k":1}`),
+	}
+	if err := s.Audit().Append(ctx, want); err != nil {
+		t.Fatal(err)
+	}
+	got, err := s.Audit().Page(ctx, store.AuditFilter{}, store.AuditCursor{}, 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 1 || fmt.Sprintf("%+v", got[0]) != fmt.Sprintf("%+v", want) {
+		t.Errorf("Page = %+v, want one event %+v", got, want)
+	}
+}
+
+// Rows hold whole milliseconds. A range bound between two of them keeps the
+// rows on its own side, and a cursor made from the time an event was appended
+// with still names that event's row.
+func TestAuditPageComparesTimesFinerThanAMillisecond(t *testing.T) {
+	t.Parallel()
+	s := storetest.New(t)
+	const us = time.Microsecond
+	// Stored as 0 ms: a, b, c. Stored as 1 ms: d.
+	for _, e := range []store.AuditEvent{
+		{ID: "a", At: t0}, {ID: "b", At: t0.Add(400 * us)}, {ID: "c", At: t0.Add(900 * us)}, {ID: "d", At: t0.Add(1000 * us)},
+	} {
+		if err := s.Audit().Append(ctx, e); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, tc := range []struct {
+		name   string
+		filter store.AuditFilter
+		after  store.AuditCursor
+		want   []string
+	}{
+		{"from between two milliseconds", store.AuditFilter{From: t0.Add(500 * us)}, store.AuditCursor{}, []string{"d"}},
+		{"to between two milliseconds", store.AuditFilter{To: t0.Add(500 * us)}, store.AuditCursor{}, []string{"c", "b", "a"}},
+		{"from a nanosecond past a row", store.AuditFilter{From: t0.Add(1)}, store.AuditCursor{}, []string{"d"}},
+		{"to a nanosecond past a row", store.AuditFilter{To: t0.Add(1)}, store.AuditCursor{}, []string{"c", "b", "a"}},
+		{"cursor at the time the event was appended with", store.AuditFilter{}, store.AuditCursor{At: t0.Add(400 * us), ID: "b"}, []string{"a"}},
+		{"cursor later than to", store.AuditFilter{To: t0.Add(500 * us)}, store.AuditCursor{At: t0.Add(1000 * us), ID: "d"}, []string{"c", "b", "a"}},
+		{"cursor earlier than to", store.AuditFilter{To: t0.Add(1000 * us)}, store.AuditCursor{At: t0, ID: "c"}, []string{"b", "a"}},
+		{"cursor with an id and no time", store.AuditFilter{}, store.AuditCursor{ID: "a"}, []string{}},
+		{"cursor with a time and no id", store.AuditFilter{}, store.AuditCursor{At: t0.Add(1000 * us)}, []string{"c", "b", "a"}},
+		{"cursor in the millisecond to excludes", store.AuditFilter{To: t0.Add(1000 * us)}, store.AuditCursor{At: t0.Add(1000 * us), ID: "z"}, []string{"c", "b", "a"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got, err := s.Audit().Page(ctx, tc.filter, tc.after, 10)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !slices.Equal(auditIDs(got), tc.want) {
+				t.Errorf("ids = %v, want %v", auditIDs(got), tc.want)
+			}
+		})
+	}
 }

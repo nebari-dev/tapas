@@ -70,6 +70,8 @@ func (f *Fixture) DeletePerson(name string) {
 type FailablePeople struct {
 	authn.People
 	Fail atomic.Bool
+	// FailBySubject fails BySubject only, so people can still sign in.
+	FailBySubject atomic.Bool
 }
 
 var ErrPeopleDown = errors.New("people unavailable")
@@ -86,6 +88,13 @@ func (p *FailablePeople) ByName(ctx context.Context, name string) (model.Person,
 		return model.Person{}, ErrPeopleDown
 	}
 	return p.People.ByName(ctx, name)
+}
+
+func (p *FailablePeople) BySubject(ctx context.Context, issuer, subject string) (model.Person, error) {
+	if p.FailBySubject.Load() {
+		return model.Person{}, ErrPeopleDown
+	}
+	return p.People.BySubject(ctx, issuer, subject)
 }
 
 func (p *FailablePeople) Search(ctx context.Context, prefix string, limit int) ([]model.Person, error) {

@@ -58,10 +58,12 @@ type Info struct {
 	TokenMaxDays int    `json:"tokenMaxDays" doc:"The longest expiry a new token may have, in days; 0 allows tokens that never expire"`
 	Version      string `json:"version" doc:"The release tag the server was built from (v0.2.22), or dev for a build that is not a release"`
 	Commit       string `json:"commit,omitempty" doc:"The full git commit the server was built from; absent when the build does not know it"`
+	Audit        bool   `json:"audit" doc:"The audit events are served at /api/audit/events (audit.page.enabled)"`
 }
 
 // TokensAPI serves /api/tokens: a person's personal API tokens. MaxLifetime
-// caps a new token's life; Docs says whether the API docs page is served.
+// caps a new token's life; Docs says whether the API docs page is served,
+// and Audit whether the audit events are.
 type TokensAPI struct {
 	Store *token.DBStore
 	// Roles says who is an admin, and so may make an admin token.
@@ -71,6 +73,7 @@ type TokensAPI struct {
 	MaxLifetime time.Duration
 	Now         func() time.Time
 	Docs        bool
+	Audit       bool
 }
 
 func viewOf(t token.Token) TokenView {
@@ -217,7 +220,7 @@ func (t *TokensAPI) Register(api huma.API) {
 		Errors: []int{http.StatusUnauthorized},
 	}, func(context.Context, *struct{}) (*struct{ Body Info }, error) {
 		b := buildinfo.Get()
-		return &struct{ Body Info }{Body: Info{APIDocs: t.Docs, TokenMaxDays: int(t.MaxLifetime / (24 * time.Hour)), Version: b.Version, Commit: b.Commit}}, nil
+		return &struct{ Body Info }{Body: Info{APIDocs: t.Docs, TokenMaxDays: int(t.MaxLifetime / (24 * time.Hour)), Version: b.Version, Commit: b.Commit, Audit: t.Audit}}, nil
 	})
 }
 
