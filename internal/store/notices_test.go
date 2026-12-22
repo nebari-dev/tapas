@@ -11,6 +11,30 @@ import (
 	"github.com/nebari-dev/javo/internal/store/storetest"
 )
 
+// A run's result is the one line people see for it; the last write wins.
+func TestARunsResultIsKeptOnTheRun(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	db := storetest.New(t)
+	job := questionJob(t, db, false)
+	run, err := db.Jobs().RequestRun(ctx, model.Actor{Person: "alice"}, job.ID, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, text := range []string{"Asked both for their views.", "Both accepted the next steps."} {
+		if err := db.Jobs().SetRunResult(ctx, run.ID, text); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got, err := db.Jobs().Run(ctx, run.ID)
+	if err != nil || got.Result != "Both accepted the next steps." {
+		t.Errorf("run %+v, %v", got, err)
+	}
+	if err := db.Jobs().SetRunResult(ctx, "no-such-run", "x"); !errors.Is(err, store.ErrNotFound) {
+		t.Errorf("no such run: %v", err)
+	}
+}
+
 // A run tells a person something: it is kept for them, newest first, and
 // audited on the job; it waits on nobody and nothing answers it.
 func TestANoticeIsKeptForItsPersonAndAudited(t *testing.T) {

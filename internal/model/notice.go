@@ -41,6 +41,14 @@ func (n *Notice) Validate() error {
 	return v.err()
 }
 
+// ValidRunResult checks a run's result, the one line people see for the
+// run: one line of visible text, as a notice's text is.
+func ValidRunResult(s string) error {
+	var v validator
+	v.line("result", s, MaxQuestionText, true)
+	return v.err()
+}
+
 // insidePath is whether link is a path of this site: one leading slash,
 // no scheme or host however it is read, and nothing a browser might take
 // for another site.

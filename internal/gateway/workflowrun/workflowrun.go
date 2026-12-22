@@ -214,6 +214,7 @@ func (a *API) Register(api huma.API) {
 	a.registerRun(api, run)
 	a.registerState(api, run)
 	a.registerNotices(api, run, mine)
+	a.registerResult(api, run)
 	huma.Register(api, mine(huma.Operation{
 		OperationID: "listQuestions", Method: http.MethodGet, Path: authn.QuestionsRoute,
 		Summary: "The questions workflows asked you that wait on your answer (browser only)",

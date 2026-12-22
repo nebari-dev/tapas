@@ -160,6 +160,16 @@ describe('historyRunUpdates', () => {
   })
 })
 
+describe('a run that set its result', () => {
+  it('reads as that line, never as its agent\'s last words', () => {
+    const run = { id: 'r1', trigger: 'answer' as const, outcome: 'Succeeded', finishTime: daysAgo(1), outputs: [], result: 'Both accepted the next steps.' }
+    const [u] = historyRunUpdates([{ job: 'talk', moreScheduled: false, scheduled: [], runs: [run] }], [job('talk', daysAgo(1))])
+    expect(u).toMatchObject({ body: 'Both accepted the next steps.', hasResult: true, succeeded: true })
+    const [plain] = historyRunUpdates([{ job: 'talk', moreScheduled: false, scheduled: [], runs: [{ ...run, result: undefined }] }], [job('talk', daysAgo(1))])
+    expect(plain).toMatchObject({ body: 'Finished.', hasResult: false })
+  })
+})
+
 describe('decidedUpdates', () => {
   it('leads each with what became of it, dated when it was decided', () => {
     const got = decidedUpdates([

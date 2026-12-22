@@ -387,6 +387,9 @@ every run, call list or not. Through its MCP at `http://127.0.0.1:7690/mcp`
 - `tell_person {person, text, link?}`: tells one person something they read
   among their recent activity, with nothing to answer (an end notice, say).
   `link` is a path inside the platform, such as `/files/Workflows/<name>`.
+- `set_result {text}`: the one line people see for this run on Activity and
+  its page, in place of its agent's last words (which may end in JSON for the
+  workflow). Set it to say what the run did; the last write wins.
 - `get_question {id}`: how a question ended (`open`, `answered` with `answer`,
   `declined`, `overdue`, `withdrawn`).
 - `run_info {}`: what started this run (`schedule`, `manual` or `answer`), the

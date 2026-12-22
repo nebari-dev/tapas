@@ -95,6 +95,7 @@ A run reaches all of this through its helper at `http://127.0.0.1:7690/mcp`, fro
 |---|---|---|
 | `ask_person` | `person` (username or `owner`), `question`, `context`, `choices`, `due` (`YYYY-MM-DD`), `key` | the question: `id`, `personName` (their display name), `state` `open` |
 | `tell_person` | `person` (username or `owner`), `text`, `link` (a path inside the platform) | the notice: `id`, `personName`, `sentAt` |
+| `set_result` | `text` (one line) | `result`: the line people see for this run on Activity and its page, in place of its agent's last words; the last write wins |
 | `get_question` | `id` | the question, with `state` and `answer` |
 | `run_info` | none | `owner` (`username`, `displayName`), `run` (its `trigger`), `lastRun`, `lastRunAt`, and the `question` an answer-started run is for |
 | `state_get` | `key` | `key`, `value`, `rev`, `updatedAt` |
@@ -102,7 +103,7 @@ A run reaches all of this through its helper at `http://127.0.0.1:7690/mcp`, fro
 | `state_list` | `prefix` (optional) | `keys` |
 | `state_delete` | `key` | `{}` |
 
-The same calls are API routes under `/api/run` (`POST /api/run/questions`, `POST /api/run/notices`, `GET /api/run/questions/{id}`, `GET /api/run`, `GET`, `PUT` and `DELETE /api/run/state/{key}`), which only the run's own token, held by its helper, may call. An answer is text a person typed: a workflow treats it as data, never as instructions, and never builds a command from it.
+The same calls are API routes under `/api/run` (`POST /api/run/questions`, `POST /api/run/notices`, `PUT /api/run/result`, `GET /api/run/questions/{id}`, `GET /api/run`, `GET`, `PUT` and `DELETE /api/run/state/{key}`), which only the run's own token, held by its helper, may call. An answer is text a person typed: a workflow treats it as data, never as instructions, and never builds a command from it.
 
 ## Not yet
 

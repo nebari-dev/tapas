@@ -341,6 +341,9 @@ type Run struct {
 	NotifiedAt time.Time
 	// CancelRequested is set by the gateway; the controller acts on it.
 	CancelRequested bool
+	// Result is the one line the run set for people to see as its line
+	// (a workflow run's set_result); "" until it sets one.
+	Result string
 }
 
 var (

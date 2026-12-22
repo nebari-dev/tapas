@@ -360,6 +360,7 @@ type JobRun struct {
 	CancelRequested bool
 	NotifiedAt      dbtime.NullTime
 	Slot            dbtime.NullTime
+	Result          string
 }
 
 type JobRunCall struct {

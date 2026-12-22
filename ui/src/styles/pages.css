@@ -50,6 +50,7 @@ ul.plain{list-style:none;margin:6px 0 0;padding:0}
 .atable .run-log-row>td{padding:0 16px 16px;background:var(--surface-2)}
 /* A workflow run, drawn as the chat draws a reply; under it, while it goes, what it waits on. */
 .run-view{--reply-gutter:40px;display:grid;gap:12px;padding-block:12px;padding-left:var(--reply-gutter);min-width:0}
+.run-view .run-result{margin:0;font-weight:500;color:var(--text);overflow-wrap:anywhere}
 @media (max-width:600px){.run-view{--reply-gutter:32px}}
 .run-waiting{margin:0;font-size:var(--fs-sm)}
 .run-full-log>summary{cursor:pointer;color:var(--text-2);font-size:var(--fs-sm)}
