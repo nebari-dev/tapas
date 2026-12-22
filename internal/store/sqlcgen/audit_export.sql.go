@@ -199,6 +199,39 @@ func (q *Queries) AuditExportSetAsideCount(ctx context.Context) (int64, error) {
 	return count, err
 }
 
+const auditExportSwitchNewest = `-- name: AuditExportSwitchNewest :many
+SELECT action FROM audit_events
+WHERE action IN ('audit.export.enabled', 'audit.export.disabled')
+ORDER BY at DESC, id DESC
+LIMIT 1
+`
+
+// The action of the newest row of the switch (AuditExport.Switch); none
+// when export was never switched. The WHERE repeats the predicate of the
+// partial index audit_events_switch (00048) exactly, so both engines use it.
+func (q *Queries) AuditExportSwitchNewest(ctx context.Context) ([]string, error) {
+	rows, err := q.db.QueryContext(ctx, auditExportSwitchNewest)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []string
+	for rows.Next() {
+		var action string
+		if err := rows.Scan(&action); err != nil {
+			return nil, err
+		}
+		items = append(items, action)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const auditExportWaitingStats = `-- name: AuditExportWaitingStats :one
 SELECT COUNT(*) AS waiting, CAST(COALESCE(MIN(at), 0) AS BIGINT) AS oldest
 FROM audit_events WHERE export_state = 0

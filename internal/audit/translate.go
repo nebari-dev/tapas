@@ -86,6 +86,11 @@ var actions = map[string]mapping{
 	"app.trust.on":         {},
 	"app.update":           {},
 
+	// The switch of export (store.AuditExport.Switch), about the setting
+	// audit.export.
+	"audit.export.disabled": {},
+	"audit.export.enabled":  {},
+
 	"backup.run": {},
 
 	// The broker's outcomes (internal/connectors/broker, record.go and
@@ -210,7 +215,7 @@ func StoredAction(name string) string {
 // settings are the names of Tapas's own settings, which are constants of
 // its code, by object kind.
 var settings = map[string][]string{
-	"settings": {"agents", "ai", "ai-models"},
+	"settings": {"agents", "ai", "ai-models", "audit.export"},
 	"storage":  {"requests"},
 }
 
