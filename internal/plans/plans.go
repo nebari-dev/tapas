@@ -28,6 +28,9 @@ const (
 	// SourceFollowUps is Tapas nudging about an overdue meeting follow-up.
 	SourceFollowUps = "follow-ups"
 	SourceMCPPrefix = "mcp:"
+	// SourceEditor is a plan someone who can edit an app asked its owner
+	// for (Requester.Person names them): publishing their draft.
+	SourceEditor = "editor"
 )
 
 // States. A plan stays Pending until it is approved, rejected or withdrawn:
@@ -41,9 +44,13 @@ const (
 	Failed   = store.PlanFailed
 )
 
-// KeepDecided is how long a decided plan is kept, so its approve page can
-// still say what became of it. A pending plan is never deleted.
-const KeepDecided = 24 * time.Hour
+// KeepDecided is how long a decided plan is kept: its approve page still
+// says what became of it, and the Activity page lists it. A pending plan is
+// never deleted.
+const KeepDecided = 30 * 24 * time.Hour
+
+// MaxDecided is how many decided plans Decided lists at most.
+const MaxDecided = 200
 
 var (
 	ErrNotFound = errors.New("plans: not found")
@@ -67,6 +74,8 @@ type Plan struct {
 	// Message is the catalog text for a plan that can no longer be decided.
 	Message   string    `json:"message,omitempty"`
 	CreatedAt time.Time `json:"createdAt"`
+	// DecidedAt is when it left pending; absent while it waits.
+	DecidedAt *time.Time `json:"decidedAt,omitempty" doc:"When it was approved, turned down or failed; absent while it waits"`
 	// ApproveURL is the page the owner approves the plan at, given when it
 	// is proposed so an agent can print it.
 	ApproveURL string `json:"approveURL,omitempty" doc:"The page where the owner approves or turns down this change"`
@@ -84,6 +93,11 @@ type Requester struct {
 	AppName string `json:"appName,omitempty" doc:"Display name of the app whose own token proposed the plan"`
 	AppKind string `json:"appKind,omitempty" doc:"Kind of that app's template, such as pi or claude-code"`
 	Job     bool   `json:"job,omitempty" doc:"A job's own token proposed the plan"`
+	// Person is who asked when it is someone other than the plan's owner:
+	// an editor of the owner's app.
+	Person string `json:"person,omitempty" doc:"Identity name of the person who asked, when not the owner"`
+	// PersonName is that person's display name when they asked.
+	PersonName string `json:"personName,omitempty" doc:"Display name of the person who asked, when not the owner"`
 }
 
 // body is a plan's stored body: the planned change and who asked. A body
@@ -169,7 +183,7 @@ func (s *Service) Create(ctx context.Context, owner, source string, by Requester
 	if w, ok := ctx.Value(storedKey{}).(*whenStored); ok && w.fn != nil {
 		if ferr := w.fn(key(out.ID), err); ferr != nil && err == nil {
 			// Stored, but what was asked on storing failed: never approvable.
-			if _, err := s.DB.Plans().Transition(context.WithoutCancel(ctx), model.Actor{Person: owner}, key(out.ID), Pending, Failed, ferr.Error(), Audit{}); err != nil {
+			if _, err := s.DB.Plans().Withdraw(context.WithoutCancel(ctx), model.Actor{Person: owner}, key(out.ID), ferr.Error()); err != nil {
 				slog.Error("fail a plan stored without its record", "err", err)
 			}
 			return Plan{}, ferr
@@ -227,8 +241,31 @@ func (s *Service) Pending(ctx context.Context, owner string) ([]Plan, error) {
 	return out, nil
 }
 
+// Decided lists owner's plans decided in the last KeepDecided, the newest
+// decision first, at most MaxDecided. Each one's ID is its stored id, as
+// Pending gives it.
+func (s *Service) Decided(ctx context.Context, owner string) ([]Plan, error) {
+	rows, err := s.DB.Plans().Decided(ctx, owner, s.now().Add(-KeepDecided), MaxDecided)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]Plan, 0, len(rows))
+	for _, r := range rows {
+		p, err := planOf(r.ID, r)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, p)
+	}
+	return out, nil
+}
+
 func planOf(id string, r store.Plan) (Plan, error) {
 	out := Plan{ID: id, Owner: r.Owner, Source: r.Source, State: r.State, Error: r.Error, CreatedAt: r.CreatedAt, row: r.ID}
+	if !r.DecidedAt.IsZero() {
+		at := r.DecidedAt
+		out.DecidedAt = &at
+	}
 	var b body
 	if err := json.Unmarshal(r.Body, &b); err != nil {
 		return Plan{}, err
@@ -292,7 +329,8 @@ func (s *Service) Reject(ctx context.Context, actor model.Actor, owner, id strin
 
 // Withdraw ends owner's pending plan id as Failed with reason, when whoever
 // asked for it no longer waits for the decision. A plan already decided or
-// gone is left as it is. It is not audited: nothing was decided.
+// gone is left as it is. It is not audited and Decided leaves it out:
+// nothing was decided.
 func (s *Service) Withdraw(ctx context.Context, owner, id, reason string) error {
 	p, err := s.Get(ctx, owner, id)
 	if errors.Is(err, ErrNotFound) || err == nil && p.State != Pending {
@@ -301,7 +339,7 @@ func (s *Service) Withdraw(ctx context.Context, owner, id, reason string) error 
 	if err != nil {
 		return err
 	}
-	if _, err := s.DB.Plans().Transition(ctx, model.Actor{Person: owner}, p.row, Pending, Failed, reason, Audit{}); err != nil && !errors.Is(err, store.ErrConflict) {
+	if _, err := s.DB.Plans().Withdraw(ctx, model.Actor{Person: owner}, p.row, reason); err != nil && !errors.Is(err, store.ErrConflict) {
 		return err
 	}
 	return nil

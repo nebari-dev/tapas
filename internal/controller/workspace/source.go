@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"fmt"
 	"path"
+	"strings"
 
 	"github.com/nebari-dev/javo/internal/model"
 	"github.com/nebari-dev/javo/internal/podspec"
@@ -61,6 +62,13 @@ func GitTokenSecretName(objectName string) string {
 	return SecretName(objectName, "git")
 }
 
+// ManagedRepoURL is where the pod of app, whose code Tapas keeps, clones it:
+// the gateway inside the cluster (repoBase), at the repository of the app or,
+// for a preview, of the app it previews.
+func ManagedRepoURL(repoBase string, app *model.App) string {
+	return strings.TrimSuffix(repoBase, "/") + "/api/repos/" + cmp.Or(app.ParentID, app.ID) + ".git"
+}
+
 // sourceFolder is the folder of the clone the app runs from.
 func sourceFolder(s *model.Source) string {
 	return path.Join(sourceRoot, path.Clean("/"+s.Path))
@@ -101,7 +109,7 @@ fi`
 
 // sourceSteps are the steps that make the clone and, for a template with a
 // build step, the site: clone, source-check, build and site-copy.
-func sourceSteps(ws *model.App, t *model.Template, baseURL string, img Images) ([]workload.Unit, error) {
+func sourceSteps(ws *model.App, t *model.Template, baseURL, repoBase string, img Images) ([]workload.Unit, error) {
 	if img.Clone == "" || img.Runner.Ref == "" {
 		return nil, fmt.Errorf("spec.source: the platform has no clone or runner image to clone with (set source.cloneImage and the controller's --runner-image)")
 	}
@@ -117,7 +125,13 @@ func sourceSteps(ws *model.App, t *model.Template, baseURL string, img Images) (
 		return workload.Unit{Name: name, Image: image, Env: []workload.Env{{Name: "HOME", Value: "/tmp"}}, Mounts: mounts}
 	}
 	clone := step(source.CloneContainer, img.Clone, srcMount, workload.Mount{Volume: cloneTmpVolume, Path: "/tmp"})
-	clone.Args = []string{"--repo=" + s.URL, "--ref=" + cmp.Or(s.Ref, "HEAD"), "--root=" + SourceDir, "--link=" + cloneLink, "--one-time", "--depth=1", "--submodules=off"}
+	repoURL, ref, depth := s.URL, cmp.Or(s.Ref, "HEAD"), "--depth=1"
+	if s.Managed {
+		// The gateway serves the repositories Tapas keeps, whole (no
+		// shallow fetches), to the clone token.
+		repoURL, ref, depth = ManagedRepoURL(repoBase, ws), cmp.Or(s.Ref, model.LiveBranch), "--depth=0"
+	}
+	clone.Args = []string{"--repo=" + repoURL, "--ref=" + ref, "--root=" + SourceDir, "--link=" + cloneLink, "--one-time", depth, "--submodules=off"}
 	if img.GitConfig != "" {
 		clone.Args = append(clone.Args, "--git-config="+img.GitConfig)
 	}

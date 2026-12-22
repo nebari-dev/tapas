@@ -108,6 +108,10 @@ sql:
             go_type: {import: github.com/nebari-dev/javo/internal/store/dbtime, type: Time}
           - column: "job_run_refusals.at"
             go_type: {import: github.com/nebari-dev/javo/internal/store/dbtime, type: Time}
+          - column: "job_run_call_log.at"
+            go_type: {import: github.com/nebari-dev/javo/internal/store/dbtime, type: Time}
+          - column: "workflow_versions.published_at"
+            go_type: {import: github.com/nebari-dev/javo/internal/store/dbtime, type: Time}
   - engine: postgresql
     schema: dialect/schema.sql
     queries: dialect/queries.sql

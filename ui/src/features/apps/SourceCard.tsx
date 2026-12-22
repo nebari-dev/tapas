@@ -1,9 +1,12 @@
 import { GitBranch, RefreshCw } from 'lucide-react'
 import { PartIcon } from '../../components/Section'
 import { useState } from 'react'
+import { Link } from 'react-router'
 import type { Workspace } from '../../api'
 import { fieldErrors, problemText } from '../../lib/http'
-import { useRedeploy, useSecrets, useSetSourceToken } from '../../lib/queries'
+import { useRedeploy, useSecrets, useSetSourceToken, useVersions } from '../../lib/queries'
+import { ago } from '../../lib/ago'
+import { how } from '../editing/DraftsAndHistory'
 import { Button } from '../../components/Button'
 import { Card } from '../../components/Card'
 import { CodeBlock } from '../../components/CodeBlock'
@@ -38,11 +41,11 @@ function TokenRow({ ws }: { ws: Workspace }) {
               hint="The secret that holds the repository's token. The app restarts when you save."
             />
             <div className="row">
-              <Button size="sm" variant="primary" disabled={!picked || picked === now || set.isPending} onClick={() => set.mutate(picked)}>
+              <Button variant="primary" disabled={!picked || picked === now || set.isPending} onClick={() => set.mutate(picked)}>
                 Save token
               </Button>
               {(now || ws.source?.hasToken) && (
-                <Button size="sm" disabled={set.isPending} onClick={() => set.mutate(null, { onSuccess: () => setPicked('') })}>
+                <Button disabled={set.isPending} onClick={() => set.mutate(null, { onSuccess: () => setPicked('') })}>
                   Remove token
                 </Button>
               )}
@@ -55,6 +58,42 @@ function TokenRow({ ws }: { ws: Workspace }) {
 }
 
 /**
+ * What an app whose code Tapas keeps runs: the live version, who made it
+ * live and when, and the way to its history. Nothing here is the owner's to
+ * set, and publishing restarts the app, so there is no token or Redeploy. A
+ * draft's preview says it runs a draft, which it follows by itself.
+ */
+function KeptCard({ ws }: { ws: Workspace }) {
+  const preview = Boolean(ws.previewOf)
+  const q = useVersions(ws.name, '', !preview)
+  const live = q.data?.items?.find((v) => v.current)
+  return (
+    <Card className="pad">
+      <div className="label">
+        <PartIcon part="history" size={15} />
+        {preview ? 'Runs a draft' : 'Live version'}
+      </div>
+      {preview ? (
+        <p className="muted tight">This preview runs a draft of {ws.previewOf?.name}, and follows it when the draft changes.</p>
+      ) : (
+        <>
+          {live && (
+            <>
+              <div className="ptitle">{live.title}</div>
+              <div className="muted small">
+                {how(live)}, {ago(live.at)}
+              </div>
+            </>
+          )}
+          {q.isError && <span className="errmsg">{problemText(q.error)}</span>}
+          <Link to="?tab=history">See the history</Link>
+        </>
+      )}
+    </Card>
+  )
+}
+
+/**
  * What an app runs from and Redeploy. An app from a Git repository shows the
  * repository, branch, deployed commit and token; a static app from a home
  * file shows Redeploy alone; any other app shows nothing. A preview is
@@ -63,6 +102,7 @@ function TokenRow({ ws }: { ws: Workspace }) {
 export function SourceCard({ ws }: { ws: Workspace }) {
   const redeploy = useRedeploy(ws.name)
   const src = ws.source
+  if (src?.managed) return <KeptCard ws={ws} />
   if (!ws.redeployable) return null
   const settling = ws.phase === 'Starting' || ws.phase === 'Pending' || ws.phase === 'Stopping'
   return (

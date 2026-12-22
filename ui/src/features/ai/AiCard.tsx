@@ -158,7 +158,7 @@ export function AiCard({ name, known, bundle }: { name: string; known: boolean; 
           </span>
         )}
         {!open && (
-          <Button size="sm" icon={Sparkles} onClick={() => setOpen(true)}>
+          <Button icon={Sparkles} onClick={() => setOpen(true)}>
             Explain more
           </Button>
         )}
@@ -169,7 +169,7 @@ export function AiCard({ name, known, bundle }: { name: string; known: boolean; 
           {explain.isError && (
             <p role="alert">
               {problemText(explain.error)}{' '}
-              <Button size="sm" onClick={ask}>
+              <Button onClick={ask}>
                 Retry
               </Button>
             </p>
@@ -181,7 +181,7 @@ export function AiCard({ name, known, bundle }: { name: string; known: boolean; 
               {(res.retryAfter ?? 0) > 0 ? (
                 <p className="muted">{left > 0 ? `${left} s` : ''}</p>
               ) : (
-                <Button size="sm" onClick={ask}>
+                <Button onClick={ask}>
                   Retry
                 </Button>
               )}

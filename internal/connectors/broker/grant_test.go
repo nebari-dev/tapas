@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"reflect"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -46,6 +47,7 @@ type jobs struct {
 	runErr, addErr  error
 	adds            []int // the was of each AddRunCall
 	refused         []model.RunRefusal
+	logged          []model.RunCallEntry
 	runCallsAskedOf []string
 }
 
@@ -598,5 +600,52 @@ func TestParallelCallsOfOneToolAreAllCountedAndHoldALimit(t *testing.T) {
 				t.Fatalf("count %d, want %d", got, tc.forwarded)
 			}
 		})
+	}
+}
+
+func (j *jobs) Log(_ context.Context, c model.RunCallEntry) error {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	j.logged = append(j.logged, c)
+	return nil
+}
+
+func (j *jobs) callLog() []model.RunCallEntry {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	return append([]model.RunCallEntry(nil), j.logged...)
+}
+
+// Every call of a job's run is kept for the run's activity, allowed or
+// refused, with a summary of what it asked: the arguments that say what
+// the call is about, never a body or anything else.
+func TestEveryCallOfARunIsLoggedWithWhatItAskedAndNeverItsBody(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, options{policy: &counting{}})
+	j := granted(f.conn)
+	f.b = jobBroker(f, j, &counting{}, nil)
+	args := `{"to":["alice@example.com","bob@example.com"],"subject":"Morning PR summary","body":"secret findings","token":"abc","owner":"example-org","perPage":30,"draft":true}`
+	if res := call(t, f, jobCaller(), "fake__post", args); res.IsError {
+		t.Fatalf("allowed call: %+v", res)
+	}
+	j.grant.Connectors.Calls = j.grant.Connectors.Calls[:1] // fake__post is no longer listed
+	refused := call(t, f, jobCaller(), "fake__post", `{"subject":"again"}`)
+	if !refused.IsError {
+		t.Fatalf("a call off the list was not refused: %+v", refused)
+	}
+
+	got := j.callLog()
+	if len(got) != 2 {
+		t.Fatalf("logged %d calls, want 2: %+v", len(got), got)
+	}
+	sent := got[0]
+	wantAsked := []model.Asked{{Name: "to", Value: "alice@example.com, bob@example.com"}, {Name: "subject", Value: "Morning PR summary"}, {Name: "owner", Value: "example-org"}, {Name: "perPage", Value: "30"}}
+	if sent.JobID != "job-1" || sent.RunID != "run-1" || sent.Attempt != "nightly-run-1-abcde" || sent.Tool != "fake__post" ||
+		!sent.Allowed || sent.Outcome != "ok" || sent.Message != "" || !reflect.DeepEqual(sent.Asked, wantAsked) || sent.At.IsZero() {
+		t.Errorf("allowed call logged as %+v", sent)
+	}
+	no := got[1]
+	if no.Allowed || !strings.HasPrefix(no.Outcome, "denied_") || no.Message == "" || !reflect.DeepEqual(no.Asked, []model.Asked{{Name: "subject", Value: "again"}}) {
+		t.Errorf("refused call logged as %+v", no)
 	}
 }

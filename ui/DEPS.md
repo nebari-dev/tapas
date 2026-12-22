@@ -53,6 +53,7 @@ newest release at least 14 days old as of 2026-10-30; no install scripts; `pnpm 
 | motion | 14.14.0 | 2026-11-13 | popmotion, motionone | motiondivision/motion |
 | nanoid | 6.0.2 | 2026-10-05 | ai (sole maintainer) | ai/nanoid |
 | use-stick-to-bottom | 1.1.6 | 2026-06-04 | samdd (sole maintainer) | samdenty/use-stick-to-bottom |
+| zod | 4.6.7 | 2026-10-12 | colinhacks (sole maintainer) | colinhacks/zod |
 
 Notes
 - downshift 9.4.0: newest stable (the alpha tags are not used), 4 months old; last releases 9.3.0 to 9.3.6 match GitHub tags, no burst. OSV clean for it and its 8 new transitive packages
@@ -215,3 +216,7 @@ Notes
   mermaid chunk in the build is an empty stub, since no mermaid plugin is given.
 - OSV, 2026-12-01: batch query of all 241 resolved production packages returned 0 with vulnerabilities apart from react-router 8.4.0
   (GHSA-2rq8-3rm6-2w8f, GHSA-qhgm-jj2j-75wj), which predates this change. `pnpm audit` reports the same two.
+- 2026-12-18 (#463): zod 4.6.7 is listed directly so src/lib/zod.ts can turn on its jitless mode. It was already in the tree through ai,
+  at the same version, so the lockfile resolves one copy and nothing new is downloaded. Without jitless, Zod calls `Function('')` to see
+  whether eval is allowed, and the page policy logs the refusal. 4.6.7 is the newest release (67 days old). OSV: empty. No install scripts
+  (only `prepublishOnly`, which runs at publish).

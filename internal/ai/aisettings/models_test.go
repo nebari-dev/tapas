@@ -139,6 +139,70 @@ func TestProviderModelsSayWhichTakeImages(t *testing.T) {
 	}
 }
 
+// OpenRouter's context_length and top_provider.max_completion_tokens say a
+// model's context window and longest answer; a model that says nothing, or
+// null, or a number that is no count of tokens, leaves them unknown (0).
+func TestProviderModelsSayTheirTokenLimits(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Write([]byte(`{"data":[
+			{"id":"vendor/long","context_length":1000000,"top_provider":{"context_length":1000000,"max_completion_tokens":64000}},
+			{"id":"vendor/open","context_length":262144,"top_provider":{"max_completion_tokens":null}},
+			{"id":"vendor/odd","context_length":-5,"top_provider":{"max_completion_tokens":0}},
+			{"id":"local/plain"}]}`))
+	}))
+	t.Cleanup(srv.Close)
+	c := helm()
+	c.BaseURL = srv.URL
+	l, _, _ := newLive(t, c)
+	got, err := l.ProviderModels(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	type limits struct{ context, output int }
+	want := map[string]limits{"vendor/long": {1000000, 64000}, "vendor/open": {262144, 0}, "vendor/odd": {}, "local/plain": {}}
+	if len(got) != len(want) {
+		t.Fatalf("models %+v", got)
+	}
+	for _, m := range got {
+		if w := want[m.ID]; m.Context != w.context || m.MaxOutput != w.output {
+			t.Errorf("%s: context %d, output %d; want %+v", m.ID, m.Context, m.MaxOutput, w)
+		}
+	}
+}
+
+// A llama.cpp server lists the window it serves each request with
+// (meta.n_ctx, its slot's context) and the one the model was trained with
+// (meta.n_ctx_train; context_length in router mode). Only the first is how
+// long a request may be: a longer one is refused (exceed_context_size_error).
+// Shaped as llama.cpp v1.2.0 answers (tools/server/server-context.cpp,
+// get_res_model_info; server-models.cpp).
+func TestProviderModelsReadLlamaCppsServedWindow(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Write([]byte(`{"object":"list","data":[
+			{"id":"qwen.gguf","object":"model","owned_by":"llamacpp","meta":{"n_ctx":65536,"n_ctx_train":262144,"n_vocab":151936}},
+			{"id":"router/qwen","object":"model","owned_by":"llamacpp","context_length":262144,"status":{"value":"unloaded"}},
+			{"id":"vendor/meta","owned_by":"vendor","meta":{"n_ctx":4096}}]}`))
+	}))
+	t.Cleanup(srv.Close)
+	c := helm()
+	c.BaseURL = srv.URL
+	l, _, _ := newLive(t, c)
+	got, err := l.ProviderModels(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Another server's meta is not llama.cpp's and says nothing.
+	want := map[string]int{"qwen.gguf": 65536, "router/qwen": 262144, "vendor/meta": 0}
+	if len(got) != len(want) {
+		t.Fatalf("models %+v", got)
+	}
+	for _, m := range got {
+		if m.Context != want[m.ID] {
+			t.Errorf("%s: context %d, want %d", m.ID, m.Context, want[m.ID])
+		}
+	}
+}
+
 // A provider that does not list its models is an error, not an empty list.
 func TestProviderModelsError(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {

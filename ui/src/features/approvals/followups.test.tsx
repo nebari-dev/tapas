@@ -18,7 +18,7 @@ const item = (over: Record<string, unknown> = {}) => ({
   ...over,
 })
 
-describe('Follow-ups on the Approvals page', () => {
+describe('Follow-ups on the Activity page', () => {
   it('lists open follow-ups with owner, due date and meeting, and marks one done', async () => {
     const calls = mockApi({
       'GET /api/me': { body: me },
@@ -26,7 +26,7 @@ describe('Follow-ups on the Approvals page', () => {
       'GET /api/follow-ups': [{ body: [item(), item({ id: 'f-2', title: 'Old', state: 'done', doneAt: '2020-01-03T00:00:00Z' })] }, { body: [] }],
       'POST /api/follow-ups/f-1/done': { body: item({ state: 'done' }) },
     })
-    renderApp('/approvals')
+    renderApp('/activity')
     const list = await screen.findByRole('list', { name: 'Follow-ups' })
     const rows = within(list).getAllByRole('listitem')
     expect(rows).toHaveLength(1)
@@ -36,7 +36,7 @@ describe('Follow-ups on the Approvals page', () => {
     expect(rows[0].textContent).toContain('From Weekly sync, added by chat')
     await userEvent.click(within(rows[0]).getByRole('button', { name: 'Mark Open the PR for the parser done' }))
     await waitFor(() => expect(calls.count('POST', '/api/follow-ups/f-1/done')).toBe(1))
-    expect(await screen.findByText('No open follow-ups.')).toBeTruthy()
+    expect(await screen.findByText(/No open follow-ups/)).toBeTruthy()
   })
 
   it('shows nothing of follow-ups while they are off', async () => {
@@ -45,8 +45,8 @@ describe('Follow-ups on the Approvals page', () => {
       'GET /api/plans': { body: [] },
       'GET /api/follow-ups': { status: 404, body: { title: 'Meeting follow-ups are off on this platform.', status: 404 } },
     })
-    renderApp('/approvals')
-    expect(await screen.findByText('No approvals waiting')).toBeTruthy()
+    renderApp('/activity')
+    expect(await screen.findByText(/Nothing waits on you/)).toBeTruthy()
     expect(screen.queryByRole('heading', { name: 'Follow-ups' })).toBeNull()
     expect(screen.queryByText(/follow-ups are off/)).toBeNull()
   })

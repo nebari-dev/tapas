@@ -78,8 +78,12 @@ func APIAccessRank(access string) int {
 // APIAccessOf is the API access app a from template t has: its own APIAccess,
 // or when empty the template's default, capped at the template's
 // MaxAPIAccess. The gateway and the controller both ask it, so a lowered cap
-// takes effect everywhere.
+// takes effect everywhere. An app with editors has None.
 func APIAccessOf(a *App, t *Template) string {
+	// Editors' code would call the API as the owner.
+	if RunsOthersCode(a) {
+		return APIAccessNone
+	}
 	want := a.APIAccess
 	if want == "" {
 		want = DefaultAPIAccess(t)
@@ -113,7 +117,16 @@ func MaxAPIAccess(t *Template) string {
 // never does, since it runs code its owner has not necessarily written. The
 // controller and the gateway both ask it.
 func NebiTokenFor(a *App, t *Template) bool {
-	return t != nil && t.Spec.NebiToken && a.ParentID == ""
+	// Editors' code would act as the owner in Nebi.
+	return t != nil && t.Spec.NebiToken && a.ParentID == "" && !RunsOthersCode(a)
+}
+
+// RunsOthersCode is whether a may run code someone other than its owner
+// wrote: it has editors, or Tapas keeps its code, which editors may have
+// changed even after they were taken away. Such an app never gets its
+// owner's home, shared folders, API access, model access or Nebi sign-in.
+func RunsOthersCode(a *App) bool {
+	return len(a.Editors) > 0 || (a.Source != nil && a.Source.Managed)
 }
 
 // lowerAPIAccess is the lesser of a and b; an unknown value is None.
@@ -318,6 +331,17 @@ type App struct {
 	Paused      bool
 	// Sharing is who besides the owner may open the app.
 	Sharing Sharing
+	// Editors are the people (identity names) the app is shared with as "can
+	// edit": besides the owner, they change its code, each in drafts of their
+	// own, which the owner publishes (or they, when EditorsPublish allows).
+	// They open the app as a person it is shared with does, and get nothing
+	// else of the owner's: not its settings, sharing or secrets. Only an app
+	// whose code Tapas keeps (Source.Managed) has them, and while it has any
+	// it runs without the owner's home folder and shared folders.
+	Editors []string
+	// EditorsPublish lets every editor publish a draft to the live app; off,
+	// only the owner publishes.
+	EditorsPublish bool
 	// RestartRequestedAt is set by the gateway to ask the controller to
 	// restart the app.
 	RestartRequestedAt time.Time
@@ -361,6 +385,10 @@ func (a *App) ApplyDefaults() {
 	if !a.Paused {
 		a.StoppedIdleAfter, a.StoppedByAdmin = 0, false
 	}
+	// Nobody is left to publish.
+	if len(a.Editors) == 0 {
+		a.EditorsPublish = false
+	}
 	if a.Source != nil && a.Source.Previews != nil && a.Source.Previews.Max == 0 {
 		a.Source.Previews.Max = DefaultPreviewMax
 	}
@@ -389,6 +417,7 @@ func (a *App) Validate() error {
 		v.add("spec.idleStopMinutes", "idleStopMinutes must not be negative")
 	}
 	a.Sharing.validate(&v, "spec.sharing")
+	a.validateEditors(&v)
 	if a.Source != nil {
 		a.Source.validate(&v, "spec.source")
 	}
@@ -433,6 +462,35 @@ func (a *App) ValidateUpdate(old *App) error {
 		v.add("spec.pullNumber", "pullNumber is immutable")
 	}
 	return v.merge(a.Validate())
+}
+
+// MaxEditors is the most editors one app may have.
+const MaxEditors = 50
+
+// validateEditors: only an app from a repository, never a preview, has
+// editors, its owner is never one of them, and none is listed twice.
+func (a *App) validateEditors(v *validator) {
+	field := "spec.editors"
+	if len(a.Editors) == 0 {
+		return
+	}
+	switch {
+	case a.Source == nil || !a.Source.Managed:
+		v.add(field, "only an app whose code Tapas keeps has editors")
+	case a.ParentID != "":
+		v.add(field, "a preview has no editors")
+	}
+	v.maxItems(field, len(a.Editors), MaxEditors)
+	seen := map[string]bool{}
+	for _, c := range a.Editors {
+		switch {
+		case c == "" || c == a.Owner:
+			v.add(field, "the owner is not an editor")
+		case seen[c]:
+			v.add(field, "an editor is listed twice")
+		}
+		seen[c] = true
+	}
 }
 
 func (s Sharing) validate(v *validator, field string) {

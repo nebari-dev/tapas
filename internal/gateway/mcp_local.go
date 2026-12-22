@@ -13,6 +13,7 @@ import (
 	"github.com/nebari-dev/javo/internal/executor"
 	"github.com/nebari-dev/javo/internal/gateway/authn"
 	"github.com/nebari-dev/javo/internal/gateway/calendar"
+	"github.com/nebari-dev/javo/internal/gateway/frames"
 	"github.com/nebari-dev/javo/internal/gateway/jobs"
 	"github.com/nebari-dev/javo/internal/gateway/ratelimit"
 )
@@ -37,6 +38,10 @@ func connectorActions(connectorBroker, config.Roles, serviceTokens) []actions.Ac
 // calendarReader is none: no connector is reached, so the calendar route
 // answers state off.
 func calendarReader(connectorBroker) calendar.Reader { return nil }
+
+// framesReader is none: Frames is refused before start in this binary, so
+// Knowledge's Frames routes answer state off.
+func framesReader(connectorBroker, bool) frames.Reader { return nil }
 
 // jobActions are none: a job's connector calls need the broker, which a
 // binary built with the tag local leaves out.
