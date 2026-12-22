@@ -5,6 +5,7 @@ import { Card } from '../../components/Card'
 import { PlanReview } from './Plan'
 import { problemText } from '../../lib/http'
 import type { Plan } from '../../api'
+import { askerName } from '../approvals/copy'
 
 /**
  * Which credential proposed a plan, as the gateway knows it; empty for the
@@ -27,6 +28,7 @@ export function requestedBy(source: string, by: Plan['requestedBy'] | undefined)
     const cred = credential(by)
     return cred ? `Requested with ${cred}, by ${agent}` : `Requested by ${agent}`
   }
+  if (source === 'editor' && by?.person) return by.personName ? `Asked for by ${by.personName}, who can edit the app` : `Asked for by ${askerName(by)}`
   if (source === 'palette') return 'Asked for in search'
   if (source === 'ai-diagnosis') return 'Suggested by the AI explanation'
   return 'Suggested by the failure diagnosis'

@@ -77,7 +77,7 @@ export function OthersAppActions({ app }: { app: SharedApp }) {
           confirm="Start"
           icon={Play}
           control={(ref, ask) => (
-            <Button ref={ref} size="sm" icon={Play} aria-label={`Start ${app.displayName}`} disabled={start.isPending} onClick={press(ask)}>
+            <Button ref={ref} icon={Play} aria-label={`Start ${app.displayName}`} disabled={start.isPending} onClick={press(ask)}>
               <span className="atable-act-label">Start</span>
             </Button>
           )}
@@ -93,7 +93,7 @@ export function OthersAppActions({ app }: { app: SharedApp }) {
           icon={CircleStop}
           danger
           control={(ref, ask) => (
-            <Button ref={ref} size="sm" icon={CircleStop} aria-label={`Stop ${app.displayName}`} disabled={stop.isPending} onClick={press(ask)}>
+            <Button ref={ref} icon={CircleStop} aria-label={`Stop ${app.displayName}`} disabled={stop.isPending} onClick={press(ask)}>
               <span className="stop-label">Stop</span>
             </Button>
           )}

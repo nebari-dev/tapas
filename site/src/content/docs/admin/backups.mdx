@@ -7,7 +7,7 @@ sidebar:
 
 import { Steps, Aside } from '@astrojs/starlight/components';
 
-All of Tapas's data (people, accounts, apps, templates, sharing, sessions, tokens, jobs, run history, audit log) is in its database. A complete backup is a copy of the database plus the home folders. Platform admins see both under **Settings, Data**: the database backups and their health, whether home folders are backed up, a restore preview, and restored apps waiting to start.
+All of Tapas's data (people, accounts, apps, templates, sharing, sessions, tokens, jobs, run history, audit log) is in its database. A complete backup is a copy of the database plus the home folders. Platform admins see both under **Admin, Backups**: the database backups and their health, whether home folders are backed up, a restore preview, and restored apps waiting to start.
 
 Home folders are backed up by turning on backups to an S3-compatible **backup bucket** (`backupTarget` in the Helm values), on any disk: every database backup is copied there and every home folder and shared folder is backed up there each night, so losing the machine loses nothing. Without a bucket, home folders are in no backup.
 
@@ -74,7 +74,7 @@ A bucket on the same machine or cluster as Tapas (an in-cluster MinIO, say) is n
 
 ## 3. Set up the backup job
 
-A full backup is one ordinary [job](/using/jobs/) run, from the built-in **Backups** template (platform admins only). Under **Settings, Data**, press **Set up backups** once. It makes two jobs owned by you:
+A full backup is one ordinary [job](/using/jobs/) run, from the built-in **Backups** template (platform admins only). Under **Admin, Backups**, press **Set up backups** once. It makes two jobs owned by you:
 
 - `backup`: every night at 01:00 in your time zone. Change its schedule, pause it, read each run's log and get failure notices like any job.
 - `restore`: on demand.
@@ -151,13 +151,13 @@ pg_dump --format=custom \
 
 `pg_dump` does not fail when a pattern matches no table, for instance because the tables are in another schema than your `search_path`. Check with `pg_restore --list` that the dump has no `TABLE DATA` entry for them.
 
-After a restore nobody has a stored token, so people sign in again to turn agent access on. The tokens the replaced database held are not revoked at Keycloak: they end at the realm's offline session idle time or Offline Session Max, which is why [Keycloak needs the Max](/admin/agent-tokens/#set-up-keycloak). A restore brings back the admins' blocks as the backup had them, so a block set since the backup was taken has to be set again, under **Settings, AI**: a person blocked after the backup can otherwise get agent access back with their next sign-in, which can happen without a click.
+After a restore nobody has a stored token, so people sign in again to turn agent access on. The tokens the replaced database held are not revoked at Keycloak: they end at the realm's offline session idle time or Offline Session Max, which is why [Keycloak needs the Max](/admin/agent-tokens/#set-up-keycloak). A restore brings back the admins' blocks as the backup had them, so a block set since the backup was taken has to be set again, under **Admin, Agents**: a person blocked after the backup can otherwise get agent access back with their next sign-in, which can happen without a click.
 
 A backup made outside Tapas (Velero, a volume or host backup) is not covered: it holds the stored tokens as they are, sealed under the sessions key. See [Secrets and keys](/admin/secrets-and-keys/#sessions) for keeping that backup apart from the key.
 
 ## Restore
 
-Under **Settings, Data, Restore**, pick a date (a run of the backup job) and whose files:
+Under **Admin, Backups, Restore**, pick a date (a run of the backup job) and whose files:
 
 - **Everyone**: every home folder becomes as it was then, and apps deleted since come back and wait under **Restored apps** until you start them.
 - **One person**: their deleted apps come back the same way, and their home folder either **Replace files** (exactly as it was; newer files are removed) or **Put beside current files** (into a `restored-<date>` folder).
@@ -171,7 +171,7 @@ kubectl -n javo-system exec deploy/javo -- /javo backup restore alice --snapshot
 
 ### Bring back some apps
 
-To bring back apps deleted since a backup without replacing the database, open **Settings, Data**, pick a backup and press **Preview** (`POST /api/admin/backups/<file>/preview`, optional `{"owner": "<identity name>", "app": "<short name>"}`). Each app in the backup is compared with now:
+To bring back apps deleted since a backup without replacing the database, open **Admin, Backups**, pick a backup and press **Preview** (`POST /api/admin/backups/<file>/preview`, optional `{"owner": "<identity name>", "app": "<short name>"}`). Each app in the backup is compared with now:
 
 | Outcome | Meaning |
 |---|---|
@@ -187,7 +187,7 @@ Restore (`POST /api/admin/backups/<file>/restore`) creates only the Create rows.
 
 ### Restore the whole database (SQLite)
 
-To take a copy now: **Back up now** under **Settings, Data** (`POST /api/admin/backups`), or in the running pod (works while the server runs):
+To take a copy now: **Back up now** under **Admin, Backups** (`POST /api/admin/backups`), or in the running pod (works while the server runs):
 
 ```sh
 kubectl -n javo-system exec deploy/javo -- /javo db backup /var/lib/javo-backups/manual-$(date -u +%Y%m%dT%H%M%SZ).db
@@ -235,7 +235,7 @@ To restore:
    kubectl -n javo-system scale deploy/javo --replicas=1
    ```
 
-4. When the server starts it migrates a restored older backup to the current schema, and the controller removes runtime objects whose row is gone. Every app in the restored database waits, held under the backup's file name: the controller starts nothing for it, not even its home claim (a volume restore may still be bringing the old one back), and stops a pod it still had. Release them under **Settings, Data, Restored apps** (`POST /api/admin/restores/<backup file>/release`): **Start at N per minute** (the apps that were running) or **Leave stopped**.
+4. When the server starts it migrates a restored older backup to the current schema, and the controller removes runtime objects whose row is gone. Every app in the restored database waits, held under the backup's file name: the controller starts nothing for it, not even its home claim (a volume restore may still be bringing the old one back), and stops a pod it still had. Release them under **Admin, Backups, Restored apps** (`POST /api/admin/restores/<backup file>/release`): **Start at N per minute** (the apps that were running) or **Leave stopped**.
 
 </Steps>
 
@@ -295,7 +295,7 @@ Everything comes back from the bucket, the backup password and the secrets key.
    kubectl -n javo-system exec deploy/javo -- /javo backup status    # until every restore is Done
    ```
 
-5. Release the restored apps under **Settings, Data, Restored apps**.
+5. Release the restored apps under **Admin, Backups, Restored apps**.
 
 </Steps>
 

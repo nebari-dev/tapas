@@ -1,17 +1,15 @@
 import { useSearchParams } from 'react-router'
-import type { Workspace } from '../../api'
+import type { SharedApp, Workspace } from '../../api'
 import { problemText } from '../../lib/http'
 import { useShared } from '../../lib/queries'
 import { AppCard, NoApps } from './AppCard'
-import { AppTable } from './AppTable'
-import type { AppsView } from './AppViews'
 import { Banner } from '../../components/Banner'
 import { Card } from '../../components/Card'
 import { Segmented } from '../../components/Segmented'
 import { SharedCard } from './SharedCard'
-import { listedKey, newestFirst } from './listed'
+import { listedKey, newestFirst, type ListedApp } from './listed'
 
-type Show = 'all' | 'mine' | 'shared'
+export type Show = 'all' | 'mine' | 'shared'
 
 /**
  * Which apps a list shows: all by default, or only the user's own, or only
@@ -52,36 +50,34 @@ export function ShowFilter({ show, onChange }: { show: Show; onChange: (s: Show)
   )
 }
 
-/**
- * The user's apps and the apps shared with them, filtered by `show`, as one
- * list newest first: one grid of cards, or one table.
- */
-export function AppsList(props: {
-  mine: Workspace[]
-  shared: ReturnType<typeof useShared>
-  show: Show
-  view: AppsView
-}) {
-  const { shared, show, view } = props
-  const mine = show === 'shared' ? [] : props.mine
-  const others = show === 'mine' ? [] : (shared.data?.items ?? [])
+/** The apps as one grid of cards. */
+export function AppGrid({ apps }: { apps: ListedApp[] }) {
+  return (
+    <div className="grid">
+      {apps.map((a) => (a.mine ? <AppCard key={listedKey(a)} ws={a.mine} /> : <SharedCard key={listedKey(a)} app={a.shared} />))}
+    </div>
+  )
+}
+
+/** The user's apps and the apps shared with them, filtered by `show`, as one list newest first. */
+export function shownApps(mine: Workspace[], shared: SharedApp[], show: Show): ListedApp[] {
+  return newestFirst(show === 'shared' ? [] : mine, show === 'mine' ? [] : shared)
+}
+
+/** That list as a grid of cards, or what to say when it is empty; onDiscover is offered to a person with no apps. */
+export function AppsList(props: { mine: Workspace[]; shared: ReturnType<typeof useShared>; show: Show; onDiscover?: () => void }) {
+  const { shared, show } = props
+  const apps = shownApps(props.mine, shared.data?.items ?? [], show)
   const sharedErr = show !== 'mine' && shared.isError ? <Banner tone="err" title={problemText(shared.error)} /> : null
-  if (mine.length + others.length === 0) {
+  if (apps.length === 0) {
     if (sharedErr) return sharedErr
     if (show === 'shared') return shared.data ? <Card className="empty">{shared.data.empty}</Card> : null
-    return <NoApps />
+    return <NoApps onDiscover={props.onDiscover} />
   }
-  const apps = newestFirst(mine, others)
   return (
     <>
       {sharedErr}
-      {view === 'list' ? (
-        <AppTable apps={apps} />
-      ) : (
-        <div className="grid">
-          {apps.map((a) => (a.mine ? <AppCard key={listedKey(a)} ws={a.mine} /> : <SharedCard key={listedKey(a)} app={a.shared} />))}
-        </div>
-      )}
+      <AppGrid apps={apps} />
     </>
   )
 }

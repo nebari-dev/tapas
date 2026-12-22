@@ -30,12 +30,23 @@ function humanize(name: string): string {
   return words ? words[0].toUpperCase() + words.slice(1) : name
 }
 
+/**
+ * The tool name of a stage of a workflow run among its steps (a run shown
+ * as a reply, features/jobs/runMessage.ts): its input is the stage and its
+ * words, which are its title. Never one of pi's tools.
+ */
+export const STAGE_TOOL = 'run-step'
+
 function wordsOf(tool: string, input: unknown): Words {
   const path = str(input, 'path')
   const file = path ? base(path) : undefined
   const pattern = str(input, 'pattern')
   const command = str(input, 'command')
   switch (tool) {
+    case STAGE_TOOL: {
+      const text = str(input, 'text') ?? 'A step of the run'
+      return { doing: text, done: text }
+    }
     case 'read':
       return file ? { doing: `Reading ${file}`, done: `Read ${file}` } : { doing: 'Reading a file', done: 'Read a file' }
     case 'write':
@@ -79,9 +90,22 @@ export function thinkingTopic(text: string): string | undefined {
   return heads.at(-1)?.[1].trim() || undefined
 }
 
+/** What a run's stage is doing, under its title in the live box. */
+const STAGE_CAPTIONS: Record<string, string> = {
+  queued: 'Waiting to start',
+  waiting: 'Waiting for room',
+  starting: 'Starting',
+  pulling: 'Downloading the image',
+  installing: 'Installing packages',
+  running: 'Running',
+}
+
 /** The kind of work a running step is, under its title in the live box. */
-export function stepCaption(tool: string): string {
+export function stepCaption(tool: string, input?: unknown): string {
   switch (tool) {
+    case STAGE_TOOL:
+      return STAGE_CAPTIONS[str(input, 'stage') ?? ''] ?? 'Starting'
+
     case 'read':
       return 'Reading a file'
     case 'write':

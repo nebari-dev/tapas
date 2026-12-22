@@ -30,7 +30,7 @@ spec:
     requests: {cpu: 250m, memory: 512Mi}
     limits: {memory: 4Gi}
   jobs:
-    engines: [papermill, command]
+    engines: [papermill, command, workflow]
     kernels: [ir]
     # Offered on the Jobs page as "Try a sample job": a script of the pod
     # files (pod/files/samples/jobs-r) that greets its name parameter.

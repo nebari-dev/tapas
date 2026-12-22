@@ -185,7 +185,7 @@ func (p *proxy) redeem(w http.ResponseWriter, r *http.Request, t exposure.Target
 		return
 	case err != nil:
 		slog.Error("redeem app ticket", "err", err)
-		badGateway(w, t.Name)
+		p.badGateway(w, "")
 		return
 	}
 	if app, _ := p.apps.load(r.Context(), t); app == nil || ticket.Workspace != app.Namespace+"/"+app.ObjectName() {
@@ -198,7 +198,7 @@ func (p *proxy) redeem(w http.ResponseWriter, r *http.Request, t exposure.Target
 	})
 	if err != nil {
 		slog.Error("create app session", "err", err)
-		badGateway(w, t.Name)
+		p.badGateway(w, "")
 		return
 	}
 	c := p.appCookie(t)

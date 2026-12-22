@@ -68,14 +68,14 @@ describe('Workflows page', () => {
     expect(screen.getByText('bash /opt/javo/samples/jobs/print-time.sh')).toBeTruthy()
   })
 
-  it('marks a job whose connector plan waits for the person, and leads to Approvals', async () => {
+  it('marks a job whose connector plan waits for the person, and leads to Activity', async () => {
     base({
       'GET /api/jobs': { body: { items: [{ ...weeklyView, name: 'nightly-sync', displayName: 'Nightly sync' }, printTimeDetail] } },
       'GET /api/plans': { body: [jobConnectorsPlan] },
     })
     renderApp('/jobs')
     await screen.findByRole('link', { name: 'Nightly sync' })
-    expect((await screen.findByRole('link', { name: 'Waiting for you' })).getAttribute('href')).toBe('/approvals')
+    expect((await screen.findByRole('link', { name: 'Waiting for you' })).getAttribute('href')).toBe('/activity')
     // The approval comes before the failure: it is what the person can act on.
     expect(screen.queryByText('Failed to run')).toBeNull()
   })
@@ -170,7 +170,7 @@ describe('Workflows page', () => {
     expect(api.calls.filter((c) => c.method !== 'GET')).toHaveLength(0)
 
     await userEvent.click(screen.getByRole('button', { name: 'Create job' }))
-    await waitFor(() => expect(location()).toBe('/jobs/print-the-time'))
+    await waitFor(() => expect(location()).toBe('/jobs/print-the-time/runs/run-1'))
     const body = api.calls.find((c) => c.method === 'POST' && c.path === '/api/jobs')?.body as Record<string, unknown>
     expect(body).toMatchObject({
       displayName: 'Print the time',
@@ -400,19 +400,27 @@ describe('Run log', () => {
 })
 
 describe('Run log on the job page', () => {
-  it('keeps the log of the run it opened by itself on screen when that run ends', async () => {
+  it('shows a going run as it goes on the workflow page, and keeps it there once it ends', async () => {
     const going = { ...weeklyDetail.lastRun, id: 'run-4', outcome: 'Running', title: undefined, finishTime: undefined }
     const ended = { ...going, outcome: 'Succeeded', finishTime: '2026-11-02T05:01:00Z' }
+    const step = (id: string, stage: string, text: string, at: string, until?: string) => ({ id, kind: 'stage', stage, text, at, ...(until ? { until } : {}) })
+    const steps = [step('asked', 'queued', 'Its schedule came due', '2026-11-02T05:00:00Z', '2026-11-02T05:00:02Z'), step('started', 'starting', 'Tapas started the run', '2026-11-02T05:00:02Z')]
     const api = base({
       'GET /api/jobs/weekly-report': [{ body: { ...weeklyDetail, runs: [going, ...weeklyDetail.runs] } }, { body: { ...weeklyDetail, runs: [ended, ...weeklyDetail.runs] } }],
       'GET /api/jobs/weekly-report/runs/run-4/log': { body: 'all done\n' },
+      'GET /api/jobs/weekly-report/runs/run-4/agent': { body: { messages: [] } },
+      'GET /api/jobs/weekly-report/runs/run-4/activity': [
+        { body: { run: going, steps, reset: true, cursor: '2.a', done: false, waitingOn: 'Waiting for the machine to get the run going.' } },
+        { body: { run: ended, steps: [...steps, step('ended', 'finished', 'Finished in 1m 0s', '2026-11-02T05:01:00Z')], reset: true, cursor: '3.b', done: true } },
+      ],
     })
     renderApp('/jobs/weekly-report')
-    expect(await screen.findByText('all done')).toBeTruthy()
+    expect(await screen.findByText('Waiting for the machine to get the run going.')).toBeTruthy()
+    expect(await screen.findByText(/all done/)).toBeTruthy()
     await waitFor(() => expect(api.count('GET', '/api/jobs/weekly-report')).toBe(2), { timeout: 4000 })
     await waitFor(() => expect(screen.queryByRole('button', { name: 'Cancel' })).toBeNull())
-    await waitFor(() => expect(screen.getByRole('list', { name: 'Run log' })).toBeTruthy())
-    expect(screen.getByText('all done')).toBeTruthy()
+    expect(await screen.findByText(/Finished in 1m 0s\./, {}, { timeout: 4000 })).toBeTruthy()
+    expect(screen.getByRole('link', { name: 'Open this run on its own page' }).getAttribute('href')).toBe('/jobs/weekly-report/runs/run-4')
   })
 })
 
@@ -705,7 +713,7 @@ describe('New command job', () => {
     await userEvent.type(cmd, 'python etl.py --region emea')
     await userEvent.type(screen.getByLabelText('Name'), 'Print the time')
     await userEvent.click(screen.getByRole('button', { name: 'Create job' }))
-    await waitFor(() => expect(location()).toBe('/jobs/print-the-time'))
+    await waitFor(() => expect(location()).toBe('/jobs/print-the-time/runs/run-1'))
     const body = api.calls.find((c) => c.method === 'POST' && c.path === '/api/jobs')?.body as Record<string, unknown>
     expect(body).toMatchObject({ displayName: 'Print the time', engine: 'command', command: 'python etl.py --region emea', template: 'python-jobs' })
     expect(body.source).toBeUndefined()
@@ -762,7 +770,7 @@ describe('New command job', () => {
     await userEvent.type(cmd, 'cd reports{Enter}python etl.py | tee "$JAVO_PARAM_OUT"')
     await userEvent.type(screen.getByLabelText('Name'), 'Print the time')
     await userEvent.click(screen.getByRole('button', { name: 'Create job' }))
-    await waitFor(() => expect(location()).toBe('/jobs/print-the-time'))
+    await waitFor(() => expect(location()).toBe('/jobs/print-the-time/runs/run-1'))
     const body = api.calls.find((c) => c.method === 'POST' && c.path === '/api/jobs')?.body as Record<string, unknown>
     expect(body).toMatchObject({ template: 'jobs-command', engine: 'bash', command: 'cd reports\npython etl.py | tee "$JAVO_PARAM_OUT"' })
   })
@@ -785,7 +793,7 @@ describe('Run once', () => {
     await userEvent.type(screen.getByLabelText('Name'), 'Weekly report')
   }
 
-  it('starts the first run of the saved job by its name, then opens it', async () => {
+  it('starts the first run of the saved job by its name, then opens that run', async () => {
     const api = base({
       'POST /api/jobs': { status: 201, body: weeklyDetail },
       'POST /api/jobs/weekly-report/run': { status: 201, body: { ...weeklyDetail.lastRun, id: 'run-4', outcome: 'Running' } },
@@ -793,7 +801,7 @@ describe('Run once', () => {
     renderApp('/jobs/new')
     await fillRunOnce()
     await userEvent.click(screen.getByRole('button', { name: 'Create job' }))
-    await waitFor(() => expect(location()).toBe('/jobs/weekly-report'))
+    await waitFor(() => expect(location()).toBe('/jobs/weekly-report/runs/run-4'))
     expect(api.count('POST', '/api/jobs/weekly-report/run')).toBe(1)
     expect(api.count('POST', '/api/jobs//run')).toBe(0)
   })
