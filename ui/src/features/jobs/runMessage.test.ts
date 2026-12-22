@@ -13,7 +13,7 @@ describe('a run as a chat reply', () => {
     const steps = tools(message.parts)
     expect(steps.map((p) => (p.toolName === STAGE_TOOL ? (p.input as { text: string }).text : p.toolName))).toEqual([
       'You asked for this run',
-      'Tapas started the run',
+      'The run started',
       'Waiting for a machine with enough memory',
       'Placed on a machine',
       'Downloaded the image ghcr.io/example/jobs-python:1.4 in 12.3s',

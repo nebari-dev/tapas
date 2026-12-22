@@ -116,7 +116,7 @@ func runSteps(run model.Run, moments []workload.Moment, calls []RunStep) []RunSt
 		if len(steps) > 0 {
 			steps[0].Until = timeOrNil(run.StartTime)
 		}
-		steps = append(steps, RunStep{ID: "started", Kind: stepStage, Stage: workload.StageStarting, At: run.StartTime, Text: "Tapas started the run"})
+		steps = append(steps, RunStep{ID: "started", Kind: stepStage, Stage: workload.StageStarting, At: run.StartTime, Text: "The run started"})
 	}
 	steps = append(steps, calls...)
 	for _, m := range moments {
@@ -148,7 +148,7 @@ func callSteps(job *model.Job, calls []model.RunCallEntry) []RunStep {
 		step := RunStep{ID: fmt.Sprintf("call/%d", i), Kind: stepCall, Stage: workload.StageRunning, At: c.At, Text: "Called " + c.Tool, Call: v}
 		switch {
 		case !c.Allowed:
-			step.Text, step.Problem = "Tapas refused "+c.Tool, true
+			step.Text, step.Problem = "Refused "+c.Tool, true
 		case c.Outcome != "ok":
 			step.Text, step.Problem = "Called "+c.Tool+": the connector answered with an error", true
 		}

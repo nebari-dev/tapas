@@ -98,14 +98,14 @@ describe('What a kept app runs, on its Overview', () => {
 })
 
 describe('Can edit, in the Sharing tab', () => {
-  it('offers to keep a home-folder app in Tapas before anyone can edit it', async () => {
+  it('offers to keep a home-folder app in the platform before anyone can edit it', async () => {
     const api = open(homeReport, {
-      'GET /api/workspaces/report/editors': { body: editors({ refusal: 'To share this app for editing, its files must first move into Tapas.' }) },
+      'GET /api/workspaces/report/editors': { body: editors({ refusal: 'To share this app for editing, its files must first move into the platform.' }) },
       'POST /api/workspaces/report/editing': { body: report },
     })
     await tab('Sharing')
-    await userEvent.click(await screen.findByRole('button', { name: 'Keep the files in Tapas' }))
-    await userEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Keep them in Tapas' }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Keep the files in PowerShift' }))
+    await userEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Keep them in PowerShift' }))
     await waitFor(() => expect(api.calls.some((c) => c.method === 'POST' && c.path.startsWith('/api/workspaces/report/editing'))).toBe(true))
     expectNoGitWords()
   })

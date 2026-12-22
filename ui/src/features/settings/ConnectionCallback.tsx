@@ -6,6 +6,7 @@ import { Card } from '../../components/Card'
 import { problemText } from '../../lib/http'
 import { useCompleteSignIn } from '../../lib/queries'
 import { SettingsPage } from './SettingsPage'
+import { brand, shortName } from '../../lib/brand'
 
 /** What the vendor sent the browser back with, read once from the address. */
 type Answer = { kind: 'code'; state: string; code: string; iss: string } | { kind: 'refused' } | { kind: 'missing' }
@@ -59,7 +60,7 @@ export function ConnectionCallback() {
   else if (complete.isSuccess)
     body = (
       <Banner tone="ok" title={`${complete.data.name} is connected`}>
-        Your agents can now use its tools as you, through Tapas.
+        Your agents can now use its tools as you, through {shortName(brand().name)}.
       </Banner>
     )
   else body = <div className="muted">Finishing the sign-in</div>

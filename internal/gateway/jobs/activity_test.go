@@ -110,7 +110,7 @@ func TestActivitySaysWhereTheRunsTimeWent(t *testing.T) {
 	}
 	got := apitest.Decode[jobsapi.RunActivity](t, w)
 	want := `queued 0..2 You asked for this run
-starting 2..- Tapas started the run
+starting 2..- The run started
 waiting 3..21 Waiting for a machine with enough memory
 starting 21..- Placed on a machine
 pulling 22..34 Downloaded the image ghcr.io/example/jobs-python:1.4 in 12.3s
@@ -262,7 +262,7 @@ running 117..163 Ran the command, which exited with code 0
 running 120..- Called github__search_pull_requests
 running 128..- Called github__search_pull_requests
 running 160..- Called google-gmail__send_message
-running 161..- Tapas refused google-gmail__send_message
+running 161..- Refused google-gmail__send_message
 finished 163..- Finished in 2m 43s
 `
 	if s := told(got.Steps); !strings.HasSuffix(s, want) {

@@ -879,7 +879,7 @@ func (b *Bridge) send(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if Reserved(body.Text) {
-		writeError(w, http.StatusBadRequest, CodeBadRequest, "Commands that start with /"+ReservedPrefix+" are Tapas's own.")
+		writeError(w, http.StatusBadRequest, CodeBadRequest, "Commands that start with /"+ReservedPrefix+" are the platform's own.")
 		return
 	}
 	if _, isName, ok := Title(body.Text); isName && !ok {
