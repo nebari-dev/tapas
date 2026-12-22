@@ -108,9 +108,16 @@ func (a *JobAction) Info() actions.Info {
 	}
 }
 
-// PlanAudit names the job a plan of p acts on in the audit log.
+// PlanAudit names the job a plan of p acts on in the audit log, with the
+// job's ID when the plan changes a job that existed when it was planned
+// (jobPinParam); a plan that makes a job, or whose pin cannot be read,
+// records none.
 func (a *JobAction) PlanAudit(p actions.Proposal) plans.Audit {
-	return plans.Audit{Kind: "job", Name: p.Target, Owner: p.Owner}
+	var pin connectors.JobPin
+	if json.Unmarshal([]byte(p.Params[jobPinParam]), &pin) != nil {
+		pin.ID = ""
+	}
+	return plans.Audit{Kind: "job", Name: p.Target, ID: pin.ID, Owner: p.Owner}
 }
 
 // Apply makes the approved plan p for its owner, who approves it in the

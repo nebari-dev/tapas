@@ -13,7 +13,7 @@ import (
 )
 
 const auditPage = `-- name: AuditPage :many
-SELECT id, at, actor, via, action, object_kind, object_name, object_id, object_namespace, object_owner, allowed, detail FROM audit_events
+SELECT id, at, actor, via, action, object_kind, object_name, object_id, object_namespace, object_owner, allowed, detail, export_state, export_failed_at, export_failure, actor_app_id FROM audit_events
 WHERE at >= $1
   AND (at, id) < (CAST($2 AS BIGINT), CAST($3 AS TEXT))
   AND (CAST($4 AS TEXT) = '' OR action = $4)
@@ -73,6 +73,10 @@ func (q *Queries) AuditPage(ctx context.Context, arg AuditPageParams) ([]AuditEv
 			&i.ObjectOwner,
 			&i.Allowed,
 			&i.Detail,
+			&i.ExportState,
+			&i.ExportFailedAt,
+			&i.ExportFailure,
+			&i.ActorAppID,
 		); err != nil {
 			return nil, err
 		}
@@ -126,7 +130,7 @@ func (q *Queries) InsertAudit(ctx context.Context, arg InsertAuditParams) error 
 }
 
 const listAudit = `-- name: ListAudit :many
-SELECT id, at, actor, via, action, object_kind, object_name, object_id, object_namespace, object_owner, allowed, detail FROM audit_events ORDER BY at DESC, id DESC LIMIT $1
+SELECT id, at, actor, via, action, object_kind, object_name, object_id, object_namespace, object_owner, allowed, detail, export_state, export_failed_at, export_failure, actor_app_id FROM audit_events ORDER BY at DESC, id DESC LIMIT $1
 `
 
 func (q *Queries) ListAudit(ctx context.Context, limit int32) ([]AuditEvent, error) {
@@ -151,6 +155,10 @@ func (q *Queries) ListAudit(ctx context.Context, limit int32) ([]AuditEvent, err
 			&i.ObjectOwner,
 			&i.Allowed,
 			&i.Detail,
+			&i.ExportState,
+			&i.ExportFailedAt,
+			&i.ExportFailure,
+			&i.ActorAppID,
 		); err != nil {
 			return nil, err
 		}
@@ -163,4 +171,23 @@ func (q *Queries) ListAudit(ctx context.Context, limit int32) ([]AuditEvent, err
 		return nil, err
 	}
 	return items, nil
+}
+
+const setAuditActorApp = `-- name: SetAuditActorApp :exec
+UPDATE audit_events SET actor_app_id = COALESCE((SELECT apps.id FROM apps WHERE apps.object_name = $1), '')
+WHERE audit_events.id = $2
+`
+
+type SetAuditActorAppParams struct {
+	ObjectName string
+	ID         string
+}
+
+// A trusted agent's row records the ID of its app, found by the object name
+// the actor carries (model.Actor.App), so the row still names the agent once
+// the app is purged. A statement of its own, run only for such a row, so
+// InsertAudit still runs on a schema from before migration 00047.
+func (q *Queries) SetAuditActorApp(ctx context.Context, arg SetAuditActorAppParams) error {
+	_, err := q.db.ExecContext(ctx, setAuditActorApp, arg.ObjectName, arg.ID)
+	return err
 }
