@@ -5,7 +5,9 @@ import type { BackupRunSummary, BackupStatus, BucketState, HeldRestore, HomeBack
 import { Banner } from '../../../components/Banner'
 import { Button } from '../../../components/Button'
 import { Card } from '../../../components/Card'
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog'
 import { More } from '../../../components/More'
+import { useDialogMotion } from '../../../components/useDialogMotion'
 import { OutcomeList } from './OutcomeList'
 import { PART_ICONS, PartTitle } from '../../../components/Section'
 import { Select } from '../../../components/Select'
@@ -72,6 +74,7 @@ function Waiting({ r }: { r: HeldRestore }) {
 
 /** The preview of one backup, and Restore for the apps that come back. */
 function Preview({ name, onClose }: { name: string; onClose: () => void }) {
+  const { root, close } = useDialogMotion(onClose)
   const preview = useRestorePreview()
   const restore = useRestore()
   const { mutate } = preview
@@ -81,34 +84,37 @@ function Preview({ name, onClose }: { name: string; onClose: () => void }) {
   const rows = restore.data ?? preview.data
   const coming = (preview.data ?? []).filter((r) => r.outcome === 'Create').length
   return (
-    <Card className="pad">
-      <PartTitle part="restore" as="h3" className="card-h">
-        Restore from {name}
-      </PartTitle>
-      <p className="sub tight">Only apps that are gone now come back, and they wait until you start the restored apps. Nothing else changes.</p>
-      {preview.isError && <Banner tone="err" title={problemText(preview.error)} />}
-      {restore.isError && <Banner tone="err" title={problemText(restore.error)} />}
-      {preview.isPending && <div className="muted">Reading the backup</div>}
-      {rows && (
-        <div className="section-sm">
-          {rows.length === 0 ? (
-            <p className="muted tight">This backup holds no apps.</p>
-          ) : (
-            <OutcomeList rows={rows} label="Restore preview" ahead={(n) => (restore.data ? `${count(n, 'app')} came back` : `${count(n, 'app')} come back`)} />
+    // A dialog over the page: Escape or a click outside closes it as Cancel does.
+    <Dialog {...root} onOpenChange={(open) => !open && close()}>
+      <DialogContent className="provider-dialog">
+        <DialogTitle className="provider-dialog-title">Restore from {name}</DialogTitle>
+        <DialogDescription className="sub tight">
+          Only apps that are gone now come back, and they wait until you start the restored apps. Nothing else changes.
+        </DialogDescription>
+        {preview.isError && <Banner tone="err" title={problemText(preview.error)} />}
+        {restore.isError && <Banner tone="err" title={problemText(restore.error)} />}
+        {preview.isPending && <div className="muted">Reading the backup</div>}
+        {rows && (
+          <div className="section-sm">
+            {rows.length === 0 ? (
+              <p className="muted tight">This backup holds no apps.</p>
+            ) : (
+              <OutcomeList rows={rows} label="Restore preview" ahead={(n) => (restore.data ? `${count(n, 'app')} came back` : `${count(n, 'app')} come back`)} />
+            )}
+          </div>
+        )}
+        <div className="row section-sm">
+          <Button variant="ghost" onClick={() => close()}>
+            {restore.data ? 'Done' : 'Cancel'}
+          </Button>
+          {!restore.data && (
+            <Button variant="primary" icon={PART_ICONS.restore} disabled={coming === 0 || restore.isPending} onClick={() => restore.mutate({ name, scope: {} })}>
+              Bring back {count(coming, 'app')}
+            </Button>
           )}
         </div>
-      )}
-      <div className="row section-sm">
-        <Button variant="ghost" onClick={onClose}>
-          {restore.data ? 'Done' : 'Cancel'}
-        </Button>
-        {!restore.data && (
-          <Button variant="primary" icon={PART_ICONS.restore} disabled={coming === 0 || restore.isPending} onClick={() => restore.mutate({ name, scope: {} })}>
-            Bring back {count(coming, 'app')}
-          </Button>
-        )}
-      </div>
-    </Card>
+      </DialogContent>
+    </Dialog>
   )
 }
 
@@ -340,7 +346,7 @@ function Volumes({ b }: { b: BucketState }) {
   )
 }
 
-/** Settings, Backups: database backups, home folder backups, restore. */
+/** Admin, Backups: database backups, home folder backups, restore. */
 export function Backups() {
   const q = useBackups()
   const now = useBackUpNow()
@@ -348,13 +354,13 @@ export function Backups() {
   const [previewing, setPreviewing] = useState<string | null>(null)
   if (q.isError)
     return (
-      <SettingsPage label="Backups" title="Backups" part="backups">
+      <SettingsPage label="Backups">
         <Banner tone="err" title={problemText(q.error)} />
       </SettingsPage>
     )
   if (q.isPending)
     return (
-      <SettingsPage label="Backups" title="Backups" part="backups">
+      <SettingsPage label="Backups">
         <div className="muted">Loading</div>
       </SettingsPage>
     )
@@ -362,7 +368,7 @@ export function Backups() {
   const items = db.items ?? []
   const waiting = restores.data ?? []
   return (
-    <SettingsPage label="Backups" title="Backups" part="backups">
+    <SettingsPage label="Backups">
       {waiting.length > 0 && (
         <SettingsSection part="restore" title="Restored apps" sub="They wait so they do not all start at once and their files are back first.">
           <Card>

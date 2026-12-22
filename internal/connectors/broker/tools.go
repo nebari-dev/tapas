@@ -20,6 +20,21 @@ import (
 // tools.
 const proposeNote = " Proposes the change only: it waits for you to approve it in the browser at the approveUrl returned."
 
+// toolNotes end the descriptions of tools whose server leaves out what an
+// agent must know to use them, by catalog entry and then tool name. Slack
+// keeps one draft per channel and has no tool to change or delete one, so
+// an agent asked to change a draft would call the draft tool again, get
+// attached_draft_exists, and could still say the draft was changed
+// (openteams-ai/powershift#15).
+var toolNotes = map[string]map[string]string{
+	"slack": {
+		"slack_send_message_draft": " Slack keeps one draft per channel, and no tool can change or delete a draft. " +
+			"If the channel already has one, this call fails with attached_draft_exists. " +
+			"To change a draft, ask the person to send or delete the old one in Slack (Drafts & sent) first, then draft again. " +
+			"Never say a draft was changed unless this call succeeded.",
+	},
+}
+
 // Tools are the connector tools caller may use: for each enabled connector
 // authz allows and the caller has a connection to, its tools that are not
 // off, named slug__tool, in the connectors' order. The connectors are
@@ -101,10 +116,14 @@ func (b *Broker) toolsOf(ctx context.Context, caller connectors.Caller, conn con
 }
 
 // offered is t as Tapas offers it, or nil when it is off, its joined name
-// is too long, or keep is set and does not keep it. A job's write (keep
+// is too long, or keep is set and does not keep it. An agent (keep nil) is
+// offered t in the mode its call resolves to (connectors.AgentModeOf). A job's write (keep
 // set) runs under the job's approved plan, so it is not said to propose.
 func offered(conn connectors.Connector, t *sdk.Tool, keep keepFunc) *sdk.Tool {
 	mode := connectors.ModeOf(conn.ToolModes, t.Name)
+	if keep == nil {
+		mode = connectors.AgentModeOf(conn.ToolModes, t.Name, readOnly(t))
+	}
 	if mode == connectors.ToolOff {
 		return nil
 	}
@@ -116,7 +135,7 @@ func offered(conn connectors.Connector, t *sdk.Tool, keep keepFunc) *sdk.Tool {
 	if keep != nil && !keep(conn, name, mode) {
 		return nil
 	}
-	desc := conn.Name + ": " + t.Description
+	desc := conn.Name + ": " + t.Description + toolNotes[conn.CatalogID][t.Name]
 	if mode == connectors.ToolWrite && keep == nil {
 		desc += proposeNote
 	}

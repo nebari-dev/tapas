@@ -16,8 +16,10 @@ import (
 )
 
 // resolve checks the tool is one the connector lists and that is not off,
-// takes its mode from the admin's modes (never from the connector), and
-// checks the arguments are a JSON object of at most MaxArguments bytes.
+// takes its mode from the admin's modes, and checks the arguments are a
+// JSON object of at most MaxArguments bytes. Only an agent's own call
+// takes a tool the admin never set from the connector's readOnlyHint
+// (connectors.AgentModeOf): plans, pages and jobs keep the admin's modes.
 func (b *Broker) resolve(ctx context.Context, c *call) *sdk.CallToolResult {
 	c.mode = connectors.ModeOf(c.conn.ToolModes, c.tool)
 	if c.mode == connectors.ToolOff {
@@ -33,6 +35,9 @@ func (b *Broker) resolve(ctx context.Context, c *call) *sdk.CallToolResult {
 		return noSuchTool(c, outcomeDeniedAuthz)
 	}
 	c.listed = tools[i]
+	if c.phase == phaseCall && c.caller.Job == nil {
+		c.mode = connectors.AgentModeOf(c.conn.ToolModes, c.tool, readOnly(c.listed))
+	}
 	args := bytes.TrimSpace(c.args)
 	if len(args) == 0 {
 		args = []byte("{}")

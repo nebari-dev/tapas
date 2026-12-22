@@ -28,6 +28,10 @@ const (
 	// agent's MCP config: Claude Code reads the address, and pi-setup takes
 	// the variable being set as the helper serving /mcp.
 	envMCPURL = "JAVO_MCP_URL"
+	// envCodeURL is where the agent's git reaches, through the helper, the
+	// code of the apps its person may edit (CodePath on the gateway).
+	envCodeURL         = "JAVO_CODE_URL"
+	agentHelperCodeURL = "http://" + agentHelperAddr + "/api/code"
 	// agentHelperMCPURL holds no credential: the helper adds the token.
 	agentHelperMCPURL = "http://" + agentHelperAddr + agenthelper.MCPPath
 )
@@ -79,8 +83,13 @@ func addAgentHelper(s *workload.Spec, t *model.Template, runner podspec.Image, m
 	if slices.ContainsFunc(moved, isBaseURL) {
 		app.SetEnv(workload.Env{Name: envAgentBaseURL, Value: agentHelperModelURL})
 	}
-	if mcp && slices.ContainsFunc(moved, func(e workload.Env) bool { return e.Name == envToken }) {
-		app.SetEnv(workload.Env{Name: envMCPURL, Value: agentHelperMCPURL})
+	if holdsToken := slices.ContainsFunc(moved, func(e workload.Env) bool { return e.Name == envToken }); holdsToken {
+		// git reaches the code of the apps the person edits through the
+		// helper, which adds the token.
+		app.SetEnv(workload.Env{Name: envCodeURL, Value: agentHelperCodeURL})
+		if mcp {
+			app.SetEnv(workload.Env{Name: envMCPURL, Value: agentHelperMCPURL})
+		}
 	}
 
 	s.Pull(runner.PullSecrets)
