@@ -29,7 +29,8 @@ import { ACTIVITY_MS, decidedUpdates, historyRunUpdates, newest, sharedUpdates, 
 import { KIND_LABEL, UpdateBody, UpdateMarks, UpdateTitle } from '../home/UpdateParts'
 import { useJobs } from '../jobs/queries'
 import { QuestionLine } from '../questions/QuestionLine'
-import { useQuestions } from '../questions/queries'
+import { noticeUpdates } from '../questions/notices'
+import { useNotices, useQuestions } from '../questions/queries'
 import { byDay, clockOf, dayLabel } from './days'
 import { prunedJobs, useRunHistory } from './queries'
 
@@ -122,15 +123,17 @@ function useFeed(now: number): FeedState {
   const jobs = useJobs()
   const shared = useShared()
   const decided = useDecidedPlans()
+  const notices = useNotices()
   const ready = <T,>(q: { data?: T; isError: boolean }, empty: T) => q.data ?? (q.isError ? empty : undefined)
   const jobList = ready(jobs, [])
   const sharedList = ready(shared, { items: [] })
   const decidedList = ready(decided, [])
-  const error = [jobs, shared, decided].find((q) => q.isError)?.error ?? history?.error
-  if (!history || !jobList || !sharedList || !decidedList) return { error, pruned: [] }
+  const noticeList = ready(notices, [])
+  const error = [jobs, shared, decided, notices].find((q) => q.isError)?.error ?? history?.error
+  if (!history || !jobList || !sharedList || !decidedList || !noticeList) return { error, pruned: [] }
   const name = (job: string) => jobList.find((j) => j.name === job)?.displayName || job
   return {
-    items: newest(historyRunUpdates(history.runs, jobList), sharedUpdates(sharedList.items ?? [], now, ACTIVITY_MS), decidedUpdates(decidedList)),
+    items: newest(historyRunUpdates(history.runs, jobList), sharedUpdates(sharedList.items ?? [], now, ACTIVITY_MS), decidedUpdates(decidedList), noticeUpdates(noticeList)),
     error,
     pruned: prunedJobs(history.runs, now, ACTIVITY_MS).map(name),
   }
@@ -244,7 +247,8 @@ export function Activity() {
   const show = (SHOWS.find((s) => s.value === params.get('show'))?.value ?? 'all') as Show
   const [query, setQuery] = useState('')
   const feed = useFeed(now.getTime())
-  const shown = feed.items?.filter((u) => show === 'all' || u.kind === show)
+  // What a workflow told the person shows with the workflows.
+  const shown = feed.items?.filter((u) => show === 'all' || u.kind === show || (show === 'run' && u.kind === 'notice'))
   const choose = (v: Show) =>
     setParams(
       (p) => {

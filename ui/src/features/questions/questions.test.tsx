@@ -65,6 +65,31 @@ describe('Questions on Activity', () => {
   })
 })
 
+describe('What a workflow tells you', () => {
+  it('shows in the recent list, not as waiting on you, with no buttons', async () => {
+    api({
+      'GET /api/questions': { body: { items: [] } },
+      'GET /api/notices': {
+        body: {
+          items: [
+            { id: 'n1', workflow: 'Talk', owner: 'Alice', ownerIsYou: false, text: 'The talk has ended. Both accepted the next steps.', link: '/files/Workflows/talk', sentAt: new Date().toISOString() },
+            { id: 'n2', workflow: 'Talk', owner: 'Alice', ownerIsYou: false, text: 'A line with no link.', sentAt: new Date(Date.now() - 60_000).toISOString() },
+          ],
+        },
+      },
+    })
+    renderApp('/activity')
+    const feed = await screen.findByRole('region', { name: 'Last 30 days' })
+    const link = await within(feed).findByRole('link', { name: 'The talk has ended. Both accepted the next steps.' })
+    expect(link.getAttribute('href')).toBe('/files/Workflows/talk')
+    expect(within(feed).getByText('A line with no link.').closest('a')).toBeNull()
+    expect(within(feed).getAllByText("From Alice's workflow Talk")).toHaveLength(2)
+    const waiting = screen.getByRole('region', { name: 'Waiting on you' })
+    expect(within(waiting).queryByText(/The talk has ended/)).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Answer' })).toBeNull()
+  })
+})
+
 describe('A question thread', () => {
   it('shows the question and the workflow’s other questions to the person, with their answers', async () => {
     const earlier: PersonQuestion = { ...asked, id: 'q0', question: 'Can we talk this week?', state: 'answered', answer: 'Yes, Thursday.', choices: [], context: '' }

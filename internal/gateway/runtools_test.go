@@ -19,7 +19,7 @@ import (
 	"github.com/nebari-dev/javo/internal/reasons"
 )
 
-var runToolNames = []string{"ask_person", "get_question", "run_info", "state_get", "state_set", "state_list", "state_delete"}
+var runToolNames = []string{"ask_person", "tell_person", "get_question", "run_info", "state_get", "state_set", "state_list", "state_delete"}
 
 // mcpAs opens an MCP session on a's gateway with tok and h.
 func mcpAs(t *testing.T, url, tok string, h http.Header) *sdk.ClientSession {
@@ -88,6 +88,7 @@ func TestARunUsesTheRunToolsOverMCP(t *testing.T) {
 		{"state_list", map[string]any{"prefix": "other:"}, `"keys":[]`},
 		{"get_question", map[string]any{"id": qs[0].ID}, `"state":"open"`},
 		{"run_info", map[string]any{}, `"id":"` + a.run.ID + `"`},
+		{"tell_person", map[string]any{"person": "bob", "text": "Thanks, the report is filed.", "link": "/files/Workflows/talk"}, `"personName":"Bob"`},
 		{"state_delete", map[string]any{"key": "report:bob"}, `{}`},
 		{"state_get", map[string]any{"key": "report:bob"}, reasons.Msg(reasons.MsgStateNotFound)},
 	} {

@@ -644,6 +644,8 @@ const (
 	MsgStateTooMuch          MessageCode = "StateTooMuch"      // args: the most keys, the most bytes in all
 	MsgStateChanged          MessageCode = "StateChanged"
 	MsgStateNotFound         MessageCode = "StateNotFound"
+	MsgNoticeInvalid         MessageCode = "NoticeInvalid" // arg: what is wrong
+	MsgNoticesSessionOnly    MessageCode = "NoticesSessionOnly"
 )
 
 var messages = map[MessageCode]string{
@@ -1220,6 +1222,8 @@ var messages = map[MessageCode]string{
 	MsgStateTooMuch:          "This workflow's state is full: at most %d keys and %d bytes in all. Delete keys it no longer needs.",
 	MsgStateChanged:          "This key changed since you read it. Read it again and write it from what it holds now.",
 	MsgStateNotFound:         "No such state key.",
+	MsgNoticeInvalid:         "This notice cannot be sent: %s.",
+	MsgNoticesSessionOnly:    "What workflows told you is read in your browser only. No API token can, not even your own.",
 }
 
 // Msg returns the text for code, formatted with args. An unknown code

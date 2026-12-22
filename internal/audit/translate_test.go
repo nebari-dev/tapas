@@ -113,7 +113,7 @@ func TestTranslateEveryAction(t *testing.T) {
 		"folder.create", "folder.delete", "home.adopt", "home.delete", "home.restore",
 		"home_layout.reset", "home_layout.set",
 		"job.cancel", "job.connectors.remove", "job.create", "job.delete", "job.purge",
-		"job.question.answer", "job.question.ask", "job.question.decline", "job.question.overdue",
+		"job.notice.tell", "job.question.answer", "job.question.ask", "job.question.decline", "job.question.overdue",
 		"job.review", "job.run", "job.set_env", "job.update",
 		"job.workflow_version",
 		"person.create", "secret.create", "secret.delete", "secret.set_note", "secret.set_value", "session.create", "session.delete",

@@ -18,6 +18,7 @@ import (
 // a run's token is offered them (brokerMiddleware).
 const (
 	ToolAskPerson   = "ask_person"
+	ToolTellPerson  = "tell_person"
 	ToolGetQuestion = "get_question"
 	ToolRunInfo     = "run_info"
 	ToolStateGet    = "state_get"
@@ -67,6 +68,26 @@ var runToolList = []runTool{
 				}
 			}
 			return http.MethodPost, token.RunRoute + "/questions", body
+		},
+	},
+	{
+		name: ToolTellPerson,
+		description: "Tell one person on this platform something, one line they read among their recent activity: nothing to answer. " +
+			"The same people may be told as asked. A link, when given, is a path inside the platform, such as /files/Workflows/<name>.",
+		props: map[string]any{
+			"person": str("Whom to tell: owner (the workflow copy's owner), or a person's username"),
+			"text":   str("What to tell them, one line of plain words, at most 500 characters"),
+			"link":   str("A path inside the platform to open from it, such as /files/Workflows/talk"),
+		},
+		required: []string{"person", "text"},
+		request: func(args map[string]any) (string, string, any) {
+			body := map[string]any{}
+			for _, k := range []string{"person", "text", "link"} {
+				if v, ok := args[k]; ok {
+					body[k] = v
+				}
+			}
+			return http.MethodPost, token.RunRoute + "/notices", body
 		},
 	},
 	{
