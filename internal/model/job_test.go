@@ -4,6 +4,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"testing"
 	"time"
 
@@ -292,5 +293,31 @@ func TestJobRuleUseTool(t *testing.T) {
 				t.Errorf("Tool() = %q, want %q", got, tc.want)
 			}
 		})
+	}
+}
+
+// A workflow job runs one pixi task of a folder: the folder and one task
+// name are required, and the task is a name, never a command line.
+func TestAWorkflowJobRunsOneTaskOfAFolder(t *testing.T) {
+	ok := model.JobSpec{Template: "jobs-python", Engine: "workflow", Source: model.JobSource{Path: "Workflows/sales/v1"}, Command: []string{"report"}}
+	job := model.Job{Name: "sales", Owner: "alice-1", Spec: ok}
+	job.ApplyDefaults()
+	if err := job.Validate(); err != nil {
+		t.Fatalf("a valid workflow job: %v", err)
+	}
+	for name, change := range map[string]func(*model.JobSpec){
+		"no folder":      func(s *model.JobSpec) { s.Source.Path = "" },
+		"no task":        func(s *model.JobSpec) { s.Command = nil },
+		"two tasks":      func(s *model.JobSpec) { s.Command = []string{"a", "b"} },
+		"a command line": func(s *model.JobSpec) { s.Command = []string{"report; rm -rf ~"} },
+		"a flag":         func(s *model.JobSpec) { s.Command = []string{"--help"} },
+		"a kernel":       func(s *model.JobSpec) { s.Kernel = "python3" },
+	} {
+		bad := job
+		bad.Spec.Command = slices.Clone(ok.Command)
+		change(&bad.Spec)
+		if err := bad.Validate(); err == nil {
+			t.Errorf("%s: want an error", name)
+		}
 	}
 }

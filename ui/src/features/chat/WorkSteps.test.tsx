@@ -108,6 +108,42 @@ describe('WorkSteps', () => {
     expect(screen.getByRole('button', { name: /^Worked for \d+s$/ })).toBeTruthy()
   })
 
+  it('shows all of a reply\u2019s reasoning as one line, however many times pi reasoned', async () => {
+    mockApi({})
+    const read = { ...write('r1', 'app.py', true), toolName: 'read', input: { path: 'app.py' } } as DynamicToolUIPart
+    renderIn(<WorkSteps id="m1" parts={[thought('Plan the app.', false), write('w1', 'app.py', true), thought('Check the file.', false), read]} streaming={false} links={links} />)
+    await userEvent.click(await screen.findByRole('button', { name: 'Thought, wrote a file and read a file' }))
+    const lines = screen.getAllByRole('button', { name: /Thought\s*, done/ })
+    expect(lines).toHaveLength(1)
+    // The one line opens to everything pi thought, in order.
+    await userEvent.click(lines[0])
+    const first = await screen.findByText('Plan the app.')
+    const second = screen.getByText('Check the file.')
+    expect(first.compareDocumentPosition(second) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  })
+
+  it('keeps reasoning from splitting steps of one kind, and leaves out reasoning with no words', () => {
+    const rows = rowsOf([
+      { part: thought('Plan.', false), key: 'm1-0' },
+      { part: write('w1', 'a.py', true), key: 'w1' },
+      { part: thought('  ', false), key: 'm1-2' },
+      { part: thought('Now the second file.', false), key: 'm1-3' },
+      { part: write('w2', 'b.py', true), key: 'w2' },
+    ])
+    // The row keeps the key of the first reasoning, so it stays the same row as more is thought.
+    expect(rows.map((r) => r.key)).toEqual(['m1-0', 'w1'])
+    expect('thoughts' in rows[0] && rows[0].thoughts.map((t) => t.text)).toEqual(['Plan.', 'Now the second file.'])
+    expect('kind' in rows[1] && rows[1].parts).toHaveLength(2)
+  })
+
+  it('says pi is thinking in the live box without showing what it thinks', async () => {
+    mockApi({})
+    renderIn(<WorkSteps id="m1" parts={[thought('**Plan the layout**\n\nThe user wants a page.', true)]} streaming links={links} />)
+    // The topic pi names is the title; the reasoning itself is not written out.
+    await waitFor(() => expect(title()).toBe('Plan the layout, running'))
+    expect(document.querySelector('.work-live-stream')?.textContent?.trim()).toBe('')
+  })
+
   it('names a row by its first step, so a line that becomes a group stays the same row', () => {
     const one = rowsOf([{ part: write('w1', 'a.py', true), key: 'w1' }])
     const two = rowsOf([

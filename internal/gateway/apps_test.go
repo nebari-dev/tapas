@@ -536,24 +536,37 @@ func TestSubdomainModeRefusesRequestsFromSiblingApps(t *testing.T) {
 	f := newApps(t, subdomainURLs, model.AccessRestricted, salesApp(nil))
 	appURL := "https://" + sales + "." + appsHost + "/"
 	cookie := f.open(f.ui(alice()), appURL)
+	sibling, webUI := "https://other-app."+appsHost+"/page", "https://"+uiHost+"/"
 	cases := []struct {
 		name, method, site, mode, dest string
 		refused                        bool
+		ref                            string
 	}{
-		{"fetch from a sibling app", "GET", "same-site", "cors", "empty", true},
-		{"image from a sibling app", "GET", "same-site", "no-cors", "image", true},
-		{"iframe on a sibling app", "GET", "same-site", "navigate", "iframe", true},
-		{"form posted from a sibling app", "POST", "same-site", "navigate", "document", true},
-		{"websocket from a sibling app", "GET", "same-site", "websocket", "empty", true},
-		{"link from a sibling app or the web UI", "GET", "same-site", "navigate", "document", false},
-		{"fetch from the app's own page", "GET", "same-origin", "cors", "empty", false},
-		{"post from the app's own page", "POST", "same-origin", "cors", "empty", false},
-		{"no fetch metadata (curl, an API client)", "GET", "", "", "", false},
+		{name: "fetch from a sibling app", method: "GET", site: "same-site", mode: "cors", dest: "empty", refused: true},
+		{name: "image from a sibling app", method: "GET", site: "same-site", mode: "no-cors", dest: "image", refused: true},
+		{name: "iframe on a sibling app", method: "GET", site: "same-site", mode: "navigate", dest: "iframe", refused: true, ref: sibling},
+		{name: "iframe on a page that sends no Referer", method: "GET", site: "same-site", mode: "navigate", dest: "iframe", refused: true},
+		{name: "iframe on a host that only starts as the web UI's", method: "GET", site: "same-site", mode: "navigate", dest: "iframe", refused: true, ref: "https://" + uiHost + ".evil." + appsHost + "/"},
+		// Home's app block: only the web UI's own host frames an app.
+		{name: "iframe on the web UI", method: "GET", site: "same-site", mode: "navigate", dest: "iframe", ref: webUI},
+		{name: "form posted into a frame from the web UI's address", method: "POST", site: "same-site", mode: "navigate", dest: "iframe", refused: true, ref: webUI},
+		{name: "fetch that names the web UI", method: "GET", site: "same-site", mode: "cors", dest: "empty", refused: true, ref: webUI},
+		{name: "embed on the web UI", method: "GET", site: "same-site", mode: "navigate", dest: "embed", refused: true, ref: webUI},
+		{name: "form posted from a sibling app", method: "POST", site: "same-site", mode: "navigate", dest: "document", refused: true},
+		{name: "websocket from a sibling app", method: "GET", site: "same-site", mode: "websocket", dest: "empty", refused: true},
+		{name: "link from a sibling app or the web UI", method: "GET", site: "same-site", mode: "navigate", dest: "document"},
+		{name: "fetch from the app's own page", method: "GET", site: "same-origin", mode: "cors", dest: "empty"},
+		{name: "a link followed inside the framed app", method: "GET", site: "same-origin", mode: "navigate", dest: "iframe"},
+		{name: "post from the app's own page", method: "POST", site: "same-origin", mode: "cors", dest: "empty"},
+		{name: "no fetch metadata (curl, an API client)", method: "GET"},
 	}
 	for _, c := range cases {
 		r := httptest.NewRequest(c.method, appURL+"api/kernels", nil)
 		r.Host = sales + "." + appsHost
 		r.AddCookie(cookie)
+		if c.ref != "" {
+			r.Header.Set("Referer", c.ref)
+		}
 		for k, v := range map[string]string{"Sec-Fetch-Site": c.site, "Sec-Fetch-Mode": c.mode, "Sec-Fetch-Dest": c.dest} {
 			if v != "" {
 				r.Header.Set(k, v)
@@ -565,6 +578,19 @@ func TestSubdomainModeRefusesRequestsFromSiblingApps(t *testing.T) {
 		if refused != c.refused || !refused && w.Code != 200 {
 			t.Errorf("%s: %d %s", c.name, w.Code, w.Body)
 		}
+	}
+}
+
+// Home's app block frames an app, so where every app has an origin of its own
+// the app's pages say the web UI may frame them, besides the app itself.
+func TestSubdomainAppsLetTheWebUIFrameThem(t *testing.T) {
+	t.Parallel()
+	f := newApps(t, subdomainURLs, model.AccessRestricted, salesApp(nil))
+	appURL := "https://" + sales + "." + appsHost + "/"
+	w := f.serve(f.srv, "GET", appURL, f.open(f.ui(alice()), appURL))
+	want := "frame-ancestors 'self' https://" + uiHost
+	if got := w.Header().Values("Content-Security-Policy"); w.Code != 200 || len(got) != 1 || got[0] != want {
+		t.Errorf("%d, Content-Security-Policy %q, want %q", w.Code, got, want)
 	}
 }
 

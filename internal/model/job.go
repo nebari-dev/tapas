@@ -190,6 +190,15 @@ type Job struct {
 	// Connectors is the job's approved connector calls and job rules; nil for
 	// a job that makes none. Only the store sets it, from an approved plan.
 	Connectors *JobConnectors
+	// Installed is the shared workflow version the job is an installed copy
+	// of; nil for a job its owner made. Only the store sets it.
+	Installed *JobInstalled
+}
+
+// JobInstalled names the workflow version an installed job runs.
+type JobInstalled struct {
+	Workflow string `json:"workflow"`
+	Version  int64  `json:"version"`
 }
 
 type JobConnectors struct {
@@ -257,6 +266,36 @@ type RunRefusal struct {
 	Reason                string // a reasons.Code
 	Tool                  string
 	Message               string
+}
+
+// MaxRunCallEntries is how many connector calls a run's call log keeps:
+// later ones are in the audit log only.
+const MaxRunCallEntries = 200
+
+// RunCallEntry is one connector call a run made, allowed or refused, as the
+// run's activity shows it to its owner.
+type RunCallEntry struct {
+	JobID, RunID, Attempt string
+	At                    time.Time
+	Tool                  string // <slug>__<tool>, as the run called it
+	// Outcome is how the call ended, as its connector.call audit row says
+	// (ok, tool_error, denied_policy, ...); Allowed is false for a call
+	// Tapas refused.
+	Outcome string
+	Allowed bool
+	// Message is the text a refused call was answered with; empty for
+	// any other call.
+	Message string
+	// Asked is a short summary of the call's arguments: only arguments
+	// that name what the call is about (a repository, a recipient, a
+	// subject), never a body, a file or a credential.
+	Asked []Asked
+}
+
+// Asked is one argument of a call as its summary shows it.
+type Asked struct {
+	Name  string `json:"name"`
+	Value string `json:"value"`
 }
 
 // Run is the record of one run, kept after its Kubernetes Job is gone.
@@ -354,6 +393,10 @@ func (s *JobSpec) Validate() error {
 	case s.Engine == "bash":
 		if len(s.Command) != 1 {
 			v.add("spec.command", "engine bash takes one script")
+		}
+	case s.Engine == EngineWorkflow:
+		if len(s.Command) != 1 || !pixiTaskName.MatchString(s.Command[0]) {
+			v.add("spec.command", "engine workflow takes one pixi task name")
 		}
 	case (s.Engine == "command") != (len(s.Command) > 0):
 		v.add("spec.command", "command is required for engine command and not allowed otherwise")

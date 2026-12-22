@@ -124,3 +124,42 @@ func TestChatPassesOnACommandsNote(t *testing.T) {
 		t.Errorf("note part %s", got)
 	}
 }
+
+// A reply that ended with no answer keeps the bridge's note saying so, in
+// the stream and the history, with only its note.
+func TestChatPassesOnANoAnswerNote(t *testing.T) {
+	f, bridges := chatFixture(t)
+	alice := bridges[apitest.LocalAlice()]
+	alice.stream = strings.Join([]string{
+		`data: {"type":"start","messageId":"m1"}`,
+		`data: {"type":"data-no-answer","data":{"note":"The model stopped.","extra":1},"planted":true}`,
+		`data: {"type":"data-no-answer","data":{"html":"<b>"}}`,
+		`data: {"type":"finish","finishReason":"length"}`,
+		`data: [DONE]`,
+	}, "\n\n") + "\n\n"
+	w := f.Do("POST", "/api/chat/conversations/"+chatConv+"/messages", `{"text":"Write the report."}`, f.LoginAlice())
+	want := strings.Join([]string{
+		`data: {"messageId":"m1","type":"start"}`,
+		`data: {"data":{"note":"The model stopped."},"type":"data-no-answer"}`,
+		`data: {"finishReason":"length","type":"finish"}`,
+		`data: [DONE]`,
+	}, "\n\n") + "\n\n"
+	if w.Code != http.StatusOK || w.Body.String() != want {
+		t.Errorf("stream %d:\n%s\nwant:\n%s", w.Code, w.Body, want)
+	}
+
+	alice.history = `{"id":"` + chatConv + `","messages":[
+		{"id":"m0","role":"user","parts":[{"type":"text","text":"Write the report."}]},
+		{"id":"m1","role":"assistant","parts":[{"type":"step-start"},{"type":"data-no-answer","data":{"note":"The model stopped.","x":2}},{"type":"data-no-answer","data":{}}]}]}`
+	w = f.Do("GET", "/api/chat/conversations/"+chatConv, "", f.LoginAlice())
+	var h struct {
+		Messages []struct{ Parts []map[string]any }
+	}
+	_ = json.Unmarshal(w.Body.Bytes(), &h)
+	if len(h.Messages) != 2 || len(h.Messages[1].Parts) != 2 {
+		t.Fatalf("history %s", w.Body)
+	}
+	if got, _ := json.Marshal(h.Messages[1].Parts[1]); string(got) != `{"data":{"note":"The model stopped."},"type":"data-no-answer"}` {
+		t.Errorf("note part %s", got)
+	}
+}

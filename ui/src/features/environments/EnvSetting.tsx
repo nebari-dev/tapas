@@ -77,7 +77,7 @@ export function EnvSetting({
       </dd>
       <dd className="size-change">
         {rows === null ? (
-          <Button size="sm" onClick={() => setRows(rowsOf(now))}>
+          <Button onClick={() => setRows(rowsOf(now))}>
             Change variables
           </Button>
         ) : (
@@ -87,7 +87,6 @@ export function EnvSetting({
             {other.length > 0 && <span className="errmsg">{other.join(' ')}</span>}
             <div className="row">
               <Button
-                size="sm"
                 variant="primary"
                 disabled={save.isPending || !envChanged(rows, now)}
                 onClick={() => save.mutate(envBody(rows), { onSuccess: () => setRows(null) })}
@@ -95,7 +94,6 @@ export function EnvSetting({
                 Save variables
               </Button>
               <Button
-                size="sm"
                 onClick={() => {
                   save.reset()
                   setRows(null)

@@ -287,12 +287,12 @@ func (p *proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	if app.Paused {
 		// Stopped by its owner: nothing listens, so do not wait to dial.
-		badGateway(w, t.Name)
+		p.badGateway(w, ownName(who, signedIn, app))
 		return
 	}
 	backend, err := p.cfg.Resolve(r.Context(), app, tpl)
 	if err != nil {
-		badGateway(w, t.Name)
+		p.badGateway(w, ownName(who, signedIn, app))
 		return
 	}
 	stripped := backend.StripPrefix && backend.Prefix != ""
@@ -341,7 +341,7 @@ func (p *proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		},
 		Transport: p.transport,
 		ModifyResponse: func(resp *http.Response) error {
-			if err := sanitizeResponse(resp, p.cfg.Exposure.BasePath(t.Owner, t.Name)); err != nil || !stripped {
+			if err := sanitizeResponse(resp, p.cfg.Exposure.BasePath(t.Owner, t.Name), p.framer()); err != nil || !stripped {
 				return err
 			}
 			prefixLocation(resp.Header, r.Host, backend.Prefix)
@@ -350,7 +350,7 @@ func (p *proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			}
 			return nil
 		},
-		ErrorHandler: func(w http.ResponseWriter, _ *http.Request, _ error) { badGateway(w, t.Name) },
+		ErrorHandler: func(w http.ResponseWriter, _ *http.Request, _ error) { p.badGateway(w, ownName(who, signedIn, app)) },
 	}
 	aw := &activityWriter{ResponseWriter: w, activity: p.cfg.Activity, app: app.ID}
 	if tpl != nil && tpl.Spec.Activity == model.ActivityJupyter {
@@ -432,7 +432,7 @@ func (p *proxy) startedByAnotherApp(r *http.Request, t exposure.Target) bool {
 	if p.appsShareOrigin() {
 		return fromAnotherApp(r, p.cfg.Exposure.BasePath(t.Owner, t.Name))
 	}
-	return fromSiblingApp(r)
+	return fromSiblingApp(r, p.cfg.URLs.UIHost)
 }
 
 // appsShareOrigin is true unless every app has an origin of its own: apps on
@@ -565,7 +565,7 @@ func (p *proxy) redirectToSignIn(w http.ResponseWriter, r *http.Request) {
 	nonce, err := newTicketNonce()
 	if err != nil {
 		slog.Error("ticket nonce", "err", err)
-		badGateway(w, t.Name)
+		p.badGateway(w, "")
 		return
 	}
 	c := p.nonceCookie(t)
@@ -665,10 +665,23 @@ func foreignOrigin(r *http.Request) bool {
 	return err != nil || u.Host == "" || !strings.EqualFold(u.Host, r.Host)
 }
 
+// framer is the origin of the web UI where it may frame apps (Home's app
+// block): only where every app has an origin of its own, so that a framed
+// app's page shares none with the web UI or with another app. Empty elsewhere,
+// and where the web UI's host is inside the apps' domain (home.EmbedSource).
+func (p *proxy) framer() string {
+	if p.appsShareOrigin() || p.cfg.URLs.UIHost == "" || p.cfg.URLs.UIInAppsDomain() {
+		return ""
+	}
+	return p.cfg.URLs.URLScheme() + "://" + p.cfg.URLs.UIHost
+}
+
 // sanitizeResponse stops an app from replacing the gateway session, setting
 // cookies outside its own scope (scopeCookie; base is its BasePath), claiming
 // the whole origin for a service worker, or wiping the browser's site data.
-func sanitizeResponse(resp *http.Response, base string) error {
+// framer is the one other origin that may frame the app's pages; empty for
+// none.
+func sanitizeResponse(resp *http.Response, base, framer string) error {
 	resp.Header.Del("Service-Worker-Allowed")
 	resp.Header.Del("Clear-Site-Data")
 	// The host's HTTPS pinning is the gateway's: an app could clear it
@@ -681,8 +694,12 @@ func sanitizeResponse(resp *http.Response, base string) error {
 		}
 	}
 	if !setsFrameAncestors(resp.Header) {
-		// Framing by the app's own origin only, unless the app chose.
-		resp.Header.Add("Content-Security-Policy", "frame-ancestors 'self'")
+		// Framing by the app's own origin, and by framer, unless the app chose.
+		ancestors := "frame-ancestors 'self'"
+		if framer != "" {
+			ancestors += " " + framer
+		}
+		resp.Header.Add("Content-Security-Policy", ancestors)
 	}
 	resp.Header.Del("Set-Cookie")
 	for _, l := range kept {
@@ -791,10 +808,33 @@ func writePage(w http.ResponseWriter, status int, p page) {
 	_ = pageTmpl.Execute(w, p)
 }
 
-func badGateway(w http.ResponseWriter, workspace string) {
+// badGateway says the app is not answering. name is the app's name when the
+// person asking owns it: the link is then its page in the web UI. Anyone else
+// has no page for it and gets the list of their apps ("").
+func (p *proxy) badGateway(w http.ResponseWriter, name string) {
 	r, _ := reasons.Lookup(reasons.AppUnreachable)
-	writePage(w, http.StatusBadGateway, page{Title: r.Title, What: r.What, Todo: r.Todo,
-		Link: "/apps/" + url.PathEscape(workspace), LinkText: "View app status"})
+	pg := page{Title: r.Title, What: r.What, Todo: r.Todo, Link: p.uiLink("/apps"), LinkText: "See your apps"}
+	if name != "" {
+		pg.Link, pg.LinkText = p.uiLink("/apps/"+name), "View app status"
+	}
+	writePage(w, http.StatusBadGateway, pg)
+}
+
+// uiLink is the address of a page of the web UI. Where apps have their own
+// host a path alone would open on the app's host, so it names the UI's.
+func (p *proxy) uiLink(path string) string {
+	if p.cfg.Exposure.SeparateHost() && p.cfg.URLs.UIHost != "" {
+		return (&url.URL{Scheme: p.cfg.URLs.URLScheme(), Host: p.cfg.URLs.UIHost, Path: path}).String()
+	}
+	return (&url.URL{Path: path}).String()
+}
+
+// ownName is the app's name when who owns it, "" otherwise (see badGateway).
+func ownName(who authz.Principal, signedIn bool, app *model.App) string {
+	if signedIn && who.ID == app.Owner {
+		return app.Name
+	}
+	return ""
 }
 
 // activityWriter wraps the ResponseWriter so that an upgraded (websocket)

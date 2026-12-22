@@ -107,7 +107,7 @@ func enter(dir *os.Root, name string) (*os.Root, error) {
 	if err != nil {
 		return nil, notFound(err)
 	}
-	if got, err := sub.Stat("."); err != nil || !os.SameFile(seen, got) {
+	if got, err := sub.Stat("."); err != nil || !sameEntry(seen, got) {
 		sub.Close()
 		return nil, ErrNotFound
 	}
@@ -130,11 +130,22 @@ func plainFile(dir *os.Root, name string) (*os.File, error) {
 	if err != nil {
 		return nil, notFound(err)
 	}
-	if got, err := f.Stat(); err != nil || !os.SameFile(seen, got) {
+	if got, err := f.Stat(); err != nil || !sameEntry(seen, got) {
 		f.Close()
 		return nil, ErrNotFound
 	}
 	return f, nil
+}
+
+// sameEntry says whether got, read off what was opened, is the entry seen
+// by the look before. The device and inode number alone do not say it: an
+// entry deleted in between frees its number, and the next thing made on the
+// disk may get it (a pipe swapped in under the name, say). So the kind of
+// entry must match too.
+func sameEntry(seen, got os.FileInfo) bool {
+	a, ok := seen.Sys().(*syscall.Stat_t)
+	b, ok2 := got.Sys().(*syscall.Stat_t)
+	return ok && ok2 && a.Dev == b.Dev && a.Ino == b.Ino && seen.Mode().Type() == got.Mode().Type()
 }
 
 // notFound is err, as ErrNotFound when it says a name does not exist.

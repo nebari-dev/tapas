@@ -386,3 +386,27 @@ func TestRetireOfACronJobThatNeverFiredHandsOverWhenItWasMade(t *testing.T) {
 		t.Errorf("handed over %s, %v", through, err)
 	}
 }
+
+// The cache may show a finished Job before the pod status that explains
+// it: two watches, each delivered in its own time. A run seen finished is
+// read off its pods as they are now, or its outcome would be recorded from
+// a pod that had not yet ended.
+func TestAFinishedRunIsReadOffItsPodsAsTheyAreNow(t *testing.T) {
+	job := RenderRun(runSpec(nightly, time.Time{}), podspec.Isolation{})
+	job.Status.Failed = 1
+	job.Status.Conditions = []batchv1.JobCondition{{Type: batchv1.JobFailed, Status: corev1.ConditionTrue}}
+	running := corev1.ContainerStatus{Name: podspec.ContainerName, State: corev1.ContainerState{Running: &corev1.ContainerStateRunning{}}}
+	ended := corev1.ContainerStatus{Name: podspec.ContainerName, State: corev1.ContainerState{Terminated: &corev1.ContainerStateTerminated{
+		ExitCode: 65, Reason: "Error", Message: `{"reason":"CellError"}`}}}
+	cached, _ := executorOn(job.DeepCopy(), runPod("attempt", runT0, running))
+	_, live := executorOn(job.DeepCopy(), runPod("attempt", runT0, ended))
+	cached.Reader = live
+
+	st, err := cached.Runs().Observe(ctx, nightly)
+	if err != nil || st == nil || st.Run == nil {
+		t.Fatalf("Observe = %+v, %v", st, err)
+	}
+	if st.Run.Message != `{"reason":"CellError"}` {
+		t.Errorf("message %q, want the ended pod's", st.Run.Message)
+	}
+}

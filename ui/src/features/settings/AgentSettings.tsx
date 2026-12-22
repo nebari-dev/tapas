@@ -5,14 +5,14 @@ import { Card } from '../../components/Card'
 import { ModelLogo } from '../../components/ModelLogo'
 import { fieldErrors, problemText } from '../../lib/http'
 import { keyNeededAgain, onAnotherServer, useAgentStatus, useDeleteAgentSettings, useSaveAgentSettings } from '../ai/ai'
-import { SettingsSection } from './SettingsPage'
+import { SettingsPage } from './SettingsPage'
 
 /** What model is in effect, in one line. The admin's model wins over a key of your own, so with one there is nothing to set. */
 function inEffect(mode: string, model?: string): ReactNode {
   const mark = model ? <ModelLogo model={model} /> : null
   if (mode === 'platform') return <>{mark} {`${model || 'A model'}, set by your admin. Pick among the models they allow in the chat.`}</>
   if (mode === 'own') return <>{mark} {`${model || 'Your model'}, on your own key.`}</>
-  return 'No model yet. Add your own OpenAI-compatible address, model and key below, or sign in inside the agent (pi: /login).'
+  return 'No model yet. Add your own OpenAI-compatible address, model and key below, or sign in inside the agent with /login.'
 }
 
 function keyHint(last4: string | undefined, moved: boolean): string {
@@ -22,7 +22,7 @@ function keyHint(last4: string | undefined, moved: boolean): string {
 }
 
 /**
- * Settings, AI agent: which model the person's coding agents use, and their
+ * Settings, Model: which model the person's coding agents use, and their
  * own OpenAI-compatible model and key for when the admin set none up. The key
  * is write-only: only its last four characters come back.
  */
@@ -42,7 +42,7 @@ export function AgentSettings() {
     save.mutate({ baseURL: baseURL.trim(), model: model.trim(), ...(apiKey ? { apiKey } : {}) }, { onSuccess: () => setApiKey('') })
   }
   return (
-    <SettingsSection part="ai" title="Model" sub={inEffect(s.mode, s.model)}>
+    <SettingsPage label="Model" intro={inEffect(s.mode, s.model)}>
       {s.mode !== 'platform' && (
         <Card className="pad tok-form">
           <form onSubmit={submit} noValidate aria-label="Your own agent model">
@@ -80,6 +80,6 @@ export function AgentSettings() {
           </form>
         </Card>
       )}
-    </SettingsSection>
+    </SettingsPage>
   )
 }

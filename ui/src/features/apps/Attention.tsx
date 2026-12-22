@@ -10,7 +10,7 @@ import { problemStep } from './status'
 
 const SHOWN_ATTENTION = 2
 
-function AttentionItem({ item }: { item: AttentionEntry }) {
+export function AttentionItem({ item }: { item: AttentionEntry }) {
   const Icon = item.failed ? CircleAlert : Hourglass
   return (
     <Link to={item.to} className="attn-item">
@@ -53,7 +53,7 @@ export function useAttention(): AttentionEntry[] {
 export function AttentionSection({ attention }: { attention: AttentionEntry[] }) {
   if (attention.length === 0) return null
   return (
-    <section className="section" aria-labelledby="attn-h">
+    <section className="section quiet" aria-labelledby="attn-h">
       <div className="section-head">
         <PartTitle part="attention" id="attn-h">
           Needs your attention

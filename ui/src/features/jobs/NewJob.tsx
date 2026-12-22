@@ -25,6 +25,7 @@ import { useEngines, useJob, useJobs, useSaveJob, useSchedulePreview } from './q
 import { fromCron, toCron, type Schedule } from './schedule'
 import { ParamHelp } from './paramHelp'
 import { ScheduleBuilder } from './ScheduleBuilder'
+import { localZone, zoneChoices } from './zones'
 import { SchedulePreview } from './SchedulePreview'
 
 // Request fields the form has a place for; errors on any other field go to the top banner.
@@ -36,38 +37,6 @@ const PARAM_TYPES: JobParam['type'][] = ['string', 'integer', 'number', 'boolean
 const COMMAND = 'command'
 const BASH = 'bash'
 const typed = (engine?: string) => engine === COMMAND || engine === BASH
-
-/**
- * Zones IANA renamed that browsers still list under the old name (ICU keeps
- * old ids stable). Kubernetes accepts both; people look for the current one.
- */
-const RENAMED: Record<string, string> = {
-  'Africa/Asmera': 'Africa/Asmara',
-  'America/Godthab': 'America/Nuuk',
-  'Asia/Calcutta': 'Asia/Kolkata',
-  'Asia/Katmandu': 'Asia/Kathmandu',
-  'Asia/Rangoon': 'Asia/Yangon',
-  'Asia/Saigon': 'Asia/Ho_Chi_Minh',
-  'Atlantic/Faeroe': 'Atlantic/Faroe',
-  'Europe/Kiev': 'Europe/Kyiv',
-}
-
-/** Every IANA zone the browser knows under its current name, plus UTC and the current value, sorted. */
-function zoneChoices(current: string): string[] {
-  const all = new Set(Intl.supportedValuesOf('timeZone').map((z) => RENAMED[z] ?? z))
-  all.add('UTC')
-  if (current) all.add(current)
-  return [...all].sort()
-}
-
-const localZone = (): string => {
-  try {
-    const z = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'
-    return RENAMED[z] ?? z
-  } catch {
-    return 'UTC'
-  }
-}
 
 const stem = (p: string): string => (p.split('/').pop() ?? p).replace(/\.[^.]*$/, '')
 
@@ -344,7 +313,7 @@ function JobForm({ job, sampleOf, jobNames = [], templates }: FormProps) {
                 <Button size="sm" variant="ghost" icon={X} aria-label={`Remove parameter ${i + 1}`} onClick={() => setParams(params.filter((_, j) => j !== i))} />
               </div>
             ))}
-            <Button size="sm" icon={Plus} onClick={() => setParams([...params, { name: '', type: 'string', default: '' }])}>
+            <Button icon={Plus} onClick={() => setParams([...params, { name: '', type: 'string', default: '' }])}>
               Add a parameter
             </Button>
           </Card>

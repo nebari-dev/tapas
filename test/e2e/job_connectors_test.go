@@ -176,7 +176,7 @@ const (
 	// recipientDeny is the description of recipient-is-owner's rule "Mail
 	// goes only to the job's owner"
 	// (internal/connectors/policy/opa/jobtemplates/recipient_is_owner.rego).
-	recipientDeny = "The mail names a recipient other than the job's owner, or one Tapas could not read as the owner's address"
+	recipientDeny = "The mail names a recipient other than the job's owner, or one that could not be read as the owner's address"
 )
 
 // jcStep is one thing a job's script does (see jobScript).

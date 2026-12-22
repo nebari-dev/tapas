@@ -160,6 +160,30 @@ func TestPendingPlansInbox(t *testing.T) {
 	}
 }
 
+// Decided plans stay listable for a while, for the Activity page: asked for
+// with state=decided, newest decision first, each with when it was decided.
+// The default list stays the pending ones.
+func TestDecidedPlansAreListedApart(t *testing.T) {
+	f := newAgentFixture(t, true)
+	wantCode(t, "propose", f.agent("POST", "/api/plans", attachBody("plain", "API_KEY", "STRIPE_API_KEY")), http.StatusCreated)
+	list := apitest.Decode[[]apitest.PlanJSON](t, f.Do("GET", "/api/plans", "", f.alice))
+	if got := apitest.Decode[[]apitest.PlanJSON](t, f.Do("GET", "/api/plans?state=decided", "", f.alice)); len(got) != 0 {
+		t.Fatalf("decided before any decision: %+v", got)
+	}
+	wantCode(t, "approve", f.Do("POST", "/api/plans/"+list[0].ID+"/approve", "", f.alice), http.StatusOK)
+	w := f.Do("GET", "/api/plans?state=decided", "", f.alice)
+	wantCode(t, "alice lists decided plans", w, http.StatusOK)
+	got := apitest.Decode[[]apitest.PlanJSON](t, w)
+	if len(got) != 1 || got[0].State != "applied" || got[0].DecidedAt == nil || got[0].ID != list[0].ID {
+		t.Fatalf("decided %+v", got)
+	}
+	if got := apitest.Decode[[]apitest.PlanJSON](t, f.Do("GET", "/api/plans", "", f.alice)); len(got) != 0 {
+		t.Fatalf("decided plan in the pending list: %+v", got)
+	}
+	wantCode(t, "agent lists decided plans", f.agent("GET", "/api/plans?state=decided", ""), http.StatusForbidden)
+	wantCode(t, "unknown state", f.Do("GET", "/api/plans?state=old", "", f.alice), http.StatusUnprocessableEntity)
+}
+
 // A coding agent sees its owner's secret names and notes (GET /api/secret-names), so it can propose
 // one, and nothing else about them; a plain app token still sees none.
 func TestAgentTokenListsSecretNamesOnly(t *testing.T) {
