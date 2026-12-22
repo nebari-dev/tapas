@@ -20,30 +20,31 @@ import (
 	"github.com/nebari-dev/javo/internal/gateway/problem"
 	"github.com/nebari-dev/javo/internal/model"
 	"github.com/nebari-dev/javo/internal/reasons"
-	"github.com/nebari-dev/javo/internal/store"
 	"github.com/nebari-dev/javo/internal/workflow"
 	"github.com/nebari-dev/javo/internal/workflow/oci"
 )
 
 // WorkflowView is a published workflow as the API shows it.
 type WorkflowView struct {
-	ID          string    `json:"id"`
-	Name        string    `json:"name" doc:"SKILL.md's name, unique per publisher"`
-	Description string    `json:"description" doc:"SKILL.md's description"`
-	Publisher   string    `json:"publisher" doc:"Identity name of the person who published it"`
-	Latest      int64     `json:"latest" doc:"The newest version"`
-	UpdatedAt   time.Time `json:"updatedAt"`
+	ID          string      `json:"id"`
+	Name        string      `json:"name" doc:"SKILL.md's name, unique per publisher"`
+	Description string      `json:"description" doc:"SKILL.md's description"`
+	Publisher   string      `json:"publisher" doc:"Identity name of the person who published it"`
+	Latest      int64       `json:"latest" doc:"The newest version"`
+	Source      *WorkflowSourceView `json:"source,omitempty" doc:"Where an imported workflow comes from; absent for one published from a home"`
+	UpdatedAt   time.Time   `json:"updatedAt"`
 }
 
 // VersionView is one published version: a bundle pinned by digest.
 type VersionView struct {
-	Version     int64     `json:"version"`
-	Repository  string    `json:"repository" doc:"The OCI repository of the bundle"`
-	Digest      string    `json:"digest" doc:"The manifest digest every install pulls by"`
-	Tag         string    `json:"tag"`
-	Ref         string    `json:"ref" doc:"repository@digest"`
-	Changes     string    `json:"changes" doc:"What changed since the version before, in the publisher's words"`
-	PublishedAt time.Time `json:"publishedAt"`
+	Version        int64     `json:"version"`
+	Repository     string    `json:"repository" doc:"The OCI repository of the bundle"`
+	Digest         string    `json:"digest" doc:"The manifest digest every install pulls by"`
+	Tag            string    `json:"tag"`
+	Ref            string    `json:"ref" doc:"repository@digest"`
+	Changes        string    `json:"changes" doc:"What changed since the version before, in the publisher's words"`
+	SourceRevision string    `json:"sourceRevision,omitempty" doc:"For an imported workflow: the full commit SHA or the digest this version was imported at"`
+	PublishedAt    time.Time `json:"publishedAt"`
 }
 
 // Published is the answer to a publish: the workflow and its new version.
@@ -242,16 +243,8 @@ func (a *API) publish(ctx context.Context, fsys fs.FS, b publishBody, recorded f
 	}
 	v, err := a.DB.Workflows().Publish(ctx, authn.Actor(ctx), w,
 		model.WorkflowVersion{Repository: m.Ref.Repository, Digest: m.Ref.Digest, Tag: m.Ref.Tag, Changes: changes})
-	var invalid *model.ValidationError
-	switch {
-	case errors.Is(err, store.ErrUnchanged):
-		return nil, problem.New(http.StatusConflict, reasons.Msg(reasons.MsgWorkflowUnchanged))
-	case errors.Is(err, store.ErrConflict):
-		return nil, problem.New(http.StatusConflict, reasons.Msg(reasons.MsgWorkflowPublishing))
-	case errors.As(err, &invalid):
-		return nil, problem.Invalid(err)
-	case err != nil:
-		return nil, problem.Internal("record workflow version", err)
+	if err != nil {
+		return nil, recordError(err)
 	}
 	if recorded != nil {
 		recorded()
@@ -297,11 +290,16 @@ func folderProblem(err error) error {
 }
 
 func view(w model.Workflow) WorkflowView {
-	return WorkflowView{ID: w.ID, Name: w.Name, Description: w.Description, Publisher: w.Publisher, Latest: w.Latest, UpdatedAt: w.UpdatedAt.UTC()}
+	out := WorkflowView{ID: w.ID, Name: w.Name, Description: w.Description, Publisher: w.Publisher, Latest: w.Latest, UpdatedAt: w.UpdatedAt.UTC()}
+	if w.Source.Kind != "" {
+		s := sourceView(w.Source, "")
+		out.Source = &s
+	}
+	return out
 }
 
 func versionView(v model.WorkflowVersion) VersionView {
-	return VersionView{Version: v.Version, Repository: v.Repository, Digest: v.Digest, Tag: v.Tag, Ref: v.Ref(), Changes: v.Changes, PublishedAt: v.PublishedAt.UTC()}
+	return VersionView{Version: v.Version, Repository: v.Repository, Digest: v.Digest, Tag: v.Tag, Ref: v.Ref(), Changes: v.Changes, SourceRevision: v.SourceRevision, PublishedAt: v.PublishedAt.UTC()}
 }
 
 // publishFS is a folder as it is published: a file that usually holds

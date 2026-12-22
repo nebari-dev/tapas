@@ -70,6 +70,12 @@ type Options struct {
 	// ReadTimeout bounds reading a folder for a preview, its listings
 	// included; 0 is DefaultReadTimeout.
 	ReadTimeout time.Duration
+	// Sources is where imports read workflows made outside (NewSources);
+	// nil answers 503 on the import routes.
+	Sources Sources
+	// GitHub gives a person's GitHub connection's token, for importing
+	// from a private github.com repository; nil reads public ones only.
+	GitHub GitHubTokens
 }
 
 // API serves the workflow routes.
@@ -100,6 +106,7 @@ func (a *API) Register(api huma.API) {
 	a.registerInstall(api)
 	a.registerWithdraw(api)
 	a.registerMove(api)
+	a.registerImport(api)
 }
 
 func tagged(op huma.Operation) huma.Operation {

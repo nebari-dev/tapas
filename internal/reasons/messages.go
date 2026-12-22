@@ -598,7 +598,18 @@ const (
 	MsgWorkflowDigestChanged        MessageCode = "WorkflowDigestChanged"
 	MsgWorkflowRulesOff             MessageCode = "WorkflowRulesOff"
 	MsgWorkflowRuleConnectorMissing MessageCode = "WorkflowRuleConnectorMissing" // arg: the call
-	MsgJobNotInstalled              MessageCode = "JobNotInstalled"
+	// Importing a workflow from a Git repository or an OCI registry.
+	MsgWorkflowImportSource      MessageCode = "WorkflowImportSource"
+	MsgWorkflowImportInvalid     MessageCode = "WorkflowImportInvalid"  // arg: what is wrong
+	MsgWorkflowImportNotFound    MessageCode = "WorkflowImportNotFound" // arg: what was not found
+	MsgWorkflowImportAuth        MessageCode = "WorkflowImportAuth"
+	MsgWorkflowImportTag         MessageCode = "WorkflowImportTag"
+	MsgWorkflowImportTooLarge    MessageCode = "WorkflowImportTooLarge"
+	MsgWorkflowImportUnreachable MessageCode = "WorkflowImportUnreachable"
+	MsgWorkflowImportTask        MessageCode = "WorkflowImportTask" // arg: the tasks
+	MsgWorkflowOtherSource       MessageCode = "WorkflowOtherSource"
+	MsgActionImportWorkflow      MessageCode = "ActionImportWorkflow" // arg: the source
+	MsgJobNotInstalled           MessageCode = "JobNotInstalled"
 	// MsgJobRunValuesOwnerSession: a run with other parameter values of a
 	// job with a connector grant, by anyone but its owner in the browser
 	// (Q89).
@@ -1118,7 +1129,7 @@ var messages = map[MessageCode]string{
 	MsgJobPlanTooOften:                    "Too many jobs that call connectors were proposed in a short time. Wait a few seconds, then try again.",
 	MsgJobConnectorsSessionOnly:           "Only the job's owner, signed in in the browser, can remove its connector calls. No API token can, not even an agent's own.",
 	MsgWorkflowsOff:                       "Sharing workflows is not turned on on this install (workflows.enabled in the platform config).",
-	MsgWorkflowSessionOnly:                "Only a person signed in in the browser can publish, install, move or withdraw a workflow. No API token can, not even an agent's own.",
+	MsgWorkflowSessionOnly:                "Only a person signed in in the browser can publish, import, install, move or withdraw a workflow. No API token can, not even an agent's own.",
 	MsgWorkflowNotFound:                   "No workflow or version with that id.",
 	MsgWorkflowNoRegistry:                 "No registry is set up for workflows on this install (workflows.registry in the platform config). Ask an admin.",
 	MsgWorkflowNotAFolder:                 "No script of this job was found in a folder of your home. Choose the folder to publish.",
@@ -1143,6 +1154,16 @@ var messages = map[MessageCode]string{
 	MsgWorkflowInputRequired:              "The input %q has no default: give it a value.",
 	MsgWorkflowRulesOff:                   "Job rules are not set up on this install, so this rule cannot be shown or checked.",
 	MsgWorkflowRuleConnectorMissing:       "This install has no connector for %s, so the rule on it cannot be shown or checked.",
+	MsgWorkflowImportSource:               "Name either a Git repository (git, with its https address) or a bundle in a registry (oci, with its reference), not both.",
+	MsgWorkflowImportInvalid:              "That cannot be imported: %s.",
+	MsgWorkflowImportNotFound:             "Nothing to import there: %s. Check the address, the branch or tag and the folder.",
+	MsgWorkflowImportAuth:                 "The repository needs a sign-in to read: it is private, or its address is wrong. For a private GitHub repository, connect your GitHub account in Settings, Connections, then try again.",
+	MsgWorkflowImportTag:                  "Pin the bundle to its digest: name it as registry/repository@sha256:..., not by a tag, so what you review is what is imported.",
+	MsgWorkflowImportTooLarge:             "The folder is too large to import: at most 2000 files, 50 MiB in one file and 128 MiB in all.",
+	MsgWorkflowImportUnreachable:          "The repository or registry could not be reached, or refused the request. Check the address and try again; an address inside your network needs an admin to allow it (workflows.imports.allowHosts).",
+	MsgWorkflowImportTask:                 "The folder has no workflow.yaml and pixi.toml has several tasks. Pick the one a run starts: %s.",
+	MsgWorkflowOtherSource:                "You already have a workflow of this name from elsewhere, and every version of a workflow comes from one place. Withdraw that one first, or give this one another name in its SKILL.md.",
+	MsgActionImportWorkflow:               "Import a workflow from %s",
 	MsgWorkflowDigestChanged:              "This version is not the one you reviewed: its digest differs. Review it again, then try again.",
 	MsgWorkflowPublishing:                 "Another version of this workflow was being published at the same time. Look at its versions, then publish again if yours is still new.",
 	MsgWorkflowChangedSincePreview:        "The folder changed since you reviewed it, so nothing was published. Review it again, then publish.",
