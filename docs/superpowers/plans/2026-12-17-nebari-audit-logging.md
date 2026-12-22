@@ -840,8 +840,8 @@ The browser check found what the tests did not: words broken mid-word, a table w
 
 ## Slice 15: lgtm-pack: Keycloak as a source
 **Goal:** With a Keycloak source listed, sign-ins, failed sign-ins, sign-outs and admin changes are stored as events without a username or email.
-**Repos / branches:** lgtm-pack: `audit/15-keycloak` (base: audit/12-collector)
-**PRs:** lgtm-pack#15 "Keycloak events in the audit store"
+**Repos / branches:** lgtm-pack: `audit/15-keycloak` (base: audit/14-panel)
+**PRs:** lgtm-pack#66 "Keycloak events in the audit store"
 **Depends on:** Slice 12
 **Contracts touched:** lgtm-pack audit collector: one OTLP receiver port per source with `app` a constant of the port, the record of what it rejects, Keycloak translation, Keycloak event log lines (user and admin events)
 **Docs updated:** `docs/architecture/contracts.md`
@@ -869,6 +869,18 @@ The browser check found what the tests did not: words broken mid-word, a table w
 - [ ] **Step 4:** Add an alert on dropped Keycloak lines beside Slice 14's.
 
 **Checkpoint (controller, after the last task; implementers ignore):** run validation, paste evidence, open PR(s), STOP for go-ahead.
+
+**Evidence:** run on 2026-12-22 on the working tree over Slice 14's `4fbd6fa`, Helm v3.18.2 and v4.3.3, in Docker with the audit collector's image 0.167.0, Loki 3.7.11 and Grafana 13.4.0; all containers removed afterwards.
+
+| Step | Observed | Result |
+|---|---|---|
+| translation | `bash chart/tests/audit-keycloak.sh`: exit 0. 19 of 19 events stored with the fields each line names; 25 other lines ignored; 3 lines in an unknown format counted as `keycloak.unparsed`; other namespaces, another pod, a sidecar and the kubelet's temporary file not read. 50 personal-data markers looked for, 0 found in the store or the reader's log. A restart repeated and skipped nothing. 367 s without the audit Loki, with a reader restart in the middle: every line stored once, and the stuck alert fired at 343 s. 500 and 400 dropped that event only and counted it; 429, 502 and 504 were retried | pass |
+| flag-off | `bash chart/tests/assert-rendering.sh`: "All rendering assertions passed." on both Helm versions. With no `format: keycloak` source the render is byte-identical to Slice 14's on both (defaults, `audit.enabled`, two v1 sources) | pass |
+| alert rules (added) | Grafana 13.4.0 starts with the rendered file and lists all 10 rules, the five for Keycloak among them | pass |
+
+**Checkpoint review:** `fable-reviewer`, 2026-12-22: nothing blocks; two minors, both documented. A backlog in two files on one node with lines over 24 h apart is partly refused (confirmed against the real audit Loki: 300 of 600 lines), so the dropped alert can fire once when the source is first listed. With Keycloak on several nodes, one node's reader that is down raises no alert while another's works. Its undeclared deviations are rows below. The task reviews took five fix rounds; the main finds were a stuck reader and a reader with no log to read, both silent, and an alert uid over Grafana's 40 characters, which stopped Grafana from starting. Grafana must be restarted after a keycloak source is added, or its five alerts do not exist (documented).
+
+**Follow-ups:** the export dashboard does not show the Keycloak reader, though the dropped alert names it; an alert for one node's reader being down; a CI job that loads the alert rules in Grafana; `assert-rendering.sh` does not check yq's version. **For Slice 22:** restart Grafana after listing Keycloak, expect the dropped alert once, confirm events arrive from every Keycloak node, and check the JSON log format.
 
 ## Slice 16: Tapas: a client for the audit route
 **Goal:** Tapas can read the audit store through the route, a window at a time, without hiding a changed event.
@@ -1296,3 +1308,16 @@ After it merges, Slice 11 rebases: the audit Loki moves to `grafana-community/lo
 | 14 | 21 | `templates/audit/grafana-dashboards.yaml`; the rejects alert names `javo audit set-aside list` | `templates/audit/grafana.yaml`, dashboard file in `chart/dashboards-audit/`; the rejects alert gives a `kubectl logs` command | The chart test allows audit objects only from `templates/audit/` and `templates/grafana-dashboards.yaml` loads every file in `dashboards/`; a rejected event is answered 2xx and never set aside | yes, 2026-12-22 |
 | 14 | 21 | Metric names as Tapas writes them (`tapas.audit.*`, label `outcome`) | Stored as `tapas_audit_export_oldest_age` and so on, with no unit or `_total` suffix, label `tapas_outcome`; the audit collector's own metrics carry `service.name` `nebari-audit-collector` (Mimir `job`) | Mimir 3.2.7's default translation; the Go code's label is `tapas.outcome` | yes, 2026-12-22 |
 | 14 | 21 | (not in the plan) | The render fails when sources are listed and `audit.collector.metricsScraper` is empty | The NetworkPolicy needs a peer for port 8888 | yes, 2026-12-22 |
+| 15 | 22 | Base `audit/12-collector` | Base `audit/14-panel` | Step 4 adds alerts beside Slice 14's, in its file | yes, 2026-12-22 |
+| 15 | 22 | The audit collector reads Keycloak's logs; change `collector.yaml` | A DaemonSet of its own, the Keycloak reader (`templates/audit/keycloak-reader.yaml`), rendered only with a keycloak source; the collector is unchanged by one | It must run as root to read the node's log files; the process that takes OTLP from applications should not (user, 2026-12-22) | yes, 2026-12-22 |
+| 15 | 22 | The collector is the only sender the audit Loki accepts | The reader sends straight to the audit Loki, whose NetworkPolicy admits it only when a keycloak source is listed | Through the collector it would need a port there, and would open the OTLP side to a root process | yes, 2026-12-22 |
+| 15 | 22 | Reads every container log in the listed namespace | Reads only container `container` (default `keycloak`) of pods whose name starts with `pod` (default `keycloak-keycloakx-`), two new source fields | Any other pod or sidecar there could print an event line; the JSON log format is checked in Slice 22 (user, 2026-12-22) | yes, 2026-12-22 |
+| 15 | 22 | `via` not given for Keycloak events | `via.kind` is `session` for user events and `token` for admin events | The format requires it (user, 2026-12-22) | yes, 2026-12-22 |
+| 15 | 22 | (not in the plan) | The release namespace must allow Pod Security `privileged` once a keycloak source is listed | hostPath volumes are allowed at no other level; if refused, only Keycloak events stop, with an alert | yes, 2026-12-22 |
+| 15 | 22 | (not in the plan) | Values `audit.keycloakReader.*`: position path, DNS peer, tolerations, nodeSelector, affinity, resources | The reader has to run on every node Keycloak can use and reach the audit Loki through the cluster's DNS | yes, 2026-12-22 |
+| 15 | 22 | A line that is not an event is ignored | Also: a line of the logger `org.keycloak.events` that the reader cannot read is counted as a reject, `keycloak.unparsed` | A change of Keycloak's log format would otherwise drop every event unseen | yes, 2026-12-22 |
+| 15 | 22 | One alert, on dropped Keycloak lines | Five: dropped, rejected, stuck, reading no log, and reader metrics missing | Task reviews: each of the others lost every Keycloak event with no alert | yes, 2026-12-22 |
+| 15 | 22 | Dropped events are counted by status | Counted by gRPC code name (`error_type`): 400 is `InvalidArgument`, 500 and most others `Unknown`; the HTTP status is in the reader's log line | The collector's exporter counts only that code at 0.167.0 | yes, 2026-12-22 |
+| 15 | 22 | Admin events become `keycloak.<type>` | `keycloak.admin.<resource type>.<operation>`, `object.kind` the resource type; no `object.id` for a `USER_SESSION` event | The type alone does not say what changed; that event's path holds a session ID | yes, 2026-12-22 |
+| 15 | 22 | No limit on keycloak entries | Two keycloak entries for one namespace fail the render | Both would read the same lines and store each event twice | yes, 2026-12-22 |
+| 15 | 22 | Files as listed in the task | Also `_helpers.tpl`, `grafana.yaml`, both NetworkPolicy templates, `values.yaml`, `configuration.md`, `chart/tests/audit/keycloak.py`, `loki-standin.py` and `README.md` | The reader has its own policy, values, alerts and operator docs | yes, 2026-12-22 |
