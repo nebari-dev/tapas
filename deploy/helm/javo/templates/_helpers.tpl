@@ -542,3 +542,36 @@ and the gateway reads the rules again when the mount changes. */}}
   configMap: {name: {{ . }}, optional: true}
 {{- end -}}
 {{- end -}}
+{{/* The workflows registry account (workflowsRegistry.existingSecret):
+mounted on the gateway only, where config.workflows.registry.credentialsDir
+says by default. */}}
+{{- define "javo.workflowsRegistrySecret" -}}
+{{- with .Values.workflowsRegistry.existingSecret -}}
+{{- if not (dig "workflows" "registry" "url" "" $.Values.config) }}{{ fail "workflowsRegistry.existingSecret needs config.workflows.registry.url: the registry the account is for" }}{{ end -}}
+{{- . -}}
+{{- end -}}
+{{- end -}}
+{{- define "javo.workflowsRegistryMount" -}}
+{{- if include "javo.workflowsRegistrySecret" . -}}
+- {name: workflows-registry, mountPath: {{ dig "workflows" "registry" "credentialsDir" "/etc/javo-workflows/registry" .Values.config }}, readOnly: true}
+{{- end -}}
+{{- end -}}
+{{- define "javo.workflowsRegistryVolume" -}}
+{{- with include "javo.workflowsRegistrySecret" . -}}
+- name: workflows-registry
+  secret:
+    secretName: {{ . }}
+    # Readable by all: the gateway pod has no fsGroup (admission policy),
+    # and only the gateway container mounts it.
+    defaultMode: 0444
+    items:
+    {{- if eq $.Values.workflowsRegistry.format "dockerconfigjson" }}
+      - {key: .dockerconfigjson, path: .dockerconfigjson}
+    {{- else if eq $.Values.workflowsRegistry.format "basic" }}
+      - {key: {{ $.Values.workflowsRegistry.keys.username }}, path: username}
+      - {key: {{ $.Values.workflowsRegistry.keys.password }}, path: password}
+    {{- else }}
+    {{- fail (printf "workflowsRegistry.format is %q: basic (keys username and password) or dockerconfigjson (a kubernetes.io/dockerconfigjson Secret)" $.Values.workflowsRegistry.format) }}
+    {{- end }}
+{{- end -}}
+{{- end -}}

@@ -92,7 +92,7 @@ A realm file that sets up the steps above has gaps that Keycloak does not report
 
 ### The person turns it off
 
-**Settings, Your agent, Acting for you in other services** tells the person that, when they sign in, the app may act for them and their coding agents can use their access in other services, since a date, and that signing out does not turn it off. This is the consent wording; it shows only while the switch is on. A person with no stored token sees "Agents cannot act for you yet. Sign out and in again to turn it on." A person an admin blocked sees "An admin turned off agent access for you. Ask them if you need it back." **Turn off for this session** ends agent access now. It lasts until their next sign-in, and a sign-in that collects the token turns it on again.
+**Settings, Acting for you** tells the person that, when they sign in, the app may act for them and their coding agents can use their access in other services, since a date, and that signing out does not turn it off. This is the consent wording; it shows only while the switch is on. A person with no stored token sees "Agents cannot act for you yet. Sign out and in again to turn it on." A person an admin blocked sees "An admin turned off agent access for you. Ask them if you need it back." **Turn off for this session** ends agent access now. It lasts until their next sign-in, and a sign-in that collects the token turns it on again.
 
 Keycloak ends the whole browser session that token came from when one token is revoked, and Tapas's own session with it. So the button also signs the person out, and a sign-in with automatic collection (the sign-in page can sign people in without a click) turns agent access on again, unless an admin blocked them. A revocation still waiting for Keycloak is sent after the person signs in again, and the new token is not affected by it.
 
@@ -100,14 +100,14 @@ Signing out of Tapas does not turn agent access off: the sign-out page says so w
 
 ### An admin turns it off for a person
 
-Under **Settings, AI**, look up the person and press **Revoke agent access**. Their agents stop at once and Tapas asks Keycloak to end their stored token, which ends their Keycloak session and so signs them out. If Keycloak cannot be asked, the token is only dropped from agent use and sent again every hour until Keycloak answers. The block stays until an admin presses **Allow agent access again** on the same form. It outlasts a sign-in, `javo user remove`, and the switch going off and on. A blocked person's sign-in makes no second request, so nothing is created at Keycloak.
+Under **Admin, Agents**, look up the person and press **Revoke agent access**. Their agents stop at once and Tapas asks Keycloak to end their stored token, which ends their Keycloak session and so signs them out. If Keycloak cannot be asked, the token is only dropped from agent use and sent again every hour until Keycloak answers. The block stays until an admin presses **Allow agent access again** on the same form. It outlasts a sign-in, `javo user remove`, and the switch going off and on. A blocked person's sign-in makes no second request, so nothing is created at Keycloak.
 
 To stop someone's agents while they are away, do one of these in Keycloak:
 
 - disable the user, or
 - end their offline sessions for Tapas's client (the client's **Sessions** tab, or the user's **Consents** tab: revoke the consent).
 
-The next time an agent asks for a token for them, Keycloak answers `invalid_grant` and Tapas deletes the stored token. Both of these are for an incident: an admin's block in Settings is the lasting one, since a Keycloak user enabled again can sign in and get a new token.
+The next time an agent asks for a token for them, Keycloak answers `invalid_grant` and Tapas deletes the stored token. Both of these are for an incident: an admin's block in Admin is the lasting one, since a Keycloak user enabled again can sign in and get a new token.
 
 ### A person is removed
 

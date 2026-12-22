@@ -185,7 +185,7 @@ export function EnvEditor({
         </ul>
       )}
       <div>
-        <Button size="sm" icon={Plus} onClick={() => onChange([...rows, { ...emptyRow }])}>
+        <Button icon={Plus} onClick={() => onChange([...rows, { ...emptyRow }])}>
           Add a variable
         </Button>
       </div>

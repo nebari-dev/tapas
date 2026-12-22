@@ -77,6 +77,9 @@ spec:
             {{- with include "javo.bucketMounts" . }}
             {{- . | nindent 12 }}
             {{- end }}
+            {{- with include "javo.workflowsRegistryMount" . }}
+            {{- . | nindent 12 }}
+            {{- end }}
             {{- if .Values.gateway.oidcClientSecret }}
             - {name: oidc, mountPath: {{ include "javo.oidcSecretDir" . }}, readOnly: true}
             {{- end }}
@@ -103,6 +106,9 @@ spec:
         {{- . | nindent 8 }}
         {{- end }}
         {{- with include "javo.bucketVolumes" . }}
+        {{- . | nindent 8 }}
+        {{- end }}
+        {{- with include "javo.workflowsRegistryVolume" . }}
         {{- . | nindent 8 }}
         {{- end }}
         {{- with .Values.gateway.oidcClientSecret }}

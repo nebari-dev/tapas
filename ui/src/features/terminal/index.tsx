@@ -3,7 +3,7 @@ import type { FeatureModule } from '..'
 
 const TerminalPage = lazy(() => import('./TerminalPage').then((m) => ({ default: m.TerminalPage })))
 
-/** A sidebar entry that opens the person's own terminal app (the Terminal template). */
+/** The page that opens the person's own terminal app (the Terminal template). It has no sidebar item: Search lists it under Go to. */
 export const terminalFeature: FeatureModule = {
   id: 'terminal',
   routes: [

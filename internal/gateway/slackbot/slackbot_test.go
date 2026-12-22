@@ -544,7 +544,9 @@ func TestAPersonsMessagesRunOneAtATime(t *testing.T) {
 // with what it said so far.
 func TestAnAnswerThatRunsOutOfTimeIsStillReported(t *testing.T) {
 	t.Parallel()
-	f := newFixture(t, func(c *slackbot.Config) { c.WorkTimeout = 50 * time.Millisecond })
+	// The timeout also covers finding the sender in the database, which on
+	// Postgres under parallel tests can take well over 50ms.
+	f := newFixture(t, func(c *slackbot.Config) { c.WorkTimeout = time.Second })
 	f.hold = make(chan struct{})
 	f.answer = chat.Answer{Text: "Half an answer"}
 	f.deliver(dm("Ev0001", "T0001", "U0001", "hi", nil), nil)

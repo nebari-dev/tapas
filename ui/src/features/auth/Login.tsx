@@ -99,7 +99,7 @@ export function Login() {
             title={linkError.title}
             actions={
               working[0] && (
-                <Button size="sm" onClick={() => window.location.assign(startHref(working[0], next))}>
+                <Button onClick={() => window.location.assign(startHref(working[0], next))}>
                   Start again
                 </Button>
               )

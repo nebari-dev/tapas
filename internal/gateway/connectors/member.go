@@ -347,7 +347,7 @@ func (a *API) myView(c connectors.Connector, conn vault.Connection, connected bo
 		v.StateSince = &since
 	}
 	for _, t := range c.Tools {
-		mode := connectors.ModeOf(c.ToolModes, t.Name)
+		mode := connectors.AgentModeOf(c.ToolModes, t.Name, t.ReadOnlyHint)
 		name, ok := connectors.JoinTool(c.Slug, t.Name)
 		if mode == connectors.ToolOff || !ok {
 			continue

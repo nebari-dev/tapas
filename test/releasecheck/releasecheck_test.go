@@ -1,8 +1,8 @@
-// Package releasecheck tests scripts/release/check-release-commit.sh, which
-// the release workflow runs before it builds anything: the tagged commit
-// must be on main, and the CI workflows must have passed on main for that
-// exact commit. GitHub's API is a fake gh on the PATH that answers from
-// files.
+// Package releasecheck tests the scripts the release workflow runs before
+// it builds anything: check-release-commit.sh (the tagged commit must be
+// on main, and the CI workflows must have passed on main for that exact
+// commit) and binaries-run.sh (the run that compiled that commit's
+// binaries). GitHub's API is a fake gh on the PATH that answers from files.
 package releasecheck
 
 import (
@@ -32,6 +32,13 @@ cat "$FAKE/$f.json"
 
 func run(t *testing.T, answers map[string]string, args ...string) (string, string, error) {
 	t.Helper()
+	return runScript(t, "check-release-commit.sh", answers, args...)
+}
+
+// runScript runs scripts/release/<name> against the fake gh, and returns
+// what it printed and the API paths it asked for.
+func runScript(t *testing.T, name string, answers map[string]string, args ...string) (string, string, error) {
+	t.Helper()
 	dir := t.TempDir()
 	bin := filepath.Join(dir, "bin")
 	if err := os.MkdirAll(bin, 0o755); err != nil {
@@ -45,7 +52,7 @@ func run(t *testing.T, answers map[string]string, args ...string) (string, strin
 			t.Fatal(err)
 		}
 	}
-	script, err := filepath.Abs(filepath.Join("..", "..", "scripts", "release", "check-release-commit.sh"))
+	script, err := filepath.Abs(filepath.Join("..", "..", "scripts", "release", name))
 	if err != nil {
 		t.Fatal(err)
 	}

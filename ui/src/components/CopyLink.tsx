@@ -12,7 +12,7 @@ export function CopyLink({ link }: { link: string }) {
     return () => clearTimeout(t)
   }, [copied])
   return (
-    <Button size="sm" icon={copied ? Check : Copy} onClick={() => void navigator.clipboard?.writeText(link).then(() => setCopied(true))}>
+    <Button icon={copied ? Check : Copy} onClick={() => void navigator.clipboard?.writeText(link).then(() => setCopied(true))}>
       {copied ? 'Copied' : 'Copy link'}
     </Button>
   )
