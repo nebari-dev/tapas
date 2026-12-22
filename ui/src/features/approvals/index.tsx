@@ -2,8 +2,14 @@ import { Activity as ActivityIcon } from 'lucide-react'
 import { Navigate } from 'react-router'
 import type { FeatureModule } from '..'
 import { Activity } from '../activity/Activity'
+import { useQuestionCount } from '../questions/queries'
 import { ApprovalPage } from './ApprovalPage'
 import { usePendingCount } from './queries'
+
+/** How many things wait on the person: plans to decide and questions to answer. */
+function useWaitingCount(): number {
+  return usePendingCount() + useQuestionCount()
+}
 
 // Approvals live on the Activity page, at the top; /approvals still leads there.
 export const approvalsFeature: FeatureModule = {
@@ -13,5 +19,5 @@ export const approvalsFeature: FeatureModule = {
     { path: 'approvals', element: <Navigate to="/activity" replace /> },
     { path: 'approvals/:id', element: <ApprovalPage /> },
   ],
-  nav: { to: '/activity', label: 'Activity', icon: ActivityIcon, useCount: usePendingCount },
+  nav: { to: '/activity', label: 'Activity', icon: ActivityIcon, useCount: useWaitingCount },
 }

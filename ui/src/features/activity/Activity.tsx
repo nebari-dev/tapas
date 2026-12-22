@@ -9,6 +9,7 @@
 import { useEffect, useState } from 'react'
 import { Link, useSearchParams } from 'react-router'
 import type { AttentionEntry } from '..'
+import type { PersonQuestion } from '../../api'
 import { Card } from '../../components/Card'
 import { CardGroup } from '../../components/CardGroup'
 import { More } from '../../components/More'
@@ -27,6 +28,8 @@ import { useInbox } from '../approvals/useInbox'
 import { ACTIVITY_MS, decidedUpdates, historyRunUpdates, newest, sharedUpdates, type Update } from '../home/news'
 import { KIND_LABEL, UpdateBody, UpdateMarks, UpdateTitle } from '../home/UpdateParts'
 import { useJobs } from '../jobs/queries'
+import { QuestionLine } from '../questions/QuestionLine'
+import { useQuestions } from '../questions/queries'
 import { byDay, clockOf, dayLabel } from './days'
 import { prunedJobs, useRunHistory } from './queries'
 
@@ -67,8 +70,20 @@ function Failed({ items, fold = true }: { items: AttentionEntry[]; fold?: boolea
   )
 }
 
-/** What waits on the person: approvals to decide, then what failed. Says so when nothing does. */
-function Waiting({ inbox, attention, toast }: { inbox: Inbox; attention: AttentionEntry[]; toast: (t: string) => void }) {
+/** The questions workflows asked the person, one line each. */
+function Questions({ items }: { items: PersonQuestion[] }) {
+  if (items.length === 0) return null
+  return (
+    <Card className="attn">
+      {items.map((q) => (
+        <QuestionLine key={q.id} q={q} />
+      ))}
+    </Card>
+  )
+}
+
+/** What waits on the person: approvals to decide, questions to answer, then what failed. Says so when nothing does. */
+function Waiting({ inbox, questions, attention, toast }: { inbox: Inbox; questions: PersonQuestion[]; attention: AttentionEntry[]; toast: (t: string) => void }) {
   const { q, plans, onDecided } = inbox
   return (
     <section className="section quiet act-sec" aria-labelledby="waiting-h">
@@ -79,10 +94,13 @@ function Waiting({ inbox, attention, toast }: { inbox: Inbox; attention: Attenti
       </div>
       <div className="rq-stack">
         {q.isError && <Card className="empty">{problemText(q.error)}</Card>}
-        {q.isSuccess && plans.length === 0 && attention.length === 0 && <p className="muted">Nothing waits on you. Agents ask here before they change your apps or use your secrets.</p>}
+        {q.isSuccess && plans.length === 0 && questions.length === 0 && attention.length === 0 && (
+          <p className="muted">Nothing waits on you. Agents ask here before they change your apps or use your secrets, and workflows ask here when they need your answer.</p>
+        )}
         {plans.map((p) => (
           <ApprovalCard key={p.id} plan={p} onDecided={onDecided} toast={toast} />
         ))}
+        <Questions items={questions} />
         <Failed items={attention} />
       </div>
     </section>
@@ -193,6 +211,15 @@ function Feed({ shown, show, now, feed }: { shown: Update[] | undefined; show: S
 
 type Inbox = ReturnType<typeof useInbox>
 
+/** The page's line under its title: what waits on the person, or that nothing does. */
+function headline(waiting: number, questions: number, plans: number): string {
+  const parts = []
+  if (waiting > 0) parts.push(`${waiting === 1 ? '1 request needs' : `${waiting} requests need`} your decision`)
+  if (questions > 0) parts.push(`${questions === 1 ? '1 question waits' : `${questions} questions wait`} on your answer`)
+  if (parts.length > 0) return `${parts.join(', and ')}. Nothing happens until you decide.`
+  return plans > 0 ? 'All decided. Nothing else needs you.' : 'What waits on you, and what happened lately.'
+}
+
 /** How often an open page moves its time on, so new runs come in and Today stays today. */
 const TICK_MS = 5 * 60_000
 
@@ -210,6 +237,7 @@ export function Activity() {
   const inbox = useInbox()
   const { plans, waiting, onDecided } = inbox
   const attention = useAttention()
+  const questions = useQuestions().data ?? []
   const toast = useToast()
   const now = usePageTime()
   const [params, setParams] = useSearchParams()
@@ -232,8 +260,9 @@ export function Activity() {
   // What waits on the person stays first whatever the filter: the filter narrows the feed only.
   const planHits = plans.filter((p) => matches(describe(p).questionText, p.planned.summary, p.planned.targetName, askedLine(p)))
   const failedHits = attention.filter((a) => matches(a.name, a.note))
+  const questionHits = questions.filter((x) => matches(x.question, x.workflow, x.owner, x.context))
   const feedHits = (shown ?? []).filter((u) => matches(u.title, u.body, u.person, KIND_LABEL[u.kind]))
-  const waitingHits = planHits.length + failedHits.length
+  const waitingHits = planHits.length + questionHits.length + failedHits.length
   const hits = waitingHits + feedHits.length
   const read = readSet(feedHits)
 
@@ -242,7 +271,7 @@ export function Activity() {
       <div className="page-top">
         <div>
           <h1>Activity</h1>
-          <p>{waiting > 0 ? `${waiting === 1 ? '1 request needs' : `${waiting} requests need`} your decision. Nothing happens until you decide.` : plans.length > 0 ? 'All decided. Nothing else needs you.' : 'What waits on you, and what happened lately.'}</p>
+          <p>{headline(waiting, questions.length, plans.length)}</p>
         </div>
       </div>
       <div className="page-bar">
@@ -257,7 +286,7 @@ export function Activity() {
       </div>
       {!asked ? (
         <>
-          <Waiting inbox={inbox} attention={attention} toast={toast.show} />
+          <Waiting inbox={inbox} questions={questions} attention={attention} toast={toast.show} />
           <Feed shown={shown} show={show} now={now} feed={feed} />
         </>
       ) : hits === 0 && shown ? (
@@ -282,6 +311,7 @@ export function Activity() {
                 {planHits.map((p) => (
                   <ApprovalCard key={p.id} plan={p} onDecided={onDecided} toast={toast.show} />
                 ))}
+                <Questions items={questionHits} />
                 <Failed items={failedHits} fold={false} />
               </div>
             </CardGroup>

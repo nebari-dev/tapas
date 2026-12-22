@@ -26,6 +26,7 @@ type Handler = Reply | ((call: Call) => Reply)
 
 const WARM = 'POST /api/files/warm'
 const PENDING = 'GET /api/plans'
+const QUESTIONS = 'GET /api/questions'
 const LIMIT = 'GET /api/ai/limit'
 const WORKFLOWS = 'GET /api/workflows'
 
@@ -56,6 +57,8 @@ export function mockApi(routes: Record<string, Handler | Handler[]>) {
     // The sidebar counts pending plans on every page; a test that does not
     // mock the list sees none.
     if (key === PENDING && !(key in routes)) return json({ body: [] })
+    // It counts the questions waiting on the person too.
+    if (key === QUESTIONS && !(key in routes)) return json({ body: { items: [] } })
     // Home asks for the person's layout; a test that does not mock it draws the standard one.
     if (key === 'GET /api/home' && !(key in routes)) return json({ body: { custom: false, rev: 0, embedApps: false } })
     // Chat asks for the spending limit when a reply fails; a test that does
