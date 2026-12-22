@@ -92,6 +92,8 @@ type Platform struct {
 	// token the agent token broker mints; off by default, and only for
 	// executor kubernetes.
 	Frames FramesCfg `json:"frames"`
+	// Audit configures reading the audit log in Tapas; off by default.
+	Audit AuditCfg `json:"audit"`
 	// Workloads is the extra isolation of people's pods (apps, previews and
 	// job runs); off by default.
 	Workloads WorkloadsCfg `json:"workloads"`
@@ -133,6 +135,16 @@ type FramesCfg struct {
 	// Service names the agentTokens.services entry whose token Frames takes;
 	// default "frames".
 	Service string `json:"service"`
+}
+
+// AuditCfg is the audit section. Tapas records its audit events whatever it
+// says.
+type AuditCfg struct {
+	Page struct {
+		// Enabled serves GET /api/audit/events; GET /api/info then says
+		// audit is on.
+		Enabled bool `json:"enabled"`
+	} `json:"page"`
 }
 
 // DefaultAgentTokenScope is the scope an exchange asks for when a service

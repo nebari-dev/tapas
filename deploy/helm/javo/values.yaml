@@ -608,6 +608,14 @@ config:
     sweepEvery: 5m # how often each gateway deletes expired sessions
   sharing:
     allowOneHost: false
+  # The audit page: lets platform admins read who did what in Tapas, filter
+  # it, and page back to the oldest event (GET /api/audit/events). Other
+  # people get a refusal. Off, that address answers that the page is off.
+  # Tapas records its audit events either way, so turning this on shows the
+  # earlier ones too, and turning it off again loses nothing.
+  audit:
+    page:
+      enabled: false
   # Pictures on app cards: an app's owner (or a platform admin) uploads a PNG
   # or JPEG screenshot, shown on its card to everyone who may open the app.
   # Uploads are checked by their bytes, encoded again and shrunk, and stored

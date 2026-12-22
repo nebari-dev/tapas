@@ -226,8 +226,9 @@ func (o *gatewayOptions) run(ctx context.Context, common *commonFlags, platform 
 	go tokens.RunJanitor(ctx, platform.Sessions.SweepEvery.Duration, apps.AppTokenWanted(db))
 	go authn.RunDeviceJanitor(ctx, db, platform.Sessions.SweepEvery.Duration)
 	var outageGrace time.Duration
+	var issuer string
 	if oidc := platform.Auth.OIDC; oidc != nil {
-		outageGrace = oidc.OutageGrace.Duration
+		outageGrace, issuer = oidc.OutageGrace.Duration, oidc.Issuer
 	}
 	fp := on.fingerprinter
 	conns, err := wiring.Connectors(ctx, platform.Connectors, db, sessionsKey, on.sessionsKeyLasting, platform.MCP.PublicURL)
@@ -351,6 +352,8 @@ func (o *gatewayOptions) run(ctx context.Context, common *commonFlags, platform 
 		Environments:    wiring.EnvironmentSource(platform),
 		NebiTokens:      nebi,
 		Frames:          platform.Frames,
+		AuditPage:       platform.Audit.Page.Enabled,
+		OIDCIssuer:      issuer,
 		Activity:        used,
 		ChatOff:         !platform.Chat.IsEnabled(),
 		ChatStartOnHome: platform.Chat.StartsOnHome(),
