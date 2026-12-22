@@ -33,6 +33,7 @@ import {
   LayoutDashboard,
   LayoutGrid,
   LayoutTemplate,
+  ListTodo,
   Lock,
   LockKeyhole,
   MoonStar,
@@ -77,6 +78,7 @@ export const PART_ICONS = {
   sharing: Users,
   editing: PenLine,
   history: History,
+  followUps: ListTodo,
   private: Lock,
   // Settings and admin.
   about: Info,
