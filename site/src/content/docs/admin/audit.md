@@ -1,19 +1,19 @@
 ---
 title: Audit
-description: Read audit events under Admin > Audit, turn the page on, filter the list, send Tapas's events to an audit log, and read every application's events from it.
+description: Read audit events under Admin > Audit, turn the page off, filter the list, send Tapas's events to an audit log, and read every application's events from it.
 sidebar:
   order: 10.8
 ---
 
-Tapas writes an event when someone does something that matters, and platform admins and auditors can read them under **Admin > Audit**. With an audit log set up, the page lists every application's events, not only Tapas's. The page is off until you turn it on.
+Tapas writes an event when someone does something that matters, and platform admins and auditors can read them under **Admin > Audit**. With an audit log set up, the page lists every application's events, not only Tapas's. The page is on by default.
 
-## Turn it on
+## Turn it off
 
 ```yaml
 config:
   audit:
     page:
-      enabled: true
+      enabled: false
 ```
 
 Then `helm upgrade` the release. With the page on, platform admins get an **Audit** tab in Admin, and so do auditors. With it off there is no tab, the page's address says the page is off, Tapas never asks the audit route who is an auditor, and both audit routes answer 404.
@@ -200,8 +200,6 @@ With an audit log that several applications send to, Tapas can read all of their
 ```yaml
 config:
   audit:
-    page:
-      enabled: true
     read:
       url: https://<audit route>
       service: audit

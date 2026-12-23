@@ -149,16 +149,22 @@ type FramesCfg struct {
 // AuditCfg is the audit section. Tapas records its audit events whatever it
 // says.
 type AuditCfg struct {
-	Page struct {
-		// Enabled serves GET /api/audit/events and /api/audit/access;
-		// GET /api/info then says audit is on.
-		Enabled bool `json:"enabled"`
-	} `json:"page"`
+	Page AuditPageCfg `json:"page"`
 	// Export sends Tapas's audit events to the audit pipeline.
 	Export AuditExportCfg `json:"export"`
 	// Read is where the platform's audit log is read.
 	Read AuditReadCfg `json:"read"`
 }
+
+// AuditPageCfg is audit.page.
+type AuditPageCfg struct {
+	// Enabled serves GET /api/audit/events and /api/audit/access;
+	// GET /api/info then says audit is on. Default true.
+	Enabled *bool `json:"enabled,omitempty"`
+}
+
+// IsEnabled is Enabled with its default.
+func (c AuditPageCfg) IsEnabled() bool { return c.Enabled == nil || *c.Enabled }
 
 // AuditReadCfg is audit.read. With no URL no client is built, and Tapas
 // reads only its own table.

@@ -285,14 +285,16 @@ func TestLoadReadsAPITokensAndDocs(t *testing.T) {
 	}
 }
 
-func TestAuditPageIsOffUnlessTurnedOn(t *testing.T) {
+func TestAuditPageIsOnUnlessTurnedOff(t *testing.T) {
 	const base = "auth:\n  local:\n    enabled: true\n"
 	for _, tc := range []struct {
 		name, yaml string
 		want       bool
 		err        string
 	}{
-		{"no audit section", base, false, ""},
+		{"no audit section", base, true, ""},
+		{"an audit section without page", base + "audit:\n  export:\n    enabled: false\n", true, ""},
+		{"a page section without the key", base + "audit:\n  page: {}\n", true, ""},
 		{"turned off", base + "audit:\n  page:\n    enabled: false\n", false, ""},
 		{"turned on", base + "audit:\n  page:\n    enabled: true\n", true, ""},
 		{"a key that is not there", base + "audit:\n  pages:\n    enabled: true\n", false, "pages"},
@@ -308,7 +310,7 @@ func TestAuditPageIsOffUnlessTurnedOn(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if got := p.Audit.Page.Enabled; got != tc.want {
+			if got := p.Audit.Page.IsEnabled(); got != tc.want {
 				t.Errorf("audit.page.enabled = %v, want %v", got, tc.want)
 			}
 		})

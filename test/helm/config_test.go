@@ -90,7 +90,7 @@ func TestConfigValuesReachTheConfigFile(t *testing.T) {
 	}
 }
 
-// The audit page is off in a default install, and the value turns it on.
+// The audit page is on in a default install, and the value turns it off.
 func TestAuditPageValueReachesTheConfigFile(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
@@ -98,7 +98,8 @@ func TestAuditPageValueReachesTheConfigFile(t *testing.T) {
 		args []string
 		want bool
 	}{
-		{"default", nil, false},
+		{"default", nil, true},
+		{"turned off", []string{"--set", "config.audit.page.enabled=false"}, false},
 		{"turned on", []string{"--set", "config.audit.page.enabled=true"}, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -114,7 +115,7 @@ func TestAuditPageValueReachesTheConfigFile(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if got := p.Audit.Page.Enabled; got != tc.want {
+			if got := p.Audit.Page.IsEnabled(); got != tc.want {
 				t.Errorf("audit.page.enabled = %v, want %v", got, tc.want)
 			}
 		})

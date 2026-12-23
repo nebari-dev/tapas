@@ -630,12 +630,12 @@ config:
   # The audit page: lets platform admins read who did what in Tapas, filter
   # it, and page back to the oldest event (GET /api/audit/events). Other
   # people get a refusal, unless read.url below is set and the audit route
-  # admits them. Off, that address answers that the page is off.
-  # Tapas records its audit events either way, so turning this on shows the
-  # earlier ones too, and turning it off again loses nothing.
+  # admits them. On by default; off, that address answers that the page is
+  # off. Tapas records its audit events either way, so turning it off loses
+  # nothing, and turning it on again shows the events from that time too.
   audit:
     page:
-      enabled: false
+      enabled: true
     # Audit export: one gateway replica at a time sends Tapas's audit
     # events, oldest first, to the audit collector over OTLP/HTTP. Off, no
     # loop runs and nothing is sent, but every event still waits in the
