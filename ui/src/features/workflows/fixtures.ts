@@ -43,6 +43,7 @@ export const mailerV2: VersionDetail = {
   skill: files[0].text ?? '',
   workflow: {
     task: 'mail',
+    model: false,
     triggerInputs: [],
     triggers: [{ kind: 'schedule', cron: '0 8 * * 1', timeZone: 'Europe/London' }],
     access: {
@@ -94,6 +95,7 @@ export const installedJob = {
 
 /** How version 2 differs from version 1, as the changes route answers it. */
 export const changes: Changes = {
+  modelAdded: false,
   files: [
     { path: 'scripts/mail.py', change: 'changed' },
     { path: 'scripts/old.py', change: 'removed' },

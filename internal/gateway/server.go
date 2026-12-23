@@ -18,11 +18,13 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/danielgtaylor/huma/v2/adapters/humago"
+	"github.com/nebari-dev/javo/internal/actions"
 	"github.com/nebari-dev/javo/internal/activity"
 	"github.com/nebari-dev/javo/internal/ai"
 	"github.com/nebari-dev/javo/internal/ai/agentproxy"
 	"github.com/nebari-dev/javo/internal/ai/aisettings"
 	"github.com/nebari-dev/javo/internal/ai/packapi"
+	"github.com/nebari-dev/javo/internal/approvals"
 	"github.com/nebari-dev/javo/internal/audit/lokiread"
 	"github.com/nebari-dev/javo/internal/auth/session"
 	"github.com/nebari-dev/javo/internal/auth/token"
@@ -45,6 +47,7 @@ import (
 	"github.com/nebari-dev/javo/internal/files"
 	"github.com/nebari-dev/javo/internal/gateway/admin"
 	"github.com/nebari-dev/javo/internal/gateway/agenttoken"
+	approvalsapi "github.com/nebari-dev/javo/internal/gateway/approvals"
 	"github.com/nebari-dev/javo/internal/gateway/apps"
 	"github.com/nebari-dev/javo/internal/gateway/audit"
 	"github.com/nebari-dev/javo/internal/gateway/authn"
@@ -55,6 +58,7 @@ import (
 	gwconnectors "github.com/nebari-dev/javo/internal/gateway/connectors"
 	"github.com/nebari-dev/javo/internal/gateway/environments"
 	"github.com/nebari-dev/javo/internal/gateway/frames"
+	"github.com/nebari-dev/javo/internal/gateway/gaps"
 	"github.com/nebari-dev/javo/internal/gateway/home"
 	"github.com/nebari-dev/javo/internal/gateway/hooks"
 	"github.com/nebari-dev/javo/internal/gateway/jobs"
@@ -67,6 +71,7 @@ import (
 	"github.com/nebari-dev/javo/internal/gateway/ratelimit"
 	"github.com/nebari-dev/javo/internal/gateway/secrets"
 	"github.com/nebari-dev/javo/internal/gateway/sizing"
+	"github.com/nebari-dev/javo/internal/gateway/slackbot"
 	"github.com/nebari-dev/javo/internal/gateway/storage"
 	"github.com/nebari-dev/javo/internal/gateway/streams"
 	"github.com/nebari-dev/javo/internal/gateway/templates"
@@ -196,6 +201,10 @@ type Config struct {
 	// (javo local serves the ones its binary carries), in place of UIDir.
 	// The API docs page reads UIDir only.
 	UI fs.FS
+	// Slack is the Slack app's events endpoint (slack.enabled and its
+	// secrets); its zero value answers 404. Its store, links, name, roles,
+	// people and chat are the gateway's.
+	Slack slackbot.Config
 	// Branding is the install's name, logo, favicon and accent, from
 	// branding.Load; nil shows the built-in look.
 	Branding *branding.Branding
@@ -245,6 +254,9 @@ type Config struct {
 	// Plans keeps proposed changes until they are approved; nil keeps them
 	// in Store with the default lifetime.
 	Plans *plans.Service
+	// Approvals keeps the approval requests apps ask people to decide
+	// (config appApprovals.enabled); nil serves none of its routes.
+	Approvals *approvals.Service
 	// AI runs the model features; nil when AI is off (no provider exists).
 	AI *ai.Service
 	// AIFeatures turns single AI features off while AI is on.
@@ -264,6 +276,9 @@ type Config struct {
 	// AgentModel as its owner while its template allows it (modelAccess)
 	// and its owner turned it on (App.ModelAccess).
 	AppModels bool
+	// GapReports is the gapReports section: people report bugs and ask for
+	// features at /api/gaps. Off, those routes answer 404.
+	GapReports config.GapReportsCfg
 	// Memories serves a person's memories at /api/memories; nil registers the
 	// routes with memory off, so they answer 404 and say so.
 	Memories *memories.API
@@ -419,7 +434,7 @@ func NewServer(cfg Config) *Server {
 		Secure: cfg.URLs.SecureCookies(cfg.SecureCookies), Limiter: ratelimit.NewLogin(now), Trusted: cfg.TrustedProxies,
 		Clock: cfg.Now, Revalidator: cfg.Revalidator, Tokens: cfg.Tokens, GroupsMaxAge: cfg.API.Tokens.GroupsMaxAge.Duration,
 		Apps: apps.AppTokenWanted(cfg.Store), Jobs: jobs.JobTokenWanted(cfg.Store), Agents: apps.AgentTokens(cfg.Store, ctrljobs.PeopleAccess{People: cfg.People, Roles: cfg.Roles}, trust, now),
-		JobModels: cfg.JobModels,
+		JobModels: cfg.JobModels, RunModels: runModels(cfg),
 	}
 	// A nil broker stays a nil interface: a typed nil would make every
 	// sign-in read the person and log agent_token.collect_failed.
@@ -457,9 +472,15 @@ func NewServer(cfg Config) *Server {
 	}
 	limits := cfg.API.Limits.WithDefaults()
 	logStreams := streams.New(limits.StreamsPerPerson)
+	// One bound on decoding uploaded pictures: app cards and report screenshots.
+	decodes := ratelimit.NewConcurrent(limits.ThumbnailDecodes)
 	run := workspace.Platform{Exposure: cfg.Exposure, PublicHost: cfg.PublicHost, PixiImage: cfg.PixiImage, LockAgents: cfg.LockAgents}
 	cb := newConnectorBroker(cfg)
 	jobsAPI := &jobs.API{DB: cfg.Store, Namespaces: nss, Rules: sz, Runs: cfg.Runs, Homes: cfg.Homes, Engines: cfg.Engines, Environments: envs, Streams: logStreams}
+	// Report a gap: its report-gap action joins the plan catalog, so an
+	// agent's report is filed once the person approves it.
+	gapsAPI := &gaps.API{DB: cfg.Store, Off: !cfg.GapReports.Enabled, Reviewers: cfg.GapReports.Reviewers, Repository: cfg.GapReports.GitHub.Repository, Roles: cfg.Roles, People: cfg.People, Decodes: decodes, Now: now}
+	wf := &workflows.API{DB: cfg.Store, Roles: cfg.Roles, Homes: cfg.Homes, Jobs: jobsAPI, Options: cfg.Workflows}
 	ws := apps.New(apps.Config{
 		Run:   run,
 		Store: cfg.Store, Cluster: cfg.Cluster, Namespaces: nss, Homes: cfg.Homes, Sizing: sz, Exposure: cfg.Exposure,
@@ -470,9 +491,10 @@ func NewServer(cfg Config) *Server {
 		Now: now, URLs: cfg.URLs, CodeHosts: cfg.CodeHosts, Trust: trust, AppModels: cfg.AppModels,
 		Plans: cfg.Plans, AI: cfg.AI, AIFeatures: cfg.AIFeatures, AIIncludeOwners: cfg.AIIncludeOwners,
 		People: cfg.People, Sharing: cfg.Sharing, StaleAfter: cfg.StaleAfter,
-		Streams: logStreams, ThumbnailDecodes: limits.ThumbnailDecodes, Agent: cfg.Agent, Limit: limitOf(pack),
+		Streams: logStreams, Decodes: decodes, Agent: cfg.Agent, Limit: limitOf(pack),
 		ExtraActions: slices.Concat(connectorActions(cb, cfg.Roles, agentTokensOf(cfg)),
-			jobActions(cb, cfg.Roles, jobsAPI, runsOnKubernetes(cfg.Runs), cfg.JobPlans, ratelimit.NewBuckets())),
+			jobActions(cb, cfg.Roles, jobsAPI, runsOnKubernetes(cfg.Runs), cfg.JobPlans, ratelimit.NewBuckets()),
+			[]actions.Action{gapsAPI.Action(), wf.ImportAction()}),
 	})
 	ws.Register(api)
 	(&secrets.API{DB: cfg.Store, Roles: cfg.Roles}).Register(api)
@@ -508,11 +530,14 @@ func NewServer(cfg Config) *Server {
 	if cfg.Homes != nil {
 		chatHomes = cfg.Homes
 	}
-	(&chat.API{
+	chatAPI := &chat.API{
 		DB: cfg.Store, Off: cfg.ChatOff, StartOnHome: cfg.ChatStartOnHome, Roles: cfg.Roles, Addr: chatAddr, Activity: cfg.Activity, Streams: logStreams, Models: cfg.Agent.Models,
 		Homes: chatHomes, Usage: cfg.Usage, Namespaces: nss, UploadLimit: cfg.ChatUploadBytes, UploadReadTimeout: limits.UploadReadTimeout.Duration,
 		RequestCap: requestCap(cfg.AgentModel), Frames: framesOn(cfg),
-	}).Register(api)
+	}
+	chatAPI.Register(api)
+	gapsAPI.Chats = chatAPI
+	gapsAPI.Register(api)
 	st := &storage.API{
 		DB: cfg.Store, Spec: cfg.Storage, Cluster: cfg.Cluster, Sizes: cfg.Sizes, Namespaces: nss, Roles: cfg.Roles,
 		Usage: cfg.Usage, Groups: cfg.Groups, Now: now, Upload: files.UploadLimits{Bytes: limits.UploadBytes, Entries: limits.UploadFiles}, UploadReadTimeout: limits.UploadReadTimeout.Duration,
@@ -535,7 +560,9 @@ func NewServer(cfg Config) *Server {
 	}
 	jobsAPI.Register(api)
 	(&workflowrun.API{DB: cfg.Store, People: cfg.Store.People(store.IDRange{}), Limiter: ratelimit.NewBuckets(), Now: cfg.Now}).Register(api)
-	wf := &workflows.API{DB: cfg.Store, Roles: cfg.Roles, Homes: cfg.Homes, Jobs: jobsAPI, Options: cfg.Workflows}
+	if cfg.Approvals != nil {
+		(&approvalsapi.API{Service: cfg.Approvals, Apps: cfg.Store.Apps()}).Register(api)
+	}
 	if cfg.Connectors != nil {
 		wf.Connectors = cfg.Connectors
 	}
@@ -544,6 +571,12 @@ func NewServer(cfg Config) *Server {
 	}
 	wf.Register(api)
 
+	slack := cfg.Slack
+	slack.DB, slack.PublicURL, slack.Product = cfg.Store, cfg.MCP.PublicURL, cfg.Branding.Name()
+	// A sender's message runs as them, as a personal token of theirs does,
+	// in their own chat: the browser's path.
+	slack.Roles, slack.Persons, slack.Chat = cfg.Roles, a, chatAPI
+	mux.Handle("POST "+slackbot.Route, slackbot.New(slack))
 	if cfg.CodeHosts != nil {
 		mux.Handle("POST "+hooks.Route, &hooks.Receiver{
 			DB: cfg.Store, Hosts: cfg.CodeHosts, Trusted: cfg.TrustedProxies, Limiter: ratelimit.NewBuckets(), Now: now,
@@ -553,14 +586,15 @@ func NewServer(cfg Config) *Server {
 		mux.Handle("GET "+proxy.TicketRoute, &proxy.Tickets{
 			Apps: &proxy.AppLookup{DB: cfg.Store}, Sessions: cfg.Sessions,
 			Exposure: cfg.Exposure, URLs: cfg.URLs, Roles: cfg.Roles, Now: now, Revalidator: cfg.Revalidator,
-			Secure: cfg.URLs.SecureCookies(cfg.SecureCookies), Limiter: ratelimit.NewBuckets(),
+			Secure: cfg.URLs.SecureCookies(cfg.SecureCookies), Limiter: ratelimit.NewBuckets(), Branding: cfg.Branding,
 		})
 	}
 	if p := cfg.AgentModel; p != nil {
 		// A job's token is admitted only in person mode (the proxy has
-		// Credentials), for a job JobModels admitted (spec T2, Q44).
+		// Credentials), for a job JobModels admitted (spec T2, Q44); a
+		// workflow run's token in either mode, as RunModels admits it.
 		p.Caller = func(ctx context.Context) (string, bool) {
-			ok := authn.ViaAgentModelToken(ctx) || (p.Credentials != nil && authn.ViaModelJobToken(ctx))
+			ok := authn.ViaAgentModelToken(ctx) || authn.ViaRunModelToken(ctx) || (p.Credentials != nil && authn.ViaModelJobToken(ctx))
 			return authn.User(ctx).ID, ok
 		}
 		p.Register(apiMux)
@@ -576,12 +610,20 @@ func NewServer(cfg Config) *Server {
 		}
 		p.NoMemory = func(ctx context.Context) bool { return !authn.ViaAgentModelToken(ctx) && authn.ViaAppModelToken(ctx) }
 	}
+	// A workflow run's prompts may hold other people's answers: its calls
+	// never touch its owner's memories either.
+	if p := cfg.AgentModel; p != nil {
+		others := p.NoMemory
+		p.NoMemory = func(ctx context.Context) bool {
+			return authn.ViaRunModelToken(ctx) || others != nil && others(ctx)
+		}
+	}
 	mux.Handle("/api/", noSniff(authn.SameOrigin(a.RequireUser(catalogFallback(apiMux)))))
 	// The clone steps of app pods read the repositories Tapas keeps with
 	// each app's clone token, not a person's sign-in.
 	mux.Handle(apps.RepoClonePath, noSniff(apps.RepoClone(cfg.Store)))
 	// People reach the code of apps they may edit with Git, as themselves.
-	mux.Handle(apps.CodePath, noSniff(apps.CodeSignIn(a.RequireUser(ws.Code()))))
+	mux.Handle(apps.CodePath, noSniff(apps.CodeSignIn(cfg.Branding.ShortName(), a.RequireUser(ws.Code()))))
 	docs := apiDocs(cfg.API.Docs.Enabled, cfg.UIDir)
 	mux.Handle("GET "+apiDocsRoute, docs)
 	mux.Handle("GET /api/docs", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

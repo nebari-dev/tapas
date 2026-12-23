@@ -195,7 +195,7 @@ describe('ToolCall', () => {
     const followUp = vi.fn()
     const mark = { tapas: { kind: 'approval', planId: id } }
     renderIn(<ToolCall part={part('mcp__tapas__propose_plan', { toolMetadata: mark, input: { action: 'job-connectors', target: 'nightly-sync' } })} onFollowUp={followUp} />)
-    const header = await screen.findByRole('button', { name: /Tapas: Propose plan/ })
+    const header = await screen.findByRole('button', { name: /PowerShift: Propose plan/ })
     expect(within(header).getByText(', waiting for you')).toBeTruthy()
     const card = await screen.findByRole('article', { name: 'Create the job nightly-sync and let it call Fake?' })
     await userEvent.click(within(card).getByRole('button', { name: 'Create job' }))
@@ -244,7 +244,7 @@ describe('ToolCall', () => {
       'GET /api/plans/gone': { status: 404, body: { title: 'Not found' } },
     })
     renderIn(<ToolCall part={part('mcp__tapas__propose_plan', { toolMetadata: { tapas: { kind: 'approval', planId: 'gone' } } })} />)
-    const header = await screen.findByRole('button', { name: /Tapas: Propose plan/ })
+    const header = await screen.findByRole('button', { name: /PowerShift: Propose plan/ })
     await waitFor(() => expect(calls.count('GET', '/api/plans/gone')).toBeGreaterThan(0))
     await waitFor(() => expect(within(header).getByText(', done')).toBeTruthy())
     expect(screen.queryByText('This change waits for your approval')).toBeNull()

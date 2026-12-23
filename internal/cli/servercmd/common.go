@@ -132,6 +132,8 @@ func refuseLeftOut(p config.Platform) error {
 		return buildinfo.LeftOut("Frames (frames.enabled)")
 	case p.Auth.OIDC != nil:
 		return buildinfo.LeftOut("single sign-on (auth.oidc)")
+	case p.GapReports.GitHub.Repository != "" || p.GapReports.Slack.Channel != "":
+		return buildinfo.LeftOut("Report a gap's GitHub issues and Slack messages (gapReports.github, gapReports.slack)")
 	}
 	return nil
 }

@@ -31,7 +31,15 @@ type Tokens struct {
 	Expiry time.Time
 	// Scopes are what was granted, when the server said.
 	Scopes []string
+	// Account is the vendor account the person signed in with, as the
+	// token endpoint named it in its answer to the code exchange; zero
+	// when it named none. A refresh does not change it.
+	Account Account
 }
+
+// Account is a vendor account: Slack's workspace (team) and user ids. Both
+// are set or neither is.
+type Account struct{ Team, User string }
 
 const redacted = "[redacted]"
 
@@ -172,6 +180,7 @@ func (v *Vault) Put(ctx context.Context, actor model.Actor, c connectors.Connect
 	}
 	_, err := v.c.DB.ConnectorConnections().Put(ctx, actor, store.ConnectorConnection{
 		ConnectorID: c.ID, Subject: subject, ConnectedBy: actor.Person, Resource: c.URL, Scopes: t.Scopes, ExpiresAt: t.Expiry,
+		AccountTeam: t.Account.Team, AccountUser: t.Account.User,
 	}, c.SignInBinding, func(id string) ([]byte, []byte, error) { return v.seal(id, t) })
 	return err
 }

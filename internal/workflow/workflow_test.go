@@ -283,6 +283,22 @@ func TestAccessChangesSaysWhenAskingPeopleStarts(t *testing.T) {
 	}
 }
 
+// A version that starts using a model spends its installer's allowance:
+// that needs their word again too.
+func TestAccessChangesSaysWhenAModelStartsBeingUsed(t *testing.T) {
+	old := workflow.Spec{Task: "run"}
+	next := workflow.Spec{Task: "run", Model: true}
+	if ch := workflow.AccessChanges(old, next); !ch.ModelAdded || !ch.NeedsApproval() {
+		t.Errorf("AccessChanges = %+v, want a model added", ch)
+	}
+	if ch := workflow.AccessChanges(next, old); ch.ModelAdded || ch.NeedsApproval() {
+		t.Errorf("AccessChanges = %+v, want nothing", ch)
+	}
+	if s, err := model.ParseWorkflowSpec([]byte("task: run\ntriggers: [{kind: answer}]\nmodel: true\n")); err != nil || !s.Model {
+		t.Errorf("model: true reads %+v, %v", s, err)
+	}
+}
+
 func TestAccessChangesFindsNothingForTheSameAccess(t *testing.T) {
 	// The same rule with its parameters in another order is the same rule.
 	ch := workflow.AccessChanges(

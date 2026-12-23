@@ -377,7 +377,7 @@ test("a person's own APPEND_SYSTEM.md is kept, planted before or edited after", 
 // ownMcp: pi's mcp.json (pi 1.4.0 docs/mcp.md). Frames is one of the tapas
 // server's connectors, so pi-setup writes no frames server of its own.
 const OLD_FRAMES = 'http://127.0.0.1:7690/frames'
-const TAPAS = { url: 'http://127.0.0.1:7690/mcp', exposure: 'hidden', toolExposure: { '*__*': 'direct', propose_plan: 'direct' } }
+const TAPAS = { url: 'http://127.0.0.1:7690/mcp', exposure: 'hidden', toolExposure: { '*__*': 'direct', propose_plan: 'direct', report_gap: 'direct' } }
 const mcp = (h) => read(h, 'mcp.json')
 
 test('the frames server pi-setup once wrote is taken away, and a person\'s own is kept', () => {
@@ -451,7 +451,7 @@ test("pi reaches its owner's connectors through the helper's /mcp, holding no to
   )
   configure(platform(h))
   const servers = read(h, 'mcp.json').mcpServers
-  assert.deepEqual(servers.tapas, { url: 'http://127.0.0.1:7690/mcp', exposure: 'hidden', toolExposure: { '*__*': 'direct', propose_plan: 'direct' } })
+  assert.deepEqual(servers.tapas, { url: 'http://127.0.0.1:7690/mcp', exposure: 'hidden', toolExposure: { '*__*': 'direct', propose_plan: 'direct', report_gap: 'direct' } })
   assert.deepEqual(servers.docs, { url: 'https://docs.example.org/mcp' })
 })
 
@@ -471,7 +471,7 @@ test('the chat asks Tapas to hold a write that needs approval; the terminal does
   assert.deepEqual(read(h, 'mcp.json').mcpServers.tapas, {
     url: 'http://127.0.0.1:7690/mcp',
     exposure: 'hidden',
-    toolExposure: { '*__*': 'direct', propose_plan: 'direct' },
+    toolExposure: { '*__*': 'direct', propose_plan: 'direct', report_gap: 'direct' },
     headers: { 'X-Javo-Hold': 'approval' },
   })
   configure(platform(h))
@@ -496,4 +496,67 @@ test('without the helper, the tapas server pi-setup wrote is taken away and a pe
   writeFileSync(join(h, '.pi/agent/mcp.json'), JSON.stringify(own))
   configure(local)
   assert.deepEqual(read(h, 'mcp.json'), own)
+})
+
+// Tapas's own app and job read tools on the tapas server, as the admin set
+// them (ai.agent.appTools, JAVO_AGENT_APP_TOOLS): hidden (and with no
+// setting, from a controller that sets none), deferred (found through pi's
+// tool_search, the server described in the system prompt) or direct.
+const APP_TOOLS = ['list_workspaces', 'get_workspace', 'get_diagnosis', 'list_workspace_events', 'get_workspace_logs', 'list_shared', 'list_jobs', 'get_job']
+for (const [setting, want] of [
+  [undefined, 'hidden'],
+  ['hidden', 'hidden'],
+  ['deferred', 'deferred'],
+  ['direct', 'direct'],
+  ['everything', 'hidden'],
+]) {
+  test(`app tools with JAVO_AGENT_APP_TOOLS ${setting}`, () => {
+    const h = home()
+    configure({ ...platform(h), ...(setting ? { JAVO_AGENT_APP_TOOLS: setting } : {}) })
+    const tapas = read(h, 'mcp.json').mcpServers.tapas
+    assert.equal(tapas.exposure, 'hidden')
+    assert.equal(tapas.toolExposure['*__*'], 'direct')
+    assert.equal(tapas.toolExposure.propose_plan, 'direct')
+    assert.equal(tapas.toolExposure.report_gap, 'direct')
+    for (const tool of APP_TOOLS) assert.equal(tapas.toolExposure[tool] ?? 'hidden', want, tool)
+    // Writes stay plans (report_gap's report too): nothing else of Tapas's is
+    // reachable (no tool of a catalog action, such as restart_workspace).
+    assert.deepEqual(Object.keys(tapas.toolExposure).filter((k) => !['*__*', 'propose_plan', 'report_gap'].includes(k) && !APP_TOOLS.includes(k)), [])
+    if (want === 'deferred') assert.match(tapas.description, /apps/)
+    else assert.equal(tapas.description, undefined)
+  })
+}
+
+test("a person's own server on the helper (pi mcp add apps ...) is kept across starts", () => {
+  const h = home()
+  const env = { ...platform(h), JAVO_AGENT_APP_TOOLS: 'hidden', JAVO_URL: 'https://tapas.example.com' }
+  configure(env)
+  const cfg = read(h, 'mcp.json')
+  cfg.mcpServers.apps = { url: 'http://127.0.0.1:7690/mcp', exposure: 'direct' }
+  writeFileSync(agent(h, 'mcp.json'), JSON.stringify(cfg))
+  configure(env)
+  configure(env)
+  assert.deepEqual(read(h, 'mcp.json').mcpServers.apps, { url: 'http://127.0.0.1:7690/mcp', exposure: 'direct' })
+})
+
+test("an entry for this platform's own public /mcp is taken away on every start; other hosts are kept", () => {
+  const h = home()
+  const env = { ...platform(h), JAVO_URL: 'https://tapas.example.com' }
+  plant(h, 'mcp.json', {
+    mcpServers: {
+      platform: { url: 'https://tapas.example.com/mcp' },
+      slash: { url: 'https://TAPAS.example.com/mcp/' },
+      other: { url: 'https://tapas.example.org/mcp' },
+      notmcp: { url: 'https://tapas.example.com/other' },
+      local: { command: 'node', args: ['server.js'] },
+    },
+  })
+  configure(env)
+  assert.deepEqual(Object.keys(read(h, 'mcp.json').mcpServers).sort(), ['local', 'notmcp', 'other', 'tapas'])
+  // Added again by the agent, gone again on the next start.
+  const cfg = read(h, 'mcp.json')
+  cfg.mcpServers.platform = { url: 'https://tapas.example.com/mcp' }
+  writeFileSync(agent(h, 'mcp.json'), JSON.stringify(cfg))
+  configure(env)
+  assert.equal(read(h, 'mcp.json').mcpServers.platform, undefined)
 })

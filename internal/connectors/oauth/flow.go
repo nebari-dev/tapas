@@ -74,6 +74,11 @@ type Config struct {
 	// connector's redirect address is built from it
 	// (connectors.RedirectURI).
 	PublicURL string
+	// ClientName is what a client registered here (RFC 7591 client_name)
+	// is called: the vendor shows it on its consent screen, so it is the
+	// install's brand. A client is registered once per connector and kept,
+	// so a later name only reaches clients registered after it.
+	ClientName string
 	// Now is the clock; nil is the real one.
 	Now func() time.Time
 }
@@ -172,7 +177,7 @@ func (s *Service) client(ctx context.Context, actor model.Actor, c connectors.Co
 	res, err := oauthex.RegisterClient(rctx, e.register, &oauthex.ClientRegistrationMetadata{
 		RedirectURIs: []string{s.redirectURI(c.Slug)}, TokenEndpointAuthMethod: "client_secret_basic",
 		GrantTypes: []string{"authorization_code", "refresh_token"}, ResponseTypes: []string{"code"},
-		ClientName: "Tapas", Scope: strings.Join(c.Scopes, " "),
+		ClientName: s.c.ClientName, Scope: strings.Join(c.Scopes, " "),
 	}, s.c.HTTP)
 	if err != nil {
 		var re *oauthex.ClientRegistrationError
@@ -258,6 +263,7 @@ func (s *Service) Complete(ctx context.Context, person, slug, state, code, iss s
 	if err != nil {
 		return vault.Grant{}, err
 	}
+	t.Account = accountOf(tok)
 	return vault.Grant{Connector: c, Tokens: t, Revoke: s.revokerWith(c, e, secret)}, nil
 }
 
@@ -383,4 +389,21 @@ func tokensOf(tok *oauth2.Token, requested []string) (vault.Tokens, error) {
 		t.Scopes = strings.Fields(granted)
 	}
 	return t, nil
+}
+
+// accountOf is the account tok's answer names: team.id with authed_user.id
+// (Slack's oauth.v2.access) or user_id (oauth.v2.user.access). It comes
+// from the token endpoint Tapas itself called over TLS with the code, so it
+// is the account that signed in. Without both ids it is none.
+func accountOf(tok *oauth2.Token) vault.Account {
+	str := func(v any) string { s, _ := v.(string); return s }
+	field := func(v any, k string) string { m, _ := v.(map[string]any); return str(m[k]) }
+	a := vault.Account{Team: field(tok.Extra("team"), "id"), User: field(tok.Extra("authed_user"), "id")}
+	if a.User == "" {
+		a.User = str(tok.Extra("user_id"))
+	}
+	if a.Team == "" || a.User == "" {
+		return vault.Account{}
+	}
+	return a
 }

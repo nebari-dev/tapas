@@ -173,11 +173,18 @@ func ModelRequest(ctx context.Context, service string) (agenttoken.Request, Mode
 		if !ok {
 			return agenttoken.Request{}, ModelTags{}, ErrNoModelCaller
 		}
+		scope := tok.Scope
+		if ViaRunModelToken(ctx) {
+			// A run token has no place in the scope order; its owner
+			// accepted model use at install, which the read-write scope
+			// of a job's own token stands for here.
+			scope = token.ScopeReadWrite
+		}
 		return agenttoken.Request{
 				Person:     person,
 				Agent:      agenttoken.Agent{Kind: agenttoken.AgentJob, ID: tok.Job},
 				Service:    service,
-				TokenScope: tok.Scope,
+				TokenScope: scope,
 			},
 			ModelTags{Surface: surfaceJob, Agent: tagValue(agent), Instance: tagValue(tok.Job)}, nil
 	}

@@ -996,8 +996,8 @@ The browser check found what the tests did not: words broken mid-word, a table w
 
 ## Slice 18: Tapas UI: the page for auditors
 **Goal:** An auditor finds the page and understands what it shows when events are late, changed, slow to search or out of reach.
-**Repos / branches:** tapas: `audit/18-auditor-page` (base: audit/17-platform-read). Built by Johnny Bouder (`jbouder`), not by subagents: when Slice 17 has a PR, comment on #369 that it is ready; the Checkpoint reviews his PR. The Audit tab is an `ADMIN` entry in `sections.tsx` (Deviations, Slice 5). Admin shows only a banner to a person who is not a Tapas admin: this slice lets an admitted auditor (`/api/audit/access` answers `show: true`, `admitted`) into Admin with only the Audit tab, and changes nothing for anyone else (user, 2026-12-21)
-**PRs:** tapas#18 "Audit page over every application"
+**Repos / branches:** tapas: `audit/18-auditor-page` (base: audit/17-platform-read). Built by Johnny Bouder (`jbouder`), not by subagents: when Slice 17 has a PR, comment on #369 that it is ready; the Checkpoint reviews the PR. The Audit tab is an `ADMIN` entry in `sections.tsx` (Deviations, Slice 5). Admin shows only a banner to a person who is not a Tapas admin: this slice lets an admitted auditor (`/api/audit/access` answers `show: true`, `admitted`) into Admin with only the Audit tab, and changes nothing for anyone else (user, 2026-12-21)
+**PRs:** tapas#497 "Audit page over every application"
 **Depends on:** Slice 5, Slice 17
 **Contracts touched:** none
 **Docs updated:** `site/src/content/docs/admin/audit.md`
@@ -1023,6 +1023,15 @@ The browser check found what the tests did not: words broken mid-word, a table w
 - [ ] **Step 3:** Extend the admin doc: who is an auditor, what `conflict` means and the honest case that also causes it, and the limits named in the spec.
 
 **Checkpoint (controller, after the last task; implementers ignore):** run validation, paste evidence, open PR(s), STOP for go-ahead.
+
+**Evidence:** run on 2026-12-22 on main at `d248861e`, after the merge.
+| Step | Result |
+|---|---|
+| ui | `pnpm typecheck` passes. `pnpm test`: 1806 passed, 1 skipped, 1 timed out: "writes the cron for each kind of schedule" in `jobs.test.tsx`, a file this slice does not touch, which passed twice when run alone |
+| flag-off | pass (3 tests): no Audit tab, and `getAuditAccess` is never called |
+| not checked | the page in a browser; `tools/layout-check.mjs` since the filter bar was added; the notices have no screenshots in the PR; the real audit route with a real token (Slice 20) |
+
+**Checkpoint review:** (the controller, reading the merged UI code and docs against Task 27) nothing to fix. An admitted auditor who is no admin gets the Audit page alone, `scope` is never sent, a failure partway keeps the events loaded, and two versions of an event are marked across loaded pages. Its differences are in the Deviations table.
 
 ## Slice 19: Deployment: storage, Keycloak group and the audit audience
 **Goal:** The deployment has the bucket, the identity, the auditor group and the token audience that audit logging needs, with nothing using them.
@@ -1367,3 +1376,6 @@ After it merges, Slice 11 rebases: the audit Loki moves to `grafana-community/lo
 | 17 | 25 | `actor.name` is filled for people | For Tapas's own events it is also the app's name when a trusted agent did it | The page over Tapas's own table shows it too | yes, 2026-12-22 |
 | 17 | 25 | The stops named are the route's 403, no token for the person, a timeout and a failing route | The route's 401 and every other refusal of the broker (a blocked person included) are `route_unavailable`, 502 | None of them is something the person can fix; the log names the cause | yes, 2026-12-22 |
 | 17 | 26 | A check is not counted; nothing on logging | A failed check is logged as `audit.read_failed`, without the person | An operator otherwise sees nothing when the tab is missing for every auditor | yes, 2026-12-22 |
+| 14, 15 | 21, 22 | The rules and the dashboard match `job="nebari-audit-collector"` and `job="nebari-audit-keycloak-reader"` | They match the name with or without a namespace before it (`job=~"(.+/)?..."`) | NIC's collector sets `service.namespace` (`k8sattributes`), so Mimir stores `<namespace>/<service.name>`: seven rules did not work. Found with real pod discovery on a kind cluster, 2026-12-22 | yes, 2026-12-22 |
+| 18 | 27 | `GET /api/audit/access` is asked once per visit to Admin | Asked when the app loads, for people who are not admins, while the page is on; kept for 5 minutes, except `route_unavailable`, which is asked again every minute | An auditor who is no admin finds the page only if the sidebar shows it | merged by jbouder, 2026-12-22 |
+| 18 | 27 | Nothing on a new filter bar or on filters in the address | One filter bar, with recent time ranges and the rarer filters under Add filter; the filters are in the page's address, so a person's name or email can be in browser history and proxy logs | A filtered list can be shared or kept | yes, 2026-12-22 |

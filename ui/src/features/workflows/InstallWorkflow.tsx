@@ -14,13 +14,13 @@ import { cronText, whenUtc } from '../jobs/format'
 import { ScheduleBuilder } from '../jobs/ScheduleBuilder'
 import { fromCron, toCron, type Schedule } from '../jobs/schedule'
 import { localZone, zoneChoices } from '../jobs/zones'
-import { grantOf, list, suggestedSchedule, workflowsApi, type AccessView, type FileView, type InstallInputBody, type VersionDetail } from './api'
+import { grantOf, list, shortRevision, suggestedSchedule, workflowsApi, type AccessView, type FileView, type InstallInputBody, type VersionDetail } from './api'
 import { BundleFiles } from './BundleFiles'
 import { InputFields, missingAny, startingInputs } from './InputFields'
 import { useWorkflow, useWorkflowVersion } from './queries'
 
 /** A card with a heading that names it as a region. */
-function Part({ title, children }: { title: string; children: ReactNode }) {
+export function Part({ title, children }: { title: string; children: ReactNode }) {
   const id = useId()
   return (
     <Card className="pad stack" role="region" aria-labelledby={id}>
@@ -33,7 +33,7 @@ function Part({ title, children }: { title: string; children: ReactNode }) {
 }
 
 /** The connector slugs a version calls that the person has not connected (or must connect again). */
-function MissingAccounts({ access }: { access: AccessView }) {
+export function MissingAccounts({ access }: { access: AccessView }) {
   const mine = useMyConnectors().data
   const connect = useConnectAccount()
   if (!mine) return null
@@ -131,14 +131,27 @@ function InstallForm({ id, version, blocked }: { id: string; version: VersionDet
   )
 }
 
-/** The files the page cannot show the text of, and the installer's word that they install them unread. */
-function Unreadable({ files, accepted, onAccept }: { files: FileView[]; accepted: boolean; onAccept: (v: boolean) => void }) {
+/** The files the page cannot show the text of, and the person's word that they install (or import) them unread. */
+export function Unreadable({
+  files,
+  accepted,
+  onAccept,
+  author = 'the publisher',
+  consent = 'I trust the publisher and install it with files I could not read here',
+}: {
+  files: FileView[]
+  accepted: boolean
+  onAccept: (v: boolean) => void
+  author?: string
+  consent?: string
+}) {
   if (files.length === 0) return null
   return (
     <Banner tone="warn" title={`${files.length === 1 ? '1 file' : `${files.length} files`} of this version cannot be shown here`}>
-      Not text, or too large to show: {files.map((f) => visibleText(f.path)).join(', ')}. They run or are read as the publisher made them.
+      Not text, or too large to show: {files.map((f) => visibleText(f.path)).join(', ')}. They run or are read as {author} made them.
       <label className="row">
-        <input type="checkbox" checked={accepted} onChange={(e) => onAccept(e.target.checked)} />I trust the publisher and install it with files I could not read here
+        <input type="checkbox" checked={accepted} onChange={(e) => onAccept(e.target.checked)} />
+        {consent}
       </label>
     </Banner>
   )
@@ -183,7 +196,24 @@ export function InstallWorkflow() {
             {w.description && <p>{visibleText(w.description)}</p>}
             {v && (
               <p className="muted small">
-                Version {v.version}, published by {visibleText(w.publisher)} on {whenUtc(v.publishedAt)}.{w.latest > v.version && ` Version ${w.latest} is the newest.`}
+                {w.source ? (
+                  <>
+                    Version {v.version}, imported by {visibleText(w.publisher)} on {whenUtc(v.publishedAt)} from <code>{visibleText(w.source.url)}</code>
+                    {w.source.path && <> ({visibleText(w.source.path)})</>}
+                    {v.sourceRevision && (
+                      <>
+                        {' '}
+                        at {w.source.kind === 'git' ? 'commit' : 'digest'} <code>{shortRevision(v.sourceRevision)}</code>
+                      </>
+                    )}
+                    .
+                  </>
+                ) : (
+                  <>
+                    Version {v.version}, published by {visibleText(w.publisher)} on {whenUtc(v.publishedAt)}.
+                  </>
+                )}
+                {w.latest > v.version && ` Version ${w.latest} is the newest.`}
                 {summary?.changes && ` What changed: ${visibleText(summary.changes)}`}
               </p>
             )}
@@ -223,6 +253,13 @@ export function InstallWorkflow() {
               </p>
             ) : (
               <p className="tight muted">It asks only you, if anyone.</p>
+            )}
+          </Part>
+          <Part title="Model">
+            {v.workflow.model ? (
+              <p className="tight">Its runs use your AI model, as your chat does, and what they use counts towards your AI spending. Installing it agrees to that.</p>
+            ) : (
+              <p className="tight muted">Its runs use no model.</p>
             )}
           </Part>
           <InstallForm key={v.digest} id={id} version={v} blocked={unreadable.length > 0 && !accepted} />

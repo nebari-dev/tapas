@@ -8,7 +8,7 @@
       "scopes": ["search:read.public", "channels:read", "channels:history", "users:read", "chat:write"],
       "toolModes": {},
       "oauthEndpoints": "discovered",
-      "setup": "Slack's MCP server does not register clients itself. Create a Slack app, add the redirect address shown here as a redirect URL, add the user token scopes listed here, turn on Agents > Slack Model Context Protocol (MCP) Server in the Slack app, then paste the app's client id and client secret. Private channels and direct messages need more scopes (search:read.private, groups:history and so on).",
+      "setup": "Slack's MCP server does not register clients itself. Create a Slack app, add the redirect address shown here as a redirect URL, add the user token scopes listed here, turn on Agents > Slack Model Context Protocol (MCP) Server in the Slack app, then paste the app's client id and client secret. Private channels and direct messages need more scopes (search:read.private, groups:history and so on). To let people send the app direct messages (slack.enabled), also add the bot token scopes im:history and chat:write, turn on App Home's Messages tab, and subscribe to the bot event message.im with the Request URL https://<this site's host>/slack/events.",
       "docs": "https://docs.slack.dev/ai/mcp-server/"
     },
     {
@@ -93,7 +93,7 @@
         "ui_get": "read"
       },
       "oauthEndpoints": "discovered",
-      "setup": "GitHub's MCP server does not register clients itself. Create a GitHub OAuth app (or GitHub App) with the redirect address shown here as its callback URL, then paste its client id and client secret. GitHub has no read-only OAuth scope for repositories: repo allows writes, which Tapas still turns into plans for approval.",
+      "setup": "GitHub's MCP server does not register clients itself. Create a GitHub OAuth app (or GitHub App) with the redirect address shown here as its callback URL, then paste its client id and client secret. GitHub has no read-only OAuth scope for repositories: repo allows writes, which the platform still turns into plans for approval.",
       "docs": "https://github.com/github/github-mcp-server/blob/main/docs/remote-server.md"
     },
     {
@@ -109,7 +109,7 @@
         "notion-query-data-sources": "read"
       },
       "oauthEndpoints": "discovered",
-      "setup": "Nothing to create at Notion: Tapas registers its own OAuth client with Notion's MCP server. Leave the client id and secret empty. Each person sees what their own Notion account may see.",
+      "setup": "Nothing to create at Notion: the platform registers its own OAuth client with Notion's MCP server. Leave the client id and secret empty. Each person sees what their own Notion account may see.",
       "docs": "https://developers.notion.com/guides/mcp/build-mcp-client"
     },
     {
@@ -210,7 +210,7 @@
       "scopes": ["greenhouse:mcp_client"],
       "toolModes": {},
       "oauthEndpoints": "discovered",
-      "setup": "Nothing to create at Greenhouse: Tapas registers its own OAuth client with Greenhouse's MCP server, which always makes it a public client with no secret, so leave the client id and secret empty. First a Greenhouse Site Admin must allow Tapas's redirect address: in Dev Center, MCP Access, Clients, click Add client, enter your own client, and give the redirect address shown here as its redirect URL pattern. The pattern is a regular expression, so anchor it and escape its dots (for example ^https://tapas\\.example\\.org/settings/connections/callback/greenhouse$). Greenhouse MCP is in open beta and needs Greenhouse Recruiting Core, Plus or Pro. Until a Site Admin saves MCP Access, connections get only read-only list scopes; the scopes saved there are the ceiling, and each person sees only what their own Greenhouse permissions allow. Greenhouse publishes no list of its MCP tools, so no tool is marked read here and every tool needs approval. Refresh tools prefills read for the tools Greenhouse says only read: check each one before saving. When a Site Admin changes MCP Access, Greenhouse signs everyone out and each person reconnects. Candidate records are personal data: allow only the groups that need them.",
+      "setup": "Nothing to create at Greenhouse: the platform registers its own OAuth client with Greenhouse's MCP server, which always makes it a public client with no secret, so leave the client id and secret empty. First a Greenhouse Site Admin must allow the platform's redirect address: in Dev Center, MCP Access, Clients, click Add client, enter your own client, and give the redirect address shown here as its redirect URL pattern. The pattern is a regular expression, so anchor it and escape its dots (for example ^https://hub\\.example\\.org/settings/connections/callback/greenhouse$). Greenhouse MCP is in open beta and needs Greenhouse Recruiting Core, Plus or Pro. Until a Site Admin saves MCP Access, connections get only read-only list scopes; the scopes saved there are the ceiling, and each person sees only what their own Greenhouse permissions allow. Greenhouse publishes no list of its MCP tools, so no tool is marked read here and every tool needs approval. Refresh tools prefills read for the tools Greenhouse says only read: check each one before saving. When a Site Admin changes MCP Access, Greenhouse signs everyone out and each person reconnects. Candidate records are personal data: allow only the groups that need them.",
       "docs": "https://support.greenhouse.io/hc/en-us/articles/52096319906971-Set-up-Greenhouse-MCP-with-supported-AI-tools"
     },
     {
@@ -252,7 +252,7 @@
         "apollo_emailer_campaigns_approve": "write"
       },
       "oauthEndpoints": "discovered",
-      "setup": "Nothing to create at Apollo: Tapas registers its own OAuth client with Apollo's MCP server. Leave the client id and secret empty. Each person signs in with their own Apollo account and acts with its permissions. Enrichment, email and phone validation and company search spend the workspace's Apollo credits, so those tools need approval, as do contact search and activity history, which return saved contacts' emails and phone numbers. Tool names come from Apollo's plugin repository (github.com/apolloio/apollo-mcp-plugin). The scopes listed are the ones Apollo's API reference gives for those tools; Apollo's validation endpoint has no OAuth scope, so the validation tools may not appear. Do not use an Apollo API key: Apollo's MCP server needs a master key, which acts as the workspace's longest-standing admin.",
+      "setup": "Nothing to create at Apollo: the platform registers its own OAuth client with Apollo's MCP server. Leave the client id and secret empty. Each person signs in with their own Apollo account and acts with its permissions. Enrichment, email and phone validation and company search spend the workspace's Apollo credits, so those tools need approval, as do contact search and activity history, which return saved contacts' emails and phone numbers. Tool names come from Apollo's plugin repository (github.com/apolloio/apollo-mcp-plugin). The scopes listed are the ones Apollo's API reference gives for those tools; Apollo's validation endpoint has no OAuth scope, so the validation tools may not appear. Do not use an Apollo API key: Apollo's MCP server needs a master key, which acts as the workspace's longest-standing admin.",
       "docs": "https://docs.apollo.io/docs/apollo-mcp"
     }
   ]

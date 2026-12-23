@@ -22,11 +22,13 @@ import (
 	"github.com/nebari-dev/javo/internal/activity"
 	"github.com/nebari-dev/javo/internal/ai/agentproxy"
 	"github.com/nebari-dev/javo/internal/ai/aisettings"
+	"github.com/nebari-dev/javo/internal/approvals"
 	"github.com/nebari-dev/javo/internal/auth/local"
 	"github.com/nebari-dev/javo/internal/auth/token"
 	"github.com/nebari-dev/javo/internal/cli/wiring"
 	"github.com/nebari-dev/javo/internal/config"
 	"github.com/nebari-dev/javo/internal/connectors"
+	connreg "github.com/nebari-dev/javo/internal/connectors/registry"
 	"github.com/nebari-dev/javo/internal/connectors/vault"
 	"github.com/nebari-dev/javo/internal/core/registry"
 	"github.com/nebari-dev/javo/internal/ext/authprovider"
@@ -35,6 +37,7 @@ import (
 	"github.com/nebari-dev/javo/internal/gateway"
 	"github.com/nebari-dev/javo/internal/gateway/admin"
 	"github.com/nebari-dev/javo/internal/gateway/agenttoken"
+	gwapprovals "github.com/nebari-dev/javo/internal/gateway/approvals"
 	"github.com/nebari-dev/javo/internal/gateway/apps"
 	"github.com/nebari-dev/javo/internal/gateway/authn"
 	"github.com/nebari-dev/javo/internal/gateway/branding"
@@ -240,7 +243,7 @@ func (o *gatewayOptions) run(ctx context.Context, common *commonFlags, platform 
 		outageGrace, issuer = oidc.OutageGrace.Duration, oidc.Issuer
 	}
 	fp := on.fingerprinter
-	conns, err := wiring.Connectors(ctx, platform.Connectors, db, sessionsKey, on.sessionsKeyLasting, platform.MCP.PublicURL)
+	conns, err := wiring.Connectors(ctx, platform.Connectors, db, sessionsKey, on.sessionsKeyLasting, platform.MCP.PublicURL, look.ShortName())
 	if err != nil {
 		return err
 	}
@@ -277,6 +280,15 @@ func (o *gatewayOptions) run(ctx context.Context, common *commonFlags, platform 
 	go apps.TrustJanitor{DB: db, Policy: apps.TrustPolicy{Config: platform.Agents.TrustedAllowed(), DB: db}, Now: time.Now}.Run(ctx, time.Minute)
 	exp := wiring.Exposure(platform)
 	workloads := on.apps
+	// App approvals: expiry and the sweep each minute, and callbacks to the
+	// apps that asked, sent to them as the app proxy reaches them.
+	var appApprovals *approvals.Service
+	if platform.AppApprovals.Enabled {
+		appApprovals = &approvals.Service{DB: db, People: on.people}
+		go appApprovals.RunJanitor(ctx, time.Minute)
+		poster := &gwapprovals.AppPoster{DB: db, Resolve: proxy.ResolveAt(exp, workloads.Addr)}
+		go (&approvals.Callbacks{Service: appApprovals, Send: poster.Send}).Run(ctx, 5*time.Second)
+	}
 	providers := wiring.AuthProviders(platform, &local.DBUsers{Accounts: db.LocalAccounts()}, own.link)
 	people := on.people
 	revalidator := authn.NewRevalidator(providers, sessions, people, outageGrace, nil)
@@ -288,6 +300,10 @@ func (o *gatewayOptions) run(ctx context.Context, common *commonFlags, platform 
 	// latest any replica wrote. The app proxy and the chat routes record it.
 	used := activity.NewTracker(nil)
 	go used.Run(ctx, db.Apps(), activity.FlushEvery)
+	slack, err := slackConfig(platform.Slack)
+	if err != nil {
+		return err
+	}
 	srv, err := newGateway(ctx, withAudit(gateway.Config{
 		Cluster:           on.cluster,
 		Store:             db,
@@ -334,6 +350,7 @@ func (o *gatewayOptions) run(ctx context.Context, common *commonFlags, platform 
 		},
 		Diagnose:        wiring.DiagnoseEngine(),
 		Plans:           proposals,
+		Approvals:       appApprovals,
 		AI:              aiSvc,
 		Memories:        memoriesAPI,
 		AgentModel:      wiring.AgentModel(ctx, platform.AI, aiLive, mem, cache, platform.Memory.RecallTimeout.Duration),
@@ -351,7 +368,10 @@ func (o *gatewayOptions) run(ctx context.Context, common *commonFlags, platform 
 		JobPlans:        platform.Connectors.Jobs.Enabled,
 		// The catalogue comes with the store's catalogue (#319); until
 		// then publishing answers 503.
-		Workflows:       workflows.Options{Enabled: platform.Workflows.Enabled, Bundles: workflowBundles, Environments: os.DirFS(path.Join(podfiles.ImageDir, "envs")), Fingerprints: fp},
+		Workflows: workflows.Options{
+			Enabled: platform.Workflows.Enabled, Bundles: workflowBundles, Environments: os.DirFS(path.Join(podfiles.ImageDir, "envs")), Fingerprints: fp,
+			Sources: workflows.NewSources(platform.Workflows.Imports.AllowHosts), GitHub: githubTokens(conns.Registry, connTokens),
+		},
 		CallTrace:       callTrace,
 		ConnectorVault:  conns.Vault,
 		ConnectorSignIn: conns.SignIn,
@@ -364,8 +384,10 @@ func (o *gatewayOptions) run(ctx context.Context, common *commonFlags, platform 
 		OIDCIssuer:      issuer,
 		Activity:        used,
 		ChatOff:         !platform.Chat.IsEnabled(),
+		GapReports:      platform.GapReports,
 		ChatStartOnHome: platform.Chat.StartsOnHome(),
 		ChatUploadBytes: platform.Chat.UploadLimit(),
+		Slack:           slack,
 	}, platform.Audit, auditParts), platform, sessionsKey, defaultAgentTokenRuns)
 	if err != nil {
 		return err
@@ -373,7 +395,7 @@ func (o *gatewayOptions) run(ctx context.Context, common *commonFlags, platform 
 	srv.Apps(proxy.New(proxy.Config{
 		Store: db, Sessions: sessions, Activity: used,
 		Exposure: exp, Roles: platform.Roles, URLs: platform.URLs, Sharing: platform.Sharing, Revalidator: revalidator,
-		NebiTokens: nebi, SecureCookies: o.secure,
+		NebiTokens: nebi, SecureCookies: o.secure, Branding: look,
 		Resolve: proxy.ResolveAt(exp, workloads.Addr),
 		// Every replica has the sessions key, so any of them reads the
 		// route cookie another one set.
@@ -534,6 +556,16 @@ func uidRange(c config.IdentityCfg) store.IDRange {
 		return store.IDRange{}
 	}
 	return store.IDRange{First: c.UIDRange.First, Last: c.UIDRange.Last}
+}
+
+// githubTokens is the people's own GitHub connections, for importing a
+// workflow from a private github.com repository; nil while connectors are
+// off, when imports read public repositories only.
+func githubTokens(reg *connreg.Registry, tokens connectors.TokenSource) workflows.GitHubTokens {
+	if reg == nil || tokens == nil {
+		return nil
+	}
+	return workflows.ConnectorGitHub{Connectors: reg, Tokens: tokens}
 }
 
 // agentModelOf is the agent model of the AI settings in force; nil (AI off)

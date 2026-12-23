@@ -406,6 +406,79 @@ export type AppVersionView = {
     title: string;
 };
 
+export type ApprovalApp = {
+    displayName?: string;
+    /**
+     * The app's short name
+     */
+    name: string;
+    /**
+     * Tapas id of the app's owner
+     */
+    owner: string;
+    /**
+     * The owner's name, when the request was made
+     */
+    ownerName?: string;
+};
+
+export type ApprovalDecision = {
+    at: string;
+    /**
+     * Tapas id of who decided
+     */
+    by: string;
+    byName?: string;
+    comment?: string;
+    decision: 'approve' | 'decline';
+};
+
+export type ApprovalPerson = {
+    displayName?: string;
+    id: string;
+};
+
+export type ApprovalRequest = {
+    app: ApprovalApp;
+    createdAt: string;
+    decidedAt?: string;
+    details?: string;
+    expiresAt: string;
+    externalRef?: string;
+    id: string;
+    /**
+     * Who asked, as the app says
+     */
+    requestedBy?: ApprovalPerson;
+    state: 'pending' | 'approved' | 'declined' | 'expired' | 'cancelled';
+    /**
+     * The step waiting for a decision
+     */
+    step: number;
+    steps: Array<ApprovalStep> | null;
+    title: string;
+};
+
+export type ApprovalStep = {
+    approvers: Array<Approver> | null;
+    decision?: ApprovalDecision;
+};
+
+export type Approver = {
+    /**
+     * The person's name, when the request was made
+     */
+    readonly displayName?: string;
+    /**
+     * A group from the identity provider, as in X-Tapas-Groups
+     */
+    group?: string;
+    /**
+     * A person's Tapas id, as the X-Tapas-Id header gives it
+     */
+    person?: string;
+};
+
 export type AskInputBody = {
     question: string;
 };
@@ -895,6 +968,10 @@ export type Changes = {
     accessRemoved: AccessView;
     files: Array<FileChange> | null;
     inputsAdded: Array<WorkflowInput> | null;
+    /**
+     * Whether this version starts using a model, yours, charged to you
+     */
+    modelAdded: boolean;
 };
 
 export type ChatAppState = {
@@ -1255,6 +1332,14 @@ export type DatabaseBackups = {
      */
     schedule: string;
     status: BackupStatus;
+};
+
+export type DecideInputBody = {
+    /**
+     * Optional; the app and the other approvers read it
+     */
+    comment?: string;
+    decision: 'approve' | 'decline';
 };
 
 export type DeviceStart = {
@@ -1724,6 +1809,188 @@ export type FramesList = {
     state: 'ok' | 'off' | 'not_connected' | 'denied';
 };
 
+export type GapChatPick = {
+    /**
+     * The conversation's id
+     */
+    conversation: string;
+    /**
+     * The ids of the messages to attach; none attaches them all
+     */
+    messages?: Array<string> | null;
+    /**
+     * What to call it in the report, at most 200 characters
+     */
+    title: string;
+    /**
+     * Also attach what each tool was given and gave back (commands, file contents, connector answers)
+     */
+    tools?: boolean;
+};
+
+export type GapChatSummary = {
+    id: string;
+    /**
+     * How many messages were attached
+     */
+    messages: number;
+    title: string;
+};
+
+export type GapChatView = {
+    id: string;
+    messages: Array<ChatMessage> | null;
+    title: string;
+};
+
+export type GapFileView = {
+    /**
+     * image/png or image/jpeg
+     */
+    contentType: string;
+    id: string;
+    name: string;
+    /**
+     * Bytes
+     */
+    size: number;
+};
+
+export type GapIssue = {
+    number: number;
+    /**
+     * open or closed, as last seen
+     */
+    state: string;
+    url: string;
+};
+
+export type GapPerson = {
+    displayName?: string;
+    email?: string;
+    username: string;
+};
+
+export type GapReport = {
+    /**
+     * Conversations of yours to attach, at most 3
+     */
+    chats?: Array<GapChatPick> | null;
+    /**
+     * Feature: anything else that helps
+     */
+    context?: string;
+    /**
+     * Bug: what you expected (required)
+     */
+    expected?: string;
+    /**
+     * Ids of pictures you uploaded with PUT /api/gaps/files
+     */
+    files?: Array<string> | null;
+    /**
+     * Bug: what happened (required)
+     */
+    happened?: string;
+    /**
+     * bug or feature
+     */
+    kind: string;
+    /**
+     * Feature: the problem it solves (required)
+     */
+    problem?: string;
+    /**
+     * Feature: the solution you propose
+     */
+    solution?: string;
+    /**
+     * Bug: the steps that make it happen
+     */
+    steps?: string;
+    /**
+     * One line, at most 200 characters
+     */
+    title: string;
+};
+
+export type GapReportView = {
+    chats?: Array<GapChatSummary> | null;
+    context?: string;
+    createdAt: string;
+    expected?: string;
+    files?: Array<GapFileView> | null;
+    happened?: string;
+    id: string;
+    issue?: GapIssue;
+    /**
+     * bug or feature
+     */
+    kind: string;
+    problem?: string;
+    reporter?: GapPerson;
+    solution?: string;
+    steps?: string;
+    title: string;
+    updates?: Array<GapUpdate> | null;
+};
+
+export type GapStatus = {
+    /**
+     * Report a gap is on
+     */
+    enabled: boolean;
+    /**
+     * The GitHub repository (owner/name) reports are filed in as issues; the issue holds what you write in the form
+     */
+    repository?: string;
+    /**
+     * You read every report: the team that works on them, or a platform admin
+     */
+    reviewer?: boolean;
+};
+
+export type GapUnseen = {
+    id: string;
+    title: string;
+    updates: number;
+};
+
+export type GapUpdate = {
+    at: string;
+    /**
+     * Who wrote a comment, by their GitHub login
+     */
+    author?: string;
+    /**
+     * comment, closed, reopened or labels
+     */
+    kind: string;
+    /**
+     * The reporter opened the report since
+     */
+    seen: boolean;
+    /**
+     * A comment's text, why it was closed (completed, not_planned), or the labels now
+     */
+    text?: string;
+};
+
+export type GitSource = {
+    /**
+     * The workflow's folder in the repository; default its root
+     */
+    path?: string;
+    /**
+     * A branch, a tag or a full 40-character commit SHA; default the repository's default branch. Import with the preview's source.revision to take exactly the commit you reviewed.
+     */
+    ref?: string;
+    /**
+     * The repository's https address, such as https://github.com/example/flows
+     */
+    url: string;
+};
+
 export type Group = {
     label: string;
     value: string;
@@ -1856,6 +2123,53 @@ export type ImportInputBody = {
      * The exported file
      */
     yaml: string;
+};
+
+export type ImportPreview = {
+    /**
+     * SKILL.md's description
+     */
+    description: string;
+    /**
+     * Every file the version would carry, small text files with their text
+     */
+    files: Array<FileView> | null;
+    /**
+     * Your workflow of this name's newest version; 0 when this import would be its first
+     */
+    latest: number;
+    /**
+     * SKILL.md's name: the workflow it imports to
+     */
+    name: string;
+    /**
+     * Names exactly these files: import with it to take them and nothing else
+     */
+    plan?: string;
+    /**
+     * SKILL.md as it is there
+     */
+    skill: string;
+    /**
+     * Where it is read, pinned to a commit or digest: import with that revision
+     */
+    source: WorkflowSourceView;
+    /**
+     * The folder has no workflow.yaml: one that runs the task was written for the version
+     */
+    specWritten: boolean;
+    /**
+     * The folder has no workflow.yaml and nothing names its task: preview and import again with task, one of tasks
+     */
+    taskNeeded: boolean;
+    /**
+     * The tasks of pixi.toml
+     */
+    tasks: Array<string> | null;
+    /**
+     * What workflow.yaml runs; absent while the task is to pick (taskNeeded)
+     */
+    workflow?: SpecView;
 };
 
 export type Info = {
@@ -2414,6 +2728,41 @@ export type MyTool = {
     name: string;
 };
 
+export type NewApprovalRequest = {
+    /**
+     * A path on this app that Tapas POSTs to after every change; a nudge to read the request again, not proof
+     */
+    callbackPath?: string;
+    /**
+     * Plain text the approvers read; never rendered as HTML
+     */
+    details?: string;
+    /**
+     * From 60 seconds to 30 days; default 7 days
+     */
+    expiresInSeconds?: number;
+    /**
+     * The app's own reference, returned as given
+     */
+    externalRef?: string;
+    /**
+     * Tapas id of the person who asked, as the app says (X-Tapas-Id); they may not decide
+     */
+    requestedBy?: string;
+    /**
+     * In order; each step is decided by any one of its approvers
+     */
+    steps: Array<NewApprovalStep> | null;
+    /**
+     * What is to be decided, in a line
+     */
+    title: string;
+};
+
+export type NewApprovalStep = {
+    approvers: Array<Approver> | null;
+};
+
 export type NewFoldersOutputBody = {
     /**
      * Absent when the app would not start locked in
@@ -2478,6 +2827,13 @@ export type OAuthInput = {
      * Static token endpoint, set together with authorizeUrl
      */
     tokenUrl?: string;
+};
+
+export type OciSource = {
+    /**
+     * registry/repository@sha256:<digest>; a reference by tag is refused
+     */
+    ref: string;
 };
 
 export type Owner = {
@@ -3805,6 +4161,10 @@ export type SourceView = {
 export type SpecView = {
     access: AccessView;
     inputs: Array<WorkflowInput> | null;
+    /**
+     * Whether its runs use a model: your model, charged to you
+     */
+    model: boolean;
     task: string;
     /**
      * The inputs its trigger fills (key, answer and status with the answer trigger): never asked at install
@@ -4194,6 +4554,10 @@ export type VersionDetail = {
      * SKILL.md as published
      */
     skill: string;
+    /**
+     * For an imported workflow: the full commit SHA or the digest this version was imported at
+     */
+    sourceRevision?: string;
     tag: string;
     version: number;
     workflow: SpecView;
@@ -4217,6 +4581,10 @@ export type VersionView = {
      * The OCI repository of the bundle
      */
     repository: string;
+    /**
+     * For an imported workflow: the full commit SHA or the digest this version was imported at
+     */
+    sourceRevision?: string;
     tag: string;
     version: number;
 };
@@ -4263,8 +4631,50 @@ export type WorkflowDetail = {
      * Identity name of the person who published it
      */
     publisher: string;
+    /**
+     * Where an imported workflow comes from; absent for one published from a home
+     */
+    source?: WorkflowSourceView;
     updatedAt: string;
     versions: Array<VersionView> | null;
+};
+
+export type WorkflowImportInputBody = {
+    /**
+     * What this version changes
+     */
+    changes?: string;
+    /**
+     * A folder of a Git repository, fetched at one commit
+     */
+    git?: GitSource;
+    /**
+     * A nebi bundle in an OCI registry
+     */
+    oci?: OciSource;
+    /**
+     * The plan of the preview you reviewed: only exactly those files are imported, else 409
+     */
+    plan?: string;
+    /**
+     * For a folder without workflow.yaml: the pixi task a run starts
+     */
+    task?: string;
+};
+
+export type WorkflowImportPreviewInputBody = {
+    /**
+     * A folder of a Git repository, fetched at one commit
+     */
+    git?: GitSource;
+    /**
+     * A nebi bundle in an OCI registry
+     */
+    oci?: OciSource;
+    /**
+     * For a folder without workflow.yaml: the pixi task a run starts
+     */
+    task?: string;
 };
 
 export type WorkflowInput = {
@@ -4272,6 +4682,22 @@ export type WorkflowInput = {
     description?: string;
     name: string;
     type: string;
+};
+
+export type WorkflowSourceView = {
+    kind: 'git' | 'oci';
+    /**
+     * The folder in the repository
+     */
+    path?: string;
+    /**
+     * The full commit SHA, or the manifest digest, the version is pinned to
+     */
+    revision?: string;
+    /**
+     * The repository's https address, or registry/repository
+     */
+    url: string;
 };
 
 export type WorkflowTrigger = {
@@ -4298,6 +4724,10 @@ export type WorkflowView = {
      * Identity name of the person who published it
      */
     publisher: string;
+    /**
+     * Where an imported workflow comes from; absent for one published from a home
+     */
+    source?: WorkflowSourceView;
     updatedAt: string;
 };
 
@@ -4361,6 +4791,43 @@ export type AdminAppWritable = {
 
 export type AdminAppsOutputBodyWritable = {
     items: Array<AdminAppWritable> | null;
+};
+
+export type ApprovalRequestWritable = {
+    app: ApprovalApp;
+    createdAt: string;
+    decidedAt?: string;
+    details?: string;
+    expiresAt: string;
+    externalRef?: string;
+    id: string;
+    /**
+     * Who asked, as the app says
+     */
+    requestedBy?: ApprovalPerson;
+    state: 'pending' | 'approved' | 'declined' | 'expired' | 'cancelled';
+    /**
+     * The step waiting for a decision
+     */
+    step: number;
+    steps: Array<ApprovalStepWritable> | null;
+    title: string;
+};
+
+export type ApprovalStepWritable = {
+    approvers: Array<ApproverWritable> | null;
+    decision?: ApprovalDecision;
+};
+
+export type ApproverWritable = {
+    /**
+     * A group from the identity provider, as in X-Tapas-Groups
+     */
+    group?: string;
+    /**
+     * A person's Tapas id, as the X-Tapas-Id header gives it
+     */
+    person?: string;
 };
 
 export type CreateInputBodyWritable = {
@@ -4545,6 +5012,41 @@ export type JobDetailWritable = {
      */
     source: string;
     template: string;
+};
+
+export type NewApprovalRequestWritable = {
+    /**
+     * A path on this app that Tapas POSTs to after every change; a nudge to read the request again, not proof
+     */
+    callbackPath?: string;
+    /**
+     * Plain text the approvers read; never rendered as HTML
+     */
+    details?: string;
+    /**
+     * From 60 seconds to 30 days; default 7 days
+     */
+    expiresInSeconds?: number;
+    /**
+     * The app's own reference, returned as given
+     */
+    externalRef?: string;
+    /**
+     * Tapas id of the person who asked, as the app says (X-Tapas-Id); they may not decide
+     */
+    requestedBy?: string;
+    /**
+     * In order; each step is decided by any one of its approvers
+     */
+    steps: Array<NewApprovalStepWritable> | null;
+    /**
+     * What is to be decided, in a line
+     */
+    title: string;
+};
+
+export type NewApprovalStepWritable = {
+    approvers: Array<ApproverWritable> | null;
 };
 
 export type WorkspaceWritable = {
@@ -6857,6 +7359,217 @@ export type GetAiStatusResponses = {
 
 export type GetAiStatusResponse = GetAiStatusResponses[keyof GetAiStatusResponses];
 
+export type ListApprovalRequestsData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/approval-requests';
+};
+
+export type ListApprovalRequestsErrors = {
+    /**
+     * Unauthorized
+     */
+    401: ErrorModel;
+    /**
+     * Forbidden
+     */
+    403: ErrorModel;
+    /**
+     * Internal Server Error
+     */
+    500: ErrorModel;
+};
+
+export type ListApprovalRequestsError = ListApprovalRequestsErrors[keyof ListApprovalRequestsErrors];
+
+export type ListApprovalRequestsResponses = {
+    /**
+     * OK
+     */
+    200: Array<ApprovalRequest> | null;
+};
+
+export type ListApprovalRequestsResponse = ListApprovalRequestsResponses[keyof ListApprovalRequestsResponses];
+
+export type CreateApprovalRequestData = {
+    body: NewApprovalRequestWritable;
+    path?: never;
+    query?: never;
+    url: '/api/approval-requests';
+};
+
+export type CreateApprovalRequestErrors = {
+    /**
+     * Unauthorized
+     */
+    401: ErrorModel;
+    /**
+     * Forbidden
+     */
+    403: ErrorModel;
+    /**
+     * Unprocessable Entity
+     */
+    422: ErrorModel;
+    /**
+     * Too Many Requests
+     */
+    429: ErrorModel;
+    /**
+     * Internal Server Error
+     */
+    500: ErrorModel;
+};
+
+export type CreateApprovalRequestError = CreateApprovalRequestErrors[keyof CreateApprovalRequestErrors];
+
+export type CreateApprovalRequestResponses = {
+    /**
+     * Created
+     */
+    201: ApprovalRequest;
+};
+
+export type CreateApprovalRequestResponse = CreateApprovalRequestResponses[keyof CreateApprovalRequestResponses];
+
+export type GetApprovalRequestData = {
+    body?: never;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/api/approval-requests/{id}';
+};
+
+export type GetApprovalRequestErrors = {
+    /**
+     * Unauthorized
+     */
+    401: ErrorModel;
+    /**
+     * Forbidden
+     */
+    403: ErrorModel;
+    /**
+     * Not Found
+     */
+    404: ErrorModel;
+    /**
+     * Unprocessable Entity
+     */
+    422: ErrorModel;
+    /**
+     * Internal Server Error
+     */
+    500: ErrorModel;
+};
+
+export type GetApprovalRequestError = GetApprovalRequestErrors[keyof GetApprovalRequestErrors];
+
+export type GetApprovalRequestResponses = {
+    /**
+     * OK
+     */
+    200: ApprovalRequest;
+};
+
+export type GetApprovalRequestResponse = GetApprovalRequestResponses[keyof GetApprovalRequestResponses];
+
+export type CancelApprovalRequestData = {
+    body?: never;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/api/approval-requests/{id}/cancel';
+};
+
+export type CancelApprovalRequestErrors = {
+    /**
+     * Unauthorized
+     */
+    401: ErrorModel;
+    /**
+     * Forbidden
+     */
+    403: ErrorModel;
+    /**
+     * Not Found
+     */
+    404: ErrorModel;
+    /**
+     * Conflict
+     */
+    409: ErrorModel;
+    /**
+     * Unprocessable Entity
+     */
+    422: ErrorModel;
+    /**
+     * Internal Server Error
+     */
+    500: ErrorModel;
+};
+
+export type CancelApprovalRequestError = CancelApprovalRequestErrors[keyof CancelApprovalRequestErrors];
+
+export type CancelApprovalRequestResponses = {
+    /**
+     * OK
+     */
+    200: ApprovalRequest;
+};
+
+export type CancelApprovalRequestResponse = CancelApprovalRequestResponses[keyof CancelApprovalRequestResponses];
+
+export type DecideApprovalRequestData = {
+    body: DecideInputBody;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/api/approval-requests/{id}/decide';
+};
+
+export type DecideApprovalRequestErrors = {
+    /**
+     * Unauthorized
+     */
+    401: ErrorModel;
+    /**
+     * Forbidden
+     */
+    403: ErrorModel;
+    /**
+     * Not Found
+     */
+    404: ErrorModel;
+    /**
+     * Conflict
+     */
+    409: ErrorModel;
+    /**
+     * Unprocessable Entity
+     */
+    422: ErrorModel;
+    /**
+     * Internal Server Error
+     */
+    500: ErrorModel;
+};
+
+export type DecideApprovalRequestError = DecideApprovalRequestErrors[keyof DecideApprovalRequestErrors];
+
+export type DecideApprovalRequestResponses = {
+    /**
+     * OK
+     */
+    200: ApprovalRequest;
+};
+
+export type DecideApprovalRequestResponse = DecideApprovalRequestResponses[keyof DecideApprovalRequestResponses];
+
 export type GetAuditAccessData = {
     body?: never;
     path?: never;
@@ -8621,6 +9334,421 @@ export type GetFrameResponses = {
 };
 
 export type GetFrameResponse = GetFrameResponses[keyof GetFrameResponses];
+
+export type ListGapReportsData = {
+    body?: never;
+    path?: never;
+    query?: {
+        /**
+         * Every report, for the team that works on them
+         */
+        all?: boolean;
+    };
+    url: '/api/gaps';
+};
+
+export type ListGapReportsErrors = {
+    /**
+     * Unauthorized
+     */
+    401: ErrorModel;
+    /**
+     * Forbidden
+     */
+    403: ErrorModel;
+    /**
+     * Not Found
+     */
+    404: ErrorModel;
+    /**
+     * Unprocessable Entity
+     */
+    422: ErrorModel;
+    /**
+     * Internal Server Error
+     */
+    500: ErrorModel;
+};
+
+export type ListGapReportsError = ListGapReportsErrors[keyof ListGapReportsErrors];
+
+export type ListGapReportsResponses = {
+    /**
+     * OK
+     */
+    200: Array<GapReportView> | null;
+};
+
+export type ListGapReportsResponse = ListGapReportsResponses[keyof ListGapReportsResponses];
+
+export type CreateGapReportData = {
+    body: GapReport;
+    path?: never;
+    query?: never;
+    url: '/api/gaps';
+};
+
+export type CreateGapReportErrors = {
+    /**
+     * Unauthorized
+     */
+    401: ErrorModel;
+    /**
+     * Forbidden
+     */
+    403: ErrorModel;
+    /**
+     * Not Found
+     */
+    404: ErrorModel;
+    /**
+     * Unprocessable Entity
+     */
+    422: ErrorModel;
+    /**
+     * Too Many Requests
+     */
+    429: ErrorModel;
+    /**
+     * Internal Server Error
+     */
+    500: ErrorModel;
+};
+
+export type CreateGapReportError = CreateGapReportErrors[keyof CreateGapReportErrors];
+
+export type CreateGapReportResponses = {
+    /**
+     * Created
+     */
+    201: GapReportView;
+};
+
+export type CreateGapReportResponse = CreateGapReportResponses[keyof CreateGapReportResponses];
+
+export type UploadGapFileData = {
+    body: Blob | File;
+    path?: never;
+    query?: {
+        /**
+         * The picture's file name, for display
+         */
+        name?: string;
+    };
+    url: '/api/gaps/files';
+};
+
+export type UploadGapFileErrors = {
+    /**
+     * Unauthorized
+     */
+    401: ErrorModel;
+    /**
+     * Forbidden
+     */
+    403: ErrorModel;
+    /**
+     * Not Found
+     */
+    404: ErrorModel;
+    /**
+     * Request Entity Too Large
+     */
+    413: ErrorModel;
+    /**
+     * Unprocessable Entity
+     */
+    422: ErrorModel;
+    /**
+     * Too Many Requests
+     */
+    429: ErrorModel;
+    /**
+     * Internal Server Error
+     */
+    500: ErrorModel;
+    /**
+     * Service Unavailable
+     */
+    503: ErrorModel;
+};
+
+export type UploadGapFileError = UploadGapFileErrors[keyof UploadGapFileErrors];
+
+export type UploadGapFileResponses = {
+    /**
+     * Created
+     */
+    201: GapFileView;
+};
+
+export type UploadGapFileResponse = UploadGapFileResponses[keyof UploadGapFileResponses];
+
+export type GetGapStatusData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/gaps/status';
+};
+
+export type GetGapStatusErrors = {
+    /**
+     * Unauthorized
+     */
+    401: ErrorModel;
+    /**
+     * Forbidden
+     */
+    403: ErrorModel;
+    /**
+     * Not Found
+     */
+    404: ErrorModel;
+    /**
+     * Internal Server Error
+     */
+    500: ErrorModel;
+};
+
+export type GetGapStatusError = GetGapStatusErrors[keyof GetGapStatusErrors];
+
+export type GetGapStatusResponses = {
+    /**
+     * OK
+     */
+    200: GapStatus;
+};
+
+export type GetGapStatusResponse = GetGapStatusResponses[keyof GetGapStatusResponses];
+
+export type ListUnseenGapUpdatesData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/gaps/unseen';
+};
+
+export type ListUnseenGapUpdatesErrors = {
+    /**
+     * Unauthorized
+     */
+    401: ErrorModel;
+    /**
+     * Forbidden
+     */
+    403: ErrorModel;
+    /**
+     * Not Found
+     */
+    404: ErrorModel;
+    /**
+     * Internal Server Error
+     */
+    500: ErrorModel;
+};
+
+export type ListUnseenGapUpdatesError = ListUnseenGapUpdatesErrors[keyof ListUnseenGapUpdatesErrors];
+
+export type ListUnseenGapUpdatesResponses = {
+    /**
+     * OK
+     */
+    200: Array<GapUnseen> | null;
+};
+
+export type ListUnseenGapUpdatesResponse = ListUnseenGapUpdatesResponses[keyof ListUnseenGapUpdatesResponses];
+
+export type GetGapReportData = {
+    body?: never;
+    path: {
+        /**
+         * The report's id
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/api/gaps/{id}';
+};
+
+export type GetGapReportErrors = {
+    /**
+     * Unauthorized
+     */
+    401: ErrorModel;
+    /**
+     * Forbidden
+     */
+    403: ErrorModel;
+    /**
+     * Not Found
+     */
+    404: ErrorModel;
+    /**
+     * Unprocessable Entity
+     */
+    422: ErrorModel;
+    /**
+     * Internal Server Error
+     */
+    500: ErrorModel;
+};
+
+export type GetGapReportError = GetGapReportErrors[keyof GetGapReportErrors];
+
+export type GetGapReportResponses = {
+    /**
+     * OK
+     */
+    200: GapReportView;
+};
+
+export type GetGapReportResponse = GetGapReportResponses[keyof GetGapReportResponses];
+
+export type GetGapChatData = {
+    body?: never;
+    path: {
+        /**
+         * The report's id
+         */
+        id: string;
+        /**
+         * The chat's id
+         */
+        chat: string;
+    };
+    query?: never;
+    url: '/api/gaps/{id}/chats/{chat}';
+};
+
+export type GetGapChatErrors = {
+    /**
+     * Unauthorized
+     */
+    401: ErrorModel;
+    /**
+     * Forbidden
+     */
+    403: ErrorModel;
+    /**
+     * Not Found
+     */
+    404: ErrorModel;
+    /**
+     * Unprocessable Entity
+     */
+    422: ErrorModel;
+    /**
+     * Internal Server Error
+     */
+    500: ErrorModel;
+};
+
+export type GetGapChatError = GetGapChatErrors[keyof GetGapChatErrors];
+
+export type GetGapChatResponses = {
+    /**
+     * OK
+     */
+    200: GapChatView;
+};
+
+export type GetGapChatResponse = GetGapChatResponses[keyof GetGapChatResponses];
+
+export type GetGapFileData = {
+    body?: never;
+    path: {
+        /**
+         * The report's id
+         */
+        id: string;
+        /**
+         * The picture's id
+         */
+        file: string;
+    };
+    query?: never;
+    url: '/api/gaps/{id}/files/{file}';
+};
+
+export type GetGapFileErrors = {
+    /**
+     * Unauthorized
+     */
+    401: ErrorModel;
+    /**
+     * Forbidden
+     */
+    403: ErrorModel;
+    /**
+     * Not Found
+     */
+    404: ErrorModel;
+    /**
+     * Unprocessable Entity
+     */
+    422: ErrorModel;
+    /**
+     * Internal Server Error
+     */
+    500: ErrorModel;
+};
+
+export type GetGapFileError = GetGapFileErrors[keyof GetGapFileErrors];
+
+export type GetGapFileResponses = {
+    /**
+     * The picture
+     */
+    200: Blob | File;
+};
+
+export type GetGapFileResponse = GetGapFileResponses[keyof GetGapFileResponses];
+
+export type MarkGapReportSeenData = {
+    body?: never;
+    path: {
+        /**
+         * The report's id
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/api/gaps/{id}/seen';
+};
+
+export type MarkGapReportSeenErrors = {
+    /**
+     * Unauthorized
+     */
+    401: ErrorModel;
+    /**
+     * Forbidden
+     */
+    403: ErrorModel;
+    /**
+     * Not Found
+     */
+    404: ErrorModel;
+    /**
+     * Unprocessable Entity
+     */
+    422: ErrorModel;
+    /**
+     * Internal Server Error
+     */
+    500: ErrorModel;
+};
+
+export type MarkGapReportSeenError = MarkGapReportSeenErrors[keyof MarkGapReportSeenErrors];
+
+export type MarkGapReportSeenResponses = {
+    /**
+     * No Content
+     */
+    204: void;
+};
+
+export type MarkGapReportSeenResponse = MarkGapReportSeenResponses[keyof MarkGapReportSeenResponses];
 
 export type ResetHomeData = {
     body?: never;
@@ -11528,6 +12656,112 @@ export type ListWorkflowsResponses = {
 
 export type ListWorkflowsResponse2 = ListWorkflowsResponses[keyof ListWorkflowsResponses];
 
+export type ImportWorkflowData = {
+    body: WorkflowImportInputBody;
+    path?: never;
+    query?: never;
+    url: '/api/workflows/import';
+};
+
+export type ImportWorkflowErrors = {
+    /**
+     * Unauthorized
+     */
+    401: ErrorModel;
+    /**
+     * Forbidden
+     */
+    403: ErrorModel;
+    /**
+     * Not Found
+     */
+    404: ErrorModel;
+    /**
+     * Conflict
+     */
+    409: ErrorModel;
+    /**
+     * Unprocessable Entity
+     */
+    422: ErrorModel;
+    /**
+     * Internal Server Error
+     */
+    500: ErrorModel;
+    /**
+     * Bad Gateway
+     */
+    502: ErrorModel;
+    /**
+     * Service Unavailable
+     */
+    503: ErrorModel;
+};
+
+export type ImportWorkflowError = ImportWorkflowErrors[keyof ImportWorkflowErrors];
+
+export type ImportWorkflowResponses = {
+    /**
+     * Created
+     */
+    201: Published;
+};
+
+export type ImportWorkflowResponse = ImportWorkflowResponses[keyof ImportWorkflowResponses];
+
+export type PreviewWorkflowImportData = {
+    body: WorkflowImportPreviewInputBody;
+    path?: never;
+    query?: never;
+    url: '/api/workflows/import-preview';
+};
+
+export type PreviewWorkflowImportErrors = {
+    /**
+     * Unauthorized
+     */
+    401: ErrorModel;
+    /**
+     * Forbidden
+     */
+    403: ErrorModel;
+    /**
+     * Not Found
+     */
+    404: ErrorModel;
+    /**
+     * Conflict
+     */
+    409: ErrorModel;
+    /**
+     * Unprocessable Entity
+     */
+    422: ErrorModel;
+    /**
+     * Internal Server Error
+     */
+    500: ErrorModel;
+    /**
+     * Bad Gateway
+     */
+    502: ErrorModel;
+    /**
+     * Service Unavailable
+     */
+    503: ErrorModel;
+};
+
+export type PreviewWorkflowImportError = PreviewWorkflowImportErrors[keyof PreviewWorkflowImportErrors];
+
+export type PreviewWorkflowImportResponses = {
+    /**
+     * OK
+     */
+    200: ImportPreview;
+};
+
+export type PreviewWorkflowImportResponse = PreviewWorkflowImportResponses[keyof PreviewWorkflowImportResponses];
+
 export type PublishFolderData = {
     body: PublishFolderInputBody;
     path?: never;
@@ -11625,6 +12859,39 @@ export type PreviewFolderPublishResponses = {
 };
 
 export type PreviewFolderPublishResponse = PreviewFolderPublishResponses[keyof PreviewFolderPublishResponses];
+
+export type GetWorkflowSchemaData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/workflows/schema';
+};
+
+export type GetWorkflowSchemaErrors = {
+    /**
+     * Unauthorized
+     */
+    401: ErrorModel;
+    /**
+     * Not Found
+     */
+    404: ErrorModel;
+    /**
+     * Internal Server Error
+     */
+    500: ErrorModel;
+};
+
+export type GetWorkflowSchemaError = GetWorkflowSchemaErrors[keyof GetWorkflowSchemaErrors];
+
+export type GetWorkflowSchemaResponses = {
+    /**
+     * OK
+     */
+    200: string;
+};
+
+export type GetWorkflowSchemaResponse = GetWorkflowSchemaResponses[keyof GetWorkflowSchemaResponses];
 
 export type DeleteWorkflowData = {
     body?: never;

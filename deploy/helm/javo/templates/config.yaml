@@ -4,8 +4,10 @@ containerImages from the top-level containerImages values, branding from
 the top-level branding values,
 source.cloneImage and source.previews from the top-level source values,
 auth.oidc.clientSecretFile defaults to the file mounted from
-gateway.oidcClientSecret, connectors.policy.rulesDir defaults to the rules
-mounted from connectorPolicy, and urls.uiHost defaults to the ingress host.
+gateway.oidcClientSecret, slack.signingSecretFile and slack.botTokenFile
+default to the files mounted from gateway.slackSecret,
+connectors.policy.rulesDir defaults to the rules mounted from
+connectorPolicy, and urls.uiHost defaults to the ingress host.
 urls.uiHost, urls.appsHost, auth.oidc.issuer and auth.oidc.clientID are
 rendered as templates. */ -}}
 {{- $cfg := deepCopy .Values.config -}}
@@ -26,6 +28,36 @@ rendered as templates. */ -}}
 {{- end -}}
 {{- if and .Values.gateway.oidcClientSecret $oidc (not $oidc.clientSecretFile) -}}
 {{- $_ := set $oidc "clientSecretFile" (printf "%s/client-secret" (include "javo.oidcSecretDir" .)) -}}
+{{- end -}}
+{{- $gaps := default (dict) $cfg.gapReports -}}
+{{- $gh := default (dict) $gaps.github -}}
+{{- if and $gaps.enabled $gh.repository (not $gh.tokenFile) -}}
+{{- if not .Values.controller.gapReportsSecret -}}
+{{- fail "config.gapReports.github.repository needs controller.gapReportsSecret: a Secret with key github-token (a token that may create issues in that repository)" -}}
+{{- end -}}
+{{- $_ := set $gh "tokenFile" (printf "%s/github-token" (include "javo.gapReportsSecretDir" .)) -}}
+{{- $_ := set $gaps "github" $gh -}}
+{{- $_ := set $cfg "gapReports" $gaps -}}
+{{- end -}}
+{{- $slack := default (dict) $gaps.slack -}}
+{{- if and $gaps.enabled $slack.channel (not $slack.botTokenFile) -}}
+{{- if not .Values.controller.gapReportsSecret -}}
+{{- fail "config.gapReports.slack.channel needs controller.gapReportsSecret: a Secret with key slack-bot-token (the Slack app's xoxb- bot token, which may post in that channel)" -}}
+{{- end -}}
+{{- $_ := set $slack "botTokenFile" (printf "%s/slack-bot-token" (include "javo.gapReportsSecretDir" .)) -}}
+{{- $_ := set $gaps "slack" $slack -}}
+{{- $_ := set $cfg "gapReports" $gaps -}}
+{{- end -}}
+{{- $slack := default (dict) $cfg.slack -}}
+{{- if $slack.enabled -}}
+{{- with .Values.gateway.slackSecret -}}
+{{- if not $slack.signingSecretFile }}{{ $_ := set $slack "signingSecretFile" (printf "%s/signing-secret" (include "javo.slackSecretDir" $)) }}{{ end -}}
+{{- if not $slack.botTokenFile }}{{ $_ := set $slack "botTokenFile" (printf "%s/bot-token" (include "javo.slackSecretDir" $)) }}{{ end -}}
+{{- end -}}
+{{- if not (and $slack.signingSecretFile $slack.botTokenFile) -}}
+{{- fail "config.slack.enabled needs gateway.slackSecret: a Secret with keys signing-secret (the Slack app's signing secret) and bot-token (its xoxb- bot token)" -}}
+{{- end -}}
+{{- $_ := set $cfg "slack" $slack -}}
 {{- end -}}
 {{- $urls := include "javo.urls" . | fromJson -}}
 {{- if and $oidc (not $urls.uiHost) -}}

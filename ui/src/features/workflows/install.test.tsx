@@ -65,6 +65,14 @@ describe('Installing a shared workflow', () => {
     expect(within(who).getByText(/asks people on this platform questions in your name/)).toBeTruthy()
   })
 
+  it('says whether its runs use your model, before you install', async () => {
+    const uses = { ...mailerV2, files: textFiles, workflow: { ...mailerV2.workflow, model: true } }
+    base({ 'GET /api/workflows/w-1/versions/2': { body: uses } })
+    renderApp('/workflows/shared/w-1')
+    const part = await screen.findByRole('region', { name: 'Model' })
+    expect(within(part).getByText(/use your AI model/)).toBeTruthy()
+  })
+
   it('shows the connector calls it needs and offers to connect a missing account', async () => {
     base({ 'POST /api/connectors/c-gmail/connect': { body: { authorizeUrl: 'https://accounts.example.com/authorize' } } })
     const assign = vi.fn()

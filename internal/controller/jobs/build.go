@@ -11,9 +11,11 @@ import (
 	"path"
 	"path/filepath"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/nebari-dev/javo/internal/agenthelper"
+	"github.com/nebari-dev/javo/internal/ai/agentproxy"
 	"github.com/nebari-dev/javo/internal/controller/secretenv"
 	"github.com/nebari-dev/javo/internal/controller/workspace"
 	"github.com/nebari-dev/javo/internal/jobs/runner"
@@ -77,6 +79,10 @@ type Inputs struct {
 	// Connectors is the connectors token of a job with a call list, which
 	// only the run's agent helper holds; the zero value gives no helper.
 	Connectors API
+	// Model is the model a run of an installed workflow that uses one
+	// (JobInstalled.Model) gets through its helper; the zero value gives
+	// none.
+	Model RunModel
 	// Environment is the files of the picked environment each run installs
 	// with PixiImage (internal/pixienv); nil runs the template's own
 	// environment, if it has one.
@@ -333,10 +339,45 @@ func addHelper(s *workload.Spec, in Inputs, runID string) {
 		workload.Env{Name: workload.EnvToken, From: &workload.SecretRef{Bundle: c.Secret, Key: APITokenKey}},
 		workload.Env{Name: agenthelper.PodNameEnv, Attempt: true},
 	)
+	m := in.Model
+	if m.Mode == model.AgentModePlatform {
+		// The gateway's model endpoint, with the run token as the key:
+		// the gateway admits it only for a copy whose owner accepted that
+		// it uses a model, and calls the model as that owner.
+		base := c.Internal
+		if base == "" {
+			base = c.URL
+		}
+		env = append(env,
+			workload.Env{Name: workspace.AgentBaseURLEnv, Value: strings.TrimRight(base, "/") + agentproxy.Route},
+			workload.Env{Name: workspace.AgentKeyEnv, From: &workload.SecretRef{Bundle: c.Secret, Key: APITokenKey}},
+		)
+	}
 	unit, vol, _ := workspace.HelperUnit(in.RunnerImage, env, "--run", runID)
 	s.Volumes = append(s.Volumes, vol)
 	s.Steps = append(s.Steps, unit)
 	s.Main.SetEnv(workload.Env{Name: workspace.HelperMCPEnv, Value: workspace.HelperMCPURL})
+	if m.Mode != "" {
+		s.Main.SetEnv(workload.Env{Name: workspace.AgentModeEnv, Value: m.Mode})
+	}
+	if m.Mode == model.AgentModePlatform {
+		s.Main.SetEnv(workload.Env{Name: workspace.AgentModelEnv, Value: m.Model})
+		s.Main.SetEnv(workload.Env{Name: workspace.AgentBaseURLEnv, Value: workspace.HelperModelURL})
+		if len(m.More) > 0 {
+			if list, err := json.Marshal(m.More); err == nil {
+				s.Main.SetEnv(workload.Env{Name: workspace.AgentModelsEnv, Value: string(list)})
+			}
+		}
+	}
+}
+
+// RunModel is the model a run gets (Inputs.Model): Mode is
+// model.AgentModePlatform with Model (and More, the others it may pick)
+// through the gateway's endpoint, model.AgentModeLogin when the owner has
+// no model to give (the run says so to its agent), or "" for none at all.
+type RunModel struct {
+	Mode, Model string
+	More        []string
 }
 
 // madeRun is what holds the runs of in's job to the limits of the coding

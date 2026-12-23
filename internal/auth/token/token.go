@@ -70,6 +70,11 @@ const PlansRoute = "/api/plans"
 // route itself and every path under it, and nothing else under /api/.
 const RunRoute = "/api/run"
 
+// ModelRoute is the gateway's model endpoint (agentproxy.Route), which a
+// run token may also call: the gateway admits it there only for a run of
+// an installed workflow whose owner accepted that it uses a model.
+const ModelRoute = "/api/ai/openai/v1"
+
 // ScopeFor is the scope of the token an app with API access (model.APIAccess*)
 // gets; "" for None or an unknown value.
 func ScopeFor(access string) Scope {
@@ -99,7 +104,8 @@ func (s Scope) Personal() bool {
 func (s Scope) Allows(method, p string) bool {
 	if s == ScopeConnectors {
 		c := path.Clean("/" + p)
-		return c == p && (c == RunRoute || strings.HasPrefix(c, RunRoute+"/"))
+		under := func(route string) bool { return c == route || strings.HasPrefix(c, route+"/") }
+		return c == p && (under(RunRoute) || under(ModelRoute))
 	}
 	if method == http.MethodGet || method == http.MethodHead {
 		return s.Valid()

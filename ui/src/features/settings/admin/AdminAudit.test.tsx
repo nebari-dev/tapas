@@ -673,7 +673,7 @@ describe('Admin audit notices', () => {
     expect(within(rowOf('session.create')).getByText('keycloak')).toBeTruthy()
   })
 
-  it("has no App column and no notice for Tapas's own events with no notice", async () => {
+  it("has no App column and no notice for this platform's own events with no notice", async () => {
     api()
     renderApp('/admin/audit')
     await ready()
@@ -682,19 +682,19 @@ describe('Admin audit notices', () => {
     expect(screen.queryByText(/Tapas's own events/i)).toBeNull()
   })
 
-  it('says how many of Tapas events wait to be sent, and since when', async () => {
+  it("says how many of this platform's events wait to be sent, and since when", async () => {
     auditor('admitted', { [EVENTS]: platform([keycloak], undefined, { pending: 3, oldestPending: '2026-12-10T08:00:00Z' }) })
     renderApp('/admin/audit')
     await ready()
-    const note = screen.getByText(/3 of Tapas's events are not in the audit log yet/)
+    const note = screen.getByText(/3 of this platform's events are not in the audit log yet/)
     expect(note.closest('[role=status]')?.textContent).toContain(shown('2026-12-10T08:00:00Z'))
   })
 
-  it('says how many of Tapas events the audit log did not take, and who can retry them', async () => {
+  it("says how many of this platform's events the audit log did not take, and who can retry them", async () => {
     auditor('admitted', { [EVENTS]: platform([keycloak], undefined, { setAside: 2 }) })
     renderApp('/admin/audit')
     await ready()
-    const note = screen.getByText(/did not take 2 of Tapas's events/)
+    const note = screen.getByText(/did not take 2 of this platform's events/)
     expect(note.closest('.banner')?.textContent).toMatch(/person who runs this platform/)
     // An auditor cannot run the operator's command.
     expect(note.closest('.banner')?.textContent).not.toMatch(/javo/)
@@ -704,9 +704,9 @@ describe('Admin audit notices', () => {
     auditor('admitted', { [EVENTS]: platform([keycloak], undefined, { pending: 3, setAside: 2 }) })
     renderApp('/admin/audit')
     await ready()
-    const waiting = screen.getByText(/3 of Tapas's events are not in the audit log yet/).closest('.banner')
+    const waiting = screen.getByText(/3 of this platform's events are not in the audit log yet/).closest('.banner')
     expect(waiting).toBeTruthy()
-    expect(screen.getByText(/did not take 2 of Tapas's events/).closest('.banner')).toBe(waiting)
+    expect(screen.getByText(/did not take 2 of this platform's events/).closest('.banner')).toBe(waiting)
     expect(document.querySelectorAll('.aud-notices .banner')).toHaveLength(1)
   })
 
@@ -723,11 +723,11 @@ describe('Admin audit notices', () => {
     ['sign_in_again', /sign in again/i],
     ['route_timeout', /did not answer in time/],
     ['route_unavailable', /cannot be read right now/],
-  ])("says an admin sees Tapas's own events, and why, for %s", async (notice, why) => {
+  ])("says an admin sees this platform's own events, and why, for %s", async (notice, why) => {
     api({ [EVENTS]: page([session], undefined, { notice }) })
     renderApp('/admin/audit')
     await ready()
-    const box = screen.getByText(/Only Tapas's own events/).closest('.banner') as HTMLElement
+    const box = screen.getByText(/Only this platform's own events/).closest('.banner') as HTMLElement
     expect(within(box).getByText(why)).toBeTruthy()
   })
 
@@ -741,7 +741,7 @@ describe('Admin audit notices', () => {
   })
 
   it.each([
-    [403, 'Tapas needs you to sign in again before it can read the audit log for you.'],
+    [403, 'You need to sign in again before the audit log can be read for you.'],
     [403, 'You do not have access to these audit events.'],
     [504, 'The audit log did not answer in time. Try again, or choose a shorter time range.'],
     [502, 'The audit log cannot be read right now. Try again in a few minutes.'],
@@ -911,7 +911,7 @@ describe('Admin audit filters', () => {
     expect(bar.queryByLabelText('From')).toBeNull()
     expect(bar.queryByRole('button', { name: 'Clear all' })).toBeNull()
     await userEvent.click(bar.getByRole('button', { name: 'Add filter' }))
-    // No App: the list holds only Tapas's events.
+    // No App: the list holds only this platform's events.
     expect((await screen.findAllByRole('menuitem')).map((i) => i.textContent)).toEqual(['Object kind', 'Object ID'])
   })
 

@@ -162,6 +162,7 @@ func (o *controllerOptions) appReconciler(common *commonFlags, platform config.P
 		NebiURL:   wiring.NebiURL(platform),
 		Frames:    wiring.FramesOn(platform),
 		MCP:       platform.MCP.Enabled,
+		AppTools:  platform.AI.Agent.AppTools,
 		Agent:     aisettings.AgentModelsOf(db, platform.AI),
 		Access:    wiring.JobAccess(db.People(store.IDRange{}), platform.Roles),
 		// Checked again at each pod build, so a tightened list stops
@@ -180,8 +181,10 @@ func (o *controllerOptions) jobReconciler(common *commonFlags, platform config.P
 		UIDMode: platform.Identity.UIDMode, Storage: wiring.StorageResolver(db, platform),
 		Sizes:  appSizes,
 		Tokens: &token.DBStore{Tokens: db.Tokens()}, APIURL: publicURL(platform.URLs, common.publicHost),
-		MaxTimeout: platform.Limits.JobMaxTimeout.Duration,
-		LockAgents: wiring.LockAgents(platform),
+		MaxTimeout:   platform.Limits.JobMaxTimeout.Duration,
+		Agent:        aisettings.AgentModelsOf(db, platform.AI),
+		PersonModels: wiring.AgentPodModels(platform.AI, db, aisettings.AgentModelOf(db, platform.AI)),
+		LockAgents:   wiring.LockAgents(platform),
 	}
 }
 

@@ -30,7 +30,7 @@ Connectors need the gateway's sessions key to survive restarts (`--sessions-key-
 
 1. Click **Set up**. The form is filled in from the catalogue; for an MCP server of your own, use **Add a custom MCP server**.
 2. At the vendor, create an OAuth app and give it the **redirect address** the form shows. Each connector has its own address, `https://<tapas host>/settings/connections/callback/<short name>`; the vendor must have it exactly.
-3. Paste the OAuth client id and secret. The secret is never shown again; leave the field empty to keep it, unless you change the client id, the address or the OAuth endpoints, or save it turned on after its sign-in server changed: then the form marks it required and you paste it again (a client Tapas registered itself is registered again instead). Emptying the client id removes the stored secret. When you save a client id and secret, Tapas first asks the vendor's token endpoint whether they belong together. If the vendor rejects them (`invalid_client`), the save is refused and nothing changes: copy both again from the same OAuth client at the vendor. If the vendor cannot be asked (a server whose sign-in endpoints are found at the first sign-in, no answer, or another answer), the connector is saved and the page says the check could not be done. Some servers (such as Notion's, Greenhouse's and Apollo.io's) register a client themselves: leave both empty. Greenhouse still needs a Greenhouse Site Admin to allow the redirect address first; the form says how.
+3. Paste the OAuth client id and secret. The secret is never shown again; leave the field empty to keep it, unless you change the client id, the address or the OAuth endpoints, or save it turned on after its sign-in server changed: then the form marks it required and you paste it again (a client Tapas registered itself is registered again instead). Emptying the client id removes the stored secret. When you save a client id and secret, Tapas first asks the vendor's token endpoint whether they belong together. If the vendor rejects them (`invalid_client`), the save is refused and nothing changes: copy both again from the same OAuth client at the vendor. If the vendor cannot be asked (a server whose sign-in endpoints are found at the first sign-in, no answer, or another answer), the connector is saved and the page says the check could not be done. Some servers (such as Notion's, Greenhouse's and Apollo.io's) register a client themselves: leave both empty. Such a client is registered once, at the first sign-in, under the short form of `branding.name` (the part before ` | `), which the vendor shows on its consent screen; changing `branding.name` later keeps the client and every connection made with it, and only a client registered after the change carries the new name. Greenhouse still needs a Greenhouse Site Admin to allow the redirect address first; the form says how.
 4. Choose the **allowed groups**. `*` means every member; an empty list means nobody. Being a platform admin does not let you use a connector.
 5. Mark each tool **read**, **write** or **off**. Reads run once the [connector policy](/admin/connector-policy/) allows them (its rules can also deny a read or hold it for approval); writes become a request the person approves in the browser; off tools are not offered. A tool you have not marked, such as one the server added since you saved, is a read for an agent when the server says it only reads, and a write otherwise. A job only uses the modes you set. The approval card says "Can't be undone" only for a tool that does not say it only reads. **Refresh tools** reads the server's current list, signed in with your own account, so connect yours first.
 
@@ -55,6 +55,37 @@ connectors:
 A listed host may use plain `http`, and Tapas finds its sign-in service the same way as for a public one: from the server's OAuth metadata, which may name an authorization server on another listed host. Tapas sends such a server the person's token with each call; the server keeps nothing.
 
 Not yet done: a NetworkPolicy so that in-cluster connectors accept traffic only from the gateway (it needs NetworkPolicy enforced on the cluster).
+
+## Slack direct messages
+
+Optional, off by default. A person sends a direct message to your Slack app and their agent answers in the message's thread. It runs as them, in their own chat: their groups from their last sign-in (never an admin's roles), their connectors, the connector policy and the approval queue, exactly as in the browser. A change the agent proposes waits for them in the browser; the thread links to it, and nothing in Slack approves it. Only direct messages to the app are answered, never mentions in a channel, where a reply would show one person's data to everyone in it.
+
+Who sent a message is only ever the person whose Slack connection was made with that Slack account: the workspace and user ids Slack's token endpoint gave Tapas when they connected, never an email, a name or the message itself. Anyone else gets a link to **Connected accounts** and nothing more. Only a Slack connector whose people sign in at Slack's own token endpoint (`https://slack.com/...`, as the catalogue's does) counts. Disconnecting ends it. One message per person is answered at a time. A person who connected Slack before this was turned on connects again once.
+
+1. Add the Slack connector (above) and have people connect.
+2. In the same Slack app (api.slack.com, your app):
+   - **OAuth & Permissions**: add the **bot token scopes** `im:history` and `chat:write`, then **Install to Workspace** again. Copy the **Bot User OAuth Token** (`xoxb-`).
+   - **Basic Information**: copy the **Signing Secret**.
+   - **App Home**: turn on the **Messages tab** and tick **Allow users to send Slash commands and messages from the messages tab**.
+   - **Event Subscriptions**: turn it on, set the **Request URL** to `https://<tapas host>/slack/events` (Slack checks it once Tapas runs with Slack on), and under **Subscribe to bot events** add `message.im`.
+3. Store both secrets in a Secret in the release namespace and turn it on:
+
+```sh
+kubectl -n <namespace> create secret generic tapas-slack \
+  --from-file=signing-secret=./signing-secret --from-file=bot-token=./bot-token
+```
+
+```yaml
+gateway:
+  slackSecret: tapas-slack
+config:
+  slack:
+    enabled: true
+    teamID: T0123ABCD # your workspace's id
+    connector: slack  # the Slack connector's short name
+```
+
+Every request to `/slack/events` must carry Slack's signature made with the signing secret within the last five minutes, or it is refused before it is read. Each event is taken once, also when Slack retries it. Off, the address answers 404.
 
 ## What is recorded
 

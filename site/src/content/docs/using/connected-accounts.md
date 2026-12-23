@@ -21,3 +21,7 @@ Click **Check** on a connected row to have Tapas try your connection with the se
 When an agent's call fails for one of these reasons, the agent is told the same thing, so a chat says why instead of showing a generic error.
 
 **Disconnect** asks the service to forget the sign-in and deletes it in Tapas.
+
+## Ask from Slack
+
+When your admin turned it on, connect Slack here, then send a direct message to your organization's Slack app. Your agent answers in the message's thread, as you, in your own chat (the reply links to it). A change it proposes waits for your approval here, never in Slack. Messages in a channel are not answered. Disconnecting Slack stops it.

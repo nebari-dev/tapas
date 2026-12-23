@@ -404,7 +404,7 @@ describe('Run log on the job page', () => {
     const going = { ...weeklyDetail.lastRun, id: 'run-4', outcome: 'Running', title: undefined, finishTime: undefined }
     const ended = { ...going, outcome: 'Succeeded', finishTime: '2026-11-02T05:01:00Z' }
     const step = (id: string, stage: string, text: string, at: string, until?: string) => ({ id, kind: 'stage', stage, text, at, ...(until ? { until } : {}) })
-    const steps = [step('asked', 'queued', 'Its schedule came due', '2026-11-02T05:00:00Z', '2026-11-02T05:00:02Z'), step('started', 'starting', 'Tapas started the run', '2026-11-02T05:00:02Z')]
+    const steps = [step('asked', 'queued', 'Its schedule came due', '2026-11-02T05:00:00Z', '2026-11-02T05:00:02Z'), step('started', 'starting', 'The run started', '2026-11-02T05:00:02Z')]
     const api = base({
       'GET /api/jobs/weekly-report': [{ body: { ...weeklyDetail, runs: [going, ...weeklyDetail.runs] } }, { body: { ...weeklyDetail, runs: [ended, ...weeklyDetail.runs] } }],
       'GET /api/jobs/weekly-report/runs/run-4/log': { body: 'all done\n' },

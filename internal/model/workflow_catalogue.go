@@ -2,6 +2,7 @@ package model
 
 import (
 	"regexp"
+	"strings"
 	"time"
 )
 
@@ -15,9 +16,32 @@ type Workflow struct {
 	Name        string
 	Description string
 	Latest      int64
-	CreatedAt   time.Time
-	UpdatedAt   time.Time
+	// Source is where an imported workflow comes from; zero for one
+	// published from its publisher's home. Every version comes from it.
+	Source    WorkflowSource
+	CreatedAt time.Time
+	UpdatedAt time.Time
 }
+
+// The kinds of WorkflowSource.
+const (
+	// WorkflowSourceGit is a folder of a Git repository: URL the https
+	// address, Path the folder; a version's revision is the commit.
+	WorkflowSourceGit = "git"
+	// WorkflowSourceOCI is a nebi bundle in an OCI registry: URL is
+	// registry/repository, Path empty; a version's revision is the
+	// manifest digest.
+	WorkflowSourceOCI = "oci"
+)
+
+// WorkflowSource is where an imported workflow comes from.
+type WorkflowSource struct {
+	Kind string
+	URL  string
+	Path string
+}
+
+var gitCommit = regexp.MustCompile(`^[0-9a-f]{40}$`)
 
 // WorkflowVersion is one published version of a workflow, never changed
 // once stored. Repository and Digest pin the bundle in the registry:
@@ -26,13 +50,16 @@ type Workflow struct {
 // digest), so the same files have the same tag. Changes is the publisher's
 // note on what changed.
 type WorkflowVersion struct {
-	WorkflowID  string
-	Version     int64
-	Repository  string
-	Digest      string
-	Tag         string
-	Changes     string
-	PublishedAt time.Time
+	WorkflowID string
+	Version    int64
+	Repository string
+	Digest     string
+	Tag        string
+	Changes    string
+	// SourceRevision is the commit or digest an imported version was
+	// taken at; empty for one published from a home.
+	SourceRevision string
+	PublishedAt    time.Time
 }
 
 // Ref is the version's pull reference, repository@digest.
@@ -67,6 +94,43 @@ func (w *Workflow) Validate() error {
 	}
 	v.maxLen("description", w.Description, 1024)
 	v.visible("description", w.Description)
+	s := w.Source
+	switch s.Kind {
+	case "":
+		if s.URL != "" || s.Path != "" {
+			v.add("source", "a workflow published from a home has no source")
+		}
+	case WorkflowSourceGit:
+		if !strings.HasPrefix(s.URL, "https://") {
+			v.add("source.url", "a Git source is an https address")
+		}
+	case WorkflowSourceOCI:
+		if !ociRepository.MatchString(s.URL) || s.Path != "" {
+			v.add("source.url", "an OCI source is registry/repository")
+		}
+	default:
+		v.add("source.kind", "source kind is git or oci")
+	}
+	v.maxLen("source.url", s.URL, 2048)
+	v.maxLen("source.path", s.Path, 1024)
+	v.visible("source.url", s.URL)
+	v.visible("source.path", s.Path)
+	return v.err()
+}
+
+// ValidateRevision checks the revision a version from source s is taken
+// at: none for a workflow published from a home, a full commit SHA for
+// Git, a sha256 manifest digest for OCI.
+func (s WorkflowSource) ValidateRevision(revision string) error {
+	var v validator
+	switch {
+	case s.Kind == WorkflowSourceGit && !gitCommit.MatchString(revision):
+		v.add("sourceRevision", "a version imported from Git is pinned to a full commit SHA")
+	case s.Kind == WorkflowSourceOCI && !sha256Digest.MatchString(revision):
+		v.add("sourceRevision", "a version imported from a registry is pinned to a sha256 digest")
+	case s.Kind == "" && revision != "":
+		v.add("sourceRevision", "a version published from a home has no source revision")
+	}
 	return v.err()
 }
 

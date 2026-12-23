@@ -148,6 +148,12 @@ type Authenticator struct {
 	// is read on every request with a job's token, like Agents. nil admits no
 	// job: wiring sets it only in person mode (ai.identity person).
 	JobModels func(ctx context.Context, job string) (agent string, ok bool, err error)
+	// RunModels says whether the run token (token.ScopeConnectors) of the
+	// job with row id job may call a model as its owner: an installed
+	// workflow whose owner accepted that it uses one (JobInstalled.Model).
+	// It is asked instead of JobModels for a run token, in either mode;
+	// nil admits none.
+	RunModels func(ctx context.Context, job string) (bool, error)
 	// OfflineTokens keeps the offline tokens providers collect at sign-in
 	// for agent tokens; nil: none are collected.
 	OfflineTokens OfflineKeeper
@@ -272,7 +278,18 @@ func (a *Authenticator) RequireUser(next http.Handler) http.Handler {
 				}
 				ctx = context.WithValue(ctx, agentKey{}, capsOf(caps, tok))
 			}
-			if tok.Job != "" && a.JobModels != nil {
+			if isRunToken(tok) && a.RunModels != nil {
+				ok, err := a.RunModels(ctx, tok.Job)
+				if err != nil {
+					slog.Error("run model check", "err", err)
+					problem.Write(w, http.StatusInternalServerError, reasons.Msg(reasons.MsgServerError))
+					return
+				}
+				if ok {
+					ctx = context.WithValue(ctx, jobModelKey{}, "")
+					ctx = context.WithValue(ctx, runModelKey{}, true)
+				}
+			} else if tok.Job != "" && !isRunToken(tok) && a.JobModels != nil {
 				agent, ok, err := a.JobModels(ctx, tok.Job)
 				if err != nil {
 					slog.Error("job model check", "err", err)
@@ -507,9 +524,11 @@ var sessionOnlyRoutes = []struct {
 	{IsConnectorChange, reasons.MsgConnectorChangeSessionOnly},
 	{anyMethod(IsMemoryDelete), reasons.MsgMemoryDeleteSessionOnly},
 	{IsJobConnectorsChange, reasons.MsgJobConnectorsSessionOnly},
+	{anyMethod(IsApprovalDecision), reasons.MsgApprovalSessionOnly},
 	{IsWorkflowChange, reasons.MsgWorkflowSessionOnly},
 	{anyMethod(IsAILimitsAdmin), reasons.MsgAILimitsSessionOnly},
 	{anyMethod(IsCalendarRead), reasons.MsgCalendarSessionOnly},
+	{IsGapReportSend, reasons.MsgGapReportSessionOnly},
 	{anyMethod(IsFramesRead), reasons.MsgFramesPageSessionOnly},
 	{anyMethod(IsQuestionsRoute), reasons.MsgQuestionsSessionOnly},
 	{anyMethod(IsJobStateRead), reasons.MsgJobStateSessionOnly},
@@ -628,6 +647,22 @@ func ViaAgentModelToken(ctx context.Context) bool {
 func ViaModelJobToken(ctx context.Context) bool {
 	_, ok := ctx.Value(jobModelKey{}).(string)
 	return ok && viaAppToken(ctx)
+}
+
+type runModelKey struct{}
+
+// isRunToken is whether tok is a job's run token (token.ScopeConnectors),
+// which RunModels admits to a model and JobModels never does.
+func isRunToken(tok token.Token) bool {
+	return tok.Job != "" && tok.Scope == token.ScopeConnectors
+}
+
+// ViaRunModelToken reports whether the request came with the run token of
+// an installed workflow whose owner accepted that it uses a model, as
+// Authenticator.RunModels said on this request.
+func ViaRunModelToken(ctx context.Context) bool {
+	ok, _ := ctx.Value(runModelKey{}).(bool)
+	return ok
 }
 
 // Writes reports whether the request is not a read (GET or HEAD).
@@ -997,6 +1032,23 @@ func IsPlanDecision(p string) bool {
 	return ok && (verb == "approve" || verb == "reject")
 }
 
+// ApprovalRequestsRoute is where apps ask people for business approvals.
+const ApprovalRequestsRoute = "/api/approval-requests"
+
+// IsApprovalDecision is true for the route that decides an app's approval
+// request, /api/approval-requests/<id>/decide, which only a signed-in
+// person in the browser may use: no token, so neither the app nor anything
+// holding the person's token, can decide for them. The path is cleaned
+// first, as IsPlanDecision does; OpenAPI path templates ({id}) match too.
+func IsApprovalDecision(p string) bool {
+	rest, ok := strings.CutPrefix(path.Clean("/"+p), ApprovalRequestsRoute+"/")
+	if !ok {
+		return false
+	}
+	id, verb, ok := strings.Cut(rest, "/")
+	return ok && id != "" && verb == "decide"
+}
+
 // IsTrustChange is true for the route that lets a coding agent act without
 // asking (or makes it ask again), which only a signed-in person in the
 // browser may use: no token, so no agent, can give itself or another agent
@@ -1017,6 +1069,14 @@ func IsFoldersChange(p string) bool { return isAppRoute(p, "folders") }
 func IsMemoryDelete(p string) bool {
 	id, ok := strings.CutPrefix(path.Clean("/"+p), "/api/memories/")
 	return ok && id != "" && !strings.Contains(id, "/")
+}
+
+// IsGapReportSend is true for a POST to /api/gaps and a PUT to
+// /api/gaps/files, after path.Clean: only the person, signed in in the
+// browser, sends a report or a picture for one (Report a gap).
+func IsGapReportSend(method, p string) bool {
+	p = path.Clean("/" + p)
+	return (method == http.MethodPost && p == "/api/gaps") || (method == http.MethodPut && p == "/api/gaps/files")
 }
 
 // IsCalendarRead is true for /api/calendar/events, which only a signed-in

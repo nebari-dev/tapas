@@ -1,5 +1,5 @@
-// Activity: what waits on the person at the top (approvals to decide, apps
-// and workflows that failed), then what happened in the last 30 days, newest
+// Activity: what waits on the person at the top (approvals to decide, requests
+// from apps, apps and workflows that failed), then what happened in the last 30 days, newest
 // first and by day: workflow runs, apps shared with them and the approvals
 // they decided. The feed is built as Home's New updates is (home/news.ts).
 // A kind filter (kept in the address) and a search sit under the title, as
@@ -24,7 +24,9 @@ import { ApprovalCard } from '../approvals/ApprovalCard'
 import { askedLine, describe } from '../approvals/copy'
 import { useToast } from '../approvals/parts'
 import { useDecidedPlans } from '../approvals/queries'
-import { useInbox } from '../approvals/useInbox'
+import { RequestCard } from '../approvals/RequestCard'
+import { Together } from '../approvals/Together'
+import { useInbox, useRequestInbox } from '../approvals/useInbox'
 import { ACTIVITY_MS, decidedUpdates, historyRunUpdates, newest, sharedUpdates, type Update } from '../home/news'
 import { KIND_LABEL, UpdateBody, UpdateMarks, UpdateTitle } from '../home/UpdateParts'
 import { useJobs } from '../jobs/queries'
@@ -83,9 +85,10 @@ function Questions({ items }: { items: PersonQuestion[] }) {
   )
 }
 
-/** What waits on the person: approvals to decide, questions to answer, then what failed. Says so when nothing does. */
-function Waiting({ inbox, questions, attention, toast }: { inbox: Inbox; questions: PersonQuestion[]; attention: AttentionEntry[]; toast: (t: string) => void }) {
+/** What waits on the person: approvals to decide, requests from apps, questions to answer, then what failed. Says so when nothing does. */
+function Waiting({ inbox, fromApps, questions, attention, toast }: { inbox: Inbox; fromApps: RequestInbox; questions: PersonQuestion[]; attention: AttentionEntry[]; toast: (t: string) => void }) {
   const { q, plans, onDecided } = inbox
+  const { requests } = fromApps
   return (
     <section className="section quiet act-sec" aria-labelledby="waiting-h">
       <div className="section-head">
@@ -95,11 +98,15 @@ function Waiting({ inbox, questions, attention, toast }: { inbox: Inbox; questio
       </div>
       <div className="rq-stack">
         {q.isError && <Card className="empty">{problemText(q.error)}</Card>}
-        {q.isSuccess && plans.length === 0 && questions.length === 0 && attention.length === 0 && (
+        {fromApps.q.isError && <Card className="empty">{problemText(fromApps.q.error)}</Card>}
+        {q.isSuccess && !fromApps.q.isPending && plans.length === 0 && requests.length === 0 && questions.length === 0 && attention.length === 0 && (
           <p className="muted">Nothing waits on you. Agents ask here before they change your apps or use your secrets, and workflows ask here when they need your answer.</p>
         )}
         {plans.map((p) => (
           <ApprovalCard key={p.id} plan={p} onDecided={onDecided} toast={toast} />
+        ))}
+        {requests.map((r) => (
+          <RequestCard key={r.id} request={r} onDecided={fromApps.onDecided} />
         ))}
         <Questions items={questions} />
         <Failed items={attention} />
@@ -213,6 +220,7 @@ function Feed({ shown, show, now, feed }: { shown: Update[] | undefined; show: S
 }
 
 type Inbox = ReturnType<typeof useInbox>
+type RequestInbox = ReturnType<typeof useRequestInbox>
 
 /** The page's line under its title: what waits on the person, or that nothing does. */
 function headline(waiting: number, questions: number, plans: number): string {
@@ -238,7 +246,10 @@ function usePageTime(): Date {
 
 export function Activity() {
   const inbox = useInbox()
-  const { plans, waiting, onDecided } = inbox
+  const fromApps = useRequestInbox()
+  const { plans, onDecided } = inbox
+  const waiting = inbox.waiting + fromApps.waiting
+  const asks = plans.length + fromApps.requests.length
   const attention = useAttention()
   const questions = useQuestions().data ?? []
   const toast = useToast()
@@ -263,10 +274,11 @@ export function Activity() {
   const matches = (...texts: (string | undefined)[]) => texts.some((t) => t?.toLowerCase().includes(asked.toLowerCase()))
   // What waits on the person stays first whatever the filter: the filter narrows the feed only.
   const planHits = plans.filter((p) => matches(describe(p).questionText, p.planned.summary, p.planned.targetName, askedLine(p)))
+  const requestHits = fromApps.requests.filter((r) => matches(r.title, r.details, r.app.displayName, r.app.name, r.requestedBy?.displayName))
   const failedHits = attention.filter((a) => matches(a.name, a.note))
   const questionHits = questions.filter((x) => matches(x.question, x.workflow, x.owner, x.context))
   const feedHits = (shown ?? []).filter((u) => matches(u.title, u.body, u.person, KIND_LABEL[u.kind]))
-  const waitingHits = planHits.length + questionHits.length + failedHits.length
+  const waitingHits = planHits.length + requestHits.length + questionHits.length + failedHits.length
   const hits = waitingHits + feedHits.length
   const read = readSet(feedHits)
 
@@ -275,8 +287,9 @@ export function Activity() {
       <div className="page-top">
         <div>
           <h1>Activity</h1>
-          <p>{headline(waiting, questions.length, plans.length)}</p>
+          <p>{headline(waiting, questions.length, asks)}</p>
         </div>
+        <Together plans={plans} onDecided={onDecided} />
       </div>
       <div className="page-bar">
         {/* Kept on the page while there is no search, so a screen reader hears the count when it comes. */}
@@ -290,7 +303,7 @@ export function Activity() {
       </div>
       {!asked ? (
         <>
-          <Waiting inbox={inbox} questions={questions} attention={attention} toast={toast.show} />
+          <Waiting inbox={inbox} fromApps={fromApps} questions={questions} attention={attention} toast={toast.show} />
           <Feed shown={shown} show={show} now={now} feed={feed} />
         </>
       ) : hits === 0 && shown ? (
@@ -314,6 +327,9 @@ export function Activity() {
               <div className="rq-stack">
                 {planHits.map((p) => (
                   <ApprovalCard key={p.id} plan={p} onDecided={onDecided} toast={toast.show} />
+                ))}
+                {requestHits.map((r) => (
+                  <RequestCard key={r.id} request={r} onDecided={fromApps.onDecided} />
                 ))}
                 <Questions items={questionHits} />
                 <Failed items={failedHits} fold={false} />

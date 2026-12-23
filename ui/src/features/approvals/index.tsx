@@ -5,6 +5,7 @@ import { Activity } from '../activity/Activity'
 import { useQuestionCount } from '../questions/queries'
 import { ApprovalPage } from './ApprovalPage'
 import { usePendingCount } from './queries'
+import { RequestPage } from './RequestPage'
 
 /** How many things wait on the person: plans to decide and questions to answer. */
 function useWaitingCount(): number {
@@ -17,6 +18,7 @@ export const approvalsFeature: FeatureModule = {
   routes: [
     { path: 'activity', element: <Activity /> },
     { path: 'approvals', element: <Navigate to="/activity" replace /> },
+    { path: 'approvals/requests/:id', element: <RequestPage /> },
     { path: 'approvals/:id', element: <ApprovalPage /> },
   ],
   nav: { to: '/activity', label: 'Activity', icon: ActivityIcon, useCount: useWaitingCount },

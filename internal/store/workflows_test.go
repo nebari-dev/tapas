@@ -256,3 +256,97 @@ func TestWorkflowWithdrawForRemovesOnlyThePublishersWorkflows(t *testing.T) {
 		t.Fatalf("second WithdrawFor = %d, %v, want 0, nil", n, err)
 	}
 }
+
+func imported() model.Workflow {
+	w := weeklyReport()
+	w.Source = model.WorkflowSource{Kind: model.WorkflowSourceGit, URL: "https://code.example.com/example/flows", Path: "workflows/weekly-report"}
+	return w
+}
+
+func atCommit(tag, d, commit string) model.WorkflowVersion {
+	v := pushed(tag, d)
+	v.SourceRevision = strings.Repeat(commit, 40)
+	return v
+}
+
+// An imported workflow keeps where it came from, and each version the
+// commit it was imported at; importing the same folder at a new commit is
+// its next version, audited as workflow.import.
+func TestWorkflowImportKeepsItsSource(t *testing.T) {
+	t.Parallel()
+	s := storetest.New(t)
+	v1, err := s.Workflows().Publish(ctx, alice, imported(), atCommit("1", "a", "1"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	v2, err := s.Workflows().Publish(ctx, alice, imported(), atCommit("2", "b", "2"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	w, err := s.Workflows().Get(ctx, v1.WorkflowID)
+	if err != nil || w.Source != imported().Source || w.Latest != 2 || v2.WorkflowID != w.ID {
+		t.Fatalf("Get = %+v, %v", w, err)
+	}
+	got, err := s.Workflows().Version(ctx, w.ID, 1)
+	if err != nil || got.SourceRevision != strings.Repeat("1", 40) {
+		t.Fatalf("version 1 = %+v, %v", got, err)
+	}
+	events, err := s.Audit().List(ctx, 50)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var details []string
+	for _, e := range events {
+		if e.Action == "workflow.import" {
+			details = append(details, string(e.Detail))
+		}
+	}
+	if len(details) != 2 || !strings.Contains(details[0], strings.Repeat("2", 40)) || !strings.Contains(details[0], "https://code.example.com/example/flows") {
+		t.Fatalf("workflow.import audit details %v", details)
+	}
+}
+
+// The same commit again is unchanged; so are the same files at another
+// commit (the folder did not change there).
+func TestWorkflowImportUnchanged(t *testing.T) {
+	t.Parallel()
+	s := storetest.New(t)
+	if _, err := s.Workflows().Publish(ctx, alice, imported(), atCommit("1", "a", "1")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Workflows().Publish(ctx, alice, imported(), atCommit("2", "b", "1")); !errors.Is(err, store.ErrUnchanged) {
+		t.Errorf("same commit: %v", err)
+	}
+	if _, err := s.Workflows().Publish(ctx, alice, imported(), atCommit("1", "a", "2")); !errors.Is(err, store.ErrUnchanged) {
+		t.Errorf("same files: %v", err)
+	}
+}
+
+// A workflow's versions all come from one place: a folder published from a
+// home, or one source. Another source, or a publish from a home, onto a
+// workflow of the same name is refused.
+func TestWorkflowSourceIsFixed(t *testing.T) {
+	t.Parallel()
+	s := storetest.New(t)
+	if _, err := s.Workflows().Publish(ctx, alice, imported(), atCommit("1", "a", "1")); err != nil {
+		t.Fatal(err)
+	}
+	other := imported()
+	other.Source.Path = "elsewhere"
+	if _, err := s.Workflows().Publish(ctx, alice, other, atCommit("2", "b", "2")); !errors.Is(err, store.ErrOtherSource) {
+		t.Errorf("another folder: %v", err)
+	}
+	if _, err := s.Workflows().Publish(ctx, alice, weeklyReport(), pushed("2", "b")); !errors.Is(err, store.ErrOtherSource) {
+		t.Errorf("from a home: %v", err)
+	}
+	bobs := weeklyReport()
+	bobs.Publisher = "bob"
+	if _, err := s.Workflows().Publish(ctx, model.Actor{Person: "bob"}, bobs, pushed("1", "a")); err != nil {
+		t.Fatal(err)
+	}
+	bobsImport := imported()
+	bobsImport.Publisher = "bob"
+	if _, err := s.Workflows().Publish(ctx, model.Actor{Person: "bob"}, bobsImport, atCommit("2", "b", "2")); !errors.Is(err, store.ErrOtherSource) {
+		t.Errorf("an import onto a published one: %v", err)
+	}
+}

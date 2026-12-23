@@ -1,0 +1,125 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/nebari-dev/tapas/blob/main/docs/schemas/workflow.schema.json",
+  "title": "workflow.yaml",
+  "description": "What a shared workflow runs, how it may be started, what a person fills in and which connector calls it needs. It sits next to SKILL.md (the Agent Skills format), pixi.toml and pixi.lock at the root of a workflow folder. It holds nothing of whoever runs it: their schedule, input values, secrets and connector approvals are the installer's. Optional for an imported folder: without it the task is SKILL.md's metadata.task, else pixi.toml's only task, else the one picked on import, and the workflow runs on demand or on a schedule the installer picks.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["task", "triggers"],
+  "properties": {
+    "task": {
+      "description": "The pixi task a run starts (`pixi run --frozen <task>` in the workflow's folder): a task of pixi.toml's [tasks], in its default environment.",
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_][A-Za-z0-9_.:-]{0,63}$"
+    },
+    "triggers": {
+      "description": "The kinds of trigger the workflow supports, each listed once. Only schedule exists so far.",
+      "type": "array",
+      "minItems": 1,
+      "items": { "$ref": "#/$defs/trigger" }
+    },
+    "inputs": {
+      "description": "The values a person fills in when they install it, given to each run as the job's parameters (environment variables of the same name).",
+      "type": "array",
+      "maxItems": 32,
+      "items": { "$ref": "#/$defs/input" }
+    },
+    "access": {
+      "description": "The connector calls the workflow needs and the job rules that guard them, in the shape of a job-connectors plan. A request only: the installer approves them for their own copy.",
+      "$ref": "#/$defs/access"
+    },
+    "model": {
+      "description": "Whether the workflow's runs use a model (a pi step, or its own calls): an installed copy's runs then get its owner's model through their helper, charged to the owner. The installer sees it before installing.",
+      "type": "boolean"
+    }
+  },
+  "$defs": {
+    "trigger": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind"],
+      "properties": {
+        "kind": {
+          "description": "schedule: the installer may run it on a schedule of their own, or only when they ask.",
+          "enum": ["schedule"]
+        },
+        "cron": {
+          "description": "A suggested schedule, five-field cron. Only a suggestion: the installer picks their own. Given together with timeZone.",
+          "type": "string"
+        },
+        "timeZone": {
+          "description": "The IANA time zone of the suggested cron, such as Europe/London. Given together with cron.",
+          "type": "string"
+        }
+      },
+      "dependentRequired": { "cron": ["timeZone"], "timeZone": ["cron"] }
+    },
+    "input": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "type"],
+      "properties": {
+        "name": {
+          "description": "The input's name, also the environment variable a run gets. Each name once.",
+          "type": "string",
+          "pattern": "^[A-Za-z_][A-Za-z0-9_]{0,63}$"
+        },
+        "type": {
+          "description": "What the value is; the installer's value is checked against it.",
+          "enum": ["string", "integer", "number", "boolean"]
+        },
+        "default": {
+          "description": "The value when the installer gives none, written as text (\"7\", \"true\"). An input with no default must be filled in on install.",
+          "type": "string",
+          "maxLength": 1024
+        },
+        "description": {
+          "description": "What the input is for, shown to the installer.",
+          "type": "string",
+          "maxLength": 500
+        }
+      }
+    },
+    "access": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "calls": {
+          "description": "The connector calls a run makes, each <connector>__<tool> (the connector's short name on this install, two underscores, the tool), each once.",
+          "type": "array",
+          "maxItems": 16,
+          "uniqueItems": true,
+          "items": { "type": "string", "pattern": "^[a-z][a-z0-9]{1,30}__[A-Za-z0-9_.-]+$", "maxLength": 128 }
+        },
+        "rules": {
+          "description": "Job rules that guard the calls: a built-in rule template and its parameters. Shown to the installer in Tapas's words for the template, never the publisher's.",
+          "type": "array",
+          "maxItems": 16,
+          "items": { "$ref": "#/$defs/rule" }
+        },
+        "askPeople": {
+          "description": "Whether an installed copy may ask people other than its owner questions, in its owner's name. Without it a copy asks only its owner. The installer sees it before installing.",
+          "type": "boolean"
+        }
+      }
+    },
+    "rule": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["template", "params"],
+      "properties": {
+        "template": {
+          "description": "The built-in job rule template's name (see the job rules in the agents' guide).",
+          "type": "string",
+          "minLength": 1
+        },
+        "params": {
+          "description": "The template's parameters; tool names the call of access.calls the rule guards.",
+          "type": "object",
+          "required": ["tool"],
+          "properties": { "tool": { "type": "string" } }
+        }
+      }
+    }
+  }
+}

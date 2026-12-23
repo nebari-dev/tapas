@@ -306,6 +306,21 @@ func TestIsPlanDecisionCleansThePath(t *testing.T) {
 	}
 }
 
+// The decision route of an app's approval request is recognised in any
+// spelling the mux could route to it.
+func TestIsApprovalDecisionCleansThePath(t *testing.T) {
+	for _, p := range []string{"/api/approval-requests/x/decide", "/api//approval-requests/x/decide", "/api/approval-requests/y/../x/decide", "/api/approval-requests/x/./decide/", "/api/approval-requests/{id}/decide"} {
+		if !authn.IsApprovalDecision(p) {
+			t.Errorf("%s is an approval decision", p)
+		}
+	}
+	for _, p := range []string{"/api/approval-requests", "/api/approval-requests/x", "/api/approval-requests/x/cancel", "/api/approval-requests/x/decide/more", "/api/approval-requests//decide"} {
+		if authn.IsApprovalDecision(p) {
+			t.Errorf("%s is not an approval decision", p)
+		}
+	}
+}
+
 func TestIsFoldersChangeCleansThePath(t *testing.T) {
 	for _, p := range []string{"/api/workspaces/pi/folders", "/api/workspaces//pi/folders", "/api/workspaces/x/../pi/folders", "api/workspaces/pi/folders/"} {
 		if !authn.IsFoldersChange(p) {
@@ -604,6 +619,22 @@ func TestIsMemoryDeleteCleansThePath(t *testing.T) {
 	for _, p := range []string{"/api/memories", "/api/memories/", "/api/memories/a-1/x", "/api/memory/a-1", "/api/workspaces/memories/a-1"} {
 		if authn.IsMemoryDelete(p) {
 			t.Errorf("%q is a memory delete", p)
+		}
+	}
+}
+
+func TestIsGapReportSendCleansThePath(t *testing.T) {
+	for _, p := range []string{"/api/gaps", "/api/gaps/", "api/gaps", "/api//gaps", "/api/x/../gaps"} {
+		if !authn.IsGapReportSend("POST", p) {
+			t.Errorf("POST %q is not sending a report", p)
+		}
+	}
+	if !authn.IsGapReportSend("PUT", "/api/gaps//files") {
+		t.Error("PUT /api/gaps//files is not sending a picture")
+	}
+	for _, c := range [][2]string{{"GET", "/api/gaps"}, {"POST", "/api/gaps/status"}, {"POST", "/api/gaps/r1"}, {"POST", "/api/gap"}, {"GET", "/api/gaps/files"}, {"PUT", "/api/gaps/r1/files"}} {
+		if authn.IsGapReportSend(c[0], c[1]) {
+			t.Errorf("%s %q is sending a report", c[0], c[1])
 		}
 	}
 }

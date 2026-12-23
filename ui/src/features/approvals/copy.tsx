@@ -300,7 +300,7 @@ export function describe(plan: Plan): Request {
           questionText: ask,
           banner: `${agent} asks: ${ask.charAt(0).toLowerCase()}${ask.slice(1)}`,
           bannerText: `${agent} asks: ${ask.charAt(0).toLowerCase()}${ask.slice(1)}`,
-          say: 'Its runs make the calls below without asking again. Tapas refuses any other call.',
+          say: 'Its runs make the calls below without asking again. Any other call is refused.',
           chips: [
             { tone: 'warn', icon: User, text: 'Runs as you', detail: `${services} sees each call as made by the account you connected.` },
             { tone: 'ok', icon: ListChecks, text: 'Only the calls listed', detail: 'A call that is not listed, or that a rule denies, is refused and fails the run.' },
@@ -313,6 +313,45 @@ export function describe(plan: Plan): Request {
           past: j.creates ? `You created ${app}.` : 'You allowed the calls.',
           body: <JobConnectorsPlan job={j} />,
           details: [{ label: 'Job', value: app }, { label: 'Template', value: j.template }, { label: 'Runs as', value: <code>{j.runsAs}</code> }],
+        }
+      }
+      case 'import-workflow': {
+        const q = p.params ?? {}
+        const from = q.url ? `${q.url}${q.path ? ` (${q.path})` : ''}` : (q.oci ?? '')
+        // The review page reads the same commit (or digest) the plan pinned, and shows every file.
+        const review = new URLSearchParams(q.url ? { git: q.url, ...(q.ref ? { ref: q.ref } : {}), ...(q.path ? { path: q.path } : {}), ...(q.task ? { task: q.task } : {}) } : { oci: q.oci ?? '' })
+        const ask = `Import the workflow ${app} from ${from}?`
+        return {
+          ...base,
+          question: (
+            <>
+              Import the workflow <b>{app}</b> from <code>{from}</code>?
+            </>
+          ),
+          questionText: ask,
+          banner: `${agent} asks: ${ask.charAt(0).toLowerCase()}${ask.slice(1)}`,
+          bannerText: `${agent} asks: ${ask.charAt(0).toLowerCase()}${ask.slice(1)}`,
+          say: (
+            <>
+              It is added to Shared workflows, pinned to the {q.url ? 'commit' : 'digest'} below, so you and your colleagues can install a copy.{' '}
+              <Link to={`/workflows/import?${review}`}>Read every file first</Link>
+            </>
+          ),
+          chips: [
+            { tone: 'ok', icon: CircleCheck, text: 'Nothing runs', detail: 'Importing only adds it to Shared workflows.' },
+            { tone: 'ok', icon: ListChecks, text: 'Read again on install', detail: 'Whoever installs it reads every file first, and their copy runs as them.' },
+            { tone: 'ok', icon: Undo2, text: 'You can withdraw it', detail: 'From Shared workflows, at any time.' },
+          ],
+          primary: 'Import',
+          applied: (
+            <>
+              Imported. <Link className="app-ref" to="/workflows/shared">{app}</Link> is in Shared workflows.
+            </>
+          ),
+          toast: `Imported ${app}.`,
+          verb: `import ${app}`,
+          past: `You imported ${app}.`,
+          details: (p.changes ?? []).map((c) => ({ label: cap(c.field), value: c.field === 'commit' || c.field === 'digest' ? <code>{c.to}</code> : c.to })),
         }
       }
       case 'delete':

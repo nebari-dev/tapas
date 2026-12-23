@@ -2,7 +2,7 @@
 // looked at without a cluster (pnpm mock). Not part of the production build,
 // which starts from ui/index.html.
 import catalogJSON from '../../internal/connectors/catalog/catalog.json?raw'
-import type { CatalogEntry } from '../src/api'
+import type { ApprovalRequest, CatalogEntry } from '../src/api'
 import { FakeXHR } from '../src/test/xhr'
 import {
   allReady,
@@ -1135,6 +1135,15 @@ const pendingPlans = [
         { field: 'labels', from: '', to: '["enhancement","ui"]' },
       ] },
   }),
+  // Pi asks to post a Slack message; with the GitHub issue above it makes two routine requests to approve together.
+  plan({
+    id: 'a5', source: 'mcp:pi', requestedBy: { app: 'pi-chat', appName: 'Chat', appKind: 'chat' }, createdAt: minutesAgo(3),
+    planned: { action: 'connector-call', target: 'slack__post_message', targetName: 'Slack', params: { arguments: '{}' }, destructive: false,
+      summary: 'Slack: post_message', changes: [
+        { field: 'channel', from: '', to: '"#parser"' },
+        { field: 'text', from: '', to: '"The parser PR is open for review."' },
+      ] },
+  }),
   // Pi asks to create a job with the connector calls it may make. ?jobplans=off: the install has such plans off, so approving it is refused.
   { ...jobConnectorsPlan, createdAt: minutesAgo(1) },
 ]
@@ -1156,6 +1165,31 @@ const earlierDecided = [
   }),
 ]
 
+// Two requests from the app Purchases wait for Alice: Carol's laptop, which
+// Bob approved and the finance group decides now, and Bob's trip, which
+// Alice decides alone. ?requests=off answers 404, as with the server's switch off.
+const daysAhead = (d: number) => new Date(Date.now() + d * 86_400_000).toISOString()
+const purchases = { name: 'purchases', displayName: 'Purchases', owner: 'u-9', ownerName: 'Dave' }
+const appRequests: ApprovalRequest[] = [
+  {
+    id: 'r-laptop', state: 'pending', step: 1, title: 'Laptop for Carol, £1,200', app: purchases,
+    details: "A 14 inch laptop with 32 GB of memory.\nCarol's current one is five years old and no longer gets updates.\n\nSupplier: Example Computers Ltd.",
+    requestedBy: { id: 'u-3', displayName: 'Carol' },
+    steps: [
+      { approvers: [{ person: 'u-2', displayName: 'Bob' }], decision: { decision: 'approve', by: 'u-2', byName: 'Bob', comment: 'Fine by me.', at: minutesAgo(40) } },
+      { approvers: [{ group: 'finance' }] },
+    ],
+    createdAt: minutesAgo(90), expiresAt: daysAhead(6),
+  },
+  {
+    id: 'r-trip', state: 'pending', step: 0, title: 'Conference trip for Bob, £800', app: purchases,
+    details: 'Two nights and the train, for a talk Bob gives.',
+    requestedBy: { id: 'u-2', displayName: 'Bob' },
+    steps: [{ approvers: [{ person: 'u-1', displayName: 'Alice' }] }],
+    createdAt: minutesAgo(20), expiresAt: daysAhead(2),
+  },
+]
+
 // The change pi asked for in the saved conversation: a Notion page, held for the person to approve in the chat.
 const chatPlan = () =>
   plan({
@@ -1168,6 +1202,33 @@ const chatPlan = () =>
 /** An ISO time this many hours ago. */
 const hoursAgo = (h: number) => new Date(Date.now() - h * 3_600_000).toISOString()
 
+// Report a gap: alice's reports, newest first. The first is filed as issue #12 and has two updates she has not seen.
+type MockGapReport = { id: string; updates?: { kind: string; author?: string; text?: string; at: string; seen: boolean }[]; [k: string]: unknown }
+const gapReports: MockGapReport[] = [
+  {
+    id: 'r2', kind: 'bug', title: 'The sales chart is empty after an upload', createdAt: hoursAgo(26),
+    happened: 'I uploaded sales.csv and asked for a chart by month. The chart came out empty.',
+    expected: 'A line chart of revenue by month.', steps: 'Upload sales.csv\nAsk the chat for a chart by month',
+    issue: { number: 12, url: 'https://github.com/example-org/feedback/issues/12', state: 'open' },
+    files: [{ id: 'f1', name: 'empty-chart.png', contentType: 'image/png', size: 48213 }],
+    chats: [{ id: 'c1', title: 'Chart sales.csv by month', messages: 2 }],
+    updates: [
+      { kind: 'labels', text: 'bug, triaged', at: hoursAgo(20), seen: true },
+      { kind: 'comment', author: 'bob', text: 'Thanks, I can see it with the file you sent. A fix is on its way.', at: hoursAgo(3), seen: false },
+    ],
+  },
+  {
+    id: 'r1', kind: 'feature', title: 'Share a chat with a colleague', createdAt: hoursAgo(24 * 9),
+    problem: 'I want a colleague to see how I got to a result, without copying the messages by hand.', solution: 'A share button on a chat.',
+    issue: { number: 9, url: 'https://github.com/example-org/feedback/issues/9', state: 'closed' },
+    updates: [{ kind: 'closed', text: 'completed', at: hoursAgo(24 * 2), seen: true }],
+  },
+]
+const gapUnseen = () =>
+  gapReports.flatMap((r) => {
+    const n = (r.updates ?? []).filter((u) => !u.seen).length
+    return n ? [{ id: r.id, title: r.title, updates: n }] : []
+  })
 // The Audit page (Admin > Audit). ?audit=1 turns it on, with every application's events; other values show one
 // notice each: pending (events waiting and set aside), not_auditor, sign_in_again, route_timeout and
 // route_unavailable (an admin's fallback to Tapas's own), 403, 504 and 502 (a failed read), empty (a search that
@@ -1186,7 +1247,7 @@ function auditPage(): [number, unknown] {
   const problem = (status: number, detail: string) => [status, { status, title: 'x', detail }] as [number, unknown]
   switch (auditView) {
     case '403':
-      return problem(403, 'Tapas needs you to sign in again before it can read the audit log for you. Sign out, sign in, and open Admin > Audit again.')
+      return problem(403, 'You need to sign in again before the audit log can be read for you. Sign out, sign in, and open Admin > Audit again.')
     case '504':
       return problem(504, 'The audit log did not answer in time. Try again, or choose a shorter time range.')
     case '502':
@@ -1544,6 +1605,21 @@ window.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
     if (req.method === 'POST' && dev[2]) return reply(204, null)
     return reply(200, { userCode: 'WDJB-MJHT', createdAt: new Date().toISOString(), expiresAt: new Date(Date.now() + 600_000).toISOString(), tokenHours: 8, state: 'pending', askedFrom: '203.0.113.7', clientName: 'coding agent on Linux', fromAnotherAddress: true })
   }
+  if (url.pathname.startsWith('/api/approval-requests') && aiParams.get('requests') === 'off') return reply(404, { title: 'Not Found' })
+  if (key === 'GET /api/approval-requests') return reply(200, appRequests.filter((r) => r.state === 'pending'))
+  const appRequest = url.pathname.match(/^\/api\/approval-requests\/([^/]+)(\/decide)?$/)
+  const asked = appRequest && appRequests.find((r) => r.id === appRequest[1])
+  if (appRequest && !asked) return reply(404, { title: 'No such request.' })
+  if (asked && req.method === 'GET' && !appRequest[2]) return reply(200, asked)
+  if (asked && req.method === 'POST' && appRequest[2]) {
+    const b = (await req.clone().json()) as { decision: 'approve' | 'decline'; comment?: string }
+    const steps = asked.steps ?? []
+    steps[asked.step] = { ...steps[asked.step], decision: { decision: b.decision, by: 'u-1', byName: 'Alice', comment: b.comment || undefined, at: new Date().toISOString() } }
+    if (b.decision === 'decline') asked.state = 'declined'
+    else if (asked.step === steps.length - 1) asked.state = 'approved'
+    else asked.step++
+    return reply(200, structuredClone(asked))
+  }
   if (key === 'POST /api/plans') return reply(201, plan())
   // Three changes wait for approval (?approvals=none: nothing waits); a decided one leaves the list.
   // ?state=decided: what was decided here, then a few decided days ago, the newest decision first.
@@ -1590,6 +1666,30 @@ window.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
     ] })
   if (key === 'POST /api/admin/ai/ask')
     return reply(200, { answer: 'One app crashed on start and one waits for a machine with room.', refs: ['failures/AppCrashed', 'failures/NoCapacity'], dropped: { refs: 0, actions: 0 } })
+  // Report a gap: on unless ?gaps=off; alice sent two reports, the first filed as an issue that has news.
+  if (key === 'GET /api/gaps/status') return reply(200, params.get('gaps') === 'off' ? { enabled: false } : { enabled: true, repository: 'example-org/feedback' })
+  if (key === 'GET /api/gaps') return reply(200, gapReports)
+  if (key === 'POST /api/gaps') {
+    const sent = { ...(await req.json()), id: `r${gapReports.length + 1}`, createdAt: new Date().toISOString() }
+    gapReports.unshift(sent)
+    return reply(201, sent)
+  }
+  if (key === 'GET /api/gaps/unseen') return reply(200, gapUnseen())
+  if (key === 'PUT /api/gaps/files') return reply(201, { id: `f${Date.now()}`, name: url.searchParams.get('name') ?? 'screenshot.png', contentType: 'image/png', size: 48213 })
+  const gapPath = url.pathname.match(/^\/api\/gaps\/([^/]+)(?:\/(seen|files|chats)(?:\/([^/]+))?)?$/)
+  if (gapPath) {
+    const r = gapReports.find((g) => g.id === gapPath[1])
+    if (!r) return reply(404, { title: 'No such report.' })
+    if (gapPath[2] === 'seen') {
+      for (const u of r.updates ?? []) u.seen = true
+      return reply(204, null)
+    }
+    if (gapPath[2] === 'files') return realFetch('/favicon.png')
+    if (gapPath[2] === 'chats')
+      return reply(200, { id: gapPath[3], title: 'Chart sales.csv by month', messages: [{ id: 'm1', role: 'user', parts: [{ type: 'text', text: 'Chart sales.csv by month.' }] }, { id: 'm2', role: 'assistant', parts: [{ type: 'text', text: 'The chart came out empty: the month column did not parse.' }] }] })
+    if (key.startsWith('GET ')) return reply(200, r)
+  }
+  if (key === 'GET /api/me') return reply(200, admin)
   // ?admin=0 is a member who is not a platform admin, such as an auditor (with ?audit=1).
   if (key === 'GET /api/me') return reply(200, params.get('admin') === '0' ? me : admin)
   // The AI page as on a cluster whose chart points at a model gateway, with nothing saved here. ?identity=person answers further down.
@@ -1759,7 +1859,7 @@ window.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
     const name = decodeURIComponent(url.pathname.slice('/api/frames/'.length))
     const state = frames === 'off' ? 'off' : frames === 'signin' ? 'not_connected' : 'ok'
     const message =
-      state === 'off' ? 'Frames is not set up on this platform.' : state === 'not_connected' ? "Sign out of Tapas and sign in again to read your organization's Frames." : undefined
+      state === 'off' ? 'Frames is not set up on this platform.' : state === 'not_connected' ? "Sign out and sign in again to read your organization's Frames." : undefined
     if (key === 'GET /api/frames') {
       // ?parents=true reads what each inherits from, as the gateway does with one get_frame per Frame.
       const withParents = url.searchParams.get('parents') === 'true'
@@ -2105,7 +2205,8 @@ window.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
     if (aiParams.get('sharing') === 'off') return reply(404, { title: 'Sharing workflows is not turned on on this install.' })
     if (key === 'GET /api/workflows') return reply(200, { items: [wf.workflow] })
     if (key === 'GET /api/workflows/w-1') return reply(200, wf.mailer)
-    if (key === 'GET /api/workflows/w-1/versions/2') return reply(200, wf.mailerV2)
+    // It asks people and uses a model, so the review page shows both.
+    if (key === 'GET /api/workflows/w-1/versions/2') return reply(200, { ...wf.mailerV2, workflow: { ...wf.mailerV2.workflow, model: true, access: { ...wf.mailerV2.workflow.access, askPeople: true } } })
     if (key === 'GET /api/workflows/w-1/versions/1') return reply(200, { ...wf.mailerV2, ...wf.versions[1] })
     if (key === 'GET /api/workflows/w-1/versions/2/changes') return reply(200, wf.changes)
     if (key === 'POST /api/workflows/w-1/install') return reply(201, { job: wf.installedJob })

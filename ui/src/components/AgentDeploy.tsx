@@ -1,9 +1,10 @@
 import { Card } from './Card'
 import { CodeBlock } from './CodeBlock'
+import { brand, shortName } from '../lib/brand'
 
 /** The one line a person pastes into a coding agent so it deploys the folder it works in. */
 export function deployLine(): string {
-  return `Deploy the app in this folder to Tapas. Follow ${window.location.origin}/llms.txt`
+  return `Deploy the app in this folder to ${shortName(brand().name)}. Follow ${window.location.origin}/llms.txt`
 }
 
 /** The deploy line in a card of its own, as New app shows it. */

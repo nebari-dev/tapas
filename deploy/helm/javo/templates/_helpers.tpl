@@ -96,7 +96,32 @@ where apps live; the controller binds it in each managed namespace. */}}
 {{ $.Release.Name }}-{{ $.Release.Namespace }}-{{ index . 1 }}-apps
 {{- end -}}
 
+{{/* Where the gateway mounts the Slack app's secrets (gateway.slackSecret). */}}
+{{- define "javo.slackSecretDir" -}}
+/etc/javo-slack
+{{- end -}}
+
 {{/* Where the gateway mounts the OIDC client secret (gateway.oidcClientSecret). */}}
+{{/* Where the controller mounts Report a gap's secrets (controller.gapReportsSecret). */}}
+{{- define "javo.gapReportsSecretDir" -}}
+/etc/javo-gap-reports
+{{- end -}}
+
+{{/* The mount of controller.gapReportsSecret, on the pod that runs the controller. */}}
+{{- define "javo.gapReportsMounts" -}}
+{{- if .Values.controller.gapReportsSecret -}}
+- {name: gap-reports, mountPath: {{ include "javo.gapReportsSecretDir" . }}, readOnly: true}
+{{- end -}}
+{{- end -}}
+
+{{- define "javo.gapReportsVolumes" -}}
+{{- with .Values.controller.gapReportsSecret -}}
+- name: gap-reports
+  secret:
+    secretName: {{ . }}
+{{- end -}}
+{{- end -}}
+
 {{- define "javo.oidcSecretDir" -}}
 /etc/javo-oidc
 {{- end -}}

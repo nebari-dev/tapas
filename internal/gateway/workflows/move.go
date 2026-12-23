@@ -74,7 +74,7 @@ func (a *API) move(ctx context.Context, in *moveInput) (*jobOutput, error) {
 	if err != nil {
 		return nil, err
 	}
-	detail, err := a.Jobs.MoveInstalled(ctx, job, model.JobInstalled{Workflow: w.ID, Version: v.Version, OnAnswer: b.spec.HasTrigger(model.WorkflowTriggerAnswer), AskOthers: b.spec.Access.AskPeople}, folder, b.spec.Task,
+	detail, err := a.Jobs.MoveInstalled(ctx, job, model.JobInstalled{Workflow: w.ID, Version: v.Version, OnAnswer: b.spec.HasTrigger(model.WorkflowTriggerAnswer), AskOthers: b.spec.Access.AskPeople, Model: b.spec.Model}, folder, b.spec.Task,
 		params,
 		func() error { return a.unpack(ctx, u.ID, folder, b) },
 		func() { a.removeFolder(ctx, u.ID, folder) })
