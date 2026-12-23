@@ -16,6 +16,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/nebari-dev/javo/internal/gateway/authn"
+	"github.com/nebari-dev/javo/internal/gateway/chat"
+	"github.com/nebari-dev/javo/internal/gateway/problem"
 	"github.com/nebari-dev/javo/internal/gateway/slackbot"
 	"github.com/nebari-dev/javo/internal/model"
 	"github.com/nebari-dev/javo/internal/store"
@@ -41,7 +44,45 @@ type fixture struct {
 	now   time.Time
 	mu    sync.Mutex
 	posts []post
-	ran   []slackbot.Message
+	// ran is what reached the chat: as whom, and the text.
+	ran []slackbot.Message
+	// ids are the conversations asked in.
+	ids []string
+	// answer and err are the chat's answer; plans are announced first.
+	answer chat.Answer
+	err    error
+	plans  []string
+	// alice and bob are the people's names.
+	alice, bob string
+	// hold, when set, keeps every answer back until it is closed or the
+	// work's time runs out.
+	hold chan struct{}
+}
+
+// fakeChat stands for the person's own chat: it records who asked what.
+type fakeChat struct{ f *fixture }
+
+func (c fakeChat) Ask(ctx context.Context, id, text string, onPlan func(string)) (chat.Answer, error) {
+	p := authn.User(ctx)
+	c.f.mu.Lock()
+	if !p.MemberOnly {
+		c.f.t.Errorf("asked as %s with admin roles", p.ID)
+	}
+	c.f.ran = append(c.f.ran, slackbot.Message{Person: p.ID, Text: text})
+	c.f.ids = append(c.f.ids, id)
+	answer, err, plans, hold := c.f.answer, c.f.err, c.f.plans, c.f.hold
+	c.f.mu.Unlock()
+	for _, plan := range plans {
+		onPlan(plan)
+	}
+	if hold != nil {
+		select {
+		case <-hold:
+		case <-ctx.Done():
+			return answer, ctx.Err()
+		}
+	}
+	return answer, err
 }
 
 // newFixture is a handler for workspace T0001 where alice connected Slack
@@ -71,16 +112,25 @@ func newFixture(t *testing.T, change func(*slackbot.Config)) *fixture {
 	if err != nil {
 		t.Fatal(err)
 	}
-	f.connect("alice", "U0001")
-	f.connect("bob", "U0002")
+	people := f.db.People(store.IDRange{First: 100000, Last: 199999})
+	for _, who := range []struct {
+		name *string
+		user string
+	}{{&f.alice, "alice"}, {&f.bob, "bob"}} {
+		p, err := people.Ensure(ctx, store.Claims{Issuer: "https://idp.example", Subject: "u-" + who.user, Username: who.user, Groups: []string{"sales"}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		*who.name = p.Name
+	}
+	f.connect(f.alice, "U0001")
+	f.connect(f.bob, "U0002")
+	f.answer = chat.Answer{Text: "Done."}
 	c := slackbot.Config{
 		Enabled: true, SigningSecret: []byte(secret), BotToken: botToken, TeamID: "T0001", Connector: "slack",
 		PublicURL: publicURL, Product: "PowerShift", DB: f.db, SlackAPI: api.URL, Now: func() time.Time { return f.now },
-		Run: func(_ context.Context, m slackbot.Message) {
-			f.mu.Lock()
-			f.ran = append(f.ran, m)
-			f.mu.Unlock()
-		},
+		Persons: &authn.Authenticator{People: people, GroupsMaxAge: 30 * 24 * time.Hour, Clock: func() time.Time { return f.now }},
+		Chat:    fakeChat{f},
 	}
 	if change != nil {
 		change(&c)
@@ -128,7 +178,9 @@ func (f *fixture) deliver(body string, headers map[string]string) *httptest.Resp
 	}
 	w := httptest.NewRecorder()
 	f.h.ServeHTTP(w, r)
-	f.h.Wait()
+	if headers["wait"] != "no" {
+		f.h.Wait()
+	}
 	return w
 }
 
@@ -209,7 +261,8 @@ func TestARequestWithoutAGoodSignatureIsRefused(t *testing.T) {
 }
 
 // A direct message runs as the one person who connected the sender's Slack
-// account, in the message's thread, with only the message's own text.
+// account, with only the message's own text, and is answered in its thread:
+// first that the work started, then the answer with a link to the chat.
 func TestEachSlackAccountRunsAsItsOwnPerson(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, nil)
@@ -218,17 +271,31 @@ func TestEachSlackAccountRunsAsItsOwnPerson(t *testing.T) {
 	}
 	f.deliver(dm("Ev0002", "T0001", "U0002", "hello", map[string]any{"thread_ts": "1700000000.000050"}), nil)
 	posts, ran := f.got()
-	if len(posts) != 0 || len(ran) != 2 {
-		t.Fatalf("posted %v, ran %v", posts, ran)
+	want := []slackbot.Message{{Person: f.alice, Text: "I am bob & list <my> apps"}, {Person: f.bob, Text: "hello"}}
+	if len(ran) != 2 || ran[0] != want[0] || ran[1] != want[1] {
+		t.Fatalf("ran %+v, want %+v", ran, want)
 	}
-	want := []slackbot.Message{
-		{Person: "alice", Channel: "D0001", ThreadTS: "1700000000.000100", Text: "I am bob & list <my> apps"},
-		{Person: "bob", Channel: "D0001", ThreadTS: "1700000000.000050", Text: "hello"},
+	if f.ids[0] == f.ids[1] {
+		t.Fatal("alice's and bob's threads share a conversation")
 	}
-	for i := range want {
-		if ran[i] != want[i] {
-			t.Errorf("ran[%d] = %+v, want %+v", i, ran[i], want[i])
+	wantPosts := []post{
+		{"D0001", "1700000000.000100", "Working on it.", "Bearer " + botToken},
+		{"D0001", "1700000000.000100", "Done.\n\n<" + publicURL + "/chat/" + f.ids[0] + "|Open this chat in PowerShift>", "Bearer " + botToken},
+		{"D0001", "1700000000.000050", "Working on it.", "Bearer " + botToken},
+		{"D0001", "1700000000.000050", "Done.\n\n<" + publicURL + "/chat/" + f.ids[1] + "|Open this chat in PowerShift>", "Bearer " + botToken},
+	}
+	if len(posts) != len(wantPosts) {
+		t.Fatalf("posted %+v", posts)
+	}
+	for i := range wantPosts {
+		if posts[i] != wantPosts[i] {
+			t.Errorf("post %d = %+v, want %+v", i, posts[i], wantPosts[i])
 		}
+	}
+	// A second message in alice's thread goes on in the same conversation.
+	f.deliver(dm("Ev0003", "T0001", "U0001", "and more", map[string]any{"ts": "1700000000.000200", "thread_ts": "1700000000.000100"}), nil)
+	if f.ids[2] != f.ids[0] {
+		t.Fatalf("a reply in the thread asked in %s, want %s", f.ids[2], f.ids[0])
 	}
 }
 
@@ -241,7 +308,7 @@ func TestAReplayedEventIsIgnored(t *testing.T) {
 		t.Fatalf("retry: %d %s", w.Code, w.Body)
 	}
 	f.deliver(dm("Ev0001", "T0001", "U0002", "something else", nil), nil)
-	if _, ran := f.got(); len(ran) != 1 || ran[0].Person != "alice" {
+	if _, ran := f.got(); len(ran) != 1 || ran[0].Person != f.alice {
 		t.Fatalf("ran %v, want alice's message once", ran)
 	}
 }
@@ -268,12 +335,12 @@ func TestADisconnectedPersonIsUnmapped(t *testing.T) {
 	t.Parallel()
 	for name, undo := range map[string]func(f *fixture){
 		"disconnected": func(f *fixture) {
-			if err := f.db.ConnectorConnections().Delete(ctx, model.Actor{Person: "alice"}, f.conn.ID, "alice", nil); err != nil {
+			if err := f.db.ConnectorConnections().Delete(ctx, model.Actor{Person: f.alice}, f.conn.ID, f.alice, nil); err != nil {
 				t.Fatal(err)
 			}
 		},
 		"needs reauth": func(f *fixture) {
-			row, err := f.db.ConnectorConnections().Get(ctx, f.conn.ID, "alice")
+			row, err := f.db.ConnectorConnections().Get(ctx, f.conn.ID, f.alice)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -289,7 +356,7 @@ func TestADisconnectedPersonIsUnmapped(t *testing.T) {
 			}
 		},
 		"issued for another address": func(f *fixture) {
-			storetest.Exec(t, f.db, "UPDATE connector_connections SET resource = ? WHERE subject = ?", "https://mcp.other.example/mcp", "alice")
+			storetest.Exec(t, f.db, "UPDATE connector_connections SET resource = ? WHERE subject = ?", "https://mcp.other.example/mcp", f.alice)
 		},
 		"connector off": func(f *fixture) {
 			c := f.conn
@@ -371,4 +438,131 @@ func TestATooLargeRequestIsRefused(t *testing.T) {
 		t.Fatalf("%d %s", w.Code, fmt.Sprintf("%.100s", w.Body))
 	}
 	f.wantNothing("too large")
+}
+
+// A person whose last sign-in is too old, or who may no longer use the
+// Slack connector, runs nothing: they are told what to do.
+func TestAPersonWhoMayNotActNowRunsNothing(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, nil)
+	f.now = f.now.Add(31 * 24 * time.Hour)
+	f.deliver(dm("Ev0001", "T0001", "U0001", "hi", nil), nil)
+	posts, ran := f.got()
+	if len(ran) != 0 || len(posts) != 1 || posts[0].Text != "Sign in to PowerShift again, then send your message again: <"+publicURL+"|PowerShift>" {
+		t.Fatalf("stale sign-in: posted %v, ran %v", posts, ran)
+	}
+
+	f = newFixture(t, nil)
+	c := f.conn
+	c.AllowedGroups = []string{"finance"}
+	if _, err := f.db.Connectors().Update(ctx, model.Actor{Person: "admin"}, c, []string{"allowedGroups"}); err != nil {
+		t.Fatal(err)
+	}
+	f.deliver(dm("Ev0001", "T0001", "U0001", "hi", nil), nil)
+	posts, ran = f.got()
+	if len(ran) != 0 || len(posts) != 1 || !strings.HasPrefix(posts[0].Text, "Connect your Slack account") {
+		t.Fatalf("not in the connector's groups: posted %v, ran %v", posts, ran)
+	}
+}
+
+// A change the agent proposes is a link to approve it in the browser, as
+// soon as it is proposed and again with the answer. The answer is plain
+// text in Slack, and a long one is cut with a link to the whole.
+func TestTheAnswerLinksToItsApprovalsAndIsPlainText(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, nil)
+	f.plans = []string{"p-1"}
+	f.answer = chat.Answer{Text: "Ping <!channel> & " + strings.Repeat("x", 4000), Plans: []string{"p-1"}}
+	f.deliver(dm("Ev0001", "T0001", "U0001", "stop sales", nil), nil)
+	posts, _ := f.got()
+	if len(posts) != 3 {
+		t.Fatalf("posted %+v", posts)
+	}
+	approve := "<" + publicURL + "/approvals/p-1|Review the change>"
+	if posts[1].Text != "A change waits for your approval in PowerShift: "+approve {
+		t.Errorf("plan post = %q", posts[1].Text)
+	}
+	last := posts[2].Text
+	if !strings.HasPrefix(last, "Ping &lt;!channel&gt; &amp; xxx") || strings.Contains(last, "<!channel>") ||
+		!strings.Contains(last, "…\n\nThe answer is longer. Waiting for your approval: "+approve+"\n<"+publicURL+"/chat/") || len(last) > 3500 {
+		t.Errorf("answer post = %.200q ... (%d bytes)", last, len(last))
+	}
+	f.plans, f.answer = nil, chat.Answer{Text: "Hi <!here> <@U0002>"}
+	f.deliver(dm("Ev0002", "T0001", "U0001", "hi", nil), nil)
+	posts, _ = f.got()
+	if last := posts[len(posts)-1].Text; !strings.HasPrefix(last, "Hi &lt;!here&gt; &lt;@U0002&gt;\n\n<") {
+		t.Errorf("short answer post = %q", last)
+	}
+}
+
+// A chat that cannot answer says why, with a link to it.
+func TestAChatThatCannotAnswerSaysWhy(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, nil)
+	f.answer, f.err = chat.Answer{}, problem.New(http.StatusConflict, "Your chat app is not running. Start it, then try again.")
+	f.deliver(dm("Ev0001", "T0001", "U0001", "hi", nil), nil)
+	posts, _ := f.got()
+	if len(posts) != 2 || !strings.HasPrefix(posts[1].Text, "Your chat app is not running. Start it, then try again. <"+publicURL+"/chat/") {
+		t.Fatalf("posted %+v", posts)
+	}
+}
+
+// One person's messages are answered one at a time: another message while
+// one is being answered is told so and runs nothing.
+func TestAPersonsMessagesRunOneAtATime(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, nil)
+	f.hold = make(chan struct{})
+	f.deliver(dm("Ev0001", "T0001", "U0001", "first", nil), map[string]string{"wait": "no"})
+	waitFor(t, func() bool { _, ran := f.got(); return len(ran) == 1 })
+	f.deliver(dm("Ev0002", "T0001", "U0001", "second", map[string]any{"ts": "1700000000.000200"}), map[string]string{"wait": "no"})
+	waitFor(t, func() bool { posts, _ := f.got(); return len(posts) == 2 })
+	// bob is not held up by alice.
+	f.deliver(dm("Ev0003", "T0001", "U0002", "hello", nil), map[string]string{"wait": "no"})
+	waitFor(t, func() bool { _, ran := f.got(); return len(ran) == 2 })
+	close(f.hold)
+	f.h.Wait()
+	posts, ran := f.got()
+	if len(ran) != 2 || ran[0].Text != "first" || ran[1].Person != f.bob {
+		t.Fatalf("ran %+v", ran)
+	}
+	busy := 0
+	for _, p := range posts {
+		if strings.HasPrefix(p.Text, "Still working on your last message") {
+			busy++
+			if p.Thread != "1700000000.000200" {
+				t.Errorf("busy reply in thread %s", p.Thread)
+			}
+		}
+	}
+	if busy != 1 {
+		t.Fatalf("posted %+v, want one busy reply", posts)
+	}
+}
+
+// An answer that runs out of time is still followed by a reply saying so,
+// with what it said so far.
+func TestAnAnswerThatRunsOutOfTimeIsStillReported(t *testing.T) {
+	t.Parallel()
+	// The timeout also covers finding the sender in the database, which on
+	// Postgres under parallel tests can take well over 50ms.
+	f := newFixture(t, func(c *slackbot.Config) { c.WorkTimeout = time.Second })
+	f.hold = make(chan struct{})
+	f.answer = chat.Answer{Text: "Half an answer"}
+	f.deliver(dm("Ev0001", "T0001", "U0001", "hi", nil), nil)
+	posts, _ := f.got()
+	if len(posts) != 2 || !strings.HasPrefix(posts[1].Text, "Half an answer\n\n(The answer did not finish.)\n\n<"+publicURL+"/chat/") {
+		t.Fatalf("posted %+v", posts)
+	}
+}
+
+func waitFor(t *testing.T, ok func() bool) {
+	t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for !ok() {
+		if time.Now().After(deadline) {
+			t.Fatal("timed out")
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
 }

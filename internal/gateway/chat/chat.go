@@ -722,11 +722,8 @@ func (a *API) send(ctx context.Context, in *sendInput) (*huma.StreamResponse, er
 			return nil, problem.FieldError(fmt.Sprintf("connectorsOff[%d]", i), reasons.MsgConnectorSlugInvalid)
 		}
 	}
-	if chatbridge.Reserved(in.Body.Text) {
-		return nil, problem.FieldError("text", reasons.MsgChatCommandReserved)
-	}
-	if _, isName, ok := chatbridge.Title(in.Body.Text); isName && !ok {
-		return nil, problem.FieldError("text", reasons.MsgChatTitleInvalid, chatbridge.MaxTitle)
+	if err := checkText(in.Body.Text); err != nil {
+		return nil, err
 	}
 	if err := checkFiles(in.Body.Files); err != nil {
 		return nil, err
@@ -738,19 +735,41 @@ func (a *API) send(ctx context.Context, in *sendInput) (*huma.StreamResponse, er
 	if utf8.RuneCountInString(text) > chatbridge.MaxMessage {
 		return nil, problem.FieldError("text", reasons.MsgChatMessageInvalid, chatbridge.MaxMessage)
 	}
-	t, err := a.chatApp(ctx)
-	if err != nil {
-		return nil, err
-	}
-	if slices.Contains(framesCommands, chatbridge.CommandName(in.Body.Text)) && !a.frames(t) {
-		return nil, problem.FieldError("text", reasons.MsgChatFramesOff)
-	}
-	resp, err := a.call(ctx, t, http.MethodPost, "/v1/conversations/"+in.ID+"/messages",
-		chatbridge.SendBody{Text: text, Model: in.Body.Model, ConnectorsOff: in.Body.ConnectorsOff, Images: in.Body.Images, RequestCap: a.RequestCap})
+	t, resp, err := a.deliver(ctx, in.ID,
+		chatbridge.SendBody{Text: text, Model: in.Body.Model, ConnectorsOff: in.Body.ConnectorsOff, Images: in.Body.Images})
 	if err != nil {
 		return nil, err
 	}
 	return a.relayed(t, resp)
+}
+
+// checkText refuses a message whose text is a command the chat keeps for
+// itself or a /name with a title that does not fit.
+func checkText(text string) error {
+	if chatbridge.Reserved(text) {
+		return problem.FieldError("text", reasons.MsgChatCommandReserved)
+	}
+	if _, isName, ok := chatbridge.Title(text); isName && !ok {
+		return problem.FieldError("text", reasons.MsgChatTitleInvalid, chatbridge.MaxTitle)
+	}
+	return nil
+}
+
+// deliver sends body, a checked message, to the conversation id of the
+// caller's own running chat app, and returns the app and the answer, whose
+// body the caller closes. A Frames command is refused where the app does
+// not reach Frames.
+func (a *API) deliver(ctx context.Context, id string, body chatbridge.SendBody) (target, *http.Response, error) {
+	t, err := a.chatApp(ctx)
+	if err != nil {
+		return target{}, nil, err
+	}
+	if slices.Contains(framesCommands, chatbridge.CommandName(body.Text)) && !a.frames(t) {
+		return target{}, nil, problem.FieldError("text", reasons.MsgChatFramesOff)
+	}
+	body.RequestCap = a.RequestCap
+	resp, err := a.call(ctx, t, http.MethodPost, "/v1/conversations/"+id+"/messages", body)
+	return t, resp, err
 }
 
 // nothing answers 204: no reply to follow.

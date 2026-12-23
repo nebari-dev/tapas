@@ -57,6 +57,9 @@ type fakeBridge struct {
 	extract string
 	// commands answers GET /v1/commands.
 	commands string
+	// onMessage, when set, runs when a message arrives, before its answer,
+	// and its result is the answer's stream.
+	onMessage func(body string) string
 }
 
 func newFakeBridge(t *testing.T, owner string) *fakeBridge {
@@ -101,6 +104,9 @@ func newFakeBridge(t *testing.T, owner string) *fakeBridge {
 			fmt.Fprintf(w, `{"items":[{"id":%q,"title":"%s's chat","createdAt":"2026-11-28T15:57:47Z","updatedAt":"2026-11-28T16:00:00Z"},{"id":"../../etc","title":"bad id"}]}`, chatConv, owner)
 		case r.Method == http.MethodGet:
 			io.WriteString(w, b.history)
+		case strings.HasSuffix(r.URL.Path, "/messages") && b.onMessage != nil:
+			w.Header().Set("Content-Type", b.contentType)
+			io.WriteString(w, b.onMessage(string(body)))
 		case strings.HasSuffix(r.URL.Path, "/messages"):
 			w.Header().Set("Content-Type", b.contentType)
 			if b.hold != nil {

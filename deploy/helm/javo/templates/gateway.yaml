@@ -86,6 +86,9 @@ spec:
             {{- if .Values.gateway.trustedProxySecret }}
             - {name: proxy-secret, mountPath: /etc/javo-proxy, readOnly: true}
             {{- end }}
+            {{- if .Values.gateway.slackSecret }}
+            - {name: slack, mountPath: {{ include "javo.slackSecretDir" . }}, readOnly: true}
+            {{- end }}
       volumes:
         - name: tmp
           emptyDir: {}
@@ -119,6 +122,12 @@ spec:
           secret:
             secretName: {{ . }}
             items: [{key: secret, path: secret}]
+        {{- end }}
+        {{- with .Values.gateway.slackSecret }}
+        - name: slack
+          secret:
+            secretName: {{ . }}
+            items: [{key: signing-secret, path: signing-secret}, {key: bot-token, path: bot-token}]
         {{- end }}
       {{- with .Values.nodeSelector }}
       nodeSelector:
