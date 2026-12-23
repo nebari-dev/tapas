@@ -949,10 +949,11 @@ func (c SlackCfg) validate(p Platform, bad func(key, format string, a ...any)) {
 	}
 }
 
-// GapReportsCfg configures Report a gap. Off by default: the routes under
-// /api/gaps answer 404 and the UI offers no form.
+// GapReportsCfg configures Report a gap. On by default; off, the routes
+// under /api/gaps answer 404 and the chat offers no report_gap tool.
 type GapReportsCfg struct {
-	Enabled bool `json:"enabled"`
+	// Enabled defaults to true (IsEnabled).
+	Enabled *bool `json:"enabled,omitempty"`
 	// Reviewers are the groups who read every report and its attachments
 	// (the team that works on them), besides platform admins. Each such
 	// read is audited.
@@ -966,6 +967,9 @@ type GapReportsCfg struct {
 	// Retention is how long reports are kept.
 	Retention GapRetentionCfg `json:"retention"`
 }
+
+// IsEnabled reports whether Report a gap is on: unless turned off.
+func (c GapReportsCfg) IsEnabled() bool { return c.Enabled == nil || *c.Enabled }
 
 // GapRetentionCfg is how long gap reports are kept.
 type GapRetentionCfg struct {

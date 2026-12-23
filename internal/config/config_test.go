@@ -1538,6 +1538,21 @@ func TestLoadAIIdentity(t *testing.T) {
 	}
 }
 
+// Report a gap is on unless an admin turns it off.
+func TestGapReportsOnByDefault(t *testing.T) {
+	local := "auth:\n  local:\n    enabled: true\n"
+	p, err := load(t, local)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !p.GapReports.IsEnabled() {
+		t.Fatal("gapReports off by default, want on")
+	}
+	if p, err = load(t, local+"gapReports:\n  enabled: false\n"); err != nil || p.GapReports.IsEnabled() {
+		t.Fatalf("enabled: false = %v, %v; want off", p.GapReports.IsEnabled(), err)
+	}
+}
+
 // Reports become issues in one repository, named owner/name, with a token
 // read from a file; a repository without its token file is refused, and
 // none is fine (no issues).

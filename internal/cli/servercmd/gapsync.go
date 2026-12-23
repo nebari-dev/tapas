@@ -16,7 +16,7 @@ import (
 // otherwise. It runs on the leader only (the manager's default).
 func gapSyncer(common *commonFlags, platform config.Platform, db *store.Store) loop.Part {
 	g := platform.GapReports
-	if !g.Enabled || g.GitHub.Repository == "" && g.Slack.Channel == "" {
+	if !g.IsEnabled() || g.GitHub.Repository == "" && g.Slack.Channel == "" {
 		return nil
 	}
 	return gapsync.New(gapsync.Config{Store: db, GitHub: g.GitHub, Slack: g.Slack, PublicURL: publicURL(platform.URLs, common.publicHost), BrandName: platform.Branding.Name,

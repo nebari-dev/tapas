@@ -5,7 +5,7 @@ sidebar:
   order: 11.2
 ---
 
-With Report a gap on, people report a bug or ask for a feature from the chat (`/report`, or **Report a gap** under a reply): the chat drafts the report with the MCP tool `report_gap` and the person approves it on a card ([what people see](/using/report-a-gap/)). Agents outside the chat use the same tool. There is no sidebar item and no form. Each report can become an issue in one GitHub repository, be announced in one Slack channel, and show the reporter what happens on its issue. Off, the default, the chat does not offer `/report`, agents are not offered `report_gap`, and the API says that a platform admin turns it on with `gapReports.enabled`.
+With Report a gap on, people report a bug or ask for a feature from the chat (`/report`, or **Report a gap** under a reply): the chat drafts the report with the MCP tool `report_gap` and the person approves it on a card ([what people see](/using/report-a-gap/)). Agents outside the chat use the same tool. There is no sidebar item and no form. Each report can become an issue in one GitHub repository, be announced in one Slack channel, and show the reporter what happens on its issue. It is on by default; `gapReports.enabled: false` turns it off. Off, the chat does not offer `/report`, agents are not offered `report_gap`, and the API says that a platform admin turns it on with `gapReports.enabled`.
 
 ## Set it up
 
