@@ -1,4 +1,4 @@
-import { House, LayoutGrid, Menu, PanelLeft, Plus, ScrollText, ServerCog } from 'lucide-react'
+import { House, LayoutGrid, Megaphone, Menu, PanelLeft, Plus, ScrollText, ServerCog } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router'
 import { CommandPalette } from '../features/palette/CommandPalette'
@@ -12,7 +12,7 @@ import { useAgentAccess, useLogout, useMe, useWarmHome } from '../lib/queries'
 import { SlidingNav } from './NavHover'
 import { readStored, writeStored } from '../lib/storage'
 import { useAttention } from '../features/apps/Attention'
-import { useIsAdmin, useIsAuditor } from '../features/settings/admin/queries'
+import { useIsAdmin, useIsAuditor, useIsReviewer } from '../features/settings/admin/queries'
 import { useChatStatus } from '../features/chat/queries'
 import { isChatPath } from '../features/chat/shell'
 import { useVisibleHeight } from '../lib/viewport'
@@ -73,6 +73,7 @@ export function AppShell() {
   const me = useMe().data
   const admin = useIsAdmin()
   const auditor = useIsAuditor()
+  const reviewer = useIsReviewer()
   // Signed in: the file picker may be opened any moment.
   useWarmHome(!!me)
   const idpOutage = useIdpOutage()
@@ -149,6 +150,13 @@ export function AppShell() {
             <NavLink to="/admin/audit" aria-label="Audit" title="Audit">
               <ScrollText size={20} strokeWidth={STROKE} aria-hidden="true" />
               <span className="lbl">Audit</span>
+            </NavLink>
+          )}
+          {/* So does a reviewer of gap reports, with Feedback. */}
+          {reviewer && (
+            <NavLink to="/admin/feedback" aria-label="Feedback" title="Feedback">
+              <Megaphone size={20} strokeWidth={STROKE} aria-hidden="true" />
+              <span className="lbl">Feedback</span>
             </NavLink>
           )}
         </SlidingNav>

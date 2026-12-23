@@ -51,6 +51,7 @@ import {
 } from '../../../api'
 import { POLL_MS, SHARED_KEY, useMe, useServerInfo } from '../../../lib/queries'
 import type { LimitValue } from '../../ai/limits'
+import { useGapStatus } from '../../gaps/queries'
 
 const keys = {
   apps: ['admin', 'apps'] as const,
@@ -517,6 +518,13 @@ export function useIsAuditor(): boolean {
   const show = useAuditAccess().data?.show === true
   const admin = useIsAdmin()
   return show && !admin
+}
+
+/** Someone who is not a platform admin and reads every gap report (gapReports.reviewers): Admin shows them the Feedback tab. */
+export function useIsReviewer(): boolean {
+  const status = useGapStatus().data
+  const admin = useIsAdmin()
+  return status?.enabled === true && status.reviewer === true && !admin
 }
 
 /**

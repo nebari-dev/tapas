@@ -6,8 +6,7 @@ import { Card } from '../../components/Card'
 import { problemText } from '../../lib/http'
 import { day, FIELDS, KIND_LABEL, kindOf } from './copy'
 import { useMe } from '../../lib/queries'
-import { useIsAdmin } from '../settings/admin/queries'
-import { ADMIN_REPORTS, BackLink, useListFilters } from './BackLink'
+import { ADMIN_REPORTS, BackLink, useListFilters, YOUR_REPORTS } from './BackLink'
 import { useGapReport, useMarkGapSeen } from './queries'
 
 /** One update of a report's issue, in words. */
@@ -49,11 +48,9 @@ function Updates({ updates, as: Heading }: { updates: GapUpdate[]; as: 'h2' | 'h
   )
 }
 
-/** The list a report leads back to: in Admin its list as it was left; elsewhere the person's own, or everyone's for someone who reads another person's report. */
+/** The list a report leads back to: everyone's, as it was left, from Admin or from another person's report; else the person's own. */
 function ToList({ inAdmin, mine, list }: { inAdmin?: boolean; mine: boolean; list: string }) {
-  const admin = useIsAdmin()
-  if (inAdmin || (admin && !mine)) return <BackLink to={ADMIN_REPORTS + list}>All gap reports</BackLink>
-  return mine ? <BackLink to="/reports">Your reports</BackLink> : <BackLink to="/reports?tab=all">All reports</BackLink>
+  return inAdmin || !mine ? <BackLink to={ADMIN_REPORTS + list}>All feedback</BackLink> : <BackLink to={YOUR_REPORTS}>Your reports</BackLink>
 }
 
 /** One report, as its reporter wrote it: a page of its own, or under Admin's tabs, whose title is Admin's. */

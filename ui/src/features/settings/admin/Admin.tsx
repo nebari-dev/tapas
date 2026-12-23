@@ -3,15 +3,17 @@ import { Navigate, NavLink, Outlet, useLocation } from 'react-router'
 import { Banner } from '../../../components/Banner'
 import { PartIcon } from '../../../components/Section'
 import { useMe, useServerInfo } from '../../../lib/queries'
+import { useGapStatus } from '../../gaps/queries'
 import { useAdminPlaces } from '../sections'
 import { useAuditAccess, useIsAdmin } from './queries'
 
 /**
  * Admin: the platform's settings, for platform admins, as a page of its own
  * with one tab per subject. A person's own settings are in the Settings
- * dialog instead. Someone the audit route admits, who is not an admin, has
- * the Audit page alone, titled Audit and with no tabs; anyone else who opens
- * the Audit page by its address is told why they may not read it.
+ * dialog instead. Someone who is not an admin has only the pages they may
+ * read, each titled by its own name and with no Admin tabs: Audit for whom the
+ * audit route admits, Feedback for a reviewer of gap reports. Anyone else who
+ * opens the Audit page by its address is told why they may not read it.
  */
 export function Admin() {
   const me = useMe().data
@@ -20,6 +22,7 @@ export function Admin() {
   const info = useServerInfo()
   const audit = info.data?.audit === true
   const access = useAuditAccess()
+  const gaps = useGapStatus()
   const nav = useRef<HTMLElement>(null)
   const { pathname } = useLocation()
   const onAudit = /^\/admin\/audit\/?$/.test(pathname)
@@ -34,15 +37,17 @@ export function Admin() {
       <Outlet />
     </div>
   )
+  const open = tabs.find((t) => pathname === `/admin/${t.slug}` || pathname.startsWith(`/admin/${t.slug}/`))
+  // What someone who is not an admin may read is not known yet: too early to say Admin is not for them.
+  // Only until the first answer: a request that fails is taken as the page off.
+  const settling = [info, gaps].some((q) => q.isPending && q.failureCount === 0)
   let body
   if (!me) body = null
-  // Whether the Audit page is on is not known yet: too early to say Admin is not for them.
-  // Only until the first answer: a server info that fails is taken as the page off.
-  else if (!admin && info.isPending && info.failureCount === 0) body = null
-  else if (!admin && tabs.length > 0 && !onAudit) body = <Navigate to="/admin/audit" replace />
-  // An auditor's only page, or the Audit page saying why it is not for them: no tabs to choose from.
-  else if (!admin && onAudit && audit) body = panel
-  else if (!admin && tabs.length === 0) {
+  else if (!admin && settling) body = null
+  // A page they have, or the Audit page saying why it is not for them: no tabs to choose from.
+  else if (!admin && (open || (onAudit && audit))) body = panel
+  else if (!admin && tabs.length > 0 && !(audit && access.isPending)) body = <Navigate to={`/admin/${tabs[0].slug}`} replace />
+  else if (!admin) {
     // Not answered yet: too early to say Admin is not for them.
     body = audit && access.isPending ? null : (
       <Banner tone="info" title="This area is for platform admins.">
@@ -65,7 +70,7 @@ export function Admin() {
     )
   return (
     <>
-      <h1>{me && !admin && onAudit && audit ? 'Audit' : 'Admin'}</h1>
+      <h1>{admin || !me || settling ? 'Admin' : (open?.label ?? (onAudit && audit ? 'Audit' : 'Admin'))}</h1>
       {body}
     </>
   )

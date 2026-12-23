@@ -1718,7 +1718,7 @@ window.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
     return reply(200, { answer: 'One app crashed on start and one waits for a machine with room.', refs: ['failures/AppCrashed', 'failures/NoCapacity'], dropped: { refs: 0, actions: 0 } })
   // Report a gap: on unless ?gaps=off; alice sent two reports, the first filed as an issue that has news.
   // An admin (all but ?admin=0) also reads everyone's. ?gaps=empty: nobody sent one.
-  if (key === 'GET /api/gaps/status') return reply(200, params.get('gaps') === 'off' ? { enabled: false } : { enabled: true, repository: 'example-org/feedback', reviewer: params.get('admin') !== '0' })
+  if (key === 'GET /api/gaps/status') return reply(200, params.get('gaps') === 'off' ? { enabled: false } : { enabled: true, repository: 'example-org/feedback', reviewer: params.get('admin') !== '0' || params.get('reviewer') === '1' })
   if (key === 'GET /api/gaps' && params.get('gaps') === 'off') return reply(404, { title: 'Not Found', detail: 'Report a gap is not turned on. A platform admin turns it on with gapReports.enabled.' })
   if (key === 'GET /api/gaps' && params.get('gaps') === 'empty') return reply(200, [])
   if (key === 'GET /api/gaps') return reply(200, url.searchParams.get('all') === 'true' ? everyonesGapReports() : gapReports)
@@ -1742,7 +1742,6 @@ window.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
       return reply(200, { id: gapPath[3], title: 'Chart sales.csv by month', messages: [{ id: 'm1', role: 'user', parts: [{ type: 'text', text: 'Chart sales.csv by month.' }] }, { id: 'm2', role: 'assistant', parts: [{ type: 'text', text: 'The chart came out empty: the month column did not parse.' }] }] })
     if (key.startsWith('GET ')) return reply(200, r)
   }
-  if (key === 'GET /api/me') return reply(200, admin)
   // ?admin=0 is a member who is not a platform admin, such as an auditor (with ?audit=1).
   if (key === 'GET /api/me') return reply(200, params.get('admin') === '0' ? me : admin)
   // The AI page as on a cluster whose chart points at a model gateway, with nothing saved here. ?identity=person answers further down.

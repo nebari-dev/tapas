@@ -8,7 +8,7 @@ import { choose } from '../../../test/select'
 
 afterEach(() => vi.unstubAllGlobals())
 
-const PAGE = '/admin/gap-reports'
+const PAGE = '/admin/feedback'
 
 const bug: GapReportView = {
   id: 'r1',
@@ -42,12 +42,12 @@ function admin(routes: Parameters<typeof mockApi>[0] = {}) {
 const table = () => screen.findByRole('table', { name: 'Gap reports' })
 const titles = async () => within(await table()).getAllByRole('rowheader').map((h) => h.textContent)
 
-describe('Admin, Gap reports', () => {
+describe('Admin, Feedback', () => {
   it('has a tab while Report a gap is on, and none while it is off', async () => {
     admin()
     const first = renderApp(PAGE)
     const tabs = await screen.findByRole('navigation', { name: 'Admin sections' })
-    expect((await within(tabs).findByRole('link', { name: 'Gap reports' })).getAttribute('href')).toBe(PAGE)
+    expect((await within(tabs).findByRole('link', { name: 'Feedback' })).getAttribute('href')).toBe(PAGE)
     first.unmount()
     vi.unstubAllGlobals()
 
@@ -57,7 +57,7 @@ describe('Admin, Gap reports', () => {
     // Its address still says why there is nothing to read.
     expect(await screen.findByText(off)).toBeTruthy()
     expect(api.count('GET', '/api/gaps/status')).toBeGreaterThan(0)
-    expect(within(screen.getByRole('navigation', { name: 'Admin sections' })).queryByRole('link', { name: 'Gap reports' })).toBeNull()
+    expect(within(screen.getByRole('navigation', { name: 'Admin sections' })).queryByRole('link', { name: 'Feedback' })).toBeNull()
   })
 
   it("lists everyone's reports with who sent each, its kind and its issue, and says the list is audited", async () => {
@@ -120,7 +120,7 @@ describe('Admin, Gap reports', () => {
     const underTab = () => {
       expect(screen.getAllByRole('heading', { level: 1 }).map((h) => h.textContent)).toEqual(['Admin'])
       const tabs = screen.getByRole('navigation', { name: 'Admin sections' })
-      expect(within(tabs).getByRole('link', { name: 'Gap reports' }).className).toContain('active')
+      expect(within(tabs).getByRole('link', { name: 'Feedback' }).className).toContain('active')
     }
     renderApp(`${PAGE}?kind=bug&q=job`)
     await userEvent.click(await screen.findByRole('link', { name: 'Saving a job fails' }))
@@ -133,7 +133,7 @@ describe('Admin, Gap reports', () => {
     underTab()
     await userEvent.click(screen.getByRole('link', { name: 'The report' }))
     await screen.findByText('An error toast')
-    await userEvent.click(screen.getByRole('link', { name: 'All gap reports' }))
+    await userEvent.click(screen.getByRole('link', { name: 'All feedback' }))
     expect(await titles()).toEqual(['Saving a job fails'])
     expect(location()).toBe(`${PAGE}?kind=bug&q=job`)
   })
@@ -165,23 +165,48 @@ describe('Admin, Gap reports', () => {
     admin({ 'GET /api/gaps/r1': { body: bug }, 'GET /api/gaps/r4': { body: { ...bug, id: 'r4', title: 'Mine', reporter: { username: adminMe.username } } } })
     renderApp('/reports/r1')
     await screen.findByRole('heading', { name: 'Saving a job fails' })
-    expect(screen.getByRole('link', { name: 'All gap reports' }).getAttribute('href')).toBe(PAGE)
+    expect(screen.getByRole('link', { name: 'All feedback' }).getAttribute('href')).toBe(PAGE)
     go('/reports/r4')
     await screen.findByRole('heading', { name: 'Mine' })
-    expect(screen.getByRole('link', { name: 'Your reports' }).getAttribute('href')).toBe('/reports')
+    expect(screen.getByRole('link', { name: 'Your reports' }).getAttribute('href')).toBe('/settings/reports')
   })
 
-  it('leads a reviewer who is not an admin back to All reports', async () => {
+  it('gives a reviewer who is not an admin the Feedback page alone, from the sidebar', async () => {
     admin({ 'GET /api/me': { body: me }, 'GET /api/gaps/r2': { body: feature } })
     renderApp('/reports/r2')
     await screen.findByRole('heading', { name: 'Export to CSV' })
-    expect(screen.getByRole('link', { name: 'All reports' }).getAttribute('href')).toBe('/reports?tab=all')
+    expect(screen.getByRole('link', { name: 'All feedback' }).getAttribute('href')).toBe(PAGE)
+    const side = screen.getByRole('navigation', { name: 'Main' })
+    expect(within(side).queryByRole('link', { name: 'Admin' })).toBeNull()
+    await userEvent.click(within(side).getByRole('link', { name: 'Feedback' }))
+    expect(await titles()).toHaveLength(3)
+    expect(location()).toBe(PAGE)
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Feedback')
+    expect(screen.queryByRole('navigation', { name: 'Admin sections' })).toBeNull()
+    // The rest of Admin is not theirs.
+    go('/admin/models')
+    await waitFor(() => expect(location()).toBe(PAGE))
   })
 
-  it('is asked for nothing when a member who is not an admin opens it', async () => {
-    const api = admin({ 'GET /api/me': { body: me } })
+  it('gives someone who is an auditor and a reviewer both pages', async () => {
+    admin({
+      'GET /api/me': { body: me },
+      'GET /api/info': { body: { apiDocs: false, audit: true } },
+      'GET /api/audit/access': { body: { show: true } },
+    })
+    renderApp(PAGE)
+    expect(await titles()).toHaveLength(3)
+    const side = screen.getByRole('navigation', { name: 'Main' })
+    expect(await within(side).findByRole('link', { name: 'Audit' })).toBeTruthy()
+    expect(within(side).getByRole('link', { name: 'Feedback' })).toBeTruthy()
+    expect(location()).toBe(PAGE)
+  })
+
+  it('is asked for nothing when a member who is neither admin nor reviewer opens it', async () => {
+    const api = admin({ 'GET /api/me': { body: me }, 'GET /api/gaps/status': { body: { enabled: true } } })
     renderApp(PAGE)
     expect(await screen.findByText('This area is for platform admins.')).toBeTruthy()
+    expect(within(screen.getByRole('navigation', { name: 'Main' })).queryByRole('link', { name: 'Feedback' })).toBeNull()
     expect(api.count('GET', '/api/gaps')).toBe(0)
   })
 })
@@ -199,7 +224,7 @@ describe('Reports in the command palette', () => {
     admin({ 'GET /api/me': { body: me }, 'GET /api/gaps/status': { body: { enabled: true } }, 'GET /api/gaps': { body: [] } })
     const dialog = await find('Your reports')
     await userEvent.click(await within(dialog).findByRole('option', { name: /Your reports/ }))
-    await waitFor(() => expect(location()).toBe('/reports'))
+    await waitFor(() => expect(location()).toBe('/settings/reports'))
   })
 
   it('has no reports to go to while it is off', async () => {

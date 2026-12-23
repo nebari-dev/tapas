@@ -1,7 +1,10 @@
 import { ArrowLeft } from 'lucide-react'
 import { Link, useLocation } from 'react-router'
 
-export const ADMIN_REPORTS = '/admin/gap-reports'
+/** Everyone's reports, for platform admins and reviewers. */
+export const ADMIN_REPORTS = '/admin/feedback'
+/** The reports the person sent: an entry of the Settings dialog. */
+export const YOUR_REPORTS = '/settings/reports'
 
 /** The filters of Admin's list a report was opened from (its address's "?..."), kept in the history entry; empty when it was opened by its address. */
 export function useListFilters(): string {

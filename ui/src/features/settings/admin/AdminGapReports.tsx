@@ -20,7 +20,7 @@ const ISSUES = ['open', 'closed', 'none']
 const issueOf = (r: GapReportView) => (!r.issue ? 'none' : r.issue.state === 'closed' ? 'closed' : 'open')
 
 /**
- * Admin, Gap reports: every bug and feature request people sent. The filters
+ * Admin, Feedback: every bug and feature request people sent. The filters
  * work on the list already here, because the server records each list of
  * every report in the audit log, and are kept in the page's address, so Back
  * from a report returns to the same list.
@@ -55,7 +55,7 @@ export function AdminGapReports() {
 
   return (
     <SettingsPage
-      label="Gap reports"
+      label="Feedback"
       intro="The bugs and feature requests people sent with Report a gap, newest first. Opening this list, or a report someone else sent, is recorded in the audit log."
     >
       {reports.isError ? (
