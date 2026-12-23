@@ -12,6 +12,8 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
@@ -107,11 +109,17 @@ func TestASlackMessageRunsAsItsSenderAndItsChangesWaitForApproval(t *testing.T) 
 		return strings.TrimPrefix(b.srv.URL, "http://"), nil
 	}
 	slack := newSlackFake(t)
+	secretFile, tokenFile := filepath.Join(t.TempDir(), "signing-secret"), filepath.Join(t.TempDir(), "bot-token")
+	for file, text := range map[string]string{secretFile: slackSecret, tokenFile: "xoxb-test-1"} {
+		if err := os.WriteFile(file, []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
 	aliceChat := chatApp(alice, "chat", "Running")
 	f := apitest.New(t, apitest.Options{
 		Mcp: true, PublicURL: "https://tapas.example.org", AppAddr: addr, People: []apitest.TestPerson{apitest.SignedIn("bob", time.Time{})},
 		Slack: slackbot.Config{
-			Enabled: true, SigningSecret: []byte(slackSecret), BotToken: "xoxb-test-1", TeamID: "T0001", Connector: "slack", SlackAPI: slack.srv.URL,
+			Enabled: true, SigningSecretFile: secretFile, BotTokenFile: tokenFile, TeamID: "T0001", Connector: "slack", SlackAPI: slack.srv.URL,
 		},
 	}, chatTemplate(), aliceChat, chatApp(bob, "chat", "Running"), gatewaytest.Template("streamlit", "streamlit"), apitest.RunningSalesOf(alice))
 	aliceSession := f.LoginAlice() // alice, an admin, has signed in

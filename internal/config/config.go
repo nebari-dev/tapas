@@ -929,10 +929,11 @@ type SlackCfg struct {
 	// accounts with. Default slack.
 	Connector string `json:"connector,omitempty"`
 	// SigningSecretFile holds the Slack app's signing secret, which every
-	// event is checked against.
+	// event is checked against. Read when events come, not at start: until
+	// it is there, events are answered 503.
 	SigningSecretFile string `json:"signingSecretFile,omitempty"`
 	// BotTokenFile holds the Slack app's bot token (xoxb-), which posts the
-	// replies.
+	// replies. Read as SigningSecretFile is.
 	BotTokenFile string `json:"botTokenFile,omitempty"`
 }
 
@@ -958,11 +959,13 @@ func (c SlackCfg) validate(p Platform, bad func(key, format string, a ...any)) {
 	if !slackSlugPattern.MatchString(c.Connector) {
 		bad("slack.connector", "%q is not a connector slug such as slack", c.Connector)
 	}
-	if c.SigningSecretFile == "" {
-		bad("slack.signingSecretFile", "required with slack.enabled: every event is checked against the signing secret")
+	// The files are not read here: they may appear later (a Secret created
+	// after Slack was turned on), and the endpoint waits for them.
+	if !filepath.IsAbs(c.SigningSecretFile) {
+		bad("slack.signingSecretFile", "required with slack.enabled: the absolute path of the file holding the signing secret, which every event is checked against")
 	}
-	if c.BotTokenFile == "" {
-		bad("slack.botTokenFile", "required with slack.enabled: the replies are posted with the bot token")
+	if !filepath.IsAbs(c.BotTokenFile) {
+		bad("slack.botTokenFile", "required with slack.enabled: the absolute path of the file holding the bot token, which posts the replies")
 	}
 }
 

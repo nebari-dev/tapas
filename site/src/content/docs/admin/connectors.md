@@ -67,13 +67,8 @@ Who sent a message is only ever the person whose Slack connection was made with 
    - **OAuth & Permissions**: add the **bot token scopes** `im:history` and `chat:write`, then **Install to Workspace** again. Copy the **Bot User OAuth Token** (`xoxb-`).
    - **Basic Information**: copy the **Signing Secret**.
    - **App Home**: turn on the **Messages tab** and tick **Allow users to send Slash commands and messages from the messages tab**.
-   - **Event Subscriptions**: turn it on, set the **Request URL** to `https://<tapas host>/slack/events` (Slack checks it once Tapas runs with Slack on), and under **Subscribe to bot events** add `message.im`.
-3. Store both secrets in a Secret in the release namespace and turn it on:
-
-```sh
-kubectl -n <namespace> create secret generic tapas-slack \
-  --from-file=signing-secret=./signing-secret --from-file=bot-token=./bot-token
-```
+   - **Event Subscriptions**: turn it on, set the **Request URL** to `https://<tapas host>/slack/events` (Slack checks it; the check passes once Slack is on and the Secret below exists), and under **Subscribe to bot events** add `message.im`.
+3. Turn it on, naming the Secret that will hold both secrets. The Secret need not exist yet, so this can go in your GitOps repository first:
 
 ```yaml
 gateway:
@@ -83,6 +78,19 @@ config:
     enabled: true
     teamID: T0123ABCD # your workspace's id
     connector: slack  # the Slack connector's short name
+```
+
+4. Create the Secret in the release namespace, now or later:
+
+```sh
+kubectl -n <namespace> create secret generic tapas-slack \
+  --from-file=signing-secret=./signing-secret --from-file=bot-token=./bot-token
+```
+
+No restart is needed: Kubernetes adds the files to the running gateway within a minute or two, and Tapas reads them within 10 seconds after that. Until then the gateway runs as usual and `/slack/events` answers Slack with 503, which Slack retries. Each attempt (at most one every 10 seconds) logs a warning `slack.secrets_missing` naming the file it waits for, for example `waiting for the Slack app's Secret: slack.signingSecretFile /etc/javo-slack/signing-secret cannot be read`, never what a file holds. To see whether it still waits:
+
+```sh
+kubectl -n <namespace> logs deploy/javo-gateway | grep slack.secrets_missing   # deploy/javo with SQLite
 ```
 
 Every request to `/slack/events` must carry Slack's signature made with the signing secret within the last five minutes, or it is refused before it is read. Each event is taken once, also when Slack retries it. Off, the address answers 404.

@@ -337,7 +337,10 @@ gateway:
   # for config.slack: key signing-secret (Basic Information > Signing
   # Secret) and key bot-token (OAuth & Permissions > Bot User OAuth Token,
   # xoxb-). The gateway mounts it, and config.slack's files point at it
-  # unless set. Needed only with config.slack.enabled.
+  # unless set. Needed only with config.slack.enabled. It may be created
+  # after Slack is turned on: the gateway starts without it, answers
+  # Slack 503 and logs slack.secrets_missing until its files appear, then
+  # takes events with no restart.
   slackSecret: ""
   # Name of a Secret in the release namespace whose key client-secret is the
   # OIDC client secret. The gateway mounts it, and config.auth.oidc
@@ -961,7 +964,8 @@ config:
   # groups, connectors and approvals; a change still waits for approval in
   # the browser). Off by default. Needs connectors on with a Slack
   # connector people connected (connector, below), chat on,
-  # gateway.slackSecret, and the Slack app set up as the Slack connector's
+  # gateway.slackSecret (named here first, the Secret created later is
+  # fine), and the Slack app set up as the Slack connector's
   # setup text says (bot scopes im:history and chat:write, Event
   # Subscriptions for message.im at https://<ui host>/slack/events, App Home
   # messages tab on). Only direct messages to the app are answered, never

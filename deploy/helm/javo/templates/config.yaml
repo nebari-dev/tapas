@@ -55,7 +55,10 @@ rendered as templates. */ -}}
 {{- if not $slack.botTokenFile }}{{ $_ := set $slack "botTokenFile" (printf "%s/bot-token" (include "javo.slackSecretDir" $)) }}{{ end -}}
 {{- end -}}
 {{- if not (and $slack.signingSecretFile $slack.botTokenFile) -}}
-{{- fail "config.slack.enabled needs gateway.slackSecret: a Secret with keys signing-secret (the Slack app's signing secret) and bot-token (its xoxb- bot token)" -}}
+{{- fail "config.slack.enabled needs gateway.slackSecret: the name of a Secret with keys signing-secret (the Slack app's signing secret) and bot-token (its xoxb- bot token); it may be created later" -}}
+{{- end -}}
+{{- if not (regexMatch "^T[A-Z0-9]{2,30}$" (toString (default "" $slack.teamID))) -}}
+{{- fail (printf "config.slack.teamID: %q is not a Slack workspace id such as T0123ABCD" (toString (default "" $slack.teamID))) -}}
 {{- end -}}
 {{- $_ := set $cfg "slack" $slack -}}
 {{- end -}}

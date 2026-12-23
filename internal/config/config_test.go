@@ -1196,7 +1196,9 @@ func TestWorkflowImportAllowHosts(t *testing.T) {
 
 // Slack direct messages are off by default. On, they need connectors (the
 // sender is found by their Slack connection), chat (the turn runs in it),
-// the workspace's id and both secrets as files.
+// the workspace's id and both secrets as files, named by absolute paths.
+// The files need not exist yet: the Slack app's Secret may be created
+// after Slack is turned on.
 func TestSlackIsOffByDefaultAndNeedsItsParts(t *testing.T) {
 	p, err := load(t, "auth:\n  local:\n    enabled: true\n")
 	if err != nil {
@@ -1215,13 +1217,15 @@ func TestSlackIsOffByDefaultAndNeedsItsParts(t *testing.T) {
 		t.Fatalf("slack = %+v", p.Slack)
 	}
 	for name, tc := range map[string]struct{ yaml, key string }{
-		"connectors off": {"auth:\n  local:\n    enabled: true\n" + slack, "connectors.enabled"},
-		"chat off":       {conns + "chat:\n  enabled: false\n" + slack, "chat.enabled"},
-		"no team":        {conns + strings.Replace(slack, "  teamID: T0001\n", "", 1), "slack.teamID"},
-		"bad team":       {conns + strings.Replace(slack, "T0001", "t0001", 1), "slack.teamID"},
-		"no secret":      {conns + strings.Replace(slack, "  signingSecretFile: /etc/javo-slack/signing-secret\n", "", 1), "slack.signingSecretFile"},
-		"no bot token":   {conns + strings.Replace(slack, "  botTokenFile: /etc/javo-slack/bot-token\n", "", 1), "slack.botTokenFile"},
-		"bad connector":  {conns + slack + "  connector: Slack\n", "slack.connector"},
+		"connectors off":         {"auth:\n  local:\n    enabled: true\n" + slack, "connectors.enabled"},
+		"chat off":               {conns + "chat:\n  enabled: false\n" + slack, "chat.enabled"},
+		"no team":                {conns + strings.Replace(slack, "  teamID: T0001\n", "", 1), "slack.teamID"},
+		"bad team":               {conns + strings.Replace(slack, "T0001", "t0001", 1), "slack.teamID"},
+		"no secret":              {conns + strings.Replace(slack, "  signingSecretFile: /etc/javo-slack/signing-secret\n", "", 1), "slack.signingSecretFile"},
+		"no bot token":           {conns + strings.Replace(slack, "  botTokenFile: /etc/javo-slack/bot-token\n", "", 1), "slack.botTokenFile"},
+		"secret not absolute":    {conns + strings.Replace(slack, "/etc/javo-slack/signing-secret", "signing-secret", 1), "slack.signingSecretFile"},
+		"bot token not absolute": {conns + strings.Replace(slack, "/etc/javo-slack/bot-token", "bot-token", 1), "slack.botTokenFile"},
+		"bad connector":          {conns + slack + "  connector: Slack\n", "slack.connector"},
 	} {
 		if _, err := load(t, tc.yaml); err == nil || !strings.Contains(err.Error(), tc.key) {
 			t.Errorf("%s: %v, want an error naming %s", name, err, tc.key)
