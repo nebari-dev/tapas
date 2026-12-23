@@ -496,7 +496,7 @@ describe('New job', () => {
     await choose(screen.getByLabelText('Parameter 1 type'), 'integer')
     await userEvent.type(screen.getByLabelText('Parameter 1 value'), '7')
     expect(help.getByText('days = 7')).toBeTruthy()
-    expect(help.getByText(/^These are default values/).textContent).toMatch(/Run now uses them.*API.*that run only/)
+    expect(help.getByText(/^These are default values/).textContent).toMatch(/Run now asks for the values of each run, starting from these.*API.*that run only/)
   })
 
   it('shows a cron the server rejects under the cron field and keeps the form', async () => {
