@@ -307,20 +307,28 @@ func newMCPFixture(t *testing.T) *mcpFixture {
 	return &mcpFixture{Fixture: f, url: s.URL, alice: f.LoginAlice()}
 }
 
-// bearerTransport adds a bearer token to every request.
-type bearerTransport struct{ token string }
+// bearerTransport adds a bearer token to every request. It sends through
+// its own connections, not http.DefaultTransport's: a parallel test's
+// httptest.Server.Close closes every idle connection of the shared one and
+// can break this client's stream mid-request.
+type bearerTransport struct {
+	token string
+	base  *http.Transport
+}
 
 func (b bearerTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 	r = r.Clone(r.Context())
 	r.Header.Set("Authorization", "Bearer "+b.token)
-	return http.DefaultTransport.RoundTrip(r)
+	return b.base.RoundTrip(r)
 }
 
 func (f *mcpFixture) connect(t *testing.T, tok string) *sdk.ClientSession {
 	t.Helper()
 	c := sdk.NewClient(&sdk.Implementation{Name: "claude-code", Version: "1"}, nil)
+	base := &http.Transport{}
+	t.Cleanup(base.CloseIdleConnections)
 	cs, err := c.Connect(context.Background(), &sdk.StreamableClientTransport{
-		Endpoint: f.url + "/mcp", HTTPClient: &http.Client{Transport: bearerTransport{tok}}, MaxRetries: -1,
+		Endpoint: f.url + "/mcp", HTTPClient: &http.Client{Transport: bearerTransport{tok, base}}, MaxRetries: -1,
 	}, nil)
 	if err != nil {
 		t.Fatal(err)
