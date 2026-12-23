@@ -183,7 +183,7 @@ describe('AppShell', () => {
     setup()
     expect(screen.queryByRole('button', { name: 'Sign out' })).toBeNull()
     await userEvent.click(await screen.findByRole('button', { name: 'Account: Alice' }))
-    expect(screen.getAllByRole('menuitem', { name: 'Sign out' })).toHaveLength(1)
+    expect(await screen.findAllByRole('menuitem', { name: 'Sign out' })).toHaveLength(1)
   })
 
   describe('sign-out', () => {
@@ -214,7 +214,7 @@ describe('AppShell', () => {
       )
       if (access) await waitFor(() => expect(api.count('GET', '/api/auth/agent-access')).toBe(1))
       await userEvent.click(await screen.findByRole('button', { name: 'Account: Alice' }))
-      await userEvent.click(screen.getByRole('menuitem', { name: 'Sign out' }))
+      await userEvent.click(await screen.findByRole('menuitem', { name: 'Sign out' }))
       await screen.findByText('Login placeholder')
       return screen.getByTestId('where').textContent
     }
@@ -243,7 +243,7 @@ describe('AppShell', () => {
   it('opens settings from the account menu at the foot of the sidebar', async () => {
     setup()
     await userEvent.click(await screen.findByRole('button', { name: 'Account: Alice' }))
-    await userEvent.click(screen.getByRole('menuitem', { name: 'Settings' }))
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Settings' }))
     expect(screen.getByText('Settings placeholder')).toBeTruthy()
   })
 
@@ -278,7 +278,7 @@ describe('AppShell', () => {
     const menu = screen.getByRole('button', { name: 'Open menu' })
     await userEvent.click(menu)
     await userEvent.click(await screen.findByRole('button', { name: /^Account:/ }))
-    await userEvent.click(screen.getByRole('menuitem', { name: 'Settings' }))
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Settings' }))
     expect(menu.getAttribute('aria-expanded')).toBe('false')
   })
 

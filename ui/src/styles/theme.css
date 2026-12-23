@@ -90,7 +90,7 @@
   --accent:#9db3ff; --accent-soft:#23293f; --accent-text:#9db3ff;
   --hover:rgba(235,237,242,.06); --hover-ink:rgba(255,255,255,.16);
   --ok:#22c55e; --ok-soft:#0c2a18; --warn:#f59e0b; --warn-soft:#2e1d05; --err:#f87171; --err-soft:#3a1010; --info:#9db3ff; --info-soft:#23293f; --idle:#8d8f94; --idle-soft:#1c1f26;
-  --shadow:0 1px 2px rgba(0,0,0,.3); --shadow-md:0 6px 20px rgba(0,0,0,.35); --shadow-lg:0 12px 32px -4px rgba(0,0,0,.5),0 1px 3px rgba(0,0,0,.3); --scrim:rgba(15,20,41,.56);
+  --shadow:0 1px 2px rgba(0,0,0,.3); --shadow-sm:0 1px 2px rgba(0,0,0,.4); --shadow-md:0 6px 20px rgba(0,0,0,.35); --shadow-lg:0 12px 32px -4px rgba(0,0,0,.5),0 1px 3px rgba(0,0,0,.3); --scrim:rgba(15,20,41,.56);
   --logo-marimo:#cccccc;
   --log-dim:#8b92a4; --log-err:#ff7b72; --log-warn:#e3b341; --log-ok:#3fb950; --log-info:#6cb6ff; --log-key:#ffa657;
   --log-string:#56d4bc; --log-number:#d2a8ff; --log-path:#39c5cf; --log-source:#f778ba;
@@ -115,7 +115,7 @@
   --accent:#9db3ff; --accent-soft:#23293f; --accent-text:#9db3ff;
   --hover:rgba(235,237,242,.06); --hover-ink:rgba(255,255,255,.16);
   --ok:#22c55e; --ok-soft:#0c2a18; --warn:#f59e0b; --warn-soft:#2e1d05; --err:#f87171; --err-soft:#3a1010; --info:#9db3ff; --info-soft:#23293f; --idle:#8d8f94; --idle-soft:#1c1f26;
-  --shadow:0 1px 2px rgba(0,0,0,.3); --shadow-md:0 6px 20px rgba(0,0,0,.35); --shadow-lg:0 12px 32px -4px rgba(0,0,0,.5),0 1px 3px rgba(0,0,0,.3); --scrim:rgba(15,20,41,.56);
+  --shadow:0 1px 2px rgba(0,0,0,.3); --shadow-sm:0 1px 2px rgba(0,0,0,.4); --shadow-md:0 6px 20px rgba(0,0,0,.35); --shadow-lg:0 12px 32px -4px rgba(0,0,0,.5),0 1px 3px rgba(0,0,0,.3); --scrim:rgba(15,20,41,.56);
   --logo-marimo:#cccccc;
   --log-dim:#8b92a4; --log-err:#ff7b72; --log-warn:#e3b341; --log-ok:#3fb950; --log-info:#6cb6ff; --log-key:#ffa657;
   --log-string:#56d4bc; --log-number:#d2a8ff; --log-path:#39c5cf; --log-source:#f778ba;

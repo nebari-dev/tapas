@@ -44,8 +44,8 @@
   --color-secondary-foreground: var(--text);
   --color-muted: var(--surface-2);
   --color-muted-foreground: var(--text-2);
-  /* shadcn's accent is the hover and highlight ground, not the Tapas brand color. */
-  --color-accent: var(--surface-2);
+  /* shadcn's accent is the hover and highlight ground (Figma's bg/hover), not the Tapas brand color. */
+  --color-accent: var(--hover);
   --color-accent-foreground: var(--text);
   --color-destructive: var(--err);
   /* Tapas status colors, for state icons (a tool call that ran, failed or waits). */

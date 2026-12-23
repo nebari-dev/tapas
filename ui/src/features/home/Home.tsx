@@ -10,6 +10,7 @@ import { LayoutDashboard, RotateCcw } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router'
 import { Confirm } from '../../components/Confirm'
+import { IconButton } from '../../components/IconButton'
 import { useStartChatInBackground } from '../chat/queries'
 import { blockType, settingsOf } from './blockTypes'
 import { BlockBody } from './blocks'
@@ -210,9 +211,7 @@ export function Home() {
       )}
       {/* Customize keeps one place whatever the page holds: the window's bottom right corner. Not when the layout could not be read: saving would replace one the person may have. */}
       {!editing && !stacked && !home.isError && (
-        <button type="button" className="icon-btn home-customize" aria-label="Customize" title="Customize Home" onClick={() => setDraft({ steps: [saved], at: 0 })}>
-          <LayoutDashboard size={18} aria-hidden="true" />
-        </button>
+        <IconButton icon={LayoutDashboard} label="Customize" className="home-customize" onClick={() => setDraft({ steps: [saved], at: 0 })} />
       )}
       <Grid
         blocks={blocks}

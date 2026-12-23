@@ -10,6 +10,7 @@ import { useEffect, useId, useRef, useState } from 'react'
 import { NavLink, useLocation, useNavigate } from 'react-router'
 import type { ChatConversation } from '../api'
 import { Confirm } from '../components/Confirm'
+import { IconButton } from '../components/IconButton'
 import ChatHistory from '../features/chat/ChatHistory'
 import { groupByDay, matching } from '../features/chat/history'
 import { isChatAppStarting, useChatConversations, useChatStatus, useDeleteConversation } from '../features/chat/queries'
@@ -28,9 +29,7 @@ function ChatRow({ c, onDelete }: { c: ChatConversation; onDelete: (c: ChatConve
       <NavLink to={`/chat/${c.id}`} title={title}>
         {title}
       </NavLink>
-      <button type="button" className="side-icon side-chat-delete" aria-label={`Delete ${title}`} title="Delete" onClick={(e) => onDelete(c, e.currentTarget)}>
-        <Trash2 size={14} aria-hidden="true" />
-      </button>
+      <IconButton icon={Trash2} label={`Delete ${title}`} className="side-chat-delete" onClick={(e) => onDelete(c, e.currentTarget)} />
     </li>
   )
 }
@@ -100,25 +99,14 @@ export function ChatList() {
                 if (e.key === 'Escape') closeSearch()
               }}
             />
-            <button type="button" className="side-icon" aria-label="Close search" onClick={closeSearch}>
-              <X size={14} aria-hidden="true" />
-            </button>
+            <IconButton icon={X} label="Close search" onClick={closeSearch} />
           </div>
         ) : (
           <>
             <h2 id={headId} className="side-chats-title">
               All
             </h2>
-            <button
-              ref={searchButton}
-              type="button"
-              className="side-icon"
-              aria-label="Search conversations"
-              title="Search conversations"
-              onClick={() => setSearching(true)}
-            >
-              <Search size={16} aria-hidden="true" />
-            </button>
+            <IconButton ref={searchButton} icon={Search} label="Search conversations" onClick={() => setSearching(true)} />
             <ChatHistory />
           </>
         )}
