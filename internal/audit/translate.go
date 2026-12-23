@@ -238,6 +238,15 @@ func StoredAction(name string) string {
 	return name
 }
 
+// KindName is the format's name of a stored object kind. Rows of gap reports
+// were written with a hyphen, which the format refuses, up to Tapas 0.5.51.
+func KindName(stored string) string {
+	if stored == "gap-report" {
+		return "gap_report"
+	}
+	return stored
+}
+
 // settings are the names of Tapas's own settings, which are constants of
 // its code, by object kind.
 var settings = map[string][]string{
@@ -257,7 +266,7 @@ func Translate(r Row) Event {
 		Version: Version, ID: clean(ident, r.ID), Time: r.At.UTC(), Action: clean(word, ActionName(r.Action)), Result: ResultRefused,
 		Outcome: m.outcomes[d.text(m.outcome)], Count: d.number(m.count), Bytes: d.number(m.bytes),
 		ActorKind: "person", ActorSubject: clean(ident, r.ActorSubject),
-		ObjectKind: clean(word, r.ObjectKind), ObjectID: objectID(r), ObjectOwner: clean(ident, r.OwnerSubject),
+		ObjectKind: clean(word, KindName(r.ObjectKind)), ObjectID: objectID(r), ObjectOwner: clean(ident, r.OwnerSubject),
 	}
 	if r.Allowed {
 		e.Result = ResultAllowed
