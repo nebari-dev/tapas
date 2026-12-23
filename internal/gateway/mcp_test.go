@@ -247,6 +247,34 @@ func TestProposePlanStoresAPlanAndAppliesNothing(t *testing.T) {
 	}
 }
 
+// propose_plan proposes a new app (create-app), which has no propose tool
+// of its own: the person approves it and the app is created as theirs.
+func TestProposePlanProposesANewApp(t *testing.T) {
+	t.Parallel()
+	f := newMCPFixture(t)
+	cs := f.connect(t, f.NewToken(f.alice, `{"name":"agent","scope":"propose"}`).Token)
+	list, err := cs.ListTools(context.Background(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tl := range list.Tools {
+		if tl.Name == "create-app_workspace" {
+			t.Fatal("create-app has a propose tool of its own")
+		}
+	}
+	res, text := callTool(t, cs, "propose_plan", map[string]any{"action": "create-app", "target": "Sales report", "params": map[string]any{"template": "streamlit", "file": "reports/app.py"}})
+	var plan struct{ PlanID, State, Summary string }
+	if err := json.Unmarshal([]byte(text), &plan); err != nil || res.IsError || plan.State != "awaiting_approval" || plan.Summary != reasons.Msg(reasons.MsgActionCreateApp, "Sales report", "streamlit") {
+		t.Fatalf("propose_plan: %s", text)
+	}
+	if w := f.Do("POST", "/api/plans/"+plan.PlanID+"/approve", "", f.alice); w.Code != http.StatusOK {
+		t.Fatalf("approve: %d %s", w.Code, w.Body)
+	}
+	if app := f.GetWorkspace(apitest.LocalAlice(), "sales-report"); app.Template != "streamlit" || app.File != "reports/app.py" {
+		t.Fatalf("created %+v", app)
+	}
+}
+
 // propose_plan refuses what it does not offer, a connector's call among
 // them (the connector's own tool proposes that), and what the plans route
 // refuses, in the route's words. No plan is stored.

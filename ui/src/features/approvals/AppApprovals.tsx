@@ -25,9 +25,9 @@ function AppBanner({ plan, onDecided, toast }: { plan: Plan; onDecided: (p: Plan
   )
 }
 
-// A job-connectors plan names a job, and an import-workflow plan a workflow:
-// either may share its name with an app.
-const NOT_APPS = ['job-connectors', 'import-workflow']
+// A job-connectors plan names a job, an import-workflow plan a workflow, and
+// a create-app plan an app not made yet: any may share its name with an app.
+const NOT_APPS = ['job-connectors', 'import-workflow', 'create-app']
 
 /** The requests waiting for the person on one of their apps, on that app's page; nothing when none. */
 export function AppApprovals({ name }: { name: string }) {

@@ -26,6 +26,8 @@ type Actor struct {
 	// Agent is the short name of the coding agent app whose token acted
 	// within an agent's own limits (it is not trusted); empty otherwise.
 	// What such a token makes, or changes in what an app or job runs, is
-	// marked with it (App.MadeBy, Job.MadeBy).
+	// marked with it (App.MadeBy, Job.MadeBy). It is also set, with no
+	// token, for the owner's approval of an app such an agent proposed
+	// (create-app), so that app is marked the same way.
 	Agent string
 }

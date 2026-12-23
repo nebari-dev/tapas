@@ -1,4 +1,4 @@
-import { CircleAlert, CircleCheck, EyeOff, FolderOpen, ListChecks, Power, RotateCw, Send, Trash2, Undo2, User, type LucideIcon } from 'lucide-react'
+import { CircleAlert, CircleCheck, EyeOff, FolderOpen, ListChecks, Lock, Power, RotateCw, Send, Trash2, Undo2, User, type LucideIcon } from 'lucide-react'
 import type { ReactNode } from 'react'
 import { Link } from 'react-router'
 import type { Plan } from '../../api'
@@ -352,6 +352,38 @@ export function describe(plan: Plan): Request {
           verb: `import ${app}`,
           past: `You imported ${app}.`,
           details: (p.changes ?? []).map((c) => ({ label: cap(c.field), value: c.field === 'commit' || c.field === 'digest' ? <code>{c.to}</code> : c.to })),
+        }
+      }
+      case 'create-app': {
+        const to = (field: string) => p.changes?.find((c) => c.field === field)?.to ?? ''
+        const tpl = to('template') || (p.params?.template ?? '')
+        const ask = `Create the app ${app} from ${tpl}?`
+        const shown = (field: string, label: string, code: boolean) => (to(field) ? [{ label, value: code ? <code>{to(field)}</code> : to(field) }] : [])
+        return {
+          ...base,
+          question: (
+            <>
+              Create the app <b>{app}</b> from {tpl}?
+            </>
+          ),
+          questionText: ask,
+          banner: `${agent} asks: ${ask.charAt(0).toLowerCase()}${ask.slice(1)}`,
+          bannerText: `${agent} asks: ${ask.charAt(0).toLowerCase()}${ask.slice(1)}`,
+          say: 'It is made as yours, as New app would make it, with what is listed below.',
+          chips: [
+            { tone: 'warn', icon: Power, text: 'Starts at once', detail: 'It starts as soon as it is made and counts toward your apps.' },
+            // Tapas pins the coding agent that proposed it: the app gets no more than that agent does.
+            ...(p.params?.agent
+              ? [{ tone: 'ok' as const, icon: Lock, text: `Within ${agent}'s limits`, detail: `It gets no SSH keys, and opens only what ${agent} can open, until you change what it runs.` }]
+              : []),
+            { tone: 'ok', icon: Undo2, text: 'You can delete it later', detail: "From the app's page, at any time." },
+          ],
+          primary: 'Create app',
+          applied: <>Created. The {ref} app is starting.</>,
+          toast: `Created ${app}. It is starting.`,
+          verb: `create ${app}`,
+          past: `You created ${app}.`,
+          details: [appRow, { label: 'Template', value: tpl }, ...shown('file', 'File', true), ...shown('command', 'Command', true), ...shown('size', 'Size', false)],
         }
       }
       case 'delete':

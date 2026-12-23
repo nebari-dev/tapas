@@ -352,18 +352,18 @@ const ProposePlanTool = "propose_plan"
 
 // proposePlanTool is ProposePlanTool. It offers the actions of cfg.Actions,
 // actions.JobConnectors (its one parameter is a JSON object the agents'
-// guide teaches) and actions.ImportWorkflow, which have no propose tool of
-// their own. A connector's call is left to the connector's own tool. A nil
-// tool when there is no action.
+// guide teaches), actions.ImportWorkflow and actions.CreateApp, which have
+// no propose tool of their own. A connector's call is left to the
+// connector's own tool. A nil tool when there is no action.
 func proposePlanTool(cfg Config) tool {
-	ids := make([]string, 0, len(cfg.Actions)+2)
+	ids := make([]string, 0, len(cfg.Actions)+3)
 	for _, a := range cfg.Actions {
 		ids = append(ids, a.ID)
 	}
 	if len(ids) == 0 {
 		return tool{}
 	}
-	ids = append(ids, actions.JobConnectors, actions.ImportWorkflow)
+	ids = append(ids, actions.JobConnectors, actions.ImportWorkflow, actions.CreateApp)
 	t := &sdk.Tool{
 		Name: ProposePlanTool,
 		Description: "Propose a change to the person's apps or jobs, as POST /api/plans takes it: action, target and params. " +

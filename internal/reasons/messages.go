@@ -247,6 +247,13 @@ const (
 	MsgAgentOwnAppSecret      MessageCode = "AgentOwnAppSecret"
 	MsgEnvNoSecret            MessageCode = "EnvNoSecret" // args: app display name, variable name
 	MsgPlansListPersonOnly    MessageCode = "PlansListPersonOnly"
+	// Creating an app by plan (create-app).
+	MsgActionCreateApp     MessageCode = "ActionCreateApp"     // args: app display name, template display name
+	MsgActionCreateAppInfo MessageCode = "ActionCreateAppInfo" // what the action does, for an agent
+	MsgCreateAppOwnOnly    MessageCode = "CreateAppOwnOnly"
+	// MsgAppPlanAgentToken: a coding agent proposed an app that would get
+	// a token acting as its owner.
+	MsgAppPlanAgentToken MessageCode = "AppPlanAgentToken" // arg: the template
 
 	// Business approval requests from apps (internal/approvals).
 	MsgApprovalNotFound      MessageCode = "ApprovalNotFound"
@@ -931,6 +938,10 @@ var messages = map[MessageCode]string{
 	MsgAgentOwnAppSecret:      "A coding agent cannot ask for a secret for its own app: it would see the value. Ask for it for the app it deploys.",
 	MsgEnvNoSecret:            "%s gets no secret as %s.",
 	MsgPlansListPersonOnly:    "An app's or job's own token cannot list the changes waiting for approval. Print the approve link the proposal returned.",
+	MsgActionCreateApp:        "Create the app %s from %s",
+	MsgActionCreateAppInfo:    "Create a new app for the person from one of the templates; nothing is made until they approve it",
+	MsgCreateAppOwnOnly:       "A new app can only be proposed for yourself.",
+	MsgAppPlanAgentToken:      "A coding agent cannot propose an app on template %q: it would get an API token, a Nebi token or a model key that acts as you. Make the app yourself in the browser, or use a template whose apps get none.",
 
 	MsgApprovalNotFound:      "No approval request with that id.",
 	MsgApprovalDone:          "This request was already %s.",

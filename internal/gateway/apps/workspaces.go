@@ -601,6 +601,9 @@ type appRequest struct {
 	// folders are what a locked coding agent is to open besides its
 	// project, not yet checked; create has made sure its owner asks.
 	folders []model.FolderGrant
+	// madeBy is the coding agent whose approved create-app plan makes the
+	// app; the app is marked as its (model.App.MadeBy). "" for none.
+	madeBy string
 	launch
 }
 
@@ -608,42 +611,62 @@ type appRequest struct {
 // A name already in use is reported as nameTaken. An empty size stores the
 // default size's name, so a later change of the default does not restart it.
 func (s *Workspaces) createFor(ctx context.Context, u authz.Principal, b appRequest) (*workspaceOutput, error) {
-	app, err := s.prepare(ctx, u, b)
+	app, extras, err := s.planCreate(ctx, u, b)
 	if err != nil {
 		return nil, err
 	}
-	plain, bindings, err := envvars.Check(ctx, s.db, u, s.rolesOf(u), authz.Object{App: app}, b.env)
+	actor := authn.Actor(ctx)
+	if b.madeBy != "" {
+		// The store marks what an agent's write makes as that agent's.
+		actor.Agent = b.madeBy
+	}
+	created, err := s.insert(ctx, actor, u, app, extras)
 	if err != nil {
 		return nil, err
+	}
+	return s.output(ctx, created)
+}
+
+// planCreate is every check createFor makes, and the app and extras it
+// stores, storing nothing. A name in use is found only on storing
+// (nameFree finds it sooner).
+func (s *Workspaces) planCreate(ctx context.Context, u authz.Principal, b appRequest) (*model.App, store.AppExtras, error) {
+	app, err := s.prepare(ctx, u, b)
+	if err != nil {
+		return nil, store.AppExtras{}, err
+	}
+	plain, bindings, err := envvars.Check(ctx, s.db, u, s.rolesOf(u), authz.Object{App: app}, b.env)
+	if err != nil {
+		return nil, store.AppExtras{}, err
 	}
 	app.Env = plain
 	env, files, err := s.envs.Pick(ctx, b.environment)
 	if err != nil {
-		return nil, err
+		return nil, store.AppExtras{}, err
 	}
 	app.Environment = env
 	if b.tokenSecret != "" && app.Source != nil {
 		token, err := checkGitTokenSecret(ctx, s.db, u, s.rolesOf(u), app, b.tokenSecret, "source.tokenSecret")
 		if err != nil {
-			return nil, err
+			return nil, store.AppExtras{}, err
 		}
 		bindings = append(bindings, token)
 	}
-	if authn.ViaAgentToken(ctx) {
+	if authn.ViaAgentToken(ctx) || b.madeBy != "" {
 		tpl, err := s.db.Templates().Get(ctx, app.Template)
 		if err != nil {
-			return nil, problem.Internal("read template", err)
+			return nil, store.AppExtras{}, problem.Internal("read template", err)
+		}
+		// An app a coding agent proposed reaches no more than one it makes.
+		if b.madeBy != "" && envvars.AppGetsToken(app, &tpl) {
+			return nil, store.AppExtras{}, problem.New(http.StatusForbidden, reasons.Msg(reasons.MsgAppPlanAgentToken, tpl.Name))
 		}
 		extras := len(bindings) > 0 || b.secrets != (store.RepoSecrets{}) || (app.Source != nil && app.Source.Previews != nil)
 		if err := envvars.AgentCreate(ctx, app, nil, &tpl, extras); err != nil {
-			return nil, err
+			return nil, store.AppExtras{}, err
 		}
 	}
-	created, err := s.insert(ctx, u, app, store.AppExtras{Repo: b.secrets, Secrets: bindings, Environment: files})
-	if err != nil {
-		return nil, err
-	}
-	return s.output(ctx, created)
+	return app, store.AppExtras{Repo: b.secrets, Secrets: bindings, Environment: files}, nil
 }
 
 // prepare checks everything a create checks and returns the app to store,
@@ -771,9 +794,10 @@ func (s *Workspaces) check(ctx context.Context, u authz.Principal, b appRequest)
 // insert stores the app prepare made, with the repository secrets of an app
 // from a repository and the secrets envvars.Check passed, in one transaction:
 // no app without its token, webhook or secrets. Model validation rejects a
-// bad spec before anything is stored, and its field errors come back to the form.
-func (s *Workspaces) insert(ctx context.Context, u authz.Principal, app *model.App, extras store.AppExtras) (*model.App, error) {
-	created, err := s.db.Apps().CreateWith(ctx, authn.Actor(ctx), app, extras)
+// bad spec before anything is stored, and its field errors come back to the
+// form. actor is who the store records as making it.
+func (s *Workspaces) insert(ctx context.Context, actor model.Actor, u authz.Principal, app *model.App, extras store.AppExtras) (*model.App, error) {
+	created, err := s.db.Apps().CreateWith(ctx, actor, app, extras)
 	var missing *store.SecretMissingError
 	if errors.As(err, &missing) {
 		// Deleted since envvars.Check read it.
@@ -1031,7 +1055,7 @@ func New(c Config) *Workspaces {
 		previews: c.PreviewsEnabled, thumbnails: c.Thumbnails, decodes: c.Decodes, previewsCap: min(cmp.Or(c.PreviewsMaxPerApp, model.MaxPreviewMax), model.MaxPreviewMax), now: c.Now, urls: c.URLs, hosts: c.CodeHosts,
 		cfg: c,
 	}
-	ws.actions = actions.NewCatalog(slices.Concat(ws.appActions(), ws.secretActions(), []actions.Action{ws.publishAction()}, c.ExtraActions)...)
+	ws.actions = actions.NewCatalog(slices.Concat(ws.appActions(), ws.secretActions(), []actions.Action{ws.publishAction(), createAction{ws}}, c.ExtraActions)...)
 	return ws
 }
 
