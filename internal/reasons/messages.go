@@ -366,6 +366,29 @@ const (
 
 	MsgMemoryDeleteSessionOnly MessageCode = "MemoryDeleteSessionOnly"
 
+	// Report a gap (gapReports).
+	MsgGapReportsOff           MessageCode = "GapReportsOff"
+	MsgGapReportNotFound       MessageCode = "GapReportNotFound"
+	MsgGapReportSessionOnly    MessageCode = "GapReportSessionOnly"
+	MsgGapReportTooMany        MessageCode = "GapReportTooMany" // arg: the most reports one person may send in a day
+	MsgGapKindInvalid          MessageCode = "GapKindInvalid"
+	MsgGapTitleInvalid         MessageCode = "GapTitleInvalid" // arg: the most characters a title may have
+	MsgGapFieldMissing         MessageCode = "GapFieldMissing"
+	MsgGapFieldNotForKind      MessageCode = "GapFieldNotForKind"
+	MsgGapFieldTooLong         MessageCode = "GapFieldTooLong" // arg: the most characters the field may have
+	MsgGapFileTooLarge         MessageCode = "GapFileTooLarge"
+	MsgGapFilesWaiting         MessageCode = "GapFilesWaiting" // arg: the most pictures that may wait for a report
+	MsgGapFileUnknown          MessageCode = "GapFileUnknown"
+	MsgGapFilesTooMany         MessageCode = "GapFilesTooMany" // arg: the most pictures one report may have
+	MsgGapFileNotFound         MessageCode = "GapFileNotFound"
+	MsgGapChatMessageGone      MessageCode = "GapChatMessageGone"
+	MsgGapChatTooLarge         MessageCode = "GapChatTooLarge" // arg: the most a chat's copy may be, in MB
+	MsgGapChatNotFound         MessageCode = "GapChatNotFound"
+	MsgGapChatsTooMany         MessageCode = "GapChatsTooMany" // arg: the most chats one report may have
+	MsgGapChatsNotJSON         MessageCode = "GapChatsNotJSON"
+	MsgGapListAllReviewersOnly MessageCode = "GapListAllReviewersOnly"
+	MsgGapNotForAppTokens      MessageCode = "GapNotForAppTokens"
+
 	// Secrets.
 	MsgSecretNotFound         MessageCode = "SecretNotFound"
 	MsgSecretNameInvalid      MessageCode = "SecretNameInvalid"
@@ -895,7 +918,7 @@ var messages = map[MessageCode]string{
 	MsgApprovalCallbackPath:  "callbackPath is a path on the app, such as /approvals/callback.",
 	MsgApprovalSteps:         "A request has 1 to %d steps, and each step names 1 to %d approvers.",
 	MsgApprovalApprover:      "Each approver names one person or one group.",
-	MsgApprovalUnknownPerson: "No person has the Tapas id %q.",
+	MsgApprovalUnknownPerson: "No person has the id %q.",
 	MsgApprovalComment:       "A comment is text of at most %d characters.",
 
 	MsgAIOff:               "AI features are off on this installation.",
@@ -965,6 +988,28 @@ var messages = map[MessageCode]string{
 	MsgMemoryNotFound:    "No memory with that id.",
 
 	MsgMemoryDeleteSessionOnly: "Only you, signed in in the browser, can delete a memory. No API token can, not even an agent's own.",
+
+	MsgGapReportsOff:           "Reporting a gap is off on this platform. A platform admin turns it on with the chart value gapReports.enabled.",
+	MsgGapReportNotFound:       "No report with that id.",
+	MsgGapReportSessionOnly:    "Only you, signed in in the browser, can send a report. No API token can.",
+	MsgGapReportTooMany:        "You sent %d reports in the last day. Send this one tomorrow.",
+	MsgGapKindInvalid:          "Choose Bug or Feature request.",
+	MsgGapTitleInvalid:         "Give the report a title of at most %d characters.",
+	MsgGapFieldMissing:         "Fill this in.",
+	MsgGapFieldNotForKind:      "This is not part of this kind of report.",
+	MsgGapFieldTooLong:         "At most %d characters.",
+	MsgGapFileTooLarge:         "The image is too large. Upload one under 8 MB and at most 16 megapixels.",
+	MsgGapFilesWaiting:         "You have %d pictures waiting for a report. Send the report, or wait a day for them to be dropped.",
+	MsgGapFileUnknown:          "A picture is not one you uploaded, or it went with another report. Upload it again.",
+	MsgGapFilesTooMany:         "A report may have at most %d pictures.",
+	MsgGapFileNotFound:         "This report has no such picture.",
+	MsgGapChatMessageGone:      "A message you chose is no longer in that conversation. Choose the messages again.",
+	MsgGapChatTooLarge:         "A chat you chose is too long to attach (over %d MB). Choose fewer messages.",
+	MsgGapChatNotFound:         "This report has no such chat.",
+	MsgGapChatsTooMany:         "A report may have at most %d chats.",
+	MsgGapChatsNotJSON:         "Give chats as a JSON array of {conversation, title, messages}.",
+	MsgGapListAllReviewersOnly: "Only the team that works on reports, and platform admins, list every report.",
+	MsgGapNotForAppTokens:      "Reports are read in the browser or with your own API token. An app's or job's token cannot read them, not even a trusted agent's.",
 
 	MsgSecretNotFound:         "No secret with that name.",
 	MsgSecretNameInvalid:      "Use a name of up to 100 letters, digits and underscores that does not start with a digit, such as OPENAI_API_KEY.",

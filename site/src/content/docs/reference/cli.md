@@ -1181,6 +1181,8 @@ While the person has apps or jobs nothing is removed, unless --delete-apps-and-j
 
 Every workflow the person published is withdrawn from the shared workflows, with all its versions; copies other people installed keep their files and keep running.
 
+Every gap report the person sent is deleted, with what is attached to it; the issues filed on GitHub for them stay there, without their name.
+
 The person's home folder is forgotten: it is no longer listed or backed up (its claims are labelled javo.nebari.dev/forgotten=true so the controller does not find them again). Its files stay on their claim, and the same person coming back gets them back (for a local account, `javo user add --reuse-person`), unless --delete-home deletes them too. Neither removes the home's backups in the bucket: delete the repository homes/<namespace>/<identity name> under the bucket's prefix to remove them.
 
 Usage:

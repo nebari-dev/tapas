@@ -116,3 +116,27 @@ func TestALocalBuildRefusesConnectors(t *testing.T) {
 		t.Errorf("javo server with connectors.enabled: %q", got)
 	}
 }
+
+// It files no gap reports on GitHub and posts none to Slack: `javo local`
+// serves one person, so those clients are not carried, and a server whose
+// config names a repository or a channel is refused.
+func TestALocalBuildRefusesGapReportsGitHubAndSlack(t *testing.T) {
+	for name, extra := range map[string]string{
+		"github": "gapReports:\n  enabled: true\n  github:\n    repository: acme/feedback\n    tokenFile: /t\n",
+		"slack":  "gapReports:\n  enabled: true\n  slack:\n    channel: C0123ABCD\n    botTokenFile: /t\n",
+	} {
+		dir, args := hostConfig(t, "process")
+		cfg := filepath.Join(dir, "config.yaml")
+		yaml, err := os.ReadFile(cfg)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(cfg, append(yaml, extra...), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		got := refused(t, NewServer(), append(args, "--listen", "127.0.0.1:0")...)
+		if !strings.Contains(got, leftOut) || !strings.Contains(got, "gapReports") {
+			t.Errorf("%s: javo server: %q", name, got)
+		}
+	}
+}

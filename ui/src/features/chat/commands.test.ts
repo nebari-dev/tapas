@@ -1,13 +1,13 @@
 import { describe, expect, it } from 'vitest'
 import { allCommands, CHAT_COMMANDS, chatCommands, matchCommands, matchModels, menuQuery, outcomeOf, type CommandContext, type SlashCommand } from './commands'
 
-const full: CommandContext = { open: true, models: ['anthropic/claude-sonnet', 'openai/gpt-5'], memory: true }
-const bare: CommandContext = { open: false, models: ['one/model'], memory: false }
+const full: CommandContext = { open: true, conversation: 'c-1', models: ['anthropic/claude-sonnet', 'openai/gpt-5'], memory: true, gaps: true }
+const bare: CommandContext = { open: false, models: ['one/model'], memory: false, gaps: false }
 const names = (cs: SlashCommand[]) => cs.map((c) => c.name)
 
 describe('the commands the menu lists', () => {
   it("lists the chat's own that apply now", () => {
-    expect(names(chatCommands(full))).toEqual(['new', 'clear', 'compact', 'model', 'name', 'remember'])
+    expect(names(chatCommands(full))).toEqual(['new', 'clear', 'compact', 'model', 'name', 'remember', 'report'])
     // No conversation, one model, memory off.
     expect(names(chatCommands(bare))).toEqual(['new', 'clear'])
   })
@@ -80,5 +80,24 @@ describe('what sending a command does', () => {
     expect(outcomeOf('/frame Roadmap', full)).toEqual({ send: '/frame Roadmap' })
     expect(outcomeOf('/usr/bin is missing', full)).toEqual({ send: '/usr/bin is missing' })
     expect(outcomeOf('hello', full)).toEqual({ send: 'hello' })
+  })
+})
+
+describe('/report', () => {
+  it('asks the agent to draft a report with this conversation attached, for the person to approve', () => {
+    expect(outcomeOf('/report  the sales chart stays empty ', full)).toEqual({
+      send: 'Report a gap: the sales chart stays empty\n\nAttach this chat (c-1).',
+    })
+  })
+
+  it('works before a conversation exists, attaching none', () => {
+    expect(outcomeOf('/report I need PDF export', { ...full, open: false, conversation: undefined })).toEqual({
+      send: 'Report a gap: I need PDF export',
+    })
+  })
+
+  it('asks what to report when nothing follows it, and is not offered while Report a gap is off', () => {
+    expect(outcomeOf('/report', full)).toMatchObject({ keep: true })
+    expect(outcomeOf('/report broken', bare)).toMatchObject({ keep: true })
   })
 })

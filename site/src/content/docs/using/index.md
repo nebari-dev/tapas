@@ -20,6 +20,7 @@ Everything you do in Tapas happens in the web UI, and everything the web UI does
 - [API tokens and the API](/using/api/): scripts and agents acting as you.
 - [Deploy from your computer](/using/deploy-from-your-computer/): a coding agent uploads and runs the app in a folder.
 - [Approvals from apps](/using/approvals/): apps ask people to approve something, in steps, and learn the outcome.
+- [Report a gap](/using/report-a-gap/): tell the team about a bug, or ask for a feature.
 
 ## Your files
 

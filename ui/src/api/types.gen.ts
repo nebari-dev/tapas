@@ -1763,6 +1763,173 @@ export type FramesList = {
     state: 'ok' | 'off' | 'not_connected' | 'denied';
 };
 
+export type GapChatPick = {
+    /**
+     * The conversation's id
+     */
+    conversation: string;
+    /**
+     * The ids of the messages to attach; none attaches them all
+     */
+    messages?: Array<string> | null;
+    /**
+     * What to call it in the report, at most 200 characters
+     */
+    title: string;
+    /**
+     * Also attach what each tool was given and gave back (commands, file contents, connector answers)
+     */
+    tools?: boolean;
+};
+
+export type GapChatSummary = {
+    id: string;
+    /**
+     * How many messages were attached
+     */
+    messages: number;
+    title: string;
+};
+
+export type GapChatView = {
+    id: string;
+    messages: Array<ChatMessage> | null;
+    title: string;
+};
+
+export type GapFileView = {
+    /**
+     * image/png or image/jpeg
+     */
+    contentType: string;
+    id: string;
+    name: string;
+    /**
+     * Bytes
+     */
+    size: number;
+};
+
+export type GapIssue = {
+    number: number;
+    /**
+     * open or closed, as last seen
+     */
+    state: string;
+    url: string;
+};
+
+export type GapPerson = {
+    displayName?: string;
+    email?: string;
+    username: string;
+};
+
+export type GapReport = {
+    /**
+     * Conversations of yours to attach, at most 3
+     */
+    chats?: Array<GapChatPick> | null;
+    /**
+     * Feature: anything else that helps
+     */
+    context?: string;
+    /**
+     * Bug: what you expected (required)
+     */
+    expected?: string;
+    /**
+     * Ids of pictures you uploaded with PUT /api/gaps/files
+     */
+    files?: Array<string> | null;
+    /**
+     * Bug: what happened (required)
+     */
+    happened?: string;
+    /**
+     * bug or feature
+     */
+    kind: string;
+    /**
+     * Feature: the problem it solves (required)
+     */
+    problem?: string;
+    /**
+     * Feature: the solution you propose
+     */
+    solution?: string;
+    /**
+     * Bug: the steps that make it happen
+     */
+    steps?: string;
+    /**
+     * One line, at most 200 characters
+     */
+    title: string;
+};
+
+export type GapReportView = {
+    chats?: Array<GapChatSummary> | null;
+    context?: string;
+    createdAt: string;
+    expected?: string;
+    files?: Array<GapFileView> | null;
+    happened?: string;
+    id: string;
+    issue?: GapIssue;
+    /**
+     * bug or feature
+     */
+    kind: string;
+    problem?: string;
+    reporter?: GapPerson;
+    solution?: string;
+    steps?: string;
+    title: string;
+    updates?: Array<GapUpdate> | null;
+};
+
+export type GapStatus = {
+    /**
+     * Report a gap is on
+     */
+    enabled: boolean;
+    /**
+     * The GitHub repository (owner/name) reports are filed in as issues; the issue holds what you write in the form
+     */
+    repository?: string;
+    /**
+     * You read every report: the team that works on them, or a platform admin
+     */
+    reviewer?: boolean;
+};
+
+export type GapUnseen = {
+    id: string;
+    title: string;
+    updates: number;
+};
+
+export type GapUpdate = {
+    at: string;
+    /**
+     * Who wrote a comment, by their GitHub login
+     */
+    author?: string;
+    /**
+     * comment, closed, reopened or labels
+     */
+    kind: string;
+    /**
+     * The reporter opened the report since
+     */
+    seen: boolean;
+    /**
+     * A comment's text, why it was closed (completed, not_planned), or the labels now
+     */
+    text?: string;
+};
+
 export type Group = {
     label: string;
     value: string;
@@ -8754,6 +8921,421 @@ export type GetFrameResponses = {
 };
 
 export type GetFrameResponse = GetFrameResponses[keyof GetFrameResponses];
+
+export type ListGapReportsData = {
+    body?: never;
+    path?: never;
+    query?: {
+        /**
+         * Every report, for the team that works on them
+         */
+        all?: boolean;
+    };
+    url: '/api/gaps';
+};
+
+export type ListGapReportsErrors = {
+    /**
+     * Unauthorized
+     */
+    401: ErrorModel;
+    /**
+     * Forbidden
+     */
+    403: ErrorModel;
+    /**
+     * Not Found
+     */
+    404: ErrorModel;
+    /**
+     * Unprocessable Entity
+     */
+    422: ErrorModel;
+    /**
+     * Internal Server Error
+     */
+    500: ErrorModel;
+};
+
+export type ListGapReportsError = ListGapReportsErrors[keyof ListGapReportsErrors];
+
+export type ListGapReportsResponses = {
+    /**
+     * OK
+     */
+    200: Array<GapReportView> | null;
+};
+
+export type ListGapReportsResponse = ListGapReportsResponses[keyof ListGapReportsResponses];
+
+export type CreateGapReportData = {
+    body: GapReport;
+    path?: never;
+    query?: never;
+    url: '/api/gaps';
+};
+
+export type CreateGapReportErrors = {
+    /**
+     * Unauthorized
+     */
+    401: ErrorModel;
+    /**
+     * Forbidden
+     */
+    403: ErrorModel;
+    /**
+     * Not Found
+     */
+    404: ErrorModel;
+    /**
+     * Unprocessable Entity
+     */
+    422: ErrorModel;
+    /**
+     * Too Many Requests
+     */
+    429: ErrorModel;
+    /**
+     * Internal Server Error
+     */
+    500: ErrorModel;
+};
+
+export type CreateGapReportError = CreateGapReportErrors[keyof CreateGapReportErrors];
+
+export type CreateGapReportResponses = {
+    /**
+     * Created
+     */
+    201: GapReportView;
+};
+
+export type CreateGapReportResponse = CreateGapReportResponses[keyof CreateGapReportResponses];
+
+export type UploadGapFileData = {
+    body: Blob | File;
+    path?: never;
+    query?: {
+        /**
+         * The picture's file name, for display
+         */
+        name?: string;
+    };
+    url: '/api/gaps/files';
+};
+
+export type UploadGapFileErrors = {
+    /**
+     * Unauthorized
+     */
+    401: ErrorModel;
+    /**
+     * Forbidden
+     */
+    403: ErrorModel;
+    /**
+     * Not Found
+     */
+    404: ErrorModel;
+    /**
+     * Request Entity Too Large
+     */
+    413: ErrorModel;
+    /**
+     * Unprocessable Entity
+     */
+    422: ErrorModel;
+    /**
+     * Too Many Requests
+     */
+    429: ErrorModel;
+    /**
+     * Internal Server Error
+     */
+    500: ErrorModel;
+    /**
+     * Service Unavailable
+     */
+    503: ErrorModel;
+};
+
+export type UploadGapFileError = UploadGapFileErrors[keyof UploadGapFileErrors];
+
+export type UploadGapFileResponses = {
+    /**
+     * Created
+     */
+    201: GapFileView;
+};
+
+export type UploadGapFileResponse = UploadGapFileResponses[keyof UploadGapFileResponses];
+
+export type GetGapStatusData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/gaps/status';
+};
+
+export type GetGapStatusErrors = {
+    /**
+     * Unauthorized
+     */
+    401: ErrorModel;
+    /**
+     * Forbidden
+     */
+    403: ErrorModel;
+    /**
+     * Not Found
+     */
+    404: ErrorModel;
+    /**
+     * Internal Server Error
+     */
+    500: ErrorModel;
+};
+
+export type GetGapStatusError = GetGapStatusErrors[keyof GetGapStatusErrors];
+
+export type GetGapStatusResponses = {
+    /**
+     * OK
+     */
+    200: GapStatus;
+};
+
+export type GetGapStatusResponse = GetGapStatusResponses[keyof GetGapStatusResponses];
+
+export type ListUnseenGapUpdatesData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/gaps/unseen';
+};
+
+export type ListUnseenGapUpdatesErrors = {
+    /**
+     * Unauthorized
+     */
+    401: ErrorModel;
+    /**
+     * Forbidden
+     */
+    403: ErrorModel;
+    /**
+     * Not Found
+     */
+    404: ErrorModel;
+    /**
+     * Internal Server Error
+     */
+    500: ErrorModel;
+};
+
+export type ListUnseenGapUpdatesError = ListUnseenGapUpdatesErrors[keyof ListUnseenGapUpdatesErrors];
+
+export type ListUnseenGapUpdatesResponses = {
+    /**
+     * OK
+     */
+    200: Array<GapUnseen> | null;
+};
+
+export type ListUnseenGapUpdatesResponse = ListUnseenGapUpdatesResponses[keyof ListUnseenGapUpdatesResponses];
+
+export type GetGapReportData = {
+    body?: never;
+    path: {
+        /**
+         * The report's id
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/api/gaps/{id}';
+};
+
+export type GetGapReportErrors = {
+    /**
+     * Unauthorized
+     */
+    401: ErrorModel;
+    /**
+     * Forbidden
+     */
+    403: ErrorModel;
+    /**
+     * Not Found
+     */
+    404: ErrorModel;
+    /**
+     * Unprocessable Entity
+     */
+    422: ErrorModel;
+    /**
+     * Internal Server Error
+     */
+    500: ErrorModel;
+};
+
+export type GetGapReportError = GetGapReportErrors[keyof GetGapReportErrors];
+
+export type GetGapReportResponses = {
+    /**
+     * OK
+     */
+    200: GapReportView;
+};
+
+export type GetGapReportResponse = GetGapReportResponses[keyof GetGapReportResponses];
+
+export type GetGapChatData = {
+    body?: never;
+    path: {
+        /**
+         * The report's id
+         */
+        id: string;
+        /**
+         * The chat's id
+         */
+        chat: string;
+    };
+    query?: never;
+    url: '/api/gaps/{id}/chats/{chat}';
+};
+
+export type GetGapChatErrors = {
+    /**
+     * Unauthorized
+     */
+    401: ErrorModel;
+    /**
+     * Forbidden
+     */
+    403: ErrorModel;
+    /**
+     * Not Found
+     */
+    404: ErrorModel;
+    /**
+     * Unprocessable Entity
+     */
+    422: ErrorModel;
+    /**
+     * Internal Server Error
+     */
+    500: ErrorModel;
+};
+
+export type GetGapChatError = GetGapChatErrors[keyof GetGapChatErrors];
+
+export type GetGapChatResponses = {
+    /**
+     * OK
+     */
+    200: GapChatView;
+};
+
+export type GetGapChatResponse = GetGapChatResponses[keyof GetGapChatResponses];
+
+export type GetGapFileData = {
+    body?: never;
+    path: {
+        /**
+         * The report's id
+         */
+        id: string;
+        /**
+         * The picture's id
+         */
+        file: string;
+    };
+    query?: never;
+    url: '/api/gaps/{id}/files/{file}';
+};
+
+export type GetGapFileErrors = {
+    /**
+     * Unauthorized
+     */
+    401: ErrorModel;
+    /**
+     * Forbidden
+     */
+    403: ErrorModel;
+    /**
+     * Not Found
+     */
+    404: ErrorModel;
+    /**
+     * Unprocessable Entity
+     */
+    422: ErrorModel;
+    /**
+     * Internal Server Error
+     */
+    500: ErrorModel;
+};
+
+export type GetGapFileError = GetGapFileErrors[keyof GetGapFileErrors];
+
+export type GetGapFileResponses = {
+    /**
+     * The picture
+     */
+    200: Blob | File;
+};
+
+export type GetGapFileResponse = GetGapFileResponses[keyof GetGapFileResponses];
+
+export type MarkGapReportSeenData = {
+    body?: never;
+    path: {
+        /**
+         * The report's id
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/api/gaps/{id}/seen';
+};
+
+export type MarkGapReportSeenErrors = {
+    /**
+     * Unauthorized
+     */
+    401: ErrorModel;
+    /**
+     * Forbidden
+     */
+    403: ErrorModel;
+    /**
+     * Not Found
+     */
+    404: ErrorModel;
+    /**
+     * Unprocessable Entity
+     */
+    422: ErrorModel;
+    /**
+     * Internal Server Error
+     */
+    500: ErrorModel;
+};
+
+export type MarkGapReportSeenError = MarkGapReportSeenErrors[keyof MarkGapReportSeenErrors];
+
+export type MarkGapReportSeenResponses = {
+    /**
+     * No Content
+     */
+    204: void;
+};
+
+export type MarkGapReportSeenResponse = MarkGapReportSeenResponses[keyof MarkGapReportSeenResponses];
 
 export type ResetHomeData = {
     body?: never;

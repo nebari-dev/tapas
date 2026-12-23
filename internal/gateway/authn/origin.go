@@ -76,12 +76,16 @@ func sameOrigin(header func(string) string, host string) bool {
 }
 
 // HomeReads are the GET operations that can make the caller's home or start
-// its file pod, with the test that says whether a request of that operation
-// does (a nil test: always). HomeReadsGuard keeps pages of apps and of other
-// sites from sending them.
+// its file pod, or write an audit row in the caller's name (a reviewer's
+// read of a gap report), with the test that says whether a request of that
+// operation does (a nil test: always). HomeReadsGuard keeps pages of apps
+// and of other sites from sending them.
 var HomeReads = map[string]func(huma.Context) bool{
-	"listFiles":  nil,
-	"getRawFile": nil,
+	"listFiles":    nil,
+	"getRawFile":   nil,
+	"getGapReport": nil,
+	"getGapChat":   nil,
+	"getGapFile":   nil,
 	"getStorage": func(hctx huma.Context) bool {
 		usage, _ := strconv.ParseBool(hctx.Query("usage"))
 		return usage
@@ -91,7 +95,7 @@ var HomeReads = map[string]func(huma.Context) bool{
 // PlainHomeReads are the HomeReads the web UI also loads without its header,
 // as an image, a frame, a download or a link: they need only a request from
 // the UI's own pages (sameOrigin).
-var PlainHomeReads = []string{"getRawFile"}
+var PlainHomeReads = []string{"getRawFile", "getGapFile"}
 
 // HomeReadsGuard is API middleware that refuses a HomeReads request sent
 // with the session cookie unless it carries RequestHeader (except

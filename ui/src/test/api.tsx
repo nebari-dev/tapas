@@ -29,6 +29,7 @@ const PENDING = 'GET /api/plans'
 const REQUESTS = 'GET /api/approval-requests'
 const LIMIT = 'GET /api/ai/limit'
 const WORKFLOWS = 'GET /api/workflows'
+const GAPS = 'GET /api/gaps/status'
 
 /**
  * Replaces fetch with a table keyed by "METHOD /path" (query string ignored
@@ -68,6 +69,9 @@ export function mockApi(routes: Record<string, Handler | Handler[]>) {
     // The Workflows page asks whether sharing is on; a test that does not
     // mock it runs where sharing is off.
     if (key === WORKFLOWS && !(key in routes)) return json({ status: 404, body: { title: 'Sharing workflows is not turned on on this install.' } })
+    // The sidebar asks whether Report a gap is on; a test that does not
+    // mock it runs where it is off.
+    if (key === GAPS && !(key in routes)) return json({ body: { enabled: false } })
     calls.push(call)
     const entry = routes[key]
     if (!entry) return json({ status: 500, body: { title: `unmocked ${key}` } })

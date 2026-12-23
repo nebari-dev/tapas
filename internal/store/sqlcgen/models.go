@@ -327,6 +327,57 @@ type DeviceLogin struct {
 	ClientName string
 }
 
+type GapReport struct {
+	ID              string
+	Reporter        string
+	Kind            string
+	Title           string
+	Details         string
+	CreatedAt       dbtime.Time
+	IssueRepository string
+	IssueNumber     int64
+	IssueUrl        string
+	IssueError      string
+	IssueTriedAt    dbtime.NullTime
+	SlackPostedAt   dbtime.NullTime
+	SlackError      string
+	SlackTriedAt    dbtime.NullTime
+	IssueState      string
+	IssueLabels     string
+}
+
+type GapReportChat struct {
+	ID           string
+	ReportID     string
+	Conversation string
+	Title        string
+	Messages     string
+	Count        int64
+	Position     int64
+	CreatedAt    dbtime.Time
+}
+
+type GapReportFile struct {
+	ID          string
+	Owner       string
+	ReportID    sql.NullString
+	Name        string
+	ContentType string
+	Data        []byte
+	CreatedAt   dbtime.Time
+}
+
+type GapReportUpdate struct {
+	ID       string
+	ReportID string
+	Source   string
+	Kind     string
+	Author   string
+	Text     string
+	At       dbtime.Time
+	SeenAt   dbtime.NullTime
+}
+
 type Group struct {
 	Name string
 	Gid  int64

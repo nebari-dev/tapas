@@ -50,6 +50,8 @@ const MAX_PREFILL = 4000
 
 interface ComposerProps {
   controls?: ChatControls
+  /** The open conversation's id; none for a new chat. */
+  conversation?: string
   /** Put the cursor in the composer: a new chat opened, or it holds a prompt to read over and send. */
   focus?: boolean
   /** The files going with the next message. */
@@ -73,7 +75,7 @@ function filesWait(uploads: ComposerFiles): string | undefined {
   return undefined
 }
 
-function Composer({ controls, focus, uploads, onSend, onCommand, commandNote, onClearNote }: ComposerProps) {
+function Composer({ controls, conversation, focus, uploads, onSend, onCommand, commandNote, onClearNote }: ComposerProps) {
   const { textInput } = usePromptInputController()
   // Writing a message starts the chat app, or creates it, so the message waits less.
   const warm = useWarmChatApp()
@@ -91,7 +93,7 @@ function Composer({ controls, focus, uploads, onSend, onCommand, commandNote, on
   // Which files the model sees as images, and which go by path only.
   const sees = useModelSeesImages()
   const outgoing = withImages(uploads.sent, sees.vision, sees.model)
-  const ctx = useCommandContext(controls !== undefined)
+  const ctx = useCommandContext(controls !== undefined, conversation)
   /** Sends text, or runs it when it is one of the chat's own commands; false keeps it in the composer. */
   const go = (text: string): boolean => {
     if (!text.trim()) return true
@@ -346,6 +348,7 @@ export function ChatHome() {
             <>
               <Composer
                 controls={id ? (controls ?? LOADING) : undefined}
+                conversation={id || undefined}
                 focus={!id && (prefill !== '' || finePointer())}
                 uploads={uploads}
                 onSend={send}

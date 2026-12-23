@@ -140,8 +140,10 @@ func TestASlackMessageRunsAsItsSenderAndItsChangesWaitForApproval(t *testing.T) 
 	var plan struct{ PlanID, State string }
 	bridges[alice].onMessage = func(string) string {
 		c := sdk.NewClient(&sdk.Implementation{Name: "pi", Version: "1"}, nil)
+		base := &http.Transport{}
+		defer base.CloseIdleConnections()
 		cs, err := c.Connect(ctx, &sdk.StreamableClientTransport{
-			Endpoint: mcpSrv.URL + "/mcp", HTTPClient: &http.Client{Transport: bearerTransport{f.AppToken(aliceChat, token.ScopeReadWrite)}}, MaxRetries: -1,
+			Endpoint: mcpSrv.URL + "/mcp", HTTPClient: &http.Client{Transport: bearerTransport{f.AppToken(aliceChat, token.ScopeReadWrite), base}}, MaxRetries: -1,
 		}, nil)
 		if err != nil {
 			t.Error(err)
