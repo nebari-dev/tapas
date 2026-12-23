@@ -75,6 +75,35 @@ func TestMovingACopyKeepsTheInstallersChoices(t *testing.T) {
 	}
 }
 
+// An input left empty at install is no choice of the installer's: a newer
+// version that gives it a default brings that default, so an answer run
+// that fills only its own inputs still has a number to read.
+func TestMovingACopyTakesANewDefaultForAnInputLeftEmpty(t *testing.T) {
+	t.Parallel()
+	f, _, homes := published(t)
+	spec := folder["workflow.yaml"] + "inputs:\n  - name: cost\n    type: number\n    default: \"\"\n"
+	homes.Save(t.Context(), apitest.AliceID, "flows/sales/workflow.yaml", []byte(spec), "")
+	id := publishV1(t, f)
+	alice, bob := f.Session(apitest.AliceID), f.Session(apitest.BobID)
+	if w := f.Do("POST", "/api/workflows/"+id+"/install", `{}`, bob); w.Code != http.StatusCreated {
+		t.Fatalf("install: %d %s", w.Code, w.Body)
+	}
+	name := bobsCopy(t, f).Name
+	spec = folder["workflow.yaml"] + "inputs:\n  - name: cost\n    type: number\n    default: \"0\"\n"
+	homes.Save(t.Context(), apitest.AliceID, "flows/sales/workflow.yaml", []byte(spec), "")
+	if w := f.Do("POST", "/api/workflows/publish", `{"folder":"flows/sales","changes":"cost defaults to 0"}`, alice); w.Code != http.StatusCreated {
+		t.Fatalf("publish v2: %d %s", w.Code, w.Body)
+	}
+	if w := f.Do("PUT", "/api/jobs/"+name+"/workflow-version", `{"version":2}`, bob); w.Code != http.StatusOK {
+		t.Fatalf("move: %d %s", w.Code, w.Body)
+	}
+	for _, p := range bobsCopy(t, f).Spec.Parameters {
+		if p.Name == "cost" && p.Default != "0" {
+			t.Fatalf("cost default %q after the move, want version 2's 0", p.Default)
+		}
+	}
+}
+
 // Only an installed copy moves, only in the browser, only to a version
 // that exists.
 func TestMovingNeedsAnInstalledCopyAndTheBrowser(t *testing.T) {

@@ -86,11 +86,12 @@ func (a *API) move(ctx context.Context, in *moveInput) (*jobOutput, error) {
 
 // keepValues is the new version's parameters with the installer's value of
 // each input both versions have with the same type; any other keeps the
-// version's default.
+// version's default. An empty value is none: an input left empty takes the
+// new version's default, if it has one.
 func keepValues(cur, next []model.JobParameter) []model.JobParameter {
 	for i, p := range next {
 		for _, c := range cur {
-			if c.Name == p.Name && c.Type == p.Type {
+			if c.Name == p.Name && c.Type == p.Type && c.Default != "" {
 				next[i].Default = c.Default
 			}
 		}
