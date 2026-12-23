@@ -16,6 +16,8 @@ import (
 	"path"
 	"slices"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/nebari-dev/javo/internal/files"
 	"github.com/nebari-dev/javo/internal/gateway/problem"
@@ -55,6 +57,8 @@ func parseFiles(params map[string]string, folder string) (*appFiles, error) {
 		return nil, nil
 	}
 	fs := &appFiles{data: map[string][]byte{}, binary: map[string]bool{}}
+	// from is the param each path came in, by the path in lower case.
+	from := map[string]string{}
 	for _, param := range []string{createFiles, createFilesBase64} {
 		raw := params[param]
 		if raw == "" {
@@ -65,16 +69,20 @@ func parseFiles(params map[string]string, folder string) (*appFiles, error) {
 			return nil, problem.FieldError(param, reasons.MsgCreateAppFilesInvalid)
 		}
 		for _, p := range slices.Sorted(maps.Keys(m)) {
-			if _, seen := fs.data[p]; seen || !filePathOK(folder, p) {
+			// Two names that differ only by case are one file on a disk
+			// that ignores case.
+			if _, seen := from[strings.ToLower(p)]; seen || !filePathOK(folder, p) {
 				return nil, problem.FieldError(param, reasons.MsgCreateAppFilePath, p)
 			}
+			from[strings.ToLower(p)] = param
 			b := []byte(m[p])
 			if param == createFilesBase64 {
 				var err error
 				if b, err = base64.StdEncoding.Strict().DecodeString(m[p]); err != nil {
 					return nil, problem.FieldError(param, reasons.MsgCreateAppFileNotBase64, p)
 				}
-				fs.binary[p] = true
+				// Text sent as base64 is text: the card shows it.
+				fs.binary[p] = !utf8.Valid(b) || bytes.IndexByte(b, 0) >= 0
 			}
 			fs.data[p] = b
 		}
@@ -85,19 +93,26 @@ func parseFiles(params map[string]string, folder string) (*appFiles, error) {
 	for _, p := range fs.paths() {
 		for dir := path.Dir(p); dir != "."; dir = path.Dir(dir) {
 			if _, ok := fs.data[dir]; ok {
-				return nil, problem.FieldError(fs.param(p), reasons.MsgCreateAppFilePath, p)
+				return nil, problem.FieldError(from[strings.ToLower(p)], reasons.MsgCreateAppFilePath, p)
 			}
 		}
 	}
 	return fs, nil
 }
 
+// maxName is the longest name of a file or folder most file systems take,
+// in bytes.
+const maxName = 255
+
 // filePathOK is whether p names a file inside folder: relative, already
-// clean (no ., .. or empty parts), with no backslash or character a home
-// path may not hold, and not too deep.
+// clean (no ., .. or empty parts), with no backslash, no character a home
+// path may not hold nor one that draws nothing or turns the text around,
+// no name longer than maxName, and not too deep.
 func filePathOK(folder, p string) bool {
+	parts := strings.Split(p, "/")
 	if p == "" || p == "." || strings.HasPrefix(p, "/") || path.Clean(p) != p || strings.Contains(p, `\`) ||
-		slices.Contains(strings.Split(p, "/"), "..") || homepath.Check(p) != nil {
+		slices.Contains(parts, "..") || homepath.Check(p) != nil || strings.ContainsFunc(p, func(r rune) bool { return unicode.Is(unicode.Cf, r) }) ||
+		slices.ContainsFunc(parts, func(s string) bool { return len(s) > maxName }) {
 		return false
 	}
 	_, err := files.CleanPath(path.Join(folder, p))
@@ -105,14 +120,6 @@ func filePathOK(folder, p string) bool {
 }
 
 func (fs *appFiles) paths() []string { return slices.Sorted(maps.Keys(fs.data)) }
-
-// param is the param the file p came in.
-func (fs *appFiles) param(p string) string {
-	if fs.binary[p] {
-		return createFilesBase64
-	}
-	return createFiles
-}
 
 // within refuses more files, or more bytes of them, than a folder upload
 // (PUT /api/files/archive) may write: limits are api.limits'.
@@ -165,11 +172,20 @@ func (fs *appFiles) pin(params map[string]string, folder string) {
 	}
 	for param, m := range map[string]map[string]string{createFiles: text, createFilesBase64: bin} {
 		if len(m) > 0 {
-			b, _ := json.Marshal(m)
-			params[param] = string(b)
+			params[param] = jsonText(m)
 		}
 	}
 	params[createFolder], params[createFilesDigest] = folder, fs.digest(folder)
+}
+
+// jsonText is m as a JSON object, keys sorted, with <, > and & as they are:
+// escaping them would make a page up to six times as long.
+func jsonText(m map[string]string) string {
+	var b strings.Builder
+	enc := json.NewEncoder(&b)
+	enc.SetEscapeHTML(false)
+	_ = enc.Encode(m)
+	return strings.TrimSuffix(b.String(), "\n")
 }
 
 // digest names fs and the folder they go to, so a plan approved with other

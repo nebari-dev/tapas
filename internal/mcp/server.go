@@ -17,6 +17,7 @@
 package mcp
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -520,8 +521,13 @@ type proposedPlan struct {
 // req, from the agent that names itself in req's session. A refusal is
 // answered as the tool error res, with the route's own words.
 func (cfg Config) propose(ctx context.Context, req *sdk.CallToolRequest, prop actions.Proposal) (plan proposedPlan, res *sdk.CallToolResult, err error) {
-	body, _ := json.Marshal(map[string]any{"source": "mcp:" + clientName(req.Session), "proposal": prop})
-	res, err = cfg.call(ctx, req, http.MethodPost, "/api/plans", body)
+	// <, > and & stay as they are: escaped, a page an agent sends in its
+	// params would take up to six times its size of the route's body limit.
+	var body bytes.Buffer
+	enc := json.NewEncoder(&body)
+	enc.SetEscapeHTML(false)
+	_ = enc.Encode(map[string]any{"source": "mcp:" + clientName(req.Session), "proposal": prop})
+	res, err = cfg.call(ctx, req, http.MethodPost, "/api/plans", bytes.TrimSuffix(body.Bytes(), []byte("\n")))
 	if err != nil || res.IsError {
 		return proposedPlan{}, res, err
 	}

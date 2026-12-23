@@ -7,9 +7,11 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/nebari-dev/javo/internal/config"
+	"github.com/nebari-dev/javo/internal/files"
 	"github.com/nebari-dev/javo/internal/gateway/apitest"
 	"github.com/nebari-dev/javo/internal/gateway/gatewaytest"
 	"github.com/nebari-dev/javo/internal/model"
@@ -116,6 +118,11 @@ func TestACreateAppPlanChecksItsFiles(t *testing.T) {
 		{"an empty part", one("a//index.html", page), "body.files", reasons.Msg(reasons.MsgCreateAppFilePath, "a//index.html")},
 		{"a backslash", one(`a\index.html`, page), "body.files", reasons.Msg(reasons.MsgCreateAppFilePath, `a\index.html`)},
 		{"a control character", one("a\nb.html", page), "body.files", reasons.Msg(reasons.MsgCreateAppFilePath, "a\nb.html")},
+		{"a character that reverses the text", one("gpj.‮index.html", page), "body.files", reasons.Msg(reasons.MsgCreateAppFilePath, "gpj.‮index.html")},
+		{"a name longer than a file system takes", one(strings.Repeat("a", 252)+".html", page), "body.files",
+			reasons.Msg(reasons.MsgCreateAppFilePath, strings.Repeat("a", 252)+".html")},
+		{"two names that differ only by case", `{"template":"static-site","files":` + quoted(`{"index.html":"x","Index.html":"y"}`) + `,"file":"index.html"}`,
+			"body.files", reasons.Msg(reasons.MsgCreateAppFilePath, "index.html")},
 		{"a file where a folder is", `{"template":"static-site","files":` + quoted(`{"a":"x","a/index.html":"y"}`) + `}`,
 			"body.files", reasons.Msg(reasons.MsgCreateAppFilePath, "a/index.html")},
 		{"the same path twice", `{"template":"static-site","files":` + quoted(`{"index.html":"x"}`) + `,"filesBase64":` + quoted(`{"index.html":"eA=="}`) + `}`,
@@ -248,18 +255,60 @@ func TestACreateAppPlanThatFailsAfterWritingSaysWhereTheFilesAre(t *testing.T) {
 	}
 }
 
+// Approving a plan whose person's home is still opening (its file pod
+// starting) waits for it, instead of failing a plan that cannot be retried.
+func TestApprovingACreateAppPlanWaitsForTheHomeToOpen(t *testing.T) {
+	t.Parallel()
+	var lists atomic.Int32
+	homes := apitest.NewMemHomes(nil)
+	// The proposal's listing answers; then the home is opening for two more
+	// listings, and nothing can be written to it meanwhile.
+	opening := func() bool { n := lists.Load(); return n >= 2 && n <= 3 }
+	homes.BeforeList = func(context.Context, string) error {
+		lists.Add(1)
+		if opening() {
+			return files.ErrHomeStarting
+		}
+		return nil
+	}
+	homes.BeforeUnpack = func() error {
+		if lists.Load() < 4 {
+			return files.ErrHomeStarting
+		}
+		return nil
+	}
+	f := apitest.New(t, apitest.Options{Homes: homes}, staticSite())
+	alice := f.Session(apitest.PlanOwner)
+	w := f.Do("POST", "/api/plans", createPlan("Sales site", `{"template":"static-site","files":`+quoted(`{"index.html":"new"}`)+`}`), alice)
+	if w.Code != http.StatusCreated {
+		t.Fatalf("propose: %d %s", w.Code, w.Body)
+	}
+	if w := f.Do("POST", "/api/plans/"+apitest.Decode[apitest.PlanJSON](t, w).ID+"/approve", "", alice); w.Code != http.StatusOK {
+		t.Fatalf("approve: %d %s", w.Code, w.Body)
+	}
+	if got, _ := homes.Get(apitest.PlanOwner, "deploys/sales-site/index.html"); got != "new" || lists.Load() < 4 {
+		t.Fatalf("file %q after %d listings", got, lists.Load())
+	}
+}
+
 // The plan pins the files with what it shows: their folder, the entry in
 // the home, the content and its digest.
 func TestACreateAppPlanPinsItsFiles(t *testing.T) {
 	t.Parallel()
 	f := apitest.New(t, apitest.Options{Homes: apitest.NewMemHomes(nil), Limits: store.Limits{}}, staticSite())
 	alice := f.Session(apitest.PlanOwner)
-	w := f.Do("POST", "/api/plans", createPlan("Sales site", `{"template":"static-site","folder":"elsewhere","files":`+quoted(`{"index.html":"x"}`)+`}`), alice)
+	// Text sent as base64 is still text: it is pinned, and shown, as text.
+	script := base64.StdEncoding.EncodeToString([]byte("print('<b>')\n"))
+	logo := base64.StdEncoding.EncodeToString([]byte{0x89, 'P', 'N', 'G', 0})
+	params := `{"template":"static-site","folder":"elsewhere","files":` + quoted(`{"index.html":"<h1>x</h1>"}`) +
+		`,"filesBase64":` + quoted(`{"run.py":"`+script+`","logo.png":"`+logo+`"}`) + `}`
+	w := f.Do("POST", "/api/plans", createPlan("Sales site", params), alice)
 	if w.Code != http.StatusCreated {
 		t.Fatalf("propose: %d %s", w.Code, w.Body)
 	}
 	got := apitest.Decode[planParams](t, f.Do("GET", "/api/plans/"+apitest.Decode[apitest.PlanJSON](t, w).ID, "", alice)).Planned.Params
-	if got["folder"] != "deploys/sales-site" || got["file"] != "deploys/sales-site/index.html" || got["files"] != `{"index.html":"x"}` ||
+	if got["folder"] != "deploys/sales-site" || got["file"] != "deploys/sales-site/index.html" ||
+		got["files"] != `{"index.html":"<h1>x</h1>","run.py":"print('<b>')\n"}` || got["filesBase64"] != `{"logo.png":"`+logo+`"}` ||
 		len(got["filesDigest"]) != 64 {
 		t.Fatalf("params %v", got)
 	}

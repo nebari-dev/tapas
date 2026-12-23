@@ -4,6 +4,7 @@ import { Link } from 'react-router'
 import type { Plan } from '../../api'
 import { actionName } from '../../lib/actionName'
 import { ago } from '../../lib/ago'
+import { visibleText } from '../../lib/visibleText'
 import { brand, shortName } from '../../lib/brand'
 import { CreateAppFiles, planFiles } from './CreateAppFiles'
 import { JobConnectorsPlan } from './JobConnectorsPlan'
@@ -359,7 +360,11 @@ export function describe(plan: Plan): Request {
         const to = (field: string) => p.changes?.find((c) => c.field === field)?.to ?? ''
         const tpl = to('template') || (p.params?.template ?? '')
         const ask = `Create the app ${app} from ${tpl}?`
-        const shown = (field: string, label: string, code: boolean) => (to(field) ? [{ label, value: code ? <code>{to(field)}</code> : to(field) }] : [])
+        // Hidden characters show as escapes, as the file list writes them.
+        const shown = (field: string, label: string, code: boolean) => {
+          const v = visibleText(to(field))
+          return v ? [{ label, value: code ? <code>{v}</code> : v }] : []
+        }
         // The files Tapas pinned, written to a new folder before the app is made.
         const files = planFiles(p.params)
         const folder = p.params?.folder ?? ''

@@ -1,4 +1,4 @@
-import { screen, within } from '@testing-library/react'
+import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { Plan } from '../../api'
@@ -110,6 +110,13 @@ describe('A create-app request with its files', () => {
     expect(within(list).getAllByRole('definition').map((d) => d.textContent?.replace(/Show.*/, ''))).toEqual(['13 B', '6 B', `${new TextEncoder().encode(page).length} B`])
     expect(within(card).getByText('deploys/sales-site', { selector: 'code' })).toBeTruthy()
     expect(within(card).getByText('Writes 3 files')).toBeTruthy()
+  })
+
+  it('shows hidden characters in the file it opens as escapes, as in the list', () => {
+    const p = createSite() as Plan
+    p.planned.changes = (p.planned.changes ?? []).map((c) => (c.field === 'file' ? { ...c, to: 'deploys/sales-site/lmth.‮index.html' } : c))
+    const { container } = render(<>{describePlan(p).details.find((d) => d.label === 'File')?.value}</>)
+    expect(container.textContent).toBe('deploys/sales-site/lmth.\\u202eindex.html')
   })
 
   it('opens a text file as plain text, never as a page', async () => {

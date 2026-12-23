@@ -112,12 +112,7 @@ func TestTheGuidesCreateAppWithFilesExampleWorks(t *testing.T) {
 		t.Fatal("the guide has no create-app example with files")
 	}
 	homes := apitest.NewMemHomes(nil)
-	f := newAgentFixtureWith(t, true, apitest.Options{Homes: homes})
-	site := gatewaytest.Template("static-site", "static")
-	site.Spec.FileExtensions, site.Source = []string{".html"}, "builtin"
-	if _, err := f.Db.Templates().Put(context.Background(), model.Actor{System: model.SystemController}, *site, 0); err != nil {
-		t.Fatal(err)
-	}
+	f := newSiteAgentFixture(t, apitest.Options{Homes: homes})
 	w := f.agent("POST", "/api/plans", m[1])
 	wantCode(t, "the guide's example", w, http.StatusCreated)
 	p := apitest.Decode[apitest.PlanJSON](t, w)
@@ -131,6 +126,49 @@ func TestTheGuidesCreateAppWithFilesExampleWorks(t *testing.T) {
 	}
 	if app := f.GetWorkspace(apitest.LocalAlice(), p.Planned.Target); app == nil || app.File != folder+"/index.html" || app.MadeBy != "pi" {
 		t.Fatalf("created %+v", app)
+	}
+}
+
+// newSiteAgentFixture is newAgentFixtureWith o, with deploy rights, and the
+// static-site template.
+func newSiteAgentFixture(t *testing.T, o apitest.Options) agentFixture {
+	t.Helper()
+	f := newAgentFixtureWith(t, true, o)
+	site := gatewaytest.Template("static-site", "static")
+	site.Spec.FileExtensions, site.Source = []string{".html"}, "builtin"
+	if _, err := f.Db.Templates().Put(context.Background(), model.Actor{System: model.SystemController}, *site, 0); err != nil {
+		t.Fatal(err)
+	}
+	return f
+}
+
+// Where the platform locks coding agents in, an agent cannot have files
+// written outside its folders by a plan, and the app it would get could not
+// read them: it writes them in its folder and names file instead.
+func TestALockedAgentCannotProposeAnAppWithFiles(t *testing.T) {
+	homes := apitest.NewMemHomes(nil)
+	f := newSiteAgentFixture(t, apitest.Options{Homes: homes, LockAgents: true})
+	w := f.agent("POST", "/api/plans", createAppPlan("Hello page", `{"template":"static-site","files":"{\"index.html\":\"<h1>Hi</h1>\"}"}`))
+	if w.Code != http.StatusForbidden || apitest.Decode[apitest.Problem](t, w).Title != reasons.Msg(reasons.MsgCreateAppFilesLockedAgent) {
+		t.Fatalf("propose: %d %s", w.Code, w.Body)
+	}
+	// Its owner may.
+	wantCode(t, "alice proposes it", f.Do("POST", "/api/plans", createAppPlan("Hello page", `{"template":"static-site","files":"{\"index.html\":\"<h1>Hi</h1>\"}"}`), f.alice), http.StatusCreated)
+}
+
+// An app's token cannot list its owner's home, so proposing does not tell
+// it whether the folder exists: approving refuses a folder that does.
+func TestAnAgentsProposalDoesNotSayWhatIsInTheHome(t *testing.T) {
+	homes := apitest.NewMemHomes(map[string]string{apitest.LocalAlice() + "/deploys/hello-page/notes.txt": "mine"})
+	f := newSiteAgentFixture(t, apitest.Options{Homes: homes})
+	w := f.agent("POST", "/api/plans", createAppPlan("Hello page", `{"template":"static-site","files":"{\"index.html\":\"<h1>Hi</h1>\"}"}`))
+	wantCode(t, "propose", w, http.StatusCreated)
+	w = f.Do("POST", "/api/plans/"+apitest.Decode[apitest.PlanJSON](t, w).ID+"/approve", "", f.alice)
+	if w.Code != http.StatusConflict || apitest.Decode[apitest.Problem](t, w).Title != reasons.Msg(reasons.MsgCreateAppFolderTaken, "deploys/hello-page") {
+		t.Fatalf("approve: %d %s", w.Code, w.Body)
+	}
+	if got := homes.Under(apitest.LocalAlice(), "deploys/hello-page"); len(got) != 1 || got["notes.txt"] != "mine" {
+		t.Fatalf("folder %v", got)
 	}
 }
 

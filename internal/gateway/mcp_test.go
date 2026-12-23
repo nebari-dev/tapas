@@ -317,6 +317,31 @@ func TestProposePlanProposesANewAppWithItsFiles(t *testing.T) {
 	}
 }
 
+// A page made mostly of markup fits as it is: propose_plan does not send
+// each <, > and & on as six characters, which would take it past the
+// route's body limit.
+func TestProposePlanSendsMarkupAsItIs(t *testing.T) {
+	t.Parallel()
+	site := gatewaytest.Template("static-site", "static")
+	site.Spec.FileExtensions = []string{".html"}
+	f := apitest.New(t, apitest.Options{Mcp: true, Homes: apitest.NewMemHomes(nil)}, site)
+	s := httptest.NewServer(f.Srv)
+	t.Cleanup(s.Close)
+	m := &mcpFixture{Fixture: f, url: s.URL, alice: f.LoginAlice()}
+	cs := m.connect(t, f.NewToken(m.alice, `{"name":"agent","scope":"propose"}`).Token)
+	page := strings.Repeat("<p></p>", 40_000) // 280 kB, of which 160 kB are < and >
+	var files strings.Builder
+	enc := json.NewEncoder(&files)
+	enc.SetEscapeHTML(false)
+	_ = enc.Encode(map[string]string{"index.html": page})
+	res, text := callTool(t, cs, "propose_plan", map[string]any{"action": "create-app", "target": "Long page", "params": map[string]any{
+		"template": "static-site", "files": files.String(),
+	}})
+	if res.IsError {
+		t.Fatalf("propose_plan: %.300s", text)
+	}
+}
+
 // propose_plan refuses what it does not offer, a connector's call among
 // them (the connector's own tool proposes that), and what the plans route
 // refuses, in the route's words. No plan is stored.

@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/nebari-dev/javo/internal/actions"
+	"github.com/nebari-dev/javo/internal/files"
 	"github.com/nebari-dev/javo/internal/gateway/authn"
 	"github.com/nebari-dev/javo/internal/gateway/problem"
 	"github.com/nebari-dev/javo/internal/model"
@@ -96,7 +97,9 @@ func (a createAction) Plan(ctx context.Context, p actions.Proposal) (actions.Pla
 	if err != nil {
 		return actions.Planned{}, err
 	}
-	if fs != nil && s.folderTaken(ctx, app.Namespace, u.ID, folder) {
+	// An app's or job's token may not list the home, so it is not told what
+	// is there: approving refuses a folder that exists.
+	if fs != nil && authn.NoAppTokens(ctx) == nil && s.folderTaken(ctx, app.Namespace, u.ID, folder) {
 		return actions.Planned{}, problem.FieldError(createFiles, reasons.MsgCreateAppFolderTaken, folder)
 	}
 	t, err := s.db.Templates().Get(ctx, app.Template)
@@ -174,6 +177,11 @@ func (a createAction) files(ctx context.Context, p actions.Proposal, b *appReque
 	}
 	if a.s.homes == nil || a.s.cfg.Folders == nil {
 		return nil, "", problem.Unavailable()
+	}
+	// A locked agent's files would land outside its folders, where the
+	// app it gets (locked as it is) could not read them.
+	if b.madeBy != "" && a.s.cfg.Run.LockAgents {
+		return nil, "", problem.New(http.StatusForbidden, reasons.Msg(reasons.MsgCreateAppFilesLockedAgent))
 	}
 	name, err := naming.WorkspaceName(p.Target)
 	if err != nil {
@@ -285,6 +293,11 @@ func (a createAction) applyWithFiles(ctx context.Context, b appRequest, fs *appF
 	}
 	app, err := a.check(ctx, b)
 	if err != nil {
+		return err
+	}
+	// A plan that fails cannot be approved again: wait for a home whose
+	// file pod is starting, as making an app editable does.
+	if err := s.homeOpen(files.WithNamespace(ctx, app.Namespace), u.ID, folder); err != nil {
 		return err
 	}
 	if s.folderTaken(ctx, app.Namespace, u.ID, folder) {

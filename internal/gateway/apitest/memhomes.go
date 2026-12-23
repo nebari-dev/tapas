@@ -25,9 +25,11 @@ type MemHomes struct {
 	// BeforeList, when set, runs before each List (outside Mu): a test
 	// makes a listing slow with it, or fails it.
 	BeforeList func(ctx context.Context, dir string) error
-	// AfterUnpack, when set, runs after each Unpack that wrote its files
-	// (outside Mu): a test changes something while a folder is written.
-	AfterUnpack func()
+	// BeforeUnpack, when set, runs before each Unpack, which fails with its
+	// error; AfterUnpack runs after each Unpack that wrote its files (both
+	// outside Mu): a test changes something while a folder is written.
+	BeforeUnpack func() error
+	AfterUnpack  func()
 }
 
 // NewMemHomes is homes holding files, keyed "<person>/<path>".
@@ -121,6 +123,11 @@ func (m *MemHomes) Save(_ context.Context, userID, p string, data []byte, _ stri
 // one that exists unless replace; nothing is written when any entry is
 // refused or the limits are passed.
 func (m *MemHomes) Unpack(_ context.Context, userID, p string, archive io.Reader, limits files.UploadLimits, replace bool) (files.Unpacked, error) {
+	if m.BeforeUnpack != nil {
+		if err := m.BeforeUnpack(); err != nil {
+			return files.Unpacked{}, err
+		}
+	}
 	zr, err := gzip.NewReader(archive)
 	if err != nil {
 		return files.Unpacked{}, files.ErrBadArchive
@@ -171,6 +178,10 @@ func (m *MemHomes) Unpack(_ context.Context, userID, p string, archive io.Reader
 func (m *MemHomes) write(person, p string, got map[string]string, replace bool, out *files.Unpacked) error {
 	m.Mu.Lock()
 	defer m.Mu.Unlock()
+	if _, ok := m.Files[person+"/"+p]; ok {
+		// Only a folder is replaced, never a file.
+		return files.ErrExists
+	}
 	prefix := person + "/" + p + "/"
 	for k := range m.Files {
 		if strings.HasPrefix(k, prefix) {
