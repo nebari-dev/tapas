@@ -47,7 +47,7 @@ func itemsOf(ctx context.Context, names rowNames, rows []store.AuditEvent) []Aud
 		items[i] = AuditLogEvent{
 			ID: e.ID, At: e.At, App: App, Action: format.ActionName(e.Action), Result: resultRefused,
 			Outcome: sent.Outcome, Operation: sent.Operation, Count: sent.Count, Bytes: sent.Bytes,
-			Actor: actorOf(e.Actor, e.Via), Via: viaOf(e.Via), Object: AuditObject{Kind: e.ObjectKind, ID: e.ObjectID},
+			Actor: actorOf(e.Actor, e.Via), Via: viaOf(e.Via), Object: AuditObject{Kind: format.KindName(e.ObjectKind), ID: e.ObjectID},
 		}
 		it := &items[i]
 		if e.Allowed {

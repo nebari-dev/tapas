@@ -41,7 +41,7 @@ type GapReport struct {
 }
 
 // gapReportKind names a report in the audit log.
-const gapReportKind = "gap-report"
+const gapReportKind = "gap_report"
 
 // GapReports is the gap_reports table.
 type GapReports struct{ s *Store }

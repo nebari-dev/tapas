@@ -444,6 +444,20 @@ func TestNoMarkerReachesAnEvent(t *testing.T) {
 	}
 }
 
+// A gap report's rows had a kind the format refuses, and those rows wait.
+func TestTranslateNamesTheKindOfAnOldGapReport(t *testing.T) {
+	t.Parallel()
+	for _, tt := range []struct{ stored, name string }{
+		{"gap-report", "gap_report"}, {"gap_report", "gap_report"}, {"app", "app"}, {"un-heard", ""}, {"", ""},
+	} {
+		t.Run(tt.stored, func(t *testing.T) {
+			if got := Translate(Row{Action: "gap_report.create", ObjectKind: tt.stored}).ObjectKind; got != tt.name {
+				t.Errorf("kind = %q, want %q", got, tt.name)
+			}
+		})
+	}
+}
+
 // One table names the actions of a decided plan, both ways.
 func TestActionNames(t *testing.T) {
 	t.Parallel()
