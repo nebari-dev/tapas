@@ -82,3 +82,34 @@ describe('ink', () => {
     })
   }
 })
+
+describe('dark theme', () => {
+  it('the system and the chosen dark rules set the same tokens', () => {
+    expect(themes['dark (system)']).toEqual(themes['dark (chosen)'])
+  })
+})
+
+describe('focus ring', () => {
+  for (const [theme, t] of Object.entries(themes)) {
+    it(`reads at WCAG 1.4.11 (3:1) on each ground in the ${theme} theme`, () => {
+      const low = GROUNDS.filter((g) => contrast(t['--border-focus'], t[g]) < 3).map((g) => `${g} ${t[g]}`)
+      expect(low).toEqual([])
+    })
+  }
+})
+
+describe('fonts', () => {
+  const sheets = import.meta.glob('./*.css', { query: '?raw', import: 'default', eager: true }) as Record<string, string>
+  const FACES = ['Fira Code', 'Inter', 'Inter Tight']
+
+  it('loads only the design system faces: Inter, Inter Tight, and Fira Code for code', () => {
+    const faces = [...sheets['./fonts.css'].matchAll(/@font-face\{font-family:'([^']+)'/g)].map((m) => m[1])
+    expect([...new Set(faces)].sort()).toEqual(FACES)
+  })
+
+  it('no stylesheet or font token names a face that is not loaded', () => {
+    const named = Object.values(sheets).flatMap((css) => [...css.matchAll(/font-family:\s*'([^']+)'/g)].map((m) => m[1]))
+    const tokens = Object.values(themes.light).flatMap((v) => [...v.matchAll(/'([^']+)'/g)].map((m) => m[1]))
+    expect([...named, ...tokens].filter((f) => !FACES.includes(f))).toEqual([])
+  })
+})

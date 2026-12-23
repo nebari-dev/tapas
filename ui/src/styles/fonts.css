@@ -15,11 +15,6 @@
  *   woff2/FiraCode-VF.woff2 (variable, weights 300 to 700) sha256 408e876a202f15ea6ee307a70a65cf40ceb222c589a0b17e0a3a371db96dd49f
  *   OFL.txt is the release's license, the same file as pod/files/fonts/FiraCode-OFL.txt.
  *
- * DM Sans: https://github.com/googlefonts/dm-fonts at commit 4412393b7d2de9fe7a92064c2dce9b5af5d7fd26
- *   Sans/fonts/webfonts/DMSans-Regular.woff2 sha256 e66304eef6c3a7166c996a8dd9d62d8cd28b66dbd886b051cfcec5a9610e0bff
- *   Sans/OFL.txt sha256 9af36190332437f5ecd09974de43c1f7c77a310a996cdd8ceb25628b458840e1
- *   Only the regular weight: the Intelligence Hub screens set small metadata (times, uppercase labels, status words) in DM Sans Regular.
- *
  * Inter Tight: https://github.com/rsms/inter-gf-tight at commit c194f94c60b569b47876811321f5ef1f0c2614a2
  *   fonts/webfonts/InterTight-Medium.woff2 sha256 b0af76e757f6114b46204d2e4cb837c53ca3d0e484e03ab8dee5cd37dd6a68c3
  *   OFL.txt sha256 50240ab035cf1b6b3307940235481d515c4b6de3ab1fa843dbe59e7892cb9d58
@@ -31,5 +26,4 @@
 @font-face{font-family:'Inter';font-style:normal;font-weight:500;font-display:swap;src:url('../assets/fonts/inter/Inter-Medium.woff2') format('woff2')}
 @font-face{font-family:'Inter';font-style:normal;font-weight:600;font-display:swap;src:url('../assets/fonts/inter/Inter-SemiBold.woff2') format('woff2')}
 @font-face{font-family:'Inter';font-style:normal;font-weight:700;font-display:swap;src:url('../assets/fonts/inter/Inter-Bold.woff2') format('woff2')}
-@font-face{font-family:'DM Sans';font-style:normal;font-weight:400;font-display:swap;src:url('../assets/fonts/dm-sans/DMSans-Regular.woff2') format('woff2')}
 @font-face{font-family:'Inter Tight';font-style:normal;font-weight:500;font-display:swap;src:url('../assets/fonts/inter-tight/InterTight-Medium.woff2') format('woff2')}

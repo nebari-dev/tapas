@@ -95,7 +95,7 @@
 .side-chat:hover a,.side-chat:focus-within a{padding-right:30px}
 @media (hover:none){.side-chat .side-chat-delete{opacity:1}.side-chat a{padding-right:30px}}
 .nav.nav-foot a{width:36px;height:36px;padding:8px;border-radius:var(--radius-lg)}
-.nav-sec{font-size:var(--fs-2xs);font-family:var(--font-meta);font-weight:400;text-transform:uppercase;letter-spacing:.06em;color:var(--text-3);padding:16px 12px 6px}
+.nav-sec{font:var(--type-overline);text-transform:uppercase;letter-spacing:var(--tracking-overline);color:var(--text-3);padding:16px 12px 6px}
 /* The icon rail: 36px items in a 64px column. The mark stays where it was; pointing at it, or moving focus to it, turns it into the button that opens the sidebar. Wide screens only: on phones the sidebar is a drawer, always labeled. */
 @media (min-width:761px){
 .app.collapsed{grid-template-columns:64px minmax(0,1fr)}
@@ -251,7 +251,7 @@
 .tl .time{font-family:var(--font-mono);font-size:var(--fs-xs);color:var(--text-3);white-space:nowrap}
 /* Logs: events and app lines, untrusted text in a compact monospace list */
 .step-logs{display:grid;gap:8px}
-.step-logs .k{font-size:var(--fs-2xs);font-family:var(--font-meta);font-weight:400;text-transform:uppercase;letter-spacing:.06em;color:var(--text-3)}
+.step-logs .k{font:var(--type-overline);text-transform:uppercase;letter-spacing:var(--tracking-overline);color:var(--text-3)}
 /* What the API recorded about a step: short facts, kept after its events expire. */
 .step-facts{list-style:none;margin:0;padding:0;display:grid;gap:2px;font-family:var(--font-mono);font-size:var(--fs-2xs);color:var(--text-2);overflow-wrap:anywhere}
 .log{list-style:none;margin:0;padding:10px 0;min-width:100%;font-family:var(--font-mono);font-size:var(--fs-2xs);line-height:1.7;color:var(--text);tab-size:4;counter-reset:line}
@@ -298,7 +298,7 @@
 .lv-head{display:flex;align-items:center;gap:8px;min-height:48px;padding:6px 8px 6px 14px;background:var(--log-head);border-bottom:1px solid var(--border);border-radius:calc(var(--radius-lg) - 1px) calc(var(--radius-lg) - 1px) 0 0}
 .lv.card-lv{border-radius:var(--radius-xl);box-shadow:var(--shadow)}
 .lv.card-lv .lv-head{min-height:56px;padding:10px 14px 10px 22px;border-radius:calc(var(--radius-xl) - 1px) calc(var(--radius-xl) - 1px) 0 0}
-.lv.card-lv .lv-title{font-size:var(--fs-2xs);font-family:var(--font-meta);font-weight:400;text-transform:uppercase;letter-spacing:.06em;color:var(--text-3)}
+.lv.card-lv .lv-title{font:var(--type-overline);text-transform:uppercase;letter-spacing:var(--tracking-overline);color:var(--text-3)}
 .lv.card-lv .log li{padding:0 22px}
 .lv.card-lv .lv-body{border-radius:0 0 calc(var(--radius-xl) - 1px) calc(var(--radius-xl) - 1px)}
 .lv-icon{flex:none;color:var(--text-3)}
@@ -514,7 +514,7 @@ button.tree-twist:hover{background:var(--hover);color:var(--text)}
 .ai-body p{margin:0}
 .ai-answer{display:flex;flex-direction:column;gap:12px}
 .ai-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px}
-.ai-answer .k{font-size:var(--fs-2xs);font-family:var(--font-meta);font-weight:400;text-transform:uppercase;letter-spacing:.06em;color:var(--text-3);margin-bottom:4px}
+.ai-answer .k{font:var(--type-overline);text-transform:uppercase;letter-spacing:var(--tracking-overline);color:var(--text-3);margin-bottom:4px}
 .ai-refs{flex-wrap:wrap}
 .ai-ref{border:1px solid var(--border);background:var(--surface-2);color:var(--accent-text);border-radius:var(--radius-md);padding:4px 10px;font-family:var(--font-mono);font-size:var(--fs-2xs)}
 .ai-note{color:var(--text-2);font-size:var(--fs-sm)}
@@ -635,7 +635,7 @@ button.tree-twist:hover{background:var(--hover);color:var(--text)}
 .rq-text [data-streamdown=link]{color:var(--accent-text)}
 .rq-picture{color:var(--text-2);font-style:italic}
 .devcheck{margin:0;display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;font-size:var(--fs-sm);font-weight:600}
-.devcode{flex:none;font-family:var(--font-mono);font-size:var(--fs-xl);font-weight:600;letter-spacing:.12em;padding:6px 14px;border:1px solid var(--border);border-radius:var(--radius-md);background:var(--surface-2);white-space:nowrap}
+.devcode{flex:none;font-family:var(--font-mono);font-size:var(--fs-section);font-weight:600;letter-spacing:.12em;padding:6px 14px;border:1px solid var(--border);border-radius:var(--radius-md);background:var(--surface-2);white-space:nowrap}
 .devfacts{list-style:none;margin:0;padding:0;display:grid;gap:4px;font-size:var(--fs-sm);color:var(--text-2);max-width:62ch;overflow-wrap:anywhere}
 .devfacts b{font-weight:600;color:var(--text)}
 .grants{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:max-content minmax(0,1fr);gap:8px 24px;font-size:var(--fs-sm);max-width:62ch}

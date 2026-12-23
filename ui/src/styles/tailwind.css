@@ -28,7 +28,7 @@
 
 /*
  * `reference` makes the utilities point at the Tapas variables without
- * defining any: --font-sans, --font-mono, --font-display, --font-meta, the --radius-* scale and --shadow-lg are
+ * defining any: --font-sans, --font-mono, --font-display, the --radius-* scale and --shadow-lg are
  * Tapas tokens already, and redefining them would refer to themselves.
  */
 @theme inline reference {
@@ -59,7 +59,6 @@
   --font-sans: var(--font-sans);
   --font-mono: var(--font-mono);
   --font-display: var(--font-display);
-  --font-meta: var(--font-meta);
 
   --radius-xs: var(--radius-xs);
   --radius-sm: var(--radius-sm);

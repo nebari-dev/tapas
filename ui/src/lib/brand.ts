@@ -33,7 +33,7 @@ export async function loadBrand(): Promise<Brand> {
   }
 }
 
-const ACCENT_TOKENS = ['--accent', '--accent-soft', '--accent-text']
+const ACCENT_TOKENS = ['--accent', '--accent-soft', '--accent-text', '--on-ink']
 
 /** Uses b for the title, favicon and accent tokens, and for every later brand() call. */
 export function applyBrand(b: Brand): void {
@@ -46,6 +46,8 @@ export function applyBrand(b: Brand): void {
     root.setProperty('--accent', b.accent)
     root.setProperty('--accent-soft', `color-mix(in srgb, ${b.accent} 14%, var(--surface))`)
     root.setProperty('--accent-text', `color-mix(in srgb, ${b.accent} 80%, var(--text))`)
+    // The dark theme's own accent is a light blue under dark text; a brand colour takes white in both themes.
+    root.setProperty('--on-ink', '#ffffff')
   } else {
     for (const t of ACCENT_TOKENS) root.removeProperty(t)
   }
