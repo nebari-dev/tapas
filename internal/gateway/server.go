@@ -479,7 +479,7 @@ func NewServer(cfg Config) *Server {
 	jobsAPI := &jobs.API{DB: cfg.Store, Namespaces: nss, Rules: sz, Runs: cfg.Runs, Homes: cfg.Homes, Engines: cfg.Engines, Environments: envs, Streams: logStreams}
 	// Report a gap: its report-gap action joins the plan catalog, so an
 	// agent's report is filed once the person approves it.
-	gapsAPI := &gaps.API{DB: cfg.Store, Off: !cfg.GapReports.Enabled, Reviewers: cfg.GapReports.Reviewers, Repository: cfg.GapReports.GitHub.Repository, Roles: cfg.Roles, People: cfg.People, Decodes: decodes, Now: now}
+	gapsAPI := &gaps.API{DB: cfg.Store, Off: !cfg.GapReports.IsEnabled(), Reviewers: cfg.GapReports.Reviewers, Repository: cfg.GapReports.GitHub.Repository, Roles: cfg.Roles, People: cfg.People, Decodes: decodes, Now: now}
 	wf := &workflows.API{DB: cfg.Store, Roles: cfg.Roles, Homes: cfg.Homes, Jobs: jobsAPI, Options: cfg.Workflows}
 	ws := apps.New(apps.Config{
 		Run:   run,

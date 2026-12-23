@@ -917,9 +917,9 @@ config:
     uploadBytes: 0
   # Report a gap: people report a bug or ask for a feature from a form in
   # the UI (the sidebar's Report a gap, or a link to /report) and follow
-  # the reports they sent. Off by default.
+  # the reports they sent. On by default; false turns it off.
   gapReports:
-    enabled: false
+    enabled: true
     # Groups whose members read every report and its screenshots, in the
     # browser: the team that works on them. Platform admins also may. Each
     # such read is audited as gap_report.read.
