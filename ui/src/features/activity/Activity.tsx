@@ -24,6 +24,7 @@ import { askedLine, describe } from '../approvals/copy'
 import { useToast } from '../approvals/parts'
 import { useDecidedPlans } from '../approvals/queries'
 import { RequestCard } from '../approvals/RequestCard'
+import { Together } from '../approvals/Together'
 import { useInbox, useRequestInbox } from '../approvals/useInbox'
 import { ACTIVITY_MS, decidedUpdates, historyRunUpdates, newest, sharedUpdates, type Update } from '../home/news'
 import { KIND_LABEL, UpdateBody, UpdateMarks, UpdateTitle } from '../home/UpdateParts'
@@ -255,6 +256,7 @@ export function Activity() {
           <h1>Activity</h1>
           <p>{waiting > 0 ? `${waiting === 1 ? '1 request needs' : `${waiting} requests need`} your decision. Nothing happens until you decide.` : asks > 0 ? 'All decided. Nothing else needs you.' : 'What waits on you, and what happened lately.'}</p>
         </div>
+        <Together plans={plans} onDecided={onDecided} />
       </div>
       <div className="page-bar">
         {/* Kept on the page while there is no search, so a screen reader hears the count when it comes. */}

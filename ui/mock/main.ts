@@ -1135,6 +1135,15 @@ const pendingPlans = [
         { field: 'labels', from: '', to: '["enhancement","ui"]' },
       ] },
   }),
+  // Pi asks to post a Slack message; with the GitHub issue above it makes two routine requests to approve together.
+  plan({
+    id: 'a5', source: 'mcp:pi', requestedBy: { app: 'pi-chat', appName: 'Chat', appKind: 'chat' }, createdAt: minutesAgo(3),
+    planned: { action: 'connector-call', target: 'slack__post_message', targetName: 'Slack', params: { arguments: '{}' }, destructive: false,
+      summary: 'Slack: post_message', changes: [
+        { field: 'channel', from: '', to: '"#parser"' },
+        { field: 'text', from: '', to: '"The parser PR is open for review."' },
+      ] },
+  }),
   // Pi asks to create a job with the connector calls it may make. ?jobplans=off: the install has such plans off, so approving it is refused.
   { ...jobConnectorsPlan, createdAt: minutesAgo(1) },
 ]

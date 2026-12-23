@@ -755,3 +755,4 @@ button.tree-twist:hover{background:var(--hover);color:var(--text)}
 .publish-folder{display:flex;flex-wrap:wrap;gap:8px}
 .publish-folder .input{flex:1 1 100%;min-width:0}
 .bundle-text{max-height:24rem;overflow:auto;margin-top:4px}
+.together-list{max-height:50vh;overflow:auto;padding-left:18px;display:grid;gap:10px}
