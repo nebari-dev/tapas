@@ -8,6 +8,7 @@ import (
 
 	"github.com/nebari-dev/javo/internal/gateway/apitest"
 	"github.com/nebari-dev/javo/internal/gateway/gatewaytest"
+	"github.com/nebari-dev/javo/internal/model"
 	"github.com/nebari-dev/javo/internal/reasons"
 	"github.com/nebari-dev/javo/internal/store"
 )
@@ -176,6 +177,94 @@ func TestACreateAppPlanIsForTheProposerOnly(t *testing.T) {
 	if w.Code != http.StatusForbidden || apitest.Decode[apitest.Problem](t, w).Title != reasons.Msg(reasons.MsgCreateAppOwnOnly) {
 		t.Fatalf("propose for bob: %d %s", w.Code, w.Body)
 	}
+}
+
+// Whoever proposes it, a plan for an app that gets a token acting as the
+// person says so, so the card can warn before they approve.
+func TestACreateAppPlanSaysWhenTheAppGetsATokenThatActsAsYou(t *testing.T) {
+	t.Parallel()
+	f := apitest.New(t, apitest.Options{}, apitest.AgentTemplate(), gatewaytest.Template("streamlit", "streamlit"))
+	alice := f.Session(apitest.PlanOwner)
+	credentials := func(target, params string) string {
+		t.Helper()
+		w := f.Do("POST", "/api/plans", createPlan(target, params), alice)
+		if w.Code != http.StatusCreated {
+			t.Fatalf("propose: %d %s", w.Code, w.Body)
+		}
+		for _, c := range apitest.Decode[apitest.PlanJSON](t, w).Planned.Changes {
+			if c.Field == "credentials" {
+				return c.To
+			}
+		}
+		return ""
+	}
+	if got := credentials("Helper", `{"template":"agent"}`); got != reasons.Msg(reasons.MsgCreateAppAPIToken, "read and write") {
+		t.Fatalf("credentials %q", got)
+	}
+	if got := credentials("Sales", `{"template":"streamlit","file":"a.py"}`); got != "" {
+		t.Fatalf("a plain app gets credentials %q", got)
+	}
+}
+
+// The plan pins the template as the person saw it: a template changed
+// since is refused on approval, and nothing is created.
+func TestApprovingACreateAppPlanRefusesAChangedTemplate(t *testing.T) {
+	t.Parallel()
+	f := apitest.New(t, apitest.Options{}, gatewaytest.Template("streamlit", "streamlit"))
+	alice := f.Session(apitest.PlanOwner)
+	w := f.Do("POST", "/api/plans", createPlan("Sales", `{"template":"streamlit","file":"a.py"}`), alice)
+	if w.Code != http.StatusCreated {
+		t.Fatalf("propose: %d %s", w.Code, w.Body)
+	}
+	p := apitest.Decode[apitest.PlanJSON](t, w)
+	tpl, err := f.Db.Templates().Get(context.Background(), "streamlit")
+	if err != nil {
+		t.Fatal(err)
+	}
+	tpl.Spec.Image = "example.org/other:2"
+	if _, err := f.Db.Templates().Put(context.Background(), model.Actor{Person: admin}, tpl, tpl.Version); err != nil {
+		t.Fatal(err)
+	}
+	w = f.Do("POST", "/api/plans/"+p.ID+"/approve", "", alice)
+	if w.Code != http.StatusConflict || apitest.Decode[apitest.Problem](t, w).Title != reasons.Msg(reasons.MsgCreateAppTemplateChanged, "streamlit") {
+		t.Fatalf("approve: %d %s", w.Code, w.Body)
+	}
+	if f.WorkspaceCount() != 0 {
+		t.Fatal("an app was created")
+	}
+}
+
+// Who proposed a plan stays in its decision's audit row, after the plan
+// itself is deleted.
+func TestAPlanDecisionRecordsWhoProposedIt(t *testing.T) {
+	t.Parallel()
+	f := apitest.New(t, apitest.Options{}, gatewaytest.Template("streamlit", "streamlit"))
+	alice := f.LoginAlice()
+	tok := f.NewToken(alice, `{"name":"laptop","scope":"propose"}`).Token
+	w := f.Bearer("POST", "/api/plans", createPlan("Sales", `{"template":"streamlit","file":"a.py"}`), tok, nil)
+	if w.Code != http.StatusCreated {
+		t.Fatalf("propose: %d %s", w.Code, w.Body)
+	}
+	p := apitest.Decode[apitest.PlanJSON](t, w)
+	if w := f.Do("POST", "/api/plans/"+p.ID+"/reject", "", alice); w.Code != http.StatusOK {
+		t.Fatalf("reject: %d %s", w.Code, w.Body)
+	}
+	evs, err := f.Db.Audit().List(context.Background(), 50)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, e := range evs {
+		if e.Action != "ActionRejected" {
+			continue
+		}
+		var d map[string]string
+		_ = json.Unmarshal(e.Detail, &d)
+		if d["requested_by"] != "token:laptop" {
+			t.Fatalf("detail %v", d)
+		}
+		return
+	}
+	t.Fatal("no ActionRejected row")
 }
 
 // Only Tapas pins which coding agent proposed the app: a person's

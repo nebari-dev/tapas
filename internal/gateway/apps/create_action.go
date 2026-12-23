@@ -2,13 +2,20 @@ package apps
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
 	"net/http"
+	"strings"
 
 	"github.com/nebari-dev/javo/internal/actions"
 	"github.com/nebari-dev/javo/internal/gateway/authn"
 	"github.com/nebari-dev/javo/internal/gateway/problem"
+	"github.com/nebari-dev/javo/internal/model"
 	"github.com/nebari-dev/javo/internal/plans"
 	"github.com/nebari-dev/javo/internal/reasons"
+	"github.com/nebari-dev/javo/internal/store"
 )
 
 // createAction is the catalog action create-app: an agent proposes a new
@@ -30,6 +37,8 @@ const (
 	createCommand  = "command"
 	createName     = "name"
 	createAgent    = "agent"
+	createAgentID  = "agentId"
+	createDigest   = "templateDigest"
 )
 
 func (createAction) Info() actions.Info {
@@ -93,17 +102,34 @@ func (a createAction) Plan(ctx context.Context, p actions.Proposal) (actions.Pla
 	if tpl == "" {
 		tpl = t.Name
 	}
+	digest, err := templateDigest(&t)
+	if err != nil {
+		return actions.Planned{}, problem.Internal("digest template", err)
+	}
+	agentID := ""
+	if b.madeBy != "" {
+		// Actor.Agent is set only for a coding agent's own app token.
+		tok, _ := authn.APIToken(ctx)
+		maker, err := s.db.Apps().GetByObjectName(ctx, tok.App.Name)
+		if err != nil {
+			return actions.Planned{}, problem.Internal("read the proposing agent", err)
+		}
+		agentID = maker.ID
+	}
 	pinned := actions.Proposal{Action: p.Action, Target: app.Name, Owner: u.ID, Params: map[string]string{
-		createTemplate: app.Template, createName: b.displayName,
+		createTemplate: app.Template, createName: b.displayName, createDigest: digest,
 	}}
 	changes := []actions.Change{{Field: "app", To: b.displayName}, {Field: "template", To: tpl}}
 	for _, v := range []struct{ param, field, value string }{
-		{createFile, "file", app.File}, {createCommand, "command", app.Command}, {createSize, "size", app.Size}, {createAgent, "", b.madeBy},
+		{createFile, "file", app.File}, {createCommand, "command", app.Command}, {createSize, "size", app.Size},
+		{createAgent, "", b.madeBy}, {createAgentID, "", agentID}, {"", "credentials", credentialWords(app, &t)},
 	} {
 		if v.value == "" {
 			continue
 		}
-		pinned.Params[v.param] = v.value
+		if v.param != "" {
+			pinned.Params[v.param] = v.value
+		}
 		if v.field != "" {
 			changes = append(changes, actions.Change{Field: v.field, To: v.value})
 		}
@@ -112,14 +138,67 @@ func (a createAction) Plan(ctx context.Context, p actions.Proposal) (actions.Pla
 		Summary: reasons.Msg(reasons.MsgActionCreateApp, b.displayName, tpl)}, nil
 }
 
+// credentialWords says what app, on t, gets that acts as its owner (an API
+// token, their Nebi token, a model key), one after another; "" for nothing.
+// Whoever proposes the app, the person reads it before approving.
+func credentialWords(app *model.App, t *model.Template) string {
+	var out []string
+	switch model.APIAccessOf(app, t) {
+	case model.APIAccessRead:
+		out = append(out, reasons.Msg(reasons.MsgCreateAppAPIToken, "read only"))
+	case model.APIAccessReadWrite:
+		out = append(out, reasons.Msg(reasons.MsgCreateAppAPIToken, "read and write"))
+	}
+	if model.NebiTokenFor(app, t) {
+		out = append(out, reasons.Msg(reasons.MsgCreateAppNebiToken))
+	}
+	if t.Spec.AgentModel {
+		out = append(out, reasons.Msg(reasons.MsgCreateAppModelKey))
+	}
+	return strings.Join(out, "; ")
+}
+
+// templateDigest names the content of t, so a plan approved after the
+// template changed is refused: the person approved what it was then.
+func templateDigest(t *model.Template) (string, error) {
+	b, err := json.Marshal(t.Spec)
+	if err != nil {
+		return "", err
+	}
+	sum := sha256.Sum256(b)
+	return hex.EncodeToString(sum[:]), nil
+}
+
 // Apply creates the approved app as the person approving it, in their
 // browser session, through createFor: every check again, and the coding
-// agent that proposed it as pinned then.
+// agent that proposed it as pinned then. The template must be as it was
+// when planned, and the proposing agent the same app (by its id), still
+// there.
 func (a createAction) Apply(ctx context.Context, p actions.Proposal) error {
 	if err := mayPropose(ctx, p); err != nil {
 		return err
 	}
-	_, err := a.s.createFor(ctx, authn.User(ctx), a.request(p, p.Params[createName], p.Params[createAgent]))
+	s, u := a.s, authn.User(ctx)
+	switch t, err := s.db.Templates().Get(ctx, p.Params[createTemplate]); {
+	case errors.Is(err, store.ErrNotFound):
+		return problem.New(http.StatusConflict, reasons.Msg(reasons.MsgCreateAppTemplateChanged, p.Params[createTemplate]))
+	case err != nil:
+		return problem.Internal("read template", err)
+	default:
+		if d, err := templateDigest(&t); err != nil || d != p.Params[createDigest] {
+			return problem.New(http.StatusConflict, reasons.Msg(reasons.MsgCreateAppTemplateChanged, t.Name))
+		}
+	}
+	if agent := p.Params[createAgent]; agent != "" {
+		maker, err := s.db.Apps().GetByOwnerName(ctx, u.ID, agent)
+		switch {
+		case errors.Is(err, store.ErrNotFound), err == nil && (!maker.DeletedAt.IsZero() || maker.ID != p.Params[createAgentID]):
+			return problem.New(http.StatusConflict, reasons.Msg(reasons.MsgCreateAppAgentChanged, agent))
+		case err != nil:
+			return problem.Internal("read the proposing agent", err)
+		}
+	}
+	_, err := s.createFor(ctx, u, a.request(p, p.Params[createName], p.Params[createAgent]))
 	return err
 }
 

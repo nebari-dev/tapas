@@ -293,7 +293,7 @@ func (s *Service) Approve(ctx context.Context, actor model.Actor, owner, id stri
 	} else if err != nil {
 		return Plan{}, err
 	}
-	a.Detail = withSummary(a.Detail, p.Planned.Summary)
+	a.Detail = decisionDetail(a.Detail, p)
 	if applyErr := apply(context.WithValue(ctx, applyingKey{}, p.row), p.Planned.Proposal); applyErr != nil {
 		if _, err := s.DB.Plans().Transition(ctx, actor, p.row, Applying, Failed, applyErr.Error(), a); err != nil {
 			slog.Error("record failed plan", "err", err)
@@ -315,7 +315,7 @@ func (s *Service) Reject(ctx context.Context, actor model.Actor, owner, id strin
 	if p.State != Pending {
 		return p, ErrDone
 	}
-	a.Detail = withSummary(a.Detail, p.Planned.Summary)
+	a.Detail = decisionDetail(a.Detail, p)
 	if _, err := s.DB.Plans().Transition(ctx, actor, p.row, Pending, Rejected, "", a); errors.Is(err, store.ErrConflict) {
 		p, _ = s.Get(ctx, owner, id)
 		return p, ErrDone
@@ -351,12 +351,31 @@ func (s *Service) after(ctx context.Context, owner, id string) Plan {
 	return p
 }
 
-func withSummary(d map[string]string, summary string) map[string]string {
-	out := map[string]string{"summary": summary}
+// decisionDetail is the audit detail of deciding p: d, p's summary and who
+// proposed it (requestedBy), which the row keeps after p is deleted.
+func decisionDetail(d map[string]string, p Plan) map[string]string {
+	out := map[string]string{"summary": p.Planned.Summary, "requested_by": requestedBy(p.RequestedBy)}
 	for k, v := range d {
 		out[k] = v
 	}
 	return out
+}
+
+// requestedBy is the credential that proposed a plan, in one word:
+// "app:<short name>", "token:<name>", "job", "person:<identity name>", or
+// "session" for the owner in the browser.
+func requestedBy(r Requester) string {
+	switch {
+	case r.App != "":
+		return "app:" + r.App
+	case r.Token != "":
+		return "token:" + r.Token
+	case r.Job:
+		return "job"
+	case r.Person != "":
+		return "person:" + r.Person
+	}
+	return "session"
 }
 
 // RunJanitor deletes plans decided more than KeepDecided ago every interval

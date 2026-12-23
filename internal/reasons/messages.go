@@ -254,6 +254,13 @@ const (
 	// MsgAppPlanAgentToken: a coding agent proposed an app that would get
 	// a token acting as its owner.
 	MsgAppPlanAgentToken MessageCode = "AppPlanAgentToken" // arg: the template
+	// What a create-app plan's app gets that acts as the person.
+	MsgCreateAppAPIToken  MessageCode = "CreateAppAPIToken" // arg: the access in words
+	MsgCreateAppNebiToken MessageCode = "CreateAppNebiToken"
+	MsgCreateAppModelKey  MessageCode = "CreateAppModelKey"
+	// A create-app plan approved after what it pinned changed.
+	MsgCreateAppTemplateChanged MessageCode = "CreateAppTemplateChanged" // arg: the template
+	MsgCreateAppAgentChanged    MessageCode = "CreateAppAgentChanged"    // arg: the agent's short name
 
 	// Business approval requests from apps (internal/approvals).
 	MsgApprovalNotFound      MessageCode = "ApprovalNotFound"
@@ -931,17 +938,22 @@ var messages = map[MessageCode]string{
 	MsgPlanStateFailed:  "tried and failed",
 	MsgPlanSessionOnly:  "Changes can only be approved in the browser, signed in. API tokens and agents cannot approve them.",
 
-	MsgActionAttachSecret:     "Give %s your secret %s as %s (it restarts)",
-	MsgActionAttachSecretInfo: "Give one of your apps one of your secrets as an environment variable, by the secret's name; nobody sees the value",
-	MsgActionDetachSecret:     "Stop giving your secret %s as %s to %s (it restarts)",
-	MsgActionDetachSecretInfo: "Take one of your secrets off one of your apps, by the variable name the app gets it as",
-	MsgAgentOwnAppSecret:      "A coding agent cannot ask for a secret for its own app: it would see the value. Ask for it for the app it deploys.",
-	MsgEnvNoSecret:            "%s gets no secret as %s.",
-	MsgPlansListPersonOnly:    "An app's or job's own token cannot list the changes waiting for approval. Print the approve link the proposal returned.",
-	MsgActionCreateApp:        "Create the app %s from %s",
-	MsgActionCreateAppInfo:    "Create a new app for the person from one of the templates; nothing is made until they approve it",
-	MsgCreateAppOwnOnly:       "A new app can only be proposed for yourself.",
-	MsgAppPlanAgentToken:      "A coding agent cannot propose an app on template %q: it would get an API token, a Nebi token or a model key that acts as you. Make the app yourself in the browser, or use a template whose apps get none.",
+	MsgActionAttachSecret:       "Give %s your secret %s as %s (it restarts)",
+	MsgActionAttachSecretInfo:   "Give one of your apps one of your secrets as an environment variable, by the secret's name; nobody sees the value",
+	MsgActionDetachSecret:       "Stop giving your secret %s as %s to %s (it restarts)",
+	MsgActionDetachSecretInfo:   "Take one of your secrets off one of your apps, by the variable name the app gets it as",
+	MsgAgentOwnAppSecret:        "A coding agent cannot ask for a secret for its own app: it would see the value. Ask for it for the app it deploys.",
+	MsgEnvNoSecret:              "%s gets no secret as %s.",
+	MsgPlansListPersonOnly:      "An app's or job's own token cannot list the changes waiting for approval. Print the approve link the proposal returned.",
+	MsgActionCreateApp:          "Create the app %s from %s",
+	MsgActionCreateAppInfo:      "Create a new app for the person from one of the templates; nothing is made until they approve it",
+	MsgCreateAppOwnOnly:         "A new app can only be proposed for yourself.",
+	MsgAppPlanAgentToken:        "A coding agent cannot propose an app on template %q: it would get an API token, a Nebi token or a model key that acts as you. Make the app yourself in the browser, or use a template whose apps get none.",
+	MsgCreateAppAPIToken:        "An API token that acts as you (%s)",
+	MsgCreateAppNebiToken:       "Your Nebi token",
+	MsgCreateAppModelKey:        "A model key, whose use counts as yours",
+	MsgCreateAppTemplateChanged: "The template %q changed since this app was proposed. Ask for the app to be proposed again.",
+	MsgCreateAppAgentChanged:    "The coding agent %s that proposed this app is gone or was replaced since. Ask for the app to be proposed again.",
 
 	MsgApprovalNotFound:      "No approval request with that id.",
 	MsgApprovalDone:          "This request was already %s.",

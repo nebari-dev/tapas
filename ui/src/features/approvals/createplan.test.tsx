@@ -49,4 +49,14 @@ describe('A create-app request', () => {
     expect(rows.Size).toBe('small')
     expect(r.toast).toBe('Created Sales report. It is starting.')
   })
+
+  it('warns when the new app gets a token that acts as you, and says which', () => {
+    const p = createSales() as Plan
+    p.planned.changes = [...(p.planned.changes ?? []), { field: 'credentials', from: '', to: 'An API token that acts as you (read and write)' }]
+    const r = describePlan(p)
+    const chip = r.chips.find((c) => c.text === 'Acts as you')
+    expect(chip?.tone).toBe('warn')
+    expect(chip?.detail).toBe('An API token that acts as you (read and write).')
+    expect(r.details.find((d) => d.label === 'Gets')?.value).toBe('An API token that acts as you (read and write)')
+  })
 })

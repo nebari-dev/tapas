@@ -1,4 +1,4 @@
-import { CircleAlert, CircleCheck, EyeOff, FolderOpen, ListChecks, Lock, Power, RotateCw, Send, Trash2, Undo2, User, type LucideIcon } from 'lucide-react'
+import { CircleAlert, CircleCheck, EyeOff, FolderOpen, KeyRound, ListChecks, Lock, Power, RotateCw, Send, Trash2, Undo2, User, type LucideIcon } from 'lucide-react'
 import type { ReactNode } from 'react'
 import { Link } from 'react-router'
 import type { Plan } from '../../api'
@@ -372,6 +372,8 @@ export function describe(plan: Plan): Request {
           say: 'It is made as yours, as New app would make it, with what is listed below.',
           chips: [
             { tone: 'warn', icon: Power, text: 'Starts at once', detail: 'It starts as soon as it is made and counts toward your apps.' },
+            // Tapas names what the app gets that acts as the person (an API token, their Nebi token, a model key).
+            ...(to('credentials') ? [{ tone: 'warn' as const, icon: KeyRound, text: 'Acts as you', detail: `${to('credentials')}.` }] : []),
             // Tapas pins the coding agent that proposed it: the app gets no more than that agent does.
             ...(p.params?.agent
               ? [{ tone: 'ok' as const, icon: Lock, text: `Within ${agent}'s limits`, detail: `It gets no SSH keys, and opens only what ${agent} can open, until you change what it runs.` }]
@@ -383,7 +385,7 @@ export function describe(plan: Plan): Request {
           toast: `Created ${app}. It is starting.`,
           verb: `create ${app}`,
           past: `You created ${app}.`,
-          details: [appRow, { label: 'Template', value: tpl }, ...shown('file', 'File', true), ...shown('command', 'Command', true), ...shown('size', 'Size', false)],
+          details: [appRow, { label: 'Template', value: tpl }, ...shown('file', 'File', true), ...shown('command', 'Command', true), ...shown('size', 'Size', false), ...shown('credentials', 'Gets', false)],
         }
       }
       case 'delete':

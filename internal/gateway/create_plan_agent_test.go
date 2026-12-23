@@ -1,6 +1,7 @@
 package gateway_test
 
 import (
+	"context"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -9,6 +10,8 @@ import (
 	"testing"
 
 	"github.com/nebari-dev/javo/internal/gateway/apitest"
+	"github.com/nebari-dev/javo/internal/gateway/gatewaytest"
+	"github.com/nebari-dev/javo/internal/model"
 	"github.com/nebari-dev/javo/internal/reasons"
 )
 
@@ -40,6 +43,40 @@ func TestAnAppACodingAgentProposesIsMarkedAsItsOnceApproved(t *testing.T) {
 	}
 	if app := f.GetWorkspace(apitest.LocalAlice(), "random-number"); app.MadeBy != "pi" {
 		t.Fatalf("made by %q", app.MadeBy)
+	}
+}
+
+// The plan pins the proposing agent by its app, not only its name: once
+// that app is gone, or another app took its name, approving is refused and
+// nothing is created.
+func TestACreateAppPlanOfAnAgentThatIsGoneIsRefused(t *testing.T) {
+	for _, replace := range []bool{false, true} {
+		f := newAgentFixture(t, true)
+		w := f.agent("POST", "/api/plans", createAppPlan("Random number", `{"template":"streamlit","file":"a.py"}`))
+		wantCode(t, "propose", w, http.StatusCreated)
+		p := apitest.Decode[apitest.PlanJSON](t, w)
+		pi := f.GetWorkspace(apitest.LocalAlice(), "pi")
+		if err := f.Db.Apps().MarkDeleted(context.Background(), model.Actor{Person: apitest.LocalAlice()}, pi.ID); err != nil {
+			t.Fatal(err)
+		}
+		if replace {
+			if err := f.Db.Apps().Purge(context.Background(), model.Actor{System: model.SystemController}, pi.ID); err != nil {
+				t.Fatal(err)
+			}
+			again := gatewaytest.Workspace("pi", apitest.LocalAlice(), "pi")
+			again.Template = "pi"
+			if _, err := f.Db.Apps().Create(context.Background(), model.Actor{Person: apitest.LocalAlice()}, again); err != nil {
+				t.Fatal(err)
+			}
+		}
+		apps := f.WorkspaceCount()
+		w = f.Do("POST", "/api/plans/"+p.ID+"/approve", "", f.alice)
+		if w.Code != http.StatusConflict || apitest.Decode[apitest.Problem](t, w).Title != reasons.Msg(reasons.MsgCreateAppAgentChanged, "pi") {
+			t.Fatalf("replaced %v: approve: %d %s", replace, w.Code, w.Body)
+		}
+		if f.WorkspaceCount() != apps {
+			t.Fatalf("replaced %v: an app was created", replace)
+		}
 	}
 }
 
