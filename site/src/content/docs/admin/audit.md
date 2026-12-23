@@ -67,7 +67,7 @@ The list is not complete, and the Action filter below takes any action. Most act
 
 ## What is not recorded
 
-- **File names and paths.** A new file event names no file or folder. Older file events still hold a path in the database, but the page never shows it.
+- **File names and paths.** A file event names no file or folder. Events from Tapas 0.5.46 and earlier did hold a path in the database; an upgrade removes it (see [Upgrades](/admin/upgrades/#changes-that-cannot-be-undone)).
 - **Refusals, apart from connector calls.** A call to a connector that Tapas refuses is recorded as refused. No other refusal is recorded today, so a refused result means a connector call.
 
 ## Filters
