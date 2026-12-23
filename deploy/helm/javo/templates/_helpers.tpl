@@ -96,6 +96,11 @@ where apps live; the controller binds it in each managed namespace. */}}
 {{ $.Release.Name }}-{{ $.Release.Namespace }}-{{ index . 1 }}-apps
 {{- end -}}
 
+{{/* Where the gateway mounts the Slack app's secrets (gateway.slackSecret). */}}
+{{- define "javo.slackSecretDir" -}}
+/etc/javo-slack
+{{- end -}}
+
 {{/* Where the gateway mounts the OIDC client secret (gateway.oidcClientSecret). */}}
 {{- define "javo.oidcSecretDir" -}}
 /etc/javo-oidc
