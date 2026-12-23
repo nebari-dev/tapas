@@ -234,3 +234,32 @@ func TestWithdrawnPlansAreNotListedAsDecided(t *testing.T) {
 		t.Fatalf("decided %+v", list)
 	}
 }
+
+// A plan's files are kept apart from its body, so listing plans never
+// reads them, and they go with the plan when it is swept.
+func TestAPlansFilesAreKeptApartAndSweptWithIt(t *testing.T) {
+	t.Parallel()
+	s := storetest.New(t)
+	if err := s.Plans().Create(ctx, plan("with-files", "a")); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Plans().PutFiles(ctx, "with-files", "d1", `{"files":{"index.html":"<h1>Hi</h1>"}}`); err != nil {
+		t.Fatal(err)
+	}
+	digest, files, err := s.Plans().Files(ctx, "with-files")
+	if err != nil || digest != "d1" || files != `{"files":{"index.html":"<h1>Hi</h1>"}}` {
+		t.Fatalf("Files = %q %q %v", digest, files, err)
+	}
+	if _, _, err := s.Plans().Files(ctx, "other"); !errors.Is(err, store.ErrNotFound) {
+		t.Fatalf("another plan's files: %v", err)
+	}
+	if _, err := s.Plans().Transition(ctx, alice, "with-files", store.PlanPending, store.PlanApplied, "", store.PlanAudit{}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Plans().Sweep(ctx, time.Now().Add(time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := s.Plans().Files(ctx, "with-files"); !errors.Is(err, store.ErrNotFound) {
+		t.Fatalf("files of a swept plan: %v", err)
+	}
+}

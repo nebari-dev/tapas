@@ -5,7 +5,6 @@ import (
 	"errors"
 	"io"
 	"net/http"
-	"strconv"
 	"time"
 
 	"github.com/danielgtaylor/huma/v2"
@@ -84,45 +83,62 @@ func registerArchiveUpload(api huma.API, lister Homes, nss *namespaces.Finder, s
 		if rel == "" {
 			return nil, problem.New(http.StatusBadRequest, reasons.Msg(reasons.MsgUploadNeedsFolder))
 		}
-		limit := st.Upload.Bytes
-		tooLarge := problem.New(http.StatusRequestEntityTooLarge, reasons.Msg(reasons.MsgUploadTooLarge, byteSize(limit)))
-		if in.length > limit {
-			return nil, tooLarge
+		if in.length > st.Upload.Bytes {
+			return nil, st.tooLarge()
 		}
-		who := authn.User(ctx)
-		ns, err := homeNamespace(nss, who, in.Team)
+		ns, err := homeNamespace(nss, authn.User(ctx), in.Team)
 		if err != nil {
 			return nil, err
 		}
 		// The upload's own time to send its body replaces bodyReadTimeout.
 		// Where the connection cannot say (a test recorder), nothing changes.
 		_ = in.conn.SetReadDeadline(time.Now().Add(st.UploadReadTimeout))
-		body := &capReader{r: in.body, left: limit}
-		out, err := lister.Unpack(files.WithNamespace(ctx, ns), who.ID, rel, body, st.Upload, in.Replace)
-		var bad *files.BadEntryError
-		switch {
-		case errors.Is(err, files.ErrTooLarge):
-			return nil, tooLarge
-		case errors.Is(err, files.ErrTooManyEntries):
-			return nil, problem.New(http.StatusRequestEntityTooLarge, reasons.Msg(reasons.MsgUploadTooManyFiles, st.Upload.Entries))
-		case errors.Is(err, files.ErrExists):
-			return nil, problem.New(http.StatusConflict, reasons.Msg(reasons.MsgFolderExists))
-		case errors.As(err, &bad):
-			return nil, problem.New(http.StatusUnprocessableEntity, reasons.Msg(reasons.MsgArchiveEntryRefused, bad.Name))
-		case errors.Is(err, files.ErrBadArchive):
-			return nil, problem.New(http.StatusUnprocessableEntity, reasons.Msg(reasons.MsgArchiveInvalid))
-		case errors.Is(err, files.ErrEmptyArchive):
-			return nil, problem.New(http.StatusUnprocessableEntity, reasons.Msg(reasons.MsgArchiveEmpty))
-		case err != nil:
-			return nil, HomeError(err, who.ID, "upload home folder", rel, reasons.MsgFolderNotFound, reasons.MsgServerError)
+		body := &capReader{r: in.body, left: st.Upload.Bytes}
+		out, err := st.WriteFolder(ctx, lister, ns, rel, body, in.Replace)
+		if err != nil {
+			return nil, err
 		}
-		st.audit(ctx, "file.upload", ns, int(out.Bytes))
 		status := http.StatusCreated
 		if out.Replaced {
 			status = http.StatusOK
 		}
 		return &archiveOutput{Status: status, Body: UploadedFolder{Path: out.Path, Files: out.Files, Bytes: out.Bytes}}, nil
 	})
+}
+
+// WriteFolder writes the files of archive, a gzipped tar, into the folder
+// rel of the caller's home in namespace ns, through lister: within
+// s.Upload, never over a folder that is there unless replace, all or
+// nothing (files.Lister.Unpack), and audited as file.upload. It is PUT
+// /api/files/archive once the body is in hand, and its errors are that
+// route's answers.
+func (s *API) WriteFolder(ctx context.Context, lister Homes, ns, rel string, archive io.Reader, replace bool) (files.Unpacked, error) {
+	who := authn.User(ctx)
+	out, err := lister.Unpack(files.WithNamespace(ctx, ns), who.ID, rel, archive, s.Upload, replace)
+	var bad *files.BadEntryError
+	switch {
+	case errors.Is(err, files.ErrTooLarge):
+		return out, s.tooLarge()
+	case errors.Is(err, files.ErrTooManyEntries):
+		return out, problem.New(http.StatusRequestEntityTooLarge, reasons.Msg(reasons.MsgUploadTooManyFiles, s.Upload.Entries))
+	case errors.Is(err, files.ErrExists):
+		return out, problem.New(http.StatusConflict, reasons.Msg(reasons.MsgFolderExists))
+	case errors.As(err, &bad):
+		return out, problem.New(http.StatusUnprocessableEntity, reasons.Msg(reasons.MsgArchiveEntryRefused, bad.Name))
+	case errors.Is(err, files.ErrBadArchive):
+		return out, problem.New(http.StatusUnprocessableEntity, reasons.Msg(reasons.MsgArchiveInvalid))
+	case errors.Is(err, files.ErrEmptyArchive):
+		return out, problem.New(http.StatusUnprocessableEntity, reasons.Msg(reasons.MsgArchiveEmpty))
+	case err != nil:
+		return out, HomeError(err, who.ID, "upload home folder", rel, reasons.MsgFolderNotFound, reasons.MsgServerError)
+	}
+	s.audit(ctx, "file.upload", ns, int(out.Bytes))
+	return out, nil
+}
+
+// tooLarge is the answer to an upload over s.Upload.Bytes.
+func (s *API) tooLarge() error {
+	return problem.New(http.StatusRequestEntityTooLarge, reasons.Msg(reasons.MsgUploadTooLarge, reasons.Bytes(s.Upload.Bytes)))
 }
 
 // capReader reads r up to left bytes; one more is files.ErrTooLarge.
@@ -143,12 +159,4 @@ func (c *capReader) Read(p []byte) (int, error) {
 		return n + int(c.left), files.ErrTooLarge
 	}
 	return n, err
-}
-
-// byteSize is n bytes for a person: whole MiB when it is, bytes otherwise.
-func byteSize(n int64) string {
-	if n >= 1<<20 && n%(1<<20) == 0 {
-		return strconv.FormatInt(n>>20, 10) + " MiB"
-	}
-	return strconv.FormatInt(n, 10) + " bytes"
 }

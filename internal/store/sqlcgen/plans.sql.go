@@ -40,6 +40,16 @@ func (q *Queries) DeleteDecidedPlans(ctx context.Context, decidedAt dbtime.NullT
 	return result.RowsAffected()
 }
 
+const deleteOrphanPlanFiles = `-- name: DeleteOrphanPlanFiles :exec
+DELETE FROM plan_files WHERE plan_id NOT IN (SELECT id FROM plans)
+`
+
+// Deletes the files of plans no longer kept.
+func (q *Queries) DeleteOrphanPlanFiles(ctx context.Context) error {
+	_, err := q.db.ExecContext(ctx, deleteOrphanPlanFiles)
+	return err
+}
+
 const getAIUsage = `-- name: GetAIUsage :one
 SELECT tokens FROM ai_usage WHERE person = $1 AND day = $2
 `
@@ -77,6 +87,22 @@ func (q *Queries) GetPlan(ctx context.Context, id string) (Plan, error) {
 	return i, err
 }
 
+const getPlanFiles = `-- name: GetPlanFiles :one
+SELECT digest, files FROM plan_files WHERE plan_id = $1
+`
+
+type GetPlanFilesRow struct {
+	Digest string
+	Files  string
+}
+
+func (q *Queries) GetPlanFiles(ctx context.Context, planID string) (GetPlanFilesRow, error) {
+	row := q.db.QueryRowContext(ctx, getPlanFiles, planID)
+	var i GetPlanFilesRow
+	err := row.Scan(&i.Digest, &i.Files)
+	return i, err
+}
+
 const insertPlan = `-- name: InsertPlan :exec
 INSERT INTO plans (id, owner, source, state, body, created_at)
 VALUES ($1, $2, $3, $4, $5, $6)
@@ -100,6 +126,21 @@ func (q *Queries) InsertPlan(ctx context.Context, arg InsertPlanParams) error {
 		arg.Body,
 		arg.CreatedAt,
 	)
+	return err
+}
+
+const insertPlanFiles = `-- name: InsertPlanFiles :exec
+INSERT INTO plan_files (plan_id, digest, files) VALUES ($1, $2, $3)
+`
+
+type InsertPlanFilesParams struct {
+	PlanID string
+	Digest string
+	Files  string
+}
+
+func (q *Queries) InsertPlanFiles(ctx context.Context, arg InsertPlanFilesParams) error {
+	_, err := q.db.ExecContext(ctx, insertPlanFiles, arg.PlanID, arg.Digest, arg.Files)
 	return err
 }
 

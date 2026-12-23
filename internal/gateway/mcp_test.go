@@ -275,6 +275,105 @@ func TestProposePlanProposesANewApp(t *testing.T) {
 	}
 }
 
+// propose_plan proposes a new app with its files, as a client that cannot
+// write to the home (claude.ai) sends them: nothing is written until the
+// person approves, and then the app is created on the files written.
+func TestProposePlanProposesANewAppWithItsFiles(t *testing.T) {
+	t.Parallel()
+	homes := apitest.NewMemHomes(nil)
+	site := gatewaytest.Template("static-site", "static")
+	site.Spec.FileExtensions = []string{".html"}
+	f := apitest.New(t, apitest.Options{Mcp: true, Homes: homes}, site)
+	s := httptest.NewServer(f.Srv)
+	t.Cleanup(s.Close)
+	m := &mcpFixture{Fixture: f, url: s.URL, alice: f.LoginAlice()}
+	cs := m.connect(t, f.NewToken(m.alice, `{"name":"agent","scope":"propose"}`).Token)
+	const page = "<!doctype html><title>Sales</title><h1>Sales</h1>"
+	files, _ := json.Marshal(map[string]string{"index.html": page})
+	res, text := callTool(t, cs, "propose_plan", map[string]any{"action": "create-app", "target": "Sales site", "params": map[string]any{
+		"template": "static-site", "files": string(files),
+	}})
+	var plan struct {
+		PlanID, State string
+		Changes       []struct{ Field, To string }
+	}
+	if err := json.Unmarshal([]byte(text), &plan); err != nil || res.IsError || plan.State != "awaiting_approval" {
+		t.Fatalf("propose_plan: %s", text)
+	}
+	if !slices.ContainsFunc(plan.Changes, func(c struct{ Field, To string }) bool { return c.Field == "files" && c.To == "index.html (49 bytes)" }) {
+		t.Fatalf("changes %+v", plan.Changes)
+	}
+	if got := homes.Under(apitest.LocalAlice(), "deploys"); len(got) != 0 {
+		t.Fatalf("proposing wrote %v", got)
+	}
+	if w := f.Do("POST", "/api/plans/"+plan.PlanID+"/approve", "", m.alice); w.Code != http.StatusOK {
+		t.Fatalf("approve: %d %s", w.Code, w.Body)
+	}
+	if got, _ := homes.Get(apitest.LocalAlice(), "deploys/sales-site/index.html"); got != page {
+		t.Fatalf("written %q", got)
+	}
+	if app := f.GetWorkspace(apitest.LocalAlice(), "sales-site"); app == nil || app.Template != "static-site" || app.File != "deploys/sales-site/index.html" {
+		t.Fatalf("created %+v", app)
+	}
+}
+
+// A page made mostly of markup fits as it is: propose_plan does not send
+// each <, > and & on as six characters, which would take it past the
+// route's body limit.
+func TestProposePlanSendsMarkupAsItIs(t *testing.T) {
+	t.Parallel()
+	site := gatewaytest.Template("static-site", "static")
+	site.Spec.FileExtensions = []string{".html"}
+	f := apitest.New(t, apitest.Options{Mcp: true, Homes: apitest.NewMemHomes(nil)}, site)
+	s := httptest.NewServer(f.Srv)
+	t.Cleanup(s.Close)
+	m := &mcpFixture{Fixture: f, url: s.URL, alice: f.LoginAlice()}
+	cs := m.connect(t, f.NewToken(m.alice, `{"name":"agent","scope":"propose"}`).Token)
+	page := strings.Repeat("<p></p>", 40_000) // 280 kB, of which 160 kB are < and >
+	var files strings.Builder
+	enc := json.NewEncoder(&files)
+	enc.SetEscapeHTML(false)
+	_ = enc.Encode(map[string]string{"index.html": page})
+	res, text := callTool(t, cs, "propose_plan", map[string]any{"action": "create-app", "target": "Long page", "params": map[string]any{
+		"template": "static-site", "files": files.String(),
+	}})
+	if res.IsError {
+		t.Fatalf("propose_plan: %.300s", text)
+	}
+}
+
+// Over MCP too, a new app's files are bound by the upload limits alone:
+// a page larger than any other request may be (the MCP endpoint's own 4 MiB)
+// is proposed, one past api.limits.uploadBytes is refused in words that say
+// so, and any other tool keeps the endpoint's limit.
+func TestProposePlanTakesFilesUpToTheUploadLimits(t *testing.T) {
+	t.Parallel()
+	site := gatewaytest.Template("static-site", "static")
+	site.Spec.FileExtensions = []string{".html"}
+	f := apitest.New(t, apitest.Options{Mcp: true, Homes: apitest.NewMemHomes(nil), APILimits: config.APILimitsCfg{UploadBytes: 8 << 20}}, site,
+		apitest.RunningSalesOf(apitest.LocalAlice()))
+	s := httptest.NewServer(f.Srv)
+	t.Cleanup(s.Close)
+	m := &mcpFixture{Fixture: f, url: s.URL, alice: f.LoginAlice()}
+	cs := m.connect(t, f.NewToken(m.alice, `{"name":"agent","scope":"propose"}`).Token)
+	propose := func(target string, n int) (*sdk.CallToolResult, string) {
+		files, _ := json.Marshal(map[string]string{"index.html": "<p>" + strings.Repeat("x", n) + "</p>"})
+		return callTool(t, cs, "propose_plan", map[string]any{"action": "create-app", "target": target, "params": map[string]any{
+			"template": "static-site", "files": string(files),
+		}})
+	}
+	if res, text := propose("Big page", 5<<20); res.IsError {
+		t.Fatalf("a 5 MiB page: %.300s", text)
+	}
+	if res, text := propose("Huge page", 8<<20); !res.IsError || text != reasons.Msg(reasons.MsgUploadTooLarge, "8 MiB") {
+		t.Fatalf("a page past the limit: %v %.300s", res.IsError, text)
+	}
+	_, err := cs.CallTool(context.Background(), &sdk.CallToolParams{Name: "stop_workspace", Arguments: map[string]any{"name": strings.Repeat("x", 5<<20)}})
+	if err == nil {
+		t.Fatal("a 5 MiB call of another tool was taken")
+	}
+}
+
 // propose_plan refuses what it does not offer, a connector's call among
 // them (the connector's own tool proposes that), and what the plans route
 // refuses, in the route's words. No plan is stored.

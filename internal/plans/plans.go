@@ -122,6 +122,10 @@ func (s *Service) now() time.Time {
 // The handle itself is a secret: it approves the plan.
 func StoredID(id string) string { return key(id) }
 
+// StoredID is the id p is stored by (the hash of its handle), which
+// WhenStored and ApplyingID give too.
+func (p Plan) StoredID() string { return p.row }
+
 // applyingKey holds, in the context Approve gives apply, the stored id of
 // the plan being applied.
 type applyingKey struct{}

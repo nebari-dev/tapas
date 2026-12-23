@@ -29,6 +29,17 @@ type planIDInput struct {
 
 type planOutput struct{ Body plans.Plan }
 
+type planFileInput struct {
+	ID   string `path:"id" maxLength:"64"`
+	Path string `query:"path" maxLength:"4096" doc:"The file's path in the app's folder, as the plan's fileList names it"`
+}
+
+type planFileOutput struct {
+	ContentType string `header:"Content-Type"`
+	Options     string `header:"X-Content-Type-Options"`
+	Body        []byte
+}
+
 type planListInput struct {
 	State string `query:"state" enum:"pending,decided" default:"pending" doc:"pending: those waiting for you; decided: those you decided in the last 30 days"`
 }
@@ -43,8 +54,16 @@ func (a *plansAPI) register(api huma.API) {
 	huma.Register(api, huma.Operation{
 		OperationID: "createPlan", Method: http.MethodPost, Path: authn.PlansRoute,
 		Summary: "Propose a change for review; nothing changes until it is approved", Tags: tag, DefaultStatus: http.StatusCreated,
-		Errors: []int{http.StatusUnauthorized, http.StatusForbidden, http.StatusNotFound, http.StatusConflict, http.StatusUnprocessableEntity, http.StatusTooManyRequests},
+		Description: "A create-app proposal may bring the new app's files, as much as a folder upload may write " +
+			"(api.limits.uploadBytes); any other proposal is at most 1 MiB.",
+		// A create-app plan's files may be as large as a folder upload.
+		MaxBodyBytes: a.ws.proposalBytes(),
+		Errors: []int{http.StatusUnauthorized, http.StatusForbidden, http.StatusNotFound, http.StatusConflict, http.StatusRequestEntityTooLarge,
+			http.StatusUnprocessableEntity, http.StatusTooManyRequests},
 	}, func(ctx context.Context, in *planCreateInput) (*planOutput, error) {
+		if in.Body.Proposal.Action != actions.CreateApp && paramBytes(in.Body.Proposal) > otherProposalBytes {
+			return nil, problem.New(http.StatusRequestEntityTooLarge, reasons.Msg(reasons.MsgRequestTooLarge, reasons.Bytes(otherProposalBytes)))
+		}
 		p, err := a.propose(ctx, in.Body.Source, in.Body.Proposal)
 		if err != nil {
 			return nil, err
@@ -85,6 +104,27 @@ func (a *plansAPI) register(api huma.API) {
 			return nil, planError(p, err)
 		}
 		return &planOutput{Body: p}, nil
+	})
+
+	huma.Register(api, huma.Operation{
+		OperationID: "getPlanFile", Method: http.MethodGet, Path: authn.PlansRoute + "/{id}/file",
+		Summary:     "The text of one file a create-app plan writes, for the person to read before approving",
+		Description: "Plain text, never a page. Only a text file of the plan's fileList; a binary file or another path is 404.",
+		Tags:        tag,
+		Errors:      []int{http.StatusUnauthorized, http.StatusNotFound},
+	}, func(ctx context.Context, in *planFileInput) (*planFileOutput, error) {
+		p, err := a.plans.Get(ctx, authn.User(ctx).ID, in.ID)
+		if err != nil {
+			return nil, planError(p, err)
+		}
+		text, ok, err := a.ws.planFileText(ctx, p.StoredID(), p.Planned.Proposal, in.Path)
+		if err != nil {
+			return nil, err
+		}
+		if !ok {
+			return nil, problem.New(http.StatusNotFound, reasons.Msg(reasons.MsgFileNotFound))
+		}
+		return &planFileOutput{ContentType: "text/plain; charset=utf-8", Options: "nosniff", Body: []byte(text)}, nil
 	})
 
 	huma.Register(api, huma.Operation{
@@ -130,6 +170,28 @@ func (a *plansAPI) register(api huma.API) {
 		}
 		return &planOutput{Body: p}, nil
 	})
+}
+
+// otherProposalBytes bounds the params of any proposal but create-app: the
+// limit every request had before (huma's default body).
+const otherProposalBytes = 1 << 20
+
+// paramBytes is how many bytes p's params hold, names and values.
+func paramBytes(p actions.Proposal) int {
+	n := 0
+	for k, v := range p.Params {
+		n += len(k) + len(v)
+	}
+	return n
+}
+
+// proposalBytes is the most a proposal may be: as much as a create-app
+// plan's files may need, by the folder upload limits.
+func (s *Workspaces) proposalBytes() int64 {
+	if s.cfg.Folders == nil {
+		return otherProposalBytes
+	}
+	return s.cfg.Folders.Upload.ProposalBytes()
 }
 
 // propose checks p as the person in ctx (the same checks as the change's own

@@ -3,6 +3,7 @@ package reasons
 import (
 	"fmt"
 	"maps"
+	"strconv"
 )
 
 // MessageCode names a short request or form message: a problem title or
@@ -88,6 +89,7 @@ const (
 	MsgArchiveEntryRefused MessageCode = "ArchiveEntryRefused" // arg: the entry's path in the archive
 	MsgArchiveEmpty        MessageCode = "ArchiveEmpty"
 	MsgUploadTooManyFiles  MessageCode = "UploadTooManyFiles" // arg: the limit
+	MsgRequestTooLarge     MessageCode = "RequestTooLarge"    // arg: the limit, as "4 MiB"
 	MsgNoSample            MessageCode = "NoSample"           // arg: template display name
 	MsgSampleNameTaken     MessageCode = "SampleNameTaken"
 	MsgInvalidRequest      MessageCode = "InvalidRequest"
@@ -261,6 +263,16 @@ const (
 	// A create-app plan approved after what it pinned changed.
 	MsgCreateAppTemplateChanged MessageCode = "CreateAppTemplateChanged" // arg: the template
 	MsgCreateAppAgentChanged    MessageCode = "CreateAppAgentChanged"    // arg: the agent's short name
+	// The files a create-app plan carries (params files and filesBase64).
+	MsgCreateAppFilesInvalid     MessageCode = "CreateAppFilesInvalid"
+	MsgCreateAppFilePath         MessageCode = "CreateAppFilePath"      // arg: the path as given
+	MsgCreateAppFileNotBase64    MessageCode = "CreateAppFileNotBase64" // arg: the path
+	MsgCreateAppFolderTaken      MessageCode = "CreateAppFolderTaken"   // arg: the folder of the home
+	MsgCreateAppEntryNeeded      MessageCode = "CreateAppEntryNeeded"
+	MsgCreateAppEntryUnknown     MessageCode = "CreateAppEntryUnknown" // arg: the file as given
+	MsgCreateAppFilesChanged     MessageCode = "CreateAppFilesChanged"
+	MsgCreateAppFilesKept        MessageCode = "CreateAppFilesKept" // args: the folder, why the app was not created
+	MsgCreateAppFilesLockedAgent MessageCode = "CreateAppFilesLockedAgent"
 
 	// Business approval requests from apps (internal/approvals).
 	MsgApprovalNotFound      MessageCode = "ApprovalNotFound"
@@ -789,6 +801,7 @@ var messages = map[MessageCode]string{
 	MsgArchiveEntryRefused:       "The archive holds %q, which is refused: only plain files and folders inside the folder, with no absolute paths, no .., no links and no devices.",
 	MsgArchiveEmpty:              "The archive holds no files.",
 	MsgUploadTooManyFiles:        "This upload holds more than %d files and folders, the most allowed here. Leave out what the app does not need to run.",
+	MsgRequestTooLarge:           "This request is larger than %s, the most this route takes. Send less in one request.",
 	MsgNoSample:                  "%s has no sample to start.",
 	MsgSampleNameTaken:           "You already have many samples of this kind. Delete one, then try again.",
 	MsgInvalidRequest:            "Something in this form is not valid. Check it and try again.",
@@ -938,22 +951,31 @@ var messages = map[MessageCode]string{
 	MsgPlanStateFailed:  "tried and failed",
 	MsgPlanSessionOnly:  "Changes can only be approved in the browser, signed in. API tokens and agents cannot approve them.",
 
-	MsgActionAttachSecret:       "Give %s your secret %s as %s (it restarts)",
-	MsgActionAttachSecretInfo:   "Give one of your apps one of your secrets as an environment variable, by the secret's name; nobody sees the value",
-	MsgActionDetachSecret:       "Stop giving your secret %s as %s to %s (it restarts)",
-	MsgActionDetachSecretInfo:   "Take one of your secrets off one of your apps, by the variable name the app gets it as",
-	MsgAgentOwnAppSecret:        "A coding agent cannot ask for a secret for its own app: it would see the value. Ask for it for the app it deploys.",
-	MsgEnvNoSecret:              "%s gets no secret as %s.",
-	MsgPlansListPersonOnly:      "An app's or job's own token cannot list the changes waiting for approval. Print the approve link the proposal returned.",
-	MsgActionCreateApp:          "Create the app %s from %s",
-	MsgActionCreateAppInfo:      "Create a new app for the person from one of the templates; nothing is made until they approve it",
-	MsgCreateAppOwnOnly:         "A new app can only be proposed for yourself.",
-	MsgAppPlanAgentToken:        "A coding agent cannot propose an app on template %q: it would get an API token, a Nebi token or a model key that acts as you. Make the app yourself in the browser, or use a template whose apps get none.",
-	MsgCreateAppAPIToken:        "An API token that acts as you (%s)",
-	MsgCreateAppNebiToken:       "Your Nebi token",
-	MsgCreateAppModelKey:        "A model key, whose use counts as yours",
-	MsgCreateAppTemplateChanged: "The template %q changed since this app was proposed. Ask for the app to be proposed again.",
-	MsgCreateAppAgentChanged:    "The coding agent %s that proposed this app is gone or was replaced since. Ask for the app to be proposed again.",
+	MsgActionAttachSecret:        "Give %s your secret %s as %s (it restarts)",
+	MsgActionAttachSecretInfo:    "Give one of your apps one of your secrets as an environment variable, by the secret's name; nobody sees the value",
+	MsgActionDetachSecret:        "Stop giving your secret %s as %s to %s (it restarts)",
+	MsgActionDetachSecretInfo:    "Take one of your secrets off one of your apps, by the variable name the app gets it as",
+	MsgAgentOwnAppSecret:         "A coding agent cannot ask for a secret for its own app: it would see the value. Ask for it for the app it deploys.",
+	MsgEnvNoSecret:               "%s gets no secret as %s.",
+	MsgPlansListPersonOnly:       "An app's or job's own token cannot list the changes waiting for approval. Print the approve link the proposal returned.",
+	MsgActionCreateApp:           "Create the app %s from %s",
+	MsgActionCreateAppInfo:       "Create a new app for the person from one of the templates; nothing is made until they approve it",
+	MsgCreateAppOwnOnly:          "A new app can only be proposed for yourself.",
+	MsgAppPlanAgentToken:         "A coding agent cannot propose an app on template %q: it would get an API token, a Nebi token or a model key that acts as you. Make the app yourself in the browser, or use a template whose apps get none.",
+	MsgCreateAppAPIToken:         "An API token that acts as you (%s)",
+	MsgCreateAppNebiToken:        "Your Nebi token",
+	MsgCreateAppModelKey:         "A model key, whose use counts as yours",
+	MsgCreateAppTemplateChanged:  "The template %q changed since this app was proposed. Ask for the app to be proposed again.",
+	MsgCreateAppAgentChanged:     "The coding agent %s that proposed this app is gone or was replaced since. Ask for the app to be proposed again.",
+	MsgCreateAppFilesInvalid:     "Give files as a JSON object of at least one path to its text, and filesBase64 as one of paths to base64 content.",
+	MsgCreateAppFilePath:         "%q is not a file path inside the app's folder: give a relative path of plain names, with no .., no . and no empty parts, that is not also a folder of another file.",
+	MsgCreateAppFileNotBase64:    "The content of %q in filesBase64 is not base64.",
+	MsgCreateAppFolderTaken:      "Your home already has %s, where this app's files would go. Pick another name for the app.",
+	MsgCreateAppEntryNeeded:      "Say in file which of the files the app opens.",
+	MsgCreateAppEntryUnknown:     "%q is not one of the app's files.",
+	MsgCreateAppFilesChanged:     "The app's files are not the ones shown when it was proposed. Ask for the app to be proposed again.",
+	MsgCreateAppFilesKept:        "The app's files were written to %s in your home, but the app was not created: %s",
+	MsgCreateAppFilesLockedAgent: "You are locked in to your folders, so the app's files cannot be written elsewhere, and its app could not read them. Write the files in your folder and name the one the app opens in file.",
 
 	MsgApprovalNotFound:      "No approval request with that id.",
 	MsgApprovalDone:          "This request was already %s.",
@@ -1362,6 +1384,14 @@ var messages = map[MessageCode]string{
 	MsgNoticesSessionOnly:    "What workflows told you is read in your browser only. No API token can, not even your own.",
 	MsgRunResultNoRun:        "This request names no run: a run sets its result through the helper beside it, which names the run.",
 	MsgRunResultInvalid:      "This result cannot be set: %s.",
+}
+
+// Bytes is n bytes for a message: whole MiB when it is, bytes otherwise.
+func Bytes(n int64) string {
+	if n >= 1<<20 && n%(1<<20) == 0 {
+		return strconv.FormatInt(n>>20, 10) + " MiB"
+	}
+	return strconv.FormatInt(n, 10) + " bytes"
 }
 
 // Msg returns the text for code, formatted with args. An unknown code

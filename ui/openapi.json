@@ -23098,6 +23098,7 @@
         ]
       },
       "post": {
+        "description": "A create-app proposal may bring the new app's files, as much as a folder upload may write (api.limits.uploadBytes); any other proposal is at most 1 MiB.",
         "operationId": "createPlan",
         "requestBody": {
           "content": {
@@ -23159,6 +23160,16 @@
               }
             },
             "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Request Entity Too Large"
           },
           "422": {
             "content": {
@@ -23361,6 +23372,103 @@
           }
         ],
         "summary": "Approve and make a proposed change (browser session only)",
+        "tags": [
+          "plans"
+        ]
+      }
+    },
+    "/api/plans/{id}/file": {
+      "get": {
+        "description": "Plain text, never a page. Only a text file of the plan's fileList; a binary file or another path is 404.",
+        "operationId": "getPlanFile",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "maxLength": 64,
+              "type": "string"
+            }
+          },
+          {
+            "description": "The file's path in the app's folder, as the plan's fileList names it",
+            "explode": false,
+            "in": "query",
+            "name": "path",
+            "schema": {
+              "description": "The file's path in the app's folder, as the plan's fileList names it",
+              "maxLength": 4096,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "contentEncoding": "base64",
+                  "type": "string"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "Content-Type": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Content-Type-Options": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "The text of one file a create-app plan writes, for the person to read before approving",
         "tags": [
           "plans"
         ]

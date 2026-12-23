@@ -18,7 +18,8 @@ const (
 	DetachSecret = "detach-secret"
 	// CreateApp creates a new app for the person who proposes it (target
 	// the app's name as shown, params "template", "file", "size" and
-	// "command"). It is hidden from the generic propose tools: an agent
+	// "command", and the app's files as "files" and "filesBase64", written
+	// once it is approved). It is hidden from the generic propose tools: an agent
 	// proposes it through POST /api/plans or the MCP tool propose_plan.
 	CreateApp = "create-app"
 	// ConnectorCall is one call of a connector's tool that changes things

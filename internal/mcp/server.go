@@ -17,6 +17,7 @@
 package mcp
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -79,6 +80,10 @@ type Config struct {
 	Broker Broker
 	// ReportGap offers ReportGapTool: Report a gap is on (gapReports.enabled).
 	ReportGap bool
+	// MaxProposalBytes is the most a propose_plan call of a create-app plan
+	// may be, with the new app's files (files.UploadLimits.ProposalBytes);
+	// every other request keeps the SDK's default. Zero is that default.
+	MaxProposalBytes int64
 }
 
 // MaxSessionsPerPerson is how many MCP sessions one person may hold open at
@@ -117,7 +122,15 @@ func NewHandler(cfg Config) http.Handler {
 	// It keeps the run tools to a run's token, and with a broker adds the
 	// connectors' tools.
 	server.AddReceivingMiddleware(brokerMiddleware(cfg))
-	h := sdk.NewStreamableHTTPHandler(func(*http.Request) *sdk.Server { return server }, &sdk.StreamableHTTPOptions{SessionTimeout: SessionIdle})
+	opts := &sdk.StreamableHTTPOptions{SessionTimeout: SessionIdle}
+	big := cfg.MaxProposalBytes > sdk.DefaultMaxRequestBodyBytes
+	if big {
+		opts.MaxRequestBodyBytes = cfg.MaxProposalBytes
+	}
+	var h http.Handler = sdk.NewStreamableHTTPHandler(func(*http.Request) *sdk.Server { return server }, opts)
+	if big {
+		h = proposalsOnly(h, cfg.MaxProposalBytes)
+	}
 	authed := auth.RequireBearerToken(cfg.Verify, &auth.RequireBearerTokenOptions{
 		ResourceMetadataURL: strings.TrimRight(cfg.PublicURL, "/") + MetadataRoute,
 		Scopes:              []string{ScopeRead},
@@ -136,6 +149,51 @@ func NewHandler(cfg Config) http.Handler {
 // with 429. Sessions are counted from the server's own list, which the SDK
 // trims after SessionIdle; requests still opening one count too, so parallel
 // requests cannot slip past the cap.
+// proposalsOnly lets a request through up to limit bytes only when it is a
+// propose_plan call of a create-app plan, which may bring the new app's
+// files; any other request keeps the SDK's default limit. The body is read
+// here, so the SDK reads it from memory.
+func proposalsOnly(next http.Handler, limit int64) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost || r.Body == nil {
+			next.ServeHTTP(w, r)
+			return
+		}
+		body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, limit))
+		if err != nil {
+			var tooLarge *http.MaxBytesError
+			if errors.As(err, &tooLarge) {
+				http.Error(w, reasons.Msg(reasons.MsgRequestTooLarge, reasons.Bytes(limit)), http.StatusRequestEntityTooLarge)
+				return
+			}
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		if int64(len(body)) > sdk.DefaultMaxRequestBodyBytes && !proposesAnApp(body) {
+			http.Error(w, reasons.Msg(reasons.MsgRequestTooLarge, reasons.Bytes(sdk.DefaultMaxRequestBodyBytes)), http.StatusRequestEntityTooLarge)
+			return
+		}
+		r.Body, r.ContentLength = io.NopCloser(bytes.NewReader(body)), int64(len(body))
+		next.ServeHTTP(w, r)
+	})
+}
+
+// proposesAnApp is whether body is one JSON-RPC call of propose_plan with
+// the action create-app.
+func proposesAnApp(body []byte) bool {
+	var call struct {
+		Method string `json:"method"`
+		Params struct {
+			Name      string `json:"name"`
+			Arguments struct {
+				Action string `json:"action"`
+			} `json:"arguments"`
+		} `json:"params"`
+	}
+	return json.Unmarshal(body, &call) == nil && call.Method == "tools/call" && call.Params.Name == ProposePlanTool &&
+		call.Params.Arguments.Action == actions.CreateApp
+}
+
 func capSessions(next http.Handler, server *sdk.Server) http.Handler {
 	var mu sync.Mutex
 	owner := map[string]string{} // session id: person
@@ -400,7 +458,13 @@ func proposePlanTool(cfg Config) tool {
 	t := &sdk.Tool{
 		Name: ProposePlanTool,
 		Description: "Propose a change to the person's apps or jobs, as POST /api/plans takes it: action, target and params. " +
-			"Proposes the change only: it waits for you to approve it in the browser at the approveUrl returned.",
+			"Proposes the change only: it waits for you to approve it in the browser at the approveUrl returned. " +
+			"create-app makes a new app: target is its name, params template (a name from GET /api/templates) and, as POST /api/workspaces takes them, " +
+			"file, size and command. For an app whose files are not in the person's home yet, such as a page you wrote, send the files in the plan: " +
+			"params files is a JSON object, as a string, of each path in the app's folder to its text (filesBase64 the same for binary files, in base64), " +
+			"and file names the one the app opens (default the only one the template opens). " +
+			"The files may hold as much as a folder upload to the person's home may (the server's uploadBytes and uploadFiles). " +
+			"Nothing is written before the person approves; then the files go to a new folder deploys/<short name> of their home.",
 		InputSchema: map[string]any{
 			"type": "object",
 			"properties": map[string]any{
@@ -515,8 +579,13 @@ type proposedPlan struct {
 // req, from the agent that names itself in req's session. A refusal is
 // answered as the tool error res, with the route's own words.
 func (cfg Config) propose(ctx context.Context, req *sdk.CallToolRequest, prop actions.Proposal) (plan proposedPlan, res *sdk.CallToolResult, err error) {
-	body, _ := json.Marshal(map[string]any{"source": "mcp:" + clientName(req.Session), "proposal": prop})
-	res, err = cfg.call(ctx, req, http.MethodPost, "/api/plans", body)
+	// <, > and & stay as they are: escaped, a page an agent sends in its
+	// params would take up to six times its size of the route's body limit.
+	var body bytes.Buffer
+	enc := json.NewEncoder(&body)
+	enc.SetEscapeHTML(false)
+	_ = enc.Encode(map[string]any{"source": "mcp:" + clientName(req.Session), "proposal": prop})
+	res, err = cfg.call(ctx, req, http.MethodPost, "/api/plans", bytes.TrimSuffix(body.Bytes(), []byte("\n")))
 	if err != nil || res.IsError {
 		return proposedPlan{}, res, err
 	}
