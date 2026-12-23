@@ -100,6 +100,11 @@ export function outcomeLabel(outcome: string): string {
   return outcome.replace(/([a-z])([A-Z])/g, '$1 $2').replace(/ [A-Z]/g, (m) => m.toLowerCase())
 }
 
+const TRIGGER_LABELS: Record<RunView['trigger'], string> = { answer: 'After an answer', manual: 'Started by hand', schedule: 'On schedule' }
+
+/** What started a run, in words. */
+export const triggerLabel = (trigger: RunView['trigger']): string => TRIGGER_LABELS[trigger]
+
 /** "1m 30s" between a run's start and finish; empty until both are known. */
 export function duration(run: Pick<RunView, 'startTime' | 'finishTime'>): string {
   if (!run.startTime || !run.finishTime) return ''

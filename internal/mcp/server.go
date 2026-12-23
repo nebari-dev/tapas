@@ -502,20 +502,26 @@ func proposePlanTool(cfg Config) tool {
 const ReportGapTool = "report_gap"
 
 // reportGapFields are report_gap's string arguments, the report's fields.
+// Each kind takes only its own: gaps.check refuses the other kind's.
 var reportGapFields = []struct{ name, doc string }{
-	{"title", "One line, at most 200 characters"},
-	{"happened", "Bug: what happened (required for a bug)"},
-	{"expected", "Bug: what the person expected (required for a bug)"},
-	{"steps", "Bug: the steps that make it happen, one a line"},
-	{"problem", "Feature: the problem it solves (required for a feature)"},
-	{"solution", "Feature: the solution proposed"},
-	{"context", "Feature: anything else that helps"},
+	{"title", "Required: one line, at most 200 characters"},
+	{"happened", "Required for a bug; refused for a feature: what happened"},
+	{"expected", "Required for a bug; refused for a feature: what the person expected"},
+	{"steps", "Optional for a bug; refused for a feature: the steps that make it happen, one a line"},
+	{"problem", "Required for a feature; refused for a bug: the problem it solves"},
+	{"solution", "Optional for a feature; refused for a bug: the solution proposed"},
+	{"context", "Optional for a feature; refused for a bug: anything else that helps"},
 }
+
+// reportGapDrafted starts report_gap's answer. The report is a draft until
+// the person approves it, so the agent must not tell them it is filed.
+const reportGapDrafted = "Drafted; waiting for your approval on the card. Nothing is sent until you approve it."
 
 func reportGapTool(cfg Config) tool {
 	props := map[string]any{
-		"kind": map[string]any{"type": "string", "enum": []string{"bug", "feature"}, "description": "bug, or feature for a feature request"},
-		"chats": map[string]any{"type": "array", "maxItems": 3, "description": "The person's conversations to attach, the current one usually",
+		"kind": map[string]any{"type": "string", "enum": []string{"bug", "feature"},
+			"description": "bug (needs happened and expected; may have steps) or feature (needs problem; may have solution and context)"},
+		"chats": map[string]any{"type": "array", "maxItems": 3, "description": "A JSON array, not a string: the person's conversations to attach, the current one usually",
 			"items": map[string]any{"type": "object", "required": []string{"conversation", "title"}, "additionalProperties": false,
 				"properties": map[string]any{
 					"conversation": map[string]any{"type": "string", "description": "the conversation's id"},
@@ -529,7 +535,10 @@ func reportGapTool(cfg Config) tool {
 	t := &sdk.Tool{
 		Name: ReportGapTool,
 		Description: "Report a bug or ask for a feature for the person, to the team that builds this platform. " +
-			"Draft it from what the person said; they read it on a card and approve it before it is sent.",
+			"Every report needs kind and title. A bug needs happened and expected, and may have steps. " +
+			"A feature needs problem, and may have solution and context. A field of the other kind is refused. " +
+			"Draft it from what the person said. It stays a draft: they read it on a card and approve it before it is sent. " +
+			"A refusal names each field to fix.",
 		InputSchema: map[string]any{"type": "object", "properties": props, "required": []string{"kind", "title"}, "additionalProperties": false},
 	}
 	return tool{tool: t, handle: func(ctx context.Context, req *sdk.CallToolRequest) (*sdk.CallToolResult, error) {
@@ -549,7 +558,13 @@ func reportGapTool(cfg Config) tool {
 			}
 			params[k] = s
 		}
-		return cfg.proposeResult(ctx, req, actions.Proposal{Action: "report-gap", Target: "report", Params: params})
+		res, err := cfg.proposeResult(ctx, req, actions.Proposal{Action: "report-gap", Target: "report", Params: params})
+		if err != nil || res.IsError {
+			return res, err
+		}
+		text := res.Content[0].(*sdk.TextContent)
+		text.Text = reportGapDrafted + "\n" + text.Text
+		return res, nil
 	}}
 }
 
@@ -661,10 +676,19 @@ func (cfg Config) call(ctx context.Context, req *sdk.CallToolRequest, method, ta
 	text := w.Body.String()
 	if w.Code >= 400 {
 		var p struct {
-			Title string `json:"title"`
+			Title  string `json:"title"`
+			Errors []struct {
+				Location string `json:"location"`
+				Message  string `json:"message"`
+			} `json:"errors"`
 		}
 		if json.Unmarshal(w.Body.Bytes(), &p) == nil && p.Title != "" {
 			text = p.Title
+			// Each field error on a line of its own, named as the agent
+			// gave it, so one more call can fix them all.
+			for _, e := range p.Errors {
+				text += "\n- " + strings.TrimPrefix(e.Location, "body.") + ": " + e.Message
+			}
 		}
 		return errorResult(text), nil
 	}

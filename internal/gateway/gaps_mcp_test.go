@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/nebari-dev/javo/internal/gateway/apitest"
@@ -25,9 +26,15 @@ func TestReportGapToolProposesAReportForThePersonToApprove(t *testing.T) {
 	res, text := callTool(t, cs, "report_gap", map[string]any{
 		"kind": "feature", "title": "Export reports as PDF", "problem": "People print reports by hand",
 	})
+	// The agent reads the text: it says the report waits for the person,
+	// so the agent does not tell them it is filed.
+	if res.IsError || !strings.HasPrefix(text, "Drafted; waiting for your approval on the card.") {
+		t.Fatalf("report_gap text: %s", text)
+	}
 	var plan struct{ PlanID, State, Summary string }
-	if err := json.Unmarshal([]byte(text), &plan); err != nil || res.IsError || plan.State != "awaiting_approval" || plan.Summary != "Ask for a feature: Export reports as PDF" {
-		t.Fatalf("report_gap: %s", text)
+	b, _ := json.Marshal(res.StructuredContent)
+	if err := json.Unmarshal(b, &plan); err != nil || plan.State != "awaiting_approval" || plan.Summary != "Ask for a feature: Export reports as PDF" {
+		t.Fatalf("report_gap: %s", b)
 	}
 	if got := apitest.Decode[[]struct{}](t, f.Do("GET", "/api/gaps", "", mf.alice)); len(got) != 0 {
 		t.Fatalf("filed before approval: %d reports", len(got))
@@ -35,6 +42,31 @@ func TestReportGapToolProposesAReportForThePersonToApprove(t *testing.T) {
 	wantCode(t, "alice approves", f.Do("POST", "/api/plans/"+plan.PlanID+"/approve", "", mf.alice), http.StatusOK)
 	if got := apitest.Decode[[]struct{ Title string }](t, f.Do("GET", "/api/gaps", "", mf.alice)); len(got) != 1 || got[0].Title != "Export reports as PDF" {
 		t.Fatalf("reports %+v", got)
+	}
+}
+
+// A report missing a field its kind needs is refused with a message that
+// names the field, so the agent fixes it in one more call.
+func TestReportGapToolRefusalNamesTheMissingField(t *testing.T) {
+	t.Parallel()
+	f := apitest.New(t, apitest.Options{Mcp: true, GapReports: true})
+	s := httptest.NewServer(f.Srv)
+	t.Cleanup(s.Close)
+	mf := &mcpFixture{Fixture: f, url: s.URL, alice: f.LoginAlice()}
+	cs := mf.connect(t, f.NewToken(mf.alice, `{"name":"agent","scope":"propose"}`).Token)
+
+	res, text := callTool(t, cs, "report_gap", map[string]any{
+		"kind": "bug", "title": "Save button does nothing", "happened": "Clicking Save leaves the page as it was",
+	})
+	if !res.IsError || !strings.Contains(text, "expected: ") || strings.Contains(text, "happened") {
+		t.Fatalf("refusal: %s", text)
+	}
+	res, text = callTool(t, cs, "report_gap", map[string]any{
+		"kind": "bug", "title": "Save button does nothing", "happened": "Clicking Save leaves the page as it was",
+		"expected": "The page is saved", "context": "Since Monday",
+	})
+	if !res.IsError || !strings.Contains(text, "context: ") {
+		t.Fatalf("refusal of a feature's field on a bug: %s", text)
 	}
 }
 

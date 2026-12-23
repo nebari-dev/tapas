@@ -4,7 +4,7 @@ import { Button } from '../../components/Button'
 import { Card } from '../../components/Card'
 import { Pill } from '../../components/Pill'
 import { problemText } from '../../lib/http'
-import { outcomeLabel, outcomeStatus, when } from './format'
+import { outcomeLabel, outcomeStatus, triggerLabel, when } from './format'
 import { isRunning, useJob, useJobActions, useRunActivity } from './queries'
 import { RunLog } from './RunLog'
 import { RunView } from './RunView'
@@ -35,7 +35,7 @@ export default function RunPage() {
             <h1 className="flush">{job.data.displayName}</h1>
             {view && <Pill status={outcomeStatus(view.outcome)} label={outcomeLabel(view.outcome)} />}
           </div>
-          {view && <div className="urlbar muted small">{view.trigger === 'manual' ? 'Started by hand' : 'On schedule'} {when(view.startTime ?? view.scheduledTime, job.data.schedule?.timeZone)}</div>}
+          {view && <div className="urlbar muted small">{triggerLabel(view.trigger)} {when(view.startTime ?? view.scheduledTime, job.data.schedule?.timeZone)}</div>}
         </div>
         {view && isRunning(view) && (
           <div className="actions">
