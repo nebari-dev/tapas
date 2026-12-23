@@ -8,8 +8,6 @@ import (
 	"regexp"
 	"slices"
 	"strings"
-
-	"sigs.k8s.io/yaml"
 )
 
 // WorkflowSpecFile is the spec's name at the root of a workflow bundle.
@@ -78,7 +76,7 @@ type WorkflowRule struct {
 // is an error, so a misspelt key is never silently dropped.
 func ParseWorkflowSpec(b []byte) (WorkflowSpec, error) {
 	var s WorkflowSpec
-	j, err := yaml.YAMLToJSONStrict(b)
+	j, err := YAMLToJSON(b)
 	if err == nil {
 		err = exactKeys(j, reflect.TypeOf(s), "")
 	}

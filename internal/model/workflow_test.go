@@ -195,3 +195,23 @@ func TestParseWorkflowSpecReadsAFullSpec(t *testing.T) {
 		t.Errorf("rules = %+v", s.Access.Rules)
 	}
 }
+
+// YAML 1.1 reads an unquoted n, y, yes, no, on or off as a boolean, also as
+// a key, so a rule's {tool: ..., n: 1} would reach the rule as "false": 1.
+// workflow.yaml is read as YAML 1.2: keys stay the words they are.
+func TestParseWorkflowSpecKeepsRuleParamNamesAsWritten(t *testing.T) {
+	s, err := model.ParseWorkflowSpec([]byte("task: report\ntriggers: [{kind: schedule}]\naccess:\n  calls: [slack__post]\n  rules:\n    - template: max-calls-per-run\n      params: {tool: slack__post, n: 1}\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := string(s.Access.Rules[0].Params); got != `{"n":1,"tool":"slack__post"}` && got != `{"tool":"slack__post","n":1}` {
+		t.Fatalf("params = %s, want n kept as n", got)
+	}
+}
+
+// YAML 1.2 still refuses a key given twice, as YAML 1.1 strict reading did.
+func TestParseWorkflowSpecRefusesAKeyGivenTwice(t *testing.T) {
+	if _, err := model.ParseWorkflowSpec([]byte("task: report\ntask: other\ntriggers: [{kind: schedule}]\n")); err == nil {
+		t.Fatal("a key given twice was taken")
+	}
+}

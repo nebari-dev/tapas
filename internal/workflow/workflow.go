@@ -296,7 +296,7 @@ func frontMatter(b []byte) (name, description, task string, err error) {
 	}
 	// A key given twice is refused, and keys match exactly: another reader
 	// of SKILL.md must not see another name than Tapas does.
-	j, err := yaml.YAMLToJSONStrict(head)
+	j, err := model.YAMLToJSON(head)
 	if err != nil {
 		return "", "", "", fmt.Errorf("front matter: %w", err)
 	}
