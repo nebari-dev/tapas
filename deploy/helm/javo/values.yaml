@@ -293,6 +293,15 @@ controller:
   # serves them on 127.0.0.1 only, reachable with kubectl port-forward.
   metricsFrom: []
   probePort: 8082
+  # Name of a Secret in the release namespace with Report a gap's
+  # credentials, for config.gapReports: key github-token (a token that may
+  # create issues in gapReports.github.repository and read them) and key
+  # slack-bot-token (a Slack bot token, xoxb-, that may post in
+  # gapReports.slack.channel); either may be left out when unused. Mounted
+  # only on the pod that runs the controller (with database.engine=sqlite
+  # that pod also runs the gateway); gapReports.github.tokenFile and
+  # gapReports.slack.botTokenFile point at them unless set.
+  gapReportsSecret: ""
   resources:
     requests: {cpu: 50m, memory: 64Mi}
     limits: {memory: 256Mi}
@@ -900,6 +909,38 @@ config:
     # It is saved in the person's home folder (chat-uploads/), so it must
     # also fit there. 0 is the default, 25 MiB.
     uploadBytes: 0
+  # Report a gap: people report a bug or ask for a feature from a form in
+  # the UI (the sidebar's Report a gap, or a link to /report) and follow
+  # the reports they sent. Off by default.
+  gapReports:
+    enabled: false
+    # Groups whose members read every report and its screenshots, in the
+    # browser: the team that works on them. Platform admins also may. Each
+    # such read is audited as gap_report.read.
+    reviewers:
+      groups: []
+    # Each report becomes an issue in this GitHub repository (owner/name),
+    # filed by the controller with the token in controller.gapReportsSecret.
+    # The issue holds what the reporter wrote and links back to the report;
+    # never their chats, screenshots, name or email. Empty files none.
+    github:
+      repository: ""
+      apiURL: "" # empty is https://api.github.com
+      labels: [] # put on every issue
+    # Each report is announced in this Slack channel (its id, C... or G...,
+    # not its name), once filed when github.repository is set, linking the
+    # issue and the report; with the bot token in
+    # controller.gapReportsSecret. The Slack app needs chat:write and
+    # channels:history (groups:history for a private channel) and to be in
+    # the channel. Empty announces none.
+    slack:
+      channel: ""
+      apiURL: "" # empty is https://slack.com/api/
+    # Delete a report, with its screenshots, chats and updates, this many
+    # days after its GitHub issue was last closed. 0 keeps every report; a
+    # report never filed as an issue is never closed, so it is kept.
+    retention:
+      closedDays: 0
   # Nebi environments: New app and New job offer the person's Nebi
   # environments, and the app or job runs in the one picked (its pixi.lock
   # is copied in at that moment and installed in the pod at each start).

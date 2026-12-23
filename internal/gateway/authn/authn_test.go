@@ -623,6 +623,22 @@ func TestIsMemoryDeleteCleansThePath(t *testing.T) {
 	}
 }
 
+func TestIsGapReportSendCleansThePath(t *testing.T) {
+	for _, p := range []string{"/api/gaps", "/api/gaps/", "api/gaps", "/api//gaps", "/api/x/../gaps"} {
+		if !authn.IsGapReportSend("POST", p) {
+			t.Errorf("POST %q is not sending a report", p)
+		}
+	}
+	if !authn.IsGapReportSend("PUT", "/api/gaps//files") {
+		t.Error("PUT /api/gaps//files is not sending a picture")
+	}
+	for _, c := range [][2]string{{"GET", "/api/gaps"}, {"POST", "/api/gaps/status"}, {"POST", "/api/gaps/r1"}, {"POST", "/api/gap"}, {"GET", "/api/gaps/files"}, {"PUT", "/api/gaps/r1/files"}} {
+		if authn.IsGapReportSend(c[0], c[1]) {
+			t.Errorf("%s %q is sending a report", c[0], c[1])
+		}
+	}
+}
+
 func TestIsCalendarReadCleansThePath(t *testing.T) {
 	for _, p := range []string{"/api/calendar/events", "/api/calendar//events", "/api/calendar/x/../events", "api/calendar/events/"} {
 		if !authn.IsCalendarRead(p) {

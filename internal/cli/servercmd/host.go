@@ -216,6 +216,11 @@ func (o *controllerOptions) runOnHost(ctx context.Context, common *commonFlags, 
 	if err := l.Add(&idle.Checker{Apps: db.Apps()}); err != nil {
 		return err
 	}
+	if s := gapSyncer(common, platform, db); s != nil {
+		if err := l.Add(s); err != nil {
+			return err
+		}
+	}
 	// The feed has every subscriber now.
 	if err := l.Add(loop.PartFunc(func(ctx context.Context) error { feed.Run(ctx); return nil })); err != nil {
 		return err

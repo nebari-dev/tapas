@@ -32,7 +32,7 @@ func kindsOf(action string) []string {
 }
 
 // allKinds is every object kind Tapas writes, and one it does not.
-var allKinds = []string{"account", "app", "approval", "audit_event", "backup", "connector", "device", "file", "folder", "group", "home", "home_layout", "job", "person",
+var allKinds = []string{"account", "app", "approval", "audit_event", "backup", "connector", "device", "file", "folder", "gap_report", "group", "home", "home_layout", "job", "person",
 	"restore", "secret", "settings", "storage", "template", "token", "workflow", "unheard_of"}
 
 var allVias = []string{"session", "token:t-1", "system", "trusted"}
@@ -111,7 +111,9 @@ func TestTranslateEveryAction(t *testing.T) {
 		"approval.approve", "approval.cancel", "approval.create", "approval.decline", "approval.expire",
 		"audit.export.disabled", "audit.export.enabled", "audit.set_aside.discard", "audit.set_aside.retry",
 		"connector.connect", "connector.create", "connector.delete", "connector.update", "device.approve", "device.deny",
-		"folder.create", "folder.delete", "home.adopt", "home.delete", "home.restore",
+		"folder.create", "folder.delete",
+		"gap_report.create", "gap_report.delete", "gap_report.delete_all", "gap_report.list_all", "gap_report.read",
+		"home.adopt", "home.delete", "home.restore",
 		"home_layout.reset", "home_layout.set",
 		"job.cancel", "job.connectors.remove", "job.create", "job.delete", "job.purge", "job.review", "job.run", "job.set_env", "job.update",
 		"job.workflow_version",

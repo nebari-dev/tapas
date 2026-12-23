@@ -27,6 +27,25 @@ rendered as templates. */ -}}
 {{- if and .Values.gateway.oidcClientSecret $oidc (not $oidc.clientSecretFile) -}}
 {{- $_ := set $oidc "clientSecretFile" (printf "%s/client-secret" (include "javo.oidcSecretDir" .)) -}}
 {{- end -}}
+{{- $gaps := default (dict) $cfg.gapReports -}}
+{{- $gh := default (dict) $gaps.github -}}
+{{- if and $gaps.enabled $gh.repository (not $gh.tokenFile) -}}
+{{- if not .Values.controller.gapReportsSecret -}}
+{{- fail "config.gapReports.github.repository needs controller.gapReportsSecret: a Secret with key github-token (a token that may create issues in that repository)" -}}
+{{- end -}}
+{{- $_ := set $gh "tokenFile" (printf "%s/github-token" (include "javo.gapReportsSecretDir" .)) -}}
+{{- $_ := set $gaps "github" $gh -}}
+{{- $_ := set $cfg "gapReports" $gaps -}}
+{{- end -}}
+{{- $slack := default (dict) $gaps.slack -}}
+{{- if and $gaps.enabled $slack.channel (not $slack.botTokenFile) -}}
+{{- if not .Values.controller.gapReportsSecret -}}
+{{- fail "config.gapReports.slack.channel needs controller.gapReportsSecret: a Secret with key slack-bot-token (the Slack app's xoxb- bot token, which may post in that channel)" -}}
+{{- end -}}
+{{- $_ := set $slack "botTokenFile" (printf "%s/slack-bot-token" (include "javo.gapReportsSecretDir" .)) -}}
+{{- $_ := set $gaps "slack" $slack -}}
+{{- $_ := set $cfg "gapReports" $gaps -}}
+{{- end -}}
 {{- $urls := include "javo.urls" . | fromJson -}}
 {{- if and $oidc (not $urls.uiHost) -}}
 {{- fail "config.auth.oidc needs the UI's host: set ingress.host or config.urls.uiHost (the sign-in redirect address is built from it, never from a request's Host header)" -}}

@@ -377,7 +377,7 @@ test("a person's own APPEND_SYSTEM.md is kept, planted before or edited after", 
 // ownMcp: pi's mcp.json (pi 1.4.0 docs/mcp.md). Frames is one of the tapas
 // server's connectors, so pi-setup writes no frames server of its own.
 const OLD_FRAMES = 'http://127.0.0.1:7690/frames'
-const TAPAS = { url: 'http://127.0.0.1:7690/mcp', exposure: 'hidden', toolExposure: { '*__*': 'direct', propose_plan: 'direct' } }
+const TAPAS = { url: 'http://127.0.0.1:7690/mcp', exposure: 'hidden', toolExposure: { '*__*': 'direct', propose_plan: 'direct', report_gap: 'direct' } }
 const mcp = (h) => read(h, 'mcp.json')
 
 test('the frames server pi-setup once wrote is taken away, and a person\'s own is kept', () => {
@@ -451,7 +451,7 @@ test("pi reaches its owner's connectors through the helper's /mcp, holding no to
   )
   configure(platform(h))
   const servers = read(h, 'mcp.json').mcpServers
-  assert.deepEqual(servers.tapas, { url: 'http://127.0.0.1:7690/mcp', exposure: 'hidden', toolExposure: { '*__*': 'direct', propose_plan: 'direct' } })
+  assert.deepEqual(servers.tapas, { url: 'http://127.0.0.1:7690/mcp', exposure: 'hidden', toolExposure: { '*__*': 'direct', propose_plan: 'direct', report_gap: 'direct' } })
   assert.deepEqual(servers.docs, { url: 'https://docs.example.org/mcp' })
 })
 
@@ -471,7 +471,7 @@ test('the chat asks Tapas to hold a write that needs approval; the terminal does
   assert.deepEqual(read(h, 'mcp.json').mcpServers.tapas, {
     url: 'http://127.0.0.1:7690/mcp',
     exposure: 'hidden',
-    toolExposure: { '*__*': 'direct', propose_plan: 'direct' },
+    toolExposure: { '*__*': 'direct', propose_plan: 'direct', report_gap: 'direct' },
     headers: { 'X-Javo-Hold': 'approval' },
   })
   configure(platform(h))
@@ -517,10 +517,11 @@ for (const [setting, want] of [
     assert.equal(tapas.exposure, 'hidden')
     assert.equal(tapas.toolExposure['*__*'], 'direct')
     assert.equal(tapas.toolExposure.propose_plan, 'direct')
+    assert.equal(tapas.toolExposure.report_gap, 'direct')
     for (const tool of APP_TOOLS) assert.equal(tapas.toolExposure[tool] ?? 'hidden', want, tool)
-    // Writes stay plans: nothing else of Tapas's is reachable (no tool of a
-    // catalog action, such as restart_workspace).
-    assert.deepEqual(Object.keys(tapas.toolExposure).filter((k) => k !== '*__*' && k !== 'propose_plan' && !APP_TOOLS.includes(k)), [])
+    // Writes stay plans (report_gap's report too): nothing else of Tapas's is
+    // reachable (no tool of a catalog action, such as restart_workspace).
+    assert.deepEqual(Object.keys(tapas.toolExposure).filter((k) => !['*__*', 'propose_plan', 'report_gap'].includes(k) && !APP_TOOLS.includes(k)), [])
     if (want === 'deferred') assert.match(tapas.description, /apps/)
     else assert.equal(tapas.description, undefined)
   })

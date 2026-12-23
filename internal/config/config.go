@@ -70,6 +70,9 @@ type Platform struct {
 	Workflows WorkflowsCfg `json:"workflows"`
 	// Chat is the chat with pi that Home opens on (/api/chat); on by default.
 	Chat ChatCfg `json:"chat"`
+	// GapReports lets people report a bug or ask for a feature from inside
+	// Tapas (/api/gaps); off by default.
+	GapReports GapReportsCfg `json:"gapReports"`
 	// Agents configures what coding-agent apps may be allowed to do.
 	Agents AgentsCfg `json:"agents"`
 	// Thumbnails lets owners give their apps' cards a picture; off by default.
@@ -879,6 +882,69 @@ func (c ChatCfg) IsEnabled() bool { return c.Enabled == nil || *c.Enabled }
 // StartsOnHome reports whether Home starts a stopped chat app.
 func (c ChatCfg) StartsOnHome() bool { return c.StartOnHome == nil || *c.StartOnHome }
 
+// GapReportsCfg configures Report a gap. Off by default: the routes under
+// /api/gaps answer 404 and the UI offers no form.
+type GapReportsCfg struct {
+	Enabled bool `json:"enabled"`
+	// Reviewers are the groups who read every report and its attachments
+	// (the team that works on them), besides platform admins. Each such
+	// read is audited.
+	Reviewers RoleBinding `json:"reviewers"`
+	// GitHub is the repository each report is filed in as an issue, by the
+	// controller with the platform's token. No repository files none.
+	GitHub GapGitHubCfg `json:"github"`
+	// Slack is the channel each report is announced in, once filed when
+	// GitHub is set. No channel announces none.
+	Slack GapSlackCfg `json:"slack"`
+	// Retention is how long reports are kept.
+	Retention GapRetentionCfg `json:"retention"`
+}
+
+// GapRetentionCfg is how long gap reports are kept.
+type GapRetentionCfg struct {
+	// ClosedDays deletes a report, with its screenshots, chats and
+	// updates, this many days after its GitHub issue was last closed; 0,
+	// the default, keeps every report. A report never filed as an issue
+	// is never closed, so it is kept.
+	ClosedDays int `json:"closedDays,omitempty"`
+}
+
+// GapSlackCfg is where and how reports are announced in Slack.
+type GapSlackCfg struct {
+	// Channel is the channel's id (C... or G...), shown at the foot of the
+	// channel's details in Slack; not its name, which the history the
+	// controller reads before posting again does not take.
+	Channel string `json:"channel,omitempty"`
+	// BotTokenFile holds the Slack app's bot token (xoxb-), which may post
+	// in Channel and read it (chat:write and channels:history, or
+	// groups:history for a private channel, and the app invited there).
+	// Required with Channel; read at each use.
+	BotTokenFile string `json:"botTokenFile,omitempty"`
+	// APIURL is Slack's Web API address, ending in a slash; empty is
+	// https://slack.com/api/.
+	APIURL string `json:"apiURL,omitempty"`
+}
+
+// GapGitHubCfg is where and how reports become GitHub issues.
+type GapGitHubCfg struct {
+	// Repository is owner/name.
+	Repository string `json:"repository,omitempty"`
+	// APIURL is the REST API address; empty is https://api.github.com.
+	APIURL string `json:"apiURL,omitempty"`
+	// TokenFile holds the platform's token, which may create issues in
+	// Repository and read them. Required with Repository; read at each use.
+	TokenFile string `json:"tokenFile,omitempty"`
+	// Labels are put on every issue.
+	Labels []string `json:"labels,omitempty"`
+}
+
+// slackChannelID is a Slack channel's id: C (public) or G (private), then
+// capitals and digits.
+var slackChannelID = regexp.MustCompile(`^[CG][A-Z0-9]{6,20}$`)
+
+// gapRepository is a GitHub repository's owner/name.
+var gapRepository = regexp.MustCompile(`^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})/[A-Za-z0-9._-]{1,100}$`)
+
 // AgentsCfg configures coding-agent apps (templates of category agents).
 type AgentsCfg struct {
 	// AllowTrusted lets an owner, in the browser, let their coding agent act
@@ -1611,6 +1677,35 @@ func (p Platform) Validate() error {
 			bad("memory.apiKeySecret.namespace", "required with memory.enabled: the namespace of mem0's admin key Secret")
 		} else if msgs := validation.IsDNS1123Label(ns); len(msgs) > 0 {
 			bad("memory.apiKeySecret.namespace", "%q is not a valid namespace name: %s", ns, strings.Join(msgs, "; "))
+		}
+	}
+	if sl := p.GapReports.Slack; sl.Channel != "" {
+		if !slackChannelID.MatchString(sl.Channel) {
+			bad("gapReports.slack.channel", "%q is not a channel id (C or G and capitals or digits, shown in the channel's details in Slack): a name cannot be read back to check for an earlier message", sl.Channel)
+		}
+		if !filepath.IsAbs(sl.BotTokenFile) {
+			bad("gapReports.slack.botTokenFile", "required with gapReports.slack.channel: the absolute path of a file holding the Slack app's bot token")
+		}
+		if sl.APIURL != "" {
+			if u, err := url.Parse(sl.APIURL); err != nil || u.Scheme != "https" || u.Host == "" || u.User != nil {
+				bad("gapReports.slack.apiURL", "must be an https address without a user name or password")
+			}
+		}
+	}
+	if p.GapReports.Retention.ClosedDays < 0 {
+		bad("gapReports.retention.closedDays", "%d must be 0 (keep every report) or more", p.GapReports.Retention.ClosedDays)
+	}
+	if g := p.GapReports.GitHub; g.Repository != "" {
+		if !gapRepository.MatchString(g.Repository) {
+			bad("gapReports.github.repository", "%q is not owner/name", g.Repository)
+		}
+		if !filepath.IsAbs(g.TokenFile) {
+			bad("gapReports.github.tokenFile", "required with gapReports.github.repository: the absolute path of a file holding the platform's token")
+		}
+		if g.APIURL != "" {
+			if u, err := url.Parse(g.APIURL); err != nil || u.Scheme != "https" || u.Host == "" || u.User != nil {
+				bad("gapReports.github.apiURL", "must be an https address without a user name or password")
+			}
 		}
 	}
 	switch p.AI.Identity {

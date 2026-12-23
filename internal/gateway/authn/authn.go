@@ -510,6 +510,7 @@ var sessionOnlyRoutes = []struct {
 	{IsWorkflowChange, reasons.MsgWorkflowSessionOnly},
 	{anyMethod(IsAILimitsAdmin), reasons.MsgAILimitsSessionOnly},
 	{anyMethod(IsCalendarRead), reasons.MsgCalendarSessionOnly},
+	{IsGapReportSend, reasons.MsgGapReportSessionOnly},
 	{anyMethod(IsFramesRead), reasons.MsgFramesPageSessionOnly},
 }
 
@@ -998,6 +999,14 @@ func IsFoldersChange(p string) bool { return isAppRoute(p, "folders") }
 func IsMemoryDelete(p string) bool {
 	id, ok := strings.CutPrefix(path.Clean("/"+p), "/api/memories/")
 	return ok && id != "" && !strings.Contains(id, "/")
+}
+
+// IsGapReportSend is true for a POST to /api/gaps and a PUT to
+// /api/gaps/files, after path.Clean: only the person, signed in in the
+// browser, sends a report or a picture for one (Report a gap).
+func IsGapReportSend(method, p string) bool {
+	p = path.Clean("/" + p)
+	return (method == http.MethodPost && p == "/api/gaps") || (method == http.MethodPut && p == "/api/gaps/files")
 }
 
 // IsCalendarRead is true for /api/calendar/events, which only a signed-in
