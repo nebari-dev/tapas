@@ -181,6 +181,14 @@ func TestOAuthScopesDecideWhatTheClientMayDo(t *testing.T) {
 	if err := json.Unmarshal([]byte(text), &plan); err != nil || res.IsError || plan.State != "awaiting_approval" {
 		t.Fatalf("stop_workspace with workloads:write: %s", text)
 	}
+	// The person approving sees the plan came through the OAuth client.
+	bob := f.Session(apitest.PersonID("bob"))
+	got := apitest.Decode[struct {
+		RequestedBy struct{ Token string } `json:"requestedBy"`
+	}](t, f.Do("GET", "/api/plans/"+plan.PlanID, "", bob))
+	if got.RequestedBy.Token != "OAuth: "+oauthClient {
+		t.Fatalf("requestedBy.token = %q, want %q", got.RequestedBy.Token, "OAuth: "+oauthClient)
+	}
 	if res, text := callTool(t, f.connect(t, "at-read"), "stop_workspace", map[string]any{"name": "notes"}); !res.IsError {
 		t.Fatalf("stop_workspace with workloads:read only: %s", text)
 	}

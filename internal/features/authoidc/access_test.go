@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/rand"
 	"crypto/rsa"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"slices"
@@ -216,5 +217,58 @@ func TestAccessTokenBeforeDiscoveryIsUnavailableNotInvalid(t *testing.T) {
 	_, err := f.p.VerifyAccessToken(context.Background(), f.op.idToken(accessClaims()), mcpAudience)
 	if err == nil || errors.Is(err, authprovider.ErrAccessTokenInvalid) {
 		t.Fatalf("err = %v, want unavailable", err)
+	}
+}
+
+// A caller that hangs up while the keys are fetched does not leave the set
+// empty for the next minute: the fetch finishes on its own, and the next
+// valid token verifies.
+func TestAccessTokenKeyFetchOutlivesACancelledRequest(t *testing.T) {
+	f := readyFixture(t)
+	other, err := rsa.GenerateKey(rand.Reader, 2048)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	_, _ = f.p.VerifyAccessToken(ctx, signWith(t, accessClaims(), other, "k9", jose.RS256), mcpAudience)
+	if _, err := f.p.VerifyAccessToken(context.Background(), f.op.idToken(accessClaims()), mcpAudience); err != nil {
+		t.Fatalf("a valid token after a cancelled fetch: %v", err)
+	}
+}
+
+// While the last fetch failed, a token whose key is not known is answered
+// as not checked, not as invalid, for the whole minute before the next try,
+// so the client is not sent to sign in again for the issuer's outage.
+func TestAccessTokenKeysThatFailedToLoadAreUnavailableNotInvalid(t *testing.T) {
+	f := readyFixture(t)
+	f.op.set(func() { f.op.down = true })
+	for i := range 2 {
+		_, err := f.p.VerifyAccessToken(context.Background(), f.op.idToken(accessClaims()), mcpAudience)
+		if err == nil || errors.Is(err, authprovider.ErrAccessTokenInvalid) {
+			t.Fatalf("try %d with the JWKS down: %v, want not checked", i, err)
+		}
+	}
+}
+
+// Only the compact form is a token, and a key that names its algorithm
+// verifies only that algorithm.
+func TestAccessTokenFormAndKeyAlgorithmAreChecked(t *testing.T) {
+	f := readyFixture(t)
+	sig, err := jose.NewSigner(jose.SigningKey{Algorithm: jose.RS256, Key: jose.JSONWebKey{Key: signingKey(t), KeyID: "k1"}}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	payload, _ := json.Marshal(accessClaims())
+	obj, err := sig.Sign(payload)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.p.VerifyAccessToken(context.Background(), obj.FullSerialize(), mcpAudience); !errors.Is(err, authprovider.ErrAccessTokenInvalid) {
+		t.Errorf("JSON serialization: %v, want invalid", err)
+	}
+	// k1 is served with alg RS256; the same key under PS256 is refused.
+	if _, err := f.p.VerifyAccessToken(context.Background(), signWith(t, accessClaims(), signingKey(t), "k1", jose.PS256), mcpAudience); !errors.Is(err, authprovider.ErrAccessTokenInvalid) {
+		t.Errorf("PS256 with an RS256 key: %v, want invalid", err)
 	}
 }

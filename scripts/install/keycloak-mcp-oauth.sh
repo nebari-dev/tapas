@@ -37,6 +37,11 @@ admin_realm=${KEYCLOAK_ADMIN_REALM:-master}
 kc=${KEYCLOAK_URL%/}
 case "$full_path" in true | false) ;; *) echo "GROUPS_FULL_PATH must be true or false" >&2; exit 1 ;; esac
 case "$MCP_URL" in https://* | http://*) ;; *) echo "MCP_URL must be an http or https address" >&2; exit 1 ;; esac
+# The admin password goes to Keycloak: only over https, or plain http to this machine.
+case "$kc" in
+  https://* | http://localhost[:/]* | http://127.0.0.1[:/]* | http://*.localhost[:/]*) ;;
+  *) echo "KEYCLOAK_URL must be https (plain http only to localhost)" >&2; exit 1 ;;
+esac
 
 if [ -n "${KEYCLOAK_ADMIN_PASSWORD_FILE:-}" ]; then
   pw_file=$KEYCLOAK_ADMIN_PASSWORD_FILE
@@ -49,17 +54,18 @@ else
   unset pw
 fi
 
-# The token is kept in a variable and sent in a header, never in a URL or
-# on the command line of another process.
+# The token is kept in a variable and handed to curl on its standard input
+# (a config line printed by the shell's own printf), never in a URL or on a
+# command line another user could read with ps.
 token=$(curl -fsS "$kc/realms/$admin_realm/protocol/openid-connect/token" \
   -d grant_type=password -d client_id=admin-cli --data-urlencode "username=$admin_user" \
   --data-urlencode "password@$pw_file" | python3 -I -c 'import json,sys; print(json.load(sys.stdin)["access_token"])')
 
 # api METHOD PATH [JSON]: the admin REST API; prints the HTTP status.
 api() {
-  local args=(-sS -o /dev/null -w '%{http_code}' -X "$1" -H "Authorization: Bearer $token")
+  local args=(-sS -o /dev/null -w '%{http_code}' -X "$1" -K -)
   if [ $# -ge 3 ]; then args+=(-H 'Content-Type: application/json' --data-binary "$3"); fi
-  curl "${args[@]}" "$kc/admin/realms/$REALM$2"
+  printf 'header = "Authorization: Bearer %s"\n' "$token" | curl "${args[@]}" "$kc/admin/realms/$REALM$2"
 }
 
 # scope_body and client_body print the JSON documents. Values come in

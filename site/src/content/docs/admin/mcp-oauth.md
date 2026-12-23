@@ -85,6 +85,12 @@ curl -s https://tapas.example.com/.well-known/oauth-protected-resource
 
 The metadata must list your realm under `authorization_servers`.
 
+Keep **Consent required** on. The client id is public and Claude's redirect URI is the same for every Claude account, so the consent page is where a person sees that Claude asks for access before it gets any. A person who is sent someone else's sign-in link sees it too.
+
+## Ending access
+
+Claude's access is not a Tapas API token: it is not listed under a person's tokens, revoking their tokens does not end it, and `api.tokens.maxLifetime` does not apply. Keycloak holds it, as the person's consent to `tapas-mcp` (admin console, **Users**, the person, **Consents**) and, with `offline_access`, an offline session that lasts as long as the realm's offline session limits allow. An access token already issued keeps working on `/mcp` until it expires, so keep the realm's access token lifespan short.
+
 ## Turn it off
 
-Set `mcp.oauth.enabled` to `false`. The metadata stops naming the realm and `/mcp` refuses access tokens at once; personal tokens keep working. To end every Claude connection at the source too, disable the `tapas-mcp` client in Keycloak.
+Set `mcp.oauth.enabled` to `false`. The metadata stops naming the realm and `/mcp` refuses access tokens at once; personal tokens keep working. To stop Claude getting new tokens too, disable the `tapas-mcp` client in Keycloak.

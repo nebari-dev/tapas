@@ -122,7 +122,12 @@ type keySet struct {
 	mu      sync.RWMutex
 	keys    []jose.JSONWebKey
 	fetched time.Time // zero: never fetched
+	failed  error     // the last fetch's error; nil when it worked
 }
+
+// keysFetchTimeout bounds one JWKS fetch. It runs apart from the request
+// that needed it, so a caller that hangs up cannot cut it short.
+const keysFetchTimeout = 10 * time.Second
 
 // keysUnavailable is a JWKS that could not be read: the token was not
 // checked, so it is not called invalid.
@@ -134,22 +139,26 @@ func (e *keysUnavailable) Error() string {
 func (e *keysUnavailable) Unwrap() error { return e.err }
 
 func (k *keySet) VerifySignature(ctx context.Context, raw string) ([]byte, error) {
-	jws, err := jose.ParseSigned(raw, accessAlgs)
+	jws, err := jose.ParseSignedCompact(raw, accessAlgs)
 	if err != nil {
-		return nil, errors.New("not a JWS with an allowed algorithm")
+		return nil, errors.New("not a compact JWS with an allowed algorithm")
 	}
 	if len(jws.Signatures) != 1 {
 		return nil, errors.New("not exactly one signature")
 	}
-	kid := jws.Signatures[0].Header.KeyID
-	key, ok := k.find(kid)
+	h := jws.Signatures[0].Header
+	key, ok := k.find(h.KeyID)
 	if !ok {
 		if err := k.refresh(ctx); err != nil {
 			return nil, err
 		}
-		if key, ok = k.find(kid); !ok {
+		if key, ok = k.find(h.KeyID); !ok {
 			return nil, errors.New("no key with the token's key id")
 		}
+	}
+	// A key that names its algorithm verifies that one only (RFC 8725 3.1).
+	if key.Algorithm != "" && key.Algorithm != h.Algorithm {
+		return nil, errors.New("the key is not for the token's algorithm")
 	}
 	payload, err := jws.Verify(key)
 	if err != nil {
@@ -179,20 +188,28 @@ func (k *keySet) find(kid string) (*jose.JSONWebKey, bool) {
 
 // refresh fetches the keys unless they were fetched within keysMinRefresh.
 // A fetch that fails keeps the keys it had and counts as a fetch, so a
-// down issuer is not asked on every request either.
+// down issuer is not asked on every request either; until the next one,
+// refresh answers its error (keysUnavailable), so a token is not called
+// invalid for the outage. The fetch runs without ctx's cancellation, under
+// keysFetchTimeout.
 func (k *keySet) refresh(ctx context.Context) error {
 	k.fetchMu.Lock()
 	defer k.fetchMu.Unlock()
 	k.mu.RLock()
-	last := k.fetched
+	last, failed := k.fetched, k.failed
 	k.mu.RUnlock()
 	if !last.IsZero() && k.now().Sub(last) < keysMinRefresh {
+		if failed != nil {
+			return &keysUnavailable{failed}
+		}
 		return nil
 	}
-	keys, err := k.fetch(ctx)
+	fctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), keysFetchTimeout)
+	defer cancel()
+	keys, err := k.fetch(fctx)
 	k.mu.Lock()
 	defer k.mu.Unlock()
-	k.fetched = k.now()
+	k.fetched, k.failed = k.now(), err
 	if err != nil {
 		return &keysUnavailable{err}
 	}

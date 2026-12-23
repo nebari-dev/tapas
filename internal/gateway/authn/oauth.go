@@ -39,7 +39,8 @@ func OAuthToken(person, client string, write bool) token.Token {
 	if write {
 		scope = token.ScopePropose
 	}
-	return token.Token{ID: OAuthTokenPrefix + client, Owner: person, Scope: scope}
+	// Name is what a plan says proposed it.
+	return token.Token{ID: OAuthTokenPrefix + client, Name: "OAuth: " + client, Owner: person, Scope: scope}
 }
 
 // OAuthPrincipal is who the person of an access token at, which the
