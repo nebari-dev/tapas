@@ -8,7 +8,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"html/template"
 	"log/slog"
 	"net"
 	"net/http"
@@ -30,6 +29,7 @@ import (
 	"github.com/nebari-dev/javo/internal/controller/workspace"
 	"github.com/nebari-dev/javo/internal/ext/exposure"
 	"github.com/nebari-dev/javo/internal/gateway/authn"
+	"github.com/nebari-dev/javo/internal/gateway/branding"
 	"github.com/nebari-dev/javo/internal/gateway/nebi"
 	"github.com/nebari-dev/javo/internal/model"
 	"github.com/nebari-dev/javo/internal/reasons"
@@ -79,6 +79,9 @@ type Config struct {
 	// the UI session cookie apps read when they share the UI's origin, and
 	// makes the cookies the proxy sets Secure.
 	SecureCookies bool
+	// Branding is the install's look, which the proxy's own pages (not
+	// found, refused, not answering) wear; nil is the built-in look.
+	Branding *branding.Branding
 	// Seal seals the route cookie that names the app a browser opened last
 	// (see rootroute.go); share the sessions key, which every replica has.
 	// Nil sets no route cookie, so root requests without a Referer go to no
@@ -105,6 +108,7 @@ type proxy struct {
 	cfg       Config
 	apps      *AppLookup
 	transport http.RoundTripper
+	pages     pages
 
 	adminMu   sync.Mutex
 	adminSeen map[string]time.Time
@@ -162,7 +166,9 @@ func New(cfg Config) http.Handler {
 	}
 	t := http.DefaultTransport.(*http.Transport).Clone()
 	t.DialContext = retryDial(cfg.DialWait)
-	return &proxy{cfg: cfg, apps: &AppLookup{DB: cfg.Store}, transport: t, adminSeen: map[string]time.Time{}}
+	p := &proxy{cfg: cfg, apps: &AppLookup{DB: cfg.Store}, transport: t, adminSeen: map[string]time.Time{}}
+	p.pages = newPages(cfg.Branding, p.uiLink)
+	return p
 }
 
 // retryDial dials until it connects or wait has passed. Nothing has been
@@ -228,20 +234,16 @@ func ResolveAt(exp exposure.Backend, addr func(ctx context.Context, ref workload
 	}
 }
 
-func notFound(w http.ResponseWriter) {
-	writePage(w, http.StatusNotFound, page{Title: reasons.Msg(reasons.MsgAppNotFound), Link: "/apps", LinkText: "See your apps"})
-}
-
 func (p *proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	t, ok := p.cfg.Exposure.Match(r)
 	if !ok {
 		if r, t, ok = p.atApp(r); !ok {
-			notFound(w)
+			p.pages.notFound(w)
 			return
 		}
 	}
 	if p.startedByAnotherApp(r, t) || foreignOrigin(r) {
-		refuseFromAnotherApp(w, r)
+		p.refuseFromAnotherApp(w, r)
 		return
 	}
 	if workerOutsideApp(r, p.cfg.Exposure.BasePath(t.Owner, t.Name)) {
@@ -269,14 +271,14 @@ func (p *proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		// A platform admin, who sees the app in All apps, is told why.
 		if d.Code == reasons.MsgOwnerOnlyOpens {
-			writePage(w, http.StatusForbidden, page{Title: reasons.Msg(d.Code), Link: "/apps", LinkText: "See your apps"})
+			p.pages.show(w, http.StatusForbidden, d.Code, false)
 			return
 		}
-		notFound(w)
+		p.pages.notFound(w)
 		return
 	}
 	if a.refused {
-		writePage(w, http.StatusForbidden, page{Title: reasons.Msg(a.refusal), Link: "/apps", LinkText: "See your apps"})
+		p.pages.show(w, http.StatusForbidden, a.refusal, slices.Contains(authz.RolesOf(who, p.cfg.Roles), authz.RolePlatformAdmin))
 		return
 	}
 	if d.Via == "platform-admin" {
@@ -297,7 +299,7 @@ func (p *proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	stripped := backend.StripPrefix && backend.Prefix != ""
 	if isRoot(r) && !stripped {
-		notFound(w)
+		p.pages.notFound(w)
 		return
 	}
 
@@ -558,7 +560,7 @@ func (p *proxy) redirectToSignIn(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if p.cfg.URLs.UIHost == "" {
-		notFound(w)
+		p.pages.notFound(w)
 		return
 	}
 	t, _ := p.cfg.Exposure.Match(r)
@@ -778,46 +780,16 @@ func setsFrameAncestors(h http.Header) bool {
 	return false
 }
 
-// page is a small branded HTML answer for browser requests under /u/.
-type page struct {
-	Title, What, Todo, Link, LinkText string
-}
-
-var pageTmpl = template.Must(template.New("page").Parse(`<!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>{{.Title}}</title>
-<link rel="icon" type="image/svg+xml" href="/favicon.svg">
-<link rel="icon" href="/favicon.ico" sizes="32x32">
-<link rel="icon" href="/favicon.png" type="image/png" sizes="180x180">
-<link rel="apple-touch-icon" href="/favicon.png">
-<style>:root{--font-sans:"Fira Sans",system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
-body{font-family:var(--font-sans);max-width:32rem;margin:15vh auto;padding:0 1rem;color:#1a1a1a}
-a{color:inherit}@media(prefers-color-scheme:dark){body{background:#111;color:#eee}}</style></head>
-<body><h1>{{.Title}}</h1>
-{{with .What}}<p>{{.}}</p>{{end}}{{with .Todo}}<p>{{.}}</p>{{end}}
-<p><a href="{{.Link}}">{{.LinkText}}</a></p></body></html>`))
-
-// pageCSP lets a page show its inline style and the favicon, and nothing else.
-const pageCSP = "default-src 'none'; style-src 'unsafe-inline'; img-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'self'"
-
-func writePage(w http.ResponseWriter, status int, p page) {
-	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	w.Header().Set("Content-Security-Policy", pageCSP)
-	w.Header().Set("X-Content-Type-Options", "nosniff")
-	w.WriteHeader(status)
-	_ = pageTmpl.Execute(w, p)
-}
-
 // badGateway says the app is not answering. name is the app's name when the
 // person asking owns it: the link is then its page in the web UI. Anyone else
 // has no page for it and gets the list of their apps ("").
 func (p *proxy) badGateway(w http.ResponseWriter, name string) {
 	r, _ := reasons.Lookup(reasons.AppUnreachable)
-	pg := page{Title: r.Title, What: r.What, Todo: r.Todo, Link: p.uiLink("/apps"), LinkText: "See your apps"}
+	pg := page{Page: reasons.Page{Title: r.Title, What: r.What, Todo: r.Todo}, Link: "/apps", LinkText: "See your apps"}
 	if name != "" {
-		pg.Link, pg.LinkText = p.uiLink("/apps/"+name), "View app status"
+		pg.Link, pg.LinkText = "/apps/"+name, "View app status"
 	}
-	writePage(w, http.StatusBadGateway, pg)
+	p.pages.write(w, http.StatusBadGateway, pg)
 }
 
 // uiLink is the address of a page of the web UI. Where apps have their own

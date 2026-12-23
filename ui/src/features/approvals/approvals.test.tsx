@@ -190,6 +190,47 @@ describe('Approvals inbox', () => {
     expect(screen.getByRole('article', { name: ATTACH_Q })).toBeTruthy()
   })
 
+  it('approves routine requests together after listing them, and leaves the rest one by one', async () => {
+    const send = (id: string, text: string) =>
+      plan({
+        id,
+        source: 'mcp:pi',
+        requestedBy: { app: 'chat', appName: 'Chat', appKind: 'pi' },
+        createdAt: minutesAgo(1),
+        planned: {
+          action: 'connector-call',
+          target: 'gmail__send_message',
+          targetName: 'Gmail',
+          params: { arguments: `{"to":"bob@example.org","text":"${text}"}` },
+          summary: 'Gmail: send_message',
+          destructive: false,
+          changes: [{ field: 'text', from: '', to: `"${text}"` }],
+        },
+      })
+    const a = send('m1', 'Notes from the sync')
+    const b = send('m2', 'Your action items')
+    const calls = mockApi({
+      'GET /api/me': { body: me },
+      'GET /api/plans': [{ body: [a, b, restart, post] }, { body: [restart, post] }],
+      'POST /api/plans/m1/approve': { body: { ...a, state: 'applied' } },
+      'POST /api/plans/m2/approve': { body: { ...b, state: 'applied' } },
+    })
+    renderApp('/approvals')
+    await screen.findByRole('article', { name: 'Restart the Report builder app?' })
+    await userEvent.click(screen.getByRole('button', { name: 'Approve 2 routine requests' }))
+    const dialog = await screen.findByRole('alertdialog', { name: 'Approve 2 routine requests?' })
+    // Each request shows what it sends, as its card does.
+    expect(within(dialog).getAllByText('Send message in Gmail?')).toHaveLength(2)
+    expect(within(dialog).getByText('Notes from the sync')).toBeTruthy()
+    expect(within(dialog).getByText('Your action items')).toBeTruthy()
+    expect(calls.count('POST', '/api/plans/m1/approve')).toBe(0)
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Approve 2' }))
+    await waitFor(() => expect(calls.count('POST', '/api/plans/m2/approve')).toBe(1))
+    expect(calls.count('POST', '/api/plans/m1/approve')).toBe(1)
+    expect(calls.count('POST', '/api/plans/p3/approve')).toBe(0)
+    expect(calls.count('POST', '/api/plans/p4/approve')).toBe(0)
+  })
+
   it('asks before a delete, naming the app on both buttons', async () => {
     const calls = mockApi({
       'GET /api/me': { body: me },

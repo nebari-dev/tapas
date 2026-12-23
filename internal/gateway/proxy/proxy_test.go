@@ -150,7 +150,7 @@ func TestNotFoundPageUsesCatalogText(t *testing.T) {
 	r := httptest.NewRequest("GET", "/u/"+f.aliceSl+"/nope/", nil)
 	r.AddCookie(f.login(t, "alice-aaaaaaaa", "alice"))
 	w := f.do(r)
-	if w.Code != 404 || !strings.Contains(w.Body.String(), html.EscapeString(reasons.Msg(reasons.MsgAppNotFound))) {
+	if w.Code != 404 || !strings.Contains(w.Body.String(), html.EscapeString(reasons.PageFor(reasons.MsgAppNotFound).Title)) {
 		t.Fatalf("got %d %q", w.Code, w.Body)
 	}
 }
@@ -194,7 +194,7 @@ func TestBackendDownBrandedBadGateway(t *testing.T) {
 	w := f.do(r)
 	body := w.Body.String()
 	r0, _ := reasons.Lookup(reasons.AppUnreachable)
-	if w.Code != 502 || !strings.Contains(body, r0.Title) || !strings.Contains(body, html.EscapeString(r0.What)) || !strings.Contains(body, html.EscapeString(r0.Todo)) || !strings.Contains(body, "Fira Sans") || !strings.Contains(body, `href="/apps/nb1"`) {
+	if w.Code != 502 || !strings.Contains(body, r0.Title) || !strings.Contains(body, html.EscapeString(r0.What)) || !strings.Contains(body, html.EscapeString(r0.Todo)) || !strings.Contains(body, "'Inter Tight'") || !strings.Contains(body, `href="/apps/nb1"`) {
 		t.Fatalf("got %d %q", w.Code, body)
 	}
 	if !strings.HasPrefix(w.Header().Get("Content-Type"), "text/html") {

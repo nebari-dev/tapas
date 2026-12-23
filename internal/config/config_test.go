@@ -1427,6 +1427,22 @@ func TestMinTokenScopeRefusesConnectors(t *testing.T) {
 	}
 }
 
+// App approvals are decided in the approver's browser, so no other
+// person's app may run on the UI's origin: shares on one host are refused
+// with approvals on, and allowed with an apps host of their own.
+func TestAppApprovalsRefuseSharedAppsOnTheUIHost(t *testing.T) {
+	const on = "auth:\n  local:\n    enabled: true\nappApprovals:\n  enabled: true\n"
+	if _, err := load(t, on+"sharing:\n  allowOneHost: true\n"); err == nil || !strings.Contains(err.Error(), "appApprovals.enabled") {
+		t.Fatalf("approvals with shares on the UI host: err = %v", err)
+	}
+	if _, err := load(t, on); err != nil {
+		t.Fatalf("approvals on one host without shares: %v", err)
+	}
+	if _, err := load(t, on+"sharing:\n  allowOneHost: true\nurls:\n  uiHost: tapas.example.com\n  appsHost: apps.example.com\n"); err != nil {
+		t.Fatalf("approvals with an apps host: %v", err)
+	}
+}
+
 const personBase = oidcWithSecret
 const personTokens = "agentTokens:\n  enabled: true\n  services:\n    - {name: llm, audience: llm-gateway}\n"
 
@@ -1501,5 +1517,30 @@ func TestLoadAIIdentity(t *testing.T) {
 	}
 	if p.AI.Person.Service != "llm" || p.AI.Person.KeyManagerURL != "http://km" || len(p.AI.Person.HiddenModels) != 1 {
 		t.Fatalf("person = %+v", p.AI.Person)
+	}
+}
+
+// How the coding agents reach Tapas's own app tools on the tapas MCP
+// server (ai.agent.appTools): deferred unless the admin picks hidden or
+// direct; any other word is refused, naming the key.
+func TestAIAgentAppTools(t *testing.T) {
+	const base = "auth: {local: {enabled: true}}\n%s"
+	p, err := load(t, fmt.Sprintf(base, ""))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p.AI.Agent.AppTools != "deferred" {
+		t.Fatalf("default appTools %q", p.AI.Agent.AppTools)
+	}
+	for _, v := range []string{"hidden", "deferred", "direct"} {
+		p, err := load(t, fmt.Sprintf(base, "ai: {agent: {appTools: "+v+"}}\n"))
+		if err != nil || p.AI.Agent.AppTools != v {
+			t.Errorf("%s: %q %v", v, p.AI.Agent.AppTools, err)
+		}
+	}
+	for _, v := range []string{"codemode", "Direct", "on"} {
+		if _, err := load(t, fmt.Sprintf(base, "ai: {agent: {appTools: "+v+"}}\n")); err == nil || !strings.Contains(err.Error(), "ai.agent.appTools") {
+			t.Errorf("%s: err = %v", v, err)
+		}
 	}
 }

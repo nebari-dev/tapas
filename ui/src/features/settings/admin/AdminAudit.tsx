@@ -265,7 +265,7 @@ const RESULTS = [
 
 /** The filters kept in Add filter until someone needs them. App is for every application's events only. */
 const EXTRA: { key: 'app' | 'objectKind' | 'objectId'; label: string; placeholder?: string; hint: string }[] = [
-  { key: 'app', label: 'App', placeholder: 'tapas', hint: 'The application it happened in. Matches exactly, such as tapas.' },
+  { key: 'app', label: 'App', hint: 'The application it happened in, as the audit log names it. Matches exactly.' },
   { key: 'objectKind', label: 'Object kind', placeholder: 'app', hint: 'Matches exactly, in lowercase, such as app or job.' },
   { key: 'objectId', label: 'Object ID', hint: 'Matches exactly.' },
 ]
@@ -642,8 +642,8 @@ function failedTitle(err: unknown): string {
 
 /** Why an admin sees Tapas's own events and not every application's (GET /api/audit/events notice). */
 const FALLBACK: Record<NonNullable<AuditLogPage['notice']>, string> = {
-  not_auditor: "The audit log does not admit you as an auditor, so other applications' events are not shown. As a platform admin you still see Tapas's own.",
-  sign_in_again: "Tapas needs you to sign in again before it can read other applications' events for you. Sign out, sign in, and open Admin > Audit again.",
+  not_auditor: "The audit log does not admit you as an auditor, so other applications' events are not shown. As a platform admin you still see this platform's own.",
+  sign_in_again: "You need to sign in again before other applications' events can be read for you. Sign out, sign in, and open Admin > Audit again.",
   route_timeout: 'The audit log did not answer in time. Try again, or choose a shorter time range.',
   route_unavailable: 'The audit log cannot be read right now. Try again in a few minutes. If it keeps failing, tell the person who runs this platform.',
 }
@@ -658,11 +658,11 @@ const REFUSED: Record<Refusal, { title: string; body: string; retry?: boolean }>
   },
   sign_in_again: {
     title: 'Sign out and in again',
-    body: 'Tapas needs you to sign in again before it can check whether you may read audit events. Sign out, sign in, and open Admin > Audit again.',
+    body: 'You need to sign in again before this platform can check whether you may read audit events. Sign out, sign in, and open Admin > Audit again.',
   },
   route_unavailable: {
     title: 'The audit log cannot be reached',
-    body: 'Tapas could not ask the audit log whether you may read it. Try again in a few minutes. If it keeps failing, tell the person who runs this platform.',
+    body: 'This platform could not ask the audit log whether you may read it. Try again in a few minutes. If it keeps failing, tell the person who runs this platform.',
     retry: true,
   },
 }
@@ -712,7 +712,7 @@ export function AuditNotice(props: AuditNoticeProps) {
       if (source === 'tapas') {
         if (!notice) return null
         return (
-          <Banner tone={notice === 'not_auditor' ? 'info' : 'warn'} title="Only Tapas's own events" actions={notice === 'route_timeout' || notice === 'route_unavailable' ? tryAgain(props.onRetry) : undefined}>
+          <Banner tone={notice === 'not_auditor' ? 'info' : 'warn'} title="Only this platform's own events" actions={notice === 'route_timeout' || notice === 'route_unavailable' ? tryAgain(props.onRetry) : undefined}>
             {FALLBACK[notice]}
           </Banner>
         )
@@ -721,17 +721,17 @@ export function AuditNotice(props: AuditNoticeProps) {
         <div className="aud-notices">
           <p className="muted small">Every application's events, read from the audit log.</p>
           {(!!pending || !!setAside) && (
-            <Banner tone={setAside ? 'warn' : 'info'} title="Some of Tapas's events are not listed">
+            <Banner tone={setAside ? 'warn' : 'info'} title="Some of this platform's events are not listed">
               {!!pending && (
                 <p>
-                  {`${pending.toLocaleString()} of Tapas's events ${pending === 1 ? 'is' : 'are'} not in the audit log yet. `}
+                  {`${pending.toLocaleString()} of this platform's events ${pending === 1 ? 'is' : 'are'} not in the audit log yet. `}
                   {oldestPending && `The oldest is from ${when(oldestPending)}. `}
                   They show here once the audit log has them.
                 </p>
               )}
               {!!setAside && (
                 <p>
-                  {`The audit log did not take ${setAside.toLocaleString()} of Tapas's events. `}
+                  {`The audit log did not take ${setAside.toLocaleString()} of this platform's events. `}
                   They show here once the person who runs this platform retries them and the audit log takes them.
                 </p>
               )}

@@ -85,7 +85,7 @@ func TestProxyRefusesRequestsFromAnotherApp(t *testing.T) {
 	want := reasons.Msg(reasons.MsgOpenedFromAnotherApp)
 	frame := send("navigate", "iframe")
 	if frame.Code != http.StatusForbidden || !strings.Contains(frame.Header().Get("Content-Type"), "text/html") ||
-		!strings.Contains(frame.Body.String(), html.EscapeString(want)) {
+		!strings.Contains(frame.Body.String(), html.EscapeString(reasons.PageFor(reasons.MsgOpenedFromAnotherApp).Title)) {
 		t.Fatalf("frame: %d %q %s", frame.Code, frame.Header().Get("Content-Type"), frame.Body)
 	}
 	call := send("cors", "empty")

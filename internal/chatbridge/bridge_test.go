@@ -71,6 +71,9 @@ type fakePi struct {
 	sets    []string // the models set_model was asked for
 	starts  []string
 	answers []string // extension_ui_response lines
+	// answered gets one value for each extension_ui_response, when the
+	// fake waits on it (buffered by the test that does).
+	answered chan struct{}
 	// images are the images of each prompt that started a reply.
 	images [][]promptImage
 	// compacts are the instructions each compact had; names the names
@@ -202,6 +205,26 @@ func (f *fakePi) serve(id string, in *io.PipeReader, out *io.PipeWriter, p *fake
 				respond(cmd.ID, "prompt", true, map[string]string{"disposition": "handled"}, "")
 				continue
 			}
+			if server, ok := strings.CutPrefix(cmd.Message, "/mcp login "); ok && f.commands {
+				// As pi 1.4.0's built-in /mcp does outside its terminal
+				// (dist/extensions/mcp/index.js, loginCommand): a server with
+				// no sign-in says so; one with OAuth shows its page, asks for
+				// the redirected address and waits for the answer.
+				id := cmd.ID
+				if server == "plain" {
+					write([]byte(`{"type":"extension_ui_request","id":"n1","method":"notify","message":"MCP server \"plain\" publishes no authorization server.","notifyType":"error"}`))
+					respond(id, "prompt", true, map[string]string{"disposition": "handled"}, "")
+					continue
+				}
+				write([]byte(`{"type":"extension_ui_request","id":"n2","method":"notify","message":"Sign in to MCP server \"` + server + `\" in your browser:\nhttps://auth.example.com/authorize","notifyType":"info"}`))
+				write([]byte(`{"type":"extension_ui_request","id":"d1","method":"input","title":"Waiting for sign-in"}`))
+				go func() {
+					<-f.answered
+					write([]byte(`{"type":"extension_ui_request","id":"n3","method":"notify","message":"Sign-in cancelled.","notifyType":"info"}`))
+					respond(id, "prompt", true, map[string]string{"disposition": "handled"}, "")
+				}()
+				continue
+			}
 			if cmd.Message == "/hello" && f.commands {
 				f.mu.Lock()
 				f.hellos++
@@ -297,6 +320,10 @@ func (f *fakePi) serve(id string, in *io.PipeReader, out *io.PipeWriter, p *fake
 			f.mu.Lock()
 			f.answers = append(f.answers, sc.Text())
 			f.mu.Unlock()
+			select {
+			case f.answered <- struct{}{}:
+			default:
+			}
 		default:
 			respond(cmd.ID, cmd.Type, false, nil, "Unknown command: "+cmd.Type)
 		}

@@ -23,6 +23,7 @@ import (
 	"github.com/nebari-dev/javo/internal/ai/agentproxy"
 	"github.com/nebari-dev/javo/internal/ai/aisettings"
 	"github.com/nebari-dev/javo/internal/ai/packapi"
+	"github.com/nebari-dev/javo/internal/approvals"
 	"github.com/nebari-dev/javo/internal/audit/lokiread"
 	"github.com/nebari-dev/javo/internal/auth/session"
 	"github.com/nebari-dev/javo/internal/auth/token"
@@ -45,6 +46,7 @@ import (
 	"github.com/nebari-dev/javo/internal/files"
 	"github.com/nebari-dev/javo/internal/gateway/admin"
 	"github.com/nebari-dev/javo/internal/gateway/agenttoken"
+	approvalsapi "github.com/nebari-dev/javo/internal/gateway/approvals"
 	"github.com/nebari-dev/javo/internal/gateway/apps"
 	"github.com/nebari-dev/javo/internal/gateway/audit"
 	"github.com/nebari-dev/javo/internal/gateway/authn"
@@ -249,6 +251,9 @@ type Config struct {
 	// Plans keeps proposed changes until they are approved; nil keeps them
 	// in Store with the default lifetime.
 	Plans *plans.Service
+	// Approvals keeps the approval requests apps ask people to decide
+	// (config appApprovals.enabled); nil serves none of its routes.
+	Approvals *approvals.Service
 	// AI runs the model features; nil when AI is off (no provider exists).
 	AI *ai.Service
 	// AIFeatures turns single AI features off while AI is on.
@@ -539,6 +544,9 @@ func NewServer(cfg Config) *Server {
 		}).Register(api)
 	}
 	jobsAPI.Register(api)
+	if cfg.Approvals != nil {
+		(&approvalsapi.API{Service: cfg.Approvals, Apps: cfg.Store.Apps()}).Register(api)
+	}
 	wf := &workflows.API{DB: cfg.Store, Roles: cfg.Roles, Homes: cfg.Homes, Jobs: jobsAPI, Options: cfg.Workflows}
 	if cfg.Connectors != nil {
 		wf.Connectors = cfg.Connectors
@@ -563,7 +571,7 @@ func NewServer(cfg Config) *Server {
 		mux.Handle("GET "+proxy.TicketRoute, &proxy.Tickets{
 			Apps: &proxy.AppLookup{DB: cfg.Store}, Sessions: cfg.Sessions,
 			Exposure: cfg.Exposure, URLs: cfg.URLs, Roles: cfg.Roles, Now: now, Revalidator: cfg.Revalidator,
-			Secure: cfg.URLs.SecureCookies(cfg.SecureCookies), Limiter: ratelimit.NewBuckets(),
+			Secure: cfg.URLs.SecureCookies(cfg.SecureCookies), Limiter: ratelimit.NewBuckets(), Branding: cfg.Branding,
 		})
 	}
 	if p := cfg.AgentModel; p != nil {
@@ -591,7 +599,7 @@ func NewServer(cfg Config) *Server {
 	// each app's clone token, not a person's sign-in.
 	mux.Handle(apps.RepoClonePath, noSniff(apps.RepoClone(cfg.Store)))
 	// People reach the code of apps they may edit with Git, as themselves.
-	mux.Handle(apps.CodePath, noSniff(apps.CodeSignIn(a.RequireUser(ws.Code()))))
+	mux.Handle(apps.CodePath, noSniff(apps.CodeSignIn(cfg.Branding.ShortName(), a.RequireUser(ws.Code()))))
 	docs := apiDocs(cfg.API.Docs.Enabled, cfg.UIDir)
 	mux.Handle("GET "+apiDocsRoute, docs)
 	mux.Handle("GET /api/docs", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

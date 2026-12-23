@@ -109,7 +109,7 @@ func TestTheTerminalPageIsTheOneGivenOrSaysItIsMissing(t *testing.T) {
 	}
 	ui := builtUI(t)
 	without, _ := packed(t, sources{ui: ui, platform: "linux-64"})
-	if page := read(without["files/agents/terminal.html"]); !strings.Contains(page, "built without the terminal page") || !strings.Contains(page, "TERMINAL_PAGE") {
+	if page := read(without["files/agents/terminal.html"]); !strings.Contains(page, "has no terminal page") || !strings.Contains(page, "TERMINAL_PAGE") {
 		t.Errorf("the page of a build without one: %q", page)
 	}
 	page := filepath.Join(t.TempDir(), "terminal.html")

@@ -2,7 +2,7 @@
 // looked at without a cluster (pnpm mock). Not part of the production build,
 // which starts from ui/index.html.
 import catalogJSON from '../../internal/connectors/catalog/catalog.json?raw'
-import type { CatalogEntry } from '../src/api'
+import type { ApprovalRequest, CatalogEntry } from '../src/api'
 import { FakeXHR } from '../src/test/xhr'
 import {
   allReady,
@@ -1135,6 +1135,15 @@ const pendingPlans = [
         { field: 'labels', from: '', to: '["enhancement","ui"]' },
       ] },
   }),
+  // Pi asks to post a Slack message; with the GitHub issue above it makes two routine requests to approve together.
+  plan({
+    id: 'a5', source: 'mcp:pi', requestedBy: { app: 'pi-chat', appName: 'Chat', appKind: 'chat' }, createdAt: minutesAgo(3),
+    planned: { action: 'connector-call', target: 'slack__post_message', targetName: 'Slack', params: { arguments: '{}' }, destructive: false,
+      summary: 'Slack: post_message', changes: [
+        { field: 'channel', from: '', to: '"#parser"' },
+        { field: 'text', from: '', to: '"The parser PR is open for review."' },
+      ] },
+  }),
   // Pi asks to create a job with the connector calls it may make. ?jobplans=off: the install has such plans off, so approving it is refused.
   { ...jobConnectorsPlan, createdAt: minutesAgo(1) },
 ]
@@ -1154,6 +1163,31 @@ const earlierDecided = [
     id: 'd2', source: 'editor', requestedBy: { person: 'bob', personName: 'Bob Ruiz' }, createdAt: minutesAgo(4500), state: 'rejected', decidedAt: minutesAgo(4440),
     planned: { action: 'delete', target: 'old-report', targetName: 'Old report', summary: 'Delete Old report', destructive: true, changes: [] },
   }),
+]
+
+// Two requests from the app Purchases wait for Alice: Carol's laptop, which
+// Bob approved and the finance group decides now, and Bob's trip, which
+// Alice decides alone. ?requests=off answers 404, as with the server's switch off.
+const daysAhead = (d: number) => new Date(Date.now() + d * 86_400_000).toISOString()
+const purchases = { name: 'purchases', displayName: 'Purchases', owner: 'u-9', ownerName: 'Dave' }
+const appRequests: ApprovalRequest[] = [
+  {
+    id: 'r-laptop', state: 'pending', step: 1, title: 'Laptop for Carol, £1,200', app: purchases,
+    details: "A 14 inch laptop with 32 GB of memory.\nCarol's current one is five years old and no longer gets updates.\n\nSupplier: Example Computers Ltd.",
+    requestedBy: { id: 'u-3', displayName: 'Carol' },
+    steps: [
+      { approvers: [{ person: 'u-2', displayName: 'Bob' }], decision: { decision: 'approve', by: 'u-2', byName: 'Bob', comment: 'Fine by me.', at: minutesAgo(40) } },
+      { approvers: [{ group: 'finance' }] },
+    ],
+    createdAt: minutesAgo(90), expiresAt: daysAhead(6),
+  },
+  {
+    id: 'r-trip', state: 'pending', step: 0, title: 'Conference trip for Bob, £800', app: purchases,
+    details: 'Two nights and the train, for a talk Bob gives.',
+    requestedBy: { id: 'u-2', displayName: 'Bob' },
+    steps: [{ approvers: [{ person: 'u-1', displayName: 'Alice' }] }],
+    createdAt: minutesAgo(20), expiresAt: daysAhead(2),
+  },
 ]
 
 // The change pi asked for in the saved conversation: a Notion page, held for the person to approve in the chat.
@@ -1186,7 +1220,7 @@ function auditPage(): [number, unknown] {
   const problem = (status: number, detail: string) => [status, { status, title: 'x', detail }] as [number, unknown]
   switch (auditView) {
     case '403':
-      return problem(403, 'Tapas needs you to sign in again before it can read the audit log for you. Sign out, sign in, and open Admin > Audit again.')
+      return problem(403, 'You need to sign in again before the audit log can be read for you. Sign out, sign in, and open Admin > Audit again.')
     case '504':
       return problem(504, 'The audit log did not answer in time. Try again, or choose a shorter time range.')
     case '502':
@@ -1544,6 +1578,21 @@ window.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
     if (req.method === 'POST' && dev[2]) return reply(204, null)
     return reply(200, { userCode: 'WDJB-MJHT', createdAt: new Date().toISOString(), expiresAt: new Date(Date.now() + 600_000).toISOString(), tokenHours: 8, state: 'pending', askedFrom: '203.0.113.7', clientName: 'coding agent on Linux', fromAnotherAddress: true })
   }
+  if (url.pathname.startsWith('/api/approval-requests') && aiParams.get('requests') === 'off') return reply(404, { title: 'Not Found' })
+  if (key === 'GET /api/approval-requests') return reply(200, appRequests.filter((r) => r.state === 'pending'))
+  const appRequest = url.pathname.match(/^\/api\/approval-requests\/([^/]+)(\/decide)?$/)
+  const asked = appRequest && appRequests.find((r) => r.id === appRequest[1])
+  if (appRequest && !asked) return reply(404, { title: 'No such request.' })
+  if (asked && req.method === 'GET' && !appRequest[2]) return reply(200, asked)
+  if (asked && req.method === 'POST' && appRequest[2]) {
+    const b = (await req.clone().json()) as { decision: 'approve' | 'decline'; comment?: string }
+    const steps = asked.steps ?? []
+    steps[asked.step] = { ...steps[asked.step], decision: { decision: b.decision, by: 'u-1', byName: 'Alice', comment: b.comment || undefined, at: new Date().toISOString() } }
+    if (b.decision === 'decline') asked.state = 'declined'
+    else if (asked.step === steps.length - 1) asked.state = 'approved'
+    else asked.step++
+    return reply(200, structuredClone(asked))
+  }
   if (key === 'POST /api/plans') return reply(201, plan())
   // Three changes wait for approval (?approvals=none: nothing waits); a decided one leaves the list.
   // ?state=decided: what was decided here, then a few decided days ago, the newest decision first.
@@ -1759,7 +1808,7 @@ window.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
     const name = decodeURIComponent(url.pathname.slice('/api/frames/'.length))
     const state = frames === 'off' ? 'off' : frames === 'signin' ? 'not_connected' : 'ok'
     const message =
-      state === 'off' ? 'Frames is not set up on this platform.' : state === 'not_connected' ? "Sign out of Tapas and sign in again to read your organization's Frames." : undefined
+      state === 'off' ? 'Frames is not set up on this platform.' : state === 'not_connected' ? "Sign out and sign in again to read your organization's Frames." : undefined
     if (key === 'GET /api/frames') {
       // ?parents=true reads what each inherits from, as the gateway does with one get_frame per Frame.
       const withParents = url.searchParams.get('parents') === 'true'

@@ -934,7 +934,7 @@ form[aria-label="Chat models"]{display:grid;gap:16px}
 .msg-note{display:flex;align-items:center;gap:6px;align-self:flex-end;margin:0;font-size:var(--fs-xs);color:var(--text-3)}
 .msg-note.model-note{align-self:flex-start}
 /* What a slash command with no reply did. */
-.msg-note.command-note{align-self:flex-start;padding:4px 10px;border:1px solid var(--border);border-radius:var(--radius-sm);color:var(--text-2)}
+.msg-note.command-note{align-self:flex-start;white-space:pre-line;overflow-wrap:anywhere;padding:4px 10px;border:1px solid var(--border);border-radius:var(--radius-sm);color:var(--text-2)}
 /* A reply that ended with no answer: what happened and what to do. */
 .msg-note.no-answer-note{align-self:flex-start;padding:6px 10px;border:1px solid color-mix(in srgb,var(--warn) 30%,transparent);border-radius:var(--radius-sm);background:var(--warn-soft);color:var(--text)}
 /* The slash command menu, over the composer's text. */

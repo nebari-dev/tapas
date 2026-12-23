@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
+	"encoding/base64"
 	"encoding/hex"
 	"fmt"
 	"io"
@@ -14,6 +15,7 @@ import (
 	"net/url"
 	"os"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/danielgtaylor/huma/v2"
@@ -140,11 +142,36 @@ func imageType(data []byte) (string, bool) {
 	return "", false
 }
 
+// ShortName is the name where there is room for one word, such as a
+// vendor's consent screen or Git's sign-in prompt: the part before " | ", as
+// the UI's sidebar shows it ("PowerShift | Intelligence Hub" is "PowerShift").
+func (b *Branding) ShortName() string {
+	if s := strings.TrimSpace(strings.SplitN(b.view.Name, " | ", 2)[0]); s != "" {
+		return s
+	}
+	return b.view.Name
+}
+
 // ImageOrigins are the hosts of images given as a URL, which the UI's
 // Content-Security-Policy must allow.
 func (b *Branding) ImageOrigins() []string { return b.origins }
 
-// Name is the install's name, as the UI shows it.
+// Embedded is the view with each image the gateway serves carried in its
+// address (a data: URL), for a page that cannot load /branding/ from the
+// UI's host, such as one on an app's own host. Images given as a URL stay
+// URLs.
+func (b *Branding) Embedded() BrandingView {
+	v := b.view
+	for name, out := range map[string]*string{logoLight: &v.LogoLight, logoDark: &v.LogoDark, favicon: &v.Favicon} {
+		if img, ok := b.images[name]; ok {
+			*out = "data:" + img.ctype + ";base64," + base64.StdEncoding.EncodeToString(img.data)
+		}
+	}
+	return v
+}
+
+// Name is the product name the install shows (branding.name, else
+// config.DefaultBrandName).
 func (b *Branding) Name() string { return b.view.Name }
 
 type viewOutput struct {
