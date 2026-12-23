@@ -21,7 +21,7 @@ import { useMe } from '../../lib/queries'
 import { choiceOf, SizeSetting } from '../sizes/SizeSetting'
 import { openFileUrl } from '../../lib/files'
 import { problemText } from '../../lib/http'
-import { cronText, duration, engineKind, outcomeLabel, outcomeStatus, runPath, when, whenUtc } from './format'
+import { cronText, duration, engineKind, outcomeLabel, outcomeStatus, runPath, triggerLabel, when, whenUtc } from './format'
 import { useRunNow } from './firstRun'
 import { NextRun } from './JobsList'
 import { RunNow } from './RunNow'
@@ -57,7 +57,7 @@ function RunRow({ job, run, logOpen, onLog }: { job: JobDetailData; run: RunView
       <tr className={logOpen ? 'open' : undefined}>
         <th scope="row">
           <span className="block run-when">{when(run.startTime ?? run.scheduledTime, zone) || 'Waiting to start'}</span>
-          <span className="block muted small">{run.trigger === 'manual' ? 'Started by hand' : 'On schedule'}</span>
+          <span className="block muted small">{triggerLabel(run.trigger)}</span>
         </th>
         <td>
           <Pill status={outcomeStatus(run.outcome)} label={outcomeLabel(run.outcome)} />

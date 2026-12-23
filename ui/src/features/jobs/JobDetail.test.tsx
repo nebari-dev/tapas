@@ -125,6 +125,19 @@ describe('Job page: connector calls', () => {
   })
 })
 
+describe('Job page: runs', () => {
+  it('labels each run by what started it: an answer, a person or the schedule', async () => {
+    const runs = [
+      { id: 'run-3', trigger: 'answer', outcome: 'Succeeded' },
+      { id: 'run-2', trigger: 'manual', outcome: 'Succeeded' },
+      { id: 'run-1', trigger: 'schedule', outcome: 'Succeeded' },
+    ]
+    open({ ...grantJobDetail, lastRun: runs[0], runs })
+    const rows = within(await screen.findByRole('table')).getAllByRole('rowheader')
+    expect(rows.map((r) => r.querySelector('.muted')?.textContent)).toEqual(['After an answer', 'Started by hand', 'On schedule'])
+  })
+})
+
 describe('Job page: delete', () => {
   const detail = { ...printTimeDetail, name: 'nightly' }
 
