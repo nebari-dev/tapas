@@ -27,9 +27,31 @@ func TestOutdated(t *testing.T) {
 		{"no recorded size, none picked", Fingerprint{Size: "small", SizeUnpicked: true}, Fingerprint{}, false},
 		{"no recorded size, one picked", Fingerprint{Size: "small"}, Fingerprint{}, true},
 		{"a recorded size, none picked", Fingerprint{Size: "small", SizeUnpicked: true}, Fingerprint{Size: "medium"}, true},
+		// An agent set up from older files or settings is replaced only
+		// once it is not in use (AgentOutdated), never here.
+		{"another agent setup", change(func(w *Fingerprint) { w.Agent = "a2" }), built, false},
 	} {
 		if got := tc.want.Outdated(tc.have); got != tc.out {
 			t.Errorf("%s: Outdated = %v, want %v", tc.name, got, tc.out)
+		}
+	}
+}
+
+func TestAgentOutdated(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		want, have string
+		out        bool
+	}{
+		{"the same setup", "a1", "a1", false},
+		{"another setup", "a2", "a1", true},
+		// Built before agent setups were recorded: replaced once.
+		{"none recorded", "a1", "", true},
+		// Not an agent whose setup is tracked.
+		{"none wanted", "", "a1", false},
+	} {
+		if got := (Fingerprint{Agent: tc.want}).AgentOutdated(Fingerprint{Agent: tc.have}); got != tc.out {
+			t.Errorf("%s: AgentOutdated = %v, want %v", tc.name, got, tc.out)
 		}
 	}
 }

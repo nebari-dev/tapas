@@ -19,7 +19,7 @@ import (
 func spec() workload.Spec {
 	return workload.Spec{
 		Ref:         workload.Ref{Namespace: "javo-alice", Name: "notebook", ID: "app-1", Owner: "alice"},
-		Fingerprint: workload.Fingerprint{Run: "r1", Size: "small", Layout: "l1"},
+		Fingerprint: workload.Fingerprint{Run: "r1", Size: "small", Layout: "l1", Agent: "a1"},
 		User:        workload.User{UID: 1000, GID: 100, Groups: []int64{2001, 2002}},
 		Main: workload.Unit{
 			Name: workload.MainUnit, Image: "registry.example.com/javo/lab:1", Command: []string{"jupyter"}, Args: []string{"lab"}, Dir: "/home/alice",

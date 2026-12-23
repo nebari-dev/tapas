@@ -5,12 +5,15 @@ import type { AttentionEntry } from '..'
 
 const GAPS = ['gaps'] as const
 
-/** Whether Report a gap is on; read once a session, as it changes only with the platform's config. */
+/**
+ * Whether Report a gap is on. It changes with the platform's config, which an admin can change while a page
+ * stays open for days, so it is read again whenever the person comes back to the page.
+ */
 export function useGapStatus() {
   return useQuery({
     queryKey: [...GAPS, 'status'],
     queryFn: async () => (await getGapStatus({ throwOnError: true })).data,
-    staleTime: Infinity,
+    refetchOnWindowFocus: true,
   })
 }
 
