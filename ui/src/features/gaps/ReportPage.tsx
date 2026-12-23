@@ -6,6 +6,7 @@ import { Card } from '../../components/Card'
 import { problemText } from '../../lib/http'
 import { day, FIELDS, KIND_LABEL, kindOf } from './copy'
 import { useMe } from '../../lib/queries'
+import { ADMIN_REPORTS, BackLink, REPORTS_AT, TITLE_AT, useListFilters, YOUR_FEEDBACK, type Place } from './BackLink'
 import { useGapReport, useMarkGapSeen } from './queries'
 
 /** One update of a report's issue, in words. */
@@ -23,12 +24,12 @@ function updateText(u: GapUpdate): string {
 }
 
 /** What happened on the report's issue, oldest first. */
-function Updates({ updates }: { updates: GapUpdate[] }) {
+function Updates({ updates, as: Heading }: { updates: GapUpdate[]; as: 'h2' | 'h3' | 'h4' }) {
   if (updates.length === 0) return null
   return (
     <section className="section gap-updates" aria-labelledby="gap-updates-h">
       <div className="section-head">
-        <h2 id="gap-updates-h">Updates</h2>
+        <Heading id="gap-updates-h">Updates</Heading>
       </div>
       <Card className="pad">
         <ol className="gap-msgs">
@@ -47,8 +48,16 @@ function Updates({ updates }: { updates: GapUpdate[] }) {
   )
 }
 
-/** One report the person sent, as they wrote it. */
-export function ReportPage() {
+/** The list a report leads back to: everyone's, as it was left, from Admin or from another person's report; in Settings, or for their own, the person's own. */
+function ToList({ at, mine, list }: { at: Place; mine: boolean; list: string }) {
+  return at === 'admin' || (at === 'page' && !mine) ? <BackLink to={ADMIN_REPORTS + list}>All feedback</BackLink> : <BackLink to={YOUR_FEEDBACK}>{at === 'settings' ? 'All your feedback' : 'Your feedback'}</BackLink>
+}
+
+/** One report, as its reporter wrote it: a page of its own, or inside Admin or Settings, whose title is above it. */
+export function ReportPage({ at = 'page' }: { at?: Place }) {
+  const list = useListFilters()
+  const base = REPORTS_AT[at]
+  const Title = TITLE_AT[at]
   const { id = '' } = useParams()
   const report = useGapReport(id)
   const r = report.data
@@ -61,11 +70,11 @@ export function ReportPage() {
   useEffect(() => {
     if (mine && unseen) seen.mutate(id)
   }, [mine, unseen, id])
-  return (
+  const page = (
     <>
-      <p className="small">
-        <Link to="/reports">Your reports</Link>
-      </p>
+      {/* The person's own list until the report says whose it is. */}
+      <ToList at={at} mine={mine || !me || !r?.reporter} list={list} />
+      {at !== 'page' && report.isPending && <div className="muted">Loading</div>}
       {report.isError && (
         <div className="section">
           <Banner tone="err" title={problemText(report.error)} />
@@ -74,7 +83,7 @@ export function ReportPage() {
       {r && (
         <>
           <div className="section-head page-head">
-            <h1 className="flush">{r.title}</h1>
+            <Title className="flush">{r.title}</Title>
           </div>
           <p className="sub">
             {KIND_LABEL[kindOf(r.kind)]}, sent {day(r.createdAt)}
@@ -106,7 +115,7 @@ export function ReportPage() {
                 <ul className="gap-chat-links">
                   {(r.chats ?? []).map((c) => (
                     <li key={c.id}>
-                      <Link to={`/reports/${encodeURIComponent(r.id)}/chats/${encodeURIComponent(c.id)}`}>{`${c.title}, ${c.messages} ${c.messages === 1 ? 'message' : 'messages'}`}</Link>
+                      <Link to={`${base}/${encodeURIComponent(r.id)}/chats/${encodeURIComponent(c.id)}`} state={list ? { list } : undefined}>{`${c.title}, ${c.messages} ${c.messages === 1 ? 'message' : 'messages'}`}</Link>
                     </li>
                   ))}
                 </ul>
@@ -125,9 +134,16 @@ export function ReportPage() {
               )}
             </Card>
           </section>
-          <Updates updates={r.updates ?? []} />
+          <Updates updates={r.updates ?? []} as={({ page: 'h2', admin: 'h3', settings: 'h4' } as const)[at]} />
         </>
       )}
     </>
+  )
+  return at === 'page' ? (
+    page
+  ) : (
+    <section className="section gap-inside" aria-label="Gap report">
+      {page}
+    </section>
   )
 }

@@ -1,5 +1,5 @@
 import { ArrowLeft } from 'lucide-react'
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Link, useLocation } from 'react-router'
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog'
 import { EmptyState } from '../../components/EmptyState'
@@ -21,7 +21,9 @@ export function SettingsDialog({ onClose }: { onClose: () => void }) {
   const { root, close } = useDialogMotion(onClose)
   const { pathname } = useLocation()
   const { places, pending } = useSettingsPlaces()
-  const slug = pathname.replace(/\/+$/, '').split('/')[2]
+  const [, , slug, ...rest] = pathname.replace(/\/+$/, '').split('/')
+  // What is open inside the entry: a report under Your feedback.
+  const inside = rest.join('/')
   const place = slug ? SETTINGS.find((p) => p.slug === slug) : places[0]
   // An entry this platform does not have is still an address: say so, once it is known.
   const known = !!place && !pending.includes(place.slug)
@@ -30,6 +32,12 @@ export function SettingsDialog({ onClose }: { onClose: () => void }) {
   const [listing, setListing] = useState(slug === undefined)
   const title = useRef<HTMLHeadingElement>(null)
   const nav = useRef<HTMLElement>(null)
+  // The link that led there or back is gone with its page: the entry's heading takes the focus.
+  const was = useRef({ slug, inside })
+  useEffect(() => {
+    if (was.current.slug === slug && was.current.inside !== inside) title.current?.focus()
+    was.current = { slug, inside }
+  }, [slug, inside])
   const narrow = () => window.matchMedia?.(NARROW).matches === true
   return (
     <Dialog {...root} onOpenChange={(open) => !open && close()}>
@@ -82,8 +90,8 @@ export function SettingsDialog({ onClose }: { onClose: () => void }) {
                 {place.label}
               </h2>
             </div>
-            {/* Keyed by the entry, so each fades in (motion.css) and starts at its top. */}
-            <div key={place.slug} className="settings-pane-body page-panel">
+            {/* Keyed by the entry and what is open in it, so each fades in (motion.css) and starts at its top. */}
+            <div key={`${place.slug}/${inside}`} className="settings-pane-body page-panel">
               {missing && known && place.off ? <EmptyState title={place.off.title} body={place.off.body} /> : place.element}
             </div>
           </div>

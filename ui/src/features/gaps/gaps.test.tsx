@@ -8,6 +8,8 @@ afterEach(() => vi.unstubAllGlobals())
 
 const ON = { 'GET /api/me': { body: me }, 'GET /api/gaps/status': { body: { enabled: true } } }
 
+const MINE = '/settings/feedback'
+
 const bug = {
   id: 'r1',
   kind: 'bug',
@@ -59,57 +61,84 @@ describe('Report a gap', () => {
     expect(screen.getByText('Tool: bash')).toBeTruthy()
   })
 
-  it('starts a report in a new chat, from the header and from the empty list', async () => {
+  it('starts a report in a new chat from the list of their own', async () => {
     mockApi({ ...ON, 'GET /api/gaps': { body: [] } })
-    renderApp('/reports')
-    await userEvent.click(await screen.findByRole('link', { name: 'Report a gap' }))
+    renderApp(MINE)
+    expect(await screen.findByText('No feedback yet')).toBeTruthy()
+    await userEvent.click(screen.getByRole('link', { name: 'Report a gap' }))
     expect(location()).toBe('/chat?prompt=%2Freport%20')
-    go('/reports')
-    const buttons = await screen.findAllByRole('link', { name: 'Report a gap' })
-    expect(buttons.map((b) => b.getAttribute('href'))).toEqual(['/chat?prompt=%2Freport%20', '/chat?prompt=%2Freport%20'])
+    expect(screen.queryByRole('dialog', { name: 'Settings' })).toBeNull()
   })
 
-  it('shows a reviewer every report, with who sent it, and nobody else', async () => {
+  it('lists under Settings only the reports the person sent, a reviewer included, each opening in the dialog', async () => {
     const api = mockApi({
-      'GET /api/me': { body: me },
+      ...ON,
       'GET /api/gaps/status': { body: { enabled: true, reviewer: true } },
-      'GET /api/gaps': (c) =>
-        c.path.includes('all=true') ? { body: [{ ...bug, id: 'r9', title: 'Export to CSV', reporter: { username: 'bob', displayName: 'Bob' } }, bug] } : { body: [bug] },
+      'GET /api/gaps': { body: [bug, { ...bug, id: 'r2', kind: 'feature', title: 'Export to CSV' }] },
+      'GET /api/gaps/r1': { body: { ...bug, reporter: { username: me.username }, chats: [{ id: 'k1', title: 'Saving a job', messages: 1 }] } },
+      'GET /api/gaps/r1/chats/k1': { body: { id: 'k1', title: 'Saving a job', messages: [{ id: 'm1', role: 'user', parts: [{ type: 'text', text: 'Save my job' }] }] } },
+      'GET /api/gaps/unseen': { body: [{ id: 'r1', title: bug.title, updates: 2 }] },
     })
-    renderApp('/reports')
-    await userEvent.click(await screen.findByRole('tab', { name: 'All reports' }))
-    const row = (await screen.findByRole('link', { name: 'Export to CSV' })).closest('tr') as HTMLElement
-    expect(within(row).getByText('Bob')).toBeTruthy()
-    expect(api.calls.some((c) => c.path === '/api/gaps?all=true')).toBe(true)
-  })
-
-  it('offers no other tab to someone who reads only their own reports', async () => {
-    const api = mockApi({ ...ON, 'GET /api/gaps': { body: [bug] } })
-    renderApp('/reports')
-    await screen.findByRole('link', { name: bug.title })
-    expect(screen.queryByRole('tab', { name: 'All reports' })).toBeNull()
+    renderApp('/files')
+    await screen.findByRole('navigation', { name: 'Main' })
+    go(MINE)
+    const d = await screen.findByRole('dialog', { name: 'Settings' })
+    expect((await within(d).findByRole('link', { name: 'Export to CSV' })).getAttribute('href')).toBe(`${MINE}/r2`)
+    const link = within(d).getByRole('link', { name: bug.title })
+    expect(await within(link.closest('tr') as HTMLElement).findByText('2 new')).toBeTruthy()
     expect(api.calls.some((c) => c.path.includes('all=true'))).toBe(false)
+    await userEvent.click(link)
+    expect(await within(d).findByRole('heading', { level: 3, name: bug.title })).toBeTruthy()
+    expect(location()).toBe(`${MINE}/r1`)
+    expect(document.activeElement).toBe(within(d).getByRole('heading', { level: 2, name: 'Your feedback' }))
+    await userEvent.click(within(d).getByRole('link', { name: 'Saving a job, 1 message' }))
+    expect(await within(d).findByText('Save my job')).toBeTruthy()
+    expect(location()).toBe(`${MINE}/r1/chats/k1`)
+    await userEvent.click(within(d).getByRole('link', { name: 'The report' }))
+    await within(d).findByRole('heading', { level: 3, name: bug.title })
+    const back = within(within(d).getByRole('region', { name: 'Gap report' })).getByRole('link', { name: 'All your feedback' })
+    expect(back.getAttribute('href')).toBe(MINE)
+    // Closing leads to the page Settings was opened over, not to the report.
+    await userEvent.click(within(d).getByRole('button', { name: 'Close' }))
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Settings' })).toBeNull())
+    expect(location()).toBe('/files')
   })
 
-  it('lists the reports the person sent, each linking to its page', async () => {
-    mockApi({ ...ON, 'GET /api/gaps': { body: [bug, { ...bug, id: 'r2', kind: 'feature', title: 'Export to CSV' }] } })
-    renderApp('/reports')
-    const link = await screen.findByRole('link', { name: 'Export to CSV' })
-    expect(link.getAttribute('href')).toBe('/reports/r2')
-    expect(screen.getByRole('link', { name: 'Saving a job fails' }).getAttribute('href')).toBe('/reports/r1')
+  it('says so under Settings while it is off, and does not list the entry', async () => {
+    const api = mockApi({ ...ON, 'GET /api/gaps/status': { body: { enabled: false } } })
+    renderApp(MINE)
+    const d = await screen.findByRole('dialog', { name: 'Settings' })
+    expect(await within(d).findByText('Report a gap is not turned on for this platform.')).toBeTruthy()
+    expect(within(d).queryByRole('link', { name: 'Your feedback' })).toBeNull()
+    expect(api.count('GET', '/api/gaps')).toBeLessThanOrEqual(1)
   })
 
-  it('links the issue a report was filed as', async () => {
-    mockApi({
-      'GET /api/me': { body: me },
-      'GET /api/gaps/status': { body: { enabled: true, repository: 'acme/feedback' } },
-      'GET /api/gaps': { body: [{ ...bug, issue: { number: 7, url: 'https://github.com/acme/feedback/issues/7' } }] },
-      'GET /api/gaps/r1': { body: { ...bug, issue: { number: 7, url: 'https://github.com/acme/feedback/issues/7' } } },
-    })
+  // /reports was a page. Settings is drawn over the last page, which must not be the one that opens Settings.
+  it('sends /reports to Settings, which closes without opening again', async () => {
+    mockApi({ ...ON, 'GET /api/gaps': { body: [bug] } })
     renderApp('/reports')
-    expect((await screen.findByRole('link', { name: 'Issue #7' })).getAttribute('href')).toBe('https://github.com/acme/feedback/issues/7')
+    const d = await screen.findByRole('dialog', { name: 'Settings' })
+    expect(location()).toBe(MINE)
+    await userEvent.click(within(d).getByRole('button', { name: 'Close' }))
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Settings' })).toBeNull())
+    expect(location()).toBe('/')
+  })
+
+  it("sends the old address of everyone's reports to Admin", async () => {
+    mockApi({ ...ON, 'GET /api/gaps/status': { body: { enabled: true, reviewer: true } }, 'GET /api/gaps': { body: [bug] } })
+    renderApp('/reports?tab=all')
+    await waitFor(() => expect(location()).toBe('/admin/feedback'))
+  })
+
+  it('links the issue a report was filed as, and says whether it is open', async () => {
+    const issue = { number: 7, url: 'https://github.com/acme/feedback/issues/7', state: 'closed' }
+    mockApi({ ...ON, 'GET /api/gaps': { body: [{ ...bug, issue }] }, 'GET /api/gaps/r1': { body: { ...bug, issue } } })
+    renderApp(MINE)
+    const link = await screen.findByRole('link', { name: 'Issue #7' })
+    expect(link.getAttribute('href')).toBe(issue.url)
+    expect(within(link.closest('tr') as HTMLElement).getByText('Closed')).toBeTruthy()
     go('/reports/r1')
-    expect((await screen.findByRole('link', { name: 'issue #7' })).getAttribute('href')).toBe('https://github.com/acme/feedback/issues/7')
+    expect((await screen.findByRole('link', { name: 'issue #7' })).getAttribute('href')).toBe(issue.url)
   })
 
   it("lists the updates on the person's reports under Needs your attention, never in the sidebar", async () => {

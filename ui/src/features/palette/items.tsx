@@ -175,7 +175,7 @@ export function usePaletteSections(): PaletteSection[] {
     ...knowledge.map((p) => place('knowledge', 'Knowledge', p)),
     ...settings.map((p) => place('settings', 'Settings', p)),
     ...(admin ? [page('admin', 'Admin', PART_ICONS.settings, '/admin'), ...adminTabs.map((p) => place('admin', 'Admin', p))] : []),
-    // An auditor who is not an admin has the Audit page alone, as the sidebar shows it.
+    // Someone who is not an admin has only the pages they may read (Audit, Feedback), as the sidebar shows them.
     ...(!admin ? adminTabs.map((p) => ({ ...place('admin', 'Admin', p), detail: undefined })) : []),
   ]
   if (apiDocs)

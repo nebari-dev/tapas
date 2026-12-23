@@ -9,7 +9,7 @@ When your administrator has turned it on, report a bug or ask for a feature from
 
 1. Type `/report` and what went wrong, or what you need, for example `/report the sales chart stays empty when I pick a region`. To report about one reply, press **Report a gap** under it: the chat box starts the request for you.
 2. The chat writes the report from what you said and the conversation: a **bug** (what happened, what you expected, the steps) or a **feature request** (the problem, the solution you propose, more context), with this conversation attached.
-3. It shows the report on a card. Read it, then **Approve** to send it, or tell the chat what to change. Nothing is sent until you approve.
+3. It shows the report on a card. Read it, then press **Send report**, or tell the chat what to change. Nothing is sent until you do. The card then links **Your feedback**, where you can follow it.
 
 An agent outside the chat (Claude Code, Cursor, Claude on the web) does the same through the MCP tool `report_gap` with your token: you approve its report under **Activity** before it is sent.
 
@@ -17,7 +17,7 @@ What you attach is copied into the report when you approve it: the team reads th
 
 When your administrator has named a GitHub repository, what the report says (its title and text) is filed there as an issue, with a link back to your report. Your chats, name and email are not put in the issue. Once filed, the report links its issue.
 
-The team that works on reports (your administrator's reviewers, and platform admins) can open your report and the chats you attached, with your name and email, so they can ask you about it. Nobody else can. **Your reports**, at `/reports`, lists every report you sent, newest first. If you are on that team, the same page has **All reports**: every report, newest first, with who sent it; each time you open that list it is recorded in the audit log.
+The team that works on reports (your administrator's reviewers, and platform admins) can open your report and the chats you attached, with your name and email, so they can ask you about it. Nobody else can. **Settings > Your feedback**, also in the command palette, lists every report you sent, newest first, with its issue and how many updates you have not seen. Click one to read it there. If you are on that team, **Feedback** in the sidebar (for platform admins, **Admin > Feedback**) lists every report, with who sent it; each time you open that list it is recorded in the audit log.
 
 One person may send 20 reports in 24 hours.
 

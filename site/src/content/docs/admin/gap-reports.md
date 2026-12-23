@@ -74,6 +74,14 @@ If nothing is filed, the controller's log says why (`filing a gap report`, `anno
 
 To share it, link `/chat?prompt=%2Freport%20` on your platform's address: it opens a new chat with `/report` started, and can be pinned in a Slack channel.
 
+## Read the reports
+
+Platform admins read every report under **Admin > Feedback**, newest first: who sent it, its kind, when, and its GitHub issue with whether that is open or closed. Search by title or person, and filter by kind or issue; **Not filed** finds the reports that are no issue, or not yet. The filters are in the page's address, so a filtered list can be bookmarked. A report opens under the same tab, with its screenshots, chats and updates; the links in GitHub and Slack open it at `/reports/<id>`. The list holds the newest 500 reports. The tab is there only while Report a gap is on.
+
+Members of `reviewers.groups` who are not platform admins have the same page: **Feedback** in their sidebar, without the rest of Admin. Everyone's own reports are under **Settings > Your feedback**.
+
+Opening the list is audited as `gap_report.list_all`, with how many reports it held. Searching and filtering in it are not: they work on the list already open.
+
 ## What is kept, and who reads it
 
 Reports, their screenshots and copies of the chats attached to them are kept in the database. A chat is copied from the reporter's own chat app when the report is sent (it must be running), only the messages they chose, without the model's reasoning and, unless they tick the box for it, without what tools were given and returned; at most 1 MB each and three per report. Each person lists only their own reports. A report, its screenshots, its chats and its reporter's name and email are read by the reporter and, signed in in the browser, by platform admins and members of `reviewers.groups`; no API token reads someone else's report, and no app's or job's token (a trusted agent's included) reads any report. A page of an app cannot make a reviewer's browser read one either.

@@ -1,8 +1,9 @@
-import { Link, useParams } from 'react-router'
+import { useParams } from 'react-router'
 import type { ChatMessage } from '../../api'
 import { Banner } from '../../components/Banner'
 import { Card } from '../../components/Card'
 import { problemText } from '../../lib/http'
+import { BackLink, REPORTS_AT, TITLE_AT, useListFilters, type Place } from './BackLink'
 import { useGapChat } from './queries'
 
 /** One part of a message, as plain text: what was said, a tool's call and answer, a file's name. */
@@ -40,14 +41,16 @@ function Message({ m }: { m: ChatMessage }) {
 }
 
 /** A chat attached to a report, read only, as it was when the report was sent. */
-export function ReportChat() {
+export function ReportChat({ at = 'page' }: { at?: Place }) {
+  const list = useListFilters()
+  const Title = TITLE_AT[at]
   const { id = '', chat = '' } = useParams()
   const c = useGapChat(id, chat)
-  return (
+  const page = (
     <>
-      <p className="small">
-        <Link to={`/reports/${encodeURIComponent(id)}`}>The report</Link>
-      </p>
+      <BackLink to={`${REPORTS_AT[at]}/${encodeURIComponent(id)}`} list={list}>
+        The report
+      </BackLink>
       {c.isError && (
         <div className="section">
           <Banner tone="err" title={problemText(c.error)} />
@@ -56,7 +59,7 @@ export function ReportChat() {
       {c.data && (
         <>
           <div className="section-head page-head">
-            <h1 className="flush">{c.data.title}</h1>
+            <Title className="flush">{c.data.title}</Title>
           </div>
           <p className="sub">The messages the reporter attached, as they were when the report was sent.</p>
           <section className="section">
@@ -71,5 +74,12 @@ export function ReportChat() {
         </>
       )}
     </>
+  )
+  return at === 'page' ? (
+    page
+  ) : (
+    <section className="section gap-inside" aria-label="Attached chat">
+      {page}
+    </section>
   )
 }

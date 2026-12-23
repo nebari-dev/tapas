@@ -1246,6 +1246,22 @@ const gapReports: MockGapReport[] = [
     updates: [{ kind: 'closed', text: 'completed', at: hoursAgo(24 * 2), seen: true }],
   },
 ]
+// What other people sent, for the admin's list of everyone's reports.
+const othersGapReports: MockGapReport[] = [
+  {
+    id: 'r4', kind: 'bug', title: 'A scheduled workflow ran twice', createdAt: hoursAgo(5), reporter: { username: 'bob', displayName: 'Bob', email: 'bob@example.com' },
+    happened: 'The nightly export ran at 02:00 and again at 02:01.', expected: 'One run a night.',
+  },
+  {
+    id: 'r3', kind: 'feature', title: 'Export a table to CSV', createdAt: hoursAgo(24 * 4), reporter: { username: 'carol', displayName: 'Carol', email: 'carol@example.com' },
+    problem: 'I copy tables out of the chat by hand.', solution: 'A download button on a table.',
+    issue: { number: 11, url: 'https://github.com/example-org/feedback/issues/11', state: 'open' },
+  },
+]
+const everyonesGapReports = (): MockGapReport[] => {
+  const mine: MockGapReport[] = gapReports.map((r) => ({ ...r, reporter: { username: 'alice', displayName: 'Alice', email: 'alice@example.com' } }))
+  return [...mine, ...othersGapReports].sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)))
+}
 const gapUnseen = () =>
   gapReports.flatMap((r) => {
     const n = (r.updates ?? []).filter((u) => !u.seen).length
@@ -1666,6 +1682,17 @@ window.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
     return text === undefined ? reply(404, { title: 'No such file.', status: 404 }) : new Response(text, { headers: { 'Content-Type': 'text/plain; charset=utf-8' } })
   }
   if (key === 'GET /api/plans/chat1') return reply(200, chatPlan())
+  // A report the chat drafted, at /approvals/report1.
+  if (key === 'GET /api/plans/report1')
+    return reply(200, plan({ id: 'report1', source: 'mcp:pi', requestedBy: { app: 'pi-chat', appName: 'Chat', appKind: 'chat' }, createdAt: minutesAgo(1),
+      planned: { action: 'report-gap', target: 'report', params: { kind: 'bug', title: 'The sales chart is empty after an upload' }, destructive: false,
+        summary: 'Report a bug: The sales chart is empty after an upload', changes: [
+          { field: 'Title', from: '', to: 'The sales chart is empty after an upload' },
+          { field: 'What happened', from: '', to: 'I uploaded sales.csv and asked for a chart by month. The chart came out empty.' },
+          { field: 'What you expected', from: '', to: 'A line chart of revenue by month.' },
+          { field: 'Steps', from: '', to: '1. Upload sales.csv\n2. Ask the chat for a chart by month' },
+          { field: 'Attached chat', from: '', to: 'Chart sales.csv by month' },
+        ] } }))
   if (key === 'GET /api/plans/p1') return reply(200, plan({ source: 'mcp:claude-code', planned: { action: 'stop', target: 'plots', summary: 'Stop Plot explorer', destructive: false, changes: [{ field: 'state', from: 'Running', to: 'Stopped' }] } }))
   const decided = url.pathname.match(/^\/api\/plans\/([^/]+)\/(approve|reject)$/)
   if (decided && decided[1] === jobConnectorsPlan.id && decided[2] === 'approve' && params.get('jobplans') === 'off') return reply(409, { title: JOB_PLANS_OFF, status: 409 })
@@ -1701,8 +1728,11 @@ window.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
   if (key === 'POST /api/admin/ai/ask')
     return reply(200, { answer: 'One app crashed on start and one waits for a machine with room.', refs: ['failures/AppCrashed', 'failures/NoCapacity'], dropped: { refs: 0, actions: 0 } })
   // Report a gap: on unless ?gaps=off; alice sent two reports, the first filed as an issue that has news.
-  if (key === 'GET /api/gaps/status') return reply(200, params.get('gaps') === 'off' ? { enabled: false } : { enabled: true, repository: 'example-org/feedback' })
-  if (key === 'GET /api/gaps') return reply(200, gapReports)
+  // An admin (all but ?admin=0) also reads everyone's. ?gaps=empty: nobody sent one.
+  if (key === 'GET /api/gaps/status') return reply(200, params.get('gaps') === 'off' ? { enabled: false } : { enabled: true, repository: 'example-org/feedback', reviewer: params.get('admin') !== '0' || params.get('reviewer') === '1' })
+  if (key === 'GET /api/gaps' && params.get('gaps') === 'off') return reply(404, { title: 'Not Found', detail: 'Report a gap is not turned on. A platform admin turns it on with gapReports.enabled.' })
+  if (key === 'GET /api/gaps' && params.get('gaps') === 'empty') return reply(200, [])
+  if (key === 'GET /api/gaps') return reply(200, url.searchParams.get('all') === 'true' ? everyonesGapReports() : gapReports)
   if (key === 'POST /api/gaps') {
     const sent = { ...(await req.json()), id: `r${gapReports.length + 1}`, createdAt: new Date().toISOString() }
     gapReports.unshift(sent)
@@ -1712,7 +1742,7 @@ window.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
   if (key === 'PUT /api/gaps/files') return reply(201, { id: `f${Date.now()}`, name: url.searchParams.get('name') ?? 'screenshot.png', contentType: 'image/png', size: 48213 })
   const gapPath = url.pathname.match(/^\/api\/gaps\/([^/]+)(?:\/(seen|files|chats)(?:\/([^/]+))?)?$/)
   if (gapPath) {
-    const r = gapReports.find((g) => g.id === gapPath[1])
+    const r = everyonesGapReports().find((g) => g.id === gapPath[1])
     if (!r) return reply(404, { title: 'No such report.' })
     if (gapPath[2] === 'seen') {
       for (const u of r.updates ?? []) u.seen = true
@@ -1723,7 +1753,6 @@ window.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
       return reply(200, { id: gapPath[3], title: 'Chart sales.csv by month', messages: [{ id: 'm1', role: 'user', parts: [{ type: 'text', text: 'Chart sales.csv by month.' }] }, { id: 'm2', role: 'assistant', parts: [{ type: 'text', text: 'The chart came out empty: the month column did not parse.' }] }] })
     if (key.startsWith('GET ')) return reply(200, r)
   }
-  if (key === 'GET /api/me') return reply(200, admin)
   // ?admin=0 is a member who is not a platform admin, such as an auditor (with ?audit=1).
   if (key === 'GET /api/me') return reply(200, params.get('admin') === '0' ? me : admin)
   // The AI page as on a cluster whose chart points at a model gateway, with nothing saved here. ?identity=person answers further down.
