@@ -2035,7 +2035,7 @@ describe('Slash commands in the composer', () => {
     focusManager.setFocused(undefined)
     await userEvent.type(box, '{Enter}')
     await (await log()).findByText('Drafted.')
-    expect(sent).toEqual([{ text: 'Report a gap: The export fails' }])
+    expect(sent).toEqual([{ text: expect.stringMatching(/^Report a gap: The export fails\n\n.*File it only with report_gap/s) }])
   })
 
   it('keeps a command that needs more in the composer, and says what is missing', async () => {
