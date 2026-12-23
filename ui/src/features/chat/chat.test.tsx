@@ -1,4 +1,5 @@
 import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react'
+import { focusManager } from '@tanstack/react-query'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { AgentStatus, ChatStatus } from '../../api'
@@ -2013,6 +2014,28 @@ describe('Slash commands in the composer', () => {
     await userEvent.keyboard('{Enter}')
     await (await log()).findByText('Saved.')
     expect(sent).toEqual([{ text: 'remember: I use metric units' }])
+  })
+
+  it('sends /report once Report a gap is turned on, when the person comes back to the open page', async () => {
+    let on = false
+    const calls = api(running, { 'GET /api/gaps/status': () => ({ body: { enabled: on } }) })
+    const sent = answerMessages(() => 'Drafted.')
+    renderApp('/chat')
+    const box = await composer()
+    await userEvent.type(box, '/report The export fails{Enter}')
+    expect(await screen.findByText('Reporting a gap is not turned on here.')).toBeTruthy()
+    // An admin turns it on while the page is open; the person comes back to it.
+    on = true
+    const asked = calls.count('GET', '/api/gaps/status')
+    act(() => {
+      focusManager.setFocused(false)
+      focusManager.setFocused(true)
+    })
+    await waitFor(() => expect(calls.count('GET', '/api/gaps/status')).toBeGreaterThan(asked))
+    focusManager.setFocused(undefined)
+    await userEvent.type(box, '{Enter}')
+    await (await log()).findByText('Drafted.')
+    expect(sent).toEqual([{ text: 'Report a gap: The export fails' }])
   })
 
   it('keeps a command that needs more in the composer, and says what is missing', async () => {
