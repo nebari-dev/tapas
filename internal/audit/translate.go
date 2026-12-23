@@ -86,6 +86,12 @@ var actions = map[string]mapping{
 	"app.trust.on":         {},
 	"app.update":           {},
 
+	"approval.approve": {},
+	"approval.cancel":  {},
+	"approval.create":  {},
+	"approval.decline": {},
+	"approval.expire":  {},
+
 	// The switch of export (store.AuditExport.Switch), about the setting
 	// audit.export.
 	"audit.export.disabled": {},

@@ -32,7 +32,7 @@ func kindsOf(action string) []string {
 }
 
 // allKinds is every object kind Tapas writes, and one it does not.
-var allKinds = []string{"account", "app", "audit_event", "backup", "connector", "device", "file", "folder", "group", "home", "home_layout", "job", "person",
+var allKinds = []string{"account", "app", "approval", "audit_event", "backup", "connector", "device", "file", "folder", "group", "home", "home_layout", "job", "person",
 	"restore", "secret", "settings", "storage", "template", "token", "workflow", "unheard_of"}
 
 var allVias = []string{"session", "token:t-1", "system", "trusted"}
@@ -108,6 +108,7 @@ func TestTranslateEveryAction(t *testing.T) {
 		"app.admin_open", "app.create", "app.delete", "app.editors.set", "app.git_token_adopt", "app.git_token_remove", "app.git_token_set",
 		"app.preview_hook_set", "app.purge", "app.repo.update", "app.set_env", "app.stop_idle", "app.thumbnail_remove", "app.thumbnail_set",
 		"app.token_revoked", "app.trust.expire", "app.trust.off", "app.trust.on", "app.update",
+		"approval.approve", "approval.cancel", "approval.create", "approval.decline", "approval.expire",
 		"audit.export.disabled", "audit.export.enabled", "audit.set_aside.discard", "audit.set_aside.retry",
 		"connector.connect", "connector.create", "connector.delete", "connector.update", "device.approve", "device.deny",
 		"folder.create", "folder.delete", "home.adopt", "home.delete", "home.restore",

@@ -351,7 +351,7 @@ type ConnectorParts struct {
 // made at start would lose every stored client secret and token on the
 // next one, so connectors are refused with it. publicURL is the base of
 // the OAuth redirect address. The rules are watched until ctx ends.
-func Connectors(ctx context.Context, c config.ConnectorsCfg, db *store.Store, seal tink.AEAD, lasting bool, publicURL string) (ConnectorParts, error) {
+func Connectors(ctx context.Context, c config.ConnectorsCfg, db *store.Store, seal tink.AEAD, lasting bool, publicURL, brand string) (ConnectorParts, error) {
 	if !c.Enabled {
 		return ConnectorParts{}, nil
 	}
@@ -365,7 +365,7 @@ func Connectors(ctx context.Context, c config.ConnectorsCfg, db *store.Store, se
 	var p ConnectorParts
 	var oauth vault.OAuth
 	var check connreg.ClientChecker
-	p.SignIn, oauth, check = signIn(c, db, seal, clients, publicURL)
+	p.SignIn, oauth, check = signIn(c, db, seal, clients, publicURL, brand)
 	p.Vault = vault.New(vault.Config{DB: db, Seal: seal, OAuth: oauth})
 	p.Registry = connreg.New(connreg.Config{DB: db, Seal: seal, InternalHosts: c.InternalHosts, Connections: p.Vault, Check: check})
 	p.Policy = connectorPolicy(ctx, c.Policy)

@@ -8,9 +8,10 @@ import type { AttentionEntry } from '..'
 import { useShared, useWorkspaces } from '../../lib/queries'
 import { useAttention } from '../apps/Attention'
 import { askedLine, describe } from '../approvals/copy'
-import { usePendingPlans } from '../approvals/queries'
+import { usePendingPlans, useWaitingRequests } from '../approvals/queries'
+import { appName } from '../approvals/RequestCard'
 import { useJobs } from '../jobs/queries'
-import { appUpdates, approvalUpdates, newest, runUpdates, sharedUpdates, type Update } from './news'
+import { appUpdates, approvalUpdates, newest, requestUpdates, runUpdates, sharedUpdates, type Update } from './news'
 import { KIND_LABEL, UpdateBody, UpdateMarks, UpdateTitle } from './UpdateParts'
 
 /** How many updates Home shows. */
@@ -31,9 +32,21 @@ function usePlanAttention(): AttentionEntry[] {
     }))
 }
 
+/** Requests from apps waiting for the person, oldest first, as attention entries. */
+function useRequestAttention(): AttentionEntry[] {
+  return (useWaitingRequests().data ?? []).map((r) => ({
+    key: `request:${r.id}`,
+    to: `/approvals/requests/${encodeURIComponent(r.id)}`,
+    name: r.title,
+    note: `Asked through ${appName(r)}, ${r.app.ownerName || r.app.owner}'s app`,
+    failed: false,
+    action: 'Review',
+  }))
+}
+
 /** Everything that waits on the person, for the header's count. Approvals first: they wait on nobody else. */
 export function useWaiting(): AttentionEntry[] {
-  return [...usePlanAttention(), ...useAttention()]
+  return [...usePlanAttention(), ...useRequestAttention(), ...useAttention()]
 }
 
 /** A list once read, empty when it could not be: one list that fails leaves the others to show. */
@@ -46,9 +59,10 @@ function useNews(now: number, count: number): Update[] | undefined {
   const jobs = settled(useJobs(), [])
   const shared = settled(useShared(), { items: [] })
   const plans = settled(usePendingPlans(), [])
+  const requests = settled(useWaitingRequests(), [])
   const apps = settled(useWorkspaces(), [])
-  if (!jobs || !shared || !plans || !apps) return undefined
-  return newest(runUpdates(jobs, now), sharedUpdates(shared.items ?? [], now), approvalUpdates(plans), appUpdates(apps)).slice(0, count)
+  if (!jobs || !shared || !plans || !requests || !apps) return undefined
+  return newest(runUpdates(jobs, now), sharedUpdates(shared.items ?? [], now), approvalUpdates(plans), requestUpdates(requests), appUpdates(apps)).slice(0, count)
 }
 
 /** Widths of the placeholder titles, so the three do not read as one block. */

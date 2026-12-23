@@ -31,7 +31,7 @@ func TestConnectorCallsAreCheckedAgainstTheConfiguredRules(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	on := config.ConnectorsCfg{Enabled: true, Policy: config.ConnectorPolicyCfg{RulesDir: dir}}
-	p, err := Connectors(ctx, on, db, key, true, "")
+	p, err := Connectors(ctx, on, db, key, true, "", "Acme")
 	if err != nil || p.Policy == nil {
 		t.Fatalf("parts %+v, %v", p, err)
 	}
@@ -51,12 +51,12 @@ func TestJobCallsAreDecidedByTheBuiltInTemplates(t *testing.T) {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	off, err := Connectors(ctx, config.ConnectorsCfg{}, db, key, true, "")
+	off, err := Connectors(ctx, config.ConnectorsCfg{}, db, key, true, "", "Acme")
 	if err != nil || off.JobPolicy != nil {
 		t.Fatalf("connectors off: job policy %v, %v", off.JobPolicy, err)
 	}
 	on := config.ConnectorsCfg{Enabled: true, Policy: config.ConnectorPolicyCfg{RulesDir: t.TempDir()}}
-	p, err := Connectors(ctx, on, db, key, true, "")
+	p, err := Connectors(ctx, on, db, key, true, "", "Acme")
 	if err != nil || p.JobPolicy == nil {
 		t.Fatalf("parts %+v, %v", p, err)
 	}

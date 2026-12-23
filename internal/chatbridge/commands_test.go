@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"os"
 	"slices"
+	"strings"
 	"testing"
 )
 
@@ -188,6 +189,48 @@ func TestAnExtensionCommandSaysItRan(t *testing.T) {
 	get(t, srv.URL+"/v1/conversations/"+convID, &h)
 	if got := texts(h); !slices.Equal(got[len(got)-2:], []string{"user: /hello", "note: Ran /hello."}) {
 		t.Errorf("history %q", got)
+	}
+}
+
+// A command pi runs outside its terminal shows what it said, never only
+// "Ran /mcp.": the reason a sign-in failed, and, for one that waits for an
+// answer typed in pi's terminal, the address it gave and one sentence on
+// where to run it instead. What it said is kept in the conversation.
+func TestACommandShowsWhatItSaid(t *testing.T) {
+	f := &fakePi{t: t, sessions: t.TempDir(), commands: true, messages: getMessages(t, "reopen.jsonl"), answered: make(chan struct{}, 1)}
+	_, srv := newBridge(t, f, nil)
+	f.appendEntry(convID, map[string]any{"type": "message", "message": map[string]any{"role": "user", "content": "hi"}})
+
+	if got := noteOf(sendCommand(t, srv.URL, "/mcp login plain")); got != `MCP server "plain" publishes no authorization server.` {
+		t.Errorf("a sign-in that cannot work: note %q", got)
+	}
+	got := noteOf(sendCommand(t, srv.URL, "/mcp login docs"))
+	for _, want := range []string{"https://auth.example.com/authorize", "Sign-in cancelled.", "/mcp login docs waits for an answer typed in pi's own terminal, which the chat cannot give"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("a sign-in that asks a question: note %q, want it to say %q", got, want)
+		}
+	}
+	var h History
+	get(t, srv.URL+"/v1/conversations/"+convID, &h)
+	if all := strings.Join(texts(h), "\n"); !strings.Contains(all, "note: "+got) {
+		t.Errorf("history %q", all)
+	}
+}
+
+// pi's commands that only its terminal has (/login, /settings, /resume...)
+// are not sent to the model as words: the chat says in one sentence that
+// they work only in pi's terminal, and pi is not asked.
+func TestATerminalOnlyCommandSaysWhereItRuns(t *testing.T) {
+	f := &fakePi{t: t, sessions: t.TempDir(), commands: true}
+	_, srv := newBridge(t, f, nil)
+	for _, text := range []string{"/login", "/settings", "/resume", "/tree"} {
+		name := strings.TrimPrefix(text, "/")
+		if got := noteOf(sendCommand(t, srv.URL, text)); !strings.Contains(got, "/"+name+" works only in pi's own terminal") {
+			t.Errorf("%s: note %q", text, got)
+		}
+	}
+	if len(f.images) != 0 {
+		t.Errorf("pi got %d prompts", len(f.images))
 	}
 }
 

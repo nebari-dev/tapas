@@ -300,7 +300,7 @@ export function describe(plan: Plan): Request {
           questionText: ask,
           banner: `${agent} asks: ${ask.charAt(0).toLowerCase()}${ask.slice(1)}`,
           bannerText: `${agent} asks: ${ask.charAt(0).toLowerCase()}${ask.slice(1)}`,
-          say: 'Its runs make the calls below without asking again. Tapas refuses any other call.',
+          say: 'Its runs make the calls below without asking again. Any other call is refused.',
           chips: [
             { tone: 'warn', icon: User, text: 'Runs as you', detail: `${services} sees each call as made by the account you connected.` },
             { tone: 'ok', icon: ListChecks, text: 'Only the calls listed', detail: 'A call that is not listed, or that a rule denies, is refused and fails the run.' },

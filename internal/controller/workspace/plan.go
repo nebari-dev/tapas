@@ -59,6 +59,9 @@ type Inputs struct {
 	// MCP is whether the platform serves its MCP endpoint (Reconciler.MCP):
 	// an agent whose helper holds the API token then gets JAVO_MCP_URL.
 	MCP bool
+	// AppTools is ai.agent.appTools: how a coding agent reaches Tapas's own
+	// app tools on the MCP server (JAVO_AGENT_APP_TOOLS).
+	AppTools string
 	// Agent is where a coding agent gets its model.
 	Agent agentModel
 	// Maker is the coding agent app that made App or last changed what it
@@ -140,7 +143,7 @@ func Plan(in Inputs) (workload.Spec, error) {
 		// A coding agent's template has the step above instead.
 		hideSSH(&s, at.home)
 	}
-	addAgentHelper(&s, t, in.Images.Runner, in.MCP)
+	addAgentHelper(&s, t, in.Images.Runner, in.MCP, in.AppTools)
 	return s, nil
 }
 

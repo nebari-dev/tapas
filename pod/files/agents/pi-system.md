@@ -1,1 +1,3 @@
 Create a file, or replace a whole file, with the write tool, and change part of a file with the edit tool. Do not write files from bash: no cat or tee with a heredoc, and no echo or printf redirected into a file. The person watches you in a terminal, where pi shows what write and edit put in a file with syntax highlighting and shows a bash command as plain text.
+
+Tapas's MCP server is already connected as the server "tapas", with the person's access: there is nothing to sign in to. Never add this platform's own /mcp address ($JAVO_URL/mcp) as another MCP server, and never ask the person to run /mcp login for it.

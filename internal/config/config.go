@@ -74,6 +74,9 @@ type Platform struct {
 	Agents AgentsCfg `json:"agents"`
 	// Thumbnails lets owners give their apps' cards a picture; off by default.
 	Thumbnails ThumbnailsCfg `json:"thumbnails"`
+	// AppApprovals lets apps ask people for business approvals; off by
+	// default.
+	AppApprovals AppApprovalsCfg `json:"appApprovals"`
 	// Nebi lets apps and jobs run in a person's Nebi environment; off by default.
 	Nebi NebiCfg `json:"nebi"`
 	// Memory turns on mem0-backed memory for the gateway's callers; off by
@@ -458,6 +461,13 @@ type ThumbnailsCfg struct {
 	Enabled bool `json:"enabled"`
 }
 
+// AppApprovalsCfg turns on the approvals API apps call to ask people for
+// a decision (internal/approvals). While Enabled is false its routes are
+// not served and nothing is expired or sent.
+type AppApprovalsCfg struct {
+	Enabled bool `json:"enabled"`
+}
+
 // NebiCfg is the optional Nebi environments integration. While Enabled is
 // false nothing talks to Nebi and no form offers environments. The gateway
 // asks Nebi as the signed-in person, with their OIDC ID token, so it needs
@@ -567,6 +577,12 @@ type AIAgentCfg struct {
 	Apps bool `json:"apps,omitempty"`
 	// MaxRequestBytes caps one request body; default 8 MiB.
 	MaxRequestBytes int64 `json:"maxRequestBytes,omitempty"`
+	// AppTools is how the coding agents reach Tapas's own app and job read
+	// tools on the tapas MCP server (pod/files/agents/pi-setup.mjs, pi's
+	// toolExposure): hidden, deferred (default: found through pi's
+	// tool_search, declared once loaded) or direct (declared on every
+	// request).
+	AppTools string `json:"appTools,omitempty"`
 	// Limits are token limits the admin sets per model id. pi sizes its
 	// answers and compacts by them; each one set is used in place of what
 	// the provider's model list says.
@@ -1447,6 +1463,9 @@ func (p *Platform) applyDefaults() {
 	if p.AI.Agent.MaxRequestBytes == 0 {
 		p.AI.Agent.MaxRequestBytes = 8 << 20
 	}
+	if p.AI.Agent.AppTools == "" {
+		p.AI.Agent.AppTools = "deferred"
+	}
 	if p.IdleStop.MinMinutes == 0 {
 		p.IdleStop.MinMinutes = 10
 	}
@@ -1542,6 +1561,11 @@ func (p Platform) Validate() error {
 	}
 	if p.AI.Enabled && (p.AI.Provider == "" || p.AI.Model == "") {
 		bad("ai", "enabled needs ai.provider and ai.model")
+	}
+	switch p.AI.Agent.AppTools {
+	case "", "hidden", "deferred", "direct":
+	default:
+		bad("ai.agent.appTools", "must be hidden, deferred or direct, got %q", p.AI.Agent.AppTools)
 	}
 	for _, id := range slices.Sorted(maps.Keys(p.AI.Agent.Limits)) {
 		l, key := p.AI.Agent.Limits[id], fmt.Sprintf("ai.agent.limits[%s]", id)
@@ -1705,6 +1729,11 @@ func (p Platform) Validate() error {
 	}
 	if p.URLs.AppsOnOtherHost() && p.URLs.UIHost == "" {
 		bad("urls.uiHost", "required when apps are served on another host: it is where people get a ticket to open an app")
+	}
+	if p.AppApprovals.Enabled && p.Sharing.AllowOneHost && !p.URLs.AppsOnOtherHost() {
+		// A shared app's script on the UI's origin could decide a request
+		// in the approver's browser, with their session.
+		bad("appApprovals.enabled", "needs apps on a host of their own (urls.appsHost or urls.mode subdomain) while sharing.allowOneHost is on: an app on the UI's host could decide for the person opening it")
 	}
 	switch p.Namespaces.Mode {
 	case "shared", "per-user":

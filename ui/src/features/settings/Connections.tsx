@@ -10,6 +10,7 @@ import { ConnectorLogo } from '../../components/KindLogo'
 import { ApiError, problemText } from '../../lib/http'
 import { useCheckConnection, useConnectAccount, useDisconnectAccount, useMyConnectors } from '../../lib/queries'
 import { SettingsPage } from './SettingsPage'
+import { brand, shortName } from '../../lib/brand'
 
 /** "2 Nov 2026". */
 function day(iso: string): string {
@@ -113,7 +114,7 @@ function ConnectionRow({ c, onError }: { c: MyConnector; onError: (msg: string) 
       {asking && (
         <InlineConfirm
           title={`Disconnect ${c.name}?`}
-          body={`Your agents stop using ${c.name} as you at once. Tapas asks ${c.name} to forget the sign-in and deletes it here. You can connect again any time.`}
+          body={`Your agents stop using ${c.name} as you at once. ${shortName(brand().name)} asks ${c.name} to forget the sign-in and deletes it here. You can connect again any time.`}
           confirm="Disconnect"
           icon={Unlink}
           danger
@@ -141,7 +142,7 @@ export function Connections() {
   return (
     <SettingsPage
       label="Connected accounts"
-      intro="Connect your accounts at other services so your agents can use them as you, through Tapas. Agents never see your password or token, and anything that changes something waits for you to approve it."
+      intro={`Connect your accounts at other services so your agents can use them as you, through ${shortName(brand().name)}. Agents never see your password or token, and anything that changes something waits for you to approve it.`}
     >
       {error && <Banner tone="err" title={error} />}
       {isOff(q.error) ? (

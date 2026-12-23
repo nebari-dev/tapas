@@ -10,6 +10,7 @@ import { Confirm } from '../../components/Confirm'
 import { PartIcon } from '../../components/Section'
 import { Switch } from '../../components/Switch'
 import { PeoplePicker, type Picked } from '../sharing/PeoplePicker'
+import { brand, shortName } from '../../lib/brand'
 
 /** An app whose files are still in its owner's home: keeping them in Tapas comes first. */
 function MakeEditable({ ws }: { ws: Pick<Workspace, 'name' | 'displayName'> }) {
@@ -18,14 +19,14 @@ function MakeEditable({ ws }: { ws: Pick<Workspace, 'name' | 'displayName'> }) {
   return (
     <>
       <Button icon={FolderInput} onClick={() => setAsking(true)} disabled={make.isPending}>
-        Keep the files in Tapas
+        Keep the files in {shortName(brand().name)}
       </Button>
       {make.isError && <Banner tone="err" title={problemText(make.error)} />}
       {asking && (
         <Confirm
-          title={`Keep the files of ${ws.displayName} in Tapas?`}
-          body="Tapas copies the folder that holds the app's file from your home folder and keeps it as the app's first version. The app restarts and from then on runs from what Tapas keeps; the folder in your home is no longer read."
-          confirm="Keep them in Tapas"
+          title={`Keep the files of ${ws.displayName} in ${shortName(brand().name)}?`}
+          body={`${shortName(brand().name)} copies the folder that holds the app's file from your home folder and keeps it as the app's first version. The app restarts and from then on runs from what ${shortName(brand().name)} keeps; the folder in your home is no longer read.`}
+          confirm={`Keep them in ${shortName(brand().name)}`}
           icon={Upload}
           busy={make.isPending}
           onConfirm={() => {

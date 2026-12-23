@@ -42,7 +42,7 @@ func credentialPod(t *testing.T, name, mode string) *corev1.Pod {
 	}
 	addAppSecrets(&s, set)
 	addAgent(&s, app, tpl, m, true)
-	addAgentHelper(&s, tpl, testImages.Runner, true)
+	addAgentHelper(&s, tpl, testImages.Runner, true, "")
 	return podOf(s)
 }
 
@@ -155,7 +155,7 @@ func TestNoHelperWithoutCredentialsOrOutsideAgents(t *testing.T) {
 	herdr := shippedTemplate(t, "herdr")
 	s := agentSpec(t, "herdr")
 	addAPIToken(&s, herdr, Inputs{APIAccess: model.APIAccessNone, APIURL: "https://javo.example.com"}, containerPlaces)
-	addAgentHelper(&s, herdr, testImages.Runner, true)
+	addAgentHelper(&s, herdr, testImages.Runner, true, "")
 	pod := podOf(s)
 	if _, h := initContainer(pod, AgentHelperContainer); h != nil {
 		t.Fatal("herdr got a helper")
@@ -163,7 +163,7 @@ func TestNoHelperWithoutCredentialsOrOutsideAgents(t *testing.T) {
 	tpl := shippedTemplate(t, "jupyterlab")
 	s = workload.Spec{Main: workload.Unit{Name: workload.MainUnit}}
 	addAPIToken(&s, tpl, Inputs{APIAccess: model.APIAccessReadWrite, APIURL: "https://javo.example.com"}, containerPlaces)
-	addAgentHelper(&s, tpl, testImages.Runner, true)
+	addAgentHelper(&s, tpl, testImages.Runner, true, "")
 	pod = podOf(s)
 	if _, h := initContainer(pod, AgentHelperContainer); h != nil || envNamed(&pod.Spec.Containers[0], envToken) == nil {
 		t.Fatalf("a JupyterLab app changed: %+v", pod.Spec)
@@ -247,4 +247,31 @@ func lineDiff(want, got string) string {
 		fmt.Fprintf(&b, "+ %s\n", l)
 	}
 	return b.String()
+}
+
+// The agent learns how to reach Tapas's own app tools
+// (ai.agent.appTools) where it gets the MCP server, and only there.
+func TestAgentGetsTheAppToolsExposureWithTheMCPServer(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		mcp  bool
+		want string
+	}{{true, "direct"}, {true, "hidden"}, {false, ""}} {
+		tpl := shippedTemplate(t, "chat")
+		s := agentSpec(t, "chat")
+		in := Inputs{APIAccess: model.APIAccessReadWrite, APIURL: "https://javo.example.com", APIInternalURL: "http://gateway.javo:8080"}
+		addAPIToken(&s, tpl, in, containerPlaces)
+		exposure := c.want
+		if !c.mcp {
+			exposure = "direct"
+		}
+		addAgentHelper(&s, tpl, testImages.Runner, c.mcp, exposure)
+		e := envNamed(&podOf(s).Spec.Containers[0], envAppTools)
+		switch {
+		case c.want == "" && e != nil:
+			t.Errorf("mcp off: %s = %+v, want unset", envAppTools, e)
+		case c.want != "" && (e == nil || e.Value != c.want):
+			t.Errorf("mcp on: %s = %+v, want %q", envAppTools, e, c.want)
+		}
+	}
 }

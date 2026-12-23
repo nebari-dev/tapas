@@ -246,6 +246,32 @@ const (
 	MsgEnvNoSecret            MessageCode = "EnvNoSecret" // args: app display name, variable name
 	MsgPlansListPersonOnly    MessageCode = "PlansListPersonOnly"
 
+	// Business approval requests from apps (internal/approvals).
+	MsgApprovalNotFound      MessageCode = "ApprovalNotFound"
+	MsgApprovalDone          MessageCode = "ApprovalDone" // arg: the state in words (MsgApprovalState*)
+	MsgApprovalStateApproved MessageCode = "ApprovalStateApproved"
+	MsgApprovalStateDeclined MessageCode = "ApprovalStateDeclined"
+	MsgApprovalStateExpired  MessageCode = "ApprovalStateExpired"
+	MsgApprovalStateCancel   MessageCode = "ApprovalStateCancelled"
+	MsgApprovalNotYourTurn   MessageCode = "ApprovalNotYourTurn"
+	MsgApprovalStepDecided   MessageCode = "ApprovalStepDecided" // args: the step now waiting, how many steps
+	MsgApprovalOwnRequest    MessageCode = "ApprovalOwnRequest"
+	MsgApprovalTooMany       MessageCode = "ApprovalTooMany"
+	MsgApprovalDecidedAStep  MessageCode = "ApprovalDecidedAStep"
+	MsgApprovalAppTokenOnly  MessageCode = "ApprovalAppTokenOnly"
+	MsgApprovalNotForAgents  MessageCode = "ApprovalNotForAgents"
+	MsgApprovalSessionOnly   MessageCode = "ApprovalSessionOnly"
+	MsgApprovalPersonOnly    MessageCode = "ApprovalPersonOnly"
+	MsgApprovalTitle         MessageCode = "ApprovalTitle"   // arg: max characters
+	MsgApprovalDetails       MessageCode = "ApprovalDetails" // arg: max characters
+	MsgApprovalRef           MessageCode = "ApprovalRef"     // arg: max characters
+	MsgApprovalExpiry        MessageCode = "ApprovalExpiry"  // args: min and max seconds
+	MsgApprovalCallbackPath  MessageCode = "ApprovalCallbackPath"
+	MsgApprovalSteps         MessageCode = "ApprovalSteps" // args: max steps, max approvers per step
+	MsgApprovalApprover      MessageCode = "ApprovalApprover"
+	MsgApprovalUnknownPerson MessageCode = "ApprovalUnknownPerson" // arg: the id given
+	MsgApprovalComment       MessageCode = "ApprovalComment"       // arg: max characters
+
 	// AI features: their states, shown in place of an answer.
 	MsgAIOff            MessageCode = "AIOff"
 	MsgAISelfTestFailed MessageCode = "AISelfTestFailed"
@@ -751,10 +777,10 @@ var messages = map[MessageCode]string{
 	MsgEditorsOwnerOnly:           "Only the owner can change who can edit an app.",
 	MsgPublishNeedsOwner:          "The owner publishes changes to this app. Your request to publish waits for them.",
 	MsgEditingOff:                 "Editing apps together is not turned on for this platform.",
-	MsgEditingNeedsTapasCode:      "To share this app for editing, its files must first move into Tapas, where everyone's changes are kept as drafts and versions.",
-	MsgEditingOutsideRepo:         "This app runs from a Git repository outside Tapas, so changes to it are made there, not in Tapas. Only an app made from files in your home folder can be edited together here.",
+	MsgEditingNeedsTapasCode:      "To share this app for editing, its files must first move into the platform, where everyone's changes are kept as drafts and versions.",
+	MsgEditingOutsideRepo:         "This app runs from a Git repository outside this platform, so changes to it are made there, not here. Only an app made from files in your home folder can be edited together here.",
 	MsgEditingTemplate:            "Apps of this kind cannot be shared for editing: whoever opens them could run anything as you.",
-	MsgEditingAPIAccess:           "An app others can edit cannot use the Tapas API as you: their changes would act as you. Set API access to None first.",
+	MsgEditingAPIAccess:           "An app others can edit cannot use the platform's API as you: their changes would act as you. Set API access to None first.",
 	MsgEditingModelAccess:         "An app others can edit cannot use AI models as you: their changes would spend as you. Turn model access off first.",
 	MsgEditorIsOwner:              "You own this app; you already can edit it.",
 	MsgEditorsAddOwner:            "Only the owner lets people edit the app or lets editors publish.",
@@ -764,10 +790,10 @@ var messages = map[MessageCode]string{
 	MsgEditingNebi:                "Apps of this kind sign in to Nebi as you, which other people's changes would use, so they cannot be shared for editing.",
 	MsgEditingOwnOrigin:           "Editing together needs every app served at an address of its own (subdomains): elsewhere a change could act as whoever opens the app. Ask an admin to set one up.",
 	MsgEditedNeedsAppsHost:        "Other people can edit this app, so it opens only where every app has an address of its own: here it could act as you. Ask an admin to serve apps on subdomains.",
-	MsgEditingNeedsFolder:         "Keep the app's files in a folder of their own in your home first: that folder is what Tapas keeps.",
+	MsgEditingNeedsFolder:         "Keep the app's files in a folder of their own in your home first: that folder is what the platform keeps.",
 	MsgEditingOutsideCode:         "This app runs from code kept elsewhere, so it cannot be shared for editing here.",
-	MsgAlreadyEditable:            "Tapas already keeps this app's files.",
-	MsgEditingTooLarge:            "The app's folder is too large for Tapas to keep: at most 10 MB a file, 100 MB and 5000 files in all. Move data out of it first.",
+	MsgAlreadyEditable:            "The platform already keeps this app's files.",
+	MsgEditingTooLarge:            "The app's folder is too large for the platform to keep: at most 10 MB a file, 100 MB and 5000 files in all. Move data out of it first.",
 	MsgEditingEmpty:               "The app's folder holds no files to keep.",
 	MsgEditingNoHomeAccess:        "Your home folder cannot be read right now. Try again in a moment.",
 	MsgEditingHomeStarting:        "Your home folder is still opening, so the app's files could not be copied yet. Nothing changed. Try again in a minute.",
@@ -826,7 +852,7 @@ var messages = map[MessageCode]string{
 	MsgTokenScopeInvalid:       "Pick read, propose, read and write, or admin.",
 	MsgTokenAdminNotAllowed:    "Only an admin can make an admin token.",
 	MsgSignInBusy:              "Too many sign-ins are being checked right now. Try again in a moment.",
-	MsgFramesSignInAgain:       "Frames needs the person to sign in to Tapas again. Ask them to sign in, then retry.",
+	MsgFramesSignInAgain:       "Frames needs the person to sign in again. Ask them to sign in, then retry.",
 	MsgTokenExpiryInvalid:      "Pick an expiry of 1 day or more.",
 	MsgTokenExpiryTooLong:      "Tokens here expire within %d days. Pick a shorter expiry.",
 	MsgModeWordsPerUser:        "a private disk",
@@ -863,6 +889,31 @@ var messages = map[MessageCode]string{
 	MsgAgentOwnAppSecret:      "A coding agent cannot ask for a secret for its own app: it would see the value. Ask for it for the app it deploys.",
 	MsgEnvNoSecret:            "%s gets no secret as %s.",
 	MsgPlansListPersonOnly:    "An app's or job's own token cannot list the changes waiting for approval. Print the approve link the proposal returned.",
+
+	MsgApprovalNotFound:      "No approval request with that id.",
+	MsgApprovalDone:          "This request was already %s.",
+	MsgApprovalStateApproved: "approved",
+	MsgApprovalStateDeclined: "turned down",
+	MsgApprovalStateExpired:  "left to expire",
+	MsgApprovalStateCancel:   "withdrawn by its app",
+	MsgApprovalNotYourTurn:   "This request is not waiting for your decision now.",
+	MsgApprovalStepDecided:   "Another approver decided this step first. The request is still pending, now at step %d of %d.",
+	MsgApprovalOwnRequest:    "You asked for this, so someone else decides it.",
+	MsgApprovalTooMany:       "Too many requests from this app, or from its owner's apps, wait for decisions. Withdraw some or wait for decisions.",
+	MsgApprovalDecidedAStep:  "You decided an earlier step of this request, so someone else decides this one.",
+	MsgApprovalAppTokenOnly:  "Only an app's own token can ask people for approval or withdraw a request.",
+	MsgApprovalNotForAgents:  "A coding agent cannot ask people for approval. Propose a change instead.",
+	MsgApprovalSessionOnly:   "Requests are decided in the browser, signed in. Apps and API tokens cannot decide them.",
+	MsgApprovalPersonOnly:    "An app's or job's own token cannot list the requests waiting for people. Read the request by its id.",
+	MsgApprovalTitle:         "A title is one line of 1 to %d characters.",
+	MsgApprovalDetails:       "Details are text of at most %d characters.",
+	MsgApprovalRef:           "externalRef is one line of at most %d characters.",
+	MsgApprovalExpiry:        "expiresInSeconds is from %d to %d.",
+	MsgApprovalCallbackPath:  "callbackPath is a path on the app, such as /approvals/callback.",
+	MsgApprovalSteps:         "A request has 1 to %d steps, and each step names 1 to %d approvers.",
+	MsgApprovalApprover:      "Each approver names one person or one group.",
+	MsgApprovalUnknownPerson: "No person has the Tapas id %q.",
+	MsgApprovalComment:       "A comment is text of at most %d characters.",
 
 	MsgAIOff:               "AI features are off on this installation.",
 	MsgAISelfTestFailed:    "The model did not pass its check. A platform admin can see why.",
@@ -992,7 +1043,7 @@ var messages = map[MessageCode]string{
 	MsgChatNoApp:              "You have no chat app. Open Home to create one, then try again.",
 	MsgChatNotRunning:         "Your chat app is not running. Start it, then try again.",
 	MsgChatUnavailable:        "Your chat app did not answer. Try again in a moment.",
-	MsgChatAppOutdated:        "Your chat app started before Tapas was updated and cannot do this yet. Stop and start it in Apps, then try again.",
+	MsgChatAppOutdated:        "Your chat app started before the platform was updated and cannot do this yet. Stop and start it in Apps, then try again.",
 	MsgChatNotFound:           "There is no such conversation.",
 	MsgChatBusy:               "A reply is still streaming. Wait for it to finish, or stop it.",
 	MsgChatTooMany:            "Too many conversations are replying at once. Wait for one to finish, then try again.",
@@ -1003,7 +1054,7 @@ var messages = map[MessageCode]string{
 	MsgChatUploadTooLarge:     "This file is larger than %s, the most one file may be. Upload a smaller copy, or put it in your home folder in Files and add it from there.",
 	MsgChatUploadHomeFull:     "Your home folder has no room for this file. Delete files you no longer need in Files, then try again.",
 	MsgChatUploadNoLength:     "Send the file's size in Content-Length with the upload.",
-	MsgChatUploadFolderBad:    "chat-uploads in your home folder is not a folder Tapas can write to. Rename it in Files, then try again.",
+	MsgChatUploadFolderBad:    "chat-uploads in your home folder is not a folder the platform can write to. Rename it in Files, then try again.",
 	MsgChatFileInvalid:        "Name each file by its path in your home folder, such as data/sales.csv, on one line.",
 	MsgChatImageInvalid:       "Send at most 4 images, each one of the message's files and a PNG, JPEG, GIF or WebP image.",
 	MsgChatTextNotRead:        "The text was not read now. The chat can still open the file.",
@@ -1013,7 +1064,7 @@ var messages = map[MessageCode]string{
 	MsgAIModelsImages:         "A model that takes images must be one of the models allowed.",
 	MsgAIModelsNoList:         "The provider did not list its models. Type a model id instead.",
 	MsgChatTextAppOutdated:    "The text was not read: restart the chat app so it reads documents. The chat can still open the file.",
-	MsgChatCommandReserved:    "Commands that start with /javo- are Tapas's own and cannot be typed.",
+	MsgChatCommandReserved:    "Commands that start with /javo- are the platform's own and cannot be typed.",
 	MsgChatTitleInvalid:       "Give the conversation a title after /name, of at most %d characters.",
 	MsgChatFramesOff:          "Frames are not available in your chat.",
 	MsgChatImageTooLarge:      "This image is larger than 5 MiB, the most the model can see. Send it without showing it to the model, and the chat can still open it as a file.",
@@ -1036,7 +1087,7 @@ var messages = map[MessageCode]string{
 	MsgConnectorClientRejected:      "The vendor rejected this OAuth client id and secret (invalid_client): they do not belong together. Copy both again from the same OAuth client at the vendor.",
 	MsgConnectorToolNotFound:        "No such tool.",
 	MsgConnectorCallChanged:         "The connector was changed after this was asked, so the call was not made. Ask again.",
-	MsgConnectorForAgents:           "Connector tools are called by agents, through Tapas's MCP endpoint, not from the browser.",
+	MsgConnectorForAgents:           "Connector tools are called by agents, through the platform's MCP endpoint, not from the browser.",
 	MsgConnectorDeniedByPolicy:      "Not allowed by the platform's policy: %s.",
 	MsgConnectorNotForAppTokens:     "An app's or job's own API token cannot use connectors, unless the app is your own coding agent. Use a personal token from Settings.",
 	MsgConnectorSessionOnly:         "Only a person signed in in the browser can connect or disconnect an account. No API token can.",
@@ -1054,24 +1105,24 @@ var messages = map[MessageCode]string{
 	MsgConnectorCallFailed:          "The connector answered that the call failed.",
 	MsgConnectorSaid:                "%s It said: %s",
 	MsgConnectorSettingsChanged:     "%s no longer accepts this connection: it was made with connector settings that have changed since. Connect it again at %s.",
-	MsgConnectorUnavailable:         "%s is not answering Tapas right now, so the call was not made. Try again in a few minutes.",
+	MsgConnectorUnavailable:         "%s is not answering right now, so the call was not made. Try again in a few minutes.",
 	MsgConnectorCheckTooSoon:        "This connection was checked a moment ago. Try again in a minute.",
-	MsgConnectorEventsWithheld:      "This list is incomplete. A Google Workspace policy restricts at least one event at each of these times, so Tapas left them out: %s. Each is a short time around a restricted event. No events are shown for these times, and asking again will not show them. Tell the person the calendar is incomplete for those times.",
-	MsgConnectorEventsNotAsked:      "This list is incomplete. Tapas asked for the range in parts and did not get to these times, because the call ran out of requests or the connector stopped answering: %s. No events are shown for these times. Ask again for each of them, one call at a time and a day or less per call, before you report on them.",
-	MsgConnectorRangeNotNarrowed:    "A Google Workspace policy restricts at least one event in this range. Tapas can leave restricted events out only when the call gives startTime and no pageToken. Ask again that way to get the other events.",
+	MsgConnectorEventsWithheld:      "This list is incomplete. A Google Workspace policy restricts at least one event at each of these times, so they were left out: %s. Each is a short time around a restricted event. No events are shown for these times, and asking again will not show them. Tell the person the calendar is incomplete for those times.",
+	MsgConnectorEventsNotAsked:      "This list is incomplete. The range was asked for in parts and did not get to these times, because the call ran out of requests or the connector stopped answering: %s. No events are shown for these times. Ask again for each of them, one call at a time and a day or less per call, before you report on them.",
+	MsgConnectorRangeNotNarrowed:    "A Google Workspace policy restricts at least one event in this range. Restricted events can be left out only when the call gives startTime and no pageToken. Ask again that way to get the other events.",
 	MsgConnectorCallDeclined:        "The person declined this change, so it was not made. Do not try to make it another way.",
 	MsgConnectorCallApproved:        "The person approved this change and it was made. Its result is not available here.",
 	MsgConnectorCallWithdrawn:       "The agent stopped waiting before this change was decided, so it was not made.",
-	MsgCalendarSessionOnly:          "Your calendar is read here for your browser only. An agent reads it through Tapas's MCP endpoint.",
+	MsgCalendarSessionOnly:          "Your calendar is read here for your browser only. An agent reads it through the platform's MCP endpoint.",
 	MsgCalendarRange:                "Give from and to as RFC 3339 times, with to after from and at most 7 days after it.",
-	MsgCalendarOff:                  "Connectors are off on this platform, so Tapas cannot read your calendar.",
-	MsgCalendarNone:                 "There is no Google Calendar connector for you here, so Tapas cannot read your calendar.",
+	MsgCalendarOff:                  "Connectors are off on this platform, so your calendar cannot be read.",
+	MsgCalendarNone:                 "There is no Google Calendar connector for you here, so your calendar cannot be read.",
 	MsgCalendarNotConnected:         "Connect %s to see your meetings here.",
 	MsgCalendarDenied:               "The platform's policy does not let Home read %s.",
 	MsgCalendarFailed:               "Google Calendar could not be read just now. Try again in a few minutes.",
-	MsgFramesPageSessionOnly:        "Frames are read here for your browser only. An agent reads them through Tapas's MCP endpoint.",
+	MsgFramesPageSessionOnly:        "Frames are read here for your browser only. An agent reads them through the platform's MCP endpoint.",
 	MsgFramesPageOff:                "Frames is not set up on this platform.",
-	MsgFramesPageSignIn:             "Sign out of Tapas and sign in again to read your organization's Frames.",
+	MsgFramesPageSignIn:             "Sign out and sign in again to read your organization's Frames.",
 	MsgFramesPageDenied:             "The platform's policy does not let Knowledge read Frames.",
 	MsgFramesPageFailed:             "Frames could not be read just now. Try again in a few minutes.",
 	MsgFrameName:                    "A Frame's name is lowercase letters, digits and dashes, at most 100 characters.",
@@ -1082,8 +1133,8 @@ var messages = map[MessageCode]string{
 	MsgAuditQueryInvalid:            "The filters could not be read: one is given twice or without a value, or the address has a character that is not encoded correctly.",
 	MsgAuditRangeInvalid:            "Give from and to as RFC 3339 times, with from no later than to.",
 	MsgAuditCursorInvalid:           "This place in the list of audit events could not be read. Start again from the newest events.",
-	MsgAuditSignInAgain:             "Tapas needs you to sign in again before it can read the audit log for you. Sign out, sign in, and open Admin > Audit again.",
-	MsgAuditPlatformSessionOnly:     "An API token cannot read every application's audit events. Open Admin > Audit in the browser, or leave scope out to read Tapas's own events with an admin token.",
+	MsgAuditSignInAgain:             "You need to sign in again before the audit log can be read for you. Sign out, sign in, and open Admin > Audit again.",
+	MsgAuditPlatformSessionOnly:     "An API token cannot read every application's audit events. Open Admin > Audit in the browser, or leave scope out to read this platform's own events with an admin token.",
 	MsgAuditRouteTimeout:            "The audit log did not answer in time. Try again, or choose a shorter time range.",
 	MsgAuditRouteFailed:             "The audit log cannot be read right now. Try again in a few minutes. If it keeps failing, tell the person who runs this platform.",
 
@@ -1099,16 +1150,16 @@ var messages = map[MessageCode]string{
 	MsgJobCallNeedsApprovalNoReason:   "The call to %s was not made: the platform's policy asks a person to approve it, and nobody is there to approve a job's call.",
 	MsgJobCallConnectorChanged:        "The call to %s was not made: its connector was changed after the job's calls were approved. Approve a new plan for the job to make its calls again.",
 	MsgJobCallNotConnected:            "The call to %s was not made: the owner has not connected %s, or it needs connecting again. Connect it at %s.",
-	MsgJobCallSignInNeeded:            "The call to %s was not made: the job's owner has not signed in to Tapas for too long. Sign in, then run the job again.",
+	MsgJobCallSignInNeeded:            "The call to %s was not made: the job's owner has not signed in for too long. Sign in, then run the job again.",
 	MsgJobCallSettingsChanged:         "The call to %s was not made: the owner's connection to %s was made with connector settings that have changed since. Connect it again at %s.",
-	MsgJobCallUnavailable:             "The call to %s was not made: %s did not answer Tapas. Run the job again later.",
+	MsgJobCallUnavailable:             "The call to %s was not made: %s did not answer. Run the job again later.",
 	MsgJobCallToolUnavailable:         "The call to %s was not made: its connector no longer offers it to the job's owner, or an admin turned the tool off.",
 
 	MsgJobPlanUnsupported:                 "Jobs that call connectors need jobs to run on Kubernetes, and this platform runs them another way.",
 	MsgJobPlansOff:                        "Plans for jobs that call connectors are not turned on on this install (connectors.jobs.enabled in the platform config). Jobs whose calls were already approved keep running.",
 	MsgJobPlanTokenRefused:                "Only a person's own token, or their coding agent's, can propose a job that calls connectors. An app's or a job's own token cannot.",
 	MsgJobPlanOwnerOnly:                   "Only the job's owner can propose connector calls for it.",
-	MsgJobPlanBodyInvalid:                 "Give param job as one JSON object with exactly the fields job (the jobs form), calls (a list of connector__tool names) and rules (a list of objects with template and params), each named once. Tapas makes the examples itself, so send none.",
+	MsgJobPlanBodyInvalid:                 "Give param job as one JSON object with exactly the fields job (the jobs form), calls (a list of connector__tool names) and rules (a list of objects with template and params), each named once. The platform makes the examples itself, so send none.",
 	MsgJobPlanNoCalls:                     "List at least one connector call. A job that calls no connector is made on the jobs page or through the jobs API.",
 	MsgJobPlanTooManyCalls:                "A job may list at most %d connector calls.",
 	MsgJobPlanTooManyRules:                "A job may have at most %d job rules.",
@@ -1195,7 +1246,7 @@ var messages = map[MessageCode]string{
 	MsgAILimitUnavailable:     "Your AI spending cannot be read right now. Try again in a minute.",
 	MsgAILimitNoCaller:        "This token does not call models as you, so it has no AI spending limit to read.",
 	MsgAILimitsSessionOnly:    "AI spending limits can only be seen or changed in the browser, signed in. No API token can, not even an admin's.",
-	MsgAILimitsPersonModeOnly: "AI spending limits are kept in the LLM serving pack, and Tapas reaches them only when AI runs as each person (ai.identity person).",
+	MsgAILimitsPersonModeOnly: "AI spending limits are kept in the LLM serving pack, and the platform reaches them only when AI runs as each person (ai.identity person).",
 	MsgAILimitsOff:            "Spending limits are off in the LLM serving pack. Turn on limits.enabled in its Helm values to set them.",
 	MsgAILimitsForbidden:      "The LLM serving pack did not let you manage spending limits. Ask to be added to one of its limits admin groups.",
 	MsgAILimitsInvalid:        "The LLM serving pack refused that limit. Give an amount in US dollars, such as 10 or 10.50, or no limit.",

@@ -331,10 +331,45 @@ const MCP_URL = new URL('mcp', HELPER_URL).href
 // service, an approval, a denial). Pi's default exposure, codemode, reaches
 // them only from scripts, as one codemode call. The broker names a
 // connector's tool <connector>__<tool>; Tapas's own tools have no __ and
-// stay hidden, since the agent reaches the API through javo-api. One is
-// direct too: propose_plan (internal/mcp, ProposePlanTool), so a change the
-// agent proposes is a Tapas tool call whose plan the chat shows as a card.
+// stay hidden, but for two kinds. propose_plan (internal/mcp,
+// ProposePlanTool) is direct, so a change the agent proposes is a Tapas
+// tool call whose plan the chat shows as a card. APP_TOOLS, the read tools
+// of the person's apps and jobs, take the admin's ai.agent.appTools
+// (JAVO_AGENT_APP_TOOLS): hidden (also with no or another value), deferred
+// (pi's tool_search finds them, and the server is described in the system
+// prompt, DEFERRED_DESCRIPTION) or direct (declared on every request).
 const MCP_ENTRY = { url: MCP_URL, exposure: 'hidden', toolExposure: { '*__*': 'direct', propose_plan: 'direct' } }
+
+// APP_TOOLS are internal/mcp's read tools (the API's GET operations, in
+// snake case) of the person's apps and jobs.
+export const APP_TOOLS = ['list_workspaces', 'get_workspace', 'get_diagnosis', 'list_workspace_events', 'get_workspace_logs', 'list_shared', 'list_jobs', 'get_job']
+const APP_EXPOSURES = new Set(['hidden', 'deferred', 'direct'])
+const DEFERRED_DESCRIPTION = "Tapas, where this agent runs: the person's apps and jobs, already signed in as the person. Find a tool with tool_search: list apps, read one app, its diagnosis, events and logs, list jobs."
+
+// mcpEntry is the tapas server's entry for appTools (JAVO_AGENT_APP_TOOLS)
+// and hold.
+function mcpEntry(appTools, hold) {
+  const mode = APP_EXPOSURES.has(appTools) ? appTools : 'hidden'
+  const entry = { ...MCP_ENTRY, toolExposure: { ...MCP_ENTRY.toolExposure } }
+  if (mode !== 'hidden') for (const t of APP_TOOLS) entry.toolExposure[t] = mode
+  if (mode === 'deferred') entry.description = DEFERRED_DESCRIPTION
+  if (hold) entry.headers = HOLD_HEADERS
+  return entry
+}
+
+// ownPublic is whether a server entry points at this platform's own public
+// /mcp (publicURL is JAVO_URL): from the pod that address has no sign-in
+// that works, and the tapas server is the same server with the person's
+// access already. An agent once added one, and told the person to sign in.
+function ownPublic(entry, publicURL) {
+  if (!publicURL || !isObject(entry) || typeof entry.url !== 'string') return false
+  try {
+    const u = new URL(entry.url)
+    return u.host === new URL(publicURL).host && u.pathname.replace(/\/+$/, '') === '/mcp'
+  } catch {
+    return false
+  }
+}
 
 // HOLD_HEADERS ask Tapas to keep a write that needs approval open until the
 // person decides (internal/mcp, HoldHeader), instead of answering with the
@@ -359,8 +394,11 @@ const OLD_FRAMES_URL = new URL('frames', HELPER_URL).href
 // JSON, not an object, or whose mcpServers is not an object (an array,
 // null, a string) is replaced, its text kept in mcp.json.javo-bak, when the
 // tapas entry is set, and left alone otherwise. With hold the tapas entry
-// also carries HOLD_HEADERS.
-export function ownMcp(dir, tapas, hold) {
+// also carries HOLD_HEADERS. appTools is JAVO_AGENT_APP_TOOLS (mcpEntry).
+// Any entry for this platform's own public /mcp (publicURL, JAVO_URL) is
+// taken away (ownPublic); a person's own entry on the helper, such as one
+// pi mcp add made, is kept.
+export function ownMcp(dir, tapas, hold, appTools, publicURL) {
   const path = join(dir, 'mcp.json')
   const cur = readText(path)
   if (cur === undefined && !tapas) return
@@ -378,7 +416,7 @@ export function ownMcp(dir, tapas, hold) {
   let changed = Boolean(tapas)
   if (tapas) {
     cfg.mcpServers ??= {}
-    cfg.mcpServers[MCP_SERVER] = hold ? { ...MCP_ENTRY, headers: HOLD_HEADERS } : MCP_ENTRY
+    cfg.mcpServers[MCP_SERVER] = mcpEntry(appTools, hold)
   } else if (cfg.mcpServers?.[MCP_SERVER]?.url === MCP_URL) {
     delete cfg.mcpServers[MCP_SERVER]
     changed = true
@@ -386,6 +424,12 @@ export function ownMcp(dir, tapas, hold) {
   if (cfg.mcpServers?.frames?.url === OLD_FRAMES_URL) {
     delete cfg.mcpServers.frames
     changed = true
+  }
+  for (const [name, entry] of Object.entries(isObject(cfg.mcpServers) ? cfg.mcpServers : {})) {
+    if (name !== MCP_SERVER && ownPublic(entry, publicURL)) {
+      delete cfg.mcpServers[name]
+      changed = true
+    }
   }
   if (!changed) return
   const content = JSON.stringify(cfg, null, 2) + '\n'
@@ -419,7 +463,7 @@ export function configure(env, limits = {}) {
   // The helper serves /mcp whenever it holds the app's API token
   // (JAVO_MCP_URL), with or without a model behind it: a person who signs
   // in to pi with their own provider still reaches their connectors.
-  ownMcp(dir, Boolean(env.JAVO_MCP_URL) || (Boolean(want) && behindHelper(env.JAVO_AGENT_BASE_URL)), env.JAVO_MCP_HOLD === HOLD)
+  ownMcp(dir, Boolean(env.JAVO_MCP_URL) || (Boolean(want) && behindHelper(env.JAVO_AGENT_BASE_URL)), env.JAVO_MCP_HOLD === HOLD, env.JAVO_AGENT_APP_TOOLS, env.JAVO_URL)
   const append = ownAppendSystem(dir, managed)
   if (append !== undefined) next[APPEND_SYSTEM] = sha(append)
   if (Object.keys(next).length > 0 || existsSync(join(dir, MANAGED))) {

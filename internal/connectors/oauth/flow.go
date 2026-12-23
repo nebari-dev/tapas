@@ -74,6 +74,11 @@ type Config struct {
 	// connector's redirect address is built from it
 	// (connectors.RedirectURI).
 	PublicURL string
+	// ClientName is what a client registered here (RFC 7591 client_name)
+	// is called: the vendor shows it on its consent screen, so it is the
+	// install's brand. A client is registered once per connector and kept,
+	// so a later name only reaches clients registered after it.
+	ClientName string
 	// Now is the clock; nil is the real one.
 	Now func() time.Time
 }
@@ -172,7 +177,7 @@ func (s *Service) client(ctx context.Context, actor model.Actor, c connectors.Co
 	res, err := oauthex.RegisterClient(rctx, e.register, &oauthex.ClientRegistrationMetadata{
 		RedirectURIs: []string{s.redirectURI(c.Slug)}, TokenEndpointAuthMethod: "client_secret_basic",
 		GrantTypes: []string{"authorization_code", "refresh_token"}, ResponseTypes: []string{"code"},
-		ClientName: "Tapas", Scope: strings.Join(c.Scopes, " "),
+		ClientName: s.c.ClientName, Scope: strings.Join(c.Scopes, " "),
 	}, s.c.HTTP)
 	if err != nil {
 		var re *oauthex.ClientRegistrationError
