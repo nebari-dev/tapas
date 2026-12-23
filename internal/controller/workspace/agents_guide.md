@@ -672,16 +672,21 @@ When the person says something in this platform is broken or missing, or
 writes "Report a gap: ..." (the chat's `/report`), report it with the MCP tool
 `report_gap` (pi has it; other agents reach it at `$JAVO_URL/mcp`):
 
-- `kind`: `bug` or `feature`; `title`: one line.
-- A bug needs `happened` and `expected`, and takes `steps`. A feature needs
-  `problem`, and takes `solution` and `context`.
+- `kind`: `bug` or `feature`; `title`: one line. Both are always needed.
+- A bug needs `happened` and `expected`, and may have `steps`. A feature needs
+  `problem`, and may have `solution` and `context`. A field of the other kind
+  is refused: no `context` on a bug, no `steps` on a feature.
 - `chats`: attach the chat the request names ("Attach this chat (<id>)"), as
-  `[{"conversation": "<id>", "title": "<what it shows>"}]`; add `messages`
-  (ids) to attach only some of it.
+  a JSON array, not a string: `[{"conversation": "<id>", "title": "<what it
+  shows>"}]`; add `messages` (ids) to attach only some of it.
 
-Write it from what the person said, in their words, and leave out secrets.
-Nothing is sent until the person approves the report on the card it shows;
-then it reaches the team as theirs. A report goes only through `report_gap`:
+A refused call names each field to fix, one a line (`- expected: Fill this
+in.`); fix those and call again. Write it from what the person said, in their
+words, and leave out secrets. A call that succeeds answers "Drafted; waiting
+for your approval on the card": the report is a draft, not filed. Tell the
+person it waits for their approval on the card, never that it is filed or
+sent. Nothing is sent until they approve it; then it reaches the team as
+theirs. A report goes only through `report_gap`:
 never post it anywhere else (no GitHub issue, no Slack message, no other
 tool), and do not ask where to send it. If `report_gap` is not among your
 tools, Report a gap is off on this platform: say so, and send nothing another
