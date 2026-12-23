@@ -1294,6 +1294,14 @@ st.line_chart(df, x="month", y="revenue")
 | --- | --- |
 | app.py | 5 |
 | pixi.toml | 2 |
+
+A wider table, as a reply often has: short columns beside long ones.
+
+| Month | Region | Revenue | Notes |
+| --- | --- | --- | --- |
+| 2026-01 | north-america-east | $120,400 | First month after the price change on the annual plan, so renewals dipped before recovering |
+| 2026-02 | europe-west | $135,950 | Two large customers moved from monthly to annual billing |
+| 2026-03 | asia-pacific-southeast | $98,200 | Holiday week |
 `
 
 // Reasoning as pi writes it: several paragraphs, a list, a long path and a code block.

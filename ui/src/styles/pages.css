@@ -1022,6 +1022,10 @@ form[aria-label="Chat models"]{display:grid;gap:16px}
 /* Streamdown's code and table actions, spaced as Tapas's controls: 8px between buttons, and the code header as tall as the action bar laid over it, so the bar keeps 8px from the code. */
 .chat-log [data-streamdown=table-wrapper]>div:first-child{gap:8px}
 .chat-log [data-streamdown=code-block-header]{height:40px}
+/* Markdown tables: every column as wide as its text, so a short cell ("2026-01", "north-america-east") stays on one line,
+   and a long cell wraps at a readable 32 characters. A table wider than its column scrolls inside its own box. */
+[data-streamdown=table-wrapper] [data-streamdown=table]{width:max-content;min-width:100%}
+[data-streamdown=table-wrapper] [data-streamdown=table-cell]{max-width:32ch;overflow-wrap:break-word}
 /* The first message: the composer glides from the middle to the bottom (shell.ts withTransition). */
 ::view-transition-group(chat-composer){animation-duration:var(--duration-slow);animation-timing-function:var(--ease-emphasized)}
 ::view-transition-old(root),::view-transition-new(root){animation-duration:var(--duration-base);animation-timing-function:var(--ease-standard)}
