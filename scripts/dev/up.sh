@@ -240,6 +240,8 @@ if [ "$keycloak" = 1 ]; then
   url_args+=(
     --set config.auth.oidc.issuer="$kc_url/realms/javo"
     --set-json "config.auth.oidc.dial={\"keycloak.localhost:$JAVO_KEYCLOAK_PORT\":\"keycloak.javo-keycloak.svc.cluster.local:8080\"}"
+    # MCP clients sign in with the realm's tapas-mcp client (test/e2e/mcp_oauth_test.go).
+    --set config.mcp.oauth.enabled=true
   )
 else
   # Local sign-in only: no OIDC settings and no client secret to mount.

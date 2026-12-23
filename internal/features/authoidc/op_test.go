@@ -87,11 +87,15 @@ type op struct {
 	// offlineNoScope leaves offline_access out of the answer to a code whose
 	// authorization request asked for it.
 	offlineNoScope bool
+	// moreKeys are served in the JWKS after k1 (a rotated-in key).
+	moreKeys []jose.JSONWebKey
 	// state
-	codes     map[string]grant
-	refresh   string
-	refreshes int
-	issued    []string // every secret value handed out, to prove none is logged
+	// certsServed counts the JWKS requests answered.
+	certsServed int
+	codes       map[string]grant
+	refresh     string
+	refreshes   int
+	issued      []string // every secret value handed out, to prove none is logged
 	// access maps every JWT access token handed out to its subject.
 	access    map[string]string
 	exchanges []url.Values // the form of every token exchange request
@@ -179,9 +183,13 @@ func (o *op) discovery(w http.ResponseWriter, r *http.Request) {
 }
 
 func (o *op) certs(w http.ResponseWriter, _ *http.Request) {
-	writeJSON(w, http.StatusOK, jose.JSONWebKeySet{Keys: []jose.JSONWebKey{
+	o.mu.Lock()
+	o.certsServed++
+	keys := append([]jose.JSONWebKey{
 		{Key: &signingKey(o.t).PublicKey, KeyID: "k1", Algorithm: "RS256", Use: "sig"},
-	}})
+	}, o.moreKeys...)
+	o.mu.Unlock()
+	writeJSON(w, http.StatusOK, jose.JSONWebKeySet{Keys: keys})
 }
 
 // authorize plays the browser's trip to the authorization endpoint: it takes

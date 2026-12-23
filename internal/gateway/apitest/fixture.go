@@ -228,8 +228,9 @@ type Options struct {
 	AIConfig    *config.AICfg
 	AIConfigKey string
 	AIBuild     func(provider.Config) (provider.Provider, error)
-	// Mcp serves /mcp.
-	Mcp bool
+	// Mcp serves /mcp; MCPOAuth is mcp.oauth.
+	MCPOAuth config.MCPOAuthCfg
+	Mcp      bool
 	// Slack is the Slack events endpoint's settings (gateway.Config.Slack).
 	Slack slackbot.Config
 	// PublicURL is mcp.publicURL, the address agents reach the gateway at.
@@ -563,7 +564,7 @@ func New(t *testing.T, o Options, objs ...any) *Fixture {
 		Homes: homesOf(o), TrustedProxies: o.Trusted, Executor: apps, Runs: runs.Runs(), Sizes: o.Sizes, Machines: nodes.Source{Reader: c},
 		URLs: o.Urls, Exposure: exp, Sharing: config.SharingCfg{AllowOneHost: o.AllowOneHost}, StaleAfter: o.StaleAfter,
 		Diagnose: diagnose.NewEngine(diagnose.DefaultRules()...),
-		AI:       o.Ai, AgentModel: o.AgentModel, AISettings: live, Agent: o.Agent, MCP: config.MCPCfg{Enabled: o.Mcp, PublicURL: o.PublicURL}, AIFeatures: config.AIFeatures{Explain: true, Draft: true, Palette: true, Admin: true},
+		AI:       o.Ai, AgentModel: o.AgentModel, AISettings: live, Agent: o.Agent, MCP: config.MCPCfg{Enabled: o.Mcp, PublicURL: o.PublicURL, OAuth: o.MCPOAuth}, AIFeatures: config.AIFeatures{Explain: true, Draft: true, Palette: true, Admin: true},
 		NetworkPolicy: policy, Engines: o.Engines, ContainerImages: o.Images, Ready: o.Ready, PreviewsEnabled: o.Previews, Editing: o.Editing, Thumbnails: o.Thumbnails, PreviewsMaxPerApp: o.PreviewsMax, CodeHosts: o.CodeHosts, Backups: o.Backups,
 		Environments: o.Environments, PublicHost: o.PublicHost, PixiImage: o.PixiImage, LockAgents: o.LockAgents, AppModels: o.AppModels,
 		TrustedAgents: !o.NoTrustedAgents, DeviceLoginOff: o.NoDeviceLogin, Connectors: conns,

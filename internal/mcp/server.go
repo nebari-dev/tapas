@@ -123,6 +123,10 @@ func NewHandler(cfg Config) http.Handler {
 		Scopes:              []string{ScopeRead},
 		// Tokens without an expiry are allowed; the verifier checks revocation.
 		AllowMissingExpiration: true,
+		// An OAuth access token's exp is the issuer's clock; the verifier
+		// allows the same minute. A personal token's expiry is checked
+		// exactly by the token store, before this.
+		ClockSkew: time.Minute,
 	})(capSessions(h, server))
 	return http.NewCrossOriginProtection().Handler(authed)
 }
@@ -181,16 +185,45 @@ func capSessions(next http.Handler, server *sdk.Server) http.Handler {
 const sessionHeader = "Mcp-Session-Id"
 
 // MetadataHandler serves the protected resource metadata (RFC 9728),
-// naming the resource name, the product as the install brands it.
-func MetadataHandler(publicURL, name string) http.Handler {
+// naming the resource name, the product as the install brands it, and the
+// authorization servers a client signs the person in at: none while OAuth
+// sign-in is off, so a client knows to use a personal token.
+func MetadataHandler(publicURL, name string, authServers []string) http.Handler {
 	base := strings.TrimRight(publicURL, "/")
 	return auth.ProtectedResourceMetadataHandler(&oauthex.ProtectedResourceMetadata{
 		Resource:               base + Route,
+		AuthorizationServers:   authServers,
 		ScopesSupported:        []string{ScopeRead, ScopeWrite},
 		BearerMethodsSupported: []string{"header"},
 		ResourceName:           name,
 		ResourceDocumentation:  base + "/settings/tokens",
 	})
+}
+
+// callContextKey is where SetCallContext keeps its function in a
+// TokenInfo's Extra.
+const callContextKey = "javo.callContext"
+
+// SetCallContext records on info how each tool's API request extends its
+// context: an OAuth access token's caller, whom the API cannot find from
+// the token as it finds a personal token's. Only the bearer check calls it.
+func SetCallContext(info *auth.TokenInfo, f func(context.Context) context.Context) {
+	if info.Extra == nil {
+		info.Extra = map[string]any{}
+	}
+	info.Extra[callContextKey] = f
+}
+
+// callContext is ctx extended as the bearer check recorded for req; ctx
+// itself when it recorded nothing.
+func callContext(ctx context.Context, req *sdk.CallToolRequest) context.Context {
+	if req == nil || req.Extra == nil || req.Extra.TokenInfo == nil {
+		return ctx
+	}
+	if f, ok := req.Extra.TokenInfo.Extra[callContextKey].(func(context.Context) context.Context); ok {
+		return f(ctx)
+	}
+	return ctx
 }
 
 type tool struct {
@@ -530,7 +563,7 @@ func (cfg Config) call(ctx context.Context, req *sdk.CallToolRequest, method, ta
 	if body != nil {
 		rd = strings.NewReader(string(body))
 	}
-	ctx, cancel := context.WithCancel(ctx)
+	ctx, cancel := context.WithCancel(callContext(ctx, req))
 	defer cancel()
 	r, err := http.NewRequestWithContext(ctx, method, target, rd)
 	if err != nil {

@@ -9,7 +9,9 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"slices"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/danielgtaylor/huma/v2"
@@ -26,6 +28,7 @@ import (
 	"github.com/nebari-dev/javo/internal/connectors/client"
 	"github.com/nebari-dev/javo/internal/executor"
 	"github.com/nebari-dev/javo/internal/executor/kube"
+	"github.com/nebari-dev/javo/internal/ext/authprovider"
 	"github.com/nebari-dev/javo/internal/gateway/apps"
 	"github.com/nebari-dev/javo/internal/gateway/authn"
 	"github.com/nebari-dev/javo/internal/gateway/branding"
@@ -359,16 +362,97 @@ func mountMCP(mux *http.ServeMux, doc *huma.OpenAPI, acts []actions.Info, a *aut
 	if cb != nil {
 		b = cb
 	}
+	verify := tokenVerifier(a.LiveCaller, cfg.Roles, mcpMint(a, cfg), jobs.JobGrants(cfg.Store), cfg.Now, cb != nil)
+	var authServers []string
+	if cfg.MCP.OAuth.Enabled {
+		if av, ok := accessVerifierOf(a); ok {
+			verify = withOAuth(verify, oauthVerifier(av, cfg.MCP.OAuth.Audience, a, cfg.Roles))
+			authServers = []string{cfg.OIDCIssuer}
+		} else {
+			slog.Error("mcp.oauth is on but auth.oidc's provider checks no access tokens: /mcp takes personal tokens only")
+		}
+	}
 	mux.Handle(mcp.Route, mcp.NewHandler(mcp.Config{
-		API: mux, Doc: doc, Actions: acts, Broker: b,
-		Verify:    tokenVerifier(a.LiveCaller, cfg.Roles, mcpMint(a, cfg), jobs.JobGrants(cfg.Store), cfg.Now, cb != nil),
+		API: mux, Doc: doc, Actions: acts, Broker: b, Verify: verify,
 		PublicURL: cfg.MCP.PublicURL, Version: "v1alpha1", ReportGap: cfg.GapReports.IsEnabled(),
 	}))
 	brand := branding.Default()
 	if cfg.Branding != nil {
 		brand = cfg.Branding
 	}
-	mux.Handle("GET "+mcp.MetadataRoute, mcp.MetadataHandler(cfg.MCP.PublicURL, brand.Name()))
+	mux.Handle("GET "+mcp.MetadataRoute, mcp.MetadataHandler(cfg.MCP.PublicURL, brand.Name(), authServers))
+}
+
+// accessVerifierOf is auth.oidc's provider as the checker of its access
+// tokens; false when it is not registered.
+func accessVerifierOf(a *authn.Authenticator) (authprovider.AccessVerifier, bool) {
+	if a.Providers == nil {
+		return nil, false
+	}
+	p, ok := a.Providers.Get("oidc")
+	if !ok {
+		return nil, false
+	}
+	av, ok := p.(authprovider.AccessVerifier)
+	return av, ok
+}
+
+// withOAuth checks a bearer token that is a personal API token (it starts
+// with token.Prefix) with personal, and any other with oauth.
+func withOAuth(personal, oauth auth.TokenVerifier) auth.TokenVerifier {
+	return func(ctx context.Context, raw string, req *http.Request) (*auth.TokenInfo, error) {
+		if strings.HasPrefix(raw, token.Prefix) {
+			return personal(ctx, raw, req)
+		}
+		return oauth(ctx, raw, req)
+	}
+}
+
+// errIssuerUnreachable answers a token that could not be checked: a 500,
+// not a 401, so the client does not sign the person in again for nothing.
+var errIssuerUnreachable = errors.New("the identity provider cannot be reached to check the token; try again shortly")
+
+// oauthVerifier checks an OAuth access token from auth.oidc's provider av
+// on /mcp: it must be for audience (mcp.oauth.audience), and its person is
+// who a, OAuthPrincipal, says. Its scope workloads:write lets the client
+// propose changes (token scope propose) and implies workloads:read; a
+// token with neither gets no MCP scope, which the endpoint refuses with
+// 403. Each tool's API request runs as that person (authn.WithOAuthCaller)
+// with the token record authn.OAuthToken, so its audit rows read
+// token:oauth:<client>. Neither the token nor a check's detail is in the
+// answer; the detail is logged without the token.
+func oauthVerifier(av authprovider.AccessVerifier, audience string, a *authn.Authenticator, roles config.Roles) auth.TokenVerifier {
+	return func(ctx context.Context, raw string, req *http.Request) (*auth.TokenInfo, error) {
+		at, err := av.VerifyAccessToken(ctx, raw, audience)
+		switch {
+		case errors.Is(err, authprovider.ErrAccessTokenInvalid):
+			slog.Info("mcp.oauth_token_refused", "err", err)
+			return nil, fmt.Errorf("%w: %s", auth.ErrInvalidToken, reasons.Msg(reasons.MsgTokenInvalid))
+		case err != nil:
+			slog.Warn("mcp.oauth_token_unchecked", "err", err)
+			return nil, errIssuerUnreachable
+		}
+		p, err := a.OAuthPrincipal(ctx, at)
+		switch {
+		case errors.Is(err, authn.ErrSignInAgain):
+			return nil, fmt.Errorf("%w: %s", auth.ErrInvalidToken, reasons.Msg(reasons.MsgTokenSignInAgain))
+		case err != nil:
+			slog.Error("mcp.oauth_person", "err", err)
+			return nil, errors.New(reasons.Msg(reasons.MsgServerError))
+		}
+		write := slices.Contains(at.Scopes, mcp.ScopeWrite)
+		info := &auth.TokenInfo{UserID: p.ID, Expiration: at.Expiry}
+		if write || slices.Contains(at.Scopes, mcp.ScopeRead) {
+			info.Scopes = append(info.Scopes, mcp.ScopeRead)
+		}
+		if write {
+			info.Scopes = append(info.Scopes, mcp.ScopeWrite)
+		}
+		tok := authn.OAuthToken(p.ID, at.Client, write)
+		mcp.SetCaller(info, connectorCaller(p, roles, tok, authn.AgentCaps{}, headerOf(req)))
+		mcp.SetCallContext(info, func(ctx context.Context) context.Context { return authn.WithOAuthCaller(ctx, p, tok) })
+		return info, nil
+	}
 }
 
 // calendarReader reads the person's calendar for Home through b; nil while

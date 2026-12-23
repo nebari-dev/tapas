@@ -1,8 +1,9 @@
 // Package authoidc is the auth provider for OpenID Connect: authorization
 // code flow with PKCE, refresh-token revalidation and RP-initiated logout.
 // Discovery, ID token verification, the code flow and refresh are
-// github.com/coreos/go-oidc/v3 and golang.org/x/oauth2; nothing here parses
-// a JWT.
+// github.com/coreos/go-oidc/v3 and golang.org/x/oauth2. The one JWT parsed
+// here is an access token's signature (VerifyAccessToken's keySet), with
+// github.com/go-jose/go-jose/v4, go-oidc's own JOSE library.
 package authoidc
 
 import (
@@ -61,6 +62,8 @@ type discovered struct {
 	access *oidc.IDTokenVerifier
 	// revocation is the revocation endpoint; "" when the provider has none.
 	revocation string
+	// keys are the signing keys VerifyAccessToken checks with.
+	keys *keySet
 }
 
 // Provider signs people in through one OpenID Connect provider.
@@ -88,6 +91,7 @@ type Provider struct {
 var (
 	_ authprovider.Provider         = (*Provider)(nil)
 	_ authprovider.LogoutRedirector = (*Provider)(nil)
+	_ authprovider.AccessVerifier   = (*Provider)(nil)
 )
 
 // Option adjusts a Provider.
@@ -227,6 +231,7 @@ func (p *Provider) build(prov *oidc.Provider) *discovered {
 		EndSession string `json:"end_session_endpoint"`
 		UserInfo   string `json:"userinfo_endpoint"`
 		Revocation string `json:"revocation_endpoint"`
+		JWKS       string `json:"jwks_uri"`
 	}
 	if err := prov.Claims(&meta); err != nil {
 		slog.Warn("oidc discovery document unreadable for end_session_endpoint", "err", err)
@@ -236,6 +241,7 @@ func (p *Provider) build(prov *oidc.Provider) *discovered {
 		verifier:   prov.Verifier(&oidc.Config{ClientID: p.cfg.ClientID, Now: p.now}),
 		access:     prov.Verifier(&oidc.Config{SkipClientIDCheck: true, Now: p.now}),
 		endSession: meta.EndSession, userInfo: meta.UserInfo, revocation: meta.Revocation,
+		keys: &keySet{url: meta.JWKS, client: noRedirects(p.client), now: p.now},
 	}
 }
 

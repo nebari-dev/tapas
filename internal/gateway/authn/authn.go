@@ -260,6 +260,10 @@ func (a *Authenticator) RequireUser(next http.Handler) http.Handler {
 			next.ServeHTTP(w, r.WithContext(ctx))
 			return
 		}
+		if c, ok := r.Context().Value(oauthCallerKey{}).(oauthCaller); ok && hasBearer {
+			a.oauthRequest(ctx, w, r, c, next)
+			return
+		}
 		if hasBearer {
 			p, tok, ok := a.tokenPrincipal(ctx, w, r, bearer)
 			if !ok {

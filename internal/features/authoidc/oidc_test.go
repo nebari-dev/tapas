@@ -41,6 +41,8 @@ type fakeHost struct {
 	notWanted bool
 	wantErr   error
 	keepErr   error
+	// clock, when set, is Now; nil is time.Now.
+	clock func() time.Time
 }
 
 func (h *fakeHost) API() huma.API { return nil }
@@ -50,7 +52,12 @@ func (h *fakeHost) Handle(pattern string, hd http.Handler) {
 func (h *fakeHost) LimitLogin(context.Context, string) (func(bool), error) {
 	return func(bool) {}, nil
 }
-func (h *fakeHost) Now() time.Time                           { return time.Now() }
+func (h *fakeHost) Now() time.Time {
+	if h.clock != nil {
+		return h.clock()
+	}
+	return time.Now()
+}
 func (h *fakeHost) Reject(status int, c reasons.MessageCode) error {
 	return errors.New(reasons.Msg(c))
 }
