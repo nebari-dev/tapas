@@ -132,6 +132,10 @@ sql:
             go_type: {import: github.com/nebari-dev/javo/internal/store/dbtime, type: NullTime}
           - column: "gap_report_updates.at"
             go_type: {import: github.com/nebari-dev/javo/internal/store/dbtime, type: Time}
+          - column: "workflow_questions.due_at"
+            go_type: {import: github.com/nebari-dev/javo/internal/store/dbtime, type: NullTime}
+          - column: "workflow_questions.answered_at"
+            go_type: {import: github.com/nebari-dev/javo/internal/store/dbtime, type: NullTime}
   - engine: postgresql
     schema: dialect/schema.sql
     queries: dialect/queries.sql

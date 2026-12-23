@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"reflect"
 	"regexp"
+	"slices"
 	"strings"
 
 	"sigs.k8s.io/yaml"
@@ -31,6 +32,10 @@ type WorkflowSpec struct {
 	// job-connectors plan body. A request only: the installer's approval
 	// grants them.
 	Access WorkflowAccess `json:"access,omitempty"`
+	// Model is whether the workflow's runs use a model (a pi step, or its
+	// own calls): an installed copy's runs then get its owner's model
+	// through their helper, as an agent app does, charged to the owner.
+	Model bool `json:"model,omitempty"`
 }
 
 // WorkflowTrigger is one kind of trigger a workflow supports.
@@ -43,10 +48,13 @@ type WorkflowTrigger struct {
 // WorkflowInput is one value a person fills in: a job parameter with a
 // description to show them.
 type WorkflowInput struct {
-	Name        string `json:"name"`
-	Type        string `json:"type"`
-	Default     string `json:"default,omitempty"`
-	Description string `json:"description,omitempty"`
+	Name string `json:"name"`
+	Type string `json:"type"`
+	// Default is the value a run gets unless the installer gives one;
+	// nil when workflow.yaml gives none, which makes the installer fill
+	// it in. An empty default ("") is a value: the input is optional.
+	Default     *string `json:"default,omitempty"`
+	Description string  `json:"description,omitempty"`
 }
 
 // WorkflowAccess is the connector calls a workflow asks for and the job
@@ -54,6 +62,10 @@ type WorkflowInput struct {
 type WorkflowAccess struct {
 	Calls []string       `json:"calls,omitempty"`
 	Rules []WorkflowRule `json:"rules,omitempty"`
+	// AskPeople is whether an installed copy may ask people other than
+	// its owner questions, in its owner's name. Without it a copy asks
+	// only its owner.
+	AskPeople bool `json:"askPeople,omitempty"`
 }
 
 // WorkflowRule is one job rule use: a built-in template and its parameters.
@@ -127,9 +139,24 @@ func fieldByTag(t reflect.Type, key string) (reflect.StructField, bool) {
 	return reflect.StructField{}, false
 }
 
-// WorkflowTriggerSchedule is the one trigger kind supported so far; event
-// kinds come later and are refused until then.
-const WorkflowTriggerSchedule = "schedule"
+// The trigger kinds a workflow may list: a schedule, and the answer
+// trigger (a run starts when a question the copy asked is answered,
+// declined or passes its due date). Event kinds come later and are refused
+// until then. Every copy can also be run by hand.
+const (
+	WorkflowTriggerSchedule = "schedule"
+	WorkflowTriggerAnswer   = "answer"
+)
+
+// HasTrigger reports whether the spec lists a trigger of kind.
+func (s *WorkflowSpec) HasTrigger(kind string) bool {
+	for _, t := range s.Triggers {
+		if t.Kind == kind {
+			return true
+		}
+	}
+	return false
+}
 
 // pixiTaskName is the task names a spec may start: no spaces or shell
 // characters, as the name is passed to `pixi run` as one word.
@@ -152,13 +179,15 @@ func (s *WorkflowSpec) Validate() error {
 	seen := map[string]bool{}
 	for i, t := range s.Triggers {
 		f := indexed("triggers", i)
-		v.oneOf(f+".kind", t.Kind, false, WorkflowTriggerSchedule)
+		v.oneOf(f+".kind", t.Kind, false, WorkflowTriggerSchedule, WorkflowTriggerAnswer)
 		if seen[t.Kind] {
 			v.add(f+".kind", fmt.Sprintf("kind %q is listed more than once", t.Kind))
 		}
 		seen[t.Kind] = true
 		switch {
 		case t.Cron == "" && t.TimeZone == "":
+		case t.Kind != WorkflowTriggerSchedule:
+			v.add(f+".cron", "only a schedule takes a cron and timeZone")
 		case t.Cron == "" || t.TimeZone == "":
 			v.add(f+".timeZone", "a suggested cron and timeZone are given together")
 		default:
@@ -184,10 +213,41 @@ func (v *validator) visible(field, s string) {
 }
 
 // Parameters is the inputs as the parameters of the job an install makes.
+// DefaultValue is the input's default, "" when it has none.
+func (in WorkflowInput) DefaultValue() string {
+	if in.Default == nil {
+		return ""
+	}
+	return *in.Default
+}
+
+// TriggerInputs are the inputs a run is given by its trigger, not by the
+// installer: with the answer trigger, those of AnswerInputKey,
+// AnswerInputAnswer and AnswerInputStatus the workflow declares.
+func (s *WorkflowSpec) TriggerInputs() []string {
+	out := []string{}
+	if !s.HasTrigger(WorkflowTriggerAnswer) {
+		return out
+	}
+	for _, name := range []string{AnswerInputKey, AnswerInputAnswer, AnswerInputStatus} {
+		if slices.ContainsFunc(s.Inputs, func(in WorkflowInput) bool { return in.Name == name }) {
+			out = append(out, name)
+		}
+	}
+	return out
+}
+
+// InstallerFills reports whether the installer must give input name a
+// value: it has no default, and its trigger does not set it.
+func (s *WorkflowSpec) InstallerFills(name string) bool {
+	i := slices.IndexFunc(s.Inputs, func(in WorkflowInput) bool { return in.Name == name })
+	return i >= 0 && s.Inputs[i].Default == nil && !slices.Contains(s.TriggerInputs(), name)
+}
+
 func (s *WorkflowSpec) Parameters() []JobParameter {
 	params := make([]JobParameter, len(s.Inputs))
 	for i, in := range s.Inputs {
-		params[i] = JobParameter{Name: in.Name, Type: in.Type, Default: in.Default}
+		params[i] = JobParameter{Name: in.Name, Type: in.Type, Default: in.DefaultValue()}
 	}
 	return params
 }

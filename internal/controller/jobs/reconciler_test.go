@@ -1517,6 +1517,49 @@ func TestAConnectorsTokenIsRevokedWhereRunsAreNotKubernetesJobs(t *testing.T) {
 	}
 }
 
+// A workflow job (engine workflow) has the connectors token and its runs
+// the helper even with no call list: the helper is how its runs ask people
+// and keep state between runs. Deleting the job revokes the token.
+func TestAWorkflowJobHasARunTokenWithoutACallList(t *testing.T) {
+	t.Parallel()
+	tokens := &token.DBStore{}
+	h := newHarnessWith(t, func(r *Reconciler) {
+		tokens.Tokens = r.Store.Tokens()
+		r.Tokens, r.APIURL, r.APIInternalURL = tokens, "https://javo.example.com", "http://javo-gateway.javo-system.svc:80"
+		r.PixiImage = "example.com/pixi:1"
+	})
+	h.template(func(s *model.TemplateSpec) { s.Jobs.Engines = append(s.Jobs.Engines, model.EngineWorkflow) })
+	p, err := h.db.People(store.IDRange{}).Ensure(bg, store.Claims{Issuer: "local", Subject: "alice", Username: "alice"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	d := h.definition("talk", func(j *model.Job) {
+		j.Owner = p.Name
+		j.Spec.Engine, j.Spec.Kernel, j.Spec.Schedule = model.EngineWorkflow, "", nil
+		j.Spec.Source, j.Spec.Command = model.JobSource{Path: "Workflows/talk/v1"}, []string{"run"}
+	})
+	h.waitPhase(d, model.JobPhaseReady)
+	sec := &corev1.Secret{}
+	eventually(t, "the run token's bundle", func() bool {
+		return k8s.Get(bg, client.ObjectKey{Namespace: h.ns, Name: connectorsSecretName(&d)}, sec) == nil
+	})
+	got, err := tokens.Authenticate(bg, string(sec.Data[APITokenKey]))
+	if err != nil || got.Scope != token.ScopeConnectors || got.Job != d.ID {
+		t.Fatalf("token = %+v, %v", got, err)
+	}
+	_, k := h.requestRun(d, nil)
+	if !slices.ContainsFunc(k.Spec.Template.Spec.InitContainers, func(c corev1.Container) bool { return c.Name == "agent-helper" }) {
+		t.Fatalf("no helper in %+v", k.Spec.Template.Spec.InitContainers)
+	}
+	if err := h.db.Jobs().MarkDeleted(bg, actor, d.ID); err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, "token revoked", func() bool {
+		ok, err := tokens.Exists(bg, got.ID)
+		return err == nil && !ok
+	})
+}
+
 // connectorsJob is a ready job of a person, with a call list, from a
 // template that gives no API token, and the Secret holding its connectors
 // token.

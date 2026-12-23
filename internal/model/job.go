@@ -199,6 +199,18 @@ type Job struct {
 type JobInstalled struct {
 	Workflow string `json:"workflow"`
 	Version  int64  `json:"version"`
+	// OnAnswer is whether the version's workflow.yaml has the answer
+	// trigger: an answer to a question the copy asked (or its decline, or
+	// its due date passing) starts a run of it.
+	OnAnswer bool `json:"onAnswer,omitempty"`
+	// AskOthers is whether the version's workflow.yaml declares
+	// access.askPeople, shown to the installer before they install or
+	// move: without it the copy asks only its owner.
+	AskOthers bool `json:"askOthers,omitempty"`
+	// Model is whether the version's workflow.yaml declares model: true,
+	// shown to the installer before they install or move: its runs then
+	// get the owner's model through their helper, charged to the owner.
+	Model bool `json:"model,omitempty"`
 }
 
 type JobConnectors struct {
@@ -329,6 +341,9 @@ type Run struct {
 	NotifiedAt time.Time
 	// CancelRequested is set by the gateway; the controller acts on it.
 	CancelRequested bool
+	// Result is the one line the run set for people to see as its line
+	// (a workflow run's set_result); "" until it sets one.
+	Result string
 }
 
 var (
@@ -555,6 +570,16 @@ type runsDigest struct {
 	Env         []EnvVar       `json:"env"`
 	Cron        string         `json:"cron"`
 	TimeZone    string         `json:"timeZone"`
+}
+
+// HasRunToken reports whether the job's runs get the run token, held by
+// the agent helper beside each run: a job with a call list makes its
+// connector calls with it, and a workflow job (engine workflow) also asks
+// people and keeps state between runs with it, call list or not. A workflow
+// job a coding agent made or last changed (MadeBy) has none until its owner
+// reviews it: no agent makes a job that asks people without the person.
+func (j *Job) HasRunToken() bool {
+	return j.Connectors != nil || j.Spec.Engine == EngineWorkflow && j.MadeBy == ""
 }
 
 // RunsDigest is the hex SHA-256 of what the job's runs execute, as a grant

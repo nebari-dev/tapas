@@ -38,6 +38,21 @@ The account needs to push to and pull from repositories under the namespace, and
 
 With the [Nebi integration](/admin/nebi/) on, point `url` at the registry Nebi publishes to by default, so people can also open shared workflows with Nebi: `nebi import registry.example.com/tapas/alice--report:sha-0123456789ab -o report` restores the folder byte for byte. Nebi keeps its registries' passwords to itself and publishes only a workspace's `pixi.toml` and `pixi.lock` through its API, so Tapas still needs its own account in `workflowsRegistry.existingSecret`.
 
+## Imports
+
+People import workflows from Git repositories and OCI registries (see [Import from a repository or a registry](/using/workflows/#import-from-a-repository-or-a-registry)). Tapas fetches them itself, over https only, and refuses any loopback, private or cloud metadata address, after name resolution and on every redirect, so an import cannot reach a service inside the cluster or the network. To allow a Git server or registry inside your network, list its host names:
+
+```yaml
+config:
+  workflows:
+    imports:
+      allowHosts: [git.corp.example.com, registry.corp.example.com]   # names only: no scheme, port or path
+```
+
+A listed host may resolve to a private address; it is still reached over https only, and never at a metadata address. Registries are read anonymously; private GitHub repositories are read with the importing person's own connection to the GitHub connector, if you added one (see [Connectors](/admin/connectors/)), sent to github.com only and never stored.
+
+Each imported version is pushed to the workflows registry above as a Nebi bundle, pinned by digest, exactly as a published one: installs pull from your registry, never from the source, so a repository that goes away or changes does not change what was imported. The catalogue records where each version came from (the repository and folder, and the commit; or the registry reference and its digest), and the audit log records `workflow.import` with the same.
+
 ## What Tapas checks
 
 A version is a colleague's code that will run as the person who installs it, so:

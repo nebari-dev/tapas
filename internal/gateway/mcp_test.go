@@ -14,6 +14,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -590,7 +591,8 @@ func (f *jobMCP) refusals(t *testing.T, run, attempt string) []model.RunRefusal 
 }
 
 // A job's connectors token works on /mcp, for the calls on its job's list
-// alone: tools/list offers those tools and none of Tapas's, a listed call
+// alone and its run's own: tools/list offers those tools and the run tools,
+// none of Tapas's others, a listed call
 // reaches the connector, and Tapas's own tools, like the API, answer 403
 // with a refusal that says what the token is for.
 func TestAJobsConnectorsTokenWorksOnlyOnMCP(t *testing.T) {
@@ -605,8 +607,8 @@ func TestAJobsConnectorsTokenWorksOnlyOnMCP(t *testing.T) {
 	for _, tl := range list.Tools {
 		names = append(names, tl.Name)
 	}
-	if len(names) != 1 || names[0] != "fake__echo" {
-		t.Fatalf("tools/list = %v, want only fake__echo", names)
+	if want := append([]string{"fake__echo"}, runToolNames...); !slices.Equal(names, want) {
+		t.Fatalf("tools/list = %v, want %v", names, want)
 	}
 	connectorsOnly := reasons.Msg(reasons.MsgTokenConnectorsOnly)
 	for _, tc := range []struct {

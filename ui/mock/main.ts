@@ -2205,7 +2205,8 @@ window.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
     if (aiParams.get('sharing') === 'off') return reply(404, { title: 'Sharing workflows is not turned on on this install.' })
     if (key === 'GET /api/workflows') return reply(200, { items: [wf.workflow] })
     if (key === 'GET /api/workflows/w-1') return reply(200, wf.mailer)
-    if (key === 'GET /api/workflows/w-1/versions/2') return reply(200, wf.mailerV2)
+    // It asks people and uses a model, so the review page shows both.
+    if (key === 'GET /api/workflows/w-1/versions/2') return reply(200, { ...wf.mailerV2, workflow: { ...wf.mailerV2.workflow, model: true, access: { ...wf.mailerV2.workflow.access, askPeople: true } } })
     if (key === 'GET /api/workflows/w-1/versions/1') return reply(200, { ...wf.mailerV2, ...wf.versions[1] })
     if (key === 'GET /api/workflows/w-1/versions/2/changes') return reply(200, wf.changes)
     if (key === 'POST /api/workflows/w-1/install') return reply(201, { job: wf.installedJob })

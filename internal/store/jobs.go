@@ -50,7 +50,16 @@ var jobKind = rowKind[model.Job]{
 		})
 	},
 	deleteRow: func(ctx context.Context, q *sqlcgen.Queries, id string, at time.Time) (int64, error) {
-		return q.MarkJobDeleted(ctx, sqlcgen.MarkJobDeletedParams{DeletedAt: nullTime(at), ID: id})
+		n, err := q.MarkJobDeleted(ctx, sqlcgen.MarkJobDeletedParams{DeletedAt: nullTime(at), ID: id})
+		if err != nil || n == 0 {
+			return n, err
+		}
+		// Its open questions wait on nobody once it is gone, and its
+		// state goes with it.
+		if err := q.WithdrawQuestionsByJob(ctx, sqlcgen.WithdrawQuestionsByJobParams{AnsweredAt: nullTime(at), JobID: id}); err != nil {
+			return 0, err
+		}
+		return n, q.DeleteStateByJob(ctx, id)
 	},
 	purgeRow: func(ctx context.Context, q *sqlcgen.Queries, id string) (int64, error) {
 		n, err := q.PurgeJob(ctx, id)
@@ -644,6 +653,22 @@ func (j *Jobs) ClaimSlot(ctx context.Context, run model.Run) (model.Run, bool, e
 	return out, claimed, err
 }
 
+// SetRunResult records text as the one line people see for run, over any
+// earlier one; ErrNotFound when there is no such run. The run's own
+// bookkeeping, as its state is: not audited.
+func (j *Jobs) SetRunResult(ctx context.Context, runID, text string) error {
+	if err := model.ValidRunResult(text); err != nil {
+		return err
+	}
+	return j.s.inTx(ctx, func(q *sqlcgen.Queries) error {
+		n, err := q.SetRunResult(ctx, sqlcgen.SetRunResultParams{Result: text, ID: runID})
+		if err == nil && n == 0 {
+			err = ErrNotFound
+		}
+		return err
+	})
+}
+
 // Run returns one run or ErrNotFound.
 func (j *Jobs) Run(ctx context.Context, id string) (model.Run, error) {
 	return readRun(ctx, j.s.q, id)
@@ -816,7 +841,7 @@ func runOf(r sqlcgen.JobRun) (model.Run, error) {
 		ID: r.ID, JobID: r.JobID, Handle: r.Handle, Trigger: r.Trigger, RequestedAt: timeOf(r.RequestedAt),
 		ScheduledTime: timeOf(r.ScheduledAt), StartTime: timeOf(r.StartedAt), FinishTime: timeOf(r.FinishedAt),
 		Outcome: r.Outcome, Reason: r.Reason, Message: r.Message, OutputPath: r.OutputPath,
-		NotifiedAt: timeOf(r.NotifiedAt), CancelRequested: r.CancelRequested, Slot: timeOf(r.Slot),
+		NotifiedAt: timeOf(r.NotifiedAt), CancelRequested: r.CancelRequested, Slot: timeOf(r.Slot), Result: r.Result,
 	}
 	if err := unmarshal(r.Outputs, &run.Outputs); err != nil {
 		return model.Run{}, err

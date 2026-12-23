@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import type { JobDetail } from '../../api'
 import { useLinkSafety } from '../../components/LinkSafety'
 import { problemText } from '../../lib/http'
+import { visibleText } from '../../lib/visibleText'
 import { Parts } from '../chat/ChatSession'
 import { inWords } from './format'
 import { useRunActivity, useRunAgent, useRunLog } from './queries'
@@ -50,8 +51,11 @@ export function RunView({ job, run }: { job: Pick<JobDetail, 'name' | 'command' 
   if (activity.isError) return <p className="errmsg">{problemText(activity.error)}</p>
   if (!activity.data) return <p className="muted">Loading the run</p>
   const { message, took } = runMessage({ activity: activity.data, command: commandOf(job), log: log.data?.text ?? '', agent: agent.data })
+  const result = activity.data.run.result
   return (
     <div className="run-view">
+      {/* The line the run set for people (set_result), above what it did. */}
+      {result && <p className="run-result">{visibleText(result)}</p>}
       <Parts message={message} streaming={going} newest links={links} took={took} open />
       {going && (
         <p className="run-waiting muted" role="status">

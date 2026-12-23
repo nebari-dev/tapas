@@ -1,6 +1,6 @@
 -- name: InsertWorkflow :execrows
-INSERT INTO workflows (id, publisher, name, description, latest, created_at, updated_at)
-VALUES ($1, $2, $3, $4, 0, $5, $5)
+INSERT INTO workflows (id, publisher, name, description, latest, created_at, updated_at, source_kind, source_url, source_path)
+VALUES ($1, $2, $3, $4, 0, $5, $5, $6, $7, $8)
 ON CONFLICT (publisher, name) DO NOTHING;
 
 -- name: GetWorkflow :one
@@ -24,8 +24,8 @@ SELECT * FROM workflows WHERE latest > 0 ORDER BY updated_at DESC, id;
 SELECT * FROM workflows WHERE publisher = $1 ORDER BY id;
 
 -- name: InsertWorkflowVersion :exec
-INSERT INTO workflow_versions (workflow_id, version, repository, digest, tag, changes, published_at)
-VALUES ($1, $2, $3, $4, $5, $6, $7);
+INSERT INTO workflow_versions (workflow_id, version, repository, digest, tag, changes, published_at, source_revision)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8);
 
 -- name: GetWorkflowVersion :one
 SELECT * FROM workflow_versions WHERE workflow_id = $1 AND version = $2;

@@ -649,7 +649,18 @@ const (
 	MsgWorkflowDigestChanged        MessageCode = "WorkflowDigestChanged"
 	MsgWorkflowRulesOff             MessageCode = "WorkflowRulesOff"
 	MsgWorkflowRuleConnectorMissing MessageCode = "WorkflowRuleConnectorMissing" // arg: the call
-	MsgJobNotInstalled              MessageCode = "JobNotInstalled"
+	// Importing a workflow from a Git repository or an OCI registry.
+	MsgWorkflowImportSource      MessageCode = "WorkflowImportSource"
+	MsgWorkflowImportInvalid     MessageCode = "WorkflowImportInvalid"  // arg: what is wrong
+	MsgWorkflowImportNotFound    MessageCode = "WorkflowImportNotFound" // arg: what was not found
+	MsgWorkflowImportAuth        MessageCode = "WorkflowImportAuth"
+	MsgWorkflowImportTag         MessageCode = "WorkflowImportTag"
+	MsgWorkflowImportTooLarge    MessageCode = "WorkflowImportTooLarge"
+	MsgWorkflowImportUnreachable MessageCode = "WorkflowImportUnreachable"
+	MsgWorkflowImportTask        MessageCode = "WorkflowImportTask" // arg: the tasks
+	MsgWorkflowOtherSource       MessageCode = "WorkflowOtherSource"
+	MsgActionImportWorkflow      MessageCode = "ActionImportWorkflow" // arg: the source
+	MsgJobNotInstalled           MessageCode = "JobNotInstalled"
 	// MsgJobRunValuesOwnerSession: a run with other parameter values of a
 	// job with a connector grant, by anyone but its owner in the browser
 	// (Q89).
@@ -674,6 +685,31 @@ const (
 	MsgLimitRunsPerPerson MessageCode = "LimitRunsPerPerson"
 	MsgLimitAPITokens     MessageCode = "LimitAPITokens"
 	MsgLimitPendingPlans  MessageCode = "LimitPendingPlans"
+	// A workflow run's own routes (/api/run): asking people, its state and
+	// what started it; and the questions people answer (/api/questions).
+	MsgRunTokenOnly          MessageCode = "RunTokenOnly"
+	MsgRunNotOfJob           MessageCode = "RunNotOfJob"
+	MsgQuestionsSessionOnly  MessageCode = "QuestionsSessionOnly"
+	MsgQuestionPersonUnknown MessageCode = "QuestionPersonUnknown"
+	MsgQuestionPersonTwice   MessageCode = "QuestionPersonTwice"
+	MsgQuestionInvalid       MessageCode = "QuestionInvalid" // arg: what is wrong
+	MsgQuestionDueInvalid    MessageCode = "QuestionDueInvalid"
+	MsgQuestionsTooMany      MessageCode = "QuestionsTooMany" // args: the cap for the workflow, for one person from it, for one person in all
+	MsgQuestionOwnerOnly     MessageCode = "QuestionOwnerOnly"
+	MsgJobStateSessionOnly   MessageCode = "JobStateSessionOnly"
+	MsgQuestionsTooOften     MessageCode = "QuestionsTooOften"
+	MsgQuestionNotFound      MessageCode = "QuestionNotFound"
+	MsgQuestionClosed        MessageCode = "QuestionClosed"
+	MsgAnswerInvalid         MessageCode = "AnswerInvalid" // arg: the most characters
+	MsgStateKeyInvalid       MessageCode = "StateKeyInvalid"
+	MsgStateValueInvalid     MessageCode = "StateValueInvalid" // arg: the most bytes
+	MsgStateTooMuch          MessageCode = "StateTooMuch"      // args: the most keys, the most bytes in all
+	MsgStateChanged          MessageCode = "StateChanged"
+	MsgStateNotFound         MessageCode = "StateNotFound"
+	MsgNoticeInvalid         MessageCode = "NoticeInvalid" // arg: what is wrong
+	MsgNoticesSessionOnly    MessageCode = "NoticesSessionOnly"
+	MsgRunResultNoRun        MessageCode = "RunResultNoRun"
+	MsgRunResultInvalid      MessageCode = "RunResultInvalid" // arg: what is wrong
 )
 
 var messages = map[MessageCode]string{
@@ -851,7 +887,7 @@ var messages = map[MessageCode]string{
 	MsgTokenInvalid:            "This API token is not valid. It may have been revoked or have expired.",
 	MsgTokenReadOnly:           "This API token can only read. Use a token that can read and write to make changes.",
 	MsgTokenSignInAgain:        "Your API tokens are paused because you have not signed in for a long time. Sign in again to use them.",
-	MsgTokenConnectorsOnly:     "This token is a job's connector token. It can only make the connector calls approved for its job, through the MCP endpoint, and cannot use the API.",
+	MsgTokenConnectorsOnly:     "This token is a job's run token. It can only make the connector calls approved for its job, through the MCP endpoint, and use its run's own routes under /api/run.",
 	MsgTokenCannotManageTokens: "API tokens cannot create, list or revoke tokens. Use Settings in the browser.",
 	MsgTokenNotFound:           "No token with that id.",
 	MsgTokenNameInvalid:        "Give the token a name of up to 64 characters.",
@@ -1208,7 +1244,7 @@ var messages = map[MessageCode]string{
 	MsgJobPlanTooOften:                    "Too many jobs that call connectors were proposed in a short time. Wait a few seconds, then try again.",
 	MsgJobConnectorsSessionOnly:           "Only the job's owner, signed in in the browser, can remove its connector calls. No API token can, not even an agent's own.",
 	MsgWorkflowsOff:                       "Sharing workflows is not turned on on this install (workflows.enabled in the platform config).",
-	MsgWorkflowSessionOnly:                "Only a person signed in in the browser can publish, install, move or withdraw a workflow. No API token can, not even an agent's own.",
+	MsgWorkflowSessionOnly:                "Only a person signed in in the browser can publish, import, install, move or withdraw a workflow. No API token can, not even an agent's own.",
 	MsgWorkflowNotFound:                   "No workflow or version with that id.",
 	MsgWorkflowNoRegistry:                 "No registry is set up for workflows on this install (workflows.registry in the platform config). Ask an admin.",
 	MsgWorkflowNotAFolder:                 "No script of this job was found in a folder of your home. Choose the folder to publish.",
@@ -1233,6 +1269,16 @@ var messages = map[MessageCode]string{
 	MsgWorkflowInputRequired:              "The input %q has no default: give it a value.",
 	MsgWorkflowRulesOff:                   "Job rules are not set up on this install, so this rule cannot be shown or checked.",
 	MsgWorkflowRuleConnectorMissing:       "This install has no connector for %s, so the rule on it cannot be shown or checked.",
+	MsgWorkflowImportSource:               "Name either a Git repository (git, with its https address) or a bundle in a registry (oci, with its reference), not both.",
+	MsgWorkflowImportInvalid:              "That cannot be imported: %s.",
+	MsgWorkflowImportNotFound:             "Nothing to import there: %s. Check the address, the branch or tag and the folder.",
+	MsgWorkflowImportAuth:                 "The repository needs a sign-in to read: it is private, or its address is wrong. For a private GitHub repository, connect your GitHub account in Settings, Connections, then try again.",
+	MsgWorkflowImportTag:                  "Pin the bundle to its digest: name it as registry/repository@sha256:..., not by a tag, so what you review is what is imported.",
+	MsgWorkflowImportTooLarge:             "The folder is too large to import: at most 2000 files, 50 MiB in one file and 128 MiB in all.",
+	MsgWorkflowImportUnreachable:          "The repository or registry could not be reached, or refused the request. Check the address and try again; an address inside your network needs an admin to allow it (workflows.imports.allowHosts).",
+	MsgWorkflowImportTask:                 "The folder has no workflow.yaml and pixi.toml has several tasks. Pick the one a run starts: %s.",
+	MsgWorkflowOtherSource:                "You already have a workflow of this name from elsewhere, and every version of a workflow comes from one place. Withdraw that one first, or give this one another name in its SKILL.md.",
+	MsgActionImportWorkflow:               "Import a workflow from %s",
 	MsgWorkflowDigestChanged:              "This version is not the one you reviewed: its digest differs. Review it again, then try again.",
 	MsgWorkflowPublishing:                 "Another version of this workflow was being published at the same time. Look at its versions, then publish again if yours is still new.",
 	MsgWorkflowChangedSincePreview:        "The folder changed since you reviewed it, so nothing was published. Review it again, then publish.",
@@ -1269,6 +1315,30 @@ var messages = map[MessageCode]string{
 	MsgAILimitsForbidden:      "The LLM serving pack did not let you manage spending limits. Ask to be added to one of its limits admin groups.",
 	MsgAILimitsInvalid:        "The LLM serving pack refused that limit. Give an amount in US dollars, such as 10 or 10.50, or no limit.",
 	MsgAILimitsUnavailable:    "The LLM serving pack's spending limits cannot be reached right now. Try again in a minute.",
+
+	MsgRunTokenOnly:          "Only a workflow's run calls this, through the helper beside it (http://127.0.0.1:7690). No person's token can.",
+	MsgRunNotOfJob:           "The run named is not a run of this workflow.",
+	MsgQuestionsSessionOnly:  "Questions asked of you are read and answered in your browser only. No API token can, not even your own.",
+	MsgQuestionPersonUnknown: "Nobody who may use this platform has that username. Ask by their username, or ask \"owner\".",
+	MsgQuestionPersonTwice:   "That name is more than one person's. Ask by their username.",
+	MsgQuestionInvalid:       "This question cannot be asked: %s.",
+	MsgQuestionDueInvalid:    "A due date must be in the future and within a year.",
+	MsgQuestionsTooMany:      "This workflow already waits on too many answers: at most %d open questions in all and %d to one person, and a person has at most %d waiting from all workflows. Wait for answers, or let questions pass their due date, before asking more.",
+	MsgQuestionOwnerOnly:     "This installed workflow asks only its owner: its workflow.yaml does not declare access.askPeople, so its owner never agreed to it asking others in their name.",
+	MsgJobStateSessionOnly:   "What a workflow keeps between its runs is read in your browser only: it may hold other people's answers, which are never fed to your agents.",
+	MsgQuestionsTooOften:     "This workflow asks too often. Wait a minute before asking again.",
+	MsgQuestionNotFound:      "No such question.",
+	MsgQuestionClosed:        "This question is no longer open: it was answered, declined, passed its due date or was withdrawn.",
+	MsgAnswerInvalid:         "An answer is plain text of 1 to %d characters, with no hidden characters.",
+	MsgStateKeyInvalid:       "A state key is 1 to 128 letters, digits and . _ : - characters.",
+	MsgStateValueInvalid:     "A state value is a JSON value of at most %d bytes.",
+	MsgStateTooMuch:          "This workflow's state is full: at most %d keys and %d bytes in all. Delete keys it no longer needs.",
+	MsgStateChanged:          "This key changed since you read it. Read it again and write it from what it holds now.",
+	MsgStateNotFound:         "No such state key.",
+	MsgNoticeInvalid:         "This notice cannot be sent: %s.",
+	MsgNoticesSessionOnly:    "What workflows told you is read in your browser only. No API token can, not even your own.",
+	MsgRunResultNoRun:        "This request names no run: a run sets its result through the helper beside it, which names the run.",
+	MsgRunResultInvalid:      "This result cannot be set: %s.",
 }
 
 // Msg returns the text for code, formatted with args. An unknown code

@@ -53,9 +53,10 @@ const (
 	// admin can make one, in the browser, and only with an expiry of at most
 	// AdminMaxLifetime.
 	ScopeAdmin Scope = "admin"
-	// ScopeConnectors is the token a job with an approved call list gets,
-	// which only the jobs controller mints. It may not use /api/ at all, and
-	// no person may pick it (Personal is false).
+	// ScopeConnectors is the run token a job with an approved call list,
+	// or a workflow job, gets, which only the jobs controller mints. Under
+	// /api/ it may use only its run's own routes (RunRoute), and no person
+	// may pick it (Personal is false).
 	ScopeConnectors Scope = "connectors"
 )
 
@@ -64,6 +65,15 @@ const AdminMaxLifetime = 30 * 24 * time.Hour
 
 // PlansRoute is the one route a propose token may write to.
 const PlansRoute = "/api/plans"
+
+// RunRoute is where a job's run reaches Tapas with its run token: the
+// route itself and every path under it, and nothing else under /api/.
+const RunRoute = "/api/run"
+
+// ModelRoute is the gateway's model endpoint (agentproxy.Route), which a
+// run token may also call: the gateway admits it there only for a run of
+// an installed workflow whose owner accepted that it uses a model.
+const ModelRoute = "/api/ai/openai/v1"
 
 // ScopeFor is the scope of the token an app with API access (model.APIAccess*)
 // gets; "" for None or an unknown value.
@@ -93,7 +103,9 @@ func (s Scope) Personal() bool {
 // method to the URL path p.
 func (s Scope) Allows(method, p string) bool {
 	if s == ScopeConnectors {
-		return false
+		c := path.Clean("/" + p)
+		under := func(route string) bool { return c == route || strings.HasPrefix(c, route+"/") }
+		return c == p && (under(RunRoute) || under(ModelRoute))
 	}
 	if method == http.MethodGet || method == http.MethodHead {
 		return s.Valid()

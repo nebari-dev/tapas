@@ -27,6 +27,7 @@ type Handler = Reply | ((call: Call) => Reply)
 const WARM = 'POST /api/files/warm'
 const PENDING = 'GET /api/plans'
 const REQUESTS = 'GET /api/approval-requests'
+const QUESTIONS = 'GET /api/questions'
 const LIMIT = 'GET /api/ai/limit'
 const WORKFLOWS = 'GET /api/workflows'
 const GAPS = 'GET /api/gaps/status'
@@ -61,6 +62,10 @@ export function mockApi(routes: Record<string, Handler | Handler[]>) {
     // It counts requests from apps too; a test that does not mock them sees
     // the server's switch off, as before the feature.
     if (key === REQUESTS && !(key in routes)) return json({ status: 404, body: { title: 'Not Found' } })
+    // It counts the questions waiting on the person too.
+    if (key === QUESTIONS && !(key in routes)) return json({ body: { items: [] } })
+    // Activity reads what workflows told the person; a test that does not mock it sees nothing.
+    if (key === 'GET /api/notices' && !(key in routes)) return json({ body: { items: [] } })
     // Home asks for the person's layout; a test that does not mock it draws the standard one.
     if (key === 'GET /api/home' && !(key in routes)) return json({ body: { custom: false, rev: 0, embedApps: false } })
     // Chat asks for the spending limit when a reply fails; a test that does

@@ -55,6 +55,13 @@ describe('a run of a workflow, shown as the chat shows a reply', () => {
     expect(mail.textContent).toContain('Allowed: Mail goes only to you')
   })
 
+  it('leads with the line the run set for people, when it set one', async () => {
+    const activity = morningActivity as { run: object }
+    open({ ...activity, run: { ...activity.run, result: 'Both accepted the next steps.' } })
+    renderApp(`/jobs/${MORNING_JOB}/runs/${MORNING_RUN}`)
+    expect(await screen.findByText('Both accepted the next steps.', { selector: '.run-result' })).toBeTruthy()
+  })
+
   it('shows a run that goes live, never silent: what it waits on, and the output so far', async () => {
     open(morningGoing, { [`GET ${RUN}/log`]: { body: 'review requests: 39\n' } })
     renderApp(`/jobs/${MORNING_JOB}/runs/${MORNING_RUN}`)

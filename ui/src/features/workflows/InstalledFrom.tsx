@@ -75,6 +75,16 @@ function MoveTo({ job, workflow, from, to }: { job: JobDetail; workflow: Workflo
           </>
         )}
       </Part>
+      {c.accessAdded.askPeople && (
+        <Part title="New: it asks other people">
+          <p className="tight">Version {to} asks people on this platform questions in your name. Moving to it agrees to that.</p>
+        </Part>
+      )}
+      {c.modelAdded && (
+        <Part title="New: it uses your model">
+          <p className="tight">Version {to}'s runs use your AI model, and what they use counts towards your AI spending. Moving to it agrees to that.</p>
+        </Part>
+      )}
       {added.length > 0 && (
         <Part title="New inputs">
           <ul className="plain small">

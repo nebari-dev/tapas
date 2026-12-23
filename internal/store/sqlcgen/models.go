@@ -449,6 +449,7 @@ type JobRun struct {
 	CancelRequested bool
 	NotifiedAt      dbtime.NullTime
 	Slot            dbtime.NullTime
+	Result          string
 }
 
 type JobRunCall struct {
@@ -661,16 +662,59 @@ type Workflow struct {
 	Latest      int64
 	CreatedAt   dbtime.Time
 	UpdatedAt   dbtime.Time
+	SourceKind  string
+	SourceUrl   string
+	SourcePath  string
+}
+
+type WorkflowNotice struct {
+	ID        string
+	JobID     string
+	RunID     string
+	Owner     string
+	Person    string
+	AskedAs   string
+	Text      string
+	Link      string
+	CreatedAt dbtime.Time
+}
+
+type WorkflowQuestion struct {
+	ID          string
+	JobID       string
+	RunID       string
+	Owner       string
+	Person      string
+	AskedAs     string
+	Text        string
+	Context     string
+	Choices     string
+	Correlation string
+	DueAt       dbtime.NullTime
+	State       string
+	Answer      string
+	AnsweredAt  dbtime.NullTime
+	WokeRun     string
+	CreatedAt   dbtime.Time
+}
+
+type WorkflowState struct {
+	JobID     string
+	Key       string
+	Value     string
+	Rev       int64
+	UpdatedAt dbtime.Time
 }
 
 type WorkflowVersion struct {
-	WorkflowID  string
-	Version     int64
-	Repository  string
-	Digest      string
-	Tag         string
-	Changes     string
-	PublishedAt dbtime.Time
+	WorkflowID     string
+	Version        int64
+	Repository     string
+	Digest         string
+	Tag            string
+	Changes        string
+	PublishedAt    dbtime.Time
+	SourceRevision string
 }
 
 type WorkloadBundle struct {

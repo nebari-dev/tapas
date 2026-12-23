@@ -108,6 +108,8 @@ func runSteps(run model.Run, moments []workload.Moment, calls []RunStep) []RunSt
 	switch {
 	case run.Trigger == store.TriggerManual && !run.RequestedAt.IsZero():
 		steps = append(steps, RunStep{ID: "asked", Kind: stepStage, Stage: workload.StageQueued, At: run.RequestedAt, Text: "You asked for this run"})
+	case run.Trigger == store.TriggerAnswer && !run.RequestedAt.IsZero():
+		steps = append(steps, RunStep{ID: "asked", Kind: stepStage, Stage: workload.StageQueued, At: run.RequestedAt, Text: "A question it asked was answered, declined or passed its due date"})
 	case !run.ScheduledTime.IsZero():
 		asked = run.ScheduledTime
 		steps = append(steps, RunStep{ID: "asked", Kind: stepStage, Stage: workload.StageQueued, At: run.ScheduledTime, Text: "Its schedule came due"})

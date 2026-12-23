@@ -148,6 +148,12 @@ type Authenticator struct {
 	// is read on every request with a job's token, like Agents. nil admits no
 	// job: wiring sets it only in person mode (ai.identity person).
 	JobModels func(ctx context.Context, job string) (agent string, ok bool, err error)
+	// RunModels says whether the run token (token.ScopeConnectors) of the
+	// job with row id job may call a model as its owner: an installed
+	// workflow whose owner accepted that it uses one (JobInstalled.Model).
+	// It is asked instead of JobModels for a run token, in either mode;
+	// nil admits none.
+	RunModels func(ctx context.Context, job string) (bool, error)
 	// OfflineTokens keeps the offline tokens providers collect at sign-in
 	// for agent tokens; nil: none are collected.
 	OfflineTokens OfflineKeeper
@@ -272,7 +278,18 @@ func (a *Authenticator) RequireUser(next http.Handler) http.Handler {
 				}
 				ctx = context.WithValue(ctx, agentKey{}, capsOf(caps, tok))
 			}
-			if tok.Job != "" && a.JobModels != nil {
+			if isRunToken(tok) && a.RunModels != nil {
+				ok, err := a.RunModels(ctx, tok.Job)
+				if err != nil {
+					slog.Error("run model check", "err", err)
+					problem.Write(w, http.StatusInternalServerError, reasons.Msg(reasons.MsgServerError))
+					return
+				}
+				if ok {
+					ctx = context.WithValue(ctx, jobModelKey{}, "")
+					ctx = context.WithValue(ctx, runModelKey{}, true)
+				}
+			} else if tok.Job != "" && !isRunToken(tok) && a.JobModels != nil {
 				agent, ok, err := a.JobModels(ctx, tok.Job)
 				if err != nil {
 					slog.Error("job model check", "err", err)
@@ -353,8 +370,9 @@ func (a *Authenticator) tokenPrincipal(ctx context.Context, w http.ResponseWrite
 		return authz.Principal{}, token.Token{}, false
 	}
 	if !tok.Scope.Allows(r.Method, r.URL.Path) {
-		// A job's connectors token is allowed nothing under /api/: it is
-		// for its job's connector calls on /mcp alone.
+		// A job's connectors token is allowed nothing under /api/ but its
+		// run's own routes (token.RunRoute): it is for its job's calls on
+		// /mcp and those.
 		if tok.Scope == token.ScopeConnectors {
 			return refuse(http.StatusForbidden, "insufficient_scope", reasons.MsgTokenConnectorsOnly)
 		}
@@ -512,6 +530,42 @@ var sessionOnlyRoutes = []struct {
 	{anyMethod(IsCalendarRead), reasons.MsgCalendarSessionOnly},
 	{IsGapReportSend, reasons.MsgGapReportSessionOnly},
 	{anyMethod(IsFramesRead), reasons.MsgFramesPageSessionOnly},
+	{anyMethod(IsQuestionsRoute), reasons.MsgQuestionsSessionOnly},
+	{anyMethod(IsJobStateRead), reasons.MsgJobStateSessionOnly},
+	{anyMethod(IsNoticesRoute), reasons.MsgNoticesSessionOnly},
+}
+
+// NoticesRoute is where a person reads what workflows told them.
+const NoticesRoute = "/api/notices"
+
+// IsNoticesRoute is true for NoticesRoute and every path under it, which
+// only the person, signed in in the browser, may use, as for questions.
+func IsNoticesRoute(p string) bool {
+	p = path.Clean("/" + p)
+	return p == NoticesRoute || strings.HasPrefix(p, NoticesRoute+"/")
+}
+
+// IsJobStateRead is true for /api/jobs/<name>/state, what a workflow keeps
+// between its runs, which only its owner in the browser reads: it may hold
+// other people's answers, never fed to the owner's agents. The path is
+// cleaned first, as IsPlanDecision does.
+func IsJobStateRead(p string) bool {
+	rest, ok := strings.CutPrefix(path.Clean("/"+p), "/api/jobs/")
+	name, tail, _ := strings.Cut(rest, "/")
+	return ok && name != "" && tail == "state"
+}
+
+// QuestionsRoute is where a person reads and answers the questions
+// workflows asked them.
+const QuestionsRoute = "/api/questions"
+
+// IsQuestionsRoute is true for QuestionsRoute and every path under it,
+// which only the person, signed in in the browser, may use: an answer is
+// theirs to give, and a question is another person's text, never fed to
+// their agents. The path is cleaned first, as IsPlanDecision does.
+func IsQuestionsRoute(p string) bool {
+	p = path.Clean("/" + p)
+	return p == QuestionsRoute || strings.HasPrefix(p, QuestionsRoute+"/")
 }
 
 // anyMethod is the route matcher of match, which matches by path alone.
@@ -593,6 +647,22 @@ func ViaAgentModelToken(ctx context.Context) bool {
 func ViaModelJobToken(ctx context.Context) bool {
 	_, ok := ctx.Value(jobModelKey{}).(string)
 	return ok && viaAppToken(ctx)
+}
+
+type runModelKey struct{}
+
+// isRunToken is whether tok is a job's run token (token.ScopeConnectors),
+// which RunModels admits to a model and JobModels never does.
+func isRunToken(tok token.Token) bool {
+	return tok.Job != "" && tok.Scope == token.ScopeConnectors
+}
+
+// ViaRunModelToken reports whether the request came with the run token of
+// an installed workflow whose owner accepted that it uses a model, as
+// Authenticator.RunModels said on this request.
+func ViaRunModelToken(ctx context.Context) bool {
+	ok, _ := ctx.Value(runModelKey{}).(bool)
+	return ok
 }
 
 // Writes reports whether the request is not a read (GET or HEAD).

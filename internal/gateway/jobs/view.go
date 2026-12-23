@@ -57,7 +57,7 @@ type ScheduleView struct {
 // RunView is one run of a job.
 type RunView struct {
 	ID            string            `json:"id"`
-	Trigger       string            `json:"trigger" enum:"schedule,manual"`
+	Trigger       string            `json:"trigger" enum:"schedule,manual,answer"`
 	ScheduledTime *time.Time        `json:"scheduledTime,omitempty"`
 	StartTime     *time.Time        `json:"startTime,omitempty"`
 	FinishTime    *time.Time        `json:"finishTime,omitempty"`
@@ -68,6 +68,7 @@ type RunView struct {
 	OutputPath    string            `json:"outputPath,omitempty" doc:"The run folder, relative to the home folder"`
 	Outputs       []string          `json:"outputs" doc:"Result files relative to the home folder, HTML first"`
 	Parameters    map[string]string `json:"parameters,omitempty" doc:"The inputs this run was started with"`
+	Result        string            `json:"result,omitempty" doc:"The one line the run set for people to see (set_result); shown as its line in place of its agent's last words"`
 }
 
 // JobView is a job as listed.
@@ -233,7 +234,7 @@ func timeOrNil(t time.Time) *time.Time {
 func runView(r model.Run) RunView {
 	v := RunView{
 		ID: r.ID, Trigger: r.Trigger, Outcome: outcomeOf(r), Reason: r.Reason, Message: r.Message,
-		OutputPath: r.OutputPath, Outputs: []string{}, Parameters: r.Parameters,
+		OutputPath: r.OutputPath, Outputs: []string{}, Parameters: r.Parameters, Result: r.Result,
 		ScheduledTime: timeOrNil(r.ScheduledTime), StartTime: timeOrNil(r.StartTime), FinishTime: timeOrNil(r.FinishTime),
 	}
 	if r.Reason != "" {

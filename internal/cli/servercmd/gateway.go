@@ -28,6 +28,7 @@ import (
 	"github.com/nebari-dev/javo/internal/cli/wiring"
 	"github.com/nebari-dev/javo/internal/config"
 	"github.com/nebari-dev/javo/internal/connectors"
+	connreg "github.com/nebari-dev/javo/internal/connectors/registry"
 	"github.com/nebari-dev/javo/internal/connectors/vault"
 	"github.com/nebari-dev/javo/internal/core/registry"
 	"github.com/nebari-dev/javo/internal/ext/authprovider"
@@ -367,7 +368,10 @@ func (o *gatewayOptions) run(ctx context.Context, common *commonFlags, platform 
 		JobPlans:        platform.Connectors.Jobs.Enabled,
 		// The catalogue comes with the store's catalogue (#319); until
 		// then publishing answers 503.
-		Workflows:       workflows.Options{Enabled: platform.Workflows.Enabled, Bundles: workflowBundles, Environments: os.DirFS(path.Join(podfiles.ImageDir, "envs")), Fingerprints: fp},
+		Workflows: workflows.Options{
+			Enabled: platform.Workflows.Enabled, Bundles: workflowBundles, Environments: os.DirFS(path.Join(podfiles.ImageDir, "envs")), Fingerprints: fp,
+			Sources: workflows.NewSources(platform.Workflows.Imports.AllowHosts), GitHub: githubTokens(conns.Registry, connTokens),
+		},
 		CallTrace:       callTrace,
 		ConnectorVault:  conns.Vault,
 		ConnectorSignIn: conns.SignIn,
@@ -552,6 +556,16 @@ func uidRange(c config.IdentityCfg) store.IDRange {
 		return store.IDRange{}
 	}
 	return store.IDRange{First: c.UIDRange.First, Last: c.UIDRange.Last}
+}
+
+// githubTokens is the people's own GitHub connections, for importing a
+// workflow from a private github.com repository; nil while connectors are
+// off, when imports read public repositories only.
+func githubTokens(reg *connreg.Registry, tokens connectors.TokenSource) workflows.GitHubTokens {
+	if reg == nil || tokens == nil {
+		return nil
+	}
+	return workflows.ConnectorGitHub{Connectors: reg, Tokens: tokens}
 }
 
 // agentModelOf is the agent model of the AI settings in force; nil (AI off)

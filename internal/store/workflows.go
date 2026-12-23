@@ -34,10 +34,14 @@ func (w *Workflows) Publish(ctx context.Context, actor model.Actor, wf model.Wor
 	if err := v.Validate(); err != nil {
 		return model.WorkflowVersion{}, err
 	}
+	if err := wf.Source.ValidateRevision(v.SourceRevision); err != nil {
+		return model.WorkflowVersion{}, err
+	}
 	at := now()
 	err := w.s.mutatePerson(ctx, actor, wf.Publisher, func(q *sqlcgen.Queries) (effect, error) {
 		if _, err := q.InsertWorkflow(ctx, sqlcgen.InsertWorkflowParams{
 			ID: newID(), Publisher: wf.Publisher, Name: wf.Name, Description: wf.Description, CreatedAt: dbtime.From(at),
+			SourceKind: wf.Source.Kind, SourceUrl: wf.Source.URL, SourcePath: wf.Source.Path,
 		}); err != nil {
 			return effect{}, err
 		}
@@ -45,12 +49,15 @@ func (w *Workflows) Publish(ctx context.Context, actor model.Actor, wf model.Wor
 		if err != nil {
 			return effect{}, err
 		}
+		if workflowOf(cur).Source != wf.Source {
+			return effect{}, ErrOtherSource
+		}
 		if cur.Latest > 0 {
 			last, err := q.GetWorkflowVersion(ctx, sqlcgen.GetWorkflowVersionParams{WorkflowID: cur.ID, Version: cur.Latest})
 			if err != nil {
 				return effect{}, err
 			}
-			if last.Tag == v.Tag {
+			if last.Tag == v.Tag || v.SourceRevision != "" && last.SourceRevision == v.SourceRevision {
 				return effect{}, ErrUnchanged
 			}
 		}
@@ -66,14 +73,19 @@ func (w *Workflows) Publish(ctx context.Context, actor model.Actor, wf model.Wor
 		}
 		if err := q.InsertWorkflowVersion(ctx, sqlcgen.InsertWorkflowVersionParams{
 			WorkflowID: cur.ID, Version: v.Version, Repository: v.Repository, Digest: v.Digest, Tag: v.Tag,
-			Changes: v.Changes, PublishedAt: dbtime.From(at),
+			Changes: v.Changes, PublishedAt: dbtime.From(at), SourceRevision: v.SourceRevision,
 		}); err != nil {
 			return effect{}, err
 		}
-		return effect{audit: &auditRow{
-			action: "workflow.publish", kind: "workflow", name: wf.Name, id: cur.ID, owner: wf.Publisher,
-			detail: map[string]string{"version": strconv.FormatInt(v.Version, 10), "digest": v.Digest},
-		}}, nil
+		action, detail := "workflow.publish", map[string]string{"version": strconv.FormatInt(v.Version, 10), "digest": v.Digest}
+		if wf.Source.Kind != "" {
+			action = "workflow.import"
+			detail["source"], detail["revision"] = wf.Source.URL, v.SourceRevision
+			if wf.Source.Path != "" {
+				detail["path"] = wf.Source.Path
+			}
+		}
+		return effect{audit: &auditRow{action: action, kind: "workflow", name: wf.Name, id: cur.ID, owner: wf.Publisher, detail: detail}}, nil
 	})
 	if err != nil {
 		return model.WorkflowVersion{}, err
@@ -195,7 +207,7 @@ func (w *Workflows) WithdrawFor(ctx context.Context, actor model.Actor, publishe
 func versionOf(r sqlcgen.WorkflowVersion) model.WorkflowVersion {
 	return model.WorkflowVersion{
 		WorkflowID: r.WorkflowID, Version: r.Version, Repository: r.Repository, Digest: r.Digest, Tag: r.Tag,
-		Changes: r.Changes, PublishedAt: r.PublishedAt.Time(),
+		Changes: r.Changes, PublishedAt: r.PublishedAt.Time(), SourceRevision: r.SourceRevision,
 	}
 }
 
@@ -203,5 +215,6 @@ func workflowOf(r sqlcgen.Workflow) model.Workflow {
 	return model.Workflow{
 		ID: r.ID, Publisher: r.Publisher, Name: r.Name, Description: r.Description,
 		Latest: r.Latest, CreatedAt: r.CreatedAt.Time(), UpdatedAt: r.UpdatedAt.Time(),
+		Source: model.WorkflowSource{Kind: r.SourceKind, URL: r.SourceUrl, Path: r.SourcePath},
 	}
 }

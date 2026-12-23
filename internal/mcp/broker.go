@@ -3,6 +3,7 @@ package mcp
 import (
 	"context"
 	"encoding/json"
+	"slices"
 	"strings"
 
 	"github.com/modelcontextprotocol/go-sdk/auth"
@@ -95,31 +96,54 @@ func notifier(call *sdk.CallToolRequest) func(context.Context, string) error {
 // (for a job's caller they are the whole list), and
 // sends tools/call of a name holding connectors.ToolSeparator to b, never
 // to Tapas's own tools (whose names never hold it).
+//
+// It also keeps the run tools (runTools) to a job's run token: such a
+// caller is offered its connector calls and the run tools, and nothing
+// else; every other caller is never offered them, and a call of one is
+// refused before it reaches the API. With no broker (connectors off) only
+// that part works.
 func brokerMiddleware(cfg Config) sdk.Middleware {
 	b := cfg.Broker
+	runs := map[string]*sdk.Tool{}
+	for _, t := range runTools(cfg) {
+		runs[t.tool.Name] = t.tool
+	}
 	return func(next sdk.MethodHandler) sdk.MethodHandler {
 		return func(ctx context.Context, method string, req sdk.Request) (sdk.Result, error) {
+			c, haveCaller := callerOf(req)
+			isRun := haveCaller && (c.Job != nil || c.Token.Scope == token.ScopeConnectors)
 			switch method {
 			case "tools/list":
 				// A job's connectors token may only make the connector calls
 				// on its job's list, so it is offered those alone, on one
-				// page, and never Tapas's own tools, even when no job caller
-				// was set for it.
-				if c, ok := callerOf(req); ok && (c.Job != nil || c.Token.Scope == token.ScopeConnectors) {
-					return &sdk.ListToolsResult{Tools: append([]*sdk.Tool{}, b.Tools(ctx, c)...)}, nil
+				// page, with the run tools, and never Tapas's own tools,
+				// even when no job caller was set for it.
+				if isRun {
+					var tools []*sdk.Tool
+					if b != nil {
+						tools = append(tools, b.Tools(ctx, c)...)
+					}
+					for _, t := range runTools(cfg) {
+						tools = append(tools, t.tool)
+					}
+					return &sdk.ListToolsResult{Tools: tools}, nil
 				}
 				res, err := next(ctx, method, req)
 				list, ok := res.(*sdk.ListToolsResult)
-				if err != nil || !ok || list.NextCursor != "" {
+				if err != nil || !ok {
 					return res, err
 				}
-				if c, ok := callerOf(req); ok {
+				list.Tools = slices.DeleteFunc(list.Tools, func(t *sdk.Tool) bool { return runs[t.Name] != nil })
+				if list.NextCursor == "" && haveCaller && b != nil {
 					list.Tools = append(list.Tools, b.Tools(ctx, c)...)
 				}
 				return list, nil
 			case "tools/call":
 				call, ok := req.(*sdk.CallToolRequest)
-				if !ok || call.Params == nil || !strings.Contains(call.Params.Name, connectors.ToolSeparator) {
+				if ok && call.Params != nil && runs[call.Params.Name] != nil && !isRun {
+					return errorResult(reasons.Msg(reasons.MsgRunTokenOnly)), nil
+				}
+				if b == nil || !ok || call.Params == nil || !strings.Contains(call.Params.Name, connectors.ToolSeparator) {
 					break
 				}
 				c, ok := callerOf(req)

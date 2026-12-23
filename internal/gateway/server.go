@@ -75,6 +75,7 @@ import (
 	"github.com/nebari-dev/javo/internal/gateway/storage"
 	"github.com/nebari-dev/javo/internal/gateway/streams"
 	"github.com/nebari-dev/javo/internal/gateway/templates"
+	"github.com/nebari-dev/javo/internal/gateway/workflowrun"
 	"github.com/nebari-dev/javo/internal/gateway/workflows"
 	"github.com/nebari-dev/javo/internal/jobs/engine"
 	"github.com/nebari-dev/javo/internal/model"
@@ -433,7 +434,7 @@ func NewServer(cfg Config) *Server {
 		Secure: cfg.URLs.SecureCookies(cfg.SecureCookies), Limiter: ratelimit.NewLogin(now), Trusted: cfg.TrustedProxies,
 		Clock: cfg.Now, Revalidator: cfg.Revalidator, Tokens: cfg.Tokens, GroupsMaxAge: cfg.API.Tokens.GroupsMaxAge.Duration,
 		Apps: apps.AppTokenWanted(cfg.Store), Jobs: jobs.JobTokenWanted(cfg.Store), Agents: apps.AgentTokens(cfg.Store, ctrljobs.PeopleAccess{People: cfg.People, Roles: cfg.Roles}, trust, now),
-		JobModels: cfg.JobModels,
+		JobModels: cfg.JobModels, RunModels: runModels(cfg),
 	}
 	// A nil broker stays a nil interface: a typed nil would make every
 	// sign-in read the person and log agent_token.collect_failed.
@@ -479,6 +480,7 @@ func NewServer(cfg Config) *Server {
 	// Report a gap: its report-gap action joins the plan catalog, so an
 	// agent's report is filed once the person approves it.
 	gapsAPI := &gaps.API{DB: cfg.Store, Off: !cfg.GapReports.Enabled, Reviewers: cfg.GapReports.Reviewers, Repository: cfg.GapReports.GitHub.Repository, Roles: cfg.Roles, People: cfg.People, Decodes: decodes, Now: now}
+	wf := &workflows.API{DB: cfg.Store, Roles: cfg.Roles, Homes: cfg.Homes, Jobs: jobsAPI, Options: cfg.Workflows}
 	ws := apps.New(apps.Config{
 		Run:   run,
 		Store: cfg.Store, Cluster: cfg.Cluster, Namespaces: nss, Homes: cfg.Homes, Sizing: sz, Exposure: cfg.Exposure,
@@ -492,7 +494,7 @@ func NewServer(cfg Config) *Server {
 		Streams: logStreams, Decodes: decodes, Agent: cfg.Agent, Limit: limitOf(pack),
 		ExtraActions: slices.Concat(connectorActions(cb, cfg.Roles, agentTokensOf(cfg)),
 			jobActions(cb, cfg.Roles, jobsAPI, runsOnKubernetes(cfg.Runs), cfg.JobPlans, ratelimit.NewBuckets()),
-			[]actions.Action{gapsAPI.Action()}),
+			[]actions.Action{gapsAPI.Action(), wf.ImportAction()}),
 	})
 	ws.Register(api)
 	(&secrets.API{DB: cfg.Store, Roles: cfg.Roles}).Register(api)
@@ -557,10 +559,10 @@ func NewServer(cfg Config) *Server {
 		}).Register(api)
 	}
 	jobsAPI.Register(api)
+	(&workflowrun.API{DB: cfg.Store, People: cfg.Store.People(store.IDRange{}), Limiter: ratelimit.NewBuckets(), Now: cfg.Now}).Register(api)
 	if cfg.Approvals != nil {
 		(&approvalsapi.API{Service: cfg.Approvals, Apps: cfg.Store.Apps()}).Register(api)
 	}
-	wf := &workflows.API{DB: cfg.Store, Roles: cfg.Roles, Homes: cfg.Homes, Jobs: jobsAPI, Options: cfg.Workflows}
 	if cfg.Connectors != nil {
 		wf.Connectors = cfg.Connectors
 	}
@@ -589,9 +591,10 @@ func NewServer(cfg Config) *Server {
 	}
 	if p := cfg.AgentModel; p != nil {
 		// A job's token is admitted only in person mode (the proxy has
-		// Credentials), for a job JobModels admitted (spec T2, Q44).
+		// Credentials), for a job JobModels admitted (spec T2, Q44); a
+		// workflow run's token in either mode, as RunModels admits it.
 		p.Caller = func(ctx context.Context) (string, bool) {
-			ok := authn.ViaAgentModelToken(ctx) || (p.Credentials != nil && authn.ViaModelJobToken(ctx))
+			ok := authn.ViaAgentModelToken(ctx) || authn.ViaRunModelToken(ctx) || (p.Credentials != nil && authn.ViaModelJobToken(ctx))
 			return authn.User(ctx).ID, ok
 		}
 		p.Register(apiMux)
@@ -606,6 +609,14 @@ func NewServer(cfg Config) *Server {
 			return person, ok || authn.ViaAppModelToken(ctx)
 		}
 		p.NoMemory = func(ctx context.Context) bool { return !authn.ViaAgentModelToken(ctx) && authn.ViaAppModelToken(ctx) }
+	}
+	// A workflow run's prompts may hold other people's answers: its calls
+	// never touch its owner's memories either.
+	if p := cfg.AgentModel; p != nil {
+		others := p.NoMemory
+		p.NoMemory = func(ctx context.Context) bool {
+			return authn.ViaRunModelToken(ctx) || others != nil && others(ctx)
+		}
 	}
 	mux.Handle("/api/", noSniff(authn.SameOrigin(a.RequireUser(catalogFallback(apiMux)))))
 	// The clone steps of app pods read the repositories Tapas keeps with

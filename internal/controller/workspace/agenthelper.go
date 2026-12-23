@@ -47,6 +47,19 @@ const (
 	HelperMCPURL = agentHelperMCPURL
 )
 
+// The model variables an agent app gets (addAgent, addAgentHelper), which
+// a job run that uses a model gets the same way: the helper holds the key
+// and the real base URL; the main container gets the mode, the model, the
+// other models and HelperModelURL.
+const (
+	AgentModeEnv    = envAgentMode
+	AgentModelEnv   = envAgentModel
+	AgentModelsEnv  = envAgentModels
+	AgentBaseURLEnv = envAgentBaseURL
+	AgentKeyEnv     = envAgentKey
+	HelperModelURL  = agentHelperModelURL
+)
+
 // addAgentHelper keeps a coding agent's credentials (a template of
 // model.CategoryAgents) out of its main unit: the API token (JAVO_TOKEN)
 // and the model key (JAVO_AGENT_KEY, the app's token on the platform's model

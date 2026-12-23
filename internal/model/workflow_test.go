@@ -69,6 +69,7 @@ func TestParseWorkflowSpecChecksWhatRunsAndHowItStarts(t *testing.T) {
 		{"a schedule with an unknown time zone", "triggers", "\n  - kind: schedule\n    cron: \"0 8 * * 1\"\n    timeZone: Mars/Olympus", "triggers[0].timeZone", ""},
 		{"a cron without a time zone", "triggers", "\n  - kind: schedule\n    cron: \"0 8 * * 1\"", "triggers[0].timeZone", "together"},
 		{"the same kind twice", "triggers", "\n  - kind: schedule\n  - kind: schedule", "triggers[1].kind", "more than once"},
+		{"an answer trigger with a cron", "triggers", "\n  - kind: answer\n    cron: \"0 8 * * 1\"\n    timeZone: UTC", "triggers[0].cron", "schedule"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			_, err := model.ParseWorkflowSpec(spec(t, tc.key, tc.value))
@@ -124,6 +125,40 @@ func TestParseWorkflowSpecTakesAScheduleWithoutASuggestedTime(t *testing.T) {
 	}
 }
 
+// An input with an empty default is optional; one with none must be
+// filled by the installer, unless the answer trigger sets it.
+func TestInstallerFillsOnlyInputsWithNoDefault(t *testing.T) {
+	s, err := model.ParseWorkflowSpec([]byte("task: run\ntriggers: [{kind: answer}]\ninputs:\n" +
+		"  - {name: report, type: string, default: \"\"}\n  - {name: region, type: string}\n  - {name: key, type: string}\n  - {name: status, type: string}\n"))
+	valid(t, err)
+	for name, want := range map[string]bool{"report": false, "region": true, "key": false, "status": false, "nothing": false} {
+		if got := s.InstallerFills(name); got != want {
+			t.Errorf("InstallerFills(%s) = %v, want %v", name, got, want)
+		}
+	}
+	if got := s.TriggerInputs(); len(got) != 2 || got[0] != "key" || got[1] != "status" {
+		t.Errorf("TriggerInputs = %v", got)
+	}
+	noTrigger, err := model.ParseWorkflowSpec([]byte("task: run\ntriggers: [{kind: schedule}]\ninputs:\n  - {name: key, type: string}\n"))
+	valid(t, err)
+	if !noTrigger.InstallerFills("key") {
+		t.Error("without the answer trigger, key with no default is the installer's to fill")
+	}
+}
+
+// A workflow may run again when a question it asked is answered: the
+// answer trigger, alone or with a schedule.
+func TestParseWorkflowSpecTakesTheAnswerTrigger(t *testing.T) {
+	s, err := model.ParseWorkflowSpec([]byte("task: talk\ntriggers: [{kind: answer}, {kind: schedule}]\n"))
+	valid(t, err)
+	if !s.HasTrigger(model.WorkflowTriggerAnswer) || !s.HasTrigger(model.WorkflowTriggerSchedule) {
+		t.Errorf("triggers = %+v", s.Triggers)
+	}
+	if s, _ := model.ParseWorkflowSpec([]byte("task: talk\ntriggers: [{kind: schedule}]\n")); s.HasTrigger(model.WorkflowTriggerAnswer) {
+		t.Errorf("a schedule alone has the answer trigger")
+	}
+}
+
 // Keys match exactly: "TASK" or "Calls" is not the field another reader of
 // workflow.yaml would see, so a spec may not hide one behind it.
 func TestParseWorkflowSpecRefusesAKeyInAnotherCase(t *testing.T) {
@@ -150,7 +185,7 @@ func TestParseWorkflowSpecReadsAFullSpec(t *testing.T) {
 	if len(s.Triggers) != 1 || s.Triggers[0].Kind != "schedule" || s.Triggers[0].Cron != "0 8 * * 1" || s.Triggers[0].TimeZone != "Europe/Berlin" {
 		t.Errorf("triggers = %+v", s.Triggers)
 	}
-	if len(s.Inputs) != 2 || s.Inputs[0].Description != "The repository to report on" || s.Inputs[1].Default != "7" {
+	if len(s.Inputs) != 2 || s.Inputs[0].Description != "The repository to report on" || s.Inputs[1].DefaultValue() != "7" {
 		t.Errorf("inputs = %+v", s.Inputs)
 	}
 	if strings.Join(s.Access.Calls, ",") != "github__list_issues,slack__post_message" {

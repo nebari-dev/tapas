@@ -154,7 +154,7 @@ func (a *API) install(ctx context.Context, in *installInput) (*struct{ Body Inst
 	if err != nil {
 		return nil, err
 	}
-	params, err := withInputs(bun.spec.Parameters(), inputs)
+	params, err := withInputs(&bun.spec, bun.spec.Parameters(), inputs)
 	if err != nil {
 		return nil, err
 	}
@@ -168,7 +168,7 @@ func (a *API) install(ctx context.Context, in *installInput) (*struct{ Body Inst
 	}
 	detail, err := a.Jobs.CreateInstalled(ctx, jobs.Installing{
 		DisplayName: display, Template: template, Folder: folder, Task: bun.spec.Task, Parameters: params, Schedule: schedule,
-	}, model.JobInstalled{Workflow: w.ID, Version: v.Version},
+	}, model.JobInstalled{Workflow: w.ID, Version: v.Version, OnAnswer: bun.spec.HasTrigger(model.WorkflowTriggerAnswer), AskOthers: bun.spec.Access.AskPeople, Model: bun.spec.Model},
 		func() error { return a.unpack(ctx, u.ID, folder, bun) },
 		func() { a.removeFolder(ctx, u.ID, folder) })
 	if err != nil {
@@ -181,7 +181,7 @@ func (a *API) install(ctx context.Context, in *installInput) (*struct{ Body Inst
 // the installer's value when they gave one; a value for an input the
 // workflow does not have is refused. Values are checked against their
 // types with the job.
-func withInputs(params []model.JobParameter, values map[string]string) ([]model.JobParameter, error) {
+func withInputs(spec *model.WorkflowSpec, params []model.JobParameter, values map[string]string) ([]model.JobParameter, error) {
 	for name, value := range values {
 		i := -1
 		for j, p := range params {
@@ -194,9 +194,10 @@ func withInputs(params []model.JobParameter, values map[string]string) ([]model.
 		}
 		params[i].Default = value
 	}
-	// An input workflow.yaml gives no default is one the person must fill.
+	// An input workflow.yaml gives no default is one the person must fill;
+	// one with an empty default is optional, and the trigger fills its own.
 	for _, p := range params {
-		if p.Default == "" {
+		if p.Default == "" && spec.InstallerFills(p.Name) {
 			return nil, problem.FieldError("inputs."+p.Name, reasons.MsgWorkflowInputRequired, p.Name)
 		}
 	}

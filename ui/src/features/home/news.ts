@@ -5,6 +5,7 @@
 // agent's own; nothing here writes a summary.
 import type { ApprovalRequest, JobRuns, JobView, Plan, RunMessage, RunView, SharedApp, Workspace } from '../../api'
 import { problemStep } from '../apps/status'
+import { visibleText } from '../../lib/visibleText'
 import { isFailedOutcome } from '../jobs/format'
 import { agentOf, askedLine, askerName, describe, failed as failedText } from '../approvals/copy'
 
@@ -14,7 +15,7 @@ export const NEW_FOR_MS = 7 * 24 * 3600 * 1000
 /** How far back the Activity page reaches: as long as decided approvals are kept. */
 export const ACTIVITY_MS = 30 * 24 * 3600 * 1000
 
-export type UpdateKind = 'run' | 'shared' | 'approval' | 'app'
+export type UpdateKind = 'run' | 'shared' | 'approval' | 'app' | 'notice'
 
 export interface Update {
   key: string
@@ -41,6 +42,8 @@ export interface Update {
   failed?: boolean
   /** A workflow run that succeeded: only its agent's words replace its line. */
   succeeded?: boolean
+  /** The run set its own line (set_result): it is the body, and its agent's words never replace it. */
+  hasResult?: boolean
 }
 
 const time = (iso: string | undefined): number => {
@@ -72,18 +75,21 @@ function runUpdate(job: Pick<JobView, 'name' | 'displayName'>, run: RunView, pro
       ? `Finished with ${plural(files, 'file')}.`
       : 'Finished.'
     : (problem ?? run.title ?? OUTCOME_WORDS[run.outcome] ?? 'The run ended.')
+  // A line the run set for people (set_result) says what it did, ended well or not.
+  const result = run.result?.trim() ? visibleText(run.result) : ''
   return [
     {
       key: `run:${job.name}:${run.id}`,
       kind: 'run',
       at,
       title: job.displayName || job.name,
-      body,
+      body: result || body,
       to: `/jobs/${encodeURIComponent(job.name)}/runs/${encodeURIComponent(run.id)}`,
       job: job.name,
       run: run.id,
       failed,
       succeeded,
+      hasResult: result !== '',
     },
   ]
 }

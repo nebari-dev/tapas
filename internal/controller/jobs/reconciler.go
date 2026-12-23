@@ -64,6 +64,12 @@ type Reconciler struct {
 	// start in that agent's lock, and a job whose runs cannot is Blocked
 	// as AgentLockUnavailable.
 	LockAgents bool
+	// Agent is the admin's models for coding agents (shared mode), and
+	// PersonModels each owner's own list (person mode), as the app
+	// reconciler has them: the model a run of an installed workflow that
+	// uses one gets (runModelOf). Neither set gives such a run none.
+	Agent        func(ctx context.Context) (model.AgentSet, error)
+	PersonModels func(ctx context.Context, owner string) (models []string, model string, err error)
 	// PixiImage installs the environment of a job that runs in one
 	// (internal/pixienv). Without it such a job is Blocked.
 	PixiImage string
@@ -170,6 +176,8 @@ type verdict struct {
 	api API
 	// connectors is the connectors token of a job with a call list.
 	connectors API
+	// model is the model the runs of a workflow that uses one get.
+	model RunModel
 	// env is the files of the job's environment; nil when it names none.
 	env *model.EnvironmentFiles
 	// maker is the coding agent that made the job (Inputs.Maker).
@@ -337,6 +345,11 @@ func (r *Reconciler) assess(ctx context.Context, job *model.Job, now time.Time) 
 	if v.connectors, err = r.syncConnectorToken(ctx, job); err != nil {
 		return verdict{}, err
 	}
+	if v.connectors.Secret != "" {
+		if v.model, err = r.runModelOf(ctx, job); err != nil {
+			return verdict{}, err
+		}
+	}
 	if s := job.Spec.Schedule; s != nil {
 		p, err := schedule.Next(s.Cron, s.TimeZone, now, 3)
 		if err != nil {
@@ -381,9 +394,36 @@ func atRunCap(l store.Limits, active, running int64) bool {
 	return l.RunsPerJob > 0 && active >= l.RunsPerJob || l.RunsPerPerson > 0 && running >= l.RunsPerPerson
 }
 
+// runModelOf is the model the runs of job get: none unless it is an
+// installed workflow whose owner accepted that it uses a model
+// (JobInstalled.Model); then the owner's default in person mode, else the
+// admin's model for coding agents, else AgentModeLogin (none to give).
+func (r *Reconciler) runModelOf(ctx context.Context, job *model.Job) (RunModel, error) {
+	if job.Installed == nil || !job.Installed.Model {
+		return RunModel{}, nil
+	}
+	if r.PersonModels != nil {
+		models, def, err := r.PersonModels(ctx, job.Owner)
+		if err != nil || def == "" {
+			return RunModel{Mode: model.AgentModeLogin}, err
+		}
+		return RunModel{Mode: model.AgentModePlatform, Model: def, More: model.AgentModels(def, models)[1:]}, nil
+	}
+	if r.Agent != nil {
+		set, err := r.Agent(ctx)
+		if err != nil {
+			return RunModel{}, err
+		}
+		if set.Model != "" {
+			return RunModel{Mode: model.AgentModePlatform, Model: set.Model, More: set.More}, nil
+		}
+	}
+	return RunModel{Mode: model.AgentModeLogin}, nil
+}
+
 // inputs is what renders the job's runs under verdict v.
 func (r *Reconciler) inputs(job *model.Job, v verdict) Inputs {
-	return Inputs{Job: job, Template: v.tpl, RunnerImage: r.RunnerImage, Layout: v.layout, Secrets: v.secrets, Size: v.size, API: v.api, Connectors: v.connectors,
+	return Inputs{Job: job, Template: v.tpl, RunnerImage: r.RunnerImage, Layout: v.layout, Secrets: v.secrets, Size: v.size, API: v.api, Connectors: v.connectors, Model: v.model,
 		Environment: v.env, PixiImage: r.PixiImage, Envs: r.Envs, MaxTimeout: r.MaxTimeout, Maker: v.maker, LockAgents: r.LockAgents}
 }
 
@@ -988,12 +1028,29 @@ func (r *Reconciler) Setup(d loop.Driver, feed *dbsource.Feed) error {
 	if err := d.Add(&sweep.Runner{What: "jobs", Sweep: r.Sweep, Every: r.ResyncEvery, Changes: feed.Subscribe()}); err != nil {
 		return err
 	}
+	if err := d.Add(&sweep.Runner{What: "questions", Sweep: r.markOverdue, Every: OverdueEvery, Changes: feed.Subscribe()}); err != nil {
+		return err
+	}
 	return d.Reconcile("job", r,
 		dbsource.For(feed.Subscribe(), "jobs", r.ResyncEvery, r.allJobs),
 		dbsource.Fan(feed.Subscribe(), "job_runs", r.jobOfRun),
 		dbsource.Fan(feed.Subscribe(), "templates", r.jobsOfTemplate),
 		dbsource.Fan(feed.Subscribe(), "people", r.jobsOfPerson),
 		r.runs())
+}
+
+// OverdueEvery is how often the questions that passed their due date are
+// ended as overdue, each waking its workflow copy when it has the answer
+// trigger: a question goes overdue at most this long after its due time.
+const OverdueEvery = time.Minute
+
+// markOverdue ends the open questions whose due date has passed.
+func (r *Reconciler) markOverdue(ctx context.Context) error {
+	n, err := r.Store.Questions().MarkOverdue(ctx, r.Now())
+	if n > 0 {
+		log.FromContext(ctx).Info("questions passed their due date", "count", n)
+	}
+	return err
 }
 
 // runs feeds the controller the job of every run the executor saw change.
@@ -1078,22 +1135,22 @@ func (r *Reconciler) syncToken(ctx context.Context, job *model.Job, tpl *model.T
 // (see RunSecretName).
 func connectorsSecretName(job *model.Job) string { return jobName(job) + ".job-connectors" }
 
-// syncConnectorToken gives a job with a call list (Job.Connectors) a token
-// of scope connectors, made once and kept in the bundle
+// syncConnectorToken gives a job with a call list (Job.Connectors), or a
+// workflow job (model.Job.HasRunToken), a token of scope connectors, made once and kept in the bundle
 // connectorsSecretName, which only its runs' agent helper reads
 // (Inputs.Connectors). Every job whose runs are not Kubernetes Jobs
 // (OnKubernetes), which never get the helper, has it revoked and its
-// bundle deleted. A job without a call list gets none; endConnectorToken
-// ends the one it had.
+// bundle deleted. Any other job gets none; endConnectorToken ends the one
+// it had.
 func (r *Reconciler) syncConnectorToken(ctx context.Context, job *model.Job) (API, error) {
 	if !r.OnKubernetes {
 		return API{}, r.dropConnectorToken(ctx, job)
 	}
-	if job.Connectors == nil {
+	if !job.HasRunToken() {
 		return API{}, nil
 	}
 	if r.Tokens == nil {
-		return API{}, errors.New("the job has connector calls, but the controller has no token store")
+		return API{}, errors.New("the job's runs get a run token, but the controller has no token store")
 	}
 	return r.keepToken(ctx, job, connectorsSecretName(job), token.ScopeConnectors, "job "+job.Name+" connectors", "connectors token")
 }
@@ -1151,13 +1208,13 @@ func (r *Reconciler) dropToken(ctx context.Context, job *model.Job) error {
 	return r.dropBundle(ctx, job, apiSecretName(job))
 }
 
-// endConnectorToken ends the connectors token of a job on Kubernetes whose
-// call list was removed: the token is revoked at once, and its bundle is
+// endConnectorToken ends the connectors token of a job on Kubernetes that
+// no longer has one (its call list was removed, and it is no workflow job): the token is revoked at once, and its bundle is
 // deleted once no run of the job is still going (seen), so a retry or a
 // replacement pod of a going run can still start; its helper's calls are
 // refused. Revoking again finds no token and does nothing.
 func (r *Reconciler) endConnectorToken(ctx context.Context, job *model.Job, seen []seenRun) error {
-	if job.Connectors != nil || !r.OnKubernetes {
+	if job.HasRunToken() || !r.OnKubernetes {
 		return nil
 	}
 	if !slices.ContainsFunc(seen, func(s seenRun) bool { return s.st != nil && going(s.st) }) {

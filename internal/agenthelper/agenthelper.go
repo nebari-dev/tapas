@@ -7,7 +7,7 @@
 // Tapas API (paths under /api/, and MCPPath, where the agent finds its
 // owner's connectors and the organization's Frames) and the model's base URL
 // (under ModelPrefix), nothing else, so it is no open proxy. A job's helper
-// also names the run on MCPPath (RunHeader, AttemptHeader); the client can
+// also names the run on MCPPath and RunRoute (RunHeader, AttemptHeader); the client can
 // never set those headers on any route. It logs each request's method and
 // path, never a header or a body.
 package agenthelper
@@ -34,6 +34,12 @@ const apiPrefix = "/api/"
 
 // MCPPath is the gateway's MCP endpoint, served with the app's token.
 const MCPPath = "/mcp"
+
+// RunRoute is where a job's run reaches its own API routes (asking people,
+// its state, what started it): the route and every path under it. The
+// helper names the run there as on MCPPath. It is token.RunRoute, written
+// here so the helper does not import the token store.
+const RunRoute = "/api/run"
 
 // The headers a job's helper sends on MCPPath: the run's row id and the
 // attempt (the run's pod name). The gateway counts and records the job's
@@ -158,11 +164,17 @@ func (c Config) routeOf(p string) (route, bool) {
 	}
 	switch {
 	case c.Token != "" && (strings.HasPrefix(p, apiPrefix) || p == MCPPath):
-		return route{target: origin(c.API), key: c.Token, path: p, run: p == MCPPath && c.Run != ""}, true
+		return route{target: origin(c.API), key: c.Token, path: p, run: namesRun(p) && c.Run != ""}, true
 	case c.Model != nil && (p == ModelPrefix || strings.HasPrefix(p, ModelPrefix+"/")):
 		return route{target: c.Model, key: c.ModelKey, path: strings.TrimPrefix(p, ModelPrefix)}, true
 	}
 	return route{}, false
+}
+
+// namesRun is whether the helper names its run on a request for path p:
+// MCPPath, RunRoute and the paths under it.
+func namesRun(p string) bool {
+	return p == MCPPath || p == RunRoute || strings.HasPrefix(p, RunRoute+"/")
 }
 
 // origin is u without its path: API paths are the gateway's own.

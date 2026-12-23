@@ -149,6 +149,8 @@ type Client struct {
 	limits  Limits
 	http    *auth.Client
 	timeout time.Duration
+	// anywhere takes a repository on any registry (NewPublic).
+	anywhere bool
 }
 
 // DefaultTimeout bounds one Publish, Inspect, ReadFile or Archive.
@@ -164,7 +166,22 @@ func New(reg Registry, limits Limits) *Client {
 	if h, _, err := net.SplitHostPort(reg.Host); err == nil {
 		host = h
 	}
-	g := httpx.Guard{PublicOnly: true, Internal: []string{host}}
+	return newClient(reg, limits, httpx.Guard{PublicOnly: true, Internal: []string{host}})
+}
+
+// NewPublic returns a Client that only reads, from any registry,
+// anonymously and over https only: for importing a bundle someone names.
+// It reaches no loopback, private or metadata address, a redirect's
+// included, except the hosts in allow (an admin's list), which may be
+// private but not metadata addresses. Inspect, ReadFile, Archive and Files
+// take any repository; Publish has no registry to push to.
+func NewPublic(allow []string, limits Limits) *Client {
+	c := newClient(Registry{}, limits, httpx.Guard{PublicOnly: true, Internal: allow})
+	c.anywhere = true
+	return c
+}
+
+func newClient(reg Registry, limits Limits, g httpx.Guard) *Client {
 	t := g.Transport()
 	t.ResponseHeaderTimeout = 30 * time.Second
 	hc := &http.Client{
@@ -221,14 +238,14 @@ func (c *Client) bounded(ctx context.Context) (context.Context, context.CancelFu
 // under the configured registry and namespace and name no tag or digest.
 func (c *Client) repository(full string) (*remote.Repository, error) {
 	base := c.reg.base()
-	if !strings.HasPrefix(full, base+"/") {
+	if !c.anywhere && !strings.HasPrefix(full, base+"/") {
 		return nil, fmt.Errorf("%w: %s is not under %s", ErrOtherRegistry, full, base)
 	}
 	repo, err := remote.NewRepository(full)
 	if err != nil || repo.Reference.Reference != "" {
 		return nil, fmt.Errorf("%w: repository %q", ErrInvalid, full)
 	}
-	if repo.Reference.Registry != c.reg.Host {
+	if !c.anywhere && repo.Reference.Registry != c.reg.Host {
 		return nil, fmt.Errorf("%w: %s is not on %s", ErrOtherRegistry, full, c.reg.Host)
 	}
 	repo.PlainHTTP = c.reg.PlainHTTP

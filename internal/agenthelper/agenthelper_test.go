@@ -304,10 +304,11 @@ func TestThereIsNoFramesRoute(t *testing.T) {
 	}
 }
 
-// A job's helper names its run on /mcp and nothing else does: whatever run
-// headers the client sends, in any case and however often, never reach the
-// upstream. With Run set, /mcp carries exactly the helper's own values;
-// every other route, and /mcp without Run, carries neither header.
+// A job's helper names its run on /mcp and on the run's own API routes
+// (RunRoute) and nothing else does: whatever run headers the client sends,
+// in any case and however often, never reach the upstream. With Run set,
+// those routes carry exactly the helper's own values; every other route,
+// and they without Run, carry neither header.
 func TestOnlyTheHelperNamesTheRun(t *testing.T) {
 	var hdr http.Header
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -348,6 +349,10 @@ func TestOnlyTheHelperNamesTheRun(t *testing.T) {
 		{"mcp without a run", dashes, "", MCPPath, nil, nil},
 		{"api with a run", dashes, "run-1", "/api/me", nil, nil},
 		{"api without a run", dashes, "", "/api/me", nil, nil},
+		{"the run route with a run", dashes, "run-1", RunRoute, []string{"run-1"}, []string{"job-pod-abc"}},
+		{"under the run route with a run", dashes, "run-1", RunRoute + "/questions", []string{"run-1"}, []string{"job-pod-abc"}},
+		{"under the run route without a run", dashes, "", RunRoute + "/questions", nil, nil},
+		{"a route that only looks like the run route", dashes, "run-1", RunRoute + "s", nil, nil},
 		{"model with a run", dashes, "run-1", ModelPrefix + "/chat/completions", nil, nil},
 		{"model without a run", dashes, "", ModelPrefix + "/chat/completions", nil, nil},
 		{"mcp with a run, underscores", underscores, "run-1", MCPPath, []string{"run-1"}, []string{"job-pod-abc"}},

@@ -71,6 +71,63 @@ func TestInstallMakesTheInstallersOwnPausedCopy(t *testing.T) {
 	}
 }
 
+// A version whose workflow.yaml has the answer trigger makes a copy that
+// runs when a question it asked is answered; one without it does not.
+func TestInstallRecordsTheAnswerTrigger(t *testing.T) {
+	t.Parallel()
+	f, _, homes := published(t)
+	spec := "task: report\ntriggers:\n  - kind: answer\n  - kind: schedule\nmodel: true\naccess:\n  askPeople: true\n"
+	homes.Save(t.Context(), apitest.AliceID, "flows/sales/workflow.yaml", []byte(spec), "")
+	id := publishV1(t, f)
+	if w := f.Do("POST", "/api/workflows/"+id+"/install", `{"schedule":null}`, f.Session(apitest.BobID)); w.Code != http.StatusCreated {
+		t.Fatalf("install: %d %s", w.Code, w.Body)
+	}
+	for _, j := range f.Jobs() {
+		if j.Owner == apitest.BobID && (j.Installed == nil || !j.Installed.OnAnswer || !j.Installed.Model || !j.Installed.AskOthers) {
+			t.Errorf("bob's copy %+v, want it on the answer trigger, using a model and asking others", j.Installed)
+		}
+	}
+}
+
+// An input declared with an empty default is optional at install: empty is
+// its value. The inputs the answer trigger sets (key, answer, status) are
+// never asked for. An input with no default at all must still be filled.
+func TestInstallAsksOnlyForInputsWithNoDefault(t *testing.T) {
+	t.Parallel()
+	f, _, homes := published(t)
+	spec := "task: report\ntriggers:\n  - kind: answer\ninputs:\n" +
+		"  - {name: report, type: string, default: \"\"}\n" +
+		"  - {name: key, type: string}\n  - {name: answer, type: string}\n  - {name: status, type: string, default: \"\"}\n" +
+		"  - {name: region, type: string}\n"
+	homes.Save(t.Context(), apitest.AliceID, "flows/sales/workflow.yaml", []byte(spec), "")
+	id := publishV1(t, f)
+	bob := f.Session(apitest.BobID)
+	w := f.Do("POST", "/api/workflows/"+id+"/install", `{"schedule":null}`, bob)
+	if w.Code != http.StatusUnprocessableEntity || !strings.Contains(w.Body.String(), "region") ||
+		strings.Contains(w.Body.String(), "report") || strings.Contains(w.Body.String(), `inputs.key`) {
+		t.Fatalf("install without region: %d %s; want region, and only region, asked for", w.Code, w.Body)
+	}
+	if w := f.Do("POST", "/api/workflows/"+id+"/install", `{"schedule":null,"inputs":{"region":"eu"}}`, bob); w.Code != http.StatusCreated {
+		t.Fatalf("install with region: %d %s", w.Code, w.Body)
+	}
+	for _, j := range f.Jobs() {
+		if j.Owner != apitest.BobID {
+			continue
+		}
+		got := map[string]string{}
+		for _, p := range j.Spec.Parameters {
+			got[p.Name] = p.Default
+		}
+		if len(got) != 5 || got["region"] != "eu" || got["report"] != "" || got["key"] != "" {
+			t.Errorf("bob's parameters %v", got)
+		}
+	}
+	read := f.Do("GET", "/api/workflows/"+id+"/versions/1", "", bob)
+	if !strings.Contains(read.Body.String(), `"triggerInputs":["key","answer","status"]`) || !strings.Contains(read.Body.String(), `{"name":"report","type":"string","default":""}`) {
+		t.Errorf("the version says %s; want the trigger's inputs named and report's empty default kept", read.Body)
+	}
+}
+
 // Without a schedule the copy runs only when its owner asks.
 func TestInstallWithoutAScheduleRunsOnDemand(t *testing.T) {
 	t.Parallel()

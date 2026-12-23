@@ -165,6 +165,9 @@ func (c *Client) PublishPlan(ctx context.Context, repo string, src fs.FS, id str
 }
 
 func (c *Client) publish(ctx context.Context, repo string, src fs.FS, wantID string) (Manifest, error) {
+	if c.anywhere {
+		return Manifest{}, fmt.Errorf("%w: a client for any registry only reads", ErrOtherRegistry)
+	}
 	ctx, cancel := c.bounded(ctx)
 	defer cancel()
 	p, core, err := plan(src, c.limits)

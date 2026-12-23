@@ -24,7 +24,7 @@ func (q *Queries) DeleteRun(ctx context.Context, id string) (int64, error) {
 }
 
 const getRun = `-- name: GetRun :one
-SELECT id, job_id, handle, trigger, created_at, requested_at, scheduled_at, started_at, finished_at, outcome, reason, message, output_path, outputs, parameters, cancel_requested, notified_at, slot FROM job_runs WHERE id = $1
+SELECT id, job_id, handle, trigger, created_at, requested_at, scheduled_at, started_at, finished_at, outcome, reason, message, output_path, outputs, parameters, cancel_requested, notified_at, slot, result FROM job_runs WHERE id = $1
 `
 
 func (q *Queries) GetRun(ctx context.Context, id string) (JobRun, error) {
@@ -49,12 +49,13 @@ func (q *Queries) GetRun(ctx context.Context, id string) (JobRun, error) {
 		&i.CancelRequested,
 		&i.NotifiedAt,
 		&i.Slot,
+		&i.Result,
 	)
 	return i, err
 }
 
 const getRunByHandle = `-- name: GetRunByHandle :one
-SELECT id, job_id, handle, trigger, created_at, requested_at, scheduled_at, started_at, finished_at, outcome, reason, message, output_path, outputs, parameters, cancel_requested, notified_at, slot FROM job_runs WHERE job_id = $1 AND handle = $2
+SELECT id, job_id, handle, trigger, created_at, requested_at, scheduled_at, started_at, finished_at, outcome, reason, message, output_path, outputs, parameters, cancel_requested, notified_at, slot, result FROM job_runs WHERE job_id = $1 AND handle = $2
 `
 
 type GetRunByHandleParams struct {
@@ -84,12 +85,13 @@ func (q *Queries) GetRunByHandle(ctx context.Context, arg GetRunByHandleParams) 
 		&i.CancelRequested,
 		&i.NotifiedAt,
 		&i.Slot,
+		&i.Result,
 	)
 	return i, err
 }
 
 const getRunBySlot = `-- name: GetRunBySlot :one
-SELECT id, job_id, handle, trigger, created_at, requested_at, scheduled_at, started_at, finished_at, outcome, reason, message, output_path, outputs, parameters, cancel_requested, notified_at, slot FROM job_runs WHERE job_id = $1 AND slot = $2
+SELECT id, job_id, handle, trigger, created_at, requested_at, scheduled_at, started_at, finished_at, outcome, reason, message, output_path, outputs, parameters, cancel_requested, notified_at, slot, result FROM job_runs WHERE job_id = $1 AND slot = $2
 `
 
 type GetRunBySlotParams struct {
@@ -119,6 +121,7 @@ func (q *Queries) GetRunBySlot(ctx context.Context, arg GetRunBySlotParams) (Job
 		&i.CancelRequested,
 		&i.NotifiedAt,
 		&i.Slot,
+		&i.Result,
 	)
 	return i, err
 }
@@ -182,7 +185,7 @@ func (q *Queries) InsertRun(ctx context.Context, arg InsertRunParams) (int64, er
 }
 
 const listRunsByJob = `-- name: ListRunsByJob :many
-SELECT id, job_id, handle, trigger, created_at, requested_at, scheduled_at, started_at, finished_at, outcome, reason, message, output_path, outputs, parameters, cancel_requested, notified_at, slot FROM job_runs WHERE job_id = $1 ORDER BY created_at DESC, id DESC
+SELECT id, job_id, handle, trigger, created_at, requested_at, scheduled_at, started_at, finished_at, outcome, reason, message, output_path, outputs, parameters, cancel_requested, notified_at, slot, result FROM job_runs WHERE job_id = $1 ORDER BY created_at DESC, id DESC
 `
 
 func (q *Queries) ListRunsByJob(ctx context.Context, jobID string) ([]JobRun, error) {
@@ -213,6 +216,7 @@ func (q *Queries) ListRunsByJob(ctx context.Context, jobID string) ([]JobRun, er
 			&i.CancelRequested,
 			&i.NotifiedAt,
 			&i.Slot,
+			&i.Result,
 		); err != nil {
 			return nil, err
 		}
@@ -228,7 +232,7 @@ func (q *Queries) ListRunsByJob(ctx context.Context, jobID string) ([]JobRun, er
 }
 
 const listUnnotifiedRuns = `-- name: ListUnnotifiedRuns :many
-SELECT id, job_id, handle, trigger, created_at, requested_at, scheduled_at, started_at, finished_at, outcome, reason, message, output_path, outputs, parameters, cancel_requested, notified_at, slot FROM job_runs
+SELECT id, job_id, handle, trigger, created_at, requested_at, scheduled_at, started_at, finished_at, outcome, reason, message, output_path, outputs, parameters, cancel_requested, notified_at, slot, result FROM job_runs
 WHERE notified_at IS NULL AND finished_at IS NOT NULL AND outcome IN ($1, $2, $3)
 ORDER BY created_at, id
 `
@@ -270,6 +274,7 @@ func (q *Queries) ListUnnotifiedRuns(ctx context.Context, arg ListUnnotifiedRuns
 			&i.CancelRequested,
 			&i.NotifiedAt,
 			&i.Slot,
+			&i.Result,
 		); err != nil {
 			return nil, err
 		}
@@ -307,6 +312,24 @@ UPDATE job_runs SET cancel_requested = TRUE WHERE id = $1 AND finished_at IS NUL
 
 func (q *Queries) RequestRunCancel(ctx context.Context, id string) (int64, error) {
 	result, err := q.db.ExecContext(ctx, requestRunCancel, id)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const setRunResult = `-- name: SetRunResult :execrows
+UPDATE job_runs SET result = $1 WHERE id = $2
+`
+
+type SetRunResultParams struct {
+	Result string
+	ID     string
+}
+
+// The line a run set for people to see; the last write wins.
+func (q *Queries) SetRunResult(ctx context.Context, arg SetRunResultParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, setRunResult, arg.Result, arg.ID)
 	if err != nil {
 		return 0, err
 	}

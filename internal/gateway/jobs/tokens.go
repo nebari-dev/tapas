@@ -14,7 +14,8 @@ import (
 // token of that scope (model.DefaultAPIAccess). A token of scope connectors
 // is wanted while the job exists, is not deleted and has a grant, whatever
 // its template gives, also while the grant is void: a call then gets the
-// refusal that says why, not a bare 401.
+// refusal that says why, not a bare 401; a workflow job's is wanted with
+// no grant too (model.Job.HasRunToken).
 func JobTokenWanted(db *store.Store) token.JobCheck {
 	return func(ctx context.Context, id string, scope token.Scope) (string, bool, error) {
 		job, err := db.Jobs().Get(ctx, id)
@@ -26,7 +27,7 @@ func JobTokenWanted(db *store.Store) token.JobCheck {
 		case !job.DeletedAt.IsZero():
 			return job.Spec.Template, false, nil
 		case scope == token.ScopeConnectors:
-			return job.Spec.Template, job.Connectors != nil, nil
+			return job.Spec.Template, job.HasRunToken(), nil
 		}
 		tpl, err := db.Templates().Get(ctx, job.Spec.Template)
 		switch {

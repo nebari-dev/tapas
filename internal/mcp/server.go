@@ -39,6 +39,8 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/oauthex"
 
 	"github.com/nebari-dev/javo/internal/actions"
+	"github.com/nebari-dev/javo/internal/agenthelper"
+	"github.com/nebari-dev/javo/internal/auth/token"
 	"github.com/nebari-dev/javo/internal/model"
 	"github.com/nebari-dev/javo/internal/reasons"
 )
@@ -109,9 +111,12 @@ func NewHandler(cfg Config) http.Handler {
 		t := reportGapTool(cfg)
 		server.AddTool(t.tool, t.handle)
 	}
-	if cfg.Broker != nil {
-		server.AddReceivingMiddleware(brokerMiddleware(cfg))
+	for _, t := range runTools(cfg) {
+		server.AddTool(t.tool, t.handle)
 	}
+	// It keeps the run tools to a run's token, and with a broker adds the
+	// connectors' tools.
+	server.AddReceivingMiddleware(brokerMiddleware(cfg))
 	h := sdk.NewStreamableHTTPHandler(func(*http.Request) *sdk.Server { return server }, &sdk.StreamableHTTPOptions{SessionTimeout: SessionIdle})
 	authed := auth.RequireBearerToken(cfg.Verify, &auth.RequireBearerTokenOptions{
 		ResourceMetadataURL: strings.TrimRight(cfg.PublicURL, "/") + MetadataRoute,
@@ -210,7 +215,8 @@ func readTools(cfg Config) []tool {
 	slices.Sort(paths)
 	for _, path := range paths {
 		op := cfg.Doc.Paths[path].Get
-		if op == nil || !answersJSON(op) || !tokenMay(cfg.Doc, op) {
+		// A run's own routes are the run tools' (runTools), for a run's token alone.
+		if op == nil || !answersJSON(op) || !tokenMay(cfg.Doc, op) || path == token.RunRoute || strings.HasPrefix(path, token.RunRoute+"/") {
 			continue
 		}
 		out = append(out, readTool(cfg, path, op))
@@ -344,19 +350,20 @@ func proposeTool(cfg Config, a actions.Info) tool {
 // (pod/files/agents/pi-setup.mjs exposes it to the model).
 const ProposePlanTool = "propose_plan"
 
-// proposePlanTool is ProposePlanTool. It offers the actions of cfg.Actions
-// and actions.JobConnectors, which has no propose tool of its own: its one
-// parameter is a JSON object the agents' guide teaches. A connector's call
-// is left to the connector's own tool. A nil tool when there is no action.
+// proposePlanTool is ProposePlanTool. It offers the actions of cfg.Actions,
+// actions.JobConnectors (its one parameter is a JSON object the agents'
+// guide teaches) and actions.ImportWorkflow, which have no propose tool of
+// their own. A connector's call is left to the connector's own tool. A nil
+// tool when there is no action.
 func proposePlanTool(cfg Config) tool {
-	ids := make([]string, 0, len(cfg.Actions)+1)
+	ids := make([]string, 0, len(cfg.Actions)+2)
 	for _, a := range cfg.Actions {
 		ids = append(ids, a.ID)
 	}
 	if len(ids) == 0 {
 		return tool{}
 	}
-	ids = append(ids, actions.JobConnectors)
+	ids = append(ids, actions.JobConnectors, actions.ImportWorkflow)
 	t := &sdk.Tool{
 		Name: ProposePlanTool,
 		Description: "Propose a change to the person's apps or jobs, as POST /api/plans takes it: action, target and params. " +
@@ -531,6 +538,15 @@ func (cfg Config) call(ctx context.Context, req *sdk.CallToolRequest, method, ta
 	}
 	if req.Extra != nil {
 		r.Header.Set("Authorization", req.Extra.Header.Get("Authorization"))
+		// A run's own routes learn which run calls from the headers its
+		// helper set on this MCP request (the helper drops a client's).
+		if target == token.RunRoute || strings.HasPrefix(target, token.RunRoute+"/") || strings.HasPrefix(target, token.RunRoute+"?") {
+			for _, h := range []string{agenthelper.RunHeader, agenthelper.AttemptHeader} {
+				if v := req.Extra.Header.Get(h); v != "" {
+					r.Header.Set(h, v)
+				}
+			}
+		}
 	}
 	if body != nil {
 		r.Header.Set("Content-Type", "application/json")

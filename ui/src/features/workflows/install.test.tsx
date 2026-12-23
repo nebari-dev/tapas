@@ -57,6 +57,22 @@ describe('Installing a shared workflow', () => {
     expect(screen.getByText(mailerV2.ref)).toBeTruthy()
   })
 
+  it('says whether it asks people other than you, in your name', async () => {
+    const asks = { ...mailerV2, files: textFiles, workflow: { ...mailerV2.workflow, access: { ...mailerV2.workflow.access, askPeople: true } } }
+    base({ 'GET /api/workflows/w-1/versions/2': { body: asks } })
+    renderApp('/workflows/shared/w-1')
+    const who = await screen.findByRole('region', { name: 'Who it asks' })
+    expect(within(who).getByText(/asks people on this platform questions in your name/)).toBeTruthy()
+  })
+
+  it('says whether its runs use your model, before you install', async () => {
+    const uses = { ...mailerV2, files: textFiles, workflow: { ...mailerV2.workflow, model: true } }
+    base({ 'GET /api/workflows/w-1/versions/2': { body: uses } })
+    renderApp('/workflows/shared/w-1')
+    const part = await screen.findByRole('region', { name: 'Model' })
+    expect(within(part).getByText(/use your AI model/)).toBeTruthy()
+  })
+
   it('shows the connector calls it needs and offers to connect a missing account', async () => {
     base({ 'POST /api/connectors/c-gmail/connect': { body: { authorizeUrl: 'https://accounts.example.com/authorize' } } })
     const assign = vi.fn()
@@ -119,6 +135,36 @@ describe('Installing a shared workflow', () => {
       schedule: { cron: '0 8 * * 1', timeZone: 'Europe/London' },
       inputs: { region: 'apac', recipient: 'team@example.com' },
     })
+  })
+
+  it('asks for no input its trigger fills, and lets an input with an empty default stay empty', async () => {
+    const answered = {
+      ...mailerV2,
+      files: textFiles,
+      workflow: {
+        ...mailerV2.workflow,
+        triggers: [{ kind: 'answer' }],
+        triggerInputs: ['key', 'answer'],
+        inputs: [
+          { name: 'report', type: 'string', default: '', description: 'What to report' },
+          { name: 'key', type: 'string' },
+          { name: 'answer', type: 'string' },
+        ],
+      },
+    }
+    const api = base({
+      'GET /api/workflows/w-1/versions/2': { body: answered },
+      'POST /api/workflows/w-1/install': { status: 201, body: { job: installedJob } },
+      'GET /api/jobs/weekly-mailer': { body: installedJob },
+    })
+    renderApp('/workflows/shared/w-1')
+    const inputs = await screen.findByRole('region', { name: 'Inputs' })
+    expect(within(inputs).getByLabelText('Report')).toBeTruthy()
+    expect(within(inputs).queryByLabelText('Key')).toBeNull()
+    expect(within(inputs).queryByLabelText('Answer')).toBeNull()
+    await userEvent.click(screen.getByRole('button', { name: 'Install version 2' }))
+    await waitFor(() => expect(location()).toBe('/jobs/weekly-mailer'))
+    expect(api.calls.find((c) => c.method === 'POST' && c.path === '/api/workflows/w-1/install')?.body).toMatchObject({ inputs: { report: '' } })
   })
 
   it('opens the paused job when it needs no connector calls', async () => {
