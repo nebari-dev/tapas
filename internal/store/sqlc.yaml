@@ -110,6 +110,8 @@ sql:
             go_type: {import: github.com/nebari-dev/javo/internal/store/dbtime, type: Time}
           - column: "workflow_versions.published_at"
             go_type: {import: github.com/nebari-dev/javo/internal/store/dbtime, type: Time}
+          - column: "slack_events.taken_at"
+            go_type: {import: github.com/nebari-dev/javo/internal/store/dbtime, type: Time}
   - engine: postgresql
     schema: dialect/schema.sql
     queries: dialect/queries.sql

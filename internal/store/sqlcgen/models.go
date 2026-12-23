@@ -536,6 +536,11 @@ type SharedFolder struct {
 	CreatedAt dbtime.Time
 }
 
+type SlackEvent struct {
+	EventID string
+	TakenAt dbtime.Time
+}
+
 type StorageSetting struct {
 	Key       string
 	Value     string
