@@ -35,6 +35,7 @@ import {
   LayoutTemplate,
   Lock,
   LockKeyhole,
+  MessageSquareWarning,
   MoonStar,
   Plug,
   Package,
@@ -120,6 +121,7 @@ export const PART_ICONS = {
   trust: ShieldAlert,
   policies: ShieldCheck,
   review: ClipboardCheck,
+  gaps: MessageSquareWarning,
   // What went wrong, on a failure card and in an AI diagnosis.
   cause: CircleAlert,
   fix: Wrench,

@@ -505,7 +505,8 @@ export function useAuditAccess() {
   return useQuery({
     queryKey: keys.auditAccess,
     enabled: audit && !!me && !admin,
-    staleTime: (q) => (q.state.data?.reason === 'route_unavailable' ? 0 : 5 * 60_000),
+    // A second, not 0: the sidebar and the page ask together, and one that starts just after the answer must not ask again.
+    staleTime: (q) => (q.state.data?.reason === 'route_unavailable' ? 1000 : 5 * 60_000),
     refetchInterval: (q) => (q.state.data?.reason === 'route_unavailable' ? 60_000 : false),
     queryFn: async () => (await getAuditAccess({ throwOnError: true })).data,
   })

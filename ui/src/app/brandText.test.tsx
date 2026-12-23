@@ -30,6 +30,7 @@ const ROUTES = [
   '/admin/usage',
   '/admin/apps',
   '/admin/audit',
+  '/admin/gap-reports',
   '/admin/storage',
   '/admin/backups',
   '/no-such-page',

@@ -11,6 +11,8 @@ import { PlanPage } from '../features/ai/PlanPage'
 import { SessionGuard } from './SessionGuard'
 import { ConnectionCallback } from '../features/settings/ConnectionCallback'
 import { SettingsDialog } from '../features/settings/SettingsDialog'
+import { ReportChat } from '../features/gaps/ReportChat'
+import { ReportPage } from '../features/gaps/ReportPage'
 import { ADMIN, isSettingsPath } from '../features/settings/sections'
 import { Admin } from '../features/settings/admin/Admin'
 import { AdminPolicy } from '../features/settings/admin/AdminPolicies'
@@ -76,6 +78,8 @@ const ROUTES: RouteObject[] = [
           { index: true, element: <Navigate to={ADMIN[0].slug} replace /> },
           ...ADMIN.map((t) => ({ path: t.slug, element: t.element })),
           { path: 'policies/:id', element: <AdminPolicy /> },
+          { path: 'gap-reports/:id', element: <ReportPage inAdmin /> },
+          { path: 'gap-reports/:id/chats/:chat', element: <ReportChat inAdmin /> },
         ],
       },
       // The page a connector's vendor sends the browser back to. Its address is registered with each vendor, so it stays under /settings.

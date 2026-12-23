@@ -14,6 +14,7 @@ import { useFeaturePalette } from './featurePalette'
 import { useServerInfo, useShared, useStartStop, useTemplateCategories, useTemplates, useWorkspaces } from '../../lib/queries'
 import { appLink, openLink, pillStatus } from '../apps/status'
 import { setTheme, useTheme, type Theme } from '../../lib/theme'
+import { useGapStatus } from '../gaps/queries'
 import { useIsAdmin } from '../settings/admin/queries'
 import { useKnowledgePlaces } from '../knowledge/sections'
 import { useAdminPlaces, useSettingsPlaces, type Place } from '../settings/sections'
@@ -159,6 +160,7 @@ export function usePaletteSections(): PaletteSection[] {
   const knowledge = useKnowledgePlaces()
   const settings = useSettingsPlaces().places
   const adminTabs = useAdminPlaces()
+  const gaps = useGapStatus().data
   const admin = useIsAdmin()
 
   const page = (id: string, label: string, icon: LucideIcon, to: string): PaletteItem => ({ id: `go:${id}`, label, icon: glyph(icon), run: () => go(to) })
@@ -170,6 +172,7 @@ export function usePaletteSections(): PaletteSection[] {
     ...features.flatMap((f) => (f.nav ? [page(f.id, f.nav.label, f.nav.icon, f.nav.to)] : [])),
     // Pages with no sidebar item are listed by hand, or nothing would lead to them.
     page('terminal', 'Terminal', SquareTerminal, '/terminal'),
+    ...(gaps?.enabled ? [{ ...page('reports', gaps.reviewer ? 'Reports' : 'Your reports', PART_ICONS.gaps, '/reports'), keywords: ['report a gap', 'bug', 'feature request', 'feedback'] }] : []),
     page('settings', 'Settings', PART_ICONS.settings, '/settings'),
     // Each tab of Knowledge, each entry of Settings, and for a platform admin each tab of Admin, by its own name.
     ...knowledge.map((p) => place('knowledge', 'Knowledge', p)),

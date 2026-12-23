@@ -1246,6 +1246,22 @@ const gapReports: MockGapReport[] = [
     updates: [{ kind: 'closed', text: 'completed', at: hoursAgo(24 * 2), seen: true }],
   },
 ]
+// What other people sent, for the admin's list of everyone's reports.
+const othersGapReports: MockGapReport[] = [
+  {
+    id: 'r4', kind: 'bug', title: 'A scheduled workflow ran twice', createdAt: hoursAgo(5), reporter: { username: 'bob', displayName: 'Bob', email: 'bob@example.com' },
+    happened: 'The nightly export ran at 02:00 and again at 02:01.', expected: 'One run a night.',
+  },
+  {
+    id: 'r3', kind: 'feature', title: 'Export a table to CSV', createdAt: hoursAgo(24 * 4), reporter: { username: 'carol', displayName: 'Carol', email: 'carol@example.com' },
+    problem: 'I copy tables out of the chat by hand.', solution: 'A download button on a table.',
+    issue: { number: 11, url: 'https://github.com/example-org/feedback/issues/11', state: 'open' },
+  },
+]
+const everyonesGapReports = (): MockGapReport[] => {
+  const mine: MockGapReport[] = gapReports.map((r) => ({ ...r, reporter: { username: 'alice', displayName: 'Alice', email: 'alice@example.com' } }))
+  return [...mine, ...othersGapReports].sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)))
+}
 const gapUnseen = () =>
   gapReports.flatMap((r) => {
     const n = (r.updates ?? []).filter((u) => !u.seen).length
@@ -1701,8 +1717,11 @@ window.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
   if (key === 'POST /api/admin/ai/ask')
     return reply(200, { answer: 'One app crashed on start and one waits for a machine with room.', refs: ['failures/AppCrashed', 'failures/NoCapacity'], dropped: { refs: 0, actions: 0 } })
   // Report a gap: on unless ?gaps=off; alice sent two reports, the first filed as an issue that has news.
-  if (key === 'GET /api/gaps/status') return reply(200, params.get('gaps') === 'off' ? { enabled: false } : { enabled: true, repository: 'example-org/feedback' })
-  if (key === 'GET /api/gaps') return reply(200, gapReports)
+  // An admin (all but ?admin=0) also reads everyone's. ?gaps=empty: nobody sent one.
+  if (key === 'GET /api/gaps/status') return reply(200, params.get('gaps') === 'off' ? { enabled: false } : { enabled: true, repository: 'example-org/feedback', reviewer: params.get('admin') !== '0' })
+  if (key === 'GET /api/gaps' && params.get('gaps') === 'off') return reply(404, { title: 'Not Found', detail: 'Report a gap is not turned on. A platform admin turns it on with gapReports.enabled.' })
+  if (key === 'GET /api/gaps' && params.get('gaps') === 'empty') return reply(200, [])
+  if (key === 'GET /api/gaps') return reply(200, url.searchParams.get('all') === 'true' ? everyonesGapReports() : gapReports)
   if (key === 'POST /api/gaps') {
     const sent = { ...(await req.json()), id: `r${gapReports.length + 1}`, createdAt: new Date().toISOString() }
     gapReports.unshift(sent)
@@ -1712,7 +1731,7 @@ window.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
   if (key === 'PUT /api/gaps/files') return reply(201, { id: `f${Date.now()}`, name: url.searchParams.get('name') ?? 'screenshot.png', contentType: 'image/png', size: 48213 })
   const gapPath = url.pathname.match(/^\/api\/gaps\/([^/]+)(?:\/(seen|files|chats)(?:\/([^/]+))?)?$/)
   if (gapPath) {
-    const r = gapReports.find((g) => g.id === gapPath[1])
+    const r = everyonesGapReports().find((g) => g.id === gapPath[1])
     if (!r) return reply(404, { title: 'No such report.' })
     if (gapPath[2] === 'seen') {
       for (const u of r.updates ?? []) u.seen = true

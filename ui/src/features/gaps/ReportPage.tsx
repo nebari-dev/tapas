@@ -6,6 +6,8 @@ import { Card } from '../../components/Card'
 import { problemText } from '../../lib/http'
 import { day, FIELDS, KIND_LABEL, kindOf } from './copy'
 import { useMe } from '../../lib/queries'
+import { useIsAdmin } from '../settings/admin/queries'
+import { ADMIN_REPORTS, BackLink, useListFilters } from './BackLink'
 import { useGapReport, useMarkGapSeen } from './queries'
 
 /** One update of a report's issue, in words. */
@@ -23,12 +25,12 @@ function updateText(u: GapUpdate): string {
 }
 
 /** What happened on the report's issue, oldest first. */
-function Updates({ updates }: { updates: GapUpdate[] }) {
+function Updates({ updates, as: Heading }: { updates: GapUpdate[]; as: 'h2' | 'h3' }) {
   if (updates.length === 0) return null
   return (
     <section className="section gap-updates" aria-labelledby="gap-updates-h">
       <div className="section-head">
-        <h2 id="gap-updates-h">Updates</h2>
+        <Heading id="gap-updates-h">Updates</Heading>
       </div>
       <Card className="pad">
         <ol className="gap-msgs">
@@ -47,8 +49,18 @@ function Updates({ updates }: { updates: GapUpdate[] }) {
   )
 }
 
-/** One report the person sent, as they wrote it. */
-export function ReportPage() {
+/** The list a report leads back to: in Admin its list as it was left; elsewhere the person's own, or everyone's for someone who reads another person's report. */
+function ToList({ inAdmin, mine, list }: { inAdmin?: boolean; mine: boolean; list: string }) {
+  const admin = useIsAdmin()
+  if (inAdmin || (admin && !mine)) return <BackLink to={ADMIN_REPORTS + list}>All gap reports</BackLink>
+  return mine ? <BackLink to="/reports">Your reports</BackLink> : <BackLink to="/reports?tab=all">All reports</BackLink>
+}
+
+/** One report, as its reporter wrote it: a page of its own, or under Admin's tabs, whose title is Admin's. */
+export function ReportPage({ inAdmin }: { inAdmin?: boolean }) {
+  const list = useListFilters()
+  const base = inAdmin ? ADMIN_REPORTS : '/reports'
+  const Title = inAdmin ? 'h2' : 'h1'
   const { id = '' } = useParams()
   const report = useGapReport(id)
   const r = report.data
@@ -61,11 +73,11 @@ export function ReportPage() {
   useEffect(() => {
     if (mine && unseen) seen.mutate(id)
   }, [mine, unseen, id])
-  return (
+  const page = (
     <>
-      <p className="small">
-        <Link to="/reports">Your reports</Link>
-      </p>
+      {/* The person's own list until the report says whose it is. */}
+      <ToList inAdmin={inAdmin} mine={mine || !me || !r?.reporter} list={list} />
+      {inAdmin && report.isPending && <div className="muted">Loading</div>}
       {report.isError && (
         <div className="section">
           <Banner tone="err" title={problemText(report.error)} />
@@ -74,7 +86,7 @@ export function ReportPage() {
       {r && (
         <>
           <div className="section-head page-head">
-            <h1 className="flush">{r.title}</h1>
+            <Title className="flush">{r.title}</Title>
           </div>
           <p className="sub">
             {KIND_LABEL[kindOf(r.kind)]}, sent {day(r.createdAt)}
@@ -106,7 +118,7 @@ export function ReportPage() {
                 <ul className="gap-chat-links">
                   {(r.chats ?? []).map((c) => (
                     <li key={c.id}>
-                      <Link to={`/reports/${encodeURIComponent(r.id)}/chats/${encodeURIComponent(c.id)}`}>{`${c.title}, ${c.messages} ${c.messages === 1 ? 'message' : 'messages'}`}</Link>
+                      <Link to={`${base}/${encodeURIComponent(r.id)}/chats/${encodeURIComponent(c.id)}`} state={list ? { list } : undefined}>{`${c.title}, ${c.messages} ${c.messages === 1 ? 'message' : 'messages'}`}</Link>
                     </li>
                   ))}
                 </ul>
@@ -125,9 +137,16 @@ export function ReportPage() {
               )}
             </Card>
           </section>
-          <Updates updates={r.updates ?? []} />
+          <Updates updates={r.updates ?? []} as={inAdmin ? 'h3' : 'h2'} />
         </>
       )}
     </>
+  )
+  return inAdmin ? (
+    <section className="section gap-admin" aria-label="Gap report">
+      {page}
+    </section>
+  ) : (
+    page
   )
 }

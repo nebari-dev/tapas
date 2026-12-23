@@ -1644,7 +1644,7 @@ body:has(.home){--bg-wash:var(--home-wash)}
 .gap-fields{display:grid;gap:16px;margin:0}
 .gap-fields dt{font-weight:600}
 /* A report's Updates: a section heading the size of the other pages' (Needs your attention, Waiting on you). */
-.gap-updates .section-head h2{font-size:var(--fs-md);line-height:24px}
+.gap-updates .section-head :is(h2,h3){font-size:var(--fs-md);line-height:24px}
 .gap-fields dd{margin:4px 0 0;white-space:pre-wrap;overflow-wrap:anywhere;color:var(--text-2)}
 .gap-shots{display:flex;flex-wrap:wrap;gap:12px;margin-top:16px}
 .gap-shots img{display:block;max-width:240px;max-height:160px;border:1px solid var(--border-strong);border-radius:8px;object-fit:contain}
@@ -1655,6 +1655,14 @@ body:has(.home){--bg-wash:var(--home-wash)}
 .gap-msg-tool{margin-top:6px}
 .gap-msg-tool pre{white-space:pre-wrap;overflow-wrap:anywhere;font-size:var(--fs-xs);margin:4px 0 0}
 .gap-new{margin-left:8px}
+/* Admin's Gap reports: the page spaces its blocks, so the bar adds no margin. The two filters keep their size, so the search beside them has room for its words. */
+.page-bar.gap-bar{margin-bottom:0}
+.gap-bar .select-trigger{flex:0 0 160px;width:160px}
+.gap-bar .select-value{white-space:nowrap}
+.gap-bar .page-tools .wf-search{flex:0 1 240px}
+@media (max-width:760px){.gap-bar .select-trigger{flex:1 1 140px;width:auto}.gap-bar .page-tools .wf-search{flex:1 0 100%}}
+/* A report under Admin's tabs: its blocks as far apart as every Admin page's. */
+.gap-admin>.section{margin-top:20px}
 .aud-bar{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
 .aud-field{display:flex;align-items:center;gap:8px;height:38px;padding:0 6px 0 12px;border:1px solid var(--border-strong);border-radius:var(--radius-lg);background:var(--surface);color:var(--text);min-width:0}
 .aud-field:focus-within{border-color:var(--accent);outline:2px solid color-mix(in srgb,var(--accent) 30%,transparent)}

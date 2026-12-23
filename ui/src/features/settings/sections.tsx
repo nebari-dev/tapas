@@ -2,12 +2,14 @@ import type { ReactNode } from 'react'
 import type { Part } from '../../components/Section'
 import { useAgentAccess, useServerInfo } from '../../lib/queries'
 import { useAgentStatus } from '../ai/ai'
+import { useGapsShown } from '../gaps/queries'
 import { About } from './About'
 import { AdminAgents } from './admin/AdminAgents'
 import { AdminAI } from './admin/AdminAI'
 import { AdminApps } from './admin/AdminApps'
 import { AdminAudit } from './admin/AdminAudit'
 import { AdminConnectors } from './admin/AdminConnectors'
+import { AdminGapReports } from './admin/AdminGapReports'
 import { AdminLimits } from './admin/AdminLimits'
 import { AdminPolicies } from './admin/AdminPolicies'
 import { Backups } from './admin/Backups'
@@ -65,7 +67,7 @@ export const SETTINGS: Place[] = [
  * Admin, which is the platform's and for platform admins: one tab each. What
  * an install needs set up comes first (Models, Connectors), then the rules on
  * them (Policies, Agents, Limits), then what is happening (Usage, All apps,
- * Audit), then the data (Storage, Backups).
+ * Audit, Gap reports), then the data (Storage, Backups).
  */
 export const ADMIN: Place[] = [
   { slug: 'models', label: 'Models', icon: 'ai', element: <AdminAI />, keywords: ['ai', 'provider', 'key'] },
@@ -76,6 +78,7 @@ export const ADMIN: Place[] = [
   { slug: 'usage', label: 'Usage', icon: 'usage', element: <Usage />, keywords: ['hours', 'people'] },
   { slug: 'apps', label: 'All apps', icon: 'apps', element: <AdminApps />, keywords: ['everyone', 'stop', 'start'] },
   { slug: 'audit', label: 'Audit', icon: 'evidence', element: <AdminAudit /> },
+  { slug: 'gap-reports', label: 'Gap reports', icon: 'gaps', element: <AdminGapReports />, keywords: ['bug', 'feature request', 'feedback', 'report a gap'] },
   { slug: 'storage', label: 'Storage', icon: 'storage', element: <Storage />, keywords: ['files', 'disk', 'volumes'] },
   { slug: 'backups', label: 'Backups', icon: 'backups', element: <Backups />, keywords: ['restore', 'database'] },
 ]
@@ -99,17 +102,19 @@ export function useSettingsPlaces(): { places: Place[]; pending: string[] } {
 /**
  * The Admin tabs this person has. Limits are per person, so the tab shows
  * only in person mode; Audit only while the server has its page on (GET
- * /api/info audit). Someone who is not a platform admin and whom the audit
- * route admits (GET /api/audit/access) has the Audit tab alone; anyone else
- * who is not an admin has none.
+ * /api/info audit); Gap reports only while Report a gap is on. Someone who
+ * is not a platform admin and whom the audit route admits (GET
+ * /api/audit/access) has the Audit tab alone; anyone else who is not an
+ * admin has none.
  */
 export function useAdminPlaces(): Place[] {
   const person = usePersonMode()
   const audit = useServerInfo().data?.audit === true
+  const gaps = useGapsShown()
   const admin = useIsAdmin()
   const auditor = useIsAuditor()
   if (!admin) return auditor && audit ? ADMIN.filter((p) => p.slug === 'audit') : []
-  return ADMIN.filter((p) => (p.slug !== 'limits' || person) && (p.slug !== 'audit' || audit))
+  return ADMIN.filter((p) => (p.slug !== 'limits' || person) && (p.slug !== 'audit' || audit) && (p.slug !== 'gap-reports' || gaps))
 }
 
 /** Whether a path opens the Settings dialog: /settings, or one of its entries. The page a connector's vendor returns to is a page of its own. */

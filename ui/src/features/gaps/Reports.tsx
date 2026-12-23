@@ -6,9 +6,9 @@ import { Card } from '../../components/Card'
 import { EmptyState } from '../../components/EmptyState'
 import { Tabs } from '../../components/Tabs'
 import { problemText } from '../../lib/http'
-import { day, KIND_LABEL, kindOf } from './copy'
 import type { GapReportView } from '../../api'
 import { useAllGapReports, useGapReports, useGapStatus } from './queries'
+import { ReportTable } from './ReportTable'
 
 /** The reports the person sent, newest first; a reviewer also sees everyone's. */
 /** A new chat with /report started: people report a gap from the chat, where the agent drafts it. */
@@ -48,11 +48,11 @@ export function Reports() {
 }
 
 function AllReports() {
-  return <ReportList q={useAllGapReports(true)} caption="All reports" from />
+  return <ReportList q={useAllGapReports(true)} caption="All reports" everyone />
 }
 
-/** A list of reports, newest first; from adds who sent each. */
-function ReportList({ q, caption, from }: { q: UseQueryResult<GapReportView[]>; caption: string; from?: boolean }) {
+/** A list of reports, newest first; everyone adds who sent each. */
+function ReportList({ q, caption, everyone }: { q: UseQueryResult<GapReportView[]>; caption: string; everyone?: boolean }) {
   const list = q.data ?? []
   return (
     <>
@@ -68,41 +68,7 @@ function ReportList({ q, caption, from }: { q: UseQueryResult<GapReportView[]>; 
               <EmptyState title="No reports yet" body="Found a bug, or missing something? Tell the team." action={{ label: 'Report a gap', to: REPORT_IN_CHAT }} />
             </Card>
           ) : (
-            <div className="card atable-wrap">
-              <table className="atable">
-                <caption className="sr-only">{caption}</caption>
-                <thead>
-                  <tr>
-                    <th scope="col">Report</th>
-                    {from && <th scope="col">From</th>}
-                    <th scope="col">Kind</th>
-                    <th scope="col">Sent</th>
-                    <th scope="col">Issue</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {list.map((r) => (
-                    <tr key={r.id}>
-                      <th scope="row">
-                        <Link to={`/reports/${encodeURIComponent(r.id)}`}>{r.title}</Link>
-                      </th>
-                      {from && <td>{r.reporter?.displayName || r.reporter?.username || ''}</td>}
-                      <td>{KIND_LABEL[kindOf(r.kind)]}</td>
-                      <td>{day(r.createdAt)}</td>
-                      <td>
-                        {r.issue?.url ? (
-                          <a href={r.issue.url} target="_blank" rel="noreferrer">{`Issue #${r.issue.number}`}</a>
-                        ) : r.issue ? (
-                          `Issue #${r.issue.number}`
-                        ) : (
-                          <span className="faint">Not yet</span>
-                        )}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+            <ReportTable reports={list} caption={caption} everyone={everyone} />
           )}
         </section>
       )}
