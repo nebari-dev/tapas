@@ -1,5 +1,6 @@
 import { Play } from 'lucide-react'
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import { useLocation, useNavigate } from 'react-router'
 import type { JobDetail } from '../../api'
 import { Button } from '../../components/Button'
 import { Confirm } from '../../components/Confirm'
@@ -7,6 +8,7 @@ import { list, type VersionDetail, type WorkflowInput } from '../workflows/api'
 import { InputFields, startingInputs } from '../workflows/InputFields'
 import { useWorkflowVersion } from '../workflows/queries'
 import type { useRunNow } from './firstRun'
+import type { JobPageState } from './JobDetail'
 
 // The inputs the answer trigger fills, kept from people while the copy's workflow has not loaded.
 const ANSWER_INPUTS = ['key', 'answer', 'status']
@@ -22,18 +24,35 @@ export function runInputs(job: JobDetail, spec?: VersionDetail['workflow']): Wor
     .map((p) => ({ name: p.name, type: p.type, default: p.default ?? '', description: list(spec?.inputs).find((i) => i.name === p.name)?.description }))
 }
 
-/** Run now: a job that takes inputs asks for this run's values first, starting from its defaults; one that takes none runs at once. */
+/**
+ * Run now: a job that takes inputs asks for this run's values first, starting
+ * from its defaults; one that takes none runs at once. A page opened with
+ * runNow in its state (the command palette's Run now) presses it once.
+ */
 export function RunNow({ job, run }: { job: JobDetail; run: ReturnType<typeof useRunNow> }) {
   const version = useWorkflowVersion(job.installed?.workflow ?? '', job.installed?.version)
   const inputs = runInputs(job, version.data?.workflow)
   const [values, setValues] = useState<Record<string, string> | null>(null)
-  const ask = () => {
+  const press = () => {
+    if (inputs.length === 0) return run.start(job.name)
     run.reset()
     setValues(startingInputs(inputs))
   }
+  const location = useLocation()
+  const navigate = useNavigate()
+  const asked = useRef(false)
+  // A copy's inputs are known once its workflow has loaded (or failed to).
+  const known = !job.installed || version.isFetched
+  useEffect(() => {
+    if (asked.current || !known || !(location.state as JobPageState | null)?.runNow) return
+    asked.current = true
+    // Back or a reload does not press it again.
+    void navigate(location.pathname, { replace: true, state: null })
+    press()
+  })
   return (
     <>
-      <Button variant="primary" icon={Play} disabled={run.isPending} onClick={() => (inputs.length === 0 ? run.start(job.name) : ask())}>
+      <Button variant="primary" icon={Play} disabled={run.isPending} onClick={press}>
         Run now
       </Button>
       {values && (

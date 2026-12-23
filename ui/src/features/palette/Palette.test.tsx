@@ -2,7 +2,7 @@ import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { location, mockApi, renderApp } from '../../test/api'
-import { adminMe, allReady, containerTemplate, customTemplate, jobTemplate, me, staticTemplate, stepsAt, templateCategories, templates, ws } from '../../test/fixtures'
+import { adminMe, allReady, containerTemplate, customTemplate, engines, jobTemplate, me, staticTemplate, stepsAt, templateCategories, templates, weeklyDetail, ws } from '../../test/fixtures'
 
 afterEach(() => vi.unstubAllGlobals())
 
@@ -240,8 +240,12 @@ describe('Palette', () => {
     expect(screen.getByRole('dialog')).toBeTruthy()
   })
 
-  it('finds the user\'s jobs; Enter opens one and Run now runs it and opens the run', async () => {
-    const calls = api({ 'POST /api/jobs/weekly-report/run': { status: 201, body: { id: 'run-1', outcome: 'Running' } } })
+  it('finds the user\'s jobs; Run now on one without inputs runs it and opens the run', async () => {
+    const calls = api({
+      'GET /api/engines': { body: { items: engines } },
+      'GET /api/jobs/weekly-report': { body: { ...weeklyDetail, parameters: [] } },
+      'POST /api/jobs/weekly-report/run': { status: 201, body: { id: 'run-1', outcome: 'Running', outputs: [] } },
+    })
     renderApp('/templates')
     let dialog = await search('weekly')
     const jobs = await within(dialog).findByRole('group', { name: 'Workflows' })
@@ -249,11 +253,31 @@ describe('Palette', () => {
     await userEvent.keyboard('{Tab}')
     await userEvent.type(within(dialog).getByRole('combobox'), 'run{Enter}')
     await waitFor(() => expect(calls.count('POST', '/api/jobs/weekly-report/run')).toBe(1))
-    await waitFor(() => expect(location()).toBe('/jobs/weekly-report/runs/run-1'))
+    await waitFor(() => expect(location()).toBe('/jobs/weekly-report/runs/run-1'), { timeout: 5000 })
 
     dialog = await search('new job')
     await waitFor(() => expect(within(dialog).getAllByRole('option')[0].textContent).toBe('New job'))
   })
+
+  it('Run now on a job with inputs asks for them on its page first, and runs with them', async () => {
+    const calls = api({
+      'GET /api/engines': { body: { items: engines } },
+      'GET /api/jobs/weekly-report': { body: weeklyDetail },
+      'POST /api/jobs/weekly-report/run': { status: 201, body: { id: 'run-1', outcome: 'Running', outputs: [] } },
+    })
+    renderApp('/templates')
+    const dialog = await search('weekly')
+    await within(dialog).findByRole('group', { name: 'Workflows' })
+    await userEvent.keyboard('{Tab}')
+    await userEvent.type(within(dialog).getByRole('combobox'), 'run{Enter}')
+    const form = await screen.findByRole('alertdialog', { name: /^Run / }, { timeout: 5000 })
+    expect(location()).toBe('/jobs/weekly-report')
+    expect(calls.count('POST', '/api/jobs/weekly-report/run')).toBe(0)
+    expect((within(form).getByLabelText('Region') as HTMLInputElement).value).toBe('emea')
+    await userEvent.click(within(form).getByRole('button', { name: 'Run' }))
+    await waitFor(() => expect(location()).toBe('/jobs/weekly-report/runs/run-1'), { timeout: 5000 })
+    expect(calls.calls.find((c) => c.method === 'POST')?.body).toEqual({ parameters: { region: 'emea' } })
+  }, 15_000)
 
   it('shows suggestions with nothing typed, and recent items once used, newest first', async () => {
     api()

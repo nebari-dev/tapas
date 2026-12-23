@@ -43,6 +43,8 @@ const SIZE_FIXES = new Set(['JobSizeUnknown', 'RunOutOfMemory'])
 export interface JobPageState {
   /** Why the first run of a new job could not start. */
   runError?: string
+  /** Press Run now as the page opens (the command palette's Run now). */
+  runNow?: boolean
 }
 
 function RunRow({ job, run, logOpen, onLog }: { job: JobDetailData; run: RunView; logOpen: boolean; onLog: () => void }) {
