@@ -207,11 +207,16 @@ func (p *pi) dispatch(line []byte) {
 		return
 	case "extension_ui_request":
 		// No dialog reaches the person yet: answer each as canceled, so
-		// the extension goes on without waiting for its timeout.
-		if dialogs[head.Method] {
+		// the extension goes on without waiting for its timeout. A notice,
+		// and that a dialog was asked, go on to the reply: a command with
+		// no reply says them (commandNote). Other requests (status, widget,
+		// title) are the terminal's.
+		switch {
+		case dialogs[head.Method]:
 			_ = p.send(map[string]any{"type": "extension_ui_response", "id": head.ID, "cancelled": true})
+		case head.Method != "notify":
+			return
 		}
-		return
 	}
 	p.mu.Lock()
 	sink := p.sink

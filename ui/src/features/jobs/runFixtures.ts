@@ -27,7 +27,7 @@ const call = (id: string, s: number, tool: string, asked: Record<string, string>
   kind: 'call',
   stage: 'running',
   at: at(s),
-  text: (allowed ? 'Called ' : 'Tapas refused ') + tool,
+  text: (allowed ? 'Called ' : 'Refused ') + tool,
   ...(allowed ? {} : { problem: true }),
   call: { tool, connector: tool.split('__')[0], allowed, outcome: allowed ? 'ok' : 'denied_job_policy', rule, asked: Object.entries(asked).map(([name, value]) => ({ name, value })) },
 })
@@ -35,7 +35,7 @@ const call = (id: string, s: number, tool: string, asked: Record<string, string>
 /** Every step of the finished run, as GET .../activity answers them. */
 export const morningSteps: RunStep[] = [
   stage('asked', 'queued', 0, 'You asked for this run', 2),
-  stage('started', 'starting', 2, 'Tapas started the run'),
+  stage('started', 'starting', 2, 'The run started'),
   stage('k/1/room', 'waiting', 3, 'Waiting for a machine with enough memory', 21, { detail: '0/3 nodes are available: 3 Insufficient memory.' }),
   stage('k/1/placed', 'starting', 21, 'Placed on a machine'),
   stage('k/1/pull:spec.containers{app}', 'pulling', 22, 'Downloaded the image ghcr.io/example/jobs-python:1.4 in 12.3s', 34),

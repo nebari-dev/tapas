@@ -97,7 +97,9 @@ var (
 	pinnedDock = regexp.MustCompile(`^docker://[^@\s]+@sha256:[0-9a-f]{64}$`)
 	expr       = regexp.MustCompile(`\$\{\{(.*?)\}\}`)
 	secretRef  = regexp.MustCompile(`\bsecrets\b(\s*\.\s*[A-Za-z0-9_]+)?`)
-	mainOnly   = regexp.MustCompile(`github\.ref\s*==\s*'refs/heads/main'`)
+	// A condition that holds on main alone: it starts with the ref check,
+	// and anything after it can only narrow it (&&, no ||).
+	mainOnly = regexp.MustCompile(`^\s*(\$\{\{\s*)?github\.ref\s*==\s*'refs/heads/main'\s*(&&[^|]*)?(\}\})?\s*$`)
 )
 
 // secretsIn names the secrets a job bound to each environment may read;
@@ -327,6 +329,14 @@ func TestTheRulesCatchWhatTheyAreFor(t *testing.T) {
 		},
 		"cache saved from any ref": {
 			"permissions: {contents: read}\njobs:\n  a:\n    steps:\n      - uses: actions/cache/save@" + sha + "\n",
+			"saves a cache outside main",
+		},
+		"cache saved from main or pull requests": {
+			"permissions: {contents: read}\njobs:\n  a:\n    steps:\n      - uses: actions/cache/save@" + sha + "\n        if: (github.ref == 'refs/heads/main' || github.event_name == 'pull_request') && steps.c.outputs.cache-hit != 'true'\n",
+			"saves a cache outside main",
+		},
+		"cache saved from main or any ref": {
+			"permissions: {contents: read}\njobs:\n  a:\n    steps:\n      - uses: actions/cache/save@" + sha + "\n        if: github.ref == 'refs/heads/main' || always()\n",
 			"saves a cache outside main",
 		},
 		"cache saved from pull requests too": {

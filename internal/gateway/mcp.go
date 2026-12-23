@@ -28,6 +28,7 @@ import (
 	"github.com/nebari-dev/javo/internal/executor/kube"
 	"github.com/nebari-dev/javo/internal/gateway/apps"
 	"github.com/nebari-dev/javo/internal/gateway/authn"
+	"github.com/nebari-dev/javo/internal/gateway/branding"
 	"github.com/nebari-dev/javo/internal/gateway/calendar"
 	"github.com/nebari-dev/javo/internal/gateway/frames"
 	"github.com/nebari-dev/javo/internal/gateway/jobs"
@@ -363,7 +364,11 @@ func mountMCP(mux *http.ServeMux, doc *huma.OpenAPI, acts []actions.Info, a *aut
 		Verify:    tokenVerifier(a.LiveCaller, cfg.Roles, mcpMint(a, cfg), jobs.JobGrants(cfg.Store), cfg.Now, cb != nil),
 		PublicURL: cfg.MCP.PublicURL, Version: "v1alpha1", ReportGap: cfg.GapReports.Enabled,
 	}))
-	mux.Handle("GET "+mcp.MetadataRoute, mcp.MetadataHandler(cfg.MCP.PublicURL))
+	brand := branding.Default()
+	if cfg.Branding != nil {
+		brand = cfg.Branding
+	}
+	mux.Handle("GET "+mcp.MetadataRoute, mcp.MetadataHandler(cfg.MCP.PublicURL, brand.Name()))
 }
 
 // calendarReader reads the person's calendar for Home through b; nil while

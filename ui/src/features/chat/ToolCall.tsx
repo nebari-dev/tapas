@@ -1,5 +1,4 @@
 import type { DynamicToolUIPart } from 'ai'
-import { brand, shortName } from '../../lib/brand'
 import { CircleCheck, CircleX, Clock, Download, FilePen, FileText, type LucideIcon, Package, Play, Search, Server, SquareTerminal, Wrench } from 'lucide-react'
 import { type ReactNode, useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router'
@@ -16,6 +15,7 @@ import { ApprovalCard } from '../approvals/ApprovalCard'
 import { useToast } from '../approvals/parts'
 import { languageOf } from '../files/fileKind'
 import { type GroupKind, STAGE_TOOL, STATE_SAID, STATE_SHOWN, type StepFile, type StepState, failedShown, fileMeta, groupTitle, stepCaption, stepFile, stepTitle } from './steps'
+import { brand, shortName } from '../../lib/brand'
 
 /** The icon of each of pi's own tools, before its step's title. */
 const TOOL_ICONS: Record<string, LucideIcon> = { read: FileText, write: FilePen, edit: FilePen, bash: SquareTerminal, grep: Search, find: Search, ls: Search }

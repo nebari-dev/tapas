@@ -600,6 +600,21 @@ Report a gap is off on this platform: say so, and send nothing another way.
 
 ## MCP
 
+Tapas's MCP server is already connected here, as the server `tapas`, with
+the person's access (your helper adds it; there is nothing to sign in to).
+Its tools are `mcp__tapas__...`: the person's connectors, `propose_plan`,
+and, as the admin sets them, their apps' and jobs' read tools (list apps,
+an app, its diagnosis, events and logs, list jobs, a job). Where those are
+not declared to you, find them with `tool_search`, or read the same thing
+with `javo-api`. Never add `$JAVO_URL/mcp` (this platform's own public
+address) as another MCP server, and never ask the person to sign in to it:
+it is the same server, and no sign-in to it works from here. pi removes such
+an entry when it starts.
+
+A person who wants the app tools another way adds a server of their own on
+the helper, which is kept: `pi mcp add apps --url http://127.0.0.1:7690/mcp
+--exposure direct` (or `deferred`, `codemode`), and `pi mcp remove apps` to
+go back.
+
 Agents outside Tapas reach the same API at `$JAVO_URL/mcp` with a personal
-token: reads, and changes only as plans the person approves. Inside this app,
-use `javo-api`.
+token: reads, and changes only as plans the person approves.
