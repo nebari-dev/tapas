@@ -108,6 +108,25 @@ func (s *Store) appCaps(ctx context.Context, q *sqlcgen.Queries, owner string, p
 	return out
 }
 
+// Room is nil when owner may have one more running app now, else the
+// *LimitError creating it would get. It writes and locks nothing, so the
+// create itself checks again (a plan is checked when it is proposed).
+func (a *Apps) Room(ctx context.Context, owner string) error {
+	for _, c := range a.s.appCaps(ctx, a.s.q, owner, false, true) {
+		if c.max <= 0 {
+			continue
+		}
+		n, err := c.count()
+		if err != nil {
+			return err
+		}
+		if n >= c.max {
+			return &LimitError{Limit: c.limit, Max: c.max}
+		}
+	}
+	return nil
+}
+
 func (s *Store) runningCap(ctx context.Context, q *sqlcgen.Queries, owner string) capCheck {
 	return capCheck{LimitRunningApps, s.Limits().RunningApps, func() (int64, error) { return q.CountRunningAppsByOwner(ctx, owner) }}
 }

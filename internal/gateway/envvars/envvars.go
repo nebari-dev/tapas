@@ -283,7 +283,7 @@ func AgentCreate(ctx context.Context, app *model.App, job *model.Job, tpl *model
 	switch {
 	case extras, tpl == nil:
 		return errAgentNeedsPerson()
-	case app != nil && appGetsToken(app, tpl):
+	case app != nil && AppGetsToken(app, tpl):
 		return errAgentNeedsPerson()
 	case job != nil && model.DefaultAPIAccess(tpl) != model.APIAccessNone:
 		return errAgentNeedsPerson()
@@ -291,11 +291,11 @@ func AgentCreate(ctx context.Context, app *model.App, job *model.Job, tpl *model
 	return nil
 }
 
-// appGetsToken is whether app, on tpl, runs with a credential the platform
+// AppGetsToken is whether app, on tpl, runs with a credential the platform
 // gives it: API access, its owner's Nebi token, or a model key (on an
 // agentModel template the app's token for the gateway's model, or its
 // owner's own provider key, also once the owner adds one later).
-func appGetsToken(app *model.App, tpl *model.Template) bool {
+func AppGetsToken(app *model.App, tpl *model.Template) bool {
 	return model.APIAccessOf(app, tpl) != model.APIAccessNone || model.NebiTokenFor(app, tpl) || tpl.Spec.AgentModel
 }
 
@@ -319,7 +319,7 @@ func holdsCredentials(ctx context.Context, db *store.Store, target authz.Object)
 		b, err := db.Secrets().JobBindings(ctx, target.Job.ID)
 		return len(b) > 0, err
 	case target.App != nil:
-		if target.Template != nil && appGetsToken(target.App, target.Template) {
+		if target.Template != nil && AppGetsToken(target.App, target.Template) {
 			return true, nil
 		}
 		b, err := db.Secrets().Bindings(ctx, target.App.ID)

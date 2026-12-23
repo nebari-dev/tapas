@@ -132,6 +132,30 @@ common data packages; prefer what is there. A Git repository with a
 `pixi.toml` and `pixi.lock` at its root runs in that environment instead. Do
 not install packages into the home folder at start without asking.
 
+### Let the person approve a new app first
+
+When the person wants to see an app before it is made, propose it as a
+`create-app` plan instead of step 3. Nothing is made until they approve it;
+then it is created as step 3 would create it, marked as yours (it runs within
+your limits, as above):
+
+```sh
+javo-api POST /api/plans '{"source":"mcp:agent","proposal":{"action":"create-app","target":"Sales report","params":{"template":"streamlit","file":"agents/sales-report/app.py"}}}'
+```
+
+- `target`: the app's name as shown. The plan's `target` in the answer is
+  its short name (`sales-report`), NAME once it is made.
+- `params`: `template`, and as in step 3 `file`, `size` and `command`.
+- It is checked as a create is (422 names the field to fix). An app that
+  would get a token acting as the person (API access, a Nebi token or a model
+  key, as a coding agent's template gives) is refused (403): they make that
+  one in the browser.
+
+With `propose_plan`, send `action` `create-app`, the same `target` and
+`params`. Print the answer's `approveURL` and ask the person to open it,
+unless you proposed with `propose_plan` in the chat, where they approve it
+on a card.
+
 ## Python: always through pixi
 
 Every Python project you start gets its own pixi workspace in its folder,

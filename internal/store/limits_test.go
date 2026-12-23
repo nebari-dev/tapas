@@ -72,6 +72,31 @@ func TestRunningAppsPastTheCapAreRefusedOnCreateAndOnStart(t *testing.T) {
 	}
 }
 
+// Room says, writing nothing, whether a create of one more running app
+// would pass a cap now, with the error the create would get.
+func TestRoomIsTheCapACreateWouldMeet(t *testing.T) {
+	t.Parallel()
+	s := limited(t, store.Limits{Apps: 3, RunningApps: 1})
+	if err := s.Apps().Room(ctx, "alice"); err != nil {
+		t.Fatalf("no app yet: %v", err)
+	}
+	stopped := newApp("alice", "stopped")
+	stopped.Paused = true
+	if _, err := s.Apps().Create(ctx, alice, stopped); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Apps().Room(ctx, "alice"); err != nil {
+		t.Fatalf("a stopped app does not run: %v", err)
+	}
+	createApp(t, s, "alice", "one")
+	wantLimit(t, s.Apps().Room(ctx, "alice"), store.LimitRunningApps, 1)
+	if err := s.Apps().Room(ctx, "bob"); err != nil {
+		t.Fatalf("bob has none: %v", err)
+	}
+	s.SetLimits(store.Limits{Apps: 2})
+	wantLimit(t, s.Apps().Room(ctx, "alice"), store.LimitApps, 2)
+}
+
 func TestConcurrentCreatesDoNotPassTheCap(t *testing.T) {
 	t.Parallel()
 	s := limited(t, store.Limits{Apps: 3})

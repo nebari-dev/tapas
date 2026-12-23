@@ -147,7 +147,7 @@ func (s *Workspaces) importApps(ctx context.Context, yaml string, rename, apply 
 		if app != nil {
 			planned[app.Name] = true
 			if apply {
-				if _, err := s.insert(ctx, u, app, store.AppExtras{Secrets: bindings}); err != nil {
+				if _, err := s.insert(ctx, authn.Actor(ctx), u, app, store.AppExtras{Secrets: bindings}); err != nil {
 					row.Outcome, row.Message = OutcomeInvalid, errorText(err)
 				} else {
 					row.Outcome, row.Message = OutcomeCreated, reasons.Msg(reasons.MsgImportCreated)
