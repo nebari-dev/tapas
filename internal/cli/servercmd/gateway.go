@@ -240,7 +240,7 @@ func (o *gatewayOptions) run(ctx context.Context, common *commonFlags, platform 
 		outageGrace, issuer = oidc.OutageGrace.Duration, oidc.Issuer
 	}
 	fp := on.fingerprinter
-	conns, err := wiring.Connectors(ctx, platform.Connectors, db, sessionsKey, on.sessionsKeyLasting, platform.MCP.PublicURL)
+	conns, err := wiring.Connectors(ctx, platform.Connectors, db, sessionsKey, on.sessionsKeyLasting, platform.MCP.PublicURL, look.ShortName())
 	if err != nil {
 		return err
 	}

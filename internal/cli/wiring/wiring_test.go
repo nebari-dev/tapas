@@ -283,14 +283,14 @@ func TestConnectorsNeedASessionsKeyThatSurvivesRestarts(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if p, err := Connectors(context.Background(), config.ConnectorsCfg{}, db, key, false, ""); p.Registry != nil || p.Vault != nil || p.Policy != nil || err != nil {
+	if p, err := Connectors(context.Background(), config.ConnectorsCfg{}, db, key, false, "", "Acme"); p.Registry != nil || p.Vault != nil || p.Policy != nil || err != nil {
 		t.Fatalf("off: %+v, %v", p, err)
 	}
 	on := config.ConnectorsCfg{Enabled: true}
-	if p, err := Connectors(context.Background(), on, db, key, false, ""); p.Registry != nil || err == nil || !strings.Contains(err.Error(), "--sessions-key-secret") {
+	if p, err := Connectors(context.Background(), on, db, key, false, "", "Acme"); p.Registry != nil || err == nil || !strings.Contains(err.Error(), "--sessions-key-secret") {
 		t.Fatalf("with a key made at start: %+v, %v", p, err)
 	}
-	if p, err := Connectors(context.Background(), on, db, key, true, ""); p.Registry == nil || p.Vault == nil || err != nil {
+	if p, err := Connectors(context.Background(), on, db, key, true, "", "Acme"); p.Registry == nil || p.Vault == nil || err != nil {
 		t.Fatalf("with a lasting key: %+v, %v", p, err)
 	}
 }

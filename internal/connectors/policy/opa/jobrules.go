@@ -353,7 +353,7 @@ func knowsTool(def policy.JobTemplate, ut policy.UsedTool) error {
 	return nil
 }
 
-const knownOnly = " The call may pass only the arguments Tapas knows the tool takes."
+const knownOnly = " The call may pass only the arguments the platform knows the tool takes."
 
 // jobWords is a use's title and description, in Tapas's words, built from its
 // parameters alone.

@@ -12,7 +12,7 @@ export function About() {
   if (!info) return <SettingsPage label="About" />
   const build = buildLink(info)
   return (
-    <SettingsPage label="About" intro="The build of Tapas this platform runs, and where to read more.">
+    <SettingsPage label="About" intro="The build this platform runs, and where to read more.">
       <Card className="pad">
         <dl className="kv">
           <dt>Version</dt>

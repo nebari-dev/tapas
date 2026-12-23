@@ -32,7 +32,7 @@ describe('a run of a workflow, shown as the chat shows a reply', () => {
     const rows = () => [...document.querySelectorAll('.work-row')].map((r) => r.textContent?.replace(/\s+/g, ' ').trim())
     expect(rows()).toEqual([
       expect.stringContaining('You asked for this run2s'),
-      expect.stringContaining('Tapas started the run'),
+      expect.stringContaining('The run started'),
       expect.stringContaining('Waiting for a machine with enough memory18s'),
       expect.stringContaining('Placed on a machine'),
       expect.stringContaining('Downloaded the image ghcr.io/example/jobs-python:1.4 in 12.3s12s'),

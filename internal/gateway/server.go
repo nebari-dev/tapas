@@ -579,7 +579,7 @@ func NewServer(cfg Config) *Server {
 	// each app's clone token, not a person's sign-in.
 	mux.Handle(apps.RepoClonePath, noSniff(apps.RepoClone(cfg.Store)))
 	// People reach the code of apps they may edit with Git, as themselves.
-	mux.Handle(apps.CodePath, noSniff(apps.CodeSignIn(a.RequireUser(ws.Code()))))
+	mux.Handle(apps.CodePath, noSniff(apps.CodeSignIn(cfg.Branding.ShortName(), a.RequireUser(ws.Code()))))
 	docs := apiDocs(cfg.API.Docs.Enabled, cfg.UIDir)
 	mux.Handle("GET "+apiDocsRoute, docs)
 	mux.Handle("GET /api/docs", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
