@@ -1,7 +1,7 @@
 import type { FeatureModule } from '..'
 import { ReportChat } from './ReportChat'
 import { ReportPage } from './ReportPage'
-import { ReportsMoved } from './YourReports'
+import { ReportsMoved } from './YourFeedback'
 import { useGapsAttention } from './queries'
 
 // Report a gap has no sidebar item and no form: people report from the chat

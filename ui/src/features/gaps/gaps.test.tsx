@@ -8,7 +8,7 @@ afterEach(() => vi.unstubAllGlobals())
 
 const ON = { 'GET /api/me': { body: me }, 'GET /api/gaps/status': { body: { enabled: true } } }
 
-const MINE = '/settings/reports'
+const MINE = '/settings/feedback'
 
 const bug = {
   id: 'r1',
@@ -64,7 +64,7 @@ describe('Report a gap', () => {
   it('starts a report in a new chat from the list of their own', async () => {
     mockApi({ ...ON, 'GET /api/gaps': { body: [] } })
     renderApp(MINE)
-    expect(await screen.findByText('No reports yet')).toBeTruthy()
+    expect(await screen.findByText('No feedback yet')).toBeTruthy()
     await userEvent.click(screen.getByRole('link', { name: 'Report a gap' }))
     expect(location()).toBe('/chat?prompt=%2Freport%20')
     expect(screen.queryByRole('dialog', { name: 'Settings' })).toBeNull()
@@ -90,13 +90,13 @@ describe('Report a gap', () => {
     await userEvent.click(link)
     expect(await within(d).findByRole('heading', { level: 3, name: bug.title })).toBeTruthy()
     expect(location()).toBe(`${MINE}/r1`)
-    expect(document.activeElement).toBe(within(d).getByRole('heading', { level: 2, name: 'Your reports' }))
+    expect(document.activeElement).toBe(within(d).getByRole('heading', { level: 2, name: 'Your feedback' }))
     await userEvent.click(within(d).getByRole('link', { name: 'Saving a job, 1 message' }))
     expect(await within(d).findByText('Save my job')).toBeTruthy()
     expect(location()).toBe(`${MINE}/r1/chats/k1`)
     await userEvent.click(within(d).getByRole('link', { name: 'The report' }))
     await within(d).findByRole('heading', { level: 3, name: bug.title })
-    const back = within(within(d).getByRole('region', { name: 'Gap report' })).getByRole('link', { name: 'All reports' })
+    const back = within(within(d).getByRole('region', { name: 'Gap report' })).getByRole('link', { name: 'All your feedback' })
     expect(back.getAttribute('href')).toBe(MINE)
     // Closing leads to the page Settings was opened over, not to the report.
     await userEvent.click(within(d).getByRole('button', { name: 'Close' }))
@@ -109,7 +109,7 @@ describe('Report a gap', () => {
     renderApp(MINE)
     const d = await screen.findByRole('dialog', { name: 'Settings' })
     expect(await within(d).findByText('Report a gap is not turned on for this platform.')).toBeTruthy()
-    expect(within(d).queryByRole('link', { name: 'Your reports' })).toBeNull()
+    expect(within(d).queryByRole('link', { name: 'Your feedback' })).toBeNull()
     expect(api.count('GET', '/api/gaps')).toBeLessThanOrEqual(1)
   })
 

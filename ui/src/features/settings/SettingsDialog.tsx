@@ -22,7 +22,7 @@ export function SettingsDialog({ onClose }: { onClose: () => void }) {
   const { pathname } = useLocation()
   const { places, pending } = useSettingsPlaces()
   const [, , slug, ...rest] = pathname.replace(/\/+$/, '').split('/')
-  // What is open inside the entry: a report under Your reports.
+  // What is open inside the entry: a report under Your feedback.
   const inside = rest.join('/')
   const place = slug ? SETTINGS.find((p) => p.slug === slug) : places[0]
   // An entry this platform does not have is still an address: say so, once it is known.

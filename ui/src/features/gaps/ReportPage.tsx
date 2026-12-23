@@ -6,7 +6,7 @@ import { Card } from '../../components/Card'
 import { problemText } from '../../lib/http'
 import { day, FIELDS, KIND_LABEL, kindOf } from './copy'
 import { useMe } from '../../lib/queries'
-import { ADMIN_REPORTS, BackLink, REPORTS_AT, TITLE_AT, useListFilters, YOUR_REPORTS, type Place } from './BackLink'
+import { ADMIN_REPORTS, BackLink, REPORTS_AT, TITLE_AT, useListFilters, YOUR_FEEDBACK, type Place } from './BackLink'
 import { useGapReport, useMarkGapSeen } from './queries'
 
 /** One update of a report's issue, in words. */
@@ -50,7 +50,7 @@ function Updates({ updates, as: Heading }: { updates: GapUpdate[]; as: 'h2' | 'h
 
 /** The list a report leads back to: everyone's, as it was left, from Admin or from another person's report; in Settings, or for their own, the person's own. */
 function ToList({ at, mine, list }: { at: Place; mine: boolean; list: string }) {
-  return at === 'admin' || (at === 'page' && !mine) ? <BackLink to={ADMIN_REPORTS + list}>All feedback</BackLink> : <BackLink to={YOUR_REPORTS}>{at === 'settings' ? 'All reports' : 'Your reports'}</BackLink>
+  return at === 'admin' || (at === 'page' && !mine) ? <BackLink to={ADMIN_REPORTS + list}>All feedback</BackLink> : <BackLink to={YOUR_FEEDBACK}>{at === 'settings' ? 'All your feedback' : 'Your feedback'}</BackLink>
 }
 
 /** One report, as its reporter wrote it: a page of its own, or inside Admin or Settings, whose title is above it. */

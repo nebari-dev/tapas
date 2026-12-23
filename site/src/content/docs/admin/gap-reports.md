@@ -78,7 +78,7 @@ To share it, link `/chat?prompt=%2Freport%20` on your platform's address: it ope
 
 Platform admins read every report under **Admin > Feedback**, newest first: who sent it, its kind, when, and its GitHub issue with whether that is open or closed. Search by title or person, and filter by kind or issue; **Not filed** finds the reports that are no issue, or not yet. The filters are in the page's address, so a filtered list can be bookmarked. A report opens under the same tab, with its screenshots, chats and updates; the links in GitHub and Slack open it at `/reports/<id>`. The list holds the newest 500 reports. The tab is there only while Report a gap is on.
 
-Members of `reviewers.groups` who are not platform admins have the same page: **Feedback** in their sidebar, without the rest of Admin. Everyone's own reports are under **Settings > Your reports**.
+Members of `reviewers.groups` who are not platform admins have the same page: **Feedback** in their sidebar, without the rest of Admin. Everyone's own reports are under **Settings > Your feedback**.
 
 Opening the list is audited as `gap_report.list_all`, with how many reports it held. Searching and filtering in it are not: they work on the list already open.
 

@@ -17,7 +17,7 @@ What you attach is copied into the report when you approve it: the team reads th
 
 When your administrator has named a GitHub repository, what the report says (its title and text) is filed there as an issue, with a link back to your report. Your chats, name and email are not put in the issue. Once filed, the report links its issue.
 
-The team that works on reports (your administrator's reviewers, and platform admins) can open your report and the chats you attached, with your name and email, so they can ask you about it. Nobody else can. **Settings > Your reports**, also in the command palette, lists every report you sent, newest first, with its issue and how many updates you have not seen. Click one to read it there. If you are on that team, **Feedback** in the sidebar (for platform admins, **Admin > Feedback**) lists every report, with who sent it; each time you open that list it is recorded in the audit log.
+The team that works on reports (your administrator's reviewers, and platform admins) can open your report and the chats you attached, with your name and email, so they can ask you about it. Nobody else can. **Settings > Your feedback**, also in the command palette, lists every report you sent, newest first, with its issue and how many updates you have not seen. Click one to read it there. If you are on that team, **Feedback** in the sidebar (for platform admins, **Admin > Feedback**) lists every report, with who sent it; each time you open that list it is recorded in the audit log.
 
 One person may send 20 reports in 24 hours.
 

@@ -3,7 +3,7 @@ import type { Part } from '../../components/Section'
 import { useAgentAccess, useServerInfo } from '../../lib/queries'
 import { useAgentStatus } from '../ai/ai'
 import { useGapsShown, useGapStatus } from '../gaps/queries'
-import { YourReports } from '../gaps/YourReports'
+import { YourFeedback } from '../gaps/YourFeedback'
 import { About } from './About'
 import { AdminAgents } from './admin/AdminAgents'
 import { AdminAI } from './admin/AdminAI'
@@ -63,11 +63,11 @@ export const SETTINGS: Place[] = [
   { slug: 'deploy', label: 'Deploy from your computer', icon: 'start', element: <Deploy />, keywords: ['coding agent', 'cli', 'laptop'] },
   { slug: 'tokens', label: 'API tokens', icon: 'tokens', element: <ApiTokens />, keywords: ['api', 'key', 'ci', 'script'] },
   {
-    slug: 'reports',
-    label: 'Your reports',
-    icon: 'gaps',
-    element: <YourReports />,
-    keywords: ['report a gap', 'bug', 'feature request', 'feedback'],
+    slug: 'feedback',
+    label: 'Your feedback',
+    icon: 'feedback',
+    element: <YourFeedback />,
+    keywords: ['your reports', 'report a gap', 'bug', 'feature request'],
     off: { title: 'Not turned on', body: 'Report a gap is not turned on for this platform.' },
   },
   { slug: 'about', label: 'About', icon: 'about', element: <About />, keywords: ['version', 'build'] },
@@ -95,18 +95,18 @@ export const ADMIN: Place[] = [
 
 /**
  * The Settings entries this person has. Model needs coding agents on the
- * platform, Acting for you its platform switch and Your reports Report a gap: each is listed only
+ * platform, Acting for you its platform switch and Your feedback Report a gap: each is listed only
  * where its page has something to show.
  */
 export function useSettingsPlaces(): { places: Place[]; pending: string[] } {
   const status = useAgentStatus()
   const access = useAgentAccess()
   const gaps = useGapStatus()
-  const has: Record<string, boolean> = { model: status.data?.available === true, 'acting-for-you': access.data?.enabled === true, reports: gaps.data?.enabled === true }
+  const has: Record<string, boolean> = { model: status.data?.available === true, 'acting-for-you': access.data?.enabled === true, feedback: gaps.data?.enabled === true }
   return {
     places: SETTINGS.filter((p) => has[p.slug] ?? true),
     // Not answered yet: too early to say an entry is not here.
-    pending: [...(status.isPending ? ['model'] : []), ...(access.isPending ? ['acting-for-you'] : []), ...(gaps.isPending ? ['reports'] : [])],
+    pending: [...(status.isPending ? ['model'] : []), ...(access.isPending ? ['acting-for-you'] : []), ...(gaps.isPending ? ['feedback'] : [])],
   }
 }
 
@@ -128,10 +128,10 @@ export function useAdminPlaces(): Place[] {
   return ADMIN.filter((p) => (p.slug !== 'limits' || person) && (p.slug !== 'audit' || audit) && (p.slug !== 'feedback' || gaps))
 }
 
-/** Whether a path opens the Settings dialog: /settings, one of its entries, or a report (or its chat) under Your reports. The page a connector's vendor returns to is a page of its own. */
+/** Whether a path opens the Settings dialog: /settings, one of its entries, or a report (or its chat) under Your feedback. The page a connector's vendor returns to is a page of its own. */
 export function isSettingsPath(pathname: string): boolean {
   const [, first, slug, ...rest] = pathname.replace(/\/+$/, '').split('/')
   if (first !== 'settings') return false
-  if (rest.length > 0) return slug === 'reports' && (rest.length === 1 || (rest.length === 3 && rest[1] === 'chats'))
+  if (rest.length > 0) return slug === 'feedback' && (rest.length === 1 || (rest.length === 3 && rest[1] === 'chats'))
   return slug === undefined || SETTINGS.some((p) => p.slug === slug)
 }

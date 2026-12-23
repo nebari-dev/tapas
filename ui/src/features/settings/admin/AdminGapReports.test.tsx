@@ -39,7 +39,7 @@ function admin(routes: Parameters<typeof mockApi>[0] = {}) {
   })
 }
 
-const table = () => screen.findByRole('table', { name: 'Gap reports' })
+const table = () => screen.findByRole('table', { name: 'Feedback' })
 const titles = async () => within(await table()).getAllByRole('rowheader').map((h) => h.textContent)
 
 describe('Admin, Feedback', () => {
@@ -80,10 +80,10 @@ describe('Admin, Feedback', () => {
     const api = admin()
     renderApp(PAGE)
     await table()
-    const search = screen.getByRole('searchbox', { name: 'Search reports' })
+    const search = screen.getByRole('searchbox', { name: 'Search feedback' })
     await userEvent.type(search, 'CAROL')
     expect(await titles()).toEqual(['Export to CSV'])
-    expect(screen.getByText('1 of 3 reports')).toBeTruthy()
+    expect(screen.getByText('1 of 3 items')).toBeTruthy()
     await userEvent.clear(search)
     await userEvent.type(search, 'chart')
     expect(await titles()).toEqual(['Chart is empty'])
@@ -94,7 +94,7 @@ describe('Admin, Feedback', () => {
     await choose(screen.getByRole('combobox', { name: 'Issue' }), 'Not filed')
     expect(await titles()).toEqual(['Chart is empty'])
     await choose(screen.getByRole('combobox', { name: 'Issue' }), 'Closed')
-    expect(await screen.findByText('No reports match')).toBeTruthy()
+    expect(await screen.findByText('No feedback matches')).toBeTruthy()
     await userEvent.click(screen.getByRole('button', { name: 'Clear filters' }))
     expect(await titles()).toHaveLength(3)
     // Each list is an event in the audit log, so filtering asks for nothing.
@@ -147,7 +147,7 @@ describe('Admin, Feedback', () => {
   it('says when there are no reports, and when they could not be read', async () => {
     admin({ 'GET /api/gaps': { body: [] } })
     const first = renderApp(PAGE)
-    expect(await screen.findByText('No reports yet')).toBeTruthy()
+    expect(await screen.findByText('No feedback yet')).toBeTruthy()
     first.unmount()
     vi.unstubAllGlobals()
     admin({ 'GET /api/gaps': { status: 403, body: { title: 'Forbidden', detail: 'Only reviewers list every report.' } } })
@@ -158,7 +158,7 @@ describe('Admin, Feedback', () => {
   it('says that only the newest 500 are shown once the list is full', async () => {
     admin({ 'GET /api/gaps': { body: Array.from({ length: 500 }, (_, i) => ({ ...unfiled, id: `r${i}`, title: `Report ${i}` })) } })
     renderApp(PAGE)
-    expect(await screen.findByText(/newest 500 reports/)).toBeTruthy()
+    expect(await screen.findByText(/newest 500 items/)).toBeTruthy()
   }, 20_000)
 
   it('is where a report someone else sent leads back to, for an admin', async () => {
@@ -168,7 +168,7 @@ describe('Admin, Feedback', () => {
     expect(screen.getByRole('link', { name: 'All feedback' }).getAttribute('href')).toBe(PAGE)
     go('/reports/r4')
     await screen.findByRole('heading', { name: 'Mine' })
-    expect(screen.getByRole('link', { name: 'Your reports' }).getAttribute('href')).toBe('/settings/reports')
+    expect(screen.getByRole('link', { name: 'Your feedback' }).getAttribute('href')).toBe('/settings/feedback')
   })
 
   it('gives a reviewer who is not an admin the Feedback page alone, from the sidebar', async () => {
@@ -222,14 +222,14 @@ describe('Reports in the command palette', () => {
 
   it('leads anyone to the reports they sent while Report a gap is on', async () => {
     admin({ 'GET /api/me': { body: me }, 'GET /api/gaps/status': { body: { enabled: true } }, 'GET /api/gaps': { body: [] } })
-    const dialog = await find('Your reports')
-    await userEvent.click(await within(dialog).findByRole('option', { name: /Your reports/ }))
-    await waitFor(() => expect(location()).toBe('/settings/reports'))
+    const dialog = await find('Your feedback')
+    await userEvent.click(await within(dialog).findByRole('option', { name: /Your feedback/ }))
+    await waitFor(() => expect(location()).toBe('/settings/feedback'))
   })
 
   it('has no reports to go to while it is off', async () => {
     admin({ 'GET /api/me': { body: me }, 'GET /api/gaps/status': { body: { enabled: false } } })
-    const dialog = await find('Your reports')
-    expect(within(dialog).queryByRole('option', { name: /Your reports/ })).toBeNull()
+    const dialog = await find('Your feedback')
+    expect(within(dialog).queryByRole('option', { name: /Your feedback/ })).toBeNull()
   })
 })

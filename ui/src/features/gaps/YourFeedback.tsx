@@ -4,7 +4,7 @@ import { Banner } from '../../components/Banner'
 import { EmptyState } from '../../components/EmptyState'
 import { problemText } from '../../lib/http'
 import { SettingsPage } from '../settings/SettingsPage'
-import { ADMIN_REPORTS, YOUR_REPORTS } from './BackLink'
+import { ADMIN_REPORTS, YOUR_FEEDBACK } from './BackLink'
 import { useGapReports, useUnseenGapUpdates } from './queries'
 import { ReportChat } from './ReportChat'
 import { ReportPage } from './ReportPage'
@@ -13,13 +13,13 @@ import { ReportTable } from './ReportTable'
 /** A new chat with /report started: people report a gap from the chat, where the agent drafts it. */
 const REPORT_IN_CHAT = '/chat?prompt=' + encodeURIComponent('/report ')
 
-/** Settings, Your reports: the list, or the report or chat its address names. The dialog is outside the app's routes, so it has its own. */
-export function YourReports() {
+/** Settings, Your feedback: the list, or the report or chat its address names. The dialog is outside the app's routes, so it has its own. */
+export function YourFeedback() {
   return (
     <Routes>
-      <Route path={YOUR_REPORTS} element={<List />} />
-      <Route path={`${YOUR_REPORTS}/:id`} element={<ReportPage at="settings" />} />
-      <Route path={`${YOUR_REPORTS}/:id/chats/:chat`} element={<ReportChat at="settings" />} />
+      <Route path={YOUR_FEEDBACK} element={<List />} />
+      <Route path={`${YOUR_FEEDBACK}/:id`} element={<ReportPage at="settings" />} />
+      <Route path={`${YOUR_FEEDBACK}/:id/chats/:chat`} element={<ReportChat at="settings" />} />
     </Routes>
   )
 }
@@ -31,7 +31,7 @@ function List() {
   const list = reports.data ?? []
   return (
     <SettingsPage
-      label="Your reports"
+      label="Your feedback"
       intro="The bugs and feature requests you sent to the team."
       actions={
         <Link className="btn" to={REPORT_IN_CHAT}>
@@ -45,9 +45,9 @@ function List() {
       ) : reports.isPending ? (
         <div className="muted">Loading</div>
       ) : list.length === 0 ? (
-        <EmptyState title="No reports yet" body="Found a bug, or missing something? Tell the team." />
+        <EmptyState title="No feedback yet" body="Found a bug, or missing something? Tell the team." />
       ) : (
-        <ReportTable reports={list} caption="Your reports" news={news} />
+        <ReportTable reports={list} caption="Your feedback" news={news} />
       )}
     </SettingsPage>
   )
@@ -56,5 +56,5 @@ function List() {
 /** /reports, which was a page: the person's own list is in Settings, and everyone's in Admin. */
 export function ReportsMoved() {
   const [params] = useSearchParams()
-  return <Navigate to={params.get('tab') === 'all' ? ADMIN_REPORTS : YOUR_REPORTS} replace />
+  return <Navigate to={params.get('tab') === 'all' ? ADMIN_REPORTS : YOUR_FEEDBACK} replace />
 }

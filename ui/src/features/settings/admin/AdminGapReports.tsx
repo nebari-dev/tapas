@@ -51,7 +51,7 @@ export function AdminGapReports() {
       [r.title, r.reporter?.displayName, r.reporter?.username].some((s) => s?.toLowerCase().includes(asked)),
   )
   const filtered = !!(asked || kind || issue)
-  const total = `${all.length} ${all.length === 1 ? 'report' : 'reports'}`
+  const total = `${all.length} ${all.length === 1 ? 'item' : 'items'}`
 
   return (
     <SettingsPage
@@ -63,10 +63,10 @@ export function AdminGapReports() {
       ) : reports.isPending ? (
         <div className="muted">Loading</div>
       ) : all.length === 0 ? (
-        <EmptyState title="No reports yet" body="Reports people send from the chat show here." />
+        <EmptyState title="No feedback yet" body="Bugs and feature requests people send from the chat show here." />
       ) : (
         <>
-          {all.length >= MAX_LISTED && <Banner tone="info" title={`Only the newest ${MAX_LISTED} reports are listed.`} />}
+          {all.length >= MAX_LISTED && <Banner tone="info" title={`Only the newest ${MAX_LISTED} items are listed.`} />}
           <div className="page-bar gap-bar">
             <p role="status">{filtered ? `${shown.length} of ${total}` : total}</p>
             <div className="page-tools">
@@ -81,19 +81,19 @@ export function AdminGapReports() {
                 <option value="closed">Closed</option>
                 <option value="none">Not filed</option>
               </Select>
-              <SearchBox label="Search reports" value={query} onChange={(v) => set('q', v)} />
+              <SearchBox label="Search feedback" value={query} onChange={(v) => set('q', v)} />
             </div>
           </div>
           {shown.length === 0 ? (
             <div className="wf-empty none">
-              <h2>No reports match</h2>
+              <h2>No feedback matches</h2>
               <p>Try another word, kind or issue.</p>
               <div className="wf-actions">
                 <Button onClick={() => setParams({}, { replace: true })}>Clear filters</Button>
               </div>
             </div>
           ) : (
-            <ReportTable reports={shown} caption="Gap reports" everyone inAdmin />
+            <ReportTable reports={shown} caption="Feedback" everyone inAdmin />
           )}
         </>
       )}

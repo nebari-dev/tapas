@@ -21,7 +21,7 @@ const ROUTES = [
   '/settings/secrets',
   '/settings/deploy',
   '/settings/tokens',
-  '/settings/reports',
+  '/settings/feedback',
   '/settings/about',
   '/admin/models',
   '/admin/connectors',
