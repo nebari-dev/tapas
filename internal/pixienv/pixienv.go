@@ -139,6 +139,37 @@ const (
 // paths, never credentials.
 const installLog = "info,rattler_cache=debug,uv_installer=debug,uv_distribution=debug"
 
+// maxStepMessage is the most of pixi's error a failed install leaves as
+// its termination message: half of what Kubernetes keeps of one.
+const maxStepMessage = 2048
+
+// keepError defines the shell function keep, which both install scripts
+// run the install under. keep CMD... runs CMD, its output (stdout and
+// stderr, as one) shown in the log as it comes, and returns CMD's exit
+// code. When CMD fails, the end of its error is the termination message,
+// so the step says why instead of the cluster keeping the first of the
+// log's debug lines: from pixi's first "Error:" line to the end (else the
+// last 20 lines), at most maxStepMessage bytes from the start of a line,
+// with the login, the /t/ token and a token= value of any URL hidden.
+var keepError = `keep() {
+  out=$(mktemp)
+  { rc=0; "$@" 2>&1 || rc=$?; echo "$rc" > "$out.code"; } | tee "$out"
+  rc=$(cat "$out.code")
+  if [ "$rc" != 0 ]; then
+    { sed -n '/^Error:/,$p' "$out" | grep . || tail -n 20 "$out"; } |
+      sed -e 's#://[^/@[:space:]]*@#://***@#g' -e 's#/t/[^/[:space:]]*#/t/***#g' -e 's#\([?&]token=\)[^&[:space:])]*#\1***#g' > "$out.msg"
+    if [ "$(wc -c < "$out.msg")" -gt ` + strconv.Itoa(maxStepMessage) + ` ]; then
+      tail -c ` + strconv.Itoa(maxStepMessage) + ` "$out.msg" | sed 1d > "$out.cut"
+      [ -s "$out.cut" ] || tail -c ` + strconv.Itoa(maxStepMessage) + ` "$out.msg" > "$out.cut"
+      mv "$out.cut" "$out.msg"
+    fi
+    cat "$out.msg" > "$log" 2>/dev/null || true
+  fi
+  rm -f "$out" "$out.code" "$out.msg"
+  return "$rc"
+}
+`
+
 // script gathers the environment's files in a folder of /tmp, then installs
 // them, unless installed already, under JAVO_ENV_ROOT/<hash of the files>:
 // one install at a time per folder (flock), the marker .ready last. A
@@ -165,7 +196,7 @@ const installLog = "info,rattler_cache=debug,uv_installer=debug,uv_distribution=
 // names them.
 var script = `set -eu
 log=${JAVO_TERMINATION_LOG:-/dev/termination-log}
-if [ -n "${TAPAS_TRUST_FILE:-}" ] && [ -f "$TAPAS_TRUST_FILE" ] && [ -z "${SSL_CERT_FILE:-}" ]; then
+` + keepError + `if [ -n "${TAPAS_TRUST_FILE:-}" ] && [ -f "$TAPAS_TRUST_FILE" ] && [ -z "${SSL_CERT_FILE:-}" ]; then
   export SSL_CERT_FILE="$TAPAS_TRUST_FILE"
 fi
 # install SRC WHAT: install the files in folder SRC unless they are already;
@@ -179,7 +210,7 @@ install() {
     return
   fi
   echo "Installing $2 into $dir (once for these files)"
-  flock "$dir.lock" sh -c '
+  keep flock "$dir.lock" sh -c '
     set -eu
     dir=$1
     [ ! -e "$dir/.ready" ] || exit 0
@@ -246,7 +277,7 @@ fi`
 // nothing. It is its own script so every other pod keeps its spec.
 var folderScript = `set -eu
 log=${JAVO_TERMINATION_LOG:-/dev/termination-log}
-if [ -n "${TAPAS_TRUST_FILE:-}" ] && [ -f "$TAPAS_TRUST_FILE" ] && [ -z "${SSL_CERT_FILE:-}" ]; then
+` + keepError + `if [ -n "${TAPAS_TRUST_FILE:-}" ] && [ -f "$TAPAS_TRUST_FILE" ] && [ -z "${SSL_CERT_FILE:-}" ]; then
   export SSL_CERT_FILE="$TAPAS_TRUST_FILE"
 fi
 if [ ! -f "$JAVO_ENV_FOLDER/pixi.toml" ] || [ ! -f "$JAVO_ENV_FOLDER/pixi.lock" ]; then
@@ -257,7 +288,7 @@ if [ ! -f "$JAVO_ENV_FOLDER/pixi.toml" ] || [ ! -f "$JAVO_ENV_FOLDER/pixi.lock" 
 fi
 echo "Installing the pixi.lock of $JAVO_ENV_FOLDER_NAME in place"
 mkdir -p "$JAVO_ENV_ROOT"
-flock "$JAVO_ENV_ROOT/workflows.lock" sh -c '
+keep flock "$JAVO_ENV_ROOT/workflows.lock" sh -c '
   set -eu
   cd "$1"
   (

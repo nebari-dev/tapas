@@ -1,6 +1,7 @@
 package kube
 
 import (
+	"fmt"
 	"time"
 
 	batchv1 "k8s.io/api/batch/v1"
@@ -49,6 +50,9 @@ func ObserveRun(s SeenRun) *workload.State {
 		run.Attempt = last.Name
 		if t := mainTerminated(last); t != nil {
 			run.OutOfMemory, run.Message = t.Reason == "OOMKilled", t.Message
+		}
+		if f := failedStep(last); f != nil {
+			run.Step, run.Why = f, fmt.Sprintf("unit %s exited with code %d", f.Unit, f.Exit)
 		}
 	}
 
@@ -147,6 +151,17 @@ func mainTerminated(p *corev1.Pod) *corev1.ContainerStateTerminated {
 	for _, cs := range p.Status.ContainerStatuses {
 		if cs.Name == podspec.ContainerName {
 			return lastTerminated(cs)
+		}
+	}
+	return nil
+}
+
+// failedStep is the init container of p that exited with a code other than
+// 0, with its termination message; nil when none did.
+func failedStep(p *corev1.Pod) *workload.StepFailure {
+	for _, cs := range p.Status.InitContainerStatuses {
+		if t := lastTerminated(cs); t != nil && t.ExitCode != 0 {
+			return &workload.StepFailure{Unit: cs.Name, Exit: int(t.ExitCode), Said: t.Message}
 		}
 	}
 	return nil

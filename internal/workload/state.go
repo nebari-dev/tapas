@@ -94,6 +94,19 @@ type RunState struct {
 	// exited with a code). Empty where the platform says nothing more
 	// than the above.
 	Why string
+	// Step is the step before the main unit that ended the newest
+	// attempt; nil when none did.
+	Step *StepFailure
+}
+
+// StepFailure is how a step before a run's main unit failed: Unit is the
+// step's name, Exit its exit code (-1 when it did not start) and Said what
+// it said last (its termination message, else the end of its log), which
+// is untrusted.
+type StepFailure struct {
+	Unit string
+	Exit int
+	Said string
 }
 
 // Unanswered is a readiness check that has not passed yet.

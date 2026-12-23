@@ -16,6 +16,7 @@ import (
 	"github.com/nebari-dev/javo/internal/jobs/runspec"
 	jobstatus "github.com/nebari-dev/javo/internal/jobs/status"
 	"github.com/nebari-dev/javo/internal/model"
+	"github.com/nebari-dev/javo/internal/pixienv"
 	"github.com/nebari-dev/javo/internal/reasons"
 )
 
@@ -317,5 +318,55 @@ func TestObserveRunOutcomeAndAttemptNameTheSamePodOnATie(t *testing.T) {
 				t.Errorf("Attempt = %q, Message = %q; want both from nightly-29-c", st.Run.Attempt, st.Run.Message)
 			}
 		})
+	}
+}
+
+// installFailedPod is the pod of a run whose package install exited with
+// code 1 after the steps before it went well: the pod Failed, its command
+// never started.
+func installFailedPod(said string) corev1.Pod {
+	ok := func(name string) corev1.ContainerStatus {
+		return corev1.ContainerStatus{Name: name, State: corev1.ContainerState{Terminated: &corev1.ContainerStateTerminated{ExitCode: 0, Reason: "Completed"}}}
+	}
+	return corev1.Pod{
+		ObjectMeta: metav1.ObjectMeta{Name: "sales-7-x", CreationTimestamp: mt(0)},
+		Status: corev1.PodStatus{
+			Phase: corev1.PodFailed,
+			InitContainerStatuses: []corev1.ContainerStatus{
+				ok("runner-install"), ok(pixienv.ToolsContainer),
+				{Name: pixienv.InstallContainer, State: corev1.ContainerState{Terminated: &corev1.ContainerStateTerminated{
+					ExitCode: 1, Reason: "Error", Message: said, StartedAt: mt(time.Second), FinishedAt: mt(10 * time.Second)}}},
+			},
+			ContainerStatuses: []corev1.ContainerStatus{{Name: "app", State: corev1.ContainerState{
+				Waiting: &corev1.ContainerStateWaiting{Reason: "PodInitializing"}}}},
+		},
+	}
+}
+
+// A run whose package install failed is an install failure that says
+// pixi's error, never a run lost with its machine.
+func TestDeriveRunWhoseInstallFailedSaysThePackagesDidNotInstall(t *testing.T) {
+	said := "Error:   × failed to fetch libgcc-16.2.0-ha9f2e26_10.conda\n  ├─▶ failed to interact with the package cache layer.\n  ╰─▶ dns error"
+	j := job("sales-7", cond(batchv1.JobFailed, "BackoffLimitExceeded", 10*time.Second))
+	run := deriveRun(j, []corev1.Pod{installFailedPod(said)}, nil)
+	if run.Outcome != model.RunOutcomeFailed || run.Reason != string(reasons.RunInstallFailed) {
+		t.Fatalf("run = %+v, want Failed with %s", run, reasons.RunInstallFailed)
+	}
+	for _, want := range []string{"packages could not be installed", "failed to fetch libgcc-16.2.0-ha9f2e26_10.conda", "dns error"} {
+		if !strings.Contains(run.Message, want) {
+			t.Errorf("message %q lacks %q", run.Message, want)
+		}
+	}
+}
+
+// A step other than the install that fails leaves the run lost, saying
+// which step failed.
+func TestDeriveRunWhoseOtherStepFailedSaysWhich(t *testing.T) {
+	p := podWith("p", corev1.ContainerStatus{Name: "app", State: corev1.ContainerState{Waiting: &corev1.ContainerStateWaiting{Reason: "PodInitializing"}}})
+	p.Status.InitContainerStatuses = []corev1.ContainerStatus{{Name: "runner-install", State: corev1.ContainerState{
+		Terminated: &corev1.ContainerStateTerminated{ExitCode: 2, Reason: "Error"}}}}
+	run := deriveRun(job("sales-8", cond(batchv1.JobFailed, "BackoffLimitExceeded", time.Minute)), []corev1.Pod{p}, nil)
+	if run.Outcome != model.RunOutcomeLost || !strings.Contains(run.Message, "runner-install exited with code 2") {
+		t.Errorf("run = %+v", run)
 	}
 }
