@@ -128,9 +128,10 @@ export function useAdminPlaces(): Place[] {
   return ADMIN.filter((p) => (p.slug !== 'limits' || person) && (p.slug !== 'audit' || audit) && (p.slug !== 'feedback' || gaps))
 }
 
-/** Whether a path opens the Settings dialog: /settings, or one of its entries. The page a connector's vendor returns to is a page of its own. */
+/** Whether a path opens the Settings dialog: /settings, one of its entries, or a report (or its chat) under Your reports. The page a connector's vendor returns to is a page of its own. */
 export function isSettingsPath(pathname: string): boolean {
   const [, first, slug, ...rest] = pathname.replace(/\/+$/, '').split('/')
-  if (first !== 'settings' || rest.length > 0) return false
+  if (first !== 'settings') return false
+  if (rest.length > 0) return slug === 'reports' && (rest.length === 1 || (rest.length === 3 && rest[1] === 'chats'))
   return slug === undefined || SETTINGS.some((p) => p.slug === slug)
 }

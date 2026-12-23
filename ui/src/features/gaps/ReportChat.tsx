@@ -3,7 +3,7 @@ import type { ChatMessage } from '../../api'
 import { Banner } from '../../components/Banner'
 import { Card } from '../../components/Card'
 import { problemText } from '../../lib/http'
-import { ADMIN_REPORTS, BackLink, useListFilters } from './BackLink'
+import { BackLink, REPORTS_AT, TITLE_AT, useListFilters, type Place } from './BackLink'
 import { useGapChat } from './queries'
 
 /** One part of a message, as plain text: what was said, a tool's call and answer, a file's name. */
@@ -41,14 +41,14 @@ function Message({ m }: { m: ChatMessage }) {
 }
 
 /** A chat attached to a report, read only, as it was when the report was sent. */
-export function ReportChat({ inAdmin }: { inAdmin?: boolean }) {
+export function ReportChat({ at = 'page' }: { at?: Place }) {
   const list = useListFilters()
-  const Title = inAdmin ? 'h2' : 'h1'
+  const Title = TITLE_AT[at]
   const { id = '', chat = '' } = useParams()
   const c = useGapChat(id, chat)
   const page = (
     <>
-      <BackLink to={`${inAdmin ? ADMIN_REPORTS : '/reports'}/${encodeURIComponent(id)}`} list={list}>
+      <BackLink to={`${REPORTS_AT[at]}/${encodeURIComponent(id)}`} list={list}>
         The report
       </BackLink>
       {c.isError && (
@@ -75,11 +75,11 @@ export function ReportChat({ inAdmin }: { inAdmin?: boolean }) {
       )}
     </>
   )
-  return inAdmin ? (
-    <section className="section gap-admin" aria-label="Attached chat">
+  return at === 'page' ? (
+    page
+  ) : (
+    <section className="section gap-inside" aria-label="Attached chat">
       {page}
     </section>
-  ) : (
-    page
   )
 }

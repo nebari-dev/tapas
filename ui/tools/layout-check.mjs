@@ -183,6 +183,7 @@ const PAGES = [
   { path: '/admin/policies/greenhouse.rego%3A6?admin=1', name: 'a call traced through a rule', act: [`(() => { const set = (l, v) => { const i = [...document.querySelectorAll('label')].find((x) => x.textContent === l)?.control; if (i) { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(i, v); i.dispatchEvent(new Event('input', { bubbles: true })) } }; set('Tool', 'list_candidates') })()`, click('button', 'Trace the call'), 'new Promise((r) => setTimeout(r, 2500))'] },
   { path: '/admin/apps?admin=1' },
   { path: '/settings/reports' },
+  { path: '/settings/reports/r1', name: 'a report in Settings' },
   { path: '/admin/feedback?admin=1' },
   { path: '/admin/feedback/r2?admin=1', name: 'a gap report under Admin' },
   { path: '/admin/feedback?admin=0&reviewer=1', name: 'gap reports for a reviewer' },

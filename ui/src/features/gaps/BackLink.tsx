@@ -6,6 +6,12 @@ export const ADMIN_REPORTS = '/admin/feedback'
 /** The reports the person sent: an entry of the Settings dialog. */
 export const YOUR_REPORTS = '/settings/reports'
 
+/** Where a report is shown: a page of its own, under Admin's tabs, or in the Settings dialog. The last two have a title above it. */
+export type Place = 'page' | 'admin' | 'settings'
+export const REPORTS_AT: Record<Place, string> = { page: '/reports', admin: ADMIN_REPORTS, settings: YOUR_REPORTS }
+/** The heading level of a report's title there: under Admin's h1, and under the h2 of the dialog's entry. */
+export const TITLE_AT = { page: 'h1', admin: 'h2', settings: 'h3' } as const
+
 /** The filters of Admin's list a report was opened from (its address's "?..."), kept in the history entry; empty when it was opened by its address. */
 export function useListFilters(): string {
   const list: unknown = (useLocation().state as { list?: unknown } | null)?.list

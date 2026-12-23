@@ -70,26 +70,38 @@ describe('Report a gap', () => {
     expect(screen.queryByRole('dialog', { name: 'Settings' })).toBeNull()
   })
 
-  it('lists under Settings only the reports the person sent, a reviewer included, each opening as a page', async () => {
+  it('lists under Settings only the reports the person sent, a reviewer included, each opening in the dialog', async () => {
     const api = mockApi({
       ...ON,
       'GET /api/gaps/status': { body: { enabled: true, reviewer: true } },
       'GET /api/gaps': { body: [bug, { ...bug, id: 'r2', kind: 'feature', title: 'Export to CSV' }] },
-      'GET /api/gaps/r1': { body: { ...bug, reporter: { username: me.username } } },
+      'GET /api/gaps/r1': { body: { ...bug, reporter: { username: me.username }, chats: [{ id: 'k1', title: 'Saving a job', messages: 1 }] } },
+      'GET /api/gaps/r1/chats/k1': { body: { id: 'k1', title: 'Saving a job', messages: [{ id: 'm1', role: 'user', parts: [{ type: 'text', text: 'Save my job' }] }] } },
       'GET /api/gaps/unseen': { body: [{ id: 'r1', title: bug.title, updates: 2 }] },
     })
-    renderApp(MINE)
+    renderApp('/files')
+    await screen.findByRole('navigation', { name: 'Main' })
+    go(MINE)
     const d = await screen.findByRole('dialog', { name: 'Settings' })
-    expect((await within(d).findByRole('link', { name: 'Export to CSV' })).getAttribute('href')).toBe('/reports/r2')
+    expect((await within(d).findByRole('link', { name: 'Export to CSV' })).getAttribute('href')).toBe(`${MINE}/r2`)
     const link = within(d).getByRole('link', { name: bug.title })
     expect(await within(link.closest('tr') as HTMLElement).findByText('2 new')).toBeTruthy()
     expect(api.calls.some((c) => c.path.includes('all=true'))).toBe(false)
     await userEvent.click(link)
-    expect(await screen.findByRole('heading', { level: 1, name: bug.title })).toBeTruthy()
-    expect(location()).toBe('/reports/r1')
-    expect(screen.queryByRole('dialog', { name: 'Settings' })).toBeNull()
-    await userEvent.click(screen.getByRole('link', { name: 'Your reports' }))
-    expect(location()).toBe(MINE)
+    expect(await within(d).findByRole('heading', { level: 3, name: bug.title })).toBeTruthy()
+    expect(location()).toBe(`${MINE}/r1`)
+    expect(document.activeElement).toBe(within(d).getByRole('heading', { level: 2, name: 'Your reports' }))
+    await userEvent.click(within(d).getByRole('link', { name: 'Saving a job, 1 message' }))
+    expect(await within(d).findByText('Save my job')).toBeTruthy()
+    expect(location()).toBe(`${MINE}/r1/chats/k1`)
+    await userEvent.click(within(d).getByRole('link', { name: 'The report' }))
+    await within(d).findByRole('heading', { level: 3, name: bug.title })
+    const back = within(within(d).getByRole('region', { name: 'Gap report' })).getByRole('link', { name: 'All reports' })
+    expect(back.getAttribute('href')).toBe(MINE)
+    // Closing leads to the page Settings was opened over, not to the report.
+    await userEvent.click(within(d).getByRole('button', { name: 'Close' }))
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Settings' })).toBeNull())
+    expect(location()).toBe('/files')
   })
 
   it('says so under Settings while it is off, and does not list the entry', async () => {

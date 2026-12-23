@@ -78,8 +78,8 @@ const ROUTES: RouteObject[] = [
           { index: true, element: <Navigate to={ADMIN[0].slug} replace /> },
           ...ADMIN.map((t) => ({ path: t.slug, element: t.element })),
           { path: 'policies/:id', element: <AdminPolicy /> },
-          { path: 'feedback/:id', element: <ReportPage inAdmin /> },
-          { path: 'feedback/:id/chats/:chat', element: <ReportChat inAdmin /> },
+          { path: 'feedback/:id', element: <ReportPage at="admin" /> },
+          { path: 'feedback/:id/chats/:chat', element: <ReportChat at="admin" /> },
         ],
       },
       // The page a connector's vendor sends the browser back to. Its address is registered with each vendor, so it stays under /settings.

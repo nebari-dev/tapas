@@ -1,6 +1,6 @@
 import { Link, useLocation } from 'react-router'
 import type { GapReportView } from '../../api'
-import { ADMIN_REPORTS } from './BackLink'
+import { ADMIN_REPORTS, YOUR_REPORTS } from './BackLink'
 import { day, KIND_LABEL, kindOf } from './copy'
 
 /** The issue a report was filed as, and whether it is open or closed; none is what to say when there is no issue. */
@@ -21,7 +21,7 @@ function Issue({ issue, none }: { issue: GapReportView['issue']; none: string })
   )
 }
 
-/** Reports in a table, each leading to its page; everyone adds who sent each; inAdmin opens them under Admin's tabs, and remembers the list's filters; news is how many updates the person has not seen, by report. */
+/** Reports in a table, each leading to its page; everyone adds who sent each; inAdmin opens them under Admin's tabs, and remembers the list's filters, else they open in Settings; news is how many updates the person has not seen, by report. */
 export function ReportTable({ reports, caption, everyone, inAdmin, news }: { reports: GapReportView[]; caption: string; everyone?: boolean; inAdmin?: boolean; news?: Map<string, number> }) {
   const { search } = useLocation()
   return (
@@ -41,7 +41,7 @@ export function ReportTable({ reports, caption, everyone, inAdmin, news }: { rep
           {reports.map((r) => (
             <tr key={r.id}>
               <th scope="row">
-                <Link to={`${inAdmin ? ADMIN_REPORTS : '/reports'}/${encodeURIComponent(r.id)}`} state={inAdmin && search ? { list: search } : undefined}>
+                <Link to={`${inAdmin ? ADMIN_REPORTS : YOUR_REPORTS}/${encodeURIComponent(r.id)}`} state={inAdmin && search ? { list: search } : undefined}>
                   {r.title}
                 </Link>
                 {news?.has(r.id) && <span className="pill s-pending gap-new">{`${news.get(r.id)} new`}</span>}

@@ -6,7 +6,7 @@ import { Card } from '../../components/Card'
 import { problemText } from '../../lib/http'
 import { day, FIELDS, KIND_LABEL, kindOf } from './copy'
 import { useMe } from '../../lib/queries'
-import { ADMIN_REPORTS, BackLink, useListFilters, YOUR_REPORTS } from './BackLink'
+import { ADMIN_REPORTS, BackLink, REPORTS_AT, TITLE_AT, useListFilters, YOUR_REPORTS, type Place } from './BackLink'
 import { useGapReport, useMarkGapSeen } from './queries'
 
 /** One update of a report's issue, in words. */
@@ -24,7 +24,7 @@ function updateText(u: GapUpdate): string {
 }
 
 /** What happened on the report's issue, oldest first. */
-function Updates({ updates, as: Heading }: { updates: GapUpdate[]; as: 'h2' | 'h3' }) {
+function Updates({ updates, as: Heading }: { updates: GapUpdate[]; as: 'h2' | 'h3' | 'h4' }) {
   if (updates.length === 0) return null
   return (
     <section className="section gap-updates" aria-labelledby="gap-updates-h">
@@ -48,16 +48,16 @@ function Updates({ updates, as: Heading }: { updates: GapUpdate[]; as: 'h2' | 'h
   )
 }
 
-/** The list a report leads back to: everyone's, as it was left, from Admin or from another person's report; else the person's own. */
-function ToList({ inAdmin, mine, list }: { inAdmin?: boolean; mine: boolean; list: string }) {
-  return inAdmin || !mine ? <BackLink to={ADMIN_REPORTS + list}>All feedback</BackLink> : <BackLink to={YOUR_REPORTS}>Your reports</BackLink>
+/** The list a report leads back to: everyone's, as it was left, from Admin or from another person's report; in Settings, or for their own, the person's own. */
+function ToList({ at, mine, list }: { at: Place; mine: boolean; list: string }) {
+  return at === 'admin' || (at === 'page' && !mine) ? <BackLink to={ADMIN_REPORTS + list}>All feedback</BackLink> : <BackLink to={YOUR_REPORTS}>{at === 'settings' ? 'All reports' : 'Your reports'}</BackLink>
 }
 
-/** One report, as its reporter wrote it: a page of its own, or under Admin's tabs, whose title is Admin's. */
-export function ReportPage({ inAdmin }: { inAdmin?: boolean }) {
+/** One report, as its reporter wrote it: a page of its own, or inside Admin or Settings, whose title is above it. */
+export function ReportPage({ at = 'page' }: { at?: Place }) {
   const list = useListFilters()
-  const base = inAdmin ? ADMIN_REPORTS : '/reports'
-  const Title = inAdmin ? 'h2' : 'h1'
+  const base = REPORTS_AT[at]
+  const Title = TITLE_AT[at]
   const { id = '' } = useParams()
   const report = useGapReport(id)
   const r = report.data
@@ -73,8 +73,8 @@ export function ReportPage({ inAdmin }: { inAdmin?: boolean }) {
   const page = (
     <>
       {/* The person's own list until the report says whose it is. */}
-      <ToList inAdmin={inAdmin} mine={mine || !me || !r?.reporter} list={list} />
-      {inAdmin && report.isPending && <div className="muted">Loading</div>}
+      <ToList at={at} mine={mine || !me || !r?.reporter} list={list} />
+      {at !== 'page' && report.isPending && <div className="muted">Loading</div>}
       {report.isError && (
         <div className="section">
           <Banner tone="err" title={problemText(report.error)} />
@@ -134,16 +134,16 @@ export function ReportPage({ inAdmin }: { inAdmin?: boolean }) {
               )}
             </Card>
           </section>
-          <Updates updates={r.updates ?? []} as={inAdmin ? 'h3' : 'h2'} />
+          <Updates updates={r.updates ?? []} as={({ page: 'h2', admin: 'h3', settings: 'h4' } as const)[at]} />
         </>
       )}
     </>
   )
-  return inAdmin ? (
-    <section className="section gap-admin" aria-label="Gap report">
+  return at === 'page' ? (
+    page
+  ) : (
+    <section className="section gap-inside" aria-label="Gap report">
       {page}
     </section>
-  ) : (
-    page
   )
 }
