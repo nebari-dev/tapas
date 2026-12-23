@@ -300,6 +300,10 @@ func (o *gatewayOptions) run(ctx context.Context, common *commonFlags, platform 
 	// latest any replica wrote. The app proxy and the chat routes record it.
 	used := activity.NewTracker(nil)
 	go used.Run(ctx, db.Apps(), activity.FlushEvery)
+	slack, err := slackConfig(platform.Slack)
+	if err != nil {
+		return err
+	}
 	srv, err := newGateway(ctx, withAudit(gateway.Config{
 		Cluster:           on.cluster,
 		Store:             db,
@@ -383,6 +387,7 @@ func (o *gatewayOptions) run(ctx context.Context, common *commonFlags, platform 
 		GapReports:      platform.GapReports,
 		ChatStartOnHome: platform.Chat.StartsOnHome(),
 		ChatUploadBytes: platform.Chat.UploadLimit(),
+		Slack:           slack,
 	}, platform.Audit, auditParts), platform, sessionsKey, defaultAgentTokenRuns)
 	if err != nil {
 		return err

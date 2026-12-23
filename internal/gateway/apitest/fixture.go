@@ -75,6 +75,7 @@ import (
 	"github.com/nebari-dev/javo/internal/gateway/nebi"
 	"github.com/nebari-dev/javo/internal/gateway/personmodels"
 	"github.com/nebari-dev/javo/internal/gateway/proxy"
+	"github.com/nebari-dev/javo/internal/gateway/slackbot"
 	"github.com/nebari-dev/javo/internal/gateway/storage"
 	"github.com/nebari-dev/javo/internal/gateway/workflows"
 	"github.com/nebari-dev/javo/internal/httpx"
@@ -229,6 +230,8 @@ type Options struct {
 	AIBuild     func(provider.Config) (provider.Provider, error)
 	// Mcp serves /mcp.
 	Mcp bool
+	// Slack is the Slack events endpoint's settings (gateway.Config.Slack).
+	Slack slackbot.Config
 	// PublicURL is mcp.publicURL, the address agents reach the gateway at.
 	PublicURL string
 	// Connectors turns connectors on (Fixture.Connectors), with plain http
@@ -567,7 +570,7 @@ func New(t *testing.T, o Options, objs ...any) *Fixture {
 		ConnectorTokens: o.ConnectorTokens, ConnectorPolicy: checker, JobPolicy: jobRules, JobPlans: o.JobPlans, Workflows: o.Workflows, ConnectorHTTP: o.ConnectorHTTP, ConnectorVault: vlt, ConnectorSignIn: signInOf(signIn),
 		AppAddr: o.AppAddr, ChatOff: o.ChatOff, ChatStartOnHome: !o.NoChatStartOnHome, ChatUploadBytes: o.ChatUploadBytes, Activity: o.Activity,
 		AgentTokens: broker, JobModels: o.JobModels, Frames: o.Frames, InternalHost: o.InternalHost, GapReports: config.GapReportsCfg{Enabled: o.GapReports, Reviewers: config.RoleBinding{Groups: o.GapReviewers}, GitHub: config.GapGitHubCfg{Repository: o.GapRepository}},
-		PersonModels: personModels, PackAPI: packAPI, AuditPage: o.AuditPage, AuditRead: o.AuditRead, AuditService: o.AuditService, AuditExport: o.AuditExport, OIDCIssuer: o.OIDCIssuer,
+		PersonModels: personModels, PackAPI: packAPI, Slack: o.Slack, AuditPage: o.AuditPage, AuditRead: o.AuditRead, AuditService: o.AuditService, AuditExport: o.AuditExport, OIDCIssuer: o.OIDCIssuer,
 	})
 	return &Fixture{Approvals: appApprovals, ApprovalCallbacks: callbacks, AI: live, Connectors: conns, Vault: vlt, ConnectorPolicy: connPolicy, T: t, Client: c, Db: db, People: people, Store: sessions, Tokens: tokens, Srv: srv, Revalidator: rv, AgentTokens: broker, PersonModels: personModels, secure: o.Urls.SecureCookies(o.Secure),
 		o: o, roles: roles, placement: pl, groupsMaxAge: api.Tokens.GroupsMaxAge.Duration}

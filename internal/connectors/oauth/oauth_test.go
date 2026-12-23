@@ -150,6 +150,40 @@ func TestCodeFlowWithDiscoveryAndAPastedClient(t *testing.T) {
 	if f.as.Registrations() != 0 {
 		t.Fatal("registered a client although one was pasted")
 	}
+	if g.Tokens.Account != (vault.Account{}) {
+		t.Fatalf("Account = %+v from an answer that names none", g.Tokens.Account)
+	}
+}
+
+// The account a token endpoint names in its answer to the code exchange is
+// kept: Slack's oauth.v2.access (authed_user.id) and oauth.v2.user.access
+// (user_id), with the workspace in team.id. Half an account is none.
+func TestTheAccountTheTokenEndpointNamesIsKept(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name   string
+		answer map[string]any
+		want   vault.Account
+	}{
+		{"authed_user", map[string]any{"team": map[string]any{"id": "T0001", "name": "Example"}, "authed_user": map[string]any{"id": "U0001"}}, vault.Account{Team: "T0001", User: "U0001"}},
+		{"user_id", map[string]any{"team": map[string]any{"id": "T0001"}, "user_id": "U0001"}, vault.Account{Team: "T0001", User: "U0001"}},
+		{"no team", map[string]any{"authed_user": map[string]any{"id": "U0001"}}, vault.Account{}},
+		{"no user", map[string]any{"team": map[string]any{"id": "T0001"}}, vault.Account{}},
+		{"not strings", map[string]any{"team": map[string]any{"id": 1}, "user_id": []string{"U0001"}}, vault.Account{}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			f := setup(t, connectorstest.AuthServerOptions{CodeAnswer: tc.answer}, nil)
+			_, back := f.signIn(t, "alice")
+			g, err := f.complete("alice", completionOf(back))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if g.Tokens.Account != tc.want {
+				t.Fatalf("Account = %+v, want %+v", g.Tokens.Account, tc.want)
+			}
+		})
+	}
 }
 
 // Without the hint in WWW-Authenticate, the metadata is found at its
