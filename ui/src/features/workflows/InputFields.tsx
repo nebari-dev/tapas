@@ -1,3 +1,4 @@
+import { Switch } from '../../components/Switch'
 import { visibleText } from '../../lib/visibleText'
 import { Field } from '../apps/LaunchFields'
 import type { WorkflowInput } from './api'
@@ -21,16 +22,26 @@ export function missingAny(inputs: WorkflowInput[], values: Record<string, strin
   return inputs.some((i) => required(i) && (values[i.name] ?? '').trim() === '')
 }
 
+/** A true/false value as the job's code reads it. */
+const isTrue = (v: string) => ['1', 't', 'true'].includes(v.trim().toLowerCase())
+
 /**
- * A field per input the publisher declared, its default filled in. The
- * labels and hints are the publisher's words, so hidden characters show.
- * checked marks empty required fields once the person tried to go on.
+ * A field per input the publisher declared, its default filled in: a
+ * switch for a true/false one. The labels and hints are the publisher's
+ * words, so hidden characters show. checked marks empty required fields
+ * once the person tried to go on.
  */
 export function InputFields(props: { inputs: WorkflowInput[]; values: Record<string, string>; onChange: (values: Record<string, string>) => void; checked: boolean }) {
   const { inputs, values, onChange, checked } = props
   return (
     <>
-      {inputs.map((i, n) => (
+      {inputs.map((i, n) =>
+        i.type === 'boolean' ? (
+          <div key={`${n}-${i.name}`} className="field">
+            <Switch label={visibleText(labelOf(i))} checked={isTrue(values[i.name] ?? '')} onChange={(on) => onChange({ ...values, [i.name]: on ? 'true' : 'false' })} />
+            {i.description && <span className="hint">{visibleText(i.description)}</span>}
+          </div>
+        ) : (
         <Field
           key={`${n}-${i.name}`}
           label={visibleText(labelOf(i))}
@@ -40,7 +51,8 @@ export function InputFields(props: { inputs: WorkflowInput[]; values: Record<str
           numeric={i.type === 'integer' || i.type === 'number'}
           error={checked && required(i) && (values[i.name] ?? '').trim() === '' ? 'Fill this in.' : undefined}
         />
-      ))}
+        ),
+      )}
     </>
   )
 }

@@ -24,6 +24,7 @@ import { problemText } from '../../lib/http'
 import { cronText, duration, engineKind, outcomeLabel, outcomeStatus, runPath, when, whenUtc } from './format'
 import { useRunNow } from './firstRun'
 import { NextRun } from './JobsList'
+import { RunNow } from './RunNow'
 import { isRunning, useDeleteJob, useEngines, useJob, useJobActions, useRemoveJobConnectors, useSetJobEnv, useSetJobSize } from './queries'
 import type { SizeChoice } from '../../lib/sizes'
 import { InstalledFrom } from '../workflows/InstalledFrom'
@@ -42,6 +43,8 @@ const SIZE_FIXES = new Set(['JobSizeUnknown', 'RunOutOfMemory'])
 export interface JobPageState {
   /** Why the first run of a new job could not start. */
   runError?: string
+  /** Press Run now as the page opens (the command palette's Run now). */
+  runNow?: boolean
 }
 
 function RunRow({ job, run, logOpen, onLog }: { job: JobDetailData; run: RunView; logOpen: boolean; onLog: () => void }) {
@@ -335,9 +338,7 @@ export function JobDetail() {
         </div>
         <div className="actions-col">
           <div className="actions">
-            <Button variant="primary" icon={Play} disabled={run.isPending} onClick={() => run.start(name)}>
-              Run now
-            </Button>
+            <RunNow job={job} run={run} />
             {job.schedule && (
               <Button icon={paused ? Play : Pause} disabled={setPaused.isPending} onClick={() => (!paused ? setPaused.mutate(true) : job.resumeNotice ? setConfirmResume(true) : resume())}>
                 {paused ? 'Resume schedule' : 'Pause schedule'}

@@ -58,7 +58,7 @@ Hidden behind the options:
 
 Your admin [limits](/admin/limits/) how many jobs you may have (50 by default) and how many runs may go at once: 3 of one job and 10 of all your jobs by default. At a run limit, **Run now** is refused, and scheduled runs due meanwhile do not start (the job page shows **Too many runs going**) until a run ends, when the newest of them starts, whatever **When a run is still going** says.
 
-On the job page, **Pause schedule** and **Resume schedule** stop and restart scheduled runs; **Run now** starts one at any time.
+On the job page, **Pause schedule** and **Resume schedule** stop and restart scheduled runs; **Run now** starts one at any time. A job with parameters first asks for this run's values, each filled in with its default; the inputs a workflow's answer trigger fills are never asked.
 
 ## Runs, logs and outputs
 

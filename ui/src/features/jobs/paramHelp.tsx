@@ -53,7 +53,7 @@ export function ParamHelp({ engine, param }: { engine?: string; param: JobParam 
       <p className="muted small tight">Parameters are the inputs that can change from one run to the next. Each has a type and is checked, and every run records the values it used. Environment variables, the next section, are the same for every run and are where secrets go. {text}</p>
       {code && <CodeBlock text={code} label="Copy example" />}
       {more && <p className="muted small tight">{more}</p>}
-      <p className="muted small tight">These are default values. Run now uses them; a run started from the API can give other values for that run only.</p>
+      <p className="muted small tight">These are default values. Run now asks for the values of each run, starting from these; a run started from the API can give other values too, for that run only.</p>
     </div>
   )
 }
