@@ -86,13 +86,13 @@ describe('what sending a command does', () => {
 describe('/report', () => {
   it('asks the agent to draft a report with this conversation attached, for the person to approve', () => {
     expect(outcomeOf('/report  the sales chart stays empty ', full)).toEqual({
-      send: 'Report a gap: the sales chart stays empty\n\nAttach this chat (c-1).',
+      send: 'Report a gap: the sales chart stays empty\n\nAttach this chat (c-1).\n\nFile it only with report_gap, for me to approve on its card. Never post it anywhere else: no GitHub issue, no Slack message, no other tool.',
     })
   })
 
   it('works before a conversation exists, attaching none', () => {
     expect(outcomeOf('/report I need PDF export', { ...full, open: false, conversation: undefined })).toEqual({
-      send: 'Report a gap: I need PDF export',
+      send: 'Report a gap: I need PDF export\n\nFile it only with report_gap, for me to approve on its card. Never post it anywhere else: no GitHub issue, no Slack message, no other tool.',
     })
   })
 

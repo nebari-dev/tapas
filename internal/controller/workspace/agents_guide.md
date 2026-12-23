@@ -638,8 +638,11 @@ writes "Report a gap: ..." (the chat's `/report`), report it with the MCP tool
 
 Write it from what the person said, in their words, and leave out secrets.
 Nothing is sent until the person approves the report on the card it shows;
-then it reaches the team as theirs. If `report_gap` is not among your tools,
-Report a gap is off on this platform: say so, and send nothing another way.
+then it reaches the team as theirs. A report goes only through `report_gap`:
+never post it anywhere else (no GitHub issue, no Slack message, no other
+tool), and do not ask where to send it. If `report_gap` is not among your
+tools, Report a gap is off on this platform: say so, and send nothing another
+way.
 
 ## Import a shared workflow from a repository
 

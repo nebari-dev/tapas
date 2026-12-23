@@ -25,6 +25,10 @@ export interface SlashCommand {
 }
 
 /** The chat's own commands, as the menu lists them. */
+/** What every /report says to the agent, whatever guide it was set up with: a report goes only to this platform, on a card the person approves. */
+const REPORT_ONLY =
+  'File it only with report_gap, for me to approve on its card. Never post it anywhere else: no GitHub issue, no Slack message, no other tool.'
+
 export const CHAT_COMMANDS: SlashCommand[] = [
   { name: 'new', description: 'Start a new chat', source: 'chat', bare: true },
   { name: 'clear', description: 'Start a new chat (same as /new)', source: 'chat', bare: true },
@@ -124,7 +128,7 @@ export function outcomeOf(text: string, ctx: CommandContext): Outcome {
       if (!args) return { note: 'Write what went wrong, or what you need, after /report.', keep: true }
       // In plain words: the agents' guide tells the agent to draft it with the MCP
       // tool report_gap, attaching the chat named here, and the person approves its card.
-      return { send: `Report a gap: ${args}${ctx.conversation ? `\n\nAttach this chat (${ctx.conversation}).` : ''}` }
+      return { send: `Report a gap: ${args}${ctx.conversation ? `\n\nAttach this chat (${ctx.conversation}).` : ''}\n\n${REPORT_ONLY}` }
     case 'compact':
       if (!ctx.open) return { note: 'There is no conversation to compact yet.', keep: true }
       return { send: text }
