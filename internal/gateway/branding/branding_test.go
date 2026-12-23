@@ -161,3 +161,18 @@ func TestEmbeddedCarriesServedFilesInTheAddress(t *testing.T) {
 		t.Fatalf("default embedded = %+v", d)
 	}
 }
+
+// Where there is room for one word (a consent screen, a sign-in prompt) the
+// name is the part before " | ", as the UI's sidebar shows it.
+func TestShortName(t *testing.T) {
+	t.Parallel()
+	for name, want := range map[string]string{"": "PowerShift", "Acme Lab": "Acme Lab", "Acme Lab | Data Hub": "Acme Lab"} {
+		b, err := branding.Load(config.BrandingCfg{Name: name})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := b.ShortName(); got != want {
+			t.Errorf("%q: %q, want %q", name, got, want)
+		}
+	}
+}

@@ -27,17 +27,19 @@ var draftName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$`)
 
 // CodeSignIn is the sign-in in front of Code: a Git client sends its token
 // as a Basic password, which becomes a bearer token; one that sends none is
-// asked for it. A browser session never counts (its cookie is dropped), so
-// no page can push as whoever views it.
-func CodeSignIn(next http.Handler) http.Handler {
+// asked for it, under brand (the install's short name), which Git shows. A
+// browser session never counts (its cookie is dropped), so no page can push
+// as whoever views it.
+func CodeSignIn(brand string, next http.Handler) http.Handler {
+	realm := `Basic realm="` + strings.NewReplacer(`\`, `\\`, `"`, `\"`).Replace(brand) + `"`
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		r.Header.Del("Cookie")
 		if _, pass, ok := r.BasicAuth(); ok && pass != "" {
 			r.Header.Set("Authorization", "Bearer "+pass)
 		}
 		if _, ok := authn.BearerToken(r); !ok {
-			w.Header().Set("WWW-Authenticate", `Basic realm="Tapas"`)
-			http.Error(w, "sign in with a Tapas API token as the password", http.StatusUnauthorized)
+			w.Header().Set("WWW-Authenticate", realm)
+			http.Error(w, "sign in with a "+brand+" API token as the password", http.StatusUnauthorized)
 			return
 		}
 		next.ServeHTTP(w, r)

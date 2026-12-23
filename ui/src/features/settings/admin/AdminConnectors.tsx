@@ -170,7 +170,7 @@ function ToolModes({
       {refresh}
       {names.length === 0 ? (
         <p className="tight muted small">
-          No tools are known yet: Tapas has not read the list from the server. Add a tool by name to set its mode now. A tool not set here
+          No tools are known yet: the list has not been read from the server. Add a tool by name to set its mode now. A tool not set here
           counts as a write.
         </p>
       ) : (
@@ -436,7 +436,7 @@ function ConnectorForm({
           <div className="field">
             <label htmlFor={ids.id}>OAuth client id</label>
             <input id={ids.id} className="input mono" value={d.clientId} maxLength={512} autoComplete="off" spellCheck={false} onChange={(e) => set('clientId', e.target.value)} />
-            <span className="hint">From the OAuth app you made at the vendor. Leave empty when the vendor lets Tapas register itself.</span>
+            <span className="hint">From the OAuth app you made at the vendor. Leave empty when the vendor lets this platform register itself.</span>
             {cur?.oauth.clientStatus === 'rejected' && (
               <span className="hint con-status warn">
                 The vendor rejected this client id and secret at a sign-in (invalid_client). Paste both again from the same OAuth client at the
@@ -471,7 +471,7 @@ function ConnectorForm({
           <div className="field">
             <label htmlFor={ids.scopes}>Scopes</label>
             <input id={ids.scopes} className="input mono" value={d.scopes} autoComplete="off" spellCheck={false} onChange={(e) => set('scopes', e.target.value)} />
-            <span className="hint">What Tapas asks the vendor for, separated by spaces.</span>
+            <span className="hint">What this platform asks the vendor for, separated by spaces.</span>
             {err('scopes')}
           </div>
           <div className="field">
@@ -609,7 +609,7 @@ function SetupRow({ e, disabled, onSetUp }: { e: CatalogEntry; disabled: boolean
 
 type Open = { kind: 'new'; entry: CatalogEntry | null } | { kind: 'edit'; id: string } | null
 
-const INTRO = 'Connectors let agents use other services, such as Slack or GitHub, through Tapas. Agents never see a password or token. Tools that write become plans their owner approves.'
+const INTRO = 'Connectors let agents use other services, such as Slack or GitHub, through this platform. Agents never see a password or token. Tools that write become plans their owner approves.'
 
 /**
  * Admin, Connectors (platform admins): the MCP servers agents may reach

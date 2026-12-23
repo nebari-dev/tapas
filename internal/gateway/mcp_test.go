@@ -11,6 +11,9 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"regexp"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -23,6 +26,7 @@ import (
 	"github.com/nebari-dev/javo/internal/connectors/connectorstest"
 	"github.com/nebari-dev/javo/internal/connectors/registry"
 	"github.com/nebari-dev/javo/internal/gateway/apitest"
+	"github.com/nebari-dev/javo/internal/gateway/branding"
 	"github.com/nebari-dev/javo/internal/gateway/gatewaytest"
 	"github.com/nebari-dev/javo/internal/mcp"
 	"github.com/nebari-dev/javo/internal/model"
@@ -808,5 +812,67 @@ func TestMCPRefusesAJobsConnectorsTokenWhileConnectorsAreOff(t *testing.T) {
 	}
 	if rows, err := f.Db.Jobs().RunRefusals(ctx, run.ID, jobAttempt); err != nil || len(rows) != 0 {
 		t.Errorf("rows %+v, %v; want none", rows, err)
+	}
+}
+
+// The MCP server's resource metadata names the product as the install
+// brands it (branding.name), as the UI does: an agent reading it knows it
+// is this site, not another product. Without a brand it is Tapas's name.
+func TestMCPMetadataNamesTheBrand(t *testing.T) {
+	t.Parallel()
+	var c config.BrandingCfg
+	c.Name = "Acme Lab"
+	b, err := branding.Load(c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for want, opts := range map[string]apitest.Options{
+		"Acme Lab":              {Mcp: true, Branding: b},
+		config.DefaultBrandName: {Mcp: true},
+	} {
+		f := apitest.New(t, opts)
+		meta := apitest.Decode[struct {
+			ResourceName string `json:"resource_name"`
+		}](t, f.Do("GET", "/.well-known/oauth-protected-resource", "", nil))
+		if meta.ResourceName != want {
+			t.Errorf("resource_name %q, want %q", meta.ResourceName, want)
+		}
+	}
+}
+
+// The app tools pi-setup exposes to pi (pod/files/agents/pi-setup.mjs,
+// APP_TOOLS) are tools the MCP server really offers, all of them reads: a
+// renamed API operation, or a write slipped into the list, fails here.
+func TestPiSetupAppToolsAreTheServersReadTools(t *testing.T) {
+	t.Parallel()
+	src, err := os.ReadFile(filepath.Join("..", "..", "pod", "files", "agents", "pi-setup.mjs"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := regexp.MustCompile(`APP_TOOLS = \[([^\]]*)\]`).FindSubmatch(src)
+	if m == nil {
+		t.Fatal("pi-setup.mjs has no APP_TOOLS list")
+	}
+	names := regexp.MustCompile(`'([a-z_]+)'`).FindAllSubmatch(m[1], -1)
+	if len(names) == 0 {
+		t.Fatal("APP_TOOLS is empty")
+	}
+	f := newMCPFixture(t)
+	cs := f.connect(t, f.NewToken(f.alice, `{"name":"agent","scope":"read-write"}`).Token)
+	offered := map[string]*sdk.Tool{}
+	for tool, err := range cs.Tools(context.Background(), nil) {
+		if err != nil {
+			t.Fatal(err)
+		}
+		offered[tool.Name] = tool
+	}
+	for _, n := range names {
+		name := string(n[1])
+		switch tool := offered[name]; {
+		case tool == nil:
+			t.Errorf("%s is not a tool of the MCP server", name)
+		case tool.Annotations == nil || !tool.Annotations.ReadOnlyHint:
+			t.Errorf("%s is not a read tool", name)
+		}
 	}
 }

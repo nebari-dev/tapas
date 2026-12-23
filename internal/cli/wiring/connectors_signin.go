@@ -18,10 +18,10 @@ import (
 // refreshes and revokes tokens and how the registry checks a client an
 // admin saves. Every request goes through the guarded client, with
 // connectors.internalHosts allowed.
-func signIn(c config.ConnectorsCfg, db *store.Store, seal tink.AEAD, clients *connreg.Registry, publicURL string) (gwconnectors.SignIn, vault.OAuth, connreg.ClientChecker) {
+func signIn(c config.ConnectorsCfg, db *store.Store, seal tink.AEAD, clients *connreg.Registry, publicURL, brand string) (gwconnectors.SignIn, vault.OAuth, connreg.ClientChecker) {
 	s := oauth.New(oauth.Config{
 		DB: db, Seal: seal, Clients: clients, HTTP: httpx.Guard{PublicOnly: true, Internal: c.InternalHosts}.Client(),
-		InternalHosts: c.InternalHosts, PublicURL: publicURL,
+		InternalHosts: c.InternalHosts, PublicURL: publicURL, ClientName: brand,
 	})
 	return s, s, s
 }

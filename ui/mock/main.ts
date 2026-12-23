@@ -1186,7 +1186,7 @@ function auditPage(): [number, unknown] {
   const problem = (status: number, detail: string) => [status, { status, title: 'x', detail }] as [number, unknown]
   switch (auditView) {
     case '403':
-      return problem(403, 'Tapas needs you to sign in again before it can read the audit log for you. Sign out, sign in, and open Admin > Audit again.')
+      return problem(403, 'You need to sign in again before the audit log can be read for you. Sign out, sign in, and open Admin > Audit again.')
     case '504':
       return problem(504, 'The audit log did not answer in time. Try again, or choose a shorter time range.')
     case '502':
@@ -1759,7 +1759,7 @@ window.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
     const name = decodeURIComponent(url.pathname.slice('/api/frames/'.length))
     const state = frames === 'off' ? 'off' : frames === 'signin' ? 'not_connected' : 'ok'
     const message =
-      state === 'off' ? 'Frames is not set up on this platform.' : state === 'not_connected' ? "Sign out of Tapas and sign in again to read your organization's Frames." : undefined
+      state === 'off' ? 'Frames is not set up on this platform.' : state === 'not_connected' ? "Sign out and sign in again to read your organization's Frames." : undefined
     if (key === 'GET /api/frames') {
       // ?parents=true reads what each inherits from, as the gateway does with one get_frame per Frame.
       const withParents = url.searchParams.get('parents') === 'true'

@@ -132,6 +132,8 @@ type Reconciler struct {
 	// MCP is whether the gateway serves its MCP endpoint (mcp.enabled):
 	// only then do coding agents get JAVO_MCP_URL.
 	MCP bool
+	// AppTools is ai.agent.appTools (Inputs.AppTools).
+	AppTools string
 	// SecretKeys opens the values of people's secrets, which apps get
 	// through a bundle of their own (in Secrets). Nil when the controller
 	// has no key-encryption key: an app that gets secrets then fails as
@@ -504,6 +506,7 @@ func (r *Reconciler) run(ctx context.Context, p *pass) (verdict, error) {
 	// (an agents template with a token), so the guide
 	// and the variable cannot disagree.
 	in.MCP = r.MCP
+	in.AppTools = r.AppTools
 	in.Frames = r.Frames && tpl.Spec.AgentFrames && tpl.Spec.Category == model.CategoryAgents && hasToken
 	if in.EnvFiles, err = r.environmentFiles(ctx, app); err != nil {
 		return verdict{}, err

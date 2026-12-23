@@ -169,14 +169,15 @@ func capSessions(next http.Handler, server *sdk.Server) http.Handler {
 // sessionHeader carries the MCP session id (Streamable HTTP).
 const sessionHeader = "Mcp-Session-Id"
 
-// MetadataHandler serves the protected resource metadata (RFC 9728).
-func MetadataHandler(publicURL string) http.Handler {
+// MetadataHandler serves the protected resource metadata (RFC 9728),
+// naming the resource name, the product as the install brands it.
+func MetadataHandler(publicURL, name string) http.Handler {
 	base := strings.TrimRight(publicURL, "/")
 	return auth.ProtectedResourceMetadataHandler(&oauthex.ProtectedResourceMetadata{
 		Resource:               base + Route,
 		ScopesSupported:        []string{ScopeRead, ScopeWrite},
 		BearerMethodsSupported: []string{"header"},
-		ResourceName:           model.ProductName,
+		ResourceName:           name,
 		ResourceDocumentation:  base + "/settings/tokens",
 	})
 }

@@ -567,6 +567,12 @@ type AIAgentCfg struct {
 	Apps bool `json:"apps,omitempty"`
 	// MaxRequestBytes caps one request body; default 8 MiB.
 	MaxRequestBytes int64 `json:"maxRequestBytes,omitempty"`
+	// AppTools is how the coding agents reach Tapas's own app and job read
+	// tools on the tapas MCP server (pod/files/agents/pi-setup.mjs, pi's
+	// toolExposure): hidden, deferred (default: found through pi's
+	// tool_search, declared once loaded) or direct (declared on every
+	// request).
+	AppTools string `json:"appTools,omitempty"`
 	// Limits are token limits the admin sets per model id. pi sizes its
 	// answers and compacts by them; each one set is used in place of what
 	// the provider's model list says.
@@ -1434,6 +1440,9 @@ func (p *Platform) applyDefaults() {
 	if p.AI.Agent.MaxRequestBytes == 0 {
 		p.AI.Agent.MaxRequestBytes = 8 << 20
 	}
+	if p.AI.Agent.AppTools == "" {
+		p.AI.Agent.AppTools = "deferred"
+	}
 	if p.IdleStop.MinMinutes == 0 {
 		p.IdleStop.MinMinutes = 10
 	}
@@ -1529,6 +1538,11 @@ func (p Platform) Validate() error {
 	}
 	if p.AI.Enabled && (p.AI.Provider == "" || p.AI.Model == "") {
 		bad("ai", "enabled needs ai.provider and ai.model")
+	}
+	switch p.AI.Agent.AppTools {
+	case "", "hidden", "deferred", "direct":
+	default:
+		bad("ai.agent.appTools", "must be hidden, deferred or direct, got %q", p.AI.Agent.AppTools)
 	}
 	for _, id := range slices.Sorted(maps.Keys(p.AI.Agent.Limits)) {
 		l, key := p.AI.Agent.Limits[id], fmt.Sprintf("ai.agent.limits[%s]", id)

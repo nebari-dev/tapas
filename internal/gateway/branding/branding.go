@@ -15,6 +15,7 @@ import (
 	"net/url"
 	"os"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/danielgtaylor/huma/v2"
@@ -141,6 +142,16 @@ func imageType(data []byte) (string, bool) {
 	return "", false
 }
 
+// ShortName is the name where there is room for one word, such as a
+// vendor's consent screen or Git's sign-in prompt: the part before " | ", as
+// the UI's sidebar shows it ("PowerShift | Intelligence Hub" is "PowerShift").
+func (b *Branding) ShortName() string {
+	if s := strings.TrimSpace(strings.SplitN(b.view.Name, " | ", 2)[0]); s != "" {
+		return s
+	}
+	return b.view.Name
+}
+
 // ImageOrigins are the hosts of images given as a URL, which the UI's
 // Content-Security-Policy must allow.
 func (b *Branding) ImageOrigins() []string { return b.origins }
@@ -158,6 +169,10 @@ func (b *Branding) Embedded() BrandingView {
 	}
 	return v
 }
+
+// Name is the product name the install shows (branding.name, else
+// config.DefaultBrandName).
+func (b *Branding) Name() string { return b.view.Name }
 
 type viewOutput struct {
 	Body BrandingView
