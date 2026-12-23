@@ -50,3 +50,13 @@ ORDER BY created_at, id;
 SELECT * FROM plans WHERE owner = $1 AND decided_at >= $2 AND NOT withdrawn
 ORDER BY decided_at DESC, id
 LIMIT $3;
+
+-- name: InsertPlanFiles :exec
+INSERT INTO plan_files (plan_id, digest, files) VALUES ($1, $2, $3);
+
+-- name: GetPlanFiles :one
+SELECT digest, files FROM plan_files WHERE plan_id = $1;
+
+-- Deletes the files of plans no longer kept.
+-- name: DeleteOrphanPlanFiles :exec
+DELETE FROM plan_files WHERE plan_id NOT IN (SELECT id FROM plans);

@@ -19,12 +19,13 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/nebari-dev/javo/internal/actions"
 	"github.com/nebari-dev/javo/internal/files"
 	"github.com/nebari-dev/javo/internal/gateway/problem"
-	"github.com/nebari-dev/javo/internal/gateway/storage"
 	"github.com/nebari-dev/javo/internal/gateway/templates"
 	"github.com/nebari-dev/javo/internal/homepath"
 	"github.com/nebari-dev/javo/internal/reasons"
+	"github.com/nebari-dev/javo/internal/store"
 )
 
 // The params of the files a create-app plan carries: the files themselves
@@ -35,6 +36,7 @@ const (
 	createFilesBase64 = "filesBase64"
 	createFolder      = "folder"
 	createFilesDigest = "filesDigest"
+	createFileList    = "fileList"
 )
 
 // appFiles are the files of a create-app plan: each one's content by its
@@ -56,17 +58,26 @@ func parseFiles(params map[string]string, folder string) (*appFiles, error) {
 	if params[createFiles] == "" && params[createFilesBase64] == "" {
 		return nil, nil
 	}
+	var given storedFiles
+	for param, m := range map[string]*map[string]string{createFiles: &given.Files, createFilesBase64: &given.FilesBase64} {
+		if raw := params[param]; raw != "" {
+			if err := json.Unmarshal([]byte(raw), m); err != nil || *m == nil {
+				return nil, problem.FieldError(param, reasons.MsgCreateAppFilesInvalid)
+			}
+		}
+	}
+	return given.check(folder)
+}
+
+// check is parseFiles of files already read.
+func (given *storedFiles) check(folder string) (*appFiles, error) {
 	fs := &appFiles{data: map[string][]byte{}, binary: map[string]bool{}}
 	// from is the param each path came in, by the path in lower case.
 	from := map[string]string{}
 	for _, param := range []string{createFiles, createFilesBase64} {
-		raw := params[param]
-		if raw == "" {
-			continue
-		}
-		var m map[string]string
-		if err := json.Unmarshal([]byte(raw), &m); err != nil || m == nil {
-			return nil, problem.FieldError(param, reasons.MsgCreateAppFilesInvalid)
+		m := given.Files
+		if param == createFilesBase64 {
+			m = given.FilesBase64
 		}
 		for _, p := range slices.Sorted(maps.Keys(m)) {
 			// Two names that differ only by case are one file on a disk
@@ -125,14 +136,14 @@ func (fs *appFiles) paths() []string { return slices.Sorted(maps.Keys(fs.data)) 
 // (PUT /api/files/archive) may write: limits are api.limits'.
 func (fs *appFiles) within(limits files.UploadLimits) error {
 	if len(fs.data) > limits.Entries {
-		return problem.FieldError(createFiles, reasons.MsgUploadTooManyFiles, limits.Entries)
+		return problem.New(http.StatusRequestEntityTooLarge, reasons.Msg(reasons.MsgUploadTooManyFiles, limits.Entries))
 	}
 	var n int64
 	for _, b := range fs.data {
 		n += int64(len(b))
 	}
 	if n > limits.Bytes {
-		return problem.FieldError(createFiles, reasons.MsgUploadTooLarge, storage.ByteSize(limits.Bytes))
+		return problem.New(http.StatusRequestEntityTooLarge, reasons.Msg(reasons.MsgUploadTooLarge, reasons.Bytes(limits.Bytes)))
 	}
 	return nil
 }
@@ -158,40 +169,82 @@ func (fs *appFiles) entry(file string, exts []string) (string, error) {
 	return opens[0], nil
 }
 
-// pin sets the params that pin fs, going to folder, in a plan: files and
-// filesBase64 as Tapas writes them out again (what the card shows), the
-// folder, and the digest of all of it.
-func (fs *appFiles) pin(params map[string]string, folder string) {
-	text, bin := map[string]string{}, map[string]string{}
-	for p, b := range fs.data {
-		if fs.binary[p] {
-			bin[p] = base64.StdEncoding.EncodeToString(b)
-		} else {
-			text[p] = string(b)
-		}
-	}
-	for param, m := range map[string]map[string]string{createFiles: text, createFilesBase64: bin} {
-		if len(m) > 0 {
-			params[param] = jsonText(m)
-		}
-	}
-	params[createFolder], params[createFilesDigest] = folder, fs.digest(folder)
+// listedFile is one file as a plan lists it (param fileList): the content
+// is kept apart (content) and read on its own.
+type listedFile struct {
+	Path string `json:"path"`
+	Size int    `json:"size"`
+	Text bool   `json:"text"`
 }
 
-// jsonText is m as a JSON object, keys sorted, with <, > and & as they are:
+// pin sets the params that pin fs, going to folder, in a plan: the folder,
+// the list of files (path, size, text or not) and the digest of all of it.
+// The content is not a param: plans are listed whole, so it is kept apart.
+func (fs *appFiles) pin(params map[string]string, folder string) {
+	list := make([]listedFile, 0, len(fs.data))
+	for _, p := range fs.paths() {
+		list = append(list, listedFile{Path: p, Size: len(fs.data[p]), Text: !fs.binary[p]})
+	}
+	params[createFolder], params[createFileList], params[createFilesDigest] = folder, jsonText(list), fs.digest(folder)
+}
+
+// storedFiles is the content of a plan's files as Tapas keeps it apart from
+// the plan (store.Plans.PutFiles): params files and filesBase64, each as a
+// JSON object; text sent as base64 is in files.
+type storedFiles struct {
+	Files       map[string]string `json:"files,omitempty"`
+	FilesBase64 map[string]string `json:"filesBase64,omitempty"`
+}
+
+// content is fs as Tapas keeps it.
+func (fs *appFiles) content() string {
+	var out storedFiles
+	for p, b := range fs.data {
+		if fs.binary[p] {
+			if out.FilesBase64 == nil {
+				out.FilesBase64 = map[string]string{}
+			}
+			out.FilesBase64[p] = base64.StdEncoding.EncodeToString(b)
+		} else {
+			if out.Files == nil {
+				out.Files = map[string]string{}
+			}
+			out.Files[p] = string(b)
+		}
+	}
+	return jsonText(out)
+}
+
+// readStored reads content as content wrote it, with the checks of
+// parseFiles for the files going to folder.
+func readStored(content, folder string) (*appFiles, error) {
+	var s storedFiles
+	if err := json.Unmarshal([]byte(content), &s); err != nil {
+		return nil, err
+	}
+	return s.check(folder)
+}
+
+// jsonText is v as JSON, map keys sorted, with <, > and & as they are:
 // escaping them would make a page up to six times as long.
-func jsonText(m map[string]string) string {
+func jsonText(v any) string {
 	var b strings.Builder
 	enc := json.NewEncoder(&b)
 	enc.SetEscapeHTML(false)
-	_ = enc.Encode(m)
+	_ = enc.Encode(v)
 	return strings.TrimSuffix(b.String(), "\n")
 }
 
 // digest names fs and the folder they go to, so a plan approved with other
 // files or another folder than it pinned is refused.
 func (fs *appFiles) digest(folder string) string {
-	b, _ := json.Marshal(map[string]any{"folder": folder, "files": fs.data, "binary": fs.binary})
+	var binary []string
+	for _, p := range fs.paths() {
+		if fs.binary[p] {
+			binary = append(binary, p)
+		}
+	}
+	b, _ := json.Marshal(map[string]any{"folder": folder, "files": fs.data, "binary": binary})
 	sum := sha256.Sum256(b)
 	return hex.EncodeToString(sum[:])
 }
@@ -201,7 +254,7 @@ func (fs *appFiles) digest(folder string) string {
 func (fs *appFiles) words() string {
 	out := make([]string, 0, len(fs.data))
 	for _, p := range fs.paths() {
-		out = append(out, fmt.Sprintf("%s (%s)", p, storage.ByteSize(int64(len(fs.data[p])))))
+		out = append(out, fmt.Sprintf("%s (%s)", p, reasons.Bytes(int64(len(fs.data[p])))))
 	}
 	return strings.Join(out, ", ")
 }
@@ -225,6 +278,45 @@ func (fs *appFiles) archive() (*bytes.Buffer, error) {
 		return nil, err
 	}
 	return &buf, zw.Close()
+}
+
+// storedFilesOf is the files kept for the create-app plan stored as id
+// whose proposal is p, checked against what p pinned (the folder and the
+// digest); ok false for a plan with no files, a problem for files that are
+// gone or differ from what was pinned.
+func (s *Workspaces) storedFilesOf(ctx context.Context, id string, p actions.Proposal) (fs *appFiles, ok bool, err error) {
+	pinned := p.Params[createFilesDigest]
+	if p.Action != actions.CreateApp || pinned == "" {
+		return nil, false, nil
+	}
+	changed := problem.New(http.StatusConflict, reasons.Msg(reasons.MsgCreateAppFilesChanged))
+	digest, content, err := s.db.Plans().Files(ctx, id)
+	switch {
+	case errors.Is(err, store.ErrNotFound):
+		return nil, false, changed
+	case err != nil:
+		return nil, false, problem.Internal("read the plan's files", err)
+	}
+	folder := p.Params[createFolder]
+	fs, err = readStored(content, folder)
+	if err != nil || digest != pinned || folder != filesFolder(p.Target) || fs.digest(folder) != pinned {
+		return nil, false, changed
+	}
+	return fs, true, nil
+}
+
+// planFileText is the text of the file at path of the create-app plan
+// stored as id whose proposal is p; ok false when it has no such text file.
+func (s *Workspaces) planFileText(ctx context.Context, id string, p actions.Proposal, path string) (string, bool, error) {
+	fs, ok, err := s.storedFilesOf(ctx, id, p)
+	if err != nil || !ok {
+		return "", false, err
+	}
+	b, ok := fs.data[path]
+	if !ok || fs.binary[path] {
+		return "", false, nil
+	}
+	return string(b), true, nil
 }
 
 // folderTaken is whether owner's home in namespace ns lists something at

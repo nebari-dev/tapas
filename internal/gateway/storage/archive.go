@@ -5,7 +5,6 @@ import (
 	"errors"
 	"io"
 	"net/http"
-	"strconv"
 	"time"
 
 	"github.com/danielgtaylor/huma/v2"
@@ -139,7 +138,7 @@ func (s *API) WriteFolder(ctx context.Context, lister Homes, ns, rel string, arc
 
 // tooLarge is the answer to an upload over s.Upload.Bytes.
 func (s *API) tooLarge() error {
-	return problem.New(http.StatusRequestEntityTooLarge, reasons.Msg(reasons.MsgUploadTooLarge, ByteSize(s.Upload.Bytes)))
+	return problem.New(http.StatusRequestEntityTooLarge, reasons.Msg(reasons.MsgUploadTooLarge, reasons.Bytes(s.Upload.Bytes)))
 }
 
 // capReader reads r up to left bytes; one more is files.ErrTooLarge.
@@ -160,12 +159,4 @@ func (c *capReader) Read(p []byte) (int, error) {
 		return n + int(c.left), files.ErrTooLarge
 	}
 	return n, err
-}
-
-// ByteSize is n bytes for a person: whole MiB when it is, bytes otherwise.
-func ByteSize(n int64) string {
-	if n >= 1<<20 && n%(1<<20) == 0 {
-		return strconv.FormatInt(n>>20, 10) + " MiB"
-	}
-	return strconv.FormatInt(n, 10) + " bytes"
 }

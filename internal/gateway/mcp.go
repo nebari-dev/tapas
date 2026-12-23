@@ -375,6 +375,7 @@ func mountMCP(mux *http.ServeMux, doc *huma.OpenAPI, acts []actions.Info, a *aut
 	mux.Handle(mcp.Route, mcp.NewHandler(mcp.Config{
 		API: mux, Doc: doc, Actions: acts, Broker: b, Verify: verify,
 		PublicURL: cfg.MCP.PublicURL, Version: "v1alpha1", ReportGap: cfg.GapReports.IsEnabled(),
+		MaxProposalBytes: uploadLimits(cfg).ProposalBytes(),
 	}))
 	brand := branding.Default()
 	if cfg.Branding != nil {

@@ -3,6 +3,7 @@ package reasons
 import (
 	"fmt"
 	"maps"
+	"strconv"
 )
 
 // MessageCode names a short request or form message: a problem title or
@@ -88,6 +89,7 @@ const (
 	MsgArchiveEntryRefused MessageCode = "ArchiveEntryRefused" // arg: the entry's path in the archive
 	MsgArchiveEmpty        MessageCode = "ArchiveEmpty"
 	MsgUploadTooManyFiles  MessageCode = "UploadTooManyFiles" // arg: the limit
+	MsgRequestTooLarge     MessageCode = "RequestTooLarge"    // arg: the limit, as "4 MiB"
 	MsgNoSample            MessageCode = "NoSample"           // arg: template display name
 	MsgSampleNameTaken     MessageCode = "SampleNameTaken"
 	MsgInvalidRequest      MessageCode = "InvalidRequest"
@@ -799,6 +801,7 @@ var messages = map[MessageCode]string{
 	MsgArchiveEntryRefused:       "The archive holds %q, which is refused: only plain files and folders inside the folder, with no absolute paths, no .., no links and no devices.",
 	MsgArchiveEmpty:              "The archive holds no files.",
 	MsgUploadTooManyFiles:        "This upload holds more than %d files and folders, the most allowed here. Leave out what the app does not need to run.",
+	MsgRequestTooLarge:           "This request is larger than %s, the most this route takes. Send less in one request.",
 	MsgNoSample:                  "%s has no sample to start.",
 	MsgSampleNameTaken:           "You already have many samples of this kind. Delete one, then try again.",
 	MsgInvalidRequest:            "Something in this form is not valid. Check it and try again.",
@@ -1381,6 +1384,14 @@ var messages = map[MessageCode]string{
 	MsgNoticesSessionOnly:    "What workflows told you is read in your browser only. No API token can, not even your own.",
 	MsgRunResultNoRun:        "This request names no run: a run sets its result through the helper beside it, which names the run.",
 	MsgRunResultInvalid:      "This result cannot be set: %s.",
+}
+
+// Bytes is n bytes for a message: whole MiB when it is, bytes otherwise.
+func Bytes(n int64) string {
+	if n >= 1<<20 && n%(1<<20) == 0 {
+		return strconv.FormatInt(n>>20, 10) + " MiB"
+	}
+	return strconv.FormatInt(n, 10) + " bytes"
 }
 
 // Msg returns the text for code, formatted with args. An unknown code

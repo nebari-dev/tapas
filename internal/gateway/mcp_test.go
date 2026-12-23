@@ -342,6 +342,38 @@ func TestProposePlanSendsMarkupAsItIs(t *testing.T) {
 	}
 }
 
+// Over MCP too, a new app's files are bound by the upload limits alone:
+// a page larger than any other request may be (the MCP endpoint's own 4 MiB)
+// is proposed, one past api.limits.uploadBytes is refused in words that say
+// so, and any other tool keeps the endpoint's limit.
+func TestProposePlanTakesFilesUpToTheUploadLimits(t *testing.T) {
+	t.Parallel()
+	site := gatewaytest.Template("static-site", "static")
+	site.Spec.FileExtensions = []string{".html"}
+	f := apitest.New(t, apitest.Options{Mcp: true, Homes: apitest.NewMemHomes(nil), APILimits: config.APILimitsCfg{UploadBytes: 8 << 20}}, site,
+		apitest.RunningSalesOf(apitest.LocalAlice()))
+	s := httptest.NewServer(f.Srv)
+	t.Cleanup(s.Close)
+	m := &mcpFixture{Fixture: f, url: s.URL, alice: f.LoginAlice()}
+	cs := m.connect(t, f.NewToken(m.alice, `{"name":"agent","scope":"propose"}`).Token)
+	propose := func(target string, n int) (*sdk.CallToolResult, string) {
+		files, _ := json.Marshal(map[string]string{"index.html": "<p>" + strings.Repeat("x", n) + "</p>"})
+		return callTool(t, cs, "propose_plan", map[string]any{"action": "create-app", "target": target, "params": map[string]any{
+			"template": "static-site", "files": string(files),
+		}})
+	}
+	if res, text := propose("Big page", 5<<20); res.IsError {
+		t.Fatalf("a 5 MiB page: %.300s", text)
+	}
+	if res, text := propose("Huge page", 8<<20); !res.IsError || text != reasons.Msg(reasons.MsgUploadTooLarge, "8 MiB") {
+		t.Fatalf("a page past the limit: %v %.300s", res.IsError, text)
+	}
+	_, err := cs.CallTool(context.Background(), &sdk.CallToolParams{Name: "stop_workspace", Arguments: map[string]any{"name": strings.Repeat("x", 5<<20)}})
+	if err == nil {
+		t.Fatal("a 5 MiB call of another tool was taken")
+	}
+}
+
 // propose_plan refuses what it does not offer, a connector's call among
 // them (the connector's own tool proposes that), and what the plans route
 // refuses, in the route's words. No plan is stored.

@@ -484,7 +484,7 @@ func NewServer(cfg Config) *Server {
 	// Folder uploads, and the files of a create-app plan, are bound by api.limits.
 	st := &storage.API{
 		DB: cfg.Store, Spec: cfg.Storage, Cluster: cfg.Cluster, Sizes: cfg.Sizes, Namespaces: nss, Roles: cfg.Roles,
-		Usage: cfg.Usage, Groups: cfg.Groups, Now: now, Upload: files.UploadLimits{Bytes: limits.UploadBytes, Entries: limits.UploadFiles}, UploadReadTimeout: limits.UploadReadTimeout.Duration,
+		Usage: cfg.Usage, Groups: cfg.Groups, Now: now, Upload: uploadLimits(cfg), UploadReadTimeout: limits.UploadReadTimeout.Duration,
 	}
 	ws := apps.New(apps.Config{
 		Run:   run,
@@ -931,6 +931,13 @@ func agentTokensOf(cfg Config) serviceTokens {
 		return nil
 	}
 	return cfg.AgentTokens
+}
+
+// uploadLimits is api.limits' bounds on a folder upload, which the files of
+// a create-app plan share.
+func uploadLimits(cfg Config) files.UploadLimits {
+	l := cfg.API.Limits.WithDefaults()
+	return files.UploadLimits{Bytes: l.UploadBytes, Entries: l.UploadFiles}
 }
 
 // requestCap is the most one request to the agents' model may be, or zero

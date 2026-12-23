@@ -35,6 +35,11 @@ type UploadLimits struct {
 	Entries int
 }
 
+// ProposalBytes is the most a request that proposes a new app with its files
+// (a create-app plan) may be: the files' Bytes, half as much again for base64
+// and JSON escaping, and 1 MiB for the rest of the request.
+func (l UploadLimits) ProposalBytes() int64 { return l.Bytes + l.Bytes/2 + 1<<20 }
+
 // BadEntryError is ErrBadArchive about one entry: its path leaves the
 // folder, or it is a link, a device or a pipe.
 type BadEntryError struct{ Name string }

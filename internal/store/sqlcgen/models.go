@@ -571,6 +571,12 @@ type Plan struct {
 	Withdrawn bool
 }
 
+type PlanFile struct {
+	PlanID string
+	Digest string
+	Files  string
+}
+
 type Secret struct {
 	ID         string
 	Owner      string

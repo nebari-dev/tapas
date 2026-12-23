@@ -16,7 +16,6 @@ import (
 	"github.com/nebari-dev/javo/internal/gateway/gatewaytest"
 	"github.com/nebari-dev/javo/internal/model"
 	"github.com/nebari-dev/javo/internal/reasons"
-	"github.com/nebari-dev/javo/internal/store"
 )
 
 // staticSite is a template that serves one HTML file, as the shipped
@@ -134,9 +133,6 @@ func TestACreateAppPlanChecksItsFiles(t *testing.T) {
 			"body.file", reasons.Msg(reasons.MsgCreateAppEntryUnknown, "other.html")},
 		{"two pages and no entry", `{"template":"static-site","files":` + quoted(`{"a.html":"x","b.html":"y"}`) + `}`,
 			"body.file", reasons.Msg(reasons.MsgCreateAppEntryNeeded)},
-		{"more files than an upload may hold", `{"template":"static-site","files":` + quoted(`{"a.html":"x","b.css":"y","c.css":"z"}`) + `,"file":"a.html"}`,
-			"body.files", reasons.Msg(reasons.MsgUploadTooManyFiles, 2)},
-		{"more bytes than an upload may hold", one("index.html", strings.Repeat("x", 65)), "body.files", reasons.Msg(reasons.MsgUploadTooLarge, "64 bytes")},
 		{"a folder that is there", `{"template":"static-site","files":` + quoted(`{"index.html":"x"}`) + `}`,
 			"body.files", reasons.Msg(reasons.MsgCreateAppFolderTaken, "deploys/sales-site")},
 	} {
@@ -182,13 +178,16 @@ func TestApprovingACreateAppPlanRefusesFilesChangedSinceProposed(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(string(row.Body), `shown`) {
-		t.Fatalf("body %s", row.Body)
+	digest, kept, err := f.Db.Plans().Files(ctx, row.ID)
+	if err != nil || !strings.Contains(kept, `shown`) {
+		t.Fatalf("files %q %v", kept, err)
 	}
-	// The same plan with other content under the pinned digest.
+	// The same plan with other content kept under the pinned digest.
 	row.ID = strings.Repeat("ab", 32)
-	row.Body = json.RawMessage(strings.Replace(string(row.Body), "shown", "other", 1))
 	if err := f.Db.Plans().Create(ctx, row); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.Db.Plans().PutFiles(ctx, row.ID, digest, strings.Replace(kept, "shown", "other", 1)); err != nil {
 		t.Fatal(err)
 	}
 	w = f.Do("POST", "/api/plans/"+row.ID+"/approve", "", alice)
@@ -291,13 +290,15 @@ func TestApprovingACreateAppPlanWaitsForTheHomeToOpen(t *testing.T) {
 	}
 }
 
-// The plan pins the files with what it shows: their folder, the entry in
-// the home, the content and its digest.
-func TestACreateAppPlanPinsItsFiles(t *testing.T) {
+// The plan pins what it shows: the folder, the entry in the home, each
+// file's path, size and whether it is text, and the files' digest. Plan
+// listings carry no content: the card reads a text file's content on its
+// own, and only the plan's owner may.
+func TestACreateAppPlanListsItsFilesAndServesTheirTextOnRequest(t *testing.T) {
 	t.Parallel()
-	f := apitest.New(t, apitest.Options{Homes: apitest.NewMemHomes(nil), Limits: store.Limits{}}, staticSite())
+	f := apitest.New(t, apitest.Options{Homes: apitest.NewMemHomes(nil)}, staticSite())
 	alice := f.Session(apitest.PlanOwner)
-	// Text sent as base64 is still text: it is pinned, and shown, as text.
+	// Text sent as base64 is still text: it is shown as text.
 	script := base64.StdEncoding.EncodeToString([]byte("print('<b>')\n"))
 	logo := base64.StdEncoding.EncodeToString([]byte{0x89, 'P', 'N', 'G', 0})
 	params := `{"template":"static-site","folder":"elsewhere","files":` + quoted(`{"index.html":"<h1>x</h1>"}`) +
@@ -306,10 +307,77 @@ func TestACreateAppPlanPinsItsFiles(t *testing.T) {
 	if w.Code != http.StatusCreated {
 		t.Fatalf("propose: %d %s", w.Code, w.Body)
 	}
-	got := apitest.Decode[planParams](t, f.Do("GET", "/api/plans/"+apitest.Decode[apitest.PlanJSON](t, w).ID, "", alice)).Planned.Params
-	if got["folder"] != "deploys/sales-site" || got["file"] != "deploys/sales-site/index.html" ||
-		got["files"] != `{"index.html":"<h1>x</h1>","run.py":"print('<b>')\n"}` || got["filesBase64"] != `{"logo.png":"`+logo+`"}` ||
-		len(got["filesDigest"]) != 64 {
+	id := apitest.Decode[apitest.PlanJSON](t, w).ID
+	for _, path := range []string{"/api/plans/" + id, "/api/plans"} {
+		body := f.Do("GET", path, "", alice).Body.String()
+		if strings.Contains(body, "<h1>x</h1>") || strings.Contains(body, script) {
+			t.Fatalf("%s carries the files' content: %s", path, body)
+		}
+	}
+	got := apitest.Decode[planParams](t, f.Do("GET", "/api/plans/"+id, "", alice)).Planned.Params
+	if got["folder"] != "deploys/sales-site" || got["file"] != "deploys/sales-site/index.html" || len(got["filesDigest"]) != 64 ||
+		got["fileList"] != `[{"path":"index.html","size":10,"text":true},{"path":"logo.png","size":5,"text":false},{"path":"run.py","size":13,"text":true}]` {
 		t.Fatalf("params %v", got)
+	}
+	for _, tc := range []struct {
+		path string
+		code int
+		want string
+	}{
+		{"index.html", http.StatusOK, "<h1>x</h1>"},
+		{"run.py", http.StatusOK, "print('<b>')\n"},
+		{"logo.png", http.StatusNotFound, ""},
+		{"other.html", http.StatusNotFound, ""},
+	} {
+		w := f.Do("GET", "/api/plans/"+id+"/file?path="+tc.path, "", alice)
+		if w.Code != tc.code || tc.want != "" && (w.Body.String() != tc.want || !strings.HasPrefix(w.Header().Get("Content-Type"), "text/plain")) {
+			t.Errorf("%s: %d %q %s", tc.path, w.Code, w.Body, w.Header().Get("Content-Type"))
+		}
+	}
+	if w := f.Do("GET", "/api/plans/"+id+"/file?path=index.html", "", f.Session("bob-bbbbbbbb")); w.Code != http.StatusNotFound {
+		t.Fatalf("bob reads alice's plan's file: %d", w.Code)
+	}
+}
+
+// A proposal may bring as much as a folder upload may write: more than a
+// request elsewhere may be (1 MiB), and no more than api.limits allows, which
+// is refused in words that say so.
+func TestACreateAppPlanIsBoundByTheUploadLimitsOnly(t *testing.T) {
+	t.Parallel()
+	page := func(n int) string {
+		b, _ := json.Marshal(map[string]string{"index.html": "<p>" + strings.Repeat("x", n) + "</p>"})
+		return `{"template":"static-site","files":` + quoted(string(b)) + `}`
+	}
+	homes := apitest.NewMemHomes(nil)
+	f := apitest.New(t, apitest.Options{Homes: homes, APILimits: config.APILimitsCfg{UploadBytes: 2 << 20, UploadFiles: 2}}, staticSite(),
+		gatewaytest.Workspace("sales", apitest.PlanOwner, "Sales"))
+	alice := f.Session(apitest.PlanOwner)
+	w := f.Do("POST", "/api/plans", createPlan("Big page", page(1<<20+(100<<10))), alice)
+	if w.Code != http.StatusCreated {
+		t.Fatalf("propose 1.1 MiB: %d %.300s", w.Code, w.Body)
+	}
+	if w := f.Do("POST", "/api/plans/"+apitest.Decode[apitest.PlanJSON](t, w).ID+"/approve", "", alice); w.Code != http.StatusOK {
+		t.Fatalf("approve: %d %.300s", w.Code, w.Body)
+	}
+	if got, _ := homes.Get(apitest.PlanOwner, "deploys/big-page/index.html"); len(got) != 1<<20+(100<<10)+7 {
+		t.Fatalf("written %d bytes", len(got))
+	}
+	for _, tc := range []struct {
+		name, params, title string
+	}{
+		{"more bytes than an upload may hold", page(2<<20 + 1), reasons.Msg(reasons.MsgUploadTooLarge, "2 MiB")},
+		{"more files than an upload may hold", `{"template":"static-site","file":"a.html","files":` + quoted(`{"a.html":"x","b.css":"y","c.css":"z"}`) + `}`,
+			reasons.Msg(reasons.MsgUploadTooManyFiles, 2)},
+		{"a request far larger than that", page(5 << 20), reasons.Msg(reasons.MsgRequestTooLarge, "4 MiB")},
+	} {
+		w := f.Do("POST", "/api/plans", createPlan("Other page", tc.params), alice)
+		if w.Code != http.StatusRequestEntityTooLarge || apitest.Decode[apitest.Problem](t, w).Title != tc.title {
+			t.Errorf("%s: %d %.300s, want %q", tc.name, w.Code, w.Body, tc.title)
+		}
+	}
+	// Any other change keeps the limit of a request elsewhere.
+	big := `{"source":"rules","proposal":{"action":"restart","target":"sales","params":{"note":"` + strings.Repeat("x", 1<<20) + `"}}}`
+	if w := f.Do("POST", "/api/plans", big, alice); w.Code != http.StatusRequestEntityTooLarge {
+		t.Fatalf("a 1 MiB restart: %d %.300s", w.Code, w.Body)
 	}
 }

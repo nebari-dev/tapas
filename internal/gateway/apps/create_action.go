@@ -130,6 +130,16 @@ func (a createAction) Plan(ctx context.Context, p actions.Proposal) (actions.Pla
 	changes := []actions.Change{{Field: "app", To: b.displayName}, {Field: "template", To: tpl}}
 	if fs != nil {
 		fs.pin(pinned.Params, folder)
+		// The content is kept apart from the plan, once it is stored.
+		digest, content := pinned.Params[createFilesDigest], fs.content()
+		if !plans.WhenStored(ctx, func(id string, err error) error {
+			if err != nil {
+				return nil
+			}
+			return s.db.Plans().PutFiles(ctx, id, digest, content)
+		}) {
+			return actions.Planned{}, problem.Unavailable()
+		}
 		changes = append(changes, actions.Change{Field: createFolder, To: folder}, actions.Change{Field: createFiles, To: fs.words()})
 	}
 	for _, v := range []struct{ param, field, value string }{
@@ -268,16 +278,15 @@ func (a createAction) Apply(ctx context.Context, p actions.Proposal) error {
 		}
 	}
 	b := a.request(p, p.Params[createName], p.Params[createAgent])
-	folder := p.Params[createFolder]
-	fs, err := parseFiles(p.Params, folder)
+	fs, ok, err := s.storedFilesOf(ctx, plans.ApplyingID(ctx), p)
 	switch {
-	case err != nil, fs != nil && (folder != filesFolder(p.Target) || fs.digest(folder) != p.Params[createFilesDigest]):
-		return problem.New(http.StatusConflict, reasons.Msg(reasons.MsgCreateAppFilesChanged))
-	case fs == nil:
+	case err != nil:
+		return err
+	case !ok:
 		_, err := s.createFor(ctx, u, b)
 		return err
 	}
-	return a.applyWithFiles(ctx, b, fs, folder)
+	return a.applyWithFiles(ctx, b, fs, p.Params[createFolder])
 }
 
 // applyWithFiles writes fs to the new folder of the person's home and

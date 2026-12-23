@@ -11123,6 +11123,10 @@ export type CreatePlanErrors = {
      */
     409: ErrorModel;
     /**
+     * Request Entity Too Large
+     */
+    413: ErrorModel;
+    /**
      * Unprocessable Entity
      */
     422: ErrorModel;
@@ -11232,6 +11236,50 @@ export type ApprovePlanResponses = {
 };
 
 export type ApprovePlanResponse = ApprovePlanResponses[keyof ApprovePlanResponses];
+
+export type GetPlanFileData = {
+    body?: never;
+    path: {
+        id: string;
+    };
+    query?: {
+        /**
+         * The file's path in the app's folder, as the plan's fileList names it
+         */
+        path?: string;
+    };
+    url: '/api/plans/{id}/file';
+};
+
+export type GetPlanFileErrors = {
+    /**
+     * Unauthorized
+     */
+    401: ErrorModel;
+    /**
+     * Not Found
+     */
+    404: ErrorModel;
+    /**
+     * Unprocessable Entity
+     */
+    422: ErrorModel;
+    /**
+     * Internal Server Error
+     */
+    500: ErrorModel;
+};
+
+export type GetPlanFileError = GetPlanFileErrors[keyof GetPlanFileErrors];
+
+export type GetPlanFileResponses = {
+    /**
+     * OK
+     */
+    200: string;
+};
+
+export type GetPlanFileResponse = GetPlanFileResponses[keyof GetPlanFileResponses];
 
 export type RejectPlanData = {
     body?: never;

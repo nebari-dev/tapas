@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"strings"
 	"testing"
 	"time"
 
@@ -32,7 +33,9 @@ func TestAClientProposesAnAppWithItsFiles(t *testing.T) {
 	defer cs.Close()
 
 	marker := fmt.Sprintf("page-from-the-plan-%d", time.Now().UnixNano()%100000)
-	files, _ := json.Marshal(map[string]string{"index.html": "<!doctype html><title>Plan</title><h1>" + marker + "</h1>"})
+	// Larger than any other request may be (MCP's own 4 MiB).
+	padding := "<!-- " + strings.Repeat("x", 5<<20) + " -->"
+	files, _ := json.Marshal(map[string]string{"index.html": "<!doctype html><title>Plan</title>" + padding + "<h1>" + marker + "</h1>"})
 	res, err := cs.CallTool(context.Background(), &sdk.CallToolParams{Name: "propose_plan", Arguments: map[string]any{
 		"action": "create-app", "target": "Plan page", "params": map[string]any{"template": "static-site", "files": string(files)},
 	}})

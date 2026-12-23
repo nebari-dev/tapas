@@ -1105,6 +1105,11 @@ const importRows = [
 ]
 
 const minutesAgo = (m: number) => new Date(Date.now() - m * 60_000).toISOString()
+// The text files of the static site Claude proposes (plan a6), read one at a time by its card.
+const launchFiles: Record<string, string> = {
+  'index.html': '<!doctype html>\n<html lang="en">\n<head>\n  <meta charset="utf-8">\n  <title>Launch</title>\n  <link rel="stylesheet" href="style.css">\n</head>\n<body>\n  <img src="logo.png" alt="">\n  <h1>We launch on Monday</h1>\n  <p>Everything you need to know, on one page.</p>\n</body>\n</html>\n',
+  'style.css': 'body { font-family: system-ui; margin: 4rem auto; max-width: 40rem; }\nh1 { font-size: 2.5rem; }\n',
+}
 // Pi, inside an app of its own, asks for a secret; Claude Code, with an API
 // token, asks to restart one app and delete another.
 const pendingPlans = [
@@ -1152,11 +1157,8 @@ const pendingPlans = [
     planned: { action: 'create-app', target: 'launch-page', targetName: 'Launch page', destructive: false,
       params: {
         template: 'static-site', name: 'Launch page', file: 'deploys/launch-page/index.html', folder: 'deploys/launch-page', filesDigest: 'ab'.repeat(32),
-        files: JSON.stringify({
-          'index.html': '<!doctype html>\n<html lang="en">\n<head>\n  <meta charset="utf-8">\n  <title>Launch</title>\n  <link rel="stylesheet" href="style.css">\n</head>\n<body>\n  <img src="logo.png" alt="">\n  <h1>We launch on Monday</h1>\n  <p>Everything you need to know, on one page.</p>\n</body>\n</html>\n',
-          'style.css': 'body { font-family: system-ui; margin: 4rem auto; max-width: 40rem; }\nh1 { font-size: 2.5rem; }\n',
-        }),
-        filesBase64: JSON.stringify({ 'logo.png': 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==' }),
+        fileList: JSON.stringify(Object.entries(launchFiles).map(([path, text]) => ({ path, size: new TextEncoder().encode(text).length, text: true }))
+          .concat({ path: 'logo.png', size: 70, text: false })),
       },
       summary: 'Create the app Launch page from Static site', changes: [
         { field: 'app', from: '', to: 'Launch page' },
@@ -1659,6 +1661,10 @@ window.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
   if (key === 'GET /api/plans') return reply(200, aiParams.get('approvals') === 'none' ? [] : pendingPlans.filter((p) => !decidedPlans.has(p.id)))
   const pendingOne = pendingPlans.find((p) => url.pathname === `/api/plans/${p.id}`)
   if (pendingOne && req.method === 'GET') return reply(200, decidedPlans.has(pendingOne.id) ? { ...pendingOne, state: 'applied' } : pendingOne)
+  if (key === 'GET /api/plans/a6/file') {
+    const text = launchFiles[url.searchParams.get('path') ?? '']
+    return text === undefined ? reply(404, { title: 'No such file.', status: 404 }) : new Response(text, { headers: { 'Content-Type': 'text/plain; charset=utf-8' } })
+  }
   if (key === 'GET /api/plans/chat1') return reply(200, chatPlan())
   if (key === 'GET /api/plans/p1') return reply(200, plan({ source: 'mcp:claude-code', planned: { action: 'stop', target: 'plots', summary: 'Stop Plot explorer', destructive: false, changes: [{ field: 'state', from: 'Running', to: 'Stopped' }] } }))
   const decided = url.pathname.match(/^\/api\/plans\/([^/]+)\/(approve|reject)$/)

@@ -406,7 +406,7 @@ export function describe(plan: Plan): Request {
             ...shown('size', 'Size', false),
             ...shown('credentials', 'Gets', false),
           ],
-          body: files.length > 0 ? <CreateAppFiles folder={folder} files={files} /> : undefined,
+          body: files.length > 0 ? <CreateAppFiles plan={plan.id} folder={folder} files={files} /> : undefined,
         }
       }
       case 'delete':

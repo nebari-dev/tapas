@@ -194,10 +194,14 @@ func Validation(raw []*huma.ErrorDetail) []Field {
 
 // Sanitize replaces the text of every problem huma builds itself
 // (schema validation, malformed bodies) with catalog copy.
-func Sanitize(_ huma.Context, _ string, v any) (any, error) {
+func Sanitize(ctx huma.Context, _ string, v any) (any, error) {
 	em, ok := v.(*huma.ErrorModel)
 	if !ok {
 		return v, nil
+	}
+	if em.Status == http.StatusRequestEntityTooLarge && ctx != nil && ctx.Operation() != nil && ctx.Operation().MaxBodyBytes > 0 {
+		// The body is over the route's limit: say which.
+		return New(em.Status, reasons.Msg(reasons.MsgRequestTooLarge, reasons.Bytes(ctx.Operation().MaxBodyBytes))), nil
 	}
 	if em.Status >= 500 {
 		slog.Error("api error", "status", em.Status, "detail", em.Detail)

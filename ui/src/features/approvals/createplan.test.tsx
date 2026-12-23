@@ -79,8 +79,12 @@ const createSite = () =>
         name: 'Sales site',
         file: 'deploys/sales-site/index.html',
         folder: 'deploys/sales-site',
-        files: JSON.stringify({ 'index.html': page, 'css/site.css': 'h1{color:red}' }),
-        filesBase64: JSON.stringify({ 'img/logo.png': 'iVBORw0K' }),
+        // The plan lists its files; their content is read on its own.
+        fileList: JSON.stringify([
+          { path: 'css/site.css', size: 13, text: true },
+          { path: 'img/logo.png', size: 6, text: false },
+          { path: 'index.html', size: 60, text: true },
+        ]),
         filesDigest: 'ab'.repeat(32),
       },
       summary: 'Create the app Sales site from Static site',
@@ -98,16 +102,21 @@ const createSite = () =>
 describe('A create-app request with its files', () => {
   const open = async () => {
     const p = createSite()
-    mockApi({ 'GET /api/me': { body: me }, 'GET /api/plans/p8': { body: p }, 'GET /api/plans': { body: [p] } })
+    const api = mockApi({
+      'GET /api/me': { body: me },
+      'GET /api/plans/p8': { body: p },
+      'GET /api/plans': { body: [p] },
+      'GET /api/plans/p8/file': (c) => ({ body: c.path.endsWith('path=index.html') ? page : 'h1{color:red}' }),
+    })
     renderApp('/approvals/p8')
-    return screen.findByRole('article', { name: 'Create the app Sales site from Static site?' })
+    return { api, card: await screen.findByRole('article', { name: 'Create the app Sales site from Static site?' }) }
   }
 
   it('lists every file it writes with its size, and says where they go', async () => {
-    const card = await open()
+    const { card } = await open()
     const list = within(card).getByRole('group', { name: 'Files it writes' })
     expect(within(list).getAllByRole('term').map((t) => t.textContent)).toEqual(['css/site.css', 'img/logo.png', 'index.html'])
-    expect(within(list).getAllByRole('definition').map((d) => d.textContent?.replace(/Show.*/, ''))).toEqual(['13 B', '6 B', `${new TextEncoder().encode(page).length} B`])
+    expect(within(list).getAllByRole('definition').map((d) => d.textContent?.replace(/Show.*/, ''))).toEqual(['13 B', '6 B', '60 B'])
     expect(within(card).getByText('deploys/sales-site', { selector: 'code' })).toBeTruthy()
     expect(within(card).getByText('Writes 3 files')).toBeTruthy()
   })
@@ -119,11 +128,12 @@ describe('A create-app request with its files', () => {
     expect(container.textContent).toBe('deploys/sales-site/lmth.\\u202eindex.html')
   })
 
-  it('opens a text file as plain text, never as a page', async () => {
-    const card = await open()
-    expect(within(card).queryByText(page)).toBeNull()
+  it('reads a text file only when opened, and shows it as plain text, never as a page', async () => {
+    const { api, card } = await open()
+    expect(api.count('GET', '/api/plans/p8/file')).toBe(0)
     await userEvent.click(within(card).getByRole('button', { name: 'Show index.html' }))
-    expect(within(card).getByText(page).tagName).toBe('PRE')
+    expect((await within(card).findByText(page)).tagName).toBe('PRE')
+    expect(api.calls.map((c) => c.path).filter((p) => p.startsWith('/api/plans/p8/file'))).toEqual(['/api/plans/p8/file?path=index.html'])
     expect(card.querySelector('img')).toBeNull()
     // A binary file has no text to read.
     expect(within(card).queryByRole('button', { name: 'Show img/logo.png' })).toBeNull()

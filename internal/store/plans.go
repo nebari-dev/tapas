@@ -185,10 +185,28 @@ func (p *Plans) Sweep(ctx context.Context, before time.Time) (int64, error) {
 	var n int64
 	err := p.s.inTx(ctx, func(q *sqlcgen.Queries) error {
 		var err error
-		n, err = q.DeleteDecidedPlans(ctx, nullTime(before))
-		return err
+		if n, err = q.DeleteDecidedPlans(ctx, nullTime(before)); err != nil {
+			return err
+		}
+		return q.DeleteOrphanPlanFiles(ctx)
 	})
 	return n, err
+}
+
+// PutFiles keeps the files of plan id (a JSON object) with their digest,
+// apart from the plan's body.
+func (p *Plans) PutFiles(ctx context.Context, id, digest, files string) error {
+	return p.s.q.InsertPlanFiles(ctx, sqlcgen.InsertPlanFilesParams{PlanID: id, Digest: digest, Files: files})
+}
+
+// Files returns the files PutFiles kept for plan id and their digest, or
+// ErrNotFound.
+func (p *Plans) Files(ctx context.Context, id string) (digest, files string, err error) {
+	r, err := p.s.q.GetPlanFiles(ctx, id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", "", ErrNotFound
+	}
+	return r.Digest, r.Files, err
 }
 
 // AIUsage counts the model tokens each person used per day.
