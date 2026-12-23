@@ -22,6 +22,7 @@ func Mark(pod *corev1.Pod, f workload.Fingerprint) {
 		model.AnnotationRestart:  f.Restart,
 		model.AnnotationGitToken: f.GitToken,
 		model.AnnotationSecrets:  f.Secrets,
+		model.AnnotationAgent:    f.Agent,
 	} {
 		if value != "" {
 			pod.Annotations[name] = value
@@ -40,6 +41,7 @@ func FingerprintOf(pod *corev1.Pod) workload.Fingerprint {
 		GitToken:  a[model.AnnotationGitToken],
 		Secrets:   a[model.AnnotationSecrets],
 		Layout:    a[model.AnnotationLayout],
+		Agent:     a[model.AnnotationAgent],
 	}
 }
 

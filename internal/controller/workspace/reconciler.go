@@ -221,6 +221,9 @@ type pass struct {
 	layoutFP string
 	// maker is the coding agent that made the app (Inputs.Maker).
 	maker *model.App
+	// recheck, when set, is how soon to look at the app again: its pod
+	// waits to be replaced until nobody uses it (agentWait).
+	recheck time.Duration
 }
 
 // verdict is what one step of a pass decided.
@@ -298,7 +301,11 @@ func (r *Reconciler) Reconcile(ctx context.Context, id string) (time.Duration, e
 	case p.blocked:
 		return r.policyRecheck(), nil
 	}
-	return r.readyRecheck(p.have, phase, p.now), nil
+	after := r.readyRecheck(p.have, phase, p.now)
+	if p.recheck > 0 && (after == 0 || p.recheck < after) {
+		after = p.recheck
+	}
+	return after, nil
 }
 
 // admit decides whether the app may run at all: not while it is held or
@@ -461,11 +468,18 @@ func (r *Reconciler) run(ctx context.Context, p *pass) (verdict, error) {
 	if err != nil {
 		return verdict{}, err
 	}
+	frames := r.Frames && tpl.Spec.AgentFrames && tpl.Spec.Category == model.CategoryAgents && hasToken
 	built := r.fingerprint(app, access, p.gitGen, appSecrets.Fingerprint, p.layoutFP)
+	built.Agent = r.agentMark(tpl, agent, frames)
 	if p.have != nil {
 		// Stale: built before the names of what it reads changed, after
 		// which what was kept under the old ones goes (Place.Tidy).
-		return verdict{stop: p.have.Stale || built.Outdated(p.have.Fingerprint)}, nil
+		stop := p.have.Stale || built.Outdated(p.have.Fingerprint)
+		if !stop && built.AgentOutdated(p.have.Fingerprint) {
+			wait := agentWait(app, p.now)
+			stop, p.recheck = wait == 0, wait
+		}
+		return verdict{stop: stop}, nil
 	}
 	if p.blocked {
 		return verdict{}, nil
@@ -507,7 +521,7 @@ func (r *Reconciler) run(ctx context.Context, p *pass) (verdict, error) {
 	// and the variable cannot disagree.
 	in.MCP = r.MCP
 	in.AppTools = r.AppTools
-	in.Frames = r.Frames && tpl.Spec.AgentFrames && tpl.Spec.Category == model.CategoryAgents && hasToken
+	in.Frames = frames
 	if in.EnvFiles, err = r.environmentFiles(ctx, app); err != nil {
 		return verdict{}, err
 	}

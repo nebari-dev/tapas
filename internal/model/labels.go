@@ -145,6 +145,11 @@ const (
 	// the template fields its pod is built from, so a person leaving a group,
 	// an app being shared or a template change replaces the pod.
 	AnnotationLayout = Group + "/layout"
+	// AnnotationAgent carries, on a chat app's pod, a fingerprint of what
+	// its agent was set up from (workload.Fingerprint.Agent), so a pod set
+	// up by an older platform or with other settings is replaced once
+	// nobody uses it.
+	AnnotationAgent = Group + "/agent"
 
 	// RoleStorageProbe is the LabelRole value of the storage probe's claim
 	// and Jobs.

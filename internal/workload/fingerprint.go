@@ -26,6 +26,12 @@ type Fingerprint struct {
 	// Layout covers what it mounts and as which user; empty when that
 	// cannot be known now.
 	Layout string
+	// Agent covers what a coding agent is set up from when the workload
+	// starts (the platform's files and the settings its setup reads);
+	// empty for a workload whose agent setup is not tracked. A change is
+	// AgentOutdated, not Outdated: the agent may be in the middle of a
+	// turn, so the caller picks the moment.
+	Agent string
 }
 
 // Outdated reports whether a workload built from have must be built again
@@ -39,4 +45,10 @@ func (want Fingerprint) Outdated(have Fingerprint) bool {
 	return sizeChanged || layoutChanged ||
 		have.Run != want.Run || have.Restart != want.Restart || have.APIAccess != want.APIAccess ||
 		have.GitToken != want.GitToken || have.Secrets != want.Secrets
+}
+
+// AgentOutdated reports whether a workload built from have runs an agent
+// set up otherwise than want's, or from before agent setups were recorded.
+func (want Fingerprint) AgentOutdated(have Fingerprint) bool {
+	return want.Agent != "" && have.Agent != want.Agent
 }

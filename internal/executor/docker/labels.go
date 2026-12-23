@@ -66,7 +66,7 @@ func fingerprintLabels(f workload.Fingerprint) map[string]string {
 	out := map[string]string{}
 	for k, v := range map[string]string{
 		"size": f.Size, "run": f.Run, "restart": f.Restart, "api-access": f.APIAccess,
-		"git-token": f.GitToken, "secrets": f.Secrets, "layout": f.Layout,
+		"git-token": f.GitToken, "secrets": f.Secrets, "layout": f.Layout, "agent": f.Agent,
 	} {
 		if v != "" {
 			out[labelFingerprint+k] = v
@@ -80,6 +80,6 @@ func FingerprintOf(labels map[string]string) workload.Fingerprint {
 	l := func(k string) string { return labels[labelFingerprint+k] }
 	return workload.Fingerprint{
 		Size: l("size"), Run: l("run"), Restart: l("restart"), APIAccess: l("api-access"),
-		GitToken: l("git-token"), Secrets: l("secrets"), Layout: l("layout"),
+		GitToken: l("git-token"), Secrets: l("secrets"), Layout: l("layout"), Agent: l("agent"),
 	}
 }
