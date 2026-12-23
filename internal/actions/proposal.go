@@ -26,6 +26,13 @@ const (
 	// generic propose tools: a coding agent proposes it through
 	// POST /api/plans or the MCP tool propose_plan.
 	JobConnectors = "job-connectors"
+	// ImportWorkflow imports a workflow from a Git repository's folder
+	// (params "url", "ref", "path", and "task" for a folder without
+	// workflow.yaml) or an OCI bundle (param "oci", pinned by digest) into
+	// the person's shared workflows (target the workflow's name). It is
+	// hidden from the generic propose tools: an agent proposes it through
+	// POST /api/plans or the MCP tool propose_plan.
+	ImportWorkflow = "import-workflow"
 )
 
 // Proposal names one catalog action, the object it targets (an app's short

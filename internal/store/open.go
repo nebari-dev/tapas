@@ -38,6 +38,9 @@ var (
 	ErrExists = errors.New("store: already exists")
 	// ErrUnchanged is a write that would store what is already there.
 	ErrUnchanged = errors.New("store: unchanged")
+	// ErrOtherSource is a workflow version from elsewhere than the
+	// workflow's earlier ones: a home, or another imported source.
+	ErrOtherSource = errors.New("store: the workflow comes from another source")
 	// ErrNotPreview is returned when a preview method is given a row that is
 	// not a preview (it has no parent).
 	ErrNotPreview = errors.New("store: not a preview")

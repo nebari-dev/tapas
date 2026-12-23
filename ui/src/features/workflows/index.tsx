@@ -1,4 +1,5 @@
 import type { FeatureModule } from '..'
+import { ImportReview } from './ImportReview'
 import { InstallWorkflow } from './InstallWorkflow'
 import { SharedWorkflows } from './SharedWorkflows'
 
@@ -8,5 +9,6 @@ export const workflowsFeature: FeatureModule = {
   routes: [
     { path: 'workflows/shared', element: <SharedWorkflows /> },
     { path: 'workflows/shared/:id', element: <InstallWorkflow /> },
+    { path: 'workflows/import', element: <ImportReview /> },
   ],
 }

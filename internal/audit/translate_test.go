@@ -121,7 +121,7 @@ func TestTranslateEveryAction(t *testing.T) {
 		"job.workflow_version",
 		"person.create", "secret.create", "secret.delete", "secret.set_note", "secret.set_value", "session.create", "session.delete",
 		"storage.probe", "storage.retry", "storage.schedule", "template.delete", "template.put", "token.create", "token.revoke",
-		"workflow.publish", "workflow.withdraw",
+		"workflow.import", "workflow.publish", "workflow.withdraw",
 	} {
 		tests[a] = nothing
 	}

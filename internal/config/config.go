@@ -667,6 +667,19 @@ type WorkflowsCfg struct {
 	// Registry is where published versions go, as Nebi bundles. Without
 	// it publishing and installing answer 503.
 	Registry WorkflowRegistryCfg `json:"registry"`
+	// Imports is where workflows may be imported from.
+	Imports WorkflowImportsCfg `json:"imports"`
+}
+
+// WorkflowImportsCfg bounds importing workflows from Git repositories and
+// OCI registries: over https only, from public addresses only, except the
+// hosts listed here.
+type WorkflowImportsCfg struct {
+	// AllowHosts are host names (no scheme, port or path) an import may
+	// reach at a private or loopback address: a Git server or registry
+	// inside the organization's network. Metadata addresses are never
+	// reached.
+	AllowHosts []string `json:"allowHosts,omitempty"`
 }
 
 // WorkflowRegistryCfg is the OCI registry shared workflows are pushed to
@@ -1649,6 +1662,11 @@ func (p Platform) Validate() error {
 	if r := p.Workflows.Registry; r.Set() {
 		if _, _, _, err := r.endpoint(); err != nil {
 			bad("workflows.registry.url", "%v", err)
+		}
+	}
+	for i, h := range p.Workflows.Imports.AllowHosts {
+		if h == "" || strings.ContainsAny(h, ":/@?# \t") {
+			bad(fmt.Sprintf("workflows.imports.allowHosts[%d]", i), "%q is not a host name such as git.example.com (no scheme, port or path)", h)
 		}
 	}
 	if m := p.Memory; m.Enabled {

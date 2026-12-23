@@ -363,7 +363,7 @@ func proposePlanTool(cfg Config) tool {
 	if len(ids) == 0 {
 		return tool{}
 	}
-	ids = append(ids, actions.JobConnectors)
+	ids = append(ids, actions.JobConnectors, actions.ImportWorkflow)
 	t := &sdk.Tool{
 		Name: ProposePlanTool,
 		Description: "Propose a change to the person's apps or jobs, as POST /api/plans takes it: action, target and params. " +

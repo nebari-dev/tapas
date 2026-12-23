@@ -13,6 +13,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"testing/fstest"
 
 	"github.com/opencontainers/go-digest"
 	ocispec "github.com/opencontainers/image-spec/specs-go/v1"
@@ -210,6 +211,27 @@ func (c *Client) Archive(ctx context.Context, ref Ref, w io.Writer) (Manifest, e
 		return Manifest{}, err
 	}
 	return p.m, nil
+}
+
+// Files reads the files of ref into memory, each checked against its
+// digest, after Inspect's checks: at most Limits.TotalBytes. For an import,
+// which checks the folder and publishes it again.
+func (c *Client) Files(ctx context.Context, ref Ref) (Manifest, fstest.MapFS, error) {
+	ctx, cancel := c.bounded(ctx)
+	defer cancel()
+	p, err := c.resolve(ctx, ref)
+	if err != nil {
+		return Manifest{}, nil, err
+	}
+	out := fstest.MapFS{}
+	for i, f := range p.m.Files {
+		var b bytes.Buffer
+		if err := copyBlob(ctx, p.repo, p.layers[i], &b); err != nil {
+			return Manifest{}, nil, err
+		}
+		out[f.Path] = &fstest.MapFile{Data: b.Bytes(), Mode: 0o644}
+	}
+	return p.m, out, nil
 }
 
 // fetchTo writes the blob d, checked, to a new file at name.

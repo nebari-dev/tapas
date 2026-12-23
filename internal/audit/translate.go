@@ -193,6 +193,7 @@ var actions = map[string]mapping{
 	"token.revoke":         {},
 	"token.revoke_for_app": {count: "tokens"},
 
+	"workflow.import":       {}, // nothing is exported from its detail until decided safe
 	"workflow.publish":      {}, // nothing is exported from its detail until decided safe
 	"workflow.withdraw":     {}, // nothing is exported from its detail until decided safe
 	"gap_report.create":     {},

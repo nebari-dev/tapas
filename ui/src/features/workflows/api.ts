@@ -4,16 +4,19 @@ import {
   getWorkflow,
   getWorkflowChanges,
   getWorkflowVersion,
+  importWorkflow,
   installWorkflow,
   listWorkflows,
   previewFolderPublish,
   previewJobPublish,
+  previewWorkflowImport,
   publishFolder,
   publishJob,
   setJobWorkflowVersion,
   type AccessView,
   type Changes,
   type FileView,
+  type ImportPreview,
   type InstallInputBody,
   type PublishBody,
   type PublishFolderInputBody,
@@ -23,13 +26,16 @@ import {
   type VersionDetail,
   type VersionView,
   type WorkflowDetail,
+  type WorkflowImportInputBody,
+  type WorkflowImportPreviewInputBody,
   type WorkflowInput,
+  type WorkflowSourceView,
   type WorkflowTrigger,
   type WorkflowView,
 } from '../../api'
 import type { GrantCall, GrantExample, GrantRule } from '../approvals/JobConnectorsPlan'
 
-export type { AccessView, Changes, FileView, InstallInputBody, Preview, PreviewFile, Published, VersionDetail, VersionView, WorkflowDetail, WorkflowInput, WorkflowTrigger, WorkflowView }
+export type { AccessView, Changes, FileView, ImportPreview, InstallInputBody, Preview, PreviewFile, Published, VersionDetail, VersionView, WorkflowDetail, WorkflowInput, WorkflowSourceView, WorkflowTrigger, WorkflowView }
 
 /** A path segment; "." and ".." are refused, as encodeURIComponent leaves them as they are. */
 function enc(segment: string): string {
@@ -52,6 +58,40 @@ export const workflowsApi = {
   withdraw: async (id: string) => {
     await deleteWorkflow({ path: { id: enc(id) }, throwOnError: true })
   },
+  importPreview: async (body: WorkflowImportPreviewInputBody) => (await previewWorkflowImport({ body, throwOnError: true })).data,
+  /** plan is the preview's, and a Git source's ref its commit: only the files reviewed are imported, else the server refuses. */
+  import: async (body: WorkflowImportInputBody) => (await importWorkflow({ body, throwOnError: true })).data,
+}
+
+/** Where a workflow is imported from, as the import page's address carries it. */
+export type ImportFrom = Pick<WorkflowImportPreviewInputBody, 'git' | 'oci'>
+
+/** The import review page for from: /workflows/import?git=...&ref=...&path=... or ?oci=.... Empty fields are left out. */
+export function importPath(from: ImportFrom): string {
+  const q = new URLSearchParams()
+  if (from.git) {
+    q.set('git', from.git.url)
+    if (from.git.ref) q.set('ref', from.git.ref)
+    if (from.git.path) q.set('path', from.git.path)
+  } else if (from.oci) q.set('oci', from.oci.ref)
+  return `/workflows/import?${q}`
+}
+
+/** The source an import page's address names; undefined when it names none. */
+export function importFrom(q: URLSearchParams): ImportFrom | undefined {
+  const url = q.get('git')?.trim()
+  if (url) {
+    const ref = q.get('ref')?.trim()
+    const path = q.get('path')?.trim()
+    return { git: { url, ...(ref ? { ref } : {}), ...(path ? { path } : {}) } }
+  }
+  const oci = q.get('oci')?.trim()
+  return oci ? { oci: { ref: oci } } : undefined
+}
+
+/** A commit or digest short enough to read in a line: 12 hex digits. */
+export function shortRevision(rev: string): string {
+  return rev.replace(/^sha256:/, '').slice(0, 12)
 }
 
 /** A list the API may answer as null, as an empty one. */

@@ -1176,6 +1176,24 @@ func TestConnectorsAreOffByDefaultAndNeedAPublicURLAndMCP(t *testing.T) {
 	}
 }
 
+// Workflow imports reach private addresses only at the host names an admin
+// lists, given as plain names.
+func TestWorkflowImportAllowHosts(t *testing.T) {
+	p, err := load(t, "auth:\n  local:\n    enabled: true\nworkflows:\n  imports:\n    allowHosts: [git.corp.example.com]\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := p.Workflows.Imports.AllowHosts; len(got) != 1 || got[0] != "git.corp.example.com" {
+		t.Fatalf("allowHosts %v", got)
+	}
+	for _, host := range []string{`""`, "https://git.corp.example.com", "git.corp.example.com:443", "git.corp.example.com/flows"} {
+		_, err := load(t, "auth:\n  local:\n    enabled: true\nworkflows:\n  imports:\n    allowHosts: ["+host+"]\n")
+		if err == nil || !strings.Contains(err.Error(), "workflows.imports.allowHosts") {
+			t.Errorf("allow host %s: %v", host, err)
+		}
+	}
+}
+
 // Coding agents' plans for jobs that call connectors are off by default
 // (Q88) and on only when set; set with connectors off, it loads and changes
 // nothing (the action says connectors are off).
