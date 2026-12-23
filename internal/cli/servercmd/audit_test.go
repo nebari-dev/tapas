@@ -15,16 +15,20 @@ import (
 func TestWithAudit(t *testing.T) {
 	t.Parallel()
 	const route = "https://audit.example.com"
+	on, off := true, false
 	for _, tc := range []struct {
-		name         string
-		page, export bool
-		url          string
+		name   string
+		page   *bool // audit.page.enabled; nil is a config without the key
+		want   bool  // what the gateway serves
+		export bool
+		url    string
 	}{
-		{name: "all off"},
-		{name: "the page only", page: true},
-		{name: "a read URL, export off", page: true, url: route},
-		{name: "a read URL, export on", page: true, url: route, export: true},
-		{name: "export on, no read URL", export: true},
+		{name: "nothing set", want: true},
+		{name: "the page turned off", page: &off},
+		{name: "the page turned on", page: &on, want: true},
+		{name: "a read URL, export off", want: true, url: route},
+		{name: "a read URL, export on", want: true, url: route, export: true},
+		{name: "export on, no read URL", page: &off, export: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -37,7 +41,7 @@ func TestWithAudit(t *testing.T) {
 				t.Fatal(err)
 			}
 			got := withAudit(gateway.Config{PublicHost: "kept"}, p.Audit, parts)
-			if got.AuditPage != tc.page || got.AuditExport != tc.export || got.AuditService != "org-audit" || got.PublicHost != "kept" {
+			if got.AuditPage != tc.want || got.AuditExport != tc.export || got.AuditService != "org-audit" || got.PublicHost != "kept" {
 				t.Errorf("page %v, export %v, service %q, public host %q", got.AuditPage, got.AuditExport, got.AuditService, got.PublicHost)
 			}
 			if (got.AuditRead != nil) != (tc.url != "") || got.AuditRead != nil && got.AuditRead.BaseURL != tc.url {

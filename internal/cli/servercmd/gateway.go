@@ -415,7 +415,7 @@ func (o *gatewayOptions) run(ctx context.Context, common *commonFlags, platform 
 // withAudit is cfg with what the gateway serves the audit events from: the
 // audit section and the parts built from it.
 func withAudit(cfg gateway.Config, c config.AuditCfg, parts wiring.AuditParts) gateway.Config {
-	cfg.AuditPage, cfg.AuditExport = c.Page.Enabled, c.Export.Enabled
+	cfg.AuditPage, cfg.AuditExport = c.Page.IsEnabled(), c.Export.Enabled
 	cfg.AuditRead, cfg.AuditService = parts.Read, parts.Service
 	return cfg
 }
