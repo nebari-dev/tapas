@@ -643,6 +643,23 @@ type MCPCfg struct {
 	// address the request came to. Default: urls.scheme://urls.uiHost when
 	// uiHost is set.
 	PublicURL string `json:"publicURL"`
+	// OAuth lets an MCP client (Claude on the web, Claude Desktop) sign the
+	// person in at auth.oidc's provider and call /mcp with the access token
+	// it gets, besides a personal API token.
+	OAuth MCPOAuthCfg `json:"oauth"`
+}
+
+// MCPOAuthCfg configures OAuth access tokens on /mcp. The tokens come from
+// auth.oidc's issuer, the one people sign in at, so a token's subject is
+// the same person as their browser session.
+type MCPOAuthCfg struct {
+	// Enabled advertises the issuer in the protected resource metadata and
+	// accepts its access tokens on /mcp. Off by default.
+	Enabled bool `json:"enabled"`
+	// Audience is the value a token's aud must hold: the MCP endpoint's
+	// own address (RFC 8707). A token for any other audience is refused.
+	// Default: mcp.publicURL joined with /mcp.
+	Audience string `json:"audience,omitempty"`
 }
 
 // ConnectorsCfg configures connectors: MCP servers of vendors (Slack,
@@ -1604,6 +1621,9 @@ func (p *Platform) applyDefaults() {
 	if p.URLs.UIHost != "" {
 		setStr(&p.MCP.PublicURL, p.URLs.URLScheme()+"://"+p.URLs.UIHost)
 	}
+	if p.MCP.OAuth.Enabled && p.MCP.PublicURL != "" {
+		setStr(&p.MCP.OAuth.Audience, strings.TrimRight(p.MCP.PublicURL, "/")+"/mcp")
+	}
 	setStr(&p.Slack.Connector, "slack")
 	if o := p.Auth.OIDC; o != nil {
 		setStr(&o.UsernameClaim, "preferred_username")
@@ -1675,6 +1695,17 @@ func (p Platform) Validate() error {
 	}
 	if p.Connectors.Enabled && !p.MCP.Enabled {
 		bad("connectors", "enabled needs mcp.enabled: agents reach connectors only through the MCP endpoint")
+	}
+	if o := p.MCP.OAuth; o.Enabled {
+		switch {
+		case !p.MCP.Enabled:
+			bad("mcp.oauth.enabled", "needs mcp.enabled: the tokens are for the MCP endpoint")
+		case p.Auth.OIDC == nil:
+			bad("mcp.oauth.enabled", "needs auth.oidc: the tokens come from the provider people sign in at")
+		}
+		if u, err := url.Parse(o.Audience); err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" || u.Fragment != "" || u.RawQuery != "" {
+			bad("mcp.oauth.audience", "%q is not an absolute http or https address without a query or fragment (default: mcp.publicURL joined with /mcp)", o.Audience)
+		}
 	}
 	if p.Connectors.Enabled && !filepath.IsAbs(p.Connectors.Policy.RulesDir) {
 		bad("connectors.policy.rulesDir", "%q is not an absolute directory: connectors need the rules every call is checked against", p.Connectors.Policy.RulesDir)

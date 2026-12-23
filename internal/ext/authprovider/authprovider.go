@@ -161,3 +161,33 @@ type OfflineMinter interface {
 	// ErrUnavailable, wrapped with a text naming the HTTP status when an answer came (Q102).
 	RevokeOffline(ctx context.Context, offline string) error
 }
+
+// AccessToken is an access token a provider issued for one of Tapas's
+// resources (the MCP endpoint), as AccessVerifier read it.
+type AccessToken struct {
+	// Claims are the person, read as a sign-in reads them, with Issuer the
+	// provider's configured issuer.
+	Claims identity.Claims
+	// Groups is true when the token carried the groups claim; without it
+	// Claims.Groups says nothing about the person's groups.
+	Groups bool
+	// Client is the client the token was issued to (azp, else client_id).
+	Client string
+	// Scopes are the words of its scope claim.
+	Scopes []string
+	// Expiry is its exp.
+	Expiry time.Time
+}
+
+// ErrAccessTokenInvalid is a token AccessVerifier refuses: not one the
+// provider signed for the audience, expired, not an access token, or
+// without a subject or client. Any other error means it could not be
+// checked (the provider is unreachable).
+var ErrAccessTokenInvalid = errors.New("access token not valid here")
+
+// AccessVerifier is implemented by providers that check access tokens they
+// issued: VerifyAccessToken checks raw for the resource audience. No error
+// text carries the token.
+type AccessVerifier interface {
+	VerifyAccessToken(ctx context.Context, raw, audience string) (AccessToken, error)
+}

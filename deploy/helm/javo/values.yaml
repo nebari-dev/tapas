@@ -900,6 +900,15 @@ config:
     # approve links are relative and /llms.txt and the device login use the
     # address the request came to.
     publicURL: ""
+    # Sign-in with OAuth on /mcp, for Claude on the web and Claude Desktop
+    # (custom connectors): the client signs the person in at auth.oidc's
+    # issuer and calls /mcp with the access token. Needs auth.oidc and a
+    # client set up in the identity provider (site/src/content/docs/admin/mcp-oauth.md).
+    # Off, only personal API tokens work on /mcp.
+    oauth:
+      enabled: false
+      # The value a token's aud must hold. Empty: <publicURL>/mcp.
+      audience: ""
   # Home opens on a chat with pi for a person who may use the pi chat
   # template, and creates their chat app on the first message. Needs the
   # agent model (ai.agent) or the person's own key. Off, Home is the Apps

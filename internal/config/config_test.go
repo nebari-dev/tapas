@@ -1657,3 +1657,38 @@ func TestAIAgentAppTools(t *testing.T) {
 		}
 	}
 }
+
+// OAuth sign-in on /mcp is off by default. On, it needs the endpoint and an
+// OIDC provider to sign in at, and the audience a token must carry defaults
+// to the endpoint's own address.
+func TestMCPOAuthIsOffByDefaultAndNeedsMCPAndOIDC(t *testing.T) {
+	const oidc = "urls:\n  uiHost: tapas.example.com\nauth:\n  oidc:\n    issuer: https://idp.example.com/realms/tapas\n    clientID: tapas\n"
+	p, err := load(t, oidc+"mcp:\n  enabled: true\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p.MCP.OAuth.Enabled || p.MCP.OAuth.Audience != "" {
+		t.Fatalf("mcp.oauth by default = %+v, want off with no audience", p.MCP.OAuth)
+	}
+	p, err = load(t, oidc+"mcp:\n  enabled: true\n  oauth:\n    enabled: true\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p.MCP.OAuth.Audience != "https://tapas.example.com/mcp" {
+		t.Errorf("mcp.oauth.audience = %q, want the endpoint's address", p.MCP.OAuth.Audience)
+	}
+	p, err = load(t, oidc+"mcp:\n  enabled: true\n  oauth:\n    enabled: true\n    audience: https://agents.example.com/mcp\n")
+	if err != nil || p.MCP.OAuth.Audience != "https://agents.example.com/mcp" {
+		t.Fatalf("explicit audience: %q, %v", p.MCP.OAuth.Audience, err)
+	}
+	for _, tc := range []struct{ name, yaml, key string }{
+		{"no OIDC", "auth:\n  local:\n    enabled: true\nurls:\n  uiHost: tapas.example.com\nmcp:\n  enabled: true\n  oauth:\n    enabled: true\n", "mcp.oauth.enabled"},
+		{"MCP off", oidc + "mcp:\n  enabled: false\n  oauth:\n    enabled: true\n", "mcp.oauth.enabled"},
+		{"relative audience", oidc + "mcp:\n  enabled: true\n  oauth:\n    enabled: true\n    audience: /mcp\n", "mcp.oauth.audience"},
+		{"audience with a fragment", oidc + "mcp:\n  enabled: true\n  oauth:\n    enabled: true\n    audience: https://tapas.example.com/mcp#x\n", "mcp.oauth.audience"},
+	} {
+		if _, err := load(t, tc.yaml); err == nil || !strings.Contains(err.Error(), tc.key) {
+			t.Errorf("%s: err = %v, want one naming %s", tc.name, err, tc.key)
+		}
+	}
+}
