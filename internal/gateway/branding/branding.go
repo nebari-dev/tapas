@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
+	"encoding/base64"
 	"encoding/hex"
 	"fmt"
 	"io"
@@ -154,6 +155,20 @@ func (b *Branding) ShortName() string {
 // ImageOrigins are the hosts of images given as a URL, which the UI's
 // Content-Security-Policy must allow.
 func (b *Branding) ImageOrigins() []string { return b.origins }
+
+// Embedded is the view with each image the gateway serves carried in its
+// address (a data: URL), for a page that cannot load /branding/ from the
+// UI's host, such as one on an app's own host. Images given as a URL stay
+// URLs.
+func (b *Branding) Embedded() BrandingView {
+	v := b.view
+	for name, out := range map[string]*string{logoLight: &v.LogoLight, logoDark: &v.LogoDark, favicon: &v.Favicon} {
+		if img, ok := b.images[name]; ok {
+			*out = "data:" + img.ctype + ";base64," + base64.StdEncoding.EncodeToString(img.data)
+		}
+	}
+	return v
+}
 
 // Name is the product name the install shows (branding.name, else
 // config.DefaultBrandName).

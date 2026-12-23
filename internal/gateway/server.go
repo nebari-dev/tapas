@@ -559,7 +559,7 @@ func NewServer(cfg Config) *Server {
 		mux.Handle("GET "+proxy.TicketRoute, &proxy.Tickets{
 			Apps: &proxy.AppLookup{DB: cfg.Store}, Sessions: cfg.Sessions,
 			Exposure: cfg.Exposure, URLs: cfg.URLs, Roles: cfg.Roles, Now: now, Revalidator: cfg.Revalidator,
-			Secure: cfg.URLs.SecureCookies(cfg.SecureCookies), Limiter: ratelimit.NewBuckets(),
+			Secure: cfg.URLs.SecureCookies(cfg.SecureCookies), Limiter: ratelimit.NewBuckets(), Branding: cfg.Branding,
 		})
 	}
 	if p := cfg.AgentModel; p != nil {

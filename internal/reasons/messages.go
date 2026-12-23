@@ -21,7 +21,9 @@ const (
 	MsgTooManySearches    MessageCode = "TooManySearches"
 	MsgNotAllowedFromApp  MessageCode = "NotAllowedFromApp"
 	// The proxy while apps share an origin: with the UI (one host) or with
-	// each other (path mode with an apps host).
+	// each other (path mode with an apps host). These, MsgTooManyAppOpens
+	// and MsgTicketExpired are shown only as pages: their copy is in
+	// pages.go (PageFor).
 	MsgAdminOpenNeedsAppsHost MessageCode = "AdminOpenNeedsAppsHost"
 	MsgPreviewNeedsAppsHost   MessageCode = "PreviewNeedsAppsHost"
 	MsgSharedNeedsAppsHost    MessageCode = "SharedNeedsAppsHost"
@@ -652,21 +654,14 @@ const (
 )
 
 var messages = map[MessageCode]string{
-	MsgSignInRequired:     "Sign in required",
-	MsgSessionEnded:       "Your session ended. Sign in again.",
-	MsgWrongCredentials:   "Wrong username or password",
-	MsgCredentialsMissing: "Enter your username and password.",
-	MsgTooManyAttempts:    "Too many sign-in attempts. Wait a minute, then try again.",
-	MsgTooManyWrongLogins: "Too many wrong passwords for this account. Try again in %d minutes.",
-	MsgTooManyAppOpens:    "Too many apps opened in a short time. Wait a moment, then try again.",
-	MsgTooManySearches:    "Too many searches in a short time. Wait a moment, then try again.",
-	MsgNotAllowedFromApp:  "Changes cannot be made from inside an app or from another site. Use the web UI, or an API token from Settings.",
-	MsgAdminOpenNeedsAppsHost: "Admins cannot open other people's apps through admin rights while apps share one address, because the app's page could act as you, with your admin rights. " +
-		"Ask the owner to share it with you, or give each app its own address (urls.mode subdomain with urls.appsDomain).",
-	MsgPreviewNeedsAppsHost: "Previews of pull requests do not open while apps share one address, because the pull request's code could act as you. " +
-		"Ask your platform admin to give each app its own address (urls.mode subdomain with urls.appsDomain).",
-	MsgSharedNeedsAppsHost: "Shared apps do not open while apps share this page's address, because the app's page could act as you. " +
-		"Ask the owner to show you, or ask your platform admin to give apps their own address (urls.appsDomain).",
+	MsgSignInRequired:            "Sign in required",
+	MsgSessionEnded:              "Your session ended. Sign in again.",
+	MsgWrongCredentials:          "Wrong username or password",
+	MsgCredentialsMissing:        "Enter your username and password.",
+	MsgTooManyAttempts:           "Too many sign-in attempts. Wait a minute, then try again.",
+	MsgTooManyWrongLogins:        "Too many wrong passwords for this account. Try again in %d minutes.",
+	MsgTooManySearches:           "Too many searches in a short time. Wait a moment, then try again.",
+	MsgNotAllowedFromApp:         "Changes cannot be made from inside an app or from another site. Use the web UI, or an API token from Settings.",
 	MsgOwnerOnlyOpens:            "Only its owner opens this app: it runs code as its owner, with their files and secrets. You can still start, stop, delete it and see its logs. Ask the owner to show you.",
 	MsgOpenedFromAnotherApp:      "This app cannot be opened from inside another app. Open it from its own address or from your list of apps.",
 	MsgWorkerOutsideApp:          "An app loads a service worker or a shared worker only from inside its own address, not from the top of the site.",
@@ -760,7 +755,6 @@ var messages = map[MessageCode]string{
 	MsgShareExposesApp:            "People you share with use this app as it runs. It runs as you, with your home folder and shared folders, so they see whatever it shows and can make it do whatever its code allows, such as reading or changing your files.",
 	MsgShareExposesSite:           "People you share with can see every page and file of this site. The site cannot see your home folder.",
 	MsgShareTargetUnknown:         "Nobody is called %q. Check the spelling.",
-	MsgTicketExpired:              "That link expired. Open the app again.",
 	MsgShareNeedsAppsHost:         "Sharing needs apps served on a separate host from this page, so a shared app cannot act as you here. Ask an admin to set one up.",
 	MsgEditorsOnly:                "Only the app's owner and the people who can edit it can change it.",
 	MsgEditorsOwnerOnly:           "Only the owner can change who can edit an app.",
