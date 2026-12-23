@@ -48,13 +48,15 @@ type fixture struct {
 	key  tink.AEAD
 	now  time.Time
 	conn connectors.Connector
+	// name is the brand the Service registers clients under.
+	name string
 }
 
 // setup starts the fakes and a connector pointing at them. in changes the
 // connector before it is created.
 func setup(t *testing.T, o connectorstest.AuthServerOptions, in func(*registry.Input)) *fixture {
 	t.Helper()
-	f := &fixture{as: connectorstest.NewAuthServerWith(t, o), db: storetest.New(t), now: time.Now()}
+	f := &fixture{as: connectorstest.NewAuthServerWith(t, o), db: storetest.New(t), now: time.Now(), name: "Acme Lab"}
 	f.mcp = connectorstest.NewOAuthConnector(t, f.as)
 	key, err := secrets.NewKey()
 	if err != nil {
@@ -82,7 +84,7 @@ func setup(t *testing.T, o connectorstest.AuthServerOptions, in func(*registry.I
 func (f *fixture) replica() *oauth.Service {
 	return oauth.New(oauth.Config{
 		DB: f.db, Seal: f.key, Clients: f.reg, HTTP: httpx.Guard{}.Client(), InternalHosts: loopback,
-		PublicURL: publicURL, Now: func() time.Time { return f.now },
+		PublicURL: publicURL, ClientName: f.name, Now: func() time.Time { return f.now },
 	})
 }
 
@@ -352,6 +354,35 @@ func TestDynamicRegistration(t *testing.T) {
 	}
 	if n := f.as.Registrations(); n != 1 {
 		t.Fatalf("%d registrations, want 1", n)
+	}
+}
+
+// The vendor shows the registered client's name on its consent screen, so
+// the client is registered under the install's brand. A client already
+// registered is kept when the brand changes: no new registration, and the
+// people connected through it stay connected.
+func TestDynamicRegistrationNamesTheBrandAndKeepsTheClient(t *testing.T) {
+	t.Parallel()
+	f := setup(t, connectorstest.AuthServerOptions{}, func(in *registry.Input) { in.ClientID, in.ClientSecret = "", "" })
+	q, back := f.signIn(t, "alice")
+	g, err := f.complete("alice", completionOf(back))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := f.as.RegisteredNames(); len(got) != 1 || got[0] != "Acme Lab" {
+		t.Fatalf("registered as %q, want Acme Lab", got)
+	}
+	f.name = "Acme Cloud"
+	f.svc = f.replica()
+	q2, back := f.signIn(t, "bob")
+	if _, err := f.complete("bob", completionOf(back)); err != nil {
+		t.Fatal(err)
+	}
+	if n := f.as.Registrations(); n != 1 || q2.Get("client_id") != q.Get("client_id") {
+		t.Fatalf("%d registrations, client %q then %q: a renamed brand must keep the client", n, q.Get("client_id"), q2.Get("client_id"))
+	}
+	if _, err := f.svc.Refresh(ctx, f.get(t), g.Tokens.Refresh); err != nil {
+		t.Fatalf("alice's connection after the rename: %v", err)
 	}
 }
 

@@ -192,7 +192,7 @@ func (r *Reconciler) syncCloneToken(ctx context.Context, app, holder *model.App)
 		return cloneTokenGen(gen), nil
 	}
 	if r.Secrets == nil {
-		return "", errors.New("the app's code is kept by Tapas, but the controller has no Secret reader")
+		return "", errors.New("the app's code is kept by the platform, but the controller has no Secret reader")
 	}
 	have, err := r.Secrets.Get(ctx, RefOf(app), GitTokenSecretName(app.ObjectName()))
 	if err != nil {

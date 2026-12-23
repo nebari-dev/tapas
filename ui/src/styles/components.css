@@ -707,6 +707,14 @@ button.tree-twist:hover{background:var(--hover);color:var(--text)}
 .rq.decided .rq-done:not(.bad) svg{display:none}
 .rq.decided>h2{flex:1 1 200px;min-width:0;font-size:var(--fs-2xs);line-height:18px;font-weight:400;color:var(--text-3);text-wrap:wrap}
 .bnr.decided h2{color:var(--text-2)}
+.rq-details{margin:0;max-width:62ch;font-size:var(--fs-xs);line-height:20px;white-space:pre-wrap;overflow-wrap:anywhere}
+.rq-steps{margin:0;padding-left:20px;display:grid;gap:6px;font-size:var(--fs-xs);line-height:20px}
+.rq-steps li{overflow-wrap:anywhere}
+.rq-steps .st{display:block;font-size:var(--fs-xs);color:var(--text-2)}
+.rq-steps .st.now{color:var(--warn);font-weight:500}
+.rq-when{margin:0;font-size:var(--fs-xs);color:var(--text-2)}
+.rq.decided .rq-steps{flex-basis:100%;padding-left:50px;font-size:var(--fs-2xs);line-height:18px;color:var(--text-2)}
+.rq.decided .rq-steps .st{font-size:inherit}
 .legend{margin-top:14px;display:grid;gap:10px;justify-items:start}
 .legend>p{font-size:var(--fs-xs)}
 /* One request, opened from its link. */
