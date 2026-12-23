@@ -390,6 +390,7 @@ func slackSignIn(c store.Connector) bool {
 func (h *Handler) reply(ctx context.Context, m Message, text string) {
 	keys, err := h.keys.load()
 	if err != nil {
+		slog.Warn("slack.reply_skipped", "channel", m.Channel, "reason", "no bot token")
 		return
 	}
 	if err := h.api.post(ctx, keys.token, m.Channel, m.ThreadTS, text); err != nil {

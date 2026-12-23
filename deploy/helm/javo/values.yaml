@@ -340,7 +340,8 @@ gateway:
   # unless set. Needed only with config.slack.enabled. It may be created
   # after Slack is turned on: the gateway starts without it, answers
   # Slack 503 and logs slack.secrets_missing until its files appear, then
-  # takes events with no restart.
+  # takes events with no restart. A misspelt name fails the same quiet
+  # way, so check for that log line after setting it.
   slackSecret: ""
   # Name of a Secret in the release namespace whose key client-secret is the
   # OIDC client secret. The gateway mounts it, and config.auth.oidc
