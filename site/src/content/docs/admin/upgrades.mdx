@@ -45,7 +45,7 @@ A person's chat sets its agent up when its pod starts, from the platform's files
 
 ## Changes that cannot be undone
 
-- **File paths are removed from old audit events.** Tapas 0.5.46 and earlier recorded the path of the file or folder in the audit log each time someone read, saved, created or uploaded one. The upgrade blanks those paths for good; who, when, the action and the size stay. An upload to a chat no longer says which conversation it belonged to, because only the path did. Going back to an older version does not bring any of this back.
+- **File paths are removed from old audit events.** Tapas 0.5.46 and earlier recorded the path of the file or folder in the audit log each time someone read, saved, created or uploaded one. The upgrade blanks those paths for good; who, when, the action and the size stay. An upload to a chat keeps the ID of its conversation. Going back to an older version does not bring the paths back.
   - Database backups taken before the upgrade still hold the paths. Delete those backups if the paths must be gone from them too.
   - The database's own files can hold remnants of the old text until a `VACUUM`. Tapas never shows them.
   - With Postgres, upgrade to 0.5.47 or later first if you run 0.5.46 or earlier. Otherwise a gateway of the old version that is still running can record a path after the upgrade has blanked the others.
