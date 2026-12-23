@@ -991,10 +991,14 @@ func (s *Workspaces) rolesOf(u authz.Principal) []authz.Role { return authz.Role
 type Config struct {
 	Store *store.Store
 	// Agent is config.ai.agent as the coding-agent routes use it.
-	Agent         AgentConfig
-	Cluster       clusterview.View
-	Namespaces    *namespaces.Finder
-	Homes         storage.Homes
+	Agent      AgentConfig
+	Cluster    clusterview.View
+	Namespaces *namespaces.Finder
+	Homes      storage.Homes
+	// Folders writes the files a create-app plan carries into Homes, as a
+	// folder upload (PUT /api/files/archive) does, within its limits; nil
+	// refuses plans with files.
+	Folders       *storage.API
 	Sizing        sizing.Rules
 	Exposure      exposure.Backend
 	Logs          executor.Executor

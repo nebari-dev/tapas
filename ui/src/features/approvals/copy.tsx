@@ -5,6 +5,7 @@ import type { Plan } from '../../api'
 import { actionName } from '../../lib/actionName'
 import { ago } from '../../lib/ago'
 import { brand, shortName } from '../../lib/brand'
+import { CreateAppFiles, planFiles } from './CreateAppFiles'
 import { JobConnectorsPlan } from './JobConnectorsPlan'
 import { fieldsOf, type Field } from './values'
 
@@ -359,6 +360,9 @@ export function describe(plan: Plan): Request {
         const tpl = to('template') || (p.params?.template ?? '')
         const ask = `Create the app ${app} from ${tpl}?`
         const shown = (field: string, label: string, code: boolean) => (to(field) ? [{ label, value: code ? <code>{to(field)}</code> : to(field) }] : [])
+        // The files Tapas pinned, written to a new folder before the app is made.
+        const files = planFiles(p.params)
+        const folder = p.params?.folder ?? ''
         return {
           ...base,
           question: (
@@ -372,6 +376,9 @@ export function describe(plan: Plan): Request {
           say: 'It is made as yours, as New app would make it, with what is listed below.',
           chips: [
             { tone: 'warn', icon: Power, text: 'Starts at once', detail: 'It starts as soon as it is made and counts toward your apps.' },
+            ...(files.length > 0
+              ? [{ tone: 'ok' as const, icon: FolderOpen, text: `Writes ${files.length === 1 ? '1 file' : `${files.length} files`}`, detail: `Into ${folder}, a new folder of your home. Nothing there is replaced.` }]
+              : []),
             // Tapas names what the app gets that acts as the person (an API token, their Nebi token, a model key).
             ...(to('credentials') ? [{ tone: 'warn' as const, icon: KeyRound, text: 'Acts as you', detail: `${to('credentials')}.` }] : []),
             // Tapas pins the coding agent that proposed it: the app gets no more than that agent does.
@@ -385,7 +392,16 @@ export function describe(plan: Plan): Request {
           toast: `Created ${app}. It is starting.`,
           verb: `create ${app}`,
           past: `You created ${app}.`,
-          details: [appRow, { label: 'Template', value: tpl }, ...shown('file', 'File', true), ...shown('command', 'Command', true), ...shown('size', 'Size', false), ...shown('credentials', 'Gets', false)],
+          details: [
+            appRow,
+            { label: 'Template', value: tpl },
+            ...shown('folder', 'Folder', true),
+            ...shown('file', 'File', true),
+            ...shown('command', 'Command', true),
+            ...shown('size', 'Size', false),
+            ...shown('credentials', 'Gets', false),
+          ],
+          body: files.length > 0 ? <CreateAppFiles folder={folder} files={files} /> : undefined,
         }
       }
       case 'delete':

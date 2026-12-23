@@ -481,9 +481,14 @@ func NewServer(cfg Config) *Server {
 	// agent's report is filed once the person approves it.
 	gapsAPI := &gaps.API{DB: cfg.Store, Off: !cfg.GapReports.IsEnabled(), Reviewers: cfg.GapReports.Reviewers, Repository: cfg.GapReports.GitHub.Repository, Roles: cfg.Roles, People: cfg.People, Decodes: decodes, Now: now}
 	wf := &workflows.API{DB: cfg.Store, Roles: cfg.Roles, Homes: cfg.Homes, Jobs: jobsAPI, Options: cfg.Workflows}
+	// Folder uploads, and the files of a create-app plan, are bound by api.limits.
+	st := &storage.API{
+		DB: cfg.Store, Spec: cfg.Storage, Cluster: cfg.Cluster, Sizes: cfg.Sizes, Namespaces: nss, Roles: cfg.Roles,
+		Usage: cfg.Usage, Groups: cfg.Groups, Now: now, Upload: files.UploadLimits{Bytes: limits.UploadBytes, Entries: limits.UploadFiles}, UploadReadTimeout: limits.UploadReadTimeout.Duration,
+	}
 	ws := apps.New(apps.Config{
 		Run:   run,
-		Store: cfg.Store, Cluster: cfg.Cluster, Namespaces: nss, Homes: cfg.Homes, Sizing: sz, Exposure: cfg.Exposure,
+		Store: cfg.Store, Cluster: cfg.Cluster, Namespaces: nss, Homes: cfg.Homes, Folders: st, Sizing: sz, Exposure: cfg.Exposure,
 		Logs: cfg.Executor, NetworkPolicy: cfg.NetworkPolicy, Images: cfg.ContainerImages, Tokens: cfg.Tokens,
 		IdleStop: cfg.IdleStop, Diagnose: cfg.Diagnose, Environments: envs,
 		NebiTokens: cfg.NebiTokens, IDToken: a.IDToken,
@@ -538,10 +543,6 @@ func NewServer(cfg Config) *Server {
 	chatAPI.Register(api)
 	gapsAPI.Chats = chatAPI
 	gapsAPI.Register(api)
-	st := &storage.API{
-		DB: cfg.Store, Spec: cfg.Storage, Cluster: cfg.Cluster, Sizes: cfg.Sizes, Namespaces: nss, Roles: cfg.Roles,
-		Usage: cfg.Usage, Groups: cfg.Groups, Now: now, Upload: files.UploadLimits{Bytes: limits.UploadBytes, Entries: limits.UploadFiles}, UploadReadTimeout: limits.UploadReadTimeout.Duration,
-	}
 	st.Register(api)
 	storage.RegisterFiles(api, listings, nss, st)
 

@@ -99,6 +99,41 @@ func TestTheGuidesCreateAppExampleWorks(t *testing.T) {
 	}
 }
 
+// The guide's create-app example with the app's files works as written:
+// nothing is written until the owner approves, then the page is in the new
+// folder and the app, the agent's, opens it.
+func TestTheGuidesCreateAppWithFilesExampleWorks(t *testing.T) {
+	guide, err := os.ReadFile(filepath.Join("..", "controller", "workspace", "agents_guide.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := regexp.MustCompile(`javo-api POST /api/plans '(\{[^']*"action":"create-app"[^']*"files"[^']*\})'`).FindStringSubmatch(string(guide))
+	if m == nil {
+		t.Fatal("the guide has no create-app example with files")
+	}
+	homes := apitest.NewMemHomes(nil)
+	f := newAgentFixtureWith(t, true, apitest.Options{Homes: homes})
+	site := gatewaytest.Template("static-site", "static")
+	site.Spec.FileExtensions, site.Source = []string{".html"}, "builtin"
+	if _, err := f.Db.Templates().Put(context.Background(), model.Actor{System: model.SystemController}, *site, 0); err != nil {
+		t.Fatal(err)
+	}
+	w := f.agent("POST", "/api/plans", m[1])
+	wantCode(t, "the guide's example", w, http.StatusCreated)
+	p := apitest.Decode[apitest.PlanJSON](t, w)
+	if got := homes.Under(apitest.LocalAlice(), "deploys"); len(got) != 0 {
+		t.Fatalf("proposing wrote %v", got)
+	}
+	wantCode(t, "alice approves", f.Do("POST", "/api/plans/"+p.ID+"/approve", "", f.alice), http.StatusOK)
+	folder := "deploys/" + p.Planned.Target
+	if got := homes.Under(apitest.LocalAlice(), folder); !strings.Contains(got["index.html"], "<h1>") {
+		t.Fatalf("written %v", got)
+	}
+	if app := f.GetWorkspace(apitest.LocalAlice(), p.Planned.Target); app == nil || app.File != folder+"/index.html" || app.MadeBy != "pi" {
+		t.Fatalf("created %+v", app)
+	}
+}
+
 // A coding agent cannot propose an app that would get a token acting as
 // its owner (API access, a Nebi token, a model key): it would reach more
 // than the agent does. Its owner makes such an app in the browser.

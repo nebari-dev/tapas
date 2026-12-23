@@ -1,4 +1,5 @@
 import { screen, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { Plan } from '../../api'
 import { mockApi, renderApp } from '../../test/api'
@@ -58,5 +59,66 @@ describe('A create-app request', () => {
     expect(chip?.tone).toBe('warn')
     expect(chip?.detail).toBe('An API token that acts as you (read and write).')
     expect(r.details.find((d) => d.label === 'Gets')?.value).toBe('An API token that acts as you (read and write)')
+  })
+})
+
+const page = '<!doctype html><h1>Sales</h1><img src=x onerror="alert(1)">'
+
+const createSite = () =>
+  plan({
+    id: 'p8',
+    source: 'mcp:claude-ai',
+    requestedBy: { token: 'claude' },
+    createdAt: new Date().toISOString(),
+    planned: {
+      action: 'create-app',
+      target: 'sales-site',
+      targetName: 'Sales site',
+      params: {
+        template: 'static-site',
+        name: 'Sales site',
+        file: 'deploys/sales-site/index.html',
+        folder: 'deploys/sales-site',
+        files: JSON.stringify({ 'index.html': page, 'css/site.css': 'h1{color:red}' }),
+        filesBase64: JSON.stringify({ 'img/logo.png': 'iVBORw0K' }),
+        filesDigest: 'ab'.repeat(32),
+      },
+      summary: 'Create the app Sales site from Static site',
+      destructive: false,
+      changes: [
+        { field: 'app', from: '', to: 'Sales site' },
+        { field: 'template', from: '', to: 'Static site' },
+        { field: 'folder', from: '', to: 'deploys/sales-site' },
+        { field: 'files', from: '', to: 'css/site.css (13 bytes), img/logo.png (6 bytes), index.html (60 bytes)' },
+        { field: 'file', from: '', to: 'deploys/sales-site/index.html' },
+      ],
+    },
+  })
+
+describe('A create-app request with its files', () => {
+  const open = async () => {
+    const p = createSite()
+    mockApi({ 'GET /api/me': { body: me }, 'GET /api/plans/p8': { body: p }, 'GET /api/plans': { body: [p] } })
+    renderApp('/approvals/p8')
+    return screen.findByRole('article', { name: 'Create the app Sales site from Static site?' })
+  }
+
+  it('lists every file it writes with its size, and says where they go', async () => {
+    const card = await open()
+    const list = within(card).getByRole('group', { name: 'Files it writes' })
+    expect(within(list).getAllByRole('term').map((t) => t.textContent)).toEqual(['css/site.css', 'img/logo.png', 'index.html'])
+    expect(within(list).getAllByRole('definition').map((d) => d.textContent?.replace(/Show.*/, ''))).toEqual(['13 B', '6 B', `${new TextEncoder().encode(page).length} B`])
+    expect(within(card).getByText('deploys/sales-site', { selector: 'code' })).toBeTruthy()
+    expect(within(card).getByText('Writes 3 files')).toBeTruthy()
+  })
+
+  it('opens a text file as plain text, never as a page', async () => {
+    const card = await open()
+    expect(within(card).queryByText(page)).toBeNull()
+    await userEvent.click(within(card).getByRole('button', { name: 'Show index.html' }))
+    expect(within(card).getByText(page).tagName).toBe('PRE')
+    expect(card.querySelector('img')).toBeNull()
+    // A binary file has no text to read.
+    expect(within(card).queryByRole('button', { name: 'Show img/logo.png' })).toBeNull()
   })
 })

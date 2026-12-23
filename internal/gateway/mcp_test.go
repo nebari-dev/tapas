@@ -275,6 +275,48 @@ func TestProposePlanProposesANewApp(t *testing.T) {
 	}
 }
 
+// propose_plan proposes a new app with its files, as a client that cannot
+// write to the home (claude.ai) sends them: nothing is written until the
+// person approves, and then the app is created on the files written.
+func TestProposePlanProposesANewAppWithItsFiles(t *testing.T) {
+	t.Parallel()
+	homes := apitest.NewMemHomes(nil)
+	site := gatewaytest.Template("static-site", "static")
+	site.Spec.FileExtensions = []string{".html"}
+	f := apitest.New(t, apitest.Options{Mcp: true, Homes: homes}, site)
+	s := httptest.NewServer(f.Srv)
+	t.Cleanup(s.Close)
+	m := &mcpFixture{Fixture: f, url: s.URL, alice: f.LoginAlice()}
+	cs := m.connect(t, f.NewToken(m.alice, `{"name":"agent","scope":"propose"}`).Token)
+	const page = "<!doctype html><title>Sales</title><h1>Sales</h1>"
+	files, _ := json.Marshal(map[string]string{"index.html": page})
+	res, text := callTool(t, cs, "propose_plan", map[string]any{"action": "create-app", "target": "Sales site", "params": map[string]any{
+		"template": "static-site", "files": string(files),
+	}})
+	var plan struct {
+		PlanID, State string
+		Changes       []struct{ Field, To string }
+	}
+	if err := json.Unmarshal([]byte(text), &plan); err != nil || res.IsError || plan.State != "awaiting_approval" {
+		t.Fatalf("propose_plan: %s", text)
+	}
+	if !slices.ContainsFunc(plan.Changes, func(c struct{ Field, To string }) bool { return c.Field == "files" && c.To == "index.html (49 bytes)" }) {
+		t.Fatalf("changes %+v", plan.Changes)
+	}
+	if got := homes.Under(apitest.LocalAlice(), "deploys"); len(got) != 0 {
+		t.Fatalf("proposing wrote %v", got)
+	}
+	if w := f.Do("POST", "/api/plans/"+plan.PlanID+"/approve", "", m.alice); w.Code != http.StatusOK {
+		t.Fatalf("approve: %d %s", w.Code, w.Body)
+	}
+	if got, _ := homes.Get(apitest.LocalAlice(), "deploys/sales-site/index.html"); got != page {
+		t.Fatalf("written %q", got)
+	}
+	if app := f.GetWorkspace(apitest.LocalAlice(), "sales-site"); app == nil || app.Template != "static-site" || app.File != "deploys/sales-site/index.html" {
+		t.Fatalf("created %+v", app)
+	}
+}
+
 // propose_plan refuses what it does not offer, a connector's call among
 // them (the connector's own tool proposes that), and what the plans route
 // refuses, in the route's words. No plan is stored.

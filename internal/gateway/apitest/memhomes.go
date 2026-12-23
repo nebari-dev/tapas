@@ -25,6 +25,9 @@ type MemHomes struct {
 	// BeforeList, when set, runs before each List (outside Mu): a test
 	// makes a listing slow with it, or fails it.
 	BeforeList func(ctx context.Context, dir string) error
+	// AfterUnpack, when set, runs after each Unpack that wrote its files
+	// (outside Mu): a test changes something while a folder is written.
+	AfterUnpack func()
 }
 
 // NewMemHomes is homes holding files, keyed "<person>/<path>".
@@ -153,13 +156,26 @@ func (m *MemHomes) Unpack(_ context.Context, userID, p string, archive io.Reader
 		got[name] = string(b)
 		out.Files++
 	}
+	if err := m.write(userID, p, got, replace, &out); err != nil {
+		return files.Unpacked{}, err
+	}
+	if m.AfterUnpack != nil {
+		m.AfterUnpack()
+	}
+	out.Path = p
+	return out, nil
+}
+
+// write puts got under person's folder p, replacing what is there only
+// with replace.
+func (m *MemHomes) write(person, p string, got map[string]string, replace bool, out *files.Unpacked) error {
 	m.Mu.Lock()
 	defer m.Mu.Unlock()
-	prefix := userID + "/" + p + "/"
+	prefix := person + "/" + p + "/"
 	for k := range m.Files {
 		if strings.HasPrefix(k, prefix) {
 			if !replace {
-				return files.Unpacked{}, files.ErrExists
+				return files.ErrExists
 			}
 			delete(m.Files, k)
 			out.Replaced = true
@@ -168,8 +184,7 @@ func (m *MemHomes) Unpack(_ context.Context, userID, p string, archive io.Reader
 	for k, v := range got {
 		m.Files[prefix+k] = v
 	}
-	out.Path = p
-	return out, nil
+	return nil
 }
 
 func (m *MemHomes) Put(_ context.Context, userID, dir, name string, body io.Reader, limit int64) (string, error) {

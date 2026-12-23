@@ -7,12 +7,14 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"path"
 	"strings"
 
 	"github.com/nebari-dev/javo/internal/actions"
 	"github.com/nebari-dev/javo/internal/gateway/authn"
 	"github.com/nebari-dev/javo/internal/gateway/problem"
 	"github.com/nebari-dev/javo/internal/model"
+	"github.com/nebari-dev/javo/internal/naming"
 	"github.com/nebari-dev/javo/internal/plans"
 	"github.com/nebari-dev/javo/internal/reasons"
 	"github.com/nebari-dev/javo/internal/store"
@@ -47,7 +49,9 @@ func (createAction) Info() actions.Info {
 		Summary: reasons.Msg(reasons.MsgActionCreateAppInfo),
 		Params: []actions.Param{
 			{Name: createTemplate, Doc: "The template's name, from GET /api/templates"},
-			{Name: createFile, Doc: "The file the template opens, from the home folder, for a template with fileExtensions"},
+			{Name: createFile, Doc: "The file the template opens, from the home folder, for a template with fileExtensions; with files, a path among them (default the only one the template opens)"},
+			{Name: createFiles, Doc: "The app's files, when they are not in the home yet: a JSON object of each path in the app's new folder deploys/<short name> to its text. Written there once the person approves"},
+			{Name: createFilesBase64, Doc: "As files, for binary files: each path to its content in base64"},
 			{Name: createSize, Doc: "One of the names from GET /api/sizes; default the default size"},
 			{Name: createCommand, Doc: "The command line, for a template whose userCommand is Optional or Required"},
 		},
@@ -84,15 +88,16 @@ func (a createAction) Plan(ctx context.Context, p actions.Proposal) (actions.Pla
 	}
 	s, u := a.s, authn.User(ctx)
 	b := a.request(p, p.Target, authn.Actor(ctx).Agent)
-	app, _, err := s.planCreate(ctx, u, b)
+	fs, folder, err := a.files(ctx, p, &b)
 	if err != nil {
 		return actions.Planned{}, err
 	}
-	if err := s.nameFree(ctx, u, b.displayName); err != nil {
+	app, err := a.check(ctx, b)
+	if err != nil {
 		return actions.Planned{}, err
 	}
-	if err := s.db.Apps().Room(ctx, u.ID); err != nil {
-		return actions.Planned{}, problem.Internal("count apps", err)
+	if fs != nil && s.folderTaken(ctx, app.Namespace, u.ID, folder) {
+		return actions.Planned{}, problem.FieldError(createFiles, reasons.MsgCreateAppFolderTaken, folder)
 	}
 	t, err := s.db.Templates().Get(ctx, app.Template)
 	if err != nil {
@@ -120,6 +125,10 @@ func (a createAction) Plan(ctx context.Context, p actions.Proposal) (actions.Pla
 		createTemplate: app.Template, createName: b.displayName, createDigest: digest,
 	}}
 	changes := []actions.Change{{Field: "app", To: b.displayName}, {Field: "template", To: tpl}}
+	if fs != nil {
+		fs.pin(pinned.Params, folder)
+		changes = append(changes, actions.Change{Field: createFolder, To: folder}, actions.Change{Field: createFiles, To: fs.words()})
+	}
 	for _, v := range []struct{ param, field, value string }{
 		{createFile, "file", app.File}, {createCommand, "command", app.Command}, {createSize, "size", app.Size},
 		{createAgent, "", b.madeBy}, {createAgentID, "", agentID}, {"", "credentials", credentialWords(app, &t)},
@@ -136,6 +145,58 @@ func (a createAction) Plan(ctx context.Context, p actions.Proposal) (actions.Pla
 	}
 	return actions.Planned{Proposal: pinned, TargetName: b.displayName, Changes: changes,
 		Summary: reasons.Msg(reasons.MsgActionCreateApp, b.displayName, tpl)}, nil
+}
+
+// check is every check a create of b makes (planCreate), that its name is
+// free and that one more app is within the limits, as the person in ctx,
+// creating nothing; it returns the app b would make.
+func (a createAction) check(ctx context.Context, b appRequest) (*model.App, error) {
+	s, u := a.s, authn.User(ctx)
+	app, _, err := s.planCreate(ctx, u, b)
+	if err != nil {
+		return nil, err
+	}
+	if err := s.nameFree(ctx, u, b.displayName); err != nil {
+		return nil, err
+	}
+	if err := s.db.Apps().Room(ctx, u.ID); err != nil {
+		return nil, problem.Internal("count apps", err)
+	}
+	return app, nil
+}
+
+// files reads the files a proposal p carries, with the folder they go to,
+// within the limits of a folder upload, and points b's file at the one the
+// app opens there; nil when p carries none.
+func (a createAction) files(ctx context.Context, p actions.Proposal, b *appRequest) (*appFiles, string, error) {
+	if p.Params[createFiles] == "" && p.Params[createFilesBase64] == "" {
+		return nil, "", nil
+	}
+	if a.s.homes == nil || a.s.cfg.Folders == nil {
+		return nil, "", problem.Unavailable()
+	}
+	name, err := naming.WorkspaceName(p.Target)
+	if err != nil {
+		return nil, "", problem.FieldError("displayName", reasons.MsgNameNeedsLetter)
+	}
+	folder := filesFolder(name)
+	fs, err := parseFiles(p.Params, folder)
+	if err != nil {
+		return nil, "", err
+	}
+	if err := fs.within(a.s.cfg.Folders.Upload); err != nil {
+		return nil, "", err
+	}
+	var exts []string
+	if t, err := a.s.db.Templates().Get(ctx, b.template); err == nil {
+		exts = t.Spec.FileExtensions
+	}
+	entry, err := fs.entry(b.file, exts)
+	if err != nil {
+		return nil, "", err
+	}
+	b.file = path.Join(folder, entry)
+	return fs, folder, nil
 }
 
 // credentialWords says what app, on t, gets that acts as its owner (an API
@@ -198,8 +259,48 @@ func (a createAction) Apply(ctx context.Context, p actions.Proposal) error {
 			return problem.Internal("read the proposing agent", err)
 		}
 	}
-	_, err := s.createFor(ctx, u, a.request(p, p.Params[createName], p.Params[createAgent]))
-	return err
+	b := a.request(p, p.Params[createName], p.Params[createAgent])
+	folder := p.Params[createFolder]
+	fs, err := parseFiles(p.Params, folder)
+	switch {
+	case err != nil, fs != nil && (folder != filesFolder(p.Target) || fs.digest(folder) != p.Params[createFilesDigest]):
+		return problem.New(http.StatusConflict, reasons.Msg(reasons.MsgCreateAppFilesChanged))
+	case fs == nil:
+		_, err := s.createFor(ctx, u, b)
+		return err
+	}
+	return a.applyWithFiles(ctx, b, fs, folder)
+}
+
+// applyWithFiles writes fs to the new folder of the person's home and
+// creates the app b on them: the create's checks first, so nothing is
+// written for an app that cannot be made, then the files through the path
+// of a folder upload (its limits, all or nothing, never over a folder that
+// is there, audited as file.upload), then the create. A create that fails
+// then says where the files are.
+func (a createAction) applyWithFiles(ctx context.Context, b appRequest, fs *appFiles, folder string) error {
+	s, u := a.s, authn.User(ctx)
+	if s.homes == nil || s.cfg.Folders == nil {
+		return problem.Unavailable()
+	}
+	app, err := a.check(ctx, b)
+	if err != nil {
+		return err
+	}
+	if s.folderTaken(ctx, app.Namespace, u.ID, folder) {
+		return problem.New(http.StatusConflict, reasons.Msg(reasons.MsgCreateAppFolderTaken, folder))
+	}
+	archive, err := fs.archive()
+	if err != nil {
+		return problem.Internal("pack the app's files", err)
+	}
+	if _, err := s.cfg.Folders.WriteFolder(ctx, s.homes, app.Namespace, folder, archive, false); err != nil {
+		return err
+	}
+	if _, err := s.createFor(ctx, u, b); err != nil {
+		return filesKept(folder, err)
+	}
+	return nil
 }
 
 // PlanAudit names the app a plan creates in the audit log, by its short name.

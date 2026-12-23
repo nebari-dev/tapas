@@ -156,6 +156,24 @@ With `propose_plan`, send `action` `create-app`, the same `target` and
 unless you proposed with `propose_plan` in the chat, where they approve it
 on a card.
 
+The plan can carry the app's files, for a client that cannot write to the
+home: `files` is a JSON object, sent as a string, of each path in the app's
+folder to its text, and `filesBase64` the same for binary files, in base64.
+Nothing is written until the person approves; they see every file first.
+Then the files go to a new folder, `deploys/<short name>` (a name whose
+folder exists is refused, 422), and the app opens `file` there: a path among
+the files, by default the only one the template opens. Paths are relative,
+with no `..`, `.` or empty parts. The files may hold no more than a folder
+upload (the server's `uploadBytes` and `uploadFiles`), and the whole request
+at most 1 MiB. A static site from one page:
+
+```sh
+javo-api POST /api/plans '{"source":"mcp:agent","proposal":{"action":"create-app","target":"Hello page","params":{"template":"static-site","files":"{\"index.html\":\"<!doctype html><title>Hello</title><h1>Hello</h1>\"}"}}}'
+```
+
+When you can write the files yourself, write them in your folder as in step
+1 and name `file` instead.
+
 ## Python: always through pixi
 
 Every Python project you start gets its own pixi workspace in its folder,

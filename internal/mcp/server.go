@@ -400,7 +400,12 @@ func proposePlanTool(cfg Config) tool {
 	t := &sdk.Tool{
 		Name: ProposePlanTool,
 		Description: "Propose a change to the person's apps or jobs, as POST /api/plans takes it: action, target and params. " +
-			"Proposes the change only: it waits for you to approve it in the browser at the approveUrl returned.",
+			"Proposes the change only: it waits for you to approve it in the browser at the approveUrl returned. " +
+			"create-app makes a new app: target is its name, params template (a name from GET /api/templates) and, as POST /api/workspaces takes them, " +
+			"file, size and command. For an app whose files are not in the person's home yet, such as a page you wrote, send the files in the plan: " +
+			"params files is a JSON object, as a string, of each path in the app's folder to its text (filesBase64 the same for binary files, in base64), " +
+			"and file names the one the app opens (default the only one the template opens). " +
+			"Nothing is written before the person approves; then the files go to a new folder deploys/<short name> of their home.",
 		InputSchema: map[string]any{
 			"type": "object",
 			"properties": map[string]any{

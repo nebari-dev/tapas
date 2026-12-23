@@ -1146,6 +1146,26 @@ const pendingPlans = [
   }),
   // Pi asks to create a job with the connector calls it may make. ?jobplans=off: the install has such plans off, so approving it is refused.
   { ...jobConnectorsPlan, createdAt: minutesAgo(1) },
+  // Claude on the web, which cannot write to the home, proposes a static site together with its files.
+  plan({
+    id: 'a6', source: 'mcp:claude-ai', requestedBy: { token: 'claude' }, createdAt: minutesAgo(1),
+    planned: { action: 'create-app', target: 'launch-page', targetName: 'Launch page', destructive: false,
+      params: {
+        template: 'static-site', name: 'Launch page', file: 'deploys/launch-page/index.html', folder: 'deploys/launch-page', filesDigest: 'ab'.repeat(32),
+        files: JSON.stringify({
+          'index.html': '<!doctype html>\n<html lang="en">\n<head>\n  <meta charset="utf-8">\n  <title>Launch</title>\n  <link rel="stylesheet" href="style.css">\n</head>\n<body>\n  <img src="logo.png" alt="">\n  <h1>We launch on Monday</h1>\n  <p>Everything you need to know, on one page.</p>\n</body>\n</html>\n',
+          'style.css': 'body { font-family: system-ui; margin: 4rem auto; max-width: 40rem; }\nh1 { font-size: 2.5rem; }\n',
+        }),
+        filesBase64: JSON.stringify({ 'logo.png': 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==' }),
+      },
+      summary: 'Create the app Launch page from Static site', changes: [
+        { field: 'app', from: '', to: 'Launch page' },
+        { field: 'template', from: '', to: 'Static site' },
+        { field: 'folder', from: '', to: 'deploys/launch-page' },
+        { field: 'files', from: '', to: 'index.html (277 bytes), logo.png (70 bytes), style.css (84 bytes)' },
+        { field: 'file', from: '', to: 'deploys/launch-page/index.html' },
+      ] },
+  }),
 ]
 // Jobs with approved connector calls: one whose approval holds, and one changed since, whose calls are refused. Removing the access drops it.
 const grantJobs: Record<string, Record<string, unknown>> = {

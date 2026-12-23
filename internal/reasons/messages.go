@@ -261,6 +261,15 @@ const (
 	// A create-app plan approved after what it pinned changed.
 	MsgCreateAppTemplateChanged MessageCode = "CreateAppTemplateChanged" // arg: the template
 	MsgCreateAppAgentChanged    MessageCode = "CreateAppAgentChanged"    // arg: the agent's short name
+	// The files a create-app plan carries (params files and filesBase64).
+	MsgCreateAppFilesInvalid  MessageCode = "CreateAppFilesInvalid"
+	MsgCreateAppFilePath      MessageCode = "CreateAppFilePath"      // arg: the path as given
+	MsgCreateAppFileNotBase64 MessageCode = "CreateAppFileNotBase64" // arg: the path
+	MsgCreateAppFolderTaken   MessageCode = "CreateAppFolderTaken"   // arg: the folder of the home
+	MsgCreateAppEntryNeeded   MessageCode = "CreateAppEntryNeeded"
+	MsgCreateAppEntryUnknown  MessageCode = "CreateAppEntryUnknown" // arg: the file as given
+	MsgCreateAppFilesChanged  MessageCode = "CreateAppFilesChanged"
+	MsgCreateAppFilesKept     MessageCode = "CreateAppFilesKept" // args: the folder, why the app was not created
 
 	// Business approval requests from apps (internal/approvals).
 	MsgApprovalNotFound      MessageCode = "ApprovalNotFound"
@@ -954,6 +963,14 @@ var messages = map[MessageCode]string{
 	MsgCreateAppModelKey:        "A model key, whose use counts as yours",
 	MsgCreateAppTemplateChanged: "The template %q changed since this app was proposed. Ask for the app to be proposed again.",
 	MsgCreateAppAgentChanged:    "The coding agent %s that proposed this app is gone or was replaced since. Ask for the app to be proposed again.",
+	MsgCreateAppFilesInvalid:    "Give files as a JSON object of at least one path to its text, and filesBase64 as one of paths to base64 content.",
+	MsgCreateAppFilePath:        "%q is not a file path inside the app's folder: give a relative path of plain names, with no .., no . and no empty parts, that is not also a folder of another file.",
+	MsgCreateAppFileNotBase64:   "The content of %q in filesBase64 is not base64.",
+	MsgCreateAppFolderTaken:     "Your home already has %s, where this app's files would go. Pick another name for the app.",
+	MsgCreateAppEntryNeeded:     "Say in file which of the files the app opens.",
+	MsgCreateAppEntryUnknown:    "%q is not one of the app's files.",
+	MsgCreateAppFilesChanged:    "The app's files are not the ones shown when it was proposed. Ask for the app to be proposed again.",
+	MsgCreateAppFilesKept:       "The app's files were written to %s in your home, but the app was not created: %s",
 
 	MsgApprovalNotFound:      "No approval request with that id.",
 	MsgApprovalDone:          "This request was already %s.",
