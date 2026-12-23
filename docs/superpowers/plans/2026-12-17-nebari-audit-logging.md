@@ -1062,6 +1062,16 @@ The browser check found what the tests did not: words broken mid-word, a table w
 
 **Checkpoint (controller, after the last task; implementers ignore):** run validation, paste evidence, open PR(s), STOP for go-ahead.
 
+**Evidence:** run on 2026-12-22. The PR is merged and the infrastructure applied.
+| Step | Result |
+|---|---|
+| plan | pass: 10 to add, 0 to change, 0 to destroy, all for the audit bucket and its identity. Applied from a saved plan; a fresh plan then showed no changes |
+| setup | the setup job ran once on the deployment and passed: it created only the group, the client, the scope and its two mappers, and the group has 0 members |
+| token | not run on the deployment. On a throwaway Keycloak 26.8.1: `aud` is `audit`, and `groups` holds `/auditors` for a member only; without the scope the exchange is refused; the audiences of the other services' tokens are unchanged |
+| unchanged | in part: Tapas restarted and is healthy, and its site answers. Signing in and using an agent have not been checked by a person |
+
+**Checkpoint review:** `fable-reviewer`, 2026-12-22: nothing blocks. One minor finding, fixed: a group that already existed would have been taken over with its members unseen, so the job's readback now prints how many members it has. Its undeclared deviations are rows below. The task review's four findings were in the docs and are fixed.
+
 ## Slice 20: Deployment: dark deploy, turn on, walk the journeys
 **Goal:** Auditors on a real deployment read Tapas's events from the audit store, and an outage loses none.
 **Repos / branches:** deployment repo: `audit/20-turn-on` (base: main)
@@ -1379,3 +1389,7 @@ After it merges, Slice 11 rebases: the audit Loki moves to `grafana-community/lo
 | 14, 15 | 21, 22 | The rules and the dashboard match `job="nebari-audit-collector"` and `job="nebari-audit-keycloak-reader"` | They match the name with or without a namespace before it (`job=~"(.+/)?..."`) | NIC's collector sets `service.namespace` (`k8sattributes`), so Mimir stores `<namespace>/<service.name>`: seven rules did not work. Found with real pod discovery on a kind cluster, 2026-12-22 | yes, 2026-12-22 |
 | 18 | 27 | `GET /api/audit/access` is asked once per visit to Admin | Asked when the app loads, for people who are not admins, while the page is on; kept for 5 minutes, except `route_unavailable`, which is asked again every minute | An auditor who is no admin finds the page only if the sidebar shows it | merged by jbouder, 2026-12-22 |
 | 18 | 27 | Nothing on a new filter bar or on filters in the address | One filter bar, with recent time ranges and the rarer filters under Add filter; the filters are in the page's address, so a person's name or email can be in browser history and proxy logs | A filtered list can be shared or kept | yes, 2026-12-22 |
+| 19 | 28 | Nothing uses the prerequisites; Tapas works as before | Merging restarted Tapas once, with a short outage | Its config gained the `audit` service, and its one gateway pod reads the config when it starts | yes, 2026-12-22 |
+| 19 | 28 | Lists the Keycloak objects to create | The setup job also fails when a mapper of `audit-audience` or its full group paths are missing | Without them the route would refuse every auditor, with nothing to show why | yes, 2026-12-22 |
+| 19 | 28 | Updates the deployment repo's patterns document | The repo had none; a short one was added | The pattern needed a place | yes, 2026-12-22 |
+| 19 | 28 | Files: infrastructure, Keycloak setup, Tapas's values, contracts | Also the runbook, with one older command that cut off the setup job's log | The new readback lines would have pushed the older checks out of view | yes, 2026-12-22 |
