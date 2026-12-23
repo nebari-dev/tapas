@@ -1,7 +1,8 @@
+import { Menu as MenuPrimitive } from '@base-ui/react/menu'
 import { Ellipsis, LogOut, Monitor, Moon, Settings, Sun, SunMoon } from 'lucide-react'
-import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router'
 import { Avatar } from '../components/Avatar'
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '../components/ui/dropdown-menu'
 import { setTheme, useTheme, type Theme } from '../lib/theme'
 
 /** The appearance choices, in the order the menu shows them. */
@@ -23,105 +24,55 @@ interface UserMenuProps {
 /**
  * The person at the foot of the sidebar (initial, name, detail and a "more"
  * mark) and their account menu, which opens upward: Settings, Appearance
- * (System, Light or Dark) and Sign out.
+ * (System, Light or Dark) and Sign out. It is the app's one menu, so it looks
+ * and moves as the chat's menus do.
  */
 export function UserMenu({ name, detail, onSignOut, onSettings }: UserMenuProps) {
-  const [open, setOpen] = useState(false)
-  const root = useRef<HTMLDivElement>(null)
-  const trigger = useRef<HTMLButtonElement>(null)
-  const first = useRef<HTMLAnchorElement>(null)
   const theme = useTheme()
-
-  useEffect(() => {
-    if (!open) return
-    first.current?.focus()
-    const onPointer = (e: PointerEvent) => {
-      if (!root.current?.contains(e.target as Node)) setOpen(false)
-    }
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape') return
-      setOpen(false)
-      trigger.current?.focus()
-    }
-    document.addEventListener('pointerdown', onPointer)
-    document.addEventListener('keydown', onKey)
-    return () => {
-      document.removeEventListener('pointerdown', onPointer)
-      document.removeEventListener('keydown', onKey)
-    }
-  }, [open])
-
   return (
-    <div className="user-menu" ref={root}>
-      <button
-        ref={trigger}
-        type="button"
-        className="side-account"
-        aria-label={`Account: ${name}`}
-        title={name}
-        aria-haspopup="menu"
-        aria-expanded={open}
-        onClick={() => setOpen(!open)}
-      >
-        <span className="side-avatar" aria-hidden="true">
-          <Avatar name={name} />
-        </span>
-        <span className="side-who" aria-hidden="true">
-          <span className="side-name">{name}</span>
-          {detail && <span className="side-detail">{detail}</span>}
-        </span>
-        <Ellipsis className="side-more" size={16} aria-hidden="true" />
-      </button>
-      {open && (
-        <div className="menu" role="menu" aria-label="Account">
+    <div className="user-menu">
+      <DropdownMenu>
+        <DropdownMenuTrigger render={<button type="button" className="side-account" aria-label={`Account: ${name}`} title={name} />}>
+          <span className="side-avatar" aria-hidden="true">
+            <Avatar name={name} />
+          </span>
+          <span className="side-who" aria-hidden="true">
+            <span className="side-name">{name}</span>
+            {detail && <span className="side-detail">{detail}</span>}
+          </span>
+          <Ellipsis className="side-more" size={16} aria-hidden="true" />
+        </DropdownMenuTrigger>
+        <DropdownMenuContent side="top" align="start" sideOffset={6} className="account-menu" aria-label="Account">
           <div className="menu-head" role="presentation">
             <span className="menu-avatar" aria-hidden="true">
               <Avatar name={name} />
             </span>
             <span className="menu-name">{name}</span>
           </div>
-          <Link
-            ref={first}
-            to="/settings"
-            role="menuitem"
-            className="menu-item"
-            onClick={() => {
-              setOpen(false)
-              onSettings?.()
-            }}
-          >
-            <Settings size={16} aria-hidden="true" />
+          <DropdownMenuItem render={<Link to="/settings" />} onClick={() => onSettings?.()}>
+            <Settings aria-hidden="true" />
             Settings
-          </Link>
+          </DropdownMenuItem>
           {/* Appearance: three choices in one row; the menu stays open, so the change is seen in place. */}
           <div className="menu-theme" role="group" aria-label="Appearance">
             <SunMoon size={16} aria-hidden="true" />
             <span className="menu-theme-label" aria-hidden="true">
               Appearance
             </span>
-            <span className="menu-theme-seg">
+            <MenuPrimitive.RadioGroup className="menu-theme-seg" value={theme} onValueChange={(v: Theme) => setTheme(v)}>
               {THEMES.map(({ value, label, icon: Icon }) => (
-                <button
-                  key={value}
-                  type="button"
-                  role="menuitemradio"
-                  aria-checked={theme === value}
-                  aria-label={label}
-                  title={label}
-                  className="menu-theme-option"
-                  onClick={() => setTheme(value)}
-                >
+                <MenuPrimitive.RadioItem key={value} value={value} aria-label={label} title={label} className="menu-theme-option">
                   <Icon size={14} aria-hidden="true" />
-                </button>
+                </MenuPrimitive.RadioItem>
               ))}
-            </span>
+            </MenuPrimitive.RadioGroup>
           </div>
-          <button type="button" role="menuitem" className="menu-item" onClick={onSignOut}>
-            <LogOut size={16} aria-hidden="true" />
+          <DropdownMenuItem onClick={onSignOut}>
+            <LogOut aria-hidden="true" />
             Sign out
-          </button>
-        </div>
-      )}
+          </DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
     </div>
   )
 }

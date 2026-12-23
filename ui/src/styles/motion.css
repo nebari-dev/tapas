@@ -143,10 +143,6 @@
   .overlay > * {
     animation: motion-pop var(--duration-slow) var(--ease-emphasized);
   }
-  .menu {
-    transform-origin: top right;
-    animation: motion-drop var(--duration-base) var(--ease-emphasized);
-  }
   .tooltip {
     animation: motion-fade var(--duration-fast) var(--ease-standard);
   }

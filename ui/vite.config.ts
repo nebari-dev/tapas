@@ -24,8 +24,8 @@ export default defineConfig(({ mode }) => {
     test: {
       environment: 'jsdom',
       setupFiles: ['./src/test/setup.ts'],
-      // Off, except theme.css and tailwind.css, which theme.test.ts and tailwind.test.ts read (?raw).
-      css: { include: [/theme\.css/, /tailwind\.css/] },
+      // Off, except the sheets in src/styles, which theme.test.ts and tailwind.test.ts read (?raw).
+      css: { include: [/src\/styles\/[^/]+\.css/] },
     },
   }
 })

@@ -3,6 +3,7 @@ import { Command, useCommandState } from 'cmdk'
 import { ArrowLeft, Search, type LucideIcon } from 'lucide-react'
 import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
+import { IconButton } from '../../components/IconButton'
 import { Kbd } from '../../components/Kbd'
 import { useDialogMotion } from '../../components/useDialogMotion'
 import { match, matchItem } from './match'
@@ -266,9 +267,7 @@ export function Palette(props: {
             <Command label="Search" shouldFilter={!!page} filter={actionFilter} value={value} onValueChange={setValue} vimBindings={false} loop>
               <div className="pal-search">
                 {page ? (
-                  <button type="button" className="pal-back" aria-label="Back to results" onClick={back}>
-                    <ArrowLeft size={16} aria-hidden="true" />
-                  </button>
+                  <IconButton icon={ArrowLeft} label="Back to results" onClick={back} />
                 ) : (
                   <Search size={16} aria-hidden="true" className="pal-search-icon" />
                 )}

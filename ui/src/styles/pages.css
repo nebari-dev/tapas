@@ -24,7 +24,7 @@ ul.plain{list-style:none;margin:6px 0 0;padding:0}
 .atable{width:100%;border-collapse:collapse;font-size:var(--fs-sm)}
 .atable th,.atable td{padding:10px 14px;text-align:left;vertical-align:middle;border-bottom:1px solid var(--border)}
 .atable tbody tr:last-child>*{border-bottom:none}
-.atable thead th{font-size:var(--fs-2xs);font-family:var(--font-meta);font-weight:400;text-transform:uppercase;letter-spacing:.06em;color:var(--text-3);white-space:nowrap}
+.atable thead th{font:var(--type-overline);text-transform:uppercase;letter-spacing:var(--tracking-overline);color:var(--text-3);white-space:nowrap}
 .atable tbody th{font-weight:400}
 .atable-app{display:flex;align-items:center;gap:10px;min-width:180px}
 .atable-name{display:flex;flex-direction:column;min-width:0}
@@ -72,7 +72,7 @@ ul.plain{list-style:none;margin:6px 0 0;padding:0}
 .grid:has(> .acard){grid-template-columns:repeat(auto-fill,minmax(min(100%,300px),1fr));grid-auto-rows:1fr}
 .two{display:grid;grid-template-columns:minmax(0,1fr) 360px;gap:20px;align-items:start}
 .card-h{margin-bottom:14px}
-.label{display:flex;align-items:center;gap:7px;margin:0 0 12px;font-size:var(--fs-2xs);font-family:var(--font-meta);font-weight:400;text-transform:uppercase;letter-spacing:.06em;color:var(--text-3)}
+.label{display:flex;align-items:center;gap:7px;margin:0 0 12px;font:var(--type-overline);text-transform:uppercase;letter-spacing:var(--tracking-overline);color:var(--text-3)}
 .btn.wide{width:100%;justify-content:center}
 .btn.wide+.btn.wide{margin-top:8px}
 /* A button straight under a line of text keeps 12px from it. */
@@ -211,7 +211,7 @@ a.btn{text-decoration:none}
 .dhead{display:flex;align-items:center;gap:16px;flex-wrap:wrap}
 /* The prompt an agent app was built on, quoted under the page head. */
 .prompt-block{margin:20px 0 0;max-width:72ch}
-.prompt-head{display:flex;align-items:center;gap:4px;color:var(--text-3);font-size:var(--fs-2xs);font-family:var(--font-meta);font-weight:400;text-transform:uppercase;letter-spacing:.06em}
+.prompt-head{display:flex;align-items:center;gap:4px;color:var(--text-3);font:var(--type-overline);text-transform:uppercase;letter-spacing:var(--tracking-overline)}
 .prompt-text{margin:4px 0 0;padding:2px 0 2px 12px;border-left:3px solid var(--border-strong);color:var(--text-2);white-space:pre-wrap;overflow-wrap:anywhere}
 .prompt-text.clamped{display:-webkit-box;-webkit-line-clamp:4;line-clamp:4;-webkit-box-orient:vertical;overflow:hidden}
 .prompt-block .more-toggle{margin-top:2px}
@@ -221,8 +221,8 @@ a.btn{text-decoration:none}
 /* A job's title takes the width it needs before the actions do: when both do not fit on one line, the actions wrap below it rather than squeeze the title to a word a line. */
 .job-head>.grow{flex:1 1 24rem}
 .confirm-overlay{align-items:center;padding:16px;z-index:70}
-.confirm{border:1px solid var(--border-strong);border-radius:var(--radius-xl);padding:20px;background:var(--surface);width:min(420px,100%);display:flex;flex-direction:column;gap:10px;box-shadow:var(--shadow-lg);text-align:left;white-space:normal}
-.confirm b{font-size:var(--fs-md)}
+.confirm{border:1px solid var(--border-subtle);border-radius:var(--radius-xl);padding:20px;background:var(--surface);width:min(420px,100%);display:flex;flex-direction:column;gap:10px;box-shadow:var(--shadow-lg);text-align:left;white-space:normal}
+.confirm b{font:var(--type-heading-l)}
 .confirm .row{margin-top:6px}
 .confirm .row{justify-content:flex-end;gap:8px}
 /* Each row on its own: the label floats left and the value fills the rest of the row,
@@ -316,10 +316,10 @@ a.btn{text-decoration:none}
 .field{display:flex;flex-direction:column;gap:6px;margin-bottom:16px}
 .field.fit{align-items:flex-start}
 .field.tight{margin-bottom:0}
-.field label,.field-label{font-weight:600;font-size:var(--fs-sm)}
-.input{padding:10px 12px;border-radius:var(--radius-lg);border:1px solid var(--border-strong);background:var(--surface);color:var(--text);font-family:inherit;font-size:var(--fs-md);width:100%}
-.input:focus{outline:2px solid color-mix(in srgb,var(--accent) 30%,transparent);border-color:var(--accent)}
-.input:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.field label,.field-label{font:var(--type-label-s);color:var(--text)}
+.input{padding:9px 11px;border-radius:var(--radius-md);border:1px solid transparent;background:var(--muted);color:var(--text);font:var(--type-body-s);width:100%}
+.input::placeholder{color:var(--text-3);opacity:1}
+.input:focus,.input:focus-visible{outline:none;border-color:var(--border-focus);box-shadow:0 0 0 1px var(--border-focus)}
 .input.err{border-color:var(--err)}
 /* A field that cannot be used now reads as set back from the form. */
 .input:disabled{background:var(--surface-2);cursor:not-allowed;resize:none}
@@ -345,7 +345,7 @@ a.btn{text-decoration:none}
 .pickbtn:hover{border-color:var(--accent);background:var(--accent-soft)}
 
 /* Overlay for the file picker */
-.overlay{position:fixed;inset:0;background:rgba(0,0,0,.32);backdrop-filter:blur(4px);z-index:50;display:flex;align-items:flex-start;justify-content:center;padding:12vh 16px 16px}
+.overlay{position:fixed;inset:0;background:var(--scrim);z-index:50;display:flex;align-items:flex-start;justify-content:center;padding:12vh 16px 16px}
 
 /* Sign in */
 .login{min-height:100vh;display:grid;grid-template-columns:minmax(0,1fr);place-items:center;padding:24px 16px;position:relative}
@@ -358,7 +358,7 @@ a.btn{text-decoration:none}
 /* An install's logo carries its name: as tall as the mark, as wide as the card allows. */
 .login-card .brand-logo{height:56px;max-width:100%}
 .login-card .brand-name{font-size:var(--fs-section)}
-.login-card h1{font-size:var(--fs-xl);margin:0;text-align:center}
+.login-card h1{margin:0;text-align:center}
 .login-form{display:flex;flex-direction:column}
 .login-form .btn{margin-top:4px}
 
@@ -370,16 +370,17 @@ a.btn{text-decoration:none}
   .dhead .actions-col{margin-left:0;align-items:flex-start;flex-basis:100%}
   .dhead .actions{justify-content:flex-start}
   /* Settings sections wrap onto a second line instead of scrolling out of sight. */
-  .subnav{flex-wrap:wrap;overflow-x:visible;box-shadow:none;border-bottom:1px solid var(--border)}
+  .subnav{flex-wrap:wrap;overflow-x:visible;box-shadow:none;border-bottom:1px solid var(--border-subtle)}
 }
 .login-or{text-align:center;margin:2px 0}
 
 /* Sharing, tabs, picker */
 .idp-banner{padding:16px 32px 0}
-.tablist{display:flex;gap:4px;border-bottom:1px solid var(--border);margin-bottom:20px}
-.tablist button{border:none;background:transparent;padding:10px 14px;color:var(--text-2);font-weight:500;border-bottom:2px solid transparent;margin-bottom:-1px;cursor:pointer}
-.tablist button.on{color:var(--text);border-bottom-color:var(--text)}
-.tablist button:hover{color:var(--text)}
+.tablist{display:flex;gap:var(--space-8);border-bottom:1px solid var(--border-subtle);margin-bottom:20px}
+.tablist :is(button,a){border:none;background:transparent;padding:var(--space-10) var(--space-12);color:var(--text-2);font:var(--type-label-l);border-bottom:2px solid transparent;margin-bottom:-1px;cursor:pointer;text-decoration:none}
+.tablist :is(button.on,a.active){color:var(--accent-text);border-bottom-color:var(--border-brand)}
+.tablist :is(button,a):hover{color:var(--text)}
+.tablist :is(button.on,a.active):hover{color:var(--accent-text)}
 .combo{position:relative;margin:12px 0}
 .picker-menu{position:absolute;left:0;right:0;z-index:10;margin:4px 0 0;padding:4px;list-style:none;background:var(--surface);border:1px solid var(--border-strong);border-radius:var(--radius-lg);box-shadow:var(--shadow)}
 .picker-menu[hidden]{display:none}
@@ -430,17 +431,17 @@ a.btn{text-decoration:none}
 .dst-note .textlink{white-space:nowrap}
 .preview{display:flex;flex-direction:column;gap:16px}
 .preview-runs{display:flex;flex-direction:column;gap:6px}
-.preview .k{font-size:var(--fs-2xs);font-family:var(--font-meta);font-weight:400;text-transform:uppercase;letter-spacing:.06em;color:var(--text-3)}
+.preview .k{font:var(--type-overline);text-transform:uppercase;letter-spacing:var(--tracking-overline);color:var(--text-3)}
 .preview-list{margin:0;padding:0;list-style:none;font-size:var(--fs-sm);display:flex;flex-direction:column;gap:4px}
 /* SearchSelect: a text field with a toggle inside the right padding. */
 .select{position:relative;display:block}
 .select>input.input{padding-right:40px}
 /* Select (components/Select.tsx): a trigger drawn like the text inputs, and its list. */
-.select-trigger{display:flex;align-items:center;gap:8px;text-align:left;cursor:pointer;line-height:normal}
+.input.select-trigger{display:flex;align-items:center;gap:var(--space-8);padding:5px 11px;font:var(--type-body-m);text-align:left;cursor:pointer}
 .select-trigger:disabled{cursor:not-allowed;opacity:.6}
 .select-trigger[data-placeholder]{color:var(--text-3)}
 .select-value{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.select-chev{display:grid;flex:none;color:var(--text-2);transition:transform var(--duration-fast) var(--ease-standard)}
+.select-chev{display:grid;flex:none;color:var(--icon);transition:transform var(--duration-fast) var(--ease-standard)}
 .select-trigger[data-popup-open] .select-chev{transform:rotate(180deg)}
 .select-pos{z-index:60;outline:none}
 .select-pop{min-width:var(--anchor-width);max-width:min(480px,calc(100vw - 16px));max-height:min(320px,var(--available-height));overflow-y:auto;overscroll-behavior:contain;outline:none;background:var(--surface);color:var(--text);border:1px solid var(--border-strong);border-radius:var(--radius-lg);box-shadow:var(--shadow-lg);font-size:var(--fs-sm)}
@@ -451,7 +452,7 @@ a.btn{text-decoration:none}
 .base-ui-disable-scrollbar{scrollbar-width:none}.base-ui-disable-scrollbar::-webkit-scrollbar{display:none}
 .select-list{padding:4px}
 .select-item{position:relative;display:flex;align-items:center;gap:8px;min-height:36px;padding:7px 34px 7px 10px;border-radius:var(--radius-sm);cursor:pointer;outline:none;user-select:none}
-.select-item[data-highlighted]{background:var(--surface-2)}
+.select-item[data-highlighted]{background:var(--hover)}
 .select-item[data-selected]{font-weight:500}
 .select-item[data-disabled]{opacity:.45;cursor:not-allowed}
 .select-check{position:absolute;right:10px;display:grid;color:var(--accent-text)}
@@ -473,7 +474,7 @@ a.btn{text-decoration:none}
 .tok-scope{font-size:var(--fs-2xs);font-weight:600;line-height:1;padding:5px 9px;border-radius:var(--radius-full);background:var(--surface-2);border:1px solid var(--border);color:var(--text-2);white-space:nowrap}
 .tok-prefix{color:var(--text-2);overflow-wrap:anywhere}
 .tok-facts{display:grid;grid-template-columns:repeat(3,minmax(92px,auto));gap:2px 24px;margin:0}
-.tok-facts dt{font-size:var(--fs-2xs);font-family:var(--font-meta);font-weight:400;text-transform:uppercase;letter-spacing:.06em;color:var(--text-3);white-space:nowrap}
+.tok-facts dt{font:var(--type-overline);text-transform:uppercase;letter-spacing:var(--tracking-overline);color:var(--text-3);white-space:nowrap}
 .tok-facts dd{margin:0;font-size:var(--fs-sm);white-space:nowrap}
 .tok-form{max-width:640px}
 /* Settings: AI spending limits. */
@@ -575,17 +576,15 @@ a.fr-node:focus-visible{outline:2px solid var(--border-brand);outline-offset:2px
 }
 /* On a narrow screen the sections scroll sideways; the line under them is a
    shadow so the scrolling box does not clip the active underline. */
-.subnav{overflow-x:auto;scrollbar-width:none;border-bottom:none;box-shadow:inset 0 -1px var(--border);gap:2px}
+.subnav{overflow-x:auto;scrollbar-width:none;border-bottom:none;box-shadow:inset 0 -1px var(--border-subtle)}
 .subnav::-webkit-scrollbar{display:none}
-.subnav a{flex:none;white-space:nowrap;padding:10px;color:var(--text-2);font-weight:500;border-bottom:2px solid transparent;text-decoration:none}
-.subnav a.active{color:var(--text);border-bottom-color:var(--text)}
-.subnav a:hover{color:var(--text)}
+.subnav a{flex:none;white-space:nowrap;margin-bottom:0}
 .atable-title{color:var(--text);font-weight:600;font-size:var(--fs-md)}
 .usage-controls{flex-wrap:wrap;gap:8px}
 .stat-row{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:8px}
 .stat{display:flex;flex-direction:column;gap:4px}
-.stat-label{font-size:var(--fs-2xs);font-family:var(--font-meta);font-weight:400;text-transform:uppercase;letter-spacing:.06em;color:var(--text-3)}
-.stat-value{font-size:var(--fs-xl);font-weight:600}
+.stat-label{font:var(--type-overline);text-transform:uppercase;letter-spacing:var(--tracking-overline);color:var(--text-3)}
+.stat-value{font-size:var(--fs-section);line-height:32px;font-weight:600}
 .backup-list,.held-list,.outcome-list{list-style:none;margin:0;padding:0}
 .backup-row,.held-row{display:flex;align-items:center;gap:8px 16px;flex-wrap:wrap;padding:14px 18px;border-bottom:1px solid var(--border)}
 .backup-row:last-child,.held-row:last-child{border-bottom:none}
@@ -626,7 +625,6 @@ h2.part-title>.part-icon{width:20px;height:20px}
 /* A tab or a settings section: the icon before the name, as in the sidebar. */
 .tablist button,.subnav a{display:inline-flex;align-items:center;gap:8px}
 .tablist .part-icon,.subnav .part-icon{flex:none}
-.subnav a{gap:6px}
 /* The same icon in front of a row of what was asked for, and of a small label. */
 .kv dt .part-icon,.stat-label .part-icon,.ai-answer .k .part-icon,.preview .k .part-icon{vertical-align:-2px;margin-right:6px;color:var(--text-3)}
 
@@ -644,7 +642,7 @@ h2.part-title>.part-icon{width:20px;height:20px}
 .fb-err{color:var(--err);font-size:var(--fs-sm)}
 .fv{display:flex;flex-direction:column;gap:12px;min-width:0}
 .fv .crumbs{margin:0}
-.fv-name{margin:0;font-family:var(--font-mono);font-size:var(--fs-lg);overflow-wrap:anywhere}
+.fv-name{margin:0;font-family:var(--font-mono);font-size:var(--fs-md);overflow-wrap:anywhere}
 .fv-bar{display:flex;align-items:center;gap:12px;min-height:var(--btn-h)}
 .fv-actions{margin-left:auto;display:flex;gap:8px;flex-wrap:wrap}
 .fv-code{margin:0;padding:0;display:grid;grid-template-columns:max-content minmax(0,1fr);align-content:start;background:var(--log-bg);border:1px solid var(--border);border-radius:var(--radius-lg);overflow:auto;max-height:calc(100vh - 260px);font-family:var(--font-mono);font-size:var(--fs-xs);line-height:1.6;color:var(--code-foreground);tab-size:4}
@@ -710,7 +708,7 @@ p.sub.con-setup{margin:0 0 16px}
 .chat-intro{display:grid;gap:8px}
 /* The greeting: the display face (Display/L, Inter Tight Medium at 64px on a 72px line), in the display color, under the mark. */
 .chat-hello{margin:0 auto;max-width:100%;text-align:center;font-family:var(--font-display);font-style:normal;font-weight:500;font-size:var(--fs-hero);line-height:72px;letter-spacing:-1.28px;color:var(--display-text)}
-@media (max-width:600px){.chat-hello{font-size:var(--fs-display);line-height:44px;letter-spacing:-.02em}}
+@media (max-width:600px){.chat-hello{font-size:var(--fs-2xl);line-height:40px;letter-spacing:-.02em}}
 /* The product's mark, 64px tall, or the install's own logo, above the greeting. */
 .chat-mark{display:flex;justify-content:center;align-items:center;height:64px}
 .chat-mark .brand-mark{height:64px}
@@ -751,7 +749,7 @@ p.sub.con-setup{margin:0 0 16px}
 .composer-icon:hover{color:var(--text)}
 .composer-icon.on{background:var(--accent-soft);color:var(--accent-text)}
 .composer-icon:focus-visible,.composer-chip:focus-visible,.composer-file-remove:focus-visible,.chat-suggestion:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
-.composer-chip{display:inline-flex;align-items:center;gap:4px;padding:2px 8px;border:0;border-radius:var(--radius-sm);background:var(--idle-soft);color:var(--text-body);font:inherit;font-size:var(--fs-2xs);font-weight:500;line-height:18px;cursor:pointer}
+.composer-chip{display:inline-flex;align-items:center;gap:4px;min-height:24px;padding:2px 8px;border:0;border-radius:var(--radius-sm);background:var(--muted);color:var(--text-body);font:inherit;font-size:var(--fs-2xs);font-weight:500;line-height:18px;cursor:pointer}
 .composer-chip.quiet{background:transparent;padding:4px 8px}
 .composer-chip,.composer-icon,.composer-send{white-space:nowrap;flex-shrink:0}
 /* The model name gives way first: it shrinks to an ellipsis rather than wrap or push the send button out of the box. */
@@ -806,22 +804,15 @@ form[aria-label="Chat models"]{display:grid;gap:16px}
 .composer-add{min-width:max-content}
 .composer-add [role=menuitem]{white-space:nowrap}
 /* As wide as the longest model name, on one line, and no wider than the window. */
-.composer-models{padding:6px;min-width:max(220px,var(--anchor-width));width:max-content;max-width:calc(100vw - 16px)}
-.composer-models [role^=menuitem]{white-space:nowrap;gap:8px;padding:6px 8px;font-size:var(--fs-sm);line-height:22px;color:var(--text)}
+.composer-models{min-width:max(220px,var(--anchor-width));width:max-content;max-width:calc(100vw - 16px)}
+.composer-models [role^=menuitem]{white-space:nowrap}
 .composer-models [role=menuitemradio]{padding-right:32px}
 .composer-models [data-slot=dropdown-menu-radio-item-indicator]{top:0;bottom:0;right:8px}
 .composer-models [data-slot=dropdown-menu-radio-item-indicator]>span{display:flex}
-.composer-models .composer-models-provider{padding:8px 8px 4px;font-size:var(--fs-3xs);font-weight:600;line-height:16px;letter-spacing:.06em;text-transform:uppercase}
-/* Dark, the composer's menus take the design's menu colors (Figma "Menu · Dark"): a neutral surface a step above the navy page. */
-@media (prefers-color-scheme:dark){
-  :root:not([data-theme="light"]) .composer-menu{background:#262931;color:#ebedf2;--text:#ebedf2;--tw-ring-color:#2d3038}
-  :root:not([data-theme="light"]) .composer-menu [data-slot=dropdown-menu-separator],:root:not([data-theme="light"]) .composer-menu [role^=menuitem]:focus{background:#2d3038}
-}
-:root[data-theme="dark"] .composer-menu{background:#262931;color:#ebedf2;--text:#ebedf2;--tw-ring-color:#2d3038}
-:root[data-theme="dark"] .composer-menu [data-slot=dropdown-menu-separator],:root[data-theme="dark"] .composer-menu [role^=menuitem]:focus{background:#2d3038}
+/* Figma's Menu section label: Overline, 8px above and 4px below. */
+.composer-models .composer-models-provider{padding:8px 8px 4px;font:var(--type-overline);letter-spacing:var(--tracking-overline);text-transform:uppercase}
 /* A connector in the Connectors menu: its logo, its name, and a check while pi may use it. */
-.composer-connectors{min-width:248px;padding:6px}
-.composer-connector,.composer-connectors a[role=menuitem]{gap:8px;padding:6px 32px 6px 8px;font-size:var(--fs-sm);line-height:22px;color:var(--text)}
+.composer-connectors{min-width:248px}
 .composer-connector [data-slot=dropdown-menu-checkbox-item-indicator]{top:0;bottom:0;right:8px}
 .composer-connector [data-slot=dropdown-menu-checkbox-item-indicator]>span{display:flex}
 .composer-connector-name{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -960,7 +951,7 @@ form[aria-label="Chat models"]{display:grid;gap:16px}
   box-shadow:var(--shadow-lg);overflow-y:auto;transition:transform var(--duration-base) var(--ease-emphasized)}
 .chat-history[data-starting-style],.chat-history[data-ending-style]{transform:translateX(100%)}
 @media (prefers-reduced-motion:reduce){.chat-history{transition:none}}
-.chat-history-title{font-size:var(--fs-lg);font-weight:600;margin:0;padding-right:48px}
+.chat-history-title{font:var(--type-heading-l);margin:0;padding-right:48px}
 .chat-history [data-slot=dialog-close]{top:16px;right:16px}
 /* The page behind a dialog is dimmed as under Tapas's own overlays, not blurred. */
 [data-slot=dialog-overlay]{background:var(--scrim);backdrop-filter:none}
@@ -1017,7 +1008,7 @@ form[aria-label="Chat models"]{display:grid;gap:16px}
 .models-form .field{margin:0;max-width:640px}
 .provider-dialog{width:min(560px,calc(100vw - 32px));max-width:none;max-height:calc(100dvh - 32px);overflow-y:auto;padding:20px;gap:12px;
   background:var(--surface);color:var(--text);box-shadow:var(--shadow-lg)}
-.provider-dialog-title{font-size:var(--fs-lg);font-weight:600;margin:0;padding-right:48px}
+.provider-dialog-title{font:var(--type-heading-l);margin:0;padding-right:48px}
 .provider-dialog [data-slot=dialog-close]{top:16px;right:16px}
 /* Admin, Connectors: the connector form, whose tools table needs more room than the provider form. */
 .connector-dialog{width:min(720px,calc(100vw - 32px));grid-template-columns:minmax(0,1fr)}
@@ -1031,6 +1022,10 @@ form[aria-label="Chat models"]{display:grid;gap:16px}
 /* Streamdown's code and table actions, spaced as Tapas's controls: 8px between buttons, and the code header as tall as the action bar laid over it, so the bar keeps 8px from the code. */
 .chat-log [data-streamdown=table-wrapper]>div:first-child{gap:8px}
 .chat-log [data-streamdown=code-block-header]{height:40px}
+/* Markdown tables: every column as wide as its text, so a short cell ("2026-01", "north-america-east") stays on one line,
+   and a long cell wraps at a readable 32 characters. A table wider than its column scrolls inside its own box. */
+[data-streamdown=table-wrapper] [data-streamdown=table]{width:max-content;min-width:100%}
+[data-streamdown=table-wrapper] [data-streamdown=table-cell]{max-width:32ch;overflow-wrap:break-word}
 /* The first message: the composer glides from the middle to the bottom (shell.ts withTransition). */
 ::view-transition-group(chat-composer){animation-duration:var(--duration-slow);animation-timing-function:var(--ease-emphasized)}
 ::view-transition-old(root),::view-transition-new(root){animation-duration:var(--duration-base);animation-timing-function:var(--ease-standard)}
@@ -1226,7 +1221,7 @@ body:has(.home){--bg-wash:var(--home-wash)}
 }
 @container cell (max-width:560px){
   .hero-text{padding:24px 20px 8px}
-  .hero-title{gap:0 10px;font-size:var(--fs-display);line-height:44px;letter-spacing:-.02em}
+  .hero-title{gap:0 10px;font-size:var(--fs-2xl);line-height:40px;letter-spacing:-.02em}
   .today-detail{padding-left:16px}
   .today-head{gap:8px}
 }
@@ -1328,7 +1323,7 @@ body:has(.home){--bg-wash:var(--home-wash)}
 .home{position:relative}
 .home-top{display:flex;align-items:center;gap:12px;min-height:32px}
 /* Customize is pinned to the window's bottom right corner, over the page as it scrolls. */
-.home-customize{position:fixed;right:24px;bottom:24px;z-index:17;width:var(--btn-h);height:var(--btn-h);border-radius:50%;background:var(--surface);border-color:var(--border);color:var(--text-2);box-shadow:var(--shadow-md);opacity:.85;transition:opacity var(--duration-base) var(--ease-standard)}
+.home-customize{position:fixed;right:24px;bottom:24px;z-index:17;background:var(--surface);border-color:var(--border);box-shadow:var(--shadow-md);opacity:.85;transition:opacity var(--duration-base) var(--ease-standard)}
 .home-customize:hover,.home-customize:focus-visible{opacity:1}
 .home-pages{display:flex;align-items:center;gap:8px;min-width:0;flex:1}
 .home-pages ul{list-style:none;margin:0;padding:0;display:flex;align-items:center;gap:4px;min-width:0;overflow:auto hidden;scrollbar-width:none}
@@ -1524,9 +1519,7 @@ body:has(.home){--bg-wash:var(--home-wash)}
 .page-top p{margin:0;color:var(--text-3)}
 .page-bar{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:42px;margin-bottom:20px}
 .page-bar>p:not(.sr-only){margin:0;min-width:0;overflow-wrap:anywhere;color:var(--text-2)}
-.page-bar .tablist{gap:8px;margin:0;border-color:var(--border-subtle)}
-.page-bar .tablist button{padding:10px 12px;line-height:20px}
-.page-bar .tablist button.on{color:var(--accent-text);border-bottom-color:var(--border-brand)}
+.page-bar .tablist{margin:0}
 /* The filter and the search at the end of the bar: the search is last, so it sits all the way right. */
 .page-tools{display:flex;align-items:center;gap:12px;min-width:0;margin-left:auto}
 .page-tools .wf-search{width:320px;flex:0 1 320px}
@@ -1543,7 +1536,7 @@ body:has(.home){--bg-wash:var(--home-wash)}
 .wf-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,300px),1fr));gap:14px;margin:0;padding:0;list-style:none}
 .wf-grid.yours{gap:20px}
 .wf-grid.featured{grid-template-columns:repeat(auto-fit,minmax(min(100%,400px),1fr))}
-.wf-card,.wf-feat{position:relative;overflow:hidden;background:var(--chrome)}
+.wf-card,.wf-feat{position:relative;overflow:hidden;background:var(--surface)}
 .wf-card{display:flex;flex-direction:column;align-items:flex-start;gap:6px;min-height:126px;padding:12px 12px 14px;border-radius:var(--radius-xl)}
 /* Room at the foot, so the preview starts under the description instead of over it. */
 .wf-card:has(.wf-preview){padding-bottom:34px}
@@ -1632,7 +1625,7 @@ body:has(.home){--bg-wash:var(--home-wash)}
 .quiet .section-head h2{font-size:var(--fs-md);line-height:24px}
 .quiet h2.part-title{gap:8px}
 .quiet h2.part-title>.part-icon{width:16px;height:16px}
-.quiet .card{border:0;background:var(--chrome);box-shadow:none}
+.quiet .card{border:0;background:var(--surface);box-shadow:none}
 .quiet .grid{gap:14px}
 .quiet .grid:has(> .acard){gap:20px}
 /* A sample on the Apps page's Discover tab: the kind's logo over its name. */

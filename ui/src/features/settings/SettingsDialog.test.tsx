@@ -35,7 +35,7 @@ describe('Settings', () => {
     // Apps is its own chunk, drawn once it loads: wait for the page the person is on.
     expect(await screen.findByRole('heading', { level: 1, name: 'Apps' })).toBeTruthy()
     await userEvent.click(await screen.findByRole('button', { name: /^Account/ }))
-    await userEvent.click(screen.getByRole('menuitem', { name: 'Settings' }))
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Settings' }))
     const d = await dialog()
     expect(location()).toBe('/settings')
     // The page is still there, behind the dialog.
@@ -77,7 +77,7 @@ describe('Settings', () => {
     api()
     renderApp('/apps')
     await userEvent.click(await screen.findByRole('button', { name: /^Account/ }))
-    await userEvent.click(screen.getByRole('menuitem', { name: 'Settings' }))
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Settings' }))
     const d = await dialog()
     await userEvent.click(within(d).getByRole('link', { name: 'Secrets' }))
     expect(location()).toBe('/settings/secrets')

@@ -30,6 +30,14 @@ describe('brand', () => {
     expect(style.getPropertyValue('--accent-text')).toContain('#0a7d55')
   })
 
+  it('writes white on a branded accent, whatever the theme', () => {
+    // The dark theme's own accent is a light blue that takes dark text; an install's accent is a brand colour that takes white.
+    applyBrand({ name: 'Acme Lab', accent: '#0a7d55' })
+    expect(document.documentElement.style.getPropertyValue('--on-ink')).toBe('#ffffff')
+    applyBrand(DEFAULT_BRAND)
+    expect(document.documentElement.style.getPropertyValue('--on-ink')).toBe('')
+  })
+
   it('keeps the built-in favicon and accent without branding', () => {
     document.head.innerHTML = '<link rel="icon" href="/favicon.svg">'
     applyBrand({ name: 'Acme Lab', accent: '#0a7d55' })
