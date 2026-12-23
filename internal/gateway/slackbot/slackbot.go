@@ -22,6 +22,12 @@
 // The endpoint sits outside /api, so no session, origin or token check
 // applies: the signature is the credential. It answers Slack at once and
 // does the work afterwards.
+//
+// The signing secret and the bot token are read from their files when
+// requests come, not at start (secrets.go): Slack may be turned on before
+// the Slack app's Secret exists. Until both files hold usable secrets,
+// every signed-looking request is answered 503, which Slack retries, and
+// nothing is accepted.
 package slackbot
 
 import (
@@ -80,9 +86,10 @@ type Message struct {
 type Config struct {
 	// Enabled is slack.enabled; off, every request answers 404.
 	Enabled bool
-	// SigningSecret checks every request; BotToken posts the replies.
-	SigningSecret []byte
-	BotToken      string
+	// SigningSecretFile holds the signing secret, which checks every
+	// request; BotTokenFile the bot token, which posts the replies. Both
+	// are read when needed, and again every ReloadEvery.
+	SigningSecretFile, BotTokenFile string
 	// TeamID is the only workspace whose events are taken.
 	TeamID string
 	// Connector is the slug of the Slack connector whose connections say
@@ -112,9 +119,10 @@ type Config struct {
 
 // Handler serves Route.
 type Handler struct {
-	c   Config
-	api *client
-	wg  sync.WaitGroup
+	c    Config
+	api  *client
+	keys *secretFiles
+	wg   sync.WaitGroup
 
 	mu sync.Mutex
 	// busy are the people a message is being answered for now.
@@ -135,7 +143,10 @@ func New(c Config) *Handler {
 	if c.WorkTimeout == 0 {
 		c.WorkTimeout = workTimeout
 	}
-	return &Handler{c: c, api: &client{base: c.SlackAPI, token: c.BotToken, http: c.HTTP}, busy: map[string]bool{}}
+	return &Handler{
+		c: c, api: &client{base: c.SlackAPI, http: c.HTTP}, busy: map[string]bool{},
+		keys: &secretFiles{signingFile: c.SigningSecretFile, tokenFile: c.BotTokenFile, now: c.Now},
+	}
 }
 
 // Wait waits for the work already started.
@@ -175,9 +186,9 @@ var (
 
 // ServeHTTP checks the request's signature before it reads anything else,
 // then answers url_verification, or takes a direct message and answers
-// 200 before doing its work.
+// 200 before doing its work. Without the app's secrets it answers 503.
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	if !h.c.Enabled || len(h.c.SigningSecret) == 0 || h.c.Persons == nil || h.c.Chat == nil {
+	if !h.c.Enabled || h.c.SigningSecretFile == "" || h.c.BotTokenFile == "" || h.c.Persons == nil || h.c.Chat == nil {
 		problem.Write(w, http.StatusNotFound, reasons.Msg(reasons.MsgNoSuchAddress))
 		return
 	}
@@ -186,6 +197,14 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	ts, sig, ok := h.fresh(r.Header)
 	if !ok {
 		problem.Write(w, http.StatusUnauthorized, reasons.Msg(reasons.MsgWebhookSignature))
+		return
+	}
+	// Read once for this request: a reload meanwhile does not change the
+	// secret it is checked against.
+	keys, err := h.keys.load()
+	if err != nil {
+		// Slack retries a 5xx, by when the Secret may be there.
+		problem.Write(w, http.StatusServiceUnavailable, reasons.Msg(reasons.MsgServerError))
 		return
 	}
 	if r.ContentLength > maxBody {
@@ -202,7 +221,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		problem.Write(w, http.StatusBadRequest, reasons.Msg(reasons.MsgWebhookSignature))
 		return
 	}
-	if !h.signed(ts, sig, body) {
+	if !signed(keys.signing, ts, sig, body) {
 		problem.Write(w, http.StatusUnauthorized, reasons.Msg(reasons.MsgWebhookSignature))
 		return
 	}
@@ -263,9 +282,13 @@ func (h *Handler) fresh(hdr http.Header) (string, []byte, bool) {
 	return ts, sig, true
 }
 
-// signed reports whether sig is the app's v0 signature of body at ts.
-func (h *Handler) signed(ts string, sig, body []byte) bool {
-	mac := hmac.New(sha256.New, h.c.SigningSecret)
+// signed reports whether sig is the v0 signature of body at ts with the
+// signing secret key; never without a key.
+func signed(key []byte, ts string, sig, body []byte) bool {
+	if len(key) == 0 {
+		return false
+	}
+	mac := hmac.New(sha256.New, key)
 	mac.Write([]byte("v0:" + ts + ":"))
 	mac.Write(body)
 	return hmac.Equal(sig, mac.Sum(nil))
@@ -362,9 +385,15 @@ func slackSignIn(c store.Connector) bool {
 	return err == nil && u.Scheme == "https" && u.Host == "slack.com" && u.User == nil
 }
 
-// reply posts text in m's thread; a failure is logged.
+// reply posts text in m's thread with the bot token as now read; a
+// failure is logged.
 func (h *Handler) reply(ctx context.Context, m Message, text string) {
-	if err := h.api.post(ctx, m.Channel, m.ThreadTS, text); err != nil {
+	keys, err := h.keys.load()
+	if err != nil {
+		slog.Warn("slack.reply_skipped", "channel", m.Channel, "reason", "no bot token")
+		return
+	}
+	if err := h.api.post(ctx, keys.token, m.Channel, m.ThreadTS, text); err != nil {
 		slog.Warn("slack.reply_failed", "channel", m.Channel, "err", err)
 	}
 }

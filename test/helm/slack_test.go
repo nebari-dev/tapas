@@ -38,6 +38,11 @@ func TestSlackSecretsAreMountedFromASecret(t *testing.T) {
 					if v.Name != m.Name || v.Secret == nil || v.Secret.SecretName != "dev-slack" {
 						continue
 					}
+					// The Secret may be created after Slack is turned on:
+					// the pod starts without it, and the endpoint waits.
+					if v.Secret.Optional == nil || !*v.Secret.Optional {
+						t.Errorf("%s: Secret dev-slack is not mounted optional", engine)
+					}
 					for _, it := range v.Secret.Items {
 						found = found || it.Key == key && it.Path == filepath.Base(file)
 					}
@@ -59,5 +64,22 @@ func TestSlackSecretsAreMountedFromASecret(t *testing.T) {
 	out, err = render(t, append(slices.Clone(slackOn), "--set", "gateway.slackSecret=")...)
 	if err == nil || !strings.Contains(out+err.Error(), "gateway.slackSecret") {
 		t.Fatalf("slack on without its Secret rendered: %v", err)
+	}
+	// Files of the admin's own, without the Secret, are taken as they are.
+	out, err = render(t, append(slices.Clone(slackOn), "--set", "gateway.slackSecret=",
+		"--set", "config.slack.signingSecretFile=/etc/own/signing-secret", "--set", "config.slack.botTokenFile=/etc/own/bot-token")...)
+	if err != nil {
+		t.Fatalf("own files: %v\n%s", err, out)
+	}
+	if c := loadedConfig(t, out).Slack; c.SigningSecretFile != "/etc/own/signing-secret" || c.BotTokenFile != "/etc/own/bot-token" {
+		t.Fatalf("own files: slack = %+v", c)
+	}
+	// A team id that is not a workspace's would stop the gateway: the
+	// render refuses it.
+	for _, team := range []string{"", "t0001", "acme"} {
+		out, err = render(t, append(slices.Clone(slackOn), "--set", "config.slack.teamID="+team)...)
+		if err == nil || !strings.Contains(out+err.Error(), "config.slack.teamID") {
+			t.Errorf("team %q rendered: %v", team, err)
+		}
 	}
 }

@@ -12,13 +12,13 @@ import (
 
 // client posts to Slack's Web API with the bot token.
 type client struct {
-	base, token string
-	http        *http.Client
+	base string
+	http *http.Client
 }
 
-// post posts text in the thread thread of channel (chat.postMessage). The
-// error never carries the token.
-func (c *client) post(ctx context.Context, channel, thread, text string) error {
+// post posts text in the thread thread of channel (chat.postMessage) with
+// the bot token token. The error never carries the token.
+func (c *client) post(ctx context.Context, token, channel, thread, text string) error {
 	body, err := json.Marshal(map[string]any{
 		"channel": channel, "thread_ts": thread, "text": text,
 		// Links are not unfurled: a reply's links are Tapas's own pages.
@@ -32,7 +32,7 @@ func (c *client) post(ctx context.Context, channel, thread, text string) error {
 		return err
 	}
 	req.Header.Set("Content-Type", "application/json; charset=utf-8")
-	req.Header.Set("Authorization", "Bearer "+c.token)
+	req.Header.Set("Authorization", "Bearer "+token)
 	resp, err := c.http.Do(req)
 	if err != nil {
 		return fmt.Errorf("chat.postMessage: no answer")

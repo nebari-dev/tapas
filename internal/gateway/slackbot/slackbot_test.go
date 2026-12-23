@@ -1,6 +1,7 @@
 package slackbot_test
 
 import (
+	"bytes"
 	"context"
 	"crypto/hmac"
 	"crypto/sha256"
@@ -8,8 +9,11 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
@@ -57,6 +61,17 @@ type fixture struct {
 	// hold, when set, keeps every answer back until it is closed or the
 	// work's time runs out.
 	hold chan struct{}
+	// secretFile and tokenFile hold the signing secret and the bot token.
+	secretFile, tokenFile string
+}
+
+// write puts text in the file at path, as the kubelet does when a Secret
+// is created.
+func (f *fixture) write(path, text string) {
+	f.t.Helper()
+	if err := os.WriteFile(path, []byte(text), 0o600); err != nil {
+		f.t.Fatal(err)
+	}
 }
 
 // fakeChat stands for the person's own chat: it records who asked what.
@@ -90,6 +105,9 @@ func (c fakeChat) Ask(ctx context.Context, id, text string, onPlan func(string))
 func newFixture(t *testing.T, change func(*slackbot.Config)) *fixture {
 	t.Helper()
 	f := &fixture{t: t, db: storetest.New(t), now: time.Now()}
+	f.secretFile, f.tokenFile = filepath.Join(t.TempDir(), "signing-secret"), filepath.Join(t.TempDir(), "bot-token")
+	f.write(f.secretFile, secret+"\n")
+	f.write(f.tokenFile, botToken+"\n")
 	api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var in struct{ Channel, Thread_TS, Text string }
 		_ = json.NewDecoder(r.Body).Decode(&in)
@@ -127,7 +145,7 @@ func newFixture(t *testing.T, change func(*slackbot.Config)) *fixture {
 	f.connect(f.bob, "U0002")
 	f.answer = chat.Answer{Text: "Done."}
 	c := slackbot.Config{
-		Enabled: true, SigningSecret: []byte(secret), BotToken: botToken, TeamID: "T0001", Connector: "slack",
+		Enabled: true, SigningSecretFile: f.secretFile, BotTokenFile: f.tokenFile, TeamID: "T0001", Connector: "slack",
 		PublicURL: publicURL, Product: "PowerShift", DB: f.db, SlackAPI: api.URL, Now: func() time.Time { return f.now },
 		Persons: &authn.Authenticator{People: people, GroupsMaxAge: 30 * 24 * time.Hour, Clock: func() time.Time { return f.now }},
 		Chat:    fakeChat{f},
@@ -220,6 +238,70 @@ func TestOffAnswersNotFound(t *testing.T) {
 		t.Fatalf("off: %d %s", w.Code, w.Body)
 	}
 	f.wantNothing("off")
+}
+
+// Turned on before the Slack app's Secret exists, or with a secret file
+// that is empty or not one of Slack's, the endpoint answers 503 (Slack
+// retries later), runs nothing, and logs which file it waits for, never
+// what is in it.
+func TestSecretsNotThereYetAnswerUnavailable(t *testing.T) {
+	var logs bytes.Buffer
+	old := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&logs, nil)))
+	defer slog.SetDefault(old)
+	for name, tc := range map[string]struct {
+		change func(f *fixture)
+		file   string
+	}{
+		"no signing secret": {func(f *fixture) { os.Remove(f.secretFile) }, "slack.signingSecretFile"},
+		"no bot token":      {func(f *fixture) { os.Remove(f.tokenFile) }, "slack.botTokenFile"},
+		"empty secret":      {func(f *fixture) { f.write(f.secretFile, "\n") }, "slack.signingSecretFile"},
+		"short secret":      {func(f *fixture) { f.write(f.secretFile, "short-value-1") }, "slack.signingSecretFile"},
+		"user token":        {func(f *fixture) { f.write(f.tokenFile, "xoxp-user-value-1") }, "slack.botTokenFile"},
+	} {
+		logs.Reset()
+		f := newFixture(t, nil)
+		tc.change(f)
+		if w := f.deliver(dm("Ev0001", "T0001", "U0001", "hi", nil), nil); w.Code != http.StatusServiceUnavailable {
+			t.Errorf("%s: %d %s", name, w.Code, w.Body)
+		}
+		if w := f.deliver(`{"type":"url_verification","challenge":"challenge-1"}`, nil); w.Code != http.StatusServiceUnavailable {
+			t.Errorf("%s: url_verification %d %s", name, w.Code, w.Body)
+		}
+		f.wantNothing(name)
+		got := logs.String()
+		if !strings.Contains(got, tc.file) || strings.Contains(got, secret) || strings.Contains(got, botToken) ||
+			strings.Contains(got, "value-1") {
+			t.Errorf("%s: logged %q, want the file %s named and no value", name, got, tc.file)
+		}
+	}
+}
+
+// Once the Secret's files appear, the endpoint takes signed events with no
+// restart; a bad signature is refused as before.
+func TestSecretsThatAppearLaterAreTaken(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, nil)
+	os.Remove(f.secretFile)
+	os.Remove(f.tokenFile)
+	body := dm("Ev0001", "T0001", "U0001", "hi", nil)
+	if w := f.deliver(body, nil); w.Code != http.StatusServiceUnavailable {
+		t.Fatalf("before: %d %s", w.Code, w.Body)
+	}
+	f.write(f.secretFile, secret)
+	f.write(f.tokenFile, botToken)
+	f.now = f.now.Add(slackbot.ReloadEvery)
+	now := strconv.FormatInt(f.now.Unix(), 10)
+	if w := f.deliver(body, map[string]string{"X-Slack-Signature": sign("signing-secret-2", now, body)}); w.Code != http.StatusUnauthorized {
+		t.Fatalf("bad signature: %d %s", w.Code, w.Body)
+	}
+	if w := f.deliver(body, nil); w.Code != http.StatusOK {
+		t.Fatalf("after: %d %s", w.Code, w.Body)
+	}
+	posts, ran := f.got()
+	if len(ran) != 1 || ran[0].Person != f.alice || len(posts) != 2 || posts[0].Auth != "Bearer "+botToken {
+		t.Fatalf("posted %+v, ran %+v", posts, ran)
+	}
 }
 
 // A request without the app's signature, or signed more than five minutes

@@ -128,6 +128,9 @@ spec:
           secret:
             secretName: {{ . }}
             items: [{key: signing-secret, path: signing-secret}, {key: bot-token, path: bot-token}]
+            # Optional: Slack may be turned on before the Secret exists;
+            # the files appear once it does, and the endpoint waits for them.
+            optional: true
         {{- end }}
       {{- with .Values.nodeSelector }}
       nodeSelector:
