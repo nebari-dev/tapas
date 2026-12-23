@@ -9,9 +9,11 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/nebari-dev/javo/internal/jobs/runspec"
 	"github.com/nebari-dev/javo/internal/model"
+	"github.com/nebari-dev/javo/internal/pixienv"
 	"github.com/nebari-dev/javo/internal/reasons"
 	podstatus "github.com/nebari-dev/javo/internal/status"
 	"github.com/nebari-dev/javo/internal/workload"
@@ -39,7 +41,7 @@ var stuckCodes = []reasons.Code{reasons.NoCapacity, reasons.HomeBusy, reasons.Im
 // writes into the termination message come from the runner, not from here.
 func EmittedReasons() []string {
 	out := []string{string(reasons.Succeeded), string(reasons.Running), string(reasons.RunTimedOut),
-		string(reasons.RunOutOfMemory), string(reasons.RunLost), string(reasons.RunCancelled),
+		string(reasons.RunOutOfMemory), string(reasons.RunLost), string(reasons.RunInstallFailed), string(reasons.RunCancelled),
 		string(reasons.ConnectorCallRefused), string(reasons.ConnectorNotConnected), string(reasons.OwnerSignInNeeded)}
 	for _, c := range stuckCodes {
 		out = append(out, string(c))
@@ -175,6 +177,9 @@ func failure(seen *workload.RunState, term *Termination) (outcome, reason, messa
 	if term != nil && failureReason(term.Reason) {
 		return "Failed", term.Reason, term.Message
 	}
+	if f := seen.Step; f != nil && f.Unit == pixienv.InstallContainer && f.Exit > 0 {
+		return "Failed", string(reasons.RunInstallFailed), installMessage(f.Said)
+	}
 	if seen.Attempts == 0 {
 		return "Lost", string(reasons.RunLost), "The run's machine went away before it reported a result."
 	}
@@ -184,6 +189,25 @@ func failure(seen *workload.RunState, term *Termination) (outcome, reason, messa
 		return "Lost", string(reasons.RunLost), "The run stopped without reporting a result: " + seen.Why + "."
 	}
 	return "Lost", string(reasons.RunLost), "The run stopped without reporting a result."
+}
+
+// installMessage says the packages could not be installed, with the end
+// of what the install said (pixi's error ends with why), cut to fit the
+// run's message.
+func installMessage(said string) string {
+	const lead = "The packages could not be installed. pixi said:\n"
+	said = strings.TrimSpace(said)
+	if said == "" {
+		return strings.TrimSuffix(lead, " pixi said:\n")
+	}
+	if room := maxMessageBytes - len(lead) - len("..."); len(said) > room {
+		cut := len(said) - room
+		for cut < len(said) && !utf8.RuneStart(said[cut]) {
+			cut++
+		}
+		said = "..." + said[cut:]
+	}
+	return lead + said
 }
 
 func failureReason(code string) bool {

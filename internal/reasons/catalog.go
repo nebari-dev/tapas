@@ -138,6 +138,7 @@ const (
 	RunMissed         Code = "RunMissed"
 	RunCancelled      Code = "RunCancelled"
 	RunLost           Code = "RunLost"
+	RunInstallFailed  Code = "RunInstallFailed"
 	RunInterrupted    Code = "RunInterrupted"
 	ParametersInvalid Code = "ParametersInvalid"
 	// RunLimitReached: the job or its owner has as many runs going as the
@@ -691,6 +692,11 @@ var catalog = []Reason{
 		Todo:  "Run it again.",
 		Blame: "The platform: the machine was lost.",
 		Who:   "Cluster admins if it keeps happening.", Blamed: PartyPlatform},
+	{Code: RunInstallFailed, Title: "The packages could not be installed",
+		What:  "The step that installs the run's packages from its pixi.lock failed, so the command did not run. The message ends with pixi's own error, which says why.",
+		Todo:  "Read pixi's error. A package that is missing, or a lockfile without linux-64, is fixed in the pixi.lock. A download that failed (no network, the package mirror refused or does not have it) is for the cluster admins.",
+		Blame: "Your packages: pixi could not install the run's pixi.lock here.",
+		Who:   "You, in the pixi.lock; cluster admins when the download failed.", Blamed: PartyUser},
 	{Code: RunInterrupted, Title: "Run interrupted and retried",
 		What:  "The machine the run was on was removed, so the run was stopped and started again automatically.",
 		Todo:  "Nothing to do. The retry does not count against your retries.",

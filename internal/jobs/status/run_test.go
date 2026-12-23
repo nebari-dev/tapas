@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/nebari-dev/javo/internal/model"
+	"github.com/nebari-dev/javo/internal/pixienv"
 	"github.com/nebari-dev/javo/internal/reasons"
 	"github.com/nebari-dev/javo/internal/workload"
 )
@@ -33,6 +34,27 @@ func TestALostRunSaysWhatTheExecutorSaw(t *testing.T) {
 	seen := DeriveRun(&workload.State{Run: &ended})
 	if seen.Outcome != "Lost" || seen.Reason != string(reasons.RunLost) || !strings.Contains(seen.Message, ended.Why) {
 		t.Fatalf("with a failure seen: %+v", seen)
+	}
+}
+
+// A run whose package install failed is Failed as an install failure with
+// the end of what the install said, which is where pixi says why; a
+// runner's own result still wins.
+func TestARunWhoseInstallFailedIsAnInstallFailure(t *testing.T) {
+	said := strings.Repeat("  │ a line of pixi's error\n", 100) + "  ╰─▶ dns error"
+	ended := workload.RunState{Done: true, Attempts: 1, Why: "unit env-install exited with code 1",
+		Step: &workload.StepFailure{Unit: pixienv.InstallContainer, Exit: 1, Said: said}}
+	run := DeriveRun(&workload.State{Run: &ended})
+	if run.Outcome != model.RunOutcomeFailed || run.Reason != string(reasons.RunInstallFailed) {
+		t.Fatalf("run %+v", run)
+	}
+	if !strings.HasPrefix(run.Message, "The packages could not be installed") || !strings.HasSuffix(run.Message, "dns error") || len(run.Message) > maxMessageBytes {
+		t.Errorf("message of %d bytes: %q", len(run.Message), run.Message)
+	}
+
+	ended.Message = `{"reason":"CommandFailed","message":"exit 1"}`
+	if run := DeriveRun(&workload.State{Run: &ended}); run.Reason != string(reasons.CommandFailed) {
+		t.Errorf("with the runner's result: %+v", run)
 	}
 }
 

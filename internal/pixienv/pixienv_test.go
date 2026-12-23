@@ -3,12 +3,14 @@ package pixienv
 import (
 	"encoding/base64"
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
+	"unicode/utf8"
 
 	"k8s.io/apimachinery/pkg/api/resource"
 
@@ -63,7 +65,8 @@ install) [ "$2" = --frozen ] || exit 9
   echo "${RUST_LOG:-}" >> "$MACHINE/calls.log"
   echo "${SSL_CERT_FILE:-}" >> "$MACHINE/calls.ssl"
   echo "${RATTLER_AUTH_FILE:-}" >> "$MACHINE/calls.auth"
-  [ ! -e fail ] || exit 3
+  # A folder with a file "fail" fails the install, printing that file.
+  [ ! -e fail ] || { cat fail >&2; exit 3; }
   mkdir -p .pixi/envs/default/bin
   for b in $(sed -n 's/^# bin //p' pixi.toml); do printf '#!/bin/sh\n' > ".pixi/envs/default/bin/$b"; chmod +x ".pixi/envs/default/bin/$b"; done ;;
 shell-hook) echo "${RATTLER_AUTH_FILE:-}" >> "$MACHINE/calls.hookauth"
@@ -1053,5 +1056,102 @@ func TestAWorkflowFolderInstallsWithoutTheMirrorsCredentials(t *testing.T) {
 	}
 	if got, set := envOf(installStep(t, spec), MirrorAuthEnv); set {
 		t.Errorf("%s = %q", MirrorAuthEnv, got)
+	}
+}
+
+// pixiFailure is what pixi prints, with the install's log filter, when a
+// download fails: a debug line per package, then its error, whose last
+// lines say why. One of them names a URL with a login and a token in it.
+func pixiFailure(packages int) string {
+	var b strings.Builder
+	for i := range packages {
+		fmt.Fprintf(&b, " DEBUG get_or_fetch_from_url_with_retry{url=https://conda.anaconda.org/conda-forge/linux-64/pkg%[1]d-1.0-h0_0.conda}: rattler_cache::package_cache: downloading https://conda.anaconda.org/conda-forge/linux-64/pkg%[1]d-1.0-h0_0.conda to /home/user/.javo/pixi-cache/pkgs/pkg%[1]d-1.0-h0_0\n", i)
+	}
+	b.WriteString("Error:   × failed to fetch libgcc-16.2.0-ha9f2e26_10.conda\n" +
+		"  ├─▶ failed to interact with the package cache layer.\n" +
+		"  ├─▶ Request failed after 3 retries\n" +
+		"  ╰─▶ HTTP status client error (401 Unauthorized) for url (https://alice:s3cret@mirror.example.com/t/tk-0123/libgcc.conda?token=tk-4567)\n")
+	return b.String()
+}
+
+// A failed install leaves pixi's own error as the step's termination
+// message, not the first of its debug lines (all the cluster keeps of a
+// log that long): the end of it, which says why, in at most
+// maxStepMessage bytes, with no login or token. The log keeps every line.
+func TestAFailedInstallSaysPixisError(t *testing.T) {
+	for _, c := range []struct {
+		name  string
+		src   Source
+		place func(m *machine) string
+	}{
+		{"template", Source{Default: "streamlit"}, func(m *machine) string { return filepath.Join(m.files, "envs", "streamlit") }},
+		{"workflow folder", Source{Folder: "Workflows/sales/v1"}, func(m *machine) string {
+			folder := filepath.Join(m.home, "Workflows", "sales", "v1")
+			m.write(filepath.Join(folder, "pixi.toml"), "[workspace]\n", 0o644)
+			m.write(filepath.Join(folder, "pixi.lock"), "sales-lock", 0o644)
+			return folder
+		}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			m := newMachine(t)
+			m.write(filepath.Join(c.place(m), "fail"), pixiFailure(200), 0o644)
+			out, err := m.step(c.src)
+			if err == nil {
+				t.Fatalf("the step passed:\n%s", out)
+			}
+			if !strings.Contains(string(out), " DEBUG get_or_fetch_from_url_with_retry{url=https://conda.anaconda.org/conda-forge/linux-64/pkg199-1.0-h0_0.conda}") {
+				t.Errorf("the log lost pixi's debug lines:\n%.2000s", out)
+			}
+			msg := m.read(filepath.Join(m.root, "termination-log"))
+			if len(msg) > maxStepMessage {
+				t.Errorf("termination message of %d bytes, want at most %d", len(msg), maxStepMessage)
+			}
+			for _, want := range []string{"failed to fetch libgcc-16.2.0-ha9f2e26_10.conda", "failed to interact with the package cache layer.", "401 Unauthorized", "mirror.example.com"} {
+				if !strings.Contains(msg, want) {
+					t.Errorf("termination message lacks %q:\n%s", want, msg)
+				}
+			}
+			for _, never := range []string{"DEBUG", "s3cret", "tk-0123", "tk-4567"} {
+				if strings.Contains(msg, never) {
+					t.Errorf("termination message has %q:\n%s", never, msg)
+				}
+			}
+		})
+	}
+}
+
+// An error longer than the termination message keeps its end, which says
+// why, from the start of a line.
+func TestALongInstallErrorKeepsItsEnd(t *testing.T) {
+	m := newMachine(t)
+	var b strings.Builder
+	b.WriteString("Error:   × failed to solve\n")
+	for i := range 100 {
+		fmt.Fprintf(&b, "  │ package pkg%d-1.0 needs something no channel has ✗\n", i)
+	}
+	b.WriteString("  ╰─▶ the last line says why\n")
+	m.write(filepath.Join(m.files, "envs", "streamlit", "fail"), b.String(), 0o644)
+	if out, err := m.step(Source{Default: "streamlit"}); err == nil {
+		t.Fatalf("the step passed:\n%s", out)
+	}
+	msg := m.read(filepath.Join(m.root, "termination-log"))
+	if len(msg) > maxStepMessage || !strings.HasSuffix(strings.TrimSpace(msg), "the last line says why") {
+		t.Fatalf("termination message of %d bytes:\n%s", len(msg), msg)
+	}
+	if !strings.HasPrefix(msg, "  │ package pkg") || !utf8.ValidString(msg) {
+		t.Errorf("termination message starts mid-line: %q", msg[:min(len(msg), 80)])
+	}
+}
+
+// An install that fails without pixi's Error: line still leaves the end
+// of what it said.
+func TestAnInstallThatFailsWithoutAnErrorLineLeavesItsLastLines(t *testing.T) {
+	m := newMachine(t)
+	m.write(filepath.Join(m.files, "envs", "streamlit", "fail"), " DEBUG one\n DEBUG two\nKilled\n", 0o644)
+	if out, err := m.step(Source{Default: "streamlit"}); err == nil {
+		t.Fatalf("the step passed:\n%s", out)
+	}
+	if msg := m.read(filepath.Join(m.root, "termination-log")); !strings.Contains(msg, "Killed") {
+		t.Errorf("termination message %q", msg)
 	}
 }

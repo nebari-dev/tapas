@@ -30,11 +30,13 @@ type record struct {
 
 	Done, Succeeded, Stopped, TimedOut bool
 	Finished                           time.Time
-	// OutOfMemory, Message and Why are about the newest attempt that
-	// ended: Why is how it failed, in one line.
+	// OutOfMemory, Message, Why and Step are about the newest attempt
+	// that ended: Why is how it failed, in one line, and Step the step
+	// that failed it.
 	OutOfMemory bool
 	Message     string
 	Why         string
+	Step        *workload.StepFailure `json:",omitempty"`
 }
 
 // keepTime is how long keeping a record or reading a message may take
@@ -59,9 +61,10 @@ func RunID(s workload.Spec) string {
 // attempted is how one attempt of a run ended.
 type attempted struct {
 	// failure is nil when the main unit exited with 0; main is set when
-	// it is the main unit's.
+	// it is the main unit's, and step is the step's name when a step's.
 	failure *failure
 	main    bool
+	step    string
 	message string
 }
 
@@ -136,9 +139,12 @@ func (s *Supervisor) batch(ctx context.Context, w *work, found *Found) {
 		found = nil
 		f := a.failure
 		s.update(w, func() {
-			w.run.Message, w.run.Why = a.message, ""
+			w.run.Message, w.run.Why, w.run.Step = a.message, "", nil
 			if f != nil {
 				w.run.Why = f.what
+			}
+			if f != nil && a.step != "" {
+				w.run.Step = &workload.StepFailure{Unit: a.step, Exit: f.exit, Said: strings.Join(f.output, "\n")}
 			}
 		})
 		if f == nil {
@@ -233,7 +239,7 @@ func (s *Supervisor) attempt(ctx context.Context, w *work, found *Found) (a atte
 			// An attempt whose main unit runs has its steps behind it.
 		case !u.Stays:
 			if f := s.once(units, w, u, nil); f != nil {
-				return attempted{failure: f}
+				return attempted{failure: f, step: u.Name}
 			}
 		default:
 			if !s.beside(units, w, u, found, &kept) {
@@ -330,7 +336,7 @@ func (w *work) runState() *workload.State {
 		Handle: w.spec.Ref.Name, Manual: b.Slot.IsZero(), Slot: b.Slot,
 		Started: r.Started, Done: r.Done, Succeeded: r.Succeeded, Finished: r.Finished,
 		Stopped: r.Stopped, TimedOut: r.TimedOut,
-		Attempts: r.Attempts, OutOfMemory: r.OutOfMemory, Message: r.Message, Why: r.Why,
+		Attempts: r.Attempts, OutOfMemory: r.OutOfMemory, Message: r.Message, Why: r.Why, Step: r.Step,
 	}
 	for _, e := range w.spec.Main.Env {
 		if e.From != nil || e.RunID {

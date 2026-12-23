@@ -410,3 +410,20 @@ func TestRunThatFailsWithoutAMessageSaysWhy(t *testing.T) {
 		t.Fatalf("run %+v, want it to say that its step failed", r)
 	}
 }
+
+// A run whose step failed says which step, its exit code and the end of
+// its log; the main unit's own failure names no step.
+func TestRunWhoseStepFailedSaysWhichStep(t *testing.T) {
+	e := &engine{output: map[string]string{"install": "DEBUG one\nError: no network\n"}}
+	e.plan("install", 3)
+	st := eventually(t, start(t, e, run(0, workload.Unit{Name: "install"})), "done", done)
+	if f := st.Run.Step; f == nil || f.Unit != "install" || f.Exit != 3 || !strings.Contains(f.Said, "Error: no network") {
+		t.Fatalf("step %+v, want install's exit code 3 and its last lines", f)
+	}
+
+	e = &engine{}
+	e.plan(workload.MainUnit, 1)
+	if st := eventually(t, start(t, e, run(0)), "done", done); st.Run.Step != nil {
+		t.Fatalf("step %+v for a run whose main unit failed", st.Run.Step)
+	}
+}
