@@ -15,8 +15,8 @@ const (
 	kindPerson = "person"
 	kindSystem = "system"
 	kindApp    = "app"
-	// kindFile is the object kind of a file. Rows written before paths were
-	// left out still name the file.
+	// kindFile is the object kind of a file. A row can still name the file
+	// when a gateway of 0.5.46 or earlier wrote it during an upgrade.
 	kindFile = "file"
 
 	viaSession = "session"

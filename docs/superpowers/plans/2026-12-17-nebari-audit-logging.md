@@ -28,7 +28,7 @@ Copied verbatim from the spec.
 | 8 | Audit events outlive ordinary logs and are kept for 1 year | The audit Loki's effective retention is 1 year and the shared Loki's is its own shorter value; an audit event older than the ordinary retention is still returned | narrated: the effective limits of both Lokis, and the query result | half, 2026-12-23: the audit Loki keeps 1 year with deletion disabled, the ordinary Loki 1 week. Reading back an event older than a week is possible from 2026-12-31 |
 | 9 | Another app becomes a source by following the written format, with no change to Tapas | An event in the format that a test pod in an allowlisted namespace sends over OTLP appears on the Audit page under its own app name, on an unchanged Tapas build; the same event sent or printed by a person's app in Tapas does not appear | narrated: the pod's manifest and a screenshot | passed, 2026-12-23: an event from a pod in a listed test namespace shows on the Audit page under its own app name, with no change to Tapas for it (an unrelated release, 0.5.56, rolled out during the test); the same event from the namespace of people's apps timed out and was not stored. A pod in the namespace of people's apps also printed an event to its output, in the written form and as OTLP JSON: both lines reached the ordinary Loki and neither reached the audit Loki. The pods' manifests were not kept |
 | 10 | An operator sees in Grafana when audit events have stopped arriving | Blocking the export makes the lag or failure signal visible in Grafana within 10 minutes | narrated: screenshot before and after | passed, 2026-12-23, counted from the first undelivered event (Deviations): the alert fired 9.5 minutes after the first undelivered event and 11 minutes after the audit Loki went off, and cleared afterwards. Seen as emails, not as screenshots |
-| 11 | A Tapas install without Loki has a working Audit page with its own events | A default install with no audit route configured lists, filters and pages its own events | automated: API and UI tests with no audit route configured | |
+| 11 | A Tapas install without Loki has a working Audit page with its own events | A default install with no audit route configured lists, filters and pages its own events | automated: API and UI tests with no audit route configured | passed, 2026-12-23: a default local install lists, filters and pages its own events (Slice 23's evidence), beside the API and UI tests |
 | 12 | No audit event carries personal information beyond the subject ID and the sign-in IP address, or any secret or conversation content | Exported events contain only allowlisted fields; a run that uses marker strings as username (a Keycloak account and a local one), email, file path, app name, secret name, chat message, chat title, attachment name, tool argument, tool result and the name of a tool that does not exist finds none of them in the audit Loki | automated: a test that fails on any field outside the allowlist, and the marker test over every audited action; narrated once on the Nebari deployment for Keycloak events | Tapas half passed, 2026-12-23: marker words in username, email, names, secret, files, app, chat message, title and attachment; none in the audit store. Tool arguments, results and unknown tool names: automated tests only. Keycloak half: Slice 22 |
 
 ## Global Constraints
@@ -1158,6 +1158,15 @@ The browser check found what the tests did not: words broken mid-word, a table w
 
 **Checkpoint (controller, after the last task; implementers ignore):** run validation, paste evidence, open PR(s), STOP for go-ahead.
 
+**Evidence:** run on 2026-12-23.
+| Step | Result |
+|---|---|
+| both engines | pass: the migration tests and the store, audit and gateway audit tests on SQLite, and `make test-postgres`. The new test fails without either statement |
+| cost | one scan of the table for each statement; the first version, with one statement, took 0.3 s on SQLite and 1.8 s on a test Postgres for 300,000 rows |
+| deployment | not run yet: count the rows of kind `file` with a name after the upgrade |
+
+**Checkpoint review:** `fable-reviewer`, 2026-12-23: nothing blocks. Two minor: an old gateway that still runs during an upgrade from 0.5.46 or earlier can write a path afterwards, and the database's files can hold remnants until a `VACUUM`. Both are in the upgrade notes.
+
 ## Slice 22: Deployment: Keycloak events on
 **Goal:** Auditors see sign-ins and Keycloak admin changes beside Tapas's events.
 **Repos / branches:** deployment repo: `audit/22-keycloak` (base: main)
@@ -1210,6 +1219,12 @@ The browser check found what the tests did not: words broken mid-word, a table w
 - [ ] **Step 2:** Announce in the upgrade notes that `GET /api/admin/audit` goes in the next release, with the replacement `GET /api/audit/events?scope=tapas`, which takes the same API tokens.
 
 **Checkpoint (controller, after the last task; implementers ignore):** run validation, paste evidence, open PR(s), STOP for go-ahead.
+
+**Evidence:** run on 2026-12-23.
+| Step | Result |
+|---|---|
+| default | pass: a default `javo local`, with no audit setting, gave its admin the Audit page; 33 events in pages of 2 came back once each, newest first, and the action filter matched. A signed-out caller got 401 |
+| off | pass: automated tests of the config, the chart and the gateway with an explicit `false` |
 
 ## Slice 24: Tapas: remove the page flag and the old audit route
 **Goal:** There is one audit API and no temporary flag.
@@ -1410,3 +1425,6 @@ After it merges, Slice 11 rebases: the audit Loki moves to `grafana-community/lo
 | 20 | 29 | Nothing on where alerts go | Alerts go out by email, and Grafana keeps its settings on a volume | Without a contact point nobody hears of a stopped export | yes, 2026-12-23 |
 | 20 | 30 | The audit Loki scaled to 0 for an hour | Held off for about 26 minutes with a node selector that no node matches | GitOps scales it back within minutes. Tapas retries every few seconds without giving up and the collector has no queue, so an hour tests nothing more | yes, 2026-12-23 |
 | 20 | 30 | Journey 10: visible within 10 minutes of blocking the export | The 10 minutes count from the first event that could not be delivered. The alert fired after 9.5 minutes, 11 minutes after the audit Loki went off | Until an event waits, nothing is late and the rule has nothing to measure | yes, 2026-12-23 |
+| 21 | 31 | One `UPDATE` that blanks the paths | A second one before it copies the conversation's ID of a chat upload to `object_id` | Up to 0.5.46 only the path named the conversation, and newer rows have it there | yes, 2026-12-23 |
+| 21 | 31 | No audit row holds a file path, however old | True for rows of kind `file`. The error of a failed plan to create an app can name the app's folder, and a workflow import records its folder in the repository | They hold folders, not a person's file names, and neither the page nor the export shows them | yes, 2026-12-23 |
+| 21 | 31 | Docs: `contracts.md` and `upgrades.mdx` | Also `admin/audit.md`, whose sentence on older events became false | The page would have said the opposite | told, 2026-12-23 |
