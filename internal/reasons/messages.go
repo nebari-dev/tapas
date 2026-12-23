@@ -924,7 +924,7 @@ var messages = map[MessageCode]string{
 	MsgApprovalCallbackPath:  "callbackPath is a path on the app, such as /approvals/callback.",
 	MsgApprovalSteps:         "A request has 1 to %d steps, and each step names 1 to %d approvers.",
 	MsgApprovalApprover:      "Each approver names one person or one group.",
-	MsgApprovalUnknownPerson: "No person has the Tapas id %q.",
+	MsgApprovalUnknownPerson: "No person has the id %q.",
 	MsgApprovalComment:       "A comment is text of at most %d characters.",
 
 	MsgAIOff:               "AI features are off on this installation.",
