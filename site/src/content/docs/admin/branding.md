@@ -5,7 +5,7 @@ sidebar:
   order: 11.5
 ---
 
-An install can show its own name, logo, favicon and accent colour instead of Tapas's. Everyone sees them, the sign-in page too. They are display only: Kubernetes objects, labels, cookies and environment variables keep the name `javo`.
+An install can show its own name, logo, favicon and accent colour instead of Tapas's. Everyone sees them, the sign-in page too, and so do the pages shown at an app's address when it does not open (not found, refused, not answering), which carry `svg` and `base64` images in the page itself. They are display only: Kubernetes objects, labels, cookies and environment variables keep the name `javo`.
 
 ```yaml
 branding:

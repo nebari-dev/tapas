@@ -3,7 +3,7 @@
 // finished, an app someone shared with them, an approval that waits on them,
 // or an app that stopped working. The words are the platform's or the
 // agent's own; nothing here writes a summary.
-import type { JobRuns, JobView, Plan, RunMessage, RunView, SharedApp, Workspace } from '../../api'
+import type { ApprovalRequest, JobRuns, JobView, Plan, RunMessage, RunView, SharedApp, Workspace } from '../../api'
 import { problemStep } from '../apps/status'
 import { visibleText } from '../../lib/visibleText'
 import { isFailedOutcome } from '../jobs/format'
@@ -161,6 +161,30 @@ export function approvalUpdates(plans: Plan[]): Update[] {
       agentKind: by.person ? undefined : agent.kind || undefined,
       plan: p.id,
       slugs: (p.planned.job?.calls ?? []).map((c) => c.connector),
+    },
+  ]
+}
+
+/**
+ * Requests from apps that wait on the person, as one update as approvals are:
+ * the request itself when there is one, else how many wait, with the newest
+ * under it. The Activity page lists them all.
+ */
+export function requestUpdates(requests: ApprovalRequest[]): Update[] {
+  const waiting = requests.filter((r) => r.state === 'pending').sort((a, b) => time(b.createdAt) - time(a.createdAt))
+  const r = waiting[0]
+  if (!r) return []
+  const one = waiting.length === 1
+  const app = r.app.displayName || r.app.name
+  return [
+    {
+      key: one ? `request:${r.id}` : 'requests',
+      kind: 'approval',
+      at: time(r.createdAt),
+      title: one ? r.title : `${waiting.length} requests from apps wait for you`,
+      body: one ? `Asked through ${app}, ${r.app.ownerName || r.app.owner}'s app.` : `The newest: ${r.title}`,
+      to: one ? `/approvals/requests/${encodeURIComponent(r.id)}` : '/activity',
+      person: r.requestedBy?.displayName || undefined,
     },
   ]
 }

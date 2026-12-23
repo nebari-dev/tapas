@@ -45,6 +45,7 @@ type AuthServer struct {
 	exchanges int
 	revoked   []Revocation
 	registers int
+	names     []string
 	seq       int
 	lifetime  time.Duration
 	refuse    bool
@@ -289,6 +290,8 @@ func (a *AuthServer) register(w http.ResponseWriter, r *http.Request) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	a.registers++
+	name, _ := meta["client_name"].(string)
+	a.names = append(a.names, name)
 	a.seq++
 	id, secret := "dyn-"+strconv.Itoa(a.seq), "dyn-secret-"+strconv.Itoa(a.seq)
 	meta["client_id"], meta["client_secret"] = id, secret
@@ -415,6 +418,13 @@ func (a *AuthServer) AddClient(id, secret string) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	a.clients[id] = secret
+}
+
+// RegisteredNames are the client_name of each registration, in order.
+func (a *AuthServer) RegisteredNames() []string {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return slices.Clone(a.names)
 }
 
 // Registrations is how many clients registered themselves.

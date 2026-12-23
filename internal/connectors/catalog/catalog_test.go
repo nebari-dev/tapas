@@ -1,12 +1,26 @@
 package catalog_test
 
 import (
+	"regexp"
 	"strings"
 	"testing"
 
 	"github.com/nebari-dev/javo/internal/connectors"
 	"github.com/nebari-dev/javo/internal/connectors/catalog"
 )
+
+// Admins read the setup text in the web UI, which names the install by its
+// own name (branding.name): the text never names the code base.
+func TestSetupTextDoesNotNameTheCodeBase(t *testing.T) {
+	word := regexp.MustCompile(`(?i)(?:^|[^\w/.$-])tapas(?:[^\w/.-]|\.(?:\W|$)|$)`)
+	for _, e := range catalog.All() {
+		for _, s := range []string{e.Name, e.Setup} {
+			if m := word.FindString(s); m != "" {
+				t.Errorf("%s names the code base (%q): %q", e.ID, m, s)
+			}
+		}
+	}
+}
 
 // The shipped catalogue loads: every entry validates and ids and slugs are
 // unique (Load refuses otherwise, as the cases below show).

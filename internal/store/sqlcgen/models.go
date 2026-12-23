@@ -185,6 +185,42 @@ type AppVersion struct {
 	CreatedAt    dbtime.Time
 }
 
+type ApprovalApprover struct {
+	RequestID string
+	Step      int64
+	Kind      string
+	Name      string
+}
+
+type ApprovalDecider struct {
+	RequestID string
+	Person    string
+}
+
+type ApprovalRequest struct {
+	ID               string
+	AppNamespace     string
+	AppName          string
+	AppShort         string
+	AppOwner         string
+	AppDisplay       string
+	Requester        string
+	RequesterName    string
+	Title            string
+	Details          string
+	ExternalRef      string
+	CallbackPath     string
+	State            string
+	Step             int64
+	Steps            string
+	CreatedAt        dbtime.Time
+	ExpiresAt        dbtime.Time
+	DecidedAt        dbtime.NullTime
+	CallbackDue      dbtime.NullTime
+	CallbackAttempts int64
+	AppOwnerName     string
+}
+
 type AuditEvent struct {
 	ID              string
 	At              dbtime.Time
@@ -287,6 +323,57 @@ type DeviceLogin struct {
 	Owner      string
 	AskedFrom  string
 	ClientName string
+}
+
+type GapReport struct {
+	ID              string
+	Reporter        string
+	Kind            string
+	Title           string
+	Details         string
+	CreatedAt       dbtime.Time
+	IssueRepository string
+	IssueNumber     int64
+	IssueUrl        string
+	IssueError      string
+	IssueTriedAt    dbtime.NullTime
+	SlackPostedAt   dbtime.NullTime
+	SlackError      string
+	SlackTriedAt    dbtime.NullTime
+	IssueState      string
+	IssueLabels     string
+}
+
+type GapReportChat struct {
+	ID           string
+	ReportID     string
+	Conversation string
+	Title        string
+	Messages     string
+	Count        int64
+	Position     int64
+	CreatedAt    dbtime.Time
+}
+
+type GapReportFile struct {
+	ID          string
+	Owner       string
+	ReportID    sql.NullString
+	Name        string
+	ContentType string
+	Data        []byte
+	CreatedAt   dbtime.Time
+}
+
+type GapReportUpdate struct {
+	ID       string
+	ReportID string
+	Source   string
+	Kind     string
+	Author   string
+	Text     string
+	At       dbtime.Time
+	SeenAt   dbtime.NullTime
 }
 
 type Group struct {

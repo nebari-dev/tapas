@@ -11,6 +11,7 @@ Home is a chat with pi, the same coding agent as the pi coding agent app, with t
 - The reply streams in: pi's text, and under **Working…** each tool call it makes as a row you can open to see what it sent and what came back. All of its reasoning is one **Thought** row; open it to read. Pi is asked to say nothing between steps and to answer with the result in a few sentences. When a reply made or changed an app, the app is last, under the answer, as a card with its status and an **Open** button; an app that is not running has **View app** instead, which goes to its page.
 - A call to a connector names the service and the action, with the service's logo, and says whether it reads or writes.
 - A change pi asks to make through Tapas or a connector waits for you: the chat shows the same card as **Activity**, and you approve or decline it there. When you decide on the card, the chat tells pi what you decided, and pi goes on. A decision made on the Activity page or in another tab shows on the card too, but pi isn't told: send a message to go on. If pi stops waiting before you decide (you stop its reply, for example), the request is withdrawn and can't be approved; ask pi again.
+- With two or more routine requests waiting (connector calls not marked as impossible to undo), **Approve N routine requests** at the top of **Activity** lists them with what each one sends and, once you confirm, approves each one in turn; a request that arrives while the list is open is not added to it. A message or email approved this way is sent as shown and cannot be called back. Anything else, such as giving an app a secret or a call that cannot be undone, is still decided on its own card.
 - A call the platform's policy blocked says so, with the policy's reason, apart from calls that failed. Asking again gets the same answer: change the request, or ask an admin about the policy.
 - While a reply streams the box is locked, and its button stops pi. Stop ends the reply where it is.
 - **New chat** in the header goes back to an empty Home. The header also shows the open conversation's title, the start of its first message.
@@ -31,7 +32,20 @@ Type `/` at the start of a message to see the commands you can run. The list nar
 
 The list also has pi's own commands in your chat app: prompt templates you saved in `~/.pi/agent/prompts`, skills, and commands of pi extensions. A command that has no reply, such as `/compact` or `/name`, shows a short note of what it did. A reopened conversation shows each command as you typed it.
 
-Pi's terminal-only commands, such as `/fork`, `/resume` and `/export`, are not in the chat. A chat app started before Tapas was updated lists only the chat's own commands, and passes `/compact` and `/name` to pi as plain text: stop and start it in Apps to update it.
+A command that waits for an answer typed in pi's terminal, such as `/mcp login`, shows what it said and then one sentence saying it cannot be answered in the chat: run it in a pi app from Apps instead. Pi's terminal-only commands, such as `/login`, `/settings`, `/fork`, `/resume` and `/export`, are not in the chat; typed anyway, the chat says they work only in pi's own terminal. A chat app started before Tapas was updated lists only the chat's own commands, and passes `/compact` and `/name` to pi as plain text: stop and start it in Apps to update it.
+
+## Apps and jobs in the chat
+
+The chat is already connected to Tapas, as you: ask it about your apps and jobs in plain words. It reaches them through Tapas's MCP server, named `tapas` in pi, with nothing to sign in to. Do not add this site's own `/mcp` address as another server or run `/mcp login` for it: that sign-in cannot work from the chat, and the chat removes such a server when it starts.
+
+How pi finds the app tools is your admin's choice (`ai.agent.appTools`). To pick your own, add a server of your own on the chat's helper, in a terminal of a pi app or by asking the chat to run it:
+
+```sh
+pi mcp add apps --url http://127.0.0.1:7690/mcp --exposure direct   # or deferred, codemode
+pi mcp remove apps                                                  # back to your admin's choice
+```
+
+Your server is kept when the chat app restarts. Restart the chat app (Apps) for a change to apply.
 
 ## Files
 

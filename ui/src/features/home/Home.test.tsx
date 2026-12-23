@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { Workspace } from '../../api'
 import { go, location, mockApi, renderApp } from '../../test/api'
-import { allReady, me, plan, stepsAt, stoppedIdle, ws } from '../../test/fixtures'
+import { allReady, approvalRequest, me, plan, stepsAt, stoppedIdle, ws } from '../../test/fixtures'
 import { greeting } from '../chat/shell'
 import { heroDate, heroScene } from './scene'
 
@@ -575,6 +575,17 @@ describe('Home', () => {
     expect(within(updates).getByText('Track open deals')).toBeTruthy()
     // The person each update is about is named for a screen reader and on hover.
     expect(within(updates).getAllByRole('list', { name: 'With' }).map((l) => l.textContent)).toEqual(['BBo Diaz', 'AAna Lima'])
+  })
+
+  it('lists a waiting request from an app as an update that opens it', async () => {
+    api([], true, { 'GET /api/approval-requests': { body: [approvalRequest({ createdAt: hoursAgo(1) })] } })
+    renderApp('/')
+    const updates = await screen.findByRole('region', { name: 'New updates' })
+    const request = await within(updates).findByRole('link', { name: 'Laptop for Carol, £1,200' })
+    expect(request.getAttribute('href')).toBe('/approvals/requests/r1')
+    const item = request.closest('li') as HTMLElement
+    expect(within(item).getByText("Asked through Purchases, Dave's app.")).toBeTruthy()
+    expect(within(item).getByText('Approval')).toBeTruthy()
   })
 
   it("shows a workflow run with its agent's last words and the connectors it uses", async () => {

@@ -28,7 +28,7 @@ func newUserRemoveCmd(newClaims homeclaims.Factory, openStore dbflag.Opener) *co
 	var cluster func() (executor string, onCluster bool, err error)
 	cmd := &cobra.Command{
 		Use:   "remove <identity name | username | email>",
-		Short: "Remove a person (local account or single sign-on): end their sessions, revoke their API tokens and agent access, delete their secrets and connected accounts and forget their home",
+		Short: "Remove a person (local account or single sign-on): end their sessions, revoke their API tokens and agent access, delete their secrets, connected accounts and gap reports and forget their home",
 		Long: "Finds the person by identity name (such as alice-1a2b3c4d), by local account name, or by the " +
 			"username or email they sign in with (ignoring case). When more than one person matches, nothing is " +
 			"removed and the command lists them; rerun with the identity name of the one to remove.\n\n" +
@@ -37,6 +37,7 @@ func newUserRemoveCmd(newClaims homeclaims.Factory, openStore dbflag.Opener) *co
 			"While the person has apps or jobs nothing is removed, unless --delete-apps-and-jobs deletes them too.\n\n" +
 			"Every workflow the person published is withdrawn from the shared workflows, with all its versions; " +
 			"copies other people installed keep their files and keep running.\n\n" +
+			"Every gap report the person sent is deleted, with what is attached to it; the issues filed on GitHub for them stay there, without their name.\n\n" +
 			"The person's home folder is forgotten: it is no longer listed or backed up (its claims are labelled " +
 			"javo.nebari.dev/forgotten=true so the controller does not find them again). Its files stay on " +
 			"their claim, and the same person coming back gets them back (for a local account, `javo user add --reuse-person`), " +
@@ -219,6 +220,13 @@ func (r remover) remove(ctx context.Context, who string) (string, error) {
 	if err != nil {
 		return "", failed("withdrawing their published workflows", err)
 	}
+	// Deleted, not kept anonymous: what a report holds (their words, and
+	// later their screenshots and chats) is the person's own. The issue it
+	// became on GitHub stays, without their name.
+	gaps, err := r.db.GapReports().DeleteFor(ctx, cliActor, m.name)
+	if err != nil {
+		return "", failed("deleting their gap reports", err)
+	}
 	if err := r.db.AgentSettings().Delete(ctx, m.name); err != nil {
 		return "", failed("deleting their agent model setting", err)
 	}
@@ -258,6 +266,13 @@ func (r remover) remove(ctx context.Context, who string) (string, error) {
 		done = append(done, "1 published workflow withdrawn")
 	default:
 		done = append(done, fmt.Sprintf("%d published workflows withdrawn", withdrawn))
+	}
+	switch gaps {
+	case 0:
+	case 1:
+		done = append(done, "1 gap report deleted")
+	default:
+		done = append(done, fmt.Sprintf("%d gap reports deleted", gaps))
 	}
 	if m.account != "" {
 		done = append([]string{"local account deleted"}, done...)

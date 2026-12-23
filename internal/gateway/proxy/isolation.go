@@ -128,11 +128,10 @@ func inApp(path, base string) bool {
 
 // refuseFromAnotherApp answers a request fromAnotherApp refused: the branded
 // page for a navigation (it shows in the frame), plain text otherwise.
-func refuseFromAnotherApp(w http.ResponseWriter, r *http.Request) {
-	msg := reasons.Msg(reasons.MsgOpenedFromAnotherApp)
+func (p *proxy) refuseFromAnotherApp(w http.ResponseWriter, r *http.Request) {
 	if r.Header.Get("Sec-Fetch-Mode") == "navigate" {
-		writePage(w, http.StatusForbidden, page{Title: msg, Link: "/apps", LinkText: "See your apps"})
+		p.pages.show(w, http.StatusForbidden, reasons.MsgOpenedFromAnotherApp, false)
 		return
 	}
-	http.Error(w, msg, http.StatusForbidden)
+	http.Error(w, reasons.Msg(reasons.MsgOpenedFromAnotherApp), http.StatusForbidden)
 }

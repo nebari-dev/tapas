@@ -524,9 +524,11 @@ var sessionOnlyRoutes = []struct {
 	{IsConnectorChange, reasons.MsgConnectorChangeSessionOnly},
 	{anyMethod(IsMemoryDelete), reasons.MsgMemoryDeleteSessionOnly},
 	{IsJobConnectorsChange, reasons.MsgJobConnectorsSessionOnly},
+	{anyMethod(IsApprovalDecision), reasons.MsgApprovalSessionOnly},
 	{IsWorkflowChange, reasons.MsgWorkflowSessionOnly},
 	{anyMethod(IsAILimitsAdmin), reasons.MsgAILimitsSessionOnly},
 	{anyMethod(IsCalendarRead), reasons.MsgCalendarSessionOnly},
+	{IsGapReportSend, reasons.MsgGapReportSessionOnly},
 	{anyMethod(IsFramesRead), reasons.MsgFramesPageSessionOnly},
 	{anyMethod(IsQuestionsRoute), reasons.MsgQuestionsSessionOnly},
 	{anyMethod(IsJobStateRead), reasons.MsgJobStateSessionOnly},
@@ -1030,6 +1032,23 @@ func IsPlanDecision(p string) bool {
 	return ok && (verb == "approve" || verb == "reject")
 }
 
+// ApprovalRequestsRoute is where apps ask people for business approvals.
+const ApprovalRequestsRoute = "/api/approval-requests"
+
+// IsApprovalDecision is true for the route that decides an app's approval
+// request, /api/approval-requests/<id>/decide, which only a signed-in
+// person in the browser may use: no token, so neither the app nor anything
+// holding the person's token, can decide for them. The path is cleaned
+// first, as IsPlanDecision does; OpenAPI path templates ({id}) match too.
+func IsApprovalDecision(p string) bool {
+	rest, ok := strings.CutPrefix(path.Clean("/"+p), ApprovalRequestsRoute+"/")
+	if !ok {
+		return false
+	}
+	id, verb, ok := strings.Cut(rest, "/")
+	return ok && id != "" && verb == "decide"
+}
+
 // IsTrustChange is true for the route that lets a coding agent act without
 // asking (or makes it ask again), which only a signed-in person in the
 // browser may use: no token, so no agent, can give itself or another agent
@@ -1050,6 +1069,14 @@ func IsFoldersChange(p string) bool { return isAppRoute(p, "folders") }
 func IsMemoryDelete(p string) bool {
 	id, ok := strings.CutPrefix(path.Clean("/"+p), "/api/memories/")
 	return ok && id != "" && !strings.Contains(id, "/")
+}
+
+// IsGapReportSend is true for a POST to /api/gaps and a PUT to
+// /api/gaps/files, after path.Clean: only the person, signed in in the
+// browser, sends a report or a picture for one (Report a gap).
+func IsGapReportSend(method, p string) bool {
+	p = path.Clean("/" + p)
+	return (method == http.MethodPost && p == "/api/gaps") || (method == http.MethodPut && p == "/api/gaps/files")
 }
 
 // IsCalendarRead is true for /api/calendar/events, which only a signed-in

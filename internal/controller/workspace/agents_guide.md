@@ -623,8 +623,41 @@ an admin changes the mode of a listed tool, or when the owner's email address
 changes. Until a new plan is approved the job makes no calls. The owner can
 also remove the job's calls at any time on the job's page. You cannot.
 
+## Report a gap
+
+When the person says something in this platform is broken or missing, or
+writes "Report a gap: ..." (the chat's `/report`), report it with the MCP tool
+`report_gap` (pi has it; other agents reach it at `$JAVO_URL/mcp`):
+
+- `kind`: `bug` or `feature`; `title`: one line.
+- A bug needs `happened` and `expected`, and takes `steps`. A feature needs
+  `problem`, and takes `solution` and `context`.
+- `chats`: attach the chat the request names ("Attach this chat (<id>)"), as
+  `[{"conversation": "<id>", "title": "<what it shows>"}]`; add `messages`
+  (ids) to attach only some of it.
+
+Write it from what the person said, in their words, and leave out secrets.
+Nothing is sent until the person approves the report on the card it shows;
+then it reaches the team as theirs. If `report_gap` is not among your tools,
+Report a gap is off on this platform: say so, and send nothing another way.
+
 ## MCP
 
+Tapas's MCP server is already connected here, as the server `tapas`, with
+the person's access (your helper adds it; there is nothing to sign in to).
+Its tools are `mcp__tapas__...`: the person's connectors, `propose_plan`,
+and, as the admin sets them, their apps' and jobs' read tools (list apps,
+an app, its diagnosis, events and logs, list jobs, a job). Where those are
+not declared to you, find them with `tool_search`, or read the same thing
+with `javo-api`. Never add `$JAVO_URL/mcp` (this platform's own public
+address) as another MCP server, and never ask the person to sign in to it:
+it is the same server, and no sign-in to it works from here. pi removes such
+an entry when it starts.
+
+A person who wants the app tools another way adds a server of their own on
+the helper, which is kept: `pi mcp add apps --url http://127.0.0.1:7690/mcp
+--exposure direct` (or `deferred`, `codemode`), and `pi mcp remove apps` to
+go back.
+
 Agents outside Tapas reach the same API at `$JAVO_URL/mcp` with a personal
-token: reads, and changes only as plans the person approves. Inside this app,
-use `javo-api`.
+token: reads, and changes only as plans the person approves.

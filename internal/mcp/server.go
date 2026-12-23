@@ -77,6 +77,8 @@ type Config struct {
 	Version string
 	// Broker offers connectors' tools; nil offers none.
 	Broker Broker
+	// ReportGap offers ReportGapTool: Report a gap is on (gapReports.enabled).
+	ReportGap bool
 }
 
 // MaxSessionsPerPerson is how many MCP sessions one person may hold open at
@@ -103,6 +105,10 @@ func NewHandler(cfg Config) http.Handler {
 		server.AddTool(t.tool, t.handle)
 	}
 	if t := proposePlanTool(cfg); t.tool != nil {
+		server.AddTool(t.tool, t.handle)
+	}
+	if cfg.ReportGap {
+		t := reportGapTool(cfg)
 		server.AddTool(t.tool, t.handle)
 	}
 	for _, t := range runTools(cfg) {
@@ -174,14 +180,15 @@ func capSessions(next http.Handler, server *sdk.Server) http.Handler {
 // sessionHeader carries the MCP session id (Streamable HTTP).
 const sessionHeader = "Mcp-Session-Id"
 
-// MetadataHandler serves the protected resource metadata (RFC 9728).
-func MetadataHandler(publicURL string) http.Handler {
+// MetadataHandler serves the protected resource metadata (RFC 9728),
+// naming the resource name, the product as the install brands it.
+func MetadataHandler(publicURL, name string) http.Handler {
 	base := strings.TrimRight(publicURL, "/")
 	return auth.ProtectedResourceMetadataHandler(&oauthex.ProtectedResourceMetadata{
 		Resource:               base + Route,
 		ScopesSupported:        []string{ScopeRead, ScopeWrite},
 		BearerMethodsSupported: []string{"header"},
-		ResourceName:           model.ProductName,
+		ResourceName:           name,
 		ResourceDocumentation:  base + "/settings/tokens",
 	})
 }
@@ -343,12 +350,13 @@ func proposeTool(cfg Config, a actions.Info) tool {
 // (pod/files/agents/pi-setup.mjs exposes it to the model).
 const ProposePlanTool = "propose_plan"
 
-// proposePlanTool is ProposePlanTool. It offers the actions of cfg.Actions
-// and actions.JobConnectors, which has no propose tool of its own: its one
-// parameter is a JSON object the agents' guide teaches. A connector's call
-// is left to the connector's own tool. A nil tool when there is no action.
+// proposePlanTool is ProposePlanTool. It offers the actions of cfg.Actions,
+// actions.JobConnectors (its one parameter is a JSON object the agents'
+// guide teaches) and actions.ImportWorkflow, which have no propose tool of
+// their own. A connector's call is left to the connector's own tool. A nil
+// tool when there is no action.
 func proposePlanTool(cfg Config) tool {
-	ids := make([]string, 0, len(cfg.Actions)+1)
+	ids := make([]string, 0, len(cfg.Actions)+2)
 	for _, a := range cfg.Actions {
 		ids = append(ids, a.ID)
 	}
@@ -388,6 +396,63 @@ func proposePlanTool(cfg Config) tool {
 			return errorResult("Give what the change acts on as target."), nil
 		}
 		return cfg.proposeResult(ctx, req, actions.Proposal{Action: args.Action, Target: args.Target, Params: args.Params})
+	}}
+}
+
+// ReportGapTool reports a bug or asks for a feature for the person the agent
+// works for. It proposes a report-gap plan (internal/gateway/gaps): the
+// person reads the report on a card and approves it before it is sent.
+const ReportGapTool = "report_gap"
+
+// reportGapFields are report_gap's string arguments, the report's fields.
+var reportGapFields = []struct{ name, doc string }{
+	{"title", "One line, at most 200 characters"},
+	{"happened", "Bug: what happened (required for a bug)"},
+	{"expected", "Bug: what the person expected (required for a bug)"},
+	{"steps", "Bug: the steps that make it happen, one a line"},
+	{"problem", "Feature: the problem it solves (required for a feature)"},
+	{"solution", "Feature: the solution proposed"},
+	{"context", "Feature: anything else that helps"},
+}
+
+func reportGapTool(cfg Config) tool {
+	props := map[string]any{
+		"kind": map[string]any{"type": "string", "enum": []string{"bug", "feature"}, "description": "bug, or feature for a feature request"},
+		"chats": map[string]any{"type": "array", "maxItems": 3, "description": "The person's conversations to attach, the current one usually",
+			"items": map[string]any{"type": "object", "required": []string{"conversation", "title"}, "additionalProperties": false,
+				"properties": map[string]any{
+					"conversation": map[string]any{"type": "string", "description": "the conversation's id"},
+					"title":        map[string]any{"type": "string", "description": "what to call it in the report"},
+					"messages":     map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "ids of the messages to attach; none attaches them all"},
+				}}},
+	}
+	for _, f := range reportGapFields {
+		props[f.name] = map[string]any{"type": "string", "description": f.doc}
+	}
+	t := &sdk.Tool{
+		Name: ReportGapTool,
+		Description: "Report a bug or ask for a feature for the person, to the team that builds this platform. " +
+			"Draft it from what the person said; they read it on a card and approve it before it is sent.",
+		InputSchema: map[string]any{"type": "object", "properties": props, "required": []string{"kind", "title"}, "additionalProperties": false},
+	}
+	return tool{tool: t, handle: func(ctx context.Context, req *sdk.CallToolRequest) (*sdk.CallToolResult, error) {
+		var args map[string]json.RawMessage
+		if err := json.Unmarshal(req.Params.Arguments, &args); err != nil {
+			return errorResult("Give the report's fields as an object."), nil
+		}
+		params := map[string]string{}
+		for k, v := range args {
+			if k == "chats" {
+				params[k] = string(v)
+				continue
+			}
+			var s string
+			if err := json.Unmarshal(v, &s); err != nil {
+				return errorResult("Give " + k + " as a string."), nil
+			}
+			params[k] = s
+		}
+		return cfg.proposeResult(ctx, req, actions.Proposal{Action: "report-gap", Target: "report", Params: params})
 	}}
 }
 

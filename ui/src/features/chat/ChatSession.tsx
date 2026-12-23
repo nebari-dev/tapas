@@ -2,6 +2,7 @@
 // chunk, loaded when the composer first gets focus. useChat lives here, and
 // this view stays mounted through Home's transition, so the stream is never
 // owned by something that unmounts.
+import { usePromptInputController } from '@/components/ai-elements/prompt-input'
 import { useChat } from '@ai-sdk/react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { DefaultChatTransport, type UIMessage } from 'ai'
@@ -33,6 +34,7 @@ import { modelNames } from './modelNames'
 import { LimitNotice } from './LimitNotice'
 import { type ProviderFailure, providerFailure } from './providerError'
 import { Reason, reasonOf, useChatApp, useListedTitle, useModelLimit } from './queries'
+import { useGapsShown } from '../gaps/queries'
 import { ChatHeader } from './ChatHeader'
 import { setChatTitle, titleOf } from './shell'
 import { ToolNotice, markOf } from './ToolCall'
@@ -310,6 +312,25 @@ export function Parts({
   )
 }
 
+/** Under a finished reply, while Report a gap is on: starts /report about it in the chat box. */
+function ReplyActions({ message }: { message: UIMessage }) {
+  const gaps = useGapsShown()
+  const { textInput } = usePromptInputController()
+  if (!gaps || !textOf(message)) return null
+  const report = () => {
+    textInput.setInput(`/report About your reply ${message.id}: `)
+    const box = document.querySelector<HTMLTextAreaElement>('.chat-composer textarea')
+    box?.focus()
+  }
+  return (
+    <div className="reply-actions">
+      <button type="button" className="reply-action" aria-label="Report a gap about this reply" onClick={report}>
+        Report a gap
+      </button>
+    </div>
+  )
+}
+
 export default function ChatSession({ id, first, onControls }: Props) {
   const fresh = first !== undefined
   const app = useChatApp()
@@ -582,6 +603,7 @@ export default function ChatSession({ id, first, onControls }: Props) {
                     <Parts message={m} streaming={(streaming || awaited) && m === last} newest={m === last} links={links} onFollowUp={controls.current.send} />
                   </MessageContent>
                   {said && <MemoryNote said={said} live={!saved.current.has(m.id)} replied={!(m === lastAsked && (streaming || m.id.startsWith('pending-')))} />}
+                  {m.role === 'assistant' && !(streaming && m === last) && <ReplyActions message={m} />}
                 </Message>
               )
             })}

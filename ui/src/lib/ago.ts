@@ -13,3 +13,13 @@ export function ago(iso: string | undefined, now = Date.now()): string {
   if (!unit) return 'just now'
   return new Intl.RelativeTimeFormat('en', { numeric: 'always' }).format(-Math.floor(seconds / unit[1]), unit[0])
 }
+
+/** How long after now an ISO time is: "in 6 days", "in under a minute"; empty for a time gone, or no or a broken time. */
+export function fromNow(iso: string | undefined, now = Date.now()): string {
+  const t = iso ? Date.parse(iso) : NaN
+  if (Number.isNaN(t) || t <= now) return ''
+  const seconds = Math.round((t - now) / 1000)
+  const unit = UNITS.find(([, size]) => seconds >= size)
+  if (!unit) return 'in under a minute'
+  return new Intl.RelativeTimeFormat('en', { numeric: 'always' }).format(Math.floor(seconds / unit[1]), unit[0])
+}

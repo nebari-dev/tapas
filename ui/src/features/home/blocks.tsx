@@ -29,6 +29,7 @@ import type { HomeBlock } from './layout'
 import { recentApps, usedLabel } from './recent'
 import { Today, type TodayContent, type TodayLayout } from './Today'
 import { Updates } from './Updates'
+import { brand, shortName } from '../../lib/brand'
 
 /** What a block is drawn with besides its settings. */
 export interface BlockContext {
@@ -746,7 +747,7 @@ export function BlockBody({ block, now, embed, editing }: { block: HomeBlock } &
   if (!def) {
     return (
       <Titled title="Block not available" label="Block not available">
-        <p className="home-empty">This block was made by a newer version of Tapas. It is kept, and shows again after an update.</p>
+        <p className="home-empty">This block was made by a newer version of {shortName(brand().name)}. It is kept, and shows again after an update.</p>
       </Titled>
     )
   }

@@ -133,3 +133,46 @@ func TestImageOriginsAreTheURLImagesHosts(t *testing.T) {
 		t.Fatalf("origins = %q", got)
 	}
 }
+
+// A page on an app's own host cannot load /branding/ from the UI's host, so
+// Embedded carries each served file in its address; a URL image stays a URL.
+func TestEmbeddedCarriesServedFilesInTheAddress(t *testing.T) {
+	t.Parallel()
+	var c config.BrandingCfg
+	c.Name, c.Accent = "Acme Lab", "#0a7d55"
+	c.Logo.Light.File = file(t, "logo.svg", []byte(svgLogo))
+	c.Logo.Dark.URL = "https://cdn.example.com/logo-dark.svg"
+	c.Favicon.File = file(t, "favicon.png", pngIcon)
+	b, err := branding.Load(c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	v := b.Embedded()
+	if v.Name != "Acme Lab" || v.Accent != "#0a7d55" || v.LogoDark != "https://cdn.example.com/logo-dark.svg" {
+		t.Fatalf("embedded = %+v", v)
+	}
+	if want := "data:image/svg+xml;base64,"; !strings.HasPrefix(v.LogoLight, want) {
+		t.Fatalf("light logo %q, want a %s address", v.LogoLight, want)
+	}
+	if want := "data:image/png;base64,"; !strings.HasPrefix(v.Favicon, want) {
+		t.Fatalf("favicon %q, want a %s address", v.Favicon, want)
+	}
+	if d := branding.Default().Embedded(); d.Name != config.DefaultBrandName || d.LogoLight != "" || d.Favicon != "" {
+		t.Fatalf("default embedded = %+v", d)
+	}
+}
+
+// Where there is room for one word (a consent screen, a sign-in prompt) the
+// name is the part before " | ", as the UI's sidebar shows it.
+func TestShortName(t *testing.T) {
+	t.Parallel()
+	for name, want := range map[string]string{"": "PowerShift", "Acme Lab": "Acme Lab", "Acme Lab | Data Hub": "Acme Lab"} {
+		b, err := branding.Load(config.BrandingCfg{Name: name})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := b.ShortName(); got != want {
+			t.Errorf("%q: %q, want %q", name, got, want)
+		}
+	}
+}

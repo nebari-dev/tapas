@@ -1392,6 +1392,22 @@ func TestMinTokenScopeRefusesConnectors(t *testing.T) {
 	}
 }
 
+// App approvals are decided in the approver's browser, so no other
+// person's app may run on the UI's origin: shares on one host are refused
+// with approvals on, and allowed with an apps host of their own.
+func TestAppApprovalsRefuseSharedAppsOnTheUIHost(t *testing.T) {
+	const on = "auth:\n  local:\n    enabled: true\nappApprovals:\n  enabled: true\n"
+	if _, err := load(t, on+"sharing:\n  allowOneHost: true\n"); err == nil || !strings.Contains(err.Error(), "appApprovals.enabled") {
+		t.Fatalf("approvals with shares on the UI host: err = %v", err)
+	}
+	if _, err := load(t, on); err != nil {
+		t.Fatalf("approvals on one host without shares: %v", err)
+	}
+	if _, err := load(t, on+"sharing:\n  allowOneHost: true\nurls:\n  uiHost: tapas.example.com\n  appsHost: apps.example.com\n"); err != nil {
+		t.Fatalf("approvals with an apps host: %v", err)
+	}
+}
+
 const personBase = oidcWithSecret
 const personTokens = "agentTokens:\n  enabled: true\n  services:\n    - {name: llm, audience: llm-gateway}\n"
 
@@ -1466,5 +1482,110 @@ func TestLoadAIIdentity(t *testing.T) {
 	}
 	if p.AI.Person.Service != "llm" || p.AI.Person.KeyManagerURL != "http://km" || len(p.AI.Person.HiddenModels) != 1 {
 		t.Fatalf("person = %+v", p.AI.Person)
+	}
+}
+
+// Reports become issues in one repository, named owner/name, with a token
+// read from a file; a repository without its token file is refused, and
+// none is fine (no issues).
+func TestLoadChecksGapReportsGitHub(t *testing.T) {
+	local := "auth:\n  local:\n    enabled: true\n"
+	gh := func(body string) string { return local + "gapReports:\n  enabled: true\n  github:\n" + body }
+	p, err := load(t, gh("    repository: acme/tapas-feedback\n    tokenFile: /etc/javo-gap-reports/github-token\n    labels: [from-tapas]\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if g := p.GapReports.GitHub; g.Repository != "acme/tapas-feedback" || g.TokenFile != "/etc/javo-gap-reports/github-token" || len(g.Labels) != 1 {
+		t.Fatalf("github = %+v", g)
+	}
+	if _, err := load(t, local+"gapReports:\n  enabled: true\n"); err != nil {
+		t.Fatalf("no repository: %v", err)
+	}
+	for name, body := range map[string]string{
+		"not owner/name":      "    repository: tapas-feedback\n    tokenFile: /t\n",
+		"a URL":               "    repository: https://github.com/acme/x\n    tokenFile: /t\n",
+		"no token file":       "    repository: acme/x\n",
+		"relative token file": "    repository: acme/x\n    tokenFile: token\n",
+		"api URL not https":   "    repository: acme/x\n    tokenFile: /t\n    apiURL: http://github.example.com/api/v3\n",
+	} {
+		t.Run(name, func(t *testing.T) {
+			if _, err := load(t, gh(body)); err == nil || !strings.Contains(err.Error(), "gapReports.github") {
+				t.Fatalf("load = %v, want an error naming gapReports.github", err)
+			}
+		})
+	}
+}
+
+// Reports are announced in one Slack channel with a bot token read from a
+// file; a channel without its token file is refused.
+func TestLoadChecksGapReportsSlack(t *testing.T) {
+	local := "auth:\n  local:\n    enabled: true\n"
+	sl := func(body string) string { return local + "gapReports:\n  enabled: true\n  slack:\n" + body }
+	p, err := load(t, sl("    channel: C0123ABCD\n    botTokenFile: /etc/javo-gap-reports/slack-bot-token\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s := p.GapReports.Slack; s.Channel != "C0123ABCD" || s.BotTokenFile != "/etc/javo-gap-reports/slack-bot-token" {
+		t.Fatalf("slack = %+v", s)
+	}
+	for name, body := range map[string]string{
+		"no token file":        "    channel: C0123ABCD\n",
+		"relative token file":  "    channel: C0123ABCD\n    botTokenFile: token\n",
+		"a channel with space": "    channel: \"dev team\"\n    botTokenFile: /t\n",
+		// A name cannot be read back to check for an earlier message.
+		"a channel name":    "    channel: product-feedback\n    botTokenFile: /t\n",
+		"a channel # name":  "    channel: \"#product-feedback\"\n    botTokenFile: /t\n",
+		"api URL not https": "    channel: C0123ABCD\n    botTokenFile: /t\n    apiURL: http://slack.example.com/api/\n",
+	} {
+		t.Run(name, func(t *testing.T) {
+			if _, err := load(t, sl(body)); err == nil || !strings.Contains(err.Error(), "gapReports.slack") {
+				t.Fatalf("load = %v, want an error naming gapReports.slack", err)
+			}
+		})
+	}
+}
+
+// Closed reports are kept for gapReports.retention.closedDays, off (0) by
+// default; a negative number is refused.
+func TestLoadGapReportsRetention(t *testing.T) {
+	local := "auth:\n  local:\n    enabled: true\n"
+	p, err := load(t, local+"gapReports:\n  enabled: true\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p.GapReports.Retention.ClosedDays != 0 {
+		t.Fatalf("default closedDays = %d, want 0 (off)", p.GapReports.Retention.ClosedDays)
+	}
+	p, err = load(t, local+"gapReports:\n  enabled: true\n  retention:\n    closedDays: 90\n")
+	if err != nil || p.GapReports.Retention.ClosedDays != 90 {
+		t.Fatalf("load = %+v, %v", p.GapReports.Retention, err)
+	}
+	if _, err := load(t, local+"gapReports:\n  enabled: true\n  retention:\n    closedDays: -1\n"); err == nil || !strings.Contains(err.Error(), "gapReports.retention.closedDays") {
+		t.Fatalf("load = %v, want an error naming gapReports.retention.closedDays", err)
+	}
+}
+
+// How the coding agents reach Tapas's own app tools on the tapas MCP
+// server (ai.agent.appTools): deferred unless the admin picks hidden or
+// direct; any other word is refused, naming the key.
+func TestAIAgentAppTools(t *testing.T) {
+	const base = "auth: {local: {enabled: true}}\n%s"
+	p, err := load(t, fmt.Sprintf(base, ""))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p.AI.Agent.AppTools != "deferred" {
+		t.Fatalf("default appTools %q", p.AI.Agent.AppTools)
+	}
+	for _, v := range []string{"hidden", "deferred", "direct"} {
+		p, err := load(t, fmt.Sprintf(base, "ai: {agent: {appTools: "+v+"}}\n"))
+		if err != nil || p.AI.Agent.AppTools != v {
+			t.Errorf("%s: %q %v", v, p.AI.Agent.AppTools, err)
+		}
+	}
+	for _, v := range []string{"codemode", "Direct", "on"} {
+		if _, err := load(t, fmt.Sprintf(base, "ai: {agent: {appTools: "+v+"}}\n")); err == nil || !strings.Contains(err.Error(), "ai.agent.appTools") {
+			t.Errorf("%s: err = %v", v, err)
+		}
 	}
 }

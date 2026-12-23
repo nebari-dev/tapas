@@ -8,6 +8,7 @@ import (
 	"crypto/rand"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"github.com/nebari-dev/javo/internal/activity"
 	"github.com/nebari-dev/javo/internal/audit/lokiread"
@@ -40,6 +41,7 @@ import (
 	"github.com/nebari-dev/javo/internal/ai/aisettings"
 	"github.com/nebari-dev/javo/internal/ai/packapi"
 	"github.com/nebari-dev/javo/internal/ai/provider"
+	"github.com/nebari-dev/javo/internal/approvals"
 	"github.com/nebari-dev/javo/internal/auth/local"
 	"github.com/nebari-dev/javo/internal/auth/session"
 	"github.com/nebari-dev/javo/internal/auth/token"
@@ -65,12 +67,14 @@ import (
 	"github.com/nebari-dev/javo/internal/features/exposuresubdomain"
 	"github.com/nebari-dev/javo/internal/gateway"
 	adminapi "github.com/nebari-dev/javo/internal/gateway/admin"
+	gwapprovals "github.com/nebari-dev/javo/internal/gateway/approvals"
 	"github.com/nebari-dev/javo/internal/gateway/authn"
 	"github.com/nebari-dev/javo/internal/gateway/branding"
 	gwconnectors "github.com/nebari-dev/javo/internal/gateway/connectors"
 	"github.com/nebari-dev/javo/internal/gateway/gatewaytest"
 	"github.com/nebari-dev/javo/internal/gateway/nebi"
 	"github.com/nebari-dev/javo/internal/gateway/personmodels"
+	"github.com/nebari-dev/javo/internal/gateway/proxy"
 	"github.com/nebari-dev/javo/internal/gateway/storage"
 	"github.com/nebari-dev/javo/internal/gateway/workflows"
 	"github.com/nebari-dev/javo/internal/httpx"
@@ -106,6 +110,12 @@ type Fixture struct {
 	ConnectorPolicy *opa.Engine
 	// Revalidator is the gateway's, for a proxy mounted on it.
 	Revalidator *authn.Revalidator
+	// Approvals is the app approvals service; nil while Options.Approvals
+	// is off.
+	Approvals *approvals.Service
+	// ApprovalCallbacks sends the callbacks it owes apps, to the address
+	// Options.AppAddr gives; nil while Options.Approvals is off.
+	ApprovalCallbacks *approvals.Callbacks
 	// AgentTokens is the gateway's agent token broker, with
 	// Options.AgentTokens; nil otherwise (the switch off).
 	AgentTokens *agenttoken.Broker
@@ -300,6 +310,15 @@ type Options struct {
 	PersonPack personmodels.Lister
 	// InternalHost is Config.InternalHost, the host pods call the gateway at.
 	InternalHost string
+	// GapReports is gapReports.enabled and GapReviewers its
+	// reviewers.groups.
+	GapReports   bool
+	GapReviewers []string
+	// GapRepository is gapReports.github.repository.
+	GapRepository string
+	// Approvals turns appApprovals.enabled on: the gateway gets
+	// Fixture.Approvals, on the fixture's clock.
+	Approvals bool
 	// AuditPage is audit.page.enabled (Config.AuditPage).
 	AuditPage bool
 	// AuditRead, AuditService and AuditExport are Config's: the client of
@@ -517,8 +536,20 @@ func New(t *testing.T, o Options, objs ...any) *Fixture {
 	if o.Memories != nil || o.MemoriesCache != nil {
 		memoriesAPI = &memories.API{Memories: o.Memories, Cache: o.MemoriesCache}
 	}
+	var appApprovals *approvals.Service
+	var callbacks *approvals.Callbacks
+	if o.Approvals {
+		appApprovals = &approvals.Service{DB: db, People: people, Now: o.Now}
+		resolve := func(context.Context, *model.App, *model.Template) (proxy.Backend, error) {
+			return proxy.Backend{}, errors.New("the fixture has no AppAddr")
+		}
+		if o.AppAddr != nil {
+			resolve = proxy.ResolveAt(exp, o.AppAddr)
+		}
+		callbacks = &approvals.Callbacks{Service: appApprovals, Send: (&gwapprovals.AppPoster{DB: db, Resolve: resolve}).Send}
+	}
 	srv := gateway.NewServer(gateway.Config{
-		Memories:   memoriesAPI,
+		Memories: memoriesAPI, Approvals: appApprovals,
 		NebiTokens: nebiTokens, Revalidator: rv,
 		Tokens: tokens, API: api, IdleStop: o.Idle,
 		Usage: o.Usage, Groups: o.Groups, Storage: o.Storage,
@@ -535,10 +566,10 @@ func New(t *testing.T, o Options, objs ...any) *Fixture {
 		TrustedAgents: !o.NoTrustedAgents, DeviceLoginOff: o.NoDeviceLogin, Connectors: conns,
 		ConnectorTokens: o.ConnectorTokens, ConnectorPolicy: checker, JobPolicy: jobRules, JobPlans: o.JobPlans, Workflows: o.Workflows, ConnectorHTTP: o.ConnectorHTTP, ConnectorVault: vlt, ConnectorSignIn: signInOf(signIn),
 		AppAddr: o.AppAddr, ChatOff: o.ChatOff, ChatStartOnHome: !o.NoChatStartOnHome, ChatUploadBytes: o.ChatUploadBytes, Activity: o.Activity,
-		AgentTokens: broker, JobModels: o.JobModels, Frames: o.Frames, InternalHost: o.InternalHost,
+		AgentTokens: broker, JobModels: o.JobModels, Frames: o.Frames, InternalHost: o.InternalHost, GapReports: config.GapReportsCfg{Enabled: o.GapReports, Reviewers: config.RoleBinding{Groups: o.GapReviewers}, GitHub: config.GapGitHubCfg{Repository: o.GapRepository}},
 		PersonModels: personModels, PackAPI: packAPI, AuditPage: o.AuditPage, AuditRead: o.AuditRead, AuditService: o.AuditService, AuditExport: o.AuditExport, OIDCIssuer: o.OIDCIssuer,
 	})
-	return &Fixture{AI: live, Connectors: conns, Vault: vlt, ConnectorPolicy: connPolicy, T: t, Client: c, Db: db, People: people, Store: sessions, Tokens: tokens, Srv: srv, Revalidator: rv, AgentTokens: broker, PersonModels: personModels, secure: o.Urls.SecureCookies(o.Secure),
+	return &Fixture{Approvals: appApprovals, ApprovalCallbacks: callbacks, AI: live, Connectors: conns, Vault: vlt, ConnectorPolicy: connPolicy, T: t, Client: c, Db: db, People: people, Store: sessions, Tokens: tokens, Srv: srv, Revalidator: rv, AgentTokens: broker, PersonModels: personModels, secure: o.Urls.SecureCookies(o.Secure),
 		o: o, roles: roles, placement: pl, groupsMaxAge: api.Tokens.GroupsMaxAge.Duration}
 }
 

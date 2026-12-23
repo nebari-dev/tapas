@@ -32,6 +32,9 @@ const (
 	// code of the apps its person may edit (CodePath on the gateway).
 	envCodeURL         = "JAVO_CODE_URL"
 	agentHelperCodeURL = "http://" + agentHelperAddr + "/api/code"
+	// envAppTools is how the agent reaches Tapas's own app tools on the
+	// MCP server (ai.agent.appTools): pi-setup.mjs applies it.
+	envAppTools = "JAVO_AGENT_APP_TOOLS"
 	// agentHelperMCPURL holds no credential: the helper adds the token.
 	agentHelperMCPURL = "http://" + agentHelperAddr + agenthelper.MCPPath
 )
@@ -66,11 +69,13 @@ const (
 // address as its model's base URL; the real one goes to the helper. When the
 // helper holds the API token and the platform serves its MCP endpoint (mcp),
 // the agent also gets JAVO_MCP_URL, the helper's address of Tapas's MCP
-// endpoint (its owner's connectors, Frames among them); it is set only where
+// endpoint (its owner's connectors, Frames among them), and with it
+// JAVO_AGENT_APP_TOOLS, appTools, how pi reaches Tapas's own app tools there
+// (ai.agent.appTools; none when empty); it is set only where
 // the helper is added, so an agent never lists a server that is not there. It runs
 // after the steps that set those variables. An agent with neither
 // credential, and every other template, is left as it is.
-func addAgentHelper(s *workload.Spec, t *model.Template, runner podspec.Image, mcp bool) {
+func addAgentHelper(s *workload.Spec, t *model.Template, runner podspec.Image, mcp bool, appTools string) {
 	if t.Spec.Category != model.CategoryAgents {
 		return
 	}
@@ -102,6 +107,9 @@ func addAgentHelper(s *workload.Spec, t *model.Template, runner podspec.Image, m
 		app.SetEnv(workload.Env{Name: envCodeURL, Value: agentHelperCodeURL})
 		if mcp {
 			app.SetEnv(workload.Env{Name: envMCPURL, Value: agentHelperMCPURL})
+			if appTools != "" {
+				app.SetEnv(workload.Env{Name: envAppTools, Value: appTools})
+			}
 		}
 	}
 
