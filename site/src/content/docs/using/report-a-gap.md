@@ -9,7 +9,7 @@ When your administrator has turned it on, report a bug or ask for a feature from
 
 1. Type `/report` and what went wrong, or what you need, for example `/report the sales chart stays empty when I pick a region`. To report about one reply, press **Report a gap** under it: the chat box starts the request for you.
 2. The chat writes the report from what you said and the conversation: a **bug** (what happened, what you expected, the steps) or a **feature request** (the problem, the solution you propose, more context), with this conversation attached.
-3. It shows the report on a card. Read it, then **Approve** to send it, or tell the chat what to change. Nothing is sent until you approve.
+3. It shows the report on a card. Read it, then press **Send report**, or tell the chat what to change. Nothing is sent until you do. The card then links **Your feedback**, where you can follow it.
 
 An agent outside the chat (Claude Code, Cursor, Claude on the web) does the same through the MCP tool `report_gap` with your token: you approve its report under **Activity** before it is sent.
 

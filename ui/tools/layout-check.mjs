@@ -182,6 +182,8 @@ const PAGES = [
   { path: '/admin/policies/greenhouse.rego%3A6?admin=1', name: 'a rule as a flow' },
   { path: '/admin/policies/greenhouse.rego%3A6?admin=1', name: 'a call traced through a rule', act: [`(() => { const set = (l, v) => { const i = [...document.querySelectorAll('label')].find((x) => x.textContent === l)?.control; if (i) { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(i, v); i.dispatchEvent(new Event('input', { bubbles: true })) } }; set('Tool', 'list_candidates') })()`, click('button', 'Trace the call'), 'new Promise((r) => setTimeout(r, 2500))'] },
   { path: '/admin/apps?admin=1' },
+  { path: '/approvals/report1', name: 'a report to send' },
+  { path: '/approvals/report1', name: 'a report just sent', act: [click('button', 'Send report')] },
   { path: '/settings/feedback' },
   { path: '/settings/feedback/r1', name: 'a report in Settings' },
   { path: '/admin/feedback?admin=1' },

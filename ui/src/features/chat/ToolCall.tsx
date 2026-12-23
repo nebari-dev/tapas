@@ -131,9 +131,10 @@ function reasonOf(message: string): string {
  * became of it once approved: a connector's call by its tool and service
  * ("notes-create-page in Notes", it ran), a change pi proposed with Tapas's
  * propose_plan by the plan's summary (it was applied: a job it creates has
- * not run yet).
+ * not run yet), or a report (it was sent).
  */
 function changeOf(p: Plan, t: { connector?: string; tool: string }, service: string | undefined): [what: string, done: string] {
+  if (p.planned.action === 'report-gap') return [`"${p.planned.summary}"`, 'it was sent']
   return t.connector ? [`${t.tool} in ${service ?? t.connector}`, 'it ran'] : [`"${p.planned.summary}"`, 'it was applied']
 }
 

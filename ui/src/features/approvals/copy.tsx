@@ -6,6 +6,7 @@ import { actionName } from '../../lib/actionName'
 import { ago } from '../../lib/ago'
 import { visibleText } from '../../lib/visibleText'
 import { brand, shortName } from '../../lib/brand'
+import { YOUR_FEEDBACK } from '../gaps/BackLink'
 import { CreateAppFiles, planFiles } from './CreateAppFiles'
 import { JobConnectorsPlan } from './JobConnectorsPlan'
 import { fieldsOf, type Field } from './values'
@@ -49,7 +50,7 @@ export interface Request {
   past: string
   /** The rows under Details. */
   details: { label: string; value: ReactNode }[]
-  /** What a connector call sends, shown on the card itself: short values beside their names, long text formatted. The raw values are under Details. */
+  /** What a connector call or a report sends, shown on the card itself: short values beside their names, long text formatted. The raw values are under Details. */
   values?: Field[]
   /** The connector a call goes to, by its short name, for its logo. */
   connector?: string
@@ -407,6 +408,31 @@ export function describe(plan: Plan): Request {
             ...shown('credentials', 'Gets', false),
           ],
           body: files.length > 0 ? <CreateAppFiles plan={plan.id} folder={folder} files={files} /> : undefined,
+        }
+      }
+      case 'report-gap': {
+        const what = p.params?.kind === 'feature' ? 'feature request' : 'bug report'
+        const ask = `Send this ${what} to the team?`
+        return {
+          ...base,
+          question: ask,
+          questionText: ask,
+          banner: `${agent} asks: send this ${what} to the team?`,
+          bannerText: `${agent} asks: send this ${what} to the team?`,
+          say: 'The team that works on reports reads this, any chat attached to it, and your name and email.',
+          chips: [],
+          primary: 'Send report',
+          applied: (
+            <>
+              Sent to the team. Follow it in <Link to={YOUR_FEEDBACK}>Your feedback</Link>.
+            </>
+          ),
+          toast: 'Sent to the team.',
+          verb: 'send the report',
+          afterFailure: 'It was not sent.',
+          past: 'You sent it.',
+          // One at a time, in the report's order. fieldsOf reads JSON and this is plain text; two chats have one name.
+          values: (p.changes ?? []).flatMap((c, i) => fieldsOf([{ ...c, to: JSON.stringify(c.to) }]).map((f) => ({ ...f, key: `${c.field} ${i}` }))),
         }
       }
       case 'delete':

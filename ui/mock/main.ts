@@ -1682,6 +1682,17 @@ window.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
     return text === undefined ? reply(404, { title: 'No such file.', status: 404 }) : new Response(text, { headers: { 'Content-Type': 'text/plain; charset=utf-8' } })
   }
   if (key === 'GET /api/plans/chat1') return reply(200, chatPlan())
+  // A report the chat drafted, at /approvals/report1.
+  if (key === 'GET /api/plans/report1')
+    return reply(200, plan({ id: 'report1', source: 'mcp:pi', requestedBy: { app: 'pi-chat', appName: 'Chat', appKind: 'chat' }, createdAt: minutesAgo(1),
+      planned: { action: 'report-gap', target: 'report', params: { kind: 'bug', title: 'The sales chart is empty after an upload' }, destructive: false,
+        summary: 'Report a bug: The sales chart is empty after an upload', changes: [
+          { field: 'Title', from: '', to: 'The sales chart is empty after an upload' },
+          { field: 'What happened', from: '', to: 'I uploaded sales.csv and asked for a chart by month. The chart came out empty.' },
+          { field: 'What you expected', from: '', to: 'A line chart of revenue by month.' },
+          { field: 'Steps', from: '', to: '1. Upload sales.csv\n2. Ask the chat for a chart by month' },
+          { field: 'Attached chat', from: '', to: 'Chart sales.csv by month' },
+        ] } }))
   if (key === 'GET /api/plans/p1') return reply(200, plan({ source: 'mcp:claude-code', planned: { action: 'stop', target: 'plots', summary: 'Stop Plot explorer', destructive: false, changes: [{ field: 'state', from: 'Running', to: 'Stopped' }] } }))
   const decided = url.pathname.match(/^\/api\/plans\/([^/]+)\/(approve|reject)$/)
   if (decided && decided[1] === jobConnectorsPlan.id && decided[2] === 'approve' && params.get('jobplans') === 'off') return reply(409, { title: JOB_PLANS_OFF, status: 409 })
