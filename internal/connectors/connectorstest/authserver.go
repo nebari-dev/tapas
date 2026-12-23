@@ -71,6 +71,9 @@ type AuthServerOptions struct {
 	// PublicClients registers every client as public: no secret and
 	// token_endpoint_auth_method none, whatever the request asked.
 	PublicClients bool
+	// CodeAnswer adds its fields to every answer to a code exchange, as
+	// Slack's names the account (team, authed_user).
+	CodeAnswer map[string]any
 }
 
 // grant is what a code or a refresh token stands for.
@@ -267,6 +270,11 @@ func (a *AuthServer) token(w http.ResponseWriter, r *http.Request) {
 	answer := map[string]any{"access_token": access, "token_type": "Bearer", "expires_in": int(a.lifetime.Seconds())}
 	if g.scope != "" {
 		answer["scope"] = g.scope
+	}
+	if f.Get("grant_type") == "authorization_code" {
+		for k, v := range a.opts.CodeAnswer {
+			answer[k] = v
+		}
 	}
 	if f.Get("grant_type") == "authorization_code" || !a.opts.NoRotation {
 		refresh := "rt-" + strconv.Itoa(a.seq)

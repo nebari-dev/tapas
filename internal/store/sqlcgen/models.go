@@ -298,6 +298,8 @@ type ConnectorConnection struct {
 	Problem         string
 	ProblemAt       dbtime.NullTime
 	CheckedAt       dbtime.Time
+	AccountTeam     string
+	AccountUser     string
 }
 
 type ConnectorOauthState struct {
@@ -619,6 +621,11 @@ type SharedFolder struct {
 	Status    string
 	Version   int64
 	CreatedAt dbtime.Time
+}
+
+type SlackEvent struct {
+	EventID string
+	TakenAt dbtime.Time
 }
 
 type StorageSetting struct {

@@ -149,6 +149,22 @@ func TestTokensAreSealedAtRest(t *testing.T) {
 	}
 }
 
+// The account a sign-in named is stored with the connection, and a refresh
+// (whose answer names none) keeps it.
+func TestTheAccountIsStoredAndOutlivesARefresh(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	f.put(t, "alice", vault.Tokens{Access: "old", Refresh: "refresh-0", Expiry: time.Now().Add(30 * time.Second),
+		Account: vault.Account{Team: "T0001", User: "U0001"}})
+	if _, err := f.v.Token(ctx, f.conn, "alice"); err != nil || f.oauth.refreshCount() != 1 {
+		t.Fatalf("Token = %v after %d refreshes, want one refresh", err, f.oauth.refreshCount())
+	}
+	rows, err := f.db.ConnectorConnections().ForAccount(ctx, f.conn.ID, "T0001", "U0001")
+	if err != nil || len(rows) != 1 || rows[0].Subject != "alice" {
+		t.Fatalf("ForAccount = %+v, %v; want alice's connection", rows, err)
+	}
+}
+
 // A ciphertext copied to another person's row does not open: it is bound to
 // the row it was sealed for.
 func TestSwappedCiphertextDoesNotOpen(t *testing.T) {

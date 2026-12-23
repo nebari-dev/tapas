@@ -333,6 +333,12 @@ gateway:
   # arrives from the same bridge address (10.42.0.1) as a proxy that
   # forwards to that NodePort, and could otherwise set any client address.
   trustedProxySecret: ""
+  # Name of a Secret in the release namespace with the Slack app's secrets,
+  # for config.slack: key signing-secret (Basic Information > Signing
+  # Secret) and key bot-token (OAuth & Permissions > Bot User OAuth Token,
+  # xoxb-). The gateway mounts it, and config.slack's files point at it
+  # unless set. Needed only with config.slack.enabled.
+  slackSecret: ""
   # Name of a Secret in the release namespace whose key client-secret is the
   # OIDC client secret. The gateway mounts it, and config.auth.oidc
   # .clientSecretFile points at it unless set. Empty: a public client.
@@ -941,6 +947,22 @@ config:
     # report never filed as an issue is never closed, so it is kept.
     retention:
       closedDays: 0
+  # Slack direct messages: a person DMs the organization's Slack app and
+  # their agent answers in the thread, as them (their own chat, their own
+  # groups, connectors and approvals; a change still waits for approval in
+  # the browser). Off by default. Needs connectors on with a Slack
+  # connector people connected (connector, below), chat on,
+  # gateway.slackSecret, and the Slack app set up as the Slack connector's
+  # setup text says (bot scopes im:history and chat:write, Event
+  # Subscriptions for message.im at https://<ui host>/slack/events, App Home
+  # messages tab on). Only direct messages to the app are answered, never
+  # channel mentions.
+  slack:
+    enabled: false
+    # The Slack workspace id (T...) whose members may use it.
+    teamID: ""
+    # The slug of the Slack connector people connect their accounts with.
+    connector: slack
   # Nebi environments: New app and New job offer the person's Nebi
   # environments, and the app or job runs in the one picked (its pixi.lock
   # is copied in at that moment and installed in the pod at each start).

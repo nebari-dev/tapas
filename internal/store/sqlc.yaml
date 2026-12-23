@@ -116,6 +116,8 @@ sql:
             go_type: {import: github.com/nebari-dev/javo/internal/store/dbtime, type: Time}
           - column: "workflow_versions.published_at"
             go_type: {import: github.com/nebari-dev/javo/internal/store/dbtime, type: Time}
+          - column: "slack_events.taken_at"
+            go_type: {import: github.com/nebari-dev/javo/internal/store/dbtime, type: Time}
           - column: "gap_reports.created_at"
             go_type: {import: github.com/nebari-dev/javo/internal/store/dbtime, type: Time}
           - column: "gap_report_files.created_at"

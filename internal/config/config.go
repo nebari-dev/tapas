@@ -70,6 +70,9 @@ type Platform struct {
 	Workflows WorkflowsCfg `json:"workflows"`
 	// Chat is the chat with pi that Home opens on (/api/chat); on by default.
 	Chat ChatCfg `json:"chat"`
+	// Slack lets people ask their agent from a direct message to the
+	// organization's Slack app; off by default.
+	Slack SlackCfg `json:"slack"`
 	// GapReports lets people report a bug or ask for a feature from inside
 	// Tapas (/api/gaps); off by default.
 	GapReports GapReportsCfg `json:"gapReports"`
@@ -882,6 +885,57 @@ func (c ChatCfg) IsEnabled() bool { return c.Enabled == nil || *c.Enabled }
 // StartsOnHome reports whether Home starts a stopped chat app.
 func (c ChatCfg) StartsOnHome() bool { return c.StartOnHome == nil || *c.StartOnHome }
 
+// SlackCfg lets a person ask their agent from a direct message to the
+// organization's Slack app (POST /slack/events): the turn runs in their own
+// chat, as them. Off by default; off, the endpoint answers 404. A sender is
+// only ever the person whose connection to Connector was made with their
+// Slack account in TeamID.
+type SlackCfg struct {
+	Enabled bool `json:"enabled"`
+	// TeamID is the Slack workspace (T...) whose members may use it; an
+	// event from any other workspace is ignored.
+	TeamID string `json:"teamID,omitempty"`
+	// Connector is the slug of the Slack connector people connect their
+	// accounts with. Default slack.
+	Connector string `json:"connector,omitempty"`
+	// SigningSecretFile holds the Slack app's signing secret, which every
+	// event is checked against.
+	SigningSecretFile string `json:"signingSecretFile,omitempty"`
+	// BotTokenFile holds the Slack app's bot token (xoxb-), which posts the
+	// replies.
+	BotTokenFile string `json:"botTokenFile,omitempty"`
+}
+
+var (
+	slackTeamPattern = regexp.MustCompile(`^T[A-Z0-9]{2,30}$`)
+	// slackSlugPattern is connectors.ValidSlug's.
+	slackSlugPattern = regexp.MustCompile(`^[a-z][a-z0-9]{1,30}$`)
+)
+
+func (c SlackCfg) validate(p Platform, bad func(key, format string, a ...any)) {
+	if !c.Enabled {
+		return
+	}
+	if !p.Connectors.Enabled {
+		bad("slack", "enabled needs connectors.enabled: a sender is found by their Slack connection")
+	}
+	if !p.Chat.IsEnabled() {
+		bad("slack", "enabled needs chat.enabled: a message runs in the person's chat")
+	}
+	if !slackTeamPattern.MatchString(c.TeamID) {
+		bad("slack.teamID", "%q is not a Slack workspace id such as T0123ABCD", c.TeamID)
+	}
+	if !slackSlugPattern.MatchString(c.Connector) {
+		bad("slack.connector", "%q is not a connector slug such as slack", c.Connector)
+	}
+	if c.SigningSecretFile == "" {
+		bad("slack.signingSecretFile", "required with slack.enabled: every event is checked against the signing secret")
+	}
+	if c.BotTokenFile == "" {
+		bad("slack.botTokenFile", "required with slack.enabled: the replies are posted with the bot token")
+	}
+}
+
 // GapReportsCfg configures Report a gap. Off by default: the routes under
 // /api/gaps answer 404 and the UI offers no form.
 type GapReportsCfg struct {
@@ -1533,6 +1587,7 @@ func (p *Platform) applyDefaults() {
 	if p.URLs.UIHost != "" {
 		setStr(&p.MCP.PublicURL, p.URLs.URLScheme()+"://"+p.URLs.UIHost)
 	}
+	setStr(&p.Slack.Connector, "slack")
 	if o := p.Auth.OIDC; o != nil {
 		setStr(&o.UsernameClaim, "preferred_username")
 		setStr(&o.GroupsClaim, "groups")
@@ -1607,6 +1662,7 @@ func (p Platform) Validate() error {
 	if p.Connectors.Enabled && !filepath.IsAbs(p.Connectors.Policy.RulesDir) {
 		bad("connectors.policy.rulesDir", "%q is not an absolute directory: connectors need the rules every call is checked against", p.Connectors.Policy.RulesDir)
 	}
+	p.Slack.validate(p, bad)
 	for i, h := range p.Connectors.InternalHosts {
 		if h == "" || strings.ContainsAny(h, ":/@?# \t") {
 			bad(fmt.Sprintf("connectors.internalHosts[%d]", i), "%q is not a host name such as mcp-slack.tapas.svc (no scheme, port or path)", h)

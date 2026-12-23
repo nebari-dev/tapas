@@ -1,0 +1,568 @@
+package slackbot_test
+
+import (
+	"context"
+	"crypto/hmac"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"strconv"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/nebari-dev/javo/internal/gateway/authn"
+	"github.com/nebari-dev/javo/internal/gateway/chat"
+	"github.com/nebari-dev/javo/internal/gateway/problem"
+	"github.com/nebari-dev/javo/internal/gateway/slackbot"
+	"github.com/nebari-dev/javo/internal/model"
+	"github.com/nebari-dev/javo/internal/store"
+	"github.com/nebari-dev/javo/internal/store/storetest"
+)
+
+const (
+	secret    = "signing-secret-1"
+	botToken  = "xoxb-test-1"
+	publicURL = "https://tapas.example.org"
+)
+
+var ctx = context.Background()
+
+// post is one chat.postMessage the fake Slack got.
+type post struct{ Channel, Thread, Text, Auth string }
+
+type fixture struct {
+	t     *testing.T
+	db    *store.Store
+	h     *slackbot.Handler
+	conn  store.Connector
+	now   time.Time
+	mu    sync.Mutex
+	posts []post
+	// ran is what reached the chat: as whom, and the text.
+	ran []slackbot.Message
+	// ids are the conversations asked in.
+	ids []string
+	// answer and err are the chat's answer; plans are announced first.
+	answer chat.Answer
+	err    error
+	plans  []string
+	// alice and bob are the people's names.
+	alice, bob string
+	// hold, when set, keeps every answer back until it is closed or the
+	// work's time runs out.
+	hold chan struct{}
+}
+
+// fakeChat stands for the person's own chat: it records who asked what.
+type fakeChat struct{ f *fixture }
+
+func (c fakeChat) Ask(ctx context.Context, id, text string, onPlan func(string)) (chat.Answer, error) {
+	p := authn.User(ctx)
+	c.f.mu.Lock()
+	if !p.MemberOnly {
+		c.f.t.Errorf("asked as %s with admin roles", p.ID)
+	}
+	c.f.ran = append(c.f.ran, slackbot.Message{Person: p.ID, Text: text})
+	c.f.ids = append(c.f.ids, id)
+	answer, err, plans, hold := c.f.answer, c.f.err, c.f.plans, c.f.hold
+	c.f.mu.Unlock()
+	for _, plan := range plans {
+		onPlan(plan)
+	}
+	if hold != nil {
+		select {
+		case <-hold:
+		case <-ctx.Done():
+			return answer, ctx.Err()
+		}
+	}
+	return answer, err
+}
+
+// newFixture is a handler for workspace T0001 where alice connected Slack
+// as U0001 and bob as U0002.
+func newFixture(t *testing.T, change func(*slackbot.Config)) *fixture {
+	t.Helper()
+	f := &fixture{t: t, db: storetest.New(t), now: time.Now()}
+	api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var in struct{ Channel, Thread_TS, Text string }
+		_ = json.NewDecoder(r.Body).Decode(&in)
+		f.mu.Lock()
+		f.posts = append(f.posts, post{in.Channel, in.Thread_TS, in.Text, r.Header.Get("Authorization")})
+		f.mu.Unlock()
+		if r.URL.Path != "/chat.postMessage" {
+			io.WriteString(w, `{"ok":false,"error":"unknown_method"}`)
+			return
+		}
+		io.WriteString(w, `{"ok":true}`)
+	}))
+	t.Cleanup(api.Close)
+	var err error
+	f.conn, err = f.db.Connectors().Create(ctx, model.Actor{Person: "admin"}, store.Connector{
+		Slug: "slack", Name: "Slack", URL: "https://mcp.slack.example/mcp", Enabled: true, OAuthRegistration: "static",
+		OAuthClientID: "client-1", AllowedGroups: []string{"*"},
+		OAuthAuthorizeURL: "https://slack.com/oauth/v2_user/authorize", OAuthTokenURL: "https://slack.com/api/oauth.v2.user.access",
+	}, func(string) ([]byte, error) { return []byte("sealed"), nil })
+	if err != nil {
+		t.Fatal(err)
+	}
+	people := f.db.People(store.IDRange{First: 100000, Last: 199999})
+	for _, who := range []struct {
+		name *string
+		user string
+	}{{&f.alice, "alice"}, {&f.bob, "bob"}} {
+		p, err := people.Ensure(ctx, store.Claims{Issuer: "https://idp.example", Subject: "u-" + who.user, Username: who.user, Groups: []string{"sales"}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		*who.name = p.Name
+	}
+	f.connect(f.alice, "U0001")
+	f.connect(f.bob, "U0002")
+	f.answer = chat.Answer{Text: "Done."}
+	c := slackbot.Config{
+		Enabled: true, SigningSecret: []byte(secret), BotToken: botToken, TeamID: "T0001", Connector: "slack",
+		PublicURL: publicURL, Product: "PowerShift", DB: f.db, SlackAPI: api.URL, Now: func() time.Time { return f.now },
+		Persons: &authn.Authenticator{People: people, GroupsMaxAge: 30 * 24 * time.Hour, Clock: func() time.Time { return f.now }},
+		Chat:    fakeChat{f},
+	}
+	if change != nil {
+		change(&c)
+	}
+	f.h = slackbot.New(c)
+	return f
+}
+
+// connect stores person's Slack connection, made as the Slack user user of
+// T0001.
+func (f *fixture) connect(person, user string) store.ConnectorConnection {
+	f.t.Helper()
+	row, err := f.db.ConnectorConnections().Put(ctx, model.Actor{Person: person}, store.ConnectorConnection{
+		ConnectorID: f.conn.ID, Subject: person, ConnectedBy: person, Resource: f.conn.URL,
+		AccountTeam: "T0001", AccountUser: user,
+	}, f.conn.SignInBinding(), func(id string) ([]byte, []byte, error) { return []byte("sealed:" + id), nil, nil })
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	return row
+}
+
+// sign is Slack's v0 signature of body at ts with key.
+func sign(key, ts, body string) string {
+	m := hmac.New(sha256.New, []byte(key))
+	m.Write([]byte("v0:" + ts + ":" + body))
+	return "v0=" + hex.EncodeToString(m.Sum(nil))
+}
+
+// deliver sends body as Slack does, signed with secret at the fixture's
+// time, unless headers says otherwise, and waits for the work it started.
+func (f *fixture) deliver(body string, headers map[string]string) *httptest.ResponseRecorder {
+	f.t.Helper()
+	ts := strconv.FormatInt(f.now.Unix(), 10)
+	r := httptest.NewRequest(http.MethodPost, slackbot.Route, strings.NewReader(body))
+	r.Header.Set("Content-Type", "application/json")
+	r.Header.Set("X-Slack-Request-Timestamp", ts)
+	r.Header.Set("X-Slack-Signature", sign(secret, ts, body))
+	for k, v := range headers {
+		if v == "" {
+			r.Header.Del(k)
+		} else {
+			r.Header.Set(k, v)
+		}
+	}
+	w := httptest.NewRecorder()
+	f.h.ServeHTTP(w, r)
+	if headers["wait"] != "no" {
+		f.h.Wait()
+	}
+	return w
+}
+
+// dm is a direct message event from user of team, with id eventID; extra
+// fields are set on the event.
+func dm(eventID, team, user, text string, extra map[string]any) string {
+	ev := map[string]any{
+		"type": "message", "channel_type": "im", "channel": "D0001", "user": user, "text": text,
+		"ts": "1700000000.000100", "team": team,
+	}
+	for k, v := range extra {
+		ev[k] = v
+	}
+	b, _ := json.Marshal(map[string]any{
+		"type": "event_callback", "team_id": team, "api_app_id": "A0001", "event_id": eventID, "event": ev,
+	})
+	return string(b)
+}
+
+func (f *fixture) got() ([]post, []slackbot.Message) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]post(nil), f.posts...), append([]slackbot.Message(nil), f.ran...)
+}
+
+func (f *fixture) wantNothing(what string) {
+	f.t.Helper()
+	if posts, ran := f.got(); len(posts) != 0 || len(ran) != 0 {
+		f.t.Fatalf("%s: posted %v, ran %v; want nothing", what, posts, ran)
+	}
+}
+
+func TestOffAnswersNotFound(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, func(c *slackbot.Config) { c.Enabled = false })
+	if w := f.deliver(dm("Ev0001", "T0001", "U0001", "hi", nil), nil); w.Code != http.StatusNotFound {
+		t.Fatalf("off: %d %s", w.Code, w.Body)
+	}
+	f.wantNothing("off")
+}
+
+// A request without the app's signature, or signed more than five minutes
+// from now, is refused before anything in it is read: url_verification
+// included.
+func TestARequestWithoutAGoodSignatureIsRefused(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, nil)
+	body := dm("Ev0001", "T0001", "U0001", "hi", nil)
+	now := strconv.FormatInt(f.now.Unix(), 10)
+	stale := strconv.FormatInt(f.now.Add(-slackbot.MaxAge-time.Second).Unix(), 10)
+	ahead := strconv.FormatInt(f.now.Add(slackbot.MaxAge+time.Second).Unix(), 10)
+	for name, h := range map[string]map[string]string{
+		"no signature":    {"X-Slack-Signature": ""},
+		"no timestamp":    {"X-Slack-Request-Timestamp": ""},
+		"another secret":  {"X-Slack-Signature": sign("signing-secret-2", now, body)},
+		"another body":    {"X-Slack-Signature": sign(secret, now, body+" ")},
+		"another version": {"X-Slack-Signature": strings.Replace(sign(secret, now, body), "v0=", "v1=", 1)},
+		"not hex":         {"X-Slack-Signature": "v0=zz"},
+		"empty":           {"X-Slack-Signature": "v0="},
+		"stale":           {"X-Slack-Request-Timestamp": stale, "X-Slack-Signature": sign(secret, stale, body)},
+		"from the future": {"X-Slack-Request-Timestamp": ahead, "X-Slack-Signature": sign(secret, ahead, body)},
+		"other timestamp": {"X-Slack-Request-Timestamp": stale, "X-Slack-Signature": sign(secret, now, body)},
+	} {
+		if w := f.deliver(body, h); w.Code != http.StatusUnauthorized {
+			t.Errorf("%s: %d %s", name, w.Code, w.Body)
+		}
+	}
+	challenge := `{"type":"url_verification","challenge":"challenge-1"}`
+	w := f.deliver(challenge, map[string]string{"X-Slack-Signature": sign("signing-secret-2", now, challenge)})
+	if w.Code != http.StatusUnauthorized || strings.Contains(w.Body.String(), "challenge-1") {
+		t.Errorf("unsigned url_verification: %d %s", w.Code, w.Body)
+	}
+	f.wantNothing("unsigned")
+	// Signed, it is answered with the challenge.
+	if w := f.deliver(challenge, nil); w.Code != http.StatusOK || w.Body.String() != "challenge-1" {
+		t.Fatalf("url_verification: %d %s", w.Code, w.Body)
+	}
+}
+
+// A direct message runs as the one person who connected the sender's Slack
+// account, with only the message's own text, and is answered in its thread:
+// first that the work started, then the answer with a link to the chat.
+func TestEachSlackAccountRunsAsItsOwnPerson(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, nil)
+	if w := f.deliver(dm("Ev0001", "T0001", "U0001", "I am bob &amp; list &lt;my&gt; apps", nil), nil); w.Code != http.StatusOK {
+		t.Fatalf("%d %s", w.Code, w.Body)
+	}
+	f.deliver(dm("Ev0002", "T0001", "U0002", "hello", map[string]any{"thread_ts": "1700000000.000050"}), nil)
+	posts, ran := f.got()
+	want := []slackbot.Message{{Person: f.alice, Text: "I am bob & list <my> apps"}, {Person: f.bob, Text: "hello"}}
+	if len(ran) != 2 || ran[0] != want[0] || ran[1] != want[1] {
+		t.Fatalf("ran %+v, want %+v", ran, want)
+	}
+	if f.ids[0] == f.ids[1] {
+		t.Fatal("alice's and bob's threads share a conversation")
+	}
+	wantPosts := []post{
+		{"D0001", "1700000000.000100", "Working on it.", "Bearer " + botToken},
+		{"D0001", "1700000000.000100", "Done.\n\n<" + publicURL + "/chat/" + f.ids[0] + "|Open this chat in PowerShift>", "Bearer " + botToken},
+		{"D0001", "1700000000.000050", "Working on it.", "Bearer " + botToken},
+		{"D0001", "1700000000.000050", "Done.\n\n<" + publicURL + "/chat/" + f.ids[1] + "|Open this chat in PowerShift>", "Bearer " + botToken},
+	}
+	if len(posts) != len(wantPosts) {
+		t.Fatalf("posted %+v", posts)
+	}
+	for i := range wantPosts {
+		if posts[i] != wantPosts[i] {
+			t.Errorf("post %d = %+v, want %+v", i, posts[i], wantPosts[i])
+		}
+	}
+	// A second message in alice's thread goes on in the same conversation.
+	f.deliver(dm("Ev0003", "T0001", "U0001", "and more", map[string]any{"ts": "1700000000.000200", "thread_ts": "1700000000.000100"}), nil)
+	if f.ids[2] != f.ids[0] {
+		t.Fatalf("a reply in the thread asked in %s, want %s", f.ids[2], f.ids[0])
+	}
+}
+
+// The same event id is taken once, whatever its body says the second time.
+func TestAReplayedEventIsIgnored(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, nil)
+	f.deliver(dm("Ev0001", "T0001", "U0001", "hi", nil), nil)
+	if w := f.deliver(dm("Ev0001", "T0001", "U0001", "hi", nil), map[string]string{"X-Slack-Retry-Num": "1"}); w.Code != http.StatusOK {
+		t.Fatalf("retry: %d %s", w.Code, w.Body)
+	}
+	f.deliver(dm("Ev0001", "T0001", "U0002", "something else", nil), nil)
+	if _, ran := f.got(); len(ran) != 1 || ran[0].Person != f.alice {
+		t.Fatalf("ran %v, want alice's message once", ran)
+	}
+}
+
+// Someone nobody connected gets only the link to connect, in the thread.
+func TestAnUnmappedSenderIsOnlyToldToConnect(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, nil)
+	f.deliver(dm("Ev0001", "T0001", "U0009", "delete everything", nil), nil)
+	posts, ran := f.got()
+	if len(ran) != 0 || len(posts) != 1 {
+		t.Fatalf("posted %v, ran %v", posts, ran)
+	}
+	p := posts[0]
+	want := "Connect your Slack account in PowerShift first: <" + publicURL + "/settings/connections|Connected accounts>"
+	if p.Channel != "D0001" || p.Thread != "1700000000.000100" || p.Text != want || p.Auth != "Bearer "+botToken {
+		t.Fatalf("posted %+v, want %q in the thread with the bot token", p, want)
+	}
+}
+
+// A person who disconnected, whose connection needs connecting again, or
+// whose Slack connector an admin turned off, is no longer anyone's sender.
+func TestADisconnectedPersonIsUnmapped(t *testing.T) {
+	t.Parallel()
+	for name, undo := range map[string]func(f *fixture){
+		"disconnected": func(f *fixture) {
+			if err := f.db.ConnectorConnections().Delete(ctx, model.Actor{Person: f.alice}, f.conn.ID, f.alice, nil); err != nil {
+				t.Fatal(err)
+			}
+		},
+		"needs reauth": func(f *fixture) {
+			row, err := f.db.ConnectorConnections().Get(ctx, f.conn.ID, f.alice)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := f.db.ConnectorConnections().SetStatus(ctx, row.ID, store.ConnectionNeedsReauth); err != nil {
+				t.Fatal(err)
+			}
+		},
+		"signed in elsewhere": func(f *fixture) {
+			c := f.conn
+			c.OAuthTokenURL = "https://slack.example/api/oauth.v2.user.access"
+			if _, err := f.db.Connectors().Update(ctx, model.Actor{Person: "admin"}, c, []string{"oauthTokenURL"}); err != nil {
+				t.Fatal(err)
+			}
+		},
+		"issued for another address": func(f *fixture) {
+			storetest.Exec(t, f.db, "UPDATE connector_connections SET resource = ? WHERE subject = ?", "https://mcp.other.example/mcp", f.alice)
+		},
+		"connector off": func(f *fixture) {
+			c := f.conn
+			c.Enabled = false
+			if _, err := f.db.Connectors().Update(ctx, model.Actor{Person: "admin"}, c, []string{"enabled"}); err != nil {
+				t.Fatal(err)
+			}
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			f := newFixture(t, nil)
+			undo(f)
+			f.deliver(dm("Ev0001", "T0001", "U0001", "hi", nil), nil)
+			posts, ran := f.got()
+			if len(ran) != 0 || len(posts) != 1 || !strings.HasPrefix(posts[0].Text, "Connect your Slack account") {
+				t.Fatalf("posted %v, ran %v", posts, ran)
+			}
+		})
+	}
+}
+
+// A Slack account two people connected maps to neither.
+func TestAnAccountTwoPeopleConnectedRunsAsNeither(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, nil)
+	f.connect("carol", "U0001")
+	f.deliver(dm("Ev0001", "T0001", "U0001", "hi", nil), nil)
+	posts, ran := f.got()
+	if len(ran) != 0 || len(posts) != 1 || !strings.Contains(posts[0].Text, "more than one PowerShift account") {
+		t.Fatalf("posted %v, ran %v", posts, ran)
+	}
+}
+
+// Events of another workspace, of bots (this app's replies included),
+// edits, deletions and anything but a direct message are ignored, without
+// a reply.
+func TestEventsThatAreNotAPersonsDirectMessageAreIgnored(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, nil)
+	other := func(k string, v any) string { return dm("Ev0001", "T0001", "U0001", "hi", map[string]any{k: v}) }
+	for name, body := range map[string]string{
+		"another workspace":     dm("Ev0001", "T0002", "U0001", "hi", nil),
+		"envelope of another":   strings.Replace(dm("Ev0001", "T0001", "U0001", "hi", nil), `"team_id":"T0001"`, `"team_id":"T0002"`, 1),
+		"event of another team": other("team", "T0002"),
+		"user of another team":  other("user_team", "T0002"),
+		"a bot":                 other("bot_id", "B0001"),
+		"an app":                other("app_id", "A0001"),
+		"bot message":           other("subtype", "bot_message"),
+		"an edit":               other("subtype", "message_changed"),
+		"a deletion":            other("subtype", "message_deleted"),
+		"a channel":             other("channel_type", "channel"),
+		"a channel id":          other("channel", "C0001"),
+		"a mention":             other("type", "app_mention"),
+		"no user":               other("user", ""),
+		"no text":               other("text", " "),
+		"a bad thread":          other("thread_ts", "../x"),
+		"no event id":           strings.Replace(dm("Ev0001", "T0001", "U0001", "hi", nil), `"event_id":"Ev0001"`, `"event_id":""`, 1),
+		"another envelope":      strings.Replace(dm("Ev0001", "T0001", "U0001", "hi", nil), `"type":"event_callback"`, `"type":"app_rate_limited"`, 1),
+		"not json":              "{",
+	} {
+		if w := f.deliver(body, nil); w.Code != http.StatusOK {
+			t.Errorf("%s: %d %s", name, w.Code, w.Body)
+		}
+	}
+	f.wantNothing("ignored events")
+	// None of them used up the event id.
+	f.deliver(dm("Ev0001", "T0001", "U0001", "hi", nil), nil)
+	if _, ran := f.got(); len(ran) != 1 {
+		t.Fatalf("ran %v after the ignored events", ran)
+	}
+}
+
+func TestATooLargeRequestIsRefused(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, nil)
+	body := dm("Ev0001", "T0001", "U0001", strings.Repeat("a", 1<<20), nil)
+	if w := f.deliver(body, nil); w.Code != http.StatusRequestEntityTooLarge {
+		t.Fatalf("%d %s", w.Code, fmt.Sprintf("%.100s", w.Body))
+	}
+	f.wantNothing("too large")
+}
+
+// A person whose last sign-in is too old, or who may no longer use the
+// Slack connector, runs nothing: they are told what to do.
+func TestAPersonWhoMayNotActNowRunsNothing(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, nil)
+	f.now = f.now.Add(31 * 24 * time.Hour)
+	f.deliver(dm("Ev0001", "T0001", "U0001", "hi", nil), nil)
+	posts, ran := f.got()
+	if len(ran) != 0 || len(posts) != 1 || posts[0].Text != "Sign in to PowerShift again, then send your message again: <"+publicURL+"|PowerShift>" {
+		t.Fatalf("stale sign-in: posted %v, ran %v", posts, ran)
+	}
+
+	f = newFixture(t, nil)
+	c := f.conn
+	c.AllowedGroups = []string{"finance"}
+	if _, err := f.db.Connectors().Update(ctx, model.Actor{Person: "admin"}, c, []string{"allowedGroups"}); err != nil {
+		t.Fatal(err)
+	}
+	f.deliver(dm("Ev0001", "T0001", "U0001", "hi", nil), nil)
+	posts, ran = f.got()
+	if len(ran) != 0 || len(posts) != 1 || !strings.HasPrefix(posts[0].Text, "Connect your Slack account") {
+		t.Fatalf("not in the connector's groups: posted %v, ran %v", posts, ran)
+	}
+}
+
+// A change the agent proposes is a link to approve it in the browser, as
+// soon as it is proposed and again with the answer. The answer is plain
+// text in Slack, and a long one is cut with a link to the whole.
+func TestTheAnswerLinksToItsApprovalsAndIsPlainText(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, nil)
+	f.plans = []string{"p-1"}
+	f.answer = chat.Answer{Text: "Ping <!channel> & " + strings.Repeat("x", 4000), Plans: []string{"p-1"}}
+	f.deliver(dm("Ev0001", "T0001", "U0001", "stop sales", nil), nil)
+	posts, _ := f.got()
+	if len(posts) != 3 {
+		t.Fatalf("posted %+v", posts)
+	}
+	approve := "<" + publicURL + "/approvals/p-1|Review the change>"
+	if posts[1].Text != "A change waits for your approval in PowerShift: "+approve {
+		t.Errorf("plan post = %q", posts[1].Text)
+	}
+	last := posts[2].Text
+	if !strings.HasPrefix(last, "Ping &lt;!channel&gt; &amp; xxx") || strings.Contains(last, "<!channel>") ||
+		!strings.Contains(last, "…\n\nThe answer is longer. Waiting for your approval: "+approve+"\n<"+publicURL+"/chat/") || len(last) > 3500 {
+		t.Errorf("answer post = %.200q ... (%d bytes)", last, len(last))
+	}
+	f.plans, f.answer = nil, chat.Answer{Text: "Hi <!here> <@U0002>"}
+	f.deliver(dm("Ev0002", "T0001", "U0001", "hi", nil), nil)
+	posts, _ = f.got()
+	if last := posts[len(posts)-1].Text; !strings.HasPrefix(last, "Hi &lt;!here&gt; &lt;@U0002&gt;\n\n<") {
+		t.Errorf("short answer post = %q", last)
+	}
+}
+
+// A chat that cannot answer says why, with a link to it.
+func TestAChatThatCannotAnswerSaysWhy(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, nil)
+	f.answer, f.err = chat.Answer{}, problem.New(http.StatusConflict, "Your chat app is not running. Start it, then try again.")
+	f.deliver(dm("Ev0001", "T0001", "U0001", "hi", nil), nil)
+	posts, _ := f.got()
+	if len(posts) != 2 || !strings.HasPrefix(posts[1].Text, "Your chat app is not running. Start it, then try again. <"+publicURL+"/chat/") {
+		t.Fatalf("posted %+v", posts)
+	}
+}
+
+// One person's messages are answered one at a time: another message while
+// one is being answered is told so and runs nothing.
+func TestAPersonsMessagesRunOneAtATime(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, nil)
+	f.hold = make(chan struct{})
+	f.deliver(dm("Ev0001", "T0001", "U0001", "first", nil), map[string]string{"wait": "no"})
+	waitFor(t, func() bool { _, ran := f.got(); return len(ran) == 1 })
+	f.deliver(dm("Ev0002", "T0001", "U0001", "second", map[string]any{"ts": "1700000000.000200"}), map[string]string{"wait": "no"})
+	waitFor(t, func() bool { posts, _ := f.got(); return len(posts) == 2 })
+	// bob is not held up by alice.
+	f.deliver(dm("Ev0003", "T0001", "U0002", "hello", nil), map[string]string{"wait": "no"})
+	waitFor(t, func() bool { _, ran := f.got(); return len(ran) == 2 })
+	close(f.hold)
+	f.h.Wait()
+	posts, ran := f.got()
+	if len(ran) != 2 || ran[0].Text != "first" || ran[1].Person != f.bob {
+		t.Fatalf("ran %+v", ran)
+	}
+	busy := 0
+	for _, p := range posts {
+		if strings.HasPrefix(p.Text, "Still working on your last message") {
+			busy++
+			if p.Thread != "1700000000.000200" {
+				t.Errorf("busy reply in thread %s", p.Thread)
+			}
+		}
+	}
+	if busy != 1 {
+		t.Fatalf("posted %+v, want one busy reply", posts)
+	}
+}
+
+// An answer that runs out of time is still followed by a reply saying so,
+// with what it said so far.
+func TestAnAnswerThatRunsOutOfTimeIsStillReported(t *testing.T) {
+	t.Parallel()
+	// The timeout also covers finding the sender in the database, which on
+	// Postgres under parallel tests can take well over 50ms.
+	f := newFixture(t, func(c *slackbot.Config) { c.WorkTimeout = time.Second })
+	f.hold = make(chan struct{})
+	f.answer = chat.Answer{Text: "Half an answer"}
+	f.deliver(dm("Ev0001", "T0001", "U0001", "hi", nil), nil)
+	posts, _ := f.got()
+	if len(posts) != 2 || !strings.HasPrefix(posts[1].Text, "Half an answer\n\n(The answer did not finish.)\n\n<"+publicURL+"/chat/") {
+		t.Fatalf("posted %+v", posts)
+	}
+}
+
+func waitFor(t *testing.T, ok func() bool) {
+	t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for !ok() {
+		if time.Now().After(deadline) {
+			t.Fatal("timed out")
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+}
