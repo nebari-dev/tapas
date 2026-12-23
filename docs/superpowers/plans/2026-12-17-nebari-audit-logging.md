@@ -1067,8 +1067,8 @@ The browser check found what the tests did not: words broken mid-word, a table w
 |---|---|
 | plan | pass: 10 to add, 0 to change, 0 to destroy, all for the audit bucket and its identity. Applied from a saved plan; a fresh plan then showed no changes |
 | setup | the setup job ran once on the deployment and passed: it created only the group, the client, the scope and its two mappers, and the group has 0 members |
-| token | not run on the deployment. On a throwaway Keycloak 26.8.1: `aud` is `audit`, and `groups` holds `/auditors` for a member only; without the scope the exchange is refused; the audiences of the other services' tokens are unchanged |
-| unchanged | in part: Tapas restarted and is healthy, and its site answers. Signing in and using an agent have not been checked by a person |
+| token | pass, 2026-12-23: on the deployment, the access token evaluated for an auditor with `audit-audience` has `audit` in `aud` and `/auditors` in `groups`. On a throwaway Keycloak 26.8.1: `aud` is `audit`, and `groups` holds `/auditors` for a member only; without the scope the exchange is refused; the audiences of the other services' tokens are unchanged |
+| unchanged | pass, 2026-12-23: Tapas restarted and is healthy, its site answers, and a person signed in and an agent answered |
 
 **Checkpoint review:** `fable-reviewer`, 2026-12-22: nothing blocks. One minor finding, fixed: a group that already existed would have been taken over with its members unseen, so the job's readback now prints how many members it has. Its undeclared deviations are rows below. The task review's four findings were in the docs and are fixed.
 
