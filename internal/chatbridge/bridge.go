@@ -980,6 +980,14 @@ func (b *Bridge) send(w http.ResponseWriter, r *http.Request) {
 		source = has(ctx, c.pi, name)
 		cancel()
 	}
+	if note := terminalOnlyNote(name); isCmd && source == "" && note != "" {
+		// Pi would send it to the model as words.
+		started = true
+		go b.builtin(c, run, body.Text, func(context.Context) (string, error) { return note, nil })
+		streamHeaders(w)
+		run.follow(r.Context(), w)
+		return
+	}
 	sentAt := b.cfg.Now().UnixMilli()
 
 	sub := c.pi.subscribe()
@@ -1039,12 +1047,26 @@ wait:
 		Disposition string `json:"disposition"`
 	}
 	_ = json.Unmarshal(a.r.Data, &disp)
+	// pi wrote what came before its answer before the answer itself: take
+	// what is still buffered, so a command's notices are all here.
+drain:
+	for {
+		select {
+		case ev, ok := <-sub.events:
+			if !ok {
+				break drain
+			}
+			early = append(early, ev)
+		default:
+			break drain
+		}
+	}
 
 	handled := disp.Disposition == "handled"
 	var rec *Record
 	switch {
 	case handled && source == "extension":
-		rec = &Record{Text: body.Text, Note: "Ran /" + name + ".", At: sentAt}
+		rec = &Record{Text: body.Text, Note: commandNote(body.Text, name, early), At: sentAt}
 	case !handled && (source == "prompt" || source == "skill"):
 		rec = &Record{Text: body.Text, Typed: true, At: sentAt}
 	}

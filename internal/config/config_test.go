@@ -1468,3 +1468,28 @@ func TestLoadAIIdentity(t *testing.T) {
 		t.Fatalf("person = %+v", p.AI.Person)
 	}
 }
+
+// How the coding agents reach Tapas's own app tools on the tapas MCP
+// server (ai.agent.appTools): deferred unless the admin picks hidden or
+// direct; any other word is refused, naming the key.
+func TestAIAgentAppTools(t *testing.T) {
+	const base = "auth: {local: {enabled: true}}\n%s"
+	p, err := load(t, fmt.Sprintf(base, ""))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p.AI.Agent.AppTools != "deferred" {
+		t.Fatalf("default appTools %q", p.AI.Agent.AppTools)
+	}
+	for _, v := range []string{"hidden", "deferred", "direct"} {
+		p, err := load(t, fmt.Sprintf(base, "ai: {agent: {appTools: "+v+"}}\n"))
+		if err != nil || p.AI.Agent.AppTools != v {
+			t.Errorf("%s: %q %v", v, p.AI.Agent.AppTools, err)
+		}
+	}
+	for _, v := range []string{"codemode", "Direct", "on"} {
+		if _, err := load(t, fmt.Sprintf(base, "ai: {agent: {appTools: "+v+"}}\n")); err == nil || !strings.Contains(err.Error(), "ai.agent.appTools") {
+			t.Errorf("%s: err = %v", v, err)
+		}
+	}
+}

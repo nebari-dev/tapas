@@ -440,3 +440,55 @@ func withRecords(msgs []Message, recs []Record) []Message {
 	}
 	return out
 }
+
+// terminalOnly are pi's built-in commands that exist only in its terminal
+// (pi 1.4.0, core/slash-commands.js, BUILTIN_SLASH_COMMANDS): in RPC mode
+// pi sends them to the model as words. The bridge runs /compact and /name
+// itself, and the chat runs /new and /model in the browser.
+var terminalOnly = map[string]bool{
+	"settings": true, "model": true, "tree": true, "thinking": true, "scoped-models": true, "export": true,
+	"import": true, "share": true, "bug": true, "copy": true, "session": true, "changelog": true,
+	"hotkeys": true, "fork": true, "clone": true, "trust": true, "login": true, "logout": true,
+	"new": true, "resume": true, "reload": true, "quit": true,
+}
+
+// terminalOnlyNote is what the chat says for one of pi's terminal-only
+// commands, "" for any other name.
+func terminalOnlyNote(name string) string {
+	if !terminalOnly[name] {
+		return ""
+	}
+	return "/" + name + " works only in pi's own terminal, not in the chat: open a pi app from Apps to run it there."
+}
+
+// commandNote is what the chat says a command with no reply did: what it
+// told the person (its notices), and, when it asked a question the chat
+// cannot show (a dialog, answered as cancelled), where to run it instead.
+// "Ran /name." when it said nothing.
+func commandNote(text, name string, events [][]byte) string {
+	var said []string
+	asked := false
+	for _, ev := range events {
+		var e struct {
+			Type    string `json:"type"`
+			Method  string `json:"method"`
+			Message string `json:"message"`
+		}
+		if json.Unmarshal(ev, &e) != nil || e.Type != "extension_ui_request" {
+			continue
+		}
+		switch {
+		case e.Method == "notify" && strings.TrimSpace(e.Message) != "":
+			said = append(said, strings.TrimSpace(e.Message))
+		case dialogs[e.Method]:
+			asked = true
+		}
+	}
+	if asked {
+		said = append(said, strings.TrimSpace(text)+" waits for an answer typed in pi's own terminal, which the chat cannot give: run it in a pi app from Apps instead.")
+	}
+	if len(said) == 0 {
+		return "Ran /" + name + "."
+	}
+	return strings.Join(said, "\n")
+}

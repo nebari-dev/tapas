@@ -31,7 +31,20 @@ Type `/` at the start of a message to see the commands you can run. The list nar
 
 The list also has pi's own commands in your chat app: prompt templates you saved in `~/.pi/agent/prompts`, skills, and commands of pi extensions. A command that has no reply, such as `/compact` or `/name`, shows a short note of what it did. A reopened conversation shows each command as you typed it.
 
-Pi's terminal-only commands, such as `/fork`, `/resume` and `/export`, are not in the chat. A chat app started before Tapas was updated lists only the chat's own commands, and passes `/compact` and `/name` to pi as plain text: stop and start it in Apps to update it.
+A command that waits for an answer typed in pi's terminal, such as `/mcp login`, shows what it said and then one sentence saying it cannot be answered in the chat: run it in a pi app from Apps instead. Pi's terminal-only commands, such as `/login`, `/settings`, `/fork`, `/resume` and `/export`, are not in the chat; typed anyway, the chat says they work only in pi's own terminal. A chat app started before Tapas was updated lists only the chat's own commands, and passes `/compact` and `/name` to pi as plain text: stop and start it in Apps to update it.
+
+## Apps and jobs in the chat
+
+The chat is already connected to Tapas, as you: ask it about your apps and jobs in plain words. It reaches them through Tapas's MCP server, named `tapas` in pi, with nothing to sign in to. Do not add this site's own `/mcp` address as another server or run `/mcp login` for it: that sign-in cannot work from the chat, and the chat removes such a server when it starts.
+
+How pi finds the app tools is your admin's choice (`ai.agent.appTools`). To pick your own, add a server of your own on the chat's helper, in a terminal of a pi app or by asking the chat to run it:
+
+```sh
+pi mcp add apps --url http://127.0.0.1:7690/mcp --exposure direct   # or deferred, codemode
+pi mcp remove apps                                                  # back to your admin's choice
+```
+
+Your server is kept when the chat app restarts. Restart the chat app (Apps) for a change to apply.
 
 ## Files
 

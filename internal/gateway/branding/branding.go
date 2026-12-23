@@ -155,6 +155,10 @@ func (b *Branding) ShortName() string {
 // Content-Security-Policy must allow.
 func (b *Branding) ImageOrigins() []string { return b.origins }
 
+// Name is the product name the install shows (branding.name, else
+// config.DefaultBrandName).
+func (b *Branding) Name() string { return b.view.Name }
+
 type viewOutput struct {
 	Body BrandingView
 }
