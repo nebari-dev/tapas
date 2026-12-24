@@ -798,6 +798,10 @@ export type BrandingView = {
      * The product name the UI shows.
      */
     name: string;
+    /**
+     * The install's theme, one of those the platform ships: the look of the UI and of the apps made here.
+     */
+    theme?: string;
 };
 
 export type BucketState = {

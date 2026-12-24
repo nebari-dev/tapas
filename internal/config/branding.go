@@ -4,8 +4,11 @@ import (
 	"net/url"
 	"path/filepath"
 	"regexp"
+	"strings"
 	"unicode"
 	"unicode/utf8"
+
+	"github.com/nebari-dev/javo/internal/brandkit"
 )
 
 // DefaultBrandName is the product name the UI shows when branding.name is
@@ -16,11 +19,25 @@ const DefaultBrandName = "PowerShift | Intelligence Hub"
 // MaxBrandNameRunes caps branding.name, so it fits the sidebar and a tab title.
 const MaxBrandNameRunes = 64
 
+// The gateway serves each image given as a file at BrandImagesPath plus its
+// name, signed in or not. The controller tells apps the logo's address
+// there.
+const (
+	BrandImagesPath = "/branding/"
+	BrandLogoLight  = "logo-light"
+	BrandLogoDark   = "logo-dark"
+	BrandFavicon    = "favicon"
+)
+
 // BrandingCfg is the install's white-label look, shown to everyone,
 // signed in or not.
 type BrandingCfg struct {
 	// Name is shown in the sidebar, the sign-in page and the page title.
 	Name string `json:"name,omitempty"`
+	// Theme is the look of the web UI and of the apps made here: one of the
+	// themes the platform ships (internal/brandkit). Empty is
+	// brandkit.Default.
+	Theme string `json:"theme,omitempty"`
 	// Accent is a #rgb or #rrggbb colour for the accent of both themes;
 	// empty keeps the built-in accents.
 	Accent string `json:"accent,omitempty"`
@@ -47,7 +64,10 @@ func (i BrandImage) Set() bool { return i.URL != "" || i.File != "" }
 
 var hexColour = regexp.MustCompile(`^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$`)
 
-func (c *BrandingCfg) applyDefaults() { setStr(&c.Name, DefaultBrandName) }
+func (c *BrandingCfg) applyDefaults() {
+	setStr(&c.Name, DefaultBrandName)
+	setStr(&c.Theme, brandkit.Default)
+}
 
 func (c BrandingCfg) validate(bad func(key, format string, a ...any)) {
 	if n := utf8.RuneCountInString(c.Name); n > MaxBrandNameRunes {
@@ -58,6 +78,9 @@ func (c BrandingCfg) validate(bad func(key, format string, a ...any)) {
 			bad("branding.name", "must not hold control characters such as a new line")
 			break
 		}
+	}
+	if !brandkit.Known(c.Theme) {
+		bad("branding.theme", "%q is not a theme: pick one of %s", c.Theme, strings.Join(brandkit.Names(), ", "))
 	}
 	if c.Accent != "" && !hexColour.MatchString(c.Accent) {
 		bad("branding.accent", "%q is not a #rgb or #rrggbb colour", c.Accent)

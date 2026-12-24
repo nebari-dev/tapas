@@ -20,6 +20,7 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 
+	"github.com/nebari-dev/javo/internal/brandkit"
 	"github.com/nebari-dev/javo/internal/config"
 	"github.com/nebari-dev/javo/internal/gateway/authn"
 )
@@ -33,9 +34,9 @@ const imageCSP = "default-src 'none'; style-src 'unsafe-inline'"
 
 // The names images are served under, /branding/<name>.
 const (
-	logoLight = "logo-light"
-	logoDark  = "logo-dark"
-	favicon   = "favicon"
+	logoLight = config.BrandLogoLight
+	logoDark  = config.BrandLogoDark
+	favicon   = config.BrandFavicon
 )
 
 // BrandingView is what GET /api/branding answers. An empty image or
@@ -46,6 +47,7 @@ type BrandingView struct {
 	LogoDark  string `json:"logoDark,omitempty" doc:"The logo's address for the dark theme."`
 	Favicon   string `json:"favicon,omitempty" doc:"The browser tab icon's address."`
 	Accent    string `json:"accent,omitempty" doc:"The accent colour, #rgb or #rrggbb."`
+	Theme     string `json:"theme,omitempty" doc:"The install's theme, one of those the platform ships: the look of the UI and of the apps made here."`
 }
 
 type image struct {
@@ -72,9 +74,12 @@ func Default() *Branding {
 // MaxImageBytes and a PNG, JPEG, GIF, WebP, ICO or SVG. The config itself
 // was validated by config.Load.
 func Load(c config.BrandingCfg) (*Branding, error) {
-	b := &Branding{images: map[string]image{}, view: BrandingView{Name: c.Name, Accent: c.Accent}}
+	b := &Branding{images: map[string]image{}, view: BrandingView{Name: c.Name, Accent: c.Accent, Theme: c.Theme}}
 	if b.view.Name == "" {
 		b.view.Name = config.DefaultBrandName
+	}
+	if b.view.Theme == "" {
+		b.view.Theme = brandkit.Default
 	}
 	for _, s := range []struct {
 		key, name string
@@ -99,7 +104,7 @@ func Load(c config.BrandingCfg) (*Branding, error) {
 				return nil, fmt.Errorf("%s.file: %w", s.key, err)
 			}
 			b.images[s.name] = img
-			*s.out = "/branding/" + s.name + "?v=" + img.etag
+			*s.out = config.BrandImagesPath + s.name + "?v=" + img.etag
 		}
 	}
 	return b, nil
@@ -174,6 +179,9 @@ func (b *Branding) Embedded() BrandingView {
 // config.DefaultBrandName).
 func (b *Branding) Name() string { return b.view.Name }
 
+// Theme is the install's theme (branding.theme, else brandkit.Default).
+func (b *Branding) Theme() string { return b.view.Theme }
+
 type viewOutput struct {
 	Body BrandingView
 }
@@ -187,7 +195,7 @@ func (b *Branding) Register(api huma.API, mux *http.ServeMux) {
 	}, func(context.Context, *struct{}) (*viewOutput, error) {
 		return &viewOutput{Body: b.view}, nil
 	})
-	mux.HandleFunc("GET /branding/{name}", b.serveImage)
+	mux.HandleFunc("GET "+config.BrandImagesPath+"{name}", b.serveImage)
 }
 
 func (b *Branding) serveImage(w http.ResponseWriter, r *http.Request) {

@@ -71,6 +71,8 @@ type Inputs struct {
 	// EnvFiles are the files of the environment picked for the app; nil
 	// when none is.
 	EnvFiles *model.EnvironmentFiles
+	// Brand is the install's look, which the app is told of (addBrand).
+	Brand Brand
 
 	// Port is the port the app is told to serve on, where the executor
 	// picks it (the port of Executor.Addr); zero is the template's.
@@ -128,6 +130,7 @@ func Plan(in Inputs) (workload.Spec, error) {
 	}
 	addAPIToken(&s, t, in, at)
 	addGitToken(&s, ws, in.GitHolder, in.GitGen)
+	addBrand(&s, in.Brand)
 	AddEnv(&s.Main, ws.Env)
 	addAppSecrets(&s, in.Secrets)
 	addAgent(&s, ws, t, in.Agent, in.HasToken)

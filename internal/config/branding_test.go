@@ -3,6 +3,8 @@ package config
 import (
 	"strings"
 	"testing"
+
+	"github.com/nebari-dev/javo/internal/brandkit"
 )
 
 const localAuth = "auth:\n  local:\n    enabled: true\n"
@@ -15,6 +17,31 @@ func TestBrandingDefaultsToTapas(t *testing.T) {
 	b := p.Branding
 	if b.Name != DefaultBrandName || b.Accent != "" || b.Logo.Light.Set() || b.Logo.Dark.Set() || b.Favicon.Set() {
 		t.Fatalf("branding = %+v", b)
+	}
+	if b.Theme != brandkit.Default {
+		t.Fatalf("branding.theme = %q, want the default theme %q", b.Theme, brandkit.Default)
+	}
+}
+
+// An install picks one of the themes the platform ships, by name.
+func TestBrandingReadsItsTheme(t *testing.T) {
+	for _, name := range brandkit.Names() {
+		p, err := load(t, localAuth+"branding:\n  theme: "+name+"\n")
+		if err != nil {
+			t.Fatalf("theme %s: %v", name, err)
+		}
+		if p.Branding.Theme != name {
+			t.Fatalf("branding.theme = %q, want %q", p.Branding.Theme, name)
+		}
+	}
+}
+
+// A theme the platform does not ship is refused, and the error says which
+// ones it has.
+func TestBrandingRejectsAnUnknownTheme(t *testing.T) {
+	_, err := load(t, localAuth+"branding:\n  theme: midnight\n")
+	if err == nil || !strings.Contains(err.Error(), "branding.theme") || !strings.Contains(err.Error(), brandkit.Default) {
+		t.Fatalf("err = %v, want one naming branding.theme and the themes there are", err)
 	}
 }
 

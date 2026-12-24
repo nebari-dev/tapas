@@ -506,6 +506,7 @@ imagePullSecrets:
 {{- end -}}
 {{- $out := dict "logo" (dict "light" (get $imgs "logo-light") "dark" (get $imgs "logo-dark")) "favicon" (get $imgs "favicon") -}}
 {{- with .Values.branding.name }}{{ $_ := set $out "name" . }}{{ end -}}
+{{- with .Values.branding.theme }}{{ $_ := set $out "theme" . }}{{ end -}}
 {{- with .Values.branding.accent }}{{ $_ := set $out "accent" . }}{{ end -}}
 {{- toJson $out -}}
 {{- end -}}

@@ -25,5 +25,6 @@ Update the guide in the same PR when a change alters what it says, in particular
 - what an app or job a coding agent made may run in that agent's lock (`agentmade.go`, `landlock.go`);
 - the shipped templates (`deploy/helm/javo/files/templates/`), their names, or the fields `GET /api/templates`
   returns;
-- where a command runs or which variables an app gets (`build.go`, `plan.go`, `pod/files/pod-user.sh`);
+- where a command runs or which variables an app gets (`build.go`, `plan.go`, `brand.go`, `pod/files/pod-user.sh`);
+- the brand kit's files or what they hold (`internal/brandkit`, `pod/files/brand/`);
 - the API paths and bodies the guide calls.

@@ -92,6 +92,11 @@ type Reconciler struct {
 	// LockAgents starts the coding agents locked in with Landlock (config
 	// workloads.landlock).
 	LockAgents bool
+	// Brand is the install's look (BrandOf the platform's branding), which
+	// every app is told of when it starts. It is not part of an app's
+	// fingerprint: a running app keeps the look it started with until its
+	// next start.
+	Brand Brand
 	// AllowedRegistries is containerImages.allowedRegistries: an app's own
 	// image is checked again when its pod is built, so tightening the list
 	// stops apps saved before. Empty allows any registry.
@@ -506,7 +511,7 @@ func (r *Reconciler) run(ctx context.Context, p *pass) (verdict, error) {
 		Envs:      r.Envs,
 		APIAccess: access, HasToken: hasToken, APIURL: r.APIURL, APIInternalURL: r.APIInternalURL,
 		GitHolder: p.gitHolder, GitGen: p.gitGen, Secrets: appSecrets, Agent: agent, Maker: p.maker,
-		Port: port,
+		Port: port, Brand: r.Brand,
 	}
 	if r.Host != nil {
 		host := r.Host(ref)

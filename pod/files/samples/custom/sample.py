@@ -18,6 +18,41 @@ args = parser.parse_args()
 base = args.base_url if args.base_url.endswith("/") else args.base_url + "/"
 
 
+# The look of the page when it runs outside Tapas: plain, light and dark.
+FALLBACK_CSS = """
+  :root {
+    color-scheme: light dark;
+    --brand-bg: #f6f7f9; --brand-surface: #ffffff; --brand-subtle: #f0f2f5; --brand-border: #e3e6eb;
+    --brand-text: #16181d; --brand-text-muted: #5b6270; --brand-accent-soft: #e8eefb; --brand-link: #2357c6;
+    --brand-font-sans: system-ui, sans-serif; --brand-font-display: system-ui, sans-serif;
+    --brand-font-mono: ui-monospace, monospace; --brand-radius: 8px;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --brand-bg: #0f1115; --brand-surface: #171a21; --brand-subtle: #1f232c; --brand-border: #272c36;
+      --brand-text: #e8eaee; --brand-text-muted: #9aa3b2; --brand-accent-soft: #1c2740; --brand-link: #8ab0ff;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--brand-bg); color: var(--brand-text); font: 16px/1.6 var(--brand-font-sans); }
+  h1 { font-weight: 600; line-height: 1.25; }
+  a { color: var(--brand-link); }
+  code { padding: 0.1em 0.35em; border-radius: 6px; background: var(--brand-subtle); font-family: var(--brand-font-mono); font-size: 0.875em; }
+"""
+
+
+def brand_css() -> str:
+    """The platform's theme for apps: Tapas names it in JAVO_THEME and has its
+    files in every app's pod (README.md in the brand folder says what is there)."""
+    files = os.environ.get("JAVO_FILES_DIR", "/opt/javo")
+    theme = os.environ.get("JAVO_THEME", "")
+    try:
+        with open(os.path.join(files, "brand", "themes", theme, "theme.css"), encoding="utf-8") as f:
+            return f.read()
+    except OSError:
+        return FALLBACK_CSS
+
+
 class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         if self.path.split("?")[0] != base:
@@ -25,7 +60,7 @@ class Handler(BaseHTTPRequestHandler):
             return
         now = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
         path = html.escape(self.path.split("?")[0])
-        body = PAGE.substitute(time=html.escape(now), path=path).encode()
+        body = PAGE.substitute(time=html.escape(now), path=path, brand_css=BRAND_CSS).encode()
         self.send_response(200)
         self.send_header("Content-Type", "text/html; charset=utf-8")
         self.send_header("Content-Length", str(len(body)))
@@ -39,53 +74,35 @@ PAGE = Template("""<!doctype html>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Your custom app is running</title>
-<!-- The page uses IBM Plex Sans and Fira Code when the viewer has them
-     installed and system fonts otherwise: no web fonts are fetched, so it
-     also works where the app has no internet access. -->
+<!-- The page is drawn in the platform's theme: its colors and fonts as
+     --brand-* custom properties, light and dark (see brand_css below). Fonts
+     are used when the viewer has them installed and system fonts otherwise:
+     no web fonts are fetched, so it also works where the app has no internet
+     access. -->
 <style>
-  :root {
-    --bg: #f6f7f9; --card: #ffffff; --text: #16181d; --muted: #5b6270;
-    --line: #e3e6eb; --code: #f0f2f5; --link: #2357c6;
-    --brand: #3776ab; --logo: var(--brand);
-    color-scheme: light dark;
-  }
-  @media (prefers-color-scheme: dark) {
-    :root {
-      --bg: #0f1115; --card: #171a21; --text: #e8eaee; --muted: #9aa3b2;
-      --line: #272c36; --code: #1f232c; --link: #8ab0ff;
-      --logo: color-mix(in srgb, var(--brand), #fff 25%);
-    }
-  }
-  * { box-sizing: border-box; }
-  body {
-    margin: 0; min-height: 100vh; display: grid; place-items: center; padding: 24px 16px;
-    background: var(--bg); color: var(--text);
-    font: 16px/1.6 "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
-  }
+$brand_css
+  /* This page's own layout, drawn in the theme's tokens. */
+  body { min-height: 100vh; display: grid; place-items: center; padding: 24px 16px; }
   main {
     width: 100%; max-width: 34rem; padding: 40px;
-    background: var(--card); border: 1px solid var(--line); border-radius: 16px;
+    background: var(--brand-surface); border: 1px solid var(--brand-border); border-radius: calc(var(--brand-radius) * 2);
     box-shadow: 0 1px 2px rgb(0 0 0 / 0.04), 0 8px 24px rgb(0 0 0 / 0.04);
   }
   .logo {
     width: 56px; height: 56px; display: grid; place-items: center; border-radius: 14px;
-    background: color-mix(in srgb, var(--brand) 12%, transparent);
+    background: var(--brand-accent-soft);
   }
-  .logo svg { width: 32px; height: 32px; fill: var(--logo); }
-  h1 { margin: 24px 0 8px; font-size: 1.6rem; font-weight: 600; line-height: 1.25; letter-spacing: -0.01em; }
-  p { margin: 0; color: var(--muted); }
-  code, dd { font-family: "Fira Code", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 0.875em; }
-  code { padding: 0.1em 0.35em; border-radius: 6px; background: var(--code); color: var(--text); overflow-wrap: anywhere; }
-  dl { margin: 28px 0 0; padding-top: 20px; border-top: 1px solid var(--line); display: grid; grid-template-columns: auto 1fr; gap: 6px 20px; font-size: 0.875rem; }
-  dt { color: var(--muted); }
-  dd { margin: 0; overflow-wrap: anywhere; }
-  footer { margin-top: 28px; display: flex; align-items: center; gap: 8px; font-size: 0.875rem; color: var(--muted); }
+  .logo svg { width: 32px; height: 32px; fill: var(--brand-link); }
+  h1 { margin: 24px 0 8px; font-size: 1.6rem; }
+  p { margin: 0; color: var(--brand-text-muted); }
+  code { color: var(--brand-text); overflow-wrap: anywhere; }
+  dl { margin: 28px 0 0; padding-top: 20px; border-top: 1px solid var(--brand-border); display: grid; grid-template-columns: auto 1fr; gap: 6px 20px; font-size: 0.875rem; }
+  dt { color: var(--brand-text-muted); }
+  dd { margin: 0; overflow-wrap: anywhere; font-family: var(--brand-font-mono); font-size: 0.875em; }
+  footer { margin-top: 28px; display: flex; align-items: center; gap: 8px; font-size: 0.875rem; color: var(--brand-text-muted); }
   footer svg { width: 16px; height: 16px; fill: currentColor; }
-  a { color: var(--link); text-decoration: none; }
+  a { text-decoration: none; }
   a:hover { text-decoration: underline; }
-  nav { margin-top: 20px; display: flex; flex-wrap: wrap; gap: 8px; }
-  nav a { padding: 6px 12px; border: 1px solid var(--line); border-radius: 8px; font-size: 0.875rem; }
-  nav a:hover { text-decoration: none; border-color: var(--link); }
   @media (max-width: 480px) { main { padding: 28px 24px; } }
 </style>
 </head>
@@ -109,5 +126,6 @@ PAGE = Template("""<!doctype html>
 </html>
 """)
 
+BRAND_CSS = brand_css()
 host = os.environ.get("JAVO_LISTEN_ADDR", "0.0.0.0")
 ThreadingHTTPServer((host, args.port), Handler).serve_forever()

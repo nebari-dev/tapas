@@ -501,6 +501,11 @@ tolerations: []
 # served with a Content-Security-Policy that stops it from running script.
 branding:
   name: "" # product name in the sidebar, sign-in page and tab title; default "PowerShift | Intelligence Hub", shown as "PowerShift" in the sidebar and tab
+  # The look of the web UI and of the apps made here: one of the themes the
+  # platform ships (internal/brandkit), "powershift" (the default) or
+  # "openteams". Apps are told it as JAVO_THEME and find its files in
+  # /opt/javo/brand; a running app follows a change at its next start.
+  theme: ""
   accent: "" # "#rrggbb" or "#rgb", the accent of both themes; default the built-in blue
   logo:
     # Top left of the sidebar, drawn 30px high, and centered on the sign-in

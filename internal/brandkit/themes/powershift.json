@@ -1,0 +1,42 @@
+{
+  "name": "powershift",
+  "title": "PowerShift",
+  "fonts": {
+    "sans": "Inter, system-ui, -apple-system, Segoe UI, Roboto, sans-serif",
+    "display": "Inter Tight, Inter, system-ui, -apple-system, Segoe UI, Roboto, sans-serif",
+    "mono": "Fira Code, ui-monospace, Menlo, Consolas, monospace"
+  },
+  "radius": "8px",
+  "light": {
+    "bg": "#f8f9fc",
+    "surface": "#ffffff",
+    "subtle": "#f4f4f6",
+    "border": "#e4e4e7",
+    "text": "#262628",
+    "textMuted": "#55555e",
+    "accent": "#022791",
+    "onAccent": "#ffffff",
+    "accentSoft": "#e7ecfc",
+    "link": "#022791",
+    "ok": "#16a34a",
+    "warn": "#b45309",
+    "err": "#b91c1c",
+    "chart": ["#022791", "#4d75fe", "#faa944", "#34d399", "#ff8a69", "#8b5cf6"]
+  },
+  "dark": {
+    "bg": "#0b0d14",
+    "surface": "#262931",
+    "subtle": "#16181f",
+    "border": "#3a3d46",
+    "text": "#ebedf2",
+    "textMuted": "#a1a3a8",
+    "accent": "#9db3ff",
+    "onAccent": "#16224a",
+    "accentSoft": "#23293f",
+    "link": "#9db3ff",
+    "ok": "#22c55e",
+    "warn": "#f59e0b",
+    "err": "#f87171",
+    "chart": ["#9db3ff", "#4d75fe", "#faa944", "#34d399", "#ff8a69", "#a78bfa"]
+  }
+}

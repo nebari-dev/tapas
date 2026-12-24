@@ -38,6 +38,16 @@ describe('brand', () => {
     expect(document.documentElement.style.getPropertyValue('--on-ink')).toBe('')
   })
 
+  it('marks the page with the install\'s theme, for the rules of the themes other than the built-in one', () => {
+    applyBrand({ name: 'Acme Lab', theme: 'openteams' })
+    expect(document.documentElement.dataset.brand).toBe('openteams')
+    // The built-in look needs no mark: theme.css is it.
+    applyBrand(DEFAULT_BRAND)
+    expect(document.documentElement.dataset.brand).toBeUndefined()
+    applyBrand({ name: 'Acme Lab', theme: 'powershift' })
+    expect(document.documentElement.dataset.brand).toBeUndefined()
+  })
+
   it('keeps the built-in favicon and accent without branding', () => {
     document.head.innerHTML = '<link rel="icon" href="/favicon.svg">'
     applyBrand({ name: 'Acme Lab', accent: '#0a7d55' })

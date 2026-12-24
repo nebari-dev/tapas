@@ -1,0 +1,42 @@
+{
+  "name": "openteams",
+  "title": "OpenTeams",
+  "fonts": {
+    "sans": "Inter Tight, Inter, system-ui, -apple-system, Segoe UI, Roboto, sans-serif",
+    "display": "Inter Tight, Inter, system-ui, -apple-system, Segoe UI, Roboto, sans-serif",
+    "mono": "JetBrains Mono, ui-monospace, Menlo, Consolas, monospace"
+  },
+  "radius": "8px",
+  "light": {
+    "bg": "#ffffff",
+    "surface": "#ffffff",
+    "subtle": "#f1f5f9",
+    "border": "#e2e8f0",
+    "text": "#0f172a",
+    "textMuted": "#475569",
+    "accent": "#022791",
+    "onAccent": "#ffffff",
+    "accentSoft": "#edf1ff",
+    "link": "#022791",
+    "ok": "#16a34a",
+    "warn": "#b45309",
+    "err": "#b91c1c",
+    "chart": ["#4d75fe", "#ff8a69", "#faa944", "#022791", "#34d399", "#8b5cf6"]
+  },
+  "dark": {
+    "bg": "#080d1f",
+    "surface": "#0f172a",
+    "subtle": "#1e293b",
+    "border": "#334155",
+    "text": "#ffffff",
+    "textMuted": "#94a3b8",
+    "accent": "#4d75fe",
+    "onAccent": "#080d1f",
+    "accentSoft": "#16224a",
+    "link": "#7a98fe",
+    "ok": "#22c55e",
+    "warn": "#f59e0b",
+    "err": "#f87171",
+    "chart": ["#7a98fe", "#ff8a69", "#faa944", "#a6bafe", "#34d399", "#a78bfa"]
+  }
+}

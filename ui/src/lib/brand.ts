@@ -8,6 +8,9 @@ export type Brand = BrandingView
 /** The built-in look: the PowerShift | Intelligence Hub name, the Tapas ring mark, the favicon and the navy accent. */
 export const DEFAULT_BRAND: Brand = { name: 'PowerShift | Intelligence Hub' }
 
+/** The theme theme.css is: an install on it, or on none, needs no mark on the page. */
+export const DEFAULT_THEME = 'powershift'
+
 /**
  * The name where there is room for one word, such as the sidebar's header and the tab title:
  * the part before " | ", so "PowerShift | Intelligence Hub" shows as "PowerShift".
@@ -40,6 +43,9 @@ export function applyBrand(b: Brand): void {
   current = b
   // The tab has room for one word, as the sidebar's header does.
   document.title = shortName(b.name)
+  // The install's theme (branding.theme): brand-themes.css has the tokens of each theme other than the built-in one, under this mark.
+  if (b.theme && b.theme !== DEFAULT_THEME) document.documentElement.dataset.brand = b.theme
+  else delete document.documentElement.dataset.brand
   const root = document.documentElement.style
   if (b.accent) {
     // One colour for both themes; the soft and text shades mix it with the theme's own surface and text.

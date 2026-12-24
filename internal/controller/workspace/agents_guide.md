@@ -175,6 +175,56 @@ javo-api POST /api/plans '{"source":"mcp:agent","proposal":{"action":"create-app
 When you can write the files yourself, write them in your folder as in step
 1 and name `file` instead.
 
+## Make it look like this platform
+
+What you make carries this platform's look, unless the person asks for
+another. `$JAVO_THEME` names the install's theme. Its files are in
+`/opt/javo/brand/themes/$JAVO_THEME/`, here and in every app that runs in
+the platform's environment (every template but `static-site` and
+`container`):
+
+- `theme.css`: the colors and fonts as `--brand-*` custom properties, light
+  and dark, and plain elements drawn in them (body, headings, links,
+  buttons, fields, tables, `.brand-card`, `.brand-badge`, `.brand-muted`).
+- `tokens.json`: the same values for code: `light` and `dark`, each with
+  `bg`, `surface`, `subtle`, `border`, `text`, `textMuted`, `accent`,
+  `onAccent`, `accentSoft`, `link`, `ok`, `warn`, `err` and `chart` (the
+  series colors of a chart, in order), then `fonts` and `radius`.
+- `plotly-light.json` and `plotly-dark.json`: a Plotly template.
+
+- A page you write (HTML, the page of a `custom` server): use `theme.css`
+  and style the page with its `--brand-*` tokens. Never write a color or a
+  font of your own. A server reads the file when it starts, so the app
+  follows the install's theme from its next start:
+
+  ```python
+  css = open(f"/opt/javo/brand/themes/{os.environ['JAVO_THEME']}/theme.css").read()
+  ```
+
+  A single HTML file (`static-site`) is served alone: put the file's text
+  in the page's `<style>`.
+- Streamlit: do nothing. The app starts in the theme, its charts included. Write no `[theme]` in
+  `.streamlit/config.toml`, which would replace it.
+- Plotly and Dash: make the template the default before the first figure:
+
+  ```python
+  import json, os
+  import plotly.graph_objects as go
+  import plotly.io as pio
+
+  brand = f"/opt/javo/brand/themes/{os.environ['JAVO_THEME']}"
+  pio.templates["brand"] = go.layout.Template(json.load(open(f"{brand}/plotly-light.json")))
+  pio.templates.default = "plotly_white+brand"
+  ```
+
+- Other charts (Altair, Matplotlib, Bokeh): take the series colors from
+  `tokens.json` (`light.chart`), and the text and grid colors from `text`
+  and `border`.
+- `$JAVO_BRAND_NAME` is the install's name. `$JAVO_BRAND_LOGO` is the address
+  of its logo, and `$JAVO_BRAND_LOGO_DARK` the one for a dark page: when it
+  is set, show it at the top left of the page, at most 32 pixels high, with
+  the name as its `alt`. When it is not set, show no logo.
+
 ## Python: always through pixi
 
 Every Python project you start gets its own pixi workspace in its folder,

@@ -1870,6 +1870,10 @@
           "name": {
             "description": "The product name the UI shows.",
             "type": "string"
+          },
+          "theme": {
+            "description": "The install's theme, one of those the platform ships: the look of the UI and of the apps made here.",
+            "type": "string"
           }
         },
         "required": [

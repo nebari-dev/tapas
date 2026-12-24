@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/nebari-dev/javo/internal/brandkit"
 	"github.com/nebari-dev/javo/internal/config"
 	"github.com/nebari-dev/javo/internal/gateway/apitest"
 	"github.com/nebari-dev/javo/internal/gateway/branding"
@@ -33,6 +34,7 @@ type view struct {
 	LogoDark  string `json:"logoDark"`
 	Favicon   string `json:"favicon"`
 	Accent    string `json:"accent"`
+	Theme     string `json:"theme"`
 }
 
 func TestBrandingWithoutConfigIsTapasAndPublic(t *testing.T) {
@@ -42,7 +44,7 @@ func TestBrandingWithoutConfigIsTapasAndPublic(t *testing.T) {
 	if w.Code != http.StatusOK {
 		t.Fatalf("status %d %s", w.Code, w.Body)
 	}
-	if got := apitest.Decode[view](t, w); got != (view{Name: config.DefaultBrandName}) {
+	if got := apitest.Decode[view](t, w); got != (view{Name: config.DefaultBrandName, Theme: brandkit.Default}) {
 		t.Fatalf("branding = %+v", got)
 	}
 	if w := f.Do("GET", "/branding/logo-light", "", nil); w.Code != http.StatusNotFound {
@@ -174,5 +176,33 @@ func TestShortName(t *testing.T) {
 		if got := b.ShortName(); got != want {
 			t.Errorf("%q: %q, want %q", name, got, want)
 		}
+	}
+}
+
+// The UI and the apps follow the theme the install picked.
+func TestTheInstallsThemeIsInTheBranding(t *testing.T) {
+	t.Parallel()
+	var other string
+	for _, name := range brandkit.Names() {
+		if name != brandkit.Default {
+			other = name
+		}
+	}
+	if other == "" {
+		t.Skip("there is one theme")
+	}
+	b, err := branding.Load(config.BrandingCfg{Theme: other})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if b.Theme() != other {
+		t.Fatalf("Theme() = %q, want %q", b.Theme(), other)
+	}
+	f := apitest.New(t, apitest.Options{Branding: b})
+	if got := apitest.Decode[view](t, f.Do("GET", "/api/branding", "", nil)); got.Theme != other {
+		t.Fatalf("branding = %+v, want theme %q", got, other)
+	}
+	if got := branding.Default().Theme(); got != brandkit.Default {
+		t.Fatalf("the built-in look's theme = %q", got)
 	}
 }

@@ -10,6 +10,7 @@ import (
 
 	corev1 "k8s.io/api/core/v1"
 
+	"github.com/nebari-dev/javo/internal/brandkit"
 	"github.com/nebari-dev/javo/internal/config"
 	"github.com/nebari-dev/javo/internal/gateway/branding"
 )
@@ -96,5 +97,29 @@ func TestBrandingImageTakesOneSource(t *testing.T) {
 	out, err := render(t, "--set", "branding.logo.light.svg="+brandSVG, "--set", "branding.logo.light.url=https://cdn.example.com/l.svg")
 	if err == nil || !strings.Contains(out, "branding.logo.light") {
 		t.Fatalf("render with two sources: err %v\n%s", err, out)
+	}
+}
+
+// branding.theme reaches the config both the gateway (the UI's look) and
+// the controller (what apps are told) load; left out, the config names no
+// theme and the platform's default applies.
+func TestBrandingThemeReachesTheConfig(t *testing.T) {
+	t.Parallel()
+	out, err := render(t, "--set", "branding.theme=openteams")
+	if err != nil {
+		t.Fatalf("render: %v\n%s", err, out)
+	}
+	if b := loadedConfig(t, out).Branding; b.Theme != "openteams" {
+		t.Fatalf("branding = %+v, want theme openteams", b)
+	}
+	out, err = render(t)
+	if err != nil {
+		t.Fatalf("render: %v\n%s", err, out)
+	}
+	if strings.Contains(platformConfigMap(t, out).Data["config.yaml"], "theme:") {
+		t.Fatal("the default render names a theme in the config")
+	}
+	if b := loadedConfig(t, out).Branding; b.Theme != brandkit.Default {
+		t.Fatalf("default branding = %+v, want theme %s", b, brandkit.Default)
 	}
 }
