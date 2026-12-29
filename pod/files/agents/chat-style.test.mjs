@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import extension, { ISSUES, SECTION, STYLE, identity, productName } from './chat-style.mjs'
+import extension, { ASKING, ISSUES, SECTION, STYLE, identity, productName } from './chat-style.mjs'
 
 // pi's extension API, as far as the extension uses it: the handlers it
 // registers, by event.
@@ -23,7 +23,7 @@ test("adds the chat's instructions to pi's system prompt as a section of their o
   extension(pi)
   const e = event()
   const returned = pi.handlers.before_agent_start(e)
-  assert.equal(e.systemPromptOptions.sections[SECTION], `${STYLE}\n${identity('')}\n${ISSUES}`)
+  assert.equal(e.systemPromptOptions.sections[SECTION], `${STYLE}\n${identity('')}\n${ISSUES}\n${ASKING}`)
   // Nothing is returned: a returned systemPrompt would replace pi's whole prompt.
   assert.equal(returned, undefined)
 })
@@ -106,5 +106,16 @@ test("sends an issue to the Tapas repository by default, with nobody's data in i
     ['the GitHub connector, whose write the person approves', /GitHub connector[^.]*approve/i],
   ]) {
     assert.match(ISSUES, re, `the instructions do not ask for ${what}`)
+  }
+})
+
+test('asks with buttons instead of listing choices, and gives times in every zone', () => {
+  for (const [what, re] of [
+    ['the tool, not a list', /ask_person[^.]*instead of listing/i],
+    ['the zones of the others', /time zone[^.]*(calendar|profile)/i],
+    ['not guessing a zone', /do not guess/i],
+    ['times in words', /in words[^.]*their time zone[^.]*others/i],
+  ]) {
+    assert.match(ASKING, re, `the instructions do not ask for ${what}`)
   }
 })

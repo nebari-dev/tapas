@@ -768,6 +768,19 @@ p.sub.con-setup{margin:0 0 16px}
 /* What a tool call asks of the person, in the reply: the approval card or the policy notice. */
 .chat-tool{display:grid;gap:8px;margin-bottom:16px}
 .chat-approval{max-width:none}
+/* A question the agent asks (QuestionCard). */
+.ask{display:grid;gap:16px;margin-bottom:16px}
+.ask>p{margin:0}
+.ask-question{font-weight:500;white-space:pre-wrap}
+.ask-buttons{display:flex;flex-wrap:wrap;gap:8px}
+.ask-rows,.ask-form{display:grid;gap:8px}
+.ask-form{gap:16px;justify-items:start}
+.btn.ask-row{height:auto;min-height:36px;padding:10px 14px;justify-content:flex-start;text-align:left;white-space:normal}
+.ask-detail{display:grid;margin-top:2px;font-size:var(--fs-2xs);font-weight:400;line-height:18px;color:var(--text-2)}
+.ask-field{display:grid;gap:8px;width:100%;margin:0;padding:0;border:0}
+.ask-field legend{padding:0;margin-bottom:8px}
+.ask-option{display:flex;align-items:flex-start;gap:10px}
+.ask-option input{margin-top:4px}
 .composer-send:disabled{background:var(--border);color:var(--surface);opacity:1}
 /* Files going with the message, above the text. */
 .composer-files{list-style:none;margin:0;padding:14px 20px 0;display:flex;flex-wrap:wrap;gap:8px;width:100%}

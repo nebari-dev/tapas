@@ -111,3 +111,28 @@ func TestCollectTellsTheStepsApartFromTheAnswer(t *testing.T) {
 		t.Errorf("answer %q", got.Text)
 	}
 }
+
+// A reply that asks the person something carries the question; what the
+// agent said before it is the answer, not a step.
+func TestCollectKeepsTheQuestion(t *testing.T) {
+	ask := func(id, end string) string {
+		return sse(`{"type":"text-delta","id":"t1","delta":"Both are free."}`,
+			`{"type":"tool-input-start","toolCallId":"`+id+`","toolName":"ask_person"}`,
+			`{"type":"tool-input-available","toolCallId":"`+id+`","toolName":"ask_person","input":{"question":"Which time?",`+
+				`"people":[{"name":"Alice","zone":"America/New_York"}],`+
+				`"fields":[{"name":"slot","label":"Time","kind":"choice","options":[{"start":"2026-01-05T14:00:00Z","end":"2026-01-05T14:30:00Z"}]}]}}`,
+			`{"type":"`+end+`","toolCallId":"`+id+`"}`, `{"type":"finish"}`, "[DONE]")
+	}
+	got, err := collect(strings.NewReader(ask("c1", "tool-output-available")), Watch{})
+	if err != nil || got.Text != "Both are free." || got.Question == nil {
+		t.Fatalf("%+v, %v", got, err)
+	}
+	q := got.Question
+	if q.Question != "Which time?" || q.People[0].Zone != "America/New_York" || len(q.Fields) != 1 || q.Fields[0].Options[0].Start.IsZero() {
+		t.Errorf("question %+v", q)
+	}
+	// One the tool refused was never asked.
+	if got, _ = collect(strings.NewReader(ask("c1", "tool-output-error")), Watch{}); got.Question != nil {
+		t.Errorf("a refused question is kept: %+v", got.Question)
+	}
+}

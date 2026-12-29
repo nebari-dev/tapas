@@ -32,6 +32,9 @@ type Answer struct {
 	// question's images (it takes text only, or they do not fit): they
 	// went by path alone, as the rest of its files.
 	ImagesByPath bool
+	// Question is what the agent asks the person, the last when it asked
+	// more than once; nil when it asked nothing.
+	Question *Asked
 }
 
 // Question is what Ask sends: a message's text and the files of the
@@ -163,6 +166,7 @@ func collect(r io.Reader, w Watch) (Answer, error) {
 		}
 	}
 	running := map[string]bool{}
+	questions := map[string]*Asked{}
 	br := bufio.NewReaderSize(r, 64<<10)
 	for {
 		data, err := readEvent(br)
@@ -200,6 +204,10 @@ func collect(r io.Reader, w Watch) (Answer, error) {
 			}
 		case "tool-input-start", "tool-input-available":
 			flush()
+			if c.ToolName == AskTool {
+				questions[c.ToolCallID] = asked(c.Input)
+				break
+			}
 			if n := len(texts); n > 0 && utf8.RuneCountInString(texts[n-1]) <= maxSaid {
 				step(Step{Said: texts[n-1]})
 				said, texts = append(said, texts[n-1]), texts[:n-1]
@@ -209,6 +217,9 @@ func collect(r io.Reader, w Watch) (Answer, error) {
 			running[c.ToolCallID] = true
 			step(Step{Tool: c.ToolName, File: in.Path, Command: in.Command})
 		case "tool-output-available", "tool-output-error":
+			if q := questions[c.ToolCallID]; q != nil && c.Type == "tool-output-available" {
+				out.Question = q
+			}
 			m := c.ToolMetadata.Tapas
 			if m.Kind == chatbridge.MarkApproval && len(out.Plans) < maxPlans && planID.MatchString(m.PlanID) && !slices.Contains(out.Plans, m.PlanID) {
 				out.Plans = append(out.Plans, m.PlanID)

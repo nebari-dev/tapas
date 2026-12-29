@@ -67,6 +67,8 @@ type fixture struct {
 	now   time.Time
 	mu    sync.Mutex
 	posts []post
+	// raw are the posts as Slack got them, JSON, by index into posts.
+	raw []string
 	// shown are the posts' blocks, by index into posts.
 	shown map[int]blocks
 	// limited is how many calls Slack asks to send again later; refusePosts
@@ -333,6 +335,7 @@ func newFixture(t *testing.T, change func(*slackbot.Config)) *fixture {
 		if len(in.Blocks) > 0 {
 			f.shown[len(f.posts)] = b
 		}
+		f.raw = append(f.raw, string(raw))
 		f.posts = append(f.posts, post{in.Channel, in.Thread_TS, in.Text, r.Header.Get("Authorization")})
 		ts := fmt.Sprintf("ts-%d", len(f.posts))
 		f.mu.Unlock()

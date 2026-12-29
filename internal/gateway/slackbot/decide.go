@@ -272,13 +272,17 @@ type interaction struct {
 		ActionID string `json:"action_id"`
 		Value    string `json:"value"`
 	} `json:"actions"`
+	// State is what a form's fields hold, by block and action.
+	State struct {
+		Values map[string]map[string]filled `json:"values"`
+	} `json:"state"`
 }
 
 // planIDPattern is a plan id, as package chat takes one from a reply.
 var planIDPattern = regexp.MustCompile(`^[A-Za-z0-9_-]{1,64}$`)
 
-// Interactions serves InteractionsRoute: a press of Approve or Deny on a
-// card, checked as an event is (Slack's signature, the workspace), decides
+// Interactions serves InteractionsRoute: a press on a question the agent
+// asked (question.go), or of Approve or Deny on a card, checked as an event is (Slack's signature, the workspace), decides
 // the plan as the person who pressed it, never as the one it was shown to.
 // The card must be the app's own: its button carries the app's stamp for
 // this channel, and the message is not the person's, whose agent may post
@@ -295,13 +299,14 @@ func (h *Handler) Interactions(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var in interaction
-	if json.Unmarshal([]byte(form.Get("payload")), &in) != nil || in.Type != "block_actions" || len(in.Actions) != 1 || h.c.Plans == nil {
+	if json.Unmarshal([]byte(form.Get("payload")), &in) != nil || in.Type != "block_actions" || len(in.Actions) != 1 {
 		return
 	}
 	a := in.Actions[0]
+	question := a.ActionID == SendAction || strings.HasPrefix(a.ActionID, PickAction)
 	id, _, _ := strings.Cut(a.Value, ".")
 	switch {
-	case a.ActionID != ApproveAction && a.ActionID != DenyAction, !planIDPattern.MatchString(id):
+	case !question && (h.c.Plans == nil || a.ActionID != ApproveAction && a.ActionID != DenyAction || !planIDPattern.MatchString(id)):
 		return
 	case in.Team.ID != h.c.TeamID, in.User.TeamID != "" && in.User.TeamID != h.c.TeamID:
 		return
@@ -322,6 +327,10 @@ func (h *Handler) Interactions(w http.ResponseWriter, r *http.Request) {
 	h.wg.Go(func() {
 		ctx, cancel := context.WithTimeout(context.Background(), h.c.WorkTimeout)
 		defer cancel()
+		if question {
+			h.answered(ctx, keys.signing, m, in.User.ID, in.Message.TS, a.ActionID, a.Value, in.State.Values)
+			return
+		}
 		// A card from before the signing secret changed has another stamp.
 		if !hmac.Equal([]byte(a.Value), []byte(stamp(keys.signing, a.ActionID, m.Channel, id))) {
 			slog.Warn("slack.button_refused", "channel", m.Channel, "reason", "stamp")

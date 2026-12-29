@@ -119,6 +119,13 @@ func (h *Handler) turn(ctx context.Context, c store.Connector, m Message, note *
 		notes = append(notes, "The answer did not finish.")
 	}
 	text := answer.Text
+	if answer.Question != nil {
+		if text != "" || len(notes) > 0 {
+			say(answerMessage(text, notes, []string{chatLink}), "I have an answer but could not post it here. "+chatLink)
+		}
+		h.ask(rctx, m, answer.Question)
+		return
+	}
 	if text == "" {
 		text = "(No text in the answer.)"
 	}

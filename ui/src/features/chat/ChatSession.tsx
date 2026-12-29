@@ -37,6 +37,7 @@ import { Reason, reasonOf, useChatApp, useListedTitle, useModelLimit } from './q
 import { useGapsShown } from '../gaps/queries'
 import { ChatHeader } from './ChatHeader'
 import { setChatTitle, titleOf } from './shell'
+import { ASK_TOOL, QuestionCard } from './QuestionCard'
 import { ToolNotice, markOf } from './ToolCall'
 import { ReplyApps, useReplyApps, withoutLinks } from './ReplyApps'
 import { type WorkPart, WorkSteps, isStep } from './WorkSteps'
@@ -306,6 +307,7 @@ export function Parts({
         }
       })}
       {parts.map((p) => p.type === 'dynamic-tool' && !isHeld(p) && <ToolNotice key={p.toolCallId} part={p} onFollowUp={onFollowUp} />)}
+      {parts.map((p) => p.type === 'dynamic-tool' && p.toolName === ASK_TOOL && <QuestionCard key={`${p.toolCallId}-question`} part={p} open={newest && !streaming} onAnswer={onFollowUp} />)}
       <ReplyApps apps={apps} />
       {message.role === 'user' && <MessageFiles message={message} />}
     </>

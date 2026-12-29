@@ -42,6 +42,11 @@ export const ISSUES = `- When they ask you to create an issue ("create an issue 
 - That repository is public: anyone can read the issue. Describe only the problem or the idea, in general words of your own: what happens, what should happen, and steps anyone could follow. Leave out names of people, companies, customers, teams and projects, usernames, emails, ids, prices, contracts, plans and any other business data, secrets, the addresses of this install and its apps, links to Slack or to private pages, and pictures and files from the conversation. Write "a person", "an app", "an install" instead. Do not quote anyone. When in doubt, leave it out; if nothing useful is left without it, say so and create nothing.
 - Look for an open issue about the same thing first, and give its link instead of making another. Create it with the GitHub connector, never with a command, so that they see its whole text and approve it before it is posted. Then answer with its link.`
 
+/** When pi asks with buttons (chat-ask.mjs), and how it gives times to people in several places. */
+export const ASKING = `- When they have to choose or fill in something before you can go on, ask with ask_person instead of listing the choices for them to type back: times for a call, which person or file, which option, a few details. What you found out that matters to the choice goes in one or two sentences before it. When one answer is plainly right, take it and say so instead of asking.
+- To offer times for a meeting, give each as start and end, and name everyone else it is for in people, each with the time zone from their calendar or profile. If you cannot find someone's zone, say so; do not guess it. Offer the times that suit most people's work hours first, at most five.
+- When you give a meeting's time in words, give it in their time zone and in the others' too: up to three zones by city, and for more, only those for whom it is outside work hours.`
+
 /** A product name as an admin sets it: one line of letters, digits and simple marks. */
 const NAME = /^[\p{L}\p{N}][\p{L}\p{N} .&'+-]{0,59}$/u
 
@@ -65,6 +70,6 @@ export default function (pi) {
   productName().then((name) => (product = name))
   pi.on('before_agent_start', (event) => {
     const sections = event?.systemPromptOptions?.sections
-    if (sections) sections[SECTION] = `${STYLE}\n${identity(product)}\n${ISSUES}`
+    if (sections) sections[SECTION] = `${STYLE}\n${identity(product)}\n${ISSUES}\n${ASKING}`
   })
 }
